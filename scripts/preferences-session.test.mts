@@ -7,29 +7,20 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
-import { createRequire } from 'node:module';
 import { spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
 import * as layoutLib from '../stack/hooks/layout.mts';
+import * as preferencesHook from '../stack/hooks/preferences-session-command.mts';
+import { loadManifest } from './install/manifest.mts';
 
 isolateHookSuite({ ownTmp: true });
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a case - the hold is made unattended too
 
-const require = createRequire(import.meta.url);
 type Env = Record<string, string | undefined>;
 type Payload = Record<string, unknown>;
 type HookRun = Parameters<typeof verdictOf>[0];
-// The members of the hook this file calls: its CommonJS exports are built in two steps, so the inferred type misses some.
-interface PreferencesHook
-{
-    hostLines: (platform: string, shell: string) => string[];
-    memoryLine: (file: string, text: string, used: number) => string;
-    MEMORY_ROOM: number;
-    ownerOf: (input: Payload, start: string) => { file: string };
-    withPathLine: (reason: string, line: string) => string;
-}
 interface ToolPayload { hook_event_name: string; session_id: string | null | undefined; tool_name: string; tool_input: Payload; [key: string]: unknown }
 interface AsyncRun { status: number | null; stdout: string; stderr: string }
 interface Project
@@ -651,7 +642,11 @@ const start2 = (session: string, source: string, extra: Payload = {}) => ({ hook
 const record = (s: string, actor = 'main') => `.alfred/state/sessions/preferences-${s}-${actor}.json`;
 const commit = (root: string) =>
 {
-    for (const args of [['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'init']]) spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+    for (const args of [['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'commit', '-qm', 'init']])
+    {
+        const r = spawnSync('git', args, { cwd: root, encoding: 'utf8' });
+        assert.strictEqual(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`);
+    }
 };
 function hookAsync(p: Project, payload: Payload): Promise<AsyncRun>
 {
@@ -1403,8 +1398,7 @@ test('a quality run is read by its part: code and the chain review, architecture
     const p = project();
     try
     {
-        const layout = require(path.join(HOOKS, 'layout.mts')) as typeof import('../stack/hooks/layout.mts');
-        const marks = (s: string) => JSON.parse(fs.readFileSync(layout.statePath(p.root, 'sessions', `preferences-${s}-main.json`), 'utf8'));
+        const marks = (s: string) => JSON.parse(fs.readFileSync(layoutLib.statePath(p.root, 'sessions', `preferences-${s}-main.json`), 'utf8'));
         const who = { agent_id: 'a1', agent_type: 'alfred-code:architecture-analyzer' };
         const archPush = (s: string) => String(out(p.hook({ hook_event_name: 'SubagentStart', session_id: s, ...who })).additionalContext || '');
         for (const [args, review, arch, part] of [['code', true, false, 'code-quality'], ['architecture', true, true, 'architecture-quality'], ['coverage', false, false, 'test-coverage-quality'], ['', true, true, 'chain']])
@@ -1423,7 +1417,7 @@ test('a quality run is read by its part: code and the chain review, architecture
             assert.strictEqual(marks(s).part, part, `typed ${args}: its part`);
         }
         // an older copy still installed under a merged name: read from the rename map, its one home
-        const { renamed } = (require('./install/manifest.mts') as typeof import('./install/manifest.mts')).loadManifest(path.join(import.meta.dirname, '..'));
+        const { renamed } = loadManifest(path.join(import.meta.dirname, '..'));
         const older = Object.keys(renamed.topics).find((k) => renamed.topics[k] === 'code-quality');
         assert.ok(older && heldRead(p.hook(pre('Skill', { skill: older }, sid()))), `an older copy (${older}) is still a review run`);
     }
@@ -1436,8 +1430,7 @@ test('R124: a typed capture-quality expansion carrying only the prompt reads its
     const p = project();
     try
     {
-        const layout = require(path.join(HOOKS, 'layout.mts')) as typeof import('../stack/hooks/layout.mts');
-        const marks = (s: string) => JSON.parse(fs.readFileSync(layout.statePath(p.root, 'sessions', `preferences-${s}-main.json`), 'utf8'));
+        const marks = (s: string) => JSON.parse(fs.readFileSync(layoutLib.statePath(p.root, 'sessions', `preferences-${s}-main.json`), 'utf8'));
         for (const [prompt, part] of [['/capture-quality code', 'code-quality'], ['/capture-quality --mode-x coverage', 'test-coverage-quality'], ['/capture-quality', 'chain']])
         {
             const s = sid();
@@ -1835,7 +1828,7 @@ test('a missing tools.js leaves every other push as it was', () =>
 // The always-on navigation rule carried the Windows Git Bash line into every macOS / Linux session and the zsh lines into
 // every bash one. The hook appends only this host's own, keyed on process.platform and $SHELL, at every session and seat
 // start. Each case below mocks one host.
-const { hostLines } = require(HOOK) as PreferencesHook;
+const { hostLines } = preferencesHook;
 const WIN_LINE = /^- On Windows \(Git Bash\): pass a `\/tmp\/x` path to native `node` through `cygpath -w`/m;
 const ZSH_LINE = /^- zsh aborts the WHOLE command on an unmatched bare path glob/m;
 const SPLIT_LINE = /^- zsh never word-splits `\$VAR`/m;
@@ -2006,7 +1999,7 @@ test('start: docs with a stale value names /alfred-code:update', (t) =>
     try
     {
         // The stack wrote it - its stamp row vouches - so the update re-points it.
-        p.write('.claude/alfred-code.stamp', `managed-settings: settings.local.json:autoMemoryDirectory=${(require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts')).memoryRowHash(OLD_PLACE, p.root)}\n`);
+        p.write('.claude/alfred-code.stamp', `managed-settings: settings.local.json:autoMemoryDirectory=${layoutLib.memoryRowHash(OLD_PLACE, p.root)}\n`);
         const lines = memoryLine(p.start());
         assert.deepStrictEqual(lines, [`Memory: docs mode, but autoMemoryDirectory points at ${OLD_SHOWN} here, so Claude's own memory is not in ${DOCS_MEMORY}/ this session - /alfred-code:update re-points it.`]);
         t.diagnostic(`stale line: ${lines[0]?.length} chars`);
@@ -2052,7 +2045,8 @@ test('start: a session in a linked worktree is judged as the worktree, not the m
     {
         const git = (...args: string[]) => spawnSync('git', args, { cwd: p.root, encoding: 'utf8' });
         git('add', '.gitignore', 'src/app.ts');
-        git('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'init');
+        const committed = git('-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'init');
+        assert.strictEqual(committed.status, 0, committed.stderr);
         const wt = `${p.root}-wt`;
         git('worktree', 'add', '-q', wt);
         try
@@ -2237,8 +2231,12 @@ test('an ancestor section is handed over with a Read line naming its absolute pa
 });
 
 // ---- release 3, T6: the workspace root's memory index at a child's start, inside the total budget (R6, R7) -----------
+// Claude Code's folder name for a project: past 200 characters - a long TMPDIR takes the workspace path there - the
+// first 200 and `-<base36 of the path's Java string hash>`, written out as layout-workspace.test.mts writes it.
 const sanitized = (p: string) => p.normalize('NFC').replace(/[^A-Za-z0-9]/g, '-');
-const memDirOf = (p: WsProject) => path.join(p.config, 'projects', sanitized(p.ws), 'memory');
+const ccHash = (p: string) => { let h = 0; for (const c of p.normalize('NFC')) for (let i = 0; i < c.length; i++) h = ((h << 5) - h + c.charCodeAt(i)) | 0; return Math.abs(h).toString(36); };
+const ccName = (p: string) => { const n = sanitized(p); return n.length <= 200 ? n : `${n.slice(0, 200)}-${ccHash(p)}`; };
+const memDirOf = (p: WsProject) => path.join(p.config, 'projects', ccName(p.ws), 'memory');
 const memHead = (p: WsProject) => `Workspace root memory (read-only): ${path.join(memDirOf(p), 'MEMORY.md')}`;
 const putIndex = (p: WsProject, text: string) => p.write(path.join(memDirOf(p), 'MEMORY.md'), text);
 const indexOf = (n: number) => Array.from({ length: n }, (_, i) => `- line ${i + 1}`).join('\n') + '\n';
@@ -2297,7 +2295,7 @@ test('a personal doc at its cap, the tools line and a 6 KB index stay under 10,0
 
 test('the path-only floor - 299 characters left gives the path alone, 300 and 301 give the cut index', () =>
 {
-    const { memoryLine, MEMORY_ROOM } = require('../stack/hooks/preferences-session-command.mts') as PreferencesHook;
+    const { memoryLine, MEMORY_ROOM } = preferencesHook;
     const file = path.join(os.tmpdir(), 'mem', 'MEMORY.md');
     const head = `Workspace root memory (read-only): ${file}`;
     const index = indexOf(60);
@@ -2680,12 +2678,12 @@ test('member: a seat in a worktree of the root\'s repository editing the child\'
     const p = joined({ apiRepo: false });
     try
     {
-        const g = (...args: string[]) => { const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: p.root, encoding: 'utf8' }); assert.strictEqual(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`); };
+        const g = (...args: string[]) => { const r = spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: p.root, encoding: 'utf8' }); assert.strictEqual(r.status, 0, `git ${args.join(' ')}: ${r.stderr}`); };
         g('add', '-A', '--', '.', ':!web'); g('commit', '-q', '-m', 'x'); // web/ is a repository of its own with no commit
         g('worktree', 'add', '-q', '.claude/worktrees/w1');
         const file = path.join(p.root, '.claude', 'worktrees', 'w1', 'api', 'src', 'y.ts');
-        const hook = require(HOOK) as PreferencesHook;
-        const own = hook.ownerOf({ tool_name: 'Edit', tool_input: { file_path: file }, cwd: p.root }, p.root);
+        const own = preferencesHook.ownerOf({ tool_name: 'Edit', tool_input: { file_path: file }, cwd: p.root }, p.root);
+        assert.ok(own, 'the edit has an owner');
         assert.strictEqual(own.file, path.join(fs.realpathSync.native(p.root), 'api', 'src', 'y.ts'));   // the long name on CI's RUNNER~1
         const r = p.hook(edit(file, sid(), { agent_id: 'seat1', agent_type: 'web-angular-implementer' }));
         assert.ok(denied(r), r.stdout); assert.match(reason(r), /API-CODE/);
@@ -2950,7 +2948,7 @@ test('entry: the first hook\'s push at 3,599 / 3,600 / 3,601', () =>
 });
 
 test('withPathLine: the line follows the first sentence, else the first line, else the end of a one-line reason', () => {
-    const { withPathLine } = require(path.join(HOOKS, 'preferences-session-command.mts')) as PreferencesHook;
+    const { withPathLine } = preferencesHook;
     const line = 'Project api - paths below are from api/.';
     assert.strictEqual(withPathLine('Docs not read yet in this session. Before changing src/b.ts, read it.\nMore.', line),
         `Docs not read yet in this session.\n${line}\nBefore changing src/b.ts, read it.\nMore.`);

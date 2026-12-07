@@ -9,18 +9,19 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
+import * as preferences from '../stack/skills/capture-preferences/scripts/preferences-command.mts';
+import * as preferencesHook from '../stack/hooks/preferences-session-command.mts';
+import { isolateHookSuite } from './hook-test-env.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 
+isolateHookSuite();
+
 const require = createRequire(import.meta.url);
-type Preferences = typeof import('../stack/skills/capture-preferences/scripts/preferences-command.mts');
-interface PreferencesSession
-{
-    scopeOf: (value: string) => ((path: string) => boolean)[];
-}
+type Preferences = typeof preferences;
 
 const ROOT = path.join(import.meta.dirname, '..');
 const SCRIPT = path.join(ROOT, 'stack', 'skills', 'capture-preferences', 'scripts', 'preferences.js');
-// Two caps, one per hold (the user's ruling S-Q3 of 2026-10-21): the edit hold's two docs together, the git doc alone.
+// One hold's room: an entry past CAP fails lint, the edit hold's two docs past it only draw a note (the user's ruling of 2026-10-22); GIT_CAP caps the git doc alone.
 const CAP = 5000;
 const GIT_CAP = 5000;
 
@@ -73,7 +74,7 @@ function run(dir: string, ...args: string[])
 
 test('parseDoc reads the spec\'s C3 example into its fields', () =>
 {
-    const { parseDoc } = require(SCRIPT) as Preferences;
+    const { parseDoc } = preferences;
     const [entry, ...rest] = parseDoc(doc('Code preferences', C3));
     assert.deepStrictEqual(rest, []);
     assert.deepStrictEqual(entry, {
@@ -89,7 +90,7 @@ test('parseDoc reads the spec\'s C3 example into its fields', () =>
 
 test('parseDoc: an entry with no Check: carries check null, and several include globs are read', () =>
 {
-    const { parseDoc } = require(SCRIPT) as Preferences;
+    const { parseDoc } = preferences;
     const [a, b] = parseDoc(doc('Code preferences',
         '## C1 - Wrap external packages\n<!-- id: c1 -->\n- Rule: call a package only through our own adapter.\n- Scope: src/**',
         '## C2 - No console\n<!-- id: c2 -->\n- Rule: log through the logger.\n- Check: regex `console\\.log\\(` in `src/**/*.ts`, `lib/**/*.ts`'));
@@ -101,7 +102,7 @@ test('parseDoc: an entry with no Check: carries check null, and several include 
 
 test('runCheck matches line by line and honours the exclude glob', () =>
 {
-    const { parseDoc, runCheck } = require(SCRIPT) as Preferences;
+    const { parseDoc, runCheck } = preferences;
     const p = project({ files: { 'src/a.cs': 'namespace A;\npublic static class A {}\n', 'src/AExtensions.cs': 'public static class AExtensions {}\n' } });
     try
     {
@@ -503,8 +504,8 @@ test('lint notes a Check: that measures files its Scope: does not reach - never 
 
 test('the script and the hook read a Scope: alike - one table, every path', () =>
 {
-    const script = require(SCRIPT) as Preferences;
-    const hook = require(path.join(ROOT, 'stack', 'hooks', 'preferences-session-command.mts')) as PreferencesSession;
+    const script = preferences;
+    const hook = preferencesHook;
     const scopes = ['api/**/*.cs', '*.ts', '`src/**/*.ts`, `*.tsx`', 'every language', 'Node.js', 'api/', 'src/api', '/src/**', './web/*.{ts,html}', '**/*Extensions.cs', ',,', '', 'src/*.ts', 'src/?.ts', 'src/**/*.{ts,tsx}', '`*.{cs,ts}`, web/'];
     const paths = ['api/Orders/Order.cs', 'api/Program.cs', 'src/app.ts', 'src/a/b.tsx', 'src/b.ts', 'web/x.html', 'web/sub/x.ts', 'src/api/x.cs', 'src/apix/y.cs', 'lib/FooExtensions.cs', 'README.md'];
     for (const s of scopes)
@@ -563,7 +564,7 @@ test('a Check: holding $( or a pipe is rejected by lint as a command', () =>
         assert.match(r.out, /^lint: 2 problems$/m);
     }
     finally { p.rm(); }
-    const { parseDoc } = require(SCRIPT) as Preferences;
+    const { parseDoc } = preferences;
     assert.strictEqual(parseDoc(doc('Code preferences', '## C1 - Sub\n<!-- id: c1 -->\n- Rule: x.\n- Check: $(rm -rf .)'))[0]?.check, null, 'a command is never parsed into a check');
 });
 
@@ -862,7 +863,7 @@ test('readDirs lists the own dirs first, then the root\'s; a copy with no layout
         put('ws/api/.claude/alfred-code.stamp', 'sha: x\n'); putWorkspace(path.join(work, 'ws', 'api'), { parent: '..' });
         const api = path.join(work, 'ws', 'api');
         const env = { CLAUDE_CONFIG_DIR: path.join(work, 'config') };
-        const real = require('../stack/skills/capture-preferences/scripts/preferences-command.mts') as Preferences;
+        const real = preferences;
         assert.deepStrictEqual(real.readDirs(api, { env }).map((e) => e.dir), [path.join(api, '.alfred', 'docs', 'preferences'), path.join(work, 'ws', '.alfred', 'docs', 'preferences')]);
         put('lone/skills/capture-preferences/scripts/preferences.js', fs.readFileSync(createRequire(import.meta.url).resolve('../stack/skills/capture-preferences/scripts/preferences.js'), 'utf8')); put('lone/skills/capture-preferences/scripts/preferences-command.mts', fs.readFileSync(createRequire(import.meta.url).resolve('../stack/skills/capture-preferences/scripts/preferences-command.mts'), 'utf8'));
         const lone = require(path.join(work, 'lone', 'skills', 'capture-preferences', 'scripts', 'preferences.js')) as Preferences;
