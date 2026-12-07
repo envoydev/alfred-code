@@ -5,39 +5,21 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
+import { T, line, type Row, run, suiteRows, text, usage, write } from './analyze-usage-fixture.mts';
 import { isolateHookSuite } from './hook-test-env.mts';
 
-type Row = Record<string, unknown>;
 interface HookRowExtra { tool?: string; at?: Row }
 
-const SCRIPT = process.env.ANALYZE_USAGE_SCRIPT || path.join(import.meta.dirname, 'analyze-usage.js');
 // The version-row test spawns the instrumentation hook: the suite takes the containment helper every hook suite carries.
 isolateHookSuite();
 
-const line = (o: unknown): string => JSON.stringify(o) + '\n';
-const usage = (input: number, cc: number, cr: number, out: number): Row => ({ input_tokens: input, cache_creation_input_tokens: cc, cache_read_input_tokens: cr, output_tokens: out });
-const T = (n: number): string => `2026-07-15T07:${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}.000Z`;
 const WIN_CWD = 'C:\\work\\app';
-const asst = (id: string, ts: string, content: unknown[], extra: Row = {}): Row => ({ type: 'assistant', timestamp: ts, cwd: WIN_CWD, message: { id, model: 'claude-sonnet-5', usage: usage(1, 0, 100, 5), content, ...extra } });
-const tool = (id: string, name: string, input: Row): Row => ({ type: 'tool_use', id, name, input });
-const sh = (id: string, command: string, extra: Row = {}): Row => tool(id, 'Bash', { command, ...extra });
-const res = (ts: string, id: string, content: unknown, isError?: boolean): Row => ({ type: 'user', timestamp: ts, cwd: WIN_CWD, message: { content: [{ type: 'tool_result', tool_use_id: id, content, ...(isError ? { is_error: true } : {}) }] } });
-const human = (ts: string, text: string): Row => ({ type: 'user', timestamp: ts, cwd: WIN_CWD, parentUuid: `p-${ts}`, origin: { kind: 'human' }, message: { content: text } });
+const { asst, tool, sh, res, human, said, tmp } = suiteRows('analyze-usage-1011-', WIN_CWD);
 const hookRow = (ts: string, type: string, toolUseID: string, file: string, extra: HookRowExtra = {}): Row => ({ type: 'attachment', timestamp: ts, attachment: {
   type, hookName: `PreToolUse:${extra.tool || 'Bash'}`, hookEvent: 'PreToolUse', toolUseID, command: `node "\${CLAUDE_PLUGIN_ROOT}/stack/hooks/${file}"`, ...extra.at } });
-
-function tmp(): string { return fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-1011-')); }
-function write(dir: string, rows: unknown[], name = 'session.jsonl'): string {
-  const file = path.join(dir, name);
-  fs.writeFileSync(file, rows.map(line).join(''));
-  return file;
-}
-const run = (args: string[]) => JSON.parse(execFileSync('node', [SCRIPT, ...args, '--json'], { encoding: 'utf8' }));
-const text = (args: string[]): string => execFileSync('node', [SCRIPT, ...args], { encoding: 'utf8' });
 
 // ae38c08f#5: a PreToolUse guard rewrote 2 of 149 Bash calls (`hookSpecificOutput.updatedInput`), one rewrite caused
 // the next error, and the TOOLS row named no hook - the report blamed the model's own heredoc.
@@ -215,7 +197,6 @@ test('5984019e#8: an ask\'s question is an answer surface, and a named suite wit
   const dir = tmp();
   try {
     const ask = (id: string, ts: string, q: string): Row => asst(id, ts, [tool(id, 'AskUserQuestion', { questions: [{ question: q, header: 'Next', multiSelect: false, options: [{ label: 'Go on (Recommended)', description: 'x' }, { label: 'Stop', description: 'y' }] }] })]);
-    const said = (id: string, ts: string, t: string): Row => asst(id, ts, [{ type: 'text', text: t }], { stop_reason: 'end_turn' });
     const answered = (ts: string, id: string): Row => res(ts, id, 'User has answered your questions: "Next"="Go on (Recommended)".');
     const rows = [
       human(T(0), 'carry on'),
@@ -377,8 +358,16 @@ test('cc87fa6c#3: the ledger row carries the stack version its hook ran from, an
   const dir = tmp();
   try {
     const hookSrc = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'instrument-tool-usage.js');
+    const hookCode = hookSrc.replace(/\.js$/, '-command.mts');
     const log = path.join(dir, 'ledger.jsonl');
-    const place = (rel: string): string => { const to = path.join(dir, rel); fs.mkdirSync(path.dirname(to), { recursive: true }); ((from: string, to: string) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(hookSrc, to); return to; };
+    // The entry loads its -command.mts from its own folder, so each placed hook carries that file beside it.
+    const place = (rel: string): string => {
+      const to = path.join(dir, rel);
+      fs.mkdirSync(path.dirname(to), { recursive: true });
+      fs.copyFileSync(hookSrc, to);
+      fs.copyFileSync(hookCode, path.join(path.dirname(to), path.basename(hookCode)));
+      return to;
+    };
     const fire = (hook: string) => spawnSync(process.execPath, [hook], { encoding: 'utf8',
       input: JSON.stringify({ tool_name: 'Read', tool_input: { file_path: 'C:\\work\\app\\a.ts' }, session_id: 's1' }),
       env: { ...process.env, ALFRED_CODE_INSTRUMENT: '1', ALFRED_CODE_INSTRUMENT_LOG: log } }).status;
