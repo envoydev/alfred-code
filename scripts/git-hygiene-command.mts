@@ -22,13 +22,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import * as rt from './install/runtime.mts';
 import { RANK } from './install/versioning/constants.mts';
-import { existsSync, realpathSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import * as stamp from './install/stamp-command.mts';
+import { readWorkspace } from './install/workspace.mts';
+import * as dataRoot from '../stack/mcp/data-root.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./git-hygiene.js', import.meta.url));
-const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
+const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
 
+// copy.mts and the hook prelude load where they are used: the prelude, which copy.mts imports, applies the project's
+// variables to process.env and sets blocking stdio as it loads.
 const require = createRequire(import.meta.url);
 
 // What the offers and the write report: the decision on the data root's line, the one on the `.prettierignore`, and the write's result.
@@ -45,15 +49,13 @@ const posix = (p: string): string => p.split(path.sep).join('/');
 // A workspace child installed at `local` scope: the stamp's `scope: local` and a `parent` line in its workspace file.
 function localChild(projectRoot: string): boolean
 {
-    const stamp = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
     if (stamp.readStampScope(stamp.stampFiles({ projectRoot }).read) !== 'local') return false;
-    return Boolean((require('./install/workspace.mts') as typeof import('./install/workspace.mts')).readWorkspace(projectRoot).view.parent);
+    return Boolean(readWorkspace(projectRoot).view.parent);
 }
 
-// { state: 'offer' | 'none', root, why, top? } - the decision, with no write.
+// Whether the data root's line is offered, and why - the decision, with no write.
 export function dataRootOffer({ projectRoot, localChild: asked = false }: OfferOptions): DataRootOffer
 {
-    const dataRoot = require('../stack/mcp/data-root.mts') as typeof import('../stack/mcp/data-root.mts');
     // Settings only, never a shell export: a settings value applies over one, and the installer reads it so.
     const root = dataRoot.dataRootOf({ projectDir: projectRoot }).root;
     const none = (why: string): DataRootOffer => ({ state: 'none', root, why });
@@ -90,7 +92,6 @@ export function toolIgnoreOffer({ projectRoot, localChild: asked = false }: Offe
     const file = '.prettierignore';
     const none = (why: string): ToolIgnoreOffer => ({ state: 'none', file, why });
     if (!asked) return none('offered with --local-child only');
-    const stamp = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
     if (stamp.readToolIgnores(stamp.stampFiles({ projectRoot }).read)[file] !== 'created') return none('the run created none');
     if (!localChild(projectRoot)) return none('not a local install in a workspace');
     let top: string;
@@ -108,11 +109,7 @@ export function toolIgnoreOffer({ projectRoot, localChild: asked = false }: Offe
 export const OWN_COMMENT = '# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local';
 // At project and user scope the stack's variables are committed (workspace roles and variables, D6), and git cannot
 // re-include a file under an ignored folder: the root's contents are ignored instead, the file re-included.
-const sharedScope = (projectRoot: string): boolean =>
-{
-    const stamp = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
-    return ['project', 'user'].includes(stamp.readStampScope(stamp.stampFiles({ projectRoot }).read));
-};
+const sharedScope = (projectRoot: string): boolean => ['project', 'user'].includes(stamp.readStampScope(stamp.stampFiles({ projectRoot }).read));
 const rootLines = (line: string, shared: boolean | undefined): string[] => (shared ? [`${line}*`, `!${line}.variables`] : [line]);
 
 // An earlier `/<root>/` line this script wrote (its comment right above it), in the project's .gitignore or the repo's
@@ -193,26 +190,27 @@ function main(): number
     const projectRoot = path.resolve(arg('--root') || '.');
     const home = arg('--apply');
     const asked = process.argv.includes('--local-child');
-    if (home && !['gitignore', 'exclude'].includes(home))
+    // undefined: `--apply` came last, with no home after it - a usage error, never the read-only offer.
+    if (home === undefined || (home && !['gitignore', 'exclude'].includes(home)))
     {
         console.error("usage: git-hygiene.js --root <project> [--apply gitignore|exclude] [--local-child]");
         return 1;
     }
     if (!home)
     {
-        const o = dataRootOffer({ projectRoot, localChild: asked });
-        console.log(o.state === 'offer' ? `git-hygiene: offer ${o.root}/\t${o.why}` : `git-hygiene: none (${o.why})`);
-        const t = toolIgnoreOffer({ projectRoot, localChild: asked });
-        if (t.state === 'offer') console.log(`git-hygiene: offer ${t.file}\t${t.why}`);
+        const dataOffer = dataRootOffer({ projectRoot, localChild: asked });
+        console.log(dataOffer.state === 'offer' ? `git-hygiene: offer ${dataOffer.root}/\t${dataOffer.why}` : `git-hygiene: none (${dataOffer.why})`);
+        const toolOffer = toolIgnoreOffer({ projectRoot, localChild: asked });
+        if (toolOffer.state === 'offer') console.log(`git-hygiene: offer ${toolOffer.file}\t${toolOffer.why}`);
         return 0;
     }
     try
     {
-        const r = applyIgnore({ projectRoot, home, localChild: asked });
-        const shown = (f: string): string => posix(path.relative(projectRoot, f)) || f;
-        if (r.state === 'applied') console.log(`git-hygiene: applied ${shown(r.file as string)}: ${r.line}`);
-        else if (r.state === 'current') console.log(`git-hygiene: current ${shown(r.file as string)}`);
-        else console.log(`git-hygiene: none (${r.why})`);
+        const result = applyIgnore({ projectRoot, home, localChild: asked });
+        const shown = (file: string): string => posix(path.relative(projectRoot, file)) || file;
+        if (result.state === 'applied') console.log(`git-hygiene: applied ${shown(result.file as string)}: ${result.line}`);
+        else if (result.state === 'current') console.log(`git-hygiene: current ${shown(result.file as string)}`);
+        else console.log(`git-hygiene: none (${result.why})`);
         return 0;
     }
     catch (err)

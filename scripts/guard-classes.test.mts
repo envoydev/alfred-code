@@ -15,7 +15,6 @@ isolateHookSuite({ ownTmp: true });
 const ROOT = path.join(import.meta.dirname, '..');
 // The folders guard-ask-sweep.test.mts sweeps; a file outside EXPECTED that names the prelude's block helpers fails the walk.
 const HOOK_DIRS = ['stack/hooks', 'setup-plugin/hooks', 'scripts/run-dir-gate'];
-const CLASSES = ['route', 'critical', 'routine'];
 const NAMES = ['blockCall', 'refuse', 'blockResult', 'blockVerdict', 'askOrBlock'];
 // Where a call's class and route sit among its arguments; blockVerdict and askOrBlock take them as options.
 const SLOTS: Record<string, { cls: number; route: number } | null> = { blockCall: { cls: 1, route: 3 }, refuse: { cls: 0, route: 2 }, blockResult: { cls: 3, route: 4 }, blockVerdict: null, askOrBlock: null };
@@ -147,8 +146,9 @@ function classedBodies(masked: string): [number, number][] {
     }
     bodies.push([from, k]);
   };
-  for (const m of masked.matchAll(/\bfunction\b\s*[\w$]*\s*\(([^)]*)\)\s*\{/g)) add(m[1] ?? '', m.index + m[0].length - 1);
-  for (const m of masked.matchAll(/\(([^()]*)\)\s*=>/g)) add(m[1] ?? '', m.index + m[0].length);
+  // A return annotation may sit between a parameter list and its body (`): void {`, `): string =>`).
+  for (const m of masked.matchAll(/\bfunction\b\s*[\w$]*\s*\(([^)]*)\)\s*(?::[^{;]*)?\{/g)) add(m[1] ?? '', m.index + m[0].length - 1);
+  for (const m of masked.matchAll(/\(([^()]*)\)\s*(?::[^=;()]*)?=>/g)) add(m[1] ?? '', m.index + m[0].length);
   for (const m of masked.matchAll(/\b([\w$]+)\s*=>/g)) add(m[1] ?? '', m.index + m[0].length);
   return bodies;
 }
@@ -227,6 +227,8 @@ test('the scanner: a function that takes cls passes it, its callers are scanned,
   assert.deepStrictEqual(scan(`${wrapper} f(p, text);`, ['askOrBlock']), []);
   assert.strictEqual(first(scan('function g(input, text) { askOrBlock(input, text, { cls }); }', ['askOrBlock'])).problem?.includes('not exactly one'), true);
   assert.deepStrictEqual(scan('const refuse = (cls, msg, route) => blockCall(payload, cls, msg, route);', ['blockCall']), []);
+  assert.deepStrictEqual(scan('function f(input: P, cls: string, text: string): void { askOrBlock(input, text, { cls }); }', ['askOrBlock']), [], 'a return annotation leaves a function that takes cls a wrapper');
+  assert.deepStrictEqual(scan('const g = (input: P, cls: string): string => askOrBlock(input, t, { cls });', ['askOrBlock']), [], 'and an arrow with one');
 });
 
 test('the scanner: a route call needs its route in its place, a class in its place, one literal', () => {

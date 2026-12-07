@@ -173,12 +173,13 @@ test('--local-child at project scope, without a parent line, or with the .pretti
     assert.strictEqual(toolIgnoreOffer({ projectRoot: appended, localChild: true }).state, 'none', 'a file the project had is the project\'s');
 });
 
-test('cli: one line, a usage error on an unknown home', () =>
+test('cli: one line, a usage error on an unknown or a missing home', () =>
 {
     const root = repo({ env: { ALFRED_CODE_DOCS_VERSIONING: 'local' } });
     const out = execFileSync(process.execPath, [path.join(import.meta.dirname, 'git-hygiene.js'), '--root', root], { encoding: 'utf8' });
     assert.match(out, /^git-hygiene: offer \.alfred\/\t/);
     assert.throws(() => execFileSync(process.execPath, [path.join(import.meta.dirname, 'git-hygiene.js'), '--root', root, '--apply', 'nowhere'], { stdio: 'ignore' }));
+    assert.throws(() => execFileSync(process.execPath, [path.join(import.meta.dirname, 'git-hygiene.js'), '--root', root, '--apply'], { stdio: 'ignore' }), { status: 1 }, '--apply with no home after it');
 });
 
 // Workspace source stage 1: at local scope the folder's own .gitignore hides the data root, so the exclude file's lines go.
