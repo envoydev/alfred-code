@@ -1,4 +1,4 @@
-// PreToolUse gate (matcher: Bash): the PUBLISH ceremony, mechanized - one hook because commit
+// PreToolUse gate (matchers: Bash|PowerShell|Monitor and ^mcp__.*): the PUBLISH ceremony, mechanized - one hook because commit
 // and push are one gate family and share the receipt machinery, the heredoc blanking and the
 // quote masking below. A non-trivial
 // `git commit` runs only after the house review gate (task-verify-code or review-code, plus
@@ -6,9 +6,9 @@
 // recorded as a receipt file the gate step writes. Prose measured unreliable: 8 ungated
 // commit events across 6 audited sessions, including one where the git rule was
 // provably read into context the same session and skipped anyway, and one commit with
-// no user authorization at all. Trivial diffs pass untouched (the rule's own
-// typo/one-line exemption, judged from the working-tree diff). exit 2 = block
-// (stderr fed back to the model); exit 0 = allow.
+// no user authorization at all. A trivial diff (the bar below) skips the receipt, never the user's
+// commit consent. A block asks or denies through hook-prelude.mts askOrBlock; with no prelude it
+// exits 2 (stderr fed back to the model). An allowed act exits 0.
 // The PUBLISH half: `git push` and `gh pr merge` put the work where other people (and CI) get
 // it, and NOTHING gated them - replayed across four bundles, every push and merge passed every
 // guard. In one session the FIRST state-changing act of the run published unpushed commits 18
@@ -92,7 +92,7 @@ type Payload = { tool_name?: string | undefined, tool_input?: ToolInput | null |
 type GitOptions = import('child_process').ExecFileSyncOptionsWithBufferEncoding;
 type GitSafe = (argv: string[], opts?: GitOptions) => [string, string[], GitOptions];
 type WriteFn = (chunk: string | Uint8Array, ...rest: unknown[]) => boolean;
-/** What hook-prelude.mts hands over: TypeScript cannot see the members it adds with Object.assign, so the module is typed by this shape. */
+/** The members of hook-prelude.mts this guard reads; one marked optional may be missing from an older prelude copy. */
 type Prelude = {
   envOf: (env: Record<string, string | undefined>, suffix: string) => string | undefined,
   standDown: (hook: string) => boolean,
@@ -2014,7 +2014,7 @@ if (!commitMatch) { if (askMatch) forgeAsk(askMatch); process.exit(0); }
 // tree against HEAD - alone under `--only` (the default), on top of the index under `--include`.
 // At most 2MB of text is read: a binary file and a single file past the cap are skipped (their
 // text is never read), and past the total the scan stops adding text but keeps every hit it found.
-// The two shapes are COPIES of guard-secret-value.js, pinned by meta/shared-rules.json
+// The two shapes are COPIES of guard-secret-value-command.mts, pinned by meta/shared-rules.json
 // (credential-literal-shapes, credential-literal-pem). No g flag.
 const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
 const PEM_PRIVATE = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/;

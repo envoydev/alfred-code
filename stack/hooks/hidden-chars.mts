@@ -6,7 +6,7 @@
 // so the file passes that sweep. Not a hook: the copy route copies it beside the hooks, the plugin
 // route loads it from its own directory.
 
-export const HIDDEN_CHAR_RE = /[\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|\uDB40[\uDC00-\uDC7F]/g;
+const HIDDEN_CHAR_RE = /[\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]|\uDB40[\uDC00-\uDC7F]/g;
 
 // The joiners and the bidi marks are TEXT where a script needs them, and hidden anywhere else: a zero-width joiner
 // between two emoji parts (the sequence that builds one emoji) or two non-ASCII letters, a zero-width
