@@ -72,22 +72,11 @@ type ToolInput = { [field: string]: unknown, file_path?: unknown, notebook_path?
 type EntryPush = { pieces: [string, string][], files: RecordFiles, marks: Marks, sent: unknown[] };
 type SeatFile = { frontmatter: string };
 type PrintedRange = { file: string, ranges: [number, number][] };
-// What the hook reads of hook-prelude.mts, whose Object.assign members the compiler cannot see.
-interface Prelude
-{
-  standDown: (hook: string) => boolean;
-  checkoutsOf: (dir: string) => string[];
-  sweepStale: (dir: string, prefix: string) => unknown;
-  qualityPart: (skill: string, args: unknown) => string;
-  verdictFields: () => object;
-  partOff: (hook: string, part: string) => boolean;
-  hookDisabled: (hook: string) => boolean;
-  blockingStdio: () => void;
-  cursorStandDown: (input: HookInput, file: string) => boolean;
-  askOrBlock: (input: HookInput | undefined, reason: string | undefined, options: { guard: string, cls: string, route: string, env: NodeJS.ProcessEnv }) => unknown;
-}
-type ToolsLib = { pluginAgentFile: (home: string, plugin: string, seat: string, env: NodeJS.ProcessEnv) => string | null, wantsSuggest: (home: string) => boolean, markSuggested: (home: string) => void, suggestOnce: (home: string) => boolean, toolsLine: (options: { projectRoot: string, env: NodeJS.ProcessEnv, seat: SeatFile | 'other' | null, suggest: boolean }) => string, SUGGEST_LINE: string, memoryMode: (options: { projectRoot: string, env: NodeJS.ProcessEnv }) => string, jobOrder: (options: { projectRoot: string, env: NodeJS.ProcessEnv, job: string }) => { ranks: unknown[] }, memoryStartLine: (options: { projectRoot: string, env: NodeJS.ProcessEnv }) => string };
-type CaptureReader = { scopeOf: (value: string) => { test: (target: string) => boolean }[] };
+// The modules this hook loads lazily, each as its own module type: the prelude, and the capture-preferences scripts the
+// library copy carries (required through their entries, which re-export these modules).
+type Prelude = typeof import('./hook-prelude.mts');
+type ToolsLib = typeof import('../skills/capture-preferences/scripts/tools-command.mts');
+type CaptureReader = typeof import('../skills/capture-preferences/scripts/preferences-command.mts');
 type ForgeLib = { classifyCommand: (command: string, cwd?: string, options?: { parsed?: unknown }) => Iterable<{ concept: string }>, classify: (input: unknown) => { concept: string } | null, PREF_HOLD: Set<string> };
 type ShellCmd = { stage: number, index: number, words?: { src: string, e: number }[], redirs?: { op: string, at: number, target?: { raw: string, e: number } | null }[] };
 type ShellWord = { name: string, argv: string[], at: number, via?: string, cmd?: ShellCmd | null };
@@ -118,7 +107,7 @@ const toolsLib = (): ToolsLib | null => {
   return toolsCache;
 };
 try { forgeLib = require(path.join(import.meta.dirname, 'forge.mts')); } catch { /* no classifier: forge writes past git go unread */ }
-const prelude = (): Prelude | null => { try { return require('./hook-prelude.mts') as unknown as Prelude; } catch { return null; } };
+const prelude = (): Prelude | null => { try { return require('./hook-prelude.mts') as Prelude; } catch { return null; } };
 
 const envOf = (env: NodeJS.ProcessEnv, suffix: string): string | undefined => { const v = env[`ALFRED_CODE_${suffix}`]; return v === '' ? undefined : v; };
 const dataRootRel = () => (layout ? layout.dataRoot() : '.alfred');
@@ -126,7 +115,7 @@ const docsRootRel = () => (layout ? layout.docsRoot() : envOf(process.env, 'DOCS
 
 const PREFS = 'preferences';
 // The hand-over order is the priority order: the user's own two docs first, the captured project doc after them.
-export const CODE_DOCS: DocDef[] = [
+const CODE_DOCS: DocDef[] = [
   { key: 'PERSONAL-CODE', file: 'PERSONAL-CODE-PREFERENCES.md', entries: true },
   { key: 'ARCHITECTURE', file: 'ARCHITECTURE-PREFERENCES.md', entries: true },
   { key: 'PROJECT-CODE', file: 'PROJECT-CODE-PREFERENCES.md', sectioned: true },
@@ -469,7 +458,7 @@ const coversAny = (s: Section, targets: string[]) => s.reach.length > 0 && targe
 // What of the code docs this edit still needs: the user's two docs' entries this edit reaches (or that reach every edit)
 // not yet handed, and the project doc's covering and cover-less sections not yet handed. `all` (a designer) takes every
 // entry and section.
-export function codeNeeds(docs: Doc[], marks: Marks, targets: string[], all: boolean): Need[] {
+function codeNeeds(docs: Doc[], marks: Marks, targets: string[], all: boolean): Need[] {
   const needs: Need[] = [];
   for (const d of docs) {
     if (!d.sectioned && !d.entries) { if (!docRead(d, marks)) needs.push({ doc: d }); continue; }
@@ -542,7 +531,7 @@ function codeParts(ctx: Context, needs: Need[], room: number, fullRoom: boolean,
 // (`review`), or a design load's hand-over (`design`): the same parts, worded for the work it does; `kind` names the docs a
 // seat was handed. A design load is no hold, so nothing comes with a retry: it marks only what it pasted whole and names
 // the rest, which the first scoped edit still hands over.
-export function codeReason(ctx: Context, needs: Need[], targets: string[], room: number, fullRoom: boolean, mode: 'change' | 'read' | 'review' | 'design' = 'change', kind: string = 'code'): { text: string, marks: string[], used: number } {
+function codeReason(ctx: Context, needs: Need[], targets: string[], room: number, fullRoom: boolean, mode: 'change' | 'read' | 'review' | 'design' = 'change', kind: string = 'code'): { text: string, marks: string[], used: number } {
   const target = targets[0] || '';
   const design = mode === 'design';
   const c = codeParts(ctx, needs, room, design ? false : fullRoom, target ? `the sections for ${target}` : '');
@@ -598,7 +587,7 @@ function restLines(needs: Need[], marks: string[]): string[] {
 }
 
 // The git doc, its locked entries as the SEED states them (an edited copy named, never trusted), then the rest.
-export function gitReason(doc: Doc, room: number): { text: string, used: number } {
+function gitReason(doc: Doc, room: number): { text: string, used: number } {
   const { sections } = parseDoc(doc.text);
   const head = `Before this git write, read the user's git preferences - ${doc.file} (${doc.rel}), as it reads now:`;
   const tail = 'Follow them for this command and every later git write; now run the command again.';
@@ -803,7 +792,7 @@ function printedRanges(w: { argv: string[], name: string }, lines: (file: string
 // (usage audit 2026-11-03 U18: `sed -n 32,112p` and `238,294p` of two sections marked nothing, and a 21.4k plan
 // Write was held to hand them over again). A range piped on into another stage or sent to a file prints nothing the
 // model reads, and neither does a doc the command writes. A name in an echo, a toc `show` and a peek mark nothing.
-export function shellMarks(ctx: Context, command: string, targets: string[], cwd: string): string[] {
+function shellMarks(ctx: Context, command: string, targets: string[], cwd: string): string[] {
   const reader = (shellReader as ShellReader);
   let words: ShellWord[] = [];
   try { words = (reader.commandWords(command) as ShellWord[]); } catch { return []; }
@@ -928,7 +917,7 @@ function shellNorm(t: unknown): string {
   const home = /^~(?:[\\/]|$)/.test(s) ? reader.homeDir() : '';
   return reader.nativePath(s === '~' ? home : home ? path.join(home, s.slice(2)) : s);
 }
-export function shellTargets(command: unknown, cwd: string): string[] {
+function shellTargets(command: unknown, cwd: string): string[] {
   const reader = (shellReader as ShellReader);
   try {
     const scan = reader.scanShell(String(command), { cwd, files: false });
@@ -1035,7 +1024,7 @@ function stackSeat(ctx: Context, type: unknown): string {
 }
 // What a seat is handed: a judge the code docs; the architecture analyzer the architecture doc, where `arch` holds -
 // inside an architecture quality run at its start, and after a start that handed it at its reads.
-export function seatDocs(ctx: Context, type: unknown, arch: unknown): SeatDocs | null {
+function seatDocs(ctx: Context, type: unknown, arch: unknown): SeatDocs | null {
   const seat = stackSeat(ctx, type);
   if (JUDGE.test(seat)) return { defs: CODE_DOCS, kind: 'code' };
   if (ARCH_SEAT.test(seat) && arch) return { defs: CODE_DOCS.filter((d) => d.key === 'ARCHITECTURE'), kind: 'architecture' };
@@ -1174,7 +1163,7 @@ function memoryText(ctx: Context, used: number): string {
 // A seat's start, or a typed review's: the docs it judges against (`seat` from seatDocs), every section of the project doc
 // as far as it fits. With a record to keep (`files`) what was handed is marked there, with `extra` beside it, and the
 // entries one room could not hold wait for its first reads; with none, they are named.
-export function seatPush(ctx: Context, files: RecordFiles | null, seat: SeatDocs, extra: { arch?: boolean } = {}): string {
+function seatPush(ctx: Context, files: RecordFiles | null, seat: SeatDocs, extra: { arch?: boolean } = {}): string {
   const docs = (seat.defs.map((d) => readDoc(ctx, d)).filter(Boolean) as Doc[]);
   if (!docs.length) return '';
   const marks: Marks = files ? loadMarks(files) : {};
@@ -1311,7 +1300,7 @@ let PUSH: EntryPush | null = null, WROTE = false; const ENTRY_ROOM = 3600;
 const DENY_ONLY_ENV = Object.freeze({ ALFRED_CODE_GUARD_ASK: '0' });
 function holdCall(input: HookInput | undefined, text: string | undefined): void {
   const p = prelude();
-  if (p && p.askOrBlock) { p.askOrBlock(input, text, { guard: 'preferences-session', cls: 'route', route: 'read the preferences this reason hands over, then repeat the call', env: { ...process.env, ...DENY_ONLY_ENV } }); return; }
+  if (p && p.askOrBlock && input) { p.askOrBlock(input, text, { guard: 'preferences-session', cls: 'route', route: 'read the preferences this reason hands over, then repeat the call', env: { ...process.env, ...DENY_ONLY_ENV } }); return; }
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: text } })); // guard-ask fallback: no prelude
 }
 function emit(event: string, extra: { block?: boolean, additionalContext?: string, permissionDecisionReason?: string }, input?: HookInput): void {

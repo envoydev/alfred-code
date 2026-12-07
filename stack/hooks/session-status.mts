@@ -17,7 +17,7 @@ type Exec = (cmd: string, argv: string[], opts: ExecFileSyncOptionsWithStringEnc
 type Gate = () => unknown;
 type GitCall = [string, string[], ExecFileSyncOptionsWithStringEncoding];
 type WriteResult = 'skipped' | 'unchanged' | 'written';
-// The members of each engine this file reads; the engines are plain JavaScript, so these name only what is used.
+// The members of each engine this file reads, and all a test's fake engine (`deps`) has to give.
 interface Layout
 {
   dirKey: (p: string) => string;
@@ -118,14 +118,14 @@ interface ExcludeGroup { top: string; drop: Set<string>; keep: Set<string>; base
 // `plan` came last in 3.12 (PF1 D12): a file without it is still read, and upgraded in place at its next write.
 export const FIELDS: readonly (keyof StatusFile)[] = Object.freeze(['schema', 'session', 'fullContext', 'updatedAt', 'model', 'window', 'resumeAt', 'autoRun', 'scorer', 'autoCompact',
   'handoffPrompt', 'plan']);
-export const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
+const ID_RE = /^[A-Za-z0-9_-]{1,128}$/;
 export const PRUNE_MS = 7 * 86400000;
 export const SLOW_MS = 200;
-export const PROMPT_MAX = 1000;
+const PROMPT_MAX = 1000;
 export const EXCLUDE_COMMENT = '# alfred-code: session-inspector status files';
 // history-session's SessionStart timeout is 10s, and a timed-out hook's output - the history start block with it - is
 // discarded: no exclude spawn starts past 8s of the process's life.
-export const EXCLUDE_DEADLINE_MS = 8000;
+const EXCLUDE_DEADLINE_MS = 8000;
 const DAY_MS = 86400000;
 const PRUNE_NAME = /^[A-Za-z0-9_-]{1,128}\.json(?:\.\d+\.tmp)?$/;
 const STATUS_PARTS = ['.claude', 'session-inspector', 'status'];
@@ -140,7 +140,7 @@ export const SWEEP_ROOT_MIN_AGE_MS = 25 * 3600 * 1000;
 const ROOT_FORM_LINE = '/.claude/session-inspector/status/';
 
 // The engines, each loaded on first use: an unchanged prompt pays one small file read, never fresh-session's load.
-const ENGINE_FILES: Record<EngineName, string> = { fresh: './fresh-session.mts', prelude: './hook-prelude.mts', history: './history.js', layout: './layout.mts', planStatus: './plan-status.js' };
+const ENGINE_FILES: Record<EngineName, string> = { fresh: './fresh-session.mts', prelude: './hook-prelude.mts', history: './history-command.mts', layout: './layout.mts', planStatus: './plan-status-command.mts' };
 const loaded: { [N in EngineName]?: Engines[N] | null } = {};
 const engine = <N extends EngineName>(name: N): Engines[N] | null =>
 {
@@ -183,7 +183,7 @@ export function rootOf(payload: unknown, env: Env = process.env): string | null 
 }
 // A base belongs to the project: inside its root by real path (case-folded on Windows), or inside a linked worktree
 // whose main checkout is the project's (A8) - so a `cd ~` never writes into the account's own .claude/.
-export function ownBase(base: string | null, root: string | null, deps?: DepsInput | null): boolean {
+function ownBase(base: string | null, root: string | null, deps?: DepsInput | null): boolean {
   try {
     const L = depsOf(deps).layout;
     if (!L || !base || !root) return false;
@@ -304,7 +304,7 @@ export const statusFile = (payload: unknown, deps?: DepsInput | null, readerIsOn
 const compactOn = (p: Payload, d: Deps): boolean | null => (d.prelude && d.prelude.compactCause ? Boolean(d.prelude.compactCause(p, d.env)) : null);
 // The prompt writes an auto-compact-only change at once; a window's own change waits for the Stop.
 const compactSame = (s: StatusFile, p: Payload, d: Deps): boolean => { try { return !s.autoCompact || s.autoCompact.on === compactOn(p, d); } catch { return true; } };
-export function scoringField(state: unknown): ScorerField | null {
+function scoringField(state: unknown): ScorerField | null {
   const given = state as { usable?: unknown; on?: unknown; level?: unknown; rounds?: unknown } | null | undefined;
   return given && typeof given === 'object' && given.usable ? { on: Boolean(given.on), level: given.level, rounds: given.rounds } : null;
 }

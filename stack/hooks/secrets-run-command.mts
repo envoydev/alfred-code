@@ -4,8 +4,9 @@
 // chain's back-references prove it). In any other folder no chain value is passed, so a user-scope wrap never hands a
 // tree's secrets to a server launched in an unrelated project. stdin and stdout are inherited untouched - stdout is the
 // MCP protocol - and stderr is masked line by line, each value of MASK_MIN or more characters shown as <KEY>. The exit
-// code is the command's, 1 when it cannot start. The secret guard denies a shell command naming this file and points
-// to its --with-sensitive, which masks both streams.
+// code is the command's, 1 when it cannot start. In core mode (a Cursor payload, PowerShell, Monitor, a background call,
+// a client under the masker's floor) the secret guard refuses a shell command naming this file and points to its
+// --with-sensitive; elsewhere the run is a command like any other, and the guard's output masker covers what it prints.
 // An engine (HOOK_ENGINES): Node's own modules, and ./layout.mts and ./secret-chain.mts beside it.
 import { spawn } from 'child_process';
 import fs, { existsSync, realpathSync } from 'fs';
@@ -17,13 +18,8 @@ const ENTRY_FILE = fileURLToPath(new URL('./secrets-run.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-// The members of layout.mts this file reads; its inferred types do not hold here.
-interface Layout
-{
-    projectRootOf(cwd: string): { project: string };
-    workspaceOn(options: { env: NodeJS.ProcessEnv; projectRoot: string }): boolean;
-    workspaceChain(start: string, options: { env: NodeJS.ProcessEnv }): { members: { root: string }[] };
-}
+// layout.mts as its own module type; main loads it lazily, inside the try that passes no chain value without it.
+type Layout = typeof import('./layout.mts');
 declare global
 {
     // The stream handle blockingStdio reads, which Node has and its typings leave out.

@@ -20,10 +20,10 @@ interface Tail { text: string; reachedStart: boolean }
 const REPLY_MAX_PROSE_CHARS = 900;
 const REPLY_MAX_LEAD_SENTENCES = 3;
 const MIN_SENTENCE_WORDS = 3;
-// The lift words of the budget line itself (BUDGET_TEXT in communication-reminder.js), so the note never contradicts it.
+// The lift words of the budget line itself (BUDGET_TEXT in communication-reminder-command.mts), so the note never contradicts it.
 const LIFT_PATTERN = /\b(?:in detail|step by step|teach me|walk me through|eli5|write a plan)\b/i;
 // The field lines the communication rule and the skills require in a close. One closed set: a line that starts with one
-// of these labels is outside the budget, with its wrapped lines. The label shape is a copy of guard-stop-contract.js's
+// of these labels is outside the budget, with its wrapped lines. The label shape is a copy of guard-stop-contract-command.mts's
 // LABEL_HEAD and LABEL_TAIL (list marker, bold or underscore marks, any case); hooks are separate files, so it is copied.
 const FIELD_LABELS = Object.freeze(['Result', 'Progress', 'Leftovers', 'Deferred by you', 'Checks', 'Cleanup']);
 const CLOSE_LABEL = 'Checks';
@@ -94,16 +94,18 @@ function parseEntry(line: string): TranscriptEntry | null {
   } catch { return null; }
 }
 
+const isPart = (value: unknown): value is ContentPart => value !== null && typeof value === 'object';
+
 function textOf(entry: TranscriptEntry): string {
   const content = entry.message && entry.message.content;
   if (typeof content === 'string') return content;
   if (!Array.isArray(content)) return '';
-  return (content as (ContentPart | null)[]).filter((part): part is ContentPart & { text: string } => Boolean(part) && part?.type === TEXT_PART && typeof part.text === 'string').map((part) => part.text).join(NEWLINE);
+  return content.filter(isPart).filter((part): part is ContentPart & { text: string } => part.type === TEXT_PART && typeof part.text === 'string').map((part) => part.text).join(NEWLINE);
 }
 
 function hasPart(entry: TranscriptEntry, types: readonly string[]): boolean {
   const content = entry.message && entry.message.content;
-  return Array.isArray(content) && (content as (ContentPart | null)[]).some((part) => part && types.includes(part.type as string));
+  return Array.isArray(content) && content.some((part) => isPart(part) && typeof part.type === 'string' && types.includes(part.type));
 }
 
 // The text of a request nobody but a person typed, or null: a user turn, or a prompt queued while a turn ran. Where the
