@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import { expectOf, failing, jsonl, say, tool, user } from './skill-comply-fixture.mts';
 import * as sc from './skill-comply.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -21,17 +22,6 @@ const groupAt = (parts: RegExpMatchArray, index = 1): string => {
 // The ask blocks of a markdown text: each one's lines, trimmed.
 const asks = (text: unknown): string[][] => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)]
     .map((m) => groupAt(m).split('\n').map((l) => l.trim()).filter(Boolean));
-
-interface Block { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: string }
-interface TranscriptRow { type: string; parent_tool_use_id?: string; message: { id?: string; role: string; content: string | Block[] } }
-
-let seq = 0;
-const tool = (name: string, input: Record<string, unknown>): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });
-const say = (text: string): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
-const user = (text: string): TranscriptRow => ({ type: 'user', message: { role: 'user', content: text } });
-const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const expectOf = (name: string): sc.Expectation => sc.loadExpectation(name).data;
-const failing = (r: sc.GradeResult): string[] => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
 
 test('U33: 4b\'s execution verdict rides the close ask\'s question as its Execution: line', () =>
 {

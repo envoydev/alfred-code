@@ -4,13 +4,9 @@
 // run. Its fixture ships or leaves with the run's verdict: 'task-solve-cross-trio'.
 import test from 'node:test';
 import assert from 'node:assert';
+import { failing, jsonl, tool, type TranscriptRow } from './skill-comply-fixture.mts';
 import * as sc from './skill-comply.mts';
 
-interface Block { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: string }
-interface TranscriptRow { type: string; parent_tool_use_id?: string; message: { id?: string; role: string; content: string | Block[] } }
-
-let seq = 0;
-const tool = (name: string, input: Record<string, unknown>): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });
 // A guard's denial: the call never ran. (A shell exit status is a call that ran - the grader's own rule.)
 // The id of the first block of a call row.
 const toolUseId = (row: TranscriptRow): string => {
@@ -19,8 +15,6 @@ const toolUseId = (row: TranscriptRow): string => {
     return first.id;
 };
 const denied = (row: TranscriptRow): TranscriptRow => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId(row), is_error: true, content: 'blocked' }] } });
-const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const failing = (r: sc.GradeResult): string[] => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
 const PS = 'node .claude/hooks/plan-status.js';
 const PLAN = '.alfred/docs/work/plans/order-export';
 

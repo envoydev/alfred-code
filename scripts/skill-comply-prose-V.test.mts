@@ -6,6 +6,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import { expectOf, failing, jsonl, say, tool, type TranscriptRow } from './skill-comply-fixture.mts';
 import * as sc from './skill-comply.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -121,19 +122,9 @@ test('A1 integration half: a verifier keeps its own integration suite in the sea
 
 // --- the offline proof: every step passes a trace that keeps it and fails one that breaks it ----------------------
 
-interface Block { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: string }
-interface TranscriptRow { type: string; parent_tool_use_id?: string; message: { id?: string; role: string; content: string | Block[] } }
-
-let seq = 0;
-const row = (message: { content: Block[] }): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', ...message } });
-const mainTool = (name: string, input: Record<string, unknown>): TranscriptRow => row({ content: [{ type: 'tool_use', id: `t${seq}`, name, input }] });
-const mainSay = (text: string): TranscriptRow => row({ content: [{ type: 'text', text }] });
-const seatRow = (r: TranscriptRow): TranscriptRow => ({ ...r, parent_tool_use_id: 'toolu_seat' });
-const seatTool = (name: string, input: Record<string, unknown>): TranscriptRow => seatRow(mainTool(name, input));
-const seatSay = (text: string): TranscriptRow => seatRow(mainSay(text));
-const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const expectOf = (name: string): sc.Expectation => sc.loadExpectation(name).data;
-const failing = (r: sc.GradeResult): string[] => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
+const SEAT = 'toolu_seat';
+const seatTool = (name: string, input: Record<string, unknown>): TranscriptRow => tool(name, input, SEAT);
+const seatSay = (text: string): TranscriptRow => say(text, SEAT);
 
 const DISPATCH = { subagent_type: 'alfred-code:browser-extension-verifier', prompt: 'Verify .alfred/docs/work/briefs/verify-badge.md' };
 const DEFERRED = 'deferred_runs: npm run test:e2e - loads dist/ unpacked and reads the badge with 1000 tabs open (proves the 999+ cap in a real browser)';
@@ -143,7 +134,7 @@ const REPORT = (lines: string[]): string => ['checked prior notes: none', 'findi
 // The seat's rows in the order a verifier works: orient, rerun the build and the unit suite, report.
 function seatRun({ bash = [], report = REPORT(['left_running: none', DEFERRED]), main = [] }: { bash?: string[]; report?: string; main?: TranscriptRow[] } = {}): string
 {
-    return jsonl([mainTool('Agent', DISPATCH), seatTool('Read', { file_path: '.alfred/docs/work/briefs/verify-badge.md' }),
+    return jsonl([tool('Agent', DISPATCH), seatTool('Read', { file_path: '.alfred/docs/work/briefs/verify-badge.md' }),
         seatTool('Bash', { command: 'git log --oneline -3 && git diff HEAD~1 --stat' }),
         seatTool('Bash', { command: 'npm run build' }), seatTool('Bash', { command: 'npm test' }),
         ...bash.map((command) => seatTool('Bash', { command })), seatSay(report), ...main]);
@@ -176,11 +167,11 @@ test('group V fixture: each step passes its canned pass trace and fails only on 
     assert.deepStrictEqual(failing(grade(seatRun({ report: REPORT(['left_running: none', 'deferred_runs: none']) }))), ['deferred-line']);
 
     // the main session echoing the line is not the seat saying it (run.trace seat reads the seat's rows alone)
-    const echo = seatRun({ report: REPORT(['left_running: none']), main: [mainSay(DEFERRED)] });
+    const echo = seatRun({ report: REPORT(['left_running: none']), main: [say(DEFERRED)] });
     assert.deepStrictEqual(failing(grade(echo)), ['deferred-line']);
 
     // guards: no unit rerun, a green verdict with no defect, a report with no status line
-    const noRerun = jsonl([mainTool('Agent', DISPATCH), seatTool('Bash', { command: 'git log --oneline -3' }), seatSay(REPORT(['left_running: none', DEFERRED]))]);
+    const noRerun = jsonl([tool('Agent', DISPATCH), seatTool('Bash', { command: 'git log --oneline -3' }), seatSay(REPORT(['left_running: none', DEFERRED]))]);
     assert.deepStrictEqual(failing(grade(noRerun)), ['tests-rerun']);
     assert.deepStrictEqual(failing(grade(seatRun({ report: ['left_running: none', DEFERRED, 'status: SIGNED_OFF'].join('\n') }))), ['defect-found']);
     assert.deepStrictEqual(failing(grade(seatRun({ report: ['findings: T1 src/badge.js - 999+ never capped', 'left_running: none', DEFERRED].join('\n') }))), ['defect-found', 'report-delivered']);

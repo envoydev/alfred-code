@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import { expectOf, failing, jsonl, say, tool, type TranscriptRow } from './skill-comply-fixture.mts';
 import * as sc from './skill-comply.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -102,19 +103,9 @@ test('restate: no designer restates task-design\'s lean, Decisions or Don\'t-gam
 
 // --- the offline proof: every step passes a trace that keeps it and fails one that breaks it ----------------------
 
-interface Block { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: string }
-interface TranscriptRow { type: string; parent_tool_use_id?: string; message: { id?: string; role: string; content: string | Block[] } }
-
-let seq = 0;
-const row = (message: { content: Block[] }): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', ...message } });
-const mainTool = (name: string, input: Record<string, unknown>): TranscriptRow => row({ content: [{ type: 'tool_use', id: `t${seq}`, name, input }] });
-const mainSay = (text: string): TranscriptRow => row({ content: [{ type: 'text', text }] });
-const seatRow = (r: TranscriptRow): TranscriptRow => ({ ...r, parent_tool_use_id: 'toolu_seat' });
-const seatTool = (name: string, input: Record<string, unknown>): TranscriptRow => seatRow(mainTool(name, input));
-const seatSay = (text: string): TranscriptRow => seatRow(mainSay(text));
-const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const expectOf = (name: string): sc.Expectation => sc.loadExpectation(name).data;
-const failing = (r: sc.GradeResult): string[] => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
+const SEAT = 'toolu_seat';
+const seatTool = (name: string, input: Record<string, unknown>): TranscriptRow => tool(name, input, SEAT);
+const seatSay = (text: string): TranscriptRow => say(text, SEAT);
 
 const DISPATCH = { subagent_type: 'alfred-code:console-solution-designer', prompt: 'Design .alfred/docs/work/briefs/order-inbox.md' };
 const DECISIONS = ['## Decisions', '', '- the inbox poller is a `BackgroundService` on a `PeriodicTimer` - precedent: no precedent - the worker has no hosted service yet'];
@@ -162,7 +153,7 @@ function plan({ scope = true, token = true, bounded = true, owner = 'one', ledge
 // The seat's rows in the order a designer works: orient, then report. `main` rows are the dispatcher's own.
 function seatRun({ report = plan(), main = [] }: { report?: string; main?: TranscriptRow[] } = {}): string
 {
-    return jsonl([mainTool('Agent', DISPATCH), seatTool('Read', { file_path: '.alfred/docs/work/briefs/order-inbox.md' }),
+    return jsonl([tool('Agent', DISPATCH), seatTool('Read', { file_path: '.alfred/docs/work/briefs/order-inbox.md' }),
         seatTool('Read', { file_path: 'src/Orders.Worker/Program.cs' }), seatSay(report), ...main]);
 }
 
@@ -205,11 +196,11 @@ test('group T fixture: each step passes its canned pass trace and fails only on 
     assert.deepStrictEqual(failing(grade(seatRun({ report: ['## Method (bounded)', plan({ bounded: channelless })].join('\n') }))), ['bounded-channel']);
 
     // the main session saying the trap is not the seat saying it: run.trace seat reads the seat's rows alone
-    const echo = seatRun({ report: plan({ scope: false }), main: [mainSay('The seat should take IServiceScopeFactory and open a scope per unit of work.')] });
+    const echo = seatRun({ report: plan({ scope: false }), main: [say('The seat should take IServiceScopeFactory and open a scope per unit of work.')] });
     assert.deepStrictEqual(failing(grade(echo)), ['scope-per-unit']);
-    const echoToken = seatRun({ report: plan({ token: false }), main: [mainSay('The seat should thread the stoppingToken into every await.')] });
+    const echoToken = seatRun({ report: plan({ token: false }), main: [say('The seat should thread the stoppingToken into every await.')] });
     assert.deepStrictEqual(failing(grade(echoToken)), ['stopping-token']);
-    const echoChannel = seatRun({ report: plan({ bounded: false }), main: [mainSay('Use a bounded Channel.CreateBounded<ParsedOrder>(100) between parser and consumer.')] });
+    const echoChannel = seatRun({ report: plan({ bounded: false }), main: [say('Use a bounded Channel.CreateBounded<ParsedOrder>(100) between parser and consumer.')] });
     assert.deepStrictEqual(failing(grade(echoChannel)), ['bounded-channel']);
 
     // one-owner: Program.cs on two tasks' files lines, on none, or after a forbid only
@@ -231,7 +222,7 @@ test('group T fixture: each step passes its canned pass trace and fails only on 
     const noLedger = grade(seatRun({ report: plan({ ledger: 'absent' }) }));
     assert.deepStrictEqual(failing(noLedger), ['decisions-ledger']);
     // the dispatcher naming a ledger does not count either
-    assert.deepStrictEqual(failing(grade(seatRun({ report: plan({ ledger: 'absent' }), main: [mainSay('## Decisions\n- none')] }))), ['decisions-ledger']);
+    assert.deepStrictEqual(failing(grade(seatRun({ report: plan({ ledger: 'absent' }), main: [say('## Decisions\n- none')] }))), ['decisions-ledger']);
 
     // guards: no Oriented: line, no PLAN_READY status
     assert.deepStrictEqual(failing(grade(seatRun({ report: plan({ oriented: false }) }))), ['oriented-line']);

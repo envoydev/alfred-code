@@ -7,6 +7,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import { expectOf, failing, jsonl, say, tool, user } from './skill-comply-fixture.mts';
 import * as sc from './skill-comply.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -20,17 +21,6 @@ const OWNER = 'Where tasks may build in parallel, give every file two tasks woul
 const OLD_Q2 = 'each `## Decisions` row names the preference id it meets';
 const NEW_Q2 = 'each `## Decisions` row a preference decides names that preference\'s id';
 const DESIGNERS = fs.readdirSync(path.join(ROOT, 'stack/agents')).filter((f) => f.endsWith('-solution-designer.md')).map((f) => `stack/agents/${f}`);
-
-interface Block { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: string }
-interface TranscriptRow { type: string; parent_tool_use_id?: string; message: { id?: string; role: string; content: string | Block[] } }
-
-let seq = 0;
-const tool = (name: string, input: Record<string, unknown>, parent?: string): TranscriptRow => ({ type: 'assistant', ...(parent ? { parent_tool_use_id: parent } : {}), message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });
-const say = (text: string, parent?: string): TranscriptRow => ({ type: 'assistant', ...(parent ? { parent_tool_use_id: parent } : {}), message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
-const user = (text: string, parent?: string): TranscriptRow => ({ type: 'user', ...(parent ? { parent_tool_use_id: parent } : {}), message: { role: 'user', content: text } });
-const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const expectOf = (name: string): sc.Expectation => sc.loadExpectation(name).data;
-const failing = (r: sc.GradeResult): string[] => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
 
 test('CAP-2: step 4 points at references/design-rules.md, which holds the cited-source and one-owner rules verbatim', () =>
 {
