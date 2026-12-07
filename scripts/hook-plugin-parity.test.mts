@@ -121,8 +121,11 @@ test('a missing prelude leaves every hook running - the gate is fail-open', () =
     // copied beside the hooks, so their absence would be a different bug than the one under test.
     const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'noprelude-'));
     for (const hook of WIRED) for (const name of [hook + '.js', hook + '-command.mts']) if (fs.existsSync(path.join(HOOKS_DIR, name))) fs.copyFileSync(path.join(HOOKS_DIR, name), path.join(tmp, name));
-    for (const extra of (require('./install/alfred-code-command.mts') as { HOOK_ENGINES: string[] }).HOOK_ENGINES)
-        fs.copyFileSync(path.join(HOOKS_DIR, extra), path.join(tmp, extra));
+    // The shared modules ride beside the hooks too (a plugin ships the whole hooks folder; the copy route copies
+    // HOOK_MODULES): only the prelude is left out, since its absence is the case under test.
+    const lists = require('./install/alfred-code-command.mts') as { HOOK_ENGINES: string[]; HOOK_MODULES: string[] };
+    for (const extra of [...lists.HOOK_ENGINES, ...lists.HOOK_MODULES].filter((name) => name !== 'hook-prelude.mts'))
+        if (fs.existsSync(path.join(HOOKS_DIR, extra)) && !fs.existsSync(path.join(tmp, extra))) fs.copyFileSync(path.join(HOOKS_DIR, extra), path.join(tmp, extra));
     const dir = fixture('guard-read-whole-file');
     for (const hook of WIRED)
     {
