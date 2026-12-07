@@ -23,19 +23,21 @@
 //     2.1.0 the always SKILLS are copies too, adopted the same way; an always SEAT rides the core and
 //     is adopted unless the user denied it.
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { readInstalled, stampCarried, splitPick, homeOf, stackSeat } from '../derive-state-command.mts';
 import type { ItemKind } from '../derive-state-command.mts';
+import { placement } from '../plugin-placement.mts';
+import { computeClosure, findUnknownNames, dropUnknownNames, categoryOf } from '../stack-select-command.mts';
 import { hookDisabled, envOf } from '../../stack/hooks/hook-prelude.mts';
+import { SCOPED_ITEMS } from './args.mts';
 import { BRAND, rowOn } from './brand.mts';
-import { USER_OFF_WINS, corePluginOn, rowsOn } from './plugins-command.mts';
+import { respellKeys, ownFileRef, respellTargets } from './docs.mts';
+import { USER_OFF_WINS, corePluginOn, rowsOn, scopeRank } from './plugins-command.mts';
 import type { RouteFlags as Routes, IsOn, Logger } from './plugins-command.mts';
 import { stackNames } from './manifest.mts';
+import { INSTRUCTION_FILES } from './seeds-constants.mts';
 import type { Layer, Picks as Lists, Graph, GraphNode } from '../stack-select-command.mts';
 import type { Keys } from './docs.mts';
-
-const require = createRequire(import.meta.url);
 
 /** A row of `claude plugin list --json`, as brand.mts rowOn reads it. */
 export type PluginRow = { name: string; marketplace?: string; version?: string; scope?: string; enabled?: boolean };
@@ -66,14 +68,14 @@ const GENERATED_RULE_NAMES = Object.keys(GENERATED_RULES) as (keyof typeof GENER
 // Newest legacy spelling first: a project holding both moves the newer file, and the older one is judged against it.
 const LEGACY_GENERATED: [string, string][] = GENERATED_RULE_NAMES.flatMap((key) => [[`alfred-project-${key}`, GENERATED_RULES[key]], [`baseline-project-${key}`, GENERATED_RULES[key]]]);
 // The one awareness rule replaced three of them (the user's ruling of 2026-10-16): the capture-awareness script writes it,
-// and an update writes it from the moved docs (docs.js migrateAwareness). Its successors are named here for the text
+// and an update writes it from the moved docs (docs.mts migrateAwareness). Its successors are named here for the text
 // re-spell alone - the files are moved by migrateAwareness, never by moveGeneratedRules, since `alfred-project-awareness`
 // is itself a current name there.
 const AWARENESS_RULE = 'alfred-awareness';
 const AWARENESS_SUCCEEDS: Record<string, string> = { 'alfred-agent-awareness': AWARENESS_RULE, 'alfred-project-awareness': AWARENESS_RULE, 'alfred-related-context': AWARENESS_RULE };
 // `alfred-preferences` is no generated rule since 2026-10-21: it ships, and a capture's copy is taken over by the library
 // copy. `project-code-style` is no longer written (the code style is preferences/PROJECT-CODE-PREFERENCES.md, which
-// docs.js migratePreferences moves), but a copy the update kept as the project's own stays out of the read-back's picks.
+// docs.mts migratePreferences moves), but a copy the update kept as the project's own stays out of the read-back's picks.
 export const GENERATED_FILES = new Set([...Object.values(GENERATED_RULES), AWARENESS_RULE, 'project-code-style', ...LEGACY_GENERATED.filter(([old]) => old.startsWith('alfred-project-')).map(([old]) => old)]);
 // The awareness docs an update re-spells beside the generated rules: the capture writes them, so they name the stack's
 // own skills and docs root too - the run book under either name (the 2026-10-29 split renamed it), never the user's own
@@ -98,6 +100,8 @@ const nameOfSkill = (entry: unknown): string => String(entry).split('|').pop() a
 const nameOfMcp = (entry: unknown): string => String(entry).split('|')[0] as string;
 const nameOfPlugin = (entry: unknown): string => String(entry).split('@')[0] as string;
 const nameOfFile = (entry: unknown): string => (String(entry).split('::')[0] as string).replace(/\.(md|js)$/, '');
+// `text` as a RegExp source that matches it literally.
+const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export const CATEGORY = {
     skills: { line: 'skill', name: nameOfSkill },
@@ -510,7 +514,7 @@ export function dropFormerPicks({ lines = [], listing = [], lastVersion = '', co
         const name = m && nameOfPlugin(m[1]);
         return name && Object.hasOwn(FORMER_PLUGINS, name) ? name : null;
     };
-    const named = new Set(lines.map(former).filter(Boolean) as string[]);
+    const named = new Set(lines.map(former).filter((name): name is string => name !== null));
     for (const r of listing)
     {
         const name = r && nameOfPlugin(r.name || '');
@@ -580,16 +584,9 @@ export function renameDeny(settings: Settings, opts: DenyOptions = {}): Settings
     return { ...settings, permissions: { ...settings.permissions, deny: mapped } };
 }
 
-// R128 (Task 22 fix round 1): the names the stack itself wrote into a project - its seeded AGENTS.md
-// and the generated rules (GENERATED_RULES, `project-code-style.md`) - follow a rename, so no
-// session reads a command that no longer exists. Every run, on disk: each old skill or seat name is
-// re-spelled as a whole token, longest first, never inside a longer name - so a file name that embeds
-// one (`alfred-related-context.md`) stays. Only the stack's own files are rewritten - the generated rules and
-// a seed the ledger still holds; the user's own AGENTS.md / CLAUDE.md is named, never touched. The per-file line
-// says how many, and a second run finds nothing.
 // The instruction files a project may hold - a seed of the stack's only while its ledger row still matches, else the
 // project's own.
-export const instructionFiles = (projectRoot: string): string[] => ['AGENTS.md', '.claude/AGENTS.md', 'CLAUDE.md', '.claude/CLAUDE.md'].map((r) => path.join(projectRoot, ...r.split('/')));
+export const instructionFiles = (projectRoot: string): string[] => INSTRUCTION_FILES.map((r) => path.join(projectRoot, ...r.split('/')));
 
 // The rules a capture GENERATED into the project (GENERATED_RULES, an alfred-project-* one an update has not moved yet,
 // project-code-style) - never a catalog rule, never one of the project's own.
@@ -637,12 +634,11 @@ export function moveGeneratedRules({ projectRoot, log = () => {}, note = () => {
 export function respellDocsRoot({ projectRoot, from, to, log = () => {}, note = () => {} }: { projectRoot: string; from: string | null | undefined; to: string | null | undefined; log?: Logger | undefined; note?: Logger | undefined }): number
 {
     if (!from || !to || from === to) return 0;
-    const escape = (o: string): string => o.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp(`(?<![A-Za-z0-9_./-])${escape(from)}(?![A-Za-z0-9_.-])`, 'g');
+    const re = new RegExp(`(?<![A-Za-z0-9_./-])${escapeRegExp(from)}(?![A-Za-z0-9_.-])`, 'g');
     // The awareness rule's @ imports reach the root from .claude/rules/ (`@../../<root>/...`), so the root there sits
     // after a slash the pattern above refuses; it takes the import spelling of the new root (the capture script's
     // awarenessImport).
-    const importRe = new RegExp(`^@\\.\\./\\.\\./${escape(from)}(?=/)`, 'gm');
+    const importRe = new RegExp(`^@\\.\\./\\.\\./${escapeRegExp(from)}(?=/)`, 'gm');
     const importOf = (root: string): string => (/^(?:\/|[A-Za-z]:\/|~\/)/.test(String(root).replace(/\\/g, '/')) ? '' : '../../') + root;
     const done: string[] = [];
     // The inventory doc moved with the docs, so it is read at the new root; its routing rows name the old one.
@@ -659,9 +655,6 @@ export function respellDocsRoot({ projectRoot, from, to, log = () => {}, note = 
     return done.length;
 }
 
-// `owned(rel)` says an instruction file is the stack's own seed (the ledger still holds it at its hash); every
-// other AGENTS.md / CLAUDE.md is the project's, so an old name in it is only named, never rewritten. `onWrite(rel)`
-// hears each owned instruction file this run rewrote, so the ledger keeps it.
 // The old -> new pairs and the patterns both re-spellings read: `re` for a file the stack wrote, and the narrower
 // `nameRe` for the project's own instruction file. Null when no rename applies. A retired MCP server's old names are
 // no pair: no successor ships (2.10.1), and an old tool name in a file may be a server the user added back.
@@ -674,11 +667,10 @@ function respellPatterns(renamed: Renamed | null | undefined)
     const generated: Record<string, string> = Object.fromEntries([...LEGACY_GENERATED.map(([o, n]) => [o, AWARENESS_SUCCEEDS[n] || n]), ...Object.entries(AWARENESS_SUCCEEDS)]);
     const pairs: Record<string, string> = { ...((renamed && renamed.skills) || {}), ...((renamed && renamed.agents) || {}), ...rules, ...generated };
     const olds = Object.keys(pairs).sort((a, b) => b.length - a.length);
-    const escape = (o: string): string => o.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     if (!olds.length) return null;
-    const re = new RegExp(`(?<![A-Za-z0-9_-])(${olds.map(escape).join('|')})(?![A-Za-z0-9_-])`, 'g');
+    const re = new RegExp(`(?<![A-Za-z0-9_-])(${olds.map(escapeRegExp).join('|')})(?![A-Za-z0-9_-])`, 'g');
     // The project's own file: a name inside a path (`scripts/<name>.sh`) or a backticked word is no hit.
-    const nameRe = new RegExp(`(?<![A-Za-z0-9_.-])(?<![A-Za-z0-9_.-]/)(${olds.map(escape).join('|')})(?![A-Za-z0-9_-]|\\.[A-Za-z0-9])`, 'g');
+    const nameRe = new RegExp(`(?<![A-Za-z0-9_.-])(?<![A-Za-z0-9_.-]/)(${olds.map(escapeRegExp).join('|')})(?![A-Za-z0-9_-]|\\.[A-Za-z0-9])`, 'g');
     // A MERGE's old name (spec 5.3, 2026-10-29: the three quality captures in capture-quality) standing as a command - a
     // `/` right before it, that `/` at a line start or after whitespace, a backtick, a quote or `(`, and no `/` after the
     // name - takes its part's topic word, so `/<old capture> src` still runs that part; a path or a plain mention
@@ -697,7 +689,7 @@ function respellPatterns(renamed: Renamed | null | undefined)
 // plan: every line the narrow patterns hit, before and after, so the ask quotes it as its diff and `apply` writes
 // exactly those lines - the same hits the `!!` line counted, nothing else. A line ending (`\r`) and every other
 // line are kept byte for byte.
-// `keys` (docs.js KEY_RENAMES rows whose move is complete) plan the section refs in `keyFiles` too - a file the stack does not
+// `keys` (docs.mts KEY_RENAMES rows whose move is complete) plan the section refs in `keyFiles` too - a file the stack does not
 // own that names a renamed doc's section, read the way the update's !! line read it (a folder-qualified spelling or a bare
 // key after a `/` is another file's path, never a hit). Name and key changes on one line make one row.
 export function respellOwnPlan({ projectRoot, renamed, files = null, keys = [], keyFiles = null }: { projectRoot: string; renamed?: Renamed | null | undefined; files?: string[] | null | undefined; keys?: Keys | undefined; keyFiles?: string[] | null | undefined }): PlanRow[]
@@ -706,7 +698,6 @@ export function respellOwnPlan({ projectRoot, renamed, files = null, keys = [], 
     const plan: PlanRow[] = [];
     const nameFiles = p ? files || instructionFiles(projectRoot) : [];
     const keyed = keys.length ? keyFiles || instructionFiles(projectRoot) : [];
-    const docs = keyed.length ? require('./docs.mts') as typeof import('./docs.mts') : null;
     for (const file of [...new Set([...nameFiles, ...keyed])])
     {
         let text: string;
@@ -717,10 +708,10 @@ export function respellOwnPlan({ projectRoot, renamed, files = null, keys = [], 
         {
             const names: [string, string][] = [];
             let after = p && nameFiles.includes(file) ? before.replace(p.nameRe, (old, name, at, text) => { const to = p.swap(old, name, at, text); names.push([old, to]); return to; }) : before;
-            if (docs && keyed.includes(file))
+            if (keyed.includes(file))
                 for (const [key, homes] of keys)
                 {
-                    const next = docs.respellKeys(after, [[key, homes]], 'awareness', { strict: true, refsOnly: true, keep: docs.ownFileRef(projectRoot, file) });
+                    const next = respellKeys(after, [[key, homes]], 'awareness', { strict: true, refsOnly: true, keep: ownFileRef(projectRoot, file) });
                     if (next !== after) { names.push([(homes[0] as [string, string])[1], key]); after = next; }
                 }
             if (after !== before) plan.push({ file: rel, line: i + 1, before, after, names });
@@ -730,11 +721,11 @@ export function respellOwnPlan({ projectRoot, renamed, files = null, keys = [], 
 }
 
 // The files a section-key respell names and never rewrites: the project's AGENTS.md / CLAUDE.md and every .md under the
-// docs root that is no domain doc, generated rule or branch version the update rewrites itself (docs.js respellTargets) -
+// docs root that is no domain doc, generated rule or branch version the update rewrites itself (docs.mts respellTargets) -
 // a plan, the work folders, the user's own USER-AWARENESS.md.
 export function foreignRefFiles(projectRoot: string, docsBase: string): string[]
 {
-    const own = new Set((require('./docs.mts') as typeof import('./docs.mts')).respellTargets(docsBase));
+    const own = new Set(respellTargets(docsBase));
     const out: string[] = [];
     const walk = (dir: string) =>
     {
@@ -769,6 +760,16 @@ export function respellOwnApply({ projectRoot, plan }: { projectRoot: string; pl
     return done;
 }
 
+// R128 (Task 22 fix round 1): the names the stack itself wrote into a project - its seeded AGENTS.md
+// and the generated rules (GENERATED_RULES, `project-code-style.md`) - follow a rename, so no
+// session reads a command that no longer exists. Every run, on disk: each old skill or seat name is
+// re-spelled as a whole token, longest first, never inside a longer name - so a file name that embeds
+// one (`alfred-related-context.md`) stays. Only the stack's own files are rewritten - the generated rules and
+// a seed the ledger still holds; the user's own AGENTS.md / CLAUDE.md is named, never touched. The per-file line
+// says how many, and a second run finds nothing.
+// `owned(rel)` says an instruction file is the stack's own seed (the ledger still holds it at its hash); every
+// other AGENTS.md / CLAUDE.md is the project's, so an old name in it is only named, never rewritten. `onWrite(rel)`
+// hears each owned instruction file this run rewrote, so the ledger keeps it.
 export function respellRenamed({ projectRoot, renamed, docsPath = '', owned = () => false, onWrite = () => {}, log = () => {}, note = () => {} }: { projectRoot: string; renamed?: Renamed | null | undefined; docsPath?: string | undefined; owned?: ((name: string) => boolean) | undefined; onWrite?: ((name: string) => void) | undefined; log?: Logger | undefined; note?: Logger | undefined }): number
 {
     const patterns = respellPatterns(renamed);
@@ -853,7 +854,6 @@ export function addLines(lines: string[], add: string[] = [], log: Logger = () =
 export function closeLines(lines: string[], { from = [], graph, parked = [], deny = [], log = () => {}, label = 'installed-only' }: { from?: string[] | undefined; graph?: Graph | null | undefined; parked?: string[] | undefined; deny?: unknown; log?: Logger | undefined; label?: string | undefined } = {}): string[]
 {
     if (!graph || !graph.catalog) { log(`${label}: closure skipped - no dependency graph in this source`); return [...lines]; }
-    const { computeClosure, findUnknownNames, dropUnknownNames, categoryOf } = require('../stack-select-command.mts') as typeof import('../stack-select-command.mts');
     const key: Record<string, ClosureLayer> = { skill: 'skills', agent: 'agents', rule: 'rules', mcp: 'mcps', plugin: 'plugins' };
     const raw: Record<ClosureLayer, string[]> = { skills: [], agents: [], rules: [], mcps: [], plugins: [] };
     for (const l of from) { const [cat, ...rest] = String(l).split(' ') as [string, ...string[]]; if (key[cat]) raw[key[cat]].push(rest.join(' ')); }
@@ -863,7 +863,6 @@ export function closeLines(lines: string[], { from = [], graph, parked = [], den
     // stays denied - left out and said so, never switched back on behind them. A left-out item's own
     // requirements go with it: its node is blanked and the closure recomputed until nothing new is
     // left out.
-    const { placement } = require('../plugin-placement.mts') as typeof import('../plugin-placement.mts');
     const place = placement();
     const off = new Set(parked);
     const denied = new Set((Array.isArray(deny) ? deny : []).map(stackSeat).filter(Boolean));
@@ -938,7 +937,7 @@ export function dropLines(lines: string[], drop: string[] = [], log: Logger = ()
 // unchanged walk would add it back on every run. `leftOut` is what the user switched off - the
 // seats denied, the items of a parked entry - so the walk's closure cannot quietly turn it back on.
 // A disabled claude-hud is parked but gets no DISABLED row: that row's accept action is an enable,
-// and the user's off wins for it (plugins.js USER_OFF_WINS).
+// and the user's off wins for it (plugins-command.mts USER_OFF_WINS).
 export function planInventory({ lists, listing = [], answered, pluginCatalog = [], leftOut = [] }: { lists: Lists; listing?: PluginRow[] | undefined; answered: { hooks: boolean; agents: boolean }; pluginCatalog?: string[] | undefined; leftOut?: string[] | undefined })
 {
     const uniq = (xs: string[]): string[] => [...new Set(xs)];
@@ -959,14 +958,12 @@ export function planInventory({ lists, listing = [], answered, pluginCatalog = [
     };
 }
 
-// 2.2.0: where each installed OPTIONAL item lives now (args.js SCOPED_ITEMS) - `global` for a user-scope row, every
+// 2.2.0: where each installed OPTIONAL item lives now (args.mts SCOPED_ITEMS) - `global` for a user-scope row, every
 // project on the account, `project` and `local` for this project's own, `managed` for the admin's (shown, never
 // moved) - so the walk shows it and offers the move as `--scope-of <item>=<global|project|local>`. An item at
 // several reads its narrowest: that row is the one this project loads.
 export function itemScopes(listing: { name: string; version?: string | undefined; scope?: string | undefined }[] = []): Record<string, string>
 {
-    const { SCOPED_ITEMS } = require('./args.mts') as typeof import('./args.mts');
-    const { scopeRank } = require('./plugins-command.mts') as typeof import('./plugins-command.mts');
     const label = (scope: string | undefined): string => (scope === 'user' ? 'global' : scope === 'local' || scope === 'managed' ? scope : 'project');
     const rank = (scope: string | undefined): number => scopeRank(scope === 'global' ? 'user' : scope);
     const out: Record<string, string> = {};
@@ -983,7 +980,6 @@ export function itemScopes(listing: { name: string; version?: string | undefined
 // every shipped or retired seat `permissions.deny` names under a stack entry. The closure never crosses either.
 export function leftOut({ parked = [], deny = [], seats = null }: { parked?: string[] | undefined; deny?: unknown; seats?: readonly (string | null)[] | null | undefined }): string[]
 {
-    const { placement } = require('../plugin-placement.mts') as typeof import('../plugin-placement.mts');
     const place = placement();
     const out: string[] = [];
     for (const name of parked)

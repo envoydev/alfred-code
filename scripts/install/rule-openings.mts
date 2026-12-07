@@ -1,5 +1,5 @@
-// A stack RULE's identity across releases - the rule twin of skill-headings.js. A rule has no frontmatter heading, so
-// its identity is its OPENING: the first non-blank line after any frontmatter (what `ruleOpening` in alfred-code.js
+// A stack RULE's identity across releases - the rule twin of scripts/skill-headings.mts. A rule has no frontmatter heading, so
+// its identity is its OPENING: the first non-blank line after any frontmatter (what `ruleOpening` in alfred-code-command.mts
 // reads). `meta/rule-openings.json` holds, per rule the stack ships, a hash of every opening it has shipped under that
 // file name - every state of `stack/rules/<name>.md` and the older `rules/` and `claude/rules/` layouts in git history,
 // plus the working tree's. Append-only within a name, so a shallow clone never drops history it cannot see.
@@ -12,17 +12,10 @@
 //   node scripts/install/rule-openings.mts [--root <repo>]      writes meta/rule-openings.json
 import crypto from 'node:crypto';
 import fs, { existsSync, realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
+import { execCommand } from './runtime.mts';   // every external command through the one Windows-safe spawn
 
-const require = createRequire(import.meta.url);
 type Openings = Map<string, Set<string>>;
-// The one call of the process edge this file makes: its text when asked for `utf8`, else the bytes (the inferred type reads both as text).
-interface Runtime
-{
-    execCommand(bin: string, argv: string[], options: { encoding: 'utf8'; maxBuffer: number; stdio: string[] }): string;
-    execCommand(bin: string, argv: string[], options: { input: string; maxBuffer: number; stdio: string[] }): Buffer;
-}
 
 export const FILE = path.join('meta', 'rule-openings.json');
 const RULE_PATH = /^(?:stack\/|claude\/)?rules\/([^/]+)\.md$/;
@@ -62,7 +55,6 @@ export function stackOpening(name: string, text: unknown, current: unknown, past
 
 export function collect(root: string): Openings
 {
-    const rt = require('./runtime.mts') as Runtime;   // every external command through the one Windows-safe spawn (M6)
     const out: Openings = new Map();
     const add = (name: string, text: string): void =>
     {
@@ -76,7 +68,7 @@ export function collect(root: string): Openings
     let raw = '';
     try
     {
-        raw = rt.execCommand('git', ['-C', root, 'log', '--all', '--format=', '--raw', '--no-abbrev', '--no-renames', '--', 'stack/rules/*.md', 'rules/*.md', 'claude/rules/*.md'],
+        raw = execCommand('git', ['-C', root, 'log', '--all', '--format=', '--raw', '--no-abbrev', '--no-renames', '--', 'stack/rules/*.md', 'rules/*.md', 'claude/rules/*.md'],
             { encoding: 'utf8', maxBuffer: 1 << 30, stdio: ['ignore', 'pipe', 'pipe'] });
     }
     catch { raw = ''; }   // not a git checkout: the working tree's openings alone
@@ -94,7 +86,8 @@ export function collect(root: string): Openings
     {
         // One cat-file process for every blob: `<sha> blob <size>\n<content>\n` per entry.
         const ids = [...blobs.keys()];
-        const buf = rt.execCommand('git', ['-C', root, 'cat-file', '--batch'], { input: ids.join('\n') + '\n', maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'pipe'] });
+        const out = execCommand('git', ['-C', root, 'cat-file', '--batch'], { input: ids.join('\n') + '\n', maxBuffer: 1 << 30, stdio: ['pipe', 'pipe', 'pipe'] });
+        const buf = Buffer.isBuffer(out) ? out : Buffer.from(out);   // no encoding asked: the bytes
         let at = 0;
         for (const id of ids)
         {
@@ -106,9 +99,9 @@ export function collect(root: string): Openings
             at = nl + 1 + size + 1;
         }
     }
-    // Only names the stack ships now: a renamed or retired name is the rename and prune paths' (retired-rules.js).
+    // Only names the stack ships now: a renamed or retired name is the rename and prune paths' (retired-rules.mts).
     const dir = path.join(root, 'stack', 'rules');
-    const shipped = new Set();
+    const shipped = new Set<string>();
     for (const file of fs.existsSync(dir) ? fs.readdirSync(dir) : [])
     {
         if (!file.endsWith('.md')) continue;

@@ -10,16 +10,12 @@
 //   No ACCOUNT env key since 2.10.1: the one it wrote (CONTEXT7_API_KEY) served the documentation server the stack
 //   no longer ships, and a key already there is the user's account, left as it is.
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
-import { parseJson } from './json-file.mts';
-
-const require = createRequire(import.meta.url);
+import { hashBuffer, hashItem } from './library.mts';
+import { AGENTS_MD_NOTE, INSTRUCTION_FILES, INSTRUCTION_NAMES, PROJECT_NAME_TOKEN } from './seeds-constants.mts';
 
 export type Log = (line: string) => void;
 export type GitMove = (from: string, to: string) => void;
-
-const PROJECT_NAME_TOKEN = '__PROJECT_NAME__';
 
 // INSTALL only, once. The H1 placeholder is stamped with the repo folder name - the same __TOKEN__
 // convention as the docs-root rule, and because the seed runs once a hand-written title is never
@@ -33,25 +29,17 @@ export function agentsMdBody({ projectRoot, sourceDir, name = path.basename(proj
     return body.split(PROJECT_NAME_TOKEN).join(name);
 }
 
-// Claude Code 2.1.277 is the first release that reads AGENTS.md itself (code.claude.com/docs/en/memory,
-// the changelog entry of that version), and only while no CLAUDE.md, .claude/CLAUDE.md or CLAUDE.local.md sits
-// in the working directory or above it - so an older one, or a session on a third-party provider, sees none of it.
-const AGENTS_MD_FLOOR = '2.1.277';
-const AGENTS_MD_NOTE = `Claude Code ${AGENTS_MD_FLOOR} or later reads AGENTS.md itself (every session from 2.1.281; before it, Bedrock and telemetry-disabled ones read CLAUDE.md only), and only while no CLAUDE.md or CLAUDE.local.md sits beside or above it`;
-
 // Where an AGENTS.md can already be: the root (loaded beside .claude/AGENTS.md, so it is the project's own
 // file) or .claude/. Either one, or any CLAUDE.md, means the project has its instruction file already.
 function existingInstructionFile(projectRoot: string): string | null
 {
-    for (const rel of ['AGENTS.md', '.claude/AGENTS.md', 'CLAUDE.md', '.claude/CLAUDE.md'])
+    for (const rel of INSTRUCTION_FILES)
         if (fs.existsSync(path.join(projectRoot, ...rel.split('/')))) return rel;
     return null;
 }
 
-// The instruction file's name - the user's answer to init's and configure's name question (--instructions-file), kept in
-// the stamp's `instructions-file:` line; AGENTS.md when nothing was answered.
-const INSTRUCTION_NAMES: Record<string, string> & { agents: string, claude: string } = { agents: 'AGENTS.md', claude: 'CLAUDE.md' };
-export const instructionName = (kind: string) => INSTRUCTION_NAMES[kind] || INSTRUCTION_NAMES.agents;
+// The instruction file's name for an answer to the name question (INSTRUCTION_NAMES); AGENTS.md when nothing was answered.
+const instructionName = (kind: string): string => INSTRUCTION_NAMES[kind] || INSTRUCTION_NAMES.agents;
 
 // Where the stack's seed sits: .claude/<name> while it is there, else a root <name> (seeded or moved there on
 // --instructions-at root), else .claude/<name>, where a seed goes. The ledger's `AGENTS.md` row - the seed's row,
@@ -73,14 +61,13 @@ export function locateSeed(projectRoot: string, kind: string = 'agents', held: s
 {
     if (held)
     {
-        const { hashItem } = require('./library.mts') as typeof import('./library.mts');
-        const names = [instructionName(kind), instructionName(kind === 'claude' ? 'agents' : 'claude')];
+        const names: [string, string] = [instructionName(kind), instructionName(kind === 'claude' ? 'agents' : 'claude')];
         const atHash = (dir: string) => names.map((name) => path.join(dir, name)).find((at) =>
         {
             try { return hashItem(at) === held; } catch { return false; /* unreadable: not this one */ }
         });
         const found = atHash(path.join(projectRoot, '.claude'))
-            || (!fs.existsSync(path.join(projectRoot, '.claude', (names[0] as string))) && atHash(projectRoot));
+            || (!fs.existsSync(path.join(projectRoot, '.claude', names[0])) && atHash(projectRoot));
         if (found) return found;
     }
     return seededAgentsMdPath(projectRoot, kind);
@@ -114,7 +101,6 @@ export function seedAgentsMd({ projectRoot, sourceDir, at = '', kind = 'agents',
 // Workspace stage 4c: the canary rule where no stamped folder is above; one at another hash is the user's. Its hash, or null.
 export function seedCanary({ projectRoot, sourceDir, on, priorHash = '', log = () => {} }: { projectRoot: string, sourceDir: string, on: boolean, priorHash?: string, log?: Log }): string | null
 {
-    const { hashItem } = require('./library.mts') as typeof import('./library.mts');
     const at = path.join(projectRoot, '.claude', 'rules', 'alfred-rules.md');
     const [have, text] = [fs.existsSync(at) ? hashItem(at) : null, fs.readFileSync(path.join(sourceDir, 'stack', 'alfred-rules.canary.md'))];
     if (have && have !== priorHash) return null;
@@ -146,15 +132,8 @@ export function refreshSeededAgentsMd({ projectRoot, sourceDir, kind = 'agents',
     return true;
 }
 
-// UPDATE: a `.claude/CLAUDE.md` the stack seeded and nobody edited is the stack's own file, so it moves to
-// the AGENTS.md name (`git mv` where git tracks it, so history follows). An edited one is the user's: left
-// untouched, named with its move command, never renamed for them. A root AGENTS.md means the project's
-// instructions already live there - moving would split them, so it is named and left. Returns
-// 'moved' | 'kept-edited' | 'kept-root' | 'kept-both' | 'kept-local' | 'none' (a re-run finds nothing to do).
-//   ledgerHash - the hash the last run recorded for `CLAUDE.md`; hash(path) - the installer's file hash
-//   tracked(path) / gitMv(from, to) - injected so the module stays free of a git call of its own
 // A re-include of the old name in the project's ignore files follows the rename, or the moved file is ignored.
-export function respellReinclude(projectRoot: string, files: string[], from: string = 'CLAUDE.md', to: string = 'AGENTS.md'): string[]
+function respellReinclude(projectRoot: string, files: string[], from: string = 'CLAUDE.md', to: string = 'AGENTS.md'): string[]
 {
     const done = [];
     const line = new RegExp(`^(\\s*)!(\\/?)\\.claude\\/${from.replace('.', '\\.')}(\\s*)$`, 'gm');
@@ -170,6 +149,13 @@ export function respellReinclude(projectRoot: string, files: string[], from: str
     return done;
 }
 
+// UPDATE: a `.claude/CLAUDE.md` the stack seeded and nobody edited is the stack's own file, so it moves to
+// the AGENTS.md name (`git mv` where git tracks it, so history follows). An edited one is the user's: left
+// untouched, named with its move command, never renamed for them. A root AGENTS.md means the project's
+// instructions already live there - moving would split them, so it is named and left. Returns
+// 'moved' | 'kept-edited' | 'kept-root' | 'kept-both' | 'kept-local' | 'none' (a re-run finds nothing to do).
+//   ledgerHash - the hash the last run recorded for `CLAUDE.md`; hash(path) - the installer's file hash
+//   tracked(path) / gitMv(from, to) - injected so the module stays free of a git call of its own
 export function moveSeededClaudeMd({ projectRoot, sourceDir, ledgerHash = '', hash, tracked = () => false, gitMv = null, log = () => {}, note = () => {} }: { projectRoot: string, sourceDir: string, ledgerHash?: string, hash: (file: string) => string | null, tracked?: (file: string) => boolean, gitMv?: GitMove | null, log?: Log, note?: Log }): string
 {
     const from = path.join(projectRoot, '.claude', 'CLAUDE.md');
@@ -243,7 +229,7 @@ export function placeInstructionFiles({ projectRoot, at = '', tracked = () => fa
         try
         {
             fs.mkdirSync(path.dirname(to), { recursive: true });
-            if (git) (gitMv as GitMove)(from, to);
+            if (git && gitMv) gitMv(from, to);
             else fs.renameSync(from, to);
         }
         catch (err) { note(`${fromRel} could not be moved to ${toRel} (${String((err as Error).message).trim()}) - to do it by hand: ${git ? 'git mv' : 'mv'} ${fromRel} ${toRel}`); continue; }
@@ -281,7 +267,7 @@ export function renameInstructionFiles({ projectRoot, kind = '', tracked = () =>
         const git = Boolean(gitMv) && tracked(src);
         try
         {
-            if (git) (gitMv as GitMove)(src, dest);
+            if (git && gitMv) gitMv(src, dest);
             else fs.renameSync(src, dest);
         }
         catch (err) { note(`${fromRel} could not be renamed to ${toRel} (${String((err as Error).message).trim()}) - to do it by hand: ${git ? 'git mv' : 'mv'} ${fromRel} ${toRel}`); continue; }
@@ -306,7 +292,6 @@ export function seedRowAfterRename(held: string, file: string): string
     if (!held) return held;
     let buf;
     try { buf = fs.readFileSync(file); } catch { return held; }
-    const { hashBuffer } = require('./library.mts') as typeof import('./library.mts');
     const name = path.basename(file);
     const other = name === 'AGENTS.md' ? 'CLAUDE.md' : 'AGENTS.md';
     return hashBuffer(other, buf) === held ? hashBuffer(name, buf) : held;

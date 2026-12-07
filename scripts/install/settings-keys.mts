@@ -1,7 +1,9 @@
 // The keyed rows of a settings file: the stack's keys of an object such as `skillOverrides`, each ledgered as
 // `<object>{<sha256 of the key>}` at the hash of its value. The array members of settings.mts (`syncMembers`) are the twin.
 // A key already in the file with no row is the user's and is never claimed; a key whose value the user changed is theirs
-// too, kept, and its row leaves. settings.mts is past its size limit, so this sits beside it and requires it only inside a function.
+// too, kept, and its row leaves. settings.mts is past its size limit, so this sits beside it. settings.mts imports this
+// module (`import * as settingsKeys`), so this one loads settings.mts only inside a function: a static import back
+// would be an import cycle.
 
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
@@ -19,16 +21,22 @@ type Rows = Record<string, string>;
 /** the parsed settings file, read here only at the objects it keys */
 type Settings = Record<string, unknown>;
 export type Report = { remove: (objectPath: string, key: string) => void };
-/** a ledger row KEY_PATH matches */
-type RowParts = RegExpExecArray & [string, string, string];
 
 const isPlainObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 export const keyRow = (objectPath: string, key: string): string => `${objectPath}{${valueHash(key)}}`;
 export const valueRow = (value: unknown): string => valueHash(JSON.stringify(value));
 const keyByHash = (object: Record<string, unknown>, hash: string): string | undefined => Object.keys(object).find((key) => valueHash(key) === hash);
+// The object path and the key hash a ledger row names. Every caller hands in a row KEY_PATH matches; any other is a
+// bug, and throws.
+const rowPartsOf = (row: string): { objectPath: string, keyHash: string } =>
+{
+    const [, objectPath, keyHash] = KEY_PATH.exec(row) ?? [];
+    if (objectPath === undefined || keyHash === undefined) throw new Error(`settings-keys: not a keyed row: ${row}`);
+    return { objectPath, keyHash };
+};
 
 // The rows of `prior` that belong to one object.
-export const rowsOf = (prior: Rows | null | undefined, objectPath: string): Rows => Object.fromEntries(Object.entries(prior || {}).filter(([row]) => { const m = KEY_PATH.exec(row) as RowParts; return m && m[1] === objectPath; }));
+export const rowsOf = (prior: Rows | null | undefined, objectPath: string): Rows => Object.fromEntries(Object.entries(prior || {}).filter(([row]) => KEY_PATH.exec(row)?.[1] === objectPath));
 
 // The object a row names and the key in it that the row's hash names, or null where the object or the key is not in the file.
 function holdingOf(data: Settings, objectPath: string, keyHash: string): { object: Record<string, unknown>, key: string } | null
@@ -44,7 +52,7 @@ function holdingOf(data: Settings, objectPath: string, keyHash: string): { objec
 /** @param row - a ledger row KEY_PATH matches */
 export function stateOfRow(data: Settings, row: string, hash: string): 'ours' | 'changed' | 'absent'
 {
-    const [, objectPath, keyHash] = KEY_PATH.exec(row) as RowParts;
+    const { objectPath, keyHash } = rowPartsOf(row);
     const held = holdingOf(data, objectPath, keyHash);
     if (!held) return 'absent';
     return valueRow(held.object[held.key]) === hash ? 'ours' : 'changed';
@@ -55,7 +63,7 @@ export function stateOfRow(data: Settings, row: string, hash: string): 'ours' | 
 /** @param row - a ledger row KEY_PATH matches */
 export function removeRowKey(data: Settings, row: string, hash: string): 'removed' | 'changed' | 'absent'
 {
-    const [, objectPath, keyHash] = KEY_PATH.exec(row) as RowParts;
+    const { objectPath, keyHash } = rowPartsOf(row);
     const held = holdingOf(data, objectPath, keyHash);
     if (!held) return 'absent';
     if (valueRow(held.object[held.key]) !== hash) return 'changed';
@@ -88,7 +96,7 @@ export function syncKeys({ file, objectPath, want, prior = {}, log = () => {}, n
     let changed = false;
     for (const [row, hash] of Object.entries(mine))
     {
-        const key = keyByHash(object, (KEY_PATH.exec(row) as RowParts)[2]);
+        const key = keyByHash(object, rowPartsOf(row).keyHash);
         if (key === undefined || valueRow(object[key]) !== hash) continue;
         if (wanted.has(valueHash(key)))
         {

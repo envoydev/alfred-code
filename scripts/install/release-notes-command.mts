@@ -12,13 +12,11 @@
 //
 //   node scripts/install/release-notes.js [--file <update-history.md>] (--root <project> | --since <version>) [--table]
 import fs, { existsSync, realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { readVersion, stampFiles } from './stamp-command.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./release-notes.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
-
-const require = createRequire(import.meta.url);
 
 interface Section {
     kind: string;
@@ -76,9 +74,8 @@ export function main(argv: string[]): number
     let since: string | null | undefined = arg('--since');
     if (since === null && arg('--root') !== null)
     {
-        const stamp = require('./stamp-command.mts') as typeof import('./stamp-command.mts');
-        const { read } = stamp.stampFiles({ projectRoot: path.resolve(arg('--root') as string) });
-        since = read ? stamp.readVersion(read) : '';
+        const { read } = stampFiles({ projectRoot: path.resolve(arg('--root') as string) });
+        since = read ? readVersion(read) : '';
     }
     let text: string;
     try { text = fs.readFileSync(file, 'utf8'); }

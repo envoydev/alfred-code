@@ -26,16 +26,16 @@
 // alone (`overrideScope`); and a `managed` row is the admin's - updated there, never installed, removed,
 // disabled or moved (`isManaged`).
 import fs, { existsSync, realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SCOPED_ITEMS } from './args.mts';
 import { parseJson, formatOf, stringifyLike } from './json-file.mts';
 import { BRAND, alwaysOn, marketOf, marketKey } from './brand.mts';
-import { valueHash, readLedger } from './stamp-command.mts';
-import { envOf } from '../../stack/hooks/hook-prelude.mts';
+import { capture } from './runtime.mts';
+import { valueHash, readLedger, accountDir } from './stamp-command.mts';
+import { envOf, blockingStdio } from '../../stack/hooks/hook-prelude.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./plugins.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
-const require = createRequire(import.meta.url);
 
 type EnvMap = Record<string, string | undefined>;
 type LedgerEnv = Record<string, string>;
@@ -45,16 +45,14 @@ export type IsOn = (spec: string, scope: string | undefined) => boolean | undefi
 type Release = { market?: string | undefined, version?: string | undefined };
 export type RouteFlags = { hooks?: boolean | undefined, skills?: boolean | undefined };
 type PluginRow = { name: string, marketplace?: string | undefined, version?: string | undefined, scope?: string | undefined, enabled?: boolean | undefined };
+/** A row that names its scope. */
+type ScopedRow = PluginRow & { scope: string };
 type ListedRow = { name: string, marketplace: string, version: string, scope: string, enabled: boolean };
 type RetiredRow = { name?: string | undefined, marketplace?: string | undefined, retiredIn?: string | undefined, addBack?: string | undefined };
 type MarketplaceRow = { name?: string | undefined, installLocation?: string | undefined, path?: string | undefined };
 type Floor = { version: string, advisories?: string[] | undefined, severity?: string | undefined, why?: string | undefined };
 type StoodDown = { scope: string, spec: string };
 
-// 2.2.0: no plugin is pinned to a scope any more - each OPTIONAL item (an LSP, claude-hud) goes where the
-// user chose it (`--scope-of`, `itemScope` below), the required ones follow the
-// run. Kept as a name for the callers that still read it.
-export const USER_SCOPE_PLUGINS: string[] = [];
 // claude-hud: the user's OFF wins. A user who disabled it keeps it off. Measured on Claude Code 2.1.282: `plugin update` over a user-disabled
 // claude-hud leaves `enabledPlugins` false, `plugin install --scope user -y` flips it back to true - so
 // a listed, disabled one is only ever updated, never enabled or re-installed. An absent one is installed.
@@ -62,10 +60,7 @@ export const USER_OFF_WINS = ['claude-hud'];
 const offByUser = (spec: string, listing: PluginRow[] | null | undefined): boolean => USER_OFF_WINS.includes(bareName(spec)) && fieldOf(listing, spec, 'enabled') === false;
 
 export const OFFICIAL_MARKETPLACE = 'anthropics/claude-plugins-official';
-export const STACK_MARKETPLACE = BRAND.catalog;
-// The FRESH-install spelling. An install keeps the marketplace key it was registered under, which the
-// run resolves (brand.mts marketKey) and spells every stack spec with - never this constant.
-export const CORE_SPEC = `${BRAND.core}@${BRAND.marketplace}`;
+const STACK_MARKETPLACE = BRAND.catalog;
 
 // The plugins every install carries beside the core from ANOTHER marketplace - required, never a pick
 // (R27). None since 2.2.0: claude-hud is an optional pick, recommended (meta/recommendations.json
@@ -73,11 +68,10 @@ export const CORE_SPEC = `${BRAND.core}@${BRAND.marketplace}`;
 // Never a `dependencies` entry of the core either: `claude plugin update` over an older core installs none a
 // release adds, and a plugin missing one is disabled at load, its commands with it (measured on 2.1.280).
 export const CORE_DEP_PLUGINS: string[] = [];
-export const HUD_SPEC = 'claude-hud@claude-hud';
+const HUD_SPEC = 'claude-hud@claude-hud';
 
-// `...=false` restores the copy route - the documented contract, and the only value either twin
-// ever promised. (The sh twin read anything but the literal 'true' as off and the ps1 anything but
-// 'false' as on; on every documented value they agree, and this takes the documented reading.)
+// `...=false` restores the copy route - the documented contract; any other value, unset included, keeps the plugin
+// route.
 export const pluginRoutes = (env: EnvMap = {}): { hooks: boolean, skills: boolean } => ({
     hooks: envOf(env, 'HOOKS_VIA_PLUGIN') !== 'false',
     skills: envOf(env, 'SKILLS_VIA_PLUGIN') !== 'false',
@@ -217,7 +211,7 @@ export function projectKey(p: unknown, platform: string = process.platform): str
 export const SCOPES = ['local', 'project', 'user', 'managed'];
 const MANAGED = 'managed';
 export const isManaged = (scope: unknown): boolean => scope === MANAGED;
-export const scopeRank = (scope: string | undefined): number => (SCOPES.includes((scope as string)) ? SCOPES.indexOf((scope as string)) : SCOPES.length);
+export const scopeRank = (scope: string | undefined): number => { const at = scope === undefined ? -1 : SCOPES.indexOf(scope); return at < 0 ? SCOPES.length : at; };
 
 // Where THIS run switches off a row it does not want here: the row's own scope when it is the run's, or the
 // run's settings scope when the row is BROADER - `claude plugin disable --scope <narrower>` over a broader row
@@ -281,26 +275,24 @@ export const fieldOf = <K extends keyof PluginRow>(listing: PluginRow[] | null |
 
 const bareName = (spec: unknown): string => (String(spec).split('@')[0] as string);
 
-// Every scope `spec` is installed at, narrowest first, from rows read with `everyScope` - the scopes an update
-// refreshes. A row naming no scope stands for the run's (`fallback`).
-export function scopesOf(rows: PluginRow[] | null | undefined, spec: string, fallback: string = ''): string[]
-{
-    const [bare, market] = String(spec).split('@');
-    const at = (rows || []).filter((r) => r.name === bare && (!market || !r.marketplace || r.marketplace === market) && r.version)
-        .map((r) => r.scope || fallback).filter(Boolean);
-    return [...new Set(at)].sort((a, b) => scopeRank(a) - scopeRank(b));
-}
-
-// A plugin the admin installed (a managed row) is not installed again beside it: managed settings
-// enable or block it everywhere, so a second row would change nothing but the version it loads.
-export const adminOwned = (rows: PluginRow[] | null | undefined, spec: string): boolean => scopesOf(rows, spec).some(isManaged);
-
 // The rows of `spec` that count as installed, from a listing read with `everyScope`.
 const rowsOf = (rows: PluginRow[] | null | undefined, spec: string): PluginRow[] =>
 {
     const [bare, market] = String(spec).split('@');
     return (rows || []).filter((r) => r.name === bare && (!market || !r.marketplace || r.marketplace === market) && r.version);
 };
+
+// Every scope `spec` is installed at, narrowest first, from rows read with `everyScope` - the scopes an update
+// refreshes. A row naming no scope stands for the run's (`fallback`).
+export function scopesOf(rows: PluginRow[] | null | undefined, spec: string, fallback: string = ''): string[]
+{
+    const at = rowsOf(rows, spec).map((r) => r.scope || fallback).filter(Boolean);
+    return [...new Set(at)].sort((a, b) => scopeRank(a) - scopeRank(b));
+}
+
+// A plugin the admin installed (a managed row) is not installed again beside it: managed settings
+// enable or block it everywhere, so a second row would change nothing but the version it loads.
+const adminOwned = (rows: PluginRow[] | null | undefined, spec: string): boolean => scopesOf(rows, spec).some(isManaged);
 // The broader row that serves this project - the NARROWEST of `project` and `user`, and only while the plugin is on
 // here: by the settings files' word where one names it (effectiveOn - a narrower file's off outranks a broader row,
 // and the listing's flag can read a running row off, S22), else by that row's own flag. Never a user row reached past
@@ -370,9 +362,9 @@ export function itemScope(spec: string, installScope: string, scopes: Record<str
     return '';
 }
 
-// The optional items that carry a scope of their own (args.js SCOPED_ITEMS): the LSP pair and claude-hud. The
+// The optional items that carry a scope of their own (args.mts SCOPED_ITEMS): the LSP pair and claude-hud. The
 // core follows the run.
-export const scopedItem = (spec: string): boolean => (require('./args.mts') as typeof import('./args.mts')).SCOPED_ITEMS.includes(bareName(spec));
+const scopedItem = (spec: string): boolean => SCOPED_ITEMS.includes(bareName(spec));
 
 // Install scope for one plugin: where the LISTING says it lives (an existing install is kept where it is - only
 // configure's choice moves it, `moveScoped`), else the user's choice for it, else the run's scope - an optional
@@ -402,7 +394,7 @@ export function moveScoped({ plugins = [], rows = [], scope, scopes = {}, cli, l
         // What moves is the row this project loads (the narrowest), plus any row narrower than the target, which would
         // still outrank it here. A BROADER row at a third scope stays for the projects that use it - a move takes one
         // place, never every one (scope rule 3) - and a managed row is the admin's and never moves.
-        const own = mine.filter((r) => r.scope && !isManaged(r.scope)).sort((a, b) => scopeRank(a.scope) - scopeRank(b.scope));
+        const own = mine.filter((r): r is ScopedRow => Boolean(r.scope) && !isManaged(r.scope)).sort((a, b) => scopeRank(a.scope) - scopeRank(b.scope));
         const away = own.filter((r, i) => r.scope !== target && (i === 0 || scopeRank(r.scope) < scopeRank(target)));
         for (const r of own.filter((x) => x.scope !== target && !away.includes(x)))
             log(`  ${spec} is installed at ${r.scope} scope too - kept for the projects that use it: claude plugin uninstall ${spec} --scope ${r.scope}`);
@@ -417,7 +409,7 @@ export function moveScoped({ plugins = [], rows = [], scope, scopes = {}, cli, l
         }
         for (const r of away)
         {
-            if (!cli(['plugin', 'uninstall', spec, '--scope', (r.scope as string), '-y'], { quiet: true, expect: 'reported' }))
+            if (!cli(['plugin', 'uninstall', spec, '--scope', r.scope, '-y'], { quiet: true, expect: 'reported' }))
             { note(`plugin uninstall failed: ${spec} at ${r.scope} scope - it stays there beside the ${target}-scope install; remove it by hand: claude plugin uninstall ${spec} --scope ${r.scope}`); continue; }
             log(r.scope === 'user'
                 ? `  !! plugin moved [user -> ${target}]: ${spec} - every other project on this account loses it; to keep it there too: claude plugin install ${spec} --scope user`
@@ -486,8 +478,9 @@ export function pluginSet({ routes, thirdParty = [], stackEntries = [], coreDeps
 
 // Every run installs the LATEST. `plugin install name@mp` refreshes its own marketplace, but it never
 // moves a plugin that is already installed, and `plugin update` reads the local catalog as it stands
-// (code.claude.com/docs/en/discover-plugins, 'Install plugins'; a third-party marketplace, this one
-// included, has auto-update OFF by default) - so each marketplace the run's specs name is refreshed
+// (code.claude.com/docs/en/plugins/loading, 'When Claude Code refreshes a marketplace before an install'; a
+// third-party marketplace, this one included, has auto-update OFF by default - code.claude.com/docs/en/discover-plugins,
+// 'Keep plugins updated') - so each marketplace the run's specs name is refreshed
 // here, once per run: `refreshed` carries the names an earlier pass already did.
 export function refreshMarketplaces({ plugins, cli, refreshed = new Set() }: { plugins: string[], cli: Cli, refreshed?: Set<string> }): void
 {
@@ -758,7 +751,7 @@ export function hudStatusLineMissing({ plugins = [], listing = [], settingsFile,
 {
     const spec = HUD_SPEC;
     if ((!plugins.includes(spec) && !fieldOf(listing, spec, 'version')) || offByUser(spec, listing)) return false;
-    for (const file of (settingsFiles.filter(Boolean) as string[]))
+    for (const file of settingsFiles.filter((file): file is string => Boolean(file)))
     {
         let data = {};
         try { const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''); data = raw.trim() ? JSON.parse(raw) : {}; }
@@ -781,12 +774,12 @@ export function prunedRetired({ rows, listing, retired = [], retiredRows = [], m
 {
     const all = rows || listing || [];
     const gone: string[] = [];
-    const addBack = (name: string) => (retiredRows.find((r) => r && r.name === name) || ({} as RetiredRow)).addBack;
+    const addBack = (name: string) => retiredRows.find((r) => r && r.name === name)?.addBack;
     let left: { spec: string, name: string, scope: string }[] = [];
     for (const name of [...new Set(retired)])
     {
         const spec = retiredSpec(name, market, retiredRows);
-        const [bare, mp] = (spec.split('@') as [string, string | undefined]);
+        const [bare = '', mp] = spec.split('@');
         for (const r of all.filter((x) => x.name === bare && x.marketplace === mp && x.version))
         {
             const at = r.scope || scope;
@@ -859,13 +852,20 @@ export function dropStaleRetired({ rows = [], blind = false, retiredRows = [], m
     return dropped;
 }
 
-// The plugin ids an install record reaches in this project: an account-wide record (no projectPath), or this project's
-// own - its path compared as given and as the file system resolves it (macOS /var is /private/var).
-function reachedIds(rows: { id?: unknown, projectPath?: unknown }[], projectRoot: string): Set<string>
+// Whether an install record's projectPath is this project's: compared as given and as the file system resolves it
+// (macOS /var is /private/var).
+function ownProject(projectRoot: string): (projectPath: string) => boolean
 {
     const real = (p: string): string => { try { return fs.realpathSync(p); } catch { return p; } };
     const here = new Set([projectKey(projectRoot), projectKey(real(projectRoot))]);
-    const ours = (pp: string): boolean => here.has(projectKey(pp)) || here.has(projectKey(real(pp)));
+    return (projectPath) => here.has(projectKey(projectPath)) || here.has(projectKey(real(projectPath)));
+}
+
+// The plugin ids an install record reaches in this project: an account-wide record (no projectPath), or this project's
+// own (ownProject).
+function reachedIds(rows: { id?: unknown, projectPath?: unknown }[], projectRoot: string): Set<string>
+{
+    const ours = ownProject(projectRoot);
     return new Set(rows.filter((r) => r && r.id && (!r.projectPath || ours(String(r.projectPath)))).map((r) => String(r.id)));
 }
 
@@ -873,7 +873,7 @@ function reachedIds(rows: { id?: unknown, projectPath?: unknown }[], projectRoot
 // manifest row names. A source for a plugin the run does not install is never added to the account.
 export function extraMarketplaces(rows: { id?: string, marketplace?: string }[] | null | undefined, set: string[]): string[]
 {
-    return [...new Set((rows || []).filter((r) => r.marketplace && set.includes((r.id as string))).map((r) => (r.marketplace as string)))];
+    return [...new Set((rows || []).flatMap((r) => (r.marketplace && r.id !== undefined && set.includes(r.id) ? [r.marketplace] : [])))];
 }
 
 // UPDATE: adopt, enable, update, then READ THE VERSIONS BACK. An absent plugin is INSTALLED here, so
@@ -951,9 +951,7 @@ export function parseMarketplaces(json: unknown): MarketplaceRow[]
 // the manifest's retired.plugins, which update prunes on their own route); every other name under the key is foreign.
 // Read from the snapshot alone, so no catalog file is needed: the catalog left this repo for BRAND.catalog
 // (2026-11-14), and a missing or unreadable retired list only narrows what the stack claims - the safe side, since a
-// foreign row is left installed. `foreignEntry` still tells a catalog entry fetched from another repo (an object
-// `source`) for the lints that read one.
-export const foreignEntry = (e: { source?: unknown } | null | undefined): boolean => Boolean(e && e.source && typeof e.source === 'object');
+// foreign row is left installed.
 export function foreignEntries(sourceDir: string): { has: (name: unknown) => boolean, owned: Set<string> }
 {
     const owned = new Set([BRAND.core, 'alfred-code-hooks']);
@@ -993,11 +991,9 @@ export function unreachedPlugins({ listing, projectRoot, configDir, marketplaces
     let rows: { id?: unknown, projectPath?: unknown }[] = [];
     try { const data = JSON.parse(listing); rows = Array.isArray(data) ? data : (data && Array.isArray(data.installed) ? data.installed : []); }
     catch { rows = []; }
-    // parsePluginList's reach - a row with no projectPath is account-wide, one with a projectPath is that project's -
-    // with the path compared as given and as the file system resolves it (macOS /var is /private/var).
-    const real = (p: string): string => { try { return fs.realpathSync(p); } catch { return p; } };
-    const here = new Set([projectKey(projectRoot), projectKey(real(projectRoot))]);
-    const ours = (pp: string): boolean => here.has(projectKey(pp)) || here.has(projectKey(real(pp)));
+    // parsePluginList's reach - a row with no projectPath is account-wide, one with a projectPath is that project's
+    // (ownProject).
+    const ours = ownProject(projectRoot);
     const reached = reachedIds(rows, projectRoot);
     const catalogs = new Map();
     const fromCatalog = (spec: string): boolean =>
@@ -1077,7 +1073,7 @@ export function floorLines({ rows = [], floors = {} }: { rows?: PluginRow[], flo
 // come from --marketplaces alone (none when it is absent), so a test never spawns the CLI.
 function main(): void
 {
-    (require('../../stack/hooks/hook-prelude.mts') as typeof import('../../stack/hooks/hook-prelude.mts')).blockingStdio();
+    blockingStdio();
     const argv = process.argv.slice(2);
     const flag = (name: string): string | null | undefined => { const i = argv.indexOf(name); if (i < 0) return null; const v = argv[i + 1]; argv.splice(i, 2); return v; };
     const listingFile = flag('--listing');
@@ -1085,7 +1081,6 @@ function main(): void
     const [cmd, root] = argv;
     if (cmd !== 'unreached' && cmd !== 'floor') { console.error('usage: plugins.js unreached|floor [projectRoot] [--listing <file>] [--marketplaces <file>]'); process.exit(2); }
     const projectRoot = path.resolve(root || '.');
-    const { capture } = require('./runtime.mts') as typeof import('./runtime.mts');
     let listing = '';
     try { listing = listingFile ? fs.readFileSync(listingFile, 'utf8') : capture('claude', ['plugin', 'list', '--json'], { cwd: projectRoot }); }
     catch { listing = ''; }
@@ -1109,7 +1104,6 @@ function main(): void
     try { const data = JSON.parse(listing); readable = Array.isArray(data) || Boolean(data && Array.isArray(data.installed)); }
     catch { readable = false; }
     if (!readable) { console.log('unreached: unknown - the plugin listing could not be read'); process.exit(0); }
-    const { accountDir } = require('./stamp-command.mts') as typeof import('./stamp-command.mts');
     const found = unreachedPlugins({ listing, projectRoot, configDir: accountDir(), marketplaces });
     for (const u of found)
     {

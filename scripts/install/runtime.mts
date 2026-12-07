@@ -1,10 +1,10 @@
 // THE PROCESS EDGE - everything the layers need from the machine, in one place.
 //
-// Every layer above this takes its side effects as injected functions, which is what makes them
-// testable without a machine. This module is the one that actually spawns, and it is deliberately
-// thin: no decisions live here, only the calls.
+// This module is the one that spawns: every external command goes through spawnCommand, execCommand or
+// spawnCommandAsync, whose plan (commandPlan) decides how the command starts on Windows. A layer that must run in a
+// test without a machine takes these calls as injected functions.
 //
-// Two rules the shell learned:
+// Two rules every caller keeps:
 //
 //   - A MISSING TOOL IS FAIL-SOFT, never an abort. `claude` absent means the plugin and MCP layers
 //     are skipped and reported; the file layers still land.
@@ -261,11 +261,11 @@ export function runNode(script: string, argv: readonly string[], { cwd, env, tim
 
 // THE TWO OUTWARD ROUTES, used only when no --source and no plugin cache answered.
 //
-// curl + tar rather than Node's own fetch: the twin uses exactly these two, a machine without them
-// has no archive route on either route, and reimplementing gzip extraction here would be a second
-// behaviour to keep in step. The tarball is downloaded into its own scratch dir and that dir is
+// curl + tar rather than Node's own fetch: reimplementing tar and gzip extraction here would be a second behaviour
+// to keep in step. A machine without either tool gets null, and source.mts falls back to the clone route. The
+// tarball is downloaded into its own scratch dir and that dir is
 // removed as soon as it is extracted, because `source.mts` cleans up the ONE directory it is handed.
-export function fetchArchive({ repoUrl, tmpdir = os.tmpdir() }: SourceOptions = {} as SourceOptions): string | null
+export function fetchArchive({ repoUrl, tmpdir = os.tmpdir() }: SourceOptions): string | null
 {
     if (!which('curl') || !which('tar')) return null;
     const dl = fs.mkdtempSync(path.join(tmpdir, 'alfred-code-dl-'));
@@ -280,7 +280,7 @@ export function fetchArchive({ repoUrl, tmpdir = os.tmpdir() }: SourceOptions = 
 
 // Pinned to `main`, never the default branch: the release branch is what installs deliver, and
 // development lands on `develop`. The caller validates the tree before it is used.
-export function cloneMain({ repoUrl, tmpdir = os.tmpdir() }: SourceOptions = {} as SourceOptions): { dir: string; sha: string; ref: string } | null
+export function cloneMain({ repoUrl, tmpdir = os.tmpdir() }: SourceOptions): { dir: string; sha: string; ref: string } | null
 {
     if (!which('git')) return null;
     const dir = fs.mkdtempSync(path.join(tmpdir, 'alfred-code-clone-'));

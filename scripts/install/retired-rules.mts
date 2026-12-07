@@ -3,7 +3,7 @@
 // took its place). Each list holds the first 16 hex of the sha256 of every version any commit held (CRLF read as LF), and for
 // the docs-root rule also that text stamped with each default root (the legacy one and today's), as an install wrote
 // it. Frozen: a retired name never gets new text. A leftover copy that hashes to one is the stack's, unedited, and goes;
-// any other text is a user's edit and stays (`retiredKeep` in alfred-code.js, audit 2026-10-10 C10).
+// any other text is a user's edit and stays (`retiredKeep` in alfred-code-command.mts, audit 2026-10-10 C10).
 import crypto from 'node:crypto';
 
 const SHIPPED: Record<string, string> = {
@@ -17,7 +17,7 @@ const SHIPPED: Record<string, string> = {
     'baseline-security': '05321b65cd65e98f 0b4ddcc173bfee50 0fc31af6e8acc4ec 16f40eb31e77ab78 2a188212cdb96da2 30df5a29c2546b75 3408f57de733b0c5 36f3cd4daf19bf49 3c4e3041629750b9 467125042af83795 4d3c059a45b9f6d1 50f14a428ad60bc9 514ac774749cdcbe 52bd904f387a0947 52bda9fccdef7a69 539bf51851231c79 7289a990a5c7cb45 7ee2403a1c7baf22 8302d332bfcc6b56 92c65cb785b35f19 a01459fe9069dca4 a45328508d8d442c aa2aa67dde630c1c bd86cf8b3e707978 bfbcf34e9b607d8e c150c851958721e0 ea92d681b7be0066 f1bf6b3709cbcf2b f7e0da468e181d1e',
 };
 
-export const textHash = (text: unknown): string => crypto.createHash('sha256').update(String(text).replace(/\r\n/g, '\n')).digest('hex').slice(0, 16);
+const textHash = (text: unknown): string => crypto.createHash('sha256').update(String(text).replace(/\r\n/g, '\n')).digest('hex').slice(0, 16);
 
 // True when `text` is, line endings aside, a version the stack shipped as rule `name`.
 export function shippedText(name: string, text: unknown): boolean
@@ -25,5 +25,3 @@ export function shippedText(name: string, text: unknown): boolean
     if (typeof text !== 'string' || !Object.hasOwn(SHIPPED, name)) return false;
     return SHIPPED[name]?.split(' ').includes(textHash(text)) === true;
 }
-
-export const RETIRED_RULE_NAMES = Object.keys(SHIPPED);
