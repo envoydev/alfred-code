@@ -1577,3 +1577,41 @@ test('two blocks of one call park its outer act once: one list row, and the seco
     for (const [key, value] of Object.entries({ CLAUDE_PROJECT_DIR: saved.project, ALFRED_CODE_GUARD_LEVEL: saved.level })) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
   }
 });
+
+// ---- the poll-loop scan is linear and answers as the regex it replaced --------------------------------------------
+// The old pattern, kept here as the oracle: on short texts it is fast, so the two are compared on generated commands.
+const OLD_LOOP = /(?:^|[\s;&|({]|\bthen\b|\bdo\b|\belse\b)(?:until|while)\s+(?!(?:IFS=\S*\s+)?read\b)[\s\S]*?\bdo\b[\s\S]*?\bsleep\s+[\d.]+[smh]?\b[\s\S]*?\bdone\b/;
+test('the poll-loop scan gives the old pattern\'s answer on generated commands', () =>
+{
+  const parts = ['while', 'until', ' ', '  ', ';', '&', '|', '(', '{', 'x', 'do', 'done', 'sleep', ' 1', ' 2s', ' .5', '5x', 'read', 'IFS=', 'then', 'else', '\n', '[ -f a ]', 'echo hi', 'w'];
+  let seed = 7;
+  const next = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+  let loops = 0;
+  for (let i = 0; i < 20000; i++)
+  {
+    // a loop's skeleton, each slot kept or swapped for a random part, with random parts between the slots
+    const skeleton = [['', ';', '(', 'x'][next(4)], ['while', 'until'][next(2)], [' ', '  ', '\n'][next(3)], ['a', 'read', 'IFS= read', '[ -f a ]'][next(4)], '; ', 'do', ' ', 'sleep', [' 1', ' 2s', ' .5', '5x', ' 1.'][next(5)], '; ', 'done'];
+    const text = skeleton.map((slot) => (next(8) === 0 ? parts[next(parts.length)] : slot) + (next(6) === 0 ? parts[next(parts.length)] : '')).join('');
+    const want = OLD_LOOP.test(text);
+    if (want) loops++;
+    assert.strictEqual(shell.pollLoopIn(text), want, JSON.stringify(text));
+  }
+  assert.ok(loops > 200, `the generator makes loops too (${loops})`);
+  for (const [text, want] of [['while true; do sleep 5; done', true], ['until [ -f x ]; do sleep 1m; done', true], ['while read l; do sleep 1; done', false],
+    ['while IFS= read -r l; do sleep 1; done', false], ['while  read l; do sleep 1; done', true], ['xwhile a; do sleep 1; done', false], ['while a; do sleep 5x; done', false]] as const)
+    assert.strictEqual(shell.pollLoopIn(text), want, text);
+});
+
+test('the poll-loop scan stays fast on the long commands that took the old pattern 28 s', () =>
+{
+  const repeats = 'done; sleep 1;' + ' while x do'.repeat(4500);
+  const plain = 'while [ -f a ]; do echo hi; done\n'.repeat(1500);
+  for (const text of [repeats, plain])
+  {
+    const start = process.hrtime.bigint();
+    shell.pollLoopIn(text);
+    const ms = Number(process.hrtime.bigint() - start) / 1e6;
+    // the old pattern took 27,990 ms and 2,055 ms on these; the linear scan takes a few ms, so 1,000 ms leaves room for a loaded machine
+    assert.ok(ms < 1000, `${text.length} characters took ${ms.toFixed(0)} ms`);
+  }
+});

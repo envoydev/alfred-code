@@ -94,6 +94,38 @@ export const PROTECTIVE = new Set(['guard-protected-force-push', 'guard-catastro
 // The answer still lists every message in GUARDS order.
 export const RUN_ORDER = [...GUARDS.filter((g) => PROTECTIVE.has(g)), ...GUARDS.filter((g) => !PROTECTIVE.has(g))];
 
+// ---- the poll loop ------------------------------------------------------------------------------
+// A `while` / `until` loop whose body sleeps: the keyword (at the text's start or after a space, `;`, `&`, `|`, `(`
+// or `{`), then a `do`, a `sleep <n>[smh]` and a `done`, in that order. Each part is found at its first place after
+// the one before, so the scan is linear: the one regex it replaced, with three lazy spans, took 28 s on a
+// 49,515-character command (code audit 2026-12-07). The answers are the old pattern's, the read loop included: a
+// keyword followed by one blank and `read` (or `IFS=<x> read`) is no poll loop.
+const LOOP_KEYWORD = /(?:until|while)(\s+)/g;
+const READ_LOOP = /(?:IFS=\S*\s+)?read\b/y;
+const DO_WORD = /\bdo\b/g;
+const SLEEP_WORD = /\bsleep\s+[\d.]+[smh]?\b/g;
+const DONE_WORD = /\bdone\b/g;
+const after = (re: RegExp, text: string, from: number): number => { re.lastIndex = from; const m = re.exec(text); return m ? m.index + m[0].length : -1; };
+export function pollLoopIn(text: string): boolean
+{
+    LOOP_KEYWORD.lastIndex = 0;
+    for (let m = LOOP_KEYWORD.exec(text); m; m = LOOP_KEYWORD.exec(text))
+    {
+        const before = m.index === 0 ? '' : text[m.index - 1];
+        if (m.index > 0 && !/[\s;&|({]/.test(before ?? '')) { LOOP_KEYWORD.lastIndex = m.index + 1; continue; }
+        const blanks = (m[1] ?? '').length;
+        const rest = m.index + m[0].length - blanks + 1;
+        READ_LOOP.lastIndex = rest;
+        if (blanks === 1 && READ_LOOP.test(text)) { LOOP_KEYWORD.lastIndex = m.index + 1; continue; }
+        const doEnd = after(DO_WORD, text, rest);
+        if (doEnd < 0) return false;
+        const sleepEnd = after(SLEEP_WORD, text, doEnd);
+        if (sleepEnd < 0) return false;
+        return after(DONE_WORD, text, sleepEnd) >= 0;
+    }
+    return false;
+}
+
 // ---- the wiring ---------------------------------------------------------------------------------
 // The manifest keeps one `<guard>.js::Bash|PowerShell|Monitor` row per guard (the shell route: shell-writes.mts SHELL_TOOLS) - that is the catalog the walk
 // selects from and the csv names. Both generators (the core entry's hooks block and the copy route's
@@ -716,7 +748,6 @@ export function ownChecks(stdin: Buffer): OwnChecks
     const quoted = (i: number) => spans.some(([a, b]) => i >= a && i < b);
 
     // -- the poll loop (the Bash tool here, the PowerShell tool above: a Monitor command IS the background watch) --
-    const LOOP = /(?:^|[\s;&|({]|\bthen\b|\bdo\b|\belse\b)(?:until|while)\s+(?!(?:IFS=\S*\s+)?read\b)[\s\S]*?\bdo\b[\s\S]*?\bsleep\s+[\d.]+[smh]?\b[\s\S]*?\bdone\b/;
     let words: Word[] = [];
     try { words = sw.commandWords(command); }
     catch { words = []; }
@@ -739,8 +770,8 @@ export function ownChecks(stdin: Buffer): OwnChecks
     const chars = masked.split('');
     for (const [a, b] of spans) for (let i = a; i < b && i < chars.length; i++) if (chars[i] !== '\n') chars[i] = ' ';
     const blankQuotes = chars.join('');
-    // the lazy spans are linear only while the text is: a command past 50,000 characters is not judged for a loop
-    const loopIn = (t: string): boolean => t.length <= 50000 && /\bsleep\b/.test(t) && /\bdone\b/.test(t) && LOOP.test(t);
+    // a command past 50,000 characters is not judged for a loop, as before the linear scan
+    const loopIn = (t: string): boolean => t.length <= 50000 && pollLoopIn(t);
     const shellScript = words.filter((w) => /^(?:ba|z|da|k)?sh$/.test(w.name)).map((w) => w.argv[w.argv.indexOf('-c') + 1] || '').filter(Boolean);
     if (tool === 'Bash' && input.run_in_background !== true && !bounded && (follows || loopIn(blankQuotes) || shellScript.some(loopIn)))
     {
