@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { audit } from './audit-install-command.mts';
+import { audit } from './audit-install/effects.mts';
 
 const roots: string[] = [];
 test.after(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
@@ -55,6 +55,27 @@ test('an unpinned launch is one row per server, whatever the launcher spelling; 
         'angular-cli': npx('-y', '@angular/cli', 'mcp'),
     } } });
     assert.deepStrictEqual(finds(root), ['a', 'b', 'c', 'd', 'e', 'f'].map((n) => `mcp server ${n} launches an unpinned package`));
+});
+
+test('pnpm launches a package only through dlx, and a joined --package= names the package', () =>
+{
+    const root = project({ '.mcp.json': { mcpServers: {
+        a: { command: 'pnpm', args: ['dlx', 'some-mcp'] },
+        b: { command: 'pnpm', args: ['exec', 'local-bin'] },
+        c: npx('-y', '--package=joined-mcp', 'joined-bin'),
+        pinnedDlx: { command: 'pnpm', args: ['dlx', 'some-mcp@1.0.0'] },
+        pinnedJoined: npx('-y', '--package=joined-mcp@2.0.0', 'joined-bin'),
+    } } });
+    assert.deepStrictEqual(finds(root), ['a', 'c'].map((n) => `mcp server ${n} launches an unpinned package`));
+});
+
+test('a PEM private key header is a credential row that names the file only', () =>
+{
+    // Built at run time, like TOKEN.
+    const pem = ['-----BEGIN', 'RSA', 'PRIVATE', 'KEY-----'].join(' ');
+    const rows = audit(project({ 'AGENTS.md': `${pem}\nabc\n` }));
+    assert.deepStrictEqual(rows.map((r) => r.finding), ['AGENTS.md holds a credential-shaped literal']);
+    assert.ok(!JSON.stringify(rows).includes(pem), 'a row echoed the key it found');
 });
 
 test('a wide shell allow, a hook with no timeout, a hook splicing tool input and a credential literal are one row each', () =>
@@ -147,6 +168,12 @@ test('a config of the wrong shape is one row, never a crash (audit F8)', () =>
     const out = execFileSync(process.execPath, [script, root, '--json'], { encoding: 'utf8' });
     const found = (JSON.parse(out) as { finding: string }[]).map((r) => r.finding);
     assert.deepStrictEqual(found, ['.mcp.json: mcp server a has an unreadable shape (args is not a list)', '.claude/settings.json: a hook group has an unreadable shape (hooks is not a list)', '.claude/settings.json: a hook entry has an unreadable shape (not an object)']);
+});
+
+test('a permissions.allow that is no list is one row, never a crash or a skipped grant', () =>
+{
+    assert.deepStrictEqual(finds(project({ '.claude/settings.json': { permissions: { allow: { a: 'Bash(*)' } } } })), ['.claude/settings.json: permissions.allow has an unreadable shape (not a list)']);
+    assert.deepStrictEqual(finds(project({ '.claude/settings.local.json': { permissions: { allow: 'Bash(*)' } } })), ['.claude/settings.local.json: permissions.allow has an unreadable shape (not a list)']);
 });
 
 test('the CLI prints a table or the all-clear, --json prints the rows, and it always exits 0', () =>
