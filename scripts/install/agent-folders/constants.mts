@@ -7,6 +7,8 @@ export const FOLDER = Object.freeze({ claude: '.claude', cursor: '.cursor' });
 export const FOLDERS = Object.freeze([FOLDER.claude, FOLDER.cursor]);
 
 export const IGNORE_FILE = '.gitignore';
+// The fs error codes of a file that is not there: no such entry, or a file where a folder on its path should be.
+export const ABSENT_CODES = Object.freeze(['ENOENT', 'ENOTDIR']);
 
 // A file holding one of these byte for byte is the stack's; any other content is the project's.
 export const STACK_TEXTS = Object.freeze([CLAUDE_IGNORE, CLAUDE_VERSIONING_IGNORE, CURSOR_VERSIONING_IGNORE]);
@@ -14,7 +16,6 @@ export const STACK_TEXTS = Object.freeze([CLAUDE_IGNORE, CLAUDE_VERSIONING_IGNOR
 export const ACTION = Object.freeze({ write: 'write', remove: 'remove', keep: 'keep', tell: 'tell' });
 
 export const SCOPE_LOCAL = 'local';
-export const VERSIONING_LOCAL = 'local';
 
 // What asks the pass to hide a folder: a local-scope install for `.claude`'s own text, else docs versioning `local`.
 const causeOf = (text: string): string => (text === CLAUDE_IGNORE ? 'a local install' : 'versioning local');

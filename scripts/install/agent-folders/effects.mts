@@ -2,20 +2,23 @@
 // `.claude` and `.cursor` it asks plan.folderPlan what to do, does it, and hands back the two stamp records it keeps.
 import fs from 'node:fs';
 import path from 'node:path';
-import type { SpawnSyncReturns } from 'node:child_process';
-import { FOLDER, FOLDERS, IGNORE_FILE, ACTION, CLAUDE_IGNORE, ownEntry } from './constants.mts';
-import { folderPlan, wantedText, ownEntryGone } from './plan.mts';
+import { FOLDER, FOLDERS, IGNORE_FILE, ACTION, ABSENT_CODES, ownEntry } from './constants.mts';
+import { linkHomesLine, removedWhy, writtenWhy } from './notices.mts';
+import { folderPlan, folderDir, wantedText, ownEntryGone } from './plan.mts';
+import type { ApplyContext, ApplyOptions, ApplyResult, FileRead, Runtime, TextRemove, TextWrite } from './types.mts';
 
-type Log = (line: string) => void;
-interface Runtime { spawnCommand: (command: string, args: string[], options: object) => SpawnSyncReturns<string> }
-interface ApplyContext { projectRoot: string; claudeDir: string; scope: string; log: Log; rt: Runtime; told?: string[]; created?: string[] }
-interface ApplyOptions { versioning: string | null; second?: boolean; skip?: Record<string, string | null> }
-interface TextWrite { folder: string; dir: string; file: string; have: string | null; text: string; log: Log }
-interface TextRemove { folder: string; file: string; have: string | null; log: Log }
+// The file's text, null when it is absent; a file there that cannot be read gives its reason, never null.
+function readText(file: string): FileRead
+{
+    try { return { ok: true, text: fs.readFileSync(file, 'utf8') }; }
+    catch (err) { return err instanceof Error && 'code' in err && typeof err.code === 'string' && ABSENT_CODES.includes(err.code) ? { ok: true, text: null } : { ok: false, reason: errReason(err) }; }
+}
 
-const readOrNull = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
-
-const errReason = (err: unknown): string => (err as NodeJS.ErrnoException).code || (err as Error).message;
+const errReason = (err: unknown): string =>
+{
+    if (!(err instanceof Error)) return String(err);
+    return ('code' in err && typeof err.code === 'string' && err.code) || err.message;
+};
 
 function insideRepo(projectRoot: string, rt: Runtime): boolean
 {
@@ -30,18 +33,7 @@ function tracksFiles(projectRoot: string, folder: string, rt: Runtime): boolean
     return run.status === 0 && String(run.stdout || '').length > 0;
 }
 
-// What `second` says about the link homes: a stack-to-stack rewrite (a file was there) leaves the folder as hidden as it was.
-function linkHomesLine(folder: string, action: string, rewrote: boolean): string
-{
-    if (action === ACTION.remove) return `link homes: ${folder} is shared now, so skills and agents move at the next run`;
-    if (rewrote) return `link homes: ${folder}/${IGNORE_FILE} rewritten, ${folder} stays hidden, so skills and agents stay where they are`;
-    return `link homes: ${folder} is hidden now, so skills and agents move at the next run`;
-}
-
-const writtenWhy = (folder: string, text: string | null): string => (text === CLAUDE_IGNORE ? 'a local install keeps .claude out of git' : `versioning local keeps ${folder} out of git`);
-const removedWhy = (folder: string, text: string | null): string => (text === CLAUDE_IGNORE ? '.claude is shared at this scope' : `versioning is not local, so ${folder} is shared again`);
-
-// { wrote, made }: whether the file is there now, and whether this call made the folder.
+// { wrote, made }: whether this call wrote the file, and whether it made the folder.
 function writeText({ folder, dir, file, have, text, log }: TextWrite): { wrote: boolean; made: boolean }
 {
     const made = !fs.existsSync(dir);
@@ -74,12 +66,12 @@ function removeText({ folder, file, have, log }: TextRemove): boolean
 }
 
 // `told` and `created` are the stamp's `told-tracked:` and `created-dirs:` records; each result is the FULL record: what
-// was handed in plus what this call added, less a folder it removed; `failed` names the folders whose write or removal
+// was handed in plus what this call added, less a folder it removed; `failed` names the folders whose read, write or removal
 // failed, and `failedWant` the text each of them wanted (null: its file should go). `second` marks the pass after the
 // ignore step: a change to `.claude` there moves the link homes, which happens at the next run. `skip` (the first pass's
 // `failedWant`) leaves a folder alone while this pass wants the same text, so a failure is said once per run; a changed
 // wanted text is tried again.
-export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], created = [] }: ApplyContext, { versioning, second = false, skip = {} }: ApplyOptions): { toldTracked: string[]; createdDirs: string[]; failed: string[]; failedWant: Record<string, string | null> }
+export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], created = [] }: ApplyContext, { versioning, second = false, skip = {} }: ApplyOptions): ApplyResult
 {
     const toldNow = new Set(told);
     const createdNow = new Set(created);
@@ -89,17 +81,25 @@ export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], creat
     for (const folder of FOLDERS)
     {
         if (Object.hasOwn(skip, folder) && skip[folder] === wantedText({ folder, scope, versioning })) continue;
-        const dir = folder === FOLDER.claude ? claudeDir : path.join(projectRoot, folder);
+        const dir = folderDir(projectRoot, claudeDir, folder);
         const file = path.join(dir, IGNORE_FILE);
-        const have = readOrNull(file);
+        const read = readText(file);
+        if (!read.ok)
+        {
+            log(`  !! ${folder}/${IGNORE_FILE} could not be read (${read.reason}) - it stays as it is; the next run tries again`);
+            failed.push(folder);
+            failedWant[folder] = wantedText({ folder, scope, versioning });
+            continue;
+        }
+        const have = read.text;
         if (ownEntryGone(folder, have)) toldNow.delete(ownEntry(folder));
         const tracked = inRepo && have === null && wantedText({ folder, scope, versioning }) !== null && tracksFiles(projectRoot, folder, rt);
         const plan = folderPlan({ folder, scope, versioning, have, tracked, inRepo, told: [...toldNow], created: [...createdNow] });
         let changed = false;
-        if (plan.action === ACTION.tell) { log(`  ${plan.line}`); toldNow.add(plan.entry as string); }
+        if (plan.action === ACTION.tell) { log(`  ${plan.line}`); toldNow.add(plan.entry); }
         else if (plan.action === ACTION.write)
         {
-            const text = plan.text as string;
+            const { text } = plan;
             const done = writeText({ folder, dir, file, have, text, log });
             changed = fs.existsSync(file);
             if (!done.wrote) { failed.push(folder); failedWant[folder] = text; }
