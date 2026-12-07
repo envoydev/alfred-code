@@ -1,6 +1,6 @@
 // find-duplicate-rules.mts on synthetic inputs only - the scan itself is advisory, run by hand before a
 // release, and never over the real tree in CI.
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -109,4 +109,11 @@ test('the CLI scans a root, prints the advisory header and exits 0 even with fin
         assert.doesNotMatch(out, /references/);
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('the CLI refuses --root with no path: exit 2 and one line, not a stack trace', () =>
+{
+    const run = spawnSync(process.execPath, [path.join(import.meta.dirname, 'find-duplicate-rules.mts'), '--root'], { encoding: 'utf8' });
+    assert.strictEqual(run.status, 2, run.stderr);
+    assert.strictEqual(run.stderr, 'find-duplicate-rules: --root takes a path\n');
 });

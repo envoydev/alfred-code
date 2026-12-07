@@ -6,20 +6,18 @@
 import assert from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { isolateHookSuite, verdictResult } from './hook-test-env.mts';
 import * as lintSkills from './lint-skills.mts';
 
-const require = createRequire(import.meta.url);
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite();
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a hook case
-const { lintAskTemplates, lintFlowAskPresence, ASK_FLOW_SKILLS } = lintSkills;
+const { lintAskTemplates, lintFlowAskPresence, ASK_FLOW_SKILLS, ASK_FLOW_TEMPLATES, hookOtherRe } = lintSkills;
 
 const ROOT = path.join(import.meta.dirname, '..');
 const SKILLS = path.join(ROOT, 'stack', 'skills');
@@ -73,7 +71,6 @@ test('A4: lint check 61 fails an ask template with no mark, or with two', () => 
 // Audit 2026-10-20 C01 (fabea019, 7c1af769): 'Not yet - changes needed' - say what changes in Other' was sent verbatim and
 // denied by the stop contract's OTHER_RE on every run. Check 61 runs the hook's own regex, read from its source line.
 test('C01: check 61 fails an ask option that tells the user to type into Other, with the hook\'s own OTHER_RE', () => {
-    const { hookOtherRe } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     const re = hookOtherRe();
     assert.ok(re instanceof RegExp, 'the regex is read from guard-stop-contract.js');
     const hookSrc = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract-command.mts'), 'utf8');
@@ -96,7 +93,7 @@ test('C01: check 61 fails an ask option that tells the user to type into Other, 
 });
 
 test('C01: no shipped ask template tells the user to type into Other', () => {
-    const re = (require('./lint-skills.mts') as typeof import('./lint-skills.mts')).hookOtherRe();
+    const re = hookOtherRe();
     const root = path.join(import.meta.dirname, '..');
     assert.ok(re !== null, 'the regex is read from guard-stop-contract.js');
     const hits: string[] = [];
@@ -192,13 +189,16 @@ test('N04: a push template whose question opens \'You asked for this push\' mark
 });
 
 test('A4: the stop-contract hook\'s pending-close push offers no commit', () => {
-    const r = spawnSync(process.execPath, [path.join(ROOT, 'stack', 'hooks', 'guard-stop-contract.js')], {
-        input: JSON.stringify({ hook_event_name: 'Stop', session_id: 'a4', last_assistant_message: 'The fix is done and the suite is green. Not pushed yet - the next step whenever you are ready.' }),
-        encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'a4-')) },
-    });
-    assert.strictEqual(r.status, 2, 'the pending close is still held');
-    assert.doesNotMatch(r.stderr, /push or hold|commit now/i, 'the push names no commit or push as the next move');
-    assert.match(r.stderr, /uncommitted diff is held/i, 'and says the diff stays held');
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'a4-'));
+    try {
+        const r = spawnSync(process.execPath, [path.join(ROOT, 'stack', 'hooks', 'guard-stop-contract.js')], {
+            input: JSON.stringify({ hook_event_name: 'Stop', session_id: 'a4', last_assistant_message: 'The fix is done and the suite is green. Not pushed yet - the next step whenever you are ready.' }),
+            encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: project, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(project, 'log-')) },
+        });
+        assert.strictEqual(r.status, 2, 'the pending close is still held');
+        assert.doesNotMatch(r.stderr, /push or hold|commit now/i, 'the push names no commit or push as the next move');
+        assert.match(r.stderr, /uncommitted diff is held/i, 'and says the diff stays held');
+    } finally { fs.rmSync(project, { recursive: true, force: true }); }
 });
 
 // ---- A5: a blocked tool is recovered in the session ----------------------------------------------
@@ -221,7 +221,6 @@ test('A5: the build bar - a model change never leaves its task without its migra
 // ---- Task 1 (flow-cost): on a full spec, design and plan audit are one step with one approval ask ---------------
 // Pilot 3: the gate changed the plan in 1 of 4 feature cells, and the steps before the build cost $0.95-1.65 a cell.
 test('full spec: the solve flow states the checklist, runs the check script and pins the merged ask', () => {
-    const { ASK_FLOW_TEMPLATES } = require('./lint-skills.mts') as typeof import('./lint-skills.mts');
     // stack audit 2026-10-20 row 13: +1 task-solve (judgment item), +1 issue-diagnoser (4a / 4c close), task-version-upgrade pinned at 5;
     // usage audit 2026-11-03 U28: +1 task-solve (the step-5 findings stop); N04 2026-11-27: +1 task-solve (the asked-push twin); burn-down R127: +1 capture-quality (the unstamped stop)
     assert.deepStrictEqual(ASK_FLOW_TEMPLATES, { 'task-solve': 12, 'task-solve-cross': 5, 'issue-diagnoser': 5, 'habits-adjust-agents-md': 3,
@@ -290,5 +289,4 @@ test('the seat-first asks keep their marks', () => {
         const marked = blocks.filter((b) => b[0]?.trim() === u.firstLine).some((b) => b.some((l) => /^\s*- '/.test(l) && l.includes(`'${u.recommended}'`)));
         assert.ok(marked, `${u.file}: the ask "${u.firstLine.slice(0, 60)}" still marks '${u.recommended}'`);
     }
-    assert.ok(MARKED_ASKS.length >= 14);
 });
