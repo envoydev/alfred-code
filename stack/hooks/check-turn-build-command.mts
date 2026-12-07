@@ -51,28 +51,24 @@ interface StopPayload
   session_id?: string;
   transcript_path?: string;
   stop_hook_active?: boolean;
+  [key: string]: unknown;
 }
-// The members of hook-prelude.mts this file reads: all but envOf are feature-detected, since a skewed copy may lack them.
-interface Prelude
-{
-  envOf: (env: NodeJS.ProcessEnv, suffix: string) => string | undefined;
-  stopHeldThisCycle?: (hook: string, input: StopPayload) => boolean;
-  markStopHeld: (hook: string, input: StopPayload) => void;
-  switchOn?: (suffix: string) => boolean;
-  standDown: (hook: string) => boolean;
-  yieldToCopiedTwin?: (hook: string) => boolean;
-  cursorStandDown: (payload: StopPayload, file: string) => boolean;
-  sweepStale?: (dir: string, prefix: string) => void;
-}
-interface Layout
-{
-  statePath: (root: string, kind: string, name: string) => string;
-  findState: (root: string, kind: string, name: string) => string;
-  statsPath: (root: string, parts: string[]) => string;
-}
+// hook-prelude.mts and layout.mts load inside a try, so an install without them runs the check unchanged; a prelude
+// older than this hook may lack every member but the four it calls outright, so the other four are feature-detected.
+type PreludeModule = typeof import('./hook-prelude.mts');
+type Prelude = Pick<PreludeModule, 'envOf' | 'markStopHeld' | 'standDown' | 'cursorStandDown'>
+  & Partial<Pick<PreludeModule, 'stopHeldThisCycle' | 'switchOn' | 'yieldToCopiedTwin' | 'sweepStale'>>;
+type Layout = Pick<typeof import('./layout.mts'), 'statePath' | 'findState' | 'statsPath'>;
 
 export const MAX_LINES = 20;
-export const BUDGET_MS = 50000;
+const BUDGET_MS = 50000;
+const GIT_TIMEOUT_MS = 10000;
+const GIT_MAX_BUFFER_BYTES = 64 * 1024 * 1024;
+const TRANSCRIPT_HEAD_BYTES = 65536;
+const TIMESTAMP_FIELD = /"timestamp"\s*:\s*"([^"]+)"/;
+const TS_ERROR_LINE = /error TS\d+/;
+const CS_ERROR_LINE = /: error [A-Z]+\d+/;
+const NOT_RESTORED_LINE = /error NETSDK1004\b/;
 const TS_FILE = /\.(ts|tsx|mts|cts)$/i;
 const CS_FILE = /\.cs$/i;
 const WIN = process.platform === 'win32';
@@ -82,11 +78,11 @@ const inside = (file: string, root: string): boolean => { const rel = path.relat
 // The nearest directory at or above `dir`, and not above `root`, that `has` a match.
 function nearestUp<T>(dir: string, root: string, has: (dir: string) => T | null): T | null
 {
-  for (let d = dir; ; d = path.dirname(d))
+  for (let folder = dir; ; folder = path.dirname(folder))
   {
-    const hit = has(d);
+    const hit = has(folder);
     if (hit) return hit;
-    if (d === root || path.dirname(d) === d || !inside(d, root)) return null;
+    if (folder === root || path.dirname(folder) === folder || !inside(folder, root)) return null;
   }
 }
 const tsconfigIn = (d: string): string | null => { const f = path.join(d, 'tsconfig.json'); return fs.existsSync(f) ? f : null; };
@@ -121,11 +117,11 @@ export function groupRoots(files: string[], root: string): Root[]
 // The command line for one root. On Windows the tsc shim is a .cmd, which Node spawns only through the
 // shell - and cmd.exe splits an unquoted path at its first space (C:\Users\First Last\...), so the
 // shim's path is quoted there. Every other launch is a plain argv, no shell.
-export function commandFor(r: Root, win = WIN): { cmd: string | null; args: string[]; shell: boolean }
+export function commandFor(target: Root, win = WIN): { cmd: string | null; args: string[]; shell: boolean }
 {
-  const shell = win && r.kind === 'ts';
-  const args = r.kind === 'ts' ? ['--noEmit', '-p', path.basename(r.config)] : ['build', '--no-restore', '-v', 'q', r.config];
-  return { cmd: shell ? `"${r.bin}"` : r.bin, args, shell };
+  const shell = win && target.kind === 'ts';
+  const args = target.kind === 'ts' ? ['--noEmit', '-p', path.basename(target.config)] : ['build', '--no-restore', '-v', 'q', target.config];
+  return { cmd: shell ? `"${target.bin}"` : target.bin, args, shell };
 }
 
 // Runs each root's check inside one shared budget; returns the first MAX_LINES distinct error lines and
@@ -135,21 +131,21 @@ export function runChecks(roots: Root[], { budgetMs = BUDGET_MS, spawn = spawnSy
   const started = now();
   const errors: string[] = [];
   const outcomes: Outcome[] = [];
-  for (const r of roots)
+  for (const target of roots)
   {
     const left = budgetMs - (now() - started);
-    if (!r.bin || left <= 0) { outcomes.push({ root: r.config, outcome: r.bin ? 'no-budget' : 'missing' }); continue; }
-    const { cmd, args, shell } = commandFor(r);
-    const res = spawn(cmd as string, args, { cwd: r.cwd, encoding: 'utf8', timeout: left, shell, windowsHide: true }) || {};
-    if (res.error && res.error.code === 'ENOENT') { outcomes.push({ root: r.config, outcome: 'missing' }); continue; }
-    if (res.status === null) { outcomes.push({ root: r.config, outcome: 'timeout' }); continue; }
-    const pattern = r.kind === 'ts' ? /error TS\d+/ : /: error [A-Z]+\d+/;
-    const lines = `${res.stdout || ''}\n${res.stderr || ''}`.split(/\r?\n/).filter((l) => pattern.test(l));
+    if (!target.bin || left <= 0) { outcomes.push({ root: target.config, outcome: target.bin ? 'no-budget' : 'missing' }); continue; }
+    const { cmd, args, shell } = commandFor(target);
+    const result = spawn(cmd as string, args, { cwd: target.cwd, encoding: 'utf8', timeout: left, shell, windowsHide: true }) || {};
+    if (result.error && result.error.code === 'ENOENT') { outcomes.push({ root: target.config, outcome: 'missing' }); continue; }
+    if (result.status === null) { outcomes.push({ root: target.config, outcome: 'timeout' }); continue; }
+    const pattern = target.kind === 'ts' ? TS_ERROR_LINE : CS_ERROR_LINE;
+    const lines = `${result.stdout || ''}\n${result.stderr || ''}`.split(/\r?\n/).filter((l) => pattern.test(l));
     // A project never restored fails `--no-restore` with NETSDK1004 (no assets file) on every line - not this turn's
     // error, and the check never restores, as its header says. A pass, said in the outcome (audit 2026-10-08 row 45).
-    if (r.kind === 'cs' && res.status !== 0 && lines.length && lines.every((l) => /error NETSDK1004\b/.test(l)))
-    { outcomes.push({ root: r.config, outcome: 'not-restored' }); continue; }
-    outcomes.push({ root: r.config, outcome: res.status === 0 ? 'clean' : 'errors', errors: lines.length });
+    if (target.kind === 'cs' && result.status !== 0 && lines.length && lines.every((l) => NOT_RESTORED_LINE.test(l)))
+    { outcomes.push({ root: target.config, outcome: 'not-restored' }); continue; }
+    outcomes.push({ root: target.config, outcome: result.status === 0 ? 'clean' : 'errors', errors: lines.length });
     for (const l of lines) if (errors.length < MAX_LINES && !errors.includes(l.trim())) errors.push(l.trim());
   }
   return { errors, outcomes };
@@ -162,7 +158,7 @@ export function runChecks(roots: Root[], { budgetMs = BUDGET_MS, spawn = spawnSy
 // spells it - groupRoots holds every file to that root.
 export function changedSince(root: string, since: number, { spawn = spawnSync }: { spawn?: Spawn } = {}): string[]
 {
-  const git = (args: string[]) => spawn('git', ['-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', ...args], { cwd: root, encoding: 'utf8', timeout: 10000, windowsHide: true, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }) || {};
+  const git = (args: string[]) => spawn('git', ['-c', 'core.fsmonitor=false', '-c', 'core.quotePath=false', ...args], { cwd: root, encoding: 'utf8', timeout: GIT_TIMEOUT_MS, windowsHide: true, maxBuffer: GIT_MAX_BUFFER_BYTES, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }) || {};
   const top = git(['rev-parse', '--show-toplevel']);
   const status = top.status === 0 ? git(['status', '--porcelain=v1', '-z', '--untracked-files=all']) : null;
   if (!status || status.status !== 0) return [];
@@ -173,10 +169,10 @@ export function changedSince(root: string, since: number, { spawn = spawnSync }:
   const files: string[] = [];
   for (let i = 0; i < entries.length; i++)
   {
-    const e = entries[i] as string;
-    if (e.length < 4) continue;
-    if (/^[RC]/.test(e)) i++; // the rename's or copy's old path follows its new one
-    const file = path.resolve(base, e.slice(3));
+    const entry = entries[i] as string;
+    if (entry.length < 4) continue;
+    if (/^[RC]/.test(entry)) i++; // the rename's or copy's old path follows its new one
+    const file = path.resolve(base, entry.slice(3));
     try { if (fs.statSync(file).mtimeMs > since) files.push(file); } catch { /* deleted: no mtime */ }
   }
   return files;
@@ -189,11 +185,12 @@ export function sessionStartMs(transcript: string): number
   try
   {
     const fd = fs.openSync(transcript, 'r');
-    const buf = Buffer.alloc(65536);
-    const n = fs.readSync(fd, buf, 0, buf.length, 0);
-    fs.closeSync(fd);
-    const m = /"timestamp"\s*:\s*"([^"]+)"/.exec(buf.toString('utf8', 0, n));
-    const at = m ? Date.parse(m[1] as string) : NaN;
+    const head = Buffer.alloc(TRANSCRIPT_HEAD_BYTES);
+    let read = 0;
+    try { read = fs.readSync(fd, head, 0, head.length, 0); }
+    finally { fs.closeSync(fd); }
+    const stamp = TIMESTAMP_FIELD.exec(head.toString('utf8', 0, read));
+    const at = Date.parse(stamp?.[1] ?? '');
     if (at > 0) return at;
     const born = fs.statSync(transcript).birthtimeMs;
     return born > 0 ? born : 0;
@@ -221,13 +218,15 @@ export function stopCheck(rawPayload: unknown): StopResult
   {
     const prelude = require('./hook-prelude.mts') as Prelude;
     envOf = prelude.envOf;
-    if (prelude.stopHeldThisCycle)
+    const heldThisCycle = prelude.stopHeldThisCycle;
+    if (heldThisCycle)
     {
-      stopHeld = (input) => (prelude.stopHeldThisCycle as NonNullable<Prelude['stopHeldThisCycle']>)('check-turn-build', input);
+      stopHeld = (input) => heldThisCycle('check-turn-build', input);
       markHeld = (input) => prelude.markStopHeld('check-turn-build', input);
     }
     // the hook profile applies here: strict reads the seeded 0 as on
-    if (typeof prelude.switchOn === 'function') switchOn = (suffix) => (prelude.switchOn as NonNullable<Prelude['switchOn']>)(suffix);
+    const profileSwitch = prelude.switchOn;
+    if (typeof profileSwitch === 'function') switchOn = (suffix) => profileSwitch(suffix);
     if (prelude.standDown('check-turn-build')) return PASS;
     // The plugin's copy also steps aside for a copied history-session: on the copy route that copy carries the check
     // (its row folds into history-session's), so the plugin's would run it a second time.
@@ -276,38 +275,34 @@ export function stopCheck(rawPayload: unknown): StopResult
   const roots = groupRoots(changedSince(root, since), root);
   if (!roots.length) return PASS;
   const { errors, outcomes } = runChecks(roots);
-  // A root left unchecked because it was never restored is one `mode: probe` row, so the week's tally can tell a
-  // checked turn from one the check could not judge; the block rate skips it like every mode row.
-  if (outcomes.some((o) => o.outcome === 'not-restored'))
+  // One row of the session's hook-blocks ledger, after the four fields every row carries.
+  const ledgerRow = (row: Record<string, unknown>): void =>
   {
     try
     {
       const dir = layout ? layout.statsPath(root, ['hook-blocks']) : path.join(docs, 'hook-blocks');
       fs.mkdirSync(dir, { recursive: true });
-      fs.appendFileSync(path.join(dir, `${sid}.jsonl`), `${JSON.stringify({
-        ts: new Date().toISOString(), hook: path.basename(ENTRY_FILE), event: 'Stop', tool: '', mode: 'probe', kind: 'not-restored',
-        reason: 'probe: a project the turn changed was never restored, so dotnet build --no-restore could not judge it - logged, not blocked',
-        detail: { roots: outcomes.filter((o) => o.outcome === 'not-restored').map((o) => path.relative(root, o.root)) },
-      })}\n`);
+      fs.appendFileSync(path.join(dir, `${sid}.jsonl`), `${JSON.stringify({ ts: new Date().toISOString(), hook: path.basename(ENTRY_FILE), event: 'Stop', tool: '', ...row })}\n`);
     }
     catch { /* a log row never throws */ }
+  };
+  // A root left unchecked because it was never restored is one `mode: probe` row, so the week's tally can tell a
+  // checked turn from one the check could not judge; the block rate skips it like every mode row.
+  if (outcomes.some((o) => o.outcome === 'not-restored'))
+  {
+    ledgerRow({
+      mode: 'probe', kind: 'not-restored',
+      reason: 'probe: a project the turn changed was never restored, so dotnet build --no-restore could not judge it - logged, not blocked',
+      detail: { roots: outcomes.filter((o) => o.outcome === 'not-restored').map((o) => path.relative(root, o.root)) },
+    });
   }
   if (!errors.length) return PASS;
 
   const ran = outcomes.filter((o) => o.outcome === 'errors').map((o) => o.root);
-  const commands = roots.filter((r) => ran.includes(r.config)).map((r) => (r.kind === 'ts'
-    ? `tsc --noEmit -p ${path.basename(r.config)} (in ${path.relative(root, r.cwd) || '.'})`
-    : `dotnet build --no-restore -v q ${path.relative(root, r.config)}`));
-  try
-  {
-    const dir = layout ? layout.statsPath(root, ['hook-blocks']) : path.join(docs, 'hook-blocks');
-    fs.mkdirSync(dir, { recursive: true });
-    fs.appendFileSync(path.join(dir, `${sid}.jsonl`), `${JSON.stringify({
-      ts: new Date().toISOString(), hook: path.basename(ENTRY_FILE), event: 'Stop', tool: '',
-      reason: `the turn's build check failed: ${errors.length} error line(s) shown`, detail: { roots: outcomes },
-    })}\n`);
-  }
-  catch { /* a log row never throws */ }
+  const commands = roots.filter((checked) => ran.includes(checked.config)).map((checked) => (checked.kind === 'ts'
+    ? `tsc --noEmit -p ${path.basename(checked.config)} (in ${path.relative(root, checked.cwd) || '.'})`
+    : `dotnet build --no-restore -v q ${path.relative(root, checked.config)}`));
+  ledgerRow({ reason: `the turn's build check failed: ${errors.length} error line(s) shown`, detail: { roots: outcomes } });
   markHeld(payload);
   return {
     code: 2, // guard-ask: Stop hold

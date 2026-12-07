@@ -221,7 +221,7 @@ function fits(lines: string[], own: Map<string, number>): boolean
 
 // Whether every line a diff changes is the session's own: the lines the discard loses were added by own edits of that
 // file and the lines it puts back were taken out by them, counted. Returns the lost line count, or -1 when not own.
-export function diffOwnLines(diff: unknown, top: string, own: Map<string, OwnNet>): number
+function diffOwnLines(diff: unknown, top: string, own: Map<string, OwnNet>): number
 {
     const files = diffLines(diff);
     if (!files || !files.size || files.size > OWN_FILES_MAX) return -1;
@@ -240,10 +240,9 @@ export function diffOwnLines(diff: unknown, top: string, own: Map<string, OwnNet
     }
     return total;
 }
-export const diffIsOwn = (diff: unknown, top: string, own: Map<string, OwnNet>): boolean => diffOwnLines(diff, top, own) >= 0;
 
 // The transcript's rows from its newest TRANSCRIPT_TAIL_BYTES; a torn first row is dropped and a bad row skipped.
-export function transcriptRows(file: string): TranscriptRow[]
+function transcriptRows(file: string): TranscriptRow[]
 {
     try
     {
@@ -272,7 +271,6 @@ function typedText(row: TranscriptRow | null | undefined, isHarness: IsHarness):
     return text.trim() && !isHarness(text) ? text : null;
 }
 
-// The newest typed prompt and the model's text between the typed prompt before it and it, or null with no typed prompt.
 // Whether a row holds a tool call other than a plain stash read (and other than the call judged now).
 function otherCall(row: TranscriptRow | null | undefined, callId: string | null): boolean
 {
@@ -281,7 +279,8 @@ function otherCall(row: TranscriptRow | null | undefined, callId: string | null)
         && !(b.name === 'Bash' && b.input && !b.input.run_in_background && STASH_READ_RE.test(String(b.input.command || ''))));
 }
 
-export function lastExchange(rows: TranscriptRow[], isHarness: IsHarness, callId: string | null): Exchange | null
+// The newest typed prompt and the model's text between the typed prompt before it and it, or null with no typed prompt.
+function lastExchange(rows: TranscriptRow[], isHarness: IsHarness, callId: string | null): Exchange | null
 {
     let at = -1;
     for (let i = rows.length - 1; i >= 0; i--) if (typedText(rows[i], isHarness) !== null) { at = i; break; }
@@ -322,7 +321,7 @@ export function lastExchange(rows: TranscriptRow[], isHarness: IsHarness, callId
 // it named every row.
 // Stashes only: a file revert agreed to in words can lose more than the words named (re-review N3). The model's text names
 // exactly one stash ref, so 'drop it' points at one entry (re-review F1), and a ref the prompt types is that ref (N2).
-export function typedConsent(exchange: Exchange | null, groups: LossGroup[]): boolean
+function typedConsent(exchange: Exchange | null, groups: LossGroup[]): boolean
 {
     const group = groups[0];
     if (!exchange || groups.length !== 1 || !group || group.kind !== 'stash' || group.rows.length !== 1) return false;
@@ -338,7 +337,7 @@ export function typedConsent(exchange: Exchange | null, groups: LossGroup[]): bo
 
 // Whether every loss is the session's own lines, at most OWN_FILES_MAX files and OWN_LINES_MAX lines in all.
 // `diffOf(loss, row)` returns { diff, top } or null (git cannot answer, or a stash index that is a third copy).
-export function ownConsent(losses: LossGroup[], own: Map<string, OwnNet>, diffOf: DiffOf): boolean
+function ownConsent(losses: LossGroup[], own: Map<string, OwnNet>, diffOf: DiffOf): boolean
 {
     if (!losses.length || !own.size) return false;
     let files = 0;

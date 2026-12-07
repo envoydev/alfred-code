@@ -43,7 +43,7 @@ const OS_FOLDER: Readonly<Record<string, string>> = Object.freeze({ darwin: 'lib
 
 // The shell route: at most 64 existing paths are judged per command, 512 words looked at and 8 carried scripts read (work,
 // never time).
-export const SHELL_PATHS_MAX = 64;
+const SHELL_PATHS_MAX = 64;
 const SHELL_WORDS_MAX = 512;
 export const SHELL_SCRIPTS_MAX = 8;
 const PROSE_VERBS = new Set(['echo', 'printf']);
@@ -90,9 +90,9 @@ const RECURSE_FLAG = /^(?:-R|--recursive)$/;
 const POWERSHELL_RECURSE_FLAG = /^-(?:r|recurse)$/i;
 const POWERSHELL_LISTING_VERB = /^(?:gci|get-childitem)$/i;
 const FIND_VERBS = new Set(['find', 'gfind']);
-// Where find's roots end: its first test, action or group.
 // find's own leading options, which come before its roots.
 const FIND_OPTION = /^-[HLP]$/;
+// Where find's roots end: its first test, action or group.
 const FIND_EXPRESSION = /^(?:-.*|\(|\\\(|!)$/;
 // A runtime or shell whose script words are searched for a path, and a database client whose every argument is.
 const SCRIPT_VERB = /^(?:node(?:js)?|deno|bun|python[\d.]*|py|ruby|perl|php|pwsh|powershell|sh|bash|zsh|dash|ksh|eval)$/;
@@ -131,7 +131,7 @@ export function firstSegmentApart(segments: readonly string[], platform: string)
 }
 
 // ~/... in a shown path, whichever spelling of HOME it starts with.
-export function shownPath(target: string, homes: readonly (string | null | undefined)[], platform: string): string {
+function shownPath(target: string, homes: readonly (string | null | undefined)[], platform: string): string {
   const fold = platform === 'win32' ? (text: string) => text.toLowerCase() : (text: string) => text;
   const sep = platform === 'win32' ? '\\' : '/';
   for (const home of homes) {
@@ -151,7 +151,7 @@ export function readText(hits: readonly [ReadHit, ...ReadHit[]], { boundary, hom
 }
 
 // Whether a word names a place by itself: absolute, `~`-rooted, reaching up with `..`, or a drive path on win32.
-export function isExplicitPath(raw: string, platform: string): boolean {
+function isExplicitPath(raw: string, platform: string): boolean {
   return EXPLICIT_PATH.test(raw) || raw === '..' || raw.includes('/../') || (platform === 'win32' && WIN_ABS_PATH.test(raw));
 }
 
@@ -208,7 +208,7 @@ function argEntries(name: string, words: readonly ShellWord[], dequote: Dequote,
 // count when it runs another command with `-exec` - an input redirect's target, a here-string's text and each absolute,
 // `~` or `$HOME` stretch inside a script word of a runtime or a database client's argument. `echo` and `printf` are
 // skipped. `dequote` gives a word as the shell hands it on; `powershell` says the call runs under the PowerShell tool.
-export function shellCandidates(cmds: readonly ShellCommand[], dequote: Dequote, powershell = false): PathCandidate[] {
+function shellCandidates(cmds: readonly ShellCommand[], dequote: Dequote, powershell = false): PathCandidate[] {
   const out: PathCandidate[] = [];
   const push = (text: string, index: number, search: boolean, scanned: boolean) => { if (out.length < SHELL_WORDS_MAX) out.push({ text, index, search, scanned }); };
   const scanText = (text: string, index: number) => { for (const found of text.match(PATH_IN_TEXT) || []) push(found, index, false, true); };
