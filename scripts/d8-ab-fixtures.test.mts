@@ -110,11 +110,6 @@ test('build never lays reference/', () =>
     assert.ok(fx.layout('t1', { reference: true }).some((e) => e.layer === 'reference'), 'check lays it on request');
 });
 
-test('JUDGE_EXCLUDES is the one list the diff and the tree leave out', () =>
-{
-    assert.deepStrictEqual(fx.JUDGE_EXCLUDES, ['.claude', '.alfred', 'node_modules', 'dist', '.angular', 'bin', 'obj', 'logs']);
-});
-
 test('a command line splits into argv steps, never a shell string', () =>
 {
     assert.deepStrictEqual(fx.steps('npx ng build && npx ng test --watch=false'), [['npx', 'ng', 'build'], ['npx', 'ng', 'test', '--watch=false']]);

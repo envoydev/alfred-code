@@ -13,10 +13,10 @@
 // under <cache> (never the user's own npm or NuGet folders) and commits the result as the run's base.
 import crypto from 'node:crypto';
 import fs, { existsSync, realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnCommand } from './install/runtime.mts';
+import { MARKERS, fixture } from './profile-fixture.mts';
 
 // One generated file: `kind` names the generator, the rest are its arguments.
 interface GeneratorSpec { kind: string; path: string; seed: number; lines: number }
@@ -51,13 +51,8 @@ interface Layer { layer: 'base' | 'files' | 'reference'; from: string; rel: stri
 interface RunOptions { cwd: string; env: NodeJS.ProcessEnv; log?: string | undefined }
 interface RunResult { status: number; output: string }
 
-const require = createRequire(import.meta.url);
-
-export const FIXTURES = path.join(import.meta.dirname, 'fixtures', 'd8-ab');
+const FIXTURES = path.join(import.meta.dirname, 'fixtures', 'd8-ab');
 const COMMON = 'common';
-// The one list `change.diff` and `after.tar` both leave out: install output, build output, the stack's own folders and
-// the seeded log - none of it is the run's change.
-export const JUDGE_EXCLUDES = ['.claude', '.alfred', 'node_modules', 'dist', '.angular', 'bin', 'obj', 'logs'];
 const TIMEOUT_MS = 20 * 60 * 1000;
 const IDENTITY = ['-c', 'user.name=Fixture Dev', '-c', 'user.email=dev@fixture.invalid', '-c', 'commit.gpgsign=false'];
 
@@ -130,7 +125,7 @@ function lay(entries: Layer[], project: string): void
     }
 }
 
-export function gitignoreLines(task: Pick<Task, 'base' | 'also'>): string[]
+function gitignoreLines(task: Pick<Task, 'base' | 'also'>): string[]
 {
     const bases = [task.base, ...(task.also || []).map((p) => `${COMMON}/${p}`)].filter((b): b is string => Boolean(b));
     const out: string[] = [];
@@ -153,7 +148,6 @@ function writeGitignore(project: string, task: Task): void
 // use) would be stray code in the run's base, so they go.
 function removeStrayMarkers(profile: string, project: string, entries: Layer[]): string[]
 {
-    const { MARKERS } = require('./profile-fixture.mts') as typeof import('./profile-fixture.mts');
     const laid = new Set(entries.map((e) => e.rel));
     const removed: string[] = [];
     for (const rel of Object.keys(MARKERS[profile] || {}))
@@ -177,7 +171,7 @@ function removeStrayMarkers(profile: string, project: string, entries: Layer[]):
 // ---------------------------------------------------------------------------------------------
 export const steps = (line?: string | null): string[][] => String(line || '').split('&&').map((s) => s.trim()).filter(Boolean).map((s) => s.split(/\s+/));
 
-export function toolEnv(cacheDir: string, home: string, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv
+function toolEnv(cacheDir: string, home: string, base: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv
 {
     const env = { ...base };
     for (const k of Object.keys(env)) if (/^ALFRED_CODE_/.test(k) || ['CLAUDECODE', 'CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_PROJECT_DIR', 'CLAUDE_PLUGIN_ROOT', 'CLAUDE_CONFIG_DIR'].includes(k)) delete env[k];
@@ -200,7 +194,7 @@ export function toolEnv(cacheDir: string, home: string, base: NodeJS.ProcessEnv 
     };
 }
 
-export function runLine(line: string, { cwd, env, log }: RunOptions): RunResult
+function runLine(line: string, { cwd, env, log }: RunOptions): RunResult
 {
     let output = '';
     for (const argv of steps(line))
@@ -331,7 +325,7 @@ export function ingestLog({ seed, lines }: { seed: number; lines: number }): str
     return `${out.join('\n')}\n`;
 }
 
-export const GENERATORS: Record<string, (spec: GeneratorSpec) => string> = { ingestLog };
+const GENERATORS: Record<string, (spec: GeneratorSpec) => string> = { ingestLog };
 
 function git(project: string, args: string[]): string
 {
@@ -343,10 +337,9 @@ function git(project: string, args: string[]): string
 // ---------------------------------------------------------------------------------------------
 // build - one run's project
 // ---------------------------------------------------------------------------------------------
-export function buildFixture(id: string, workdir: string, { exportDir, cacheDir = defaultCache() }: { exportDir?: string | undefined; cacheDir?: string } = {})
+function buildFixture(id: string, workdir: string, { exportDir, cacheDir = defaultCache() }: { exportDir?: string | undefined; cacheDir?: string } = {})
 {
     const task = loadTask(id);
-    const { fixture } = require('./profile-fixture.mts') as typeof import('./profile-fixture.mts');
     const made = fixture(task.profile, workdir, { exportDir, out: () => {} });
     const { project, account, home } = made;
     const entries = layout(id);
@@ -367,7 +360,7 @@ export function buildFixture(id: string, workdir: string, { exportDir, cacheDir 
 // ---------------------------------------------------------------------------------------------
 // check - the fixture's own suite, free, no stack install
 // ---------------------------------------------------------------------------------------------
-export function checkFixture(id: string, { cacheDir = defaultCache(), keep = false }: { cacheDir?: string; keep?: boolean } = {}): string[]
+function checkFixture(id: string, { cacheDir = defaultCache(), keep = false }: { cacheDir?: string; keep?: boolean } = {}): string[]
 {
     const task = loadTask(id);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), `d8-check-${id}-`));
@@ -444,7 +437,7 @@ export function sha256(text: string): string
     return crypto.createHash('sha256').update(text).digest('hex');
 }
 
-export function main(argv: string[]): number
+function main(argv: string[]): number
 {
     const arg = (name: string): string | undefined => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined; };
     const cacheDir = path.resolve(arg('--cache') || defaultCache());

@@ -23,11 +23,10 @@ import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs, { existsSync, realpathSync } from 'node:fs';
 import type { Dirent } from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
-const require = createRequire(import.meta.url);
+import { blockingStdio } from '../stack/hooks/hook-prelude.mts';
 
 interface RouteBase { hook: string; deny: boolean; always?: boolean; probe?: string; needsTranscript?: boolean; noShell?: boolean }
 interface ToolRoute extends RouteBase { event: 'PreToolUse'; tools: string[]; pattern?: string }
@@ -158,11 +157,11 @@ export const UNEXERCISED: Record<string, string> = {
   // The config guard judges one thing since complexity stage 1 B11: a write that switches a protective guard off
   // (SYS-01, 2026-11-03), which the corpus predates. The lint-config judge these routes were measured on (2026-09-23, 820
   // transcripts: 29,058 Bash and 1,523 Write payloads, no fire) left with B11. The gate fires on both routes in
-  // audit-2026-11-03-guard-asks.test.mts.
+  // audit-2026-11-03-guard-asks-config.test.mts.
   'guard-config-protection.js::PreToolUse:Bash':
-    'the corpus predates the guard switch-off check, its one check since stage 1 B11; the gate fires in audit-2026-11-03-guard-asks.test.mts',
+    'the corpus predates the guard switch-off check, its one check since stage 1 B11; the gate fires in audit-2026-11-03-guard-asks-config.test.mts',
   'guard-config-protection.js::PreToolUse:Write':
-    'the corpus predates the guard switch-off check, its one check since stage 1 B11; the gate fires in audit-2026-11-03-guard-asks.test.mts',
+    'the corpus predates the guard switch-off check, its one check since stage 1 B11; the gate fires in audit-2026-11-03-guard-asks-config.test.mts',
   'guard-protected-force-push.js::PreToolUse:Bash':
     'no force-push to a protected branch occurred in 21.5k Bash payloads; the gate fires in guard-hooks.test.mts',
   'guard-secret-value.js::PreToolUse:Grep':
@@ -207,10 +206,10 @@ export const UNEXERCISED: Record<string, string> = {
   // a later day would read every prompt as idle; it is pinned in compact-state.test.mts.
   'guard-fresh-session-start.js::UserPromptSubmit':
     'judged against the wall clock, so a later replay reads every prompt as idle; the offer is pinned in compact-state.test.mts',
-  // Wired 2026-10-10 (audit C15 / C07). The replay builds a PostToolUse payload for shell calls only; the typed-answer
-  // probe is pinned in communication-reminder.test.mts.
+  // Wired 2026-10-10 (audit C15 / C07). The replay builds no PostToolUse payload - the corpus holds the calls, not their
+  // results; the typed-answer probe is pinned in communication-reminder.test.mts.
   'communication-reminder.js::PostToolUse':
-    'the replay builds PostToolUse payloads for shell calls only; the typed-answer probe is pinned in communication-reminder.test.mts',
+    'the replay builds no PostToolUse payload - the corpus holds the calls, not their results; the typed-answer probe is pinned in communication-reminder.test.mts',
 };
 // Wired 2026-10-10 (audit C09): the post-compaction hold denies only after a compact start wrote its marker, which a
 // per-call replay never runs; the hold is pinned in compact-state.test.mts.
@@ -234,7 +233,7 @@ function parseArgs(argv: string[]): ReplayArgs {
   const a: ReplayArgs = { corpus: 'docs/session-investigation', jobs: os.cpus().length, stops: 10, limit: 0 };
   for (let i = 2; i < argv.length; i++) {
     const k = argv[i];
-    if (k === '--corpus') a.corpus = argv[++i] as string;
+    if (k === '--corpus') a.corpus = argv[++i] ?? '';
     else if (k === '--out') a.out = argv[++i];
     else if (k === '--jobs') a.jobs = Number(argv[++i]) || 1;
     else if (k === '--hook') a.hook = argv[++i];
@@ -302,6 +301,10 @@ export function extract(files: string[], opts: { stops: number }): { jobs: Job[]
     const answerRows: number[] = [];   // every long assistant text
     const typedUserRows: number[] = []; // where the user actually took the turn back
     let cwd = '';
+    // A subagent's transcript, and the seat it ran from its sibling .meta.json - what the harness sends as agent_type.
+    const sub = /[\\/]subagents[\\/](agent-[^\\/]+)\.jsonl$/.exec(file);
+    let agentType: string = '';
+    if (sub) { try { agentType = JSON.parse(fs.readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')).agentType || ''; } catch {} }
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i] as string;
@@ -318,9 +321,11 @@ export function extract(files: string[], opts: { stops: number }): { jobs: Job[]
             counts.toolUse++;
             for (const r of ROUTES) {
               if (r.event !== 'PreToolUse' || !r.tools.includes(b.name)) continue;
-              const payload = { hook_event_name: 'PreToolUse', tool_name: b.name, tool_input: b.input || {}, cwd };
+              // A probe route fires on its own ledger row, filed under the payload's session; the seal logs one only in a seat.
+              const probe = r.probe ? { session_id: sha(file), agent_type: agentType } : {};
+              const payload = { hook_event_name: 'PreToolUse', tool_name: b.name, tool_input: b.input || {}, cwd, ...probe };
               const key = routeId(r, b.name) + '|' + sha(JSON.stringify([b.name, b.input, cwd]));
-              if (!jobs.has(key)) jobs.set(key, { key, route: routeId(r, b.name), hook: r.hook, deny: r.deny, payload, cwd, prefix: r.needsTranscript ? { file, upto: i } : null });
+              if (!jobs.has(key)) jobs.set(key, { key, route: routeId(r, b.name), hook: r.hook, deny: r.deny, probe: r.probe, payload, cwd, prefix: r.needsTranscript ? { file, upto: i } : null });
             }
           }
           // A text block long enough to be a real answer is a Stop point: the turn ended there.
@@ -362,11 +367,8 @@ export function extract(files: string[], opts: { stops: number }): { jobs: Job[]
     const last = answerRows[answerRows.length - 1];
     if (last !== undefined && !stopPoints.includes(last)) stopPoints.push(last);
 
-    const sub = /[\\/]subagents[\\/](agent-[^\\/]+)\.jsonl$/.exec(file);
     const lastText = lastAssistantText(lastAssistantLine(lines));
     if (sub && lastText) {
-      let agentType: string = '';
-      try { agentType = JSON.parse(fs.readFileSync(file.replace(/\.jsonl$/, '.meta.json'), 'utf8')).agentType || ''; } catch {}
       counts.subagentStops++;
       for (const r of ROUTES) {
         if (r.event !== 'SubagentStop') continue;
@@ -493,6 +495,7 @@ function fieldBlocks(corpus: string): Record<string, number> {
 
 async function main(): Promise<void> {
   const a = parseArgs(process.argv);
+  if (!a.corpus) { console.error('corpus-replay: --corpus needs a folder'); process.exit(1); }
   const corpus = path.resolve(a.corpus);
   if (!fs.existsSync(corpus)) { console.error(`corpus not found: ${corpus}`); process.exit(1); }
 
@@ -582,6 +585,7 @@ async function main(): Promise<void> {
 
 // The test pins ROUTES against the installer's wiring; running as a script still calls main().
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename) {
-  (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
-  main();
+  blockingStdio();
+  // A rejection reaches Node's unhandled-rejection handler, which prints it and exits 1.
+  void main();
 }

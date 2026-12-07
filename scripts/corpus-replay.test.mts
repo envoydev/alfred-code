@@ -16,8 +16,14 @@ for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) dele
 // own mode switches (its local settings) never decide a case.
 const REPLAY_CWD = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-cwd-'));
 process.chdir(REPLAY_CWD);
+// Every corpus a test writes sits in one folder, removed when the file ends.
+const CORPORA = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-corpora-'));
 // Out of it before it goes: Windows refuses to remove the folder a process stands in (EBUSY).
-test.after(() => { process.chdir(os.tmpdir()); fs.rmSync(REPLAY_CWD, { recursive: true, force: true }); });
+test.after(() => {
+  process.chdir(os.tmpdir());
+  fs.rmSync(REPLAY_CWD, { recursive: true, force: true });
+  fs.rmSync(CORPORA, { recursive: true, force: true });
+});
 
 const SCRIPT = path.join(import.meta.dirname, 'corpus-replay.mts');
 
@@ -25,7 +31,7 @@ type Row = Record<string, unknown>;
 type ReplayJob = ReturnType<(typeof import('./corpus-replay.mts'))['extract']>['jobs'][number];
 
 function corpus(rows: Row[]): string {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-corpus-'));
+  const dir = fs.mkdtempSync(path.join(CORPORA, 'corpus-'));
   fs.writeFileSync(path.join(dir, 'session.jsonl'), rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
   return dir;
 }
@@ -69,6 +75,12 @@ test('corpus-replay: a guard that never fires is reported DEAD and exits non-zer
   assert.equal(status, 1, 'a dead route fails the run');
 });
 
+test('corpus-replay: --corpus with no folder is one error line and exit 1, not a TypeError', () => {
+  const r = spawnSync(process.execPath, [SCRIPT, '--corpus'], { encoding: 'utf8' });
+  assert.equal(r.status, 1, r.stdout);
+  assert.deepStrictEqual(r.stderr.trim().split('\n'), ['corpus-replay: --corpus needs a folder']);
+});
+
 test('corpus-replay: an always-on injector is not mislabelled as noisy', () => {
   // communication-reminder injects the budget on EVERY prompt. Reading its 100% as a false-positive
   // rate would send a maintainer to fix a hook that is working exactly as designed.
@@ -92,10 +104,11 @@ test('corpus-replay: nothing is written outside the scratch dir', () => {
   // 120k payloads with that pointed at a real project would forge a field ledger out of history -
   // so the harness points every guard's docs root and config dir at its own scratch. Pin that by
   // making the replayed payload's cwd the corpus itself and checking nothing appeared in it.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-corpus-'));
+  const dir = fs.mkdtempSync(path.join(CORPORA, 'corpus-'));
   fs.writeFileSync(path.join(dir, 'session.jsonl'),
     JSON.stringify(toolRow('Bash', { command: 'rm -rf ~' }, dir)) + '\n');
-  run(dir, '--hook', 'catastrophic-rm');
+  const { out } = run(dir, '--hook', 'catastrophic-rm');
+  assert.match(rowFor(out, 'guard-catastrophic-rm.js::PreToolUse:Bash'), /\| 1 \| 100\.00% \| 0 \| /, 'the payload was replayed and blocked');
   assert.deepEqual(fs.readdirSync(dir).sort(), ['session.jsonl'], 'the project root stays clean');
 });
 
@@ -135,7 +148,7 @@ test('corpus-replay: a transcript-reading guard is actually given its transcript
   // guard-fresh-session-start sizes the session off the transcript. A payload without
   // `transcript_path` leaves it blind, and a blind gate can never fire - the first full corpus run
   // reported this route DEAD for exactly that reason, which was the harness, not the hook.
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-corpus-'));
+  const dir = fs.mkdtempSync(path.join(CORPORA, 'corpus-'));
   // 450k, not 190k: past 200k it PROVES the 1M tier (which is what resolves the window) and clears
   // that tier's 400,000 default trigger. An unresolved window makes no offer at all, so a smaller
   // figure would read DEAD for a second reason and stop testing the harness wiring this case exists for.
@@ -220,7 +233,7 @@ test('corpus-replay: a typed orchestration command is replayed on the UserPrompt
   // A replay builds that payload from the harness's `<command-name>` marker - only for a command the wired
   // matcher lets through, as Claude Code would - and hands it the transcript up to that row.
   const { extract } = require('./corpus-replay.mts') as typeof import('./corpus-replay.mts');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'replay-upe-'));
+  const dir = fs.mkdtempSync(path.join(CORPORA, 'upe-'));
   const typedRow = (text: string): Row => ({ type: 'user', cwd: dir, message: { role: 'user', content: text } });
   fs.writeFileSync(path.join(dir, 'session.jsonl'), [
     typedRow('<command-name>/loop-code-quality</command-name>'), typedRow('<command-name>/help</command-name>'),
@@ -233,4 +246,23 @@ test('corpus-replay: a typed orchestration command is replayed on the UserPrompt
     assert.strictEqual(j.payload.prompt, `/${j.payload.command_name}`);
     assert.ok(j.prefix && j.prefix.file, 'the transcript up to the command rides with it');
   }
+});
+
+test('corpus-replay: a probe route is judged by its own ledger row - an output-scoring seat\'s hand-back logs the seal', () => {
+  // A LOG-ONLY route fires when the hook wrote its `mode: probe` row for the job's session. That needs the route's probe
+  // kind on the job, and the session and the seat on the payload: the seal acts only on an output-scoring seat's hand-back.
+  const { extract } = require('./corpus-replay.mts') as typeof import('./corpus-replay.mts');
+  const dir = fs.mkdtempSync(path.join(CORPORA, 'probe-'));
+  const sub = path.join(dir, 's1', 'subagents');
+  fs.mkdirSync(sub, { recursive: true });
+  const file = path.join(sub, 'agent-grader.jsonl');
+  fs.writeFileSync(file, JSON.stringify({ type: 'assistant', isSidechain: true, cwd: dir, message: { content: [{ type: 'tool_use', id: 'h1', name: 'SubagentHandback', input: { message: 'score-file: grade.score.md' } }] } }) + '\n');
+  fs.writeFileSync(path.join(sub, 'agent-grader.meta.json'), JSON.stringify({ agentType: 'output-scoring' }));
+  const job = extract([file], { stops: 10 }).jobs.find((j) => j.route === 'guard-stop-contract.js::PreToolUse:SubagentHandback');
+  assert.ok(job, 'the hand-back is a job');
+  assert.strictEqual(job.probe, 'scoring-seal');
+  assert.strictEqual(job.payload?.agent_type, 'output-scoring');
+  assert.strictEqual(typeof job.payload?.session_id, 'string');
+  const { out } = run(dir, '--hook', 'SubagentHandback');
+  assert.match(rowFor(out, 'guard-stop-contract.js::PreToolUse:SubagentHandback'), /\| 1 \| 1 \|/, 'the seal\'s probe row is the verdict');
 });

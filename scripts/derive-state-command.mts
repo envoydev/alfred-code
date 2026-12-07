@@ -16,15 +16,13 @@
 //
 // Three rules, one per surface, each measured:
 //
-//   - AGENTS have a real lever. Spike S3: `permissions.deny: ["Agent(<plugin>:<name>)"]` drops the
-//     seat from the listing and its description from the bill, -434 tokens for one seat. From 2.1.0
-//     every seat rides the core, so every seat the selection did not pick is denied - a seat whose
-//     preloaded skills were not copied never reaches a dispatch. The scoped identifier is the measured
-//     address; the docs give the general form as `Agent(AgentName)` ('Agent (subagents)',
-//     code.claude.com/docs/en/permissions), which is the spelling for a project-local seat. It is
-//     written only for a seat an ENABLED plugin carries: a seat in a plugin this project never enabled
-//     is not loaded at all, so denying it is noise now and a trap later - the day that plugin is
-//     enabled, the stale entry silently drops a seat the user just asked for.
+//   - AGENTS are copies too. Spike S3 measured the lever a seat had while it rode the core:
+//     `permissions.deny: ["Agent(<plugin>:<name>)"]` drops the seat from the listing and its description
+//     from the bill, -434 tokens for one seat. No plugin carries a seat now, so a seat the selection did
+//     not pick has no copy and no deny is written; the installer only removes the rows an older install
+//     left (settings.mts `removeSeatDenies`), read under any stack entry's spelling (`stackSeat`). The
+//     docs give the general form as `Agent(AgentName)` ('Agent (subagents)', code.claude.com/docs/en/permissions),
+//     the spelling for a project-local seat.
 //   - SKILLS are copies. From 2.1.0 no plugin carries a skill, so every picked skill is copied into
 //     the project, and a copy is droppable: deleted by a drop, or switched per project through
 //     `skillOverrides`. (A plugin skill had no lever at all - spike S2 moved 0 tokens.)
@@ -38,9 +36,12 @@ import { fileURLToPath } from 'node:url';
 import { pluginsFor, readSelection, parseSelectionText, itemsOf } from './selection-plugins-command.mts';
 import { placement, formerCore, formerSeats, descriptionChars, CORE } from './plugin-placement.mts';
 import type { PluginItems } from './plugin-placement.mts';
+import { computeClosure } from './stack-select-command.mts';
 import type { Graph } from './stack-select-command.mts';
 import { loadManifest } from './install/manifest.mts';
-import { hookDisabled } from '../stack/hooks/hook-prelude.mts';
+import { effectiveLists, planLines } from './install/workspace.mts';
+import type { PlanOut } from './install/workspace.mts';
+import { hookDisabled, blockingStdio } from '../stack/hooks/hook-prelude.mts';
 import { committedRoutesAt, ledgerEnvOf, corePluginOn } from './install/plugins-command.mts';
 import type { RouteFlags as Routes } from './install/plugins-command.mts';
 import { BRAND, stampFile as stampIn } from './install/brand.mts';
@@ -51,8 +52,13 @@ const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && 
 const require = createRequire(import.meta.url);
 
 export const REPO = path.resolve(import.meta.dirname, '..');
-// path.resolve as `--delta` calls it with a flag value that may be absent: Node then throws its own TypeError, which main reports.
-const flagPath: { resolve(...segments: (string | null | undefined)[]): string } = path;
+// A hook's name from its catalog row (`<file>::<event>...`).
+const hookName = (row: string): string => (row.split('::')[0] ?? '').replace(/\.js$/, '');
+// A SKILL.md or seat file's frontmatter block, and the length of the description it lists.
+const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---/;
+const DESCRIPTION_LINE = /^description:\s*(.*)$/m;
+const frontmatterOf = (text: unknown): string => (FRONTMATTER.exec(String(text)) || [])[1] || '';
+const descriptionLength = (frontmatter: string): number => ((DESCRIPTION_LINE.exec(frontmatter) || [])[1] || '').length;
 
 export type Place = ReturnType<typeof placement>;
 export type { PluginItems };
@@ -99,7 +105,7 @@ const pickedLines = (text: unknown): { rules: Set<string>; hooks: Set<string> } 
 
 // `selection` is a FILE; `selectionText` is the same lines already in hand, which is what the
 // installer holds on the --installed-only route where nothing was written to disk.
-export function deriveState({ selection, selectionText, sourceDir = REPO, marketplace = 'envoydev' }: { selection?: string | undefined; selectionText?: string | undefined; sourceDir?: string | undefined; marketplace?: string | undefined } = {})
+export function deriveState({ selection, selectionText, sourceDir = REPO, marketplace = BRAND.marketplace }: { selection?: string | undefined; selectionText?: string | undefined; sourceDir?: string | undefined; marketplace?: string | undefined } = {})
 {
     // readSelection throws with the path in the message when the file is unreadable; an empty
     // install derived from a missing file is the failure mode this refuses to have.
@@ -113,11 +119,12 @@ export function deriveState({ selection, selectionText, sourceDir = REPO, market
     const carried = itemsOf(plugins, { placement: place });
     // No plugin carries a seat, so no seat is switched off by a deny row: an unpicked seat has no copy, and
     // the writer only removes the rows an older install left (settings.mts `removeSeatDenies`).
-    const shipped = [...new Set(loadManifest(sourceDir).catalogs.hooks.map((row) => (row.split('::')[0] as string).replace(/\.js$/, '')))];
+    const shipped = [...new Set(loadManifest(sourceDir).catalogs.hooks.map(hookName))];
     // No hook line at all means every hook, exactly as the installer's copy filter reads it - a
     // selection that never reached the hooks layer answers nothing about hooks.
     const hooksAnswered = flat.hooks.size > 0;
-    // The locked hooks ride every answered selection (selection.applySelection), so they are never off.
+    // The locked hooks ride every answered selection (selection.applySelection), so they are never off. selection.mts
+    // imports this file, so LOCKED_HOOKS is loaded lazily, here and in readInstalled.
     const held = (h: string) => flat.hooks.has(h) || (require('./install/selection.mts') as typeof import('./install/selection.mts')).LOCKED_HOOKS.includes(h);
     const hooksOn = hooksAnswered ? shipped.filter(held) : shipped;
     const hooksOff = hooksAnswered ? shipped.filter((h) => !held(h)) : [];
@@ -191,7 +198,7 @@ export function readInstalled({ plugins = [], deny = [], hooksOff, routes = {}, 
     {
         // The prelude's own matcher, so the read-back honours exactly the spellings the hooks do.
         const env = { ALFRED_CODE_HOOKS_OFF: String(hooksOff || '') };
-        const shipped = [...new Set(manifest.catalogs.hooks.map((row) => (row.split('::')[0] as string).replace(/\.js$/, '')))];
+        const shipped = [...new Set(manifest.catalogs.hooks.map(hookName))];
         const on = shipped.filter((h) => !hookDisabled(h, env));
         // Every hook off is the walk's None, and reads back as it was written - no hook line at all
         // would mean 'every hook' to the next derivation. The locked hooks ride every selection, so they are no pick.
@@ -255,7 +262,6 @@ export function stampCarried({ stamp = {}, enabled = [], parked = [], deny = [],
 function costOfTaking({ category, name, place, graph, enabled, copied }: { category: Kind; name: string; place: Place; graph: Graph | null; enabled: Set<string> | null; copied: Copied | null }): { enables: string[]; copies: string[] }
 {
     if (!graph) return { enables: [], copies: [] };
-    const { computeClosure } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
     const closure = computeClosure(graph, { [`${category}s`]: [name] });
     const items: [ItemKind, string][] = [...closure.skills.map((s): [ItemKind, string] => ['skills', s]), ...closure.agents.map((a): [ItemKind, string] => ['agents', a])];
     const homes = new Set(items.map(([kind, n]) => homeOf(place, kind, n)).filter(Boolean)) as Set<string>;
@@ -293,7 +299,7 @@ export function classifyNew({ added = [], plugins = [], parked = [], deny = [], 
         skill: new Set(manifest.skills.map((e) => String(e).split('|').pop() as string)),
         agent: new Set(manifest.agents.map((e) => String(e).replace(/\.md$/, ''))),
         rule: new Set(manifest.rules.map((e) => String(e).replace(/\.md$/, ''))),
-        hook: new Set(manifest.catalogs.hooks.map((row) => (row.split('::')[0] as string).replace(/\.js$/, ''))),
+        hook: new Set(manifest.catalogs.hooks.map(hookName)),
     };
     const enabled = plugins === null ? null : new Set(plugins.map((p) => String(p).split('@')[0] as string));
     const off = new Set(parked);
@@ -305,7 +311,6 @@ export function classifyNew({ added = [], plugins = [], parked = [], deny = [], 
     const brought = new Set(Object.values((graph && graph.mcps) || {}).flatMap((n) => n.skills || []));
     // The always CLOSURE arrives on its own: the locked rules and skills are adopted, the always seats
     // too unless denied, and the installer's closure pulls in what those require.
-    const { computeClosure } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
     const alwaysClosed = graph && graph.catalog ? computeClosure(graph, always) : { skills: always.skills || [], agents: always.agents || [] };
     for (const { category, name, from, oldOnDisk } of added)
     {
@@ -355,8 +360,9 @@ export function classifyNew({ added = [], plugins = [], parked = [], deny = [], 
         }
         if (row.verdict === 'offer')
         {
-            Object.assign(row, costOfTaking({ category, name, place, graph, enabled, copied }));
-            row.recommend = category === 'rule' && !(row.enables as string[]).length && !(row.copies as string[]).length ? 'take' : 'leave';
+            const cost = costOfTaking({ category, name, place, graph, enabled, copied });
+            Object.assign(row, cost);
+            row.recommend = category === 'rule' && !cost.enables.length && !cost.copies.length ? 'take' : 'leave';
         }
         rows.push(row);
     }
@@ -380,7 +386,7 @@ export function writable(state: ReturnType<typeof deriveState> | null | undefine
     return {
         // Otherwise written whenever the CORE is on; on the full copy route there is no core, and
         // absence is off.
-        hooksOff: besideCore ? shipped.filter((h) => !(wired as string[]).includes(h)) : hooks && corePluginOn(routes) ? (state as NonNullable<typeof state>).hooks.off : [],
+        hooksOff: besideCore && wired ? shipped.filter((h) => !wired.includes(h)) : hooks && state && corePluginOn(routes) ? state.hooks.off : [],
         hooksAnswered: besideCore || hooks,
         // No seat is denied or allowed by a row any more: the seats are copies (kept in the shape for the CLI's JSON).
         agentDeny: [],
@@ -393,7 +399,7 @@ export function writable(state: ReturnType<typeof deriveState> | null | undefine
 // skill', code.claude.com/docs/en/skills) and of each seat not denied (spike S3: a denied seat
 // leaves the Agent listing). Status reports it; before this the seats were not counted at all.
 // Read from the FRONTMATTER only: a body line or a code fence showing the key is not the flag.
-export const manualOnlyText = (text: unknown): boolean => /^disable-model-invocation:\s*true\s*$/m.test((/^---\r?\n([\s\S]*?)\r?\n---/.exec(String(text)) || [])[1] || '');
+export const manualOnlyText = (text: unknown): boolean => /^disable-model-invocation:\s*true\s*$/m.test(frontmatterOf(text));
 const manualOnly = (skill: string): boolean =>
 {
     try { return manualOnlyText(fs.readFileSync(path.join(REPO, 'stack', 'skills', skill, 'SKILL.md'), 'utf8')); }
@@ -420,8 +426,7 @@ function copiedSkills(skillsDir: string | null | undefined, overrides: Record<st
         try { text = fs.readFileSync(path.join(skillsDir, name, 'SKILL.md'), 'utf8'); } catch { continue; }
         const mode = overrides && typeof overrides === 'object' && typeof overrides[name] === 'string' ? overrides[name] : 'on';
         if (mode !== 'on' || manualOnlyText(text)) continue;
-        const fm = (/^---\r?\n([\s\S]*?)\r?\n---/.exec(text) || [])[1] || '';
-        out.push({ name, chars: ((/^description:\s*(.*)$/m.exec(fm) || [])[1] || '').length });
+        out.push({ name, chars: descriptionLength(frontmatterOf(text)) });
     }
     return out;
 }
@@ -443,8 +448,7 @@ function copiedSeats(agentsDir: string | null | undefined): { name: string; char
             try { text = fs.readFileSync(file, 'utf8'); break; } catch { text = null; }
         }
         if (text === null) continue;
-        const fm = (/^---\r?\n([\s\S]*?)\r?\n---/.exec(text) || [])[1] || '';
-        out.push({ name, chars: ((/^description:\s*(.*)$/m.exec(fm) || [])[1] || '').length });
+        out.push({ name, chars: descriptionLength(frontmatterOf(text)) });
     }
     return out;
 }
@@ -483,12 +487,11 @@ export function floor({ plugins = [], deny = [], skillsDir = null, agentsDir = n
 // F18: a child's preview over what it gets, not only what it picked - the parent plan's lines (less the child's ignores)
 // the selection lacks are added, so an inherited seat reads on and an inherited hook wired. A hook line added retires
 // the selection's `hook none`.
-export function inheritedSelection(selectionText: string, plan: import('./install/workspace.mts').PlanOut, ignores: { category: string; name: string }[]): string
+export function inheritedSelection(selectionText: string, plan: PlanOut, ignores: { category: string; name: string }[]): string
 {
-    const ws = require('./install/workspace.mts') as typeof import('./install/workspace.mts');
     const lines = selectionText.split('\n').map((l) => l.trim()).filter(Boolean);
     const have = new Set(lines);
-    const added = ws.effectiveLists({ parentLines: ws.planLines(plan), ignores, own: [] }).filter((l) => !have.has(l));
+    const added = effectiveLists({ parentLines: planLines(plan), ignores, own: [] }).filter((l) => !have.has(l));
     const kept = added.some((l) => l.startsWith('hook ')) ? lines.filter((l) => l !== 'hook none') : lines;
     return [...kept, ...added].join('\n');
 }
@@ -528,7 +531,9 @@ function main(argv: string[]): number
     if (argv.includes('--delta'))
     {
         // One line per change, `add <line>` / `drop <line>`, each passed on as --add / --drop.
-        const installed = JSON.parse(fs.readFileSync(flagPath.resolve(arg('--installed')), 'utf8'));
+        const installedFile = arg('--installed');
+        if (!installedFile) { console.error('derive-state: --delta needs --installed <inventory.json>'); return 1; }
+        const installed = JSON.parse(fs.readFileSync(path.resolve(installedFile), 'utf8'));
         const pickedFile = arg('--picked');
         const { add, drop, keptOff, keepParked } = delta({
             installed, selectionText: fs.readFileSync(path.resolve(selection), 'utf8'),
@@ -546,19 +551,20 @@ function main(argv: string[]): number
     let selectionText: string | undefined;
     if (inheritedFile)
     {
-        let plan: import('./install/workspace.mts').PlanOut;
+        let plan: PlanOut;
         try { plan = JSON.parse(fs.readFileSync(path.resolve(inheritedFile), 'utf8')); }
-        catch (err) { console.error(`derive-state: --inherited ${inheritedFile} - ${(err as NodeJS.ErrnoException).code === 'ENOENT' ? 'not found' : 'does not parse'}`); return 1; }
+        catch (err) { console.error(`derive-state: --inherited ${inheritedFile} - ${err instanceof Error && 'code' in err && err.code === 'ENOENT' ? 'not found' : 'does not parse'}`); return 1; }
         let ignoreText = '';
         try { ignoreText = arg('--ignores') ? fs.readFileSync(path.resolve(arg('--ignores') as string), 'utf8') : ''; } catch { ignoreText = ''; }
         const ignores = ignoreText.split('\n').map((l) => l.trim().split(/\s+/)).filter((p) => p.length === 2).map(([category, name]) => ({ category: category as string, name: name as string }));
         selectionText = inheritedSelection(fs.readFileSync(path.resolve(selection), 'utf8'), plan, ignores);
     }
+    const source = arg('--source');
     const state = deriveState({
         selection: path.resolve(selection),
         selectionText,
-        sourceDir: arg('--source') ? path.resolve(arg('--source') as string) : REPO,
-        marketplace: arg('--marketplace') || 'envoydev',
+        sourceDir: source ? path.resolve(source) : REPO,
+        marketplace: arg('--marketplace') || BRAND.marketplace,
     });
     // What THIS environment's routes write, by the installer's own rule - so a walk reporting the
     // derivation before the install reports the copy routes as writing no off-state. N6: read the way the
@@ -573,9 +579,9 @@ function main(argv: string[]): number
 
 if (IS_MAIN) Promise.resolve().then(() =>
 {
-    (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
+    blockingStdio();
     try { process.exit(main(process.argv.slice(2))); }
-    catch (err) { console.error(String((err as Error).message || err)); process.exit(1); }
+    catch (err) { console.error(err instanceof Error ? err.message || String(err) : String(err)); process.exit(1); }
 }).catch((err: unknown) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); });
 
 // configure and validate walk from the read-back inventory to a closed selection; what differs is
