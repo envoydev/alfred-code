@@ -57,17 +57,22 @@ import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline';
 import { createHash } from 'node:crypto';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { loadManifest } from './install/manifest.mts';
 import { parseJson } from './install/json-file.mts';
+import { BRAND, stampFile } from './install/brand.mts';
+import * as conformanceLib from './conformance.mts';
+import * as skillComplyLib from './skill-comply.mts';
 import { pluginsRoot } from '../stack/skills/capture-preferences/scripts/plugins-root.mts';
+import { CORE_PLUGIN, blockingStdio, envOf, hookProfile, idleByTiming, idleFloor, isIdleNotice, localOnlyRow } from '../stack/hooks/hook-prelude.mts';
+import { pathKey, variablesOf } from '../stack/hooks/layout.mts';
+import { rulesFor } from '../stack/hooks/rules-session-command.mts';
+import * as shellWritesLib from '../stack/hooks/shell-writes.mts';
 import { usageScope, sessionsDirOf } from './usage-scope.mts';
 import type { UsageScope } from './usage-scope.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./analyze-usage.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
-const require = createRequire(import.meta.url);
 
 // ---------- the shapes of the transcript rows and of the stats the analyzer builds from them ----------
 
@@ -85,7 +90,8 @@ interface PriceRow extends PriceRates { id: string; long_prompt?: PriceRates & {
 interface PriceFile { models: PriceRow[]; fetched?: string; source?: string }
 type PriceTableState = { table: PriceFile; byId: Map<string, PriceRow>; error?: undefined } | { error: string };
 interface MsgRec { model: string | undefined; skill: string | null; carried: boolean; foreign: boolean; u: { in: number; cc: number; cr: number; out: number }; split: boolean; c1h: number; fast: boolean }
-const errOf = (e: unknown): NodeJS.ErrnoException => e as NodeJS.ErrnoException;
+const errCode = (e: unknown): unknown => (e instanceof Error && 'code' in e ? e.code : undefined);
+const errMessage = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 interface Tally { input: number; cacheCreate: number; cacheRead: number; output: number; msgs: number }
 interface Usage { input_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number; output_tokens?: number; cache_creation?: { ephemeral_1h_input_tokens?: number } | null; speed?: string }
 interface AskQuestion { question?: string; options?: { label?: string }[]; multiSelect?: boolean }
@@ -126,8 +132,7 @@ interface Inventory {
 }
 interface PluginLayers { skills: SkillItem[]; agents: AgentItem[]; from: string[] }
 type PluginEntry = { name?: string; skills?: string[]; agents?: string[]; commands?: unknown };
-interface HookDef { command?: string; args?: unknown[]; statusMessage?: string }
-interface HookGroup { hooks?: HookDef[] }
+
 interface InstallRecord { scope?: string; projectPath?: string; installedAt?: string; installPath?: string }
 interface PluginRow { name: string; agents: string[]; hookKeys: string[]; exts: string[]; records: { key: string; scope: string | null; projectPath: string | null; installedAt: string | null }[] }
 interface PluginReg { list: PluginRow[] | null; source: string; configDir: string | null; settings: Map<string, Dict<unknown> | null> }
@@ -235,9 +240,7 @@ const fmt = (n: number | null | undefined): string => {
 const approxTok = (chars: number): number => Math.round(chars / 4);
 const sharePct = (part: number, whole: number): string => `${((100 * part) / whole).toFixed(1)}%`;
 const ACTIVITY_ROW_TYPES = new Set<string | undefined>(['user', 'assistant', 'system', 'attachment']);
-// Claude Code's idle compaction (hook-prelude.mts idleByTiming): about an hour after the last reply, before the prompt
-// cache expires - no context limit, so the report labels it and keeps it out of the session span.
-const { idleByTiming, idleFloor, isIdleNotice, localOnlyRow } = require(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'hook-prelude.mts')) as typeof import('../stack/hooks/hook-prelude.mts');
+
 // The stack's orchestration flows and their phases (guard-fresh-session-start.js ORCHESTRATION, skills half): a Skill
 // call of one of these opens a phase; any other skill loaded while one is open serves it.
 // A plan's close stamp (U03): `Completed: <date>` opening a line, a list marker or bold allowed.
@@ -326,7 +329,7 @@ function ledgerDetailOf(tool: string, input: ToolInput | null | undefined): stri
   }
   return d == null ? null : hint(d, 200);
 }
-export const maskSecrets = (s: unknown): string => String(s == null ? '' : s)
+const maskSecrets = (s: unknown): string => String(s == null ? '' : s)
   .replace(SECRET_SHAPE_G, (m) => `<redacted credential (${m.length} chars)>`)
   .replace(PEM_PRIVATE_G, '<redacted PEM private key>');
 
@@ -510,7 +513,7 @@ function nxChecks(head: string, shellHead: string): CheckHit[] | null {
 // length-preserving, so the offsets also cut the unmasked spelling the scope markers are read from.
 const SEGMENT_SEP_G = /&&|\|\||[;|\n(){}`]|(?<![<>&])&(?![>&])/g;
 const HEAD_PREFIX_RE = /^(?:\s+|!\s*|(?:if|then|else|elif|do|while|until|time|exec|command|builtin|nohup)\s+|[A-Za-z_]\w*=\S*\s+|timeout(?:\s+-{1,2}[\w-]+(?:=\S+)?)*\s+\d\S*\s+|env(?:\s+-u\s+\S+|\s+-\S+)*\s+|nice(?:\s+-n\s*-?\d+|\s+-\d+)?\s+|stdbuf(?:\s+-\S+)+\s+|(?:caffeinate|unbuffer|xvfb-run|sudo|chronic|setsid)(?:\s+-\S+)*\s+|(?:npx|pnpx|bunx)(?:\s+-[\w-]+)*\s+|(?:pnpm|yarn)\s+(?:exec|dlx)\s+|(?:uv|poetry|pipenv|hatch|pdm|rye)\s+run\s+|bundle\s+exec\s+)/;
-export function commandHeads(cmdCode: string, cmdShell?: string | null): CommandHead[] {
+function commandHeads(cmdCode: string, cmdShell?: string | null): CommandHead[] {
   const code = String(cmdCode);
   const shell = String(cmdShell == null ? cmdCode : cmdShell);
   const out: CommandHead[] = [];
@@ -538,7 +541,7 @@ export function commandHeads(cmdCode: string, cmdShell?: string | null): Command
 // `is_error`. Counting that as a tool error put a clean cleanup step in the errors column, where a
 // report then had to explain a failure that never happened (measured in 2 bundles). The tail must
 // name something the `rm` named: an unrelated trailing `ls` is a real failure.
-export function rmVerifyTail(cmd: unknown): boolean {
+function rmVerifyTail(cmd: unknown): boolean {
   const segs = String(cmd).split(/&&|\|\||;|\n/).map((x) => x.trim()).filter(Boolean);
   if (segs.length < 2) return false;
   const tail = segs[segs.length - 1] ?? '';
@@ -748,7 +751,7 @@ function priceTable(): PriceTableState {
     if (!Array.isArray(t.models)) throw new Error('no models array');
     priceCache = { table: t, byId: new Map(t.models.map((m): [string, PriceRow] => [m.id, m])) };
   } catch (e) {
-    priceCache = { error: errOf(e).code === 'ENOENT' ? 'not found' : errOf(e).message };
+    priceCache = { error: errCode(e) === 'ENOENT' ? 'not found' : errMessage(e) };
   }
   return priceCache;
 }
@@ -794,10 +797,15 @@ function readJsonl<T>(file: string, onObj: (o: T, raw: string) => void): Promise
 // A rule or preamble names the skill the capture ran under then: every name the manifest's `renamedTopics` maps to the
 // project-code-style part (capture-awareness took the capture in as that part, 2026-10-29), read rather than spelled
 // here - and capture-awareness itself, which an update's respell writes over an old name.
-const STYLE_SKILL_NAMES = [...new Set([...Object.entries(loadManifest(path.join(import.meta.dirname, '..')).renamed.topics)
-  .filter(([, part]) => part === 'project-code-style').map(([old]) => old)]), 'capture-awareness'];
-const STYLE_RULE_MARKERS = STYLE_SKILL_NAMES.map((n) => `the ${n} skill owns this rule`);
-const STYLE_INJECT_MARKERS = STYLE_SKILL_NAMES.map((n) => `maintained by the ${n}`);
+let styleMarkers: { rule: string[]; inject: string[] } | null = null;
+function styleMarkersOf(): { rule: string[]; inject: string[] } {
+  if (!styleMarkers) {
+    const names = [...new Set([...Object.entries(loadManifest(path.join(import.meta.dirname, '..')).renamed.topics)
+      .filter(([, part]) => part === 'project-code-style').map(([old]) => old)]), 'capture-awareness'];
+    styleMarkers = { rule: names.map((n) => `the ${n} skill owns this rule`), inject: names.map((n) => `maintained by the ${n}`) };
+  }
+  return styleMarkers;
+}
 // The default root, then the one it replaced (2.0.0): a session recorded before the move wrote there.
 const docsPrefixes = ['/.alfred/docs/', '/.claude/docs/'];
 // The same roots, spelled for the BASH route: no leading separator, because a command names the
@@ -811,7 +819,7 @@ const bashDocRoots = () => docsPrefixes.map((p) => p.replace(/^\//, ''));
 // so the generated-docs table scored 0 writes for every document a Windows run demonstrably wrote
 // (measured: five Write calls, three docs, all reported as untouched). Normalize the separator
 // before matching - the prefix list stays in one spelling.
-export function docRelPath(filePath: unknown): string | null {
+function docRelPath(filePath: unknown): string | null {
   const norm = String(filePath).replace(/\\/g, '/');
   for (const p of docsPrefixes) {
     const i = norm.indexOf(p);
@@ -1152,8 +1160,10 @@ function loadSkillsDir(dir: string): SkillItem[] {
 function loadAgentsDir(dir: string): AgentItem[] {
   const out: AgentItem[] = [];
   for (const e of dirEntries(dir)) {
-    if (!e.isFile() || !/\.md$/.test(e.name)) continue;
-    const file = path.join(dir, e.name);
+    // An installed seat is a folder `<name>/<name>.md` (scripts/install/links.mts); a flat `<name>.md` is the catalog's and an older install's.
+    const flat = e.isFile() && /\.md$/.test(e.name);
+    const file = flat ? path.join(dir, e.name) : path.join(dir, e.name, `${e.name}.md`);
+    if (!flat && !(e.isDirectory() && fs.existsSync(file))) continue;
     const fm = parseFrontmatter(readHead(file));
     out.push({ name: String(fm.name || e.name.replace(/\.md$/, '')), file, skills: Array.isArray(fm.skills) ? fm.skills : [] });
   }
@@ -1233,7 +1243,6 @@ export function startFolderOf(file: string): string | null {
 // Each transcript of the scope's folders, read once, to the member it was started in (by layout.pathKey); one started
 // elsewhere counts in `other`; one with no start folder goes to the first member, by rel, whose folder holds it.
 export function sessionsOf(scope: UsageScope): { members: { rel: string; root: string; files: string[] }[]; other: number } {
-  const { pathKey } = require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
   const members = scope.projects.map((p) => ({ rel: p.rel, root: p.root, files: [] as string[], key: pathKey(p.root), dirs: p.dirs.map((d) => pathKey(d)) }));
   const seen = new Set<string>();
   let other = 0;
@@ -1259,7 +1268,7 @@ const CATALOG_DIR = path.join(import.meta.dirname, '..', 'stack');
 // had been there. Two more bundles carried a rule and an MCP name the session's own listing did
 // not have.
 function readInstallStamp(claudeDir: string): Stamp | null {
-  return readStampFile((require('./install/brand.mts') as typeof import('./install/brand.mts')).stampFile(claudeDir).read);
+  return readStampFile(stampFile(claudeDir).read);
 }
 // The same read of one stamp FILE: a bundle's `context/alfred-code.stamp`, which the collector copied at collect time.
 function readStampFile(file: string | null): Stamp | null {
@@ -1352,7 +1361,7 @@ function installedDuring(installed: string | null, firstTs: string | null | unde
 // `bundleDir` holds the transcript: when no stamp is reachable on this machine (the project is gone, or the bundle was
 // analysed elsewhere), the copy the collector took into `<bundleDir>/context/` stands in, labelled as read at collect time.
 function resolveInventory(explicitDir: string | null | undefined, cwd: string | null | undefined, sessionLastTs: string | null | undefined, sessionFirstTs: string | null | undefined, bundleDir: string | null | undefined): Inventory {
-  const copy = bundleDir ? readStampFile(path.join(bundleDir, 'context', (require('./install/brand.mts') as typeof import('./install/brand.mts')).BRAND.stamp)) : null;
+  const copy = bundleDir ? readStampFile(path.join(bundleDir, 'context', BRAND.stamp)) : null;
   const stampOf = (d: string): Stamp | null => readInstallStamp(d) || (copy && { ...copy, fromBundle: true });
   const inv = inventoryOnDisk(explicitDir, cwd, sessionLastTs, sessionFirstTs, stampOf);
   if (!inv.stamp && copy) inv.stamp = { ...copy, fromBundle: true };
@@ -1363,8 +1372,7 @@ function resolveInventory(explicitDir: string | null | undefined, cwd: string | 
 // applied), as loadRulesDir rows; the project's own store and native rules of the same name sit over them. No loader: none.
 function chainRules(project: string): RuleItem[] {
   try {
-    const { pathKey } = require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
-    const got = (require('../stack/hooks/rules-session-command.mts') as typeof import('../stack/hooks/rules-session-command.mts')).rulesFor(project);
+    const got = rulesFor(project);
     return [...got.always, ...got.scoped].filter((r) => pathKey(r.root) !== pathKey(project))
       .map((r) => ({ name: `${r.name}.md`, file: r.file, globs: r.globs, alwaysOn: r.globs.length === 0 }));
   } catch { return []; }
@@ -1461,6 +1469,8 @@ function applySessionRules(inv: Inventory, main: Stats): Inventory {
 }
 
 const readJsonOr = <T,>(f: string, dflt: T): T => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return dflt; } };
+const isDict = (v: unknown): v is Dict<unknown> => typeof v === 'object' && v !== null;
+const listOf = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 
 // A plugin hook's transcript row names it by its `command` - or by its `statusMessage`, which the
 // harness writes into the same field when the hook has one (measured: `command: "Loading ponytail
@@ -1490,35 +1500,35 @@ function hookJsonOf(text: unknown): { hookSpecificOutput?: { updatedInput?: unkn
 // shares the repo root - and the one its marketplace was cloned to, where the official `*-lsp`
 // entries keep their `lspServers`), and the default files in its root. `hooks` and `lspServers`
 // are each an inline object, a path, or a list of either
-// (https://code.claude.com/docs/en/plugins-reference, 'Component path fields'). MCP servers are not
+// (https://code.claude.com/docs/en/plugins-reference, 'Component path forms'). MCP servers are not
 // read here at all: a plugin server's tools carry the plugin's name (`mcp__plugin_<p>_<s>__*`), which
 // is the whole attribution - matching DECLARED server names instead read only `<root>/.mcp.json`,
 // so every inline server (navigation, documentation, memory, the browser engines) scored never used, and
 // it credited a bare registration of the same server name to the plugin.
 function pluginDeclarations(root: string, name: string, marketDir: string | null | undefined): { hookKeys: Set<string>; exts: Set<string> } {
   const out = { hookKeys: new Set<string>(), exts: new Set<string>() };
-  const entryIn = (mkFile: string): Dict<unknown> | null => ((readJsonOr<{ plugins?: (PluginEntry | null)[] } | null>(mkFile, {}) || {}).plugins || []).find((x) => x && x.name === name) as Dict<unknown> | null | undefined ?? null;
+  const entryIn = (mkFile: string): Dict<unknown> | null => ((readJsonOr<{ plugins?: (Dict<unknown> | null)[] } | null>(mkFile, {}) || {}).plugins || []).find((x) => x && x.name === name) ?? null;
   const manifests: (Dict<unknown> | null)[] = [readJsonOr<Dict<unknown> | null>(path.join(root, '.claude-plugin', 'plugin.json'), null), entryIn(path.join(root, '.claude-plugin', 'marketplace.json'))];
   if (marketDir) manifests.push(entryIn(path.join(marketDir, '.claude-plugin', 'marketplace.json')));
   // A file config may wrap its map (`{ "hooks": {...} }`, `{ "mcpServers": {...} }`); inline, it is the map.
   const configs = (v: unknown, key: string): Dict<unknown>[] => {
     if (Array.isArray(v)) return v.flatMap((x: unknown) => configs(x, key));
-    const o: Dict<unknown> | null = typeof v === 'string' ? readJsonOr<Dict<unknown> | null>(path.join(root, v), null) : v as Dict<unknown> | null;
-    if (!o || typeof o !== 'object') return [];
+    const o: unknown = typeof v === 'string' ? readJsonOr<unknown>(path.join(root, v), null) : v;
+    if (!isDict(o)) return [];
     const inner = o[key];
-    return [inner && typeof inner === 'object' ? inner as Dict<unknown> : o];
+    return [isDict(inner) ? inner : o];
   };
   const of = (key: string, dflt: string): Dict<unknown>[] => [...manifests.flatMap((m) => (m ? configs(m[key], key) : [])), ...configs(dflt, key)];
   for (const map of of('hooks', 'hooks/hooks.json')) {
-    for (const groups of Object.values(map) as unknown[]) for (const g of Array.isArray(groups) ? groups as HookGroup[] : []) {
-      for (const h of g && Array.isArray(g.hooks) ? g.hooks : []) {
-        if (h && h.command) out.hookKeys.add(hookCommandKey([h.command, ...(Array.isArray(h.args) ? h.args : [])].join(' ')));
-        if (h && h.statusMessage) out.hookKeys.add(hookCommandKey(h.statusMessage));
+    for (const groups of Object.values(map)) for (const g of listOf(groups)) {
+      for (const h of isDict(g) ? listOf(g.hooks) : []) {
+        if (isDict(h) && h.command) out.hookKeys.add(hookCommandKey([h.command, ...listOf(h.args)].join(' ')));
+        if (isDict(h) && h.statusMessage) out.hookKeys.add(hookCommandKey(h.statusMessage));
       }
     }
   }
   for (const map of of('lspServers', '.lsp.json')) {
-    for (const srv of Object.values(map) as ({ extensionToLanguage?: Dict<unknown> } | null)[]) for (const ext of Object.keys((srv && srv.extensionToLanguage) || {})) out.exts.add(ext);
+    for (const srv of Object.values(map)) for (const ext of Object.keys((isDict(srv) && srv.extensionToLanguage) || {})) out.exts.add(ext);
   }
   return out;
 }
@@ -1693,7 +1703,7 @@ function buildVintage(inv: Inventory, main: Stats): Vintage {
 function inventoryFor(acc: InventoryAcc, inventoryDir: string | null | undefined, main: Stats, bundleDir: string | null | undefined): { inv: Inventory; mcp: McpInv } {
   const cwd = main.cwd;
   // A folder only joins the key when it carries a stamp copy, so a native projects folder still resolves once per cwd.
-  const stampDir = bundleDir && fs.existsSync(path.join(bundleDir, 'context', (require('./install/brand.mts') as typeof import('./install/brand.mts')).BRAND.stamp)) ? bundleDir : '';
+  const stampDir = bundleDir && fs.existsSync(path.join(bundleDir, 'context', BRAND.stamp)) ? bundleDir : '';
   const key = `${inventoryDir || ''}|${cwd || ''}|${main.firstTs || ''}|${main.lastTs || ''}|${stampDir}`;
   let hit = acc.invCache.get(key);
   if (!hit) {
@@ -1708,7 +1718,6 @@ function inventoryFor(acc: InventoryAcc, inventoryDir: string | null | undefined
 // old name a release renamed read as its new one (manifest `renamed`).
 let houseRenamed: Record<string, string> | null = null;
 export function houseBare(name: unknown): string {
-  const { BRAND } = require('./install/brand.mts') as typeof import('./install/brand.mts');
   if (!houseRenamed) { const { renamed } = loadManifest(path.join(import.meta.dirname, '..')); houseRenamed = { ...renamed.skills, ...renamed.agents }; }
   const bare = String(name || '').replace(new RegExp(`^${BRAND.core}(?:-[a-z0-9-]+)?:`), '');
   return Object.hasOwn(houseRenamed, bare) ? houseRenamed[bare] ?? bare : bare;
@@ -2089,7 +2098,7 @@ export function maskQuotedShell(cmd: unknown): string {
 // marker precedes its first assistant row is never a fork at all.
 const ORIGIN_ID_RE = /"session_id"\s*:\s*"([0-9a-f]{8}-[0-9a-f-]{27})"/;
 const CLEAR_MARKER_RE = /<command-name>\s*\/?\s*clear\s*<\/command-name>/;
-export async function forkParents(file: string, ownId: string, isSessionId: (x: string) => boolean): Promise<{ ids: Set<string>; origins: Set<string> }> {
+async function forkParents(file: string, ownId: string, isSessionId: (x: string) => boolean): Promise<{ ids: Set<string>; origins: Set<string> }> {
   const out = { ids: new Set<string>(), origins: new Set<string>() };
   if (!isSessionId(ownId)) return out;
   // Pass 1, regex only - no JSON.parse, so naming the candidate parents costs one cheap scan.
@@ -2532,8 +2541,9 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
         }
       }
     }
-    if (STYLE_RULE_MARKERS.some((m) => raw.includes(m))) s.styleRuleAttaches++;
-    if (STYLE_INJECT_MARKERS.some((m) => raw.includes(m))) s.styleInjections++;
+    const style = styleMarkersOf();
+    if (style.rule.some((m) => raw.includes(m))) s.styleRuleAttaches++;
+    if (style.inject.some((m) => raw.includes(m))) s.styleInjections++;
     // The session's window is its ACTIVITY - a user, assistant, system or attachment row. A queued `/clear` 3h41m after
     // the last turn (a `queue-operation` row) stretched 'Session 5h 17m' and read the ledger as covering ~30% of it
     // (audit 2026-10-10, bc2fa83e); such a tail is kept apart and printed as idle.
@@ -3343,7 +3353,8 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
   // A copied fork prefix was billed in the parent session, so its dollars are named apart and
   // never added to this session's cost - the rollup would otherwise bill that run twice.
   const costBlock: CostBlock = { usd: 0, prefixUsd: 0, byModel: {}, unpriced: {}, noSplitMsgs: 0, fastMsgs: 0 };
-  s.cost = pt.error ? { error: pt.error } : costBlock;
+  const cost: CostBlock | CostError = pt.error ? { error: pt.error } : costBlock;
+  s.cost = cost;
   for (const r of msgReg.values()) {
     const modelKey = String(r.model);
     if (pt.error === undefined) {
@@ -3402,7 +3413,7 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
     const gap = s.costState.cacheRead - s.total.cacheRead;
     s.untranscribed = { cacheRead: gap, contexts: s.peakCtx ? Math.round((10 * gap) / s.peakCtx) / 10 : null };
   }
-  return s as Stats;
+  return { ...s, cost, companionOf };
 }
 
 // Image results across main and seats: the count, which tool carried them, and what the context growth of their turns
@@ -3731,7 +3742,7 @@ const SHELL_PROBES = {
 // collector; `error` when it cannot be read. `receipt` (--receipt) names another file: the no-consent shape analyzes a
 // <tmp> copy whose own receipt says the text was copied, while the bundle's says it was withheld (R164) - a named
 // file that is not there is `missing`, never the copy beside the transcript.
-export function readEvidence(transcript: string, receipt?: string | null): Evidence | null {
+function readEvidence(transcript: string, receipt?: string | null): Evidence | null {
   let text: string;
   try { text = fs.readFileSync(receipt ? path.resolve(receipt) : path.join(path.dirname(path.resolve(transcript)), 'collected.json'), 'utf8'); }
   catch { return receipt ? { rows: [], collectedAt: null, error: 'missing', file: receipt } : null; }
@@ -3772,7 +3783,7 @@ function evidenceLines(evidence: Evidence | null | undefined): string[] {
 // A session's ledger where the bundle keeps it: the copy beside the transcript (`tool-usage-<sid>.jsonl`,
 // `hook-blocks-<sid>.jsonl`), then the collector's `data/statistics/` copy. Null when neither is there.
 const LEDGER_DATA_DIRS: Record<LedgerKind, string> = { 'tool-usage': 'tools-usage', 'hook-blocks': 'hook-blocks' };
-export function defaultLedger(transcript: string, kind: LedgerKind): LedgerRef | null {
+function defaultLedger(transcript: string, kind: LedgerKind): LedgerRef | null {
   const file = path.resolve(transcript);
   const sid = path.basename(file, '.jsonl');
   const isFile = (p: string): boolean => { try { return fs.statSync(p).isFile(); } catch { return false; } };
@@ -3806,7 +3817,7 @@ function runLines(l: BlockLedger | null | undefined): { run: string; text: strin
   return Object.entries(l.byRun).map(([run, t]) => ({ run, text: `${t.ask} prompt(s), ${t.park} parked, ${t.deny} denied${t.unknown ? `, ${t.unknown} unknown` : ''}` }));
 }
 
-export function readBlockLedger(target: string | null | undefined, sessionId: string | null | undefined, transcript?: string | null): BlockLedger {
+function readBlockLedger(target: string | null | undefined, sessionId: string | null | undefined, transcript?: string | null): BlockLedger {
   // `given` separates 'no ledger passed' from 'a ledger with no row for this session' - the second
   // is a measured zero, the first is no measurement at all.
   const out: BlockLedger = { rows: 0, byHook: {}, firstTs: null, lastTs: null, rowTs: [], given: !!target };
@@ -3918,18 +3929,16 @@ const TURN_CHECK_THRESHOLD = 3;
 // session's file not moved yet still sits.
 const blockDirsOf = (root: string, docsPath: unknown): string[] => [path.resolve(root, '.alfred', 'statistics', 'hook-blocks'),
   path.resolve(root, String(docsPath || '.alfred/docs'), 'hook-blocks')];
+// One settings file as an object: a missing, unreadable or non-object file is {}.
+const readSettings = (f: string): SettingsFile => { try { const d: SettingsFile = parseJson(fs.readFileSync(f, 'utf8')); return d && typeof d === 'object' ? d : {}; } catch { return {}; } };
 // The `env` objects of a project's settings as the hooks layer them - local over project over account; junk is none.
 function settingsEnvsOf(root: string): Dict<unknown>[] {
   const account = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
-  const readSettings = (f: string): SettingsFile => { try { const d: SettingsFile = parseJson(fs.readFileSync(f, 'utf8')); return d && typeof d === 'object' ? d : {}; } catch { return {}; } };
   return [path.join(root, '.claude', 'settings.local.json'), path.join(root, '.claude', 'settings.json'), path.join(account, 'settings.json')]
     .map((f) => { const env = readSettings(f).env; return env && typeof env === 'object' ? env : {}; });
 }
 // One stack setting (`DOCS_PATH`) as `envs` answer it: the first non-empty value, else undefined.
-const settingIn = (envs: Dict<unknown>[], suffix: string): unknown => {
-  const { envOf } = require(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'hook-prelude.mts')) as typeof import('../stack/hooks/hook-prelude.mts');
-  return envs.map((env) => envOf(env, suffix)).find((v) => v !== undefined && v !== '');
-};
+const settingIn = (envs: Dict<unknown>[], suffix: string): unknown => envs.map((env) => envOf(env, suffix)).find((v) => v !== undefined && v !== '');
 // The probe tallies a rollup sums, and the lines one sum prints - the conditions of the totals' own lines.
 const PROBE_KEYS = ['doneGate', 'rootCause', 'correction', 'rationalization'] as const;
 const addCounts = (sum: Dict<number>, add: Dict<number>): void => { for (const n of Object.keys(sum)) sum[n] = (sum[n] ?? 0) + (add[n] || 0); };
@@ -3943,18 +3952,15 @@ const probeLines = (p: Probes): string[] => [
 // `sessions`: a folder, walked, or a list of transcript files (one project of the usage scope).
 // `launch`: whether this run's own env answers after the settings - the start project's, never another member's (3.12 #4).
 function turnCheckAdvice(sessions: string[] | string, projectRoot: string, exclude: { has(k: string): boolean } = new Map<string, unknown>(), { launch = true }: { launch?: boolean } = {}) {
-  const { envOf, hookProfile, CORE_PLUGIN } = require(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'hook-prelude.mts')) as typeof import('../stack/hooks/hook-prelude.mts');
   const root = path.resolve(projectRoot);
   const account = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
-  const readSettings = (f: string): SettingsFile => { try { const d: SettingsFile = parseJson(fs.readFileSync(f, 'utf8')); return d && typeof d === 'object' ? d : {}; } catch { return {}; } };
   // The data and docs paths are settings keys: the hooks see local over project over account, so the same order answers
   // here; junk is no setting. TURN_CHECK is one of the stack's variables: the hooks' loader answers it (D4).
   const setting = (suffix: string): unknown => settingIn([...settingsEnvsOf(root), ...(launch ? [process.env] : [])], suffix);
-  const { variablesOf } = require(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'layout.mts')) as typeof import('../stack/hooks/layout.mts');
   // Review finding 9: the strict hook profile runs the Stop build check whatever TURN_CHECK says, so it
   // is advised nothing. A hook reads the profile as CLAUDE_PLUGIN_OPTION_HOOK_PROFILE; the shell a command
-  // body runs this from has no such variable, so the account settings' pluginConfigs - the one file
-  // Claude Code reads it from (code.claude.com/docs/en/plugins-reference) - answers after it.
+  // body runs this from has no such variable, so the account settings' pluginConfigs answer after it: Claude Code reads
+  // that key from user and managed settings only (code.claude.com/docs/en/settings-reference, 'pluginConfigs').
   const configs = readSettings(path.join(account, 'settings.json')).pluginConfigs;
   const stored = Object.entries(configs && typeof configs === 'object' ? configs : {})
     .filter(([id]) => id.split('@')[0] === CORE_PLUGIN).map(([, c]) => c && c.options && c.options.hook_profile).find((v): v is string => typeof v === 'string' && v !== '');
@@ -4007,17 +4013,10 @@ function fixPath(f: unknown, cwd: string | null | undefined): boolean {
   return !!rel && !rel.startsWith('..') && !path.isAbsolute(rel);
 }
 const FIX_SHELL_WHAT_RE = /^(?:an in-place edit|an interpreter write|a shell redirection|a `tee` write|a copy\/move destination)$/;
-let shellWritesLib: typeof import('../stack/hooks/shell-writes.mts') | null | undefined;
-function shellWrites() {
-  if (shellWritesLib === undefined) {
-    try { shellWritesLib = require(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'shell-writes.mts')) as typeof import('../stack/hooks/shell-writes.mts'); } catch { shellWritesLib = null; }
-  }
-  return shellWritesLib;
-}
 function isFix(name: string, input: ToolInput, cwd: string | null | undefined): boolean {
   if (FIX_EDIT_TOOL_RE.test(name)) return fixPath(input.file_path || input.notebook_path, cwd);
-  const sw = shellWrites();
-  if (!isShellTool(name) || !sw) return false;
+  if (!isShellTool(name)) return false;
+  const sw = shellWritesLib;
   try {
     const scan = sw.scanShell(String(input.command || ''));
     return scan.targets.some((t) => {
@@ -4171,7 +4170,7 @@ function finishProbes(ledger: BlockLedger, sessionFile: string): BlockLedger {
 // writes a block-ledger row at the moment it denies, so the two join by TIME: nearest row inside
 // the window, each row consumed once. Measured on the case that filed this: 0.3s apart.
 const DENIAL_JOIN_MS = 5000;
-export function joinUnattributedDenials(main: Stats, blockLedger: BlockLedger | null | undefined) {
+function joinUnattributedDenials(main: Stats, blockLedger: BlockLedger | null | undefined) {
   const stamps = (main.unattributedDenials || []).map((t) => Date.parse(t)).filter((n) => !Number.isNaN(n)).sort((a, b) => a - b);
   const rows = ((blockLedger && blockLedger.rowTs) || []).slice().sort((a, b) => a.ts - b.ts);
   const used = new Set<number>();
@@ -4337,7 +4336,7 @@ export function hookJoinStats(main: JoinMain, agents: AgentStats[], hookLog: Joi
 // The window tier comes from a model id, and the two records that carry one can disagree. The
 // session's OWN reminder is the id it was started on; cost-state keys off the billing rows. Say
 // which one answered, and say it once - both renderers call this.
-export function windowSource(main: Stats): string | null {
+function windowSource(main: Stats): string | null {
   const rem = main.modelIdReminder || null;
   const cs = (main.modelIdsFull || []).join(', ') || null;
   if (!rem && !cs) return null;
@@ -4364,7 +4363,7 @@ export function windowSource(main: Stats): string | null {
 
 // The user stopping a turn is neither an error nor a hook block, and a session whose LAST row is
 // the interrupt marker did not close, it was abandoned - both invisible before.
-export function interruptLine(main: Stats): string | null {
+function interruptLine(main: Stats): string | null {
   if (!main.userInterrupts) return null;
   const ended = main.lastInterruptTs && main.lastTs && main.lastInterruptTs >= main.lastTs;
   return `user interrupts ${main.userInterrupts}${ended ? ' - the session ENDS on one: it was abandoned by hand, not closed' : ''}`;
@@ -4814,8 +4813,8 @@ type Conformance = ConformanceDone | { error: string; ms: number };
 function conformanceOf(transcript: string, { dataRoot, hookBlocks, window }: { dataRoot?: string | null | undefined; hookBlocks?: string | null | undefined; window?: TimeWindow | null | undefined } = {}): Conformance {
   const started = Date.now();
   try {
-    const cf = require('./conformance.mts') as typeof import('./conformance.mts');
-    const sc = require('./skill-comply.mts') as typeof import('./skill-comply.mts');
+    const cf = conformanceLib;
+    const sc = skillComplyLib;
     const whole = cf.loadBundle(transcript, { ...(dataRoot ? { dataRoot } : {}), ...(hookBlocks ? { hookBlocks } : {}) });
     // a windowed report grades the span it reports, never the whole session around it
     const bundle = window ? cf.windowBundle(whole, window.from, window.to) : whole;
@@ -4835,7 +4834,7 @@ function conformanceOf(transcript: string, { dataRoot, hookBlocks, window }: { d
     }
     return { rows, steps, dataRoot: bundle.dataRoot, hookBlocks: hookBlocks ? path.resolve(hookBlocks) : null, ...(window ? { window: { from: window.fromStr || null, to: window.toStr || null } } : {}), ms: Date.now() - started };
   } catch (err) {
-    return { error: errOf(err).message, ms: Date.now() - started };
+    return { error: errMessage(err), ms: Date.now() - started };
   }
 }
 function conformanceSection(c: Conformance): string[] {
@@ -5211,7 +5210,7 @@ interface CheckResult {
   file: string; rows: { section: string; line: number; tok: string; text: string }[]; badLocators: { line: number; locator: string; text: string }[];
   verdicts: { line: number; text: string }[]; emptyClaims: { line: number; name: string; rows: number; at: number; text: string }[]; transcript: string | null; transcriptLines: number | null;
 }
-export function checkReport(file: string): CheckResult {
+function checkReport(file: string): CheckResult {
   const text = fs.readFileSync(file, 'utf8');
   const lines = text.split(/\r?\n/);
   // The bundle's own transcript, when it sits beside the report: it is what makes an `L<n>`
@@ -5352,9 +5351,7 @@ function printCheckReport(res: CheckResult): number {
   return 1;
 }
 
-// Exported for the tests: the join's arithmetic shipped broken (ISO string minus a number = NaN,
-// so every ledger-joined session printed '0% of tool calls are inside the ledger window') and
-// stayed broken because nothing could reach the function to pin it.
+// usage-scope's sessionsDirOf, re-exported for the tests that reach it through this module.
 export { sessionsDirOf };
 
 // ---------- entry ----------
@@ -5638,6 +5635,6 @@ async function runAnalysis(): Promise<void> {
 // it must define its functions and do nothing else - otherwise the require prints the usage
 // line and exits 1 before a single assertion runs.
 if (IS_MAIN) {
-  (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
-  Promise.resolve().then(main).catch((e: Error) => { console.error(e.message); process.exit(1); });
+  blockingStdio();
+  Promise.resolve().then(main).catch((e: unknown) => { console.error(errMessage(e)); process.exit(1); });
 }
