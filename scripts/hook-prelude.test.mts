@@ -2,31 +2,48 @@ import test from 'node:test';
 import assert from 'node:assert';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawn, spawnSync, execFileSync, type SpawnSyncReturns } from 'node:child_process';
-import { isolateHookSuite, legacyBlock } from './hook-test-env.mts';
+import { isolateHookSuite, legacyBlock, scrubbed } from './hook-test-env.mts';
 
-const require = createRequire(import.meta.url);
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 const SUITE = isolateHookSuite();
 
 type Prelude = typeof import('../stack/hooks/hook-prelude.mts');
 type Env = Record<string, string | undefined>;
-// legacyBlock keeps the shape of the run it is given; every spawn here asks for utf8, so its streams are text
-const legacyRun = (run: SpawnSyncReturns<string>): SpawnSyncReturns<string> => legacyBlock(run) as SpawnSyncReturns<string>;
+const legacyRun = (run: SpawnSyncReturns<string>): SpawnSyncReturns<string> => legacyBlock(run);
 const PRELUDE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'hook-prelude.mts');
-const { hookDisabled, partOff, PART_SWITCHES, yieldToCopiedTwin, standDown, neverSetUp, checkoutsOf, cursorHost, cursorStandDown, PROTECTIVE: PROTECTIVE_SET } = require(PRELUDE) as Prelude;
-// Loaded after isolateHookSuite() and the prelude, as the CommonJS requires were: a static import is hoisted above them.
-const { coreEntry } = require('./build-marketplace.mts') as typeof import('./build-marketplace.mts');
+// Loaded after isolateHookSuite(): a static import is hoisted above it, and loading the prelude applies the stack's variables
+// to process.env.
+const prelude = await import('../stack/hooks/hook-prelude.mts');
+const { hookDisabled, partOff, PART_SWITCHES, yieldToCopiedTwin, standDown, neverSetUp, checkoutsOf, cursorHost, cursorStandDown, PROTECTIVE: PROTECTIVE_SET } = prelude;
+const { coreEntry } = await import('./build-marketplace.mts');
+const dispatcher = await import('../stack/hooks/shell-guards-command.mts');
+const fileDispatcher = await import('../stack/hooks/file-guards-command.mts');
+const historySession = await import('../stack/hooks/history-session-command.mts');
+const { hookCommand, timeoutFor } = await import('./install/settings.mts');
+const { loadManifest } = await import('./install/manifest.mts');
+const { BRAND } = await import('./install/brand.mts');
+const { statePath } = await import('../stack/hooks/layout.mts');
+const { NODE_FLOOR_INLINE } = await import('./install/node-floor-constants.js');
 let preludeLoads = 0;
+
+// Every temp folder made through tempDir is removed when the suite ends, a failed case's included.
+const tempDirs: string[] = [];
+test.after(() => { for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true }); });
+function tempDir(prefix: string): string
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    tempDirs.push(dir);
+    return dir;
+}
 
 // `twins`: copied hook files put on disk in `.claude/hooks/` (HK-02: a twin with no file is none).
 function project(settings: string | null, twins: string[] = [])
 {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prelude-'));
+    const dir = tempDir('prelude-');
     fs.mkdirSync(path.join(dir, '.claude', 'hooks'), { recursive: true });
     if (settings !== null) fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), settings);
     for (const file of twins) fs.writeFileSync(path.join(dir, '.claude', 'hooks', file), '// copied\n');
@@ -149,7 +166,7 @@ const EVERY_HOOK = ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protec
     'guard-stop-contract', 'guard-cross-project-write', 'docs-session', 'history-session', 'check-turn-build', 'rules-session'];
 
 test('profile minimal keeps only the rm, secret and force-push guards; every other hook stands down', () => {
-    const { PROTECTIVE } = require(PRELUDE) as Prelude;
+    const { PROTECTIVE } = prelude;
     for (const hook of EVERY_HOOK)
         assert.strictEqual(standDown(hook, { [PROFILE]: 'minimal' }, ['node', 'x.js']), !PROTECTIVE.has(hook) && hook !== 'rules-session', hook);
     assert.strictEqual(standDown('guard-catastrophic-rm.js', { [PROFILE]: ' Minimal ' }, ['node', 'x.js']), false, 'case, space and the suffix are read like the csv');
@@ -164,7 +181,7 @@ test('profile standard, absent, empty or unknown changes nothing - today\'s set'
 });
 
 test('profile strict turns the seeded-off Stop build check on, and nothing else changes', () => {
-    const { switchOn } = require(PRELUDE) as Prelude;
+    const { switchOn } = prelude;
     assert.strictEqual(switchOn('TURN_CHECK', { [PROFILE]: 'strict', ALFRED_CODE_TURN_CHECK: '0' }), true, 'the seeded 0 is overridden');
     assert.strictEqual(switchOn('TURN_CHECK', { [PROFILE]: 'strict' }), true);
     assert.strictEqual(switchOn('TURN_CHECK', { ALFRED_CODE_TURN_CHECK: '0' }), false, 'standard reads the setting');
@@ -182,7 +199,7 @@ test('the project csv still wins over every profile', () => {
 });
 
 test('the profile the prelude reads is the userConfig key the core entry declares, with the same three options', () => {
-    const { HOOK_PROFILES } = require(PRELUDE) as Prelude;
+    const { HOOK_PROFILES } = prelude;
     const field = coreEntry().userConfig && coreEntry().userConfig.hook_profile;
     assert.ok(field, 'the core entry declares hook_profile');
     // Review finding 2: no `options` picker (an older CLI cannot load a plugin declaring one) - the
@@ -195,7 +212,7 @@ test('the profile the prelude reads is the userConfig key the core entry declare
 });
 
 test('envOf: the ALFRED_CODE_ value answers, and an empty one reads as unset', () => {
-    const { envOf } = require(PRELUDE) as Prelude;
+    const { envOf } = prelude;
     assert.strictEqual(envOf({ ALFRED_CODE_CORRECTION_NUDGE: 'inject' }, 'CORRECTION_NUDGE'), 'inject');
     assert.strictEqual(envOf({ ALFRED_CODE_CORRECTION_NUDGE: '' }, 'CORRECTION_NUDGE'), undefined);
     assert.strictEqual(envOf({}, 'CORRECTION_NUDGE'), undefined);
@@ -237,7 +254,6 @@ function scopes({ project }: { project?: string } = {})
 
 // A real hook, run the way the entry launches it: the file the core's command names, under a plugin
 // root. guard-protected-force-push denies (exit 2) a force-push to main.
-const dispatcher = require('../stack/hooks/shell-guards-command.mts') as typeof import('../stack/hooks/shell-guards-command.mts');
 function coreCommand(file: string)
 {
     // Exec form: the line is node plus its args - the script, then the dispatcher's guard names.
@@ -265,8 +281,7 @@ function fire(file: string, env: Env)
 // Review M4: the prelude runs from `.claude/hooks/` with no `scripts/install/` beside it, so it retypes
 // the core's name - this is what keeps it the installer's.
 test('the plugin name the prelude retypes is the one brand.mts owns', () => {
-    const { BRAND } = require('./install/brand.mts') as typeof import('./install/brand.mts');
-    const { CORE_PLUGIN } = require(PRELUDE) as Prelude;
+    const { CORE_PLUGIN } = prelude;
     assert.strictEqual(CORE_PLUGIN, BRAND.core);
 });
 
@@ -431,7 +446,7 @@ test('in a repo never set up the protective guards stay live and write nothing; 
     const env = unsetEnv(dir);
     try
     {
-        const { PROTECTIVE } = require(PRELUDE) as Prelude;
+        const { PROTECTIVE } = prelude;
         assert.deepStrictEqual([...PROTECTIVE].sort(), ['guard-catastrophic-rm', 'guard-protected-force-push', 'guard-secret-value']);
         for (const hook of ['guard-catastrophic-rm', 'guard-secret-value.js', 'guard-protected-force-push'])
             assert.strictEqual(standDown(hook, env, ['node', 'x.js']), false, `${hook} stays live`);
@@ -547,8 +562,7 @@ test('every non-protective hook file carries the cursorStandDown call, so a new 
     const files = [...launched];
     assert.ok(files.includes('setup-plugin/hooks/guard-layer-table.js') && files.includes('setup-plugin/hooks/library-stamp.js'), files.join(', '));
     assert.ok(files.length >= 14, `found ${files.length} launched hooks`);
-    const dispatched = [...require(path.join(HOOKS_DIR, 'shell-guards-command.mts')).GUARDS, ...require(path.join(HOOKS_DIR, 'file-guards.js')).NAMES,
-        ...require(path.join(HOOKS_DIR, 'history-session.js')).RIDERS].map((g) => `stack/hooks/${g}.js`);
+    const dispatched = [...dispatcher.GUARDS, ...fileDispatcher.NAMES, ...historySession.RIDERS].map((g) => `stack/hooks/${g}.js`);
     for (const f of [...new Set([...files, ...dispatched])])
     {
         const src = ((p: string) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(import.meta.dirname, '..', f));
@@ -587,8 +601,8 @@ test('the layer-table gate runs the prelude gates and leaves a block row where t
         fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
         fs.writeFileSync(path.join(root, '.claude', 'alfred-code.stamp'), 'version: 2.1.5\n');
         assert.ok(voids(run()));
-        const rows = fs.readFileSync(ledger, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-        assert.deepStrictEqual([rows.length, rows[0].hook, rows[0].mode], [1, 'guard-layer-table.js', undefined], 'one block row, counted as a block');
+        const rows: { hook?: unknown; mode?: unknown }[] = fs.readFileSync(ledger, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+        assert.deepStrictEqual([rows.length, rows[0]?.hook, rows[0]?.mode], [1, 'guard-layer-table.js', undefined], 'one block row, counted as a block');
         assert.deepStrictEqual([run({ ALFRED_CODE_HOOKS_OFF: 'guard-layer-table' }).stdout], [''], 'the csv names it');
         assert.deepStrictEqual([run({ CLAUDE_PLUGIN_OPTION_HOOK_PROFILE: 'minimal' }).stdout], [''], 'minimal keeps only the protective guards');
         assert.deepStrictEqual([run({}, { ...ask, cursor_version: '2.1.0', hook_event_name: 'postToolUse' }).stdout], [''], 'a Cursor payload stands it down');
@@ -627,7 +641,13 @@ test('as a process: history-session with a stdin that never closes still exits w
         const child = spawn(process.execPath, [path.join(HOOKS_DIR, 'history-session.js')], { env: { ...process.env, CLAUDE_PROJECT_DIR: SUITE.project }, stdio: ['pipe', 'pipe', 'pipe'] });
         const started = Date.now();
         const timer = setTimeout(() => { child.kill('SIGKILL'); reject(new Error('history-session hung past 6s on an open stdin')); }, 6000);
-        child.on('exit', () => { clearTimeout(timer); assert.ok(Date.now() - started < 6000); resolve(); });
+        child.on('exit', (code) =>
+        {
+            clearTimeout(timer);
+            if (code !== 0) reject(new Error(`history-session exited ${code} on an open stdin, where it gives up and exits 0`));
+            else if (Date.now() - started >= 6000) reject(new Error('history-session exited, but past its 6s bound'));
+            else resolve();
+        });
         // stdin is left open: never ended, never written
     });
 });
@@ -644,7 +664,6 @@ test('every hook suite takes the containment helper, and no suite hands a hook t
     // hooks. A suite that only loads an engine (docs-versioning-rule's `node -e require(docs.js)`) is no hook suite. The
     // rule reads source text, so a suite reaching a hook only through a name built at run time slips past it - the
     // controls below hold one suite of each shape it must find.
-    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
     const entries = new Set(loadManifest(path.join(import.meta.dirname, '..')).catalogs.hooks.map((r) => r.split('::')[0] ?? r));
     for (const f of fs.readdirSync(path.join(import.meta.dirname, '..', 'setup-plugin', 'hooks'))) if (f.endsWith('.js')) entries.add(f);
     for (const f of ['shell-guards.js', 'file-guards.js']) entries.add(f);
@@ -661,7 +680,7 @@ test('every hook suite takes the containment helper, and no suite hands a hook t
             || (calls.length > 0 && /input:\s*JSON\.stringify\(/.test(src) && (hooksDir.test(src) || entryName.test(src)));
     }).map((n) => n.replace(/\.test\.(js|mts)$/, ''));
     for (const control of ['guard-hooks', 'shell-guards', 'check-turn-build', 'hooks-entry', 'install-plugins'])
-        assert.ok(discovered.includes(control), `the discovery finds ${control}.test.js (found: ${discovered.join(', ')})`);
+        assert.ok(discovered.includes(control), `the discovery finds the ${control} suite (found: ${discovered.join(', ')})`);
     for (const s of discovered)
     {
         const suiteFile = [`${s}.test.mts`, `${s}.test.js`].find((n) => fs.existsSync(path.join(import.meta.dirname, n)));
@@ -670,8 +689,7 @@ test('every hook suite takes the containment helper, and no suite hands a hook t
     }
     for (const f of fs.readdirSync(import.meta.dirname).filter((n) => (n.endsWith('.test.js') || n.endsWith('.test.mts'))))
         assert.doesNotMatch(fs.readFileSync(path.join(import.meta.dirname, f), 'utf8'), /CLAUDE_PROJECT_DIR:\s*os\.tmpdir\(\)/, `${f} hands a hook the temp root as its project`);
-    const env = require('./hook-test-env.mts') as typeof import('./hook-test-env.mts');
-    assert.deepStrictEqual(Object.keys(env.scrubbed({ ALFRED_CODE_DOCS_PATH: 'x', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', CLAUDE_PROJECT_DIR: '/p', PATH: '/bin' })), ['PATH'],
+    assert.deepStrictEqual(Object.keys(scrubbed({ ALFRED_CODE_DOCS_PATH: 'x', CLAUDE_CODE_ENTRYPOINT: 'sdk-cli', CLAUDE_PROJECT_DIR: '/p', PATH: '/bin' })), ['PATH'],
         'a runner\'s stack key, entrypoint and project dir never reach a hook');
     assert.ok(!('ALFRED_CODE_DOCS_PATH' in process.env) && !('CLAUDE_CODE_ENTRYPOINT' in process.env), 'and this suite runs without them');
 });
@@ -722,7 +740,7 @@ test('a git repo at the home directory is no top for checkoutsOf (seam m3)', () 
 // The Stop chain (audit 2026-10-08 S1): a Stop blocker stands down on a continuation only when IT held this cycle, a
 // fresh Stop clears its marker, and where no marker can be written a continuation stands down - the old reading.
 test('stop chain: own continuation stands down, a sibling one is judged, a fresh Stop opens a new cycle', () => {
-    const { stopHeldThisCycle, markStopHeld, stopMarkerFile } = require(PRELUDE) as Prelude;
+    const { stopHeldThisCycle, markStopHeld, stopMarkerFile } = prelude;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stop-chain-'));
     const env = { ALFRED_CODE_HOOK_LOG_DIR: dir };
     try {
@@ -745,7 +763,7 @@ test('stop chain: own continuation stands down, a sibling one is judged, a fresh
 // Skill, an Edit and a check, then closed on a new prose question no hook judged. opts.workSince reopens the cycle when
 // the continuation made a tool call after the hook's block; a rewritten close with no call between stays held.
 test('stop chain: workSince reopens the cycle only after a tool call made since the hook\'s own block', () => {
-    const { stopHeldThisCycle, markStopHeld, stopMarkerFile } = require(PRELUDE) as Prelude;
+    const { stopHeldThisCycle, markStopHeld, stopMarkerFile } = prelude;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stop-work-'));
     const env = { ALFRED_CODE_HOOK_LOG_DIR: dir };
     try {
@@ -753,7 +771,7 @@ test('stop chain: workSince reopens the cycle only after a tool call made since 
         const row = (ms: number, content: unknown) => JSON.stringify({ type: 'assistant', timestamp: new Date(ms).toISOString(), message: { id: `m${ms}`, content } });
         const cont = { hook_event_name: 'Stop', session_id: 's1', stop_hook_active: true, transcript_path: tp };
         const marked = () => { markStopHeld('guard-a', cont, env); return fs.statSync(stopMarkerFile('guard-a', cont, env)).mtimeMs; };
-        let at = marked();
+        const at = marked();
         fs.writeFileSync(tp, [row(at - 5000, [{ type: 'tool_use', id: 'old', name: 'Bash', input: {} }]), row(at - 1000, [{ type: 'text', text: 'Want me to go on?' }]),
             row(at + 2000, [{ type: 'text', text: 'Rewritten close.' }])].join('\n') + '\n');
         assert.strictEqual(stopHeldThisCycle('guard-a', cont, env, { workSince: true }), true, 'a close rewritten with no call between stays held');
@@ -762,12 +780,11 @@ test('stop chain: workSince reopens the cycle only after a tool call made since 
         assert.strictEqual(stopHeldThisCycle('guard-a', { ...cont, hook_event_name: 'SubagentStop' }, env, { workSince: true }), false, 'a SubagentStop has its own marker');
         assert.strictEqual(stopHeldThisCycle('guard-a', cont, env, { workSince: true }), false, 'a tool call after the block reopens the cycle');
         assert.ok(!fs.existsSync(stopMarkerFile('guard-a', cont, env)), '... and clears the marker, so the next block marks afresh');
-        at = marked();
+        marked();
         fs.writeFileSync(tp, '{torn');
         assert.strictEqual(stopHeldThisCycle('guard-a', cont, env, { workSince: true }), true, 'a garbage transcript stays held');
         assert.strictEqual(stopHeldThisCycle('guard-a', { ...cont, transcript_path: path.join(dir, 'gone.jsonl') }, env, { workSince: true }), true, 'a missing one too');
         assert.strictEqual(stopHeldThisCycle('guard-a', { ...cont, transcript_path: 7 }, env, { workSince: true }), true, 'and a malformed path');
-        assert.ok(at > 0);
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -801,7 +818,7 @@ test('sweepStale lists the dir at most once a day per prefix across processes - 
 // Audit 2026-10-08 S9: the hooks' per-session state was never pruned.
 test('sweepStale removes only its prefix\'s files past 7 days, once per dir and prefix; capLog keeps the newest lines', () =>
 {
-    const { sweepStale, capLog, STALE_MS } = require(PRELUDE) as Prelude;
+    const { sweepStale, capLog, STALE_MS } = prelude;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prelude-sweep-'));
     try
     {
@@ -937,7 +954,9 @@ test('sweepStale applies the project check whatever the case of the folder\'s sp
 test('blockingStdio: a process that loads the prelude, or carries its pinned inline copy, gets every byte through a pipe before process.exit', () =>
 {
     const write = 'process.stdout.write("x".repeat(300000)); process.stderr.write("y".repeat(300000)); process.exit(0);';
-    const inline = JSON.parse(fs.readFileSync(new URL('../meta/shared-rules.json', import.meta.url), 'utf8')).rules['blocking-stdio'].owner.marker;
+    const sharedRules: { rules: Record<string, { owner: { marker: string } }> } = JSON.parse(fs.readFileSync(new URL('../meta/shared-rules.json', import.meta.url), 'utf8'));
+    const inline = sharedRules.rules['blocking-stdio']?.owner.marker;
+    assert.ok(inline !== undefined, 'meta/shared-rules.json pins the blocking-stdio copy');
     for (const [name, pre] of [['prelude', `require(${JSON.stringify(PRELUDE)});`], ['inline copy', `${inline}\nblockingStdio();`]])
     {
         const r = spawnSync(process.execPath, ['-e', pre + write], { encoding: 'utf8', maxBuffer: 1 << 24 });
@@ -966,7 +985,7 @@ test('blockingStdio: every entry that writes and calls process.exit makes stdio 
     for (const dir of ['scripts', 'stack', 'setup-plugin']) walk(dir);
     const missing = files.filter((rel) =>
     {
-        const code = fs.readFileSync(path.join(ROOT, rel), 'utf8').split((require('./install/node-floor-constants.js') as typeof import('./install/node-floor-constants.js')).NODE_FLOOR_INLINE).join('').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
+        const code = fs.readFileSync(path.join(ROOT, rel), 'utf8').split(NODE_FLOOR_INLINE).join('').split('\n').filter((l) => !/^\s*\/\//.test(l)).join('\n');
         if (!/process\.exit\(/.test(code) || !/process\.std(?:out|err)\.write|console\.(?:log|error)/.test(code)) return false;
         return !/blockingStdio\(\)/.test(code) && !/require\((?:'\.\/hook-prelude\.mts'|PRELUDE)\)|from '\.\/hook-prelude\.mts'/.test(code);
     });
@@ -979,7 +998,7 @@ test('blockingStdio: every entry that writes and calls process.exit makes stdio 
 // `X-Amz-Expires`. A link inside a transcript row's JSON, a Go CLI's `&` included, is read the same.
 test('shortLivedLinks / withoutShortLived: an hour or less, by the link\'s own lifetime, at any JSON depth', () =>
 {
-    const { shortLivedLinks, withoutShortLived, SHORT_LIVED_MAX_S } = require(PRELUDE) as Prelude;
+    const { shortLivedLinks, withoutShortLived, SHORT_LIVED_MAX_S } = prelude;
     const b64url = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
     const jwt = (claims: unknown) => [b64url({ alg: 'HS256' }), b64url(claims), 'c2lnbmF0dXJlLW5vdC1jaGVja2Vk'].join('.');
     const now = Math.floor(Date.now() / 1000) * 1000; // a whole second, so `seconds` (rounded) is exactly the 600 set below
@@ -1042,7 +1061,7 @@ test('H2: every git spawn in a hook file turns the repository\'s fsmonitor off',
         });
     }
     assert.deepStrictEqual(bare, [], 'a git spawn without core.fsmonitor=false and outside gitSafe');
-    const { gitSafe } = require(PRELUDE) as Prelude;
+    const { gitSafe } = prelude;
     const [cmd, argv, opts] = gitSafe(['status'], { cwd: '/x', env: { A: '1' } });
     assert.deepStrictEqual([cmd, argv, opts.cwd, opts.env?.A, opts.env?.GIT_OPTIONAL_LOCKS], ['git', ['-c', 'core.fsmonitor=false', 'status'], '/x', '1', '0']);
 });
@@ -1121,7 +1140,14 @@ test('windowsHide: every process start in a hook, setup-plugin or installer file
                 const [imported = '', local = imported] = part.split(':').map((w) => w.trim());
                 if (STARTERS.includes(imported)) names.push(`(?<![.\\w$])${local}`);
             }
-        for (const m of src.matchAll(new RegExp(`const\\s+(\\w+)\\s*=\\s*require\\(\\s*'${IMPORT}'\\s*\\)`, 'g'))) names.push(`\\b${m[1]}\\.(?:${STARTERS.join('|')})`); for (const m of src.matchAll(new RegExp(`import\\s*\\{([^}]*)\\}\\s*from\\s*'${IMPORT}'`, 'g'))) for (const part of groupOf(m).split(',')) { const [imported = '', local = imported] = part.split(/\s+as\s+/).map((w) => w.trim()); if (STARTERS.includes(imported)) names.push(`(?<![.\\w$])${local}`); } for (const m of src.matchAll(new RegExp(`import\\s+(?:\\*\\s+as\\s+)?(\\w+)\\s+from\\s*'${IMPORT}'`, 'g'))) names.push(`\\b${m[1]}\\.(?:${STARTERS.join('|')})`);
+        for (const m of src.matchAll(new RegExp(`const\\s+(\\w+)\\s*=\\s*require\\(\\s*'${IMPORT}'\\s*\\)`, 'g'))) names.push(`\\b${m[1]}\\.(?:${STARTERS.join('|')})`);
+        for (const m of src.matchAll(new RegExp(`import\\s*\\{([^}]*)\\}\\s*from\\s*'${IMPORT}'`, 'g')))
+            for (const part of groupOf(m).split(','))
+            {
+                const [imported = '', local = imported] = part.split(/\s+as\s+/).map((w) => w.trim());
+                if (STARTERS.includes(imported)) names.push(`(?<![.\\w$])${local}`);
+            }
+        for (const m of src.matchAll(new RegExp(`import\\s+(?:\\*\\s+as\\s+)?(\\w+)\\s+from\\s*'${IMPORT}'`, 'g'))) names.push(`\\b${m[1]}\\.(?:${STARTERS.join('|')})`);
         names.push(`require\\(\\s*'${IMPORT}'\\s*\\)\\.(?:${STARTERS.join('|')})`);
         const callRe = new RegExp(`(?:${names.join('|')})\\s*\\(`, 'g');
         for (const m of src.matchAll(callRe))
@@ -1148,7 +1174,7 @@ test('windowsHide: every process start in a hook, setup-plugin or installer file
 
 test('gitSafe always hides the Windows console window, whatever the caller passes', () =>
 {
-    const { gitSafe } = require(PRELUDE) as Prelude;
+    const { gitSafe } = prelude;
     assert.strictEqual(gitSafe(['status'])[2].windowsHide, true);
     assert.strictEqual(gitSafe(['status'], { cwd: '/x' })[2].windowsHide, true);
     assert.strictEqual(gitSafe(['status'], { windowsHide: false })[2].windowsHide, true);
@@ -1177,7 +1203,7 @@ test('H2 replay: a foreign repository\'s fsmonitor program never runs from the r
             { input: JSON.stringify({ session_id: 'h2', transcript_path: typed, ...payload }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: proj } }));
         type HookCall = { tool_name: string; tool_input: { command?: string; file_path?: string; offset?: number; limit?: number }; cwd?: string };
         const cases: [string, HookCall, number][] = [
-            ['guard-read-whole-file-command.mts', { tool_name: 'Read', tool_input: { file_path: path.join(repo, 'big.ts'), offset: 1, limit: 350 } }, 2],
+            ['guard-read-whole-file.js', { tool_name: 'Read', tool_input: { file_path: path.join(repo, 'big.ts'), offset: 1, limit: 350 } }, 2],
             ['guard-catastrophic-rm.js', { tool_name: 'Bash', tool_input: { command: 'git checkout -- a.txt' }, cwd: repo }, 2],
             ['guard-catastrophic-rm.js', { tool_name: 'Bash', tool_input: { command: 'git reset --hard' }, cwd: repo }, 2],
             ['guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: 'git commit -am x' }, cwd: repo }, 0],
@@ -1200,52 +1226,49 @@ test('H2 replay: a foreign repository\'s fsmonitor program never runs from the r
 // Audit 2026-10-20 (hooks minor list): a user's csv naming a hook by its OLD name still switches it off - the plugin
 // route never rewrites ALFRED_CODE_HOOKS_OFF. The prelude's inline map is the manifest's renamed.hooks, held equal here.
 test('HOOKS_OFF: an old hook name in the csv still switches the renamed hook off', () => {
-  const prelude = require('../stack/hooks/hook-prelude.mts') as Prelude;
-  const manifest = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8'));
-  assert.deepStrictEqual({ ...prelude.HOOK_RENAMED }, (manifest.renamed && manifest.renamed.hooks) || {}, 'the inline map is the manifest\'s renamed.hooks');
-  assert.strictEqual(prelude.hookDisabled('communication-reminder.js', { ALFRED_CODE_HOOKS_OFF: 'guard-answer-length' }), true, 'the old name');
-  assert.strictEqual(prelude.hookDisabled('communication-reminder.js', { ALFRED_CODE_HOOKS_OFF: 'guard-answer-length.js, history-session' }), true, 'with .js, in a list');
-  assert.strictEqual(prelude.hookDisabled('communication-reminder.js', { ALFRED_CODE_HOOKS_OFF: 'communication-reminder' }), true, 'the new name');
-  assert.strictEqual(prelude.hookDisabled('guard-stop-contract.js', { ALFRED_CODE_HOOKS_OFF: 'guard-answer-length' }), false, 'no other hook');
+    const manifest: { renamed?: { hooks?: Record<string, string> } } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8'));
+    assert.deepStrictEqual({ ...prelude.HOOK_RENAMED }, (manifest.renamed && manifest.renamed.hooks) || {}, 'the inline map is the manifest\'s renamed.hooks');
+    assert.strictEqual(prelude.hookDisabled('communication-reminder.js', { ALFRED_CODE_HOOKS_OFF: 'guard-answer-length' }), true, 'the old name');
+    assert.strictEqual(prelude.hookDisabled('communication-reminder.js', { ALFRED_CODE_HOOKS_OFF: 'guard-answer-length.js, history-session' }), true, 'with .js, in a list');
+    assert.strictEqual(prelude.hookDisabled('communication-reminder.js', { ALFRED_CODE_HOOKS_OFF: 'communication-reminder' }), true, 'the new name');
+    assert.strictEqual(prelude.hookDisabled('guard-stop-contract.js', { ALFRED_CODE_HOOKS_OFF: 'guard-answer-length' }), false, 'no other hook');
 });
 
 // 2026-11-22: guard-answer became communication-reminder. Every older spelling a user stored still switches the hook, or its
 // scoring part, off - the whole hook by a bare name, the part by `<hook>:<part>`, never the other way round.
 test('HOOKS_OFF: every stored spelling of the communication reminder (guard-answer-length, guard-answer, :scorer, :scoring) still switches it off', () => {
-  const prelude = require('../stack/hooks/hook-prelude.mts') as Prelude;
-  for (const stored of ['guard-answer-length', 'guard-answer-length.js', 'guard-answer', 'Guard-Answer.JS', 'communication-reminder'])
-    assert.strictEqual(prelude.hookDisabled('communication-reminder.js', { ALFRED_CODE_HOOKS_OFF: `history-session, ${stored}` }), true, stored);
-  for (const stored of ['guard-answer:scorer', 'guard-answer:scoring', 'guard-answer.js:scoring', 'GUARD-ANSWER:SCORER', 'communication-reminder:scoring'])
-    assert.strictEqual(prelude.partOff('communication-reminder', 'scoring', { ALFRED_CODE_HOOKS_OFF: `history-session, ${stored}` }), true, stored);
-  for (const stored of ['guard-answer:scorer', 'guard-answer:scoring'])
-    assert.strictEqual(prelude.hookDisabled('communication-reminder.js', { ALFRED_CODE_HOOKS_OFF: stored }), false, `${stored}: a part never stands the hook down`);
-  assert.strictEqual(prelude.partOff('communication-reminder', 'scoring', { ALFRED_CODE_HOOKS_OFF: 'guard-answer' }), false, 'a whole-hook entry is no part entry');
-  assert.strictEqual(prelude.hookDisabled('guard-stop-contract.js', { ALFRED_CODE_HOOKS_OFF: 'guard-answer, guard-answer-length' }), false, 'no other hook');
-  assert.strictEqual(prelude.partOff('guard-stop-contract', 'scoring', { ALFRED_CODE_HOOKS_OFF: 'guard-answer:scoring' }), false, 'no other hook\'s part');
+    for (const stored of ['guard-answer-length', 'guard-answer-length.js', 'guard-answer', 'Guard-Answer.JS', 'communication-reminder'])
+        assert.strictEqual(prelude.hookDisabled('communication-reminder.js', { ALFRED_CODE_HOOKS_OFF: `history-session, ${stored}` }), true, stored);
+    for (const stored of ['guard-answer:scorer', 'guard-answer:scoring', 'guard-answer.js:scoring', 'GUARD-ANSWER:SCORER', 'communication-reminder:scoring'])
+        assert.strictEqual(prelude.partOff('communication-reminder', 'scoring', { ALFRED_CODE_HOOKS_OFF: `history-session, ${stored}` }), true, stored);
+    for (const stored of ['guard-answer:scorer', 'guard-answer:scoring'])
+        assert.strictEqual(prelude.hookDisabled('communication-reminder.js', { ALFRED_CODE_HOOKS_OFF: stored }), false, `${stored}: a part never stands the hook down`);
+    assert.strictEqual(prelude.partOff('communication-reminder', 'scoring', { ALFRED_CODE_HOOKS_OFF: 'guard-answer' }), false, 'a whole-hook entry is no part entry');
+    assert.strictEqual(prelude.hookDisabled('guard-stop-contract.js', { ALFRED_CODE_HOOKS_OFF: 'guard-answer, guard-answer-length' }), false, 'no other hook');
+    assert.strictEqual(prelude.partOff('guard-stop-contract', 'scoring', { ALFRED_CODE_HOOKS_OFF: 'guard-answer:scoring' }), false, 'no other hook\'s part');
 });
 
 // E-batch B-m6: memory-session.js's host traps live on as preferences-session's `host` part, and a stored `memory-session` turns
 // that part off before any update re-spells it. A part never stands the whole hook down - here or in the config guard, whose
 // protective set holds whole-hook names only.
 test('B-m6: a stored memory-session turns the host part off before an update', () => {
-  const prelude = require('../stack/hooks/hook-prelude.mts') as Prelude;
-  const env = { ALFRED_CODE_HOOKS_OFF: 'memory-session' };
-  assert.strictEqual(prelude.HOOK_RENAMED['memory-session'], 'preferences-session:host');
-  assert.strictEqual(prelude.partOff('preferences-session', 'host', env), true, 'the old name turns the part off');
-  assert.strictEqual(prelude.partOff('preferences-session', 'host', { ALFRED_CODE_HOOKS_OFF: 'Memory-Session.js' }), true, 'with .js, any case');
-  assert.strictEqual(prelude.partOff('preferences-session', 'tools', env), false, 'no other part');
-  assert.strictEqual(prelude.hookDisabled('preferences-session', env), false, 'never the whole hook');
-  assert.strictEqual(prelude.hookDisabled('memory-session', env), false, 'nor a hook named by the old spelling');
-  const guard = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-config-protection-command.mts'), 'utf8');
-  assert.match(guard, /\.filter\(\(n\) => PROTECTIVE_GUARDS\.includes\(n\)\)/, 'the config guard keeps whole-hook names only');
+    const env = { ALFRED_CODE_HOOKS_OFF: 'memory-session' };
+    assert.strictEqual(prelude.HOOK_RENAMED['memory-session'], 'preferences-session:host');
+    assert.strictEqual(prelude.partOff('preferences-session', 'host', env), true, 'the old name turns the part off');
+    assert.strictEqual(prelude.partOff('preferences-session', 'host', { ALFRED_CODE_HOOKS_OFF: 'Memory-Session.js' }), true, 'with .js, any case');
+    assert.strictEqual(prelude.partOff('preferences-session', 'tools', env), false, 'no other part');
+    assert.strictEqual(prelude.hookDisabled('preferences-session', env), false, 'never the whole hook');
+    assert.strictEqual(prelude.hookDisabled('memory-session', env), false, 'nor a hook named by the old spelling');
+    const guard = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-config-protection-command.mts'), 'utf8');
+    assert.match(guard, /\.filter\(\(n\) => PROTECTIVE_GUARDS\.includes\(n\)\)/, 'the config guard keeps whole-hook names only');
 });
 
 // The user's 'Fix ALL left gaps' (2026-10-22): a seat covers what its brief names, a review counts at its result line,
 // and the snapshot matches byte for byte only.
 test('briefTargets: a whole-change git diff, else the paths a brief names that exist, else nothing', () =>
 {
-    const { briefTargets } = require(PRELUDE) as Prelude;
-    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'prelude-brief-')));
+    const { briefTargets } = prelude;
+    const dir = fs.realpathSync.native(tempDir('prelude-brief-'));
     fs.mkdirSync(path.join(dir, 'src'));
     for (const f of ['src/a.ts', 'src/b.ts', 'notes.md']) fs.writeFileSync(path.join(dir, f), 'x\n');
     const t = (prompt: unknown) => briefTargets(prompt, dir);
@@ -1267,7 +1290,7 @@ test('briefTargets: a whole-change git diff, else the paths a brief names that e
 
 test('REVIEW_PROOF / reviewProof: the result line a review opens, by kind', () =>
 {
-    const { REVIEW_PROOF, reviewProof } = require(PRELUDE) as Prelude;
+    const { REVIEW_PROOF, reviewProof } = prelude;
     const kinds = (text: string) => Object.entries(REVIEW_PROOF).filter(([, proof]) => proof.test(text)).map(([kind]) => kind);
     for (const text of ['Findings: none', 'table\nFindings: 1 BLOCKER, 0 MATERIAL, 0 MINOR', '**Findings:** none', '**Findings**: 2 HIGH', '| Findings | none |', '- Findings - none'])
     {
@@ -1282,7 +1305,7 @@ test('REVIEW_PROOF / reviewProof: the result line a review opens, by kind', () =
 
 test('heldByReview: a snapshot vouches byte for byte only', () =>
 {
-    const { heldByReview } = require(PRELUDE) as Prelude;
+    const { heldByReview } = prelude;
     const sha = (s: string) => crypto.createHash('sha1').update(s).digest('hex');
     const reviews = [{ ts: 1, id: 'r', files: { '/p/a.py': sha('if x:\n    y()\n') } }];
     assert.strictEqual(heldByReview(reviews, '/p/a.py', Buffer.from('if x:\n    y()\n')), true, 'the same bytes');
@@ -1296,8 +1319,8 @@ test('heldByReview: a snapshot vouches byte for byte only', () =>
 // extended and renamed by each kept only the last one's; and the hashing had no total cap inside a 10s hook.
 test('snapshotReview: one file per call, so calls started together all keep theirs; a total byte cap per call', async () =>
 {
-    const { snapshotReview, readReviewSnapshots, REVIEW_SNAPSHOT } = require(PRELUDE) as Prelude;
-    const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'prelude-snap-')));
+    const { snapshotReview, readReviewSnapshots, REVIEW_SNAPSHOT } = prelude;
+    const dir = fs.realpathSync.native(tempDir('prelude-snap-'));
     const git = (...a: string[]) => execFileSync('git', a, { cwd: dir, stdio: 'ignore', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
     git('init', '-q');
     for (const f of ['a.txt', 'b.txt']) fs.writeFileSync(path.join(dir, f), 'base\n');
@@ -1335,12 +1358,12 @@ test('snapshotReview: one file per call, so calls started together all keep thei
 // ---------------------------------------------------------------------------------------------
 // the scoring's shared state (mode-output-scoring): parses, the switch, the skill copy, the stack reader, row marks
 // ---------------------------------------------------------------------------------------------
-const { skillCopyState, oursLoadable, scoringLevel, scoringRounds, scoringOutputs, scoringState, scoringHeldFile, safeSession, stackNamed, producerMarks, sweepScoringFolders } = require(PRELUDE) as Prelude;
+const { skillCopyState, oursLoadable, scoringLevel, scoringRounds, scoringOutputs, scoringState, scoringHeldFile, safeSession, stackNamed, producerMarks, sweepScoringFolders } = prelude;
 const scoringWrite = (file: string, text: string) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
-const scoringRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'scoring-root-')));
+const scoringRoot = fs.realpathSync(tempDir('scoring-root-'));
 scoringWrite(path.join(scoringRoot, '.claude', 'skills', 'mode-output-scoring', 'SKILL.md'), '---\nname: mode-output-scoring\n---\n');
 // no CLAUDE_PLUGIN_ROOT, so neverSetUp is false; an empty config dir, so no account skill or override reaches in
-const scoringBase = { CLAUDE_PROJECT_DIR: scoringRoot, CLAUDE_CONFIG_DIR: fs.mkdtempSync(path.join(os.tmpdir(), 'scoring-cfg-')) };
+const scoringBase = { CLAUDE_PROJECT_DIR: scoringRoot, CLAUDE_CONFIG_DIR: tempDir('scoring-cfg-') };
 const scoringOn = { ...scoringBase, ALFRED_CODE_SCORING: '1' };
 const pickState = (s: ReturnType<typeof scoringState>) => ({ usable: s.usable, on: s.on, source: s.source });
 
@@ -1368,7 +1391,7 @@ test('scoring parses: the level, the run cap and the outputs list', () => {
 test('scoringState: env only - no session file, no file field, and every switch that makes it unusable (AC13, AC20)', () => {
     assert.deepStrictEqual(pickState(scoringState(scoringRoot, 's1', scoringOn)), { usable: true, on: true, source: 'env' });
     assert.ok(!Object.hasOwn(scoringState(scoringRoot, 's1', scoringOn), 'file'), 'no file field');
-    const retired: Record<string, unknown> = require(PRELUDE);
+    const retired: Record<string, unknown> = prelude;
     for (const name of ['scoringFile', 'readScoringFile', 'compactFile']) assert.strictEqual(retired[name], undefined, name);
     // B1 (2026-11-03): an unset or empty switch is the catalog default, on; only an explicit value but 1 is off
     for (const v of [undefined, ''])
@@ -1429,7 +1452,7 @@ test('safeSession: separators, dot names and spaces never leave the scoring fold
 });
 
 test('sweepScoringFolders: an 8-day-old session folder goes, a fresh one stays, once a day', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'scoring-sweep-'));
+    const dir = tempDir('scoring-sweep-');
     const age = (f: string) => { const s = (Date.now() - 8 * 86400000) / 1000; fs.utimesSync(f, s, s); };
     const old = path.join(dir, 'old', 'x', 'ab12cd34.draft.md'); const fresh = path.join(dir, 'new', 'x', 'cd34ab12.draft.md');
     scoringWrite(old, 'd'); scoringWrite(fresh, 'd'); age(old);
@@ -1476,7 +1499,7 @@ test('sweepScoringFolders follows a link that stays inside the project', () => {
 // capture-quality holds three captures (2026-10-29): the topic word after its name picks the part a hook reads, and an
 // older copy's name keeps its part for the update's skew window.
 test('qualityPart reads the topic word', () => {
-    const { QUALITY_TOPICS, qualityPart } = require(PRELUDE) as Prelude;
+    const { QUALITY_TOPICS, qualityPart } = prelude;
     for (const [part, words] of Object.entries(QUALITY_TOPICS))
         for (const word of words)
         {
@@ -1492,14 +1515,14 @@ test('qualityPart reads the topic word', () => {
 });
 
 test('qualityPart: whitespace around args', () => {
-    const { qualityPart } = require(PRELUDE) as Prelude;
+    const { qualityPart } = prelude;
     assert.strictEqual(qualityPart('capture-quality', '  coverage'), 'test-coverage-quality');
     assert.strictEqual(qualityPart('capture-quality', '\tcoverage\n'), 'test-coverage-quality');
 });
 
 // the old spelling's half lives in install-renames.test.mts, the test home allowed to spell it
 test('the coverage loop is a review skill of its own kind', () => {
-    const { reviewKind, REVIEW_SKILL } = require(PRELUDE) as Prelude;
+    const { reviewKind, REVIEW_SKILL } = prelude;
     assert.strictEqual(reviewKind('loop-test-coverage-quality'), 'loop-test-coverage-quality');
     assert.ok(REVIEW_SKILL.test('loop-test-coverage-quality'));
     assert.ok(REVIEW_SKILL.test('alfred-code:loop-test-coverage-quality'));
@@ -1509,7 +1532,7 @@ test('the coverage loop is a review skill of its own kind', () => {
 // retired flag (the run it rode on was attended).
 test('typedAutoEvent: the mode command and the typed request are events, a retired flag and another mode are none', () =>
 {
-    const { typedAutoEvent } = require(PRELUDE) as Prelude;
+    const { typedAutoEvent } = prelude;
     const row = (content: unknown, extra: Record<string, unknown> = {}) => JSON.stringify({ type: 'user', sessionId: 's1', message: { role: 'user', content }, ...extra });
     assert.strictEqual(typedAutoEvent(row('/alfred-code:mode:auto-run on'), ''), 'on');
     assert.strictEqual(typedAutoEvent(row('/alfred-code:mode:auto-run off'), ''), 'off');
@@ -1529,7 +1552,7 @@ test('typedAutoEvent: the mode command and the typed request are events, a retir
 // Session status file (2026-10-29, plan task 1): one auto-run decision for communication-reminder's prompt and the status file.
 test('autoRunFor matches autoRunNow\'s cases (T10)', () =>
 {
-    const { autoRunFor, modeFlags } = require(PRELUDE) as Prelude;
+    const { autoRunFor, modeFlags } = prelude;
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'autorunfor-'));
     try
     {
@@ -1567,7 +1590,7 @@ test('autoRunFor matches autoRunNow\'s cases (T10)', () =>
 
 // ---- idle compaction (2026-10-30): Claude Code's compaction about an hour after the last reply is no context limit ----
 test('idleFloor: CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS, raised to 100,000 under it, else 200,000', () => {
-    const { idleFloor } = require(PRELUDE) as Prelude;
+    const { idleFloor } = prelude;
     for (const v of [undefined, '', 'x', '0', '-5', '1.5'])
         assert.strictEqual(idleFloor(v === undefined ? {} : { CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: v }), 200000, String(v));
     assert.strictEqual(idleFloor({ CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS: '50000' }), 100000);
@@ -1576,7 +1599,7 @@ test('idleFloor: CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS, raised to 100,000 under it
 });
 
 test('isIdleNotice: a system informational row opening "Compacted while idle", string or text parts', () => {
-    const { isIdleNotice } = require(PRELUDE) as Prelude;
+    const { isIdleNotice } = prelude;
     const notice = (content: unknown, extra: Record<string, unknown> = {}) => ({ type: 'system', subtype: 'informational', content, ...extra });
     assert.strictEqual(isIdleNotice(notice('Compacted while idle, before the prompt cache expired · turn off with "idleCompaction": false in settings.json')), true);
     assert.strictEqual(isIdleNotice(notice('Compacted while idle - some other trailing text')), true, 'the second spelling: the prefix alone binds');
@@ -1592,7 +1615,7 @@ test('isIdleNotice: a system informational row opening "Compacted while idle", s
 });
 
 test('idleByTiming: 50 min or more, no prompt since, at or over the floor; false on a number that is not finite', () => {
-    const { idleByTiming, IDLE_GAP_MS } = require(PRELUDE) as Prelude;
+    const { idleByTiming, IDLE_GAP_MS } = prelude;
     assert.strictEqual(IDLE_GAP_MS, 3000000);
     const t = (o: Parameters<typeof idleByTiming>[0]) => idleByTiming({ gapMs: 3000000, promptSince: false, preTokens: 230000, floor: 200000, ...o });
     assert.strictEqual(t({}), true, 'at 50 min exactly');
@@ -1606,7 +1629,7 @@ test('idleByTiming: 50 min or more, no prompt since, at or over the floor; false
 });
 
 test('localOnlyRow: rows that cannot start a model call', () => {
-    const { localOnlyRow } = require(PRELUDE) as Prelude;
+    const { localOnlyRow } = prelude;
     const user = (content: unknown, extra: Record<string, unknown> = {}) => ({ type: 'user', message: { role: 'user', content }, ...extra });
     assert.strictEqual(localOnlyRow(user('<local-command-caveat>The command below was run directly in Claude Code', { isMeta: true })), true);
     assert.strictEqual(localOnlyRow(user('<bash-input> ls</bash-input>')), true);
@@ -1623,7 +1646,7 @@ test('localOnlyRow: rows that cannot start a model call', () => {
 });
 
 test('SESSION_ID_RE: an id that can join a path - a UUID, never a separator or ..', () => {
-    const { SESSION_ID_RE } = require(PRELUDE) as Prelude;
+    const { SESSION_ID_RE } = prelude;
     assert.ok(SESSION_ID_RE.test('64da2f9e-1b2c-4d5e-8f90-123456789abc'));
     assert.ok(SESSION_ID_RE.test('sess-12'));
     for (const bad of ['', '../x', 'a/b', 'a\\b', '.hidden', '-x', 'x'.repeat(129)]) assert.ok(!SESSION_ID_RE.test(bad), bad);
@@ -1660,6 +1683,13 @@ function dispatch(p: TwinProject, file: string, payload: Record<string, unknown>
 }
 const bash = (command: string) => ({ tool_name: 'Bash', tool_input: { command } });
 const DOTENV = 'API_KEY=sk-live-abcdef1234567890abcdef12\n';
+// The manifest rows of `file` the copy route wires on its own events (@Event) and on every MCP server (^mcp__), as <file>::<matcher>.
+type ManifestHook = { file: string; matcher: string };
+function ownRows(file: string): string[]
+{
+    const manifest: { hooks: ManifestHook[] } = JSON.parse(fs.readFileSync(new URL('../meta/stack-manifest.json', import.meta.url), 'utf8'));
+    return manifest.hooks.filter((h) => h.file === file && /^(?:@|\^mcp__)/.test(h.matcher)).map((h) => `${file}::${h.matcher}`);
+}
 
 test('HK-02 replay: a dangling shell-guards twin under matcher Nothing no longer stands the plugin dispatcher down', () => {
     const p = twinProject({ settings: onEvent('PreToolUse', 'Nothing', copied('shell-guards.js'), copied('file-guards.js')) });
@@ -1712,7 +1742,6 @@ test('HK-02: the twin file must exist AND its entries must cover the plugin row 
 // The rows the copy route writes for these hooks, through its own writer (settings.mts hookCommand / timeoutFor).
 function copyRouteSettings(specs: string[])
 {
-    const settings = require('./install/settings.mts') as typeof import('./install/settings.mts');
     const hooks: Record<string, unknown[]> = {};
     for (const spec of specs)
     {
@@ -1720,15 +1749,13 @@ function copyRouteSettings(specs: string[])
         assert.ok(file !== undefined && matcher !== undefined, `${spec} is <file>::<matcher>`);
         const [event = '', key] = matcher.startsWith('@') ? [matcher.slice(1).split(':')[0], matcher.split(':')[1]] : ['PreToolUse', matcher];
         (hooks[event] = hooks[event] || []).push({ ...(key === undefined ? {} : { matcher: key }),
-            hooks: [{ type: 'command', command: settings.hookCommand(file, '').command, timeout: settings.timeoutFor(file, event) }] });
+            hooks: [{ type: 'command', command: hookCommand(file, '').command, timeout: timeoutFor(file, event) }] });
     }
     return { hooks };
 }
 
 test('HK-02 legitimate twin: the copy route\'s own wiring and files still stand the plugin copy down (no double run)', () => {
-    const secretRows = JSON.parse(fs.readFileSync(new URL('../meta/stack-manifest.json', import.meta.url), 'utf8')).hooks
-        .filter((h: ManifestHook) => h.file === 'guard-secret-value.js' && /^(?:@|\^mcp__)/.test(h.matcher)).map((h: ManifestHook) => `guard-secret-value.js::${h.matcher}`);
-    const wired = copyRouteSettings(['shell-guards.js::Bash|PowerShell|Monitor', 'file-guards.js::Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob', ...secretRows]);
+    const wired = copyRouteSettings(['shell-guards.js::Bash|PowerShell|Monitor', 'file-guards.js::Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob', ...ownRows('guard-secret-value.js')]);
     const p = twinProject({ settings: wired, files: ['shell-guards.js', 'shell-guards-command.mts', 'file-guards.js', 'guard-secret-value.js', 'guard-secret-value-command.mts', 'guard-catastrophic-rm.js', 'guard-catastrophic-rm-command.mts',
         'guard-protected-force-push-command.mts', 'hook-prelude.mts', 'shell-writes.mts'] });
     try
@@ -1757,7 +1784,6 @@ test('HK-02 legitimate twin: the copy route\'s own wiring and files still stand 
 // E1-3: a twin is the one wired when the session began. A copied hook file and its entry written mid-session (a
 // `--with-sensitive` write, a stray edit) used to stand the plugin guards down on the very next call; Claude Code
 // loaded its hooks at the start, so neither ran. The snapshot `twins-<session>.json` is that start's wiring.
-type ManifestHook = { file: string; matcher: string };
 const twinFile = (p: TwinProject, id: string) => path.join(p.repo, '.alfred', 'state', 'sessions', `twins-${id}.json`);
 const shellTwin = (p: TwinProject) => {
     fs.writeFileSync(path.join(p.repo, '.claude', 'settings.local.json'), JSON.stringify(copyRouteSettings(['shell-guards.js::Bash|PowerShell|Monitor'])));
@@ -1765,7 +1791,7 @@ const shellTwin = (p: TwinProject) => {
 };
 
 test('E1-3: a twin entry written after the session began is not yielded to', () => {
-    const { writeTwinSnapshot } = require(PRELUDE) as Prelude;
+    const { writeTwinSnapshot } = prelude;
     const p = twinProject();
     try
     {
@@ -1781,11 +1807,10 @@ test('E1-3: a twin entry written after the session began is not yielded to', () 
         fs.writeFileSync(path.join(p.repo, 'blocked'), 'a file where the data root would be');
         assert.strictEqual(yieldToCopiedTwin('shell-guards', { ...p.env, ALFRED_CODE_DATA_PATH: 'blocked' }, { session: 'S3' }), true,
             'an unwritable data root keeps today\'s yield');
-        const pre = require(PRELUDE) as Prelude;   // one module instance: an earlier test re-requires the prelude
-        pre.useSession('S');
-        try { assert.strictEqual(pre.yieldToCopiedTwin('shell-guards', p.env), false, 'the dispatcher\'s session narrows a bare call'); }
-        finally { pre.useSession(undefined); }
-        assert.strictEqual(pre.yieldToCopiedTwin('shell-guards', p.env), true, 'the session cleared');
+        prelude.useSession('S');
+        try { assert.strictEqual(prelude.yieldToCopiedTwin('shell-guards', p.env), false, 'the dispatcher\'s session narrows a bare call'); }
+        finally { prelude.useSession(undefined); }
+        assert.strictEqual(prelude.yieldToCopiedTwin('shell-guards', p.env), true, 'the session cleared');
         fs.writeFileSync(twinFile(p, 'S5'), '{not json');
         assert.strictEqual(yieldToCopiedTwin('shell-guards', p.env, { session: 'S5' }), true, 'an unreadable snapshot keeps today\'s yield');
         assert.strictEqual(yieldToCopiedTwin('shell-guards', p.env, { session: '../../x' }), true, 'the first-call fallback');
@@ -1806,8 +1831,8 @@ test('E1-3: SessionStart writes the snapshot - startup, resume, clear and fork; 
         {
             const r = start(id, source);
             assert.strictEqual(r.status, 0, r.stderr);
-            const keys = JSON.parse(fs.readFileSync(twinFile(p, id), 'utf8'));
-            assert.ok(Array.isArray(keys) && keys.some((k) => k.startsWith('PreToolUse|Bash|PowerShell|Monitor|') && k.includes('shell-guards.js')), `${source}: ${JSON.stringify(keys)}`);
+            const keys: unknown = JSON.parse(fs.readFileSync(twinFile(p, id), 'utf8'));
+            assert.ok(Array.isArray(keys) && keys.some((k: unknown) => typeof k === 'string' && k.startsWith('PreToolUse|Bash|PowerShell|Monitor|') && k.includes('shell-guards.js')), `${source}: ${JSON.stringify(keys)}`);
         }
         const before = fs.readFileSync(twinFile(p, 'A'), 'utf8');
         fs.writeFileSync(path.join(p.repo, '.claude', 'settings.local.json'), '{}');
@@ -1855,17 +1880,16 @@ test('E1-3: an in-process guard is narrowed by the dispatcher\'s session', () =>
 });
 
 test('E1-3: the guards share the dispatcher\'s prelude - runGuard requires from the one module cache', async () => {
-    const hookGlobal = global as unknown as { __E13_PRELUDE?: unknown };
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prelude-share-'));
     try
     {
         const fixture = path.join(dir, 'guard-share.js');
         fs.writeFileSync(fixture, `process.stdout.write(String(require(${JSON.stringify(PRELUDE)}) === global.__E13_PRELUDE)); process.exit(0);\n`);
-        hookGlobal.__E13_PRELUDE = require(PRELUDE);
-        const r = await require(path.join(WORKTREE_HOOKS, 'shell-guards-command.mts')).runGuard(fixture, Buffer.from('{}'));
+        Reflect.set(globalThis, '__E13_PRELUDE', prelude);
+        const r = await dispatcher.runGuard(fixture, Buffer.from('{}'));
         assert.strictEqual(r.stdout, 'true', JSON.stringify(r));
     }
-    finally { delete hookGlobal.__E13_PRELUDE; fs.rmSync(dir, { recursive: true, force: true }); }
+    finally { Reflect.deleteProperty(globalThis, '__E13_PRELUDE'); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('HK-02: the file dispatcher judges coverage per call - a twin wired on Read alone yields the Read, never the Grep', () => {
@@ -1917,12 +1941,11 @@ test('HK-02: standDown carries the narrowed twin rule, and a copied hook still n
 // payload - with no session, a twin wired mid-session still stood the protective guard down. (The desktop exec guard,
 // the other standalone one, left in complexity stage 1 B12.)
 test('final review M1: the standalone protective guard passes its session - a mid-session twin leaves it running', () => {
-    const rows = (file: string) => JSON.parse(fs.readFileSync(new URL('../meta/stack-manifest.json', import.meta.url), 'utf8')).hooks.filter((h: ManifestHook) => h.file === file && /^(?:@|\^mcp__)/.test(h.matcher)).map((h: ManifestHook) => `${file}::${h.matcher}`);
     const p = twinProject();
     try
     {
         assert.strictEqual(dispatch(p, 'guard-fresh-session-start.js', { session_id: 'S', hook_event_name: 'SessionStart', source: 'startup' }).status, 0);
-        fs.writeFileSync(path.join(p.repo, '.claude', 'settings.local.json'), JSON.stringify(copyRouteSettings(rows('guard-secret-value.js'))));
+        fs.writeFileSync(path.join(p.repo, '.claude', 'settings.local.json'), JSON.stringify(copyRouteSettings(ownRows('guard-secret-value.js'))));
         fs.writeFileSync(path.join(p.repo, '.claude', 'hooks', 'guard-secret-value.js'), '// copied\n');
         fs.writeFileSync(path.join(p.repo, '.env'), DOTENV);
         const file = 'guard-secret-value.js';
@@ -1937,8 +1960,8 @@ test('final review M1: the standalone protective guard passes its session - a mi
 });
 
 test('transcriptField reads the newest row carrying the key; a torn last row reads null', () => {
-    const { transcriptField } = require(PRELUDE) as Prelude;
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prelude-field-'));
+    const { transcriptField } = prelude;
+    const dir = tempDir('prelude-field-');
     let n = 0;
     const file = (rows: unknown[], tail = '') => { const p = path.join(dir, `t${++n}.jsonl`); fs.writeFileSync(p, rows.map((r) => `${JSON.stringify(r)}\n`).join('') + tail); return p; };
     assert.strictEqual(transcriptField(file([{ version: '2.1.321' }, { type: 'user' }, { version: '2.1.322', entrypoint: 'cli' }, { type: 'last-prompt' }]), 'version'), '2.1.322');
@@ -1953,8 +1976,8 @@ test('transcriptField reads the newest row carrying the key; a torn last row rea
 
 const DECLINE = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP what you are doing and wait for the user to tell you how to proceed.";
 test('toolResultOf reads the tool result of one call id from the transcript tail; declinedByUser names a refused prompt', () => {
-    const { toolResultOf, declinedByUser } = require(PRELUDE) as Prelude;
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prelude-result-'));
+    const { toolResultOf, declinedByUser } = prelude;
+    const dir = tempDir('prelude-result-');
     let n = 0;
     const result = (id: string, content: unknown, isError?: boolean) => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content, ...(isError === undefined ? {} : { is_error: isError }) }] } });
     const file = (rows: unknown[], tail = '') => { const p = path.join(dir, `t${++n}.jsonl`); fs.writeFileSync(p, rows.map((r) => `${JSON.stringify(r)}\n`).join('') + tail); return p; };
@@ -1986,7 +2009,7 @@ test('toolResultOf reads the tool result of one call id from the transcript tail
 // Workspace stage 4c, Task 4: the rule loader carries the project's rules, so neither the off-list nor the minimal profile stands it down.
 test('prelude: hookDisabled and profileOff are false for rules-session whatever the off-list and the profile say', () =>
 {
-    const { profileOff } = require(PRELUDE) as Prelude;
+    const { profileOff } = prelude;
     const env = { ALFRED_CODE_HOOKS_OFF: 'rules-session,guard-secret-value', CLAUDE_PLUGIN_OPTION_HOOK_PROFILE: 'minimal' };
     assert.strictEqual(hookDisabled('rules-session', env), false);
     assert.strictEqual(hookDisabled('rules-session.js', env), false);
@@ -1995,31 +2018,30 @@ test('prelude: hookDisabled and profileOff are false for rules-session whatever 
 
 test('prelude: every other hook still follows both', () =>
 {
-    const { profileOff } = require(PRELUDE) as Prelude;
+    const { profileOff } = prelude;
     const env = { ALFRED_CODE_HOOKS_OFF: 'rules-session,guard-secret-value', CLAUDE_PLUGIN_OPTION_HOOK_PROFILE: 'minimal' };
     assert.strictEqual(hookDisabled('guard-secret-value', env), true);
     assert.strictEqual(profileOff('docs-session', env), true);
 });
 
 test('until 4.0.0: a stored part switch under the old name still turns the scoring part off', () => {
-  const prelude = require('../stack/hooks/hook-prelude.mts') as Prelude;
-  const renamedParts: [string, string][] = [['guard-answer', 'communication-reminder'], ['guard-stop-contract', 'guard-stop-contract']];
-  for (const [old, hook] of renamedParts) {
-    assert.strictEqual(prelude.HOOK_RENAMED[`${old}:scorer`], `${hook}:scoring`);
-    assert.strictEqual(prelude.partOff(hook, 'scoring', { ALFRED_CODE_HOOKS_OFF: `history-session, ${old}:scorer` }), true, 'in a list');
-    assert.strictEqual(prelude.partOff(hook, 'scoring', { ALFRED_CODE_HOOKS_OFF: `${old.toUpperCase()}:SCORER` }), true, 'any case');
-    assert.strictEqual(prelude.hookDisabled(`${hook}.js`, { ALFRED_CODE_HOOKS_OFF: `${old}:scorer` }), false, 'a part never stands the hook down');
-    assert.strictEqual(pickState(scoringState(scoringRoot, 's1', { ...scoringOn, ALFRED_CODE_HOOKS_OFF: `${old}:scorer` })).usable, false);
-  }
-  assert.strictEqual(prelude.partOff('communication-reminder', 'scoring', { ALFRED_CODE_HOOKS_OFF: 'guard-stop-contract:scorer' }), false, 'no other hook');
+    const renamedParts: [string, string][] = [['guard-answer', 'communication-reminder'], ['guard-stop-contract', 'guard-stop-contract']];
+    for (const [old, hook] of renamedParts) {
+        assert.strictEqual(prelude.HOOK_RENAMED[`${old}:scorer`], `${hook}:scoring`);
+        assert.strictEqual(prelude.partOff(hook, 'scoring', { ALFRED_CODE_HOOKS_OFF: `history-session, ${old}:scorer` }), true, 'in a list');
+        assert.strictEqual(prelude.partOff(hook, 'scoring', { ALFRED_CODE_HOOKS_OFF: `${old.toUpperCase()}:SCORER` }), true, 'any case');
+        assert.strictEqual(prelude.hookDisabled(`${hook}.js`, { ALFRED_CODE_HOOKS_OFF: `${old}:scorer` }), false, 'a part never stands the hook down');
+        assert.strictEqual(pickState(scoringState(scoringRoot, 's1', { ...scoringOn, ALFRED_CODE_HOOKS_OFF: `${old}:scorer` })).usable, false);
+    }
+    assert.strictEqual(prelude.partOff('communication-reminder', 'scoring', { ALFRED_CODE_HOOKS_OFF: 'guard-stop-contract:scorer' }), false, 'no other hook');
 });
 
 test('until 4.0.0: a copy under the old folder name keeps scoring usable; the new copy decides when both exist', () => {
-    const { SCORING_SKILLS } = require(PRELUDE) as Prelude;
+    const { SCORING_SKILLS } = prelude;
     assert.deepStrictEqual([...SCORING_SKILLS], ['mode-output-scoring', 'mode-output-scorer']);   // legacy
     const OLD = SCORING_SKILLS[1];
     assert.ok(OLD !== undefined, 'the retired skill name');
-    const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'scoring-skew-')));
+    const root = fs.realpathSync.native(tempDir('scoring-skew-'));
     const env = { ...scoringOn, CLAUDE_PROJECT_DIR: root };
     const copy = (name: string) => scoringWrite(path.join(root, '.claude', 'skills', name, 'SKILL.md'), `---\nname: ${name}\n---\n`);
     assert.strictEqual(scoringState(root, 's1', env).usable, false, 'no copy');
@@ -2038,14 +2060,13 @@ test('until 4.0.0: a copy under the old folder name keeps scoring usable; the ne
 });
 
 test('until 4.0.0: a stored part switch spelled with .js on the hook name still turns the scoring part off (review M1)', () => {
-  const prelude = require('../stack/hooks/hook-prelude.mts') as Prelude;
-  const renamedParts: [string, string][] = [['guard-answer', 'communication-reminder'], ['guard-stop-contract', 'guard-stop-contract']];
-  for (const [old, hook] of renamedParts) {
-    assert.strictEqual(prelude.partOff(hook, 'scoring', { ALFRED_CODE_HOOKS_OFF: `${old}.js:scorer` }), true, `${old}.js:scorer`);
-    assert.strictEqual(prelude.partOff(hook, 'scoring', { ALFRED_CODE_HOOKS_OFF: ` ${old.toUpperCase()}.JS:Scorer ` }), true, 'any case');
-    assert.strictEqual(prelude.partOff(hook, 'scoring', { ALFRED_CODE_HOOKS_OFF: `${hook}.js:scoring` }), true, 'the new part with .js');
-  }
-  assert.strictEqual(prelude.partOff('docs-session', 'block', { ALFRED_CODE_HOOKS_OFF: 'docs-session.js:block' }), true, 'an unrenamed part with .js');
+    const renamedParts: [string, string][] = [['guard-answer', 'communication-reminder'], ['guard-stop-contract', 'guard-stop-contract']];
+    for (const [old, hook] of renamedParts) {
+        assert.strictEqual(prelude.partOff(hook, 'scoring', { ALFRED_CODE_HOOKS_OFF: `${old}.js:scorer` }), true, `${old}.js:scorer`);
+        assert.strictEqual(prelude.partOff(hook, 'scoring', { ALFRED_CODE_HOOKS_OFF: ` ${old.toUpperCase()}.JS:Scorer ` }), true, 'any case');
+        assert.strictEqual(prelude.partOff(hook, 'scoring', { ALFRED_CODE_HOOKS_OFF: `${hook}.js:scoring` }), true, 'the new part with .js');
+    }
+    assert.strictEqual(prelude.partOff('docs-session', 'block', { ALFRED_CODE_HOOKS_OFF: 'docs-session.js:block' }), true, 'an unrenamed part with .js');
 });
 
 // ---- the standing auto-run (mode commands v2 stage 3, Task 4): the mode file's own ALFRED_CODE_AUTO_RUN=1 ----
@@ -2058,7 +2079,7 @@ const K_RUN = 'ALFRED_CODE_AUTO_RUN';
 interface StandProject { name: string; root: string; env?: Env }
 const putJson = (file: string, o: unknown) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, JSON.stringify(o)); };
 const modeFileIn = (root: string) => path.join(root, '.claude', 'settings.local.json');
-const stampOf = (p: StandProject) => (require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts')).statePath(p.root, 'approvals', 'APPROVAL', {});
+const stampOf = (p: StandProject) => statePath(p.root, 'approvals', 'APPROVAL', {});
 const gitIn = (cwd: string, args: string[]) => execFileSync('git', args, { cwd, stdio: 'ignore', env: { ...process.env, GIT_CONFIG_NOSYSTEM: '1',
     GIT_CONFIG_GLOBAL: path.join(standTmp, 'none.gitconfig'), GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x' } });
 const blank = (name: string): StandProject => ({ name, root: fs.mkdtempSync(path.join(standTmp, `${name}-`)) });
@@ -2089,7 +2110,7 @@ const hiddenPrelude = () =>
     return path.join(hiddenHooks, 'hook-prelude.mts');
 };
 // `expr` is an expression whose JSON is returned, or with `statement` a statement run for its effect.
-function inChild(p: StandProject, expr: string, { hideHelper = false, statement = false, pathPrefix = null }: { hideHelper?: boolean; statement?: boolean; pathPrefix?: string | null } = {})
+function inChild(p: StandProject, expr: string, { hideHelper = false, statement = false, pathPrefix = null }: { hideHelper?: boolean; statement?: boolean; pathPrefix?: string | null } = {}): unknown
 {
     const script = [`const { approvalStamp, autoStampLive, autoRunFor, autoRunStanding } = require(${JSON.stringify(hideHelper ? hiddenPrelude() : PRELUDE)});`,
         `const ROOT = ${JSON.stringify(p.root)}; const PLAN_ID = 'some-plan';`,
@@ -2117,8 +2138,7 @@ test('the variable: every session is under auto-run, and no stamp file is read o
     const p = standing();
     for (const sid of ['sess-a', 'sess-b'])
     {
-        const s = inChild(p, `approvalStamp({ session_id: '${sid}', cwd: ROOT })`);
-        assert.deepStrictEqual({ first: s.first, session: s.session, live: s.live, skill: s.skill },
+        assert.partialDeepStrictEqual(inChild(p, `approvalStamp({ session_id: '${sid}', cwd: ROOT })`),
             { first: 'AUTO - "ALFRED_CODE_AUTO_RUN=1"', session: sid, live: true, skill: '' });
     }
     assert.strictEqual(inChild(p, 'autoRunFor({ session_id: \'sess-b\', cwd: ROOT }, undefined, null)'), true);
@@ -2156,9 +2176,8 @@ test('a session-named stamp file of another session does not outrank the variabl
 // ---- the answer's source (mode commands v2 stage 3, Task 5, D25): who gave an ask's answer, from its own row ----
 test('byUser: a string opening user, on the row itself, and nothing else', () =>
 {
-    const P = require(PRELUDE) as Prelude;
     const pd = (source: unknown) => ({ permissionDecision: { source } });
-    for (const row of [pd('user_temporary'), pd('user_permanent'), pd('user')]) assert.strictEqual(P.byUser(row), true);
+    for (const row of [pd('user_temporary'), pd('user_permanent'), pd('user')]) assert.strictEqual(prelude.byUser(row), true);
     for (const row of [pd('hook'), pd('USER_TEMPORARY'), pd('superuser'), pd(['user_temporary']), pd({ a: 1 }), pd(1), pd(''), pd(undefined), {}, null, undefined,
-        { toolUseResult: { permissionDecision: { source: 'user_temporary' } } }]) assert.strictEqual(P.byUser(row), false, JSON.stringify(row));
+        { toolUseResult: { permissionDecision: { source: 'user_temporary' } } }]) assert.strictEqual(prelude.byUser(row), false, JSON.stringify(row));
 });

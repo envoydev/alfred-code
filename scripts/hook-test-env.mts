@@ -4,7 +4,7 @@
 // project dir. A hook that reads one of them judges the RUNNER's install - 8 commit-gate cases failed on an
 // inherited docs path - and a hook that writes lands in the runner's tree, or, with CLAUDE_PROJECT_DIR pointed
 // at os.tmpdir(), in `$TMPDIR/<data root>/statistics/hook-blocks`: a stray folder that broke the benchmark isolation checks.
-// One call at the top of each hook suite, after `require('node:test')` and before any env value is set or
+// One call at the top of each hook suite, after its `node:test` import and before any env value is set or
 // copied: every inherited stack key, the entrypoint, the plugin root and profile and the project dir go, a
 // fresh project dir comes back for the suite's own spawns, and the suite FAILS if anything it ran wrote under
 // os.tmpdir()'s own docs root, or into the checkout's own hook-blocks ledger, while it ran.
@@ -17,8 +17,8 @@ type Verdict = 0 | 2 | 'ask' | 'deny';
 interface HookRun { status?: number | null; code?: number | null; stdout?: unknown; stderr?: unknown }
 interface HookOutput { permissionDecision?: unknown; additionalContext?: unknown; permissionDecisionReason?: unknown }
 
-export const STACK_KEY = /^ALFRED_CODE_/;
-export const SESSION_KEYS = ['CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_PLUGIN_ROOT', 'CLAUDE_PLUGIN_OPTION_HOOK_PROFILE', 'CLAUDE_PROJECT_DIR'];
+const STACK_KEY = /^ALFRED_CODE_/;
+const SESSION_KEYS = ['CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_PLUGIN_ROOT', 'CLAUDE_PLUGIN_OPTION_HOOK_PROFILE', 'CLAUDE_PROJECT_DIR'];
 
 // The docs roots a hook falls back to under a project dir of os.tmpdir(): the default and the old one - plus the
 // RUNNER's own ledger: a hook spawned with no project dir and no cwd writes its block row under process.cwd(), the
@@ -90,6 +90,20 @@ export function scrubbed(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEn
     const out = { ...env };
     for (const k of Object.keys(out)) if (STACK_KEY.test(k) || SESSION_KEYS.includes(k)) delete out[k];
     return out;
+}
+
+// The env a suite's git runs under (scripts/run-tests.mts hands it to every test file). A git hook that runs the suite
+// sets GIT_DIR, and a worktree GIT_WORK_TREE, so a test's `git init` in a temp folder would re-init the repository they
+// name; a caller's GIT_CONFIG_* pins reach every git call, and a global commit.gpgsign=true fails a seed commit with no
+// usable key. The repository variables and the config pins go, and the one pin set here outranks the global and system
+// files (git-config, ENVIRONMENT). GIT_CONFIG_GLOBAL and GIT_CONFIG_NOSYSTEM name files and stay.
+const GIT_REPO_KEYS = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_CONFIG', 'GIT_CONFIG_PARAMETERS', 'GIT_CONFIG_COUNT']);
+const GIT_CONFIG_PIN = /^GIT_CONFIG_(?:KEY|VALUE)_\d+$/;
+export function testGitEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv
+{
+    const out: NodeJS.ProcessEnv = {};
+    for (const [key, value] of Object.entries(env)) if (!GIT_REPO_KEYS.has(key) && !GIT_CONFIG_PIN.test(key)) out[key] = value;
+    return { ...out, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'false' };
 }
 
 // `ownTmp`: the suite and every hook it spawns get a temp dir of their own (TMPDIR, TEMP and TMP), removed after
@@ -196,7 +210,9 @@ export const askText = (r: HookRun): string => (verdictOf(r) === 'ask' ? String(
 // A block as the suites written before guards asked read it: an ask or a deny becomes exit 2 with the full reason on stderr
 // and nothing on stdout. For the many cases that pin WHAT a guard refuses; the ask and the deny have their own cases.
 const ASK_REASON_MARK = 'If the user declined: ';
-export function legacyBlock(r: HookRun): HookRun
+// What legacyBlock hands back for an ask or a deny: the caller's own run, with exit 2 and both streams text.
+type LegacyBlocked<R extends HookRun> = Omit<R, 'status' | 'stdout' | 'stderr'> & { status: number; stdout: string; stderr: string };
+export function legacyBlock<R extends HookRun>(r: R): R | LegacyBlocked<R>
 {
     const verdict = verdictOf(r);
     if (verdict !== 'ask' && verdict !== 'deny') return r;
@@ -207,7 +223,7 @@ export function legacyBlock(r: HookRun): HookRun
 
 // A spawn result with `status` as the one-word decision (verdictOf) and, for an ask or a deny, `stderr` as the guard's own
 // reason (the text after an ask's 'If the user declined: '). For the suites that read what a guard decided and said.
-export function verdictResult(r: HookRun): Omit<HookRun, 'status'> & { status: Verdict }
+export function verdictResult<R extends HookRun>(r: R): Omit<R, 'status' | 'stderr'> & { status: Verdict; stderr: R['stderr'] | string }
 {
     const verdict = verdictOf(r);
     return { ...r, status: verdict, stderr: verdict === 'ask' || verdict === 'deny' ? legacyBlock(r).stderr : r.stderr };
