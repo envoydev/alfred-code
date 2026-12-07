@@ -24,36 +24,30 @@ import { spawnSync } from 'node:child_process';
 import { parseJson, formatOf, stringifyLike } from './json-file.mts';
 import * as rt from './runtime.mts';  // R105: every external command through the one Windows-safe spawn
 import { DOCS_STATE_IGNORE, DATA_IGNORE_HEAD, dataIgnoreText, docsInsideRoot } from '../../stack/mcp/data-root.mts';
+import { LAYOUT_MOVES, flowKind, type LayoutMove } from '../../stack/hooks/layout.mts';
 
 const require = createRequire(import.meta.url);
 
-export type Log = (line: string) => void;
-export type Git = { tracked: (dir: string) => boolean, ignored: (rel: string) => boolean, inRepo?: (() => boolean) | undefined };
+type Log = (line: string) => void;
+type Git = { tracked: (dir: string) => boolean, ignored: (rel: string) => boolean, inRepo?: (() => boolean) | undefined };
 export type Spawn = (command: string, args: string[], options: import('node:child_process').SpawnSyncOptionsWithStringEncoding) => { stdout?: unknown, status?: number | null | undefined, error?: (Error & { code?: string }) | undefined };
 /** `[folder, file key]` pairs, an old home each */
-export type Homes = [string, string][];
+type Homes = [string, string][];
 export type Keys = [string, Homes][];
-export type KeyOptions = { keep?: ((spelled: string) => boolean) | null | undefined, strict?: boolean | undefined, refsOnly?: boolean | undefined, sub?: boolean | undefined, late?: boolean | undefined, paths?: boolean | undefined };
-export type Held = { value: unknown, rows?: Record<string, unknown> | null | undefined };
-export type AdviceArguments = { projectRoot: string, docsPath?: string | null | undefined, git?: Git | null | undefined, scope?: string | undefined, child?: boolean | undefined, dataRoot?: string | undefined };
+type KeyOptions = { keep?: ((spelled: string) => boolean) | null | undefined, strict?: boolean | undefined, refsOnly?: boolean | undefined, sub?: boolean | undefined, late?: boolean | undefined, paths?: boolean | undefined };
+type AdviceArguments = { projectRoot: string, docsPath?: string | null | undefined, git?: Git | null | undefined, scope?: string | undefined, child?: boolean | undefined, dataRoot?: string | undefined };
 export type Advice = { value: string, reason: string, firm: boolean, noRepo?: boolean };
-export type SeedEntry = { text: string, locked: string | null | undefined };
+type SeedEntry = { text: string, locked: string | null | undefined };
 /** what a hand-edited watch.json may hold in its `watch` list */
-export type WatchEntry = { kind?: unknown, sections?: unknown } | string | number | boolean | null | undefined;
-export type WatchFile = { sourceRoots?: string[] | undefined, watch?: WatchEntry[] | undefined, notOwned?: string[] | undefined, recomputed?: unknown, [key: string]: unknown };
-export type Section = { id?: string | null | undefined, heading?: string | undefined, title: string, locked?: string | null | undefined, fields: Record<string, string | undefined> };
-export type SectionParser = (text: string) => Section[];
-export type Span = { start: number, end: number };
+type WatchEntry = { kind?: unknown, sections?: unknown } | string | number | boolean | null | undefined;
+type WatchFile = { sourceRoots?: string[] | undefined, watch?: WatchEntry[] | undefined, notOwned?: string[] | undefined, recomputed?: unknown, [key: string]: unknown };
+type Section = { id?: string | null | undefined, heading?: string | undefined, title: string, locked?: string | null | undefined, fields: Record<string, string | undefined> };
+type SectionParser = (text: string) => Section[];
+type Span = { start: number, end: number };
 
-export type FlowMove = { from: string, base: 'data', split: 'flow', to?: undefined, file?: undefined, rename?: undefined, lintOnly?: boolean | undefined, removeIfEmpty?: undefined };
-export type FolderMove = { from: string, base: 'data' | 'docs', to: string, split?: undefined, file?: true | undefined, rename?: Record<string, string> | undefined, lintOnly?: boolean | undefined, removeIfEmpty?: undefined };
-export type EmptyMove = { from: string, removeIfEmpty: true, base?: undefined, to?: undefined, split?: undefined, file?: undefined, rename?: undefined, lintOnly?: boolean | undefined };
-/** a row of layout.mts LAYOUT_MOVES */
-export type LayoutMove = FlowMove | FolderMove | EmptyMove;
-
-export type EnvValues = Record<string, unknown>;
-export type DocsKey = { file: string, value: string };
-export type DocsMovePlan = { to: string, keys: DocsKey[], from: string | null, moves: string[], tracked: string[], untracked: string[], conflicts: string[], left: string[], shadowed: string[], ignored: boolean, handSet: boolean, unknown: string[], state: string, why?: string, ignoreFile?: string | null };
+type EnvValues = Record<string, unknown>;
+type DocsKey = { file: string, value: string };
+type DocsMovePlan = { to: string, keys: DocsKey[], from: string | null, moves: string[], tracked: string[], untracked: string[], conflicts: string[], left: string[], shadowed: string[], ignored: boolean, handSet: boolean, unknown: string[], state: string, why?: string, ignoreFile?: string | null };
 
 // A folder under the docs root is a DOMAIN when it holds a watch.json - architecture/ is
 // grandfathered without one. `references/` and `history/` are reserved names, never domains. The
@@ -102,7 +96,7 @@ const realGit = (projectRoot: string): Git & { inRepo: () => boolean } => ({
 export const outsideRepo = (projectRoot: string): boolean => !realGit(projectRoot).inRepo();
 
 // A domain whose watch.json says `"recomputed": true` (quality/: rewritten whole by its capture) casts no versioning
-// vote, as in docs.js keptOutOfGit (the docs-watch-every-domain spec, AC13); a watch.json that does not parse votes.
+// vote, as in docs-command.mts keptOutOfGit (the docs-watch-every-domain spec, AC13); a watch.json that does not parse votes.
 function recomputedDomain(dir: string): boolean
 {
     try { return JSON.parse(fs.readFileSync(path.join(dir, 'watch.json'), 'utf8')).recomputed === true; }
@@ -631,11 +625,13 @@ function migratePreferences({ projectRoot, base, log = () => {}, spawn = spawnSy
 // server whose registration changed, in its own process so a server that hangs costs the update at most a minute. Nothing
 // when no inventory was taken, or when the snapshot's capture has no refresh yet.
 const TOOLS = path.join(import.meta.dirname, '..', '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js');
+// The code that entry loads: a reader in this process requires it, and the entry is only spawned.
+const TOOLS_CODE = path.join(import.meta.dirname, '..', '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tools-command.mts');
 const TOOLS_REFRESH_MS = 60000;
 function toolsRefreshLines(projectRoot: string, log: Log, { spawn = spawnSync }: { spawn?: Spawn | undefined } = {}): string[]
 {
     let file;
-    try { file = (require(TOOLS) as typeof import('../../stack/skills/capture-preferences/scripts/tools.js')).inventoryPath(projectRoot); } catch { return []; }
+    try { file = (require(TOOLS_CODE) as typeof import('../../stack/skills/capture-preferences/scripts/tools-command.mts')).inventoryPath(projectRoot); } catch { return []; }
     if (!fs.existsSync(file)) return [];
     const r = spawn(process.execPath, [TOOLS, 'refresh', '--project', projectRoot], { cwd: projectRoot, env: process.env, encoding: 'utf8', timeout: TOOLS_REFRESH_MS, windowsHide: true });
     // What it said before a cap or a stop is kept; the reason follows it.
@@ -647,7 +643,7 @@ function toolsRefreshLines(projectRoot: string, log: Log, { spawn = spawnSync }:
 }
 
 // Whether a language server covers the project (lsp-coverage.mts, spec N2), checked on EVERY run - an inventory or not, a
-// docs root pending or not (alfred-code.js runLayers calls it outside the docs block, final review M8) - by the snapshot's
+// docs root pending or not (alfred-code-command.mts runLayers calls it outside the docs block, final review M8) - by the snapshot's
 // tools.js in its own process, so a huge tree costs the run at most its cap; the tool order reads the file.
 // It speaks only when the result changed, so a re-run is quiet.
 const TOOLS_LSP_MS = 30000;
@@ -668,7 +664,7 @@ export function lspCoverageLines(projectRoot: string, log: Log, { spawn = spawnS
 function deadScopeLines(projectRoot: string, dir: string, log: Log): string[]
 {
     let found: { doc: { abs: string, file: string }, id: string, glob: string }[];
-    try { found = (require(CAPTURE) as typeof import('../../stack/skills/capture-preferences/scripts/preferences.js')).deadScopes(projectRoot, dir); } catch { return []; }
+    try { found = (require(CAPTURE) as typeof import('../../stack/skills/capture-preferences/scripts/preferences-command.mts')).deadScopes(projectRoot, dir); } catch { return []; }
     for (const x of found)
         log(`  !! preferences: ${path.relative(projectRoot, x.doc.abs).split(path.sep).join('/')} ${x.id} Scope: \`${x.glob}\` reaches no file - the first-edit hold hands ${x.id} over for no edit; fix the pattern through /capture-preferences`);
     return found.map((x) => `${x.doc.file} ${x.id} ${x.glob}`);
@@ -678,7 +674,7 @@ function deadScopeLines(projectRoot: string, dir: string, log: Log): string[]
 function mismatchLines(projectRoot: string, dir: string, log: Log): string[]
 {
     let found: { doc: { abs: string, file: string }, id: string, files: string, sample: string, count: number }[];
-    try { found = (require(CAPTURE) as typeof import('../../stack/skills/capture-preferences/scripts/preferences.js')).scopeMismatches(projectRoot, dir); } catch { return []; }
+    try { found = (require(CAPTURE) as typeof import('../../stack/skills/capture-preferences/scripts/preferences-command.mts')).scopeMismatches(projectRoot, dir); } catch { return []; }
     for (const x of found)
         log(`  !! preferences: ${path.relative(projectRoot, x.doc.abs).split(path.sep).join('/')} ${x.id} Check: reaches ${x.files} its Scope: does not (${x.sample}) - the first-edit hold hands ${x.id} over only where its Scope: reaches; widen the Scope: or narrow the Check: through /capture-preferences`);
     return found.map((x) => `${x.doc.file} ${x.id} ${x.count}`);
@@ -763,12 +759,12 @@ function seedEntries(seed: string): SeedEntry[]
 
 // The capture's own parser, so the update and `preferences.js lint` judge a locked entry one way; null when the skill is
 // not in the snapshot (the restore and the copy check then wait for a snapshot that has it).
-const CAPTURE = path.join(import.meta.dirname, '..', '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'preferences.js');
+const CAPTURE = path.join(import.meta.dirname, '..', '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'preferences-command.mts');
 const LOCKED_FIELDS = ['Rule', 'Scope', 'Why', 'Except', 'Check'];
 const foldText = (t: unknown): string => String(t || '').replace(/\s+/g, ' ').trim();
 function captureParser(): SectionParser | null
 {
-    try { return (require(CAPTURE) as typeof import('../../stack/skills/capture-preferences/scripts/preferences.js')).parseSections; } catch { return null; }
+    try { return (require(CAPTURE) as typeof import('../../stack/skills/capture-preferences/scripts/preferences-command.mts')).parseSections; } catch { return null; }
 }
 // The doc's entries as line spans, a `##` heading to the next one; a fenced block is the entry's text.
 function entrySpans(lines: string[]): Span[]
@@ -974,7 +970,7 @@ function seedGitPreferences(projectRoot: string, file: string, log: Log): string
 const AWARENESS = 'awareness';
 const AGENTS_DOC = 'AGENTS-AWARENESS.md';
 const USER_DOC = 'USER-AWARENESS.md';
-const AWARENESS_SCRIPT = path.join(import.meta.dirname, '..', '..', 'stack', 'skills', 'capture-awareness', 'scripts', 'awareness-state.js');
+const AWARENESS_SCRIPT = path.join(import.meta.dirname, '..', '..', 'stack', 'skills', 'capture-awareness', 'scripts', 'awareness-state-command.mts');
 // Each awareness doc's earlier homes, as `[folder, file key]` - newest last, the order the moves above ran.
 const AWARENESS_HOMES: Record<string, Homes> = {
     'RUN-AND-DEBUG-AWARENESS': [['project-capabilities', 'PROJECT-CAPABILITIES'], ['project-awareness', 'PROJECT-AWARENESS'], ['awareness', 'PROJECT-AWARENESS']],
@@ -1001,7 +997,7 @@ export function migrateAwareness({ projectRoot, base, docsPath, rules = [], rena
 }
 
 // A branch's versions of a section sit at `.branches/<branch>/<domain>/<file key>/<id>.md`, with its base and conflict
-// marker under `.base/` and `.conflict/` the same way (docs.js overlayParts): the folder pair moves whole, never over
+// marker under `.base/` and `.conflict/` the same way (docs-command.mts overlayParts): the folder pair moves whole, never over
 // one already there.
 function moveOverlays(base: string, keys: Keys, domain: string, label: string, log: Log): string[]
 {
@@ -1104,7 +1100,7 @@ export function inventoryToDoc({ projectRoot, dir, rules = [], log = () => {} }:
 function awarenessRule({ projectRoot, docsPath, log = () => {} }: { projectRoot: string, docsPath?: string | null | undefined, log?: Log | undefined }): string
 {
     let script;
-    try { script = require(AWARENESS_SCRIPT) as typeof import('../../stack/skills/capture-awareness/scripts/awareness-state.js'); }
+    try { script = require(AWARENESS_SCRIPT) as typeof import('../../stack/skills/capture-awareness/scripts/awareness-state-command.mts'); }
     catch (err) { log(`  !! awareness: the capture's script could not be loaded (${(err as NodeJS.ErrnoException).code || (err as Error).message}) - re-run /capture-awareness to write .claude/rules/alfred-awareness.md`); return 'failed'; }
     const said: [string, string][] = [];
     const docs = String(docsPath || '').replace(/\\/g, '/').replace(/\/+$/, '');
@@ -1184,7 +1180,7 @@ export function migrateArchitecture({ projectRoot, docsPath, dataPath, rules = [
 
     const made = [];
     for (let at = path.dirname(marker); !fs.existsSync(at) && path.dirname(at) !== at; at = path.dirname(at)) made.unshift(at);
-    const row = LAYOUT.LAYOUT_MOVES.find((m) => m.from === ARCH);
+    const row = LAYOUT_MOVES.find((m) => m.from === ARCH);
     try
     {
         fs.mkdirSync(path.dirname(marker), { recursive: true });
@@ -1254,7 +1250,6 @@ function mergeArchWatch({ base, log }: { base: string, log: Log }): 'none' | 'ke
         return 'kept';
     }
     const keys = Object.entries(ARCH_KEYS);
-    /** @param {WatchEntry} e @returns {WatchEntry} */
     const entries = (Array.isArray(arch.watch) ? arch.watch : []).map((e) => (e && typeof e === 'object' && !Array.isArray(e)
         ? { ...e,
             ...(typeof e.kind === 'string' ? { kind: e.kind.startsWith('architecture: ') ? e.kind : `architecture: ${e.kind}` } : {}),
@@ -1390,7 +1385,7 @@ export const DOCS_IGNORE_FORMER = [
 // THE USAGE AUDIT'S FOLDER took a plain name in 2.1.7 (`alfred-code-usage-report/` -> `usage-report/`, the user's
 // ruling of 2026-10-06) and left the docs root in 2.8.0 for the data root's `statistics/usage-report/` (machine-local,
 // the user's ruling of 2026-10-20) - so the 2.1.6 folder goes straight there; the 2.7.0 one is migrateLayout's. Run AFTER
-// the .gitignore step (alfred-code.js ignoreStep), so the data root's file is current. An audit copies whole session
+// the .gitignore step (alfred-code-command.mts ignoreStep), so the data root's file is current. An audit copies whole session
 // transcripts (code, file contents, possibly secrets) beside its reports: a folder holding a raw `.jsonl` moves only where
 // git keeps it out at the new path (no repository, or the data root's own file), else it stays and one `!!` line names
 // the fix. A session folder the new one already holds is never overwritten - it stays at the old name and is named.
@@ -1590,7 +1585,6 @@ function repointSuperpowers({ projectRoot, docsPath, base, rules = [], instructi
 // every folder it made, then rethrows naming the file; a folder the moves emptied is removed. `.branches/` goes only
 // while empty - a doc version is never deleted (the session-start line asks the user to re-apply and prune it). A second
 // run moves nothing and says `layout: current`. Returns { moved, kept, removed }, project-relative.
-const LAYOUT = require('../../stack/hooks/layout.mts') as unknown as Omit<typeof import('../../stack/hooks/layout.mts'), 'LAYOUT_MOVES'> & { LAYOUT_MOVES: readonly LayoutMove[] };
 // `leave`: base names in a row's own folder this call neither moves nor names (migrateArchitecture merges watch.json
 // itself); `tail: false` drops the .branches/ line and the `layout: current` fallback, which the update's own general call
 // prints once.
@@ -1615,7 +1609,7 @@ function trackedIgnoredState(projectRoot: string, dataBase: string): string[]
 
 // `told` (ab-C5): the paths the stamp's `untrack-told:` line holds - named by an earlier run, so not again. `out.untrackTold`
 // is the record to write back: those still tracked and ignored, plus the ones named now.
-export function migrateLayout({ projectRoot, docsPath, dataPath, log = () => {}, moves = LAYOUT.LAYOUT_MOVES, leave = [], tail = true, told = [] }: { projectRoot: string, docsPath?: string | null | undefined, dataPath?: string | null | undefined, log?: Log | undefined, moves?: readonly LayoutMove[] | undefined, leave?: string[] | undefined, tail?: boolean | undefined, told?: string[] | undefined })
+export function migrateLayout({ projectRoot, docsPath, dataPath, log = () => {}, moves = LAYOUT_MOVES, leave = [], tail = true, told = [] }: { projectRoot: string, docsPath?: string | null | undefined, dataPath?: string | null | undefined, log?: Log | undefined, moves?: readonly LayoutMove[] | undefined, leave?: string[] | undefined, tail?: boolean | undefined, told?: string[] | undefined })
 {
     const docsBase = path.resolve(projectRoot, String(docsPath || ''));
     const dataBase = path.resolve(projectRoot, String(dataPath || '.alfred'));
@@ -1655,7 +1649,7 @@ export function migrateLayout({ projectRoot, docsPath, dataPath, log = () => {},
         {
             for (const file of filesUnder(from))
             {
-                const kind = LAYOUT.flowKind(path.relative(from, file).split(path.sep)[0]);
+                const kind = flowKind(path.relative(from, file).split(path.sep)[0]);
                 const to = path.join(dataBase, 'state', kind);
                 const g = group(from, to);
                 g.data = true;
@@ -1745,7 +1739,7 @@ export function migrateLayout({ projectRoot, docsPath, dataPath, log = () => {},
                     done.push([how, from, to]);
                     n += 1;
                 }
-                catch (err) { throw new Error(`${rel(from)}: ${(err as Error).message}`); }
+                catch (err) { throw new Error(`${rel(from)}: ${(err as Error).message}`, { cause: err }); }
             }
             if (n)
             {
@@ -1875,7 +1869,7 @@ export function ensureDocsIgnore({ projectRoot, docsPath, mode, covered = false,
 
 // ONE DOCS ROOT - <data root>/docs (2.8.0, the user's ruling of 2026-10-20, D7). ALFRED_CODE_DOCS_PATH is retired: no run
 // writes it, and a run that finds it moves the stack's own docs from the root it names to <data root>/docs and then takes
-// it out of the settings (alfred-code.js docsRootStep, settings.mts applyEnv 3b). Only the stack's entries move - a hand-set
+// it out of the settings (alfred-code-command.mts docsRootStep, settings.mts applyEnv 3b). Only the stack's entries move - a hand-set
 // root may be a folder the project uses too (`docs/`), so its own files stay and are named. A clash (a file at both
 // places) moves nothing and keeps the key, so the hooks keep reading where the docs are until one side is cleared. With
 // no key the root to drain is the earlier data root's docs (a data-root change), or on a stamped install the old default
@@ -1913,7 +1907,7 @@ function filesUnder(dir: string): string[]
 // any folder holding a watch.json (a domain by definition). Everything else under the root is the project's.
 export const STACK_DOCS = new Set([
     'architecture', 'code-style', 'preferences', 'decisions', 'tickets', 'explanations', 'awareness', 'work', 'quality', 'memory', 'ORIENTATION.md', '.branches',
-    ...DOCS_MIGRATIONS.map(([from]) => from.split('/')[0]), USAGE_REPORT_OLD, ...LAYOUT.LAYOUT_MOVES.map((m) => m.from),
+    ...DOCS_MIGRATIONS.map(([from]) => from.split('/')[0]), USAGE_REPORT_OLD, ...LAYOUT_MOVES.map((m) => m.from),
 ]);
 function stackEntry(base: string, e: import('node:fs').Dirent): boolean
 {
@@ -2036,7 +2030,7 @@ export function moveDocsRoot({ projectRoot, plan }: { projectRoot: string, plan:
         {
             fs.mkdirSync(path.dirname(path.join(to, ...f.split('/'))), { recursive: true });
             try { gitMv(rel(plan.from, f), rel(plan.to, f)); }
-            catch (err) { throw new Error(`git mv ${rel(plan.from, f)}: ${String((err as Error & { stderr?: unknown }).stderr || (err as Error).message).trim()}`); }
+            catch (err) { throw new Error(`git mv ${rel(plan.from, f)}: ${String((err as Error & { stderr?: unknown }).stderr || (err as Error).message).trim()}`, { cause: err }); }
             done.push(['git', f]);
         }
         for (const f of plan.untracked)
@@ -2048,7 +2042,7 @@ export function moveDocsRoot({ projectRoot, plan }: { projectRoot: string, plan:
                 if (fs.existsSync(target)) throw new Error('a file is already there');
                 fs.renameSync(path.join(from, ...f.split('/')), target);
             }
-            catch (err) { throw new Error(`${rel(plan.from, f)}: ${(err as Error).message}`); }
+            catch (err) { throw new Error(`${rel(plan.from, f)}: ${(err as Error).message}`, { cause: err }); }
             done.push(['fs', f]);
         }
     }
@@ -2161,5 +2155,3 @@ export function pruneNestedIgnores({ projectRoot, root, docsPath, docsCovered = 
     }
     return out;
 }
-
-export { dataIgnoreText, DATA_IGNORE_HEAD };

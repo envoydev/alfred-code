@@ -1,7 +1,7 @@
 // The root's installer side of the keep (workspace-child-stacks): it reads the workspace records at and below a root for what
 // the root keeps for each set-aside child, and writes back the lines a run changed. The rules are pure, in
-// scripts/workspace-include/keep.mts and select.mts. This file requires workspace.js, so workspace.js requires it only inside
-// a function.
+// scripts/workspace-include/keep.mts and select.mts. workspace.mts reaches this file only through child-hide.mts,
+// which it requires inside a function.
 
 import { createRequire } from 'node:module';
 import path from 'node:path';

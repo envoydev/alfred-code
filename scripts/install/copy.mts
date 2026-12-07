@@ -1,17 +1,17 @@
 // THE COPY LAYER - what a run still puts into the project itself.
 //
-// After Phases 3, 5 and 6 that is a short list: the rules, the skills and agents NO plugin carries
-// (the extras), and the two hook ENGINES plus the model-window table. Everything else arrives
-// through the project's own plugin closure.
+// That is a short list: the rules, the skills and agents NO plugin carries (the extras), and the hook ENGINES with the
+// model-window table (alfred-code-command.mts HOOK_ENGINES). Everything else arrives through the project's own plugin
+// closure.
 //
-// Four rules, all of them the shell's, and each one is a bug that happened:
+// Four rules, each one a bug that happened:
 //
 //   - IDENTICAL CONTENT IS NOT REWRITTEN. An update that rewrites every file makes every file look
 //     changed to git, and a project that commits its docs would see a diff per release.
 //   - AN IDENTICAL FILE THAT LOST ITS EXEC BIT GETS IT BACK. A re-clone, or a checkout that dropped
 //     the mode, leaves a hook that cannot run - and because the content matches, the copy that
 //     would have fixed it is skipped. So the bit is re-asserted on the skip path too.
-//   - A MISSING SOURCE FILE IS REPORTED AND SKIPPED. One bad file must not take the other 116 down,
+//   - A MISSING SOURCE FILE IS REPORTED AND SKIPPED. One bad file must not take the others down,
 //     and the copy already in the project stays: a source that could not be read is a reason to
 //     change nothing, never a reason to delete.
 //   - THE DESTINATION DIRECTORY IS MADE ON THE WAY, including for a nested path.
@@ -160,7 +160,7 @@ export function respellPreloads(text: string, core: string): string
 // default is for.
 export function resolveDocsRoot(projectRoot: string, scope?: string | null | undefined): string
 {
-    // Required here, not at the top: settings.mts pulls in derive-state.js, which a reader of this
+    // Required here, not at the top: settings.mts pulls in derive-state-command.mts, which a reader of this
     // module alone never needs.
     const { readBackSettings } = require('./settings.mts') as typeof import('./settings.mts');
     const { readStampScope } = require('./stamp-command.mts') as typeof import('./stamp-command.mts');
@@ -180,7 +180,7 @@ export function resolveDocsRoot(projectRoot: string, scope?: string | null | und
 // for the committed docs (C7). The loader reads .variables from disk, so an install reads the value its own settings
 // pass just wrote. With `ranked`, a project with no value of its own answers the way the installer does (the firm layout,
 // the workspace's value, the seed rule: versioning/effects.mts). With `withSource` the answer is { value, source }, the source
-// a versioning/constants.js RANK word ('own' for a value the project's files hold), so a caller can tell an inherited
+// a versioning/constants.mts RANK word ('own' for a value the project's files hold), so a caller can tell an inherited
 // value from the project's own.
 export function resolveDocsVersioning(projectRoot: string, scope?: string | null | undefined, { ranked = false, withSource = false }: { ranked?: boolean, withSource?: boolean } = {}): string | null | { value: string, source: string }
 {

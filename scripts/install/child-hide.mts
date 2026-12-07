@@ -3,14 +3,13 @@
 // `claudeMdExcludes` glob). It reads the child stamps and the workspace records; the rules of what to hide are pure, in
 // scripts/workspace-include/hide.mts. The rule globs are returned to `workspaceStep`, which syncs them with the other
 // excludes. The skill keys are synced by `syncSkillKeys`, the last step of the root's run: after the stamp and after
-// `refreshBelow` re-links the children, so they are read as the run leaves them. This file requires workspace.js, so
-// workspace.js requires it only inside a function.
+// `refreshBelow` re-links the children, so they are read as the run leaves them. This file imports workspace.mts, so
+// workspace.mts requires it only inside a function.
 //
 // Known limit: a child's own later run that adds a link leaves the root's key missing until the root's next run, since the
 // root never runs from a child.
 
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import * as ws from './workspace.mts';
 import * as stamp from './stamp-command.mts';
@@ -22,10 +21,9 @@ import * as childrenOnly from './children-only-constants.mts';
 import * as hide from '../workspace-include/hide.mts';
 import * as brand from './brand.mts';
 import * as settingsKeys from './settings-keys.mts';
+import { readSettings } from './settings.mts';
 import { OBJECT_PATH, SKILL_HIDDEN, SKILL_SHOWN, LAST_ROW } from './settings-keys-constants.mts';
 import { RULES_DIR_PARTS } from './native-rules-constants.mts';
-
-const require = createRequire(import.meta.url);
 
 export type Log = (line: string) => void;
 /** ledger rows, a key at the hash of its value */
@@ -49,7 +47,6 @@ const skillNameOf = (key: string): string => key.slice(key.lastIndexOf(':') + 1)
 // The `skillOverrides` object of the root's settings.local.json, or null where it cannot be read or is no object.
 function fileOverrides(ctx: Ctx): Record<string, unknown> | null
 {
-    const { readSettings } = require('./settings.mts') as typeof import('./settings.mts');
     try
     {
         const { data } = readSettings(path.join(ctx.claudeDir, 'settings.local.json'));
@@ -98,11 +95,14 @@ export function wantedRules(ctx: Ctx): { ruleGlobs: string[], stays: { name: str
 {
     const { records } = childKeep.recordsBelow(ctx.projectRoot, { env: ctx.env, dataRoot: ctx.dataInfo.root });
     const kept = ctx.held ? hide.keptRuleNames(ctx.held.keepOnly, ctx.lists.rules.map(bare)).filter((name) => isStackFile(nativeFileOf(ctx.projectRoot, name))) : [];
-    const shared = new Map();
-    const shares = (rel: string) =>
+    const shared = new Map<string, boolean>();
+    const shares = (rel: string): boolean =>
     {
-        if (!shared.has(rel)) shared.set(rel, ws.sameRepo(path.join(ctx.projectRoot, ...rel.split('/')), ctx.projectRoot));
-        return shared.get(rel);
+        const known = shared.get(rel);
+        if (known !== undefined) return known;
+        const same = ws.sameRepo(path.join(ctx.projectRoot, ...rel.split('/')), ctx.projectRoot);
+        shared.set(rel, same);
+        return same;
     };
     const verdicts = hide.ruleVerdicts({ rules: kept, keepers: hide.ruleKeepers(records), shares });
     const ruleGlobs = ws.excludeGlobs(verdicts.hide.map((name) => nativeFileOf(ctx.projectRoot, name)), process.platform);
@@ -136,7 +136,7 @@ export function syncSkillKeys(ctx: Ctx): { created: boolean }
         if (want[name] === childrenOnly.NAME_ONLY && Object.hasOwn(got.rows, row) && !Object.hasOwn(prior, row)) ctx.log(childrenOnly.trimLogLine(name));
     }
     const others = Object.fromEntries(Object.entries(prior).filter(([row]) => !settingsKeys.KEY_PATH.test(row)));
-    // The ledger's own order (alfred-code.js ledgerOf): the other rows, the keys, then the memory row last.
+    // The ledger's own order (alfred-code-command.mts ledgerOf): the other rows, the keys, then the memory row last.
     const { [LAST_ROW]: lastRow, ...beforeLast } = others;
     const local = { ...beforeLast, ...got.rows, ...(lastRow === undefined ? {} : { [LAST_ROW]: lastRow }) };
     const keysNow = (rows: Rows): string => Object.entries(rows).filter(([row]) => settingsKeys.KEY_PATH.test(row)).map(([row, hash]) => `${row}=${hash}`).sort().join(',');
@@ -153,5 +153,3 @@ export function syncSkillKeys(ctx: Ctx): { created: boolean }
     }
     return { created: got.created };
 }
-
-export { stackSkillsOf };

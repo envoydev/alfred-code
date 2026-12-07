@@ -1,13 +1,11 @@
-// THE FLAG SURFACE - the shell twin's `usage()` block, in Node.
+// THE FLAG SURFACE - every flag the installer takes, with its spelling, its values, its lower-casing and its refusal
+// text: a command body in the wild still passes each one as it was written.
 //
-// Phase 7 is a rewrite, never a behaviour change, so every flag keeps its spelling, its enum, its
-// lower-casing and its refusal text. Two spellings are accepted for each valued flag - `--flag
-// value` and `--flag=value` - because both twins accept both and a command body in the wild uses
+// Two spellings are accepted for each valued flag - `--flag value` and `--flag=value` - because a command body uses
 // whichever it was written with.
 //
-// Everything here refuses BEFORE the run writes anything. That is the rule the shell states about
-// `--docs-versioning` and it is worth everywhere: a typo that reaches settings.json is read back by
-// the next run as a deliberate choice, and nothing downstream can tell the difference.
+// Everything here refuses BEFORE the run writes anything: a typo that reaches settings.json is read back by the next
+// run as a deliberate choice, and nothing downstream can tell the difference.
 //
 // An empty string is not a default. It means 'not given', and a later rule decides - the docs
 // versioning from the absent-only seed. Collapsing that into a default here would silently overwrite a project's own
@@ -127,13 +125,13 @@ const lower = (v: unknown): string => String(v ?? '').toLowerCase();
 
 export function parseArgs(argv: string[]): ParsedArgs
 {
-    const out = {
+    const out: ParsedArgs = {
         action: '', scope: '',
         docsVersioning: '', docsRootMove: '', docsRootLeaveRaw: '', autoCompact: '', memory: '', instructionsAt: '', instructionsFile: '', instructionsSeed: '', seatsRoute: '',
         selection: '', source: '', planOut: '', parentPlan: '',
         forgeCli: false, keepPins: false, installedOnly: false, printPlan: false, skillsOnly: false, memoryCopy: false,
-        add: [], drop: [], scopeOf: {}, ignored: [], notes: [],
-    } as unknown as ParsedArgs;
+        add: [], drop: [], scopeOf: {}, ignored: [], notes: [], docsRootLeave: [],
+    };
 
     const given = new Set<string>();
     for (let i = 0; i < argv.length; i++)
@@ -214,7 +212,7 @@ export function parseArgs(argv: string[]): ParsedArgs
     // I3 (R47): the flag, else '' - NOT a default of 'project' here, the same 'an empty string means
     // not given' rule this file's own header states for docsVersioning. `update` without
     // it takes the scope the LAST install actually used, from the stamp's own `scope:` line
-    // (alfred-code.js, once it has read the stamp); an `install` (nothing to read yet) resolves '' to
+    // (alfred-code-command.mts, once it has read the stamp); an `install` (nothing to read yet) resolves '' to
     // 'project' right there too. Collapsing to 'project' HERE, before that stamp read, is exactly the
     // bug this fixes - a later update on a user/local install silently fell back to project scope.
     // A-M4: never an ambient `SCOPE` - another tool's variable made a project run account-wide.
