@@ -1,22 +1,17 @@
-// guard-stop-contract.js, the Stop branch's two halves widened from the audit 2026-10-10 C15 measured misses - each
-// close below is the measured one (or its load-bearing clause, names replaced), with the stall or the false block it
-// cost - and the ask branch's typed-turn count and stale-scope read.
+// Behavior tests for guard-stop-contract.js: the Stop branch's done and pending halves and its prose-ask, resume and
+// refused-ask rules - each close below is a measured one, or its load-bearing clause with names replaced, with the stall or
+// the false block it cost - the ask branch's typed-turn count and remote-state note, the scoring backstop and the seal.
 import test from 'node:test';
 import assert from 'node:assert';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
 import { isolateHookSuite, foreignWords } from './hook-test-env.mts'; // foreignWords: another script's text, generated from code points
-import * as hookInprocess from './hook-inprocess.mts';
+import { runHook } from './hook-inprocess.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite({ ownTmp: true });
-delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint never decides a case - hook-prelude.mts unattended()
-for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k];
-// The hook-prelude.mts load stays at the place that reads it: it applies the project's variables to process.env on load.
-const require = createRequire(import.meta.url);
 
 const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
 const HOOK_SOURCE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract-command.mts');
@@ -32,8 +27,6 @@ const logEnv = () => ({ ...process.env, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync
 // The remote-state note needs a git work tree (session audit B5): the asks that expect it run in one.
 const GIT_PROJECT = fs.mkdtempSync(path.join(TMP, 'git-root-'));
 spawnSync('git', ['init', '-q'], { cwd: GIT_PROJECT });
-// In-process (hook-inprocess.mts); the ask runs below stay spawned, so the process boundary stays tested here too.
-const { runHook } = hookInprocess;
 const run = (payload: Row) => runHook(path.basename(HOOK), { session_id: `s${++seq}`, ...payload }, { env: logEnv() });
 const transcript = (rows: Row[]): string => {
   const p = path.join(TMP, `t${++seq}.jsonl`);
@@ -48,6 +41,33 @@ const work = (n: number): Row[] => Array.from({ length: n }, (_, i) => [call(`w$
 const close = (text: string, extra?: Row) => run({ hook_event_name: 'Stop', last_assistant_message: text, ...(extra || {}) });
 const over = (rows: Row[], text: string, extra?: Row) => close(text, { transcript_path: transcript([...rows, say(`c${seq}`, text)]), ...(extra || {}) });
 const running = [{ id: 't1', type: 'subagent', status: 'running', description: 'build', agent_type: 'implementer' }];
+// A hook's answer and its ledger rows are JSON: each level is checked before it is read.
+const isRow = (value: unknown): value is Row => typeof value === 'object' && value !== null && !Array.isArray(value);
+const hookOutput = (stdout: string): Row => {
+  const answer: unknown = JSON.parse(stdout);
+  assert.ok(isRow(answer) && isRow(answer.hookSpecificOutput), `no hookSpecificOutput object in: ${stdout}`);
+  return answer.hookSpecificOutput;
+};
+// The rows a session wrote to the project's hook-blocks ledger, oldest first; none when it wrote none.
+const blockRows = (sid: string): Row[] => {
+  const file = path.join(PROJECT_DIR, '.alfred', 'statistics', 'hook-blocks', `${sid.replace(/[^\w.-]/g, '_')}.jsonl`);
+  if (!fs.existsSync(file)) return [];
+  return fs.readFileSync(file, 'utf8').trim().split('\n').map((line) => {
+    const row: unknown = JSON.parse(line);
+    assert.ok(isRow(row), `a ledger row is no object: ${line}`);
+    return row;
+  });
+};
+// The note the ask branch adds to an AskUserQuestion over `rows`, run in the git project: the remote-state note needs a work tree.
+const askNote = (rows: Row[], questions: Row[]): string => {
+  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: `a${++seq}`, hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion',
+    transcript_path: transcript(rows), tool_input: { questions } }), encoding: 'utf8', env: { ...logEnv(), CLAUDE_PROJECT_DIR: GIT_PROJECT } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const note = r.stdout ? hookOutput(r.stdout).additionalContext : '';
+  return typeof note === 'string' ? note : '';
+};
+// A merge-or-wait ask, its recommended option first.
+const waitAsk = (question: string): Row[] => [{ question, options: [{ label: 'Wait (Recommended)', description: 'x' }, { label: 'Go now', description: 'y' }] }];
 
 test('C15: the offer shapes the audit measured unheld are stops', () => {
   for (const [text, why] of [
@@ -156,16 +176,26 @@ test('resume block (the 2026-10-17 usage audit): a pointer at a block above is h
   const askRun = (rows: Row[], label: string, description: string) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: `ask${++seq}`, hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion',
     transcript_path: transcript(rows), tool_input: { questions: [{ question: 'Context compacted during task 3. Fresh: ~40k, here: ~90k.', header: 'Resume',
       options: [{ label, description }, { label: 'Continue the build here', description: 'on the compacted summary' }] }] } }), encoding: 'utf8', env: logEnv() });
-  const upd = (r: { stdout: string }) => { try { return JSON.parse(r.stdout).hookSpecificOutput.updatedInput || null; } catch { return null; } };
+  const upd = (r: { status: number | null; stdout: string; stderr: string }): unknown => {
+    assert.strictEqual(r.status, 0, r.stderr);
+    return r.stdout ? hookOutput(r.stdout).updatedInput ?? null : null;
+  };
+  const descriptions = (input: unknown): unknown[] => {
+    assert.ok(isRow(input) && Array.isArray(input.questions), 'the rewritten input carries questions');
+    const [question]: unknown[] = input.questions;
+    assert.ok(isRow(question) && Array.isArray(question.options), 'its first question carries options');
+    return question.options.map((option: unknown) => (isRow(option) ? option.description : undefined));
+  };
   // a 40k first message and a 90k carry: a fresh session pays back here (check 15 keeps the hand-off), so the rewording is what is judged
   const floor = { type: 'assistant', message: { id: 'f0', content: [{ type: 'text', text: 'first' }], usage: { cache_creation_input_tokens: 40000 } } };
   const at90k = (id: string, text: string): Row => ({ type: 'assistant', message: { id, content: [{ type: 'text', text }], usage: { cache_read_input_tokens: 90000 } } });
   const plain = [floor, typed('continue'), at90k('p1', 'Build goes on.')];
   const fixedAsk = askRun(plain, 'Resume in a fresh session (Recommended)', 'the paste-ready block above; this chat stops here');
   assert.strictEqual(fixedAsk.status, 0, fixedAsk.stderr);
-  assert.strictEqual(upd(fixedAsk).questions[0].options[0].description, 'the resume block, printed after this answer; this chat stops here', 'reworded in place');
-  assert.strictEqual(upd(fixedAsk).questions[0].options[1].description, 'on the compacted summary', 'the other option untouched');
-  assert.match(JSON.parse(fixedAsk.stdout).hookSpecificOutput.additionalContext, /ends with the resume block in its own fenced block/);
+  const [first, second] = descriptions(upd(fixedAsk));
+  assert.strictEqual(first, 'the resume block, printed after this answer; this chat stops here', 'reworded in place');
+  assert.strictEqual(second, 'on the compacted summary', 'the other option untouched');
+  assert.match(String(hookOutput(fixedAsk.stdout).additionalContext ?? ''), /ends with the resume block in its own fenced block/);
   const shown = [floor, typed('continue'), at90k('p2', 'Resume block:\n\n```text\n/task-solve plans/x.md\n```')];
   assert.strictEqual(upd(askRun(shown, 'Resume in a fresh session (Recommended)', 'the paste-ready block above; this chat stops here')), null, 'a block on screen is above');
   assert.strictEqual(upd(askRun(plain, 'Resume in a fresh session (Recommended)', 'the resume block ends this turn; this chat stops here')), null, 'the template wording passes untouched');
@@ -183,34 +213,31 @@ test('C15: the corpus replay neighbours stay clean', () => {
 });
 
 test("C15: the done-close row names the hand-back, never 'undefined'", () => {
-  const root = PROJECT_DIR;
   const sid = 'ledger-c15';
   spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: sid, hook_event_name: 'Stop',
     // Retune 3.7.1: a diff held for review alone is the tree's state and releases (the judge's rule; this session's own close
     // in the labelled corpus releases), so the row is read off a close whose hand-back carries no pending word.
     last_assistant_message: 'The catch-up is committed on develop. The push is yours when you approve it.' }), encoding: 'utf8', env: logEnv() });
-  const rows = fs.readFileSync(path.join(root, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const rows = blockRows(sid);
   const row = rows.find((r) => /done-close/.test(JSON.stringify(r)));
   assert.ok(row, 'a done-close row');
   assert.doesNotMatch(JSON.stringify(row), /undefined/, '0824440b: committed + undefined');
 });
 
-test('C15: a close not yet on disk at the first read is judged on the retry', async () => {
+test('C15: a close not yet on disk at the first read is judged on the retry', async (t) => {
   const tp = transcript([typed('push it?'), call('x1', 'Bash', { command: 'git commit -m x' })]);
   const child = spawn(process.execPath, [HOOK], { env: logEnv() });
   child.stdin.end(JSON.stringify({ session_id: 'late', hook_event_name: 'Stop', transcript_path: tp }));
   setTimeout(() => fs.appendFileSync(tp, JSON.stringify(result('x1', 'ok')) + '\n' + JSON.stringify(say('late', 'Committed. Say the word when you want it pushed.')) + '\n'), 120);
   const code = await new Promise((resolve) => child.on('exit', resolve));
   assert.strictEqual(code, 2, "fbfc2de4: 'Say the word when you want it pushed.' was flushed 97ms before the summary and passed unjudged");
+  // The append races the hook's start: where the hook first read the transcript after it, the retry never ran.
+  if (!blockRows('late').some((row) => row.kind === 'no-tail')) t.skip("the close was on disk at the hook's first read");
 });
 
 test('C15: the ask branch counts typed turns on the live branch, and push as git state only in a git shape', () => {
   const q = [{ question: 'Run it?', options: [{ label: 'Run (Recommended)', description: 'x' }, { label: 'Hold', description: 'y' }] }];
-  const ask = (rows: Row[], questions: Row[]) => {
-    const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: `a${++seq}`, hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion',
-      transcript_path: transcript(rows), tool_input: { questions } }), encoding: 'utf8', env: { ...logEnv(), CLAUDE_PROJECT_DIR: GIT_PROJECT } });
-    return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext || '' : '';
-  };
+  const ask = askNote;
   // ca65b406: the client double-submitted a slash command as two siblings of one parent
   const p = { type: 'assistant', uuid: 'p', parentUuid: null, message: { id: 'p', content: [{ type: 'text', text: 'done' }] } };
   const dead = { type: 'user', uuid: 'd', parentUuid: 'p', message: { role: 'user', content: '<command-name>/task-solve</command-name>' } };
@@ -307,11 +334,7 @@ test('SD10: an answer to a request for information from a read-only turn is no d
 
 // 2ca8e8ee: 'wait until the earlier ticket is merged' rested on a day-old read and one `git status --short`.
 test('SD10: a merge, PR or remote ask is backed only by a remote-aware read', () => {
-  const ask = (rows: Row[], question: string) => {
-    const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: `a${++seq}`, hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion',
-      transcript_path: transcript(rows), tool_input: { questions: [{ question, options: [{ label: 'Wait (Recommended)', description: 'x' }, { label: 'Go now', description: 'y' }] }] } }), encoding: 'utf8', env: { ...logEnv(), CLAUDE_PROJECT_DIR: GIT_PROJECT } });
-    return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext || '' : '';
-  };
+  const ask = (rows: Row[], question: string) => askNote(rows, waitAsk(question));
   const ran = (command: string): Row[] => { const id = `r${seq}`; return [typed('go'), call(id, 'Bash', { command }), result(id, 'ok')]; };
   const merged = 'The check needs the new services. Recommended: wait until ticket 3 is merged and install that build.';
   assert.match(ask(ran('git status --short'), merged), /no remote-aware read in this turn/, 'the measured ask: git status cannot see a merge');
@@ -327,11 +350,7 @@ test('a pipeline watch and a forge read count on every transport', () => {
   const ci = "I'm waiting for the pipeline on the branch head. Once it goes green I merge; a background watch tells me when it finishes.";
   for (const command of ['glab ci status --live', 'glab pipeline status --wait'])
     assert.strictEqual(over([typed('go')], ci, { background_tasks: [{ id: 'b9', type: 'shell', status: 'running', command }] }).status, 0, command);
-  const ask = (rows: Row[], question: string) => {
-    const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: `a${++seq}`, hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion',
-      transcript_path: transcript(rows), tool_input: { questions: [{ question, options: [{ label: 'Wait (Recommended)', description: 'x' }, { label: 'Go now', description: 'y' }] }] } }), encoding: 'utf8', env: { ...logEnv(), CLAUDE_PROJECT_DIR: GIT_PROJECT } });
-    return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext || '' : '';
-  };
+  const ask = (rows: Row[], question: string) => askNote(rows, waitAsk(question));
   const used = (name: string, input: Row): Row[] => { const id = `r${seq}`; return [typed('go'), call(id, name, input), result(id, 'ok')]; };
   const merged = 'The check needs the new services. Recommended: wait until ticket 3 is merged and install that build.';
   for (const [name, input] of [['Bash', { command: 'glab mr view 4' }], ['Bash', { command: 'tea pr 5' }], ['mcp__gitlab__get_merge_request', { merge_request_iid: 4 }], ['mcp__github__pull_request_read', { method: 'get_status' }]] as [string, Row][])
@@ -517,8 +536,7 @@ test('H9: quoted output is no pending item, a real one still holds, and an exemp
   const sid = `h9-${process.pid}`;
   const r = run({ hook_event_name: 'Stop', session_id: sid, last_assistant_message: 'Pushed the fix. Nothing is pending on this run - these are yours to run when you choose.' });
   assert.strictEqual(r.status, 0, 'the pinned nothing-pending close passes');
-  const ledger = path.join(PROJECT_DIR, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`);
-  const rows = fs.readFileSync(ledger, 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.kind === 'done-close-exempt');
+  const rows = blockRows(sid).filter((x) => x.kind === 'done-close-exempt');
   assert.deepStrictEqual(rows.map((x) => [x.mode, x.exempt]), [['probe', 'nothing-pending']]);
 });
 
@@ -602,9 +620,11 @@ test('retune 3.7.1: a close in another language is read on its English close lab
 
 // --- the scoring backstop (mode-output-scoring, spec 5.9): a cycle that released an output the scoring owes a grade for,
 // with no Scored: line its loop wrote, is held once per typed prompt. CLAUDE_PROJECT_DIR holds a skill copy, so the
-// scoring is usable; the suite strips ALFRED_CODE_*, so the docs root is .alfred/docs (layout.mts:25).
-const { scoringHeldFile } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+// scoring is usable; the suite strips ALFRED_CODE_*, so the docs root is .alfred/docs (layout.mts docsRootOf).
 const ROOT = PROJECT_DIR;
+// hook-prelude.mts applies the project's variables to process.env as it loads, so it loads on first use, inside a test:
+// a static import would run before the suite sets its project dir.
+const heldFile = async (sid: string): Promise<string> => (await import('../stack/hooks/hook-prelude.mts')).scoringHeldFile(ROOT, sid) ?? '';
 fs.mkdirSync(path.join(ROOT, '.claude', 'skills', 'mode-output-scoring'), { recursive: true });
 fs.writeFileSync(path.join(ROOT, '.claude', 'skills', 'mode-output-scoring', 'SKILL.md'), '---\nname: mode-output-scoring\ndescription: x\n---\n');
 let touched: string[] = [];
@@ -620,11 +640,9 @@ const closeOver = (tp: string, text: string, extra?: Row, env?: Env) => {
 };
 const scoring = (rows: Row[], text: string, extra?: Row, env?: Env) => closeOver(transcript(rows), text, extra, env);
 const append = (tp: string, rows: Row[]) => fs.appendFileSync(tp, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
-const ledgerRows = (kind: string) => [...new Set(touched)].flatMap((sid) => {
-  try { return fs.readFileSync(path.join(ROOT, '.alfred', 'statistics', 'hook-blocks', `${sid.replace(/[^\w.-]/g, '_')}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; }
-}).filter((r) => r.kind === kind);
+const ledgerRows = (kind: string) => [...new Set(touched)].flatMap((sid) => blockRows(sid)).filter((r) => r.kind === kind);
 const cmd = (name: string): Row => typed(`<command-name>/${name}</command-name>`);
-const rowText = (o: Row): string => { const { content } = o.message as { content: unknown }; return typeof content === 'string' ? content : ''; };
+const rowText = (o: Row): string => { const { message } = o; const content = isRow(message) ? message.content : undefined; return typeof content === 'string' ? content : ''; };
 const writeOverride = (name: string, value: string) => { fs.mkdirSync(path.join(ROOT, '.claude'), { recursive: true }); fs.writeFileSync(path.join(ROOT, '.claude', 'settings.local.json'), JSON.stringify({ skillOverrides: { [name]: value } })); };
 const clearOverride = () => fs.rmSync(path.join(ROOT, '.claude', 'settings.local.json'), { force: true });
 // T1 is per session: the backstop reads only the session's own draft folder (R31), so every case builds the draft from its sid.
@@ -654,9 +672,9 @@ test('scoring backstop: a Write of a plan folder\'s Markdown with no Scored line
   backed('PF-T2b');
   assert.strictEqual(scoring([typed('go'), T2F], `done\n${SCORED}`, { session_id: 'PF-T2b' }, ALL), 0);
 });
-test('scoring backstop: a draft in another session\'s folder is no T1 for this one (R31)', () => {
+test('scoring backstop: a draft in another session\'s folder is no T1 for this one (R31)', async () => {
   assert.strictEqual(scoring([typed('go'), T1('other')], 'done', { session_id: 'N1' }), 0);
-  assert.ok(!fs.existsSync(scoringHeldFile(ROOT, 'N1') ?? ''));
+  assert.ok(!fs.existsSync(await heldFile('N1')));
 });
 test('scoring backstop: a Cause: <pending> write and a diagnoser seat still running are no T3 yet (R22)', () => {
   const pending = call('t6', 'Write', { file_path: `${ROOT}/.alfred/docs/work/diagnoses/g.md`, content: '  Cause: <pending>\n' });
@@ -787,23 +805,23 @@ test('scoring backstop: no probe row while the scoring is off', () => {
   assert.strictEqual(ledgerRows('scoring-cycle-unread').length, 1, 'on: one row');
 });
 // sc-5: a harness that sends no background_tasks still launched the grader this session - its un-ended async launch is the wait
-test('scoring backstop: a grader launched in the transcript with no registry is live', () => {
+test('scoring backstop: a grader launched in the transcript with no registry is live', async () => {
   const launch = (id: string, type: string): Row[] => [call(`g-${id}`, 'Agent', { subagent_type: type, prompt: 'grade', run_in_background: true }),
     result(`g-${id}`, `Async agent launched successfully. agentId: ${id}`, { status: 'async_launched', agentId: id })];
   const wait = 'Scoring custom - the grader is running';
   assert.strictEqual(scoring([typed('go'), T1('L5'), ...launch('a5', 'alfred-code:output-scoring')], wait, { session_id: 'L5' }), 0);
-  assert.ok(!fs.existsSync(scoringHeldFile(ROOT, 'L5') ?? ''), 'the live grader is the wait');
+  assert.ok(!fs.existsSync(await heldFile('L5')), 'the live grader is the wait');
   const ended = typed('<task-notification><task-id>a6</task-id><status>completed</status></task-notification>');
   scoring([typed('go'), T1('L6'), ...launch('a6', 'alfred-code:output-scoring'), ended], wait, { session_id: 'L6' });
-  assert.ok(fs.existsSync(scoringHeldFile(ROOT, 'L6') ?? ''), 'its notice ended it: held');
+  assert.ok(fs.existsSync(await heldFile('L6')), 'its notice ended it: held');
   scoring([typed('go'), T1('L7'), ...launch('a7', 'alfred-code:evidence-gatherer')], wait, { session_id: 'L7' });
-  assert.ok(fs.existsSync(scoringHeldFile(ROOT, 'L7') ?? ''), 'another seat is no grader: held');
+  assert.ok(fs.existsSync(await heldFile('L7')), 'another seat is no grader: held');
 });
 // sc-8: the skill says a stack naming habits-adjust-agents-md grades nothing, so the backstop owes nothing for it
-test('scoring backstop: a stack naming habits-adjust-agents-md owes no score', () => {
+test('scoring backstop: a stack naming habits-adjust-agents-md owes no score', async () => {
   assert.strictEqual(scoring([typed('/habits-adjust-agents-md /mode-output-scoring improve it')], 'here', { session_id: 'J1' }), 0);
   assert.strictEqual(scoring([typed('<command-name>/habits-adjust-agents-md</command-name>\n<command-args>/mode-output-scoring improve it</command-args>')], 'here', { session_id: 'J2' }), 0);
-  for (const sid of ['J1', 'J2']) assert.ok(!fs.existsSync(scoringHeldFile(ROOT, sid) ?? ''), sid);
+  for (const sid of ['J1', 'J2']) assert.ok(!fs.existsSync(await heldFile(sid)), sid);
   assert.strictEqual(scoring([typed('why did habits-adjust-agents-md skip? /mode-output-scoring explain x')], 'here', { session_id: 'J3' }), 2, 'talk about the skill is no stack');
 });
 test('scoring backstop: typed rows with no uuid or timestamp key the cycle by the row\'s hash - held once across two closes', () => {
@@ -824,17 +842,17 @@ test('scoring backstop: a T1 file_path written with backslashes, and a session i
 test('scoring backstop: a Stop hook feedback row starts no cycle; the check runs before the stopHeld exit (R17)', () => {
   assert.strictEqual(scoring([typed('go'), T1('H1'), say('a', 'x'), typed('Stop hook feedback: a sibling hook held this')], 'done', { session_id: 'H1' }), 2);
   // this hook holds first for another reason (a prose decision ask, no trigger yet); the rewrite then writes a draft and
-  // closes plain with stop_hook_active set, so stopHeld (:1814) is true - only a check placed before it still holds
+  // closes plain with stop_hook_active set, so the hook's stopHeld check is true - only a check placed before it still holds
   const tp = transcript([typed('pick one')]);
   assert.strictEqual(closeOver(tp, 'Should I use the first option or the second one?', { session_id: 'S7' }), 2);
   append(tp, [T1('S7')]);
   assert.strictEqual(closeOver(tp, 'Here is the plan.', { session_id: 'S7', stop_hook_active: true }), 2);
   assert.strictEqual(closeOver(tp, 'Here is the plan.', { session_id: 'S7', stop_hook_active: true }), 0);   // once per cycle
 });
-test('scoring backstop: the switch at 0, any value but 1, or guard-stop-contract:scoring off - never held, nothing written (AC1, AC20)', () => {
+test('scoring backstop: the switch at 0, any value but 1, or guard-stop-contract:scoring off - never held, nothing written (AC1, AC20)', async () => {
   for (const env of [{ ALFRED_CODE_SCORING: '0' }, { ALFRED_CODE_SCORING: 'yes' }, { ALFRED_CODE_HOOKS_OFF: 'guard-stop-contract:scoring' }])
     assert.strictEqual(scoring([typed('go'), T1('S0'), T2], 'done', { session_id: 'S0' }, env), 0, JSON.stringify(env));
-  assert.ok(!fs.existsSync(scoringHeldFile(ROOT, 'S0') ?? ''));
+  assert.ok(!fs.existsSync(await heldFile('S0')));
 });
 test('scoring backstop: all four keys unset (or the switch empty) read the default - on, plan files only - and hold (B1)', () => {
   // closeOver seeds the switch at 1 and no outputs key; an empty value reads as unset (hook-prelude.mts envOf)
@@ -955,7 +973,7 @@ test('U06: a prose close may follow a second refused ask', () => {
   const USER_NO = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).";
   const prose = 'The ask was refused twice, so here it is in prose: should I cache in Redis or in memory?';
   const sid = `u06-${process.pid}`;
-  const ledger = () => { try { return fs.readFileSync(path.join(PROJECT_DIR, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
+  const ledger = () => blockRows(sid);
   const stop = (rows: Row[], id?: string) => run({ hook_event_name: 'Stop', session_id: id || sid, last_assistant_message: prose, transcript_path: transcript([...rows, say(`c${seq}`, prose)]) });
   const twice = [typed('add caching'), ask('q1'), denied('q1', HOOK_DENY), ask('q2'), denied('q2', HOOK_DENY)];
   assert.strictEqual(stop(twice).status, 0, 'two hook refusals: the model cannot ask, the prose close stands');
@@ -983,7 +1001,7 @@ test('U06: a hook ask the user declined counts as a refusal; an approved one and
     fs.mkdirSync(path.dirname(ledgerFile(id)), { recursive: true });
     fs.appendFileSync(ledgerFile(id), calls.map((c) => `${JSON.stringify({ ts: new Date().toISOString(), hook: 'guard-stop-contract.js', event: 'AskUserQuestion', tool: 'AskUserQuestion', agent: null, tool_use_id: c, reason: 'Blocked: x', decision: 'ask' })}\n`).join(''));
   };
-  const refusals = (id: string) => { try { return fs.readFileSync(ledgerFile(id), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.kind === 'prose-after-refused-ask').length; } catch { return 0; } };
+  const refusals = (id: string) => blockRows(id).filter((x) => x.kind === 'prose-after-refused-ask').length;
   const stop = (rows: Row[], id: string) => run({ hook_event_name: 'Stop', session_id: id, last_assistant_message: prose, transcript_path: transcript([...rows, say(`c${seq}`, prose)]) });
   const turn = (results: [string, string][]) => [typed('add caching'), ...results.flatMap(([id, text]) => [ask(id), errorResult(id, text)])];
   const stopOf = (rows: Row[], calls: string[], id: string) => { hookAsked(id, calls); return stop(rows, id); };
@@ -1064,11 +1082,7 @@ test('U10: a status question over live work, and a close after the user picked i
 
 // E-batch fn-8: `gh repo view` and `gh api user` read the remote, yet a merge ask after them drew the stale-scope note.
 test('fn-8: gh repo view and gh api user are remote reads', () => {
-  const ask = (rows: Row[], question: string) => {
-    const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: `a${++seq}`, hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion',
-      transcript_path: transcript(rows), tool_input: { questions: [{ question, options: [{ label: 'Wait (Recommended)', description: 'x' }, { label: 'Go now', description: 'y' }] }] } }), encoding: 'utf8', env: { ...logEnv(), CLAUDE_PROJECT_DIR: GIT_PROJECT } });
-    return r.stdout ? JSON.parse(r.stdout).hookSpecificOutput.additionalContext || '' : '';
-  };
+  const ask = (rows: Row[], question: string) => askNote(rows, waitAsk(question));
   const ran = (command: string): Row[] => { const id = `r${seq}`; return [typed('go'), call(id, 'Bash', { command }), result(id, 'ok')]; };
   const merged = 'The check needs the new services. Recommended: wait until ticket 3 is merged and install that build.';
   for (const command of ['gh repo view --json defaultBranchRef', 'gh api user --jq .login'])
@@ -1081,7 +1095,6 @@ test('fn-8: gh repo view and gh api user are remote reads', () => {
 // 'pick one' ask attached, then the Stop hook held a clarifying close as 'a decision-shaped question in prose'. A question
 // at an open ask is answered and the turn ends: a clarifying question back passes, an offer does not, the ask waits.
 {
-  const { runHook: runAs } = require('./hook-inprocess.mts') as typeof import('./hook-inprocess.mts');
   const ASK = (id: string): Row => call(id, 'AskUserQuestion', { questions: [{ question: 'Which follow-up?', options: [{ label: 'The cache fix (Recommended)', description: 'x' }, { label: 'The docs pass', description: 'y' }] }] });
   const answered = (id: string, text: string): Row => result(id, `Your questions have been answered: "Which follow-up?"="${text}". You can now continue with these answers in mind.`, { answers: { 'Which follow-up?': text } });
   const REJECT = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).";
@@ -1094,9 +1107,9 @@ test('fn-8: gh repo view and gh api user are remote reads', () => {
   const CLARIFY = `${ANSWER}\n\nWhich of the two do you mean?`;
   const OFFER = `${ANSWER}\n\nWant me to fix it?`;
   const sidOf = () => `uq-${process.pid}-${++seq}`;
-  const stopAs = (sid: string, rows: Row[], text: string, env: Env = {}) => runAs(path.basename(HOOK), { hook_event_name: 'Stop', session_id: sid, last_assistant_message: text,
+  const stopAs = (sid: string, rows: Row[], text: string, env: Env = {}) => runHook(path.basename(HOOK), { hook_event_name: 'Stop', session_id: sid, last_assistant_message: text,
     transcript_path: transcript([...rows, say(`c${seq}`, text)]) }, { env: { ...logEnv(), ...env } });
-  const probes = (sid: string) => { try { return fs.readFileSync(path.join(PROJECT_DIR, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.kind === 'discussion-close'); } catch { return []; } };
+  const probes = (sid: string) => blockRows(sid).filter((x) => x.kind === 'discussion-close');
   const opened = (text = 'Tell me what issues you have found here?') => [typed('/task-solve next'), ASK('q1'), answered('q1', text)];
 
   test('question at an open ask: a read-only answer closing on a clarifying question passes, with a probe row', () => {
