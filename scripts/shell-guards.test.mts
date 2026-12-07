@@ -1586,12 +1586,13 @@ test('the poll-loop scan gives the old pattern\'s answer on generated commands',
   const parts = ['while', 'until', ' ', '  ', ';', '&', '|', '(', '{', 'x', 'do', 'done', 'sleep', ' 1', ' 2s', ' .5', '5x', 'read', 'IFS=', 'then', 'else', '\n', '[ -f a ]', 'echo hi', 'w'];
   let seed = 7;
   const next = (n: number) => { seed = (seed * 48271) % 2147483647; return seed % n; };
+  const pick = (xs: readonly string[]): string => xs[next(xs.length)] ?? '';
   let loops = 0;
   for (let i = 0; i < 20000; i++)
   {
     // a loop's skeleton, each slot kept or swapped for a random part, with random parts between the slots
-    const skeleton = [['', ';', '(', 'x'][next(4)], ['while', 'until'][next(2)], [' ', '  ', '\n'][next(3)], ['a', 'read', 'IFS= read', '[ -f a ]'][next(4)], '; ', 'do', ' ', 'sleep', [' 1', ' 2s', ' .5', '5x', ' 1.'][next(5)], '; ', 'done'];
-    const text = skeleton.map((slot) => (next(8) === 0 ? parts[next(parts.length)] : slot) + (next(6) === 0 ? parts[next(parts.length)] : '')).join('');
+    const skeleton = [pick(['', ';', '(', 'x']), pick(['while', 'until']), pick([' ', '  ', '\n']), pick(['a', 'read', 'IFS= read', '[ -f a ]']), '; ', 'do', ' ', 'sleep', pick([' 1', ' 2s', ' .5', '5x', ' 1.']), '; ', 'done'];
+    const text = skeleton.map((slot) => (next(8) === 0 ? pick(parts) : slot) + (next(6) === 0 ? pick(parts) : '')).join('');
     const want = OLD_LOOP.test(text);
     if (want) loops++;
     assert.strictEqual(shell.pollLoopIn(text), want, JSON.stringify(text));
