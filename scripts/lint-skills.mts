@@ -47,7 +47,7 @@
 // meta/shared-rules.json (edit one copy without syncing the others = red),
 // and fails an over-long description (check 15: 1,000 chars; 15b: an agent's 300; 15c: a skill's 160).
 // Needs js-yaml (run `npm install` once). Run: node scripts/lint-skills.mts
-//   -> exit 0 clean (warnings allowed), 1 with findings.
+//   -> exit 0 clean, 1 with findings.
 import { spawnSync } from 'child_process';   // `node --check` only - node is process.execPath, never a batch file (R105)
 import crypto from 'crypto';
 import fs from 'fs';
@@ -55,10 +55,30 @@ import { createRequire } from 'node:module';
 import { existsSync, realpathSync } from 'node:fs';
 import path from 'path';
 import { alwaysOnParts, alwaysOnSurface } from './always-on-surface.mts';
+import * as buildMod from './build-marketplace.mts';
+import { lintConformance, loadClaims } from './conformance.mts';
+import { BRAND } from './install/brand.mts';
+import { COMMONJS_MARKER } from './install/copy.mts';
+import { loadManifest } from './install/manifest.mts';
+import { CORE_DEP_PLUGINS } from './install/plugins-command.mts';
 import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
+import { headingHash, headingOf, pastHeadings } from './install/skill-headings.mts';
 import { lintMcpToolNames, lintServerFreeBodies, lintStaleMcpToolNames } from './lint-mcp-tools.mts';  // checks 54, 59, 67
-import type { LayoutMove } from '../stack/hooks/layout.mts';
+import * as placeMod from './plugin-placement.mts';
+import { leaves } from './plugin-settings-command.mts';
 import { SIGNAL_KINDS } from './scan-evidence-command.mts';
+import { scopedFor } from './scope-agent-preloads.mts';
+import { drift as seatToolsDrift } from './seat-tools.mts';
+import { drift as toolAdaptersDrift } from './tool-adapters.mts';
+import * as fileGuards from '../stack/hooks/file-guards-command.mts';
+// Characters a reader cannot see - the class lives in stack/hooks/hidden-chars.mts, where the commit
+// gate scans a commit's added lines with it too. A BOM at byte 0 of a .ps1 is kept (the default).
+import { hiddenChars } from '../stack/hooks/hidden-chars.mts';
+import { RIDERS } from '../stack/hooks/history-session-command.mts';
+import { blockingStdio, QUALITY_TOPICS } from '../stack/hooks/hook-prelude.mts';
+import { LAYOUT_MOVES, type LayoutMove } from '../stack/hooks/layout.mts';
+import * as rulesSession from '../stack/hooks/rules-session-command.mts';
+import * as shellGuards from '../stack/hooks/shell-guards-command.mts';
 
 const require = createRequire(import.meta.url);
 // --- CRLF normalization, once, at the boundary --------------------------------------------------
@@ -142,7 +162,6 @@ interface RetiredMap { renamedSkills?: Record<string, string>; renamedTopics?: R
 interface Umbrella { name: string; routerText?: string; parts: string[]; topics?: Readonly<Record<string, readonly string[]>> }
 interface JsonString { value: string; at: unknown[]; line: number }
 interface JsonFrame { arr: boolean; key: unknown; index: number }
-interface EnvRow { key?: string; default?: unknown; what?: unknown; seed?: unknown; ask?: unknown; flag?: unknown; written?: unknown; asked_with?: unknown; renamed_from?: unknown }
 interface EnvCatalog { env?: unknown; [key: string]: unknown }
 interface EnvMigrations { migrations?: { id?: string; rename_settings_env?: { from: string; to: string } }[] }
 
@@ -150,7 +169,6 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const SKILLS_DIR = path.join(ROOT, 'stack', 'skills');
 const MANIFEST_JSON = path.join(ROOT, 'meta', 'stack-manifest.json');
 const README = path.join(ROOT, 'README.md');
-const CLAUDE_README = README;   // merged into the root README at the repo flatten
 const STACK_HTML = path.join(ROOT, 'docs', 'alfred-code.html');
 const AGENTS_DIR = path.join(ROOT, 'stack', 'agents');
 const AGENTS_TEMPLATE = path.join(ROOT, 'stack', 'AGENTS.template.md');
@@ -254,16 +272,10 @@ export const NON_SKILL_TOKENS = new Set([
 ]);
 
 const findings: string[] = [];
-const warnings: string[] = [];   // soft (printed, never fail the build)
 
 function flag(message: string): void
 {
     findings.push(message);
-}
-
-function warn(message: string): void
-{
-    warnings.push(message);
 }
 
 // The manifest reader. Until Phase 7b these four shapes (skill map, file list, flat set, hooks list)
@@ -411,11 +423,6 @@ export function lintJudgmentCatalog(catalog: JudgmentCatalog, rosters: Record<st
     return out;
 }
 
-// Lint the shared-rules registry (meta/shared-rules.json): each entry is ONE rule whose text
-// deliberately lives in several stack files (a canonical owner + inline restatements, no prose
-// cross-mentions). Every copy is pinned by a marker phrase from that file's own wording,
-// matched whitespace-normalized so md line wrapping cannot break it. A copy edited or deleted
-// breaks its marker -> the finding lists every other copy, forcing the sync mechanically.
 // 30. A CAPABILITY SENTENCE in the stack's own source needs a live probe or it does not ship.
 // Three artifacts were caught asserting a harness capability nobody had tested: a deny-list claim
 // that the account settings.json `Read(**/config.json)` rule also stops a Bash `cat` (refuted live -
@@ -437,7 +444,6 @@ export function lintCapabilityClaims(files: { path: string; text: string }[]): s
         for (const m of text.matchAll(/[^.\n]{40,400}\./g))
         {
             const sentence = m[0];
-            // a function header or a banner comment names the mechanism, it does not assert about it
             // a banner comment ('# INSTALL + UPDATE: ...') or a function header names the mechanism,
             // it does not assert anything about how the harness behaves
             if (/^\s*(#|\/\/)\s*[A-Z][A-Z +_-]{2,}:/.test(sentence)) continue;
@@ -453,7 +459,64 @@ export function lintCapabilityClaims(files: { path: string; text: string }[]): s
     return out;
 }
 
-// 29. Every DELIBERATE-ONLY skill must be in guard-fresh-session-start.js's ORCHESTRATION list.
+// Check 30's files: the stack's own source under `root` - the rules, the hooks, the installer and the setup plugin - as
+// `<dir>/<path>`, dot entries skipped. Code is `.mts` beside the thin `.js` entries since the TypeScript conversion.
+const CAPABILITY_SWEEP_FILE = /\.(md|js|mts|sh|ps1)$/;
+export function capabilityClaimFiles(root = ROOT): { path: string; text: string }[]
+{
+    const files: { path: string; text: string }[] = [];
+    const walk = (dir: string, rel: string): void =>
+    {
+        for (const e of fs.readdirSync(dir, { withFileTypes: true }))
+        {
+            if (e.name.startsWith('.')) continue;
+            const full = path.join(dir, e.name);
+            const r = `${rel}/${e.name}`;
+            if (e.isDirectory()) walk(full, r);
+            else if (CAPABILITY_SWEEP_FILE.test(e.name)) files.push({ path: r, text: fs.readFileSync(full, 'utf8') });
+        }
+    };
+    for (const d of ['stack/rules', 'stack/hooks', 'scripts/install', 'setup-plugin']) walk(path.join(root, d), d);
+    return files;
+}
+
+// Check 32's sweep under `root`: the first em-dash of each shipped file (stack/, setup-plugin/, meta/) as `<file>:<line>`,
+// and a finding line for every character nobody can see, scripts/ included. A RUN's own output is not shipped text:
+// `setup-plugin/evals/results/` holds the eval report and its aggregate JSON, written by Claude Code with its own
+// punctuation and re-dated on every run (gitignored for the same reason), so it is not swept.
+const VOICE_SWEEP_FILE = /\.(md|js|mts|sh|ps1|json|ya?ml)$/;
+const VOICE_SWEEP_SKIP = new Set(['setup-plugin/evals/results']);
+export function voiceSweep(root = ROOT): { dashed: string[]; hidden: string[] }
+{
+    const dashed: string[] = [];
+    const hidden: string[] = [];
+    const sweep = (dir: string, rel: string): void =>
+    {
+        if (VOICE_SWEEP_SKIP.has(rel)) return;
+        for (const e of fs.readdirSync(dir, { withFileTypes: true }))
+        {
+            if (e.name.startsWith('.')) continue;
+            const full = path.join(dir, e.name);
+            const r = `${rel}/${e.name}`;
+            if (e.isDirectory()) sweep(full, r);
+            else if (VOICE_SWEEP_FILE.test(e.name))
+            {
+                const text = fs.readFileSync(full, 'utf8');
+                // the em-dash is house voice for what SHIPS; scripts/ is swept for hidden characters only
+                if (rel.split('/')[0] !== 'scripts')
+                {
+                    const hit = text.split('\n').findIndex(l => /[\u2014\u2015]/.test(l));
+                    if (hit !== -1) dashed.push(`${r}:${hit + 1}`);
+                }
+                for (const h of hiddenChars(text, e.name)) hidden.push(`hidden character U+${h.hex} at ${r}:${h.line} - write it as an escape`);
+            }
+        }
+    };
+    for (const d of ['stack', 'setup-plugin', 'meta', 'scripts']) sweep(path.join(root, d), d);
+    return { dashed, hidden };
+}
+
+// 29. Every DELIBERATE-ONLY skill must be in guard-fresh-session-start-command.mts's ORCHESTRATION list.
 // `disable-model-invocation: true` is the skill saying it only ever starts because a person asked
 // for it - which is exactly the run that must not start on another finished run's carried history.
 // The list was hand-maintained and drifted: four such runs were missing from the live regex, so the
@@ -461,13 +524,13 @@ export function lintCapabilityClaims(files: { path: string; text: string }[]): s
 export function lintOrchestrationRoster(deliberateSkills: string[], hookSrc: string): string[]
 {
     const m = /^const ORCHESTRATION = (\/.*\/);$/m.exec(hookSrc);
-    if (!m) return ['guard-fresh-session-start.js: no `const ORCHESTRATION = /.../;` line to check the roster against'];
+    if (!m) return ['guard-fresh-session-start-command.mts: no `const ORCHESTRATION = /.../;` line to check the roster against'];
     let re: RegExp;
     try { re = new RegExp((m[1] ?? '').slice(1, (m[1] ?? '').lastIndexOf('/'))); }
-    catch (err) { return [`guard-fresh-session-start.js: ORCHESTRATION is not a usable regex (${errorMessage(err)})`]; }
+    catch (err) { return [`guard-fresh-session-start-command.mts: ORCHESTRATION is not a usable regex (${errorMessage(err)})`]; }
     return deliberateSkills
         .filter((name) => !re.test(name))
-        .map((name) => `${name} declares disable-model-invocation but is absent from guard-fresh-session-start.js's ORCHESTRATION list - the fresh-session offer will never fire for it`);
+        .map((name) => `${name} declares disable-model-invocation but is absent from guard-fresh-session-start-command.mts's ORCHESTRATION list - the fresh-session offer will never fire for it`);
 }
 
 // 28. The plugin-settings catalog (meta/plugin-settings.json) - the same silent-miss class as
@@ -504,7 +567,6 @@ export function lintPluginSettings(catalog: PluginSettingsCatalog, pluginRoster:
             // covers it; a misspelt platform would silently never apply, a new key would carry no why.
             if (t.on_platform === undefined) continue;
             if (!t.on_platform || typeof t.on_platform !== 'object' || Array.isArray(t.on_platform)) { out.push(`plugin-settings.json '${name}' target '${t.file}' on_platform must be an object of platform -> settings`); continue; }
-            const { leaves } = require('./plugin-settings-command.mts') as typeof import('./plugin-settings-command.mts');
             const own = new Set(leaves(t.settings).map(([k]) => k));
             for (const [platform, over] of Object.entries(t.on_platform))
             {
@@ -520,6 +582,11 @@ export function lintPluginSettings(catalog: PluginSettingsCatalog, pluginRoster:
 // The values Node's process.platform takes (nodejs.org/api/process.html#processplatform).
 const NODE_PLATFORMS = ['aix', 'darwin', 'freebsd', 'linux', 'openbsd', 'sunos', 'win32', 'android'];
 
+// Lint the shared-rules registry (meta/shared-rules.json): each entry is ONE rule whose text
+// deliberately lives in several stack files (a canonical owner + inline restatements, no prose
+// cross-mentions). Every copy is pinned by a marker phrase from that file's own wording,
+// matched whitespace-normalized so md line wrapping cannot break it. A copy edited or deleted
+// breaks its marker -> the finding lists every other copy, forcing the sync mechanically.
 // Pure, like lintEvidenceCatalog: readFile is injected for testability.
 export function lintSharedRules(registry: SharedRules, readFile: (file: string) => string): string[]
 {
@@ -678,17 +745,6 @@ export function absentAgentsFor(closures: Record<string, Closure>, kind: Closure
     return absentFor(closures, kind, name, agentNames, 'agents');
 }
 
-// 27. No artifact may put a skill into a project's install by NAMING it. The `suggests:`
-// frontmatter did exactly that: the guided walk offered `dotnet-aspire` on a devops project with
-// no Aspire in it, `dotnet-authentication` on a browser extension, `angular-security` on a
-// WinForms install. The mechanism is removed - a need is proven, never suggested. What a project
-// actually uses comes from meta/evidence.json matched against ITS OWN manifests; what a stack
-// always needs is a meta/recommendations.json seed. What a seat loads at RUNTIME stays a body
-// matter, by description (checks 25 and 26), and reaches no install decision.
-// Characters a reader cannot see - the class lives in stack/hooks/hidden-chars.mts, where the commit
-// gate scans a commit's added lines with it too. A BOM at byte 0 of a .ps1 is kept (the default).
-const { hiddenChars } = require(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'hidden-chars.mts')) as typeof import('../stack/hooks/hidden-chars.mts');
-
 // 55. Our own workflows are checked the way a PR reviewer would not bother to: an event field
 // spliced into a `run` script is shell the PR author writes (a title of `"; curl ... | sh #` runs);
 // a third-party action on a tag runs whatever that tag points at tomorrow; `pull_request_target`
@@ -742,6 +798,13 @@ function workflowFiles(): { file: string; text: string }[]
     return names.map((n) => ({ file: `.github/workflows/${n}`, text: fs.readFileSync(path.join(dir, n), 'utf8') }));
 }
 
+// 27. No artifact may put a skill into a project's install by NAMING it. The `suggests:`
+// frontmatter did exactly that: the guided walk offered `dotnet-aspire` on a devops project with
+// no Aspire in it, `dotnet-authentication` on a browser extension, `angular-security` on a
+// WinForms install. The mechanism is removed - a need is proven, never suggested. What a project
+// actually uses comes from meta/evidence.json matched against ITS OWN manifests; what a stack
+// always needs is a meta/recommendations.json seed. What a seat loads at RUNTIME stays a body
+// matter, by description (checks 25 and 26), and reaches no install decision.
 export function lintSuggestionEdges(label: string, text?: string): string[]
 {
     const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text || '');
@@ -1093,17 +1156,6 @@ export function lintPluginCites(file: string, text: string, pluginNames?: Set<st
     return findings;
 }
 
-// Extract the stack HTML's view of the inventory: house skill names,
-// third-party repo skill names, plugin names (from plugin-URL skill rows and
-// "/plugin install X@" install cells), and MCP server names.
-// An agent body claiming a skill is preloaded must have that skill in the
-// frontmatter skills: block. The measured regression: a body claimed four
-// preloads, the frontmatter carried one, and 56 of 58 production dispatches
-// built without conventions loaded. Two claim shapes are checked; 'Load X on
-// demand' text AFTER the claim keyword on the same line is deliberately not
-// scanned - it is the opposite of a preload claim:
-//   A. '`x`, `y` are preloaded ...' - the skills named BEFORE the keyword
-//   B. 'the preloaded `x` skill/hub/recipe' - the skill right after it
 // A skill body may point at a SIBLING skill's reference file as a locating pointer ('`csharp` (its
 // `references/concurrency.md`)'). Nothing loads it, so a sibling rename dangles the pointer silently
 // - the reader is sent to a file that no longer exists and nothing in the repo notices. Every
@@ -1148,6 +1200,14 @@ export function lintReferencePointers(skillsDir: string, skillDirs: string[], fs
     return findings;
 }
 
+// An agent body claiming a skill is preloaded must have that skill in the
+// frontmatter skills: block. The measured regression: a body claimed four
+// preloads, the frontmatter carried one, and 56 of 58 production dispatches
+// built without conventions loaded. Two claim shapes are checked; 'Load X on
+// demand' text AFTER the claim keyword on the same line is deliberately not
+// scanned - it is the opposite of a preload claim:
+//   A. '`x`, `y` are preloaded ...' - the skills named BEFORE the keyword
+//   B. 'the preloaded `x` skill/hub/recipe' - the skill right after it
 export function lintPreloadClaims(agentFile: string, text: string, skillDirs: Set<string>): string[]
 {
     const findings: string[] = [];
@@ -1204,7 +1264,7 @@ export function lintPreloadClaims(agentFile: string, text: string, skillDirs: Se
 // fails loudly - so a rename upstream or a typo here rots with no signal (the 2026-09-12 agents
 // audit left `LSP` as an open verification item for exactly this reason: nothing in the repo could
 // answer it). Verified against the Claude Code tools reference,
-// https://code.claude.com/docs/en/tools-reference (fetched 2026-09-12): 'The tool names are the
+// https://code.claude.com/docs/en/tools-reference (fetched 2026-12-07): 'The tool names are the
 // exact strings you use in permission rules'. `LSP` is in that table and is real. MCP grants are the
 // documented `mcp__<server>`, `mcp__<server>__<tool>` and `mcp__<server>__*` shapes
 // (https://code.claude.com/docs/en/sub-agents). Legacy spellings the reference no longer lists
@@ -1212,9 +1272,10 @@ export function lintPreloadClaims(agentFile: string, text: string, skillDirs: Se
 export const TOOL_NAMES = new Set([
     'Agent', 'Artifact', 'AskUserQuestion', 'Bash', 'CronCreate', 'CronDelete', 'CronList', 'Edit',
     'EndConversation', 'EnterPlanMode', 'EnterWorktree', 'ExitPlanMode', 'ExitWorktree', 'Glob',
-    'Grep', 'ListAgents', 'ListMcpResourcesTool', 'LSP', 'Monitor', 'NotebookEdit', 'PowerShell',
-    'PushNotification', 'Read', 'ReadMcpResourceTool', 'RemoteTrigger', 'ReportFindings',
-    'ScheduleWakeup', 'SendFeedback', 'SendMessage', 'SendUserFile', 'ShareOnboardingGuide', 'Skill',
+    'Grep', 'ListAgents', 'ListMcpResourcesTool', 'ListPlugins', 'ListSkills', 'LSP', 'Monitor', 'NotebookEdit',
+    'PowerShell', 'PushNotification', 'Read', 'ReadMcpResourceTool', 'RemoteTrigger', 'REPL', 'ReportFindings',
+    'ScheduleWakeup', 'SearchPlugins', 'SearchSkills', 'SendFeedback', 'SendMessage', 'SendUserFile',
+    'ShareOnboardingGuide', 'Skill', 'SubagentHandback', 'SuggestPluginInstall', 'SuggestSkills',
     'TaskCreate', 'TaskGet', 'TaskList', 'TaskOutput', 'TaskStop', 'TaskUpdate', 'TodoWrite',
     'ToolSearch', 'WaitForMcpServers', 'WebFetch', 'WebSearch', 'Workflow', 'Write',
 ]);
@@ -1239,7 +1300,6 @@ export function lintAgentTools(label: string, text?: string): string[]
 // in two installs were never updated).
 export function lintSkillHeadings(root = ROOT)
 {
-    const { headingOf, headingHash, pastHeadings } = require('./install/skill-headings.mts') as typeof import('./install/skill-headings.mts');
     const past = pastHeadings(root);
     if (!past.size) return ['meta/skill-headings.json is missing or unreadable - run `npm run skill-headings` (check 64)'];
     const skillsDir = path.join(root, 'stack', 'skills');
@@ -1261,7 +1321,6 @@ export function lintSkillHeadings(root = ROOT)
 // first require. The marker rides the copy, the hash and uninstall like any other file of the skill.
 export function checkSkillScriptMarkers(root = ROOT)
 {
-    const { COMMONJS_MARKER } = require('./install/copy.mts') as typeof import('./install/copy.mts');
     const skillsDir = path.join(root, 'stack', 'skills');
     const out: string[] = [];
     let names: string[] = [];
@@ -1500,7 +1559,7 @@ export function lintSetupAskPresence(files: AskFile[]): string[]
 // stays in the label; an option with no why ends at its closing quote.
 const askLabel = (line: string): string => { const m = line.match(/^- '(.*)' - /) || line.match(/^- '(.*)'\s*$/); return m ? (m[1] ?? '') : ''; };
 // An option that tells the user to TYPE INTO OTHER returns only its label, so the text never arrives - the stop contract
-// denies such an ask on its first send (guard-stop-contract.js OTHER_RE). The templates taught exactly that ('say what
+// denies such an ask on its first send (guard-stop-contract-command.mts OTHER_RE). The templates taught exactly that ('say what
 // changes in Other', 14 lines in 10 skills) and every flow run paid one denied round trip (audit 2026-10-20 C01). The
 // regex is READ from the hook's own line, never copied, so the two cannot drift; null when the line is gone.
 const STOP_HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract-command.mts');
@@ -1537,7 +1596,7 @@ export function lintAskTemplates(files: AskFile[], otherRe: RegExp | null = hook
             {
                 const label = askLabel(l);
                 const why = l.slice(`- '${label}'`.length).replace(/^\s*-\s*/, '');
-                if (otherRe?.test(`${label} ${why}`)) findings.push(`${where}: the option '${label}' tells the user to type into Other - a picked option returns only its label, so the stop contract denies the ask (guard-stop-contract.js OTHER_RE); make it a label-only pick and ask for the detail in plain text after it`);
+                if (otherRe?.test(`${label} ${why}`)) findings.push(`${where}: the option '${label}' tells the user to type into Other - a picked option returns only its label, so the stop contract denies the ask (guard-stop-contract-command.mts OTHER_RE); make it a label-only pick and ask for the detail in plain text after it`);
             }
         }
     }
@@ -1611,15 +1670,16 @@ export function lintInvocationFlags(skills: { manual: Set<string>; modelOnly: Se
     return out;
 }
 
+// Extract the stack HTML's view of the inventory: house skill names,
+// third-party repo skill names, plugin names (from plugin-URL skill rows and
+// "/plugin install X@" install cells), and MCP server names.
 function parseStackHtml(): HtmlRows
 {
     const html = fs.readFileSync(STACK_HTML, 'utf8');
-    const house = new Set([...((html.split('const house = {')[1] ?? '').split('};')[0] ?? '')
-        .matchAll(/\["([a-z0-9-]+)","/g)].map(m => m[1] ?? ''));
-    const houseManual = new Set([...((html.split('const house = {')[1] ?? '').split('};')[0] ?? '')
-        .matchAll(/\["([a-z0-9-]+)",[^\n]*"manual"\]/g)].map(m => m[1] ?? ''));
-    const houseModelOnly = new Set([...((html.split('const house = {')[1] ?? '').split('};')[0] ?? '')
-        .matchAll(/\["([a-z0-9-]+)",[^\n]*"model-only"\]/g)].map(m => m[1] ?? ''));
+    const houseBlock = ((html.split('const house = {')[1] ?? '').split('};')[0] ?? '');
+    const house = new Set([...houseBlock.matchAll(/\["([a-z0-9-]+)","/g)].map(m => m[1] ?? ''));
+    const houseManual = new Set([...houseBlock.matchAll(/\["([a-z0-9-]+)",[^\n]*"manual"\]/g)].map(m => m[1] ?? ''));
+    const houseModelOnly = new Set([...houseBlock.matchAll(/\["([a-z0-9-]+)",[^\n]*"model-only"\]/g)].map(m => m[1] ?? ''));
 
     const repoBlock = ((html.split('const repository = [')[1] ?? '').split('\n];')[0] ?? '');
     const repoSkills = new Set<string>();
@@ -1695,7 +1755,7 @@ function main(): void
     const raw = readStackManifest();
     const primary = manifestSkillMap(raw.skills);   // canonical SKILLS view
     // The manifest's SKILLS rows name this repo's own skills by its GitHub slug.
-    const HOUSE_REPO = (require('./install/brand.mts') as typeof import('./install/brand.mts')).BRAND.slug;
+    const HOUSE_REPO = BRAND.slug;
 
     // 1. Every skill dir has a SKILL.md whose YAML frontmatter loads cleanly,
     //    names the skill after its directory, and carries a non-empty description.
@@ -2059,7 +2119,7 @@ function main(): void
     ];
     for (const [rowLabel, expected] of headlineCounts)
     {
-        const got = readmeCount(CLAUDE_README, 'README.md', rowLabel);
+        const got = readmeCount(README, 'README.md', rowLabel);
         if (got !== null && got !== expected)
         {
             flag(`README.md: headline ${rowLabel} count is ${got} but the installer holds ${expected}`);
@@ -2381,20 +2441,7 @@ function main(): void
         // 30. Capability sentences in the stack's own source carry their probe.
         try
         {
-            const capFiles: { path: string; text: string }[] = [];
-            const walk = (dir: string, rel: string): void =>
-            {
-                for (const e of fs.readdirSync(dir, { withFileTypes: true }))
-                {
-                    if (e.name.startsWith('.')) continue;
-                    const full = path.join(dir, e.name);
-                    const r = `${rel}/${e.name}`;
-                    if (e.isDirectory()) walk(full, r);
-                    else if (/\.(md|js|sh|ps1)$/.test(e.name)) capFiles.push({ path: r, text: fs.readFileSync(full, 'utf8') });
-                }
-            };
-            for (const d of ['stack/rules', 'stack/hooks', 'scripts/install', 'setup-plugin']) walk(path.join(ROOT, d), d);
-            for (const finding of lintCapabilityClaims(capFiles)) flag(finding);
+            for (const finding of lintCapabilityClaims(capabilityClaimFiles())) flag(finding);
         }
         catch (err)
         {
@@ -2405,39 +2452,10 @@ function main(): void
         //     only voice source on a fresh install (the alfred-interaction rule is not there yet),
         //     so a dash that reaches a project teaches the wrong one - measured, a first-run
         //     narration line opened with an em-dash on exactly that surface.
+        //     The same walk flags characters nobody can see (hiddenChars), over scripts/ too (voiceSweep).
         try
         {
-            const dashed: string[] = [];
-            // ... and the same walk flags characters nobody can see (hiddenChars above), over scripts/ too.
-            const hidden: string[] = [];
-            // A RUN's own output is not shipped text: `setup-plugin/evals/results/` holds the eval
-            // report and its aggregate JSON, written by Claude Code with its own punctuation and
-            // re-dated on every run (gitignored for the same reason). Sweeping it made the house
-            // voice check fail on a file the house did not write.
-            const GENERATED = new Set(['setup-plugin/evals/results']);
-            const sweep = (dir: string, rel: string): void =>
-            {
-                if (GENERATED.has(rel)) return;
-                for (const e of fs.readdirSync(dir, { withFileTypes: true }))
-                {
-                    if (e.name.startsWith('.')) continue;
-                    const full = path.join(dir, e.name);
-                    const r = `${rel}/${e.name}`;
-                    if (e.isDirectory()) sweep(full, r);
-                    else if (/\.(md|js|sh|ps1|json|ya?ml)$/.test(e.name))
-                    {
-                        const text = fs.readFileSync(full, 'utf8');
-                        // the em-dash is house voice for what SHIPS; scripts/ is swept for hidden characters only
-                        if (rel.split('/')[0] !== 'scripts')
-                        {
-                            const hit = text.split('\n').findIndex(l => /[\u2014\u2015]/.test(l));
-                            if (hit !== -1) dashed.push(`${r}:${hit + 1}`);
-                        }
-                        for (const h of hiddenChars(text, e.name)) hidden.push(`hidden character U+${h.hex} at ${r}:${h.line} - write it as an escape`);
-                    }
-                }
-            };
-            for (const d of ['stack', 'setup-plugin', 'meta', 'scripts']) sweep(path.join(ROOT, d), d);
+            const { dashed, hidden } = voiceSweep();
             for (const site of dashed) flag(`house voice: an em-dash in shipped text at ${site} - single dashes only`);
             for (const line of hidden) flag(line);
         }
@@ -2679,16 +2697,6 @@ function main(): void
         flag(`optional-cite check could not run: ${errorMessage(err)}`);
     }
 
-    if (warnings.length > 0)
-    {
-        for (const warning of warnings)
-        {
-            console.error(`WARN: ${warning}`);
-        }
-
-        console.error('');
-    }
-
     // 34. Every `references/<file>.md` a skill names resolves - own folder, the sibling named beside
     //     it, or some skill folder for a capability-described owner. A sibling rename used to dangle
     //     these locating pointers silently (surface-4 audit: 69 cross-skill pointers, none checked).
@@ -2743,24 +2751,23 @@ function main(): void
         flag(`the always-on surface measurement could not run: ${errorMessage(err)}`);
     }
 
-    // 73. The rule loader (rules-session.js) carries what ships: the shipped pathless rules fit three of its five parts,
+    // 73. The rule loader (rules-session-command.mts) carries what ships: the shipped pathless rules fit three of its five parts,
     //     every shipped glob compiles, and its locked list is recommendations.json's `always.rules`.
     try
     {
-        const loader = require('../stack/hooks/rules-session-command.mts') as typeof import('../stack/hooks/rules-session-command.mts');
         const files = fs.readdirSync(CLAUDE_RULES_DIR).filter((f) => f.endsWith('.md')).sort();
         const texts = files.map((f): [string, string] => [f, fs.readFileSync(path.join(CLAUDE_RULES_DIR, f), 'utf8')]);
-        const always = texts.filter(([, t]) => !loader.pathsOf(t).length)
-            .map(([f, t]) => ({ name: f.replace(/\.md$/, ''), rel: `.alfred/stack/rules/${f}`, text: loader.render(t) }));
+        const always = texts.filter(([, t]) => !rulesSession.pathsOf(t).length)
+            .map(([f, t]) => ({ name: f.replace(/\.md$/, ''), rel: `.alfred/stack/rules/${f}`, text: rulesSession.render(t) }));
         // Packed with the canary's natives line, as an install's part 1 carries it (2026-11-22: lint read 3 parts, an install 4).
-        const n = loader.parts(always, { natives: ['alfred-rules'] }).parts.length;
+        const n = rulesSession.parts(always, { natives: ['alfred-rules'] }).parts.length;
         if (n > 3) flag(`the shipped pathless rules take ${n} rule-loader parts, over 3 of its 5 - trim a rule (check 73)`);
         for (const [f, t] of texts)
-            for (const g of loader.pathsOf(t))
-                if (!loader.pathGlob(g)) flag(`${f}: glob '${g}' uses ? [ { or !, which the rule loader cannot match (check 73)`);
+            for (const g of rulesSession.pathsOf(t))
+                if (!rulesSession.pathGlob(g)) flag(`${f}: glob '${g}' uses ? [ { or !, which the rule loader cannot match (check 73)`);
         const locked = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'recommendations.json'), 'utf8')).always.rules;
-        if ([...locked].sort().join() !== [...loader.LOCKED_RULES].sort().join())
-            flag(`rules-session.js LOCKED_RULES (${loader.LOCKED_RULES.join(', ')}) differs from recommendations.json always.rules (check 73)`);
+        if ([...locked].sort().join() !== [...rulesSession.LOCKED_RULES].sort().join())
+            flag(`rules-session-command.mts LOCKED_RULES (${rulesSession.LOCKED_RULES.join(', ')}) differs from recommendations.json always.rules (check 73)`);
     }
     catch (err)
     {
@@ -2794,20 +2801,20 @@ function main(): void
     // 63. Every seat's tools: / disallowedTools: lines are what meta/seat-tools.json generates (scripts/seat-tools.mts):
     // a server granted whole, the tools the seat must not hold removed - so a hand edit, a new seat with no row, or a
     // pin that adds a tool (which reaches no seat until the json names it) is a finding until --write runs.
-    let seatDrift;
-    try { seatDrift = (require('./seat-tools.mts') as typeof import('./seat-tools.mts')).drift(); }
+    let seatDrift: string[];
+    try { seatDrift = seatToolsDrift(); }
     catch (err) { seatDrift = [`meta/seat-tools.json or meta/mcp-tools.json could not be read (${errorMessage(err)}), so no seat's tool lines were checked`]; }
     for (const finding of seatDrift) flag(finding);
     // 66. The adapter table the capture skill and the hooks read is what meta/tool-adapters.json builds
     // (scripts/tool-adapters.mts): a stale copy, or a job or edit tool its pinned server does not have, is a finding.
-    let adapterDrift;
-    try { adapterDrift = (require('./tool-adapters.mts') as typeof import('./tool-adapters.mts')).drift(); }
+    let adapterDrift: string[];
+    try { adapterDrift = toolAdaptersDrift(); }
     catch (err) { adapterDrift = [`meta/tool-adapters.json or meta/mcp-tools.json could not be read (${errorMessage(err)}), so the adapter table was not checked`]; }
     for (const finding of adapterDrift) flag(finding);
     // 68. Every claim of meta/conformance.json cites the line that states its behaviour (scripts/conformance.mts): a marker
     // that left its file sends the claim to review with the change that moved it.
-    let conformanceDrift;
-    try { const cf = require('./conformance.mts') as typeof import('./conformance.mts'); conformanceDrift = cf.lintConformance(cf.loadClaims()); }
+    let conformanceDrift: string[];
+    try { conformanceDrift = lintConformance(loadClaims()); }
     catch (err) { conformanceDrift = [`meta/conformance.json could not be read (${errorMessage(err)}), so no claim's marker was checked (check 68)`]; }
     for (const finding of conformanceDrift) flag(finding);
     // 69. Each skill's scripts/ folder carries the CommonJS marker.
@@ -2832,8 +2839,7 @@ function main(): void
     for (const finding of lintRetiredQuality(repoTextFiles())) flag(finding);
     // 70b. Each umbrella's parts have one home.
     {
-        const { renamed } = (require('./install/manifest.mts') as typeof import('./install/manifest.mts')).loadManifest(ROOT);
-        const { QUALITY_TOPICS } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+        const { renamed } = loadManifest(ROOT);
         const umbrellas = Object.entries(renamed.parts).map(([name, parts]) =>
         {
             let routerText = '';
@@ -2877,18 +2883,6 @@ function main(): void
 export function lintPluginPlacement(placeIn?: Placement): string[]
 {
     const out: string[] = [];
-    let placeMod;
-    let buildMod;
-    try
-    {
-        placeMod = (require('./plugin-placement.mts') as typeof import('./plugin-placement.mts'));
-        buildMod = (require('./build-marketplace.mts') as typeof import('./build-marketplace.mts'));
-    }
-    catch (err)
-    {
-        return [`the plugin placement modules could not be loaded: ${errorMessage(err)}`];
-    }
-
     let place = placeIn;
     if (!place)
     {
@@ -2970,7 +2964,7 @@ function isTracked(base: string, rel: string): boolean
 
 // 51. The core declares no dependencies (a missing one disables it at load), so the installer puts
 // its cross-marketplace companion beside it on every run - the seed from CORE_DEP_PLUGINS in
-// install/plugins.js. Until Phase 7b this also had to agree with each twin's own copy of that list;
+// install/plugins-command.mts. Until Phase 7b this also had to agree with each twin's own copy of that list;
 // the twins are gone, so the remaining agreement is with the manifest: a core dependency is a plugin
 // row PARKED (`active: false`) rather than picked - the seed's list and the manifest's parked rows
 // have to name the same plugins, or a companion the seed installs is invisible to the catalog (a
@@ -2985,7 +2979,7 @@ export function lintCoreDependencies(manifestFile?: string, seedList?: string[])
     if (!Array.isArray(rows) || !rows.length) return ['meta/stack-manifest.json has no plugins[] - the core would silently lose its cross-marketplace companion.'];
 
     // Empty since 2.2.0: claude-hud became an optional pick (the user's ruling of 2026-10-06), so both lists are empty.
-    const want = (seedList || (require('./install/plugins-command.mts') as typeof import('./install/plugins-command.mts')).CORE_DEP_PLUGINS).map((n) => n.split('@')[0]).sort();
+    const want = (seedList || CORE_DEP_PLUGINS).map((n) => n.split('@')[0]).sort();
 
     const parked = rows.filter((r) => r.active === false).map((r) => r.id.split('@')[0]).sort();
     if (want.join(',') !== parked.join(','))
@@ -3027,7 +3021,7 @@ export function lintNoPluginBin(root?: string): string[]
 // 53. The stack ships NO MCP server (2026-10-24, the user's ruling - the record of what it shipped is
 // stack/mcp/shipped-mcps.json): the plugin manifest declares no `mcpServers`, and the manifest's `mcps` list is
 // empty, every name it held in `retired.mcps`, so an update prunes what an older release installed.
-export function lintMcpEntries(): string[]
+function lintMcpEntries(): string[]
 {
     const out: string[] = [];
     let core;
@@ -3156,7 +3150,7 @@ export function stackTextFiles(root = ROOT): TextFile[]
         {
             const full = path.join(dir, e.name);
             if (e.isDirectory()) walk(full);
-            else if (/\.(md|mdc|js|json|sh|ps1|ya?ml|txt)$/.test(e.name))
+            else if (/\.(md|mdc|js|mts|json|sh|ps1|ya?ml|txt)$/.test(e.name))
                 files.push({ file: path.relative(root, full).split(path.sep).join('/'), text: fs.readFileSync(full, 'utf8') });
         }
     };
@@ -3189,7 +3183,7 @@ export function lintLegacyNames(files: TextFile[]): string[]
 const OLD_LOCATION_EXEMPT = /^stack\/hooks\/layout\.mts$|^scripts\/install\/docs\.mts$|\.test\.(js|mts)$|^setup-plugin\/references\/update-history\.md$|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/fixtures\//;
 const OLD_LOCATIONS = (() =>
 {
-    const moves = (require(path.join(ROOT, 'stack', 'hooks', 'layout.mts')) as typeof import('../stack/hooks/layout.mts')).LAYOUT_MOVES.filter((m) => !m.removeIfEmpty);
+    const moves = LAYOUT_MOVES.filter((m) => !m.removeIfEmpty);
     const home = (m: Readonly<LayoutMove>): string => (m.base === 'data' ? '<data root>' : '<docs-path>');
     // a `rename` row lists what it renames, the folder taking a trailing slash (capture-quality, 2026-10-29)
     const renames = (m: Readonly<LayoutMove>): string => (m.rename ? ` (${Object.entries(m.rename).map(([a, b]) => (/\./.test(a) ? `${a} -> ${b}` : `${a}/ -> ${b}/`)).join(', ')})` : '');
@@ -3232,7 +3226,8 @@ export const REALPATH_PINS = {
     'scripts/audit-2026-10-30-fixpass-gaps.test.mts': 2,
     'scripts/audit-2026-10-30-fixpass-receipts.test.mts': 2,
     'scripts/audit-2026-10-30-fixpass-shell.test.mts': 2,
-    'scripts/audit-2026-11-03-guard-asks.test.mts': 10,
+    'scripts/audit-2026-11-03-guard-asks-openers.test.mts': 3,
+    'scripts/audit-2026-11-03-guard-asks-review.test.mts': 4,
     'scripts/code-quality.test.mts': 1,
     'scripts/docs-engine.test.mts': 2,
     'scripts/docs-versioning-rule.test.mts': 1,
@@ -3350,14 +3345,13 @@ const RETIRED_QUALITY_PATHS: [RegExp, string][] = [
 ];
 function retiredQualityTokens({ renamedSkills, renamedTopics, umbrellaParts }: RetiredMap): [RegExp, string, string?][]
 {
-    const esc = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const umbrellas = new Set(Object.keys(umbrellaParts || {}));
     const skills = Object.entries(renamedSkills || {})
         .filter(([, to]) => umbrellas.has(to) || to === 'loop-test-coverage-quality')
         .map(([old, to]): [RegExp, string] =>
         {
             const topic = (renamedTopics || {})[old];
-            return [new RegExp(`(?<![\\w-])${esc(old)}(?![\\w-])`, 'g'),
+            return [new RegExp(`(?<![\\w-])${escapeRe(old)}(?![\\w-])`, 'g'),
                 `\`${to}${umbrellas.has(to) && topic ? ` ${topic}` : ''}\``];
         });
     return [...skills, ...RETIRED_QUALITY_PATHS, ...RETIRED_AWARENESS_FILES];
@@ -3418,7 +3412,7 @@ function jsonStrings(text: string): JsonString[] | null
 }
 export function lintRetiredQuality(files: TextFile[], map?: RetiredMap): string[]
 {
-    if (!map) { const { renamed } = (require('./install/manifest.mts') as typeof import('./install/manifest.mts')).loadManifest(ROOT); map = { renamedSkills: renamed.skills, renamedTopics: renamed.topics, umbrellaParts: renamed.parts }; }
+    if (!map) { const { renamed } = loadManifest(ROOT); map = { renamedSkills: renamed.skills, renamedTopics: renamed.topics, umbrellaParts: renamed.parts }; }
     const tokens = retiredQualityTokens(map);
     const out: string[] = [];
     const hits = (file: string, line: number, text: string): void =>
@@ -3527,13 +3521,9 @@ export function repoTextFiles(root = ROOT): TextFile[]
 export function lintHooksEntry(liveIn?: Record<string, unknown>): string[]
 {
     const out: string[] = [];
-    let build;
-    try { build = (require('./build-marketplace.mts') as typeof import('./build-marketplace.mts')); }
-    catch (err) { return [`the marketplace generator could not be loaded: ${errorMessage(err)}`]; }
-
     let wanted;
     let stack;
-    try { wanted = build.coreEntry(); stack = build.hooksBlock(build.parseHookWirings()); }
+    try { wanted = buildMod.coreEntry(); stack = buildMod.hooksBlock(buildMod.parseHookWirings()); }
     catch (err) { return [`the core's hooks could not be generated: ${errorMessage(err)}`]; }
 
     let live = liveIn;
@@ -3549,7 +3539,7 @@ export function lintHooksEntry(liveIn?: Record<string, unknown>): string[]
 
     // Every wired hook file exists, and every hook file that exists is either wired or an engine.
     const ENGINES = new Set(['docs.js', 'docs-command.mts', 'history.js', 'layout.mts', 'handoff.js', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'hook-prelude.mts', 'fresh-session.mts', 'shell-writes.mts', 'hidden-chars.mts', 'forge.mts', 'agent-cap.mts', 'agent-models.mts', 'session-status.mts', 'workspace-file.mts', 'plan-status.js', 'history-command.mts',
-        'mode-settings.mts', 'json-file.mts', 'reply-budget.mts', 'rules-summary.mts', 'cross-read.mts', 'asked-calls.mts', 'discard-consent.mts', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts', 'plan-status-command.mts', 'file-guards-command.mts', 'forge-session-command.mts', 'handoff-command.mts', 'history-session-command.mts', 'communication-reminder-command.mts', 'guard-unapproved-dispatch-command.mts', 'shell-guards-command.mts', 'rules-session-command.mts', 'guard-data-class-command.mts', 'guard-protected-force-push-command.mts', 'guard-catastrophic-rm-command.mts', 'guard-config-protection-command.mts', 'guard-cross-project-write-command.mts', 'guard-read-whole-file-command.mts', 'guard-fresh-session-start-command.mts', 'guard-secret-value-command.mts', 'preferences-session-command.mts', 'guard-stop-contract-command.mts', 'guard-ungated-commit-command.mts', 'docs-session-command.mts']);
+        'mode-settings.mts', 'json-file.mts', 'reply-budget.mts', 'rules-summary.mts', 'rules-session-read.mts', 'cross-read.mts', 'asked-calls.mts', 'discard-consent.mts', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts', 'plan-status-command.mts', 'file-guards-command.mts', 'forge-session-command.mts', 'handoff-command.mts', 'history-session-command.mts', 'communication-reminder-command.mts', 'guard-unapproved-dispatch-command.mts', 'shell-guards-command.mts', 'rules-session-command.mts', 'guard-data-class-command.mts', 'guard-protected-force-push-command.mts', 'guard-catastrophic-rm-command.mts', 'guard-config-protection-command.mts', 'guard-cross-project-write-command.mts', 'guard-read-whole-file-command.mts', 'guard-fresh-session-start-command.mts', 'guard-secret-value-command.mts', 'preferences-session-command.mts', 'guard-stop-contract-command.mts', 'guard-ungated-commit-command.mts', 'docs-session-command.mts']);
     const wired = new Set<string>();
     for (const [event, blocks] of Object.entries(stack))
         for (const block of blocks)
@@ -3570,15 +3560,13 @@ export function lintHooksEntry(liveIn?: Record<string, unknown>): string[]
                     out.push(`the core wires ${file}, which is not in stack/hooks/.`);
             }
     // The shell- and file-guard dispatchers run their guards in-process: a guard one lists is wired through it.
-    const dispatcher = require(path.join(ROOT, 'stack/hooks/shell-guards-command.mts')) as typeof import('../stack/hooks/shell-guards-command.mts');
-    const fileDispatcher = require(path.join(ROOT, 'stack/hooks/file-guards.js')) as typeof import('../stack/hooks/file-guards.js');
-    if (wired.has(`${dispatcher.SELF}.js`))
-        for (const guard of dispatcher.GUARDS) wired.add(`${guard}.js`);
-    if (wired.has(`${fileDispatcher.SELF}.js`))
-        for (const guard of fileDispatcher.NAMES) wired.add(`${guard}.js`);
+    if (wired.has(`${shellGuards.SELF}.js`))
+        for (const guard of shellGuards.GUARDS) wired.add(`${guard}.js`);
+    if (wired.has(`${fileGuards.SELF}.js`))
+        for (const guard of fileGuards.NAMES) wired.add(`${guard}.js`);
     // So does history-session's Stop process, for the hooks that ride it (the turn build check, 2026-10-16).
     if (wired.has('history-session.js'))
-        for (const rider of (require(path.join(ROOT, 'stack/hooks/history-session.js')) as typeof import('../stack/hooks/history-session.js')).RIDERS) wired.add(`${rider}.js`);
+        for (const rider of RIDERS) wired.add(`${rider}.js`);
     for (const file of fs.readdirSync(path.join(ROOT, 'stack/hooks')))
     {
         if (!/\.(js|mts)$/.test(file) || ENGINES.has(file) || wired.has(file)) continue;
@@ -3591,7 +3579,7 @@ export function lintHooksEntry(liveIn?: Record<string, unknown>): string[]
         const text = ((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(ROOT, 'stack/hooks', file));
         if (!text.includes('STACK HOOK GATES'))
             out.push(`stack/hooks/${file} carries no stand-down gate - a plugin copy would fire beside a still-wired project copy.`);
-        else if (file === `${dispatcher.SELF}.js` || file === `${fileDispatcher.SELF}.js`)
+        else if (file === `${shellGuards.SELF}.js` || file === `${fileGuards.SELF}.js`)
         {
             // Its guards gate themselves; its own gate is the copied-twin stand-down alone.
             const self = file.replace(/\.js$/, '');
@@ -3608,10 +3596,10 @@ export function lintHooksEntry(liveIn?: Record<string, unknown>): string[]
 // 50. A preload's spelling is computed from the placement (2.1.0: every house skill is a project copy,
 // so every house cite is bare - spike S6 measured a plugin seat's bare preload load the project copy),
 // and a manual-only skill is never preloadable. This only checks that the files agree with it.
-export function lintAgentPreloads(): string[]
+function lintAgentPreloads(): string[]
 {
-    let rows;
-    try { rows = (require('./scope-agent-preloads.mts') as typeof import('./scope-agent-preloads.mts')).scopedFor(); }
+    let rows: ReturnType<typeof scopedFor>;
+    try { rows = scopedFor(); }
     catch (err) { return [`the agent preloads could not be checked: ${errorMessage(err)}`]; }
     const findings: string[] = [];
     for (const r of rows)
@@ -3636,9 +3624,8 @@ export function lintMarketplaceEntries(liveIn?: Record<string, unknown>, root?: 
     let wanted;
     try
     {
-        const build = require('./build-marketplace.mts') as typeof import('./build-marketplace.mts');
         if (!live) live = JSON.parse(fs.readFileSync(path.join(base, '.claude-plugin/plugin.json'), 'utf8'));
-        wanted = build.buildEntries().find((e) => e.name === (require('./plugin-placement.mts') as typeof import('./plugin-placement.mts')).CORE);
+        wanted = buildMod.buildEntries().find((e) => e.name === placeMod.CORE);
     }
     catch (err)
     {
@@ -3649,7 +3636,7 @@ export function lintMarketplaceEntries(liveIn?: Record<string, unknown>, root?: 
     if (live && Object.prototype.hasOwnProperty.call(live, 'renames'))
         findings.push('.claude-plugin/plugin.json carries a `renames` key - a rename strands an install with no hooks and no skills (docs/plugin-cli-evidence.md S11, S16); update migrates a renamed id instead');
     if (fs.existsSync(path.join(base, '.claude-plugin', 'marketplace.json')))
-        findings.push(`.claude-plugin/marketplace.json is back at the root - the catalog lives in ${(require('./install/brand.mts') as typeof import('./install/brand.mts')).BRAND.catalog}; list a plugin there, never here`);
+        findings.push(`.claude-plugin/marketplace.json is back at the root - the catalog lives in ${BRAND.catalog}; list a plugin there, never here`);
     return findings;
 }
 
@@ -3681,7 +3668,7 @@ export function validateFindings(text: unknown): string[]
     }
     return out;
 }
-export function lintMarketplaceSchema(): string[]
+function lintMarketplaceSchema(): string[]
 {
     const out: string[] = [];
     try { rt.execCommand('claude', ['--version'], { stdio: 'ignore' }); }
@@ -3780,7 +3767,7 @@ if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync
     }
     else
     {
-        (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
+        blockingStdio();
         // After module evaluation: check 20 requires stack-graph.mts, which imports this module back, and a require of an
         // ES module that is still evaluating is a cycle error.
         Promise.resolve().then(main).catch((err: unknown) =>
