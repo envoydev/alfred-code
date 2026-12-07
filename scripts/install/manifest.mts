@@ -26,7 +26,7 @@ export interface McpRow { name: string; args: string; active?: boolean }
 type Lists = { skills: string[]; agents: string[]; rules: string[]; hooks: string[]; plugins: string[]; mcps: string[] };
 
 /** The shape of meta/stack-manifest.json as this loader reads it; every block may be missing. */
-export interface RawManifest
+interface RawManifest
 {
     skills?: SkillRow[];
     agents?: FileRow[];
@@ -48,7 +48,7 @@ export interface Manifest extends Lists
     rows: RawManifest;
 }
 
-export type NameKind = 'skills' | 'agents' | 'rules' | 'hooks';
+type NameKind = 'skills' | 'agents' | 'rules' | 'hooks';
 export interface StackNames
 {
     skills: Set<string>;
@@ -61,9 +61,9 @@ export interface StackNames
 
 export const MANIFEST = path.join('meta', 'stack-manifest.json');
 
-export const renderHook = (row: HookRow): string => `${row.file}::${row.matcher || ''}::${row.event || ''}`;
-export const renderSkill = (row: SkillRow): string => `${row.repo}|${row.name}`;
-export const renderMcp = (row: McpRow): string => `${row.name}|${row.args}`;
+const renderHook = (row: HookRow): string => `${row.file}::${row.matcher || ''}::${row.event || ''}`;
+const renderSkill = (row: SkillRow): string => `${row.repo}|${row.name}`;
+const renderMcp = (row: McpRow): string => `${row.name}|${row.args}`;
 
 export function loadManifest(sourceDir: string): Manifest
 {

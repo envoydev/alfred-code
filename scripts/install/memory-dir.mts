@@ -12,11 +12,10 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import './stamp.js';
-import * as variablesModule from './variables.mts';
+import * as variables from './variables.mts';
 import * as rt from './runtime.mts'; // every external command through the one Windows-safe spawn (M6)
-import * as layoutModule from '../../stack/hooks/layout.mts';
-import * as jsonFile from './json-file.mts';
+import * as layout from '../../stack/hooks/layout.mts';
+import { parseJson, formatOf, stringifyLike } from './json-file.mts';
 
 type Env = NodeJS.ProcessEnv;
 type SettingsData = Record<string, unknown>;
@@ -24,37 +23,6 @@ type LocalFile = { state: 'absent' | 'garbage'; data: null; text?: undefined } |
 interface Refusal { why: string; text: string }
 interface Share { member: string; dir: string }
 interface StaleLocal { file: string; rootFile: string; rootSets: boolean }
-interface FileFormat { bom: boolean; indent: string; eol: string; final: boolean }
-// The stack's CommonJS modules have inferred types that do not hold here: the members this file uses.
-interface LayoutApi
-{
-    memoryRowHash(value: string, root: string): string;
-    mainCounterpart(checkout: string): string | null;
-    memoryRowMatches(value: unknown, hash: unknown): boolean;
-    variablesOf(projectRoot: string, options: { env: Env }): { values: Record<string, string | undefined> };
-    realpathOrSelf(path: string): string;
-    readText(file: string): string;
-    managedSettingsFile(platform: string, env: Env): string;
-    dirKey(path: string): string;
-    docsMemoryShare(root: string, options: { env: Env }): Share | null;
-    docsMemoryDir(root: string, options: { env: Env }): string;
-    docsMemoryRefusal(root: string, options: { wanted: string; tracked: (file: string) => boolean; ours: (value: unknown) => boolean }): Refusal | null;
-    memoryDirsOf(root: string, options: { env: Env; platform?: string }): string[];
-    memoryFiles(dir: string): string[];
-    gitTopOf(from: string): string | null;
-    staleLocalMemoryFiles(top: string, options: { tracked: (file: string) => boolean }): { found: StaleLocal[]; cut: boolean };
-    MEMORY_NAME_MAX: number;
-}
-interface VariablesApi { tracked(file: string): boolean }
-interface JsonFileApi
-{
-    parseJson(text: string): unknown;
-    formatOf(text: string | null | undefined): FileFormat;
-    stringifyLike(data: unknown, format: FileFormat): string;
-}
-const layout = layoutModule as unknown as LayoutApi;
-const variables = variablesModule as unknown as VariablesApi;
-const { parseJson, formatOf, stringifyLike } = jsonFile as unknown as JsonFileApi;
 
 export interface MemoryCtx
 {
@@ -83,7 +51,7 @@ const KEY = 'autoMemoryDirectory';
 
 // The env every memoryDirsOf call here reads: the run's account, plus its own CLAUDE_CODE_PROJECT_DIR_NAME, so a renamed
 // project folder names no default place (D10) rather than the default-named one.
-export function memoryEnv(ctx: Pick<MemoryCtx, 'configDir'>): Env
+function memoryEnv(ctx: Pick<MemoryCtx, 'configDir'>): Env
 {
     const name = String(process.env.CLAUDE_CODE_PROJECT_DIR_NAME || '').trim();
     return { CLAUDE_CONFIG_DIR: ctx.configDir, ...(name ? { CLAUDE_CODE_PROJECT_DIR_NAME: process.env.CLAUDE_CODE_PROJECT_DIR_NAME } : {}) };
@@ -315,7 +283,7 @@ function rowStep(ctx: MemoryCtx, { warnUnignoredLocal = () => {} }: { warnUnigno
 
 // R5: copies every top-level `.md` of `from` into `to`, never over a file already there; sub-folders stay behind.
 // `show` spells a folder for the line. Returns { copied, skipped }.
-export function copyMemory({ from, to, log = () => {}, show = (dir) => dir }: { from: string; to: string; log?: (line: string) => void; show?: (dir: string) => string }): { copied: number; skipped: number }
+function copyMemory({ from, to, log = () => {}, show = (dir) => dir }: { from: string; to: string; log?: (line: string) => void; show?: (dir: string) => string }): { copied: number; skipped: number }
 {
     fs.mkdirSync(to, { recursive: true });
     let copied = 0;

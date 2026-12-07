@@ -14,10 +14,10 @@ import path from 'node:path';
 // copied into a project and never hashed, so it neither ships nor reads as a hand edit (audit 2026-10-08 S8).
 import { OS_LITTER } from './docs.mts';
 
-export type Render = (rel: string, text: string) => string;
+type Render = (rel: string, text: string) => string;
 export type Report = { keep: (label: string, name: string) => void, update: (label: string, name: string) => void, add: (label: string, name: string) => void };
-export type PlanItem = { kind: 'skills' | 'agents' | 'rules', label: string, name: string, src: string, dst: string, file?: string };
-export type CopyLibraryOptions = {
+type PlanItem = { kind: 'skills' | 'agents' | 'rules', label: string, name: string, src: string, dst: string, file?: string };
+type CopyLibraryOptions = {
     sourceDir: string;
     skillsDir: string;
     agentsDir: string;

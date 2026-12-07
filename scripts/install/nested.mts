@@ -99,7 +99,7 @@ const realOf = (p: string): string | null => { try { return fs.realpathSync.nati
 const toPosix = (p: string): string => p.split(path.sep).join('/');
 
 // The refusal for a `--path` before any file is looked at, or the segments it names.
-export function segmentsOf(rel: unknown): Segments | Named
+function segmentsOf(rel: unknown): Segments | Named
 {
     if (typeof rel !== 'string' || !rel || rel.includes('\0')) return { why: '--path <rel> is required' };
     if (path.isAbsolute(rel) || path.win32.isAbsolute(rel) || rel.startsWith('/')) return { why: `--path ${rel} is absolute - name a folder below --root` };

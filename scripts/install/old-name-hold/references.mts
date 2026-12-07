@@ -1,9 +1,9 @@
 // THE OLD-NAME HOLD (B4), the decision: which of the files the effects layer read still name `.sensitive-data`. Pure -
 // file texts in, relative paths out. Never returns a value from a file, only its path.
-import { OLD_NAME_PATTERN, OLD_TEMPLATE_LINES, SETTINGS_DIR, SETTINGS_FILE_PATTERN, INSTALLER_DENY_ROW, SCAN_COVERS } from './constants.mts';
+import { OLD_NAME_PATTERN, OLD_TEMPLATE_LINES, SETTINGS_DIR, SETTINGS_FILE_PATTERN, INSTALLER_DENY_ROW, SCAN_COVERS, OLD_STORE_NAME, NEW_STORE_NAME } from './constants.mts';
 import type { InstalledPaths } from './installed.mts';
 
-export interface OwnFiles { runBooks?: readonly string[]; installed?: InstalledPaths | undefined }
+interface OwnFiles { runBooks?: readonly string[]; installed?: InstalledPaths | undefined }
 interface FileText { path: string; text: string }
 
 const isSettingsFile = (rel: string): boolean => rel.startsWith(`${SETTINGS_DIR}/`) && SETTINGS_FILE_PATTERN.test(rel.slice(SETTINGS_DIR.length + 1));
@@ -43,8 +43,8 @@ export const holdsRename = (references: readonly string[], capped?: boolean): bo
 // The report's lines for a held rename: what the scan covered, one line per file, then the cap where the scan stopped short.
 export function holdLines(root: string, references: readonly string[], capped: boolean | undefined, maxFiles: number): string[]
 {
-    const lines = [`  !! sensitive: ${root}/.sensitive-data stays, both names stay readable - the scan covers ${SCAN_COVERS}`];
-    for (const rel of references) lines.push(`  !! sensitive: ${rel} names ${root}/.sensitive-data - change it to ${root}/.secrets; the next update renames the store once no file names the old one`);
+    const lines = [`  !! sensitive: ${root}/${OLD_STORE_NAME} stays, both names stay readable - the scan covers ${SCAN_COVERS}`];
+    for (const rel of references) lines.push(`  !! sensitive: ${rel} names ${root}/${OLD_STORE_NAME} - change it to ${root}/${NEW_STORE_NAME}; the next update renames the store once no file names the old one`);
     if (capped) lines.push(`  !! sensitive: the scan stopped at ${maxFiles} files - a file it did not read may still name the old store, so the rename waits`);
     return lines;
 }

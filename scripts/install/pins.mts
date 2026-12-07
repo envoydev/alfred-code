@@ -69,7 +69,7 @@ export function pinFiles({ projectRoot, skillsDir, agentsDir = path.join(project
     return out;
 }
 
-export const KEYS = ['model', 'effort'];
+const KEYS = ['model', 'effort'];
 
 export function snapshotPins({ files, log = () => {} }: { files: readonly string[]; log?: Log }): PinSnapshot
 {

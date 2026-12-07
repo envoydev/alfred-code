@@ -8,8 +8,8 @@ import { MARKER, CHILD_WINS_LINE, RULES_DIR_PARTS, AWARENESS_FILE, FRONTMATTER_F
 
 export type Stats = import('node:fs').Stats;
 export type Log = (line: string) => void;
-export type NativeWrite = { written: string[], updated: string[], kept: string[] };
-export type RuleLibrary = { rules?: Record<string, unknown> } | null | undefined;
+type NativeWrite = { written: string[], updated: string[], kept: string[] };
+type RuleLibrary = { rules?: Record<string, unknown> } | null | undefined;
 
 const rulesDirOf = (projectRoot: string) => path.join(projectRoot, ...RULES_DIR_PARTS);
 const lstatOf = (file: string): Stats | null => fs.lstatSync(file, { throwIfNoEntry: false }) || null;

@@ -44,10 +44,10 @@ interface NotAsked { state: 'not-asked'; why: string }
 interface Known { key: string; userFile: string; knownSource: Json | null }
 interface Declared extends Known { state: 'on' | 'off'; where: string; writable?: boolean }
 interface Ask extends Known { state: 'ask'; writable: true }
-export type AutoUpdateState = NotAsked | Declared | Ask;
+type AutoUpdateState = NotAsked | Declared | Ask;
 
-export const OFF_ENV = ['DISABLE_UPDATES', 'DISABLE_AUTOUPDATER', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'];
-export const FORCE_ENV = 'FORCE_AUTOUPDATE_PLUGINS';
+const OFF_ENV = ['DISABLE_UPDATES', 'DISABLE_AUTOUPDATER', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC'];
+const FORCE_ENV = 'FORCE_AUTOUPDATE_PLUGINS';
 // The canonical key and its alias (Claude Code 2.1.232+); a file holding both is read by the canonical one alone
 // (settings-reference, 'Marketplace key aliases').
 const CANONICAL = 'extraKnownMarketplaces';

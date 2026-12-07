@@ -13,7 +13,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { parseJson, formatOf, stringifyLike } from './json-file.mts';
+import { parseJson, formatOf, stringifyLike, stripBom } from './json-file.mts';
 import { entryHash } from './stamp-command.mts';
 // How each server shipped: the copy route's argument templates, the anchor code and the hosted documentation remote.
 import SHIPPED from '../../stack/mcp/shipped-mcps.json' with { type: 'json' };
@@ -31,8 +31,6 @@ export const PW_SERVERS = ['playwright', ...PW_ENGINES.map((e) => `playwright-${
 // selection token for the browser engines - each registered as `<engine>-control` - never a registration name, and it has
 // no retirement row to close it: the retire step never walks it, so a user's own server under it is never pruned or named.
 export const SELECTION_TOKENS = ['browser'];
-// An engine's server under its name or its 2.0.0 one (`<engine>-control`, `browser-<engine>`) as its engine - the two a
-// stack registration's shape is read for; undefined for any other name.
 type Renamed = Record<string, string>;
 type RetiredRow = { name?: string | undefined, retiredIn?: string | undefined, registration?: { url?: string | undefined, package?: string | undefined } | undefined };
 type McpEntry = { url?: unknown, type?: unknown, command?: unknown, args?: unknown, env?: unknown, headers?: unknown };
@@ -47,6 +45,8 @@ type BackupRow = { file: string, ms: number };
 type AccountFile = { mcpServers?: unknown, projects?: Record<string, { mcpServers?: unknown } | undefined> | undefined, firstStartTime?: unknown };
 type Registrations = { state: string, servers: Record<string, unknown>, file: string, entry?: boolean, started?: string };
 
+// An engine's server under its name or its 2.0.0 one (`<engine>-control`, `browser-<engine>`) as its engine - the two a
+// stack registration's shape is read for; undefined for any other name.
 const anyEngineOf = (name: unknown): string | undefined => engineOfServer(name) || (/^browser-(chrome|msedge|firefox|webkit)$/.exec(String(name)) || [])[1];
 
 // THE MCP RENAMES (meta/stack-manifest.json `renamed.mcps`, old -> new; 2.0.0 gave the servers role names,
@@ -128,6 +128,9 @@ export function expectShape({ name, args, remotes = {}, tokens = {} }: { name: s
     return { name, kind: 'stdio', words: mcpArgv(args, tokens) };
 }
 
+export function wantFor(expect: HttpShape): HttpWant;
+export function wantFor(expect: StdioShape): StdioWant;
+export function wantFor(expect: HttpShape | StdioShape): HttpWant | StdioWant;
 export function wantFor(expect: HttpShape | StdioShape): HttpWant | StdioWant
 {
     if (expect.kind === 'http')
@@ -197,7 +200,7 @@ export function keepMcpOrder({ mcpFile, before }: { mcpFile: string, before: Sna
 }
 
 // `claude mcp get` PRINTS a stored `${VAR:-default}` as `${VAR}`, so both sides compare with the default dropped.
-export const shapeNorm = (s: unknown): string => String(s).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*):-[^}]*\}/g, '${$1}');
+const shapeNorm = (s: unknown): string => String(s).replace(/\$\{([A-Za-z_][A-Za-z0-9_]*):-[^}]*\}/g, '${$1}');
 
 // ONE server drives ONE browser, fixed at launch (`--browser`; the server has no tool to switch it
 // - measured), so the manifest's single `playwright` row expands into one entry per kept engine,
@@ -226,7 +229,7 @@ export function pwArgsFor(args: unknown, engine: string): string
 // registration of the stack's own shape is the stack's to remove; another under the same name is the
 // user's. '' when the entry names neither.
 const VALUED_FLAGS = ['--python', '--with', '--from', '--package', '-p', '--index-url', '--extra-index-url', '--exclude-newer'];
-export function packageName(word: unknown): string
+function packageName(word: unknown): string
 {
     let w = String(word || '').replace(/@[A-Z][A-Z0-9_]*@/g, '').replace(/\[[^\]]*\]/, '');
     w = w.split(/==|>=|<=|~=/)[0] as string;
@@ -314,7 +317,7 @@ export function removeManagedMcp({ mcpFile, managed = {}, log = () => {}, note =
     let data: Record<string, unknown>;
     try { data = parseJson(raw); }
     catch { note('.mcp.json is not valid JSON - left untouched, nothing of the stack\'s was removed from it; fix it and re-run'); return { removed }; }
-    const servers = (data && typeof data.mcpServers === 'object' && !Array.isArray(data.mcpServers) ? data.mcpServers : null) as Record<string, unknown> | null;
+    const servers = data && plainObject(data.mcpServers) ? data.mcpServers : null;
     if (!servers) return { removed };
     for (const [name, hash] of Object.entries(managed))
     {
@@ -337,7 +340,7 @@ export function registrationsAt({ scope, mcpFile, accountFile, projectRoot }: { 
 {
     const file = scope === 'project' ? mcpFile : (accountFile as string);
     let data: AccountFile | null | undefined;
-    try { const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''); data = raw.trim() ? JSON.parse(raw) : scope === 'project' ? {} : null; }
+    try { const raw = stripBom(fs.readFileSync(file, 'utf8')); data = raw.trim() ? parseJson(raw) : scope === 'project' ? {} : null; }
     catch (err) { return (err as NodeJS.ErrnoException).code === 'ENOENT' ? { state: 'absent', servers: {}, file } : { state: 'unreadable', servers: {}, file }; }
     // The account file is the CLI's own and whole only as an object: it replaces a 0-byte one as corrupt and rewrites an
     // array or a scalar in place (measured on 2.1.284) - either way what it held is gone (review 2.1.6 B1).
@@ -354,10 +357,10 @@ export function registrationsAt({ scope, mcpFile, accountFile, projectRoot }: { 
         try { real = fs.realpathSync(projectRoot); } catch { /* the path as given */ }
         const held = projects[projectRoot] || projects[real];
         entry = Boolean(held);
-        servers = ((held || {}) as { mcpServers?: unknown }).mcpServers;
+        servers = held?.mcpServers;
     }
-    const read = { state: 'read', servers: ((servers && typeof servers === 'object' && !Array.isArray(servers) ? servers : {}) as Record<string, unknown>), file };
-    return scope === 'project' ? read : { ...read, entry, started: typeof (data as AccountFile).firstStartTime === 'string' ? (((data as AccountFile).firstStartTime) as string) : '' };
+    const read = { state: 'read', servers: plainObject(servers) ? servers : {}, file };
+    return scope === 'project' ? read : { ...read, entry, started: typeof data?.firstStartTime === 'string' ? data.firstStartTime : '' };
 }
 
 // F1 (review 2.1.6 B1): the claude CLI keeps an account file it cannot parse (a 0-byte one too) as
@@ -486,7 +489,7 @@ export function exactStack(name: string, entry: McpEntry | null | undefined, { c
     if (entry.url || entry.type === 'http' || entry.type === 'sse') return false;
     if (engine) args = pwArgsFor(args, engine);
     // The template split as wantFor splits a registration: its env pairs, then the command words.
-    const want = wantFor({ kind: 'stdio', words: String(args).split(/\s+/).filter(Boolean) }) as StdioWant;
+    const want = wantFor({ kind: 'stdio', words: String(args).split(/\s+/).filter(Boolean) });
     const env = (entry.env && typeof entry.env === 'object' ? entry.env : {}) as Record<string, unknown>;
     const wantKeys = Object.keys(want.env).filter((k) => Object.hasOwn(env, k) || !ADDED_ENV_KEYS.has(k));
     if (!isDeepStrictEqual(Object.keys(env).sort(), wantKeys.sort())) return false;

@@ -3,23 +3,21 @@
 // link; both kinds are folders (an agent `<name>/<name>.md`). On Windows a skill is a junction and an agent a folder copy
 // with its hash only while AGENT_JUNCTION_ON_WIN32 is off (no hard link: every save breaks one, P11).
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { hashItem } from './library.mts';
+import * as runtime from './runtime.mts';
 import { validItemName } from './stamp-command.mts';
 
-const require = createRequire(import.meta.url);
 export type Stats = import('node:fs').Stats;
 export type Log = (line: string) => void;
-export type ReportFn = (label: string, name: string) => void;
+type ReportFn = (label: string, name: string) => void;
 export type Report = { add: ReportFn, update: ReportFn, remove: ReportFn, keep: ReportFn };
 export type Runtime = { spawnCommand: (bin: string, argv: readonly string[], opts: { cwd: string, encoding: BufferEncoding, stdio: ('ignore' | 'pipe')[] }) => { status: number | null, stdout: string | Buffer, error?: Error | undefined } };
 export type LinkRow = { path: string, kind: string, hash: string };
 export type Want = { kind: string, name: string };
 export type Member = { root: string };
-export type StoreHome = { dir: string, store: boolean };
+type StoreHome = { dir: string, store: boolean };
 export type Home = { dir: string, store: boolean, state: string };
-export type GitMove = (from: string, to: string) => void;
 export const KINDS = ['skills', 'agents'];
 // Whether an agent folder is a junction on Windows, like a skill. On since 2026-11-24: a headless claude -p in the VM listed and
 // dispatched an agent through a junction (docs/layered-native-rules-evidence.md, check 1).
@@ -27,7 +25,7 @@ export const AGENT_JUNCTION_ON_WIN32 = true;
 export const fileOf = (kind: string, name: string) => (kind === 'rules' ? `${name}.md` : name);
 const lstat = (p: string): Stats | null => { try { return fs.lstatSync(p); } catch { return null; } };
 const real = (p: string): string | null => { try { return fs.realpathSync(p); } catch { return null; } };
-const isItem = (kind: string, st: Stats | null) => Boolean(st) && !(st as Stats).isSymbolicLink() && (kind === 'rules' ? (st as Stats).isFile() : (st as Stats).isDirectory());
+const isItem = (kind: string, st: Stats | null) => st !== null && !st.isSymbolicLink() && (kind === 'rules' ? st.isFile() : st.isDirectory());
 // An agent is the folder `<dir>/<name>` holding `<name>.md`; a name may come as its file (`<name>.md`), the spelling the lists and ledger rows keep.
 // `agentAt` is what is on disk for it - the folder, else an older install's flat `<name>.md` still waiting for its move - and `agentFile`
 // the file that holds its text.
@@ -45,7 +43,7 @@ const keepPath = (report: Report, p: string) => { const [kind, file] = (p.split(
 // Whether the link `name` in `dir` points into a `.alfred/stack/` folder (a path that may be gone), and whether it does while
 // its target is gone: the stack's own link, as pruneDanglingLinks and the library check read it.
 export const pointsIntoStore = (dir: string, name: string) => `${path.resolve(dir, fs.readlinkSync(path.join(dir, name)))}${path.sep}`.includes(STACK_STORE_MARK);
-export const isDanglingStackLink = (dir: string, name: string) => !fs.existsSync(path.join(dir, name)) && pointsIntoStore(dir, name);
+const isDanglingStackLink = (dir: string, name: string) => !fs.existsSync(path.join(dir, name)) && pointsIntoStore(dir, name);
 // The links in `.claude/<kind>` that no record lists, whose target path lies in a `.alfred/stack/` folder and is gone: the stack's own
 // (its store lost the item). A link to any other place, and a live one, is the user's and stays.
 function pruneDanglingLinks({ projectRoot, kind, listed, log, report }: { projectRoot: string, kind: string, listed: { has(key: string): boolean }, log: Log, report: Report })
@@ -65,7 +63,7 @@ function pruneDanglingLinks({ projectRoot, kind, listed, log, report }: { projec
 const copyItem = (from: string, to: string) => { fs.rmSync(to, { recursive: true, force: true }); fs.cpSync(from, to, { recursive: true }); };
 // `none` outside a repository, else git's own word; a tracked file inside makes the folder `visible` (a link would replace
 // a committed path); `unknown` when git cannot be run.
-export function gitState(dir: string, { rt = require('./runtime.mts') as typeof import('./runtime.mts') }: { rt?: Runtime | undefined } = {}): string
+export function gitState(dir: string, { rt = runtime }: { rt?: Runtime | undefined } = {}): string
 {
     let at = path.resolve(dir);
     while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);
@@ -112,8 +110,8 @@ export function moveIn({ projectRoot, kind, names = [], home, log = () => {} }: 
 // Removes what the record made - a link, or a copy still at its recorded hash; true when it went.
 function drop(at: string, e: LinkRow)
 {
-    const st = (lstat(at) as Stats);
-    const ours = Boolean(st) && (e.kind === 'copy' ? !st.isSymbolicLink() && hashItem(at) === e.hash : st.isSymbolicLink());
+    const st = lstat(at);
+    const ours = st !== null && (e.kind === 'copy' ? !st.isSymbolicLink() && hashItem(at) === e.hash : st.isSymbolicLink());
     if (ours) { if (st.isSymbolicLink()) fs.unlinkSync(at); else fs.rmSync(at, { recursive: true, force: true }); }
     return ours;
 }
@@ -152,11 +150,12 @@ export function syncLinks({ projectRoot, members = [], want = [], prior = [], ke
         {
             const p = `${kind}/${fileOf(kind, name)}`;
             const at = path.join(projectRoot, '.claude', p);
-            const [was, st] = ([listed.get(p), lstat(at)] as [LinkRow, Stats]);
+            const was = listed.get(p);
+            const st = lstat(at);
             // keep (the workspace switched off): a listed link that still resolves, or copy at its hash, stays - its chain unread this run
             const holder = findHolder(dirs, kind, name) || (keep && was && real(at)) || null;
-            const link = Boolean(st) && st.isSymbolicLink() && Boolean(was) && was.kind !== 'copy';
-            const copy = Boolean(st) && !st.isSymbolicLink() && Boolean(was) && was.kind === 'copy';
+            const link = st !== null && st.isSymbolicLink() && was !== undefined && was.kind !== 'copy';
+            const copy = st !== null && !st.isSymbolicLink() && was !== undefined && was.kind === 'copy';
             seen.add(p);
             // a flat agent file of an older install beside the folder: the user's (the stack's own moved, migrateFlatAgents) - kept, and nothing linked over it
             if (kind === 'agents' && !st && lstat(`${at}.md`)?.isFile()) { tell(log, said, kept(`${p}.md`)); keepPath(report, p); continue; }
