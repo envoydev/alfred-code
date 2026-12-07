@@ -1,17 +1,15 @@
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
 //
-// THE SHELL-GUARD DISPATCHER (R11). A Bash or PowerShell call used to spawn one node process per
-// shell guard - eight guards plus instrumentation, nine processes (R11; nine guards since the post-compaction hold, ten since
-// preferences-session, 2026-10-21) - and on a Windows guest a bare
-// node start alone costs ~90-130ms, so one call paid 350-410ms in parallel (measured, R11). This
-// hook is the ONE process for all of them: it runs each guard IN-PROCESS and answers the way
-// Claude Code merges the same guards wired as separate hooks.
+// THE SHELL-GUARD DISPATCHER. A Bash or PowerShell call used to spawn one node process per shell guard, and on a Windows
+// guest a bare node start alone costs ~90-130ms, so one call paid 350-410ms in parallel (measured). This hook is the ONE
+// process for all of them: it runs each guard IN-PROCESS and answers the way Claude Code merges the same guards wired as
+// separate hooks.
 //
-// Each guard stays exactly what it was: its own file, its own `require.main === module` entry, its
-// own gates and its own tests, which spawn it standalone. `runGuard` gives it the process it expects
-// - its source compiled as the main module (so its `require.main === module` gate block runs), the
-// payload on fd 0, `process.exit` ending it where it stands, its stdout and stderr captured, and
-// argv, env, exit code and its ledger detail (`global.BLOCK_DETAIL`) put back afterwards - so no guard
+// Each guard stays exactly what it was: its own thin entry, its own gates and its own tests, which spawn it standalone.
+// `runGuard` gives it the process it expects - its `<guard>-command.mts` imported afresh with `process.argv[1]` set to its
+// entry, so its IS_MAIN block runs, and its `ran` promise awaited (a plain script with no such module beside it is
+// compiled from its source instead), the payload on fd 0, `process.exit` ending it where it stands, its stdout and stderr
+// captured, and argv, env, exit code and its ledger detail (`global.BLOCK_DETAIL`) put back afterwards - so no guard
 // carries a second code path to drift.
 // Every gate therefore still runs PER GUARD, and so does the ledger: a guard that blocks writes its
 // own hook-blocks row under its own name.
@@ -22,10 +20,11 @@
 // non-deterministically; here every blocking guard's reason reaches it, in GUARDS order - except after a
 // PROTECTIVE guard's deny (force-push, rm, secret; an exit 2 or a JSON deny - an ask does not end the run, so every later guard
 // judges the call and the one prompt names every harm), which is answered at once: the guards run one after
-// another, so a later one stalling past the budget would drop it - a timed-out command hook has its output
-// discarded and, on PreToolUse, the call continues through the normal permission flow with every verdict dropped
-// (code.claude.com/docs/en/hooks, 'Timeouts': 'A timed-out command ... hook doesn't block the tool call'; the
-// deny-on-timeout of the agent-sdk page is the SDK callback family) - and the protective ones therefore run first
+// another, so a later one stalling past the budget would drop it - a timed-out command hook has its output discarded
+// (code.claude.com/docs/en/hooks, 'Timeouts'). This hook carries `onFailure: "block"` (scripts/install/settings.mts
+// BLOCK_ON_FAILURE), so the call is then refused with the timeout notice and the guard's reason is lost; where the host
+// drops that key, a timed-out PreToolUse hook 'doesn't block the tool call' and the call goes through the normal
+// permission flow. The deny-on-timeout of the agent-sdk page is the SDK callback family. So the protective ones run first
 // (RUN_ORDER). Context
 // (`additionalContext`) is joined with a newline and delivered even beside a block, as separate
 // hooks' was; `updatedInput` (a guard's rewrite of the command) applies only when nothing blocks, and every
@@ -50,7 +49,7 @@ const require = createRequire(import.meta.url);
 interface Verdict { decision: string; cls?: string | undefined; route: string }
 interface GuardResult { guard: string; code: number; stdout: string; stderr: string; missing?: boolean; swallowed?: boolean; error?: unknown; verdict?: Verdict | null }
 interface OwnChecks { stdin: Buffer; results: GuardResult[] }
-interface Payload { tool_name?: string; tool_input?: Record<string, unknown> | null; cwd?: string; session_id?: string; hook_event_name?: string; agent_id?: string; agent_type?: string; tool_use_id?: string; permission_mode?: string }
+interface Payload { tool_name?: string; tool_input?: Record<string, unknown> | null; cwd?: string; session_id?: string; hook_event_name?: string; agent_id?: string; agent_type?: string; tool_use_id?: string; permission_mode?: string; cursor_version?: string; [key: string]: unknown }
 interface WiringRow { file?: unknown; matcher?: unknown; args?: unknown }
 interface LedgerFields { mode?: string; kind?: string; reason?: string; agent?: string | null; tool_use_id?: string | null; detail?: Record<string, unknown> }
 interface SeatWrite { what: string; matched: string }
@@ -62,15 +61,9 @@ interface HookJson { hookSpecificOutput?: Hso; systemMessage?: string; decision?
 interface Context { text: string; asked: boolean }
 interface Combined { code: number; stdout: string; stderr: string }
 interface VerdictRecord { decision?: string; cls?: string; route?: unknown }
-// what hook-prelude.mts adds to its exports with Object.assign, which a type check does not read
-interface PreludeAsk
-{
-    blockVerdict: (payload: Payload, reason: string, options: { guard: string; cls: string; route?: string | undefined }) => { decision?: string; hookSpecificOutput?: unknown };
-    blockExitCode: (payload: Payload, verdict: unknown) => number;
-    verdictFields: () => object;
-    ASKED_PREFIX?: unknown;
-}
-type Prelude = typeof import('./hook-prelude.mts') & PreludeAsk;
+type Prelude = typeof import('./hook-prelude.mts');
+// A parsed stdin is a payload when it is a plain object; each member is checked where it is read.
+const isPayload = (value: unknown): value is Payload => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 // the process globals a guard's block leaves behind (hook-prelude.mts blockVerdict) and the dispatcher's own, typed as optional so each can be deleted
 const globals: { BLOCK_DETAIL?: unknown; BLOCK_VERDICT?: VerdictRecord | undefined; PARK_ONCE?: Set<string> } = global;
@@ -112,12 +105,13 @@ export function wiringRows(rows: Array<string | WiringRow>, { listGuards = false
     const out: string[] = [];
     const picked = new Set<string>();
     let at = -1;
-    for (const row of (rows || []) as WiringRow[])
+    for (const row of rows || [])
     {
-        const [file = '', matcher = '', args = ''] = String(row.file ?? row).split('::');
-        const m = row.matcher ?? matcher;
-        const a = row.args ?? args;
-        const name = String(row.file ?? file).replace(/\.js$/, '');
+        const fields: WiringRow = typeof row === 'string' ? {} : row;
+        const [file = '', matcher = '', args = ''] = String(fields.file ?? row).split('::');
+        const m = fields.matcher ?? matcher;
+        const a = fields.args ?? args;
+        const name = String(fields.file ?? file).replace(/\.js$/, '');
         if (m === MATCHER && !String(a || '').trim() && GUARDS.includes(name))
         {
             if (at < 0) at = out.length;
@@ -143,11 +137,11 @@ class GuardExit
 }
 
 // ---- the compile cache ---------------------------------------------------------------------------
-// About 50 of the ~120ms a Bash call waits on this dispatcher was compiling the guards, not judging (deep hooks review
-// 2026-10-16). V8's cached data for each guard body is kept in the temp dir under a key of its source and this Node, so an
-// edited guard or a new Node never reads a stale entry; a rejected or unreadable entry is a plain compile, and the entry is
-// written once, after the guard ran, so it holds the functions the run compiled. The helpers a guard `require`s take
-// Node's own compile cache (keyed on their source too). Any failure here is a plain compile: the cache only saves time.
+// A guard with no `<guard>-command.mts` beside it - a plain script, as the tests' stubs are - is compiled here. V8's cached
+// data for its body is kept in the temp dir under a key of its source and this Node, so an edited guard or a new Node never
+// reads a stale entry; a rejected or unreadable entry is a plain compile, and the entry is written once, after the guard
+// ran, so it holds the functions the run compiled. A `-command.mts` and the helpers take Node's own compile cache, which
+// the thin entry turns on. Any failure here is a plain compile: the cache only saves time.
 const CACHE_PREFIX = 'alfred-v8-';
 const GUARD_PARAMS = ['exports', 'require', 'module', '__filename', '__dirname'];
 // An entry is code V8 runs after checking only the LENGTH of the source against it (replayed in the hooks audit of
@@ -159,13 +153,11 @@ const CACHE_FILE_MODE = 0o600;
 const WRITABLE_BY_OTHERS = 0o022;
 // 'wx' creates the file or fails: a link or a file already at the save's tmp name is never written through (B11-C3).
 const CREATE_ONLY = 'wx';
-export function trustedCacheEntry(stat: Stats, uid: number | undefined): boolean
+export function trustedCacheEntry(stat: Pick<Stats, 'isFile' | 'uid' | 'mode'>, uid: number | undefined): boolean
 {
     if (!stat.isFile()) return false;
     return uid === undefined || (stat.uid === uid && (stat.mode & WRITABLE_BY_OTHERS) === 0);
 }
-try { (require('node:module') as typeof import('node:module')).enableCompileCache?.(path.join(os.tmpdir(), `${CACHE_PREFIX}modules`)); }
-catch { /* an older Node, or a dir it cannot write */ }
 function compileGuard(file: string, source: string): { fn: Function; save: () => void }
 {
     const text = source.replace(/^#!/, '//');
@@ -189,7 +181,7 @@ function compileGuard(file: string, source: string): { fn: Function; save: () =>
                 const tmp = `${entry}.${process.pid}.tmp`;
                 fs.writeFileSync(tmp, script.createCachedData(), { mode: CACHE_FILE_MODE, flag: CREATE_ONLY });
                 fs.renameSync(tmp, entry);
-                const prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
+                const prelude = require('./hook-prelude.mts') as Prelude;
                 if (typeof prelude.sweepStale === 'function') prelude.sweepStale(os.tmpdir(), CACHE_PREFIX);
             }
             // EEXIST lands here too - another account's link, or this pid's leftover from a crashed run until sweepStale
@@ -363,8 +355,9 @@ const joinBlocks = (texts: string[]): string => (texts.length === 1 ? (texts[0] 
 // A block of the dispatcher's own (B3-B6), built the way a guard's block is: through the prelude's blockVerdict, so it asks where a
 // person can answer and denies where nobody can. A Cursor deny is exit 2 with the text on stderr. With no prelude (a copy set
 // without it) the block is today's exit 2. `guard` is the result's guard file name; the prompt names it without `.js`.
-// `cls` and `route` are the block's class and route (guard prompt classes), which decide ask, deny or park.
-export function blockResult(payload: Payload, text: string, guard: string, cls: string, route: string | undefined)
+// `cls` and `route` are the block's class and route (guard prompt classes), which decide ask, deny or park; with no class the
+// prelude asks or denies and never parks (hook-prelude.mts deliverVerdict).
+export function blockResult(payload: Payload, text: string, guard: string, cls?: string, route?: string)
 {
     try
     {
@@ -651,13 +644,27 @@ function readOnlySeatWrite(payload: Payload, command: string, cwd: string, sw: S
     return null;
 }
 
+// The shell the Bash tool runs a command in (code.claude.com/docs/en/env-vars, CLAUDE_CODE_SHELL): that variable where it
+// names a bash or a zsh, else $SHELL where it does. Where neither does, Claude Code takes the first zsh, then bash, it finds,
+// which this hook does not look for: '' leaves the command as written.
+const BASH_TOOL_SHELLS = new Set(['bash', 'zsh']);
+function bashToolShell(env: NodeJS.ProcessEnv): string
+{
+    for (const value of [env.CLAUDE_CODE_SHELL, env.SHELL])
+    {
+        const name = path.basename(String(value || ''));
+        if (BASH_TOOL_SHELLS.has(name)) return name;
+    }
+    return '';
+}
+
 export function ownChecks(stdin: Buffer): OwnChecks
 {
     const out: OwnChecks = { stdin, results: [] };
     let parsed: unknown;
     try { parsed = JSON.parse(stdin.toString('utf8')); }
     catch { return out; }
-    if (!parsed || typeof parsed !== 'object') return out;
+    if (!isPayload(parsed)) return out;
     const payload: Payload = parsed;
     const tool = String(payload.tool_name || '');
     const input: Record<string, unknown> = payload.tool_input && typeof payload.tool_input === 'object' ? payload.tool_input : {};
@@ -770,9 +777,8 @@ export function ownChecks(stdin: Buffer): OwnChecks
     }
 
     // -- the zsh traps: quote what zsh would expand and abort on --
-    const shell = path.basename(String(process.env.SHELL || ''));
     const edits: Array<[number, number, string]> = [];
-    if (shell === 'zsh')
+    if (bashToolShell(process.env) === 'zsh')
     {
         const tests: Array<[number, number]> = [];
         // `[[ ... ]]` and `(( ... ))` read their own operators: `==` there is no command lookup, and quoting it breaks them
@@ -968,7 +974,7 @@ async function runnerResults(stdin: Buffer, guards: string[]): Promise<GuardResu
     let parsed: unknown;
     try { parsed = JSON.parse(stdin.toString('utf8')); }
     catch { return []; }
-    if (!parsed || typeof parsed !== 'object') return [];
+    if (!isPayload(parsed)) return [];
     const payload: Payload = parsed;
     const toolInput = payload.tool_input;
     if (!toolInput || typeof toolInput.command !== 'string') return [];
@@ -1034,7 +1040,7 @@ async function main(): Promise<void>
     try { const id = (JSON.parse(stdin.toString('utf8')) || {}).session_id; session = typeof id === 'string' && id ? id : undefined; } catch { session = undefined; }
     try
     {
-        const prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
+        const prelude = require('./hook-prelude.mts') as Prelude;
         if (prelude.useSession) prelude.useSession(session);
         if (prelude.yieldToCopiedTwin(SELF, undefined, { session })) process.exit(0);
     }
@@ -1043,8 +1049,9 @@ async function main(): Promise<void>
     const started = performance.now();
     globals.PARK_ONCE = new Set(); // hook-prelude.mts parkAct: this call's act is listed once, whichever guard parks it
     let own: OwnChecks = { stdin, results: [] };
+    // a throw here fails open like a crashed guard's: the guards still judge, and the user gets the same notice
     try { own = ownChecks(stdin); }
-    catch { /* never breaks the guards */ }
+    catch (err) { own.results.push({ guard: `${SELF}.js`, code: 1, stdout: '', stderr: `${err instanceof Error ? err.stack : String(err)}\n` }); }
     stdin = own.stdin;
     const ownMs = performance.now() - started;
     const named = process.argv.slice(2).filter((a) => GUARDS.includes(a));
@@ -1059,8 +1066,8 @@ async function main(): Promise<void>
         spent[g] = Math.round(performance.now() - at);
         results.push(r);
         // A protective deny is a correct answer alone, so it is answered now: a guard still to run that
-        // stalls past the budget would otherwise drop it - a timed-out command hook's output is discarded and the
-        // call runs (code.claude.com/docs/en/hooks, 'Timeouts').
+        // stalls past the budget would otherwise drop it - a timed-out command hook's output is discarded, so the call is
+        // refused with the timeout notice alone, or runs where the host drops onFailure (code.claude.com/docs/en/hooks, 'Timeouts').
         if (PROTECTIVE.has(g) && isDenied(r)) { protectiveBlock = true; break; }
     }
     // the sensitive runner's line, judged by the guards with a reader of their own (HK-01)
