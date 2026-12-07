@@ -9,6 +9,7 @@ import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { isolateHookSuite } from './hook-test-env.mts';
 import { realLong } from './test-paths.mts';
+import { luhnComplete } from './card-fixture.mts';
 isolateHookSuite();
 // The hook reads the stack's variables at load: it stays a call after isolateHookSuite().
 const require = createRequire(import.meta.url);
@@ -34,22 +35,6 @@ const { piiCounts, dumpVerdict, documentVerdict, codeLines, globMatch, pathState
 
 const lines = (values: string[]): string => values.join('\n');
 
-function luhnComplete(prefix: string): string {
-  for (let check = 0; check < 10; check++) {
-    const digits = prefix + check;
-    let sum = 0;
-    for (let i = 0; i < digits.length; i++) {
-      let d = Number(digits[digits.length - 1 - i]);
-      if (i % 2 === 1) {
-        d *= 2;
-        if (d > 9) d -= 9;
-      }
-      sum += d;
-    }
-    if (sum % 10 === 0) return digits;
-  }
-  throw new Error('no check digit');
-}
 
 test('D3: 300 epoch-ms values in a log are no cards and no dump', () => {
   const stamps = Array.from({ length: 300 }, (_, i) => String(1700000000000 + i * 7919));

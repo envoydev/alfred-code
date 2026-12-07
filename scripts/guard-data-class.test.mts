@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { isolateHookSuite } from './hook-test-env.mts';
+import { luhnComplete } from './card-fixture.mts';
 isolateHookSuite();
 // The hook reads the stack's variables at load: it stays a call after isolateHookSuite().
 const require = createRequire(import.meta.url);
@@ -49,22 +50,6 @@ const {
 const emails = (count: number, domain: string) => Array.from({ length: count }, (_, i) => 'user' + i + '@' + domain);
 const lines = (values: string[]) => values.join('\n');
 
-function luhnComplete(prefix: string) {
-  for (let check = 0; check < 10; check++) {
-    const digits = prefix + check;
-    let sum = 0;
-    for (let i = 0; i < digits.length; i++) {
-      let d = Number(digits[digits.length - 1 - i]);
-      if (i % 2 === 1) {
-        d *= 2;
-        if (d > 9) d -= 9;
-      }
-      sum += d;
-    }
-    if (sum % 10 === 0) return digits;
-  }
-  throw new Error('no check digit');
-}
 
 function ibanOf(country: string, bban: string, shiftCheck = 0) {
   const toDigits = (text: string) => text.replace(/[A-Z]/g, (c) => String(c.charCodeAt(0) - 55));

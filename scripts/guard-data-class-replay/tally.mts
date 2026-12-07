@@ -1,27 +1,10 @@
-import { ASK_BRANCHES, QUERY_GROUP, SAMPLE_CHARS, FOUND_STATE } from './constants.mts';
-
-type QueryGroup = (typeof QUERY_GROUP)[keyof typeof QUERY_GROUP];
-interface Tally
-{
-  transcripts: number;
-  reads: number;
-  asks: Record<string, number>;
-  queries: Record<QueryGroup, number>;
-  denies: number;
-  judgedWithRepo: number;
-  judgedShapeOnly: number;
-  unjudged: number;
-  noText: number;
-  unreadable: number;
-}
-interface Outcome { state: string; denied?: boolean }
-interface Findings { paths: unknown[]; names: unknown[]; codeLines?: number }
+import { ASK_BRANCHES, QUERY_GROUP, SAMPLE_CHARS, FOUND_STATE, NO_EXT, SAMPLE_KIND, TOOL } from './constants.mts';
+import type { Findings, Outcome, QueryGroup, Samples, Tally } from './types.mts';
 
 export function createTally(): Tally {
   const asks: Record<string, number> = {};
   for (const branch of ASK_BRANCHES) asks[branch] = 0;
-  const queries = {} as Record<QueryGroup, number>;
-  for (const group of Object.values(QUERY_GROUP)) queries[group] = 0;
+  const queries: Record<QueryGroup, number> = { [QUERY_GROUP.webSearch]: 0, [QUERY_GROUP.webFetch]: 0, [QUERY_GROUP.mcp]: 0 };
   return { transcripts: 0, reads: 0, asks, queries, denies: 0, judgedWithRepo: 0, judgedShapeOnly: 0, unjudged: 0, noText: 0, unreadable: 0 };
 }
 
@@ -32,6 +15,16 @@ export function noteQuery(tally: Tally, group: QueryGroup, outcome: Outcome): vo
   else if (outcome.state === FOUND_STATE.noText) tally.noText += 1;
   else tally.judgedWithRepo += 1;
   if (outcome.denied) tally.denies += 1;
+}
+
+export function noteAsk(tally: Tally, branch: string): void {
+  tally.asks[branch] = (tally.asks[branch] ?? 0) + 1;
+}
+
+export function queryGroup(name: string): QueryGroup {
+  if (name === TOOL.webSearch) return QUERY_GROUP.webSearch;
+  if (name === TOOL.webFetch) return QUERY_GROUP.webFetch;
+  return QUERY_GROUP.mcp;
 }
 
 export function reportOf(tally: Tally): Tally {
@@ -63,14 +56,23 @@ export function denySampleLine(tool: string, findings: Findings, text: unknown):
 }
 
 export function askSampleLine(branch: string, ext: string | undefined, bytes: number): string {
-  return `Read\t${branch}\t${ext || '(no ext)'} ${bytes} bytes`;
+  return `${TOOL.read}\t${branch}\t${ext || NO_EXT} ${bytes} bytes`;
 }
 
-export function evenlySpaced(lines: string[], limit: number): string[] {
+function evenlySpaced(lines: string[], limit: number): string[] {
   if (limit <= 0) return [];
   if (lines.length <= limit) return lines.slice();
   const picked: string[] = [];
-  for (let i = 0; i < limit; i++) picked.push(lines[Math.floor((i * lines.length) / limit)] as string);
+  for (let i = 0; i < limit; i++) {
+    const line = lines[Math.floor((i * lines.length) / limit)];
+    if (line !== undefined) picked.push(line);
+  }
   return picked;
+}
+
+export function samplesText(samples: Samples, limit: number): string {
+  const body = evenlySpaced(samples.deny, limit).map((line) => `${SAMPLE_KIND.deny}\t${line}`)
+    .concat(evenlySpaced(samples.ask, limit).map((line) => `${SAMPLE_KIND.ask}\t${line}`));
+  return body.join('\n') + '\n';
 }
 

@@ -266,13 +266,14 @@ test('a session started in a subfolder judges the whole repo for names and paths
   assert.ok(blockText(pathed).includes('Remove: src/pricing.js.'));
 });
 
-test('timing: p50 and max of 20 WebSearch runs', () => {
+test('timing: p50 and max of 20 WebSearch runs, each of which judges the query as naming project code', () => {
   const dir = codeProject();
   const times = [];
   for (let i = 0; i < 20; i++) {
     const start = process.hrtime.bigint();
-    search(dir, 'why does applyDiscount in src/pricing.js round wrong');
+    const timed = search(dir, 'why does applyDiscount in src/pricing.js round wrong');
     times.push(Number(process.hrtime.bigint() - start) / 1e6);
+    assert.equal(verdictOf(timed), 'ask', 'the timed run judged the query and stopped it');
   }
   times.sort((a, b) => a - b);
   console.log(`# WebSearch runs: p50 ${Math.round(times[10] ?? NaN)} ms, max ${Math.round(times[19] ?? NaN)} ms`);

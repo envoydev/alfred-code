@@ -96,7 +96,10 @@ test('replay counts a repeated tool call once and skips a line that does not par
   const file = path.join(root, 'session.jsonl');
   fs.writeFileSync(file, [JSON.stringify(rows[0]), '{"tool_use": broken', JSON.stringify(rows[0])].join('\n') + '\n');
   const r = spawnSync(process.execPath, [SCRIPT, '--root', root], { encoding: 'utf8' });
-  assert.equal(JSON.parse(r.stdout).reads, 1);
+  assert.equal(r.status, 0, r.stderr);
+  const report: Report = JSON.parse(r.stdout);
+  assert.equal(report.reads, 1);
+  assert.equal(report.unreadable, 0, 'the line that does not parse is skipped, not the transcript');
 });
 
 test('replay counts a Read of a missing file and gives it no verdict', () => {
@@ -157,4 +160,31 @@ test('replay counts a git call that fails as unjudged only', posixOnly, () => {
   assert.equal(report.judgedWithRepo, 0);
   assert.equal(report.judgedShapeOnly, 0);
   assert.equal(coverageTotal(report), queryTotal(report));
+});
+
+test('replay fails with exit 1 and names no path when the root cannot be read', () => {
+  const gone = path.join(os.tmpdir(), 'replay-no-root-' + process.pid);
+  const result = spawnSync(process.execPath, [SCRIPT, '--root', gone], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /replay failed: the transcripts root cannot be read/);
+  assert.ok(!result.stderr.includes(gone), 'no path is printed');
+});
+
+test('replay keeps --sample-limit evenly spaced samples of each kind, each line naming its kind, tool and finding', () => {
+  const data = tempDir('replay-data-');
+  const csv = path.join(data, 'sales.csv');
+  fs.writeFileSync(csv, 'a,b\n'.repeat(CSV_BYTES / 4));
+  const appRepo = repoWith('cart.js', `function ${PRIVATE_NAME}(total) {\n  return total;\n}\n`);
+  const queries = ['first', 'second', 'third'].map((word, at) => toolRow(`s${at}`, 'WebSearch', { query: `${PRIVATE_NAME} ${word}` }, appRepo));
+  const samples = path.join(tempDir('replay-out-'), 'samples.txt');
+  const { status, report } = replay([toolRow('s-read', 'Read', { file_path: csv }, data), ...queries], '--samples', samples, '--sample-limit', '2');
+  assert.equal(status, 0);
+  assert.equal(report.denies, 3);
+  assert.deepEqual(fs.readFileSync(samples, 'utf8').split('\n'), [
+    `deny\tWebSearch\tnames=1\t${PRIVATE_NAME} first`,
+    `deny\tWebSearch\tnames=1\t${PRIVATE_NAME} second`,
+    `ask\tRead\tdump-size\t.csv ${CSV_BYTES} bytes`,
+    '',
+  ]);
 });
