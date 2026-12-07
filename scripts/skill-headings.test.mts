@@ -1,7 +1,7 @@
 // meta/skill-headings.json and its generator: every SKILL.md heading the stack has shipped, from git history and the
 // working tree, append-only - and lint check 64, which holds the current headings to it.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -82,6 +82,34 @@ test('lint check 64: a current heading missing from the file is a finding; a mis
     write(r.root);
     assert.deepEqual(lintSkillHeadings(r.root), [], 'the generator run clears it, the old heading kept');
     assert.ok(pastHeadings(r.root).get('demo')?.has(headingHash('demo\nv1')));
+});
+
+test('the generator stops on a damaged meta/skill-headings.json and leaves it as it was - a rewrite from history alone would drop the hashes a shallow clone cannot see', () =>
+{
+    const r = repo();
+    r.put('stack/skills/demo/SKILL.md', md('demo', 'v1'));
+    r.commit('a');
+    const file = path.join(r.root, 'meta', 'skill-headings.json');
+    for (const damaged of ['{ not json', '{"skills": ["00000000deadbeef"]}', '{"skills": {"demo": "00000000deadbeef"}}'])
+    {
+        r.put('meta/skill-headings.json', damaged);
+        assert.throws(() => write(r.root), /meta[\\/]skill-headings\.json/, damaged);
+        assert.equal(fs.readFileSync(file, 'utf8'), damaged, 'the damaged file is left for a person to fix');
+    }
+});
+
+test('the CLI writes the file under --root, and a --root with no path stops before any read', () =>
+{
+    const r = repo();
+    r.put('stack/skills/demo/SKILL.md', md('demo', 'v1'));
+    r.commit('a');
+    const cli = (...args: string[]) => spawnSync(process.execPath, [path.join(import.meta.dirname, 'skill-headings.mts'), ...args], { encoding: 'utf8' });
+    const done = cli('--root', r.root);
+    assert.equal(done.status, 0, done.stderr);
+    assert.match(done.stdout, /^wrote meta[\\/]skill-headings\.json - 1 skill names, 1 headings$/m);
+    const bare = cli('--root');
+    assert.notEqual(bare.status, 0);
+    assert.match(bare.stderr, /skill-headings: --root needs a path/);
 });
 
 // The real file: the pre-2.1.2 javascript heading (a ~720-char description, the shape 42 unrecorded copies in two

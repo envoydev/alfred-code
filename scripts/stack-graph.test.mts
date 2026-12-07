@@ -1,5 +1,8 @@
 import assert from 'node:assert';
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
 import test from 'node:test';
 import { buildStackGraph, pluginFromToken, readCommitted, serialize } from './stack-graph.mts';
 
@@ -63,6 +66,18 @@ test('an agent never lists itself as an agent edge', () => {
 test('the committed stack-graph.json is in sync with a fresh build', () => {
     assert.strictEqual(readCommitted(), serialize(buildStackGraph()),
         'run `node scripts/stack-graph.mts --write` and commit the result');
+});
+
+// A Windows checkout reads every file with CRLF (git's autocrlf). The builder's patterns are written for `\n`: it leans
+// on lint-skills.mts, which it imports first and which makes every utf8 fs.readFileSync of the process take CRLF as LF.
+test('a utf8 read in the graph builder\'s process takes CRLF as LF', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stack-graph-crlf-'));
+    try {
+        const file = path.join(dir, 'rule.md');
+        fs.writeFileSync(file, '---\r\npaths: ["**/*.cs"]\r\n---\r\nLoad `csharp`.\r\n');
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), '---\npaths: ["**/*.cs"]\n---\nLoad `csharp`.\n');
+        assert.strictEqual(fs.readFileSync(file, { encoding: 'utf8' }), '---\npaths: ["**/*.cs"]\n---\nLoad `csharp`.\n');
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('capture-awareness documents every MCP without pulling a single edge (doc-mention exception)', () => {

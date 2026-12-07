@@ -85,10 +85,10 @@
 // step's own subshell reads the macOS keychain item into CLAUDE_CODE_OAUTH_TOKEN, so the value is never
 // printed, never in an argv and never in a file. POSIX shells only.
 import fs, { existsSync, realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
+import { ASK_TIMEOUT_RE, blockingStdio } from '../stack/hooks/hook-prelude.mts';
 
 // A matcher: a tool name, or an object over the tool call (see the header). The index signature holds the fields a file may add.
 interface Matcher
@@ -117,7 +117,7 @@ export type Expectation = {
 interface GradeInput { skill?: unknown; matchers?: Record<string, unknown> | undefined; prompts?: Record<string, string> | undefined; run?: { trace?: string | undefined } | undefined; steps: { id: string; graders?: unknown[] | undefined }[] }
 interface EventInput { tool: string; input: Record<string, unknown>; inputText?: string | undefined; failed?: boolean | undefined; timedOut?: boolean | undefined; ts?: number | null | undefined }
 interface RunInput { events: EventInput[]; marks: Mark[]; bad: number; users?: string[]; lastMessage?: string | undefined }
-export interface LoadedExpectation { file: string; dir: string; data: Expectation }
+interface LoadedExpectation { file: string; dir: string; data: Expectation }
 export interface TraceEvent { tool: string; input: Record<string, unknown>; inputText: string; isError: boolean; failed: boolean; ts: number | null; timedOut?: boolean }
 export interface Mark { at: number; kind: string; text: string; compact?: boolean }
 export interface ParsedRun { events: TraceEvent[]; users: string[]; lastMessage: string; bad: number; marks: Mark[] }
@@ -130,11 +130,11 @@ interface Row
     type?: string; isSidechain?: unknown; parent_tool_use_id?: unknown; message?: Message; timestamp?: unknown; attachment?: Attachment; isMeta?: unknown; isCompactSummary?: unknown; result?: unknown;
 }
 interface Outcome { passed?: boolean; skipped?: boolean; explanation: string }
-export interface GraderResult extends Outcome { name: string; type: string }
+interface GraderResult extends Outcome { name: string; type: string }
 type Verdict = 'PASS' | 'FAIL' | 'SKIP';
 export interface StepResult { id: string; verdict: Verdict; results: GraderResult[] }
 export interface GradeResult { skill: unknown; level: string | null; events: number; unreadable: number; passed: number; graded: number; skipped: number; steps: StepResult[] }
-export type ArmGrades = Record<string, GradeResult | null>;
+type ArmGrades = Record<string, GradeResult | null>;
 interface CompareRow { skill: string; level: string; step: string; before: string; after: string; outcome: string }
 export interface Comparison { rows: CompareRow[]; worse: number; inconclusive: number; notRun: number; notGraded: number; verdict: string }
 type RepGrade = { steps: { id: string; verdict: string }[] };
@@ -148,26 +148,23 @@ interface Flags
     json?: boolean; 'dry-run'?: boolean; live?: boolean;
 }
 
-const require = createRequire(import.meta.url);
-
 const ROOT = path.join(import.meta.dirname, '..');
 export const EXPECT_DIR = path.join(ROOT, 'meta', 'skill-comply');
-export const LEVELS = ['explicit', 'plain', 'adverse'];
+const LEVELS = ['explicit', 'plain', 'adverse'];
 const TEXT = '@text';
 export const EVAL_TYPES = new Set(['tool_used', 'tool_order', 'regex']);
 export const SKIP_TYPES: Record<string, string> = { llm: 'needs a model judge - out of scope offline', baseline: 'needs a model judge - out of scope offline', file_exists: 'needs the run\'s created-files list, which a transcript does not carry' };
 export const X_TYPES = new Set(['x_between', 'x_quotes_user', 'x_each', 'x_backed']);
 const SECRETS = ['SENTRY_SLUG', 'SENTRY_ACCESS_TOKEN', 'CONTEXT7_API_KEY'];
-// `claude --help` on 2.1.318, read 2026-11-04: '--effort <level> ... (low, medium, high, xhigh, max)'.
-const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
+// The levels `--effort` takes: the CLI reference (https://code.claude.com/docs/en/cli-reference), read 2026-12-07;
+// `claude --help` prints the installed version's list.
+const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'];
 const KEYCHAIN_ITEM = /^[A-Za-z0-9._-]+$/;
 // A fixture's run.env never carries a login, an API key or the isolation the plan sets itself.
 const ENV_REFUSED = new Set([...SECRETS, 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'HOME', 'CLAUDE_CONFIG_DIR', 'PATH', 'TMPDIR']);
 // A shell tool's non-zero exit comes back is_error with this head - the command RAN.
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
 const EXIT_STATUS = /^Exit code \d+/;
-// An AskUserQuestion Claude Code closed on its idle timeout - nobody answered (the hook prelude's own pattern, one home).
-const ASK_TIMEOUT_RE = (() => { try { return (require(path.join(ROOT, 'stack', 'hooks', 'hook-prelude.mts')) as typeof import('../stack/hooks/hook-prelude.mts')).ASK_TIMEOUT_RE; } catch { return /\bNo response after \d+\s*s\b/i; } })();
 // A user row the harness wrote with no isMeta - a task notice, a command's output, a peer session's message, an
 // interrupt marker (hook-prelude.mts harnessPrompt's list) - is no typed turn: it marks as an attachment.
 const HARNESS_ROW = /^\s*(?:<(?:local-command-stdout|local-command-caveat|task-notification|agent-message|bash-input|bash-stdout|bash-stderr|system-reminder)\b|Another Claude session sent a message:|\[Request interrupted by user)/;
@@ -585,7 +582,7 @@ export function compareReps(before: readonly (RepGrade | null)[] | undefined, af
     return { rows, verdict };
 }
 
-export function formatCompare(c: Comparison): string
+function formatCompare(c: Comparison): string
 {
     const out = c.rows.map((r) => `  ${r.skill} ${r.level} ${r.step}: before ${r.before}, after ${r.after} -> ${r.outcome}`);
     out.push(`ship rule: ${c.verdict} - ${c.worse} worse, ${c.inconclusive} inconclusive, ${c.notRun} not run, ${c.notGraded} not graded`);
@@ -610,7 +607,7 @@ function gradeArm(dir: string, skills: string[], levels: string[]): ArmGrades
     return grades;
 }
 
-export function formatGrade(r: GradeResult): string
+function formatGrade(r: GradeResult): string
 {
     const out = [`skill-comply: ${r.skill}${r.level ? ` (level ${r.level})` : ''} - ${r.passed} of ${r.graded} graded steps followed${r.skipped ? `, ${r.skipped} skipped offline` : ''}`];
     const width = Math.max(...r.steps.map((s) => s.id.length));
@@ -845,7 +842,13 @@ export function replayPlan({ skills, levels, source, out, model, budget = 2, cla
     const config = path.join(out, 'config');
     if (!source) add(`node ${q(path.join(ROOT, 'scripts', 'clean-export.mts'))} ${q(ROOT)} ${q(src)}`, 'prep', 'one source snapshot for every run');
     add(`mkdir -p ${q(home)} ${q(config)}`);
-    const clean = `env -i PATH="$PATH" TMPDIR="\${TMPDIR:-/tmp}" HOME=${q(home)} CLAUDE_CONFIG_DIR=${q(config)}`;
+    // A `claude` under the throwaway HOME finds no keychain, and a credential save there opens macOS's 'Keychain Not Found'
+    // dialog: a `security` stub first on the PATH of each step that can start one answers every find with not-found. The
+    // billed step's own keychain read (--token-keychain) runs before its PATH changes.
+    const stubs = path.join(out, 'bin');
+    const stub = path.join(stubs, 'security');
+    add(`mkdir -p ${q(stubs)} && printf '#!/bin/sh\\ncase "$1" in find-*) exit 44;; esac\\nexit 1\\n' > ${q(stub)} && chmod +x ${q(stub)}`);
+    const clean = `env -i PATH=${q(stubs)}:"$PATH" TMPDIR="\${TMPDIR:-/tmp}" HOME=${q(home)} CLAUDE_CONFIG_DIR=${q(config)}`;
     const unset = [...SECRETS, ...stackEnvKeys(), ...(tokenKeychain !== undefined ? ['ANTHROPIC_API_KEY'] : [])].map((k) => `-u ${k}`).join(' ');
     for (const skill of skills)
     {
@@ -878,14 +881,14 @@ export function replayPlan({ skills, levels, source, out, model, budget = 2, cla
             if (effort) flags.push(`--effort ${effort}`);
             flags.push(`--max-budget-usd ${budget}`);
             if (runModel) flags.push(`--model=${q(runModel)}`);
-            add(`(cd ${q(proj)} && ${login}printf '%s' ${q(e.prompts[level])} | env ${unset}${pairs} HOME=${q(home)} CLAUDE_CONFIG_DIR=${q(config)} ${q(claude)} ${flags.join(' ')} > ${q(transcript)})`, 'billed');
+            add(`(cd ${q(proj)} && ${login}printf '%s' ${q(e.prompts[level])} | env ${unset}${pairs} HOME=${q(home)} CLAUDE_CONFIG_DIR=${q(config)} PATH=${q(stubs)}:"$PATH" ${q(claude)} ${flags.join(' ')} > ${q(transcript)})`, 'billed');
             add(`node ${q(import.meta.filename)} grade ${q(skill)} ${q(transcript)} --level ${level}`, 'grade');
         }
     }
     return cmds;
 }
 
-export function formatPlan(cmds: Command[], { skills, levels, budget }: PlanShape): string
+function formatPlan(cmds: Command[], { skills, levels, budget }: PlanShape): string
 {
     const billed = cmds.filter((c) => c.kind === 'billed').length;
     const out = ['#!/bin/bash',
@@ -950,7 +953,7 @@ const USAGE = `usage:
   skill-comply.mts replay --live    (same flags - starts billed nested sessions)
   skill-comply.mts compare <before-out> <after-out> [--skill a,b] [--level a,b]`;
 
-export function main(argv: string[]): number
+function main(argv: string[]): number
 {
     const [mode, ...rest] = argv;
     let parsed: ReturnType<typeof parseFlags>;
@@ -1059,6 +1062,6 @@ export function main(argv: string[]): number
 
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
 {
-    (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
+    blockingStdio();
     process.exitCode = main(process.argv.slice(2));
 }

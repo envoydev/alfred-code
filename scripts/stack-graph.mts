@@ -1,31 +1,21 @@
 #!/usr/bin/env node
 // Build the stack dependency graph (meta/stack-graph.json) from the same
 // sources the lint reads. Edges are directional and skills never pull skills:
-//   agent  -> skill (declared skills: frontmatter, else body backtick mentions)
+//   agent  -> skill (declared skills: frontmatter only - a body mention is no edge)
 //   rule   -> skill / agent (body backtick mentions) + paths from frontmatter
 //   skill/agent/rule -> mcp / plugin (body backtick mentions)
 // Mentions are BACKTICKED tokens only (the same reliable signal the lint uses),
 // so prose words like the English 'memory' never create a false edge.
-import fs from 'fs';
+import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { existsSync, realpathSync } from 'node:fs';
-import path from 'path';
+import path from 'node:path';
+// Imported first: lint-skills.mts makes every utf8 fs.readFileSync of the process take CRLF as LF as it loads, so the
+// patterns below stay written for `\n` on a Windows checkout.
 import * as lint from './lint-skills.mts';
+import { blockingStdio } from '../stack/hooks/hook-prelude.mts';
+import { CORE_DEP_PLUGINS } from './install/plugins-command.mts';
 
 const require = createRequire(import.meta.url);
-// --- CRLF normalization, once, at the boundary --------------------------------------------------
-// A Windows checkout has CRLF line endings (git's autocrlf converts on the way out), and JS treats
-// `\r` as a LINE TERMINATOR: `.` does not match it. So a pattern ending `(#.*)?$` fails on every
-// commented line. Text read here is never sensitive to which bytes end a line, so normalize every
-// utf8 read and let every regex below stay written for `\n`.
-const _readFileSync = fs.readFileSync;
-fs.readFileSync = ((p: fs.PathOrFileDescriptor, o?: fs.ReadFileSyncOptions | BufferEncoding | null) =>
-{
-    if (typeof o === 'string') return o === 'utf8' ? String(_readFileSync(p, o)).replace(/\r\n/g, '\n') : _readFileSync(p, o);
-    if (o === undefined || o === null) return _readFileSync(p, o);
-    return o.encoding === 'utf8' ? String(_readFileSync(p, o)).replace(/\r\n/g, '\n') : _readFileSync(p, o);
-}) as typeof fs.readFileSync;
-
 const yaml = require('js-yaml') as lint.Yaml;
 
 interface Catalogs
@@ -50,7 +40,7 @@ interface AgentNode
     suggests?: undefined;
 }
 interface RuleNode { skills: string[]; agents: string[]; mcps: string[]; plugins: string[]; paths: unknown[] }
-export interface StackGraph
+interface StackGraph
 {
     generatedBy: string;
     skills: Record<string, { mcps: string[]; plugins: string[] }>;
@@ -67,7 +57,7 @@ function isObject(value: unknown): value is Record<string, unknown>
 }
 
 const { ROOT, SKILLS_DIR, AGENTS_DIR, CLAUDE_RULES_DIR, MANIFEST_JSON } = lint.paths;
-export const GRAPH_FILE = path.join(ROOT, 'meta', 'stack-graph.json');
+const GRAPH_FILE = path.join(ROOT, 'meta', 'stack-graph.json');
 
 function frontmatterBlock(text: string): string | null
 {
@@ -132,7 +122,7 @@ function catalogs(): Catalogs
 // by skill x', which reads like something the user still has to pick.
 function dependencyPlugins(): string[]
 {
-    const { CORE_DEP_PLUGINS } = require('./install/plugins-command.mts') as typeof import('./install/plugins-command.mts');
+
     return CORE_DEP_PLUGINS.map((spec) => spec.split('@')[0] ?? '').sort();
 }
 
@@ -327,7 +317,7 @@ export function readCommitted(): string | null
 
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
 {
-    (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
+    blockingStdio();
     const out = serialize(buildStackGraph());
     if (process.argv.includes('--write'))
     {

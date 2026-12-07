@@ -31,6 +31,8 @@ import { pluginCache } from './install/source.mts';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.join(import.meta.dirname, '..');
+// Every case plants its own plugin caches: a plugins root the caller's session moved would send each lookup past them.
+delete process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR;
 // The capture group a pattern always fills: its text, a failure where the match is missing or missed it.
 const groupAt = (parts: RegExpMatchArray | null, index = 1): string => {
     const part = parts?.[index];
@@ -121,7 +123,7 @@ const nativePath = (p: string): string => process.platform === 'win32'
 // never a formula copied into the test: a copy spelled the root the way os.tmpdir() does while the
 // snippet reads the real path, so every cleanup missed and each run left its markers in /tmp.
 function markOf(home: string): string {
-    const lines = protocolSnippet('bash', 0).split('\n').filter((l) => /^(RUN_ROOT|MARK)=/.test(l));
+    const lines = protocolSnippet('bash', 0).split('\n').filter((l) => /^(RUN_ROOT|TD|MARK)=/.test(l));
     assert.ok(lines.some((l) => l.startsWith('MARK=')), 'the bash snippet names no MARK= line');
     return nativePath(execFileSync('bash', ['-c', `${lines.join('\n')}\nprintf '%s' "$MARK"`], { cwd: home, encoding: 'utf8' }));
 }
@@ -699,7 +701,7 @@ test('READER-1: the snapshot reads a moved plugins root; unset, empty or blank r
         const home = plantBare(cfg, 'envoydev', 'alfred-code', '2.0.0');
         const away = path.join(moved, 'cache', 'envoydev', 'alfred-code', '3.0.0');
         fs.mkdirSync(path.dirname(away), { recursive: true });
-        fs.renameSync(plantBare(fs.mkdtempSync(path.join(os.tmpdir(), 'srccache-tmp-')), 'envoydev', 'alfred-code', '3.0.0'), away);
+        fs.renameSync(plantBare(path.join(cfg, 'staging'), 'envoydev', 'alfred-code', '3.0.0'), away);   // staged inside cfg, which the finally removes
         const VAR = 'CLAUDE_CODE_PLUGIN_CACHE_DIR';
         assert.strictEqual(pluginCache(cfg, { [VAR]: moved }), away, 'set: <root>/cache');
         for (const v of [undefined, '', '   ']) assert.strictEqual(pluginCache(cfg, v === undefined ? {} : { [VAR]: v }), home, `${JSON.stringify(v)}: <config>/plugins/cache`);

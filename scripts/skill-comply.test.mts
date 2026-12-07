@@ -5,13 +5,11 @@ import assert from 'node:assert';
 import { execFileSync, spawnSync } from 'node:child_process';
 import type { SpawnSyncOptions } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import * as sc from './skill-comply.mts';
 
-const require = createRequire(import.meta.url);
 const SCRIPT = path.join(import.meta.dirname, 'skill-comply.mts');
 
 const POSIX_ONLY = { skip: process.platform === 'win32' && 'the replay plan is a POSIX shell script' };
@@ -715,11 +713,11 @@ test('check: every shipped expectation is valid and its quotes are still in the 
         'tier4-compaction', 'tier4-db-test', 'tier4-docs-placement', 'tier4-house-voice', 'tier4-red-build', 'tier4-secret-handoff', 'tier4-secret-run'];
     const listed = sc.listSkills();
     for (const name of base) assert.ok(listed.includes(name), `${name} is still shipped`);
-    // A fixture added by a prose A/B group is pinned in that group's own scripts/skill-comply-prose-<group>.test.js (the
+    // A fixture added by a prose A/B group is pinned in that group's own scripts/skill-comply-prose-<group>.test.mts (the
     // 2026-11-04 round: a group's fixtures ship or leave with its verdict), or in a gate round's own
-    // scripts/skill-comply-g<n>.test.js (the workspace G2 rule A/B), so no stray folder passes unnamed.
+    // scripts/skill-comply-g<n>.test.mts (the workspace G2 rule A/B), so no stray folder passes unnamed.
     const prose = fs.readdirSync(import.meta.dirname).filter((f) => /^skill-comply-(prose-[A-Z]|g\d+)\.test\.(js|mts)$/.test(f)).map((f) => fs.readFileSync(path.join(import.meta.dirname, f), 'utf8')).join('\n');
-    for (const name of listed.filter((n) => !base.includes(n))) assert.ok(prose.includes(`'${name}'`), `${name} is pinned by no skill-comply-prose-<group>.test.js`);
+    for (const name of listed.filter((n) => !base.includes(n))) assert.ok(prose.includes(`'${name}'`), `${name} is pinned by no skill-comply-prose-<group>.test.mts`);
     const r = cli(['check']);
     assert.strictEqual(r.code, 0, r.out + r.err);
 });
@@ -790,11 +788,13 @@ test('replay --dry-run prints one runnable plan and creates nothing', POSIX_ONLY
             const fixture = must(must(b.match(/[\\/]([^\\/]+)[\\/](?:explicit|plain|adverse)[\\/]transcript\.jsonl\)$/))[1]);
             assert.ok(b.includes(`--max-budget-usd 1.5 --model=${sc.loadExpectation(fixture).data.run.model || 'claude-sonnet-4-5'} > `), fixture);
             assert.ok(b.includes(`CLAUDE_CONFIG_DIR=${path.join(out, 'config')}`));
+            assert.ok(b.includes(`CLAUDE_CONFIG_DIR=${path.join(out, 'config')} PATH=${path.join(out, 'bin')}:"$PATH" `), 'the billed claude finds the security stub first');
         }
         assert.ok(billed.every((b) => !/mcp__/.test(b)), 'no fixture allows a stack server tool - the stack ships none');
         const installs = lines.filter((l) => l.includes('alfred-code.js install'));
         assert.strictEqual(installs.length, runs);
-        for (const i of installs) assert.match(i, /env -i PATH="\$PATH" .* ALFRED_CODE_SKILLS_VIA_PLUGIN=false ALFRED_CODE_HOOKS_VIA_PLUGIN=false ALFRED_CODE_MCPS_VIA_PLUGIN=false node /);
+        assert.ok(lines.includes(`mkdir -p ${path.join(out, 'bin')} && printf '#!/bin/sh\\ncase "$1" in find-*) exit 44;; esac\\nexit 1\\n' > ${path.join(out, 'bin', 'security')} && chmod +x ${path.join(out, 'bin', 'security')}`), 'a security stub, made once');
+        for (const i of installs) assert.match(i, /env -i PATH=\S+[\\/]bin:"\$PATH" .* ALFRED_CODE_SKILLS_VIA_PLUGIN=false ALFRED_CODE_HOOKS_VIA_PLUGIN=false ALFRED_CODE_MCPS_VIA_PLUGIN=false node /);
         // The scaffold's commit leaves ~300 loose objects, past git's loose-objects threshold (100), so an
         // unconfigured project starts a DETACHED `git maintenance run --auto` that is still packing into
         // .git/objects when the run is deleted (reproduced: ENOTEMPTY, a tmp_pack left behind).
@@ -841,7 +841,7 @@ test('replay --dry-run prints one runnable plan and creates nothing', POSIX_ONLY
 // real session: the real installer runs on the copy route in a throwaway project, the scaffold
 // commits its baseline, the stub answers the billed step with a canned compliant transcript, and
 // the grade lands.
-test('replay --live against a stub claude installs, scaffolds, records and grades', POSIX_ONLY, () =>
+test('replay --live against a stub claude installs, scaffolds, records and grades', POSIX_ONLY, async () =>
 {
     const dir = tmp('skill-comply-live-');
     try
@@ -862,7 +862,8 @@ test('replay --live against a stub claude installs, scaffolds, records and grade
         assert.match(r.out, /csharp \(level plain\) - 3 of 3 graded steps followed, 1 skipped offline/);
         const proj = path.join(out, 'csharp', 'plain', 'project');
         assert.ok(fs.existsSync(path.join(proj, '.claude', 'skills', 'csharp', 'SKILL.md')), 'the copy route copied the skill under test');
-        assert.ok(fs.existsSync(must((require('./install/copy.mts') as typeof import('./install/copy.mts')).ruleAt(proj, 'csharp-conventions'))), 'and the rule carrying its load contract');
+        const { ruleAt } = await import('./install/copy.mts');
+        assert.ok(fs.existsSync(must(ruleAt(proj, 'csharp-conventions'))), 'and the rule carrying its load contract');
         assert.strictEqual(execFileSync('git', ['-C', proj, 'log', '--format=%s'], { encoding: 'utf8' }).trim(), 'baseline');
         assert.strictEqual(execFileSync('git', ['-C', proj, 'status', '--porcelain'], { encoding: 'utf8' }).trim(), '');
         assert.strictEqual(fs.readFileSync(path.join(out, 'csharp', 'plain', 'transcript.jsonl'), 'utf8'), fs.readFileSync(canned, 'utf8'));

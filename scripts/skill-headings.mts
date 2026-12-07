@@ -16,7 +16,7 @@ import { FILE, headingOf, headingHash } from './install/skill-headings.mts';
 const SKILL_PATH = /^(?:stack\/)?skills\/([^/]+)\/SKILL\.md$/;
 const ZERO = /^0+$/;
 
-export function collect(root: string): Map<string, Set<string>>
+function collect(root: string): Map<string, Set<string>>
 {
     const out = new Map<string, Set<string>>();
     const add = (name: string, text: string): void =>
@@ -73,13 +73,36 @@ export function collect(root: string): Map<string, Set<string>>
     return out;
 }
 
+/**
+ * The hashes the file already holds, per skill name.
+ * @returns No entry where the file is absent or holds no `skills`.
+ * @throws Error where the file is not JSON, or its `skills` is not an object of hash lists: rewritten from history
+ * alone it would drop what a shallow clone cannot see.
+ */
+function readPrior(file: string): [string, string[]][]
+{
+    if (!fs.existsSync(file)) return [];
+    const text = fs.readFileSync(file, 'utf8');
+    let data: unknown;
+    try { data = JSON.parse(text); }
+    catch (err) { throw new Error(`${FILE} is not valid JSON - fix or delete it, then run again`, { cause: err }); }
+    const skills = typeof data === 'object' && data !== null && 'skills' in data ? data.skills : undefined;
+    if (skills === undefined || skills === null) return [];
+    if (typeof skills !== 'object' || Array.isArray(skills)) throw new Error(`${FILE}: 'skills' is not an object of hash lists - fix or delete it, then run again`);
+    const entries: [string, unknown][] = Object.entries(skills);
+    return entries.map(([name, list]): [string, string[]] =>
+    {
+        if (!Array.isArray(list) || !list.every((hash): hash is string => typeof hash === 'string')) throw new Error(`${FILE}: skills.${name} is not a list of hashes - fix or delete it, then run again`);
+        return [name, list];
+    });
+}
+
 export function write(root: string): { file: string; changed: boolean; names: number; hashes: number }
 {
     const file = path.join(root, FILE);
-    let prior: Record<string, string[]> = {};
-    try { prior = JSON.parse(fs.readFileSync(file, 'utf8')).skills || {}; } catch { prior = {}; }
+    const prior = readPrior(file);
     const found = collect(root);
-    for (const [name, list] of Object.entries(prior))
+    for (const [name, list] of prior)
     {
         const hashes = found.get(name);
         if (!hashes) continue;   // no longer shipped
@@ -98,9 +121,10 @@ export function write(root: string): { file: string; changed: boolean; names: nu
 
 if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
 {
-    const i = process.argv.indexOf('--root');
-    // @ts-expect-error - a `--root` with no value hands undefined to path.resolve, which throws as the JavaScript did; a guard would change that
-    const root = path.resolve(i === -1 ? path.join(import.meta.dirname, '..') : process.argv[i + 1]);
+    const flagAt = process.argv.indexOf('--root');
+    const rootArg = flagAt === -1 ? path.join(import.meta.dirname, '..') : process.argv[flagAt + 1];
+    if (rootArg === undefined) throw new Error('skill-headings: --root needs a path');
+    const root = path.resolve(rootArg);
     const r = write(root);
     console.log(`${r.changed ? 'wrote' : 'unchanged'} ${path.relative(root, r.file)} - ${r.names} skill names, ${r.hashes} headings`);
 }

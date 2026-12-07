@@ -157,9 +157,8 @@ test('stack-manifest: the twins folder is gone, and no script or test names it',
             if (entry.name === 'node_modules' || entry.name.startsWith('.')) continue;
             const full = path.join(dir, entry.name);
             if (entry.isDirectory()) { walk(full); continue; }
-            // .ps1 joined the filter after fix-serena-ts-windows.ps1's relocated header named the
-            // deleted twin unmarked and slipped through the old js|md|json-only filter.
-            if (!/\.(js|md|json|ps1)$/.test(entry.name)) continue;
+            // Every code and text kind the tree holds: a script, a test or a doc of any of them can name the deleted path.
+            if (!/\.(js|cjs|mjs|ts|cts|mts|md|json|ps1)$/.test(entry.name)) continue;
             check(full);
         }
     };

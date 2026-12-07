@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { execFileSync, spawnSync } from 'node:child_process';
+import { scrubbed } from './hook-test-env.mts';
 
 const require = createRequire(import.meta.url);
 const SCRIPT = path.join(import.meta.dirname, '..', 'stack', 'skills', 'task-solve', 'scripts', 'spec-check.js');
@@ -243,7 +244,7 @@ test('--touched: the size re-check counts the run\'s files against the row cap',
     fs.writeFileSync(path.join(repo, '.alfred', '.gitignore'), '*\n!docs/\n');
     fs.mkdirSync(path.join(repo, '.claude'));
     fs.writeFileSync(path.join(repo, '.claude', 'settings.json'), '{}\n');
-    const check = (size: string) => spawnSync(process.execPath, [SCRIPT, '--touched', size], { cwd: repo, encoding: 'utf8', env: { ...process.env, ALFRED_CODE_DOCS_PATH: '.alfred\\docs' } }).stdout.trim();
+    const check = (size: string) => spawnSync(process.execPath, [SCRIPT, '--touched', size], { cwd: repo, encoding: 'utf8', env: { ...scrubbed(), ALFRED_CODE_DOCS_PATH: '.alfred\\docs' } }).stdout.trim();
     fs.writeFileSync(path.join(repo, 'a.cs'), 'y\n');
     fs.writeFileSync(path.join(repo, 'new.cs'), 'n\n');
     assert.strictEqual(check('small'), 'size check: small holds - 2 of 3 file(s) touched: a.cs, new.cs');
@@ -258,7 +259,7 @@ test('--touched: the size re-check counts the run\'s files against the row cap',
     assert.strictEqual(check('small'), 'size check: raise to standard - 4 files touched, small allows 3: a.cs, b.cs, c.cs, old-notes.txt', 'the state/sessions/ record wins over the legacy one');
     assert.match(check('huge'), /^size check: unknown size 'huge'/);
     const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-touched-none-'));
-    try { assert.match(spawnSync(process.execPath, [SCRIPT, '--touched', 'small'], { cwd: outside, encoding: 'utf8' }).stdout, /not a git checkout/); }
+    try { assert.match(spawnSync(process.execPath, [SCRIPT, '--touched', 'small'], { cwd: outside, encoding: 'utf8', env: scrubbed() }).stdout, /not a git checkout/); }
     finally { fs.rmSync(outside, { recursive: true, force: true }); }
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
 });
