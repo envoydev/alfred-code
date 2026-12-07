@@ -13,7 +13,7 @@ import * as layout from './layout.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./plan-status.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 
-export const SCHEMA = 1;
+const SCHEMA = 1;
 export const MAX_BYTES = 1048576;
 // What `resume` prints at most. Claude Code reads back 30,000 characters of a shell result by default
 // (BASH_MAX_OUTPUT_LENGTH, code.claude.com/docs/en/env-vars); past it the session gets a file and a preview, and the
@@ -57,7 +57,7 @@ export type Completion = { suite: string | null; open: string[] };
 export type Reopen = { at: string; why: string | null; approvedAt: string | null; gate: Gate | null; task: string | null };
 export type Dropped = { id: string; title: string; at: string; why: string | null };
 export type Decision = { at: string; task: string | null; choice: string; precedent: string };
-export type Deviation = { at: string; task: string | null; what: string; why: string; asked: string | null };
+type Deviation = { at: string; task: string | null; what: string; why: string; asked: string | null };
 export interface Status
 {
     schema: number;
@@ -375,6 +375,19 @@ interface Card { id: string; title: string; estimateMin: number | null; estimate
 const CARD_RE = /^### Task ([1-9]\d*) - (.+)$/;
 const CARD_LIKE_RE = /^### Task(?: |$)/;
 const ESTIMATE_RE = /^\s*-\s*estimate:\s*(\d+)\s*m\b/i;
+// Per line, whether it sits outside every fenced block: a fence's own lines and the lines between them are inside.
+function outsideFences(lines: string[]): boolean[]
+{
+    let fence: string | null = null;
+    return lines.map((line) =>
+    {
+        const marker = /^(`{3,}|~{3,})/.exec(line);
+        if (fence) { if (marker && marker[1]?.[0] === fence) fence = null; return false; }
+        if (marker) { fence = marker[1]?.[0] ?? null; return false; }
+        return true;
+    });
+}
+
 // The title, the cards and their estimates from a plan's Markdown; a fenced block holds no heading and no estimate.
 export function parseCards(markdown: string)
 {
@@ -382,13 +395,11 @@ export function parseCards(markdown: string)
     let title: string | null = null;
     const cards: Card[] = [];
     const problems: string[] = [];
-    let fence: string | null = null;
     let card: Card | null = null;
+    const outside = outsideFences(lines);
     lines.forEach((line, i) =>
     {
-        const marker = /^(`{3,}|~{3,})/.exec(line);
-        if (fence) { if (marker && marker[1]?.[0] === fence) fence = null; return; }
-        if (marker) { fence = marker[1]?.[0] ?? null; return; }
+        if (!outside[i]) return;
         if (title === null && /^# /.test(line)) title = line.slice(2).trim().replace(/ - plan$/, '');
         if (/^#{2,3} /.test(line)) card = null;
         const c = CARD_RE.exec(line);
@@ -420,14 +431,14 @@ export function resumeText(status: Status): string
     const note = status.resume && status.resume.note;
     return note ? `${fold(note)} - ${next}` : next;
 }
-export const tasksLine = (status: Status, suffix = ''): string => { const c = counts(status); return `Tasks: ${c.done} of ${c.total} done${suffix}`; };
+const tasksLine = (status: Status, suffix = ''): string => { const c = counts(status); return `Tasks: ${c.done} of ${c.total} done${suffix}`; };
 
-export const newTask = (id: string, title: string, estimateMin: number | null): Task => ({ id, title, status: 'todo', estimateMin, startedAt: null, doneAt: null,
+const newTask = (id: string, title: string, estimateMin: number | null): Task => ({ id, title, status: 'todo', estimateMin, startedAt: null, doneAt: null,
     result: null, needs: null, why: null, card: null, by: null });
 
 // Sync's merge of the Markdown's cards into the tasks (spec 3's sync row and its order rule). Returns a refusal or
 // null; the status is changed in place.
-export function syncTasks(status: Status, parsed: ParsedCards, at: string): string | null
+function syncTasks(status: Status, parsed: ParsedCards, at: string): string | null
 {
     if (parsed.problems.length) return parsed.problems[0] ?? null;
     const retired = new Set(status.retiredIds);
@@ -528,7 +539,7 @@ export function mutate(plan: PlanRef, verb: string, change: (status: Status, ctx
         const read = readStatus(plan.dir);
         let before: Status | null = null;
         let status: Status;
-        if (read.ok) { before = read.status; status = JSON.parse(JSON.stringify(read.status)); }
+        if (read.ok) { before = read.status; status = structuredClone(read.status); }
         else if (read.why === 'absent')
         {
             if (!ctx.createIfAbsent) throw new Refusal(2, 'no status yet - run sync');
@@ -917,17 +928,11 @@ function verbShow(plan: PlanRef, ctx: Ctx): Done
     return { code: 0, out };
 }
 
-// The Markdown's lines outside fences, each with its fence state, so a quoted heading is never read as one.
+// Which lines are `##` or `###` headings outside a fenced block, so a quoted heading is never read as one.
 function headingAt(lines: string[]): boolean[]
 {
-    let fence: string | null = null;
-    return lines.map((line) =>
-    {
-        const marker = /^(`{3,}|~{3,})/.exec(line);
-        if (fence) { if (marker && marker[1]?.[0] === fence) fence = null; return false; }
-        if (marker) { fence = marker[1]?.[0] ?? null; return false; }
-        return /^#{2,3} /.test(line);
-    });
+    const outside = outsideFences(lines);
+    return lines.map((line, i) => outside[i] === true && /^#{2,3} /.test(line));
 }
 
 function verbResume(plan: PlanRef, ctx: Ctx): Done
@@ -1022,11 +1027,11 @@ export function parseCall(command: unknown): { verb: string; plan: string | null
     return { verb, plan, task: valueOf('--task') };
 }
 
-// Every problem of one plan's status.json: null when it has none, or [] when absent.
 // A plan folder as layout.planFiles lists it; a flat plan has no dir.
 interface FolderPlan { id: string; shape: 'folder'; md: string; dir: string; mtimeMs: number }
 const isFolder = (p: { shape: string }): p is FolderPlan => p.shape === 'folder';
 
+// Every problem of one plan's status.json: [] when it has none, null when it is absent.
 function problemsOf(dir: string): string[] | null
 {
     const read = readStatus(dir);
@@ -1092,7 +1097,6 @@ function verbList(ctx: Ctx): Done
     return { code: 0, out };
 }
 
-// The verbs this engine answers; a later task adds its own here.
 // The plan a verb that takes --plan works on: run() resolves it for each of them (TAKES lists the flag as needed).
 function needPlan(ctx: Ctx): PlanRef
 {
@@ -1100,7 +1104,8 @@ function needPlan(ctx: Ctx): PlanRef
     return ctx.plan;
 }
 
-export const HANDLERS: Record<string, Handler> = {
+// The verbs this engine answers, each by its handler.
+const HANDLERS: Record<string, Handler> = {
     sync: (ctx) => verbSync(needPlan(ctx), ctx),
     gate: (ctx) => verbGate(needPlan(ctx), ctx),
     approve: (ctx) => verbApprove(needPlan(ctx), ctx),

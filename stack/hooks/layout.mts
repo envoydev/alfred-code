@@ -6,19 +6,17 @@
 //   <data root>/statistics/   the ledgers - hook-blocks/, tools-usage/, usage-report/, docs-log.jsonl; never committed
 // Before 2.8.0 all of it sat under the docs root. The core plugin updates its hooks itself, while the folders move
 // only when /alfred-code:update runs, so a hook WRITES the new path and READS the new path first, the old one second
-// (findState / findStats / planDirs) - for the rest of the 2.x line; the fallback goes in 3.0. LAYOUT_MOVES is the
-// move map the installer applies (scripts/install/docs.mts migrateLayout). Only Node's own modules are required (fs, path,
-// os) plus ./workspace-file.mts, the workspace record's one reader - itself an engine: the engines copy both beside
-// themselves (HOOK_ENGINES) and load them with no prelude.
-import fs from 'fs';
-import { createRequire } from 'node:module';
-import os from 'os';
-import path from 'path';
+// (findState / findStats / planDirs), while an install that was never updated still holds the old one. LAYOUT_MOVES is
+// the move map the installer applies (scripts/install/docs.mts migrateLayout). Only Node's own modules are imported (fs,
+// path, os, crypto) plus ./workspace-file.mts, the workspace record's one reader - itself an engine: the engines copy
+// both beside themselves (HOOK_ENGINES) and load them with no prelude.
+import { createHash } from 'node:crypto';
+import fs, { type Dirent, type Stats } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import * as workspaceFile from './workspace-file.mts';
-const require = createRequire(import.meta.url);
 
 type Env = NodeJS.ProcessEnv;
-type Stats = import('fs').Stats;
 interface IgnoreEntry { category: string; name: string }
 interface Member { root: string; rel: string; dataRoot: string; ignores: IgnoreEntry[]; kept: string[] }
 interface PlanFile { id: string; shape: 'folder' | 'flat'; md: string; dir: string | null; mtimeMs: number }
@@ -110,7 +108,7 @@ export function approvalStamps(root: string, env: Env = process.env): string[]
     const dir = statePath(root, 'approvals', '', env);
     const out: string[] = [];
     if (exists(path.join(dir, 'APPROVAL'))) out.push(path.join(dir, 'APPROVAL'));
-    let entries: import('fs').Dirent[] = [];
+    let entries: Dirent[] = [];
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); }
     catch { return out; }
     for (const e of entries.filter((d) => d.isDirectory() && PLAN_ID.test(d.name)).map((d) => d.name).sort())
@@ -123,7 +121,7 @@ export function approvalStamps(root: string, env: Env = process.env): string[]
 
 // PF1 D1: a plan is a folder `plans/<id>/` holding `<id>.md` (and its status.json / scoring.json), or a flat
 // `plans/<name>.md` of an older release. A folder id is a plan id that is no Windows device name and does not end in a
-// dot - handoff.js DEVICE copied, so a folder made on one OS opens on the other.
+// dot, so a folder made on one OS opens on the other.
 export const PLAN_DEVICE = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])(?:\..*)?$/i;
 export const planFolderId = (name: unknown): boolean => typeof name === 'string' && PLAN_ID.test(name) && !PLAN_DEVICE.test(name) && !name.endsWith('.');
 const statOf = (file: string): Stats | null => { try { return fs.statSync(file); } catch { return null; } };
@@ -187,8 +185,8 @@ export const ARCH_RENAME = Object.freeze({
     references: 'references', history: 'history',
 });
 // Which file is the project's run book (the project split, 2026-10-29): the new name, else the old one an install not
-// yet updated holds, else the new name (nothing captured yet). One home for the code's readers; docs.js re-exports it,
-// and awareness-state.js keeps its own two-name list, held to this one by a test.
+// yet updated holds, else the new name (nothing captured yet). One home for the code's readers; docs-command.mts
+// re-exports it, and awareness-state-command.mts keeps its own two-name list, held to this one by a test.
 export function runBookKey(docsDir: string): string
 {
     const has = (key: string) => exists(path.join(docsDir, 'awareness', `${key}.md`));
@@ -272,7 +270,7 @@ export function worktreeMain(top: string): string | null
 // The checkout's git top level: the first folder at or above `from` holding a `.git`, '' when a home or '/' comes first.
 // A `.git` another user owns is no repository (git(1) SECURITY, safe.directory). `uid` is null where the platform has none.
 const ownUid = () => (typeof process.getuid === 'function' ? process.getuid() : null);
-export function gitTopOf(from: string, { home = (require('os') as typeof import('os')).homedir(), uid = ownUid() }: { home?: string | undefined, uid?: number | null | undefined } = {}): string
+export function gitTopOf(from: string, { home = os.homedir(), uid = ownUid() }: { home?: string | undefined, uid?: number | null | undefined } = {}): string
 {
     const homeKey = dirKey(home);
     for (let at = from; ;)
@@ -287,7 +285,7 @@ export function gitTopOf(from: string, { home = (require('os') as typeof import(
     }
 }
 
-export function projectRootOf(start: string | undefined, { home = (require('os') as typeof import('os')).homedir() }: { home?: string | undefined } = {}): { checkout: string, project: string }
+export function projectRootOf(start: string | undefined, { home = os.homedir() }: { home?: string | undefined } = {}): { checkout: string, project: string }
 {
     const from = path.resolve(start || process.cwd());
     const top = gitTopOf(from, { home });
@@ -344,11 +342,11 @@ const wsReal = (p: string): string =>
     try { return fs.realpathSync.native(p); }
     catch { try { return fs.realpathSync(p); } catch { return path.resolve(p); } }
 };
-// THE TREE KEY (workspace.js realKey is this): one spelling per folder for every compare of the folders the installer
+// THE TREE KEY (scripts/install/workspace.mts realKey is this): one spelling per folder for every compare of the folders the installer
 // and the hooks walk - the real path (macOS /tmp is /private/tmp, a Windows 8.3 name expanded), `/` separated, case-folded
 // where the disk folds case by default. A path that does not exist keys as its resolved spelling. The plugin listing's
-// projectPath is compared by another rule, the listing key (plugins.js projectKey): the CLI keeps that case.
-// path-key: the real path, '/' separated, case-folded on darwin, win32 and any drive-letter path - one rule for every folder compare (bug 5 of the complexity audit).
+// projectPath is compared by another rule, the listing key (scripts/install/plugins-command.mts projectKey): the CLI keeps that case.
+// path-key: the real path, '/' separated, case-folded on darwin, win32 and any drive-letter path - one rule for every compare of the walked folders (bug 5 of the complexity audit).
 export function pathKey(p: unknown, platform: string = process.platform): string
 {
     const s = String(p);
@@ -381,7 +379,7 @@ export function ownWorkspace(projectRoot: string, { env = process.env }: { env?:
 // a member's `kept` the lines it keeps for the holder just below it (its record's `keptFor` for that child); `ignores` the project's own workspace record's, read once for the loader; `garbage` each record the walk read as not
 // valid JSON, its file relative to the start, the start's own first (docs-session says each at session start); `startData`
 // the start's data root when the caller already read it. A hop needs
-// a strict ancestor holding a stamp whose workspace record lists this folder as a child (workspace.js chain()); a note
+// a strict ancestor holding a stamp whose workspace record lists this folder as a child (scripts/install/workspace.mts chain()); a note
 // names the file the refused record was read from. An ancestor's record is its `.alfred`'s. The kill switch is the
 // caller's to apply: this reads the chain whatever it says.
 export function workspaceChain(projectRoot: string, { env = process.env, maxDepth = 8, startData }: { env?: Env | undefined, maxDepth?: number | undefined, startData?: string | undefined } = {}): { members: Member[], notes: string[], ignores: IgnoreEntry[], garbage: string[], ignoredBy: string | null }
@@ -462,16 +460,17 @@ export const VARIABLE_KEYS = Object.freeze([
     'ALFRED_CODE_GUARD_LEVEL',
 ]);
 const VARIABLE_SET = new Set(VARIABLE_KEYS);
-// The six keys the mode commands switch, kept in the mode file (modeFile). AUTO_RUN is no variable: the loader never reads it.
-export const MODE_KEYS = Object.freeze(['ALFRED_CODE_AUTO_RUN', 'ALFRED_CODE_AUTO_COMPACT', 'ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_ROUNDS', 'ALFRED_CODE_GUARD_LEVEL']);
+// The auto-run mode key, no variable (the loader never reads it) - the one home of its name in this file and in mode-settings.mts.
+export const AUTO_RUN_KEY = 'ALFRED_CODE_AUTO_RUN';
+// The six keys the mode commands switch, kept in the mode file (modeFile).
+export const MODE_KEYS = Object.freeze([AUTO_RUN_KEY, 'ALFRED_CODE_AUTO_COMPACT', 'ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_ROUNDS', 'ALFRED_CODE_GUARD_LEVEL']);
 const MODE_SET = new Set(MODE_KEYS);
-const AUTO_RUN_KEY = 'ALFRED_CODE_AUTO_RUN';
 // until 4.0.0: the four keys 3.11.0 renamed are read as their new key wherever that key has no value in the same file
 // (a tracked file a teammate has not updated yet); new key -> old key.
-export const OLD_KEYS = ((Object.freeze({
+export const OLD_KEYS: Readonly<Record<string, string>> = Object.freeze({
     ALFRED_CODE_SCORING: 'ALFRED_CODE_SCORER', ALFRED_CODE_SCORING_LEVEL: 'ALFRED_CODE_SCORER_LEVEL',
     ALFRED_CODE_SCORING_OUTPUTS: 'ALFRED_CODE_SCORER_OUTPUTS', ALFRED_CODE_SCORING_ROUNDS: 'ALFRED_CODE_SCORER_ROUNDS',
-})) as Readonly<Record<string, string>>);
+});
 // Never taken from a member: the chain cannot decide the switch that gates it. The docs mode left this set when a child
 // began to inherit it from its workspace root (workspace versioning, D1).
 export const MEMBER_NEVER = new Set(['ALFRED_CODE_WORKSPACE']);
@@ -533,6 +532,8 @@ export function readDotenv(file: string): Dotenv | null
     return { values, bad };
 }
 
+// A JSON object as parsed: no array and no null.
+const isPlainObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
 // A settings file's `env` object, or null when it is absent, unparseable or holds none.
 function settingsEnv(file: string): Record<string, unknown> | null
 {
@@ -540,8 +541,8 @@ function settingsEnv(file: string): Record<string, unknown> | null
     {
         if (!fs.statSync(file, { throwIfNoEntry: false })) return null;
         // A Windows editor's BOM is no reason to drop the file's values (Claude Code reads it).
-        const data = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
-        return data && typeof data === 'object' && data.env && typeof data.env === 'object' && !Array.isArray(data.env) ? data.env : null;
+        const data: unknown = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+        return isPlainObject(data) && isPlainObject(data.env) ? data.env : null;
     }
     catch { return null; }
 }
@@ -767,7 +768,7 @@ export function managedSettingsFile(platform: string = process.platform, env: En
 }
 const readObject = (file: string): Record<string, unknown> | null =>
 {
-    try { const data = JSON.parse(fs.readFileSync(file, 'utf8')); return data && typeof data === 'object' && !Array.isArray(data) ? data : null; }
+    try { const data: unknown = JSON.parse(fs.readFileSync(file, 'utf8')); return isPlainObject(data) ? data : null; }
     catch { return null; }
 };
 // R6: `autoMemoryDirectory` where Claude Code reads it first - the managed drop-ins (merged after the file in alphabetical
@@ -784,7 +785,8 @@ function autoMemorySetting(root: string, { account, home, managed, trusted = fal
     catch { /* no drop-in folder */ }
     const local = trusted ? localSettingsFile(root, { home, platform }) : path.join(root, '.claude', 'settings.local.json');
     const rootLocal = trusted ? null : localSettingsFile(root, { home, platform });
-    const project = ((trusted ? (local ? [local] : []) : [...new Set([rootLocal, local].filter(Boolean)), path.join(root, '.claude', 'settings.json')]) as string[]);
+    const isPath = (file: string | null): file is string => file !== null;
+    const project = trusted ? (local ? [local] : []) : [...new Set([rootLocal, local].filter(isPath)), path.join(root, '.claude', 'settings.json')];
     for (const file of [...drops, managed, ...project, path.join(account, 'settings.json')])
     {
         const value = (readObject(file) || {}).autoMemoryDirectory;
@@ -817,11 +819,11 @@ function memoryNameHash(p: string): string
 const WIN_DEVICE_RE = /^(?:con|prn|aux|nul|com[0-9]|lpt[0-9])$/i;
 const projectDirNamed = (env: Env) => Boolean(env.CLAUDE_CONFIG_DIR) && /^[A-Za-z0-9_-]{1,64}$/.test(String(env.CLAUDE_CODE_PROJECT_DIR_NAME || '')) && !WIN_DEVICE_RE.test(String(env.CLAUDE_CODE_PROJECT_DIR_NAME));
 // The `autoMemoryDirectory` Claude Code applies here, or null: the first read memoryDirsOf makes, with no trust filter.
-export function memoryDirSetting(root: string, { env = process.env, home = (require('os') as typeof import('os')).homedir(), managed = managedSettingsFile(process.platform, env), platform = process.platform }: MemoryOpts = {}): string | null
+export function memoryDirSetting(root: string, { env = process.env, home = os.homedir(), managed = managedSettingsFile(process.platform, env), platform = process.platform }: MemoryOpts = {}): string | null
 {
     return autoMemorySetting(root, { account: env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), home, managed, platform });
 }
-export function memoryDirsOf(root: string, { env = process.env, home = (require('os') as typeof import('os')).homedir(), managed = managedSettingsFile(process.platform, env), platform = process.platform }: MemoryOpts = {}): string[]
+export function memoryDirsOf(root: string, { env = process.env, home = os.homedir(), managed = managedSettingsFile(process.platform, env), platform = process.platform }: MemoryOpts = {}): string[]
 {
     const set = memoryDirSetting(root, { env, home, managed, platform });
     return set ? [set] : defaultMemoryDirs(root, { env, home, platform });
@@ -899,7 +901,12 @@ export function unsafeLinkWalk(p: string, base: string, root: string = base): bo
         if (linkClassRefused(partial, root)) return true;
         let st;
         try { st = fs.lstatSync(partial); }
-        catch (err) { if ((err as NodeJS.ErrnoException).code === 'ENOENT' || (err as NodeJS.ErrnoException).code === 'ENOTDIR') { at = partial; continue; } return true; }
+        catch (err)
+        {
+            const code = err instanceof Error && 'code' in err ? err.code : undefined;
+            if (code === 'ENOENT' || code === 'ENOTDIR') { at = partial; continue; }
+            return true;
+        }
         if (st.isSymbolicLink())
         {
             if (++links > LINK_LINKS_MAX) return true;
@@ -950,7 +957,7 @@ function memoryKeyOf(top: string): string
     catch { return top; }
 }
 // The default place alone, whatever a setting names: what docs mode's switch back to default would use (memory P3).
-export function defaultMemoryDirs(root: string, { env = process.env, home = (require('os') as typeof import('os')).homedir(), platform = process.platform }: MemoryOpts = {}): string[]
+export function defaultMemoryDirs(root: string, { env = process.env, home = os.homedir(), platform = process.platform }: MemoryOpts = {}): string[]
 {
     const account = env.CLAUDE_CONFIG_DIR || path.join(home, '.claude');
     if (projectDirNamed(env)) return [];
@@ -981,7 +988,7 @@ export function defaultMemoryDirs(root: string, { env = process.env, home = (req
 // in a git repository', v2.1.211): the repository root's - a linked worktree's main checkout's - for every sub-folder;
 // on Windows the start folder's. Null where no file is vouched for: no repository, one rooted at home (gitTopOf gives
 // ''), and a start folder below the top on Windows - a file there may be an archive's, dropped into the repository.
-export function localSettingsFile(root: string, { home = (require('os') as typeof import('os')).homedir(), platform = process.platform }: { home?: string | undefined, platform?: string | undefined } = {}): string | null
+export function localSettingsFile(root: string, { home = os.homedir(), platform = process.platform }: { home?: string | undefined, platform?: string | undefined } = {}): string | null
 {
     const top = gitTopOf(root, { home });
     if (!top) return null;
@@ -999,7 +1006,7 @@ export const modeFile = (root: string, opts?: { home?: string | undefined, platf
 // this file spawns nothing) says git tracks - is never offered as a move into the trusted root file, nor a folder that
 // holds the project or the home folder, which the write guard never opens. `rootSets`: the root file sets its own key,
 // so Claude Code ignores this one and the advice is to remove it.
-export function staleLocalMemory(root: string, { platform = process.platform, home = (require('os') as typeof import('os')).homedir(), tracked = () => false }: { platform?: string | undefined, home?: string | undefined, tracked?: ((file: string) => boolean) | undefined } = {}): { file: string, dir: string, rootFile: string, rootSets: boolean } | null
+export function staleLocalMemory(root: string, { platform = process.platform, home = os.homedir(), tracked = () => false }: { platform?: string | undefined, home?: string | undefined, tracked?: ((file: string) => boolean) | undefined } = {}): { file: string, dir: string, rootFile: string, rootSets: boolean } | null
 {
     try
     {
@@ -1010,8 +1017,8 @@ export function staleLocalMemory(root: string, { platform = process.platform, ho
         if (fs.lstatSync(path.join(root, '.claude'), { throwIfNoEntry: false })?.isSymbolicLink()) return null;
         const valueOf = (f: string) =>
         {
-            const data = JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, ''));
-            const value = data && typeof data === 'object' && !Array.isArray(data) ? data.autoMemoryDirectory : null;
+            const data: unknown = JSON.parse(fs.readFileSync(f, 'utf8').replace(/^\uFEFF/, ''));
+            const value = isPlainObject(data) ? data.autoMemoryDirectory : null;
             if (typeof value !== 'string' || !value.trim()) return null;
             const v = value.trim();
             return /^~[\\/]/.test(v) ? path.join(home, v.slice(2)) : path.isAbsolute(v) ? path.resolve(v) : null;
@@ -1028,7 +1035,7 @@ export function staleLocalMemory(root: string, { platform = process.platform, ho
 }
 // Every such file below `top`: a breadth-first walk that enters no .git, no node_modules and no dot-folder but .claude,
 // at most `maxDepth` folders down, counting every entry it reads - past `maxEntries` it stops with `cut`.
-export function staleLocalMemoryFiles(top: string, { maxEntries = 20000, maxDepth = 6, platform = process.platform, home = (require('os') as typeof import('os')).homedir(), tracked = () => false }: { maxEntries?: number | undefined, maxDepth?: number | undefined, platform?: string | undefined, home?: string | undefined, tracked?: ((file: string) => boolean) | undefined } = {}): { found: NonNullable<ReturnType<typeof staleLocalMemory>>[], cut: boolean }
+export function staleLocalMemoryFiles(top: string, { maxEntries = 20000, maxDepth = 6, platform = process.platform, home = os.homedir(), tracked = () => false }: { maxEntries?: number | undefined, maxDepth?: number | undefined, platform?: string | undefined, home?: string | undefined, tracked?: ((file: string) => boolean) | undefined } = {}): { found: NonNullable<ReturnType<typeof staleLocalMemory>>[], cut: boolean }
 {
     const found: NonNullable<ReturnType<typeof staleLocalMemory>>[] = [];
     if (platform === 'win32') return { found, cut: false };
@@ -1058,7 +1065,7 @@ export function staleLocalMemoryFiles(top: string, { maxEntries = 20000, maxDept
 // `untracked` vouches for), or null: the folder the write guard may open for the project's own memory. A project's
 // settings.json, or a settings.local.json git tracks, can arrive in a clone and name any folder (~/.ssh, a sibling
 // repo), so neither is trusted to widen a gate. `untracked` is the caller's: this file spawns nothing.
-export function trustedMemoryDir(root: string, { env = process.env, home = (require('os') as typeof import('os')).homedir(), managed = managedSettingsFile(process.platform, env), untracked, platform = process.platform }: MemoryOpts & { untracked?: ((file: string) => boolean) | undefined } = {}): string | null
+export function trustedMemoryDir(root: string, { env = process.env, home = os.homedir(), managed = managedSettingsFile(process.platform, env), untracked, platform = process.platform }: MemoryOpts & { untracked?: ((file: string) => boolean) | undefined } = {}): string | null
 {
     return autoMemorySetting(root, { account: env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), home, managed, trusted: true, untracked, platform });
 }
@@ -1066,9 +1073,10 @@ export function trustedMemoryDir(root: string, { env = process.env, home = (requ
 // file no repo can ship and the model cannot write inside a project. A project's settings.json or settings.local.json (the
 // model can write an untracked one itself, and a clone can carry the rest) opens nothing. An entry is absolute, `~/`-rooted
 // or relative to the project root, as Claude Code reads it.
-export function trustedAdditionalDirs(root: string, { env = process.env, home = (require('os') as typeof import('os')).homedir() }: { env?: Env | undefined, home?: string | undefined } = {}): string[]
+export function trustedAdditionalDirs(root: string, { env = process.env, home = os.homedir() }: { env?: Env | undefined, home?: string | undefined } = {}): string[]
 {
-    const list = ((((readObject(path.join(env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'settings.json')) || {}) as { permissions?: { additionalDirectories?: unknown } })).permissions || {}).additionalDirectories;
+    const permissions = readObject(path.join(env.CLAUDE_CONFIG_DIR || path.join(home, '.claude'), 'settings.json'))?.permissions;
+    const list = isPlainObject(permissions) ? permissions.additionalDirectories : undefined;
     const entries = Array.isArray(list) ? list.filter((v) => typeof v === 'string' && v.trim()).map((v) => v.trim()) : [];
     return entries.map((v) => (/^~([\\/]|$)/.test(v) ? path.join(home, v.slice(1)) : path.resolve(root, v)));
 }
@@ -1078,7 +1086,8 @@ export function docsRootOf(root: string, { env = process.env, dataRoot }: { env?
 {
     for (const file of [path.join(root, '.claude', 'settings.local.json'), path.join(root, '.claude', 'settings.json')])
     {
-        const value = ((((readObject(file) || {}) as { env?: { ALFRED_CODE_DOCS_PATH?: unknown } })).env || {}).ALFRED_CODE_DOCS_PATH;
+        const block = readObject(file)?.env;
+        const value = isPlainObject(block) ? block.ALFRED_CODE_DOCS_PATH : undefined;
         if (typeof value === 'string' && value.trim()) return path.resolve(root, value.trim());
     }
     const data = dataRoot || dataRootOf(root, { env: { CLAUDE_CONFIG_DIR: env.CLAUDE_CONFIG_DIR } });
@@ -1086,7 +1095,7 @@ export function docsRootOf(root: string, { env = process.env, dataRoot }: { env?
 }
 
 // ---- memory P3: Claude Code's own memory in the docs root (ALFRED_CODE_MEMORY=docs) ----------------------------------
-// The installer (scripts/install/memory-dir.mts), tools.js and the session start read the place, the setting and the
+// The installer (scripts/install/memory-dir.mts), the capture-preferences tools-command.mts and the session start read the place, the setting and the
 // refusal from here alone, so the three never disagree. Nothing here spawns: the git tracked check is the caller's.
 
 // `<docs root>/memory` of the MAIN checkout, absolute and real: one folder for a checkout and each linked worktree.
@@ -1109,7 +1118,7 @@ export const DOCS_MEMORY_REFUSAL = Object.freeze({
 // outside Windows (Claude Code reads the root's file, and this one only as a leftover the root's value outranks); the
 // file tracked (`tracked(file)`, the caller's git check, asked whether or not the file is on disk); not a JSON object; an `autoMemoryDirectory` of the user's own -
 // one equal to `wanted` is accepted (D3), and one `ours(value)` vouches for is the stack's. Null: docs mode can be written.
-export function docsMemoryRefusal(root: string, { wanted, tracked = () => false, ours = () => false, home = (require('os') as typeof import('os')).homedir(), platform = process.platform }: { wanted?: string | undefined, tracked?: ((file: string) => boolean) | undefined, ours?: ((value: unknown) => boolean) | undefined, home?: string | undefined, platform?: string | undefined } = {}): { why: keyof typeof DOCS_MEMORY_REFUSAL, text: string } | null
+export function docsMemoryRefusal(root: string, { wanted, tracked = () => false, ours = () => false, home = os.homedir(), platform = process.platform }: { wanted?: string | undefined, tracked?: ((file: string) => boolean) | undefined, ours?: ((value: unknown) => boolean) | undefined, home?: string | undefined, platform?: string | undefined } = {}): { why: keyof typeof DOCS_MEMORY_REFUSAL, text: string } | null
 {
     const at = path.resolve(root);
     const claude = path.join(at, '.claude');
@@ -1122,7 +1131,7 @@ export function docsMemoryRefusal(root: string, { wanted, tracked = () => false,
     if (read)
     {
         const counterpart = mainCounterpart(at);
-        const allowed = (([file, counterpart && path.join(counterpart, '.claude', 'settings.local.json')].filter(Boolean)) as string[]).map(dirKey);
+        const allowed = [file, ...(counterpart ? [path.join(counterpart, '.claude', 'settings.local.json')] : [])].map(dirKey);
         if (!allowed.includes(dirKey(read))) return refuse('elsewhere');
     }
     // Asked before the file is read: one git still indexes after the update removed it is tracked too (D11).
@@ -1132,9 +1141,9 @@ export function docsMemoryRefusal(root: string, { wanted, tracked = () => false,
     let text;
     try { text = readText(file); } catch { return refuse('unreadable'); }
     if (!text.trim()) return null;
-    let data;
+    let data: unknown;
     try { data = JSON.parse(text); } catch { return refuse('garbage'); }
-    if (!data || typeof data !== 'object' || Array.isArray(data)) return refuse('garbage');
+    if (!isPlainObject(data)) return refuse('garbage');
     if (!Object.hasOwn(data, 'autoMemoryDirectory')) return null;
     const value = data.autoMemoryDirectory;
     if (ours(value)) return null;
@@ -1151,7 +1160,7 @@ export function docsMemoryRefusal(root: string, { wanted, tracked = () => false,
 // (`<project>/.alfred/docs/memory`), never by this machine's absolute path - a stamp committed with `.claude/` reaches
 // teammates whose checkouts sit elsewhere, and an absolute hash read their stack-written value as their own (P3 review,
 // finding 1). A folder outside the project keeps its absolute form. `root` is the checkout the value was computed from.
-const memoryRowText = (form: unknown) => (require('crypto') as typeof import('crypto')).createHash('sha256').update(JSON.stringify(form)).digest('hex');
+const memoryRowText = (form: unknown) => createHash('sha256').update(JSON.stringify(form)).digest('hex');
 export function memoryRowHash(value: unknown, root: string): string
 {
     const v = String(value);
@@ -1184,7 +1193,7 @@ export function memoryFiles(dir: string): string[]
 // it, so nothing is written here. { member: <rel>, dir } or null. The chain starts where variablesOf starts it, and the
 // mode's source is read from the files and the members alone: a hook's or a script's loader has already applied the
 // members' values to its process env (applyVariables), where they would read as a launch value of the child's own.
-export function docsMemoryShare(root: string, { env = process.env, home = (require('os') as typeof import('os')).homedir(), managed = managedSettingsFile(process.platform, env), platform = process.platform }: MemoryOpts = {}): { member: string, dir: string } | null
+export function docsMemoryShare(root: string, { env = process.env, home = os.homedir(), managed = managedSettingsFile(process.platform, env), platform = process.platform }: MemoryOpts = {}): { member: string, dir: string } | null
 {
     const at = path.resolve(root);
     const chainEnv = Object.fromEntries(['CLAUDE_CONFIG_DIR', SWITCH_KEY].filter((k) => env[k] !== undefined).map((k) => [k, env[k]]));
@@ -1219,7 +1228,7 @@ export function memberOf(file: string, start: string, { env = process.env }: { e
     const up = [at, ...workspaceChain(at, { env }).members.map((m) => m.root)];
     const meet = up.findIndex((r, i) => i > 0 && own.includes(dirKey(r)));
     if (meet < 0 || dirKey((up[up.length - 1] as string)) !== top) return null;
-    const hash = (rel: string) => (require('crypto') as typeof import('crypto')).createHash('sha256').update(rel).digest('hex').slice(0, 12);
+    const hash = (rel: string) => createHash('sha256').update(rel).digest('hex').slice(0, 12);
     const chain = up.slice(0, meet).reverse().map((root) => { const rel = wsRel(top, dirKey(root)); return { root, rel, key: hash(rel) }; });
     return { ...(chain[chain.length - 1] as { root: string, rel: string, key: string }), chain };
 }
@@ -1243,7 +1252,7 @@ export function hasMembers(start: string, { env = process.env }: { env?: Env | u
 export function enterMember(root: string, env: Env = process.env): () => void
 {
     const keys = ['ALFRED_CODE_DOCS_PATH', 'ALFRED_CODE_HOOKS_OFF'];
-    const was = ((keys.map((k) => [k, Object.hasOwn(env, k), env[k]])) as [string, boolean, string | undefined][]);
+    const was = keys.map((key): [string, boolean, string | undefined] => [key, Object.hasOwn(env, key), env[key]]);
     const off = [...new Set([...csvOf(env.ALFRED_CODE_HOOKS_OFF), ...csvOf(hooksOffOf(root, { env }))])].join(',');
     env.ALFRED_CODE_DOCS_PATH = docsRootOf(root, { env });
     if (off) env.ALFRED_CODE_HOOKS_OFF = off;
@@ -1289,7 +1298,7 @@ export function topMember(projectRoot: string, { env = process.env }: { env?: En
 // R6: the workspace root's (the top member's) memory folder, read-only to a child. Null at a root or with the switch at 0,
 // past an `ignore memory root` here or in a nearer member (R0), and unless exactly one of the root's folders is not one of
 // the child's own (a shared account-level value is the child's own memory, not the root's to show).
-export function workspaceMemoryOf(projectRoot: string, { env = process.env, home = (require('os') as typeof import('os')).homedir(), managed = managedSettingsFile(process.platform, env), platform = process.platform }: MemoryOpts = {}): string | null
+export function workspaceMemoryOf(projectRoot: string, { env = process.env, home = os.homedir(), managed = managedSettingsFile(process.platform, env), platform = process.platform }: MemoryOpts = {}): string | null
 {
     if (!workspaceOn({ env, projectRoot })) return null;
     const chain = workspaceChain(chainProjectOf(projectRoot), { env });

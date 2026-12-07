@@ -2,6 +2,7 @@
 // JSON readers alone, never the prelude, which requires it - fresh-session.mts, which loads the prelude, is required in the call.
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
 import * as layout from './layout.mts';
 import { parseJson, formatOf, stringifyLike } from './json-file.mts';
@@ -17,9 +18,10 @@ type Updates = Record<string, string | null>;
 // git's exit status in the folder holding `.claude` (fsmonitor off, no optional locks, no inherited GIT_*); null when it cannot run.
 export function localGitStatus(file: string, args: string[] = ['ls-files', '--error-unmatch', '--', ':(icase).claude/settings.local.json']): number | null {
   const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^GIT_/i.test(k)));
-  const r = (require('node:child_process') as typeof import('node:child_process')).spawnSync('git', ['-c', 'core.fsmonitor=false', ...args],
+  // Loaded here, not at the top: most runs answer from indexMisses and never spawn git.
+  const result = process.getBuiltinModule('node:child_process').spawnSync('git', ['-c', 'core.fsmonitor=false', ...args],
     { cwd: path.dirname(path.dirname(file)), env: { ...env, GIT_OPTIONAL_LOCKS: '0' }, stdio: 'ignore', timeout: 3000, windowsHide: true });
-  return r.error || r.status === null ? null : r.status;
+  return result.error || result.status === null ? null : result.status;
 }
 // 'tracked', 'own' (no repository, or git finds no match) or 'unknown' (a linked `.claude` or one holding a `.git`; git odd).
 export function localTrust(file: string, status: (file: string) => number | null = localGitStatus): string {
@@ -28,7 +30,8 @@ export function localTrust(file: string, status: (file: string) => number | null
     if (st && (st.isSymbolicLink() || fs.existsSync(path.join(claude, '.git')))) return 'unknown'; } catch { return 'unknown'; }
   return !layout.gitTopOf(path.dirname(claude)) ? 'own' : (({ 0: 'tracked', 1: 'own' }) as Record<number, string>)[((status(file)) as number)] || 'unknown';
 }
-const [AUTO_RUN, COMPACT] = ['ALFRED_CODE_AUTO_RUN', 'ALFRED_CODE_AUTO_COMPACT'];
+const AUTO_RUN = layout.AUTO_RUN_KEY;
+const COMPACT = 'ALFRED_CODE_AUTO_COMPACT';
 export const WHY: Record<string, string> = { unreadable: 'the file is not valid JSON', tracked: 'git tracks the file', unvouched: 'git cannot say the file is yours alone',
   unwritable: 'the file cannot be written' };
 const plain = (o: unknown): o is Record<string, unknown> => o !== null && typeof o === 'object' && !Array.isArray(o);
@@ -65,7 +68,7 @@ function compactStep(data: Settings, file: string, updates: Updates, env: Env, o
   if (value !== '1') return;
   if (!((([undefined, true]) as unknown[])).includes(data.autoCompactEnabled)) out.replaced.push(`replaced autoCompactEnabled ${data.autoCompactEnabled}`);
   data.autoCompactEnabled = true;
-  const others = (([[path.dirname(file), '.claude/settings.json'], [env.CLAUDE_CONFIG_DIR || path.join((require('node:os') as typeof import('node:os')).homedir(), '.claude'),
+  const others = (([[path.dirname(file), '.claude/settings.json'], [env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'),
     'the account settings.json']]) as [string, string][]).map(([dir, name]) => (([readObj(path.join(dir, 'settings.json')), name]) as [unknown, string]));
   const top = (([[data, '.claude/settings.local.json'], ...others]) as [unknown, string][]).find(([o]) => plain(o) && o.autoCompactWindow !== undefined);
   if (top) return void out.left.push(`window for every model left to ${top[1]}`);
