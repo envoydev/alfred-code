@@ -32,12 +32,11 @@
 // here too, line numbers kept. With no --file it checks the root and .claude/ AGENTS.md and CLAUDE.md and
 // every part's own git does not ignore (outside git, the vendored and build folders are skipped by
 // name). Exit 1 on any finding, 0 when clean or when the project has neither file, 2 on a usage error.
-import fs from 'node:fs';
+import fs, { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import * as rt from './install/runtime.mts';
 import * as jsonFile from './install/json-file.mts';
-import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 const ENTRY_FILE = fileURLToPath(new URL('./agents-md-check.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -193,7 +192,7 @@ const isFile = (p: string): boolean => { try { return fs.statSync(p).isFile(); }
 const normalize = (text: unknown): string => String(text).replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
 
 // The comments blanked out, every newline kept, so a line number means the same in both.
-export function stripComments(text: string): { live: string; comments: string[] }
+function stripComments(text: string): { live: string; comments: string[] }
 {
     const comments: string[] = [];
     const live = text.replace(/<!--[\s\S]*?-->/g, (m) => { comments.push(m.slice(4, -3)); return m.replace(/[^\n]/g, ' '); });
@@ -386,7 +385,6 @@ function docsRootOf(root: string): string
     catch { return '.alfred/docs'; }
 }
 
-// A code span that names a path, normalized, or '' when it names something else.
 // A code span that names a path, normalized - `{ path, anchored }` - or null when it names something
 // else. An absolute or home path is the machine's, a leading-slash word a slash command (`/config`), a
 // bare extension (`.md`) a kind of file: none of them is judged.
@@ -684,11 +682,11 @@ export function shadowedRows(root: string, targets: string[]): ReportedFinding[]
     return rows;
 }
 
-export function main(argv: string[], { out = (s: string) => process.stdout.write(s), err = (s: string) => process.stderr.write(s) }: Output = {}): number
+function main(argv: string[], { out = (s: string) => process.stdout.write(s), err = (s: string) => process.stderr.write(s) }: Output = {}): number
 {
     let root = process.cwd();
     let templateFile = TEMPLATE_DEFAULT;
-    const files = [];
+    const fileArgs: string[] = [];
     let list = false;
     let outline = false;
     for (let i = 0; i < argv.length; i++)
@@ -700,7 +698,7 @@ export function main(argv: string[], { out = (s: string) => process.stdout.write
         if (['--root', '--file', '--template'].includes(flag) && value && !value.startsWith('--'))
         {
             if (flag === '--root') root = path.resolve(value);
-            else if (flag === '--file') files.push(posix(path.relative(root, path.resolve(root, value))));
+            else if (flag === '--file') fileArgs.push(value);
             else templateFile = path.resolve(value);
             i++;
             continue;
@@ -708,6 +706,7 @@ export function main(argv: string[], { out = (s: string) => process.stdout.write
         err(`${USAGE}\n`);
         return 2;
     }
+    const files = fileArgs.map((value) => posix(path.relative(root, path.resolve(root, value))));
     if (list) return listMain(root, files.length ? files : findFiles(root), { out, err, template: readFileOrNull(templateFile) });
     if (outline) return outlineMain(root, files.length ? files : findFiles(root), { out, err, template: readFileOrNull(templateFile) });
     const template = readFileOrNull(templateFile);
@@ -734,7 +733,6 @@ export function main(argv: string[], { out = (s: string) => process.stdout.write
     return 1;
 }
 
-// A seeded file still carrying the template's H1 placeholder in its live text has never been filled.
 function listMain(root: string, targets: string[], { out, err, template = null }: { out: Writer; err: Writer; template?: string | null }): number
 {
     if (!targets.length) { out('agents-md-check: no AGENTS.md or CLAUDE.md in this project\n'); return 0; }

@@ -54,7 +54,11 @@ export function capabilitiesFixedText(skillText?: unknown): { policy: string }
 // the measure follows its text; none when the script cannot be loaded.
 export function awarenessMapLine(capabilitiesDir: string = path.join(STACK, 'skills', 'capture-awareness')): string
 {
-    try { return String((require(path.join(capabilitiesDir, 'scripts', 'awareness-state.js')) as typeof import('../stack/skills/capture-awareness/scripts/awareness-state.js')).MAP_LINE || ''); }
+    try
+    {
+        const script: unknown = require(path.join(capabilitiesDir, 'scripts', 'awareness-state-command.mts'));
+        return typeof script === 'object' && script !== null && 'MAP_LINE' in script ? String(script.MAP_LINE || '') : '';
+    }
     catch { return ''; }
 }
 

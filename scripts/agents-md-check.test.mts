@@ -460,6 +460,25 @@ test('cli: --file checks one file; an unreadable template skips only the templat
     assert.match(bad.stderr, /usage: node agents-md-check\.js/);
 });
 
+test('cli: an instruction file it cannot read stops the run with exit 2 and names it - check, --list and --outline alike', () =>
+{
+    const root = tree({ 'CLAUDE.md': '# Orders\n', 'docs/': '' }, { git: true });
+    for (const mode of [[], ['--list'], ['--outline']])
+    {
+        const r = cli(root, [...mode, '--file', 'docs']);
+        assert.strictEqual(r.status, 2, `${mode.join(' ') || 'check'}: ${r.stdout}${r.stderr}`);
+        assert.match(r.stderr, /^agents-md-check: docs unreadable \(EISDIR\)$/m, mode.join(' ') || 'check');
+    }
+});
+
+test('cli: --file names the file from the final --root, whichever flag comes first', () =>
+{
+    const root = tree({ 'CLAUDE.md': 'See `gone.ts`.\n' }, { git: true });
+    const r = spawnSync(process.execPath, [SCRIPT, '--file', path.join(root, 'CLAUDE.md'), '--root', root], { encoding: 'utf8', cwd: os.tmpdir() });
+    assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+    assert.match(r.stdout, /^CLAUDE\.md:1 path: gone\.ts - does not exist$/m);
+});
+
 test('I1g: a raised path row is followed once by the keep-marker line; a clean run and a run with only non-path rows print none', () =>
 {
     // AC-8 (2026-11-10): the marker existed, but the check's own output never named it
@@ -644,6 +663,15 @@ test('SD04 --outline: each numbered outline section with the heading that holds 
     assert.strictEqual(rows.filter((l) => / - lacks$/.test(l)).length, 9);
     const bare = tree({ 'CLAUDE.md': '# Orders\n\n## Stack\n' }, { git: true });
     assert.match(cli(bare, ['--outline']).stdout, /^CLAUDE\.md: outline 1\. What this project is - lacks$/m, 'an H1 with no paragraph under it says nothing about the project');
+});
+
+test('cli --outline: a template with no authoring outline stops the run with exit 2 and says so', () =>
+{
+    const root = tree({ 'CLAUDE.md': '# Orders\n', 'bare.md': '# A template with no outline\n' }, { git: true });
+    const r = cli(root, ['--outline', '--template', path.join(root, 'bare.md')]);
+    assert.strictEqual(r.status, 2, r.stdout + r.stderr);
+    assert.match(r.stderr, /^agents-md-check: the template's authoring outline is unreadable - no section list to compare against$/m);
+    assert.strictEqual(r.stdout, '');
 });
 
 test('shadowed: a CLAUDE.md on the seed\'s path keeps .claude/AGENTS.md from loading - unless it imports it or carries the keep marker', () =>

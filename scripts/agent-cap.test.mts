@@ -19,10 +19,7 @@ process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 const require = createRequire(import.meta.url);
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 
-interface Registry { dir: string; sid: string; transcript?: string }
-type Probe = (kind: string, reason?: string) => unknown;
-interface CountResult { running: number; types: string[]; counted: Set<string>; live: unknown[] }
-interface CapGates { n: number; reg: Registry; root: string; canContinue: boolean }
+type Registry = NonNullable<ReturnType<typeof cap.openRegistry>>;
 type Env = Record<string, string>;
 type Payload = Record<string, unknown>;
 type Verdict = ReturnType<typeof verdictOf>;
@@ -30,24 +27,8 @@ type HookResult = Omit<SpawnSyncReturns<string>, 'status' | 'stderr'> & { status
 interface EntryBody { type?: string; parent?: string; transcript?: string; stop?: number }
 interface HookMatcher { matcher: string; hooks: { command: string; args?: string[] }[] }
 interface BlockRow { kind?: string; detail?: { branch?: string; byName?: boolean } }
-// agent-cap.mts infers its option objects from their defaults (`{ type?, transcript?, now? }` for startAgent), which drops the
-// keys the suite passes and types openRegistry as always returning a registry; this states the parts of its API the suite calls.
-interface AgentCap
-{
-    capOf(env?: Record<string, string | undefined>): number;
-    cleanId(id: unknown, options?: { agent?: boolean }): string;
-    openRegistry(root: string, sessionId: string | undefined, env?: Record<string, string | undefined>): Registry | null;
-    addPending(reg: Registry, toolUseId: string, options?: { type?: string; parent?: string; now?: number }): unknown;
-    startAgent(reg: Registry, options: { agentId: string; type?: string; transcript?: string; now?: number }): unknown;
-    stopAgent(reg: Registry, options: { agentId: string; transcriptPath?: string; sessionDir?: string; now?: number }): unknown;
-    count(reg: Registry, options?: { now?: number; probe?: Probe }): CountResult;
-    withLock<T>(reg: Registry, fn: () => T): { ok: boolean; value: T | undefined };
-    reconcile(reg: Registry, backgroundTasks: unknown[] | undefined, options?: { now?: number; probe?: Probe }): number;
-    capGates(payload: Payload, env?: Env, options?: { stop?: boolean }): CapGates | null;
-    deniedOf(reg: Registry): string;
-    ASKED_MS: number;
-}
-const cap = require(path.join(HOOKS, 'agent-cap.mts')) as AgentCap;
+// Loaded here, after the suite's environment is set above: a static import would load it first.
+const cap = require('../stack/hooks/agent-cap.mts') as typeof import('../stack/hooks/agent-cap.mts');
 
 test('capOf: the one parse rule (AC6)', () =>
 {
@@ -69,7 +50,8 @@ const freshReg = (sid = 'sess-1'): { root: string; reg: Registry } =>
     if (!reg) throw new Error('openRegistry returned no registry');
     return { root, reg };
 };
-const names = (reg: Registry) => { try { return fs.readdirSync(reg.dir).filter((f) => f.startsWith(`AGENT-CAP-${reg.sid}`)).sort(); } catch { return []; } };
+const isMissing = (e: unknown): boolean => e instanceof Error && 'code' in e && e.code === 'ENOENT';
+const names = (reg: Registry) => { try { return fs.readdirSync(reg.dir).filter((f) => f.startsWith(`AGENT-CAP-${reg.sid}`)).sort(); } catch (e) { if (isMissing(e)) return []; throw e; } };
 const entry = (reg: Registry, kind: string, id: string): EntryBody => JSON.parse(fs.readFileSync(path.join(reg.dir, `AGENT-CAP-${reg.sid}-${kind}-${id}`), 'utf8'));
 const put = (reg: Registry, kind: string, id: string, body: unknown) =>
 {
@@ -430,7 +412,7 @@ const callHook = (hook: string, root: string, payload: Payload, env: Env = {}): 
 {
     const r = spawnSync(process.execPath, [hook], { input: JSON.stringify(payload), encoding: 'utf8', env: hookEnv(root, env) });
     const verdict = verdictOf(r);
-    return { ...r, status: verdict, stderr: (verdict ? legacyBlock(r).stderr : r.stderr) as string };
+    return { ...r, status: verdict, stderr: verdict ? String(legacyBlock(r).stderr) : r.stderr };
 };
 const regOf = (root: string, sid = 's1'): Registry =>
 {
@@ -440,11 +422,11 @@ const regOf = (root: string, sid = 's1'): Registry =>
 };
 const runningFiles = (reg: Registry, types: string[], extra: Payload = {}) => types.forEach((type, i) => put(reg, 'R', `run${i}`, { type, at: Date.now(), parent: '', ...extra }));
 const pendings = (reg: Registry) => names(reg).filter((n) => n.includes('-P-'));
-const anyCapFile = (root: string) => { try { return fs.readdirSync(path.join(root, '.alfred', 'state', 'sessions')).filter((n) => /^AGENT-CAP-.*(?:-P-|\.denied)/.test(n)); } catch { return []; } };
+const anyCapFile = (root: string) => { try { return fs.readdirSync(path.join(root, '.alfred', 'state', 'sessions')).filter((n) => /^AGENT-CAP-.*(?:-P-|\.denied)/.test(n)); } catch (e) { if (isMissing(e)) return []; throw e; } };
 const blockRows = (root: string, sid = 's1'): BlockRow[] =>
 {
     try { return fs.readFileSync(path.join(root, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as BlockRow); }
-    catch { return []; }
+    catch (e) { if (isMissing(e)) return []; throw e; }
 };
 const stampRun = (root: string) =>
 {

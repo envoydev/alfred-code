@@ -13,7 +13,6 @@
 // 2 the picked row has no source or one not opening `user`; 3 a leg ran and no answer row was found.
 import fs from 'node:fs';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
@@ -280,7 +279,9 @@ async function pickedLeg(env: Env): Promise<LegResult>
 
 server.listen(0, '127.0.0.1', async () =>
 {
-    const env = childEnv((server.address() as AddressInfo).port);
+    const address = server.address();
+    if (typeof address !== 'object' || address === null) throw new Error('the stand-in has no TCP port');
+    const env = childEnv(address.port);
     const summary: { hook?: LegResult; picked?: LegResult } = {};
     if (leg === 'hook' || leg === 'both') summary.hook = await hookLeg(env);
     if (leg === 'picked' || leg === 'both')

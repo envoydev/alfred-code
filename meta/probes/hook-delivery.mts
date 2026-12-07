@@ -20,7 +20,6 @@
 //   input_tokens the stand-in reports), --arg <cli flag> (passed through, repeatable)
 import fs from 'node:fs';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -194,10 +193,12 @@ const server = http.createServer((req, res) =>
 
 server.listen(0, '127.0.0.1', () =>
 {
+    const address = server.address();
+    if (typeof address !== 'object' || address === null) throw new Error('the stand-in has no TCP port');
     const source = process.env;
     const env: Record<string, string> = {
         CLAUDE_CONFIG_DIR: acct, HOME: home, USERPROFILE: home,
-        ANTHROPIC_BASE_URL: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        ANTHROPIC_BASE_URL: `http://127.0.0.1:${address.port}`,
         // a bearer for the stand-in only: built here, never a real login, and the API-key variable stays unset
         ANTHROPIC_AUTH_TOKEN: ['stand', 'in', 'local', 'only'].join('-'),
         CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
