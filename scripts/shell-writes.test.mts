@@ -8,6 +8,7 @@
 // conservatively, never let through.
 import test from 'node:test';
 import { isolateHookSuite, verdictOf } from './hook-test-env.mts';
+import { realLong } from './test-paths.mts';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -1156,7 +1157,8 @@ test('stage 1 A4: the dead exports are gone', () => {
 // assignment unknown; gitText's callDir and the runtime-script reader must too, or a commit in the project reads as one
 // in a detached scratch checkout and passes ungated.
 test('a prefix assignment is no literal for the words of its own command', () => {
-  const dir = fs.mkdtempSync(path.join(TMP, 'prefix-'));
+  // by its long name: the guard resolves a directory natively, and CI's Windows temp is the 8.3 RUNNER~1
+  const dir = realLong(fs.mkdtempSync(path.join(TMP, 'prefix-')));
   const scratch = path.join(dir, 'scratch');
   fs.mkdirSync(scratch);
   const dirsOf = (c: string) => { const g = shell.gitText(c, dir); return g.calls.map((call) => g.callDir(call)); };
