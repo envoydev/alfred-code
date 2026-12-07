@@ -24,10 +24,6 @@ const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-stop-method-'));
 process.on('exit', () => fs.rmSync(TMP, { recursive: true, force: true }));
 
-// A session's own settings env reaches this process; pin every switch the branches read.
-for (const k of ['ALFRED_CODE_DONE_GATE', 'ALFRED_CODE_HOOKS_OFF',
-    'ALFRED_CODE_DOCS_PATH', 'CLAUDE_PLUGIN_ROOT', 'ALFRED_CODE_ROTATE_ASK'])
-    delete process.env[k];
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 
 type Row = Record<string, unknown>;
@@ -38,7 +34,7 @@ interface Detail { branch: string; claim: string; file: string; run: string | nu
     phrase: string; evidence: string; red: string[]; skipped: string[]; ungated: boolean; loaded: string; files: string[] }
 interface LedgerRow { mode?: string; kind?: string; hook: string; event: string; decision: string; reason: string; tool: string; detail: Detail }
 interface Call { id: string; row: Row }
-type Step = [kind: string, arg: string, err?: string | boolean];
+type Step = [kind: 'run' | 'edit' | 'write' | 'agent', arg: string, err?: string | boolean] | [kind: 'prompt' | 'text', arg: string, err?: undefined];
 type Gated = Result & { row: LedgerRow | null };
 
 // The value a test reads next, or a failed assertion naming that it is missing.
@@ -78,7 +74,6 @@ const result = (id: string, content: string, isError?: boolean): Row => ({ type:
 const say = (text: string): Row => ({ type: 'assistant', message: { id: `m-${++n}`, content: [{ type: 'text', text }] } });
 function steps(root: string, list: Step[]): Row[]
 {
-    // ['run', cmd, err?] | ['edit', file, err?] | ['agent', prompt, err?] | ['text', s] | ['prompt', s]
     const rows: Row[] = [];
     for (const [kind, arg, err] of list)
     {
@@ -465,7 +460,7 @@ test('both branches stand down in a repo never set up, and write nothing there',
         assert.strictEqual(r.status, 0, `${payload.hook_event_name}: ${r.stderr}`);
         assert.strictEqual(r.stdout.trim(), '');
     }
-    assert.ok(!fs.existsSync(path.join(repo, '.claude')), 'nothing written into a repo never set up');
+    assert.deepStrictEqual(fs.readdirSync(repo), ['.git'], 'nothing written into a repo never set up');
 });
 
 test('garbage in fails open', () => {
@@ -759,7 +754,7 @@ test('flow probes: a Windows plan path - backslashes, as Claude Code writes file
         assert.match(blockText(r), /Re-send the ask with these questions - only the dashes and quotes changed:\n\[/);
         assert.match(blockText(r), /"question": "Pick one - asks"/);
         assert.match(askText(r), /^alfred-code guard-stop-contract: this AskUserQuestion carries /);
-        assert.strictEqual(voiceRun(root, 'asks', { tool_use_id: 'again' }).stdout.includes('"ask"'), false, 'the identical re-send goes out');
+        assert.strictEqual(verdictOf(voiceRun(root, 'asks', { tool_use_id: 'again' })), 0, 'the identical re-send goes out');
         const nobody = voiceRun(root, 'dontask', { permission_mode: 'dontAsk' });
         assert.strictEqual(verdictOf(nobody), 'deny', nobody.stdout + nobody.stderr);
         assert.match(blockText(nobody), /Re-send the ask with these questions/);

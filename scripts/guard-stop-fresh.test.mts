@@ -7,14 +7,11 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { isolateHookSuite, verdictResult } from './hook-test-env.mts';
-import * as hookInprocess from './hook-inprocess.mts';
-
-const require = createRequire(import.meta.url);
+import { foreignWords, isolateHookSuite, verdictResult } from './hook-test-env.mts';
+import { runHook } from './hook-inprocess.mts';
 
 type Row = Record<string, unknown>;
 type Env = NodeJS.ProcessEnv;
@@ -29,7 +26,6 @@ type C15Opts = { rows?: Row[]; setup?: (root: string, sid: string) => void; env?
 isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.mts unattended()
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-stop-fresh-'));
 
@@ -43,7 +39,6 @@ process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 // of 2026-10-21), and a hand-set value would move every threshold assertion here.
 Object.assign(process.env, { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '400000', ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: '280000',
   ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '180000', ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '180000' });
-delete process.env.ALFRED_CODE_AUTO_COMPACT;
 // Every guard appends a block row under CLAUDE_PROJECT_DIR, falling back to the process cwd - so an
 // unpinned run forges field ledger rows into this repo's own docs root. Pin a scratch root.
 process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
@@ -74,8 +69,6 @@ const logEnv = (extra?: Env): LogEnv => ({ ...process.env, ALFRED_CODE_HOOK_LOG_
 
 // A close is judged from the harness's own `last_assistant_message` field, which is what the live
 // hook reads first - no transcript needed for the phrase cases.
-// In-process (hook-inprocess.mts): this file's ~400 closes cost 65.7s spawned, 14.6s here. The runIn calls below stay spawned.
-const { runHook } = hookInprocess;
 const close = (text: string, extra?: Row) => runHook('guard-stop-contract.js',
   { hook_event_name: 'Stop', last_assistant_message: text, ...(extra || {}) }, { env: logEnv() });
 
@@ -275,8 +268,8 @@ test('guard-stop-contract: every review stall blocks in every transcript state (
 });
 
 test('guard-stop-contract: the real status closes pass over the session\'s own live work, and only there (2.1.6 review B2, m3)', () => {
-  const want = { none: 2, agent: 0, dev: 2, monitor: 0, ended: 2, resumed: 0 };
-  for (const [state, status] of Object.entries(want) as [keyof typeof STATES, number][]) {
+  const want: [keyof typeof STATES, number][] = [['none', 2], ['agent', 0], ['dev', 2], ['monitor', 0], ['ended', 2], ['resumed', 0]];
+  for (const [state, status] of want) {
     assert.equal(closeOver(`p1-${state}`, STATES[state](), RUNNING_CLOSE).status, status, `the running close, ${state}`);
     assert.equal(closeOver(`p2-${state}`, STATES[state](), WAITING_CLOSE).status, status, `the waiting close, ${state}`);
   }
@@ -331,7 +324,7 @@ test('guard-stop-contract: a hand-back waits on a person whatever else runs, and
 test('guard-stop-contract: a wait on the session\'s own running work is still a status line (2.1.6 re-verify N-B2)', () => {
   const live = ['agent', 'tests', 'monitor', 'resumed'] as const;
   const idle = { none: () => fgBash, dotnet: RV_STATES.dotnet, compose: RV_STATES.compose, uvicorn: RV_STATES.uvicorn, hugo: RV_STATES.hugo };
-  for (const [id, text] of [...REVERIFY_STATUS, ['P1', RUNNING_CLOSE], ['P2', WAITING_CLOSE]] as Case[]) {
+  for (const [id, text] of [...REVERIFY_STATUS, ['P1', RUNNING_CLOSE], ['P2', WAITING_CLOSE]] satisfies Case[]) {
     for (const state of live) assert.equal(closeOver(`st-${id}-${state}`, RV_STATES[state](), text).status, 0, `${id} under ${state}`);
     for (const [state, rows] of Object.entries(idle)) assert.equal(closeOver(`st-${id}-${state}`, rows(), text).status, 2, `${id} with only ${state}`);
   }
@@ -405,7 +398,7 @@ const agedShell = (id: string, command: string, minutesAgo: number, extraInput?:
   .map((row) => ({ ...row, timestamp: new Date(Date.now() - minutesAgo * MINUTE_MS).toISOString() }));
 const LANES = 'python3 tools/lanes.py run tab-cap --lanes 1 > lanes.log 2>&1';
 test('B11: a background run no list names is live work, and a server or watcher is not', () => {
-  for (const [id, text] of [['wait', WAITING_CLOSE], ['run', RUNNING_CLOSE]] as Case[])
+  for (const [id, text] of [['wait', WAITING_CLOSE], ['run', RUNNING_CLOSE]] satisfies Case[])
     assert.equal(closeOver(`b11-lanes-${id}`, bgShell('b11l', LANES), text).status, 0, `an unknown script in the background, ${id} close`);
   assert.equal(closeOver('b11-hand', bgShell('b11l2', LANES), 'Task 3 is done. Awaiting your approval to push.').status, 2, 'a hand-back still holds');
   for (const command of ['npm run dev', 'vite preview', 'tail -f app.log', 'docker compose up', 'tsc --watch'])
@@ -1171,7 +1164,7 @@ test('check 15: a two-option fresh-or-here ask at 100k is refused once, naming t
 // alone is left as written, and a question left with one option leaves the re-send
 test('check 15: an option that only mentions a session is never dropped or refused', () => {
   for (const [id, opts] of [['expiry', ['Build the new session expiry check (Recommended)', 'Leave it for later']],
-    ['bug', ['Continue fixing the fresh session bug (Recommended)', 'Write the tests first', 'Stop here']]] as [string, string[]][]) {
+    ['bug', ['Continue fixing the fresh session bug (Recommended)', 'Write the tests first', 'Stop here']]] satisfies [string, string[]][]) {
     const { r, upd } = c15(id, 100000, [{ question: 'What next?', options: opts.map((label) => ({ label, description: 'x' })) }]);
     assert.equal(r.status, 0, `${id}: ${r.stderr}`);
     assert.equal(upd, null, `${id}: untouched`);
@@ -1205,8 +1198,9 @@ test('check 15: at 250k the ask goes out as written', () => {
 
 test('check 15: setting and audit options are not hand-offs', () => {
   for (const label of ['Offer a fresh session (Recommended)', 'Hand off to a fresh session']) {
-    const qs: [Question] = [{ question: 'Which default?', options: [{ label, description: 'x' }, { label: 'Keep it as it is', description: 'y' }] }];
-    if (!/Recommended/.test(label)) (qs[0].options.reverse()[0] as Option).label += ' (Recommended)';
+    const options: Option[] = /Recommended/.test(label) ? [{ label, description: 'x' }, { label: 'Keep it as it is', description: 'y' }]
+      : [{ label: 'Keep it as it is (Recommended)', description: 'y' }, { label, description: 'x' }];
+    const qs: [Question] = [{ question: 'Which default?', options }];
     for (const ctx of [100000, 250000]) {
       const { r, upd } = c15(`setting-${ctx}-${label.length}`, ctx, qs);
       assert.equal(r.status, 0, r.stderr);
@@ -1507,10 +1501,9 @@ test('communication-reminder: a verbatim-repeated prompt is an ambiguity signal,
 // Deep hooks review 2026-10-16, the user's ruling 'English + script rule': the word lists read English only, so a close
 // in another language is not judged on its words - only on its neutral signals.
 test('guard-stop-contract: a close the hook cannot read as English is not judged on its words, a closing question mark still is (deep review: English only)', () => {
-  const { foreignWords } = require('./hook-test-env.mts') as typeof import('./hook-test-env.mts'); // another script's text, generated from code points
   const stall = `${foreignWords(1, 41)} 3 ${foreignWords(1, 42)}. ${foreignWords(4, 43)}.`;
   const ask = `${foreignWords(1, 41)} 3 ${foreignWords(1, 42)}. ${foreignWords(1, 44)}?`;
-  for (const [state, rows] of [['none', fgBash], ['agent', reviewAgent]] as [string, Row[]][]) {
+  for (const [state, rows] of [['none', fgBash], ['agent', reviewAgent]] satisfies [string, Row[]][]) {
     assert.equal(closeOver(`en-stall-${state}`, rows, stall).status, 0, `a stall in another language under ${state}`);
     assert.equal(closeOver(`en-ask-${state}`, rows, ask).status, 2, `a closing '?' in another language under ${state}`);
   }
