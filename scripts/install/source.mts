@@ -77,7 +77,7 @@ export function compareVersions(a: unknown, b: unknown): number
 
 // `sha:` / `ref:` out of the RELEASE-SOURCE file an extracted release archive carries.
 // A missing or unreadable file is not an error: readRevision falls back to the version tag.
-export function readReleaseSource(dir: string): Revision
+function readReleaseSource(dir: string): Revision
 {
     try
     {
@@ -103,7 +103,7 @@ export function versionTag(dir: string): string
 }
 
 // RELEASE-SOURCE's exact commit when the snapshot carries one, else its version tag.
-export function readRevision(dir: string): Revision
+function readRevision(dir: string): Revision
 {
     const release = readReleaseSource(dir);
     if (release.sha) return release;
@@ -156,7 +156,7 @@ export function pluginCache(configDir: string, env: Env = process.env): string |
 }
 
 // An SSH remote is no browsable URL for the stamp's compare line - spell it as https.
-export function httpsRemote(url: unknown): string
+function httpsRemote(url: unknown): string
 {
     return String(url || '')
         .replace(/^(?:ssh:\/\/)?git@([^:/]+)[:/](.+)$/, 'https://$1/$2')

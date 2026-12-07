@@ -23,19 +23,21 @@
 // one exception to absent-only: when a walk answered the hooks layer THIS run, that answer wins,
 // because the user is looking at the question as it is asked.
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { formatOf, parseJson, stringifyLike } from './json-file.mts';
 import { stackSeat } from '../derive-state-command.mts';
 import { BRAND } from './brand.mts';
 import { valueHash } from './stamp-command.mts';
+import type { DenyRow, HookRow } from './stamp-command.mts';
 import * as settingsKeys from './settings-keys.mts';
 import * as shellGuards from '../../stack/hooks/shell-guards-command.mts';
 import * as fileGuards from '../../stack/hooks/file-guards-command.mts';
 import * as historySession from '../../stack/hooks/history-session-command.mts';
+import * as layout from '../../stack/hooks/layout.mts';
+import * as modes from './modes.mts';
+import * as variables from './variables.mts';
 
-const require = createRequire(import.meta.url);
 type Log = (line: string) => void;
 /** an `env` block, or the values of a .variables file */
 type Env = Record<string, unknown>;
@@ -53,10 +55,8 @@ type HookCommandText = { command: string, legacy: string, older: string[] };
 type HookWire = HookCommandText & { matcher: string };
 /** ledger rows, a key at the hash of its value */
 type Rows = Record<string, string>;
-type DenyRow = { file: string, entry: string };
-type HookRow = { file: string, hook?: string, id: string };
 /** what the stamp records of the settings files */
-type LedgerRows = { env?: Record<string, Rows> | undefined, deny?: DenyRow[] | undefined, hooks?: HookRow[] | undefined, settings?: Record<string, Rows> | undefined };
+type LedgerRows = { env?: Record<string, Rows> | null | undefined, deny?: DenyRow[] | null | undefined, hooks?: HookRow[] | null | undefined, settings?: Record<string, Rows> | null | undefined };
 type Report = { remove(objectPath: string, key: unknown): void };
 type CatalogRow = { key: string, default?: unknown, written?: boolean, seed?: boolean, former_defaults?: unknown[] };
 type Migrations = { renames?: [string, string][], retired?: [string, string | null | undefined][], reseed?: [string, string, string][], offWith?: [string, string[], unknown[], string][], folds?: [string, string, string, string][] };
@@ -66,7 +66,7 @@ type Decision = { value?: string | null, why?: string, seed?: string | null, noR
 type DocsPathStep = { remove?: boolean, keep?: boolean, why?: string };
 type Chain = { values: Env, ignored?: string[] };
 type Landing = { into: Env, lab: string, mine: boolean };
-/** workspace.js envPlan's answer for a joined child */
+/** workspace.mts envPlan's answer for a joined child */
 type ChildEnv = { memberEnv?: Env, copies?: string[], seeds?: string[], hooksOffDrop?: string[], ignored?: string[], linked?: boolean };
 type WriteLedger = LedgerRows & { prior?: LedgerRows | null | undefined, shippedDeny?: string[] | undefined, releaseHooks?: HookSpecRow[] | undefined };
 /** the rows a write leaves for the ledger */
@@ -98,7 +98,7 @@ export const HOOK_TIMEOUT = 10;
 // other hook. The plugin entry's generator reads the same table (build-marketplace.mts).
 // The shell-guard dispatcher runs every shell guard in one process, so its budget is theirs summed:
 // each guard keeps the 10s it had as its own hook.
-// history-session's Stop carries the turn check (history-session.js wiringRows), so it takes the check's 60s.
+// history-session's Stop carries the turn check (history-session-command.mts wiringRows), so it takes the check's 60s.
 export const HOOK_TIMEOUTS = { 'check-turn-build.js': { Stop: 60 }, 'history-session.js': { Stop: 60 }, [`${shellGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * shellGuards.GUARDS.length },
     [`${fileGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * fileGuards.GUARDS.length } };
 export const timeoutFor = (file: string, event: string): number => ((HOOK_TIMEOUTS as Record<string, Record<string, number> | undefined>)[file] || {})[event] || HOOK_TIMEOUT;
@@ -133,16 +133,15 @@ const compactAt = (id: string): string => `modelSettings.${id}.autoCompactWindow
 export function settingAt(data: Record<string, unknown>, at: string): { holder: Record<string, unknown>, key: string } | null
 {
     const parts = at.split('.');
-    let holder = data as Record<string, unknown> | null;
-    for (const part of parts.slice(0, -1)) holder = holder && typeof holder === 'object' && !Array.isArray(holder)
-        && holder[part] && typeof holder[part] === 'object' && !Array.isArray(holder[part]) ? (holder[part] as Record<string, unknown>) : null;
-    return holder ? { holder, key: (parts[parts.length - 1] as string) } : null;
+    let holder: Record<string, unknown> | null = data;
+    for (const part of parts.slice(0, -1)) { const next: unknown = holder ? holder[part] : null; holder = plain(next) ? next : null; }
+    return holder ? { holder, key: parts[parts.length - 1] ?? '' } : null;
 }
 // Drops a seeded setting, then every object it leaves empty on the way up.
 function dropSetting(data: Record<string, unknown>, at: string): void
 {
     const keys = at.split('.');
-    const lastKey = keys.pop() as string;
+    const lastKey = keys.pop() ?? '';
     const steps: { parent: Record<string, unknown>, key: string }[] = [];
     let holder = data;
     for (const key of keys) { steps.push({ parent: holder, key }); holder = holder[key] as Record<string, unknown>; }
@@ -160,7 +159,7 @@ function dropSetting(data: Record<string, unknown>, at: string): void
 export const KEY_PATH = settingsKeys.KEY_PATH;
 export const MEMBER_PATH = /^(claudeMdExcludes|permissions\.additionalDirectories|permissions\.deny|disabledMcpjsonServers)\[([0-9a-f]{64})\]$/;
 export const memberRow = (arrayPath: string, value: unknown): string => `${arrayPath}[${valueHash(value)}]`;
-const isPlainObj = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const plain = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 
 // The array at a dotted path, the object holding it, and its last key; the holder is null when a step on the way
 // is not an object.
@@ -170,20 +169,26 @@ function arrayAt(data: Record<string, unknown>, arrayPath: string, { make = fals
     let holder = data;
     for (const part of parts.slice(0, -1))
     {
-        if (!isPlainObj(holder[part])) { if (!make || Object.hasOwn(holder, part)) return { holder: null }; holder[part] = {}; }
-        holder = holder[part] as Record<string, unknown>;
+        const next = holder[part];
+        if (plain(next)) { holder = next; continue; }
+        if (!make || Object.hasOwn(holder, part)) return { holder: null };
+        const made: Record<string, unknown> = {};
+        holder[part] = made;
+        holder = made;
     }
-    const key = parts[parts.length - 1] as string;
+    const key = parts[parts.length - 1] ?? '';
     return { holder, key, list: Array.isArray(holder[key]) ? holder[key] : null };
 }
 
 function dropEmptyArray(data: Record<string, unknown>, arrayPath: string): void
 {
-    const parts = arrayPath.split('.') as [string, ...string[]];
+    const parts = arrayPath.split('.');
     const at = arrayAt(data, arrayPath);
     if (!at.holder || !at.list || at.list.length) return;
     delete at.holder[at.key];
-    if (parts.length === 2 && isPlainObj(data[parts[0]]) && !Object.keys(data[parts[0]] as Record<string, unknown>).length) delete data[parts[0]];
+    const first = parts[0] ?? '';
+    const top = data[first];
+    if (parts.length === 2 && plain(top) && !Object.keys(top).length) delete data[first];
 }
 
 // Brings the stack's members of one array to `want`: a member it wants and does not see is added and ledgered; a prior
@@ -267,19 +272,19 @@ export function readSettings(file: string): SettingsRead
     // Re-verify 3 S9: a file that cannot be read is named by its read error, never as bad JSON.
     let raw;
     try { raw = fs.readFileSync(file, 'utf8'); }
-    catch (err) { const e = new Error(`${path.basename(file)} could not be read (${(err as NodeJS.ErrnoException).code || (err as Error).message}) - left untouched; fix it and re-run`) as Error & { leaveAlone?: boolean }; e.leaveAlone = true; throw e; }
-    // An empty file holds nothing to lose: no settings yet, as docs.js reads it too (release matrix 2026-10-20).
+    catch (err) { throw new Error(`${path.basename(file)} could not be read (${(err as NodeJS.ErrnoException).code || (err as Error).message}) - left untouched; fix it and re-run`); }
+    // An empty file holds nothing to lose: no settings yet, as docs.mts reads it too (release matrix 2026-10-20).
     if (!raw.trim()) return { data: {}, existed: true, text: raw };
     let parsed;
     try { parsed = parseJson(raw); }
-    catch (err) { const e = new Error(`${path.basename(file)} is not valid JSON (${(err as Error).message}) - left untouched; fix it and re-run`) as Error & { leaveAlone?: boolean }; e.leaveAlone = true; throw e; }
+    catch (err) { throw new Error(`${path.basename(file)} is not valid JSON (${(err as Error).message}) - left untouched; fix it and re-run`); }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed))
-    { const e = new Error(`${path.basename(file)} top level is not an object - left untouched`) as Error & { leaveAlone?: boolean }; e.leaveAlone = true; throw e; }
+        throw new Error(`${path.basename(file)} top level is not an object - left untouched`);
     // A hooks block Claude Code cannot read is the user's to fix, like bad JSON: the writer would throw half-way through it
     // (a null entry, an event that is no list - the 2026-10-16 matrix), or wire nothing beside a list and say nothing.
     const where = hooksShapeError(parsed.hooks);
     if (where)
-    { const e = new Error(`${path.basename(file)} hooks block is not the shape Claude Code reads (${where}) - left untouched; fix it and re-run`) as Error & { leaveAlone?: boolean }; e.leaveAlone = true; throw e; }
+        throw new Error(`${path.basename(file)} hooks block is not the shape Claude Code reads (${where}) - left untouched; fix it and re-run`);
     return { data: parsed, existed: true, text: raw };
 }
 
@@ -288,17 +293,16 @@ export function readSettings(file: string): SettingsRead
 function hooksShapeError(hooks: unknown): string
 {
     if (hooks === undefined || hooks === null) return '';
-    const plainObject = (v: unknown): boolean => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
-    if (!plainObject(hooks)) return 'hooks is not an object';
+    if (!plain(hooks)) return 'hooks is not an object';
     for (const [event, groups] of Object.entries(hooks))
     {
         if (!Array.isArray(groups)) return `hooks.${event} is not a list`;
         for (const [i, group] of groups.entries())
         {
-            if (!plainObject(group)) return `hooks.${event}[${i}] is not an object`;
+            if (!plain(group)) return `hooks.${event}[${i}] is not an object`;
             if (group.hooks === undefined) continue;
             if (!Array.isArray(group.hooks)) return `hooks.${event}[${i}].hooks is not a list`;
-            const j = group.hooks.findIndex((h: unknown) => !plainObject(h));
+            const j = group.hooks.findIndex((h: unknown) => !plain(h));
             if (j >= 0) return `hooks.${event}[${i}].hooks[${j}] is not an object`;
         }
     }
@@ -328,7 +332,7 @@ export function hookCommand(file: string, args?: string): HookCommandText
 
 const fileOf = (command: string): string => (command.includes(HOOKS_DIR_MARK) ? (command.split(HOOKS_DIR_MARK).pop() ?? '').split('"')[0] ?? '' : '');
 
-export function wireHooks(data: Settings, specs: HookWire[], retiredHooks: Iterable<string>): boolean
+function wireHooks(data: Settings, specs: HookWire[], retiredHooks: Iterable<string>): boolean
 {
     let changed = false;
     const hooks = data.hooks || {};
@@ -361,13 +365,14 @@ export function wireHooks(data: Settings, specs: HookWire[], retiredHooks: Itera
     // Prune OUR hook file from a PreToolUse matcher this version no longer wires. Keyed on the
     // SELECTED specs, so a hook the user de-selected keeps its entries - that is configure's job.
     const ourFiles = new Set(specs.map((s) => fileOf(s.command)).filter(Boolean));
+    const DISPATCHED: [string, string[]][] = [[shellGuards.SELF, shellGuards.GUARDS], [fileGuards.SELF, fileGuards.NAMES]];
     // A guard a dispatcher runs is ours too: its own shell- or file-tool row, which an older install wired,
     // goes now that the dispatcher judges for it.
     for (const s of specs)
-        for (const [self, all] of ([[shellGuards.SELF, shellGuards.GUARDS], [fileGuards.SELF, fileGuards.NAMES]] as [string, string[]][]))
+        for (const [self, all] of DISPATCHED)
             if (fileOf(s.command) === `${self}.js`)
             {
-                const named = (s.command.split('"').pop() as string).trim().split(/\s+/).filter(Boolean);
+                const named = (s.command.split('"').pop() ?? '').trim().split(/\s+/).filter(Boolean);
                 for (const g of named.length ? named : all) ourFiles.add(`${g}.js`);
             }
     const pairs = new Set(specs.filter((s) => !s.matcher.startsWith('@')).map((s) => `${s.matcher}\u0000${s.command}`));
@@ -430,6 +435,16 @@ export function wireHooks(data: Settings, specs: HookWire[], retiredHooks: Itera
     return changed;
 }
 
+// A rename chain is followed this many steps at most, so a list that loops back still ends.
+const RENAME_CHAIN_MAX = 8;
+// The name a key ends on after every rename in `renameTo`.
+function finalName(renameTo: Map<string, string>, key: string): string
+{
+    let k = key;
+    for (let i = 0; i < RENAME_CHAIN_MAX; i++) { const next = renameTo.get(k); if (next === undefined) break; k = next; }
+    return k;
+}
+
 // Steps 1 and 1b of the env pass, in place: the value moves to the new key, then the old key goes.
 function renameEnv(env: Env, migrations: Migrations, log: Log, label: string = 'settings.json'): boolean
 {
@@ -453,7 +468,7 @@ function renameEnv(env: Env, migrations: Migrations, log: Log, label: string = '
 
 // The env keys the stack owns - what R99 reads from and writes to settings.local.json.
 export const isStackKey = (key: string): boolean => key.startsWith('ALFRED_CODE_');
-// The key `--seats-route` writes (alfred-code.js, plugins.js pluginRoutes reads it).
+// The key `--seats-route` writes (alfred-code-command.mts, plugins-command.mts pluginRoutes reads it).
 const ROUTE_KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
 
 // Steps 2 and 3 of the env pass, in place, over the keys `only` admits. `stackWrote(label, key, value)` answers from the
@@ -469,7 +484,7 @@ function retireAndReseed(env: Env, migrations: Migrations, log: Log, label: stri
         {
             delete env[key];
             changed = true;
-            log(`  ${labelOf(key)} env: ${key} removed (${onlyWhen == null ? 'retired - nothing reads it' : `the old stack seed ${onlyWhen} - the default applies`})`);
+            log(`  ${labelOf(key)} env: ${key} removed (${onlyWhen === null || onlyWhen === undefined ? 'retired - nothing reads it' : `the old stack seed ${onlyWhen} - the default applies`})`);
         }
 
     // 3. BAD SEEDS - corrected only while the key still holds the wrong default AND the stack wrote it there: a value the user
@@ -535,20 +550,6 @@ function foldEnv(env: Env, migrations: Migrations, log: Log, label: string, { ba
     return changed;
 }
 
-// `inherited` (N6): the env of a file Claude Code lays THIS file over - settings.json beneath a
-// local-scope run's settings.local.json. A key it holds, under any spelling the renames carry, counts as
-// present for every absent-only seed below: a default here would hide the user's value there. Renames,
-// retirements and decisions still act on this file alone.
-// `overlay` (R99, Task 18b fix round 2): the env of the file Claude Code lays OVER this one - a project
-// or user run's settings.local.json. A stack key it holds is the value that applies, so the migrations
-// run over its stack keys too, a key it holds counts as present for every seed (a copy here would be
-// shadowed), and every decision below lands in it, where it takes effect - never in this file, where
-// it would look applied and change nothing. The caller writes the overlay back to its own file.
-// C6 (R101 N7): the absent-only SEEDS are the exception - they fill THIS file against itself (and the
-// file beneath), because it is what every teammate reads; the runner's own value still wins over it.
-// `seeds` (a joined child, workspace.js envPlan): the keys a seed may fill - the workspace hands a child the rest (D4 step
-// 5), and a decision this run took (a flag, the hooks walk's answer) is written whatever it says. `seedLabel` names the
-// file a seed is said to land in (writeSettings moves the stack's variables into .variables).
 // A hook a release renamed (manifest `renamed.hooks`) stays off under its new name: an off-list entry naming the old
 // hook or part is re-spelled in place. True when the list changed.
 function respellHooksOff(env: Env, renamedHooks: Record<string, string>, log: Log, label: string): boolean
@@ -562,6 +563,20 @@ function respellHooksOff(env: Env, renamedHooks: Record<string, string>, log: Lo
     return true;
 }
 
+// `inherited` (N6): the env of a file Claude Code lays THIS file over - settings.json beneath a
+// local-scope run's settings.local.json. A key it holds, under any spelling the renames carry, counts as
+// present for every absent-only seed below: a default here would hide the user's value there. Renames,
+// retirements and decisions still act on this file alone.
+// `overlay` (R99, Task 18b fix round 2): the env of the file Claude Code lays OVER this one - a project
+// or user run's settings.local.json. A stack key it holds is the value that applies, so the migrations
+// run over its stack keys too, a key it holds counts as present for every seed (a copy here would be
+// shadowed), and every decision below lands in it, where it takes effect - never in this file, where
+// it would look applied and change nothing. The caller writes the overlay back to its own file.
+// C6 (R101 N7): the absent-only SEEDS are the exception - they fill THIS file against itself (and the
+// file beneath), because it is what every teammate reads; the runner's own value still wins over it.
+// `seeds` (a joined child, workspace.mts envPlan): the keys a seed may fill - the workspace hands a child the rest (D4 step
+// 5), and a decision this run took (a flag, the hooks walk's answer) is written whatever it says. `seedLabel` names the
+// file a seed is said to land in (writeSettings moves the stack's variables into .variables).
 export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPath, autoCompact = null, memory = null, hooksOff, hooksAnswered, renamedHooks = {},
     inherited, overlay, log, label = 'settings.json', overlayLabel = 'settings.local.json', stackWrote = null, seeds = null, seedLabel = null, chain = null }: { catalog: CatalogRow[], migrations: Migrations, docsVersioning?: Decision | null | undefined, docsPath?: DocsPathStep | null | undefined, autoCompact?: Decision | null | undefined, memory?: Decision | null | undefined, hooksOff?: string[] | undefined, hooksAnswered?: boolean | undefined, renamedHooks?: Record<string, string> | undefined, inherited?: Env | null | undefined, overlay?: Env | null | undefined, log: Log, label?: string | undefined, overlayLabel?: string | undefined, stackWrote?: ((label: string, key: string, value: unknown) => boolean) | null | undefined, seeds?: ((key: string) => boolean) | null | undefined, seedLabel?: ((key: string) => string) | null | undefined, chain?: Chain | null | undefined }): boolean
 {
@@ -582,18 +597,20 @@ export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPa
     const present = (key: string): boolean => key in env || key in beneath;
     // Where a decision about `key` lands: the overlay when it holds the key, else this file.
     // A decision's line names the file the value lands in: a moved key's is .variables (seedLabel), as its seed line says.
-    const at = (key: string): Landing => (heldHere(key) ? { into: (held as Env), lab: overlayLabel, mine: false } : { into: env, lab: seedAt(key), mine: true });
+    const at = (key: string): Landing => (held !== null && isStackKey(key) && key in held ? { into: held, lab: overlayLabel, mine: false } : { into: env, lab: seedAt(key), mine: true });
+    // This file and the overlay, each with its label and whether a change here marks this file changed.
+    const files: [Env, string, boolean][] = held ? [[env, label, true], [held, overlayLabel, false]] : [[env, label, true]];
 
     if (foldEnv(env, migrations, log, label, { alsoInto: held, alsoLabel: overlayLabel })) changed = true;
     // A line names the file the value lands in (seedAt): a moved key's is .variables, the settings file only reads it.
     if (offWithTiers(env, migrations, log, label, { stackWrote, absentOk: (key) => !present(key) && !(held && key in held), labelOf: seedAt })) changed = true;
     if (retireAndReseed(env, migrations, log, label, undefined, stackWrote, seedAt)) changed = true;
 
-    // 3b. THE DOCS ROOT (alfred-code.js docsRootStep): ALFRED_CODE_DOCS_PATH is retired in 2.8.0 - the docs root is
+    // 3b. THE DOCS ROOT (alfred-code-command.mts docsRootStep): ALFRED_CODE_DOCS_PATH is retired in 2.8.0 - the docs root is
     // <data root>/docs. A key the docs step cleared (the docs moved, or nothing was left to move) goes from this file and
     // the overlay; a clash keeps it (`keep`, which the ledger pass honours too).
     if (docsPath && docsPath.remove)
-        for (const [into, lab, mine] of ([[env, label, true], ...(held ? [[held, overlayLabel, false]] : [])] as [Env, string, boolean][]))
+        for (const [into, lab, mine] of files)
         {
             if (!Object.hasOwn(into, 'ALFRED_CODE_DOCS_PATH')) continue;
             log(`  ${lab} env: ALFRED_CODE_DOCS_PATH '${into.ALFRED_CODE_DOCS_PATH}' removed (${docsPath.why})`);
@@ -702,7 +719,7 @@ export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPa
     {
         // A hook a release renamed (manifest `renamed.hooks`) stays off under its new name: the stored list is re-spelled
         // in each file that holds it, or the prelude no longer matches it and the hook the user switched off runs again.
-        for (const [into, lab, mine] of ([[env, label, true], ...(held ? [[held, overlayLabel, false]] : [])] as [Env, string, boolean][]))
+        for (const [into, lab, mine] of files)
             if (respellHooksOff(into, renamedHooks, log, lab) && mine) changed = true;
         if (!present('ALFRED_CODE_HOOKS_OFF'))
         {
@@ -734,9 +751,10 @@ export function mergedOverride(o: Record<string, unknown>, newName: string, rena
     const olds = Object.keys(skills).filter((old) => skills[old] === newName && Object.hasOwn(topics, old) && Object.hasOwn(o, old));
     const parts = partsOf(newName, renamed);
     const present = new Set(olds.map((old) => topics[old]));
-    const same = olds.every((old) => isDeepStrictEqual(o[old], o[olds[0] as string]));
+    const first = olds[0] ?? '';
+    const same = olds.every((old) => isDeepStrictEqual(o[old], o[first]));
     const carry = olds.length > 0 && same && [...parts].every((part) => present.has(part));
-    return carry ? { carry, value: o[olds[0] as string], olds } : { carry, olds };
+    return carry ? { carry, value: o[first], olds } : { carry, olds };
 }
 const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
 const partsWord = (newName: string, renamed: Renamed | null | undefined): string =>
@@ -766,8 +784,8 @@ function rekeyOverrides(data: Settings, renamed: Renamed | null | undefined, log
         const kept = Object.hasOwn(o, to);
         const never = noPartSwitch(to, renamed);
         if (!kept && m.carry) o[to] = m.value;
-        const plain = kept ? undefined : plainSpelling(o, to, renamed);
-        const takes = plain && `it takes ${quoted(o[plain])} from ${plain}`;
+        const spelling = kept ? undefined : plainSpelling(o, to, renamed);
+        const takes = spelling && `it takes ${quoted(o[spelling])} from ${spelling}`;
         for (const from of m.olds)
         {
             if (never) log(`  !! ${label}: skillOverrides ${from}: ${quoted(o[from])} has no key after the merge - ${to} has no per-part switch; ${kept ? `it stays ${quoted(o[to])}` : takes || 'it stays unset'}`);
@@ -799,7 +817,6 @@ function rekeyOverrides(data: Settings, renamed: Renamed | null | undefined, log
 // since it was written is the user's - kept, said once, and out of the ledger from then on. With no
 // ledger to read (a stamp from before R10) the stack's own shipped values are the evidence: a stack
 // key at a value the stack shipped, a secret or seat deny, a wiring exactly as the release writes it.
-const plain = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const wiringId = (event: string, matcher: string, command: string): string => valueHash(`${event}\u0000${matcher}\u0000${command}`);
 
 // Every command wiring in a hooks block, with its identity: event, matcher and command, never the timeout.
@@ -912,7 +929,7 @@ export const seatOfDenyRow = (entry: unknown): string | undefined => (new RegExp
 function removeSeatDenies(permissions: unknown, seatNames: string[], label: string, log: Log, { tidy = false, report = null }: { tidy?: boolean, report?: Report | null } = {}): boolean
 {
     if (!plain(permissions) || !Array.isArray(permissions.deny) || !seatNames.length) return false;
-    const names = new Set(seatNames) as Set<string | undefined>;
+    const names = new Set<string | undefined>(seatNames);
     const gone: unknown[] = [];
     for (let i = permissions.deny.length - 1; i >= 0; i--)
         if (names.has(seatOfDenyRow(permissions.deny[i]))) gone.unshift(...permissions.deny.splice(i, 1));
@@ -947,7 +964,7 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     // The mode block (modes.mts): the user's typed modes, out of every pass below and back in place before the write. A value
     // still at the stack's own ledger row that B1's reseed list corrects is corrected in place (a 2.12 seed of SCORER 0).
     const modeRows: Rows = (prior && prior.env && prior.env[label]) || {};
-    const putModesBack = (require('./modes.mts') as typeof import('./modes.mts')).setAside(data, label, (key, from, value) =>
+    const putModesBack = modes.setAside(data, label, (key, from, value) =>
     {
         const row = (migrations.reseed || []).find(([k, bad]) => k === key && bad === String(value));
         if (!row || modeRows[from] !== valueHash(value)) return value;
@@ -959,14 +976,14 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     // a tracked file, a caller that names none). The file's values join the env every pass below reads, the file winning
     // (D4 step 3 over 4), so the seeds, the migrations and the window and memory passes see one view; after them the
     // moved keys leave this file for .variables, each only once it reads back equal (the one-way gate).
-    const vars = variablesFile ? (require('./variables.mts') as typeof import('./variables.mts')) : null;
-    const { VARIABLE_KEYS, MODE_KEYS, MEMBER_NEVER: NEVER_CHAINED } = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
+    const vars = variablesFile ? variables : null;
+    const { VARIABLE_KEYS, MODE_KEYS, MEMBER_NEVER: NEVER_CHAINED } = layout;
     const MOVED = new Set(VARIABLE_KEYS);
     const renameFrom = new Set((migrations.renames || []).filter(([, to]) => MOVED.has(to)).map(([from]) => from));
     const movable = (key: string): boolean => MOVED.has(key) || renameFrom.has(key);
     // A key retired whatever its value is read from .variables too, so the retire pass drops it and the move writes the line
     // out (complexity stage 1 B9: ALFRED_CODE_FORGE_WATCH, seeded there since 3.0.0).
-    const retiredAny = new Set((migrations.retired || []).filter(([, onlyWhen]) => onlyWhen == null).map(([key]) => key));
+    const retiredAny = new Set((migrations.retired || []).filter(([, onlyWhen]) => onlyWhen === null || onlyWhen === undefined).map(([key]) => key));
     const settingsEnvBefore = data.env === undefined ? null : JSON.stringify(data.env);
     const settingsEnv = plain(data.env) ? data.env : {};
     const settingsHad = new Set(Object.keys(settingsEnv).filter(movable));
@@ -984,9 +1001,9 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     const own = keepOwn && vars && mine.length ? Object.fromEntries(mine.map((k) => [k, settingsEnv[k]])) : null;
     for (const key of own ? mine : []) delete settingsEnv[key];
     const fileValues: Env = {};
-    if (vars && (data.env === undefined || plain(data.env)))
+    if (vars && variablesFile && (data.env === undefined || plain(data.env)))
     {
-        for (const [key, value] of Object.entries(vars.read(variablesFile as string).values)) if (movable(key) || retiredAny.has(key)) fileValues[key] = value;
+        for (const [key, value] of Object.entries(vars.read(variablesFile).values)) if (movable(key) || retiredAny.has(key)) fileValues[key] = value;
         // The loader's order (D4): settings.local.json over .variables - so a local-scope run's own file keeps a value
         // typed there, and the move carries the value every reader already saw.
         if (Object.keys(fileValues).length) data.env = { ...fileValues, ...(data.env || {}) };
@@ -994,7 +1011,7 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     // The env rows the move took out of settings.json (moveToLocal), under the file's own and .variables' values - but not a
     // row whose name, or the name a rename gives it, settings.json still holds: that value is the user's and applies.
     const renameTo = new Map((migrations.renames || []).map(([from, to]) => [from, to]));
-    const renamedTo = (key: string): string => { let k = key; for (let i = 0; i < 8; i++) { const next = renameTo.get(k); if (next === undefined) break; k = next; } return k; };
+    const renamedTo = (key: string): string => finalName(renameTo, key);
     const typed = plain(inheritedEnv) ? inheritedEnv : {};
     const take = { ...carried };
     for (const key of Object.keys(take).filter((k) => Object.hasOwn(typed, renamedTo(k))))
@@ -1006,7 +1023,7 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     const envBefore = plain(data.env) ? { ...data.env } : {};
     // The members' values (D4 step 5) sit under every own layer when the passes below read the windows and the memory switch.
     const memberEnv = childEnv && plain(childEnv.memberEnv) ? childEnv.memberEnv : {};
-    // A joined child (workspace.js envPlan): a copy a 2.12 child kept of an inherited value goes - the chain gives it the
+    // A joined child (workspace.mts envPlan): a copy a 2.12 child kept of an inherited value goes - the chain gives it the
     // same value (D4 step 5) - and so do the part entries of its HOOKS_OFF a member's settings hold, which D4 merges back.
     if (childEnv && plain(data.env))
     {
@@ -1142,8 +1159,11 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     const overrides: Set<string> = new Set();
     const overridden = (key: string): void => { if (!overrides.has(key)) { overrides.add(key); log(`  variables: ${key} set in .claude/settings.local.json (it overrides .variables here)`); } };
     if (vars && overlay)
-        for (const [key, flag] of ([['ALFRED_CODE_AUTO_COMPACT', autoCompact], ['ALFRED_CODE_MEMORY', memory], ['ALFRED_CODE_DOCS_VERSIONING', docsVersioning]] as [string, Decision | null | undefined][]))
+    {
+        const decided: [string, Decision | null | undefined][] = [['ALFRED_CODE_AUTO_COMPACT', autoCompact], ['ALFRED_CODE_MEMORY', memory], ['ALFRED_CODE_DOCS_VERSIONING', docsVersioning]];
+        for (const [key, flag] of decided)
             if (flag && flag.value && Object.hasOwn(overlay, key)) overridden(key);
+    }
     // The auto-compact window per model: since mode commands v2 the windows are writeModes's alone (modes.mts refresh, after
     // this pass, from the mode file's ALFRED_CODE_AUTO_COMPACT). This pass only takes back a row an earlier release seeded and
     // ledgered here while it still holds that value; one the user changed is theirs and stays.
@@ -1214,7 +1234,7 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     // What a failed .variables write keeps in this file: the stack's rows it held, and the rows the move carried out of
     // settings.json - those are in no other file now (final review finding 1).
     const heldKeys = new Set([...settingsHad].filter((k) => !own || !Object.hasOwn(own, k)).concat(Object.keys(take).filter(movable)).map(renamedTo));
-    const moved = vars ? moveVariables({ vars, file: (variablesFile as string), env: (data.env as Env), fileValues, MOVED, catalog, managedEnv, label, log,
+    const moved = vars && variablesFile ? moveVariables({ vars, file: variablesFile, env: data.env, fileValues, MOVED, catalog, managedEnv, label, log,
         heldKeys, wait: keepOwn }) : [];
     // The override goes back as it was typed, in its place, with no ledger row; a key the env pass renamed goes last.
     const envNow = data.env ?? {};
@@ -1275,8 +1295,7 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
         const json = JSON.stringify(data.worktree.baseRef);
         if (!baseRefBefore || (priorSettings && priorSettings['worktree.baseRef'] === valueHash(json))) managedAttr['worktree.baseRef'] = valueHash(json);
     }
-    // The per-model windows this run seeded or still holds at the recorded value. No release before 2.5.0 seeded them,
-    // so a stamp with no ledger adopts nothing here.
+    // Claude's own memory switch, when the custom-memory pass above wrote it or holds the stack's row for it.
     if (memOwned) managedAttr.autoMemoryEnabled = valueHash(JSON.stringify(data.autoMemoryEnabled));
     const managed = { file: label, env: managedEnv, deny: managedDeny, hooks: managedHooks,
         settings: Object.keys(managedAttr).length ? { [label]: managedAttr } : {} };
@@ -1303,8 +1322,8 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
             {
                 const never = noPartSwitch(to, renamed);
                 // an older plain spelling settings.json holds is set below, in this file, by the same loop
-                const plain = plainSpelling(inheritedOverrides, to, renamed);
-                const takes = plain && `${to} takes ${quoted(inheritedOverrides[plain])} from ${plain} in ${label}`;
+                const spelling = plainSpelling(inheritedOverrides, to, renamed);
+                const takes = spelling && `${to} takes ${quoted(inheritedOverrides[spelling])} from ${spelling} in ${label}`;
                 for (const old of m.olds)
                     log(never
                         ? `  !! ${label}: settings.json still names skillOverrides ${old} (${quoted(inheritedOverrides[old])}) - it has no key after the merge, ${to} has no per-part switch; ${takes || `nothing set in ${label}`}`
@@ -1377,9 +1396,8 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
 // under .variables. A value .variables cannot hold (it spans lines) or that reads back otherwise stays in the settings
 // file, out of .variables (where it would win, D4 step 3), and so does every key when the file cannot be written; one
 // `!!` line names them. Returns the keys that left `env`.
-function moveVariables({ vars, file, env, fileValues, MOVED, catalog, managedEnv, label, log, heldKeys = new Set(), wait = false }: { vars: typeof import('./variables.mts'), file: string, env: Env, fileValues: Env, MOVED: Set<string>, catalog: CatalogRow[], managedEnv: Record<string, Rows>, label: string, log: Log, heldKeys?: Set<string>, wait?: boolean }): string[]
+function moveVariables({ vars, file, env, fileValues, MOVED, catalog, managedEnv, label, log, heldKeys = new Set(), wait = false }: { vars: typeof variables, file: string, env: Env, fileValues: Env, MOVED: Set<string>, catalog: CatalogRow[], managedEnv: Record<string, Rows>, label: string, log: Log, heldKeys?: Set<string>, wait?: boolean }): string[]
 {
-    const layout = require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts');
     const want: Record<string, string> = {};
     for (const [key, value] of Object.entries(plain(env) ? env : {})) if (MOVED.has(key)) want[key] = String(value);
     const unfit = Object.entries(want).filter(([, text]) => /[\r\n]/.test(text)).map(([key]) => key);
@@ -1482,7 +1500,7 @@ export const settingsTarget = (claudeDir: string, scope: string): string => path
 export function localUnusable(file: string): string
 {
     try { readSettings(file); } catch (e) { return /could not be read/.test((e as Error).message) ? 'not writable' : 'not valid JSON'; }
-    if ((require('./variables.mts') as typeof import('./variables.mts')).tracked(file)) return 'tracked by git - git rm --cached it';
+    if (variables.tracked(file)) return 'tracked by git - git rm --cached it';
     let at = file;
     while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);
     try { fs.accessSync(at, fs.constants.W_OK); return ''; } catch { return 'not writable'; }
@@ -1510,7 +1528,7 @@ export function unreadableSettings(claudeDir: string): string[]
 // its own merge.
 export function readBackSettings(claudeDir: string, scope: string): Settings
 {
-    const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+    const obj = (v: unknown): Record<string, unknown> => (plain(v) ? v : {});
     const read = (name: string): Record<string, unknown> => { try { return obj(parseJson(fs.readFileSync(path.join(claudeDir, name), 'utf8'))); } catch { return {}; } };
     if (scope !== 'local') return read('settings.json');
     const shared = read('settings.json');
@@ -1552,12 +1570,12 @@ export function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv
     catch (err) { note(`scope move: ${(err as Error).message} - the stack's local entries stay where they are`); return { moved: false, refused: true }; }
     const say = (m: string): void => log(`  settings.local.json: ${m}`);
     const renameTo = new Map(renames);
-    const now = (key: string): string => { let k = key; for (let i = 0; i < 8; i++) { const next = renameTo.get(k); if (next === undefined) break; k = next; } return k; };
-    const isVar = (key: string): boolean => (require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts')).VARIABLE_KEYS.includes(now(key));
+    const now = (key: string): string => finalName(renameTo, key);
+    const isVar = (key: string): boolean => layout.VARIABLE_KEYS.includes(now(key));
     const seeded = (key: string, v: unknown): boolean => Object.hasOwn(seeds, now(key)) && ([] as unknown[]).concat(seeds[now(key)]).includes(v);
     let changed = false;
     const lifted: string[] = [];
-    const vars = variablesFile ? (require('./variables.mts') as typeof import('./variables.mts')) : null;
+    const vars = variablesFile ? variables : null;
     for (const [key, v] of Object.entries(variablesFile && vars && fs.existsSync(variablesFile) ? vars.read(variablesFile).values : {}))
     {
         if (!key.startsWith(ENV_PREFIX) || !isVar(key)) continue;
@@ -1597,9 +1615,8 @@ export function leaveLocalScope({ claudeDir, seeds = {}, renames = [], ledgerEnv
 function removeManagedVariables({ file, rows, scope, log, note }: { file: string | null | undefined, rows: Rows, scope: string, log: Log, note: Log }): void
 {
     if (!file || !Object.keys(rows).length || !fs.existsSync(file)) return;
-    const vars = require('./variables.mts') as typeof import('./variables.mts');
-    if (scope === 'local' && vars.tracked(file)) return;
-    const held = vars.read(file).values;
+    if (scope === 'local' && variables.tracked(file)) return;
+    const held = variables.read(file).values;
     const drop: Record<string, null> = {};
     for (const [key, hash] of Object.entries(rows))
     {
@@ -1608,7 +1625,7 @@ function removeManagedVariables({ file, rows, scope, log, note }: { file: string
         drop[key] = null;
     }
     if (!Object.keys(drop).length) return;
-    const done = vars.write(file, drop);
+    const done = variables.write(file, drop);
     if (done.why) { note(`.variables could not be written (${done.why}) - the stack's keys stay in it`); return; }
     if (!fs.readFileSync(file, 'utf8').trim()) fs.rmSync(file);
 }
@@ -1698,7 +1715,7 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
             const spot = settingAt(data, at);
             if (!spot || !Object.hasOwn(spot.holder, spot.key)) continue;
             // Docs memory's row names its folder by the place under the project (layout.mts memoryRowHash), never the value.
-            const same = at === 'autoMemoryDirectory' ? (require('../../stack/hooks/layout.mts') as typeof import('../../stack/hooks/layout.mts')).memoryRowMatches(spot.holder[spot.key], hash)
+            const same = at === 'autoMemoryDirectory' ? layout.memoryRowMatches(spot.holder[spot.key], hash)
                 : valueHash(JSON.stringify(spot.holder[spot.key])) === hash;
             if (!same) { stays(name, at); continue; }
             dropSetting(data, at);
@@ -1715,7 +1732,8 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
         }
         // An empty list or map sets nothing: the stack creates enabledMcpjsonServers on every write, and
         // the plugin CLI leaves enabledPlugins as {} once the stack's rows are uninstalled.
-        for (const [key, empty] of ((named ? [['enabledMcpjsonServers', (v) => Array.isArray(v) && !v.length], ['enabledPlugins', (v) => plain(v) && !Object.keys(v).length]] : []) as [string, (v: unknown) => boolean][]))
+        const empties: [string, (v: unknown) => boolean][] = named ? [['enabledMcpjsonServers', (v) => Array.isArray(v) && !v.length], ['enabledPlugins', (v) => plain(v) && !Object.keys(v).length]] : [];
+        for (const [key, empty] of empties)
             if (Object.hasOwn(data, key) && empty(data[key])) { delete data[key]; changed = true; }
         if (!changed) continue;
         if (named && !Object.keys(data).length) { fs.rmSync(file, { force: true }); log(`  ${name} removed - it held nothing but the stack's entries`); }
