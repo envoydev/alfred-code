@@ -243,3 +243,40 @@ test('SLOW PATH (r1): a 100KB run of commas in an ask ends under 500 ms of the c
     assert.ok(commas.status === 0 || commas.status === 2, `the hook ran (${commas.status})`);
     assert.ok(commas.ms - control < 500, `took ${commas.ms} ms against ${control} ms without the commas`);
 });
+
+// A step only the user can do - a command that asks for their password - is handed over as a command for them to run, not
+// put as a decision (feedback 2026-12-07, a publish under auto-run: the hold turned 'run this in your own terminal, then say
+// done' into an AskUserQuestion, and the user was asked four times around one password prompt).
+test('a command only the user can run, handed over in prose, is no decision to hold', () =>
+{
+    const terminal = 'Progress: publish 2 of 4 steps\n\nYour user does not exist yet. Please create it in your own terminal, because it asks for your password:\n\n'
+        + '```bash\ncd ~/app && docker compose exec -it app npm run user:add -- me\n```\n\nThen say \'done\', and I run the dry-run import.';
+    assert.ok(passes(terminal), 'the hand-off in your own terminal passes');
+    assert.ok(passes('Your user does not exist yet. It asks for your password, so run it here:\n\n```bash\n! docker compose exec -it app npm run user:add -- me\n```\n\nI run the import once it prints that the user was created.'), 'the ! form passes');
+    assert.ok(passes('The rebuild is done.\n\nYour user is left: run it in your own terminal, since it asks for your password:\n\n```bash\nnpm run user:add -- me\n```'), 'a done close with the user step pending passes');
+    assert.ok(holds(terminal.replace('Then say \'done\', and I run the dry-run import.', 'Should I also run the real import after it?')), 'control: a question beside the command is still held');
+    assert.ok(holds('The rebuild is done.\n\nThen say \'done\' and I run the import.'), 'control: no command handed over, so the say-done wait is held');
+});
+
+test('the user-command hand-off: other asks beside it still hold, and only a real hand-off at the close counts (review 2026-12-07)', () =>
+{
+    const fence = '```bash\nnpm login\n```';
+    assert.ok(holds(`Run this in your own terminal:\n\n${fence}\n\nThen say go and I publish, or tell me which registry you want instead.`), 'a decision beside the hand-off holds');
+    assert.ok(holds('Publish to npm or to the private registry - your call.\n\n```bash\n! npm login\n```'), 'your call beside a ! block holds');
+    assert.ok(holds('The rebuild is done; the tests print the same in your terminal:\n\n```\nok 1\n```\n\nThe release is not pushed yet.'), '\'in your terminal\' in passing is no hand-off');
+    const handoff = 'Your user does not exist yet. Please create it in your own terminal, because it asks for your password:\n\n'
+        + '```bash\nnpm run user:add -- me\n```\n\nThen open `http://localhost:3000/?setup=1` and say \'done\', and I run the import.';
+    assert.ok(passes(handoff), 'a ? inside inline code or a URL asks nothing');
+    assert.ok(passes('Your user does not exist yet. It asks for your password:\n\n~~~bash\n! npm run user:add -- me\n~~~\n\nThen say \'done\', and I run the import.'), 'a ~~~ block reads as a ``` block');
+});
+
+test('the user-command hand-off needs a step only the user can do, and keeps the close\'s other waits and choices (review round 2, 2026-12-07)', () =>
+{
+    assert.ok(holds('The rebuild is done. The release is not pushed yet.\n\nTo see it yourself, run this in your own terminal:\n\n```bash\nnode cli.js --help\n```'), 'a pending push above a demo command holds');
+    assert.ok(holds('The rebuild is done. The release is not pushed yet.\n\n```bash\n! node cli.js --help\n```'), 'a ! demo command is no user-only step');
+    assert.ok(holds('The fix is in. Please run the tests in your own terminal:\n\n```bash\nnpm test\n```\n\nThen say \'done\' and I commit.'), 'the tests are the model\'s own step');
+    const login = 'The package is built. Please log in to npm in your own terminal, since it asks for your password:\n\n```bash\nnpm login\n```\n\n';
+    assert.ok(holds(`${login}Then say 'done' and I publish, or 'skip' and I stop here.`), 'a two-way choice beside the wait holds');
+    assert.ok(holds(`${login}Then say 'done', and I publish to npm - or to the private registry if you prefer.`), 'a choice after a dash holds');
+    assert.ok(passes(`${login}Then say 'done', and I publish to npm.`), 'control: the plain hand-off passes');
+});

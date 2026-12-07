@@ -574,8 +574,54 @@ function proseAskMatch(text: string): string | null {
   for (const re of LOOP_ASK_RES) { const l = (text.match(re) || [])[0]; if (l) return l.trim(); }
   return null;
 }
+// A STEP ONLY THE USER CAN DO (feedback 2026-12-07, a publish under auto-run): a command that asks for their password, a
+// login or a code they hold is handed over, not decided - a fenced command they run with Claude Code's `!` prefix, or in
+// their own terminal. Its 'then say done' is no decision either: the hold turned that hand-off into an AskUserQuestion, and
+// the user was asked four times around one password prompt. A question mark in the prose beside it still holds the close.
+// Only the LAST fenced block counts, closing the reply (at most 400 characters after it), and only as a hand-off: every
+// line a `! ` command, or the paragraph that introduces it naming their own terminal. The '?' test reads that paragraph
+// and the text after the block, with inline code and URLs blanked ('`$?`', '/?setup=1' ask nothing). Fences pair as the
+// close's `prose` pairs them, so a '~~~' block reads the same as a '```' one.
+const HANDOFF_FENCE_RE = /(`{3,}|~{3,})[^\n]*\n([\s\S]*?)\1/g;
+const USER_RUN_RE = /\b(?:run|create|type|enter|execute|log\s?in|sign\s+in)\b[^.\n]{0,80}\b(?:in your (?:own )?terminal|with (?:the |a )?`?!`? prefix)\b|\bin your (?:own )?terminal\b[^.\n]{0,40}\b(?:run|type|enter|execute)\b/i;
+const QUESTION_NOISE_RE = /`[^`\n]*`|\bhttps?:\/\/\S+/g;
+// ...and only a step the model's tools cannot do: a password, a login, a code or an interactive terminal named in the lead
+// or the block ('run the tests in your own terminal' is the model's own step, review 2026-12-07).
+const USER_ONLY_RE = /\b(?:password|passphrase|sudo|log\s?in|sign\s+in|2fa|otp|one-time|verification code|interactive|tty)\b|(?:^|\s)-it\b/i;
+// The close's text before the hand-off's lead paragraph, fences blanked: the done-close exemption reads its pending items there.
+let userStepRest = '';
+function userCommandHandoff(text: string): boolean {
+  const raw = String(text || '');
+  const last = [...raw.matchAll(HANDOFF_FENCE_RE)].at(-1);
+  if (!last || last.index === undefined) return false;
+  const after = raw.slice(last.index + last[0].length);
+  if (after.trim().length > 400) return false;
+  const head = raw.slice(0, last.index).trimEnd();
+  const lead = head.split(/\n[ \t]*\n/).pop() ?? '';
+  const lines = (last[2] ?? '').split('\n').filter((l) => l.trim());
+  const bang = lines.length > 0 && lines.every((l) => /^[ \t]*! \S/.test(l));
+  if (!bang && !USER_RUN_RE.test(lead)) return false;
+  if (!USER_ONLY_RE.test(`${lead}\n${last[2] ?? ''}`)) return false;
+  if (/\?/.test(`${lead}\n${after}`.replace(QUESTION_NOISE_RE, ' '))) return false;
+  userStepRest = head.slice(0, head.length - lead.length).replace(/(`{3,}|~{3,})[\s\S]*?\1/g, ' ');
+  return true;
+}
+// The hand-off's own wait for the user's report ('Then say 'done', and I run the import', 'tell me when it is done') is
+// blanked before the prose-ask read; every other ask in the close is still read ('or tell me which registry you want').
+const USER_DONE_RE = /\b(?:(?:then\s+)?say\s+['"‘’“”]?(?:done|finished|ready)['"‘’“”]?|(?:tell|let)\s+me\s+(?:know\s+)?(?:when|once)\s+(?:it(?:'s|\s+is|\s+has)?|that(?:'s|\s+is)?|you(?:'ve|\s+have)?)\s+(?:done|finished|ran|run|created)\b)(?:(?!\s+or\s|\s+-\s)[^,.;?\n])*(?:,?\s+(?:and|then)\s+I\b(?:(?!\s+or\s|\s+-\s)[^,.;?\n])*)?/gi;
+// A sentence that offers another choice beside the wait ('..., or 'skip' and I stop here', '- or to the private registry if
+// you prefer') is a decision: its wait is kept for the prose-ask read.
+const USER_CHOICE_RE = /\bor\b|\bif you (?:prefer|want|like|rather)\b/i;
+function blankUserDone(text: string): string {
+  return text.replace(USER_DONE_RE, (m: string, at: number, all: string) => {
+    const rest = all.slice(at + m.length).split(/[.!?\n]/)[0] ?? '';
+    return USER_CHOICE_RE.test(rest) ? m : ' ';
+  });
+}
+// Set once per Stop from the close's raw text (its fences included): `tail` has the fences blanked, so it cannot show them.
+let userStepClose = false;
 function proseAsk(text: string) {
-  return proseAskMatch(text) !== null;
+  return proseAskMatch(userStepClose ? blankUserDone(text) : text) !== null;
 }
 // A close with NO question of any shape: the named step is done and a next action sits
 // un-taken, stated as fact. Measured in 4 projects - the user answers it with 'are you
@@ -2843,6 +2889,8 @@ if (payload.hook_event_name === 'Stop') {
   // fences the same way - this is the same rule for the contract check.
   const prose = text.replace(/(`{3,})[\s\S]*?\1/g, ' ');
   const tail = prose.slice(-1500); // the offer lives at the end of the turn
+  userStepRest = '';
+  userStepClose = userCommandHandoff(text);
   // C16: one note when the close's `auto:` lines outnumber the auto-answer rows since the run marker's start (the session's start
   // with no marker). Context on exit 0 (Stop's `hookSpecificOutput.additionalContext`, code.claude.com/docs/en/hooks) - never a
   // `decision: block` of its own; a Stop held for another reason (exit 2) carries it after the block reason. The note continues the turn once, like a hold, but is not shown as an error; its own continuation
@@ -2915,6 +2963,8 @@ if (payload.hook_event_name === 'Stop') {
   // C03 - could not be measured). The order and the short circuit are the old chain's.
   const handed = doneBase && handsBack(closeTail);
   const DONE_EXEMPTIONS: Array<[string, () => boolean]> = [
+    // A command only the user can run, handed to them (userCommandHandoff), is their step, not the model's pending move.
+    ['user-command', () => userStepClose && !PENDING_RE.test(userStepRest)],
     // A background job the user has no say over is a status line, not a pending decision -
     // blocking it forced an AskUserQuestion over 'tests are still running in CI' (reproduced).
     // ...and the harness's own idiom for a backgrounded job is part of that shape. Without these
@@ -3117,6 +3167,12 @@ if (payload.hook_event_name === 'Stop') {
     // nobody needs to send it back. Held anyway, every such wait cost one full-context turn that only restated the
     // wait - 9 in 71d5428a, 5 in 8a1fb350, ~3.4M tokens across the bundles (audit 2026-10-20 C02). The registry or the
     // transcript decides (liveBackgroundWork), never the close's wording; an idle run with nothing out is still held.
+    // A command only the user can run, handed to them (userCommandHandoff), is a wait the run cannot end itself: sent back,
+    // the run was told to put an ask the user-step check then denies (review 2026-12-07).
+    if (userStepClose) {
+      ledgerRow({ tool: '', mode: 'auto', kind: 'auto-wait', reason: 'auto-run: the run handed the user a command only they can run - not held' });
+      process.exit(0);
+    }
     if (liveBackgroundWork() === true) {
       ledgerRow({ tool: '', mode: 'auto', kind: 'auto-wait', reason: 'auto-run: the run waits on work this session launched - its notice wakes the run, not held' });
       process.exit(0);
@@ -3542,7 +3598,7 @@ const USER_STEP_VERBS = new Set(['type', 'run', 'do', 'push', 'commit', 'paste',
   'edit', 'review', 'test', 'check']);
 const USER_STEP_I_RE = /^\s*I(?:\s+(?:type|run|do|will)\b|['\u2019]ll\b)/;
 const USER_STEP_YOU_RE = /^\s*You\s+([a-z]+)\b/i;
-const USER_STEP_REASON = 'name the step in the reply and end the turn, or go on with other work';
+const USER_STEP_REASON = 'name the step in the reply - a command for their own terminal - and end the turn, or go on with other work';
 const MARK_TAIL_RE = /\s*\(Recommended\)\s*$/i;
 function userStepAsk({ question, marked }: { question: unknown, marked: unknown })
 {

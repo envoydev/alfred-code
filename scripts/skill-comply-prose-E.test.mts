@@ -22,7 +22,7 @@ test('U35: three bullets - the background run\'s finish, the literal example fir
     assert.strictEqual(lines[redirect + 1], '- A turn that ends while a background run works names it and when it should finish, from its pace or its last run - every such turn, not only its start line.');
     assert.strictEqual(lines[redirect + 2], '- Asked for a literal example (a command, a line, a snippet), lead with it; a caveat follows in one line.');
     const reread = at('- Re-read state carried from an earlier turn or session');
-    assert.strictEqual(lines[reread + 1], '- Never ask for a permission the user\'s words in this conversation already gave - act on it; an ask names only what is still open.');
+    assert.strictEqual(lines[reread + 1], '- Never ask for a permission the user\'s words in this conversation already gave - act on it; an ask names only what is still open. A check run after their word does not reopen it.');
     assert.ok(redirect < at('## Asking the user') && reread > at('## Asking the user'), 'the first two under Communication style, the third under Asking the user');
 });
 

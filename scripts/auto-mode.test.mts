@@ -959,7 +959,7 @@ test('auto-mode asks: an ask about the user\'s whereabouts is denied, never auto
     const r = ask(p, 'us1', [where]);
     assert.strictEqual(answered(r), null, 'the auto-answer does not run');
     assert.strictEqual(r.status, 'ask', `denied: ${r.stderr}`);
-    assert.match(r.stderr, /name the step in the reply and end the turn, or go on with other work/);
+    assert.match(r.stderr, /name the step in the reply - a command for their own terminal - and end the turn, or go on with other work/);
     assert.ok(rows(p, 'us1').some((x) => x.detail && x.detail.branch === 'user-step'), 'the block row names its branch');
     for (const text of ['Are you back?', 'Should I wait for you?', 'Stay paused until you say go?', 'Should I stay paused until you say go?', 'Should we stay paused?', 'Stay paused?', 'Where are you right now?', 'Are you back yet?', 'Hi - are you there? Pick the next stage.'])
         assert.strictEqual(ask(p, 'us1', [q(text, ['Keep going (Recommended)', 'Stop'])]).status, 'ask', text);
@@ -980,7 +980,7 @@ test('auto-mode asks: an ask whose marked pick is a step only the user can do is
         assert.strictEqual(r.status, 'ask', label);
         assert.strictEqual(answered(r), null, label);
     }
-    assert.match(ask(p, 'us3', [q('How do we go on?', ['I type /task-solve (Recommended)', 'Other'])]).stderr, /name the step in the reply and end the turn, or go on with other work/);
+    assert.match(ask(p, 'us3', [q('How do we go on?', ['I type /task-solve (Recommended)', 'Other'])]).stderr, /name the step in the reply - a command for their own terminal - and end the turn, or go on with other work/);
 });
 
 test('auto-mode asks: a pick in the model\'s voice, or a step word in an unmarked label, passes the user-step check (A2b)', () =>
@@ -2679,3 +2679,23 @@ test('auto-mode Stop: a typed question after a solve-task close owes no fields, 
     assert.match(held.stderr, /missing: `Progress:`, `Leftovers:`/);
 });
 
+
+// A command only the user can run, handed to them, is a wait the run cannot end itself: under a run marker it passes with an
+// auto-wait row, since the hold's 'put the ask' meets the user-step check's denial (review 2026-12-07).
+test('auto-mode Stop: a close handing the user a command for their own terminal passes under a run marker', () =>
+{
+    const t = transcript();
+    // one project per session: the AUTO stamp names one session
+    const p = project();
+    const q = project();
+    const stop = (text: string, sid: string) => { const at = sid === 'uw1' ? p : q; return run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: at.root, transcript_path: t,
+        last_assistant_message: text }, { CLAUDE_PROJECT_DIR: at.root }); };
+    autoStamp(p, 'uw1');
+    openRun(p, 'uw1');
+    autoStamp(q, 'uw2');
+    openRun(q, 'uw2');
+    const handoff = 'Stage 2 of 4 is done.\n\nPlease run this in your own terminal, because it asks for your password:\n\n```bash\nnpm run user:add -- me\n```\n\nThen say \'done\', and I run stage 3.';
+    assert.strictEqual(stop(handoff, 'uw1').status, 0, 'the hand-off passes');
+    assert.ok(rows(p, 'uw1').some((r) => r.kind === 'auto-wait'), 'with an auto-wait row');
+    assert.strictEqual(stop('Stage 2 of 4 is done; stage 3 starts next.', 'uw2').status, 2, 'control: an idle close is still sent back');
+});
