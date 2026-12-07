@@ -10,12 +10,12 @@
 // with the one-time move, into a root whose .gitignore is written first. The stack ships no MCP server since 2.10.1, so
 // no server's data is moved: what an older release's navigation index, browser profiles or memory database left under
 // an older folder stays there, kept out of git by that folder's own .gitignore, which the move copies and leaves.
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-
-const require = createRequire(import.meta.url);
+import { readJson } from '../../scripts/install/json-file.mts';
+import { variablesOf } from '../hooks/layout.mts';
 
 /** The error a failed fs call throws: it carries a `code`. */
 const errnoOf = (err: unknown): NodeJS.ErrnoException => (err as NodeJS.ErrnoException);
@@ -25,16 +25,14 @@ export const DATA_ROOT_DEFAULT = '.alfred';
 // install's stamp and registrations, never written.
 export const ENGINES = ['chrome', 'msedge', 'firefox', 'webkit'];
 export const engineServer = (engine: string): string => `${engine}-control`;
-export const ENGINE_SERVER = new RegExp(`^(${ENGINES.join('|')})-control$`);
+const ENGINE_SERVER = new RegExp(`^(${ENGINES.join('|')})-control$`);
 export const engineOfServer = (name: unknown): string | undefined => (ENGINE_SERVER.exec(String(name)) || [])[1];
 // The project's own secret store, a dotenv the user fills by hand (the user's ruling of 2026-10-13): every value in it is
 // a credential to stack/hooks/guard-secret-value.js. Named `.secrets` from item 3 (2026-10-25); `.sensitive-data`, its
 // first name, is read until every install has moved, and while a file of either name is there nothing writes the other.
-// SENSITIVE_FILE stays an alias of the new name for the 2.x line. The guard carries the list inline (secret-file-names
-// in meta/shared-rules.json).
+// The guard carries the list inline (secret-file-names in meta/shared-rules.json).
 export const SECRET_FILES: readonly [string, string] = Object.freeze(['.secrets', '.sensitive-data']);
 export const [SECRETS_FILE, LEGACY_SECRETS_FILE] = SECRET_FILES;
-export const SENSITIVE_FILE = SECRETS_FILE;
 
 // ------------------------------------------------------------------ the setting
 
@@ -72,8 +70,8 @@ export function settingFrom({ env, projectDir, suffix }: { env: NodeJS.ProcessEn
 }
 
 // { ok, value } for a usable root, { ok: false, why } otherwise. Forward slashes, no leading './', no
-// trailing '/'. No space: serena hands its home to cmd.exe unquoted on Windows, where a space cuts it.
-// No '$': serena reads the folder key through its own `$placeholder` substitution.
+// trailing '/'. No space and no '$': the navigation server the releases before 2.10.1 shipped handed this folder to
+// cmd.exe unquoted on Windows and read it through its own `$placeholder` substitution, so those releases refused both.
 export function checkDataPath(raw: unknown): { ok: true, value: string, why?: undefined } | { ok: false, why: string, value?: undefined }
 {
     const value = String(raw ?? '').trim().replace(/\\/g, '/').replace(/\/{2,}/g, '/').replace(/^(\.\/)+/, '').replace(/\/+$/, '');
@@ -127,7 +125,6 @@ export function dataRootOf({ projectDir, stampFile }: { projectDir?: string | un
 {
     const out: DataRootInfo = { root: DATA_ROOT_DEFAULT, sources: [], refused: [], candidates: [] };
     if (!projectDir) return out;
-    const { readJson } = require('../../scripts/install/json-file.mts') as typeof import('../../scripts/install/json-file.mts');
     const named = [];
     for (const file of ['settings.local.json', 'settings.json'])
     {
@@ -185,14 +182,14 @@ export function findSecretsFile(projectDir: string, root: string = DATA_ROOT_DEF
 // read by the installer (docs.ensureDataIgnore) and by the sensitive-data move (ensureRootIgnore).
 // A docs root OUTSIDE this root keeps its own file (docs.ensureDocsIgnore) - no file of the stack's reaches it.
 export const DATA_IGNORE_HEAD = '# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local';
-// `.claude/.gitignore` of a local install (the installer's `agent-folders/effects.js apply`): the whole folder stays out of git, this file too.
+// `.claude/.gitignore` of a local install (the installer's `agent-folders/effects.mts apply`): the whole folder stays out of git, this file too.
 export const CLAUDE_IGNORE = '# alfred-code: a local install - nothing under .claude is committed from this checkout\n*\n';
 // The same file, and a `.cursor` twin, for a project whose docs versioning is `local` (the workspace-versioning plan, D5): nothing under the folder is committed from this project.
 export const CLAUDE_VERSIONING_IGNORE = '# alfred-code: versioning local - nothing under .claude is committed from this project\n*\n';
 export const CURSOR_VERSIONING_IGNORE = '# alfred-code: versioning local - nothing under .cursor is committed from this project\n*\n';
 // What stays machine-local under the docs root, relative to it: never committed, whatever the versioning. The hooks' state
-// left in 2.8.0 for the data root's state/ and statistics/ (docs.migrateLayout), but its old homes stay listed for the 2.x
-// line: a session started before the update writes them again, and a hand-set root keeps them until its move is answered
+// left in 2.8.0 for the data root's state/ and statistics/ (docs.migrateLayout), but its old homes stay listed:
+// a session started before the update writes them again, and a hand-set root keeps them until its move is answered
 // (temp-project matrix, 2026-10-21). A history record is `<session>.json`, so a team's own docs/history/ notes stay in git.
 // The two personal preferences docs are one user's answer style and code taste, never the team's (audit 2026-10-21 Q-1, the
 // user's standing ruling to take the Recommended option); the preferences hook reads a linked worktree's from the main
@@ -243,8 +240,8 @@ export function ensureRootIgnore({ projectDir, root, env = process.env }: { proj
     const docsPath = settingFrom({ env, projectDir, suffix: 'DOCS_PATH' }) || `${root}/docs`;
     // The docs mode is one of the stack's variables (D4): the hooks' loader reads it, the project's .variables first.
     let mode = '';
-    try { mode = String((require(path.join(import.meta.dirname, '..', 'hooks', 'layout.mts')) as typeof import('../hooks/layout.mts')).variablesOf(projectDir, { env }).values.ALFRED_CODE_DOCS_VERSIONING || '').trim().toLowerCase(); }
-    catch { /* no loader beside it: the committed shape */ }
+    try { mode = String(variablesOf(projectDir, { env }).values.ALFRED_CODE_DOCS_VERSIONING || '').trim().toLowerCase(); }
+    catch { /* a variables read that throws: the committed shape */ }
     fs.mkdirSync(base, { recursive: true });
     // `wx`: another run at the same moment may have written it - its file stands.
     try { fs.writeFileSync(file, dataIgnoreText({ root, docsPath, mode }), { flag: 'wx' }); }
@@ -303,7 +300,7 @@ export function moveEntry(from: string, to: string, { file = false }: { file?: b
 
 // ------------------------------------------------------------------ the project's sensitive data
 
-// The dotenv reading is the twin of guard-secret-value.js (DOTENV_LINE, unquote - the hooks ship apart from this folder on
+// The dotenv reading is the twin of guard-secret-value-command.mts (DOTENV_LINE, unquote - the hooks ship apart from this folder on
 // the copy route); a test holds the two to the same fixture.
 const SENSITIVE_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;
 // Notepad's 'Unicode' is UTF-16 LE with a BOM; anything else reads as UTF-8, its BOM dropped.
@@ -391,13 +388,13 @@ export function adoptCredentials({ projectDir, root = DATA_ROOT_DEFAULT, docsPat
             else fs.appendFileSync(toAbs, `${buf.length && buf[buf.length - 1] !== 0x0a ? '\n' : ''}${lines}`);
         }
         fs.rmSync(fromAbs);
-        // The run book left this folder on 2026-10-15 (docs.js DOCS_MIGRATIONS): emptied now, it goes in this same run,
+        // The run book left this folder on 2026-10-15 (install/docs.mts DOCS_MIGRATIONS): emptied now, it goes in this same run,
         // so the next one has nothing left to do. Anything still in it - the run book itself, a .gitignore - keeps it.
         try { fs.rmdirSync(folder); } catch { /* not empty */ }
     }
     catch (err) { return { state: 'failed', ...at, why: errnoOf(err).code || errnoOf(err).message }; }
     // The run book names the file by a path ending in its name, backticked or bare: each spelling becomes the store's.
-    // It sits in awareness/ once an install moved it there (2026-10-16, docs.js DOCS_MIGRATIONS) - as RUN-AND-DEBUG-AWARENESS.md
+    // It sits in awareness/ once an install moved it there (2026-10-16, install/docs.mts DOCS_MIGRATIONS) - as RUN-AND-DEBUG-AWARENESS.md
     // since the 2026-10-29 split, PROJECT-AWARENESS.md before - at its 2026-10-15 or its first home before that.
     let repointed = 0;
     for (const book of [path.resolve(projectDir, String(docsPath), 'awareness', 'RUN-AND-DEBUG-AWARENESS.md'),
@@ -459,7 +456,7 @@ export function repointRunBooks({ projectDir, docsPath, root = DATA_ROOT_DEFAULT
 // git's answer for a path: true ignored, false not ignored (or tracked), null no repository / no git.
 export function gitIgnores(projectDir: string, rel: string): boolean | null
 {
-    const r = (require('node:child_process') as typeof import('node:child_process')).spawnSync('git', ['check-ignore', '-q', '--', rel], { cwd: projectDir, stdio: 'ignore', timeout: 10000 });
+    const r = spawnSync('git', ['check-ignore', '-q', '--', rel], { cwd: projectDir, stdio: 'ignore', timeout: 10000 });
     return r.status === 0 ? true : r.status === 1 ? false : null;
 }
 

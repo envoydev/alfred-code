@@ -502,7 +502,7 @@ function parseMcpList(out: string): McpRow[]
 // A project path as the listing's `projectPath` is compared: a Windows drive path case-blind, separators and a trailing
 // one folded (`c:\WINDOWS\...` and `C:/Windows/.../` are one folder - the file system says so), a POSIX one through
 // realpath and case-exact. Audit 2026-10-11 SD07, session 7be545ce: a case-exact compare dropped the project's own row
-// and the refresh wrote that drop into the always-on rule. A copy of the installer's plugins.js projectKey (this script
+// and the refresh wrote that drop into the always-on rule. A copy of the installer's plugins-command.mts projectKey (this script
 // ships without the installer); path-key.test.mts runs one table through both.
 // listing-key: a drive-letter path case-folded, any other path its real path with its case kept - the plugin listing's own compare (bug 5 of the complexity audit, Task 5's probe).
 export function projectKey(p: unknown, platform: string = process.platform): string
@@ -646,7 +646,7 @@ export const dataRoot = (_projectRoot?: string): string => '.alfred';
 
 // The literal values a row carries into the rule: the generated rule is a pointer and cannot itself hold
 // the slot it exists to resolve (a desktop row told the model to write `<data root>/...`).
-export function fillSlots(row: string, slots: Slots = {}): string
+function fillSlots(row: string, slots: Slots = {}): string
 {
     let out = row;
     if (slots.dataRoot) out = out.replace(/<data root>/g, slots.dataRoot);
@@ -687,7 +687,7 @@ export function pluginRoutingRow(plugin: string, server: string, map: RoutingMap
 // Every row, in the order the servers come (registrations, then plugin servers): a row several servers
 // share is printed ONCE, at its first server, naming only the ones present - a server the install lacks is not
 // claimed. Its text names no tool, so it needs no re-spelling for either route.
-export function routingRowsFor(servers: ServerRef[], map: RoutingMap, slots?: Slots): string[]
+function routingRowsFor(servers: ServerRef[], map: RoutingMap, slots?: Slots): string[]
 {
     const out: string[] = [];
     const done = new Set<RoutingEntry>();
@@ -706,24 +706,16 @@ export function routingRowsFor(servers: ServerRef[], map: RoutingMap, slots?: Sl
     return out;
 }
 
-// `enabledPlugins` of the project's own settings, the local file winning a key both name.
+// `enabledPlugins` of the project's own settings, the local file winning a key both name: the rows settingsPluginState
+// took from one of the project's two files.
 function settingsPlugins(projectRoot: string): Map<string, boolean>
 {
-    const merged = new Map<string, boolean>();
-    for (const file of ['settings.json', 'settings.local.json'])
-    {
-        let settings: SettingsFile | null = null;
-        try { settings = JSON.parse(readText(path.join(projectRoot, '.claude', file)) || 'null'); }
-        catch { settings = null; }
-        const map: unknown = settings && typeof settings === 'object' ? settings.enabledPlugins : null;
-        if (map && typeof map === 'object' && !Array.isArray(map)) for (const [id, on] of Object.entries(map)) merged.set(String(id).split('@')[0] as string, on === true);
-    }
-    return merged;
+    return new Map([...settingsPluginState(projectRoot)].filter(([, s]) => s.own).map(([id, s]): [string, boolean] => [id, s.on]));
 }
 
 // `enabledPlugins` as the settings resolve it for this project - the account file, then the project's settings.json, then
 // its settings.local.json, the later winning - each value with the file that set it; `own` marks the project's two.
-export function settingsPluginState(projectRoot: string, env: NodeJS.ProcessEnv = process.env): Map<string, PluginSetting>
+function settingsPluginState(projectRoot: string, env: NodeJS.ProcessEnv = process.env): Map<string, PluginSetting>
 {
     const state = new Map<string, PluginSetting>();
     const account = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');
@@ -768,8 +760,8 @@ function pluginServers(projectRoot: string, pluginProbe: ClaudeProbe, pluginRows
 // ---------------------------------------------------------------- the project, and the live rule
 
 // This script has no hook-prelude.mts to share, so it reads the key itself. The docs root is <data root>/docs (2.8.0, the
-// user's ruling of 2026-10-20); a leftover ALFRED_CODE_DOCS_PATH, which an update moves and removes, is still read first
-// for the 2.x line.
+// user's ruling of 2026-10-20); a leftover ALFRED_CODE_DOCS_PATH, which an update moves and removes, is still read first,
+// for an install not updated since.
 const DOCS_PATH_KEYS = ['ALFRED_CODE_DOCS_PATH'];
 
 export function docsRoot(projectRoot: string): { value: string; from: string }
@@ -1160,7 +1152,7 @@ function sectionsChanged(live: string, composed: string): string
 // The awareness domain's watch.json carries `notOwned` for the script's own doc, so the docs engine never sections,
 // lints or writes it. Read-modify-write here, never by the model: the run book's write of the same file may drop it,
 // and the rule step puts it back. A malformed file is the user's to fix - said, never overwritten.
-export function ensureNotOwned(dir: string, say: Say = () => {}): boolean
+function ensureNotOwned(dir: string, say: Say = () => {}): boolean
 {
     const file = path.join(dir, 'watch.json');
     const raw = readText(file);
@@ -1456,7 +1448,7 @@ export function writeAwarenessRule(projectRoot: string, { say: sayArg, print = t
 
 // ---------------------------------------------------------------- --state: one line per part, for the chain ask
 
-// The map's home as the docs engine reads it (docs.js mapDomain): architecture/ while only it holds the map or its block,
+// The map's home as the docs engine reads it (docs-command.mts mapDomain): architecture/ while only it holds the map or its block,
 // else awareness/ - so a provisional ORIENTATION.md alone leaves the map absent at the old home.
 const MAP_HOMES: Record<MapHome, string[]> = { awareness: ['ARCHITECTURE-AWARENESS.md', 'ARCHITECTURE-ORIENTATION-AWARENESS.md'], architecture: ['ARCHITECTURE.md', 'ORIENTATION.md'] };
 function mapHome(docsDir: string): MapHome
@@ -1475,7 +1467,7 @@ function stateParts(docsDir: string): [string, string[], MapHome?][]
         ['architecture', [`${home}/${MAP_HOMES[home][0]}`], home],
     ];
 }
-// The top stamp's branch and sha, markup around it allowed (capture-quality's quality-state.js reads it the same way).
+// The top stamp's branch and sha, markup around it allowed (capture-quality's quality-state-command.mts reads it the same way).
 function capturedStamp(text: unknown): string | null
 {
     const m = /^[ \t>*_`]*Captured:[ \t*_`]*([^\s@`*,]+)@([0-9a-f]{4,40})/m.exec(String(text).replace(/\r\n/g, '\n'));

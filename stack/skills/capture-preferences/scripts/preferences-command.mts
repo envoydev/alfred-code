@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // preferences.js - the scripted half of /capture-preferences: measures each preference's `Check:` over the changed
 // files or the tree, holds the four entry docs to their shape and their size caps and the git doc to its locked
 // entries. No rule is written: the shipped alfred-preferences.md names the docs and says when each is read (the user's
@@ -15,11 +14,10 @@
 // A `Check:` is DATA, never a command: regex `<pattern>` in `<glob>`[, `<glob>`] [excluding `<glob>`[, `<glob>`]].
 // A shell command in a committed doc would run whatever a teammate wrote; a regex cannot. `check` always exits 0 -
 // it measures, a verifier judges.
-import fs from 'node:fs';
+import fs, { existsSync, realpathSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 const require = createRequire(import.meta.url);
@@ -110,7 +108,7 @@ const PREFS_DIR = 'preferences';
 // The four docs of the user's own words. PROJECT-CODE-PREFERENCES.md beside them is the code-style capture's doc of
 // language sections: read on the code trigger, never entry-linted here. The personal doc (how the user wants the
 // assistant to work, 2026-10-21) is PUSHED at every session start, so it has no `Check:` and a cap of its own.
-const DOCS: Doc[] = [
+const DOCS: readonly [Doc, Doc, Doc, Doc] = [
     { area: 'code', file: 'PERSONAL-CODE-PREFERENCES.md', prefix: 'C' },
     { area: 'architecture', file: 'ARCHITECTURE-PREFERENCES.md', prefix: 'A' },
     { area: 'git', file: 'GIT-PREFERENCES.md', prefix: 'G' },
@@ -127,8 +125,6 @@ const OLD_CODE_DOC = 'CODE-PREFERENCES.md';
 export const CAP = 5000;
 export const GIT_CAP = 5000;
 export const PERSONAL_CAP = 3000;
-// The house keys a git entry may be locked by - the seed's, read when it is beside this script.
-export const HOUSE_KEYS = ['consent', 'scope', 'checkpoint', 'safety'];
 const LINE_CUT = 160;
 // A source file past this is generated or vendored, never a preference's subject.
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -139,8 +135,8 @@ const readText = (file: string): string | null => { try { return fs.readFileSync
 
 // This script ships inside a skill with no hook-prelude.mts beside it, so it reads the settings itself: the environment,
 // then settings.local.json over settings.json (R99). The docs root is <data root>/docs (2.8.0, the user's ruling of
-// 2026-10-20); a leftover ALFRED_CODE_DOCS_PATH, which an update moves and removes, is still read first for the 2.x line.
-export function setting(projectRoot: string, key: string): string | undefined
+// 2026-10-20); a leftover ALFRED_CODE_DOCS_PATH, which an update moves and removes, is still read first, for an install not updated since.
+function setting(projectRoot: string, key: string): string | undefined
 {
     if (process.env[key]) return process.env[key];
     for (const file of ['settings.local.json', 'settings.json'])
@@ -254,7 +250,7 @@ function scopeParts(value: string | undefined): string[]
 }
 
 // The `Check:` value as data, or null when it is not the grammar.
-export function parseCheck(value: string | undefined): Check | null
+function parseCheck(value: string | undefined): Check | null
 {
     const m = CHECK.exec(String(value || '').trim());
     return m ? { regex: m[1] as string, include: globsOf(m[2]), exclude: globsOf(m[3]) } : null;
@@ -392,7 +388,7 @@ export function scopeOf(value: string | undefined): ScopePart[]
 
 function gitList(projectRoot: string, args: string[]): string[] | null
 {
-    const r = spawnSync('git', ['-C', projectRoot, ...args, '-z'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+    const r = spawnSync('git', ['-C', projectRoot, ...args, '-z'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, windowsHide: true });
     return r.status === 0 ? r.stdout.split('\0').filter(Boolean) : null;
 }
 
@@ -636,15 +632,15 @@ function lint(projectRoot: string): number
         if (isLink(path.join(dir, file))) problems.push(`${shown(projectRoot, path.join(dir, file))} is a link - the hooks never read a linked doc; put the file itself there`);
     const old = path.join(dir, OLD_CODE_DOC);
     const oldText = isLink(old) ? null : readText(old);
-    const newText = isLink(path.join(dir, (DOCS[0] as Doc).file)) ? null : readText(path.join(dir, (DOCS[0] as Doc).file));
+    const newText = isLink(path.join(dir, DOCS[0].file)) ? null : readText(path.join(dir, DOCS[0].file));
     // Both names (audit 2026-10-21 PF-21): an exact copy goes at the update; two texts are the user's to merge.
     if (oldText !== null && newText !== null && newText.trim())
     {
         problems.push(oldText.replace(/\r\n/g, '\n').trim() === newText.replace(/\r\n/g, '\n').trim()
-            ? `${shown(projectRoot, old)} is an exact copy of ${(DOCS[0] as Doc).file} - /alfred-code:update deletes it`
-            : `${OLD_CODE_DOC} and ${(DOCS[0] as Doc).file} both hold entries - merge the old one into the new by hand, then delete it; the update never overwrites either`);
+            ? `${shown(projectRoot, old)} is an exact copy of ${DOCS[0].file} - /alfred-code:update deletes it`
+            : `${OLD_CODE_DOC} and ${DOCS[0].file} both hold entries - merge the old one into the new by hand, then delete it; the update never overwrites either`);
     }
-    else if (oldText !== null) problems.push(`${shown(projectRoot, old)} is the old name of ${(DOCS[0] as Doc).file} - /alfred-code:update renames it`);
+    else if (oldText !== null) problems.push(`${shown(projectRoot, old)} is the old name of ${DOCS[0].file} - /alfred-code:update renames it`);
     const seen = new Map<string, string>();
     const locked = seedLocked();
     for (const d of docs)
@@ -723,10 +719,9 @@ function lint(projectRoot: string): number
 }
 
 // One past the highest number the area's doc has used, a retired one included: C1 for an absent doc.
-function nextId(projectRoot: string, area: string): number
+function nextId(projectRoot: string, d: Doc): number
 {
-    const d = DOCS.find((x) => x.area === area) as Doc;
-    const text = presentDocs(projectRoot, area)[0]?.text || '';
+    const text = presentDocs(projectRoot, d.area)[0]?.text || '';
     const used = [...parseSections(text).map((s) => s.id), ...retiredIds(text)]
         .filter((id): id is string => id !== null && id !== '' && id.startsWith(d.prefix)).map((id) => Number(id.slice(1))).filter(Number.isInteger);
     console.log(`Next: ${d.prefix}${used.length ? Math.max(...used) + 1 : 1}`);
@@ -752,9 +747,9 @@ function main(argv: string[]): number
     if (cmd === 'reach') return reach(projectRoot, value('--id') || null);
     if (cmd === 'next')
     {
-        const area = value('--area');
-        if (!DOCS.some((d) => d.area === area)) { console.error('preferences: next needs --area personal|code|architecture|git'); return 2; }
-        return nextId(projectRoot, area as string);
+        const doc = DOCS.find((d) => d.area === value('--area'));
+        if (!doc) { console.error('preferences: next needs --area personal|code|architecture|git'); return 2; }
+        return nextId(projectRoot, doc);
     }
     console.error('usage: preferences.js check [--diff [<base>] | --all] [--area code|architecture|git] | lint | next --area personal|code|architecture|git | reach [--id <id>]  [--project <dir>]');
     return 2;

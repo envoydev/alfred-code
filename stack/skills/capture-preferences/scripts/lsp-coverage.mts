@@ -131,7 +131,7 @@ export function declaredServers(installPath: string, name: string, marketDir?: s
 
 // Whether a plugin no settings file names is on: its `defaultEnabled`, a marketplace entry's over the manifest's, true when
 // none sets it (code.claude.com/docs/en/plugins-reference, `defaultEnabled`; final review M3).
-export function defaultOn(installPath: string, name: string, marketDir?: string | null): boolean
+function defaultOn(installPath: string, name: string, marketDir?: string | null): boolean
 {
     const sources = [marketDir && entryIn(path.join(marketDir, '.claude-plugin', 'marketplace.json'), name),
         entryIn(path.join(installPath, '.claude-plugin', 'marketplace.json'), name), readJson<Manifest>(path.join(installPath, '.claude-plugin', 'plugin.json'))];
@@ -141,7 +141,7 @@ export function defaultOn(installPath: string, name: string, marketDir?: string 
 
 // The plugins one install depends on, as `name@marketplace` keys: `"name"` (this plugin's own marketplace),
 // `"name@marketplace"` or `{ name, marketplace }` (code.claude.com/docs/en/plugins-reference, `dependencies`).
-export function dependenciesOf(installPath: string, name: string, marketDir: string | null | undefined, market: string | undefined): string[]
+function dependenciesOf(installPath: string, name: string, marketDir: string | null | undefined, market: string | undefined): string[]
 {
     const manifests = [readJson<Manifest>(path.join(installPath, '.claude-plugin', 'plugin.json')), entryIn(path.join(installPath, '.claude-plugin', 'marketplace.json'), name),
         marketDir && entryIn(path.join(marketDir, '.claude-plugin', 'marketplace.json'), name)];
@@ -158,7 +158,7 @@ export function dependenciesOf(installPath: string, name: string, marketDir: str
 // by its own default, or because an enabled plugin depends on it - that one starts enabled regardless (plugins-reference,
 // `defaultEnabled`; fix-pass review m6). One row per plugin, command and install folder, so each resolves
 // ${CLAUDE_PLUGIN_ROOT} against its own (m7).
-export function pluginServers({ projectRoot, env, enabled }: { projectRoot: string; env: NodeJS.ProcessEnv; enabled?: Map<string, boolean> | null | undefined }): PluginServer[]
+function pluginServers({ projectRoot, env, enabled }: { projectRoot: string; env: NodeJS.ProcessEnv; enabled?: Map<string, boolean> | null | undefined }): PluginServer[]
 {
     const plugins = pluginsRoot(env);
     const registry = readJson<{ plugins?: Record<string, (InstallRecord | null)[]> }>(path.join(plugins, 'installed_plugins.json'));
