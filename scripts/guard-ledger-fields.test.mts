@@ -59,7 +59,9 @@ const rowsOf = (root: string, sessionId: string): LedgerRow[] => {
 const pre = (tool: string, input: unknown, sessionId: string, extra: Record<string, unknown> = {}) => ({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, session_id: sessionId, ...extra });
 
 // The block's one row: its decision, its class and the run it belongs to.
-function oneRowWithFields(rows: LedgerRow[], cls: string, what: string): LedgerRow {
+function oneRowWithFields(all: LedgerRow[], cls: string, what: string): LedgerRow {
+  // A dispatcher run past 1,000 ms adds its own 'slow' probe row by design (a cold start on a slow machine, 2026-12-07 Windows gate).
+  const rows = all.filter((row) => row.kind !== 'slow');
   assert.strictEqual(rows.length, 1, `${what}: exactly one row per block, got ${JSON.stringify(rows.map((row) => [row.mode, row.decision, row.reason && row.reason.slice(0, 40)]))}`);
   const [row] = rows;
   assert.ok(row !== undefined);
