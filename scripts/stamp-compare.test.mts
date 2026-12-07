@@ -13,9 +13,14 @@ interface RunResult
     code: number;
 }
 
+// Every root makeDirs makes, removed once the file's tests end.
+const ROOTS: string[] = [];
+test.after(() => { for (const root of ROOTS) fs.rmSync(root, { recursive: true, force: true }); });
+
 function makeDirs({ stamp, releaseSource, fixture }: { stamp: string | null; releaseSource: string | null; fixture?: object }): { snap: string; stampFile: string; fixtureFile: string }
 {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stampcmp-'));
+    ROOTS.push(root);
     const snap = path.join(root, 'repo');
     fs.mkdirSync(snap, { recursive: true });
     if (releaseSource !== null) fs.writeFileSync(path.join(snap, 'RELEASE-SOURCE'), releaseSource);

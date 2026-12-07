@@ -228,9 +228,18 @@ test('L2-21a (r1): a count of 30/100 endpoints is no grade, a grade word or the 
 
 test('SLOW PATH (r1): a 100KB run of commas in an ask ends under 500 ms of the clause split', () =>
 {
-    const started = Date.now();
-    const r = ask(`The plan ${','.repeat(100000)} Accept it?`, PICK);
-    const ms = Date.now() - started;
-    assert.ok(r.status === 0 || r.status === 2, `the hook ran (${r.status})`);
-    assert.ok(ms < 500, `took ${ms} ms`);
+    // The same ask without the commas, timed before and after, carries the hook's start-up and the machine's load: the
+    // comma ask alone took 517-925 ms in full parallel runs. The bound holds what the commas add.
+    const timed = (question: string): { ms: number; status: number | null } =>
+    {
+        const started = Date.now();
+        const { status } = ask(question, PICK);
+        return { ms: Date.now() - started, status };
+    };
+    const before = timed('The plan Accept it?');
+    const commas = timed(`The plan ${','.repeat(100000)} Accept it?`);
+    const after = timed('The plan Accept it?');
+    const control = Math.max(before.ms, after.ms);
+    assert.ok(commas.status === 0 || commas.status === 2, `the hook ran (${commas.status})`);
+    assert.ok(commas.ms - control < 500, `took ${commas.ms} ms against ${control} ms without the commas`);
 });

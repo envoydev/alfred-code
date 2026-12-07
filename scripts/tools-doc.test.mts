@@ -187,7 +187,9 @@ test('the lint command reads the doc under the docs root', () =>
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'tools-doc-')));
     try
     {
-        const run = () => spawnSync(process.execPath, [TOOLS, 'lint', '--project', root], { encoding: 'utf8', env: { ...process.env, ALFRED_CODE_DATA_PATH: '', ALFRED_CODE_DOCS_PATH: '' } });
+        // A data or docs root the caller exported would move the doc this case writes out of the commands' reach.
+        const env = { ...process.env, ALFRED_CODE_DATA_PATH: '', ALFRED_CODE_DOCS_PATH: '' };
+        const run = () => spawnSync(process.execPath, [TOOLS, 'lint', '--project', root], { encoding: 'utf8', env });
         let r = run();
         assert.strictEqual(r.status, 0);
         assert.match(r.stdout, /tools: no TOOLS-PREFERENCES\.md - the stack's defaults apply/);
@@ -202,7 +204,7 @@ test('the lint command reads the doc under the docs root', () =>
         r = run();
         assert.strictEqual(r.status, 1);
         assert.match(r.stdout, /T1: serena find_symbol_v9 is not a tool of serena at 2\.1\.0/);
-        r = spawnSync(process.execPath, [TOOLS, 'next', '--project', root], { encoding: 'utf8' });
+        r = spawnSync(process.execPath, [TOOLS, 'next', '--project', root], { encoding: 'utf8', env });
         assert.strictEqual(r.stdout.trim(), 'Next: T5');
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }

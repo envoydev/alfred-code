@@ -26,9 +26,19 @@ function writeStamp(claudeDir: string, rulesHash: Record<string, string | null>)
 }
 const libraryRulesLine = (claudeDir: string): string | undefined => (/^library-rules: (.*)$/m.exec(fs.readFileSync(path.join(claudeDir, 'alfred-code.stamp'), 'utf8')) || [])[1];
 
+// Every temp root a case makes, removed once the file's tests end: five cases keep no finally of their own.
+const ROOTS: string[] = [];
+test.after(() => { for (const root of ROOTS) fs.rmSync(root, { recursive: true, force: true }); });
+const tempRoot = (prefix: string): string =>
+{
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    ROOTS.push(root);
+    return root;
+};
+
 function makeProject(settings: string | null): string
 {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stamp-'));
+    const root = tempRoot('stamp-');
     fs.mkdirSync(path.join(root, '.claude', 'rules'), { recursive: true });
     fs.copyFileSync(SOURCE_RULE, path.join(root, '.claude', 'rules', 'alfred-docs-root.md'));
     if (settings !== null) fs.writeFileSync(path.join(root, '.claude', 'settings.json'), settings);
@@ -63,7 +73,7 @@ test('re-stamps an already stamped value after an env change (the configure path
 });
 
 test('missing rule file is a fail-soft no-op with exit 0', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'stamp-'));
+    const root = tempRoot('stamp-');
     const out = run(root);
     assert.match(out, /nothing to stamp/);
 });

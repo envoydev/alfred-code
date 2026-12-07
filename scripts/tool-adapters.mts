@@ -11,14 +11,11 @@
 //   node scripts/tool-adapters.mts            report drift (exit 1 on any)
 //   node scripts/tool-adapters.mts --write    rewrite the built copy
 import fs, { existsSync, realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
-
-const require = createRequire(import.meta.url);
 
 interface JobRow { purpose?: unknown; default?: unknown }
 interface TypeRow { pin: string; off?: unknown; jobs?: Record<string, unknown>; stack?: unknown; packages?: unknown; hosts?: unknown; edit?: unknown }
-export interface AdapterMeta { builtins?: unknown; deferred?: unknown; jobs?: Record<string, JobRow>; types?: Record<string, TypeRow> }
+interface AdapterMeta { builtins?: unknown; deferred?: unknown; jobs?: Record<string, JobRow>; types?: Record<string, TypeRow> }
 interface PinnedServer { version?: string; tools?: string[] }
 interface PinnedTools { servers?: Record<string, PinnedServer> }
 interface JobOut { purpose: string; default?: string[] }
@@ -27,7 +24,7 @@ interface TypeOut
     pin: string; stack: string[]; packages: string[]; hosts: string[];
     jobs: Record<string, string[]>; edit: string[]; version: string | null; tools: string[];
 }
-export interface AdapterTable
+interface AdapterTable
 {
     generatedBy: string; builtins: string[]; deferred: string[];
     jobs: Record<string, JobOut>; types: Record<string, TypeOut>;
@@ -82,32 +79,39 @@ export function build({ meta = readJson<AdapterMeta>(META), tools = readJson<Pin
     return { generatedBy: 'tool-adapters', builtins, deferred, jobs, types };
 }
 
-export const render = (table: AdapterTable): string => `${JSON.stringify(table, null, 2)}\n`;
+const render = (table: AdapterTable): string => `${JSON.stringify(table, null, 2)}\n`;
+const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 // The built copy against what the sources build now; a source that cannot be built is a finding too.
 export function drift({ file = SHIPPED }: { file?: string } = {}): string[]
 {
     let want: string;
     try { want = render(build()); }
-    catch (err) { return [`meta/tool-adapters.json does not build: ${(err as Error).message}`]; }
+    catch (err) { return [`meta/tool-adapters.json does not build: ${messageOf(err)}`]; }
     let have: string;
     try { have = fs.readFileSync(file, 'utf8'); }
     catch { return [`${SHIPPED_REL} is missing - run npm run tool-adapters`]; }
     return have === want ? [] : [`${SHIPPED_REL} is not what meta/tool-adapters.json builds - run npm run tool-adapters`];
 }
 
-if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
+// Loading hook-prelude sets the project's variables on process.env and makes stdout block: a step for the CLI alone, never
+// for lint-skills or the tests, which import this file.
+async function main(): Promise<number>
 {
-    (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
+    const { blockingStdio } = await import('../stack/hooks/hook-prelude.mts');
+    blockingStdio();
     if (process.argv.includes('--write'))
     {
         try { fs.writeFileSync(SHIPPED, render(build())); }
-        catch (err) { console.error(`tool-adapters: ${(err as Error).message}`); process.exit(1); }
+        catch (err) { console.error(`tool-adapters: ${messageOf(err)}`); return 1; }
         console.log(`tool-adapters: ${SHIPPED_REL} written`);
-        process.exit(0);
+        return 0;
     }
     const found = drift();
-    for (const f of found) console.log(f);
+    for (const finding of found) console.log(finding);
     console.log(found.length ? `tool-adapters: ${found.length} finding(s)` : 'tool-adapters: the built copy matches meta/tool-adapters.json');
-    process.exit(found.length ? 1 : 0);
+    return found.length ? 1 : 0;
 }
+
+if (process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === import.meta.filename)
+    void main().then((code) => process.exit(code));

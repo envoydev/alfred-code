@@ -17,48 +17,36 @@
 //                                                    Project root only - a global install is skipped with a message.)
 // Exit 0 always - a missing rule file or unreadable settings is a fail-soft no-op with a message.
 
-import fs from 'node:fs';
+import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { envOf } from '../stack/hooks/hook-prelude.mts';
+import { variablesOf } from '../stack/hooks/layout.mts';
+import { dataRootOf } from '../stack/mcp/data-root.mts';
+import { stampFile } from './install/brand.mts';
+import * as copy from './install/copy.mts';
+import { docsVersioningAdvice } from './install/docs.mts';
+import { parseJson } from './install/json-file.mts';
+import { hashItem } from './install/library.mts';
 import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
-import * as hookPrelude from '../stack/hooks/hook-prelude.mts';
-import * as layoutModule from '../stack/hooks/layout.mts';
-import * as jsonFile from './install/json-file.mts';
+import { settingsTarget } from './install/settings.mts';
+import { readStampScope } from './install/stamp-command.mts';
+import * as variables from './install/variables.mts';
 import { KEY as VERSIONING_KEY } from './install/versioning/constants.mts';
 import { normaliseValue, chainAnswers } from './install/versioning/rank.mts';
-import { existsSync, realpathSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { chainValues } from './install/workspace.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./stamp-docs-root.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 
+// resolveDocsRoot's data-root read stays a require: meta/shared-rules.json holds that line's text as a registered copy.
 const require = createRequire(import.meta.url);
-
-interface Layout
-{
-    variablesOf(root: string, options: { env: Record<string, string>; layers: string; dataRoot: string }): { values: Record<string, string> };
-}
-const layout = layoutModule as unknown as Layout;
-interface Variables
-{
-    set(root: string, pairs: string[], options: { scope: string; team: boolean; log: (line: unknown) => void }): { refused: unknown[]; toLocal: unknown[]; toSettings: unknown[] };
-    fileOf(root: string): string;
-}
-interface Workspace
-{
-    chainValues(root: string, options: { env: NodeJS.ProcessEnv }): Record<string, string | undefined>;
-}
-interface Docs
-{
-    docsVersioningAdvice(options: { projectRoot: string; docsPath: string; scope: string; child: boolean }): { value: string; firm?: boolean };
-}
-const { envOf } = hookPrelude;
-const { parseJson } = jsonFile;
 
 const STAMP_RE = /(This install's root: `)[^`]*(`)/;
 
 // The docs root when none is handed: a leftover docs key in the folder's own settings.json (a global install's account
 // dir holds it directly), else `<the data root>/docs` by the one reader, over the project the folder is in.
-export function resolveDocsRoot(claudeDir: string): string
+function resolveDocsRoot(claudeDir: string): string
 {
     let env: Record<string, string | undefined> = {};
     try { env = parseJson(fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf8')).env || {}; } catch { /* no value here */ }
@@ -74,14 +62,11 @@ export function resolveDocsRoot(claudeDir: string): string
 function scopedSettings(root: string)
 {
     const claudeDir = path.join(root, '.claude');
-    const { stampFile } = require('./install/brand.mts') as typeof import('./install/brand.mts');
-    const { readStampScope } = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
-    const { settingsTarget } = require('./install/settings.mts') as typeof import('./install/settings.mts');
     const scope = readStampScope(stampFile(claudeDir).read || '') === 'local' ? 'local' : 'project';
     return {
         file: settingsTarget(claudeDir, scope),
         scope,
-        docs: String((require('./install/copy.mts') as typeof import('./install/copy.mts')).resolveDocsRoot(root, scope)).replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''),
+        docs: String(copy.resolveDocsRoot(root, scope)).replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''),
     };
 }
 
@@ -107,8 +92,8 @@ function unreadable(file: string): string | null
 // never answers for the committed one (C7). The process env is not read: a session carries settings.local.json's values.
 function decided(root: string, scope: string)
 {
-    const dataRoot = (require('../stack/mcp/data-root.mts') as typeof import('../stack/mcp/data-root.mts')).dataRootOf({ projectDir: path.resolve(root) }).root;
-    return envOf(layout.variablesOf(root, { env: {}, layers: scope === 'local' ? 'files' : 'team', dataRoot }).values, 'DOCS_VERSIONING');
+    const dataRoot = dataRootOf({ projectDir: path.resolve(root) }).root;
+    return envOf(variablesOf(root, { env: {}, layers: scope === 'local' ? 'files' : 'team', dataRoot }).values, 'DOCS_VERSIONING');
 }
 
 // Writes the decision through the variables writer: the project's .variables (settings.local.json where a local-scope
@@ -117,7 +102,6 @@ function decided(root: string, scope: string)
 // says why).
 function writeDecision(root: string, scope: string, value: string): string | null
 {
-    const variables = require('./install/variables.mts') as Variables;
     const lines: string[] = [];
     const got = variables.set(root, [`ALFRED_CODE_DOCS_VERSIONING=${value}`], { scope, team: scope !== 'local', log: (l) => lines.push(String(l)) });
     for (const l of lines) if (l.startsWith('!!')) console.log(l);
@@ -135,13 +119,6 @@ function writeDecision(root: string, scope: string, value: string): string | nul
 // name until the next update writes the new one; read whichever exists, same as every other reader.
 function restampLibraryHash(claudeDir: string, ruleFile: string): void
 {
-    let stampFile: typeof import('./install/brand.mts').stampFile, hashItem: typeof import('./install/library.mts').hashItem;
-    try
-    {
-        ({ stampFile } = require('./install/brand.mts') as typeof import('./install/brand.mts'));
-        ({ hashItem } = require('./install/library.mts') as typeof import('./install/library.mts'));
-    }
-    catch { return; }
     const target = stampFile(claudeDir).read;
     if (!target) return;
     let text: string;
@@ -159,7 +136,7 @@ function restampLibraryHash(claudeDir: string, ruleFile: string): void
 // claudeDir holds rules/ + settings.json: <project>/.claude for a project install, the account dir
 // (~/.claude, or CLAUDE_CONFIG_DIR) for a 1.x global one. `value` is the root a project run resolved at
 // its scope; the account-dir mode reads that dir's settings.json alone.
-export function stampDir(claudeDir: string, value?: string): void
+function stampDir(claudeDir: string, value?: string): void
 {
     const inStore = path.join(path.dirname(claudeDir), '.alfred', 'stack', 'rules', 'alfred-docs-root.md');   // workspace stage 4c's store
     const ruleFile = fs.existsSync(inStore) ? inStore : path.join(claudeDir, 'rules', 'alfred-docs-root.md');
@@ -168,33 +145,33 @@ export function stampDir(claudeDir: string, value?: string): void
         console.log(`stamp-docs-root: no ${ruleFile} - nothing to stamp`);
         return;
     }
-    const val = value || resolveDocsRoot(claudeDir);
+    const docsRoot = value || resolveDocsRoot(claudeDir);
     const text = fs.readFileSync(ruleFile, 'utf8');
     if (!STAMP_RE.test(text))
     {
         console.log(`stamp-docs-root: no stamp line in ${ruleFile} - left unchanged (env value still wins at session start)`);
         return;
     }
-    fs.writeFileSync(ruleFile, text.replace(STAMP_RE, `$1${val}$2`));
-    console.log(`stamp-docs-root: stamped '${val}' into ${ruleFile}`);
+    fs.writeFileSync(ruleFile, text.replace(STAMP_RE, `$1${docsRoot}$2`));
+    console.log(`stamp-docs-root: stamped '${docsRoot}' into ${ruleFile}`);
     restampLibraryHash(claudeDir, ruleFile);
 }
 
-export function stamp(root: string): void
+function stamp(root: string): void
 {
-    stampDir(path.join(root, '.claude'), (require('./install/copy.mts') as typeof import('./install/copy.mts')).resolveDocsRoot(root));
+    stampDir(path.join(root, '.claude'), copy.resolveDocsRoot(root));
 }
 
-// The rule an ABSENT ALFRED_CODE_DOCS_VERSIONING is seeded by - the same rule as both installer seeds and docs.js
+// The rule an ABSENT ALFRED_CODE_DOCS_VERSIONING is seeded by - the same rule as both installer seeds and docs-command.mts
 // keptOutOfGit(), and a table-driven test runs all four over the same repos: 'local' only when the docs are kept OUT
 // of git - no domain is tracked AND either (a) a domain exists or (b) git ignores the docs root - and 'git' otherwise,
 // a fresh project whose docs root is not ignored included. A tracked domain wins over an ignored root. `docs` is the
 // docs path relative to `root`, forward slashes; the ignore probe asks `<docs>/` so a directory-only pattern matches a
 // root that does not exist yet. Every DOMAIN is probed, never architecture/ alone: a watch.json is what makes a folder
 // a domain (architecture/ is grandfathered in without one), so a project documented only in preferences/, decisions/ or
-// awareness/ is an ordinary shape. Same rule as docs.js domains(), reserved names and all; a folder with no watch.json is
+// awareness/ is an ordinary shape. Same rule as docs-command.mts domains(), reserved names and all; a folder with no watch.json is
 // no domain and no vote, and a domain whose watch.json says `"recomputed": true` (quality/) is a domain with no vote.
-export function probeVersioning(root: string, docs: string): string
+function probeVersioning(root: string, docs: string): string
 {
     const base = `${root.replace(/\\/g, '/').replace(/\/+$/, '')}/${docs}`;
     let domainDirs: string[] = [];
@@ -204,7 +181,12 @@ export function probeVersioning(root: string, docs: string): string
             .filter(e => e.isDirectory() && !e.name.startsWith('.') && !['references', 'history'].includes(e.name))
             .map(e => e.name)
             .filter(n => n === 'architecture' || fs.existsSync(path.join(base, n, 'watch.json')))
-            .filter(n => { try { return JSON.parse(fs.readFileSync(path.join(base, n, 'watch.json'), 'utf8')).recomputed !== true; } catch { return true; } })
+            .filter(n =>
+            {
+                let watch: unknown;
+                try { watch = JSON.parse(fs.readFileSync(path.join(base, n, 'watch.json'), 'utf8')); } catch { return true; }
+                return !(typeof watch === 'object' && watch !== null && 'recomputed' in watch && watch.recomputed === true);
+            })
             .sort();
     }
     catch { domainDirs = []; }
@@ -223,7 +205,7 @@ export function probeVersioning(root: string, docs: string): string
 // a user's answer on the environment screen, or an older install's value, reads as a mismatch and is left alone.
 // Forward slashes on every OS, like the installers' own probe - a mixed-separator pathspec can fail to match under
 // Git for Windows.
-export function reprobeVersioning(root: string, seeded: string | undefined): void
+function reprobeVersioning(root: string, seeded: string | undefined): void
 {
     if (seeded !== 'git' && seeded !== 'local')
     {
@@ -263,7 +245,7 @@ export function reprobeVersioning(root: string, seeded: string | undefined): voi
 // that default is a CONSTANT ('git'), but this one key is DETECTED - writing the constant over a project whose docs
 // are kept out of git is the exact silent switch the rule exists to prevent. Present already: left byte-for-byte,
 // same guard as reprobeVersioning's 'a decision is never touched'. Writes only this one key, through the variables writer.
-export function seedVersioning(root: string): void
+function seedVersioning(root: string): void
 {
     const { file: settingsFile, scope, docs } = scopedSettings(root);
     const bad = unreadable(settingsFile);
@@ -276,8 +258,8 @@ export function seedVersioning(root: string): void
     }
     // Workspace versioning D10: a linked child whose workspace root answers the key inherits it, so no seed is written.
     // A firm answer of the child's own layout that differs from the chain's outranks it (chainAnswers), as in the walk's default.
-    const inherited = normaliseValue((require('./install/workspace.mts') as Workspace).chainValues(root, { env: process.env })[VERSIONING_KEY]);
-    const advice = inherited ? (require('./install/docs.mts') as Docs).docsVersioningAdvice({ projectRoot: root, docsPath: docs, scope, child: true }) : undefined;
+    const inherited = normaliseValue(chainValues(root, { env: process.env })[VERSIONING_KEY]);
+    const advice = inherited ? docsVersioningAdvice({ projectRoot: root, docsPath: docs, scope, child: true }) : undefined;
     const chain = chainAnswers({ ...(inherited ? { chain: inherited } : {}), ...(advice ? { advice } : {}) });
     if (chain)
     {
@@ -294,25 +276,25 @@ export function seedVersioning(root: string): void
 if (IS_MAIN)
 {
     const argv = process.argv.slice(2);
-    const i = argv.indexOf('--claude-dir');
+    const claudeDirAt = argv.indexOf('--claude-dir');
     const reprobeAt = argv.indexOf('--reprobe-versioning');
     const seedAt = argv.indexOf('--seed-versioning');
     // The word after a flag is that flag's VALUE, never the positional project root - both value-taking flags do this;
     // --seed-versioning takes none, so it never claims the next word.
-    const values = new Set([i + 1, reprobeAt + 1].filter(k => k > 0));
+    const values = new Set([claudeDirAt + 1, reprobeAt + 1].filter(k => k > 0));
     const root = path.resolve(argv.find((a, k) => !a.startsWith('--') && !values.has(k)) || '.');
-    const claudeDirArg = argv[i + 1];
-    if (i >= 0 && claudeDirArg) stampDir(path.resolve(claudeDirArg));
+    const claudeDirArg = argv[claudeDirAt + 1];
+    if (claudeDirAt >= 0 && claudeDirArg) stampDir(path.resolve(claudeDirArg));
     else stamp(root);
     if (reprobeAt >= 0)
     {
         // A global install has no project repo to probe, and its docs root is not a path in one.
-        if (i >= 0 && argv[i + 1]) console.log('stamp-docs-root: --reprobe-versioning needs a project root - skipped for a global install');
+        if (claudeDirAt >= 0 && argv[claudeDirAt + 1]) console.log('stamp-docs-root: --reprobe-versioning needs a project root - skipped for a global install');
         else reprobeVersioning(root, argv[reprobeAt + 1]);
     }
     if (seedAt >= 0)
     {
-        if (i >= 0 && argv[i + 1]) console.log('stamp-docs-root: --seed-versioning needs a project root - skipped for a global install');
+        if (claudeDirAt >= 0 && argv[claudeDirAt + 1]) console.log('stamp-docs-root: --seed-versioning needs a project root - skipped for a global install');
         else seedVersioning(root);
     }
 }

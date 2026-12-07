@@ -4,23 +4,23 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import * as layoutLib from '../stack/hooks/layout.mts';
+import * as tools from '../stack/skills/capture-preferences/scripts/tools-command.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 
-const require = createRequire(import.meta.url);
 const TOOLS = path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js');
-const tools = require(TOOLS);
 
 // The data root and docs root are read from the process env as the hooks read them; this machine's own must not leak in.
 delete process.env.ALFRED_CODE_DATA_PATH;
 delete process.env.ALFRED_CODE_DOCS_PATH;
 // So is its docs versioning, which the memory-docs plan line reads (memory P3).
 delete process.env.ALFRED_CODE_DOCS_VERSIONING;
+// And the workspace switch, whose 0 turns off the chain the workspace cases read.
+delete process.env.ALFRED_CODE_WORKSPACE;
 
 const NAV = 'mcp__plugin_alfred-navigation_alfred-navigation__'; // mcp-fixture
 const MEMORY_LINE = 'ToolSearch select:mcp__plugin_alfred-memory_alfred-memory__memory_store,mcp__plugin_alfred-memory_alfred-memory__memory_search,mcp__plugin_alfred-memory_alfred-memory__memory_list'; // mcp-fixture
@@ -47,7 +47,7 @@ interface DocsSandbox extends Sandbox
     stampRow: (value: unknown) => void;
     defaultPlace: string;
     memory: (dir: string, files: Record<string, string>) => void;
-    lines: (memory?: unknown) => string[];
+    lines: (memory?: string | null) => string[];
     rows: () => string[];
 }
 interface DocsWorktree extends DocsSandbox
@@ -76,6 +76,12 @@ function sandbox(): Sandbox
     };
     return s;
 }
+const validInventory = (root: string) =>
+{
+    const inventory = tools.readInventory(root);
+    assert.ok(inventory !== 'garbage', 'the sandbox inventory parses');
+    return inventory;
+};
 const server = (prefix: string, type: string, names: string[], extra: Record<string, unknown> = {}) => ({ [prefix]: { name: prefix.slice(5, -2), prefix, scope: 'user', type, version: null, registration: null, listed: 'exchange',
     tools: Object.fromEntries(names.map((n: string) => [n, { readOnly: true, destructive: null, target: null }])), ...extra } });
 const JETBRAINS = server('mcp__jetbrains__', 'own:jetbrains', ['find_usages', 'get_symbol_info', 'execute_terminal_command']);
@@ -258,7 +264,7 @@ test('a plugin server whose plugin was switched off is not reached; a project re
         s.inventory({ ...server('mcp__gone__', 'own:gone', ['a'], { scope: 'project' }), ...server('mcp__plugin_jb_idea__', 'own:idea', ['b'], { scope: 'plugin', plugin: 'jb' }) }); // mcp-fixture
         const main = tools.mainReach({ projectRoot: s.root, env: s.env, inventory: tools.readInventory(s.root) });
         assert.ok(!main.servers.has('serena'));
-        assert.strictEqual(main.servers.get('context7').prefix, 'mcp__docs__'); // mcp-fixture
+        assert.strictEqual(main.servers.get('context7')?.prefix, 'mcp__docs__'); // mcp-fixture
         assert.ok(!main.servers.has('own:gone'), 'a project server .mcp.json no longer holds');
         assert.ok(!main.servers.has('own:idea'), 'a plugin server whose plugin is not enabled');
         const text = s.line();
@@ -309,7 +315,7 @@ test('Job: Navigation replaces the default, Job: Deny is the deny entry', () =>
             '## T2 - Not for agents', '<!-- id: t2 -->', '- Job: Deny', '- Deny: own:jetbrains', '- Why: kept with the main session'];
         s.doc(body);
         const text = ['# Tools preferences', '', 'Updated: 2026-10-24', '', ...body, ''].join('\n');
-        assert.deepStrictEqual(tools.parseToolsDoc(text).entries.map((e: { job: string }) => e.job), ['navigation', 'deny']);
+        assert.deepStrictEqual(tools.parseToolsDoc(text).entries.map((e) => e.job), ['navigation', 'deny']);
         assert.deepStrictEqual(tools.lintToolsDoc(text).problems, []);
         const line = s.line();
         assert.strictEqual(line.split('\n').filter((l) => /^- navigation\b/i.test(l)).length, 1, line);
@@ -344,7 +350,13 @@ test('a symlinked tools doc is named, a FIFO doc skipped', { skip: process.platf
 
 test('toolsLine never throws', () =>
 {
-    assert.strictEqual(tools.toolsLine({ projectRoot: null, env: {}, seat: null, suggest: false }), '');
+    const project = sandbox();
+    try
+    {
+        const unreadableSeat = { get frontmatter(): string { throw new Error('a seat file that cannot be read'); } };
+        assert.strictEqual(tools.toolsLine({ projectRoot: project.root, env: project.env, seat: unreadableSeat, suggest: false }), '');
+    }
+    finally { project.done(); }
 });
 
 test('validateRows', () =>
@@ -428,7 +440,7 @@ test('a ranked tool this machine or this pin lacks skips its rank, never the def
         assert.ok(/Skipped here: [^\n]*own:jb get_symbol_info \(gone from mcp__jb__\)/.test(text), text);
         assert.ok(/Skipped here: [^\n]*serena find_symbol_v9 \(gone from /.test(text), text);
         assert.ok(!text.includes('Doc problem'), text);
-        assert.ok(tools.lintToolsDoc(fs.readFileSync(path.join(s.root, DOC_REL), 'utf8'), { inventory: tools.readInventory(s.root) }).problems.length === 2, 'lint still names both');
+        assert.ok(tools.lintToolsDoc(fs.readFileSync(path.join(s.root, DOC_REL), 'utf8'), { inventory: validInventory(s.root) }).problems.length === 2, 'lint still names both');
     }
     finally { s.done(); }
 });
@@ -459,7 +471,7 @@ test('a long valid order drops its Load clauses to stay under the line cap', () 
         const jobs = ['alpha', 'bravo', 'charlie', 'delta', 'echo', 'foxtrot'];
         s.inventory(Object.assign({}, ...jobs.map((j) => server(`mcp__${j}__`, `own:${j}`, names(j)))));
         s.doc(jobs.flatMap((j, i) => [`## T${i + 1} - ${j}`, `<!-- id: t${i + 1} -->`, `- Job: ${j}`, `- Order: own:${j} ${names(j).join(', ')}`, '']));
-        assert.deepStrictEqual(tools.lintToolsDoc(fs.readFileSync(path.join(s.root, DOC_REL), 'utf8'), { inventory: tools.readInventory(s.root) }).problems, [], 'the doc is valid');
+        assert.deepStrictEqual(tools.lintToolsDoc(fs.readFileSync(path.join(s.root, DOC_REL), 'utf8'), { inventory: validInventory(s.root) }).problems, [], 'the doc is valid');
         const text = s.line();
         assert.ok(text.length <= tools.TOOLS_LINE_CAP, `${text.length} chars`);
         for (const j of jobs) assert.ok(text.includes(`\n- ${j}: own:${j} a_rather_long_tool_name_${j}_00`), j);
@@ -472,7 +484,7 @@ test('a long valid order drops its Load clauses to stay under the line cap', () 
 test('a line still over the cap keeps its head and says where the rest is', () =>
 {
     const rank = (i: number) => ({ label: `own:s${i} ${'t'.repeat(400)}`, names: [] });
-    const jobs = Array.from({ length: 20 }, (_, i) => ({ job: `job${i}`, purpose: '', ranks: [rank(i)], skipped: [], isDefault: false }));
+    const jobs = Array.from({ length: 20 }, (_, i) => ({ job: `job${i}`, purpose: '', ranks: [rank(i)], skipped: [], isDefault: false, fellBack: false }));
     const text = tools.startLine({ jobs, docRel: 'TOOLS-PREFERENCES.md', load: true });
     assert.ok(text.length <= tools.TOOLS_LINE_CAP, `${text.length} chars`);
     assert.ok(text.startsWith('Tool order - the user\'s, from TOOLS-PREFERENCES.md: '), text.slice(0, 80));
@@ -782,8 +794,8 @@ test('modes: memory default, custom with a rank, custom with none', () =>
         const lines = tools.modeLines({ projectRoot: s.root, env: s.env });
         assert.strictEqual(lines[0], 'memory: custom - no memory tool is reachable here, so nothing is stored; rank one with /capture-preferences tools');
         assert.strictEqual(lines[1], PLAN_DOCS, 'then the plan line');
-        assert.match(lines[2], /^navigation: /, 'then navigation, then lsp');
-        assert.match(lines[3], /^lsp: /);
+        assert.match(lines[2] ?? '', /^navigation: /, 'then navigation, then lsp');
+        assert.match(lines[3] ?? '', /^lsp: /);
     }
     finally { s.done(); }
 });
@@ -821,7 +833,7 @@ test('configure\'s memory area reports custom from .variables', () =>
         // The team's custom in .variables keeps its switch-off for a developer whose settings.local.json answers default.
         settingsAt(s, { env: { ALFRED_CODE_MEMORY: 'default' } }, 'settings.local.json');
         const lines = tools.modeLines({ projectRoot: s.root, env: s.env });
-        assert.match(lines[1], /^memory: autoMemoryEnabled is false in \.claude\/settings\.json - the team's custom memory switch-off/, lines.join('\n'));
+        assert.match(lines[1] ?? '', /^memory: autoMemoryEnabled is false in \.claude\/settings\.json - the team's custom memory switch-off/, lines.join('\n'));
     }
     finally { s.done(); }
 });
@@ -974,7 +986,7 @@ test('the team\'s custom switch-off under a personal default names settings.loca
         // The team back on default: the ledgered false is the stack's again, which the next update removes.
         settingsAt(s, { env: { ALFRED_CODE_MEMORY: 'default' } }, 'settings.local.json');
         settingsAt(s, { enabledPlugins: {}, env: { ALFRED_CODE_MEMORY: 'default' }, autoMemoryEnabled: false });
-        assert.match(tools.modeLines({ projectRoot: s.root, env: s.env })[1], /custom memory's switch-off, which the next \/alfred-code:update removes$/);
+        assert.match(tools.modeLines({ projectRoot: s.root, env: s.env })[1] ?? '', /custom memory's switch-off, which the next \/alfred-code:update removes$/);
     }
     finally { s.done(); }
 });
@@ -987,7 +999,7 @@ test('a pre-2.10.1 stamp\'s switch-off in the run\'s own file is named as the ol
     try
     {
         const stamp = (version: string, scope: string) => s.write(path.join(s.root, '.claude', 'alfred-code.stamp'), `commit: x\nversion: ${version}\nscope: ${scope}\n`);
-        const line = () => tools.modeLines({ projectRoot: s.root, env: s.env })[1];
+        const line = () => tools.modeLines({ projectRoot: s.root, env: s.env })[1] ?? '';
         settingsAt(s, { enabledPlugins: {}, autoMemoryEnabled: false });
         stamp('2.10.0', 'project');
         assert.strictEqual(line(), "memory: autoMemoryEnabled is false in .claude/settings.json - the old memory server's switch-off, which the next /alfred-code:update removes");
@@ -1076,7 +1088,7 @@ function docsSandbox({ mode = 'docs', row = true, versioning = null }: { mode?: 
     const stampRow = (value: unknown) => base.write(path.join(base.root, '.claude', 'alfred-code.stamp'), `managed-settings: settings.local.json:autoMemoryDirectory=${rowHashOf(value)}\n`);
     const defaultPlace = path.join(base.config, 'projects', fs.realpathSync.native(base.root).replace(/[^A-Za-z0-9]/g, '-'), 'memory');
     const memory = (dir: string, files: Record<string, string>) => { for (const [name, text] of Object.entries(files)) base.write(path.join(dir, name), text); };
-    const lines = (memoryArg: unknown = null): string[] => tools.modeLines({ projectRoot: base.root, env: base.env, memory: memoryArg });
+    const lines = (memoryArg: string | null = null): string[] => tools.modeLines({ projectRoot: base.root, env: base.env, memory: memoryArg });
     const rows = (): string[] => tools.validateRows(base.root, base.env).filter((r: string) => r.startsWith('!! memory'));
     if (row) { local({ autoMemoryDirectory: want }); stampRow(want); }
     return Object.assign(base, { vars, want, local, stampRow, defaultPlace, memory, lines, rows });
