@@ -4,20 +4,12 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
-import * as libraryLib from './install/library.mts';
-import * as stampLib from './install/stamp-command.mts';
-import * as nativeRulesLib from './install/native-rules.mts';
-
-const require = createRequire(import.meta.url);
-const { copyLibrary } = libraryLib as unknown as {
-    copyLibrary(options: { sourceDir: string; skillsDir: string; agentsDir: string; rulesDir: string; skills: string[]; agents: string[]; rules: string[]; stamped: null }):
-        { skills: Record<string, string>; agents: Record<string, string>; rules: Record<string, string> };
-};
-const { renderStamp } = stampLib as unknown as { renderStamp(fields: Record<string, unknown>): string };
-const { withMarker } = nativeRulesLib as unknown as { withMarker(text: string): string };
+import { copyLibrary, hashItem } from './install/library.mts';
+import { renderStamp } from './install/stamp-command.mts';
+import { withMarker } from './install/native-rules.mts';
+import { headingOf, headingHash } from './install/skill-headings.mts';
 
 const SCRIPT = path.join(import.meta.dirname, 'library-check.js');
 const roots: string[] = [];
@@ -104,12 +96,12 @@ function fx({
     // rewrite - exactly what alfred-code.js must do for the recorded hash to mean anything.
     const docsRootFile = path.join(rules, 'alfred-docs-root.md');
     fs.writeFileSync(docsRootFile, fs.readFileSync(docsRootFile, 'utf8').replace('__DOCS_ROOT__', docsRoot || '.alfred/docs'));
-    library.rules['alfred-docs-root'] = (require('./install/library.mts') as { hashItem(item: string): string }).hashItem(docsRootFile);
+    library.rules['alfred-docs-root'] = hashItem(docsRootFile);
     if (!noStamp)
     {
         fs.writeFileSync(path.join(claudeDir, 'alfred-code.stamp'), renderStamp({
             repoUrl: 'https://example.invalid/r', ref: 'main', sha: 'a'.repeat(40), version: '1.3.0', installed: '2026-09-24T00:00:00Z',
-            action: 'install', scope: 'project', hooks: [], alwaysRules: [], alwaysMcps: [], picked: { skills: ['demo'], agents: ['seat'] }, library,
+            action: 'install', scope: 'project', hooks: [], alwaysRules: [], picked: { skills: ['demo'], agents: ['seat'] }, library,
         }));
     }
     if (local) fs.writeFileSync(path.join(claudeDir, 'settings.local.json'), JSON.stringify(local));
@@ -412,7 +404,7 @@ test('name-only, a local on over a shared off, an unnamed skill and a malformed 
 // of its own, a name the stack never shipped and a recorded copy are not.
 test('an unrecorded copy under a heading the stack shipped is reported unrecorded; the project\'s own is not', () =>
 {
-    const { headingOf, headingHash } = require('./install/skill-headings.mts') as typeof import('./install/skill-headings.mts');
+
     const f = fx();
     const older = '---\nname: langy\ndescription: an older, much longer description\n---\nold body\n';
     fs.mkdirSync(path.join(f.src, 'stack/skills/langy'), { recursive: true });

@@ -72,7 +72,7 @@ interface LayoutInput
 const lstatOf = (file: string): fs.Stats | null => fs.lstatSync(file, { throwIfNoEntry: false }) || null;
 const isDir = (file: string): boolean => Boolean(fs.statSync(file, { throwIfNoEntry: false })?.isDirectory());
 const readText = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
-const readJson = (file: string): Record<string, unknown> => { try { return parseJson(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; } };
+export const readJson = (file: string): Record<string, unknown> => { try { return parseJson(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; } };
 const entriesOf = (dir: string): fs.Dirent[] => { try { return fs.readdirSync(dir, { withFileTypes: true }); } catch { return []; } };
 const bare = (name: string): string => name.replace(MARKDOWN_EXTENSION, '');
 const namesIn = (lines: string[], category: string): string[] => lines.filter((l) => l.startsWith(`${category} `)).map((l) => l.slice(category.length + 1));

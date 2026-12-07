@@ -24,7 +24,7 @@
 // the account dir, whatever scope it was made at.
 //
 // Exit 1 on any finding, 0 when clean - and 0 with 'no library stamp' when the stamp has no library
-// lines (an older release, the shell twin, a project the stack never installed): nothing to check.
+// lines (an older release, a project the stack never installed): nothing to check.
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -32,22 +32,13 @@ import { fileURLToPath } from 'node:url';
 import * as stampLib from './install/stamp-command.mts';
 import { headingOf, headingHash, pastHeadings } from './install/skill-headings.mts';
 import { stampFile } from './install/brand.mts';
-import * as library from './install/library.mts';
-import * as jsonFile from './install/json-file.mts';
-import * as copy from './install/copy.mts';
-import { layoutOf } from './library-check/effects.mts';
-import { NOTE_ROWS } from './library-check/constants.mts';
+import { hashItem, hashBuffer, renderSkillFile } from './install/library.mts';
+import { resolveDocsRoot, ruleAt } from './install/copy.mts';
+import { layoutOf, readJson } from './library-check/effects.mts';
+import { NOTE_ROWS, FILE } from './library-check/constants.mts';
 import type { LayoutRow } from './library-check/layout-rows.mts';
 
 const { readLibrary, readPicked, validItemName, readSeatsRoute } = stampLib;
-const { hashItem, hashBuffer, renderSkillFile } = library as {
-    hashItem(item: string, render?: ((rel: string, text: string) => string) | null): string | null;
-    hashBuffer(name: string, buf: Buffer): string;
-    renderSkillFile(rel: string, text: string): string;
-};
-const { parseJson } = jsonFile;
-const { resolveDocsRoot } = copy;
-const ruleAt = copy.ruleAt as (projectRoot: string, name: string) => string;
 const require = createRequire(import.meta.url);
 const ENTRY_FILE = fileURLToPath(new URL('./library-check.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -101,7 +92,7 @@ interface CheckResult
     layout: LayoutRow[];
 }
 
-const readJson = (file: string): Record<string, unknown> => { try { return parseJson(fs.readFileSync(file, 'utf8')) || {}; } catch { return {}; } };
+
 const newer = (a: unknown, b: unknown): boolean =>
 {
     const pa = String(a).split('.').map(Number);
@@ -117,8 +108,8 @@ export function check({ project, source, configDir }: CheckInput): CheckResult |
     const stamp: LibraryStamp | null = readLibrary(own);
     if (!stamp) return null;
     const overrides = (file: string): Record<string, unknown> => { const o = readJson(file).skillOverrides; return o && typeof o === 'object' ? o as Record<string, unknown> : {}; };
-    const settings = overrides(path.join(project, '.claude', 'settings.json'));
-    const local = overrides(path.join(project, '.claude', 'settings.local.json'));
+    const settings = overrides(path.join(project, '.claude', FILE.settings));
+    const local = overrides(path.join(project, '.claude', FILE.local));
     const sourceVersion = source ? (readJson(path.join(source, 'setup-plugin', '.claude-plugin', 'plugin.json')).version || '') : '';
     const rows: CheckRow[] = [];
     // Every kind is a project copy - no plugin ever carries a rule.
@@ -138,7 +129,7 @@ export function check({ project, source, configDir }: CheckInput): CheckResult |
         return hashBuffer(`${name}.md`, Buffer.from(body.split('__DOCS_ROOT__').join(docsRoot)));
     };
     // A stamp is a project file a clone can fill with any text: a name is validated BEFORE it is joined,
-    // hashed or printed (the N1 rule, stamp.js validItemName) - an invalid one is only counted, readLibrary's
+    // hashed or printed (the N1 rule, stamp-command.mts validItemName) - an invalid one is only counted, readLibrary's
     // own drop count included.
     let invalid = stamp.invalid || 0;
     for (const kind of ['skills', 'agents', 'rules'] as const)

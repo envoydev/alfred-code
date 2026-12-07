@@ -400,7 +400,7 @@ function aheadClone(dir: string): void
     const bare = `${dir}.git`;
     execFileSync('git', ['init', '-q', '--bare', bare]);
     execFileSync('git', ['clone', '-q', bare, dir], { stdio: 'ignore' });
-    const git = (...a: string[]) => execFileSync('git', ['-C', dir, ...a], { stdio: 'ignore' });
+    const git = (...a: string[]) => execFileSync('git', ['-C', dir, '-c', 'commit.gpgsign=false', ...a], { stdio: 'ignore' });
     git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
     fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\n'); git('add', '-A'); git('commit', '-qm', 'seed'); git('branch', '-M', 'main'); git('push', '-q', '-u', 'origin', 'main');
     fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\nnext\n'); git('commit', '-qam', 'next');

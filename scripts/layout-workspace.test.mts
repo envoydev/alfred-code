@@ -8,8 +8,8 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { builtinModules } from 'node:module';
 import { execFileSync } from 'node:child_process';
-import * as layoutModule from '../stack/hooks/layout.mts';
-import * as workspaceModule from './install/workspace.mts';
+import * as layout from '../stack/hooks/layout.mts';
+import * as ws from './install/workspace.mts';
 import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
 
 type Env = Record<string, string | undefined>;
@@ -23,58 +23,27 @@ interface LayoutOptions
     projectRoot?: string | undefined;
     untracked?: ((file: string) => boolean) | undefined;
 }
+// A member as either walker gives it: layout.mts names its ignores, workspace.mts keeps them in its view.
 interface ChainMember
 {
     root: string;
     rel: string;
-    key: string;
     dataRoot: string;
     ignores?: unknown;
-    view: { ignores: unknown };
-    chain: ChainMember[];
+    view?: { ignores: unknown };
 }
 interface Chain
 {
     members: ChainMember[];
     notes: string[];
     ignoredBy: string | null;
-    ignores: unknown;
-    garbage: string[];
 }
 interface PrefsDir
 {
     dir: string;
     skip: Iterable<string>;
 }
-// The calls this suite makes, typed here: layout.mts and workspace.js are plain JavaScript whose inferred option types
-// leave out the keys the suite passes.
-interface LayoutApi
-{
-    workspaceChain(root: string, opts?: LayoutOptions): Chain;
-    workspaceOn(opts: LayoutOptions): boolean;
-    ownWorkspace(root: string, opts?: LayoutOptions): { parent: string | null; ignores: unknown };
-    dataRootOf(root: string, opts?: LayoutOptions): string;
-    memoryDirsOf(root: string, opts?: LayoutOptions): string[];
-    workspaceMemoryOf(root: string, opts?: LayoutOptions): string | null;
-    docsRootOf(root: string, opts?: LayoutOptions): string;
-    topMember(root: string, opts?: LayoutOptions): ChainMember | null;
-    ancestorPrefsDirs(root: string, opts?: LayoutOptions): PrefsDir[];
-    unsafeLinkPath(target: string, base: string): boolean;
-    unsafeLinkWalk(target: string, base: string): boolean;
-    trustedMemoryDir(root: string, opts?: LayoutOptions): string | null;
-    localSettingsFile(root: string, opts?: LayoutOptions): string | null;
-    variablesOf(root: string, opts?: LayoutOptions): { values: Record<string, string | undefined> };
-    memberOf(file: string, start: string, opts?: LayoutOptions): ChainMember | null;
-    hasMembers(root: string, opts?: LayoutOptions): boolean;
-    enterMember(root: string, env: Env): () => void;
-}
-interface WorkspaceApi
-{
-    chain(root: string, opts?: LayoutOptions): Chain;
-    workspaceOn(opts: LayoutOptions): boolean;
-}
-const layout = layoutModule as unknown as LayoutApi;
-const ws = workspaceModule as unknown as WorkspaceApi;
+
 interface TreeEntry
 {
     stamp?: boolean;
@@ -113,7 +82,7 @@ const tree = (spec: Record<string, TreeEntry>) =>
     }
     return (rel = '.') => fs.realpathSync.native(path.join(top, ...rel.split('/')));
 };
-const shape = (c: Chain) => ({ members: c.members.map((m) => [m.root, m.rel, m.dataRoot, m.ignores || m.view.ignores]), notes: c.notes, ignoredBy: c.ignoredBy });
+const shape = (c: Chain) => ({ members: c.members.map((m) => [m.root, m.rel, m.dataRoot, m.ignores || m.view?.ignores]), notes: c.notes, ignoredBy: c.ignoredBy });
 const same = (projectRoot: string, env: Env = env0) => assert.deepStrictEqual(shape(layout.workspaceChain(projectRoot, { env })), shape(ws.chain(projectRoot, { env })));
 
 test('workspaceChain matches chain() on every tree', () =>
@@ -490,7 +459,7 @@ test('memoryDirsOf keys a bare repository\'s worktree by the bare folder, and a 
 {
     const m = memTree({});
     const base = fs.realpathSync.native(m.at('.'));
-    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, stdio: 'ignore' });
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'ignore' });
     const src = path.join(base, 'src');
     fs.mkdirSync(src); g(src, 'init', '-q'); fs.writeFileSync(path.join(src, 'f'), 'x'); g(src, 'add', 'f'); g(src, 'commit', '-qm', 'i');
     g(base, 'clone', '-q', '--bare', src, path.join(base, 'bare.git'));
@@ -540,7 +509,7 @@ test('memoryKeyOf keys a worktree by itself when its .git names the admin folder
 {
     const m = memTree({});
     const base = fs.realpathSync.native(m.at('.'));
-    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, stdio: 'ignore' });
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'ignore' });
     const src = path.join(base, 'src');
     fs.mkdirSync(src); g(src, 'init', '-q'); fs.writeFileSync(path.join(src, 'f'), 'x'); g(src, 'add', 'f'); g(src, 'commit', '-qm', 'i');
     g(src, 'worktree', 'add', '-q', path.join(base, 'wt1'), '-b', 'w1');
@@ -582,7 +551,7 @@ test('a child\'s linked worktree, with no workspace file of its own, reads its m
     const m = memTree({ 'ws': { stamp: true, git: true, record: { children: ['api'] } }, 'ws/api': { stamp: true, git: true, record: { parent: '..' } } });
     const api = m.at('ws/api');
     fs.writeFileSync(path.join(api, '.gitignore'), '.alfred/\n');
-    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: api, stdio: 'ignore' });
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: api, stdio: 'ignore' });
     git('add', '.gitignore', '.claude');
     git('commit', '-qm', 'i');
     git('worktree', 'add', '-q', path.join(m.at('.'), 'api-wt'), '-b', 'feat');
@@ -640,7 +609,7 @@ test('localSettingsFile names the settings.local.json Claude Code reads in a rep
     assert.strictEqual(of('r', 'win32'), file('r'));
     assert.strictEqual(of('r/pkg', 'win32'), null, 'Windows keeps it in the start folder, which nothing vouches for below the top');
     assert.strictEqual(of('plain'), null);
-    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: m.at('r'), stdio: 'ignore' });
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: m.at('r'), stdio: 'ignore' });
     fs.writeFileSync(path.join(m.at('r'), 'a.txt'), 'a');
     git('add', 'a.txt');
     git('commit', '-qm', 'i');
@@ -649,8 +618,8 @@ test('localSettingsFile names the settings.local.json Claude Code reads in a rep
     assert.strictEqual(of('r-wt', 'win32'), file('r-wt'));
 });
 
-// E-batch 300-memdirs (3.0.0 deferred minor): the untrusted read took the START folder's settings.local.json, while Claude
-// Code reads the one at the repo root (the main checkout for a worktree; the start folder on Windows - localSettingsFile).
+// An untrusted read takes the repo root's settings.local.json first, as Claude Code does (the main checkout's for a worktree;
+// the start folder's own on Windows - localSettingsFile).
 test('300-memdirs: an untrusted read takes the root settings.local.json', () =>
 {
     const m = memTree({
@@ -662,7 +631,7 @@ test('300-memdirs: an untrusted read takes the root settings.local.json', () =>
         'r/sub': { settings: JSON.stringify({ autoMemoryDirectory: '/r-sub-settings' }) },
     });
     // The root-first reading is the macOS / Linux one, named explicitly: on a Windows runner the default platform is win32,
-    // where the start folder's own file is the one read (the win32 line below) - CI 547ede2c, windows 2/2.
+    // where the start folder's own file is the one read (the win32 line below).
     const posix = { platform: 'linux' };
     assert.deepStrictEqual(memOf(m, 'p/sub', posix), [path.resolve('/p-root-local')], 'the repo root\'s settings.local.json first');
     assert.deepStrictEqual(memOf(m, 'q/sub', posix), [path.resolve('/q-sub-leftover')], 'then the start folder\'s leftover');
@@ -672,14 +641,14 @@ test('300-memdirs: an untrusted read takes the root settings.local.json', () =>
     // a worktree reads its main checkout's
     const p = m.at('p');
     fs.writeFileSync(path.join(p, '.gitignore'), '.claude/settings.local.json\n');
-    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: p, stdio: 'ignore' });
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd: p, stdio: 'ignore' });
     git('add', '.gitignore', '.claude/settings.json'); git('commit', '-qm', 'i');
     git('worktree', 'add', '-q', path.join(m.at('.'), 'p-wt'), '-b', 'feat');
     assert.deepStrictEqual(memOf(m, 'p-wt', posix), [path.resolve('/p-root-local')], 'a worktree reads the main checkout\'s settings.local.json');
 });
 
-// E-batch mcp-A7d: `key` read another tool's variable by its exact name (UV_EXCLUDE_NEWER) for a server launcher that left in
-// 2.10.1 - no caller passes it. Both copies drop it together (meta/shared-rules.json data-path-setting holds them equal).
+// settingFrom takes no `key`: the server launcher that passed one left in 2.10.1. Both copies take the same parameters
+// (meta/shared-rules.json data-path-setting holds them equal).
 test('A7d: settingFrom takes no key', () =>
 {
     const params = (rel: string) => (/function settingFrom\(\{([^}]*)\}/.exec(fs.readFileSync(path.join(import.meta.dirname, '..', rel), 'utf8')) || [])[1];
@@ -760,8 +729,10 @@ test('the chain names each garbage record it reads', () =>
     assert.deepStrictEqual(r.garbage, ['../.alfred/workspace.json']);
     assert.deepStrictEqual(r.members, []);
     assert.strictEqual(r.notes.length, 1, r.notes.join('\n'));
-    assert.match(r.notes[0] as string, /\.\.\/\.alfred\/workspace\.json is not valid JSON/);
-    assert.doesNotMatch(r.notes[0] as string, /does not list/);
+    const [note] = r.notes;
+    assert.ok(note !== undefined);
+    assert.match(note, /\.\.\/\.alfred\/workspace\.json is not valid JSON/);
+    assert.doesNotMatch(note, /does not list/);
 });
 
 // The fixed root (2026-11-11): a member's record is always <member>/.alfred's - no settings key names another folder.
@@ -798,7 +769,7 @@ const MEMBERS: Record<string, TreeEntry> = {
     'out': {},
 };
 const fileIn = (at: (rel?: string) => string, rel: string) => path.join(at('.'), ...rel.split('/'));
-const brief = (m: ChainMember | null) => m && { root: m.root, rel: m.rel, key: m.key, chain: m.chain.map((c) => c.rel) };
+const brief = (m: ReturnType<typeof layout.memberOf>) => m && { root: m.root, rel: m.rel, key: m.key, chain: m.chain.map((c) => c.rel) };
 
 test('memberOf: a child, a sibling, a grandchild and a grandchild from its parent', () =>
 {
@@ -843,7 +814,7 @@ test('memberOf: a garbage child record sends nothing; a new path, a .. segment a
 
 test('memberOf: a linked worktree of a member, and a sub-folder member in a worktree of the root', () =>
 {
-    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, stdio: 'ignore' });
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'ignore' });
     const at = tree(MEMBERS);
     g(at('ws/api'), 'commit', '-q', '--allow-empty', '-m', 'x');
     g(at('ws/api'), 'worktree', 'add', '-q', path.join(at('.'), 'wt-api'));
@@ -891,7 +862,7 @@ test('hasMembers: true only where the start\'s chain lists another member', () =
     assert.strictEqual(layout.hasMembers(lone('ws/api'), { env: env0 }), true);
     fs.writeFileSync(path.join(at('ws'), '.alfred', 'workspace.json'), '{');
     assert.strictEqual(has('ws'), false);
-    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd, stdio: 'ignore' });
+    const g = (cwd: string, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'ignore' });
     const wt = tree({ 'ws': { stamp: true, git: true, record: { children: ['api'] } }, 'ws/api': { stamp: true, record: { parent: '..' } } });
     g(wt('ws'), 'commit', '-q', '--allow-empty', '-m', 'x');
     g(wt('ws'), 'worktree', 'add', '-q', path.join(wt('.'), 'wt'));

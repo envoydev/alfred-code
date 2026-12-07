@@ -114,6 +114,7 @@ test('approvalPath puts a plan\'s stamp in its own folder; approvalStamps lists 
     put(path.join(root, '.alfred', 'state', 'approvals', 'COMMIT-GATE'), 'x');
     const listed = layout.approvalStamps(root, {}).map((f: string) => path.relative(path.join(root, '.alfred', 'state', 'approvals'), f).split(path.sep).join('/'));
     assert.deepStrictEqual(listed, ['APPROVAL', 'cart/APPROVAL', 'search/APPROVAL']);
+    fs.rmSync(root, { recursive: true, force: true });
 });
 
 test('LAYOUT_MOVES is the spec\'s move map, frozen', () =>

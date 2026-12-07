@@ -52,7 +52,7 @@ const commitOnce = (root: string): void =>
 {
     fs.writeFileSync(path.join(root, 'README.md'), 'x\n');
     git(root, 'add', 'README.md');
-    git(root, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '-m', 'init');
+    git(root, '-c', 'user.email=t@t', '-c', 'user.name=t', '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'init');
 };
 
 test('docsMemoryDir: <data root>/docs/memory, the main checkout\'s from a linked worktree', () =>
