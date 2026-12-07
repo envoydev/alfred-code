@@ -88,8 +88,19 @@ test('HOOK_TEST_SPAWN=1 spawns instead, the answer unchanged', async () => {
 });
 
 test('a hook that throws fails the call loudly - a process would print the stack and exit 1, never pass', async () => {
-  const bad = path.join(HOOKS, `zz-inprocess-throw-${process.pid}.js`);
+  const bad = path.join(TMP, 'zz-inprocess-throw.js');
   fs.writeFileSync(bad, "throw new Error('boom');\n");
-  try { await assert.rejects(inProcess(path.basename(bad), {}), /threw in-process: Error: boom/); }
-  finally { fs.rmSync(bad, { force: true }); }
+  await assert.rejects(inProcess(bad, {}), /threw in-process: Error: boom/);
+});
+
+test('with no env option a hook sees this process env, in-process as spawned', async () => {
+  const probe = path.join(TMP, 'zz-inprocess-env.js');
+  fs.writeFileSync(probe, "process.stdout.write(String(process.env.HOOK_ENV_PROBE));\n");
+  process.env.HOOK_ENV_PROBE = 'kept';
+  try {
+    const inproc = await inProcess(probe, {});
+    assert.strictEqual(inproc.stdout, 'kept');
+    assert.deepStrictEqual(inproc, spawned(probe, {}));
+  }
+  finally { delete process.env.HOOK_ENV_PROBE; }
 });

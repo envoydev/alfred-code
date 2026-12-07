@@ -3,10 +3,13 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { grade, levelOf, OUTPUTS, parseRubric, sealOf } from '../stack/skills/mode-output-scoring/scripts/scorecard-command.mts';
+import { examples, keyLines, shapeOf } from './plan-contract-fixture.mts';
+import { putWorkspace } from './workspace-fixture.mts';
 
-const require = createRequire(import.meta.url);
 const REPO = path.join(import.meta.dirname, '..');
 const read = (rel: string) => fs.readFileSync(path.join(REPO, rel), 'utf8');
 const split = (text: string): { front: string; body: string } => { const m = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text); return m ? { front: m[1] ?? '', body: m[2] ?? '' } : { front: '', body: text }; };
@@ -39,11 +42,7 @@ test('the output-scoring seat: read-only tools, sonnet/xhigh, one Scope, the att
 // `card(rows, findings)` a sealed score file over it; `R100` has 100 one-point checks and `card100(total, findings, opts)`
 // marks its first `total` yes with a quote and the rest no, each no tagged by `opts.tags[id]` - `findings: null` drops
 // the Findings section, `opts.drop` / `opts.extra` remove or add a row id, `opts.evidence` replaces every quote.
-import os from 'node:os';
-import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
-import { putWorkspace } from './workspace-fixture.mts';
 const SCORECARD = path.join(REPO, 'stack', 'skills', 'mode-output-scoring', 'scripts', 'scorecard.js');
-const { grade, parseRubric, sealOf } = require(SCORECARD) as typeof import('../stack/skills/mode-output-scoring/scripts/scorecard.js');
 // Every CLI run and score file sits in a throwaway project; the CLI env drops the stack's keys and the session's project
 // and session ids, so no setting of the machine running the suite reaches a case.
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'scoring-card-'));
@@ -147,7 +146,7 @@ test('the scorecard reads SCORING_LEVEL=90 from the root\'s .variables in a chil
     }
     fs.writeFileSync(path.join(ws, '.alfred', '.variables'), 'ALFRED_CODE_SCORING_LEVEL=90\n');
     const env = { CLAUDE_CONFIG_DIR: path.join(ws, 'acct'), ALFRED_CODE_WORKSPACE: '1' };
-    const { levelOf } = require(SCORECARD) as typeof import('../stack/skills/mode-output-scoring/scripts/scorecard.js');
+
     assert.strictEqual(levelOf(undefined, env, fs.realpathSync(api)), 90);
     const file = scoreFile(card100(85));
     assert.match(cli(['grade', file, '--rubric', R100_FILE, '--root', fs.realpathSync(api)], env).stdout, /^verdict: fail$/m, 'the CLI reads it too: 85 under 90');
@@ -382,7 +381,6 @@ test('sc-7: the ask at the cap says the cap is reached', () => {
     const out = next('c7');
     assert.match(out[0] ?? '', /^ask-continue /);
     assert.strictEqual(out[1], 'Ceiling: 100/100 (level 80) - the run cap is reached');
-    const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'mode-output-scoring', 'SKILL.md'), 'utf8');
     const s = start('c7b'); fs.writeFileSync(s['score-file'], card100(60));                          // no unmet check tagged: nothing closable
     assert.deepStrictEqual(next('c7b').slice(0, 2), [`ask-continue ${s.id} recommend accept`, 'Ceiling: 60/100 (level 80) - nothing closable left']);
 });
@@ -497,7 +495,7 @@ test('next after a fix: the revision goes out only when it passes with fewer MAT
 // The eight rubrics and the outputs table. full(output, na) grades a sealed card over the real rubric through
 // `grade --output <output>`: every check yes with a quote, the ids in `na` marked n/a with a reason; it returns
 // { total, flipped } at level 80. tableOf(md) parses outputs.md's one table per R21.
-const { OUTPUTS } = require(SCORECARD) as typeof import('../stack/skills/mode-output-scoring/scripts/scorecard.js');
+
 const RUBRICS: [string, number][] = [['designer-plan', 16], ['root-cause', 10], ['inline-plan', 5], ['topic-explainer', 12], ['ticket', 8], ['upgrade-plan', 8], ['pick', 6], ['custom', 8]];
 interface Rubric { output: string; checks: Record<string, { points: number; na: string | null }> }
 const rubricOf = (output: string): Rubric => parseRubric(read(`stack/skills/mode-output-scoring/references/rubric-${output}.md`)) as Rubric;
@@ -648,7 +646,6 @@ test('the output-scoring seat reads in two batched turns', () => {
 });
 
 // --- scoring.json (PF1 D11): written by scorecard.js alone, into the plan folder, from the call that releases
-import { examples, keyLines, shapeOf } from './plan-contract-fixture.mts';
 const PLAN_DIR = path.join(ROOT, '.alfred', 'docs', 'work', 'plans');
 fs.mkdirSync(PLAN_DIR, { recursive: true });
 const planTarget = (id: string) => `.alfred/docs/work/plans/${id}/${id}.md`;

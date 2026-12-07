@@ -1,6 +1,7 @@
 // A hook run in THIS process (`inProcess`) or in a spawned node (`spawned`, which `runHook` is). The suites that drive one hook
-// hundreds of times - guard-stop-fresh, guard-stop-closes, audit-2026-11-03-guard-asks and guard-config-plugin-scopes - call
-// `runHook`, and `runHook` SPAWNS every call: it is sync, as the four suites call it, and an ES module cannot be evaluated
+// hundreds of times - guard-stop-fresh, guard-stop-closes, the audit-2026-11-03-guard-asks-* suites and
+// guard-config-plugin-scopes - call `runHook`, and `runHook` SPAWNS every call: it is sync, as these suites call it, and
+// an ES module cannot be evaluated
 // afresh in this process. A hook module that is ES evaluates once whatever `require.cache` holds, so the reload below stops
 // refreshing it, and `inProcess` is async (it awaits the fresh `import()` that `runGuard` does). Spawned against in-process,
 // measured 2026-12-06: guard-stop-fresh 139 s against 35 s, guard-stop-closes 49 s against 15 s, audit-2026-11-03-guard-asks
@@ -36,11 +37,12 @@ export async function inProcess(hook: string, payload: unknown, { env = process.
     const { runGuard } = require(path.join(HOOKS, 'shell-guards-command.mts')) as typeof import('../stack/hooks/shell-guards-command.mts');
     const savedEnv = { ...process.env };
     const savedCwd = process.cwd();
-    const setEnv = (to: NodeJS.ProcessEnv): void => { for (const key of Object.keys(process.env)) delete process.env[key]; Object.assign(process.env, to); };
+    // A copy first: `to` can be process.env itself (the default), which the deletes would empty.
+    const setEnv = (to: NodeJS.ProcessEnv): void => { const values = { ...to }; for (const key of Object.keys(process.env)) delete process.env[key]; Object.assign(process.env, values); };
     setEnv(env);
     process.chdir(cwd);
     let r;
-    try { r = await runGuard(path.join(HOOKS, hook), Buffer.from(typeof payload === 'string' ? payload : JSON.stringify(payload))); }
+    try { r = await runGuard(path.resolve(HOOKS, hook), Buffer.from(typeof payload === 'string' ? payload : JSON.stringify(payload))); }
     finally
     {
         process.chdir(savedCwd);
@@ -58,7 +60,7 @@ export async function inProcess(hook: string, payload: unknown, { env = process.
 
 export function spawned(hook: string, payload: unknown, { env = process.env, cwd = process.cwd() }: HookRunOptions = {}): HookAnswer<number | null>
 {
-    const r = spawnSync(process.execPath, [path.join(HOOKS, hook)], { input: typeof payload === 'string' ? payload : JSON.stringify(payload), encoding: 'utf8', env, cwd });
+    const r = spawnSync(process.execPath, [path.resolve(HOOKS, hook)], { input: typeof payload === 'string' ? payload : JSON.stringify(payload), encoding: 'utf8', env, cwd });
     return { status: r.status, stdout: r.stdout, stderr: r.stderr };
 }
 
