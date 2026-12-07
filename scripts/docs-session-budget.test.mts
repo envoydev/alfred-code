@@ -10,19 +10,20 @@ import test from 'node:test';
 import { repo, section } from './docs-fixture.mts';
 import type { Repo } from './docs-fixture.mts';
 import { isolateHookSuite } from './hook-test-env.mts';
+import { timeoutFor } from './install/settings.mts';
 
 isolateHookSuite({ ownTmp: true });
-delete process.env.CLAUDE_CODE_ENTRYPOINT;
 
-// Claude Code cancels a hook at its 10s timeout; the hook must answer well before it, node's own start included.
-const HOOK_TIMEOUT_MS = 10000;
+// Claude Code cancels a hook at the timeout its plugin entry declares; the hook must answer well before it, node's
+// own start included.
+const HOOK_TIMEOUT_MS = timeoutFor('docs-session.js', 'SessionStart') * 1000;
 const ANSWER_WITHIN_MS = 8000;
 const PATTERNS = section('orders', 'src/Api/Orders/**', 'Refunds are ledgered before the payment call.');
 const WATCH = JSON.stringify({ watch: [{ kind: 'composition root', globs: ['src/*/Program.cs'], sections: ['patterns#orders'] }] });
 const DIRTY = ['a', 'b', 'c', 'd', 'e', 'f'].map((n) => `src/Api/Orders/${n}.cs`);
 
 // A git that behaves like a cold, large checkout: each work-tree walk takes 3s, a batch hash outruns the engine's 5s
-// git timeout, and each single-file hash takes 1s - the shape that cancelled the hook in Speech-Direct.
+// git timeout, and each single-file hash takes 1s - the shape that cancelled the hook in a large checkout.
 function slowGit(): { env: Record<string, string>; rm: () => void } {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slow-git-'));
   const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
@@ -39,7 +40,12 @@ function slowGit(): { env: Record<string, string>; rm: () => void } {
   return { env: { PATH: `${dir}${path.delimiter}${process.env.PATH}` }, rm: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
-const ctx = (out: { stdout: string }): string => { try { return JSON.parse(out.stdout).hookSpecificOutput.additionalContext; } catch { return ''; } };
+const ctx = (out: { stdout: string }): string => {
+  try {
+    const context: unknown = JSON.parse(out.stdout)?.hookSpecificOutput?.additionalContext;
+    return typeof context === 'string' ? context : '';
+  } catch { return ''; }
+};
 // Run the hook as Claude Code does: cancelled at its timeout, its output then thrown away.
 const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'docs-session.js');
 function claudeHook(r: Repo, payload: unknown, extra: Record<string, string> = {}): { out: { stdout: string }; ms: number; cancelled: boolean } {
@@ -49,10 +55,13 @@ function claudeHook(r: Repo, payload: unknown, extra: Record<string, string> = {
   const cancelled = out.signal !== null;
   return { out: cancelled ? { stdout: '' } : out, ms: Date.now() - at, cancelled };
 }
-const slowRows = (r: Repo, sid: string): { kind: string; hook: string; event: string }[] => {
+// One row of the hook-blocks ledger, as far as these tests read it.
+type LedgerRow = { kind: unknown; hook?: unknown; event?: unknown };
+const isSlowRow = (row: unknown): row is LedgerRow => typeof row === 'object' && row !== null && 'kind' in row && row.kind === 'slow';
+const slowRows = (r: Repo, sid: string): LedgerRow[] => {
   const file = path.join(r.root, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`);
   if (!fs.existsSync(file)) return [];
-  return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((row) => row.kind === 'slow');
+  return fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).map((line): unknown => JSON.parse(line)).filter(isSlowRow);
 };
 
 function slowRepo(): Repo {
