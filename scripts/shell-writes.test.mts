@@ -1164,5 +1164,6 @@ test('a prefix assignment is no literal for the words of its own command', () =>
   assert.deepEqual(dirsOf(`WT=${scratch}; cd "$WT" && ${G} commit -m x`), [scratch], 'a statement assignment is still followed');
   const raws = (c: string) => shell.scanShell(c, { cwd: dir }).targets.map((t) => t.raw);
   assert.deepEqual(raws(`D=${scratch} node -e "require('fs').writeFileSync('$D/f', 'x')"`), ['$UNKNOWN_INTERPRETER_WRITE'], 'the prefix value is not the runtime path');
-  assert.deepEqual(raws(`D=${scratch}; node -e "require('fs').writeFileSync('$D/f', 'x')"`), [path.join(scratch, 'f')], 'a statement assignment is still the runtime path');
+  // the raw target is the script's own text with $D read, so its separator is the script's '/' on every platform
+  assert.deepEqual(raws(`D=${scratch}; node -e "require('fs').writeFileSync('$D/f', 'x')"`), [`${scratch}/f`], 'a statement assignment is still the runtime path');
 });
