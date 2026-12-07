@@ -1,41 +1,45 @@
-// THE FLAG SURFACE OF THE NODE SEED - Phase 7, T1.
-//
-// The shell twin's `usage()` block IS the contract, and Phase 7 is a rewrite, never a behaviour
-// change: every flag the twins take, the Node seed takes, with the same enum values, the same
-// lower-casing, the same refusals, and the same two spellings (`--flag value` and `--flag=value`).
-//
-// Every refusal below happens BEFORE anything is written. That is the rule the shell states about
-// `--docs-versioning` and the one worth keeping everywhere: a typo that reaches settings.json is a
-// bad value a later run reads back as a deliberate choice.
+// THE FLAG SURFACE OF THE NODE SEED: every flag in both spellings (`--flag value` and `--flag=value`), the enums
+// lower-cased, and every refusal made before anything is written - a typo that reaches settings.json is a bad value a
+// later run reads back as a deliberate choice.
 import test from 'node:test';
 import assert from 'node:assert';
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 
-import { parseArgs as parseArgsOf, type ParsedArgs } from './install/args.mts';
-import * as alfredCode from './install/alfred-code-command.mts';
-
-const require = createRequire(import.meta.url);
-interface Io { out: (text: string) => void; err: (text: string) => void; cwd: string }
-interface AlfredCode { main: (argv: string[], env: Record<string, string>, io: Io) => number }
-const parseArgs: (argv: string[], env?: unknown) => ParsedArgs = parseArgsOf;
+import { FLAG_LIST, parseArgs, type ParsedArgs } from './install/args.mts';
+import { main } from './install/alfred-code-command.mts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const TMP_ENTRY = fs.mkdtempSync(path.join(os.tmpdir(), 'install-entry-'));
 test.after(() => fs.rmSync(TMP_ENTRY, { recursive: true, force: true }));
 
-const ok = (argv: string[], env?: unknown): ParsedArgs => parseArgs(argv, env || {});
-const fails = (argv: string[], pattern: RegExp, env?: unknown): void =>
+const ok = (argv: string[]): ParsedArgs => parseArgs(argv);
+const fails = (argv: string[], pattern: RegExp, message = `${JSON.stringify(argv)} was accepted`): void =>
 {
-    assert.throws(() => parseArgs(argv, env || {}), (err: Error) =>
+    assert.throws(() => parseArgs(argv), (err: unknown) =>
     {
+        assert.ok(err instanceof Error, `${JSON.stringify(argv)} threw a non-Error`);
         assert.match(err.message, pattern, `wrong refusal for ${JSON.stringify(argv)}: ${err.message}`);
         return true;
-    }, `${JSON.stringify(argv)} was accepted`);
+    }, message);
+};
+// parseArgs takes no environment: a variable reaches it only through process.env, set here for the call and put back.
+const withAmbient = <Value,>(vars: Record<string, string>, read: () => Value): Value =>
+{
+    const before = Object.keys(vars).map((key): [string, string | undefined] => [key, process.env[key]]);
+    Object.assign(process.env, vars);
+    try { return read(); }
+    finally
+    {
+        for (const [key, value] of before)
+        {
+            if (value === undefined) delete process.env[key];
+            else process.env[key] = value;
+        }
+    }
 };
 
 test('install-args: the action is positional and REQUIRED - there is no default install', () =>
@@ -48,12 +52,13 @@ test('install-args: the action is positional and REQUIRED - there is no default 
 
 test('install-args: both spellings of every valued flag mean the same thing', () =>
 {
-    for (const [flag, value, key] of [
+    const cases: [string, string, keyof ParsedArgs][] = [
         ['--scope', 'local', 'scope'],
         ['--docs-versioning', 'local', 'docsVersioning'],
         ['--selection', '/tmp/sel.txt', 'selection'],
         ['--source', '/tmp/src', 'source'],
-    ] as [string, string, keyof ParsedArgs][])
+    ];
+    for (const [flag, value, key] of cases)
     {
         const spaced = ok(['install', flag, value])[key];
         const equals = ok(['install', `${flag}=${value}`])[key];
@@ -116,9 +121,9 @@ test('install-args: every enum refuses a value outside its set', () =>
 test('install-args: the defaults are nothing decided - scope included (I3)', () =>
 {
     const p = ok(['install']);
-    // I3 (R47): '' means 'not given' here too - alfred-code.js resolves it (project on a plain
+    // I3 (R47): '' means 'not given' here too - alfred-code-command.mts resolves it (project on a plain
     // install, the stamp's own scope on an update with no stamp line) once it can read the stamp.
-    // Collapsing to 'project' in args.js is the bug this fixes: a later update on a user/local
+    // Collapsing to 'project' in args.mts is the bug this fixes: a later update on a user/local
     // install would silently fall back to project scope.
     assert.strictEqual(p.scope, '');
     // '' means 'not given' - a later rule decides, and that is NOT the same as a default
@@ -131,9 +136,9 @@ test('install-args: the defaults are nothing decided - scope included (I3)', () 
 // scope, a `SCOPE=user` in the launching shell made a project run account-wide. Only the flag counts.
 test('install-args: the scope comes from --scope alone - an ambient SCOPE is never read (A-M4)', () =>
 {
-    assert.strictEqual(ok(['install'], { SCOPE: 'user' }).scope, '');
-    assert.strictEqual(ok(['install'], { SCOPE: 'global' }).scope, '');
-    assert.strictEqual(ok(['install', '--scope', 'project'], { SCOPE: 'user' }).scope, 'project');
+    assert.strictEqual(withAmbient({ SCOPE: 'user' }, () => ok(['install'])).scope, '');
+    assert.strictEqual(withAmbient({ SCOPE: 'global' }, () => ok(['install'])).scope, '');
+    assert.strictEqual(withAmbient({ SCOPE: 'user' }, () => ok(['install', '--scope', 'project'])).scope, 'project');
 });
 
 test("install-args: 'global' is accepted as an alias of 'user' - a 1.x command body still passes it", () =>
@@ -155,17 +160,15 @@ test('install-args: the server flags 2.10.1 retired are accepted with their valu
             const p = ok(argv);
             assert.strictEqual(p.action, 'update', `${argv.join(' ')}: the value was read as the action`);
             assert.strictEqual(p.ignored.length, 1, argv.join(' '));
-            assert.match(p.ignored[0] as string, line);
+            assert.match(p.ignored[0] ?? '', line);
         }
         assert.strictEqual(ok(['update', flag]).ignored.length, 1, `${flag} given last with no value is still only ignored`);
-        assert.ok(!(require('./install/args.mts') as typeof import('./install/args.mts')).FLAG_LIST.includes(flag), `the usage still lists ${flag}`);
+        assert.ok(!FLAG_LIST.includes(flag), `the usage still lists ${flag}`);
     }
     assert.deepStrictEqual(ok(['install', '--browsers', 'chrome', '--memory-level', 'global']).ignored.length, 2, 'one line per flag');
 });
 
 // ------------------------------------------------------------------ the entry point
-
-const { main } = alfredCode as unknown as AlfredCode;
 
 // The entry is driven in-process with captured streams - an execFileSync per case would add seconds
 // to a file that runs in milliseconds - so it is SANDBOXED BY ITS CWD. `main` takes the project
@@ -228,30 +231,30 @@ test('install-entry: the project root comes from io.cwd, never from the process'
 // stops before anything is resolved or written, naming the checkout to run from.
 test('install-entry: in a worktree of an installed checkout every action stops, naming the main checkout, and writes nothing (R95)', () =>
 {
-    const main = fs.mkdtempSync(path.join(TMP_ENTRY, 'wt-main-'));
-    const git = (...a: string[]) => execFileSync('git', ['-C', main, ...a], { stdio: 'ignore', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+    const checkout = fs.mkdtempSync(path.join(TMP_ENTRY, 'wt-main-'));
+    const git = (...a: string[]) => execFileSync('git', ['-C', checkout, ...a], { stdio: 'ignore', env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
     git('init', '-q');
-    fs.writeFileSync(path.join(main, 'README.md'), 'x\n');
+    fs.writeFileSync(path.join(checkout, 'README.md'), 'x\n');
     git('add', 'README.md');
     git('commit', '-q', '-m', 'init');
-    fs.mkdirSync(path.join(main, '.claude'), { recursive: true });
-    fs.writeFileSync(path.join(main, '.claude', 'alfred-code.stamp'), 'version: 2.0.0\nscope: project\n');
-    const wt = path.join(TMP_ENTRY, `wt-${path.basename(main)}`);
+    fs.mkdirSync(path.join(checkout, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(checkout, '.claude', 'alfred-code.stamp'), 'version: 2.0.0\nscope: project\n');
+    const wt = path.join(TMP_ENTRY, `wt-${path.basename(checkout)}`);
     git('worktree', 'add', '-q', wt);
-    const mainBefore = fs.readdirSync(path.join(main, '.claude')).sort();
+    const checkoutBefore = fs.readdirSync(path.join(checkout, '.claude')).sort();
     for (const argv of [['install'], ['update'], ['update', '--installed-only'], ['update', '--installed-only', '--print-plan']])
     {
         let out = '';
         let err = '';
-        const code = (require('./install/alfred-code-command.mts') as AlfredCode).main([...argv, '--source', ROOT], { HOME: '/nonexistent-home', CLAUDE_CONFIG_DIR: path.join(wt, '..', 'wt-acct') },
+        const code = main([...argv, '--source', ROOT], { HOME: '/nonexistent-home', CLAUDE_CONFIG_DIR: path.join(wt, '..', 'wt-acct') },
             { out: (x: string) => { out += x; }, err: (x: string) => { err += x; }, cwd: wt });
         assert.strictEqual(code, 1, `${argv.join(' ')}: ${out.slice(-300)}`);
         assert.match(err, /^error: this is a git worktree of .+, which holds the install - run the installer from there$/m, `${argv.join(' ')}: ${err}`);
         // git names the checkout in the file system's own letter case, which a temp root can spell differently
-        assert.ok([main, fs.realpathSync(main), fs.realpathSync.native(main)].some((p) => err.includes(p)), err);
+        assert.ok([checkout, fs.realpathSync(checkout), fs.realpathSync.native(checkout)].some((p) => err.includes(p)), err);
         assert.ok(!/found nothing installed/.test(err), 'never the setup-naming refusal');
         assert.ok(!fs.existsSync(path.join(wt, '.claude')), `${argv.join(' ')}: wrote into the worktree`);
-        assert.deepStrictEqual(fs.readdirSync(path.join(main, '.claude')).sort(), mainBefore, `${argv.join(' ')}: wrote into the main checkout`);
+        assert.deepStrictEqual(fs.readdirSync(path.join(checkout, '.claude')).sort(), checkoutBefore, `${argv.join(' ')}: wrote into the main checkout`);
         assert.ok(!/^action: /m.test(out), 'no run started');
     }
 });
@@ -260,8 +263,6 @@ test('install-entry: a --source that is not the stack fails before any layer is 
 {
     const r = run(['install', '--source', path.join(TMP_ENTRY, 'nope')]);
     assert.strictEqual(r.code, 1);
-    // On the log stream, not stderr - the same place the sh twin reports it, so a run's transcript
-    // reads the same whichever route produced it.
     assert.match(r.out, /not an alfred-code checkout/);
 });
 
@@ -278,7 +279,9 @@ function planOverSkillOnly(skill: string): string[]
         { HOME: '/nonexistent-home', CLAUDE_CONFIG_DIR: path.join(repo, '.acct'), ...copyRoute },
         { out: (s: string) => { out += s; }, err: (s: string) => { err += s; }, cwd: repo });
     assert.strictEqual(code, 0, `the update failed: ${err}`);
-    return ((/^plan mcps:(.*)$/m.exec(out) || [])[1] as string).trim().split(/\s+/).filter(Boolean);
+    const mcps = /^plan mcps:(.*)$/m.exec(out)?.[1];
+    assert.ok(mcps !== undefined, `the plan printed no mcps line: ${out}`);
+    return mcps.trim().split(/\s+/).filter(Boolean);
 }
 
 // 2.10.1: no server is locked, seeded or required by a skill any more, so an update plans none - on any route.
@@ -288,55 +291,54 @@ test('install-entry: an update plans no MCP server, whatever the picks', () =>
     assert.deepStrictEqual(planOverSkillOnly('markdown-style'), []);
 });
 
-// R83 a (Task 18b) supersedes dce452e's 'an install whose picks need no server still gets none': on the
-// FULL copy route the registrations come from this plan alone, so an install whose picks need no
 // 2.0.0 cut the sentry and context7-local servers (R26, R32): their flags are refused in one line
 // naming the release, in either spelling and with any value - a command body still passing one fails
 // loudly before anything is written, instead of reading as a choice nothing honours.
 test('install-args: --context7, --sentry-slug and --sentry-auth are refused - removed in 2.0.0', () =>
 {
-    for (const [flag, value] of [['--context7', 'local'], ['--context7', 'remote'], ['--sentry-slug', 'acme/api'], ['--sentry-auth', 'oauth']] as [string, string][])
+    const removed: [string, string][] = [['--context7', 'local'], ['--context7', 'remote'], ['--sentry-slug', 'acme/api'], ['--sentry-auth', 'oauth']];
+    for (const [flag, value] of removed)
     {
         fails(['install', flag, value], new RegExp(`^${flag} was removed in 2\\.0\\.0`));
         fails(['update', `${flag}=${value}`], new RegExp(`^${flag} was removed in 2\\.0\\.0`));
         fails(['update', flag], new RegExp(`^${flag} was removed in 2\\.0\\.0`));
-        assert.throws(() => parseArgs(['install', flag, value], {}), (err: Error) => !err.message.includes('\n'), `${flag}: one line`);
+        assert.throws(() => parseArgs(['install', flag, value]), (err: unknown) => err instanceof Error && !err.message.includes('\n'), `${flag}: one line`);
     }
     // The environment spellings are no flags: nothing reads them, and nothing refuses them.
-    const p = ok(['install'], { SENTRY_SLUG: 'from-env', CONTEXT7_MODE: 'local' });
+    const p = withAmbient({ SENTRY_SLUG: 'from-env', CONTEXT7_MODE: 'local' }, () => ok(['install']));
     for (const key of ['documentation', 'context7Given', 'sentrySlug', 'sentryAuth']) assert.ok(!(key in p), `${key} is still parsed`);
 });
 
 test('args: --add is repeatable, takes <category> <name>, and belongs to --installed-only', () =>
 {
-    const got = parseArgs(['update', '--installed-only', '--add', 'rule sql-conventions', '--add=skill csharp'], {});
+    const got = parseArgs(['update', '--installed-only', '--add', 'rule sql-conventions', '--add=skill csharp']);
     assert.deepStrictEqual(got.add, ['rule sql-conventions', 'skill csharp']);
-    assert.deepStrictEqual(parseArgs(['update'], {}).add, []);
-    assert.throws(() => parseArgs(['update', '--add', 'rule sql-conventions'], {}), /--add needs --installed-only/);
-    assert.throws(() => parseArgs(['update', '--installed-only', '--add', 'sql-conventions'], {}), /--add takes/);
-    assert.throws(() => parseArgs(['update', '--installed-only', '--add', 'widget x'], {}), /--add takes/);
+    assert.deepStrictEqual(parseArgs(['update']).add, []);
+    assert.throws(() => parseArgs(['update', '--add', 'rule sql-conventions']), /--add needs --installed-only/);
+    assert.throws(() => parseArgs(['update', '--installed-only', '--add', 'sql-conventions']), /--add takes/);
+    assert.throws(() => parseArgs(['update', '--installed-only', '--add', 'widget x']), /--add takes/);
 });
 
 test('args: --drop mirrors --add - repeatable, <category> <name>, only with --installed-only', () =>
 {
-    const got = parseArgs(['update', '--installed-only', '--drop', 'hook communication-reminder', '--drop=agent security-auditor'], {});
+    const got = parseArgs(['update', '--installed-only', '--drop', 'hook communication-reminder', '--drop=agent security-auditor']);
     assert.deepStrictEqual(got.drop, ['hook communication-reminder', 'agent security-auditor']);
-    assert.throws(() => parseArgs(['update', '--drop', 'hook x'], {}), /--drop needs --installed-only/);
-    assert.throws(() => parseArgs(['update', '--installed-only', '--drop', 'x'], {}), /--drop takes/);
+    assert.throws(() => parseArgs(['update', '--drop', 'hook x']), /--drop needs --installed-only/);
+    assert.throws(() => parseArgs(['update', '--installed-only', '--drop', 'x']), /--drop takes/);
 });
 
 test('args: --plan-out takes a file and belongs to --print-plan', () =>
 {
-    assert.strictEqual(parseArgs(['update', '--installed-only', '--print-plan', '--plan-out', 'inv.json'], {}).planOut, 'inv.json');
-    assert.throws(() => parseArgs(['update', '--plan-out', 'inv.json'], {}), /--plan-out needs --print-plan/);
+    assert.strictEqual(parseArgs(['update', '--installed-only', '--print-plan', '--plan-out', 'inv.json']).planOut, 'inv.json');
+    assert.throws(() => parseArgs(['update', '--plan-out', 'inv.json']), /--plan-out needs --print-plan/);
 });
 
 test('args: --parent-plan takes a file - the root\'s plan-out a cascade or a walk hands a child', () =>
 {
-    assert.strictEqual(parseArgs(['update', '--installed-only', '--parent-plan', 'root.json'], {}).parentPlan, 'root.json');
-    assert.strictEqual(parseArgs(['install'], {}).parentPlan, '');
-    assert.throws(() => parseArgs(['update', '--parent-plan'], {}), /--parent-plan/);
-    assert.match((require('./install/args.mts') as typeof import('./install/args.mts')).FLAG_LIST, /--parent-plan/);
+    assert.strictEqual(parseArgs(['update', '--installed-only', '--parent-plan', 'root.json']).parentPlan, 'root.json');
+    assert.strictEqual(parseArgs(['install']).parentPlan, '');
+    assert.throws(() => parseArgs(['update', '--parent-plan']), /--parent-plan/);
+    assert.match(FLAG_LIST, /--parent-plan/);
 });
 
 // The answer to update's hand-set docs-root ask (the user's answers of 2026-10-20): a move, naming the team's own entries
@@ -366,8 +368,6 @@ test('install-entry: --print-plan --plan-out writes the inventory JSON and names
 });
 
 
-// The 2.0.0 rename: --browsers / --browser-enabled are the flags; a command body from before it passes
-// --playwright-browsers / --playwright-enabled, read as the same flag for one release. Both spellings of
 // 2.2.0 (the user's ruling of 2026-10-06): each optional item - an LSP, claude-hud - takes its own scope, global (every
 // project on the account) or project (this one); the core follows --scope and takes none. A retired server's own scope
 // (a browser engine, a desktop or mobile server, until 2.10.1) is ignored with a line - an older walk still passes it.
@@ -390,7 +390,7 @@ test('install-args: --scope-of gives an optional item its own scope; the require
     for (const bad of ['claude-hud', 'claude-hud=managed', 'claude-hud=', '=project'])
         fails(['install', '--scope-of', bad], /--scope-of takes '<item>=<global\|project\|local>'/);
     fails(['install', '--scope-of'], /--scope-of takes/);
-    assert.ok((require('./install/args.mts') as typeof import('./install/args.mts')).FLAG_LIST.includes('--scope-of'));
+    assert.ok(FLAG_LIST.includes('--scope-of'));
 });
 
 test('install-args: --instructions-at places the instruction file - root or claude, lower-cased, anything else refused', () =>
@@ -419,7 +419,7 @@ test('install-args: --instructions-seed is uninstall\'s answer for the seed - ke
     assert.strictEqual(ok(['uninstall']).instructionsSeed, '', 'not given: the seed is kept');
     assert.strictEqual(ok(['uninstall', '--instructions-seed', 'remove']).instructionsSeed, 'remove');
     assert.strictEqual(ok(['uninstall', '--instructions-seed=Keep']).instructionsSeed, 'keep');
-    assert.ok((require('./install/args.mts') as typeof import('./install/args.mts')).FLAG_LIST.includes('--instructions-seed'));
+    assert.ok(FLAG_LIST.includes('--instructions-seed'));
     fails(['uninstall', '--instructions-seed', 'delete'], /--instructions-seed must be 'keep' or 'remove'/);
     fails(['uninstall', '--instructions-seed'], /--instructions-seed.*needs a value/);
     fails(['update', '--instructions-seed', 'remove'], /--instructions-seed is uninstall's answer/);
@@ -430,7 +430,7 @@ test('install-args: --seats-route is plugin or copy, lower-cased, anything else 
     assert.strictEqual(ok(['update']).seatsRoute, '', 'not given: the route stands');
     assert.strictEqual(ok(['update', '--seats-route', 'copy']).seatsRoute, 'copy');
     assert.strictEqual(ok(['update', '--seats-route=Plugin']).seatsRoute, 'plugin');
-    assert.ok((require('./install/args.mts') as typeof import('./install/args.mts')).FLAG_LIST.includes('--seats-route'));
+    assert.ok(FLAG_LIST.includes('--seats-route'));
     fails(['update', '--seats-route', 'sideways'], /--seats-route must be 'plugin' or 'copy'/);
     fails(['update', '--seats-route'], /--seats-route.*needs a value/);
 });
@@ -449,7 +449,7 @@ test('install-args: --memory takes docs; --memory-copy rides with --memory', () 
     assert.strictEqual(ok(['install', '--memory', 'DOCS']).memory, 'docs');
     assert.strictEqual(ok(['update', '--memory', 'docs', '--memory-copy']).memoryCopy, true);
     assert.strictEqual(ok(['install']).memoryCopy, false);
-    assert.ok((require('./install/args.mts') as typeof import('./install/args.mts')).FLAG_LIST.includes('--memory-copy'));
+    assert.ok(FLAG_LIST.includes('--memory-copy'));
     fails(['update', '--memory-copy'], /^--memory-copy goes with --memory/);
     fails(['install', '--memory', 'bogus'], /^--memory must be 'default', 'docs' or 'custom'/);
 });
