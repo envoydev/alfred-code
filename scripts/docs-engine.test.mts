@@ -11,6 +11,11 @@ import { repo, section, HOOKS, type Repo } from './docs-fixture.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite();
 type Engine = typeof import('../stack/hooks/docs-command.mts');
+// The engine module is cached by URL, so each load carries its own query and evaluates afresh against the env set
+// before it. A query-suffixed URL is no literal the compiler can follow, so the load is typed once, here.
+const ENGINE_PATH = path.join(HOOKS, 'docs-command.mts');
+let engineLoads = 0;
+async function freshEngine(): Promise<Engine> { return await import(pathToFileURL(ENGINE_PATH).href + '?fresh=' + (++engineLoads)); }
 // A value the test needs to exist: the assert is the existence check, and it narrows the type.
 function must<T>(value: T | null | undefined): T { assert.ok(value !== undefined && value !== null); return value; }
 
@@ -82,8 +87,7 @@ test('the docs root follows ALFRED_CODE_DOCS_PATH', () => {
 // Every printed path goes through one helper. On Windows path.relative answers with '\', and the Windows run
 // printed 'docs\architecture\references\patterns.md' - a path no covers glob, watch root or ref ever matches.
 test('a printed doc path is project-relative and /-separated on Windows too, and a posix backslash stays a name', async () => {
-  const enginePath = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'docs-command.mts');
-  const { shownFrom }: Engine = await import(pathToFileURL(enginePath).href + '?fresh=' + (++engineLoads)); // pure helper: a fresh load keeps no ROOT of this process around
+  const { shownFrom } = await freshEngine(); // pure helper: a fresh load keeps no ROOT of this process around
   assert.strictEqual(shownFrom('C:\\proj', 'C:\\proj\\docs\\architecture\\references\\patterns.md', path.win32), 'docs/architecture/references/patterns.md');
   assert.strictEqual(shownFrom('C:\\proj', 'C:/proj/.claude/docs/.branches/feat-x', path.win32), '.claude/docs/.branches/feat-x');
   assert.strictEqual(shownFrom('/proj', '/proj/docs/odd\\name.md', path.posix), 'docs/odd\\name.md');
@@ -311,11 +315,10 @@ test('git versioning: the 30-day sweep stands down instead of deleting what a pr
 // spelling diverges on that list alone instead of on five sentences - and no message can name a key nobody set.
 test('the mode messages name the env key that declared the mode, never a hardcoded one', async () => {
   const r = repo({ docs: { 'references/patterns.md': PATTERNS } });
-  const enginePath = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'docs-command.mts');
   const saved = { ...process.env };
   try {
     Object.assign(process.env, { CLAUDE_PROJECT_DIR: r.root, ALFRED_CODE_DOCS_PATH: '.claude/docs', ALFRED_CODE_DOCS_VERSIONING: '' });
-    const docs: Engine = await import(pathToFileURL(enginePath).href + '?fresh=' + (++engineLoads));
+    const docs = await freshEngine();
     docs.VERSIONING_KEYS.unshift('DOCS_VERSIONING_OTHER_SPELLING');
     process.env.DOCS_VERSIONING_OTHER_SPELLING = 'git';
     assert.match(must(docs.versioningMismatch()), /^Versioning mismatch: DOCS_VERSIONING_OTHER_SPELLING declares 'git', but \.claude\/docs is not tracked by git/);
@@ -330,13 +333,12 @@ test('the mode messages name the env key that declared the mode, never a hardcod
 // B-M6: a declared mode is READ, never inferred over.
 test('the docs-versioning key declares the mode, and an empty one leaves it inferred', async () => {
   const r = repo({ docs: { 'references/patterns.md': PATTERNS } });
-  const enginePath = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'docs-command.mts');
   const saved = { ...process.env };
   const KEY = 'ALFRED_CODE_DOCS_VERSIONING';
   const under = async (env: Record<string, string>) => {
     for (const k of Object.keys(process.env)) if (!(k in saved)) delete process.env[k];
     Object.assign(process.env, saved, { CLAUDE_PROJECT_DIR: r.root, ALFRED_CODE_DOCS_PATH: '.claude/docs', [KEY]: '' }, env);
-    const docs: Engine = await import(pathToFileURL(enginePath).href + '?fresh=' + (++engineLoads));
+    const docs = await freshEngine();
     return { mode: docs.docsMode(), status: docs.status().mode };
   };
   try {
@@ -458,7 +460,7 @@ function branchWithDecision(r: Repo, name: string, text: string) {
   assert.strictEqual(r.cli(['set', 'patterns#orders'], text).status, 0);
   r.git('switch', '-q', 'develop');
 }
-const ORDERS = (body: string) => `## orders\n<!-- id: orders -->\n<!-- covers: src/Api/Orders/** -->\n${body}\n`;
+const ORDERS = (body: string): string => section('orders', 'src/Api/Orders/**', body);
 
 test('a merge commit is detected and promoted; the overlay goes; promoted.jsonl records it', () => {
   const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'class Refund {}\n' }, docs: { 'references/patterns.md': PATTERNS } });
@@ -968,10 +970,11 @@ test('status: mode, branch, overrides and conflicts; a shallow clone skips promo
     assert.ok(r.exists('.claude/docs/architecture/BRANCH-DELTA.md'));
     r.git('switch', '-q', 'develop');
     const clone = `${r.root}-shallow`;
-    spawnSync('git', ['clone', '-q', '--depth', '1', `file://${r.root}`, clone]);
-    const s = spawnSync(process.execPath, [HOOKS + '/docs.js', 'promote', '--merged'], { cwd: clone, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: clone, ALFRED_CODE_DOCS_PATH: '.claude/docs' } });
-    assert.match(s.stdout, /shallow clone: merged branches cannot be detected/);
-    fs.rmSync(clone, { recursive: true, force: true });
+    try {
+      spawnSync('git', ['clone', '-q', '--depth', '1', `file://${r.root}`, clone]);
+      const s = spawnSync(process.execPath, [HOOKS + '/docs.js', 'promote', '--merged'], { cwd: clone, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: clone, ALFRED_CODE_DOCS_PATH: '.claude/docs' } });
+      assert.match(s.stdout, /shallow clone: merged branches cannot be detected/);
+    } finally { fs.rmSync(clone, { recursive: true, force: true }); }
   } finally { r.rm(); }
 });
 
@@ -1076,15 +1079,13 @@ test('watch: globs and new module folders map to their sections; missing or malf
   } finally { r.rm(); }
 });
 
-// changedSince/snapshot carry no CLI verb of their own, so this drives the engine as a module: import
-// stack/hooks/docs-command.mts directly with CLAUDE_PROJECT_DIR pointed at the throwaway repo. The module is cached by
-// URL, so each load carries its own query - each test that does this gets a fresh ROOT.
-const ENGINE_PATH = path.join(HOOKS, 'docs-command.mts');
-let engineLoads = 0;
+// changedSince/snapshot carry no CLI verb of their own, so this drives the engine as a module: a fresh load of
+// stack/hooks/docs-command.mts with CLAUDE_PROJECT_DIR pointed at the throwaway repo - each test that does this gets a
+// fresh ROOT.
 async function requireEngine(root: string): Promise<Engine> {
   process.env.CLAUDE_PROJECT_DIR = root;
   process.env.ALFRED_CODE_DOCS_PATH = '.claude/docs';
-  return await import(pathToFileURL(ENGINE_PATH).href + '?fresh=' + (++engineLoads));
+  return await freshEngine();
 }
 
 // Audit 2026-10-08 row 21: SessionStart ran the whole lint for these two checks, and lint re-parsed every doc per watch id
@@ -1294,7 +1295,8 @@ test('ceilings: marked Known-ceilings rows are listed and --prune moves them to 
 // Found by the C27 temp-project matrix (2026-10-20): in a repo with no commit yet the branch read null, and a `set`
 // wrote `.branches/null`, an overlay no reader serves. HEAD names the unborn branch; a mainline one writes in place.
 test('set: a repo with no commit yet writes for its named branch, never .branches/null', () => {
-  for (const [name, inPlace] of ([['main', true], ['feature', false]] as [string, boolean][])) {
+  const branches: [string, boolean][] = [['main', true], ['feature', false]];
+  for (const [name, inPlace] of branches) {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'docs-unborn-')));
     try {
       spawnSync('git', ['init', '-q', '-b', name], { cwd: root });
@@ -1343,7 +1345,8 @@ test('an empty ref or one ending in a slash is refused rather than composed into
 // The compatibility proof itself: a bare id straight out of a shipped watch.json's sections array
 // (capture-awareness/references/architecture-doc-shapes.md's own example uses this shape, e.g.
 // 'modules#module-map') and the 'references/<topic>#<id>' spelling docs-session.js documents as an
-// equivalent way to write the same ref (stack/hooks/docs-session.js:220) - both must resolve to the one
+// equivalent way to write the same ref (the `normRef` comment in stack/hooks/docs-session-command.mts) - both must
+// resolve to the one
 // file that actually holds the section, architecture/references/patterns.md, not to a nonexistent
 // architecture/patterns.md.
 test('a real watch.json sections entry and the references/ spelling both resolve to the file that holds them', async () => {
@@ -1365,7 +1368,7 @@ test('a real watch.json sections entry and the references/ spelling both resolve
   } finally { r.rm(); }
 });
 
-// Fix round 2 (task-3-fix-review.md, finding 1): docs-session.js:221 tells users three spellings
+// Fix round 2 (task-3-fix-review.md, finding 1): stack/hooks/docs-session-command.mts (normRef) names three spellings that
 // resolve to the same section - 'patterns#orders', 'references/patterns#orders' and
 // 'patterns.md#orders'. findFile used to carry its own explicit basename tier that stripped '.md';
 // parseRef's merged search compares a fileKey against relKey/key, both already extension-stripped, so
@@ -1994,7 +1997,7 @@ test('the notOwned refusal reaches the bare spelling too, not only the domain-qu
 // 'NOTES.md' became the candidate 'NOTES.md.md', which never matches the declared 'NOTES.md'. The bare
 // spelling ('NOTES#notes') and the domain-qualified spelling ('architecture/NOTES.md#notes', which
 // never reaches notOwnedMatch at all) both worked; only bare-plus-'.md' fell through - and that is the
-// spelling docs-session.js:221 documents to the reader as equivalent to the other two.
+// spelling stack/hooks/docs-session-command.mts (normRef) names as equivalent to the other two.
 test('the notOwned refusal reaches the bare-plus-.md spelling too, not only bare and domain-qualified', () => {
   const r = repo({ docs: { 'NOTES.md': '## Notes\n<!-- id: notes -->\nEditorial notes.\n' } });
   try {
@@ -2692,12 +2695,13 @@ test('watch-merge refuses an out-of-scope entry, unparseable stdin, an unparseab
   try {
     const text = JSON.stringify({ watch: [entry('run book: build', ['PROJECT-AWARENESS#build'])] });
     r.write(AW, text);
-    for (const [flags, input] of ([
+    const refused: [string[], string | unknown[]][] = [
       [['--kinds', 'run book: '], [entry('other', ['PROJECT-AWARENESS#x'])]],
       [['--kinds', 'run book: '], 'not json'],
       [['--kinds', 'run book: '], '{"kind":"run book: x"}'],
       [[], [entry('run book: x', ['PROJECT-AWARENESS#x'])]],
-    ] as [string[], string | unknown[]][])) {
+    ];
+    for (const [flags, input] of refused) {
       const out = merge(r, 'awareness', flags, input);
       assert.strictEqual(out.status, 1, `${flags} ${input}: ${out.stdout}`);
       assert.strictEqual(r.read(AW), text);
@@ -2893,7 +2897,7 @@ test('a ref both homes hold is refused with both named', () => {
 
 test('isMapFile and the part filter', async () => {
   const r = moved();
-  {
+  try {
     r.write('.claude/docs/architecture/references/old.md', section('x', 'src/**', 'x'));
     const docs = await requireEngine(r.root);
     const at = (d: string, rel: string) => path.join(r.root, '.claude/docs', d, rel);
@@ -2905,8 +2909,6 @@ test('isMapFile and the part filter', async () => {
     for (const rel of ['RUN-AND-DEBUG-AWARENESS.md', 'RELATED-PROJECTS-AWARENESS.md', 'AGENTS-AWARENESS.md', 'PROJECT-INFO-AWARENESS.md']) {
       assert.ok(!docs.isMapFile(at('awareness', rel)), `${rel} is not the map's`);
     }
-  }
-  try {
     const big = 'x'.repeat(6100);
     r.write(`${AWD}/ARCHITECTURE-AWARENESS.md`, `${MAP}\n${section('huge', 'src/**', big)}`);
     r.write(`${AWD}/ARCHITECTURE-ORIENTATION-AWARENESS.md`, 'o'.repeat(4097));
