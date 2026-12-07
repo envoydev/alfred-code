@@ -7,73 +7,23 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { isolateHookSuite } from './hook-test-env.mts';
+import * as docs from './install/docs.mts';
+import type { Spawn } from './install/docs.mts';
+import * as selection from './install/selection.mts';
+import { composeAwarenessRule } from '../stack/skills/capture-awareness/scripts/awareness-state-command.mts';
+import TOOL_ADAPTERS from '../stack/skills/capture-preferences/scripts/tool-adapters.json' with { type: 'json' };
 
 // the run-book tests spawn the docs engine (its lint), so the suite takes the hook containment (2.1.5 M5)
 isolateHookSuite();
-const require = createRequire(import.meta.url);
 
-// The members of ./install/docs.mts and ./install/selection.mts this file uses, typed by hand: the modules are plain JavaScript
-// whose inferred types do not hold in a test that feeds them partial input and stub spawns.
 type Log = (message: string) => unknown;
-interface SpawnResult { status: number | null; stdout: string; error?: Error }
-type Spawn = (command: string, args: string[], options: { timeout: number }) => SpawnResult;
-interface SpawnCall { cmd: string; args: string[]; opts: { timeout: number } }
-interface GitProbe { tracked: (docsPath: string) => boolean; ignored: (root: string) => boolean }
-interface DocsOptions
-{
-    projectRoot: string;
-    docsPath?: string;
-    dataPath?: string;
-    base?: string;
-    keys?: unknown;
-    log?: Log;
-    rules?: unknown;
-    instructions?: unknown;
-    engineText?: string | null;
-    spawn?: Spawn;
-    git?: GitProbe;
-    scope?: string;
-    child?: boolean;
-}
-interface MigrationResult
-{
-    moved: string[];
-    switched: string[];
-    repointed: string[];
-    awareness: { respelled: string[]; overlays: string[]; agents: string; rule: string };
-    preferences: { git: string; rule: string; watch: string; scopes: string[]; reach: string[]; tools: string[] };
-}
-interface ArchitectureResult { moved: string[]; kept: string[]; merged: string; respelled: string[]; removed: boolean; overlays: string[] }
-interface DocsApi
-{
-    docsVersioningSeed(options: DocsOptions): string;
-    domains(docsDir: string): string[];
-    migrateDocsDomains(options: DocsOptions): MigrationResult;
-    assessmentWatchLine(options: DocsOptions): boolean;
-    revertRecomputed(options: DocsOptions): boolean;
-    ensureQualityNotOwned(options: DocsOptions): string;
-    migratePlans(options: DocsOptions): Record<string, string>;
-    lspCoverageLines(projectRoot: string, log: Log, options: { spawn: Spawn }): string[];
-    docsVersioningAdvice(options: DocsOptions): { value: string; reason: string; firm: boolean };
-    migrateArchitecture(options: DocsOptions): ArchitectureResult;
-    nameForeignRefs(options: DocsOptions): string[];
-    completedKeys(base: string, domain: string, renames: unknown): unknown;
-    KEY_RENAMES: unknown;
-    STACK_DOCS: Set<string>;
-}
-interface SelectionApi
-{
-    generatedRules(projectRoot: string): unknown;
-    instructionFiles(projectRoot: string): unknown;
-    respellDocsRoot(options: { projectRoot: string; from: string; to: string }): number;
-}
+type SpawnResult = ReturnType<Spawn>;
+interface SpawnCall { cmd: string; args: string[]; opts: Parameters<Spawn>[2] }
 type StepError = Error & { step?: number };
-const docs = require('./install/docs.mts') as DocsApi;
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'install-docs-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -436,8 +386,8 @@ test('D6: nothing named and nothing thrown with the watch present, with no quali
 // move carried it to .alfred/docs/ that way; only its capture moved it, and a capture never re-runs by itself. Its
 // always-on pointer rule and the project's AGENTS.md named the loose path, so a bare move would leave them dangling.
 const RC_RULE = (p: string) => `---\ndescription: generated\n---\n\nEverything past awareness lives in the committed \`${p}\`; read it when a task touches a seam.\n`;
-const rulesOf = (root: string) => (require('./install/selection.mts') as SelectionApi).generatedRules(root);
-const instructionsOf = (root: string) => (require('./install/selection.mts') as SelectionApi).instructionFiles(root);
+const rulesOf = (root: string) => selection.generatedRules(root);
+const instructionsOf = (root: string) => selection.instructionFiles(root);
 
 test('migration: the orientation doc loose at the docs root moves on to awareness/, its pointer rule follows, the project\'s AGENTS.md is named, and a re-run is quiet', () =>
 {
@@ -748,7 +698,7 @@ test('awareness: an old folder kept by a file the move does not take is named, e
 // run, a docs-root move included, so the generated-rule re-stamp never touches it.
 test('preferences: the shipped rule is the copy step\'s to render, so a docs-root move leaves it alone', () =>
 {
-    const { respellDocsRoot } = require('./install/selection.mts') as SelectionApi;
+    const { respellDocsRoot } = selection;
     const root = project({});
     const rulePath = path.join(root, '.claude/rules/alfred-preferences.md');
     write(root, '.claude/rules/alfred-preferences.md', 'The docs in `.claude/docs/preferences/` bind every session.\n');
@@ -760,8 +710,7 @@ test('preferences: the shipped rule is the copy step\'s to render, so a docs-roo
 
 test('awareness: a docs-root move re-stamps the rule\'s import lines and the inventory doc, relative or absolute', () =>
 {
-    const { respellDocsRoot } = require('./install/selection.mts') as SelectionApi;
-    const { composeAwarenessRule } = require('../stack/skills/capture-awareness/scripts/awareness-state-command.mts') as typeof import('../stack/skills/capture-awareness/scripts/awareness-state-command.mts');
+    const { respellDocsRoot } = selection;
     const root = project({ files: {
         '.claude/docs/awareness/AGENTS-AWARENESS.md': '# x\n',
         '.claude/docs/awareness/PROJECT-AWARENESS.md': '# x\n',
@@ -815,7 +764,9 @@ test('preferences: a fresh project gets GIT-PREFERENCES.md from the seed, dated 
 test('preferences: an existing GIT-PREFERENCES.md keeps its entries and gains each locked one it lacks, numbered past every id it used', () =>
 {
     // Its locked checkpoint entry carries the seed's fields under its own id and title (an edited one is restored - Q-4).
-    const checkpoint = ((/<!-- locked: checkpoint -->\n((?:- [^\n]*\n)+)/.exec(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'references', 'git-seed.md'), 'utf8')) as RegExpExecArray)[1] as string).trimEnd();
+    const seedFields = /<!-- locked: checkpoint -->\n((?:- [^\n]*\n)+)/.exec(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'references', 'git-seed.md'), 'utf8'))?.[1];
+    assert.ok(seedFields !== undefined, 'the seed holds a locked checkpoint entry');
+    const checkpoint = seedFields.trimEnd();
     const own = [
         '# Git preferences', '', 'Updated: 2026-10-20', 'Retired: G2', '',
         '## G1 - Branches are feature/<ticket>', '<!-- id: g1 -->', '- Rule: name a branch `feature/<ticket>`.', '',
@@ -872,7 +823,13 @@ test('Q-4: an edited locked entry is restored from the seed on update, its id an
     assert.strictEqual(out.preferences.git, 'restored consent');
     assert.match(git, /^## G\d+ - Ask me first$/m, 'its title is the user\'s to keep');
     assert.doesNotMatch(git, /commit whenever the tests pass|release branches/);
-    assert.strictEqual(git.replace(/^(## G\d+) - Ask me first$/m, (m, h) => (seed.match(new RegExp(`^${h} - [^\\n]*$`, 'm')) as RegExpMatchArray)[0] as string), seed, 'every other line is the seed\'s');
+    const seedHeading = (heading: string): string =>
+    {
+        const line = new RegExp(`^${heading} - [^\\n]*$`, 'm').exec(seed)?.[0];
+        assert.ok(line !== undefined, `the seed holds ${heading}`);
+        return line;
+    };
+    assert.strictEqual(git.replace(/^(## G\d+) - Ask me first$/m, (_line: string, heading: string) => seedHeading(heading)), seed, 'every other line is the seed\'s');
     assert.ok(logs.some((m) => /GIT-PREFERENCES\.md - restored the locked 'consent' entry \(G\d+\) from the seed; it read: .*commit whenever the tests pass/.test(m)), logs.join(' | '));
     assert.strictEqual(lintOf(root).stdout.trim(), 'lint: 0 problems');
     assert.strictEqual(prefsRun(root).preferences.git, 'present', 'a re-run changes nothing');
@@ -1135,7 +1092,7 @@ test('preferences: a project-code-style.md the capture did not write is kept and
 // A stack plugin's server recorded from the table at the pin it ships now: a refresh finds nothing to do.
 const TABLE_ONLY = () =>
 {
-    const t = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tool-adapters.json'), 'utf8')).types.serena;
+    const t = TOOL_ADAPTERS.types.serena;
     const prefix = 'mcp__plugin_alfred-navigation_alfred-navigation__'; // mcp-fixture
     const tools = Object.fromEntries(t.tools.map((n: string) => [n, { readOnly: null, destructive: t.edit.includes(n) ? true : null, target: null }]));
     return `${JSON.stringify({ version: 1, captured: '2026-10-24', servers: { [prefix]: { name: 'alfred-navigation', prefix, scope: 'plugin', plugin: 'alfred-navigation', type: 'serena', version: t.version, registration: 'x', listed: 'table', tools } } }, null, 2)}\n`;
@@ -1196,10 +1153,14 @@ test('the language-server check runs the snapshot\'s tools.js lsp on every run, 
     assert.deepStrictEqual(stopped, ['!! lsp: the language-server check stopped (exit 1) - the last result stands; the next run checks again']);
 });
 
-test('tickets/ is a stack docs folder (item 5)', () => { assert.ok(docs.STACK_DOCS.has('tickets')); });
+test('tickets/ is a stack docs folder (item 5)', () =>
+{
+    assert.ok(docs.STACK_DOCS.has('tickets'));
+});
 
-test('explanations/ and the old tutorial/ are stack docs folders (item 6)', () => {
-  for (const n of ['explanations', 'tutorial']) assert.ok(docs.STACK_DOCS.has(n), n);
+test('explanations/ and the old tutorial/ are stack docs folders (item 6)', () =>
+{
+    for (const n of ['explanations', 'tutorial']) assert.ok(docs.STACK_DOCS.has(n), n);
 });
 
 // F3 / F15 (the 2026-10-28 workspace run): the walk recommended the docs-versioning answer from its own reading - `git`
@@ -1387,7 +1348,7 @@ test('migrateArchitecture moves the map: the files, the watch merge, the overlay
     assert.strictEqual(out.removed, true);
     // step 6: the rule ends on the map's line, and the 3.3.0 marker is gone
     const rule = awarenessRuleOf(root).trimEnd().split('\n');
-    assert.match(rule[rule.length - 1] as string, /^Architecture map: `[^`]*awareness\/ARCHITECTURE-AWARENESS\.md` - only pointed at, never imported: read it by section before a structural change\.$/, rule.join('\n'));
+    assert.match(rule.at(-1) ?? '', /^Architecture map: `[^`]*awareness\/ARCHITECTURE-AWARENESS\.md` - only pointed at, never imported: read it by section before a structural change\.$/, rule.join('\n'));
     assert.ok(!rule.some((l) => l.startsWith('@') && l.includes('ARCHITECTURE-AWARENESS')), 'the map is pointed at, never imported');
     assert.ok(!hasAt(root, '.claude/rules/alfred-architecture.md'), 'the superseded marker goes');
     assert.ok(!hasAt(root, PENDING), 'the pending marker goes last');
@@ -1565,9 +1526,11 @@ test('migrateArchitecture: the map move\'s log names only the moves', () =>
 
 // final review C1: the update's `!!` line reads a ref the way --respell plans it - a ref whose spelled name is a file beside
 // the citer or at the project root (a team's own ARCHITECTURE.md) is that file's, never named as the moved map.
-test('nameForeignRefs leaves a ref to the project\'s own ARCHITECTURE.md unnamed', () => {
+test('nameForeignRefs leaves a ref to the project\'s own ARCHITECTURE.md unnamed', () =>
+{
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'name-own-'));
-    try {
+    try
+    {
         const put = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
         put('.alfred/docs/awareness/ARCHITECTURE-AWARENESS.md', '# Architecture\n');
         put('ARCHITECTURE.md', '# Team architecture\n');
@@ -1577,7 +1540,8 @@ test('nameForeignRefs leaves a ref to the project\'s own ARCHITECTURE.md unnamed
         assert.deepStrictEqual(named, [], logs.join('\n'));
         fs.rmSync(path.join(dir, 'ARCHITECTURE.md'));
         assert.deepStrictEqual(docs.nameForeignRefs({ projectRoot: dir, base: path.join(dir, '.alfred', 'docs'), keys: docs.completedKeys(path.join(dir, '.alfred', 'docs'), 'awareness', docs.KEY_RENAMES) }), ['AGENTS.md:3', 'AGENTS.md:4'], 'with no such file both refs are the old map');
-    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 // final review I1: a domain-qualified ref into the moved references/ or history/ (the spelling the engine's own error

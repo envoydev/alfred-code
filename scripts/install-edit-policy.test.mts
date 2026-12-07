@@ -356,14 +356,11 @@ const memberSeat = (ws: string): string => seatFile(path.join(ws, MEMBER), SEAT_
 function memberRuns(recordOn: string)
 {
     let recorded: string | undefined;
-    const join = (ws: string, work: string): void =>
+    const join = (ws: string): void =>
     {
         rt.execCommand('git', ['init', '-q', path.join(ws, MEMBER)]);
-        const env = { CLAUDE_CONFIG_DIR: path.join(work, 'acct') };
-        // @ts-expect-error - writeWorkspace takes no `env` option (it is ignored); dropping the argument would remove this
-        assert.ok(wsLib.writeWorkspace(path.join(ws, MEMBER), (m: unknown) => wsLib.setParent(m, '..'), { env }).ok);
-        // @ts-expect-error - writeWorkspace takes no `env` option (it is ignored); dropping the argument would remove this
-        assert.ok(wsLib.writeWorkspace(ws, (m: unknown) => wsLib.addChild(m, MEMBER), { env }).ok);
+        assert.ok(wsLib.writeWorkspace(path.join(ws, MEMBER), (m) => wsLib.setParent(m, '..')).ok);
+        assert.ok(wsLib.writeWorkspace(ws, (m) => wsLib.addChild(m, MEMBER)).ok);
     };
     const ownEditedCopy = (ws: string): void =>
     {
@@ -386,7 +383,7 @@ function memberRuns(recordOn: string)
         env: plan.map(() => ({ ...COPY_ROUTE, ALFRED_CODE_WORKSPACE: '1' })),
         args: plan.map((s, i) => (repo, work) =>
         {
-            if (s.before) s.before(path.join(work, 'ws'), work);
+            if (s.before) s.before(path.join(work, 'ws'));
             const selection = path.join(work, `sel-${i}.txt`);
             fs.writeFileSync(selection, 'skill javascript\nrule alfred-security\nagent evidence-gatherer\n');
             return s.act === 'install' ? ['--selection', selection, '--scope', 'local'] : ['--installed-only', '--scope', 'local'];
