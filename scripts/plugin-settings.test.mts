@@ -289,6 +289,59 @@ test('CLI: every flag the walks pass still parses', () => {
     assert.deepStrictEqual(fs.readdirSync(dir), [], 'no --apply, nothing written');
 });
 
+test('CLI: an unreadable catalog exits 2, and a catalog with no row for the installed plugins offers nothing', () =>
+{
+    const dir = tmp();
+    const absent = path.join(dir, 'absent.json');
+    const errors: string[] = [];
+    const lines: string[] = [];
+    const error = console.error;
+    const log = console.log;
+    console.error = (s: unknown) => errors.push(String(s));
+    console.log = (s: unknown) => lines.push(String(s));
+    let unreadable: number;
+    let unlisted: number;
+    try
+    {
+        unreadable = main(['--catalog', absent, '--config-dir', dir, '--apply']);
+        unlisted = main(['--config-dir', dir, '--installed', 'not-in-the-catalog', '--apply']);
+    }
+    finally
+    {
+        console.error = error;
+        console.log = log;
+    }
+    assert.strictEqual(unreadable, 2);
+    assert.deepStrictEqual(errors, [`plugin-settings: unreadable catalog ${absent}`]);
+    assert.strictEqual(unlisted, 0);
+    assert.deepStrictEqual(lines, ['plugin-settings: nothing to offer (no catalog row for the installed plugins)']);
+    assert.deepStrictEqual(fs.readdirSync(dir), [], 'nothing written');
+});
+
+// The account folder takes no new file, so the copy is refused before the first write.
+test('CLI --apply: a backup that cannot be made exits 1 with one line, and nothing is written', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) }, () =>
+{
+    const dir = tmp();
+    const settings = path.join(dir, 'settings.json');
+    const before = JSON.stringify({ statusLine: { type: 'command', command: 'hud' } });
+    fs.writeFileSync(settings, before);
+    const errors: string[] = [];
+    const error = console.error;
+    console.error = (s: unknown) => errors.push(String(s));
+    fs.chmodSync(dir, 0o555);
+    let code: number;
+    try { code = main(['--config-dir', dir, '--plugin', 'claude-hud', '--apply']); }
+    finally
+    {
+        console.error = error;
+        fs.chmodSync(dir, 0o755);
+    }
+    assert.strictEqual(code, 1);
+    assert.match(errors.join('\n'), /^plugin-settings: could not back up .*settings\.json \(E(ACCES|PERM)\) - nothing written$/);
+    assert.strictEqual(fs.readFileSync(settings, 'utf8'), before);
+    assert.deepStrictEqual(fs.readdirSync(dir), ['settings.json'], 'no copy and no plugin config');
+});
+
 // Matrix F-BOM follow-up (2.1.6, V1): the target-file and catalog readers go through the shared BOM-stripping reader,
 // keeping their answers for a missing, blank and garbage file.
 test('readDoc / readJson: a BOM\'d file reads like one without, and a BOM plus garbage stays bad (V1)', () => {

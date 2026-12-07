@@ -4,25 +4,36 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { spawnSync, spawn } from 'node:child_process';
 import { scrubbed } from './hook-test-env.mts';
 import { realLong } from './test-paths.mts';          // lint check 71: no JS-resolver realpath in a new test file
-import type { Done, Result, Status, Task } from '../stack/hooks/plan-status-command.mts';
+import * as P from '../stack/hooks/plan-status-command.mts';
+import type { PlanRef, ReadResult, Resolved, Result, Status, Task } from '../stack/hooks/plan-status-command.mts';
 
-const require = createRequire(import.meta.url);
+// The thin entry a project's Node starts by path, which the CLI case spawns; the child processes load its module.
 const ENGINE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'plan-status.js');
-type Engine = typeof import('../stack/hooks/plan-status-command.mts');
-// readStatus and resolvePlan answer with a union; the suite reads `why`, `detail` and the plan's fields off either shape, so it types each as one.
-interface ReadView { ok: boolean; why?: string; detail?: string; status?: Status }
-interface PlanView { ok: boolean; why?: string; id?: string; dir?: string; md?: string; rel?: string; root?: string }
-type EngineView = Omit<Engine, 'readStatus' | 'resolvePlan'> & {
-    readStatus(dir: string): ReadView;
-    resolvePlan(ref: unknown, options?: { cwd?: string; env?: NodeJS.ProcessEnv }): PlanView;
-};
-const P = require(ENGINE) as EngineView;
+const MODULE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'plan-status-command.mts');
+// readStatus and resolvePlan answer with a union: each helper asserts the branch the case expects, which narrows it.
+function failedRead(r: ReadResult, what = 'the read'): Extract<ReadResult, { ok: false }>
+{
+    assert.ok(!r.ok, `${what} fails`);
+    return r;
+}
+function refusedRef(r: Resolved, what = 'the ref'): Extract<Resolved, { ok: false }>
+{
+    assert.ok(!r.ok, `${what} is refused`);
+    return r;
+}
+function planRef(r: Resolved, what = 'the ref'): PlanRef
+{
+    assert.ok(r.ok, `${what} resolves`);
+    return r;
+}
 const T0 = '2026-11-13T10:00:00Z';
-const tmp = () => realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'plan-status-')));
+// Every plan folder lives under ONE root, removed when the file's tests end.
+const ROOT = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'plan-status-')));
+test.after(() => fs.rmSync(ROOT, { recursive: true, force: true }));
+const tmp = () => fs.mkdtempSync(path.join(ROOT, 'p-'));
 type CardRow = [number, string, number | null];
 const CARDS: CardRow[] = [[1, 'Export projection', 25], [2, 'Streamed endpoint', 30], [3, 'Docs page', 10]];
 const markdown = (cards: CardRow[] = CARDS, eol = '\n'): string => ['# CSV export - plan', '', 'Oriented: docs.js show api', 'Asked: none', '', '## Tasks', '',
@@ -81,21 +92,22 @@ test('validate names each problem by its field; an unknown key is none', () =>
 test('readStatus: absent, unreadable in each form, a bad shape and a good file - and it never throws', () =>
 {
     const p = plan();
-    assert.deepStrictEqual(P.readStatus(p.dir).why, 'absent');
+    assert.deepStrictEqual(failedRead(P.readStatus(p.dir)).why, 'absent');
     for (const garbage of ['', '{', '\ufeff{}', 'null', '[]'])
     {
         fs.writeFileSync(p.file, garbage);
-        const r = P.readStatus(p.dir);
+        const r = failedRead(P.readStatus(p.dir), JSON.stringify(garbage));
         assert.deepStrictEqual([r.ok, ['unreadable', 'shape'].includes(String(r.why))], [false, true], JSON.stringify(garbage));
     }
-    for (const garbage of ['', '{', '\ufeff{}']) { fs.writeFileSync(p.file, garbage); assert.strictEqual(P.readStatus(p.dir).why, 'unreadable', JSON.stringify(garbage)); }
+    for (const garbage of ['', '{', '\ufeff{}']) { fs.writeFileSync(p.file, garbage); assert.strictEqual(failedRead(P.readStatus(p.dir)).why, 'unreadable', JSON.stringify(garbage)); }
     seed(p, (s) => { s.schema = 2; });
-    assert.deepStrictEqual([P.readStatus(p.dir).why, /^schema - /.test(String(P.readStatus(p.dir).detail))], ['shape', true]);
+    const shape = failedRead(P.readStatus(p.dir));
+    assert.deepStrictEqual([shape.why, /^schema - /.test(shape.detail)], ['shape', true]);
     const good = seed(p);
     assert.deepStrictEqual(P.readStatus(p.dir), { ok: true, status: good });
     fs.rmSync(p.file); fs.mkdirSync(p.file);
-    assert.strictEqual(P.readStatus(p.dir).why, 'unreadable', 'a folder where the file is expected');
-    assert.strictEqual(P.readStatus(path.join(p.root, 'gone')).why, 'absent');
+    assert.strictEqual(failedRead(P.readStatus(p.dir)).why, 'unreadable', 'a folder where the file is expected');
+    assert.strictEqual(failedRead(P.readStatus(path.join(p.root, 'gone'))).why, 'absent');
 });
 
 test('readStatus: a file of exactly 1 MB reads, one byte over is unreadable (M7)', () =>
@@ -104,7 +116,9 @@ test('readStatus: a file of exactly 1 MB reads, one byte over is unreadable (M7)
     const sized = (bytes: number) => { const s = P.emptyStatus('t', '2026-11-13T10:00Z'); s.resume.note = ''; const base = Buffer.byteLength(`${JSON.stringify(s, null, 2)}\n`); s.resume.note = 'x'.repeat(bytes - base); fs.writeFileSync(p.file, `${JSON.stringify(s, null, 2)}\n`); return fs.statSync(p.file).size; };
     assert.strictEqual(sized(P.MAX_BYTES - 1), P.MAX_BYTES - 1); assert.strictEqual(P.readStatus(p.dir).ok, true);
     assert.strictEqual(sized(P.MAX_BYTES), P.MAX_BYTES); assert.strictEqual(P.readStatus(p.dir).ok, true);
-    assert.strictEqual(sized(P.MAX_BYTES + 1), P.MAX_BYTES + 1); assert.deepStrictEqual([P.readStatus(p.dir).why, P.readStatus(p.dir).detail], ['unreadable', 'over 1 MB']);
+    assert.strictEqual(sized(P.MAX_BYTES + 1), P.MAX_BYTES + 1);
+    const over = failedRead(P.readStatus(p.dir));
+    assert.deepStrictEqual([over.why, over.detail], ['unreadable', 'over 1 MB']);
 });
 
 test('writeWhole: the text lands whole, no temp file is left, an old temp is swept', () =>
@@ -164,20 +178,20 @@ test('resolvePlan: a bare id, the folder, its Markdown and a backslash path name
     const want = { ok: true, id: 'csv', dir: p.dir, md: path.join(p.dir, 'csv.md'), rel: REL, root: p.root };
     for (const ref of ['csv', '.alfred/docs/work/plans/csv', '.alfred/docs/work/plans/csv/', '.alfred/docs/work/plans/csv/csv.md', '.alfred\\docs\\work\\plans\\csv', '.alfred\\docs\\work\\plans\\csv\\csv.md', p.dir])
         assert.deepStrictEqual(P.resolvePlan(ref, at), want, ref);
-    assert.strictEqual(P.resolvePlan('csv', { cwd: path.join(p.root, '.alfred'), env: at.env }).dir, p.dir, 'a bare id goes by the root, not the cwd');
-    assert.strictEqual(P.resolvePlan('new-one', at).dir, path.join(path.dirname(p.dir), 'new-one'), 'the folder need not exist');
+    assert.strictEqual(planRef(P.resolvePlan('csv', { cwd: path.join(p.root, '.alfred'), env: at.env })).dir, p.dir, 'a bare id goes by the root, not the cwd');
+    assert.strictEqual(planRef(P.resolvePlan('new-one', at)).dir, path.join(path.dirname(p.dir), 'new-one'), 'the folder need not exist');
     const other = tmp();
-    assert.strictEqual(P.resolvePlan(p.dir, { cwd: other, env: { CLAUDE_PROJECT_DIR: other } }).rel, `${p.dir.split(path.sep).join('/')}/`, 'outside the root: the absolute path');
+    assert.strictEqual(planRef(P.resolvePlan(p.dir, { cwd: other, env: { CLAUDE_PROJECT_DIR: other } })).rel, `${p.dir.split(path.sep).join('/')}/`, 'outside the root: the absolute path');
     const rows: [string, RegExp][] = [['', /no --plan/], ['csv.md', /a plan id carries no \.md/], ['con', /is not a plan id/], ['csv.', /is not a plan id/], ['a'.repeat(129), /is not a plan id/],
         ['.alfred/docs/work/plans/old-export.md', /a flat plan has no status\.json/], ['.alfred/docs/work/plans/csv/other.md', /not a plan folder/], ['src/csv', /not a plan folder/]];
-    for (const [ref, re] of rows) { const r = P.resolvePlan(ref, at); assert.strictEqual(r.ok, false, ref); assert.match(String(r.why), re, ref); }
+    for (const [ref, re] of rows) assert.match(refusedRef(P.resolvePlan(ref, at), ref).why, re, ref);
 });
 
 test('resolvePlan: the disk\'s spelling of the id', (t) =>
 {
     const p = plan();
     if (!fs.existsSync(path.join(path.dirname(p.dir), 'CSV'))) return t.skip('a case-sensitive disk');
-    const r = P.resolvePlan('.alfred/docs/work/plans/CSV', { cwd: p.root, env: { CLAUDE_PROJECT_DIR: p.root } });
+    const r = planRef(P.resolvePlan('.alfred/docs/work/plans/CSV', { cwd: p.root, env: { CLAUDE_PROJECT_DIR: p.root } }));
     assert.deepStrictEqual([r.id, r.rel, path.basename(String(r.md))], ['csv', REL, 'csv.md']);
 });
 
@@ -740,7 +754,7 @@ test('race: two processes, fifty writes each - the file parses and holds all hun
     const p = approved();
     const child = (tag: string) => new Promise<void>((resolve, reject) =>
     {
-        const code = `const P = require(${JSON.stringify(ENGINE)}); const at = { cwd: ${JSON.stringify(p.root)}, env: { CLAUDE_PROJECT_DIR: ${JSON.stringify(p.root)} } };
+        const code = `const P = require(${JSON.stringify(MODULE)}); const at = { cwd: ${JSON.stringify(p.root)}, env: { CLAUDE_PROJECT_DIR: ${JSON.stringify(p.root)} } };
             for (let i = 0; i < 50; i++) { let r; do { r = P.run(['decide', '--plan', 'csv'], { ...at, stdin: 'choice: ${tag}' + i + '\\nprecedent: p\\n' }); } while (r.code === 4);
                 if (r.code !== 0) throw new Error(r.err); }`;
         const c = spawn(process.execPath, ['-e', code], { stdio: ['ignore', 'ignore', 'pipe'] });
@@ -765,7 +779,7 @@ test('lock: a create refused with EPERM or EBUSY and no lock on disk is exit 4 w
         const p = plan();
         const script = `const fs = require('node:fs'); const real = fs.writeFileSync;
             fs.writeFileSync = (f, ...rest) => { if (String(f).endsWith('status.json.lock')) { const e = new Error('${code}'); e.code = '${code}'; throw e; } return real(f, ...rest); };
-            const P = require(${JSON.stringify(ENGINE)});
+            const P = require(${JSON.stringify(MODULE)});
             const r = P.run(['sync', '--plan', 'csv'], { cwd: ${JSON.stringify(p.root)}, stdin: '', env: { CLAUDE_PROJECT_DIR: ${JSON.stringify(p.root)} } });
             process.stdout.write(JSON.stringify(r));`;
         const started = Date.now();

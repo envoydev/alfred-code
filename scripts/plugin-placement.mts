@@ -29,18 +29,17 @@ const REPO = path.resolve(import.meta.dirname, '..');
 export const CORE = 'alfred-code';
 export const LIBRARY = 'library';
 
-export type Selection = { skills: string[]; agents: string[]; rules: string[]; mcps: string[]; plugins: string[]; hooks: string[] };
-export type { Graph };
-export type Recs = { always: Partial<Selection>; stacks: Record<string, Partial<Selection>> };
-export type PlacementOptions = { graph?: unknown; recs?: unknown };
+type Selection = { skills: string[]; agents: string[]; rules: string[]; mcps: string[]; plugins: string[]; hooks: string[] };
+type Recs = { always: Partial<Selection>; stacks: Record<string, Partial<Selection>> };
+type PlacementOptions = { graph?: unknown; recs?: unknown };
 export type PluginItems = { skills: string[]; agents: string[]; dependencies: string[] };
 
-export function readJson(rel: string): unknown
+function readJson(rel: string): unknown
 {
     return JSON.parse(fs.readFileSync(path.join(REPO, rel), 'utf8'));
 }
 
-export function mergeSelections(...selections: Partial<Selection>[]): Selection
+function mergeSelections(...selections: Partial<Selection>[]): Selection
 {
     const out: Selection = { skills: [], agents: [], rules: [], mcps: [], plugins: [], hooks: [] };
     for (const sel of selections)
@@ -78,9 +77,8 @@ export function formerSeats(options: PlacementOptions = {}): string[]
 }
 
 // The current always closure, a superset of what 2.0.x carried (harmless while the always skills stay
-// locked, so update adopts them). A 2.0.x install was written under that placement - its read-back goes
-// by it until its first 2.1 update stamps `seats-route:` - and the 1.x alias keeps listing it, so a
-// straggler still on that id keeps its habit skills until it updates.
+// locked, so update adopts them). A 2.0.x install was written under that placement, and its read-back goes
+// by it until its first 2.1 update stamps `seats-route:`.
 export function formerCore(options: PlacementOptions = {}): { skills: string[]; agents: string[] }
 {
     const graph = (options.graph || readJson('meta/stack-graph.json')) as Graph;

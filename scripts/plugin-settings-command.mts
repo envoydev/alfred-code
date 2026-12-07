@@ -122,7 +122,11 @@ function parseArgs(argv: string[]): Record<string, string | true>
     {
         const a = argv[i] as string;
         if (Object.hasOwn(args, a)) throw new Error(`${a} is given twice`);
-        if (SWITCHES.includes(a)) { args[a] = true; continue; }
+        if (SWITCHES.includes(a))
+        {
+            args[a] = true;
+            continue;
+        }
         if (!VALUE_FLAGS.includes(a)) throw new Error(`unknown argument '${a}'`);
         const v = argv[i + 1];
         if (v === undefined || v === '' || v.startsWith('--')) throw new Error(`${a} needs a value`);
@@ -199,7 +203,7 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.str
 // A target's settings as they apply on `platform`: its `on_platform[<platform>]` leaves (a Node `process.platform`
 // name) merged over `settings`, both left as they are. Audit 2026-11-03 PL-06: claude-hud 0.15.0 asks for a refresh
 // interval of 30 s or more on Windows Git Bash, where a short one fails with several sessions open.
-export function settingsFor(t: CatalogTarget, platform: string = process.platform): JsonObject | undefined
+function settingsFor(t: CatalogTarget, platform: string = process.platform): JsonObject | undefined
 {
     const over = t.on_platform && typeof t.on_platform === 'object' && !Array.isArray(t.on_platform) ? t.on_platform[platform] : null;
     if (!over || typeof over !== 'object') return t.settings;
@@ -260,7 +264,11 @@ export function backupOnce(file: string, run: BackupRun = {}): string | null
     for (let n = 0; ; n++)
     {
         const bak = n ? `${base}-${n}` : base;
-        try { copy(file, bak, fs.constants.COPYFILE_EXCL); return bak; }
+        try
+        {
+            copy(file, bak, fs.constants.COPYFILE_EXCL);
+            return bak;
+        }
         catch (e)
         {
             const failure = e as NodeJS.ErrnoException;
@@ -311,7 +319,11 @@ export function report(plugins: string[], plan: Record<string, ReportTarget[]>, 
         lines.push(`# ${name}`);
         for (const t of plan[name] as ReportTarget[])
         {
-            if (t.skipped) { lines.push(`  ${t.file}: skipped - ${t.skipped}`); continue; }
+            if (t.skipped)
+            {
+                lines.push(`  ${t.file}: skipped - ${t.skipped}`);
+                continue;
+            }
             lines.push(`  ${t.file}${t.exists ? '' : ' (will be created)'}`);
             for (const r of t.rows)
             {
@@ -346,10 +358,18 @@ function badConfigDir(argv: string[]): boolean
 
 export function main(argv: string[]): number
 {
-    if (badConfigDir(argv)) { console.error('plugin-settings: --config-dir needs a directory, as --config-dir <dir> - nothing written'); return 2; }
+    if (badConfigDir(argv))
+    {
+        console.error('plugin-settings: --config-dir needs a directory, as --config-dir <dir> - nothing written');
+        return 2;
+    }
     let args: Record<string, string | true>;
     try { args = parseArgs(argv); }
-    catch (e) { console.error(`plugin-settings: ${(e as Error).message} - nothing written`); return 2; }
+    catch (e)
+    {
+        console.error(`plugin-settings: ${(e as Error).message} - nothing written`);
+        return 2;
+    }
     const root = path.join(import.meta.dirname, '..');
     const catalogPath = (args['--catalog'] as string | undefined) || path.join(root, 'meta', 'plugin-settings.json');
     const configDir = (args['--config-dir'] as string | undefined) || path.join(os.homedir(), '.claude');
@@ -359,14 +379,22 @@ export function main(argv: string[]): number
     const replace = args['--replace'] === true;
 
     const catalog = readJson(catalogPath) as Catalog | null;
-    if (!catalog || !catalog.plugins) { console.error(`plugin-settings: unreadable catalog ${catalogPath}`); return 2; }
+    if (!catalog || !catalog.plugins)
+    {
+        console.error(`plugin-settings: unreadable catalog ${catalogPath}`);
+        return 2;
+    }
 
     let names = Object.keys(catalog.plugins).sort();
     if (only) names = names.filter(n => n === only);
     // --installed narrows the offer to the plugins this run actually put in place: a catalog row
     // for a plugin the user did not install is not an invitation to install it.
     if (installed.length) names = names.filter(n => installed.includes(n));
-    if (!names.length) { console.log('plugin-settings: nothing to offer (no catalog row for the installed plugins)'); return 0; }
+    if (!names.length)
+    {
+        console.log('plugin-settings: nothing to offer (no catalog row for the installed plugins)');
+        return 0;
+    }
 
     const plan: Record<string, PlannedTarget[]> = {};
     for (const n of names) plan[n] = planFor(catalog.plugins[n] as CatalogEntry, configDir);
