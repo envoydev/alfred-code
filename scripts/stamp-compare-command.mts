@@ -18,13 +18,14 @@
 // a usage error exits 1 so it can never read as the no-stamp signal.
 // GITHUB_TOKEN (optional) authenticates the compare: a private fork's repo
 // 404s without it, and the anonymous limit is 60 requests an hour.
-import fs from 'node:fs';
-import { createRequire } from 'node:module';
+import fs, { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { BRAND, stampFile as stampIn } from './install/brand.mts';
 import { versionTag } from './install/source.mts';
 
-const require = createRequire(import.meta.url);
+const ENTRY_FILE = fileURLToPath(new URL('./stamp-compare.js', import.meta.url));
+const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 
 interface Stamp
 {
@@ -63,14 +64,19 @@ function readStampFile(file: string): Stamp
     catch { return { sha: undefined, version: undefined }; }
 }
 
-function snapshotHead(dir: string): Stamp
+async function snapshotHead(dir: string): Promise<Stamp>
 {
     const rs = readStampFile(path.join(dir, 'RELEASE-SOURCE'));
     if (rs.sha) return rs;
     // A clone fallback has no RELEASE-SOURCE - its git HEAD is the same truth.
-    // The one Windows-safe spawn (R105), required only on this fallback. Its stderr is dropped: a plugin-cache
-    // snapshot is no repository, and git's 'fatal: not a git repository' reached the update's preflight output.
-    try { return { sha: (require('./install/runtime.mts') as typeof import('./install/runtime.mts')).execCommand('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(), version: undefined }; }
+    // The one Windows-safe spawn (R105), loaded only on this fallback: a snapshot that lacks it falls through to the
+    // version tag. Its stderr is dropped: a plugin-cache snapshot is no repository, and git's 'fatal: not a git
+    // repository' reached the update's preflight output.
+    try
+    {
+        const { execCommand } = await import('./install/runtime.mts');
+        return { sha: execCommand('git', ['-C', dir, 'rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(), version: undefined };
+    }
     catch
     {
         // A plugin-cache snapshot has neither: its version tag, the revision the installer stamps from it.
@@ -79,7 +85,7 @@ function snapshotHead(dir: string): Stamp
     }
 }
 
-async function compareFiles(repo: string, base: string, head: string | undefined): Promise<Compare>
+async function compareFiles(repo: string, base: string, head: string): Promise<Compare>
 {
     const fixture = arg('--fixture');   // test injection - the saved compare API JSON
     if (fixture) return JSON.parse(fs.readFileSync(fixture, 'utf8'));
@@ -102,11 +108,13 @@ async function main(): Promise<void>
     const repo = arg('--repo') || 'envoydev/alfred-code';
 
     const stamp = readStampFile(stampFile);
-    const head = snapshotHead(snapshot);
+    const head = await snapshotHead(snapshot);
     console.log(`version: ${stamp.version && head.version ? `${stamp.version} -> ${head.version}` : 'unknown'}`);
     console.log(`base: ${stamp.sha || 'unknown'} head: ${head.sha || 'unknown'}`);
     if (!stamp.sha) { console.log('no-stamp'); process.exit(2); }
     if (stamp.sha === head.sha) return;   // same revision - an empty diff, not a failure
+    // No RELEASE-SOURCE, git HEAD or version tag: there is no head to compare, so the refresh-only signal.
+    if (!head.sha) { console.log('compare-unreachable'); console.error('stamp-compare: the snapshot has no RELEASE-SOURCE, git HEAD or version tag'); process.exit(3); }
 
     let files: CompareFile[];
     try { files = (await compareFiles(repo, stamp.sha, head.sha)).files || []; }
@@ -118,5 +126,9 @@ async function main(): Promise<void>
             console.log(f.status + '\t' + f.filename + (f.previous_filename ? '\t<- ' + f.previous_filename : ''));
 }
 
-(require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
-main().catch((e: unknown) => { console.log('compare-unreachable'); console.error(`stamp-compare: ${messageOf(e)}`); process.exit(3); });
+// The command runs only when stamp-compare.js is the process's entry, so a module that loads this file starts no fetch.
+if (IS_MAIN) Promise.resolve().then(async () =>
+{
+    (await import('../stack/hooks/hook-prelude.mts')).blockingStdio();
+    await main();
+}).catch((e: unknown) => { console.log('compare-unreachable'); console.error(`stamp-compare: ${messageOf(e)}`); process.exit(3); });

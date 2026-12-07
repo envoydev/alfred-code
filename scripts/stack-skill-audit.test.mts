@@ -7,13 +7,9 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
+import { assertMoved, read, ROOT, section, skill, SKILLS, squash } from './skill-text.mts';
 
 const require = createRequire(import.meta.url);
-const ROOT = path.join(import.meta.dirname, '..');
-const SKILLS = path.join(ROOT, 'stack', 'skills');
-const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const skill = (name: string, file = 'SKILL.md'): string => read(`stack/skills/${name}/${file}`);
-const squash = (s: string): string => s.replace(/\s+/g, ' ');
 
 // Every .md file of one skill, as [relative path, text].
 function skillDocs(name: string): [string, string][]
@@ -30,19 +26,6 @@ function skillDocs(name: string): [string, string][]
     };
     walk(path.join(SKILLS, name));
     return out;
-}
-
-// The text of one heading's section, up to the next heading of the same or higher level.
-function section(text: string, heading: string): string
-{
-    const lines = text.split('\n');
-    const start = lines.findIndex((l) => /^#+ /.test(l) && l.replace(/^#+\s*/, '') === heading);
-    assert.ok(start >= 0, `section '${heading}' not found`);
-    const levelOf = (l: string | undefined): number => /^#+/.exec(l ?? '')?.[0].length ?? 0;
-    const level = levelOf(lines[start]);
-    let end = lines.findIndex((l, i) => i > start && /^#+ /.test(l) && levelOf(l) <= level);
-    if (end < 0) end = lines.length;
-    return lines.slice(start, end).join('\n');
 }
 
 const description = (name: string): string => (/^description:\s*"(.*)"\s*$/m.exec(skill(name)) || [])[1] || '';
@@ -417,11 +400,5 @@ const MOVED: [string, string, string][] = [
 ];
 test('moves: each moved block lives in its reference, not the body, and the body cites the reference', () =>
 {
-    for (const [name, ref, phrase] of MOVED)
-    {
-        const body = skill(name);
-        assert.ok(skill(name, ref).includes(phrase), `${name}/${ref} lacks '${phrase}'`);
-        assert.ok(!body.includes(phrase), `${name}/SKILL.md still carries '${phrase}' - one home`);
-        assert.ok(body.includes(`\`${ref}\``), `${name}/SKILL.md never cites ${ref}`);
-    }
+    for (const [name, ref, phrase] of MOVED) assertMoved(name, ref, phrase);
 });

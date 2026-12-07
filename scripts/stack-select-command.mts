@@ -14,7 +14,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { USER_OFF_WINS } from './install/plugins-command.mts';
-import { parseJson } from './install/json-file.mts';
+import { planDoubt, readPlan } from './install/workspace.mts';
 import { probeTsServer } from './ts-server/effects.mts';
 import { IGNORED_IN_FLAG } from './redundant-ignored/constants.mts';
 import { dropIgnoredRows } from './redundant-ignored/drop-ignored.mts';
@@ -31,22 +31,21 @@ export type Selection = Record<string, string[] | undefined>;
 /** The same, read by layer name only. */
 export type Picks = { [L in Layer]?: string[] | undefined };
 export type EvidenceCatalog = { skills?: Record<string, unknown> | undefined; mcps?: Record<string, unknown> | undefined; plugins?: Record<string, unknown> | undefined };
-export type SkillNode = { mcps: string[]; plugins: string[] };
+type SkillNode = { mcps: string[]; plugins: string[] };
 export type GraphNode = SkillNode & { skills: string[]; agents: string[] };
 export type Graph = { rules: Record<string, GraphNode>; agents: Record<string, GraphNode>; skills: Record<string, SkillNode>; mcps?: Record<string, { skills?: string[] }> | undefined; catalog: { mcps: string[]; plugins: string[]; hooks?: string[] | undefined; dependencyPlugins?: string[] | undefined } };
 export type Closure = { skills: string[]; agents: string[]; rules: string[]; mcps: string[]; plugins: string[]; hooks: string[]; reasons: Record<string, string> };
 export type Need = { need: string; how: string; because?: string | undefined };
 export type When = { optionIncludes?: [string, string]; mcp?: string; plugin?: string; skillPrefix?: string; option?: string };
-export type Prereq = { bin: string; need: string; how: string; severity?: string; init?: boolean; env?: string; when?: When; because?: string };
+type Prereq = { bin: string; need: string; how: string; severity?: string; init?: boolean; env?: string; when?: When; because?: string };
 /** A `manual` plan carries need and how. */
-export type ForgeCli = { action: string; need?: string | undefined; how?: string | undefined };
+type ForgeCli = { action: string; need?: string | undefined; how?: string | undefined };
 export type Detected = { bins: Record<string, boolean>; envs: Record<string, boolean>; forgeCli?: ForgeCli | null | undefined };
 export type Unknown = { category: Category; name: string };
-export type Row4 = [string, string, string, string];
-export type Orphan = { category: string; name: string; why: string };
+type Row4 = [string, string, string, string];
+type Orphan = { category: string; name: string; why: string };
 export type Recs = { always?: Record<string, string[] | undefined>; general?: (Picks & { notes?: Record<string, Record<string, string> | undefined> | undefined }) | undefined; stacks?: Record<string, Picks> | undefined };
 export type TableRow = { n: number; name: string; status: string; why: string; held: boolean };
-type ForgeSession = { profile(cwd: string, env: NodeJS.ProcessEnv): unknown; cliPlan(profile: unknown, options: { hasBrew: boolean | undefined }): ForgeCli };
 export type TableOptions = { raw?: Selection | undefined; recs?: Recs | null | undefined; stacks?: string[] | undefined; installed?: Selection | null | undefined; inherited?: Selection | null | undefined; orphans?: Orphan[] | undefined; evidence?: Record<string, Record<string, string> | undefined> | null | undefined; always?: Record<string, string[] | undefined> | undefined };
 // Expand raw = { skills?, agents?, rules?, mcps?, plugins?, hooks? } into the
 // dependency-complete set. Edges (skills never pull skills): rule -> skill/agent,
@@ -117,7 +116,7 @@ export function computeClosure(graph: Graph, raw: Picks): Closure
 export const HARD_PREREQS: Prereq[] = [
     { bin: 'node', need: 'Node.js', how: 'install Node.js (https://nodejs.org)' },
     { bin: 'git', need: 'git', how: 'install git' },
-    { bin: 'claude', need: 'Claude Code CLI', how: 'npm install -g @anthropic-ai/claude-code' },
+    { bin: 'claude', need: 'Claude Code CLI', how: 'install Claude Code (https://code.claude.com/docs/en/setup)' },
 ];
 
 // Phase 2 - only checked when 'when' matches the closed selection / options.
@@ -217,8 +216,9 @@ export function onPath(bin: string): boolean
 
 // Impure - probe the current machine. bins: is the command on PATH; envs: is
 // the variable set and non-empty. Kept thin; the pure evaluator is the tested
-// part. Extend the probe lists as the prereq map grows.
-export function detectEnvironment(opts?: { cwd?: string }): Detected
+// part. Extend the probe lists as the prereq map grows. The forge reader is loaded here alone: on import it runs the
+// hook prelude, which applies the project's variables to this process.
+export async function detectEnvironment(opts?: { cwd?: string }): Promise<Detected>
 {
     opts = opts || {};
     const BINS = ['node', 'npx', 'git', 'claude', 'dotnet', 'csharp-ls', 'typescript-language-server', 'brew'];
@@ -232,9 +232,9 @@ export function detectEnvironment(opts?: { cwd?: string }): Detected
     let forgeCli: ForgeCli | null = null;
     try
     {
-        const fsn = require(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'forge-session.js')) as ForgeSession;
+        const fsn = await import('../stack/hooks/forge-session-command.mts');
         const cwd = opts.cwd || process.cwd();
-        forgeCli = fsn.cliPlan(fsn.profile(cwd, { ...process.env, CLAUDE_PROJECT_DIR: cwd }), { hasBrew: bins.brew });
+        forgeCli = fsn.cliPlan(fsn.profile(cwd, { ...process.env, CLAUDE_PROJECT_DIR: cwd }), { hasBrew: bins.brew === true });
     }
     catch { /* no forge reader: nothing to plan */ }
     return { bins, envs, forgeCli };
@@ -698,9 +698,15 @@ export function findEvidenceGaps(catalog: EvidenceCatalog | null | undefined, fo
 // writes `plugins` as {name,scope} (an uninstall is scope-addressed), and a bare-name compare
 // matched none of those objects - every installed plugin read as missing (measured).
 
-export function normalizeInventory(inv: Record<string, unknown> | null | undefined): Selection | null | undefined
+function normalizeInventory(inv: Record<string, unknown> | null | undefined): Selection | null | undefined
 {
     if (!inv || typeof inv !== 'object') return inv;
+    return normalizeRecord(inv);
+}
+
+// normalizeInventory of a value already read as an object of keys.
+function normalizeRecord(inv: Record<string, unknown>): Selection
+{
     const out = { ...inv };
     for (const layer of ['skills', 'agents', 'rules', 'mcps', 'plugins', 'hooks'])
         if (Array.isArray(inv[layer]))
@@ -708,6 +714,9 @@ export function normalizeInventory(inv: Record<string, unknown> | null | undefin
     if (Array.isArray(out.hooks)) out.hooks = out.hooks.map(h => h.replace(/\.js$/, ''));
     return out as Selection;
 }
+
+// A parsed JSON value that is an object of keys - not null, an array or a scalar.
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
 // The snapshot's own always-on lists (meta/recommendations.json beside this script), whatever --recs names: the lock is
 // the installer's, which reads the same file. Unreadable reads as none.
@@ -717,7 +726,7 @@ function snapshotAlways(): Record<string, string[] | undefined>
     catch { return {}; }
 }
 
-function main(argv: string[])
+async function main(argv: string[]): Promise<void>
 {
     const arg = (name: string): string | null | undefined => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : null; };
     const has = (name: string) => argv.includes(name);
@@ -754,7 +763,7 @@ function main(argv: string[])
     // naming why the set cannot be inherited (exit 1), so the parent-read step falls back before any table is drawn.
     if (has('--inherited-check'))
     {
-        const got = (require('./install/workspace.mts') as typeof import('./install/workspace.mts')).readPlan(arg('--inherited-check'));
+        const got = readPlan(arg('--inherited-check'));
         console.log(got.plan ? 'inherited: ok' : `!! inherited: ${got.why} - no row is marked from root`);
         process.exit(got.plan ? 0 : 1);
     }
@@ -860,13 +869,16 @@ function main(argv: string[])
 
     const rawFile = arg('--selection');
     if (!rawFile) { console.error('usage: stack-select.js --selection <raw.json> [--graph <path>] [--emit <file>] [--hooks-answered] [--dropped <dropped.json>] [--check [--defer-init]] [--forge-cli] | --redundant --installed <inv.json> --recs <recs.json> --stacks <detected> [--only <added.txt>] [--ignored-in <child dir>]'); process.exit(2); }
-    let raw: Selection;
-    try { raw = JSON.parse(fs.readFileSync(rawFile, 'utf8')); }
+    let parsed: unknown;
+    try { parsed = JSON.parse(fs.readFileSync(rawFile, 'utf8')); }
     catch (e) { console.error(`stack-select: cannot read selection ${rawFile}: ${(e as NodeJS.ErrnoException).code || (e as Error).message}`); process.exit(1); }
+    // A selection is an object of picks: null would fail on its first key, and an array or a scalar would emit the
+    // baseline alone, as though nothing was picked.
+    if (!isRecord(parsed)) { console.error(`stack-select: cannot read selection ${rawFile}: not a JSON object`); process.exit(1); }
     // The same boundary as --installed: validate builds its final.json FROM the step-1 inventory, so
     // a {name,scope} plugin read as `[object Object]` and was dropped from the emit (measured
     // 2026-09-15), and a `.claude/hooks/*.js` filename misclassified every hook as unknown.
-    raw = normalizeInventory(raw) as Selection;
+    const raw = normalizeRecord(parsed);
     const unknownOut = argv.includes('--table') || argv.includes('--deal') ? console.error : console.log;   // keep the table paste-clean
     const unknown = findUnknownNames(graph, raw);
     for (const u of unknown) unknownOut(`unknown: ${u.category} '${u.name}' - not in this release (your own item, retired upstream, renamed, or a typo); excluded from the selection`);
@@ -905,7 +917,7 @@ function main(argv: string[])
         // R066: a parent read-back whose run reported failures, unreadable files or a blind listing is no set to
         // inherit from (the installer's readPlan refuses it too) - one line on stderr, the table paste-clean.
         const inheritedRaw = readJson('--inherited', arg('--inherited'));
-        const doubt = inheritedRaw && typeof inheritedRaw === 'object' && !Array.isArray(inheritedRaw) ? (require('./install/workspace.mts') as typeof import('./install/workspace.mts')).planDoubt(inheritedRaw) : null;
+        const doubt = inheritedRaw && typeof inheritedRaw === 'object' && !Array.isArray(inheritedRaw) ? planDoubt(inheritedRaw) : null;
         if (doubt && !inheritedNoted) { inheritedNoted = true; console.error(`!! inherited: ${doubt} - no row is marked from root`); }
         const inherited = doubt ? null : normalizeInventory(inheritedRaw);
         return { raw, recs, stacks, installed, orphans, evidence, inherited, always };
@@ -948,7 +960,7 @@ function main(argv: string[])
 
     if (has('--check'))
     {
-        const report = evaluatePrereqs(closure, detectEnvironment(), { forgeCli: has('--forge-cli'), deferInit: has('--defer-init') });
+        const report = evaluatePrereqs(closure, await detectEnvironment(), { forgeCli: has('--forge-cli'), deferInit: has('--defer-init') });
         for (const b of report.blockers) console.log(`BLOCKER: ${b.need} -> ${b.how}`);
         for (const w of report.warnings) console.log(`warning: ${w.need} -> ${w.how}`);
         for (const d of report.deferred) console.log(`init: ${d.need} -> /alfred-code:init installs it in the next session`);
@@ -964,8 +976,8 @@ function main(argv: string[])
     }
 }
 
-if (IS_MAIN) Promise.resolve().then(() =>
+if (IS_MAIN) Promise.resolve().then(async () =>
 {
-    (require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
-    main(process.argv.slice(2));
+    (await import('../stack/hooks/hook-prelude.mts')).blockingStdio();
+    await main(process.argv.slice(2));
 }).catch((err: unknown) => { process.stderr.write(`${err instanceof Error ? err.stack : String(err)}\n`); process.exit(1); });

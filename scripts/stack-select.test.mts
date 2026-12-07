@@ -1,17 +1,19 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import path from 'node:path';
-import fs, { readFileSync } from 'node:fs';
+import fs from 'node:fs';
 import os from 'node:os';
-import { createRequire } from 'node:module';
 import { execFileSync, spawnSync } from 'node:child_process';
 import * as stackSelect from './stack-select-command.mts';
+import { LOCKED_HOOKS } from './install/selection.mts';
 import graphJson from '../meta/stack-graph.json' with { type: 'json' };
 import recommendationsJson from '../meta/recommendations.json' with { type: 'json' };
 import evidenceJson from '../meta/evidence.json' with { type: 'json' };
 
 interface GraphNode { skills?: string[]; mcps?: string[]; suggests?: unknown }
 type Graph = import('./stack-select-command.mts').Graph;
+type TableOptions = import('./stack-select-command.mts').TableOptions;
+type TableRow = import('./stack-select-command.mts').TableRow;
 interface Seeds { skills?: string[]; agents?: string[]; rules?: string[]; mcps?: string[]; plugins?: string[]; hooks?: string[] }
 interface Recommendations
 {
@@ -20,38 +22,46 @@ interface Recommendations
     stacks: Record<string, Seeds>;
 }
 interface EvidenceCatalog { skills?: Record<string, unknown>; mcps?: Record<string, unknown>; plugins?: Record<string, unknown> }
-interface TableRow { name: string; status: string; why: string; held: boolean }
-interface Closure
-{
-    skills: string[];
-    agents: string[];
-    rules: string[];
-    mcps: string[];
-    plugins: string[];
-    hooks: string[];
-    reasons: Record<string, string>;
-}
-
 const graph: Graph = graphJson;
 const recommendations: Recommendations = recommendationsJson;
 const evidenceCatalog: EvidenceCatalog = evidenceJson;
 
-const require = createRequire(import.meta.url);
-const computeClosure = stackSelect.computeClosure as (graphData: unknown, raw: object) => Closure;
-const emitTable = stackSelect.emitTable as (graphData: unknown, layer: string, options: object) => string;
-const tableRows = stackSelect.tableRows as (graphData: unknown, layer: string, options: object) => TableRow[];
+const { computeClosure } = stackSelect;
+
+// emitTable and tableRows give null for a layer they do not know; each case below names a known one, so a null fails it.
+function emitTable(graphData: Graph, layer: string, options: TableOptions): string
+{
+    const table = stackSelect.emitTable(graphData, layer, options);
+    assert.ok(table !== null, `no ${layer} table`);
+    return table;
+}
+function tableRows(graphData: Graph, layer: string, options: TableOptions): TableRow[]
+{
+    const rows = stackSelect.tableRows(graphData, layer, options);
+    assert.ok(rows !== null, `no ${layer} rows`);
+    return rows;
+}
+
+// The temp folders the cases below make with tempDir: each is removed when the file's cases end, pass or fail.
+const tempDirs: string[] = [];
+test.after(() => { for (const dir of tempDirs) fs.rmSync(dir, { recursive: true, force: true }); });
+function tempDir(prefix: string): string
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    tempDirs.push(dir);
+    return dir;
+}
 
 test('--check always names its verdict, clean or not', () => {
     // A clean check printed NOTHING at all, and silence is the one result a caller cannot tell
     // from a call that never ran - the guided walks report the prerequisite verdict to the user,
     // and an empty tool result left them narrating 'no blockers' from the exit code alone.
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'check-'));
+    const dir = tempDir('check-');
     const sel = path.join(dir, 'raw.json');
     fs.writeFileSync(sel, JSON.stringify({ skills: ['csharp'], rules: [], agents: [], mcps: [], plugins: [], hooks: [] }));
     const r = spawnSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), '--selection', sel, '--check'], { encoding: 'utf8' });
     assert.match(r.stdout, /^prereqs: (ok|BLOCKED) - \d+ blocker\(s\), \d+ warning\(s\)$/m, 'the verdict line is always printed');
     assert.strictEqual(r.status === 0, /prereqs: ok/.test(r.stdout), 'the exit code and the line agree');
-    fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('an agent pulls its declared skills and plugins; body mentions pull nothing', () => {
@@ -107,7 +117,6 @@ test('no rule or skill pulls an MCP server; the capabilities skill locks none', 
 
 // The memory rule retired with the memory server (2026-10-24): no seed picks it, and the graph holds no node for it.
 test('the memory rule is retired - no seed picks it, the graph has no node for it', () => {
-    const recommendations: Recommendations = JSON.parse(readFileSync(new URL('../meta/recommendations.json', import.meta.url), 'utf8'));
     assert.ok(!(recommendations.always.rules || []).includes('alfred-memory'), 'alfred-memory left the always-on rules');
     assert.strictEqual(graph.rules['alfred-memory'], undefined);
     assert.ok(!((recommendations.general || {}).mcps || []).includes('memory'), 'memory is not in the general (addable) list');
@@ -116,20 +125,20 @@ test('the memory rule is retired - no seed picks it, the graph has no node for i
 test('hooks are leaf picks: kept as-is, emitted, and checked against the catalog', () => {
     const c = computeClosure(graph, { hooks: ['guard-catastrophic-rm'] });
     assert.deepStrictEqual(c.hooks, ['guard-catastrophic-rm'], 'a picked hook survives the closure untouched');
-    const { emitSelectionFile, findUnknownNames } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
+    const { emitSelectionFile, findUnknownNames } = stackSelect;
     assert.ok(emitSelectionFile(c).includes('hook guard-catastrophic-rm'), 'the hook reaches the emitted selection');
     const unknown = findUnknownNames(graph, { hooks: ['guard-catastrophic-rm', 'no-such-hook'] });
     assert.deepStrictEqual(unknown, [{ category: 'hook', name: 'no-such-hook' }], 'an unknown hook is flagged');
 });
 
 test('a hooks layer ANSWERED with no pick emits the explicit none line; an unanswered one emits nothing', () => {
-    const { emitSelectionFile } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
+    const { emitSelectionFile } = stackSelect;
     const c = computeClosure(graph, { hooks: [] });
     // Without a hook line the installer reads 'every hook' - the pre-hooks-layer default - so a
     // walk whose user picked None must say so, or every hook runs.
     assert.ok(/^hook none$/m.test(emitSelectionFile(c, { hooksAnswered: true })), 'None at the hooks layer is written down');
     // validate and configure emit from a disk inventory, which on the plugin route carries no hook
-    // files at all - that must stay 'not answered', never 'switch all thirteen off'.
+    // files at all - that must stay 'not answered', never 'switch every hook off'.
     assert.ok(!/^hook /m.test(emitSelectionFile(c)), 'no flag, no hook line');
     const picked = computeClosure(graph, { hooks: ['guard-catastrophic-rm'] });
     assert.ok(!/^hook none$/m.test(emitSelectionFile(picked, { hooksAnswered: true })), 'a real pick never carries the none line');
@@ -151,7 +160,7 @@ test('--hooks-answered reaches the emitted file through the CLI', () => {
 // once the always-on rows read `locked` (F21) a fresh root install carried none of its 7 baseline rules and 31 skills.
 // So the emit and the prerequisite check close over the snapshot's always-on rules and skills whatever raw.json holds.
 test('--emit carries the always-on rules and skills, and what they require, though raw.json names none', () => {
-    const always = (JSON.parse(readFileSync(new URL('../meta/recommendations.json', import.meta.url), 'utf8')) as Recommendations).always;
+    const always = recommendations.always;
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stacksel-always-'));
     try
     {
@@ -176,7 +185,7 @@ test('raw.mcps are direct picks the closure keeps and emits', () => {
     const c = computeClosure(graph, { mcps: ['browser'] });
     assert.ok(c.mcps.includes('browser'), 'a directly chosen mcp survives the closure');
     assert.strictEqual(c.reasons['browser'], undefined, 'a direct mcp pick is not a closure add');
-    const { emitSelectionFile } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
+    const { emitSelectionFile } = stackSelect;
     assert.ok(emitSelectionFile(c).includes('mcp browser'), 'the direct mcp reaches the emitted selection');
 });
 
@@ -192,7 +201,8 @@ test('empty selection yields empty closure', () => {
 });
 
 test('a non-array raw field does not char-split into bogus items', () => {
-    const c = computeClosure(graph, { skills: 'csharp' });   // scalar, not an array
+    // @ts-expect-error - a scalar skills field is the malformed raw.json this case pins; a Picks field is an array
+    const c = computeClosure(graph, { skills: 'csharp' });
     const skillNames: string[] = c.skills;
     assert.deepStrictEqual(c.skills, [], 'a scalar skills field yields no skills, not per-character entries');
     assert.ok(!skillNames.includes('c') && !skillNames.includes('s'), 'no single-character bogus skills');
@@ -227,7 +237,7 @@ test('CLI: an unknown name prints an unknown: line and never reaches the emitted
     fs.writeFileSync(rawFile, JSON.stringify({ skills: ['csharp', 'totally-retired-skill'], agents: [], rules: [], plugins: [] }));
     try
     {
-        const out = execFileSync('node', [path.join(import.meta.dirname, 'stack-select.js'), '--selection', rawFile, '--graph', path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json'), '--emit', emitFile], { encoding: 'utf8' });
+        const out = execFileSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), '--selection', rawFile, '--graph', path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json'), '--emit', emitFile], { encoding: 'utf8' });
         assert.match(out, /unknown: skill 'totally-retired-skill'/, 'the retirement is named on stdout');
         const emitted = fs.readFileSync(emitFile, 'utf8');
         assert.ok(emitted.includes('skill csharp'), 'known names still emit');
@@ -295,10 +305,33 @@ test('emitSelectionFile produces Component B selection lines', () => {
 });
 
 test('CLI prints a clean error and exits 1 on a missing selection file', () => {
-    const r = spawnSync('node', [path.join(import.meta.dirname, 'stack-select.js'), '--selection', '/no/such/raw.json'], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), '--selection', '/no/such/raw.json'], { encoding: 'utf8' });
     assert.strictEqual(r.status, 1);
     assert.match(r.stderr, /cannot read selection/);
     assert.ok(!/at Object\.|at Module\./.test(r.stderr), 'no raw stack trace');
+});
+
+test('CLI refuses a selection that is not a JSON object, naming the file', () => {
+    // null failed on its first key with a raw TypeError; an array or a scalar emitted the baseline alone, exit 0.
+    const dir = tempDir('stacksel-shape-');
+    const shapes: Record<string, string> = { null: 'null', scalar: '"csharp"', array: '["csharp"]' };
+    for (const [name, text] of Object.entries(shapes))
+    {
+        const rawFile = path.join(dir, `${name}.json`);
+        fs.writeFileSync(rawFile, text);
+        const r = spawnSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), '--selection', rawFile, '--emit', path.join(dir, 'sel.txt')], { encoding: 'utf8' });
+        assert.strictEqual(r.status, 1, `${name}: ${r.stdout}`);
+        assert.match(r.stderr, /cannot read selection .*: not a JSON object/, name);
+        assert.ok(!/TypeError|at Object\.|at Module\./.test(r.stderr), `${name}: no raw stack trace`);
+        assert.ok(!fs.existsSync(path.join(dir, 'sel.txt')), `${name}: nothing is emitted`);
+    }
+});
+
+// The prerequisite names the setup page, which keeps the install route current, in place of one command that can go stale.
+test('the claude prerequisite points at the setup page, not an npm install', () => {
+    const claude = stackSelect.HARD_PREREQS.find((p) => p.bin === 'claude');
+    assert.ok(claude, 'claude is a hard prerequisite');
+    assert.strictEqual(claude.how, 'install Claude Code (https://code.claude.com/docs/en/setup)');
 });
 
 // The configure skill's cascade: dropping an item offers what it alone pulled
@@ -347,7 +380,7 @@ test('emitTable emits a perfectly aligned, fully labeled layer table', () => {
     const cfg = emitTable(orphanGraph, 'skills', { raw: { rules: ['r2'] }, installed: { skills: ['s1'] } });
     assert.match(cfg, /installed/, 'configure mode swaps the column');
     assert.match(cfg, /1 \| s1 +\| yes +\| rule r2/, 'installed + still-required');
-    assert.strictEqual(emitTable(orphanGraph, 'nope', {}), null, 'unknown layer returns null');
+    assert.strictEqual(stackSelect.emitTable(orphanGraph, 'nope', {}), null, 'unknown layer returns null');
 });
 
 // No row may ever be labeled `suggested`: an agent naming a skill must not put it into an
@@ -391,7 +424,7 @@ test('findEvidenceGaps: missing vs unevidenced vs uncatalogued', () => {
 });
 
 test('findJudgment: overlap only when both installed, dormant only when installed', () => {
-    const { findJudgment } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
+    const { findJudgment } = stackSelect;
     const judgment = {
         overlaps: [{ items: ['mcp:browser', 'skill:browser-extension'], shared: 'drive a browser', gaps: { 'mcp:browser': 'automation + screenshots', 'skill:browser-extension': 'live debug of an open tab' } }],
         occasionBound: { 'skill:capacitor-release': 'release-time - store submission' },
@@ -406,7 +439,7 @@ test('findJudgment: overlap only when both installed, dormant only when installe
 
 test('emitTable: evidence label is pre-selected, below required, above recommended', () => {
     const evidence = { skills: { 'dotnet-web-backend': 'FAKE-SIGNAL', 'dotnet-grpc': 'Grpc.AspNetCore in src/Api.csproj', 'task-solve-cross': 'FAKE-SIGNAL-2' } };
-    const recs: Recommendations = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'recommendations.json'), 'utf8'));
+    const recs = recommendations;
     const table = emitTable(graph, 'skills', { raw: { agents: ['aspnet-solution-designer'] }, recs, stacks: ['aspnet'], evidence });
     const rowOf = (name: string) => table.split('\n').find(l => new RegExp(`\\| ${name} `).test(l)) || '';
     assert.match(rowOf('dotnet-web-backend'), /required/, 'a closure lock beats evidence');
@@ -430,12 +463,12 @@ test('CLI --evidence-gaps prints both directions and dedupes vs stack-missing', 
         const catalogPath = path.join(import.meta.dirname, '..', 'meta', 'evidence.json');
         const recsPath = path.join(import.meta.dirname, '..', 'meta', 'recommendations.json');
         const base = ['--evidence-gaps', '--found', foundFile, '--catalog', catalogPath, '--installed', invFile, '--graph', path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json')];
-        const out = execFileSync('node', [path.join(import.meta.dirname, 'stack-select.js'), ...base, '--recs', recsPath, '--stacks', 'aspnet'], { encoding: 'utf8' });
+        const out = execFileSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), ...base, '--recs', recsPath, '--stacks', 'aspnet'], { encoding: 'utf8' });
         assert.match(out, /^evidence-missing: skill dotnet-grpc - Grpc\.AspNetCore in src\/Api\.csproj, not installed$/m);
         assert.ok(!/evidence-missing: skill dotnet-data-access/.test(out), 'deduped - aspnet stack-missing already lists it');
         assert.ok(!/evidence-missing: skill dotnet-messaging/.test(out), 'installed - not missing');
         assert.match(out, /^no-evidence: skill dotnet-openapi - installed, no signal found \(advisory\)$/m);
-        const noDedupe = execFileSync('node', [path.join(import.meta.dirname, 'stack-select.js'), ...base], { encoding: 'utf8' });
+        const noDedupe = execFileSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), ...base], { encoding: 'utf8' });
         assert.match(noDedupe, /evidence-missing: skill dotnet-data-access/, 'without --recs the line stays');
     }
     finally
@@ -456,7 +489,7 @@ test('no-evidence lines name their closure holders', () => {
         fs.writeFileSync(foundFile, JSON.stringify({ found: { skills: {}, mcps: {}, plugins: {} } }));
         // dotnet-data-access is catalog-listed and hard-held by aspnet-verifier's frontmatter
         fs.writeFileSync(invFile, JSON.stringify({ rules: [], agents: ['aspnet-verifier'], skills: ['dotnet-data-access', 'dotnet-performance'], mcps: [], plugins: [], hooks: [] }));
-        const out = execFileSync('node', [path.join(import.meta.dirname, 'stack-select.js'), '--evidence-gaps', '--found', foundFile, '--catalog', path.join(import.meta.dirname, '..', 'meta', 'evidence.json'), '--installed', invFile, '--graph', path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json')], { encoding: 'utf8' });
+        const out = execFileSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), '--evidence-gaps', '--found', foundFile, '--catalog', path.join(import.meta.dirname, '..', 'meta', 'evidence.json'), '--installed', invFile, '--graph', path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json')], { encoding: 'utf8' });
         assert.match(out, /^no-evidence: skill dotnet-data-access - installed, no signal found \(advisory; held by agent aspnet-verifier\)$/m, 'a closure-held item names its holder');
         assert.match(out, /^no-evidence: skill dotnet-performance - installed, no signal found \(advisory\)$/m, 'an unheld item keeps the plain advisory');
     }
@@ -496,7 +529,7 @@ test('CLI: --dependents prints the consent-drop list', () => {
         const rawFile = path.join(dir, 'raw.json');
         fs.writeFileSync(graphFile, JSON.stringify(orphanGraph));
         fs.writeFileSync(rawFile, JSON.stringify(orphanInstalled));
-        const out = execFileSync('node', [path.join(import.meta.dirname, 'stack-select.js'), '--selection', rawFile, '--graph', graphFile, '--dependents', 'skill:s1'], { encoding: 'utf8' });
+        const out = execFileSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), '--selection', rawFile, '--graph', graphFile, '--dependents', 'skill:s1'], { encoding: 'utf8' });
         assert.match(out, /^dependent: rule r2 - requires skill s1$/m);
         assert.match(out, /^dependent: agent a1 - requires skill s1$/m);
         assert.ok(!/dependent: .* s2/.test(out), 's2 has no dependents and appears nowhere');
@@ -517,13 +550,13 @@ test('CLI: required lines carry the category, --dropped prints the orphan lines'
         fs.writeFileSync(graphFile, JSON.stringify(orphanGraph));
         fs.writeFileSync(rawFile, JSON.stringify({ ...orphanInstalled, rules: ['r2'] }));
         fs.writeFileSync(droppedFile, JSON.stringify({ rules: ['r1'] }));
-        const out = execFileSync('node', [path.join(import.meta.dirname, 'stack-select.js'), '--selection', rawFile, '--graph', graphFile, '--dropped', droppedFile], { encoding: 'utf8' });
+        const out = execFileSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), '--selection', rawFile, '--graph', graphFile, '--dropped', droppedFile], { encoding: 'utf8' });
         assert.match(out, /^orphan: agent a1 - required by rule r1 \(dropped\)/m, 'the orphan is named with its category and why');
         assert.ok(!/orphan: (skill s1|mcp m1)/.test(out), 'still-needed items are not offered as orphans');
 
         const reqRaw = path.join(dir, 'req.json');
         fs.writeFileSync(reqRaw, JSON.stringify({ rules: ['r1'] }));
-        const reqOut = execFileSync('node', [path.join(import.meta.dirname, 'stack-select.js'), '--selection', reqRaw, '--graph', graphFile], { encoding: 'utf8' });
+        const reqOut = execFileSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), '--selection', reqRaw, '--graph', graphFile], { encoding: 'utf8' });
         assert.match(reqOut, /^required: agent a1 - required by rule r1$/m, 'required lines are category-tagged');
         assert.match(reqOut, /^required: skill s1 - required by agent a1$/m);
         assert.match(reqOut, /^required: mcp m1 - required by skill s1$/m);
@@ -541,7 +574,7 @@ test('CLI closure -> emitted file -> installer --print-plan agrees', () => {
     fs.writeFileSync(rawFile, JSON.stringify({ agents: ['aspnet-solution-designer'] }));
     try
     {
-        execFileSync('node', [path.join(import.meta.dirname, 'stack-select.js'), '--selection', rawFile, '--emit', selFile], { encoding: 'utf8' });
+        execFileSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), '--selection', rawFile, '--emit', selFile], { encoding: 'utf8' });
         const emitted = fs.readFileSync(selFile, 'utf8');
         // aspnet-solution-designer's frontmatter pulls dotnet-web-backend - the emitted file must list it
         assert.ok(emitted.split('\n').includes('skill dotnet-web-backend'));
@@ -550,7 +583,7 @@ test('CLI closure -> emitted file -> installer --print-plan agrees', () => {
         const root = path.join(import.meta.dirname, '..');
         // 2.1.6 K4: run from the throwaway dir, never the suite's own cwd - a git worktree of an installed checkout
         // (every .claude/worktrees/<x> this repo uses) is refused by the installer before any plan is printed.
-        const plan = execFileSync('node', [seed, 'install', '--scope', 'project', '--selection', selFile, '--source', root, '--print-plan'], { encoding: 'utf8', cwd: dir });
+        const plan = execFileSync(process.execPath, [seed, 'install', '--scope', 'project', '--selection', selFile, '--source', root, '--print-plan'], { encoding: 'utf8', cwd: dir });
         const planSkills = ((plan.match(/^plan skills:(.*)$/m) || [, ''])[1] as string).trim().split(/\s+/);
         assert.ok(planSkills.includes('dotnet-web-backend'), 'installer plan reflects the closed selection');
     }
@@ -649,7 +682,7 @@ test('CLI --missing prints per-category missing lines from an installed inventor
         const invFile = path.join(dir, 'installed.json');
         fs.writeFileSync(invFile, JSON.stringify({ rules: [], agents: ['aspnet-implementer'], skills: ['csharp'], mcps: [], plugins: [], hooks: [] }));
         const recsPath = path.join(import.meta.dirname, '..', 'meta', 'recommendations.json');
-        const out = execFileSync('node', [path.join(import.meta.dirname, 'stack-select.js'), '--missing', '--installed', invFile, '--recs', recsPath, '--graph', path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json'), '--stacks', 'aspnet'], { encoding: 'utf8' });
+        const out = execFileSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), '--missing', '--installed', invFile, '--recs', recsPath, '--graph', path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json'), '--stacks', 'aspnet'], { encoding: 'utf8' });
         assert.match(out, /^missing: plugin csharp-lsp - needed by aspnet, not installed$/m);
         assert.ok(!/missing: agent aspnet-implementer/.test(out), 'an installed agent is not missing');
     }
@@ -671,7 +704,7 @@ test('CLI: plugins written as {name,scope} - the shape validate step 1 mandates 
         fs.writeFileSync(invFile, JSON.stringify({ rules: [], agents: [], skills: [], mcps: [], plugins: [{ name: 'csharp-lsp', scope: 'project' }, { name: 'typescript-lsp', scope: 'project' }], hooks: [] }));
         const recsPath = path.join(import.meta.dirname, '..', 'meta', 'recommendations.json');
         const graphPath = path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json');
-        const run = (mode: string) => execFileSync('node', [path.join(import.meta.dirname, 'stack-select.js'), mode, '--installed', invFile, '--recs', recsPath, '--graph', graphPath, '--stacks', 'aspnet'], { encoding: 'utf8' });
+        const run = (mode: string) => execFileSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), mode, '--installed', invFile, '--recs', recsPath, '--graph', graphPath, '--stacks', 'aspnet'], { encoding: 'utf8' });
         assert.ok(!/missing: plugin csharp-lsp/.test(run('--missing')), 'a scoped installed plugin is not missing');
         assert.match(run('--redundant'), /plugin typescript-lsp/, 'a scoped installed plugin is seen by the redundant pass');
         // A DISABLED plugin is a third state (validate.md step 1): never proposed as an install.
@@ -702,7 +735,7 @@ test('CLI: a --selection built from that inventory keeps its {name,scope} plugin
         fs.writeFileSync(sel, JSON.stringify({ rules: [], agents: [], skills: [], mcps: [{ name: 'own-server' }, 'alfred-documentation'], hooks: [],
             plugins: [{ name: 'typescript-lsp', scope: 'project' }, { name: 'csharp-lsp', scope: 'user' }] }));
         fs.writeFileSync(dropped, JSON.stringify({}));
-        const out = execFileSync('node', [path.join(import.meta.dirname, 'stack-select.js'), '--selection', sel, '--emit', emit, '--dropped', dropped,
+        const out = execFileSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), '--selection', sel, '--emit', emit, '--dropped', dropped,
             '--graph', path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json')], { encoding: 'utf8' });
         assert.ok(!/\[object Object\]/.test(out), `no object reads as a name:\n${out}`);
         const txt = fs.readFileSync(emit, 'utf8');
@@ -729,12 +762,12 @@ test('CLI --redundant --found: a plugin the scan matched is never redundant, so 
         fs.writeFileSync(foundFile, JSON.stringify({ found: { skills: {}, mcps: {}, plugins: { 'csharp-lsp': 'src/Lib/Lib.csproj present' } } }));
         const recsPath = path.join(import.meta.dirname, '..', 'meta', 'recommendations.json');
         const base = [path.join(import.meta.dirname, 'stack-select.js'), '--redundant', '--installed', invFile, '--recs', recsPath, '--graph', path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json'), '--stacks', 'data'];
-        const withFound = execFileSync('node', [...base, '--found', foundFile], { encoding: 'utf8' });
+        const withFound = execFileSync(process.execPath, [...base, '--found', foundFile], { encoding: 'utf8' });
         assert.ok(!/redundant: plugin csharp-lsp/.test(withFound), `evidence proves use, like a detected owner:\n${withFound}`);
         assert.match(withFound, /^redundant: plugin typescript-lsp - owned by /m, 'no signal and no owner detected: still redundant');
-        const without = execFileSync('node', base, { encoding: 'utf8' });
+        const without = execFileSync(process.execPath, base, { encoding: 'utf8' });
         assert.match(without, /^redundant: plugin csharp-lsp - owned by /m, 'no --found: the owner rule alone, as before');
-        const unreadable = execFileSync('node', [...base, '--found', path.join(dir, 'absent.json')], { encoding: 'utf8' });
+        const unreadable = execFileSync(process.execPath, [...base, '--found', path.join(dir, 'absent.json')], { encoding: 'utf8' });
         assert.match(unreadable, /^redundant: plugin csharp-lsp - owned by /m, 'an unreadable --found is no evidence, never an error');
     }
     finally
@@ -750,7 +783,7 @@ test('CLI --redundant prints per-category redundant lines from an installed inve
         const invFile = path.join(dir, 'installed.json');
         fs.writeFileSync(invFile, JSON.stringify({ rules: ['wpf-conventions'], agents: ['wpf-implementer'], skills: ['dotnet-wpf', 'csharp'], mcps: [], plugins: [], hooks: [] }));
         const recsPath = path.join(import.meta.dirname, '..', 'meta', 'recommendations.json');
-        const out = execFileSync('node', [path.join(import.meta.dirname, 'stack-select.js'), '--redundant', '--installed', invFile, '--recs', recsPath, '--graph', path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json'), '--stacks', 'aspnet'], { encoding: 'utf8' });
+        const out = execFileSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), '--redundant', '--installed', invFile, '--recs', recsPath, '--graph', path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json'), '--stacks', 'aspnet'], { encoding: 'utf8' });
         assert.match(out, /^redundant: rule wpf-conventions - owned by wpf, not detected$/m);
         assert.match(out, /^redundant: skill dotnet-wpf - owned by wpf, not detected$/m);
         assert.ok(!/redundant: skill csharp\b/.test(out), 'csharp is aspnet-owned and aspnet is detected - not redundant');
@@ -762,14 +795,13 @@ test('CLI --redundant prints per-category redundant lines from an installed inve
 });
 
 test('onPath resolves a real binary without a shell and rejects a nonexistent one', () => {
-    const { onPath } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
+    const { onPath } = stackSelect;
     assert.strictEqual(onPath('node'), true, 'node runs this test suite, so it must be on PATH');
     assert.strictEqual(onPath('no-such-binary-alfred-code-test'), false);
 });
 
-test('detectEnvironment probes bins via the PATH walk (no /bin/bash dependency)', () => {
-    const { detectEnvironment } = require('./stack-select-command.mts') as { detectEnvironment: () => { bins: Record<string, boolean> } };
-    const { bins } = detectEnvironment();
+test('detectEnvironment probes bins via the PATH walk (no /bin/bash dependency)', async () => {
+    const { bins } = await stackSelect.detectEnvironment();
     assert.strictEqual(bins.node, true, 'all-false bins is the old /bin/bash-on-Windows failure signature');
     assert.strictEqual(bins.git, true);
 });
@@ -797,7 +829,7 @@ test('every layer table renders its full catalog with a matching total footer, i
         {
             for (const [shapeName, shapeArgs] of Object.entries(shapes))
             {
-                const out = execFileSync('node', [script, '--selection', rawFile, '--graph', graphPath, '--table', layer, ...shapeArgs], { encoding: 'utf8' });
+                const out = execFileSync(process.execPath, [script, '--selection', rawFile, '--graph', graphPath, '--table', layer, ...shapeArgs], { encoding: 'utf8' });
                 const footer = out.match(new RegExp(`^total: (\\d+) ${layer}`, 'm'));
                 assert.ok(footer, `${shapeName} ${layer}: total footer present`);
                 const n = Number(footer[1]);
@@ -823,7 +855,7 @@ test('a table still renders when --found and --dropped name missing files (advis
         const invFile = path.join(dir, 'inv.json');
         fs.writeFileSync(rawFile, '{}');
         fs.writeFileSync(invFile, JSON.stringify({ skills: [], agents: [], rules: [], mcps: [], plugins: [], hooks: [] }));
-        const r = spawnSync('node', [
+        const r = spawnSync(process.execPath, [
             path.join(import.meta.dirname, 'stack-select.js'), '--selection', rawFile,
             '--graph', path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json'),
             '--table', 'skills', '--installed', invFile,
@@ -850,11 +882,11 @@ test('CLI: an unknown --stacks name is named on stderr and the table still rende
     try
     {
         const args = [path.join(import.meta.dirname, 'stack-select.js'), '--selection', rawFile, '--graph', path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json'), '--table', 'rules', '--recs', path.join(import.meta.dirname, '..', 'meta', 'recommendations.json')];
-        const bad = spawnSync('node', [...args, '--stacks', 'angular'], { encoding: 'utf8' });
+        const bad = spawnSync(process.execPath, [...args, '--stacks', 'angular'], { encoding: 'utf8' });
         assert.strictEqual(bad.status, 0, bad.stderr);
         assert.match(bad.stderr, /unknown-stack 'angular'/, 'the unknown key is named');
         assert.match(bad.stdout, /^total: \d+ rules/m, 'the table still renders with its footer');
-        const good = spawnSync('node', [...args, '--stacks', 'web-angular'], { encoding: 'utf8' });
+        const good = spawnSync(process.execPath, [...args, '--stacks', 'web-angular'], { encoding: 'utf8' });
         assert.ok(!/unknown-stack/.test(good.stderr), 'a real key is silent');
         assert.match(good.stdout, /\| angular-conventions\s+\| stack:web-angular/, 'the real key seeds its rows');
     }
@@ -865,7 +897,7 @@ test('CLI: an unknown --stacks name is named on stderr and the table still rende
 // catalog.dependencyPlugins) is never something to pick or drop. Which plugin that is changes with the
 // release (R72 took superpowers out), so the graph here names one itself: this pins the row status.
 test('a plugin the core carries beside it gets its own row status, in both table modes', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deprow-'));
+    const dir = tempDir('deprow-');
     const sel = path.join(dir, 'raw.json');
     const inv = path.join(dir, 'inv.json');
     const graphPath = path.join(dir, 'graph.json');
@@ -876,43 +908,40 @@ test('a plugin the core carries beside it gets its own row status, in both table
     const script = path.join(import.meta.dirname, 'stack-select.js');
     const rowOf = (out: string) => out.split('\n').find((l) => l.split('|')[1] && (l.split('|')[1] as string).trim() === companion) as string;
 
-    const row = rowOf(execFileSync('node', [script, '--selection', sel, '--graph', graphPath, '--table', 'plugins'], { encoding: 'utf8' }));
+    const row = rowOf(execFileSync(process.execPath, [script, '--selection', sel, '--graph', graphPath, '--table', 'plugins'], { encoding: 'utf8' }));
     assert.ok(/\bdependency\b/.test(row), `the row must say dependency, got: ${row}`);
     assert.ok(/cannot be dropped/.test(row), `the row must say it cannot be dropped, got: ${row}`);
     assert.ok(!/required by/.test(row), 'it must not read like a pick the closure happens to force');
 
-    const irow = rowOf(execFileSync('node', [script, '--selection', sel, '--graph', graphPath, '--table', 'plugins', '--installed', inv], { encoding: 'utf8' }));
+    const irow = rowOf(execFileSync(process.execPath, [script, '--selection', sel, '--graph', graphPath, '--table', 'plugins', '--installed', inv], { encoding: 'utf8' }));
     assert.ok(/\byes\b/.test(irow), `installed mode keeps its own state column, got: ${irow}`);
     assert.ok(/installed beside alfred-code@envoydev on every run/.test(irow), `installed mode still says where it came from, got: ${irow}`);
     assert.ok(!/carried by/.test(row + irow), 'the core carries no plugin - the installer adds it beside the core');
-    fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // 2.2.0 (the user's ruling of 2026-10-06, superseding R27): claude-hud is an optional pick the walk marks
 // `recommended` - the one always-baseline plugin seed - and nothing is a `dependency` row; the LSP pair is
 // suggested on evidence, and superpowers (R109) is no pick at all.
 test('claude-hud is a recommended pick, no plugin is a dependency row, and the LSP pair is optional', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'deprow-hud-'));
+    const dir = tempDir('deprow-hud-');
     const sel = path.join(dir, 'raw.json');
     fs.writeFileSync(sel, JSON.stringify({ skills: [], rules: [], agents: [], mcps: [], plugins: [], hooks: [] }));
     const recsPath = path.join(import.meta.dirname, '..', 'meta', 'recommendations.json');
-    const out = execFileSync('node', [path.join(import.meta.dirname, 'stack-select.js'), '--selection', sel, '--table', 'plugins', '--recs', recsPath,
+    const out = execFileSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), '--selection', sel, '--table', 'plugins', '--recs', recsPath,
         '--graph', path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json')], { encoding: 'utf8' });
-    fs.rmSync(dir, { recursive: true, force: true });
     const rowOf = (name: string) => out.split('\n').find((l) => l.split('|')[1] && (l.split('|')[1] as string).trim() === name) || '';
     assert.match(rowOf('claude-hud'), /\|\s*recommended\s*\|/, `claude-hud row: ${rowOf('claude-hud')}`);
     assert.doesNotMatch(out, /\|\s*dependency\s*\|/, 'no plugin is a dependency row');
     for (const name of ['csharp-lsp', 'typescript-lsp'])
         assert.match(rowOf(name), /\|\s*-\s*\|/, `${name} is optional - no evidence, no stack, not selected: ${rowOf(name)}`);
-    const recs: Recommendations = JSON.parse(readFileSync(new URL('../meta/recommendations.json', import.meta.url), 'utf8'));
-    assert.deepStrictEqual(recs.always.plugins || [], ['claude-hud'], 'claude-hud is the one always-baseline plugin seed');
+    assert.deepStrictEqual(recommendations.always.plugins || [], ['claude-hud'], 'claude-hud is the one always-baseline plugin seed');
 });
 
 // R109: superpowers left every selection surface in 2.0.0 - no seed, no suggestion, no closure, no
 // catalog row. It is no retirement either: an installed copy is the user's own and never touched, and
 // a selection that still names it drops it with the one 'unknown' line every stale item gets.
 test('superpowers is in no selection surface: no seed, no suggestion, no closure, no catalog row', () => {
-    const recs: Recommendations = JSON.parse(readFileSync(new URL('../meta/recommendations.json', import.meta.url), 'utf8'));
+    const recs = recommendations;
     assert.ok(!((recs.general || {}).plugins || []).includes('superpowers'), 'not suggested');
     assert.ok(!(recs.always.plugins || []).includes('superpowers'), 'never an always seed');
     for (const [st, sel] of Object.entries(recs.stacks)) assert.ok(!(sel.plugins || []).includes('superpowers'), `never a ${st} seed`);
@@ -921,10 +950,10 @@ test('superpowers is in no selection surface: no seed, no suggestion, no closure
     assert.ok(!(graph.catalog.dependencyPlugins || []).includes('superpowers'), 'not a companion the installer adds on every run');
     assert.ok(!graph.catalog.plugins.includes('superpowers'), 'not in the catalog');
 
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sp-row-'));
+    const dir = tempDir('sp-row-');
     const sel = path.join(dir, 'raw.json');
     fs.writeFileSync(sel, JSON.stringify({ ...recs.always, plugins: ['superpowers', 'csharp-lsp'] }));
-    const r = spawnSync('node', [path.join(import.meta.dirname, 'stack-select.js'), '--selection', sel, '--table', 'plugins',
+    const r = spawnSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), '--selection', sel, '--table', 'plugins',
         '--recs', path.join(import.meta.dirname, '..', 'meta', 'recommendations.json'), '--graph', path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json')], { encoding: 'utf8' });
     fs.rmSync(dir, { recursive: true, force: true });
     assert.strictEqual(r.status, 0, r.stderr);
@@ -941,7 +970,7 @@ test('validate proposes neither removing nor adding superpowers, whatever stacks
     try
     {
         const inv = path.join(dir, 'installed.json');
-        const run = (mode: string, stacks: string | null) => execFileSync('node', [path.join(import.meta.dirname, 'stack-select.js'), mode, '--installed', inv,
+        const run = (mode: string, stacks: string | null) => execFileSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), mode, '--installed', inv,
             '--recs', path.join(import.meta.dirname, '..', 'meta', 'recommendations.json'), '--graph', path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json'),
             ...(stacks ? ['--stacks', stacks] : [])], { encoding: 'utf8' });
         fs.writeFileSync(inv, JSON.stringify({ rules: [], agents: [], skills: [], mcps: [], hooks: [], plugins: [{ name: 'superpowers', scope: 'user' }] }));
@@ -955,7 +984,7 @@ test('validate proposes neither removing nor adding superpowers, whatever stacks
 });
 
 test('the recommended hook set is the whole catalog - a walk that takes it switches nothing off', () => {
-    const recs: Recommendations = JSON.parse(readFileSync(new URL('../meta/recommendations.json', import.meta.url), 'utf8'));
+    const recs = recommendations;
     const missing = (graph.catalog.hooks || []).filter(h => !(recs.always.hooks || []).includes(h));
     assert.deepEqual(missing, [],
         'a catalog hook the recommendation leaves out lands in ALFRED_CODE_HOOKS_OFF on every default setup');
@@ -1044,7 +1073,7 @@ test('typescript-lsp needs typescript-language-server, and init installs it with
     assert.ok(!evaluatePrereqs({ skills: [], mcps: [], plugins: [] }, { bins, envs: {} }, {}).blockers.length, 'not asked without the plugin');
 });
 
-// Task 18a: /alfred-code:init installs uv and csharp-ls in the session after setup, so setup's
+// Task 18a: /alfred-code:init installs csharp-ls and typescript-language-server in the session after setup, so setup's
 // prerequisite check must not refuse the install over them - it names them as init's instead.
 // Every other caller (configure, validate) keeps them as blockers.
 test('--defer-init moves what init installs out of the blockers, and names it', () => {
@@ -1081,7 +1110,7 @@ test('--defer-init moves what init installs out of the blockers, and names it', 
 // graph's `mcps` block): the desktop servers bring desktop-automation, so the skill arrives wherever
 // either server does - a walk's seed, an --add - and a configure drop cascades both ways.
 test('a server pulls the skill it brings; dropping the server orphans it, and the skill names the server as its dependent', () => {
-    const { findDependents, findOrphans } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
+    const { findDependents, findOrphans } = stackSelect;
     const g = {
         skills: { 'desktop-automation': { mcps: [], plugins: [] }, csharp: { mcps: [], plugins: [] } },
         agents: {}, rules: {},
@@ -1126,7 +1155,7 @@ test('no prereq for an unknown forge', () => {
 
 // Workspace layering (plan Task 15): a child's walk reads its parent's set through --inherited, the parent's read-back.
 test("stack-select --table marks a row the parent holds 'from root' in fresh mode", () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inherited-'));
+    const dir = tempDir('inherited-');
     const sel = path.join(dir, 'raw.json');
     const inh = path.join(dir, 'parent.json');
     const inv = path.join(dir, 'inv.json');
@@ -1136,19 +1165,18 @@ test("stack-select --table marks a row the parent holds 'from root' in fresh mod
     const script = path.join(import.meta.dirname, 'stack-select.js');
     const graphPath = path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json');
     const statusOf = (out: string, name: string) => { const l = out.split('\n').find((x: string) => x.split('|')[1] && (x.split('|')[1] as string).trim() === name); return l && (l.split('|')[2] as string).trim(); };
-    const table = (...extra: string[]) => execFileSync('node', [script, '--selection', sel, '--graph', graphPath, '--table', 'skills', ...extra], { encoding: 'utf8' });
+    const table = (...extra: string[]) => execFileSync(process.execPath, [script, '--selection', sel, '--graph', graphPath, '--table', 'skills', ...extra], { encoding: 'utf8' });
     const fresh = table('--inherited', inh);
     assert.strictEqual(statusOf(fresh, 'sqlite'), 'from root', fresh);
     assert.strictEqual(statusOf(table(), 'sqlite'), '-', 'no parent, no mark');
     const installed = table('--inherited', inh, '--installed', inv);
     assert.deepStrictEqual(['sqlite', 'javascript', 'npm'].map((n) => statusOf(installed, n)), ['from root', 'ignored', 'yes'], installed);
-    fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // R066 (burn-down 2026-11-04): a parent read-back that exited 0 while reporting failures, unreadable files or a blind
 // plugin listing still marked rows `from root` the install then never inherits (its readPlan refuses such a plan).
 test('R066: an inherited plan reporting failures prints one !! line and is treated as none', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'inherited-bad-'));
+    const dir = tempDir('inherited-bad-');
     const sel = path.join(dir, 'raw.json');
     fs.writeFileSync(sel, JSON.stringify({ skills: [], rules: [], agents: [], mcps: [], plugins: [], hooks: [] }));
     const script = path.join(import.meta.dirname, 'stack-select.js');
@@ -1163,7 +1191,7 @@ test('R066: an inherited plan reporting failures prints one !! line and is treat
     {
         const inh = path.join(dir, 'parent.json');
         fs.writeFileSync(inh, JSON.stringify({ ...set, ...extra }));
-        const r = spawnSync('node', [script, '--selection', sel, '--graph', graphPath, '--table', 'skills', '--inherited', inh], { encoding: 'utf8' });
+        const r = spawnSync(process.execPath, [script, '--selection', sel, '--graph', graphPath, '--table', 'skills', '--inherited', inh], { encoding: 'utf8' });
         assert.strictEqual(r.status, 0, r.stderr);
         assert.doesNotMatch(r.stdout, /from root/, `${JSON.stringify(extra)}: no row is marked from root`);
         assert.doesNotMatch(r.stdout, /!! inherited/, 'the table stays paste-clean');
@@ -1171,18 +1199,17 @@ test('R066: an inherited plan reporting failures prints one !! line and is treat
         assert.strictEqual(lines.length, 1, r.stderr);
         assert.match(lines[0] as string, why);
         assert.match(lines[0] as string, /no row is marked from root/);
-        const check = spawnSync('node', [script, '--inherited-check', inh], { encoding: 'utf8' });
+        const check = spawnSync(process.execPath, [script, '--inherited-check', inh], { encoding: 'utf8' });
         assert.strictEqual(check.status, 1, `${JSON.stringify(extra)}: the read-time check fails`);
         assert.match(check.stdout, /^!! inherited: /m);
     }
     fs.writeFileSync(path.join(dir, 'ok.json'), JSON.stringify({ ...set, failures: 0 }));
-    const ok = spawnSync('node', [script, '--inherited-check', path.join(dir, 'ok.json')], { encoding: 'utf8' });
+    const ok = spawnSync(process.execPath, [script, '--inherited-check', path.join(dir, 'ok.json')], { encoding: 'utf8' });
     assert.strictEqual(ok.status, 0, ok.stdout + ok.stderr);
     assert.strictEqual(ok.stdout, 'inherited: ok\n');
-    const gone = spawnSync('node', [script, '--inherited-check', path.join(dir, 'none.json')], { encoding: 'utf8' });
+    const gone = spawnSync(process.execPath, [script, '--inherited-check', path.join(dir, 'none.json')], { encoding: 'utf8' });
     assert.strictEqual(gone.status, 1);
     assert.match(gone.stdout, /^!! inherited: no plan was written/m);
-    fs.rmSync(dir, { recursive: true, force: true });
 });
 
 // F5, F11, F21 (the 2026-10-28 workspace run): the walk counted the table by hand and got it wrong, and an always-on rule
@@ -1200,7 +1227,7 @@ test('a FRESH table reads what the always-on baseline requires as required, and 
         assert.strictEqual(row?.status, 'required', `${name}: ${JSON.stringify(row)}`);
         assert.match(row?.why as string, /rule markdown-docs/);
     }
-    const { dealSides } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
+    const { dealSides } = stackSelect;
     const sides = dealSides(rows, 'fresh');
     assert.ok(!JSON.stringify(sides).includes('"docs-as-code"'), JSON.stringify(sides).slice(0, 300));
 });
@@ -1254,8 +1281,10 @@ test('F21: the counts line equals the rows, in both modes', () =>
     const reasons = computeClosure(graph, raw).reasons;
     const required = Object.keys(graph.skills).find((s) => reasons[s] && !ALWAYS.skills.includes(s));
     const noted = Object.keys(graph.skills).find((s) => !reasons[s] && !ALWAYS.skills.includes(s));
-    const evidence = { skills: { [noted as string]: 'x in src/a.csproj' } };
-    for (const installed of [null, { skills: [required, noted, ALWAYS.skills[0]] }])
+    const always = ALWAYS.skills[0];
+    assert.ok(required !== undefined && noted !== undefined && always !== undefined, 'the graph holds a required, a free and an always-on skill');
+    const evidence = { skills: { [noted]: 'x in src/a.csproj' } };
+    for (const installed of [null, { skills: [required, noted, always] }])
     {
         const opts = { raw, recs: recommendations, always: ALWAYS, installed, evidence };
         const t = emitTable(graph, 'skills', opts);
@@ -1404,8 +1433,7 @@ test('F22: --deal fresh rules prints only deal lines; a bad mode or layer exits 
 // Workspace stage 4c, Task 4: the two locked hooks ride every selection that names hooks, and the hooks table says locked.
 test('stack-select: withAlways joins the locked hooks, so an emitted selection carries both', () =>
 {
-    const { withAlways, emitSelectionFile } = require('./stack-select-command.mts') as typeof import('./stack-select-command.mts');
-    const { LOCKED_HOOKS } = require('./install/selection.mts') as typeof import('./install/selection.mts');
+    const { withAlways, emitSelectionFile } = stackSelect;
     const joined = withAlways({ rules: [], skills: [], hooks: ['guard-ungated-commit'] }, {});
     assert.ok(joined.hooks);
     assert.deepStrictEqual(joined.hooks.sort(), [...LOCKED_HOOKS, 'guard-ungated-commit'].sort());
@@ -1416,13 +1444,12 @@ test('stack-select: withAlways joins the locked hooks, so an emitted selection c
 
 test('stack-select: the hooks layer shows both hooks locked', () =>
 {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lockhook-'));
+    const dir = tempDir('lockhook-');
     const sel = path.join(dir, 'raw.json');
     fs.writeFileSync(sel, JSON.stringify({ skills: [], rules: [], agents: [], mcps: [], plugins: [], hooks: ['guard-ungated-commit'] }));
     const layer = ['--table', 'hooks'];
-    const out = execFileSync('node', [path.join(import.meta.dirname, 'stack-select.js'), '--selection', sel, ...layer], { encoding: 'utf8' });
+    const out = execFileSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), '--selection', sel, ...layer], { encoding: 'utf8' });
     const rowOf = (n: string) => out.split('\n').find((l) => l.split('|')[1] && (l.split('|')[1] as string).trim() === n) || '';
-    for (const h of (require('./install/selection.mts') as typeof import('./install/selection.mts')).LOCKED_HOOKS) assert.match(rowOf(h), /\blocked\b/, h);
+    for (const h of LOCKED_HOOKS) assert.match(rowOf(h), /\blocked\b/, h);
     assert.doesNotMatch(rowOf('guard-ungated-commit'), /\blocked\b/);
-    fs.rmSync(dir, { recursive: true, force: true });
 });

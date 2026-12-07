@@ -6,32 +6,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import * as lintSkills from './lint-skills.mts';
+import { assertMoved, read, ROOT, section, skill, SKILLS, squash } from './skill-text.mts';
 
 const { lintAskTemplates, lintSharedRules } = lintSkills;
 
-const ROOT = path.join(import.meta.dirname, '..');
-const SKILLS = path.join(ROOT, 'stack', 'skills');
 const AGENTS = path.join(ROOT, 'stack', 'agents');
 interface SharedRule
 {
     owner: { file: string };
     sites: { file: string }[];
-}
-const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const skill = (name: string, file = 'SKILL.md'): string => read(`stack/skills/${name}/${file}`);
-const squash = (s: string): string => s.replace(/\s+/g, ' ');
-
-// The text of one heading's section, up to the next heading of the same or higher level.
-function section(text: string, heading: string): string
-{
-    const lines = text.split('\n');
-    const start = lines.findIndex((l) => /^#+ /.test(l) && l.replace(/^#+\s*/, '') === heading);
-    assert.ok(start >= 0, `section '${heading}' not found`);
-    const levelOf = (l: string | undefined): number => /^#+/.exec(l ?? '')?.[0].length ?? 0;
-    const level = levelOf(lines[start]);
-    let end = lines.findIndex((l, i) => i > start && /^#+ /.test(l) && levelOf(l) <= level);
-    if (end < 0) end = lines.length;
-    return lines.slice(start, end).join('\n');
 }
 
 const askCount = (text: string): number => [...text.matchAll(/^[ \t]*```ask[ \t]*$/gm)].length;
@@ -65,13 +48,7 @@ test('M106: the three preloaded hubs keep their rules and move situational detai
         const len = skill(name).length;
         assert.ok(len <= cap, `${name}/SKILL.md is ${len} chars, over its ${cap} cap - move situational detail to a cited reference, never raise the cap`);
     }
-    for (const [name, ref, phrase] of MOVED)
-    {
-        const body = skill(name);
-        assert.ok(skill(name, ref).includes(phrase), `${name}/${ref} lacks '${phrase}'`);
-        assert.ok(!body.includes(phrase), `${name}/SKILL.md still carries '${phrase}' - one home`);
-        assert.ok(body.includes(`\`${ref}\``), `${name}/SKILL.md never cites ${ref}`);
-    }
+    for (const [name, ref, phrase] of MOVED) assertMoved(name, ref, phrase);
     // review-215-stack: a verifier preloads these hubs too, so each moved-section pointer names the review
     const pointers: [string, string][] = [['angular-conventions', 'references/http-routing-forms.md'], ['angular-conventions', 'references/performance-budgets.md'], ['database-conventions', 'references/stores-procedures-views.md']];
     for (const [name, ref] of pointers)

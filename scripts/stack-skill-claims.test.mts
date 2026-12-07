@@ -5,17 +5,13 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import { read, ROOT, section, SKILLS, squash } from './skill-text.mts';
 
 interface SharedRule
 {
     owner?: { file: string };
     sites?: { file: string }[];
 }
-
-const ROOT = path.join(import.meta.dirname, '..');
-const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const squash = (s: string): string => s.replace(/\s+/g, ' ');
-const SKILLS = path.join(ROOT, 'stack', 'skills');
 
 function skillFiles(filter: (name: string) => boolean): string[]
 {
@@ -31,18 +27,6 @@ function skillFiles(filter: (name: string) => boolean): string[]
     };
     walk(SKILLS);
     return out;
-}
-
-// The text of one `## Heading` section, up to the next heading of the same or higher level.
-function section(text: string, heading: string): string
-{
-    const lines = text.split('\n');
-    const start = lines.findIndex((l) => l.replace(/^#+\s*/, '') === heading && /^#+ /.test(l));
-    assert.ok(start >= 0, `section '${heading}' not found`);
-    const level = /^#+/.exec(lines[start] ?? '')?.[0].length ?? 0;
-    let end = lines.findIndex((l, i) => i > start && /^#+ /.test(l) && (/^#+/.exec(l)?.[0].length ?? 0) <= level);
-    if (end < 0) end = lines.length;
-    return lines.slice(start, end).join('\n');
 }
 
 const shared = (): Record<string, SharedRule> => JSON.parse(read('meta/shared-rules.json')).rules;
