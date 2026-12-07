@@ -26,21 +26,21 @@ interface Entry { kind: string; id: string; name: string; file: string; body: En
 type LiveEntry = Entry & { body: EntryBody };
 interface Count { running: number; types: string[]; counted: Set<string>; live: LiveEntry[] }
 
-export const CAP_DEFAULT = 5;
-export const CAP_MAX = 50;
-export const PENDING_MS = 60 * 1000;
+const CAP_DEFAULT = 5;
+const CAP_MAX = 50;
+const PENDING_MS = 60 * 1000;
 // The outer bound of a pending file the dispatch guard ASKED about: a user may take minutes to answer the prompt, and the file
 // holds the slot until the call's result lands in the transcript (which releases it sooner) or this bound passes.
 export const ASKED_MS = 10 * 60 * 1000;
 // Just over the Bash tool's 10-minute cap; measured 2026-10-27 over 2,289 subagent transcripts: 26 working gaps past it.
-export const ACTIVE_MS = 12 * 60 * 1000;
-export const STOPPED_KEEP_MS = 2 * 60 * 1000;
+const ACTIVE_MS = 12 * 60 * 1000;
+const STOPPED_KEEP_MS = 2 * 60 * 1000;
 // A hand-back's own PostToolUse rows land up to 3.65 s after it (final review M1, 183 subagent transcripts): later is a hold.
 const SENT_BACK_MS = 5000;
 const LOCK_RETRY_MS = 20;
-export const LOCK_WAIT_MS = 1500;
-export const LOCK_STALE_MS = 5000;
-export const TYPES_SHOWN = 8;
+const LOCK_WAIT_MS = 1500;
+const LOCK_STALE_MS = 5000;
+const TYPES_SHOWN = 8;
 // The harness's own agent id: every one of 4,583 local subagent transcripts (2026-10-27) is named agent-a<16 hex>. A
 // SendMessage `to` of that shape naming no counted agent is a resume even when its stopped file is gone; another shape
 // (a name, a teammate) is out of model, so a changed id format falls back to the registry alone.
@@ -93,7 +93,7 @@ export function readEntry(file: string): EntryBody | null
     }
     catch { return null; }
 }
-export function writeEntry(file: string, body: object): void
+function writeEntry(file: string, body: object): void
 {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     const tmp = `${file}.tmp-${process.pid}-${Math.random().toString(36).slice(2, 8)}`;
@@ -105,7 +105,7 @@ const sleep = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(
 const mtimeOf = (file: string | undefined) => { try { return file ? fs.statSync(file).mtimeMs : 0; } catch { return 0; } };
 
 // Every entry of this session: { kind: 'P' | 'R', id, name, file, body } - a temp file never matches.
-export function entries(reg: Registry): Entry[]
+function entries(reg: Registry): Entry[]
 {
     const re = new RegExp(`^AGENT-CAP-${reg.sid}-([PR])-([A-Za-z0-9_-]+)$`);
     const out: Entry[] = [];

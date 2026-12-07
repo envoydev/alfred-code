@@ -5,12 +5,12 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { execFileSync, execFileSync as run, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as wfLib from '../stack/hooks/workspace-file.mts';
 import * as layoutLib from '../stack/hooks/layout.mts';
+import { rulesFor } from '../stack/hooks/rules-session-command.mts';
 import * as wsModule from './install/workspace.mts';
 import * as stampLib from './install/stamp-command.mts';
 import * as library from './install/library.mts';
@@ -19,7 +19,6 @@ import { compareVersions } from './install/source.mts';
 import { samePath } from './test-paths.mts';
 import { putWorkspace, readWorkspaceRecord, readWorkspaceValues, type WorkspaceRecord } from './workspace-fixture.mts';
 
-const require = createRequire(import.meta.url);
 type Env = Record<string, string | undefined>;
 type Log = (line: string) => void;
 type Exec = (cmd: string, args: string[], opts: { cwd: string }) => string;
@@ -41,7 +40,6 @@ interface Opts
 interface Result { ok: boolean; why?: string; changed?: boolean; wrote?: boolean; lines: string[]; view: View; [key: string]: unknown }
 type Rec = import('../stack/hooks/workspace-file.mts').WorkspaceRecord;
 type AtFn = (rel?: string) => string;
-interface RulesSession { rulesFor(root: string, env: Env, opts: { host: string }): { always: { name: string }[] } }
 interface TreeSpec { stamp?: boolean | string; git?: boolean; record?: Partial<WorkspaceRecord>; legacy?: boolean; vars?: string }
 interface Ask { case: string; rel: string; options: string[]; answers: string[]; why: string }
 interface Role { kind: string; [key: string]: unknown }
@@ -426,7 +424,7 @@ test('rescan depth 4, 5 and 6', () =>
     fs.mkdirSync(path.join(at('ws/d4'), '.claude'), { recursive: true });
     fs.writeFileSync(path.join(at('ws/d4'), '.claude', 'alfred-code.stamp'), STAMP);
     if (process.platform !== 'win32') fs.symlinkSync(at('ws/a'), path.join(at('ws'), 'link'));
-    assert.deepStrictEqual(ws.rescan(at('ws')), ['a/b/c/d4', 'd4', 'e/f/g/h/d5']);
+    assert.deepStrictEqual(ws.rescan(at('ws'), { env: env0 }), ['a/b/c/d4', 'd4', 'e/f/g/h/d5']);
 });
 
 test('the /tmp spelling and the real spelling are one member', { skip: process.platform === 'win32' && 'links need privileges on Windows' }, () =>
@@ -699,7 +697,7 @@ test('release: the rule loader sends a released child the names it sent before (
     const at = tree({ ws: { stamp: true, record: { children: ['api'] } }, 'ws/api': { stamp: true, git: true, record: { parent: '..' } } });
     fs.mkdirSync(path.join(at('ws'), '.alfred', 'stack', 'rules'), { recursive: true });
     fs.writeFileSync(path.join(at('ws'), '.alfred', 'stack', 'rules', 'alfred-one.md'), '# one\n');
-    const sent = () => (require('../stack/hooks/rules-session-command.mts') as RulesSession).rulesFor(at('ws/api'), env0, { host: 'claude' }).always.map((r) => r.name);
+    const sent = () => rulesFor(at('ws/api'), env0, { host: 'claude' }).always.map((r) => r.name);
     const before = sent();
     assert.ok(before.includes('alfred-one'), JSON.stringify(before));
     // W3 Task 6: re-pointed at the mark's route - one project released, the rules it read kept as its own.
@@ -816,10 +814,9 @@ test('release: only releases the one project and leaves the holder\'s record alo
 
 test('keepOnLeave: the ignored line', () =>
 {
-    const layout = require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
     const at = tree({ ws: { stamp: true, record: { role: 'root' } }, 'ws/api': { stamp: true, git: true, record: { parent: '..' } } });
     fs.writeFileSync(path.join(at('ws/api'), '.alfred', '.variables'), 'ALFRED_CODE_SCORING=1\n');
-    const keys = layout.VARIABLE_KEYS.filter((k) => !layout.MEMBER_NEVER.has(k) && k !== 'ALFRED_CODE_SCORING');
+    const keys = layoutLib.VARIABLE_KEYS.filter((k) => !layoutLib.MEMBER_NEVER.has(k) && k !== 'ALFRED_CODE_SCORING');
     assert.ok(keys.includes('ALFRED_CODE_DOCS_VERSIONING') && !keys.includes('ALFRED_CODE_WORKSPACE'), 'the docs mode reads its default too (D3b)');
     const logs: string[] = [];
     ws.keepOnLeave(at('ws/api'), { env: env0, log: (l) => logs.push(l), ignored: '..' });
@@ -1059,7 +1056,7 @@ test('parentRegistrations finds the parent\'s key case-folded with \\ as /, and 
     assert.deepStrictEqual(read({ projects: { [root]: {} } }), { state: 'ok', servers: {}, keys: [root], user: {} }, 'a key with no servers holds none');
     for (const bad of ['{ not json', '[]', '7', ''])
         assert.strictEqual(read(bad).state, 'unreadable', JSON.stringify(bad));
-    assert.strictEqual(read(`\uFEFF${JSON.stringify({ projects: { [root]: { mcpServers: servers } } })}`).state, 'ok', 'a leading BOM is json-file.js\'s to strip');
+    assert.strictEqual(read(`\uFEFF${JSON.stringify({ projects: { [root]: { mcpServers: servers } } })}`).state, 'ok', 'a leading BOM is json-file.mts\'s to strip');
     fs.rmSync(file);
     assert.strictEqual(ws.parentRegistrations({ accountFile: file, parentRoot: root }).state, 'nokey', 'no account file holds no key');
 });
