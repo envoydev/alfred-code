@@ -7,7 +7,9 @@
 // reads per file per session: 2-3 half-splits that reconstruct the whole file satisfied the
 // per-call check in 7 files across one run with zero counter-examples, so past ~60% coverage
 // the remainder goes through the navigation tools. A cat whose output is redirected into a file is a copy,
-// not a dump, and passes. exit 2 = block (stderr fed back); exit 0 = allow.
+// not a dump, and passes. A block goes through blockCall: the prelude's ask or deny on stdout with exit 0 (a Cursor deny or
+// park exits 2), or, with no prelude, the reason on stderr and exit 2. Exit 0 with no output allows the call.
+import { execFileSync, type ExecFileSyncOptions, type ExecFileSyncOptionsWithBufferEncoding } from 'node:child_process';
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -37,12 +39,6 @@ interface Span
 type SpanFile = { f: string, printed: (lc: number) => number, range?: ((lc: number) => [number, number]) | undefined };
 type CdMatch = import('./shell-writes.mts').Cd;
 type ShellWrites = typeof import('./shell-writes.mts');
-interface Prelude
-{
-  askOrBlock: (input: Payload, text: string, options: { guard: string, cls: string, route?: unknown }) => unknown;
-  blockExitCode: (input: Payload, verdict: unknown) => number;
-  verdictFields: () => object;
-}
 // The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
@@ -123,7 +119,7 @@ if (cursorOff) process.exit(0);
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
           // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
-          ...(() => { try { return (require('./hook-prelude.mts') as unknown as Prelude).verdictFields(); } catch { return {}; } })(),
+          ...(() => { try { return (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).verdictFields(); } catch { return {}; } })(),
         }) + '\n');
       } catch { /* telemetry is never allowed to break the gate */ }
     }
@@ -134,12 +130,13 @@ if (cursorOff) process.exit(0);
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
 function blockCall(input: Payload, cls: string, text: string, route?: unknown) {
   let code = 2;
-  try { const p = (require('./hook-prelude.mts') as unknown as Prelude); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-read-whole-file', cls, route })); }
+  try { const p = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-read-whole-file', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
 const GATED_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|cs|go|razor|cshtml|xaml|html)$/i; // any case: `BIG.TS` read whole passed
-// The image formats the Read tool renders for the model (the vision page's supported formats), judged by pixels, not bytes.
+// The image formats the Read tool renders for the model (the vision page's supported formats), costed in visual tokens by
+// their pixel dimensions, not by their bytes.
 const RENDERED_IMAGE = /\.(?:png|jpe?g|gif|webp)$/i;
 // Same extensions, unanchored - a sweep command names its files inside a glob or a loop body,
 // never as the string's own tail, so the anchored form above can never match a command line.
@@ -177,7 +174,7 @@ const lineCountOf = (p: string): number => {
 // relative path must be anchored - same anchor the sibling hooks use (measured: 10 relative
 // `cat -n` dumps after a `cd` all resolved ENOENT -> lineCount 0 -> the guard silently passed
 // ~20k tokens of whole-file dumps; reproduced: the same payload blocks from the project root).
-const anchorDirs = ([process.env.CLAUDE_PROJECT_DIR, payload.cwd, process.cwd()].filter((d) => typeof d === 'string' && d) as string[]);
+const anchorDirs = [process.env.CLAUDE_PROJECT_DIR, payload.cwd, process.cwd()].filter((d): d is string => typeof d === 'string' && d !== '');
 // A `cd <dir> &&` at the head of the command moves the anchor for everything after it, and a
 // relative target then resolves nowhere - which failed CLOSED and denied the call. Add every
 // literal `cd` target as one more candidate anchor; a variable or `-` target is unfollowable and
@@ -357,7 +354,8 @@ const underDataRoot = (p: unknown): boolean =>
 // made 100 Bash calls and 0 navigation calls. The stack ships no server (2026-10-24), so the denial points at the one
 // place that names this session's loader - the navigation line of the session-start tool order.
 const LOAD_NAV = `  the navigation line of your session-start tool order - its ToolSearch select: loads them\n`
-  + `  (a seat whose tools grant them calls them directly; the LSP tool needs no server)\n`;
+  + `  (a seat whose tools grant them calls them directly; the LSP tool needs no server but the language server\n`
+  + `  its language's code intelligence plugin starts)\n`;
 // A markup template has no symbols a navigation tool indexes: get_symbols_overview on a 326-line Angular template
 // was the remedy a denial named, and the session read the lines through `sed -n` instead (audit 2026-10-10, 81264f0d).
 const MARKUP_EXT = /\.(?:html|razor|cshtml|xaml)$/i;
@@ -458,7 +456,7 @@ function matchesEmpty(pat: string): boolean {
 }
 // What reads a heredoc's body is the COMMAND of the stage holding the `<<`, or of a stage piped from it on the same
 // line - a whole word, never a substring (`cat > run-node.txt <<'EOF'` feeds no runtime); a redirect target is the file
-// written. The runtime or shell word, or null. guard-secret-value.js's heredocReader is the same reading (shared-rules).
+// written. The runtime or shell word, or null.
 const POSIX_SHELL = /^(?:bash|sh|zsh|dash|ksh)$/i;
 const SHELL_RUNNER = /^(?:bash|sh|zsh|dash|ksh|pwsh|powershell)$/i; // a body they read is commands
 const RUNTIME_RUNNER = /^(?:node|nodejs|python(?:\d+(?:\.\d+)?)?|ruby|perl|php|deno|bun)$/i; // a body they read is a script
@@ -595,9 +593,8 @@ const treeState = (abs: string): string => {
   try {
     // gitSafe sets windowsHide: true on every call.
     const args = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).gitSafe(['status', '--porcelain', '--', pathMod.basename(abs)],
-      { cwd: pathMod.dirname(abs), timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }) as [string, string[], import('child_process').ExecFileSyncOptions];
-    const childProcess = require('child_process') as typeof import('child_process');
-    const out = childProcess.execFileSync(...args).toString();
+      { cwd: pathMod.dirname(abs), timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }) as [string, string[], ExecFileSyncOptions];
+    const out = execFileSync(...args).toString();
     const code = out.slice(0, 2);
     return !out ? '' : code === '??' || code[0] === 'A' ? 'new' : 'changed';
   } catch { return ''; }
@@ -842,12 +839,12 @@ function announceRules(text: string, extra: Array<[string, number] | string> = [
 
 // The whole line of `text` holding the first match of `re` (as `[^\n]*?<re>[^\n]*` matched it, without that lazy
 // prefix's rescan of the line from every start - review M3 of 2.1.6), or null.
-function lineHolding(text: string, re: RegExp): string[] | null {
+function lineHolding(text: string, re: RegExp): string | null {
   const m = re.exec(text);
   if (!m) return null;
   const from = text.lastIndexOf('\n', m.index - 1) + 1;
   const nl = text.indexOf('\n', m.index + m[0].length);
-  return [text.slice(from, nl < 0 ? text.length : nl)];
+  return text.slice(from, nl < 0 ? text.length : nl);
 }
 // ---- the verbs that print a whole file under another name (2.1.6) -------------------------------------------------------
 // Found while fixing review item 5 of 2.1.6: nl, tac, sort, base64, dd if=, a copy onto /dev/stdout, curl file://, vim's
@@ -1097,10 +1094,11 @@ function wholeFiles(seg: string, command: string, hseg: string = seg): string[] 
 const GIT_GLOBAL_VALUE = new Set(['-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env']);
 const DIFF_SUMMARY = /^--(?:stat|numstat|shortstat|dirstat[\w-]*|compact-summary|summary|name-only|name-status|raw|check|quiet|no-patch)(?:=|$)|^-s$/;
 function gitOut(argv: string[], dir: string): Buffer | null {
-  const opts: import('child_process').ExecFileSyncOptionsWithBufferEncoding = { cwd: dir, timeout: 3000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] };
-  let spawn: [string, string[], import('child_process').ExecFileSyncOptionsWithBufferEncoding];
-  try { spawn = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).gitSafe(argv, opts) as [string, string[], import('child_process').ExecFileSyncOptionsWithBufferEncoding]; } catch { spawn = ['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }]; }
-  try { const childProcess = require('child_process') as typeof import('child_process'); return childProcess.execFileSync(...spawn); } catch (e) { return e && (e as { code?: unknown }).code === 'ENOBUFS' && (e as { stdout?: Buffer }).stdout ? (e as { stdout: Buffer }).stdout : null; }
+  const opts: ExecFileSyncOptionsWithBufferEncoding = { cwd: dir, timeout: 3000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] };
+  let spawn: [string, string[], ExecFileSyncOptionsWithBufferEncoding];
+  try { spawn = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).gitSafe(argv, opts) as [string, string[], ExecFileSyncOptionsWithBufferEncoding]; } catch { spawn = ['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }]; }
+  try { return execFileSync(...spawn); }
+  catch (e) { return e instanceof Error && 'code' in e && e.code === 'ENOBUFS' && 'stdout' in e && Buffer.isBuffer(e.stdout) ? e.stdout : null; }
 }
 function blobToken(spec: string, dir: string): string | null {
   if (!VIRTUAL.has(spec)) {
@@ -1315,11 +1313,9 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
   // Only `cat`/`sed` were gated, so the same whole-file dump walked through under any other verb:
   // `head -n 100000`, `tail -n +1`, `less`, `awk '1'`, `python3 -c "print(open(f).read())"` all
   // passed (reproduced x5 against a 1371-line file).
-  // This pre-filter must name every verb the branches below look for: `readFileSync` / `File.read`
-  // were in the runtime-dump pattern but not here, so `node -e "...readFileSync(f)..."` exited on
-  // this line and that branch never ran (reproduced against the same 1371-line file).
+  // This pre-filter must name every verb the branches below look for: a verb missing here is a branch that never runs.
   // Get-Content / gc / type are the PowerShell route's cat - wired on that tool, and unjudged until now.
-  // ... and on the RAW command too: a script fed to a runtime through a heredoc reads inside the blanked body.
+  // ... and on the RAW command too, before its heredoc bodies are blanked.
   // ... and the verbs that print a whole file under another name (wholeFiles), perl's handle reads and php's (2.1.6).
   const DUMP_VERBS = /\bcat\b|\bsed\b|\bhead\b|\btail\b|\bless\b|\bmore\b|\bawk\b|\bopen\(|\breadFileSync\b|\breadTextFile(?:Sync)?\b|File\.read|\bget-content\b|\bgc\b|\btype\b|\b(?:nl|tac|rev|fmt|expand|unexpand|fold|pr|od|xxd|hexdump|base64|strings|paste|column|sort|uniq|bat|batcat|cut|iconv|zcat|gzcat|zmore|zless|dd|cp|curl|vim?|nvim|gvim|ex|view|look|tee|done|split|diff|comm|sqlite3|[ef]?grep|rg|perl|ruby|php|open|readline|read_file|slurp|file_get_contents|readfile)\b|\b(?:shuf|vis|join|bzcat|xzcat|zstdcat|lz4cat|gzip|gunzip|bzip2|bunzip2|xz|unxz|lzma|unlzma|zstd|unzstd|lz4|brotli)\b|\bgit\b(?=[^\n;&|]*\b(?:show|diff)\b)/i;
   if (!DUMP_VERBS.test(command) && !DUMP_VERBS.test(String(input.command || ''))) process.exit(0);
@@ -1390,26 +1386,27 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
     }
     return null;
   })();
-  const sweepM = loop ? null : command.match(/\bfind\b[^\n]*?-exec\s+cat\b[^\n]*/i)
-    || lineHolding(command, /\|\s*xargs\s+(?:-\w+\s+)*cat\b/i);
+  const sweepM = loop ? null : command.match(/\bfind\b[^\n]*?-exec\s+cat\b[^\n]*/i)?.[0]
+    ?? lineHolding(command, /\|\s*xargs\s+(?:-\w+\s+)*cat\b/i);
   if (loop || sweepM) {
+    const sweepText = sweepM ?? '';
     const sweep = loop ? 'a shell loop over a file list'
-      : /-exec/i.test((sweepM as [string])[0]) ? 'find -exec cat' : 'xargs cat';
+      : /-exec/i.test(sweepText) ? 'find -exec cat' : 'xargs cat';
     // `-iname` names one file the same way, case folded (audit 2026-10-20 H7: 8 corpus rows of `-iname <literal> | xargs cat`
     // were denied as sweeps)
-    const namedFind = loop ? null : (sweepM as [string])[0].match(/-(i?)name\s+(["']?)([^"'\s*?\[\]]+)\2(?=\s|$)/);
+    const namedFind = loop ? null : sweepText.match(/-(i?)name\s+(["']?)([^"'\s*?\[\]]+)\2(?=\s|$)/);
     // The literal-name exemption rests on 'no glob metacharacter means it names ONE file'. That
     // holds for a source file and fails completely for `-name SKILL.md`, which names one file per
     // skill directory - 35 of them in the measured dump, 46 in the next. So the exemption does not
     // cover markdown: a repeated literal `.md` name across a tree is the sweep, not the idiom.
     const namedOne = namedFind && !/\.md\b/i.test(namedFind[3] || '');
-    const sweepMasked = loop ? '' : blankQuoted((sweepM as [string])[0]);
+    const sweepMasked = loop ? '' : blankQuoted(sweepText);
     const catAt = loop ? -1 : sweepMasked.search(/(?:-exec|\bxargs\b(?:\s+-\w+)*)\s+cat\b/i);
     const counted = catAt >= 0 && countedFrom(sweepMasked, catAt + sweepMasked.slice(catAt).search(/\bcat\b/) + 3);
     // ... and the files it names are SIZED, as a `cat` of each would be (H7: `find src -name big.ts -exec cat {} \;` printed
     // a 900-line file whole). Found under the find's start points, a bounded walk; one over THRESHOLD lines or BIG_BYTES is
     // the dump the Read half blocks.
-    const bigNamed = namedOne && !counted ? namedFindOverCap((sweepM as [string])[0], (namedFind[3] as string), namedFind[1] === 'i') : null;
+    const bigNamed = namedOne && !counted ? namedFindOverCap(sweepText, (namedFind[3] as string), namedFind[1] === 'i') : null;
     if (bigNamed) {
       global.BLOCK_DETAIL = { branch: 'named-find-dump', file: pathMod.basename(bigNamed.file) };
       blockCall(payload, 'route',
@@ -1420,7 +1417,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
         `locate what you need first with grep -n '<pattern>', then read only that range`,
       );
     }
-    if (loop || (!namedOne && !counted && SWEEP_EXT_ANY.test((sweepM as [string])[0]))) {
+    if (loop || (!namedOne && !counted && SWEEP_EXT_ANY.test(sweepText))) {
       global.BLOCK_DETAIL = loop ? { branch: 'sweep', var: loop.var, operand: loop.operand } : { branch: 'sweep', shape: sweep };
       blockCall(payload, 'route',
         `Blocked: whole-file sweep of source files via ${sweep}.\n` +
@@ -1451,7 +1448,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
     if (!pipeSpan || pipeSpan.printed(1e9) <= THRESHOLD) continue;
     // Output redirected INTO a file never reaches the context - `cat a.ts > copy.ts` is a copy,
     // not a dump (an fd form like `2>&1` / `>&2` still prints, so only a path target is exempt).
-    if (/\s>>?\s*[^&\s>]/.test(seg)) continue;
+    if (/\s>>?\s*[^&\s>]/.test(hseg)) continue;
     // ...and so is every command inside a group or subshell redirected into a file (U25): the cuts split it at its own `;`
     // (the segment's own text from its first word: one cut after `&&` starts with the space before the group's `{`)
     const own = at + seg.length - seg.trimStart().length;
@@ -1583,10 +1580,11 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
     }
     for (const { f, range } of capSpans) {
       const at = resolvedPath(f);
-      const lc = at ? lineCountOf(at) : 0;
+      if (!at) continue;
+      const lc = lineCountOf(at);
       if (lc <= THRESHOLD) continue;
       const [a, b] = range(lc);
-      if (b >= a) rangeCap((at as string), f, lc, a, b);
+      if (b >= a) rangeCap(at, f, lc, a, b);
     }
   }
   } catch (err) {

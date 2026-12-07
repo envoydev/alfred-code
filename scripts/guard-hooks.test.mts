@@ -1,12 +1,12 @@
-// Behavior tests for the guard hooks that had no coverage at all - written from defects the
-// 74-session investigation and the hook audit REPRODUCED, so each case pins a real regression:
-// a silent evasion the gate exists to stop, or a false positive that blocked honest work.
-// Both directions matter: a hook that fires on the wrong turn trains the model to ignore blocks.
+// Behavior tests for the guard hooks: read-whole-file, stop-contract, catastrophic-rm, cross-project-write,
+// fresh-session-start, unapproved-dispatch, protected-force-push, ungated-commit and config-protection. Each case pins a
+// reproduced defect - an evasion the gate exists to stop, or a false positive that blocked honest work - and both
+// directions matter: a hook that fires on the wrong turn trains the model to ignore blocks.
 import assert from 'node:assert';
 import { execFileSync, spawnSync } from 'node:child_process';
 import type { SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
+
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -14,13 +14,18 @@ import { pathToFileURL } from 'node:url';
 import { REVIEW_ROW, askText, blockText, isolateHookSuite, legacyBlock as legacyBlockOf, reviewedTranscript, userPick, verdictOf } from './hook-test-env.mts';
 import { realLong } from './test-paths.mts';
 import { putWorkspace } from './workspace-fixture.mts';
-const require = createRequire(import.meta.url);
+
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.mts unattended()
 
 type Payload = Record<string, unknown>;
 function must<T>(value: T | null | undefined): T { assert.ok(value !== undefined && value !== null); return value; }
+// A parsed JSON value checked to be an object; each member stays unknown until its use narrows it.
+function objectOf(value: unknown, what: string): Record<string, unknown> {
+  assert.ok(value !== null && typeof value === 'object' && !Array.isArray(value), `${what} is a JSON object`);
+  return Object.fromEntries(Object.entries(value));
+}
 type HookRun = Pick<SpawnSyncReturns<string>, 'status' | 'stdout' | 'stderr' | 'output'>;
 const legacyBlock = (result: SpawnSyncReturns<string>): HookRun => legacyBlockOf(result) as HookRun;
 interface Row { type?: string; message?: Record<string, unknown>; [key: string]: unknown }
@@ -35,7 +40,7 @@ const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-hooks-'));
 const SPAWN_TIMEOUT_MS = 30000;
 // Every node child of this file: bounded, and a timeout or a signal fails at once with the child's name (L2-30).
-const hookSpawn = (args: string[], options: SpawnSyncOptionsWithStringEncoding): SpawnSyncReturns<string> => { const result = spawnSync(process.execPath, args, { timeout: SPAWN_TIMEOUT_MS, ...options }); assert.ok(!result.error && !result.signal, `node ${args.filter((a) => typeof a === 'string').map((a) => path.basename(a)).join(' ')} did not finish in ${SPAWN_TIMEOUT_MS}ms: ${result.error ? (result.error as NodeJS.ErrnoException).code : result.signal}`); return result; };
+const hookSpawn = (args: string[], options: SpawnSyncOptionsWithStringEncoding): SpawnSyncReturns<string> => { const result = spawnSync(process.execPath, args, { timeout: SPAWN_TIMEOUT_MS, ...options }); assert.ok(!result.error && !result.signal, `node ${args.filter((a) => typeof a === 'string').map((a) => path.basename(a)).join(' ')} did not finish in ${SPAWN_TIMEOUT_MS}ms: ${result.error ? ('code' in result.error ? result.error.code : result.error.message) : result.signal}`); return result; };
 // a session where a review ran: every commit receipt needs one since 2026-10-22, so the commit gate's cases judging
 // another line of it run over this transcript unless they hand their own
 // and the user typed 'commit it': a trivial commit needs that word too (N01, 2026-11-27)
@@ -101,6 +106,13 @@ process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
 // help them. They redirect the LEDGER instead: an absolute docs root and data root (the block rows' home since 2.8.0)
 // none of those guards reads.
 const LEDGER = path.join(TMP, 'ledger');
+// The modules a case calls in this process load here, after the env pins above: hook-prelude.mts applies the project's
+// variables to process.env as it loads, and fresh-session.mts reads ALFRED_CODE_AUTO_COMPACT then, so a static import
+// would read the runner's env instead.
+const prelude = await import('../stack/hooks/hook-prelude.mts');
+const freshEngine = await import('../stack/hooks/fresh-session.mts');
+const shellWrites = await import('../stack/hooks/shell-writes.mts');
+const planFixture = await import('./plan-folder-fixture.mts');
 
 const assistantRow = (id: string, text: string, usage?: Record<string, number>) => ({ type: 'assistant', message: { id, content: [{ type: 'text', text }], usage: usage || { cache_read_input_tokens: 10 } } });
 // Every fresh-session fixture is TWO rows: the session's own cold FLOOR and then the context being
@@ -257,19 +269,21 @@ const wrapShellWrites = (file: string, name: string, wrapper: string) => {
   return ['--import', pathToFileURL(file).href];
 };
 test('guard-catastrophic-rm: a throw while naming the target still blocks, under the command opening (T7 review Minor 2)', () => {
-  const preload = wrapShellWrites(path.join(TMP, 'throw-on-naming.mjs'), 'groupsAsCuts', "(...args) => { if (new Error().stack.includes('wipeTargetOf')) throw new Error('naming failed'); return real(...args); }");
+  const preload = wrapShellWrites(path.join(TMP, 'throw-on-naming.mjs'), 'groupsAsCuts', "(...args) => { if (new Error().stack.includes('wipeTargetOf')) { process.stderr.write('stub threw\\n'); throw new Error('naming failed'); } return real(...args); }");
   const r = hookSpawn([...preload, path.join(HOOKS, 'guard-catastrophic-rm.js')],
     { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'rm -rf /' }, cwd: TMP }), encoding: 'utf8' });
   assert.equal(verdictOf(r), 'ask', `${r.stdout}${r.stderr}`);
+  assert.match(r.stderr, /stub threw/, 'the stub engaged: the throw is the case');
   assert.match(askText(r), /^alfred-code guard-catastrophic-rm: this command recursively deletes `rm -rf \/`\./, askText(r));
 });
 
 test('guard-catastrophic-rm: a throw while reading the rm half beside a discard still asks about the discard (final re-review)', () => {
   const dir = scratchRepo();
-  const preload = wrapShellWrites(path.join(TMP, 'throw-on-wipe.mjs'), 'blankHeredocs', "(...args) => { if (new Error().stack.includes('wipeReason')) throw new Error('wipe read failed'); return real(...args); }");
+  const preload = wrapShellWrites(path.join(TMP, 'throw-on-wipe.mjs'), 'blankHeredocs', "(...args) => { if (new Error().stack.includes('wipeReason')) { process.stderr.write('stub threw\\n'); throw new Error('wipe read failed'); } return real(...args); }");
   const r = hookSpawn([...preload, path.join(HOOKS, 'guard-catastrophic-rm.js')],
     { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git checkout -- a.txt' }, cwd: dir }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir });
   assert.equal(verdictOf(r), 'ask', `${r.stdout}${r.stderr}`);
+  assert.match(r.stderr, /stub threw/, 'the stub engaged: the throw is the case');
   assert.match(askText(r), /this discards uncommitted work/, askText(r));
 });
 
@@ -561,7 +575,8 @@ test('guard-fresh-session-start: gates orchestration runs only, and only past th
   assert.equal(call('loop-code-quality', hot('a')), 'ask', 'orchestration run on carried history');
   assert.equal(call('alfred-code:loop-code-quality', hot('b')), 'ask', 'namespaced form');
   // The old name, still copied in a project not yet updated - read from the rename map, its one home.
-  const renamedSkills = (JSON.parse(fs.readFileSync(new URL('../meta/stack-manifest.json', import.meta.url), 'utf8')) as { renamed: { skills: Record<string, string> } }).renamed.skills;
+  const manifest = objectOf(JSON.parse(fs.readFileSync(new URL('../meta/stack-manifest.json', import.meta.url), 'utf8')), 'meta/stack-manifest.json');
+  const renamedSkills = objectOf(objectOf(manifest.renamed, 'its renamed map').skills, 'its renamed skills');
   const oldLoop = must(Object.entries(renamedSkills).find(([o, n]) => n === 'loop-code-quality' && /^loop-/.test(o)))[0];
   assert.equal(call(oldLoop, hot('f')), 'ask', 'the renamed loop under its old name');
   assert.equal(call('issue-diagnoser', hot('c')), 'ask', 'the gated diagnosis flow chained onto carried history');
@@ -695,10 +710,15 @@ const runIn = (hook: string, payload: Payload, opts?: RunOpts) => {
   const verdict = verdictOf(r);
   return { ...r, status: verdict, stderr: verdict === 'ask' || verdict === 'deny' ? blockText(r) : r.stderr };
 };
+// The JSON a hook printed on stdout, {} for nothing: output that is not JSON throws, so a case that asserts the hook said
+// nothing cannot pass on a crash's text.
+const hookJson = (r: { stdout: string }) => (r.stdout.trim() === '' ? {} : JSON.parse(r.stdout));
+// The note a hook adds for the model ('' with no hookSpecificOutput), and the input it rewrote (null for none).
+const ctxOf = (r: { stdout: string }) => { const out = hookJson(r); return out.hookSpecificOutput ? out.hookSpecificOutput.additionalContext : ''; };
+const updOf = (r: { stdout: string }) => { const out = hookJson(r); return out.hookSpecificOutput ? out.hookSpecificOutput.updatedInput || null : null; };
 const BIG_LINES = fs.readFileSync(BIG, 'utf8').replace(/\n$/, '').split('\n').length; // lines, not newline-split pieces
-const SMALL = path.join(HOOKS, 'instrument-tool-usage.js'); // 74 lines - the smallest shipped hook,
-// deliberately not one of the guards: they grow, and a fixture that drifts past 200 lines turns
-// two unrelated read-guard assertions red (measured: the fresh-session hook crossed it).
+const SMALL = path.join(HOOKS, 'instrument-tool-usage.js'); // a thin entry of a few lines, far under the read guard's
+// 200-line whole-read limit - deliberately not a guard, whose file grows with its work.
 const REPO = path.join(import.meta.dirname, '..');
 // A project carrying the stack's rules as library copies (.claude/rules), which the read guard names by
 // reading that folder. This repo's own .claude/rules holds only its own rules, so the tests that name the
@@ -1633,7 +1653,7 @@ test('guard-catastrophic-rm: PowerShell .\\ and ..\\ are the cwd and its parent;
 });
 
 test('guard-catastrophic-rm: past the judged-call cap a clean, a stash clear and unread git text are still read (audit 2026-10-08)', () => {
-  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.mts')) as typeof import('../stack/hooks/hook-prelude.mts');
+  const { SCAN_LIMITS } = prelude;
   const dir = cleanRepo();
   const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
   fs.writeFileSync(path.join(dir, 'seed.txt'), 'stashed\n'); git('stash', '-q');
@@ -1814,7 +1834,7 @@ const layoutApproval = (root: string, id: string) => path.join(root, '.alfred', 
 
 // PF1 (plan 2, Task 6): a folder plan completed after a hand-written AUTO waiver spends it, read from its status.json.
 test('PF1 D6: a folder plan completed after a hand-written AUTO waiver spends it', () => {
-  const { planFolder, putStatus } = require('./plan-folder-fixture.mts') as typeof import('./plan-folder-fixture.mts');
+  const { planFolder, putStatus } = planFixture;
   const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
   const disp = (seat: string) => runIn('guard-unapproved-dispatch.js', { tool_name: 'Agent', tool_input: { subagent_type: seat, prompt: 'build task 1' } }, { env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
   const ago = (f: string, s: number) => { const t = (Date.now() - s * 1000) / 1000; fs.utimesSync(f, t, t); };
@@ -1958,8 +1978,7 @@ test('guard-stop-contract: the AskUserQuestion branch injects its notes, and fix
   const ask = (tp: string, questions: unknown[]) => runIn('guard-stop-contract.js',
     { tool_name: 'AskUserQuestion', hook_event_name: 'PreToolUse', transcript_path: tp, tool_input: { questions } },
     { env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: logDir } });
-  const ctxOf = (r: RunResult) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { return ''; } };
-  const updOf = (r: RunResult) => { try { return JSON.parse(r.stdout).hookSpecificOutput.updatedInput || null; } catch { return null; } };
+
 
   const deep = ask(hot, [{ question: 'Which next?', options: [{ label: 'Continue (Recommended)', description: 'x' }, { label: 'Stop', description: 'y' }] }]);
   assert.equal(deep.status, 0, 'no fresh option, deep into a 1M session - it injects, it does not deny');
@@ -2183,7 +2202,7 @@ test('guard-unapproved-dispatch: a symbol question never goes to a grep-shaped s
   // a real sweep still passes - no stamp involved, so this is the no-flow path
   assert.equal(disp('Explore', 'Map the auth module and report which files configure logging'), 0, 'a broad sweep');
   assert.equal(disp('Explore', 'x'), 0, 'an empty brief');
-  assert.equal(disp('aspnet-verifier', 'who calls Foo'), 0, 'a named seat carries serena itself');
+  assert.equal(disp('aspnet-verifier', 'who calls Foo'), 0, 'a named seat brings its own navigation tools');
 });
 
 // I5 (2.1.4 audit): 'reference to' / 'usages of' is a symbol question only when a CODE IDENTIFIER follows -
@@ -2206,7 +2225,7 @@ test('guard-unapproved-dispatch: a reference sweep over config and docs is no sy
   assert.equal(disp('Explore', 'usages of Orders::Service please'), 'ask', 'scope form');
 });
 
-// 2.1.6 audit (guards:F7): 'what type' and 'where is/are ... defined' are symbol questions only when a code identifier is in them.
+
 // 2.1.6 audit (guards:S1): the flag is read from the NEWEST cached version, and from the running plugin first.
 test('guard-fresh-session-start: a manual-only flag is read from the running plugin and the newest cached version', () => {
   const cfg = fs.mkdtempSync(path.join(TMP, 'skillcfg-'));
@@ -2231,7 +2250,7 @@ test('guard-fresh-session-start: a manual-only flag is read from the running plu
 });
 
 // READER-2 (usage audit 2026-11-03): CLAUDE_CODE_PLUGIN_CACHE_DIR moves the whole plugins root, its cache in cache/
-// (code.claude.com/docs/en/plugins/loading; .claude/skills/repo-audit-plugins/references/currency.md) - the flag was read
+// (code.claude.com/docs/en/plugins/loading) - the flag was read
 // only under <config>/plugins/cache, so a moved install's manual-only skill ran on the model's call.
 test('READER-2: skillHeads reads a moved plugins root', () => {
   const cfg = fs.mkdtempSync(path.join(TMP, 'skillcfg-'));
@@ -2257,6 +2276,7 @@ test('READER-2: skillHeads reads a moved plugins root', () => {
   }
 });
 
+// 'what type' and 'where is/are ... defined' are symbol questions only when a code identifier is in them.
 test('guard-unapproved-dispatch: what-type and where-defined sweeps over plain words are no symbol question', () => {
   const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
   const disp = (seat: string, prompt: string) => runIn('guard-unapproved-dispatch.js',
@@ -2310,7 +2330,7 @@ test('guard-unapproved-dispatch: the caller and definition shapes need a code na
   assert.equal(JSON.parse(fs.readFileSync(path.join(cwdRoot, '.alfred', 'statistics', 'hook-blocks', 'disp-cwd.jsonl'), 'utf8').trim()).detail.branch, 'generic-while-stamped');
 });
 
-// The built-in Explore and Plan load none of the project's rules, so alfred-security's untrusted-content
+// The built-in Explore and Plan load none of the project's always-on rules, so alfred-security's untrusted-content
 // sentence never reached them - Explore holding Bash and WebFetch. Their dispatch is answered with the
 // sentence appended to the brief, never denied; every other seat, and a denied dispatch, is untouched.
 test('guard-unapproved-dispatch: an Explore or Plan brief carries the untrusted-content sentence', () => {
@@ -2344,9 +2364,9 @@ test('guard-unapproved-dispatch: an Explore or Plan brief carries the untrusted-
   assert.equal(disp({ subagent_type: 'Explore' }).stdout, '', 'no prompt, nothing to append to');
 });
 
-// An Agent call with no subagent_type runs the built-in general-purpose seat (the docs: 'When Claude
-// calls the Agent tool without a subagent_type, it gets the built-in general-purpose subagent'), so
-// leaving the field out was a way around both generic gates - the same brief blocked when typed.
+// An Agent call with no subagent_type runs the built-in general-purpose seat (code.claude.com/docs/en/sub-agents: a call
+// that omits it falls back on the session's `general-purpose` subagent), so an untyped dispatch meets both generic gates
+// as the same brief typed does.
 test('guard-unapproved-dispatch: an untyped dispatch is the general-purpose seat it runs as', () => {
   const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
   const gate = path.join(root, '.alfred', 'docs', 'flow', 'APPROVAL');
@@ -2751,7 +2771,7 @@ test("guard-cross-project-write: the account's plugins folder and the running pl
   assert.equal(w(sibling, bareEnv).status, 0, 'a repo never set up: any other outside write stays unjudged');
   {
     // a script past the scan budget: asked in a set-up repo, nothing asked where the guard stands down
-    const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.mts')) as typeof import('../stack/hooks/hook-prelude.mts');
+    const { SCAN_LIMITS } = prelude;
     const huge = path.join(fs.mkdtempSync(path.join(TMP, 'huge-')), 'huge.sh');
     fs.writeFileSync(huge, `${'#'.repeat(SCAN_LIMITS.bytes + 1024)}\necho done\n`);
     assert.equal(sh(`bash ${huge}`).status, 2, 'set up: an unread script is asked');
@@ -2859,7 +2879,12 @@ test('guard-cross-project-write: the review corpus - every outside write denies,
   // lost 31 the base denied (a `timeout` / `sudo -u` / path-spelled / escaped verb, a quoted assignment, a `case`
   // arm, `eval`, `coproc`), 12 were missed by both trees (a copy target before a redirection, `cp -t`, `find -exec
   // ... \;`, a line continuation, `>|`, `sh -c`, `npx rimraf`), and 2 non-writes still denied (a subshell `cd`, `popd`).
-  const { shapes } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'cross-write-corpus.json'), 'utf8')) as { shapes: Array<[string, string, string]> };
+  const corpus = objectOf(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'cross-write-corpus.json'), 'utf8')), 'the corpus');
+  const isShape = (s: unknown): s is [string, string, string] => Array.isArray(s) && s.length === 3 && s.every((x) => typeof x === 'string');
+  const listed = corpus.shapes;
+  assert.ok(Array.isArray(listed), 'the corpus lists its shapes');
+  const shapes = listed.filter(isShape);
+  assert.equal(shapes.length, listed.length, 'every corpus shape is [id, command, verdict]');
   // On Windows the roots go in with forward slashes: a shape puts them inside JS / Python string literals and nested shell
   // strings, where `C:\Users` is `C:Users` - a mangled relative name the command really writes - and every layer takes `/`.
   const slashed = (p: string) => (process.platform === 'win32' ? p.replace(/\\/g, '/') : p);
@@ -2914,7 +2939,7 @@ test('guard-cross-project-write: a script is judged at any size - read under the
     fs.writeFileSync(path.join(dir, name), (fill ? `${'#'.repeat(fill - 1)}\n` : '') + body + last);
     return fs.statSync(path.join(dir, name)).size;
   };
-  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.mts')) as typeof import('../stack/hooks/hook-prelude.mts');
+  const { SCAN_LIMITS } = prelude;
   assert.strictEqual(sized('at.sh', 1024 * 1024), 1024 * 1024);
   assert.strictEqual(xpBash(`bash ${rel}/at.sh`), 2, 'a 1MB script is read');
   assert.strictEqual(sized('over.sh', 1024 * 1024 + 1), 1024 * 1024 + 1);
@@ -3252,13 +3277,7 @@ test('every guard fails open on a JSON scalar or null payload', () => {
 // the branch); the POSIX half is pinned by running the hooks.
 // The rule's one home is shell-writes.mts since 2.1.5 (M8); the hooks that resolve a path require it from there.
 const MOUNT_SOURCES = ['guard-cross-project-write-command.mts', 'guard-read-whole-file-command.mts', 'guard-ungated-commit-command.mts'];
-const mountRuleOf = (hook: string) => {
-  const src = fs.readFileSync(path.join(HOOKS, hook), 'utf8');
-  const m = /^(?:export )?const MOUNT_RE = (\/.*\/);$/m.exec(src);
-  assert.ok(m, `${hook} must carry the mount-form rule`);
-  // eslint-disable-next-line no-eval -- pins the SHIPPED regex, not a copy of it
-  return eval(must(m[1]));
-};
+
 
 test('mount paths: the shipped rule maps a Git Bash temp path into the Windows temp allowance', () => {
   const w = path.win32;
@@ -3269,7 +3288,7 @@ test('mount paths: the shipped rule maps a Git Bash temp path into the Windows t
   // the defect, reproduced under win32 semantics: the raw mount form lands nowhere near Temp
   assert.equal(inside(w.resolve(raw), TEMP), false, 'raw mount form mis-resolves - this is the block');
 
-  const rule = mountRuleOf('shell-writes.mts');
+  const rule = shellWrites.MOUNT_RE;
   const native = raw.replace(rule, (m, d) => `${d.toUpperCase()}:\\`);
   assert.equal(inside(w.resolve(native), TEMP), true, 'the translated form is inside temp');
   for (const hook of MOUNT_SOURCES)
@@ -3284,7 +3303,7 @@ test('mount paths: the shipped rule maps a Git Bash temp path into the Windows t
 // plugins tree it takes. The first fix moved only the TARGET to the project's drive, and `> /dev/null` then missed the
 // `/dev` allowance, still on D: (four Windows tests). So every drive-less root in a run lands on the ONE anchor drive.
 test('drive-less roots: every rooted path with no drive lands on the project\'s one drive', () => {
-  const { resolveOn } = require(path.join(HOOKS, 'shell-writes.mts')) as typeof import('../stack/hooks/shell-writes.mts');
+  const { resolveOn } = shellWrites;
   const w = path.win32;
   const proj = 'C:\\Users\\u\\AppData\\Local\\Temp\\proj';
   const on = (p: string) => resolveOn(p, proj, w, 'win32');
@@ -3324,7 +3343,7 @@ const askLoop = (tp: string, env: NodeJS.ProcessEnv) => runIn('guard-fresh-sessi
 const ctxAt = (name: string, ctx: number, model?: string) => transcript(name, model ? withModel(ctxRows(name, ctx), model) : ctxRows(name, ctx));
 function accountDir(name: string, model: string) {
   const d = fs.mkdtempSync(path.join(TMP, `${name}-`));
-  fs.writeFileSync(path.join(d, 'settings.json'), JSON.stringify(model === null ? {} : { model }));
+  fs.writeFileSync(path.join(d, 'settings.json'), JSON.stringify({ model }));
   return d;
 }
 
@@ -3506,7 +3525,6 @@ test('guard-read-whole-file: a shell touch names the convention rule the file to
   // single Read-tool call on a .cs file attached BOTH .cs-scoped rules 0.94 s later. Under a
   // Bash-first mode the nine path-scoped rules are simply OFF.
   const call = (command: string, session_id: string) => runIn('guard-read-whole-file.js', { tool_name: 'Bash', tool_input: { command }, session_id }, { cwd: RULES_PROJECT });
-  const ctxOf = (r: RunResult) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { return ''; } };
   const s1 = `m5-${Math.random().toString(36).slice(2)}`;
   // A pure READ announces nothing. The announcement is once per rule per session, so spending it on
   // an inventory grep leaves the authoring write with no notice at all - measured twice, each time
@@ -3547,8 +3565,8 @@ test('guard-read-whole-file: a shell touch names the convention rule the file to
   assert.doesNotMatch(ctxOf(call("sed -i '' 's/a/b/' src/Migrations.cs", `m5-${Math.random().toString(36).slice(2)}`)), /sql-conventions\.md/, 'a file named Migrations.cs is not under one');
   // a denial and an injection are two answers to one call: the rule is not spent on a blocked command
   const s2 = `m5-${Math.random().toString(36).slice(2)}`;
-  const blocked = call(`cat ${BIG.replace(/\.js$/, '.js')}`, s2);
-  assert.equal(blocked.status, 'ask', 'a whole-file dump of a large .js file is still blocked');
+  const blocked = call(`cat ${BIG}`, s2);
+  assert.equal(blocked.status, 'ask', 'a whole-file dump of a large source file is still blocked');
   assert.doesNotMatch(ctxOf(blocked), /touches files governed by/, 'and announces nothing');
   // (an in-project target: a write outside the project is governed by no rule of its own - audit 2026-10-10 C13)
   assert.match(ctxOf(call('cp x.js lib/out.js', s2)), /javascript-conventions\.md/, 'the next allowed write still gets it');
@@ -3575,7 +3593,6 @@ test('guard-read-whole-file: the ungoverned docs root is RESOLVED, not assumed t
   const call = (command: string, session_id: string, docsRoot: string) => runIn('guard-read-whole-file.js',
     { tool_name: 'Bash', tool_input: { command }, session_id },
     { cwd: RULES_PROJECT, env: { ...process.env, ALFRED_CODE_DOCS_PATH: docsRoot } });
-  const ctxOf = (r: RunResult) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { return ''; } };
   const sid = () => `md6-${Math.random().toString(36).slice(2)}`;
   assert.equal(ctxOf(call('tee docs/architecture/ARCHITECTURE.md < in', sid(), 'docs')), '', 'a custom docs root is ungoverned');
   assert.match(ctxOf(call('tee docs/architecture/ARCHITECTURE.md < in', sid(), '.alfred/docs')), /markdown-docs\.md/,
@@ -3660,6 +3677,11 @@ test('guard-read-whole-file: a 40,000-character pathological command is judged i
     ['many pipeline stages', (n: number) => rep(`nl ${BIG} | head -1; `, n), 0],
     ['many while words before one read loop', (n: number) => `${rep('while true; ', n)}while read l; do echo "$l"; done < ${BIG}`, 'ask'],
   ];
+  // The hook's start-up and the machine's load are in every timing: a short command timed before the shapes and after the
+  // huge line carries them, so each wall-clock bound holds what judging the long line adds (the rule of the comma case in
+  // stop-contract-deferred-fixes.test.mts). A judging step that charges no work still takes seconds over it.
+  const plain = `nl ${BIG} | head -1`;
+  const before = once(plain).ms;
   let slowest = 0;
   for (const [what, shape, want] of shapes) {
     const half = once(shape(20000));
@@ -3669,14 +3691,15 @@ test('guard-read-whole-file: a 40,000-character pathological command is judged i
     assert.ok(full.work <= 2.5 * half.work, `${what}: work grows linearly (${half.work} at 20,000 characters, ${full.work} at 40,000)`);
     slowest = Math.max(slowest, full.ms);
   }
-  // One generous sanity bound on the wall clock, 100x the ~50ms a run measures: a shape whose work stays small while its
-  // time does not is a judging step that charges nothing.
-  assert.ok(slowest < 5000, `the slowest run took ${Math.round(slowest)}ms`);
   // At the real ceiling: a 400,000-character line of here-strings costs past JUDGE_MAX_WORK, and is blocked by it, in bounded time.
   const huge = once(`wc -c ${'<<< x '.repeat(400000 / 6)}`);
+  const control = Math.max(before, once(plain).ms);
+  // One generous sanity bound on the wall clock, 100x the ~50ms a run measures: a shape whose work stays small while its
+  // time does not is a judging step that charges nothing.
+  assert.ok(slowest - control < 5000, `the slowest run took ${Math.round(slowest)}ms against ${Math.round(control)}ms for a short command`);
   assert.equal(huge.status, 'ask', `a 400,000-character shape past the work budget is blocked (${huge.work} of ${huge.max})`);
   assert.match(huge.stderr, /budget/);
-  assert.ok(huge.ms < 5000, `the blocked run took ${Math.round(huge.ms)}ms`);
+  assert.ok(huge.ms - control < 5000, `the blocked run took ${Math.round(huge.ms)}ms against ${Math.round(control)}ms for a short command`);
   // Past the work budget: the same count on every run, and a ceiling under it blocks the command, never lets it through.
   const small = `bash <<'EOF'\necho hi\nEOF`;
   const r = once(small);
@@ -3696,7 +3719,7 @@ test('guard-read-whole-file: a plain grep pattern with || or a leading or traili
     '"a || b"', "'a || b'", `"x')) ||"`, `"x' ||"`, `"x' |"`, '"|"', '"|| x"', '"x ||"', '"| x"',
     '"const a = b || c;"', '"if (a || b) return"', '"a || b || c"', '-e "x ||"',
   ];
-  assert.equal(literal.length, 13);
+
   for (const pat of literal) assert.equal(call(`grep -n ${pat} ${BIG}`), 0, `plain grep, literal: grep -n ${pat}`);
   assert.equal(call(`grep -n "a || b" ${BIG}; grep -n "x ||" ${BIG}`), 0, 'two literal searches in one command');
   // still a dump: an empty alternative in ERE, or in BRE through the escaped alternation, matches every line
@@ -3740,6 +3763,9 @@ test('guard-read-whole-file: a dump verb inside a quoted string is text, and a q
     ['text after a substitution in a bash -c string', `bash -c "x=$(pwd); cat ${BIG}"`],
     // an apostrophe in a comment flips the quote pairing after it: nothing past it is read as text
     ['a comment apostrophe before the cat', `# it's a check\ncat ${BIG}; echo 'x'`],
+    // a quoted `>` is pattern text, never a redirect into a file: the print still reaches the terminal
+    ['a quoted > in an inverted grep pattern', `grep -v 'x > y' ${BIG}`],
+    ['a quoted > in a grep -v the cat is piped into', `cat ${BIG} | grep -v 'a >b'`],
   ];
   for (const [what, command] of dumps) assert.equal(call(command), 'ask', `dump: ${what}`);
 });
@@ -4695,7 +4721,7 @@ test('guard-ungated-commit: a STAGED-SCAN-ALLOW receipt opens nothing, and dontA
 const FRESH_FNS = ['freshAt', 'tableWindow', 'coldFloor', 'worthResuming', 'ctxThreshold', 'sessionModelId', 'freshVerdict'] as const;
 
 test('fresh-session engine: the arithmetic both fresh-session hooks share lives in ONE file', () => {
-  const eng = require(path.join(HOOKS, 'fresh-session.mts')) as typeof import('../stack/hooks/fresh-session.mts');
+  const eng = freshEngine;
   for (const fn of FRESH_FNS) assert.equal(typeof eng[fn], 'function', `the engine exports ${fn}`);
   for (const h of ['guard-stop-contract-command.mts', 'guard-fresh-session-start-command.mts']) {
     const src = fs.readFileSync(path.join(HOOKS, h), 'utf8');
@@ -4708,8 +4734,7 @@ test('fresh-session engine: the arithmetic both fresh-session hooks share lives 
 
 // The floor is the session's FIRST main-session reply wherever it sits in the first 8MB: a head of attachment rows, a
 // sidechain or a <synthetic> row before it, or a line cut by a read chunk never hides it or stands in for it.
-const floorEng = () => require(path.join(HOOKS, 'fresh-session.mts')) as typeof import('../stack/hooks/fresh-session.mts');
-const floorOf = (file: string) => { const eng = floorEng(); eng.use({ transcript_path: file }); return eng.coldFloor(); };
+const floorOf = (file: string) => { freshEngine.use({ transcript_path: file }); return freshEngine.coldFloor(); };
 const firstReply = () => assistantRow('r1', 'hi', { cache_creation_input_tokens: 79000 });
 const writeLines = (name: string, lines: string[]) => { const p = path.join(TMP, `${name}.jsonl`); fs.writeFileSync(p, lines.join('\n') + '\n'); return p; };
 
@@ -4744,7 +4769,7 @@ test('coldFloor: a line that does not parse is skipped', () => {
 });
 
 test('coldFloor: no path, a missing file and a 0-byte file give null', () => {
-  const eng = floorEng();
+  const eng = freshEngine;
   eng.use({});
   assert.equal(eng.coldFloor(), null);
   assert.equal(floorOf(path.join(TMP, 'floor-absent.jsonl')), null);
@@ -4802,7 +4827,6 @@ test('guard-stop-contract: the ask-time credential note honours the same off swi
     { tool_name: 'AskUserQuestion', hook_event_name: 'PreToolUse', transcript_path: tp,
       tool_input: { questions: [{ question: 'Next?', options: [{ label: 'Continue', description: 'x' }] }] } },
     { env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: logDir, ...(extra || {}) } });
-  const ctxOf = (r: RunResult) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { return ''; } };
   assert.match(ctxOf(ask(leaked)), /credential-shaped value/, 'an unanswered exposure is still raised');
   assert.doesNotMatch(ctxOf(ask(leaked, { ALFRED_CODE_HOOKS_OFF: 'guard-stop-contract:rotate' })), /credential-shaped value/, 'the rotate part turns it off here too');
   assert.doesNotMatch(ctxOf(ask(leaked, { ALFRED_CODE_ROTATE_ASK: '0' })), /credential-shaped value/, 'so does the old key, for the 2.x line');
@@ -4828,8 +4852,7 @@ test('guard-stop-contract: a PowerShell git status is the state read the stale-s
     { tool_name: 'AskUserQuestion', hook_event_name: 'PreToolUse', transcript_path: tp,
       tool_input: { questions: [{ question: 'Publish?', options: [{ label: 'Push to origin', description: 'land it' }] }] } },
     { env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'r4-')) } });
-  let ctx = '';
-  try { ctx = JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { ctx = ''; }
+  const ctx = ctxOf(r);
   assert.doesNotMatch(ctx, /no `git status`/);
 });
 
@@ -4912,7 +4935,6 @@ test('guard-stop-contract: only an option that IS the fresh-session hand-off tak
   const ask = (tp: string, questions: unknown[]) => runIn('guard-stop-contract.js',
     { tool_name: 'AskUserQuestion', hook_event_name: 'PreToolUse', transcript_path: tp, tool_input: { questions } },
     { env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: logDir } });
-  const updOf = (r: RunResult) => { try { return JSON.parse(r.stdout).hookSpecificOutput.updatedInput || null; } catch { return null; } };
   const hot = transcript('c07-hot', [assistantRow('f1', 'ok', { cache_creation_input_tokens: 90000 }), assistantRow('f2', 'ok', { cache_read_input_tokens: 900000 })]);
   const mentions = [{ question: 'Which scope?', options: [{ label: 'Current session only (Recommended)', description: 'noted for a fresh-session run later' }, { label: 'All sessions', description: 'runs the fresh-session self-check' }] }];
   const r = ask(hot, mentions);
@@ -5060,7 +5082,7 @@ test('S3 + S1: a stamp after a timed-out ask is denied once; the unapproved deni
 // Audit 2026-10-20 (hooks minor list) + ruling S3: `askAnsweredSince` counts an ask's OWN tool_result - never the answer
 // wording inside a file a Read printed - and never an ask the idle timeout closed.
 test('askAnsweredSince: only an ask\'s own answer counts - not a printed file, not an idle timeout', () => {
-  const eng = require(path.join(HOOKS, 'fresh-session.mts')) as typeof import('../stack/hooks/fresh-session.mts');
+  const eng = freshEngine;
   const tp = path.join(TMP, `answered-since-${process.pid}.jsonl`);
   const at = (rows: Row[]) => { fs.writeFileSync(tp, rows.map((r: Row) => JSON.stringify(r)).join('\n') + '\n'); eng.use({ transcript_path: tp }); return eng.askAnsweredSince(0); };
   const res = (content: unknown, extra = {}) => ({ type: 'user', ...extra, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content }] } });
@@ -5218,10 +5240,16 @@ test('guard-read-whole-file: a line of here-strings is charged to the work budge
     const r = hookSpawn(['-r', meter, path.join(HOOKS, 'guard-read-whole-file.js')], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command } }), encoding: 'utf8' });
     return { ms: Number(process.hrtime.bigint() - t) / 1e6, status: r.status, work: Number((/JUDGE_WORK (\d+)/.exec(r.stderr) || [])[1]) };
   };
-  for (const [what, command] of [['many here-strings', `wc -c ${'<<< x '.repeat(40000 / 6)}`], ['a run of < in a quoted word', `echo 'a${'<'.repeat(80000)}b' | wc -c`]] satisfies Array<[string, string]>) {
-    const r = once(command);
-    assert.ok(r.ms < 1500, `${what}: judged in ${Math.round(r.ms)}ms`);
-    assert.ok(r.work > 40000, `${what}: the lines read are charged (${r.work})`);
+  // A short command timed before and after the long ones carries the hook's start-up and the machine's load, so the bound
+  // holds what judging the long line adds (the rule of the comma case in stop-contract-deferred-fixes.test.mts); the
+  // quadratic split this pins took 5.5 s over it.
+  const plain = 'wc -c <<< x';
+  const before = once(plain).ms;
+  const runs = ([['many here-strings', `wc -c ${'<<< x '.repeat(40000 / 6)}`], ['a run of < in a quoted word', `echo 'a${'<'.repeat(80000)}b' | wc -c`]] satisfies Array<[string, string]>).map(([what, command]) => ({ what, ...once(command) }));
+  const control = Math.max(before, once(plain).ms);
+  for (const { what, ms, work } of runs) {
+    assert.ok(ms - control < 1500, `${what}: judged in ${Math.round(ms)}ms against ${Math.round(control)}ms for a short command`);
+    assert.ok(work > 40000, `${what}: the lines read are charged (${work})`);
   }
   assert.equal(once(`python3 - <<< 'print(1)'`).status, 0, 'one here-string still passes');
 });
@@ -5624,7 +5652,11 @@ test('guard-cross-project-write: a root with its own autoMemoryDirectory under a
   test('F14: a project under the scratch root keeps its session\'s scratchpad, and only that', { skip: !S && 'no process.getuid' }, (t) => {
     const base = must(BASE);
     const scratchRoot = must(S);
-    t.after(() => { fs.rmSync(base, { recursive: true, force: true }); if (made) fs.rmSync(scratchRoot, { recursive: true, force: true }); });
+    // The scratch root this case made goes only while empty: a Claude Code session that started meanwhile keeps its folder.
+    t.after(() => {
+      fs.rmSync(base, { recursive: true, force: true });
+      if (made) try { fs.rmdirSync(scratchRoot); } catch (e) { if (!(e instanceof Error && 'code' in e && (e.code === 'ENOTEMPTY' || e.code === 'EEXIST'))) throw e; }
+    });
     const proj = path.join(base, 'proj');
     const proj2 = path.join(base, 'sid1', 'proj2');
     for (const d of [proj, proj2, path.join(base, 'sid1', 'scratchpad'), path.join(base, 'other')]) fs.mkdirSync(d, { recursive: true });
@@ -5910,7 +5942,6 @@ test('audit 2026-10-30 HK-19: shuf, git show <rev>:<path> and an added file\'s d
 
 test('audit 2026-10-30 RU-03: the Angular rows of the convention notice are the twins of the two rules\' paths', () => {
   const call = (command: string) => runIn('guard-read-whole-file.js', { tool_name: 'Bash', tool_input: { command }, session_id: `ru03-${Math.random().toString(36).slice(2)}` }, { cwd: RULES_PROJECT });
-  const ctxOf = (r: RunResult) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { return ''; } };
   const edit = (p: string) => ctxOf(call(`sed -i '' 's/a/b/' ${p}`));
   for (const p of ['src/app/x/x.component.html', 'src/app/home/home.page.html', 'angular.json', 'projects/ui/src/lib/a/b.html'])
     assert.match(edit(p), /angular-conventions\.md/, `${p} names the Angular rule`);
@@ -6090,7 +6121,7 @@ test('guards ask (D3): the proof receipts still decide, the missing one asks, an
 
 test('guard-cross-project-write: a seat past its boundary asks in default and is denied under dontAsk (B24, B28)', () => {
   const { root, otherRoot } = crossProject('seat-d3');
-  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.mts')) as typeof import('../stack/hooks/hook-prelude.mts');
+  const { SCAN_LIMITS } = prelude;
   const huge = path.join(fs.mkdtempSync(path.join(TMP, 'huge-d3-')), 'huge.sh');
   fs.writeFileSync(huge, `${'#'.repeat(SCAN_LIMITS.bytes + 1024)}\necho done\n`);
   try {
@@ -6111,7 +6142,7 @@ test('guard-cross-project-write: a seat past its boundary asks in default and is
 
 test('guard-cross-project-write: a subagent\'s unread script is refused - the session\'s `unread` receipt opens it for nobody', () => {
   const { root } = crossProject('seat-unread');
-  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.mts')) as typeof import('../stack/hooks/hook-prelude.mts');
+  const { SCAN_LIMITS } = prelude;
   const huge = path.join(fs.mkdtempSync(path.join(TMP, 'huge-')), 'huge.sh');
   fs.writeFileSync(huge, `${'#'.repeat(SCAN_LIMITS.bytes + 1024)}\necho done\n`);
   try {
@@ -6205,7 +6236,7 @@ test('the CROSS-WRITE-ALLOW receipt, in any session or answer state, opens nothi
 });
 
 test('audit 2026-10-30 HK-03: an AUTO stamp counts only where the transcript shows the user typing it - the mode command\'s stamp and task-solve\'s waiver', () => {
-  const { approvalStamp } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+  const { approvalStamp } = prelude;
   let k = 0;
   const fresh = () => {
     const root = fs.mkdtempSync(path.join(TMP, 'rc-auto-'));
@@ -6303,7 +6334,7 @@ test('audit 2026-10-30 HK-03: a plan APPROVAL re-stamped in a resumed session fr
 });
 
 test('audit 2026-10-30 HK-03: the AUTO proof\'s 5MB window', () => {
-  const { approvalStamp } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+  const { approvalStamp } = prelude;
   // the window: a typed auto-run row counts while the newline before it sits inside 5MB of the recorded offset
   const WINDOW = 5 * 1024 * 1024;
   const typedOn = rcLine(rc.command('alfred-code:mode:auto-run', 'on'));
