@@ -5,9 +5,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as sc from './skill-comply.mts';
+import type { Mark } from './skill-comply.mts';
 
-export interface RunEvent { tool: string; input: { skill?: unknown; text?: string } & Record<string, unknown>; ts?: number | null }
-export interface Mark { at: number; kind: string; text: string; compact?: boolean }
+interface RunEvent { tool: string; input: { skill?: unknown; text?: string } & Record<string, unknown>; ts?: number | null }
 export interface Run { events: RunEvent[]; marks: Mark[]; bad: number; users?: string[]; lastMessage?: string | undefined }
 export interface Window { from: number; to: number; mark?: number; end?: number; at?: number; partial?: boolean }
 type FormName = 'session' | 'turn' | 'skill' | 'event';
@@ -43,7 +43,7 @@ type CitedClaim = Pick<Claim, 'id' | 'source'>;
 export interface Expectation { steps: Step[]; matchers?: Record<string, unknown>; window?: string; skill?: unknown }
 export interface StateRow { ts?: number | null | undefined; [field: string]: unknown }
 export interface BundleState { history: StateRow[] | null; scoring: StateRow[] | null; ledger: StateRow[] | null; missing: Record<string, string> }
-export interface Seat { agentType: string | null; run: Run }
+interface Seat { agentType: string | null; run: Run }
 export interface Bundle { sid?: string; dataRoot?: string | null; session: { main: Run; seats?: Seat[] }; state?: BundleState }
 export interface ClaimResult
 {
@@ -55,9 +55,9 @@ type Bad = (why: string) => never;
 const ROOT = path.join(import.meta.dirname, '..');
 const CLAIMS_FILE = path.join(ROOT, 'meta', 'conformance.json');
 const FIXTURES = path.join(import.meta.dirname, 'fixtures', 'conformance');
-export const AREAS = ['navigation', 'scoring', 'preferences', 'awareness', 'questions', 'answers', 'flow', 'decisions'];
+const AREAS = ['navigation', 'scoring', 'preferences', 'awareness', 'questions', 'answers', 'flow', 'decisions'];
 // Where each state source is read, data-root-relative: the claims' evidence and a not-visible row's missing path.
-export const STATE_SOURCES = { history: 'state/history/<sid>.json', scoring: 'state/sessions/scoring/<sid>/', ledger: 'statistics/hook-blocks/<sid>.jsonl' };
+const STATE_SOURCES = { history: 'state/history/<sid>.json', scoring: 'state/sessions/scoring/<sid>/', ledger: 'statistics/hook-blocks/<sid>.jsonl' };
 type StateSource = keyof typeof STATE_SOURCES;
 const CLOSES: Record<FormName, string[]> = { session: ['end'], turn: ['prompt'], skill: ['stop', 'prompt', 'end'], event: ['event', 'prompt', 'end'] };
 const LOCATORS = 5;
@@ -149,7 +149,7 @@ const formOf = (o: WindowSpec['opens'] | null): FormName => (o === 'session' || 
   : o.skill !== undefined ? 'skill' : o.event !== undefined ? 'event' : o.turn === true ? 'turn' : 'session');
 
 // One window per typed prompt, to the next typed prompt or command: the per-turn claims (answer-budget, background-wait).
-export function turnWindows(run: Run): Window[] {
+function turnWindows(run: Run): Window[] {
   const out: Window[] = [];
   run.marks.forEach((m, k) => {
     if (m.kind !== 'prompt') return;
@@ -231,7 +231,7 @@ const toMs = (v: unknown): number | null => { const n = typeof v === 'number' ? 
 
 // One session as a run leaves it: `<sid>.jsonl`, its seats under `<sid>/subagents/`, and the data root's state - each
 // source null (with the path it was looked for at in `missing`) when absent or unreadable, else its rows.
-export interface LoadedBundle extends Bundle { sid: string; session: { main: Run; seats: Seat[] }; state: BundleState }
+interface LoadedBundle extends Bundle { sid: string; session: { main: Run; seats: Seat[] }; state: BundleState }
 export function loadBundle(transcript: string, { dataRoot, hookBlocks }: { dataRoot?: string | null; hookBlocks?: string } = {}): LoadedBundle {
   const file = path.resolve(transcript);
   const dir = path.dirname(file);
@@ -347,7 +347,7 @@ function normalizeStep(s: Step, matchers: Record<string, unknown>, bad: Bad): St
     }
     return s;
   }
-  if (s.type === undefined || (!sc.EVAL_TYPES.has(s.type) && !sc.X_TYPES.has(s.type) && !(sc.SKIP_TYPES as Record<string, unknown>)[s.type])) bad(`step ${s.id}: unknown step type '${s.type}'`);
+  if (s.type === undefined || (!sc.EVAL_TYPES.has(s.type) && !sc.X_TYPES.has(s.type) && !Object.hasOwn(sc.SKIP_TYPES, s.type))) bad(`step ${s.id}: unknown step type '${s.type}'`);
   const { id, ...grader } = s;
   return { id, graders: [grader] };
 }

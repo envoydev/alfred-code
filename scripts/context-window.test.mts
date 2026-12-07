@@ -10,8 +10,9 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
+import modelWindows from '../stack/hooks/model-windows.json' with { type: 'json' };
+import environment from '../meta/environment.json' with { type: 'json' };
 
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite();
@@ -19,9 +20,8 @@ isolateHookSuite();
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.mts unattended()
 
-const require = createRequire(import.meta.url);
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-const TABLE: Record<string, number> = JSON.parse(fs.readFileSync(path.join(HOOKS, 'model-windows.json'), 'utf8')).models;
+const TABLE: Record<string, number> = modelWindows.models;
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ctx-window-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
@@ -36,18 +36,29 @@ const SEEDS = { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '400000', ALFRED_CODE_CONTEXT
 type Env = Record<string, string | undefined>;
 type BaseEnv = Env & { CLAUDE_CONFIG_DIR: string; CLAUDE_PROJECT_DIR: string };
 const baseEnv = (): BaseEnv => {
-  const env = { ...process.env } as BaseEnv;
+  const env: Env = { ...process.env };
   for (const k of KNOBS) delete env[k];
   Object.assign(env, SEEDS);
-  env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));    // no account settings model
-  env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));   // no project settings, no ledger in the repo
-  return env;
+  return {
+    ...env,
+    CLAUDE_CONFIG_DIR: fs.mkdtempSync(path.join(TMP, 'acct-')),    // no account settings model
+    CLAUDE_PROJECT_DIR: fs.mkdtempSync(path.join(TMP, 'root-')),   // no project settings, no ledger in the repo
+  };
 };
 const unsetUndefined = <T extends Env>(env: T): T => { for (const [k, v] of Object.entries(env)) if (v === undefined) delete env[k]; return env; };
 
 // A session transcript: the FIRST assistant message is the cold floor a resume re-pays, the LAST one
 // carries the context being judged. `usage` may split the figure across the three input fields.
 let seq = 0;
+interface TranscriptRow { message: Record<string, unknown> }
+const isTranscriptRow = (value: unknown): value is TranscriptRow => typeof value === 'object' && value !== null && 'message' in value
+  && typeof value.message === 'object' && value.message !== null;
+const readRows = (tp: string): TranscriptRow[] => fs.readFileSync(tp, 'utf8').trim().split('\n').map((line) => {
+  const row: unknown = JSON.parse(line);
+  assert.ok(isTranscriptRow(row), `a transcript row with a message: ${line}`);
+  return row;
+});
+const writeRows = (tp: string, rows: unknown[]): void => fs.writeFileSync(tp, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
 function session(model: string, usage: Record<string, number>, { floor = 20000 }: { floor?: number } = {}): string {
   const name = `s${++seq}`;
   const p = path.join(TMP, `${name}.jsonl`);
@@ -55,7 +66,7 @@ function session(model: string, usage: Record<string, number>, { floor = 20000 }
     { type: 'assistant', message: { id: `${name}-1`, model, content: [{ type: 'text', text: 'first turn' }], usage: { cache_creation_input_tokens: floor } } },
     { type: 'assistant', message: { id: `${name}-2`, model, content: [{ type: 'text', text: 'Applied the change; tests pass.' }], usage } },
   ];
-  fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  writeRows(p, rows);
   return p;
 }
 const carry = (ctx: number) => ({ cache_read_input_tokens: ctx });
@@ -64,7 +75,7 @@ const carry = (ctx: number) => ({ cache_read_input_tokens: ctx });
 type Route = [string, Record<string, unknown>, Env];
 const HOOK_ROUTES = {
   'guard-stop-contract (turn end)': (tp: string, env: Env): Route => ['guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp }, env],
-  'guard-fresh-session-start (run gate)': (tp: string, env: Env): Route => ['guard-fresh-session-start-command.mts', { tool_name: 'Skill', tool_input: { skill: 'task-verify-code' }, transcript_path: tp }, env],
+  'guard-fresh-session-start (run gate)': (tp: string, env: Env): Route => ['guard-fresh-session-start.js', { tool_name: 'Skill', tool_input: { skill: 'task-verify-code' }, transcript_path: tp }, env],
 };
 function run([hook, payload, env]: Route) {
   return verdictOf(spawnSync(process.execPath, [path.join(HOOKS, hook)], { input: JSON.stringify(payload), encoding: 'utf8', env }));
@@ -79,14 +90,15 @@ function offered(route: RouteName, tp: string, extra: Env = {}, logDir?: string)
 // The trigger a window takes with the seeded defaults: the largest tier it reaches (fresh-session.mts tierKeyOf).
 const triggerFor = (window: number): number => (window >= 1000000 ? 400000 : window >= 300000 ? 280000 : 180000);
 
-// Every id the models pages list (platform.claude.com models overview and each legacy model's page, fetched
-// 2026-09-29), spelled as each platform spells it, against the page's context window. The fallback trigger is
+// Every id the models pages list (platform.claude.com/docs/en/about-claude/models/overview and each model's own page),
+// spelled as each platform spells it, against the page's context window. The fallback trigger is
 // 1,000,000, so a model the table misses never offers at its own tier's trigger + 1 and shows here (2.1.5 M6:
 // Opus 4.5 and Sonnet 4.5 took 1M), and a
 // point release that matched its sibling through the old `-` suffix rule (claude-opus-5-5 read as a snapshot
 // of claude-opus-5) no longer can.
 const PAGE_IDS = [
-  ...['claude-fable-5-1', 'claude-mythos-5-1', 'claude-fable-5', 'claude-mythos-5', 'claude-opus-5-5', 'claude-opus-5',
+  ...['claude-fable-5-2', 'global.anthropic.claude-fable-5-2', 'claude-mythos-5-2', 'global.anthropic.claude-mythos-5-2', 'claude-haiku-5-5',
+    'anthropic.claude-haiku-5-5', 'claude-fable-5-1', 'claude-mythos-5-1', 'claude-fable-5', 'claude-mythos-5', 'claude-opus-5-5', 'claude-opus-5',
     'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-sonnet-5-5', 'claude-sonnet-5', 'claude-sonnet-4-6',
     'anthropic.claude-opus-5-5', 'anthropic.claude-sonnet-5-5', 'claude-opus-5-5[1m]'].map((id): [string, number] => [id, 1000000]),
   ...['claude-haiku-4-5', 'claude-haiku-4-5-20251001', 'claude-haiku-4-5@20251001', 'anthropic.claude-haiku-4-5',
@@ -95,7 +107,7 @@ const PAGE_IDS = [
     'us.anthropic.claude-sonnet-4-5-20250929-v1:0'].map((id): [string, number] => [id, 200000]),
 ];
 test('every model id on the models pages takes its own window, not a sibling\'s or the fallback (2.1.5 M6)', () => {
-  const route = Object.keys(HOOK_ROUTES)[0] as RouteName;
+  const route: RouteName = 'guard-stop-contract (turn end)';
   for (const [id, window] of PAGE_IDS) {
     const at = triggerFor(window);
     const extra = { ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '1000000' };
@@ -207,16 +219,18 @@ for (const route of Object.keys(HOOK_ROUTES) as RouteName[]) {
   test(`${route}: a last row bigger than the 512KB tail window still yields its usage`, () => {
     // One huge Write input is one jsonl row; a 512KB tail read starts mid-row and parsed nothing.
     const tp = session('claude-opus-5', carry(10));
-    const rows = fs.readFileSync(tp, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-    rows[1].message.content = [{ type: 'text', text: 'x'.repeat(600 * 1024) }];
-    rows[1].message.usage = carry(450000);
-    fs.writeFileSync(tp, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const rows = readRows(tp);
+    const judged = rows[1];
+    assert.ok(judged, 'the transcript has its judged row');
+    judged.message.content = [{ type: 'text', text: 'x'.repeat(600 * 1024) }];
+    judged.message.usage = carry(450000);
+    writeRows(tp, rows);
     assert.equal(offered(route, tp), true, '450,000 on a 600KB last row - offer');
   });
 }
 
-test('a window takes the largest tier it reaches - 1M, 300K, 200K - and under 200K or unknown takes none', () => {
-  const { tierKeyOf } = require(path.join(HOOKS, 'fresh-session.mts')) as typeof import('../stack/hooks/fresh-session.mts');
+test('a window takes the largest tier it reaches - 1M, 300K, 200K - and under 200K or unknown takes none', async () => {
+  const { tierKeyOf } = await import('../stack/hooks/fresh-session.mts');
   const cases = [[2000000, '1M'], [1000000, '1M'], [999999, '300K'], [300000, '300K'], [299999, '200K'], [200000, '200K'],
     [199999, null], [100000, null], [0, null], [null, null], [undefined, null]];
   for (const [window, tier] of cases)
@@ -226,7 +240,7 @@ test('a window takes the largest tier it reaches - 1M, 300K, 200K - and under 20
 // The DEFAULT is a trigger too, so the whole off switch is all four keys at 0, and the walk's one fresh-session question -
 // whose 'do not use the feature' answer writes `group_off` to the owner and every row riding with it - carries it.
 test('the DEFAULT rides the fresh-session group, so turning the feature off reaches a session with no tier', () => {
-  const rows: Array<{ key: string; group_off?: unknown; asked_with?: string }> = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'environment.json'), 'utf8')).env;
+  const rows = environment.env;
   const owner = rows.find((r) => r.group_off !== undefined && r.key === 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M');
   assert.ok(owner, 'the 1M row owns the group');
   const group = rows.filter((r) => r.asked_with === owner.key).map((r) => r.key).sort();
@@ -245,8 +259,7 @@ test('the model SessionStart or PostModelSwitch recorded decides the window unti
   const stop = (sid: string, tp: string) => run(['guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: root, transcript_path: tp }, env]) === 2;
   const stamped = (model: string, usage: Record<string, number>, at: string) => {
     const tp = session(model, usage);
-    const rows = fs.readFileSync(tp, 'utf8').trim().split('\n').map((l) => ({ ...JSON.parse(l), timestamp: at }));
-    fs.writeFileSync(tp, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    writeRows(tp, readRows(tp).map((row) => ({ ...row, timestamp: at })));
     return tp;
   };
   const past = new Date(Date.now() - 3600000).toISOString();
@@ -285,9 +298,11 @@ test('guard-stop-contract (turn end): once offered, the offer re-arms only after
   const logDir = fs.mkdtempSync(path.join(TMP, 'rearm-'));
   const tp = session('claude-opus-5', carry(450000));
   const grow = (ctx: number) => {
-    const rows = fs.readFileSync(tp, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-    rows[1].message.usage = carry(ctx);
-    fs.writeFileSync(tp, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const rows = readRows(tp);
+    const judged = rows[1];
+    assert.ok(judged, 'the transcript has its judged row');
+    judged.message.usage = carry(ctx);
+    writeRows(tp, rows);
   };
   const route = 'guard-stop-contract (turn end)';
   assert.equal(offered(route, tp, {}, logDir), true, '450,000: the first offer');

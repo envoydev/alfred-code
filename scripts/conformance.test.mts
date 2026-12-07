@@ -201,9 +201,10 @@ test('loadBundle: a --hook-blocks folder reads hook-blocks-<sid>.jsonl or <sid>.
         fs.writeFileSync(path.join(dir, 'hook-blocks-s.jsonl'), jsonl([{ ts: '2026-10-25T10:00:00.000Z', hook: 'shell-guards.js', mode: 'probe', kind: 'bg-note' }]));
         assert.deepStrictEqual(cf.loadBundle(t, { hookBlocks: dir }).state.ledger?.map((r) => r.kind), ['bg-note']);
         const docs = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-'));
-        fs.writeFileSync(path.join(docs, 's.jsonl'), jsonl([{ ts: '2026-10-25T10:00:00.000Z', hook: 'preferences-session.js', mode: 'probe', kind: 'preferences-push' }]));
-        assert.deepStrictEqual(cf.loadBundle(t, { hookBlocks: docs }).state.ledger?.map((r) => r.kind), ['preferences-push'], "the docs root's own <sid>.jsonl");
-        fs.rmSync(docs, { recursive: true, force: true });
+        try {
+            fs.writeFileSync(path.join(docs, 's.jsonl'), jsonl([{ ts: '2026-10-25T10:00:00.000Z', hook: 'preferences-session.js', mode: 'probe', kind: 'preferences-push' }]));
+            assert.deepStrictEqual(cf.loadBundle(t, { hookBlocks: docs }).state.ledger?.map((r) => r.kind), ['preferences-push'], "the docs root's own <sid>.jsonl");
+        } finally { fs.rmSync(docs, { recursive: true, force: true }); }
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 // The project split (spec 2026-10-29 section 3): the run book is RUN-AND-DEBUG-AWARENESS.md now. A1 and A2 read it beside
@@ -225,6 +226,39 @@ test('A1 / A2: a session reading the run book under its new name holds too', () 
 test('lint: a claim whose marker left its file fails, naming the claim id (A7.5)', () => {
     assert.match(cf.lintConformance([{ id: 'N1', source: { file: 'scripts/skill-comply.mts', marker: 'no such line' } }]).join('\n'), /N1/);
     assert.deepStrictEqual(cf.lintConformance(cf.loadClaims()), []);
+});
+// The claims file's own checks: each fault is refused, naming the claim and the fault - a step type only an object's
+// prototype carries (`constructor`) included, which a plain lookup of skill-comply's SKIP_TYPES took for a known type.
+test('loadClaims: each fault of a claim is refused, naming the claim and the fault', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cf-claims-'));
+    try {
+        const file = path.join(dir, 'claims.json');
+        const base = { id: 'X1', area: 'flow', claim: 'c', source: { file: 'scripts/conformance.mts', marker: 'm' }, window: { opens: 'session' }, steps: [{ id: 's', type: 'tool_used', tool: 'Read' }] };
+        const load = (claim: Record<string, unknown>): string => {
+            fs.writeFileSync(file, JSON.stringify({ claims: [claim] }));
+            try { cf.loadClaims(file); } catch (err) { return err instanceof Error ? err.message : String(err); }
+            return 'loaded';
+        };
+        assert.strictEqual(load(base), 'loaded', 'the base claim loads');
+        const state = { id: 's', type: 'x_state', source: 'ledger', match: { kind: 'x' } };
+        const faults: [Record<string, unknown>, string][] = [
+            [{ area: 'nowhere' }, "unknown area 'nowhere'"],
+            [{ window: { opens: { skill: 'a', event: 'Read' } } }, 'window.opens takes one of session, turn, skill or event, not skill and event'],
+            [{ window: { opens: { seat: 'x', lookback: 3 } } }, 'window.opens.lookback needs an event'],
+            [{ window: { opens: { event: 'Read', from: 'Glob', lookback: 2 } } }, 'window.opens takes a from anchor or a lookback, not both'],
+            [{ window: { opens: 'turn', closes: 'end' } }, "window.closes 'end' does not fit this window (prompt)"],
+            [{ window: { opens: { event: 'Read', when: { typed: '(' } } } }, 'window.opens.when.typed: /(/ does not compile'],
+            [{ steps: [{ id: 's', type: 'nope' }] }, "step s: unknown step type 'nope'"],
+            [{ steps: [{ id: 's', type: 'constructor' }] }, "step s: unknown step type 'constructor'"],
+            [{ steps: [{ ...state, source: 'diary' }] }, "step s: unknown x_state source 'diary'"],
+            [{ steps: [{ ...state, keeps: 3 }] }, 'step s: keeps is a positive count beside a perEvent'],
+            [{ steps: [{ ...state, tie: { row: 'slug', open: 'command', capture: 'x' } }] }, 'step s: tie.capture needs a group to tie by'],
+        ];
+        for (const [change, fault] of faults) {
+            const said = load({ ...base, ...change });
+            assert.ok(said.includes(`claim X1: ${fault}`), `${fault} - got: ${said}`);
+        }
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 test('event windows: the lookback counts tool calls, a from anchor starts the window, unless reads the typed turns inside, a seat is graded on its own run', () => {
     const say = (text: string) => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
@@ -309,12 +343,12 @@ test('S1 and S2 open on the new name too (spec section 10)', () => {
         const claim = claimOf(id);
         assert.strictEqual(graded(fixtureOf(id, 'held'), [claim]).held, 1, `${id}: the recorded old-name session still holds`);
         const dir = fs.mkdtempSync(path.join(os.tmpdir(), `conformance-${id}-`));
-        fs.cpSync(path.join(fixtures, id, 'held'), dir, { recursive: true });
-        const transcript = path.join(dir, 's.jsonl');
-        const text = fs.readFileSync(transcript, 'utf8');
-        assert.ok(text.includes('habits-output-scorer'), `${id}: the fixture names the old skill`);
         try
         {
+            fs.cpSync(path.join(fixtures, id, 'held'), dir, { recursive: true });
+            const transcript = path.join(dir, 's.jsonl');
+            const text = fs.readFileSync(transcript, 'utf8');
+            assert.ok(text.includes('habits-output-scorer'), `${id}: the fixture names the old skill`);
             for (const [skill, seat] of [['mode-output-scorer', 'output-scorer'], ['mode-output-scoring', 'output-scoring']])
             {
                 fs.writeFileSync(transcript, text.split('habits-output-scorer').join(skill).split('output-scorer"').join(`${seat}"`));

@@ -1,5 +1,5 @@
 // PreCompact capture (improvement plan 2.2): guard-fresh-session-start.js writes
-// <docs-path>/flow/COMPACT-STATE before a compaction - the live plan file, the open flow stamps with
+// <data root>/state/sessions/COMPACT-STATE-<sid> before a compaction - the live plan file, the open flow stamps with
 // their ages, the files this session wrote - with no model call, and the SessionStart `compact`
 // injection points at it.
 import test from 'node:test';
@@ -10,16 +10,18 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
+import { planFolder, PLANS as PLAN_ROOT } from './plan-folder-fixture.mts';
 
-const require = createRequire(import.meta.url);
 isolateHookSuite();
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.mts unattended()
 
-const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-fresh-session-start.js');
+const HOOKS_DIR = path.join(import.meta.dirname, '..', 'stack', 'hooks');
+const HOOK = path.join(HOOKS_DIR, 'guard-fresh-session-start.js');
+const SHELL = path.join(HOOKS_DIR, 'shell-guards.js');
+const FILES = path.join(HOOKS_DIR, 'file-guards.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'compact-state-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
@@ -41,6 +43,13 @@ type Env = NodeJS.ProcessEnv;
 type Row = Record<string, unknown>; // a transcript row, a hook payload or a tool input
 type HookResult = { status: 0 | 2 | 'ask' | 'deny', stdout: string, stderr: string }; // what one hook run decided (verdictResult), its output as text
 type Project = ReturnType<typeof project>;
+const isRowList = (value: unknown): value is Row[] => Array.isArray(value) && value.every((row) => row !== null && typeof row === 'object');
+// the session's hook-blocks ledger, '' while no hook has written one
+const ledgerOf = (p: Project): string =>
+{
+    const file = path.join(p.root, '.alfred', 'statistics', 'hook-blocks', `${p.sid}.jsonl`);
+    return fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : '';
+};
 
 let seq = 0;
 function project()
@@ -141,9 +150,8 @@ test('compact-state: with no plan in the transcript the newest plan under the do
 
     // PF1: a plan call names the live plan by its folder; with none in the transcript a folder plan newer than every flat
     // file is the newest, an older one leaves the flat pick
-    const { planFolder: pf } = require('./plan-folder-fixture.mts') as typeof import('./plan-folder-fixture.mts');
     const call = project();
-    pf(call.root, 'csv');
+    planFolder(call.root, 'csv');
     call.run({ hook_event_name: 'PreCompact', trigger: 'manual', transcript_path: call.transcript([toolUse('Bash', { command: 'node .claude/hooks/plan-status.js start --plan csv --task 1' })]) });
     assert.match(fs.readFileSync(call.state, 'utf8'), /^live plan: \.alfred\/docs\/work\/plans\/csv\/$/m);
     const newer = project();
@@ -152,11 +160,11 @@ test('compact-state: with no plan in the transcript the newest plan under the do
     fs.writeFileSync(flat, 'old');
     const hour = new Date(Date.now() - 3600000);
     fs.utimesSync(flat, hour, hour);
-    pf(newer.root, 'csv');
+    planFolder(newer.root, 'csv');
     newer.run({ hook_event_name: 'PreCompact', trigger: 'manual', transcript_path: newer.transcript([toolUse('Bash', { command: 'ls' })]) });
     assert.match(fs.readFileSync(newer.state, 'utf8'), /^live plan: \.alfred\/docs\/work\/plans\/csv\/ \(newest under the docs root\)$/m);
     const older = project();
-    const folder = pf(older.root, 'csv');
+    const folder = planFolder(older.root, 'csv');
     for (const f of [folder.md, path.join(folder.dir, 'status.json')]) fs.utimesSync(f, hour, hour);
     fs.writeFileSync(path.join(older.root, '.alfred', 'docs', 'work', 'plans', 'new.md'), 'new');
     older.run({ hook_event_name: 'PreCompact', trigger: 'manual', transcript_path: older.transcript([toolUse('Bash', { command: 'ls' })]) });
@@ -285,10 +293,10 @@ test('compact-state: a Windows plan path - backslashes, as Claude Code writes fi
     assert.match(fs.readFileSync(p.state, 'utf8'), /^live plan: C:\\r\\\.alfred\\docs\\plans\\2026-10-11-live\.md$/m);
 });
 
-test('compact-state: an automatic compaction records its context, and the trigger is held under it (C08)', () =>
+test('compact-state: an automatic compaction records its context, and the trigger is held under it (C08)', async () =>
 {
     const p = project();
-    const fresh = require('../stack/hooks/fresh-session.mts') as typeof import('../stack/hooks/fresh-session.mts');
+    const fresh = await import('../stack/hooks/fresh-session.mts');
     // timed rows, as every real transcript's: a row with no time is an unknown gap, held for the settle pass (R133)
     const t = (ms: number) => new Date(Date.now() - ms).toISOString();
     const tp = p.transcript([{ ...usageRow('f', { cache_creation_input_tokens: 90000 }), timestamp: t(5000) }, { ...usageRow('a', { cache_read_input_tokens: 316849 }), timestamp: t(2000) }]);
@@ -297,7 +305,7 @@ test('compact-state: an automatic compaction records its context, and the trigge
     p.run({ hook_event_name: 'PreCompact', trigger: 'auto', transcript_path: tp });
     fs.appendFileSync(tp, JSON.stringify({ ...boundary('auto', 317321), timestamp: t(0) }) + '\n');   // the harness writes the boundary after PreCompact
     p.run({ hook_event_name: 'SessionStart', source: 'compact', transcript_path: tp });
-    const rows: Row[] = JSON.parse(fs.readFileSync(path.join(p.sessions, 'compact-points.json'), 'utf8'));
+    const rows = pointsOf(p);
     assert.deepStrictEqual(rows.map((r) => [r.model, r.tokens]), [['claude-opus-5-5', 316849], ['claude-opus-5-5', 317321]]);
     assert.doesNotMatch(fs.readFileSync(p.state, 'utf8'), /compact-points/, 'the record is no flow stamp');
     // the engine reads it: the 1M tier's 400k trigger is held at 90% of the lowest point, 285,164 (requires the model
@@ -349,9 +357,9 @@ test('compact-state: an automatic compaction records its context, and the trigge
 // Audit 2026-10-20 C10 (81ebfa5f, 1aebc759, b28289bf): a 350k window in settings.local.json had no effect - three sessions
 // compacted at 466.8k-469.7k - while the asks quoted 350k. Once this project's own compactions show it, the key is no
 // window, and the start hook says so once.
-test('compact-state: a configured auto-compact window the compactions show was not honoured stops being quoted (audit 2026-10-20 C10)', () =>
+test('compact-state: a configured auto-compact window the compactions show was not honoured stops being quoted (audit 2026-10-20 C10)', async () =>
 {
-    const fresh = require('../stack/hooks/fresh-session.mts') as typeof import('../stack/hooks/fresh-session.mts');
+    const fresh = await import('../stack/hooks/fresh-session.mts');
     const ago = (h: number) => new Date(Date.now() - h * 3600000).toISOString();
     const local = (p: Project, mtimeHoursAgo: number) => {
         const f = path.join(p.root, '.claude', 'settings.local.json');
@@ -379,8 +387,8 @@ test('compact-state: a configured auto-compact window the compactions show was n
         const start = startText(p.run({ hook_event_name: 'SessionStart', source: 'compact', transcript_path: tp }, env));
         assert.match(start, /The 350k autoCompactWindow in \.claude\/settings\.local\.json was not honoured: this project compacted at ~467k/);
         assert.match(start, /`\/autocompact <value>` saves a window for this model in the user settings/);
-        const point = JSON.parse(fs.readFileSync(path.join(p.sessions, 'compact-points.json'), 'utf8')).pop();
-        assert.ok(Date.parse(point.started) <= Date.now() - 0.9 * 3600000, 'the point records when its session started');
+        const point = pointsOf(p).at(-1);
+        assert.ok(point && Date.parse(String(point.started)) <= Date.now() - 0.9 * 3600000, 'the point records when its session started');
         assert.strictEqual(engine(p, tp, p.sid).autoCompactWindow(), null, 'the key is no window now');
         assert.strictEqual(fresh.knownWindow(), 1000000, 'the model\'s own window stands');
         assert.doesNotMatch(startText(p.run({ hook_event_name: 'SessionStart', source: 'compact', transcript_path: tp }, env)), /not honoured/, 'said once per session');
@@ -429,7 +437,7 @@ test('compact-state: a configured auto-compact window the compactions show was n
 // the same compaction in a session launched after the save still does.
 test('compact-state: a /clear-started session after the save proves nothing about the window; a launch after the save does', async () =>
 {
-    const fresh = require('../stack/hooks/fresh-session.mts') as typeof import('../stack/hooks/fresh-session.mts');
+    const fresh = await import('../stack/hooks/fresh-session.mts');
     const ago = (h: number) => new Date(Date.now() - h * 3600000).toISOString();
     const saved = { ...process.env };
     try
@@ -451,7 +459,8 @@ test('compact-state: a /clear-started session after the save proves nothing abou
                 { ...usageRow('a', { cache_read_input_tokens: 967300 }), timestamp: ago(0.1) }, { ...boundary('auto', 967600), timestamp: ago(0.09) }]);
             process.env.CLAUDE_PROJECT_DIR = p.root;
             const out = p.run({ hook_event_name: 'SessionStart', source: 'compact', transcript_path: tp }, env).stdout;
-            const point = JSON.parse(fs.readFileSync(path.join(p.sessions, 'compact-points.json'), 'utf8')).pop();
+            const point = pointsOf(p).at(-1);
+            assert.ok(point, 'the compaction recorded a point');
             fresh.use({ transcript_path: tp, cwd: p.root, session_id: p.sid });
             return { out, point, window: fresh.autoCompactWindow(), p, tp };
         };
@@ -467,7 +476,7 @@ test('compact-state: a /clear-started session after the save proves nothing abou
         // (the usage audit's C1a residual, closed 2026-11-19).
         const legacy = compacted(false);
         const file = path.join(legacy.p.sessions, 'compact-points.json');
-        fs.writeFileSync(file, JSON.stringify((JSON.parse(fs.readFileSync(file, 'utf8')) as Row[]).map(({ cleared, ...row }) => row)));
+        fs.writeFileSync(file, JSON.stringify(pointsOf(legacy.p).map(({ cleared, ...row }) => row)));
         const reread = await import(pathToFileURL(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'fresh-session.mts')).href + '?fresh=' + Date.now()) as typeof import('../stack/hooks/fresh-session.mts');
         reread.use({ transcript_path: legacy.tp, cwd: legacy.p.root, session_id: legacy.p.sid });
         assert.strictEqual(reread.autoCompactWindow(), 400000, 'a legacy point with no cleared field leaves the key the window');
@@ -586,9 +595,6 @@ test('compact-state: the hold reaches an edit and a shell call through their one
 {
     // The measured sessions went on with Bash and Edit after the compaction; both tools carry only their dispatcher
     // (2.1.5 M3), which runs the hook in-process from the manifest's folded rows.
-    const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-    const SHELL = path.join(HOOKS, 'shell-guards.js');
-    const FILES = path.join(HOOKS, 'file-guards.js');
     const env = { ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'hold-via-')) };
     const rows = [usageRow('f', { cache_creation_input_tokens: 40000 }), usageRow('a', { cache_read_input_tokens: 316000 }), boundary('auto', 317000)];
     const p = project();
@@ -674,9 +680,6 @@ test('compact-state: the prompt ending an idle gap past the clock hours is offer
 // 2ca8e8ee: 47 at 342k-390k). The gap leaves the compaction route's hold, marked idle: reads pass, the first change is held.
 test('compact-state: the idle gap leaves a hold the first change meets, released as the compaction hold is (audit 2026-10-11 SD11)', () =>
 {
-    const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-    const SHELL = path.join(HOOKS, 'shell-guards.js');
-    const FILES = path.join(HOOKS, 'file-guards.js');
     const env = { ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'idle-hold-')) };
     const ago = (h: number) => new Date(Date.now() - h * 3600000).toISOString();
     const rows = (carry = 289900) => [{ ...usageRow('f', { cache_creation_input_tokens: 77600 }), timestamp: ago(20) }, { ...usageRow('l', { cache_read_input_tokens: carry }), timestamp: ago(19) }];
@@ -722,9 +725,6 @@ test('compact-state: the idle gap leaves a hold the first change meets, released
 // typed prompt ended the gap - and 52 messages ran at 198-244k after the cache went cold. The answer arms the idle hold.
 test('compact-state: an ask answered after a long gap leaves the idle hold for the first change (audit 2026-10-20 C49)', () =>
 {
-    const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-    const SHELL = path.join(HOOKS, 'shell-guards.js');
-    const FILES = path.join(HOOKS, 'file-guards.js');
     const ago = (h: number) => new Date(Date.now() - h * 3600000).toISOString();
     const rows = (gapH: number, carry: number = 289900) => [
         { ...usageRow('f', { cache_creation_input_tokens: 77600 }), timestamp: ago(gapH + 1) },
@@ -767,9 +767,6 @@ test('compact-state: an ask answered after a long gap leaves the idle hold for t
 // route judges that prompt's own gap - yet the ask's hold still denied the first change after it.
 test('U15-1: a typed prompt after the gap answer releases the idle hold', () =>
 {
-    const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-    const SHELL = path.join(HOOKS, 'shell-guards.js');
-    const FILES = path.join(HOOKS, 'file-guards.js');
     const ago = (h: number) => new Date(Date.now() - h * 3600000).toISOString();
     const rows = [
         { ...usageRow('f', { cache_creation_input_tokens: 77600 }), timestamp: ago(5.8) },
@@ -808,8 +805,6 @@ test('U15-1: a typed prompt after the gap answer releases the idle hold', () =>
 // last main-conversation reply wrote; no split is the fallback, one hour; an explicit hour count still overrides.
 test('compact-state: the idle wait follows the cache life the last reply wrote (usage audit 2026-11-03 U16)', () =>
 {
-    const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-    const FILES = path.join(HOOKS, 'file-guards.js');
     const ago = (min: number) => new Date(Date.now() - min * 60000).toISOString();
     const life = (ttl?: string | null, carry: number = 289900) => ({ cache_read_input_tokens: carry, cache_creation_input_tokens: 400,
         ...(ttl ? { cache_creation: { ephemeral_1h_input_tokens: ttl === '1h' ? 400 : 0, ephemeral_5m_input_tokens: ttl === '5m' ? 400 : 0 } } : {}) });
@@ -888,9 +883,6 @@ test('compact-state: the idle wait follows the cache life the last reply wrote (
 // carry to grow REOFFER_GROWTH (1.5x) past the newest answered fresh-session ask, as the Stop and tick routes do.
 test('compact-state: a declined fresh-session ask is not re-offered by the idle routes until the carry grows 1.5x (review fix M4)', () =>
 {
-    const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-    const SHELL = path.join(HOOKS, 'shell-guards.js');
-    const FILES = path.join(HOOKS, 'file-guards.js');
     const ago = (min: number) => new Date(Date.now() - min * 60000).toISOString();
     const life5m = (carry: number) => ({ cache_read_input_tokens: carry, cache_creation_input_tokens: 400,
         cache_creation: { ephemeral_1h_input_tokens: 0, ephemeral_5m_input_tokens: 400 } });
@@ -913,7 +905,7 @@ test('compact-state: a declined fresh-session ask is not re-offered by the idle 
         const edit = () => via(FILES, 'Edit', { file_path: path.join(p.root, 'a.txt'), old_string: 'a', new_string: 'b' });
         const prompt = () => { const r = p.run({ hook_event_name: 'UserPromptSubmit', prompt: 'next card', transcript_path: tp }, env); assert.strictEqual(r.status, 0, r.stderr); return r.stdout ? startText(r) : ''; };
         const add = (...more: unknown[]) => fs.appendFileSync(tp, more.map((r) => JSON.stringify(r)).join('\n') + '\n');
-        const ledger = () => { try { return fs.readFileSync(path.join(p.root, '.alfred', 'statistics', 'hook-blocks', `${p.sid}.jsonl`), 'utf8'); } catch { return ''; } };
+        const ledger = () => ledgerOf(p);
         return { p, tp, env, via, edit, prompt, add, ledger, hold: holdOf({ tmpdir: env.ALFRED_CODE_HOOK_LOG_DIR }, tp) };
     };
 
@@ -993,9 +985,6 @@ test('compact-state: a declined fresh-session ask is not re-offered by the idle 
 // hold, and the next task's first change is the one put to the user; the plan's Resume line is the cursor.
 test('compact-state: a plan task ticked DONE past the trigger holds the next task\'s first change (usage audit 2026-11-03 U13)', () =>
 {
-    const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-    const SHELL = path.join(HOOKS, 'shell-guards.js');
-    const FILES = path.join(HOOKS, 'file-guards.js');
     const plan = (statuses: string[], resume: string = 'next task 2') => ['# Export - plan', '', 'Asked: "export the rows"', `Resume: ${resume}`, '', '## Tasks', '',
         ...statuses.flatMap((s, i) => [`### Task ${i + 1} - slice ${i + 1}`, '', `- status: ${s}`, '- estimate: 10m', ''])].join('\n');
     const DONE = '- status: DONE (`npm test` - 12 passed)';
@@ -1016,7 +1005,7 @@ test('compact-state: a plan task ticked DONE past the trigger holds the next tas
             return r;
         };
         const edit = () => via(FILES, 'Edit', { file_path: path.join(p.root, 'src.js'), old_string: 'a', new_string: 'b' });
-        const ledger = () => { try { return fs.readFileSync(path.join(p.root, '.alfred', 'statistics', 'hook-blocks', `${p.sid}.jsonl`), 'utf8'); } catch { return ''; } };
+        const ledger = () => ledgerOf(p);
         const stopFile = path.join(env.ALFRED_CODE_HOOK_LOG_DIR, `guard-stop-fresh-${tp.replace(/[^a-zA-Z0-9]/g, '_').slice(-80)}.blocked`);
         return { p, tp, env, file, via, tick, edit, ledger, stopFile };
     };
@@ -1119,7 +1108,6 @@ test('compact-state: the chained, hold and idle routes offer only where a fresh 
     const H1 = { cache_creation_input_tokens: F, cache_creation: { ephemeral_1h_input_tokens: F, ephemeral_5m_input_tokens: 0 } };
     const read = (n: number) => ({ cache_read_input_tokens: n });
     const PAYS = /This session carries ~250k tokens per message; with the cache warm \(1h TTL\) a turn re-reads it at 0\.05x the input price\. A fresh session restarts at ~79k, written new at 2x, and pays back in about 23 messages\./;
-    const ledgerOf = (p: Project) => { try { return fs.readFileSync(path.join(p.root, '.alfred', 'statistics', 'hook-blocks', `${p.sid}.jsonl`), 'utf8'); } catch { return ''; } };
 
     // The chained run (the second typed command): judged on the verdict alone, no size floor.
     const user = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
@@ -1159,7 +1147,7 @@ test('compact-state: the chained, hold and idle routes offer only where a fresh 
     const tz = zero.transcript(rows);
     zero.run({ hook_event_name: 'SessionStart', source: 'compact', transcript_path: tz }, env);
     assert.strictEqual(edit(zero, tz).status, 0, 'ctx 0 - no reading after the compaction: the call passes');
-    const holdFile = path.join(env.ALFRED_CODE_HOOK_LOG_DIR, `guard-fresh-compact-${tz.replace(/[^a-zA-Z0-9]/g, '_').slice(-80)}.hold`);
+    const holdFile = holdOf({ tmpdir: env.ALFRED_CODE_HOOK_LOG_DIR }, tz);
     assert.ok(fs.existsSync(holdFile), 'the hold stays armed');
     assert.strictEqual(JSON.parse(fs.readFileSync(holdFile, 'utf8')).denied, 0, 'no denial spent');
     fs.appendFileSync(tz, JSON.stringify(usageRow('b', read(250000))) + '\n');
@@ -1235,10 +1223,10 @@ test('gated stops: a gated cycle\'s gate and build skills wait for a stop after 
         'a folder plan is the design\'s artifact');
 });
 
-test('compact-state: compact-points.json is read from state/sessions/, else from the legacy flow/ (2.8.0)', () =>
+test('compact-state: compact-points.json is read from state/sessions/, else from the legacy flow/ (2.8.0)', async () =>
 {
     const p = project();
-    const fresh = require('../stack/hooks/fresh-session.mts') as typeof import('../stack/hooks/fresh-session.mts');
+    const fresh = await import('../stack/hooks/fresh-session.mts');
     const tp = p.transcript([usageRow('f', { cache_creation_input_tokens: 90000 }), usageRow('a', { cache_read_input_tokens: 100000 })]);
     const point = (dir: string, tokens: number) =>
     {
@@ -1353,8 +1341,8 @@ test('PF-23: after a compaction the answer language follows the personal prefere
 
 // ---- 2026-10-30: Claude Code's idle compaction (about an hour after the last reply, before the prompt cache expires)
 // is no context limit, so it never lowers the fresh-session trigger nor the status file's resumeAt (the user's must-hold).
-const STATUS_JS = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'session-status.mts');
-const FRESH_JS = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'fresh-session.mts');
+const STATUS_MODULE = path.join(HOOKS_DIR, 'session-status.mts');
+const FRESH_MODULE = path.join(HOOKS_DIR, 'fresh-session.mts');
 const MIN = 60000;
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 const stamped = (row: Row, msAgo: number): Row => ({ ...row, timestamp: ago(msAgo) });
@@ -1365,7 +1353,7 @@ const boundaryRow = (preTokens: number | undefined, atMs: number) => ({ type: 's
 // the engine and the status file, read the way a hook process reads them: a child with this session's payload
 function engine(p: Project, tp: string, code: string, env: Env = {})
 {
-    const script = `const S = require(${JSON.stringify(STATUS_JS)}); const F = require(${JSON.stringify(FRESH_JS)});`
+    const script = `const S = require(${JSON.stringify(STATUS_MODULE)}); const F = require(${JSON.stringify(FRESH_MODULE)});`
         + ` const payload = { session_id: ${JSON.stringify(p.sid)}, cwd: ${JSON.stringify(p.root)}, transcript_path: ${JSON.stringify(tp)} }; F.use(payload);`
         + ` const out = (() => { ${code} })(); process.stdout.write(JSON.stringify(out === undefined ? null : out));`;
     const r = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8',
@@ -1376,7 +1364,15 @@ function engine(p: Project, tp: string, code: string, env: Env = {})
 const thresholdOf = (p: Project, tp: string, env?: Env) => engine(p, tp, 'return F.ctxThreshold();', env);
 const resumeAtOf = (p: Project, tp: string, env?: Env) => engine(p, tp, 'return S.buildStatus(payload, { entry: null }).resumeAt;', env);
 const settle = (p: Project, tp: string, now: number, env?: Env) => engine(p, tp, `return F.settleCompactPoints({ now: ${now} });`, env);
-const pointsOf = (p: Project): Row[] => { try { return JSON.parse(fs.readFileSync(path.join(p.sessions, 'compact-points.json'), 'utf8')); } catch { return []; } };
+// the project's recorded compaction points, none while no file is written
+const pointsOf = (p: Project): Row[] =>
+{
+    const file = path.join(p.sessions, 'compact-points.json');
+    if (!fs.existsSync(file)) return [];
+    const rows: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.ok(isRowList(rows), `${file} holds a list of rows`);
+    return rows;
+};
 const holdOf = (p: { tmpdir: string }, tp: string) => path.join(p.tmpdir, `guard-fresh-compact-${tp.replace(/[^a-zA-Z0-9]/g, '_').slice(-80)}.hold`);
 // one compaction through the real hooks: PreCompact, then the boundary and its summary, then the compact start
 function compaction(p: Project, rows: unknown[], { preTokens, env = {} }: { preTokens?: number, env?: Env } = {})
@@ -1414,8 +1410,8 @@ test('idle compaction: an idle compaction leaves the threshold and resumeAt unch
 
 test('idle compaction: a compaction after a prompt that follows a long break is still recorded', () =>
 {
-    const toolUse60 = { ...stamped(usageRow('t1', { cache_read_input_tokens: 230000 }), 60 * MIN) };
-    toolUse60.message = { ...(toolUse60.message as Row), content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'sleep 3600' } }] };
+    const toolUse60 = stamped({ type: 'assistant', message: { id: 't1', model: 'claude-opus-5-5', content: [{ type: 'tool_use', id: 'tu1', name: 'Bash', input: { command: 'sleep 3600' } }],
+        usage: { cache_read_input_tokens: 230000 } } }, 60 * MIN);
     const cases = {
         prompt: [reply(230000, 55 * MIN), stamped(userRow('next step please'), 1 * MIN)],
         notification: [reply(230000, 55 * MIN), stamped(userRow('<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>'), 1 * MIN)],
@@ -1798,12 +1794,8 @@ test('R132: a row naming a Windows device (CON, nul) is kept and never read', ()
 });
 
 // ---- PF1 plan 2: a plan-status call sets the session plan and arms the tick hold on done; the hold passes plan calls ----
-const { planFolder, PLANS: PLAN_ROOT } = require('./plan-folder-fixture.mts') as typeof import('./plan-folder-fixture.mts');
 type PlanOpts = NonNullable<Parameters<typeof planFolder>[2]>;
 const ENGINE = 'node .claude/hooks/plan-status.js';
-const HOOKS_DIR = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-const SHELL = path.join(HOOKS_DIR, 'shell-guards.js');
-const FILES = path.join(HOOKS_DIR, 'file-guards.js');
 const heredoc = (verb: string, rest: string, body: string) => `${ENGINE} ${verb} ${rest} <<'EOF'\n${body}\nEOF`;
 // setup() of the U13 tick test with a folder plan in place of export.md: the carry past the trigger, the hooks fed
 // PreToolUse payloads. more.hold writes a hold file of that route before the first call.
@@ -1815,7 +1807,7 @@ function folderSetup(planOpts: PlanOpts = {}, more: { carry?: number, hold?: str
     const plan = planFolder(p.root, 'csv', { session: p.sid, ...planOpts });
     const via = (hook: string, tool: string, input: Row, extra: Row = {}) => p.run({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, transcript_path: tp, ...extra }, env, hook);
     const edit = () => via(FILES, 'Edit', { file_path: path.join(p.root, 'src.js'), old_string: 'a', new_string: 'b' });
-    const ledger = () => { try { return fs.readFileSync(path.join(p.root, '.alfred', 'statistics', 'hook-blocks', `${p.sid}.jsonl`), 'utf8'); } catch { return ''; } };
+    const ledger = () => ledgerOf(p);
     const statusFile = () => path.join(p.root, '.alfred', 'state', 'sessions', 'status', `${p.sid}.json`);
     const resetStatus = () => fs.rmSync(statusFile(), { force: true });
     if (more.hold)
@@ -1827,7 +1819,7 @@ function folderSetup(planOpts: PlanOpts = {}, more: { carry?: number, hold?: str
             plan.run(['done', '--plan', 'csv', '--task', '1'], 'result: ok 1\n');
             Object.assign(hold, { plan: plan.md, dir: plan.dir, rel: plan.rel, taskId: '1', task: 'Task 1 - slice 1', resume: 'next task 2' });
         }
-        fs.writeFileSync(path.join(env.ALFRED_CODE_HOOK_LOG_DIR, `guard-fresh-compact-${tp.replace(/[^a-zA-Z0-9]/g, '_').slice(-80)}.hold`), JSON.stringify(hold));
+        fs.writeFileSync(holdOf({ tmpdir: env.ALFRED_CODE_HOOK_LOG_DIR }, tp), JSON.stringify(hold));
     }
     return { p, tp, env, plan, via, edit, ledger, statusFile, resetStatus };
 }
@@ -1931,9 +1923,9 @@ test('PF1: the hold passes every plan call on its three routes, and still holds 
 // B3: the one flow-end rule reads another plugin's walk command as it reads alfred-code's. A walk is no slash command that merely ends
 // the flow before it: the walk row leaves `track.slash` false (it is a boolean, `walkOfPrompt(prompt) === ''`), and the next typed
 // slash command ends the walk. `flowEndStep` itself does not change.
-test('flowEndStep: /alfred-tools:update opens a walk as /alfred-code:update does, and the next typed slash command ends it', () =>
+test('flowEndStep: /alfred-tools:update opens a walk as /alfred-code:update does, and the next typed slash command ends it', async () =>
 {
-    const prelude = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+    const prelude = await import('../stack/hooks/hook-prelude.mts');
     const { flowEndStep } = prelude;
     const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
     for (const walk of ['/alfred-code:update', '/alfred-tools:update', '/alfred-tools:install', '/acme-kit:setup acme-app'])
