@@ -40,6 +40,7 @@ interface ShellGuards
     runGuard: (file: string, stdin: Buffer) => Promise<GuardResult>;
     isDenied: (result: GuardResult) => boolean;
     combine: (results: GuardResult[]) => Verdict;
+    exitWithVerdict: (verdict: Verdict) => void;
 }
 interface WiringRow { file?: string; matcher?: string; args?: string }
 interface ToolPayload { tool_name?: unknown; session_id?: unknown }
@@ -68,11 +69,11 @@ const TOOL_ORDER = ['Read', 'Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Grep'
 export const MATCHER = TOOL_ORDER.join('|');
 export const PROTECTIVE = new Set(['guard-secret-value']);
 // The order the guards RUN in: the protective ones first, so a guard stalling past the budget can never drop their
-// verdict (a timed-out PreToolUse command hook's output is discarded and the call continues through the normal
-// permission flow - code.claude.com/docs/en/hooks, 'Timeouts'), the rest in the manifest's order. The
-// answer still lists every message in the manifest's order.
+// verdict (a timed-out command hook's output is discarded - code.claude.com/docs/en/hooks, 'Timeouts' - so under this
+// hook's onFailure "block" the call is refused with the timeout notice alone, and where the host drops that key it runs),
+// the rest in the manifest's order. The answer still lists every message in the manifest's order.
 export const RUN_ORDER = [...NAMES.filter((g) => PROTECTIVE.has(g)), ...NAMES.filter((g) => !PROTECTIVE.has(g))];
-export const matcherFor = (names: string[]): string => TOOL_ORDER.filter((t) => names.some((g) => TOOLS.get(g)?.includes(t))).join('|');
+const matcherFor = (names: string[]): string => TOOL_ORDER.filter((t) => names.some((g) => TOOLS.get(g)?.includes(t))).join('|');
 
 // ---- the wiring ---------------------------------------------------------------------------------
 // The manifest keeps each guard's own file-tool row - the catalog the walk selects from and the csv names.

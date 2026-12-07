@@ -16,23 +16,12 @@ const ENTRY_FILE = fileURLToPath(new URL('./forge-session.js', import.meta.url))
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-// The members of forge.mts and hook-prelude.mts this file reads, and the shapes it builds.
+// The engines beside this file, and the shapes it builds. Hints reads the lexicon's clis and install too, which
+// forge.mts's Lexicon type does not name yet.
+type Forge = typeof import('./forge.mts');
+type Prelude = typeof import('./hook-prelude.mts');
 interface InstallHint { brew?: string; after?: string[]; how?: string }
-interface Hints { clis?: Record<string, string>; kinds?: Record<string, string>; mcpLaunch?: unknown; install?: Record<string, InstallHint> }
-interface Lexicon { hints?: Hints; notice?: string }
-interface Forge
-{
-  loadLexicon: (root: string | null, env?: NodeJS.ProcessEnv) => Lexicon;
-  gitOut: (cwd: string, args: string[]) => string | null;
-  remoteOf: (cwd: string) => string | null;
-  forgeServersOf: (root: string, env: NodeJS.ProcessEnv, marks: unknown) => string[];
-}
-interface Prelude
-{
-  blockingStdio: () => void;
-  standDown: (hook: string) => boolean;
-  cursorStandDown: (input: object, file: string) => boolean;
-}
+interface Hints { clis?: Record<string, string>; kinds?: Record<string, string>; mcpLaunch?: string[]; install?: Record<string, InstallHint> }
 interface Profile { host: string | null; kind: string | null; remote: string | null; clis: string[]; mcp: string[]; root: string }
 interface ProfileView { host: string | null; kind: string | null; remote: string | null; clis?: string[]; mcp?: string[] }
 interface PlanOptions { platform?: string; hasBrew?: boolean; env?: NodeJS.ProcessEnv }
@@ -44,14 +33,18 @@ let forge: Forge | null = null;
 try { forge = require(path.join(import.meta.dirname, 'forge.mts')) as Forge; } catch { /* no engine: no line */ }
 // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every hook. Fail-open: no
 // prelude runs the hook ungated.
+// Loaded only when this file runs as the hook: loading the prelude applies the project's variables to process.env, which
+// a caller that imports profile or cliPlan never asked for.
 let prelude: Prelude | null = null;
-try { prelude = require(path.join(import.meta.dirname, 'hook-prelude.mts')) as Prelude; prelude.blockingStdio(); } catch { /* no prelude: no gates */ }
+if (IS_MAIN) {
+  try { prelude = require(path.join(import.meta.dirname, 'hook-prelude.mts')) as Prelude; prelude.blockingStdio(); } catch { /* no prelude: no gates */ }
+}
 
-export const LINE_MAX = 200;
+const LINE_MAX = 200;
 const hints = (root: string | null = null, env: NodeJS.ProcessEnv = process.env): Hints => { try { return forge?.loadLexicon(root, env).hints || {}; } catch { return {}; } };
 
 // The host a remote URL names: scp form (git@host:path), a URL (ssh://, https://), or a local path ('local').
-export function hostOf(url: unknown): string {
+function hostOf(url: unknown): string {
   const u = String(url || '').trim();
   const proto = /^[a-z][a-z0-9+.-]*:\/\/(?:[^@/]*@)?(\[[^\]]+\]|[^/:?#]+)/i.exec(u);
   if (proto) return /^file:/i.test(u) ? 'local' : (proto[1] ?? '').toLowerCase();
@@ -80,7 +73,8 @@ function clisOnPath(names: string[], env: NodeJS.ProcessEnv): string[] {
 // { host, kind, remote, clis, mcp, root } for the repo at `cwd`; `root` is the project whose vocabulary was read, so
 // cliPlan reads the same one.
 export function profile(cwd: string, env: NodeJS.ProcessEnv = process.env): Profile {
-  const engine = forge as Forge;
+  const engine = forge;
+  if (!engine) throw new Error('forge.mts is not beside this hook');
   const root = env.CLAUDE_PROJECT_DIR || engine.gitOut(cwd, ['rev-parse', '--show-toplevel']) || cwd;
   // The vocabulary of the project profiled (its overlay may name a self-hosted forge - R013), not this process's folder.
   const h = hints(root, env);

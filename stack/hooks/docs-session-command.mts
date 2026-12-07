@@ -17,6 +17,8 @@
 // `docs-session:<part>` in ALFRED_CODE_HOOKS_OFF turns a part off - block, gate or ask (the env audit of 2026-10-21;
 // the old ALFRED_CODE_DOCS_BLOCK / _GATE / _ASK at 0 still do for the 2.x line - hook-prelude.mts partOff).
 import fs, { existsSync, realpathSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import os from 'os';
 import path from 'path';
@@ -74,35 +76,14 @@ type AskRow = { id: string, heading: string, file: string, first: string, hash?:
 type WarnRow = { id: string, heading: string, file: string, first: string };
 type Resolved = { warn: WarnRow, ask?: undefined } | { ask: AskRow, warn?: undefined } | null;
 type Owner = { member: { root: string, rel: string, key: string } | null, file: string, targets: string[], git: boolean } | null;
-// What the hook reads of preferences-session.js, whose Object.assign members the compiler cannot see.
-type PreferencesSession = { ownerOf: (input: HookInput, start: string) => Owner, pathLine: (target: string) => string, withPathLine: (reason: string, line: string) => string };
-type PlanStatusEngine = { readStatus: (dir: string) => { ok: false } | { ok: true, status: { approvedAt: string | null, reopenedAt: string | null, completedAt: string | null } } };
-type GitCall = { sub: string | null, argv: string[], dirs: string[] };
-type ShellWord = { name: string, argv: string[] };
-type ScanTarget = { unknown?: boolean, raw?: unknown, verb: string };
-type Scan = { targets: ScanTarget[], expandVars: (text: string) => string };
+type PreferencesSession = typeof import('./preferences-session-command.mts');
+type PlanStatusEngine = typeof import('./plan-status-command.mts');
 type DeadRow = { file: string, id: string, glob: string };
 type DeadScope = DeadRow & { matches: (file: string) => boolean };
 type PrefsReader = { deadScopes: (root: string) => { doc?: { file?: unknown } | null, id: string, glob: string }[], scopeOf: (glob: string) => { test: (file: string) => boolean }[], scopeWitnesses?: (root: string) => { file: string, id: string, glob: string, witness: string | null }[], scopeDocsKey?: (root: string) => string };
-// What the hook reads of hook-prelude.mts, whose Object.assign members the compiler cannot see.
-type Prelude = {
-  envOf: (env: NodeJS.ProcessEnv, suffix: string) => string | undefined;
-  unattended?: (input?: HookInput, env?: NodeJS.ProcessEnv) => boolean;
-  stopHeldThisCycle: (hook: string, input: HookInput) => boolean;
-  markStopHeld: (hook: string, input: HookInput) => void;
-  standDown: (hook: string) => boolean;
-  partOff?: (hook: string, part: Part) => boolean;
-  hookDisabled: (hook: string) => boolean;
-  cursorStandDown: (input: HookInput, file: string) => boolean;
-  askOrBlock: (input: HookInput, reason: string, options: { guard: string, cls: string, route: string }) => unknown;
-  verdictFields: () => object;
-  sweepStale: (dir: string, prefix: string) => unknown;
-  tempRoots: () => string[];
-  askTimeoutMarker: (sessionId: string | undefined) => string;
-  gitSafe: (argv: string[], opts?: GitOptions) => [string, string[], GitOptions];
-  leavesProject: (dir: string, project: string | undefined) => boolean;
-};
-const gitSafe: (argv: string[], opts?: GitOptions) => [string, string[], GitOptions] = (argv, opts) => (require('./hook-prelude.mts') as unknown as Prelude).gitSafe(argv, opts);
+type Prelude = typeof import('./hook-prelude.mts');
+type GitSafe = (argv: string[], opts?: GitOptions) => [string, string[], GitOptions];
+const gitSafe: GitSafe = (argv, opts) => (require('./hook-prelude.mts') as { gitSafe: GitSafe }).gitSafe(argv, opts);
 
 // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
@@ -114,26 +95,26 @@ let unattended: (input?: HookInput, env?: NodeJS.ProcessEnv) => boolean = () => 
 // The Stop chain (hook-prelude.mts stopHeldThisCycle): without the prelude, any continuation stands down - the old reading.
 let stopHeld: (input: HookInput) => boolean = (input) => !!(input && input.stop_hook_active);
 let markHeld: (input: HookInput) => void = () => {};
+// A part's off switch (hook-prelude.mts partOff); with no prelude, the old per-part keys alone.
+const LEGACY_PART = { block: 'DOCS_BLOCK', gate: 'DOCS_GATE', ask: 'DOCS_ASK' };
+let partOff: (hook: string, part: Part) => boolean = (hook, part) => envOf(process.env, LEGACY_PART[part]) === '0';
 if (IS_MAIN) {
   let off = false;
   try {
-    const prelude = (require('./hook-prelude.mts') as unknown as Prelude);
+    const prelude = (require('./hook-prelude.mts') as Prelude);
     envOf = prelude.envOf;
     unattended = prelude.unattended || unattended;
     if (prelude.stopHeldThisCycle) {
       stopHeld = (input) => prelude.stopHeldThisCycle('docs-session', input);
       markHeld = (input) => prelude.markStopHeld('docs-session', input);
     }
+    partOff = prelude.partOff || partOff;
     off = prelude.standDown('docs-session');
   } catch { /* an install without the prelude runs the hook unchanged */ }
   // Outside the try: the shell-guard dispatcher runs this file in-process, where that catch would swallow the exit.
   if (off) process.exit(0);
 }
 
-// A part's off switch (hook-prelude.mts partOff); with no prelude, the old per-part keys alone.
-const LEGACY_PART = { block: 'DOCS_BLOCK', gate: 'DOCS_GATE', ask: 'DOCS_ASK' };
-let partOff: (hook: string, part: Part) => boolean = (hook, part) => envOf(process.env, LEGACY_PART[part]) === '0';
-try { partOff = (require('./hook-prelude.mts') as unknown as Prelude).partOff || partOff; } catch { /* an install without the prelude reads the old keys */ }
 const docsOff = (part: Part) => partOff('docs-session', part);
 
 // layout.mts's reader when it is beside this file; an older copy route without layout.mts reads the fixed root itself.
@@ -335,7 +316,7 @@ export function stashMoves(command: string, base: string, root: string): string[
   if (!shellReader || !/\bstash\b/.test(command)) return [];
   const lines = (dir: string, args: string[]): string[] => {
     try {
-      return (require('child_process') as typeof import('child_process')).execFileSync(...gitSafe(['-c', 'core.quotePath=false', ...args], { cwd: dir, timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] }))
+      return execFileSync(...gitSafe(['-c', 'core.quotePath=false', ...args], { cwd: dir, timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] }))
         .toString('utf8').split('\n').filter(Boolean);
     } catch { return []; }
   };
@@ -625,7 +606,7 @@ async function main(): Promise<void> {
   if (!event) return;
   // GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
   let cursorOff = false;
-  try { cursorOff = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).cursorStandDown(input, ENTRY_FILE); } catch { /* no prelude: run */ }
+  try { cursorOff = (require('./hook-prelude.mts') as Prelude).cursorStandDown(input, ENTRY_FILE); } catch { /* no prelude: run */ }
   if (cursorOff) return;
   let root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
   if (BUDGETED_EVENTS.has(event)) DEADLINE = PROCESS_START + HOOK_BUDGET_MS;
@@ -648,10 +629,10 @@ async function main(): Promise<void> {
   let undo: (() => void) | null = null;
   let rel = '';
   if (event === 'PreToolUse' && layout && typeof layout.hasMembers === 'function' && layout.hasMembers(start)) {
-    try { const ps = (require('./preferences-session-command.mts') as unknown as PreferencesSession); OWNER = ps.ownerOf(input, start); member = OWNER && OWNER.member;
+    try { const ps = (require('./preferences-session-command.mts') as PreferencesSession); OWNER = ps.ownerOf(input, start); member = OWNER && OWNER.member;
       if (member) { rel = toPosix(path.relative(layout.realpathOrSelf(start), member.root)); PATH_LINE = ps.pathLine(rel); } } catch {}
     if (member) undo = layout.enterMember(member.root);
-    try { if (member && (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).hookDisabled('docs-session')) return (undo as () => void)(); } catch {}
+    try { if (member && (require('./hook-prelude.mts') as Prelude).hookDisabled('docs-session')) return (undo as () => void)(); } catch {}
   }
   const bind = async (m: { root: string, key: string } | null): Promise<Docs> => {
     root = m ? m.root : start; MEMBER = m ? m.key : ''; HOME = m ? start : null; MEMBER_REL = m ? rel : '';
@@ -747,7 +728,7 @@ function sweepStrandedRoot(root: string): number | null {
   const state = (e: import('fs').Dirent): boolean => (e.isDirectory() && STATE_DIRS.has(e.name)) || (e.isFile() && (STATE_FILES.has(e.name) || OS_LITTER.has(e.name)));
   if (!entries.every(state)) return null;
   try {
-    const tracked = (require('child_process') as typeof import('child_process')).execFileSync(...gitSafe(['ls-files', '-z', '--', LEGACY_DOCS_ROOT], { cwd: root, timeout: gitTimeout() || 1, stdio: ['ignore', 'pipe', 'ignore'] }));
+    const tracked = execFileSync(...gitSafe(['ls-files', '-z', '--', LEGACY_DOCS_ROOT], { cwd: root, timeout: gitTimeout() || 1, stdio: ['ignore', 'pipe', 'ignore'] }));
     if (tracked.length) return null;
   } catch { /* no repo: nothing is tracked */ }
   let files = 0;
@@ -813,13 +794,13 @@ function recordUntracked(input: HookInput, root: string): string {
     }
     if (!file) {
       let head = '';
-      try { head = (require('child_process') as typeof import('child_process')).execFileSync(...gitSafe(['rev-parse', '--verify', '-q', 'HEAD'], { cwd: root, timeout: gitTimeout() || 1, stdio: ['ignore', 'pipe', 'ignore'] })).toString().trim(); } catch { /* no commit yet, or no repo - ls-files below tells them apart */ }
+      try { head = execFileSync(...gitSafe(['rev-parse', '--verify', '-q', 'HEAD'], { cwd: root, timeout: gitTimeout() || 1, stdio: ['ignore', 'pipe', 'ignore'] })).toString().trim(); } catch { /* no commit yet, or no repo - ls-files below tells them apart */ }
       file = find(`untracked-at-start-${/^[0-9a-f]{7,64}$/.test(head) ? head : 'unborn'}`);
     }
     if (fs.existsSync(file)) list = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
     else if (later) return '';
     else {
-      const out = (require('child_process') as typeof import('child_process')).execFileSync(...gitSafe(['-c', 'core.quotePath=false', 'ls-files', '--others', '--exclude-standard', '-z'],
+      const out = execFileSync(...gitSafe(['-c', 'core.quotePath=false', 'ls-files', '--others', '--exclude-standard', '-z'],
         { cwd: root, timeout: gitTimeout() || 1, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8');
       // The stack's own files are never the change: the docs root, and the data root's state/ and statistics/.
       const own = [docsRootEnv(), ...(layout ? ['state', 'statistics'].map((d) => path.join(layout.dataRoot(), d)) : [])]
@@ -843,7 +824,7 @@ function recordUntracked(input: HookInput, root: string): string {
 export function sweepRecords(dir: string, now: number = Date.now(), { project = process.env.CLAUDE_PROJECT_DIR }: { project?: string | undefined } = {}) {
   try {
     // a state folder inside the project that a link takes outside it is never swept (hook-prelude.mts sweepStale)
-    try { if ((require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).leavesProject(dir, project)) return; } catch { /* no prelude: swept as before */ }
+    try { if ((require('./hook-prelude.mts') as Prelude).leavesProject(dir, project)) return; } catch { /* no prelude: swept as before */ }
     for (const f of fs.readdirSync(dir)) {
       if (!f.startsWith('untracked-at-start-') && !f.startsWith('untracked-session-')) continue;
       const full = path.join(dir, f);
@@ -1104,7 +1085,7 @@ const HOLD_ROUTE = 'repeat the change now; the docs it needed are in the reason'
 // A SubagentHandback is denied in every mode (canAsk). With no prelude: today's deny.
 function blockWrite(input: HookInput, reason: string, route: string = HOLD_ROUTE) {
   let prelude: Prelude | null = null;
-  try { prelude = (require('./hook-prelude.mts') as unknown as Prelude); } catch { /* an install without the prelude denies as before */ }
+  try { prelude = (require('./hook-prelude.mts') as Prelude); } catch { /* an install without the prelude denies as before */ }
   if (prelude && prelude.askOrBlock) { prelude.askOrBlock(input, reason, { guard: 'docs-session', cls: 'route', route }); return; }
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } })); // guard-ask fallback: no prelude
 }
@@ -1208,7 +1189,7 @@ function seatAsk(input: HookInput, root: string, docs: Docs, a: AgentState, key:
 }
 
 // What the tool is about to touch, project-relative.
-export function toolPaths(input: HookInput, root: string): string[] {
+function toolPaths(input: HookInput, root: string): string[] {
   const t = input.tool_input || {};
   const out = [];
   for (const p of [t.file_path, t.path, t.relative_path, t.notebook_path]) if (typeof p === 'string' && p) out.push(p);
@@ -1230,14 +1211,14 @@ function projectWrites(command: string): string[] {
   const out: string[] = [];
   const flagged = (rest: string[], ...names: string[]): string => { const o = rest.findIndex((w) => names.includes(w)); return o >= 0 && rest[o + 1] ? (rest[o + 1] as string) : UNKNOWN_SOURCE_WRITE; };
   if (!shellReader) return out;
-  for (const g of (shellReader.gitCalls(command) as GitCall[])) {
+  for (const g of shellReader.gitCalls(command)) {
     if (g.sub === 'apply') out.push(UNKNOWN_SOURCE_WRITE);
     else if (g.sub === 'restore' || (g.sub === 'checkout' && g.argv.includes('--'))) {
       const at = g.argv.indexOf('--');
       out.push(...(at >= 0 ? g.argv.slice(at + 1) : g.argv).filter((w) => !w.startsWith('-')));
     }
   }
-  for (const w of (shellReader.commandWords(command) as ShellWord[])) {
+  for (const w of shellReader.commandWords(command)) {
     if (w.name === 'dotnet' && w.argv[0] === 'new') out.push(flagged(w.argv, '-o', '--output'));
     else if (w.name === 'dotnet' && w.argv[0] === 'ef' && w.argv[1] === 'migrations' && /^(add|remove)$/.test(w.argv[2] || '')) out.push(flagged(w.argv, '-p', '--project'));
     else if (w.name === 'dd') out.push(...w.argv.filter((a) => a.startsWith('of=')).map((a) => a.slice(3)));
@@ -1255,7 +1236,7 @@ const isUnknown = (t: unknown): boolean => t === UNKNOWN_SOURCE_WRITE || t === U
 // still unexpanded names none.
 function removedTargets(command: string): { removes: string[], others: string[] } {
   if (!shellReader) return { removes: [], others: [] };
-  const scan = ((shellReader.scanShell(String(command), {}) as unknown) as Scan);
+  const scan = shellReader.scanShell(String(command), {});
   const spell = (t: { raw?: unknown }) => scan.expandVars(String(t.raw || '')).replace(/^['"]|['"]$/g, '').replace(/\/+$/, '');
   const named = scan.targets.filter((t) => !t.unknown).map((t) => ({ verb: t.verb, at: spell(t) })).filter((t) => t.at && !t.at.includes('$'));
   return { removes: named.filter((t) => REMOVE_VERBS.has(t.verb)).map((t) => t.at),
@@ -1263,7 +1244,7 @@ function removedTargets(command: string): { removes: string[], others: string[] 
 }
 export function writeTargets(command: string): string[] {
   if (!shellReader) return [];
-  const scan = ((shellReader.scanShell(String(command), {}) as unknown) as Scan);
+  const scan = shellReader.scanShell(String(command), {});
   const out = scan.targets.map((t) => (t.unknown ? UNKNOWN_INTERPRETER_WRITE : scan.expandVars(String(t.raw || ''))))
     .filter((t) => t && !t.startsWith('/dev/null') && (isUnknown(t) || !t.includes('$')));
   return [...new Set([...out, ...projectWrites(command)])];
@@ -1287,7 +1268,7 @@ const INLINE_FLAG = /^-(?:e|c|p|-eval|-print)$/;
 function scratchOnly(command: string, root: string, cwd: string | undefined): boolean {
   if (!shellReader || typeof shellReader.commandWords !== 'function') return false;
   let temps;
-  try { temps = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).tempRoots(); } catch { return false; }
+  try { temps = (require('./hook-prelude.mts') as Prelude).tempRoots(); } catch { return false; }
   const real = (p: string): string => {
     let at = path.resolve(cwd || root, p.replace(/^~(?=\/|$)/, process.env.HOME || process.env.USERPROFILE || '~'));
     const rest = [];
@@ -1299,7 +1280,7 @@ function scratchOnly(command: string, root: string, cwd: string | undefined): bo
   const project = real(root);
   const pathy = (w: string): boolean => /[\\/]/.test(w) && !/^[a-z][\w+.-]*:\/\//i.test(w);
   const words: string[] = [];
-  for (const w of (shellReader.commandWords(command) as ShellWord[])) {
+  for (const w of shellReader.commandWords(command)) {
     const at = w.argv.findIndex((a) => INLINE_FLAG.test(a));
     if (at < 0 || typeof w.argv[at + 1] !== 'string') continue;
     // a literal after `+` is a suffix joined to a path the script holds elsewhere, and one interpolating `${` is built at
@@ -1317,7 +1298,7 @@ function scratchOnly(command: string, root: string, cwd: string | undefined): bo
 // holds the user's own docs (`layout.underStateOnly`, as rules-summary.mts reads it) - is no project change. A write whose targets all
 // sit there draws no docs hold, and no path rule attaches to it. A target that is the unknown-write marker, or empty, is never
 // state; a copy with no layout.mts, or an older one with no `underStateOnly`, reads none as state.
-export function pluginStateOnly(targets: unknown, root: string): boolean {
+function pluginStateOnly(targets: unknown, root: string): boolean {
   if (!layout || typeof layout.underStateOnly !== 'function' || !Array.isArray(targets) || !targets.length) return false;
   return targets.every((target) => typeof target === 'string' && target && !isUnknown(target) && layout.underStateOnly(root, target.replace(/^['"]|['"]$/g, '')));
 }
@@ -1326,7 +1307,7 @@ export function pluginStateOnly(targets: unknown, root: string): boolean {
 function interpreterPathWords(command: string): string[] {
   if (!shellReader || typeof shellReader.commandWords !== 'function') return [];
   const words: string[] = [];
-  for (const w of (shellReader.commandWords(command) as ShellWord[])) {
+  for (const w of shellReader.commandWords(command)) {
     if (w.argv.some((a) => INLINE_FLAG.test(a))) return [];
     // L1-17: a `--name=value` flag names its value as the next word would
     words.push(...w.argv.map((a) => (a.startsWith('--') ? a.replace(/^--[^=\s]*=/, '') : a))
@@ -1423,7 +1404,7 @@ function noWatch(docs: Docs): boolean {
 function unattendedRow(root: string, input: HookInput, kind: string) {
   try {
     let prelude: Prelude | null = null;
-    try { prelude = (require('./hook-prelude.mts') as unknown as Prelude); } catch { /* no prelude */ }
+    try { prelude = (require('./hook-prelude.mts') as Prelude); } catch { /* no prelude */ }
     const dir = (prelude && typeof prelude.envOf === 'function' && prelude.envOf(process.env, 'HOOK_LOG_DIR')) || os.tmpdir();
     const part = (v: unknown): string => String(v || '').replace(/[^\w.-]/g, '_').slice(-80);
     try {
@@ -1434,7 +1415,7 @@ function unattendedRow(root: string, input: HookInput, kind: string) {
   blockRow(root, input, `${kind} skipped - nobody at the terminal`, { mode: 'unattended', kind });
 }
 function verdictFieldsOf(): object {
-  try { return (require('./hook-prelude.mts') as unknown as Prelude).verdictFields(); } catch { return {}; }
+  try { return (require('./hook-prelude.mts') as Prelude).verdictFields(); } catch { return {}; }
 }
 // A block row written after its verdict carries the decision, the class and the run (verdictFields); a row naming a `mode` is a
 // measurement and carries none, and a Stop hold, which no ask or deny answers, finds none set.
@@ -1463,8 +1444,8 @@ const STAMP_LINE = /^\s*(?:[>*-]\s*)*\**\s*(?:Gated|Approved|Conformance|Complet
 const COMPLETED_STAMP = /^\s*(?:[>*-]\s*)*\**\s*Completed\**\s*:/im;
 function closeMarker(input: HookInput, abs: string): string {
   const id = `${input.session_id || 'nosession'}-${input.agent_id || 'main'}`.replace(/[^\w.-]/g, '_');
-  const h = (require('crypto') as typeof import('crypto')).createHash('sha1').update(abs).digest('hex').slice(0, 12);
-  return path.join((require('os') as typeof import('os')).tmpdir(), `alfred-close-${id}-${h}`);
+  const h = createHash('sha1').update(abs).digest('hex').slice(0, 12);
+  return path.join(os.tmpdir(), `alfred-close-${id}-${h}`);
 }
 function markClose(input: HookInput, abs: string) {
   try {
@@ -1473,7 +1454,7 @@ function markClose(input: HookInput, abs: string) {
   } catch { /* no marker: the stamp guard judges as before */ }
   // Nothing removes a marker once its close is over: the state hygiene rule's 7-day sweep of the prefix (B2-DS2,
   // .claude/rules/repo-hooks.md 'STATE HYGIENE'), spelled out so the store drift test maps it to the tmp row.
-  try { (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).sweepStale(os.tmpdir(), 'alfred-close-'); } catch { /* no prelude: no sweep */ }
+  try { (require('./hook-prelude.mts') as Prelude).sweepStale(os.tmpdir(), 'alfred-close-'); } catch { /* no prelude: no sweep */ }
 }
 function closeStillOpen(input: HookInput, abs: string): boolean {
   let at;
@@ -1510,7 +1491,7 @@ function closeStillOpen(input: HookInput, abs: string): boolean {
 function stampAfterTimeoutWrite(input: HookInput, root: string): boolean {
   if (input.agent_id) return false;
   let marker = '';
-  try { const pre = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts'); if (typeof pre.askTimeoutMarker === 'function') marker = pre.askTimeoutMarker(input.session_id); } catch { return false; }
+  try { const pre = require('./hook-prelude.mts') as Prelude; if (typeof pre.askTimeoutMarker === 'function') marker = pre.askTimeoutMarker(input.session_id); } catch { return false; }
   if (!marker || !fs.existsSync(marker)) return false;
   const name = input.tool_name || '';
   const t = input.tool_input || {};
@@ -1672,7 +1653,7 @@ const SEAT_HELD_CAP = 200;
 // run book's own sets
 const MAP_FILE = /^(?:ARCHITECTURE-AWARENESS\.md|ARCHITECTURE-ORIENTATION-AWARENESS\.md|BRANCH-DELTA\.md|references\/|history\/)/;
 const MAP_REF = /^(?:awareness\/)?(?:ARCHITECTURE-AWARENESS#|ARCHITECTURE-ORIENTATION-AWARENESS#|references\/|history\/)/;
-export function architectureWrites(input: HookInput, root: string, docs: Docs): string[] {
+function architectureWrites(input: HookInput, root: string, docs: Docs): string[] {
   const name = input.tool_name || '';
   const t = input.tool_input || {};
   const real = (p: string): string | null => { try { return fs.realpathSync.native(p); } catch { return null; } };
@@ -1705,7 +1686,7 @@ export function architectureWrites(input: HookInput, root: string, docs: Docs): 
 // ends with its tool_result unless the result says it went to the background; a background seat ends with a DELIVERED
 // task notification carrying a status, or its `[Subagent hand-back]` message (the stop contract's reading: a queue
 // `enqueue` row is not delivered yet), or a TaskStop naming it. null when the transcript cannot be read.
-export function seatsOut(transcriptPath: string, scan: SeatScan | undefined): SeatScan | null {
+function seatsOut(transcriptPath: string, scan: SeatScan | undefined): SeatScan | null {
   let at = scan && Number.isFinite(scan.at) ? scan.at : 0;
   let out = scan && scan.out && typeof scan.out === 'object' ? { ...scan.out } : {};
   let buf;
@@ -1806,7 +1787,7 @@ function seatHold(input: HookInput, root: string, docs: Docs): boolean {
 const deny = (input: HookInput, reason: string, route?: string) => {
   // The PATH line follows the reason's first SENTENCE (preferences-session.js withPathLine): that sentence is the prompt's
   // summary, so it must say what is held and name no path, while the line still comes before the member-relative paths it governs.
-  let text = PATH_LINE ? (require('./preferences-session-command.mts') as unknown as PreferencesSession).withPathLine(reason, PATH_LINE) : reason;
+  let text = PATH_LINE ? (require('./preferences-session-command.mts') as PreferencesSession).withPathLine(reason, PATH_LINE) : reason;
   if (ENTRY && text.length + 2 + ENTRY.text.length <= 7000 && claimed()) text += `\n\n${ENTRY.text}`;
   WROTE = true;
   blockWrite(input, text, route);
