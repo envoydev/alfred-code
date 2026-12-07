@@ -1,13 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { isolateHookSuite } from './hook-test-env.mts';
+import { loadManifest } from './install/manifest.mts';
+import { valueHash } from './install/stamp-command.mts';
+import { realKey } from './install/workspace.mts';
 import { putWorkspace, readWorkspaceRecord } from './workspace-fixture.mts';
 
-const require = createRequire(import.meta.url);
+// No inherited stack env decides a case, and every scaffold and log folder lands in the suite's own temp dir, removed
+// when the suite ends.
+isolateHookSuite({ ownTmp: true });
 
 const SCRIPT = path.join(import.meta.dirname, 'update-preflight.js');
 
@@ -18,7 +23,6 @@ const FAKE_TOKEN = 'sntrys_' + 'A'.repeat(48);
 interface Fixture { files: { status: string; filename: string; previous_filename?: string }[] }
 interface ScaffoldOptions { migrations?: unknown[]; settings?: Record<string, unknown> | null; stamp?: string | null; fixture?: Fixture }
 interface RunResult { out: string; code: number }
-interface RespellRenamedModule { respellRenamed(input: { projectRoot: string; renamed: unknown; log: (message: string) => void; note: () => void }): void }
 type WorkspaceInput = Parameters<typeof putWorkspace>[1];
 
 const FIXTURE: Fixture = { files: [
@@ -62,6 +66,11 @@ function run(args: string[], env: NodeJS.ProcessEnv = process.env): RunResult
     try { return { out: execFileSync('node', [SCRIPT, ...args], { encoding: 'utf8', env }), code: 0 }; }
     catch (e) { const failure = e as { stdout: string; status: number }; return { out: failure.stdout, code: failure.status }; }
 }
+
+test('loading the entry runs nothing: the command runs only when the entry is the process\'s own', () => {
+    const out = execFileSync(process.execPath, ['-e', `require(${JSON.stringify(SCRIPT)}); console.log('loaded')`], { encoding: 'utf8' });
+    assert.strictEqual(out, 'loaded\n');
+});
 
 test('ONE call carries the compare contract, the changed classes, the fired migrations and the env key names', () => {
     const { snap, install, fixtureFile } = scaffold({
@@ -484,7 +493,6 @@ test('new items: a seat is offered the same on every route, whatever settings.lo
 test('new items: a relative --root and --settings still read the stamp\'s ledgered local route (the copy route)', () => {
     const fixture = { files: [{ status: 'added', filename: 'stack/agents/evidence-gatherer.md' }] };
     const KEY = 'ALFRED_CODE_SKILLS_VIA_PLUGIN';
-    const { valueHash } = require('./install/stamp-command.mts') as typeof import('./install/stamp-command.mts');
     const { snap, install, fixtureFile } = scaffold({ fixture, settings: { env: {} }, stamp: `sha: aaa111\nversion: 0.2.60\nmanaged-env: settings.local.json:${KEY}=${valueHash('false')}\n` });
     fs.writeFileSync(path.join(install, '.claude', 'settings.local.json'), JSON.stringify({ env: { [KEY]: 'false' } }));
     const listing = path.join(install, 'listing.json');
@@ -561,7 +569,6 @@ test('new items: a real rename line carries its old name, and an old copy on dis
 // names its old spelling: a library copy on disk is carried (renamed), never offered, and a core one
 // arrives. The old names come from the map, never spelled here.
 test('new items: the snapshot\'s renamed map names the old spelling when the compare saw only an add', () => {
-    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
     const renamed = loadManifest(path.join(import.meta.dirname, '..')).renamed;
     const oldOf = (to: string) => Object.keys(renamed.skills).find((k) => renamed.skills[k] === to);
     const { snap, install, fixtureFile } = scaffold({ fixture: { files: [
@@ -585,7 +592,6 @@ test('new items: the snapshot\'s renamed map names the old spelling when the com
 // disk never held was declined under that name - offering it under the new one presents a declined item
 // as new. A picked old name with no copy is still offered, and a stamp with no picks line judges nothing.
 test('new items: a renamed library item the stamp never picked, with no old copy, is not offered as new', () => {
-    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
     const renamed = loadManifest(path.join(import.meta.dirname, '..')).renamed;
     const old = Object.keys(renamed.skills).find((k) => renamed.skills[k] === 'capture-usage-report');
     assert.ok(old !== undefined);
@@ -821,6 +827,19 @@ test('changed-here: the release delta narrowed to what this install carries, on 
     assert.match(c, /^changed-here: skills=1 agents=1 rules=1 hooks=2$/m, 'the copy route counts copies on disk only');
 });
 
+// A hook's code sits in the -command.mts module its thin entry loads, so a release can change that module alone.
+test('changed-here: on the plugin route a hook\'s -command.mts module counts, unless HOOKS_OFF names its hook', () => {
+    const fixture = { files: [
+        { status: 'modified', filename: 'stack/hooks/guard-secret-value-command.mts' },
+        { status: 'modified', filename: 'stack/hooks/guard-catastrophic-rm-command.mts' },
+    ] };
+    const { snap, install, fixtureFile } = scaffold({ fixture, stamp: 'sha: aaa111\nversion: 0.2.60\nseats-route: plugin\nhooks-route: plugin\n',
+        settings: { env: { ALFRED_CODE_HOOKS_OFF: 'guard-catastrophic-rm' } } });
+    const out = run(['--snapshot', snap, '--root', install, '--fixture', fixtureFile]).out;
+    assert.match(out, /^changed: skills=0 agents=0 rules=0 hooks=2 template=no$/m, out);
+    assert.match(out, /^changed-here: skills=0 agents=0 rules=0 hooks=1$/m, out);
+});
+
 // session audit 2026-11-27, R14: a compare cut at the 300-file cap lists only part of the release, so a count read from
 // it - 'skills=0' - claims the install carries nothing when the rest of the list was never seen.
 test('changed-here: a truncated compare says it was not counted and never reports 0', () => {
@@ -837,7 +856,6 @@ test('changed-here: a truncated compare says it was not counted and never report
 // never reached the ask - it named 26 renamed skill copies, and the installer pruned 34. Every old name of the
 // snapshot's `renamed` map whose copy is on disk is a rename row, listed by the compare or not.
 test('new items: a rename the truncated compare never listed is still a renamed row when its old copy is on disk', () => {
-    const { loadManifest } = require('./install/manifest.mts') as typeof import('./install/manifest.mts');
     const renamed = loadManifest(path.join(import.meta.dirname, '..')).renamed;
     const pairs = Object.entries(renamed.skills).filter(([, to]) => to.startsWith('task-')).slice(0, 2);
     assert.strictEqual(pairs.length, 2);
@@ -887,7 +905,7 @@ test('--log mode: the installer\'s renamed and pruned lines are counted, the pru
 // audit 2026-10-11, session b3f8193f: the installer only NAMES an old stack name in the project's own AGENTS.md, and
 // step 6 spliced it with a hand `sed -i` after an ask that showed no diff. `--respell` prints that edit line by line
 // from the snapshot's own renamed map, and `--apply` writes exactly those lines - the same hits the `!!` line counted.
-test('--respell: the project\'s own instruction file gets a per-line plan, and --apply writes only those lines', () => {
+test('--respell: the project\'s own instruction file gets a per-line plan, and --apply writes only those lines', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-respell-'));
     try {
         const renamed = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8')).renamed;
@@ -905,7 +923,9 @@ test('--respell: the project\'s own instruction file gets a per-line plan, and -
         assert.strictEqual(fs.readFileSync(path.join(dir, '.claude', 'AGENTS.md'), 'utf8'), own, 'a dry run writes nothing');
         // the installer's `!!` line counts the same hits the plan lists
         const logs: string[] = [];
-        (require('./install/selection.mts') as RespellRenamedModule).respellRenamed({ projectRoot: dir, renamed, log: (m) => logs.push(m), note: () => {} });
+        // Loaded here, after the suite's isolation: selection.mts loads the prelude, which applies a project's variables on load.
+        const { respellRenamed } = await import('./install/selection.mts');
+        respellRenamed({ projectRoot: dir, renamed, log: (m) => logs.push(m), note: () => {} });
         assert.ok(logs.some((l) => l.includes('.claude/AGENTS.md is yours and names 1 old stack name(s)') && l.includes('update-preflight.js --respell')), logs.join('\n'));
         const applied = run(['--respell', '--apply', '--root', dir]).out;
         assert.match(applied, /^respelled: \.claude\/AGENTS\.md - 1 line\(s\)$/m, applied);
@@ -1139,7 +1159,7 @@ test('R063: a declined release-added item the parent holds stays declined in a c
     const listing = path.join(install, 'listing.json');
     fs.writeFileSync(listing, JSON.stringify([{ id: 'alfred-code@envoydev', enabled: true }]));
     const plan = path.join(parent, 'parent.json');
-    fs.writeFileSync(plan, JSON.stringify({ root: (require('./install/workspace.mts') as typeof import('./install/workspace.mts')).realKey(parent), failures: 0, skills: ['dotnet-web-backend'], agents: [], rules: [], hooks: [], mcps: [], plugins: [] }));
+    fs.writeFileSync(plan, JSON.stringify({ root: realKey(parent), failures: 0, skills: ['dotnet-web-backend'], agents: [], rules: [], hooks: [], mcps: [], plugins: [] }));
     const rows = (extra = []) => run(['--snapshot', snap, '--root', install, '--fixture', fixtureFile, '--listing', listing, '--parent-plan', plan, ...extra], env).out.split('\n').filter((l) => l.startsWith('new: '));
     const got = rows();
     assert.match(got.find((r) => r.startsWith('new: skill dotnet-web-backend')) || '', /^new: skill dotnet-web-backend\toffer\t-\ttake\tparent-held$/, got.join('\n'));

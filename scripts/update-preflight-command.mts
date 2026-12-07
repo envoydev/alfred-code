@@ -39,7 +39,7 @@
 //                                           instructionsFileLine; a project install only)
 //   env-keys: <comma-separated key names>   (or 'env-keys: none')
 //   workspace: role-ask <case> <rel>        (the tree around the project changed since its role was answered: never,
-//                                           above, rejoin, parent-gone or between - workspace.js roleAsk, whose
+//                                           above, rejoin, parent-gone or between - install/workspace.mts roleAsk, whose
 //                                           options `workspace.js role --when update` prints; a project install only)
 //   unattended: on                          (only with ALFRED_CODE_UNATTENDED=1)
 //
@@ -89,15 +89,32 @@
 //   | rules | <n> | <name>, ... |        (rules, agents, skills, hooks, plugins - always these five, in order)
 //   total: <n> installed[, <n> switched off][, <n> plugin(s) parked]
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import * as jsonFile from './install/json-file.mts';
 import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
 import { isCore, rowOn, marketKey, stampFile as stampIn } from './install/brand.mts';
+// Ahead of every module below: the prelude applies the project's variables to process.env as it loads.
+import { blockingStdio, hookDisabled } from '../stack/hooks/hook-prelude.mts';
+import { variablesOf } from '../stack/hooks/layout.mts';
+import { DATA_ROOT_DEFAULT, dataRootOf } from '../stack/mcp/data-root.mts';
+import { classifyNew, splitPick, stackSeat } from './derive-state-command.mts';
+import { isUnattended } from './init-plan-command.mts';
+import { resolveDocsRoot, ruleAt } from './install/copy.mts';
+import * as docsLib from './install/docs.mts';
+import { committedRoutesAt, ledgerEnvOf, parsePluginList } from './install/plugins-command.mts';
+import * as seeds from './install/seeds.mts';
+import * as selection from './install/selection.mts';
+import * as settingsLib from './install/settings.mts';
+import { versionTag } from './install/source.mts';
+import * as stampLib from './install/stamp-command.mts';
+import * as ws from './install/workspace.mts';
 
-const require = createRequire(import.meta.url);
 const { parseJson } = jsonFile;
+// The thin entry a user's Node starts by path: the command runs only when it is the process's entry, never on an import.
+const ENTRY_FILE = fileURLToPath(new URL('./update-preflight.js', import.meta.url));
+const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
 
 type Settings = import('./install/settings.mts').Settings;
 interface Detect
@@ -123,106 +140,11 @@ interface Migration
     off_settings_env?: { key: string; when_value?: string[]; to: string; with?: string[] };
 }
 interface Inventory { [category: string]: unknown }
-interface PluginRow { name: string; marketplace: string; version: string; scope: string; enabled: boolean }
 interface Always { [kind: string]: string[] | undefined }
-interface LibraryCopies { skills: string[]; agents: string[] }
-interface Picked { skill: Set<string>; agent: Set<string> }
-interface NewRow
-{
-    category: string;
-    name: string;
-    verdict: string;
-    entry: string | null;
-    recommend?: string;
-    enables?: string[];
-    copies?: string[];
-    from?: string;
-    oldOnDisk?: boolean;
-    wasOff?: boolean;
-}
-interface ClassifyInput
-{
-    added: AddedItem[];
-    noneBefore?: boolean;
-    plugins?: string[] | null;
-    parked?: string[];
-    deny?: string[];
-    hooksOff?: string;
-    routes?: Routes | null | undefined;
-    always?: Always | undefined;
-    hasHooks?: boolean;
-    copied?: LibraryCopies | null;
-    picked?: Picked | null;
-}
-interface DeriveStateModule
-{
-    classifyNew(input: ClassifyInput): NewRow[];
-    splitPick(entry: string): { name: string; home: string | null };
-    stackSeat(spec: string): string | undefined;
-}
-interface PluginsModule
-{
-    parsePluginList(json: string | null, projectRoot: string, opts: { marketplace?: string; byMarketplace?: boolean; everyScope?: boolean }): PluginRow[];
-    committedRoutesAt(input: { env: NodeJS.ProcessEnv; claudeDir: string; scope: string; ledgerEnv: unknown }): Routes;
-    ledgerEnvOf(stampFile: string): unknown;
-}
-interface WorkspaceModule
-{
-    prepare(input: { projectRoot: string; env: NodeJS.ProcessEnv; args: { action: string; parentPlan: string | undefined }; sourceDir: string }): { on?: boolean; parentLines?: string[] | null; ignores?: { category: string; name: string }[] } | null;
-    instructionsBothLine(state: string): string | null;
-    instructionsBothState(input: { projectRoot: string; env: NodeJS.ProcessEnv; configDir: string; accountFile: string }): string;
-    accountPaths(env: NodeJS.ProcessEnv): { configDir: string; accountFile: string };
-    roleAsk(projectRoot: string, opts: { env: NodeJS.ProcessEnv; when: string }): { case: string; rel: string } | null;
-}
-interface NewItemInput { root: string; claudeDir: string; snapshot: string; settings: Settings | null | undefined; stampFile: string; compareLines: string[]; routes: Routes | null | undefined }
-interface StampModule
-{
-    readLedger(file: string): { env?: Record<string, Record<string, string> | undefined> } | null;
-    readStampScope(file: string): string | null;
-    legacyUnstamped(root: string): boolean;
-    readInstructionsAnswer(file: string): string | undefined;
-    readSeatsRoute(file: string): string | null;
-    readHooksRoute(file: string | null): string | null;
-    readPicked(file: string): { skills: string[]; agents: string[] } | null;
-}
-interface DocsMovePlan
-{
-    state: string;
-    handSet?: boolean;
-    from: string;
-    moves: string[];
-    tracked: string[];
-    untracked: string[];
-    left: string[];
-    why: string;
-    keys: string[];
-}
-interface DocsModule
-{
-    docsMovePlan(input: { projectRoot: string; shared: unknown; personal: unknown; broken: unknown; scope: string; stamped: boolean; to: string; ledgered: string[] }): DocsMovePlan;
-    docsMoveViews(input: { claudeDir: string }): { shared: unknown; personal: unknown; broken: unknown };
-    completedKeys(docsBase: string, section: string, renames: unknown): string[];
-    KEY_RENAMES: unknown;
-}
-interface RespellRow { file: string; line: number; before: string; after: string; names: [string, string][] }
-interface SelectionModule
-{
-    respellOwnPlan(input: { projectRoot: string; renamed: Renamed; keys: string[]; keyFiles: string[] }): RespellRow[];
-    foreignRefFiles(projectRoot: string, docsBase: string): string[];
-    respellOwnApply(input: { projectRoot: string; plan: RespellRow[] }): { file: string; lines: number; stale: number[] }[];
-}
-interface LayoutModule
-{
-    variablesOf(root: string, opts: { env: Record<string, string>; layers: string; dataRoot: string }): { values: Record<string, string> };
-}
-interface CopyModule
-{
-    ruleAt(projectRoot: string, name: string): string;
-    resolveDocsRoot(projectRoot: string): string;
-}
+interface NewItemInput { root: string; claudeDir: string; snapshot: string; settings: Settings | null | undefined; stampFile: string; compareLines: string[]; routes: CommittedRoutes }
 interface ChangedItems { skills: Set<string>; agents: Set<string>; rules: Set<string>; hooks: Set<string>; template: boolean }
-interface Routes { hooks?: unknown }
-interface ChangedHereInput { claudeDir: string; stampFile: string; settings: Settings | null | undefined; routes: Routes | null | undefined }
+type CommittedRoutes = ReturnType<typeof committedRoutesAt>;
+interface ChangedHereInput { claudeDir: string; stampFile: string; settings: Settings | null | undefined; routes: CommittedRoutes }
 type ItemCategory = 'skill' | 'agent' | 'rule' | 'hook';
 type RenamedCategory = 'skill' | 'agent' | 'rule';
 type Renamed = Record<string, Record<string, string> | undefined>;
@@ -332,26 +254,27 @@ function changedClasses(compareLines: string[])
 // so a count taken from it could read 0 for items past the cap. The line says it was not counted instead.
 const TRUNCATED_LINE_RE = /^TRUNCATED\b/;
 const NOT_COUNTED_LINE = 'changed-here: not counted (the compare stops at 300 files)';
+// A hook's code on the plugin route: its thin `.js` entry and the `.mts` modules beside it. A `<hook>-command.mts` is
+// switched off with its hook, so HOOKS_OFF is read for the hook's name.
+const HOOK_CODE_RE = /\.(js|mts)$/;
+const COMMAND_MODULE_RE = /-command\.mts$/;
 function changedHere(compareLines: string[], { claudeDir, stampFile, settings, routes }: ChangedHereInput): string
 {
     if (compareLines.some((line) => TRUNCATED_LINE_RE.test(line))) return NOT_COUNTED_LINE;
     const seen = changedItems(compareLines);
     const s: Settings = settings && typeof settings === 'object' ? settings : {};
     const env: Record<string, unknown> = s.env && typeof s.env === 'object' ? s.env : {};
-    const { stackSeat } = require('./derive-state-command.mts') as DeriveStateModule;
     const denied = new Set((s.permissions && Array.isArray(s.permissions.deny) ? s.permissions.deny : []).map(stackSeat).filter(Boolean));
-    const stamp = require('./install/stamp-command.mts') as StampModule;
-    const seatsOnCore = [null, 'plugin'].includes(stamp.readSeatsRoute(stampFile));
-    const hooksRoute = stamp.readHooksRoute(stampFile);
+    const seatsOnCore = [null, 'plugin'].includes(stampLib.readSeatsRoute(stampFile));
+    const hooksRoute = stampLib.readHooksRoute(stampFile);
     const hooksOnPlugin = hooksRoute ? hooksRoute === 'plugin' : Boolean(routes && routes.hooks);
-    const { hookDisabled } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     const has = (...p: string[]) => fs.existsSync(path.join(claudeDir, ...p));
     const here = {
         skills: [...seen.skills].filter((n) => has('skills', n, 'SKILL.md')),
         agents: [...seen.agents].map((f) => f.replace(/\.md$/, '')).filter((n) => has('agents', n, `${n}.md`) || has('agents', `${n}.md`) || (seatsOnCore && !denied.has(n))),
         rules: [...seen.rules].filter((f) => has('rules', f) || fs.existsSync(path.join(path.dirname(claudeDir), '.alfred', 'stack', 'rules', f))),
         hooks: [...seen.hooks].filter((f) => has('hooks', f)
-            || (hooksOnPlugin && /\.js$/.test(f) && !hookDisabled(f, { ALFRED_CODE_HOOKS_OFF: String(env.ALFRED_CODE_HOOKS_OFF || '') }))),
+            || (hooksOnPlugin && HOOK_CODE_RE.test(f) && !hookDisabled(f.replace(COMMAND_MODULE_RE, ''), { ALFRED_CODE_HOOKS_OFF: String(env.ALFRED_CODE_HOOKS_OFF || '') }))),
     };
     return `changed-here: skills=${here.skills.length} agents=${here.agents.length} rules=${here.rules.length} hooks=${here.hooks.length}`;
 }
@@ -387,7 +310,7 @@ const ITEM_PATHS: [ItemCategory, RegExp][] = [
 // A rename (`renamed\t<new>\t<- <old>`) keeps its old name as `from`, and whether the old COPY is
 // on disk - that is what decides that the update carries it rather than offering it.
 const OLD_COPY: Record<ItemCategory, (d: string, n: string) => string> = { skill: (d, n) => path.join(d, 'skills', n, 'SKILL.md'), agent: (d, n) => [path.join(d, 'agents', n, `${n}.md`), path.join(d, 'agents', `${n}.md`)].find((f) => fs.existsSync(f)) || path.join(d, 'agents', `${n}.md`),
-    rule: (d, n) => (require('./install/copy.mts') as CopyModule).ruleAt(path.dirname(d), n), hook: (d, n) => path.join(d, 'hooks', `${n}.js`) };
+    rule: (d, n) => ruleAt(path.dirname(d), n), hook: (d, n) => path.join(d, 'hooks', `${n}.js`) };
 // A name the snapshot's `renamed` map (meta/stack-manifest.json) carries is the same item continuing
 // even when the compare saw only an add - git reports a rewritten folder as added plus removed.
 const RENAMED_KIND: Record<RenamedCategory, string> = { skill: 'skills', agent: 'agents', rule: 'rules' };
@@ -439,7 +362,6 @@ function libraryCopies(claudeDir: string)
 // the one the installed core lives under - a 1.x install keeps its old key.
 function readListing(root: string, marketplace: string | undefined)
 {
-    const { parsePluginList } = require('./install/plugins-command.mts') as PluginsModule;
     const file = arg('--listing');
     let text: string | null = null;
     if (file) { try { text = fs.readFileSync(file, 'utf8'); } catch { text = null; } }
@@ -459,7 +381,7 @@ function readListing(root: string, marketplace: string | undefined)
 // renamed item is never judged declined on a stamp that could not say.
 function pickedByKind(stampFile: string, splitPick: (entry: string) => { name: string })
 {
-    const picks = (require('./install/stamp-command.mts') as StampModule).readPicked(stampFile);
+    const picks = stampLib.readPicked(stampFile);
     const names = (list: string[]) => new Set(list.map((e) => splitPick(e).name));
     return picks && { skill: names(picks.skills), agent: names(picks.agents) };
 }
@@ -469,11 +391,12 @@ function pickedByKind(stampFile: string, splitPick: (entry: string) => { name: s
 // failed. An offer among them arrives whatever the answer, so its 'no' must be a --drop.
 function parentHeld(root: string, snapshot: string): Set<string>
 {
+    const parentPlan = arg('--parent-plan');
     let w = null;
     try
     {
-        w = (require('./install/workspace.mts') as WorkspaceModule).prepare({ projectRoot: root, env: process.env,
-            args: { action: 'update', parentPlan: arg('--parent-plan') || undefined }, sourceDir: snapshot });
+        w = ws.prepare({ projectRoot: root, env: process.env,
+            args: parentPlan ? { action: 'update', parentPlan } : { action: 'update' }, sourceDir: snapshot });
     }
     catch { return new Set(); }
     if (!w || !w.on || !w.parentLines) return new Set();
@@ -483,7 +406,6 @@ function parentHeld(root: string, snapshot: string): Set<string>
 
 function newItemLines({ root, claudeDir, snapshot, settings, stampFile, compareLines, routes }: NewItemInput): string[]
 {
-    const { classifyNew, splitPick } = require('./derive-state-command.mts') as DeriveStateModule;
     // Only what this release actually ships, BEFORE the listing is read: a path that names no item
     // (an engine, a README) must not cost a `claude plugin list` call.
     const found = addedItems(compareLines, claudeDir, (readJson<{ renamed?: Renamed }>(path.join(snapshot, 'meta', 'stack-manifest.json')) || {}).renamed || {});
@@ -497,7 +419,6 @@ function newItemLines({ root, claudeDir, snapshot, settings, stampFile, compareL
     let hasHooks = false;
     try { hasHooks = fs.readdirSync(hooksDir).some((f) => /^(guard-|docs-session|memory-session|instrument-).*\.js$/.test(f)); } catch { hasHooks = false; }
     // The walk's None held across a release: every hook the LAST release shipped is switched off.
-    const { hookDisabled } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
     const hooksOff = String(env.ALFRED_CODE_HOOKS_OFF || '');
     let shippedBefore: string[] = [];
     try { shippedBefore = ((/^shipped-hooks: (.*)$/m.exec(fs.readFileSync(stampFile, 'utf8')) || [])[1] || '').split(',').filter(Boolean); } catch { shippedBefore = []; }
@@ -522,7 +443,7 @@ function newItemLines({ root, claudeDir, snapshot, settings, stampFile, compareL
     });
     if (!rows.length) return ['new: none'];
     const held = rows.some((r) => r.verdict === 'offer') ? parentHeld(root, snapshot) : new Set();
-    const isHeld = (r: NewRow): boolean => r.verdict === 'offer' && held.has(`${r.category} ${r.name}`);
+    const isHeld = (r: (typeof rows)[number]): boolean => r.verdict === 'offer' && held.has(`${r.category} ${r.name}`);
     // A parent-held offer arrives from the parent either way, so it is marked take: an unattended run's 'Take the
     // recommended' keeps it, and only a person's no ignores it here.
     return rows.map((r) => [
@@ -545,7 +466,7 @@ function policyRevLine(root: string, snapshot: string): string
     // among them - until the update this preflight precedes has moved them. The snapshot is the one this script runs
     // from, so its policy is always the merged skill's agents reference.
     let docs = '.alfred/docs';
-    try { docs = (require('./install/copy.mts') as CopyModule).resolveDocsRoot(root).replace(/[\\/]+$/, ''); } catch { /* the default root */ }
+    try { docs = resolveDocsRoot(root).replace(/[\\/]+$/, ''); } catch { /* the default root */ }
     const installedFile = [path.resolve(root, docs, 'awareness', 'AGENTS-AWARENESS.md'),
         ...['alfred-agent-awareness.md', 'baseline-project-agent-capabilities.md'].map((n) => path.join(root, '.claude', 'rules', n))]
         .find((f) => fs.existsSync(f)) || path.join(root, '.claude', 'rules', 'alfred-agent-awareness.md');
@@ -611,14 +532,13 @@ function runLogMode(logFile: string): void
     console.log(tallyLine('renamed', text, RENAMED_LINE, false));
     console.log(tallyLine('pruned', text, PRUNED_LINE, true));
     const changed = SESSION_CHANGED.some((re) => re.test(text));
-    const { versionTag } = require('./install/source.mts') as typeof import('./install/source.mts');
     const given = String(arg('--running') || '').trim();
     const running = !given || given === '?' ? '' : /^v?\d+\.\d+\.\d+/.test(given) ? `v${given.replace(/^v/, '')}` : versionTag(given);
     const snapshot = versionTag(path.join(import.meta.dirname, '..'));
     const otherRelease = Boolean(running && snapshot && running !== snapshot);
     const root = arg('--root', '.');
     const stamp = arg('--stamp', stampIn(path.join(root, '.claude')).read || stampIn(root).read);
-    const hooksLive = Boolean(running) && running === snapshot && (require('./install/stamp-command.mts') as StampModule).readHooksRoute(stamp) === 'plugin';
+    const hooksLive = Boolean(running) && running === snapshot && stampLib.readHooksRoute(stamp) === 'plugin';
     // A moved docs root: the session's loaded alfred-docs-root rule still names the old one. A folder carried into
     // .alfred (fixed-root.mts): the session's hooks still write under it.
     const docsMoved = /docs root: moved /.test(text) || /^==> +data root: moved /m.test(text);
@@ -629,20 +549,18 @@ function runLogMode(logFile: string): void
 // stack's docs is offered - every other leftover root moves unasked, and a clash is the installer's to name.
 // The data root this run reads, through the one reader: `.alfred`, or an older install's folder until the update moves it.
 // The docs-move ask plans against that folder, where the docs sit now, and names `.alfred/docs`, where the run lands them.
-const dataRootNow = (root: string, stampFile?: string) => (require('../stack/mcp/data-root.mts') as typeof import('../stack/mcp/data-root.mts')).dataRootOf({ projectDir: path.resolve(root), stampFile }).root;
+const dataRootNow = (root: string, stampFile?: string) => dataRootOf({ projectDir: path.resolve(root), stampFile }).root;
 
 function docsMoveLine({ root, claudeDir, stampFile }: { root: string; claudeDir: string; stampFile: string }): string
 {
-    const docs = require('./install/docs.mts') as DocsModule;
-    const stampLib = require('./install/stamp-command.mts') as StampModule;
     const ledger = stampLib.readLedger(stampFile);
     const ledgered = Object.values((ledger && ledger.env) || {}).map((m) => m && m.ALFRED_CODE_DOCS_PATH).filter((v): v is string => Boolean(v));
-    const p = docs.docsMovePlan({
-        projectRoot: path.resolve(root), ...docs.docsMoveViews({ claudeDir }), scope: stampLib.readStampScope(stampFile) === 'local' ? 'local' : 'project',
+    const p = docsLib.docsMovePlan({
+        projectRoot: path.resolve(root), ...docsLib.docsMoveViews({ claudeDir }), scope: stampLib.readStampScope(stampFile) === 'local' ? 'local' : 'project',
         stamped: fs.existsSync(stampFile) || stampLib.legacyUnstamped(root), to: `${dataRootNow(root, stampFile)}/docs`, ledgered,
     });
     if (p.state === 'move' && p.handSet)
-        return `docs-move: offer ${p.from} -> ${(require('../stack/mcp/data-root.mts') as typeof import('../stack/mcp/data-root.mts')).DATA_ROOT_DEFAULT}/docs\tmoves=${p.moves.join(',')}\tstack=${p.tracked.length + p.untracked.length}\town=${p.left.length ? p.left.join(',') : 'none'}`;
+        return `docs-move: offer ${p.from} -> ${DATA_ROOT_DEFAULT}/docs\tmoves=${p.moves.join(',')}\tstack=${p.tracked.length + p.untracked.length}\town=${p.left.length ? p.left.join(',') : 'none'}`;
     if (p.state === 'move') return 'docs-move: none (the stack\'s own root - it moves unasked)';
     if (p.state === 'clash') return `docs-move: none (${p.why} - the update names the clash)`;
     return `docs-move: none (${p.state === 'none' && !p.keys.length ? 'no leftover ALFRED_CODE_DOCS_PATH' : p.why})`;
@@ -656,12 +574,10 @@ function runRespellMode(): void
     // form shows its topic word in the plan the user approves
     const manifest = readJson<{ renamed?: Renamed; renamedTopics?: Record<string, string> }>(path.join(snapshot, 'meta', 'stack-manifest.json')) || {};
     const renamed: Renamed = { ...(manifest.renamed || {}), topics: { ...(manifest.renamedTopics || {}) } };
-    const selection = require('./install/selection.mts') as SelectionModule;
-    const docs = require('./install/docs.mts') as DocsModule;
     // The section keys this release renamed, each only once its doc sits at the new home alone (the update's own gate)
     const claudeDir = path.join(root, '.claude');
     const docsBase = path.resolve(root, dataRootNow(root), 'docs');
-    const keys = docs.completedKeys(docsBase, 'awareness', docs.KEY_RENAMES);
+    const keys = docsLib.completedKeys(docsBase, 'awareness', docsLib.KEY_RENAMES);
     const plan = selection.respellOwnPlan({ projectRoot: root, renamed, keys, keyFiles: selection.foreignRefFiles(root, docsBase) });
     if (!plan.length) { console.log('respell: none'); return; }
     for (const row of plan)
@@ -712,14 +628,12 @@ function main(): void
     const accountDir = /^\.claude(-.+)?$/.test(path.basename(path.resolve(root)))
         || (!fs.existsSync(path.join(root, '.claude')) && Boolean(stampIn(root).read));
     const claudeDir = accountDir ? path.resolve(root) : path.join(root, '.claude');
-    const { readStampScope } = require('./install/stamp-command.mts') as StampModule;
     const stampFile = arg('--stamp', stampIn(claudeDir).read || stampIn(claudeDir).write);
     // M4 (R54): the file this run WRITES is the before-state and what the migrations act on -
     // settings.local.json when the stamp says local (settings.mts settingsTarget). The new-item
     // classification reads the off-state the way Claude Code lays the two files: env key by key with
     // the local file winning, deny combined (settings.mts readBackSettings) - a local deny is off too.
-    const settingsLib = require('./install/settings.mts') as typeof import('./install/settings.mts');
-    const stampScope = readStampScope(stampFile);
+    const stampScope = stampLib.readStampScope(stampFile);
     const settingsFile = arg('--settings', accountDir ? path.join(claudeDir, 'settings.json') : settingsLib.settingsTarget(claudeDir, stampScope === 'local' ? 'local' : 'project'));
     const layered = arg('--settings') || accountDir ? null : settingsLib.readBackSettings(claudeDir, 'local');
     // The workspace cascade's per-project asks (workspace.js plan), one child at a time - no compare, no network: the
@@ -727,10 +641,8 @@ function main(): void
     if (process.argv.includes('--asks'))
     {
         if (accountDir) return;
-        const ws = require('./install/workspace.mts') as WorkspaceModule;
-        const seeds = require('./install/seeds.mts') as typeof import('./install/seeds.mts');
         console.log(docsMoveLine({ root, claudeDir, stampFile }));
-        console.log(seeds.instructionsFileLine(path.resolve(root), (require('./install/stamp-command.mts') as StampModule).readInstructionsAnswer(stampFile)));
+        console.log(seeds.instructionsFileLine(path.resolve(root), stampLib.readInstructionsAnswer(stampFile)));
         const both = ws.instructionsBothLine(ws.instructionsBothState({ projectRoot: path.resolve(root), env: process.env, ...ws.accountPaths(process.env) }));
         if (both) console.log(both);
         const ask = fs.existsSync(stampFile) ? ws.roleAsk(path.resolve(root), { env: process.env, when: 'update' }) : null;
@@ -742,8 +654,8 @@ function main(): void
     {
         if (!accountDir)
         {
-            console.log((require('./install/seeds.mts') as typeof import('./install/seeds.mts')).instructionsLine(path.resolve(root)));
-            console.log((require('./install/seeds.mts') as typeof import('./install/seeds.mts')).instructionsFileLine(path.resolve(root), (require('./install/stamp-command.mts') as StampModule).readInstructionsAnswer(stampFile)));
+            console.log(seeds.instructionsLine(path.resolve(root)));
+            console.log(seeds.instructionsFileLine(path.resolve(root), stampLib.readInstructionsAnswer(stampFile)));
         }
         return;
     }
@@ -759,17 +671,16 @@ function main(): void
     const lines = out ? out.split('\n') : [];
     const c = changedClasses(lines);
     const settings = readJson<Settings>(settingsFile);
-    // N6: the routes the installer will commit (plugins.js committedRoutesAt, C5) - a switch only
+    // N6: the routes the installer will commit (install/plugins-command.mts committedRoutesAt, C5) - a switch only
     // settings.local.json holds yields to settings.json below local scope. They sit in the project's
     // `.claude/`: the --settings file's own folder when one is named (a 1.x global install's is there).
     const settingsArg = arg('--settings');
     const routeDir = settingsArg ? path.dirname(path.resolve(settingsArg)) : accountDir ? path.resolve('.claude') : claudeDir;
-    const pluginsLib = require('./install/plugins-command.mts') as PluginsModule;
-    // The stamp's ledger says which local route value the stack wrote (plugins.js, the skills key's read-back step 3);
-    // it is read only where the stamp sits beside the folder the routes come from.
-    const routes = pluginsLib.committedRoutesAt({
+    // The stamp's ledger says which local route value the stack wrote (install/plugins-command.mts, the skills key's
+    // read-back step 3); it is read only where the stamp sits beside the folder the routes come from.
+    const routes = committedRoutesAt({
         env: process.env, claudeDir: routeDir, scope: stampScope === 'local' ? 'local' : 'project',
-        ledgerEnv: path.resolve(routeDir) === path.resolve(claudeDir) ? pluginsLib.ledgerEnvOf(stampFile) : null,
+        ledgerEnv: path.resolve(routeDir) === path.resolve(claudeDir) ? ledgerEnvOf(stampFile) : null,
     });
     console.log(`changed: skills=${c.skills} agents=${c.agents} rules=${c.rules} hooks=${c.hooks} template=${c.template ? 'yes' : 'no'}`);
     console.log(changedHere(lines, { claudeDir, stampFile, settings: layered || settings, routes }));
@@ -786,7 +697,7 @@ function main(): void
     // Since 3.0.0 the stack's variables sit in <data root>/.variables (spec D5): an env detect on one of them reads the
     // project's own files through the hooks' loader too, so a key only .variables holds still fires its migration.
     const loaded = accountDir || arg('--settings') ? null
-        : { env: (require('../stack/hooks/layout.mts') as LayoutModule).variablesOf(path.resolve(root), { env: {}, layers: 'files', dataRoot: dataRootNow(root, stampFile) }).values };
+        : { env: variablesOf(path.resolve(root), { env: {}, layers: 'files', dataRoot: dataRootNow(root, stampFile) }).values };
     let fired = 0;
     for (const e of entries)
     {
@@ -811,9 +722,8 @@ function main(): void
     if (!accountDir)
     {
         console.log(docsMoveLine({ root, claudeDir, stampFile }));
-        console.log((require('./install/seeds.mts') as typeof import('./install/seeds.mts')).instructionsFileLine(path.resolve(root), (require('./install/stamp-command.mts') as StampModule).readInstructionsAnswer(stampFile)));
+        console.log(seeds.instructionsFileLine(path.resolve(root), stampLib.readInstructionsAnswer(stampFile)));
         // D5 (workspace layering): a joined child with a CLAUDE.md on its path, asked once per account.
-        const ws = require('./install/workspace.mts') as WorkspaceModule;
         const both = ws.instructionsBothLine(ws.instructionsBothState({ projectRoot: path.resolve(root), env: process.env, ...ws.accountPaths(process.env) }));
         if (both) console.log(both);
         const ask = fs.existsSync(stampFile) ? ws.roleAsk(path.resolve(root), { env: process.env, when: 'update' }) : null;
@@ -823,10 +733,13 @@ function main(): void
     const keys = settings && settings.env ? Object.keys(settings.env).sort() : [];
     console.log(`env-keys: ${keys.length ? keys.join(',') : 'none'}`);
     // Nobody answers this run: the command answers its own asks by init's Unattended rule (references/init-bootstrap.md).
-    if ((require('./init-plan-command.mts') as typeof import('./init-plan-command.mts')).isUnattended()) console.log('unattended: on');
+    if (isUnattended()) console.log('unattended: on');
 
     process.exit(typeof res.status === 'number' ? res.status : 3);
 }
 
-(require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).blockingStdio();
-main();
+if (IS_MAIN)
+{
+    blockingStdio();
+    main();
+}

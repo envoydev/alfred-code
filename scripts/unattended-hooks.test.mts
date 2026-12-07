@@ -18,7 +18,7 @@ import { repo, section } from './docs-fixture.mts';
 import { isolateHookSuite, verdictResult } from './hook-test-env.mts';
 
 const require = createRequire(import.meta.url);
-isolateHookSuite();
+isolateHookSuite({ ownTmp: true });
 // C19: the session's own stack env never decides a case
 for (const k of Object.keys(process.env)) if (k.startsWith('ALFRED_CODE_')) delete process.env[k];
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
