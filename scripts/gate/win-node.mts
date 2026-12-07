@@ -1,4 +1,5 @@
 import { WIN_NODE } from './constants.mts';
+import { compareParts, versionParts } from './versions.mts';
 
 // The PowerShell the VM runs as SYSTEM to list every node.exe it holds, one `<path>|<version>` line each.
 export function nodeProbeScript(): string
@@ -20,17 +21,6 @@ export function nodeProbeScript(): string
     ].join('; ');
 }
 
-function versionParts(version: unknown): number[]
-{
-    return String(version).trim().replace(/^v/, '').split('.').map(Number);
-}
-
-function newer(a: number[], b: number[]): boolean
-{
-    for (let i = 0; i < 3; i += 1) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0);
-    return false;
-}
-
 // The newest node.exe of `major` in the probe's output (any major when none is asked); null when none.
 export function pickNode(output: unknown, major?: number): string | null
 {
@@ -41,7 +31,7 @@ export function pickNode(output: unknown, major?: number): string | null
         if (at <= 0) continue;
         const parts = versionParts(line.slice(at + 1));
         if (!Number.isInteger(parts[0]) || (major && parts[0] !== major)) continue;
-        if (!best || newer(parts, best.parts)) best = { bin: line.slice(0, at).trim(), parts };
+        if (!best || compareParts(parts, best.parts) > 0) best = { bin: line.slice(0, at).trim(), parts };
     }
     return best ? best.bin : null;
 }

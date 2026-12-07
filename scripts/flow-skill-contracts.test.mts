@@ -8,6 +8,7 @@ import path from 'node:path';
 import test from 'node:test';
 import * as docs from './install/docs.mts';
 import * as lintSkills from './lint-skills.mts';
+import sharedRulesJson from '../meta/shared-rules.json' with { type: 'json' };
 
 const { lintAskTemplates, lintFlowAskPresence, ASK_FLOW_SKILLS } = lintSkills;
 
@@ -40,7 +41,8 @@ const asks = (text: unknown): Ask[] => [...String(text).matchAll(/^[ \t]*```ask[
     const lines = groupAt(m).split('\n').map((l) => l.trim()).filter(Boolean);
     return { question: groupAt(lines, 0), options: lines.filter((l) => /^- '/.test(l)).map((l) => groupAt(l.match(/^- '(.*)' - /) || l.match(/^- '(.*)'\s*$/))) };
 });
-const shared = () => JSON.parse(read('meta/shared-rules.json')).rules;
+interface SharedEntry { owner: { file: string }; sites: { file: string }[]; _note?: string }
+const shared = (): Record<string, SharedEntry | undefined> => sharedRulesJson.rules;
 const copiesOf = (entry: { owner: { file: string }; sites?: { file: string }[] }) => [entry.owner, ...(entry.sites || [])].map((c) => c.file);
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-skill-contracts-'));

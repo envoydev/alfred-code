@@ -19,6 +19,7 @@ interface RunOptions { flag?: boolean; platform?: string; brew?: boolean; fail?:
 const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'forge-session.js');
 const { profile, profileLine } = require(HOOK) as ForgeSession;
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-session-'));
+test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 function repo(url: string | null): string {
   const dir = fs.mkdtempSync(path.join(TMP, 'repo-'));

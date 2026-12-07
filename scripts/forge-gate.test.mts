@@ -23,6 +23,7 @@ interface AmendedRepo extends FeatureRepo { amended: string }
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'forge-gate-'));
+test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 // the user typed the quote the receipt carries: an authorized: quote counts only as the user's own words (C3)
 const typed = (text: string): string => JSON.stringify({ type: 'user', timestamp: '2026-11-27T10:00:00Z', message: { role: 'user', content: text } });

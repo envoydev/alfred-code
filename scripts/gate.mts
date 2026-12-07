@@ -32,7 +32,9 @@ import path from 'node:path';
 import { RESULT, STEP, runnerEnv } from './gate-leg.mts';
 import { runAfterOthers } from './gate/after-others.mts';
 import { BOOT_SECOND_LENGTH, LEG_TIMEOUT_MS, WIN_NODE, WIN_STAGE } from './gate/constants.mts';
+import { failureLine } from './gate/failure-line.mts';
 import { unknownTestFiles } from './gate/tests-arg.mts';
+import { compareVersions, versionParts } from './gate/versions.mts';
 import { nodeProbeScript, pickNode } from './gate/win-node.mts';
 import { stageScript } from './gate/win-stage.mts';
 import { guestWorkers, hostShares } from './gate/workers.mts';
@@ -87,8 +89,6 @@ interface DownProbes
     boot?: (vm: string) => Promise<string>;
 }
 interface Share { name: string; hostPath: string; guestPath: string }
-// What a failed spawn or `prlctl` call carries.
-interface ExecFailure { stderr?: unknown; message: string }
 // The leg's own RESULT line (gate-leg.mts verdict).
 interface LegResult
 {
@@ -129,7 +129,8 @@ interface Context
 }
 type LegRunner = (ctx: Context) => Promise<LegRun>;
 
-export const LEGS = ['mac', 'linux', 'win'];
+// Every leg the gate knows: the legs with a time limit, in the order they are listed there.
+export const LEGS: string[] = Object.keys(LEG_TIMEOUT_MS);
 const HOOKS_PATH = 'scripts/git-hooks';
 const ZERO_SHA = /^0+$/;
 const VM_READY_MS = 5 * 60 * 1000;
@@ -202,7 +203,7 @@ export function ciNodeMajor(ciYml: unknown): number | null
 
 export function findNode(major: number | null, { current = process.execPath, version = process.version, env = process.env, home = os.homedir(), exists = fs.existsSync, list = safeList }: FindNodeSeams = {}): { bin: string; version: string; matches: boolean }
 {
-    const majorOf = (v: unknown) => Number(String(v).replace(/^v/, '').split('.')[0]);
+    const majorOf = (v: unknown) => versionParts(v)[0];
     if (!major || majorOf(version) === major) return { bin: current, version, matches: true };
     const found: { bin: string; version: string }[] = [];
     const nvm = env.NVM_DIR || path.join(home, '.nvm');
@@ -215,14 +216,6 @@ export function findNode(major: number | null, { current = process.execPath, ver
     const usable = found.filter(f => exists(f.bin)).sort((a, b) => compareVersions(b.version, a.version));
     const [newest] = usable;
     return newest ? { ...newest, matches: true } : { bin: current, version, matches: false };
-}
-
-function compareVersions(a: unknown, b: unknown): number
-{
-    const pa = String(a).replace(/^v/, '').split('.').map(Number);
-    const pb = String(b).replace(/^v/, '').split('.').map(Number);
-    for (let i = 0; i < 3; i++) if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
-    return 0;
 }
 
 function safeList(dir: string): string[]
@@ -246,7 +239,6 @@ export function vmShare(info: VmInfo | null | undefined, home = os.homedir()): S
     return null;
 }
 
-// How to bring a VM up for the run, and how to put it back the way it was found.
 // Where the Windows leg works and what it passes through the share - pure, so a test pins every path.
 // `winId` is the run's id cut to VM_ID_CHARS: a hash of it, so two runs of one commit stay apart.
 export function winPaths(id: unknown, share: Share)
@@ -263,6 +255,7 @@ export function winPaths(id: unknown, share: Share)
     };
 }
 
+// How to bring a VM up for the run, and how to put it back the way it was found.
 export const WAKE: Readonly<Record<string, string>> = { stopped: 'start', suspended: 'resume', paused: 'resume' };
 export const RESTORE: Readonly<Record<string, string>> = { stopped: 'stop', suspended: 'suspend', paused: 'pause' };
 
@@ -317,8 +310,7 @@ export function takeLock(root: string, env: Env = process.env): () => void
         }
         catch (caught)
         {
-            const err = caught as NodeJS.ErrnoException;
-            if (err.code !== 'EEXIST') throw err;
+            if (!(caught instanceof Error) || !('code' in caught) || caught.code !== 'EEXIST') throw caught;
             const [pid, owner] = readFile(path.join(lock, 'pid')).split('\n');
             if (Number(pid) && alive(Number(pid)))
                 throw new Error(`another gate is running (pid ${pid}${owner ? `, ${owner}` : ''}); wait for it, or remove ${lock} if it is gone`);
@@ -331,16 +323,16 @@ export function takeLock(root: string, env: Env = process.env): () => void
 function alive(pid: number): boolean
 {
     try { process.kill(pid, 0); return true; }
-    catch (err) { return (err as NodeJS.ErrnoException).code === 'EPERM'; }
+    catch (err) { return err instanceof Error && 'code' in err && err.code === 'EPERM'; }
 }
 
 // Spawns one leg's process, writes everything it prints to the leg's log, reports each step as it
 // starts, and resolves with the leg's own RESULT line (null when it never printed one) and whether its own
 // timer killed it.
-export function runProcess(leg: LegName, cmd: string, args: string[], { env, log, onKill, timeoutMs = LEG_TIMEOUT_MS[leg] }: { env?: Env; log?: string; onKill?: () => void; timeoutMs?: number } = {}): Promise<{ code: number | null; result: LegResult | null; timedOut: boolean; limitMs: number }>
+export function runProcess(leg: LegName, cmd: string, args: string[], { env, log, onKill, timeoutMs = LEG_TIMEOUT_MS[leg] }: { env?: Env; log: string; onKill?: () => void; timeoutMs?: number }): Promise<{ code: number | null; result: LegResult | null; timedOut: boolean; limitMs: number }>
 {
     return new Promise(resolve => {
-        const out = fs.createWriteStream(log as string);
+        const out = fs.createWriteStream(log);
         const child = rt.spawnCommandAsync(cmd, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
         let result: LegResult | null = null;
         let buf = '';
@@ -482,7 +474,6 @@ export function restoreVm(vm: string, action: string, { timeoutMs = 5 * 60 * 100
 {
     const until = now() + timeoutMs;
     const state = () => { try { return String(info(vm).State || '').toLowerCase(); } catch { return ''; } };
-    const firstLine = (err: unknown) => String((err as ExecFailure).stderr || (err as ExecFailure).message).trim().split('\n')[0] ?? '';
     const waitFor = (target: string | undefined, ms: number) => { const end = Math.min(until, now() + ms); while (state() !== target && now() < end) sleep(VM_POLL_MS); };
     while (!SETTLED.includes(state()) && now() < until) sleep(VM_POLL_MS);
     if (state() === TARGET[action]) return '';
@@ -494,14 +485,14 @@ export function restoreVm(vm: string, action: string, { timeoutMs = 5 * 60 * 100
         {
             while (!ready() && now() < until) sleep(VM_POLL_MS);
             try { run(['exec', vm, 'shutdown', '/s', '/t', '0'], { timeout: 60000 }); lastError = ''; }
-            catch (err) { lastError = firstLine(err); }
+            catch (err) { lastError = failureLine(err); }
             waitFor(TARGET.stop, VM_STOP_WAIT_MS);
         }
     }
     else
     {
         try { run([action, vm], { timeout: 300000 }); }
-        catch (err) { return `could not ${action} '${vm}': ${firstLine(err)}`; }
+        catch (err) { return `could not ${action} '${vm}': ${failureLine(err)}`; }
         waitFor(TARGET[action], timeoutMs);
     }
     const reached = state();
@@ -545,19 +536,21 @@ async function legWin(ctx: Context): Promise<LegRun>
     if (!rt.which('prlctl')) return { reasons: ['prlctl (Parallels Desktop) is not installed'] };
     let info: VmInfo;
     try { info = vmInfo(vm); }
-    catch (caught) { const err = caught as ExecFailure; return { reasons: [`no Parallels VM '${vm}' (${String(err.stderr || err.message).trim().split('\n')[0]})`] }; }
+    catch (caught) { return { reasons: [`no Parallels VM '${vm}' (${failureLine(caught)})`] }; }
     if (isolated(info)) return { reasons: [`VM '${vm}' is isolated from the Mac, so prlctl exec cannot reach it - pick another VM with git config gate.windowsVm`] };
     const share = vmShare(info);
     if (!share) return { reasons: [`VM '${vm}' has no read-write host shared folder to pass the bundle through`] };
     const state = String(info.State || '').toLowerCase();
-    if (WAKE[state])
+    const wake = WAKE[state];
+    const restore = RESTORE[state];
+    if (wake && restore)
     {
-        console.log(`  [win] ${WAKE[state]} '${vm}' (found ${state}; put back after the run)`);
-        try { await prlAsync([WAKE[state], vm], 180000); }
-        catch (caught) { const err = caught as ExecFailure; return { reasons: [`could not ${WAKE[state]} '${vm}': ${String(err.stderr || err.message).trim().split('\n')[0]}`] }; }
+        console.log(`  [win] ${wake} '${vm}' (found ${state}; put back after the run)`);
+        try { await prlAsync([wake, vm], 180000); }
+        catch (caught) { return { reasons: [`could not ${wake} '${vm}': ${failureLine(caught)}`] }; }
         ctx.cleanups.push(() => {
-            console.log(`  [win] ${RESTORE[state]} '${vm}'`);
-            const problem = restoreVm(vm, RESTORE[state] as string);
+            console.log(`  [win] ${restore} '${vm}'`);
+            const problem = restoreVm(vm, restore);
             if (problem) console.log(`  [win] ${problem}`);
         });
     }
@@ -585,20 +578,20 @@ async function legWin(ctx: Context): Promise<LegRun>
     // one gate per machine, so a run dir already there is a dead run's (the VM went down under it) - only inside gate\
     const stage = stageScript({ sweep: sweepGlob, guestDir, leg });
     try { await prlAsync(['exec', vm, 'powershell', '-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(stage, 'utf16le').toString('base64')], 300000); }
-    catch (caught) { const err = caught as ExecFailure; return { reasons: [`could not copy the leg's files from the share into ${leg}: ${String(err.stderr || err.message).trim().split('\n')[0]}`] }; }
+    catch (caught) { return { reasons: [`could not copy the leg's files from the share into ${leg}: ${failureLine(caught)}`] }; }
     // The VM was woken and staged above while the other legs ran; only the run waits for them, and its timer starts with it.
     let bootBefore = '';
-    const r = (await runAfterOthers({
-        leg: 'win', others: ctx.legs.filter(l => l !== 'win'), finished: () => ctx.othersDone('win'),
+    const r = await runAfterOthers({
+        leg: 'win', others: ctx.legs.filter(l => l !== 'win'), finished: () => ctx.othersDone('win'), say: console.log,
         start: async () => {
             bootBefore = await guestBoot(vm);
             return runProcess('win', 'prlctl', ['exec', vm, winNode, `${leg}\\${WIN_STAGE.legScript}`, `${leg}\\${WIN_STAGE.config}`],
                 { env: ctx.cleanEnv(process.env), log: ctx.log('win'), onKill });
         },
-    })) as LegRun;
+    });
     const down = await downReason(vm, r, bootBefore);
     if (down) return { ...r, reasons: [down] };
-    const major = Number(String(r.result?.node || '').replace(/^v/, '').split('.')[0]);
+    const major = versionParts(r.result?.node || '')[0];
     return { ...r, note: r.result && ctx.nodeMajor && major !== ctx.nodeMajor ? `node ${r.result.node} in the VM, not the v${ctx.nodeMajor} ci.yml pins` : '' };
 }
 
@@ -618,9 +611,10 @@ export function legVerdict(leg: string, r: LegRun): Verdict
     return { leg, ok: reasons.length === 0 && Boolean(r.result.ok), reasons, result: r.result, note: r.note || '' };
 }
 
-// setup-node resolves the LATEST release of the pinned major, and so does the node:<major> image; a
-// leg on an older release of that major can disagree with CI (22.16.0 truncates a piped write that
-// 22.23 and 22.14 deliver whole - measured), so the summary names it.
+// The linux leg's node:<major> image is the reference release of the pinned major. CI's setup-node takes the release
+// of that major the runner image caches, unless check-latest is on (actions/setup-node README, 'check-latest'). A leg
+// on an older release of that major can disagree with CI (22.16.0 truncates a piped write that 22.23 and 22.14 deliver
+// whole - measured), so the summary names it.
 export function nodeSkew(verdicts: Pick<Verdict, 'leg' | 'note' | 'result'>[], major: number | null): void
 {
     const ref = verdicts.find(v => v.leg === 'linux')?.result?.node;
@@ -718,8 +712,13 @@ async function runGate({ root, sha, branch, label = branch, legs, force, keep, t
         console.log(`alfred-gate: ${label} @ ${short} on ${legs.join(', ')} (Node ${ctx.nodeMajor || '?'} as ci.yml pins)${tests ? ` - PARTIAL: ${tests.join(', ')} only, no pass stamp` : ''}`);
         runs = legs.map(async (leg): Promise<Verdict> => {
             let r: LegRun;
-            try { r = await (LEG_RUNNERS[leg] as LegRunner)(ctx); }
-            catch (err) { r = { reasons: [String((err as ExecFailure).message || err)] }; }
+            try
+            {
+                const runner = LEG_RUNNERS[leg];
+                if (!runner) throw new Error(`no runner for the leg '${leg}'`);
+                r = await runner(ctx);
+            }
+            catch (err) { r = { reasons: [(err instanceof Error && err.message) || String(err)] }; }
             const v = legVerdict(leg, r);
             console.log(`  [${leg}] ${v.ok ? 'PASS' : 'FAIL'}`);
             return v;

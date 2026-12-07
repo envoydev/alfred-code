@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import * as lintSkills from './lint-skills.mts';
+import sharedRulesJson from '../meta/shared-rules.json' with { type: 'json' };
 
 const { lintAskTemplates } = lintSkills;
 
@@ -35,7 +36,8 @@ const asks = (text: unknown): Ask[] => [...String(text).matchAll(/^[ \t]*```ask[
     const lines = groupAt(m).split('\n').map((l) => l.trim()).filter(Boolean);
     return { question: groupAt(lines, 0), options: lines.filter((l) => /^- '/.test(l)).map((l) => groupAt(l.match(/^- '(.*)' - /) || l.match(/^- '(.*)'\s*$/))) };
 });
-const shared = () => JSON.parse(read('meta/shared-rules.json')).rules;
+interface SharedEntry { owner: { file: string }; sites: { file: string }[]; _note?: string }
+const shared = (): Record<string, SharedEntry | undefined> => sharedRulesJson.rules;
 const copiesOf = (entry: { owner: { file: string }; sites?: { file: string }[] }) => [entry.owner, ...(entry.sites || [])].map((c) => c.file);
 // capture-quality's parts are references beside its router (2026-10-29)
 const part = (name: string) => read(`stack/skills/capture-quality/references/${name}.md`);
@@ -155,7 +157,9 @@ test('W2: SUMMARY.md carries the rollup, a Per project section and the three-lev
 test('M86: loop-test-coverage-quality keeps an in-run declined set, pinned with the other loops', () => {
     const text = flat(skill('loop-test-coverage-quality'));
     assert.match(text, /\*\*decline or defer adds the gap to this run's declined set\*\* - an in-context list only, never written to a file/);
-    assert.ok(copiesOf(shared()['loop-declined-set']).includes('stack/skills/loop-test-coverage-quality/SKILL.md'), 'registered as a site');
+    const declined = shared()['loop-declined-set'];
+    assert.ok(declined, 'pinned in shared-rules.json');
+    assert.ok(copiesOf(declined).includes('stack/skills/loop-test-coverage-quality/SKILL.md'), 'registered as a site');
 });
 
 // ---- M87: no trigger text in a body, no When-to-use repeating the description ---------------------------------
@@ -299,7 +303,8 @@ test('M97: alfred-docs-root names diagnoses/ and awareness/ (the run book\'s hom
 // ---- M98: the vendored trio protocol's pointers into the owner's folder are the pinned exception ----------------
 test('M98: every pointer a vendored trio protocol makes into the orchestrator\'s references carries its fallback', () => {
     const entry = shared()['domain-trio-protocol-vendored'];
-    assert.match(entry._note, /pointers into the owner's references\/ are a sanctioned cross-folder read, like every sibling pointer check 34 resolves/);
+    assert.ok(entry, 'pinned in shared-rules.json');
+    assert.match(entry._note ?? '', /pointers into the owner's references\/ are a sanctioned cross-folder read, like every sibling pointer check 34 resolves/);
     for (const file of copiesOf(entry).filter((f) => !f.includes('task-solve-cross/'))) {
         const text = read(file);
         const pointers = [...text.matchAll(/`task-solve-cross`'s `references\/[a-z-]+\.md`/g)];
