@@ -1,21 +1,20 @@
-// Behavior tests for the commit/push gate fixes in family F of the 2026-09-22 audit remediation
-// (docs/sessions-investigation/AUDIT/_fixmap.json, cluster 'F'): the receipt's probe-SCOPE check,
-// the security-review-receipt honesty check and the no-ff merge-order guidance (the bare `git add -N`
-// guard left in complexity stage 1, B7). Each case pins a real measured defect - both directions, since a false
-// positive here is as costly as the miss it replaces.
+// Behavior tests for the commit and push gate (stack/hooks/guard-ungated-commit.js): the receipt's lines (head, spec,
+// scope, format, findings, security and the user's consent or waiver), the review proof it reads from the transcript
+// and the review snapshots, the staged scan, and how git calls, aliases and carried scripts are found in a command. Each
+// case pins a real measured defect - both directions, since a false positive here is as costly as the miss it replaces.
 import assert from 'node:assert';
 import { spawnSync } from 'node:child_process';
 import type { SpawnSyncOptionsWithStringEncoding, SpawnSyncReturns } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 // Non-English text is generated from code points (foreignWords): no other language is written into this repo's code.
 import { REVIEW_ROW, foreignWords, isolateHookSuite, legacyBlock, reviewedTranscript, userPick, verdictOf, blockText } from './hook-test-env.mts';
-const require = createRequire(import.meta.url);
+import { loadManifest } from './install/manifest.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
-isolateHookSuite();
+// ownTmp: the suite and every hook it spawns make their temp dirs under one dir of their own, removed after the run.
+isolateHookSuite({ ownTmp: true });
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 
@@ -1084,7 +1083,7 @@ test('guard-ungated-commit: a script piped from curl does not exist until it run
 });
 // 2.1.6 re-verify 3 R3-m4: the reader stops at the scan budget (hook-prelude.mts), not at a fixed 1MB - and what it
 // leaves unread gates when it names git, never passes.
-test('guard-ungated-commit: a script file is judged at any size - read under the scan budget, gated past it only when it names git (2.1.6 re-verify 3 R3-m4)', () => {
+test('guard-ungated-commit: a script file is judged at any size - read under the scan budget, gated past it only when it names git (2.1.6 re-verify 3 R3-m4)', async () => {
   const { dir, write } = aliasRepo({});
   const sized = (name: string, size: number, last: string) => {
     const pad = 'echo pad\n';
@@ -1099,7 +1098,7 @@ test('guard-ungated-commit: a script file is judged at any size - read under the
   assert.strictEqual(gateIn(dir, 'bash over.sh'), 2, 'one byte more is judged the same - no flip at 1MB');
   assert.strictEqual(sized('plain.sh', 1024 * 1024 + 1, 'echo done\n'), 1024 * 1024 + 1);
   assert.strictEqual(gateIn(dir, 'bash plain.sh'), 0, 'a script that never names git cannot commit');
-  const { SCAN_LIMITS } = require(path.join(HOOKS, 'hook-prelude.mts')) as typeof import('../stack/hooks/hook-prelude.mts');
+  const { SCAN_LIMITS } = await import('../stack/hooks/hook-prelude.mts');
   sized('huge.sh', SCAN_LIMITS.bytes + 1024, 'git commit -qm x\n');
   assert.strictEqual(gateIn(dir, 'bash huge.sh'), 2, 'past the byte budget, a script naming git gates unread');
   sized('huge-plain.sh', SCAN_LIMITS.bytes + 1024, 'echo done\n');
@@ -1491,7 +1490,7 @@ test('2026-10-22 review proof: a VERIFIED line naming a review needs a run of th
   writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
   assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: none, session_id: 'sess-rc' }).status, 2, 'a ledger row for review-code is no run');
   // every old spelling the manifest renames into a review is a run of it, and a receipt naming one is met by today's run
-  const renamed: Record<string, string> = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8')).renamed.skills;
+  const renamed = loadManifest(path.join(import.meta.dirname, '..')).renamed.skills;
   const REVIEWS = /^(?:task-verify-(?:code|plan)|loop-(?:code-quality|architecture-quality|test-coverage(?:-quality)?)|review-(?:code|security))$/;
   const rows = Object.entries(renamed).filter(([, now]) => REVIEWS.test(now));
   assert.ok(rows.length >= 11, 'the manifest renames the reviews');
@@ -1652,7 +1651,7 @@ test('a VERIFIED line naming loop-test-coverage-quality is met by its run', () =
   const skill = (id: string, name: string) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `t${id}`, name: 'Skill', input: { skill: name } }] } });
   const ran = writeTranscript(dir, 'coverage-loop', [skill('a', 'loop-test-coverage-quality'), resultRow(undefined, '**Outcome**: SATISFIED on round 1')]);
   // the first name, on an older copy: read from the rename map, its one home
-  const { renamed } = (require('./install/manifest.mts') as typeof import('./install/manifest.mts')).loadManifest(path.join(import.meta.dirname, '..'));
+  const { renamed } = loadManifest(path.join(import.meta.dirname, '..'));
   const olds = Object.keys(renamed.skills).filter((k) => renamed.skills[k] === 'loop-test-coverage-quality' && !/^(alfred|project)-/.test(k));
   assert.ok(olds.length >= 1, 'the map renames the loop');
   for (const named of ['loop-test-coverage-quality', ...olds]) {
@@ -1861,7 +1860,7 @@ test('2026-10-22 review proof: a file rewritten after the review with its code u
 // it is code - a line moved out of an `if`, a key one level up. The user's ruling 'Exact for those types' closed those
 // formats; the user's 'Fix ALL left gaps' closed the rest: spacing inside a string, or `rm -rf / tmp` for `/tmp`, is code
 // in any format, so neither exemption is left - a whitespace-only commit needs a review, a snapshot matches byte for byte.
-test('2026-10-22 review proof: spacing is a change in every format', () => {
+test('2026-10-22 review proof: spacing is a change in every format', async () => {
   // forty lines each: a smaller change is under the trivial bar and needs no receipt at all
   const rows = (fn: (i: number) => string) => Array.from({ length: 40 }, (_, i) => fn(i)).join('');
   const py = `def f(x):\n    if x:\n${rows((i) => `        a${i} = ${i}\n`)}    return x\n`;
@@ -1898,7 +1897,7 @@ test('2026-10-22 review proof: spacing is a change in every format', () => {
   });
   // the snapshot's git calls run under a 5s timeout: a loaded machine (the Windows VM under the whole suite) misses it,
   // writes none, and the time rule then refuses the same bytes - say so instead of a bare exit 2
-  const { readReviewSnapshots } = require(path.join(HOOKS, 'hook-prelude.mts')) as typeof import('../stack/hooks/hook-prelude.mts');
+  const { readReviewSnapshots } = await import('../stack/hooks/hook-prelude.mts');
   assert.equal(readReviewSnapshots(dir, sid, { ...process.env, CLAUDE_PROJECT_DIR: dir }).length, 1,
     'the review snapshot was written (its git calls have 5s each - a loaded machine can miss it)');
   const text = fs.readFileSync(j, 'utf8');
@@ -2192,7 +2191,7 @@ test('deep review: a non-English quote is no consent and names the answered: rou
 // Audit 2026-10-20 H4: the COMMIT-GATE receipt had no session floor while PUSH-GATE did, so a WAIVED receipt (no head:)
 // written in one session opened every session's commits for 2h. Both gates now read a receipt written before this
 // session began as absent (the transcript's birthtime, where the filesystem reports one).
-test('audit 2026-10-20 H4: a commit receipt written before this session began is absent - waived or verified', () => {
+test('audit 2026-10-20 H4: a commit receipt written before this session began is absent - waived or verified', (t) => {
   const dir = scratchRepo();
   const tp = path.join(dir, '..', `h4-session-${process.pid}.jsonl`);
   // a leftover from an earlier run under the same pid keeps its old birth time through a truncate: start fresh
@@ -2201,7 +2200,7 @@ test('audit 2026-10-20 H4: a commit receipt written before this session began is
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   fs.appendFileSync(tp, `${[REVIEW_ROW, ...typedQuoteRows()].join('\n')}\n`); // the session ran the review: a fresh VERIFIED receipt needs one
   const st = fs.statSync(tp);
-  if (!(st.birthtimeMs && st.birthtimeMs !== st.ctimeMs)) return; // no birthtime here: the floor is unknown, as before
+  if (!(st.birthtimeMs && st.birthtimeMs !== st.ctimeMs)) { t.skip('no birthtime on this file system: the session floor is unknown'); return; }
   const gate = path.join(dir, '.alfred', 'docs', 'flow', 'COMMIT-GATE');
   const commit = () => runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: 'git commit -am x' }, transcript_path: tp }, { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir });
   const past = (Date.now() - 10 * 60 * 1000) / 1000;
@@ -2368,7 +2367,11 @@ const rpPass = (r: HookRun, name: string) => assert.equal(r.status, 0, `${name}:
 const rpRefused = (r: HookRun, re: RegExp, name: string) => { assert.equal(r.status, 2, name); assert.match(r.stderr, re, name); };
 const rpShell = (id: string, tool: string, command: string) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `t${id}`, name: tool, input: { command } }] } });
 const rpTyped = (name: string, ts?: string) => ({ type: 'user', ...(ts ? { timestamp: ts } : {}), message: { role: 'user', content: `<command-name>/${name}</command-name>\n<command-args></command-args>` } });
-const rpBlockRow = (dir: string, sid: string) => JSON.parse(fs.readFileSync(path.join(dir, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').trim().split('\n').pop() ?? '');
+// The detail of the newest block row the session wrote, undefined when that row carries none.
+const rpBlockDetail = (dir: string, sid: string): unknown => {
+  const row: unknown = JSON.parse(fs.readFileSync(path.join(dir, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').trim().split('\n').pop() ?? '');
+  return typeof row === 'object' && row !== null && 'detail' in row ? row.detail : undefined;
+};
 
 test('review proof 3.12: a receipt write whose output a pipe cut or hid is proven by the receipt file', () => {
   const M = rpTime();
@@ -2601,7 +2604,7 @@ test('review proof 3.12: the block row of a review-proof refusal carries its bra
   const tpNamed = writeTranscript(named, 'rp-b17-named', RP_NO_REVIEW);
   writeReceipt(named, 'COMMIT-GATE', commitReceipt(headOf(named), { first: 'VERIFIED review-code over the change' }));
   rpRefused(rpCommit(named, tpNamed, { session_id: 'rp-b17-named' }), rpUnproven('review-code'), 'B17 unproven');
-  assert.deepEqual(rpBlockRow(named, 'rp-b17-named').detail, { branch: 'review-unproven' });
+  assert.deepEqual(rpBlockDetail(named, 'rp-b17-named'), { branch: 'review-unproven' });
   const stale = scratchRepo('js');
   const now = Date.now();
   const min = (n: number) => new Date(now - n * 60000);
@@ -2610,10 +2613,10 @@ test('review proof 3.12: the block row of a review-proof refusal carries its bra
   fs.utimesSync(path.join(stale, 'a.js'), min(10), min(10));
   const r = rpCommit(stale, tpStale, { session_id: 'rp-b17-stale' });
   rpRefused(r, /a\.js changed after the last review/, 'B17 stale');
-  assert.deepEqual(rpBlockRow(stale, 'rp-b17-stale').detail, { branch: 'review-stale' });
+  assert.deepEqual(rpBlockDetail(stale, 'rp-b17-stale'), { branch: 'review-stale' });
   fs.rmSync(path.join(stale, '.alfred', 'docs', 'flow', 'COMMIT-GATE'));
   rpRefused(rpCommit(stale, tpStale, { session_id: 'rp-b17-none' }), /without the pre-commit gate receipt/, 'B17 no receipt');
-  assert.equal(rpBlockRow(stale, 'rp-b17-none').detail, undefined);
+  assert.equal(rpBlockDetail(stale, 'rp-b17-none'), undefined);
 });
 
 // A4 (session audit 2026-11-27): a compact start lifts only the docs and preferences read holds. The commit gate is a hold that
