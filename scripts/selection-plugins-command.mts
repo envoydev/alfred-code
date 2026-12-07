@@ -18,11 +18,9 @@ const ENTRY_FILE = fileURLToPath(new URL('./selection-plugins.js', import.meta.u
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-export const REPO = path.resolve(import.meta.dirname, '..');
-
-export type Picked = { skills: Set<string>; agents: Set<string>; mcps: Set<string> };
-export type ItemLists = { skills: string[]; agents: string[] };
-export type PlaceOptions = { placement?: ReturnType<typeof placement> | undefined; graph?: unknown; recs?: unknown };
+type Picked = { skills: Set<string>; agents: Set<string>; mcps: Set<string> };
+type ItemLists = { skills: string[]; agents: string[] };
+type PlaceOptions = { placement?: ReturnType<typeof placement> | undefined; graph?: unknown; recs?: unknown };
 
 export function readSelection(file: string): Picked
 {
@@ -53,7 +51,7 @@ export function parseSelectionText(raw: unknown): Picked
 // single `<n>`, and what keeps a project from loading a server it did not pick (all of a plugin's
 // servers load together). So the mapping is the IDENTITY, and the one expanded family is expanded
 // BEFORE it reaches here: the caller passes `chrome-control`, not `browser`.
-export function mcpPlugin(server: unknown): string
+function mcpPlugin(server: unknown): string
 {
     return String(server);
 }

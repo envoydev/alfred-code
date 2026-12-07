@@ -3,44 +3,19 @@
 // the finding it holds, so a regression reads as the audit line it reopens.
 import assert from 'node:assert';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
-// @ts-expect-error - js-yaml ships no types and no @types/js-yaml is installed; adding the dev dependency would remove this
-import yaml from 'js-yaml';
 import * as lint from './lint-skills.mts';
-
-const require = createRequire(import.meta.url);
+import { body, copiesOf, meta, read, seats, squash } from './seat-files.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
-const AGENTS = path.join(ROOT, 'stack', 'agents');
-const squash = (s: string): string => s.replace(/\s+/g, ' ');
-const seats = fs.readdirSync(AGENTS).filter((f) => f.endsWith('.md')).map((f) => f.replace(/\.md$/, '')).sort();
-const read = (seat: string): string => fs.readFileSync(path.join(AGENTS, `${seat}.md`), 'utf8');
-const split = (text: string): { meta: Record<string, unknown>; body: string } =>
-{
-    const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?([\s\S]*)$/);
-    assert.ok(m !== null, 'the seat file opens with front matter');
-    const [, front = '', rest = ''] = m;
-    return { meta: yaml.load(front) as Record<string, unknown>, body: rest };
-};
-// `tools` and `disallowedTools` share one format: a comma-separated string (code.claude.com/docs/en/sub-agents).
+// `tools` and `disallowedTools` share one format: a comma-separated string or a YAML list (code.claude.com/docs/en/sub-agents).
+// String() joins a list with commas, so one split reads both.
 const list = (v: unknown): string[] => String(v || '').split(',').map((t) => t.trim()).filter(Boolean);
-const tools = (seat: string): string[] => list(split(read(seat)).meta.tools);
-const disallowed = (seat: string): string[] => list(split(read(seat)).meta.disallowedTools);
-// The two lines are generated (scripts/seat-tools.mts): a seat grants each server whole and removes what it must not
-// hold. `held` is what it holds as Claude Code resolves that, tool by tool; `intent` is meta/seat-tools.json's row -
-// where `<server>:*` says the seat takes a later pin's tools too.
-const held = (seat: string): string[] => [...(require('./seat-tools.mts') as typeof import('./seat-tools.mts')).effectiveTools(split(read(seat)).meta.tools, split(read(seat)).meta.disallowedTools)];
+const tools = (seat: string): string[] => list(meta(seat).tools);
+const disallowed = (seat: string): string[] => list(meta(seat).disallowedTools);
+// `intent` is meta/seat-tools.json's row - where `<server>:*` says the seat takes a later pin's tools too.
 const intent = (seat: string): string[] => (JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'seat-tools.json'), 'utf8')).seats[seat] || []);
-const body = (seat: string): string => split(read(seat)).body;
-const rules = (): Record<string, { owner: { file: string; marker: string }; sites?: { file: string; marker: string }[] }> => JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'shared-rules.json'), 'utf8')).rules;
-const copiesOf = (id: string): { file: string; marker: string }[] =>
-{
-    const r = rules()[id];
-    assert.ok(r !== undefined, `shared rule ${id} exists`);
-    return [r.owner, ...(r.sites || [])];
-};
 const verifiers = seats.filter((s) => s.endsWith('-verifier'));
 
 // --- 2026-10-24, the user's ruling: the stack depends on no MCP server ------------------------------------------------
@@ -136,6 +111,9 @@ test('I11: every disallowedTools entry is a real tool spelling, and none removes
         assert.deepStrictEqual(lint.lintStaleMcpToolNames({ files: [{ file: `stack/agents/${seat}.md`, text: `disallowedTools: ${deny.join(', ')}` }] }), [], seat);
         assert.deepStrictEqual(deny.filter((t) => tools(seat).includes(t)), [], `${seat}: a tool listed in both is removed`);
     }
+    // No shipped seat lists a removal (seat-tools.test.mts holds every disallowedTools line empty), so the loop checks
+    // nothing today: a fixture entry keeps the spelling check able to fail.
+    assert.notDeepStrictEqual(lint.lintAgentTools('agents/fixture.md', 'tools: Raed\n'), [], 'a misspelled deny entry is caught');
 });
 
 // --- I15: the reviewer reads the project's library copy ---------------------------------------------

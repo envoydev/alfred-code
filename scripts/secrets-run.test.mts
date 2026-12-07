@@ -8,7 +8,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import * as runtime from './install/runtime.mts';
-import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
+import { secretTree, type SecretFolder } from './secret-tree-fixture.mts';
 
 const require = createRequire(import.meta.url);
 type EnvVars = Record<string, string | undefined>;
@@ -22,28 +22,15 @@ const ENV = (() =>
     env.ALFRED_CODE_WORKSPACE = '1';   // on by default since 3.0.0; pinned so a launch 0 in the caller's env cannot freeze it
     return env;
 })();
-// `spec` maps a folder to { file, store, data, local } (secret-chain.test.mts's tree); every folder is stamped and gets
-// the runner with the two engines it requires beside it, as an install copies them.
-interface TreeNode { data?: string; record?: Partial<WorkspaceRecord>; store?: string; local?: string }
-const tree = (spec: Record<string, TreeNode>): ((rel?: string) => string) =>
+// Every folder of a tree gets the runner with the engines it requires beside it, as an install copies them.
+const withRunner = (dir: string): void =>
 {
-    const top = fs.mkdtempSync(path.join(TMP, 't-'));
-    for (const [rel, o] of Object.entries(spec))
-    {
-        const dir = path.join(top, ...rel.split('/'));
-        const data = path.join(dir, ...(o.data || '.alfred').split('/'));
-        fs.mkdirSync(path.join(dir, '.claude', 'hooks'), { recursive: true });
-        fs.writeFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), 'sha: x\n');
-        for (const f of ['secrets-run.js', 'secret-chain.mts', 'layout.mts', 'workspace-file.mts']) ((from: string, to: string) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(path.join(HOOKS, f), path.join(dir, '.claude', 'hooks', f));
-        fs.mkdirSync(data, { recursive: true });
-        if (o.record !== undefined) putWorkspace(dir, o.record, { dataRoot: o.data || '.alfred' });
-        if (o.store !== undefined) fs.writeFileSync(path.join(data, '.secrets'), o.store);
-        if (o.local !== undefined) fs.writeFileSync(path.join(dir, '.claude', 'settings.local.json'), o.local);
-    }
-    return (rel = '.') => path.join(top, ...rel.split('/'));
+    fs.mkdirSync(path.join(dir, '.claude', 'hooks'), { recursive: true });
+    for (const f of ['secrets-run.js', 'secret-chain.mts', 'layout.mts', 'workspace-file.mts']) ((from: string, to: string) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(path.join(HOOKS, f), path.join(dir, '.claude', 'hooks', f));
 };
+const tree = (spec: Record<string, SecretFolder>): ((rel?: string) => string) => secretTree(TMP, spec, withRunner);
 const VALUES = { kid: 'kid-a1', rootA: 'root-a', rootB: 'root-b' };
-const three = (extra: { ws?: TreeNode; api?: TreeNode } = {}) => tree({
+const three = (extra: { ws?: SecretFolder; api?: SecretFolder } = {}) => tree({
     'ws': { record: { children: ['api'] }, store: `A=${VALUES.rootA}\nB=${VALUES.rootB}\n`, ...extra.ws },
     'ws/api': { record: { parent: '..' }, store: `A=${VALUES.kid}\n`, ...extra.api },
 });

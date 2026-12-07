@@ -9,7 +9,7 @@ import path from 'node:path';
 const ROOT = path.join(import.meta.dirname, '..');
 const SWEPT_DIRS = ['stack', 'setup-plugin'];
 const SKIPPED_FOLDERS = new Set(['node_modules', '.git']);
-const TEXT_EXTENSIONS = new Set(['.md', '.js', '.json', '.txt', '.yml', '.yaml', '.html', '.ps1', '.sh']);
+const TEXT_EXTENSIONS = new Set(['.md', '.js', '.mts', '.json', '.txt', '.yml', '.yaml', '.html', '.ps1', '.sh']);
 // A comment line of a reader: it says which spelling the code still accepts, so it may name the prefixed form.
 const READER_COMMENT_FILES = new Map([
     ['stack/hooks/preferences-session-command.mts', 'reads the stack seat an agent type names; its comments say the prefix is still accepted'],

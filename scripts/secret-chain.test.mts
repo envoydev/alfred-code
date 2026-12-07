@@ -5,46 +5,19 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import * as chain from '../stack/hooks/secret-chain.mts';
-import { putWorkspace } from './workspace-fixture.mts';
+import { secretTree, type SecretFolder } from './secret-tree-fixture.mts';
 
-interface TreeEntry
-{
-    record?: Parameters<typeof putWorkspace>[1];
-    store?: string | Buffer;
-    storeName?: string;
-    data?: string;
-    local?: string;
-}
-type TreeSpec = Record<string, TreeEntry>;
 interface ThreeExtra
 {
-    ws?: TreeEntry;
-    api?: TreeEntry;
-    tool?: TreeEntry;
+    ws?: SecretFolder;
+    api?: SecretFolder;
+    tool?: SecretFolder;
 }
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'secret-chain-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 const env0 = { CLAUDE_CONFIG_DIR: path.join(TMP, 'no-account'), ALFRED_CODE_WORKSPACE: '1' };   // on by default since 3.0.0; pinned so a launch 0 in the caller's env cannot freeze it
-// `spec` maps a folder to { file, store, storeName, data, local } - `file` the workspace file's text, `store` the store's
-// text (or a Buffer), written as `storeName` (default .secrets) under `data` (default .alfred); `local` its
-// settings.local.json. Every folder is stamped.
-const tree = (spec: TreeSpec) =>
-{
-    const top = fs.mkdtempSync(path.join(TMP, 't-'));
-    for (const [rel, o] of Object.entries(spec))
-    {
-        const dir = path.join(top, ...rel.split('/'));
-        const data = path.join(dir, ...(o.data || '.alfred').split('/'));
-        fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
-        fs.writeFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), 'sha: x\n');
-        fs.mkdirSync(data, { recursive: true });
-        if (o.record !== undefined) putWorkspace(dir, o.record, { dataRoot: o.data || '.alfred' });
-        if (o.store !== undefined) fs.writeFileSync(path.join(data, o.storeName || '.secrets'), o.store);
-        if (o.local !== undefined) fs.writeFileSync(path.join(dir, '.claude', 'settings.local.json'), o.local);
-    }
-    return (rel = '.'): string => fs.realpathSync.native(path.join(top, ...rel.split('/')));
-};
+const tree = (spec: Record<string, SecretFolder>) => secretTree(TMP, spec);
 const three = (extra: ThreeExtra = {}) => tree({
     'ws': { record: { children: ['api'] }, store: 'A=root-a\nB=root-b\n', ...extra.ws },
     'ws/api': { record: { parent: '..', children: ['tool'] }, store: 'A=child-a\n', ...extra.api },

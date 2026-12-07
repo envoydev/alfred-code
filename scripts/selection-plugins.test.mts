@@ -12,10 +12,12 @@ const { placement, CORE } = placementLib;
 const ROOT = path.join(import.meta.dirname, '..');
 interface Placement { plugins: Record<string, { skills: string[] }> }
 const place = placement() as Placement;
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'selplug-'));
+test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 function sel(lines: string[]): string
 {
-    const f = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'selplug-')), 'selection.txt');
+    const f = path.join(fs.mkdtempSync(path.join(TMP, 'sel-')), 'selection.txt');
     fs.writeFileSync(f, lines.join('\n') + '\n');
     return f;
 }

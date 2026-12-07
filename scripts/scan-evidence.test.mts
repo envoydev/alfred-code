@@ -11,11 +11,13 @@ import * as walkerModule from './scan-evidence-command.mts';
 
 const SCRIPT = path.join(import.meta.dirname, 'scan-evidence.js');
 const CATALOG = path.join(import.meta.dirname, '..', 'meta', 'evidence.json');
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'evscan-suite-'));
+test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 // One fixture tree exercising every signal kind, the skip-list, and the depth cap.
 function buildFixture(): string
 {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'evscan-'));
+    const root = fs.mkdtempSync(path.join(TMP, 'evscan-'));
     const put = (rel: string, text: string): void =>
     {
         const p = path.join(root, rel);
@@ -63,7 +65,7 @@ type Found = { skills: Layer; mcps: Layer; plugins: Layer };
 
 function scan(root: string): Found
 {
-    const out = execFileSync('node', [SCRIPT, '--root', root, '--catalog', CATALOG], { encoding: 'utf8' });
+    const out = execFileSync(process.execPath, [SCRIPT, '--root', root, '--catalog', CATALOG], { encoding: 'utf8' });
     return JSON.parse(out).found;
 }
 
@@ -113,7 +115,7 @@ test('scanner with --judgment computes version conflicts from found package majo
     ] }));
     try
     {
-        const out = execFileSync('node', [SCRIPT, '--root', root, '--catalog', CATALOG, '--judgment', JUDGMENT], { encoding: 'utf8' });
+        const out = execFileSync(process.execPath, [SCRIPT, '--root', root, '--catalog', CATALOG, '--judgment', JUDGMENT], { encoding: 'utf8' });
         const conflicts = JSON.parse(out).judgment.versionConflicts;
         assert.deepStrictEqual(conflicts.map((c: { item: string }) => c.item), ['skill:angular-material'], 'no version found = no claim');
         const row = conflicts[0];
@@ -183,7 +185,7 @@ test('a catalog regex that does not compile is skipped with a named warning, the
     {
         fs.writeFileSync(path.join(root, 'nx.json'), '{}');
         fs.writeFileSync(catalogFile, JSON.stringify({ skills: { csharp: { content: [{ glob: 'Program.cs', regex: '(', label: 'broken' }] }, nx: { files: ['nx.json'] } } }));
-        const r = spawnSync('node', [SCRIPT, '--root', root, '--catalog', catalogFile], { encoding: 'utf8' });
+        const r = spawnSync(process.execPath, [SCRIPT, '--root', root, '--catalog', catalogFile], { encoding: 'utf8' });
         assert.strictEqual(r.status, 0, r.stderr);
         assert.match(r.stderr, /invalid regex/, 'the bad signal is named');
         assert.match(JSON.parse(r.stdout).found.skills.nx, /nx\.json/, 'the other signals still match');
@@ -218,7 +220,7 @@ function tree(files: Record<string, string>): string
     }
     return root;
 }
-const orient = (root: string, ...extra: string[]) => spawnSync('node', [SCRIPT, '--orientation', '--root', root, ...extra], { encoding: 'utf8' });
+const orient = (root: string, ...extra: string[]) => spawnSync(process.execPath, [SCRIPT, '--orientation', '--root', root, ...extra], { encoding: 'utf8' });
 const csproj = (sdk: string, props = '', refs = ''): string => `<Project Sdk="${sdk}">\n  <PropertyGroup>\n    <TargetFramework>net8.0</TargetFramework>${props}\n  </PropertyGroup>\n  <ItemGroup>${refs}</ItemGroup>\n</Project>\n`;
 const DOTNET = {
     'Shop.sln': 'Microsoft Visual Studio Solution File, Format Version 12.00\n',
@@ -439,13 +441,13 @@ test('--orientation on an Nx workspace: each project.json\'s declared targets an
     const git = (cwd: string, ...a: string[]) => run('git', ['-C', cwd, ...a], { encoding: 'utf8' });
     const scanOut = (root: string) =>
     {
-        const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'evscan-out-')), 'found.json');
-        const r = run('node', [SCRIPT, '--root', root, '--catalog', CATALOG, '--out', out], { encoding: 'utf8' });
+        const out = path.join(fs.mkdtempSync(path.join(TMP, 'evscan-out-')), 'found.json');
+        const r = run(process.execPath, [SCRIPT, '--root', root, '--catalog', CATALOG, '--out', out], { encoding: 'utf8' });
         return { r, lines: r.stdout.split('\n').filter(Boolean), found: JSON.parse(fs.readFileSync(out, 'utf8')).found };
     };
     const nestedRoot = () =>
     {
-        const root = fs.mkdtempSync(path.join(os.tmpdir(), 'evscan-nest-'));
+        const root = fs.mkdtempSync(path.join(TMP, 'evscan-nest-'));
         fs.mkdirSync(path.join(root, 'child', '.git'), { recursive: true });
         fs.writeFileSync(path.join(root, 'child', 'app.csproj'), '<Project Sdk="Microsoft.NET.Sdk">\n  <ItemGroup>\n    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="8.0.0" />\n  </ItemGroup>\n</Project>\n');
         return root;
@@ -476,7 +478,7 @@ test('--orientation on an Nx workspace: each project.json\'s declared targets an
     {
         const scanWith = (root: string, extra: string[]) =>
         {
-            const r = run('node', [SCRIPT, '--root', root, '--catalog', CATALOG, ...extra], { encoding: 'utf8' });
+            const r = run(process.execPath, [SCRIPT, '--root', root, '--catalog', CATALOG, ...extra], { encoding: 'utf8' });
             return r.stderr.split('\n').filter((l) => l.startsWith('!!'));
         };
         const root = nestedRoot();
@@ -487,7 +489,7 @@ test('--orientation on an Nx workspace: each project.json\'s declared targets an
 
     test('a root below a repo top is named; the repo top itself is not, whatever path spells it', () =>
     {
-        const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'evscan-repo-'));
+        const repo = fs.mkdtempSync(path.join(TMP, 'evscan-repo-'));
         git(repo, 'init', '-q');
         fs.mkdirSync(path.join(repo, 'sub'));
         fs.writeFileSync(path.join(repo, 'sub', 'package.json'), '{}');
@@ -499,7 +501,7 @@ test('--orientation on an Nx workspace: each project.json\'s declared targets an
             assert.deepStrictEqual(scanOut(spelled).lines.filter((l) => l.startsWith('!!')), [], spelled);
         if (process.platform !== 'win32')
         {
-            const link = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'evscan-link-')), 'r');
+            const link = path.join(fs.mkdtempSync(path.join(TMP, 'evscan-link-')), 'r');
             fs.symlinkSync(repo, link);
             assert.deepStrictEqual(scanOut(link).lines.filter((l) => l.startsWith('!!')), [], 'a symlinked top');
         }
@@ -508,7 +510,7 @@ test('--orientation on an Nx workspace: each project.json\'s declared targets an
     test('without --out stdout stays the JSON alone; the root line goes to stderr', () =>
     {
         const root = nestedRoot();
-        const r = run('node', [SCRIPT, '--root', root, '--catalog', CATALOG], { encoding: 'utf8' });
+        const r = run(process.execPath, [SCRIPT, '--root', root, '--catalog', CATALOG], { encoding: 'utf8' });
         assert.ok(JSON.parse(r.stdout).found, 'stdout parses as the payload');
         assert.match(r.stderr, /^root: /m);
         assert.match(r.stderr, /^!! scan-evidence: signals from nested repos child/m);
@@ -563,7 +565,7 @@ test('withBelow gives each named child, then every row below it in row order', (
 // A workspace root `ws` joined to `app` (angular-material) and `api` (dotnet), `app` joined to `app/tool` (capacitor).
 function childrenFixture({ git: useGit }: { git: boolean }): string
 {
-    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'evscan-kids-'));
+    const base = fs.mkdtempSync(path.join(TMP, 'evscan-kids-'));
     const folder = (rel: string, files: Record<string, string>, record: Partial<WorkspaceRecord>, ownGit: boolean): string =>
     {
         const dir = path.join(base, ...rel.split('/'));
@@ -586,8 +588,8 @@ function childrenFixture({ git: useGit }: { git: boolean }): string
 }
 const kids = (root: string, ...extra: string[]) =>
 {
-    const out = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'evscan-kids-out-')), 'found.json');
-    const r = spawnSync('node', [SCRIPT, '--root', root, '--catalog', CATALOG, '--out', out, ...extra], { encoding: 'utf8' });
+    const out = path.join(fs.mkdtempSync(path.join(TMP, 'evscan-kids-out-')), 'found.json');
+    const r = spawnSync(process.execPath, [SCRIPT, '--root', root, '--catalog', CATALOG, '--out', out, ...extra], { encoding: 'utf8' });
     return { r, lines: r.stdout.split('\n').filter(Boolean), found: JSON.parse(fs.readFileSync(out, 'utf8')).found };
 };
 const hits = (found: Found): string[] => Object.values(found).flatMap((layer) => Object.values(layer));
@@ -648,7 +650,7 @@ test('without --children the scan is unchanged', () =>
 
 test('--children none at a git root leaves a joined child that is a plain folder of the same repository out', () =>
 {
-    const ws = fs.mkdtempSync(path.join(os.tmpdir(), 'evscan-same-'));
+    const ws = fs.mkdtempSync(path.join(TMP, 'evscan-same-'));
     execFileSync('git', ['init', '-q'], { cwd: ws });
     fs.mkdirSync(path.join(ws, 'app', '.claude'), { recursive: true });
     fs.writeFileSync(path.join(ws, 'app', '.claude', 'alfred-code.stamp'), 'sha: x\n');
@@ -664,7 +666,7 @@ test('--children with a garbage child record and no --out: stdout stays the JSON
 {
     const ws = childrenFixture({ git: true });
     fs.writeFileSync(path.join(ws, 'app', '.alfred', 'workspace.json'), '{ not json');
-    const r = spawnSync('node', [SCRIPT, '--root', ws, '--catalog', CATALOG, '--children', 'app'], { encoding: 'utf8' });
+    const r = spawnSync(process.execPath, [SCRIPT, '--root', ws, '--catalog', CATALOG, '--children', 'app'], { encoding: 'utf8' });
     assert.strictEqual(r.status, 0, r.stderr);
     assert.ok(JSON.parse(r.stdout).found, r.stdout);
     assert.match(r.stderr, /^!! workspace: .*workspace\.json/m);
