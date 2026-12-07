@@ -1,22 +1,28 @@
-// analyze-usage.test.mts - the analyzer's accounting invariants against a synthetic
-// transcript: per-message usage dedup (fold-max), tool-result volume, per-skill
-// attribution incl. cache-read, --from/--to windowing, and flag-before-target parsing.
+// analyze-usage.test.mts - the analyzer run as a command over synthetic transcripts and ledgers: the token
+// accounting, the tool and hook-block counts, the probes, the scorecard, inventory vs use, cost, the collected
+// bundle, the usage scope and the per-project rollup.
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import assert from 'node:assert';
-import { test } from 'node:test';
+import { after, test } from 'node:test';
 import type { TestContext } from 'node:test';
+import { makeSession } from './collect-fixture.mts';
 import type { Fixture } from './collect-fixture.mts';
+import { collect, parseArgs } from './collect-session-command.mts';
 import type { Tree, TreeSpec } from './usage-fixture.mts';
-import { hookJoinStats, sessionsOf, startFolderOf } from './analyze-usage-command.mts';
+import {
+  classifyChecks, findSessionFiles, globToRe, hookJoinStats, houseBare, JUDGMENT_HEAD_RE, maskQuotedShell, parseFrontmatter,
+  sessionsDirOf, sessionsOf, startFolderOf,
+} from './analyze-usage-command.mts';
 import * as usageFx from './usage-fixture.mts';
 import { usageScope } from './usage-scope.mts';
 
-const require = createRequire(import.meta.url);
+// The analyzer reads these keys from its environment, so a runner's own value would move the numbers the tests pin.
+const ANALYZER_ENV_KEYS = ['CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_PLUGIN_OPTION_HOOK_PROFILE'];
+for (const key of Object.keys(process.env)) if (key.startsWith('ALFRED_CODE_') || ANALYZER_ENV_KEYS.includes(key)) delete process.env[key];
 
 const defined = <T,>(value: T | undefined): T => { assert.ok(value !== undefined, 'the value is missing'); return value; };
 interface Store { id: string; status: string; rows?: number; files?: number; why?: string }
@@ -48,7 +54,7 @@ function run(args: string[]) {
 }
 
 test('full report: dedups per message.id, measures results, attributes skill cache-read', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+  const dir = tmp();
   const file = writeFixture(dir);
   const { main } = run([file]);
   assert.strictEqual(main.total.msgs, 3);
@@ -63,7 +69,7 @@ test('full report: dedups per message.id, measures results, attributes skill cac
 });
 
 test('compaction pairs count once; guard denials bucket as hookBlocks, not errors; workflows/ nests are scanned', async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+  const dir = tmp();
   const file = path.join(dir, 'session.jsonl');
   fs.writeFileSync(file,
     line({ type: 'assistant', timestamp: '2026-07-15T07:00:00.000Z', message: { id: 'm1', model: 'claude-sonnet-5', usage: usage(1, 0, 100, 5), content: [{ type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'Big.cs' } }] } }) +
@@ -91,7 +97,7 @@ test('compaction pairs count once; guard denials bucket as hookBlocks, not error
 });
 
 test('--from/--to windows the accounting to the run inside a long session', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+  const dir = tmp();
   const file = writeFixture(dir);
   const report = run([file, '--from', '2026-07-15T06:59:00Z', '--to', '2026-07-15T08:00:00Z']);
   assert.strictEqual(report.window.to, '2026-07-15T08:00:00Z');
@@ -103,7 +109,7 @@ test('--from/--to windows the accounting to the run inside a long session', () =
 });
 
 test('--report-md emits the machine-written skeleton with tables and fill-in sections', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+  const dir = tmp();
   const file = writeFixture(dir);
   const md = execFileSync('node', [SCRIPT, file, '--report-md'], { encoding: 'utf8' });
   assert.ok(md.startsWith('# Stack usage report - session `session`'));
@@ -122,7 +128,7 @@ test('--report-md emits the machine-written skeleton with tables and fill-in sec
 });
 
 test('a flag value before the target is not mistaken for the target', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+  const dir = tmp();
   const file = writeFixture(dir);
   const { main } = run(['--to', '2026-07-15T08:00:00Z', file]);
   assert.strictEqual(main.total.msgs, 2);
@@ -131,7 +137,10 @@ test('a flag value before the target is not mistaken for the target', () => {
 
 // --- the audit's analyzer defects: each test pins a number a shipped report got wrong ---
 
-function tmp() { return fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-')); }
+// Every folder tmp() makes is removed once the file's tests end, a test that failed half-way included.
+const madeDirs: string[] = [];
+after(() => { for (const dir of madeDirs) fs.rmSync(dir, { recursive: true, force: true }); });
+function tmp() { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-')); madeDirs.push(dir); return dir; }
 function fixture(dir: string, records: object[]) {
   const file = path.join(dir, 'session.jsonl');
   fs.writeFileSync(file, records.map(line).join(''));
@@ -151,7 +160,7 @@ test('hook-log join: the ledger cross-check counts calls in the window, on parse
   // and inWin was 0 for EVERY session carrying a ledger - the report printed '0% of tool calls are
   // inside the ledger window' plus the false 'wired mid-session' line the latency budget exists to
   // remove. Re-derived by hand across the audited corpus, those same sessions were 8/8, 10/10,
-  // 12/12, 25/25, 50/51 and 65/66. Nothing referenced inWin or callPct in this file before.
+  // 12/12, 25/25, 50/51 and 65/66.
   const dir = tmp();
   const file = fixture(dir, [bash('t1', 'echo one'), result('t1'), bash('t2', 'echo two'), result('t2')]);
   const ledger = path.join(dir, 'tools-usage.jsonl');
@@ -357,25 +366,25 @@ test('--hook-blocks reaches --json and the markdown report, with the false-posit
 // and 2 AskUserQuestion schema failures - 16 events charged to guards that never ran, one of them
 // surfacing as a phantom `denialsByHook: {"(unattributed)": 1}` in a shipped report.
 test('harness denials never count as stack hook blocks, and stay visible as their own number', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+    const dir = tmp();
     const file = path.join(dir, 'session.jsonl');
     const call = (id: string, name: string) => ({ type: 'tool_use', id, name, input: {} });
-    const result = (id: string, content: string, extra = {}) => line({
+    const errorResult = (id: string, content: string, extra = {}) => line({
         type: 'user', timestamp: '2026-07-15T07:00:01.000Z', ...extra,
         message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content }] },
     });
     fs.writeFileSync(file,
         line({ type: 'assistant', timestamp: '2026-07-15T07:00:00.000Z', message: { id: 'm1', model: 'claude-sonnet-5', usage: usage(1, 0, 100, 5), content: [call('t1', 'Read'), call('t2', 'Bash'), call('t3', 'Bash'), call('t4', 'AskUserQuestion'), call('t5', 'Write')] } }) +
         // a real one: the PreToolUse bracket is how all 90 corpus blocks arrive
-        result('t1', 'PreToolUse:Read hook error: [node "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-read-whole-file.js"]: Blocked: whole-file Read of Big.cs (300 lines).') +
+        errorResult('t1', 'PreToolUse:Read hook error: [node "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-read-whole-file.js"]: Blocked: whole-file Read of Big.cs (300 lines).') +
         // the auto-mode classifier - carries its own denial kind AND says so in the text
-        result('t2', 'Permission for this action was denied by the Claude Code auto mode classifier. Reason: Blocked by classifier.', { toolDenialKind: 'automode-blocked' }) +
+        errorResult('t2', 'Permission for this action was denied by the Claude Code auto mode classifier. Reason: Blocked by classifier.', { toolDenialKind: 'automode-blocked' }) +
         // the Bash tool's own foreground-sleep block; no stack hook blocks sleep
-        result('t3', '<tool_use_error>Blocked: sleep 45 followed by: tail -20 out.log. To wait for a condition, use Monitor.</tool_use_error>') +
+        errorResult('t3', '<tool_use_error>Blocked: sleep 45 followed by: tail -20 out.log. To wait for a condition, use Monitor.</tool_use_error>') +
         // a tool-schema failure whose own text contains 'Do not retry this call'
-        result('t4', '<tool_use_error>InputValidationError: questions.0.options too_small. Do not retry this call and do not invent a filler second option.</tool_use_error>') +
+        errorResult('t4', '<tool_use_error>InputValidationError: questions.0.options too_small. Do not retry this call and do not invent a filler second option.</tool_use_error>') +
         // the user's own no - already a decline, and it reads as neither
-        result('t5', "The user doesn't want to proceed with this tool use.", { toolDenialKind: 'user-rejected' }),
+        errorResult('t5', "The user doesn't want to proceed with this tool use.", { toolDenialKind: 'user-rejected' }),
     );
     const { main } = run([file]);
     assert.strictEqual(main.toolCalls.Read.hookBlocks, 1, 'the real guard denial still counts');
@@ -389,16 +398,16 @@ test('harness denials never count as stack hook blocks, and stay visible as thei
 // Usage audit 2026-11-19 (bcb7d392): an MCP server's own error body that says 'Blocked' or 'Do NOT retry' was filed as a
 // guard block with no ledger row behind it. On an mcp__ call only the harness's hook prefix or a hook's bracket counts.
 test('an MCP error body that says Blocked is no guard block; a guard denial of an MCP call still is', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+    const dir = tmp();
     const file = path.join(dir, 'session.jsonl');
     const call = (id: string, name: string) => ({ type: 'tool_use', id, name, input: {} });
-    const result = (id: string, content: string) => line({ type: 'user', timestamp: '2026-07-15T07:00:01.000Z',
+    const errorResult = (id: string, content: string) => line({ type: 'user', timestamp: '2026-07-15T07:00:01.000Z',
         message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content }] } });
     fs.writeFileSync(file,
         line({ type: 'assistant', timestamp: '2026-07-15T07:00:00.000Z', message: { id: 'm1', model: 'claude-sonnet-5', usage: usage(1, 0, 100, 5),
             content: [call('t1', 'mcp__wiki__updatePage'), call('t2', 'mcp__forge__create_pull_request')] } }) +
-        result('t1', '{"error":true,"message":"updatePage failed: 422 Blocked: the edit could not be resolved. Do NOT retry with the same body."}') +
-        result('t2', 'PreToolUse:mcp__forge__create_pull_request hook error: [node "/p/stack/hooks/guard-ungated-commit.js"]: Blocked: a pull request without the publish receipt.'),
+        errorResult('t1', '{"error":true,"message":"updatePage failed: 422 Blocked: the edit could not be resolved. Do NOT retry with the same body."}') +
+        errorResult('t2', 'PreToolUse:mcp__forge__create_pull_request hook error: [node "/p/stack/hooks/guard-ungated-commit.js"]: Blocked: a pull request without the publish receipt.'),
     );
     const { main } = run([file]);
     assert.strictEqual(main.toolCalls.mcp__wiki__updatePage.hookBlocks || 0, 0, "the server's own 422 is no guard block");
@@ -411,8 +420,7 @@ test('an MCP error body that says Blocked is no guard block; a guard denial of a
 // `hookLog.firstTs - HOOK_LATENCY_MS` on an ISO STRING is NaN, and every `>=` against NaN is
 // false, so `inWin` was 0 for every session that had a ledger at all: 107 of the 136 cross-check
 // lines in the audit corpus's shipped reports read '0% of tool calls are inside the ledger window'
-// while the true coverage of those same sessions ran 8/8, 10/10, 25/25, 50/51, 65/66. Nothing could
-// pin it because the function was unreachable - hence the export.
+// while the true coverage of those same sessions ran 8/8, 10/10, 25/25, 50/51, 65/66.
 
 test('hook-ledger join: coverage is computed on parsed epochs, and the latency budget is the measured one', () => {
     const at = (ms: number) => new Date(Date.parse('2026-07-15T07:00:00.000Z') + ms).toISOString();
@@ -442,7 +450,7 @@ test('hook-ledger join: coverage is computed on parsed epochs, and the latency b
 // Reading all of it charged one session with eight sessions' blocks (measured: 28 reported against
 // the session's own 1, which is also what its transcript's hook-blk column says).
 test('hook-block ledger: a directory is narrowed to the analyzed session, never merged', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+    const dir = tmp();
     const blocks = path.join(dir, 'hook-blocks');
     fs.mkdirSync(blocks);
     const row = (hook: string) => JSON.stringify({ ts: '2026-07-15T07:00:00.000Z', hook, event: 'PreToolUse', tool: 'Read', reason: 'Blocked: x' }) + '\n';
@@ -465,7 +473,7 @@ test('hook-block ledger: a directory is narrowed to the analyzed session, never 
 // forward slashes for Read/Write (blank for every Windows project - 4 of the 9 audited) and the
 // literal `.alfred/docs/` for Bash (so `--docs-root` fixed only half the table).
 test('generated docs: both routes honour --docs-root, and a Windows path is not invisible', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+    const dir = tmp();
     const file = path.join(dir, 'session.jsonl');
     fs.writeFileSync(file,
         line({ type: 'assistant', timestamp: '2026-07-15T07:00:00.000Z', message: { id: 'm1', model: 'claude-sonnet-5', usage: usage(1, 0, 10, 1), content: [
@@ -485,7 +493,7 @@ test('generated docs: both routes honour --docs-root, and a Windows path is not 
 // in the audit corpus and <fork-boilerplate> once, and each one manufactured a free-text user turn -
 // which is exactly what an unheld-stop candidate is built from.
 test('user prompts: every harness-injected wrapper is excluded, not just the ones first thought of', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+    const dir = tmp();
     const file = path.join(dir, 'session.jsonl');
     const userText = (txt: string, ts: string, uuid: string) => line({ type: 'user', uuid, timestamp: ts, message: { content: [{ type: 'text', text: txt }] } });
     fs.writeFileSync(file,
@@ -502,7 +510,7 @@ test('user prompts: every harness-injected wrapper is excluded, not just the one
 // a run that cost nothing, a denial the bracket could not name left as a phantom guard, result
 // SIZES with no call beside them, and one reason per hook standing in for several causes.
 test('report joins: a folded companion, an unattributed denial, the biggest results and every block reason', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+    const dir = tmp();
     const blocks = path.join(dir, 'hook-blocks');
     fs.mkdirSync(blocks);
     const file = path.join(dir, 'sess.jsonl');
@@ -592,8 +600,6 @@ test('C41: after a mid-session /model the assistant messages name the model, not
 
 // Audit 2026-10-20 C41 (685c2f93): a shell / CI linter and a shell syntax pass are checks.
 test('C41: shellcheck, actionlint, hadolint, yamllint, markdownlint and bash -n score as lint; a script run does not', () => {
-    const { classifyChecks } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
-    const { maskQuotedShell } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
     const kinds = (cmd: string) => classifyChecks(maskQuotedShell(cmd), cmd, new Map()).kinds.map((k) => k.kind);
     for (const cmd of ['shellcheck deploy.sh', 'actionlint', 'hadolint Dockerfile', 'yamllint .github', 'npx markdownlint-cli2 "**/*.md"', 'bash -n deploy.sh', 'sh -n x.sh']) {
         assert.match(JSON.stringify(kinds(cmd)), /lint/, cmd + ' is a lint');
@@ -1096,7 +1102,7 @@ test('turn-check advice: a BOM\'d settings file that sets ALFRED_CODE_TURN_CHECK
 
 // Review finding 9: under the strict hook profile the Stop build check already runs, so there is nothing to
 // advise. A hook reads the profile from its env; a command body's shell has none, so the account settings'
-// pluginConfigs (the only file Claude Code reads it from) answers too.
+// pluginConfigs answers too: Claude Code writes the option there, and the settings page lists the files it is read from.
 test('turn-check advice: the strict hook profile gets no row, from the hook env or the account pluginConfigs', () => {
   const over = [[doneRow({}), doneRow({}), doneRow({})]];
   const env = turnCheck(turnCheckCorpus(over), [], { CLAUDE_PLUGIN_OPTION_HOOK_PROFILE: 'strict' });
@@ -1119,7 +1125,6 @@ test('turn-check advice: the strict hook profile gets no row, from the hook env 
 // Bash spells '-c-Users-...' while Claude Code names the folder from the NATIVE path ('C--Users-...'). The
 // analyzer derives it itself, from its own cwd, when no folder is passed.
 test('sessionsDirOf: the transcripts folder Claude Code names from a native path, a Windows one included', () => {
-  const { sessionsDirOf } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
   assert.strictEqual(sessionsDirOf('C:\\Users\\me\\my repo', '/acct'), path.join('/acct', 'projects', 'C--Users-me-my-repo'));
   assert.strictEqual(sessionsDirOf('/Users/me/my.repo', '/acct'), path.join('/acct', 'projects', '-Users-me-my-repo'));
 });
@@ -1155,9 +1160,10 @@ const toolRes = (ts: string, id: string, text: string, isError?: boolean) => lin
 const scBash = (id: string, cmd: string) => ({ type: 'tool_use', id, name: 'Bash', input: { command: cmd } });
 const scRead = (id: string, file: string) => ({ type: 'tool_use', id, name: 'Read', input: { file_path: file } });
 const scT = (n: number) => `2026-07-15T07:${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}.000Z`;
+const endTurn = (id: string, ts: string, text: string) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
 
 test("scorecard: a cache miss uses Claude Code's own rule, and the first request after a compaction is an expected rebuild", () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+  const dir = tmp();
   const file = path.join(dir, 'session.jsonl');
   fs.writeFileSync(file,
     scAsst('m1', scT(0), usage(10, 100000, 0, 5), []) +
@@ -1179,7 +1185,7 @@ test("scorecard: a cache miss uses Claude Code's own rule, and the first request
 });
 
 test('scorecard: build-dir reads and post-compaction re-reads are counted on both routes, once per file per compaction', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+  const dir = tmp();
   const file = path.join(dir, 'session.jsonl');
   fs.writeFileSync(file,
     scAsst('m1', scT(0), usage(1, 0, 100, 5), [scRead('t1', 'src/a.cs'), scRead('t2', 'node_modules/x/index.js'), scBash('t3', 'cat dist/main.js'), scBash('t4', "sed -n '1,20p' src/b.cs")]) +
@@ -1199,7 +1205,7 @@ test('scorecard: build-dir reads and post-compaction re-reads are counted on bot
 });
 
 test('scorecard: test runs split scoped from whole-suite, and a commit is checked only when a check sat within the window', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+  const dir = tmp();
   const file = path.join(dir, 'session.jsonl');
   let body = '';
   body += scAsst('m1', scT(0), usage(1, 0, 100, 5), [scBash('c1', 'dotnet test --filter FullyQualifiedName~Foo'), scBash('c2', 'dotnet test'), scBash('c3', 'npm run build')]);
@@ -1226,7 +1232,6 @@ test('scorecard: test runs split scoped from whole-suite, and a commit is checke
 // Usage audit 2026-11-03 U02: a consuming project ran its own suites as `node <suite>.test.cjs` (66 runs), and with no
 // arm for them the scorecard read 0 test runs and 7 backed green claims as unverified.
 test('U02: node <suite>.test.[cm]?js and node --test forms score as test runs; a plain script or a syntax check does not', () => {
-  const { classifyChecks, maskQuotedShell } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
   const checks = (cmd: string) => classifyChecks(maskQuotedShell(cmd), cmd, new Map()).kinds;
   for (const cmd of ['node mobile.test.cjs', 'PAGE=stage-ui node mobile.test.cjs', 'timeout 300 node tests/guide-access.test.cjs 2>&1 | tail -5',
     'cd tests && node ./typing.test.mjs', 'node --unhandled-rejections=strict scripts/a.test.js', 'node --test-concurrency=1 --test scripts/a.test.js']) {
@@ -1244,7 +1249,6 @@ test('U02: node <suite>.test.[cm]?js and node --test forms score as test runs; a
 // Audit 2026-11-03 m1: a node flag whose value is the next word (`-r ts-node/register`) ended the flag run, so the suite
 // file after it read as the flag's value and the run as no test.
 test('m1: a node flag taking the next word', () => {
-  const { classifyChecks, maskQuotedShell } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
   const checks = (cmd: string) => classifyChecks(maskQuotedShell(cmd), cmd, new Map()).kinds;
   for (const cmd of ['node -r ts-node/register a.test.js', 'node --env-file .env a.test.js', 'node --import tsx a.test.js', 'node --require ./setup.js --test scripts/a.test.js']) {
     assert.deepStrictEqual(checks(cmd), [{ kind: 'test', scoped: true }], cmd);
@@ -1256,7 +1260,6 @@ test('m1: a node flag taking the next word', () => {
 
 // Usage audit 2026-11-03 U02 (second half): a suite run as a loop over test files, `node "$f"`, or over ssh read as none.
 test('U02: a loop over test files, node "$f", and ssh', () => {
-  const { classifyChecks, maskQuotedShell } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
   const tests = (cmd: string) => classifyChecks(maskQuotedShell(cmd), cmd, new Map()).kinds.filter((k) => k.kind === 'test');
   for (const cmd of ['for f in scripts/*.test.cjs; do node "$f"; done', 'for t in a.test.js b.test.mjs; do node $t || exit 1; done',
     'for f in tests/*.test.cjs\ndo\n  node "${f}"\ndone', "ssh host 'npm test'", 'ssh -p 2222 ci@box "cd app && npm test"']) {
@@ -1285,15 +1288,14 @@ test('U02: a loop over test files, node "$f", and ssh', () => {
 // a commit whose receipt quoted the checks that ran read as unchecked.
 test('U03: unheld stops need an open flow; a probe receipt counts as checked', () => {
   const dir = tmp();
-  const endTurn = (id: string, n: number, text: string) => scAsst(id, scT(n), usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
   const free = path.join(dir, 'free.jsonl');
-  fs.writeFileSync(free, scHuman(scT(0), 'what is in the readme?') + endTurn('a1', 1, 'It describes the install.') + scHuman(scT(2), 'and the license?'));
+  fs.writeFileSync(free, scHuman(scT(0), 'what is in the readme?') + endTurn('a1', scT(1), 'It describes the install.') + scHuman(scT(2), 'and the license?'));
   assert.deepStrictEqual(run([free]).main.unheldStopCandidates, [], 'no flow open: no candidate');
   const flow = path.join(dir, 'flow.jsonl');
   let body = scHuman(scT(0), '<command-name>/task-solve</command-name>\n<command-args>fix the parser</command-args>');
-  body += endTurn('b1', 1, 'Which parser do you mean, the CSV one or the JSON one?') + scHuman(scT(2), 'the CSV one');
+  body += endTurn('b1', scT(1), 'Which parser do you mean, the CSV one or the JSON one?') + scHuman(scT(2), 'the CSV one');
   body += scAsst('b2', scT(3), usage(1, 0, 100, 5), [{ type: 'tool_use', id: 'e1', name: 'Edit', input: { file_path: '/p/docs/work/plans/x.md', old_string: 'Approved: yes', new_string: 'Approved: yes\nCompleted: 2026-11-03' } }]);
-  body += toolRes(scT(4), 'e1', 'ok') + endTurn('b3', 5, 'Stamped.') + scHuman(scT(6), 'thanks, now the readme');
+  body += toolRes(scT(4), 'e1', 'ok') + endTurn('b3', scT(5), 'Stamped.') + scHuman(scT(6), 'thanks, now the readme');
   fs.writeFileSync(flow, body);
   assert.deepStrictEqual(run([flow]).main.unheldStopCandidates.map((c: { stopTs: string }) => c.stopTs), [scT(1)], 'inside the flow only, closed by its Completed: stamp');
   const commit = path.join(dir, 'commit.jsonl');
@@ -1313,11 +1315,10 @@ test('U03: unheld stops need an open flow; a probe receipt counts as checked', (
 // PF1 (plan 2, Task 6): a plan folder's flow closes on the engine's `complete ok` line in its call's result.
 test('PF1: unheld stops close on the plan script\'s complete line, never on a refused complete', () => {
   const dir = tmp();
-  const endTurn = (id: string, n: number, text: string) => scAsst(id, scT(n), usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
   const flowWith = (out: string) => {
     let body = scHuman(scT(0), '<command-name>/task-solve</command-name>\n<command-args>fix the parser</command-args>');
     body += scAsst('p1', scT(1), usage(1, 0, 100, 5), [scBash('pc1', "node .claude/hooks/plan-status.js complete --plan csv <<'EOF'\nsuite: npm test - ok\nEOF")]) + toolRes(scT(2), 'pc1', out);
-    body += endTurn('p2', 3, 'Closed.') + scHuman(scT(4), 'thanks, now the readme');
+    body += endTurn('p2', scT(3), 'Closed.') + scHuman(scT(4), 'thanks, now the readme');
     return body;
   };
   const closed = path.join(dir, 'closed.jsonl');
@@ -1345,9 +1346,8 @@ test('U02: a green claim after a node <suite>.test.cjs run in the same turn is b
 });
 
 test('scorecard: a green claim with no check in its turn is listed, a checked or negated one is not; long answers and correction streaks count as the hook would', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+  const dir = tmp();
   const file = path.join(dir, 'session.jsonl');
-  const endTurn = (id: string, ts: string, text: string) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
   let body = '';
   body += scHuman(scT(0), 'do it');
   body += endTurn('m1', scT(1), 'Done. All tests pass now.');                       // no check this turn: UNVERIFIED
@@ -1381,8 +1381,7 @@ test('scorecard: a green claim with no check in its turn is listed, a checked or
 // answer of ANY length and carries a correction marker. A status question after a long answer is no
 // correction any more; a correction after a short answer now counts.
 test('scorecard: corrections are the hook\'s marker test, not a short turn after a long answer', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
-  const endTurn = (id: string, ts: string, text: string) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
+  const dir = tmp();
   let a = scHuman(scT(0), 'write it') + endTurn('a1', scT(1), 'prose '.repeat(280)) + scHuman(scT(2), 'how much time is left?');
   a += endTurn('a2', scT(3), 'About ten minutes.') + scHuman(scT(4), 'I meant the CI pipeline');
   a += endTurn('a3', scT(5), 'Switched to the CI pipeline.') + scHuman(scT(6), 'Are you still running?') + endTurn('a4', scT(7), 'No.');
@@ -1398,8 +1397,7 @@ test('scorecard: corrections are the hook\'s marker test, not a short turn after
 // Audit 2026-10-11 SD14, session 5f9fec85: the pinned copy carries the owner's wh-clause lookbehind, so the saved share
 // and the hook's probe rate judge a request like 'check how it should be wired' the same way - no correction.
 test('scorecard: a weak "it should" inside a wh-clause is no correction; standing alone it still is', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
-  const endTurn = (id: string, ts: string, text: string) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
+  const dir = tmp();
   const prompts = ['check how it should be wired', 'find out which branch this should go to', 'it should be the staging branch', 'Check the log. It should be empty'];
   let a = scHuman(scT(0), 'start') + endTurn('a0', scT(1), 'Ready.');
   prompts.forEach((p, i) => { a += scHuman(scT(2 + 2 * i), p) + endTurn(`a${i + 1}`, scT(3 + 2 * i), 'Done.'); });
@@ -1411,8 +1409,7 @@ test('scorecard: a weak "it should" inside a wh-clause is no correction; standin
 });
 
 test('scorecard: a correction is saved when a memory store follows within three replies, and unsaved otherwise', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
-  const endTurn = (id: string, ts: string, text: string) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
+  const dir = tmp();
   const store = (id: string, ts: string, name = 'mcp__plugin_alfred-memory_alfred-memory__memory_store') => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'tool_use', id: `t${id}`, name, input: { content: 'a lesson' } }]) + toolRes(ts, `t${id}`, 'stored'); // mcp-fixture
   const long = 'prose '.repeat(280);
   // Transcript A, hand-counted: correction 1 saved in the first reply; correction 2 saved in the
@@ -1460,8 +1457,7 @@ test('scorecard: a correction is saved when a memory store follows within three 
 });
 
 test('scorecard: a correction typed into an ask waits on a save like a typed prompt; an offered label never does (audit 2026-10-10 C15, 4f1c2ebb)', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
-  const endTurn = (id: string, ts: string, text: string) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
+  const dir = tmp();
   const store = (id: string, ts: string) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'tool_use', id: `t${id}`, name: 'mcp__plugin_alfred-memory_alfred-memory__memory_store', input: { content: 'a lesson' } }]) + toolRes(ts, `t${id}`, 'stored'); // mcp-fixture
   const questions = [{ question: 'Ship it?', header: 'Ship', multiSelect: false, options: [{ label: 'Ship (Recommended)', description: 'a' }, { label: 'Hold', description: 'b' }] }];
   const ask = (id: string, ts: string, answer: string, structured?: boolean) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'tool_use', id: `q${id}`, name: 'AskUserQuestion', input: { questions } }])
@@ -1481,7 +1477,7 @@ test('scorecard: a correction typed into an ask waits on a save like a typed pro
 });
 
 test('scorecard: dispatch overhead flags a seat whose input was mostly its own first-message context', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+  const dir = tmp();
   const file = path.join(dir, 'session.jsonl');
   fs.writeFileSync(file, scAsst('m1', scT(0), usage(1, 0, 100, 5), []));
   const sub = path.join(dir, 'subagents');
@@ -1505,9 +1501,8 @@ test('scorecard: dispatch overhead flags a seat whose input was mostly its own f
 // final answers over the rule's 900 chars of prose - at the budget is in, one over is out, and code, tables and command
 // output never count - beside the old 1,800 count.
 test('scorecard: final answers over the 900-char answer budget are counted as the rule counts prose, beside the 1,800 count', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+  const dir = tmp();
   const file = path.join(dir, 'session.jsonl');
-  const endTurn = (id: string, ts: string, text: string) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'text', text }], { stop_reason: 'end_turn' });
   const exempt = '\n```\n' + 'x'.repeat(3000) + '\n```\n| a | b |\n|---|---|\n| ' + 'y'.repeat(2000) + ' |\n';
   let body = '';
   body += scHuman(scT(0), 'one');
@@ -1530,7 +1525,7 @@ test('scorecard: final answers over the 900-char answer budget are counted as th
 });
 
 test('scorecard: the markdown skeleton carries the scorecard table and the efficiency verdict fill-in; the text report carries the block', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+  const dir = tmp();
   const file = writeFixture(dir);
   const md = execFileSync('node', [SCRIPT, file, '--report-md'], { encoding: 'utf8' });
   assert.match(md, /## Efficiency scorecard/);
@@ -1709,7 +1704,6 @@ test('inventory vs use: the block renders in the text report, the skeleton and t
 });
 
 test('inventory vs use: the glob subset covers **, *, ? and brace groups, and nothing else', () => {
-  const { globToRe, parseFrontmatter } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
   assert.ok(globToRe('**/*.cs').test('C:/Projects/app/src/Foo.cs'));
   assert.ok(globToRe('**/*.cs').test('Foo.cs'), 'a bare relative path still matches');
   assert.ok(!globToRe('**/*.cs').test('/app/src/Foo.csproj'));
@@ -1806,7 +1800,6 @@ test('inventory vs use: a nested corpus is walked recursively, per project, and 
 // --- family A of the 2026-09-22 audit remediation: one test per fixed cluster ---
 
 const cli = (args: string[]) => {
-  const { spawnSync } = require('node:child_process') as typeof import('node:child_process');
   const r = spawnSync('node', [SCRIPT, ...args], { encoding: 'utf8' });
   return { status: r.status, out: `${r.stdout}${r.stderr}` };
 };
@@ -2263,20 +2256,20 @@ test('price table: every row is complete, sourced and dated, and the page\'s sta
   // mistypes one column breaks here, not in a report.
   const hit: Record<string, number> = { 'claude-fable-5-2': 0.025, 'claude-mythos-5-2': 0.025, 'claude-fable-5-1': 0.025, 'claude-mythos-5-1': 0.025,
     'claude-opus-5-5': 0.05, 'claude-sonnet-5-5': 0.05 };
-  const near = (a: number, b: number) => Math.abs(a - b) < 1e-9;
+  const within = (a: number, b: number) => Math.abs(a - b) < 1e-9;
   for (const m of t.models) {
     // the pre-4 generation is named version first (claude-3-5-haiku-20241022, per the deprecations page)
     assert.match(m.id, /^claude-(?:[a-z]+-\d+(?:-\d+)?|\d+-\d+-[a-z]+)$/, `${m.id}: a dateless API id`);
     for (const k of ['input', 'cache_write_5m', 'cache_write_1h', 'cache_read', 'output']) assert.ok(m[k] > 0, `${m.id}: ${k}`);
-    assert.ok(near(m.cache_write_5m, 1.25 * m.input), `${m.id}: 5m write is 1.25x input`);
-    assert.ok(near(m.cache_write_1h, 2 * m.input), `${m.id}: 1h write is 2x input`);
-    assert.ok(near(m.cache_read, (hit[m.id] || 0.1) * m.input), `${m.id}: cache hit multiplier`);
+    assert.ok(within(m.cache_write_5m, 1.25 * m.input), `${m.id}: 5m write is 1.25x input`);
+    assert.ok(within(m.cache_write_1h, 2 * m.input), `${m.id}: 1h write is 2x input`);
+    assert.ok(within(m.cache_read, (hit[m.id] || 0.1) * m.input), `${m.id}: cache hit multiplier`);
     if (m.fast) assert.ok(m.fast.input > m.input && m.fast.output > m.output, `${m.id}: fast mode is a premium`);
     if (m.long_prompt) {
       const l = m.long_prompt;
       assert.ok(Number.isInteger(l.over) && l.over > 0, `${m.id}: long_prompt.over`);
       assert.ok(l.input > m.input && l.output > m.output, `${m.id}: a long prompt is a premium`);
-      assert.ok(near(l.cache_write_5m, 1.25 * l.input) && near(l.cache_write_1h, 2 * l.input) && near(l.cache_read, 0.1 * l.input), `${m.id}: the long tier keeps the cache multipliers`);
+      assert.ok(within(l.cache_write_5m, 1.25 * l.input) && within(l.cache_write_1h, 2 * l.input) && within(l.cache_read, 0.1 * l.input), `${m.id}: the long tier keeps the cache multipliers`);
     }
   }
   // 2.1.6 K3: every model the stack itself knows a context window for is priced - the shipped
@@ -2286,8 +2279,8 @@ test('price table: every row is complete, sourced and dated, and the page\'s sta
   for (const id of Object.keys(windows)) assert.ok(ids.includes(id), `${id}: in model-windows.json, so it needs a price row`);
   // ... and the reverse: a priced model with no window row takes the 1M default, above a 200k window's real edge.
   for (const id of ids) assert.ok(id in windows, `${id}: priced, so it needs a model-windows.json row`);
-  // The page's retired rows are kept too, so an old transcript prices and 'not on the pricing page' stays true.
-  for (const id of ['claude-opus-4', 'claude-sonnet-4', 'claude-3-5-haiku']) assert.ok(ids.includes(id), `${id}: a page row`);
+  // A retired model keeps its row after the page drops it, so an old transcript still prices and 'not on the pricing page' stays true.
+  for (const id of ['claude-opus-4', 'claude-sonnet-4', 'claude-3-5-haiku']) assert.ok(ids.includes(id), `${id}: a retired row the table keeps`);
 });
 
 // A synthetic table with round prices, so every dollar below is counted by hand and stays true
@@ -2302,6 +2295,7 @@ function writePrices(dir: string) {
 }
 const costUsage = (i: number, cc: number, cr: number, out: number, split?: number[] | null, extra = {}) => ({ ...usage(i, cc, cr, out), ...(split ? { cache_creation: { ephemeral_5m_input_tokens: split[0], ephemeral_1h_input_tokens: split[1] } } : {}), ...extra });
 const costAsst = (id: string, ts: string, model: string, u: object) => line({ type: 'assistant', timestamp: ts, message: { id, model, usage: u, content: [] } });
+const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) < 1e-12, `${what}: ${a} vs ${b}`);
 
 test('cost: a row priced by prompt length bills a message past its threshold at the long rates, input, reads and writes counted', () => {
   // claude-test-l: 1 / 1.25 / 2 / 0.1 / 5 up to 1000 prompt tokens, x5 past it.
@@ -2349,7 +2343,6 @@ test('cost: priced once per message from the folded usage, split by cache TTL, f
   fs.writeFileSync(path.join(sub, 'agent-s2.jsonl'), costAsst('s2', scT(7), 'claude-test-b', costUsage(0, 0, 0, 1000, [0, 0])));
   fs.writeFileSync(path.join(sub, 'agent-s2.meta.json'), JSON.stringify({ agentType: 'evidence-gatherer' }));
   const prices = writePrices(dir);
-  const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) < 1e-12, `${what}: ${a} vs ${b}`);
   const out = run([file, '--prices', prices]);
   assert.strictEqual(out.main.total.output, 3010, 'the streamed rows fold to their last snapshot, never a per-row sum');
   assert.strictEqual(out.main.total.cacheRead, 150000);
@@ -2382,7 +2375,6 @@ test('cost: a copied fork prefix is the parent\'s bill, a rollup carries a cost 
     parentRows: [{ ...parentRow, sessionId: PARENT_SID, session_id: PARENT_SID }],
     ownRows: [{ ...parentRow, sessionId: OWN_SID, session_id: PARENT_SID }, { ...ownRow, sessionId: OWN_SID, session_id: OWN_SID }],
   });
-  const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) < 1e-12, `${what}: ${a} vs ${b}`);
   const out = run([file, '--prices', prices]);
   near(out.main.cost.usd, 0.0005, 'own');
   near(out.main.cost.prefixUsd, 0.000505, 'prefix');
@@ -2504,7 +2496,6 @@ test('style rule attaches: a rule under any of the code-style capture\'s names c
 });
 
 test('houseBare: a session recorded before a rename joins the item under its new name, scoped or bare', () => {
-  const { houseBare } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
   // The old names come from the manifest's rename map, so this cannot drift from it.
   const { renamed } = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8'));
   const oldOf = (map: Record<string, string>, now: string, re: RegExp) => Object.keys(map).find((o) => map[o] === now && re.test(o));
@@ -2530,7 +2521,7 @@ test('analyze-usage prints a machine-written Conformance section outside JUDGMEN
   assert.strictEqual(cli([path.join(dir, 's.jsonl'), '--report-md', '--out', dest]).status, 0);
   const md = fs.readFileSync(dest, 'utf8');
   assert.match(md, /^## Conformance - expected vs observed \(machine-written\)$/m);
-  assert.doesNotMatch('Conformance - expected vs observed (machine-written)', (require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts')).JUDGMENT_HEAD_RE);
+  assert.doesNotMatch('Conformance - expected vs observed (machine-written)', JUDGMENT_HEAD_RE);
   for (const area of ['navigation', 'scoring', 'preferences', 'awareness', 'questions', 'answers', 'flow', 'decisions']) assert.match(md, new RegExp(`\\| ${area} \\|`), area);
   assert.deepStrictEqual(cells(md, 'F1').slice(2, 3), ['1'], 'F1 violated once');
   assert.match(md, /^\| task-solve \| size-first \| 1 \| 0 \| 1 \| 0 \|$/m, 'the expect.json steps graded in the window task-solve opened');
@@ -2668,7 +2659,6 @@ test('the untranscribed line names a compaction call too', () => {
 });
 
 test('rollup walk skips a collected bundle\'s data, tmp, docs, context and tool-results', () => {
-  const au = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
   const corpus = fs.mkdtempSync(path.join(os.tmpdir(), 'au-collected-'));
   try {
     const put = (rel: string, text = line({ ts: '2026-11-01T10:00:00.000Z' })) => {
@@ -2681,7 +2671,7 @@ test('rollup walk skips a collected bundle\'s data, tmp, docs, context and tool-
     for (const rel of ['data/statistics/docs-log.jsonl', 'tmp/a.jsonl', 'docs/b.jsonl', 'context/c.jsonl', 'tool-results/d.jsonl']) put(`p/S/${rel}`);
     // the same folder names with no collected.json beside them are walked as before
     put('p/plain/data/y.jsonl');
-    const got = au.findSessionFiles(corpus).map((f) => path.relative(corpus, f).split(path.sep).join('/')).sort();
+    const got = findSessionFiles(corpus).map((f) => path.relative(corpus, f).split(path.sep).join('/')).sort();
     assert.deepStrictEqual(got, ['p/S/S.jsonl', 'p/plain/data/y.jsonl']);
   } finally {
     fs.rmSync(corpus, { recursive: true, force: true });
@@ -2692,8 +2682,6 @@ test('rollup walk skips a collected bundle\'s data, tmp, docs, context and tool-
 // One fixture session with every store, collected into <root>/bundles/<sid> as the capture skill's consent shape does;
 // `before(fx)` runs between the fixture and the collect.
 function collectedBundle(t: TestContext, { before }: { before?: (fx: Fixture) => void } = {}) {
-  const { makeSession } = require('./collect-fixture.mts') as typeof import('./collect-fixture.mts');
-  const { parseArgs, collect } = require('./collect-session-command.mts') as typeof import('./collect-session-command.mts');
   const fx = makeSession({ stores: true }); t.after(fx.cleanup);
   if (before) before(fx);
   const out = path.join(fx.root, 'bundles', fx.sid);
@@ -2844,7 +2832,6 @@ test('--check-report reads no number out of a UUID, a hex hash or a name it is g
 // copied, while the bundle's own collected.json says it was withheld - the report quoted the wrong one.
 test('--receipt names the bundle\'s collected.json over the copy beside the transcript', (t) => {
   const b = collectedBundle(t);
-  const { parseArgs, collect } = require('./collect-session-command.mts') as typeof import('./collect-session-command.mts');
   const held = path.join(b.fx.root, 'bundles-withheld', b.fx.sid);
   const r = collect(parseArgs([b.fx.transcript, '--out', held, '--tmp', b.fx.tmp, '--text', 'withhold']), { env: b.fx.env, now: b.fx.now });
   assert.strictEqual(r.code, 0, r.message);
@@ -2899,7 +2886,10 @@ function usageCli(t: Tree, cwd: string, args: string[], after: Record<string, st
   try {
     const out = execFileSync('node', [SCRIPT, ...args], { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     return { code: 0, out, err: '' };
-  } catch (e) { const failure = e as { status: number | null; stdout?: unknown; stderr?: unknown }; return { code: failure.status, out: String(failure.stdout || ''), err: String(failure.stderr || '') }; }
+  } catch (e) {
+    if (!(e instanceof Error && 'status' in e)) throw e;
+    return { code: typeof e.status === 'number' ? e.status : null, out: 'stdout' in e ? String(e.stdout || '') : '', err: 'stderr' in e ? String(e.stderr || '') : '' };
+  }
 }
 const scopeTree = (extra = {}) => usageFx.tree({
   ws: { stamp: true, git: true, record: { role: 'root', children: ['api', 'web'] } },
@@ -2940,14 +2930,14 @@ test('startFolderOf: a first cwd row ending at the head bound, one byte under an
   assert.strictEqual(startFolderOf(bare), '/w/été');
 });
 
-test('startFolderOf: a first cwd row in the first 64 KB costs no larger read, whatever follows it (3.12 #9)', () => {
+test('startFolderOf: a first cwd row in the first 64 KB costs no larger read, whatever follows it (3.12 #9)', (t) => {
   const dir = tmp();
   const f = path.join(dir, 'big.jsonl');
   fs.writeFileSync(f, line({ type: 'mode' }) + line({ type: 'user', cwd: '/w/a' }) + 'x'.repeat(3 * SCOPE_HEAD) + '\n');
   const real = fs.readSync;
   const asked: number[] = [];
-  fs.readSync = ((fd: number, buf: NodeJS.ArrayBufferView, off: number, len: number, pos: fs.ReadPosition | null): number => { asked.push(len); return real(fd, buf, off, len, pos); }) as typeof fs.readSync;
-  try { assert.strictEqual(startFolderOf(f), '/w/a'); } finally { fs.readSync = real; }
+  const spy = t.mock.method(fs, 'readSync', (fd: number, buf: NodeJS.ArrayBufferView, off: number, len: number, pos: fs.ReadPosition | null): number => { asked.push(len); return real(fd, buf, off, len, pos); });
+  try { assert.strictEqual(startFolderOf(f), '/w/a'); } finally { spy.mock.restore(); }
   assert.ok(asked.length && asked.reduce((a, b) => a + b, 0) <= 65536, asked.join(','));
 });
 
@@ -3479,7 +3469,7 @@ test('--hook-blocks, one project and a named folder: the probe lines of today (a
 // Guard prompt classes, T8: a block row carries `decision` ('ask' | 'deny' | 'park') and `run`; rows from before
 // carry neither and are `unknown`, never a deny. One line per run, after the per-hook table.
 function perRunFixture() {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+  const dir = tmp();
   const file = writeFixture(dir);
   const blocks = path.join(dir, 'hook-blocks');
   fs.mkdirSync(blocks);
@@ -3526,7 +3516,7 @@ test('hook-blocks per run: prompts, parked acts and denies are tallied per run; 
 });
 
 test('hook-blocks per run: a ledger from before the fields prints no per-run line', () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'analyze-usage-'));
+  const dir = tmp();
   try {
     const file = writeFixture(dir);
     const blocks = path.join(dir, 'hook-blocks');
