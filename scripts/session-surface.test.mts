@@ -12,6 +12,8 @@ import { main, matches, surface } from './session-surface-command.mts';
 import type { Flag, Inventory, Row, Surface, SurfaceOptions } from './session-surface-command.mts';
 
 isolateHookSuite({ ownTmp: true });
+// A plugins root moved in the caller's environment would send every fixture's plugin lookups there.
+delete process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR;
 const require = createRequire(import.meta.url);
 
 // What a fixture writes: a file's text, or an object written as JSON.

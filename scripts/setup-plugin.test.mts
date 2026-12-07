@@ -2,16 +2,16 @@ import test from 'node:test';
 import assert from 'node:assert';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import graph from '../meta/stack-graph.json' with { type: 'json' };
-import { isolateHookSuite } from './hook-test-env.mts';
+import { MODE_KEYS, VARIABLE_KEYS } from '../stack/hooks/layout.mts';
+import { isolateHookSuite, legacyBlock } from './hook-test-env.mts';
 import * as plugins from './install/plugins-command.mts';
 import * as lintSkills from './lint-skills.mts';
+import { seedRun } from './seed-sandbox.mts';
 import * as stackSelect from './stack-select-command.mts';
 
-const require = createRequire(import.meta.url);
 isolateHookSuite({ ownTmp: true });
 const { foreignEntries } = plugins;
 const { commandFiles } = lintSkills;
@@ -102,6 +102,9 @@ const flat = (text: string) => text.replace(/\s+/g, ' ');
 // Task 18b: the install phase (FRESH) and configure (DELTA) run ONE walk text, so the layer rules live there.
 const walkBody = () => fs.readFileSync(path.join(PLUGIN_DIR, 'references', 'walk.md'), 'utf8');
 const STATE_READ = /node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/install\/stamp\.js" state \./;
+// The layer-table gate's code: its thin entry and the -command.mts the entry loads.
+const layerTableGate = (): string => ['guard-layer-table.js', 'guard-layer-table-command.mts']
+    .map((name) => fs.readFileSync(path.join(PLUGIN_DIR, 'hooks', name), 'utf8')).join('\n');
 
 // The user's report of 2026-11-10: 'Stop suggesting gh during install or configure, user will select what to use on
 // its own'. The installer still accepts --forge-cli for a hand-run install; the walk never asks it.
@@ -226,7 +229,7 @@ test('the walk: no MCP layer, no server ask, no server flag', () => {
     assert.match(cmdBody('configure'), /--installed-only --print-plan --plan-out "\$TMP\/installed\.json"/, 'the DELTA walk reads the plan configure wrote');
 });
 
-test('init bootstrap phase: the order - read, plan, one machine ask, memory and navigation, captures inline, AGENTS.md; no sentry', () => {
+test('init bootstrap phase: the order - read, plan, one machine ask, memory and navigation, captures inline, AGENTS.md; no sentry', async () => {
     const init = bootstrapBody();
     // 2.10.1: no server runtime to install and no memory import - the stack ships no MCP server.
     assert.doesNotMatch(init, /\buvx?\b|memory\.js|--level/, 'no uv, no memory step');
@@ -259,7 +262,8 @@ test('init bootstrap phase: the order - read, plan, one machine ask, memory and 
     assert.match(flat(init), /follow it inline, start to finish - never a Skill call/);
     // The captures, in the brief's order, are the SCRIPT's table - the body cites the script. Since the capture-awareness
     // merge (2026-10-29) they are that skill's five parts, the seat parts first and the inventory last.
-    const { CAPTURES } = require('./init-plan-command.mts') as typeof import('./init-plan-command.mts');
+    // Loaded here, after isolateHookSuite: the thin entries it requires keep their compile cache under os.tmpdir().
+    const { CAPTURES } = await import('./init-plan-command.mts');
     assert.deepStrictEqual(CAPTURES.map((c) => c.skill), Array(5).fill('capture-awareness'));
     assert.deepStrictEqual(CAPTURES.map((c) => c.topic), ['architecture', 'project-code-style', 'project', 'related-projects', 'agents']);
     assert.deepStrictEqual(CAPTURES.map((c) => c.seat), ['architecture-analyzer', 'code-style-analyzer', null, null, null]);
@@ -270,7 +274,7 @@ test('init bootstrap phase: the order - read, plan, one machine ask, memory and 
 });
 
 // The router's three states, each read from a file rather than inferred.
-test('the router: nothing installed -> init (install phase), installed but never initialised -> init (bootstrap), initialised -> no bootstrap', () => {
+test('the router: nothing installed -> init (install phase), installed but never initialised -> init (bootstrap), initialised -> no bootstrap', async () => {
     const router = flat(fs.readFileSync(path.join(PLUGIN_DIR, 'skills', 'alfred-code', 'SKILL.md'), 'utf8'));
     assert.match(router, /\*\*Installed\*\* = an install record in this repo or its git top level: `alfred-code\.stamp` or a copied `hooks\/docs\.js`/);
     assert.ok(!/legacy-global|Legacy global/.test(router), 'no state for an account-dir install is left');
@@ -286,7 +290,8 @@ test('the router: nothing installed -> init (install phase), installed but never
     assert.match(router, /Installed, never initialised -> `\/alfred-code:init`/);
     assert.match(router, /Initialised -> no bootstrap/);
     // The same record list the hook gate and init read - one definition of 'set up'.
-    const { INSTALL_RECORDS } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+    // Loaded here, after isolateHookSuite: hook-prelude applies a project's variables to process.env when it loads.
+    const { INSTALL_RECORDS } = await import('../stack/hooks/hook-prelude.mts');
     assert.deepStrictEqual(INSTALL_RECORDS.map((r) => r.join('/')), ['alfred-code.stamp', 'hooks/docs.js']);
 });
 
@@ -741,7 +746,7 @@ test('router, status and configure read the local stack keys at every scope, and
 
 // Task 18b: status runs the RUNNING plugin's own scripts (no snapshot), finds the install by the
 // stamp state, and reports health from the CLI's own error fields, usage, and credentials by presence.
-test('status: read-only from the running plugin - stamp state, health columns, usage, presence only', () =>
+test('status: read-only from the running plugin - stamp state, health columns, usage, presence only', async () =>
 {
     const status = cmdBody('status');
     const f = flat(status);
@@ -771,7 +776,8 @@ test('status: read-only from the running plugin - stamp state, health columns, u
     // Review finding 10: the transcript folder is derived by the analyzer from its own cwd, by Claude Code's rule - every
     // non-alphanumeric character a dash - and no body builds it with `pwd | sed` (Git Bash's `pwd` is not the native path
     // Claude Code names the folder from).
-    const { sessionsDirOf } = require('./analyze-usage-command.mts') as typeof import('./analyze-usage-command.mts');
+    // Loaded here, after isolateHookSuite: the analyzer loads hook-prelude, which applies a project's variables on load.
+    const { sessionsDirOf } = await import('./analyze-usage-command.mts');
     for (const [sample, slug] of [['/Users/x/My Repo', '-Users-x-My-Repo'], ['C:\\work\\app.v2', 'C--work-app-v2'], ['/tmp/a_b-c', '-tmp-a-b-c']])
         assert.strictEqual(path.basename(sessionsDirOf(sample, '/acct')), slug, `the analyzer names ${sample}'s transcript folder by the rule`);
     for (const body of [status, cmdBody('validate')]) assert.ok(!/pwd \| sed/.test(body), 'no body derives the transcript folder in the shell');
@@ -1044,7 +1050,6 @@ test('a hand-edited library copy is reported before an apply overwrites it, and 
 // come from a real seed run, so a reworded log line or a narrowed pattern turns this red.
 test('update: the post-install grep passes every retirement line the installer writes', { skip: process.platform === 'win32' && 'the seed sandbox is POSIX only' }, () =>
 {
-    const { seedRun } = require('./seed-sandbox.mts') as typeof import('./seed-sandbox.mts');
     const body = updateText();
     const m = body.match(/grep -E '([^']+)' "\$TMP\/install\.log"/);
     assert.ok(m, 'update.md carries no post-install grep');
@@ -1080,7 +1085,6 @@ test('update: the post-install grep passes every retirement line the installer w
 // and the close reports them under its LAYOUT line, a kept one on the follow-ups card with the one action it leaves.
 test('update: the post-install grep passes every layout: line, and the close reports them as its LAYOUT line', { skip: process.platform === 'win32' && 'the seed sandbox is POSIX only' }, () =>
 {
-    const { seedRun } = require('./seed-sandbox.mts') as typeof import('./seed-sandbox.mts');
     const body = updateText();
     const pattern = new RegExp((body.match(/grep -E '([^']+)' "\$TMP\/install\.log"/) ?? [])[1] ?? '');
     const put = (repo: string, rel: string) => { const f = path.join(repo, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, `${rel}\n`); };
@@ -1107,7 +1111,7 @@ test('update: the post-install grep passes every layout: line, and the close rep
     assert.match(close, /\*\*LAYOUT\*\* - every `layout:` line the grep caught, verbatim/, 'the close names the LAYOUT line');
     assert.match(close, /'layout: current - nothing moved'/);
     assert.match(close, /a `layout: kept` line goes on the follow-ups card/);
-    // docs.js prints three held shapes; 'delete the old' is right for one only - said for `.branches/` it deleted live
+    // The installer's docs step (scripts/install/docs.mts) prints three held shapes; 'delete the old' is right for one only - said for `.branches/` it deleted live
     // local-versioning overlays (final review 2026-10-20b).
     assert.match(close, /`layout: kept <old> - <new> already holds it`[^.]*diff the two and delete the old/, 'the clash shape');
     assert.match(close, /`layout: kept \.branches\/ - it holds doc versions, prune them first`: [^`]*`node \.claude\/hooks\/docs\.js prune <branch>`[^`]*never delete it by hand/, 'the branch-versions shape');
@@ -1173,10 +1177,6 @@ function assertSurfaced(report: Report, text: string, { firstRun = true, start =
 // global), and the move fires only on a stamp that says local - so the current grep alone carries it.
 test('update: the kept and unreadable lines reach both update bodies; the local move reaches the current one (N1)', { skip: process.platform === 'win32' && 'the seed sandbox is POSIX only' }, () =>
 {
-    const { seedRun } = require('./seed-sandbox.mts') as typeof import('./seed-sandbox.mts');
-    interface PluginRow { name: string; marketplace: string; version: string; scope: string; enabled: boolean }
-    interface MoveLocalRowsArgs { plugins: string[]; rows: PluginRow[]; scope: string; cli: () => boolean; log: (message: string) => void }
-    const P = require('./install/plugins-command.mts') as { moveLocalRows: (args: MoveLocalRowsArgs) => unknown };
     const account = (work: string, text: string) => { fs.mkdirSync(path.join(work, 'acct'), { recursive: true }); fs.writeFileSync(path.join(work, 'acct', '.claude.json'), text); };
     const stale = seedRun('install', 'skill markdown-style\nrule markdown-docs\n', {
         env: COPY_ENV, args: ['--scope', 'user'],
@@ -1202,7 +1202,7 @@ test('update: the kept and unreadable lines reach both update bodies; the local 
     }).out;
     const logs: string[] = [];
     const row = (scope: string, enabled = true) => ({ name: 'alfred-code', marketplace: 'envoydev', version: '2.0.0', scope, enabled });
-    P.moveLocalRows({ plugins: ['alfred-code@envoydev'], rows: [row('local')], scope: 'project', cli: () => true, log: (m) => logs.push(m) });
+    plugins.moveLocalRows({ plugins: ['alfred-code@envoydev'], rows: [row('local')], scope: 'project', cli: () => true, log: (m) => logs.push(m) });
     const report = reportOf([stale, unreadable, ...logs.map((m) => `==> ${m}`)].join('\n'));
     // M-F5-1: no name is live since 2.10.1 - the stack wants no server - so the kept line is plain, for update.md's grep alone.
     assertSurfaced(report, 'mcp navigation: the user-scope registration is not the stack\'s (another server under the same name) - kept; if it should go: claude mcp remove navigation -s user', { firstRun: false });
@@ -1216,7 +1216,6 @@ test('update: the kept and unreadable lines reach both update bodies; the local 
 // makes a project install write the file, so a local-scope update - whose own file it is - carries the case.
 test('update: a local install\'s update shows the settings.local.json gitignore advice through both update bodies (F7)', { skip: process.platform === 'win32' && 'the seed sandbox is POSIX only' }, () =>
 {
-    const { seedRun } = require('./seed-sandbox.mts') as typeof import('./seed-sandbox.mts');
     const { out } = seedRun('update', 'skill markdown-style\nrule markdown-docs\n', {
         args: ['--scope', 'local'],
         plugins: JSON.stringify([{ id: 'alfred-code@envoydev', version: '1.3.0', scope: 'local', enabled: true }]),
@@ -1272,7 +1271,7 @@ test('N2: configure carries no memory level, and the HTML catalog no user-scope 
     assert.doesNotMatch(html, /only the full copy route refuses it at user scope/, 'the HTML memory row must not repeat the stale refusal claim');
 });
 
-// F4 re-review N9: hudStatusLineMissing (plugins.js) fires whenever claude-hud is installed - this
+// F4 re-review N9: hudStatusLineMissing (plugins-command.mts) fires whenever claude-hud is installed - this
 // run OR already - and the account has no statusLine, not only on a fresh install this run.
 test('N9: update.md states the claude-hud status-line line prints on every run, not only when installed this run', () => {
     const body = updateText();
@@ -1499,7 +1498,7 @@ test('configure step 1: the inventory comes from the preflight, the close is one
     assert.match((asks[0] ?? []).filter((l) => /^- '/.test(l))[0] ?? '', /^- 'Adjust the selection \(Recommended\)'/);
     assert.match((asks[1] ?? [])[0] ?? '', /No upstream changes/);
     assert.match((asks[1] ?? []).filter((l) => /^- '/.test(l))[0] ?? '', /^- 'Stop here \(Recommended\)'/, 'an empty delta: stopping takes the mark, first');
-    const gate = ((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(PLUGIN_DIR, 'hooks', 'guard-layer-table.js'));
+    const gate = layerTableGate();
     assert.match(gate, /const STEP1_ASK = \/\^\\s\*Adjust the installed selection\\\?\/i;/, 'the gate keys on the same question');
     assert.match(flat(body), /walk\.md` AT step 3, never earlier/);
     assert.strictEqual(askBlocks(body).length, SETUP_ASK_TEMPLATES['setup-plugin/commands/configure.md'], 'configure.md\'s asks are pinned');
@@ -1530,7 +1529,7 @@ test('init\'s install phase and configure read permissions.defaultMode with the 
         const transcript = (version: string) => { const p = path.join(home, `t-${version}.jsonl`); fs.writeFileSync(p, JSON.stringify({ type: 'user', entrypoint: 'cli', version }) + '\n'); return p; };
         const HOSTS: Record<string, Record<string, string>> = { 'above the floor': { transcript_path: transcript('2.1.322') }, 'an older Claude Code': { transcript_path: transcript('2.1.321') },
             Cursor: { cursor_version: '2.1.0', hook_event_name: 'preToolUse' } };
-        const guard = (payload: Record<string, unknown>) => (require('./hook-test-env.mts') as typeof import('./hook-test-env.mts')).legacyBlock(spawnSync(process.execPath, [path.join(ROOT, 'stack', 'hooks', 'guard-secret-value.js')],
+        const guard = (payload: Record<string, unknown>) => legacyBlock(spawnSync(process.execPath, [path.join(ROOT, 'stack', 'hooks', 'guard-secret-value.js')],
             { input: JSON.stringify({ session_id: 'suite', cwd: dir, ...payload }), encoding: 'utf8', env }));
         const before = (host: string, command: string) => guard({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, ...HOSTS[host] });
         const read = (host: string) => {
@@ -1766,7 +1765,7 @@ test('validate at a workspace root carries its reconcile to the joined children 
 
 test('a fit check with nothing to ignore still prints the word the layer-table gate proves a --redundant call by', () =>
 {
-    const gate = ((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(PLUGIN_DIR, 'hooks', 'guard-layer-table.js'));
+    const gate = layerTableGate();
     const proofSource = /const AUDIT_PROOF = \/(.+)\/;/.exec(gate)?.[1];
     assert.ok(proofSource, 'the gate defines AUDIT_PROOF');
     const proof = new RegExp(proofSource);
@@ -2002,9 +2001,8 @@ test('no body hand-merges a settings env: init and configure set the stack\'s va
 
 test('no body places a moved key in a settings env', () =>
 {
-    const layout = require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
     // a mode key's home IS the mode file's env (mode commands v2 stage 3), so it is no moved key here
-    const moved = layout.VARIABLE_KEYS.filter((k) => k !== 'ALFRED_CODE_WORKSPACE' && !layout.MODE_KEYS.includes(k)).map((k) => new RegExp(`${k}(?![A-Z0-9_])`));
+    const moved = VARIABLE_KEYS.filter((k) => k !== 'ALFRED_CODE_WORKSPACE' && !MODE_KEYS.includes(k)).map((k) => new RegExp(`${k}(?![A-Z0-9_])`));
     const hits: string[] = [];
     const walk = (dir: string): void =>
     {
@@ -2069,9 +2067,8 @@ test('validate: the six mode keys are reported as modes with their command and k
     const body = cmdBody('validate');
     const step8 = flat((/## 8\. Environment[\s\S]*?\n## 9\./.exec(body) ?? [])[0] ?? '');
     const step10 = flat((/## 10\. Apply[\s\S]*?stack-select\.js/.exec(body) ?? [])[0] ?? '');
-    const layout = require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
     for (const [name, text] of [['step 8', step8], ['step 10', step10]] satisfies [string, string][]) {
-        for (const key of layout.MODE_KEYS) assert.ok(text.includes(`\`${key}\``), `${name} names ${key}`);
+        for (const key of MODE_KEYS) assert.ok(text.includes(`\`${key}\``), `${name} names ${key}`);
         assert.match(text, /mode key[^.]*(is|are) (reported|a mode)/i, `${name} reports them as modes`);
     }
     for (const command of ['/alfred-code:mode:auto-run on|off', '/alfred-code:mode:auto-compact on|off', '/alfred-code:mode:scoring on|off [level] [rounds]', '/alfred-code:mode:guard-level high|medium|low'])
