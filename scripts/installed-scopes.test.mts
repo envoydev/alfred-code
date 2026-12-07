@@ -52,7 +52,7 @@ test('the script prints {} for a read-back with no scopes and reads one that sta
 
 test('the script exits 1 on a missing or garbage file and 2 on a wrong argument count', () =>
 {
-    assert.equal(run([path.join(os.tmpdir(), 'installed-scopes-absent.json')]).code, EXIT.failed);
+    withFile('', (file) => assert.equal(run([path.join(path.dirname(file), 'absent.json')]).code, EXIT.failed));
     withFile('not json', (file) =>
     {
         const r = run([file]);

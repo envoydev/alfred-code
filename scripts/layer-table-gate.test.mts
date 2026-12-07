@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
-import { isolateHookSuite, verdictResult, verdictOf, blockText, askText, legacyBlock } from './hook-test-env.mts';
+import { isolateHookSuite, verdictResult, verdictOf, blockText, askText } from './hook-test-env.mts';
 
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 // The hook writes its block row under CLAUDE_PROJECT_DIR || cwd: every spawn runs in the suite's own project, or the
@@ -18,9 +18,13 @@ process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 type Env = NodeJS.ProcessEnv;
 type Row = Record<string, unknown>;
 // verdictResult reads the spawn result of a hook: `status` is the one-word decision, `stderr` the guard's own reason.
-interface Verdicted { status: 0 | 2 | 'ask' | 'deny'; stdout: string; stderr: string }
-const verdicted = (r: SpawnSyncReturns<string>): Verdicted => verdictResult({ status: r.status, stdout: r.stdout, stderr: r.stderr }) as Verdicted;
-const asRun = (r: Verdicted) => r as Parameters<typeof askText>[0];
+interface Verdicted { status: ReturnType<typeof verdictOf>; stdout: string; stderr: string }
+const verdicted = (r: SpawnSyncReturns<string>): Verdicted => {
+  const v = verdictResult({ status: r.status, stdout: r.stdout, stderr: r.stderr });
+  return { status: v.status, stdout: r.stdout, stderr: String(v.stderr) };
+};
+// The helpers read an ask or a deny from stdout: only the exit codes 0 and 2 pass on as a status.
+const asRun = (r: Verdicted) => ({ status: typeof r.status === 'number' ? r.status : null, stdout: r.stdout, stderr: r.stderr });
 interface AskOption { label: string; description: string; preview?: string }
 interface AskQuestion { question: string; header?: string; multiSelect?: boolean; options?: AskOption[] }
 interface AskInput { questions: [AskQuestion, ...AskQuestion[]] }
@@ -29,6 +33,12 @@ const inProject = (env: Env = {}) => ({ cwd: project, env: { ...process.env, CLA
 
 const HOOK = path.join(import.meta.dirname, '..', 'setup-plugin', 'hooks', 'guard-layer-table.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'layer-table-'));
+// A transcript file of its own for each call: the rows as JSON lines.
+const transcriptOf = (rows: Row[]): string => {
+  const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
+  fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  return p;
+};
 
 const typed = (text: string): Row => ({ type: 'user', message: { role: 'user', content: text } });
 const say = (text: string): Row => ({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'text', text }] } });
@@ -41,24 +51,21 @@ const ask: AskInput = { questions: [{ question: 'Keep as shown?', header: 'Agent
 const layerWorded: AskInput = { questions: [{ ...ask.questions[0], question: 'Agents: keep the marked rows?' }] };
 
 function run(rows: Row[], input: AskInput = ask, env: Env = {}) {
-  const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
-  fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const p = transcriptOf(rows);
   const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_name: 'AskUserQuestion', tool_input: input, transcript_path: p }), encoding: 'utf8', ...inProject(env) });
   return verdicted(r);
 }
 
-// F4 (the 2026-10-28 workspace run): the ask's own message reaches the transcript only after the PreToolUse hooks finish
-// (docs/workspace-layering-evidence.md, 'Fix run'), so the paste and banner checks run at PostToolUse, where it is on
-// disk, and a failed check replaces the answers through `updatedToolOutput`: the stored result carries the marker every
-// reader below already counts. runPost writes the ask's own call row, as Claude Code has by then.
+// At PostToolUse the ask's own message is on disk, so the paste and banner checks run there too, and a failed check
+// replaces the answers through `updatedToolOutput`: the stored result carries the marker every reader below already
+// counts. runPost writes the ask's own call row, as Claude Code has by then.
 const ANS: AskResponse = { questions: ask.questions, answers: { 'Keep as shown?': 'Recommended' }, annotations: {} };
 // Every call gets a session of its own unless the case names one: the hold's printed-table marker is keyed on the session and the
 // table call's id, so a shared id would carry one case's marker into the next. A case that spans a hold and its answer names it.
 const freshSession = () => `lt-${Math.random().toString(36).slice(2)}`;
 const markerOf = (session: string, id: string) => path.join(os.tmpdir(), `alfred-layer-printed-${session}-${id}`);
 function runPost(rows: Row[], toolResponse: AskResponse = ANS, env: Env = {}, input: AskInput = ask, session: string = freshSession()) {
-  const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
-  fs.writeFileSync(p, [...rows, call('a9', 'AskUserQuestion', input)].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const p = transcriptOf([...rows, call('a9', 'AskUserQuestion', input)]);
   const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_input: input,
     session_id: session, tool_use_id: 'a9', tool_response: toolResponse, transcript_path: p }), encoding: 'utf8', ...inProject(env) });
   return { status: r.status, stdout: r.stdout, stderr: r.stderr, out: r.stdout.trim() ? JSON.parse(r.stdout) : null };
@@ -179,8 +186,7 @@ test('PreToolUse with no tool_use id never waits, and judges no paste', () => {
 // before the ask is shown: the hook waits for the ask's own row, and an unpasted table holds the ask (the table printed
 // for the user) instead of voiding an answer.
 function runPre(rows: Row[], id = 'a9', input: AskInput = ask, env: Env = {}, session: string = freshSession(), extra: Row = {}) {
-  const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
-  fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const p = transcriptOf(rows);
   const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: input, session_id: session, tool_use_id: id, transcript_path: p, ...extra }), encoding: 'utf8', ...inProject(env) });
   return { status: r.status, out: r.stdout.trim() ? JSON.parse(r.stdout) : null, stderr: r.stderr };
 }
@@ -271,8 +277,7 @@ test('at the default level the hold is a route deny that prints the table, and t
 test('holdUnpasted keeps its systemMessage beside the ask', () => {
   const own = [say('[step 6/12 - agents] the agents step.'), call('a9', 'AskUserQuestion', ask)];
   const session = freshSession();
-  const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
-  fs.writeFileSync(p, [...UNPASTED(), ...own].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const p = transcriptOf([...UNPASTED(), ...own]);
   const go = (extra: Row) => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', session_id: session, tool_input: ask, tool_use_id: 'a9', transcript_path: p, ...extra }), encoding: 'utf8', ...inProject() });
   try {
     const denied = go({ permission_mode: 'dontAsk' });
@@ -305,9 +310,7 @@ test('an unapplied void still holds the walk, and writes one probe row', () => {
     const proj = fs.mkdtempSync(path.join(TMP, 'probe-'));
     fs.mkdirSync(path.join(proj, '.claude'));
     fs.writeFileSync(path.join(proj, '.claude', 'alfred-code.stamp'), 'version: 3.2.1\n');
-    const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
-    fs.writeFileSync(p, [typed('/alfred-code:init'), ...walked('rules'), tbl('agents'), result('t-agents', 'total: 43 agents'), ...rawAnswer('a1'), blocking('a1', top)]
-      .map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const p = transcriptOf([typed('/alfred-code:init'), ...walked('rules'), tbl('agents'), result('t-agents', 'total: 43 agents'), ...rawAnswer('a1'), blocking('a1', top)]);
     const go = () => spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: 'pv', tool_name: 'Bash', tool_input: { command: EMIT }, transcript_path: p, tool_use_id: 'own' }),
       encoding: 'utf8', cwd: proj, env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
     const r = verdicted(go());
@@ -341,12 +344,12 @@ test('a table before a compaction summary is not judged (Review Focus 2)', () =>
 // 2.8.0: the block row goes to the data root's statistics/ (stack/hooks/layout.mts's home, read here by its pinned
 // data-root reader - setup-plugin/hooks/ ships apart from the stack's copy); a relative key is not read.
 test('2.8.0: the block row lands in <data root>/statistics/hook-blocks/', () => {
-  for (const [data, env] of [['.alfred', {}], ['.alfred', { ALFRED_CODE_DATA_PATH: '.data' }]] as Array<[string, Env]>) {
+  const cases: Array<[string, Env]> = [['.alfred', {}], ['.alfred', { ALFRED_CODE_DATA_PATH: '.data' }]];
+  for (const [data, env] of cases) {
     const proj = fs.mkdtempSync(path.join(TMP, 'rows-'));
     fs.mkdirSync(path.join(proj, '.claude'));
     fs.writeFileSync(path.join(proj, '.claude', 'alfred-code.stamp'), 'version: 2.8.0\n');
-    const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
-    fs.writeFileSync(p, [typed('/alfred-code:init'), say('[step 5/12 - agents]'), table('agents'), result('t1', ' 1  x\ntotal: 43 agents - if fewer')].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const p = transcriptOf([typed('/alfred-code:init'), say('[step 5/12 - agents]'), table('agents'), result('t1', ' 1  x\ntotal: 43 agents - if fewer')]);
     const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: 'lt', hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_input: ask, tool_use_id: 'a9', tool_response: ANS, transcript_path: p }),
       encoding: 'utf8', cwd: proj, env: { ...process.env, CLAUDE_PROJECT_DIR: proj, ...env } });
     assert.strictEqual(JSON.parse(r.stdout).decision, 'block', r.stderr);
@@ -718,11 +721,9 @@ test('banners: the ask\'s own message is on disk, so a gap it opens is seen and 
 // judges the walk's next Bash step: inside a typed init / configure walk, the latest layer table needs an answered ask
 // before the walk moves on, and init (which walks all six layers) needs every earlier layer's table to have run.
 function runBash(rows: Row[], command: string, id = 'own') {
-  const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
-  fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
-  const t0 = Date.now();
+  const p = transcriptOf(rows);
   const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, transcript_path: p, tool_use_id: id }), encoding: 'utf8', ...inProject() });
-  return { ...verdicted(r), ms: Date.now() - t0 };
+  return verdicted(r);
 }
 const tbl = (layer: string, id = `t-${layer}`): Row => call(id, 'Bash', { command: `node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --table ${layer} --recs r.json` });
 const paste = (layer: string, n = 9): Row => say('```\n 1 | x\ntotal: ' + n + ' ' + layer + '\n```');
@@ -994,8 +995,7 @@ test('F27: a layer table void prints through its total line, and a table with no
 // render check of 2026-11-10), and tells the model it is shown. TMPDIR, TEMP and TMP are one fresh dir per call
 // (Windows reads TEMP / TMP), so no two cases share the printed marker.
 function runPrint(command: string, stdout: string, { env = {}, tmp = fs.mkdtempSync(path.join(TMP, 'print-')), session = 's1', response }: { env?: Env; tmp?: string; session?: string; response?: unknown } = {}) {
-  const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
-  fs.writeFileSync(p, `${JSON.stringify(typed('/alfred-code:init'))}\n`);
+  const p = transcriptOf([typed('/alfred-code:init')]);
   const tool_response = response !== undefined ? response : { stdout, stderr: '' };
   const input = JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command }, tool_use_id: 'b1', session_id: session, tool_response, transcript_path: p });
   const r = spawnSync(process.execPath, [HOOK], { input, encoding: 'utf8', ...inProject({ TMPDIR: tmp, TEMP: tmp, TMP: tmp, ...env }) });
@@ -1071,9 +1071,8 @@ test('print: CRLF output and a string tool_response print; an empty response pri
 });
 
 test('print: a PostToolUse Bash payload never runs the next-step judge', () => {
-  const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
   const rows = [typed('/alfred-code:init'), ...FIRST4, tbl('hooks'), result('t-hooks', 'total: 18 hooks'), say('Next I\'ll decide which to keep.')];
-  fs.writeFileSync(p, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const p = transcriptOf(rows);
   assert.strictEqual(runBash(rows, EMIT).status, 'ask', 'the PreToolUse judge denies this step');
   const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command: EMIT }, tool_use_id: 'b9', session_id: 's1', tool_response: { stdout: '', stderr: '' }, transcript_path: p }), encoding: 'utf8', ...inProject() });
   assert.deepStrictEqual([r.status, r.stdout, r.stderr], [0, '', ''], 'PostToolUse leaves the judge alone');
@@ -1083,8 +1082,7 @@ test('print: a PostToolUse Bash payload never runs the next-step judge', () => {
 // paste; a print's answer is measured (an option label, or Other text - a rejected ask fires no PostToolUse hook,
 // measured on Claude Code 2.1.321, so it records nothing).
 function runAnswered(rows: Row[], { tmp = fs.mkdtempSync(path.join(TMP, 'ans-')), session = 's1', response = ANS, input = ask, cwd }: { tmp?: string; session?: string; response?: AskResponse; input?: AskInput; cwd?: string } = {}) {
-  const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
-  fs.writeFileSync(p, [...rows, call('a9', 'AskUserQuestion', input)].map((r) => JSON.stringify(r)).join('\n') + '\n');
+  const p = transcriptOf([...rows, call('a9', 'AskUserQuestion', input)]);
   const where = cwd ? { cwd, env: { ...process.env, CLAUDE_PROJECT_DIR: cwd, TMPDIR: tmp, TEMP: tmp, TMP: tmp } } : inProject({ TMPDIR: tmp, TEMP: tmp, TMP: tmp });
   const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_input: input,
     tool_use_id: 'a9', session_id: session, tool_response: response, transcript_path: p }), encoding: 'utf8', ...where });
@@ -1131,8 +1129,7 @@ test('the block row carries the call id, and `decision: ask` only where the gate
     const proj = fs.mkdtempSync(path.join(TMP, 'rows-ask-'));
     fs.mkdirSync(path.join(proj, '.claude'));
     fs.writeFileSync(path.join(proj, '.claude', 'alfred-code.stamp'), 'version: 3.19.2\n');
-    const p = path.join(TMP, `${Math.random().toString(36).slice(2)}.jsonl`);
-    fs.writeFileSync(p, [typed('/alfred-code:configure'), recompute, result('r1', ''), say('[step 4/13 - agents]'), call('a9', 'AskUserQuestion', layerAsk('Agents: install the marked rows?'))].map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const p = transcriptOf([typed('/alfred-code:configure'), recompute, result('r1', ''), say('[step 4/13 - agents]'), call('a9', 'AskUserQuestion', layerAsk('Agents: install the marked rows?'))]);
     spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: 'lt', hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: layerAsk('Agents: install the marked rows?'), tool_use_id: 'a9', transcript_path: p, ...extra }),
       encoding: 'utf8', cwd: proj, env: { ...process.env, CLAUDE_PROJECT_DIR: proj } });
     return fs.readFileSync(path.join(proj, '.alfred', 'statistics', 'hook-blocks', 'lt.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
