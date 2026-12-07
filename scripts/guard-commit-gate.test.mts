@@ -1389,9 +1389,14 @@ test('audit 2026-10-10 C17: an answered: ask that came before every review is no
     { type: 'user', timestamp: '2026-10-10T09:12:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'a1', content: 'VERIFIED - no findings' }] } }, answer('2026-10-10T09:17:02Z')]);
   const noReview = writeTranscript(dir, 'no-review', [answer('2026-10-10T09:17:02Z')]);
   writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED the checkpoint', auth: 'answered: Commit (Recommended)' }));
+  // feedback 2026-12-07: a pick before a clean review, with no file changed after it, is consent to the same diff
+  assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: early }).status, 0, 'no file changed after the pick: it stands');
+  // a file changed after the pick (a review fix) - the review still saw it, at 09:20 before the 09:25 review
+  fs.utimesSync(path.join(dir, 'a.txt'), new Date('2026-10-10T09:20:00Z'), new Date('2026-10-10T09:20:00Z'));
   const r = gateWith(dir, 'git commit -am x', { transcript_path: early });
-  assert.equal(r.status, 2, 'the ask was answered before the review ran (a3d497f8)');
-  assert.match(r.stderr, /was answered before any review ran in this session/);
+  assert.equal(r.status, 2, 'the ask was answered before the review ran, and a file changed after it (a3d497f8)');
+  assert.match(r.stderr, /was answered before any review ran in this session, and a\.txt changed after it/);
+  fs.utimesSync(path.join(dir, 'a.txt'), new Date('2026-10-10T08:00:00Z'), new Date('2026-10-10T08:00:00Z'));
   assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: late }).status, 0, 'review, then the ask');
   assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: seat }).status, 0, 'a verifier seat counts as the review');
   const unreviewed = gateWith(dir, 'git commit -am x', { transcript_path: noReview });
@@ -2566,7 +2571,8 @@ test('review proof 3.12: a Cursor payload is not judged', () => {
 
 test('review proof 3.12: the consent order keeps the start of a review a receipt followed but did not speak for', () => {
   const dir = scratchRepo();
-  for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.utimesSync(path.join(dir, f), new Date('2026-10-10T08:00:00Z'), new Date('2026-10-10T08:00:00Z'));
+  // edited after the 09:17 answer and before the 09:25 review: a pick with no edit after it stands (feedback 2026-12-07)
+  for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.utimesSync(path.join(dir, f), new Date('2026-10-10T09:20:00Z'), new Date('2026-10-10T09:20:00Z'));
   const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
   const sk = (id: string, name: string, ts: string) => ({ ...cpSkill(id, name), timestamp: ts });
   const tail = [answer('2026-10-10T09:17:02Z'), sk('a', 'review-code', '2026-10-10T09:25:41Z'), cpBash('r', rpCmd()), cpResult('r', RP_WROTE)];

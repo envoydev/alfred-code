@@ -162,7 +162,7 @@ test('C46: the per-item gaps', () =>
     assert.match(flat(rc), /Each option names the measured quantity it changes/);
     assert.match(flat(read('stack/skills/ilspy-decompile/SKILL.md')), /its answer good for THIS session only/);
     // 2026-10-21: the git seed keeps only its crucial lines; the scope ask's order lives in the checkpoint's ask step.
-    assert.match(flat(read('stack/skills/habits-commit-checkpoint/SKILL.md')), /anything still owed \(a gate not run, a review skipped\), then put ONE AskUserQuestion - after steps 1-4, since an answer given before the review ran is void/);
+    assert.match(flat(read('stack/skills/habits-commit-checkpoint/SKILL.md')), /anything still owed \(a gate not run, a review skipped\), then put ONE AskUserQuestion - after steps 1-4, since an answer given before the review ran is void once a file the commit takes in changed after it/);
     const sec = flat(read('stack/rules/alfred-security.md'));
     assert.match(sec, /A check a server enforces .* is never patched around client-side/);
     // audit 2026-10-30 RU-13 moved this pin: the line's pointer carries the guard path (the denial and the start line name it)
