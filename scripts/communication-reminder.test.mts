@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 import { isolateHookSuite, statusAccount } from './hook-test-env.mts';
 import { realLong } from './test-paths.mts';
@@ -672,7 +673,7 @@ test('ON line: a prelude older than autoRunFor (a copy-route skew) still lists a
         fs.writeFileSync(path.join(dir, name), `module.exports = require(${JSON.stringify(path.join(real, name))});\n`);
     const realPrelude = path.join(real, 'hook-prelude.mts');
     const kept = Object.keys(require(realPrelude)).filter((name) => name !== 'autoRunFor');
-    fs.writeFileSync(path.join(dir, 'hook-prelude.mts'), `export { ${kept.join(', ')} } from ${JSON.stringify(realPrelude)};\n`);
+    fs.writeFileSync(path.join(dir, 'hook-prelude.mts'), `export { ${kept.join(', ')} } from ${JSON.stringify(pathToFileURL(realPrelude).href)};\n`);
     clearStamp();
     autoStamp('e7');
     const r = spawnSync(process.execPath, [path.join(dir, 'communication-reminder.js')], { input: JSON.stringify({ hook_event_name: 'UserPromptSubmit', prompt: 'next', session_id: 'e7' }), encoding: 'utf8', env: { ...process.env, ...SCORING_CFG, ...OFF } });
