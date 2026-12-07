@@ -1,5 +1,5 @@
 // scripts/docs-session.test.mts - the docs session hook, driven through stdin payloads in throwaway git repos.
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -8,31 +8,41 @@ import { execFileSync, spawn, spawnSync, type SpawnSyncReturns } from 'node:chil
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { isolateHookSuite, verdictOf, legacyBlock, blockText } from './hook-test-env.mts';
-import { repo, section, HOOKS, type Repo } from './docs-fixture.mts';
+import { repo as fixtureRepo, section, HOOKS, type Repo } from './docs-fixture.mts';
 import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
 import { planFolder, PLANS as PLAN_ROOT } from './plan-folder-fixture.mts';
+import stackManifest from '../meta/stack-manifest.json' with { type: 'json' };
+import pluginEntry from '../.claude-plugin/plugin.json' with { type: 'json' };
 const require = createRequire(import.meta.url);
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite({ ownTmp: true }); // its per-session state files left 138 per run in the machine's temp dir (2026-10-16)
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
-delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.mts unattended()
 
 type Env = Record<string, string | undefined>;
 type Payload = Record<string, unknown>;
 type HookRun = SpawnSyncReturns<string>;
-type ManifestHook = { file: string, matcher: string };
 type HookCmd = { command?: string, args?: string[] };
 type MemberRepo = Repo & { env?: Env };
-type PluginHookGroup = { matcher?: string, hooks: HookCmd[] };
 // A value the test needs to exist: the assert is the existence check, and it narrows the type.
 function must<T>(value: T | null | undefined): T { assert.ok(value !== undefined && value !== null); return value; }
 // The text a regex captures in a text it must match.
 function capture(re: RegExp, text: string, group = 1): string { const found = re.exec(text); assert.ok(found !== null); return must(found[group]); }
+// A hook run that threw writes 'docs-session: <message>' to stderr and nothing to stdout, which reads as silence: every
+// hook this suite runs through repo() fails on that line, so no silent case passes on a crash.
+function repo(options?: Parameters<typeof fixtureRepo>[0]): Repo {
+  const made = fixtureRepo(options);
+  const hook = (payload: unknown, extra?: Env): HookRun => {
+    const out = made.hook(payload, extra);
+    assert.doesNotMatch(out.stderr, /^docs-session: /m, out.stderr);
+    return out;
+  };
+  return { ...made, hook };
+}
 
 let n = 0;
 const sid = () => `docs-test-${process.pid}-${++n}`;
-const ctx = (out: HookRun) => { try { return JSON.parse(out.stdout).hookSpecificOutput.additionalContext; } catch { return ''; } };
+const ctx = (out: HookRun): string => { try { const text: unknown = JSON.parse(out.stdout).hookSpecificOutput.additionalContext; return typeof text === 'string' ? text : ''; } catch { return ''; } };
 const PATTERNS = section('orders', 'src/Api/Orders/**', 'Refunds are ledgered before the payment call.') + '\n' + section('users', 'src/Api/Users/**', 'Users are soft-deleted.');
 const ORIENT = 'Api -> Infrastructure -> Domain. Orders own refunds.\n';
 
@@ -219,8 +229,8 @@ test('deep review: a footer copy inside ORIENTATION.md is pushed once, with the 
   try {
     const text = ctx(r.hook({ hook_event_name: 'SessionStart', session_id: sid() }));
     assert.match(text, /Orders own refunds/);
-    assert.strictEqual(text.match(/The docs live under/g).length, 1, 'one footer');
-    assert.strictEqual(text.match(/the CODE wins/g).length, 1);
+    assert.strictEqual(must(text.match(/The docs live under/g)).length, 1, 'one footer');
+    assert.strictEqual(must(text.match(/the CODE wins/g)).length, 1);
     assert.doesNotMatch(text, /related-projects/, 'the stale domain list is gone');
     assert.match(r.cli(['lint']).stdout, /repeats 3 line\(s\) of the session hook's own footer/);
   } finally { r.rm(); }
@@ -232,7 +242,7 @@ test('no docs folder, garbage stdin, unknown event: silent and exit 0', () => {
     const a = r.hook({ hook_event_name: 'SessionStart', session_id: sid() });
     assert.strictEqual(a.status, 0); assert.strictEqual(a.stdout, '');
     const b = spawnSync(process.execPath, [HOOKS + '/docs-session.js'], { cwd: r.root, input: 'not json', encoding: 'utf8' });
-    assert.strictEqual(b.status, 0); assert.strictEqual(b.stdout, '');
+    assert.strictEqual(b.status, 0); assert.strictEqual(b.stdout, ''); assert.strictEqual(b.stderr, '');
     assert.strictEqual(r.hook({ hook_event_name: 'Notification', session_id: sid() }).stdout, '');
   } finally { r.rm(); }
 });
@@ -283,9 +293,9 @@ const pre = (tool: string, input: Payload, session: string) => ({ hook_event_nam
 const denied = (out: HookRun) => verdictOf(out) === 'ask';
 // A pass is no block of either kind: a deny, where nobody can answer, is no pass.
 const blocked = (out: HookRun) => { const verdict = verdictOf(out); return verdict === 'ask' || verdict === 'deny'; };
-// The model's text of a block, as the older suites read a deny's reason: an ask's text after its 'If the user declined: ', a deny's reason.
 // A hand-back is denied in every mode: a seat has nobody to ask (B62).
 const refused = (out: HookRun) => verdictOf(out) === 'deny';
+// The model's text of a block, as the older suites read a deny's reason: an ask's text after its 'If the user declined: ', a deny's reason.
 const blockReason = (out: HookRun): string => String(legacyBlock(out).stderr);
 
 test('the first source change is held and handed the covering section; a show unlocks it', () => {
@@ -422,7 +432,7 @@ test('shell reads are never held; shell writes are', () => {
   } finally { r.rm(); }
 });
 
-// Both installer twins wire this hook on `Read|Edit|Write|MultiEdit|NotebookEdit|Bash|PowerShell|Grep` (Glob left 2026-10-16).
+// The manifest wires this hook on `Bash|PowerShell|Monitor` beside its file tools (Glob left 2026-10-16).
 // Judging only `Bash` left the gate open on every Windows session and earned a doc read no consult credit.
 test('PowerShell is the same shell route as Bash: its writes are held and its doc reads count', () => {
   const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'x\n' }, docs: { 'references/patterns.md': PATTERNS } });
@@ -443,8 +453,8 @@ test('PowerShell is the same shell route as Bash: its writes are held and its do
   } finally { r.rm(); }
 });
 
-// I12 (the user's ruling of 2026-09-29): the navigation server keeps two edit tools, rename_symbol and
-// safe_delete_symbol, and both change source files - so the first change through either is held like an Edit.
+// I12 (the user's ruling of 2026-09-29): a navigation server's two edit tools, rename_symbol and safe_delete_symbol,
+// change source files - so the first change through either is held like an Edit.
 // Their input names the file as `relative_path`. Both spellings: the plugin route's and the copy route's
 // (built at run time - lint check 54 bans the bare server spelling as literal text).
 test('the navigation server\'s two kept edit tools are held like an Edit, on both routes', () => {
@@ -464,10 +474,10 @@ test('the navigation server\'s two kept edit tools are held like an Edit, on bot
 });
 
 test('the manifest wires docs-session on the two kept navigation edit tools, both spellings; check-turn-build reads git at Stop instead', () => {
-  const rows = JSON.parse(fs.readFileSync(new URL('../meta/stack-manifest.json', import.meta.url), 'utf8')).hooks;
-  const re = (file: string, event: string | null) => rows.filter((row: ManifestHook) => row.file === file && (event ? row.matcher.startsWith(`@${event}:`) : !row.matcher.startsWith('@')))
-    .map((row: ManifestHook) => row.matcher.replace(/^@\w+:/, ''));
-  assert.deepStrictEqual(rows.filter((row: ManifestHook) => row.file === 'check-turn-build.js').map((row: ManifestHook) => row.matcher), ['@Stop'], 'no per-edit wiring left');
+  const rows = stackManifest.hooks;
+  const re = (file: string, event: string | null) => rows.filter((row) => row.file === file && (event ? row.matcher.startsWith(`@${event}:`) : !row.matcher.startsWith('@')))
+    .map((row) => row.matcher.replace(/^@\w+:/, ''));
+  assert.deepStrictEqual(rows.filter((row) => row.file === 'check-turn-build.js').map((row) => row.matcher), ['@Stop'], 'no per-edit wiring left');
   for (const [file, event] of [['docs-session.js', null]] as [string, string | null][]) {
     const matchers = re(file, event);
     for (const server of ['plugin_alfred-navigation_alfred-navigation', 'alfred-navigation', 'plugin_navigation_navigation', 'navigation'])
@@ -748,14 +758,14 @@ test('deep review: the hand-back route asks nobody it should not, and a seat tha
 });
 
 test('deep review: the manifest wires docs-session on SubagentHandback as its own row, outside the file dispatcher', () => {
-  const rows = JSON.parse(fs.readFileSync(new URL('../meta/stack-manifest.json', import.meta.url), 'utf8')).hooks.filter((h: ManifestHook) => h.file === 'docs-session.js').map((h: ManifestHook) => h.matcher);
+  const rows = stackManifest.hooks.filter((h) => h.file === 'docs-session.js').map((h) => h.matcher);
   assert.ok(rows.includes('SubagentHandback') && rows.includes('@SubagentStop'), rows.join(' '));
-  const entry = JSON.parse(fs.readFileSync(new URL('../.claude-plugin/plugin.json', import.meta.url), 'utf8'));
-  const pre = (entry.hooks.PreToolUse || []).filter((g: PluginHookGroup) => g.matcher === 'SubagentHandback');
+  const pre = pluginEntry.hooks.PreToolUse.filter((g) => g.matcher === 'SubagentHandback');
   assert.strictEqual(pre.length, 1);
   // the group also carries the output-scoring's seal (guard-stop-contract, 2026-10-25); docs-session is its own command in it
   const launch = (h: HookCmd) => [h.command, ...(h.args || [])].join(' ');
-  assert.strictEqual(pre[0].hooks.filter((h: HookCmd) => /stack\/hooks\/docs-session\.js$/.test(launch(h))).length, 1, pre[0].hooks.map(launch).join(' | '));
+  const group = must(pre[0]);
+  assert.strictEqual(group.hooks.filter((h) => /stack\/hooks\/docs-session\.js$/.test(launch(h))).length, 1, group.hooks.map(launch).join(' | '));
 });
 
 // Task 6b review, finding 7: a warning-only ask-answer row reads sections: [], outcome: 'unchanged' - the
@@ -776,7 +786,7 @@ test('a warning-only turn is recorded distinctly from an ordinary unchanged ask'
     const body = JSON.parse(r.hook(subStop(s, 'a1'), GIT).stdout);
     assert.strictEqual(body.decision, 'block');
     r.hook(subStop(s, 'a1', { stop_hook_active: true, last_assistant_message: 'noted' }), GIT);
-    const row = JSON.parse(must(r.read('.alfred/statistics/docs-log.jsonl').trim().split('\n').filter((l) => l.includes('"ask-answer"')).pop()));
+    const row = must(answers(r).pop());
     assert.strictEqual(row.outcome, 'unchanged', 'no ask was ever made, only a warning - nothing to rewrite');
     assert.deepStrictEqual(row.sections, [], 'a warning id never enters a.asked or the outcome it drives');
     assert.deepStrictEqual(row.warned, ['decisions/DECISIONS#refund-sync'], 'now on THIS row, not only findable by joining back to ask-update');
@@ -797,7 +807,7 @@ test('the ask outcome is read from what landed in the docs, not from the words t
     touchBy(r, refused, 'a1');
     assert.match(r.hook(subStop(refused, 'a1'), GIT).stdout, /"decision":"block"/);
     r.hook(subStop(refused, 'a1', { stop_hook_active: true, last_assistant_message: LIVE_REFUSAL }), GIT);
-    const one = JSON.parse(must(r.read('.alfred/statistics/docs-log.jsonl').trim().split('\n').filter((l) => l.includes('"ask-answer"')).pop()));
+    const one = must(answers(r).pop());
     assert.strictEqual(one.outcome, 'unchanged', 'nothing was written, whatever the prose quoted');
     assert.strictEqual(one.saidDocsOk, false, 'a sentence declining to say it is not saying it');
     assert.strictEqual(one.ok, undefined, 'no field claims to know what the agent meant');
@@ -809,7 +819,7 @@ test('the ask outcome is read from what landed in the docs, not from the words t
     const hash = capture(/--expect ([0-9a-f]{12})/, ask);
     assert.strictEqual(r.cli(['set', 'patterns#orders', '--expect', hash], '## orders\n<!-- id: orders -->\n<!-- covers: src/Api/Orders/** -->\nRefunds are ledgered after the payment call.\n', GIT).status, 0);
     r.hook(subStop(fixed, 'a2', { stop_hook_active: true, last_assistant_message: LIVE_FIX }), GIT);
-    const two = JSON.parse(must(r.read('.alfred/statistics/docs-log.jsonl').trim().split('\n').filter((l) => l.includes('"ask-answer"')).pop()));
+    const two = must(answers(r).pop());
     assert.strictEqual(two.outcome, 'rewritten', 'the set landed, whatever words closed the turn');
     assert.deepStrictEqual(two.rewrote, ['patterns#orders']);
     assert.strictEqual(two.saidDocsOk, false, 'and it never said the phrase');
@@ -834,7 +844,7 @@ test('2.8.0: a set an older engine logged under the docs root still answers the 
     r.write(now, rows.filter((l) => !l.includes('"doc-set"')).map((l) => `${l}\n`).join(''));
     r.write('.claude/docs/docs-log.jsonl', sets.map((l) => `${l}\n`).join(''));
     r.hook(subStop(s, 'a1', { stop_hook_active: true, last_assistant_message: 'docs ok' }), GIT);
-    const row = JSON.parse(must(r.read(now).trim().split('\n').filter((l) => l.includes('"ask-answer"')).pop()));
+    const row = must(answers(r).pop());
     assert.strictEqual(row.outcome, 'rewritten', 'the legacy log\'s set is read');
     assert.deepStrictEqual(row.rewrote, ['patterns#orders']);
   } finally { r.rm(); }
@@ -853,7 +863,7 @@ test('the reply signal is the answer itself, and a partial rewrite says so', () 
     const hash = r.cli(['hash', 'patterns#orders'], '', GIT).stdout.trim();
     assert.strictEqual(r.cli(['set', 'patterns#orders', '--expect', hash], '## orders\n<!-- id: orders -->\n<!-- covers: src/Api/Orders/** -->\nRefunds are ledgered at midnight.\n', GIT).status, 0);
     r.hook(subStop(early, 'a1', { stop_hook_active: true, last_assistant_message: 'docs ok' }), GIT);
-    const row = JSON.parse(must(r.read('.alfred/statistics/docs-log.jsonl').trim().split('\n').filter((l) => l.includes('"ask-answer"')).pop()));
+    const row = must(answers(r).pop());
     assert.strictEqual(row.outcome, 'partial', 'one of the two asked sections was rewritten');
     assert.deepStrictEqual(row.rewrote, ['patterns#orders'], 'and the set from before the ask is not counted');
     assert.strictEqual(row.saidDocsOk, true, 'the answer the ask asked for, given as the answer');
@@ -879,7 +889,7 @@ test('a set buried under a busy run is still found, however far back the ledger 
     const log = '.alfred/statistics/docs-log.jsonl';
     r.write(log, r.read(log) + filler.repeat(Math.ceil((384 * 1024) / filler.length)));
     r.hook(subStop(s, 'a1', { stop_hook_active: true, last_assistant_message: 'docs ok' }), GIT);
-    const row = JSON.parse(must(r.read(log).trim().split('\n').filter((l) => l.includes('"ask-answer"')).pop()));
+    const row = must(answers(r).pop());
     assert.strictEqual(row.outcome, 'rewritten', 'the rewrite happened, and a read window is not allowed to deny it');
     assert.deepStrictEqual(row.rewrote, ['patterns#orders']);
   } finally { r.rm(); }
@@ -1034,8 +1044,7 @@ test('the main Stop never repeats an ask an agent already made, and still asks f
 // running this on real Windows is NOT RUN here.
 test('a recorded path is spelled the way git spells it, whatever the platform separator', () => {
   const { toPosix } = require('../stack/hooks/docs-session-command.mts') as typeof import('../stack/hooks/docs-session-command.mts');
-  const nodePath = path;
-  assert.strictEqual(toPosix(nodePath.win32.relative('C:\\proj', nodePath.win32.resolve('C:\\proj', 'src/Api/Program.cs')), '\\'), 'src/Api/Program.cs');
+  assert.strictEqual(toPosix(path.win32.relative('C:\\proj', path.win32.resolve('C:\\proj', 'src/Api/Program.cs')), '\\'), 'src/Api/Program.cs');
   assert.strictEqual(toPosix('src\\Api\\Orders\\Refund.cs', '\\'), 'src/Api/Orders/Refund.cs');
   // On posix a backslash is a legal character in a file name, so only the platform's own separator is translated.
   assert.strictEqual(toPosix('weird\\name.cs', '/'), 'weird\\name.cs');
@@ -1619,7 +1628,6 @@ test('a provisional orientation is pushed with its stale warning, and with no se
 // read. Both go; a section covering a source root brings the gate line back, and a doc committed then taken out of the
 // index brings the mismatch back.
 test('the installer\'s own seed reads no mismatch and no gate line; a covering section and a real mismatch still do', () => {
-  const GIT = { ALFRED_CODE_DOCS_VERSIONING: 'git' };
   const r = repo({ tracked: true, files: { 'src/Api/Refund.cs': 'x\n' } });
   try {
     r.write('.claude/docs/preferences/watch.json', '{}\n');
@@ -1647,7 +1655,7 @@ test('a captured orientation carries no provisional warning', () => {
   } finally { r.rm(); }
 });
 
-test('CLAUDE.md says a navigation rename is credited to its declaring file alone (2.1.5 final review R9)', () => {
+test('the repo docs say a navigation rename is credited to its declaring file alone (2.1.5 final review R9)', () => {
   // serena's rename_symbol carries the declaring file in `relative_path`; the reference edits in other files are not
   // in the call, so they fall to the Stop ask's unclaimed bucket and outside the turn check's root - accepted, and said.
   const md = (require('./claude-docs.mts') as typeof import('./claude-docs.mts')).readClaudeDocs();
@@ -1729,8 +1737,8 @@ test('a state write is whole or absent to a reader that lands mid-write', () => 
   const stateOf = (head: string): Parameters<typeof saveState>[1] => ({ consults: [], holds: 0, edits: 0, asked: false, snapshot: { head, at: 0, dirty: {}, dirs: [] } });
   try {
     saveState(s, stateOf('before'));
-    fs.writeFileSync = ((p: Parameters<typeof real>[0], data: Parameters<typeof real>[1], ...rest: [Parameters<typeof real>[2]?]) => { real(p, String(data).slice(0, 7)); seen.push(loadState(s)); return real(p, data, ...rest); }) as typeof fs.writeFileSync;
-    try { saveState(s, stateOf('after')); } finally { fs.writeFileSync = real; }
+    const torn = mock.method(fs, 'writeFileSync', (p: Parameters<typeof real>[0], data: Parameters<typeof real>[1], ...rest: [Parameters<typeof real>[2]?]) => { real(p, String(data).slice(0, 7)); seen.push(loadState(s)); return real(p, data, ...rest); });
+    try { saveState(s, stateOf('after')); } finally { torn.mock.restore(); }
     assert.deepStrictEqual(must(seen[0]).snapshot, stateOf('before').snapshot, 'the reader mid-write saw the previous state whole');
     assert.deepStrictEqual(loadState(s).snapshot, stateOf('after').snapshot);
     assert.ok(!fs.readdirSync(path.dirname(file)).some((f) => f.startsWith(`docs-session-${s}.json.`)), 'no temp file is left behind');
@@ -2046,13 +2054,12 @@ test('audit 2026-10-11 SD09: a rebase, a pull and a cherry-pick of others\' work
 // Audit 2026-10-11 SD09, session 5f9fec85: `rm -f` of a git-ignored `.trx` under a test project's TestResults/ was held
 // as a source change, with a 3,606-char section pasted beside it.
 test('audit 2026-10-11 SD09: a run artifact git ignores, or one under TestResults/, is never held; a tracked source file still is', () => {
-  const p = path;
   const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'class Refund {}\n', '.gitignore': '*.log\n' }, docs: { 'references/patterns.md': PATTERNS } });
   try {
     const s = sid();
-    fs.mkdirSync(p.join(r.root, 'tests', 'App.IntegrationTests', 'TestResults'), { recursive: true });
-    fs.writeFileSync(p.join(r.root, 'tests', 'App.IntegrationTests', 'TestResults', 'ib10.trx'), '<x/>');
-    fs.writeFileSync(p.join(r.root, 'src', 'Api', 'debug.log'), 'x');
+    fs.mkdirSync(path.join(r.root, 'tests', 'App.IntegrationTests', 'TestResults'), { recursive: true });
+    fs.writeFileSync(path.join(r.root, 'tests', 'App.IntegrationTests', 'TestResults', 'ib10.trx'), '<x/>');
+    fs.writeFileSync(path.join(r.root, 'src', 'Api', 'debug.log'), 'x');
     assert.ok(!blocked(r.hook(pre('Bash', { command: 'rm -f tests/App.IntegrationTests/TestResults/ib10.trx' }, s))), 'the measured TestResults artifact');
     assert.ok(!blocked(r.hook(pre('Bash', { command: 'rm -f src/Api/debug.log' }, s))), 'a file git ignores');
     assert.ok(!blocked(r.hook(pre('Write', { file_path: 'src/Api/debug.log', content: 'y' }, s))), 'on the file route too');
@@ -2064,7 +2071,6 @@ test('audit 2026-10-11 SD09: a run artifact git ignores, or one under TestResult
 // Audit 2026-10-11 SD09, session fdce35ae: 'you changed Directory.Build.props' for the user's own version bump, made in
 // the IDE during a 4h33m idle gap of a session that wrote nothing.
 test('audit 2026-10-11 SD09: an unclaimed change made while the session sat idle is not asked about; one made while it worked is', () => {
-  const p = path;
   const r = repo({ files: { 'src/Api/Program.cs': 'app.Run();\n' }, docs: { 'references/patterns.md': PATTERNS, 'watch.json': WATCH() } });
   const tp = `${r.root}-t.jsonl`;
   const row = (ms: number) => JSON.stringify({ type: 'assistant', timestamp: new Date(ms).toISOString(), message: { content: [{ type: 'text', text: 'ok' }] } });
@@ -2074,18 +2080,18 @@ test('audit 2026-10-11 SD09: an unclaimed change made while the session sat idle
     fs.writeFileSync(tp, [row(now - 5 * 3600e3), row(now - 5 * 3600e3 + 60e3), row(now - 60e3)].join('\n') + '\n');
     r.write('src/Api/Program.cs', 'app.UseVersion(3);\napp.Run();\n');
     const inGap = new Date(now - 2 * 3600e3);
-    fs.utimesSync(p.join(r.root, 'src', 'Api', 'Program.cs'), inGap, inGap);
+    fs.utimesSync(path.join(r.root, 'src', 'Api', 'Program.cs'), inGap, inGap);
     const ask = () => { const out = r.hook({ ...stopEv(s), transcript_path: tp }).stdout; return out ? JSON.parse(out).reason : ''; };
     assert.strictEqual(ask(), '', 'the measured case: written mid-gap, claimed by no tool of the session');
     const edge = new Date(now - 5 * 3600e3 + 60e3 + 10e3);
-    fs.utimesSync(p.join(r.root, 'src', 'Api', 'Program.cs'), edge, edge);
+    fs.utimesSync(path.join(r.root, 'src', 'Api', 'Program.cs'), edge, edge);
     assert.match(ask(), /you changed src\/Api\/Program\.cs/, 'written within 30s of the gap\'s edge: still the session\'s');
   } finally { r.rm(); fs.rmSync(tp, { force: true }); }
   const r2 = repo({ files: { 'src/Api/Program.cs': 'app.Run();\n' }, docs: { 'references/patterns.md': PATTERNS, 'watch.json': WATCH() } });
   try {
     const s = sid(); start(r2, s);
     r2.write('src/Api/Program.cs', 'app.UseVersion(3);\napp.Run();\n');
-    const out = r2.hook({ ...stopEv(s), transcript_path: p.join(r2.root, 'missing.jsonl') }).stdout;
+    const out = r2.hook({ ...stopEv(s), transcript_path: path.join(r2.root, 'missing.jsonl') }).stdout;
     assert.match(out ? JSON.parse(out).reason : '', /you changed src\/Api\/Program\.cs/, 'no transcript to read: the change stays the session\'s');
   } finally { r2.rm(); }
 });
@@ -2119,20 +2125,19 @@ test('a session that ran nothing that writes is not asked about a change no acto
 // 2026-10-16, an aspnet project on 2.5.0: a read-only session's Stop said 'you changed' four migration files a second
 // session on the same checkout had written while it ran.
 test('2026-10-16: a change another session on this checkout recorded as its own write is not asked about', () => {
-  const p = path;
   const r = watched();
   const edit = (s: string, file: string) => r.hook({ hook_event_name: 'PreToolUse', session_id: s, tool_name: 'Edit', tool_input: { file_path: file } }, { ...GIT, ...ALLOW });
   const ask = (s: string) => { const out = r.hook(stopEv(s), GIT).stdout; return out ? JSON.parse(out).reason : ''; };
-  const claim = (s: string, v: unknown) => fs.writeFileSync(p.join(os.tmpdir(), `docs-session-${s}--main.session.json`), JSON.stringify(v));
+  const claim = (s: string, v: unknown) => fs.writeFileSync(path.join(os.tmpdir(), `docs-session-${s}--main.session.json`), JSON.stringify(v));
   let body = 0;
   const change = () => r.write('src/Api/Program.cs', `app.UseStep(${++body});\napp.Run();\n`);
   try {
     const mine = sid(); const theirs = sid();
     start(r, mine); start(r, theirs);
     edit(theirs, 'src/Api/Program.cs'); change();
-    const state = JSON.parse(fs.readFileSync(p.join(os.tmpdir(), `docs-session-${theirs}--main.session.json`), 'utf8'));
+    const state = JSON.parse(fs.readFileSync(path.join(os.tmpdir(), `docs-session-${theirs}--main.session.json`), 'utf8'));
     // Recorded as the hook keys it: forward slashes, and on Windows case-folded as the file system compares.
-    const key = p.resolve(r.root).split(p.sep).join('/');
+    const key = path.resolve(r.root).split(path.sep).join('/');
     assert.strictEqual(state.root, process.platform === 'win32' ? key.toLowerCase() : key, 'the writer records the checkout beside its paths');
     assert.strictEqual(ask(mine), '', 'the measured case: the read-only session is not asked about the other session\'s write');
     assert.match(r.read('.alfred/statistics/docs-log.jsonl'), /"event":"changed-by-other-session","files":\["src\/Api\/Program\.cs"\]/);
@@ -2141,8 +2146,8 @@ test('2026-10-16: a change another session on this checkout recorded as its own 
     edit(own, 'src/Api/Program.cs'); change();
     assert.match(ask(own), /you changed src\/Api\/Program\.cs/, 'a file both sessions wrote is still this session\'s own');
     const past = new Date(Date.now() - 3600e3);
-    fs.utimesSync(p.join(os.tmpdir(), `docs-session-${theirs}--main.session.json`), past, past);
-    fs.utimesSync(p.join(os.tmpdir(), `docs-session-${own}--main.session.json`), past, past);
+    fs.utimesSync(path.join(os.tmpdir(), `docs-session-${theirs}--main.session.json`), past, past);
+    fs.utimesSync(path.join(os.tmpdir(), `docs-session-${own}--main.session.json`), past, past);
     const late = sid(); start(r, late); change();
     assert.match(ask(late), /you changed src\/Api\/Program\.cs/, 'a claim last written before this session\'s snapshot claims nothing');
     const foreign = sid(); const other = sid(); start(r, foreign); change();
@@ -2152,7 +2157,7 @@ test('2026-10-16: a change another session on this checkout recorded as its own 
     claim(old, { wrote: ['src/Api/Program.cs'] });
     assert.match(ask(legacy), /you changed src\/Api\/Program\.cs/, 'a state file with no root (written before the record) claims nothing');
     const torn = sid(); const bad = sid(); start(r, torn); change();
-    fs.writeFileSync(p.join(os.tmpdir(), `docs-session-${bad}--main.session.json`), '{"wrote": [');
+    fs.writeFileSync(path.join(os.tmpdir(), `docs-session-${bad}--main.session.json`), '{"wrote": [');
     assert.match(ask(torn), /you changed src\/Api\/Program\.cs/, 'an unreadable state file claims nothing');
   } finally { r.rm(); }
 });
@@ -2227,14 +2232,10 @@ test('audit 2026-10-20 C25: an interpreter write to a computed temp path is not 
   } finally { r.rm(); }
 });
 
-// Audit 2026-10-20 C25 (0685cd0b): the once-per-session Stop ask fired on a PAUSE - 'coded, but I can't build or test it
-// yet' under a background watch - and was spent there. While the harness's registry shows work still running the ask waits
-// for a later Stop, at most three times.
 // Usage audit 2026-11-03 U27-1: the Stop ask named a section the model had rewritten through `docs.js set` after its
 // change, in the same turn - the rewrite already answered it.
 test('U27-1: a section docs.js set rewrote this turn is not asked about', () => {
   const W = JSON.stringify({ watch: [{ kind: 'composition root', globs: ['src/*/Program.cs'], sections: ['patterns#orders', 'patterns#users'] }] });
-  const nap = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
   const setOrders = (r: Repo, body: string) => {
     const hash = r.cli(['hash', 'patterns#orders']).stdout.trim();
     const out = r.cli(['set', 'patterns#orders', '--expect', hash], section('orders', 'src/Api/Orders/**', body));
@@ -2244,15 +2245,16 @@ test('U27-1: a section docs.js set rewrote this turn is not asked about', () => 
   try {
     const s = sid(); start(r, s);
     r.write('src/Api/Program.cs', 'app.UseAuth();\napp.Run();\n');
-    nap(20);
     setOrders(r, 'Refunds are ledgered after auth.');
     const { reason } = JSON.parse(r.hook(stopEv(s)).stdout);
     assert.doesNotMatch(reason, /patterns#orders/, 'the section set after the change is not asked');
     assert.match(reason, /set patterns#users --expect/, 'the other touched section still is');
     const b = sid(); start(r, b);
     setOrders(r, 'Refunds are ledgered after auth, then mailed.');
-    nap(20);
     r.write('src/Api/Program.cs', 'app.UseAuth();\napp.UseCors();\napp.Run();\n');
+    // Two seconds on: a file system that keeps whole-second times still dates this change after the set.
+    const later = new Date(Date.now() + 2000);
+    fs.utimesSync(path.join(r.root, 'src', 'Api', 'Program.cs'), later, later);
     assert.match(JSON.parse(r.hook(stopEv(b)).stdout).reason, /set patterns#orders --expect/, 'a set made BEFORE the change answers nothing');
   } finally { r.rm(); }
 });
@@ -2288,6 +2290,9 @@ test('U36: the SessionStart block names a section outgrown by new files', () => 
   } finally { r.rm(); }
 });
 
+// Audit 2026-10-20 C25 (0685cd0b): the once-per-session Stop ask fired on a PAUSE - 'coded, but I can't build or test it
+// yet' under a background watch - and was spent there. While the harness's registry shows work still running the ask waits
+// for a later Stop, at most three times.
 test('audit 2026-10-20 C25: the Stop ask waits while background work runs, asks at a later Stop, and waits at most three times', () => {
   const r = repo({ files: { 'src/Api/Program.cs': 'app.Run();\n' }, docs: { 'references/patterns.md': PATTERNS, 'watch.json': WATCH() } });
   const running = [{ id: 'b1', type: 'shell', status: 'running', command: 'until sc.exe query Svc | grep -q STOPPED; do sleep 2; done' }];
@@ -2315,7 +2320,6 @@ test('audit 2026-10-20 C25: the Stop ask waits while background work runs, asks 
 // touched the file, and a stash this session only applied read as its own authoring. A stash's files are recorded as
 // MOVED by the session that ran it: claimed against the others, never asked about itself; a file it then edits still is.
 test('audit 2026-10-20 C25: a file moved by git stash is not charged to the session that only moved it, nor to a sibling', () => {
-  const p = path;
   const r = watched();
   const ask = (s: string) => { const out = r.hook(stopEv(s), GIT).stdout; return out ? JSON.parse(out).reason : ''; };
   const bash = (s: string, command: string) => r.hook(pre('Bash', { command }, s), { ...GIT, ...ALLOW });
@@ -2330,7 +2334,7 @@ test('audit 2026-10-20 C25: a file moved by git stash is not charged to the sess
     start(r, mine, GIT); start(r, theirs, GIT);
     bash(theirs, 'git stash push -m wip');
     r.git('stash', 'push', '-m', 'wip');
-    const state = JSON.parse(fs.readFileSync(p.join(os.tmpdir(), `docs-session-${theirs}--main.session.json`), 'utf8'));
+    const state = JSON.parse(fs.readFileSync(path.join(os.tmpdir(), `docs-session-${theirs}--main.session.json`), 'utf8'));
     assert.deepStrictEqual(state.moved, ['src/Api/Program.cs'], 'the stash records its files as moved');
     assert.strictEqual(ask(mine), '', 'the measured case: not charged with the sibling\'s stash');
     assert.match(r.read('.alfred/statistics/docs-log.jsonl'), /"event":"changed-by-other-session","files":\["src\/Api\/Program\.cs"\]/);
@@ -2360,11 +2364,10 @@ const launchedRow = (id: string, agent: string) => ({ type: 'user', message: { c
 const noticeText = (id: string, agent: string) => `<task-notification>\n<task-id>${agent}</task-id>\n<tool-use-id>${id}</tool-use-id>\n<status>completed</status>\n<summary>Agent finished</summary>\n</task-notification>`;
 
 test('audit 2026-10-20 C43: an architecture write is held once while an analyzer seat is out, and passes once it handed back', () => {
-  const p = path;
   const r = repo({ docs: { 'ARCHITECTURE.md': '# Architecture\n', 'references/patterns.md': PATTERNS } });
   try {
     const s = sid();
-    const tp = p.join(r.root, `${s}.jsonl`);
+    const tp = path.join(r.root, `${s}.jsonl`);
     const rows = seatRows(tp);
     const doc = `${r.root}/.claude/docs/architecture/references/patterns.md`;
     const edit = (session = s, extra = {}) => r.hook({ ...pre('Edit', { file_path: doc, old_string: 'a', new_string: 'b' }, session), transcript_path: tp, ...extra });
@@ -2376,7 +2379,7 @@ test('audit 2026-10-20 C43: an architecture write is held once while an analyzer
     assert.match(held.stdout, /architecture-analyzer \('Verify remaining patterns'\)/);
     assert.match(held.stdout, /Wait for the hand-back/);
     assert.match(r.read('.alfred/statistics/docs-log.jsonl'), /"event":"seat-hold"/);
-    assert.match(fs.readdirSync(p.join(r.root, '.alfred/statistics/hook-blocks')).map((f) => r.read(`.alfred/statistics/hook-blocks/${f}`)).join(''), /Held: /);
+    assert.match(fs.readdirSync(path.join(r.root, '.alfred/statistics/hook-blocks')).map((f) => r.read(`.alfred/statistics/hook-blocks/${f}`)).join(''), /Held: /);
     assert.ok(!blocked(edit()), 'once per dispatch: the second attempt passes');
     assert.match(r.read('.alfred/statistics/docs-log.jsonl'), /"event":"seat-bypass"/);
     // an enqueued notice is not delivered yet; a new dispatch is held again
@@ -2399,11 +2402,10 @@ test('audit 2026-10-20 C43: an architecture write is held once while an analyzer
 });
 
 test('audit 2026-10-20 C43: no false hold - a returned seat, another seat type, a write outside architecture/, a malformed or missing transcript', () => {
-  const p = path;
   const r = repo({ files: { 'src/Api/Program.cs': 'app.Run();\n' }, docs: { 'references/patterns.md': PATTERNS } });
   try {
     const s = sid();
-    const tp = p.join(r.root, `${s}.jsonl`);
+    const tp = path.join(r.root, `${s}.jsonl`);
     const rows = seatRows(tp);
     const arch = `${r.root}/.claude/docs/architecture/ARCHITECTURE.md`;
     const write = (file: string, session = s, t = tp) => r.hook({ ...pre('Write', { file_path: file, content: '# x\n' }, session), transcript_path: t });
@@ -2424,10 +2426,10 @@ test('audit 2026-10-20 C43: no false hold - a returned seat, another seat type, 
     assert.ok(!blocked(write(`${r.root}/.claude/docs/plans/x.md`)), 'a plan write is not held by the seat hold');
     assert.ok(!blocked(write(`${r.root}/.claude/docs/architecture-notes.md`)), 'a sibling folder sharing the prefix');
     // malformed: garbage rows, a torn last row, a missing transcript, no transcript at all
-    const bad = p.join(r.root, `${s}-bad.jsonl`);
+    const bad = path.join(r.root, `${s}-bad.jsonl`);
     fs.writeFileSync(bad, 'not json\n{"type":"assistant","message":{"content":[{"type":"tool_use","id":"g1","name":"Agent","input":{"subagent_type":"architecture-analyzer"}}]}}\n\u0000\u0001{garbage\n{"type":"user","message":{"content":[{"type":"tool_re');
     assert.ok(denied(write(arch, sid(), bad)), 'garbage rows around a real dispatch: the real row still counts');
-    assert.ok(!blocked(write(arch, sid(), p.join(r.root, 'missing.jsonl'))), 'a missing transcript releases');
+    assert.ok(!blocked(write(arch, sid(), path.join(r.root, 'missing.jsonl'))), 'a missing transcript releases');
     assert.ok(!blocked(r.hook(pre('Write', { file_path: arch, content: '# x\n' }, sid()))), 'no transcript path releases');
     fs.writeFileSync(bad, '\u0000garbage only\n[1,2]\nnull\n"str"\n');
     assert.ok(!blocked(write(arch, sid(), bad)), 'a transcript of garbage holds nothing');
@@ -2435,11 +2437,10 @@ test('audit 2026-10-20 C43: no false hold - a returned seat, another seat type, 
 });
 
 test('audit 2026-10-20 C43: the shell route and a docs.js set of an architecture ref are held; a first capture with no domain yet is too', () => {
-  const p = path;
   const r = repo({ files: { 'src/Api/Program.cs': 'app.Run();\n' } });
   try {
     const s = sid();
-    const tp = p.join(r.root, `${s}.jsonl`);
+    const tp = path.join(r.root, `${s}.jsonl`);
     seatRows(tp)(dispatchRow('h1', 'architecture-analyzer'), launchedRow('h1', 'c111'));
     const bash = (command: string, session: string) => r.hook({ ...pre('Bash', { command }, session), transcript_path: tp, cwd: r.root });
     assert.ok(!r.exists('.claude/docs/architecture'), 'a first capture: no architecture domain yet');
@@ -2453,11 +2454,10 @@ test('audit 2026-10-20 C43: the shell route and a docs.js set of an architecture
 // The capture-awareness merge (spec 2026-10-29 2.2): the map moved under awareness/, and the hold covers its files there
 // as well as the legacy architecture/ home - never the run book's, which writes beside it.
 test('the analyzer hold covers both homes', () => {
-  const p = path;
   const r = repo({ files: { 'src/Api/Program.cs': 'app.Run();\n' } });
   try {
     const s = sid();
-    const tp = p.join(r.root, `${s}.jsonl`);
+    const tp = path.join(r.root, `${s}.jsonl`);
     seatRows(tp)(dispatchRow('m1', 'architecture-analyzer'), launchedRow('m1', 'd111'));
     const write = (rel: string) => r.hook({ ...pre('Write', { file_path: `${r.root}/.claude/docs/${rel}`, content: '# x\n' }, sid()), transcript_path: tp });
     const bash = (command: string) => r.hook({ ...pre('Bash', { command }, sid()), transcript_path: tp, cwd: r.root });
@@ -2503,8 +2503,7 @@ test('the ORIENTATION push follows mapDomain', () => {
 // is cut at six names with a count and the status command. Run against a stub engine holding nine of each.
 test('the SessionStart lists are cut at six names with a count', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-cap-'));
-  const hooks = path.join(import.meta.dirname, '..', 'stack', 'hooks');
-  for (const f of ['docs-session.js', 'docs-session-command.mts', 'hook-prelude.mts']) fs.copyFileSync(path.join(hooks, f), path.join(dir, f));
+  for (const f of ['docs-session.js', 'docs-session-command.mts', 'hook-prelude.mts']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
   const nine = (p: string) => Array.from({ length: 9 }, (_, i) => `${p}${i + 1}`);
   fs.writeFileSync(path.join(dir, 'docs-command.mts'), `import { join } from 'node:path';
 const nine = ${nine.toString()};
@@ -3007,15 +3006,24 @@ test('a dead Scope with no preferences engine beside the hooks adds nothing (AC2
     run({ hook_event_name: 'SessionStart', session_id: s });
     run(pre('Bash', { command: 'npm run generate' }, s));
     r.git('rm', '-qf', 'src/Gone/x.cs', 'src/Gone/y.cs');
-    assert.deepStrictEqual([run(stopEv(s)).stdout], [''], 'fail-open: no engine, no line');
+    const out = run(stopEv(s));
+    assert.deepStrictEqual([out.stdout, out.stderr], ['', ''], 'fail-open: no engine, no line');
   } finally { r.rm(); fs.rmSync(hooks, { recursive: true, force: true }); }
 });
 
+// A workspace member's hook env: its own project and config dirs, and none of the runner's docs, workspace or data paths.
+const memberEnv = (project: string, top: string): NodeJS.ProcessEnv => {
+  const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_PROJECT_DIR: project, CLAUDE_CONFIG_DIR: path.join(top, 'cfg') };
+  for (const k of ['ALFRED_CODE_DOCS_PATH', 'ALFRED_CODE_WORKSPACE', 'ALFRED_CODE_DATA_PATH']) delete env[k];
+  return env;
+};
+// Writes a file under a scratch folder, by a forward-slash path relative to it.
+const writerUnder = (top: string) => (rel: string, text: string) => { const f = path.join(top, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
 // R5 (release 3): a linked child's start names each ancestor's docs root and its areas, read-only.
 function wsDocs({ rootAreas = ['architecture', 'preferences'], childArch = true, childRecord = { parent: '..' } }: { rootAreas?: string[], childArch?: boolean, childRecord?: Partial<WorkspaceRecord> } = {}) {
   // .native: Windows CI's temp is an 8.3 name (RUNNER~1) and the readers report the long one.
   const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'docs-ws-')));
-  const put = (rel: string, text: string) => { const f = path.join(top, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
+  const put = writerUnder(top);
   put('ws/.claude/alfred-code.stamp', 'sha: x\n');
   putWorkspace(path.join(top, 'ws'), { children: ['api'] });
   for (const a of rootAreas) put(`ws/.alfred/docs/${a}/${a === 'architecture' ? 'ARCHITECTURE.md' : 'watch.json'}`, a === 'architecture' ? '# A\n' : '{}\n');
@@ -3025,8 +3033,7 @@ function wsDocs({ rootAreas = ['architecture', 'preferences'], childArch = true,
   if (childArch) put('ws/api/.alfred/docs/architecture/ARCHITECTURE.md', '# Api\n');
   const api = path.join(top, 'ws', 'api');
   spawnSync('git', ['init', '-q'], { cwd: api });
-  const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_PROJECT_DIR: api, CLAUDE_CONFIG_DIR: path.join(top, 'cfg') };
-  for (const k of ['ALFRED_CODE_DOCS_PATH', 'ALFRED_CODE_WORKSPACE', 'ALFRED_CODE_DATA_PATH']) delete env[k];
+  const env = memberEnv(api, top);
   const hook = (payload: Payload, extra: Env = {}) => spawnSync(process.execPath, [path.join(HOOKS, 'docs-session.js')], { cwd: api, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid(), cwd: api, ...payload }), encoding: 'utf8', env: { ...env, ...extra } });
   return { docs: path.join(top, 'ws', '.alfred', 'docs'), hook, rm: () => fs.rmSync(top, { recursive: true, force: true }) };
 }
@@ -3048,10 +3055,10 @@ test('no workspace docs line: a root with no domain, a seat\'s start, the kill s
   const w = wsDocs();
   const ig = wsDocs({ childRecord: { parent: '..', ignore: { docs: ['root'] } } });
   try {
-    assert.doesNotMatch(ctx(none.hook({})) || '', /Workspace root docs/);
-    assert.doesNotMatch(ctx(w.hook({ agent_id: 'seat-1' })) || '', /Workspace root docs/);
-    assert.doesNotMatch(ctx(w.hook({}, { ALFRED_CODE_WORKSPACE: '0' })) || '', /Workspace root docs/);
-    assert.doesNotMatch(ctx(ig.hook({})) || '', /Workspace root docs/);
+    assert.doesNotMatch(ctx(none.hook({})), /Workspace root docs/);
+    assert.doesNotMatch(ctx(w.hook({ agent_id: 'seat-1' })), /Workspace root docs/);
+    assert.doesNotMatch(ctx(w.hook({}, { ALFRED_CODE_WORKSPACE: '0' })), /Workspace root docs/);
+    assert.doesNotMatch(ctx(ig.hook({})), /Workspace root docs/);
   } finally { none.rm(); w.rm(); ig.rm(); }
 });
 
@@ -3090,8 +3097,7 @@ test('a garbage workspace record is said once at session start', () => {
     assert.strictEqual(git('worktree', 'add', '-q', path.join(top, 'wt')).status, 0);
     garble(main);
     const wt = path.join(top, 'wt');
-    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_PROJECT_DIR: wt, CLAUDE_CONFIG_DIR: path.join(top, 'cfg') };
-    for (const k of ['ALFRED_CODE_DOCS_PATH', 'ALFRED_CODE_WORKSPACE', 'ALFRED_CODE_DATA_PATH']) delete env[k];
+    const env = memberEnv(wt, top);
     const out = spawnSync(process.execPath, [path.join(HOOKS, 'docs-session.js')], { cwd: wt, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid(), cwd: wt }), encoding: 'utf8', env });
     assert.strictEqual(timesIn(ctx(out), GARBAGE_START('../proj/.alfred/workspace.json')), 1, out.stdout + out.stderr);
   } finally { fs.rmSync(top, { recursive: true, force: true }); }
@@ -3101,10 +3107,10 @@ test('no garbage line: a valid chain, the kill switch at launch, a seat\'s start
   const w = wsDocs();
   const g = wsDocs();
   try {
-    assert.doesNotMatch(ctx(w.hook({})) || '', /is not valid JSON/);
+    assert.doesNotMatch(ctx(w.hook({})), /is not valid JSON/);
     garble(path.join(g.docs, '..', '..'));
-    assert.doesNotMatch(ctx(g.hook({}, { ALFRED_CODE_WORKSPACE: '0' })) || '', /is not valid JSON/);
-    assert.doesNotMatch(ctx(g.hook({ agent_id: 'seat-1' })) || '', /is not valid JSON/);
+    assert.doesNotMatch(ctx(g.hook({}, { ALFRED_CODE_WORKSPACE: '0' })), /is not valid JSON/);
+    assert.doesNotMatch(ctx(g.hook({ agent_id: 'seat-1' })), /is not valid JSON/);
   } finally { w.rm(); g.rm(); }
 });
 
@@ -3112,7 +3118,7 @@ test('no garbage line: a valid chain, the kill switch at launch, a seat\'s start
 // its parent's docs from the workspace root's. Each line names the member's role.
 test('a three-level chain names parent then root', () => {
   const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'docs-ws3-')));
-  const put = (rel: string, text: string) => { const f = path.join(top, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
+  const put = writerUnder(top);
   try {
     put('ws/.claude/alfred-code.stamp', 'sha: x\n');
     putWorkspace(path.join(top, 'ws'), { children: ['api'] });
@@ -3125,8 +3131,7 @@ test('a three-level chain names parent then root', () => {
     putWorkspace(path.join(top, 'ws', 'api', 'tool'), { parent: '..' });
     const leaf = path.join(top, 'ws', 'api', 'tool');
     spawnSync('git', ['init', '-q'], { cwd: leaf });
-    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_PROJECT_DIR: leaf, CLAUDE_CONFIG_DIR: path.join(top, 'cfg') };
-    for (const k of ['ALFRED_CODE_DOCS_PATH', 'ALFRED_CODE_WORKSPACE', 'ALFRED_CODE_DATA_PATH']) delete env[k];
+    const env = memberEnv(leaf, top);
     const out = spawnSync(process.execPath, [path.join(HOOKS, 'docs-session.js')], { cwd: leaf, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid(), cwd: leaf }), encoding: 'utf8', env });
     const text = ctx(out);
     const parentLine = `Workspace parent docs (read-only): ${path.join(top, 'ws', 'api', '.alfred', 'docs')} - architecture`;
@@ -3134,7 +3139,7 @@ test('a three-level chain names parent then root', () => {
     assert.ok(text.includes(parentLine), out.stdout + out.stderr);
     assert.ok(text.includes(rootLine), out.stdout + out.stderr);
     assert.ok(text.indexOf(parentLine) < text.indexOf(rootLine), 'parent first, then root');
-    const layout = require(path.join(HOOKS, 'layout.mts')) as typeof import('../stack/hooks/layout.mts');
+    const layout = require('../stack/hooks/layout.mts') as typeof import('../stack/hooks/layout.mts');
     assert.deepStrictEqual(layout.ancestorPrefsDirs(leaf, { env }).map((e) => e.role), ['parent', 'root']);
   } finally { fs.rmSync(top, { recursive: true, force: true }); }
 });
@@ -3200,7 +3205,6 @@ const pathAfterHead = (text: string) => {
   return lines[1] === API_LINE && /^[A-Z][^/]*\.$/.test(first) && !first.includes('src/') && lines.slice(2).join('\n').includes('src/');
 };
 const mKey = (rel: string) => createHash('sha256').update(rel).digest('hex').slice(0, 12);
-const why = (out: HookRun) => blockReason(out) || '';
 function joined({ apiCovers = 'src/**', apiOff = '', rootDocs = true, rootWatch = null, prefs = false }: { apiCovers?: string | null, apiOff?: string, rootDocs?: boolean, rootWatch?: string | null, prefs?: boolean } = {}) {
   const r = repo({
     docsPath: '.alfred/docs',
@@ -3230,9 +3234,9 @@ test('member: the first change under the child\'s source root is denied with the
     const s = sid();
     const held = r.run(edit('api/src/a.ts', s));
     assert.ok(denied(held), held.stdout + held.stderr);
-    assert.ok(pathAfterHead(why(held)), why(held));
-    assert.match(why(held), /API-SECTION/);
-    assert.doesNotMatch(why(held), /ROOT-SECTION/);
+    assert.ok(pathAfterHead(blockReason(held)), blockReason(held));
+    assert.match(blockReason(held), /API-SECTION/);
+    assert.doesNotMatch(blockReason(held), /ROOT-SECTION/);
     assert.ok(!blocked(r.run(edit('api/src/a.ts', s))), 'the retry passes');
   } finally { r.rm(); }
 });
@@ -3249,7 +3253,7 @@ test('member: a joined member\'s standing auto-run does not skip the hold of a s
     r.write('api/.claude/settings.local.json', JSON.stringify({ env: { ALFRED_CODE_AUTO_RUN: '1' } }));
     const held = r.run(edit('api/src/a.ts', sid()));
     assert.ok(denied(held), `held, not skipped: ${held.stdout}${held.stderr}`);
-    assert.match(why(held), /API-SECTION/);
+    assert.match(blockReason(held), /API-SECTION/);
   } finally { r.rm(); }
 });
 
@@ -3258,8 +3262,8 @@ test('member: a change under the root\'s own source root still uses the root\'s 
   try {
     const held = r.run(edit('src/a.ts', sid()));
     assert.ok(denied(held));
-    assert.match(why(held), /ROOT-SECTION/);
-    assert.doesNotMatch(why(held), /Project api|API-SECTION/);
+    assert.match(blockReason(held), /ROOT-SECTION/);
+    assert.doesNotMatch(blockReason(held), /Project api|API-SECTION/);
   } finally { r.rm(); }
 });
 
@@ -3271,12 +3275,13 @@ test('member: the child\'s gate sits in the session\'s -m-<key> file, per actor'
     assert.ok(!blocked(r.run(edit('api/src/a.ts', s))));
     const seat = r.run(preBy(s, 'seat-1', 'api/src/a.ts'));
     assert.ok(denied(seat), 'a seat\'s first change under api is still held');
-    assert.match(why(seat), /API-SECTION/);
+    assert.match(blockReason(seat), /API-SECTION/);
     const m = JSON.parse(fs.readFileSync(mFile(s), 'utf8'));
     assert.deepStrictEqual(Object.keys(m.gate).sort(), ['main.session', 'seat-1']);
-    let own: { gate?: Record<string, { holds: number, consults: string[] }> } = {};
-    try { own = JSON.parse(fs.readFileSync(path.join(os.tmpdir(), `docs-session-${s}.json`), 'utf8')); } catch {}
-    assert.ok(!own.gate || !Object.values(own.gate).some((g) => g.holds || g.consults.length), 'the session\'s own gate is untouched');
+    let gates: unknown[] = [];
+    try { gates = Object.values(JSON.parse(fs.readFileSync(path.join(os.tmpdir(), `docs-session-${s}.json`), 'utf8')).gate ?? {}); } catch {}
+    const idle = (gate: unknown) => typeof gate === 'object' && gate !== null && 'consults' in gate && Array.isArray(gate.consults) && gate.consults.length === 0 && !('holds' in gate && gate.holds);
+    assert.ok(gates.every(idle), 'the session\'s own gate is untouched');
   } finally { r.rm(); }
 });
 
@@ -3300,8 +3305,8 @@ test('member: a child with no durable docs under a root source root is held by t
   try {
     const pkg = r.run(edit('src/pkg/a.ts', sid()));
     assert.ok(denied(pkg));
-    assert.match(why(pkg), /ROOT-SECTION/);
-    assert.doesNotMatch(why(pkg), /^Project /);
+    assert.match(blockReason(pkg), /ROOT-SECTION/);
+    assert.doesNotMatch(blockReason(pkg), /^Project /);
     assert.strictEqual(r.run(edit('tools/a.ts', sid())).stdout, '');
   } finally { r.rm(); }
 });
@@ -3323,8 +3328,8 @@ test('member: a file both projects cover is held by the child\'s gate', () => {
   const r = joined({ rootWatch: JSON.stringify({ sourceRoots: ['src', 'api/src'] }) });
   try {
     const held = r.run(edit('api/src/a.ts', sid()));
-    assert.ok(pathAfterHead(why(held)), why(held));
-    assert.match(why(held), /API-SECTION/);
+    assert.ok(pathAfterHead(blockReason(held)), blockReason(held));
+    assert.match(blockReason(held), /API-SECTION/);
   } finally { r.rm(); }
 });
 
@@ -3334,8 +3339,8 @@ test('member: a shell edit placed under the child by the command\'s own cd is th
     for (const command of ['cd api && sed -i s/a/b/ src/a.ts', 'sed -i s/a/b/ api/src/a.ts']) {
       const held = r.run(pre('Bash', { command }, sid()));
       assert.ok(denied(held), command);
-      assert.ok(pathAfterHead(why(held)), `${command}: ${why(held)}`);
-      assert.match(why(held), /API-SECTION/, command);
+      assert.ok(pathAfterHead(blockReason(held)), `${command}: ${blockReason(held)}`);
+      assert.match(blockReason(held), /API-SECTION/, command);
     }
   } finally { r.rm(); }
 });
@@ -3347,14 +3352,14 @@ test('member: a seat in a worktree of the root\'s repository editing the child\'
     const s = sid();
     const file = path.join(r.root, '.claude', 'worktrees', 'w1', 'api', 'src', 'a.ts');
     const held = r.run(preBy(s, 'seat-1', file));
-    assert.ok(pathAfterHead(why(held)), why(held));
-    assert.match(why(held), /API-SECTION/);
+    assert.ok(pathAfterHead(blockReason(held)), blockReason(held));
+    assert.match(blockReason(held), /API-SECTION/);
     assert.ok(!blocked(r.run(preBy(s, 'seat-1', file))));
     const rec = JSON.parse(fs.readFileSync(path.join(os.tmpdir(), `docs-session-${s}--seat-1.json`), 'utf8'));
     assert.deepStrictEqual(rec.wrote, ['api/src/a.ts']);
     const sh = r.run({ ...pre('Bash', { command: 'cd .claude/worktrees/w1/api && sed -i s/a/b/ src/b.ts' }, s), agent_id: 'seat-2', agent_type: 'dotnet-implementer' });
-    assert.ok(pathAfterHead(why(sh)), why(sh));
-    assert.match(why(sh), /API-SECTION/);
+    assert.ok(pathAfterHead(blockReason(sh)), blockReason(sh));
+    assert.match(blockReason(sh), /API-SECTION/);
   } finally { r.rm(); }
 });
 
@@ -3364,8 +3369,8 @@ test('member: a hold with no section naming the target is made twice, then the c
     const s = sid();
     for (let i = 0; i < 2; i++) {
       const held = r.run(edit('api/src/b.ts', s));
-      assert.ok(pathAfterHead(why(held)), why(held));
-      assert.match(why(held), /docs\.js files/);
+      assert.ok(pathAfterHead(blockReason(held)), blockReason(held));
+      assert.match(blockReason(held), /docs\.js files/);
     }
     assert.ok(!blocked(r.run(edit('api/src/b.ts', s))), 'the third passes');
     const t = sid();
@@ -3380,7 +3385,7 @@ test('member: the gate part named in the child\'s off-list does not hold', () =>
   try {
     const s = sid();
     assert.ok(!blocked(r.run(edit('api/src/a.ts', s))));
-    assert.match(why(r.run(edit('src/a.ts', s))), /ROOT-SECTION/, 'the root\'s gate still holds');
+    assert.match(blockReason(r.run(edit('src/a.ts', s))), /ROOT-SECTION/, 'the root\'s gate still holds');
   } finally { r.rm(); }
 });
 
@@ -3390,7 +3395,7 @@ test('member: a child whose off-list names the whole hook is not held', () => {
     const s = sid();
     assert.strictEqual(r.run(edit('api/src/a.ts', s)).stdout, '');
     assert.ok(!fs.existsSync(mFile(s)), 'no -m- file');
-    assert.match(why(r.run(edit('src/a.ts', s))), /ROOT-SECTION/);
+    assert.match(blockReason(r.run(edit('src/a.ts', s))), /ROOT-SECTION/);
   } finally { r.rm(); }
 });
 
@@ -3477,7 +3482,7 @@ test('member: a root shell call in a workspace replies as it does with the works
       const on = r.run(pre('Bash', { command }, sid()));
       const off = r.run(pre('Bash', { command }, sid()), { ALFRED_CODE_WORKSPACE: '0' });
       assert.strictEqual(denied(on), denied(off), command);
-      assert.strictEqual(why(on), why(off), command);
+      assert.strictEqual(blockReason(on), blockReason(off), command);
     }
   } finally { r.rm(); }
 });
@@ -3497,7 +3502,6 @@ test('member: a write under the child is banked start-relative when the start fo
 // ---- workspace stage 6, Task 4: the child's orientation, pushed once per actor and child -----------------------------------
 const ORIENT_LEAD = 'How this project is documented - ';
 const ORDER_LEAD = 'Tool order - ';
-const ctxOf = (o: HookRun) => { try { return JSON.parse(o.stdout).hookSpecificOutput.additionalContext || ''; } catch { return ''; } };
 const readAt = (file: string, s: string, extra: Payload = {}) => ({ ...pre('Read', { file_path: file }, s), ...extra });
 const seatAs = (id: string) => ({ agent_id: id, agent_type: 'dotnet-implementer' });
 const claims = (s: string) => fs.readdirSync(os.tmpdir()).filter((f) => f.startsWith(`docs-session-${s}-m-${mKey('api')}-e-`));
@@ -3521,11 +3525,11 @@ test('entry: the first call under the child that is not held is answered with th
   const r = joined();
   try {
     const s = sid();
-    const first = ctxOf(r.run(readAt('api/src/a.ts', s)));
+    const first = ctx(r.run(readAt('api/src/a.ts', s)));
     assert.ok(first.startsWith(`${API_LINE}\n${ORIENT_LEAD}`), first);
     assert.match(first, /where <path>` names the sections covering a file/);
     assert.strictEqual(r.run(readAt('api/src/b.ts', s)).stdout, '', 'once for the main session');
-    assert.ok(ctxOf(r.run(readAt('api/src/a.ts', s, seatAs('seat-1')))).includes(ORIENT_LEAD), 'a seat is its own actor');
+    assert.ok(ctx(r.run(readAt('api/src/a.ts', s, seatAs('seat-1')))).includes(ORIENT_LEAD), 'a seat is its own actor');
     assert.strictEqual(r.run(readAt('api/src/a.ts', s, seatAs('seat-1'))).stdout, '');
     assert.strictEqual(r.run(readAt('src/a.ts', s)).stdout, '', 'the start\'s own file sends nothing');
   } finally { r.rm(); }
@@ -3549,7 +3553,7 @@ test('entry: a child whose off-list names docs-session:block gets no orientation
       assert.deepStrictEqual(claims(s), [], `own ${own}: no claim file`);
       const held = r.run(edit('api/src/a.ts', s), extra);
       assert.ok(denied(held), `own ${own}: the gate still holds`);
-      assert.ok(!why(held).includes(ORIENT_LEAD), why(held));
+      assert.ok(!blockReason(held).includes(ORIENT_LEAD), blockReason(held));
     } finally { r.rm(); }
   }
 });
@@ -3558,7 +3562,7 @@ test('entry: a held first call carries the orientation in its denial', () => {
   const r = joined();
   try {
     const s = sid();
-    const held = why(r.run(edit('api/src/a.ts', s)));
+    const held = blockReason(r.run(edit('api/src/a.ts', s)));
     assert.ok(pathAfterHead(held), held);
     assert.strictEqual(countOf(held, API_LINE), 1);
     assert.ok(held.includes('API-SECTION') && held.includes(ORIENT_LEAD), held);
@@ -3580,9 +3584,9 @@ test('entry: a seat\'s claim does not silence the main session\'s', () => {
   const r = joined();
   try {
     const s = sid();
-    assert.ok(ctxOf(r.run(readAt('api/src/a.ts', s, seatAs('seat-1')))).includes(ORIENT_LEAD));
+    assert.ok(ctx(r.run(readAt('api/src/a.ts', s, seatAs('seat-1')))).includes(ORIENT_LEAD));
     assert.strictEqual(claims(s).length, 1);
-    assert.ok(ctxOf(r.run(readAt('api/src/a.ts', s))).includes(ORIENT_LEAD));
+    assert.ok(ctx(r.run(readAt('api/src/a.ts', s))).includes(ORIENT_LEAD));
     assert.strictEqual(claims(s).length, 2);
   } finally { r.rm(); }
 });
@@ -3596,7 +3600,7 @@ test('entry: a compact start deletes the actor\'s claim files and the orientatio
     assert.strictEqual(r.run(readAt('api/src/a.ts', s)).stdout, '');
     r.run({ hook_event_name: 'SessionStart', session_id: s, source: 'compact' });
     assert.strictEqual(claims(s).length, 1, 'the seat\'s claim stays');
-    assert.ok(ctxOf(r.run(readAt('api/src/a.ts', s))).includes(ORIENT_LEAD), 'sent again after a compaction');
+    assert.ok(ctx(r.run(readAt('api/src/a.ts', s))).includes(ORIENT_LEAD), 'sent again after a compaction');
   } finally { r.rm(); }
 });
 
@@ -3605,7 +3609,7 @@ test('entry: with a temp folder that takes no file the orientation is still sent
   const ro = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-ro-tmp-'));
   try {
     fs.chmodSync(ro, 0o555);
-    assert.ok(ctxOf(r.run(readAt('api/src/a.ts', sid()), { TMPDIR: ro })).includes(ORIENT_LEAD));
+    assert.ok(ctx(r.run(readAt('api/src/a.ts', sid()), { TMPDIR: ro })).includes(ORIENT_LEAD));
   } finally { fs.chmodSync(ro, 0o755); fs.rmSync(ro, { recursive: true, force: true }); r.rm(); }
 });
 
@@ -3614,7 +3618,7 @@ test('entry: one Read under the child gives one reply holding the second hook\'s
   try {
     r.write('api/.alfred/docs/preferences/TOOLS-PREFERENCES.md', '# Tools preferences\n\nUpdated: 2026-10-24\n\n## T1 - Code navigation\n<!-- id: t1 -->\n- Job: navigation\n- Order: LSP > Grep\n');
     const o = spawnSync(process.execPath, [path.join(HOOKS, 'file-guards.js')], { cwd: r.root, input: JSON.stringify({ cwd: r.root, ...readAt(path.join(r.root, 'api', 'src', 'a.ts'), sid()) }), encoding: 'utf8', env: envOf(r) });
-    const text = ctxOf(o);
+    const text = ctx(o);
     assert.ok(text.indexOf(ORIENT_LEAD) > 0 && text.indexOf(ORDER_LEAD) > text.indexOf(ORIENT_LEAD), `${o.stdout}${o.stderr}`);
     assert.strictEqual(countOf(text, API_LINE), 2);
   } finally { r.rm(); }
@@ -3634,11 +3638,11 @@ const orientTree = (n: number, provisional = true) => {
 test('entry: the second hook\'s push at 4,999 / 5,000 / 5,001', () => {
   const probe = orientTree(1000);
   let base;
-  try { base = ctxOf(probe.run(readAt('api/src/a.ts', sid()))).length; } finally { probe.rm(); }
+  try { base = ctx(probe.run(readAt('api/src/a.ts', sid()))).length; } finally { probe.rm(); }
   for (const total of [4999, 5000, 5001]) {
     const r = orientTree(1000 + total - base);
     try {
-      const text = ctxOf(r.run(readAt('api/src/a.ts', sid())));
+      const text = ctx(r.run(readAt('api/src/a.ts', sid())));
       assert.ok(text.startsWith(`${API_LINE}\n${ORIENT_LEAD}`), text.slice(0, 200));
       if (total <= 5000) { assert.strictEqual(text.length, total); assert.doesNotMatch(text, /continues past its/); continue; }
       assert.ok(text.length <= 5000, `${text.length}`);
@@ -3655,17 +3659,17 @@ test('entry: the second hook\'s hold + push in a denial at 6,999 / 7,000 / 7,001
   let hold;
   let push;
   try {
-    hold = why(probe.run(edit('api/src/a.ts', sid()), { ALFRED_CODE_HOOKS_OFF: 'docs-session:block' })).length;
-    push = ctxOf(probe.run(readAt('api/src/a.ts', sid()))).length - API_LINE.length - 1;
+    hold = blockReason(probe.run(edit('api/src/a.ts', sid()), { ALFRED_CODE_HOOKS_OFF: 'docs-session:block' })).length;
+    push = ctx(probe.run(readAt('api/src/a.ts', sid()))).length - API_LINE.length - 1;
   } finally { probe.rm(); }
   for (const total of [6999, 7000, 7001]) {
     const r = tree(1000 + total - hold - 2 - push);
     try {
       const s = sid();
-      const held = why(r.run(edit('api/src/a.ts', s)));
+      const held = blockReason(r.run(edit('api/src/a.ts', s)));
       if (total <= 7000) { assert.strictEqual(held.length, total, `${total}`); assert.ok(held.includes(ORIENT_LEAD)); continue; }
       assert.ok(!held.includes(ORIENT_LEAD) && held.includes('API-SECTION'), 'the denial is the hold alone');
-      assert.ok(ctxOf(r.run(readAt('api/src/a.ts', s))).includes(ORIENT_LEAD), 'the next call that is not held carries it');
+      assert.ok(ctx(r.run(readAt('api/src/a.ts', s))).includes(ORIENT_LEAD), 'the next call that is not held carries it');
       assert.strictEqual(r.run(readAt('api/src/a.ts', s)).stdout, '');
     } finally { r.rm(); }
   }
@@ -3679,8 +3683,8 @@ test('entry: the joined reply at 9,499 / 9,500 / 9,501 holds the note and both p
   let docsLen: number;
   let prefsLen: number;
   try {
-    docsLen = ctxOf(probe.run(readAt('api/src/a.ts', sid()))).length;
-    prefsLen = ctxOf(prefsRun(probe, readAt('api/src/a.ts', sid()))).length;
+    docsLen = ctx(probe.run(readAt('api/src/a.ts', sid()))).length;
+    prefsLen = ctx(prefsRun(probe, readAt('api/src/a.ts', sid()))).length;
   } finally { probe.rm(); }
   const r = tree(1000 + 5000 - docsLen, 1000 + 3600 - prefsLen);
   // the hooks folder copied beside the one skill folder the first hook reads the tool order through (../skills/...)
@@ -3690,13 +3694,13 @@ test('entry: the joined reply at 9,499 / 9,500 / 9,501 holds the note and both p
   const prefsSkill = path.join('skills', 'capture-preferences');
   fs.cpSync(path.join(HOOKS, '..', prefsSkill), path.join(top, prefsSkill), { recursive: true });
   try {
-    assert.strictEqual(ctxOf(r.run(readAt('api/src/a.ts', sid()))).length, 5000, 'the second hook\'s push at its room');
-    assert.strictEqual(ctxOf(prefsRun(r, readAt('api/src/a.ts', sid()))).length, 3600, 'the first hook\'s push at its room');
+    assert.strictEqual(ctx(r.run(readAt('api/src/a.ts', sid()))).length, 5000, 'the second hook\'s push at its room');
+    assert.strictEqual(ctx(prefsRun(r, readAt('api/src/a.ts', sid()))).length, 3600, 'the first hook\'s push at its room');
     for (const n of [897, 898, 899]) {
       const stub = `process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: 'n'.repeat(${n}) } }));\n`;
       fs.writeFileSync(path.join(hooks, 'guard-read-whole-file-command.mts'), stub);
       const o = spawnSync(process.execPath, [path.join(hooks, 'file-guards.js')], { cwd: r.root, input: JSON.stringify({ cwd: r.root, ...readAt(path.join(r.root, 'api', 'src', 'a.ts'), sid()) }), encoding: 'utf8', env: envOf(r) });
-      const text = ctxOf(o);
+      const text = ctx(o);
       assert.strictEqual(text.length, n + 1 + 5000 + 1 + 3600, `${n}: ${text.split(`\n${API_LINE}\n`).map((t: string) => t.length)} ${o.stderr}`);
       assert.ok(text.startsWith('n'.repeat(n)) && text.includes(ORIENT_LEAD) && text.includes(ORDER_LEAD) && text.includes('The user\'s personal preferences - '), `${n}`);
     }
@@ -3704,7 +3708,6 @@ test('entry: the joined reply at 9,499 / 9,500 / 9,501 holds the note and both p
 });
 
 // ---- PF1 plan 2: a plan folder's JSON files are the scripts' alone, and an approved plan is not edited ----
-const reasonOf = (r: HookRun) => blockReason(r);
 
 test('PF1: status.json and scoring.json are written by their scripts only', () => {
   const r = repo({ files: { 'src/a.ts': 'x\n' } });
@@ -3715,9 +3718,9 @@ test('PF1: status.json and scoring.json are written by their scripts only', () =
     const at = (name: string) => path.join(plan.dir, name);
     const edit = r.hook(pre('Edit', { file_path: at('status.json'), old_string: '"todo"', new_string: '"done"' }, s));
     assert.ok(denied(edit), 'an Edit of status.json');
-    assert.match(reasonOf(edit), /status\.json is written by plan-status\.js only, never by hand.*node \.claude\/hooks\/plan-status\.js <verb> --plan \.alfred\/docs\/work\/plans\/csv\//s);
+    assert.match(blockReason(edit), /status\.json is written by plan-status\.js only, never by hand.*node \.claude\/hooks\/plan-status\.js <verb> --plan \.alfred\/docs\/work\/plans\/csv\//s);
     const write = r.hook(pre('Write', { file_path: at('scoring.json'), content: '{}' }, s));
-    assert.match(reasonOf(write), /scoring\.json is written by scorecard\.js only/);
+    assert.match(blockReason(write), /scoring\.json is written by scorecard\.js only/);
     for (const command of [`echo x >> ${PLAN_ROOT}/csv/status.json`, `rm ${PLAN_ROOT}/csv/status.json`, `cp a.json ${PLAN_ROOT}/csv/scoring.json`, `echo x >> "${at('status.json')}"`])   // the last: a native absolute path - C:\...\status.json on Windows (R38)
       assert.ok(denied(r.hook(pre('Bash', { command }, s))), command);
     assert.ok(denied(r.hook({ ...pre('Edit', { file_path: at('status.json'), old_string: 'a', new_string: 'b' }, s), agent_id: 'seat-1' })), 'a seat too');
@@ -3758,7 +3761,7 @@ test('PF1: the approved plan is not edited; before approval and while reopened i
     plan.run(['approve', '--plan', 'csv', '--mode', 'session']);
     const no = edit();
     assert.ok(denied(no), 'approved');
-    assert.match(reasonOf(no), /csv\.md was approved \(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z\) - the approved plan is not edited.*decide.*deviate.*add-task.*redesign/s);
+    assert.match(blockReason(no), /csv\.md was approved \(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z\) - the approved plan is not edited.*decide.*deviate.*add-task.*redesign/s);
     assert.ok(denied(r.hook(pre('Write', { file_path: plan.md, content: '# x\n' }, s))), 'a Write');
     assert.ok(denied(r.hook(pre('Bash', { command: `echo x >> ${PLAN_ROOT}/csv/csv.md` }, s))), 'a shell append');
     assert.ok(denied(r.hook(pre('Bash', { command: `rm ${PLAN_ROOT}/csv/csv.md` }, s))), 'the Markdown removed alone (review 2026-11-27)');
@@ -3781,8 +3784,8 @@ test('PF1: a completed plan\'s denial says new scope is a new plan folder, namin
     assert.ok(plan.status().completedAt, 'the plan is completed');
     const no = r.hook(pre('Edit', { file_path: plan.md, old_string: 'slice 1', new_string: 'slice one' }, s));
     assert.ok(denied(no), 'a completed plan is not edited');
-    assert.match(reasonOf(no), /csv\.md was completed \(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z\) - a completed plan is a record, never edited\. New scope starts a new plan folder\./);
-    assert.doesNotMatch(reasonOf(no), /decide|deviate|add-task|redesign/, 'the engine refuses each of these on a completed plan');
+    assert.match(blockReason(no), /csv\.md was completed \(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}Z\) - a completed plan is a record, never edited\. New scope starts a new plan folder\./);
+    assert.doesNotMatch(blockReason(no), /decide|deviate|add-task|redesign/, 'the engine refuses each of these on a completed plan');
   } finally { r.rm(); }
 });
 
@@ -3892,11 +3895,11 @@ test('B2-S1: a plan folder\'s status.json and an approved plan are refused on th
     const plan = planFolder(r.root, 'csv', {});
     const s = sid();
     const write = r.hook(pre('mcp__filesystem__write_file', { path: path.join(plan.dir, 'status.json'), content: '{}' }, s));
-    assert.match(reasonOf(write), /status\.json is written by plan-status\.js only/);
+    assert.match(blockReason(write), /status\.json is written by plan-status\.js only/);
     assert.ok(denied(r.hook(pre('mcp__filesystem__move_file', { source: path.join(r.root, 'src/a.ts'), destination: path.join(plan.dir, 'status.json') }, s))), 'a move onto it');
     plan.run(['approve', '--plan', 'csv', '--mode', 'session']);
     const edit = r.hook(pre('mcp__filesystem__edit_file', { path: plan.md, edits: [{ oldText: 'slice 1', newText: 'slice one' }] }, s));
-    assert.match(reasonOf(edit), /csv\.md was approved .* the approved plan is not edited/s);
+    assert.match(blockReason(edit), /csv\.md was approved .* the approved plan is not edited/s);
     const tools = r.read(`.alfred/statistics/hook-blocks/${s}.jsonl`).trim().split('\n').map((l) => JSON.parse(l).tool);
     assert.deepStrictEqual(tools, ['mcp__filesystem__write_file', 'mcp__filesystem__move_file', 'mcp__filesystem__edit_file'], 'each row names the tool the model called');
   } finally { r.rm(); }
@@ -3916,9 +3919,9 @@ test('B2-S1: asFileTool reads the three write tools as the tool each stands for,
 });
 
 test('B2-S1: the manifest wires docs-session on the three filesystem-server write tools beside the two navigation edits', () => {
-  const rows = JSON.parse(fs.readFileSync(new URL('../meta/stack-manifest.json', import.meta.url), 'utf8')).hooks.filter((row: ManifestHook) => row.file === 'docs-session.js' && row.matcher.startsWith('^mcp__'));
+  const rows = stackManifest.hooks.filter((row) => row.file === 'docs-session.js' && row.matcher.startsWith('^mcp__'));
   assert.strictEqual(rows.length, 1);
-  const re = new RegExp(rows[0].matcher);
+  const re = new RegExp(must(rows[0]).matcher);
   for (const tool of ['rename_symbol', 'safe_delete_symbol', 'write_file', 'edit_file', 'move_file']) assert.ok(re.test(`mcp__filesystem__${tool}`), tool);
   for (const tool of ['read_text_file', 'create_directory', 'replace_symbol_body', 'write_file_x']) assert.ok(!re.test(`mcp__filesystem__${tool}`), tool);
 });
