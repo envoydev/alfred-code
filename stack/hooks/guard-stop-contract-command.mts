@@ -1,5 +1,5 @@
-// Three wirings (Stop, SubagentStop, PreToolUse AskUserQuestion - the shell-result one went in the deep hooks
-// review 2026-10-16), one contract: the blocking-ask mandate (alfred-interaction.md) and the
+// Four wirings (Stop, SubagentStop, PreToolUse AskUserQuestion, PreToolUse SubagentHandback - the shell-result one went
+// in the deep hooks review 2026-10-16). The first three hold one contract: the blocking-ask mandate (alfred-interaction.md) and the
 // fresh-session construction check (the flow skills' stop contracts) both failed as prose in
 // every audited strengthening - measured across 123 sessions: ~25 sessions ended turns on
 // 'say the word' / 'want me to X?' prose (stalls of 13min-37h, one plaintext-credential
@@ -30,9 +30,15 @@
 //   is FIXED IN PLACE through updatedInput; a reason it cannot fix denies once per ask text, carrying the
 //   corrected strings (I3, 2.1.4 audit; the 2026-10-17 usage audit). The fresh-session DENIAL this matcher used
 //   to carry is gone for good: it fired mid-response and cost the user a red block every turn.
+// PreToolUse (SubagentHandback) wiring: the output-scoring seal - the grader's report is written, sealed, into the score
+//   file it names (sealScorecard). It never decides.
 // exit 2 = block (stderr fed back); exit 0 = allow. Fail-open on anything unparseable.
+import { spawnSync } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs, { existsSync, realpathSync, type Dirent } from 'node:fs';
 import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 const ENTRY_FILE = fileURLToPath(new URL('./guard-stop-contract.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -135,6 +141,15 @@ type FlowFacts = { flow: boolean, completed: number | null, typedAfter: boolean,
   planWriteAt: number, agentAt: number, completeCall: string, closedPlans: string[], planTouched: string, endTrack: Record<string, unknown>,
   flowEndedAt: number, flowEndPrev: number };
 type CycleSize = { size: string, from: string };
+// The last `tailBytes` of a file as text, and the offset the text starts at; the descriptor is closed on every path.
+function readTail(file: string, tailBytes: number): { text: string, start: number } {
+  const size = fs.statSync(file).size;
+  const start = Math.max(0, size - tailBytes);
+  const buf = Buffer.alloc(size - start);
+  const fd = fs.openSync(file, 'r');
+  try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
+  return { text: buf.toString('utf8'), start };
+}
 function main(): void {
 
 // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
@@ -157,7 +172,7 @@ let stopHeld: (input: Payload | null | undefined) => boolean = (input) => !!(inp
 let markHeld: (input: Payload) => void = () => {};
 // Where the auto-continue count lives (audit 2026-10-14 HK05): beside this hook's chain marker, never in it - the marker
 // is cleared at every new cycle and every workSince reopen, which is exactly what an auto-mode run does between holds.
-let autoCountFile: (input: Payload) => string = (input) => (require('path') as typeof import('path')).join(envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir(),
+let autoCountFile: (input: Payload) => string = (input) => path.join(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(),
   `alfred-stop-held-guard-stop-contract-Stop-${String(input.session_id || 'nosession').replace(/[^\w.-]/g, '_').slice(-80)}-main.auto`);
 let houseDash = /[\u2014\u2013\u2015]/; // hook-prelude.mts HOUSE_DASH, the one dash class
 let withoutShortLived: (text: string) => string = (text) => text; // hook-prelude.mts withoutShortLived - a short-lived link's own token blanked
@@ -166,6 +181,7 @@ let unreadable: (text: unknown) => boolean = (text) => { const l = String(text |
 // hook-prelude.mts harnessPrompt - a row the harness wrote (a task notice, a command's output, a seat's hand-back)
 let harnessPrompt = (text: unknown): boolean => /^\s*(?:<(?:task-notification|local-command-stdout|local-command-caveat|agent-message)\b|Another Claude session sent a message:|Here is a note offered by a side agent\b)/.test(String(text || ''));
 if (IS_MAIN) {
+  let standsDown = false;
   try {
     const prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
     envOf = prelude.envOf;
@@ -185,8 +201,10 @@ if (IS_MAIN) {
       markHeld = (input) => prelude.markStopHeld('guard-stop-contract', input);
     }
     if (prelude.stopMarkerFile) autoCountFile = (input) => `${prelude.stopMarkerFile('guard-stop-contract', input)}.auto`;
-    if (prelude.standDown('guard-stop-contract')) process.exit(0);
+    standsDown = prelude.standDown('guard-stop-contract');
   } catch { /* an install without the prelude runs the hook unchanged */ }
+  // outside the try: a runner whose exit throws (shell-guards-command.mts runGuard) must not have the catch swallow it
+  if (standsDown) process.exit(0);
 }
 // The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
@@ -268,13 +286,16 @@ function runStartMs() {
     return Number.isFinite(at) ? at : fs.statSync(marker).mtimeMs;
   } catch { return 0; }
 }
-// C16: this session's auto-answer rows of the hook-blocks ledger written at or after `sinceMs`. An absent ledger holds none.
-function autoAnswerRowsSince(sinceMs: number) {
-  const path = require('path') as typeof import('path');
+// This session's file in the hook-blocks ledger, where the block telemetry above writes its rows.
+function hookBlocksFile() {
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   const dir = (() => { try { return (require('./layout.mts') as typeof import('./layout.mts')).statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
+  return path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`);
+}
+// C16: this session's auto-answer rows of the hook-blocks ledger written at or after `sinceMs`. An absent ledger holds none.
+function autoAnswerRowsSince(sinceMs: number) {
   let text = '';
-  try { text = fs.readFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), 'utf8'); } catch (err) { if (codeOf(err) === 'ENOENT') return []; throw err; }
+  try { text = fs.readFileSync(hookBlocksFile(), 'utf8'); } catch (err) { if (codeOf(err) === 'ENOENT') return []; throw err; }
   return text.split('\n').flatMap((line) => {
     if (!line.includes('auto-answer')) return [];
     try { const r = JSON.parse(line); return r && r.kind === 'auto-answer' && !(Date.parse(r.ts) < sinceMs) ? [r] : []; } catch { return []; }
@@ -286,10 +307,7 @@ function autoAnswerRowsSince(sinceMs: number) {
 function hookAskedCall(id: unknown) {
   if (!id || typeof id !== 'string') return false;
   try {
-    const path = require('path') as typeof import('path');
-    const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
-    const dir = (() => { try { return (require('./layout.mts') as typeof import('./layout.mts')).statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
-    const text = fs.readFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), 'utf8');
+    const text = fs.readFileSync(hookBlocksFile(), 'utf8');
     return text.split('\n').some((line) => {
       if (!line.includes(id)) return false;
       try { const r = JSON.parse(line); return r.tool_use_id === id && (r.decision === 'ask' || r.mode === 'ask'); } catch { return false; }
@@ -349,11 +367,9 @@ const buildTestKind = (command: unknown) => buildTestRun(command)?.kind || null;
 // probe and never as a block. Best-effort - a lost row is a lost measurement, never a changed turn.
 function ledgerRow(row: Record<string, unknown>) {
   try {
-    const path = require('path') as typeof import('path');
-    const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
-    const dir = (() => { try { return (require('./layout.mts') as typeof import('./layout.mts')).statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
-    fs.mkdirSync(dir, { recursive: true });
-    fs.appendFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
+    const file = hookBlocksFile();
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.appendFileSync(file, JSON.stringify({
       ts: new Date().toISOString(), hook: path.basename(ENTRY_FILE), event: payload.hook_event_name || '', tool: payload.tool_name || '', ...row,
     }) + '\n');
   } catch { /* never throws */ }
@@ -388,7 +404,7 @@ const SKIP_MARKER_RE = /\b(?:it|test|describe|context)\.skip\s*\(|\bx(?:it|test|
 // guard-fresh-session-start.js. An update from an older install can run this hook before that file
 // lands: the stand-in keeps every fresh-session offer OFF and the rest of this hook running.
 let fresh: Fresh;
-try { fresh = require((require('path') as typeof import('path')).join(import.meta.dirname, 'fresh-session.mts')) as Fresh; } catch {
+try { fresh = require(path.join(import.meta.dirname, 'fresh-session.mts')) as Fresh; } catch {
   // the stand-in names only what the code below reads of the engine, so it is cast to the engine's type
   fresh = {
     use() {}, freshAt: (k: unknown, d: unknown) => d, FRESH_AT_200K: 0, FRESH_AT_300K: 0, FRESH_AT_1M: 0, FRESH_OFF: true, COMPACT_INSTEAD: false,
@@ -703,7 +719,7 @@ const NEVER_ENDS_EXTRA_RE = /\s-w\b|--watch\w*|\bdocker\s+run\b[^;&|\n]*\s(?:-p|
 // listed); the regex is the reading when the classifier is missing.
 const FINITE_WATCH_RE = /\bgh\s+(?:run\s+watch|pr\s+checks\b[^;&|\n]*--watch)\b/;
 let forgeLib: typeof import('./forge.mts') | null = null;
-try { forgeLib = require((require('path') as typeof import('path')).join(import.meta.dirname, 'forge.mts')) as typeof import('./forge.mts'); } catch { /* no classifier: the gh regexes read */ }
+try { forgeLib = require(path.join(import.meta.dirname, 'forge.mts')) as typeof import('./forge.mts'); } catch { /* no classifier: the gh regexes read */ }
 const forgeActs = (c: unknown) => { try { return forgeLib ? forgeLib.classifyCommand(String(c || ''), process.cwd()) : null; } catch { return null; } };
 const finiteWatch = (c: string) => { const acts = forgeActs(c); return acts ? acts.some((r) => r.concept === forgeLib?.CONCEPTS.WATCH) : FINITE_WATCH_RE.test(c); };
 // A shell variable named like a server word is no server (usage audit 2026-11-03 U07: `start=$(date +%s); npm test; echo
@@ -799,14 +815,9 @@ function readLaunches(): LaunchScan | null {
   let text;
   let truncated;
   try {
-    const size = fs.statSync(p).size;
-    const start = Math.max(0, size - 8 * 1024 * 1024);
-    const fd = fs.openSync(p, 'r');
-    const buf = Buffer.alloc(size - start);
-    fs.readSync(fd, buf, 0, buf.length, start);
-    fs.closeSync(fd);
-    text = buf.toString('utf8');
-    truncated = start > 0;
+    const tail = readTail(p, 8 * 1024 * 1024);
+    text = tail.text;
+    truncated = tail.start > 0;
   } catch { return null; }
   const launched = new Map<string, { name: string, input: ToolInput, at: number }>(); // tool_use id -> { name, input }
   const live: Launch[] = [];            // { ids: Set, monitor }
@@ -1078,12 +1089,7 @@ function turnPrompt() {
   try {
     const p = payload.transcript_path;
     if (!p) return '';
-    const size = fs.statSync(p).size;
-    const start = Math.max(0, size - 1024 * 1024);
-    const fd = fs.openSync(p, 'r');
-    const buf = Buffer.alloc(size - start);
-    try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
-    const lines = buf.toString('utf8').split('\n');
+    const lines = readTail(p, 1024 * 1024).text.split('\n');
     for (let i = lines.length - 1; i >= 0; i--) {
       const rowLine = lines[i] ?? '';
       if (!rowLine.includes('"user"')) continue;
@@ -1335,13 +1341,8 @@ function lastAssistantMessage(tail = 512 * 1024): AssistantRow | null {
   try {
     const p = payload.transcript_path;
     if (!p) return null;
-    const size = fs.statSync(p).size;
-    const start = Math.max(0, size - tail);
-    const fd = fs.openSync(p, 'r');
-    const buf = Buffer.alloc(size - start);
-    fs.readSync(fd, buf, 0, buf.length, start);
-    fs.closeSync(fd);
-    const lines = buf.toString('utf8').split('\n');
+    const { text, start } = readTail(p, tail);
+    const lines = text.split('\n');
     let last = null;
     // The context figure comes from the last REAL model call: a `<synthetic>` row (an interrupt, an
     // API error) carries zero usage and would read a hot session as empty.
@@ -1474,8 +1475,6 @@ const SCORING_TRIGGERS = {
   T4: 'the request stacked /mode-output-scoring',
 };
 function scoringOwed(state: ScoringState, pre: Prelude, root: string) {
-  const path = require('path') as typeof import('path');
-  const crypto = require('crypto') as typeof import('crypto');
   const layout = require('./layout.mts') as typeof import('./layout.mts');
   const fwd = (p: unknown) => String(p || '').replace(/\\/g, '/');
   const own = `/state/sessions/scoring/${pre.safeSession(payload.session_id)}/`;
@@ -1966,8 +1965,8 @@ const SCAN_COLD_BYTES = 64 * 1024 * 1024;
 let SCAN: ScanInto | null = null;
 function scanStateFile(p: string) {
   const sid = String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_').slice(-80);
-  const tag = (require('crypto') as typeof import('crypto')).createHash('sha1').update(p).digest('hex').slice(0, 8);
-  return (require('path') as typeof import('path')).join(envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir(), `guard-stop-scan-${sid}-${tag}.json`);
+  const tag = crypto.createHash('sha1').update(p).digest('hex').slice(0, 8);
+  return path.join(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-stop-scan-${sid}-${tag}.json`);
 }
 // Claude Code's own request records (`api-request`, `-shape` and `-blob` rows, which it skips when it rebuilds the
 // conversation) re-state earlier rows: a shape, a block or an answer in one is no new event. A blob written after an
@@ -1988,7 +1987,7 @@ function scanRow(line: string, n: number, into: ScanInto) {
   into.any = n;
   // USER-role rows: both the tool_results the model's own reads returned, and the user's own typed or pasted text. The
   // assistant's own text is judged separately, by ROTATE_RE.
-  if (seen.includes('"tool_result"') || /"type"\s*:\s*"user"/.test(seen)) into.user = { at: n, key: (require('crypto') as typeof import('crypto')).createHash('sha1').update(line).digest('hex').slice(0, 16), id: (/"tool_use_id"\s*:\s*"([\w-]{1,128})"/.exec(line) || [])[1] || null };
+  if (seen.includes('"tool_result"') || /"type"\s*:\s*"user"/.test(seen)) into.user = { at: n, key: crypto.createHash('sha1').update(line).digest('hex').slice(0, 16), id: (/"tool_use_id"\s*:\s*"([\w-]{1,128})"/.exec(line) || [])[1] || null };
 }
 function credentialScan() {
   if (SCAN) return SCAN;
@@ -2036,10 +2035,7 @@ function askedExposure(row: Exposure | null | undefined) {
   if (!row || !row.id) return false;
   const askedId = row.id;
   try {
-    const path = require('path') as typeof import('path');
-    const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
-    const dir = (() => { try { return (require('./layout.mts') as typeof import('./layout.mts')).statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
-    const rows = fs.readFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), 'utf8').split('\n');
+    const rows = fs.readFileSync(hookBlocksFile(), 'utf8').split('\n');
     return rows.some((line) => {
       if (!line.includes(askedId)) return false;
       try { const r = JSON.parse(line); return r.hook === 'guard-secret-value.js' && r.tool === 'Read' && (r.decision === 'ask' || r.mode === 'ask') && r.tool_use_id === askedId; } catch { return false; }
@@ -2224,7 +2220,7 @@ function blockDetail(branch: string, matched: unknown) {
 }
 function breadcrumb(why: string) {
   try {
-    const dir = envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir();
+    const dir = envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir();
     fs.appendFileSync(`${dir}/guard-stop-contract.log`, `${new Date().toISOString()} ${why}\n`);
   } catch { /* never let logging break the gate */ }
 }
@@ -2275,7 +2271,6 @@ function subagentOwnTools(file: string | undefined) {
 // the hand-back then SubagentStop, never rewrites the first). Never decides; one probe row either way.
 function sealScorecard(message: unknown) {
   if (!/(?:^|:)output-scoring$/.test(String(payload.agent_type || '')) || partOff('guard-stop-contract', 'scoring')) return;
-  const path = require('path') as typeof import('path');
   let file: string | null = null;
   let written = false;
   try {
@@ -2288,7 +2283,7 @@ function sealScorecard(message: unknown) {
       const folder = fs.realpathSync.native(path.join((require('./layout.mts') as typeof import('./layout.mts')).statePath(root, 'sessions', 'scoring'), pre.safeSession(payload.session_id)));
       const parent = fs.realpathSync.native(path.dirname(file));
       if ((parent + path.sep).startsWith(folder + path.sep) && file.endsWith('.score.md')) {
-        const hash = (require('crypto') as typeof import('crypto')).createHash('sha256').update(text, 'utf8').digest('hex');
+        const hash = crypto.createHash('sha256').update(text, 'utf8').digest('hex');
         fs.writeFileSync(path.join(parent, path.basename(file)), `seal: sha256 ${hash}\n${text}`, { flag: 'wx' });
         written = true;
       }
@@ -2313,7 +2308,7 @@ if (payload.hook_event_name === 'SubagentStop') {
   const reportsBack = tools.some((b) => (b.input && b.input.run_in_background === true) || /^(Agent|Task|Monitor)$/.test(b.name));
   if (reportsBack) process.exit(0);
   const key = String(payload.agent_id || payload.agent_transcript_path).replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-  const held = `${envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir()}/guard-stop-subagent-${key}.held`;
+  const held = `${envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-subagent-${key}.held`;
   if (fs.existsSync(held)) process.exit(0); // held once already - never a loop
   try { fs.writeFileSync(held, new Date().toISOString()); } catch { /* the hold still fires; only the once-marker is lost */ }
   blockDetail('subagent-wait', claim ? claim[0] : 'ScheduleWakeup');
@@ -2417,7 +2412,7 @@ const NOT_A_RUN_RE = new RegExp('^(?:' + [
 const NOT_A_RUN_CMD_RE = /^(?:(?:npm|pnpm|yarn|bun)\s+(?:install|i|ci|add|remove|rm|uninstall|un|view|info|ls|list|outdated|why|config|init|link|login|whoami|pack|publish|version)|pip3?\s+(?:install|uninstall|list|show|freeze|download)|(?:python3?|py)\s+-m\s+pip|dotnet\s+(?:restore|add|new|tool|nuget|remove|list|sln)|(?:uv|poetry|pdm)\s+(?:add|remove|sync|lock|install|pip|show)|cargo\s+(?:add|remove|install|update|fetch)|go\s+(?:get|mod)|brew|apt(?:-get)?)(?=\s|$)/i;
 const RUN_WRAPPER_RE = /^(?:[A-Za-z_]\w*=\S*|time|timeout\s+\S+|command|exec|nice|sudo|env(?:\s+-u\s+\S+|\s+-\w+)*|npx(?:\s+-[-\w]+)*|bunx|(?:pnpm|yarn)\s+(?:exec|dlx)|(?:uv|poetry|pipenv|hatch|pdm|rye)\s+run|bundle\s+exec|xvfb-run|then|do|else|if|while|until|!)\s+/;
 let shellWrites: ShellWrites | null = null;
-try { shellWrites = require((require('path') as typeof import('path')).join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts'); } catch { /* a copy that runs before it lands counts no shell edit */ }
+try { shellWrites = require(path.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts'); } catch { /* a copy that runs before it lands counts no shell edit */ }
 // A shell call, as ordered steps: { index, run } for a segment that ran something, { index, file,
 // make, del, mkdir } for a written path, resolved from `root` through the call's own `cd`s - `make` a
 // whole-file write, `del` a removal (`rm`, a move's source), `mkdir` a directory made (no edit, only
@@ -2453,8 +2448,8 @@ function shellSteps(command: unknown, root: string): ShellStep[] {
       const raw = scan.expandVars(t.raw);
       if (shellWrites.isVar(raw) || raw.startsWith('~')) continue;
       const base = shellWrites.anchorAt(scan.cds, t.index, root);
-      if (base === null && !(require('path') as typeof import('path')).isAbsolute(raw)) continue; // relative to a cd it cannot follow
-      out.push({ index: t.index, file: (require('path') as typeof import('path')).resolve(base || root, raw), make: MAKES_WHAT_RE.test(t.what),
+      if (base === null && !path.isAbsolute(raw)) continue; // relative to a cd it cannot follow
+      out.push({ index: t.index, file: path.resolve(base || root, raw), make: MAKES_WHAT_RE.test(t.what),
         del: t.verb === 'rm' || /^a move OUT/.test(t.what), mkdir });
     }
   }
@@ -2475,7 +2470,7 @@ function ignoredEdits(root: string, edits: Edit[]): Set<Edit> {
   }
   let out = '';
   try {
-    const r = (require('child_process') as typeof import('child_process')).spawnSync(...(require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).gitSafe(['check-ignore', '-z', '--stdin'], {
+    const r = spawnSync(...(require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).gitSafe(['check-ignore', '-z', '--stdin'], {
       cwd: root, input: [...byQuery.keys()].join('\0') + '\0', encoding: 'utf8', timeout: 3000, windowsHide: true,
     }));
     if (!r.error && r.status === 0) out = String(r.stdout || '');
@@ -2489,16 +2484,10 @@ function ignoredEdits(root: string, edits: Edit[]): Set<Edit> {
 function turnWork() {
   const p = payload.transcript_path;
   if (!p) return null;
-  const path = require('path') as typeof import('path');
   const readRows = (tail: number) => {
-    const size = fs.statSync(p).size;
-    const start = Math.max(0, size - tail);
-    const fd = fs.openSync(p, 'r');
-    const buf = Buffer.alloc(size - start);
-    fs.readSync(fd, buf, 0, buf.length, start);
-    fs.closeSync(fd);
+    const { text, start } = readTail(p, tail);
     const rows: MessageRow[] = [];
-    for (const line of buf.toString('utf8').split('\n')) {
+    for (const line of text.split('\n')) {
       if (!line.trim()) continue;
       try { const o = JSON.parse(line); if (o && o.message) rows.push(o); } catch { /* the window's partial first line */ }
     }
@@ -2617,12 +2606,7 @@ function turnWork() {
 function execLineMissed() {
   const p = payload.transcript_path;
   if (!p) return null;
-  const size = fs.statSync(p).size;
-  const start = Math.max(0, size - 2 * 1024 * 1024);
-  const fd = fs.openSync(p, 'r');
-  const buf = Buffer.alloc(size - start);
-  try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
-  const raw = buf.toString('utf8');
+  const raw = readTail(p, 2 * 1024 * 1024).text;
   if (!raw.includes('habits-execution-strategy')) return null;
   const rows: MessageRow[] = [];
   for (const line of raw.split('\n')) {
@@ -2675,11 +2659,9 @@ function strategySkippedOverFiles(f: StrategyFacts | null | undefined) {
 // A file the no-strategy probe counts: inside the project, outside the temp tree (the session scratchpad included), and
 // not prose or the stack's own state - a plan, a doc, `.claude/` or `.alfred/` (the post-close probe's own exclusions).
 function probeSourceFile(file: unknown) {
-  const p = require('path') as typeof import('path');
-  const os = require('os') as typeof import('os');
-  const abs = p.resolve(String(file || ''));
+  const abs = path.resolve(String(file || ''));
   if (PROSE_FILE_RE.test(abs) || /(?:^|[\\/])(?:\.claude|\.alfred|docs|plans)[\\/]/.test(abs)) return false;
-  const under = (dir: string | undefined) => { if (!dir) return false; const d = p.resolve(dir); return abs === d || abs.startsWith(d.endsWith(p.sep) ? d : d + p.sep); };
+  const under = (dir: string | undefined) => { if (!dir) return false; const d = path.resolve(dir); return abs === d || abs.startsWith(d.endsWith(path.sep) ? d : d + path.sep); };
   const real = (dir: string) => { try { return fs.realpathSync(dir); } catch { return dir; } };
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd;
   if (root) return under(root) || under(real(root));
@@ -2711,7 +2693,6 @@ const TEST_DIR_RE = /^(?:tests?|specs?|__tests__)$/i;
 const TEST_CONFIG_RE = /^(?:(?:vitest|jest|playwright|cypress)\.config\.[cm]?[jt]s|karma\.conf\.[cm]?js|pytest\.ini|conftest\.py|tox\.ini|go\.mod|Cargo\.toml)$/i;
 const TEST_FILE_RE = /test[\w.]*\.csproj$|_test\.go$|\.(?:test|spec)\.[cm]?[jt]sx?$/i;
 function testsDeclared(root: string) {
-  const path = require('path') as typeof import('path');
   try {
     const t = ((JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) || {}).scripts || {}).test;
     if (typeof t === 'string' && t.trim() && !/no test specified/i.test(t)) return 'declared';
@@ -2737,12 +2718,11 @@ function testsDeclared(root: string) {
 const NO_TEST_RULE_RE = /\b(?:do not|don['\u2019]?t|never|must not|should not|avoid)\b[^.\n]{0,40}\b(?:run|execut|launch)\w*\b[^.\n]{0,30}\btests?\b|\btests?\b[^.\n]{0,30}\b(?:must not|should not|are not to|cannot|can['\u2019]t) be (?:run|executed)\b/i;
 const TEST_RULE_QUALIFIER_RE = /\b(?:full|whole|entire|all the|every|each|watch|while|until|before|after|only|again|twice|more than|in parallel)\b/i;
 function noTestRule(root: string) {
-  const path = require('path') as typeof import('path');
   const files = ['CLAUDE.md', 'CLAUDE.local.md', 'AGENTS.md', path.join('.claude', 'AGENTS.md'), path.join('.claude', 'CLAUDE.md')].map((f) => path.join(root, f));
   for (const dir of [path.join(root, '.claude', 'rules'), path.join(root, '.alfred', 'stack', 'rules')]) {   // the native and the store rules
     try { for (const f of fs.readdirSync(dir).sort()) if (f.endsWith('.md')) files.push(path.join(dir, f)); } catch { /* no rules folder */ }
   }
-  files.push(path.join(process.env.CLAUDE_CONFIG_DIR || path.join((require('os') as typeof import('os')).homedir(), '.claude'), 'CLAUDE.md'));
+  files.push(path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'CLAUDE.md'));
   for (const f of files) {
     let text;
     try { text = fs.readFileSync(f, 'utf8'); } catch { continue; }
@@ -2757,8 +2737,8 @@ if (payload.hook_event_name === 'Stop') {
   // markers past 7 days go, and its log keeps its newest 256KB past 1MB.
   try {
     const pre = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
-    const logDir = envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir();
-    if (typeof pre.sweepStale === 'function') { pre.sweepStale(logDir, 'guard-stop-'); pre.sweepStale(logDir, 'alfred-stop-held-'); pre.capLog((require('path') as typeof import('path')).join(logDir, 'guard-stop-contract.log')); }
+    const logDir = envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir();
+    if (typeof pre.sweepStale === 'function') { pre.sweepStale(logDir, 'guard-stop-'); pre.sweepStale(logDir, 'alfred-stop-held-'); pre.capLog(path.join(logDir, 'guard-stop-contract.log')); }
   } catch { /* no prelude: nothing swept */ }
   // ALFRED_CODE_MAXIMUM_RUN_AGENTS (agent-cap.mts, required inside a try - a copy without it runs unchanged): the main
   // session's Stop reconciles the agent registry against the payload's background_tasks. It never decides.
@@ -2771,6 +2751,7 @@ if (payload.hook_event_name === 'Stop') {
   // stopHeld exit (R17): a rewrite after this hook's own hold for another reason is still judged. A grader seat still
   // running is the loop's own wait; a seat's own Stop never owes it. Fail-open: a throw reads as not owed.
   let scoringOwes = false;
+  let scoringHold = '';
   if (!payload.agent_id && payload.transcript_path) {
     try {
       const pre = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
@@ -2783,18 +2764,22 @@ if (payload.hook_event_name === 'Stop') {
         let held = '';
         try { if (marker) held = fs.readFileSync(marker, 'utf8').trim(); } catch { /* no marker: this session never held */ }
         if (marker && held !== cycle) {
-          fs.mkdirSync((require('path') as typeof import('path')).dirname(marker), { recursive: true });
+          fs.mkdirSync(path.dirname(marker), { recursive: true });
           fs.writeFileSync(marker, `${cycle}\n`);
           if (unbacked) ledgerRow({ tool: '', mode: 'probe', kind: 'scoring-receipt-unbacked', reason: 'probe: a Scored: line with no rounds.log release or final behind it - held' });
           blockDetail('scoring', owed);
-          process.stderr.write(`Stop: this request owes a grade - ${owed} - and the close carries no Scored: line the loop wrote. `
+          scoringHold = `Stop: this request owes a grade - ${owed} - and the close carries no Scored: line the loop wrote. `
             + `${unbacked ? 'The Scored: line here has no rounds.log release behind it; only the line scorecard.js next prints after the loop counts. ' : ''}`
             + 'Run the mode-output-scoring loop on that output now and close with the Scored: line `next` prints; '
-            + 'where no seat can grade, its Fallback (a SELF grade) applies. Held once for this request.\n');
-          process.exit(2); // guard-ask: Stop hold
+            + 'where no seat can grade, its Fallback (a SELF grade) applies. Held once for this request.\n';
         }
       }
     } catch { /* fail-open: the backstop never breaks a Stop */ }
+  }
+  // the hold's exit stays outside the fail-open try: a runner whose exit throws (shell-guards-command.mts runGuard) must not have it swallowed
+  if (scoringHold) {
+    process.stderr.write(scoringHold);
+    process.exit(2); // guard-ask: Stop hold
   }
   // The agent cap's one continuation: a dispatch the cap denied this prompt, and the count under the cap again - held
   // once per `.denied` file (deleted first), never while the scoring is owed its grade, before the stopHeld exit as the
@@ -2990,10 +2975,10 @@ if (payload.hook_event_name === 'Stop') {
     const work = claim ? turnWork() : null;
     const outcome = !work ? null : work.lastEdit ? 'unrun' : work.lastKept && work.lastRun ? 'ran' : null;
     const safe = (s: unknown) => String(s).replace(/[^a-zA-Z0-9-]/g, '_').slice(-80);
-    const probed = outcome && work && `${envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir()}/guard-stop-donegate-${safe(payload.session_id || 'nosession')}-${safe(work.turnKey)}.probed`;
+    const probed = outcome && work && `${envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-donegate-${safe(payload.session_id || 'nosession')}-${safe(work.turnKey)}.probed`;
     if (probed && work && !fs.existsSync(probed)) {
       try { fs.writeFileSync(probed, new Date().toISOString()); } catch { /* a lost marker logs the turn twice at most */ }
-      const root = (require('path') as typeof import('path')).resolve(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd());
+      const root = path.resolve(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd());
       ledgerRow({
         tool: '', mode: 'probe', kind: 'done-gate', reason: `probe: a done claim, ${outcome} - logged, not held`,
         detail: { claim, file: (work.lastEdit || work.lastKept)?.rel, outcome, run: work.lastRun ? work.lastRun.kind : null,
@@ -3011,7 +2996,7 @@ if (payload.hook_event_name === 'Stop') {
     const work = phrase ? turnWork() : null;
     const evidence = !work ? null : work.red.length ? 'red' : work.skipped.length ? 'skipped' : work.skipEdit ? 'skip-edit' : null;
     const safe = (s: unknown) => String(s).replace(/[^a-zA-Z0-9-]/g, '_').slice(-80);
-    const probed = evidence && work && `${envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir()}/guard-stop-rationalization-${safe(payload.session_id || 'nosession')}-${safe(work.turnKey)}.probed`;
+    const probed = evidence && work && `${envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-rationalization-${safe(payload.session_id || 'nosession')}-${safe(work.turnKey)}.probed`;
     if (probed && work && !fs.existsSync(probed)) {
       try { fs.writeFileSync(probed, new Date().toISOString()); } catch { /* a lost marker logs the turn twice at most */ }
       ledgerRow({
@@ -3029,7 +3014,7 @@ if (payload.hook_event_name === 'Stop') {
       const ex = execLineMissed();
       const safe = (s: unknown) => String(s).replace(/[^a-zA-Z0-9-]/g, '_').slice(-80);
       const probed = ex && ex.missed && !/(?:^|\n|[.;!?]\s+)\s*(?:[-*+]\s*)?\**Execution\**\s*:/i.test(prose)
-        && `${envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir()}/guard-stop-execline-${safe(payload.session_id || 'nosession')}-${safe(ex.turnKey)}.probed`;
+        && `${envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-execline-${safe(payload.session_id || 'nosession')}-${safe(ex.turnKey)}.probed`;
       if (probed && !fs.existsSync(probed)) {
         try { fs.writeFileSync(probed, new Date().toISOString()); } catch { /* a lost marker logs the turn twice at most */ }
         ledgerRow({ tool: '', mode: 'probe', kind: 'execution-line', reason: 'probe: habits-execution-strategy loaded and no `Execution:` line after it - logged, not held' });
@@ -3066,9 +3051,9 @@ if (payload.hook_event_name === 'Stop') {
   // cannot be answered and only replaced the final answer (pilot 3, 2 of 12 finals): one ledger row per
   // exposure records it instead, keyed on the row that exposed it, and the close stands.
   if (exposure && unattended(payload)) {
-    const key = exposure.key || (require('crypto') as typeof import('crypto')).createHash('sha1').update(prose).digest('hex').slice(0, 16);
+    const key = exposure.key || crypto.createHash('sha1').update(prose).digest('hex').slice(0, 16);
     const safe = (s: unknown) => String(s).replace(/[^a-zA-Z0-9-]/g, '_').slice(-80);
-    const marker = `${envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir()}/guard-stop-rotate-${safe(payload.session_id || 'nosession')}-${key}.logged`;
+    const marker = `${envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-rotate-${safe(payload.session_id || 'nosession')}-${key}.logged`;
     if (!fs.existsSync(marker)) {
       try { fs.writeFileSync(marker, new Date().toISOString()); } catch { /* a lost marker logs the exposure twice at most */ }
       ledgerRow({ tool: '', mode: 'unattended', kind: 'rotate-ask',
@@ -3383,7 +3368,6 @@ function markCycleOffered() {
 function blockStateFile() {
   // the engine names it (fresh-session.mts stopOfferFile), so the tick hold reads the same record
   if (typeof fresh.stopOfferFile === 'function') return fresh.stopOfferFile(payload);
-  const os = require('os') as typeof import('os');
   const key = String(payload.transcript_path || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
   return `${envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-fresh-${key}.blocked`;
 }
@@ -3428,7 +3412,7 @@ const REMOTE_NAME_RE = /\b(?:remote|upstream)\b(?!-)/;
 const namesRemoteState = (text: string) => REMOTE_STATE_RE.test(text) || REMOTE_NAME_RE.test(text);
 const insideGitWorkTree = (root: string) => {
   try {
-    const run = (require('child_process') as typeof import('child_process')).spawnSync(...(require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).gitSafe(['rev-parse', '--is-inside-work-tree'], {
+    const run = spawnSync(...(require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).gitSafe(['rev-parse', '--is-inside-work-tree'], {
       cwd: root, encoding: 'utf8', timeout: 3000, windowsHide: true,
     }));
     return !run.error && run.status === 0 && String(run.stdout).trim() === 'true';
@@ -3510,12 +3494,7 @@ const CLASSIFIER_TAIL_BYTES = 1024 * 1024;
 function classifierDeniedThisTurn(transcriptPath: string | undefined, ownCallId = '') {
   try {
     if (!transcriptPath) return false;
-    const size = fs.statSync(transcriptPath).size;
-    const start = Math.max(0, size - CLASSIFIER_TAIL_BYTES);
-    const fd = fs.openSync(transcriptPath, 'r');
-    let text = '';
-    try { const buf = Buffer.alloc(size - start); fs.readSync(fd, buf, 0, buf.length, start); text = buf.toString('utf8'); } finally { fs.closeSync(fd); }
-    const lines = text.split('\n');
+    const lines = readTail(transcriptPath, CLASSIFIER_TAIL_BYTES).text.split('\n');
     for (let i = lines.length - 1; i >= 0; i--) {
       const rawLine = lines[i] ?? '';
       if (!rawLine.trim()) continue;
@@ -3920,7 +3899,7 @@ if (autoRun) {
 // hook's `ask` (declinedHookAsk): the user never saw the question. A result not yet written waits; a pending
 // row older than a day is written as it stands.
 function askFixedFile() {
-  return (require('path') as typeof import('path')).join(envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir(), `guard-stop-askfixed-${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`);
+  return path.join(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-stop-askfixed-${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`);
 }
 function pendAskFixed(row: Record<string, unknown>) {
   if (!payload.tool_use_id) { ledgerRow(row); return; }
@@ -3964,9 +3943,8 @@ function reAskDeny() {
   if (!first) return;
   const open = userQuestion();
   if (!open || fold(open.askText) !== first) return;
-  const os = require('os') as typeof import('os');
-  const tag = (require('crypto') as typeof import('crypto')).createHash('sha1').update(`${open.askText}\n${open.text}`).digest('hex').slice(0, 12);
-  const marker = (require('path') as typeof import('path')).join(os.tmpdir(), `alfred-reask-${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_').slice(-80)}-${tag}`);
+  const tag = crypto.createHash('sha1').update(`${open.askText}\n${open.text}`).digest('hex').slice(0, 12);
+  const marker = path.join(os.tmpdir(), `alfred-reask-${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_').slice(-80)}-${tag}`);
   try { fs.closeSync(fs.openSync(marker, 'wx')); } catch { return; }   // spent (or unwritable): the ask goes out
   const why = `Blocked: the user asked a question - answer it in prose and end the turn. They met this ask with '${open.text.slice(0, 160)}', `
     + 'so it is not answered yet: answer that question, put no ask in this turn, and end it. The ask comes back when their next '
@@ -3990,7 +3968,7 @@ if (payload.tool_name === 'AskUserQuestion') {
   // the user's answer to a waited ask is theirs: the model must not log it as an `auto:` pick (second-pass audit C4, N03)
   if (autoAskWaits) notes.push('This ask waits for the user. Their answer is their own: never report it as an auto-run pick.');
   // Set right before the denial's exit inside the try below. A real process never returns from process.exit, but a
-  // runner whose exit throws (shell-guards.js runGuard, the suites' in-process runner, scripts/hook-inprocess.mts)
+  // runner whose exit throws (shell-guards-command.mts runGuard, the suites' in-process runner, scripts/hook-inprocess.mts)
   // would have the fail-open catch swallow it and run the hook on - so the catch lets that throw through.
   let denied = false;
   try {
@@ -4177,8 +4155,8 @@ if (payload.tool_name === 'AskUserQuestion') {
       const resend = fixed.filter((q, i) => !lone(q, i));
       const notPay = dropHandoff && handoff ? fresh.notPayText(handoff.ctx, handoff.v) : '';
       if (dropHandoff && handoff) ledgerRow(fresh.verdictRow('fresh-ask', handoff.ctx, handoff.v));
-      const key = (require('crypto') as typeof import('crypto')).createHash('sha1').update(askText).digest('hex').slice(0, 16);
-      const marker = `${envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir()}/guard-stop-askvoice-${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}-${key}.denied`;
+      const key = crypto.createHash('sha1').update(askText).digest('hex').slice(0, 16);
+      const marker = `${envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-askvoice-${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}-${key}.denied`;
       // Once per ask text: a marker that cannot be written where HOOK_LOG_DIR points is written under the temp dir, and
       // one that cannot be written at all denies nothing - a missing log dir denied the same ask on every re-send.
       // The new-cycle reason also holds once per Completed stamp, so a re-worded ask is not denied for it again.
@@ -4189,13 +4167,13 @@ if (payload.tool_name === 'AskUserQuestion') {
         try { fs.writeFileSync(marker, '', { flag: 'wx' }); } catch (e) {
           if (codeOf(e) === 'EEXIST') first = false;
           else {
-            try { fs.writeFileSync((require('path') as typeof import('path')).join((require('os') as typeof import('os')).tmpdir(), (require('path') as typeof import('path')).basename(marker)), '', { flag: 'wx' }); } catch { first = false; }
+            try { fs.writeFileSync(path.join(os.tmpdir(), path.basename(marker)), '', { flag: 'wx' }); } catch { first = false; }
           }
         }
         return first;
       };
       if (newCycle) {
-        try { fs.writeFileSync(`${envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir()}/guard-stop-newcycle-${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}-${newCycle.at}.denied`, '', { flag: 'wx' }); }
+        try { fs.writeFileSync(`${envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-newcycle-${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}-${newCycle.at}.denied`, '', { flag: 'wx' }); }
         catch { newCycle = null; }
       }
       const mechanical = voice.length || numbers || compactFresh || pointsAbove || dropHandoff;
@@ -4351,13 +4329,14 @@ function sessionClock() {
     const p = payload.transcript_path;
     if (!p) return { spanH: 0, gapH: 0 };
     const size = fs.statSync(p).size;
-    const fd = fs.openSync(p, 'r');
     const head = Buffer.alloc(Math.min(size, 64 * 1024));
-    fs.readSync(fd, head, 0, head.length, 0);
     const start = Math.max(0, size - 256 * 1024);
     const tailBuf = Buffer.alloc(size - start);
-    fs.readSync(fd, tailBuf, 0, tailBuf.length, start);
-    fs.closeSync(fd);
+    const fd = fs.openSync(p, 'r');
+    try {
+      fs.readSync(fd, head, 0, head.length, 0);
+      fs.readSync(fd, tailBuf, 0, tailBuf.length, start);
+    } finally { fs.closeSync(fd); }
     const at = (line: string) => {
       const m = /"timestamp"\s*:\s*"([^"]+)"/.exec(line);
       const t = m ? Date.parse(m[1] ?? '') : NaN;
@@ -4386,13 +4365,7 @@ function turnProseBeforeAsk() {
   try {
     const p = payload.transcript_path;
     if (!p) return '';
-    const size = fs.statSync(p).size;
-    const start = Math.max(0, size - 256 * 1024);
-    const fd = fs.openSync(p, 'r');
-    const buf = Buffer.alloc(size - start);
-    fs.readSync(fd, buf, 0, buf.length, start);
-    fs.closeSync(fd);
-    const lines = buf.toString('utf8').split('\n');
+    const lines = readTail(p, 256 * 1024).text.split('\n');
     const out = [];
     for (let i = lines.length - 1; i >= 0; i--) {
       const rawLine = lines[i] ?? '';
@@ -4414,7 +4387,7 @@ function turnProseBeforeAsk() {
 
 // The three stop fields a solve-task stop names: Result / Progress / Leftovers - at a line start, bold or bulleted, or
 // opening a sentence inside a one-line question (audit 2026-10-10 C01, 516e653d: 5 of 5 compliant asks wrote them inline).
-// The three solve-task close fields, in order (a declaration, so the module-scope Stop code above can call it).
+// The three solve-task close fields, in order (a declaration, so the Stop branch of `main` above can call it).
 function missingFields(t: string): string[] {
   const field = (name: string) => new RegExp(`(?:^|\\n|[.;!?)]\\s+|\\s[-|]\\s+)\\s*(?:[-*+]\\s*)?\\**${name}\\**\\s*:`, 'i');
   return ['Result', 'Progress', 'Leftovers'].filter((name) => !field(name).test(t));
@@ -4542,7 +4515,7 @@ function smallCloseOwesReview(flow: FlowFacts, text: string): CycleSize | null {
 // down exists.)
 function flowStateFile() {
   const key = String(payload.transcript_path || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-  return `${envOf(process.env, 'HOOK_LOG_DIR') || (require('os') as typeof import('os')).tmpdir()}/guard-stop-flow-${key}`;
+  return `${envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-flow-${key}`;
 }
 // One raw transcript line as its row, or null (the solve-flow mark's two typed-row reads, M1).
 function lineRow(line: string): Row | null {
@@ -4565,7 +4538,7 @@ function newestTypedPrompt() {
 // 'without' word before it. A label that only mentions a session ('Build the new session expiry check', 'Continue fixing
 // the fresh session bug') is the user's own work (the final review, 2026-10-29), and a setting ('Offer a fresh session',
 // the init walk) or an audit's own hand-off ('Hand off to a fresh session', capture-usage-report) is none. A declaration,
-// so the ask branch above can call it (a module-scope const read there is in its dead zone, and that branch's try fails open).
+// so the ask branch above can call it (a const of `main` read there is in its dead zone, and that branch's try fails open).
 function isFreshHandoff(o: AskOption | null): boolean {
   const label = o && typeof o === 'object' ? String(o.label || '') : '';
   const m = /\bin (?:a )?(?:fresh|new) (?:session|chat)\b/i.exec(label);
@@ -4802,7 +4775,7 @@ function cycleFacts(line: string, at: number, state: FlowFacts, isUser: boolean,
 function cycleSourceFile(file: unknown) {
   const f = String(file).replace(/\\/g, '/');
   if (PROSE_FILE_RE.test(f) || /(?:^|\/)(?:\.claude|\.alfred|docs|plans)\//.test(f)) return false;
-  const tmp = (require('os') as typeof import('os')).tmpdir().replace(/\\/g, '/');
+  const tmp = os.tmpdir().replace(/\\/g, '/');
   return !(f.startsWith(`${tmp}/`) || /^(?:\/private)?\/tmp\//.test(f));
 }
 // Where this cycle began: the newest flow marker, or the typed prompt that opened new scope after a finished cycle.
@@ -4896,13 +4869,7 @@ function freshStateReadThisTurn(remote: boolean) {
   try {
     const p = payload.transcript_path;
     if (!p) return false;
-    const size = fs.statSync(p).size;
-    const start = Math.max(0, size - 256 * 1024);
-    const fd = fs.openSync(p, 'r');
-    const buf = Buffer.alloc(size - start);
-    fs.readSync(fd, buf, 0, buf.length, start);
-    fs.closeSync(fd);
-    const lines = buf.toString('utf8').split('\n');
+    const lines = readTail(p, 256 * 1024).text.split('\n');
     // walk BACKWARDS to the turn boundary - the last typed (non-tool_result) user row
     for (let i = lines.length - 1; i >= 0; i--) {
       const line = lines[i] ?? '';
@@ -4943,16 +4910,11 @@ function typedTurnsBeforeThisReply() {
   try {
     const p = payload.transcript_path;
     if (!p) return 0;
-    const size = fs.statSync(p).size;
-    const start = Math.max(0, size - 256 * 1024);
-    const fd = fs.openSync(p, 'r');
-    const buf = Buffer.alloc(size - start);
-    fs.readSync(fd, buf, 0, buf.length, start);
-    fs.closeSync(fd);
+    const text = readTail(p, 256 * 1024).text;
     let run = 0;
     let last = 0;
     const rows = [];
-    for (const line of buf.toString('utf8').split('\n')) {
+    for (const line of text.split('\n')) {
       if (!line.trim()) continue;
       let o;
       try { o = JSON.parse(line); } catch { continue; }
