@@ -156,7 +156,8 @@ for (const action of ['install', 'update'])
 {
     test(`${action} prints the nvm line when node rests on one nvm version folder`, POSIX_ONLY, () =>
     {
-        const r = seedRun(action, 'rule markdown-docs\n', { env: { NODE_OPTIONS: `--require=${PRELOAD}` } });
+        // The runner's NVM_DIR stays out: its current link on PATH holds a node, which silences the line.
+        const r = seedRun(action, 'rule markdown-docs\n', { env: { NODE_OPTIONS: `--require=${PRELOAD}`, NVM_DIR: undefined } });
         assert.match(r.out, NVM_LINE);
         const said = r.out.match(/one nvm version folder/g);
         assert.ok(said !== null, 'the line is there');

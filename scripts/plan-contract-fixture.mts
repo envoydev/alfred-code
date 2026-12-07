@@ -7,8 +7,8 @@ const DOC = path.join(import.meta.dirname, '..', 'docs', 'plan-folder-contract.m
 const SECTIONS = { status: 'status.json', scoring: 'scoring.json', session: 'Session status file' } as const;
 
 type SectionKey = keyof typeof SECTIONS;
-export interface StatusExample { tasks: Record<string, unknown>[] }
-export interface ScoringExample
+interface StatusExample { tasks: Record<string, unknown>[] }
+interface ScoringExample
 {
     schema: number;
     scale: number;
@@ -16,8 +16,8 @@ export interface ScoringExample
     status: string;
     rounds: { round: number; at: string; severities: Record<string, unknown>; findings: { disposition: string }[] }[];
 }
-export interface SessionExample { plan: string }
-export interface Examples { status: StatusExample; scoring: ScoringExample; session: SessionExample }
+interface SessionExample { plan: string }
+interface Examples { status: StatusExample; scoring: ScoringExample; session: SessionExample }
 type KeyLines = Record<'status' | 'task' | 'scoring' | 'round' | 'session', string[]>;
 
 // The body of each `## ` section, by its heading text.

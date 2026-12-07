@@ -117,13 +117,14 @@ test('writeNative skips a name the store has no file for', () =>
     assert.ok(!fs.existsSync(rulesAt(root, 'ghost.md')));
 });
 
-test('writeNative never writes through a link at a rule path', () =>
+test('writeNative never writes through a link at a rule path', (t) =>
 {
     const root = project();
     const sourceOf = store(root, { a: 'stack\n' });
     const elsewhere = path.join(TMP, `target-${seq++}.md`);
     fs.writeFileSync(elsewhere, 'outside');
-    try { fs.symlinkSync(elsewhere, rulesAt(root, 'a.md')); } catch { return; }   // no link rights on this host
+    try { fs.symlinkSync(elsewhere, rulesAt(root, 'a.md')); }
+    catch { t.skip('no link rights on this host'); return; }
     const result = native.writeNative({ projectRoot: root, names: ['a'], sourceOf, log: () => {} });
     assert.deepStrictEqual(result.kept, ['a']);
     assert.strictEqual(fs.readFileSync(elsewhere, 'utf8'), 'outside');

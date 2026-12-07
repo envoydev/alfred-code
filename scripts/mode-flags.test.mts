@@ -148,9 +148,12 @@ test('FLOW_FAMILY_RE: the five families with the plugin and old prefixes, nothin
     for (const name of ['review-code', 'habits-explain-topic', 'task-', 'mode', 'compact']) assert.ok(!FLOW_FAMILY_RE.test(name), name);
 });
 
+const TMP = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mode-flags-')));
+test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
+
 function sandbox()
 {
-    const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mode-flags-')));
+    const root = fs.mkdtempSync(path.join(TMP, 'case-'));
     const transcripts = path.join(root, 'transcripts');
     fs.mkdirSync(transcripts);
     const transcript = path.join(transcripts, 'this-session.jsonl');

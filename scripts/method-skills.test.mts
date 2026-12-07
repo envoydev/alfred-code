@@ -88,7 +88,7 @@ test('the clarify discipline and the plan format each have one home', () => {
             {
                 const p = path.join(d, e.name);
                 if (e.isDirectory()) walk(p);
-                else if (/\.(md|json|js)$/.test(e.name) && fs.readFileSync(p, 'utf8').includes('plan-format.md')) stale.push(path.relative(ROOT, p));
+                else if (/\.(md|json|js|mts)$/.test(e.name) && fs.readFileSync(p, 'utf8').includes('plan-format.md')) stale.push(path.relative(ROOT, p));
             }
         })(path.join(ROOT, dir));
     assert.deepStrictEqual(stale, [], 'nothing shipped points at the old reference');
@@ -116,7 +116,7 @@ test('the five method skills are the habits group, and no shipped surface names 
             for (const e of fs.readdirSync(p)) if (e !== 'node_modules') scan(path.join(p, e));
             return;
         }
-        if (!/\.(md|json|js|html|ya?ml)$/.test(p)) return;
+        if (!/\.(md|json|js|mts|html|ya?ml)$/.test(p)) return;
         fs.readFileSync(p, 'utf8').split('\n').forEach((line, i) =>
         {
             if (old.test(line)) hits.push(`${path.relative(ROOT, p)}:${i + 1}`);

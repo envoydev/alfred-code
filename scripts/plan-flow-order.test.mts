@@ -7,7 +7,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { planFolder } from './plan-folder-fixture.mts';
 
-const project = (): string => fs.mkdtempSync(path.join(os.tmpdir(), 'pf-order-'));
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-order-'));
+test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
+const project = (): string => fs.mkdtempSync(path.join(TMP, 'project-'));
 const first = (r: { out: string; err: string }): string => r.out.split('\n')[0] || r.err.split('\n')[0] || '';
 
 test('the raise-to-standard route (R42): sync, approve with words alone, start and done per task, complete', () => {
