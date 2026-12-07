@@ -129,7 +129,6 @@ try { cursorOff = (require('./hook-prelude.mts') as typeof import('./hook-prelud
             {
                 try
                 {
-                    // `path` is required at module scope above.
                     const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
                     // resolve, NOT join: an ABSOLUTE ALFRED_CODE_DOCS_PATH makes path.join('/a/b','/x/y')
         // '/a/b/x/y', so every ledger row landed in a doubled path that nothing reads (measured

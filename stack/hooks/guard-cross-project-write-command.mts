@@ -54,12 +54,7 @@ const require = createRequire(import.meta.url);
 
 type Env = NodeJS.ProcessEnv;
 type Payload = { tool_name?: string | undefined, tool_input?: Record<string, unknown> | null | undefined, cwd?: string | undefined, hook_event_name?: string | undefined, agent_id?: string | undefined, tool_use_id?: string | undefined, session_id?: string | undefined, transcript_path?: string | undefined };
-interface Prelude
-{
-  askOrBlock: (input: Payload, reason: string, options: { guard: string, cls: string, route?: string | undefined }) => unknown;
-  blockExitCode: (input: Payload, decision: unknown) => number;
-  verdictFields: () => object;
-}
+type Prelude = typeof import('./hook-prelude.mts');
 type ReadHit = { tool: string | undefined, path: string, search: boolean };
 type MemberMemory = { dir: string, root: string };
 type MemoryDirs = { members: MemberMemory[], own: string[] };
@@ -185,7 +180,7 @@ const hasReadHits = (hits: ReadHit[] | null): hits is ReadHitList => hits !== nu
           // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
           detail: global.BLOCK_DETAIL || undefined,
           // The decision, the class and the run of the block (verdictFields), so a count of prompts per run reads the ledger; {} where no verdict was set.
-          ...(() => { try { return (require('./hook-prelude.mts') as unknown as Prelude).verdictFields(); } catch { return {}; } })(),
+          ...(() => { try { return (require('./hook-prelude.mts') as Prelude).verdictFields(); } catch { return {}; } })(),
         }) + '\n');
       } catch { /* telemetry is never allowed to break the gate */ }
     }
@@ -197,7 +192,7 @@ const hasReadHits = (hits: ReadHit[] | null): hits is ReadHitList => hits !== nu
 function blockCall(input: Payload, cls: string, text: string, route?: string) {
   if (hasReadHits(readHits)) { text = crossReader().joinRead(text, readPrompt(readHits)); readHits = null; }
   let code = 2;
-  try { const p = (require('./hook-prelude.mts') as unknown as Prelude); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-cross-project-write', cls, route })); }
+  try { const p = (require('./hook-prelude.mts') as Prelude); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-cross-project-write', cls, route })); }
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
@@ -781,7 +776,6 @@ const tool = payload.tool_name;
 // this half off alone; every stand-down of the guard turns it off too.
 // The pure parts - the named values, the glob prefix, the first-segment test and the prompt text - are `cross-read.mts`
 // (HOOK_MODULES); a copy without it reads nothing past the boundary, as an older copy route did.
-// CrossRead names the module by its .mjs spelling, which resolves to it.
 let crossRead: CrossRead | null = null;
 try { crossRead = require('./cross-read.mts') as typeof import('./cross-read.mts'); } catch { /* an older copy route: no read half */ }
 // crossRead is null only without cross-read.mts, and the read half is off then (readHalfOff): every caller of this runs with it loaded.

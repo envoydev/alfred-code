@@ -24,19 +24,10 @@ type RepoFound = { paths: string[], names: string[], aliases: Alias[], unjudged:
 type GitResult = { kind: string, stdout: string, status?: number | null };
 type ToolInput = { file_path?: unknown, query?: unknown, url?: unknown, [field: string]: unknown };
 type Payload = { tool_name?: string | undefined, tool_input?: ToolInput | null | undefined, cwd?: string | undefined, hook_event_name?: string | undefined, agent_id?: string | undefined, tool_use_id?: string | undefined, session_id?: string | undefined };
-interface Prelude
-{
-  partOff: (hook: string, part: string) => boolean;
-  canAsk: (payload: Payload) => boolean;
-  blockVerdict: (payload: Payload, reason: string, options: { guard: string, cls: string }) => { hookSpecificOutput?: unknown };
-  askOrBlock: (payload: Payload, reason: string, options: { guard: string, cls: string }) => unknown;
-  blockExitCode: (payload: Payload, verdict: unknown) => number;
-  verdictFields: () => object;
-  standDown: (hook: string) => boolean;
-  cursorStandDown: (payload: Payload, file: string) => boolean;
-}
+type Prelude = typeof import('./hook-prelude.mts');
 type Ctx = { prelude: Prelude, payload: Payload, root: string };
-type Outcome = { mode: string, text?: string, branch: string, base: string, counts: Record<string, number> };
+type Outcome = { mode: 'ask' | 'deny', text: string, branch: string, base: string, counts: Record<string, number> }
+  | { mode: 'unjudged', branch: string, base: string, counts: Record<string, number> };
 type DumpFacts = { base?: unknown, ext?: unknown, bytes: number, tracked: boolean, head?: unknown };
 
 export const DUMP_MIN_BYTES = 102400;
@@ -57,7 +48,8 @@ const QUERY_FIELDS = ['query', 'question', 'q', 'search', 'searchQuery', 'topic'
 const RESERVED_TLDS = new Set(['example', 'test', 'invalid', 'localhost']);
 const RESERVED_DOMAINS = ['example.com', 'example.net', 'example.org'];
 const DUMP_WORD = /(?:^|[^A-Za-z0-9])(prod|production|backup|export|dump|snapshot)(?=[^A-Za-z0-9]|$)/i;
-const MARKER = /=>|===|!==|[{};]/g;
+const CODE_MARKER = /=>|===|!==|[{};]/;
+const MARKER = new RegExp(CODE_MARKER.source, 'g');
 const CARD_RUN = /(?<![\w+])(?:[2-6]|8[12])(?:[ -]?\d){12,18}(?!\w)/g;
 // A separated run is a card only in a real card grouping: 4-4-4-1 (13), 4-4-4-4 (a fifth group of 1-3 digits for 19), Amex 4-6-5, Diners 4-6-4.
 const CARD_GROUPINGS = ['4,4,4,1', '4,4,4,4', '4,4,4,4,1', '4,4,4,4,2', '4,4,4,4,3', '4,6,5', '4,6,4'];
@@ -67,7 +59,14 @@ const WINDOWS_ABSOLUTE = /^[A-Za-z]:[\\/]/;
 const NAMES_EXCLUDE_MAGIC = ':(top,exclude,glob)';
 const NAMES_EXCLUDE_GLOBS = ['**/*.md', '**/*.txt', '**/*.min.*', '**/vendor/**', '**/dist/**', '**/public/build/**', '**/public/js/**', '**/third_party/**', '**/node_modules/**'];
 const SPLIT = /[\s"'`()[\]{},;]+/;
-const LIST_FILE = '.alfred/.sensitive-paths';
+const DEFAULT_DATA_ROOT = '.alfred';
+const LIST_NAME = '.sensitive-paths';
+const LIST_FILE = `${DEFAULT_DATA_ROOT}/${LIST_NAME}`;
+const HOOK_BLOCKS_DIR = 'hook-blocks';
+const TOKENS_MAX = 400;
+const CODE_TEXT_MIN_LENGTH = 40;
+const NAME_CANDIDATES_MAX = 12;
+const NAME_MIN_LENGTH = 5;
 const HOOK_NAME = 'guard-data-class';
 const PART = Object.freeze({ dumps: 'dumps', documents: 'documents', egress: 'egress' });
 const GIT_READ_TIMEOUT_MS = 2000;
@@ -87,7 +86,7 @@ function reservedDomain(domain: string): boolean {
 }
 
 function emailsIn(text: string): number {
-  const found = new Set();
+  const found = new Set<string>();
   let at = text.indexOf('@');
   while (at !== -1) {
     let start = at;
@@ -160,9 +159,9 @@ export function sessionStore(file: string, { configDir, root, dataRoot }: Sessio
 
 export function piiCounts(text: unknown): PiiCounts {
   const src = String(text);
-  const ibans = new Set();
-  const cards = new Set();
-  const phones = new Set();
+  const ibans = new Set<string>();
+  const cards = new Set<string>();
+  const phones = new Set<string>();
   const compact = /(?<![A-Za-z0-9])[A-Z]{2}\d{2}[A-Z0-9]{11,30}(?![A-Za-z0-9])/g;
   const grouped = /(?<![A-Za-z0-9])[A-Z]{2}\d{2}(?: [A-Z0-9]{4}){2,7}(?: [A-Z0-9]{1,3})?(?![A-Za-z0-9])/g;
   let rest = src.replace(compact, (m) => {
@@ -309,7 +308,7 @@ export function tokensOf(text: unknown): string[] {
   for (const raw of String(text).split(SPLIT)) {
     if (!raw) continue;
     out.push(raw.replace(/:\d+(?::\d+)?$/, ''));
-    if (out.length >= 400) break;
+    if (out.length >= TOKENS_MAX) break;
   }
   return out;
 }
@@ -347,7 +346,7 @@ export function relativizeTokens(tokens: string[], roots: string[]): { tokens: s
       kept.push(token);
       continue;
     }
-    const rel = (roots.map((root) => insideRoot(token, root)).find((r) => r !== null) as string | undefined);
+    const rel = roots.map((root) => insideRoot(token, root)).find((r): r is string => r !== null);
     if (rel === undefined) continue;
     kept.push(rel);
     aliases.push({ token, rel });
@@ -393,7 +392,7 @@ export function namesFound(grepOutput: unknown, candidates: string[]): string[] 
 
 export function codeLines(text: unknown): number {
   const src = String(text);
-  if (src.length < 40) return 0;
+  if (src.length < CODE_TEXT_MIN_LENGTH) return 0;
   let total = 0;
   let dense = false;
   let withMarker = 0;
@@ -417,8 +416,8 @@ export function nameCandidates(tokens: string[]): string[] {
   const out: string[] = [];
   for (const t of tokens) {
     for (const part of t.split('.')) {
-      if (out.length >= 12) return out;
-      if (part.length < 5 || !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(part)) continue;
+      if (out.length >= NAME_CANDIDATES_MAX) return out;
+      if (part.length < NAME_MIN_LENGTH || !/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(part)) continue;
       if (!/.[A-Z]/.test(part) && !/[A-Za-z]_[A-Za-z]/.test(part)) continue;
       if (PUBLIC_SET.has(part) || out.includes(part)) continue;
       out.push(part);
@@ -434,7 +433,7 @@ export function rewriteBrief({ tool, text, paths, names, codeLines: lines, alias
   const nameSet = new Set(names);
   const kept = String(text)
     .split(/\r?\n/)
-    .filter((l) => !(lines > 0 && /=>|===|!==|[{};]/.test(l)))
+    .filter((l) => !(lines > 0 && CODE_MARKER.test(l)))
     .join(' ')
     .split(/\s+/)
     .filter((w) => {
@@ -476,14 +475,16 @@ function runGit(argv: string[], cwd: string, timeout: number): GitResult {
   let result;
   try {
     // gitSafe sets windowsHide: true on every call.
-    const args = ((require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).gitSafe(argv, { cwd, timeout, maxBuffer: GIT_MAX_BUFFER, encoding: 'utf8' }) as [string, string[], import('child_process').SpawnSyncOptionsWithStringEncoding]);
-    result = spawnSync(...args);
+    const [command, args, options] = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).gitSafe(argv, { cwd, timeout, maxBuffer: GIT_MAX_BUFFER });
+    const call: [string, string[], import('child_process').SpawnSyncOptionsWithStringEncoding] = [command, args, { ...options, encoding: 'utf8' }];
+    result = spawnSync(...call);
   } catch {
     return { kind: 'fail', stdout: '' };
   }
   if (result.error) {
     const kinds: Record<string, string> = { ETIMEDOUT: 'timeout', ENOENT: 'absent' };
-    return { kind: kinds[((result.error as NodeJS.ErrnoException).code as string)] || 'fail', stdout: '' };
+    const code = 'code' in result.error && typeof result.error.code === 'string' ? result.error.code : '';
+    return { kind: kinds[code] || 'fail', stdout: '' };
   }
   if (result.status === GIT_FATAL_STATUS) return { kind: 'norepo', stdout: '' };
   return { kind: 'done', status: result.status, stdout: result.stdout || '' };
@@ -530,25 +531,22 @@ function relativeTo(root: string, file: string): string | null {
   return lexical !== null ? lexical : insideRel(realRoot, realOf(file));
 }
 
-function listFileOf(root: string): string {
-  let dataRoot = '.alfred';
+// The data root's folder name: layout.mts's reading, else the default where an older copy route has no layout.mts.
+function dataRootName(): string {
   try {
-    dataRoot = (require('./layout.mts') as typeof import('./layout.mts')).dataRoot();
+    return (require('./layout.mts') as typeof import('./layout.mts')).dataRoot();
   } catch {
-    /* the default data root */
+    return DEFAULT_DATA_ROOT;
   }
-  return path.resolve(root, dataRoot, '.sensitive-paths');
+}
+
+function listFileOf(root: string): string {
+  return path.resolve(root, dataRootName(), LIST_NAME);
 }
 
 function sessionStores(root: string): SessionStores {
-  let dataRoot = '.alfred';
-  try {
-    dataRoot = (require('./layout.mts') as typeof import('./layout.mts')).dataRoot();
-  } catch {
-    /* the default data root */
-  }
   const configDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), SESSION_STORES.accountDir);
-  return { configDir, root, dataRoot };
+  return { configDir, root, dataRoot: dataRootName() };
 }
 
 function readLists(listFile: string): SensitiveLists {
@@ -591,15 +589,19 @@ function readOutcome(ctx: Ctx): Outcome | null {
   const facts = readFacts(ctx, file, stat);
   const dump = facts.dumpsOn ? dumpVerdict(facts) : null;
   const doc = facts.docsOn ? documentVerdict({ ext: facts.ext, tracked: facts.tracked, listed: state === 'listed' }) : null;
-  if (!dump && !doc) return null;
+  const verdict = doc || dump;
+  if (!verdict) return null;
   const route = doc ? 'document' : 'dump';
-  const detail = doc ? (dump ? `${doc.kind} (${dump.why})` : doc.kind) : (dump as DumpVerdict).why;
+  const parts: string[] = [];
+  if (doc) parts.push(doc.kind);
+  if (dump) parts.push(doc ? `(${dump.why})` : dump.why);
+  const detail = parts.join(' ');
   const shown = rel === null ? file : rel;
   const counts = { bytes: facts.bytes, ...(dump && dump.branch === 'dump-pii' ? piiCounts(facts.head) : {}) };
   const mode = nobodyAnswers(ctx) ? 'deny' : 'ask';
   const listShown = insideRel(realOf(ctx.root), listFile) || insideRel(ctx.root, listFile) || listFile;
   const text = mode === 'deny' ? denyText(route, shown, detail) : askText(route, shown, detail.split(LIST_FILE).join(listShown), rel === null ? null : listShown);
-  return { mode, text, branch: ((doc || dump) as { branch: string }).branch, base: facts.base, counts };
+  return { mode, text, branch: verdict.branch, base: facts.base, counts };
 }
 
 function projectRoots(root: string, cwd: string, budgetMs: number): string[] {
@@ -672,9 +674,9 @@ function writeLedger(ctx: Ctx, outcome: Outcome) {
   try {
     let dir;
     try {
-      dir = (require('./layout.mts') as typeof import('./layout.mts')).statsPath(ctx.root, ['hook-blocks']);
+      dir = (require('./layout.mts') as typeof import('./layout.mts')).statsPath(ctx.root, [HOOK_BLOCKS_DIR]);
     } catch {
-      dir = path.resolve(ctx.root, '.alfred', 'statistics', 'hook-blocks');
+      dir = path.resolve(ctx.root, DEFAULT_DATA_ROOT, SESSION_STORES.statsDir, HOOK_BLOCKS_DIR);
     }
     fs.mkdirSync(dir, { recursive: true });
     const row = {
@@ -698,11 +700,11 @@ function writeLedger(ctx: Ctx, outcome: Outcome) {
 function deliver(ctx: Ctx, outcome: Outcome) {
   if (outcome.mode === 'ask') {
     // The helper's own prompt (its label, its recommendation, the model's context on a decline) around this guard's sentence.
-    const verdict = ctx.prelude.blockVerdict(ctx.payload, (outcome.text as string), { guard: 'guard-data-class', cls: 'critical' });
+    const verdict = ctx.prelude.blockVerdict(ctx.payload, outcome.text, { guard: HOOK_NAME, cls: 'critical' });
     writeLedger(ctx, outcome);
     process.stdout.write(JSON.stringify({ hookSpecificOutput: verdict.hookSpecificOutput }));
   } else if (outcome.mode === 'deny') {
-    const verdict = ctx.prelude.askOrBlock(ctx.payload, (outcome.text as string), { guard: 'guard-data-class', cls: 'critical' });
+    const verdict = ctx.prelude.askOrBlock(ctx.payload, outcome.text, { guard: HOOK_NAME, cls: 'critical' });
     writeLedger(ctx, outcome);
     process.exit(ctx.prelude.blockExitCode(ctx.payload, verdict));
   } else {
@@ -715,8 +717,7 @@ function deliver(ctx: Ctx, outcome: Outcome) {
 function main() {
   let prelude: Prelude;
   try {
-    // TypeScript cannot see the members hook-prelude.mts adds with Object.assign, so the module is typed by the Prelude shape above.
-    prelude = (require('./hook-prelude.mts') as unknown as Prelude);
+    prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
   } catch {
     return;
   }
