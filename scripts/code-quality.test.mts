@@ -9,19 +9,17 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { isolateHookSuite, verdictResult } from './hook-test-env.mts';
 import { readClaudeDocs } from './claude-docs.mts';
+import { repo, HOOKS } from './docs-fixture.mts';
 import { placement, CORE } from './plugin-placement.mts';
-const require = createRequire(import.meta.url);
+import { effectiveTools } from './seat-tools.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite();
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.mts unattended()
 
-export type Frontmatter = { name: string, model: string, description: string, tools: string, disallowedTools: string } & Record<string, string>;
-export type Placed = { skills: string[], agents: string[] };
-export type Placement = { library: Placed, plugins: Record<string, Placed> };
+type Frontmatter = { name: string, model: string, description: string, tools: string, disallowedTools: string } & Record<string, string>;
 
 const ROOT = path.join(import.meta.dirname, '..');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -70,8 +68,8 @@ const runBash = (script: string, cwd: string) => spawnSync('bash', ['-c', script
 test('the capture and its seat are copies, placed by the rule that places the architecture-quality pair', () =>
 {
     // Every skill and every seat is a project copy; the core carries neither.
-    const p = (placement() as Placement);
-    const core = (p.plugins[CORE] as Placed);
+    const p = placement();
+    const core = p.plugins[CORE];
     for (const s of ['capture-quality', 'loop-architecture-quality', 'loop-code-quality'])
     {
         assert.ok(p.library.skills.includes(s), `${s} is a project copy`);
@@ -115,8 +113,7 @@ test('the seat is a read-only sonnet support seat whose findings each name a fil
     assert.strictEqual(fm.model, 'sonnet', 'pinned like the other support seats');
     assert.match(fm.description, /^Use /);
     // what the seat holds as Claude Code resolves it: a whole-server grant minus its removals (scripts/seat-tools.mts)
-    const seatTools = require('./seat-tools.mts') as typeof import('./seat-tools.mts');
-    const tools = [...seatTools.effectiveTools(fm.tools, fm.disallowedTools)];
+    const tools = [...effectiveTools(fm.tools, fm.disallowedTools)];
     for (const banned of ['Edit', 'Write', 'MultiEdit', 'NotebookEdit', 'Agent', 'Task'])
         assert.ok(!tools.includes(banned), `a read-only seat carries no ${banned}`);
     // built-in tools only since 2026-10-24: the LSP and grep locate, Bash reads git
@@ -231,7 +228,6 @@ test('the doc shape ties every finding to file:line and to the rule it breaks, o
 
 test('a quality/ folder with no watch.json is no docs domain - the engine never sections or versions it', async () =>
 {
-    const { repo, HOOKS } = require('./docs-fixture.mts') as typeof import('./docs-fixture.mts');
     const r = repo();
     const ENGINE = path.join(HOOKS, 'docs-command.mts');
     const saved = { dir: process.env.CLAUDE_PROJECT_DIR, docs: process.env.ALFRED_CODE_DOCS_PATH };
@@ -448,7 +444,7 @@ test('a code-quality capture started past the fresh-session trigger is offered a
     }
 });
 
-test('the CLAUDE.md seat counts match the agents on disk', () =>
+test('the instruction docs\' seat count matches the agents on disk', () =>
 {
     const n = fs.readdirSync(path.join(ROOT, 'stack', 'agents')).filter((f) => f.endsWith('.md')).length;
     const doc = readClaudeDocs();
@@ -475,16 +471,15 @@ test('the shared-rules registry pins the new homes of the loop and capture rules
 // recomputing it. Both captures write the whole file every run whatever the brief, and both loops hand them no status.
 test('the two quality captures write the whole file whatever the brief, and the loops hand them no findings status', () =>
 {
-    const flat = (t: string) => t.replace(/\s+/g, ' ');
     for (const cap of [ARCH_CAPTURE, CAPTURE])
     {
-        const step5 = ((flat(read(cap)).split('### 5. WRITE')[1] as string).split('### 6.')[0] as string);
+        const step5 = (squash(read(cap)).split('### 5. WRITE')[1] ?? '').split('### 6.')[0] ?? '';
         assert.match(step5, /one Write of the whole file - (?:never a per-claim edit stream: )?no Edit, no `sed`, no patch of the old text, the spill pass included/, cap);
         assert.match(step5, /A calling flow's brief that names what shipped or what remains is context for the (?:REPORT|report), never the scope: a 'reconcile' run still/, cap);
         assert.doesNotMatch(step5, /one batched edit pass/, `${cap}: a recomputed doc has no edit pass`);
     }
     for (const loop of ['stack/skills/loop-architecture-quality/SKILL.md', `${LOOP}/SKILL.md`])
-        assert.match(flat(read(loop)), /mode and TARGET only - never a status of the findings \(which shipped, which remain\)/, loop);
+        assert.match(squash(read(loop)), /mode and TARGET only - never a status of the findings \(which shipped, which remain\)/, loop);
 });
 
 // 2026-10-22: the preferences hook now hands the code entries to the code-quality analyzer at its start, so the capture

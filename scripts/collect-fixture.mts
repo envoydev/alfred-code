@@ -31,8 +31,8 @@ export interface Fixture
 }
 
 export const line = (o: unknown): string => JSON.stringify(o) + '\n';
-export const FIRST_MS = Date.parse('2026-11-01T10:00:00.000Z');
-export const LAST_MS = Date.parse('2026-11-01T11:00:00.000Z');
+const FIRST_MS = Date.parse('2026-11-01T10:00:00.000Z');
+const LAST_MS = Date.parse('2026-11-01T11:00:00.000Z');
 
 // The transcript rows of one session: the head lines, four timestamped rows from `firstMs` to `lastMs` (one Write of a
 // plan under the docs root), the closing bridge line.
@@ -58,7 +58,7 @@ export function transcriptRows({ sid, project, plan, firstMs, lastMs, marker = '
 }
 
 // Claude Code names a project's transcript folder after its path, every non-alphanumeric as '-'.
-export const encodeProject = (dir: string): string => dir.replace(/[^A-Za-z0-9]/g, '-');
+const encodeProject = (dir: string): string => dir.replace(/[^A-Za-z0-9]/g, '-');
 
 export function makeSession(opts: FixtureOptions = {}): Fixture
 {
@@ -120,11 +120,11 @@ export function makeSession(opts: FixtureOptions = {}): Fixture
 
 // The name-matched stores of the data root, for both sessions (the other session's content marked OTHER), and the
 // session-inspector status file under the project.
-export const SESSION_NAMES = (s: string): string[] => [
+const SESSION_NAMES = (s: string): string[] => [
     `AUTO-RUN-${s}`, `AUTO-TAKEN-${s}`, `AUTO-SAID-${s}`, `AUTO-COMPACT-${s}`, `COMPACT-STATE-${s}`, `twins-${s}.json`, `review-snapshot-${s}@c1.json`,
     `trivial-${s}`, `turn-check-${s}`, `AGENT-CAP-${s}-R-a1`, `SCORING-${s}`, `SCORING-HELD-${s}`, `preferences-${s}-main.json`,
 ];
-export function plantStores(fx: Fixture): void
+function plantStores(fx: Fixture): void
 {
     const at = new Date(fx.firstMs + 10000).toISOString();
     for (const [s, mark] of [[fx.sid, ''], [fx.otherSid, ' OTHER']] as const)

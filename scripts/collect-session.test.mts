@@ -2,19 +2,18 @@ import assert from 'node:assert';
 import { execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { makeSession, line } from './collect-fixture.mts';
+import { makeSession, line, transcriptRows } from './collect-fixture.mts';
 import type { Fixture } from './collect-fixture.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import { parseArgs, collect, scanTranscript, UsageError } from './collect-session-command.mts';
 import type { Receipt, ReceiptRow } from './collect-session-command.mts';
-import { STORES } from './collect-stores.mts';
+import { gate } from './collect-privacy.mts';
+import { STORES, requireQuiet } from './collect-stores.mts';
+import { SECRET_SHAPE } from './credential-shapes.mts';
 import { samePath } from './test-paths.mts';
-
-const require = createRequire(import.meta.url);
 
 type Deps = NonNullable<Parameters<typeof collect>[1]>;
 interface Outcome { code: number; message: string; receipt?: Receipt | undefined }
@@ -27,7 +26,7 @@ interface ContextJson
 
 // One collect of a fixture session: into <root>/out unless args name --out, the fixture's temp dir searched unless
 // args name --tmp (the real temp dir is never read), the fixture's isolated env and clock.
-export function attempt(fx: Fixture, args: string[] = [], deps: Deps = {}): Outcome
+function attempt(fx: Fixture, args: string[] = [], deps: Deps = {}): Outcome
 {
     const argv = [fx.transcript, ...args];
     if (!args.includes('--out')) argv.push('--out', fx.out);
@@ -35,7 +34,7 @@ export function attempt(fx: Fixture, args: string[] = [], deps: Deps = {}): Outc
     try { return collect(parseArgs(argv), { env: fx.env, now: fx.now, ...deps }); }
     catch (e) { if (e instanceof UsageError) return { code: 2, message: e.message }; throw e; }
 }
-export function run(fx: Fixture, args: string[] = [], deps: Deps = {}): Receipt
+function run(fx: Fixture, args: string[] = [], deps: Deps = {}): Receipt
 {
     const r = attempt(fx, args, deps);
     assert.strictEqual(r.code, 0, r.message);
@@ -43,13 +42,13 @@ export function run(fx: Fixture, args: string[] = [], deps: Deps = {}): Receipt
     return JSON.parse(fs.readFileSync(path.join(out, 'collected.json'), 'utf8'));
 }
 // The store's primary row (a denied file adds a row of the same id after it).
-export const row = (rc: Receipt, id: string): ReceiptRow =>
+const row = (rc: Receipt, id: string): ReceiptRow =>
 {
     const found = rc.stores.find((s) => s.id === id);
     if (!found) throw new Error(`no row for the store ${id}`);
     return found;
 };
-export function grepBundle(out: string, text: string): boolean
+function grepBundle(out: string, text: string): boolean
 {
     const walk = (dir: string): boolean => fs.readdirSync(dir, { withFileTypes: true }).some((e) =>
     {
@@ -98,6 +97,22 @@ test('usage errors exit 2 and write nothing', (t) =>
         assert.ok(!fs.existsSync(o), `${argv.length} args: out not created`);
     }
     assert.match(tryArgv([garbage, '--out', o]).message, /no session rows/);
+});
+
+// The entry a user's Node starts by path (capture-usage-report's run-mechanics.md): the floor check, the load of its
+// command module and main() run only there, and no other test reaches them.
+test('collect-session.js run by path exits 2 with the usage on a usage error, and collects a session end to end', (t) =>
+{
+    const entry = path.join(import.meta.dirname, 'collect-session.js');
+    const bare = spawnSync(process.execPath, [entry], { encoding: 'utf8', timeout: 30000 });
+    assert.strictEqual(bare.status, 2, bare.stderr);
+    assert.match(bare.stderr, /^collect-session: no transcript given\nusage: node scripts\/collect-session\.js </);
+    const fx = makeSession({}); t.after(fx.cleanup);
+    const r = spawnSync(process.execPath, [entry, fx.transcript, '--out', fx.out, '--tmp', fx.tmp],
+        { encoding: 'utf8', env: { ...process.env, ...fx.env }, timeout: 30000 });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, new RegExp(`^collected ${fx.sid}: `));
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(fx.out, 'collected.json'), 'utf8')).session, fx.sid);
 });
 
 test('an --out inside the transcript\'s own <sid>/ folder is refused', (t) =>
@@ -421,7 +436,6 @@ test('handoff rows are taken inside the window, with the overlap count', (t) =>
 
 test('requireQuiet puts back every env key a module sets or changes on load', (t) =>
 {
-    const { requireQuiet } = require('./collect-stores.mts') as typeof import('./collect-stores.mts');
     const fx = makeSession({}); t.after(fx.cleanup);
     const probe = fx.write('probe/env-probe.js', "process.env.COLLECT_QUIET_ADDED = '1'; process.env.COLLECT_QUIET_CHANGED = 'after'; module.exports = 7;\n");
     process.env.COLLECT_QUIET_CHANGED = 'before';
@@ -584,7 +598,7 @@ const projectRel = (fx: Fixture, file: string): string => path.relative(fx.proje
 function link(t: TestContext, target: string, at: string, dir: boolean): boolean
 {
     try { fs.symlinkSync(target, at, dir ? (process.platform === 'win32' ? 'junction' : 'dir') : 'file'); return true; }
-    catch (e) { t.skip(`no symlink here: ${(e as NodeJS.ErrnoException).code}`); return false; }
+    catch (e) { t.skip(`no symlink here: ${e instanceof Error && 'code' in e ? String(e.code) : String(e)}`); return false; }
 }
 
 test('docs the session wrote are copied, capped at 1 MB a file and 20 MB in all', (t) =>
@@ -763,7 +777,6 @@ test('the gate: not ignored refuses, allow-tracked writes, ignored writes, outsi
 
 test('the gate: a failed check-ignore refuses, and --allow-tracked still writes', () =>
 {
-    const { gate } = require('./collect-privacy.mts') as typeof import('./collect-privacy.mts');
     const failing = (_cmd: string, args: string[]): Buffer =>
     {
         if (args.includes('rev-parse')) return Buffer.from(process.cwd() + '\n');
@@ -1065,7 +1078,6 @@ test('collect-privacy.mts and collect-fixture.mts start git through runtime.mts,
 // O2: the collector judged a doc by the hook's credential shapes, and the GitLab personal token was not one of them.
 test('SECRET_SHAPE matches a GitLab personal token', () =>
 {
-    const { SECRET_SHAPE } = require('./credential-shapes.mts') as typeof import('./credential-shapes.mts');
     assert.strictEqual(SECRET_SHAPE.test(`the token ${'glpat' + '-' + 'x'.repeat(20)} here`), true);
     assert.strictEqual(SECRET_SHAPE.test('glpat' + '-' + 'x'.repeat(19)), false, 'one under the shape');
 });
@@ -1179,7 +1191,6 @@ test('the default project is the project the transcript\'s cwd belongs to', (t) 
 {
     const fx = makeSession({ git: true }); t.after(fx.cleanup);
     fs.mkdirSync(path.join(fx.project, 'src'), { recursive: true });
-    const { transcriptRows } = require('./collect-fixture.mts') as typeof import('./collect-fixture.mts');
     fs.writeFileSync(fx.transcript, transcriptRows({ sid: fx.sid, project: path.join(fx.project, 'src'),
         plan: path.join(fx.docsRoot, 'work', 'plans', 'p.md'), firstMs: fx.firstMs, lastMs: fx.lastMs }).map(line).join(''));
     assert.ok(samePath(run(fx).project, fx.project));

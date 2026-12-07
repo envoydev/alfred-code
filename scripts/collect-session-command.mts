@@ -16,12 +16,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as layout from '../stack/hooks/layout.mts';
-import { STORES, eachLine, toPosix, isDir, listDir, sidDir } from './collect-stores.mts';
+import { STORES, eachLine, toPosix, isDir, listDir, sidDir, relUnder } from './collect-stores.mts';
 import * as privacy from './collect-privacy.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./collect-session.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
-export const { realOf } = privacy;
+const { realOf, inside } = privacy;
 
 type Fsx = typeof import('node:fs');
 type Row = (typeof STORES)[number];
@@ -64,7 +64,7 @@ export interface Receipt
     stores: ReceiptRow[];
 }
 type Context = StoreCtx & { dataRootValue: string; platform: string; window: { from: string | null; to: string }; opts: Options };
-export interface Scan { rows: number; firstTs: string | null; lastTs: string | null; cwd: string | null; written: Set<string> }
+interface Scan { rows: number; firstTs: string | null; lastTs: string | null; cwd: string | null; written: Set<string> }
 interface ToolUse { type?: unknown; name?: unknown; input?: { file_path?: unknown; notebook_path?: unknown } }
 interface TranscriptLine { timestamp?: unknown; cwd?: unknown; message?: { content?: unknown } }
 interface Skipped { status: string; file: string; why: string }
@@ -76,14 +76,13 @@ interface BodyOp { dest: string; to: string; body: string; buf?: undefined; ledg
 type FileOp = LedgerOp | CopyOp | BufOp | BodyOp
 type Op = DirOp | FileOp
 interface Moved { status: string; why: string; rows?: number | undefined }
-type DocsRootOf = (root: string, options: { env: Record<string, string | undefined>; dataRoot: string }) => string;
 interface Acc { files: number; bytes: number; tos: string[]; skipped: Skipped[]; ops: Op[]; ledger?: Moved }
 interface Planned { row: Row; found: Found; acc: Acc; withheld: boolean }
 export interface ReceiptRow { id: string; status?: string | undefined; files?: number; bytes?: number; rows?: number | undefined; to?: string; why?: string | undefined; [key: string]: unknown }
 
-export const USAGE = 'usage: node scripts/collect-session.js <transcript.jsonl> --out <session folder> [--project <root>] '
+const USAGE = 'usage: node scripts/collect-session.js <transcript.jsonl> --out <session folder> [--project <root>] '
     + '[--data-root <dir>] [--tmp <dir>]... [--text copy|withhold] [--allow-tracked] [--move-tool-usage]';
-export const TAIL_MS = 120000;
+const TAIL_MS = 120000;
 // The docs caps (spec 4.3): a file past 1 MB, or one that would take the docs past 20 MB, is capped - named, not copied.
 const DOC_CAP = 1048576;
 const DOCS_TOTAL = 20971520;
@@ -95,7 +94,7 @@ const SECOND_COPY = /^(?:hook-blocks|tool-usage)-[^/]*\.jsonl$/;
 const WRITE_TOOLS = new Set<unknown>(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 
 export class UsageError extends Error {}
-export class Refusal extends Error {}
+class Refusal extends Error {}
 
 const errnoCode = (e: unknown): unknown => (typeof e === 'object' && e !== null && 'code' in e ? e.code : undefined);
 const messageOf = (e: unknown): unknown => (typeof e === 'object' && e !== null && 'message' in e ? e.message : undefined);
@@ -169,12 +168,6 @@ export function scanTranscript(file: string, { fs: fsx = fs }: { fs?: Fsx } = {}
     return { rows, firstTs: iso(firstMs), lastTs: iso(lastMs), cwd, written };
 }
 
-export const inside = (child: string, parent: string): boolean =>
-{
-    const rel = path.relative(parent, child);
-    return rel === '' || (!!rel && !rel.startsWith('..') && !path.isAbsolute(rel));
-};
-
 function walkFiles(fsx: Fsx, dir: string, test: (name: string) => boolean, out: string[] = []): string[]
 {
     let entries: Dirent[] = [];
@@ -189,7 +182,7 @@ function walkFiles(fsx: Fsx, dir: string, test: (name: string) => boolean, out: 
     return out;
 }
 
-export function resolveContext(opts: Options, deps: Deps = {}): Context
+function resolveContext(opts: Options, deps: Deps = {}): Context
 {
     const env = deps.env || process.env;
     const fsx = deps.fs || fs;
@@ -224,7 +217,7 @@ export function resolveContext(opts: Options, deps: Deps = {}): Context
     const dataRoot = path.resolve(project, dataRootValue);
     // docsRootOf splits its dataRoot on '/', so an absolute root is handed over relative to the project.
     const dataRootRel = path.isAbsolute(dataRootValue) ? toPosix(path.relative(project, dataRoot)) : dataRootValue;
-    const docsRoot = (layout.docsRootOf as unknown as DocsRootOf)(project, { env: stripped, dataRoot: dataRootRel });
+    const docsRoot = layout.docsRootOf(project, { env: stripped, dataRoot: dataRootRel });
     // The hooks' path helpers take a folder other than .alfred only as an absolute value.
     const ctxEnv = { ...stripped, ...(opts.dataRoot ? { ALFRED_CODE_DATA_PATH: toPosix(dataRoot) } : {}), ALFRED_CODE_DOCS_PATH: docsRoot };
 
@@ -300,7 +293,7 @@ const deniedName = (to: string): string | null =>
 };
 
 // PLANNING - every file a store would write, through the rules, before anything is written: the gate (4.4) judges the
-// whole list, and withhold counts the text it keeps back. An op is { dest, to, from | buf | body } or { dir }.
+// whole list, and withhold counts the text it keeps back.
 function planTree(fsx: Fsx, from: string, dest: string, to: string, acc: Acc): Acc
 {
     let st: import('node:fs').Stats;
@@ -434,7 +427,7 @@ function relocate(fsx: Fsx, src: string, target: string): Moved
 // --move-tool-usage: with no ledger in the bundle, one rename (a row the hook appends after it opens a new source file);
 // with one, the source goes to `<dest>.incoming` first and is merged in, so a run that dies leaves `.incoming` beside an
 // unchanged ledger or a merged ledger beside a stale `.incoming` - either merges cleanly next time.
-export function moveLedger(src: string, dest: string, { fs: fsx = fs, seed }: { fs?: Fsx; seed?: string | undefined } = {}): Moved
+function moveLedger(src: string, dest: string, { fs: fsx = fs, seed }: { fs?: Fsx; seed?: string | undefined } = {}): Moved
 {
     fsx.mkdirSync(path.dirname(dest), { recursive: true });
     const incoming = `${dest}.incoming`;
@@ -598,11 +591,7 @@ function storeRow(ctx: Context, row: Row, found: Found, acc: Acc, withheld: bool
     return r;
 }
 
-const relOrAbs = (project: string, p: string): string =>
-{
-    const rel = path.relative(project, p);
-    return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? toPosix(rel) : p;
-};
+const relOrAbs = (project: string, p: string): string => relUnder(project, p) ?? p;
 
 // The env git runs the gate in: this process's, no GIT_* variable (a hook's GIT_DIR would point it elsewhere), the
 // session's HOME, the PATH the caller passed.

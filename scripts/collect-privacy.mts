@@ -3,11 +3,9 @@
 // test. Each rule returns the reason a receipt row names - never the value it found.
 import fs from 'node:fs';
 import path from 'node:path';
-import { createRequire } from 'node:module';
 import { SECRET_SHAPE, PEM_PRIVATE } from './credential-shapes.mts';
+import { execCommand } from './install/runtime.mts';
 import environment from '../meta/environment.json' with { type: 'json' };
-
-const require = createRequire(import.meta.url);
 
 interface FsLike
 {
@@ -20,9 +18,9 @@ interface GateResult { ok: boolean; why: string; firstKept?: string | undefined 
 interface RunFailure { code?: string; status?: number | null; signal?: string | null; stdout?: unknown; stderr?: unknown; message?: unknown }
 
 // meta/environment.json's pattern for credential-named variables, the one copy the secret guard and layout.mts pin to.
-export const SECRET_KEY_RE = new RegExp(environment.secret_key_pattern, 'i');
+const SECRET_KEY_RE = new RegExp(environment.secret_key_pattern, 'i');
 
-// Never copied by name, any letter case, whatever the class or flag (spec 4.4): [rule, test].
+// Never copied by name, any letter case, whatever the class or flag (spec 4.4).
 const EXACT = ['.secrets', '.sensitive-data', 'settings.json', 'settings.local.json', '.credentials.json', 'credentials.json',
     'installed_plugins.json', '.env', '.npmrc', '.netrc', '.git-credentials', '.pypirc', 'id_rsa', 'id_ecdsa', 'id_ed25519', 'id_dsa'];
 const SUFFIXES = ['.env', '.pem', '.key', '.p12', '.pfx', '.jks', '.keystore', '.kdbx'];
@@ -59,17 +57,22 @@ export function realInside(fsx: FsLike, file: string, root: string): boolean
 {
     const real = (p: string): string | null =>
     {
-        try { return (fsx.realpathSync.native || fsx.realpathSync)(p); }
+        try { return realpath(fsx, p); }
         catch { return null; }
     };
     const f = real(file);
     const r = real(root);
     if (!f || !r) return false;
-    const rel = path.relative(r, f);
-    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+    return inside(f, r);
 }
 
-const realpath = (fsx: FsLike, p: string): string => (fsx.realpathSync.native || fsx.realpathSync)(p);
+export const realpath = (fsx: FsLike, p: string): string => (fsx.realpathSync.native || fsx.realpathSync)(p);
+// True when `child` is `parent` or lies under it, judged on the paths as given.
+export const inside = (child: string, parent: string): boolean =>
+{
+    const rel = path.relative(parent, child);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+};
 // A path's real spelling when part of it does not exist yet: the nearest existing ancestor's real path plus the rest.
 export function realOf(fsx: FsLike, p: string): string
 {
@@ -92,12 +95,14 @@ export function realOf(fsx: FsLike, p: string): string
 // write (`paths`, bundle-relative and '/'-separated), or `allowTracked`. Judged on real paths (a /var temp root is
 // /private/var to git), with the hooks' safe git flags; `why` is the receipt's gate value, or the refusal.
 const GIT_MAX = 67108864;
+// The fields of what a git run threw - an Error from execCommand or the seam - read without a cast.
+const failureOf = (error: unknown): RunFailure => (typeof error === 'object' && error !== null ? error : {});
 export function gate(out: string, paths: string[], opts: GateOptions = {}): GateResult
 {
     const fsx = opts.fs || fs;
     // git starts through runtime.mts (its Windows resolution, the repo's one route to an external command); the seam
     // keeps execFileSync's contract - a failed start throws with no status and no signal
-    const run = opts.execFileSync || (require('./install/runtime.mts') as typeof import('./install/runtime.mts')).execCommand;
+    const run = opts.execFileSync || execCommand;
     const base = realOf(fsx, out);
     let cwd = base;
     while (!fsx.existsSync(cwd) && path.dirname(cwd) !== cwd) cwd = path.dirname(cwd);
@@ -105,7 +110,7 @@ export function gate(out: string, paths: string[], opts: GateOptions = {}): Gate
         { cwd: at, input, env: { ...(opts.env || process.env), GIT_OPTIONAL_LOCKS: '0' }, stdio: ['pipe', 'pipe', 'pipe'], maxBuffer: GIT_MAX });
     let top: string;
     try { top = String(git(['rev-parse', '--show-toplevel'], cwd)).trim(); }
-    catch (error) { const e = error as RunFailure; return { ok: true, why: e.code === 'ENOENT' || (e.status == null && !e.signal) ? 'git not found' : 'no work tree' }; }
+    catch (error) { const e = failureOf(error); return { ok: true, why: e.code === 'ENOENT' || (e.status == null && !e.signal) ? 'git not found' : 'no work tree' }; }
     if (!top) return { ok: true, why: 'no work tree' };
     const realTop = realOf(fsx, top);
     const rels = paths.map((p) => path.relative(realTop, path.join(base, ...p.split('/'))).split(path.sep).join('/'));
@@ -113,14 +118,14 @@ export function gate(out: string, paths: string[], opts: GateOptions = {}): Gate
     try { stdout = git(['check-ignore', '--stdin', '-z', '-v', '-n'], realTop, rels.join('\0') + '\0'); }
     catch (error)
     {
-        const e = error as RunFailure;
+        const e = failureOf(error);
         if (e.status === 1 && e.stdout) stdout = e.stdout;
         else if (opts.allowTracked) return { ok: true, why: 'allow-tracked' };
         else return { ok: false, why: `--out ${out} lies in the git work tree ${realTop}, and git check-ignore failed (${String(e.stderr || e.message).trim().split('\n')[0]}) - pass --allow-tracked only with the user's consent`, firstKept: rels[0] };
     }
     // -z -v -n: <source> NUL <line> NUL <pattern> NUL <path> NUL per path; an empty or '!' pattern keeps the path.
     const fields = String(stdout).split('\0');
-    const ignored = new Set();
+    const ignored = new Set<string>();
     for (let i = 0; i + 3 < fields.length; i += 4)
     {
         const pattern = fields[i + 2];

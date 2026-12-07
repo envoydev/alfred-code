@@ -2,8 +2,6 @@
 // usage-collector design of 2026-11-04). Each row's `find(ctx)` is PURE:
 // it reads the sources and returns what to write (`items`), never writing; the collector gates and writes them.
 //
-//   StoreRow = { id, cls: 'meta'|'text', match, kind?, prefix?, prefixes?, name?, sweeps?, prunes?, find, held }
-//   Found    = { items: Item[], why?, status?, torn?, matched?, overlap?, root?, legacy? }
 //   Item     = { to: <posix path under the bundle>, from?: <abs file or dir>, body?: <text>, root?, rows?, cls? }
 //
 // `root` is the source root an item's real path must stay in (spec 4.4), else the folder it was listed from. A row
@@ -16,6 +14,7 @@ import type { Stats } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import * as layout from '../stack/hooks/layout.mts';
+import { realpath } from './collect-privacy.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -23,10 +22,9 @@ type Fsx = typeof import('node:fs');
 type JsonObject = { [key: string]: unknown } | null;
 type StoreClass = 'meta' | 'text';
 interface Variables { values: Record<string, string | undefined>; from: Record<string, string | undefined> }
-type VariablesOf = (projectRoot: string, options: { env: Record<string, string | undefined>; layers: string; dataRoot: string }) => Variables;
 interface PluginEntry { projectPath?: unknown; scope?: unknown; version?: unknown }
 interface StateEntries { dir: string; names: string[] }
-interface Cache { variables?: Variables | undefined; docsLog?: JsonObject[] | undefined; [key: string]: unknown }
+interface Cache { variables?: Variables | undefined; docsLog?: JsonObject[] | undefined; states?: Map<string, StateEntries>; roots?: Map<string, string[]> }
 interface Ctx
 {
     transcript: string;
@@ -90,7 +88,7 @@ interface StoreRow
     held: (ctx: Ctx) => string[];
 }
 
-export const CHUNK = 1048576;
+const CHUNK = 1048576;
 
 // Every line of a file, read in 1 MB chunks with the partial line carried over, so a line of any length arrives whole
 // and a store of any size is never held in memory. `onLine(text, last)` - `last` is true for a final line with no
@@ -124,6 +122,12 @@ export function eachLine(file: string, fsx: Fsx, onLine: (text: string, last: bo
 }
 
 export const toPosix = (p: string): string => p.split(path.sep).join('/');
+// `file`'s path under `root`, '/'-separated, judged on the paths as given; null when it is `root` itself or lies outside.
+export const relUnder = (root: string, file: string): string | null =>
+{
+    const rel = path.relative(root, file);
+    return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? toPosix(rel) : null;
+};
 export const sidDir = (ctx: Ctx): string => path.join(path.dirname(ctx.transcript), ctx.sid);
 export function isDir(fsx: Fsx, dir: string): boolean
 {
@@ -136,33 +140,36 @@ export function listDir(fsx: Fsx, dir: string): string[]
     catch { return []; }
 }
 
-export const exists = (fsx: Fsx, p: string): boolean =>
+const exists = (fsx: Fsx, p: string): boolean =>
 {
     try { fsx.statSync(p); return true; }
     catch { return false; }
 };
 // A file or folder the hooks keep under the data root, copied to the same path under the bundle's data/.
-export const dataItem = (ctx: Ctx, file: string): Item => ({ to: `data/${toPosix(path.relative(ctx.dataRoot, file))}`, from: file, root: ctx.dataRoot });
+const dataItem = (ctx: Ctx, file: string): Item => ({ to: `data/${toPosix(path.relative(ctx.dataRoot, file))}`, from: file, root: ctx.dataRoot });
 
 // One listing of a state folder per run and root.
-export function stateEntries(ctx: Ctx, kind: string, root: string = ctx.project): StateEntries
+function stateEntries(ctx: Ctx, kind: string, root: string = ctx.project): StateEntries
 {
     const key = `state:${kind}:${root}`;
-    if (!ctx.cache[key])
+    const states = (ctx.cache.states ??= new Map<string, StateEntries>());
+    let entries = states.get(key);
+    if (!entries)
     {
         const dir = layout.statePath(root, kind, '', ctx.env);
-        ctx.cache[key] = { dir, names: listDir(ctx.fs, dir) };
+        entries = { dir, names: listDir(ctx.fs, dir) };
+        states.set(key, entries);
     }
-    return ctx.cache[key] as StateEntries;
+    return entries;
 }
 
 const realOrSelf = (fsx: Fsx, p: string): string =>
 {
-    try { return (fsx.realpathSync.native || fsx.realpathSync)(p); }
+    try { return realpath(fsx, p); }
     catch { return path.resolve(p); }
 };
 // A hook module loaded for one function, with the process env put back after: hook-prelude.mts applies a project's
-// variables to process.env on load (hook-prelude.mts:65), and the collector reads no ALFRED_CODE_* value of its own.
+// variables to process.env on load (its `applyVariables` call), and the collector reads no ALFRED_CODE_* value of its own.
 export function requireQuiet(file: string): unknown
 {
     const before = { ...process.env };
@@ -177,8 +184,8 @@ export function requireQuiet(file: string): unknown
 // preferences: every checkout hook-prelude.mts checkoutsOf names (preferences-session.js contextOf).
 function rootsFor(ctx: Ctx, kind: string): string[]
 {
-    const key = `roots:${kind}`;
-    if (ctx.cache[key]) return ctx.cache[key] as string[];
+    const cached = ctx.cache.roots?.get(kind);
+    if (cached) return cached;
     const roots = [ctx.project];
     try
     {
@@ -186,15 +193,16 @@ function rootsFor(ctx: Ctx, kind: string): string[]
         else if (kind === 'preferences') roots.push(...(requireQuiet('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts')).checkoutsOf(realOrSelf(ctx.fs, ctx.project)));
     }
     catch { /* the project alone */ }
-    const seen = new Set();
-    ctx.cache[key] = roots.filter(Boolean).filter((r) =>
+    const seen = new Set<string>();
+    const unique = roots.filter(Boolean).filter((r) =>
     {
         const real = realOrSelf(ctx.fs, r);
         if (seen.has(real)) return false;
         seen.add(real);
         return true;
     });
-    return ctx.cache[key] as string[];
+    (ctx.cache.roots ??= new Map<string, string[]>()).set(kind, unique);
+    return unique;
 }
 // The `root` a receipt row names: the real path of the root that held the store, when it is not the project.
 const otherRoot = (ctx: Ctx, root: string): string | undefined => (realOrSelf(ctx.fs, root) === realOrSelf(ctx.fs, ctx.project) ? undefined : realOrSelf(ctx.fs, root));
@@ -217,7 +225,7 @@ function redirectOf(ctx: Ctx): string | null
     return value ? path.resolve(ctx.project, value) : null;
 }
 // The lines of a JSONL store `keep` takes, streamed; a line that does not parse is counted torn.
-export function rowsOf(ctx: Ctx, file: string, keep: (o: JsonObject) => unknown): { kept: string[]; objs: JsonObject[]; torn: number }
+function rowsOf(ctx: Ctx, file: string, keep: (o: JsonObject) => unknown): { kept: string[]; objs: JsonObject[]; torn: number }
 {
     const kept: string[] = [];
     const objs: JsonObject[] = [];
@@ -236,7 +244,7 @@ export function rowsOf(ctx: Ctx, file: string, keep: (o: JsonObject) => unknown)
 function readJson(ctx: Ctx, file: string): { value?: unknown; error?: string }
 {
     try { return { value: JSON.parse(ctx.fs.readFileSync(file, 'utf8')) }; }
-    catch (e) { return { error: (e as Error).message }; }
+    catch (e) { return { error: e instanceof Error ? e.message : String(e) }; }
 }
 const DAYS_30_MS = 2592000000;
 const TRIM_AT = 40;
@@ -286,7 +294,7 @@ const OWN_LAYERS = new Set<string | undefined>(['settings.local.json', 'own', 'e
 const variables = (ctx: Ctx): Variables =>
 {
     if (ctx.cache.variables) return ctx.cache.variables;
-    const read = (layers: string): Variables => (layout.variablesOf as unknown as VariablesOf)(ctx.project, { env: ctx.stripped, layers, dataRoot: ctx.dataRootRel });
+    const read = (layers: string): Variables => layout.variablesOf(ctx.project, { env: ctx.stripped, layers, dataRoot: ctx.dataRootRel });
     const v = read('files');
     const all = read('all');
     for (const [key, value] of Object.entries(all.values))
@@ -301,7 +309,7 @@ const EDGE_MAX = 8388608;
 
 // The first top-level timestamp read forward from a transcript's head, in 64 KB steps up to 8 MB, a line read whole;
 // null when none is found inside the budget.
-export function headTs(fsx: Fsx, file: string): number | null
+function headTs(fsx: Fsx, file: string): number | null
 {
     let fd: number;
     try { fd = fsx.openSync(file, 'r'); }
@@ -402,7 +410,7 @@ const HISTORY_DAYS_MS = 15552000000;
 
 // One row per name prefix under state/sessions/, in the spec's order (4.3). The forge store (ACTS-, REFS-, NOTE-, PAUSE-)
 // left with the ref watch (complexity stage 1 B9).
-export const SESSION_PREFIXES: [string, StoreClass][] = [
+const SESSION_PREFIXES: [string, StoreClass][] = [
     ['AUTO-RUN-', 'meta'], ['AUTO-TAKEN-', 'meta'], ['AUTO-SAID-', 'meta'], ['AUTO-COMPACT-', 'meta'], ['COMPACT-STATE-', 'meta'], ['twins-', 'meta'],
     ['review-snapshot-', 'meta'], ['trivial-', 'meta'], ['untracked-', 'meta'], ['turn-check-', 'text'],
     ['AGENT-CAP-', 'meta'], ['SCORING-', 'text'], ['preferences-', 'text'], ['rules-', 'meta'],
@@ -441,7 +449,7 @@ const prefixRow = (kind: string, prefix: string, cls: StoreClass): StoreRow => (
         const { dir, names } = stateEntries(ctx, kind);
         if (!names.length && root === undefined && !items.length) return { items };
         // The untracked pointer names its untracked-at-start record, which is keyed by HEAD and holds no sid
-        // (docs-session.js:542-551): the record comes with it, its basename only, from the same folder.
+        // (docs-session-command.mts, where the pointer is written and read): the record comes with it, its basename only, from the same folder.
         if (prefix === 'untracked-')
         {
             const pointer = path.join(dir, `untracked-session-${ctx.sid}`);
@@ -471,21 +479,13 @@ const unlistedRow = (kind: string, prefixes: string[], skip: string[] = []): Sto
 
 // The hook temp files (spec 4.3): the prefixes every one starts with - the one list the tmp row and the drift test's sweep
 // check read - and the names never collected: the V8 compile cache and the machine-wide stop-contract log.
-export const TMP_PREFIXES = ['alfred-', 'guard-', 'docs-session-'];
+const TMP_PREFIXES = ['alfred-', 'guard-', 'docs-session-'];
 const TMP_NEVER = [/^alfred-v8-.*\.bin$/, /^guard-stop-contract\.log$/];
 // A path's place under the docs root, posix: lexically under it, else under its real path (a transcript naming
 // /private/var for a /var root); null when outside.
 function docsRel(ctx: Ctx, abs: string): string | null
 {
-    const under = (file: string, root: string): string | null =>
-    {
-        const rel = path.relative(root, file);
-        return rel && !rel.startsWith('..') && !path.isAbsolute(rel) ? toPosix(rel) : null;
-    };
-    const lexical = under(abs, ctx.docsRoot);
-    if (lexical !== null) return lexical;
-    const real = under(realOrSelf(ctx.fs, abs), realOrSelf(ctx.fs, ctx.docsRoot));
-    return real;
+    return relUnder(ctx.docsRoot, abs) ?? relUnder(realOrSelf(ctx.fs, ctx.docsRoot), realOrSelf(ctx.fs, abs));
 }
 
 export const STORES: StoreRow[] = [
@@ -558,7 +558,7 @@ export const STORES: StoreRow[] = [
         {
             const file = layout.findState(ctx.project, 'history', `${ctx.sid}.json`, ctx.env);
             if (exists(ctx.fs, file)) return { items: [{ to: `data/state/history/${ctx.sid}.json`, from: file }] };
-            // history-session.js:89 keeps the 200 newest records and 180 days (history.js:322-325, by mtime).
+            // history-session-command.mts keeps the 200 newest records and 180 days (history-command.mts prune, by mtime).
             if (ctx.now - ctx.lastMs > HISTORY_DAYS_MS) return { items: [], why: 'pruned' };
             const dir = path.dirname(file);
             let newer = 0;
@@ -686,7 +686,7 @@ export const STORES: StoreRow[] = [
         held: () => ['data/statistics/docs-log.jsonl'],
     },
     {
-        // fresh-session.mts:304-318 - the newest 40 compactions, 30 days, none under 50,000 tokens.
+        // fresh-session.mts recordCompactPoint - the newest 40 compactions, 30 days, none under 50,000 tokens.
         id: 'compact-points', cls: 'meta', match: 'row', kind: 'sessions', name: 'compact-points.json', inData: true,
         find: (ctx) =>
         {
@@ -702,7 +702,7 @@ export const STORES: StoreRow[] = [
         held: () => ['data/state/sessions/compact-points.json'],
     },
     {
-        // fresh-session.mts:160-174 - { [sid]: { model, at } }, the newest 40 sessions.
+        // fresh-session.mts recordSessionModel - { [sid]: { model, at } }, the newest 40 sessions.
         id: 'models', cls: 'meta', match: 'row', kind: 'sessions', name: 'models.json', inData: true,
         find: (ctx) =>
         {
@@ -767,7 +767,7 @@ export const STORES: StoreRow[] = [
     },
     {
         // A hook temp file directly in a searched dir, named by one of the prefixes and holding the sid, or the sid
-        // with every non-alphanumeric as '_' (guard-fresh-session-start.js:171 keys its files by the transcript path).
+        // with every non-alphanumeric as '_' (guard-fresh-session-start-command.mts keys its files by the transcript path).
         id: 'tmp', cls: 'text', match: 'tmp', sweeps: true, content: true, prefixes: TMP_PREFIXES,
         find: (ctx) =>
         {
