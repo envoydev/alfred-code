@@ -1,43 +1,3 @@
-// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
-// hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
-// this hook running - envOf falls back to the bare ALFRED_CODE_ read (pre-2.0.0 behaviour) the same
-// way.
-import fs, { existsSync, realpathSync } from 'fs';
-import { createRequire } from 'node:module';
-import path from 'path';
-import { fileURLToPath } from 'node:url';
-const ENTRY_FILE = fileURLToPath(new URL('./instrument-tool-usage.js', import.meta.url));
-const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
-const require = createRequire(import.meta.url);
-
-// The members of hook-prelude.mts, layout.mts and the event this file reads.
-interface Prelude
-{
-  envOf: (env: NodeJS.ProcessEnv, suffix: string) => string | undefined;
-  standDown: (hook: string) => boolean;
-  cursorStandDown: (input: ToolEvent, file: string) => boolean;
-}
-interface Layout { statsPath: (root: string, parts: string[]) => string }
-interface ToolEvent
-{
-  tool_name?: string;
-  tool_input?: Record<string, unknown>;
-  session_id?: string;
-  cwd?: string;
-  tool_use_id?: string;
-  agent_id?: string;
-}
-interface PluginManifest { name?: unknown; version?: unknown }
-
-let envOf = (env: NodeJS.ProcessEnv, suffix: string): string | undefined => env[`ALFRED_CODE_${suffix}`];
-if (IS_MAIN) {
-  try {
-    const prelude = require('./hook-prelude.mts') as Prelude;
-    envOf = prelude.envOf;
-    if (prelude.standDown('instrument-tool-usage')) process.exit(0);
-  } catch { /* an install without the prelude runs the hook unchanged */ }
-}
-
 // installer-managed - update overwrites local edits; put project policy in a separate hook file.
 // instrument-tool-usage.js - env-gated PreToolUse instrumentation (wired by default, OFF by default).
 //
@@ -62,16 +22,46 @@ if (IS_MAIN) {
 // Coverage note: PreToolUse fires for the session's tool calls; where the running Claude
 // Code build propagates PreToolUse into dispatched subagents, their internal Skill / MCP
 // calls are captured too - verify coverage against a known run before trusting a tally.
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+const ENTRY_FILE = fileURLToPath(new URL('./instrument-tool-usage.js', import.meta.url));
+const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
+const require = createRequire(import.meta.url);
+
+// The members of hook-prelude.mts, layout.mts and the event this file reads.
+type Prelude = Pick<typeof import('./hook-prelude.mts'), 'envOf' | 'standDown' | 'cursorStandDown'>;
+type Layout = Pick<typeof import('./layout.mts'), 'statsPath'>;
+interface ToolEvent
+{
+  tool_name?: string;
+  tool_input?: Record<string, unknown>;
+  session_id?: string;
+  cwd?: string;
+  tool_use_id?: string;
+  agent_id?: string;
+}
+interface PluginManifest { name?: unknown; version?: unknown }
+
+// STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
+// hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
+// this hook running - envOf falls back to the bare ALFRED_CODE_ read (pre-2.0.0 behaviour) the same
+// way.
+let envOf = (env: NodeJS.ProcessEnv, suffix: string): string | undefined => env[`ALFRED_CODE_${suffix}`];
+if (IS_MAIN) {
+  try {
+    const prelude = require('./hook-prelude.mts') as Prelude;
+    envOf = prelude.envOf;
+    if (prelude.standDown('instrument-tool-usage')) process.exit(0);
+  } catch { /* an install without the prelude runs the hook unchanged */ }
+}
 
 // The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
 const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
 const docsRootEnv = (): string => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
-
-// `1` only, as environment.json reads it: `true` once switched this hook on where the copy route's shell gate kept it
-// off (audit 2026-10-08 row 29). The gate went in 3.0.0 - the switch lives in .variables, which no shell test reads.
-if (String(envOf(process.env, 'INSTRUMENT') || '').trim() !== '1') process.exit(0); // off unless explicitly switched on
 
 // pinned copy of guard-secret-value.js SECRET_SHAPE, no g flag (shared-rules: credential-literal-shapes)
 const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
@@ -86,19 +76,28 @@ const hint = (s: unknown, cap = 60): string => String(s).replace(new RegExp(SECR
 // is gone or was rewritten after it (audit 2026-10-11 SD14: ~8 calls spent deriving one by hand).
 function stackVersion(fs: typeof import('fs'), path: typeof import('path')): string | null {
   try {
-    const m = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8')) as PluginManifest | null;
-    if (m && m.name === 'alfred-code' && m.version) return String(m.version).slice(0, 40);
+    const manifest = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', '..', 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8')) as PluginManifest | null;
+    if (manifest && manifest.name === 'alfred-code' && manifest.version) return String(manifest.version).slice(0, 40);
   } catch { /* not the plugin route */ }
   try {
-    const v = /^version:[ \t]*(\S+)/m.exec(fs.readFileSync(path.join(import.meta.dirname, '..', 'alfred-code.stamp'), 'utf8'));
-    if (v) return (v[1] as string).slice(0, 40);
+    const stamped = /^version:[ \t]*(\S+)/m.exec(fs.readFileSync(path.join(import.meta.dirname, '..', 'alfred-code.stamp'), 'utf8'));
+    if (stamped) return (stamped[1] as string).slice(0, 40);
   } catch { /* no stamp beside a copied hook */ }
   return null;
 }
 
-let raw = '';
-process.stdin.on('data', (d: Buffer | string) => (raw += d));
-process.stdin.on('end', () => {
+// The hook's run, under IS_MAIN only: off unless switched on, else one row for the call the payload on stdin names.
+function main(): void {
+  // `1` only, as environment.json reads it: `true` once switched this hook on where the copy route's shell gate kept it
+  // off (audit 2026-10-08 row 29). The gate went in 3.0.0 - the switch lives in .variables, which no shell test reads.
+  if (String(envOf(process.env, 'INSTRUMENT') || '').trim() !== '1') process.exit(0); // off unless explicitly switched on
+  let raw = '';
+  process.stdin.on('data', (chunk: Buffer | string) => (raw += chunk));
+  process.stdin.on('end', () => logCall(raw));
+}
+
+// One JSONL row for the call in `raw`, the hook's stdin. Any failure writes nothing, and the call always goes on.
+function logCall(raw: string): void {
   try {
     const ev = JSON.parse(raw || '{}') as ToolEvent;
     const tool = ev.tool_name || '';
@@ -171,4 +170,6 @@ process.stdin.on('end', () => {
     // never break a tool call because instrumentation hiccuped
   }
   process.exit(0);
-});
+}
+
+if (IS_MAIN) main();

@@ -2,16 +2,15 @@
 // pattern). One file per session under <data root>/state/history/, upserted at every Stop from the transcript
 // bytes added since the last pass plus three git facts. What was DONE and what the user RULED - docs
 // hold what is true, memory what was learned, git only what was committed. No model call, fail-open.
-import fs from 'fs';
-import path from 'path';
-import os from 'os';
-import { execFileSync } from 'child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
-import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import type { Status } from './plan-status-command.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./history.js', import.meta.url));
-const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
+const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
 type LayoutModule = typeof import('./layout.mts');

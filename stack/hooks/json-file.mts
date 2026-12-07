@@ -24,7 +24,7 @@ export interface JsonFormat { bom: boolean; indent: string; eol: string; final: 
 
 export function formatOf(text: string | null | undefined): JsonFormat
 {
-    const bom = typeof text === 'string' && text.startsWith('﻿');
+    const bom = typeof text === 'string' && text.startsWith('\uFEFF');
     const body = typeof text === 'string' ? stripBom(text) : '';
     if (!body.trim()) return { bom, indent: '  ', eol: '\n', final: true };
     const indented = body.split(/\r?\n/).find((l) => /^[ \t]+\S/.test(l));
@@ -38,4 +38,4 @@ export function formatOf(text: string | null | undefined): JsonFormat
 
 // `data` as JSON in `format` (formatOf's shape).
 export const stringifyLike = (data: unknown, format: JsonFormat): string =>
-    `${format.bom ? '﻿' : ''}${JSON.stringify(data, null, format.indent).split('\n').join(format.eol)}${format.final ? format.eol : ''}`;
+    `${format.bom ? '\uFEFF' : ''}${JSON.stringify(data, null, format.indent).split('\n').join(format.eol)}${format.final ? format.eol : ''}`;

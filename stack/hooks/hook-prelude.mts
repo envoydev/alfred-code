@@ -3,7 +3,7 @@
 //
 // The gates every stack hook runs before it does anything, kept in ONE file because a copy
 // of the same twelve lines inlined in every hook is a chance to drift per hook. The hooks already reach
-// siblings this way (`require('./docs.js')`, `model-windows.json` through `__dirname`), so this is
+// siblings this way (`require('./layout.mts')`, `model-windows.json` through `import.meta.dirname`), so this is
 // the established shape rather than a new one.
 //
 // GATE 1 - ALFRED_CODE_HOOKS_OFF. A csv of hook names a project does not want. It replaces the
@@ -54,6 +54,7 @@
 // guard that goes silent on a malformed file is a guard an attacker turns off by corrupting a file.
 import fs from 'node:fs';
 import type { SpawnSyncOptions } from 'node:child_process';
+import crypto from 'node:crypto';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -79,7 +80,9 @@ interface ToolInput { file_path?: unknown; path?: unknown; command?: unknown; [k
 interface LinkToken { token: string; key: string; host: string; seconds: number; kind: string }
 interface BlockOptions { env?: Env | undefined; guard?: string | undefined; cls?: unknown; route?: unknown; updatedInput?: unknown }
 interface BlockRecord { decision?: unknown; reason?: unknown; cls?: unknown; route?: unknown; run?: unknown }
-interface Verdict { decision: string; said: string; hookSpecificOutput: Record<string, unknown> }
+// The PreToolUse answer a block writes: an ask carries the model's text and any input change, a deny neither.
+interface BlockOutput { hookEventName: 'PreToolUse'; permissionDecision: 'ask' | 'deny'; permissionDecisionReason: string; additionalContext?: string; updatedInput?: Payload }
+interface Verdict { decision: string; said: string; hookSpecificOutput: BlockOutput }
 interface ToolResult { found: boolean; isError?: boolean; text?: string }
 interface ScoringState { usable: boolean; on: boolean; level: number; rounds: number; outputs: string[]; ignored: string[]; source: string; copy: string | null }
 interface ScanBudget { limits: { bytes: number; depth: number; gitJudged: number }; take(n: unknown): boolean; over(): boolean; deep(depth: number): boolean; judge(): boolean; readonly why: string; readonly bytes: number }
@@ -109,7 +112,7 @@ catch { /* the process env as it stands */ }
 // as the first 65,536 bytes on Node 22.16 and 22.23 alike (8,192 on 22.16 for a smaller write), unparseable - so
 // the harness ran the call unredacted. Every hook and CLI here exits through process.exit, so the streams are
 // made blocking before the first write, as Node already makes a terminal: a write returns once the pipe holds
-// it. A file and a Linux pipe are synchronous anyway. `_handle.setBlocking` is libuv's uv_stream_set_blocking,
+// it. A file is synchronous anyway (nodejs.org/api/process.html, 'A note on process I/O'). `_handle.setBlocking` is libuv's uv_stream_set_blocking,
 // the call the set-blocking package makes; a stream without it keeps Node's default. Every hook loads this
 // file first, so loading it is the call; a CLI makes it in its main block.
 export function blockingStdio(streams: Blockable[] = [process.stdout, process.stderr]): void
@@ -126,7 +129,7 @@ blockingStdio();
 // (through 0.2.4x). Only a `$CLAUDE_PROJECT_DIR/.claude/hooks/<file>` command counts - a user
 // running their own copy of a same-named hook from their own path is NOT this hook's twin, and the
 // plugin must keep working for them.
-export const COPIED_PREFIX = '$CLAUDE_PROJECT_DIR/.claude/hooks/';
+const COPIED_PREFIX = '$CLAUDE_PROJECT_DIR/.claude/hooks/';
 
 function baseName(hook: unknown): string
 {
@@ -149,7 +152,7 @@ export function envOf(env: Record<string, unknown>, suffix: string): unknown
 export const HOOK_PROFILES: string[] = ['minimal', 'standard', 'strict'];
 // The seeded-off switches strict turns on: a deterministic check, never a monitor that judges the
 // model's habits (those stay log-only until measured) nor instrumentation (measurement, not a check).
-export const STRICT_ON = new Set(['TURN_CHECK']);
+const STRICT_ON = new Set(['TURN_CHECK']);
 
 export function hookProfile(env?: Env): string
 {
@@ -389,7 +392,7 @@ export function writeTwinSnapshot(root: string, sessionId: unknown, env: Env = p
     }
     catch { return false; }
 }
-export function twinSnapshot(root: string, sessionId: unknown, env: Env = process.env): Set<string> | null | undefined
+function twinSnapshot(root: string, sessionId: unknown, env: Env = process.env): Set<string> | null | undefined
 {
     const file = twinFileOf(root, sessionId, env);
     if (!file) return null;
@@ -464,7 +467,7 @@ export function neverSetUp(env?: Env): boolean
 // invocation never carries an argument (every catalog row's args field is empty), so a leading
 // `--<flag>` says this is the CLI, and a CLI is never gated: switching a guard off must not take
 // away the sanctioned way to READ a credential's presence.
-export function isCliInvocation(argv?: string[]): boolean
+function isCliInvocation(argv?: string[]): boolean
 {
     return /^--/.test(String((argv || process.argv)[2] || ''));
 }
@@ -529,7 +532,7 @@ export const AWAY_AFTER_MS = 10 * 60 * 1000;
 // Whether the user is away under a live stamp: the newest row the user TYPED (typedRowText) in the transcript's tail
 // windows is AWAY_AFTER_MS old or more. No transcript, no typed row in the widest window, or one with no timestamp is
 // away - the stamp's old reading.
-export function userAway(input?: Payload | null, now = Date.now()): boolean
+function userAway(input?: Payload | null, now = Date.now()): boolean
 {
     const file = input && typeof input === 'object' && typeof input.transcript_path === 'string' ? input.transcript_path : '';
     const at = file ? lastTypedAt(file) : 0;
@@ -571,7 +574,7 @@ function lastTypedAt(file: string): number
 // person-directed ask has nobody to answer it - measured: a fresh-session Stop block demanding an ask while three
 // seats ran under AUTO (9a4ef375), and a post-compaction 'ask the user' that a literal follower would have ended an
 // overnight run on (c6142301). The project root is the env's or the payload's own cwd, never this process's cwd.
-export const AUTO_STAMP_MAX_MS = 8 * 60 * 60 * 1000;
+const AUTO_STAMP_MAX_MS = 8 * 60 * 60 * 1000;
 // A stamp an auto-run start writes (guard-fresh-session-start.js, at a typed `/alfred-code:mode:auto-run on` or a typed
 // `/mode-auto-run <request>`) names its session on a `session: <id>` line. It is live for THAT session for as
 // long as the session runs - an unattended loop outlives the 8h a hand-written stamp gets - and never for another session
@@ -934,7 +937,7 @@ export function modeFlags(text: unknown): ModeFlags
 // Another session is RUNNING when its own transcript, beside this one, was written within the last ten minutes - the
 // same idle span the docs hook reads as the user being away. A stamp left by a finished run, or by the session a
 // fresh-session hand-off came from, is no live run, so a new start replaces it.
-export const OTHER_LIVE_MS = 10 * 60 * 1000;
+const OTHER_LIVE_MS = 10 * 60 * 1000;
 export function otherSessionLive(transcriptPath: unknown, otherSessionId: unknown): boolean
 {
     try
@@ -1040,7 +1043,7 @@ function closedOnText(row: Row | null | undefined): boolean
 // reply typed after an assistant turn that closed on text asking nothing - its close was passed. An answer to an ask, a
 // reply to a question and one after a cut-off tool call stay inside. A compaction ends nothing by itself: the rows before
 // it decide (a summary that only MENTIONS a walk kept a closed one open, fecb88be).
-export function promptEndsFlow(prompt: unknown, closedBefore?: unknown): boolean
+function promptEndsFlow(prompt: unknown, closedBefore?: unknown): boolean
 {
     const walk = walkOfPrompt(prompt);
     if (walk === 'keep') return false;
@@ -1179,7 +1182,7 @@ export function writeRunMarker(root: string, sessionId: unknown, skill: string, 
 {
     const file = runMarkerFile(root, sessionId, env);
     if (!file || !skill) return false;
-    const prompt = (require('node:crypto') as typeof import('node:crypto')).createHash('sha1').update(String(promptText || '')).digest('hex').slice(0, 12);
+    const prompt = crypto.createHash('sha1').update(String(promptText || '')).digest('hex').slice(0, 12);
     const id = String(promptId || '').replace(/[^\w-]/g, '').slice(0, 64);
     try
     {
@@ -1217,7 +1220,7 @@ export function harnessPrompt(prompt: unknown): boolean
 // pass confirms from the notice. Such a compaction is no context limit, so it lowers no fresh-session trigger. The notice
 // has two spellings: the terminal's, and VS Code's and the desktop app's ('Compacted using a summary written while you were
 // away', code.claude.com/docs/en/settings-reference, 'Idle compaction in VS Code and the desktop app').
-export const IDLE_NOTICE_RE = /^Compacted (?:while idle\b|using a summary written while you were away\b)/;
+const IDLE_NOTICE_RE = /^Compacted (?:while idle\b|using a summary written while you were away\b)/;
 export const IDLE_GAP_MS = 50 * 60000;
 // A session id a points row may join into a path: Claude Code's are UUIDs; a separator or a leading dot never steers a read.
 export const SESSION_ID_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/;
@@ -1260,7 +1263,7 @@ export function idleByTiming({ gapMs, promptSince, preTokens, floor }: { gapMs?:
 // side: an auto-mode ask waits for the user, a length is logged and not held. A Latin-script language reads as English and
 // its words are missed by the lists, as they always were. (A commit consent is stricter: any non-ASCII letter in the
 // quote, guard-ungated-commit.js.)
-export const UNREADABLE_SHARE = 0.3;
+const UNREADABLE_SHARE = 0.3;
 export function unreadable(text: unknown): boolean
 {
     const letters = String(text || '').match(/\p{L}/gu) || [];
@@ -1329,7 +1332,7 @@ export function withoutShortLived(text: unknown, now = Date.now()): string
 // Print mode: CLAUDE_CODE_ENTRYPOINT is the CLI's own answer (review A, M8) - 2.1.283 sets it to sdk-cli in print mode,
 // rewriting an inherited cli, and keeps an SDK launch's own value: one read, no torn row, and right for a resumed
 // session before its first new row. Set to anything, it decides; unset, the transcript's last `entrypoint` does.
-export function printMode(input?: Payload | null, env: Env = process.env): boolean
+function printMode(input?: Payload | null, env: Env = process.env): boolean
 {
     try
     {
@@ -1704,7 +1707,7 @@ function deliverVerdict(input: Payload, reason: unknown, opts?: BlockOptions | n
         const { env = process.env, guard: named = '', updatedInput, cls, route }: BlockOptions = opts || {};
         guard = named;
         text = String(reason);
-        const output = { hookEventName: 'PreToolUse' };
+        const output = { hookEventName: 'PreToolUse' } as const;
         const denied = (said: string, decision = 'deny'): Verdict => ({ decision, said, hookSpecificOutput: { ...output, permissionDecision: 'deny', permissionDecisionReason: said } });
         const mode = cls === undefined ? (canAsk(input, env) ? 'ask' : 'deny') : guardMode(input, env, cls);
         // A nested guard's text is the dispatcher's input, not the user's: plain, with its class and route on the record.
@@ -1750,7 +1753,7 @@ const verdictRecord = (input: Payload, verdict: Verdict, opts?: BlockOptions | n
 
 // The verdict a block writes - never throws: { decision, hookSpecificOutput } with `decision` ask, deny or park (deliverVerdict
 // says which). It also sets global.BLOCK_VERDICT, so a guard that calls it directly leaves the same fields as askOrBlock does.
-export function blockVerdict(input: Payload, reason: unknown, opts?: BlockOptions | null): { decision: string; hookSpecificOutput: Record<string, unknown> }
+export function blockVerdict(input: Payload, reason: unknown, opts?: BlockOptions | null): { decision: string; hookSpecificOutput: BlockOutput }
 {
     const verdict = deliverVerdict(input, reason, opts);
     try { hookGlobal.BLOCK_VERDICT = verdictRecord(input, verdict, opts); } catch { /* a hostile global */ }
@@ -1793,7 +1796,7 @@ export function askOrBlock(input: Payload, reason: unknown, opts?: BlockOptions 
 export const blockExitCode = (input: unknown, decision: unknown): number => ((decision === 'deny' || decision === 'park') && cursorHost(input) ? 2 : 0);
 
 // GATE 6's call. A hook runs it ONCE, right after it has parsed its own payload (`if (prelude.cursorStandDown(
-// payload, __filename)) process.exit(0)`): true only for a Cursor payload and a NON-protective hook, never for
+// payload, ENTRY_FILE)) process.exit(0)`, the thin entry's path): true only for a Cursor payload and a NON-protective hook, never for
 // a CLI invocation. No stdin is read here - the hook already holds the payload, so no bounded read moves and
 // nothing is patched. scripts/hook-prelude.test.mts fails when a non-protective hook file lacks the call.
 export function cursorStandDown(input: unknown, file: unknown, argv?: string[]): boolean
@@ -2028,7 +2031,7 @@ export function skillCopyState(root: string, name: string, env: Env = process.en
 export const oursLoadable = (root: string, ours: string, env: Env = process.env): boolean => skillCopyState(root, ours, env) === 'on';
 
 // The automatic outputs, in the order every list of them is printed, and the phrase the injected line names each by.
-export const SCORING_AUTOMATIC = Object.freeze(['designer-plan', 'root-cause', 'inline-plan']);
+const SCORING_AUTOMATIC = Object.freeze(['designer-plan', 'root-cause', 'inline-plan']);
 export const SCORING_PHRASES = Object.freeze({ 'designer-plan': 'designer plan file', 'root-cause': 'root-cause verdict', 'inline-plan': 'inline plan for work started now' });
 function wholeIn(value: unknown, min: number, max: number, otherwise: number): number
 {
@@ -2066,6 +2069,7 @@ export const scoringNotedFile = scoringPath('SCORING-NOTED-');
 // scoring unusable - no line, no hold, stacks included. A user-invocable-only copy still grades a typed stack, so it is
 // usable but never on by itself. Then ALFRED_CODE_SCORING (on when unset, B1), which the mode file sets through the loader.
 // Mode inheritance D3: where the scoring switch's value came from - the workspace member whose mode file holds it, else the env.
+// mode-settings.mts is required on use, as in heldHere above: a copy route without it reads 'env'.
 function scoringSource(root: string, env: Env): string
 {
     try
@@ -2199,12 +2203,6 @@ export function scanBudget(limits: Partial<typeof SCAN_LIMITS> = {}): ScanBudget
     };
 }
 
-// GIT FROM A HOOK (audit 2026-10-20 H2) - the one spawn shape for every git a hook runs. A hook runs before the
-// permission prompt, often in a repository the model only NAMED (a Read of a file in a sibling clone, a `cd` into a
-// downloaded tree): a `core.fsmonitor` that repository's own config names is a program git starts on any status-like
-// read, and an optional lock is a write. `gitSafe(argv, opts)` returns spawnSync / execFileSync's arguments with both
-// switched off: `spawnSync(...gitSafe(['status'], { cwd }))`. The engines copied without this file (docs.js,
-// history.js) spell the same two inline; a test sweeps every hook file for a git spawn that does neither.
 // The temp roots a scratch write or a scratch commit lands under, realpathed: os.tmpdir(), and the harness's per-user
 // scratch root /tmp/claude-<uid> with its macOS /private spelling (POSIX only). One home for guard-ungated-commit.js's
 // scratch-commit rule and docs-session.js's scratch-write rule (usage audit 2026-11-03 U27-2).
@@ -2214,8 +2212,19 @@ export function tempRoots(): string[]
     const realOr = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
     return [...new Set([os.tmpdir(), ...(uid != null ? [`/tmp/claude-${uid}`, `/private/tmp/claude-${uid}`] : [])].map(realOr))];
 }
-export const GIT_SAFE_CONFIG = Object.freeze(['-c', 'core.fsmonitor=false']);
-export function gitSafe(argv: string[], opts: SpawnSyncOptions = {}): [string, string[], SpawnSyncOptions]
+// GIT FROM A HOOK (audit 2026-10-20 H2) - the one spawn shape for every git a hook runs. A hook runs before the
+// permission prompt, often in a repository the model only NAMED (a Read of a file in a sibling clone, a `cd` into a
+// downloaded tree): a `core.fsmonitor` that repository's own config names is a program git starts on any status-like
+// read, and an optional lock is a write. `gitSafe(argv, opts)` returns spawnSync / execFileSync's arguments with both
+// switched off: `spawnSync(...gitSafe(['status'], { cwd }))`. The engines copied without this file (docs.js,
+// history.js) spell the same two inline; a test sweeps every hook file for a git spawn that does neither.
+const GIT_SAFE_CONFIG = Object.freeze(['-c', 'core.fsmonitor=false']);
+// What gitSafe sets on the options it is given: the lock switch in the env, and no console window.
+interface GitSafeOptions { env: NodeJS.ProcessEnv; windowsHide: true }
+// The options come back with their own type, so an `encoding` given selects execFileSync's string result.
+export function gitSafe<O extends SpawnSyncOptions>(argv: string[], opts: O): [string, string[], Omit<O, 'env' | 'windowsHide'> & GitSafeOptions];
+export function gitSafe(argv: string[]): [string, string[], GitSafeOptions];
+export function gitSafe(argv: string[], opts: SpawnSyncOptions = {}): [string, string[], SpawnSyncOptions & GitSafeOptions]
 {
     // windowsHide: a console window flashes on Windows without it
     return ['git', [...GIT_SAFE_CONFIG, ...argv], { ...opts, env: { ...(opts.env || process.env), GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }];
@@ -2412,14 +2421,14 @@ function reviewSnapshotFile(root: string, sessionId: unknown, env: Env = process
     const file = layout.statePath(root, 'sessions', `${REVIEW_SNAPSHOT.prefix}${snapshotName(sessionId)}@`, env);
     return file ? { dir: path.dirname(file), prefix: path.basename(file) } : null;
 }
-const contentHash = (buf: string | Buffer): string => (require('node:crypto') as typeof import('node:crypto')).createHash('sha1').update(buf).digest('hex');
+const contentHash = (buf: string | Buffer): string => crypto.createHash('sha1').update(buf).digest('hex');
 export function snapshotReview(root: string, sessionId: unknown, { env = process.env, now = Date.now(), toolUseId = null, targets = null, limits = REVIEW_SNAPSHOT }: SnapshotOptions = {}): boolean
 {
     const where = reviewSnapshotFile(root, sessionId, env);
     if (!where) return false;
     try
     {
-        const { execFileSync } = require('node:child_process') as typeof import('node:child_process');
+        const { execFileSync } = process.getBuiltinModule('node:child_process');   // loaded on use: only a review snapshot spawns git here
         const run = (argv: string[], cwd: string): string => execFileSync(...gitSafe(['-c', 'core.quotePath=false', ...argv], { cwd, timeout: 5000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8');
         const top = fs.realpathSync.native(run(['rev-parse', '--show-toplevel'], root).trim());
         let changed: string;

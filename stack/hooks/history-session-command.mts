@@ -8,7 +8,7 @@
 // that hook started a node process every turn to read a switch that is off in every project) - with the check's own
 // gates, so either one switched off leaves the other running, and only the check can block. `wiringRows` folds the
 // check's Stop row into this hook's, for the generated plugin entry and the copy route alike.
-import path from 'path';
+import path from 'node:path';
 import { createRequire } from 'node:module';
 import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -17,12 +17,7 @@ const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && 
 const require = createRequire(import.meta.url);
 
 // The members of hook-prelude.mts this file reads, and of the payload the hook gets on stdin.
-interface Prelude
-{
-  envOf: (env: NodeJS.ProcessEnv, suffix: string) => string | undefined;
-  standDown: (hook: string) => boolean;
-  cursorStandDown: (input: object, file: string) => boolean;
-}
+type Prelude = Pick<typeof import('./hook-prelude.mts'), 'envOf' | 'standDown' | 'cursorStandDown'>;
 interface RowFields { file?: unknown; matcher?: unknown; args?: unknown }
 type WiringRow = string | RowFields;
 interface Parts { name: string; matcher: unknown; args: string }
@@ -35,7 +30,7 @@ type TurnCheckModule = typeof import('./check-turn-build-command.mts');
 // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open: no prelude runs the hook - envOf falls back to the bare ALFRED_CODE_ read
 // (pre-2.0.0 behaviour) the same way.
-let envOf: Prelude['envOf'] = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
+let envOf: (env: NodeJS.ProcessEnv, suffix: string) => string | undefined = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
 // History stood down still runs the turn check it carries, so the gate is a flag, never an exit.
 let historyOff = false;
 if (IS_MAIN) {
@@ -92,7 +87,7 @@ const NONE: HistoryResult = { entry: null, block: '' };
 function history(payload: Payload): HistoryResult {
   if (historyOff) return NONE;
   let H: HistoryModule;
-  try { H = require(path.join(import.meta.dirname, 'history.js')) as HistoryModule; } catch { return NONE; }
+  try { H = require('./history-command.mts') as HistoryModule; } catch { return NONE; }
   const count = H.historyCount(envOf(process.env, 'HISTORY'));
   if (!count) return NONE;
   // GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
