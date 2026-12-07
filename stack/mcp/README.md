@@ -6,7 +6,7 @@ what it shipped until then, so a server can be added back by hand. Read only - n
 - `original-mcps.json` - each server under its ORIGINAL name, a paste-ready `.mcp.json` entry. Register one with
   `claude mcp add-json <original name> '<entry>' -s <scope>`.
 - `shipped-mcps.json` - how each one shipped up to `f779a349`: the plugin-route entry, the copy-route template, the
-  pins, the launchers and the navigation context. Only the retire path in `scripts/install/mcp.js` reads it.
+  pins, the launchers and the navigation context. Only the retire path in `scripts/install/mcp.mts` reads it.
 - `setup-plugin/references/update-history.md` 'after 2.10.0 - the stack ships no MCP server' - the user-facing record.
 
 ## The servers

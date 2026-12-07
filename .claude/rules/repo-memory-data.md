@@ -1,9 +1,9 @@
 ---
 paths:
   - "stack/hooks/handoff.js"
-  - "stack/mcp/data-root.js"
+  - "stack/mcp/data-root.mts"
   - "scripts/install/data-root*"
-  - "scripts/install/docs.js"
+  - "scripts/install/docs.mts"
 ---
 
 # Memory, docs root and data root
@@ -25,7 +25,7 @@ The stores and what each holds, where the docs root and the data root live, and 
     names them for a stated preference (`/capture-preferences`).
   - The seats' HANDOFF bus (`stack/hooks/handoff.js`, an engine copied beside `docs.js`) - one note per
     `<feature>/<contract_version>/<seat>[/<task>]`, in `<data root>/state/handoff/<feature>.jsonl` of the MAIN checkout
-    (`layout.js projectRootOf`, so a linked worktree's seat writes where the next reads), read by exact name, purged at
+    (`layout.mts projectRootOf`, so a linked worktree's seat writes where the next reads), read by exact name, purged at
     the run's close, never committed - the EPHEMERAL bus, never a place for what should outlast the run.
   - The session HISTORY (`<data root>/state/history/`, `history-session.js`) - machine-local and never shared: what
     each session did and what the user ruled, script-written, read back at the next start on the same branch - a
@@ -39,14 +39,14 @@ The stores and what each holds, where the docs root and the data root live, and 
   receipt the model writes cost a prompt, and a headless run could not write them at all. Since 2.8.0 it
   is always `<data root>/docs` (the user's ruling of 2026-10-20): `ALFRED_CODE_DOCS_PATH` is retired - no run writes it,
   every reader still reads a leftover one first for the 2.x line, and every code home of the fallback spells
-  `<data root>/docs` (`scripts/docs-root-default.test.js` holds them to it). ONE `.gitignore` (the user's ruling of 2026-10-13): the data root's carries the docs rules
-  by `ALFRED_CODE_DOCS_VERSIONING` (`data-root.js dataIgnoreText`, `alfred-code.js ignoreStep`), and an update removes the
+  `<data root>/docs` (`scripts/docs-root-default.test.mts` holds them to it). ONE `.gitignore` (the user's ruling of 2026-10-13): the data root's carries the docs rules
+  by `ALFRED_CODE_DOCS_VERSIONING` (`data-root.mts dataIgnoreText`, `alfred-code.js ignoreStep`), and an update removes the
   docs root's own file and the nested ones earlier releases wrote (`history/`, the run book's `project-capabilities/`, the
   project memory folder) while each holds exactly the stack's text (`docs.pruneNestedIgnores`). A docs root OUTSIDE the data root, or under a data root whose file is
   the project's own, keeps its own (`docs.ensureDocsIgnore`, never under `.claude/`). `local` keeps the whole docs root out of
   git, `git` commits it but for the run book's old `credentials.local.env`, the awareness inventory and the hooks' pre-2.8.0
-  state homes, which a session started before the update still writes and an unanswered hand-set root keeps (`data-root.js
-  DOCS_STATE_IGNORE`; the temp-project matrix of 2026-10-21 found them visible to git once dropped). The hooks' machine state and ledgers left the docs root in 2.8.0 (`stack/hooks/layout.js`):
+  state homes, which a session started before the update still writes and an unanswered hand-set root keeps (`data-root.mts
+  DOCS_STATE_IGNORE`; the temp-project matrix of 2026-10-21 found them visible to git once dropped). The hooks' machine state and ledgers left the docs root in 2.8.0 (`stack/hooks/layout.mts`):
   `<data root>/state/` (approvals, session scratch, history) and `<data root>/statistics/` (block, tool-usage and docs ledgers,
   the usage audit's reports and raw transcript copies), both under the data root's `/*`, so never committed whatever the
   versioning; `docs.migrateLayout` moves an older project's folders there on update, file by file, `git mv` where tracked, a
@@ -59,7 +59,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   `alfred-code.js docsRootStep`): every run moves the stack's docs, unasked, to `<data root>/docs` - from the root a
   leftover key names (settings.local.json over settings.json, Claude Code's merge), else on a stamped install with no key
   from an older install's folder's `docs/` (the one-time move carries it) or the pre-2.0.0 `.claude/docs` - then removes the key from
-  both settings files (`settings.js applyEnv` 3b). A HAND-SET root (`handSet`: a value no release seeded - not `<data root>/docs`, `.alfred/docs`, `.claude/docs` or
+  both settings files (`settings.mts applyEnv` 3b). A HAND-SET root (`handSet`: a value no release seeded - not `<data root>/docs`, `.alfred/docs`, `.claude/docs` or
   the earlier data root's `docs/` - and no ledger row records) holding the stack's docs is the one exception (the user's
   answer of 2026-10-20 to a side note: it may be the team's own `docs/`, and the entries are picked by name): the preflight
   prints `docs-move: offer <from> -> <to> moves=<names> stack=<n> own=<names>`, update asks it naming every moving entry, and
@@ -71,7 +71,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   migration still moves, the loose legacy `ORIENTATION.md`, `.branches`, any folder holding a `watch.json`): a hand-set root may be a
   folder the project uses too (`docs/`), so its other files stay and are named. One step: `git mv` for tracked files
   (history kept, staged as renames), a rename for the rest, every file put back on any failure, the rule re-stamped -
-  with every generated pointer rule (`selection.js` GENERATED_RULES, and an older install's `project-code-style`) that names the old root,
+  with every generated pointer rule (`selection.mts` GENERATED_RULES, and an older install's `project-code-style`) that names the old root,
   which a capture baked in literally (`selection.respellDocsRoot`, M11) - and a restart named; the old root's own
   `.gitignore`, when it holds a text the stack wrote, goes with it (`git rm` where tracked). A move keeps what git
   saw: an old root git ignored, with nothing tracked, becomes a `local` root. A CLASH (a file at both places) moves
@@ -82,22 +82,22 @@ The stores and what each holds, where the docs root and the data root live, and 
 - **One data root for the project's data, always `.alfred`** (2.1.0, the user's decision of 2026-09-29; fixed by the
   user's ruling of 2026-11-11, so no settings file names a path) - `.alfred` at the project root, beside `.claude/`.
   A RUNTIME reader (a hook, a copied engine, a skill script, a repo tool) answers `.alfred` and reads no settings
-  file; the env reader `layout.js dataRoot`, pinned as `data-root-reader` at 20 homes, keeps only an ABSOLUTE
+  file; the env reader `layout.mts dataRoot`, pinned as `data-root-reader` at 20 homes, keeps only an ABSOLUTE
   `ALFRED_CODE_DATA_PATH` (a test harness's scratch) and reads every relative value as `.alfred`. The INSTALLER
-  SIDE (the installer, `update-preflight.js`, `scripts/workspace.js`, `install/variables.js`, `init-plan.js`,
-  `git-hygiene.js`, `stamp-docs-root.js`) asks the ONE reader `data-root.js dataRootOf({ projectDir, stampFile })`:
+  SIDE (the installer, `update-preflight.js`, `scripts/workspace.js`, `install/variables.mts`, `init-plan.js`,
+  `git-hygiene.js`, `stamp-docs-root.js`) asks the ONE reader `data-root.mts dataRootOf({ projectDir, stampFile })`:
   it reads no env and finds a folder an EARLIER release left elsewhere - named by the key in either settings file or
   the stamp's `data-root:` line, and holding a stack entry (`ROOT_ENTRIES`) - so the mover can bring it in (THE MOVE
   below). The root holds the docs (`<root>/docs`), the hooks' state and ledgers (`<root>/state`, `<root>/statistics`,
-  `stack/hooks/layout.js`), the stack's variables (`<root>/.variables`, 3.0.0: every catalog `ALFRED_CODE_*` key but
+  `stack/hooks/layout.mts`), the stack's variables (`<root>/.variables`, 3.0.0: every catalog `ALFRED_CODE_*` key but
   the guard key `HOOKS_OFF`, which stays in the settings files; written by the installer and
   `scripts/variables.js set`, ledgered as `.variables` rows; tracked by git at project and user scope, whose
-  `<root>/.gitignore` carries `!/.variables` - D6, `data-root.js dataIgnoreText` - and kept out at local scope; the
+  `<root>/.gitignore` carries `!/.variables` - D6, `data-root.mts dataIgnoreText` - and kept out at local scope; the
   hooks' loader `layout.variablesOf` reads it) and the project's sensitive data (`<root>/.secrets`, a dotenv the user fills by hand -
   2026-10-13; every install writes it absent-only with one comment line and no key, only where git keeps it out,
-  `data-root.js ensureSensitiveFile`; the secret guard keeps its values out of the chat, and `Read(.secrets)` and
+  `data-root.mts ensureSensitiveFile`; the secret guard keeps its values out of the chat, and `Read(.secrets)` and
   `Read(.sensitive-data)` are in the shipped deny, a bare name matching at any depth per code.claude.com/docs/en/permissions).
-  THE RENAME (item 3, 2026-10-25): its name was `.sensitive-data`, and 2.x reads both, `.secrets` first (`data-root.js
+  THE RENAME (item 3, 2026-10-25): its name was `.sensitive-data`, and 2.x reads both, `.secrets` first (`data-root.mts
   SECRET_FILES` / `findSecretsFile`, pinned as `secret-file-names`). Two phases, so a session opened before the update
   never loses the store mid-run: the first run beside an old file writes `secrets: dual <by>` into the stamp (`by` the
   session id, else `run-<installed-ms>`, kept as first written) and no `.secrets`; a later run whose session is not `by`
@@ -106,19 +106,19 @@ The stores and what each holds, where the docs root and the data root live, and 
   an unignored target keeps the old file and says so with `!!`. A fresh install writes `.secrets` and the line at once.
   The way back after a release is a forward fix, never a revert: a reader of the old name alone leaves `.secrets` unguarded. What an older
   release's servers left there - the navigation index, browser profiles holding session cookies, a project memory
-  database - is no longer the stack's: never moved or deleted, kept out of git by the root's `/*`. `stack/mcp/data-root.js`
+  database - is no longer the stack's: never moved or deleted, kept out of git by the root's `/*`. `stack/mcp/data-root.mts`
   is the one home of every place, read by the installer, init's plan and the preflight. `<root>/.gitignore` is `/*` plus
-  `!/.gitignore` and, under `git` versioning, `!/docs/` with the docs' machine-state lines (`data-root.js
+  `!/.gitignore` and, under `git` versioning, `!/docs/` with the docs' machine-state lines (`data-root.mts
   dataIgnoreText`, header-marked, a project's own text kept): a bare `*` would make `git check-ignore` answer yes for the
   docs and the versioning seed would read every fresh project as `local` (a `preferences/` domain holding only the git
   doc the install seeds casts no vote either - `docs.docsVersioningSeed`), and the file re-includes itself so it is
   committed and a teammate's clone has it - except at `local` scope with nothing under it committed (workspace stage 1,
-  2026-11-12), where the text is `/*` alone, the run also writes `.claude/.gitignore` holding `*` (`data-root.js
+  2026-11-12), where the text is `/*` alone, the run also writes `.claude/.gitignore` holding `*` (`data-root.mts
   CLAUDE_IGNORE`, `agent-folders/effects.js apply`: never over a file of the user's, never where git tracks a file
   under `.claude`, ledgered as the `managed-files` row `.gitignore`, taken back at another scope and by uninstall) and
   the stack's own line leaves `.git/info/exclude` (`git-hygiene.js rewriteOwnLine`, `drop`). WORKSPACE VERSIONING
   (D1-D7, `scripts/install/versioning/`, `agent-folders/`): `ALFRED_CODE_DOCS_VERSIONING` is read through the workspace
-  chain, so a linked child with no value of its own inherits the nearest member's (`stack/hooks/layout.js`: it left
+  chain, so a linked child with no value of its own inherits the nearest member's (`stack/hooks/layout.mts`: it left
   `MEMBER_NEVER`; `CHAIN_PRUNE_NEVER` keeps every join and W1 prune off a child's own value). Every installer step reads
   ONE ranked answer, `versioning/effectiveVersioning`: `--docs-versioning`, the carry and the leaving-`local` reseed,
   the project's own value, a FIRM seed (no repository, `local` scope, docs a rule of the repository's own keeps out, a
@@ -134,7 +134,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   the next run. `.alfred` is as before: at `project` / `user` scope `/.gitignore` and `/.variables` stay committed (D6),
   and a linked child's `git` text also ignores `/<docs>/.branches/` (D5, `linkedChild`). A root's update names each
   lagging child (D7). The installer keeps it current (`docs.ensureDataIgnore`). THE MOVE
-  (`scripts/install/fixed-root.js`, deleted whole at the support floor): every installer run but `--print-plan` and
+  (`scripts/install/fixed-root.mts`, deleted whole at the support floor): every installer run but `--print-plan` and
   `uninstall` plans from what the reader found and moves the stack's own entries of such a folder - `ROOT_ENTRIES`,
   plus a `.gitignore` carrying the stack's header - into `.alfred` before the run's first write. Entry by entry,
   never one rename of a folder onto `.alfred`; `state/` and `statistics/` merge file by file; `.alfred/.gitignore`
@@ -154,12 +154,12 @@ The stores and what each holds, where the docs root and the data root live, and 
   act with no way to approve it and switch the stateful hooks off silently; an absolute `ALFRED_CODE_DATA_PATH` is the
   sanctioned way to put state elsewhere, and a hand-made link is the same intent. What a link may NOT do is let a
   scheduled sweep list and delete outside the project: `sweepStale`, `sweepScoringFolders` and docs-session
-  `sweepRecords` stand down on a folder inside the project that resolves outside it (`hook-prelude.js leavesProject`).
-  The status file alone refuses the link (`session-status.js linkedState`): another program reads it, so a refusal
+  `sweepRecords` stand down on a folder inside the project that resolves outside it (`hook-prelude.mts leavesProject`).
+  The status file alone refuses the link (`session-status.mts linkedState`): another program reads it, so a refusal
   costs only the mod's view.
 - **The library skills and copy-route seats live in `<data root>/stack`** (workspace stage 3, 2026-11-12), beside the
   data: `.alfred/stack/skills/<name>/` and `.alfred/stack/agents/<name>/<name>.md`, each linked into `.claude` where git
-  ignores that folder (`install/links.js`, `repo-installer.md`). The store is the stack's copies and the project's own
+  ignores that folder (`install/links.mts`, `repo-installer.md`). The store is the stack's copies and the project's own
   items there, never state - the data root's `/*` ignore keeps it out of git at every versioning. A workspace root's
   store also holds its members' picks (the stamp's `member-picks:` line). No hook names the store: each reads
   `.claude/skills` or `.claude/agents` and follows the link; only the installer and `scripts/workspace.js status` name it.
@@ -168,20 +168,20 @@ The stores and what each holds, where the docs root and the data root live, and 
   run) or `role` (`root` | `standalone`), `above` (a `..` run or `none` - the tree its role was asked against),
   `children`, `ignoredChildren` (W3: paths below a root that take nothing from it; an entry in both lists reads ignored)
   and `ignore` (category -> names; the five stack kinds are written plural - `skills`, `agents`, `rules`,
-  `hooks`, `plugins` - and read in either spelling, `workspace-file.js PLURAL`: a file with no plural key stays singular
+  `hooks`, `plugins` - and read in either spelling, `workspace-file.mts PLURAL`: a file with no plural key stays singular
   until an update's one rewrite in `refreshBelow`, held while a stamped project below is older than `PLURAL_SINCE`).
   ONE reader parses it for the installer and every hook on both routes:
-  `stack/hooks/workspace-file.js`, an engine copied beside `layout.js` (`readRecord` -> `state` ok | absent | garbage).
+  `stack/hooks/workspace-file.mts`, an engine copied beside `layout.mts` (`readRecord` -> `state` ok | absent | garbage).
   The 2.11-3.9 line file `<data root>/workspace` (`parent ..`, `child api`; `parent none` reads as standalone) is read
   until the support floor - alone, or beside the JSON as a union - and the installer's next write of the record
-  converts it (`install/workspace.js writeWorkspace`, through `workspace.lock` beside it), naming each older-release
+  converts it (`install/workspace.mts writeWorkspace`, through `workspace.lock` beside it), naming each older-release
   member that still reads the old file. A garbage `workspace.json` is never written over: the installer refuses, and
   the session start says it once (`docs-session.js`). Both files move into `.alfred` with the
-  rest of an older folder (`fixed-root.js`). The hooks read a member's record under `<member>/.alfred` alone; the
+  rest of an older folder (`fixed-root.mts`). The hooks read a member's record under `<member>/.alfred` alone; the
   installer's `chain()` reads a member through the reader, so a child's lone update still finds a parent whose data
   sits in its older folder, and an ancestor is read with an env that keeps only the account. `workspace.js check-loads` writes its last result, whatever the state, to `<data root>/state/
   workspace-check.json`, which `status` reads. Both stay out of git through the root's `/*`. `<data root>/agents.json`
-  sits beside the record and is the user's alone: hand-edited, read by `stack/hooks/agent-models.js` (the model a seat
+  sits beside the record and is the user's alone: hand-edited, read by `stack/hooks/agent-models.mts` (the model a seat
   runs on, `repo-hooks.md`), never written, moved or removed by the installer. Uninstall takes out the
   `parent` and the `children` entry on both sides (`leaveParent`, `releaseChildren`, which first writes each child's
   inherited values into its own `.variables`) and leaves the rest of the file, as it leaves the data root.
@@ -232,7 +232,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   credential appears there only as WHERE it lives - an env var, a vault item, or a key in the
   project's `<data root>/.secrets` (the capture writes its keys empty only when the file is absent) - never
   as a value. The capture's own `credentials.local.env` before 2026-10-13 is moved into that store by every install
-  run (`data-root.js adoptCredentials`, the user's call: one credential home, by update) - the values read and written
+  run (`data-root.mts adoptCredentials`, the user's call: one credential home, by update) - the values read and written
   by the installer, never printed, the run book's line re-pointed; a key the store holds with another value, a store
   git would commit (`git check-ignore`) or one that is not a file moves nothing and is said every run until fixed. The findings (`quality/ARCHITECTURE-ASSESSMENT.md`, `quality/CODE-ASSESSMENT.md`, owned by the
   two `*-quality` captures) are the opposite of durable - recomputed fresh every run, so

@@ -17,14 +17,17 @@
   "not_here": [
     "- The stack's own `task-solve` and its seats, stamps and stops."
   ],
-  "structure_paths": "[\"stack/hooks/**/*.js\", \"scripts/**/*.js\", \"setup-plugin/hooks/**/*.js\"]",
+  "structure_paths": "[\"stack/hooks/**/*.js\", \"stack/hooks/**/*.mts\", \"scripts/**/*.js\", \"scripts/**/*.mts\", \"setup-plugin/hooks/**/*.js\", \"setup-plugin/hooks/**/*.mts\", \"tests/**/*.mts\"]",
   "structure_map": [
-    "- Plain CommonJS JavaScript, so there is no `types` file; a feature's named values go in its `constants.js`.",
-    "- `stack/hooks/` is flat by contract: the installer copies a named list of hook files into a project's `.claude/hooks/`, so a hook there is a file, not a folder. In a hook file `main` is the entry and the effects (stdin, stdout, the file system, git), and a decision is an exported pure function. That folder's own rule is `.claude/rules/repo-hooks.md`.",
-    "- `scripts/` holds the repo's own tools. A new one is an entry `scripts/<name>.js` that only wires, and a folder `scripts/<name>/` with `constants.js`, logic files and `effects.js`.",
-    "- The outside world: `fs`, `child_process`, `process`, stdin and stdout, the clock, git.",
-    "- Tests: `scripts/<name>.test.js` beside the entry (`npm test` runs `scripts/**/*.test.js`).",
-    "- Everything written before 2026-11-15 is flat; it follows the shape only as it is changed, and is never split to match."
+    "- Language: TypeScript as `.mts` - an ES module in erasable syntax, run by Node type stripping, a relative import naming its `.mts` file. The package stays CommonJS until no `.js` is left. A file a user's Node starts by path stays a thin `.js` entry (`audit.code.keep_js`).",
+    "- An entry only wires. Where a user's Node starts it by path (`audit.code.keep_js`) it is a thin `.js`: the Node floor check first, then the compile cache line, then `module.exports = require('./<name>-command.mts')`, whose command runs only when that entry is the process's entry (its `IS_MAIN` gate). Any other entry is `<name>.mts`: `blockingStdio` and one call of the feature's command. Library code lives in `.mts`, and every requirer imports that module, never the entry.",
+    "- A feature is a folder `<root>/<name>/` beside its entry: `types.mts`, `constants.mts`, `command.mts` (the one function the entry calls), logic files and `effects.mts`. The roots are `scripts/`, `stack/hooks/` and `setup-plugin/hooks/`.",
+    "- The outside world - `fs`, `child_process`, `process`, stdin and stdout, the clock, git - is touched only in `effects.mts`. Logic files are pure.",
+    "- Shared code lives in `scripts/core/` and `stack/hooks/core/`, in the same four kinds, and moves there when a second feature needs it.",
+    "- A hook is a thin `.js` entry in `stack/hooks/` that the manifest names. The copy route copies named files only, so a copied entry's code is flat sibling files `stack/hooks/<name>-*.mts` named in the copy list; a folder (`stack/hooks/<name>/`, `stack/hooks/core/`) holds code only a plugin-root entry loads. That folder's own rule is `.claude/rules/repo-hooks.md`.",
+    "- Tests: `tests/<name>.test.mts` at the top level of `tests/`. `npm test` runs `scripts/**/*.test.js`, `scripts/**/*.test.mts` and `tests/**/*.test.mts`.",
+    "- At most 350 lines of code a file, blank lines and comments not counted (the javascript skill).",
+    "- Code written before this layout follows the shape too: the code audit splits and moves it."
   ],
   "audit": {
     "skills": {
@@ -38,11 +41,11 @@
         "The shipped skills live in stack/skills; this repo's own .claude/skills (the repo-audit family, plugin-authoring and the other synced authoring skills) is outside the shipped catalog, is audited only when the user names it, and npm run lint does not hold it.",
         "The multi-home registry is meta/shared-rules.json at the repo root: one entry per multi-home rule, the canonical owner plus every restatement site pinned by a marker phrase; npm run lint fails when a copy drifts, and any pass that adds, moves or rewords multi-home text updates it in the same pass.",
         "The install catalogs are meta/recommendations.json (seeds skills per stack profile) and meta/stack-graph.json (pulls; npm run graph rewrites it); a skill unreachable from any seed is optional, and a named load directive of an optional skill is a coupling defect.",
-        "The optional-cite checks in scripts/lint-skills.js (lintOptionalCites, run by npm run lint) flag a named load directive of a skill an install can lack; they must be green.",
+        "The optional-cite checks in scripts/lint-skills.mts (lintOptionalCites, run by npm run lint) flag a named load directive of a skill an install can lack; they must be green.",
         "Lint check 15c caps each skill description plus when_to_use at 160 chars (since 2.1.2), and check 15 caps any description at 1,000.",
         "Lint check 33 prints the always-on budget every run: skill descriptions, pathless rules and agent descriptions summed under 80,000 chars - quote it under Dimension 3.",
         "Skills trigger mainly through the convention rules in stack/rules, which tell the model to call the skill (the rule-forced trigger path).",
-        "Offline step grader: where meta/skill-comply/<skill>/expect.json exists, node scripts/skill-comply.js grade scores a transcript step by step offline; its replay --live is a billed nested session the user must approve first, and compare applies the A/B ship rule over two replay outputs.",
+        "Offline step grader: where meta/skill-comply/<skill>/expect.json exists, node scripts/skill-comply.mts grade scores a transcript step by step offline; its replay --live is a billed nested session the user must approve first, and compare applies the A/B ship rule over two replay outputs.",
         "Every stack skill is installed as a project copy (since 2.1.0), so the skillOverrides visibility override reaches it for the with/without evaluation.",
         "No plugin carries a stack skill (since 2.1.0), so claude plugin eval cannot see them directly: npm run eval-bundle -- <out> builds one plugin holding the core and the whole library; meta/evals/library/ holds one case per stack profile graded arm: both; the run is billed.",
         "The session analyzer is the capture-usage-report skill (stack/skills/capture-usage-report): its SKILLS table and scorecard give per-skill activation counts per session - record the pre-edit numbers beside an edit.",
@@ -72,14 +75,14 @@
       ],
       "checks": [
         "npm run lint",
-        "npm test -- scripts/seat-dispatch-spelling.test.js"
+        "npm test -- scripts/seat-dispatch-spelling.test.mts"
       ],
       "notes": [
         "The skill catalog is stack/skills and the rule catalog stack/rules; agents cite rules by deployed path (.claude/rules/...) while existence is checked against stack/rules; the CLAUDE.md template agents are judged against is stack/AGENTS.template.md; the repo's root CLAUDE.md is its own working file and is out of scope.",
         "Seat delivery (since 2026-11-23): the seats left the core plugin; each seat a project picks is a folder in .alfred/stack/agents linked into .claude/agents (a folder copy on the copy route), and no Agent(alfred-code:<seat>) deny row is written - update removes the ones an older install wrote.",
         "A seat and its frontmatter preloads seed together; skills: preloads are BARE names that resolve to the project's library copies, and a seat whose preloaded skills were not copied is never picked; an always-on (cross-cutting) seat can count on nothing stack-specific.",
-        "Preload spelling: lint check 50 fails a skills: preload spelled alfred-code:<skill> instead of bare; npm run scope-preloads (node scripts/scope-agent-preloads.js --write) rewrites every preload to the spelling its placement needs.",
-        "Dispatch spelling: a linked seat answers to its bare name (alfred-code:<seat> was the plugin seat's spelling until 2026-11-23); every body that dispatches a seat keeps the roster spelling, pinned by scripts/seat-dispatch-spelling.test.js.",
+        "Preload spelling: lint check 50 fails a skills: preload spelled alfred-code:<skill> instead of bare; npm run scope-preloads (node scripts/scope-agent-preloads.mts --write) rewrites every preload to the spelling its placement needs.",
+        "Dispatch spelling: a linked seat answers to its bare name (alfred-code:<seat> was the plugin seat's spelling until 2026-11-23); every body that dispatches a seat keeps the roster spelling, pinned by scripts/seat-dispatch-spelling.test.mts.",
         "MCP tool spelling in tools: grants is mcp__plugin_<server>_<server>__ (plugin and server share the name); lint check 54 fails a bare mcp__<server>__ spelling.",
         "Install decisions: what a project needs is proven by meta/evidence.json against the project's own manifests or seeded per stack in meta/recommendations.json, with meta/stack-graph.json pulls; the optional-cite checks in npm run lint cover the skill half and must be green, MCP cites are audited by hand.",
         "The suggests: frontmatter is removed and must not return: it offered dotnet-aspire to a project with no Aspire and angular-security to a WinForms one; a described cite gets no install edge.",
@@ -108,7 +111,7 @@
         "The GENERATED rules alfred-awareness.md and project-code-style.md are written by the capture skill that owns each one, which fixes their shape; a finding there lands in that skill, never in a hand edit of the rule.",
         "The CLAUDE.md template read for the conflict and duplication maps is stack/AGENTS.template.md; the repo-root AGENTS.md is this repo's own working file, read for context only and never scored or edited.",
         "The compaction instructions (what the summary keeps verbatim) are owned by the always-on navigation baseline rule stack/rules/alfred-navigation.md; any other always-on file restating them is a duplicate.",
-        "Lint check 33 (scripts/always-on-surface.js, run by npm run lint) caps the shipped always-on surface at 80,000 chars: the pathless alfred-*.md rules as injected, every agent description with its (Tools: ...) suffix, every model-invocable skill description plus when_to_use, and the generated capabilities rule's fixed text; /alfred-code:status reports each install's floor.",
+        "Lint check 33 (scripts/always-on-surface.mts, run by npm run lint) caps the shipped always-on surface at 80,000 chars: the pathless alfred-*.md rules as injected, every agent description with its (Tools: ...) suffix, every model-invocable skill description plus when_to_use, and the generated capabilities rule's fixed text; /alfred-code:status reports each install's floor.",
         "An always-on rule may name only what every install gets; the symbol-navigation server the baseline locks is the one MCP server every project is guaranteed.",
         "What each rule's install unit guarantees is read from meta/recommendations.json (seeds) and meta/stack-graph.json (pulls, regenerated by npm run graph); lint checks 25 and 26 in npm run lint are the optional-cite checks covering the skill half and must be green, while MCP cites are audited by hand.",
         "The multi-home registry is meta/shared-rules.json: one entry per multi-home rule naming the canonical owner and every restatement site, each pinned by a marker phrase; lint check 24 fails when a copy's marker drifts, and any pass that adds, moves or rewords multi-home text updates the registry in the same pass.",
@@ -129,16 +132,16 @@
       ],
       "notes": [
         "Hook wiring is the hooks list in meta/stack-manifest.json: a row's matcher is a PreToolUse matcher, or @Event / @Event:matcher for any other event.",
-        "scripts/build-marketplace.js (mergeHooks) folds the manifest's hooks rows into the core alfred-code entry's inline hooks block in meta/plugin-entries.json and then the root plugin manifest, after the core's own inline entries (guard-layer-table.js and library-stamp.js in setup-plugin/hooks/, which are house hooks too); npm run plugin-manifest regenerates it, and lint checks 48 and 49 hold the core hooks block to the manifest's wiring table.",
-        "Hook timeouts live in the HOOK_TIMEOUTS table in scripts/install/settings.js, read by both the core-entry generator and the copy-route writer: 10 seconds by default (every hook measured under 30 ms), 60 on the Stop entries of check-turn-build.js and history-session.js, and the shell-guards.js dispatcher gets the sum of its guards' 10 s; the comment above HOOK_TIMEOUTS carries the measured spawn time.",
-        "scripts/install/settings.js also wires the hooks into a project's settings.json on the copy route (ALFRED_CODE_HOOKS_VIA_PLUGIN=false); on the default plugin route a deployed settings.json carries no stack hook entry, only ALFRED_CODE_HOOKS_OFF naming the hooks the walk did not pick, so any stack hook entry there is a leftover.",
+        "scripts/build-marketplace.mts (mergeHooks) folds the manifest's hooks rows into the core alfred-code entry's inline hooks block in meta/plugin-entries.json and then the root plugin manifest, after the core's own inline entries (guard-layer-table.js and library-stamp.js in setup-plugin/hooks/, which are house hooks too); npm run plugin-manifest regenerates it, and lint checks 48 and 49 hold the core hooks block to the manifest's wiring table.",
+        "Hook timeouts live in the HOOK_TIMEOUTS table in scripts/install/settings.mts, read by both the core-entry generator and the copy-route writer: 10 seconds by default (every hook measured under 30 ms), 60 on the Stop entries of check-turn-build.js and history-session.js, and the shell-guards.js dispatcher gets the sum of its guards' 10 s; the comment above HOOK_TIMEOUTS carries the measured spawn time.",
+        "scripts/install/settings.mts also wires the hooks into a project's settings.json on the copy route (ALFRED_CODE_HOOKS_VIA_PLUGIN=false); on the default plugin route a deployed settings.json carries no stack hook entry, only ALFRED_CODE_HOOKS_OFF naming the hooks the walk did not pick, so any stack hook entry there is a leftover.",
         "The hook retirement list is retired.hooks in meta/stack-manifest.json; update prunes the retired set from a deployed settings.json, the HTML and README hook counts must agree with the manifest, and the env-gated instrument hook (instrument-tool-usage.js) is wired off by default.",
         "Child hooks to audit come from every plugin in the plugins list of meta/stack-manifest.json.",
         "Hooks are read against the root layers stack/rules, stack/skills and stack/agents.",
         "The guard-block ledger is <data root>/statistics/hook-blocks/<session>.jsonl under each audited project's generated-docs root, one row per block (timestamp, hook, event, tool, reason); node scripts/analyze-usage.js <corpus> --hook-blocks <dir> reads the per-hook block rate with its denominator.",
         "The ten `Bash|PowerShell|Monitor` PreToolUse guards listed at the top of shell-guards.js are wired as ONE shell-guards.js hook that runs each guard in-process, and the seven file-tool guards in file-guards.js the same way; each guard keeps its own gates and ledger row, and a throwing guard fails open alone.",
         "Every hook is wired in exec form: node with ${CLAUDE_PLUGIN_ROOT}/<file> as its first argument, with no shell and no quoting.",
-        "Shared hook code has one home each in stack/hooks: hook-prelude.js holds the gates (the csv opt-out, the hook_profile userConfig, the stand-down beside a still-wired copied twin, a repo never set up, a Cursor host), fresh-session.js the fresh-session arithmetic, shell-writes.js the shell-write parse, hidden-chars.js the hidden-character class; a hook requires them from its own directory and never inlines them.",
+        "Shared hook code has one home each in stack/hooks: hook-prelude.mts holds the gates (the csv opt-out, the hook_profile userConfig, the stand-down beside a still-wired copied twin, a repo never set up, a Cursor host), fresh-session.mts the fresh-session arithmetic, shell-writes.mts the shell-write parse, hidden-chars.mts the hidden-character class; a hook requires them from its own directory and never inlines them.",
         "A regex several hooks still carry inline (the Git Bash mount path) is pinned as a shared rule with marker-pinned copies in meta/shared-rules.json.",
         "A user-facing gate ends in ONE AskUserQuestion whose answer is honoured through a session-own, expiring receipt under <data root>/state/.",
         "The stack installs to Windows, so a guard's tests replay its failure shape on the PowerShell route too.",
@@ -158,7 +161,7 @@
         "Filling or improving one project's CLAUDE.md (create, or improve with every change shown first) belongs to the fill skill stack/skills/habits-adjust-agents-md/; an audit finding about how files get filled lands in that skill, not in the template.",
         "The filled-file checker is node scripts/agents-md-check.js --file <path> (read-only, no model call): it checks the named paths, each command's program on PATH or in the project, leftover placeholders, TODOs and template text; --list names the files it would check and marks an untouched seed; its rows are heuristic, so read each one before acting on it.",
         "The repo-root AGENTS.md is this repo's own working file: read it for context, never score or edit it.",
-        "Lint check 33 (scripts/always-on-surface.js, run by npm run lint) caps the shipped always-on baseline at 80,000 chars: the pathless rules as injected, every skill and agent description, the seats' tools lists and the generated capabilities rule's fixed text; /alfred-code:status reports each install's floor.",
+        "Lint check 33 (scripts/always-on-surface.mts, run by npm run lint) caps the shipped always-on baseline at 80,000 chars: the pathless rules as injected, every skill and agent description, the seats' tools lists and the generated capabilities rule's fixed text; /alfred-code:status reports each install's floor.",
         "Since 2.10.1 alfred-code leaves auto memory as it is (its memory server and alfred-memory.md are retired, and the first update past them lifts the switch-off an earlier release wrote), so in an installed project auto memory is the corrections-and-preferences store.",
         "The compaction-instructions line is carried by the always-on navigation baseline rule alfred-navigation.md, so a project CLAUDE.md that restates it is a duplicate.",
         "The always-on baseline every install carries is the alfred-*.md rules; a template pointer may name those, and anything beyond them is described rather than named.",
@@ -203,15 +206,15 @@
       ],
       "notes": [
         "Agents are called seats in this repo; the audit's 'agent' means a seat.",
-        "PROFILES are listed by `node scripts/profile-fixture.js --help`: every `stacks` key of `meta/recommendations.json` plus `bare`; a key with no markers fails its test, and each profile's marker files are the script's `MARKERS`.",
-        "The fixture tool is `node scripts/profile-fixture.js <profile> <WORKDIR>`: it exports the tree once, registers the export as the stack's marketplace on an isolated account dir (through a one-entry stand-in catalog it writes into the export), installs the always seed plus the profile's selection as setup would accept, and prints the map command.",
-        "The fixture clean step is `node scripts/profile-fixture.js --clean <WORKDIR>`, which removes only what the fixture script writes and prints `removed:` and `left:`.",
+        "PROFILES are listed by `node scripts/profile-fixture.mts --help`: every `stacks` key of `meta/recommendations.json` plus `bare`; a key with no markers fails its test, and each profile's marker files are the script's `MARKERS`.",
+        "The fixture tool is `node scripts/profile-fixture.mts <profile> <WORKDIR>`: it exports the tree once, registers the export as the stack's marketplace on an isolated account dir (through a one-entry stand-in catalog it writes into the export), installs the always seed plus the profile's selection as setup would accept, and prints the map command.",
+        "The fixture clean step is `node scripts/profile-fixture.mts --clean <WORKDIR>`, which removes only what the fixture script writes and prints `removed:` and `left:`.",
         "The session-surface tool is `HOME=<home> node scripts/session-surface.js <project> --config-dir <account> --run-hooks --listing-fraction <f> --window <WINDOW> --json`; its JSON prints no machine path, and exit 1 means a hook wrote outside the project (a S4 finding with the path).",
         "`scripts/session-surface.js` leaves `session-surface-*` folders in the OS temp dir; the cleanup proves none remain with `find <tmp> -maxdepth 1 -name 'session-surface-*'`.",
         "`scripts/session-surface.js` encodes currency rows and its comments name the page each came from: a DRIFTED row is corrected there too; it reads `skillListingMaxDescChars` from the fixture's settings with `LISTING_MAX_DESC` as the fallback, and models only the default Project instructions value (`AGENTS_FILES`).",
         "The session-surface map's owner split for session-start chars is house / generated / plugin.",
         "RESULTS default to `<docs-path>/audits/<YYYY-MM-DD>/system/`, where the docs root is always `<data root>/docs` (`.alfred/docs` by default); machine-local, never committed.",
-        "OWN_PLUGIN_ROOT is the core `alfred-code` entry, generated into `./meta/plugin-entries.json` by `scripts/build-marketplace.js` and written to the root `.claude-plugin/plugin.json` by `npm run plugin-manifest`; `./setup-plugin` holds its commands, its router skill, its own hooks, its eval cases and the `plugin.json` whose `version` the release tags.",
+        "OWN_PLUGIN_ROOT is the core `alfred-code` entry, generated into `./meta/plugin-entries.json` by `scripts/build-marketplace.mts` and written to the root `.claude-plugin/plugin.json` by `npm run plugin-manifest`; `./setup-plugin` holds its commands, its router skill, its own hooks, its eval cases and the `plugin.json` whose `version` the release tags.",
         "No MCP entry ships since 2.10.1: `stack/mcp/shipped-mcps.json` is the record, so a server row in the core manifest is a finding.",
         "The marketplace catalog lives in envoydev/plugins-marketplaces since 2026-11-14; this repo ships no marketplace.json and lint check 49 fails one at the root.",
         "The `claude plugin eval` suite for the own plugin is `setup-plugin/evals/`; run it with and without where a fix touched a command or the router skill.",
@@ -279,13 +282,19 @@
         "stack/skills/task-solve-cross/scripts",
         "stack/skills/task-solve/scripts"
       ],
+      "scope_with": ["tsconfig.json"],
       "checks": [
-        "npm test"
+        "npm test",
+        "npm run typecheck"
       ],
       "notes": [
-        "Plain CommonJS with no type field, engines >=22.12. stack/hooks/ and setup-plugin/hooks/ are copied into users' projects and run there with node; scripts/install is the installer users run; the scripts a shipped command or skill names by path run on a user's Node too. Those files and everything they require stay JavaScript under // @ts-check (keep_js), and none of them may require a path that does not end in .js, .cjs, .mjs or .json.",
-        "A converted file here is .mts: the package stays CommonJS, so a conversion is a migration to ES modules. A maintainer's Node is 22.18 or newer for it, while engines stays >=22.12 for users.",
-        "npm test is node scripts/run-tests.js, which selects scripts/**/*.test.js and takes a target only when it matches \\.[cm]?js$ or holds a * - a converted test is run with node --test <path> until that pattern is edited.",
+        "engines.node is `>=26.13.1`, the floor every alfred plugin runs on, which runs `.mts` by type stripping with no warning, and `scripts/install/node-floor.js` holds that range and the line init, update and the session start print under it. Every file that can be is `.mts`, an ES module whatever a user project's package.json says. The package stays CommonJS (no type field) until no `.js` is left, and the installer copies some files into users' projects. stack/hooks/ and setup-plugin/hooks/ are copied into users' projects and run there with node; scripts/install is the installer users run; the scripts a shipped command or skill names by path run on a user's Node too.",
+        "A file a user's Node starts by path (keep_js) is a thin `.js` entry under // @ts-check. Its first statements check the Node floor, before any other require, then it loads its `.mts` code, so a Node under the floor gets the floor line and never a syntax error: a plugin-root entry (the installer, a hook the plugin launches, a script a command runs) requires scripts/install/node-floor.js first and calls exitUnderFloor, for every action; an entry an install copies into a project (a HOOK_ENGINES engine, a copied hook, a skill script under .claude/skills/<skill>/scripts/) cannot reach that file, so it opens with the `node-floor-inline` snippet, whose canonical text is NODE_FLOOR_INLINE exported by scripts/install/node-floor.js (defined in node-floor-constants.js). meta/shared-rules.json cannot hold an entry with fewer than two copies (lint check 24), so scripts/node-floor.test.mts holds the snippet equal to nodeFloorLine for every version around the floor; the first batch that pastes it into two copied entries adds the `node-floor-inline` entry to meta/shared-rules.json, as `blocking-stdio` is pinned. Only node-floor.js, the installer entry and library-stamp.js hold their own logic in `.js`; each other kept entry holds the check and one load.",
+        "npm test is node scripts/run-tests.mts, which selects scripts/**/*.test.js, scripts/**/*.test.mts and tests/**/*.test.mts and takes a target only when it matches \\.[cm]?[jt]s$ or holds a *; a test named as a target replaces the default patterns.",
+        "A batch that renames or adds a file an install copies - an engine in HOOK_ENGINES or a hook module in HOOK_MODULES, scripts/install/alfred-code.js - changes that copy list in the same batch. The old name leaves through `retired.hooks` in meta/stack-manifest.json and the installer's ledger prune (pruneDroppedCopies), which removes a copy that still hashes to what the stack wrote and keeps one the user changed; meta/migrations.json is for generated files and env keys only, never for a stack-shipped copy. The version bump stays the user's.",
+        "scripts/install/copy.mts copies named files only; a folder reports 'not found'. So every file a copied entry loads - its `.mts` code and any core module - is listed in HOOK_ENGINES or HOOK_MODULES in the same batch as the entry, with its update step (the update-command rule). The map takes named, flat files for copied entries (`stack/hooks/<name>-*.mts` beside the entry, a shared module in `stack/hooks/` itself) and folders for code only a plugin-root entry loads. A skill's scripts folder is copied whole with its skill, so a skill script may keep a folder.",
+        "A kept entry that other files also require as a library - scripts/install/stamp.js (32 requirers), variables.js (9), plugins.js (7), derive-state.js and plan-status.js (5 each), stack-select.js (4), hud-statusline.js (scripts/init-plan.js line 44) - runs its command only under `require.main === module`. Its library code moves to an `.mts` module, and every requirer imports that module directly, never the thin entry (the counts are non-test requirers on 2026-12-04).",
+        "A selector that reads `.js` only is widened to `.mts` in the batch that converts the first file it reads, or the converted file escapes the check. Known ones, each found with grep -lE \"endsWith\\('\\.js'\\)|\\.test\\.js\" scripts: scripts/lint-skills.mts (check 71 REALPATH_TEST_FILE at line 3133 and its pins, the hook-file scans at lines 1184 and 3481, and the rest of its .js filters), scripts/guard-ask-sweep.test.mts (hookFiles at line 86 and its explicit `stack/hooks/<name>.js` list, which must follow a thin entry into its `.mts` code), scripts/hook-prelude.test.mts, scripts/hook-plugin-parity.test.mts, scripts/hooks-entry.test.mts, scripts/install-plugins.test.mts, scripts/install-selection.test.mts, scripts/gate.test.mts, scripts/corpus-replay.mts, scripts/install/copy.mts (RENDER_EXT), scripts/install/selection.mts, scripts/install/manifest.mts and scripts/install/stamp.js; the other scripts/*.test.js that match the same grep are test files that read source files by name.",
         "scripts/fixtures is test data in several languages, Angular .ts files and three .js files (forge-corpus.js, forge-subcommands.js, retired-rules.js) among them: all class leave - a test reads each as data - so never scored, never in keep_js, and kept out of every tsconfig.",
         "Each stack/skills/<skill>/scripts folder is a root of its own, shipped with its skill; its package.json says type commonjs.",
         "npm run lint lints the skills, not the code: it is no check of this kind.",
@@ -296,184 +305,280 @@
       ],
       "keep_js": [
         {
-          "path": "stack/hooks/**",
-          "reason": "outside runtime - the installer copies each hook into a user's project, where the user's Node runs it"
+          "path": "scripts/install/node-floor.js",
+          "reason": "holds the Node floor and its line, and runs on a Node too old for any TypeScript, so it stays JavaScript under // @ts-check"
         },
         {
-          "path": "setup-plugin/hooks/**",
-          "reason": "outside runtime - the plugin runs these hooks on the user's Node"
+          "path": "scripts/install/node-floor-constants.js",
+          "reason": "scripts/install/node-floor.js requires it, so it loads before any TypeScript can"
         },
         {
-          "path": "scripts/install/**",
-          "reason": "outside runtime - the installer a user runs"
+          "path": "scripts/install/alfred-code.js",
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of alfred-code-command.mts"
         },
         {
-          "path": "stack/skills/*/scripts/**",
-          "reason": "outside runtime - shipped with its skill and run in the user's project"
+          "path": "setup-plugin/hooks/library-stamp.js",
+          "reason": "the core plugin launches it at SessionStart and it prints the Node floor line, so it must load on a Node under the floor"
         },
         {
-          "path": "stack/mcp/**",
-          "reason": "outside runtime - shipped with the stack's MCP record and its retire path"
+          "path": "scripts/install/stamp.js",
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of stamp-command.mts"
+        },
+        {
+          "path": "scripts/install/installed-scopes.js",
+          "reason": "a user's Node starts it by path - setup-plugin/references/walk.md run it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "scripts/install/marketplace-autoupdate.js",
+          "reason": "a user's Node starts it by path - setup-plugin/references/init-bootstrap.md run it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "scripts/install/plugins.js",
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of plugins-command.mts"
+        },
+        {
+          "path": "scripts/install/release-notes.js",
+          "reason": "a user's Node starts it by path - setup-plugin/references/update-walk.md run it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "scripts/install/uninstall.js",
+          "reason": "a user's Node starts it by path - setup-plugin/commands/uninstall.md run it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "setup-plugin/hooks/guard-layer-table.js",
+          "reason": "a user's Node starts it by path - the core plugin launches it as a hook: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "setup-plugin/hooks/run-dir-gate.js",
+          "reason": "a user's Node starts it by path - the core plugin launches it as a hook: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "stack/hooks/guard-protected-force-push.js",
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of guard-protected-force-push-command.mts"
+        },
+        {
+          "path": "stack/hooks/guard-catastrophic-rm.js",
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of guard-catastrophic-rm-command.mts"
+        },
+        {
+          "path": "stack/hooks/guard-read-whole-file.js",
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of guard-read-whole-file-command.mts"
+        },
+        {
+          "path": "stack/hooks/guard-secret-value.js",
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of guard-secret-value-command.mts"
+        },
+        {
+          "path": "stack/hooks/guard-data-class.js",
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of guard-data-class-command.mts"
+        },
+        {
+          "path": "stack/hooks/guard-unapproved-dispatch.js",
+          "reason": "a user's Node starts it by path - the manifest's hooks[] names it, so the plugin or the copy route launches it as a hook: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "stack/hooks/guard-ungated-commit.js",
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of guard-ungated-commit-command.mts"
+        },
+        {
+          "path": "stack/hooks/guard-stop-contract.js",
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of guard-stop-contract-command.mts"
+        },
+        {
+          "path": "stack/hooks/guard-fresh-session-start.js",
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of guard-fresh-session-start-command.mts"
+        },
+        {
+          "path": "stack/hooks/guard-config-protection.js",
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of guard-config-protection-command.mts"
+        },
+        {
+          "path": "stack/hooks/guard-cross-project-write.js",
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of guard-cross-project-write-command.mts"
+        },
+        {
+          "path": "stack/hooks/communication-reminder.js",
+          "reason": "a user's Node starts it by path - the manifest's hooks[] names it, so the plugin or the copy route launches it as a hook: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "stack/hooks/docs-session.js",
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of docs-session-command.mts"
+        },
+        {
+          "path": "stack/hooks/preferences-session.js",
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of preferences-session-command.mts"
+        },
+        {
+          "path": "stack/hooks/rules-session.js",
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of rules-session-command.mts"
+        },
+        {
+          "path": "stack/hooks/check-turn-build.js",
+          "reason": "a user's Node starts it by path - the manifest's hooks[] names it, so the plugin or the copy route launches it as a hook: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "stack/hooks/history-session.js",
+          "reason": "a user's Node starts it by path - the manifest's hooks[] names it, so the plugin or the copy route launches it as a hook: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "stack/hooks/forge-session.js",
+          "reason": "a user's Node starts it by path - the manifest's hooks[] names it, so the plugin or the copy route launches it as a hook: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "stack/hooks/instrument-tool-usage.js",
+          "reason": "a user's Node starts it by path - the manifest's hooks[] names it, so the plugin or the copy route launches it as a hook: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "stack/hooks/shell-guards.js",
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of shell-guards-command.mts"
+        },
+        {
+          "path": "stack/hooks/file-guards.js",
+          "reason": "a user's Node starts it by path - the plugin and the copy route launch this dispatcher as a hook: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "stack/hooks/docs.js",
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of docs-command.mts"
+        },
+        {
+          "path": "stack/hooks/history.js",
+          "reason": "a user's Node starts it by path - the installer copies it into .claude/hooks and the history start block runs `node .claude/hooks/history.js rulings`: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "stack/hooks/handoff.js",
+          "reason": "a user's Node starts it by path - the installer copies it into .claude/hooks and skill and seat bodies run `node .claude/hooks/handoff.js`: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "stack/hooks/plan-status.js",
+          "reason": "a user's Node starts it by path - the installer copies it into .claude/hooks and the plan skills run `node .claude/hooks/plan-status.js`: stays a thin .js entry that checks the Node floor, then loads its .mts code"
+        },
+        {
+          "path": "stack/hooks/secrets-run.js",
+          "reason": "a user's Node starts it by path - the installer copies it into .claude/hooks and a user's MCP config can name `.claude/hooks/secrets-run.js` as the launcher of a server: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
           "path": "scripts/agents-md-check.js",
-          "reason": "outside runtime - setup-plugin/commands/validate.md names it, so a user's Node runs it"
+          "reason": "a user's Node starts it by path - setup-plugin/commands/validate.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
           "path": "scripts/analyze-usage.js",
-          "reason": "outside runtime - setup-plugin/commands/status.md names it, so a user's Node runs it"
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of analyze-usage-command.mts"
         },
         {
           "path": "scripts/audit-install.js",
-          "reason": "outside runtime - setup-plugin/commands/validate.md names it, so a user's Node runs it"
+          "reason": "a user's Node starts it by path - setup-plugin/commands/validate.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
           "path": "scripts/build-eval-bundle.js",
-          "reason": "outside runtime - setup-plugin/evals/README.md names it, so a user's Node runs it"
+          "reason": "a user's Node starts it by path - setup-plugin/evals/README.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
           "path": "scripts/collect-session.js",
-          "reason": "outside runtime - stack/skills/capture-usage-report/references/run-mechanics.md names it, so a user's Node runs it"
+          "reason": "a user's Node starts it by path - stack/skills/capture-usage-report/references/run-mechanics.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
           "path": "scripts/derive-state.js",
-          "reason": "outside runtime - setup-plugin/commands/configure.md names it, so a user's Node runs it"
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of derive-state-command.mts"
         },
         {
           "path": "scripts/git-hygiene.js",
-          "reason": "outside runtime - setup-plugin/commands/configure.md names it, so a user's Node runs it"
-        },
-        {
-          "path": "scripts/hook-inprocess.js",
-          "reason": "outside runtime - named only in a comment in stack/hooks/guard-stop-contract.js - the user may prune"
-        },
-        {
-          "path": "scripts/hud-statusline.js",
-          "reason": "outside runtime - scripts/init-plan.js requires it (line 43) and builds the command that runs it (line 93), and setup-plugin/commands/init.md runs init-plan.js on a user's Node"
+          "reason": "a user's Node starts it by path - setup-plugin/commands/configure.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
           "path": "scripts/init-plan.js",
-          "reason": "outside runtime - setup-plugin/commands/init.md names it, so a user's Node runs it"
+          "reason": "a user's Node starts it by path - setup-plugin/commands/init.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
           "path": "scripts/library-check.js",
-          "reason": "outside runtime - setup-plugin/commands/status.md names it, so a user's Node runs it"
+          "reason": "a user's Node starts it by path - setup-plugin/commands/status.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
           "path": "scripts/plugin-settings.js",
-          "reason": "outside runtime - setup-plugin/commands/configure.md names it, so a user's Node runs it"
-        },
-        {
-          "path": "scripts/refresh-mcp-pins.js",
-          "reason": "outside runtime - named in prose in stack/mcp/shipped-mcps.json, not a command - the user may prune"
+          "reason": "a user's Node starts it by path - setup-plugin/commands/configure.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
           "path": "scripts/scan-evidence.js",
-          "reason": "outside runtime - setup-plugin/commands/configure.md names it, so a user's Node runs it"
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of scan-evidence-command.mts"
         },
         {
           "path": "scripts/selection-plugins.js",
-          "reason": "outside runtime - setup-plugin/commands/status.md names it, so a user's Node runs it"
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of selection-plugins-command.mts"
         },
         {
           "path": "scripts/session-surface.js",
-          "reason": "outside runtime - setup-plugin/commands/status.md names it, so a user's Node runs it"
+          "reason": "a user's Node starts it by path - setup-plugin/commands/status.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
           "path": "scripts/stack-select.js",
-          "reason": "outside runtime - setup-plugin/commands/configure.md names it, so a user's Node runs it"
+          "reason": "(a) a user's Node starts it by path - a thin entry: the Node floor check, then the load of stack-select-command.mts"
         },
         {
           "path": "scripts/stamp-compare.js",
-          "reason": "outside runtime - setup-plugin/commands/configure.md names it, so a user's Node runs it"
+          "reason": "a user's Node starts it by path - setup-plugin/commands/configure.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
           "path": "scripts/stamp-docs-root.js",
-          "reason": "outside runtime - setup-plugin/commands/configure.md names it, so a user's Node runs it"
+          "reason": "a user's Node starts it by path - setup-plugin/commands/configure.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
           "path": "scripts/update-preflight.js",
-          "reason": "outside runtime - setup-plugin/commands/configure.md names it, so a user's Node runs it"
+          "reason": "a user's Node starts it by path - setup-plugin/commands/configure.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
           "path": "scripts/variables.js",
-          "reason": "outside runtime - setup-plugin/commands/configure.md names it, so a user's Node runs it"
+          "reason": "a user's Node starts it by path - setup-plugin/commands/configure.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
           "path": "scripts/workspace.js",
-          "reason": "outside runtime - setup-plugin/commands/configure.md names it, so a user's Node runs it"
+          "reason": "a user's Node starts it by path - setup-plugin/commands/configure.md names it: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
-          "path": "scripts/always-on-surface.js",
-          "reason": "closure - scripts/session-surface.js requires it, and a user's Node loads that"
+          "path": "scripts/hud-statusline.js",
+          "reason": "a user's Node starts it by path: the statusLine command that scripts/init-plan.js builds (line 102) and writes into a user's settings.json runs this file, so it stays a thin .js entry that checks the Node floor, then loads its .mts code, and init-plan.js imports the .mts module, never the entry"
         },
         {
-          "path": "scripts/build-marketplace.js",
-          "reason": "closure - scripts/build-eval-bundle.js requires it, and a user's Node loads that"
+          "path": "stack/skills/capture-awareness/scripts/awareness-state.js",
+          "reason": "a user's Node starts it by path - the capture-awareness skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
-          "path": "scripts/clean-export.js",
-          "reason": "closure - scripts/skill-comply.js builds the command that runs it (line 769), and a user's Node loads that"
+          "path": "stack/skills/capture-preferences/scripts/preferences.js",
+          "reason": "a user's Node starts it by path - the capture-preferences skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
-          "path": "scripts/collect-privacy.js",
-          "reason": "closure - scripts/collect-session.js requires it, and a user's Node loads that"
+          "path": "stack/skills/capture-preferences/scripts/tools.js",
+          "reason": "a user's Node starts it by path - the capture-preferences skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
-          "path": "scripts/collect-stores.js",
-          "reason": "closure - scripts/collect-session.js requires it, and a user's Node loads that"
+          "path": "stack/skills/capture-quality/scripts/quality-state.js",
+          "reason": "a user's Node starts it by path - the capture-quality skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
-          "path": "scripts/conformance.js",
-          "reason": "closure - scripts/analyze-usage.js requires it, and a user's Node loads that"
+          "path": "stack/skills/capture-usage-report/scripts/bundle-gate.js",
+          "reason": "a user's Node starts it by path - the capture-usage-report skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
-          "path": "scripts/credential-shapes.js",
-          "reason": "closure - scripts/audit-install.js requires it, and a user's Node loads that"
+          "path": "stack/skills/capture-usage-report/scripts/transcript-view.js",
+          "reason": "a user's Node starts it by path - the capture-usage-report skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
-          "path": "scripts/find-duplicate-rules.js",
-          "reason": "closure - scripts/session-surface.js requires it, and a user's Node loads that"
+          "path": "stack/skills/dev-log-convert/scripts/total-time.js",
+          "reason": "a user's Node starts it by path - the dev-log-convert skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
-          "path": "scripts/hook-test-env.js",
-          "reason": "closure - scripts/session-surface.js requires it, and a user's Node loads that"
+          "path": "stack/skills/habits-commit-checkpoint/scripts/receipt.js",
+          "reason": "a user's Node starts it by path - the habits-commit-checkpoint skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
-          "path": "scripts/lint-mcp-tools.js",
-          "reason": "closure - scripts/lint-skills.js requires it, and that file stays JavaScript for scripts/session-surface.js"
+          "path": "stack/skills/mode-output-scoring/scripts/scorecard.js",
+          "reason": "a user's Node starts it by path - the mode-output-scoring skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
-          "path": "scripts/lint-skills.js",
-          "reason": "closure - scripts/session-surface.js reads it as text for its ALWAYS_ON_MAX line (line 679), and a user's Node runs that"
+          "path": "stack/skills/task-solve/scripts/spec-check.js",
+          "reason": "a user's Node starts it by path - the task-solve skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         },
         {
-          "path": "scripts/plugin-placement.js",
-          "reason": "closure - scripts/install/alfred-code.js requires it, and a user's Node loads that"
-        },
-        {
-          "path": "scripts/scope-agent-preloads.js",
-          "reason": "closure - scripts/lint-skills.js requires it, and that file stays JavaScript for scripts/session-surface.js"
-        },
-        {
-          "path": "scripts/seat-tools.js",
-          "reason": "closure - scripts/refresh-mcp-pins.js requires it (that script is named in prose only, the user may prune), and a user's Node loads it"
-        },
-        {
-          "path": "scripts/skill-comply.js",
-          "reason": "closure - scripts/analyze-usage.js requires it, and a user's Node loads that"
-        },
-        {
-          "path": "scripts/stack-graph.js",
-          "reason": "closure - scripts/lint-skills.js requires it, and that file stays JavaScript for scripts/session-surface.js"
-        },
-        {
-          "path": "scripts/tool-adapters.js",
-          "reason": "closure - scripts/lint-skills.js requires it, and that file stays JavaScript for scripts/session-surface.js; also named only in a comment in stack/hooks/forge.js"
-        },
-        {
-          "path": "scripts/usage-scope.js",
-          "reason": "closure - scripts/analyze-usage.js requires it, and a user's Node loads that"
+          "path": "stack/skills/task-solve-cross/scripts/spec-check.js",
+          "reason": "a user's Node starts it by path - the task-solve-cross skill body runs it from the user's project: stays a thin .js entry that checks the Node floor, then loads its .mts code"
         }
       ]
     }

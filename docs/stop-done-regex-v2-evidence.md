@@ -26,7 +26,7 @@ in plugin code. What changed is THE RETUNE in `.claude/rules/repo-hooks.md`; thi
 - **Baseline.** `develop` at ac1777a3, frozen before the first edit.
 - **Population check.** The same replay over all 3,482 closes, the two verdicts diffed: 24 of the released closes,
   drawn at random, and every newly held one read by hand.
-- **Tests.** Each pattern has a synthetic fixture in `scripts/guard-stop-closes.test.js` ('retune 3.7.1'); each of the
+- **Tests.** Each pattern has a synthetic fixture in `scripts/guard-stop-closes.test.mts` ('retune 3.7.1'); each of the
   four tests fails on the baseline hook and passes on v2. Text in another language is built from code points
   (`scripts/hook-test-env.js foreignWords`), so no non-English word sits in the source.
 

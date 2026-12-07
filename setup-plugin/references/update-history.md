@@ -1527,3 +1527,11 @@ rows now record the decision, the class and the run, and the usage report counts
 
 Nothing to do in an installed project beyond the update. Report that a prompt now comes only for an act that cannot be
 undone, and that the guard level `high` restores the old asks.
+
+## after 3.20.0 - Node 26.13.1 or newer
+
+**The stack now needs Node 26.13.1 or newer, the floor every alfred plugin runs on.** Its code is moving to TypeScript,
+which Node runs by stripping the types. Under the floor, `init`, `update` and each copied hook stop at once with one line
+that names your Node and the floor, before they write anything, and the session start says the same.
+
+Update Node to 26.13.1 or newer before you run the update (`node --version` shows yours). Report the line if it shows.

@@ -18,7 +18,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   refused; `skillOverrides` is the per-project lever, and `library-check.js` flags a `blocked` row where
   one set `off` or `user-invocable-only` hits a skill a shipped rule still sends the model to - 2.1.5 audit
   M75) - and every rule is a library copy in
-  `.alfred/stack/rules` the same way (`scripts/install/library.js`, each copy's hash in the stamp; workspace stage 4c moved
+  `.alfred/stack/rules` the same way (`scripts/install/library.mts`, each copy's hash in the stamp; workspace stage 4c moved
   it from `.claude/rules`, and the `rules-session.js` loader sends it), because a
   plugin skill is locked on and only a project copy can be switched off per project (measured, the
   2026-09-24 library test). `scripts/library-check.js` reports drift and staleness for validate and
@@ -66,7 +66,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   is a folder `<seat>/<seat>.md` in the project's `.alfred/stack/agents`, linked into `.claude/agents`, and no
   `Agent(alfred-code:<seat>)` deny row is written (a seat whose preloaded skills were not copied is never picked);
   each seat's `tools:` / `disallowedTools:` lines are GENERATED from its row in `meta/seat-tools.json` by
-  `node scripts/seat-tools.js --write` (lint check 63; 2026-10-14), because the dispatcher lists the `tools:` value
+  `node scripts/seat-tools.mts --write` (lint check 63; 2026-10-14), because the dispatcher lists the `tools:` value
   verbatim in every session's first call. Since 2.10.1 no row grants an MCP server - the stack ships none - so every
   seat holds built-in tools only (`LSP`, `Read`, `Grep`, `Glob`, `Bash`, `WebFetch` where it checks outside-world
   claims); the generator's whole-server grant form (`<server>:*`, one `mcp__plugin_<n>_<n>` with the rest removed)
@@ -75,7 +75,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   A linked seat answers to its bare name (the frontmatter `name`; `alfred-code:<seat>` was the plugin seat's spelling
   until 2026-11-23, spike S1), so every
   body that dispatches a named seat says to dispatch it exactly as the roster spells it (pinned as
-  `seat-dispatch-spelling`; `scripts/seat-dispatch-spelling.test.js` fails a new site without it):
+  `seat-dispatch-spelling`; `scripts/seat-dispatch-spelling.test.mts` fails a new site without it):
   - resolvers: `dotnet-build-error-resolver`, `dotnet-test-failure-resolver`, `ng-build-error-resolver`,
     `angular-test-resolver`;
   - cross-cutting: `issue-diagnoser-ci`, `issue-diagnoser-runtime`, `security-auditor` (read-only
@@ -84,7 +84,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   - 30 per-domain seats - `<stack>-solution-designer` -> `<stack>-implementer` -> `<stack>-verifier`
     across 10 stacks (ASP.NET, web Angular, WPF, WinForms, console, Windows Service, Ionic Angular, data,
     DevOps, browser extension); the ten implementers record an in-chat decision through `plan-status.js decide` and
-    the ten verifiers read a `Build record` from their brief (PF1, pinned in `seat-prose.test.js`);
+    the ten verifiers read a `Build record` from their brief (PF1, pinned in `seat-prose.test.mts`);
   - seven read-only support seats: `evidence-gatherer`, `test-coverage-analyzer`,
     `architecture-analyzer`, `code-quality-analyzer`, `code-style-analyzer`, `related-project-analyzer`,
     `output-scoring` (mode-output-scoring's grader; both mode skills took their names in the stack-modes rename of
@@ -93,7 +93,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   documentation tools the start line ranks, the vendor's own page when nothing else is registered); the five read-only
   gatherers do not. A seat reports through
   SubagentHandback when its tools include it, else its last message (`verifier-memory-before-report`);
-  `scripts/seat-grants.test.js` holds the grants. No seat names a server since 2.10.1; check 59 fails any plugin spelling, and check 67 a retired server id in a seat
+  `scripts/seat-grants.test.mts` holds the grants. No seat names a server since 2.10.1; check 59 fails any plugin spelling, and check 67 a retired server id in a seat
   body.
   Pins: resolvers `sonnet`/`high`, designers `opus`/`xhigh`, verifiers `sonnet`/`xhigh`, implementers
   `sonnet`/`medium`, support seats `sonnet`, and three read-only reasoners on `opus` - `issue-diagnoser-ci`
@@ -136,13 +136,13 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   (`dotnet-repair-agents.md`, `angular-repair-agents.md`) and nine convention rules, each
   glob-attaching ONE file family to its house-style skill. Every convention rule uses the imperative form pinned as
   `convention-rule-first-action` in shared-rules.json, and the load receipt pinned as `convention-rule-load-receipt`
-  in the same ten files (`scripts/rule-prose.test.js` fails a mismatch; `skill-authoring.md` left the stack for this repo's own `.claude/rules/` on 2026-10-22) - a new one copies both, never paraphrases them.
+  in the same ten files (`scripts/rule-prose.test.mts` fails a mismatch; `skill-authoring.md` left the stack for this repo's own `.claude/rules/` on 2026-10-22) - a new one copies both, never paraphrases them.
   The `baseline-` prefix is retired (2.1.6, the user's ruling): the seven shipped rules and the generated
   `project-*` ones are `alfred-*` (`alfred-git` - retired 2026-10-21 into `alfred-preferences` -, `alfred-awareness`, ...), and `baseline-*` names live only in
   `retired.rules`, `renamed.rules`, the migration code and its tests, and the `docs/*-evidence.md` history. An update over
   an older install prunes the seven old library copies by the `retired` list (the existing policy: by name, hand-edited
   or not, one `rule pruned (retired upstream)` line each) and writes the new ones - an old copy the stamp holds no hash
-  for goes only when its successor is recorded and its text is one the stack shipped (`scripts/install/retired-rules.js`,
+  for goes only when its successor is recorded and its text is one the stack shipped (`scripts/install/retired-rules.mts`,
   audit 2026-10-10 C10), so an edited one stays. A successor renamed since counts as recorded under its older name
   (`baseline-git` maps to `alfred-preferences`, and a 2.8.0 stamp records `alfred-git`; `renamedRuleClaim`), and with no
   rule recorded a shipped text goes too, whatever the successor opens with. The disk read-back maps a leftover old

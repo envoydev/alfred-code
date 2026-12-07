@@ -11,11 +11,11 @@ const EXPORT = path.resolve(process.argv[2]);
 const OLD12 = path.resolve(process.argv[3]);
 const OLD10 = path.resolve(process.argv[4]);
 const ONLY = process.argv.slice(5);
-const { scrubStackEnv } = require(path.join(EXPORT, 'scripts', 'seed-sandbox.js'));
-const layout = require(path.join(EXPORT, 'stack', 'hooks', 'layout.js'));
+const { scrubStackEnv } = require(path.join(EXPORT, 'scripts', 'seed-sandbox.mts'));
+const layout = require(path.join(EXPORT, 'stack', 'hooks', 'layout.mts'));
 const stampLib = require(path.join(EXPORT, 'scripts', 'install', 'stamp.js'));
 // the suites' account-keeping `claude` stub, read from its one home
-const ACCOUNT_STUB = Function(`return \`${/const ACCOUNT_STUB = `([\s\S]*?)`;\n/.exec(fs.readFileSync(path.join(EXPORT, 'scripts', 'seed-sandbox.js'), 'utf8'))[1]}\`;`)();
+const ACCOUNT_STUB = Function(`return \`${/const ACCOUNT_STUB = `([\s\S]*?)`;\n/.exec(fs.readFileSync(path.join(EXPORT, 'scripts', 'seed-sandbox.mts'), 'utf8'))[1]}\`;`)();
 const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', enabled: true, scope: 'user' }]);
 const ROOT_SEL = 'skill javascript\nrule alfred-security\nrule alfred-navigation\n';
 const CHILD_SEL = `${ROOT_SEL}skill npm\n`;
@@ -116,7 +116,7 @@ function sandbox(rootName = 'ws', { account = false } = {})
         // what a hook started in `rel` reads: the prelude applies the variables at load
         hookEnv: (rel, keys, extra = {}) =>
         {
-            const code = `require(${JSON.stringify(path.join(EXPORT, 'stack', 'hooks', 'hook-prelude.js'))}); process.stdout.write(JSON.stringify(Object.fromEntries(${JSON.stringify(keys)}.map((k) => [k, process.env[k] ?? null]))));`;
+            const code = `require(${JSON.stringify(path.join(EXPORT, 'stack', 'hooks', 'hook-prelude.mts'))}); process.stdout.write(JSON.stringify(Object.fromEntries(${JSON.stringify(keys)}.map((k) => [k, process.env[k] ?? null]))));`;
             const r = node(at(rel), ['-e', code], { CLAUDE_PROJECT_DIR: at(rel), ...extra }, '');
             try { return JSON.parse(r.stdout); } catch { return { error: r.out }; }
         },
@@ -692,7 +692,7 @@ run('AC20', (sb) =>
     // cost: p50 over 21 hook starts - standalone (this release vs v2.12.0's prelude), and a leaf 8 deep
     sb.mk('solo'); fs.mkdirSync(path.join(sb.at('solo'), '.claude'), { recursive: true }); fs.writeFileSync(path.join(sb.at('solo'), '.claude', 'alfred-code.stamp'), 'sha: x\n');
     // the three arms interleaved start by start, so drift on a busy machine lands on all of them alike
-    const once = (src, rel) => { const t = process.hrtime.bigint(); sb.node(sb.at(rel), ['-e', `require(${JSON.stringify(path.join(src, 'stack', 'hooks', 'hook-prelude.js'))})`], { CLAUDE_PROJECT_DIR: sb.at(rel) }, ''); return Number(process.hrtime.bigint() - t) / 1e6; };
+    const once = (src, rel) => { const t = process.hrtime.bigint(); sb.node(sb.at(rel), ['-e', `require(${JSON.stringify(path.join(src, 'stack', 'hooks', 'hook-prelude.mts'))})`], { CLAUDE_PROJECT_DIR: sb.at(rel) }, ''); return Number(process.hrtime.bigint() - t) / 1e6; };
     const arms = { old: [OLD12, 'solo'], solo: [EXPORT, 'solo'], deep: [EXPORT, chainRels[8]] };
     for (const [src, r] of Object.values(arms)) once(src, r);
     const xs = { old: [], solo: [], deep: [] };

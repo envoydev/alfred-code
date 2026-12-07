@@ -266,7 +266,7 @@
       "default": "30",
       "ask": false,
       "seed": false,
-      "what": "fresh-session.js: the payback window of the cache-aware fresh-session verdict - a fresh session is offered only when it pays back within this many messages, priced with the cache warm. A whole number from 0 to 1000; anything else reads as 30. `0` turns every fresh-session offer off. Not seeded: set it in .variables.",
+      "what": "fresh-session.mts: the payback window of the cache-aware fresh-session verdict - a fresh session is offered only when it pays back within this many messages, priced with the cache warm. A whole number from 0 to 1000; anything else reads as 30. `0` turns every fresh-session offer off. Not seeded: set it in .variables.",
       "validate": {
         "type": "int",
         "min": 0,

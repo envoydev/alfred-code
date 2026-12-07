@@ -1,5 +1,5 @@
 {
-  "note": "The six lists, the `retired` block and the `renamed` map the seed reads (scripts/install/manifest.js). `renamed` is the ONE home of a shipped skill, seat, rule or MCP server name that changed (old -> new, agents and rules without `.md`; an MCP name is its plugin and its server alike, a browser engine renamed by its prefix): update carries a pick, a seat deny and a selection line across it, each old skill or seat name is also retired so its copy is pruned, and an old MCP plugin is swapped for the new one where it is installed. Hand-edited since R33 deleted the shell twins and the script that generated it; the lint holds it to disk, the HTML and the skill count. The file-write matchers all name `MultiEdit` and the dispatch matcher names `Task` beside `Agent` (2.1.5 M7): the tools reference lists neither tool, but a matcher token no tool carries never matches, and the 2.1.284 CLI still spells both - MultiEdit among its edit-tool names, Task as the agent tool's old name - so a build that sends either is still gated.",
+  "note": "The six lists, the `retired` block and the `renamed` map the seed reads (scripts/install/manifest.mts). `renamed` is the ONE home of a shipped skill, seat, rule or MCP server name that changed (old -> new, agents and rules without `.md`; an MCP name is its plugin and its server alike, a browser engine renamed by its prefix): update carries a pick, a seat deny and a selection line across it, each old skill or seat name is also retired so its copy is pruned, and an old MCP plugin is swapped for the new one where it is installed. Hand-edited since R33 deleted the shell twins and the script that generated it; the lint holds it to disk, the HTML and the skill count. The file-write matchers all name `MultiEdit` and the dispatch matcher names `Task` beside `Agent` (2.1.5 M7): the tools reference lists neither tool, but a matcher token no tool carries never matches, and the 2.1.284 CLI still spells both - MultiEdit among its edit-tool names, Task as the agent tool's old name - so a build that sends either is still gated.",
   "skills": [
     {
       "repo": "envoydev/alfred-code",
@@ -790,13 +790,13 @@
       "file": "guard-unapproved-dispatch.js",
       "matcher": "Task|Agent|SendMessage",
       "event": "",
-      "note": "block *-implementer dispatch without its plan's data-root state/approvals/<plan id>/APPROVAL gate file (APPROVED/AUTO; the brief names the plan on a plan: line) or a root AUTO; and a dispatch, or a SendMessage that resumes a stopped seat, while ALFRED_CODE_MAXIMUM_RUN_AGENTS of the session's agents run (agent-cap.js); an allowed dispatch naming no model takes the one the project's .alfred/agents.json sets for the seat (agent-models.js); a hand-written root AUTO is spent once a completed plan, flat or folder, is newer than it (D6 over the plan list)"
+      "note": "block *-implementer dispatch without its plan's data-root state/approvals/<plan id>/APPROVAL gate file (APPROVED/AUTO; the brief names the plan on a plan: line) or a root AUTO; and a dispatch, or a SendMessage that resumes a stopped seat, while ALFRED_CODE_MAXIMUM_RUN_AGENTS of the session's agents run (agent-cap.mts); an allowed dispatch naming no model takes the one the project's .alfred/agents.json sets for the seat (agent-models.mts); a hand-written root AUTO is spent once a completed plan, flat or folder, is newer than it (D6 over the plan list)"
     },
     {
       "file": "guard-unapproved-dispatch.js",
       "matcher": "@SubagentStart",
       "event": "",
-      "note": "the agent cap's registry: a started agent is counted (agent-cap.js), and a seat is told the session's number when it is not 5"
+      "note": "the agent cap's registry: a started agent is counted (agent-cap.mts), and a seat is told the session's number when it is not 5"
     },
     {
       "file": "guard-unapproved-dispatch.js",
@@ -808,13 +808,13 @@
       "file": "guard-ungated-commit.js",
       "matcher": "Bash|PowerShell|Monitor",
       "event": "",
-      "note": "block a non-trivial git commit without the data-root state/approvals/COMMIT-GATE receipt (VERIFIED/WAIVED), and a git push or a change-request merge on any CLI or API route (gh pr merge, glab mr merge, az repos pr update --status completed, a curl PUT .../merge) without state/approvals/PUSH-GATE; a forge call forge.js cannot read is an ask, a deny when unattended (guard-ungated-commit:push in ALFRED_CODE_HOOKS_OFF turns that half off)"
+      "note": "block a non-trivial git commit without the data-root state/approvals/COMMIT-GATE receipt (VERIFIED/WAIVED), and a git push or a change-request merge on any CLI or API route (gh pr merge, glab mr merge, az repos pr update --status completed, a curl PUT .../merge) without state/approvals/PUSH-GATE; a forge call forge.mts cannot read is an ask, a deny when unattended (guard-ungated-commit:push in ALFRED_CODE_HOOKS_OFF turns that half off)"
     },
     {
       "file": "guard-ungated-commit.js",
       "matcher": "^mcp__.*",
       "event": "",
-      "note": "the publish half on every MCP server: forge.js reads the tool by its words (accept_merge_request, repo_pull_request_write with autoComplete, push_files), so a merge or a branch write through any forge server needs the PUSH-GATE receipt git push and a CLI merge do; a forge call with no known verb is an ask (a deny when nobody is at the terminal); every MCP server is judged (the stack ships none since 2026-10-24), a navigation, documentation or memory type's tool never a forge call (forge.js localTool)"
+      "note": "the publish half on every MCP server: forge.mts reads the tool by its words (accept_merge_request, repo_pull_request_write with autoComplete, push_files), so a merge or a branch write through any forge server needs the PUSH-GATE receipt git push and a CLI merge do; a forge call with no known verb is an ask (a deny when nobody is at the terminal); every MCP server is judged (the stack ships none since 2026-10-24), a navigation, documentation or memory type's tool never a forge call (forge.mts localTool)"
     },
     {
       "file": "guard-stop-contract.js",
@@ -868,7 +868,7 @@
       "file": "guard-fresh-session-start.js",
       "matcher": "@UserPromptSubmit",
       "event": "",
-      "note": "the idle-gap offer: the prompt that ends a gap past the idle wait since the last reply - the prompt cache life that reply wrote, 5m or 1h, else 1h; ALFRED_CODE_FRESH_SESSION_AFTER_HOURS, default cache, an hour count overriding and 0 off (usage audit 2026-11-03 U16) - injects the fresh-session ask once per gap, with the carry and cold floor, when a fresh session pays back with the cache warm (audit 2026-10-10 C09: a next-day resume ran 14 messages at 289.9k unoffered). A harness notice, a seat and nobody at the terminal get no offer. THE MODE COMMANDS (2026-11-12) are handled here: since 3.11.0 `/alfred-code:mode:auto-run on|off` and `/alfred-code:mode:auto-compact on|off` write the mode block of the checkout's own local settings file (mode-settings.js writeModes), on until off, new sessions included - `auto-run off` also ends a `/mode-auto-run <request>` run's stamp and marker - each answered with one `[mode]` line and no offer"
+      "note": "the idle-gap offer: the prompt that ends a gap past the idle wait since the last reply - the prompt cache life that reply wrote, 5m or 1h, else 1h; ALFRED_CODE_FRESH_SESSION_AFTER_HOURS, default cache, an hour count overriding and 0 off (usage audit 2026-11-03 U16) - injects the fresh-session ask once per gap, with the carry and cold floor, when a fresh session pays back with the cache warm (audit 2026-10-10 C09: a next-day resume ran 14 messages at 289.9k unoffered). A harness notice, a seat and nobody at the terminal get no offer. THE MODE COMMANDS (2026-11-12) are handled here: since 3.11.0 `/alfred-code:mode:auto-run on|off` and `/alfred-code:mode:auto-compact on|off` write the mode block of the checkout's own local settings file (mode-settings.mts writeModes), on until off, new sessions included - `auto-run off` also ends a `/mode-auto-run <request>` run's stamp and marker - each answered with one `[mode]` line and no offer"
     },
     {
       "file": "guard-fresh-session-start.js",
@@ -1018,7 +1018,7 @@
       "file": "preferences-session.js",
       "matcher": "^mcp__.*",
       "event": "",
-      "note": "every MCP call, read by its tool name (the stack ships no server since 2026-10-24): a navigation server's two edit tools take the first-edit hold (the file is tool_input.relative_path), and so do a filesystem server's write_file, edit_file and move_file (tool_input.path, a move's source and destination; an edit_file dry run is no edit - hooks audit 2026-11-29 B2-X1), its five symbol lookups a judge's read hold (a seat that locates before it reads may never call Read), and a tool forge.js reads as opening or merging a change request, a branch write or a release (create_merge_request, push_files, repo_pull_request_write with autoComplete) the first-git-write hold, as the shell route does"
+      "note": "every MCP call, read by its tool name (the stack ships no server since 2026-10-24): a navigation server's two edit tools take the first-edit hold (the file is tool_input.relative_path), and so do a filesystem server's write_file, edit_file and move_file (tool_input.path, a move's source and destination; an edit_file dry run is no edit - hooks audit 2026-11-29 B2-X1), its five symbol lookups a judge's read hold (a seat that locates before it reads may never call Read), and a tool forge.mts reads as opening or merging a change request, a branch write or a release (create_merge_request, push_files, repo_pull_request_write with autoComplete) the first-git-write hold, as the shell route does"
     },
     {
       "file": "preferences-session.js",
@@ -1108,7 +1108,7 @@
       "file": "forge-session.js",
       "matcher": "@SessionStart",
       "event": "",
-      "note": "one line of forge facts at start (no network): the remote's host and kind, the forge CLIs on PATH, the MCP servers that are forge servers by their launch command or URL (never their name) - the model maps each concept onto the tool it has and never guesses the remote; engine forge.js beside it"
+      "note": "one line of forge facts at start (no network): the remote's host and kind, the forge CLIs on PATH, the MCP servers that are forge servers by their launch command or URL (never their name) - the model maps each concept onto the tool it has and never guesses the remote; engine forge.mts beside it"
     },
     {
       "file": "forge-session.js",
@@ -1293,7 +1293,25 @@
       "guard-answer-length.js",
       "guard-answer.js",
       "memory-session.js",
-      "guard-desktop-exec.js"
+      "guard-desktop-exec.js",
+      "cross-read.js",
+      "reply-budget.js",
+      "rules-summary.js",
+      "secret-chain.js",
+      "discard-consent.js",
+      "forge.js",
+      "hidden-chars.js",
+      "session-status.js",
+      "agent-models.js",
+      "workspace-file.js",
+      "json-file.js",
+      "asked-calls.js",
+      "agent-cap.js",
+      "layout.js",
+      "mode-settings.js",
+      "hook-prelude.js",
+      "fresh-session.js",
+      "shell-writes.js"
     ],
     "mcps": [
       "angular-cli",

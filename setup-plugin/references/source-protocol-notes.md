@@ -22,7 +22,7 @@ plugins run from: no probe, no archive.
   cleanup stays `rm -rf "$TMP" "$MARK"`.
 - The archive route stays for the two cases with no cache: no `claude` CLI, and the copy route (both
   `ALFRED_CODE_*_VIA_PLUGIN` switches off). The Node seed resolves the same cache the same way
-  (`scripts/install/source.js`), so a script install and a guided walk land one revision.
+  (`scripts/install/source.mts`), so a script install and a guided walk land one revision.
 
 ## Why the resolve block is shaped the way it is
 
