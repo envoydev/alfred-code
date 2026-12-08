@@ -26,7 +26,9 @@ export const spawnRunner: Runner = (argv, opts) =>
 };
 
 export type EnvState = 'ok' | 'introduced' | 'probed' | 'workspace' | 'no-seed' | 'invalid' | 'renamed-from' | 'retired' | 'leftover' | 'mode' | 'group-off' | 'secret' | 'other';
-export interface EnvRow { key: string; state: EnvState; detail: string; value: string; source: string; ridesWith: string; what: string }
+// `old` rides a renamed-from row: the old spelling with the value and source it is held at (presence only for a credential-shaped one),
+// which `status` lists as its own row. `extra` marks a key the catalog does not list.
+export interface EnvRow { key: string; state: EnvState; detail: string; value: string; source: string; ridesWith: string; what: string; old?: { key: string; value: string; source: string }; extra?: true }
 
 interface Validate { type?: string; values?: string[]; min?: number; max?: number; off?: string; follow?: string }
 interface CatalogRow { key: string; default?: unknown; renamed_from?: string; seed?: boolean; group_off?: string; asked_with?: string; secret?: boolean; what?: string; validate?: Validate }
@@ -183,8 +185,10 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
         if (old)
         {
             // The old spelling may be credential-shaped: then the value shown is its presence, never what it holds.
+            const layer = layers.find((l) => holds(l, old)) as Layer;
             const held = secretKey.test(old) ? secretRow(old) : got;
-            return { ...make('renamed-from', mode ? `${old}; mode ${mode}` : old), ...held };
+            const oldHeld = secretKey.test(old) ? secretRow(old) : { value: text(layer.values[old]), source: layer.label };
+            return { ...make('renamed-from', mode ? `${old}; mode ${mode}` : old), ...held, old: { key: old, ...oldHeld } };
         }
         if (mode) return make('mode', mode);
         if (got.source !== 'default')
@@ -212,7 +216,7 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
         const layer = layers.find((l) => holds(l, key)) as Layer;
         const raw = text(layer.values[key]);
         // A credential-shaped key shows its presence in every state, never its value.
-        const row = { key, ...(secretKey.test(key) ? secretRow(key) : { value: raw, source: layer.label }), ridesWith: '-', what: '-' };
+        const row = { key, ...(secretKey.test(key) ? secretRow(key) : { value: raw, source: layer.label }), ridesWith: '-', what: '-', extra: true as const };
         const drop = migrations.find((m) => m.remove_settings_env?.key === key || m.fold_settings_env?.key === key);
         if (LEFTOVER_KEYS.includes(key)) out.push({ ...row, state: 'leftover', detail: '/alfred-code:update' });
         else if (drop)

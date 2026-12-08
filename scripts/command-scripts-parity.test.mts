@@ -8,12 +8,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { buildFixture, FIXTURE_NAMES, FIXTURES_DIR, fixtureEnv, fixtureInputs, goldenPath, normalize, stampLine, stripCitations, type Fixture, type FixtureName } from './command-scripts-fixture.mts';
+import { buildFixture, FIXTURE_NAMES, FIXTURES_DIR, fixtureEnv, fixtureInputs, goldenPath, normalize, stampLine, stripCitations, stubRunner, type Fixture, type FixtureName } from './command-scripts-fixture.mts';
 import { POSIX_ONLY } from './seed-sandbox.mts';
-import { envRows, formatEnv, type Runner } from './variables-env.mts';
+import { renderAreas } from './status-tables-command.mts';
+import { envRows, formatEnv } from './variables-env.mts';
 
 // The parts whose scripts exist. A golden belongs to the group before its first dash, or its whole name.
-const READY = new Set<string>(['env']);
+const READY = new Set<string>(['env', 'status']);
 const AREAS = ['skills', 'agents', 'rules', 'hooks', 'plugins', 'environment', 'usage', 'docs'];
 const PARTS = [...AREAS.map((area) => `status-${area}`), 'env', 'check', 'plan', 'report-configure', 'report-validate'];
 const groupOf = (part: string): string => part.split('-')[0] as string;
@@ -33,19 +34,6 @@ function fixtureOf(name: FixtureName): { dir: string; fixture: Fixture }
     return made;
 }
 
-// The Runner every part's child calls go through: the fixture's stub.json answers each, keyed by the command as the body
-// writes it - the plugin root and the project root dropped from the front of each path.
-function stubRunner(name: FixtureName, fixture: Fixture, dir: string): Runner
-{
-    const stub = JSON.parse(fs.readFileSync(path.join(fixtureInputs(name), 'stub.json'), 'utf8')) as { children: Record<string, string> };
-    return (argv) =>
-    {
-        const key = normalize(argv.join(' '), fixture, dir).replace(/<(root|plugin)>\//g, '');
-        const out = stub.children[key];
-        return out === undefined ? { status: 1, stdout: '', stderr: `no stub for ${key}` } : { status: 0, stdout: out, stderr: '' };
-    };
-}
-
 // What a part's script prints for a fixture, with every absolute path spelled as the goldens spell it.
 function outputOf(part: string, name: FixtureName): string
 {
@@ -55,6 +43,11 @@ function outputOf(part: string, name: FixtureName): string
         const got = envRows({ root: fixture.root, catalog: path.join(FIXTURES_DIR, 'catalog', 'environment.json'), migrations: path.join(FIXTURES_DIR, 'catalog', 'migrations.json'),
             env: fixtureEnv(dir), run: stubRunner(name, fixture, dir) });
         return normalize(formatEnv(got), fixture, dir);
+    }
+    if (part.startsWith('status-'))
+    {
+        const area = AREAS.indexOf(part.slice('status-'.length)) + 1;
+        return normalize(renderAreas({ root: fixture.root, pluginRoot: fixture.pluginRoot, areas: [area], env: fixtureEnv(dir), run: stubRunner(name, fixture, dir) }), fixture, dir);
     }
     assert.fail(`no runner for ${part}: the task that adds '${groupOf(part)}' to READY writes it`);
 }
