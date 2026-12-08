@@ -267,7 +267,7 @@ test('parseArgs: the flags of check and plan, and a usage error for anything els
     assert.deepStrictEqual(checked, { mode: 'check', repo: 'r', selection: 's', hooksAnswered: true, graph: 'g' });
 });
 
-test('apply-plan.js: check and plan run as a command', POSIX_ONLY, () =>
+test('apply-plan.js: check and plan run as a command', () =>
 {
     const { dir, selection } = rawFixture();
     const cli = (args: string[]): { status: number | null; stdout: string; stderr: string } => spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
@@ -374,7 +374,7 @@ test('report: a missing log or delta throws', () =>
     assert.throws(() => report({ log: path.join(dir, 'a.log'), delta: path.join(dir, 'no.delta'), for: 'validate' }), /cannot read delta/);
 });
 
-test('report: parseArgs and the command', POSIX_ONLY, () =>
+test('report: parseArgs and the command', () =>
 {
     assert.deepStrictEqual(parseArgs(['report', '--for', 'validate', '--log', 'l', '--delta', 'd']), { mode: 'report', for: 'validate', log: 'l', delta: 'd' });
     for (const bad of [['report'], ['report', '--for', 'status', '--log', 'l', '--delta', 'd'], ['report', '--for', 'configure', '--log', 'l'], ['report', '--for', 'configure', '--log', 'l', '--delta', 'd', '--x', 'y']])
