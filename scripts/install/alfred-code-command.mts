@@ -79,6 +79,9 @@ import { BRAND, marketOf, movedCatalog } from './brand.mts';
 import { blockingStdio, envOf, hookDisabled } from '../../stack/hooks/hook-prelude.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import { computeClosure } from '../stack-select-command.mts';
+import { projectDefaultSelection } from '../default-selection/effects.mts';
+import { defaultPickedLine } from '../default-selection/apply.mts';
+import { KEEP_EXISTING_LINE, NO_RECOMMENDATIONS_LINE } from '../default-selection/constants.mts';
 import { rewriteOwnLine } from '../git-hygiene-command.mts';
 import { findFiles } from '../agents-md-check-command.mts';
 
@@ -625,6 +628,22 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
         // This run's own read-back could not see the stack's plugin rows (selection.readBack `blind`).
         let readBlind = false;
         let installedBefore: string[] | null = null;
+        // H4: no --selection, no --installed-only and no --all. A project with no install yet gets what init would recommend (the
+        // baseline plus its detected stacks); one that already holds an install is refreshed as it is, never widened to the library.
+        let defaultText: string | null = null;
+        let defaultStacks: string[] = [];
+        const noSelectionGiven = !args.installedOnly && !args.selection && !args.all && args.action !== 'uninstall';
+        if (noSelectionGiven && (stampFile || legacyUnstamped))
+        {
+            args.installedOnly = true;
+            log(KEEP_EXISTING_LINE);
+        }
+        else if (noSelectionGiven)
+        {
+            const chosen = projectDefaultSelection({ sourceDir: resolved.dir, projectRoot, env });
+            if (chosen) { defaultText = chosen.text; defaultStacks = chosen.stacks; }
+            else log(NO_RECOMMENDATIONS_LINE);
+        }
         if (args.installedOnly)
         {
             const raw = rawListing ?? readRaw();
@@ -759,11 +778,14 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             picked = selection.parseSelection(closed.join('\n'));
             answered = back.answered;
         }
-        else if (args.selection)
+        else if (args.selection || defaultText !== null)
         {
-            let text: string;
-            try { text = fs.readFileSync(args.selection, 'utf8'); }
-            catch { err(`selection file not found: ${args.selection}\n`); return 1; }
+            let text = defaultText ?? '';
+            if (defaultText === null)
+            {
+                try { text = fs.readFileSync(args.selection, 'utf8'); }
+                catch { err(`selection file not found: ${args.selection}\n`); return 1; }
+            }
             const given = selection.renameLines(selection.dropFormerPicks({ lines: text.split('\n'), log, said: formerSaid }), renaming);
             // O4: a hand-written partial selection is closed now, not at the next update; the walk's own adds nothing.
             const selGraph = readJson(path.join(resolved.dir, 'meta', 'stack-graph.json'));
@@ -785,6 +807,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             answered = { hooks: [...picked].some((l) => l.startsWith('hook ')), agents: true };
         }
         if (picked) lists = selection.applySelection(lists, picked);
+        if (defaultText !== null) log(defaultPickedLine(defaultStacks, lists.skills.length, lists.agents.length));
         for (const line of args.add)
         {
             const [category, name] = line.split(' ');

@@ -87,6 +87,15 @@ The one installer route, the plugin commands, the delivery surfaces and the snap
     `label: 'selection'`, `coreOn: false` - an always seat stays the file's word), so the first update adopts nothing more
     (burn-down Task 5's finding: a partial file left 149 files to that update). `--github-cli`, the old spelling of `--forge-cli`, reads as it with
     one note line (E-batch fn-11).
+  - An install with NO `--selection`, `--installed-only` or `--all` (H4, 2026-12-08; `scripts/default-selection/`) selects what init would
+    recommend: `meta/recommendations.json` `always` plus the stacks the project's files show (`detectStacks`, the
+    marker list of `setup-plugin/references/stack-detection.md` in code) over `applyConditions`, written as a selection
+    text and run through the `--selection` branch (closure, `adoptAlways`). It logs `selection: always + <stacks> (<n>
+    skills, <m> agents) - --all installs the whole library`; `--all` is the old whole-library install and refuses
+    `--selection` / `--installed-only`. A project that already holds a stamp (or a legacy install) takes the
+    `--installed-only` read-back instead, logged `selection: kept`, so an update or a re-run never drops a skill an
+    older no-selection install put there. Before it the form installed all 89 skills and 45 seats - a 15,495-char skill
+    listing against a budget near 8,000.
   - configure and validate never inventory by hand: `update --installed-only --print-plan --plan-out`
     writes the installer's own read-back as their `--installed` JSON (with `left_out` - items of a parked retired entry and, on a stamp still on the old core route, denied seats - and `parked_plugins`, so the walk's closure cannot switch either
     back on), and they apply as `derive-state.js --delta` lines turned into `--add` / `--drop` over the same

@@ -321,8 +321,11 @@ mkdir -p .claude/alfred-code-src
 curl -fsSL https://github.com/envoydev/alfred-code/releases/latest/download/alfred-code.tar.gz \
   | tar -xz -C .claude/alfred-code-src
 
-# install
+# install: the always-on baseline plus the stacks the project's files show, as init recommends
 node .claude/alfred-code-src/scripts/install/alfred-code.js install --source .claude/alfred-code-src
+
+# or the whole library, whatever the project holds
+node .claude/alfred-code-src/scripts/install/alfred-code.js install --source .claude/alfred-code-src --all
 
 # later: update what is installed
 node .claude/alfred-code-src/scripts/install/alfred-code.js update --source .claude/alfred-code-src --installed-only
@@ -333,6 +336,7 @@ The flags you are most likely to want:
 | Flag | Does |
 | --- | --- |
 | `--scope project\|user\|local` | where the install is enabled |
+| `--all` | install the whole library: every skill and agent (the default picks the baseline and the detected stacks) |
 | `--add 'skill dotnet'` | add one skill, agent, rule, hook or plugin |
 | `--drop 'plugin claude-hud'` | remove one |
 | `--scope-of claude-hud=global` | one optional item's own scope: `global` or `project` |

@@ -44,7 +44,7 @@ export const ENUMS = {
 
 type EnumKey = keyof typeof ENUMS;
 type StringFlag = EnumKey | 'docsRootLeaveRaw' | 'selection' | 'source' | 'planOut' | 'parentPlan';
-type BooleanFlag = 'forgeCli' | 'keepPins' | 'installedOnly' | 'printPlan' | 'skillsOnly' | 'memoryCopy';
+type BooleanFlag = 'forgeCli' | 'keepPins' | 'installedOnly' | 'printPlan' | 'skillsOnly' | 'memoryCopy' | 'all';
 export interface ParsedArgs extends Record<StringFlag, string>, Record<BooleanFlag, boolean>
 {
     action: string;
@@ -67,7 +67,7 @@ const VALUED = new Map<string, StringFlag>([
 const BOOLEAN = new Map<string, BooleanFlag>([
     ['--forge-cli', 'forgeCli'], ['--github-cli', 'forgeCli'], ['--keep-pins', 'keepPins'],
     ['--installed-only', 'installedOnly'], ['--print-plan', 'printPlan'], ['--skills-only', 'skillsOnly'],
-    ['--memory-copy', 'memoryCopy'],
+    ['--memory-copy', 'memoryCopy'], ['--all', 'all'],
 ]);
 
 // The flags 2.0.0 took out with the servers they configured (the sentry and context7-local cut, R26
@@ -109,7 +109,7 @@ const SCOPE_OF = /^([a-z0-9-]+)=(global|user|project|local)$/;
 const ALIASES = new Map([['--github-cli', '--forge-cli']]);
 const NOTED_ALIASES = new Set(['--github-cli']);
 
-export const FLAG_LIST = '--scope, --docs-versioning, --docs-root-move, --docs-root-leave, --auto-compact, --memory, --memory-copy, --instructions-at, --instructions-file, --instructions-seed, --seats-route, --forge-cli, --keep-pins, --selection, --installed-only, --add, --drop, --scope-of, --print-plan, --plan-out, --parent-plan, --skills-only, --source';
+export const FLAG_LIST = '--scope, --docs-versioning, --docs-root-move, --docs-root-leave, --auto-compact, --memory, --memory-copy, --instructions-at, --instructions-file, --instructions-seed, --seats-route, --forge-cli, --keep-pins, --selection, --all, --installed-only, --add, --drop, --scope-of, --print-plan, --plan-out, --parent-plan, --skills-only, --source';
 
 // One selection line, the shape the walks write: `<category> <name>`.
 const ADD_LINE = /^(skill|agent|rule|hook|mcp|plugin) [A-Za-z0-9._-]+$/;
@@ -129,7 +129,7 @@ export function parseArgs(argv: string[]): ParsedArgs
         action: '', scope: '',
         docsVersioning: '', docsRootMove: '', docsRootLeaveRaw: '', autoCompact: '', memory: '', instructionsAt: '', instructionsFile: '', instructionsSeed: '', seatsRoute: '',
         selection: '', source: '', planOut: '', parentPlan: '',
-        forgeCli: false, keepPins: false, installedOnly: false, printPlan: false, skillsOnly: false, memoryCopy: false,
+        forgeCli: false, keepPins: false, installedOnly: false, printPlan: false, skillsOnly: false, memoryCopy: false, all: false,
         add: [], drop: [], scopeOf: {}, ignored: [], notes: [], docsRootLeave: [],
     };
 
@@ -207,6 +207,7 @@ export function parseArgs(argv: string[]): ParsedArgs
     if (!['install', 'update', 'uninstall'].includes(out.action)) fail(`the action must be 'install', 'update' or 'uninstall' (got '${out.action}')`);
     for (const flag of ['add', 'drop'] as const)
         if (out[flag].length && !out.installedOnly) fail(`--${flag} needs --installed-only - a walk writes its picks into the --selection file`);
+    if (out.all && (out.selection || out.installedOnly)) fail('--all installs the whole library - it goes with neither --selection nor --installed-only, which name what to install');
     if (out.planOut && !out.printPlan) fail('--plan-out needs --print-plan - it writes the inventory the plan prints');
 
     // I3 (R47): the flag, else '' - NOT a default of 'project' here, the same 'an empty string means
