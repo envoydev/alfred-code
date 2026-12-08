@@ -75,3 +75,7 @@ export const NONE_WORD = 'none';
 // One line per stack, after the `stacks:` line: `stack at: <stack>=<folder>[,<folder>]`, the folders from the project root (`.` for the root).
 export const STACK_AT_LINE = 'stack at: ';
 export const LIBRARIES_ONLY_LINE = `!! scan-evidence: every .NET project here is a class library - ask which surface they serve (${DOTNET_STACKS.join(', ')}), none is detected`;
+
+// The `stack at:` folder separator, and what makes a folder be written as a JSON string so the separator stays one (review-h4-r2 N2).
+export const FOLDER_SEPARATOR = ',';
+export const FOLDER_NEEDS_QUOTES = /[,"]/;

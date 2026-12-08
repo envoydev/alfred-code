@@ -208,6 +208,7 @@ export function parseArgs(argv: string[]): ParsedArgs
     for (const flag of ['add', 'drop'] as const)
         if (out[flag].length && !out.installedOnly) fail(`--${flag} needs --installed-only - a walk writes its picks into the --selection file`);
     if (out.all && (out.selection || out.installedOnly)) fail('--all installs the whole library - it goes with neither --selection nor --installed-only, which name what to install');
+    if (out.all && out.action === 'uninstall') fail('--all installs the whole library - uninstall removes what the stamp records and takes no --all');
     if (out.planOut && !out.printPlan) fail('--plan-out needs --print-plan - it writes the inventory the plan prints');
 
     // I3 (R47): the flag, else '' - NOT a default of 'project' here, the same 'an empty string means

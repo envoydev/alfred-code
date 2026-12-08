@@ -2,6 +2,7 @@ import {
     ANGULAR_JSON, CAPACITOR_CONFIG, CONFIG_FILE, DOCKERFILE, DOTNET_STACKS, EXECUTABLE_KINDS, EXTENSION_CONFIG, EXTENSION_MANIFEST,
     EXTENSION_PACKAGE, FRAMEWORK_STACKS, IONIC_CONFIG, JS_SOURCE, KIND, LIBRARY_KINDS, MANIFEST_VERSION, MODEL_SNAPSHOT, PACKAGE_JSON, ROOT_DIR,
     STACK, TS_CONFIGS, WORKFLOWS_PREFIX,
+    FOLDER_NEEDS_QUOTES, FOLDER_SEPARATOR,
 } from './constants.mts';
 import type { DotnetProject, StackFacts, StackReport } from './types.mts';
 
@@ -116,4 +117,10 @@ export function underFolder(report: StackReport, rel: string): StackReport
 {
     const folders = Object.fromEntries(Object.entries(report.folders).map(([stack, dirs]) => [stack, dirs.map((dir) => (dir === ROOT_DIR ? rel : `${rel}/${dir}`))]));
     return { ...report, folders };
+}
+
+// The folders of one `stack at:` line: each as it is, or as a JSON string where it holds the separator or a quote.
+export function folderList(folders: readonly string[]): string
+{
+    return folders.map((folder) => (FOLDER_NEEDS_QUOTES.test(folder) ? JSON.stringify(folder) : folder)).join(FOLDER_SEPARATOR);
 }

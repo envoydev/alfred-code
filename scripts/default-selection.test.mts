@@ -40,6 +40,13 @@ test('--all is a flag of its own and goes with neither --selection nor --install
     assert.throws(() => parseArgs(['update', '--all', '--installed-only']), /--all/);
 });
 
+// M4 (review-h4): uninstall removes what the stamp records, so an --all beside it did nothing and said nothing.
+test('--all is refused beside uninstall, and an update or install still takes it', () =>
+{
+    assert.throws(() => parseArgs(['uninstall', '--all']), /--all .*uninstall/);
+    assert.equal(parseArgs(['update', '--all']).all, true);
+});
+
 test('a fresh install with no selection in a TypeScript project gets the TypeScript set', POSIX_ONLY, () =>
 {
     const box = sandbox(TS_PROJECT);
@@ -141,3 +148,30 @@ for (const tag of OLD_TAGS)
         finally { cleanup(box); }
     });
 }
+
+// M5 (review-h4): a root's default selection read every file below it, so a project installed in a subfolder gave the
+// root its stacks. The stamped folders below are their own projects and are left out of the root's scan.
+test('a root default selection leaves out a project installed below it', async () =>
+{
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const { projectDefaultSelection } = await import('./default-selection/effects.mts');
+    const repo = path.resolve(import.meta.dirname, '..');
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'alfred-m5-'));
+    try
+    {
+        fs.writeFileSync(path.join(root, 'README.md'), '# root\n');
+        const child = path.join(root, 'svc');
+        fs.mkdirSync(child);
+        fs.writeFileSync(path.join(child, 'svc.csproj'), '<Project Sdk="Microsoft.NET.Sdk.Web"><PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup></Project>\n');
+        fs.writeFileSync(path.join(child, 'Program.cs'), 'var app = WebApplication.CreateBuilder(args).Build();\napp.Run();\n');
+        const env = { CLAUDE_CONFIG_DIR: path.join(root, 'account'), HOME: path.join(root, 'home') };
+        const before = projectDefaultSelection({ sourceDir: repo, projectRoot: root, env });
+        assert.ok(before && before.stacks.length > 0, 'the fixture child is detected while it holds no install');
+        fs.mkdirSync(path.join(child, '.claude'));
+        fs.writeFileSync(path.join(child, '.claude', 'alfred-code.stamp'), 'source: x\n');
+        const after = projectDefaultSelection({ sourceDir: repo, projectRoot: root, env });
+        assert.deepEqual(after?.stacks, [], 'the installed child is its own project');
+    }
+    finally { fs.rmSync(root, { recursive: true, force: true }); }
+});

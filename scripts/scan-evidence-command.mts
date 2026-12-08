@@ -10,7 +10,7 @@ import * as rt from './install/runtime.mts';  // R105: every external command th
 import { readWorkspace, subtree } from './install/workspace.mts';
 import * as children from './scan-evidence-children/merge.mts';
 import * as childValues from './scan-evidence-children/constants.mts';
-import { detectStacks, mergeReports, underFolder } from './scan-evidence-stacks/detect.mts';
+import { detectStacks, folderList, mergeReports, underFolder } from './scan-evidence-stacks/detect.mts';
 import { readStackFacts } from './scan-evidence-stacks/effects.mts';
 import { LIBRARIES_ONLY_LINE, NONE_WORD, STACKS_LINE, STACK_AT_LINE } from './scan-evidence-stacks/constants.mts';
 import type { StackReport } from './scan-evidence-stacks/types.mts';
@@ -583,7 +583,7 @@ function main(argv: string[]): void
     if (stacks.dotnetLibrariesOnly) payload.dotnetLibrariesOnly = true;
     const said = rootLines(root, nested, arg('--role') || '');
     said.push(`${STACKS_LINE}${stacks.stacks.join(', ') || NONE_WORD}`);
-    said.push(...stacks.stacks.map((stack) => `${STACK_AT_LINE}${stack}=${(stacks.folders[stack] ?? []).join(',')}`));
+    said.push(...stacks.stacks.map((stack) => `${STACK_AT_LINE}${stack}=${folderList(stacks.folders[stack] ?? [])}`));
     if (stacks.dotnetLibrariesOnly) said.push(LIBRARIES_ONLY_LINE);
     if (plan)
     {

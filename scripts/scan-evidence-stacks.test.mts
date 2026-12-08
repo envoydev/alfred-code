@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { detectStacks, mergeReports, underFolder } from './scan-evidence-stacks/detect.mts';
+import { detectStacks, folderList, mergeReports, underFolder } from './scan-evidence-stacks/detect.mts';
 import { readStackFacts } from './scan-evidence-stacks/effects.mts';
 import type { DotnetProject, StackFacts } from './scan-evidence-stacks/types.mts';
 
@@ -210,4 +210,13 @@ test('H2: readStackFacts keeps a nested project service out of its parent projec
         assert.deepEqual(readStackFacts(root, files, rows).dotnet.map((p) => [p.rel, p.windowsService]), [['A/A.csproj', false], ['A/B/B.csproj', true]]);
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// N2 (review-h4-r2): the folders were joined with ',' as they are, so a folder named 'a,b' read as two.
+test('a stack at folder holding a comma or a quote is written as a JSON string, every other one as it is', () =>
+{
+    assert.equal(folderList(['.', 'pkg/a']), '.,pkg/a');
+    assert.equal(folderList(['apps/a,b', 'x']), '"apps/a,b",x');
+    assert.equal(folderList(['say "hi"']), '"say \\"hi\\""');
+    assert.equal(folderList([]), '');
 });
