@@ -3,6 +3,7 @@
 // readers and table helpers the area renderers use. Nothing here writes a file.
 import fs from 'node:fs';
 import path from 'node:path';
+import { projectKey } from './install/plugins-command.mts';
 import * as rt from './install/runtime.mts';
 import * as stampLib from './install/stamp-command.mts';
 import { readJson } from './install/json-file.mts';
@@ -65,7 +66,6 @@ function once<T>(read: () => T): () => T
 }
 
 const firstLine = (text: string): string => text.trim().split(/\r?\n/)[0] ?? '';
-const keyOf = (p: string): string => { try { return fs.realpathSync(p); } catch { return path.resolve(p); } };
 
 export function makeCtx(o: { root: string; pluginRoot: string; run: Runner; env: NodeJS.ProcessEnv; now: () => number }): Ctx
 {
@@ -99,13 +99,13 @@ export function makeCtx(o: { root: string; pluginRoot: string; run: Runner; env:
             {
                 const data: unknown = JSON.parse(got.out);
                 if (!Array.isArray(data)) return listing;
-                const here = keyOf(o.root);
+                const here = projectKey(o.root);
                 listing = data.flatMap((raw: Record<string, unknown>): PluginRow[] =>
                 {
                     if (!raw || typeof raw !== 'object') return [];
                     const [name = '', market = ''] = String(raw.id ?? '').split('@');
                     if (!name) return [];
-                    if (typeof raw.projectPath === 'string' && raw.projectPath && keyOf(raw.projectPath) !== here) return [];
+                    if (typeof raw.projectPath === 'string' && raw.projectPath && projectKey(raw.projectPath) !== here) return [];
                     const details = Array.isArray(raw.errorDetails) ? (raw.errorDetails as { type?: unknown }[]).map((d) => String(d?.type ?? '')).filter(Boolean) : [];
                     const errors = Array.isArray(raw.errors) ? (raw.errors as unknown[]).map(String) : [];
                     return [{ id: String(raw.id), name, market, version: String(raw.version ?? '?'), scope: String(raw.scope ?? ''), enabled: raw.enabled !== false, errors, details, installPath: String(raw.installPath ?? '') }];

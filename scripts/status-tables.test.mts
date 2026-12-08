@@ -11,6 +11,7 @@ import test from 'node:test';
 import { buildFixture, fixtureEnv, goldenPath, normalize, stripCitations, stubRunner, type Fixture, type FixtureName } from './command-scripts-fixture.mts';
 import { POSIX_ONLY } from './seed-sandbox.mts';
 import { parseAreas, renderAreas } from './status-tables-command.mts';
+import { makeCtx } from './status-tables-context.mts';
 import { oneClause } from './status-tables-report.mts';
 import type { Runner } from './variables-env.mts';
 
@@ -330,4 +331,17 @@ test('status-tables: the hooks area reads ALFRED_CODE_HOOKS_OFF from settings.js
     write('settings.local.json', { ALFRED_CODE_HOOKS_OFF: 'instrument-tool-usage' });
     const laid = render(b, b.run, [4]);
     assert.ok(laid.includes('| guard-catastrophic-rm.js | plugin |') && laid.includes('| instrument-tool-usage.js | off (env) |'), laid);
+});
+
+// The plugin listing keeps a row whose `projectPath` is this project's, with the drive and folders in any case (the listing's own compare, `projectKey`).
+test('status-tables: a plugin row whose projectPath differs in case on a drive-letter path is this project\'s', () =>
+{
+    const rows = [
+        { id: 'alfred-code@envoydev', scope: 'local', enabled: true, projectPath: 'c:\\windows\\proj' },
+        { id: 'other@envoydev', scope: 'local', enabled: true, projectPath: 'C:\\Windows\\elsewhere' },
+        { id: 'user@envoydev', scope: 'user', enabled: true },
+    ];
+    const run: Runner = () => ({ status: 0, stdout: JSON.stringify(rows), stderr: '' });
+    const ctx = makeCtx({ root: 'C:\\Windows\\Proj', pluginRoot: os.tmpdir(), run, env: {}, now: () => 0 });
+    assert.deepStrictEqual(ctx.plugins()?.map((row) => row.name), ['alfred-code', 'user']);
 });
