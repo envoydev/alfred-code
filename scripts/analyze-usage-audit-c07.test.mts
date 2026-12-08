@@ -12,7 +12,7 @@ import { T, checkReport, line, type Row, run, suiteRows, text, usage, write } fr
 import { isolateHookSuite, legacyBlock } from './hook-test-env.mts';
 
 // Two tests spawn the instrumentation hook and a guard: the suite takes the containment helper every hook suite carries.
-isolateHookSuite();
+isolateHookSuite({ ownTmp: true });
 const { asst, tool, sh, res, human, said, tmp } = suiteRows('analyze-usage-audit-');
 
 // C07: the tool ledger. A row gains the call's own `tool_use_id` (and the subagent's `agent_id`) - added fields only,

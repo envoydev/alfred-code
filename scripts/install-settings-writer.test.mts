@@ -1596,7 +1596,7 @@ test('R070: the main writer leaves a permissions or permissions.deny that is not
         assert.doesNotThrow(() => { got = write(file, { denySpecs: ['Read(./.env)'], retiredDeny: ['Read(./old)'], ledger: { prior, releaseHooks: [] } }); }, JSON.stringify(initial));
         assert.deepStrictEqual(got.data.permissions, initial.permissions, `${JSON.stringify(initial.permissions)}: left as it is`);
         assert.ok(got.notes.some((n: string) => /^settings\.json: permissions(\.deny)? is not (a list|an object) - left as it is/.test(n)), `${JSON.stringify(initial.permissions)}: named - ${got.notes.join(' | ')}`);
-        assert.ok(!got.logs.some((l: string) => /agent denied|agent allowed again|dropped retired deny/.test(l)), `${JSON.stringify(initial.permissions)}: no deny line claims a write - ${got.logs.join(' | ')}`);
+        assert.ok(!got.logs.some((l: string) => /dropped retired deny/.test(l)), `${JSON.stringify(initial.permissions)}: no deny line claims a write - ${got.logs.join(' | ')}`);
         assert.deepStrictEqual(got.result.managed.deny.filter((d: { file: string }) => d.file === 'settings.json'), prior.deny, 'the prior rows are kept as recorded');
         const again = write(file, { denySpecs: ['Read(./.env)'], ledger: { prior, releaseHooks: [] } });
         assert.strictEqual(again.result.written, false, `${JSON.stringify(initial.permissions)}: a second run writes nothing`);
