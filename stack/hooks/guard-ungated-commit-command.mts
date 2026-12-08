@@ -222,6 +222,10 @@ if (cursorOff) process.exit(0);
   }) as typeof process.exit;
 })();
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
+// A commit whose git read its timeout cut off is refused with a retry (GIT_TIMEOUT_BLOCK); any other failure returns.
+function refuseTimedOut(e: unknown, input: Payload) {
+  if (gitTimedOut(e)) blockCall(input, 'route', GIT_TIMEOUT_BLOCK, GIT_TIMEOUT_ROUTE);
+}
 function blockCall(input: Payload, cls: string, text: string, route?: string) {
   let code = 2;
   try { const p = prelude(); code = p.blockExitCode(input, p.askOrBlock(input, text, { guard: 'guard-ungated-commit', cls, route })); }
@@ -2517,12 +2521,12 @@ try {
     recordTrivial(set); process.exit(0);
   }
 } catch (e) {
-  if (gitTimedOut(e)) blockCall(payload, 'route', GIT_TIMEOUT_BLOCK, GIT_TIMEOUT_ROUTE);
+  refuseTimedOut(e, payload);
   process.exit(0); // not a git repo / git unavailable - never block on our own failure
 }
 let c: ReturnType<typeof readReceipt>;
 try { c = readReceipt('COMMIT-GATE', sessionStartMs()); } catch (e) {
-  if (gitTimedOut(e)) blockCall(payload, 'route', GIT_TIMEOUT_BLOCK, GIT_TIMEOUT_ROUTE);
+  refuseTimedOut(e, payload);
   throw e;
 }
 if ((c.waived || c.verified) && !c.problem) process.exit(0);
