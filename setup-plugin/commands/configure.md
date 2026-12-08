@@ -546,7 +546,7 @@ of it, passed as the Any OS line below shows it: `--keep-pins` on the pins ask's
 placement answer moved, `--docs-versioning` and the rest as that line's notes say. `--other-changes <n>` is the number of
 env, permission-mode and plugin-settings changes chosen, plus each removal the installer does not make. Each drop line the keep
 above took out of the drop set - a `!!` keep, or a user-scope plugin row, which takes no keep call (that file's two cases)
-- is one `--kept-for-child '<line>'`, the line as the delta printed it, so that row's `--drop` flag is left off. When it prints `nothing to apply`, print ONE line - `unchanged - nothing to
+- is one `--kept-for-child '<line>'`, the row's drop line from the walk table, such as `'skill npm'`, so that row's `--drop` flag is left off. When it prints `nothing to apply`, print ONE line - `unchanged - nothing to
 install, nothing to remove` - and skip to step 12 (a rename or place answer is a change: the installer runs). Do not run the installer to prove it (measured: a run whose
 selection it had itself proved identical spent 2 API messages and 351,777 re-sent tokens on an
 installer pass whose only real effect was resetting the agent model/effort pins).

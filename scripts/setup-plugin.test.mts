@@ -1054,6 +1054,15 @@ test('configure: the keep for a set-aside child comes before the plan call that 
     assert.match(configure, /`--other-changes <n>` is the number of env, permission-mode and plugin-settings changes chosen/, 'the counting sentence');
 });
 
+test('validate: both --kept-for-child cases leave the drop set through the plan call, in configure\'s words', () =>
+{
+    const validate = flat(cmdBody('validate'));
+    assert.match(validate, /a `!!` keep, or a user-scope plugin row, which takes no keep call[^`]*is one `--kept-for-child '<line>'`/, 'a !! keep and a user-scope plugin row both reach --kept-for-child');
+    assert.match(validate, /--kept-for-child '<line>'`, the row's drop line from the walk table, such as `'skill npm'`/, 'the line comes from the walk table');
+    const configure = flat(cmdBody('configure'));
+    assert.match(configure, /--kept-for-child '<line>'`, the row's drop line from the walk table, such as `'skill npm'`/, 'configure names the same source');
+});
+
 test('configure emits hook none when its Hooks area was walked, and update has no global mode', () =>
 {
     const configure = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'configure.md'), 'utf8');
