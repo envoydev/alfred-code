@@ -1,6 +1,6 @@
 ---
 description: "ADJUST an existing Alfred Code install - see what an update would bring, then add or drop rules, agents, skills, hooks and plugins and change the stack's settings, area by area, each change on your consent (a drop's dependents included); any scope, or a move between scopes. NOT for a first install - that is the sibling init command; a plain refresh is the sibling update command."
-argument-hint: "[--docs-versioning git|local]"
+argument-hint: "[--docs-versioning git|local] [add|drop <row> ...]"
 disable-model-invocation: true
 ---
 
@@ -14,14 +14,45 @@ the baseline selection is what is INSTALLED, not the recommendations, so every l
 modify with no recommended phase - and the action is `update`, not `install`. (For a no-questions refresh that also prunes what upstream removed, the
 sibling `update` command is the shorter path - this command is for CHOOSING what changes.)
 
-**The one argument, checked before any call.** The only text this command reads after its name is the docs
-versioning flag, spelled `--docs-versioning <value>` or `--docs-versioning=<value>`, its value `git` or `local` in any
-letter case - lower-case it, as the installer does (`scripts/install/args.mts`); step 11 passes it on. A bare
-`--docs-versioning` with no value passes nothing, as before. Any other value, another flag or any other word stops the
-run before the first tool call, so nothing is read or written. Print this line:
-`usage: /alfred-code:configure [--docs-versioning git|local]`
+**The arguments, checked before any call.** This command reads two things after its name, in any order. One is the
+docs versioning flag, spelled `--docs-versioning <value>` or `--docs-versioning=<value>`, its value `git` or `local` in
+any letter case - lower-case it, as the installer does (`scripts/install/args.mts`); step 11 passes it on. A bare
+`--docs-versioning` with no value passes nothing, as before. The other is a typed change: the words that do not start
+with `--`, read as 'A typed change' below says. Any other flag value, another flag, or words that hold no `add`, `drop`
+or `remove` verb stop the run before the first tool call, so nothing is read or written. Print this line:
+`usage: /alfred-code:configure [--docs-versioning git|local] [add|drop <row> ...]`
 then one line naming what was typed, and end the turn. Why here: the installer refuses such a value before it writes,
 but it runs only at step 11, after step 8 may have written through `variables.js set`.
+
+## A typed change
+
+`/alfred-code:configure add angular-material skill only` is the user's whole answer: make that change and ask
+nothing they did not name. Why: such a request once stopped on the usage line, and the user was told to walk three
+asks by hand to add one skill (2026-12-08).
+
+- **Read it.** A verb - `add`, or `drop` / `remove` - then one or more row names, each with an optional layer word
+  (`rule`, `agent`, `skill`, `hook`, `plugin`, or its plural). A second verb starts a new group: `add sqlite skill and
+  drop devops-conventions`. `only`, `just`, `the`, `and` and `please` carry no meaning.
+- **Step 1 runs as written** - find the install, the include call, the inventory and its table. Its closing ask is
+  not put: 'Adjust the selection' is the answer.
+- **Resolve each name** against the rows of the `stack-select.js --table` call of its layer - or of every layer, where
+  no layer word is given - by exact name in any letter case. Read `references/walk.md` first, as step 3 says, for the
+  `raw.json` and `dropped.json` those calls read. A name with no row, or with rows in two layers and no layer word,
+  takes ONE AskUserQuestion before anything is written - its table pasted first, as every ask's is: the closest rows
+  as options, then 'Walk the areas instead', which goes on at step 2 as a run with no typed change.
+- **A row already in the asked state** - an add of an installed row, a drop of one not installed - gets one line and
+  changes nothing. When every name is such a row, the run says so and goes to 'Clean up'.
+- **Step 2 is not asked:** the areas are the layers the names fall in. Each of those layers prints its banner, its
+  recompute and one line naming the change, `[step 5/12 - skills] add angular-material (your request) · next: hooks`;
+  every other step prints its banner with its one skip line, as a skipped layer does. Its ADD and DROP ask is not put,
+  since the typed change is the answer, so its table is pasted only before an ask that follows it. The plugin's `guard-layer-table.js` reads the typed change the same way and holds no next step for that ask.
+- **A cascade the user did not name keeps its ask:** a row the closure adds as required, a locked drop's dependents and
+  an orphan each take walk.md's consent ask, with its table, as in a walked layer.
+- **The asks the change did not name take their keep option:** step 8 is skipped and step 9 keeps the permission mode;
+  step 10's check runs - a blocker still stops the run - and its pins ask takes 'Keep them'; step 11's place and name
+  asks keep the `answer=` of step 1's lines; step 12 is skipped. Step 1's offers are not put.
+- **The close** names each ask not put with the option it took, in one line, and that `/alfred-code:configure` with
+  nothing after it walks every area.
 
 **This run needs NO conversation context - so it is worth MOVING, but only out of a session that
 is actually loaded.** Measure before you ask: this session's own per-message context is `input +
@@ -99,7 +130,7 @@ comparable banner by banner; the content varies, the skeleton never does.
 - Do not paste tool output other than the decision tables, or run chatty per-file commands - the 'Narrate, don't trace' contract
   holds for the whole run.
 - Do not skip the area pick, the walked layers, the add/drop rounds, the prerequisite gate, or the explicit-removal
-  pass. Do not write the archive, the extracted repo, or the working files into the project
+  pass - except that a typed change skips the area pick and the add/drop asks, as 'A typed change' says. Do not write the archive, the extracted repo, or the working files into the project
   tree, and do not leave `$TMP` behind on any exit path. Do not commit anything on the user's
   behalf.
 
@@ -224,10 +255,14 @@ Adjust the installed selection? No upstream changes since the install.
 - 'Adjust the selection' - continue to the area pick at step 2
 ```
 
+A typed change puts neither ask: 'A typed change' answers it with 'Adjust the selection'.
+
 'Stop here' prints the remaining banners with their one skip line each, then the cleanup (audit 2026-10-11, session
 a9e06780: an improvised step-1 ask listed the marked stop last of three, and the user took it).
 
 ## 2. Choose the areas
+
+A typed change is not asked this: its areas are the layers its names fall in ('A typed change').
 
 One multi-pick: which areas to adjust this run - rules, agents, skills, hooks, plugins, environment (default: all). The AskUserQuestion tool caps a question at 4 options, so present exactly this fixed grouping rather than improvising one per run (measured: an ad hoc 5-option split errored once before self-healing). AskUserQuestion has no pre-selection (audit 2026-10-21 C-T4-01) and Claude Code reads a submit with nothing ticked as unanswered (R115), so the whole walk is its own first option:
 
@@ -430,6 +465,8 @@ root's `workspace.json`; it stays standalone until its own role ask joins it.
 
 ## 9. Permission mode
 
+A typed change skips this ask and keeps the mode ('A typed change').
+
 Runs regardless of which areas were chosen at step 2 - it is not part of that picker (the tool caps a
 question there at 4 options, already spent on rules+agents+skills / hooks / plugins /
 environment). Read the account settings.json (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json`)
@@ -575,6 +612,8 @@ run's first write to it). A run that dropped the plugin asked
 nothing at step 7 and applies nothing here.
 
 ## 12. AGENTS.md - the user's call
+
+A typed change skips this step ('A typed change').
 
 Not required - open with WHERE it lives and WHAT a yes changes, then AskUserQuestion (reconcile -
 recommended / skip); a 'no' ends the run cleanly. The location: the project's own AGENTS.md - `.claude/AGENTS.md` where the installer

@@ -160,6 +160,7 @@ interface Walk
 {
   walk: string | undefined;
   compacted: boolean;
+  change: boolean;
   uses: Use[];
   results: Record<string, string>;
   failed: Record<string, boolean>;
@@ -489,10 +490,22 @@ try { harnessPrompt = (require(PRELUDE) as Prelude).harnessPrompt; } catch { /* 
 let askTimedOut: (response: string) => boolean = () => false;
 try { askTimedOut = (require(PRELUDE) as Prelude).askTimedOut; } catch { /* run without it */ }
 const rowText = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && x.type === 'text' && x.text) || '').join('\n') : '');
+// A configure command typed with a change after its name - '/alfred-code:configure add angular-material skill only' - is
+// the layer's answer: configure.md's 'A typed change' puts no layer ask, so the next step is not held for one (2026-12-08).
+// The words after the name, less the docs-versioning flag and its value, must hold an add, drop or remove verb.
+const DOCS_FLAG_RE = /--docs-versioning(?:=\S*|\s+(?!--)\S+)?/gi;   // the word after it is its value, a bad one too: that run stops on the usage line
+const AREA_ASK = /^Which areas to adjust this run\?/;   // configure step 2's ask
+const CHANGE_VERB_RE = /(?:^|\s)(?:add|drop|remove)(?=\s|$)/i;
+function typedChange(text: string): boolean {
+  const tagged = /<command-args>([\s\S]*?)<\/command-args>/.exec(text);
+  const args = tagged ? tagged[1] ?? '' : text.replace(/^[\s\S]*?alfred-code:configure\b/, '');
+  return CHANGE_VERB_RE.test(args.replace(DOCS_FLAG_RE, ' '));
+}
 function walkSpan(rs: string[]): Walk | null {
   const rows: ({ typed: true } | { type: string | undefined; content: Block[] })[] = [];
   let walk: RegExpExecArray | null = null;
   let compacted = false;
+  let change = false;
   for (let i = rs.length - 1; i >= 0 && !walk; i--) {
     let o: Row;
     try { o = JSON.parse(rs[i] ?? ''); } catch { continue; }
@@ -506,7 +519,7 @@ function walkSpan(rs: string[]): Walk | null {
     if (o && o.type === 'user' && typeof content === 'string') {
       if (o.isMeta || harnessPrompt(content) || SHELL_ROW_RE.test(content)) continue;
       walk = WALKS.exec(content);
-      if (walk) break;
+      if (walk) { change = walk[1] === 'configure' && typedChange(content); break; }
       if (SLASH_RE.test(content)) return null;
       rows.unshift({ typed: true });
       continue;
@@ -529,7 +542,7 @@ function walkSpan(rs: string[]): Walk | null {
       if (o.type === 'assistant' && b.type === 'tool_use' && b.id !== ownId) uses.push(b);
     }
   }
-  return { walk: walk[1], compacted, uses, results, failed };
+  return { walk: walk[1], compacted, change, uses, results, failed };
 }
 // An ask the user answered: a result that is no error (every real answer arrives with is_error false), no denial of
 // ours, and no idle timeout's close (ruling S3).
@@ -542,8 +555,12 @@ function judgeStep(rs: string[], cmd: string) {
   const ran = new Set();
   let last = null as { layer: string; at: number } | null;
   let answeredAt = -1;
+  // A typed change answers each layer until the run falls back to the area ask ('Walk the areas instead'): from it on,
+  // the walk is an ordinary one and is judged as one.
+  let change = w.change;
   uses.forEach((b, at) => {
     if (b.typed || answeredAsk(w, b)) answeredAt = at;
+    if (change && b.name === 'AskUserQuestion' && (b.input?.questions ?? []).some((q) => AREA_ASK.test(String(q?.question ?? '')))) change = false;
     const m = TABLE_RE.exec(String((b.input && b.input.command) || ''));
     if (m) { last = { layer: (m[1] ?? '').toLowerCase(), at }; ran.add(last.layer); }
   });
@@ -553,7 +570,7 @@ function judgeStep(rs: string[], cmd: string) {
   };
   const next = TABLE_RE.exec(cmd);
   const nextLayer = next && (next[1] ?? '').toLowerCase();
-  if (last && answeredAt < last.at && nextLayer !== last.layer && denials(`the ${last.layer} ask never happened`) < MAX_DENIALS) {
+  if (last && !change && answeredAt < last.at && nextLayer !== last.layer && denials(`the ${last.layer} ask never happened`) < MAX_DENIALS) {
     const Layer = (last.layer[0] ?? '').toUpperCase() + last.layer.slice(1);
     deny(`${MARKER}: the ${last.layer} ask never happened - the ${last.layer} table ran, but no answered question ` +
       `followed it, and the user decides every layer (auto mode included). Do not move on: send ONE message - the step ` +

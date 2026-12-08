@@ -773,6 +773,30 @@ test('skipped ask: configure is judged the same way', () => {
   assert.strictEqual(runBash([...rows, ...answered('skills', 'Add to the installed skills? 40 rows are not installed.')], NEXT_RECOMPUTE).status, 0);
 });
 
+// 2026-12-08: '/alfred-code:configure add angular-material skill only' is the layer's answer ('A typed change' in
+// configure.md), so the walk puts no layer ask and the next step is not held. Only configure, and only a change verb.
+test('skipped ask: a configure run with a typed change is not held; a flag alone or init is', () => {
+  const tail = [tbl('skills'), result('t-skills', 'total: 80 skills')];
+  const asArgs = (args: string) => typed(`<command-message>configure</command-message>\n<command-name>/alfred-code:configure</command-name>\n<command-args>${args}</command-args>`);
+  for (const head of [typed('/alfred-code:configure add angular-material skill only'), asArgs('add angular-material skill only'),
+    asArgs('--docs-versioning local drop devops-conventions rule'), asArgs('Remove the sqlite skill')])
+    assert.strictEqual(runBash([head, ...tail], NEXT_RECOMPUTE).status, 0, JSON.stringify(head));
+  for (const head of [typed('/alfred-code:configure'), asArgs('--docs-versioning local'), asArgs('--docs-versioning add'), asArgs('sqlite skill'),
+    typed('/alfred-code:init add angular-material')])
+    assert.strictEqual(runBash([head, ...tail], NEXT_RECOMPUTE).status, 'ask', JSON.stringify(head));
+});
+
+// Review fix 2026-12-08: a typed change whose name matched no row can go on as a full walk ('Walk the areas instead'). The
+// area ask is then put, and from it on each layer is judged again.
+test('skipped ask: a typed change that falls back to the area ask is judged again from that ask on', () => {
+  const area: AskInput = { questions: [{ question: 'Which areas to adjust this run?', header: 'Areas', multiSelect: true, options: [{ label: 'All six areas (Recommended)', description: 'x' }, { label: 'Hooks + Plugins', description: 'y' }] }] };
+  const rows = [typed('/alfred-code:configure add angular-materials skill'), call('a1', 'AskUserQuestion', area), result('a1', 'User has answered your questions: "Which areas to adjust this run?"="All six areas (Recommended)".'),
+    tbl('rules'), result('t-rules', 'total: 18 rules')];
+  const r = runBash(rows, NEXT_RECOMPUTE);
+  assert.strictEqual(r.status, 'ask');
+  assert.match(r.stderr, /the rules ask never happened/);
+});
+
 test('skipped ask: the pending-ask denial has its own valve of three', () => {
   const pd = (n: number) => [call(`p${n}`, 'Bash', { command: NEXT_RECOMPUTE }), result(`p${n}`, 'alfred-code layer-table gate: the hooks ask never happened - x', true)];
   const rows = [typed('/alfred-code:init'), ...FIRST4, tbl('hooks'), result('t-hooks', 'total: 18 hooks'), ...pd(1), ...pd(2)];

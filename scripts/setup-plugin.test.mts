@@ -728,6 +728,23 @@ test('every command gate and the router stop in a worktree of an installed check
 // its own state, defined in the next bullet. R99: at every scope the stack keys settings.local.json
 // holds apply over settings.json, so status reads them that way, and configure reports a key the move
 // kept by its length (N3), never its value.
+// 2026-12-08: '/alfred-code:configure add angular-material skill only' stopped on the usage line. A typed change is the
+// whole answer: the usage line names it, and every ask the change did not name takes its keep option.
+test('configure takes a typed change after its name, and asks nothing the change did not name', () =>
+{
+    const body = cmdBody('configure');
+    const text = flat(body);
+    assert.match(body, /^argument-hint: "\[--docs-versioning git\|local\] \[add\|drop <row> \.\.\.\]"$/m);
+    assert.match(body, /`usage: \/alfred-code:configure \[--docs-versioning git\|local\] \[add\|drop <row> \.\.\.\]`/);
+    assert.match(body, /^## A typed change$/m);
+    assert.match(text, /Its closing ask is not put: 'Adjust the selection' is the answer/);
+    assert.match(text, /A name with no row, or with rows in two layers and no layer word, takes ONE AskUserQuestion before anything is written/);
+    assert.match(text, /A cascade the user did not name keeps its ask/);
+    assert.match(text, /its pins ask takes 'Keep them'/);
+    for (const step of ['## 2. Choose the areas', '## 9. Permission mode', '## 12. AGENTS.md - the user\'s call'])
+        assert.match(body.slice(body.indexOf(step), body.indexOf(step) + 300), /A typed change/, step);
+});
+
 test('router, status and configure read the local stack keys at every scope, and a worktree is its own state (N5, R99, N3)', () =>
 {
     const router = flat(fs.readFileSync(path.join(PLUGIN_DIR, 'skills', 'alfred-code', 'SKILL.md'), 'utf8'));
