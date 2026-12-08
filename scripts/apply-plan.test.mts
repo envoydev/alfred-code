@@ -1,4 +1,4 @@
-// `apply-plan check` and `plan`: the prereq report, the delta and the one installer argv. The per-fixture output against the
+// `apply-plan check`, `plan` and `report`: the prereq report, the delta and the one installer argv. The per-fixture output against the
 // goldens is in command-scripts-parity.test.mts; this file holds each flag, the 'nothing to apply' rule, the quoting and the
 // writes. Nothing here spawns a child but the stack-select comparison and the CLI cases: the functions run in-process.
 import assert from 'node:assert';
@@ -8,8 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { check, parseArgs, plan, quoteForBash, type Answers } from './apply-plan-command.mts';
-import { FIXTURES_DIR } from './command-scripts-fixture.mts';
+import { check, parseArgs, plan, quoteForBash, report, type Answers } from './apply-plan-command.mts';
+import { buildFixture, FIXTURES_DIR, fixtureEnv } from './command-scripts-fixture.mts';
 import { POSIX_ONLY } from './seed-sandbox.mts';
 
 const REPO = path.join(import.meta.dirname, '..');
@@ -269,4 +269,123 @@ test('apply-plan.js: check and plan run as a command', POSIX_ONLY, () =>
     const usage = cli(['plan']);
     assert.strictEqual(usage.status, 2);
     assert.match(usage.stderr, /usage: node scripts\/apply-plan\.js/);
+});
+
+// `report`: the post-check lines of the installer's log, each body with its own pattern set.
+const LOG = [
+    '==> source: <plugin> (provided) @ develop 207f4c9a9c68',
+    '==>   plugin moved [project]: claude-hud (user -> project)',
+    '==> installed-only: dropping skill npm - named by --drop',
+    '==> installed-only: dropping plugin claude-hud - named by --drop',
+    '==> installed-only: dropping plugin alfred-lsp - named by --drop',
+    '==> installed-only: required: skill markdown-style - required by rule markdown-docs',
+    '==> installed-only: required: skill markdown - required by rule other',
+    '==> installed-only: --drop skill markdown-style not applied - something kept requires it (named in the required line above)',
+    '==> installed-only: --drop skill locked-one not applied - locked, every install carries it',
+    '==>   skill removed (dropped): npm',
+    '==>   narrower than this run: local row',
+    '==>   stamp: <root>/.claude/alfred-code.stamp @ 207f4c9a9c68',
+    '==>   installed/refreshed this run - skills=37, plugins=0, hooks=19, agents=1, rules=7; keep-pins=on',
+];
+function reportOf(lines: string[], forBody: 'configure' | 'validate', deltaText = 'none\n', eol = '\n'): string[]
+{
+    const dir = sandbox();
+    fs.writeFileSync(path.join(dir, 'install.log'), lines.join(eol) + eol);
+    fs.writeFileSync(path.join(dir, 'delta.out'), deltaText);
+    return report({ log: path.join(dir, 'install.log'), delta: path.join(dir, 'delta.out'), for: forBody });
+}
+
+test('report: validate keeps its own pattern set', () =>
+{
+    const configure = reportOf(LOG, 'configure');
+    const validate = reportOf(LOG, 'validate');
+    assert.ok(configure.includes('==>   plugin moved [project]: claude-hud (user -> project)'));
+    assert.ok(configure.includes('==>   narrower than this run: local row'));
+    assert.ok(!validate.some((l) => l.includes('plugin moved') || l.includes('narrower than this run')));
+    assert.ok(configure[0]?.includes('installed/refreshed this run'), 'configure prints the refreshed line first');
+    assert.ok(!validate.some((l) => l.includes('installed/refreshed')));
+    assert.deepStrictEqual(validate.filter((l) => l.includes('dropping skill')), ['==> installed-only: dropping skill npm - named by --drop']);
+});
+
+test('report: a not-applied drop carries its required: reason', () =>
+{
+    for (const body of ['configure', 'validate'] as const)
+    {
+        const got = reportOf(LOG, body);
+        const at = got.indexOf('==> installed-only: --drop skill markdown-style not applied - something kept requires it (named in the required line above)');
+        assert.ok(at >= 0, `${body} prints the not-applied line`);
+        assert.strictEqual(got[at + 1], '==> installed-only: required: skill markdown-style - required by rule markdown-docs', 'the reason follows it');
+        assert.ok(!got.some((l) => l.includes('required: skill markdown ')), 'a longer name does not match: the grep -F carries a trailing space');
+        const locked = got.indexOf('==> installed-only: --drop skill locked-one not applied - locked, every install carries it');
+        assert.ok(locked >= 0 && !(got[locked + 1] ?? '').includes('required:'), 'a locked drop has no required: line');
+    }
+});
+
+test('report: a keep-parked plugin drop is left out', () =>
+{
+    const delta = 'add skill x\nkept-off skill y\nkeep-parked plugin claude-hud\n';
+    for (const body of ['configure', 'validate'] as const)
+    {
+        const got = reportOf(LOG, body, delta);
+        assert.ok(!got.some((l) => l.includes('dropping plugin claude-hud')));
+        assert.ok(got.some((l) => l.includes('dropping plugin alfred-lsp')), 'another plugin drop stays');
+        assert.ok(got.some((l) => l.includes('dropping skill npm')));
+    }
+    assert.ok(reportOf(LOG, 'validate', 'drop plugin claude-hud\n').some((l) => l.includes('dropping plugin claude-hud')), 'a real drop stays');
+});
+
+test('report: CRLF log lines match', () =>
+{
+    for (const body of ['configure', 'validate'] as const)
+    {
+        const crlf = reportOf(LOG, body, 'none\n', '\r\n');
+        assert.deepStrictEqual(crlf, reportOf(LOG, body));
+        assert.ok(crlf.length > 0 && crlf.every((l) => !l.includes('\r')), 'no carriage return survives');
+    }
+});
+
+test('report: a missing log or delta throws', () =>
+{
+    const dir = sandbox();
+    assert.throws(() => report({ log: path.join(dir, 'no.log'), delta: path.join(dir, 'no.delta'), for: 'validate' }), /cannot read log/);
+    fs.writeFileSync(path.join(dir, 'a.log'), '');
+    assert.throws(() => report({ log: path.join(dir, 'a.log'), delta: path.join(dir, 'no.delta'), for: 'validate' }), /cannot read delta/);
+});
+
+test('report: parseArgs and the command', POSIX_ONLY, () =>
+{
+    assert.deepStrictEqual(parseArgs(['report', '--for', 'validate', '--log', 'l', '--delta', 'd']), { mode: 'report', for: 'validate', log: 'l', delta: 'd' });
+    for (const bad of [['report'], ['report', '--for', 'status', '--log', 'l', '--delta', 'd'], ['report', '--for', 'configure', '--log', 'l'], ['report', '--for', 'configure', '--log', 'l', '--delta', 'd', '--x', 'y']])
+        assert.strictEqual(typeof parseArgs(bad), 'string', JSON.stringify(bad));
+    const dir = sandbox();
+    fs.writeFileSync(path.join(dir, 'install.log'), LOG.join('\r\n'));
+    fs.writeFileSync(path.join(dir, 'delta.out'), 'none\n');
+    const got = spawnSync(process.execPath, [SCRIPT, 'report', '--for', 'configure', '--log', path.join(dir, 'install.log'), '--delta', path.join(dir, 'delta.out')], { encoding: 'utf8' });
+    assert.strictEqual(got.status, 0, got.stderr);
+    assert.ok(got.stdout.startsWith('==>   installed/refreshed this run'), got.stdout);
+    assert.ok(!got.stdout.includes('\r'));
+    const bad = spawnSync(process.execPath, [SCRIPT, 'report', '--for', 'configure', '--log', path.join(dir, 'none.log'), '--delta', path.join(dir, 'delta.out')], { encoding: 'utf8' });
+    assert.strictEqual(bad.status, 1);
+    assert.match(bad.stderr, /apply-plan: cannot read log/);
+});
+
+test('report: a real installer log', POSIX_ONLY, () =>
+{
+    // The installer runs on the copy-route fixture: its stub `claude` and no-op npm, uvx and curl first on PATH, HOME and the account inside the sandbox.
+    const dir = sandbox();
+    const fixture = buildFixture('copy-route', dir);
+    const ran = spawnSync(process.execPath, [path.join(REPO, 'scripts', 'install', 'alfred-code.js'), 'update', '--source', fixture.pluginRoot, '--scope', 'project', '--installed-only', '--drop', 'skill npm', '--keep-pins'],
+        { cwd: fixture.root, env: { ...fixtureEnv(dir), ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' }, encoding: 'utf8' });
+    assert.strictEqual(ran.status, 0, ran.stderr + ran.stdout);
+    fs.writeFileSync(path.join(dir, 'install.log'), ran.stdout + ran.stderr);
+    fs.writeFileSync(path.join(dir, 'delta.out'), 'drop skill npm\n');
+    const configure = report({ log: path.join(dir, 'install.log'), delta: path.join(dir, 'delta.out'), for: 'configure' });
+    const validate = report({ log: path.join(dir, 'install.log'), delta: path.join(dir, 'delta.out'), for: 'validate' });
+    assert.ok(/^==>\s+installed\/refreshed this run - skills=\d+/.test(configure[0] ?? ''), `configure opens with the refreshed line: ${configure.join('|')}`);
+    for (const got of [configure, validate])
+    {
+        assert.ok(got.some((l) => /installed-only: dropping skill npm\b/.test(l)), `the drop is named: ${got.join('|')}`);
+        assert.ok(got.some((l) => /removed \(dropped\): npm$/.test(l)), 'the removal is named');
+    }
+    assert.ok(!validate.some((l) => l.includes('installed/refreshed')));
 });

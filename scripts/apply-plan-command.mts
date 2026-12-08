@@ -4,12 +4,14 @@
 //   node scripts/apply-plan.js check --repo <snapshot> --selection <raw.json|final.json> [--hooks-answered] [--graph <file>]
 //   node scripts/apply-plan.js plan  --repo <snapshot> --installed <installed.json> --selection <selection.txt> --picked <final.json>
 //        --scope <scope> --delta-out <file> [--plan-out <file>] [answer flags]
+//   node scripts/apply-plan.js report --for configure|validate --log <install.log> --delta <delta.out>
 //
 // `check` closes the selection as `stack-select --emit --check` does, writes `selection.txt` beside its input (nothing else) and prints the
 // prerequisite report, then a `blocker:` line per unmet blocker. `plan` runs the `derive-state --delta` derivation, writes the raw delta
 // lines to `--delta-out` (nothing else) and prints `nothing to apply`, or `run:` with the one installer argv quoted for Bash, then the
 // `kept-off` and `keep-parked` lines. The argv keeps its `$TMP` unexpanded, in the one literal form the run-dir gate matches.
 // The answers the argv rests on are flags of the one `plan` call; `--keep-pins`, `--memory-copy` alone and `--kept-for-child` never make the run.
+// `report` prints the post-check lines of the installer's log that each body's grep read, each with its own pattern set.
 import fs from 'node:fs';
 import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
@@ -28,6 +30,7 @@ export interface Answers
     memory?: string; memoryCopy: boolean; seatsRoute?: string; keptForChild: string[]; otherChanges: number;
 }
 export interface CheckOptions { repo: string; selection: string; hooksAnswered: boolean; graph?: string; detected?: Detected }
+export interface ReportOptions { log: string; delta: string; for: 'configure' | 'validate' }
 export interface PlanOptions { repo: string; installed: string; selectionTxt: string; picked: string; scope: string; planOut?: string; deltaOut: string; answers: Answers }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -99,14 +102,47 @@ export function plan(opts: PlanOptions): { lines: string[] }
     return { lines: [`run: ${argv.join(' ')}`, ...kept] };
 }
 
+// The two pattern sets, as the bodies grep them: validate.md section 10, and configure.md section 11 with its post-check.
+const REPORT_PATTERNS = {
+    validate: /installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|scope, not this run|removed \(dropped\)|overwriting a hand-edited copy/,
+    configure: /installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|plugin moved|plugin move failed|scope, not this run|narrower than this run|managed scope|removed \(dropped\)|overwriting a hand-edited copy/,
+};
+const REFRESHED = /installed\/refreshed this run/;
+const readLines = (what: string, file: string): string[] =>
+{
+    try { return fs.readFileSync(file, 'utf8').split(/\r?\n/); }
+    catch (err) { throw new Error(`cannot read ${what} ${file}: ${(err as NodeJS.ErrnoException).code || (err as Error).message}`); }
+};
+
+export function report(opts: ReportOptions): string[]
+{
+    const log = readLines('log', opts.log);
+    const parked = new Set(readLines('delta', opts.delta).flatMap((l) => (/^keep-parked plugin (\S+)/.exec(l)?.[1] ?? [])));
+    const out = opts.for === 'configure' ? log.filter((l) => REFRESHED.test(l)) : [];
+    for (const line of log)
+    {
+        if (!REPORT_PATTERNS[opts.for].test(line)) continue;
+        // A `dropping plugin <name>` for a `keep-parked` name is no removal.
+        const dropped = /installed-only: dropping plugin (\S+)/.exec(line)?.[1];
+        if (dropped !== undefined && parked.has(dropped)) continue;
+        out.push(line);
+        // Each `--drop <line> not applied` line is followed by the log's `installed-only: required: <line> ` lines, as `grep -F` reads them.
+        const unapplied = /installed-only: --drop (.+?) not applied/.exec(line)?.[1];
+        if (unapplied !== undefined) out.push(...log.filter((l) => l.includes(`installed-only: required: ${unapplied} `)));
+    }
+    return out;
+}
+
 const USAGE = `usage: node scripts/apply-plan.js check --repo <snapshot> --selection <raw.json|final.json> [--hooks-answered] [--graph <file>]
        node scripts/apply-plan.js plan --repo <snapshot> --installed <installed.json> --selection <selection.txt> --picked <final.json> --scope <scope> --delta-out <file>
             [--plan-out <file>] [--keep-pins] [--scope-of <item>=<scope>]... [--docs-versioning <v>] [--instructions-file <v>] [--instructions-at <v>]
-            [--memory <v> [--memory-copy]] [--seats-route <v>] [--kept-for-child '<line>']... [--other-changes <n>]`;
+            [--memory <v> [--memory-copy]] [--seats-route <v>] [--kept-for-child '<line>']... [--other-changes <n>]
+       node scripts/apply-plan.js report --for configure|validate --log <install.log> --delta <delta.out>`;
 
-export type Parsed = ({ mode: 'check' } & CheckOptions) | ({ mode: 'plan' } & PlanOptions);
+export type Parsed = ({ mode: 'check' } & CheckOptions) | ({ mode: 'plan' } & PlanOptions) | ({ mode: 'report' } & ReportOptions);
 
 const CHECK_FLAGS = { value: ['--repo', '--selection', '--graph'], bool: ['--hooks-answered'] };
+const REPORT_FLAGS = { value: ['--for', '--log', '--delta'], bool: [] as string[] };
 const PLAN_FLAGS = { value: ['--repo', '--installed', '--selection', '--picked', '--scope', '--delta-out', '--plan-out', '--scope-of', '--docs-versioning', '--instructions-file', '--instructions-at',
     '--memory', '--seats-route', '--kept-for-child', '--other-changes'], bool: ['--keep-pins', '--memory-copy'] };
 
@@ -114,7 +150,7 @@ const PLAN_FLAGS = { value: ['--repo', '--installed', '--selection', '--picked',
 export function parseArgs(argv: string[]): Parsed | string
 {
     const [mode, ...rest] = argv;
-    const flags = mode === 'check' ? CHECK_FLAGS : mode === 'plan' ? PLAN_FLAGS : null;
+    const flags = mode === 'check' ? CHECK_FLAGS : mode === 'plan' ? PLAN_FLAGS : mode === 'report' ? REPORT_FLAGS : null;
     if (!flags) return USAGE;
     const values = new Map<string, string[]>();
     const bools = new Set<string>();
@@ -135,6 +171,12 @@ export function parseArgs(argv: string[]): Parsed | string
     {
         if (!need('--repo', '--selection')) return USAGE;
         return { mode: 'check', repo: one('--repo') as string, selection: one('--selection') as string, hooksAnswered: bools.has('--hooks-answered'), ...opt('graph', '--graph') };
+    }
+    if (mode === 'report')
+    {
+        const body = one('--for');
+        if (!need('--log', '--delta') || (body !== 'configure' && body !== 'validate')) return USAGE;
+        return { mode: 'report', for: body, log: one('--log') as string, delta: one('--delta') as string };
     }
     if (!need('--repo', '--installed', '--selection', '--picked', '--scope', '--delta-out')) return USAGE;
     const others = one('--other-changes');
@@ -158,7 +200,7 @@ export function main(argv: string[]): number
             console.log(got.report);
             return got.blockers.length ? 1 : 0;
         }
-        for (const line of plan(parsed).lines) console.log(line);
+        for (const line of parsed.mode === 'report' ? report(parsed) : plan(parsed).lines) console.log(line);
         return 0;
     }
     catch (err) { console.error(`apply-plan: ${(err as Error).message}`); return 1; }

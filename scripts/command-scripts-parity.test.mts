@@ -9,13 +9,13 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { buildFixture, FIXTURE_NAMES, FIXTURES_DIR, fixtureEnv, fixtureInputs, goldenPath, normalize, stampLine, stripCitations, stubRunner, type Fixture, type FixtureName } from './command-scripts-fixture.mts';
-import { check, parseArgs, plan } from './apply-plan-command.mts';
+import { check, parseArgs, plan, report } from './apply-plan-command.mts';
 import { POSIX_ONLY } from './seed-sandbox.mts';
 import { renderAreas } from './status-tables-command.mts';
 import { envRows, formatEnv } from './variables-env.mts';
 
 // The parts whose scripts exist. A golden belongs to the group before its first dash, or its whole name.
-const READY = new Set<string>(['env', 'status', 'check', 'plan']);
+const READY = new Set<string>(['env', 'status', 'check', 'plan', 'report']);
 const AREAS = ['skills', 'agents', 'rules', 'hooks', 'plugins', 'environment', 'usage', 'docs'];
 const PARTS = [...AREAS.map((area) => `status-${area}`), 'env', 'check', 'plan', 'report-configure', 'report-validate'];
 const groupOf = (part: string): string => part.split('-')[0] as string;
@@ -71,6 +71,11 @@ function outputOf(part: string, name: FixtureName): string
         return normalize(renderAreas({ root: fixture.root, pluginRoot: fixture.pluginRoot, areas: [area], env: fixtureEnv(dir), run: stubRunner(name, fixture, dir) }), fixture, dir);
     }
     if (part === 'check' || part === 'plan') return applyPlanOutput(part, name);
+    if (part === 'report-configure' || part === 'report-validate')
+    {
+        const inputs = fixtureInputs(name);
+        return normalize(report({ log: path.join(inputs, 'install.log'), delta: path.join(inputs, 'delta.out'), for: part === 'report-configure' ? 'configure' : 'validate' }).join('\n'), fixture, dir);
+    }
     assert.fail(`no runner for ${part}: the task that adds '${groupOf(part)}' to READY writes it`);
 }
 
