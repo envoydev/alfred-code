@@ -338,7 +338,7 @@ The state tells what a row gets:
 - `probed <value> - <reason>` is **MISSING** for `ALFRED_CODE_DOCS_VERSIONING`, the ONE row that does not offer the catalog default: its value is DETECTED, not
   constant, so writing the constant over a project whose docs are kept out of git is the exact silent switch
   the rule exists to prevent. `env` ran the read-only probe `node .claude/hooks/docs.js status` for it; show THAT value (`git` or `local`) in the table, never the catalog's `git`. Reason column: `not set -
-  probed '<value>': <the reason>`. On `invalid probe failed - <why>` read that probe's `mode:` line yourself, and where it gives none, show the row with the reason and offer no value.
+  probed '<value>': <the reason>`. On any `invalid probe ...` state - `invalid probe failed - <why>` or `invalid probe timed out` - read that probe's `mode:` line yourself, and where it gives none, show the row with the reason and offer no value: such a row is never an INVALID fix and never takes the catalog default.
 - `leftover` is a key the catalog no longer lists, and it is never written or removed from here. `ALFRED_CODE_DOCS_PATH` (retired in 2.8.0 - the
   docs root is always `<data root>/docs`): name `/alfred-code:update`, which moves the stack's docs from the root it names and then removes it, in its reason column.
   `ALFRED_CODE_DATA_PATH` (retired in 3.11.0 - the data root is always `.alfred`): name `/alfred-code:update`, which moves the folder it names into `.alfred` and removes it.
@@ -348,7 +348,7 @@ The state tells what a row gets:
 - `retired <why>` is **RETIRED** - a key in the file that the catalog no longer lists and `migrations.json` names in a
   `remove_settings_env` or `fold_settings_env` entry. Accepting drops it - a `fold <into>=<entry>` on the line means the key sits at its `when_value`, so the entry is added to its `into` csv first (`ALFRED_CODE_PUSH_GATE=0` becomes `guard-ungated-commit:push` in
   `ALFRED_CODE_HOOKS_OFF`) and the switch it held stays off - and the `<why>` is the reason column.
-- `invalid <why>` is **INVALID** - a value that fails the row's `validate` shape. Show the value and the expected shape (the `<why>`); the fix is the catalog default unless the user types
+- `invalid <why>` is **INVALID** - a value that fails the row's `validate` shape (an `invalid probe ...` row is not one: see the `probed` bullet). Show the value and the expected shape (the `<why>`); the fix is the catalog default - read the row's `default` from the snapshot's `$TMP/repo/meta/environment.json` - unless the user types
   another. The shape is the ONLY test - a value that differs from the default but passes it is `ok`, a deliberate pin,
   never a finding.
 - `mode <command>` is a **MODE KEY** - one of the six typed modes, no MISSING or INVALID row. A mode key is

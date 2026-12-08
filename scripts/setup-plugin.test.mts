@@ -2080,6 +2080,19 @@ test('validate: a catalog row\'s follow word passes the env script\'s shape chec
     assert.match(flat(cmdBody('validate')), /`invalid <why>` is \*\*INVALID\*\*[^.]*fails the row's `validate` shape/, 'validate.md reads INVALID from the env state');
 });
 
+// A probe that fails or times out leaves no detected value, so the docs versioning row must offer nothing - never the catalog
+// default, which step 10 would write over a project whose docs are kept out of git. Both states the script emits are named.
+test('validate and configure: a failed or timed-out probe offers nothing, and INVALID reads its default from the catalog', () => {
+    for (const name of ['validate', 'configure']) {
+        const text = flat(cmdBody(name));
+        assert.match(text, /`invalid probe failed - <why>` or `invalid probe timed out`/, `${name} names both probe states`);
+        assert.match(text, /offer (no value|nothing for that row)/, `${name} offers nothing on them`);
+    }
+    assert.match(flat(cmdBody('validate')), /never an INVALID fix and never takes the catalog default/, 'validate keeps the probe row out of the INVALID fix');
+    assert.match(flat(cmdBody('validate')), /the fix is the catalog default - read the row's `default` from the snapshot's `\$TMP\/repo\/meta\/environment\.json`/, 'the INVALID fix names where the default is read');
+    assert.match(flat(cmdBody('configure')), /node "\$TMP\/repo\/scripts\/variables\.js" show --root \./, 'configure keeps the show call a hand comparison may use');
+});
+
 // variables.js set refuses a mode key and drops the whole call, so validate reports each `mode` row as a mode with its
 // command in step 8, and where step 10 builds the one set call names the six MODE keys and keeps each out of it (configure.md does the same).
 test('validate: the six mode keys are reported as modes with their command and kept out of the variables.js set call', () => {

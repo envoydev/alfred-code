@@ -80,6 +80,7 @@ test('the step 8 env call from a snapshot is allowed, and a catalog or migration
     const env = run(payload(fx, call(`${own}/repo/meta/environment.json`, `${own}/repo/meta/migrations.json`)));
     assert.equal(env.status, 0, env.stderr);
     assert.equal(decisionOf(env).permissionDecision, 'allow', 'the call both step 8 bodies write');
+    assert.equal(decisionOf(run(payload(fx, `node "${own}/repo/scripts/variables.js" show --root .`))).permissionDecision, 'allow', 'show --root . from the snapshot stays allowed');
     silent(run(payload(fx, call(`${fx.cwd}/environment.json`, `${own}/repo/meta/migrations.json`))), 'a catalog outside the run dir prompts');
     silent(run(payload(fx, call(`${own}/repo/meta/environment.json`, `${fx.cwd}/migrations.json`))), 'a migrations file outside the run dir prompts');
     silent(run(payload(fx, `node "${own}/repo/scripts/variables.js" env --root . --catalog "${own}/repo/meta/environment.json"`)), 'a call missing a required flag prompts');
