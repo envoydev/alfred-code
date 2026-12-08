@@ -103,7 +103,7 @@ export function rules(ctx: Ctx): string[]
         return [n, globs.length ? `paths: ${globs.map((g) => `\`${g}\``).join(', ')}` : 'always-on', GENERATED.has(n) ? 'GENERATED' : ours ? 'stack' : 'user-authored'];
     });
     rows.push(...ignoredNames(view, 'rule', all).map((n) => [n, '-', '-']));
-    if (rows.length === 0) return [NONE];
+    // No rule row: `none installed` stands in for the rule table alone; the lines, floors, total and library table under it stay (the old body shows them whatever the rule count).
     const t = withFrom(view, ['rule', 'scope', 'origin'], rows, 'rule');
     const pasted = [...view.ruleLines];
     if (view.inWorkspace)
@@ -112,7 +112,7 @@ export function rules(ctx: Ctx): string[]
         const at = out.split(/\r?\n/).findIndex((l) => l.startsWith('MEMBERS ENTERED'));
         if (at >= 0) pasted.push(...out.split(/\r?\n/).slice(at).filter((l, i, a) => l !== '' || a.slice(i).some((x) => x !== '')));
     }
-    return [...table(t.head, t.rows), '', ...pasted, ...floorBundle(ctx), ...total(rows.length), ...libraryTable(ctx)];
+    return [...(rows.length === 0 ? [NONE] : table(t.head, t.rows)), '', ...pasted, ...floorBundle(ctx), ...total(rows.length), ...libraryTable(ctx)];
 }
 
 // 4 hooks: the plugin route lists the release's hook catalog less the off-list; the copy route joins `.claude/hooks/*.js` to the scope file's `hooks` block.

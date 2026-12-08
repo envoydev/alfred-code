@@ -292,7 +292,12 @@ test('status-tables: an empty area prints its banner and none installed', POSIX_
     assert.strictEqual(out.trimEnd(), stripCitations(fs.readFileSync(golden, 'utf8')).trimEnd());
     const frozen = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'command-scripts', 'bodies', 'status.md.txt'), 'utf8');
     assert.ok(frozen.split('\n').slice(116, 119).join(' ').includes('shows the banner + `none installed`'), 'the golden cites the body lines that say it');
-    assert.ok(!/^\| (skill|agent|rule|hook|plugin) \|/m.test(out) && !/^total: /m.test(out), 'no empty table, no total');
+    assert.ok(!/^\| (skill|agent|rule|hook|plugin) \|/m.test(out), 'no empty table');
+    // The rules area keeps what the old body shows whatever the rule count (frozen :168-182, :188-205, :209-232): both floor lines, the rule total and the library table.
+    const rules = render(b, nothing, [3]);
+    assert.ok(rules.includes('none installed\n\nalways-on floor: 41 chars (~0.0k tokens) across 0 pathless rules + project instructions'), rules);
+    assert.ok(rules.includes('\nplugin floor: ') && rules.includes('\n\ntotal: 0\n\n| name | kind | state | mode |'), rules);
+    assert.ok(rules.includes('| dotnet-testing | skill | ok | on |'), 'the library table still prints');
     // A usage area with no transcripts keeps its own line and total (its golden), and the docs area is never empty.
     assert.ok(render(b, nothing, [8]).includes('| artifact | present |'), 'the docs area keeps its fixed rows');
 });
@@ -306,6 +311,8 @@ test('status-tables: a workspace root keeps each project\'s turn-check row', POS
     const out = render(b, run, [7]);
     for (const row of rows) assert.ok(out.split('\n').includes(row), `${row} is kept\n${out}`);
     assert.ok(!out.includes('noise'), 'only the advisory rows');
+    const spaced = answering(b.run, (argv) => (argv.includes('--turn-check-advice') ? { status: 0, stdout: 'my app: turn-check: advise - two\n', stderr: '' } : undefined));
+    assert.ok(render(b, spaced, [7]).split('\n').includes('my app: turn-check: advise - two'), 'a member path with a space is kept');
     const single = answering(b.run, (argv) => (argv.includes('--turn-check-advice') ? { status: 0, stdout: 'turn-check: advise - one\n', stderr: '' } : undefined));
     assert.ok(render(b, single, [7]).split('\n').includes('turn-check: advise - one'), 'a standalone project\'s row still prints');
 });

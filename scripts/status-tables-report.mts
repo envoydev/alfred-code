@@ -53,7 +53,7 @@ export function usage(ctx: Ctx): string[]
     }
     const heads = lines(inventory.out).flatMap((l, i) => (l.startsWith('INVENTORY vs USE') ? [i] : []));
     // One `turn-check: ...` line, or at a workspace root one per project, each carrying its `<rel>: ` (`.: turn-check: ...`, `api: turn-check: ...`).
-    const advisory = (advice.status === 0 ? lines(advice.out) : []).filter((l) => /^(?:\S+: )?turn-check: /.test(l));
+    const advisory = (advice.status === 0 ? lines(advice.out) : []).filter((l) => /^(?:[^:]+: )?turn-check: /.test(l));
     if (heads.length === 0) return ['usage: no session transcripts for this project on this machine', ...under, ...advisory, ...total(0)];
     const out: string[] = [];
     const always: string[] = [];
