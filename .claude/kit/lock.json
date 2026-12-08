@@ -1,5 +1,5 @@
 {
-  "kit": "claude-kit@a425c74",
+  "kit": "claude-kit@b4ddf60",
   "files": {
     ".claude/agents/audit-editor.md": "f0534debec1297a47109feca99a10f6167b2031264f3909875a6111cf9a8e4fe",
     ".claude/agents/audit-planner.md": "00d15258bb15bf0e4ae02397cb2cf5669f8b891470b768aaaa4240045a0dc6a9",
@@ -11,7 +11,7 @@
     ".claude/rules/execution.md": "b3dfb60c1dee856ed35a7ccd430575566fdcb51bfa9ee89c3dcf7619830660d4",
     ".claude/rules/javascript.md": "8f4ff96fe8839fc542bb837913d5518147b497e76eb73b05e044bd6e8fd5ffb6",
     ".claude/rules/plan-approval.md": "ef19d179f33e9a7fed73ac4a884598279ae54d3618808990adb6341acac8c72d",
-    ".claude/rules/project-structure.md": "69aab8b915e2fbe1a606405f51b621db02ee3d3e45dde47c7eb6d190942e9841",
+    ".claude/rules/project-structure.md": "b122fd32a0e118fd48a5d2f3c3b1058d2071f37db31e07e988cd15e792466a5f",
     ".claude/rules/refining-plans.md": "34be8fee74b741b5d7e4908fdb34108233772c33768f6b330abadc4b757b2c45",
     ".claude/rules/skill-authoring.md": "8becdf7851bb7beac89d16444481764198de73e7a26dd34f90f5ccc4b91f5484",
     ".claude/rules/superpowers-location.md": "47fa30284af77e14ecbd93bddc6b6622d83b226ed45d645e7c7e65b6b1dd3286",
@@ -37,7 +37,7 @@
     ".claude/skills/plugin-packaging/references/evals.md": "511e2b92f4d77f6b41dd228bab671b01c6aa3db4d94665c01a7437e0382e2b2e",
     ".claude/skills/plugin-packaging/references/manifest-and-marketplace.md": "bb95566e76cd5d6661011b9f3be7377e5f0f4a24bea90d09b977f1e5cb2ac522",
     ".claude/skills/plugin-packaging/references/security-and-governance.md": "1e060dfd86fb6ad6aae9e36529e7f817bbe81994c1cd6ac08b85e141d210fa9a",
-    ".claude/skills/project-structure/SKILL.md": "a54a1b3cbf16cba0975e9918f94ce2db15fa321fcc90e18cde97af67012cb66b",
+    ".claude/skills/project-structure/SKILL.md": "851a1eaabc99168e3a88c62243c5b431b8a0ddba87adc10fd89de2d90c09159e",
     ".claude/skills/refining-plans/SKILL.md": "f5a0e9f5555b89c9fb79afafdb14f812dff449461156cbdd5bb508c6d567f5ed",
     ".claude/skills/refining-plans/references/reviewer-prompt.md": "24d7f43a615e87662c159941c6e7ee035cd8c849366ee32d295b4025bc013631",
     ".claude/skills/refining-plans/references/rubric.md": "8c6bf43913654af755c55363ac5614cb0c86a7168b7d4cebb0567f9902507b84",
@@ -91,7 +91,7 @@
     ".claude/skills/repo-audit-system/references/discovery.md": "c445df11879029d0c8328ec45d5b1520b918285b54ae0fa15249fe88a564bfa8",
     ".claude/skills/repo-audit-system/references/principles.md": "ad03545fcd5aff5a93eb95ff8ec4d2c48a77362f8e65834cf9c4853cd9da218d",
     ".claude/skills/repo-audit-system/references/remediation.md": "16da447404c925ddd7675b4730d38788e72bd93f9737a9111c7e091a686bbd17",
-    ".claude/skills/repo-audit-system/references/rubric.md": "d3554722b7b216bf805133f6698537a9462a2284d86fd4f8809f0ed7c67c6103",
+    ".claude/skills/repo-audit-system/references/rubric.md": "24f651ee52d096b9ae5ff5778937179645dd4e2394415f5225973f56ffef49a3",
     ".claude/skills/repo-audit-tools/SKILL.md": "aa2d875417915c9beffd9a013e6e9c828c6966a6220eb7bcd5f51c7ef24fb597",
     ".claude/skills/repo-audit-tools/references/currency.md": "aab65d83e0174e8d265685518dce0c09da5e1f7463781d0ba977fc72df39f56a",
     ".claude/skills/repo-audit-tools/references/discovery.md": "a2282666631ff5dccde8d1442dde11398108fe9460d3780d31c04de99b5cd25d",

@@ -45,12 +45,15 @@ the form of a closed set are the `javascript` skill's 'Named values' (the `types
 
 ## This repo's map
 
-- Plain CommonJS JavaScript, so there is no `types` file; a feature's named values go in its `constants.js`.
-- `stack/hooks/` is flat by contract: the installer copies a named list of hook files into a project's `.claude/hooks/`, so a hook there is a file, not a folder. In a hook file `main` is the entry and the effects (stdin, stdout, the file system, git), and a decision is an exported pure function. That folder's own rule is `.claude/rules/repo-hooks.md`.
-- `scripts/` holds the repo's own tools. A new one is an entry `scripts/<name>.js` that only wires, and a folder `scripts/<name>/` with `constants.js`, logic files and `effects.js`.
-- The outside world: `fs`, `child_process`, `process`, stdin and stdout, the clock, git.
-- Tests: `scripts/<name>.test.js` beside the entry (`npm test` runs `scripts/**/*.test.js`).
-- Everything written before 2026-11-15 is flat; it follows the shape only as it is changed, and is never split to match.
+- Language: TypeScript as `.mts` - an ES module in erasable syntax, run by Node type stripping, a relative import naming its `.mts` file. The package stays CommonJS until no `.js` is left. A file a user's Node starts by path stays a thin `.js` entry (`audit.code.keep_js`).
+- An entry only wires. Where a user's Node starts it by path (`audit.code.keep_js`) it is a thin `.js`: the Node floor check first, then the compile cache line, then `module.exports = require('./<name>-command.mts')`, whose command runs only when that entry is the process's entry (its `IS_MAIN` gate). Any other entry is `<name>.mts`: `blockingStdio` and one call of the feature's command. Library code lives in `.mts`, and every requirer imports that module, never the entry.
+- A feature is a folder `<root>/<name>/` beside its entry: `types.mts`, `constants.mts`, `command.mts` (the one function the entry calls), logic files and `effects.mts`. The roots are `scripts/`, `stack/hooks/` and `setup-plugin/hooks/`.
+- The outside world - `fs`, `child_process`, `process`, stdin and stdout, the clock, git - is touched only in `effects.mts`. Logic files are pure.
+- Shared code lives in `scripts/core/` and `stack/hooks/core/`, in the same four kinds, and moves there when a second feature needs it.
+- A hook is a thin `.js` entry in `stack/hooks/` that the manifest names. The copy route copies named files only, so a copied entry's code is flat sibling files `stack/hooks/<name>-*.mts` named in the copy list; a folder (`stack/hooks/<name>/`, `stack/hooks/core/`) holds code only a plugin-root entry loads. That folder's own rule is `.claude/rules/repo-hooks.md`.
+- Tests: `tests/<name>.test.mts` at the top level of `tests/`. `npm test` runs `scripts/**/*.test.js`, `scripts/**/*.test.mts` and `tests/**/*.test.mts`.
+- At most 350 lines of code a file, blank lines and comments not counted (the javascript skill).
+- Code written before this layout follows the shape too: the code audit splits and moves it.
 
 ## Code that predates the shape
 
