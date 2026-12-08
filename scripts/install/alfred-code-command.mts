@@ -81,7 +81,7 @@ import * as layout from '../../stack/hooks/layout.mts';
 import { computeClosure } from '../stack-select-command.mts';
 import { projectDefaultSelection } from '../default-selection/effects.mts';
 import { defaultPickedLine } from '../default-selection/apply.mts';
-import { KEEP_EXISTING_LINE, NO_RECOMMENDATIONS_LINE } from '../default-selection/constants.mts';
+import { KEEP_EXISTING_LINE, NO_RECOMMENDATIONS_LINE, NOTHING_INSTALLED_LINE, SURFACE_LINE } from '../default-selection/constants.mts';
 import { rewriteOwnLine } from '../git-hygiene-command.mts';
 import { findFiles } from '../agents-md-check-command.mts';
 
@@ -632,18 +632,22 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
         // baseline plus its detected stacks); one that already holds an install is refreshed as it is, never widened to the library.
         let defaultText: string | null = null;
         let defaultStacks: string[] = [];
-        const noSelectionGiven = !args.installedOnly && !args.selection && !args.all && args.action !== 'uninstall';
-        if (noSelectionGiven && (stampFile || legacyUnstamped))
-        {
-            args.installedOnly = true;
-            log(KEEP_EXISTING_LINE);
-        }
-        else if (noSelectionGiven)
+        let defaultEvidence: string[] = [];
+        let defaultSurface = false;
+        const takeDefault = (): void =>
         {
             const chosen = projectDefaultSelection({ sourceDir: resolved.dir, projectRoot, env });
-            if (chosen) { defaultText = chosen.text; defaultStacks = chosen.stacks; }
+            if (chosen) { defaultText = chosen.text; defaultStacks = chosen.stacks; defaultEvidence = chosen.evidence; defaultSurface = chosen.needsSurface; }
             else log(NO_RECOMMENDATIONS_LINE);
+        };
+        const noSelectionGiven = !args.installedOnly && !args.selection && !args.all && args.action !== 'uninstall';
+        // A stamp whose read-back then finds nothing installed (below) is no install to keep: it takes the default too.
+        const keptByDefault = noSelectionGiven && Boolean(stampFile || legacyUnstamped);
+        if (keptByDefault)
+        {
+            args.installedOnly = true;
         }
+        else if (noSelectionGiven) takeDefault();
         if (args.installedOnly)
         {
             const raw = rawListing ?? readRaw();
@@ -685,100 +689,111 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
                 sharedOnlyDeny: (leavingLocal && args.printPlan ? 'local' : args.scope) === 'local' ? settings.sharedOnlyDeny(claudeDir) : [],
                 inertSeats: [...manifest.agents, ...manifest.retired.agents].map((f) => f.replace(/\.md$/, '')).concat(Object.keys((manifest.renamed || {}).agents || {})),
             });
-            if (!back.installed)
+            if (!back.installed && keptByDefault)
+            {
+                // The stamp is there, the install is not (its folders were removed by hand): the fresh-install default, said once.
+                args.installedOnly = false;
+                log(NOTHING_INSTALLED_LINE);
+                takeDefault();
+            }
+            else if (!back.installed)
             {
                 err(`error: --installed-only found nothing installed under ${claudeDir} - run 'install' (or /alfred-code:init) first\n`);
                 return 1;
             }
-            // Ruling 6: a joined child's linked items are installed as its links record lists them; a project with no chain (an
-            // unlisted child) keeps what it linked from one as its own picks.
-            for (const e of child ? recorded : wsPrep.on ? links.inherited(projectRoot, recorded) : [])
-                for (const k of (child ? (child.linked as Record<string, boolean | undefined>)[e.path.split('/')[0] ?? ''] : (homes[e.path.split('/')[0] ?? ''] as Home).store) ? (['lines', 'closeFrom'] as const) : []) if (!back[k].includes(lineOfLink(e))) back[k].push(lineOfLink(e));
-            // 4c: a joined child's inherited rules are sent by the loader from above, so each is installed here with no copy.
-            const ignored = new Set((wsPrep.ignores || []).map((i) => `${i.category} ${i.name}`));
-            for (const l of child ? child.parentLines.filter((x) => x.startsWith('rule ') && !ignored.has(x)) : [])
-                for (const k of (['lines', 'closeFrom'] as const)) if (!back[k].includes(l)) back[k].push(l);
-            leftOut = selection.leftOut({ parked: back.parked, deny: back.deny, seats: [...manifest.agents, ...manifest.retired.agents].map((f) => f.replace(/\.md$/, '')).concat(Object.keys((manifest.renamed || {}).agents || {})) });
-            readBlind = Boolean(back.blind);
-            installedBefore = back.lines;
-            // A joined child follows its parent: what the parent holds minus what this project ignores, plus its own picks.
-            if (wsPrep.parentLines && back.blind)
-                log("  !! workspace: this project's plugin listing could not be read - nothing inherited is added or dropped this run");
-            else if (wsPrep.parentLines)
+            else
             {
-                const parentLines = wsPrep.parentLines;
-                if (!args.printPlan)
-                    wsPrep.ignores = workspace.recordWord({ projectRoot, env, dataRoot: wsPrep.fileRoot, parentLines: wsPrep.parentLines, ignores: wsPrep.ignores, drops: userDrops, adds: userAdds, log });
-                const own = wsPrep.ownPrior ?? back.lines.filter((l) => !parentLines.includes(l));
-                const d = workspace.delta({ effective: workspace.effectiveLists({ parentLines: wsPrep.parentLines, ignores: wsPrep.ignores, own }), installed: back.lines });
-                // Stage 6 M6 (3.12): a whole hook this project's own ALFRED_CODE_HOOKS_OFF names (typed by hand - a walk's
-                // drop writes an `ignore` line) stays off: the parent's set no longer adds it back, so the off-list keeps it.
-                // A walk's --add of the hook is the user's newer word and turns it on.
-                const offHere = { ALFRED_CODE_HOOKS_OFF: String(envOf(readView.env || {}, 'HOOKS_OFF') ?? '') };
-                d.add = d.add.filter((l) =>
+                if (keptByDefault) log(KEEP_EXISTING_LINE);
+                // Ruling 6: a joined child's linked items are installed as its links record lists them; a project with no chain (an
+                // unlisted child) keeps what it linked from one as its own picks.
+                for (const e of child ? recorded : wsPrep.on ? links.inherited(projectRoot, recorded) : [])
+                    for (const k of (child ? (child.linked as Record<string, boolean | undefined>)[e.path.split('/')[0] ?? ''] : (homes[e.path.split('/')[0] ?? ''] as Home).store) ? (['lines', 'closeFrom'] as const) : []) if (!back[k].includes(lineOfLink(e))) back[k].push(lineOfLink(e));
+                // 4c: a joined child's inherited rules are sent by the loader from above, so each is installed here with no copy.
+                const ignored = new Set((wsPrep.ignores || []).map((i) => `${i.category} ${i.name}`));
+                for (const l of child ? child.parentLines.filter((x) => x.startsWith('rule ') && !ignored.has(x)) : [])
+                    for (const k of (['lines', 'closeFrom'] as const)) if (!back[k].includes(l)) back[k].push(l);
+                leftOut = selection.leftOut({ parked: back.parked, deny: back.deny, seats: [...manifest.agents, ...manifest.retired.agents].map((f) => f.replace(/\.md$/, '')).concat(Object.keys((manifest.renamed || {}).agents || {})) });
+                readBlind = Boolean(back.blind);
+                installedBefore = back.lines;
+                // A joined child follows its parent: what the parent holds minus what this project ignores, plus its own picks.
+                if (wsPrep.parentLines && back.blind)
+                    log("  !! workspace: this project's plugin listing could not be read - nothing inherited is added or dropped this run");
+                else if (wsPrep.parentLines)
                 {
-                    if (!l.startsWith('hook ') || userAdds.includes(l) || !hookDisabled(l.slice(5), offHere)) return true;
-                    log(`  workspace: hook ${l.slice(5)} stays off here - this project's ALFRED_CODE_HOOKS_OFF names it`);
-                    return false;
-                });
-                for (const l of d.add) if (!args.add.includes(l)) args.add.push(l);
-                for (const l of d.drop) if (!args.drop.includes(l) && !userAdds.includes(l)) args.drop.push(l);
-                log(`  workspace: from ${wsPrep.parent!.rel} - ${d.add.length} added, ${d.drop.length} dropped`);
+                    const parentLines = wsPrep.parentLines;
+                    if (!args.printPlan)
+                        wsPrep.ignores = workspace.recordWord({ projectRoot, env, dataRoot: wsPrep.fileRoot, parentLines: wsPrep.parentLines, ignores: wsPrep.ignores, drops: userDrops, adds: userAdds, log });
+                    const own = wsPrep.ownPrior ?? back.lines.filter((l) => !parentLines.includes(l));
+                    const d = workspace.delta({ effective: workspace.effectiveLists({ parentLines: wsPrep.parentLines, ignores: wsPrep.ignores, own }), installed: back.lines });
+                    // Stage 6 M6 (3.12): a whole hook this project's own ALFRED_CODE_HOOKS_OFF names (typed by hand - a walk's
+                    // drop writes an `ignore` line) stays off: the parent's set no longer adds it back, so the off-list keeps it.
+                    // A walk's --add of the hook is the user's newer word and turns it on.
+                    const offHere = { ALFRED_CODE_HOOKS_OFF: String(envOf(readView.env || {}, 'HOOKS_OFF') ?? '') };
+                    d.add = d.add.filter((l) =>
+                    {
+                        if (!l.startsWith('hook ') || userAdds.includes(l) || !hookDisabled(l.slice(5), offHere)) return true;
+                        log(`  workspace: hook ${l.slice(5)} stays off here - this project's ALFRED_CODE_HOOKS_OFF names it`);
+                        return false;
+                    });
+                    for (const l of d.add) if (!args.add.includes(l)) args.add.push(l);
+                    for (const l of d.drop) if (!args.drop.includes(l) && !userAdds.includes(l)) args.drop.push(l);
+                    log(`  workspace: from ${wsPrep.parent!.rel} - ${d.add.length} added, ${d.drop.length} dropped`);
+                }
+                const withAdds = selection.addLines(back.lines, args.add, log);
+                const graph = readJson(path.join(resolved.dir, 'meta', 'stack-graph.json'));
+                // The always-on rules and skills are locked: the read-back adopts them whatever the
+                // disk says, so a drop of one would come straight back on the next update. (A skill's own
+                // per-project lever is `skillOverrides`, which leaves the copy in place.)
+                const locked = selection.lockedLines(always);
+                for (const l of args.drop.filter((d) => locked.has(d)))
+                    log(`installed-only: --drop ${l} not applied - locked, every install carries it`);
+                // A hook copied here that the stored ALFRED_CODE_HOOKS_OFF names whole (readBack, a copy route) is dropped like
+                // `--drop 'hook <name>'`: its copy and wiring go, and the off-list is what the route writes for a drop (the name on
+                // the hooks-only copy route; none on the full copy route, where the missing copy is off). A walk's --add of it is newer.
+                const offDrops = back.offCopies.map((n) => `hook ${n}`).filter((l) => !args.add.includes(l));
+                const drops = [...new Set([...args.drop, ...offDrops])].filter((d) => !locked.has(d));
+                // A drop runs BEFORE the closure, so an item something kept still requires comes straight
+                // back and is reported - the walk's own closure would have kept it, and a drop the next
+                // update's closure undoes is no drop at all.
+                const withDrops = selection.dropLines(withAdds, drops, log);
+                // A deny row an older install left stands for 'never picked' until this run removes it - a seat an --add
+                // REQUIRES is taken with it (the add is the user's newest word); the closure over the kept
+                // picks still leaves a denied seat out.
+                const addSeats = new Set<string | null>(graph.catalog && args.add.length ? computeClosure(graph, {
+                    skills: args.add.filter((l) => l.startsWith('skill ')).map((l) => l.slice(6)), agents: args.add.filter((l) => l.startsWith('agent ')).map((l) => l.slice(6)),
+                    rules: args.add.filter((l) => l.startsWith('rule ')).map((l) => l.slice(5)), mcps: [], plugins: [],
+                }).agents : []);
+                const closeDeny = back.deny.filter((d) => !addSeats.has(stackSeat(d)));
+                const close = (lines: string[], from: string[], say: Log) => selection.closeLines(lines, { from, graph: graph.catalog ? graph : null, parked: back.parked, deny: closeDeny, log: say });
+                const from = [...back.closeFrom, ...args.add].filter((l) => !drops.includes(l));
+                let closed = close(withDrops, from, log);
+                // A layer the closure brought in is carried now, so the locked set joins it in THIS run - adopted only by the
+                // next update, one update was not the fixed point.
+                // An always seat this run's --drop switched off is not adopted back (its deny lands only now).
+                const adopted = selection.adoptAlways({ lines: closed, always, log, deny: back.deny, coreOn: plugins.corePluginOn(routes) && [null, 'plugin'].includes(stampLayer.readSeatsRoute(stampFile)) })
+                    .filter((l) => closed.includes(l) || !drops.includes(l));
+                if (adopted.length > closed.length)
+                    closed = close(adopted, [...from, ...adopted.filter((l) => !closed.includes(l))], log);
+                args.dropApplied = drops.filter((l) => !closed.includes(l));
+                for (const l of drops.filter((d) => closed.includes(d)))
+                    log(`installed-only: --drop ${l} not applied - something kept requires it (named in the required line above)`);
+                if (args.dropApplied.length)
+                    dropEntries = droppedByDrop({ kept: close(withAdds, [...back.closeFrom, ...args.add], () => {}), closed, stackListing, sourceDir: resolved.dir, drop: args.dropApplied, routes, market, log });
+                stampPicks = new Set(closed.filter((l) => back.closeFrom.includes(l) || args.add.includes(l) || !withDrops.includes(l)));
+                // A blind read keeps every pick the last stamp recorded and this run cannot see, verbatim
+                // with its home, so the next update with a readable listing still carries it across.
+                if (back.blind && lastPicked)
+                {
+                    const picks = stampPicks;
+                    const applied = args.dropApplied;
+                    const unseen = (line: string) => (e: string) => !picks.has(`${line} ${splitPick(e).name}`) && !applied.includes(`${line} ${splitPick(e).name}`);
+                    carriedPicks = { skills: lastPicked.skills.filter(unseen('skill')), agents: lastPicked.agents.filter(unseen('agent')) };
+                }
+                picked = selection.parseSelection(closed.join('\n'));
+                answered = back.answered;
             }
-            const withAdds = selection.addLines(back.lines, args.add, log);
-            const graph = readJson(path.join(resolved.dir, 'meta', 'stack-graph.json'));
-            // The always-on rules and skills are locked: the read-back adopts them whatever the
-            // disk says, so a drop of one would come straight back on the next update. (A skill's own
-            // per-project lever is `skillOverrides`, which leaves the copy in place.)
-            const locked = selection.lockedLines(always);
-            for (const l of args.drop.filter((d) => locked.has(d)))
-                log(`installed-only: --drop ${l} not applied - locked, every install carries it`);
-            // A hook copied here that the stored ALFRED_CODE_HOOKS_OFF names whole (readBack, a copy route) is dropped like
-            // `--drop 'hook <name>'`: its copy and wiring go, and the off-list is what the route writes for a drop (the name on
-            // the hooks-only copy route; none on the full copy route, where the missing copy is off). A walk's --add of it is newer.
-            const offDrops = back.offCopies.map((n) => `hook ${n}`).filter((l) => !args.add.includes(l));
-            const drops = [...new Set([...args.drop, ...offDrops])].filter((d) => !locked.has(d));
-            // A drop runs BEFORE the closure, so an item something kept still requires comes straight
-            // back and is reported - the walk's own closure would have kept it, and a drop the next
-            // update's closure undoes is no drop at all.
-            const withDrops = selection.dropLines(withAdds, drops, log);
-            // A deny row an older install left stands for 'never picked' until this run removes it - a seat an --add
-            // REQUIRES is taken with it (the add is the user's newest word); the closure over the kept
-            // picks still leaves a denied seat out.
-            const addSeats = new Set<string | null>(graph.catalog && args.add.length ? computeClosure(graph, {
-                skills: args.add.filter((l) => l.startsWith('skill ')).map((l) => l.slice(6)), agents: args.add.filter((l) => l.startsWith('agent ')).map((l) => l.slice(6)),
-                rules: args.add.filter((l) => l.startsWith('rule ')).map((l) => l.slice(5)), mcps: [], plugins: [],
-            }).agents : []);
-            const closeDeny = back.deny.filter((d) => !addSeats.has(stackSeat(d)));
-            const close = (lines: string[], from: string[], say: Log) => selection.closeLines(lines, { from, graph: graph.catalog ? graph : null, parked: back.parked, deny: closeDeny, log: say });
-            const from = [...back.closeFrom, ...args.add].filter((l) => !drops.includes(l));
-            let closed = close(withDrops, from, log);
-            // A layer the closure brought in is carried now, so the locked set joins it in THIS run - adopted only by the
-            // next update, one update was not the fixed point.
-            // An always seat this run's --drop switched off is not adopted back (its deny lands only now).
-            const adopted = selection.adoptAlways({ lines: closed, always, log, deny: back.deny, coreOn: plugins.corePluginOn(routes) && [null, 'plugin'].includes(stampLayer.readSeatsRoute(stampFile)) })
-                .filter((l) => closed.includes(l) || !drops.includes(l));
-            if (adopted.length > closed.length)
-                closed = close(adopted, [...from, ...adopted.filter((l) => !closed.includes(l))], log);
-            args.dropApplied = drops.filter((l) => !closed.includes(l));
-            for (const l of drops.filter((d) => closed.includes(d)))
-                log(`installed-only: --drop ${l} not applied - something kept requires it (named in the required line above)`);
-            if (args.dropApplied.length)
-                dropEntries = droppedByDrop({ kept: close(withAdds, [...back.closeFrom, ...args.add], () => {}), closed, stackListing, sourceDir: resolved.dir, drop: args.dropApplied, routes, market, log });
-            stampPicks = new Set(closed.filter((l) => back.closeFrom.includes(l) || args.add.includes(l) || !withDrops.includes(l)));
-            // A blind read keeps every pick the last stamp recorded and this run cannot see, verbatim
-            // with its home, so the next update with a readable listing still carries it across.
-            if (back.blind && lastPicked)
-            {
-                const picks = stampPicks;
-                const applied = args.dropApplied;
-                const unseen = (line: string) => (e: string) => !picks.has(`${line} ${splitPick(e).name}`) && !applied.includes(`${line} ${splitPick(e).name}`);
-                carriedPicks = { skills: lastPicked.skills.filter(unseen('skill')), agents: lastPicked.agents.filter(unseen('agent')) };
-            }
-            picked = selection.parseSelection(closed.join('\n'));
-            answered = back.answered;
         }
-        else if (args.selection || defaultText !== null)
+        if (!args.installedOnly && (args.selection || defaultText !== null))
         {
             let text = defaultText ?? '';
             if (defaultText === null)
@@ -807,7 +822,11 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             answered = { hooks: [...picked].some((l) => l.startsWith('hook ')), agents: true };
         }
         if (picked) lists = selection.applySelection(lists, picked);
-        if (defaultText !== null) log(defaultPickedLine(defaultStacks, lists.skills.length, lists.agents.length));
+        if (defaultText !== null)
+        {
+            log(defaultPickedLine(defaultStacks, defaultEvidence, lists.skills.length, lists.agents.length));
+            if (defaultSurface) log(SURFACE_LINE);
+        }
         for (const line of args.add)
         {
             const [category, name] = line.split(' ');

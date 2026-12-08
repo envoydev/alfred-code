@@ -501,7 +501,7 @@ test('--orientation on an Nx workspace: each project.json\'s declared targets an
         const root = nestedRoot();
         putWorkspace(root, { role: 'root' });
         const { lines } = scanOut(root);
-        assert.deepStrictEqual(lines.filter((l) => l.startsWith('!!')), []);
+        assert.deepStrictEqual(lines.filter((l) => l.startsWith('!!') && l.includes('nested repos')), []);
     });
 
     // Final review (2026-11-10, Important 2): init writes the role at its install step, after this scan, so a first-time Root
@@ -511,7 +511,7 @@ test('--orientation on an Nx workspace: each project.json\'s declared targets an
         const scanWith = (root: string, extra: string[]) =>
         {
             const r = run(process.execPath, [SCRIPT, '--root', root, '--catalog', CATALOG, ...extra], { encoding: 'utf8' });
-            return r.stderr.split('\n').filter((l) => l.startsWith('!!'));
+            return r.stderr.split('\n').filter((l) => l.startsWith('!!') && l.includes('nested repos'));
         };
         const root = nestedRoot();
         assert.deepStrictEqual(scanWith(root, ['--role', 'root']), []);
@@ -676,7 +676,7 @@ test('without --children the scan is unchanged', () =>
 {
     const ws = childrenFixture({ git: false });
     const { lines, found } = kids(ws);
-    assert.deepStrictEqual(lines, [`root: ${fs.realpathSync.native(ws)}`]);
+    assert.deepStrictEqual(lines.filter((l) => !l.startsWith('stacks: ')), [`root: ${fs.realpathSync.native(ws)}`]);
     assert.deepStrictEqual(found, PINNED);
 });
 

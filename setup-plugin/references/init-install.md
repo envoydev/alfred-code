@@ -91,7 +91,7 @@ Permission mode for this project? It is <the value reported | unset> today.
 
 Project mode - detect stacks by artifact and record which apply (this detection IS the recommendation input; decide from the project, not from a generic default):
 
-The marker list is `$TMP/repo/setup-plugin/references/stack-detection.md`, read with this file - apply every bullet, its suppressions included.
+The scan below prints the detected stacks (its `stacks:` line); `$TMP/repo/setup-plugin/references/stack-detection.md`, read with this file, says what each signal means.
 
 Before the scans, which joined children this run includes (a root is usually installed first, so there are rarely any):
 

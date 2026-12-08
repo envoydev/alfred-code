@@ -10,6 +10,10 @@ import * as rt from './install/runtime.mts';  // R105: every external command th
 import { readWorkspace, subtree } from './install/workspace.mts';
 import * as children from './scan-evidence-children/merge.mts';
 import * as childValues from './scan-evidence-children/constants.mts';
+import { detectStacks, mergeReports } from './scan-evidence-stacks/detect.mts';
+import { readStackFacts } from './scan-evidence-stacks/effects.mts';
+import { LIBRARIES_ONLY_LINE, NONE_WORD, STACKS_LINE } from './scan-evidence-stacks/constants.mts';
+import type { StackReport } from './scan-evidence-stacks/types.mts';
 import { fileURLToPath } from 'node:url';
 const ENTRY_FILE = fileURLToPath(new URL('./scan-evidence.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
@@ -288,6 +292,14 @@ function dotnetProjects(root: string, files: string[])
     });
 }
 
+// The stacks a project's files show: the one stack list (`scan-evidence-stacks/`), built on `dotnetProjects`' own reading of each
+// csproj, so a test project is told from an app. `files`: absolute paths already walked; none, the folder is walked here.
+export function detectedStacks(root: string, { exclude = [], files: walked = null }: { exclude?: string[] | undefined, files?: string[] | null | undefined } = {}): StackReport
+{
+    const files = walked || walk(root, null, { exclude }).filter(f => !children.underAny(relPosix(root, f), exclude));
+    return detectStacks(readStackFacts(root, files, dotnetProjects(root, files)));
+}
+
 // The manager a package is run with: its own packageManager field, else the nearest lockfile up to the root.
 function packageManager(root: string, dir: string, json: { packageManager?: unknown }): string
 {
@@ -562,12 +574,16 @@ function main(argv: string[]): void
         plan = children.planChildren(value, subtree(root, { log: (line) => console.error(line) }));
     }
     const own = scan(root, catalog, nested, { exclude: plan ? plan.rootExclude : [] });
-    const payload: { found: unknown, judgment?: unknown } = { found: plan ? children.mergeFound(own, plan.reads.map(({ rel, root: childRoot, exclude }) =>
+    const stacks = mergeReports([detectedStacks(root, { exclude: plan ? plan.rootExclude : [] }), ...(plan ? plan.reads.flatMap(({ root: childRoot, exclude }) => (childRoot === undefined ? [] : [detectedStacks(childRoot, { exclude })])) : [])]);
+    const payload: { found: unknown, stacks: string[], dotnetLibrariesOnly?: true, judgment?: unknown } = { stacks: stacks.stacks, found: plan ? children.mergeFound(own, plan.reads.map(({ rel, root: childRoot, exclude }) =>
     {
         if (childRoot === undefined) throw new Error(`scan-evidence: planChildren gave the read ${rel} no root`);
         return { rel, found: scan(childRoot, catalog, null, { exclude }) };
     })) : own };
+    if (stacks.dotnetLibrariesOnly) payload.dotnetLibrariesOnly = true;
     const said = rootLines(root, nested, arg('--role') || '');
+    said.push(`${STACKS_LINE}${stacks.stacks.join(', ') || NONE_WORD}`);
+    if (stacks.dotnetLibrariesOnly) said.push(LIBRARIES_ONLY_LINE);
     if (plan)
     {
         said.push(...plan.reads.map(({ rel }) => `${childValues.CHILD_LINE}${rel}`));

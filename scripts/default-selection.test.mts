@@ -2,130 +2,34 @@
 // `always` baseline plus the stacks the project's files show - and `--all` is the old whole-library install. A project that
 // already holds an install is refreshed as it is, so an update never drops a skill the user had.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import crypto from 'node:crypto';
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
 import test from 'node:test';
-import { defaultSelection } from './default-selection/apply.mts';
-import { detectStacks } from './default-selection/detect.mts';
-import type { ProjectFacts } from './default-selection/types.mts';
+import { defaultPicks, selectionText } from './default-selection/apply.mts';
 import { parseArgs } from './install/args.mts';
-import { computeClosure } from './stack-select-command.mts';
-import type { Graph, Picks } from './stack-select-command.mts';
-import { layStubs, scrubStackEnv, skipWithout, releaseExport, updateInstalled, POSIX_ONLY } from './seed-sandbox.mts';
-
-const ROOT = path.join(import.meta.dirname, '..');
-const SEED = path.join(ROOT, 'scripts', 'install', 'alfred-code.js');
-const recs = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'recommendations.json'), 'utf8')) as { always: Picks; stacks: Record<string, Picks> };
-const graph = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'stack-graph.json'), 'utf8')) as Graph;
-const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'stack-manifest.json'), 'utf8')) as { skills: string[]; agents: string[] };
-const OLD_TAGS = ['v3.21.1', 'v3.22.0'];
-const SKIPPED = /(^|\/)(state|statistics)(\/|$)|\.stamp$|\.lock$/;
-
-const TSCONFIG = '{ "compilerOptions": { "strict": true } }\n';
-const TS_PROJECT = { 'package.json': '{ "name": "demo" }\n', 'tsconfig.json': TSCONFIG, 'src/index.ts': 'export const answer = 42;\n' };
-
-const facts = (over: Partial<ProjectFacts>): ProjectFacts => ({ files: [], csprojs: [], manifests: [], packageJsons: [], ...over });
-const csproj = (sdk: string, body = ''): { rel: string; text: string } => ({ rel: 'src/App/App.csproj', text: `<Project Sdk="${sdk}">\n<PropertyGroup>${body}</PropertyGroup>\n</Project>\n` });
-
-// What init's walk would keep for the baseline and the given stacks, closed over the graph: the expected set of a default install.
-function expected(stacks: string[]): { skills: string[]; agents: string[] }
-{
-    const raw: Picks = {};
-    for (const layer of ['skills', 'agents', 'rules', 'plugins', 'hooks'] as const)
-        raw[layer] = [...new Set([recs.always[layer] ?? [], ...stacks.map((s) => recs.stacks[s]?.[layer] ?? [])].flat())];
-    const closure = computeClosure(graph, raw);
-    return { skills: closure.skills, agents: closure.agents };
-}
-
-interface Sandbox { work: string; repo: string; env: NodeJS.ProcessEnv }
-
-function sandbox(files: Record<string, string>): Sandbox
-{
-    const work = fs.mkdtempSync(path.join(os.tmpdir(), 'default-selection-'));
-    const repo = path.join(work, 'repo');
-    fs.mkdirSync(repo);
-    execFileSync('git', ['init', '-q', repo]);
-    for (const [rel, text] of Object.entries(files))
-    {
-        fs.mkdirSync(path.dirname(path.join(repo, rel)), { recursive: true });
-        fs.writeFileSync(path.join(repo, rel), text);
-    }
-    const bin = path.join(work, 'bin');
-    fs.mkdirSync(bin);
-    layStubs(bin, false);
-    fs.writeFileSync(path.join(work, 'plugins.json'), '[]');
-    const env = { ...scrubStackEnv({ ...process.env }), HOME: work, CLAUDE_CONFIG_DIR: path.join(work, 'acct'), PATH: bin + path.delimiter + process.env.PATH,
-        CLAUDE_STUB_LOG: path.join(work, 'claude-calls.log'), CLAUDE_STUB_PLUGINS: path.join(work, 'plugins.json'), ALFRED_CODE_MEMORY_WARM: '0' };
-    return { work, repo, env };
-}
-
-const run = (box: Sandbox, args: string[], { seed = SEED, source = ROOT } = {}): string =>
-    execFileSync(process.execPath, [seed, ...args, '--source', source], { cwd: box.repo, env: box.env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
-
-const skillsOf = (repo: string): string[] =>
-{
-    const dir = path.join(repo, '.claude', 'skills');
-    return fs.existsSync(dir) ? fs.readdirSync(dir).filter((name) => fs.existsSync(path.join(dir, name, 'SKILL.md'))).sort() : [];
-};
-const agentsOf = (repo: string): string[] =>
-{
-    const dir = path.join(repo, '.claude', 'agents');
-    return fs.existsSync(dir) ? fs.readdirSync(dir).sort() : [];
-};
-
-function snapshot(repo: string): Map<string, string>
-{
-    const files = new Map<string, string>();
-    const walk = (dir: string): void =>
-    {
-        for (const entry of fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : [])
-        {
-            const at = path.join(dir, entry.name);
-            const rel = path.relative(repo, at).split(path.sep).join('/');
-            if (SKIPPED.test(rel)) continue;
-            if (entry.isSymbolicLink()) files.set(rel, `link ${fs.readlinkSync(at)}`);
-            else if (entry.isDirectory()) walk(at);
-            else files.set(rel, crypto.createHash('sha256').update(fs.readFileSync(at)).digest('hex'));
-        }
-    };
-    for (const top of ['.claude', '.alfred']) walk(path.join(repo, top));
-    return files;
-}
-
-const cleanup = (box: Sandbox): void => fs.rmSync(box.work, { recursive: true, force: true });
-
-test('detectStacks reads each marker of the list', () =>
-{
-    assert.deepEqual(detectStacks(facts({ csprojs: [csproj('Microsoft.NET.Sdk.Web')], files: ['src/App/App.csproj'] })), ['aspnet']);
-    assert.deepEqual(detectStacks(facts({ csprojs: [csproj('Microsoft.NET.Sdk', '<OutputType>WinExe</OutputType><UseWPF>true</UseWPF>')] })), ['wpf']);
-    assert.deepEqual(detectStacks(facts({ csprojs: [csproj('Microsoft.NET.Sdk', '<OutputType>Exe</OutputType>')] })), ['console']);
-    assert.deepEqual(detectStacks(facts({ csprojs: [csproj('Microsoft.NET.Sdk')] })), [], 'a class library is never its own stack');
-    assert.deepEqual(detectStacks(facts({ files: ['angular.json', 'tsconfig.json', 'package.json'] })), ['web-angular'], 'a framework stack claims the TypeScript surface');
-    assert.deepEqual(detectStacks(facts({ files: ['angular.json', 'ionic.config.json'] })), ['ionic-angular']);
-    assert.deepEqual(detectStacks(facts({ files: ['Dockerfile', 'package.json', 'src/a.js'] })), ['devops', 'javascript']);
-    assert.deepEqual(detectStacks(facts({ files: ['tsconfig.json', 'package.json', 'src/a.js'] })), ['typescript'], 'typescript covers JavaScript');
-    assert.deepEqual(detectStacks(facts({ files: ['manifest.json'], manifests: [{ rel: 'manifest.json', text: '{ "manifest_version": 3 }' }] })), ['browser-extension']);
-    assert.deepEqual(detectStacks(facts({ files: ['manifest.json'], manifests: [{ rel: 'manifest.json', text: '{ "name": "x" }' }] })), []);
-    assert.deepEqual(detectStacks(facts({ csprojs: [csproj('Microsoft.NET.Sdk')], files: ['src/Data/Migrations/AppModelSnapshot.cs'] })), ['data']);
-    assert.deepEqual(detectStacks(facts({ files: ['db/migrations/001.sql'] })), [], 'SQL files alone are no data stack');
-    assert.deepEqual(detectStacks(facts({})), []);
-});
+import { skipWithout, releaseExport, updateInstalled, POSIX_ONLY } from './seed-sandbox.mts';
+import path from 'node:path';
+import { OLD_TAGS, TS_PROJECT, agentsOf, cleanup, expected, graph, manifest, recs, run, sandbox, skillsOf, snapshot } from './default-selection-sandbox.mts';
 
 test('claude-hud follows the alfred-mods condition of recs-conditions', () =>
 {
-    const off = defaultSelection(recs, graph, [], ['alfred-mods@envoydev']);
-    const on = defaultSelection(recs, graph, [], []);
-    assert.ok(!off.text.includes('plugin claude-hud'));
+    const off = defaultPicks(recs, [], ['alfred-mods@envoydev'], null);
+    const on = defaultPicks(recs, [], [], null);
+    assert.ok(!selectionText(off.picks).includes('plugin claude-hud'));
     assert.deepEqual(off.leftOut, ['claude-hud']);
-    assert.ok(on.text.includes('plugin claude-hud'));
+    assert.ok(selectionText(on.picks).includes('plugin claude-hud'));
+});
+
+test('the evidence rows scan-evidence found join the picks, once, beside what the baseline and the stacks hold', () =>
+{
+    const found = { skills: { npm: 'package-lock.json present', 'ts-js-testing': 'x' }, plugins: { 'typescript-lsp': 'y' } };
+    const picked = defaultPicks(recs, ['typescript'], [], found);
+    assert.deepEqual(picked.evidence, ['npm'], 'a name a stack already seeds is no evidence add');
+    assert.equal(picked.picks.skills?.filter((name) => name === 'npm').length, 1);
+    assert.deepEqual(defaultPicks(recs, [], [], null).evidence, []);
 });
 
 test('a stack key the data lacks adds nothing and is not named', () =>
 {
-    assert.deepEqual(defaultSelection(recs, graph, ['no-such-stack'], []).stacks, []);
+    assert.deepEqual(defaultPicks(recs, ['no-such-stack'], [], null).stacks, []);
 });
 
 test('--all is a flag of its own and goes with neither --selection nor --installed-only', () =>

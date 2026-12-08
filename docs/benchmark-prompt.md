@@ -59,8 +59,8 @@ the source repo:
 3. Install the stack into each: run `node <STACK>/scripts/install/alfred-code.js install --source <STACK>`
    from inside the project (skills/agents via the plugin closure, MCPs into `.mcp.json` on the copy
    route, hooks/rules fetched, plugins installed). With no `--selection` it installs the baseline plus the
-   stacks the project's files show (`aspnet` for one project, `web-angular` for the other); add `--all` to
-   install the whole library.
+   stacks the project's files show (`aspnet` and `data` for the EF Core one, `web-angular` for the other), plus the
+   evidence rows `scan-evidence` finds; add `--all` to install the whole library.
    Enable the `playwright` MCP for `angular-project` and comment it out for `aspnet-api-project`;
    comment out the `memory` MCP in **both** - it is not needed here (the static cross-project map lives
    in `docs/RELATED-PROJECTS.md`, step 4, and serena's per-repo local memory carries the per-feature

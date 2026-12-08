@@ -33,7 +33,7 @@ cat "$TMP/repo/setup-plugin/references/stack-detection.md" ; node "$TMP/repo/scr
 ```
 
 `parent-read` not 0 -> no check for any child: paste its `!! inherited:` line when it printed one, and the close names
-`/alfred-code:validate` in each child. Otherwise apply `stack-detection.md` to each child folder - the catalog keys of
+`/alfred-code:validate` in each child. Otherwise take each child's stacks from the `stacks:` line its scan printed (`stack-detection.md` says what each means) - the catalog keys of
 `meta/recommendations.json` (`web-angular`, never `angular`); this is no veto ask. Then, per child:
 
 ```bash

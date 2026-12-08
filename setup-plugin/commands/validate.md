@@ -166,7 +166,11 @@ node "$TMP/repo/scripts/workspace.js" include --root . > "$TMP/include.txt" 2>&1
 
 Nothing printed: no child is joined - go on. Otherwise follow `workspace-include.md`, printed with it: the one ask on `unasked:` lines, the detection over `.` and the included folders, and the scan below with its `--children` value.
 
-The install phase's step-3 artifact scan: read `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/stack-detection.md` (the one marker list, init's too) in one Bash `cat` and apply every bullet, its suppressions included.
+The install phase's step-3 artifact scan, run first and once: its `stacks:` line is the detected set (never a hand reading of the files), and `stack-detection.md` - what each signal means, init's too - is read with it in the same call. The scan also writes the evidence and judgment rows the audits below read. `--children` takes the value `workspace-include.md` gives: every `included:` and `unasked:` rel, or `none`. A set-aside child is never scanned.
+
+```
+cat "$TMP/repo/setup-plugin/references/stack-detection.md" ; node "$TMP/repo/scripts/scan-evidence.js" --root . --catalog "$TMP/repo/meta/evidence.json" --judgment "$TMP/repo/meta/judgment.json" --children "<csv|none>" --out "$TMP/found.json"
+```
 
 Report the detected set AND, for every stack you will treat as ABSENT, the exact signal you looked
 for and did not find (`wpf -> *.csproj <UseWPF>: none`). **This is the veto point** - a
@@ -195,15 +199,13 @@ Then walk. Stack names are the catalog keys of
 stderr (`unknown-stack`) instead of silently flagging nothing.
 
 Compute the audits ONCE here, right after detection, against the current inventory, quietly - the
-two stack-level passes, the evidence scan (with the judgment catalog), the evidence gaps, and the
-judgment lines. This is the only place any of it runs: whatever layer or question comes up later -
+two stack-level passes, the evidence gaps, and the judgment lines (the evidence scan, with the
+judgment catalog, ran above). This is the only place any of it runs: whatever layer or question comes up later -
 plugins included - is answered from the four files this prints, never by hand-reading
 `recommendations.json` / `stack-graph.json` / `evidence.json` again (measured: a plugin question
 answered with 8 ad hoc catalog reads before this block's own pass had even run):
 
 ```
-node "$TMP/repo/scripts/scan-evidence.js" --root . --catalog "$TMP/repo/meta/evidence.json" \
-  --judgment "$TMP/repo/meta/judgment.json" --children "<csv|none>" --out "$TMP/found.json"
 node "$TMP/repo/scripts/stack-select.js" --redundant --installed "$TMP/installed.json" \
   --found "$TMP/found.json" \
   --recs "$TMP/repo/meta/recommendations.json" --graph "$TMP/repo/meta/stack-graph.json" \
@@ -218,8 +220,6 @@ node "$TMP/repo/scripts/stack-select.js" --evidence-gaps --found "$TMP/found.jso
 node "$TMP/repo/scripts/stack-select.js" --judgment "$TMP/repo/meta/judgment.json" \
   --installed "$TMP/installed.json" > "$TMP/judgment.out"
 ```
-
-`--children` takes the value `workspace-include.md` gives: every `included:` and `unasked:` rel, or `none`. A set-aside child is never scanned.
 
 `redundant:` lines = installed, whole owning stack absent, no evidence signal (remove candidates). `missing:` lines =
 detected-stack + baseline closure not installed (add candidates), each with `needed by <stack|baseline>`.
