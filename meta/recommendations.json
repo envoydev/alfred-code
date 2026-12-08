@@ -77,6 +77,11 @@
    "habits-explain-topic"
   ]
  },
+ "unless_enabled": {
+  "claude-hud": [
+   "alfred-mods"
+  ]
+ },
  "general": {
   "skills": [
    "dotnet-hosted-services",
