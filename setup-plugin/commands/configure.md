@@ -329,7 +329,7 @@ step is the one place they change deliberately. The state tells what a row gets:
 - `probed <value> - <reason>` - the missing `ALFRED_CODE_DOCS_VERSIONING` row. Its value is DETECTED, not constant, so offering the catalog's `git` would write it over a project whose docs are kept out of git - the switch the rule exists to prevent. Offer the probed value (`git` or `local`, with its reason) as the recommended answer, never the catalog default. `env` ran the read-only probe `node .claude/hooks/docs.js status` itself. On any `invalid probe ...` state - `invalid probe failed - <why>` or `invalid probe timed out` - read that probe's `mode:` line yourself, and where it gives none, say why and offer nothing for that row, never the catalog default.
 - `no-seed` - never MISSING and never offered: it is set only in the launch environment or by hand (`ALFRED_CODE_WORKSPACE`).
 - `workspace <rel>` - the workspace answers the row, so it is not MISSING: show no MISSING row for it.
-- `renamed-from <old>` - the old spelling is still on disk; accepting it moves the value, never resets it. `renamed-from <old>; mode <command>` is a mode row first.
+- `renamed-from <old>` - the old spelling is still on disk; accepting it moves the value, never resets it. `renamed-from <old>; mode <command>` is a rename first: report the move and name the mode command for the renamed key - `variables.js set` refuses a mode key, so the installer makes the move on its next run.
 - `group-off` - the row, and each row that rides with it, already sits at its off value.
 - `mode <command>` - see the MODE keys below.
 - `secret` - a presence line, never a value.

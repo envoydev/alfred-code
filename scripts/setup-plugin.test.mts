@@ -1063,6 +1063,16 @@ test('validate: both --kept-for-child cases leave the drop set through the plan 
     assert.match(configure, /--kept-for-child '<line>'`, the row's drop line from the walk table, such as `'skill npm'`/, 'configure names the same source');
 });
 
+test('a renamed mode key is acted on as a rename first, then named with its mode command', () =>
+{
+    const validate = flat(cmdBody('validate'));
+    assert.match(validate, /`renamed-from <old>; mode <command>` is an OLD NAME row first: offer the move, then name the mode command for the renamed key/, 'validate keeps its OLD NAME offer');
+    assert.ok(!validate.includes('is a mode row first'), 'validate: no mode-first wording');
+    const configure = flat(cmdBody('configure'));
+    assert.match(configure, /`renamed-from <old>; mode <command>` is a rename first: report the move and name the mode command for the renamed key - `variables\.js set` refuses a mode key, so the installer makes the move/, 'configure reports the move');
+    assert.ok(!configure.includes('is a mode row first'), 'configure: no mode-first wording');
+});
+
 test('configure emits hook none when its Hooks area was walked, and update has no global mode', () =>
 {
     const configure = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'configure.md'), 'utf8');

@@ -354,7 +354,7 @@ The state tells what a row gets:
 - `mode <command>` is a **MODE KEY** - one of the six typed modes, no MISSING or INVALID row. A mode key is
   reported as a mode with its state, never a value to fix, and named with its command (`/alfred-code:mode:auto-run on|off`,
   `/alfred-code:mode:auto-compact on|off`, `/alfred-code:mode:scoring on|off [level] [rounds]`, `/alfred-code:mode:guard-level high|medium|low`, typed alone on its line):
-  `variables.js set` refuses a mode key, and one refused key drops the whole call. `renamed-from <old>; mode <command>` is a mode row first.
+  `variables.js set` refuses a mode key, and one refused key drops the whole call. `renamed-from <old>; mode <command>` is an OLD NAME row first: offer the move, then name the mode command for the renamed key.
 - `secret` is a presence line, never a value. `other` is a key the catalog does not list and no migration names: someone else's - leave it.
 
 Consent exactly like the artifact layers - one AskUserQuestion round, a typed answer picking rows by number - then
