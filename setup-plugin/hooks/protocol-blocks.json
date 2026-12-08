@@ -164,16 +164,15 @@
               "suffix": "raw.json"
             }
           ],
-          "--plan-out": [
-            {
-              "kind": "runDir",
-              "suffix": "plan.out"
-            }
-          ],
           "--repo": [
             {
               "kind": "runDir",
               "suffix": "repo"
+            }
+          ],
+          "--root": [
+            {
+              "kind": "cwdPath"
             }
           ],
           "--scope": [

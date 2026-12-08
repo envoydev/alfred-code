@@ -519,7 +519,7 @@ Keep this install's own model and effort pins? An existing install often carries
 and ask its templates for the lines in one call (its `local=yes` rule may leave the name unasked). A name answer that
 differs from the line's `answer=` (any, on `answer=none`) adds `--instructions-file agents|claude` and a move
 `--instructions-at root|claude` to the installer call below, each a change on its own, so the installer runs.
-Both go to the `plan` call below as they were answered: it compares them with those lines in `$TMP/plan.out` and
+Both go to the `plan` call below as they were answered: it reads those two lines itself, for the project at `--root .`, and
 prints each on the installer call only where it differs.
 
 **Before the call, the placement answer.** The installer runs only after the walk's last ask - 'Where each
@@ -533,7 +533,7 @@ before it owes a second run when the answer moves an item (audit 2026-10-20 C46,
 **First, is there anything to do?** Plan the run, once the placement answer is in, with ONE call:
 
 ```bash
-node "$TMP/repo/scripts/apply-plan.js" plan --repo "$TMP/repo" --installed "$TMP/installed.json" --selection "$TMP/selection.txt" --picked "$TMP/raw.json" --scope <scope> --plan-out "$TMP/plan.out" --delta-out "$TMP/delta.out" [--keep-pins] [--scope-of <item>=<global|project|local>]... [--docs-versioning git|local] [--instructions-file agents|claude] [--instructions-at root|claude] [--memory default|docs|custom [--memory-copy]] [--seats-route plugin|copy] [--kept-for-child '<line>']... [--other-changes <n>]
+node "$TMP/repo/scripts/apply-plan.js" plan --repo "$TMP/repo" --installed "$TMP/installed.json" --selection "$TMP/selection.txt" --picked "$TMP/raw.json" --scope <scope> --root . --delta-out "$TMP/delta.out" [--keep-pins] [--scope-of <item>=<global|project|local>]... [--docs-versioning git|local] [--instructions-file agents|claude] [--instructions-at root|claude] [--memory default|docs|custom [--memory-copy]] [--seats-route plugin|copy] [--kept-for-child '<line>']... [--other-changes <n>]
 ```
 
 It derives each change against step 1's read-back, writes the raw delta to `$TMP/delta.out` (one `add <line>` or

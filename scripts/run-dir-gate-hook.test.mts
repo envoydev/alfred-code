@@ -113,11 +113,11 @@ test('the configure apply-plan calls from a snapshot are allowed: check on raw.j
     const apply = (rest: string) => `node "${own}/repo/scripts/apply-plan.js" ${rest}`;
     const allowed = (command: string) => decisionOf(run(payload(fx, command))).permissionDecision;
     assert.equal(allowed(apply(`check --repo "${own}/repo" --selection "${own}/raw.json" --hooks-answered`)), 'allow', 'check');
-    const plan = `plan --repo "${own}/repo" --installed "${own}/installed.json" --selection "${own}/selection.txt" --picked "${own}/raw.json" --scope project --plan-out "${own}/plan.out" --delta-out "${own}/delta.out"`;
+    const plan = `plan --repo "${own}/repo" --installed "${own}/installed.json" --selection "${own}/selection.txt" --picked "${own}/raw.json" --scope project --root . --delta-out "${own}/delta.out"`;
     assert.equal(allowed(apply(plan)), 'allow', 'plan with no answer flag');
     assert.equal(allowed(apply(`${plan} --keep-pins --scope-of csharp-lsp=global --docs-versioning local --instructions-file agents --instructions-at root --memory docs --memory-copy --seats-route copy --kept-for-child 'skill npm' --other-changes 2`)), 'allow', 'plan with every answer flag');
     assert.equal(allowed(apply(`report --for configure --log "${own}/install.log" --delta "${own}/delta.out"`)), 'allow', 'report');
-    silent(run(payload(fx, apply(`plan --repo "${own}/repo" --installed "${own}/installed.json" --selection "${own}/selection.txt" --picked "${own}/raw.json" --scope project --plan-out "${fx.cwd}/plan.out" --delta-out "${own}/delta.out"`))), 'a plan file outside the run dir prompts');
+    silent(run(payload(fx, apply(`plan --repo "${own}/repo" --installed "${own}/installed.json" --selection "${own}/selection.txt" --picked "${own}/raw.json" --scope project --root /etc --delta-out "${own}/delta.out"`))), 'a root outside the working folder prompts');
     silent(run(payload(fx, apply(`plan ${plan.slice('plan '.length)} --docs-versioning sideways`))), 'a docs-versioning value outside the template prompts');
 });
 

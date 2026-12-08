@@ -606,6 +606,26 @@ function runInventoryMode(file: string): void
     console.log(`total: ${rows.reduce((n, [, items]) => n + items.length, 0)} installed${off ? `, ${off} switched off` : ''}${parked ? `, ${parked} plugin(s) parked` : ''}`);
 }
 
+// Where an install root keeps its files: an account dir holds the stamp and settings.json itself, a project root holds `.claude/`.
+function installPaths(root: string, stampArg?: string): { accountDir: boolean; claudeDir: string; stampFile: string }
+{
+    // Global mode passes the ACCOUNT dir as the root, which holds the stamp and settings.json itself.
+    // An account dir set through CLAUDE_CONFIG_DIR can have any name - it is recognised by holding the
+    // stamp itself and no `.claude/` of its own.
+    const accountDir = /^\.claude(-.+)?$/.test(path.basename(path.resolve(root)))
+        || (!fs.existsSync(path.join(root, '.claude')) && Boolean(stampIn(root).read));
+    const claudeDir = accountDir ? path.resolve(root) : path.join(root, '.claude');
+    return { accountDir, claudeDir, stampFile: stampArg ?? (stampIn(claudeDir).read || stampIn(claudeDir).write) };
+}
+
+/** The `instructions:` and `instructions-file:` lines of `--offers` - none for an account dir. `apply-plan plan` reads the same lines. */
+export function instructionsFacts(root: string, stampArg?: string): string[]
+{
+    const { accountDir, stampFile } = installPaths(root, stampArg);
+    if (accountDir) return [];
+    return [seeds.instructionsLine(path.resolve(root)), seeds.instructionsFileLine(path.resolve(root), stampLib.readInstructionsAnswer(stampFile))];
+}
+
 function main(): void
 {
     const logFile = arg('--log');
@@ -622,13 +642,8 @@ function main(): void
         process.exit(1);
     }
     const root = arg('--root', '.');
-    // Global mode passes the ACCOUNT dir as the root, which holds the stamp and settings.json itself.
-    // An account dir set through CLAUDE_CONFIG_DIR can have any name - it is recognised by holding the
-    // stamp itself and no `.claude/` of its own.
-    const accountDir = /^\.claude(-.+)?$/.test(path.basename(path.resolve(root)))
-        || (!fs.existsSync(path.join(root, '.claude')) && Boolean(stampIn(root).read));
-    const claudeDir = accountDir ? path.resolve(root) : path.join(root, '.claude');
-    const stampFile = arg('--stamp', stampIn(claudeDir).read || stampIn(claudeDir).write);
+    const { accountDir, claudeDir, stampFile: stampDefault } = installPaths(root);
+    const stampFile = arg('--stamp', stampDefault);
     // M4 (R54): the file this run WRITES is the before-state and what the migrations act on -
     // settings.local.json when the stamp says local (settings.mts settingsTarget). The new-item
     // classification reads the off-state the way Claude Code lays the two files: env key by key with
@@ -652,11 +667,7 @@ function main(): void
     // init and configure read the instruction-file facts alone - no compare, no network.
     if (offerOnly)
     {
-        if (!accountDir)
-        {
-            console.log(seeds.instructionsLine(path.resolve(root)));
-            console.log(seeds.instructionsFileLine(path.resolve(root), stampLib.readInstructionsAnswer(stampFile)));
-        }
+        for (const line of instructionsFacts(root, stampFile)) console.log(line);
         return;
     }
 

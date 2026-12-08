@@ -3,7 +3,7 @@
 //
 //   node scripts/apply-plan.js check --repo <snapshot> --selection <raw.json|final.json> [--hooks-answered] [--graph <file>]
 //   node scripts/apply-plan.js plan  --repo <snapshot> --installed <installed.json> --selection <selection.txt> --picked <final.json>
-//        --scope <scope> --delta-out <file> [--plan-out <file>] [answer flags]
+//        --scope <scope> --delta-out <file> [--root <project>] [answer flags]
 //   node scripts/apply-plan.js report --for configure|validate --log <install.log> --delta <delta.out>
 //
 // `check` closes the selection as `stack-select --emit --check` does, writes `selection.txt` beside its input (nothing else) and prints the
@@ -18,6 +18,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { delta } from './derive-state-command.mts';
+import { instructionsFacts } from './update-preflight-command.mts';
 import { categoryOf, closeSelection, detectBasics, emitSelectionFile, prereqLines, unknownLine, type Detected, type Graph } from './stack-select-command.mts';
 
 const require = createRequire(import.meta.url);
@@ -31,7 +32,7 @@ export interface Answers
 }
 export interface CheckOptions { repo: string; selection: string; hooksAnswered: boolean; graph?: string; detected?: Detected }
 export interface ReportOptions { log: string; delta: string; for: 'configure' | 'validate' }
-export interface PlanOptions { repo: string; installed: string; selectionTxt: string; picked: string; scope: string; planOut?: string; deltaOut: string; answers: Answers }
+export interface PlanOptions { repo: string; installed: string; selectionTxt: string; picked: string; scope: string; root?: string; deltaOut: string; answers: Answers }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const readJson = (what: string, file: string): unknown =>
@@ -61,12 +62,12 @@ export function check(opts: CheckOptions): { report: string; blockers: string[];
     return { report: [...unknown.map(unknownLine), ...required, ...prereqs.lines, ...blockers.map((need) => `blocker: ${need}`)].join('\n'), blockers, selectionTxt };
 }
 
-// The instructions answer against step 1's `instructions-file:` / `instructions:` lines: no line to read, `answer=none` or a `split` place
-// make any answer a change; else only a different one is.
-function instructionsDiffer(planOut: string | undefined, answers: Answers): { name: boolean; place: boolean }
+// The instructions answer against the `instructions-file:` / `instructions:` lines of `update-preflight --offers` for `--root`, from the same
+// function: no line to read, `answer=none` or a `split` place make any answer a change; else only a different one is.
+function instructionsDiffer(root: string | undefined, answers: Answers): { name: boolean; place: boolean }
 {
     let text = '';
-    try { text = planOut ? fs.readFileSync(planOut, 'utf8') : ''; } catch { text = ''; }
+    try { text = root ? instructionsFacts(root).join('\n') : ''; } catch { text = ''; }
     const nameNow = /^instructions-file: .*\banswer=(agents|claude|none)\b/m.exec(text)?.[1];
     const placeNow = /^instructions: (none|claude|root|split)\b/m.exec(text)?.[1];
     const differs = (answer: string | undefined, now: string | undefined): boolean => answer !== undefined && (now === undefined || now === 'none' || now === 'split' || now !== answer);
@@ -86,7 +87,7 @@ export function plan(opts: PlanOptions): { lines: string[] }
 
     const keep = new Set(answers.keptForChild.map((l) => l.replace(/^drop /, '')));
     const drops = [...got.drop, ...got.keepParked].filter((l) => !keep.has(l));
-    const instructions = instructionsDiffer(opts.planOut, answers);
+    const instructions = instructionsDiffer(opts.root, answers);
     // Only what changes the install makes the run: --keep-pins, --memory-copy alone and --kept-for-child never do.
     const runs = changes.length > 0 || answers.scopeOf.length > 0 || answers.docsVersioning !== undefined || instructions.name || instructions.place
         || answers.memory !== undefined || answers.seatsRoute !== undefined || answers.otherChanges > 0;
@@ -135,7 +136,7 @@ export function report(opts: ReportOptions): string[]
 
 const USAGE = `usage: node scripts/apply-plan.js check --repo <snapshot> --selection <raw.json|final.json> [--hooks-answered] [--graph <file>]
        node scripts/apply-plan.js plan --repo <snapshot> --installed <installed.json> --selection <selection.txt> --picked <final.json> --scope <scope> --delta-out <file>
-            [--plan-out <file>] [--keep-pins] [--scope-of <item>=<scope>]... [--docs-versioning <v>] [--instructions-file <v>] [--instructions-at <v>]
+            [--root <project>] [--keep-pins] [--scope-of <item>=<scope>]... [--docs-versioning <v>] [--instructions-file <v>] [--instructions-at <v>]
             [--memory <v> [--memory-copy]] [--seats-route <v>] [--kept-for-child '<line>']... [--other-changes <n>]
        node scripts/apply-plan.js report --for configure|validate --log <install.log> --delta <delta.out>`;
 
@@ -143,7 +144,7 @@ export type Parsed = ({ mode: 'check' } & CheckOptions) | ({ mode: 'plan' } & Pl
 
 const CHECK_FLAGS = { value: ['--repo', '--selection', '--graph'], bool: ['--hooks-answered'] };
 const REPORT_FLAGS = { value: ['--for', '--log', '--delta'], bool: [] as string[] };
-const PLAN_FLAGS = { value: ['--repo', '--installed', '--selection', '--picked', '--scope', '--delta-out', '--plan-out', '--scope-of', '--docs-versioning', '--instructions-file', '--instructions-at',
+const PLAN_FLAGS = { value: ['--repo', '--installed', '--selection', '--picked', '--scope', '--delta-out', '--root', '--scope-of', '--docs-versioning', '--instructions-file', '--instructions-at',
     '--memory', '--seats-route', '--kept-for-child', '--other-changes'], bool: ['--keep-pins', '--memory-copy'] };
 
 /** The flags of one call as a `Parsed`, or the usage text when the call is malformed. */
@@ -185,7 +186,7 @@ export function parseArgs(argv: string[]): Parsed | string
         ...opt('instructionsAt', '--instructions-at'), ...opt('memory', '--memory'), memoryCopy: bools.has('--memory-copy'), ...opt('seatsRoute', '--seats-route'),
         keptForChild: many('--kept-for-child'), otherChanges: others === undefined ? 0 : Number(others) };
     return { mode: 'plan', repo: one('--repo') as string, installed: one('--installed') as string, selectionTxt: one('--selection') as string, picked: one('--picked') as string,
-        scope: one('--scope') as string, deltaOut: one('--delta-out') as string, ...opt('planOut', '--plan-out'), answers };
+        scope: one('--scope') as string, deltaOut: one('--delta-out') as string, ...opt('root', '--root'), answers };
 }
 
 export function main(argv: string[]): number

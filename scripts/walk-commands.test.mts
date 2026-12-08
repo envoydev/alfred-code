@@ -232,7 +232,7 @@ test('configure runs apply-plan check, plan with its flags and report, and none 
         }
     }
     const [plan] = calls('plan');
-    for (const flag of ['--repo', '--installed', '--selection', '--picked', '--scope', '--plan-out', '--delta-out', '--keep-pins', '--scope-of', '--docs-versioning', '--instructions-file', '--instructions-at', '--memory', '--memory-copy', '--seats-route', '--kept-for-child', '--other-changes'])
+    for (const flag of ['--repo', '--installed', '--selection', '--picked', '--scope', '--root', '--delta-out', '--keep-pins', '--scope-of', '--docs-versioning', '--instructions-file', '--instructions-at', '--memory', '--memory-copy', '--seats-route', '--kept-for-child', '--other-changes'])
         assert.ok(plan?.text.includes(flag), `plan carries ${flag}`);
 });
 

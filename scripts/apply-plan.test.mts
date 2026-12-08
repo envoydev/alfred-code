@@ -11,6 +11,8 @@ import test from 'node:test';
 import { check, parseArgs, plan, quoteForBash, report, type Answers } from './apply-plan-command.mts';
 import { buildFixture, FIXTURES_DIR, fixtureEnv } from './command-scripts-fixture.mts';
 import { POSIX_ONLY } from './seed-sandbox.mts';
+import { stampFile } from './install/brand.mts';
+import { renderStamp } from './install/stamp-command.mts';
 
 const REPO = path.join(import.meta.dirname, '..');
 const SCRIPT = path.join(import.meta.dirname, 'apply-plan.js');
@@ -51,7 +53,7 @@ function setup(have: string[], want: string[], extra: Record<string, unknown> = 
     fs.writeFileSync(path.join(dir, 'final.json'), JSON.stringify({ skills: want }));
     return { dir, opts: { repo: REPO, installed: path.join(dir, 'installed.json'), selectionTxt: path.join(dir, 'selection.txt'), picked: path.join(dir, 'final.json'), scope: 'project', deltaOut: path.join(dir, 'delta.out') } };
 }
-const run = (s: Setup, over: Partial<Answers> = {}, planOut?: string): string[] => plan({ ...s.opts, ...(planOut ? { planOut } : {}), answers: answers(over) }).lines;
+const run = (s: Setup, over: Partial<Answers> = {}, root?: string): string[] => plan({ ...s.opts, ...(root ? { root } : {}), answers: answers(over) }).lines;
 
 // A raw selection the real graph closes with no blocker: the copy-route fixture's.
 const rawFixture = (): { dir: string; selection: string } =>
@@ -160,18 +162,30 @@ test('plan: other changes alone still run the installer', () =>
     assert.deepStrictEqual(run(setup(['a'], ['a']), { otherChanges: 1 }), [RUN_HEAD]);
 });
 
-test('plan: an instructions answer equal to plan.out runs nothing', () =>
+// A project root in the real file shapes: instruction files on disk and the install stamp that holds the answer, as the installer writes them.
+function project(files: string[], answer?: 'agents' | 'claude'): string
+{
+    const root = sandbox();
+    for (const rel of files) { fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true }); fs.writeFileSync(path.join(root, rel), 'x\n'); }
+    fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
+    const base = { repoUrl: 'u', ref: 'r', sha: 's', version: '1', installed: 'i', action: 'install', scope: 'project', hooks: [], alwaysRules: [], alwaysMcps: [] };
+    fs.writeFileSync(stampFile(path.join(root, '.claude')).write, renderStamp(answer ? { ...base, instructionsFile: answer } : base));
+    return root;
+}
+
+test('plan: an instructions answer equal to the project runs nothing', () =>
 {
     const s = setup(['a'], ['a']);
-    const planOut = path.join(s.dir, 'plan.out');
-    fs.writeFileSync(planOut, 'instructions-file: agents files=agents answer=agents local=no update=no\ninstructions: root AGENTS.md\n');
-    assert.deepStrictEqual(run(s, { instructionsFile: 'agents', instructionsAt: 'root' }, planOut), ['nothing to apply']);
+    const root = project(['AGENTS.md'], 'agents');
+    assert.deepStrictEqual(run(s, { instructionsFile: 'agents', instructionsAt: 'root' }, root), ['nothing to apply']);
     // A differing answer counts, and only the differing flag is passed.
-    assert.deepStrictEqual(run(s, { instructionsFile: 'claude', instructionsAt: 'root' }, planOut), [`${RUN_HEAD} --instructions-file claude`]);
-    assert.deepStrictEqual(run(s, { instructionsAt: 'claude' }, planOut), [`${RUN_HEAD} --instructions-at claude`]);
+    assert.deepStrictEqual(run(s, { instructionsFile: 'claude', instructionsAt: 'root' }, root), [`${RUN_HEAD} --instructions-file claude`]);
+    assert.deepStrictEqual(run(s, { instructionsAt: 'claude' }, root), [`${RUN_HEAD} --instructions-at claude`]);
     // `answer=none` differs from any name; a `split` place differs from any place.
-    fs.writeFileSync(planOut, 'instructions-file: agents files=both answer=none local=no update=no\ninstructions: split AGENTS.md CLAUDE.md\n');
-    assert.deepStrictEqual(run(s, { instructionsFile: 'agents', instructionsAt: 'root' }, planOut), [`${RUN_HEAD} --instructions-file agents --instructions-at root`]);
+    assert.deepStrictEqual(run(s, { instructionsFile: 'agents' }, project(['AGENTS.md'])), [`${RUN_HEAD} --instructions-file agents`]);
+    assert.deepStrictEqual(run(s, { instructionsFile: 'agents', instructionsAt: 'root' }, project(['AGENTS.md', '.claude/CLAUDE.md'], 'agents')), [`${RUN_HEAD} --instructions-at root`]);
+    // No root, or a root with no instruction file: no fact to read, so any answer is a change.
+    assert.deepStrictEqual(run(s, { instructionsAt: 'root' }), [`${RUN_HEAD} --instructions-at root`]);
 });
 
 test('plan: nothing to apply', () =>
@@ -241,11 +255,11 @@ test('plan: a scope-of item with a shell character is quoted, a plain one is not
 test('parseArgs: the flags of check and plan, and a usage error for anything else', () =>
 {
     const got = parseArgs(['plan', '--repo', 'r', '--installed', 'i', '--selection', 's', '--picked', 'p', '--scope', 'project', '--delta-out', 'd', '--keep-pins', '--scope-of', 'a=global', '--scope-of', 'b=local',
-        '--kept-for-child', 'drop skill q', '--other-changes', '2', '--memory', 'docs', '--memory-copy', '--plan-out', 'po']);
+        '--kept-for-child', 'drop skill q', '--other-changes', '2', '--memory', 'docs', '--memory-copy', '--root', 'ro']);
     assert.ok(typeof got !== 'string' && got.mode === 'plan');
     if (typeof got === 'string' || got.mode !== 'plan') return;
     assert.deepStrictEqual(got.answers, answers({ keepPins: true, scopeOf: ['a=global', 'b=local'], keptForChild: ['drop skill q'], otherChanges: 2, memory: 'docs', memoryCopy: true }));
-    assert.strictEqual(got.planOut, 'po');
+    assert.strictEqual(got.root, 'ro');
     for (const bad of [[], ['nope'], ['check'], ['check', '--repo', 'r', '--selection'], ['check', '--repo', 'r', '--selection', 's', '--bogus'], ['plan', '--repo', 'r'],
         ['plan', '--repo', 'r', '--installed', 'i', '--selection', 's', '--picked', 'p', '--scope', 'project', '--delta-out', 'd', '--other-changes', 'x']])
         assert.strictEqual(typeof parseArgs(bad), 'string', JSON.stringify(bad));
