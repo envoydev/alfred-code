@@ -60,13 +60,12 @@ const text = (value: unknown): string => (value === null || value === undefined 
 
 const readJson = (file: string): Record<string, unknown> => JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
 
-// The first clause of a catalog `what`: its first sentence on one line, cut at 140 characters.
+// The first sentence of a catalog `what`, whole, on one line. An abbreviation (`e.g.`, `i.e.`) ends no sentence.
 function clause(what: string | undefined): string
 {
     const flat = (what ?? '').replace(/\s+/g, ' ').trim();
-    const end = flat.search(/\.(?=\s|$)/);
-    const sentence = end === -1 ? flat : flat.slice(0, end);
-    return sentence.length > 140 ? `${sentence.slice(0, sentence.lastIndexOf(' ', 140))}...` : sentence;
+    const end = flat.search(/(?<!\be\.g|\bi\.e)\.(?=\s|$)/);
+    return end === -1 ? flat : flat.slice(0, end);
 }
 
 const list = (items: string[]): string => (items.length > 1 ? `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}` : (items[0] ?? ''));
@@ -103,14 +102,14 @@ export function invalidReason(validate: Validate | undefined, value: string): st
 }
 
 // The probe the bodies run: `.claude/hooks/docs.js status`, its `mode:` line read as the versioning it would pick.
-function probeVersioning(root: string, run: Runner): { state: EnvState; detail: string } | null
+function probeVersioning(root: string, run: Runner): { state: EnvState; detail: string }
 {
     const got = run([path.join(root, '.claude', 'hooks', 'docs.js'), 'status'], { timeoutMs: PROBE_MS, cwd: root });
     if (got.status === null) return { state: 'invalid', detail: 'probe timed out' };
-    if (got.status !== 0) return null;
+    if (got.status !== 0) return { state: 'invalid', detail: `probe failed - ${got.stderr.trim().split(/\r?\n/)[0] || `exit ${got.status}`}` };
     const line = /^mode:\s*(\S+)\s*\((.*)\)\s*$/m.exec(got.stdout);
     const value = line?.[1] === 'git' ? 'git' : line?.[1] === 'overlay' ? 'local' : '';
-    return value ? { state: 'probed', detail: `${value} - ${line?.[2] ?? ''}` } : null;
+    return value ? { state: 'probed', detail: `${value} - ${line?.[2] ?? ''}` } : { state: 'invalid', detail: 'probe failed - no readable mode line' };
 }
 
 // A secret key's presence through the secret guard's `--presence`: `set (N chars)`, `empty` or `absent`, never the value.
@@ -164,6 +163,14 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
         return at ? { value: presenceOf(at.file, key, run), source: at.label } : { value: 'absent', source: 'default' };
     };
     const byKey = new Map(rows.map((r) => [r.key, r]));
+    // A `group_off` group is at its off value only when its owner and every non-mode row riding with it all sit there.
+    const groupAtOff = (row: CatalogRow): boolean =>
+    {
+        const owner = row.group_off !== undefined ? row : row.asked_with ? byKey.get(row.asked_with) : undefined;
+        if (owner?.group_off === undefined) return false;
+        const members = [owner, ...rows.filter((r) => r.asked_with === owner.key && !MODE_COMMANDS[r.key])];
+        return members.every((m) => valueOf(m).value === owner.group_off);
+    };
 
     const out: EnvRow[] = rows.map((row) =>
     {
@@ -173,15 +180,18 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
         const make = (state: EnvState, detail = ''): EnvRow => ({ ...base, state, detail, ...got });
         const mode = MODE_COMMANDS[row.key] && layout.MODE_KEYS.includes(row.key) ? `/alfred-code:mode:${MODE_COMMANDS[row.key]}` : '';
         const old = row.renamed_from && layers.some((layer) => holds(layer, row.renamed_from as string)) ? row.renamed_from : '';
-        if (old) return make('renamed-from', mode ? `${old}; mode ${mode}` : old);
+        if (old)
+        {
+            // The old spelling may be credential-shaped: then the value shown is its presence, never what it holds.
+            const held = secretKey.test(old) ? secretRow(old) : got;
+            return { ...make('renamed-from', mode ? `${old}; mode ${mode}` : old), ...held };
+        }
         if (mode) return make('mode', mode);
         if (got.source !== 'default')
         {
             const why = invalidReason(row.validate, got.value);
             if (why) return make('invalid', why);
-            const owner = row.asked_with ? byKey.get(row.asked_with) : undefined;
-            const off = row.group_off ?? (owner?.group_off !== undefined ? owner.group_off : undefined);
-            if (off !== undefined && got.value === off) return make('group-off');
+            if (groupAtOff(row)) return make('group-off');
             if (got.source.startsWith('from ')) return make('workspace', got.source.slice('from '.length));
             return make('ok');
         }
@@ -189,7 +199,7 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
         if (row.key === VERSIONING_KEY)
         {
             const probed = probeVersioning(root, run);
-            if (probed) return make(probed.state, probed.detail);
+            return make(probed.state, probed.detail);
         }
         return make('introduced');
     });
@@ -200,17 +210,18 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
     for (const key of extra)
     {
         const layer = layers.find((l) => holds(l, key)) as Layer;
-        const value = text(layer.values[key]);
-        const row = { key, value, source: layer.label, ridesWith: '-', what: '-' };
+        const raw = text(layer.values[key]);
+        // A credential-shaped key shows its presence in every state, never its value.
+        const row = { key, ...(secretKey.test(key) ? secretRow(key) : { value: raw, source: layer.label }), ridesWith: '-', what: '-' };
         const drop = migrations.find((m) => m.remove_settings_env?.key === key || m.fold_settings_env?.key === key);
         if (LEFTOVER_KEYS.includes(key)) out.push({ ...row, state: 'leftover', detail: '/alfred-code:update' });
         else if (drop)
         {
             const fold = drop.fold_settings_env;
-            const folded = fold?.key === key && String(fold.when_value) === value ? `; fold ${fold.into}=${fold.entry}` : '';
+            const folded = fold?.key === key && String(fold.when_value) === raw ? `; fold ${fold.into}=${fold.entry}` : '';
             out.push({ ...row, state: 'retired', detail: `${drop.why ?? 'retired'}${folded}` });
         }
-        else if (secretKey.test(key)) out.push({ ...row, state: 'secret', detail: '', ...secretRow(key) });
+        else if (secretKey.test(key)) out.push({ ...row, state: 'secret', detail: '' });
         else out.push({ ...row, state: 'other', detail: '' });
     }
     return { rows: out, notes };

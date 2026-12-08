@@ -28,6 +28,7 @@ const CATALOG = {
 };
 const MIGRATIONS = {
     migrations: [
+        { id: 'sentry', why: 'the sentry server is gone', remove_settings_env: { key: 'ALFRED_CODE_SENTRY_AUTH' } },
         { id: 'monitor', why: 'the monitor hook is gone', remove_settings_env: { key: 'ALFRED_CODE_MONITOR' } },
         { id: 'push-gate', why: 'folded into the off-list', fold_settings_env: { key: 'ALFRED_CODE_PUSH_GATE', when_value: '0', into: 'ALFRED_CODE_HOOKS_OFF', entry: 'guard-ungated-commit:push' } },
     ],
@@ -93,11 +94,15 @@ test('env: a missing docs versioning reads probed <value> with the mode line\'s 
     assert.strictEqual(git.detail, 'git - docs are not kept out of git - x');
 });
 
-test('env: a probe that fails or says nothing readable leaves the row introduced', () =>
+test('env: a probe that fails or says nothing readable is invalid probe failed, never introduced', () =>
 {
     const p = project(FULL.filter((l) => !l.includes('DOCS_VERSIONING')));
-    assert.strictEqual(rowOf(read(p, noRun), 'ALFRED_CODE_DOCS_VERSIONING').state, 'introduced');
-    assert.strictEqual(rowOf(read(p, () => ({ status: 0, stdout: 'orientation: none\n', stderr: '' })), 'ALFRED_CODE_DOCS_VERSIONING').state, 'introduced');
+    const exit = rowOf(read(p, noRun), 'ALFRED_CODE_DOCS_VERSIONING');
+    assert.deepStrictEqual([exit.state, exit.detail], ['invalid', 'probe failed - no child expected']);
+    const silent = rowOf(read(p, () => ({ status: 3, stdout: '', stderr: '' })), 'ALFRED_CODE_DOCS_VERSIONING');
+    assert.deepStrictEqual([silent.state, silent.detail], ['invalid', 'probe failed - exit 3']);
+    const unreadable = rowOf(read(p, () => ({ status: 0, stdout: 'orientation: none\n', stderr: '' })), 'ALFRED_CODE_DOCS_VERSIONING');
+    assert.deepStrictEqual([unreadable.state, unreadable.detail], ['invalid', 'probe failed - no readable mode line']);
 });
 
 test('env: a probe past its bound reads invalid probe timed out', () =>
@@ -205,6 +210,26 @@ test('env: a group at its off value is group-off on the row and on its rider, th
     assert.strictEqual(rowOf(read(project(FULL)), 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K').state, 'ok');
 });
 
+test('env: a rider at its off value with the owner on is ok, not group-off', () =>
+{
+    const got = read(project(FULL.map((l) => l.replace('WINDOW_FOR_300K=280000', 'WINDOW_FOR_300K=0'))));
+    assert.deepStrictEqual([rowOf(got, 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M').state, rowOf(got, 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K').state], ['ok', 'ok']);
+});
+
+test('env: an owner at its off value with a rider still on is ok, not group-off', () =>
+{
+    const got = read(project(FULL.map((l) => l.replace('WINDOW_FOR_1M=400000', 'WINDOW_FOR_1M=0'))));
+    assert.deepStrictEqual([rowOf(got, 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M').state, rowOf(got, 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K').state], ['ok', 'ok']);
+});
+
+test('env: the what column is the first sentence whole, past 140 characters and past an e.g.', () =>
+{
+    const long = `the per-message context at which a session is offered a fresh one, for example ${'x'.repeat(150)}, e.g. a number`;
+    const p = project(FULL);
+    fs.writeFileSync(p.catalog, JSON.stringify({ ...CATALOG, env: [{ key: 'ALFRED_CODE_HISTORY', default: '3', what: `${long}. A second sentence.`, validate: { type: 'int', min: 0 } }] }));
+    assert.strictEqual(rowOf(read(p), 'ALFRED_CODE_HISTORY').what, long);
+});
+
 test('env: a key the catalog does not list and no migration names reads other, value as written', () =>
 {
     const row = rowOf(read(project(FULL, { ALFRED_CODE_SOMETHING_ELSE: 'x y' })), 'ALFRED_CODE_SOMETHING_ELSE');
@@ -226,6 +251,46 @@ test('env: a secret row prints presence, never the value', () =>
     assert.ok(calls.every((argv) => argv[1] === '--presence'), 'each read goes through --presence');
     const absent = rowOf(read(project(FULL), noRun), 'ALFRED_CODE_FETCH_TOKEN');
     assert.deepStrictEqual([absent.state, absent.value], ['secret', 'absent']);
+});
+
+// A value must never reach the output, in any state a credential-shaped key can hold.
+const LEAK = 'sntrys_TOPSECRETvalue1234567890';
+const presenceStub: Runner = (argv) => ({ status: 0, stdout: `${argv[3]}=set (${LEAK.length} chars)\n`, stderr: '' });
+
+test('env: a retired key that is credential-shaped prints presence, never the value', () =>
+{
+    const got = read(project(FULL, { ALFRED_CODE_SENTRY_AUTH: LEAK }), presenceStub);
+    assert.ok(!formatEnv(got).includes(LEAK), 'the value is nowhere in the output');
+    const row = rowOf(got, 'ALFRED_CODE_SENTRY_AUTH');
+    assert.deepStrictEqual([row.state, row.detail, row.value], ['retired', 'the sentry server is gone', `set (${LEAK.length} chars)`]);
+    assert.ok(!formatEnv(read(project(FULL, { ALFRED_CODE_SENTRY_AUTH: LEAK }))).includes(LEAK), 'nor when the presence read fails');
+});
+
+test('env: a folded credential-shaped key keeps its fold line and prints presence', () =>
+{
+    const p = project(FULL, { ALFRED_CODE_PUSH_TOKEN: '0' });
+    fs.writeFileSync(p.migrations, JSON.stringify({ migrations: [{ why: 'folded', fold_settings_env: { key: 'ALFRED_CODE_PUSH_TOKEN', when_value: '0', into: 'ALFRED_CODE_HOOKS_OFF', entry: 'x' } }] }));
+    const got = read(p, (argv) => ({ status: 0, stdout: `${argv[3]}=set (1 chars)\n`, stderr: '' }));
+    const row = rowOf(got, 'ALFRED_CODE_PUSH_TOKEN');
+    assert.deepStrictEqual([row.state, row.detail, row.value], ['retired', 'folded; fold ALFRED_CODE_HOOKS_OFF=x', 'set (1 chars)']);
+});
+
+test('env: a renamed-from row whose old spelling is credential-shaped prints presence, never the value', () =>
+{
+    const p = project(null, { ALFRED_CODE_OLD_PASSWORD: LEAK });
+    fs.writeFileSync(p.catalog, JSON.stringify({ ...CATALOG, env: [{ key: 'ALFRED_CODE_NEW_SWITCH', default: '1', renamed_from: 'ALFRED_CODE_OLD_PASSWORD', what: 'x', validate: { type: 'csv' } }] }));
+    const got = read(p, presenceStub);
+    assert.ok(!formatEnv(got).includes(LEAK));
+    const row = rowOf(got, 'ALFRED_CODE_NEW_SWITCH');
+    assert.deepStrictEqual([row.state, row.detail, row.value], ['renamed-from', 'ALFRED_CODE_OLD_PASSWORD', `set (${LEAK.length} chars)`]);
+    assert.strictEqual(read(p).rows.length, 1, 'the old name is no row of its own');
+});
+
+test('env: an other key that is credential-shaped prints presence, never the value', () =>
+{
+    const got = read(project(FULL, { ALFRED_CODE_VENDOR_SECRET: LEAK }), presenceStub);
+    assert.ok(!formatEnv(got).includes(LEAK));
+    assert.strictEqual(rowOf(got, 'ALFRED_CODE_VENDOR_SECRET').state, 'secret');
 });
 
 test('env: a secret presence read that fails or times out names no value', () =>
