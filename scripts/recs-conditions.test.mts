@@ -10,12 +10,15 @@ import { POSIX_ONLY, seedRun, outAt } from './seed-sandbox.mts';
 import { applyConditions, leftOutPlugins } from './recs-conditions/apply.mts';
 import { enabledKeysFor } from './recs-conditions/effects.mts';
 import * as layout from '../stack/hooks/layout.mts';
+import { enabledPluginKeys, managedPlugins, registrySettings } from '../stack/hooks/session-status.mts';
 
 const CLI = path.join(import.meta.dirname, 'stack-select.js');
 const RECS = path.join(import.meta.dirname, '..', 'meta', 'recommendations.json');
 const GRAPH = path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json');
-const LINE = 'claude-hud: not recommended - alfred-mods is enabled and its band shows the same (context, usage, tools, agents)';
-const RECS_DATA = { always: { rules: ['a'], plugins: ['claude-hud'] }, unless_enabled: { 'claude-hud': ['alfred-mods'] } };
+const CELL = 'not recommended - alfred-mods is enabled and its band shows the same (context, usage, tools, agents)';
+const LINE = `claude-hud: ${CELL}`;
+const REASON = 'its band shows the same (context, usage, tools, agents)';
+const RECS_DATA = { always: { rules: ['a'], plugins: ['claude-hud'] }, unless_enabled: { 'claude-hud': ['alfred-mods'] }, unless_enabled_why: { 'claude-hud': REASON } };
 
 const folders: string[] = [];
 test.after(() => { for (const dir of folders) fs.rmSync(dir, { recursive: true, force: true }); });
@@ -34,7 +37,8 @@ function machine()
     const call = (args: string[]) =>
     {
         const env = { ...process.env, CLAUDE_CONFIG_DIR: account, CLAUDE_PROJECT_DIR: project };
-        const r = spawnSync(process.execPath, [CLI, '--graph', GRAPH, ...args], { encoding: 'utf8', env, cwd: project });
+        // --managed-file: the managed tier is the fixture's file alone, whatever this machine's own managed settings hold.
+        const r = spawnSync(process.execPath, [CLI, '--graph', GRAPH, '--managed-file', managed, ...args], { encoding: 'utf8', env, cwd: project });
         return { out: r.stdout, err: r.stderr, code: r.status };
     };
     return {
@@ -42,7 +46,7 @@ function machine()
         enable: (scope: Scope, value: boolean | string = true, key = 'alfred-mods@some-market') => put(files[scope], { enabledPlugins: { [key]: value } }),
         raw: (scope: Scope, text: string) => put(files[scope], text),
         managed: (value: boolean) => put(managed, { enabledPlugins: { 'alfred-mods@m': value } }),
-        keys: () => enabledKeysFor(project, { CLAUDE_CONFIG_DIR: account }, { layout: { ...layout, managedSettingsFile: () => managed } as never }),
+        keys: () => enabledKeysFor(project, { CLAUDE_CONFIG_DIR: account }, undefined, managed),
         cli: (...args: string[]) => call(['--recs', RECS, ...args]),
         cliWithoutRecs: (...args: string[]) => call(args),
     };
@@ -55,6 +59,34 @@ test('leftOutPlugins: an enabled alfred-mods under any marketplace leaves claude
         const rows = leftOutPlugins(RECS_DATA, [key]);
         assert.deepStrictEqual(rows.map((r) => [r.name, r.by, r.line]), [['claude-hud', 'alfred-mods', LINE]], key);
     }
+});
+
+test('leftOutPlugins: the why is the data\'s own reason, and a condition with none says only which plugin is enabled', () =>
+{
+    const bare = { always: { plugins: ['claude-hud', 'x'] }, unless_enabled: { 'claude-hud': ['alfred-mods'], x: ['y'] }, unless_enabled_why: { x: 'y does it', 'claude-hud': 7 } };
+    const rows = leftOutPlugins(bare, ['alfred-mods@m', 'y@m']);
+    assert.deepStrictEqual(rows.map((r) => [r.name, r.why, r.cell, r.line]), [
+        ['claude-hud', 'alfred-mods is enabled', 'not recommended - alfred-mods is enabled', 'claude-hud: not recommended - alfred-mods is enabled'],
+        ['x', 'y is enabled and y does it', 'not recommended - y is enabled and y does it', 'x: not recommended - y is enabled and y does it'],
+    ]);
+});
+
+test('the shipped recommendations carry the claude-hud reason as data', () =>
+{
+    const recs = JSON.parse(fs.readFileSync(RECS, 'utf8')) as { unless_enabled_why?: Record<string, string> };
+    assert.strictEqual(recs.unless_enabled_why?.['claude-hud'], REASON);
+});
+
+test('--managed-file: the managed tier is that file alone - it enables alfred-mods there, and a missing one enables nothing', () =>
+{
+    const on = machine();
+    on.managed(true);
+    assert.ok(on.keys().includes('alfred-mods@m'), 'the fixture file counts');
+    const sel = path.join(on.project, 'sel.json');
+    fs.writeFileSync(sel, '{}');
+    assert.ok(on.cli('--table', 'plugins', '--selection', sel).out.includes(LINE), 'and the table leaves claude-hud out');
+    const off = machine();
+    assert.deepStrictEqual(off.keys(), [], 'no file, no key - this machine\'s own managed settings are not read');
 });
 
 test('leftOutPlugins: another plugin, a bare name or a longer name leaves nothing out', () =>
@@ -265,10 +297,52 @@ test('--table plugins --installed with no --recs: the line and the row why where
     {
         const out = delta(on, plugins);
         assert.strictEqual(out.split('\n').filter((l) => l === LINE).length, 1, `the line, once (${plugins.length ? 'installed' : 'absent'})`);
-        assert.ok(out.split('\n').some((l) => (l.split('|')[1] ?? '').trim() === 'claude-hud' && l.endsWith(LINE)), 'the row why column carries it');
+        const row = out.split('\n').find((l) => (l.split('|')[1] ?? '').trim() === 'claude-hud') ?? '';
+        assert.ok(row.includes(CELL), 'the row why column carries it');
+        assert.ok(!row.includes(LINE), 'and does not name the plugin again');
     }
     const counts = (out: string) => out.split('\n').find((l) => l.startsWith('counts:'));
     const statusOf = (out: string) => (out.split('\n').find((l) => (l.split('|')[1] ?? '').trim() === 'claude-hud') ?? '').split('|')[2]?.trim();
     assert.strictEqual(counts(delta(on, ['claude-hud'])), counts(before), 'the counts line is as before');
     assert.strictEqual(statusOf(delta(on, ['claude-hud'])), statusOf(before), 'an installed row keeps its state');
+});
+
+// The managed sources (code.claude.com/docs/en/managed-settings, 'How Claude Code combines managed sources'): highest
+// first, the first that holds any key wins alone, unless one sets managedSourcesBehavior 'merge'.
+test('managedPlugins: the highest source with any key wins alone, and merge applies every source, the higher per key', () =>
+{
+    const remote = { enabledPlugins: { 'a@m': true } };
+    const mdm = { enabledPlugins: { 'a@m': false, 'b@m': true } };
+    const keyOnly = { permissions: { deny: [] } };
+    assert.deepStrictEqual(managedPlugins([null, remote, mdm]), { 'a@m': true }, 'remote wins, mdm ignored');
+    assert.deepStrictEqual(managedPlugins([keyOnly, mdm]), {}, 'a source with no enabledPlugins still wins');
+    assert.deepStrictEqual(managedPlugins([{}, null, mdm]), { 'a@m': false, 'b@m': true }, 'an empty source delivers nothing');
+    assert.deepStrictEqual(managedPlugins([{ ...remote, managedSourcesBehavior: 'merge' }, mdm]), { 'a@m': true, 'b@m': true }, 'merge');
+    assert.deepStrictEqual(managedPlugins([null, null]), {});
+});
+
+test('registrySettings: the Settings value of a reg query listing, REG_SZ or REG_EXPAND_SZ; anything else is none', () =>
+{
+    const json = '{"enabledPlugins":{"alfred-mods@m":true}}';
+    const listing = (type: string) => `\r\nHKEY_LOCAL_MACHINE\\SOFTWARE\\Policies\\ClaudeCode\r\n    Settings    ${type}    ${json}\r\n\r\n`;
+    assert.deepStrictEqual(registrySettings(listing('REG_SZ')), { enabledPlugins: { 'alfred-mods@m': true } });
+    assert.deepStrictEqual(registrySettings(listing('REG_EXPAND_SZ')), { enabledPlugins: { 'alfred-mods@m': true } });
+    assert.strictEqual(registrySettings(listing('REG_DWORD')), null);
+    assert.strictEqual(registrySettings('    Settings    REG_SZ    { not json'), null);
+    assert.strictEqual(registrySettings(''), null);
+});
+
+test('enabledPluginKeys: the server-managed cache counts while under 24 hours old, and wins over the managed file', () =>
+{
+    const m = machine();
+    const managed = path.join(m.account, '..', 'managed', 'managed-settings.json');
+    fs.mkdirSync(path.dirname(managed), { recursive: true });
+    fs.writeFileSync(managed, JSON.stringify({ enabledPlugins: { 'x@m': true } }));
+    const cache = path.join(m.account, 'remote-settings.json');
+    fs.mkdirSync(m.account, { recursive: true });
+    fs.writeFileSync(cache, JSON.stringify({ enabledPlugins: { 'alfred-mods@m': true } }));
+    const now = fs.statSync(cache).mtimeMs;
+    const keysAt = (ms: number) => enabledPluginKeys(m.project, { CLAUDE_CONFIG_DIR: m.account }, { layout: { ...layout, managedSettingsFile: () => managed } as never, clock: () => ms });
+    assert.deepStrictEqual(keysAt(now + 3600 * 1000), ['alfred-mods@m'], 'a fresh cache wins alone');
+    assert.deepStrictEqual(keysAt(now + 25 * 3600 * 1000), ['x@m'], 'past 24 hours the file tier decides');
 });

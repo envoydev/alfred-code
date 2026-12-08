@@ -82,6 +82,9 @@
    "alfred-mods"
   ]
  },
+ "unless_enabled_why": {
+  "claude-hud": "its band shows the same (context, usage, tools, agents)"
+ },
  "general": {
   "skills": [
    "dotnet-hosted-services",

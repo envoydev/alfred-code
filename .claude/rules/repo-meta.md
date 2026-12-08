@@ -51,7 +51,11 @@ What each meta file owns and what the repo-level scripts (lint, usage analysis, 
     `notes` give an opt-in row nothing selects its walk-table why.
     `unless_enabled` (`{ "<plugin>": ["<plugin that replaces it>"] }`, a name matches under any marketplace) leaves an
     `always.plugins` entry out of the recommendations while the named plugin is enabled in the user, project, local or
-    managed settings - today `claude-hud` where `alfred-mods` is on. `stack-select.js` applies it once, on every `--recs`
+    managed settings - today `claude-hud` where `alfred-mods` is on; `unless_enabled_why` gives each one's reason, and
+    one with none says only which plugin is enabled. The managed tier is read as Claude Code combines it (the server
+    cache under 24 hours, MDM, the files, HKCU - the first that holds a key wins unless one sets
+    `managedSourcesBehavior: "merge"`; `session-status.mts managedPlugins`), MDM and the registry on the installer's
+    reads only; `stack-select.js --managed-file <f>` makes that file the whole tier, the tests' seam. `stack-select.js` applies it once, on every `--recs`
     read (`scripts/recs-conditions/`): the table marks the row `-` and prints the reason, and `--redundant` lists an
     installed one. Update never removes it.
   - `evidence.json` - need-signals `scripts/scan-evidence.js` matches against manifests; evidence rows

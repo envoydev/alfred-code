@@ -18,7 +18,7 @@ import { planDoubt, readPlan } from './install/workspace.mts';
 import { probeTsServer } from './ts-server/effects.mts';
 import { IGNORED_IN_FLAG } from './redundant-ignored/constants.mts';
 import { applyConditions } from './recs-conditions/apply.mts';
-import { PROJECT_FLAG, SESSION_ENV_PROJECT } from './recs-conditions/constants.mts';
+import { MANAGED_FILE_FLAG, PROJECT_FLAG, SESSION_ENV_PROJECT } from './recs-conditions/constants.mts';
 import { enabledKeysFor } from './recs-conditions/effects.mts';
 import type { LeftOut } from './recs-conditions/types.mts';
 import { dropIgnoredRows } from './redundant-ignored/drop-ignored.mts';
@@ -407,7 +407,7 @@ export function tableRows(graph: Graph, layer: string | undefined, opts?: TableO
     // An opt-in item nothing selects shows '-', so its row says what a pick buys and costs - the
     // general list's own note (meta/recommendations.json general.notes), the moment it is offered.
     const noteOf = (name: string): string | undefined => ((((opts.recs || {}).general || {}).notes || {})[layer] || {})[name]
-        || (layer === 'plugins' ? (opts.leftOut || []).find((row) => row.name === name)?.line : undefined);
+        || (layer === 'plugins' ? (opts.leftOut || []).find((row) => row.name === name)?.cell : undefined);
 
     const installed = opts.installed ? new Set(opts.installed[layer] || []) : null;
     // A child's parent read-back (--inherited): a row it holds is `from root`, and in installed mode one the child does
@@ -826,14 +826,14 @@ async function main(argv: string[]): Promise<void>
     {
         const recs = readJson('--recs', arg('--recs'));
         if (!recs || typeof recs !== 'object') return recs;
-        const applied = applyConditions(recs, enabledKeysFor(projectOf()));
+        const applied = applyConditions(recs, enabledKeysFor(projectOf(), process.env, undefined, arg(MANAGED_FILE_FLAG) || undefined));
         leftOut = applied.leftOut;
         return applied.recs;
     };
     // A call with no --recs (configure's DELTA table) still says what the snapshot's own data leaves out here.
     const snapshotLeftOut = (): LeftOut[] =>
     {
-        try { return applyConditions(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'recommendations.json'), 'utf8')), enabledKeysFor(projectOf())).leftOut; }
+        try { return applyConditions(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'recommendations.json'), 'utf8')), enabledKeysFor(projectOf(), process.env, undefined, arg(MANAGED_FILE_FLAG) || undefined)).leftOut; }
         catch { return []; }
     };
     const graphPath = arg('--graph') || path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json');

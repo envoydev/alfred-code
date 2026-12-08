@@ -122,7 +122,7 @@ node "$TMP/repo/scripts/stack-select.js" --redundant --ignored-in <rel> --instal
 
 `--installed` takes the parent's `--plan-out` file as it is - the file validate's own `installed.json` is. The
 `redundant: <category> <name> - owned by <stacks>, not detected` lines are the items the child inherits that fit none of
-its stacks. Show each child's lines as a table before the asks, one row per line with the state word `REDUNDANT`: the
+its stacks; a plugin the recommendations leave out where another is enabled reads `redundant: plugin <name> - <why>`. Show each child's lines as a table before the asks, one row per line with the state word `REDUNDANT`: the
 layer-table gate holds an ask until a `--redundant` call's result is in your text with that word. A child with none gets
 no ask and one line, `<rel>: no REDUNDANT row to offer - it keeps what it inherits, beside what it already ignores`.
 
