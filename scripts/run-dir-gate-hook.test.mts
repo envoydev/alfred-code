@@ -105,7 +105,7 @@ test('the apply-plan calls from a snapshot are allowed, and the printed run: lin
     silent(run(payload(fx, `${printed} 2>&1 | tee "${fx.cwd}/install.log"`)), 'a log outside the run dir prompts');
 });
 
-test('the configure apply-plan calls from a snapshot are allowed: check on raw.json, plan with the answer flags and a plan file, report', () =>
+test('the configure apply-plan calls from a snapshot are allowed: check on raw.json, plan with the answer flags and the project root, report', () =>
 {
     const fx = fixture();
     const own = fx.runDir(SESSION);
