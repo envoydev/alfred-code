@@ -170,6 +170,16 @@ test('a config of the wrong shape is one row, never a crash (audit F8)', () =>
     assert.deepStrictEqual(found, ['.mcp.json: mcp server a has an unreadable shape (args is not a list)', '.claude/settings.json: a hook group has an unreadable shape (hooks is not a list)', '.claude/settings.json: a hook entry has an unreadable shape (not an object)']);
 });
 
+// AI-V1 (audit 2026-12-04): a scan file that is a folder crashed the audit with EISDIR.
+test('a folder named like a scanned file gives no row and no crash, the CLI included', () =>
+{
+    const root = project({});
+    for (const rel of ['AGENTS.md', '.claude/AGENTS.md', 'CLAUDE.md', '.claude/CLAUDE.md']) fs.mkdirSync(path.join(root, rel), { recursive: true });
+    assert.deepStrictEqual(audit(root), []);
+    const script = path.join(import.meta.dirname, 'audit-install.js');
+    assert.strictEqual(execFileSync(process.execPath, [script, root], { encoding: 'utf8' }).trim(), 'install audit: nothing to report');
+});
+
 test('a permissions.allow that is no list is one row, never a crash or a skipped grant', () =>
 {
     assert.deepStrictEqual(finds(project({ '.claude/settings.json': { permissions: { allow: { a: 'Bash(*)' } } } })), ['.claude/settings.json: permissions.allow has an unreadable shape (not a list)']);

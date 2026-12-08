@@ -239,7 +239,7 @@ export function tableWindow(): number | null {
 // top-level key. The top-level key counts in EVERY file, the user's included: the settings reference gives it 'Scope:
 // Any file' and no model limit (re-read 2026-10-14, audit HK03) - the Opus 5 / Fable 5.1 limit on the user file is
 // `effortLevel`'s, and skipping it here left a user window under the trigger (390k) unread until a compaction was recorded.
-// 'auto', garbage or a value outside 100K-1M is no window. This only ever LOWERS the window: the harness caps the
+// 'auto', garbage or a value above 1M is no window; an env value under 100K reads as the 100K minimum Claude Code applies (model-config, 'Values and warnings'). This only ever LOWERS the window: the harness caps the
 // auto-compact window at the model's own.
 // The configured window and where it came from: `{ n, source, mtimeMs }` - the env name with no mtime, or the settings
 // file with its mtime (the moment the value could first take effect, at the next launch of claude).
@@ -249,7 +249,8 @@ const suffixed = (v: unknown): unknown => { const m = /^(\d+)([kKmM])$/.exec(Str
 export function configuredCompactWindow(): CompactWindow | null {
   const valid = (v: unknown) => { const n = typeof v === 'number' ? v : /^\d+$/.test(String(v || '').trim()) ? parseInt(v as string, 10) : NaN; return n >= 100000 && n <= 1000000 ? n : null; };
   for (const k of ['CLAUDE_CODE_AUTO_COMPACT_WINDOW', 'CLAUDE_CODE_AUTOCOMPACT_WINDOW']) {
-    const n = valid(suffixed(process.env[k]));
+    const raw = suffixed(process.env[k]);
+    const n = valid(raw) || (/^\d+$/.test(String(raw || '').trim()) && Number(raw) >= 1 && Number(raw) < 100000 ? 100000 : null);
     if (n) return { n, source: k, mtimeMs: null };
   }
   try {

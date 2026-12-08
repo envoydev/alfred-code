@@ -1522,9 +1522,11 @@ export function refreshBelow({ projectRoot, env = process.env, log = () => {}, w
     };
     walk(top, 0);
     // An update (`release`) writes this project's ignore keys plural once - held while a project below runs a release that reads none.
-    const own = release ? readWorkspace(top) : null;
+    // With no `compare` a project below cannot be judged, so the rewrite holds, as `olderProjectLines` answers (B36-D5-1).
+    const cmp = compare;
+    const own = release && cmp ? readWorkspace(top) : null;
     const due = Boolean(own && own.singular && own.view.ignores.some((i) => (workspaceFile.PLURAL as Record<string, string | null | undefined>)[i.category]));
-    const older = due && below.sort().map((dir): [string, string] => [dir, stamp.readVersion(path.join(dir, '.claude', brand.BRAND.stamp))]).find(([, v]) => v && (compare as (a: string, b: string) => number)(v, (compare as (a: string, b: string) => number)(PLURAL_SINCE, release) > 0 ? release : PLURAL_SINCE) < 0);
+    const older = due && cmp && below.sort().map((dir): [string, string] => [dir, stamp.readVersion(path.join(dir, '.claude', brand.BRAND.stamp))]).find(([, v]) => v && cmp(v, cmp(PLURAL_SINCE, release) > 0 ? release : PLURAL_SINCE) < 0);
     if (older) log(`  workspace.json keeps its singular keys: ${relPosix(top, older[0])} is at ${older[1]}`);
     else if (due) writeWorkspace(top, (record) => record, { runRoot: top, plural: true, log });
     // A set-aside child (the caller's rels) only has its links re-pointed or removed.

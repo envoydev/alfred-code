@@ -365,6 +365,16 @@ export function classify(statusLine: unknown, { platform, want, exists }: { plat
 const readJsonFile = (file: string): JsonObject | null => { try { return parseJson(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 // A JSON value whose members can be read; what each member holds is checked where it is read.
 const isRecord = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null;
+// The claude-hud row of a catalog: null for a catalog of another shape, undefined for one with no claude-hud row. The checks
+// on the same line prove the `as` (B29-HC-13).
+const catalogEntry = (doc: JsonObject | null): CatalogEntry | null | undefined =>
+{
+    const plugins = doc ? doc.plugins : undefined;
+    if (!isRecord(plugins)) return null;
+    const entry = plugins[HUD];
+    if (entry === undefined) return undefined;
+    return isRecord(entry) && (entry.targets === undefined || Array.isArray(entry.targets)) ? entry as CatalogEntry : null;
+};
 
 // A project-scope row names its project by `projectPath`; Windows compares without case.
 const samePath = (a: string, b: string): boolean =>
@@ -518,7 +528,7 @@ export function planHud({ configDir, project, platform = process.platform, env =
     const want = expected({ platform, configDir, runtime, env, exists, bash });
     const statusLine = settings.doc ? settings.doc.statusLine : undefined;
     plan.statusLine = { ...classify(statusLine, { platform, want, exists }), command: want.command, launcher: want.launcher };
-    plan.entry = ((catalog || readJsonFile(CATALOG) || { plugins: {} }) as { plugins: Record<string, CatalogEntry> }).plugins[HUD] || { targets: [] };
+    plan.entry = catalogEntry(catalog || readJsonFile(CATALOG)) || { targets: [] };
     plan.writesLine = ['absent', 'stale'].includes(plan.statusLine.state);
     // One writer per file (audit 2026-11-03 PL-10): claude-hud's own `hud install` (0.15.0 install.mjs) copies its
     // scripts/statusline.mjs to this same path, and its hud.mjs reads no launcher's text - so a launcher someone else
@@ -648,6 +658,7 @@ function main(argv: string[], { env = process.env, out = (s: string) => process.
         configDir = resolveConfigDir({ flag: args['--config-dir'], env });
         project = args['--project'] ? path.resolve(args['--project']) : undefined;
         if (args['--catalog'] && !(catalog = readJsonFile(args['--catalog']))) throw new Error(`--catalog ${args['--catalog']} is not readable JSON`);
+        if (catalog && catalogEntry(catalog) === null) throw new Error(`--catalog ${args['--catalog']} is not a plugin-settings catalog`);
     }
     catch (e) { out(`hud: ${e instanceof Error ? e.message : String(e)} - nothing written; ${USAGE}\n`); return 2; }
     const res = applyHud(planHud({ configDir, project, env, catalog }));
