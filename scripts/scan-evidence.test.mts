@@ -186,7 +186,10 @@ test('the sqlite skill is suggested on a Node driver or a Prisma sqlite schema, 
         [{ 'package.json': JSON.stringify({ dependencies: { '@libsql/client': '^0.14.0' } }) }, /^@libsql\/client in package\.json$/],
         [{ 'package.json': JSON.stringify({ dependencies: { libsql: '^0.4.0' } }) }, /^libsql in package\.json$/],
         [{ 'app/package.json': JSON.stringify({ dependencies: { 'expo-sqlite': '^15.0.0' } }) }, /^expo-sqlite in app\/package\.json$/],
+        [{ 'src/db.ts': "import { DatabaseSync } from 'node:sqlite';\n" }, /^node:sqlite import in src\/db\.ts$/],
+        [{ 'lib/store.cjs': 'const { DatabaseSync } = require("node:sqlite");\n' }, /^node:sqlite import in lib\/store\.cjs$/],
         [{ 'prisma/schema.prisma': 'datasource db {\n  provider = "sqlite"\n  url      = "file:./dev.db"\n}\n' }, /^Prisma schema with the sqlite provider in prisma\/schema\.prisma$/],
+        [{ 'prisma/schema/user.prisma': 'model User {\n  id Int @id\n}\n', 'prisma/schema/db.prisma': 'datasource db {\n  provider = "sqlite"\n}\n' }, /^Prisma schema with the sqlite provider in prisma\/schema\/db\.prisma$/],
     ];
     for (const [files, want] of cases)
     {
@@ -196,7 +199,8 @@ test('the sqlite skill is suggested on a Node driver or a Prisma sqlite schema, 
     }
     for (const files of [{ 'prisma/schema.prisma': 'datasource db {\n  provider = "postgresql"\n}\n' },
         { 'prisma/schema.prisma': 'datasource db {\n  // provider = "sqlite"\n  provider = "postgresql"\n}\n' },
-        { 'package.json': JSON.stringify({ dependencies: { 'sql.js-httpvfs': '^0.8.0', 'libsql-stateless': '^2.0.0' } }) }])
+        { 'package.json': JSON.stringify({ dependencies: { 'sql.js-httpvfs': '^0.8.0', 'libsql-stateless': '^2.0.0' } }) },
+        { 'src/db.ts': "import sqlite3 from 'node:sqlite3-shim';\nconst note = 'node:sqlite';\n" }])
     {
         const root = pluginTree(files);
         try { assert.strictEqual(scan(root).skills.sqlite, undefined, JSON.stringify(files)); }
