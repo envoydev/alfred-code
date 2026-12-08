@@ -288,3 +288,13 @@ test('the user-command hand-off: the step it unblocks, a plain \'or\' and \'log 
     assert.ok(passes(`The package is built.\n\n${login}Then say 'done', and I publish, which takes a minute or two.`), 'an \'or\' later in the sentence is no choice');
     assert.ok(holds('The fix is in.\n\nRun this in your own terminal to watch the log in real time:\n\n```bash\ntail -f build.log\n```\n\nThen say \'done\', and I commit.'), '\'log in real time\' is no login');
 });
+
+// Deferred from round 3 (2026-12-08): bash's own `!` (negation) also opens a line with '! ', so a `!` block is a hand-off
+// only where its lead speaks to the user - 'you' / 'your', or a run, type, enter, paste or sign-in verb opening a sentence.
+test('the user-command hand-off: a bash negation the model ran is no hand-off (deferred round 3, 2026-12-08)', () =>
+{
+    const negation = 'The rebuild is done. I checked that the config holds no password line:\n\n```bash\n! grep -q password config.yml\n```\n\nThe release is not pushed yet.';
+    assert.ok(holds(negation), 'a negation the model ran, with a pending push, holds');
+    assert.ok(passes('The release build is done. It is not pushed yet: npm needs your login.\n\nSign in once:\n\n```bash\n! npm login\n```\n\nThen say \'done\', and I publish.'), 'control: an imperative sign-in lead passes');
+    assert.ok(passes('The release build is done. It is not pushed yet: npm needs a login.\n\nRun this with the prompt:\n\n```bash\n! npm login\n```\n\nThen say \'done\', and I publish.'), 'control: an imperative run lead passes');
+});

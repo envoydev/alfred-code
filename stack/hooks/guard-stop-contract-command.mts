@@ -588,6 +588,10 @@ const QUESTION_NOISE_RE = /`[^`\n]*`|\bhttps?:\/\/\S+/g;
 // ...and only a step the model's tools cannot do: a password, a login, a code or an interactive terminal named in the lead
 // or the block ('run the tests in your own terminal' is the model's own step, review 2026-12-07).
 const USER_ONLY_RE = /\b(?:password|passphrase|sudo|log-?in|log\s+in(?:to|\s+to)|sign\s+in|2fa|otp|one-time|verification code|interactive|tty)\b|(?:^|\s)-it\b/i;
+// Bash's own negation opens a line with '! ' too ('! grep -q password config.yml'), so a `!` block is a hand-off only where
+// its lead speaks to the user: 'you' / 'your', or a run, type, enter, paste, execute or sign-in verb opening a sentence
+// (deferred round 3, 2026-12-08). 'Run this check:' over a negation stays ambiguous and passes.
+const BANG_LEAD_RE = /\byou(?:r|rs)?\b|(?:^|[.!:;]\s+|\n\s*)(?:please\s+)?(?:run|type|enter|paste|execute|sign\s+in|log\s?in)\b/i;
 // The close's text before the hand-off's lead paragraph, fences blanked: the done-close exemption reads its pending items there.
 let userStepRest = '';
 function userCommandHandoff(text: string): boolean {
@@ -599,7 +603,7 @@ function userCommandHandoff(text: string): boolean {
   const head = raw.slice(0, last.index).trimEnd();
   const lead = head.split(/\n[ \t]*\n/).pop() ?? '';
   const lines = (last[2] ?? '').split('\n').filter((l) => l.trim());
-  const bang = lines.length > 0 && lines.every((l) => /^[ \t]*! \S/.test(l));
+  const bang = lines.length > 0 && lines.every((l) => /^[ \t]*! \S/.test(l)) && BANG_LEAD_RE.test(lead);
   if (!bang && !USER_RUN_RE.test(lead)) return false;
   if (!USER_ONLY_RE.test(`${lead}\n${last[2] ?? ''}`)) return false;
   if (/\?/.test(`${lead}\n${after}`.replace(QUESTION_NOISE_RE, ' '))) return false;
