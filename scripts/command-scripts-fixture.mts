@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { cleanExport } from './clean-export.mts';
+import * as rt from './install/runtime.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import { realLong } from './test-paths.mts';
 import { scrubStackEnv, seedRun } from './seed-sandbox.mts';
@@ -208,7 +209,7 @@ export function buildFixture(name: FixtureName, dir: string): Fixture
     const rel = child ? 'repo/child' : 'repo';
     seedRun(child ? ['install', 'install'] : 'install', SELECTION, {
         plugins: '[]', source: pluginRoot, env: copy ? COPY_ROUTE : {}, cwds: child ? ['repo', 'repo/child'] : [],
-        prepare: child ? (repo) => { fs.mkdirSync(path.join(repo, 'child')); execFileSync('git', ['init', '-q', path.join(repo, 'child')]); } : () => {},
+        prepare: child ? (repo) => { fs.mkdirSync(path.join(repo, 'child')); rt.execCommand('git', ['init', '-q', path.join(repo, 'child')]); } : () => {},
         inspect(repo)
         {
             fs.mkdirSync(dir, { recursive: true });
