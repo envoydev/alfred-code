@@ -209,7 +209,7 @@ Outside the project:
 | **Agents** | 45 | designers, implementers, verifiers, reviewers |
 | **Rules** | 18 | always-on basics and per-file conventions |
 | **Hooks** | 19 | the guards, plus the docs, preferences, history and rules hooks |
-| **Plugins** | 3 | optional: claude-hud (recommended) and the C# and TypeScript language servers |
+| **Plugins** | 3 | optional: claude-hud (recommended, left out where alfred-mods is enabled) and the C# and TypeScript language servers |
 
 The full inventory is [`docs/alfred-code.html`](docs/alfred-code.html) - open it in a browser.
 

@@ -814,15 +814,27 @@ async function main(argv: string[]): Promise<void>
     }
     // The recommendations with the data's conditions applied (recs-conditions): a plugin left out where another is enabled
     // is no longer in `always.plugins`, so the table, the reconcile and the closures all read the one answer. `leftOut`
-    // is what the last read left out.
+    // is what the last read left out. The project whose settings decide is the child named by --ignored-in (the workspace
+    // fit checks run from the root), else --project, else CLAUDE_PROJECT_DIR, else the cwd.
     let leftOut: LeftOut[] = [];
+    const projectOf = (): string =>
+    {
+        const child = arg(IGNORED_IN_FLAG);
+        return child ? path.resolve(child) : arg(PROJECT_FLAG) || process.env[SESSION_ENV_PROJECT] || process.cwd();
+    };
     const readRecs = () =>
     {
         const recs = readJson('--recs', arg('--recs'));
         if (!recs || typeof recs !== 'object') return recs;
-        const applied = applyConditions(recs, enabledKeysFor(arg(PROJECT_FLAG) || process.env[SESSION_ENV_PROJECT] || process.cwd()));
+        const applied = applyConditions(recs, enabledKeysFor(projectOf()));
         leftOut = applied.leftOut;
         return applied.recs;
+    };
+    // A call with no --recs (configure's DELTA table) still says what the snapshot's own data leaves out here.
+    const snapshotLeftOut = (): LeftOut[] =>
+    {
+        try { return applyConditions(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'recommendations.json'), 'utf8')), enabledKeysFor(projectOf())).leftOut; }
+        catch { return []; }
     };
     const graphPath = arg('--graph') || path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json');
     let graph: Graph;
@@ -972,7 +984,7 @@ async function main(argv: string[]): Promise<void>
         const doubt = inheritedRaw && typeof inheritedRaw === 'object' && !Array.isArray(inheritedRaw) ? planDoubt(inheritedRaw) : null;
         if (doubt && !inheritedNoted) { inheritedNoted = true; console.error(`!! inherited: ${doubt} - no row is marked from root`); }
         const inherited = doubt ? null : normalizeInventory(inheritedRaw);
-        return { raw, recs, stacks, installed, orphans, evidence, inherited, always, leftOut };
+        return { raw, recs, stacks, installed, orphans, evidence, inherited, always, leftOut: recs ? leftOut : snapshotLeftOut() };
     };
 
     const tableLayer = arg('--table');   // rules|agents|skills|hooks|mcps|plugins - print the layer's presentation table

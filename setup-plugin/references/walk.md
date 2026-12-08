@@ -324,11 +324,11 @@ retired `claude-md-management` and `security-guidance` (the core's AGENTS.md ski
 cover them): neither is a row, and `/alfred-code:update` removes each from this project's scope with the
 line that adds it back.
 
-FRESH ask, counts copied from the table's `counts:` line (claude-hud marked, typescript-lsp on evidence):
+FRESH ask, counts copied from the table's `counts:` line (claude-hud marked, typescript-lsp on evidence; where the table says claude-hud is not recommended, leave it out of the first option's text):
 
 ```ask
 Plugins: install the <n> marked rows? <the marked rows and their reasons, one clause each>.
-- 'Keep the marked rows (Recommended)' - claude-hud's status line plus each LSP the evidence or a stack marked
+- 'Keep the marked rows (Recommended)' - claude-hud's status line (unless the table says it is not recommended) plus each LSP the evidence or a stack marked; none marked installs nothing
 - 'Pick plugins to add or drop' - the next call lists claude-hud, csharp-lsp and typescript-lsp
 - 'Add every plugin' - claude-hud, csharp-lsp and typescript-lsp
 - 'None' - no status line; symbol lookups stay with the built-in search tools

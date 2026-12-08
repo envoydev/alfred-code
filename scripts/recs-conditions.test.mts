@@ -31,18 +31,20 @@ function machine()
     const files: Record<Scope, string> = { user: path.join(account, 'settings.json'), project: path.join(project, '.claude', 'settings.json'), local: path.join(project, '.claude', 'settings.local.json') };
     const put = (file: string, data: unknown) => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, typeof data === 'string' ? data : JSON.stringify(data)); };
     fs.mkdirSync(project, { recursive: true });
+    const call = (args: string[]) =>
+    {
+        const env = { ...process.env, CLAUDE_CONFIG_DIR: account, CLAUDE_PROJECT_DIR: project };
+        const r = spawnSync(process.execPath, [CLI, '--graph', GRAPH, ...args], { encoding: 'utf8', env, cwd: project });
+        return { out: r.stdout, err: r.stderr, code: r.status };
+    };
     return {
         project, account,
         enable: (scope: Scope, value: boolean | string = true, key = 'alfred-mods@some-market') => put(files[scope], { enabledPlugins: { [key]: value } }),
         raw: (scope: Scope, text: string) => put(files[scope], text),
         managed: (value: boolean) => put(managed, { enabledPlugins: { 'alfred-mods@m': value } }),
         keys: () => enabledKeysFor(project, { CLAUDE_CONFIG_DIR: account }, { layout: { ...layout, managedSettingsFile: () => managed } as never }),
-        cli: (...args: string[]) =>
-        {
-            const env = { ...process.env, CLAUDE_CONFIG_DIR: account, CLAUDE_PROJECT_DIR: project };
-            const r = spawnSync(process.execPath, [CLI, '--graph', GRAPH, '--recs', RECS, ...args], { encoding: 'utf8', env, cwd: project });
-            return { out: r.stdout, err: r.stderr, code: r.status };
-        },
+        cli: (...args: string[]) => call(['--recs', RECS, ...args]),
+        cliWithoutRecs: (...args: string[]) => call(args),
     };
 }
 
@@ -143,7 +145,7 @@ test('--table plugins: claude-hud reads recommended with no alfred-mods, and not
         fs.writeFileSync(path.join(on.project, 'sel.json'), '{}');
         on.enable(scope);
         const r = on.cli('--selection', path.join(on.project, 'sel.json'), '--table', 'plugins');
-        assert.doesNotMatch(row(r.out), /recommended\s*\|/, scope);
+        assert.match(row(r.out), /^\s*\d+ \| claude-hud\s+\| -\s+\|/, `${scope}: the row is there and unmarked`);
         assert.strictEqual(r.out.split('\n').filter((l) => l === LINE).length, 1, `${scope}: the line, once`);
     }
     const off = machine();
@@ -215,4 +217,58 @@ test('update over an install that has claude-hud and alfred-mods enabled: claude
     assert.ok(calls.some((call) => /^plugin update claude-hud@claude-hud /.test(call)), `the update left claude-hud as it was:\n${calls.join('\n')}`);
     assert.match(outAt(outs, 2), /claude-hud/, 'the read-back lists claude-hud as installed');
     assert.strictEqual(result.redundant, 'redundant: plugin claude-hud - alfred-mods is enabled and its band shows the same (context, usage, tools, agents)\n');
+});
+
+// Finding 1 of round 1: the workspace fit checks run from the root and name the child with --ignored-in. The child's own
+// settings decide, never the root's.
+test('--redundant --ignored-in: alfred-mods on in the root alone gives the child no row, and on in the child alone gives it one', () =>
+{
+    const m = machine();
+    const child = path.join(m.project, 'child');
+    fs.mkdirSync(path.join(child, '.claude'), { recursive: true });
+    const inventory = path.join(m.project, 'installed.json');
+    fs.writeFileSync(inventory, JSON.stringify({ plugins: ['claude-hud'] }));
+    const check = () => m.cli('--redundant', '--ignored-in', child, '--installed', inventory, '--stacks', '').out;
+    m.enable('local');
+    assert.strictEqual(check(), '', 'alfred-mods only in the root settings.local.json: the child keeps claude-hud');
+    assert.match(m.cli('--redundant', '--installed', inventory, '--stacks', '').out, /^redundant: plugin claude-hud/, 'the root itself still gets the row');
+    fs.rmSync(path.join(m.project, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(child, '.claude', 'settings.local.json'), JSON.stringify({ enabledPlugins: { 'alfred-mods@envoydev': true } }));
+    assert.match(check(), /^redundant: plugin claude-hud - alfred-mods is enabled/, 'alfred-mods in the child alone: the row');
+});
+
+test('--project names the project whose settings decide, over the environment and the cwd', () =>
+{
+    const m = machine();
+    const other = path.join(m.project, 'other');
+    fs.mkdirSync(path.join(other, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(other, '.claude', 'settings.json'), JSON.stringify({ enabledPlugins: { 'alfred-mods@x': true } }));
+    const inventory = path.join(m.project, 'installed.json');
+    fs.writeFileSync(inventory, JSON.stringify({ plugins: ['claude-hud'] }));
+    assert.strictEqual(m.cli('--redundant', '--installed', inventory, '--stacks', '').out, '');
+    assert.match(m.cli('--redundant', '--project', other, '--installed', inventory, '--stacks', '').out, /^redundant: plugin claude-hud/);
+});
+
+// Finding 2 of round 1: configure's DELTA table passes no --recs. The line still comes, from the snapshot's own data, and
+// nothing else of the table changes.
+test('--table plugins --installed with no --recs: the line and the row why where alfred-mods is enabled, the table otherwise as before', () =>
+{
+    const sel = (m: ReturnType<typeof machine>) => { const file = path.join(m.project, 'sel.json'); fs.writeFileSync(file, '{}'); return file; };
+    const inv = (m: ReturnType<typeof machine>, plugins: string[]) => { const file = path.join(m.project, 'installed.json'); fs.writeFileSync(file, JSON.stringify({ plugins })); return file; };
+    const delta = (m: ReturnType<typeof machine>, plugins: string[]) => m.cliWithoutRecs('--selection', sel(m), '--table', 'plugins', '--installed', inv(m, plugins)).out;
+    const plain = machine();
+    const before = delta(plain, ['claude-hud']);
+    assert.ok(!before.includes('not recommended'), 'no alfred-mods, no line');
+    const on = machine();
+    on.enable('user');
+    for (const plugins of [['claude-hud'], []])
+    {
+        const out = delta(on, plugins);
+        assert.strictEqual(out.split('\n').filter((l) => l === LINE).length, 1, `the line, once (${plugins.length ? 'installed' : 'absent'})`);
+        assert.ok(out.split('\n').some((l) => (l.split('|')[1] ?? '').trim() === 'claude-hud' && l.endsWith(LINE)), 'the row why column carries it');
+    }
+    const counts = (out: string) => out.split('\n').find((l) => l.startsWith('counts:'));
+    const statusOf = (out: string) => (out.split('\n').find((l) => (l.split('|')[1] ?? '').trim() === 'claude-hud') ?? '').split('|')[2]?.trim();
+    assert.strictEqual(counts(delta(on, ['claude-hud'])), counts(before), 'the counts line is as before');
+    assert.strictEqual(statusOf(delta(on, ['claude-hud'])), statusOf(before), 'an installed row keeps its state');
 });
