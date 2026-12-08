@@ -539,13 +539,27 @@ export function registrations({ projectRoot, accountFile = accountFileOf() }: { 
 }
 
 const readJsonFile = <T extends object = Record<string, unknown>>(file: string): T | null => { try { return JSON.parse((readText(file) || 'null').replace(/^\uFEFF/, '')); } catch { return null; } };
-// `enabledPlugins` as the settings resolve it for this project: the account file, then the project's settings.json, then
-// its settings.local.json, the later winning - the order capture-awareness's inventory reads them in.
-export function enabledPlugins(projectRoot: string, env: Env = process.env): Map<string, boolean>
+// The managed settings file per OS (code.claude.com/docs/en/managed-settings, 'Deploy a managed settings file'), the same
+// paths hooks/layout.mts managedSettingsFile gives: a copied skill cannot import from the hooks folder.
+export function managedSettingsFile(platform: string = process.platform, env: Env = process.env): string
+{
+    if (platform === 'darwin') return '/Library/Application Support/ClaudeCode/managed-settings.json';
+    if (platform === 'win32') return path.win32.join(env.ProgramFiles || 'C:\\Program Files', 'ClaudeCode', 'managed-settings.json');
+    return '/etc/claude-code/managed-settings.json';
+}
+// `enabledPlugins` as the settings resolve it for this project, each file overriding the ones before it, in the order Claude
+// Code gives them precedence (code.claude.com/docs/en/settings, 'Settings precedence'): the account file, the project's
+// settings.json, its settings.local.json, then the managed policy - managed-settings.json first and its managed-settings.d
+// drop-ins after it in name order. A file that is missing or not JSON adds nothing. `managedFile` stands in for the OS
+// path, for a test.
+export function enabledPlugins(projectRoot: string, env: Env = process.env, managedFile: string = managedSettingsFile(process.platform, env)): Map<string, boolean>
 {
     const state = new Map<string, boolean>();
     const account = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');
-    for (const file of [account, path.join(projectRoot, '.claude', 'settings.json'), path.join(projectRoot, '.claude', 'settings.local.json')])
+    const dropDir = path.join(path.dirname(managedFile), 'managed-settings.d');
+    let drops: string[] = [];
+    try { drops = fs.readdirSync(dropDir).filter((n) => n.endsWith('.json') && !n.startsWith('.')).sort().map((n) => path.join(dropDir, n)); } catch { /* none */ }
+    for (const file of [account, path.join(projectRoot, '.claude', 'settings.json'), path.join(projectRoot, '.claude', 'settings.local.json'), managedFile, ...drops])
     {
         const data = readJsonFile<{ enabledPlugins?: unknown }>(file);
         const map = data && typeof data === 'object' ? data.enabledPlugins : null;
