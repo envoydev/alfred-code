@@ -307,6 +307,13 @@ test('report: validate keeps its own pattern set', () =>
     assert.deepStrictEqual(validate.filter((l) => l.includes('dropping skill')), ['==> installed-only: dropping skill npm - named by --drop']);
 });
 
+test('report: validate shows the overwrite of a hand-edited copy', () =>
+{
+    const line = '==>   overwriting a hand-edited copy: .claude/skills/npm/SKILL.md';
+    assert.deepStrictEqual(reportOf(['==> other line', line], 'validate'), [line]);
+    assert.deepStrictEqual(reportOf(['==> other line', line], 'configure'), [line]);
+});
+
 test('report: a not-applied drop carries its required: reason', () =>
 {
     for (const body of ['configure', 'validate'] as const)

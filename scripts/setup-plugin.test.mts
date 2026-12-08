@@ -1025,7 +1025,9 @@ test('configure and validate inventory through --print-plan --plan-out and apply
         const body = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', `${name}.md`), 'utf8');
         assert.match(body, /--installed-only --print-plan --plan-out "\$TMP\/installed\.json"/, `${name} inventories through the read-back`);
         assert.match(body, /plan answered:\s+hooks=<yes\|no>\s+agents=<yes\|no>/, `${name} reads the answered line`);
-        assert.match(body, /derive-state\.js" --delta --installed "\$TMP\/installed\.json"|derive-state\.js"\n--delta --installed "\$TMP\/installed\.json"/, `${name} builds the --add / --drop delta`);
+        // validate's delta is apply-plan's `plan` call (its raw delta in delta.out); configure still derives it by hand until its body moves.
+        if (name === 'validate') assert.match(body, /apply-plan\.js" plan --repo "\$TMP\/repo" --installed "\$TMP\/installed\.json" --selection "\$TMP\/selection\.txt" --picked "\$TMP\/final\.json" --scope <scope> --delta-out "\$TMP\/delta\.out" --keep-pins/, 'validate plans the --add / --drop delta through apply-plan');
+        else assert.match(body, /derive-state\.js" --delta --installed "\$TMP\/installed\.json"|derive-state\.js"\n--delta --installed "\$TMP\/installed\.json"/, `${name} builds the --add / --drop delta`);
         assert.match(body, /Never\s+`--selection`\s+on this seed/, `${name} never applies a whole selection on the Node seed`);
         assert.match(body, /stays loaded/, `${name} reports a skill a kept entry still carries`);
         assert.match(body, /not applied/, `${name} reports a drop something kept requires`);
@@ -1059,6 +1061,8 @@ test('a hand-edited library copy is reported before an apply overwrites it, and 
     assert.match(step1, /library-check\.js" --project \. --source "\$TMP\/repo"/, 'validate checks the copies at inventory time');
     for (const [name, body] of [['update.md', updateText()], ['validate.md', validate], ['configure.md', read('configure.md')]] satisfies [string, string][])
     {
+        // validate's report filter is `apply-plan report --for validate`: its pattern set holds the overwrite line (a test below pins it).
+        if (name === 'validate.md') { assert.ok(body.includes('apply-plan.js" report --for validate --log "$TMP/install.log" --delta "$TMP/delta.out"'), 'validate.md reports through apply-plan'); continue; }
         const filters = body.split('\n').filter((l) => /grep -a?E '[^']*' "\$TMP\/install\.log"/.test(l));
         assert.ok(filters.length > 0, `${name} has a report filter`);
         assert.ok(filters.some((l) => /overwriting a hand-edited copy/.test(l)), `${name}: no report filter shows the overwrite`);
@@ -1596,7 +1600,7 @@ test('C16: validate applies with --keep-pins, cleans up by name, prints every ba
     assert.match(v, /by name, `rm -rf "\$TMP" "\$MARK"` after the resolve block, never a glob/);
     assert.match(v, /a step with nothing to do prints its banner with ONE line saying why/);
     assert.match(v, /skips the ask only when it names THIS credential in THIS file/);
-    assert.match(v, /Redirect the delta to `"\$TMP\/delta\.out"`/);
+    assert.match(v, /--delta-out "\$TMP\/delta\.out" --keep-pins/, 'the plan call writes the delta to a file and keeps pins');
 });
 
 test('C46: configure runs its installer only after the placement ask, and names which in the narration line', () => {
@@ -2098,7 +2102,7 @@ test('validate and configure: a failed or timed-out probe offers nothing, and IN
 test('validate: the six mode keys are reported as modes with their command and kept out of the variables.js set call', () => {
     const body = cmdBody('validate');
     const step8 = flat((/## 8\. Environment[\s\S]*?\n## 9\./.exec(body) ?? [])[0] ?? '');
-    const step10 = flat((/## 10\. Apply[\s\S]*?stack-select\.js/.exec(body) ?? [])[0] ?? '');
+    const step10 = flat((/## 10\. Apply[\s\S]*?apply-plan\.js/.exec(body) ?? [])[0] ?? '');
     for (const key of MODE_KEYS) assert.ok(step10.includes(`\`${key}\``), `step 10 names ${key}`);
     assert.match(step10, /mode key[^.]*(is|are) (reported|a mode)/i, 'step 10 reports them as modes');
     assert.match(step8, /`mode <command>` is a \*\*MODE KEY\*\*[\s\S]*?reported as a mode with its state/, 'step 8 reads the mode rows from the env state');

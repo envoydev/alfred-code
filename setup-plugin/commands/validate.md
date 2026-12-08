@@ -478,29 +478,39 @@ MISSING `ALFRED_CODE_DOCS_VERSIONING` row is the one exception: never fold it in
 table's preview a step stale, and report its printed line. Every other accepted row still goes
 through `variables.js set` or that merge. A mode key (`ALFRED_CODE_AUTO_RUN`, `ALFRED_CODE_AUTO_COMPACT`,
 `ALFRED_CODE_SCORING`, `ALFRED_CODE_SCORING_LEVEL`, `ALFRED_CODE_SCORING_ROUNDS`, `ALFRED_CODE_GUARD_LEVEL`) is a mode, never in that `variables.js set`:
-step 8 named its command, and the user types it. Emit + prereq-check it -
-`node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/final.json" --graph "$TMP/repo/meta/stack-graph.json" --emit "$TMP/selection.txt" --check`,
-output to `$TMP/select.out` - then:
+step 8 named its command, and the user types it. Emit + prereq-check it with ONE call -
+
+```bash
+node "$TMP/repo/scripts/apply-plan.js" check --repo "$TMP/repo" --selection "$TMP/final.json"
+```
+
+It closes the selection, writes `$TMP/selection.txt` beside `final.json`, and prints the prereq report, then one `blocker: <need>` line per unmet blocker (exit 1 when there is one) - then:
 
 - **Keep, before the apply.** While `include` printed a `set-aside:` line, REDUNDANT and accepted JUDGMENT-DROP rows
   show `kept for <rels>`. The keep covers REDUNDANT and accepted JUDGMENT-DROP rows and never a retired row: a migration row goes
   everywhere. On a yes, each `drop` of such a row gets `workspace-include.md`'s keep call once, and each keep call runs
   before step 10's apply. A `!!` keep and a user-scope plugin (that file's two cases) leave the drop set: leave that row's `--drop` flag off the installer call.
-- **Apply**: run the delta, then the installer from the snapshot. `node "$TMP/repo/scripts/derive-state.js" --delta --installed "$TMP/installed.json" --selection "$TMP/selection.txt" --picked "$TMP/final.json"`
-  prints one `add <line>` / `drop <line>` per accepted change against step 1's read-back, or
-  `none` - which with no environment row accepted means there is nothing to apply: say so, run
-  nothing. After it come the lines the run leaves OFF: `kept-off <line>` (a switched-off item the
-  closure re-requires but no accepted add names - report it as staying off) and `keep-parked plugin
-  <name>` (a parked plugin the read-back would enable - a `--drop` whenever the installer runs, no
-  reason on its own to run it). Redirect the delta to `"$TMP/delta.out"` and build the flags from that file
-  in the installer's own call - never a `while read ... done < <(...)`:
-  a process substitution hides a failure from `pipefail`, and one run applied `adds=0` from a temp dir it had
-  not written to (audit 2026-10-20 C46, 4f2bfdee). Otherwise:
+- **Apply**: plan the run, then run the installer from the snapshot. ONE call:
+
+  ```bash
+  node "$TMP/repo/scripts/apply-plan.js" plan --repo "$TMP/repo" --installed "$TMP/installed.json" --selection "$TMP/selection.txt" --picked "$TMP/final.json" --scope <scope> --delta-out "$TMP/delta.out" --keep-pins [--kept-for-child '<line>']... [--other-changes <n>]
+  ```
+
+  It derives each accepted change against step 1's read-back, writes the raw delta to `$TMP/delta.out` (one `add <line>` /
+  `drop <line>` per change, or `none`, then the `kept-off` and `keep-parked` lines) and prints `nothing to apply` - say so,
+  run nothing - or `run: <the installer call>`. `--other-changes <n>` is the number of environment rows accepted in step 8
+  (`none` with no environment row accepted means there is nothing to apply). Each keep call that took a drop line out of
+  the drop set (the keep step above) is one `--kept-for-child '<line>'`, the line as the delta printed it, so that row's
+  `--drop` flag is left off. After it come the lines the run leaves OFF: `kept-off <line>` (a switched-off item the
+  closure re-requires but no accepted add names - report it as staying off) and `keep-parked plugin <name>` (a parked
+  plugin the read-back would enable - a `--drop` whenever the installer runs, no reason on its own to run it). Otherwise
+  run the printed `run:` line from the snapshot with `2>&1 | tee "$TMP/install.log"` after it. It is the installer's own call, in the
+  form below, built from the same delta, so nothing the reconcile did not touch moves:
   `node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only [--add '<line>']... [--drop '<line>']... --keep-pins 2>&1 | tee "$TMP/install.log"`
   - `--keep-pins` always: a reconcile never resets a deliberate local model/effort pin, and resetting one is
   configure's ask, not this command's (a run without it logged `keep-pins=off` and reset every pin unasked -
   audit 2026-10-20 C16, e43969a7). One `--add` per `add` line, one `--drop` per `drop` and `keep-parked` line, each quoted,
-  applied on top of the same read-back, so nothing the reconcile did not touch moves. Never
+  applied on top of the same read-back. Never
   `--selection` on this seed: that route neither removes nor disables what the reconcile dropped,
   and it stamps every carried item as a pick. On `ALFRED_CODE_SEED=shell` the frozen twin no
   longer runs: print `the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer` and stop.
@@ -508,7 +518,7 @@ output to `$TMP/select.out` - then:
   ones are simply re-laid, harmless. Show the prereq report first; never install past a blocker.
 - **Removes**: on the Node seed the `--drop` lines ARE the removal, applied by that run: a hook
   on the plugin route is named in `ALFRED_CODE_HOOKS_OFF`, and a copied or library skill, agent,
-  rule or hook loses its file - an agent its link and store folder too, a copied hook its wiring. Report them from `grep -E 'installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|scope, not this run|removed \(dropped\)|overwriting a hand-edited copy' "$TMP/install.log"` - for each `--drop <line> not applied - something kept requires it` among them, its reason is `grep -F 'installed-only: required: <line> ' "$TMP/install.log"`; a `dropping plugin <name>` for a `keep-parked` name is no removal, leave it out: `skill <name> stays loaded` is a core
+  rule or hook loses its file - an agent its link and store folder too, a copied hook its wiring. Report them from the lines `apply-plan report` prints in step 11 (its removal lines, each `--drop <line> not applied - something kept requires it` followed by its reason line; a `dropping plugin <name>` for a `keep-parked` name is already left out): `skill <name> stays loaded` is a core
   skill, which the core plugin goes on carrying - report it as carried, never as removed; `--drop
   <line> not applied` is an item something kept requires, or an always-on rule or skill (`locked`) -
   report it as kept, with the reason; a stack entry enabled at a broader scope is switched off for this
@@ -543,6 +553,15 @@ Nothing printed: no project is joined below, and none is set aside - go on to st
 with the plan: the fit check per child, its asks and the cascade, before step 11.
 
 ## 11. Post-check
+
+Where the installer ran in step 10 (with 'nothing to apply' there is no log), read what it did first:
+
+```bash
+node "$TMP/repo/scripts/apply-plan.js" report --for validate --log "$TMP/install.log" --delta "$TMP/delta.out"
+```
+
+It prints the log's removal lines - what the `--drop` lines removed, kept or switched off - and nothing when the run removed
+nothing; step 10's 'Removes' says how to report each.
 
 Report per category what was added, removed - signal-backed and JUDGMENT-labeled separately -
 and left as-is (disputed detections, deliberate extras, declined suggestions, declined

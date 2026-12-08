@@ -46,6 +46,125 @@
         ]
       }
     },
+    "scripts/apply-plan.js": {
+      "check": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--repo": [
+            {
+              "kind": "runDir",
+              "suffix": "repo"
+            }
+          ],
+          "--selection": [
+            {
+              "kind": "runDir",
+              "suffix": "final.json"
+            }
+          ]
+        },
+        "required": [
+          "--repo",
+          "--selection"
+        ]
+      },
+      "plan": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--delta-out": [
+            {
+              "kind": "runDir",
+              "suffix": "delta.out"
+            }
+          ],
+          "--installed": [
+            {
+              "kind": "runDir",
+              "suffix": "installed.json"
+            }
+          ],
+          "--keep-pins": [
+            true
+          ],
+          "--kept-for-child": [
+            {
+              "kind": "phrase"
+            }
+          ],
+          "--other-changes": [
+            {
+              "kind": "word"
+            }
+          ],
+          "--picked": [
+            {
+              "kind": "runDir",
+              "suffix": "final.json"
+            }
+          ],
+          "--repo": [
+            {
+              "kind": "runDir",
+              "suffix": "repo"
+            }
+          ],
+          "--scope": [
+            {
+              "kind": "word"
+            }
+          ],
+          "--selection": [
+            {
+              "kind": "runDir",
+              "suffix": "selection.txt"
+            }
+          ]
+        },
+        "required": [
+          "--delta-out",
+          "--installed",
+          "--keep-pins",
+          "--picked",
+          "--repo",
+          "--scope",
+          "--selection"
+        ]
+      },
+      "report": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--delta": [
+            {
+              "kind": "runDir",
+              "suffix": "delta.out"
+            }
+          ],
+          "--for": [
+            {
+              "kind": "literal",
+              "value": "validate"
+            }
+          ],
+          "--log": [
+            {
+              "kind": "runDir",
+              "suffix": "install.log"
+            }
+          ]
+        },
+        "required": [
+          "--delta",
+          "--for",
+          "--log"
+        ]
+      }
+    },
     "scripts/audit-install.js": {
       "": {
         "positionals": [
@@ -74,10 +193,6 @@
             }
           ],
           "--picked": [
-            {
-              "kind": "runDir",
-              "suffix": "final.json"
-            },
             {
               "kind": "runDir",
               "suffix": "raw.json"
@@ -662,10 +777,6 @@
             true
           ],
           "--selection": [
-            {
-              "kind": "runDir",
-              "suffix": "final.json"
-            },
             {
               "kind": "runDir",
               "suffix": "installed.json"
