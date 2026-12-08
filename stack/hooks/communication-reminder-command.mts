@@ -335,7 +335,7 @@ const clearTimeoutMarker = () => { const m = timeoutMarker(); try { if (m) fs.rm
 // A mode is switched by its command, typed alone on its line (hook-prelude.mts modeFlags). A mode's state for this prompt
 // is that line, else the stored state - computed here, never read back after the start hook's write, since the two
 // hooks run in parallel: an auto-run `on` counts only when autoRunRefusal says '', else the stamp live for this session
-// decides; the scoring command writes the session's SCORING- file, which outranks ALFRED_CODE_SCORING, and gets its
+// decides; the scoring command saves ALFRED_CODE_SCORING to the checkout's mode file (mode-settings.mts writeModes) and gets its
 // `[mode]` line - the first line of the context, since the command file tells the model to say a line starting so. A
 // seat's prompt and a missing prelude carry no line. Each other line rides after the budget with one leading space.
 const AUTO_LINE = 'auto-run: on - each ask takes its (Recommended) option; only /alfred-code:mode:auto-run off ends it';

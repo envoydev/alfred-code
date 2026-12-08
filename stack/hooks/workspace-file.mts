@@ -121,7 +121,7 @@ const isCategory = (category: string): boolean => CATEGORIES.includes(category) 
 const isParent = (v: unknown): v is string => typeof v === 'string' && PARENT_RE.test(v);
 const isRole = (v: unknown): v is Role => v === 'root' || v === 'standalone';
 const isAbove = (v: unknown): v is string => v === 'none' || isParent(v);
-const isPlainObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+export const isPlainObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 const shown = (v: unknown): string | undefined => (typeof v === 'string' ? `'${v}'` : JSON.stringify(v));
 
 export function emptyRecord(): WorkspaceRecord

@@ -176,7 +176,7 @@ export type WriteStampOptions = {
 // N1 (R58 fix round 2, security): a stamp is a project file a clone can fill with ANY text, so a
 // name it records - a skill, a seat or a rule - is validated before it ever reaches a path join, a
 // copy, a printed 'rm -rf' or a selection line: library-check.js's rows,
-// library-stamp.js's session echo, derive-state.js's stampCarried. One path segment, the shape the
+// library-stamp.js's session echo, derive-state-command.mts's stampCarried. One path segment, the shape the
 // installer itself gives an item name (lowercase letters, digits, dot, underscore, hyphen, starting
 // with a letter or digit); never empty, never '.' or '..', no '/' or '\'. The regex alone already
 // excludes a traversal segment, but the containment check is what actually gates behaviour - a name
@@ -547,7 +547,7 @@ export function markLine(file: string, key: string, value: string | null)
 }
 
 // I3 (R47): the `scope:` line alone - what `update` with no `--scope` resolves against, since the
-// stamp is the only record of what the LAST install actually used (args.js leaves the flag '' rather
+// stamp is the only record of what the LAST install actually used (args.mts leaves the flag '' rather
 // than default it, exactly like docsVersioning/memoryLevel already do).
 export function readStampScope(file: string | null)
 {
@@ -858,7 +858,7 @@ export function installState(projectRoot: string)
 }
 
 // M5 (Task 18b fix round 1): the scope the last install used, for a command to pass back to the
-// installer - a `global` line as `user` (args.js reads the flag the same way), and anything else -
+// installer - a `global` line as `user` (args.mts reads the flag the same way), and anything else -
 // no stamp, no line, a hand-edited value - as `project`, the floor every scope always had. Read in the
 // tree the command runs in, never a worktree's main checkout (R95 stops those before this read).
 const SCOPES = ['project', 'user', 'local'];

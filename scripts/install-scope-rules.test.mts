@@ -14,7 +14,6 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { isolateHookSuite } from './hook-test-env.mts';
-import { outAt } from './seed-sandbox.mts';
 
 isolateHookSuite();
 
@@ -23,7 +22,7 @@ const P = await import('./install/plugins-command.mts');
 const settings = await import('./install/settings.mts');
 const stamp = await import('./install/stamp-command.mts');
 const { itemScopes } = await import('./install/selection.mts');
-const { seedRun, POSIX_ONLY } = await import('./seed-sandbox.mts');
+const { seedRun, POSIX_ONLY, outAt } = await import('./seed-sandbox.mts');
 const ROOT = path.join(import.meta.dirname, '..');
 
 function cli(fails: string[] = [])

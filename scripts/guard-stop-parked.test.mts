@@ -71,8 +71,7 @@ const transcript = (rows: Payload[] = []) =>
     fs.writeFileSync(file, [...base, ...rows].map((row) => JSON.stringify(row)).join('\n') + '\n');
     return file;
 };
-// The hook's stderr is text: verdictResult types it unknown.
-const stopResult = (run: SpawnSyncReturns<string>) => { const result = verdictResult(run); return { ...result, stderr: result.stderr as string }; };
+const stopResult = (run: SpawnSyncReturns<string>) => verdictResult(run);
 const stop = (p: Project, sid: string, text: string, extra: Payload = {}) => stopResult(spawnSync(process.execPath, [HOOK], {
     input: JSON.stringify({ hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: transcript(), last_assistant_message: text, background_tasks: [], ...extra }),
     encoding: 'utf8', env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: p.log, ...env(p) },

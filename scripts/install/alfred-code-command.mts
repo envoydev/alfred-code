@@ -2277,7 +2277,7 @@ export function forgeCliStep(ctx: ForgeCtx): void
     let plan;
     try
     {
-        // Loaded here, on the flag alone: importing forge-session-command.mts loads the forge engine and turns on blocking stdio.
+        // Loaded here, on the flag alone: importing forge-session-command.mts loads the forge engine.
         const fsn = (require('../../stack/hooks/forge-session-command.mts') as typeof import('../../stack/hooks/forge-session-command.mts'));
         plan = fsn.cliPlan(fsn.profile(ctx.projectRoot, { ...ctx.env, CLAUDE_PROJECT_DIR: ctx.projectRoot }), { platform: ctx.rt.platform || process.platform, hasBrew: Boolean(ctx.rt.which('brew', { env: ctx.env })), env: ctx.env });
     }

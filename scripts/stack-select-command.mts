@@ -230,8 +230,8 @@ export function detectBasics(): { bins: Record<string, boolean>; envs: Record<st
 
 // Impure - probe the current machine. bins: is the command on PATH; envs: is
 // the variable set and non-empty. Kept thin; the pure evaluator is the tested
-// part. Extend the probe lists as the prereq map grows. The forge reader is loaded here alone: on import it runs the
-// hook prelude, which applies the project's variables to this process.
+// part. Extend the probe lists as the prereq map grows. The forge reader and its classifier are loaded here alone,
+// so a module that imports this file for the closure loads neither.
 export async function detectEnvironment(opts?: { cwd?: string }): Promise<Detected>
 {
     opts = opts || {};
