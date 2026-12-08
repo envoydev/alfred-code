@@ -494,7 +494,7 @@ Run, with `--hooks-answered` whenever the Hooks area was walked this run, so a w
 node "$TMP/repo/scripts/apply-plan.js" check --repo "$TMP/repo" --selection "$TMP/raw.json" [--hooks-answered]
 ```
 
-It closes the selection, writes `$TMP/selection.txt` beside `raw.json` and prints the prereq report, then one `blocker: <need>` line per unmet blocker (exit 1 when there is one). **Fixed shape, three blocks:** (1) one
+It closes the selection, writes `$TMP/selection.txt` beside `raw.json` and prints the `unknown:` and `required:` lines, the prereq report, then one `blocker: <need>` line per unmet blocker (exit 1 when there is one). **Fixed shape, three blocks:** (1) one
 verdict line - `blockers: N · warnings: N`; (2) the closed selection grouped by category - closure
 adds marked with their reasons, the final drop list (incl. accepted orphans) named; (3) each
 blocker with its fix, each warning listed. Never run past a blocker
@@ -528,6 +528,8 @@ kept, or the plugins layer not walked); the narration line before the call names
 `placement: not asked - <why>`). That answer is where the `--scope-of` flags come from, so an installer run
 before it owes a second run when the answer moves an item (audit 2026-10-20 C46, 878f253d).
 
+**At a root with a set-aside child, the keep before the call.** Each drop line shows `kept for <rels>` in the walk's tables. Its drops at a root with a set-aside child take the same keep call before its apply, once per item, as validate does: the call printed with the `include` output, whose `!!` case and user-scope plugin case apply here too.
+
 **First, is there anything to do?** Plan the run, once the placement answer is in, with ONE call:
 
 ```bash
@@ -542,9 +544,9 @@ as added; `keep-parked plugin <name>` is a parked plugin the read-back would oth
 it as a `--drop` whenever the installer runs, but it is no reason to run it. Every answer the call rests on is one flag
 of it, passed as the Any OS line below shows it: `--keep-pins` on the pins ask's 'Keep them', one `--scope-of` per item the
 placement answer moved, `--docs-versioning` and the rest as that line's notes say. `--other-changes <n>` is the number of
-env, permission-mode and plugin-settings changes chosen, plus each removal the installer does not make. Each keep call
-below that took a drop line out of the drop set is one `--kept-for-child '<line>'`, the line as the delta printed it, so
-that row's `--drop` flag is left off. When it prints `nothing to apply`, print ONE line - `unchanged - nothing to
+env, permission-mode and plugin-settings changes chosen, plus each removal the installer does not make. Each drop line the keep
+above took out of the drop set - a `!!` keep, or a user-scope plugin row, which takes no keep call (that file's two cases)
+- is one `--kept-for-child '<line>'`, the line as the delta printed it, so that row's `--drop` flag is left off. When it prints `nothing to apply`, print ONE line - `unchanged - nothing to
 install, nothing to remove` - and skip to step 12 (a rename or place answer is a change: the installer runs). Do not run the installer to prove it (measured: a run whose
 selection it had itself proved identical spent 2 API messages and 351,777 re-sent tokens on an
 installer pass whose only real effect was resetting the agent model/effort pins).
@@ -553,8 +555,6 @@ Otherwise, run the printed `run:` line **from the snapshot**; it passes `--sourc
 lands the same revision step 1 previewed. One fixed capture form, always - `2>&1 | tee
 "$TMP/install.log"` after the printed line, so the post-install read below has a file that was actually
 written (the shared contract is in `source-protocol.md`'s 'Capture the installer's own output'). It is the installer's own call, in the form below, built from the same delta.
-
-**At a root with a set-aside child, the keep before the call.** Each drop line shows `kept for <rels>` in the walk's tables. Its drops at a root with a set-aside child take the same keep call before its apply, once per item, as validate does: the call printed with the `include` output, whose `!!` case and user-scope plugin case apply here too.
 
 **In a child, the ignores before the call.** A dropped `from root` item is an ignore of the parent's item and an
 added `ignored` one takes its ignore back: one call before the installer, `node "$TMP/repo/scripts/workspace.js" ignore

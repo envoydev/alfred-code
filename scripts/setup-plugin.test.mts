@@ -1043,6 +1043,17 @@ test('configure and validate inventory through --print-plan --plan-out and apply
     }
 });
 
+test('configure: the keep for a set-aside child comes before the plan call that takes --kept-for-child, both cases named', () =>
+{
+    const configure = flat(fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'configure.md'), 'utf8'));
+    const placement = configure.indexOf('**Before the call, the placement answer.**');
+    const keep = configure.indexOf('**At a root with a set-aside child, the keep before the call.**');
+    const plan = configure.indexOf('apply-plan.js" plan --repo');
+    assert.ok(placement >= 0 && keep > placement && plan > keep, 'placement answer, then the keep, then the plan call');
+    assert.match(configure, /a `!!` keep, or a user-scope plugin row, which takes no keep call[^`]*is one `--kept-for-child '<line>'`/, 'both cases leave the drop set through --kept-for-child');
+    assert.match(configure, /`--other-changes <n>` is the number of env, permission-mode and plugin-settings changes chosen/, 'the counting sentence');
+});
+
 test('configure emits hook none when its Hooks area was walked, and update has no global mode', () =>
 {
     const configure = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'configure.md'), 'utf8');
