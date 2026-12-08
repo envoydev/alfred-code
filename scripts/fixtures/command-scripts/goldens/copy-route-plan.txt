@@ -1,0 +1,1 @@
+run: node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope project --installed-only --add 'skill dotnet-realtime' --drop 'skill npm' --scope-of claude-hud=global --memory docs  # configure.md:518-548

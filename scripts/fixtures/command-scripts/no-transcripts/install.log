@@ -1,0 +1,122 @@
+==> source: <plugin> (provided) @ develop 207f4c9a9c68
+==> action: update [scope=project, account=<sandbox>/acct]
+==> installed-only: adopting rule alfred-docs-root - always shipped by this release and absent here
+==> installed-only: adopting rule alfred-interaction - always shipped by this release and absent here
+==> installed-only: adopting rule alfred-navigation - always shipped by this release and absent here
+==> installed-only: adopting rule alfred-quality-gates - always shipped by this release and absent here
+==> installed-only: adopting rule alfred-security - always shipped by this release and absent here
+==> installed-only: adopting skill habits-clarify - always shipped by this release and absent here
+==> installed-only: adopting skill habits-code-comments - always shipped by this release and absent here
+==> installed-only: adopting skill habits-done-gate - always shipped by this release and absent here
+==> installed-only: adopting skill habits-evaluate-proposal - always shipped by this release and absent here
+==> installed-only: adopting skill habits-execution-strategy - always shipped by this release and absent here
+==> installed-only: adopting skill habits-plan-writing - always shipped by this release and absent here
+==> installed-only: adopting skill habits-root-cause - always shipped by this release and absent here
+==> installed-only: adopting skill habits-test-first - always shipped by this release and absent here
+==> installed-only: adopting skill capture-awareness - always shipped by this release and absent here
+==> installed-only: adopting skill capture-preferences - always shipped by this release and absent here
+==> installed-only: adopting skill capture-quality - always shipped by this release and absent here
+==> installed-only: adopting skill loop-architecture-quality - always shipped by this release and absent here
+==> installed-only: adopting skill habits-commit-checkpoint - always shipped by this release and absent here
+==> installed-only: adopting skill issue-diagnoser - always shipped by this release and absent here
+==> installed-only: adopting skill habits-adjust-agents-md - always shipped by this release and absent here
+==> installed-only: adopting skill task-implement - always shipped by this release and absent here
+==> installed-only: adopting skill loop-code-quality - always shipped by this release and absent here
+==> installed-only: adopting skill task-design - always shipped by this release and absent here
+==> installed-only: adopting skill task-solve-cross - always shipped by this release and absent here
+==> installed-only: adopting skill task-solve - always shipped by this release and absent here
+==> installed-only: adopting skill mode-auto-run - always shipped by this release and absent here
+==> installed-only: adopting skill loop-test-coverage-quality - always shipped by this release and absent here
+==> installed-only: adopting skill task-verify-code - always shipped by this release and absent here
+==> installed-only: adopting skill task-verify-plan - always shipped by this release and absent here
+==> installed-only: adopting skill review-code - always shipped by this release and absent here
+==> installed-only: adopting skill review-security - always shipped by this release and absent here
+==> installed-only: adopting skill task-version-upgrade - always shipped by this release and absent here
+==> installed-only: adopting skill mode-output-scoring - always shipped by this release and absent here
+==> installed-only: adopting skill habits-explain-topic - always shipped by this release and absent here
+==> installed-only: adding skill dotnet-realtime - named by --add
+==> installed-only: dropping plugin claude-hud - named by --drop
+==> installed-only: required: skill docs-as-code - required by rule markdown-docs
+==> installed-only: required: skill markdown-style - required by rule markdown-docs
+==> installed-only: required: skill csharp - required by agent aspnet-implementer
+==> installed-only: required: skill dotnet-data-access - required by agent aspnet-implementer
+==> installed-only: required: skill dotnet-web-backend - required by agent aspnet-implementer
+==> installed-only: required: skill dotnet-web-error-handling - required by agent aspnet-implementer
+==> keep-pins: snapshotted model/effort from 1 file(s)
+==> plugins carry 1 entr(ies); library copied: 38 skill(s), 1 agent(s)
+==> skill [library]: capture-awareness
+==> skill [library]: capture-preferences
+==> skill [library]: capture-quality
+==> skill [library]: csharp
+==> skill [library]: docs-as-code
+==> skill [library]: dotnet-data-access
+==> skill [library]: dotnet-realtime
+==> skill [library]: dotnet-web-backend
+==> skill [library]: dotnet-web-error-handling
+==> skill [library]: habits-adjust-agents-md
+==> skill [library]: habits-clarify
+==> skill [library]: habits-code-comments
+==> skill [library]: habits-commit-checkpoint
+==> skill [library]: habits-done-gate
+==> skill [library]: habits-evaluate-proposal
+==> skill [library]: habits-execution-strategy
+==> skill [library]: habits-explain-topic
+==> skill [library]: habits-plan-writing
+==> skill [library]: habits-root-cause
+==> skill [library]: habits-test-first
+==> skill [library]: issue-diagnoser
+==> skill [library]: loop-architecture-quality
+==> skill [library]: loop-code-quality
+==> skill [library]: loop-test-coverage-quality
+==> skill [library]: markdown-style
+==> skill [library]: mode-auto-run
+==> skill [library]: mode-output-scoring
+==> skill [library]: review-code
+==> skill [library]: review-security
+==> skill [library]: task-design
+==> skill [library]: task-implement
+==> skill [library]: task-solve
+==> skill [library]: task-solve-cross
+==> skill [library]: task-verify-code
+==> skill [library]: task-verify-plan
+==> skill [library]: task-version-upgrade
+==> plugin install [project]: alfred-code@envoydev
+==> plugin update [project]: alfred-code@envoydev
+==>   plugin alfred-code: NOT installed - the install above did not take (is the marketplace reachable?)
+==>   !! claude-hud has no status line yet - run /alfred-code:init to set it up
+==>   !! claude-hud@claude-hud 0.14.0 is under its safe floor 0.15.0 - GHSA-f7gq-pcm8-rxr4, GHSA-25hg-g83m-4w35 (HIGH): a repository's git config (from 0.11.1) or a partial clone's lazy fetch (from 0.0.12) runs commands while the HUD collects git state; published 2026-11-02, fixed in 0.15.0 - update it: claude plugin update claude-hud@claude-hud --scope user
+==>   hook current: docs.js
+==>   hook current: docs-command.mts
+==>   hook current: history.js
+==>   hook current: history-command.mts
+==>   hook current: layout.mts
+==>   hook current: handoff.js
+==>   hook current: handoff-command.mts
+==>   hook current: plan-status.js
+==>   hook current: plan-status-command.mts
+==>   hook current: secret-chain.mts
+==>   hook current: secrets-run.js
+==>   hook current: secrets-run-command.mts
+==>   hook current: workspace-file.mts
+==>   hook current: model-windows.json
+==> rule [library]: alfred-interaction
+==> rule [library]: alfred-quality-gates
+==> rule [library]: alfred-security
+==> rule [library]: alfred-navigation
+==> rule [library]: alfred-docs-root
+==> native rules: .claude/rules - written 5, updated 0, removed 0
+==>   .variables env: ALFRED_CODE_HISTORY seeded (3)
+==>   settings.local.json env: ALFRED_CODE_HOOKS_OFF changed since the stack wrote it - yours from here on, kept (21 chars)
+==> seats: 1 picked, copied per project and linked in .claude/agents - the plugin carries none (/alfred-code:status lists them)
+==>   preferences: .alfred/docs/preferences/GIT-PREFERENCES.md - added the locked entries it lacked: consent, checkpoint, safety, attribution, checks
+==>   awareness: watch - updated the awareness domain's watch.json - notOwned: AGENTS-AWARENESS.md
+==>   awareness: rule - refreshed - .claude/rules/alfred-awareness.md, 620 bytes, imports 0, the map's line
+==>   !! quality/ARCHITECTURE-ASSESSMENT.md predates its watch - run /capture-quality architecture-quality to put it under the session-close docs check
+==>   layout: current
+==> keep-pins: re-applied 0 local pin value(s)
+==>   skills stay as copies in .claude/skills: git does not ignore that folder here - the store needs the local scope, or an ignore line for it and 'git rm -r --cached .claude/skills'
+==>   agents stay as copies in .claude/agents: git does not ignore that folder here - the store needs the local scope, or an ignore line for it and 'git rm -r --cached .claude/agents'
+==>   stamp: <root>/.claude/alfred-code.stamp @ 207f4c9a9c68
+==>   installed/refreshed this run - skills=38, plugins=0, hooks=19, agents=1, rules=7; keep-pins=on
+==> report: .: added 41 (skill capture-awareness, skill capture-preferences, skill capture-quality, skill csharp, skill docs-as-code, skill dotnet-data-access, skill dotnet-realtime, skill dotnet-web-backend, ...), updated 0, removed 0, kept, yours 1 (skill my-team-notes)
+==> new session needed: rule files and agents load when a session starts - start one (or /clear) to pick them up

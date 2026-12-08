@@ -1,0 +1,9 @@
+[area 4 - hooks]  # status.md:117-119
+
+| hook | wired | matcher |  # status.md:246
+|---|---|---|  # status.md:246
+| guard-protected-force-push.js | plugin | Bash|PowerShell|Monitor |  # status.md:234-244
+| guard-catastrophic-rm.js | plugin | Bash|PowerShell|Monitor |  # status.md:234-244
+| instrument-tool-usage.js | off (env) | .* |  # status.md:234-244
+
+total: 3  # status.md:126

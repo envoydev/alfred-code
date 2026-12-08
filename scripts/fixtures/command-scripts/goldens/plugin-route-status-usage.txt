@@ -1,0 +1,12 @@
+[area 7 - usage]  # status.md:117-119
+
+| layer | used | never used |  # status.md:330
+|---|---|---|  # status.md:330
+| skills | 1 of 3 installed | 2: dotnet-testing, my-team-notes |  # status.md:328-336
+| agents | 0 of 1 installed | 1: aspnet-implementer |  # status.md:328-336
+| rules | 0 of 3 installed | 1: markdown-docs.md |  # status.md:328-336
+
+always-on: alfred-awareness.md, alfred-preferences.md  # status.md:337-338
+a plugin counts as installed only in the sessions a registry record reaches (its scope, project, install date and enable) or that loaded or used it; a hook scores from the rows naming its command, so one that only adds context is not observable; and a catalog-sourced row proves the stack ships the artifact, never that this project installed it  # status.md:338-341
+
+total: 3  # status.md:126

@@ -1,0 +1,2 @@
+==> installed-only: dropping plugin claude-hud - named by --drop  # configure.md:586-590
+==>   installed/refreshed this run - skills=38, plugins=0, hooks=19, agents=1, rules=7; keep-pins=on  # configure.md:586-589

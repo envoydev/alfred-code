@@ -1,0 +1,2 @@
+==> installed-only: dropping skill npm - named by --drop  # validate.md:519-523
+==>   skill removed (dropped): npm  # validate.md:519-523

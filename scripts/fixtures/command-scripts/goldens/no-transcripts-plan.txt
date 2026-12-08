@@ -1,0 +1,1 @@
+run: node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope project --installed-only --add 'skill dotnet-realtime' --drop 'plugin claude-hud' --keep-pins  # validate.md:497-514

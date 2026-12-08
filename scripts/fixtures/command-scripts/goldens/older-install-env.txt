@@ -1,0 +1,15 @@
+ALFRED_CODE_DOCS_VERSIONING	ok	git	own	-	how the captured docs are versioned  # validate.md:360-361
+ALFRED_CODE_INSTRUMENT	invalid expected 0 or 1	2	own	-	the tool-usage instrumentation switch  # validate.md:356-361
+ALFRED_CODE_SCORING	renamed-from ALFRED_CODE_SCORER	1	settings.local.json	-	grades each automatic output  # validate.md:349-351
+ALFRED_CODE_SCORING_LEVEL	invalid expected 60 to 100	150	own	-	the score an output must reach  # validate.md:356-361
+ALFRED_CODE_CONTEXT_WINDOW_FOR_1M	ok	400000	own	-	the per-message context that triggers the fresh-session offer on a 1M window  # validate.md:360-361
+ALFRED_CODE_CONTEXT_WINDOW_FOR_300K	ok	280000	own	ALFRED_CODE_CONTEXT_WINDOW_FOR_1M	the same trigger for a 300K window  # validate.md:360-361
+ALFRED_CODE_HISTORY	introduced	3	default	-	how many earlier sessions the start block shows  # validate.md:333-335
+ALFRED_CODE_HOOKS_OFF	ok		settings.local.json	-	a csv of hook names this project switches off  # validate.md:360-361
+ALFRED_CODE_WORKSPACE	no-seed	1	default	-	workspace layering switch  # validate.md:347-348
+ALFRED_CODE_AUTO_RUN	mode /alfred-code:mode:auto-run		default	-	the auto-run mode, typed by its command  # validate.md:362-366
+ALFRED_CODE_ALLOW_WRITE_OUTSIDE	other	1	settings.local.json	-	-  # validate.md:355
+ALFRED_CODE_DOCS_PATH	leftover /alfred-code:update	.alfred/docs	settings.local.json	-	-  # validate.md:342-346
+ALFRED_CODE_MONITOR	retired the monitor-session hook is gone, nothing reads the key	log	settings.local.json	-	-  # validate.md:352-355
+ALFRED_CODE_PUSH_GATE	retired the on/off keys folded into ALFRED_CODE_HOOKS_OFF; fold ALFRED_CODE_HOOKS_OFF=guard-ungated-commit:push	0	settings.local.json	-	-  # validate.md:352-355
+variables: ALFRED_CODE_SCORING set in .claude/settings.local.json (it overrides .variables here)  # validate.md:322-326

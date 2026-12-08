@@ -1,0 +1,9 @@
+[area 1 - skills]  # status.md:117-119
+
+| skill | from | origin |  # status.md:140
+|---|---|---|  # status.md:140
+| dotnet-testing | from root | library |  # status.md:133-138,149-151
+| my-team-notes | from root | user-authored |  # status.md:133-138,149-151
+| npm | own | library |  # status.md:133-138,149-151
+
+total: 3  # status.md:126

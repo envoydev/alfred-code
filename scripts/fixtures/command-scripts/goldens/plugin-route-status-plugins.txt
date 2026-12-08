@@ -1,0 +1,10 @@
+[area 5 - plugins]  # status.md:117-119
+
+| plugin | version | scope | enabled | health |  # status.md:254
+|---|---|---|---|---|  # status.md:254
+| alfred-code@envoydev | 3.0.0 | project | yes | ok |  # status.md:259-273
+| typescript-lsp@claude-plugins-official | 1.0.0 | project | yes | plugin-not-found |  # status.md:259-273
+| claude-hud@claude-hud | 0.14.0 | user | yes | !! under safe floor 0.15.0 |  # status.md:259-273
+!! claude-hud@claude-hud 0.14.0 is under its safe floor 0.15.0 - GHSA-f7gq-pcm8-rxr4, GHSA-25hg-g83m-4w35 (HIGH): a repository's git config (from 0.11.1) or a partial clone's lazy fetch (from 0.0.12) runs commands while the HUD collects git state; published 2026-11-02, fixed in 0.15.0 - update it: claude plugin update claude-hud@claude-hud --scope user  # status.md:275-279
+
+total: 3  # status.md:126
