@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { CSPROJ_SUFFIX, CS_SUFFIX, EF_CORE, KIND, PACKAGE_JSON, SERVICE_BASE, SERVICE_SCAN_KINDS, TEXT_MANIFESTS, WINDOWS_SERVICES } from './constants.mts';
+import { CSPROJ_SUFFIX, CS_SUFFIX, EF_CORE, KIND, PACKAGE_JSON, ROOT_DIR, SERVICE_BASE, SERVICE_SCAN_KINDS, TEXT_MANIFESTS, WINDOWS_SERVICES } from './constants.mts';
 import type { DotnetProject, DotnetRow, StackFacts, TextFile } from './types.mts';
 
 const MAX_BYTES = 512 * 1024;
@@ -27,23 +27,27 @@ function textOf(root: string, files: readonly string[], wanted: (file: string) =
     return out;
 }
 
-// A `ServiceBase` inheritor in a .cs file under the project's folder.
-function inheritsServiceBase(root: string, row: DotnetRow, files: readonly string[]): boolean
+const isUnder = (dir: string, base: string): boolean => base === ROOT_DIR || dir === base || dir.startsWith(`${base}/`);
+
+// A `ServiceBase` inheritor in a .cs file of the project's own folder: a project nested below it owns its folder, so its files are left out.
+function inheritsServiceBase(root: string, row: DotnetRow, rows: readonly DotnetRow[], files: readonly string[]): boolean
 {
-    const under = row.dir === '.' ? '' : `${row.dir}/`;
+    const nested = rows.filter((other) => other.dir !== row.dir && isUnder(other.dir, row.dir)).map((other) => other.dir);
     return files.some((file) =>
     {
-        if (!file.endsWith(CS_SUFFIX) || !posix(root, file).startsWith(under)) return false;
+        const rel = posix(root, file);
+        const dir = rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ROOT_DIR;
+        if (!rel.endsWith(CS_SUFFIX) || !isUnder(dir, row.dir) || nested.some((other) => isUnder(dir, other))) return false;
         const text = readText(file);
         return text !== null && SERVICE_BASE.test(text);
     });
 }
 
 // One .NET project with the markers its own files carry: an EF Core reference, a WindowsServices reference or a service host.
-function dotnetFacts(root: string, row: DotnetRow, files: readonly string[]): DotnetProject
+function dotnetFacts(root: string, row: DotnetRow, rows: readonly DotnetRow[], files: readonly string[]): DotnetProject
 {
     const text = readText(path.join(root, row.rel)) ?? '';
-    const service = WINDOWS_SERVICES.test(text) || (SERVICE_SCAN_KINDS.includes(row.kind) && inheritsServiceBase(root, row, files));
+    const service = WINDOWS_SERVICES.test(text) || (SERVICE_SCAN_KINDS.includes(row.kind) && inheritsServiceBase(root, row, rows, files));
     return { rel: row.rel, dir: row.dir, kind: row.kind, efCore: EF_CORE.test(text), windowsService: service && row.kind !== KIND.test };
 }
 
@@ -53,7 +57,7 @@ export function readStackFacts(root: string, files: readonly string[], dotnet: r
 {
     return {
         files: files.map((file) => posix(root, file)),
-        dotnet: dotnet.filter((row) => row.rel.endsWith(CSPROJ_SUFFIX)).map((row) => dotnetFacts(root, row, files)),
+        dotnet: dotnet.filter((row) => row.rel.endsWith(CSPROJ_SUFFIX)).map((row, _at, rows) => dotnetFacts(root, row, rows, files)),
         manifests: textOf(root, files, (file) => TEXT_MANIFESTS.includes(path.basename(file))),
         packageJsons: textOf(root, files, (file) => path.basename(file) === PACKAGE_JSON),
     };

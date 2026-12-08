@@ -637,6 +637,15 @@ test('--children reads each child repository at a git root and names the folder'
     assert.ok(!lines.includes('child: api'), r.stdout);
 });
 
+test('--children names the folder of a child stack from the project root, on a stack at: line', () =>
+{
+    const ws = childrenFixture({ git: true });
+    const { r, lines } = kids(ws, '--children', 'api');
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(lines.includes('stacks: aspnet'), r.stdout);
+    assert.ok(lines.includes('stack at: aspnet=api'), r.stdout);
+});
+
 test('--children leaves a joined child out at a non-git root, and --children none reads the root alone', () =>
 {
     const ws = childrenFixture({ git: false });
@@ -676,7 +685,7 @@ test('without --children the scan is unchanged', () =>
 {
     const ws = childrenFixture({ git: false });
     const { lines, found } = kids(ws);
-    assert.deepStrictEqual(lines.filter((l) => !l.startsWith('stacks: ')), [`root: ${fs.realpathSync.native(ws)}`]);
+    assert.deepStrictEqual(lines.filter((l) => !l.startsWith('stacks: ') && !l.startsWith('stack at: ')), [`root: ${fs.realpathSync.native(ws)}`]);
     assert.deepStrictEqual(found, PINNED);
 });
 

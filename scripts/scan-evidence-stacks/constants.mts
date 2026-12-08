@@ -32,13 +32,19 @@ export const KIND = {
     worker: 'worker',
     aspire: 'aspire-host',
     exe: 'exe',
+    blazor: 'blazor',
     library: 'library',
 } as const;
+// A project of these kinds serves no surface of its own: a Blazor WebAssembly client needs a host, so it reads as a library did
+// in the old marker list (no `OutputType`, no web SDK) and an all-such repo is asked.
+export const LIBRARY_KINDS: readonly string[] = [KIND.library, KIND.blazor];
 // A project of these kinds is an executable (console) unless a service marker or a UI kind came first.
 export const EXECUTABLE_KINDS: readonly string[] = [KIND.exe, KIND.worker, KIND.aspire];
 // A service host is read from the code only where no other kind has claimed the project.
 export const SERVICE_SCAN_KINDS: readonly string[] = [KIND.exe, KIND.worker, KIND.library];
 
+// A folder is a posix path from the scanned root; the root itself is `.`.
+export const ROOT_DIR = '.';
 export const CSPROJ_SUFFIX = '.csproj';
 export const CS_SUFFIX = '.cs';
 export const WINDOWS_SERVICES = /Microsoft\.Extensions\.Hosting\.WindowsServices/i;
@@ -66,4 +72,6 @@ export const TEXT_MANIFESTS: readonly string[] = [EXTENSION_MANIFEST];
 // What the scan says of the stacks: the line, the none word, and the ask for an all-library .NET repo.
 export const STACKS_LINE = 'stacks: ';
 export const NONE_WORD = 'none';
+// One line per stack, after the `stacks:` line: `stack at: <stack>=<folder>[,<folder>]`, the folders from the project root (`.` for the root).
+export const STACK_AT_LINE = 'stack at: ';
 export const LIBRARIES_ONLY_LINE = `!! scan-evidence: every .NET project here is a class library - ask which surface they serve (${DOTNET_STACKS.join(', ')}), none is detected`;

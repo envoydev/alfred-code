@@ -1,11 +1,14 @@
 import {
     ANGULAR_JSON, CAPACITOR_CONFIG, CONFIG_FILE, DOCKERFILE, DOTNET_STACKS, EXECUTABLE_KINDS, EXTENSION_CONFIG, EXTENSION_MANIFEST,
-    EXTENSION_PACKAGE, FRAMEWORK_STACKS, IONIC_CONFIG, JS_SOURCE, KIND, MANIFEST_VERSION, MODEL_SNAPSHOT, PACKAGE_JSON, STACK, TS_CONFIGS,
-    WORKFLOWS_PREFIX,
+    EXTENSION_PACKAGE, FRAMEWORK_STACKS, IONIC_CONFIG, JS_SOURCE, KIND, LIBRARY_KINDS, MANIFEST_VERSION, MODEL_SNAPSHOT, PACKAGE_JSON, ROOT_DIR,
+    STACK, TS_CONFIGS, WORKFLOWS_PREFIX,
 } from './constants.mts';
 import type { DotnetProject, StackFacts, StackReport } from './types.mts';
 
 const baseName = (rel: string): string => rel.slice(rel.lastIndexOf('/') + 1);
+const dirOf = (rel: string): string => (rel.includes('/') ? rel.slice(0, rel.lastIndexOf('/')) : ROOT_DIR);
+const isUnder = (dir: string, base: string): boolean => base === ROOT_DIR || dir === base || dir.startsWith(`${base}/`);
+const unique = (values: readonly string[]): string[] => [...new Set(values)];
 
 // One .NET project's stack, by the kind `dotnetProjects` gives it: a web, WPF, WinForms or service project, else an
 // executable (console). A class library, a test project (an xunit v3 one is an Exe too) and any other project give nothing -
@@ -20,17 +23,23 @@ function dotnetStackOf(project: DotnetProject): string | null
     return EXECUTABLE_KINDS.includes(project.kind) ? STACK.console : null;
 }
 
-function hasEntityFramework(facts: StackFacts): boolean
+// The folders of the EF Core markers: a project that references it, or the project folder above a `Migrations/` model snapshot.
+function entityFrameworkDirs(facts: StackFacts): string[]
 {
-    if (facts.dotnet.some((project) => project.efCore)) return true;
-    return facts.dotnet.length > 0 && facts.files.some((rel) => MODEL_SNAPSHOT.test(rel));
+    const projects = facts.dotnet.filter((project) => project.efCore).map((project) => project.dir);
+    if (facts.dotnet.length === 0) return projects;
+    const snapshots = facts.files.filter((rel) => MODEL_SNAPSHOT.test(rel)).map((rel) => dirOf(dirOf(rel)));
+    return unique([...projects, ...snapshots]);
 }
 
-function isBrowserExtension(facts: StackFacts): boolean
+// The folders of a browser extension's markers: a manifest with `manifest_version`, a wxt config, a package that names wxt or crxjs.
+function extensionDirs(facts: StackFacts): string[]
 {
-    if (facts.manifests.some((file) => baseName(file.rel) === EXTENSION_MANIFEST && MANIFEST_VERSION.test(file.text))) return true;
-    if (facts.files.some((rel) => EXTENSION_CONFIG.test(baseName(rel)))) return true;
-    return facts.packageJsons.some((file) => EXTENSION_PACKAGE.test(file.text));
+    return unique([
+        ...facts.manifests.filter((file) => baseName(file.rel) === EXTENSION_MANIFEST && MANIFEST_VERSION.test(file.text)).map((file) => dirOf(file.rel)),
+        ...facts.files.filter((rel) => EXTENSION_CONFIG.test(baseName(rel))).map(dirOf),
+        ...facts.packageJsons.filter((file) => EXTENSION_PACKAGE.test(file.text)).map((file) => dirOf(file.rel)),
+    ]);
 }
 
 function hasJavaScriptSource(facts: StackFacts): boolean
@@ -42,41 +51,68 @@ function hasJavaScriptSource(facts: StackFacts): boolean
 function onlyLibraries(facts: StackFacts): boolean
 {
     const own = facts.dotnet.filter((project) => project.kind !== KIND.test);
-    return own.length > 0 && own.every((project) => project.kind === KIND.library && !project.windowsService);
+    return own.length > 0 && own.every((project) => LIBRARY_KINDS.includes(project.kind) && !project.windowsService);
 }
 
-// The stacks a project's files show. A framework stack claims its own surface, so the language stacks stay out beside one;
+// The stacks a project's files show, each with the folders it was found in. A framework stack claims its own surface, so the
+// language stacks stay out beside one - except a TypeScript config in a folder no framework app owns, which is a surface of its own;
 // `typescript` covers JavaScript too.
 export function detectStacks(facts: StackFacts): StackReport
 {
-    const found = new Set<string>();
-    const names = new Set(facts.files.map(baseName));
+    const found = new Map<string, string[]>();
+    const add = (stack: string, dirs: readonly string[]): void =>
+    {
+        if (dirs.length > 0) found.set(stack, unique([...(found.get(stack) ?? []), ...dirs]));
+    };
+    const dirsOf = (wanted: (name: string) => boolean): string[] => unique(facts.files.filter((rel) => wanted(baseName(rel))).map(dirOf));
     for (const project of facts.dotnet)
     {
         const stack = dotnetStackOf(project);
-        if (stack) found.add(stack);
+        if (stack) add(stack, [project.dir]);
     }
     const dotnetLibrariesOnly = onlyLibraries(facts);
-    if (hasEntityFramework(facts)) found.add(STACK.data);
+    add(STACK.data, entityFrameworkDirs(facts));
 
-    const ionic = names.has(IONIC_CONFIG) || [...names].some((name) => CAPACITOR_CONFIG.test(name));
-    if (ionic) found.add(STACK.ionic);
-    else if (names.has(ANGULAR_JSON)) found.add(STACK.angular);
-    if (isBrowserExtension(facts)) found.add(STACK.extension);
-    if (names.has(DOCKERFILE) || facts.files.some((rel) => rel.startsWith(WORKFLOWS_PREFIX))) found.add(STACK.devops);
+    const ionicDirs = dirsOf((name) => name === IONIC_CONFIG || CAPACITOR_CONFIG.test(name));
+    const angularDirs = dirsOf((name) => name === ANGULAR_JSON);
+    add(STACK.ionic, ionicDirs);
+    // An Ionic app matches `angular.json` too: an Angular app is its own only where no Ionic shell sits at or above its folder.
+    add(STACK.angular, angularDirs.filter((dir) => !ionicDirs.some((ionic) => isUnder(dir, ionic))));
+    const extension = extensionDirs(facts);
+    add(STACK.extension, extension);
+    add(STACK.devops, [...dirsOf((name) => name === DOCKERFILE), ...(facts.files.some((rel) => rel.startsWith(WORKFLOWS_PREFIX)) ? [ROOT_DIR] : [])]);
 
+    const tsDirs = dirsOf((name) => TS_CONFIGS.includes(name));
     if (!FRAMEWORK_STACKS.some((stack) => found.has(stack)))
     {
-        if (TS_CONFIGS.some((name) => names.has(name))) found.add(STACK.typescript);
-        else if (names.has(PACKAGE_JSON) && hasJavaScriptSource(facts)) found.add(STACK.javascript);
+        if (tsDirs.length > 0) add(STACK.typescript, tsDirs);
+        else if (facts.files.some((rel) => baseName(rel) === PACKAGE_JSON) && hasJavaScriptSource(facts)) add(STACK.javascript, dirsOf((name) => name === PACKAGE_JSON));
     }
-    return { stacks: [...found], dotnetLibrariesOnly };
+    else
+    {
+        const owned = unique([...ionicDirs, ...angularDirs, ...extension]);
+        add(STACK.typescript, tsDirs.filter((dir) => !owned.some((framework) => isUnder(dir, framework) || isUnder(framework, dir))));
+    }
+    return { stacks: [...found.keys()], dotnetLibrariesOnly, folders: Object.fromEntries(found) };
 }
 
-// The reports of several scanned roots (a project and its included children) as one: the stacks of each in order, once.
+// The reports of several scanned roots (a project and its included children) as one: the stacks of each in order, once, each with
+// every folder it was found in.
 export function mergeReports(reports: readonly StackReport[]): StackReport
 {
-    const stacks = [...new Set(reports.flatMap((report) => report.stacks))];
+    const folders: Record<string, string[]> = {};
+    for (const report of reports)
+    {
+        for (const [stack, dirs] of Object.entries(report.folders)) folders[stack] = unique([...(folders[stack] ?? []), ...dirs]);
+    }
+    const stacks = unique(reports.flatMap((report) => report.stacks));
     const dotnetLibrariesOnly = reports.some((report) => report.dotnetLibrariesOnly) && !stacks.some((stack) => DOTNET_STACKS.includes(stack));
-    return { stacks, dotnetLibrariesOnly };
+    return { stacks, dotnetLibrariesOnly, folders };
+}
+
+// A report of a child folder read as its own root, with its folders named from the parent's root instead.
+export function underFolder(report: StackReport, rel: string): StackReport
+{
+    const folders = Object.fromEntries(Object.entries(report.folders).map(([stack, dirs]) => [stack, dirs.map((dir) => (dir === ROOT_DIR ? rel : `${rel}/${dir}`))]));
+    return { ...report, folders };
 }

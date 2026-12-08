@@ -49,7 +49,7 @@ With no `unasked:` line, ask nothing. Say in one line which children are include
 ## 3. Detection and the scans
 
 - Detection reads `.`, the folder of every `included:` and `unasked:` child, and each `below:` folder under those children.
-  The report names the folder per stack, as `web-angular (app: angular.json)`.
+  The scan names the folder per stack on its `stack at:` lines, and the report shows them, as `web-angular (apps/admin)`.
 - A set-aside child is not read. One report line each: `set aside <rel>`.
 - The root scan carries `--children`. `<csv>` is every `included:` and `unasked:` rel, and `none` is the value when there
   is none. The scan reads the projects below each child by itself. `--children none` reads this project's own files only.

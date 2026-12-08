@@ -18,5 +18,8 @@ export type StackFacts = {
     packageJsons: readonly TextFile[];
 };
 
-/** The detected stacks, and whether every .NET project is a class library, so no .NET stack could be told. */
-export type StackReport = { stacks: string[]; dotnetLibrariesOnly: boolean };
+/**
+ * The detected stacks, whether every .NET project is a class library (so no .NET stack could be told), and the folders each
+ * stack was found in, as posix paths from the scanned root (`.` for the root itself).
+ */
+export type StackReport = { stacks: string[]; dotnetLibrariesOnly: boolean; folders: Record<string, string[]> };

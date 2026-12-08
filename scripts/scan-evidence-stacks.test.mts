@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { detectStacks, mergeReports } from './scan-evidence-stacks/detect.mts';
+import { detectStacks, mergeReports, underFolder } from './scan-evidence-stacks/detect.mts';
+import { readStackFacts } from './scan-evidence-stacks/effects.mts';
 import type { DotnetProject, StackFacts } from './scan-evidence-stacks/types.mts';
 
 const SCAN = path.join(import.meta.dirname, 'scan-evidence.js');
@@ -44,12 +45,12 @@ test('a test project is never its own stack, an Exe one included', () =>
 
 test('a repo of .NET libraries only says so: no stack, and the surface is to be asked', () =>
 {
-    assert.deepEqual(detectStacks(facts({ dotnet: [project('library'), project('library', { rel: 'src/B/B.csproj', dir: 'src/B' }), project('test', { rel: 'tests/T.csproj', dir: 'tests' })] })), { stacks: [], dotnetLibrariesOnly: true });
+    assert.deepEqual(detectStacks(facts({ dotnet: [project('library'), project('library', { rel: 'src/B/B.csproj', dir: 'src/B' }), project('test', { rel: 'tests/T.csproj', dir: 'tests' })] })), { stacks: [], dotnetLibrariesOnly: true, folders: {} });
     assert.equal(detectStacks(facts({ dotnet: [project('library'), project('wpf')] })).dotnetLibrariesOnly, false, 'an app beside the libraries is the surface');
     assert.equal(detectStacks(facts({ dotnet: [project('test')] })).dotnetLibrariesOnly, false, 'a test project alone is no library');
     assert.equal(detectStacks(facts({})).dotnetLibrariesOnly, false);
-    assert.equal(mergeReports([{ stacks: [], dotnetLibrariesOnly: true }, { stacks: ['aspnet'], dotnetLibrariesOnly: false }]).dotnetLibrariesOnly, false);
-    assert.deepEqual(mergeReports([{ stacks: ['aspnet'], dotnetLibrariesOnly: false }, { stacks: ['aspnet', 'data'], dotnetLibrariesOnly: false }]).stacks, ['aspnet', 'data']);
+    assert.equal(mergeReports([{ stacks: [], dotnetLibrariesOnly: true, folders: {} }, { stacks: ['aspnet'], dotnetLibrariesOnly: false, folders: { aspnet: ['.'] } }]).dotnetLibrariesOnly, false);
+    assert.deepEqual(mergeReports([{ stacks: ['aspnet'], dotnetLibrariesOnly: false, folders: { aspnet: ['a'] } }, { stacks: ['aspnet', 'data'], dotnetLibrariesOnly: false, folders: { aspnet: ['b'], data: ['b'] } }]).stacks, ['aspnet', 'data']);
 });
 
 function repo(files: Record<string, string>): string
@@ -106,6 +107,106 @@ test('scan-evidence on a repo of .NET libraries prints no stack and the ask for 
         assert.equal(result.dotnetLibrariesOnly, true);
         assert.match(result.stdout, /^stacks: none$/m);
         assert.match(result.stdout, /^!! scan-evidence: every \.NET project here is a class library - ask which surface/m);
+    }
+    finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// ---- Fix round 2 (review-h4-r1.md) ----
+
+const SETUP = path.join(import.meta.dirname, '..', 'setup-plugin');
+
+test('R1: a standalone Blazor WebAssembly repo is asked for its surface, as the old prose read it', () =>
+{
+    assert.deepEqual(detectStacks(facts({ dotnet: [project('blazor')] })), { stacks: [], dotnetLibrariesOnly: true, folders: {} });
+    assert.equal(detectStacks(facts({ dotnet: [project('blazor'), project('web', { rel: 'src/Host/Host.csproj', dir: 'src/Host' })] })).dotnetLibrariesOnly, false, 'a web host beside it is the surface');
+    const root = repo({ 'src/Client/Client.csproj': '<Project Sdk="Microsoft.NET.Sdk.BlazorWebAssembly">\n</Project>\n' });
+    try
+    {
+        const result = scanned(root);
+        assert.equal(result.dotnetLibrariesOnly, true);
+        assert.match(result.stdout, /^!! scan-evidence: every \.NET project here is a class library/m);
+    }
+    finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('R2: a plain Angular app beside an Ionic one reports web-angular too', () =>
+{
+    assert.deepEqual(stacksOf({ files: ['apps/mobile/angular.json', 'apps/mobile/ionic.config.json', 'apps/admin/angular.json'] }), ['ionic-angular', 'web-angular']);
+    assert.deepEqual(stacksOf({ files: ['apps/mobile/angular.json', 'apps/mobile/capacitor.config.ts'] }), ['ionic-angular'], 'an Ionic app alone');
+    assert.deepEqual(stacksOf({ files: ['angular.json', 'ionic.config.json', 'projects/lib/angular.json'] }), ['ionic-angular'], 'an Angular file under the Ionic root is the same app');
+});
+
+test('R3: a TypeScript surface outside every framework folder is a stack beside the framework', () =>
+{
+    assert.deepEqual(stacksOf({ files: ['apps/web/angular.json', 'apps/web/tsconfig.json', 'tools/tsconfig.json'] }), ['web-angular', 'typescript']);
+    assert.deepEqual(stacksOf({ files: ['apps/web/angular.json', 'apps/web/tsconfig.json', 'apps/web/e2e/tsconfig.json'] }), ['web-angular'], 'the framework app own configs');
+    assert.deepEqual(stacksOf({ files: ['angular.json', 'tsconfig.json', 'scripts/tsconfig.json'] }), ['web-angular'], 'under a root framework, left to the user');
+    assert.deepEqual(stacksOf({ files: ['tsconfig.json', 'apps/web/angular.json'] }), ['web-angular'], 'a root config over a nested framework app is left to the user');
+});
+
+test('R4: an <Sdk Name="Microsoft.NET.Sdk.Web"/> element reads as a web project', () =>
+{
+    const root = repo({ 'src/Api/Api.csproj': '<Project>\n<Sdk Name="Microsoft.NET.Sdk.Web" />\n</Project>\n' });
+    try
+    {
+        const result = scanned(root);
+        assert.deepEqual(result.stacks, ['aspnet']);
+        assert.equal(result.dotnetLibrariesOnly, undefined);
+    }
+    finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('H1: the libraries-only and TypeScript notes name an ask each flow has', () =>
+{
+    const detection = fs.readFileSync(path.join(SETUP, 'references', 'stack-detection.md'), 'utf8');
+    const init = fs.readFileSync(path.join(SETUP, 'references', 'init-install.md'), 'utf8');
+    const validate = fs.readFileSync(path.join(SETUP, 'commands', 'validate.md'), 'utf8');
+    assert.match(detection, /'Add stacks'/);
+    assert.match(detection, /'Dispute'/);
+    assert.match(init, /- 'Add stacks'/, 'init has the option the note names');
+    assert.match(validate, /- 'Dispute'/, 'validate has the option the note names');
+    assert.doesNotMatch(validate, /'Add stacks'/);
+});
+
+test('H2: a ServiceBase inheritor counts for its own project folder, not a root project', () =>
+{
+    const exe = '<Project Sdk="Microsoft.NET.Sdk">\n<PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>\n</Project>\n';
+    const root = repo({ 'Root.csproj': exe, 'Svc/Svc.csproj': exe, 'Svc/S.cs': 'public class S : ServiceBase { }\n' });
+    try { assert.deepEqual(scanned(root).stacks, ['console', 'windows-service']); }
+    finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('H3: the scan names the folder of each stack, beside the unchanged stacks: line', () =>
+{
+    const root = repo({ 'src/Api/Api.csproj': WEB, 'apps/admin/angular.json': '{}', 'Dockerfile': 'FROM x\n' });
+    try
+    {
+        const result = scanned(root) as ReturnType<typeof scanned> & { stackFolders: Record<string, string[]> };
+        assert.match(result.stdout, /^stacks: aspnet, data, web-angular, devops$/m);
+        assert.match(result.stdout, /^stack at: aspnet=src\/Api$/m);
+        assert.match(result.stdout, /^stack at: web-angular=apps\/admin$/m);
+        assert.match(result.stdout, /^stack at: devops=\.$/m);
+        assert.deepEqual(result.stackFolders['web-angular'], ['apps/admin']);
+    }
+    finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+test('H3: a joined child folders are named from the project root', () =>
+{
+    assert.deepEqual(underFolder({ stacks: ['aspnet'], dotnetLibrariesOnly: false, folders: { aspnet: ['.', 'src/Api'] } }, 'apps/child').folders, { aspnet: ['apps/child', 'apps/child/src/Api'] });
+    const merged = mergeReports([{ stacks: ['aspnet'], dotnetLibrariesOnly: false, folders: { aspnet: ['a'] } }, { stacks: ['aspnet'], dotnetLibrariesOnly: false, folders: { aspnet: ['b', 'a'] } }]);
+    assert.deepEqual(merged.folders, { aspnet: ['a', 'b'] });
+});
+
+test('H2: readStackFacts keeps a nested project service out of its parent project', () =>
+{
+    const exe = '<Project Sdk="Microsoft.NET.Sdk">\n<PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>\n</Project>\n';
+    const root = repo({ 'A/A.csproj': exe, 'A/B/B.csproj': exe, 'A/B/S.cs': 'class S : ServiceBase { }\n' });
+    try
+    {
+        const files = ['A/A.csproj', 'A/B/B.csproj', 'A/B/S.cs'].map((rel) => path.join(root, rel));
+        const rows = [{ rel: 'A/A.csproj', dir: 'A', kind: 'exe' }, { rel: 'A/B/B.csproj', dir: 'A/B', kind: 'exe' }];
+        assert.deepEqual(readStackFacts(root, files, rows).dotnet.map((p) => [p.rel, p.windowsService]), [['A/A.csproj', false], ['A/B/B.csproj', true]]);
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
