@@ -1217,3 +1217,16 @@ test('update-preflight: changed-here counts a store rule; OLD_COPY finds a rule 
     assert.match(out, /^changed-here: skills=0 agents=0 rules=1 hooks=0$/m, out);
     assert.match(out, /^new: rule sql-conventions\trenamed\t-\tfrom=old-sql\told-on-disk$/m, out);
 });
+
+// A value flag given last has no value: the CLI names it and exits 2, never a TypeError from path.resolve(undefined)
+// (regrade 2026-12-08, records-3.md).
+test('a value flag given last is refused with its name, not a stack', () =>
+{
+    let failed: { status: number; stderr: string } | null = null;
+    try { execFileSync(process.execPath, [SCRIPT, '--offers', '--root'], { encoding: 'utf8', stdio: 'pipe' }); }
+    catch (e) { failed = e as { status: number; stderr: string }; }
+    assert.ok(failed, 'the run fails');
+    assert.strictEqual(failed.status, 2);
+    assert.match(String(failed.stderr), /--root takes a value/);
+    assert.doesNotMatch(String(failed.stderr), /TypeError/);
+});
