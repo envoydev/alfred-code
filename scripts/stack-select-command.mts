@@ -214,13 +214,9 @@ export function onPath(bin: string): boolean
     return false;
 }
 
-// Impure - probe the current machine. bins: is the command on PATH; envs: is
-// the variable set and non-empty. Kept thin; the pure evaluator is the tested
-// part. Extend the probe lists as the prereq map grows. The forge reader is loaded here alone: on import it runs the
-// hook prelude, which applies the project's variables to this process.
-export async function detectEnvironment(opts?: { cwd?: string }): Promise<Detected>
+// The synchronous half of the probe: the bins on PATH and the env flags. `apply-plan check` reads it alone, since it passes no forge flag.
+export function detectBasics(): { bins: Record<string, boolean>; envs: Record<string, boolean> }
 {
-    opts = opts || {};
     const BINS = ['node', 'npx', 'git', 'claude', 'dotnet', 'csharp-ls', 'typescript-language-server', 'brew'];
     const bins: Record<string, boolean> = {};
     for (const b of BINS) bins[b] = onPath(b);
@@ -229,6 +225,17 @@ export async function detectEnvironment(opts?: { cwd?: string }): Promise<Detect
     if (bins['typescript-language-server'] && probeTsServer() === 'missing') bins['typescript-language-server'] = false;
     // No prerequisite reads an env value since 2.10.1 (the documentation server's key left with it); kept as the shape.
     const envs: Record<string, boolean> = {};
+    return { bins, envs };
+}
+
+// Impure - probe the current machine. bins: is the command on PATH; envs: is
+// the variable set and non-empty. Kept thin; the pure evaluator is the tested
+// part. Extend the probe lists as the prereq map grows. The forge reader is loaded here alone: on import it runs the
+// hook prelude, which applies the project's variables to this process.
+export async function detectEnvironment(opts?: { cwd?: string }): Promise<Detected>
+{
+    opts = opts || {};
+    const { bins, envs } = detectBasics();
     let forgeCli: ForgeCli | null = null;
     try
     {
@@ -718,6 +725,35 @@ function normalizeRecord(inv: Record<string, unknown>): Selection
 // A parsed JSON value that is an object of keys - not null, an array or a scalar.
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 
+export const unknownLine = (u: Unknown): string => `unknown: ${u.category} '${u.name}' - not in this release (your own item, retired upstream, renamed, or a typo); excluded from the selection`;
+
+// A raw selection (parsed JSON, an object of picks) to its closure: names the graph does not know are dropped first, and the
+// closure runs over the always-on baseline too (withAlways) - what the emit, the prerequisite check and the `required:` lines read.
+export function closeSelection(graph: Graph, parsed: Record<string, unknown>): { raw: Selection; unknown: Unknown[]; always: Record<string, string[] | undefined>; closure: Closure }
+{
+    const raw = normalizeRecord(parsed);
+    const unknown = findUnknownNames(graph, raw);
+    const picks = unknown.length ? dropUnknownNames(raw, unknown) : raw;
+    const always = snapshotAlways();
+    return { raw, unknown, always, closure: computeClosure(graph, withAlways(picks, always)) };
+}
+
+// The prerequisite report as `--check` prints it, one line each, and whether it is clean.
+export function prereqLines(closure: Closure, detected: Detected, opts: { forgeCli?: boolean; deferInit?: boolean } = {}): { lines: string[]; blockers: Need[]; ok: boolean }
+{
+    const report = evaluatePrereqs(closure, detected, opts);
+    const lines = [...report.blockers.map((b) => `BLOCKER: ${b.need} -> ${b.how}`), ...report.warnings.map((w) => `warning: ${w.need} -> ${w.how}`),
+        ...report.deferred.map((d) => `init: ${d.need} -> /alfred-code:init installs it in the next session`)];
+    const later = report.deferred.length ? `, ${report.deferred.length} left to /alfred-code:init` : '';
+    // A clean check printed NOTHING, and silence is the one result a caller cannot tell from a call that never ran - the guided
+    // walks report the prerequisite verdict to the user, and an empty tool result made them narrate 'no blockers' from the exit
+    // code alone. Always name the verdict; the exit code stays the machine-readable half.
+    lines.push(report.ok
+        ? `prereqs: ok - ${report.blockers.length} blocker(s), ${report.warnings.length} warning(s)${later}`
+        : `prereqs: BLOCKED - ${report.blockers.length} blocker(s), ${report.warnings.length} warning(s)${later}`);
+    return { lines, blockers: report.blockers, ok: report.ok };
+}
+
 // The snapshot's own always-on lists (meta/recommendations.json beside this script), whatever --recs names: the lock is
 // the installer's, which reads the same file. Unreadable reads as none.
 function snapshotAlways(): Record<string, string[] | undefined>
@@ -878,14 +914,9 @@ async function main(argv: string[]): Promise<void>
     // The same boundary as --installed: validate builds its final.json FROM the step-1 inventory, so
     // a {name,scope} plugin read as `[object Object]` and was dropped from the emit (measured
     // 2026-09-15), and a `.claude/hooks/*.js` filename misclassified every hook as unknown.
-    const raw = normalizeRecord(parsed);
     const unknownOut = argv.includes('--table') || argv.includes('--deal') ? console.error : console.log;   // keep the table paste-clean
-    const unknown = findUnknownNames(graph, raw);
-    for (const u of unknown) unknownOut(`unknown: ${u.category} '${u.name}' - not in this release (your own item, retired upstream, renamed, or a typo); excluded from the selection`);
-    const picks = unknown.length ? dropUnknownNames(raw, unknown) : raw;
-    // The emit, the prerequisite check and the `required:` lines close over the always-on baseline too (withAlways).
-    const always = snapshotAlways();
-    const closure = computeClosure(graph, withAlways(picks, always));
+    const { raw, unknown, always, closure } = closeSelection(graph, parsed);
+    for (const u of unknown) unknownOut(unknownLine(u));
 
     const emit = arg('--emit');
     if (emit) fs.writeFileSync(emit, emitSelectionFile(closure, { hooksAnswered: argv.includes('--hooks-answered') }));
@@ -960,18 +991,8 @@ async function main(argv: string[]): Promise<void>
 
     if (has('--check'))
     {
-        const report = evaluatePrereqs(closure, await detectEnvironment(), { forgeCli: has('--forge-cli'), deferInit: has('--defer-init') });
-        for (const b of report.blockers) console.log(`BLOCKER: ${b.need} -> ${b.how}`);
-        for (const w of report.warnings) console.log(`warning: ${w.need} -> ${w.how}`);
-        for (const d of report.deferred) console.log(`init: ${d.need} -> /alfred-code:init installs it in the next session`);
-        const later = report.deferred.length ? `, ${report.deferred.length} left to /alfred-code:init` : '';
-        // A clean check printed NOTHING, and silence is the one result a caller cannot tell from a
-        // call that never ran - the guided walks report the prerequisite verdict to the user, and
-        // an empty tool result made them narrate 'no blockers' from the exit code alone. Always
-        // name the verdict; the exit code stays the machine-readable half.
-        console.log(report.ok
-            ? `prereqs: ok - ${report.blockers.length} blocker(s), ${report.warnings.length} warning(s)${later}`
-            : `prereqs: BLOCKED - ${report.blockers.length} blocker(s), ${report.warnings.length} warning(s)${later}`);
+        const report = prereqLines(closure, await detectEnvironment(), { forgeCli: has('--forge-cli'), deferInit: has('--defer-init') });
+        for (const line of report.lines) console.log(line);
         if (!report.ok) process.exit(1);
     }
 }

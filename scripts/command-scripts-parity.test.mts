@@ -9,12 +9,13 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { buildFixture, FIXTURE_NAMES, FIXTURES_DIR, fixtureEnv, fixtureInputs, goldenPath, normalize, stampLine, stripCitations, stubRunner, type Fixture, type FixtureName } from './command-scripts-fixture.mts';
+import { check, parseArgs, plan } from './apply-plan-command.mts';
 import { POSIX_ONLY } from './seed-sandbox.mts';
 import { renderAreas } from './status-tables-command.mts';
 import { envRows, formatEnv } from './variables-env.mts';
 
 // The parts whose scripts exist. A golden belongs to the group before its first dash, or its whole name.
-const READY = new Set<string>(['env', 'status']);
+const READY = new Set<string>(['env', 'status', 'check', 'plan']);
 const AREAS = ['skills', 'agents', 'rules', 'hooks', 'plugins', 'environment', 'usage', 'docs'];
 const PARTS = [...AREAS.map((area) => `status-${area}`), 'env', 'check', 'plan', 'report-configure', 'report-validate'];
 const groupOf = (part: string): string => part.split('-')[0] as string;
@@ -33,6 +34,27 @@ function fixtureOf(name: FixtureName): { dir: string; fixture: Fixture }
     return made;
 }
 
+// The work folder of `apply-plan` for a fixture: its inputs copied in, as the bodies' `$TMP` holds them. Every bin is there, so the
+// prereq report reads the same on any machine. configure's check takes raw.json, validate's final.json; the golden cites which.
+const ALL_BINS = { bins: { node: true, git: true, claude: true, dotnet: true, 'csharp-ls': true, 'typescript-language-server': true }, envs: {}, forgeCli: null };
+function applyPlanOutput(part: 'check' | 'plan', name: FixtureName): string
+{
+    const { dir, fixture } = fixtureOf(name);
+    const work = path.join(dir, 'apply-plan');
+    fs.mkdirSync(work, { recursive: true });
+    for (const file of ['raw.json', 'final.json', 'installed.json', 'delta.out']) fs.copyFileSync(path.join(fixtureInputs(name), file), path.join(work, file));
+    const checked = check({ repo: fixture.pluginRoot, selection: path.join(work, name === 'copy-route' ? 'raw.json' : 'final.json'), hooksAnswered: true, detected: ALL_BINS });
+    if (part === 'check') return normalize(checked.report, fixture, dir);
+    const flags = fs.readFileSync(path.join(fixtureInputs(name), 'answers.flags'), 'utf8').split(/\s+/).filter(Boolean);
+    const parsed = parseArgs(['plan', '--repo', fixture.pluginRoot, '--installed', path.join(work, 'installed.json'), '--selection', checked.selectionTxt, '--picked', path.join(work, 'final.json'),
+        '--scope', 'project', '--delta-out', path.join(work, 'delta.got'), ...flags]);
+    assert.ok(typeof parsed !== 'string' && parsed.mode === 'plan', `answers.flags of ${name} parse`);
+    if (typeof parsed === 'string' || parsed.mode !== 'plan') return '';
+    const got = plan(parsed);
+    assert.strictEqual(fs.readFileSync(path.join(work, 'delta.got'), 'utf8'), fs.readFileSync(path.join(work, 'delta.out'), 'utf8'), 'the raw delta is the fixture delta.out');
+    return normalize(got.lines.join('\n'), fixture, dir);
+}
+
 // What a part's script prints for a fixture, with every absolute path spelled as the goldens spell it.
 function outputOf(part: string, name: FixtureName): string
 {
@@ -48,6 +70,7 @@ function outputOf(part: string, name: FixtureName): string
         const area = AREAS.indexOf(part.slice('status-'.length)) + 1;
         return normalize(renderAreas({ root: fixture.root, pluginRoot: fixture.pluginRoot, areas: [area], env: fixtureEnv(dir), run: stubRunner(name, fixture, dir) }), fixture, dir);
     }
+    if (part === 'check' || part === 'plan') return applyPlanOutput(part, name);
     assert.fail(`no runner for ${part}: the task that adds '${groupOf(part)}' to READY writes it`);
 }
 
