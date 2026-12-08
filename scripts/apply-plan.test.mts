@@ -3,7 +3,7 @@
 // writes. Nothing here spawns a child but the stack-select comparison and the CLI cases: the functions run in-process.
 import assert from 'node:assert';
 import { createHash } from 'node:crypto';
-import { execFileSync, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -68,8 +68,11 @@ test('check: prints the prereq report as stack-select does', () =>
     const { dir, selection } = rawFixture();
     const got = check({ repo: REPO, selection, hooksAnswered: true });
     const theirs = path.join(dir, 'theirs.txt');
-    const out = execFileSync(process.execPath, [path.join(REPO, 'scripts', 'stack-select.js'), '--selection', selection, '--emit', theirs, '--check', '--hooks-answered'], { encoding: 'utf8' });
-    assert.strictEqual(got.report, out.trimEnd());
+    // A machine missing a prereq binary (the Linux gate's container) gets a blocker: stack-select then exits 1, and
+    // check() reports the same blocker, so the exit code is compared rather than required to be 0.
+    const run = spawnSync(process.execPath, [path.join(REPO, 'scripts', 'stack-select.js'), '--selection', selection, '--emit', theirs, '--check', '--hooks-answered'], { encoding: 'utf8' });
+    assert.strictEqual(got.report, run.stdout.trimEnd());
+    assert.strictEqual(run.status, got.blockers.length > 0 ? 1 : 0, run.stderr);
     assert.strictEqual(fs.readFileSync(got.selectionTxt, 'utf8'), fs.readFileSync(theirs, 'utf8'));
     assert.strictEqual(got.selectionTxt, path.join(dir, 'selection.txt'));
 });
