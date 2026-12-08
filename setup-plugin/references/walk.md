@@ -316,7 +316,7 @@ project's rules and is not offered there.
 ## Plugins
 
 Three OPTIONAL rows, none locked, shown by `--table plugins` like every layer (never a table of your own). `claude-hud` (the status line) reads `recommended`: every install marks
-it, the user can drop it (2.2.0 - it was a required `dependency` before; a `claude-hud` the user disabled
+it - except where `alfred-mods` is enabled, when the table says `not recommended` and why - the user can drop it (2.2.0 - it was a required `dependency` before; a `claude-hud` the user disabled
 stays off: updated, never switched back on). `csharp-lsp` and `typescript-lsp` are pre-selected only as
 `evidence` (the scan matched a `*.csproj` / `*.sln`, a `tsconfig.json` or `typescript` dependency - the
 reason names the manifest) or as a confirmed stack's LSP seed, and otherwise `-`, freely addable. 2.0.0

@@ -303,7 +303,7 @@ layer, slice `redundant.out` + `missing.out` to that layer and run the SAME shap
   an accepted add is not an install at all: the name is removed from `ALFRED_CODE_HOOKS_OFF` in the
   `env` of `.claude/settings.local.json`, and the apply step reports it as that edit, not as a copied file.
 - **Plugins** - `claude-hud` is the one always-recommended plugin (2.2.0 - an optional pick,
-  marked in every walk): never REDUNDANT, and never MISSING either - an install without it is the user's
+  marked in every walk): never REDUNDANT (an installed one is, where `alfred-mods` is enabled - stack-select prints the row), and never MISSING either - an install without it is the user's
   choice, so it is at most one `no-evidence:`-style advisory naming `/alfred-code:configure` to add it. A
   `claude-hud` the user disabled stays off - it is in no `plugins_disabled` row and never proposed for an
   enable. The two optional ones (`csharp-lsp`, `typescript-lsp`) show
