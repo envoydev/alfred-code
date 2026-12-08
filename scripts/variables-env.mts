@@ -1,0 +1,225 @@
+// `variables.js env`: one line per row of the environment catalog, each stating what the walks (configure step 8, validate
+// step 8) used to make the model decide - ok, introduced, probed, workspace, no-seed, invalid, renamed-from, retired, leftover,
+// mode, group-off, secret - then the keys the catalog does not list (retired, leftover, other). The values and sources are
+// the ones `variables.js show` reads (`show`, `variablesOf`); a key `show` never reads is taken from the settings files in the
+// same order. A secret is stated by presence alone, through the secret guard's own `--presence` call, never by value.
+//
+// `Runner` is the one seam for a child process: the CLI spawns it, a test hands in a stub.
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as layout from '../stack/hooks/layout.mts';
+import * as variables from './install/variables.mts';
+
+export type Runner = (argv: string[], opts: { timeoutMs: number; cwd?: string }) => { status: number | null; stdout: string; stderr: string };
+
+// Runs `node <argv>`; a child past its bound returns status null, any other failure to start status 1.
+export const spawnRunner: Runner = (argv, opts) =>
+{
+    const got = spawnSync(process.execPath, argv, { ...(opts.cwd ? { cwd: opts.cwd } : {}), encoding: 'utf8', timeout: opts.timeoutMs, windowsHide: true });
+    const timedOut = got.status === null && (got.signal !== null || (got.error as NodeJS.ErrnoException | undefined)?.code === 'ETIMEDOUT');
+    if (timedOut) return { status: null, stdout: got.stdout ?? '', stderr: got.stderr ?? '' };
+    if (got.error) return { status: 1, stdout: got.stdout ?? '', stderr: got.error.message };
+    return { status: got.status, stdout: got.stdout ?? '', stderr: got.stderr ?? '' };
+};
+
+export type EnvState = 'ok' | 'introduced' | 'probed' | 'workspace' | 'no-seed' | 'invalid' | 'renamed-from' | 'retired' | 'leftover' | 'mode' | 'group-off' | 'secret' | 'other';
+export interface EnvRow { key: string; state: EnvState; detail: string; value: string; source: string; ridesWith: string; what: string }
+
+interface Validate { type?: string; values?: string[]; min?: number; max?: number; off?: string; follow?: string }
+interface CatalogRow { key: string; default?: unknown; renamed_from?: string; seed?: boolean; group_off?: string; asked_with?: string; secret?: boolean; what?: string; validate?: Validate }
+interface Migration { why?: string; remove_settings_env?: { key: string }; fold_settings_env?: { key: string; when_value?: string; into?: string; entry?: string } }
+type Env = NodeJS.ProcessEnv;
+
+const PROBE_MS = 20_000;
+const VERSIONING_KEY = 'ALFRED_CODE_DOCS_VERSIONING';
+const LEFTOVER_KEYS = ['ALFRED_CODE_DOCS_PATH', 'ALFRED_CODE_DATA_PATH'];
+const MODE_COMMANDS: Record<string, string> = {
+    ALFRED_CODE_AUTO_RUN: 'auto-run', ALFRED_CODE_AUTO_COMPACT: 'auto-compact', ALFRED_CODE_SCORING: 'scoring',
+    ALFRED_CODE_SCORING_LEVEL: 'scoring', ALFRED_CODE_SCORING_ROUNDS: 'scoring', ALFRED_CODE_GUARD_LEVEL: 'guard-level',
+};
+const GUARD = fileURLToPath(new URL('../stack/hooks/guard-secret-value.js', import.meta.url));
+
+// A settings file's `env` object as the loader reads it (layout.mts settingsEnv): a missing, garbage or env-less file is null, with no note.
+function settingsEnv(file: string): Record<string, unknown> | null
+{
+    try
+    {
+        const data: unknown = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+        const env = data !== null && typeof data === 'object' ? (data as { env?: unknown }).env : null;
+        return env !== null && typeof env === 'object' && !Array.isArray(env) ? (env as Record<string, unknown>) : null;
+    }
+    catch { return null; }
+}
+
+interface Layer { label: string; file: string; values: Record<string, unknown> }
+const holds = (layer: Layer, key: string): boolean => Object.hasOwn(layer.values, key);
+const text = (value: unknown): string => (value === null || value === undefined ? '' : String(value));
+
+const readJson = (file: string): Record<string, unknown> => JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+
+// The first clause of a catalog `what`: its first sentence on one line, cut at 140 characters.
+function clause(what: string | undefined): string
+{
+    const flat = (what ?? '').replace(/\s+/g, ' ').trim();
+    const end = flat.search(/\.(?=\s|$)/);
+    const sentence = end === -1 ? flat : flat.slice(0, end);
+    return sentence.length > 140 ? `${sentence.slice(0, sentence.lastIndexOf(' ', 140))}...` : sentence;
+}
+
+const list = (items: string[]): string => (items.length > 1 ? `${items.slice(0, -1).join(', ')} or ${items[items.length - 1]}` : (items[0] ?? ''));
+
+// The reason a held value fails the row's `validate` shape, or null. The row's `off` value always passes.
+export function invalidReason(validate: Validate | undefined, value: string): string | null
+{
+    if (!validate?.type) return null;
+    if (validate.off !== undefined && value === validate.off) return null;
+    const whole = /^\d+$/.test(value);
+    const n = Number(value);
+    switch (validate.type)
+    {
+        case 'enum':
+            return validate.values?.includes(value) ? null : `expected ${list(validate.values ?? [])}`;
+        case 'percent':
+            return whole && n >= (validate.min ?? 0) && n <= (validate.max ?? 100) ? null : `expected a percent from ${validate.min ?? 0} to ${validate.max ?? 100}`;
+        case 'int':
+            return whole && n >= (validate.min ?? 0) && n <= (validate.max ?? Infinity) ? null : `expected a whole number from ${validate.min ?? 0} to ${validate.max ?? 'any'}`;
+        case 'tokens':
+            return whole && n >= (validate.min ?? 0) ? null : `expected a whole number of tokens, ${validate.min ?? 0} or more`;
+        case 'hours':
+            return /^\d+(\.\d+)?$/.test(value) || (validate.follow !== undefined && value === validate.follow) ? null
+                : `expected a number of hours, 0 or more${validate.follow ? `, or '${validate.follow}'` : ''}`;
+        case 'csv':
+        {
+            if (!validate.values) return null;
+            const bad = value.split(',').map((s) => s.trim()).filter((s) => s !== '' && !validate.values?.includes(s));
+            return bad.length ? `expected a csv of ${list(validate.values)}` : null;
+        }
+        default:
+            return null;
+    }
+}
+
+// The probe the bodies run: `.claude/hooks/docs.js status`, its `mode:` line read as the versioning it would pick.
+function probeVersioning(root: string, run: Runner): { state: EnvState; detail: string } | null
+{
+    const got = run([path.join(root, '.claude', 'hooks', 'docs.js'), 'status'], { timeoutMs: PROBE_MS, cwd: root });
+    if (got.status === null) return { state: 'invalid', detail: 'probe timed out' };
+    if (got.status !== 0) return null;
+    const line = /^mode:\s*(\S+)\s*\((.*)\)\s*$/m.exec(got.stdout);
+    const value = line?.[1] === 'git' ? 'git' : line?.[1] === 'overlay' ? 'local' : '';
+    return value ? { state: 'probed', detail: `${value} - ${line?.[2] ?? ''}` } : null;
+}
+
+// A secret key's presence through the secret guard's `--presence`: `set (N chars)`, `empty` or `absent`, never the value.
+function presenceOf(file: string, key: string, run: Runner): string
+{
+    const got = run([GUARD, '--presence', file, key], { timeoutMs: PROBE_MS });
+    if (got.status !== 0) return got.status === null ? 'unknown (presence read timed out)' : 'unknown (presence read failed)';
+    const found = new RegExp(`^${key}=(.*)$`, 'm').exec(got.stdout);
+    return found ? (found[1] ?? '').replace(/\s*\(present, no value\)$/, '').trim() : 'absent';
+}
+
+export function envRows(opts: { root: string; catalog: string; migrations: string; env?: Env; run?: Runner }): { rows: EnvRow[]; notes: string[] }
+{
+    const root = path.resolve(opts.root);
+    const env = opts.env ?? process.env;
+    const run = opts.run ?? spawnRunner;
+    const catalogFile = readJson(opts.catalog) as { secret_key_pattern?: string; env?: CatalogRow[] };
+    const rows = catalogFile.env ?? [];
+    const migrations = ((readJson(opts.migrations).migrations ?? []) as Migration[]);
+    const secretKey = new RegExp(catalogFile.secret_key_pattern ?? '(TOKEN|SECRET|KEY|PASSWORD|PASSWD|DSN|CREDENTIAL|AUTH)$', 'i');
+
+    const claude = path.join(root, '.claude');
+    const own = variables.fileOf(root, { env, dataRoot: variables.rootOf(root) });
+    const account = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');
+    const layers: Layer[] = [
+        { label: 'settings.local.json', file: path.join(claude, 'settings.local.json'), values: settingsEnv(path.join(claude, 'settings.local.json')) ?? {} },
+        { label: 'own', file: own, values: layout.readDotenv(own)?.values ?? {} },
+        { label: 'settings.json', file: path.join(claude, 'settings.json'), values: settingsEnv(path.join(claude, 'settings.json')) ?? {} },
+        { label: 'account', file: account, values: settingsEnv(account) ?? {} },
+    ];
+    const [local, , shared, acct] = layers as [Layer, Layer, Layer, Layer];
+
+    const shown = new Map(variables.show(root, { env, catalog: rows }).map((r) => [r.key, r]));
+    const { notes } = layout.variablesOf(root, { env, dataRoot: variables.rootOf(root) });
+
+    // A key `show` never reads (the hook switch-offs, the auto-run mode): the settings files, then the launch env.
+    const readOther = (key: string): { value: string; source: string } | null =>
+    {
+        for (const layer of [local, shared, acct]) if (holds(layer, key)) return { value: text(layer.values[key]), source: layer.label };
+        const launched = env[key];
+        return launched !== undefined && launched !== '' ? { value: launched, source: 'env' } : null;
+    };
+    const valueOf = (row: CatalogRow): { value: string; source: string } =>
+    {
+        const got = layout.VARIABLE_KEYS.includes(row.key) ? shown.get(row.key) : readOther(row.key);
+        return got ? { value: text(got.value), source: got.source } : { value: text(row.default), source: 'default' };
+    };
+    const secretRow = (key: string): { value: string; source: string } =>
+    {
+        const at = layers.find((layer) => holds(layer, key));
+        return at ? { value: presenceOf(at.file, key, run), source: at.label } : { value: 'absent', source: 'default' };
+    };
+    const byKey = new Map(rows.map((r) => [r.key, r]));
+
+    const out: EnvRow[] = rows.map((row) =>
+    {
+        const base = { key: row.key, ridesWith: row.asked_with ?? '-', what: clause(row.what) };
+        if (row.secret === true || secretKey.test(row.key)) return { ...base, state: 'secret', detail: '', ...secretRow(row.key) };
+        const got = valueOf(row);
+        const make = (state: EnvState, detail = ''): EnvRow => ({ ...base, state, detail, ...got });
+        const mode = MODE_COMMANDS[row.key] && layout.MODE_KEYS.includes(row.key) ? `/alfred-code:mode:${MODE_COMMANDS[row.key]}` : '';
+        const old = row.renamed_from && layers.some((layer) => holds(layer, row.renamed_from as string)) ? row.renamed_from : '';
+        if (old) return make('renamed-from', mode ? `${old}; mode ${mode}` : old);
+        if (mode) return make('mode', mode);
+        if (got.source !== 'default')
+        {
+            const why = invalidReason(row.validate, got.value);
+            if (why) return make('invalid', why);
+            const owner = row.asked_with ? byKey.get(row.asked_with) : undefined;
+            const off = row.group_off ?? (owner?.group_off !== undefined ? owner.group_off : undefined);
+            if (off !== undefined && got.value === off) return make('group-off');
+            if (got.source.startsWith('from ')) return make('workspace', got.source.slice('from '.length));
+            return make('ok');
+        }
+        if (row.seed === false) return make('no-seed');
+        if (row.key === VERSIONING_KEY)
+        {
+            const probed = probeVersioning(root, run);
+            if (probed) return make(probed.state, probed.detail);
+        }
+        return make('introduced');
+    });
+
+    // The keys the catalog does not list: a migration's retired key, a leftover path key, a credential-shaped key, or someone else's.
+    const known = new Set<string>([...byKey.keys(), ...rows.flatMap((r) => (r.renamed_from ? [r.renamed_from] : [])), ...layout.VARIABLE_KEYS, ...Object.values(layout.OLD_KEYS)]);
+    const extra = [...new Set(layers.flatMap((layer) => Object.keys(layer.values)))].filter((k) => /^ALFRED_CODE_[A-Za-z0-9_]+$/.test(k) && !known.has(k)).sort();
+    for (const key of extra)
+    {
+        const layer = layers.find((l) => holds(l, key)) as Layer;
+        const value = text(layer.values[key]);
+        const row = { key, value, source: layer.label, ridesWith: '-', what: '-' };
+        const drop = migrations.find((m) => m.remove_settings_env?.key === key || m.fold_settings_env?.key === key);
+        if (LEFTOVER_KEYS.includes(key)) out.push({ ...row, state: 'leftover', detail: '/alfred-code:update' });
+        else if (drop)
+        {
+            const fold = drop.fold_settings_env;
+            const folded = fold?.key === key && String(fold.when_value) === value ? `; fold ${fold.into}=${fold.entry}` : '';
+            out.push({ ...row, state: 'retired', detail: `${drop.why ?? 'retired'}${folded}` });
+        }
+        else if (secretKey.test(key)) out.push({ ...row, state: 'secret', detail: '', ...secretRow(key) });
+        else out.push({ ...row, state: 'other', detail: '' });
+    }
+    return { rows: out, notes };
+}
+
+// One tab-separated line per row, then the `variables:` notes as `show` prints them. A tab or line end in a field reads as a space.
+export function formatEnv(r: { rows: EnvRow[]; notes: string[] }): string
+{
+    const flat = (s: string): string => s.replace(/[\t\r\n]+/g, ' ');
+    const lines = r.rows.map((row) => [row.key, flat(row.detail ? `${row.state} ${row.detail}` : row.state), flat(row.value), row.source, row.ridesWith || '-', flat(row.what) || '-'].join('\t'));
+    return [...lines, ...r.notes].join('\n');
+}

@@ -5,6 +5,7 @@
 //   node scripts/variables.js set --root <dir> [--scope project|user|local] KEY=value ...   (KEY= removes the key)
 //   node scripts/variables.js show --root <dir>
 //   node scripts/variables.js recommend --root <dir> [--scope project|user|local] [--child]   (the docs-versioning answer)
+//   node scripts/variables.js env --root <dir> --catalog <environment.json> --migrations <migrations.json>   (each catalog row's state)
 //
 // set exits 1 when a pair is refused (the key is named, never the value), 2 on a bad call.
 import { existsSync, realpathSync } from 'node:fs';
@@ -14,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import * as layoutLib from '../stack/hooks/layout.mts';
 import * as variablesLib from './install/variables.mts';
 import * as stamp from './install/stamp-command.mts';
+import { envRows, formatEnv } from './variables-env.mts';
 import { KEY as DOCS_VERSIONING_KEY } from './install/versioning/constants.mts';
 import { normaliseValue, chainAnswers } from './install/versioning/rank.mts';
 
@@ -54,6 +56,7 @@ const USAGE = [
     'usage: node scripts/variables.js set --root <dir> [--scope project|user|local] KEY=value ...',
     '       node scripts/variables.js show --root <dir>',
     '       node scripts/variables.js recommend --root <dir> [--scope project|user|local] [--child]',
+    '       node scripts/variables.js env --root <dir> --catalog <environment.json> --migrations <migrations.json>',
 ].join('\n');
 const SCOPES = ['project', 'user', 'local'];
 
@@ -64,28 +67,33 @@ interface Args
     scope: string;
     pairs: string[];
     child: boolean;
+    catalog: string;
+    migrations: string;
 }
 
 export function parse(argv: string[]): Args | null
 {
     const [cmd, ...rest] = argv;
-    if (cmd === undefined || !['set', 'show', 'recommend'].includes(cmd)) return null;
-    const out: Args = { cmd, root: process.cwd(), scope: '', pairs: [], child: false };
+    if (cmd === undefined || !['set', 'show', 'recommend', 'env'].includes(cmd)) return null;
+    const out: Args = { cmd, root: process.cwd(), scope: '', pairs: [], child: false, catalog: '', migrations: '' };
     for (let i = 0; i < rest.length; i++)
     {
         const word = rest[i] as string;
-        if (word === '--root' || word === '--scope')
+        if (word === '--root' || word === '--scope' || (cmd === 'env' && (word === '--catalog' || word === '--migrations')))
         {
             const value = rest[++i];
             if (value === undefined || value.startsWith('--')) return null;
             if (word === '--root') out.root = path.resolve(value);
-            else if (SCOPES.includes(value)) out.scope = value;
+            else if (word === '--catalog') out.catalog = path.resolve(value);
+            else if (word === '--migrations') out.migrations = path.resolve(value);
+            else if (cmd !== 'env' && SCOPES.includes(value)) out.scope = value;
             else return null;
         }
         else if (cmd === 'set' && /^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) out.pairs.push(word);
         else if (cmd === 'recommend' && word === '--child') out.child = true;
         else return null;
     }
+    if (cmd === 'env' && (!out.catalog || !out.migrations)) return null;
     return cmd === 'set' && !out.pairs.length ? null : out;
 }
 
@@ -114,6 +122,16 @@ export function main(env: NodeJS.ProcessEnv = process.env): number
         const advice = (require('./install/docs.mts') as DocsApi).docsVersioningAdvice({ projectRoot: args.root, docsPath, scope, child: args.child });
         const inherited = args.child ? inheritedVersioning(args.root, advice, env) : undefined;
         console.log(inherited ? `docs-versioning: from root ${inherited}` : `docs-versioning: recommend ${advice.value} - ${advice.reason}`);
+        return 0;
+    }
+    if (args.cmd === 'env')
+    {
+        try { console.log(formatEnv(envRows({ root: args.root, catalog: args.catalog, migrations: args.migrations, env }))); }
+        catch (err)
+        {
+            console.error(`variables env: ${(err as Error).message}`);
+            return 1;
+        }
         return 0;
     }
     if (args.cmd === 'show')
