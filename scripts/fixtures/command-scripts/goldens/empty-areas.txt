@@ -1,0 +1,19 @@
+[area 1 - skills]  # status.md:117-119
+
+none installed  # status.md:118-119
+
+[area 2 - agents]  # status.md:117-119
+
+none installed  # status.md:118-119
+
+[area 3 - rules]  # status.md:117-119
+
+none installed  # status.md:118-119
+
+[area 4 - hooks]  # status.md:117-119
+
+none installed  # status.md:118-119
+
+[area 5 - plugins]  # status.md:117-119
+
+none installed  # status.md:118-119

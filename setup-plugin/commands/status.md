@@ -115,7 +115,8 @@ more; a second answer naming no area takes the Recommended row. Render only the 
 ```
 
 Where the harness lacks the tool, the same list as a plain-text prompt (`a` = all, numbers = just
-those) is the stated fallback. Every chosen area prints its banner even when empty - never silence.
+those) is the stated fallback. Every chosen area prints its banner even when empty - an empty area
+shows the banner + `none installed`, never silence.
 
 ## 4. The tables - one call, pasted as printed
 

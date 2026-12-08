@@ -275,3 +275,52 @@ test('status-tables: in a child the environment table has the from column', POSI
     assert.ok(out.includes('| item | from | value |'), out);
     assert.ok(/\| ALFRED_CODE_SCORING \| from root \| 1 \(own\)/.test(out), out);
 });
+
+// status.md of aa009ed2 (frozen in fixtures/command-scripts/bodies/status.md.txt:117-119): an empty area shows its banner and `none installed`.
+test('status-tables: an empty area prints its banner and none installed', POSIX_ONLY, () =>
+{
+    const b = build('plugin-route');
+    for (const dir of [['.claude', 'skills'], ['.claude', 'agents'], ['.claude', 'rules'], ['.claude', 'hooks'], ['.alfred', 'stack']]) fs.rmSync(path.join(b.fixture.root, ...dir), { recursive: true, force: true });
+    const nothing = answering(b.run, (argv) =>
+    {
+        const call = argv.join(' ');
+        if (call === 'claude plugin list --json') return { status: 0, stdout: '[]', stderr: '' };
+        return call.includes('plugins.js') ? { status: 0, stdout: call.includes(' floor') ? 'floor: none\n' : 'unreached: none\n', stderr: '' } : undefined;
+    });
+    const out = render(b, nothing, [1, 2, 3, 4, 5]);
+    const golden = path.join(import.meta.dirname, 'fixtures', 'command-scripts', 'goldens', 'empty-areas.txt');
+    assert.strictEqual(out.trimEnd(), stripCitations(fs.readFileSync(golden, 'utf8')).trimEnd());
+    const frozen = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'command-scripts', 'bodies', 'status.md.txt'), 'utf8');
+    assert.ok(frozen.split('\n').slice(116, 119).join(' ').includes('shows the banner + `none installed`'), 'the golden cites the body lines that say it');
+    assert.ok(!/^\| (skill|agent|rule|hook|plugin) \|/m.test(out) && !/^total: /m.test(out), 'no empty table, no total');
+    // A usage area with no transcripts keeps its own line and total (its golden), and the docs area is never empty.
+    assert.ok(render(b, nothing, [8]).includes('| artifact | present |'), 'the docs area keeps its fixed rows');
+});
+
+// The old body (frozen :347-348): at a workspace root the advisory has one row a project, each carrying its `<rel>: `.
+test('status-tables: a workspace root keeps each project\'s turn-check row', POSIX_ONLY, () =>
+{
+    const b = build('plugin-route');
+    const rows = ['.: turn-check: advise - the root build check is off', 'api: turn-check: advise - the api build check is off'];
+    const run = answering(b.run, (argv) => (argv.includes('--turn-check-advice') ? { status: 0, stdout: `noise\n${rows.join('\n')}\n`, stderr: '' } : undefined));
+    const out = render(b, run, [7]);
+    for (const row of rows) assert.ok(out.split('\n').includes(row), `${row} is kept\n${out}`);
+    assert.ok(!out.includes('noise'), 'only the advisory rows');
+    const single = answering(b.run, (argv) => (argv.includes('--turn-check-advice') ? { status: 0, stdout: 'turn-check: advise - one\n', stderr: '' } : undefined));
+    assert.ok(render(b, single, [7]).split('\n').includes('turn-check: advise - one'), 'a standalone project\'s row still prints');
+});
+
+// The STACK VIEW of the old body (:44-48): settings.json's env with settings.local.json's laid over it, key by key.
+test('status-tables: the hooks area reads ALFRED_CODE_HOOKS_OFF from settings.json, and the local file wins', POSIX_ONLY, () =>
+{
+    const b = build('plugin-route');
+    const write = (file: string, env: Record<string, string>): void => fs.writeFileSync(path.join(b.fixture.root, '.claude', file), JSON.stringify({ env }));
+    write('settings.local.json', {});
+    write('settings.json', { ALFRED_CODE_HOOKS_OFF: 'guard-catastrophic-rm' });
+    const only = render(b, b.run, [4]);
+    assert.ok(only.includes('| guard-catastrophic-rm.js | off (env) |'), only);
+    assert.ok(only.includes('| instrument-tool-usage.js | plugin |'), only);
+    write('settings.local.json', { ALFRED_CODE_HOOKS_OFF: 'instrument-tool-usage' });
+    const laid = render(b, b.run, [4]);
+    assert.ok(laid.includes('| guard-catastrophic-rm.js | plugin |') && laid.includes('| instrument-tool-usage.js | off (env) |'), laid);
+});

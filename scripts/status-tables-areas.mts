@@ -11,6 +11,8 @@ import { floorBundle } from './status-tables-floor.mts';
 import { Unavailable, frontmatter, ignoredNames, isDir, names, pathsOf, read, stackView, stampList, stampText, table, total, withFrom, type Ctx } from './status-tables-context.mts';
 
 const GENERATED = new Set(['alfred-awareness', 'alfred-architecture']);
+// An area with no row shows its banner and `none installed`, never silence (status.md of aa009ed2, section 3: 'an empty area shows the banner + `none installed`').
+export const NONE = 'none installed';
 const dash = (s: string | undefined): string => (s === undefined || s === '' ? '-' : s);
 const lib = (ctx: Ctx, key: string): Set<string> => new Set(stampList(stampText(ctx.root), key).map((s) => s.split('=')[0] as string));
 const denyRules = (root: string): string[] => ['settings.json', 'settings.local.json'].flatMap((f) =>
@@ -30,6 +32,7 @@ export function skills(ctx: Ctx): string[]
     const all = [...new Set([...disk, ...carried])].sort();
     const rows = all.map((n) => [n, copies.has(n) && disk.includes(n) ? 'library' : carried.includes(n) ? 'plugin' : 'user-authored']);
     rows.push(...ignoredNames(view, 'skill', all).map((n) => [n, '-']));
+    if (rows.length === 0) return [NONE];
     const t = withFrom(view, ['skill', 'origin'], rows, 'skill');
     return [...table(t.head, t.rows), ...total(rows.length)];
 }
@@ -56,6 +59,7 @@ export function agents(ctx: Ctx): string[]
         return [n, origin, dash(pin.model), dash(pin.effort)];
     });
     rows.push(...ignoredNames(view, 'agent', all).map((n) => [n, '-', '-', '-']));
+    if (rows.length === 0) return [NONE];
     const t = withFrom(view, ['agent', 'origin', 'model', 'effort'], rows, 'agent');
     return [...table(t.head, t.rows), ...total(rows.length)];
 }
@@ -99,6 +103,7 @@ export function rules(ctx: Ctx): string[]
         return [n, globs.length ? `paths: ${globs.map((g) => `\`${g}\``).join(', ')}` : 'always-on', GENERATED.has(n) ? 'GENERATED' : ours ? 'stack' : 'user-authored'];
     });
     rows.push(...ignoredNames(view, 'rule', all).map((n) => [n, '-', '-']));
+    if (rows.length === 0) return [NONE];
     const t = withFrom(view, ['rule', 'scope', 'origin'], rows, 'rule');
     const pasted = [...view.ruleLines];
     if (view.inWorkspace)
@@ -146,6 +151,7 @@ export function hooks(ctx: Ctx): string[]
             return [f, at === undefined ? 'no' : gated ? 'yes (env-gated, off)' : 'yes', at ?? '-'];
         });
     }
+    if (rows.length === 0) return [NONE];
     const t = withFrom(view, ['hook', 'wired', 'matcher'], rows, 'hook', (cell) => cell.replace(/\.js$/, ''));
     return [...table(t.head, t.rows), ...total(rows.length)];
 }
@@ -175,6 +181,7 @@ export function plugins(ctx: Ctx): string[]
         else if (head === 'unreached: unknown' || l.startsWith('unreached: unknown')) notes.push(l);
     }
     for (const l of lines(floor)) if (l.startsWith('!! ') || (l.startsWith('floor: ') && l !== 'floor: none')) notes.push(l);
+    if (rows.length === 0 && notes.length === 0) return [NONE];
     const t = withFrom(view, ['plugin', 'version', 'scope', 'enabled', 'health'], rows, 'plugin', (cell) => cell.split('@')[0] as string);
     return [...table(t.head, t.rows), ...notes, ...total(rows.length)];
 }
