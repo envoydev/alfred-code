@@ -134,6 +134,7 @@ test('R2: a plain Angular app beside an Ionic one reports web-angular too', () =
     assert.deepEqual(stacksOf({ files: ['apps/mobile/angular.json', 'apps/mobile/ionic.config.json', 'apps/admin/angular.json'] }), ['ionic-angular', 'web-angular']);
     assert.deepEqual(stacksOf({ files: ['apps/mobile/angular.json', 'apps/mobile/capacitor.config.ts'] }), ['ionic-angular'], 'an Ionic app alone');
     assert.deepEqual(stacksOf({ files: ['angular.json', 'ionic.config.json', 'projects/lib/angular.json'] }), ['ionic-angular'], 'an Angular file under the Ionic root is the same app');
+    assert.deepEqual(stacksOf({ files: ['angular.json', 'projects/mobile/capacitor.config.ts'] }), ['ionic-angular'], 'an Ionic shell below the one root angular.json is that workspace (N1)');
 });
 
 test('R3: a TypeScript surface outside every framework folder is a stack beside the framework', () =>

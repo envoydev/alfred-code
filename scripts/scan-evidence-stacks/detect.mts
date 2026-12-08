@@ -76,8 +76,9 @@ export function detectStacks(facts: StackFacts): StackReport
     const ionicDirs = dirsOf((name) => name === IONIC_CONFIG || CAPACITOR_CONFIG.test(name));
     const angularDirs = dirsOf((name) => name === ANGULAR_JSON);
     add(STACK.ionic, ionicDirs);
-    // An Ionic app matches `angular.json` too: an Angular app is its own only where no Ionic shell sits at or above its folder.
-    add(STACK.angular, angularDirs.filter((dir) => !ionicDirs.some((ionic) => isUnder(dir, ionic))));
+    // An Ionic app matches `angular.json` too: an Angular app is its own only where no Ionic shell sits at, above or below its
+    // folder - a shell below the one root `angular.json` is a project of that same workspace.
+    add(STACK.angular, angularDirs.filter((dir) => !ionicDirs.some((ionic) => isUnder(dir, ionic) || isUnder(ionic, dir))));
     const extension = extensionDirs(facts);
     add(STACK.extension, extension);
     add(STACK.devops, [...dirsOf((name) => name === DOCKERFILE), ...(facts.files.some((rel) => rel.startsWith(WORKFLOWS_PREFIX)) ? [ROOT_DIR] : [])]);
