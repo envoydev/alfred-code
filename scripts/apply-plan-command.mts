@@ -127,8 +127,9 @@ export function report(opts: ReportOptions): string[]
         const dropped = /installed-only: dropping plugin (\S+)/.exec(line)?.[1];
         if (dropped !== undefined && parked.has(dropped)) continue;
         out.push(line);
-        // Each `--drop <line> not applied` line is followed by the log's `installed-only: required: <line> ` lines, as `grep -F` reads them.
-        const unapplied = /installed-only: --drop (.+?) not applied/.exec(line)?.[1];
+        // Each `--drop <line> not applied - something kept requires it` line is followed by the log's `installed-only: required: <line> ` lines, as `grep -F` reads
+        // them. A locked drop has none: the item is not held by anything kept.
+        const unapplied = /installed-only: --drop (.+?) not applied - something kept requires it/.exec(line)?.[1];
         if (unapplied !== undefined) out.push(...log.filter((l) => l.includes(`installed-only: required: ${unapplied} `)));
     }
     return out;

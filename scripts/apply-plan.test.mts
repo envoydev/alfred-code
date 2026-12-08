@@ -294,6 +294,7 @@ const LOG = [
     '==> installed-only: dropping plugin alfred-lsp - named by --drop',
     '==> installed-only: required: skill markdown-style - required by rule markdown-docs',
     '==> installed-only: required: skill markdown - required by rule other',
+    '==> installed-only: required: skill locked-one - required by rule markdown-docs',
     '==> installed-only: --drop skill markdown-style not applied - something kept requires it (named in the required line above)',
     '==> installed-only: --drop skill locked-one not applied - locked, every install carries it',
     '==>   skill removed (dropped): npm',
