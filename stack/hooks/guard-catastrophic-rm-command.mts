@@ -42,7 +42,7 @@
 // The git half (main() below) reads EVERY git call in the command from its argv - flags anywhere, a
 // tree-ish before the paths - and judges each by what it would destroy: the dirty paths a discard
 // names, what `clean -n` of the same flags lists (ignored files included) and a stash entry. One block names
-// every loss. Ceilings: a git probe past its 5s timeout fails open like every hook here, and a command with more
+// every loss. Ceilings: a loss read past its 5s git timeout refuses with a retry, and a command with more
 // destructive git calls than the scan budget's `gitJudged` reads the rest as one whole-tree discard. A reflog
 // expire, a prune and a gc are not read (complexity stage 1 B6: 0 fires in 442 sessions).
 import { execFileSync } from 'child_process';
@@ -161,6 +161,14 @@ const RM_HARM = (c: unknown): Harm | null =>
 // Every git this guard runs: fsmonitor off, no optional locks (hook-prelude.mts gitSafe, audit 2026-10-20 H2) - the same two
 // inline when the prelude is absent, since a protective read must not skip git or run a repository's own program.
 const gitSafe = (() => { try { return (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).gitSafe as GitSafe; } catch { return (((argv, opts = {}) => ['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...(opts.env || process.env), GIT_OPTIONAL_LOCKS: '0' } }]) as GitSafe); } })();
+
+// A git read cut by its timeout is no clean tree (the commit guard's gap before cda4d57a): the discard is refused with a
+// retry. A git that answered - not a repository, git absent - still reads as no loss.
+const GIT_TIMEOUT_MS = 5000;
+export const gitTimedOut = (e: unknown): boolean => e instanceof Error
+  && (('code' in e && e.code === 'ETIMEDOUT') || ('signal' in e && Boolean(e.signal) && 'status' in e && e.status === null));
+const GIT_TIMEOUT_BLOCK = `Blocked: git did not answer within ${GIT_TIMEOUT_MS / 1000}s, so the guard could not read what this command discards. A busy machine does this; nothing is wrong with the command itself. Run the same command again.`;
+const GIT_TIMEOUT_ROUTE = 'run the same command again';
 
 // A recursive flag: --recursive, a short cluster of rm's own letters containing r/R (-r, -R, -rf,
 // -fr, -Rf, -rfv), or PowerShell's -Recurse and its prefixes. --force alone never recurses - and
@@ -907,6 +915,12 @@ function discardConsented(payload: Payload, groups: Group[], losses: Loss[], git
     return Boolean(consent.discardCleared({ transcriptPath: payload.transcript_path, groups, losses, diffOf, isHarness, single, seat: Boolean(payload.agent_id), callId: payload.tool_use_id || null }));
 }
 
+// A loss read that timed out refuses with a retry; any other failure was git's own answer and is no loss.
+function refuseTimedOut(e: unknown, input: Payload): void
+{
+  if (gitTimedOut(e)) blockCall(input, 'route', GIT_TIMEOUT_BLOCK, GIT_TIMEOUT_ROUTE);
+}
+
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
 function blockCall(input: Payload, cls: string, text: string, route?: string) {
   let code = 2;
@@ -1067,7 +1081,7 @@ function main()
     const losses: Loss[] = [];
     const budget = reader().newRun().budget;
     const overCap: GitCall[] = []; // the destructive calls past the cap: read conservatively below
-    const gitIn = (gitCwd: string): GitRun => (argv) => execFileSync(...gitSafe(argv, { cwd: gitCwd, timeout: 5000, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, LC_ALL: 'C' } })).toString();
+    const gitIn = (gitCwd: string): GitRun => (argv) => execFileSync(...gitSafe(argv, { cwd: gitCwd, timeout: GIT_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, LC_ALL: 'C' } })).toString();
     // An abort earlier in the command, of an operation really in progress in that repo (its state file is there now),
     // keyed by the repo's top level - the reset after it is judged without that operation's rows (readLoss).
     const ABORTS: Record<string, string[]> = { merge: ['MERGE_HEAD'], 'cherry-pick': ['CHERRY_PICK_HEAD'], revert: ['REVERT_HEAD'], rebase: ['rebase-merge', 'rebase-apply'], am: ['rebase-apply'] };
@@ -1117,9 +1131,9 @@ function main()
         };
         const plan = gitPlan(verb, argvOf(call), isRev);
         if (!plan) continue;
-        // A git that cannot answer (not a repo, git absent) is no loss - never block on our own failure.
+        // A git that cannot answer (not a repo, git absent) is no loss; one that timed out is no answer, and refuses with a retry.
         try { losses.push(...readLoss(plan, run, aborted.size > 0 && aborted.has(topOf(gitCwd))).map((l) => ({ ...l, cwd: gitCwd }))); }
-        catch { /* nothing read, nothing claimed */ }
+        catch (e) { refuseTimedOut(e, payload); }
     }
     // Past the cap each call is still read as one whole-tree discard where it runs - and now ALSO by its own plan when
     // that is no tree plan: the whole-tree read counts no untracked file and reads no stash, so 48
@@ -1135,7 +1149,7 @@ function main()
         seen.add(key);
         if (seen.size > OVER_CAP_READS) { if (seen.size === OVER_CAP_READS + 1) unread(`more distinct git calls than the guard reads (${OVER_CAP_READS}) - not judged`); return; }
         try { losses.push(...readLoss(plan, gitIn(gitCwd))); }
-        catch { /* nothing read, nothing claimed */ }
+        catch (e) { refuseTimedOut(e, payload); }
     };
     const seenOverCap: Set<string> = new Set();
     for (const call of overCap)
