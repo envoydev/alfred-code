@@ -11,6 +11,7 @@ import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const lsp = require(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'lsp-coverage.mts')) as typeof import('../stack/skills/capture-preferences/scripts/lsp-coverage.mts');
+const tools = require(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tools-command.mts')) as typeof import('../stack/skills/capture-preferences/scripts/tools-command.mts');
 
 delete process.env.ALFRED_CODE_DATA_PATH;
 // A moved plugins root in the developer's shell would move every sandbox's records; the cases that test it set it themselves.
@@ -305,30 +306,9 @@ test('in git the walk\'s skipped folders are skipped too: .claude, node_modules 
     finally { s.done(); }
 });
 
-// Final review M3: a plugin no settings file names is on by its own default - `defaultEnabled`, the marketplace entry's over
-// the manifest's, true when none sets it; a settings entry still decides when there is one.
-test('a plugin the settings do not name follows its defaultEnabled, the marketplace entry over the manifest', () =>
-{
-    const s = sandbox({ plugins: [{ ...TS, decl: 'manifest' }] });
-    try
-    {
-        s.stub('tsls');
-        writeText(path.join(s.root, 'a.ts'), 'x');
-        const covered = (enabled: Map<string, boolean>) => lsp.computeCoverage({ projectRoot: s.root, env: s.env, enabled }).covered;
-        assert.deepStrictEqual(covered(new Map()), ['.ts'], 'no entry and no defaultEnabled: on');
-        const manifest = path.join(s.work, 'cache', TS.name, '.claude-plugin', 'plugin.json');
-        writeJson(manifest, { ...JSON.parse(fs.readFileSync(manifest, 'utf8')), defaultEnabled: false });
-        assert.deepStrictEqual(covered(new Map()), [], 'the manifest says off');
-        writeJson(path.join(s.work, 'market', '.claude-plugin', 'marketplace.json'), { name: 'demo', plugins: [{ name: TS.name, source: './x', defaultEnabled: true }] });
-        assert.deepStrictEqual(covered(new Map()), ['.ts'], 'the marketplace entry wins over the manifest');
-        assert.deepStrictEqual(covered(new Map([[TS.name, false]])), [], 'a settings entry decides');
-    }
-    finally { s.done(); }
-});
-
-// Fix-pass review m6: a plugin an enabled plugin depends on starts enabled whatever its defaultEnabled - in every form a
-// dependency is written, a bare name resolving against the dependent's own marketplace (plugins-reference, `dependencies`).
-test('a plugin an enabled plugin depends on is on, whatever its defaultEnabled', () =>
+// C85-1: a marketplace plugin no settings file names stays off - Claude Code writes its `defaultEnabled` into the entry at
+// install (code.claude.com/docs/en/settings-reference, `enabledPlugins`) - and an enabled plugin's dependency is no entry.
+test('a plugin the settings do not name is off, whatever its defaultEnabled or a dependent', () =>
 {
     const s = sandbox({ plugins: [{ ...TS, decl: 'manifest' }, { name: 'host', command: 'hostls', exts: ['.go'], decl: 'manifest' }] });
     try
@@ -336,18 +316,95 @@ test('a plugin an enabled plugin depends on is on, whatever its defaultEnabled',
         s.stub('tsls');
         writeText(path.join(s.root, 'a.ts'), 'x');
         const edit = (name: string, change: Record<string, unknown>) => { const file = path.join(s.work, 'cache', name, '.claude-plugin', 'plugin.json'); writeJson(file, { ...JSON.parse(fs.readFileSync(file, 'utf8')), ...change }); };
-        const covered = (enabled: Map<string, boolean>) => lsp.computeCoverage({ projectRoot: s.root, env: s.env, enabled }).covered;
-        edit(TS.name, { defaultEnabled: false });
-        assert.deepStrictEqual(covered(new Map([['host', true]])), [], 'no dependency yet: off by its default');
+        const covered = (enabled: Map<string, boolean> | null) => lsp.computeCoverage({ projectRoot: s.root, env: s.env, enabled }).covered;
+        assert.deepStrictEqual(covered(new Map()), [], 'no entry and no defaultEnabled: off');
+        assert.deepStrictEqual(covered(null), [], 'no settings map at all: off');
+        edit(TS.name, { defaultEnabled: true });
+        assert.deepStrictEqual(covered(new Map()), [], 'the manifest says on, no entry: off');
+        writeJson(path.join(s.work, 'market', '.claude-plugin', 'marketplace.json'), { name: 'demo', plugins: [{ name: TS.name, source: './x', defaultEnabled: true }] });
+        assert.deepStrictEqual(covered(new Map()), [], 'the marketplace entry says on, no entry: off');
         for (const dep of [TS.name, `${TS.name}@demo`, { name: TS.name }, { name: TS.name, marketplace: 'demo', version: '^1.0.0' }])
         {
             edit('host', { dependencies: [dep] });
-            assert.deepStrictEqual(covered(new Map([['host', true]])), ['.ts'], JSON.stringify(dep));
+            assert.deepStrictEqual(covered(new Map([['host', true]])), [], `a dependent is enabled: ${JSON.stringify(dep)} stays off`);
         }
-        assert.deepStrictEqual(covered(new Map([['host', false]])), [], 'the dependent switched off takes nothing on');
-        assert.deepStrictEqual(covered(new Map([['host', true], [TS.name, false]])), [], 'a settings entry for the dependency still decides');
-        edit('host', { dependencies: [`${TS.name}@elsewhere`] });
-        assert.deepStrictEqual(covered(new Map([['host', true]])), [], 'another marketplace\'s plugin of the name is not this one');
+        assert.deepStrictEqual(covered(new Map([[TS.name, true]])), ['.ts'], 'named true: on');
+        assert.deepStrictEqual(covered(new Map([[TS.name, false]])), [], 'named false: off');
+    }
+    finally { s.done(); }
+});
+
+// The settings `enabledPlugins` reads, in the order Claude Code gives them precedence (code.claude.com/docs/en/settings,
+// 'Settings precedence': managed, then project local, then shared project, then user; managed-settings.json merges
+// first and managed-settings.d/*.json after it in alphabetical order - 'Split a file-based policy across teams').
+const sourceMap = (s: ReturnType<typeof sandbox>) =>
+{
+    const managedDir = path.join(s.work, 'managed');
+    const files = { user: path.join(s.config, 'settings.json'), project: path.join(s.root, '.claude', 'settings.json'), local: path.join(s.root, '.claude', 'settings.local.json'), managed: path.join(managedDir, 'managed-settings.json'), dropin: (n: string) => path.join(managedDir, 'managed-settings.d', n) };
+    const set = (file: string, value: boolean) => writeJson(file, { enabledPlugins: { [`${TS.name}@demo`]: value } });
+    const covered = () => lsp.computeCoverage({ projectRoot: s.root, env: s.env, enabled: tools.enabledPlugins(s.root, s.env, files.managed) }).covered;
+    return { files, set, covered };
+};
+
+test('a plugin named true at managed scope only is on', () =>
+{
+    const s = sandbox({ plugins: [{ ...TS, decl: 'manifest' }] });
+    try
+    {
+        s.stub('tsls');
+        writeText(path.join(s.root, 'a.ts'), 'x');
+        const m = sourceMap(s);
+        assert.deepStrictEqual(m.covered(), [], 'named nowhere');
+        m.set(m.files.managed, true);
+        assert.deepStrictEqual(m.covered(), ['.ts'], 'managed-settings.json');
+        fs.rmSync(m.files.managed);
+        m.set(m.files.dropin('10-plugins.json'), true);
+        assert.deepStrictEqual(m.covered(), ['.ts'], 'a managed-settings.d drop-in');
+    }
+    finally { s.done(); }
+});
+
+test('the settings scopes follow Claude Code\'s precedence: managed, local, project, user', () =>
+{
+    const s = sandbox({ plugins: [{ ...TS, decl: 'manifest' }] });
+    try
+    {
+        s.stub('tsls');
+        writeText(path.join(s.root, 'a.ts'), 'x');
+        const m = sourceMap(s);
+        m.set(m.files.user, true);
+        assert.deepStrictEqual(m.covered(), ['.ts'], 'user true');
+        m.set(m.files.project, false);
+        assert.deepStrictEqual(m.covered(), [], 'project false over user true');
+        m.set(m.files.local, true);
+        assert.deepStrictEqual(m.covered(), ['.ts'], 'local true over project false');
+        m.set(m.files.managed, false);
+        assert.deepStrictEqual(m.covered(), [], 'managed false over local true');
+        m.set(m.files.managed, true);
+        m.set(m.files.local, false);
+        assert.deepStrictEqual(m.covered(), ['.ts'], 'managed true over local false');
+        m.set(m.files.dropin('20-late.json'), false);
+        m.set(m.files.dropin('10-early.json'), true);
+        assert.deepStrictEqual(m.covered(), [], 'a drop-in over the managed file, the last in name order winning');
+    }
+    finally { s.done(); }
+});
+
+test('a managed file that is not JSON is ignored: no crash, the other scopes stand', () =>
+{
+    const s = sandbox({ plugins: [{ ...TS, decl: 'manifest' }] });
+    try
+    {
+        s.stub('tsls');
+        writeText(path.join(s.root, 'a.ts'), 'x');
+        const m = sourceMap(s);
+        m.set(m.files.user, true);
+        writeText(m.files.managed, '{ not json');
+        writeText(m.files.dropin('10-bad.json'), '\u0000\u0001garbage');
+        writeText(m.files.dropin('20-array.json'), '[]');
+        assert.deepStrictEqual(m.covered(), ['.ts'], 'the user scope still holds');
+        m.set(m.files.dropin('30-good.json'), false);
+        assert.deepStrictEqual(m.covered(), [], 'a good drop-in beside the garbage one still reads');
     }
     finally { s.done(); }
 });

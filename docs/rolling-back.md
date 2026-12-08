@@ -67,6 +67,10 @@ anything of yours the install did not record stay as they are.
      node .claude/alfred-code-src/scripts/install/alfred-code.js install --source .claude/alfred-code-src --scope local
      ```
 
+     This is 3.10.0's own installer, so it installs the whole library and takes no `--all`. From the release that added
+     `--all`, the same command with no flag installs the baseline plus the stacks the project shows, and `--all` the
+     whole library.
+
 The pinned marketplace stays on that tag: `claude plugin marketplace update` fetches the tag again, never a newer
 release.
 

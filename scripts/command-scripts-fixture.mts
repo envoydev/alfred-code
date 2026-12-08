@@ -293,17 +293,32 @@ export function stripCitations(text: string): string
 
 // The Runner every part's child calls go through: the fixture's stub.json answers each, keyed by the command as the body
 // writes it - the plugin root and the project root dropped from the front of each path.
+// The key a call has in stub.json: the argv as the body writes it, with the plugin root and the project root dropped from the
+// front of each path and, in that path, a Windows backslash turned into the `/` the key spells.
+export function stubKey(argv: readonly string[], fixture: Fixture, dir: string): string
+{
+    return normalize(argv.join(' '), fixture, dir).replace(/<(?:root|plugin)>[\\/](\S*)/g, (_all, rest: string) => rest.replace(/\\/g, '/'));
+}
+
+// What `claude plugin list --json` answers for a fixture's stub listing: its `<root>` and `<sandbox>` put back as the paths
+// they stand for. The paths go in as JSON strings, so a Windows backslash is escaped and the text still parses.
+export function stubListing(plugins: unknown[], fixture: Fixture, dir: string): string
+{
+    const escaped = (p: string): string => JSON.stringify(p).slice(1, -1);
+    return JSON.stringify(plugins).split('<root>').join(escaped(fixture.root)).split('<sandbox>').join(escaped(realLong(dir)));
+}
+
 export function stubRunner(name: FixtureName, fixture: Fixture, dir: string): Runner
 {
     const stub = JSON.parse(fs.readFileSync(path.join(fixtureInputs(name), 'stub.json'), 'utf8')) as { plugins: unknown[] | null; children: Record<string, string> };
     return (argv) =>
     {
-        const key = normalize(argv.join(' '), fixture, dir).replace(/<(root|plugin)>\//g, '');
+        const key = stubKey(argv, fixture, dir);
         // The plugin CLI: the stub's listing with its paths put back, or no CLI at all.
         if (key === 'claude plugin list --json')
         {
             if (stub.plugins === null) return { status: 1, stdout: '', stderr: 'claude: command not found' };
-            return { status: 0, stdout: JSON.stringify(stub.plugins).split('<root>').join(fixture.root).split('<sandbox>').join(realLong(dir)), stderr: '' };
+            return { status: 0, stdout: stubListing(stub.plugins, fixture, dir), stderr: '' };
         }
         // A long call (derive-state's --floor and its settings files) is keyed by its first words, as the stub writes it.
         const exact = Object.hasOwn(stub.children, key) ? key : Object.keys(stub.children).filter((k) => key.startsWith(`${k} `)).sort((a, b) => b.length - a.length)[0];

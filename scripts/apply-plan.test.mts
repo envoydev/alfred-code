@@ -10,12 +10,13 @@ import path from 'node:path';
 import test from 'node:test';
 import { check, parseArgs, plan, quoteForBash, report, type Answers } from './apply-plan-command.mts';
 import { buildFixture, FIXTURES_DIR, fixtureEnv } from './command-scripts-fixture.mts';
-import { POSIX_ONLY } from './seed-sandbox.mts';
 import { stampFile } from './install/brand.mts';
 import { renderStamp } from './install/stamp-command.mts';
 
 const REPO = path.join(import.meta.dirname, '..');
 const SCRIPT = path.join(import.meta.dirname, 'apply-plan.js');
+// `quoteForBash` is checked by running `bash -c`, which a Windows runner does not put on PATH.
+const BASH_ONLY = { skip: process.platform === 'win32' && 'the case runs bash, which a Windows runner does not put on PATH' };
 const NO_BINS = { bins: {}, envs: {}, forgeCli: null };
 const ALL_BINS = { bins: { node: true, git: true, claude: true, dotnet: true }, envs: {}, forgeCli: null };
 const RUN_HEAD = 'run: node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope project --installed-only';
@@ -239,7 +240,7 @@ test('plan: the run: line starts node "$TMP/repo/scripts/install/alfred-code.js"
     assert.ok(scoped.includes('--scope user '), scoped);
 });
 
-test('plan: quotes each line for Bash', POSIX_ONLY, () =>
+test('plan: quotes each line for Bash', BASH_ONLY, () =>
 {
     assert.strictEqual(quoteForBash('skill a'), "'skill a'");
     const odd = "skill it's a \"b\" $HOME `x`";
@@ -394,7 +395,7 @@ test('report: parseArgs and the command', () =>
     assert.match(bad.stderr, /apply-plan: cannot read log/);
 });
 
-test('report: a real installer log', POSIX_ONLY, () =>
+test('report: a real installer log', () =>
 {
     // The installer runs on the copy-route fixture: its stub `claude` and no-op npm, uvx and curl first on PATH, HOME and the account inside the sandbox.
     const dir = sandbox();

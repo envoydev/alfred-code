@@ -49,6 +49,11 @@ What each meta file owns and what the repo-level scripts (lint, usage analysis, 
   - `recommendations.json` - seeds + the never-flag `general` list (project-conditional opt-ins, e.g.
     `related-project-analyzer`: addable, never seeded or re-added); its
     `notes` give an opt-in row nothing selects its walk-table why.
+    `unless_enabled` (`{ "<plugin>": ["<plugin that replaces it>"] }`, a name matches under any marketplace) leaves an
+    `always.plugins` entry out of the recommendations while the named plugin is enabled in the user, project, local or
+    managed settings - today `claude-hud` where `alfred-mods` is on. `stack-select.js` applies it once, on every `--recs`
+    read (`scripts/recs-conditions/`): the table marks the row `-` and prints the reason, and `--redundant` lists an
+    installed one. Update never removes it.
   - `evidence.json` - need-signals `scripts/scan-evidence.js` matches against manifests; evidence rows
     arrive pre-selected, absence is advisory, evidence never creates a `required` lock.
   - `plugin-settings.json` - recommended config for INSTALLED plugins, applied by

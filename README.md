@@ -99,6 +99,9 @@ The first time: **init**, restart, **init** again. After that: **update** when a
 | `/alfred-code:validate` | Match the install to the project again |
 | `/alfred-code:uninstall` | Remove what the install wrote, nothing else |
 
+Type each command with its `alfred-code:` part. Another plugin can use the same short name - alfred-mods has its own
+`init`, `configure` and `update` - and then a bare `/init`, `/configure` or `/update` reaches only one of the two.
+
 Not sure which one? Type `/alfred-code` and it names the command to run. Three more commands switch a mode on
 until you switch it off: see [Modes](#modes). To go back to an earlier release - every project on the machine moves
 with it: [`docs/rolling-back.md`](docs/rolling-back.md).
@@ -206,7 +209,7 @@ Outside the project:
 | **Agents** | 45 | designers, implementers, verifiers, reviewers |
 | **Rules** | 18 | always-on basics and per-file conventions |
 | **Hooks** | 19 | the guards, plus the docs, preferences, history and rules hooks |
-| **Plugins** | 3 | optional: claude-hud (recommended) and the C# and TypeScript language servers |
+| **Plugins** | 3 | optional: claude-hud (recommended, left out where alfred-mods is enabled) and the C# and TypeScript language servers |
 
 The full inventory is [`docs/alfred-code.html`](docs/alfred-code.html) - open it in a browser.
 
@@ -318,8 +321,11 @@ mkdir -p .claude/alfred-code-src
 curl -fsSL https://github.com/envoydev/alfred-code/releases/latest/download/alfred-code.tar.gz \
   | tar -xz -C .claude/alfred-code-src
 
-# install
+# install: the always-on baseline, the stacks the project's files show and the evidence rows the scan finds - what init pre-selects
 node .claude/alfred-code-src/scripts/install/alfred-code.js install --source .claude/alfred-code-src
+
+# or the whole library, whatever the project holds
+node .claude/alfred-code-src/scripts/install/alfred-code.js install --source .claude/alfred-code-src --all
 
 # later: update what is installed
 node .claude/alfred-code-src/scripts/install/alfred-code.js update --source .claude/alfred-code-src --installed-only
@@ -330,6 +336,7 @@ The flags you are most likely to want:
 | Flag | Does |
 | --- | --- |
 | `--scope project\|user\|local` | where the install is enabled |
+| `--all` | install the whole library: every skill and agent (the default picks the baseline, the detected stacks and the evidence rows) |
 | `--add 'skill dotnet'` | add one skill, agent, rule, hook or plugin |
 | `--drop 'plugin claude-hud'` | remove one |
 | `--scope-of claude-hud=global` | one optional item's own scope: `global` or `project` |

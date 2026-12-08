@@ -71,6 +71,7 @@ function ask(question: string, options: Option[], env: Env = {})
     return { waits: rows.filter((x) => x.kind === 'auto-ask-waits'), answers: rows.filter((x) => x.kind === 'auto-answer'), out: `${r.stdout}\n${r.stderr}`, status: r.status };
 }
 const PICK = [opt('Build it (Recommended)'), opt('Revise')];
+const SLOW_PATH_BOUND_MS = 2500;
 const answeredByAuto = (question: string, options: Option[] = PICK, env?: Env): boolean => ask(question, options, env).answers.length === 1;
 const waitsOn = (question: string, options: Option[] = PICK, env?: Env): boolean => { const r = ask(question, options, env); return r.answers.length === 0 && r.waits.length === 1; };
 
@@ -226,22 +227,25 @@ test('L2-21a (r1): a count of 30/100 endpoints is no grade, a grade word or the 
     assert.strictEqual(waitsOn('The plan graded 60/100. Accept it?'), true, 'graded');
 });
 
-test('SLOW PATH (r1): a 100KB run of commas in an ask ends under 500 ms of the clause split', () =>
+test('SLOW PATH (r1): a 100KB run of commas in an ask ends under 2.5 s of the clause split', () =>
 {
-    // The same ask without the commas, timed before and after, carries the hook's start-up and the machine's load: the
-    // comma ask alone took 517-925 ms in full parallel runs. The bound holds what the commas add.
+    // The same ask without the commas carries the hook's start-up and the machine's load: the comma ask alone took
+    // 517-925 ms in full parallel runs, and one run of 1,597 ms against 370 ms failed a loaded full suite (2026-12-08).
+    // Each side keeps its fastest of three runs, so one load spike moves neither; a backtracking split is slow every run.
+    // The split's own linear cost is real CPU: about 125 ms at rest and 750 ms at a load of 45 (both measured 2026-12-08),
+    // so the bound sits past that, while a quadratic split over 100,000 commas would take minutes.
     const timed = (question: string): { ms: number; status: number | null } =>
     {
         const started = Date.now();
         const { status } = ask(question, PICK);
         return { ms: Date.now() - started, status };
     };
-    const before = timed('The plan Accept it?');
-    const commas = timed(`The plan ${','.repeat(100000)} Accept it?`);
-    const after = timed('The plan Accept it?');
-    const control = Math.max(before.ms, after.ms);
+    const fastest = (question: string): { ms: number; status: number | null } =>
+        [timed(question), timed(question), timed(question)].reduce((a, b) => (b.ms < a.ms ? b : a));
+    const control = fastest('The plan Accept it?');
+    const commas = fastest(`The plan ${','.repeat(100000)} Accept it?`);
     assert.ok(commas.status === 0 || commas.status === 2, `the hook ran (${commas.status})`);
-    assert.ok(commas.ms - control < 500, `took ${commas.ms} ms against ${control} ms without the commas`);
+    assert.ok(commas.ms - control.ms < SLOW_PATH_BOUND_MS, `took ${commas.ms} ms against ${control.ms} ms without the commas`);
 });
 
 // A step only the user can do - a command that asks for their password - is handed over as a command for them to run, not

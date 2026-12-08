@@ -17,6 +17,10 @@ import { USER_OFF_WINS } from './install/plugins-command.mts';
 import { planDoubt, readPlan } from './install/workspace.mts';
 import { probeTsServer } from './ts-server/effects.mts';
 import { IGNORED_IN_FLAG } from './redundant-ignored/constants.mts';
+import { applyConditions } from './recs-conditions/apply.mts';
+import { PROJECT_FLAG, SESSION_ENV_PROJECT } from './recs-conditions/constants.mts';
+import { enabledKeysFor } from './recs-conditions/effects.mts';
+import type { LeftOut } from './recs-conditions/types.mts';
 import { dropIgnoredRows } from './redundant-ignored/drop-ignored.mts';
 import { readIgnoresOf } from './redundant-ignored/effects.mts';
 
@@ -46,7 +50,7 @@ type Row4 = [string, string, string, string];
 type Orphan = { category: string; name: string; why: string };
 export type Recs = { always?: Record<string, string[] | undefined>; general?: (Picks & { notes?: Record<string, Record<string, string> | undefined> | undefined }) | undefined; stacks?: Record<string, Picks> | undefined };
 export type TableRow = { n: number; name: string; status: string; why: string; held: boolean };
-export type TableOptions = { raw?: Selection | undefined; recs?: Recs | null | undefined; stacks?: string[] | undefined; installed?: Selection | null | undefined; inherited?: Selection | null | undefined; orphans?: Orphan[] | undefined; evidence?: Record<string, Record<string, string> | undefined> | null | undefined; always?: Record<string, string[] | undefined> | undefined };
+export type TableOptions = { raw?: Selection | undefined; recs?: Recs | null | undefined; stacks?: string[] | undefined; installed?: Selection | null | undefined; inherited?: Selection | null | undefined; orphans?: Orphan[] | undefined; evidence?: Record<string, Record<string, string> | undefined> | null | undefined; always?: Record<string, string[] | undefined> | undefined; leftOut?: LeftOut[] | undefined };
 // Expand raw = { skills?, agents?, rules?, mcps?, plugins?, hooks? } into the
 // dependency-complete set. Edges (skills never pull skills): rule -> skill/agent,
 // agent -> skill/agent (to fixpoint), then every kept skill/agent/rule -> its
@@ -402,7 +406,8 @@ export function tableRows(graph: Graph, layer: string | undefined, opts?: TableO
 
     // An opt-in item nothing selects shows '-', so its row says what a pick buys and costs - the
     // general list's own note (meta/recommendations.json general.notes), the moment it is offered.
-    const noteOf = (name: string): string | undefined => ((((opts.recs || {}).general || {}).notes || {})[layer] || {})[name];
+    const noteOf = (name: string): string | undefined => ((((opts.recs || {}).general || {}).notes || {})[layer] || {})[name]
+        || (layer === 'plugins' ? (opts.leftOut || []).find((row) => row.name === name)?.line : undefined);
 
     const installed = opts.installed ? new Set(opts.installed[layer] || []) : null;
     // A child's parent read-back (--inherited): a row it holds is `from root`, and in installed mode one the child does
@@ -544,7 +549,8 @@ export function emitTable(graph: Graph, layer: string, opts?: TableOptions): str
     // rows than it names (or missing it) is self-evidently truncated - the user's check,
     // not a prose guard on the model.
     const footer = `total: ${rows.length} ${layer} - if fewer rows are visible above, the render was truncated: re-paste it verbatim`;
-    return [line(header), rule, ...rows.map(line), rule, countsLine(list, installed), footer].join('\n') + '\n';
+    const notes = layer === 'plugins' ? (opts.leftOut || []).map((row) => row.line) : [];
+    return [line(header), rule, ...rows.map(line), rule, ...notes, countsLine(list, installed), footer].join('\n') + '\n';
 }
 
 // The judgment catalog's installed-set half (meta/judgment.json):
@@ -602,7 +608,7 @@ export function emitSelectionFile(closure: Partial<Closure>, { hooksAnswered = f
 // (`found`, scan-evidence's per-layer map): evidence proves use the way a detected owner does, or
 // the --evidence-gaps pass would flag the removal back as evidence-missing on the next run.
 // Returns [{category, name, ownedBy}].
-export function findStackRedundant(graph: Graph, recs: Recs | null | undefined, installed: Selection | null | undefined, detected: string[] | null | undefined, found: Record<string, Record<string, string> | undefined> | null = null): { category: Category; name: string; ownedBy: string }[]
+export function findStackRedundant(graph: Graph, recs: Recs | null | undefined, installed: Selection | null | undefined, detected: string[] | null | undefined, found: Record<string, Record<string, string> | undefined> | null = null, leftOut: LeftOut[] = []): { category: Category; name: string; ownedBy: string; why?: string }[]
 {
     const detectedSet = new Set(detected || []);
     const LAYERS: Layer[] = ['rules', 'agents', 'skills', 'hooks', 'mcps', 'plugins'];
@@ -619,7 +625,10 @@ export function findStackRedundant(graph: Graph, recs: Recs | null | undefined, 
                 (owners[l][name] = owners[l][name] || new Set()).add(st);
     }
 
-    const out: { category: Category; name: string; ownedBy: string }[] = [];
+    const out: { category: Category; name: string; ownedBy: string; why?: string }[] = [];
+    // A plugin the data leaves out where another is enabled (recs-conditions) is no baseline there: installed, it is redundant.
+    for (const row of leftOut)
+        if (((installed && installed.plugins) || []).includes(row.name)) out.push({ category: 'plugin', name: row.name, ownedBy: row.by, why: row.why });
     for (const l of LAYERS)
     {
         const general = new Set(((recs && recs.general) || {})[l] || []);
@@ -803,6 +812,30 @@ async function main(argv: string[]): Promise<void>
         console.log(got.plan ? 'inherited: ok' : `!! inherited: ${got.why} - no row is marked from root`);
         process.exit(got.plan ? 0 : 1);
     }
+    // The recommendations with the data's conditions applied (recs-conditions): a plugin left out where another is enabled
+    // is no longer in `always.plugins`, so the table, the reconcile and the closures all read the one answer. `leftOut`
+    // is what the last read left out. The project whose settings decide is the child named by --ignored-in (the workspace
+    // fit checks run from the root), else --project, else CLAUDE_PROJECT_DIR, else the cwd.
+    let leftOut: LeftOut[] = [];
+    const projectOf = (): string =>
+    {
+        const child = arg(IGNORED_IN_FLAG);
+        return child ? path.resolve(child) : arg(PROJECT_FLAG) || process.env[SESSION_ENV_PROJECT] || process.cwd();
+    };
+    const readRecs = () =>
+    {
+        const recs = readJson('--recs', arg('--recs'));
+        if (!recs || typeof recs !== 'object') return recs;
+        const applied = applyConditions(recs, enabledKeysFor(projectOf()));
+        leftOut = applied.leftOut;
+        return applied.recs;
+    };
+    // A call with no --recs (configure's DELTA table) still says what the snapshot's own data leaves out here.
+    const snapshotLeftOut = (): LeftOut[] =>
+    {
+        try { return applyConditions(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'recommendations.json'), 'utf8')), enabledKeysFor(projectOf())).leftOut; }
+        catch { return []; }
+    };
     const graphPath = arg('--graph') || path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json');
     let graph: Graph;
     try { graph = JSON.parse(fs.readFileSync(graphPath, 'utf8')); }
@@ -814,7 +847,7 @@ async function main(argv: string[]): Promise<void>
     if (has('--redundant'))
     {
         const installed = readJson('--installed', arg('--installed'));
-        const recs = readJson('--recs', arg('--recs'));
+        const recs = readRecs();
         if (!installed || !recs) { console.error('stack-select: --redundant needs --installed <inventory.json> and --recs <recommendations.json>'); process.exit(2); }
         const detected = parseStacks(recs);
         const foundFile = readJsonSoft('--found', arg('--found'));
@@ -827,9 +860,9 @@ async function main(argv: string[]): Promise<void>
         }
         // --ignored-in <dir>: the child project's folder; a row that project's workspace record already ignores does not print.
         const ignores = has(IGNORED_IN_FLAG) ? readIgnoresOf(arg(IGNORED_IN_FLAG)) : [];
-        const rows = dropIgnoredRows(findStackRedundant(graph, recs, installed, detected, foundFile ? (foundFile.found || foundFile) : null), ignores);
+        const rows = dropIgnoredRows(findStackRedundant(graph, recs, installed, detected, foundFile ? (foundFile.found || foundFile) : null, leftOut), ignores);
         for (const r of rows)
-            if (!only || only.has(`${r.category} ${r.name}`)) console.log(`redundant: ${r.category} ${r.name} - owned by ${r.ownedBy}, not detected`);
+            if (!only || only.has(`${r.category} ${r.name}`)) console.log(r.why ? `redundant: ${r.category} ${r.name} - ${r.why}` : `redundant: ${r.category} ${r.name} - owned by ${r.ownedBy}, not detected`);
         return;
     }
 
@@ -861,7 +894,7 @@ async function main(argv: string[]): Promise<void>
         if (!foundFile || !catalog || !installed) { console.error('stack-select: --evidence-gaps needs --found <found.json> and --catalog <evidence.json> (plus --installed <inventory.json> over an install)'); process.exit(2); }
         const gaps = findEvidenceGaps(catalog, foundFile.found || foundFile, installed);
         const covered = new Set();
-        const recs = readJson('--recs', arg('--recs'));
+        const recs = readRecs();
         if (recs)
         {
             const detected = parseStacks(recs);
@@ -887,7 +920,7 @@ async function main(argv: string[]): Promise<void>
     if (has('--missing'))
     {
         const installed = installedOrFresh();
-        const recs = readJson('--recs', arg('--recs'));
+        const recs = readRecs();
         if (!installed || !recs) { console.error('stack-select: --missing needs --recs <recommendations.json> (plus --installed <inventory.json> over an install)'); process.exit(2); }
         const detected = parseStacks(recs);
         // Fresh mode (setup): the baseline is every install's and the walk locks or pre-selects each
@@ -938,7 +971,7 @@ async function main(argv: string[]): Promise<void>
     let inheritedNoted = false;
     const tableOpts = (): TableOptions =>
     {
-        const recs = readJson('--recs', arg('--recs'));
+        const recs = readRecs();
         const installed = readJson('--installed', arg('--installed'));
         const droppedForTable = readJsonSoft('--dropped', arg('--dropped'));
         const orphans = droppedForTable ? findOrphans(graph, raw, droppedForTable) : [];
@@ -951,7 +984,7 @@ async function main(argv: string[]): Promise<void>
         const doubt = inheritedRaw && typeof inheritedRaw === 'object' && !Array.isArray(inheritedRaw) ? planDoubt(inheritedRaw) : null;
         if (doubt && !inheritedNoted) { inheritedNoted = true; console.error(`!! inherited: ${doubt} - no row is marked from root`); }
         const inherited = doubt ? null : normalizeInventory(inheritedRaw);
-        return { raw, recs, stacks, installed, orphans, evidence, inherited, always };
+        return { raw, recs, stacks, installed, orphans, evidence, inherited, always, leftOut: recs ? leftOut : snapshotLeftOut() };
     };
 
     const tableLayer = arg('--table');   // rules|agents|skills|hooks|mcps|plugins - print the layer's presentation table

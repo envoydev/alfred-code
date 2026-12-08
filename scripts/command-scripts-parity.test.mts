@@ -8,9 +8,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { buildFixture, FIXTURE_NAMES, FIXTURES_DIR, fixtureEnv, fixtureInputs, goldenPath, normalize, stampLine, stripCitations, stubRunner, type Fixture, type FixtureName } from './command-scripts-fixture.mts';
+import { buildFixture, FIXTURE_NAMES, FIXTURES_DIR, fixtureEnv, fixtureInputs, goldenPath, normalize, stampLine, stripCitations, stubKey, stubListing, stubRunner, type Fixture, type FixtureName } from './command-scripts-fixture.mts';
 import { check, parseArgs, plan, report } from './apply-plan-command.mts';
-import { POSIX_ONLY } from './seed-sandbox.mts';
 import { renderAreas } from './status-tables-command.mts';
 import { envRows, formatEnv } from './variables-env.mts';
 
@@ -79,9 +78,38 @@ function outputOf(part: string, name: FixtureName): string
     assert.fail(`no runner for ${part}: the task that adds '${groupOf(part)}' to READY writes it`);
 }
 
+// A fixture as win32 lays it out, spelled with backslashes: the pure helpers below take it on any OS.
+const WIN_DIR = 'C:\\Users\\u\\AppData\\Local\\Temp\\command-scripts-x';
+const WIN_FIXTURE: Fixture = { root: `${WIN_DIR}\\repo`, pluginRoot: `${WIN_DIR}\\plugin` };
+
+test('stubKey: a win32 path token is keyed with / and its root dropped, as the stub.json writes it', () =>
+{
+    const at = (...argv: string[]): string => stubKey(argv, WIN_FIXTURE, WIN_DIR);
+    assert.strictEqual(at(`${WIN_FIXTURE.pluginRoot}\\scripts\\workspace.js`, 'status', '--root', '.'), 'scripts/workspace.js status --root .');
+    assert.strictEqual(at(`${WIN_FIXTURE.pluginRoot}\\stack\\skills\\capture-preferences\\scripts\\tools.js`, 'order', '--project', '.'), 'stack/skills/capture-preferences/scripts/tools.js order --project .');
+    assert.strictEqual(at(`${WIN_FIXTURE.root}\\.claude\\hooks\\docs.js`, 'status'), '.claude/hooks/docs.js status');
+    assert.strictEqual(at('claude', 'plugin', 'list', '--json'), 'claude plugin list --json');
+    assert.strictEqual(at(`${WIN_FIXTURE.pluginRoot}\\scripts\\library-check.js`, '--source', WIN_FIXTURE.pluginRoot), 'scripts/library-check.js --source <plugin>');
+});
+
+test('stubKey: a POSIX path keeps its key, a backslash outside a root path stays', () =>
+{
+    const fixture: Fixture = { root: '/tmp/sb/repo', pluginRoot: '/tmp/sb/plugin' };
+    assert.strictEqual(stubKey(['/tmp/sb/plugin/scripts/workspace.js', 'status', '--root', '.'], fixture, '/tmp/sb'), 'scripts/workspace.js status --root .');
+    assert.strictEqual(stubKey(['x', 'a\\b'], fixture, '/tmp/sb'), 'x a\\b');
+});
+
+test('stubListing: a win32 root and sandbox go into the listing as JSON, which parses back to the paths', () =>
+{
+    const rows = [{ id: 'alfred-code@envoydev', projectPath: '<root>', installPath: '<sandbox>/plugins/alfred-code' }];
+    const parsed = JSON.parse(stubListing(rows, WIN_FIXTURE, WIN_DIR)) as { projectPath: string; installPath: string }[];
+    assert.strictEqual(parsed[0]?.projectPath, WIN_FIXTURE.root);
+    assert.ok(parsed[0]?.installPath.endsWith('/plugins/alfred-code'));
+});
+
 for (const name of FIXTURE_NAMES)
 {
-    test(`fixture ${name}: builds and holds alfred-code.stamp`, POSIX_ONLY, () =>
+    test(`fixture ${name}: builds and holds alfred-code.stamp`, () =>
     {
         const { fixture } = fixtureOf(name);
         const stamp = path.join(fixture.root, '.claude', 'alfred-code.stamp');
@@ -128,7 +156,7 @@ for (const name of FIXTURE_NAMES)
 
     for (const part of PARTS)
     {
-        test(`parity ${name} ${part}`, { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!READY.has(groupOf(part)) && `the ${groupOf(part)} script is not built yet`) }, () =>
+        test(`parity ${name} ${part}`, { skip: !READY.has(groupOf(part)) && `the ${groupOf(part)} script is not built yet` }, () =>
         {
             const golden = stripCitations(fs.readFileSync(goldenPath(name, part), 'utf8'));
             assert.ok(golden.length > 0, 'the golden holds text');

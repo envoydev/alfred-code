@@ -10,6 +10,10 @@ import * as rt from './install/runtime.mts';  // R105: every external command th
 import { readWorkspace, subtree } from './install/workspace.mts';
 import * as children from './scan-evidence-children/merge.mts';
 import * as childValues from './scan-evidence-children/constants.mts';
+import { detectStacks, mergeReports, underFolder } from './scan-evidence-stacks/detect.mts';
+import { readStackFacts } from './scan-evidence-stacks/effects.mts';
+import { LIBRARIES_ONLY_LINE, NONE_WORD, STACKS_LINE, STACK_AT_LINE } from './scan-evidence-stacks/constants.mts';
+import type { StackReport } from './scan-evidence-stacks/types.mts';
 import { fileURLToPath } from 'node:url';
 const ENTRY_FILE = fileURLToPath(new URL('./scan-evidence.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
@@ -273,7 +277,7 @@ function dotnetProjects(root: string, files: string[])
     {
         const text = readCapped(file) || '';
         const dir = relPosix(root, path.dirname(file)) || '.';
-        const sdk = (/<Project[^>]*\bSdk="([^"]+)"/.exec(text) || [])[1] || '';
+        const sdk = (/<Project[^>]*\bSdk="([^"]+)"/.exec(text) || /<Sdk\b[^>]*\bName="([^"]+)"/.exec(text) || [])[1] || '';
         const tfms = ((/<TargetFrameworks?>([^<]+)</.exec(text) || inherited || [])[1] || '').split(';').map(t => t.trim()).filter(Boolean);
         const refs = [...text.matchAll(/<PackageReference\b[^>]*\bInclude="([^"]+)"/g)].map(m => m[1]).filter((name): name is string => name !== undefined);
         const exe = /<OutputType>\s*(Win)?Exe\s*</i.test(text);
@@ -286,6 +290,14 @@ function dotnetProjects(root: string, files: string[])
         const entry = runnable ? ['Program.cs', 'App.xaml'].map(n => path.join(path.dirname(file), n)).find(p => fs.existsSync(p)) : null;
         return { rel: relPosix(root, file), dir, kind, tfms, runnable, entry: entry ? relPosix(root, entry) : null };
     });
+}
+
+// The stacks a project's files show: the one stack list (`scan-evidence-stacks/`), built on `dotnetProjects`' own reading of each
+// csproj, so a test project is told from an app. `files`: absolute paths already walked; none, the folder is walked here.
+export function detectedStacks(root: string, { exclude = [], files: walked = null }: { exclude?: string[] | undefined, files?: string[] | null | undefined } = {}): StackReport
+{
+    const files = walked || walk(root, null, { exclude }).filter(f => !children.underAny(relPosix(root, f), exclude));
+    return detectStacks(readStackFacts(root, files, dotnetProjects(root, files)));
 }
 
 // The manager a package is run with: its own packageManager field, else the nearest lockfile up to the root.
@@ -562,12 +574,17 @@ function main(argv: string[]): void
         plan = children.planChildren(value, subtree(root, { log: (line) => console.error(line) }));
     }
     const own = scan(root, catalog, nested, { exclude: plan ? plan.rootExclude : [] });
-    const payload: { found: unknown, judgment?: unknown } = { found: plan ? children.mergeFound(own, plan.reads.map(({ rel, root: childRoot, exclude }) =>
+    const stacks = mergeReports([detectedStacks(root, { exclude: plan ? plan.rootExclude : [] }), ...(plan ? plan.reads.flatMap(({ rel, root: childRoot, exclude }) => (childRoot === undefined ? [] : [underFolder(detectedStacks(childRoot, { exclude }), rel)])) : [])]);
+    const payload: { found: unknown, stacks: string[], stackFolders: Record<string, string[]>, dotnetLibrariesOnly?: true, judgment?: unknown } = { stacks: stacks.stacks, stackFolders: stacks.folders, found: plan ? children.mergeFound(own, plan.reads.map(({ rel, root: childRoot, exclude }) =>
     {
         if (childRoot === undefined) throw new Error(`scan-evidence: planChildren gave the read ${rel} no root`);
         return { rel, found: scan(childRoot, catalog, null, { exclude }) };
     })) : own };
+    if (stacks.dotnetLibrariesOnly) payload.dotnetLibrariesOnly = true;
     const said = rootLines(root, nested, arg('--role') || '');
+    said.push(`${STACKS_LINE}${stacks.stacks.join(', ') || NONE_WORD}`);
+    said.push(...stacks.stacks.map((stack) => `${STACK_AT_LINE}${stack}=${(stacks.folders[stack] ?? []).join(',')}`));
+    if (stacks.dotnetLibrariesOnly) said.push(LIBRARIES_ONLY_LINE);
     if (plan)
     {
         said.push(...plan.reads.map(({ rel }) => `${childValues.CHILD_LINE}${rel}`));

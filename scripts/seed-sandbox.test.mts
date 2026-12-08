@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
+import { CLAUDE_STUB, layStubs, seedRun, POSIX_ONLY } from './seed-sandbox.mts';
 
 const SELECTION = 'skill markdown-style\nrule markdown-docs\n';
 
@@ -88,4 +88,44 @@ test('sandbox: a case with a removed tool reaches node through its own folder, n
     });
     assert.ok(result.length > 0, 'the stub claude ran');
     for (const line of result) assert.ok(!line.split(path.delimiter).includes(path.dirname(process.execPath)), line);
+});
+
+// The Windows form of the stubs, laid as win32 lays them and run here through node: no shell, so the same on every OS.
+test('sandbox: the Windows stubs are a .cmd shim over a Node script that records, lists and answers no', () =>
+{
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-win-stubs-'));
+    try
+    {
+        layStubs(bin, false, { npm: null }, true);
+        assert.deepStrictEqual(fs.readdirSync(bin).sort(), ['claude-stub.js', 'claude.cmd', 'curl.cmd', 'npx.cmd', 'uvx.cmd']);
+        assert.strictEqual(fs.readFileSync(path.join(bin, 'claude-stub.js'), 'utf8'), CLAUDE_STUB);
+        assert.strictEqual(fs.readFileSync(path.join(bin, 'claude.cmd'), 'utf8'), `@echo off\r\n"${process.execPath}" "${path.join(bin, 'claude-stub.js')}" %*\r\n`);
+        assert.strictEqual(fs.readFileSync(path.join(bin, 'curl.cmd'), 'utf8'), '@exit /b 1\r\n');
+        const log = path.join(bin, 'calls.log');
+        const plugins = path.join(bin, 'plugins.json');
+        fs.writeFileSync(plugins, '[{"id":"x"}]');
+        const env = { ...process.env, CLAUDE_STUB_LOG: log, CLAUDE_STUB_PLUGINS: plugins };
+        const run = (...args: string[]) => spawnSync(process.execPath, [path.join(bin, 'claude-stub.js'), ...args], { env, encoding: 'utf8' });
+        const listed = run('plugin', 'list', '--json');
+        assert.deepStrictEqual([listed.status, listed.stdout], [0, '[{"id":"x"}]']);
+        assert.strictEqual(run('plugin', 'install', 'a@b').status, 0);
+        assert.strictEqual(run('mcp', 'get', 'x').status, 0, 'no account stub: mcp answers 0 as the sh stub does');
+        assert.deepStrictEqual(fs.readFileSync(log, 'utf8').split('\n').filter(Boolean), ['plugin list --json', 'plugin install a@b', 'mcp get x']);
+    }
+    finally { fs.rmSync(bin, { recursive: true, force: true }); }
+});
+
+test('sandbox: the Windows claude stub hands mcp to the account stub and returns its exit code', () =>
+{
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'seed-win-account-'));
+    try
+    {
+        layStubs(bin, true, {}, true);
+        const env = { ...process.env, CLAUDE_STUB_LOG: path.join(bin, 'calls.log'), CLAUDE_STUB_PLUGINS: path.join(bin, 'none.json'), CLAUDE_CONFIG_DIR: path.join(bin, 'acct') };
+        const run = (...args: string[]) => spawnSync(process.execPath, [path.join(bin, 'claude-stub.js'), ...args], { cwd: bin, env, encoding: 'utf8' });
+        assert.strictEqual(run('mcp', 'get', 'x').status, 1, 'a name the account does not hold exits 1');
+        assert.strictEqual(run('mcp', 'add', '--scope', 'user', 'x', '--', 'node').status, 0);
+        assert.match(run('mcp', 'get', 'x').stdout, /^x:\n {2}Type: stdio\n {2}Command: node/);
+    }
+    finally { fs.rmSync(bin, { recursive: true, force: true }); }
 });

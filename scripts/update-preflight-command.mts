@@ -155,7 +155,14 @@ function arg<F extends string | null>(name: string, fallback: F): string | F;
 function arg(name: string, fallback?: string | null): string | null | undefined
 {
     const i = process.argv.indexOf(name);
-    return i >= 0 ? process.argv[i + 1] : fallback;
+    if (i < 0) return fallback;
+    const value = process.argv[i + 1];
+    if (value === undefined || value.startsWith('--'))
+    {
+        process.stderr.write(`update-preflight: ${name} takes a value\n`);
+        process.exit(2);
+    }
+    return value;
 }
 
 function readJson<T>(file: string): T | null

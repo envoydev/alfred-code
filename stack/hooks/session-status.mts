@@ -266,17 +266,23 @@ function settingsLayers(root: string, env: Env, d: Deps): string[] {
   try { drops = fs.readdirSync(dropDir).filter((n) => n.endsWith('.json') && !n.startsWith('.')).sort().map((n) => path.join(dropDir, n)); } catch { /* none */ }
   return [path.join(account, SETTINGS_FILE), path.join(root, '.claude', SETTINGS_FILE), layoutOf(d).modeFile(root), managed, ...drops];
 }
-// Whether the mod that reads the status file is on: the merged `enabledPlugins` alone, nothing overrides it. Any failure
-// reads as off - a write that cannot be justified is not made.
-export function readerOn(root: string | null, env: Env | null | undefined, deps?: DepsInput | null): boolean {
+// The `enabledPlugins` keys set to true in the merged layers (settingsLayers order, a later layer wins per key), the one
+// reader of the plugins a session loads: the status-file gate below and the installer's recommendations read it. Any
+// failure reads as none.
+export function enabledPluginKeys(root: string | null, env: Env | null | undefined, deps?: DepsInput | null): string[] {
   try {
     const d = depsOf(deps);
     const source = env && typeof env === 'object' ? env : d.env;
-    if (!root || !d.layout) return false;
+    if (!root || !d.layout) return [];
     const merged: Record<string, unknown> = {};
     for (const file of settingsLayers(root, source, d)) Object.assign(merged, enabledPluginsOf(file));
-    return Object.keys(merged).some((key) => READER_PLUGIN_RE.test(key) && merged[key] === true);
-  } catch { return false; }
+    return Object.keys(merged).filter((key) => merged[key] === true);
+  } catch { return []; }
+}
+// Whether the mod that reads the status file is on: the merged `enabledPlugins` alone, nothing overrides it. Any failure
+// reads as off - a write that cannot be justified is not made.
+export function readerOn(root: string | null, env: Env | null | undefined, deps?: DepsInput | null): boolean {
+  return enabledPluginKeys(root, env, deps).some((key) => READER_PLUGIN_RE.test(key));
 }
 const msSince = (from: bigint): number => Math.round(Number(process.hrtime.bigint() - from) / 1e4) / 100;
 

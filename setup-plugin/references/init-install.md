@@ -91,7 +91,7 @@ Permission mode for this project? It is <the value reported | unset> today.
 
 Project mode - detect stacks by artifact and record which apply (this detection IS the recommendation input; decide from the project, not from a generic default):
 
-The marker list is `$TMP/repo/setup-plugin/references/stack-detection.md`, read with this file - apply every bullet, its suppressions included.
+The scan below prints the detected stacks (its `stacks:` line); `$TMP/repo/setup-plugin/references/stack-detection.md`, read with this file, says what each signal means.
 
 Before the scans, which joined children this run includes (a root is usually installed first, so there are rarely any):
 
@@ -101,14 +101,14 @@ node "$TMP/repo/scripts/workspace.js" include --root . > "$TMP/include.txt" 2>&1
 
 Nothing printed: go on. Otherwise follow `workspace-include.md`, printed with it.
 
-Alongside the stack scan, run the EVIDENCE scan quietly - one call, one narration line:
+Run the scan quietly - one call, one narration line; its `stacks:` and `stack at:` lines are the detection above, and the rest is the EVIDENCE scan:
 `node "$TMP/repo/scripts/scan-evidence.js" --root . --catalog "$TMP/repo/meta/evidence.json" --out "$TMP/found.json"`. Add `--role root` when the role ask was answered Root (the role is written only at step 10), and `--children <csv|none>` as `workspace-include.md` says. It reads the project's package manifests (csproj / Directory.Packages.props / package.json) against the signal catalog. Its `found` map feeds the walk's tables via `--found` and pre-selects what the project provably uses, computed from the files of this project and its included children. A `!!` line from it goes to the user in the stacks step, with the `root:` it read.
 
 A project can match several. Report the detected stacks and put the confirmation through AskUserQuestion (the stacks template below - an add or a remove is picked from options, never typed) - the walk starts IMMEDIATELY after this answer, no other question in between:
 
 ```
 [step 3/10 - project analysis] confirm the detected stacks · next: rules
-Detected: aspnet (src/Api/Api.csproj - Microsoft.NET.Sdk.Web), web-angular (angular.json), devops (Dockerfile + .github/workflows/)
+Detected: aspnet (src/Api), web-angular (apps/admin), devops (.) - the folders are its `stack at:` lines
 ```
 
 ```ask

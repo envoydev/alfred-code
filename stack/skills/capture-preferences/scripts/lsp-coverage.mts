@@ -20,10 +20,7 @@ interface Manifest
     name?: unknown;
     plugins?: (Manifest | null)[];
     lspServers?: unknown;
-    defaultEnabled?: unknown;
-    dependencies?: unknown;
 }
-type Dependency = string | { name?: unknown; marketplace?: unknown } | null;
 interface InstallRecord
 {
     installPath?: string;
@@ -129,66 +126,32 @@ export function declaredServers(installPath: string, name: string, marketDir?: s
     return out;
 }
 
-// Whether a plugin no settings file names is on: its `defaultEnabled`, a marketplace entry's over the manifest's, true when
-// none sets it (code.claude.com/docs/en/plugins-reference, `defaultEnabled`; final review M3).
-function defaultOn(installPath: string, name: string, marketDir?: string | null): boolean
-{
-    const sources = [marketDir && entryIn(path.join(marketDir, '.claude-plugin', 'marketplace.json'), name),
-        entryIn(path.join(installPath, '.claude-plugin', 'marketplace.json'), name), readJson<Manifest>(path.join(installPath, '.claude-plugin', 'plugin.json'))];
-    const set = sources.find((m) => m && typeof m.defaultEnabled === 'boolean');
-    return set ? set.defaultEnabled as boolean : true;
-}
-
-// The plugins one install depends on, as `name@marketplace` keys: `"name"` (this plugin's own marketplace),
-// `"name@marketplace"` or `{ name, marketplace }` (code.claude.com/docs/en/plugins-reference, `dependencies`).
-function dependenciesOf(installPath: string, name: string, marketDir: string | null | undefined, market: string | undefined): string[]
-{
-    const manifests = [readJson<Manifest>(path.join(installPath, '.claude-plugin', 'plugin.json')), entryIn(path.join(installPath, '.claude-plugin', 'marketplace.json'), name),
-        marketDir && entryIn(path.join(marketDir, '.claude-plugin', 'marketplace.json'), name)];
-    const keys = manifests.filter((m): m is Manifest => Boolean(m)).flatMap((m) => (Array.isArray(m.dependencies) ? m.dependencies as Dependency[] : [])).map((d): string | null =>
-    {
-        if (typeof d === 'string') return d.includes('@') ? d : `${d}@${market}`;
-        return d && typeof d.name === 'string' ? `${d.name}@${d.marketplace || market}` : null;
-    });
-    return [...new Set(keys.filter((k): k is string => Boolean(k)))];
-}
-
 // Every enabled plugin's servers whose install record reaches this project: a record without a projectPath (user or
-// managed scope) reaches every project, one with a projectPath only that project. A plugin the settings do not name is on
-// by its own default, or because an enabled plugin depends on it - that one starts enabled regardless (plugins-reference,
-// `defaultEnabled`; fix-pass review m6). One row per plugin, command and install folder, so each resolves
-// ${CLAUDE_PLUGIN_ROOT} against its own (m7).
+// managed scope) reaches every project, one with a projectPath only that project. A marketplace plugin is on only where
+// a settings file sets it true: with no entry at any scope it stays off - its defaultEnabled was written into the entry
+// at install (code.claude.com/docs/en/settings-reference, `enabledPlugins`). One row per plugin, command and install
+// folder, so each resolves ${CLAUDE_PLUGIN_ROOT} against its own (m7).
 function pluginServers({ projectRoot, env, enabled }: { projectRoot: string; env: NodeJS.ProcessEnv; enabled?: Map<string, boolean> | null | undefined }): PluginServer[]
 {
     const plugins = pluginsRoot(env);
     const registry = readJson<{ plugins?: Record<string, (InstallRecord | null)[]> }>(path.join(plugins, 'installed_plugins.json'));
     const markets = readJson<Record<string, { installLocation?: string } | undefined>>(path.join(plugins, 'known_marketplaces.json')) || {};
     const here = realOf(projectRoot);
-    const reach: { key: string; name: string; market: string | undefined; marketDir: string | undefined; root: string; on: boolean }[] = [];
+    const reach: { name: string; marketDir: string | undefined; root: string }[] = [];
     for (const [key, records] of Object.entries((registry && registry.plugins) || {}))
     {
         const [name, market] = key.split('@') as [string, string | undefined];
-        const named = enabled && enabled.has(name) ? enabled.get(name) === true : null;
-        if (named === false) continue;
+        if (!enabled || enabled.get(name) !== true) continue;
         const marketDir = market && markets[market] && markets[market].installLocation;
         for (const r of Array.isArray(records) ? records : [])
         {
             if (!r || !r.installPath || (r.projectPath && realOf(r.projectPath) !== here)) continue;
-            reach.push({ key, name, market, marketDir, root: r.installPath, on: named === true || defaultOn(r.installPath, name, marketDir) });
+            reach.push({ name, marketDir, root: r.installPath });
         }
-    }
-    // The set only grows and holds at most every key, so the pass ends.
-    const needed = new Set<string>();
-    for (let grew = true; grew;)
-    {
-        grew = false;
-        for (const x of reach) if (x.on || needed.has(x.key))
-            for (const dep of dependenciesOf(x.root, x.name, x.marketDir, x.market)) if (!needed.has(dep)) { needed.add(dep); grew = true; }
     }
     const out: PluginServer[] = [];
     for (const x of reach)
     {
-        if (!x.on && !needed.has(x.key)) continue;
         for (const s of declaredServers(x.root, x.name, x.marketDir))
         {
             const same = out.find((o) => o.plugin === x.name && o.command === s.command && o.root === x.root);

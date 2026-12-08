@@ -113,8 +113,7 @@ cat "$TMP/repo/setup-plugin/references/stack-detection.md" ; node "$TMP/repo/scr
 ```
 
 `parent-read` not 0 -> no check for any child: paste its `!! inherited:` line when it printed one and say
-`/alfred-code:validate` in that project offers the same check. Otherwise apply `stack-detection.md` to each joined
-child folder - the catalog keys of `meta/recommendations.json` (`web-angular`, never `angular`). This is no veto ask:
+`/alfred-code:validate` in that project offers the same check. Otherwise take each joined child's stacks from the `stacks:` line its scan printed (`stack-detection.md` says what each means) - the catalog keys of `meta/recommendations.json` (`web-angular`, never `angular`). This is no veto ask:
 the fit ask below is the child's choice. Then, per child, the second call:
 
 ```bash
@@ -184,7 +183,7 @@ checked here: its own parent's update checks it, and the cascade runs that updat
 the fit check above and reuse its parent read: its first call already scanned each child checked here, under the same `<n>`.
 When that first call did not run (no `rescan:` row), make it once, with one `scan-evidence.js` per child checked here. A
 `parent-read` not 0 stops this check as it stops that one. Per child,
-apply `stack-detection.md` to its folder, then the second call with one more flag, `--only`:
+take its stacks from the `stacks:` line its scan printed (`stack-detection.md` says what each means), then the second call with one more flag, `--only`:
 
 ```bash
 node "$TMP/repo/scripts/stack-select.js" --redundant --only "$TMP/added.txt" --ignored-in <rel> --installed "$TMP/parent.json" --found "$TMP/found-<n>.json" --recs "$TMP/repo/meta/recommendations.json" --graph "$TMP/repo/meta/stack-graph.json" --stacks "<the child's stacks, csv>"

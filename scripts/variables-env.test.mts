@@ -339,7 +339,9 @@ test('env: invalidReason knows each shape and the off value', () =>
 
 test('env: spawnRunner returns the child\'s output, and a child past its bound returns status null', () =>
 {
-    const script = path.join(made[0] ?? os.tmpdir(), 'runner-probe.js');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'runner-probe-'));
+    made.push(dir);
+    const script = path.join(dir, 'runner-probe.js');
     fs.writeFileSync(script, "if (process.argv[2] === 'sleep') setTimeout(() => {}, 30000); else { console.log('out'); console.error('err'); process.exit(3); }\n");
     assert.deepStrictEqual(spawnRunner([script, 'now'], { timeoutMs: 5000 }), { status: 3, stdout: 'out\n', stderr: 'err\n' });
     assert.strictEqual(spawnRunner([script, 'sleep'], { timeoutMs: 300 }).status, null);

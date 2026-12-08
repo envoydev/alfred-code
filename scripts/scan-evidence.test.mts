@@ -501,7 +501,7 @@ test('--orientation on an Nx workspace: each project.json\'s declared targets an
         const root = nestedRoot();
         putWorkspace(root, { role: 'root' });
         const { lines } = scanOut(root);
-        assert.deepStrictEqual(lines.filter((l) => l.startsWith('!!')), []);
+        assert.deepStrictEqual(lines.filter((l) => l.startsWith('!!') && l.includes('nested repos')), []);
     });
 
     // Final review (2026-11-10, Important 2): init writes the role at its install step, after this scan, so a first-time Root
@@ -511,7 +511,7 @@ test('--orientation on an Nx workspace: each project.json\'s declared targets an
         const scanWith = (root: string, extra: string[]) =>
         {
             const r = run(process.execPath, [SCRIPT, '--root', root, '--catalog', CATALOG, ...extra], { encoding: 'utf8' });
-            return r.stderr.split('\n').filter((l) => l.startsWith('!!'));
+            return r.stderr.split('\n').filter((l) => l.startsWith('!!') && l.includes('nested repos'));
         };
         const root = nestedRoot();
         assert.deepStrictEqual(scanWith(root, ['--role', 'root']), []);
@@ -637,6 +637,15 @@ test('--children reads each child repository at a git root and names the folder'
     assert.ok(!lines.includes('child: api'), r.stdout);
 });
 
+test('--children names the folder of a child stack from the project root, on a stack at: line', () =>
+{
+    const ws = childrenFixture({ git: true });
+    const { r, lines } = kids(ws, '--children', 'api');
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(lines.includes('stacks: aspnet'), r.stdout);
+    assert.ok(lines.includes('stack at: aspnet=api'), r.stdout);
+});
+
 test('--children leaves a joined child out at a non-git root, and --children none reads the root alone', () =>
 {
     const ws = childrenFixture({ git: false });
@@ -676,7 +685,7 @@ test('without --children the scan is unchanged', () =>
 {
     const ws = childrenFixture({ git: false });
     const { lines, found } = kids(ws);
-    assert.deepStrictEqual(lines, [`root: ${fs.realpathSync.native(ws)}`]);
+    assert.deepStrictEqual(lines.filter((l) => !l.startsWith('stacks: ') && !l.startsWith('stack at: ')), [`root: ${fs.realpathSync.native(ws)}`]);
     assert.deepStrictEqual(found, PINNED);
 });
 
