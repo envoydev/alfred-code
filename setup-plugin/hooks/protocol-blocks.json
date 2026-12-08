@@ -787,6 +787,35 @@
       }
     },
     "scripts/variables.js": {
+      "env": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--catalog": [
+            {
+              "kind": "runDir",
+              "suffix": "repo/meta/environment.json"
+            }
+          ],
+          "--migrations": [
+            {
+              "kind": "runDir",
+              "suffix": "repo/meta/migrations.json"
+            }
+          ],
+          "--root": [
+            {
+              "kind": "cwdPath"
+            }
+          ]
+        },
+        "required": [
+          "--catalog",
+          "--migrations",
+          "--root"
+        ]
+      },
       "recommend": {
         "positionals": [
           []
@@ -842,9 +871,6 @@
         ],
         "flags": {
           "--root": [
-            {
-              "kind": "cwdPath"
-            },
             {
               "kind": "word"
             }

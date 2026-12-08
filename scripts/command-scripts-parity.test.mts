@@ -18,7 +18,6 @@ const READY = new Set<string>(['env', 'status']);
 const AREAS = ['skills', 'agents', 'rules', 'hooks', 'plugins', 'environment', 'usage', 'docs'];
 const PARTS = [...AREAS.map((area) => `status-${area}`), 'env', 'check', 'plan', 'report-configure', 'report-validate'];
 const groupOf = (part: string): string => part.split('-')[0] as string;
-const BODIES = path.join(import.meta.dirname, '..', 'setup-plugin', 'commands');
 
 const sandboxes: string[] = [];
 const built = new Map<FixtureName, { dir: string; fixture: Fixture }>();
@@ -82,8 +81,8 @@ for (const name of FIXTURE_NAMES)
 
     test(`goldens ${name}: every line cites a line of the body it follows from`, () =>
     {
-        // status.md's goldens cite the body as it was before step 4 became one call (Task 4): its lines live on in the frozen copy.
-        const bodyFile = (b: string): string => (b === 'status' ? path.join(FIXTURES_DIR, 'bodies', 'status.md.txt') : path.join(BODIES, `${b}.md`));
+        // The goldens cite each body as it was before its steps became script calls (Task 4 status step 4, Task 5 the step 8s): the lines live on in the frozen copies.
+        const bodyFile = (b: string): string => path.join(FIXTURES_DIR, 'bodies', `${b}.md.txt`);
         const bodyLines = new Map(['status', 'configure', 'validate'].map((b) => [b, fs.readFileSync(bodyFile(b), 'utf8').split('\n').length]));
         for (const part of PARTS)
         {

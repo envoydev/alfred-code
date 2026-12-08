@@ -318,52 +318,44 @@ layer, slice `redundant.out` + `missing.out` to that layer and run the SAME shap
 ## 8. Environment - the stack's values against this release
 
 The one layer that is not an artifact: the values this stack owns - each catalog variable in the project's
-`.alfred/.variables`, and `ALFRED_CODE_HOOKS_OFF` in the scope's settings `env`. Read
-the rows from the snapshot's `$TMP/repo/meta/environment.json`; the variables from ONE `node
-"$TMP/repo/scripts/variables.js" show --root .` (`<KEY>=<value> (<source>)` per key - `own`, `from <rel>`,
-`settings.local.json` or `default` - then its `!! variables:` notes: a HOOKS_OFF line in `.variables` that is not
-read, a key the loader never reads, a key named like a credential with the `.secrets` to keep it in; paste every note
-under the table, never a value); the two settings keys, and any OLD NAME or RETIRED key an older install left there,
-from the stack's file (`.claude/settings.local.json` laid over `.claude/settings.json`, at every scope). Then show one
+`.alfred/.variables`, and `ALFRED_CODE_HOOKS_OFF` in the scope's settings `env`. Run ONE call and paste its output as it is:
+
+```bash
+node "$TMP/repo/scripts/variables.js" env --root . --catalog "$TMP/repo/meta/environment.json" --migrations "$TMP/repo/meta/migrations.json"
+```
+
+It prints one tab-separated line per catalog row, in catalog order: the `<KEY>`, its state, the value on disk (the catalog's default where no file holds it), the source (`own`, `from <rel>`, `settings.local.json`, `default`), the key it rides with (`-` for none) and the catalog's `what`. Then one line per key the catalog does not list - an OLD NAME or RETIRED key an older install left in the stack's file (`.claude/settings.local.json` laid over `.claude/settings.json`, at every scope) - then the `variables:` notes: a HOOKS_OFF line in `.variables` that is not read, a key the loader never reads, a key named like a credential with the `.secrets` to keep it in. Paste every note under the table, never a value. Then show one
 table of the actionable rows only - an install whose env already matches gets the single line
 `environment: nothing to reconcile` and you move on. **Never print, echo back, or ask for a credential VALUE.** A key matching the catalog's `secret_key_pattern`, or a row flagged `secret: true`, is reported as `set (N chars)` or `absent` and nothing else - not as a shown default, not in a table, not in a question. A value that must be set is set by the user in the file itself, or with a copy-ready command they run in their own terminal; it never travels through the chat. Measured: seven credential exposures in one corpus.
 
+The state tells what a row gets:
 
-
-- **MISSING** - a catalog row `show` reads as `default` (no file holds it). This is the release-introduced case: a
+- `ok`, `group-off`, `no-seed` and `workspace <rel>` are no row. A `no-seed` row is never MISSING and never offered: it is set only in the launch environment or by hand (`ALFRED_CODE_WORKSPACE`). A `workspace` row is answered by the workspace, so it is not MISSING.
+- `introduced` is **MISSING** - a catalog row no file holds. This is the release-introduced case: a
   variable added upstream after this install was made, which no artifact diff can surface because
   it was never a file. Reason column: `not set - introduced after this install`. The catalog carries no version per row, so never print one.
-  A key the workspace answers (its `show` source is `from <rel>`) is not MISSING: show no MISSING row for it. `ALFRED_CODE_DOCS_VERSIONING` is the ONE exception to 'offer the catalog default': its value is DETECTED, not
+  The row offers the catalog default unchanged.
+- `probed <value> - <reason>` is **MISSING** for `ALFRED_CODE_DOCS_VERSIONING`, the ONE row that does not offer the catalog default: its value is DETECTED, not
   constant, so writing the constant over a project whose docs are kept out of git is the exact silent switch
-  the rule exists to prevent. PREVIEW it read-only before the table - `node .claude/hooks/docs.js status`
-  (with the key absent its `mode:` line falls back to the same rule) - its bare `git (docs are not
-  kept out of git - ...)` or `overlay (docs are kept out of git - ...)` names the probed value (`git`/`local`) and
-  the reason in one line; show THAT value in the table, never the catalog's `git`. Reason column: `not set -
-  probed '<value>': <the mode line's own parenthetical>`. A leftover `ALFRED_CODE_DOCS_PATH` (retired in 2.8.0 - the
-  docs root is always `<data root>/docs`) is never written or removed from here: name `/alfred-code:update`, which moves
-  the stack's docs from the root it names and then removes it, in its reason column.
-  A leftover `ALFRED_CODE_DATA_PATH` (retired in 3.11.0 - the data root is always `.alfred`) is the same: never written
-  or removed from here; name `/alfred-code:update`, which moves the folder it names into `.alfred` and removes it.
-  Every other MISSING row still offers the catalog default unchanged. A row with `"seed": false` is never MISSING and
-  never offered: it is set only in the launch environment or by hand (`ALFRED_CODE_WORKSPACE`).
-- **OLD NAME** - a row's `renamed_from` still present in the file. Accepting MOVES the value to the
+  the rule exists to prevent. `env` ran the read-only probe `node .claude/hooks/docs.js status` for it; show THAT value (`git` or `local`) in the table, never the catalog's `git`. Reason column: `not set -
+  probed '<value>': <the reason>`. On `invalid probe failed - <why>` read that probe's `mode:` line yourself, and where it gives none, show the row with the reason and offer no value.
+- `leftover` is a key the catalog no longer lists, and it is never written or removed from here. `ALFRED_CODE_DOCS_PATH` (retired in 2.8.0 - the
+  docs root is always `<data root>/docs`): name `/alfred-code:update`, which moves the stack's docs from the root it names and then removes it, in its reason column.
+  `ALFRED_CODE_DATA_PATH` (retired in 3.11.0 - the data root is always `.alfred`): name `/alfred-code:update`, which moves the folder it names into `.alfred` and removes it.
+- `renamed-from <old>` is **OLD NAME** - a row's `renamed_from` still present in the file. Accepting MOVES the value to the
   new key and drops the old one; nothing is deleted and no default is written over it. The
   installers apply the same rename on their next run, so an unaccepted row is not lost, only later.
-- **RETIRED** - a key in the file that the catalog no longer lists and `migrations.json` names in a
-  `remove_settings_env` or `fold_settings_env` entry. Accepting drops it - a folded key at its `when_value` first adds the
-  entry's `entry` to its `into` csv (`ALFRED_CODE_PUSH_GATE=0` becomes `guard-ungated-commit:push` in
-  `ALFRED_CODE_HOOKS_OFF`), so the switch it held stays off - and the entry's `why` is the reason column. A key the catalog does not list and no migration names is someone else's - leave it.
-- **INVALID** - a key whose value fails the row's `validate` shape (a percent or token count outside `min`..`max`
-  and not its `off` value, a window under `min`, an hour count that is no non-negative number and not the row's `follow`
-  word - `cache` for `ALFRED_CODE_FRESH_SESSION_AFTER_HOURS`, the seed, which waits the prompt cache's own life - an
-  instrumentation switch that is neither `0` nor `1`, a whole number outside `min`..`max`, a csv item outside its `values`). Show the value and the expected shape; the fix is the catalog default unless the user types
-  another. The shape is the ONLY test - a value that differs from the default is a deliberate pin,
+- `retired <why>` is **RETIRED** - a key in the file that the catalog no longer lists and `migrations.json` names in a
+  `remove_settings_env` or `fold_settings_env` entry. Accepting drops it - a `fold <into>=<entry>` on the line means the key sits at its `when_value`, so the entry is added to its `into` csv first (`ALFRED_CODE_PUSH_GATE=0` becomes `guard-ungated-commit:push` in
+  `ALFRED_CODE_HOOKS_OFF`) and the switch it held stays off - and the `<why>` is the reason column.
+- `invalid <why>` is **INVALID** - a value that fails the row's `validate` shape. Show the value and the expected shape (the `<why>`); the fix is the catalog default unless the user types
+  another. The shape is the ONLY test - a value that differs from the default but passes it is `ok`, a deliberate pin,
   never a finding.
-- **MODE KEYS** - the six mode keys (`ALFRED_CODE_AUTO_RUN`, `ALFRED_CODE_AUTO_COMPACT`, `ALFRED_CODE_SCORING`,
-  `ALFRED_CODE_SCORING_LEVEL`, `ALFRED_CODE_SCORING_ROUNDS`, `ALFRED_CODE_GUARD_LEVEL`) are the user's typed modes, no MISSING or INVALID row. A mode key is
+- `mode <command>` is a **MODE KEY** - one of the six typed modes, no MISSING or INVALID row. A mode key is
   reported as a mode with its state, never a value to fix, and named with its command (`/alfred-code:mode:auto-run on|off`,
   `/alfred-code:mode:auto-compact on|off`, `/alfred-code:mode:scoring on|off [level] [rounds]`, `/alfred-code:mode:guard-level high|medium|low`, typed alone on its line):
-  `variables.js set` refuses a mode key, and one refused key drops the whole call.
+  `variables.js set` refuses a mode key, and one refused key drops the whole call. `renamed-from <old>; mode <command>` is a mode row first.
+- `secret` is a presence line, never a value. `other` is a key the catalog does not list and no migration names: someone else's - leave it.
 
 Consent exactly like the artifact layers - one AskUserQuestion round, a typed answer picking rows by number - then
 restate the outcome in one line:

@@ -313,51 +313,51 @@ walk.md's Plugins layer, the plugin-settings ask included - applied at step 11a.
 
 ## 8. Environment - the stack env values (when picked)
 
-The values come from the snapshot's `$TMP/repo/meta/environment.json` - the ONE list of what this
-release owns, each kept in the project's `<data root>/.variables` (`ALFRED_CODE_HOOKS_OFF` stays in the `env` of `.claude/settings.local.json`, the stack's settings file at every scope; a key
-that file also holds is read from, and written back to, it, since it applies over `.variables`). Read each row's `key`, `default` and `what` FROM THAT FILE and put the `what` in
-front of the user in its own words; do not carry a copy of the rows here, or the walk shows five
+The values come from the snapshot's `$TMP/repo/meta/environment.json` - the ONE list of what this release owns, each kept in the project's `<data root>/.variables` (`ALFRED_CODE_HOOKS_OFF` stays in the `env` of `.claude/settings.local.json`, the stack's settings file at every scope; a key
+that file also holds is read from, and written back to, it, since it applies over `.variables`). Run ONE call, paste its output as it is, and build the asks from its states - never assume a default:
+
+```bash
+node "$TMP/repo/scripts/variables.js" env --root . --catalog "$TMP/repo/meta/environment.json" --migrations "$TMP/repo/meta/migrations.json"
+```
+
+It prints one tab-separated line per catalog row, in catalog order: the `<KEY>`, its state, the value on disk (the catalog's default where no file holds it), the source (`own`, `from <rel>`, `settings.local.json`, `default`), the key it rides with (`-` for none) and the catalog's `what`. Then one line per key the catalog does not list, then the `variables:` notes. Put each `what` in front of the user in its own words; do not carry a copy of the rows here, or the walk shows five
 values on the day the catalog holds six. **Never print, echo back, or ask for a credential VALUE.** A key matching the catalog's `secret_key_pattern`, or a row flagged `secret: true`, is reported as `set (N chars)` or `absent` and nothing else - not as a shown default, not in a table, not in a question. A value that must be set is set by the user in the file itself, or with a copy-ready command they run in their own terminal; it never travels through the chat. Measured: seven credential exposures in one corpus. The installer seeds every row only when ABSENT, so this
-step is the one place they change deliberately. A row `variables.js show` reads as `default` (no file holds it) is one
-the release INTRODUCED - offer it with the catalog's default. A row with `"seed": false` is never MISSING and never
-offered: it is set only in the launch environment or by hand (`ALFRED_CODE_WORKSPACE`). A row's `renamed_from` still present on
-disk is the old spelling, and accepting it moves the value, never resets it. `ALFRED_CODE_DOCS_VERSIONING`
-is the ONE row this does not apply to when it is missing: its value is DETECTED, not constant, so offering
-the catalog's `git` there would write it over a project whose docs are kept out of git - the switch the
-rule exists to prevent. Preview it read-only instead - `node .claude/hooks/docs.js status` (with the key
-absent its `mode:` line falls back to the same rule) - and offer THAT probed value
-(`git`/`local`, the bare `git (docs are not kept out of git - ...)` or `overlay (docs are kept out of
-git - ...)` line names it and why) as the recommended answer, never the catalog default.
+step is the one place they change deliberately. The state tells what a row gets:
+
+- `ok` and `invalid <why>` - a held value, kept or changed like any row; an `invalid` one shows its reason beside the value.
+- `introduced` - no file holds the row, so the release INTRODUCED it: offer it with the catalog's default.
+- `probed <value> - <reason>` - the missing `ALFRED_CODE_DOCS_VERSIONING` row. Its value is DETECTED, not constant, so offering the catalog's `git` would write it over a project whose docs are kept out of git - the switch the rule exists to prevent. Offer the probed value (`git` or `local`, with its reason) as the recommended answer, never the catalog default. `env` ran the read-only probe `node .claude/hooks/docs.js status` itself. On `invalid probe failed - <why>` read that probe's `mode:` line yourself, and where it gives none, say why and offer nothing for that row.
+- `no-seed` - never MISSING and never offered: it is set only in the launch environment or by hand (`ALFRED_CODE_WORKSPACE`).
+- `workspace <rel>` - the workspace answers the row, so it is not MISSING: show no MISSING row for it.
+- `renamed-from <old>` - the old spelling is still on disk; accepting it moves the value, never resets it. `renamed-from <old>; mode <command>` is a mode row first.
+- `group-off` - the row, and each row that rides with it, already sits at its off value.
+- `mode <command>` - see the MODE keys below.
+- `secret` - a presence line, never a value.
+- `retired`, `leftover` and `other` are validate's rows: show and write none of them here.
 
 The data root is no row here: it is always `.alfred`, no question offers another folder, and the docs root is always
 `.alfred/docs`. Claude Code's own
 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` is NOT one of these rows - the stack does not own that key and
 this step neither offers nor touches it.
 
-Show the CURRENT values from ONE `node "$TMP/repo/scripts/variables.js" show --root .` - `<KEY>=<value> (<source>)`
-per key, the source `own`, `from <rel>` (a workspace member's), `settings.local.json` or `default`, then its `!!
-variables:` notes pasted as they are - never assume the defaults; then the keep-or-change consent
-covering every row (keep - recommended; change, the new values via Other) - one question per row, asked in calls
+Then the keep-or-change consent covering every row (keep - recommended; change, the new values via Other) - one question per row, asked in calls
 of at most four questions, in catalog order (the tool takes four a call), and a row carrying `asked_with` rides
 along with the row it names rather than spending its own question. A row carrying `group_off` is ONE question for the whole FEATURE it owns
 - it and its riders: name each key with the value currently on disk, and give three answers - keep
 them (recommended), set your own (Other: one number per key, in the catalog's own order), or do not
-use the feature (which writes the row's `group_off` value to every key in the group). Only a row
+use the feature (which writes the row's `group_off` value, read from the catalog, to every key in the group). Only a row
 carrying `group_off` gets an off answer; never invent one for a row without it, and a group already
-sitting at that value is reported as off, with turning it back on as the change. The six MODE keys -
-`ALFRED_CODE_AUTO_RUN`, `ALFRED_CODE_AUTO_COMPACT`, `ALFRED_CODE_SCORING`, `ALFRED_CODE_SCORING_LEVEL`,
-`ALFRED_CODE_SCORING_ROUNDS`, `ALFRED_CODE_GUARD_LEVEL` - are no
+sitting at that value (state `group-off`) is reported as off, with turning it back on as the change. A `mode` row - the six MODE keys - is no
 question here: report each as a mode with its state, name its command (`/alfred-code:mode:auto-run on|off`,
 `/alfred-code:mode:auto-compact on|off`, `/alfred-code:mode:scoring on|off [level] [rounds]`, `/alfred-code:mode:guard-level high|medium|low`, typed alone on its line, which
 keeps it in this checkout's `.claude/settings.local.json` until its off), and write none of them - `variables.js set`
 refuses a mode key. Nothing else needs editing. Apply on consent with ONE
 `node "$TMP/repo/scripts/variables.js" set --root . --scope <scope> <KEY>=<value> ...` naming ONLY the chosen keys - it
 writes each where it takes effect and prints the file; a refused key is named with its reason. The one EXCEPTION is a
-MISSING `ALFRED_CODE_DOCS_VERSIONING` row accepted at its previewed (recommended) value: write that one by running
+`probed` `ALFRED_CODE_DOCS_VERSIONING` row accepted at its probed (recommended) value: write that one by running
 `node "$TMP/repo/scripts/stamp-docs-root.js" <project root> --seed-versioning` instead, so the write re-probes at
-write time rather than trusting a preview a few turns stale, and report its printed line. A typed override (Other)
-for that same row is a deliberate decision like any other row's and goes through `variables.js set` as-is. A key the
-workspace answers (its `show` source is `from <rel>`) is not MISSING: show no MISSING row for it. Area
+write time rather than trusting a probe a few turns stale, and report its printed line. A typed override (Other)
+for that same row is a deliberate decision like any other row's and goes through `variables.js set` as-is. Area
 skipped, or nothing changed: one narration line, nothing written.
 
 **Memory and navigation** ride this area. First `node "$TMP/repo/stack/skills/capture-preferences/scripts/tools.js" modes --project .` - paste its lines in ONE fenced block - then ONE AskUserQuestion with the questions this step puts (three with the agents ask below), each carrying its current line:

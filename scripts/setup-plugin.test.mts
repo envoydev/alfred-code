@@ -11,6 +11,7 @@ import * as plugins from './install/plugins-command.mts';
 import * as lintSkills from './lint-skills.mts';
 import { seedRun } from './seed-sandbox.mts';
 import * as stackSelect from './stack-select-command.mts';
+import { invalidReason } from './variables-env.mts';
 
 isolateHookSuite({ ownTmp: true });
 const { foreignEntries } = plugins;
@@ -1845,7 +1846,7 @@ test('the plan and the cascade calls carry the 10-minute budget, and a cascade t
 
 test('validate and configure never offer a seed:false row', () =>
 {
-    const sentence = /A row with `"seed": false` is never MISSING and never offered: it is set only in the launch environment or by hand \(`ALFRED_CODE_WORKSPACE`\)\./;
+    const sentence = /`no-seed`[^.]*never MISSING and never offered: it is set only in the launch environment or by hand \(`ALFRED_CODE_WORKSPACE`\)\./;
     assert.match(flat(cmdBody('validate')), sentence);
     assert.match(flat(cmdBody('configure')), sentence);
 });
@@ -2016,7 +2017,8 @@ test('no body hand-merges a settings env: init and configure set the stack\'s va
         assert.doesNotMatch(body, /a merge on the scope's settings(?: file|\.json) touching ONLY the chosen keys/, `${name} still hand-merges the env`);
     }
     assert.ok(cmdBody('status').includes(STATUS_CALL), 'status reads the values with their sources through status-tables (area 6, variables-env)');
-    assert.match(cmdBody('validate'), /scripts\/variables\.js" show --root \./, 'validate reconciles what show reads');
+    for (const name of ['configure', 'validate'])
+        assert.ok(flat(cmdBody(name)).includes('node "$TMP/repo/scripts/variables.js" env --root . --catalog "$TMP/repo/meta/environment.json" --migrations "$TMP/repo/meta/migrations.json"'), `${name} step 8 reads the states from variables.js env`);
 });
 
 test('no body places a moved key in a settings env', () =>
@@ -2068,31 +2070,28 @@ test('the capture-quality history entry tells an account-file override to be re-
     assert.match(entry, /by hand/, 'the re-key is the user\'s');
 });
 
-// validate's INVALID rows are judged by the model from validate.md's prose against each catalog row's `validate` shape,
-// so a row whose shape names a `follow` word (the idle wait's `cache`, U16 of the 2026-11-03 usage audit) must find that
-// word named valid there - else the value this release seeds lists as INVALID and its fix writes the hour count back.
-test('validate: a catalog row\'s follow word is valid, named in the INVALID rule beside the hour count', () => {
+// validate's INVALID rows come from `variables.js env`, which judges each catalog row's `validate` shape in code, so a row
+// whose shape names a `follow` word (the idle wait's `cache`, U16 of the 2026-11-03 usage audit) must pass there - else the
+// value this release seeds lists as INVALID and its fix writes the hour count back.
+test('validate: a catalog row\'s follow word passes the env script\'s shape check, and the body reads `invalid` from it', () => {
     const rows = JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')).env.filter((r: { validate?: { follow?: string } }) => r.validate && r.validate.follow);
     assert.ok(rows.some((r: { key: string; validate: { follow: string } }) => r.key === 'ALFRED_CODE_FRESH_SESSION_AFTER_HOURS' && r.validate.follow === 'cache'), 'the idle wait follows the cache');
-    const rule = /- \*\*INVALID\*\*[\s\S]*?never a finding\./.exec(cmdBody('validate'));
-    assert.ok(rule, 'validate.md carries the INVALID rule');
-    const text = flat(rule[0]);
-    assert.match(text, /an hour count that is no non-negative number and not the row's `follow` word/, 'the hour shape accepts the follow word');
-    for (const row of rows) assert.ok(text.includes(`\`${row.validate.follow}\``), `${row.key}: '${row.validate.follow}' is named valid in the INVALID rule`);
+    for (const row of rows) assert.strictEqual(invalidReason(row.validate, row.validate.follow), null, `${row.key}: '${row.validate.follow}' is a valid value`);
+    assert.match(flat(cmdBody('validate')), /`invalid <why>` is \*\*INVALID\*\*[^.]*fails the row's `validate` shape/, 'validate.md reads INVALID from the env state');
 });
 
-// variables.js set refuses a mode key and drops the whole call, so validate reports the six MODE keys as modes with their
-// command, in step 8 and again where step 10 builds the one set call, and keeps each out of it (configure.md does the same).
+// variables.js set refuses a mode key and drops the whole call, so validate reports each `mode` row as a mode with its
+// command in step 8, and where step 10 builds the one set call names the six MODE keys and keeps each out of it (configure.md does the same).
 test('validate: the six mode keys are reported as modes with their command and kept out of the variables.js set call', () => {
     const body = cmdBody('validate');
     const step8 = flat((/## 8\. Environment[\s\S]*?\n## 9\./.exec(body) ?? [])[0] ?? '');
     const step10 = flat((/## 10\. Apply[\s\S]*?stack-select\.js/.exec(body) ?? [])[0] ?? '');
-    for (const [name, text] of [['step 8', step8], ['step 10', step10]] satisfies [string, string][]) {
-        for (const key of MODE_KEYS) assert.ok(text.includes(`\`${key}\``), `${name} names ${key}`);
-        assert.match(text, /mode key[^.]*(is|are) (reported|a mode)/i, `${name} reports them as modes`);
-    }
+    for (const key of MODE_KEYS) assert.ok(step10.includes(`\`${key}\``), `step 10 names ${key}`);
+    assert.match(step10, /mode key[^.]*(is|are) (reported|a mode)/i, 'step 10 reports them as modes');
+    assert.match(step8, /`mode <command>` is a \*\*MODE KEY\*\*[\s\S]*?reported as a mode with its state/, 'step 8 reads the mode rows from the env state');
     for (const command of ['/alfred-code:mode:auto-run on|off', '/alfred-code:mode:auto-compact on|off', '/alfred-code:mode:scoring on|off [level] [rounds]', '/alfred-code:mode:guard-level high|medium|low'])
         assert.ok(step8.includes(`\`${command}\``), `step 8 names ${command}`);
+    assert.match(step8, /`variables\.js set` refuses a mode key, and one refused key drops the whole call/, 'step 8 says one refused key drops the call');
     assert.match(step10, /never in that `variables\.js set`/, 'step 10 keeps every mode key out of the set call');
 });
 

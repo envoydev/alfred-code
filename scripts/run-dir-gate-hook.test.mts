@@ -71,6 +71,20 @@ test('the resolve block and this session\'s run-dir forms are allowed', () =>
     silent(run(payload(fx, `node "${own}/repo/scripts/scan-evidence.js" --root . --out "${fx.cwd}/main.js"`)), 'an output file outside the run dir prompts');
 });
 
+test('the step 8 env call from a snapshot is allowed, and a catalog or migrations file outside the run dir prompts', () =>
+{
+    const fx = fixture();
+    const own = fx.runDir(SESSION);
+    fx.marker(own);
+    const call = (catalog: string, migrations: string) => `node "${own}/repo/scripts/variables.js" env --root . --catalog "${catalog}" --migrations "${migrations}"`;
+    const env = run(payload(fx, call(`${own}/repo/meta/environment.json`, `${own}/repo/meta/migrations.json`)));
+    assert.equal(env.status, 0, env.stderr);
+    assert.equal(decisionOf(env).permissionDecision, 'allow', 'the call both step 8 bodies write');
+    silent(run(payload(fx, call(`${fx.cwd}/environment.json`, `${own}/repo/meta/migrations.json`))), 'a catalog outside the run dir prompts');
+    silent(run(payload(fx, call(`${own}/repo/meta/environment.json`, `${fx.cwd}/migrations.json`))), 'a migrations file outside the run dir prompts');
+    silent(run(payload(fx, `node "${own}/repo/scripts/variables.js" env --root . --catalog "${own}/repo/meta/environment.json"`)), 'a call missing a required flag prompts');
+});
+
 test('a cat of the plugin\'s own files is allowed in a typed walk with no run dir named, and only there', () =>
 {
     const fx = fixture();
