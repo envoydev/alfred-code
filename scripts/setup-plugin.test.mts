@@ -1029,7 +1029,7 @@ test('configure and validate inventory through --print-plan --plan-out and apply
         const pickedFile = name === 'validate' ? 'final' : 'raw';
         const planCall = name === 'validate'
             ? /apply-plan\.js" plan --repo "\$TMP\/repo" --installed "\$TMP\/installed\.json" --selection "\$TMP\/selection\.txt" --picked "\$TMP\/final\.json" --scope <scope> --delta-out "\$TMP\/delta\.out" --keep-pins/
-            : /apply-plan\.js" plan --repo "\$TMP\/repo" --installed "\$TMP\/installed\.json" --selection "\$TMP\/selection\.txt" --picked "\$TMP\/raw\.json" --scope <scope> --plan-out "\$TMP\/plan\.out" --delta-out "\$TMP\/delta\.out" \[--keep-pins\]/;
+            : /apply-plan\.js" plan --repo "\$TMP\/repo" --installed "\$TMP\/installed\.json" --selection "\$TMP\/selection\.txt" --picked "\$TMP\/raw\.json" --scope <scope> --root \. --delta-out "\$TMP\/delta\.out" \[--keep-pins\]/;
         assert.match(body, planCall, `${name} plans the --add / --drop delta through apply-plan`);
         assert.ok(!/derive-state\.js" --delta/.test(body), `${name} no longer derives the delta by hand`);
         assert.match(body, /Never\s+`--selection`\s+on this seed/, `${name} never applies a whole selection on the Node seed`);
