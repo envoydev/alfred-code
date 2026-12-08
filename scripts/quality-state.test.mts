@@ -150,3 +150,10 @@ test('fixed root: the docs are read under .alfred whatever a settings key names,
     put(root, '.alfred/state/x.json', '{}');
     assert.strictEqual(lines(root)[1], `code-quality: current main@${head.slice(0, 7)}`, 'its doc found, and the data root out of the pathspec');
 });
+
+// V86-1 (audit 2026-12-04): the command runs only as the entry, so a require of the script prints no state lines.
+test('a require of the entry runs no command: no state lines', () =>
+{
+    const out = execFileSync(process.execPath, ['-e', `require(${JSON.stringify(SCRIPT)}); console.log('loaded');`], { cwd: repo(), env: ENV, encoding: 'utf8' });
+    assert.strictEqual(out, 'loaded\n');
+});

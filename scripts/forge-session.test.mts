@@ -293,3 +293,13 @@ test('--forge-cli installs the forge CLI with Homebrew, or names how', () => {
   assert.match(run(lab, { fail: true }).notes[0] ?? '', /^forge CLI: brew install glab failed \(Command failed: brew\) - https:\/\/gitlab\.com/);
   assert.deepStrictEqual(run(repo('https://code.example.com/x.git')).calls, [], 'no CLI known, nothing run');
 });
+
+// B72-8 (audit 2026-12-04): a hook copy with no forge.mts beside it says so in one line, where the installer's --forge-cli
+// note reads it, in place of a null-read TypeError.
+test('profile on a hook copy with no forge.mts beside it throws "forge.mts is not beside this hook"', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'noforge-'));
+  fs.copyFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'forge-session-command.mts'), path.join(dir, 'forge-session-command.mts'));
+  const script = `const m = require(${JSON.stringify(path.join(dir, 'forge-session-command.mts'))}); try { m.profile(process.cwd(), {}); console.log('no throw'); } catch (e) { console.log(e.message); }`;
+  const r = spawnSync(process.execPath, ['-e', script], { cwd: dir, encoding: 'utf8' });
+  assert.strictEqual(r.stdout.trim(), 'forge.mts is not beside this hook', r.stderr);
+});
