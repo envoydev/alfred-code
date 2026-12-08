@@ -65,7 +65,7 @@ test('CLI: a readable --catalog is the row the run applies', () =>
 // B29-HC-13 (audit 2026-12-04): a --catalog of another JSON shape reached a cast and crashed the CLI with a stack.
 test('CLI: a --catalog of another shape exits 2 with the usage line and writes nothing', () =>
 {
-    const shapes: Record<string, unknown> = { empty: {}, 'plugins is a string': { plugins: 'x' }, 'the row is a number': { plugins: { 'claude-hud': 5 } }, 'targets is not an array': { plugins: { 'claude-hud': { targets: 'x' } } }, 'an array': [] };
+    const shapes: Record<string, unknown> = { empty: {}, 'plugins is a string': { plugins: 'x' }, 'the row is a number': { plugins: { 'claude-hud': 5 } }, 'targets is not an array': { plugins: { 'claude-hud': { targets: 'x' } } }, 'a target is null': { plugins: { 'claude-hud': { targets: [null] } } }, 'a target is a number': { plugins: { 'claude-hud': { targets: [5] } } }, 'a target has no file': { plugins: { 'claude-hud': { targets: [{}] } } }, 'a target file is not a string': { plugins: { 'claude-hud': { targets: [{ file: 5 }] } } }, 'an array': [] };
     for (const [name, doc] of Object.entries(shapes))
     {
         const dir = hudAccount(TMP);

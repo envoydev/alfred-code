@@ -365,15 +365,16 @@ export function classify(statusLine: unknown, { platform, want, exists }: { plat
 const readJsonFile = (file: string): JsonObject | null => { try { return parseJson(fs.readFileSync(file, 'utf8')); } catch { return null; } };
 // A JSON value whose members can be read; what each member holds is checked where it is read.
 const isRecord = (value: unknown): value is JsonObject => typeof value === 'object' && value !== null;
-// The claude-hud row of a catalog: null for a catalog of another shape, undefined for one with no claude-hud row. The checks
-// on the same line prove the `as` (B29-HC-13).
+// The claude-hud row of a catalog: null for a catalog of another shape (a target that is no record with a string `file`
+// included), undefined for one with no claude-hud row. The checks prove the `as` (B29-HC-13, N1).
 const catalogEntry = (doc: JsonObject | null): CatalogEntry | null | undefined =>
 {
     const plugins = doc ? doc.plugins : undefined;
     if (!isRecord(plugins)) return null;
     const entry = plugins[HUD];
     if (entry === undefined) return undefined;
-    return isRecord(entry) && (entry.targets === undefined || Array.isArray(entry.targets)) ? entry as CatalogEntry : null;
+    const targetsOk = (targets: unknown): boolean => targets === undefined || (Array.isArray(targets) && targets.every((t) => isRecord(t) && typeof t.file === 'string'));
+    return isRecord(entry) && targetsOk(entry.targets) ? entry as CatalogEntry : null;
 };
 
 // A project-scope row names its project by `projectPath`; Windows compares without case.
