@@ -11,6 +11,7 @@ import test from 'node:test';
 import { buildFixture, fixtureEnv, goldenPath, normalize, stripCitations, stubRunner, type Fixture, type FixtureName } from './command-scripts-fixture.mts';
 import { POSIX_ONLY } from './seed-sandbox.mts';
 import { parseAreas, renderAreas } from './status-tables-command.mts';
+import { oneClause } from './status-tables-report.mts';
 import type { Runner } from './variables-env.mts';
 
 const SCRIPT = path.join(import.meta.dirname, 'status-tables.js');
@@ -214,4 +215,63 @@ test('status-tables: no library stamp skips the library table', POSIX_ONLY, () =
     const out = render(b, run, [3]);
     assert.ok(out.includes('total: 3\n\nlibrary: no library stamp - the copies are not checked'), out);
     assert.ok(!out.includes('| name | kind |'));
+});
+
+test('status-tables: a failed handoff read prints no row and counts out of the total', POSIX_ONLY, () =>
+{
+    const b = build('plugin-route');
+    const run = answering(b.run, (argv) => (argv.some((a) => a.endsWith('handoff.js')) ? { status: 1, stdout: '', stderr: 'Cannot find module handoff.js' } : undefined));
+    const out = render(b, run, [8]);
+    assert.ok(!out.includes('handoff notes'), out);
+    assert.ok(out.includes('total: 12'), out);
+    assert.strictEqual(out.split('\n').filter((l) => l.startsWith('| ') && !l.startsWith('| artifact')).length, 12);
+});
+
+test('status-tables: the plugin floor counts literal hooks, per subagent, and names a computed or inline-declared one as unknown', POSIX_ONLY, () =>
+{
+    const b = build('plugin-route');
+    const home = (name: string): string => path.join(b.dir, 'plugins', name);
+    const put = (rel: string, text: string): void => { fs.mkdirSync(path.dirname(rel), { recursive: true }); fs.writeFileSync(rel, text); };
+    // claude-hud: literal injections in hooks/hooks.json. typescript-lsp: a hook table reached by a path in plugin.json, a `node` launch.
+    put(path.join(home('claude-hud'), 'hooks', 'hooks.json'), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: "echo 'xy'" }] }], SubagentStart: [{ hooks: [{ type: 'command', command: 'echo "abcde"' }] }] } }));
+    put(path.join(home('typescript-lsp'), '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'typescript-lsp', hooks: 'hooks/own.json' }));
+    put(path.join(home('typescript-lsp'), 'hooks', 'own.json'), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: 'node', args: ['x.js'] }] }] } }));
+    const out = render(b, b.run, [3]);
+    assert.ok(out.includes('plugin floor: 297 chars (~0.1k tokens) across 3 enabled plugins - 5 of it per SUBAGENT as well (a computed or unreadable injection, counted as unknown: alfred-code, typescript-lsp)'), out);
+});
+
+test('status-tables: the plugin floor names no plugin whose hooks are literal or absent', POSIX_ONLY, () =>
+{
+    const b = build('no-transcripts');
+    const out = render(b, b.run, [3]);
+    assert.ok(out.includes('plugin floor: 290 chars (~0.1k tokens) across 3 enabled plugins - 0 of it per SUBAGENT as well\n'), out);
+});
+
+test('status-tables: an environment row is one clause of the catalog text, over the real catalog', () =>
+{
+    const catalog = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'environment.json'), 'utf8')) as { env: { key: string; what?: string }[] };
+    let cut = 0;
+    for (const row of catalog.env)
+    {
+        const flat = (row.what ?? '').replace(/\s+/g, ' ').trim();
+        const got = oneClause(row.what);
+        assert.ok(!got.includes('...'), `${row.key}: no ellipsis`);
+        assert.ok(got.length > 0 || flat === '', `${row.key}: not empty`);
+        assert.ok(flat.startsWith(got), `${row.key}: a prefix of the text`);
+        const next = flat.slice(got.length);
+        assert.ok(next === '' || next.startsWith('; ') || next.startsWith(' - ') || next.startsWith(' (') || next.startsWith('.'), `${row.key}: ends at a mark, not at '${next.slice(0, 6)}'`);
+        if (next !== '') cut += 1;
+    }
+    assert.ok(cut > 0, 'the real catalog has multi-clause rows');
+    assert.strictEqual(oneClause('use e.g. a thing; or more'), 'use e.g. a thing');
+    assert.strictEqual(oneClause('the first - the second'), 'the first');
+    assert.strictEqual(oneClause('plain text'), 'plain text');
+});
+
+test('status-tables: in a child the environment table has the from column', POSIX_ONLY, () =>
+{
+    const b = build('workspace-child');
+    const out = render(b, b.run, [6]);
+    assert.ok(out.includes('| item | from | value |'), out);
+    assert.ok(/\| ALFRED_CODE_SCORING \| from root \| 1 \(own\)/.test(out), out);
 });

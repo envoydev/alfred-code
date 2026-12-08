@@ -24,12 +24,44 @@ const markdown = (dir: string, deep: boolean): string[] => names(dir).flatMap((n
     catch { return []; }
 });
 
-// One other plugin's share: description characters, the literal hook text, and whether any injection is computed.
-function pluginShare(row: PluginRow): { chars: number; subagent: number; unknown: boolean }
+// The hook table of a plugin: `hooks/hooks.json`, and the `hooks` key of `.claude-plugin/plugin.json` (an inline table, or a path to one).
+function hookTables(home: string): { tables: Record<string, { hooks?: { type?: string; command?: string }[] }[]>[]; unreadable: boolean }
+{
+    const tables: Record<string, { hooks?: { type?: string; command?: string }[] }[]>[] = [];
+    let unreadable = false;
+    const take = (value: unknown): void =>
+    {
+        const table = value && typeof value === 'object' && (value as { hooks?: unknown }).hooks && typeof (value as { hooks?: unknown }).hooks === 'object' ? (value as { hooks: object }).hooks : value;
+        if (table && typeof table === 'object') tables.push(table as Record<string, { hooks?: { type?: string; command?: string }[] }[]>);
+    };
+    const file = read(path.join(home, 'hooks', 'hooks.json'));
+    if (file !== null) { try { take(JSON.parse(file)); } catch { unreadable = true; } }
+    const manifest = read(path.join(home, '.claude-plugin', 'plugin.json'));
+    if (manifest !== null)
+    {
+        try
+        {
+            const declared = (JSON.parse(manifest) as { hooks?: unknown }).hooks;
+            for (const entry of Array.isArray(declared) ? declared : declared === undefined ? [] : [declared])
+            {
+                if (typeof entry !== 'string') { take(entry); continue; }
+                const text = read(path.join(home, entry));
+                if (text === null) { unreadable = true; continue; }
+                try { take(JSON.parse(text)); } catch { unreadable = true; }
+            }
+        }
+        catch { unreadable = true; }
+    }
+    return { tables, unreadable };
+}
+
+// One plugin's share: description characters (unless `hooksOnly`, the core's, whose copies derive-state counts), the literal text its
+// SessionStart and SubagentStart hooks inject, and whether any injection is computed (a `node` launch with args, an unreadable file).
+function pluginShare(row: PluginRow, hooksOnly: boolean): { chars: number; subagent: number; unknown: boolean }
 {
     const home = row.installPath;
     if (home === '' || !fs.existsSync(home)) return { chars: 0, subagent: 0, unknown: true };
-    const files = [
+    const files = hooksOnly ? [] : [
         ...fs.existsSync(path.join(home, 'skills')) ? names(path.join(home, 'skills')).map((n) => path.join(home, 'skills', n, 'SKILL.md')) : [],
         ...markdown(path.join(home, 'commands'), true), ...markdown(path.join(home, 'agents'), false),
     ];
@@ -40,17 +72,15 @@ function pluginShare(row: PluginRow): { chars: number; subagent: number; unknown
         if (fm['disable-model-invocation'] !== 'true') chars += (fm.description ?? '').length;
     }
     let subagent = 0;
-    let unknown = false;
-    const config = read(path.join(home, 'hooks', 'hooks.json'));
-    if (config !== null)
-    {
-        let events: Record<string, { hooks?: { type?: string; command?: string }[] }[]> = {};
-        try { events = (JSON.parse(config) as { hooks?: typeof events }).hooks ?? {}; } catch { unknown = true; }
+    const found = hookTables(home);
+    let unknown = found.unreadable;
+    for (const events of found.tables)
         for (const event of ['SessionStart', 'SubagentStart'])
-            for (const group of events[event] ?? [])
+            for (const group of Array.isArray(events[event]) ? events[event] as { hooks?: { type?: string; command?: string }[] }[] : [])
                 for (const hook of group.hooks ?? [])
                 {
                     const command = (hook.command ?? '').trim();
+                    if (command === '') continue;
                     const literal = /^(?:echo|printf)\s+(["'])([\s\S]*)\1$/.exec(command)?.[2];
                     const file = /^cat\s+"?\$\{CLAUDE_PLUGIN_ROOT\}\/([^"\s]+)"?$/.exec(command)?.[1];
                     const size = literal !== undefined ? literal.length : file !== undefined ? (read(path.join(home, file)) ?? '').length : null;
@@ -58,7 +88,6 @@ function pluginShare(row: PluginRow): { chars: number; subagent: number; unknown
                     chars += size;
                     if (event === 'SubagentStart') subagent += size;
                 }
-    }
     return { chars, subagent, unknown };
 }
 
@@ -80,9 +109,11 @@ function pluginFloor(ctx: Ctx): string
     let chars = stack.chars ?? 0;
     let subagent = 0;
     const unknown: string[] = [];
-    for (const row of enabled.filter((r) => !covered.has(r.name)))
+    // The core's descriptions are in the stack count; its hooks are not (status.md:197-199).
+    const seen = new Set<string>();
+    for (const row of enabled.filter((r) => !seen.has(r.name) && seen.add(r.name)))
     {
-        const share = pluginShare(row);
+        const share = pluginShare(row, covered.has(row.name));
         chars += share.chars;
         subagent += share.subagent;
         if (share.unknown) unknown.push(row.name);

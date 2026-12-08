@@ -4,7 +4,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { resolveDocsRoot } from './install/copy.mts';
 import { envRows, type EnvRow } from './variables-env.mts';
-import { CHILD_MS, USAGE_MS, Unavailable, dateOf, names, read, table, total, type Ctx } from './status-tables-context.mts';
+import { CHILD_MS, USAGE_MS, Unavailable, dateOf, names, read, table, total, withFrom, type Ctx } from './status-tables-context.mts';
+
+// One clause of a catalog `what`: cut at the first of '; ', ' - ', ' (' or the sentence end (an 'e.g.' or 'i.e.' ends none), never with '...'.
+export function oneClause(what: string | undefined): string
+{
+    const flat = (what ?? '').replace(/\s+/g, ' ').trim();
+    const ends = [flat.indexOf('; '), flat.indexOf(' - '), flat.indexOf(' ('), flat.search(/(?<!\be\.g|\bi\.e)\.(?=\s|$)/)].filter((i) => i >= 0);
+    return (ends.length ? flat.slice(0, Math.min(...ends)) : flat).trim();
+}
 
 // 6 environment: one row per catalog key, then every other ALFRED_CODE_* key a file holds, and each old spelling a row renamed.
 export function environment(ctx: Ctx): string[]
@@ -16,11 +24,13 @@ export function environment(ctx: Ctx): string[]
             run: (argv, opts) => { const r = ctx.go(argv, Math.min(opts.timeoutMs, CHILD_MS)); return { status: r.status, stdout: r.out, stderr: r.err }; } });
     }
     catch (err) { throw new Unavailable(`failed - ${(err as Error).message}`); }
-    const cell = (r: { value: string; source: string; what?: string }): string => `${r.value === '' ? 'none' : r.value} (${r.source})${r.what && r.what !== '-' ? ` - ${r.what}` : ''}`;
+    const cell = (r: { value: string; source: string; what?: string }): string => `${r.value === '' ? 'none' : r.value} (${r.source})${r.what && r.what !== '-' ? ` - ${oneClause(r.what)}` : ''}`;
     const listed = got.rows.filter((r: EnvRow) => !r.extra);
     const others = [...got.rows.filter((r) => r.extra), ...got.rows.flatMap((r) => (r.old ? [{ ...r, ...r.old, what: '-' }] : []))].sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
     const rows = [...listed, ...others].map((r) => [r.key, cell(r)]);
-    return [...table(['item', 'value'], rows), ...(got.notes.length ? ['', ...got.notes] : []), ...total(rows.length)];
+    const view = ctx.workspace();
+    const t = withFrom(view, ['item', 'value'], rows, 'env');
+    return [...table(t.head, t.rows), ...(got.notes.length ? ['', ...got.notes] : []), ...total(rows.length)];
 }
 
 const cut = (list: string[]): string => (list.length > 10 ? `${list.slice(0, 5).join(', ')}, ..., ${list.slice(-5).join(', ')}` : list.join(', '));
@@ -106,8 +116,9 @@ export function docs(ctx: Ctx): string[]
         return text === null ? [file, 'no', '-', '-'] : [file, 'yes', capturedOf(text, captured), dateOf(fs.statSync(at).mtimeMs)];
     });
     const left = ctx.go([path.join(ctx.root, '.claude', 'hooks', 'handoff.js'), 'left']);
+    // A failed `left` (exit 1: no engine here) prints no row.
     if (left.why) rows.push(['handoff notes (state/handoff)', 'unknown', `unavailable - ${left.why}`, '-']);
-    else
+    else if (left.status === 0)
     {
         const n = Number.parseInt(left.out.trim().split(/\r?\n/)[0] ?? '', 10);
         rows.push(['handoff notes (state/handoff)', n > 0 ? 'yes' : 'no', `${Number.isFinite(n) ? n : 0} notes`, '-']);

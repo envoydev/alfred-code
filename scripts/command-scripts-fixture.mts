@@ -159,14 +159,17 @@ function layTranscript(dir: string, project: string): void
 
 // The three plugin folders the listing points at: the core carries nothing, the others one description each, so the
 // plugin floor of status counts them by name.
-function layPlugins(dir: string): void
+// The plugin-route core declares one SessionStart hook inline in its plugin.json, a `node` launch: a computed injection, which the
+// plugin floor line names as unknown (status.md:203-204). The other fixtures' core declares none.
+const INLINE_HOOKS = ', "hooks": { "SessionStart": [{ "hooks": [{ "type": "command", "command": "node", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/start.js"] }] }] }';
+function layPlugins(dir: string, coreHooks: boolean): void
 {
-    const plugin = (name: string, extra: [string, string][] = []): void =>
+    const plugin = (name: string, extra: [string, string][] = [], hooks = ''): void =>
     {
-        write(path.join(dir, 'plugins', name, '.claude-plugin', 'plugin.json'), `{ "name": "${name}", "version": "1.0.0" }\n`);
+        write(path.join(dir, 'plugins', name, '.claude-plugin', 'plugin.json'), `{ "name": "${name}", "version": "1.0.0"${hooks} }\n`);
         for (const [rel, text] of extra) write(path.join(dir, 'plugins', name, rel), text);
     };
-    plugin('alfred-code');
+    plugin('alfred-code', [], coreHooks ? INLINE_HOOKS : '');
     plugin('typescript-lsp', [['commands/lsp.md', '---\ndescription: "Fixture LSP command."\n---\n\nBody.\n']]);
     plugin('claude-hud', [['skills/hud/SKILL.md', '---\nname: hud\ndescription: "Fixture HUD skill, shown in the status line."\n---\n\nBody.\n']]);
 }
@@ -221,7 +224,7 @@ export function buildFixture(name: FixtureName, dir: string): Fixture
     const top = path.join(dir, 'repo');
     const root = path.join(dir, ...rel.split('/'));
     for (const project of child ? [top, root] : [top]) { trim(project); layExtras(project); layDocs(project); }
-    layPlugins(dir);
+    layPlugins(dir, name === 'plugin-route');
     fs.writeFileSync(path.join(dir, 'plugins.json'), JSON.stringify(listing(name, realLong(root), realLong(dir))));
 
     // The values each fixture's variables hold: the states `variables.js env` tells apart.
