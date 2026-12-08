@@ -52,6 +52,9 @@
           []
         ],
         "flags": {
+          "--hooks-answered": [
+            true
+          ],
           "--repo": [
             {
               "kind": "runDir",
@@ -62,6 +65,10 @@
             {
               "kind": "runDir",
               "suffix": "final.json"
+            },
+            {
+              "kind": "runDir",
+              "suffix": "raw.json"
             }
           ]
         },
@@ -81,10 +88,40 @@
               "suffix": "delta.out"
             }
           ],
+          "--docs-versioning": [
+            {
+              "kind": "literal",
+              "value": "git"
+            },
+            {
+              "kind": "literal",
+              "value": "local"
+            }
+          ],
           "--installed": [
             {
               "kind": "runDir",
               "suffix": "installed.json"
+            }
+          ],
+          "--instructions-at": [
+            {
+              "kind": "literal",
+              "value": "claude"
+            },
+            {
+              "kind": "literal",
+              "value": "root"
+            }
+          ],
+          "--instructions-file": [
+            {
+              "kind": "literal",
+              "value": "agents"
+            },
+            {
+              "kind": "literal",
+              "value": "claude"
             }
           ],
           "--keep-pins": [
@@ -95,6 +132,23 @@
               "kind": "phrase"
             }
           ],
+          "--memory": [
+            {
+              "kind": "literal",
+              "value": "custom"
+            },
+            {
+              "kind": "literal",
+              "value": "default"
+            },
+            {
+              "kind": "literal",
+              "value": "docs"
+            }
+          ],
+          "--memory-copy": [
+            true
+          ],
           "--other-changes": [
             {
               "kind": "word"
@@ -104,6 +158,16 @@
             {
               "kind": "runDir",
               "suffix": "final.json"
+            },
+            {
+              "kind": "runDir",
+              "suffix": "raw.json"
+            }
+          ],
+          "--plan-out": [
+            {
+              "kind": "runDir",
+              "suffix": "plan.out"
             }
           ],
           "--repo": [
@@ -117,6 +181,21 @@
               "kind": "word"
             }
           ],
+          "--scope-of": [
+            {
+              "kind": "word"
+            }
+          ],
+          "--seats-route": [
+            {
+              "kind": "literal",
+              "value": "copy"
+            },
+            {
+              "kind": "literal",
+              "value": "plugin"
+            }
+          ],
           "--selection": [
             {
               "kind": "runDir",
@@ -127,7 +206,6 @@
         "required": [
           "--delta-out",
           "--installed",
-          "--keep-pins",
           "--picked",
           "--repo",
           "--scope",
@@ -146,6 +224,10 @@
             }
           ],
           "--for": [
+            {
+              "kind": "literal",
+              "value": "configure"
+            },
             {
               "kind": "literal",
               "value": "validate"
@@ -183,21 +265,6 @@
           []
         ],
         "flags": {
-          "--delta": [
-            true
-          ],
-          "--installed": [
-            {
-              "kind": "runDir",
-              "suffix": "installed.json"
-            }
-          ],
-          "--picked": [
-            {
-              "kind": "runDir",
-              "suffix": "raw.json"
-            }
-          ],
           "--scope": [
             {
               "kind": "word"
@@ -217,7 +284,9 @@
           ]
         },
         "required": [
-          "--selection"
+          "--scope",
+          "--selection",
+          "--source"
         ]
       }
     },

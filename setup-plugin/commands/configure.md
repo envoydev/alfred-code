@@ -488,8 +488,13 @@ Environment step - every other key in `permissions` (`allow` / `deny` / `ask` /
 
 ## 10. Prerequisite check
 
-Run: `node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --emit "$TMP/selection.txt" --check [--hooks-answered]`
-(`--hooks-answered` whenever the Hooks area was walked this run, so a walk that switched every hook off emits `hook none` rather than no hook line - which reads as 'every hook'), output redirected to `$TMP/select.out` like every recompute. **Fixed shape, three blocks:** (1) one
+Run, with `--hooks-answered` whenever the Hooks area was walked this run, so a walk that switched every hook off emits `hook none` rather than no hook line - which reads as 'every hook':
+
+```bash
+node "$TMP/repo/scripts/apply-plan.js" check --repo "$TMP/repo" --selection "$TMP/raw.json" [--hooks-answered]
+```
+
+It closes the selection, writes `$TMP/selection.txt` beside `raw.json` and prints the prereq report, then one `blocker: <need>` line per unmet blocker (exit 1 when there is one). **Fixed shape, three blocks:** (1) one
 verdict line - `blockers: N · warnings: N`; (2) the closed selection grouped by category - closure
 adds marked with their reasons, the final drop list (incl. accepted orphans) named; (3) each
 blocker with its fix, each warning listed. Never run past a blocker
@@ -514,23 +519,40 @@ Keep this install's own model and effort pins? An existing install often carries
 and ask its templates for the lines in one call (its `local=yes` rule may leave the name unasked). A name answer that
 differs from the line's `answer=` (any, on `answer=none`) adds `--instructions-file agents|claude` and a move
 `--instructions-at root|claude` to the installer call below, each a change on its own, so the installer runs.
+Both go to the `plan` call below as they were answered: it compares them with those lines in `$TMP/plan.out` and
+prints each on the installer call only where it differs.
 
-**First, is there anything to do?** Run the delta - `node "$TMP/repo/scripts/derive-state.js"
---delta --installed "$TMP/installed.json" --selection "$TMP/selection.txt" --picked "$TMP/raw.json"`
-prints one `add <line>` or `drop <line>` per change against step 1's read-back, or `none`, then
-the lines the run leaves OFF: `kept-off <line>` is a switched-off item the closure re-requires but
-the user never picked - report it as 'stays switched off; pick it in the walk to turn it on', never
-as added; `keep-parked plugin <name>` is a parked plugin the read-back would otherwise enable -
-pass it as a `--drop` whenever the installer runs, but it is no reason to run it. When it prints `none` AND no removals were accepted AND no env,
-permission-mode, plugin-settings or seats route change was chosen, print ONE line - `unchanged - nothing to
+**Before the call, the placement answer.** The installer runs only after the walk's last ask - 'Where each
+optional item installs' (`references/walk.md`) - was answered, or when the walk asked none (nothing optional
+kept, or the plugins layer not walked); the narration line before the call names which (`placement: answered` /
+`placement: not asked - <why>`). That answer is where the `--scope-of` flags come from, so an installer run
+before it owes a second run when the answer moves an item (audit 2026-10-20 C46, 878f253d).
+
+**First, is there anything to do?** Plan the run, once the placement answer is in, with ONE call:
+
+```bash
+node "$TMP/repo/scripts/apply-plan.js" plan --repo "$TMP/repo" --installed "$TMP/installed.json" --selection "$TMP/selection.txt" --picked "$TMP/raw.json" --scope <scope> --plan-out "$TMP/plan.out" --delta-out "$TMP/delta.out" [--keep-pins] [--scope-of <item>=<global|project|local>]... [--docs-versioning git|local] [--instructions-file agents|claude] [--instructions-at root|claude] [--memory default|docs|custom [--memory-copy]] [--seats-route plugin|copy] [--kept-for-child '<line>']... [--other-changes <n>]
+```
+
+It derives each change against step 1's read-back, writes the raw delta to `$TMP/delta.out` (one `add <line>` or
+`drop <line>` per change, or `none`, then the `kept-off` and `keep-parked` lines) and prints `nothing to apply` or
+`run: <the installer call>`, then the lines the run leaves OFF: `kept-off <line>` is a switched-off item the closure
+re-requires but the user never picked - report it as 'stays switched off; pick it in the walk to turn it on', never
+as added; `keep-parked plugin <name>` is a parked plugin the read-back would otherwise enable - the printed call passes
+it as a `--drop` whenever the installer runs, but it is no reason to run it. Every answer the call rests on is one flag
+of it, passed as the Any OS line below shows it: `--keep-pins` on the pins ask's 'Keep them', one `--scope-of` per item the
+placement answer moved, `--docs-versioning` and the rest as that line's notes say. `--other-changes <n>` is the number of
+env, permission-mode and plugin-settings changes chosen, plus each removal the installer does not make. Each keep call
+below that took a drop line out of the drop set is one `--kept-for-child '<line>'`, the line as the delta printed it, so
+that row's `--drop` flag is left off. When it prints `nothing to apply`, print ONE line - `unchanged - nothing to
 install, nothing to remove` - and skip to step 12 (a rename or place answer is a change: the installer runs). Do not run the installer to prove it (measured: a run whose
 selection it had itself proved identical spent 2 API messages and 351,777 re-sent tokens on an
 installer pass whose only real effect was resetting the agent model/effort pins).
 
-Otherwise, run the installer **from the snapshot**, passing it back with `--source` so the run
+Otherwise, run the printed `run:` line **from the snapshot**; it passes `--source`, so the run
 lands the same revision step 1 previewed. One fixed capture form, always - `2>&1 | tee
-"$TMP/install.log"` on the call itself, so the post-install read below has a file that was actually
-written (the shared contract is in `source-protocol.md`'s 'Capture the installer's own output').
+"$TMP/install.log"` after the printed line, so the post-install read below has a file that was actually
+written (the shared contract is in `source-protocol.md`'s 'Capture the installer's own output'). It is the installer's own call, in the form below, built from the same delta.
 
 **At a root with a set-aside child, the keep before the call.** Each drop line shows `kept for <rels>` in the walk's tables. Its drops at a root with a set-aside child take the same keep call before its apply, once per item, as validate does: the call printed with the `include` output, whose `!!` case and user-scope plugin case apply here too.
 
@@ -538,12 +560,6 @@ written (the shared contract is in `source-protocol.md`'s 'Capture the installer
 added `ignored` one takes its ignore back: one call before the installer, `node "$TMP/repo/scripts/workspace.js" ignore
 --root . --add '<category> <name>'` per dropped `from root` row and `--remove` per added `ignored` row, joined by ` ; `,
 its lines reported. The delta's own `--drop` / `--add` lines still go on the installer call.
-
-**Before the call, the placement answer.** The installer runs only after the walk's last ask - 'Where each
-optional item installs' (`references/walk.md`) - was answered, or when the walk asked none (nothing optional
-kept, or the plugins layer not walked); the narration line before the call names which (`placement: answered` /
-`placement: not asked - <why>`). That answer is where the `--scope-of` flags come from, so an installer run
-before it owes a second run when the answer moves an item (audit 2026-10-20 C46, 878f253d).
 
 - **Any OS:** `node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only [--add '<line>']... [--drop '<line>']... [--keep-pins] [--scope-of <item>=<global|project|local>]... [--docs-versioning git|local] [--instructions-file agents|claude] [--instructions-at root|claude] [--memory default|docs|custom [--memory-copy]] [--seats-route plugin|copy] 2>&1 | tee "$TMP/install.log"` - one `--add` per delta `add` line, one `--drop` per `drop` and `keep-parked` line, each quoted. One `--scope-of` per optional item the walk's last ask moved (`references/walk.md`, 'Where each optional item installs'), plus one per newly added item made global - none for 'Keep each where it is': an update keeps every item where it lives, and this flag is the one way one moves. The installer applies them on top of the SAME read-back step 1 showed, so an unwalked layer and a seat or hook switched off before this run stay exactly as they were. Never `--selection` on this seed: that route neither removes nor disables what the walk dropped, and it stamps every carried item as a pick.
 - **`ALFRED_CODE_SEED=shell`** - the resolve line reported `seed=shell` (`ALFRED_CODE_SEED` set to `shell`). The frozen OS twin is gone, so it no longer runs: print `the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer` and stop.
@@ -583,11 +599,20 @@ items had just been refreshed). On the Node seed a `--drop` is applied BY the in
   that scope takes.
 
 It does NOT uninstall a plugin.
+
+Where the installer ran, read what it did with ONE call - with 'nothing to apply' there is no log:
+
+```bash
+node "$TMP/repo/scripts/apply-plan.js" report --for configure --log "$TMP/install.log" --delta "$TMP/delta.out"
+```
+
+It prints the log's `installed/refreshed this run` line first, then the removal lines, each `--drop <line> not applied - something kept requires it`
+followed by its reason line; a `dropping plugin <name>` for a `keep-parked` name is already left out. A `skill <name> stays loaded`
+line is a skill the core plugin goes on carrying - report it as carried, never as removed.
+
 **Fixed order, three blocks:** (1) the installer run, summarized in ONE line (what landed, the
-stamp action) - never paste its output, and take the counts from the line that states them:
-`grep -E 'installed/refreshed this run' "$TMP/install.log"` (a `tail -20` of a 243-line log misses
-it, which is how the wrong post-check above was written); (2) removals - what the drops did, from
-`grep -E 'installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|plugin moved|plugin move failed|scope, not this run|narrower than this run|managed scope|removed \(dropped\)|overwriting a hand-edited copy' "$TMP/install.log"` (a `plugin moved` line is a scope move the walk asked for, reported as one: `<item>: <old> -> <new>`, the `!!` one with the line it names) - for each `--drop <line> not applied - something kept requires it` among them, its reason is `grep -F 'installed-only: required: <line> ' "$TMP/install.log"`; a `dropping plugin <name>` for a `keep-parked` name is no removal, leave it out,
+stamp action) - never paste its output, and take the counts from that `installed/refreshed this run` line; (2) removals - what the drops did, from
+the removal lines of that report (a `plugin moved` line is a scope move the walk asked for, reported as one: `<item>: <old> -> <new>`, the `!!` one with the line it names) - a `dropping plugin <name>` for a `keep-parked` name is no removal and the report leaves it out -
 one line per item, never deleted a second time by hand; then each removal the installer does not
 make, with its command shown before running it:
 `claude plugin uninstall <name> --scope <the scope step 1's inventory carries for it>` for a plugin -

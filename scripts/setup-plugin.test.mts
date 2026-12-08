@@ -1025,13 +1025,17 @@ test('configure and validate inventory through --print-plan --plan-out and apply
         const body = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', `${name}.md`), 'utf8');
         assert.match(body, /--installed-only --print-plan --plan-out "\$TMP\/installed\.json"/, `${name} inventories through the read-back`);
         assert.match(body, /plan answered:\s+hooks=<yes\|no>\s+agents=<yes\|no>/, `${name} reads the answered line`);
-        // validate's delta is apply-plan's `plan` call (its raw delta in delta.out); configure still derives it by hand until its body moves.
-        if (name === 'validate') assert.match(body, /apply-plan\.js" plan --repo "\$TMP\/repo" --installed "\$TMP\/installed\.json" --selection "\$TMP\/selection\.txt" --picked "\$TMP\/final\.json" --scope <scope> --delta-out "\$TMP\/delta\.out" --keep-pins/, 'validate plans the --add / --drop delta through apply-plan');
-        else assert.match(body, /derive-state\.js" --delta --installed "\$TMP\/installed\.json"|derive-state\.js"\n--delta --installed "\$TMP\/installed\.json"/, `${name} builds the --add / --drop delta`);
+        // The --add / --drop delta is apply-plan's `plan` call in both bodies, its raw delta in delta.out.
+        const pickedFile = name === 'validate' ? 'final' : 'raw';
+        const planCall = name === 'validate'
+            ? /apply-plan\.js" plan --repo "\$TMP\/repo" --installed "\$TMP\/installed\.json" --selection "\$TMP\/selection\.txt" --picked "\$TMP\/final\.json" --scope <scope> --delta-out "\$TMP\/delta\.out" --keep-pins/
+            : /apply-plan\.js" plan --repo "\$TMP\/repo" --installed "\$TMP\/installed\.json" --selection "\$TMP\/selection\.txt" --picked "\$TMP\/raw\.json" --scope <scope> --plan-out "\$TMP\/plan\.out" --delta-out "\$TMP\/delta\.out" \[--keep-pins\]/;
+        assert.match(body, planCall, `${name} plans the --add / --drop delta through apply-plan`);
+        assert.ok(!/derive-state\.js" --delta/.test(body), `${name} no longer derives the delta by hand`);
         assert.match(body, /Never\s+`--selection`\s+on this seed/, `${name} never applies a whole selection on the Node seed`);
         assert.match(body, /stays loaded/, `${name} reports a skill a kept entry still carries`);
         assert.match(body, /not applied/, `${name} reports a drop something kept requires`);
-        assert.match(body, /--picked "\$TMP\/(raw|final)\.json"/, `${name} tells the delta what the walk picked`);
+        assert.match(body, new RegExp(`--picked "\\$TMP/${pickedFile}\\.json"`), `${name} tells the delta what the walk picked`);
         assert.match(body, /kept-off/, `${name} reports what stays switched off`);
         assert.match(body, /keep-parked/, `${name} keeps a parked plugin parked`);
         assert.match(body, /\| tee "\$TMP\/install\.log"/, `${name} captures the run it greps`);
@@ -1042,7 +1046,7 @@ test('configure and validate inventory through --print-plan --plan-out and apply
 test('configure emits hook none when its Hooks area was walked, and update has no global mode', () =>
 {
     const configure = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'configure.md'), 'utf8');
-    assert.match(configure, /--emit "\$TMP\/selection\.txt" --check \[--hooks-answered\]/);
+    assert.match(configure, /apply-plan\.js" check --repo "\$TMP\/repo" --selection "\$TMP\/raw\.json" \[--hooks-answered\]/, 'step 10 checks through apply-plan, with the flag');
     // R51 / I8: the preflight reads the project's stamp only - update has no global mode.
     const update = flat(updateText());
     assert.ok(!/Global mode:/.test(update), 'update has no global mode left');
@@ -1061,8 +1065,8 @@ test('a hand-edited library copy is reported before an apply overwrites it, and 
     assert.match(step1, /library-check\.js" --project \. --source "\$TMP\/repo"/, 'validate checks the copies at inventory time');
     for (const [name, body] of [['update.md', updateText()], ['validate.md', validate], ['configure.md', read('configure.md')]] satisfies [string, string][])
     {
-        // validate's report filter is `apply-plan report --for validate`: its pattern set holds the overwrite line (a test below pins it).
-        if (name === 'validate.md') { assert.ok(body.includes('apply-plan.js" report --for validate --log "$TMP/install.log" --delta "$TMP/delta.out"'), 'validate.md reports through apply-plan'); continue; }
+        // validate's and configure's report filter is `apply-plan report --for <body>`: its pattern set holds the overwrite line (apply-plan.test.mts pins it).
+        if (name === 'validate.md' || name === 'configure.md') { assert.ok(body.includes(`apply-plan.js" report --for ${name.slice(0, -3)} --log "$TMP/install.log" --delta "$TMP/delta.out"`), `${name} reports through apply-plan`); continue; }
         const filters = body.split('\n').filter((l) => /grep -a?E '[^']*' "\$TMP\/install\.log"/.test(l));
         assert.ok(filters.length > 0, `${name} has a report filter`);
         assert.ok(filters.some((l) => /overwriting a hand-edited copy/.test(l)), `${name}: no report filter shows the overwrite`);
@@ -2179,7 +2183,7 @@ test('configure: the route is read from the plan routes line, the ask is skipped
     assert.match(configure, /never from a settings file by hand/);
     assert.match(configure, /`--seats-route copy` \('Files in \.claude\/agents'\) or `--seats-route plugin` \('Back to linked'\)/);
     assert.match(configure, /\[--seats-route plugin\|copy\]/, 'step 11\'s installer call carries the flag');
-    assert.match(configure, /plugin-settings or seats route change was chosen/, 'a route change is a change that runs the installer');
+    assert.match(configure, /\[--seats-route plugin\|copy\] \[--kept-for-child/, 'the plan call carries the flag, and apply-plan.test.mts pins that a route change runs the installer');
 });
 
 test('update-history: an after 3.12.1 section names the switch, the kept copies and the bare seat names', () =>
