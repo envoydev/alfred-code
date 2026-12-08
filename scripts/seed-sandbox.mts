@@ -3,8 +3,10 @@
 // fixture, and the tools the seed once reached for (uvx for the notes import and npx for the browser download until
 // 2.10.1, npm and curl until its pins became the release's) answer 'no' - so no run reaches registry.npmjs.org or
 // pypi.org unless a case hands in its own stub. The unit tests prove what each layer does with what it
-// is handed; these prove the seed hands it. A shell-script stub cannot be spawned without a shell on
-// Windows, so callers pass POSIX_ONLY as the test options.
+// is handed; these prove the seed hands it. The default stubs (the recording `claude`, and `uvx`, `npx`, `npm` and `curl`
+// answering 'no') run on Windows too: a Node script with a `.cmd` shim beside it, as `layStubs` lays them. A shell-script
+// stub of a case's own (`tools`, or a `claude` written in `prepare`) cannot be spawned without a shell there, so such a
+// case passes POSIX_ONLY as its test options.
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -45,7 +47,7 @@ const require = createRequire(import.meta.url);
 
 const ROOT = path.join(import.meta.dirname, '..');
 const SEED = path.join(import.meta.dirname, 'install', 'alfred-code.js');
-export const POSIX_ONLY = { skip: process.platform === 'win32' && 'the recording stub is a shell script' };
+export const POSIX_ONLY = { skip: process.platform === 'win32' && 'the case writes its own sh stub, which Windows cannot start' };
 
 // The stack's ALFRED_CODE_* names are stripped so none reaches the sandbox, in place, returning the same object.
 export function scrubStackEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv
@@ -132,6 +134,45 @@ else if (verb === 'get')
 else process.exit(1);
 `;
 
+// The recording `claude` as a Node script, the form Windows can start (through its `.cmd` shim). It does what the sh stub
+// does: logs its arguments, answers `plugin list` from the fixture file, and with `account` hands `mcp` to the account stub.
+export const CLAUDE_STUB = `'use strict';
+const fs = require('node:fs');
+const path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const args = process.argv.slice(2);
+fs.appendFileSync(process.env.CLAUDE_STUB_LOG, args.join(' ') + '\\n');
+if (args[0] === 'plugin' && args[1] === 'list') { process.stdout.write(fs.readFileSync(process.env.CLAUDE_STUB_PLUGINS)); process.exit(0); }
+const account = path.join(__dirname, 'account-stub.js');
+if (args[0] === 'mcp' && fs.existsSync(account)) process.exit(spawnSync(process.execPath, [account, ...args], { stdio: 'inherit' }).status ?? 1);
+process.exit(0);
+`;
+
+// Lays the sandbox's stubs into `bin`: the recording `claude`, and `uvx`, `npx`, `npm` and `curl` answering 'no', each
+// replaced by a `tools` body (sh) or, mapped to null, left out. On Windows the stubs are `claude.cmd` over `claude-stub.js`
+// and one-line `.cmd` files; a `tools` body is sh and is not laid there.
+export function layStubs(bin: string, account: boolean, tools: Record<string, string | null> = {}, win = process.platform === 'win32'): void
+{
+    if (account) fs.writeFileSync(path.join(bin, 'account-stub.js'), ACCOUNT_STUB);
+    if (win)
+    {
+        fs.writeFileSync(path.join(bin, 'claude-stub.js'), CLAUDE_STUB);
+        fs.writeFileSync(path.join(bin, 'claude.cmd'), `@echo off\r\n"${process.execPath}" "${path.join(bin, 'claude-stub.js')}" %*\r\n`);
+        for (const tool of ['uvx', 'npx', 'npm', 'curl']) fs.writeFileSync(path.join(bin, `${tool}.cmd`), '@exit /b 1\r\n');
+        for (const [tool, body] of Object.entries(tools)) if (body === null) fs.rmSync(path.join(bin, `${tool}.cmd`), { force: true });
+        return;
+    }
+    fs.writeFileSync(path.join(bin, 'claude'), ['#!/bin/sh', 'printf \'%s\\n\' "$*" >> "$CLAUDE_STUB_LOG"',
+        'if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then cat "$CLAUDE_STUB_PLUGINS"; exit 0; fi',
+        ...(account ? [`if [ "$1" = "mcp" ]; then exec "${process.execPath}" "${path.join(bin, 'account-stub.js')}" "$@"; fi`] : []), 'exit 0', ''].join('\n'), { mode: 0o755 });
+    for (const tool of ['uvx', 'npx', 'npm', 'curl']) fs.writeFileSync(path.join(bin, tool), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    for (const [tool, body] of Object.entries(tools))
+    {
+        if (body === null) fs.rmSync(path.join(bin, tool), { force: true });
+        else fs.writeFileSync(path.join(bin, tool), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    }
+}
+
 // `prepare(repo)` lays the project out before the run; `inspect(repo)` reads it after, before the
 // sandbox is removed. `env` adds to (or, with undefined, removes from) the run's environment -
 // one object for every step, or an array with one PER STEP (a route flip between two runs).
@@ -163,16 +204,7 @@ export function seedRun<Result = null, Step = null>(action: string | string[], s
     fs.mkdirSync(bin);
     const log = path.join(work, 'claude-calls.log');
     fs.writeFileSync(path.join(work, 'plugins.json'), plugins);
-    if (account) fs.writeFileSync(path.join(bin, 'account-stub.js'), ACCOUNT_STUB);
-    fs.writeFileSync(path.join(bin, 'claude'), ['#!/bin/sh', 'printf \'%s\\n\' "$*" >> "$CLAUDE_STUB_LOG"',
-        'if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then cat "$CLAUDE_STUB_PLUGINS"; exit 0; fi',
-        ...(account ? [`if [ "$1" = "mcp" ]; then exec "${process.execPath}" "${path.join(bin, 'account-stub.js')}" "$@"; fi`] : []), 'exit 0', ''].join('\n'), { mode: 0o755 });
-    for (const tool of ['uvx', 'npx', 'npm', 'curl']) fs.writeFileSync(path.join(bin, tool), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
-    for (const [tool, body] of Object.entries(tools))
-    {
-        if (body === null) fs.rmSync(path.join(bin, tool), { force: true });
-        else fs.writeFileSync(path.join(bin, tool), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
-    }
+    layStubs(bin, account, tools);
     const absent = Object.values(tools).some((body) => body === null);
     // A case that removes a tool runs on the system folders and node alone. node's own folder can hold a global `claude`
     // (an `npm i -g` beside node, as nvm lays it out), which would then run under this throwaway HOME with no `security`

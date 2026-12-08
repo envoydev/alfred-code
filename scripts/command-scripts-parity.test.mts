@@ -10,7 +10,6 @@ import path from 'node:path';
 import test from 'node:test';
 import { buildFixture, FIXTURE_NAMES, FIXTURES_DIR, fixtureEnv, fixtureInputs, goldenPath, normalize, stampLine, stripCitations, stubRunner, type Fixture, type FixtureName } from './command-scripts-fixture.mts';
 import { check, parseArgs, plan, report } from './apply-plan-command.mts';
-import { POSIX_ONLY } from './seed-sandbox.mts';
 import { renderAreas } from './status-tables-command.mts';
 import { envRows, formatEnv } from './variables-env.mts';
 
@@ -81,7 +80,7 @@ function outputOf(part: string, name: FixtureName): string
 
 for (const name of FIXTURE_NAMES)
 {
-    test(`fixture ${name}: builds and holds alfred-code.stamp`, POSIX_ONLY, () =>
+    test(`fixture ${name}: builds and holds alfred-code.stamp`, () =>
     {
         const { fixture } = fixtureOf(name);
         const stamp = path.join(fixture.root, '.claude', 'alfred-code.stamp');
@@ -128,7 +127,7 @@ for (const name of FIXTURE_NAMES)
 
     for (const part of PARTS)
     {
-        test(`parity ${name} ${part}`, { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!READY.has(groupOf(part)) && `the ${groupOf(part)} script is not built yet`) }, () =>
+        test(`parity ${name} ${part}`, { skip: !READY.has(groupOf(part)) && `the ${groupOf(part)} script is not built yet` }, () =>
         {
             const golden = stripCitations(fs.readFileSync(goldenPath(name, part), 'utf8'));
             assert.ok(golden.length > 0, 'the golden holds text');
