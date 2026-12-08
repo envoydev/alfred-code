@@ -28,6 +28,15 @@ import { fileURLToPath } from 'node:url';
 const ENTRY_FILE = fileURLToPath(new URL('./guard-ungated-commit.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
+// Each git call this guard runs stops after this long. At 5 s a Windows VM under load cut the commit set's `git diff`, and
+// the commit passed unread (gate 2026-12-08).
+const GIT_TIMEOUT_MS = 15000;
+// A git call its timeout cut off: Node's ETIMEDOUT, or a kill signal with no exit status. Such a commit is refused with a
+// retry, never let through: a busy machine is no reason to skip the receipt.
+export const gitTimedOut = (e: unknown): boolean => e instanceof Error
+  && (('code' in e && e.code === 'ETIMEDOUT') || ('signal' in e && Boolean(e.signal) && 'status' in e && e.status === null));
+const GIT_TIMEOUT_BLOCK = `Blocked: git commit - git did not answer within ${GIT_TIMEOUT_MS / 1000}s, so the guard could not read what this commit takes in. A busy machine does this; nothing is wrong with the commit itself. Run the same commit again.`;
+const GIT_TIMEOUT_ROUTE = 'run the same commit again';
 
 type BarSet = { top: string, tracked: Map<string, number>, untracked: string[], count?: number, own: CommitSet | null, head?: string, base?: string, amendOf?: string | null };
 type Finding = { file: string, line: number, hit: string };
@@ -626,14 +635,14 @@ let root = callDir(firstAct);
 // project dir stays the anchor: a subfolder cwd, or a project that is a subfolder of its repo, reads
 // the receipt where the session writes it.
 const topOf = (dir: string) => {
-  try { return fs.realpathSync.native(execFileSync(...gitSafe(['rev-parse', '--show-toplevel'], { cwd: dir, timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] })).toString().trim()); } catch { return null; }
+  try { return fs.realpathSync.native(execFileSync(...gitSafe(['rev-parse', '--show-toplevel'], { cwd: dir, timeout: GIT_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'] })).toString().trim()); } catch { return null; }
 };
 const gitTop = topOf(root);
 if (projectDir && gitTop && gitTop === topOf(projectDir)) root = projectDir;
 else if (gitTop) root = gitTop;
 // git's own stderr stays out of the hook's: the @{u} probes print `fatal: no upstream` on every
 // first push, and the harness shows the model the hook's stderr as the denial reason.
-const git = (args: string) => execSync(`git -c core.fsmonitor=false ${args}`, { cwd: root, timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }).toString().trim();
+const git = (args: string) => execSync(`git -c core.fsmonitor=false ${args}`, { cwd: root, timeout: GIT_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }).toString().trim();
 // The files this act would commit. The stack's own docs root is excluded: the receipt is written
 // INTO it moments before the act, so counting it inflated both the trivial-diff bar and the spec
 // check - a conformant `spec: 3 files` read as covering 3 of 4 because the fourth was the receipt.
@@ -1479,7 +1488,7 @@ function editedAfterReview() {
 }
 // The version of `rel` the index stages when it differs from HEAD's, or null - none of its own, or a staged removal.
 function stagedBlob(top: string, rel: string): Buffer | null {
-  const run = (args: string[]) => execFileSync(...gitSafe(args, { cwd: top, timeout: 5000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }));
+  const run = (args: string[]) => execFileSync(...gitSafe(args, { cwd: top, timeout: GIT_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }));
   try { run(['diff', '--cached', '--quiet', '--', `:(literal)${rel}`]); return null; } catch { /* the index stages a version */ }
   try { return run(['cat-file', 'blob', `:0:${rel}`]); } catch { return null; }
 }
@@ -1507,7 +1516,7 @@ function specPaths(spec: unknown) {
 // paths spec: names, or, when it gives only a count, no more files than that count.
 function batchProblem(h: string, spec: unknown, opts: ReceiptOpts | undefined) {
   const top = gitTop || root;
-  const run = (args: string[]) => execFileSync(...gitSafe(['-c', 'core.quotePath=false', ...args], { cwd: top, timeout: 5000, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8');
+  const run = (args: string[]) => execFileSync(...gitSafe(['-c', 'core.quotePath=false', ...args], { cwd: top, timeout: GIT_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8');
   const different = 'the review ran against a different commit';
   try { run(['merge-base', '--is-ancestor', h, 'HEAD']); } catch { return different; }
   const fresh = 'review the tree as it stands and write head: as the output of git rev-parse HEAD';
@@ -2126,7 +2135,7 @@ function measure(scope: Scope | null): CommitSet {
   const before = new Set([...preExisting()].map((f) => (inTop(rootRel) ? `${rootRel}/${f}` : f)));
   const own = ownPrefixes(top);
   const keep = (f: string) => f && !own.some((p) => f.startsWith(p));
-  const run = (args: string[]) => execFileSync(...gitSafe(['-c', 'core.quotePath=false', ...args], { cwd: top, timeout: 5000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8');
+  const run = (args: string[]) => execFileSync(...gitSafe(['-c', 'core.quotePath=false', ...args], { cwd: top, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8');
   const tracked: Map<string, number> = new Map();
   if (scope && scope.messageOnly) return { top, tracked, untracked: [], count: 0 }; // U26a: the message alone
   const numstat = (base: string[], paths: string[]) => {
@@ -2251,7 +2260,7 @@ function ledgerRows(head: string, since: string) {
   let still;
   try {
     still = new Set(execFileSync(...gitSafe(['-c', 'core.quotePath=false', 'diff', '--name-only', '-z', since, 'HEAD'], {
-      cwd: root, timeout: 5000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
+      cwd: root, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
     })).toString('utf8').split('\0').filter(Boolean));
   } catch { return []; }
   return [...byKey.values()].filter((row) => Object.keys(row.files).some((f) => still.has(f)));
@@ -2308,7 +2317,7 @@ function barSet() {
   if (prior.size) {
     try {
       const f = execFileSync(...gitSafe(['-c', 'core.quotePath=false', 'diff', '--numstat', '-z', '--no-renames', since, 'HEAD'], {
-        cwd: root, timeout: 5000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
+        cwd: root, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
       })).toString('utf8').split('\0');
       for (const rec of f) {
         const m = /^(-|\d+)\t(-|\d+)\t([\s\S]+)$/.exec(rec);
@@ -2355,14 +2364,14 @@ function stagedFindings() {
   // git's text, cut at what the budget has left: an overflow keeps what was read, never throws it away.
   const readText = (args: string[]) => {
     if (budget <= 0) return '';
-    const r = spawnSync(...gitSafe([...q, ...args], { cwd: root, timeout: 5000, maxBuffer: budget, stdio: ['ignore', 'pipe', 'ignore'] }));
+    const r = spawnSync(...gitSafe([...q, ...args], { cwd: root, timeout: GIT_TIMEOUT_MS, maxBuffer: budget, stdio: ['ignore', 'pipe', 'ignore'] }));
     if (r.error && (r.error as NodeJS.ErrnoException).code !== 'ENOBUFS') throw r.error;
     if (!r.error && r.status !== 0) throw new Error(`git ${args[0]} exited ${r.status}`);
     const text = (r.stdout || Buffer.alloc(0)).subarray(0, budget).toString('utf8');
     budget -= Buffer.byteLength(text);
     return text;
   };
-  const list = (args: string[]) => execFileSync(...gitSafe([...q, (args[0] as string), '-z', ...args.slice(1)], { cwd: root, timeout: 5000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }))
+  const list = (args: string[]) => execFileSync(...gitSafe([...q, (args[0] as string), '-z', ...args.slice(1)], { cwd: root, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }))
     .toString('utf8').split('\0').filter(Boolean);
   // The files a diff would carry that are binary (numstat `-`) or past the cap on their own, sized from
   // the index for a staged diff and from the disk otherwise - left out, so none eats the budget.
@@ -2376,7 +2385,7 @@ function stagedFindings() {
     }
     let sizes = new Map();
     if (fromIndex && rows.length) {
-      const r = spawnSync(...gitSafe(['cat-file', '--batch-check=%(objectsize)'], { cwd: top, input: rows.map((x) => `:${x.path}`).join('\n') + '\n', timeout: 5000, stdio: ['pipe', 'pipe', 'ignore'] }));
+      const r = spawnSync(...gitSafe(['cat-file', '--batch-check=%(objectsize)'], { cwd: top, input: rows.map((x) => `:${x.path}`).join('\n') + '\n', timeout: GIT_TIMEOUT_MS, stdio: ['pipe', 'pipe', 'ignore'] }));
       const n = String(r.stdout || '').split('\n');
       sizes = new Map(rows.map((x, k) => [x.path, Number(n[k]) || 0]));
     }
@@ -2474,7 +2483,7 @@ if ((commitMatch as CommitMatch).call && gitTop && !(projectDir && gitTop === to
   const under = tmpRoots.some((d) => gitTop === d || gitTop.startsWith(d.endsWith(path.sep) ? d : d + path.sep));
   let detached = false;
   if (under) {
-    try { execFileSync(...gitSafe(['symbolic-ref', '-q', 'HEAD'], { cwd: gitTop, timeout: 5000, stdio: 'ignore' })); } catch (e) { detached = !!e && (e as { status?: number }).status === 1; }
+    try { execFileSync(...gitSafe(['symbolic-ref', '-q', 'HEAD'], { cwd: gitTop, timeout: GIT_TIMEOUT_MS, stdio: 'ignore' })); } catch (e) { detached = !!e && (e as { status?: number }).status === 1; }
   }
   if (under && detached) process.exit(0);
 }
@@ -2507,10 +2516,15 @@ try {
     }
     recordTrivial(set); process.exit(0);
   }
-} catch {
+} catch (e) {
+  if (gitTimedOut(e)) blockCall(payload, 'route', GIT_TIMEOUT_BLOCK, GIT_TIMEOUT_ROUTE);
   process.exit(0); // not a git repo / git unavailable - never block on our own failure
 }
-const c = readReceipt('COMMIT-GATE', sessionStartMs());
+let c: ReturnType<typeof readReceipt>;
+try { c = readReceipt('COMMIT-GATE', sessionStartMs()); } catch (e) {
+  if (gitTimedOut(e)) blockCall(payload, 'route', GIT_TIMEOUT_BLOCK, GIT_TIMEOUT_ROUTE);
+  throw e;
+}
 if ((c.waived || c.verified) && !c.problem) process.exit(0);
 // the review-proof refusals name their branch on the block row, so the after-release read can count each (Optional 2)
 if (c.problem && c.branch) global.BLOCK_DETAIL = { branch: c.branch };

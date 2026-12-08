@@ -12,6 +12,7 @@ import test from 'node:test';
 // Non-English text is generated from code points (foreignWords): no other language is written into this repo's code.
 import { REVIEW_ROW, foreignWords, isolateHookSuite, legacyBlock, reviewedTranscript, userPick, verdictOf, blockText } from './hook-test-env.mts';
 import { loadManifest } from './install/manifest.mts';
+import { gitTimedOut } from '../stack/hooks/guard-ungated-commit-command.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 // ownTmp: the suite and every hook it spawns make their temp dirs under one dir of their own, removed after the run.
 isolateHookSuite({ ownTmp: true });
@@ -2592,6 +2593,30 @@ test('review proof 3.12: the consent order keeps the start of a review a receipt
       assert.doesNotMatch(r.stderr, /answered before any review ran/, name);
     } else rpRefused(r, /was answered before any review ran in this session/, name);
   });
+});
+
+test('git timeout: a call cut by its timeout is told from any other git failure', () => {
+  const cut = Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' });
+  const killed = Object.assign(new Error('Command failed'), { signal: 'SIGTERM', status: null });
+  const failed = Object.assign(new Error('Command failed'), { signal: null, status: 128 });
+  assert.equal(gitTimedOut(cut), true);
+  assert.equal(gitTimedOut(killed), true);
+  assert.equal(gitTimedOut(failed), false, 'not a repo, or a bad ref: git answered');
+  assert.equal(gitTimedOut('ETIMEDOUT'), false, 'no Error, no verdict');
+});
+
+// A slow machine (gate 2026-12-08: a Windows VM under load) cut the commit set's `git diff`, and the guard let the commit
+// through unread. The stub git sleeps past the guard's timeout on `diff` alone; Windows cannot run it, since execFileSync
+// finds git.exe and never a script.
+test('git timeout: a commit whose git diff outlasts the timeout is refused with a retry, never let through', { skip: process.platform === 'win32' && 'a POSIX stub git' }, () => {
+  const dir = scratchRepo();
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'slow-git-'));
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = diff ] && sleep 16; done\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  const r = gateWith(dir, 'git commit -am x', {}, { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` });
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /git did not answer within 15s/);
+  assert.match(r.stderr, /Run the same commit again/);
 });
 
 test('review proof 3.12: the WAIVED hint names no plan review', () => {
