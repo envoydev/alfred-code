@@ -501,6 +501,25 @@ function typedChange(text: string): boolean {
   const args = tagged ? tagged[1] ?? '' : text.replace(/^[\s\S]*?alfred-code:configure\b/, '');
   return CHANGE_VERB_RE.test(args.replace(DOCS_FLAG_RE, ' '));
 }
+// After a compaction the typed command row is still in the transcript before the summary: a configure typed with a change
+// keeps it across the summary, unless the run fell back to the area ask before it (deferred minor, 2026-12-08). A row the
+// tail does not hold, or another typed slash command first, reads as no change - the walk is judged, the strict side.
+function changeBefore(rs: string[], summaryAt: number): boolean {
+  let fellBack = false;
+  for (let i = summaryAt - 1; i >= 0; i--) {
+    let o: Row;
+    try { o = JSON.parse(rs[i] ?? ''); } catch { continue; }
+    const content = o && o.message && o.message.content;
+    if (o && o.type === 'assistant' && Array.isArray(content)
+      && content.some((b) => b && b.name === 'AskUserQuestion' && (b.input?.questions ?? []).some((q) => AREA_ASK.test(String(q?.question ?? ''))))) fellBack = true;
+    if (o && o.type === 'user' && o.isCompactSummary) return false;
+    if (!(o && o.type === 'user' && typeof content === 'string') || o.isMeta || harnessPrompt(content) || SHELL_ROW_RE.test(content)) continue;
+    const walk = WALKS.exec(content);
+    if (walk) return walk[1] === 'configure' && !fellBack && typedChange(content);
+    if (SLASH_RE.test(content)) return false;
+  }
+  return false;
+}
 function walkSpan(rs: string[]): Walk | null {
   const rows: ({ typed: true } | { type: string | undefined; content: Block[] })[] = [];
   let walk: RegExpExecArray | null = null;
@@ -514,6 +533,7 @@ function walkSpan(rs: string[]): Walk | null {
       walk = WALKS.exec(rowText(content));
       if (!walk) return null;
       compacted = true;
+      if (walk[1] === 'configure') change = changeBefore(rs, i);
       break;
     }
     if (o && o.type === 'user' && typeof content === 'string') {

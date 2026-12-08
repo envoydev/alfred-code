@@ -797,6 +797,17 @@ test('skipped ask: a typed change that falls back to the area ask is judged agai
   assert.match(r.stderr, /the rules ask never happened/);
 });
 
+// Deferred minor (2026-12-08): a compaction summary restarts the walk; the typed command row before it still says
+// whether the run was typed with a change, and an area ask before the summary means it fell back to a full walk.
+test('skipped ask: a typed change survives a compaction; a fallback before it, or no change, does not', () => {
+  const summary: Row = { type: 'user', isCompactSummary: true, message: { role: 'user', content: 'The user ran /alfred-code:configure; the walk is at the skills layer.' } };
+  const tail = [summary, tbl('skills'), result('t-skills', 'total: 80 skills')];
+  const area: AskInput = { questions: [{ question: 'Which areas to adjust this run?', header: 'Areas', multiSelect: true, options: [{ label: 'All six areas (Recommended)', description: 'x' }, { label: 'Hooks + Plugins', description: 'y' }] }] };
+  assert.strictEqual(runBash([typed('/alfred-code:configure add angular-material skill only'), say('step 1'), ...tail], NEXT_RECOMPUTE).status, 0, 'the typed change carries');
+  assert.strictEqual(runBash([typed('/alfred-code:configure'), say('step 1'), ...tail], NEXT_RECOMPUTE).status, 'ask', 'no change: judged');
+  assert.strictEqual(runBash([typed('/alfred-code:configure add angular-materials skill'), call('a1', 'AskUserQuestion', area), result('a1', 'User has answered your questions.'), ...tail], NEXT_RECOMPUTE).status, 'ask', 'fell back before the summary: judged');
+});
+
 test('skipped ask: the pending-ask denial has its own valve of three', () => {
   const pd = (n: number) => [call(`p${n}`, 'Bash', { command: NEXT_RECOMPUTE }), result(`p${n}`, 'alfred-code layer-table gate: the hooks ask never happened - x', true)];
   const rows = [typed('/alfred-code:init'), ...FIRST4, tbl('hooks'), result('t-hooks', 'total: 18 hooks'), ...pd(1), ...pd(2)];
