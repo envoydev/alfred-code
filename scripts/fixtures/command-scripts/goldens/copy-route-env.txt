@@ -1,7 +1,7 @@
-ALFRED_CODE_DOCS_VERSIONING	probed local	git	default	-	how the captured docs are versioned  # validate.md:336-342
+ALFRED_CODE_DOCS_VERSIONING	probed local - docs are kept out of git - branch versions live in .branches/	git	default	-	how the captured docs are versioned  # validate.md:336-342
 ALFRED_CODE_INSTRUMENT	ok	0	own	-	the tool-usage instrumentation switch  # validate.md:360-361
-ALFRED_CODE_SCORING	ok	1	own	-	grades each automatic output  # validate.md:360-361
-ALFRED_CODE_SCORING_LEVEL	ok	80	own	-	the score an output must reach  # validate.md:360-361
+ALFRED_CODE_SCORING	mode /alfred-code:mode:scoring	1	own	-	grades each automatic output  # validate.md:362-366
+ALFRED_CODE_SCORING_LEVEL	mode /alfred-code:mode:scoring	80	own	-	the score an output must reach  # validate.md:362-366
 ALFRED_CODE_CONTEXT_WINDOW_FOR_1M	group-off	0	own	-	the per-message context that triggers the fresh-session offer on a 1M window  # configure.md:342-347
 ALFRED_CODE_CONTEXT_WINDOW_FOR_300K	group-off	0	own	ALFRED_CODE_CONTEXT_WINDOW_FOR_1M	the same trigger for a 300K window  # configure.md:342-347
 ALFRED_CODE_HISTORY	ok	3	own	-	how many earlier sessions the start block shows  # validate.md:360-361

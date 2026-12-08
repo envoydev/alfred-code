@@ -1,7 +1,7 @@
 ALFRED_CODE_DOCS_VERSIONING	ok	git	own	-	how the captured docs are versioned  # validate.md:360-361
 ALFRED_CODE_INSTRUMENT	workspace ..	0	from ..	-	the tool-usage instrumentation switch  # validate.md:336
-ALFRED_CODE_SCORING	ok	1	own	-	grades each automatic output  # validate.md:360-361
-ALFRED_CODE_SCORING_LEVEL	ok	80	own	-	the score an output must reach  # validate.md:360-361
+ALFRED_CODE_SCORING	mode /alfred-code:mode:scoring	1	own	-	grades each automatic output  # validate.md:362-366
+ALFRED_CODE_SCORING_LEVEL	mode /alfred-code:mode:scoring	80	own	-	the score an output must reach  # validate.md:362-366
 ALFRED_CODE_CONTEXT_WINDOW_FOR_1M	workspace ..	400000	from ..	-	the per-message context that triggers the fresh-session offer on a 1M window  # validate.md:336
 ALFRED_CODE_CONTEXT_WINDOW_FOR_300K	workspace ..	280000	from ..	ALFRED_CODE_CONTEXT_WINDOW_FOR_1M	the same trigger for a 300K window  # validate.md:336
 ALFRED_CODE_HISTORY	workspace ..	3	from ..	-	how many earlier sessions the start block shows  # validate.md:336
