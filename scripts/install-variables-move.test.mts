@@ -3,7 +3,6 @@
 // settings, and git tracks the file at project and user scope. Every case reads the files the run left; an update over
 // an older release runs that release's own installer from a `git archive` of its tag (skipped where the tag is absent).
 import assert from 'node:assert';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';

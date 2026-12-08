@@ -92,7 +92,6 @@ interface CheckResult
     layout: LayoutRow[];
 }
 
-
 const newer = (a: unknown, b: unknown): boolean =>
 {
     const pa = String(a).split('.').map(Number);

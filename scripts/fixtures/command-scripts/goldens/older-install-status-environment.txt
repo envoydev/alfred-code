@@ -1,0 +1,23 @@
+[area 6 - environment]  # status.md:117-119
+
+| item | value |  # status.md:290
+|---|---|  # status.md:290
+| ALFRED_CODE_DOCS_VERSIONING | git (own) - how the captured docs are versioned |  # status.md:281-298
+| ALFRED_CODE_INSTRUMENT | 2 (own) - the tool-usage instrumentation switch |  # status.md:281-298
+| ALFRED_CODE_SCORING | 1 (settings.local.json) - grades each automatic output |  # status.md:281-298
+| ALFRED_CODE_SCORING_LEVEL | 150 (own) - the score an output must reach |  # status.md:281-298
+| ALFRED_CODE_CONTEXT_WINDOW_FOR_1M | 400000 (own) - the per-message context that triggers the fresh-session offer on a 1M window |  # status.md:281-298
+| ALFRED_CODE_CONTEXT_WINDOW_FOR_300K | 280000 (own) - the same trigger for a 300K window |  # status.md:281-298
+| ALFRED_CODE_HISTORY | 3 (default) - how many earlier sessions the start block shows |  # status.md:281-298
+| ALFRED_CODE_HOOKS_OFF | none (settings.local.json) - a csv of hook names this project switches off |  # status.md:281-298
+| ALFRED_CODE_WORKSPACE | 1 (default) - workspace layering switch |  # status.md:281-298
+| ALFRED_CODE_AUTO_RUN | none (default) - the auto-run mode, typed by its command |  # status.md:281-298
+| ALFRED_CODE_ALLOW_WRITE_OUTSIDE | 1 (settings.local.json) |  # status.md:281-298
+| ALFRED_CODE_DOCS_PATH | .alfred/docs (settings.local.json) |  # status.md:281-298
+| ALFRED_CODE_MONITOR | log (settings.local.json) |  # status.md:281-298
+| ALFRED_CODE_PUSH_GATE | 0 (settings.local.json) |  # status.md:281-298
+| ALFRED_CODE_SCORER | 1 (settings.local.json) |  # status.md:281-298
+
+variables: ALFRED_CODE_SCORING set in .claude/settings.local.json (it overrides .variables here)  # status.md:283-285
+
+total: 15  # status.md:126

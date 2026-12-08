@@ -222,7 +222,49 @@
     "System.Data.SQLite",
     "better-sqlite3",
     "sqlite3",
-    "@capacitor-community/sqlite"
+    "@capacitor-community/sqlite",
+    "sql.js",
+    "@sqlite.org/sqlite-wasm",
+    "@libsql/client",
+    "libsql",
+    "expo-sqlite"
+   ],
+   "content": [
+    {
+     "glob": "*.prisma",
+     "regex": "(?:^|\\n)[ \\t]*provider\\s*=\\s*\"sqlite\"",
+     "label": "Prisma schema with the sqlite provider"
+    },
+    {
+     "glob": "*.ts",
+     "regex": "(?:\\bfrom\\s*|\\brequire\\(\\s*|\\bimport\\(\\s*)['\"]node:sqlite['\"]",
+     "label": "node:sqlite import"
+    },
+    {
+     "glob": "*.mts",
+     "regex": "(?:\\bfrom\\s*|\\brequire\\(\\s*|\\bimport\\(\\s*)['\"]node:sqlite['\"]",
+     "label": "node:sqlite import"
+    },
+    {
+     "glob": "*.cts",
+     "regex": "(?:\\bfrom\\s*|\\brequire\\(\\s*|\\bimport\\(\\s*)['\"]node:sqlite['\"]",
+     "label": "node:sqlite import"
+    },
+    {
+     "glob": "*.js",
+     "regex": "(?:\\bfrom\\s*|\\brequire\\(\\s*|\\bimport\\(\\s*)['\"]node:sqlite['\"]",
+     "label": "node:sqlite import"
+    },
+    {
+     "glob": "*.mjs",
+     "regex": "(?:\\bfrom\\s*|\\brequire\\(\\s*|\\bimport\\(\\s*)['\"]node:sqlite['\"]",
+     "label": "node:sqlite import"
+    },
+    {
+     "glob": "*.cjs",
+     "regex": "(?:\\bfrom\\s*|\\brequire\\(\\s*|\\bimport\\(\\s*)['\"]node:sqlite['\"]",
+     "label": "node:sqlite import"
+    }
    ]
   },
   "nx": {

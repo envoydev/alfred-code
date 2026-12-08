@@ -312,6 +312,27 @@ test('guard-stop-contract (turn end): once offered, the offer re-arms only after
   assert.equal(offered(route, tp, {}, logDir), true, '675,000 is 1.5x - asked again');
 });
 
+// B73-FS-12 (audit 2026-12-04): Claude Code compacts at its 100k minimum when CLAUDE_CODE_AUTO_COMPACT_WINDOW names less, so
+// the env value 50000 (or 50k) is the 100k window, not no window. The settings value keeps 'outside 100K-1M is no window'.
+test('an env auto-compact window under 100k reads as the 100k minimum Claude Code applies', () => {
+  const ENGINE = path.join(HOOKS, 'fresh-session.mts');
+  const windowOf = (extra: Env) => spawnSync(process.execPath, ['-e',
+    `const f = require(${JSON.stringify(ENGINE)}); f.use({ session_id: 'bw' }); process.stdout.write(JSON.stringify(f.configuredCompactWindow()));`],
+  { env: unsetUndefined({ ...baseEnv(), ...extra }), encoding: 'utf8' }).stdout;
+  const n = (extra: Env) => (JSON.parse(windowOf(extra)) as { n: number } | null)?.n ?? null;
+  assert.strictEqual(n({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '50000' }), 100000, '50000 is the 100k minimum');
+  assert.strictEqual(n({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '50k' }), 100000, '50k is the 100k minimum');
+  assert.strictEqual(n({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '1' }), 100000, 'one token is the minimum too');
+  assert.strictEqual(n({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '99999' }), 100000, 'one under the minimum');
+  assert.strictEqual(n({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '100000' }), 100000, 'at the minimum');
+  assert.strictEqual(n({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '366000' }), 366000, 'a value in range is read as it is');
+  assert.strictEqual(n({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '0' }), null, 'zero is no window');
+  assert.strictEqual(n({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: 'auto' }), null, 'garbage is no window');
+  assert.strictEqual(n({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '1e3' }), null, 'a number in another spelling is garbage');
+  assert.strictEqual(n({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '1000001' }), null, 'above 1M is no window');
+  assert.strictEqual(n({ CLAUDE_CODE_AUTOCOMPACT_WINDOW: '50000' }), 100000, 'the second spelling too');
+});
+
 // 2026-11-10 (the user's report on 3.9.2): the banner and the Stop hook quoted a 329k trigger on a 1M model and nothing
 // said why it was not the 400k tier. The engine says what lowered it, and both lines carry the same words.
 test('the trigger names what lowered it: an auto-compact window, a recorded compaction, or nothing', () => {

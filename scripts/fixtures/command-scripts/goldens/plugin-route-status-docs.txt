@@ -1,0 +1,29 @@
+[area 8 - generated docs & data]  # status.md:117-119
+
+| artifact | present | captured | file updated |  # status.md:354
+|---|---|---|---|  # status.md:354
+| awareness/ARCHITECTURE-AWARENESS.md | yes | main@a1b2c3d, 2026-07-24 | 2026-07-24 |  # status.md:351-379,352,374-375
+| awareness/watch.json | yes | - | 2026-07-24 |  # status.md:351-379,352,374-375
+| quality/ARCHITECTURE-ASSESSMENT.md | yes | as of main@a1b2c3d, 2026-07-24 (recomputed domain) | 2026-07-24 |  # status.md:351-379,352,374-375
+| quality/CODE-ASSESSMENT.md | no | - | - |  # status.md:351-379,352,374-375
+| preferences/PROJECT-CODE-PREFERENCES.md | yes | master@9a68219, 2026-07-24 | 2026-07-24 |  # status.md:351-379,352,374-375
+| preferences/GIT-PREFERENCES.md | yes | - | 2026-07-24 |  # status.md:351-379,352,374-375
+| preferences/TOOLS-PREFERENCES.md | no | - | - |  # status.md:351-379,352,374-375
+| awareness/AGENTS-AWARENESS.md | no | - | - |  # status.md:351-379,352,374-375
+| awareness/RUN-AND-DEBUG-AWARENESS.md | no | - | - |  # status.md:351-379,352,374-375
+| awareness/RELATED-PROJECTS-AWARENESS.md | no | - | - |  # status.md:351-379,352,374-375
+| quality/COVERAGE-QUALITY.md | no | - | - |  # status.md:351-379,352,374-375
+| quality/loops/ | yes | 3 prompt files | 2026-07-24 |  # status.md:351-379,352,374-375
+| handoff notes (state/handoff) | yes | 2 notes | - |  # status.md:351-379,352,374-375
+
+```  # status.md:381-389
+Tool order - the stack's defaults (no TOOLS-PREFERENCES.md): in each job use the first rank that serves the target before the next.  # status.md:384-388
+- navigation (locate symbols, callers and types before reading or editing code): LSP > Grep. Load: ToolSearch select:LSP  # status.md:384-388
+- documentation (check a library's API or version before using it): WebFetch. Load: ToolSearch select:WebFetch  # status.md:384-388
+memory: default - Claude Code's own memory, at its default place  # status.md:384-388
+memory-docs: can be written - .alfred/docs/memory/, committed with the docs  # status.md:384-388
+navigation: the stack's order - LSP > Grep  # status.md:384-388
+lsp: not settled - the project holds no files yet, so LSP stays in the order; /alfred-code:update checks again  # status.md:384-388
+```  # status.md:384-388
+
+total: 13  # status.md:126

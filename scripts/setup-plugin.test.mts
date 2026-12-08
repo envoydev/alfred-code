@@ -11,6 +11,7 @@ import * as plugins from './install/plugins-command.mts';
 import * as lintSkills from './lint-skills.mts';
 import { seedRun } from './seed-sandbox.mts';
 import * as stackSelect from './stack-select-command.mts';
+import { invalidReason } from './variables-env.mts';
 
 isolateHookSuite({ ownTmp: true });
 const { foreignEntries } = plugins;
@@ -101,6 +102,8 @@ const updateText = () => [cmdBody('update'), refBody('update-walk'), refBody('up
 const flat = (text: string) => text.replace(/\s+/g, ' ');
 // Task 18b: the install phase (FRESH) and configure (DELTA) run ONE walk text, so the layer rules live there.
 const walkBody = () => fs.readFileSync(path.join(PLUGIN_DIR, 'references', 'walk.md'), 'utf8');
+// The one call status.md's step 4 holds: the area numbers are the chosen ones.
+const STATUS_CALL = 'node "${CLAUDE_PLUGIN_ROOT}/scripts/status-tables.js" --root . --areas <the chosen area numbers, comma-separated, e.g. 1,2,3,4,5,6,7,8>';
 const STATE_READ = /node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/install\/stamp\.js" state \./;
 // The layer-table gate's code: its thin entry and the -command.mts the entry loads.
 const layerTableGate = (): string => ['guard-layer-table.js', 'guard-layer-table-command.mts']
@@ -630,7 +633,9 @@ test('PF1: status shows a plans row from the engine\'s list and check --all', ()
 test('status and validate run tools.js from a path this tree has', () => {
     const status = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'status.md'), 'utf8');
     const validate = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'validate.md'), 'utf8');
-    assert.ok(status.includes('node "${CLAUDE_PLUGIN_ROOT}/stack/skills/capture-preferences/scripts/tools.js" order --project .'), 'status runs tools.js order');
+    // Step 4 is one call; status-tables (area 8) runs the tools.js order and modes calls.
+    assert.ok(status.includes(STATUS_CALL), 'status runs status-tables');
+    assert.ok(fs.readFileSync(path.join(import.meta.dirname, 'status-tables-report.mts'), 'utf8').includes("'stack/skills/capture-preferences/scripts/tools.js'"), 'status-tables runs tools.js order and modes');
     assert.ok(validate.includes('node "$TMP/repo/stack/skills/capture-preferences/scripts/tools.js" validate --project .'), 'validate runs tools.js validate');
     assert.ok(fs.existsSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js')));
 });
@@ -728,6 +733,23 @@ test('every command gate and the router stop in a worktree of an installed check
 // its own state, defined in the next bullet. R99: at every scope the stack keys settings.local.json
 // holds apply over settings.json, so status reads them that way, and configure reports a key the move
 // kept by its length (N3), never its value.
+// 2026-12-08: '/alfred-code:configure add angular-material skill only' stopped on the usage line. A typed change is the
+// whole answer: the usage line names it, and every ask the change did not name takes its keep option.
+test('configure takes a typed change after its name, and asks nothing the change did not name', () =>
+{
+    const body = cmdBody('configure');
+    const text = flat(body);
+    assert.match(body, /^argument-hint: "\[--docs-versioning git\|local\] \[add\|drop <row> \.\.\.\]"$/m);
+    assert.match(body, /`usage: \/alfred-code:configure \[--docs-versioning git\|local\] \[add\|drop <row> \.\.\.\]`/);
+    assert.match(body, /^## A typed change$/m);
+    assert.match(text, /Its closing ask is not put: 'Adjust the selection' is the answer/);
+    assert.match(text, /A name with no row, or with rows in two layers and no layer word, takes ONE AskUserQuestion before anything is written/);
+    assert.match(text, /A cascade the user did not name keeps its ask/);
+    assert.match(text, /its pins ask takes 'Keep them'/);
+    for (const step of ['## 2. Choose the areas', '## 9. Permission mode', '## 12. AGENTS.md - the user\'s call'])
+        assert.match(body.slice(body.indexOf(step), body.indexOf(step) + 300), /A typed change/, step);
+});
+
 test('router, status and configure read the local stack keys at every scope, and a worktree is its own state (N5, R99, N3)', () =>
 {
     const router = flat(fs.readFileSync(path.join(PLUGIN_DIR, 'skills', 'alfred-code', 'SKILL.md'), 'utf8'));
@@ -736,9 +758,12 @@ test('router, status and configure read the local stack keys at every scope, and
     assert.ok(!/worktree/i.test(installed), `Installed still counts a worktree's main checkout: ${installed}`);
     const status = flat(cmdBody('status'));
     assert.match(status, /The stack's keys live in `\.claude\/settings\.local\.json` at every scope \(it wins over `settings\.json` key by key\)/);
-    assert.match(status, /\*\*Environment\*\* - the install's knobs, one row each\. The variables come from ONE `node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/variables\.js" show --root \.`/);
-    assert.match(status, /`ALFRED_CODE_HOOKS_OFF` comes from the\s+STACK VIEW/);
-    assert.match(status, /`ALFRED_CODE_HOOKS_OFF` read from the stack view/);
+    // Step 4 is one call; the stack view reads are the script's (the environment golden shows ALFRED_CODE_HOOKS_OFF from settings.local.json,
+    // the plugin-route hooks golden its `off (env)` row, status-tables-areas.mts `stackView`).
+    assert.ok(status.includes(STATUS_CALL), 'status runs status-tables');
+    const goldens = path.join(import.meta.dirname, 'fixtures', 'command-scripts', 'goldens');
+    assert.match(fs.readFileSync(path.join(goldens, 'plugin-route-status-environment.txt'), 'utf8'), /\| ALFRED_CODE_HOOKS_OFF \| instrument-tool-usage \(settings\.local\.json\)/);
+    assert.match(fs.readFileSync(path.join(goldens, 'plugin-route-status-hooks.txt'), 'utf8'), /\| instrument-tool-usage\.js \| off \(env\) \|/);
     const configure = flat(cmdBody('configure'));
     assert.match(configure, /`<key> stays here \(your value, <n> chars\)/);
     assert.ok(!/your value <v>/.test(configure), 'configure still reports a kept value');
@@ -755,22 +780,16 @@ test('status: read-only from the running plugin - stamp state, health columns, u
     assert.ok(!/global mode|project mode/i.test(status), 'status has no global mode');
     assert.match(f, /Never test for `\.claude\/skills` or `\.claude\/agents`: a plugin-route install can have neither/);
     assert.ok(!/legacy-global/.test(f), 'status has no account-dir install state');
-    assert.match(status, /"\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/library-check\.js" --project \. --source "\$\{CLAUDE_PLUGIN_ROOT\}" --json/);
-    assert.match(f, /When `invalid` is above 0, one more line: `invalid: <n> stamp name\(s\) are not valid item names/);
-    assert.match(f, /`health` is `ok` when the row's `errors` list is empty or absent, else the `type` of each `errorDetails` entry/);
+    // Step 4 is one call (Task 4). The per-area rules it held are the script's, pinned by status-tables.test.mts and the parity goldens:
+    // the library lines (invalid, blocked, unrecorded, stale), the usage tables per block, left out, note and caveat once, the health
+    // column and the plugin goldens, and the area calls into library-check.js, analyze-usage.js (--scope, --inventory, --turn-check-advice).
+    assert.ok(status.includes(STATUS_CALL), 'status runs status-tables');
     assert.doesNotMatch(status, /claude mcp list/, 'status lists no MCP server since 2.10.1');
-    assert.match(status, /scripts\/analyze-usage\.js" --inventory \.claude/);
-    // W2: at a workspace root the usage numbers span the root and its children, and what was left out is named.
-    assert.match(f, /At a workspace root these numbers cover the root and its `<n>` children/);
-    // 3.12 #6: --scope names the live session on an `excluded:` line, which status drops with the session lines
-    assert.match(status, /scripts\/analyze-usage\.js" --scope \| grep -v -e '\^session: ' -e '\^excluded: '/);
-    assert.match(f, /Each `left-out:` line - at `scope: 1 projects` too - becomes one `left out: <rel> \(<why>\)` line under the tables/);
-    // review #8: the scope's own notes (a start in a sub-folder, a garbage record) and the other-start count reach the reader
-    assert.match(f, /Each `note:` line, and an `other-start-folder:` line above 0, is shown as written under the tables/);
-    assert.match(f, /one usage table per `INVENTORY vs USE` block, headed by the block's `<rel>`; the always-on line and the closing caveat once/);
-    assert.match(f, /the advisory's rows go under the tables as printed, each already carrying its `<rel>: `/);
+    const areas = ['status-tables-areas.mts', 'status-tables-report.mts'].map((n) => fs.readFileSync(path.join(import.meta.dirname, n), 'utf8')).join('\n');
+    for (const call of ["'scripts/library-check.js'", "'scripts/analyze-usage.js', '--scope'", "'scripts/analyze-usage.js', '--inventory', '.claude'", "'scripts/analyze-usage.js', '--turn-check-advice', '.'"])
+        assert.ok(areas.includes(call), `status-tables makes the call ${call}`);
     assert.match(flat(cmdBody('validate')), /At a workspace root the advisory covers the root and each child, each row carrying its `<rel>: `/);
-    assert.match(status, /stack\/hooks\/guard-secret-value\.js" --presence /);
+    assert.match(f, /Presence, never the value: the script reads a secret key only through `stack\/hooks\/guard-secret-value\.js --presence`/);
     for (const row of ['stack version \\(stamp\\)', 'running plugin', 'scope', 'docs root', 'initialised'])
         assert.match(status, new RegExp(`^\\| ${row} \\|`, 'm'), `the general table has its ${row} row`);
     // Review finding 10: the transcript folder is derived by the analyzer from its own cwd, by Claude Code's rule - every
@@ -972,7 +991,9 @@ test('the walk and status REPORT the derivation - they never restate what the in
     // stack's share of the floor, seats included, from the same script.
     const read = (name: string) => fs.readFileSync(path.join(PLUGIN_DIR, 'commands', `${name}.md`), 'utf8');
     assert.match(installBody(), /scripts\/derive-state\.js" --selection "\$TMP\/selection\.txt" --source "\$TMP\/repo"/);
-    assert.match(read('status'), /scripts\/derive-state\.js" --floor --plugins /);
+    // Step 4 is one call; the floor line's own call to derive-state.js is status-tables-floor.mts's.
+    assert.ok(read('status').includes(STATUS_CALL), 'status runs status-tables');
+    assert.ok(fs.readFileSync(path.join(import.meta.dirname, 'status-tables-floor.mts'), 'utf8').includes("'scripts/derive-state.js', '--floor', '--plugins'"), 'status-tables takes the stack share from derive-state --floor');
     assert.ok(fs.existsSync(path.join(ROOT, 'scripts', 'derive-state.js')), 'the script both cite ships in the snapshot');
 });
 
@@ -1004,11 +1025,17 @@ test('configure and validate inventory through --print-plan --plan-out and apply
         const body = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', `${name}.md`), 'utf8');
         assert.match(body, /--installed-only --print-plan --plan-out "\$TMP\/installed\.json"/, `${name} inventories through the read-back`);
         assert.match(body, /plan answered:\s+hooks=<yes\|no>\s+agents=<yes\|no>/, `${name} reads the answered line`);
-        assert.match(body, /derive-state\.js" --delta --installed "\$TMP\/installed\.json"|derive-state\.js"\n--delta --installed "\$TMP\/installed\.json"/, `${name} builds the --add / --drop delta`);
+        // The --add / --drop delta is apply-plan's `plan` call in both bodies, its raw delta in delta.out.
+        const pickedFile = name === 'validate' ? 'final' : 'raw';
+        const planCall = name === 'validate'
+            ? /apply-plan\.js" plan --repo "\$TMP\/repo" --installed "\$TMP\/installed\.json" --selection "\$TMP\/selection\.txt" --picked "\$TMP\/final\.json" --scope <scope> --delta-out "\$TMP\/delta\.out" --keep-pins/
+            : /apply-plan\.js" plan --repo "\$TMP\/repo" --installed "\$TMP\/installed\.json" --selection "\$TMP\/selection\.txt" --picked "\$TMP\/raw\.json" --scope <scope> --root \. --delta-out "\$TMP\/delta\.out" \[--keep-pins\]/;
+        assert.match(body, planCall, `${name} plans the --add / --drop delta through apply-plan`);
+        assert.ok(!/derive-state\.js" --delta/.test(body), `${name} no longer derives the delta by hand`);
         assert.match(body, /Never\s+`--selection`\s+on this seed/, `${name} never applies a whole selection on the Node seed`);
         assert.match(body, /stays loaded/, `${name} reports a skill a kept entry still carries`);
         assert.match(body, /not applied/, `${name} reports a drop something kept requires`);
-        assert.match(body, /--picked "\$TMP\/(raw|final)\.json"/, `${name} tells the delta what the walk picked`);
+        assert.match(body, new RegExp(`--picked "\\$TMP/${pickedFile}\\.json"`), `${name} tells the delta what the walk picked`);
         assert.match(body, /kept-off/, `${name} reports what stays switched off`);
         assert.match(body, /keep-parked/, `${name} keeps a parked plugin parked`);
         assert.match(body, /\| tee "\$TMP\/install\.log"/, `${name} captures the run it greps`);
@@ -1016,10 +1043,40 @@ test('configure and validate inventory through --print-plan --plan-out and apply
     }
 });
 
+test('configure: the keep for a set-aside child comes before the plan call that takes --kept-for-child, both cases named', () =>
+{
+    const configure = flat(fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'configure.md'), 'utf8'));
+    const placement = configure.indexOf('**Before the call, the placement answer.**');
+    const keep = configure.indexOf('**At a root with a set-aside child, the keep before the call.**');
+    const plan = configure.indexOf('apply-plan.js" plan --repo');
+    assert.ok(placement >= 0 && keep > placement && plan > keep, 'placement answer, then the keep, then the plan call');
+    assert.match(configure, /a `!!` keep, or a user-scope plugin row, which takes no keep call[^`]*is one `--kept-for-child '<line>'`/, 'both cases leave the drop set through --kept-for-child');
+    assert.match(configure, /`--other-changes <n>` is the number of env, permission-mode and plugin-settings changes chosen/, 'the counting sentence');
+});
+
+test('validate: both --kept-for-child cases leave the drop set through the plan call, in configure\'s words', () =>
+{
+    const validate = flat(cmdBody('validate'));
+    assert.match(validate, /a `!!` keep, or a user-scope plugin row, which takes no keep call[^`]*is one `--kept-for-child '<line>'`/, 'a !! keep and a user-scope plugin row both reach --kept-for-child');
+    assert.match(validate, /--kept-for-child '<line>'`, the row's drop line from the walk table, such as `'skill npm'`/, 'the line comes from the walk table');
+    const configure = flat(cmdBody('configure'));
+    assert.match(configure, /--kept-for-child '<line>'`, the row's drop line from the walk table, such as `'skill npm'`/, 'configure names the same source');
+});
+
+test('a renamed mode key is acted on as a rename first, then named with its mode command', () =>
+{
+    const validate = flat(cmdBody('validate'));
+    assert.match(validate, /`renamed-from <old>; mode <command>` is an OLD NAME row first: offer the move, then name the mode command for the renamed key/, 'validate keeps its OLD NAME offer');
+    assert.ok(!validate.includes('is a mode row first'), 'validate: no mode-first wording');
+    const configure = flat(cmdBody('configure'));
+    assert.match(configure, /`renamed-from <old>; mode <command>` is a rename first: report the move and name the mode command for the renamed key - `variables\.js set` refuses a mode key, so the installer makes the move/, 'configure reports the move');
+    assert.ok(!configure.includes('is a mode row first'), 'configure: no mode-first wording');
+});
+
 test('configure emits hook none when its Hooks area was walked, and update has no global mode', () =>
 {
     const configure = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'configure.md'), 'utf8');
-    assert.match(configure, /--emit "\$TMP\/selection\.txt" --check \[--hooks-answered\]/);
+    assert.match(configure, /apply-plan\.js" check --repo "\$TMP\/repo" --selection "\$TMP\/raw\.json" \[--hooks-answered\]/, 'step 10 checks through apply-plan, with the flag');
     // R51 / I8: the preflight reads the project's stamp only - update has no global mode.
     const update = flat(updateText());
     assert.ok(!/Global mode:/.test(update), 'update has no global mode left');
@@ -1038,6 +1095,8 @@ test('a hand-edited library copy is reported before an apply overwrites it, and 
     assert.match(step1, /library-check\.js" --project \. --source "\$TMP\/repo"/, 'validate checks the copies at inventory time');
     for (const [name, body] of [['update.md', updateText()], ['validate.md', validate], ['configure.md', read('configure.md')]] satisfies [string, string][])
     {
+        // validate's and configure's report filter is `apply-plan report --for <body>`: its pattern set holds the overwrite line (apply-plan.test.mts pins it).
+        if (name === 'validate.md' || name === 'configure.md') { assert.ok(body.includes(`apply-plan.js" report --for ${name.slice(0, -3)} --log "$TMP/install.log" --delta "$TMP/delta.out"`), `${name} reports through apply-plan`); continue; }
         const filters = body.split('\n').filter((l) => /grep -a?E '[^']*' "\$TMP\/install\.log"/.test(l));
         assert.ok(filters.length > 0, `${name} has a report filter`);
         assert.ok(filters.some((l) => /overwriting a hand-edited copy/.test(l)), `${name}: no report filter shows the overwrite`);
@@ -1575,7 +1634,7 @@ test('C16: validate applies with --keep-pins, cleans up by name, prints every ba
     assert.match(v, /by name, `rm -rf "\$TMP" "\$MARK"` after the resolve block, never a glob/);
     assert.match(v, /a step with nothing to do prints its banner with ONE line saying why/);
     assert.match(v, /skips the ask only when it names THIS credential in THIS file/);
-    assert.match(v, /Redirect the delta to `"\$TMP\/delta\.out"`/);
+    assert.match(v, /--delta-out "\$TMP\/delta\.out" --keep-pins/, 'the plan call writes the delta to a file and keeps pins');
 });
 
 test('C46: configure runs its installer only after the placement ask, and names which in the narration line', () => {
@@ -1825,7 +1884,7 @@ test('the plan and the cascade calls carry the 10-minute budget, and a cascade t
 
 test('validate and configure never offer a seed:false row', () =>
 {
-    const sentence = /A row with `"seed": false` is never MISSING and never offered: it is set only in the launch environment or by hand \(`ALFRED_CODE_WORKSPACE`\)\./;
+    const sentence = /`no-seed`[^.]*never MISSING and never offered: it is set only in the launch environment or by hand \(`ALFRED_CODE_WORKSPACE`\)\./;
     assert.match(flat(cmdBody('validate')), sentence);
     assert.match(flat(cmdBody('configure')), sentence);
 });
@@ -1995,8 +2054,9 @@ test('no body hand-merges a settings env: init and configure set the stack\'s va
         assert.match(body, /scripts\/variables\.js" set --root \./, `${name} names variables.js set`);
         assert.doesNotMatch(body, /a merge on the scope's settings(?: file|\.json) touching ONLY the chosen keys/, `${name} still hand-merges the env`);
     }
-    assert.match(cmdBody('status'), /scripts\/variables\.js" show --root \./, 'status reads the values with their sources');
-    assert.match(cmdBody('validate'), /scripts\/variables\.js" show --root \./, 'validate reconciles what show reads');
+    assert.ok(cmdBody('status').includes(STATUS_CALL), 'status reads the values with their sources through status-tables (area 6, variables-env)');
+    for (const name of ['configure', 'validate'])
+        assert.ok(flat(cmdBody(name)).includes('node "$TMP/repo/scripts/variables.js" env --root . --catalog "$TMP/repo/meta/environment.json" --migrations "$TMP/repo/meta/migrations.json"'), `${name} step 8 reads the states from variables.js env`);
 });
 
 test('no body places a moved key in a settings env', () =>
@@ -2048,31 +2108,41 @@ test('the capture-quality history entry tells an account-file override to be re-
     assert.match(entry, /by hand/, 'the re-key is the user\'s');
 });
 
-// validate's INVALID rows are judged by the model from validate.md's prose against each catalog row's `validate` shape,
-// so a row whose shape names a `follow` word (the idle wait's `cache`, U16 of the 2026-11-03 usage audit) must find that
-// word named valid there - else the value this release seeds lists as INVALID and its fix writes the hour count back.
-test('validate: a catalog row\'s follow word is valid, named in the INVALID rule beside the hour count', () => {
+// validate's INVALID rows come from `variables.js env`, which judges each catalog row's `validate` shape in code, so a row
+// whose shape names a `follow` word (the idle wait's `cache`, U16 of the 2026-11-03 usage audit) must pass there - else the
+// value this release seeds lists as INVALID and its fix writes the hour count back.
+test('validate: a catalog row\'s follow word passes the env script\'s shape check, and the body reads `invalid` from it', () => {
     const rows = JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')).env.filter((r: { validate?: { follow?: string } }) => r.validate && r.validate.follow);
     assert.ok(rows.some((r: { key: string; validate: { follow: string } }) => r.key === 'ALFRED_CODE_FRESH_SESSION_AFTER_HOURS' && r.validate.follow === 'cache'), 'the idle wait follows the cache');
-    const rule = /- \*\*INVALID\*\*[\s\S]*?never a finding\./.exec(cmdBody('validate'));
-    assert.ok(rule, 'validate.md carries the INVALID rule');
-    const text = flat(rule[0]);
-    assert.match(text, /an hour count that is no non-negative number and not the row's `follow` word/, 'the hour shape accepts the follow word');
-    for (const row of rows) assert.ok(text.includes(`\`${row.validate.follow}\``), `${row.key}: '${row.validate.follow}' is named valid in the INVALID rule`);
+    for (const row of rows) assert.strictEqual(invalidReason(row.validate, row.validate.follow), null, `${row.key}: '${row.validate.follow}' is a valid value`);
+    assert.match(flat(cmdBody('validate')), /`invalid <why>` is \*\*INVALID\*\*[^.]*fails the row's `validate` shape/, 'validate.md reads INVALID from the env state');
 });
 
-// variables.js set refuses a mode key and drops the whole call, so validate reports the six MODE keys as modes with their
-// command, in step 8 and again where step 10 builds the one set call, and keeps each out of it (configure.md does the same).
+// A probe that fails or times out leaves no detected value, so the docs versioning row must offer nothing - never the catalog
+// default, which step 10 would write over a project whose docs are kept out of git. Both states the script emits are named.
+test('validate and configure: a failed or timed-out probe offers nothing, and INVALID reads its default from the catalog', () => {
+    for (const name of ['validate', 'configure']) {
+        const text = flat(cmdBody(name));
+        assert.match(text, /`invalid probe failed - <why>` or `invalid probe timed out`/, `${name} names both probe states`);
+        assert.match(text, /offer (no value|nothing for that row)/, `${name} offers nothing on them`);
+    }
+    assert.match(flat(cmdBody('validate')), /never an INVALID fix and never takes the catalog default/, 'validate keeps the probe row out of the INVALID fix');
+    assert.match(flat(cmdBody('validate')), /the fix is the catalog default - read the row's `default` from the snapshot's `\$TMP\/repo\/meta\/environment\.json`/, 'the INVALID fix names where the default is read');
+    assert.match(flat(cmdBody('configure')), /node "\$TMP\/repo\/scripts\/variables\.js" show --root \./, 'configure keeps the show call a hand comparison may use');
+});
+
+// variables.js set refuses a mode key and drops the whole call, so validate reports each `mode` row as a mode with its
+// command in step 8, and where step 10 builds the one set call names the six MODE keys and keeps each out of it (configure.md does the same).
 test('validate: the six mode keys are reported as modes with their command and kept out of the variables.js set call', () => {
     const body = cmdBody('validate');
     const step8 = flat((/## 8\. Environment[\s\S]*?\n## 9\./.exec(body) ?? [])[0] ?? '');
-    const step10 = flat((/## 10\. Apply[\s\S]*?stack-select\.js/.exec(body) ?? [])[0] ?? '');
-    for (const [name, text] of [['step 8', step8], ['step 10', step10]] satisfies [string, string][]) {
-        for (const key of MODE_KEYS) assert.ok(text.includes(`\`${key}\``), `${name} names ${key}`);
-        assert.match(text, /mode key[^.]*(is|are) (reported|a mode)/i, `${name} reports them as modes`);
-    }
+    const step10 = flat((/## 10\. Apply[\s\S]*?apply-plan\.js/.exec(body) ?? [])[0] ?? '');
+    for (const key of MODE_KEYS) assert.ok(step10.includes(`\`${key}\``), `step 10 names ${key}`);
+    assert.match(step10, /mode key[^.]*(is|are) (reported|a mode)/i, 'step 10 reports them as modes');
+    assert.match(step8, /`mode <command>` is a \*\*MODE KEY\*\*[\s\S]*?reported as a mode with its state/, 'step 8 reads the mode rows from the env state');
     for (const command of ['/alfred-code:mode:auto-run on|off', '/alfred-code:mode:auto-compact on|off', '/alfred-code:mode:scoring on|off [level] [rounds]', '/alfred-code:mode:guard-level high|medium|low'])
         assert.ok(step8.includes(`\`${command}\``), `step 8 names ${command}`);
+    assert.match(step8, /`variables\.js set` refuses a mode key, and one refused key drops the whole call/, 'step 8 says one refused key drops the call');
     assert.match(step10, /never in that `variables\.js set`/, 'step 10 keeps every mode key out of the set call');
 });
 
@@ -2143,7 +2213,7 @@ test('configure: the route is read from the plan routes line, the ask is skipped
     assert.match(configure, /never from a settings file by hand/);
     assert.match(configure, /`--seats-route copy` \('Files in \.claude\/agents'\) or `--seats-route plugin` \('Back to linked'\)/);
     assert.match(configure, /\[--seats-route plugin\|copy\]/, 'step 11\'s installer call carries the flag');
-    assert.match(configure, /plugin-settings or seats route change was chosen/, 'a route change is a change that runs the installer');
+    assert.match(configure, /\[--seats-route plugin\|copy\] \[--kept-for-child/, 'the plan call carries the flag, and apply-plan.test.mts pins that a route change runs the installer');
 });
 
 test('update-history: an after 3.12.1 section names the switch, the kept copies and the bare seat names', () =>

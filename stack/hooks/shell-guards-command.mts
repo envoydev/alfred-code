@@ -515,7 +515,7 @@ export function combine(results: GuardResult[]): Combined
 // Three habits the rules state and no guard held, judged once here on the shell route - never per guard - and only where
 // the stack runs its non-protective hooks (hook-prelude.mts standDown: the csv, `minimal`, a repo never set up, a Cursor
 // payload):
-//   - zsh (the Bash tool runs the user's $SHELL) aborts the WHOLE command on a bare glob it cannot match and on a bare
+//   - zsh (the Bash tool's shell, as bashToolShell reads it) aborts the WHOLE command on a bare glob it cannot match and on a bare
 //     word opening with `=` (`=====` looks up a command `====`); a tool-owned glob (`--include=*.ts`, `-name *.md`) and
 //     a `=word` are quoted before any guard reads the command, so every guard judges what runs (sessions 7491ab75: 25
 //     aborted steps; 0498718d: 44; 458953b8, f10cb06a, db6c1ae1: `echo =====`). A brace list after `--include=` is

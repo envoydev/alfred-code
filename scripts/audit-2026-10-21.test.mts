@@ -137,12 +137,13 @@ test('skills S-10 / S-11 / S-14 / S-19 / S-25: the flow and convention lines say
 // catalog); it reads the catalog the way configure's step 8 does. The two rows the catalog could not carry left in 2.10.1:
 // Claude's own memory is no longer the stack's to switch, and no stack server reads a Context7 key.
 test('commands T2-09: status prints the Environment rows from meta/environment.json, never a copied list', () => {
+    // Step 4 is one call; the catalog read is status-tables' (envRows over meta/environment.json, pinned by its 'over the real catalog' test).
     const t = read('setup-plugin/commands/status.md');
-    const env = t.slice(t.indexOf('**Environment**'), t.indexOf('Mark `(default)`'));
-    assert.match(env, /`\$\{CLAUDE_PLUGIN_ROOT\}\/meta\/environment\.json`/);
-    for (const row of JSON.parse(read('meta/environment.json')).env) assert.doesNotMatch(env, new RegExp(`^\\| ${row.key} \\|`, 'm'), `${row.key} is copied`);
-    assert.doesNotMatch(env, /^\| autoMemoryEnabled \|/m);
-    assert.doesNotMatch(env, /^\| CONTEXT7_API_KEY \(account env\) \|/m);
+    assert.match(t, /node "\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/status-tables\.js" --root \. --areas /);
+    for (const row of JSON.parse(read('meta/environment.json')).env) assert.doesNotMatch(t, new RegExp(`^\\| ${row.key} \\|`, 'm'), `${row.key} is copied`);
+    assert.doesNotMatch(t, /^\| autoMemoryEnabled \|/m);
+    assert.doesNotMatch(t, /^\| CONTEXT7_API_KEY \(account env\) \|/m);
+    assert.match(read('scripts/status-tables-report.mts'), /'meta', 'environment\.json'/);
 });
 
 // commands T2-13: validate's step 2 carried a near-verbatim copy of init's stack-marker list, a second home that drifts.

@@ -3,7 +3,6 @@
 // reads the files the run left. The tree is `work/ws` (a plain folder) with `ws/api` and `ws/web` as git repos and
 // `ws/api/tool` as a git repo inside `api`. A child joins through the workspace library; a `cli` step runs a workspace.js verb.
 import assert from 'node:assert';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -1270,7 +1269,6 @@ const putAccount = (work: string, mutate: (data: JsonFile) => void) => { const d
 const mcpCalls = (work: string) => (readOr(path.join(work, 'claude-calls.log'), '') || '').split('\n').filter((l) => /^mcp (add-json|remove) /.test(l));
 const stateOf = (work: string, rel: string) => json(path.join(at(work, rel), '.alfred', 'state', 'workspace-mcp.json'));
 const rowsOf = (work: string, rel: string) => lineOf(stampOf(work, rel), 'workspace-mcp');
-const rowMap = (line: string | null) => Object.fromEntries((line || '').split(',').filter(Boolean).map((r): [string, string | undefined] => { const [key = '', value] = r.replace(/^local:/, '').split('='); return [key, value]; }));
 const hashOf = (entry: unknown) => stampLib.entryHash(entry);
 const SRV = { type: 'stdio', command: 'node', args: ['srv.js', '--stdio'], env: { MODE: 'one' } };
 const mcpState = (work: string) => ({ calls: mcpCalls(work), local: localOf(work, 'api'), rows: rowsOf(work, 'api'), state: stateOf(work, 'api') });

@@ -61,3 +61,31 @@ test('CLI: a readable --catalog is the row the run applies', () =>
     const statusLine = readObject(path.join(dir, 'settings.json')).statusLine;
     assert.ok(isObject(statusLine) && !('refreshInterval' in statusLine), 'the named catalog has no settings.json target, so no refresh interval');
 });
+
+// B29-HC-13 (audit 2026-12-04): a --catalog of another JSON shape reached a cast and crashed the CLI with a stack.
+test('CLI: a --catalog of another shape exits 2 with the usage line and writes nothing', () =>
+{
+    const shapes: Record<string, unknown> = { empty: {}, 'plugins is a string': { plugins: 'x' }, 'the row is a number': { plugins: { 'claude-hud': 5 } }, 'targets is not an array': { plugins: { 'claude-hud': { targets: 'x' } } }, 'a target is null': { plugins: { 'claude-hud': { targets: [null] } } }, 'a target is a number': { plugins: { 'claude-hud': { targets: [5] } } }, 'a target has no file': { plugins: { 'claude-hud': { targets: [{}] } } }, 'a target file is not a string': { plugins: { 'claude-hud': { targets: [{ file: 5 }] } } }, 'an array': [] };
+    for (const [name, doc] of Object.entries(shapes))
+    {
+        const dir = hudAccount(TMP);
+        const listing = (): string[] => fs.readdirSync(dir, { recursive: true }).map(String).sort();
+        const before = listing();
+        const catalog = path.join(TMP, `catalog-${seq++}.json`);
+        fs.writeFileSync(catalog, JSON.stringify(doc));
+        const run = spawnSync(process.execPath, [SCRIPT, '--config-dir', dir, '--catalog', catalog], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: TMP } });
+        assert.strictEqual(run.status, 2, `${name}: ${run.stdout}${run.stderr}`);
+        assert.match(run.stdout, /^hud: --catalog .* is not a plugin-settings catalog - nothing written; usage: /, name);
+        assert.doesNotMatch(run.stderr, /TypeError|\n\s+at /, `${name}: no stack`);
+        assert.deepStrictEqual(listing(), before, `${name}: no file written`);
+    }
+});
+
+test('CLI: a --catalog with no claude-hud row is read as a row with no targets', () =>
+{
+    const dir = hudAccount(TMP);
+    const catalog = path.join(TMP, `catalog-${seq++}.json`);
+    fs.writeFileSync(catalog, JSON.stringify({ plugins: {} }));
+    const run = spawnSync(process.execPath, [SCRIPT, '--config-dir', dir, '--catalog', catalog], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: TMP } });
+    assert.strictEqual(run.status, 0, run.stdout + run.stderr);
+});

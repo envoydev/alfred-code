@@ -201,6 +201,41 @@ test('the child paths stay inside the bar too, and are counted apart', () =>
     }
 });
 
+test('validate runs apply-plan check, plan with its flags and report, and none of them prompts', () =>
+{
+    const calls = (mode: string) => nonResolve.filter((command) => command.file === `${BODY.commands}/validate.md` && command.text.startsWith(`node "$TMP/repo/scripts/apply-plan.js" ${mode} `));
+    for (const mode of ['check', 'plan', 'report'])
+    {
+        assert.equal(calls(mode).length, 1, `validate.md holds one apply-plan ${mode} call`);
+        for (const command of calls(mode))
+        {
+            assert.ok(command.walks.includes('validate'), `${mode} is a validate call`);
+            assert.ok(command.runs.every(isApproved), `${mode}: ${command.text}`);
+            assert.ok(command.assignedRuns.every(isApproved), `${mode} with the tokens set first`);
+        }
+    }
+    const [plan] = calls('plan');
+    for (const flag of ['--repo', '--installed', '--selection', '--picked', '--scope', '--delta-out', '--keep-pins', '--kept-for-child', '--other-changes']) assert.ok(plan?.text.includes(flag), `plan carries ${flag}`);
+});
+
+test('configure runs apply-plan check, plan with its flags and report, and none of them prompts', () =>
+{
+    const calls = (mode: string) => nonResolve.filter((command) => command.file === `${BODY.commands}/configure.md` && command.text.startsWith(`node "$TMP/repo/scripts/apply-plan.js" ${mode} `));
+    for (const mode of ['check', 'plan', 'report'])
+    {
+        assert.equal(calls(mode).length, 1, `configure.md holds one apply-plan ${mode} call`);
+        for (const command of calls(mode))
+        {
+            assert.ok(command.walks.includes('configure'), `${mode} is a configure call`);
+            assert.ok(command.runs.every(isApproved), `${mode}: ${command.text}`);
+            assert.ok(command.assignedRuns.every(isApproved), `${mode} with the tokens set first`);
+        }
+    }
+    const [plan] = calls('plan');
+    for (const flag of ['--repo', '--installed', '--selection', '--picked', '--scope', '--root', '--delta-out', '--keep-pins', '--scope-of', '--docs-versioning', '--instructions-file', '--instructions-at', '--memory', '--memory-copy', '--seats-route', '--kept-for-child', '--other-changes'])
+        assert.ok(plan?.text.includes(flag), `plan carries ${flag}`);
+});
+
 test('a parent read is approved for a parent one and two folders up, and the plugin-root reads are collected', () =>
 {
     const parentReads = nonResolve.filter((command) => command.text.includes(PARENT_CD));

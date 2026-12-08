@@ -16,6 +16,27 @@ const roots: string[] = [];
 test.after(() => { for (const r of roots) fs.rmSync(r, { recursive: true, force: true }); });
 const tmp = (p: string): string => { const d = fs.mkdtempSync(path.join(os.tmpdir(), p)); roots.push(d); return d; };
 
+// A `claude` under a throwaway HOME finds no keychain, and its credential save opens macOS's 'Keychain Not Found' dialog on
+// the user's screen: a `security` that answers 'not found' goes first on the PATH of each run (SM-8).
+const KEYCHAIN_STUB = '#!/bin/sh\ncase "$1" in find-*) exit 44;; esac\nexit 1\n';
+function validateEnv(cfg: string): NodeJS.ProcessEnv
+{
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: cfg, HOME: cfg };
+    if (process.platform === 'win32') return env;
+    const bin = path.join(tmp('stub-'), 'bin');
+    fs.mkdirSync(bin);
+    fs.writeFileSync(path.join(bin, 'security'), KEYCHAIN_STUB, { mode: 0o755 });
+    env.PATH = `${bin}${path.delimiter}${process.env.PATH ?? ''}`;
+    return env;
+}
+
+test('the validate runs put a security stub first on PATH, so a throwaway HOME opens no keychain dialog (SM-8)', { skip: process.platform === 'win32' && 'no security on Windows' }, () =>
+{
+    const env = validateEnv(tmp('cfg-'));
+    assert.equal(spawnSync('security', ['find-generic-password', '-s', 'x'], { env }).status, 44, 'a find answers not-found');
+    assert.equal(spawnSync('security', ['delete-keychain', 'x'], { env }).status, 1, 'anything else fails');
+});
+
 test('the bundle carries every shipped skill and agent, and every preload resolves inside it', () =>
 {
     const out = path.join(tmp('bundle-'), 'b');
@@ -128,8 +149,7 @@ test('the bundle passes claude plugin validate --strict when the CLI is here', {
 {
     const out = path.join(tmp('bundle-'), 'b');
     execFileSync(process.execPath, [SCRIPT, out]);
-    const cfg = tmp('cfg-');
-    execFileSync('claude', ['plugin', 'validate', '--strict', out], { env: { ...process.env, CLAUDE_CONFIG_DIR: cfg, HOME: cfg }, stdio: 'pipe' });
+    execFileSync('claude', ['plugin', 'validate', '--strict', out], { env: validateEnv(tmp('cfg-')), stdio: 'pipe' });
 });
 
 // D7 (2026-11-03, the user's design): `claude plugin eval alfred-code@envoydev` resolved setup-plugin/, where the
@@ -187,6 +207,5 @@ test('--core passes claude plugin validate --strict when the CLI is here', { ski
 {
     const out = path.join(tmp('bundle-'), 'core');
     execFileSync(process.execPath, [SCRIPT, '--core', out]);
-    const cfg = tmp('cfg-');
-    execFileSync('claude', ['plugin', 'validate', '--strict', out], { env: { ...process.env, CLAUDE_CONFIG_DIR: cfg, HOME: cfg }, stdio: 'pipe' });
+    execFileSync('claude', ['plugin', 'validate', '--strict', out], { env: validateEnv(tmp('cfg-')), stdio: 'pipe' });
 });

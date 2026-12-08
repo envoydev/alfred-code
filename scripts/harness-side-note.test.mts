@@ -44,7 +44,7 @@ function repo(): string {
 }
 const row = (text: string, at: string) => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content: text } });
 // A block as the suites written before guards asked read it (legacyBlock): the hook's stderr is text.
-const blockResult = (run: SpawnSyncReturns<string>) => legacyBlock(run) as { status: number | null; stderr: string };
+const blockResult = (run: SpawnSyncReturns<string>) => legacyBlock(run);
 function commitWith(rows: string[]) {
   const dir = repo();
   const tp = path.join(TMP, `t-${++n}.jsonl`);

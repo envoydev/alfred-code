@@ -139,7 +139,7 @@ The one installer route, the plugin commands, the delivery surfaces and the snap
     behind `if: Bash(node *)` and judges the walk's NEXT step - a `stack-select.js`, `plugin-settings.js` or installer
     call - inside a typed init / configure run: denied while the latest `--table` has no answered ask after it (a re-run
     of that same table passes), and in init, which walks all five layers in order, while an earlier layer's table never
-    ran before a later table, `--emit` or `install`; configure skips areas by design, so only the first check. Each has
+    ran before a later table, `--emit` or `install`; configure skips areas by design, so only the first check, and a configure typed with a change after its name ('add angular-material skill only', `typedChange`) is not held by it at all: the typed words are the layer's answer (2026-12-08) - until it falls back to step 2's area ask, and across a compaction too, read from the typed row before the summary (`changeBefore`). Each has
     its own valve of three; any other node call leaves before the prelude loads. Step 6.5 (2026-10-21): both walk checks
     read the span back to the newest typed init / configure command (a 2MB tail; past it nothing is judged) - a typed
     reply is the user's answer where it stands, a harness prompt (`hook-prelude.mts harnessPrompt`, a `! ` shell row) is

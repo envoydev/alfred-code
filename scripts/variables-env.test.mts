@@ -1,0 +1,359 @@
+// `variables.js env`: one test per state of the spec's states table, on project folders laid out here, with the child
+// processes (the docs probe, the presence read) stubbed through the Runner. No real `claude` or hook runs.
+import assert from 'node:assert';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import { envRows, formatEnv, invalidReason, spawnRunner, type EnvRow, type Runner } from './variables-env.mts';
+import { realLong, samePath } from './test-paths.mts';
+import { putWorkspace } from './workspace-fixture.mts';
+
+const CATALOG = {
+    secret_key_pattern: '(TOKEN|SECRET|KEY|PASSWORD|PASSWD|DSN|CREDENTIAL|AUTH)$',
+    env: [
+        { key: 'ALFRED_CODE_DOCS_VERSIONING', default: 'git', what: 'how the docs are versioned. More text.', validate: { type: 'enum', values: ['git', 'local'] } },
+        { key: 'ALFRED_CODE_INSTRUMENT', default: '0', what: 'the instrumentation switch', validate: { type: 'enum', values: ['0', '1'] } },
+        { key: 'ALFRED_CODE_SCORING', default: '1', renamed_from: 'ALFRED_CODE_SCORER', what: 'grades outputs', validate: { type: 'enum', values: ['0', '1'] } },
+        { key: 'ALFRED_CODE_SCORING_LEVEL', default: '80', renamed_from: 'ALFRED_CODE_SCORER_LEVEL', what: 'the pass score', validate: { type: 'percent', min: 60, max: 100 } },
+        { key: 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M', default: '400000', group_off: '0', what: 'the 1M trigger', validate: { type: 'tokens', min: 0, off: '0' } },
+        { key: 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K', default: '280000', asked_with: 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M', what: 'the 300K trigger', validate: { type: 'tokens', min: 0, off: '0' } },
+        { key: 'ALFRED_CODE_HISTORY', default: '3', what: 'earlier sessions shown', validate: { type: 'int', min: 0, max: 10, off: '0' } },
+        { key: 'ALFRED_CODE_HOOKS_OFF', default: '', what: 'hooks switched off', validate: { type: 'csv' } },
+        { key: 'ALFRED_CODE_WORKSPACE', default: '1', seed: false, what: 'workspace layering', validate: { type: 'enum', values: ['0', '1'] } },
+        { key: 'ALFRED_CODE_AUTO_RUN', default: '', seed: false, what: 'the auto-run mode', validate: { type: 'enum', values: ['0', '1'] } },
+        { key: 'ALFRED_CODE_FETCH_TOKEN', default: '', what: 'a credential', validate: { type: 'csv' } },
+    ],
+};
+const MIGRATIONS = {
+    migrations: [
+        { id: 'sentry', why: 'the sentry server is gone', remove_settings_env: { key: 'ALFRED_CODE_SENTRY_AUTH' } },
+        { id: 'monitor', why: 'the monitor hook is gone', remove_settings_env: { key: 'ALFRED_CODE_MONITOR' } },
+        { id: 'push-gate', why: 'folded into the off-list', fold_settings_env: { key: 'ALFRED_CODE_PUSH_GATE', when_value: '0', into: 'ALFRED_CODE_HOOKS_OFF', entry: 'guard-ungated-commit:push' } },
+    ],
+};
+
+interface Project { root: string; dir: string; env: NodeJS.ProcessEnv; catalog: string; migrations: string }
+const made: string[] = [];
+test.after(() => { for (const dir of made) fs.rmSync(dir, { recursive: true, force: true }); });
+
+// A project folder with the given `.variables` lines and settings.local.json env; HOME-free, the account folder empty.
+function project(variables: string[] | null, local: Record<string, unknown> | string | null = null, shared: Record<string, unknown> | null = null): Project
+{
+    const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'variables-env-')));
+    made.push(dir);
+    const root = path.join(dir, 'repo');
+    fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
+    if (variables) { fs.mkdirSync(path.join(root, '.alfred')); fs.writeFileSync(path.join(root, '.alfred', '.variables'), `${variables.join('\n')}\n`); }
+    if (typeof local === 'string') fs.writeFileSync(path.join(root, '.claude', 'settings.local.json'), local);
+    else if (local) fs.writeFileSync(path.join(root, '.claude', 'settings.local.json'), JSON.stringify({ env: local }));
+    if (shared) fs.writeFileSync(path.join(root, '.claude', 'settings.json'), JSON.stringify({ env: shared }));
+    const catalog = path.join(dir, 'environment.json');
+    const migrations = path.join(dir, 'migrations.json');
+    fs.writeFileSync(catalog, JSON.stringify(CATALOG));
+    fs.writeFileSync(migrations, JSON.stringify(MIGRATIONS));
+    return { root, dir, env: { CLAUDE_CONFIG_DIR: path.join(dir, 'acct') }, catalog, migrations };
+}
+
+const noRun: Runner = () => ({ status: 1, stdout: '', stderr: 'no child expected' });
+const read = (p: Project, run: Runner = noRun): { rows: EnvRow[]; notes: string[] } => envRows({ root: p.root, catalog: p.catalog, migrations: p.migrations, env: p.env, run });
+const rowOf = (got: { rows: EnvRow[] }, key: string): EnvRow => got.rows.find((r) => r.key === key) as EnvRow;
+const FULL = ['ALFRED_CODE_DOCS_VERSIONING=git', 'ALFRED_CODE_INSTRUMENT=0', 'ALFRED_CODE_SCORING=1', 'ALFRED_CODE_SCORING_LEVEL=80', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M=400000',
+    'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K=280000', 'ALFRED_CODE_HISTORY=3'];
+
+test('env: rows follow the catalog order, one per row, then the keys it does not list', () =>
+{
+    const p = project(FULL, { ALFRED_CODE_HOOKS_OFF: 'a', ALFRED_CODE_ZED: '1', ALFRED_CODE_ALPHA: '2' });
+    assert.deepStrictEqual(read(p).rows.map((r) => r.key), [...CATALOG.env.map((r) => r.key), 'ALFRED_CODE_ALPHA', 'ALFRED_CODE_ZED']);
+});
+
+test('env: a value that passes the catalog check is ok, with its source and the first clause of what', () =>
+{
+    const row = rowOf(read(project(FULL)), 'ALFRED_CODE_INSTRUMENT');
+    assert.deepStrictEqual([row.state, row.detail, row.value, row.source, row.ridesWith, row.what], ['ok', '', '0', 'own', '-', 'the instrumentation switch']);
+    assert.strictEqual(rowOf(read(project(FULL)), 'ALFRED_CODE_DOCS_VERSIONING').what, 'how the docs are versioned');
+});
+
+test('env: a row no file holds is introduced, and its value is the catalog default', () =>
+{
+    const row = rowOf(read(project(FULL.filter((l) => !l.includes('HISTORY')))), 'ALFRED_CODE_HISTORY');
+    assert.deepStrictEqual([row.state, row.value, row.source], ['introduced', '3', 'default']);
+});
+
+test('env: a missing docs versioning reads probed <value> with the mode line\'s reason', () =>
+{
+    const calls: string[][] = [];
+    const run: Runner = (argv) => { calls.push(argv); return { status: 0, stdout: 'mode: overlay (docs are kept out of git - branch versions live in .branches/)\nbranch: main\n', stderr: '' }; };
+    const p = project(FULL.filter((l) => !l.includes('DOCS_VERSIONING')));
+    const row = rowOf(read(p, run), 'ALFRED_CODE_DOCS_VERSIONING');
+    assert.deepStrictEqual([row.state, row.detail, row.value], ['probed', 'local - docs are kept out of git - branch versions live in .branches/', 'git']);
+    assert.strictEqual(calls.length, 1, 'one probe');
+    assert.ok(samePath(calls[0]?.[0] as string, path.join(p.root, '.claude', 'hooks', 'docs.js')) && calls[0]?.[1] === 'status');
+    const git = rowOf(read(p, () => ({ status: 0, stdout: 'mode: git (docs are not kept out of git - x)\n', stderr: '' })), 'ALFRED_CODE_DOCS_VERSIONING');
+    assert.strictEqual(git.detail, 'git - docs are not kept out of git - x');
+});
+
+test('env: a probe that fails or says nothing readable is invalid probe failed, never introduced', () =>
+{
+    const p = project(FULL.filter((l) => !l.includes('DOCS_VERSIONING')));
+    const exit = rowOf(read(p, noRun), 'ALFRED_CODE_DOCS_VERSIONING');
+    assert.deepStrictEqual([exit.state, exit.detail], ['invalid', 'probe failed - no child expected']);
+    const silent = rowOf(read(p, () => ({ status: 3, stdout: '', stderr: '' })), 'ALFRED_CODE_DOCS_VERSIONING');
+    assert.deepStrictEqual([silent.state, silent.detail], ['invalid', 'probe failed - exit 3']);
+    const unreadable = rowOf(read(p, () => ({ status: 0, stdout: 'orientation: none\n', stderr: '' })), 'ALFRED_CODE_DOCS_VERSIONING');
+    assert.deepStrictEqual([unreadable.state, unreadable.detail], ['invalid', 'probe failed - no readable mode line']);
+});
+
+test('env: a probe past its bound reads invalid probe timed out', () =>
+{
+    const bounds: number[] = [];
+    const run: Runner = (_argv, opts) => { bounds.push(opts.timeoutMs); return { status: null, stdout: '', stderr: '' }; };
+    const row = rowOf(read(project(FULL.filter((l) => !l.includes('DOCS_VERSIONING')), null), run), 'ALFRED_CODE_DOCS_VERSIONING');
+    assert.deepStrictEqual([row.state, row.detail], ['invalid', 'probe timed out']);
+    assert.deepStrictEqual(bounds, [20000], 'the 20 s bound');
+});
+
+test('env: a value a workspace member answers reads workspace <rel>', () =>
+{
+    const p = project(FULL.filter((l) => !l.includes('HISTORY')));
+    const child = path.join(p.dir, 'repo', 'child');
+    fs.mkdirSync(path.join(child, '.claude'), { recursive: true });
+    // A member is a project that holds an install record and its own git folder.
+    for (const repo of [path.join(p.dir, 'repo'), child])
+    {
+        execFileSync('git', ['init', '-q', repo]);
+        fs.writeFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'version: 1\n');
+    }
+    putWorkspace(path.join(p.dir, 'repo'), { role: 'root', children: ['child'] });
+    putWorkspace(child, { parent: '..', role: null });
+    fs.writeFileSync(path.join(p.dir, 'repo', '.alfred', '.variables'), `${FULL.join('\n')}\n`);
+    const got = read({ ...p, root: child });
+    const row = rowOf(got, 'ALFRED_CODE_HISTORY');
+    assert.ok(row.source.startsWith('from '), `source ${row.source}`);
+    assert.deepStrictEqual([row.state, row.detail], ['workspace', row.source.slice('from '.length)]);
+});
+
+test('env: a seed:false row nothing holds is no-seed', () =>
+{
+    const row = rowOf(read(project(FULL)), 'ALFRED_CODE_WORKSPACE');
+    assert.deepStrictEqual([row.state, row.value, row.source], ['no-seed', '1', 'default']);
+});
+
+test('env: a value outside the row\'s shape is invalid with the expected shape', () =>
+{
+    const row = rowOf(read(project(FULL.map((l) => l.replace('INSTRUMENT=0', 'INSTRUMENT=2')))), 'ALFRED_CODE_INSTRUMENT');
+    assert.deepStrictEqual([row.state, row.detail, row.value], ['invalid', 'expected 0 or 1', '2']);
+    const history = rowOf(read(project(FULL.map((l) => l.replace('HISTORY=3', 'HISTORY=11')))), 'ALFRED_CODE_HISTORY');
+    assert.strictEqual(history.detail, 'expected a whole number from 0 to 10');
+});
+
+test('env: a renamed_from spelling on disk is renamed-from <old>', () =>
+{
+    const level = rowOf(read(project(FULL.filter((l) => !l.includes('SCORING_LEVEL=')), { ALFRED_CODE_SCORER_LEVEL: '70' })), 'ALFRED_CODE_SCORING_LEVEL');
+    assert.deepStrictEqual([level.state, level.detail, level.value], ['renamed-from', 'ALFRED_CODE_SCORER_LEVEL; mode /alfred-code:mode:scoring', '70']);
+    const old = rowOf(read(project(FULL, { ALFRED_CODE_SCORER: '1' })), 'ALFRED_CODE_SCORING');
+    assert.deepStrictEqual([old.state, old.detail], ['renamed-from', 'ALFRED_CODE_SCORER; mode /alfred-code:mode:scoring']);
+});
+
+test('env: a renamed_from spelling of a row that is no mode key reads renamed-from <old> alone', () =>
+{
+    const catalog = { ...CATALOG, env: [{ key: 'ALFRED_CODE_FRESH_1M', default: '5', renamed_from: 'ALFRED_CODE_FRESH_OLD', what: 'x', validate: { type: 'tokens', min: 0 } }] };
+    const p = project(null, { ALFRED_CODE_FRESH_OLD: '9' });
+    fs.writeFileSync(p.catalog, JSON.stringify(catalog));
+    const row = rowOf(read(p), 'ALFRED_CODE_FRESH_1M');
+    assert.deepStrictEqual([row.state, row.detail], ['renamed-from', 'ALFRED_CODE_FRESH_OLD']);
+    assert.strictEqual(read(p).rows.length, 1, 'the old name is no row of its own');
+});
+
+test('env: a key a migration removes reads retired with its why', () =>
+{
+    const row = rowOf(read(project(FULL, { ALFRED_CODE_MONITOR: 'log' })), 'ALFRED_CODE_MONITOR');
+    assert.deepStrictEqual([row.state, row.detail, row.value, row.source, row.what], ['retired', 'the monitor hook is gone', 'log', 'settings.local.json', '-']);
+});
+
+test('env: a folded key at its when_value carries fold <into>=<entry>, at another value not', () =>
+{
+    const at = rowOf(read(project(FULL, { ALFRED_CODE_PUSH_GATE: '0' })), 'ALFRED_CODE_PUSH_GATE');
+    assert.strictEqual(at.detail, 'folded into the off-list; fold ALFRED_CODE_HOOKS_OFF=guard-ungated-commit:push');
+    const other = rowOf(read(project(FULL, { ALFRED_CODE_PUSH_GATE: '1' })), 'ALFRED_CODE_PUSH_GATE');
+    assert.strictEqual(other.detail, 'folded into the off-list');
+});
+
+test('env: a docs or data path key still set is leftover /alfred-code:update', () =>
+{
+    for (const key of ['ALFRED_CODE_DOCS_PATH', 'ALFRED_CODE_DATA_PATH'])
+    {
+        const row = rowOf(read(project(FULL, { [key]: '.alfred/docs' })), key);
+        assert.deepStrictEqual([row.state, row.detail, row.value], ['leftover', '/alfred-code:update', '.alfred/docs']);
+    }
+});
+
+test('env: the mode keys read mode <command>, never invalid, never introduced', () =>
+{
+    const got = read(project(FULL.map((l) => l.replace('SCORING_LEVEL=80', 'SCORING_LEVEL=150')), { ALFRED_CODE_AUTO_RUN: '1' }));
+    const level = rowOf(got, 'ALFRED_CODE_SCORING_LEVEL');
+    assert.deepStrictEqual([level.state, level.detail, level.value], ['mode', '/alfred-code:mode:scoring', '150']);
+    const auto = rowOf(got, 'ALFRED_CODE_AUTO_RUN');
+    assert.deepStrictEqual([auto.state, auto.detail, auto.value, auto.source], ['mode', '/alfred-code:mode:auto-run', '1', 'settings.local.json']);
+    const off = rowOf(read(project(FULL)), 'ALFRED_CODE_AUTO_RUN');
+    assert.deepStrictEqual([off.state, off.value, off.source], ['mode', '', 'default']);
+});
+
+test('env: a group at its off value is group-off on the row and on its rider, the rider naming the row', () =>
+{
+    const got = read(project(FULL.map((l) => l.replace(/WINDOW_FOR_(1M|300K)=\d+/, 'WINDOW_FOR_$1=0'))));
+    const first = rowOf(got, 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M');
+    const rider = rowOf(got, 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K');
+    assert.deepStrictEqual([first.state, first.ridesWith], ['group-off', '-']);
+    assert.deepStrictEqual([rider.state, rider.ridesWith], ['group-off', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M']);
+    assert.strictEqual(rowOf(read(project(FULL)), 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K').state, 'ok');
+});
+
+test('env: a rider at its off value with the owner on is ok, not group-off', () =>
+{
+    const got = read(project(FULL.map((l) => l.replace('WINDOW_FOR_300K=280000', 'WINDOW_FOR_300K=0'))));
+    assert.deepStrictEqual([rowOf(got, 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M').state, rowOf(got, 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K').state], ['ok', 'ok']);
+});
+
+test('env: an owner at its off value with a rider still on is ok, not group-off', () =>
+{
+    const got = read(project(FULL.map((l) => l.replace('WINDOW_FOR_1M=400000', 'WINDOW_FOR_1M=0'))));
+    assert.deepStrictEqual([rowOf(got, 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M').state, rowOf(got, 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K').state], ['ok', 'ok']);
+});
+
+test('env: the what column is the first sentence whole, past 140 characters and past an e.g.', () =>
+{
+    const long = `the per-message context at which a session is offered a fresh one, for example ${'x'.repeat(150)}, e.g. a number`;
+    const p = project(FULL);
+    fs.writeFileSync(p.catalog, JSON.stringify({ ...CATALOG, env: [{ key: 'ALFRED_CODE_HISTORY', default: '3', what: `${long}. A second sentence.`, validate: { type: 'int', min: 0 } }] }));
+    assert.strictEqual(rowOf(read(p), 'ALFRED_CODE_HISTORY').what, long);
+});
+
+test('env: a key the catalog does not list and no migration names reads other, value as written', () =>
+{
+    const row = rowOf(read(project(FULL, { ALFRED_CODE_SOMETHING_ELSE: 'x y' })), 'ALFRED_CODE_SOMETHING_ELSE');
+    assert.deepStrictEqual([row.state, row.value, row.source], ['other', 'x y', 'settings.local.json']);
+});
+
+test('env: a secret row prints presence, never the value', () =>
+{
+    const SECRET = 'sk-live-do-not-print-0123456789';
+    const calls: string[][] = [];
+    const run: Runner = (argv) => { calls.push(argv); return { status: 0, stdout: `${argv[3]}=set (${SECRET.length} chars)\n`, stderr: '' }; };
+    const p = project(FULL, { ALFRED_CODE_FETCH_TOKEN: SECRET, ALFRED_CODE_OTHER_SECRET: SECRET });
+    const got = read(p, run);
+    const out = formatEnv(got);
+    assert.ok(!out.includes(SECRET), 'the value is nowhere in the output');
+    const row = rowOf(got, 'ALFRED_CODE_FETCH_TOKEN');
+    assert.deepStrictEqual([row.state, row.value, row.source], ['secret', `set (${SECRET.length} chars)`, 'settings.local.json']);
+    assert.strictEqual(rowOf(got, 'ALFRED_CODE_OTHER_SECRET').state, 'secret', 'a credential-shaped key outside the catalog too');
+    assert.ok(calls.every((argv) => argv[1] === '--presence'), 'each read goes through --presence');
+    const absent = rowOf(read(project(FULL), noRun), 'ALFRED_CODE_FETCH_TOKEN');
+    assert.deepStrictEqual([absent.state, absent.value], ['secret', 'absent']);
+});
+
+// A value must never reach the output, in any state a credential-shaped key can hold.
+const LEAK = 'sntrys_TOPSECRETvalue1234567890';
+const presenceStub: Runner = (argv) => ({ status: 0, stdout: `${argv[3]}=set (${LEAK.length} chars)\n`, stderr: '' });
+
+test('env: a retired key that is credential-shaped prints presence, never the value', () =>
+{
+    const got = read(project(FULL, { ALFRED_CODE_SENTRY_AUTH: LEAK }), presenceStub);
+    assert.ok(!formatEnv(got).includes(LEAK), 'the value is nowhere in the output');
+    const row = rowOf(got, 'ALFRED_CODE_SENTRY_AUTH');
+    assert.deepStrictEqual([row.state, row.detail, row.value], ['retired', 'the sentry server is gone', `set (${LEAK.length} chars)`]);
+    assert.ok(!formatEnv(read(project(FULL, { ALFRED_CODE_SENTRY_AUTH: LEAK }))).includes(LEAK), 'nor when the presence read fails');
+});
+
+test('env: a folded credential-shaped key keeps its fold line and prints presence', () =>
+{
+    const p = project(FULL, { ALFRED_CODE_PUSH_TOKEN: '0' });
+    fs.writeFileSync(p.migrations, JSON.stringify({ migrations: [{ why: 'folded', fold_settings_env: { key: 'ALFRED_CODE_PUSH_TOKEN', when_value: '0', into: 'ALFRED_CODE_HOOKS_OFF', entry: 'x' } }] }));
+    const got = read(p, (argv) => ({ status: 0, stdout: `${argv[3]}=set (1 chars)\n`, stderr: '' }));
+    const row = rowOf(got, 'ALFRED_CODE_PUSH_TOKEN');
+    assert.deepStrictEqual([row.state, row.detail, row.value], ['retired', 'folded; fold ALFRED_CODE_HOOKS_OFF=x', 'set (1 chars)']);
+});
+
+test('env: a renamed-from row whose old spelling is credential-shaped prints presence, never the value', () =>
+{
+    const p = project(null, { ALFRED_CODE_OLD_PASSWORD: LEAK });
+    fs.writeFileSync(p.catalog, JSON.stringify({ ...CATALOG, env: [{ key: 'ALFRED_CODE_NEW_SWITCH', default: '1', renamed_from: 'ALFRED_CODE_OLD_PASSWORD', what: 'x', validate: { type: 'csv' } }] }));
+    const got = read(p, presenceStub);
+    assert.ok(!formatEnv(got).includes(LEAK));
+    const row = rowOf(got, 'ALFRED_CODE_NEW_SWITCH');
+    assert.deepStrictEqual([row.state, row.detail, row.value], ['renamed-from', 'ALFRED_CODE_OLD_PASSWORD', `set (${LEAK.length} chars)`]);
+    assert.strictEqual(read(p).rows.length, 1, 'the old name is no row of its own');
+});
+
+test('env: an other key that is credential-shaped prints presence, never the value', () =>
+{
+    const got = read(project(FULL, { ALFRED_CODE_VENDOR_SECRET: LEAK }), presenceStub);
+    assert.ok(!formatEnv(got).includes(LEAK));
+    assert.strictEqual(rowOf(got, 'ALFRED_CODE_VENDOR_SECRET').state, 'secret');
+});
+
+test('env: a secret presence read that fails or times out names no value', () =>
+{
+    const p = project(FULL, { ALFRED_CODE_FETCH_TOKEN: 'abcdef123456' });
+    assert.match(rowOf(read(p, noRun), 'ALFRED_CODE_FETCH_TOKEN').value, /^unknown/);
+    assert.match(rowOf(read(p, () => ({ status: null, stdout: '', stderr: '' })), 'ALFRED_CODE_FETCH_TOKEN').value, /timed out/);
+});
+
+test('env: a garbage settings file crashes nothing and reads as show reads it', () =>
+{
+    const p = project(FULL, '{ not json');
+    const got = read(p);
+    assert.strictEqual(got.rows.length, CATALOG.env.length, 'every row prints');
+    assert.deepStrictEqual([rowOf(got, 'ALFRED_CODE_INSTRUMENT').state, rowOf(got, 'ALFRED_CODE_INSTRUMENT').source], ['ok', 'own']);
+    assert.deepStrictEqual(got.notes, [], 'no note is added for the bad file');
+    assert.strictEqual(rowOf(got, 'ALFRED_CODE_HOOKS_OFF').source, 'default', 'a key only the bad file could hold reads as default');
+});
+
+test('env: the notes show prints follow the rows', () =>
+{
+    const p = project(FULL, { ALFRED_CODE_SCORING: '0' });
+    const out = formatEnv(read(p));
+    assert.ok(out.endsWith('variables: ALFRED_CODE_SCORING set in .claude/settings.local.json (it overrides .variables here)'), out);
+});
+
+test('env: formatEnv writes one tab-separated line per row, `-` for an empty ride-with and what', () =>
+{
+    const line = formatEnv({ rows: [{ key: 'K', state: 'invalid', detail: 'expected 0 or 1', value: '2', source: 'own', ridesWith: '', what: '' }], notes: ['n'] });
+    assert.strictEqual(line, 'K\tinvalid expected 0 or 1\t2\town\t-\t-\nn');
+});
+
+test('env: invalidReason knows each shape and the off value', () =>
+{
+    assert.strictEqual(invalidReason({ type: 'percent', min: 60, max: 100 }, '59'), 'expected a percent from 60 to 100');
+    assert.strictEqual(invalidReason({ type: 'percent', min: 60, max: 100 }, '100'), null);
+    assert.strictEqual(invalidReason({ type: 'tokens', min: 10, off: '0' }, '0'), null);
+    assert.strictEqual(invalidReason({ type: 'tokens', min: 10, off: '0' }, '5'), 'expected a whole number of tokens, 10 or more');
+    assert.strictEqual(invalidReason({ type: 'hours', off: '0', follow: 'cache' }, 'cache'), null);
+    assert.strictEqual(invalidReason({ type: 'hours', off: '0', follow: 'cache' }, 'soon'), "expected a number of hours, 0 or more, or 'cache'");
+    assert.strictEqual(invalidReason({ type: 'csv', values: ['a', 'b', 'c'] }, 'a, b'), null);
+    assert.strictEqual(invalidReason({ type: 'csv', values: ['a', 'b', 'c'] }, 'a,z'), 'expected a csv of a, b or c');
+    assert.strictEqual(invalidReason({ type: 'csv' }, 'anything'), null);
+    assert.strictEqual(invalidReason(undefined, 'x'), null);
+});
+
+test('env: spawnRunner returns the child\'s output, and a child past its bound returns status null', () =>
+{
+    const script = path.join(made[0] ?? os.tmpdir(), 'runner-probe.js');
+    fs.writeFileSync(script, "if (process.argv[2] === 'sleep') setTimeout(() => {}, 30000); else { console.log('out'); console.error('err'); process.exit(3); }\n");
+    assert.deepStrictEqual(spawnRunner([script, 'now'], { timeoutMs: 5000 }), { status: 3, stdout: 'out\n', stderr: 'err\n' });
+    assert.strictEqual(spawnRunner([script, 'sleep'], { timeoutMs: 300 }).status, null);
+});
+
+test('env: the CLI prints the rows for a project and exits 0', () =>
+{
+    const p = project(FULL);
+    const out = path.join(p.dir, 'out.txt');
+    const got = spawnRunner([path.join(import.meta.dirname, 'variables.js'), 'env', '--root', p.root, '--catalog', p.catalog, '--migrations', p.migrations], { timeoutMs: 30000 });
+    assert.strictEqual(got.status, 0, got.stderr);
+    fs.writeFileSync(out, got.stdout);
+    assert.match(got.stdout, /^ALFRED_CODE_DOCS_VERSIONING\tok\tgit\town\t-\thow the docs are versioned$/m);
+    const bad = spawnRunner([path.join(import.meta.dirname, 'variables.js'), 'env', '--root', p.root], { timeoutMs: 30000 });
+    assert.strictEqual(bad.status, 2, 'a call without --catalog is a usage error');
+    assert.match(bad.stderr, /variables.js env --root/);
+});

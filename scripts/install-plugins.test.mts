@@ -10,7 +10,6 @@ import path from 'node:path';
 import test from 'node:test';
 import { isolateHookSuite, verdictOf } from './hook-test-env.mts';
 import type { IsOn, RouteFlags } from './install/plugins-command.mts';
-import { outAt, stepAt } from './seed-sandbox.mts';
 
 // 2.1.5 M5: two seed cases spawn the copied engines and the rm guard - no inherited stack env, entrypoint or project
 // dir reaches them, and the suite fails on a write under os.tmpdir()'s docs root.
@@ -21,7 +20,7 @@ const { loadManifest } = await import('./install/manifest.mts');
 const { LOCKED_HOOKS } = await import('./install/selection.mts');
 const { HOOK_MODULES, main } = await import('./install/alfred-code-command.mts');
 const { valueHash } = await import('./install/stamp-command.mts');
-const { seedRun, POSIX_ONLY } = await import('./seed-sandbox.mts');
+const { seedRun, POSIX_ONLY, outAt, stepAt } = await import('./seed-sandbox.mts');
 
 const ROOT = path.join(import.meta.dirname, '..');
 

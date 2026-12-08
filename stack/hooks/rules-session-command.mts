@@ -18,8 +18,8 @@ import { keyLine, mdFiles, pathGlob, pathsOf, render, RULE_FILES } from './rules
 const ENTRY_FILE = fileURLToPath(new URL('./rules-session.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
-// How a rule is read, shared with rules-summary.mts; re-exported for the installer, lint and the tests that read it here.
-export { keyLine, mdFiles, pathGlob, pathsOf, render, RULE_FILES };
+// How a rule is read, shared with rules-summary.mts; re-exported for lint and the tests that read it here.
+export { keyLine, pathGlob, pathsOf, render };
 
 // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them. Required inside main only: loading it
 // changes the process, and scripts require this file.

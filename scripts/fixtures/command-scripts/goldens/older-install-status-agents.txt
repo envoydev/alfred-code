@@ -1,0 +1,7 @@
+[area 2 - agents]  # status.md:117-119
+
+| agent | origin | model | effort |  # status.md:145
+|---|---|---|---|  # status.md:145
+| aspnet-implementer | library | opus | xhigh |  # status.md:133-138,149-154
+
+total: 1  # status.md:126

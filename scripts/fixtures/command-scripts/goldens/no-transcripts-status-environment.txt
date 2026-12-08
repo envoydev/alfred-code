@@ -1,0 +1,16 @@
+[area 6 - environment]  # status.md:117-119
+
+| item | value |  # status.md:290
+|---|---|  # status.md:290
+| ALFRED_CODE_DOCS_VERSIONING | git (own) - how the captured docs are versioned |  # status.md:281-298
+| ALFRED_CODE_INSTRUMENT | 0 (own) - the tool-usage instrumentation switch |  # status.md:281-298
+| ALFRED_CODE_SCORING | 1 (own) - grades each automatic output |  # status.md:281-298
+| ALFRED_CODE_SCORING_LEVEL | 80 (own) - the score an output must reach |  # status.md:281-298
+| ALFRED_CODE_CONTEXT_WINDOW_FOR_1M | 400000 (own) - the per-message context that triggers the fresh-session offer on a 1M window |  # status.md:281-298
+| ALFRED_CODE_CONTEXT_WINDOW_FOR_300K | 280000 (own) - the same trigger for a 300K window |  # status.md:281-298
+| ALFRED_CODE_HISTORY | 3 (default) - how many earlier sessions the start block shows |  # status.md:281-298
+| ALFRED_CODE_HOOKS_OFF | instrument-tool-usage (settings.local.json) - a csv of hook names this project switches off |  # status.md:281-298
+| ALFRED_CODE_WORKSPACE | 1 (default) - workspace layering switch |  # status.md:281-298
+| ALFRED_CODE_AUTO_RUN | 1 (settings.local.json) - the auto-run mode, typed by its command |  # status.md:281-298
+
+total: 10  # status.md:126

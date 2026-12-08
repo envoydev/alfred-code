@@ -1,0 +1,7 @@
+{
+  "_comment": "The migrations the command-script parity fixtures read in place of the release's own: one removed key and one folded key.",
+  "migrations": [
+    { "id": "monitor-session-retired", "since": "2.6.0", "detect": { "settings_env_key": "ALFRED_CODE_MONITOR" }, "remove": [], "remove_settings_env": { "key": "ALFRED_CODE_MONITOR" }, "why": "the monitor-session hook is gone, nothing reads the key", "then": "nothing" },
+    { "id": "push-gate-switch-folded", "since": "2.9.0", "detect": { "settings_env_key": "ALFRED_CODE_PUSH_GATE" }, "remove": [], "fold_settings_env": { "key": "ALFRED_CODE_PUSH_GATE", "when_value": "0", "into": "ALFRED_CODE_HOOKS_OFF", "entry": "guard-ungated-commit:push" }, "why": "the on/off keys folded into ALFRED_CODE_HOOKS_OFF", "then": "nothing" }
+  ]
+}

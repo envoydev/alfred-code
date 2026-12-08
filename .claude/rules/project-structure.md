@@ -1,5 +1,5 @@
 ---
-paths: ["stack/hooks/**/*.js", "scripts/**/*.js", "setup-plugin/hooks/**/*.js"]
+paths: ["stack/hooks/**/*.js", "stack/hooks/**/*.mts", "scripts/**/*.js", "scripts/**/*.mts", "setup-plugin/hooks/**/*.js", "setup-plugin/hooks/**/*.mts", "tests/**/*.mts"]
 ---
 
 Adding or changing code - where a file, a function, a constant or a type goes: the FIRST action after this rule

@@ -318,52 +318,44 @@ layer, slice `redundant.out` + `missing.out` to that layer and run the SAME shap
 ## 8. Environment - the stack's values against this release
 
 The one layer that is not an artifact: the values this stack owns - each catalog variable in the project's
-`.alfred/.variables`, and `ALFRED_CODE_HOOKS_OFF` in the scope's settings `env`. Read
-the rows from the snapshot's `$TMP/repo/meta/environment.json`; the variables from ONE `node
-"$TMP/repo/scripts/variables.js" show --root .` (`<KEY>=<value> (<source>)` per key - `own`, `from <rel>`,
-`settings.local.json` or `default` - then its `!! variables:` notes: a HOOKS_OFF line in `.variables` that is not
-read, a key the loader never reads, a key named like a credential with the `.secrets` to keep it in; paste every note
-under the table, never a value); the two settings keys, and any OLD NAME or RETIRED key an older install left there,
-from the stack's file (`.claude/settings.local.json` laid over `.claude/settings.json`, at every scope). Then show one
+`.alfred/.variables`, and `ALFRED_CODE_HOOKS_OFF` in the scope's settings `env`. Run ONE call and paste its output as it is:
+
+```bash
+node "$TMP/repo/scripts/variables.js" env --root . --catalog "$TMP/repo/meta/environment.json" --migrations "$TMP/repo/meta/migrations.json"
+```
+
+It prints one tab-separated line per catalog row, in catalog order: the `<KEY>`, its state, the value on disk (the catalog's default where no file holds it), the source (`own`, `from <rel>`, `settings.local.json`, `default`), the key it rides with (`-` for none) and the catalog's `what`. Then one line per key the catalog does not list - an OLD NAME or RETIRED key an older install left in the stack's file (`.claude/settings.local.json` laid over `.claude/settings.json`, at every scope) - then the `variables:` notes: a HOOKS_OFF line in `.variables` that is not read, a key the loader never reads, a key named like a credential with the `.secrets` to keep it in. Paste every note under the table, never a value. Then show one
 table of the actionable rows only - an install whose env already matches gets the single line
 `environment: nothing to reconcile` and you move on. **Never print, echo back, or ask for a credential VALUE.** A key matching the catalog's `secret_key_pattern`, or a row flagged `secret: true`, is reported as `set (N chars)` or `absent` and nothing else - not as a shown default, not in a table, not in a question. A value that must be set is set by the user in the file itself, or with a copy-ready command they run in their own terminal; it never travels through the chat. Measured: seven credential exposures in one corpus.
 
+The state tells what a row gets:
 
-
-- **MISSING** - a catalog row `show` reads as `default` (no file holds it). This is the release-introduced case: a
+- `ok`, `group-off`, `no-seed` and `workspace <rel>` are no row. A `no-seed` row is never MISSING and never offered: it is set only in the launch environment or by hand (`ALFRED_CODE_WORKSPACE`). A `workspace` row is answered by the workspace, so it is not MISSING.
+- `introduced` is **MISSING** - a catalog row no file holds. This is the release-introduced case: a
   variable added upstream after this install was made, which no artifact diff can surface because
   it was never a file. Reason column: `not set - introduced after this install`. The catalog carries no version per row, so never print one.
-  A key the workspace answers (its `show` source is `from <rel>`) is not MISSING: show no MISSING row for it. `ALFRED_CODE_DOCS_VERSIONING` is the ONE exception to 'offer the catalog default': its value is DETECTED, not
+  The row offers the catalog default unchanged.
+- `probed <value> - <reason>` is **MISSING** for `ALFRED_CODE_DOCS_VERSIONING`, the ONE row that does not offer the catalog default: its value is DETECTED, not
   constant, so writing the constant over a project whose docs are kept out of git is the exact silent switch
-  the rule exists to prevent. PREVIEW it read-only before the table - `node .claude/hooks/docs.js status`
-  (with the key absent its `mode:` line falls back to the same rule) - its bare `git (docs are not
-  kept out of git - ...)` or `overlay (docs are kept out of git - ...)` names the probed value (`git`/`local`) and
-  the reason in one line; show THAT value in the table, never the catalog's `git`. Reason column: `not set -
-  probed '<value>': <the mode line's own parenthetical>`. A leftover `ALFRED_CODE_DOCS_PATH` (retired in 2.8.0 - the
-  docs root is always `<data root>/docs`) is never written or removed from here: name `/alfred-code:update`, which moves
-  the stack's docs from the root it names and then removes it, in its reason column.
-  A leftover `ALFRED_CODE_DATA_PATH` (retired in 3.11.0 - the data root is always `.alfred`) is the same: never written
-  or removed from here; name `/alfred-code:update`, which moves the folder it names into `.alfred` and removes it.
-  Every other MISSING row still offers the catalog default unchanged. A row with `"seed": false` is never MISSING and
-  never offered: it is set only in the launch environment or by hand (`ALFRED_CODE_WORKSPACE`).
-- **OLD NAME** - a row's `renamed_from` still present in the file. Accepting MOVES the value to the
+  the rule exists to prevent. `env` ran the read-only probe `node .claude/hooks/docs.js status` for it; show THAT value (`git` or `local`) in the table, never the catalog's `git`. Reason column: `not set -
+  probed '<value>': <the reason>`. On any `invalid probe ...` state - `invalid probe failed - <why>` or `invalid probe timed out` - read that probe's `mode:` line yourself, and where it gives none, show the row with the reason and offer no value: such a row is never an INVALID fix and never takes the catalog default.
+- `leftover` is a key the catalog no longer lists, and it is never written or removed from here. `ALFRED_CODE_DOCS_PATH` (retired in 2.8.0 - the
+  docs root is always `<data root>/docs`): name `/alfred-code:update`, which moves the stack's docs from the root it names and then removes it, in its reason column.
+  `ALFRED_CODE_DATA_PATH` (retired in 3.11.0 - the data root is always `.alfred`): name `/alfred-code:update`, which moves the folder it names into `.alfred` and removes it.
+- `renamed-from <old>` is **OLD NAME** - a row's `renamed_from` still present in the file. Accepting MOVES the value to the
   new key and drops the old one; nothing is deleted and no default is written over it. The
   installers apply the same rename on their next run, so an unaccepted row is not lost, only later.
-- **RETIRED** - a key in the file that the catalog no longer lists and `migrations.json` names in a
-  `remove_settings_env` or `fold_settings_env` entry. Accepting drops it - a folded key at its `when_value` first adds the
-  entry's `entry` to its `into` csv (`ALFRED_CODE_PUSH_GATE=0` becomes `guard-ungated-commit:push` in
-  `ALFRED_CODE_HOOKS_OFF`), so the switch it held stays off - and the entry's `why` is the reason column. A key the catalog does not list and no migration names is someone else's - leave it.
-- **INVALID** - a key whose value fails the row's `validate` shape (a percent or token count outside `min`..`max`
-  and not its `off` value, a window under `min`, an hour count that is no non-negative number and not the row's `follow`
-  word - `cache` for `ALFRED_CODE_FRESH_SESSION_AFTER_HOURS`, the seed, which waits the prompt cache's own life - an
-  instrumentation switch that is neither `0` nor `1`, a whole number outside `min`..`max`, a csv item outside its `values`). Show the value and the expected shape; the fix is the catalog default unless the user types
-  another. The shape is the ONLY test - a value that differs from the default is a deliberate pin,
+- `retired <why>` is **RETIRED** - a key in the file that the catalog no longer lists and `migrations.json` names in a
+  `remove_settings_env` or `fold_settings_env` entry. Accepting drops it - a `fold <into>=<entry>` on the line means the key sits at its `when_value`, so the entry is added to its `into` csv first (`ALFRED_CODE_PUSH_GATE=0` becomes `guard-ungated-commit:push` in
+  `ALFRED_CODE_HOOKS_OFF`) and the switch it held stays off - and the `<why>` is the reason column.
+- `invalid <why>` is **INVALID** - a value that fails the row's `validate` shape (an `invalid probe ...` row is not one: see the `probed` bullet). Show the value and the expected shape (the `<why>`); the fix is the catalog default - read the row's `default` from the snapshot's `$TMP/repo/meta/environment.json` - unless the user types
+  another. The shape is the ONLY test - a value that differs from the default but passes it is `ok`, a deliberate pin,
   never a finding.
-- **MODE KEYS** - the six mode keys (`ALFRED_CODE_AUTO_RUN`, `ALFRED_CODE_AUTO_COMPACT`, `ALFRED_CODE_SCORING`,
-  `ALFRED_CODE_SCORING_LEVEL`, `ALFRED_CODE_SCORING_ROUNDS`, `ALFRED_CODE_GUARD_LEVEL`) are the user's typed modes, no MISSING or INVALID row. A mode key is
+- `mode <command>` is a **MODE KEY** - one of the six typed modes, no MISSING or INVALID row. A mode key is
   reported as a mode with its state, never a value to fix, and named with its command (`/alfred-code:mode:auto-run on|off`,
   `/alfred-code:mode:auto-compact on|off`, `/alfred-code:mode:scoring on|off [level] [rounds]`, `/alfred-code:mode:guard-level high|medium|low`, typed alone on its line):
-  `variables.js set` refuses a mode key, and one refused key drops the whole call.
+  `variables.js set` refuses a mode key, and one refused key drops the whole call. `renamed-from <old>; mode <command>` is an OLD NAME row first: offer the move, then name the mode command for the renamed key.
+- `secret` is a presence line, never a value. `other` is a key the catalog does not list and no migration names: someone else's - leave it.
 
 Consent exactly like the artifact layers - one AskUserQuestion round, a typed answer picking rows by number - then
 restate the outcome in one line:
@@ -486,29 +478,40 @@ MISSING `ALFRED_CODE_DOCS_VERSIONING` row is the one exception: never fold it in
 table's preview a step stale, and report its printed line. Every other accepted row still goes
 through `variables.js set` or that merge. A mode key (`ALFRED_CODE_AUTO_RUN`, `ALFRED_CODE_AUTO_COMPACT`,
 `ALFRED_CODE_SCORING`, `ALFRED_CODE_SCORING_LEVEL`, `ALFRED_CODE_SCORING_ROUNDS`, `ALFRED_CODE_GUARD_LEVEL`) is a mode, never in that `variables.js set`:
-step 8 named its command, and the user types it. Emit + prereq-check it -
-`node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/final.json" --graph "$TMP/repo/meta/stack-graph.json" --emit "$TMP/selection.txt" --check`,
-output to `$TMP/select.out` - then:
+step 8 named its command, and the user types it. Emit + prereq-check it with ONE call -
+
+```bash
+node "$TMP/repo/scripts/apply-plan.js" check --repo "$TMP/repo" --selection "$TMP/final.json"
+```
+
+It closes the selection, writes `$TMP/selection.txt` beside `final.json`, and prints the prereq report, then one `blocker: <need>` line per unmet blocker (exit 1 when there is one) - then:
 
 - **Keep, before the apply.** While `include` printed a `set-aside:` line, REDUNDANT and accepted JUDGMENT-DROP rows
   show `kept for <rels>`. The keep covers REDUNDANT and accepted JUDGMENT-DROP rows and never a retired row: a migration row goes
   everywhere. On a yes, each `drop` of such a row gets `workspace-include.md`'s keep call once, and each keep call runs
   before step 10's apply. A `!!` keep and a user-scope plugin (that file's two cases) leave the drop set: leave that row's `--drop` flag off the installer call.
-- **Apply**: run the delta, then the installer from the snapshot. `node "$TMP/repo/scripts/derive-state.js" --delta --installed "$TMP/installed.json" --selection "$TMP/selection.txt" --picked "$TMP/final.json"`
-  prints one `add <line>` / `drop <line>` per accepted change against step 1's read-back, or
-  `none` - which with no environment row accepted means there is nothing to apply: say so, run
-  nothing. After it come the lines the run leaves OFF: `kept-off <line>` (a switched-off item the
-  closure re-requires but no accepted add names - report it as staying off) and `keep-parked plugin
-  <name>` (a parked plugin the read-back would enable - a `--drop` whenever the installer runs, no
-  reason on its own to run it). Redirect the delta to `"$TMP/delta.out"` and build the flags from that file
-  in the installer's own call - never a `while read ... done < <(...)`:
-  a process substitution hides a failure from `pipefail`, and one run applied `adds=0` from a temp dir it had
-  not written to (audit 2026-10-20 C46, 4f2bfdee). Otherwise:
+- **Apply**: plan the run, then run the installer from the snapshot. ONE call:
+
+  ```bash
+  node "$TMP/repo/scripts/apply-plan.js" plan --repo "$TMP/repo" --installed "$TMP/installed.json" --selection "$TMP/selection.txt" --picked "$TMP/final.json" --scope <scope> --delta-out "$TMP/delta.out" --keep-pins [--kept-for-child '<line>']... [--other-changes <n>]
+  ```
+
+  It derives each accepted change against step 1's read-back, writes the raw delta to `$TMP/delta.out` (one `add <line>` /
+  `drop <line>` per change, or `none`, then the `kept-off` and `keep-parked` lines) and prints `nothing to apply` - say so,
+  run nothing - or `run: <the installer call>`. `--other-changes <n>` is the number of environment rows accepted in step 8
+  (`none` with no environment row accepted means there is nothing to apply). Each drop line the keep above took out of
+  the drop set - a `!!` keep, or a user-scope plugin row, which takes no keep call (that file's two cases) - is one
+  `--kept-for-child '<line>'`, the row's drop line from the walk table, such as `'skill npm'`, so that row's
+  `--drop` flag is left off. After it come the lines the run leaves OFF: `kept-off <line>` (a switched-off item the
+  closure re-requires but no accepted add names - report it as staying off) and `keep-parked plugin <name>` (a parked
+  plugin the read-back would enable - a `--drop` whenever the installer runs, no reason on its own to run it). Otherwise
+  run the printed `run:` line from the snapshot with `2>&1 | tee "$TMP/install.log"` after it. It is the installer's own call, in the
+  form below, built from the same delta, so nothing the reconcile did not touch moves:
   `node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only [--add '<line>']... [--drop '<line>']... --keep-pins 2>&1 | tee "$TMP/install.log"`
   - `--keep-pins` always: a reconcile never resets a deliberate local model/effort pin, and resetting one is
   configure's ask, not this command's (a run without it logged `keep-pins=off` and reset every pin unasked -
   audit 2026-10-20 C16, e43969a7). One `--add` per `add` line, one `--drop` per `drop` and `keep-parked` line, each quoted,
-  applied on top of the same read-back, so nothing the reconcile did not touch moves. Never
+  applied on top of the same read-back. Never
   `--selection` on this seed: that route neither removes nor disables what the reconcile dropped,
   and it stamps every carried item as a pick. On `ALFRED_CODE_SEED=shell` the frozen twin no
   longer runs: print `the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer` and stop.
@@ -516,7 +519,7 @@ output to `$TMP/select.out` - then:
   ones are simply re-laid, harmless. Show the prereq report first; never install past a blocker.
 - **Removes**: on the Node seed the `--drop` lines ARE the removal, applied by that run: a hook
   on the plugin route is named in `ALFRED_CODE_HOOKS_OFF`, and a copied or library skill, agent,
-  rule or hook loses its file - an agent its link and store folder too, a copied hook its wiring. Report them from `grep -E 'installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|scope, not this run|removed \(dropped\)|overwriting a hand-edited copy' "$TMP/install.log"` - for each `--drop <line> not applied - something kept requires it` among them, its reason is `grep -F 'installed-only: required: <line> ' "$TMP/install.log"`; a `dropping plugin <name>` for a `keep-parked` name is no removal, leave it out: `skill <name> stays loaded` is a core
+  rule or hook loses its file - an agent its link and store folder too, a copied hook its wiring. Report them from the lines `apply-plan report` prints in step 11 (its removal lines, each `--drop <line> not applied - something kept requires it` followed by its reason line; a `dropping plugin <name>` for a `keep-parked` name is already left out): `skill <name> stays loaded` is a core
   skill, which the core plugin goes on carrying - report it as carried, never as removed; `--drop
   <line> not applied` is an item something kept requires, or an always-on rule or skill (`locked`) -
   report it as kept, with the reason; a stack entry enabled at a broader scope is switched off for this
@@ -551,6 +554,15 @@ Nothing printed: no project is joined below, and none is set aside - go on to st
 with the plan: the fit check per child, its asks and the cascade, before step 11.
 
 ## 11. Post-check
+
+Where the installer ran in step 10 (with 'nothing to apply' there is no log), read what it did first:
+
+```bash
+node "$TMP/repo/scripts/apply-plan.js" report --for validate --log "$TMP/install.log" --delta "$TMP/delta.out"
+```
+
+It prints the log's removal lines - what the `--drop` lines removed, kept or switched off - and nothing when the run removed
+nothing; step 10's 'Removes' says how to report each.
 
 Report per category what was added, removed - signal-backed and JUDGMENT-labeled separately -
 and left as-is (disputed detections, deliberate extras, declined suggestions, declined

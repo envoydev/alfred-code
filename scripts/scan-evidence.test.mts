@@ -176,6 +176,38 @@ test('a project with none of the signals gets no optional plugin suggested', () 
     finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
+// 2026-12-08: a TypeScript + SQLite project was told the stack has no SQLite skill. The sqlite skill is suggested on
+// the npm drivers a Node or Expo app declares and on a Prisma schema with the sqlite provider; a Postgres Prisma
+// schema, or a package that only shares a prefix, suggests nothing.
+test('the sqlite skill is suggested on a Node driver or a Prisma sqlite schema, and on nothing near them', () => {
+    const cases: [Record<string, string>, RegExp][] = [
+        [{ 'package.json': JSON.stringify({ dependencies: { 'sql.js': '^1.10.0' } }) }, /^sql\.js in package\.json$/],
+        [{ 'web/package.json': JSON.stringify({ dependencies: { '@sqlite.org/sqlite-wasm': '^3.46.0' } }) }, /^@sqlite\.org\/sqlite-wasm in web\/package\.json$/],
+        [{ 'package.json': JSON.stringify({ dependencies: { '@libsql/client': '^0.14.0' } }) }, /^@libsql\/client in package\.json$/],
+        [{ 'package.json': JSON.stringify({ dependencies: { libsql: '^0.4.0' } }) }, /^libsql in package\.json$/],
+        [{ 'app/package.json': JSON.stringify({ dependencies: { 'expo-sqlite': '^15.0.0' } }) }, /^expo-sqlite in app\/package\.json$/],
+        [{ 'src/db.ts': "import { DatabaseSync } from 'node:sqlite';\n" }, /^node:sqlite import in src\/db\.ts$/],
+        [{ 'lib/store.cjs': 'const { DatabaseSync } = require("node:sqlite");\n' }, /^node:sqlite import in lib\/store\.cjs$/],
+        [{ 'prisma/schema.prisma': 'datasource db {\n  provider = "sqlite"\n  url      = "file:./dev.db"\n}\n' }, /^Prisma schema with the sqlite provider in prisma\/schema\.prisma$/],
+        [{ 'prisma/schema/user.prisma': 'model User {\n  id Int @id\n}\n', 'prisma/schema/db.prisma': 'datasource db {\n  provider = "sqlite"\n}\n' }, /^Prisma schema with the sqlite provider in prisma\/schema\/db\.prisma$/],
+    ];
+    for (const [files, want] of cases)
+    {
+        const root = pluginTree(files);
+        try { assert.match(scan(root).skills.sqlite || '', want, JSON.stringify(files)); }
+        finally { fs.rmSync(root, { recursive: true, force: true }); }
+    }
+    for (const files of [{ 'prisma/schema.prisma': 'datasource db {\n  provider = "postgresql"\n}\n' },
+        { 'prisma/schema.prisma': 'datasource db {\n  // provider = "sqlite"\n  provider = "postgresql"\n}\n' },
+        { 'package.json': JSON.stringify({ dependencies: { 'sql.js-httpvfs': '^0.8.0', 'libsql-stateless': '^2.0.0' } }) },
+        { 'src/db.ts': "import sqlite3 from 'node:sqlite3-shim';\nconst note = 'node:sqlite';\n" }])
+    {
+        const root = pluginTree(files);
+        try { assert.strictEqual(scan(root).skills.sqlite, undefined, JSON.stringify(files)); }
+        finally { fs.rmSync(root, { recursive: true, force: true }); }
+    }
+});
+
 // The lint checks catalog names and labels, not regex syntax - a regex that does not compile must
 // skip its one signal with a named warning instead of killing the whole scan.
 test('a catalog regex that does not compile is skipped with a named warning, the scan still completes', () => {

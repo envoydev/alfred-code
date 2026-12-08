@@ -77,3 +77,15 @@ test('sandbox: a test that needs a working tool still passes its own stub over t
     assert.ok(result.result.some((l) => l.startsWith('plugin list')), `the test's own claude stub answered the listing: ${JSON.stringify(result.result)}`);
     assert.deepStrictEqual(reached, [], 'nothing got past the sandbox');
 });
+
+// B58-SS-8 (audit 2026-12-04): node's own folder can hold a global `claude`, which would run under the throwaway HOME with
+// no `security` stub, so a case that removes a tool reaches node through the sandbox's own folder.
+test('sandbox: a case with a removed tool reaches node through its own folder, never node\'s install folder', POSIX_ONLY, () =>
+{
+    const { result } = seedRun('install', SELECTION, {
+        tools: { npm: null, claude: 'printf \'%s\\n\' "$PATH" >> "$HOME/path.log"; if [ "$1" = plugin ] && [ "$2" = list ]; then echo "[]"; fi; exit 0' },
+        inspect: (repo) => fs.readFileSync(path.join(path.dirname(repo), 'path.log'), 'utf8').split('\n').filter(Boolean),
+    });
+    assert.ok(result.length > 0, 'the stub claude ran');
+    for (const line of result) assert.ok(!line.split(path.delimiter).includes(path.dirname(process.execPath)), line);
+});

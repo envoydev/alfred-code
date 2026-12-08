@@ -1,0 +1,5 @@
+[area 7 - usage]  # status.md:117-119
+
+usage: no session transcripts for this project on this machine  # status.md:327-328
+
+total: 0  # status.md:126

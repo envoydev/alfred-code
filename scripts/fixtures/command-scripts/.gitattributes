@@ -1,0 +1,2 @@
+# The copy-route install log keeps its CRLF line ends: it stands for a Windows run, and the report script must match them.
+copy-route/install.log -text

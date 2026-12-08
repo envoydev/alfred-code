@@ -1,0 +1,16 @@
+{
+  "_comment": "The environment catalog the command-script parity fixtures read in place of the release's own: ten rows, each `what` one clause, so a golden never drifts with the real catalog.",
+  "secret_key_pattern": "(TOKEN|SECRET|KEY|PASSWORD|PASSWD|DSN|CREDENTIAL|AUTH)$",
+  "env": [
+    { "key": "ALFRED_CODE_DOCS_VERSIONING", "default": "git", "ask": true, "what": "how the captured docs are versioned", "validate": { "type": "enum", "values": ["git", "local"] } },
+    { "key": "ALFRED_CODE_INSTRUMENT", "default": "0", "ask": true, "what": "the tool-usage instrumentation switch", "validate": { "type": "enum", "values": ["0", "1"] } },
+    { "key": "ALFRED_CODE_SCORING", "default": "1", "renamed_from": "ALFRED_CODE_SCORER", "ask": false, "what": "grades each automatic output", "validate": { "type": "enum", "values": ["0", "1"] } },
+    { "key": "ALFRED_CODE_SCORING_LEVEL", "default": "80", "renamed_from": "ALFRED_CODE_SCORER_LEVEL", "ask": false, "what": "the score an output must reach", "validate": { "type": "percent", "min": 60, "max": 100 } },
+    { "key": "ALFRED_CODE_CONTEXT_WINDOW_FOR_1M", "default": "400000", "ask": true, "group_off": "0", "what": "the per-message context that triggers the fresh-session offer on a 1M window", "validate": { "type": "tokens", "min": 0, "off": "0" } },
+    { "key": "ALFRED_CODE_CONTEXT_WINDOW_FOR_300K", "default": "280000", "ask": true, "asked_with": "ALFRED_CODE_CONTEXT_WINDOW_FOR_1M", "what": "the same trigger for a 300K window", "validate": { "type": "tokens", "min": 0, "off": "0" } },
+    { "key": "ALFRED_CODE_HISTORY", "default": "3", "ask": false, "what": "how many earlier sessions the start block shows", "validate": { "type": "int", "min": 0, "max": 10, "off": "0" } },
+    { "key": "ALFRED_CODE_HOOKS_OFF", "default": "", "ask": false, "what": "a csv of hook names this project switches off", "validate": { "type": "csv" } },
+    { "key": "ALFRED_CODE_WORKSPACE", "default": "1", "ask": false, "seed": false, "what": "workspace layering switch", "validate": { "type": "enum", "values": ["0", "1"] } },
+    { "key": "ALFRED_CODE_AUTO_RUN", "default": "", "ask": false, "seed": false, "what": "the auto-run mode, typed by its command", "validate": { "type": "enum", "values": ["0", "1"] } }
+  ]
+}

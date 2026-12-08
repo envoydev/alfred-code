@@ -1,0 +1,1 @@
+==> installed-only: dropping plugin claude-hud - named by --drop  # validate.md:519-523

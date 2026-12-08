@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test, { type TestContext } from 'node:test';
-import { capabilityClaimFiles, lintAgentTools, lintCapabilityClaims, lintOrchestrationRoster, lintRetiredNames, stackTextFiles, voiceSweep } from './lint-skills.mts';
+import { capabilityClaimFiles, lintAgentTools, lintAskTemplates, lintCapabilityClaims, lintOrchestrationRoster, lintRetiredNames, stackTextFiles, voiceSweep } from './lint-skills.mts';
 
 /** A throwaway tree holding `files` (a path relative to its root -> the text), removed when the test ends. */
 function tree(t: TestContext, files: Record<string, string>): string
@@ -72,4 +72,11 @@ test('check 29 names the hook module that holds ORCHESTRATION', () =>
     assert.equal(missing.length, 1, missing.join('\n'));
     assert.match(missing[0] ?? '', /^task-design declares .* guard-fresh-session-start-command\.mts's ORCHESTRATION list/);
     assert.match(lintOrchestrationRoster([], 'no roster line\n')[0] ?? '', /^guard-fresh-session-start-command\.mts: no /);
+});
+
+// V51-1 (audit 2026-12-04): check 61's message names the hook module that holds OTHER_RE. Check 73's message is inline in main().
+test('check 61 names the hook module that holds OTHER_RE', () =>
+{
+    const block = ['```ask', 'Go on?', "- 'Go (Recommended)' - build it", "- 'Stop' - say why in Other", '```'].join('\n');
+    assert.match(lintAskTemplates([{ file: 'x.md', text: block }], /in Other/).join('\n'), /\(guard-stop-contract-command\.mts OTHER_RE\)/);
 });

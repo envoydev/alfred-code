@@ -1,8 +1,8 @@
 // THE PROCESS EDGE - everything the layers need from the machine, in one place.
 //
-// This module is the one that spawns: every external command goes through spawnCommand, execCommand or
-// spawnCommandAsync, whose plan (commandPlan) decides how the command starts on Windows. A layer that must run in a
-// test without a machine takes these calls as injected functions.
+// This module is the one that spawns. An external command goes through spawnCommand, execCommand or spawnCommandAsync,
+// whose plan (commandPlan) decides how it starts on Windows; `locate` (a posix `sh -c command -v`) and `runNode` (this
+// Node binary) spawn directly. A layer that must run in a test without a machine takes these calls as injected functions.
 //
 // Two rules every caller keeps:
 //
@@ -251,8 +251,8 @@ export function gitRoot(cwd: string, home?: string): string
     return real(top) === real(home) ? '' : top;
 }
 
-// A node script from the source snapshot, run with its own argv. Used for selection-plugins.js and
-// the memory importer - both of which ship in the snapshot rather than beside this file.
+// A node script from the source snapshot, run with its own argv: selection-plugins.js, which ships in the snapshot
+// rather than beside this file.
 export function runNode(script: string, argv: readonly string[], { cwd, env, timeout }: { cwd?: string | undefined; env?: Env | undefined; timeout?: number | undefined } = {}): { ok: boolean; stdout: string; stderr: string }
 {
     const r = spawnSync(process.execPath, [script, ...argv], { cwd, env, encoding: 'utf8', ...(timeout ? { timeout } : {}), windowsHide: true });

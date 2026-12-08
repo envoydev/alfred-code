@@ -46,6 +46,206 @@
         ]
       }
     },
+    "scripts/apply-plan.js": {
+      "check": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--hooks-answered": [
+            true
+          ],
+          "--repo": [
+            {
+              "kind": "runDir",
+              "suffix": "repo"
+            }
+          ],
+          "--selection": [
+            {
+              "kind": "runDir",
+              "suffix": "final.json"
+            },
+            {
+              "kind": "runDir",
+              "suffix": "raw.json"
+            }
+          ]
+        },
+        "required": [
+          "--repo",
+          "--selection"
+        ]
+      },
+      "plan": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--delta-out": [
+            {
+              "kind": "runDir",
+              "suffix": "delta.out"
+            }
+          ],
+          "--docs-versioning": [
+            {
+              "kind": "literal",
+              "value": "git"
+            },
+            {
+              "kind": "literal",
+              "value": "local"
+            }
+          ],
+          "--installed": [
+            {
+              "kind": "runDir",
+              "suffix": "installed.json"
+            }
+          ],
+          "--instructions-at": [
+            {
+              "kind": "literal",
+              "value": "claude"
+            },
+            {
+              "kind": "literal",
+              "value": "root"
+            }
+          ],
+          "--instructions-file": [
+            {
+              "kind": "literal",
+              "value": "agents"
+            },
+            {
+              "kind": "literal",
+              "value": "claude"
+            }
+          ],
+          "--keep-pins": [
+            true
+          ],
+          "--kept-for-child": [
+            {
+              "kind": "phrase"
+            }
+          ],
+          "--memory": [
+            {
+              "kind": "literal",
+              "value": "custom"
+            },
+            {
+              "kind": "literal",
+              "value": "default"
+            },
+            {
+              "kind": "literal",
+              "value": "docs"
+            }
+          ],
+          "--memory-copy": [
+            true
+          ],
+          "--other-changes": [
+            {
+              "kind": "word"
+            }
+          ],
+          "--picked": [
+            {
+              "kind": "runDir",
+              "suffix": "final.json"
+            },
+            {
+              "kind": "runDir",
+              "suffix": "raw.json"
+            }
+          ],
+          "--repo": [
+            {
+              "kind": "runDir",
+              "suffix": "repo"
+            }
+          ],
+          "--root": [
+            {
+              "kind": "cwdPath"
+            }
+          ],
+          "--scope": [
+            {
+              "kind": "word"
+            }
+          ],
+          "--scope-of": [
+            {
+              "kind": "word"
+            }
+          ],
+          "--seats-route": [
+            {
+              "kind": "literal",
+              "value": "copy"
+            },
+            {
+              "kind": "literal",
+              "value": "plugin"
+            }
+          ],
+          "--selection": [
+            {
+              "kind": "runDir",
+              "suffix": "selection.txt"
+            }
+          ]
+        },
+        "required": [
+          "--delta-out",
+          "--installed",
+          "--picked",
+          "--repo",
+          "--scope",
+          "--selection"
+        ]
+      },
+      "report": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--delta": [
+            {
+              "kind": "runDir",
+              "suffix": "delta.out"
+            }
+          ],
+          "--for": [
+            {
+              "kind": "literal",
+              "value": "configure"
+            },
+            {
+              "kind": "literal",
+              "value": "validate"
+            }
+          ],
+          "--log": [
+            {
+              "kind": "runDir",
+              "suffix": "install.log"
+            }
+          ]
+        },
+        "required": [
+          "--delta",
+          "--for",
+          "--log"
+        ]
+      }
+    },
     "scripts/audit-install.js": {
       "": {
         "positionals": [
@@ -64,25 +264,6 @@
           []
         ],
         "flags": {
-          "--delta": [
-            true
-          ],
-          "--installed": [
-            {
-              "kind": "runDir",
-              "suffix": "installed.json"
-            }
-          ],
-          "--picked": [
-            {
-              "kind": "runDir",
-              "suffix": "final.json"
-            },
-            {
-              "kind": "runDir",
-              "suffix": "raw.json"
-            }
-          ],
           "--scope": [
             {
               "kind": "word"
@@ -102,7 +283,9 @@
           ]
         },
         "required": [
-          "--selection"
+          "--scope",
+          "--selection",
+          "--source"
         ]
       }
     },
@@ -664,10 +847,6 @@
           "--selection": [
             {
               "kind": "runDir",
-              "suffix": "final.json"
-            },
-            {
-              "kind": "runDir",
               "suffix": "installed.json"
             },
             {
@@ -787,6 +966,35 @@
       }
     },
     "scripts/variables.js": {
+      "env": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--catalog": [
+            {
+              "kind": "runDir",
+              "suffix": "repo/meta/environment.json"
+            }
+          ],
+          "--migrations": [
+            {
+              "kind": "runDir",
+              "suffix": "repo/meta/migrations.json"
+            }
+          ],
+          "--root": [
+            {
+              "kind": "cwdPath"
+            }
+          ]
+        },
+        "required": [
+          "--catalog",
+          "--migrations",
+          "--root"
+        ]
+      },
       "recommend": {
         "positionals": [
           []

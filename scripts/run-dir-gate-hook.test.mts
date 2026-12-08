@@ -71,6 +71,56 @@ test('the resolve block and this session\'s run-dir forms are allowed', () =>
     silent(run(payload(fx, `node "${own}/repo/scripts/scan-evidence.js" --root . --out "${fx.cwd}/main.js"`)), 'an output file outside the run dir prompts');
 });
 
+test('the step 8 env call from a snapshot is allowed, and a catalog or migrations file outside the run dir prompts', () =>
+{
+    const fx = fixture();
+    const own = fx.runDir(SESSION);
+    fx.marker(own);
+    const call = (catalog: string, migrations: string) => `node "${own}/repo/scripts/variables.js" env --root . --catalog "${catalog}" --migrations "${migrations}"`;
+    const env = run(payload(fx, call(`${own}/repo/meta/environment.json`, `${own}/repo/meta/migrations.json`)));
+    assert.equal(env.status, 0, env.stderr);
+    assert.equal(decisionOf(env).permissionDecision, 'allow', 'the call both step 8 bodies write');
+    assert.equal(decisionOf(run(payload(fx, `node "${own}/repo/scripts/variables.js" show --root .`))).permissionDecision, 'allow', 'show --root . from the snapshot stays allowed');
+    silent(run(payload(fx, call(`${fx.cwd}/environment.json`, `${own}/repo/meta/migrations.json`))), 'a catalog outside the run dir prompts');
+    silent(run(payload(fx, call(`${own}/repo/meta/environment.json`, `${fx.cwd}/migrations.json`))), 'a migrations file outside the run dir prompts');
+    silent(run(payload(fx, `node "${own}/repo/scripts/variables.js" env --root . --catalog "${own}/repo/meta/environment.json"`)), 'a call missing a required flag prompts');
+});
+
+test('the apply-plan calls from a snapshot are allowed, and the printed run: line with every flag of the Any OS line stays allowed', () =>
+{
+    const fx = fixture();
+    const own = fx.runDir(SESSION);
+    fx.marker(own);
+    const apply = (rest: string) => `node "${own}/repo/scripts/apply-plan.js" ${rest}`;
+    const allowed = (command: string) => decisionOf(run(payload(fx, command))).permissionDecision;
+    assert.equal(allowed(apply(`check --repo "${own}/repo" --selection "${own}/final.json"`)), 'allow', 'check');
+    const plan = `plan --repo "${own}/repo" --installed "${own}/installed.json" --selection "${own}/selection.txt" --picked "${own}/final.json" --scope project --delta-out "${own}/delta.out" --keep-pins`;
+    assert.equal(allowed(apply(plan)), 'allow', 'plan');
+    assert.equal(allowed(apply(`${plan} --kept-for-child 'skill npm' --other-changes 2`)), 'allow', 'plan with a kept-for-child line and a count');
+    assert.equal(allowed(apply(`report --for validate --log "${own}/install.log" --delta "${own}/delta.out"`)), 'allow', 'report');
+    silent(run(payload(fx, apply(`plan --repo "${own}/repo" --installed "${fx.cwd}/installed.json" --selection "${own}/selection.txt" --picked "${own}/final.json" --scope project --delta-out "${own}/delta.out"`))), 'an installed file outside the run dir prompts');
+    silent(run(payload(fx, apply(`plan --repo "${own}/repo" --installed "${own}/installed.json" --selection "${own}/selection.txt" --picked "${own}/final.json" --scope project --delta-out "${fx.cwd}/delta.out"`))), 'a delta file outside the run dir prompts');
+    const printed = `node "${own}/repo/scripts/install/alfred-code.js" update --source "${own}/repo" --scope project --installed-only --add 'skill npm' --drop 'agent web-verifier' --keep-pins --scope-of csharp-lsp=global --docs-versioning git --instructions-file agents --instructions-at root --memory default --memory-copy --seats-route plugin`;
+    assert.equal(allowed(`${printed} 2>&1 | tee "${own}/install.log"`), 'allow', 'the printed run: line with every flag, tee on the log');
+    silent(run(payload(fx, `${printed} 2>&1 | tee "${fx.cwd}/install.log"`)), 'a log outside the run dir prompts');
+});
+
+test('the configure apply-plan calls from a snapshot are allowed: check on raw.json, plan with the answer flags and the project root, report', () =>
+{
+    const fx = fixture();
+    const own = fx.runDir(SESSION);
+    fx.marker(own);
+    const apply = (rest: string) => `node "${own}/repo/scripts/apply-plan.js" ${rest}`;
+    const allowed = (command: string) => decisionOf(run(payload(fx, command))).permissionDecision;
+    assert.equal(allowed(apply(`check --repo "${own}/repo" --selection "${own}/raw.json" --hooks-answered`)), 'allow', 'check');
+    const plan = `plan --repo "${own}/repo" --installed "${own}/installed.json" --selection "${own}/selection.txt" --picked "${own}/raw.json" --scope project --root . --delta-out "${own}/delta.out"`;
+    assert.equal(allowed(apply(plan)), 'allow', 'plan with no answer flag');
+    assert.equal(allowed(apply(`${plan} --keep-pins --scope-of csharp-lsp=global --docs-versioning local --instructions-file agents --instructions-at root --memory docs --memory-copy --seats-route copy --kept-for-child 'skill npm' --other-changes 2`)), 'allow', 'plan with every answer flag');
+    assert.equal(allowed(apply(`report --for configure --log "${own}/install.log" --delta "${own}/delta.out"`)), 'allow', 'report');
+    silent(run(payload(fx, apply(`plan --repo "${own}/repo" --installed "${own}/installed.json" --selection "${own}/selection.txt" --picked "${own}/raw.json" --scope project --root /etc --delta-out "${own}/delta.out"`))), 'a root outside the working folder prompts');
+    silent(run(payload(fx, apply(`plan ${plan.slice('plan '.length)} --docs-versioning sideways`))), 'a docs-versioning value outside the template prompts');
+});
+
 test('a cat of the plugin\'s own files is allowed in a typed walk with no run dir named, and only there', () =>
 {
     const fx = fixture();

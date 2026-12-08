@@ -1,0 +1,22 @@
+[area 3 - rules]  # status.md:117-119
+
+| rule | from | scope | origin |  # status.md:158
+|---|---|---|---|  # status.md:158
+| alfred-awareness | from root | always-on | GENERATED |  # status.md:156-166
+| alfred-preferences | from root | always-on | stack |  # status.md:156-166
+| markdown-docs | from root | paths: `**/*.md` | stack |  # status.md:156-166
+
+always-on floor: 247 chars (~0.1k tokens) across 2 pathless rules + project instructions - re-sent on every message and prepended to every subagent dispatch  # status.md:177-186
+plugin floor: 270 chars (~0.1k tokens) across 2 enabled plugins - 0 of it per SUBAGENT as well  # status.md:188-207
+
+total: 3  # status.md:126
+
+| name | from | kind | state | mode |  # status.md:209-220
+|---|---|---|---|---|  # status.md:209-220
+| dotnet-testing | from root | skill | ok | on |  # status.md:221-223
+| npm | own | skill | ok | on |  # status.md:221-223
+| aspnet-implementer | from root | agent | ok | - |  # status.md:221-223
+| alfred-preferences | from root | rule | ok | - |  # status.md:221-223
+| markdown-docs | from root | rule | ok | - |  # status.md:221-223
+
+total: 5  # status.md:126

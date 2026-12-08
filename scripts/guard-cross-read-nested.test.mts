@@ -1,6 +1,6 @@
 // The read half of guard-cross-project-write.js, for the scripts a command runs down to the depth the shared reader reads
-// (hook-prelude.mts SCAN_LIMITS.depth) and for `git commit -F<file>` with the file attached to the flag. Split from
-// guard-cross-read.test.mts, which is past the file size limit. Every case runs the guard as its own process under a fake HOME.
+// (hook-prelude.mts SCAN_LIMITS.depth) and for `git commit -F<file>` with the file attached to the flag. Every case runs
+// the guard as its own process under a fake HOME.
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';

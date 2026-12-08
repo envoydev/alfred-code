@@ -1,0 +1,7 @@
+[area 5 - plugins]  # status.md:117-119
+
+| plugin | version | scope | enabled | health |  # status.md:254
+|---|---|---|---|---|  # status.md:254
+| alfred-code@envoydev | 3.0.0 | project | no | ok |  # status.md:259-273
+
+total: 1  # status.md:126

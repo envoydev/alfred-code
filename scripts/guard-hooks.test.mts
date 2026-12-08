@@ -2554,7 +2554,12 @@ test('guard-cross-project-write: the session\'s own scratch and the account dir 
   const w = (f: string) => inRepo({ tool_name: 'Write', tool_input: { file_path: f } });
 
   assert.equal(w(path.join(os.tmpdir(), 'scratch', 'notes.md')), 0, 'the harness scratchpad');
-  assert.equal(inRepo({ tool_name: 'Bash', tool_input: { command: 'echo x > /tmp/probe.txt' } }), 0, 'a temp file from the shell');
+  // B75 item 7 (audit 2026-12-04): a checkout copied into the temp tree is a temp-tree project, and the containment rule
+  // then keeps it out of the rest of that tree - so the probe passes only where the checkout lives outside it.
+  const repoReal = realLong(repoRoot);
+  const repoInTmp = [realLong(os.tmpdir()), ...(fs.existsSync('/tmp') ? [realLong('/tmp')] : [])].some((t) => repoReal === t || repoReal.startsWith(t + path.sep));
+  assert.equal(inRepo({ tool_name: 'Bash', tool_input: { command: 'echo x > /tmp/probe.txt' } }), repoInTmp ? 2 : 0,
+    repoInTmp ? 'a checkout inside the temp tree stays contained' : 'a temp file from the shell');
   const home = os.homedir();
   if (home) assert.equal(w(path.join(home, '.claude', 'projects', 'p', 'memory', 'm.md')), 0, 'memory writes must keep working');
   // the sibling of the main checkout: run from a linked worktree (`.claude/worktrees/<x>`), the worktree's own parent is

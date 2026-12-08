@@ -241,7 +241,7 @@ test('a --flag invocation is never gated, however the env reads', () => {
 const CORE_ROOT = path.join('/cfg', 'plugins', 'cache', 'envoydev', 'alfred-code', '2.0.0');
 function scopes({ project }: { project?: string } = {})
 {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prelude-scope-'));
+    const dir = tempDir('prelude-scope-');
     const repo = path.join(dir, 'repo');
     const acct = path.join(dir, 'acct');
     fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
@@ -313,10 +313,8 @@ test('a core-carried hook stands down while the project wires its copied twin (t
     const twin = fire('guard-protected-force-push.js', s.env(CORE_ROOT));
     assert.strictEqual(twin.status, 0, twin.stderr);
     assert.strictEqual(twin.stdout + twin.stderr, '', 'the core copy says nothing - the project copy is the one that denies');
-    fs.rmSync(s.dir, { recursive: true, force: true });
     const plugin = scopes({});
     assert.strictEqual(fire('guard-protected-force-push.js', plugin.env(CORE_ROOT)).status, 2, 'the plugin route: the core copy is the guard');
-    fs.rmSync(plugin.dir, { recursive: true, force: true });
 });
 
 // GATE 4 - a project never set up. A user-scope core enables every hook in EVERY repo the user

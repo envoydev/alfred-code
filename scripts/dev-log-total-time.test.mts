@@ -137,3 +137,11 @@ test('no input exits 1 with the usage line', () =>
     assert.strictEqual(r.status, 1);
     assert.match(r.stderr, /no input/);
 });
+
+// V86-1 (audit 2026-12-04): the command runs only as the entry, so a require of the script reads no stdin and exits nowhere.
+test('a require of the entry runs no command: no stdin read, no exit', () =>
+{
+    const r = spawnSync(process.execPath, ['-e', `require(${JSON.stringify(SCRIPT)}); console.log('loaded');`], { input: '', encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stdout, 'loaded\n');
+});

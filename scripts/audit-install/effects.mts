@@ -51,7 +51,7 @@ export function audit(root: string): Row[]
     for (const rel of SECRET_SCAN_FILES)
     {
         const file = path.join(root, rel);
-        if (!fs.existsSync(file)) continue;
+        if (!fs.existsSync(file) || !fs.statSync(file).isFile()) continue;
         const row = secretRow(rel, fs.readFileSync(file, 'utf8'));
         if (row) rows.push(row);
     }

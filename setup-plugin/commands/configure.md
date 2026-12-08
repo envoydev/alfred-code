@@ -1,6 +1,6 @@
 ---
 description: "ADJUST an existing Alfred Code install - see what an update would bring, then add or drop rules, agents, skills, hooks and plugins and change the stack's settings, area by area, each change on your consent (a drop's dependents included); any scope, or a move between scopes. NOT for a first install - that is the sibling init command; a plain refresh is the sibling update command."
-argument-hint: "[--docs-versioning git|local]"
+argument-hint: "[--docs-versioning git|local] [add|drop <row> ...]"
 disable-model-invocation: true
 ---
 
@@ -14,14 +14,45 @@ the baseline selection is what is INSTALLED, not the recommendations, so every l
 modify with no recommended phase - and the action is `update`, not `install`. (For a no-questions refresh that also prunes what upstream removed, the
 sibling `update` command is the shorter path - this command is for CHOOSING what changes.)
 
-**The one argument, checked before any call.** The only text this command reads after its name is the docs
-versioning flag, spelled `--docs-versioning <value>` or `--docs-versioning=<value>`, its value `git` or `local` in any
-letter case - lower-case it, as the installer does (`scripts/install/args.mts`); step 11 passes it on. A bare
-`--docs-versioning` with no value passes nothing, as before. Any other value, another flag or any other word stops the
-run before the first tool call, so nothing is read or written. Print this line:
-`usage: /alfred-code:configure [--docs-versioning git|local]`
+**The arguments, checked before any call.** This command reads two things after its name, in any order. One is the
+docs versioning flag, spelled `--docs-versioning <value>` or `--docs-versioning=<value>`, its value `git` or `local` in
+any letter case - lower-case it, as the installer does (`scripts/install/args.mts`); step 11 passes it on. A bare
+`--docs-versioning` with no value passes nothing, as before. The other is a typed change: the words that do not start
+with `--`, read as 'A typed change' below says. Any other flag value, another flag, or words that hold no `add`, `drop`
+or `remove` verb stop the run before the first tool call, so nothing is read or written. Print this line:
+`usage: /alfred-code:configure [--docs-versioning git|local] [add|drop <row> ...]`
 then one line naming what was typed, and end the turn. Why here: the installer refuses such a value before it writes,
 but it runs only at step 11, after step 8 may have written through `variables.js set`.
+
+## A typed change
+
+`/alfred-code:configure add angular-material skill only` is the user's whole answer: make that change and ask
+nothing they did not name. Why: such a request once stopped on the usage line, and the user was told to walk three
+asks by hand to add one skill (2026-12-08).
+
+- **Read it.** A verb - `add`, or `drop` / `remove` - then one or more row names, each with an optional layer word
+  (`rule`, `agent`, `skill`, `hook`, `plugin`, or its plural). A second verb starts a new group: `add sqlite skill and
+  drop devops-conventions`. `only`, `just`, `the`, `and` and `please` carry no meaning.
+- **Step 1 runs as written** - find the install, the include call, the inventory and its table. Its closing ask is
+  not put: 'Adjust the selection' is the answer.
+- **Resolve each name** against the rows of the `stack-select.js --table` call of its layer - or of every layer, where
+  no layer word is given - by exact name in any letter case. Read `references/walk.md` first, as step 3 says, for the
+  `raw.json` and `dropped.json` those calls read. A name with no row, or with rows in two layers and no layer word,
+  takes ONE AskUserQuestion before anything is written - its table pasted first, as every ask's is: the closest rows
+  as options, then 'Walk the areas instead', which goes on at step 2 as a run with no typed change.
+- **A row already in the asked state** - an add of an installed row, a drop of one not installed - gets one line and
+  changes nothing. When every name is such a row, the run says so and goes to 'Clean up'.
+- **Step 2 is not asked:** the areas are the layers the names fall in. Each of those layers prints its banner, its
+  recompute and one line naming the change, `[step 5/12 - skills] add angular-material (your request) · next: hooks`;
+  every other step prints its banner with its one skip line, as a skipped layer does. Its ADD and DROP ask is not put,
+  since the typed change is the answer, so its table is pasted only before an ask that follows it. The plugin's `guard-layer-table.js` reads the typed change the same way and holds no next step for that ask.
+- **A cascade the user did not name keeps its ask:** a row the closure adds as required, a locked drop's dependents and
+  an orphan each take walk.md's consent ask, with its table, as in a walked layer.
+- **The asks the change did not name take their keep option:** step 8 is skipped and step 9 keeps the permission mode;
+  step 10's check runs - a blocker still stops the run - and its pins ask takes 'Keep them'; step 11's place and name
+  asks keep the `answer=` of step 1's lines; step 12 is skipped. Step 1's offers are not put.
+- **The close** names each ask not put with the option it took, in one line, and that `/alfred-code:configure` with
+  nothing after it walks every area.
 
 **This run needs NO conversation context - so it is worth MOVING, but only out of a session that
 is actually loaded.** Measure before you ask: this session's own per-message context is `input +
@@ -99,7 +130,7 @@ comparable banner by banner; the content varies, the skeleton never does.
 - Do not paste tool output other than the decision tables, or run chatty per-file commands - the 'Narrate, don't trace' contract
   holds for the whole run.
 - Do not skip the area pick, the walked layers, the add/drop rounds, the prerequisite gate, or the explicit-removal
-  pass. Do not write the archive, the extracted repo, or the working files into the project
+  pass - except that a typed change skips the area pick and the add/drop asks, as 'A typed change' says. Do not write the archive, the extracted repo, or the working files into the project
   tree, and do not leave `$TMP` behind on any exit path. Do not commit anything on the user's
   behalf.
 
@@ -224,10 +255,14 @@ Adjust the installed selection? No upstream changes since the install.
 - 'Adjust the selection' - continue to the area pick at step 2
 ```
 
+A typed change puts neither ask: 'A typed change' answers it with 'Adjust the selection'.
+
 'Stop here' prints the remaining banners with their one skip line each, then the cleanup (audit 2026-10-11, session
 a9e06780: an improvised step-1 ask listed the marked stop last of three, and the user took it).
 
 ## 2. Choose the areas
+
+A typed change is not asked this: its areas are the layers its names fall in ('A typed change').
 
 One multi-pick: which areas to adjust this run - rules, agents, skills, hooks, plugins, environment (default: all). The AskUserQuestion tool caps a question at 4 options, so present exactly this fixed grouping rather than improvising one per run (measured: an ad hoc 5-option split errored once before self-healing). AskUserQuestion has no pre-selection (audit 2026-10-21 C-T4-01) and Claude Code reads a submit with nothing ticked as unanswered (R115), so the whole walk is its own first option:
 
@@ -278,51 +313,51 @@ walk.md's Plugins layer, the plugin-settings ask included - applied at step 11a.
 
 ## 8. Environment - the stack env values (when picked)
 
-The values come from the snapshot's `$TMP/repo/meta/environment.json` - the ONE list of what this
-release owns, each kept in the project's `<data root>/.variables` (`ALFRED_CODE_HOOKS_OFF` stays in the `env` of `.claude/settings.local.json`, the stack's settings file at every scope; a key
-that file also holds is read from, and written back to, it, since it applies over `.variables`). Read each row's `key`, `default` and `what` FROM THAT FILE and put the `what` in
-front of the user in its own words; do not carry a copy of the rows here, or the walk shows five
+The values come from the snapshot's `$TMP/repo/meta/environment.json` - the ONE list of what this release owns, each kept in the project's `<data root>/.variables` (`ALFRED_CODE_HOOKS_OFF` stays in the `env` of `.claude/settings.local.json`, the stack's settings file at every scope; a key
+that file also holds is read from, and written back to, it, since it applies over `.variables`). Run ONE call, paste its output as it is, and build the asks from its states - never assume a default:
+
+```bash
+node "$TMP/repo/scripts/variables.js" env --root . --catalog "$TMP/repo/meta/environment.json" --migrations "$TMP/repo/meta/migrations.json"
+```
+
+It prints one tab-separated line per catalog row, in catalog order: the `<KEY>`, its state, the value on disk (the catalog's default where no file holds it), the source (`own`, `from <rel>`, `settings.local.json`, `default`), the key it rides with (`-` for none) and the catalog's `what`. Then one line per key the catalog does not list, then the `variables:` notes. `node "$TMP/repo/scripts/variables.js" show --root .` reads the same values and sources, for a hand comparison. Put each `what` in front of the user in its own words; do not carry a copy of the rows here, or the walk shows five
 values on the day the catalog holds six. **Never print, echo back, or ask for a credential VALUE.** A key matching the catalog's `secret_key_pattern`, or a row flagged `secret: true`, is reported as `set (N chars)` or `absent` and nothing else - not as a shown default, not in a table, not in a question. A value that must be set is set by the user in the file itself, or with a copy-ready command they run in their own terminal; it never travels through the chat. Measured: seven credential exposures in one corpus. The installer seeds every row only when ABSENT, so this
-step is the one place they change deliberately. A row `variables.js show` reads as `default` (no file holds it) is one
-the release INTRODUCED - offer it with the catalog's default. A row with `"seed": false` is never MISSING and never
-offered: it is set only in the launch environment or by hand (`ALFRED_CODE_WORKSPACE`). A row's `renamed_from` still present on
-disk is the old spelling, and accepting it moves the value, never resets it. `ALFRED_CODE_DOCS_VERSIONING`
-is the ONE row this does not apply to when it is missing: its value is DETECTED, not constant, so offering
-the catalog's `git` there would write it over a project whose docs are kept out of git - the switch the
-rule exists to prevent. Preview it read-only instead - `node .claude/hooks/docs.js status` (with the key
-absent its `mode:` line falls back to the same rule) - and offer THAT probed value
-(`git`/`local`, the bare `git (docs are not kept out of git - ...)` or `overlay (docs are kept out of
-git - ...)` line names it and why) as the recommended answer, never the catalog default.
+step is the one place they change deliberately. The state tells what a row gets:
+
+- `ok` and `invalid <why>` - a held value, kept or changed like any row; an `invalid` one shows its reason beside the value (an `invalid probe ...` row is the `probed` bullet's).
+- `introduced` - no file holds the row, so the release INTRODUCED it: offer it with the catalog's default.
+- `probed <value> - <reason>` - the missing `ALFRED_CODE_DOCS_VERSIONING` row. Its value is DETECTED, not constant, so offering the catalog's `git` would write it over a project whose docs are kept out of git - the switch the rule exists to prevent. Offer the probed value (`git` or `local`, with its reason) as the recommended answer, never the catalog default. `env` ran the read-only probe `node .claude/hooks/docs.js status` itself. On any `invalid probe ...` state - `invalid probe failed - <why>` or `invalid probe timed out` - read that probe's `mode:` line yourself, and where it gives none, say why and offer nothing for that row, never the catalog default.
+- `no-seed` - never MISSING and never offered: it is set only in the launch environment or by hand (`ALFRED_CODE_WORKSPACE`).
+- `workspace <rel>` - the workspace answers the row, so it is not MISSING: show no MISSING row for it.
+- `renamed-from <old>` - the old spelling is still on disk; accepting it moves the value, never resets it. `renamed-from <old>; mode <command>` is a rename first: report the move and name the mode command for the renamed key - `variables.js set` refuses a mode key, so the installer makes the move on its next run.
+- `group-off` - the row, and each row that rides with it, already sits at its off value.
+- `mode <command>` - see the MODE keys below.
+- `secret` - a presence line, never a value.
+- `retired`, `leftover` and `other` are validate's rows: show and write none of them here.
 
 The data root is no row here: it is always `.alfred`, no question offers another folder, and the docs root is always
 `.alfred/docs`. Claude Code's own
 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` is NOT one of these rows - the stack does not own that key and
 this step neither offers nor touches it.
 
-Show the CURRENT values from ONE `node "$TMP/repo/scripts/variables.js" show --root .` - `<KEY>=<value> (<source>)`
-per key, the source `own`, `from <rel>` (a workspace member's), `settings.local.json` or `default`, then its `!!
-variables:` notes pasted as they are - never assume the defaults; then the keep-or-change consent
-covering every row (keep - recommended; change, the new values via Other) - one question per row, asked in calls
+Then the keep-or-change consent covering every row (keep - recommended; change, the new values via Other) - one question per row, asked in calls
 of at most four questions, in catalog order (the tool takes four a call), and a row carrying `asked_with` rides
 along with the row it names rather than spending its own question. A row carrying `group_off` is ONE question for the whole FEATURE it owns
 - it and its riders: name each key with the value currently on disk, and give three answers - keep
 them (recommended), set your own (Other: one number per key, in the catalog's own order), or do not
-use the feature (which writes the row's `group_off` value to every key in the group). Only a row
+use the feature (which writes the row's `group_off` value, read from the catalog, to every key in the group). Only a row
 carrying `group_off` gets an off answer; never invent one for a row without it, and a group already
-sitting at that value is reported as off, with turning it back on as the change. The six MODE keys -
-`ALFRED_CODE_AUTO_RUN`, `ALFRED_CODE_AUTO_COMPACT`, `ALFRED_CODE_SCORING`, `ALFRED_CODE_SCORING_LEVEL`,
-`ALFRED_CODE_SCORING_ROUNDS`, `ALFRED_CODE_GUARD_LEVEL` - are no
+sitting at that value (state `group-off`) is reported as off, with turning it back on as the change. A `mode` row - the six MODE keys - is no
 question here: report each as a mode with its state, name its command (`/alfred-code:mode:auto-run on|off`,
 `/alfred-code:mode:auto-compact on|off`, `/alfred-code:mode:scoring on|off [level] [rounds]`, `/alfred-code:mode:guard-level high|medium|low`, typed alone on its line, which
 keeps it in this checkout's `.claude/settings.local.json` until its off), and write none of them - `variables.js set`
 refuses a mode key. Nothing else needs editing. Apply on consent with ONE
 `node "$TMP/repo/scripts/variables.js" set --root . --scope <scope> <KEY>=<value> ...` naming ONLY the chosen keys - it
 writes each where it takes effect and prints the file; a refused key is named with its reason. The one EXCEPTION is a
-MISSING `ALFRED_CODE_DOCS_VERSIONING` row accepted at its previewed (recommended) value: write that one by running
+`probed` `ALFRED_CODE_DOCS_VERSIONING` row accepted at its probed (recommended) value: write that one by running
 `node "$TMP/repo/scripts/stamp-docs-root.js" <project root> --seed-versioning` instead, so the write re-probes at
-write time rather than trusting a preview a few turns stale, and report its printed line. A typed override (Other)
-for that same row is a deliberate decision like any other row's and goes through `variables.js set` as-is. A key the
-workspace answers (its `show` source is `from <rel>`) is not MISSING: show no MISSING row for it. Area
+write time rather than trusting a probe a few turns stale, and report its printed line. A typed override (Other)
+for that same row is a deliberate decision like any other row's and goes through `variables.js set` as-is. Area
 skipped, or nothing changed: one narration line, nothing written.
 
 **Memory and navigation** ride this area. First `node "$TMP/repo/stack/skills/capture-preferences/scripts/tools.js" modes --project .` - paste its lines in ONE fenced block - then ONE AskUserQuestion with the questions this step puts (three with the agents ask below), each carrying its current line:
@@ -430,6 +465,8 @@ root's `workspace.json`; it stays standalone until its own role ask joins it.
 
 ## 9. Permission mode
 
+A typed change skips this ask and keeps the mode ('A typed change').
+
 Runs regardless of which areas were chosen at step 2 - it is not part of that picker (the tool caps a
 question there at 4 options, already spent on rules+agents+skills / hooks / plugins /
 environment). Read the account settings.json (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json`)
@@ -451,8 +488,13 @@ Environment step - every other key in `permissions` (`allow` / `deny` / `ask` /
 
 ## 10. Prerequisite check
 
-Run: `node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --emit "$TMP/selection.txt" --check [--hooks-answered]`
-(`--hooks-answered` whenever the Hooks area was walked this run, so a walk that switched every hook off emits `hook none` rather than no hook line - which reads as 'every hook'), output redirected to `$TMP/select.out` like every recompute. **Fixed shape, three blocks:** (1) one
+Run, with `--hooks-answered` whenever the Hooks area was walked this run, so a walk that switched every hook off emits `hook none` rather than no hook line - which reads as 'every hook':
+
+```bash
+node "$TMP/repo/scripts/apply-plan.js" check --repo "$TMP/repo" --selection "$TMP/raw.json" [--hooks-answered]
+```
+
+It closes the selection, writes `$TMP/selection.txt` beside `raw.json` and prints the `unknown:` and `required:` lines, the prereq report, then one `blocker: <need>` line per unmet blocker (exit 1 when there is one). **Fixed shape, three blocks:** (1) one
 verdict line - `blockers: N · warnings: N`; (2) the closed selection grouped by category - closure
 adds marked with their reasons, the final drop list (incl. accepted orphans) named; (3) each
 blocker with its fix, each warning listed. Never run past a blocker
@@ -477,36 +519,47 @@ Keep this install's own model and effort pins? An existing install often carries
 and ask its templates for the lines in one call (its `local=yes` rule may leave the name unasked). A name answer that
 differs from the line's `answer=` (any, on `answer=none`) adds `--instructions-file agents|claude` and a move
 `--instructions-at root|claude` to the installer call below, each a change on its own, so the installer runs.
-
-**First, is there anything to do?** Run the delta - `node "$TMP/repo/scripts/derive-state.js"
---delta --installed "$TMP/installed.json" --selection "$TMP/selection.txt" --picked "$TMP/raw.json"`
-prints one `add <line>` or `drop <line>` per change against step 1's read-back, or `none`, then
-the lines the run leaves OFF: `kept-off <line>` is a switched-off item the closure re-requires but
-the user never picked - report it as 'stays switched off; pick it in the walk to turn it on', never
-as added; `keep-parked plugin <name>` is a parked plugin the read-back would otherwise enable -
-pass it as a `--drop` whenever the installer runs, but it is no reason to run it. When it prints `none` AND no removals were accepted AND no env,
-permission-mode, plugin-settings or seats route change was chosen, print ONE line - `unchanged - nothing to
-install, nothing to remove` - and skip to step 12 (a rename or place answer is a change: the installer runs). Do not run the installer to prove it (measured: a run whose
-selection it had itself proved identical spent 2 API messages and 351,777 re-sent tokens on an
-installer pass whose only real effect was resetting the agent model/effort pins).
-
-Otherwise, run the installer **from the snapshot**, passing it back with `--source` so the run
-lands the same revision step 1 previewed. One fixed capture form, always - `2>&1 | tee
-"$TMP/install.log"` on the call itself, so the post-install read below has a file that was actually
-written (the shared contract is in `source-protocol.md`'s 'Capture the installer's own output').
-
-**At a root with a set-aside child, the keep before the call.** Each drop line shows `kept for <rels>` in the walk's tables. Its drops at a root with a set-aside child take the same keep call before its apply, once per item, as validate does: the call printed with the `include` output, whose `!!` case and user-scope plugin case apply here too.
-
-**In a child, the ignores before the call.** A dropped `from root` item is an ignore of the parent's item and an
-added `ignored` one takes its ignore back: one call before the installer, `node "$TMP/repo/scripts/workspace.js" ignore
---root . --add '<category> <name>'` per dropped `from root` row and `--remove` per added `ignored` row, joined by ` ; `,
-its lines reported. The delta's own `--drop` / `--add` lines still go on the installer call.
+Both go to the `plan` call below as they were answered: it reads those two lines itself, for the project at `--root .`, and
+prints each on the installer call only where it differs.
 
 **Before the call, the placement answer.** The installer runs only after the walk's last ask - 'Where each
 optional item installs' (`references/walk.md`) - was answered, or when the walk asked none (nothing optional
 kept, or the plugins layer not walked); the narration line before the call names which (`placement: answered` /
 `placement: not asked - <why>`). That answer is where the `--scope-of` flags come from, so an installer run
 before it owes a second run when the answer moves an item (audit 2026-10-20 C46, 878f253d).
+
+**At a root with a set-aside child, the keep before the call.** Each drop line shows `kept for <rels>` in the walk's tables. Its drops at a root with a set-aside child take the same keep call before its apply, once per item, as validate does: the call printed with the `include` output, whose `!!` case and user-scope plugin case apply here too.
+
+**First, is there anything to do?** Plan the run, once the placement answer is in, with ONE call:
+
+```bash
+node "$TMP/repo/scripts/apply-plan.js" plan --repo "$TMP/repo" --installed "$TMP/installed.json" --selection "$TMP/selection.txt" --picked "$TMP/raw.json" --scope <scope> --root . --delta-out "$TMP/delta.out" [--keep-pins] [--scope-of <item>=<global|project|local>]... [--docs-versioning git|local] [--instructions-file agents|claude] [--instructions-at root|claude] [--memory default|docs|custom [--memory-copy]] [--seats-route plugin|copy] [--kept-for-child '<line>']... [--other-changes <n>]
+```
+
+It derives each change against step 1's read-back, writes the raw delta to `$TMP/delta.out` (one `add <line>` or
+`drop <line>` per change, or `none`, then the `kept-off` and `keep-parked` lines) and prints `nothing to apply` or
+`run: <the installer call>`, then the lines the run leaves OFF: `kept-off <line>` is a switched-off item the closure
+re-requires but the user never picked - report it as 'stays switched off; pick it in the walk to turn it on', never
+as added; `keep-parked plugin <name>` is a parked plugin the read-back would otherwise enable - the printed call passes
+it as a `--drop` whenever the installer runs, but it is no reason to run it. Every answer the call rests on is one flag
+of it, passed as the Any OS line below shows it: `--keep-pins` on the pins ask's 'Keep them', one `--scope-of` per item the
+placement answer moved, `--docs-versioning` and the rest as that line's notes say. `--other-changes <n>` is the number of
+env, permission-mode and plugin-settings changes chosen, plus each removal the installer does not make. Each drop line the keep
+above took out of the drop set - a `!!` keep, or a user-scope plugin row, which takes no keep call (that file's two cases)
+- is one `--kept-for-child '<line>'`, the row's drop line from the walk table, such as `'skill npm'`, so that row's `--drop` flag is left off. When it prints `nothing to apply`, print ONE line - `unchanged - nothing to
+install, nothing to remove` - and skip to step 12 (a rename or place answer is a change: the installer runs). Do not run the installer to prove it (measured: a run whose
+selection it had itself proved identical spent 2 API messages and 351,777 re-sent tokens on an
+installer pass whose only real effect was resetting the agent model/effort pins).
+
+Otherwise, run the printed `run:` line **from the snapshot**; it passes `--source`, so the run
+lands the same revision step 1 previewed. One fixed capture form, always - `2>&1 | tee
+"$TMP/install.log"` after the printed line, so the post-install read below has a file that was actually
+written (the shared contract is in `source-protocol.md`'s 'Capture the installer's own output'). It is the installer's own call, in the form below, built from the same delta.
+
+**In a child, the ignores before the call.** A dropped `from root` item is an ignore of the parent's item and an
+added `ignored` one takes its ignore back: one call before the installer, `node "$TMP/repo/scripts/workspace.js" ignore
+--root . --add '<category> <name>'` per dropped `from root` row and `--remove` per added `ignored` row, joined by ` ; `,
+its lines reported. The delta's own `--drop` / `--add` lines still go on the installer call.
 
 - **Any OS:** `node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only [--add '<line>']... [--drop '<line>']... [--keep-pins] [--scope-of <item>=<global|project|local>]... [--docs-versioning git|local] [--instructions-file agents|claude] [--instructions-at root|claude] [--memory default|docs|custom [--memory-copy]] [--seats-route plugin|copy] 2>&1 | tee "$TMP/install.log"` - one `--add` per delta `add` line, one `--drop` per `drop` and `keep-parked` line, each quoted. One `--scope-of` per optional item the walk's last ask moved (`references/walk.md`, 'Where each optional item installs'), plus one per newly added item made global - none for 'Keep each where it is': an update keeps every item where it lives, and this flag is the one way one moves. The installer applies them on top of the SAME read-back step 1 showed, so an unwalked layer and a seat or hook switched off before this run stay exactly as they were. Never `--selection` on this seed: that route neither removes nor disables what the walk dropped, and it stamps every carried item as a pick.
 - **`ALFRED_CODE_SEED=shell`** - the resolve line reported `seed=shell` (`ALFRED_CODE_SEED` set to `shell`). The frozen OS twin is gone, so it no longer runs: print `the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer` and stop.
@@ -546,11 +599,20 @@ items had just been refreshed). On the Node seed a `--drop` is applied BY the in
   that scope takes.
 
 It does NOT uninstall a plugin.
+
+Where the installer ran, read what it did with ONE call - with 'nothing to apply' there is no log:
+
+```bash
+node "$TMP/repo/scripts/apply-plan.js" report --for configure --log "$TMP/install.log" --delta "$TMP/delta.out"
+```
+
+It prints the log's `installed/refreshed this run` line first, then the removal lines, each `--drop <line> not applied - something kept requires it`
+followed by its reason line; a `dropping plugin <name>` for a `keep-parked` name is already left out. A `skill <name> stays loaded`
+line is a skill the core plugin goes on carrying - report it as carried, never as removed.
+
 **Fixed order, three blocks:** (1) the installer run, summarized in ONE line (what landed, the
-stamp action) - never paste its output, and take the counts from the line that states them:
-`grep -E 'installed/refreshed this run' "$TMP/install.log"` (a `tail -20` of a 243-line log misses
-it, which is how the wrong post-check above was written); (2) removals - what the drops did, from
-`grep -E 'installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|plugin moved|plugin move failed|scope, not this run|narrower than this run|managed scope|removed \(dropped\)|overwriting a hand-edited copy' "$TMP/install.log"` (a `plugin moved` line is a scope move the walk asked for, reported as one: `<item>: <old> -> <new>`, the `!!` one with the line it names) - for each `--drop <line> not applied - something kept requires it` among them, its reason is `grep -F 'installed-only: required: <line> ' "$TMP/install.log"`; a `dropping plugin <name>` for a `keep-parked` name is no removal, leave it out,
+stamp action) - never paste its output, and take the counts from that `installed/refreshed this run` line; (2) removals - what the drops did, from
+the removal lines of that report (a `plugin moved` line is a scope move the walk asked for, reported as one: `<item>: <old> -> <new>`, the `!!` one with the line it names) - a `dropping plugin <name>` for a `keep-parked` name is no removal and the report leaves it out -
 one line per item, never deleted a second time by hand; then each removal the installer does not
 make, with its command shown before running it:
 `claude plugin uninstall <name> --scope <the scope step 1's inventory carries for it>` for a plugin -
@@ -575,6 +637,8 @@ run's first write to it). A run that dropped the plugin asked
 nothing at step 7 and applies nothing here.
 
 ## 12. AGENTS.md - the user's call
+
+A typed change skips this step ('A typed change').
 
 Not required - open with WHERE it lives and WHAT a yes changes, then AskUserQuestion (reconcile -
 recommended / skip); a 'no' ends the run cleanly. The location: the project's own AGENTS.md - `.claude/AGENTS.md` where the installer

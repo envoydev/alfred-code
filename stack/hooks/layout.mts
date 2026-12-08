@@ -533,7 +533,7 @@ export function readDotenv(file: string): Dotenv | null
 }
 
 // A JSON object as parsed: no array and no null.
-const isPlainObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value);
+const { isPlainObject } = workspaceFile;
 // A settings file's `env` object, or null when it is absent, unparseable or holds none.
 function settingsEnv(file: string): Record<string, unknown> | null
 {
@@ -759,7 +759,7 @@ export function applyVariables(projectRoot: string, env: Env = process.env): str
 }
 
 // ---- release 3: an ancestor's memory folder and docs root, fs/path only ----------------------------------------------
-// The managed settings file per OS - a twin of scripts/install/workspace.mts managedSettingsFile, which no hook requires.
+// The managed settings file per OS (https://code.claude.com/docs/en/managed-settings, 'Deploy a managed settings file') - the one definition; scripts/install/workspace.mts re-exports it.
 export function managedSettingsFile(platform: string = process.platform, env: Env = process.env): string
 {
     if (platform === 'darwin') return '/Library/Application Support/ClaudeCode/managed-settings.json';
