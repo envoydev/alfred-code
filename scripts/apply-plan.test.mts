@@ -69,9 +69,9 @@ test('check: prints the prereq report as stack-select does', () =>
     const got = check({ repo: REPO, selection, hooksAnswered: true });
     const theirs = path.join(dir, 'theirs.txt');
     // A machine missing a prereq binary (the Linux gate's container) gets a blocker: stack-select then exits 1, and
-    // check() reports the same blocker, so the exit code is compared rather than required to be 0.
+    // check() prints its lines plus one `blocker:` line per blocker, so both are compared rather than a clean run assumed.
     const run = spawnSync(process.execPath, [path.join(REPO, 'scripts', 'stack-select.js'), '--selection', selection, '--emit', theirs, '--check', '--hooks-answered'], { encoding: 'utf8' });
-    assert.strictEqual(got.report, run.stdout.trimEnd());
+    assert.strictEqual(got.report, [run.stdout.trimEnd(), ...got.blockers.map((need) => `blocker: ${need}`)].join('\n'));
     assert.strictEqual(run.status, got.blockers.length > 0 ? 1 : 0, run.stderr);
     assert.strictEqual(fs.readFileSync(got.selectionTxt, 'utf8'), fs.readFileSync(theirs, 'utf8'));
     assert.strictEqual(got.selectionTxt, path.join(dir, 'selection.txt'));
