@@ -149,6 +149,10 @@ const DEFERRED_SNAPSHOT_MS = 4000;
 const DEFERRED_SNAPSHOT_TRIES = 2;
 const BUDGETED_EVENTS = new Set(['SessionStart', 'PreToolUse', 'Stop', 'SubagentStart', 'SubagentStop']);
 const PROCESS_START = Date.now() - Math.round(process.uptime() * 1000);
+// Run in-process by the shell dispatcher, this script's own run starts at `GUARD_START`: its slow row counts from there, so
+// the dispatcher's boot and the guards ahead of it stay on the dispatcher's own slow row. The budget still counts from the
+// process start, which the host's hook timeout counts from.
+const OWN_START = (global as { GUARD_START?: number }).GUARD_START ?? PROCESS_START;
 let DEADLINE: number | null = null;
 const PHASES: Record<string, number> = {};
 const budgetLeft = () => (DEADLINE === null ? Infinity : DEADLINE - Date.now());
@@ -685,7 +689,7 @@ let RUN: { root: string, input: HookInput } | null = null;
 let DOCS: Docs | null = null;
 function slowRow() {
   if (DEADLINE === null || !RUN) return;
-  const totalMs = Date.now() - PROCESS_START;
+  const totalMs = Date.now() - OWN_START;
   const cut = Boolean(DOCS && ranOutOfTime(DOCS));
   if (totalMs < SLOW_MS && !cut) return;
   blockRow(RUN.root, RUN.input, `probe: slow - docs-session.js ran ${totalMs}ms on ${RUN.input.hook_event_name}${cut ? ', its git work cut by the time budget' : ''}`,
