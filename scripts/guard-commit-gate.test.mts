@@ -12,7 +12,7 @@ import test from 'node:test';
 // Non-English text is generated from code points (foreignWords): no other language is written into this repo's code.
 import { REVIEW_ROW, foreignWords, isolateHookSuite, legacyBlock, reviewedTranscript, userPick, verdictOf, blockText } from './hook-test-env.mts';
 import { loadManifest } from './install/manifest.mts';
-import { gitTimedOut } from '../stack/hooks/guard-ungated-commit-command.mts';
+import { GIT_BUDGET_MS, gitTimedOut } from '../stack/hooks/guard-ungated-commit-command.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 // ownTmp: the suite and every hook it spawns make their temp dirs under one dir of their own, removed after the run.
 isolateHookSuite({ ownTmp: true });
@@ -2620,8 +2620,75 @@ test('git timeout: a commit whose git diff outlasts the timeout is refused with 
   fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = diff ] && sleep 16; done\nexec '${real}' "$@"\n`, { mode: 0o755 });
   const r = gateWith(dir, 'git commit -am x', {}, { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` });
   assert.equal(r.status, 2, r.stderr.slice(0, 300));
-  assert.match(r.stderr, /git did not answer within 15s/);
+  assert.match(r.stderr, /git did not answer within 8s/);
   assert.match(r.stderr, /Run the same commit again/);
+});
+
+// The gate's git reads share one budget from the process start, so a slow machine meets the retry refusal before the host's
+// own timeout drops the verdict. A stub git sleeps 2 s on every call, so the unbudgeted run is far past the bound; Windows cannot run it as git.
+const slowGitBin = (seconds: number) => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'slow-git-'));
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nsleep ${seconds}\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  return { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` };
+};
+
+test('git budget: a commit on a slow git is refused with a retry inside the budget, by the dispatcher route', { skip: process.platform === 'win32' && 'a POSIX stub git' }, () => {
+  const dir = scratchRepo();
+  const env = slowGitBin(2);
+  const at = Date.now();
+  const r = runIn('shell-guards.js', { tool_name: 'Bash', tool_input: { command: 'git commit -m x' }, transcript_path: REVIEWED, cwd: dir }, {
+    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...env }, cwd: dir,
+  });
+  const ms = Date.now() - at;
+  assert.ok(ms <= GIT_BUDGET_MS + 1500, `the dispatcher took ${ms} ms, past the ${GIT_BUDGET_MS} ms budget`);
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /Run the same commit again/);
+});
+
+test('git budget: an MCP git_commit on a slow git is refused with a retry inside the budget', { skip: process.platform === 'win32' && 'a POSIX stub git' }, () => {
+  const dir = scratchRepo();
+  spawnSync('git', ['-C', dir, 'add', '-A'], { encoding: 'utf8' });
+  const env = slowGitBin(2);
+  const at = Date.now();
+  const r = runIn('guard-ungated-commit.js', { tool_name: 'mcp__git__git_commit', tool_input: { repo_path: dir, message: 'x' }, transcript_path: REVIEWED }, {
+    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...env }, cwd: dir,
+  });
+  const ms = Date.now() - at;
+  assert.ok(ms <= GIT_BUDGET_MS + 1500, `the MCP route took ${ms} ms, past the ${GIT_BUDGET_MS} ms budget`);
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /Run the same commit again/);
+});
+
+// The refusal names why a LATER review did not count, since the model reads only the older time and runs the same review again.
+test('review not counted: a later review pointed at free text names no path, and says so', () => {
+  const dir = scratchRepo('js');
+  const ago = (n: number) => new Date(Date.now() - n * 60 * 1000);
+  const call = (id: string, n: number, args?: string) => ({ type: 'assistant', timestamp: ago(n).toISOString(), message: { content: [{ type: 'tool_use', id, name: 'Skill',
+    input: args === undefined ? { skill: 'review-code' } : { skill: 'review-code', args } }] } });
+  const tp = writeTranscript(dir, 'nc-free', [call('c1', 30), resultRow(ago(29)), call('c2', 10, 'the staged changes'), resultRow(ago(9))]);
+  for (const f of ['a.js', 'b.js', 'c.js']) fs.utimesSync(path.join(dir, f), ago(120), ago(120));
+  fs.utimesSync(path.join(dir, 'a.js'), ago(20), ago(20));
+  writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
+  const r = gateWith(dir, 'git commit -am x', { transcript_path: tp });
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /a\.js changed after the last review of the code covering it started/);
+  assert.match(r.stderr, /pointed at .* names no path/);
+  assert.match(r.stderr, /the staged changes/);
+});
+
+test('review not counted: a later review that ends in prose with no Findings line says so', () => {
+  const dir = scratchRepo('js');
+  const ago = (n: number) => new Date(Date.now() - n * 60 * 1000);
+  const call = (id: string, n: number) => ({ type: 'assistant', timestamp: ago(n).toISOString(), message: { content: [{ type: 'tool_use', id, name: 'Skill', input: { skill: 'review-code' } }] } });
+  const tp = writeTranscript(dir, 'nc-prose', [call('c1', 30), resultRow(ago(29)), call('c2', 10), resultRow(ago(9), 'No findings.')]);
+  for (const f of ['a.js', 'b.js', 'c.js']) fs.utimesSync(path.join(dir, f), ago(120), ago(120));
+  fs.utimesSync(path.join(dir, 'a.js'), ago(20), ago(20));
+  writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
+  const r = gateWith(dir, 'git commit -am x', { transcript_path: tp });
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /a\.js changed after the last review of the code covering it started/);
+  assert.match(r.stderr, /no `Findings:` line/);
 });
 
 test('review proof 3.12: the WAIVED hint names no plan review', () => {

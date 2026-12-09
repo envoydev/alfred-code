@@ -147,7 +147,7 @@ const PROMOTE_FLOOR_MS = 2500;
 // again while nothing has written yet - each try cut at DEFERRED_SNAPSHOT_MS, at most DEFERRED_SNAPSHOT_TRIES of them.
 const DEFERRED_SNAPSHOT_MS = 4000;
 const DEFERRED_SNAPSHOT_TRIES = 2;
-const BUDGETED_EVENTS = new Set(['SessionStart', 'Stop', 'SubagentStart', 'SubagentStop']);
+const BUDGETED_EVENTS = new Set(['SessionStart', 'PreToolUse', 'Stop', 'SubagentStart', 'SubagentStop']);
 const PROCESS_START = Date.now() - Math.round(process.uptime() * 1000);
 let DEADLINE: number | null = null;
 const PHASES: Record<string, number> = {};
