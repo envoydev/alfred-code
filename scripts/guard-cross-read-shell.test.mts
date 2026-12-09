@@ -46,6 +46,21 @@ test('a cd anchor is followed', withFixture((fx) => {
   passes(fx, bash('cd src 2>/dev/null; cat x'), {}, 'a cd that stays in the project');
 }));
 
+test('a cd chain resolves each operand from the folder before its own cd', withFixture((fx) => {
+  fs.mkdirSync(path.join(fx.proj, 'sub', 'a'), { recursive: true });
+  passes(fx, bash('cd sub; cd ..; ls'), {}, 'a cd down and back up');
+  passes(fx, bash('cd sub/a && cd ../.. && ls'), {}, 'two levels down and back up');
+  const powershell = (command: string) => ({ tool_name: 'PowerShell', tool_input: { command } });
+  passes(fx, powershell('Set-Location sub; Set-Location ..; Get-ChildItem'), {}, 'the PowerShell spelling');
+  passes(fx, powershell('cd sub\\a; cd ..\\..; dir'), {}, 'the backslash spelling under PowerShell');
+  passes(fx, bash('pushd sub && pushd .. && ls'), {}, 'pushd');
+  fx.put('work/Other/x');
+  asks(fx, bash('cd ../Other && ls'), {}, 'a cd to a folder outside still asks');
+  asks(fx, bash(`cd ${path.dirname(fx.other)} && ls`), {}, 'a cd to an absolute outside folder still asks');
+  asks(fx, bash('cd .. && cat Other/x'), {}, 'a cd up past the root, then a relative read, still asks');
+  asks(fx, bash('cd sub; cd ../../../other-proj; ls'), {}, 'a chain that climbs past the root still asks');
+}));
+
 test('an inline script naming a path asks', withFixture((fx) => {
   asks(fx, bash(`node -e "require('fs').readFileSync('${fx.other}')"`), {}, 'node -e');
   asks(fx, bash(`python3 -c "open('${fx.other}').read()"`), {}, 'python3 -c');
