@@ -17,7 +17,9 @@ delete process.env.CLAUDE_PROJECT_DIR;
 const require = createRequire(import.meta.url);
 const ROOT = path.join(import.meta.dirname, '..');
 const HOOKS = path.join(ROOT, 'stack', 'hooks');
-const D8_MARKER = /\*\*Seats:\*\*|serial seats|[Hh]eavy session|'Model' bullet|SEATS_SKILLS|seatsFacts|modelFamily|MODEL_TIER|SEAT_PRICE|SEAT_IDS|priceMultiple/;
+// 'serial seats' is no marker word: one seat at a time in a shared tree is the user's pick of 2026-12-09, a different
+// mechanism from D8's heavy-session routing of build rows to Sonnet seats.
+const D8_MARKER = /\*\*Seats:\*\*|[Hh]eavy session|'Model' bullet|SEATS_SKILLS|seatsFacts|modelFamily|MODEL_TIER|SEAT_PRICE|SEAT_IDS|priceMultiple/;
 
 const filesUnder = (dir: string): string[] => fs.readdirSync(dir, { withFileTypes: true })
     .flatMap((e) => (e.isDirectory() ? filesUnder(path.join(dir, e.name)) : [path.join(dir, e.name)]));

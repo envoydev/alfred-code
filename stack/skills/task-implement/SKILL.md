@@ -5,7 +5,7 @@ description: "Use to build a task plan in this chat, task by task - 'execute the
 
 # Project Implementer - execute a verified plan, task by task, in one chat
 
-This is the build step of the single-session vertical: `task-design` produced the plan, `task-verify-plan` audited it, this executes it - one task at a time, in the plan's dependency order, in your context so every diff is inspectable as it lands. It carries the implementer seat's *execution protocol* only: the path-scoped rules attach the house skill per file type, and the task cards name the stack traps.
+This is the build step of the single-session vertical: `task-design` produced the plan, `task-verify-plan` audited it, this executes it - one task at a time, in the plan's dependency order, in your context, each diff inspectable as it lands. It carries the implementer seat's *execution protocol* only: the path-scoped rules attach the house skill per file type, and the task cards name the stack traps.
 
 The measurements behind these rules live in `references/evidence.md` - an audit appendix, not a run-time load.
 

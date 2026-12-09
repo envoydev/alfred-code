@@ -74,7 +74,7 @@ if ($Src) {
   Invoke-WebRequest -Uri "$RepoUrl/releases/latest/download/alfred-code.zip" -OutFile "$TMP/alfred-code.zip"
   Expand-Archive -LiteralPath "$TMP/alfred-code.zip" -DestinationPath "$TMP/repo"
 }
-$Ver = ((Get-Content "$TMP/repo/RELEASE-SOURCE" -ErrorAction SilentlyContinue | Where-Object { $_ -match '^version: ' }) -replace '^version: ', '').Trim()
+$Ver = "$((Get-Content "$TMP/repo/RELEASE-SOURCE" -ErrorAction SilentlyContinue | Where-Object { $_ -match '^version: ' }) -replace '^version: ', '')".Trim()
 if (-not $Ver) { $Ver = try { "$((Get-Content -Raw -LiteralPath "$TMP/repo/setup-plugin/.claude-plugin/plugin.json" | ConvertFrom-Json).version)" } catch { '' } }   # a plugin-cache entry carries no RELEASE-SOURCE
 $Show = { param($v) if ($v) { $v } else { '?' } }
 Write-Output "RESOLVED TMP=$TMP $(& $Show $Ver) seed=$Seed running=$(& $Show $Was) key=$(& $Show $Key)"

@@ -6,9 +6,9 @@ disable-model-invocation: true
 
 # Usage Report - token/tool report on stack skill runs
 
-You audit what alfred-code skill runs in this project actually cost: find the session transcripts, run the stack's offline analyzer over them, and write one report per session with the raw data next to it, so a later agent can re-analyze. The question every bundle answers is whether Claude Code with the stack is EFFICIENT in this project - in tokens and in effectiveness (did the work land, how many corrections it took, how many claims were checked) - so the analyzer prints an efficiency scorecard per session and the report carries an authored efficiency verdict built from it. The measurements behind these rules live in `references/evidence.md` - an audit appendix, not a run-time load.
+You audit what alfred-code skill runs in this project actually cost: find the session transcripts, run the stack's offline analyzer over them, and write one report per session with the raw data next to it, so a later agent can re-analyze. The question every bundle answers is whether Claude Code with the stack is EFFICIENT in this project - in tokens and in effectiveness (did the work land, how many corrections it took, how many claims were checked) - the analyzer prints a scorecard per session and the report carries an efficiency verdict built from it. The measurements behind these rules live in `references/evidence.md` - an audit appendix, not a run-time load.
 
-Run the audit from a FRESH session that names the target session id(s) - never from the tail of the session being audited. The work is offline and needs none of the audited chat's context, while an in-session run re-sends its whole context on every message - quote the floor the stop hook measured for this install, or say it is unmeasured, never a fixed figure.
+Run the audit from a FRESH session that names the target session id(s) - never from the tail of the session being audited. The work is offline and needs none of the audited chat's context; an in-session run re-sends its whole context on every message - quote the floor the stop hook measured for this install, or say it is unmeasured, never a fixed figure.
 
 ## When to use
 
@@ -58,7 +58,7 @@ echo "tmp: $TMP"
 echo "src: ${SRC:-absent}"
 ```
 
-Each Bash call is its own shell, so `$TMP` and `$SRC` are gone by the next call: every later command pastes the two paths this block PRINTED, written `<tmp>` and `<src>` below. Then, when it printed a `src:` path, `cp -R "<src>" "<tmp>/repo"` - nothing is downloaded. Only on `src: absent`:
+Each Bash call is its own shell, so `$TMP` and `$SRC` are gone by the next call: every later command pastes the two paths this block PRINTED, written `<tmp>` and `<src>` below. Then, when it printed a `src:` path, `cp -R "<src>" "<tmp>/repo"`. Only on `src: absent`:
 
 ```bash
 curl -fsSL -o "<tmp>/stack.tar.gz" https://github.com/envoydev/alfred-code/releases/latest/download/alfred-code.tar.gz

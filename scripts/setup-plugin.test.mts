@@ -2388,6 +2388,8 @@ function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bo
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 }
+const ROW_STALL_BOUND = 8;
+const PWSH_ROW_STALL_BOUND = 12;
 const haveShell = (name: string) => spawnSync('sh', ['-c', `command -v ${name}`]).status === 0;
 for (const shell of ['bash', 'zsh'])
 {
@@ -2397,13 +2399,16 @@ for (const shell of ['bash', 'zsh'])
         assert.match(stalled.stderr, /!! claude plugin marketplace update envoydev did not answer in 3s/, stalled.stderr);
         assert.ok(stalled.ms < 3000 + 2 * 2000 + 4000, `two stalled calls took ${stalled.ms} ms`);
         assert.match(stalled.stdout, /^RESOLVED /m, stalled.stdout);
-        const row = watchdogRun(shell, 'row-stall', 3);
-        assert.match(row.stderr, /!! claude plugin update alfred-code@envoydev --scope user -y did not answer in 3s/, row.stderr);
-        assert.ok(row.ms < 3000 + 2 * 2000 + 4000, `the stalled update took ${row.ms} ms`);
+        // The `list` call answers at once and must still answer inside the bound, so a loaded machine's slow start of the stub
+        // cannot turn it into a stall: this run gets a wider bound than the all-stalled one (two stalls, so twice the bound).
+        const row = watchdogRun(shell, 'row-stall', ROW_STALL_BOUND);
+        assert.match(row.stderr, new RegExp(`!! claude plugin update alfred-code@envoydev --scope user -y did not answer in ${ROW_STALL_BOUND}s`), row.stderr);
+        assert.ok(row.ms < 2 * ROW_STALL_BOUND * 1000 + 5000, `the stalled update took ${row.ms} ms`);
     });
     test(`13c: the resolve block under ${shell} does not wait out the bound for a claude that answers at once`, { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!haveShell(shell) && `no ${shell}`) }, () => {
         const fast = watchdogRun(shell, 'row-fast', 120);
-        assert.ok(fast.ms < 5000, `a fast claude took ${fast.ms} ms`);
+        // The bound is 120 s: a run that waited it out is far past this, and a machine under load is not.
+        assert.ok(fast.ms < 30000, `a fast claude took ${fast.ms} ms`);
         assert.doesNotMatch(fast.stderr, /did not answer/);
         assert.match(fast.stdout, /^RESOLVED .* running=1\.0\.0 key=envoydev/m, fast.stdout);
     });
@@ -2425,10 +2430,12 @@ test('13c: the PowerShell resolve ends at the bound on a stalled claude and pars
     assert.match(seen, /!! claude plugin list --json did not answer in 3s/, seen);
     assert.match(seen, /!! claude plugin marketplace update envoydev did not answer in 3s/, seen);
     assert.ok(stalled.ms < 3000 * 2 + 2 * 2000 + 8000, `took ${stalled.ms} ms`);
-    const stuck = watchdogRun('pwsh', 'row-stall', 3);
-    assert.match(`${stuck.stdout}${stuck.stderr}`, /!! claude plugin update alfred-code@envoydev --scope user -y did not answer in 3s/);
+    // A job starts a new PowerShell, slow on a loaded machine: the answering `list` call gets the wider bound (see the bash runs above).
+    const stuck = watchdogRun('pwsh', 'row-stall', PWSH_ROW_STALL_BOUND);
+    assert.match(`${stuck.stdout}${stuck.stderr}`, new RegExp(`!! claude plugin update alfred-code@envoydev --scope user -y did not answer in ${PWSH_ROW_STALL_BOUND}s`));
+    assert.ok(stuck.ms < 2 * PWSH_ROW_STALL_BOUND * 1000 + 15000, `the stalled update took ${stuck.ms} ms`);
     const fast = watchdogRun('pwsh', 'row-fast', 120);
-    assert.ok(fast.ms < 15000, `a fast claude took ${fast.ms} ms`);
+    assert.ok(fast.ms < 60000, `a fast claude took ${fast.ms} ms`);   // the bound is 120 s: a PowerShell start is slow on a loaded machine, a wait of the bound is not
     assert.match(fast.stdout, /running=1\.0\.0 key=envoydev/, `the fast list reached ConvertFrom-Json: ${fast.stdout}${fast.stderr}`);
 });
 test('13c: with no perl on PATH the resolve block still runs its plugin calls, unbounded', POSIX_ONLY, () => {

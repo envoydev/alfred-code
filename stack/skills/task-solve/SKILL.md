@@ -18,7 +18,7 @@ run-time load.
 
 ## State - the plan folder is truth and cursor
 
-- **The plan folder** (`<docs-path>/work/plans/<feature>/`): `<feature>.md` the design, frozen at approval; `status.json` every stamp, tick and the resume note - the one cursor (step, modes, next task). Each stop runs `cursor` before its ask. Never edit `status.json`, `scoring.json` or an approved plan: only the script writes. On any conflict, the folder wins.
+- **The plan folder** (`<docs-path>/work/plans/<feature>/`): `<feature>.md` the design, frozen at approval; `status.json` every stamp, tick and the resume note - the one cursor (step, modes, next task). Each stop runs `cursor` before its ask. Never edit `status.json`, `scoring.json` or an approved plan: only the script writes.
 - **Handoff notes** (`node .claude/hooks/handoff.js`) are the seats' hand-offs in agents and serial modes
   (`<feature>/<contract_version>/<seat>/<task>`), never a second cursor.
 
@@ -86,7 +86,7 @@ Next: <its first move> -> <the steps left>.
 **Autonomy waiver (AUTO).** When the user explicitly asks for a no-stops run ('run all
 recommended without asking me'), never self-authorize silently - write `<project root>/<data root>/state/approvals/APPROVAL`,
 first line `AUTO - "<their words, verbatim>"`, say in one line that stops are waived, and take each stop's recommended option; the
-pre-commit checkpoint and its receipt still apply. A session past the trigger, or one that already closed a cycle, first puts ONE ask - 'Start AUTO here (Recommended)', then the fresh-session resume - and AUTO starts after its answer. The stamp belongs to the session that dispatches - written when its own decision lands, deleted at its own close; an earlier session's leftover stamp is not consent. `references/step-mechanics.md` holds the rest.
+pre-commit checkpoint and its receipt still apply. A session past the trigger, or one that already closed a cycle, first puts ONE ask - 'Start AUTO here (Recommended)', then the fresh-session resume - and AUTO starts after its answer. Stamps: an earlier session's leftover stamp is not consent. `references/step-mechanics.md` holds the rest.
 
 ## Size first
 
@@ -106,7 +106,7 @@ The size can be raised mid-run, never lowered - re-checked before a trivial or s
 | cross | more than one domain | the cross-domain orchestrator (`/task-solve-cross`, the user's command) |
 
 Floor: auth, secrets, input parsing, permissions, a public contract or a migration is never below
-standard, whatever the file count.
+standard.
 
 ## Full spec - design and audit as one step
 
@@ -128,12 +128,12 @@ The stamps are step 2's and 3's (`gate`, `approve --mode <session|agents|serial>
 
 ## The steps
 
-Each step that names a skill INVOKES it via the Skill tool - again on every new cycle, even when an earlier cycle loaded it. Except a capture a step-6 close-out
+Each step that names a skill INVOKES it via the Skill tool, on every new cycle too. Except a capture a step-6 close-out
 line names: a POINTER for the user to type, never a call.
 
 1. **DESIGN** - run `task-design`, with `habits-clarify` loaded first, once the `Size:` and `Spec:` lines
    are printed. It writes and syncs `<feature>.md`, its design rules settled IN it for step 5. *Stop* -
-   none on a full spec, where step 2 follows in the same step (above).
+   none on a full spec (above).
 2. **GATE** - run `task-verify-plan` over the plan in the mode step 1 ran - no mode ask. It
    records its eight-field block through `gate`: `Gated: passed`; `passed - <N> fixes applied` for the
    non-judgment fixes it landed in this step, each named in the stop's `Result:` line; or the gaps,
@@ -151,8 +151,8 @@ line names: a POINTER for the user to type, never a call.
    ask is this stop too ('Not yet' is the route-back).
 3. **APPROVE** - Read `references/step-mechanics.md` now - it holds this ask's mode-fit rule and steps 4-6; this stop's `Result:` line carries `mechanics: read` as the receipt. Then load
    `habits-execution-strategy` (the Skill tool); its `Execution:` line is the
-   mode-fit reason. Then present the gated plan and put the gate through ONE question whose
-   options each NAME the mode:
+   mode-fit reason. Then present the gated plan; ONE question puts the gate, its
+   options each NAMING the mode:
 
    ```ask
    The plan is gated. Build it <in this session | through the seats>: <the mode-fit reason>.
@@ -168,14 +168,13 @@ line names: a POINTER for the user to type, never a call.
    Record it with `approve --mode <session|agents|serial>` after the answer, quoting the pick as the approval
    words - nothing builds without it.
 4. **BUILD** - per the approved mode:
-   - *session*: run `task-implement` - it starts, ticks and resumes each task through the script.
-   - *serial seats* (`approve --mode serial`): the agents dispatch, ONE seat at a time; the session edits nothing meanwhile.
-   - *agents*: fan the task cards out to the matching `<stack>-implementer` seats, each dispatched
-     exactly as the roster spells it, by the
+   - *session*: run `task-implement` (it ticks each task through the script).
+   - *agents*, or *serial seats* (`approve --mode serial`: ONE seat at a time, the session editing nothing meanwhile): fan the task
+     cards out to the matching `<stack>-implementer` seats, each dispatched exactly as the roster spells it, by the
      step mechanics' dispatch rules - the approval stamp first, the contract version and the card's
      docs anchors in every brief, no isolation, no `model:` override.
    Every mode builds to the step mechanics' bar and build-time stop list. State what blocks
-   and what is done, then ONE ask - never 'retry the same command' or 'you run it':
+   and what is done, then ONE ask - never 'retry' or 'you run it':
 
    ```ask
    <What blocks task N>. <The in-session route> finishes it here - the task cannot close without it.

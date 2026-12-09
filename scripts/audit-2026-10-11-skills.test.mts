@@ -169,7 +169,8 @@ test('2ca8e8ee#1 #2: the upgrade gate follows a printed plan and offers the in-s
     assert.match(flat(up), /Load `habits-execution-strategy` \(the Skill tool\); its `Execution:` line is the mode reason/);
     const strat = flat(read('stack/skills/habits-execution-strategy/SKILL.md'));
     assert.match(strat, /Inside a flow that owns dispatch - the solve flows, the diagnose flow, the version-upgrade flow -/);
-    assert.match(strat, /the flow's seats stand until the user picks in-session there/);
+    // Task 12 reworded the clause: the mark moves to the serial-seats option where the flow offers one, else the in-session one, and never past the gate.
+    assert.match(strat, /A `serial` verdict moves the gate's mark to the in-session option - to the serial-seats option from 4 task cards, where the flow offers one - never past the gate: the user's pick there decides whether seats run/);
 });
 
 // 42951e5b#2: the plan audit applied a 'non-judgment' fix that dropped a correct `-p:Platform=x86` from the test

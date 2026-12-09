@@ -12,7 +12,7 @@ this cycle, not remembered from an earlier one.
 
 - Mode fit - the step-3 approve ask
 - The APPROVAL stamp - writing it, and its lifetime
-- Agents-mode dispatch - step 4
+- Agents and serial-seats dispatch - step 4
 - The build bar - every mode
 - Background runs - the one start line
 - Reviewer fit - the step-4 stop's recommendation
@@ -34,7 +34,8 @@ Three build modes, the recommendation decided per plan by the `Execution:` verdi
   multiple of its dispatched build).
 - **serial seats** - each task card goes to its stack's `<stack>-implementer` seat, ONE at a time, in the shared tree. The
   session edits and builds nothing while a seat runs, so no two builds touch one `obj/bin`. Fits a serial plan of 4 or more
-  task cards, each owned by one stack's seat, where the cards depend on each other or share a build output.
+  task cards, each owned by one stack's seat, where the cards depend on each other or share a build output. Its dispatch rules are
+  'Agents and serial-seats dispatch' below, the approval stamp first.
 
 The verdict maps straight to the mark: `parallel seats` recommends agents; `serial` with 4 or more task cards recommends serial seats;
 `serial` with fewer cards, and `batched`, recommend session. A pick of serial seats is recorded as `approve --mode serial`, never `agents`, so a resumed build
@@ -45,8 +46,9 @@ available; where it is not, the ask offers session only and says so.
 
 ## The APPROVAL stamp - writing it, and its lifetime
 
-The waiver's root stamp, its `AUTO` first line and the 'an earlier session's stamp is not consent' rule
-are in `SKILL.md`, and step 4's per-plan APPROVED stamp is under 'Agents-mode dispatch' below; these are the mechanics around both.
+The waiver's root stamp and its `AUTO` first line are in `SKILL.md`, and step 4's per-plan APPROVED stamp is under
+'Agents and serial-seats dispatch' below; these are the mechanics around both. The waiver's stamp belongs to the session that
+dispatches - written when its own decision lands, deleted at its own close; an earlier session's leftover stamp is not consent.
 
 - A relative write follows whatever cwd the shell drifted to, and the dispatch then bounces
   because the guard reads the absolute path.
@@ -76,11 +78,12 @@ are in `SKILL.md`, and step 4's per-plan APPROVED stamp is under 'Agents-mode di
   cache's own life - 5 min or 1 h, else 1 h; an explicit hour count overrides): the prompt that ends it is offered the
   fresh session by the hook, and the next ask lists it.
 
-## Agents-mode dispatch - step 4
+## Agents and serial-seats dispatch - step 4
 
 Each task card goes to its stack's `<stack>-implementer` seat, dispatched exactly as the roster
 spells it - a flat fan-out with the main
-session the only orchestrator:
+session the only orchestrator. Agents mode sends the cards at once; serial seats (`approve --mode serial`) send ONE card at a
+time and start the next only when that seat's report has landed. Every rule below holds for both:
 
 - **The stamp first.** Write the approval gate file first - first line `APPROVED <contract_version> - "<the step-3 answer, verbatim>"` (under auto-run the hook's `AUTO` stamp already stands - leave it)
   (the dispatch hook blocks an unstamped implementer). It is the plan's own - `<plan id>` is the plan folder's name. Write the stamp at the ABSOLUTE path `<project root>/<data root>/state/approvals/<plan id>/APPROVAL` with the Write tool, and give every implementer brief the line `plan: <plan id>` - the dispatch hook passes a brief only on its own plan's stamp. DELETE it when the fan-out completes,
