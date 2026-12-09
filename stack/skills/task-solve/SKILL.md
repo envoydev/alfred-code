@@ -7,8 +7,8 @@ argument-hint: "<the task, feature or bug>"
 
 # Solve Task - the gated single-chat vertical
 
-One task/feature/bug, six steps, and the user holds the gate between every two. The four twin
-skills do the work; this skill owns the chain, the stops, the modes and the cursor.
+One task/feature/bug, six steps, and the user holds the gate between every two. The twin
+skills do the work; this one owns the chain, stops, modes and cursor.
 Its measurements live in `references/evidence.md` - an audit appendix, not a
 run-time load.
 
@@ -18,19 +18,19 @@ run-time load.
 
 ## State - the plan folder is truth and cursor
 
-- **The plan folder** (`<docs-path>/work/plans/<feature>/`): `<feature>.md` the design, frozen at approval; `status.json` every stamp, tick and the resume note - the one cursor (step, modes, next task). Each stop runs `cursor` before its ask. Never edit `status.json`, `scoring.json` or an approved plan: only the script writes.
+- **The plan folder** (`<docs-path>/work/plans/<feature>/`): `<feature>.md` the design, frozen at approval; `status.json` every stamp, tick and the resume note - the one cursor (step, modes, next task). Each stop runs `cursor` before its ask. Never edit `status.json`, `scoring.json` or an approved plan: only the script writes. On any conflict, the folder wins.
 - **Handoff notes** (`node .claude/hooks/handoff.js`) are the seats' hand-offs in agents and serial modes
   (`<feature>/<contract_version>/<seat>/<task>`), never a second cursor.
 
 **On invocation, resume before starting** - both before step 1, in this order:
 
-1. `node .claude/hooks/handoff.js left <feature>` - always, a new request included (the seats' notes, by name).
+1. `node .claude/hooks/handoff.js left <feature>` - always, a new request included.
 2. Only when `<docs-path>/work/plans/<feature>/` exists: `node .claude/hooks/plan-status.js resume --plan <that folder>`.
    A new request has no folder yet - skip it, never guess an id.
 
-A cycle mid-flight resumes at its cursor - never restart a passed step. A resume paste that lands in a chat still holding the earlier cycle's conversation (no
+A cycle mid-flight resumes at its cursor, never at a passed step. A resume paste that lands in a chat still holding the earlier cycle's conversation (no
 `/clear` between) is answered with one line - `/clear first, then paste it again` - and nothing else.
-A NEW cycle after a finished one in this session offers the fresh-session hand-off
+A NEW cycle after a finished one here offers the fresh-session hand-off
 in its first ask, after the in-session option. A cycle mid-build reads `Resume: step 4 BUILD - mode session - next task 2`.
 
 Invoked with no request and no plan to resume, the one reply is an ask for the task - nothing runs before its answer.
@@ -47,11 +47,10 @@ Progress:  <N> of <M> steps
 Leftovers: <what this run started and did not finish | none>
 ```
 
-`none` is an answer, an omitted line is not; bold labels count, a status table does not.
+`none` is an answer, an omitted line is not; bold labels count, a table does not.
 
 **Every ask marks exactly one option `(Recommended)`, listed first** - the move this stop's rule
-recommends, the reason in its description. An ask with no mark is malformed: rebuild it before
-sending. A multi-select question marks one option too - or asks each judgment item as its own yes/no
+recommends, the reason in its description. An unmarked ask is malformed: rebuild it. A multi-select question marks one option too - or asks each judgment item as its own yes/no
 question; every option marked reads as a blanket approval. The templates below mark the usual pick;
 a stop's own rule may move the mark, never add a second. A step-done stop:
 
@@ -62,7 +61,7 @@ a stop's own rule may move the mark, never add a second. A step-done stop:
 - 'Resume in a fresh session' - required past the fresh-session trigger below
 ```
 A reply that ASKS is no pick: answer it and end the turn - the stop stays open. The options are
-concrete; free text comes through the built-in Other. Where the harness has no such tool, list the same options in plain
+concrete; free text comes through the built-in Other. Without such a tool, list the same options in plain
 text and END THE TURN.
 
 **The fresh-session resume.** A fresh session (`/clear`) resumes from the plan folder alone. Once the cycle has crossed the install's
@@ -128,7 +127,7 @@ The stamps are step 2's and 3's (`gate`, `approve --mode <session|agents|serial>
 
 ## The steps
 
-Each step that names a skill INVOKES it via the Skill tool, on every new cycle too. Except a capture a step-6 close-out
+Each step that names a skill INVOKES it via the Skill tool, again on every new cycle, even when an earlier cycle loaded it. Except a capture a step-6 close-out
 line names: a POINTER for the user to type, never a call.
 
 1. **DESIGN** - run `task-design`, with `habits-clarify` loaded first, once the `Size:` and `Spec:` lines
@@ -168,16 +167,16 @@ line names: a POINTER for the user to type, never a call.
    Record it with `approve --mode <session|agents|serial>` after the answer, quoting the pick as the approval
    words - nothing builds without it.
 4. **BUILD** - per the approved mode:
-   - *session*: run `task-implement` (it ticks each task through the script).
+   - *session*: run `task-implement` (it ticks each task via the script).
    - *serial seats* (`approve --mode serial`): the agents dispatch, ONE seat at a time; the session edits nothing meanwhile.
    - *agents*: fan the task cards out to the matching `<stack>-implementer` seats, each dispatched exactly as the roster spells it, by the
      step mechanics' dispatch rules - the approval stamp first, the contract version and the card's
      docs anchors in every brief, no isolation, no `model:` override.
    Every mode builds to the step mechanics' bar and build-time stop list. State what blocks
-   and what is done, then ONE ask - never 'retry' or 'you run it':
+   and what is done, then ONE ask - never 'retry the same command' or 'you run it':
 
    ```ask
-   <What blocks task N>. <The in-session route> finishes it here.
+   <What blocks task N>. <The in-session route> finishes it here - the task cannot close without it.
    - 'Re-scope around it - <the in-session route> (Recommended)' - <what the route does, one line>
    - 'Drop the blocked part and close on the rest' - <what stays unbuilt>
    - 'Wait for the blocker to clear' - the run stops here until you say go
@@ -191,7 +190,7 @@ line names: a POINTER for the user to type, never a call.
    - 'Resume in a fresh session' - the resume block ends this turn; this chat stops here
    ```
 
-   *Stop* at the build's end - and this stop chooses the reviewer for step 5. Its first sentence is
+   *Stop* at the build's end, which chooses the reviewer for step 5. Its first sentence is
    the gate's own verdict line, quoted; a red the run root-caused outside the diff is quoted red,
    its cause named, never called green:
 
@@ -267,7 +266,7 @@ line names: a POINTER for the user to type, never a call.
 - Never pass a stop without the user's explicit word, and never approve the plan yourself - the
   APPROVE stamp records the user's decision, not yours; an answer that names no build mode
   approves nothing.
-- Never dispatch a seat the user did not choose at a stop - dispatch is explicit-only house-wide.
+- Never dispatch a seat the user did not choose at a stop - dispatch is explicit-only.
 - Never keep cycle state only in chat: what the status file lacks does not exist.
 
 Flat plans (until 4.0.0) are stamped in the file.

@@ -144,6 +144,10 @@ test('next: a SELF grade over the level says it cannot pass and offers no fix ro
     assert.deepStrictEqual(next('sf1').slice(0, 2), [`ask-continue ${over.id} recommend accept`,
         "Ceiling: 79/100 (level 80) - a SELF grade cannot pass: the draft waits for the user's approval or an independent grade"]);
     assert.ok(!next('sf1').some((l) => /^revise|^fix /.test(l)));
+    const under = start('sf2', [], 'designer-plan');
+    fs.writeFileSync(under['score-file'], `self: test\n${cardBody(rows100(60), [])}`);
+    assert.ok(!next('sf2').join('\n').includes('cannot pass'));
+});
 // A SELF grade is kept for the user under --auto (the user is the approval); without --auto the user's own accept is.
 test('next: under --auto a SELF round recommends keep, over the level or under it; without --auto a SELF 100 recommends accept', () => {
     const over = start('sf3'); fs.writeFileSync(over['score-file'], selfCard(100));
@@ -157,20 +161,38 @@ test('next: a SELF 70 with closable room to 95 is revised; a SELF 100 never is; 
     const tags = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`c${71 + i}`, '[closable]']));
     const room = start('sf5'); fs.writeFileSync(room['score-file'], `self: test\n${cardBody(rows100(70, { tags }), [])}`);
     const out = next('sf5');
-    assert.strictEqual(out[0], 'revise');
-    assert.ok(!out.some((l) => /^release|passed/i.test(l) && !/NOT PASSED/.test(l)));
+    assert.deepStrictEqual(out, ['revise'], 'a SELF 70 with closable room is sent to a fix round: no release line, no pass');
     const r = grade({ scoreText: `self: test\n${cardBody(rows100(70, { tags }), [])}`, rubric: R100, level: 80, self: true });
     assert.deepStrictEqual([r.total, r.ceiling, r.verdict], [70, 95, 'fail']);
     const held = next('sf3');
     assert.ok(!held.some((l) => /^(revise|fix )/.test(l)));
 });
+// The user's pick of 2026-12-09: a SELF grade never passes. A round that mixes one with an independent grade is judged by the
+// independent grades alone, so the SELF grade neither lifts a failing round nor sinks a passing one.
+const mixed = (slug: string, selfText: string, independent: number) => {
+    const s = start(slug); fs.writeFileSync(s['score-file'], selfText);
+    graded(slug, { total: independent, regradeOf: s.id });
+    return s.id;
+};
+const nextAt90 = (slug: string) => cli(['next', ...at(slug), '--level', '90', '--rounds', '3', '--rubric', R100_FILE]).stdout.split('\n').filter(Boolean);
+test('next: a round of SELF 60 and independent 95 at level 90 passes on the independent grade, not the mean', () => {
+    const id = mixed('mx1', selfCard(60), 95);
+    assert.deepStrictEqual(nextAt90('mx1').slice(0, 2), [`release ${id}`, 'Scored: 95/100 (level 90) - 2 run(s) - independent - designer-plan']);
+});
+test('next: a round of a held SELF 100 and independent 85 at level 90 fails: the SELF grade lifts nothing', () => {
+    mixed('mx2', selfCard(100), 85);
+    const out = nextAt90('mx2');
+    assert.strictEqual(out[0], 'revise', out.join('\n'));
+    assert.ok(!out.some((l) => /^release/.test(l)), out.join('\n'));
+});
+test('next: a round holding only SELF grades is still judged as SELF', () => {
+    const a = start('mx3'); fs.writeFileSync(a['score-file'], selfCard(100));
+    const b = start('mx3', ['--regrade-of', a.id]); fs.writeFileSync(b['score-file'], selfCard(95));
+    assert.strictEqual(nextAt90('mx3')[0], `ask-continue ${a.id} recommend accept`);
+});
 test('next: a held SELF round keeps the needs-human items after the SELF text', () => {
     const f = start('sf6'); fs.writeFileSync(f['score-file'], `self: test\n${cardBody(rows100(95, { tags: { c96: '[needs: the retention period]' } }), [])}`);
     assert.match(next('sf6')[1] ?? '', /a SELF grade cannot pass: the draft waits for the user's approval or an independent grade; the retention period$/);
-});
-    const under = start('sf2', [], 'designer-plan');
-    fs.writeFileSync(under['score-file'], `self: test\n${cardBody(rows100(60), [])}`);
-    assert.ok(!next('sf2').join('\n').includes('cannot pass'));
 });
 test('grade: exit 2 on a missing row, an unknown id or no Findings section', () => {
     for (const text of [card100(99, [], { drop: 'c100' }), card100(100, [], { extra: 'zz' }), card100(100, null)])
@@ -634,6 +656,17 @@ test('SKILL.md: the description, the session-id layout line, the roster clause, 
     assert.ok(body.includes('the continue question alone') && body.includes('`task:` path') && body.includes('--auto'), 'auto-mode and TASK');
     assert.ok(body.includes('references/outputs.md'), 'the outputs table');
     assert.ok(read('docs/alfred-code.html').includes('mode-output-scoring/references/outputs.md'), 'the HTML links the table (AC28)');
+});
+
+// `--auto` follows presence, not the mode alone: the same away rule the hooks use (no typed prompt in the last 10 minutes), so a user
+// at the terminal gets the plain continue ask.
+test('SKILL.md passes --auto to next only while the user is away: auto-run on and no typed prompt in the last 10 minutes', () => {
+    const body = squash(split(read('stack/skills/mode-output-scoring/SKILL.md')).body);
+    assert.ok(body.includes('plus `--auto` only while the user is away - auto-run is on'), 'the pass rule names the away condition');
+    assert.ok(body.includes('no prompt of theirs was typed in the last 10 minutes'), 'the away rule is the hooks\' 10 minutes');
+    assert.ok(body.includes('a user at the terminal gets the plain ask, never the auto-shaped one'));
+    assert.ok(body.includes('While the user is away (auto-run on and no typed prompt in the last 10 minutes; pass `--auto` to `next`)'), 'the auto-shape paragraph names it too');
+    assert.ok(!body.includes('plus `--auto` when auto-run is on'), 'the mode-only rule is gone');
 });
 
 // The A/B's phase 3 (2026-10-28): a round-0 finding asked for a repeat cancel to be ruled on, the revision added a reject

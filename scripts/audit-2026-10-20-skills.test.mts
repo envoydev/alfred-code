@@ -170,6 +170,16 @@ test('C46: the per-item gaps', () =>
     assert.match(flat(read('stack/rules/alfred-quality-gates.md')), /text inside quote marks is copied from the retrieved result, never paraphrased/);
 });
 
+// The size fix of the serial-seats change cut four meanings out of task-solve to stay under its cap, each is back.
+test('task-solve keeps its four meanings under the cap: the folder wins, a skill loads again each cycle, no blind retry, the blocker ask\'s cost', () =>
+{
+    const solve = flat(body('stack/skills/task-solve/SKILL.md'));
+    assert.ok(solve.includes('only the script writes. On any conflict, the folder wins.'));
+    assert.ok(solve.includes('again on every new cycle, even when an earlier cycle loaded it'));
+    assert.ok(solve.includes("never 'retry the same command' or 'you run it'"));
+    assert.ok(solve.includes('finishes it here - the task cannot close without it.'));
+});
+
 // The always-on budget the clauses above are charged to (lint 33 holds the cap; this holds the track's own share).
 test('the clauses stay inside the always-on budget, and task-solve inside its re-attach cap', () =>
 {

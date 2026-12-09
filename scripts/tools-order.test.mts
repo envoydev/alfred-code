@@ -1476,6 +1476,19 @@ test('a git source is read with an optional .git or @ref, from any host, and onl
         assert.strictEqual(typeOfArgs(word).type, null, word);
 });
 
+// A ref after `@` may hold a slash (`feature/x`, `release/1.2`), and the owner and name of a git host read in any letter case.
+test('a git source with a ref holding a slash, or an owner and name in another letter case, is still the row\'s source', () =>
+{
+    const adapters = tools.readAdapters();
+    const typeOfArgs = (word: string) => tools.classify({ command: 'uvx', args: ['--from', word, 'serena'] }, { adapters });
+    for (const word of ['git+https://github.com/oraios/serena@feature/x', 'git+https://github.com/oraios/serena.git@release/1.2/rc',
+        'git+https://github.com/Oraios/Serena', 'git+https://github.com/ORAIOS/SERENA.git@v1', 'git+ssh://git@example.com/Mirror/Oraios/Serena@feature/x#subdirectory=y'])
+        assert.deepStrictEqual(typeOfArgs(word), { type: 'serena', version: null, atPin: false }, word);
+    // a longer name or owner stays another source, whatever the case or the ref
+    for (const word of ['git+https://github.com/oraios/Serena-Extras@feature/x', 'git+https://github.com/Other/serena@feature/x', 'git+https://github.com/xOraios/serena'])
+        assert.strictEqual(typeOfArgs(word).type, null, word);
+});
+
 test('the account file adds this project\'s local-scope and the user-scope registrations, taken only from those two keys', () =>
 {
     const s = sandbox();
@@ -1490,6 +1503,28 @@ test('the account file adds this project\'s local-scope and the user-scope regis
         assert.ok(navOf(s.line()).includes(`: ${SERENA_RANK}`), 'user scope');
         s.write(accountPath(s), { someOtherKey: { mcpServers: { serena: GIT_SERENA } }, projects: { [s.root]: { other: { serena: GIT_SERENA } } } });
         assert.ok(navOf(s.line()).includes(': LSP > Grep.'), 'no other key is read');
+    }
+    finally { s.done(); }
+});
+
+// code.claude.com/docs/en/mcp, 'Disable a server without removing it': a toggle is recorded per project in ~/.claude.json, and
+// `disabledMcpServers` is the opt-out list of servers Claude Code does not connect to. A server off for this project is not reached.
+test('a serena listed in this project\'s disabledMcpServers in the account file does not lead navigation; another project\'s list does not matter', () =>
+{
+    const s = sandbox();
+    try
+    {
+        bare(s);
+        s.write(accountPath(s), { mcpServers: { serena: GIT_SERENA }, projects: { [s.root]: { disabledMcpServers: ['serena'] } } });
+        assert.ok(navOf(s.line()).includes(': LSP > Grep.'), `user scope, off here: ${navOf(s.line())}`);
+        s.write(accountPath(s), { projects: { [s.root]: { mcpServers: { serena: GIT_SERENA }, disabledMcpServers: ['serena'] } } });
+        assert.ok(navOf(s.line()).includes(': LSP > Grep.'), 'local scope, off here');
+        s.write(accountPath(s), { mcpServers: { serena: GIT_SERENA }, projects: { [path.join(s.work, 'elsewhere')]: { disabledMcpServers: ['serena'] } } });
+        assert.ok(navOf(s.line()).includes(`: ${SERENA_RANK}`), 'off in another project only: still reached');
+        s.write(accountPath(s), { mcpServers: { serena: GIT_SERENA }, projects: { [s.root]: { disabledMcpServers: ['other', 7, null] } } });
+        assert.ok(navOf(s.line()).includes(`: ${SERENA_RANK}`), 'a list that names another server, or holds a non-name, switches nothing off');
+        s.write(accountPath(s), { mcpServers: { serena: GIT_SERENA }, projects: { [s.root]: { disabledMcpServers: 'serena' } } });
+        assert.ok(navOf(s.line()).includes(`: ${SERENA_RANK}`), 'a value that is no list is not read');
     }
     finally { s.done(); }
 });

@@ -145,6 +145,7 @@ interface Registrations
 interface RegistrationFile
 {
     mcpServers?: unknown;
+    disabledMcpServers?: unknown;
     projects?: Record<string, RegistrationFile | undefined> | null;
 }
 interface PluginRow
@@ -291,8 +292,8 @@ export const TOOLS_LINE_CAP = 4000;
 // The account file (`.claude.json`) is the CLI's own and can run to megabytes, and the hook runs at every start: one over this size is not read.
 export const ACCOUNT_FILE_MAX_BYTES = 4 * 1024 * 1024;
 const ACCOUNT_FILE_SKIPPED: Skipped = { label: 'account file', why: `over ${ACCOUNT_FILE_MAX_BYTES / (1024 * 1024)} MB, not read` };
-// A launch word naming a package by its git source: `git+<scheme>://<host>/<path>`, the path with an optional `.git`, `@<ref>` and `#<fragment>`.
-const GIT_SOURCE = /^git\+[a-z][a-z0-9+.-]*:\/\/[^/\s]*\/(.+?)(?:\.git)?(?:@[^/@\s#]*)?(?:#.*)?$/i;
+// A launch word naming a package by its git source: `git+<scheme>://<host>/<path>`, the path with an optional `.git`, `@<ref>` (a ref may hold `/`) and `#<fragment>`.
+const GIT_SOURCE = /^git\+[a-z][a-z0-9+.-]*:\/\/[^/\s]*\/(.+?)(?:\.git)?(?:@[^@\s#]*)?(?:#.*)?$/i;
 export const TOOLS_FIELD = /^- (Job|Order|Purpose|Held|Deny|Why):\s*(.*?)\s*$/;
 const ADAPTERS = path.join(import.meta.dirname, 'tool-adapters.json');
 export const PREFS_DIR = 'preferences';
@@ -528,27 +529,36 @@ function readRegistrationFile(file: string, scope: string): { state: string } | 
     if (scope !== 'project' && (!data || typeof data !== 'object' || Array.isArray(data))) return { state: 'unreadable' };
     return { data };
 }
+// This project's entry under the account file's `projects`. The CLI keys a project by the path it was started from, so a
+// symlinked or differently spelt key (`/var` for `/private/var`, `C:/` for `C:\`) is found by what it resolves to.
+function projectEntryOf(data: RegistrationFile | null, projectRoot: string): RegistrationFile | undefined
+{
+    const projects = (data && data.projects) || {};
+    let real = projectRoot;
+    try { real = fs.realpathSync(projectRoot); } catch { /* the path as given */ }
+    let hit: RegistrationFile | undefined = projects[projectRoot] || projects[real];
+    if (!hit) for (const [key, value] of Object.entries(projects))
+    {
+        let resolved: string;
+        try { resolved = fs.realpathSync(key); } catch { continue; }
+        if (resolved === real) { hit = value; break; }
+    }
+    return hit;
+}
 // A scope's servers out of its parsed file: the project file's and the account file's top-level `mcpServers`, or this project's entry under `projects`.
 function serversAt(scope: string, data: RegistrationFile | null, projectRoot: string): Registrations['servers']
 {
     let servers = data && data.mcpServers;
-    if (scope === 'local')
-    {
-        const projects = (data && data.projects) || {};
-        let real = projectRoot;
-        try { real = fs.realpathSync(projectRoot); } catch { /* the path as given */ }
-        // The CLI keys a project by the path it was started from, so a symlinked or differently spelt key (`/var` for
-        // `/private/var`, `C:/` for `C:\`) is found by what it resolves to.
-        let hit: RegistrationFile | undefined = projects[projectRoot] || projects[real];
-        if (!hit) for (const [key, value] of Object.entries(projects))
-        {
-            let resolved: string;
-            try { resolved = fs.realpathSync(key); } catch { continue; }
-            if (resolved === real) { hit = value; break; }
-        }
-        servers = (hit || {}).mcpServers;
-    }
+    if (scope === 'local') servers = (projectEntryOf(data, projectRoot) || {}).mcpServers;
     return servers && typeof servers === 'object' && !Array.isArray(servers) ? servers as Registrations['servers'] : {};
+}
+// The servers this project switched off: `disabledMcpServers` in the project's account-file entry, 'an opt-out list for
+// user-configured servers, plugin servers ...' that Claude Code does not connect to (code.claude.com/docs/en/mcp, 'Disable a
+// server without removing it', read 2026-12-09).
+function disabledAt(data: RegistrationFile | null, projectRoot: string): Set<string>
+{
+    const list = (projectEntryOf(data, projectRoot) || {}).disabledMcpServers;
+    return new Set(Array.isArray(list) ? list.filter((n): n is string => typeof n === 'string') : []);
 }
 // The account file's servers for this project, local scope before user scope, from ONE read - none when the file is missing, not JSON or over the cap, and `overCap` says the last.
 function accountServers(accountFile: string, projectRoot: string): { servers: Registrations['servers'][]; overCap: boolean }
@@ -557,7 +567,11 @@ function accountServers(accountFile: string, projectRoot: string): { servers: Re
     try { size = fs.statSync(accountFile).size; } catch { return { servers: [], overCap: false }; }
     if (size > ACCOUNT_FILE_MAX_BYTES) return { servers: [], overCap: true };
     const read = readRegistrationFile(accountFile, 'user');
-    return { servers: 'data' in read ? ['local', 'user'].map((scope) => serversAt(scope, read.data, projectRoot)) : [], overCap: false };
+    if (!('data' in read)) return { servers: [], overCap: false };
+    // a server this project switched off is not reached, whichever scope registered it
+    const off = disabledAt(read.data, projectRoot);
+    const on = (found: Registrations['servers']): Registrations['servers'] => Object.fromEntries(Object.entries(found).filter(([name]) => !off.has(name)));
+    return { servers: ['local', 'user'].map((scope) => on(serversAt(scope, read.data, projectRoot))), overCap: false };
 }
 export function registrations({ projectRoot, accountFile = accountFileOf() }: { projectRoot: string; accountFile?: string }): Record<string, Registrations>
 {
@@ -657,11 +671,13 @@ function packageVersion(word: string, pkg: string): { version: string | null } |
     const m = /^(?:\[[^\]]*\])?(?:@|==)([^\s@=]+)$/.exec(word.slice(pkg.length));
     return m ? { version: m[1] as string } : null;
 }
-// A launch word that is a git source whose path ends in the row's source (`<owner>/<name>`), at the path's start or after a `/`.
+// A launch word that is a git source whose path ends in the row's source (`<owner>/<name>`), at the path's start or after a `/`;
+// a git host reads the owner and name in any letter case.
 function gitSourceMatches(word: string, source: string): boolean
 {
-    const where = GIT_SOURCE.exec(word)?.[1];
-    return where !== undefined && (where === source || where.endsWith(`/${source}`));
+    const where = GIT_SOURCE.exec(word)?.[1]?.toLowerCase();
+    const wanted = source.toLowerCase();
+    return where !== undefined && (where === wanted || where.endsWith(`/${wanted}`));
 }
 // The known type a registration is, and whether it runs at the table's pinned version - read from the table, never started.
 export function classify(def: unknown, { plugin = null, adapters = readAdapters() }: { plugin?: string | null; adapters?: Adapters } = {}): Classification

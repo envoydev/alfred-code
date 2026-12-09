@@ -747,7 +747,9 @@ function runStart(args: Args): number {
 }
 
 // The rounds of one attempt, in round order. A round is named by its first grade's id; a grade that fails `grade` with
-// exit 2 or 3, or has no score file, is skipped (R9); the round's value is the rounded mean of its valid grades.
+// exit 2 or 3, or has no score file, is skipped (R9); the round's value is the rounded mean of its valid grades. A round that
+// holds an independent grade is judged by the independent grades alone: a SELF grade never passes (the user, 2026-12-09), so
+// beside one it adds nothing to the value, the ceiling or the findings.
 function roundsIn(ctx: SlugContext, log: RoundsLog, attempt: number, rubric: Rubric, level: number): Round[] {
   const byRound = new Map<number, GradeLine[]>();
   for (const g of log.grades.filter((x) => x.attempt === attempt)) {
@@ -758,6 +760,7 @@ function roundsIn(ctx: SlugContext, log: RoundsLog, attempt: number, rubric: Rub
   const mean = (xs: number[]): number => Math.round(xs.reduce((a, b) => a + b, 0) / xs.length);
   return [...byRound.entries()].sort((a, b) => a[0] - b[0]).map(([round, grades]) => {
     const valid: OkGrade[] = [];
+    const independent: OkGrade[] = [];
     let self = false;
     let firstValid: string | null = null;
     for (const g of grades) {
@@ -767,25 +770,29 @@ function roundsIn(ctx: SlugContext, log: RoundsLog, attempt: number, rubric: Rub
       const r = grade({ scoreText: text, rubric, level, self: isSelf });
       if (failed(r)) continue;
       valid.push(r);
+      if (!isSelf) independent.push(r);
       firstValid = firstValid || g.id;
       self = self || isSelf;
     }
+    // the grades that decide the round: the independent ones when there are any, else the SELF grades alone
+    const counted = independent.length ? independent : valid;
+    if (independent.length) self = false;
     const first = present(grades[0]);
     // the round's findings, unique by title: the first valid grade's copy, then later grades' new titles (PF1 D2)
     const titles = new Set<string>();
-    const findings = valid.flatMap((r) => r.findings).filter((f) => !titles.has(f.title) && titles.add(f.title));
+    const findings = counted.flatMap((r) => r.findings).filter((f) => !titles.has(f.title) && titles.add(f.title));
     return {
       round, id: first.id, attempt, firstValid, findings, grades, valid, self,
       draft: path.join(ctx.folder, `${draftOf(log, first.id)}.draft.md`),
-      value: valid.length ? mean(valid.map((r) => r.total)) : null,
-      ceiling: valid.length ? mean(valid.map((r) => r.ceiling)) : null,
-      needs: unique(valid.flatMap((r) => r.needs)),
-      blocker: valid.some((r) => r.blockers > 0),
-      blocked: unique(valid.flatMap((r) => r.blocked)),
-      open: unique(valid.flatMap((r) => r.open)),
-      fixable: unique(valid.flatMap((r) => r.fixable)),
-      discarded: unique(valid.flatMap((r) => r.discarded.map((d) => `${d.id} ${d.severity} (no ${d.missing.join(', ')})`))),
-      selfHeld: valid.some((r) => r.selfHeld),
+      value: counted.length ? mean(counted.map((r) => r.total)) : null,
+      ceiling: counted.length ? mean(counted.map((r) => r.ceiling)) : null,
+      needs: unique(counted.flatMap((r) => r.needs)),
+      blocker: counted.some((r) => r.blockers > 0),
+      blocked: unique(counted.flatMap((r) => r.blocked)),
+      open: unique(counted.flatMap((r) => r.open)),
+      fixable: unique(counted.flatMap((r) => r.fixable)),
+      discarded: unique(counted.flatMap((r) => r.discarded.map((d) => `${d.id} ${d.severity} (no ${d.missing.join(', ')})`))),
+      selfHeld: counted.some((r) => r.selfHeld),
     };
   });
 }

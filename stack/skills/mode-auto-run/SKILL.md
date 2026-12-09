@@ -1,6 +1,6 @@
 ---
 name: mode-auto-run
-description: "Use when the user types /mode-auto-run <request> - auto-run turns on for the session and the request runs to its end, each ask taking its Recommended option."
+description: "Use when the user types /mode-auto-run <request> - the request runs to its end; an ask takes its Recommended option while the user is away."
 disable-model-invocation: true
 ---
 
