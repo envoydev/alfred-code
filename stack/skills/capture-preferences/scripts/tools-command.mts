@@ -560,18 +560,18 @@ function disabledAt(data: RegistrationFile | null, projectRoot: string): Set<str
     const list = (projectEntryOf(data, projectRoot) || {}).disabledMcpServers;
     return new Set(Array.isArray(list) ? list.filter((n): n is string => typeof n === 'string') : []);
 }
-// The account file's servers for this project, local scope before user scope, from ONE read - none when the file is missing, not JSON or over the cap, and `overCap` says the last.
-function accountServers(accountFile: string, projectRoot: string): { servers: Registrations['servers'][]; overCap: boolean }
+// The account file's servers for this project, local scope before user scope, from ONE read - none when the file is missing, not JSON or over the cap, and `overCap` says the last. `off` is the project's disabledMcpServers from the same read.
+function accountServers(accountFile: string, projectRoot: string): { servers: Registrations['servers'][]; off: Set<string>; overCap: boolean }
 {
     let size = 0;
-    try { size = fs.statSync(accountFile).size; } catch { return { servers: [], overCap: false }; }
-    if (size > ACCOUNT_FILE_MAX_BYTES) return { servers: [], overCap: true };
+    try { size = fs.statSync(accountFile).size; } catch { return { servers: [], off: new Set(), overCap: false }; }
+    if (size > ACCOUNT_FILE_MAX_BYTES) return { servers: [], off: new Set(), overCap: true };
     const read = readRegistrationFile(accountFile, 'user');
-    if (!('data' in read)) return { servers: [], overCap: false };
+    if (!('data' in read)) return { servers: [], off: new Set(), overCap: false };
     // a server this project switched off is not reached, whichever scope registered it
     const off = disabledAt(read.data, projectRoot);
     const on = (found: Registrations['servers']): Registrations['servers'] => Object.fromEntries(Object.entries(found).filter(([name]) => !off.has(name)));
-    return { servers: ['local', 'user'].map((scope) => on(serversAt(scope, read.data, projectRoot))), overCap: false };
+    return { servers: ['local', 'user'].map((scope) => on(serversAt(scope, read.data, projectRoot))), off, overCap: false };
 }
 export function registrations({ projectRoot, accountFile = accountFileOf() }: { projectRoot: string; accountFile?: string }): Record<string, Registrations>
 {
@@ -901,7 +901,7 @@ export async function refreshInventory({ projectRoot, env = process.env, adapter
 
 // What the main session reaches: every built-in, each enabled stack plugin's server, each project registration of a known
 // type, and each inventory server still registered - a plugin's while its plugin stays enabled, a project one while
-// .mcp.json still holds its name. A type served twice is taken where first found, the stack's own plugin first. The
+// .mcp.json still holds its name, a user or local one unless this project's disabledMcpServers names it. A type served twice is taken where first found, the stack's own plugin first. The
 // account file adds this project's local-scope servers and the user-scope ones (the same two keys `registrations` reads)
 // when it is ACCOUNT_FILE_MAX_BYTES or less: it can run to megabytes, and the hook runs at every start. One over the cap, or
 // one that is missing or not JSON, adds nothing; an over-cap one is named in `skipped`.
@@ -937,6 +937,7 @@ export function mainReach({ projectRoot, env = process.env, adapters = readAdapt
         if (!sv || !sv.type || !sv.prefix) continue;
         if (sv.plugin && enabled.get(sv.plugin) !== true) continue;
         if (sv.scope === 'project' && !Object.prototype.hasOwnProperty.call(project, sv.name)) continue;
+        if ((sv.scope === 'user' || sv.scope === 'local') && account.off.has(sv.name)) continue;
         add(sv.type, sv.prefix, []);
     }
     // The install-time language-server check: no file yet keeps LSP, as before it existed.

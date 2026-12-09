@@ -1529,6 +1529,25 @@ test('a serena listed in this project\'s disabledMcpServers in the account file 
     finally { s.done(); }
 });
 
+// An inventory row of an earlier `/capture-preferences tools` run must not bring back a server this project switched off.
+test('an inventory serena at user scope, listed in this project\'s disabledMcpServers, is not reached; one not listed still is', () =>
+{
+    const s = sandbox();
+    try
+    {
+        bare(s);
+        s.inventory(server('mcp__serena__', 'serena', ['find_symbol'], { scope: 'user' })); // mcp-fixture
+        const reached = (): string[] => [...tools.mainReach({ projectRoot: s.root, env: s.env, inventory: tools.readInventory(s.root) }).servers.keys()];
+        s.write(accountPath(s), { mcpServers: { serena: GIT_SERENA }, projects: { [s.root]: { disabledMcpServers: ['serena'] } } });
+        assert.deepStrictEqual(reached(), [], 'off here: the inventory row adds nothing');
+        s.write(accountPath(s), { mcpServers: { serena: GIT_SERENA }, projects: { [s.root]: { disabledMcpServers: ['other'] } } });
+        assert.deepStrictEqual(reached(), ['serena'], 'not in the list: still reached');
+        s.write(accountPath(s), { mcpServers: { serena: GIT_SERENA }, projects: { [path.join(s.work, 'elsewhere')]: { disabledMcpServers: ['serena'] } } });
+        assert.deepStrictEqual(reached(), ['serena'], 'off in another project only: still reached');
+    }
+    finally { s.done(); }
+});
+
 test('the account file is read at 4 MB, skipped with one note over it, and garbage changes nothing', () =>
 {
     const s = sandbox();
