@@ -2,7 +2,7 @@
 // scorecard.js - the mode-output-scoring's arithmetic and its loop, so no total, verdict or next move is left to the
 // model. `grade` recomputes a sealed scorecard against its rubric's json block and never reads the seat's own sum: a yes
 // with no quote is a no, an n/a counts only where the check allows one, a finding missing a field is discarded and named,
-// a kept BLOCKER caps the total at 60 and a self grade at 99, and the ceiling says how far the draft can still climb.
+// a kept BLOCKER caps the total at 60 and a self grade one under the level, and the ceiling says how far the draft can still climb.
 // `start` allocates each grade's id and paths, `next` reads rounds.log and prints the one move to make, `decide` records
 // the user's answer to the continue ask.
 // Dependencies: none - Node.js built-ins (git only to find the project root outside Claude Code).
@@ -145,6 +145,8 @@ interface OkGrade extends GradeBase
     verdict: 'pass' | 'fail';
     ceiling: number;
     blocked: string[];
+    // a SELF grade whose uncapped total reached the level: it would have passed, and the cap holds it back
+    selfHeld: boolean;
 }
 type GradeResult = BadGrade | OkGrade;
 interface GradeInput
@@ -204,6 +206,7 @@ interface Round
     open: string[];
     fixable: string[];
     discarded: string[];
+    selfHeld: boolean;
 }
 type GradedRound = Round & { value: number; ceiling: number };
 type FixOutcome = { incomplete: string; round?: never; line?: never } | { round: Round; line: string; incomplete?: never };
@@ -286,7 +289,7 @@ function errorText(e: unknown): string
 }
 
 const BLOCKER_CAP = 60;
-const SELF_CAP = 99;
+const SELF_HELD = "a SELF grade cannot pass: the draft waits for the user's approval or an independent grade";
 // A pass this close over the level is inside grader noise, so a closable MATERIAL earns the fix-on-pass offer - the
 // widest spread three Sonnet grades of one strong draft gave (one 15-point check flipping), docs/habits-scorer-evidence.md.
 // A fail is revised at once: re-grading it first was followed by the revision anyway in 10 of 10 A/B runs.
@@ -533,7 +536,10 @@ export function grade({ scoreText, rubric, level = 80, self = false }: GradeInpu
   let ceiling = Math.round(met + closable);
   if (blockers.length) total = Math.min(total, BLOCKER_CAP);
   if (blockers.some((f) => f.needs.length)) ceiling = Math.min(ceiling, BLOCKER_CAP);
-  if (self) { total = Math.min(total, SELF_CAP); ceiling = Math.min(ceiling, SELF_CAP); }
+  // The user's pick of 2026-12-09: a SELF grade never passes. Its total and ceiling stop at level - 1, so the verdict is
+  // always fail and the draft waits for the user's approval or an independent grade.
+  const selfHeld = self && total >= level && !blockers.length;
+  if (self) { total = Math.min(total, level - 1); ceiling = Math.min(ceiling, level - 1); }
   const verdict = total >= level && !blockers.length ? 'pass' : 'fail';
   return {
     exit: verdict === 'pass' ? 0 : 1,
@@ -546,6 +552,7 @@ export function grade({ scoreText, rubric, level = 80, self = false }: GradeInpu
     fixable: kept.filter((f) => f.severity === 'MATERIAL' && f.closable).map((f) => f.title),
     flipped,
     ceiling,
+    selfHeld,
     needs: [...new Set([...rowNeeds, ...kept.flatMap((f) => f.needs)])],
     discarded: findings.filter((f) => f.missing.length).map(({ id, severity, missing }) => ({ id, severity, missing })),
     // PF1 D2: every finding the score file lists, in file order, with its disposition - discarded (a field missing),
@@ -776,6 +783,7 @@ function roundsIn(ctx: SlugContext, log: RoundsLog, attempt: number, rubric: Rub
       open: unique(valid.flatMap((r) => r.open)),
       fixable: unique(valid.flatMap((r) => r.fixable)),
       discarded: unique(valid.flatMap((r) => r.discarded.map((d) => `${d.id} ${d.severity} (no ${d.missing.join(', ')})`))),
+      selfHeld: valid.some((r) => r.selfHeld),
     };
   });
 }
@@ -912,7 +920,7 @@ function runNext(args: Args): number {
   // A ceiling above the score with no decision capping it says why the loop stopped - the run cap (sc-7), a stall, a ceiling
   // under the level or too few points closable - never 'nothing closable left' (E-batch minor: a stall said it).
   const withheld = (r: GradedRound, stopped = ''): string[] => [
-    `Ceiling: ${r.ceiling}/100 (level ${level}) - ${r.needs.length ? r.needs.join('; ') : stopped && r.ceiling > r.value ? stopped : 'nothing closable left'}`,
+    `Ceiling: ${r.ceiling}/100 (level ${level}) - ${r.selfHeld ? SELF_HELD : r.needs.length ? r.needs.join('; ') : stopped && r.ceiling > r.value ? stopped : 'nothing closable left'}`,
     `Findings: ${r.blocked.length} BLOCKER, ${r.open.length} MATERIAL`,
     `Scored: ${r.value}/100 (level ${level}) - NOT PASSED after ${runs} run(s) - withheld at ${r.draft}`,
   ];
@@ -987,7 +995,7 @@ function runNext(args: Args): number {
         // the recommendation is the script's, never the model's (R19)
         let choice: string;
         if (action === 'withhold-final') choice = best.blocker ? 'keep' : 'accept';
-        else if (best.needs.length && !args.auto) choice = 'answer';
+        else if (best.needs.length && !best.selfHeld && !args.auto) choice = 'answer';
         else if (!best.blocker) choice = 'accept';
         else choice = bought ? 'keep' : 'revise';
         const mark = `asked ${best.id} ${action}`;

@@ -120,9 +120,33 @@ test('grade: a BLOCKER or MATERIAL tag no item accounts for exits 2, so the retr
     // Prose that names a severity with no tag, and a None section, still grade.
     assert.strictEqual(grade({ scoreText: card100(100, ['None - no blocker or material finding.']), rubric: R100, level: 80 }).exit, 0);
 });
-test('grade: --self caps 100 at 99 and needs a self: line', () => {
-    assert.strictEqual(grade({ scoreText: selfCard(100), rubric: R100, level: 80, self: true }).total, 99);
+test('grade: --self caps at level - 1 and needs a self: line', () => {
+    assert.strictEqual(grade({ scoreText: selfCard(100), rubric: R100, level: 80, self: true }).total, 79);
     assert.strictEqual(grade({ scoreText: card100(100), rubric: R100, level: 80, self: true }).exit, 3);
+});
+// The user's pick of 2026-12-09: a SELF grade never passes, so the draft waits for the user or an independent grade.
+test('grade: a SELF 100 at level 90 is 89 and fails; SELF 70 keeps 70; an independent 90 still passes', () => {
+    const capped = grade({ scoreText: selfCard(100), rubric: R100, level: 90, self: true });
+    assert.deepStrictEqual([capped.total, capped.ceiling, capped.verdict, capped.exit], [89, 89, 'fail', 1]);
+    const low = grade({ scoreText: selfCard(70), rubric: R100, level: 90, self: true });
+    assert.deepStrictEqual([low.total, low.verdict], [70, 'fail']);
+    for (const n of [90, 95]) assert.strictEqual(grade({ scoreText: card100(n), rubric: R100, level: 90 }).verdict, 'pass', String(n));
+});
+test('grade: a SELF 90 at level 90 fails at 89, the one-under edge; a SELF at level 80 caps at 79', () => {
+    const edge = grade({ scoreText: selfCard(90), rubric: R100, level: 90, self: true });
+    assert.deepStrictEqual([edge.total, edge.verdict], [89, 'fail']);
+    const eighty = grade({ scoreText: selfCard(95), rubric: R100, level: 80, self: true });
+    assert.deepStrictEqual([eighty.total, eighty.verdict], [79, 'fail']);
+});
+test('next: a SELF grade over the level says it cannot pass and offers no fix round; one under the level keeps the usual ceiling line', () => {
+    const over = start('sf1', [], 'designer-plan');
+    fs.writeFileSync(over['score-file'], selfCard(100));
+    assert.deepStrictEqual(next('sf1').slice(0, 2), [`ask-continue ${over.id} recommend accept`,
+        "Ceiling: 79/100 (level 80) - a SELF grade cannot pass: the draft waits for the user's approval or an independent grade"]);
+    assert.ok(!next('sf1').some((l) => /^revise|^fix /.test(l)));
+    const under = start('sf2', [], 'designer-plan');
+    fs.writeFileSync(under['score-file'], `self: test\n${cardBody(rows100(60), [])}`);
+    assert.ok(!next('sf2').join('\n').includes('cannot pass'));
 });
 test('grade: exit 2 on a missing row, an unknown id or no Findings section', () => {
     for (const text of [card100(99, [], { drop: 'c100' }), card100(100, [], { extra: 'zz' }), card100(100, null)])

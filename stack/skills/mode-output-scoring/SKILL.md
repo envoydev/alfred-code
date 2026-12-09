@@ -111,7 +111,7 @@ The <output> passed at <S>/100 (level <n>) with <k> MATERIAL finding(s) one revi
 ## Fallback
 
 - `start` exits 4 (no session id, or `${CLAUDE_SESSION_ID}` reached you unsubstituted): rerun it with `--session self`, which prints `session: self-<hex>` - pass that id to every later call - and grade with `--self`.
-- No dispatch is available (no subagents, the seat not installed or denied), or a typed stack ran with no injected line: grade in a separate step that reads only TASK, the docs `inputs.md` lists, the rubric and the draft, looking for the reason to answer no before yes. Write the score file yourself in the seat's return format, its first line `self: <why no seat graded it>` in place of the seal, and run `grade --self`. The total stops at 99, and the `Scored:` line says `SELF`.
+- No dispatch is available (no subagents, the seat not installed or denied), or a typed stack ran with no injected line: grade in a separate step that reads only TASK, the docs `inputs.md` lists, the rubric and the draft, looking for the reason to answer no before yes. Write the score file yourself in the seat's return format, its first line `self: <why no seat graded it>` in place of the seal, and run `grade --self`. The total stops one under the level, so a SELF grade never passes: `next` asks, its ceiling line says 'a SELF grade cannot pass: the draft waits for the user's approval or an independent grade', and the `Scored:` line says `SELF`.
 - `incomplete <id>`, or a `grade` exit 2 or 3: `start --retry-of <id>` and one re-dispatch; a second failure goes to the self grade above.
 
 ## Signs it was skipped
