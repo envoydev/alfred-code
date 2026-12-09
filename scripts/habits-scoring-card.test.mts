@@ -144,6 +144,30 @@ test('next: a SELF grade over the level says it cannot pass and offers no fix ro
     assert.deepStrictEqual(next('sf1').slice(0, 2), [`ask-continue ${over.id} recommend accept`,
         "Ceiling: 79/100 (level 80) - a SELF grade cannot pass: the draft waits for the user's approval or an independent grade"]);
     assert.ok(!next('sf1').some((l) => /^revise|^fix /.test(l)));
+// A SELF grade is kept for the user under --auto (the user is the approval); without --auto the user's own accept is.
+test('next: under --auto a SELF round recommends keep, over the level or under it; without --auto a SELF 100 recommends accept', () => {
+    const over = start('sf3'); fs.writeFileSync(over['score-file'], selfCard(100));
+    const low = start('sf4'); fs.writeFileSync(low['score-file'], selfCard(60));
+    assert.strictEqual(next('sf3', ['--auto'])[0], `ask-continue ${over.id} recommend keep`);
+    assert.strictEqual(next('sf4', ['--auto'])[0], `ask-continue ${low.id} recommend keep`);
+    assert.strictEqual(next('sf3')[0], `ask-continue ${over.id} recommend accept`);
+});
+// The cap holds the SELF total only: a low SELF grade with closable room keeps its fix offer, a held one offers none.
+test('next: a SELF 70 with closable room to 95 is revised; a SELF 100 never is; neither passes', () => {
+    const tags = Object.fromEntries(Array.from({ length: 25 }, (_, i) => [`c${71 + i}`, '[closable]']));
+    const room = start('sf5'); fs.writeFileSync(room['score-file'], `self: test\n${cardBody(rows100(70, { tags }), [])}`);
+    const out = next('sf5');
+    assert.strictEqual(out[0], 'revise');
+    assert.ok(!out.some((l) => /^release|passed/i.test(l) && !/NOT PASSED/.test(l)));
+    const r = grade({ scoreText: `self: test\n${cardBody(rows100(70, { tags }), [])}`, rubric: R100, level: 80, self: true });
+    assert.deepStrictEqual([r.total, r.ceiling, r.verdict], [70, 95, 'fail']);
+    const held = next('sf3');
+    assert.ok(!held.some((l) => /^(revise|fix )/.test(l)));
+});
+test('next: a held SELF round keeps the needs-human items after the SELF text', () => {
+    const f = start('sf6'); fs.writeFileSync(f['score-file'], `self: test\n${cardBody(rows100(95, { tags: { c96: '[needs: the retention period]' } }), [])}`);
+    assert.match(next('sf6')[1] ?? '', /a SELF grade cannot pass: the draft waits for the user's approval or an independent grade; the retention period$/);
+});
     const under = start('sf2', [], 'designer-plan');
     fs.writeFileSync(under['score-file'], `self: test\n${cardBody(rows100(60), [])}`);
     assert.ok(!next('sf2').join('\n').includes('cannot pass'));

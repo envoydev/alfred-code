@@ -536,10 +536,12 @@ export function grade({ scoreText, rubric, level = 80, self = false }: GradeInpu
   let ceiling = Math.round(met + closable);
   if (blockers.length) total = Math.min(total, BLOCKER_CAP);
   if (blockers.some((f) => f.needs.length)) ceiling = Math.min(ceiling, BLOCKER_CAP);
-  // The user's pick of 2026-12-09: a SELF grade never passes. Its total and ceiling stop at level - 1, so the verdict is
-  // always fail and the draft waits for the user's approval or an independent grade.
+  // The user's pick of 2026-12-09: a SELF grade never passes. Its total stops at level - 1, so the verdict is always fail
+  // and the draft waits for the user's approval or an independent grade. The ceiling stays as computed, so a low SELF
+  // grade with room keeps its fix offer; only a held one (its uncapped total reached the level) has nothing to climb.
   const selfHeld = self && total >= level && !blockers.length;
-  if (self) { total = Math.min(total, level - 1); ceiling = Math.min(ceiling, level - 1); }
+  if (self) total = Math.min(total, level - 1);
+  if (selfHeld) ceiling = Math.min(ceiling, level - 1);
   const verdict = total >= level && !blockers.length ? 'pass' : 'fail';
   return {
     exit: verdict === 'pass' ? 0 : 1,
@@ -920,7 +922,7 @@ function runNext(args: Args): number {
   // A ceiling above the score with no decision capping it says why the loop stopped - the run cap (sc-7), a stall, a ceiling
   // under the level or too few points closable - never 'nothing closable left' (E-batch minor: a stall said it).
   const withheld = (r: GradedRound, stopped = ''): string[] => [
-    `Ceiling: ${r.ceiling}/100 (level ${level}) - ${r.selfHeld ? SELF_HELD : r.needs.length ? r.needs.join('; ') : stopped && r.ceiling > r.value ? stopped : 'nothing closable left'}`,
+    `Ceiling: ${r.ceiling}/100 (level ${level}) - ${r.selfHeld ? [SELF_HELD, ...r.needs].join('; ') : r.needs.length ? r.needs.join('; ') : stopped && r.ceiling > r.value ? stopped : 'nothing closable left'}`,
     `Findings: ${r.blocked.length} BLOCKER, ${r.open.length} MATERIAL`,
     `Scored: ${r.value}/100 (level ${level}) - NOT PASSED after ${runs} run(s) - withheld at ${r.draft}`,
   ];
@@ -994,9 +996,11 @@ function runNext(args: Args): number {
         const action = attempt === 1 ? 'ask-continue' : 'withhold-final';
         // the recommendation is the script's, never the model's (R19)
         let choice: string;
-        if (action === 'withhold-final') choice = best.blocker ? 'keep' : 'accept';
+        // under --auto no user answers, so a SELF draft is kept for the user: the accept would release it with no approval
+        const hold = best.self && !!args.auto;
+        if (action === 'withhold-final') choice = best.blocker || hold ? 'keep' : 'accept';
         else if (best.needs.length && !best.selfHeld && !args.auto) choice = 'answer';
-        else if (!best.blocker) choice = 'accept';
+        else if (!best.blocker) choice = hold ? 'keep' : 'accept';
         else choice = bought ? 'keep' : 'revise';
         const mark = `asked ${best.id} ${action}`;
         if (log.newest !== mark) fs.appendFileSync(ctx.logFile, `${mark}\n`);

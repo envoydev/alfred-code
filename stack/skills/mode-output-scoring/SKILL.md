@@ -62,7 +62,7 @@ The outputs, their producers, rubrics, runs and docs are the table in `reference
 
 ## Release and withhold
 
-- `release`: the output goes where it goes today - the plan file to its path, the verdict into the findings file and the reply, the plan or the answer into the reply - followed by the `Scored:` line `next` printed and, when it printed one, the `Open:` line. After a fix, what goes out is the draft at the path its `Fix:` line names, and that line follows the others. A SELF grade's pass adds 'independent review recommended before acting on it'.
+- `release`: the output goes where it goes today - the plan file to its path, the verdict into the findings file and the reply, the plan or the answer into the reply - followed by the `Scored:` line `next` printed and, when it printed one, the `Open:` line. After a fix, what goes out is the draft at the path its `Fix:` line names, and that line follows the others. A SELF grade never passes, so it never reaches `release` on its own: the user's accept releases it, and under auto-run `next` recommends `keep`, so the draft stays withheld for the user.
 - `ask-continue` / `withhold-final`: nothing is released or acted on - the plan file is not written to its real path, the work does not start, a flow does not route on the report, a pick's or an upgrade's ask is not put. The reply holds the `Scored: ... NOT PASSED ...` line `next` printed, then ONE AskUserQuestion call of at most 4 questions (plain-text options where the harness lacks the tool): the continue question first, then the open BLOCKERs, then the MATERIALs in rank order, one question each. Findings past the fourth are listed in the reply one line each with their fix, and go into `answers.md` as `recommended fix applied` unless the user's Other text says otherwise.
 
 The continue question, its numbers from `next`'s `Ceiling:` and `Findings:` lines:
@@ -77,7 +77,7 @@ The <output> scored <S>/100 (level <n>); the next revision can reach at most <ce
 
 - The option `next`'s `recommend` word names is the one marked `(Recommended)` and listed first; never pick it yourself.
 - 'Answer the open decisions' is left out in attempt 2 and under auto-run. On `withhold-final` the one question offers 'Accept it at <S>, marked' and 'Keep it withheld' only.
-- Under auto-run (pass `--auto` to `next`) the call carries the continue question alone, with the `Findings:` line's count in place of the needs text: a finding's free text can carry a word that sends the whole ask to a person. On 'Revise once more' the revision applies each finding's recommended fix.
+- Under auto-run (pass `--auto` to `next`) the call carries the continue question alone, with the `Findings:` line's count in place of the needs text: a finding's free text can carry a word that sends the whole ask to a person. On 'Revise once more' the revision applies each finding's recommended fix. A SELF round's recommendation is `keep`, never `accept`: only the user releases a SELF draft.
 
 Each finding question, BLOCKERs first, at most three:
 
