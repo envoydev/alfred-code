@@ -554,6 +554,11 @@ function rowText(o: Row | null | undefined): string {
   const c = o && o.message && o.message.content;
   return typeof c === 'string' ? c : Array.isArray(c) && c[0] && c[0].type === 'text' ? String(c[0].text || '') : '';
 }
+// True when a boundary row's timestamp is within COMPACT_FRESH_MS of now: the boundary of THIS compaction. An older one, or one
+// with no usable time, is an earlier compaction's (12c). The one test the facts reader and the compact start share.
+export function boundaryFresh(timestamp: unknown, now: number = Date.now()): boolean {
+  return now - Date.parse(String(timestamp || '')) <= COMPACT_FRESH_MS;
+}
 function compactionFacts({ atBoundary = false }: { atBoundary?: boolean } = {}): { lastReplyAt: number, promptSince: boolean, start: number, preTokens: number, boundaryAt: number, notice: boolean } | null {
   const p = String(payload.transcript_path || '');
   if (!p) return null;
@@ -593,7 +598,7 @@ function compactionFacts({ atBoundary = false }: { atBoundary?: boolean } = {}):
   if (!atBoundary) return { lastReplyAt, promptSince, start: Date.now(), preTokens: NaN, boundaryAt: NaN, notice: false };
   const meta = (rows[b] as Row).compactMetadata || {};
   const boundaryAt = Date.parse((rows[b] as Row).timestamp || '');
-  if (!(Date.now() - boundaryAt <= COMPACT_FRESH_MS)) return null;   // 12c: an earlier compaction's boundary, or no time on it
+  if (!boundaryFresh((rows[b] as Row).timestamp)) return null;   // 12c: an earlier compaction's boundary, or no time on it
   const duration = Number(meta.durationMs);
   let notice = false;
   for (const o of rows.slice(b + 1)) {

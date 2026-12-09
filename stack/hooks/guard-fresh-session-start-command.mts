@@ -1284,7 +1284,7 @@ function boundaryPreTokens() {
       if (!row.includes('"compact_boundary"')) continue;
       try {
         const o = JSON.parse(row);
-        if (o.subtype === 'compact_boundary') return o.compactMetadata || {};
+        if (o.subtype === 'compact_boundary') return { ...(o.compactMetadata || {}), timestamp: o.timestamp };
       } catch { /* a cut row */ }
     }
   } catch { /* unreadable */ }
@@ -1762,7 +1762,8 @@ if (EVENT === 'SessionStart') {
   // no fresh session offered, when it is Claude Code's idle compaction, which no full context caused.
   const verdict = boundary && boundary.trigger === 'auto' ? idleVerdict({ atBoundary: true }) : { idle: false, held: false };
   const idle = verdict.idle;
-  if (boundary && boundary.trigger === 'auto' && boundary.preTokens) recordCompaction(boundary.preTokens, verdict.held);
+  // An earlier compaction's boundary (or one with no time) recorded its own point then: only this compaction's is recorded now (12c).
+  if (boundary && boundary.trigger === 'auto' && boundary.preTokens && typeof fresh.boundaryFresh === 'function' && fresh.boundaryFresh(boundary.timestamp)) recordCompaction(boundary.preTokens, verdict.held);
   // a configured window this compaction (or an earlier one) shows was not honoured is said here, once (C10)
   const acwNote = acwIgnoredNote();
   const withNote = (t: string) => (acwNote ? (t ? `${t} ${acwNote}` : acwNote) : t);
