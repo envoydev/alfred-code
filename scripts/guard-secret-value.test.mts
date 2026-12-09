@@ -2247,3 +2247,30 @@ test('guard-secret-value: a background build naming a key file is denied with a 
   assert.match(lead, /run it in the foreground \(its output comes back masked\)/);
   assert.ok(!/--redacted/.test(lead), `the route names no --redacted: ${lead}`);
 });
+
+test('guard-secret-value: a core deny that is no background run keeps the --redacted route and never names the foreground run', () => {
+  const pem = ['-----BEGIN PRIVATE', ' KEY-----'].join('') + '\nMIGTAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBHkwdwIBAQQg\n' + ['-----END PRIVATE', ' KEY-----'].join('') + '\n';
+  const fx = coreProject({ 'keys/AuthKey_TEST000001.p8': pem });
+  for (const [what, opts] of [['a client under the floor', { fx, version: '2.1.321' }], ['PowerShell', { fx, tool: 'PowerShell' }], ['Monitor', { fx, tool: 'Monitor' }]] as [string, PreOpts][]) {
+    const r = pre('xcodebuild -exportArchive -authenticationKeyPath keys/AuthKey_TEST000001.p8', opts);
+    assert.strictEqual(r.status, 2, `${what}: ${r.stderr}`);
+    const lead = r.stderr.split('\n')[0] as string;
+    assert.match(lead, /--redacted/, `${what}: ${lead}`);
+    assert.ok(!/foreground/.test(r.stderr), `${what}: no foreground advice where a foreground run is not masked: ${r.stderr}`);
+  }
+});
+
+// The store (`<data root>/.secrets`) judges a value by `storeValueMasked`: a bare origin under a credential-named key is an address and prints
+// whole, while a URL with userinfo under the same key is still masked.
+test('guard-secret-value: a store value that is a bare origin prints whole, and one with userinfo is still masked', () => {
+  const out = (text: string) => { const r = masked('node print-it.js', { response: said(text) }); return r.out ? answer(r).updatedToolOutput.stdout : text; };
+  withA3Store(() => {
+    for (const origin of ['https://auth.example.com', 'http://localhost:5173']) assert.strictEqual(out(`auth at ${origin} now\n`), `auth at ${origin} now\n`, `a bare origin is no secret: ${origin}`);
+  }, 'SERVICE_AUTH=https://auth.example.com\nLOGIN_TOKEN=http://localhost:5173\n');
+  withA3Store(() => {
+    const url = 'https://u:Fake99pw@host.example.com';
+    const got = out(`auth at ${url} now\n`);
+    assert.ok(!got.includes('Fake99pw'), `the userinfo URL is still masked: ${got}`);
+    assert.notStrictEqual(got, `auth at ${url} now\n`);
+  }, 'SERVICE_AUTH=https://u:Fake99pw@host.example.com\n');
+});

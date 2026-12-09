@@ -2093,7 +2093,7 @@ if (isShellTool(payload.tool_name)) {
   if (coreMode(payload)) {
     for (const e of sh) {
       const f = namedOf(e)[0];
-      if (f) deny('core', f, `this command names a credential file (${baseOf(f)}) on a route whose output cannot be masked - Cursor, PowerShell, Monitor,\na background run, or a Claude Code under ${MASKER_FLOOR}. Nothing ran.`, 'run it in the foreground (its output comes back masked)');
+      if (f) deny('core', f, `this command names a credential file (${baseOf(f)}) on a route whose output cannot be masked - Cursor, PowerShell, Monitor,\na background run, or a Claude Code under ${MASKER_FLOOR}. Nothing ran.`, (payload.tool_input || {}).run_in_background === true ? 'run it in the foreground (its output comes back masked)' : undefined);
     }
     process.exit(0);
   }
