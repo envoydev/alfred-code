@@ -2379,7 +2379,7 @@ function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bo
             }
             rest = tools;
         }
-        const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}${path.delimiter}${rest}`, HOME: dir, CLAUDE_CONFIG_DIR: dir, TMPDIR: dir, CLAUDE_CODE_PLUGIN_CACHE_DIR: path.join(dir, 'plugins'), ALFRED_BOUND: String(bound), ...extra };
+        const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}${path.delimiter}${rest}`, HOME: dir, CLAUDE_CONFIG_DIR: dir, TMPDIR: dir, CLAUDE_CODE_PLUGIN_CACHE_DIR: path.join(dir, 'plugins'), ALFRED_CODE_BOUND: String(bound), ...extra };
         delete env['CLAUDE_CODE_SESSION_ID'];
         const args = shell === 'pwsh' ? ['-NoProfile', '-File', file] : [file];
         const t0 = Date.now();
@@ -2418,7 +2418,7 @@ test('13c: the PowerShell resolve bounds each claude plugin call through a job',
     const code = ps.split('\n').filter((l) => !/^\s*#/.test(l));
     assert.deepStrictEqual(code.filter((l) => /(^|[\s{|;(])claude plugin\b/.test(l)), [], 'no plugin call outside the Bnd job');
     assert.strictEqual(code.filter((l) => /\bBnd plugin\b/.test(l)).length, 3, 'the three plugin calls go through Bnd');
-    assert.match(ps, /\$B = 120; \$n = 0; if \("\$env:ALFRED_BOUND" -match '\^\[0-9\]\+\$' -and \[int\]::TryParse\(\$env:ALFRED_BOUND, \[ref\]\$n\) -and \$n -ge 1 -and \$n -le 3600\) \{ \$B = \$n \}/, 'a bound that is no ASCII number in range is ignored');
+    assert.match(ps, /\$B = 120; \$n = 0; if \("\$env:ALFRED_CODE_BOUND" -match '\^\[0-9\]\+\$' -and \[int\]::TryParse\(\$env:ALFRED_CODE_BOUND, \[ref\]\$n\) -and \$n -ge 1 -and \$n -le 3600\) \{ \$B = \$n \}/, 'a bound that is no ASCII number in range is ignored');
     assert.match(ps, /Start-Job \{ param\(\$a\) & claude @a 2>\$null \} -ArgumentList \(,\$args\)/);
     assert.match(ps, /Wait-Job \$j -Timeout \$B/);
     assert.match(ps, /!! claude \$args did not answer in \$\{B\}s/);
@@ -2446,7 +2446,7 @@ for (const shell of ['bash', 'zsh'])
         assert.doesNotMatch(run.stderr, /did not answer/);
     });
 }
-// The bound is read from ALFRED_BOUND alone: a stray `B` in the environment (a loop counter, a size) must not shorten every bound.
+// The bound is read from ALFRED_CODE_BOUND alone: a stray `B` in the environment (a loop counter, a size) must not shorten every bound.
 for (const shell of ['bash', 'zsh'])
 {
     test(`13c: a stray B in the environment does not set the bound of the resolve block under ${shell}`, { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!haveShell(shell) && `no ${shell}`) }, () => {

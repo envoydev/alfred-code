@@ -24,7 +24,7 @@ copy, never in the cache.
 It tests its own marker FILE, never `$TMP` (Windows pre-sets a `TMP` variable):
 
 ```bash
-B=${ALFRED_BOUND:-120}; exec 3>&2
+B=${ALFRED_CODE_BOUND:-120}; exec 3>&2
 bnd() ( perl -e 'alarm shift; exec @ARGV or exit 127' "$B" "$@"; s=$?; [ $s -eq 142 ] && echo "!! $* did not answer in ${B}s" >&3; exit $s )
 command -v perl >/dev/null||bnd() ( "$@" )
 for T in git tr cut mktemp node; do if ! command -v "$T" >/dev/null 2>&1; then echo "MISSING $T on the Bash PATH - nothing resolved"; exit 1; fi; done
