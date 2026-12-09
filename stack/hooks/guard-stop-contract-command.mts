@@ -3197,7 +3197,8 @@ if (payload.hook_event_name === 'Stop') {
     }
     blockDetail('auto-continue', autoStamp?.first.slice(0, 120));
     process.stderr.write(`auto-run is on and its run is not closed (${autoMarker} stands). This is a note to the model,\n`
-      + 'not a question to the user: go on with the run\'s next step now, taking each stop\'s (Recommended) option, or close the run. If the run is finished,\n'
+      + 'not a question to the user: go on with the run\'s next step now, or close the run.\n'
+      + 'While the user is away (no typed prompt in the last 10 minutes) take each stop\'s (Recommended) option; while they are at the terminal put each ask to them. If the run is finished,\n'
       + `print its close with its \`Done:\` and \`Left for you:\` lines (or \`Result:\` and \`Leftovers:\`) - the hook then removes ${autoMarker}, which ends this run; never delete it yourself and never ask the user to; ${(() => { try { return (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).autoLasts(process.env.CLAUDE_PROJECT_DIR || payload.cwd || ''); } catch { return 'auto-run stays on for the session until'; } })()}\n`
       + '/alfred-code:mode:auto-run off. If it waits on work this session started, end the turn with one line saying so; if the next\n'
       + 'step needs the user - an ask that must wait (open it \'waits for you: <why>\' and mark the safe option), or an outward act (push, publish, post, send) they have not approved, whether its ask is open or was answered in words - put that ask once now (for a series, one ask covering the rest of it) and end the turn on it; never restate it in prose.');

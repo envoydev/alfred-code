@@ -329,6 +329,11 @@ test('mode texts: the Stop hold stderr and the auto-input note name the run mark
     const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'mode-auto-run', 'SKILL.md'), 'utf8');
     assert.match(skill.replace(/\s+/g, ' '), /A guard's security ask - a credential shown, work discarded, a write outside the project, a protective guard switched off - is never auto-run's to allow/,
         'the skill says it too');
+    assert.match(skill.replace(/\s+/g, ' '), /is answered with it while the user is away \(no typed prompt in the last 10 minutes\).*While they are at the terminal an ask waits for them\./,
+        'the skill answers an ask only while the user is away');
+    const quality = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-quality', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.match(quality, /each question takes its Recommended option while the user is away \(no typed prompt in the last 10 minutes\); while they are at the terminal it waits for them\./,
+        'capture-quality takes the Recommended option only while the user is away');
     fs.rmSync(marker(p, 'x1'));
     assert.doesNotMatch(context(sub(p, 'x1', 'another remark', t)), /auto-run stays ON/, 'no run open, no note');
 });
@@ -1035,6 +1040,9 @@ test('auto-mode Stop: the run is sent back until its close deletes the run marke
     const held = stop('r1');
     assert.strictEqual(held.status, 2, 'a turn ending between steps is sent back');
     assert.match(held.stderr, /auto-run is on and its run is not closed/);
+    assert.match(held.stderr, /While the user is away \(no typed prompt in the last 10 minutes\) take each stop's \(Recommended\) option; while they are at the terminal put each ask to them\./,
+        'the hold note takes the Recommended option only while the user is away');
+    assert.doesNotMatch(held.stderr, /now, taking each stop's/, 'no unconditional pick is left in the hold note');
     assert.match(held.stderr, /the hook then removes \S*AUTO-RUN-r1, which ends this run/);
     // the continuation with no tool call since: the run can only wait or ask - it ends its turn
     assert.strictEqual(stop('r1', { stop_hook_active: true }).status, 0, 'never a loop');

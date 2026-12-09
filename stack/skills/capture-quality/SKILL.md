@@ -188,7 +188,7 @@ Run the chosen parts through their analyzer seats or in this session?
   chain ask and before any part runs - never deferred to the middle of the run.
 - The mode answer reaches the coverage part only on a first capture: its update analysis is INLINE by its own rule.
 - Under auto-run (the hook's contract, or the user's word with no hook line), each question takes its Recommended
-  option.
+  option while the user is away (no typed prompt in the last 10 minutes); while they are at the terminal it waits for them.
 - The chain is one skill load. The parts are read, not re-invoked: no fresh-session gate fires between parts.
 
 ## 4. Callers

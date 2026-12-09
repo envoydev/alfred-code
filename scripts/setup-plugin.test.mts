@@ -88,6 +88,11 @@ test('the mode commands: user-typed only, on|off (a level word for guard-level),
     }
 });
 
+test('the auto-run command with no hook line takes a stop\'s Recommended option only while the user is away', () => {
+    const body = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'mode', 'auto-run.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.match(body, /each stop takes its `\(Recommended\)` option while they are away \(no typed prompt in the last 10 minutes\), listed in the close/);
+});
+
 // Task 18a, then 2026-10-17: init is ONE command with two phases - the install (the selection walk and the install,
 // ending on a restart) and the one-time bootstrap the user types in the session after it. init.md is the router;
 // each phase is its own reference file, read whole by the run that is that phase.
