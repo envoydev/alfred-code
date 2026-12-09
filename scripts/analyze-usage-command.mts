@@ -2028,7 +2028,8 @@ function inventoryLayers(invUse: InventoryUse) {
 }
 
 // The count a file backs, beside the total, where a roster named items no file backs.
-const onDiskNote = (L: { total: number; onDisk: number | null }): string => (L.onDisk !== null && L.onDisk < L.total ? ` (${L.onDisk} on disk)` : '');
+// `inParens` is true where the heading already sits inside a parenthesis, so the note reads ', 1 on disk' there and never nests.
+const onDiskNote = (L: { total: number; onDisk: number | null }, inParens = false): string => (L.onDisk !== null && L.onDisk < L.total ? (inParens ? `, ${L.onDisk} on disk` : ` (${L.onDisk} on disk)`) : '');
 const usedCell = (r: UseShape): string => (r.ofSessions > 1 ? `yes (${r.sessionsUsed}/${r.ofSessions})` : 'yes');
 const installedCell = (r: UseShape): string => (r.installedIn ? `${r.installedIn}/${r.ofSessions}` : '-');
 
@@ -4799,7 +4800,7 @@ function inventoryMarkdown(invUse: InventoryUse | null | undefined, out: string[
   out.push('_Every row is an artifact an install HAS. A path-scoped rule is scored from the transcript records that name it (a `nested_memory` attach, guard-read-whole-file\'s shell-route notice) and by a glob proxy over the files the session touched; an always-on rule is in every prompt, so its use is not observable at all. A plugin counts as installed only in the sessions a registry record reaches (its scope, project, install date and enable) or that loaded or used it; a hook scores from the rows naming its command, so one that only adds context is not observable; and a catalog-sourced row proves the stack ships the artifact, never that this project installed it._', '');
   for (const L of inventoryLayers(invUse)) {
     if (!L.rows) continue;
-    out.push(`### ${L.label.charAt(0).toUpperCase()}${L.label.slice(1)} (used ${L.usedInstalled} of ${L.total} installed${onDiskNote(L)}${L.observedOnly ? `, +${L.observedOnly} used but in no inventory the run could read` : ''})`, '');
+    out.push(`### ${L.label.charAt(0).toUpperCase()}${L.label.slice(1)} (used ${L.usedInstalled} of ${L.total} installed${onDiskNote(L, true)}${L.observedOnly ? `, +${L.observedOnly} used but in no inventory the run could read` : ''})`, '');
     if (L.used.length) {
       out.push('| name | source | installed | used | how | first use |', '|---|---|---|---|---|---|');
       for (const r of L.used) out.push(`| ${r.name} | ${r.source} | ${installedCell(r)} | ${usedCell(r)} | ${r.how.join(', ')} | ${r.firstUse || ''} |`);

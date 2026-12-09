@@ -1944,6 +1944,52 @@ test('inventory: a `<folder>:<name>` roster copy folds into the on-disk name, an
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+// The fold's edges: a `<p>:<n>` roster name folds only where a file backs `<n>` and `<p>` is no registered plugin.
+function foldFixture(opts: { skills?: string[]; agents?: string[]; onDiskSkill?: string; onDiskAgent?: string }) {
+  const dir = tmp();
+  const root = path.join(dir, 'proj');
+  const claude = path.join(root, '.claude');
+  if (opts.onDiskSkill) {
+    fs.mkdirSync(path.join(claude, 'skills', opts.onDiskSkill), { recursive: true });
+    fs.writeFileSync(path.join(claude, 'skills', opts.onDiskSkill, 'SKILL.md'), `---\nname: ${opts.onDiskSkill}\ndescription: "fixture"\n---\n\nbody\n`);
+  }
+  if (opts.onDiskAgent) {
+    fs.mkdirSync(path.join(claude, 'agents'), { recursive: true });
+    fs.writeFileSync(path.join(claude, 'agents', `${opts.onDiskAgent}.md`), `---\nname: ${opts.onDiskAgent}\ndescription: x\n---\n\nbody\n`);
+  }
+  const file = path.join(dir, 'session.jsonl');
+  const rows = [line({ type: 'user', timestamp: '2026-07-15T07:00:00.000Z', cwd: root, parentUuid: 'p1', origin: { kind: 'human' }, message: { content: 'go' } })];
+  if (opts.skills) rows.push(line({ type: 'attachment', timestamp: '2026-07-15T07:00:01.000Z', cwd: root, attachment: { type: 'skill_listing', isInitial: true, skillCount: opts.skills.length, names: opts.skills, content: opts.skills.map((n) => `- ${n}: fixture\n`).join('') } }));
+  if (opts.agents) rows.push(line({ type: 'attachment', timestamp: '2026-07-15T07:00:02.000Z', cwd: root, attachment: { type: 'agent_listing_delta', isInitial: true, addedTypes: opts.agents, removedTypes: [], addedLines: opts.agents.map((n) => `- ${n}: fixture`) } }));
+  fs.writeFileSync(file, rows.join(''));
+  return { dir, file };
+}
+const inventoryNames = (inventory: Record<string, { name: string }[]>, kind: string) => inventory[kind]!.map((r) => r.name).sort();
+
+test('inventory fold: a roster name under a REGISTERED plugin stays a separate item', () => {
+  const { dir, file } = foldFixture({ skills: ['typescript', 'demo-plug:typescript'], onDiskSkill: 'typescript' });
+  const cfg = path.join(dir, 'cfg');
+  fs.mkdirSync(path.join(cfg, 'plugins'), { recursive: true });
+  fs.writeFileSync(path.join(cfg, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'demo-plug@demo-market': [{ scope: 'user', installPath: path.join(dir, 'none'), installedAt: '2026-07-01T00:00:00.000Z' }] } }));
+  const out = JSON.parse(execFileSync('node', [SCRIPT, file, '--json'], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: cfg } }));
+  assert.deepStrictEqual(inventoryNames(out.inventory, 'skills'), ['demo-plug:typescript', 'typescript'], 'the plugin\'s copy is its own item');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('inventory fold: a roster name whose `<n>` is not on disk does not fold', () => {
+  const { dir, file } = foldFixture({ skills: ['typescript', 'sub-folder:nothere'], onDiskSkill: 'typescript' });
+  const { inventory } = run([file]);
+  assert.deepStrictEqual(inventoryNames(inventory, 'skills'), ['sub-folder:nothere', 'typescript']);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('inventory fold: an agent roster name `<folder>:<name>` folds into the on-disk agent', () => {
+  const { dir, file } = foldFixture({ agents: ['fixer', 'sub-folder:fixer'], onDiskAgent: 'fixer' });
+  const { inventory } = run([file]);
+  assert.deepStrictEqual(inventoryNames(inventory, 'agents'), ['fixer'], 'the folder copy is no second agent');
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('--report-md carries a Session vintage block naming what the session loaded', () => {
   const dir = tmp();
   const root = path.join(dir, 'proj');
@@ -2079,7 +2125,7 @@ test('a slash run of a manual-only skill is a skill run, its body taken from the
   const md = execFileSync('node', [SCRIPT, file, '--report-md'], { encoding: 'utf8' });
   assert.match(md, /\| manual-skill \| slash command \| \d+ chars \| \d+ chars \| same \|/, 'the loaded body is compared');
   assert.ok(!md.includes('No skill or slash-command run'));
-  assert.match(md, /### Skills \(used 1 of 2 installed \(1 on disk\)\)/);
+  assert.match(md, /### Skills \(used 1 of 2 installed, 1 on disk\)/);
   assert.ok(!/\| model \| slash command \|/.test(md));
   fs.rmSync(dir, { recursive: true, force: true });
 });

@@ -241,7 +241,7 @@ test('no docs folder, garbage stdin, unknown event: silent and exit 0', () => {
   try {
     const a = r.hook({ hook_event_name: 'SessionStart', session_id: sid() });
     assert.strictEqual(a.status, 0); assert.strictEqual(a.stdout, '');
-    const b = spawnSync(process.execPath, [HOOKS + '/docs-session.js'], { cwd: r.root, input: 'not json', encoding: 'utf8' });
+    const b = spawnSync(process.execPath, [HOOKS + '/docs-session.js'], { cwd: r.root, input: 'not json', encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: emptyAccount() } });
     assert.strictEqual(b.status, 0); assert.strictEqual(b.stdout, ''); assert.strictEqual(b.stderr, '');
     assert.strictEqual(r.hook({ hook_event_name: 'Notification', session_id: sid() }).stdout, '');
   } finally { r.rm(); }

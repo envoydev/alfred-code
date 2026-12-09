@@ -4,6 +4,7 @@ import type { SpawnSyncReturns } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { emptyAccount } from './hook-test-env.mts';
 import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
 
 export const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
@@ -50,8 +51,9 @@ export function repo({ tracked = false, files = {}, docs = {}, docsPath = '.clau
   git('commit', '-qm', 'seed');
   // ALFRED_CODE_DOCS_VERSIONING is scrubbed like the legacy docs-path spelling: this runner may itself sit in a
   // session whose settings.json declares a mode, and a fixture must exercise the mode the CASE hands it. The 1.x
-  // spelling too, since the engine reads it after the new one (B-M6).
-  const env = (extra: EnvExtra): NodeJS.ProcessEnv => ({ ...process.env, CLAUDE_PROJECT_DIR: root, ALFRED_CODE_DOCS_PATH: docsPath, ALFRED_CODE_DOCS_VERSIONING: '', ...extra });
+  // spelling too, since the engine reads it after the new one (B-M6). CLAUDE_CONFIG_DIR is an empty account, so no hook run reads
+  // the machine's real one; a case's `extra` can still name its own.
+  const env = (extra: EnvExtra): NodeJS.ProcessEnv => ({ ...process.env, CLAUDE_CONFIG_DIR: emptyAccount(), CLAUDE_PROJECT_DIR: root, ALFRED_CODE_DOCS_PATH: docsPath, ALFRED_CODE_DOCS_VERSIONING: '', ...extra });
   const cli = (args: string[], input?: string, extra: EnvExtra = {}): SpawnSyncReturns<string> => spawnSync(process.execPath, [path.join(HOOKS, 'docs.js'), ...args], { cwd: root, input, encoding: 'utf8', env: env(extra) });
   const hook = (payload: unknown, extra: EnvExtra = {}): SpawnSyncReturns<string> => spawnSync(process.execPath, [path.join(HOOKS, 'docs-session.js')], { cwd: root, input: JSON.stringify(payload), encoding: 'utf8', env: env(extra) });
   return {
