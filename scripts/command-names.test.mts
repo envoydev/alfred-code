@@ -1,0 +1,98 @@
+// A bare `/init`, `/configure` or `/update` in a shipped text names no single command: Claude Code's own `/init` is the
+// CLAUDE.md command, `/update` lands on its `/update-config`, and `/configure` lists both alfred-code's and alfred-mods'
+// command, with Enter taking whichever ranks first (measured on Claude Code 2.1.340, both plugins installed). The
+// plugins keep their names, so every shipped text spells the plugin: `/alfred-code:configure`.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ROOT = path.join(import.meta.dirname, '..');
+const SHIPPED_ROOTS = ['stack', 'setup-plugin', 'README.md', 'docs'];
+const SKIPPED_FOLDERS = new Set(['node_modules', '.git']);
+// A file this test reads as text: the shipped skills, hooks, commands, docs and manifests.
+const TEXT_FILE = /\.(?:md|mts|ts|js|mjs|cjs|json|html|txt|sh|ps1|yml|yaml)$/;
+const DOCS_FOLDER = 'docs';
+const DOCS_FILE = /\.md$/;
+// `/name` used as a command. Written after a word character, a colon, a slash, a dot, a dash, a tilde, a dollar sign or a
+// closing bracket it is a path segment, a URL part or a namespaced name (`scripts/update`, `https://x/update`,
+// `/alfred-code:update` has no slash before `update`). A dash, a word character, a slash or a dot and a letter after it make a
+// longer name (`/update-config`, `/init-install`, `/update/x`, `/init.md`).
+const BARE_COMMAND = /(?<![\w:/.\-~$}\])\\])\/(init|configure|update)(?![\w\-/]|\.\w)/g;
+
+interface BareUse { line: number, use: string }
+// The one line that teaches the rule by naming the bare forms: it says what a bare name reaches, it does not run one.
+const TEACHING_LINES = [{ file: 'README.md', includes: 'and then a bare `/init`, `/configure` or `/update` reaches only one of the two.' }];
+
+function bareUses(text: string): BareUse[]
+{
+    const uses: BareUse[] = [];
+    text.split('\n').forEach((lineText, index) =>
+    {
+        for (const match of lineText.matchAll(BARE_COMMAND)) uses.push({ line: index + 1, use: match[0] });
+    });
+    return uses;
+}
+
+function shippedFiles(): string[]
+{
+    const files: string[] = [];
+    const visit = (absolute: string, inDocs: boolean): void =>
+    {
+        const stat = fs.statSync(absolute);
+        if (stat.isFile())
+        {
+            if (inDocs ? DOCS_FILE.test(absolute) : TEXT_FILE.test(absolute)) files.push(absolute);
+            return;
+        }
+        for (const name of fs.readdirSync(absolute))
+            if (!SKIPPED_FOLDERS.has(name)) visit(path.join(absolute, name), inDocs);
+    };
+    for (const entry of SHIPPED_ROOTS)
+    {
+        const absolute = path.join(ROOT, entry);
+        if (fs.existsSync(absolute)) visit(absolute, entry === DOCS_FOLDER);
+    }
+    return files.filter((file) => !file.startsWith(path.join(ROOT, DOCS_FOLDER, 'superpowers') + path.sep));
+}
+
+test('command names: a bare /init, /configure or /update is found, wherever the line puts it', () =>
+{
+    assert.deepEqual(bareUses('Run /configure to set it up.'), [{ line: 1, use: '/configure' }]);
+    assert.deepEqual(bareUses('first line\nthen `/update`, then (/init) and /update.'), [
+        { line: 2, use: '/update' }, { line: 2, use: '/init' }, { line: 2, use: '/update' },
+    ]);
+    assert.deepEqual(bareUses('/init'), [{ line: 1, use: '/init' }]);
+});
+
+test('command names: a namespaced name, a URL, a path segment and /update-config pass', () =>
+{
+    const clean = [
+        'Run /alfred-code:init, then /alfred-mods:configure and /alfred-code:update.',
+        'See https://example.com/update and https://example.com/docs/configure.',
+        'The folder scripts/install/update and ./init and ../configure and ~/update.',
+        'Claude Code has /update-config, and the walk reads references/init-install.md.',
+        'A path /update/x and a file /init.md and ${HOME}/configure.',
+    ];
+    for (const text of clean) assert.deepEqual(bareUses(text), [], text);
+});
+
+test('command names: no shipped text names a bare /init, /configure or /update', () =>
+{
+    const files = shippedFiles();
+    assert.ok(files.length > 100, `only ${files.length} shipped files were read`);
+    const taught = (relative: string, lineText: string): boolean => TEACHING_LINES.some((row) => row.file === relative && lineText.includes(row.includes));
+    const found = files.flatMap((file) =>
+    {
+        const relative = path.relative(ROOT, file);
+        const lines = fs.readFileSync(file, 'utf8').split('\n');
+        return bareUses(lines.join('\n')).filter(({ line }) => !taught(relative, lines[line - 1] ?? '')).map(({ line, use }) => `${relative}:${line} ${use}`);
+    });
+    assert.deepEqual(found, [], `name the plugin: /alfred-code:<name>\n${found.join('\n')}`);
+});
+
+test('command names: each teaching line is still in its file, so the list cannot rot', () =>
+{
+    for (const row of TEACHING_LINES)
+        assert.ok(fs.readFileSync(path.join(ROOT, row.file), 'utf8').includes(row.includes), `${row.file} no longer holds: ${row.includes}`);
+});

@@ -57,7 +57,9 @@ function project(): Project
 function transcript(rows: Row[] = [], model = 'claude-opus-5-5', ctx = 30000): string
 {
     const p = path.join(TMP, `t-${++n}.jsonl`);
-    const at = new Date(Date.now() - 60000).toISOString();
+    // 11 minutes old: past AWAY_AFTER_MS, so the user reads as away and a live stamp still answers (task 9); a case of a user who
+    // is present ages its own rows (typedAgo).
+    const at = new Date(Date.now() - AWAY_AFTER_MS - 60000).toISOString();
     const base: Row[] = [
         // The typed turns a live AUTO stamp is proven by (audit 2026-10-30 HK-03, hook-prelude.mts autoStampVerified): the
         // user's mode command, in the harness's tagged shape, and the hand-written waiver's words.
@@ -94,7 +96,7 @@ const sub = (p: Project, sid: string, prompt: string, t: string, env: Env = {}, 
 // ---------------------------------------------------------------------------------------------
 // the stamp
 // ---------------------------------------------------------------------------------------------
-// Card item 11 (A11, 3d4c416d ledger L109-L111): under auto-run the stop contract logged 'skip: nobody is at the terminal'
+// Card item 11 (A11, a field session): under auto-run the stop contract logged 'skip: nobody is at the terminal'
 // 28 s to 74 s after the user typed. A live stamp reads as away only once the newest typed prompt is 10 minutes old.
 test('unattended: a live auto-run stamp is no absence while the user typed in the last 10 minutes (A11)', () =>
 {
@@ -307,6 +309,8 @@ test('mode texts: the Stop hold stderr and the auto-input note name the run mark
     openRun(p, 'x1');
     const note = context(sub(p, 'x1', 'use the v2 endpoint instead', t));
     assert.match(note, /^auto-run stays ON: the user typed this message while the run goes on, so it is INPUT to the run/);
+    assert.match(note, /while the user is at the terminal \(a typed prompt under 10 minutes old\) an ask waits for them, and once they are away each ask takes its \(Recommended\) option/, 'the note says an ask waits while the user is here');
+    assert.doesNotMatch(note, /each ask still takes its/, 'and no longer says every ask is answered');
     assert.match(note, /If this message asks to stop or pause the run, print its close with its `Done:` and `Left for you:` lines - the Stop hook then removes \.alfred\/state\/sessions\/AUTO-RUN-x1, which ends this run; never delete it yourself or ask the user to; auto-run stays on until \/alfred-code:mode:auto-run off\./);
     assert.doesNotMatch(note, /approvals\/APPROVAL/, 'the note never names the stamp');
     assert.ok(rows(p, 'x1').some((r) => r.kind === 'auto-input'), 'an auto-input row');
@@ -325,6 +329,11 @@ test('mode texts: the Stop hold stderr and the auto-input note name the run mark
     const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'mode-auto-run', 'SKILL.md'), 'utf8');
     assert.match(skill.replace(/\s+/g, ' '), /A guard's security ask - a credential shown, work discarded, a write outside the project, a protective guard switched off - is never auto-run's to allow/,
         'the skill says it too');
+    assert.match(skill.replace(/\s+/g, ' '), /is answered with it while the user is away \(no typed prompt in the last 10 minutes\).*While they are at the terminal an ask waits for them\./,
+        'the skill answers an ask only while the user is away');
+    const quality = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-quality', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.match(quality, /each question takes its Recommended option while the user is away \(no typed prompt in the last 10 minutes\); while they are at the terminal it waits for them\./,
+        'capture-quality takes the Recommended option only while the user is away');
     fs.rmSync(marker(p, 'x1'));
     assert.doesNotMatch(context(sub(p, 'x1', 'another remark', t)), /auto-run stays ON/, 'no run open, no note');
 });
@@ -357,9 +366,10 @@ test('mode banner: auto-mode ON says every ask takes its Recommended option and 
     assert.strictEqual(on.status, 0, on.stderr);
     const said = context(on);
     assert.match(said, /^auto-run is ON for this \/loop-code-quality run/, 'the contract first, its shape unchanged');
+    assert.match(said, /While the user is away \(no typed prompt in the last 10 minutes\) nobody answers until the run ends; while they are at the terminal an ask waits for them\. \(1\) While the user is away every stop takes its \(Recommended\) option/, 'the contract says the answers hold while the user is away');
     assert.strictEqual(said.split(BANNER_HEAD).length, 2, 'the banner once');
     assert.deepStrictEqual(bannerOf(on), [
-        '**Auto-run: ON** for /loop-code-quality - every question takes its (Recommended) option without waiting for you; one with no recommended option, or whose recommendation acts outward (push, merge, deploy, publish, a PR, a billed run), still waits. A message you type mid-run is input to the run; auto-run stays on, new sessions included, until you type `/alfred-code:mode:auto-run off`.',
+        '**Auto-run: ON** for /loop-code-quality - every question takes its (Recommended) option without waiting for you while you are away (no typed prompt in the last 10 minutes), and waits for you while you are here; one with no recommended option, or whose recommendation acts outward (push, merge, deploy, publish, a PR, a billed run), still waits. A message you type mid-run is input to the run; auto-run stays on, new sessions included, until you type `/alfred-code:mode:auto-run off`.',
         // v2: the command's save seeds the model's window (ALFRED_CODE_AUTO_COMPACT=1 with it), so the banner names it
         '**Context:** no fresh-session hand-off - the session auto-compacts as it nears its 400k auto-compact window (of 1M, claude-opus-5-5 - Claude Code reads it when claude launches, so one saved during this launch applies from the next) and the run goes on from the summary and its state files.',
     ]);
@@ -469,7 +479,8 @@ test('mode banner: never for another command, a seat, a print-mode run or the mo
 
 // The plugin's own walks are never auto-run's (the user's ruling, 2026-11-20): inside a typed /alfred-code:init, update,
 // configure or validate the ask goes to the user; a plain reply typed mid-walk stays inside it, another slash command ends it.
-const walkRow = (content: unknown): Row => ({ type: 'user', entrypoint: 'cli', timestamp: new Date().toISOString(), message: { role: 'user', content } });
+// Typed 11 minutes ago: the user reads as away (task 9), so the asks these rows frame are still answered where the case says so.
+const walkRow = (content: unknown): Row => ({ type: 'user', entrypoint: 'cli', timestamp: new Date(Date.now() - AWAY_AFTER_MS - 60000).toISOString(), message: { role: 'user', content } });
 const walkCommand = (walk: string): Row => walkRow(`<command-message>alfred-code:${walk}</command-message>\n<command-name>/alfred-code:${walk}</command-name>`);
 test('auto-mode asks: an ask inside a typed plugin walk goes to the user; another typed command ends the walk', () =>
 {
@@ -583,8 +594,8 @@ test('auto-mode asks: every question marking one Recommended option is answered 
     assert.deepStrictEqual(answered(ask(p, 'a1', [q('Size large. Run it where?', ['Resume in a fresh session (Recommended)', 'Run in this session', 'Dispatch the agent seats'])])),
         { 'Size large. Run it where?': 'Run in this session' });
     assert.strictEqual(answered(ask(p, 'a1', [q('Go on?', ['Start a fresh session (Recommended)'])])), null, 'no other option - the ask waits');
-    // a multi-select question with one marked option
-    assert.deepStrictEqual(answered(ask(p, 'a1', [q('Which layers?', ['Hooks (Recommended)', 'Rules'], true)])), { 'Which layers?': 'Hooks (Recommended)' });
+    // a multi-select question takes a set, never one pick: it waits (triage 1b)
+    assert.strictEqual(answered(ask(p, 'a1', [q('Which layers?', ['Hooks (Recommended)', 'Rules'], true)])), null);
     // outward acts wait: anything another person sees or nothing local undoes (audit HK01, the replayed labels)
     for (const [question, label] of [['The branch is pushed. Next?', 'Open the pull request (Recommended)'], ['Next?', 'Open the PR (Recommended)'],
         ['Ticket comment drafted. Post it?', 'Post the comment to the ticket (Recommended)'], ['Send the summary?', 'Send it to the team channel (Recommended)'],
@@ -915,10 +926,10 @@ test('auto-mode asks: a plan, spec or design graded under its pass level waits; 
     autoStamp(p, 'b10');
     for (const question of ['The inline-plan scored 60/100 (level 90). Next?', 'The plan scored 75/100 after round 3, pass 90. Next?',
         'The spec scored 89/100, pass level 90. Next?', 'The design draft scored 60/100 (level 90). Next?',
-        'The plan scored 60/100. Next?'])
+        'The plan scored 60/100. Next?', 'The designer-plan scored 60/100 (level 90). Next?'])
         assert.strictEqual(answered(ask(p, 'b10', [q(question, ['Accept it at 60 (Recommended)', 'Revise'])])), null, `waits: ${question}`);
     for (const question of ['The plan scored 92/100 (level 90). Next?', 'The plan scored 90/100, pass 90. Next?', 'The plan scored 85/100. Next?', 'Pass 90 tests this run. Next?',
-        'The designer-plan scored 60/100 (level 90). Next?', 'The report scored 60/100 (level 90). Next?'])
+        'The designer-plan scored 95/100 (level 90). Next?', 'The report scored 60/100 (level 90). Next?'])
         assert.deepStrictEqual(answered(ask(p, 'b10', [q(question, ['Build it (Recommended)', 'Revise'])])), { [question]: 'Build it (Recommended)' }, question);
 });
 
@@ -1029,6 +1040,9 @@ test('auto-mode Stop: the run is sent back until its close deletes the run marke
     const held = stop('r1');
     assert.strictEqual(held.status, 2, 'a turn ending between steps is sent back');
     assert.match(held.stderr, /auto-run is on and its run is not closed/);
+    assert.match(held.stderr, /While the user is away \(no typed prompt in the last 10 minutes\) take each stop's \(Recommended\) option; while they are at the terminal put each ask to them\./,
+        'the hold note takes the Recommended option only while the user is away');
+    assert.doesNotMatch(held.stderr, /now, taking each stop's/, 'no unconditional pick is left in the hold note');
     assert.match(held.stderr, /the hook then removes \S*AUTO-RUN-r1, which ends this run/);
     // the continuation with no tool call since: the run can only wait or ask - it ends its turn
     assert.strictEqual(stop('r1', { stop_hook_active: true }).status, 0, 'never a loop');
@@ -1277,6 +1291,11 @@ test('auto-mode Stop: a run close with Done: and Left for you: ends the run - th
 // Stop and answered every ask after it. A typed prompt aimed at the run itself ends it, as a run close does: the marker goes,
 // and no ask is answered until a newer stamp (a typed /task-solve). The saved switch and the stamp are not touched.
 const typedAt = (text: string, msFromNow = 2000): Row => ({ type: 'user', entrypoint: 'cli', timestamp: new Date(Date.now() + msFromNow).toISOString(), message: { role: 'user', content: text } });
+// The same row typed 11 minutes ago (`msFromNow` counted from then): the user reads as away (task 9). A case that orders a typed row against the
+// stamp's time sets the stamp's mtime with agedStamp, so the order is the one the case states.
+const AGED_BASE = () => Date.now() - AWAY_AFTER_MS - 60000;
+const agedTypedAt = (text: string, msFromNow = 2000): Row => ({ type: 'user', entrypoint: 'cli', timestamp: new Date(AGED_BASE() + msFromNow).toISOString(), message: { role: 'user', content: text } });
+const agedStamp = (p: Project) => { const at = new Date(AGED_BASE() - 30000); fs.utimesSync(p.gate, at, at); };
 const STOPS_THE_RUN = ['stop', 'Pause.', 'wait', 'could you stop everything until I ask run again?', 'pause the run', 'please stop until I ask', 'wait until I ask', 'stop auto run',
     'stop now', 'stop please', 'Stop, please', 'ok stop', 'stop it', 'if the build fails, stop everything and tell me'];
 const NO_STOP = ['stop the dev server', 'add a pause button', 'wait for the build to finish, then continue', "don't stop everything, keep going", 'why did the run stop?', 'the stop button does not work',
@@ -1319,19 +1338,20 @@ test("auto-mode asks: no ask is answered after a typed 'stop everything until I 
     const one = [q('Run the tests next?', ['Run the tests (Recommended)', 'Skip them'])];
     const askAfter = (sid: string, rowsAfter: Row[]) => ask(p, sid, one, { transcript_path: transcript(rowsAfter) });
     autoStamp(p, 'sa1');
+    agedStamp(p);
     assert.ok(answered(askAfter('sa1', [])), 'control: an ordinary ask is answered');
     for (const text of STOPS_THE_RUN)
     {
-        assert.strictEqual(answered(askAfter('sa1', [typedAt(text)])), null, `'${text}': the ask waits`);
+        assert.strictEqual(answered(askAfter('sa1', [agedTypedAt(text)])), null, `'${text}': the ask waits`);
     }
     assert.ok(rows(p, 'sa1').some((x) => x.kind === 'auto-ask-stopped'), 'the wait is logged as a stopped run');
-    for (const text of NO_STOP) assert.ok(answered(askAfter('sa1', [typedAt(text)])), `'${text}': the ask is still answered`);
+    for (const text of NO_STOP) assert.ok(answered(askAfter('sa1', [agedTypedAt(text)])), `'${text}': the ask is still answered`);
     // a stop typed BEFORE the stamp belongs to an earlier run
-    assert.ok(answered(askAfter('sa1', [typedAt('stop everything until I ask', -90000)])), 'a stop older than the stamp holds nothing');
+    assert.ok(answered(askAfter('sa1', [agedTypedAt('stop everything until I ask', -90000)])), 'a stop older than the stamp holds nothing');
     // a stop, then a newer stamp (a typed /task-solve rewrites it): the asks are answered again
-    const stopped = transcript([typedAt('stop everything until I ask')]);
+    const stopped = transcript([agedTypedAt('stop everything until I ask')]);
     assert.strictEqual(answered(ask(p, 'sa1', one, { transcript_path: stopped })), null, 'stopped');
-    const later = new Date(Date.now() + 10000);
+    const later = new Date(Date.now() - 5 * 60 * 1000);
     fs.utimesSync(p.gate, later, later);
     assert.ok(answered(ask(p, 'sa1', one, { transcript_path: stopped })), 'a newer stamp starts the auto-answer again');
     // a stop row with no timestamp counts as current, a torn one holds nothing
@@ -1350,15 +1370,15 @@ test("auto-mode asks: under the standing auto-run a typed stop holds the answers
     const one = [q('Run the tests next?', ['Run the tests (Recommended)', 'Skip them'])];
     const askAfter = (rowsAfter: Row[]) => ask(p, 'sd1', one, { transcript_path: transcript(rowsAfter) });
     assert.ok(answered(askAfter([])), 'control: the standing mode answers an ordinary ask');
-    assert.ok(answered(askAfter([typedAt('stop the dev server')])), "'stop the dev server' is no stop");
-    // typed 5 s ago: older than the synthetic stamp's 'now', as every real prompt is
-    assert.strictEqual(answered(askAfter([typedAt('stop everything until I ask', -5000)])), null, 'a typed stop holds the answers');
+    assert.ok(answered(askAfter([agedTypedAt('stop the dev server')])), "'stop the dev server' is no stop");
+    // typed 11 minutes ago (past the away bound): no file, so no stamp time is newer than it, as every real prompt is
+    assert.strictEqual(answered(askAfter([agedTypedAt('stop everything until I ask', 0)])), null, 'a typed stop holds the answers');
     assert.ok(!fs.existsSync(p.gate), 'no stamp file: the switch is not touched');
     // /alfred-code:mode:auto-run on typed after the stop writes a real stamp, which is newer than the stop
     autoStamp(p, 'sd1');
-    const later = new Date(Date.now() + 10000);
+    const later = new Date(Date.now() - 5 * 60 * 1000);
     fs.utimesSync(p.gate, later, later);
-    assert.ok(answered(askAfter([typedAt('stop everything until I ask', -5000)])), 'a real stamp newer than the stop resumes the answers');
+    assert.ok(answered(askAfter([agedTypedAt('stop everything until I ask', 0)])), 'a real stamp newer than the stop resumes the answers');
 });
 
 test('auto-mode Stop: a close the user stopped owes no Result / Progress / Leftovers fields (A2d)', () =>
@@ -1643,7 +1663,7 @@ test('scoring asks: each option of the continue and withhold-final asks is auto-
     const options = [['Answer the open decisions', 'your answers join the task and one more attempt runs'],
         ['Accept it at 70, marked', 'it goes out now, its score and open findings named'],
         ['Revise once more', 'one more revision and grade, about one seat run'], ['Keep it withheld', 'the best draft stays where it is']] as const;
-    const question = 'The designer-plan scored 70/100 (level 80); the next revision can reach at most 78 - 1 open decision(s). How should it go on?';
+    const question = 'The root-cause scored 70/100 (level 80); the next revision can reach at most 78 - 1 open decision(s). How should it go on?';
     for (const [pick] of options)
     {
         const chosen = options.find(([l]) => l === pick);
@@ -1653,6 +1673,144 @@ test('scoring asks: each option of the continue and withhold-final asks is auto-
         const r = ask(p, 'sc1', [{ question, header: 'Scoring', multiSelect: false, options: ordered }]);
         assert.deepStrictEqual(answered(r), { [question]: ordered[0]?.label }, pick);
     }
+});
+
+// Triage 1d: the exemption for a 'designer-plan' grade is withdrawn - the user's floor covers designer grades - so a designer-plan
+// graded under its level waits, its continue ask included, and one at or over the level is still answered.
+test('scoring asks: a designer-plan graded under its level waits, one at the level is answered (1d)', () =>
+{
+    const p = project();
+    autoStamp(p, 'd1');
+    const under = 'The designer-plan scored 62/100 (level 90); the next revision can reach at most 78. How should it go on?';
+    const r = ask(p, 'd1', [q(under, ['Keep it at 62 (Recommended)', 'Revise once more'])]);
+    assert.strictEqual(answered(r), null);
+    assert.ok(rows(p, 'd1').some((x) => x.kind === 'auto-ask-waits' && /a grade under its pass level/.test(String(x.reason))), 'the wait names why');
+    const over = 'The designer-plan scored 95/100 (level 90). How should it go on?';
+    assert.deepStrictEqual(answered(ask(p, 'd1', [q(over, ['Build it (Recommended)', 'Revise'])])), { [over]: 'Build it (Recommended)' });
+});
+
+// Final review (T1 minor): the grade-lead test reads 'designer-plan' as the draft word like the draft-word test does, so a designer-plan grade
+// with no 'scored' before it and no pass named is judged against the default level, not skipped as a bare count.
+test('scoring asks: a bare designer-plan grade under the default level waits, one over it is answered', () =>
+{
+    const p = project();
+    autoStamp(p, 'd2');
+    const under = 'The designer-plan 62/100. How should it go on?';
+    assert.strictEqual(answered(ask(p, 'd2', [q(under, ['Keep it (Recommended)', 'Revise once more'])])), null);
+    assert.ok(rows(p, 'd2').some((x) => x.kind === 'auto-ask-waits' && /a grade under its pass level/.test(String(x.reason))), 'the wait names why');
+    const over = 'The designer-plan 95/100. How should it go on?';
+    assert.deepStrictEqual(answered(ask(p, 'd2', [q(over, ['Build it (Recommended)', 'Revise'])])), { [over]: 'Build it (Recommended)' });
+    const count = 'The review covers 25/100 services. How should it go on?';
+    assert.deepStrictEqual(answered(ask(p, 'd2', [q(count, ['Go on (Recommended)', 'Stop'])])), { [count]: 'Go on (Recommended)' }, 'control: a count is no grade');
+});
+
+// Triage 1b: a multi-select ask is no one-pick ask, so auto-run does not collapse it to its Recommended option.
+test('auto-mode asks: a multi-select question with a Recommended option waits for the user (1b)', () =>
+{
+    const p = project();
+    autoStamp(p, 'm1');
+    const question = 'Which sections?';
+    assert.strictEqual(answered(ask(p, 'm1', [q(question, ['A (Recommended)', 'B', 'C', 'D'], true)])), null);
+    assert.ok(rows(p, 'm1').some((x) => x.kind === 'auto-ask-waits' && /a multi-select question/.test(String(x.reason))), 'the wait names why');
+    assert.deepStrictEqual(answered(ask(p, 'm1', [q(question, ['A (Recommended)', 'B', 'C', 'D'])])), { [question]: 'A (Recommended)' }, 'control: single-select');
+});
+
+// Task 9 (the user's pick, 2026-12-09): under a live stamp the hook answers an ask only while the user is away
+// (userAway: the newest typed prompt is 10 minutes old or more, or none shows). Present, the ask takes the wait path.
+// The same transcript as transcript(), with every row stamped `ms` ago, so the newest typed prompt has that age.
+const typedAgo = (ms: number, extra: Row[] = []): string =>
+{
+    const t = transcript(extra);
+    const at = new Date(Date.now() - ms).toISOString();
+    const out = fs.readFileSync(t, 'utf8').trim().split('\n').map((l) => JSON.parse(l) as Row).map((r) => ({ ...r, timestamp: r.timestamp && !extra.includes(r) ? at : r.timestamp }));
+    fs.writeFileSync(t, out.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    return t;
+};
+test('auto-mode asks: a user who typed under 10 minutes ago gets the ask, a user away gets the answer (task 9)', () =>
+{
+    const p = project();
+    autoStamp(p, 'pr1');
+    const question = 'Plan ready. Build it?';
+    const one = [q(question, ['Approve and build (Recommended)', 'Changes needed'])];
+    const present = ask(p, 'pr1', one, { transcript_path: typedAgo(3 * 60 * 1000) });
+    assert.strictEqual(present.status, 0, present.stderr);
+    assert.strictEqual(answered(present), null, 'typed 3 min ago: the ask reaches the user');
+    assert.ok(rows(p, 'pr1').some((x) => x.kind === 'auto-ask-waits' && /you are at the terminal \(a typed prompt under 10 minutes old\)/.test(String(x.reason))), 'the wait names why');
+    assert.ok(!rows(p, 'pr1').some((x) => x.kind === 'auto-answer'), 'no answer row');
+    assert.match(context(present), /This ask waits for the user/, 'the note tells the model the answer is theirs');
+    assert.deepStrictEqual(answered(ask(p, 'pr1', one, { transcript_path: typedAgo(11 * 60 * 1000) })), { [question]: 'Approve and build (Recommended)' }, 'typed 11 min ago: answered');
+    assert.deepStrictEqual(answered(ask(p, 'pr1', one, { transcript_path: path.join(TMP, 'no-such-transcript.jsonl') })), { [question]: 'Approve and build (Recommended)' }, 'no typed row: answered');
+});
+
+test('auto-mode asks: with no prelude no stamp is read, so nothing is answered (task 9)', () =>
+{
+    const p = project();
+    autoStamp(p, 'np1');
+    const hooks = fs.mkdtempSync(path.join(TMP, 'noprelude-'));
+    for (const f of fs.readdirSync(HOOKS)) if (f !== 'hook-prelude.mts') fs.cpSync(path.join(HOOKS, f), path.join(hooks, f), { recursive: true });
+    const spawned = spawnSync(process.execPath, [path.join(hooks, 'guard-stop-contract.js')], { encoding: 'utf8',
+        input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', session_id: 'np1', cwd: p.root, transcript_path: typedAgo(11 * 60 * 1000),
+            tool_input: { questions: [q('Plan ready. Build it?', ['Approve and build (Recommended)', 'Changes needed'])] } }),
+        env: { ...process.env, ...WINDOW_SEEDS, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'log-')), CLAUDE_PROJECT_DIR: p.root } });
+    assert.strictEqual(spawned.status, 0, `the hook runs without the prelude: ${spawned.stderr}`);
+    assert.ok(!/"permissionDecision":"allow"/.test(spawned.stdout), `no answer without the prelude: ${spawned.stdout} ${spawned.stderr}`);
+});
+
+test('auto-mode asks: a print-mode run under a live stamp is answered though its prompt is fresh (task 9)', () =>
+{
+    const p = project();
+    autoStamp(p, 'pm1');
+    const question = 'Plan ready. Build it?';
+    const t = typedAgo(5 * 1000);
+    const rowsOf = fs.readFileSync(t, 'utf8').trim().split('\n').map((l) => ({ ...JSON.parse(l), entrypoint: 'sdk-cli' }));
+    fs.writeFileSync(t, rowsOf.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const r = run('guard-stop-contract.js', { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', session_id: 'pm1', cwd: p.root, transcript_path: t,
+        tool_input: { questions: [q(question, ['Approve and build (Recommended)', 'Changes needed'])] } }, { CLAUDE_PROJECT_DIR: p.root, CLAUDE_CODE_ENTRYPOINT: 'sdk-cli' });
+    assert.deepStrictEqual(answered(r), { [question]: 'Approve and build (Recommended)' }, 'claude -p: nobody can answer, so the ask is answered');
+    const interactive = run('guard-stop-contract.js', { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', session_id: 'pm1', cwd: p.root, transcript_path: typedAgo(5 * 1000),
+        tool_input: { questions: [q(question, ['Approve and build (Recommended)', 'Changes needed'])] } }, { CLAUDE_PROJECT_DIR: p.root, CLAUDE_CODE_ENTRYPOINT: 'cli' });
+    assert.strictEqual(answered(interactive), null, 'control: the same fresh prompt in an interactive session waits');
+});
+
+test('auto-mode asks: a live stamp and a present user still take no fresh-session offer (task 9)', () =>
+{
+    const p = project();
+    autoStamp(p, 'fr1');
+    const completed = { type: 'assistant', timestamp: new Date().toISOString(), message: { id: 'done', content: [{ type: 'tool_use', id: 'w1', name: 'Edit',
+        input: { file_path: path.join(p.root, '.alfred/docs/plans/2026-10-16-x.md'), old_string: 'Approved:', new_string: 'Approved: yes\nCompleted: 2026-10-16' } }] } };
+    // the finished cycle, then a typed prompt `typedMs` ago and a measured carry of 362k
+    const cycle = (typedMs: number) => typedAgo(typedMs, [{ type: 'user', timestamp: new Date(Date.now() - typedMs - 60000).toISOString(), message: { role: 'user', content: '<command-name>/task-solve</command-name>' } }, completed,
+        { type: 'user', entrypoint: 'cli', timestamp: new Date(Date.now() - typedMs).toISOString(), message: { role: 'user', content: [{ type: 'text', text: 'now the manager view' }] } },
+        { type: 'assistant', entrypoint: 'cli', timestamp: new Date().toISOString(), message: { id: `m${++n}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage: { cache_read_input_tokens: 362000 } } }]);
+    const next = [q('Result: design done. Start the build?', ['Start the build (Recommended)', 'Stop'])];
+    const r = ask(p, 'fr1', next, { transcript_path: cycle(3 * 60 * 1000) });
+    assert.strictEqual(r.status, 0, `no fresh-option deny while the stamp is live: ${r.stderr}`);
+    assert.strictEqual(answered(r), null, 'and the ask waits for the user who is here');
+    assert.deepStrictEqual(answered(ask(p, 'fr1', next, { transcript_path: cycle(11 * 60 * 1000) })), { 'Result: design done. Start the build?': 'Start the build (Recommended)' }, 'the same ask is answered once the user is away');
+    fs.rmSync(p.gate);
+    assert.strictEqual(ask(p, 'fr2', next, { transcript_path: cycle(3 * 60 * 1000) }).status, 'ask', 'control: with no stamp the new cycle\'s ask is sent back');
+});
+
+// Triage 6b: a question the user typed mid-run is answered, not closed with the AUTO waiver's three fields.
+test('auto-mode Stop: a typed question after /task-solve owes no AUTO fields on a plain close (6b)', () =>
+{
+    const p = project();
+    const typed = (c: unknown) => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: c } });
+    const t = transcript([typed('<command-name>/task-solve</command-name>'), typed('How was this checked?')]);
+    autoStamp(p, 'q6b');
+    const r = run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'q6b', cwd: p.root, transcript_path: t,
+        last_assistant_message: 'The edit is verified against the tests.', background_tasks: [] }, { CLAUDE_PROJECT_DIR: p.root });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(!rows(p, 'q6b').some((x) => x.detail && x.detail.branch === 'auto-fields'), 'no auto-fields row');
+    // a question followed by build work is no read-only answer: the close still owes its fields
+    const built = transcript([typed('<command-name>/task-solve</command-name>'), typed('How was this checked?'),
+        { type: 'assistant', entrypoint: 'cli', message: { id: 'b1', role: 'assistant', content: [{ type: 'tool_use', id: 'e6b', name: 'Edit', input: { file_path: 'a.js', old_string: 'a', new_string: 'b' } }] } },
+        { type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'e6b', content: 'ok' }] } }]);
+    autoStamp(p, 'q6c');
+    const held = run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'q6c', cwd: p.root, transcript_path: built,
+        last_assistant_message: 'The edit is verified against the tests.', background_tasks: [] }, { CLAUDE_PROJECT_DIR: p.root });
+    assert.strictEqual(held.status, 2, 'a question then an Edit: the AUTO fields are still owed');
+    assert.ok(rows(p, 'q6c').some((x) => x.detail && x.detail.branch === 'auto-fields'), 'an auto-fields row');
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -2030,7 +2188,7 @@ test('R095: a run marker that cannot be written is said in one !! line, and the 
     {
         const said = context(typedRun(p, 'r95', '/loop-code-quality src/', t));
         assert.strictEqual(said.split('\n').filter((l) => l.startsWith('!!')).length, 1, said);
-        assert.match(said, /^!! the run marker could not be written/m);
+        assert.match(said, /^!! the run marker could not be written - each ask still takes its \(Recommended\) option while the user is away,/m);
         assert.match(said, /auto-run is ON for this \/loop-code-quality run/);
         assert.doesNotMatch(said, /sends you back/);
         assert.ok(fs.existsSync(p.gate), 'the stamp stands');
@@ -2062,7 +2220,7 @@ const AUTO_CMD = '/alfred-code:mode:auto-run';
 const COMPACT_CMD = '/alfred-code:mode:auto-compact';
 const modeLine = (p: Project, sid: string, line: string, t: string, env: Env = {}) => context(run('guard-fresh-session-start.js',
     { hook_event_name: 'UserPromptSubmit', session_id: sid, cwd: p.root, transcript_path: t, prompt: line }, { CLAUDE_PROJECT_DIR: p.root, ...env }));
-const AUTO_ON_LINE = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option. auto-compact is ON with it';
+const AUTO_ON_LINE = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option while you are away (no typed prompt in the last 10 minutes). auto-compact is ON with it';
 const autoOn = (p: Project, sid: string, t: string, env?: Env) => { const said = modeLine(p, sid, `${AUTO_CMD} on`, t, env); assert.ok(said.startsWith(AUTO_ON_LINE), said); };   // a window note may follow
 const TYPE_ALONE = '[mode] type the command alone on its line, then on or off';
 const compactSwitch = (p: Project, sid: string) => path.join(p.root, '.alfred', 'state', 'sessions', `AUTO-COMPACT-${sid}`);
@@ -2643,7 +2801,7 @@ test('pluginWalkOf: the walk keeps through a compaction, a built-in command and 
     assert.strictEqual(pluginWalkNow({ transcript_path: big }), 'validate', 'a walk older than the tail');
 });
 
-// Card item 12 (A12, fecb88be L44): an ask after a compaction whose summary only MENTIONS /alfred-code:update, a walk that had
+// Card item 12 (A12, a field session): an ask after a compaction whose summary only MENTIONS /alfred-code:update, a walk that had
 // closed hours before, went to the user as a walk ask. The one flow-end rule: the rows before the summary decide.
 test('pluginWalkOf: a summary naming a walk that closed before the compaction keeps nothing (A12)', () =>
 {
@@ -2659,7 +2817,7 @@ test('pluginWalkOf: a summary naming a walk that closed before the compaction ke
     assert.strictEqual(pluginWalkNow({ transcript_path: t }), '', 'the mid-turn ask after the compaction is no walk ask');
 });
 
-// Card item 7 (A7, 3d4c416d L8580-9141): the auto-fields hold fired on replies to plain questions long after the solve-task
+// Card item 7 (A7, a field session): the auto-fields hold fired on replies to plain questions long after the solve-task
 // run had closed - a run with no plan stamped Completed: never ended. The one flow-end rule ends it at the typed question.
 test('auto-mode Stop: a typed question after a solve-task close owes no fields, and a held close names only what it lacks (A7)', () =>
 {

@@ -1042,7 +1042,7 @@ function closedOnText(row: Row | null | undefined): boolean
 // types after it that is another slash command (a mode command excepted, and a built-in whose output row follows it), or a
 // reply typed after an assistant turn that closed on text asking nothing - its close was passed. An answer to an ask, a
 // reply to a question and one after a cut-off tool call stay inside. A compaction ends nothing by itself: the rows before
-// it decide (a summary that only MENTIONS a walk kept a closed one open, fecb88be).
+// it decide (a summary that only MENTIONS a walk kept a closed one open, a field session).
 function promptEndsFlow(prompt: unknown, closedBefore?: unknown): boolean
 {
     const walk = walkOfPrompt(prompt);
@@ -1332,7 +1332,7 @@ export function withoutShortLived(text: unknown, now = Date.now()): string
 // Print mode: CLAUDE_CODE_ENTRYPOINT is the CLI's own answer (review A, M8) - 2.1.283 sets it to sdk-cli in print mode,
 // rewriting an inherited cli, and keeps an SDK launch's own value: one read, no torn row, and right for a resumed
 // session before its first new row. Set to anything, it decides; unset, the transcript's last `entrypoint` does.
-function printMode(input?: Payload | null, env: Env = process.env): boolean
+export function printMode(input?: Payload | null, env: Env = process.env): boolean
 {
     try
     {
@@ -1351,7 +1351,7 @@ export function unattended(input?: Payload | null, env?: Env): boolean
     {
         const source = env || process.env;
         if (String(source.ALFRED_CODE_UNATTENDED || '').trim() === '1') return true;
-        // Auto-run alone is no absence (card item 11, 3d4c416d: three Stops judged 'nobody at the terminal' 28 s to 74 s
+        // Auto-run alone is no absence (card item 11, a field session: three Stops judged 'nobody at the terminal' 28 s to 74 s
         // after the user typed): a live stamp reads as away only once the user's newest typed prompt is AWAY_AFTER_MS old.
         if (autoStampLive(input, source)) return userAway(input);
         return printMode(input, source);

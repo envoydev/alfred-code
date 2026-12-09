@@ -37,7 +37,7 @@ test('U28: the step-5 findings stop is an ask template, Fix now marked while an 
 // waited 3.8 hours for a user who was away.
 test('U32: the hand-written AUTO stamp is deleted last - after the close ask is answered or the close printed', () => {
     const mech = flat(read('stack/skills/task-solve/references/step-mechanics.md'));
-    const sec = (mech.split('## The APPROVAL stamp - writing it, and its lifetime')[1] as string).split('## Agents-mode dispatch - step 4')[0] as string;
+    const sec = (mech.split('## The APPROVAL stamp - writing it, and its lifetime')[1] as string).split('## Agents and serial-seats dispatch - step 4')[0] as string;
     assert.match(sec, /\*\*The hand-written stamp goes LAST\.\*\* Step 6 deletes it only after the close stop's ask is answered, or after the close printed when nothing is pending - never before the ask/);
 });
 

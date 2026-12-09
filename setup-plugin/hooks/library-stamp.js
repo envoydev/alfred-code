@@ -24,6 +24,16 @@ const PRELUDE = path.join(__dirname, '..', '..', 'stack', 'hooks', 'hook-prelude
 const NODE_PATH_MODULE = path.join(__dirname, '..', '..', 'scripts', 'install', 'node-path.mts');
 const NODE_FLOOR_MODULE = path.join(__dirname, '..', '..', 'scripts', 'install', 'node-floor.js');
 const SESSION_START_SOURCE = Object.freeze({ startup: 'startup' });
+const SEATS_GONE = "The stack's agents moved out of the plugin: no stack seat dispatches here until you run /alfred-code:update";
+
+// True when the stamp says `seats-route: plugin` and no seat is linked (a symlink) in the project's .claude/agents.
+/** @param {string} stampFile @param {string} project @param {((file: string | null) => string | null) | undefined} readSeatsRoute */
+function seatsMoved(stampFile, project, readSeatsRoute)
+{
+    if (!readSeatsRoute || readSeatsRoute(stampFile) !== 'plugin') return false;
+    const dir = path.join(project, '.claude', 'agents');
+    try { return !fs.readdirSync(dir).some((f) => fs.lstatSync(path.join(dir, f)).isSymbolicLink()); } catch { return true; }
+}
 
 function main()
 {
@@ -108,6 +118,9 @@ function libraryWarning(input, root)
     /** @type {[number, number, number]} */
     const MOVE = [2, 1, 0];
     const moved = older && !newer(MOVE, a) && newer(MOVE, b) && !(readSeatsRoute && readSeatsRoute(projectStampFile));
+    // The seats' own loss, apart from the 2.1.0 skills case: the stamp says the seats came through the plugin and no seat is
+    // linked into .claude/agents - the predicate rules-session's `seatsMoved` uses, so both say it of the same project. Said only while the stamp is behind the stack: a current stamp's route is the update's own.
+    const seatsGone = older && seatsMoved(projectStampFile, project, readSeatsRoute);
     // I6 (R47, fix round 1): a personal skill in the ACCOUNT dir overrides a project library copy of
     // the same name (Claude Code runs personal over project) - flagged here too, whether or not the
     // stamp is stale, since library-check.js's own read only runs on demand (validate/status).
@@ -122,10 +135,12 @@ function libraryWarning(input, root)
         try { isDir = fs.statSync(path.join(acctSkillsDir, name)).isDirectory(); } catch { isDir = false; }
         return isDir;
     });
-    if (!older && !shadowed.length) return '';
+    if (!older && !shadowed.length && !seatsGone) return '';
     const parts = [];
     if (moved) parts.push(`this project's skills and seats are from ${lib.version}, and 2.1.0 moved every skill into the project, and every seat is now a library copy linked per pick, the core carries none (the stack is ${stack}) - until /alfred-code:update runs here the house skills the rules name are not installed and no seat is linked: run /alfred-code:update now`);
-    else if (older) parts.push(`this project's library copies are from ${lib.version}, the stack is ${stack} - run /alfred-code:update to take the newer skills and agents`);
+    // The seats' loss names the update once: its own line ends in the instruction, so the stale-copy line leaves its own off.
+    else if (older) parts.push(`this project's library copies are from ${lib.version}, the stack is ${stack}${seatsGone ? '' : ' - run /alfred-code:update to take the newer skills and agents'}`);
+    if (seatsGone) parts.push(SEATS_GONE);
     if (shadowed.length) parts.push(`an account skill overrides this project's own copy of the same name (Claude Code runs personal over project): ${shadowed.join(', ')} - remove the account copy once every project has updated`);
     return `alfred-code: ${parts.join('; ')}.`;
 }

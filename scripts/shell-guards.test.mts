@@ -1041,6 +1041,22 @@ test('HK15: a dispatcher run past 1s writes one slow row naming each guard\'s ms
   assert.ok(!fs.existsSync(path.join(bare, '.alfred', 'statistics', 'hook-blocks')), 'no row where the stack was never set up');
 });
 
+// gate 2026-12-09: on a slow VM the in-process docs-session counted the dispatcher's boot and the guards ahead of it as its
+// own run and wrote a second slow row. In-process its slow row counts from its own start, so a stall in another guard
+// is the dispatcher's row alone.
+test('HK15: a guard ahead of docs-session stalling past 3s gives the dispatcher\'s slow row, not a docs-session one', () => {
+  const copy = path.join(TMP, 'slowpoke-docs');
+  fs.cpSync(HOOKS, copy, { recursive: true });
+  fs.writeFileSync(path.join(copy, 'guard-read-whole-file-command.mts'), "'use strict';\nAtomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3200);\n");
+  const dir = project('slow-docs-');
+  const res = spawnSync(process.execPath, [path.join(copy, 'shell-guards.js')], {
+    input: JSON.stringify(bashPayload('ls', dir)), encoding: 'utf8', cwd: dir, env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, timeout: 20000,
+  });
+  assert.strictEqual(res.status, 0, res.stderr);
+  const slow = ledgerRows(dir).filter((r) => r.kind === 'slow');
+  assert.deepStrictEqual(slow.map((r) => r.hook), ['shell-guards.js'], JSON.stringify(slow));
+});
+
 // The dispatcher compiles a guard itself, and keeps V8's cache for it, only where no `<guard>-command.mts` sits beside it. The
 // force-push guard keeps its code in one, so the two cache tests copy the hooks and put a plain CommonJS stand-in of its name in
 // the copy: it blocks the one push they send, with the sentence they look for.

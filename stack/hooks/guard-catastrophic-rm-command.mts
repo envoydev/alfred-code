@@ -58,7 +58,7 @@ const require = createRequire(import.meta.url);
 type Env = NodeJS.ProcessEnv;
 type Harm = { why: string, advice: string };
 type Payload = { tool_name?: string | undefined, tool_input?: { command?: unknown } | null | undefined, cwd?: string | undefined, hook_event_name?: string | undefined, agent_id?: string | undefined, tool_use_id?: string | undefined, session_id?: string | undefined, transcript_path?: string | undefined };
-type TreePlan = { kind: 'tree', paths: string[], target: string | undefined };
+type TreePlan = { kind: 'tree', paths: string[], target: string | undefined, side?: '--ours' | '--theirs' | undefined };
 type CleanPlan = { kind: 'clean', dry: string[], paths: string[] };
 type StashPlan = { kind: 'stash', all?: boolean, ref?: string };
 type Plan = TreePlan | CleanPlan | StashPlan;
@@ -701,8 +701,8 @@ const LOOPED_RE = /(?:^|[\s;&|(`{!])(?:for|foreach|while|until|select|repeat|xar
 // Per verb: the short letters and long names that take a VALUE, and the long names this guard reads. A
 // long option may be cut to any unique prefix, as git's own parser allows (`git reset --har` is --hard).
 const GIT_OPTS: Record<string, GitSpec> = {
-    checkout: { short: 'bB', value: ['orphan', 'conflict', 'pathspec-from-file'], flags: ['force', 'patch'] },
-    restore: { short: 's', value: ['source', 'conflict', 'pathspec-from-file'], flags: ['staged', 'worktree', 'patch'] },
+    checkout: { short: 'bB', value: ['orphan', 'conflict', 'pathspec-from-file'], flags: ['force', 'patch', 'ours', 'theirs'] },
+    restore: { short: 's', value: ['source', 'conflict', 'pathspec-from-file'], flags: ['staged', 'worktree', 'patch', 'ours', 'theirs'] },
     switch: { short: 'cC', value: ['create', 'force-create', 'orphan', 'conflict'], flags: ['force', 'discard-changes'] },
     reset: { short: '', value: ['pathspec-from-file'], flags: ['hard'] },
     clean: { short: 'e', value: ['exclude'], flags: ['force', 'dry-run', 'quiet', 'interactive'] },
@@ -763,6 +763,8 @@ function gitPlan(verb: string, args: string[], isRev: (word: string) => boolean)
 {
     const p = parseGitArgs(args, GIT_OPTS[verb] || { short: '', value: [], flags: [] });
     const prev = (t: string) => (t === '-' ? '@{-1}' : t);   // `-` is the previous branch to checkout and switch
+    // `--ours` / `--theirs` take one side of a conflict: the stages stay in the index, so the unmerged rows are no lost work.
+    const side = p.has('--ours') ? '--ours' : p.has('--theirs') ? '--theirs' : undefined;
     if (verb === 'checkout')
     {
         const forced = p.has('-f', '--force');
@@ -774,7 +776,7 @@ function gitPlan(verb: string, args: string[], isRev: (word: string) => boolean)
         else if (creates) source = p.pos[0];
         else if (p.pos.length && isRev(prev(p.pos[0] as string))) { source = p.pos[0]; paths = p.pos.slice(1); }
         else paths = p.pos;
-        if (paths.length || p.has('-p', '--patch')) return { kind: 'tree', paths, target: source && prev(source) };
+        if (paths.length || p.has('-p', '--patch')) return { kind: 'tree', paths, target: source && prev(source), side };
         // a branch switch or a new branch carries the work along - unless forced, which overwrites it
         return forced ? { kind: 'tree', paths: [], target: source && prev(source) } : null;
     }
@@ -784,7 +786,7 @@ function gitPlan(verb: string, args: string[], isRev: (word: string) => boolean)
         if (p.has('-S', '--staged') && !p.has('-W', '--worktree')) return null;
         const paths = [...p.pos, ...(p.paths || [])];
         if (!paths.length && !p.has('--pathspec-from-file')) return null;   // git refuses a restore with no path
-        return { kind: 'tree', paths, target: p.values('-s', '--source').pop() };
+        return { kind: 'tree', paths, target: p.values('-s', '--source').pop(), side };
     }
     if (verb === 'reset') return p.has('--hard') ? { kind: 'tree', paths: [], target: p.pos[0] } : null;
     if (verb === 'switch')
@@ -878,8 +880,9 @@ function readLoss(plan: Plan, run: GitRun, opAborted: boolean = false): Loss[]
     // staged-only row or an unmerged one is the operation's, and its abort drops it before this call runs (audit
     // 2026-10-10 C17, session 349e4825: `git merge --abort && git reset --hard origin/staging` was denied over the
     // conflicted merge's 37 index rows; split, the reset found 0). A row the work tree also changes is still judged.
-    const opRow = (xy: string) => /^(?:DD|AU|UD|UA|DU|AA|UU)$/.test(xy) || (/^[MADRCT]$/.test(xy[0] as string) && xy[1] === ' ');
-    const lost = recs.filter((r) => (r.xy === '??' ? clash.has(r.file) : r.xy !== '!!') && !(opAborted && opRow(r.xy)));
+    const unmerged = (xy: string) => /^(?:DD|AU|UD|UA|DU|AA|UU)$/.test(xy);
+    const opRow = (xy: string) => unmerged(xy) || (/^[MADRCT]$/.test(xy[0] as string) && xy[1] === ' ');
+    const lost = recs.filter((r) => (r.xy === '??' ? clash.has(r.file) : r.xy !== '!!') && !(opAborted && opRow(r.xy)) && !(plan.side && unmerged(r.xy)));
     return [{
         kind: 'tree',
         rows: lost.map((r) => `${r.xy} ${r.orig ? `${r.orig} -> ` : ''}${r.file}`),

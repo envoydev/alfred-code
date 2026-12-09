@@ -47,6 +47,9 @@ const SHELL_PATHS_MAX = 64;
 const SHELL_WORDS_MAX = 512;
 export const SHELL_SCRIPTS_MAX = 8;
 const PROSE_VERBS = new Set(['echo', 'printf']);
+// The verbs that move the shell's folder (shell-writes.mts CD_VERBS). Their operand is judged at the verb's own index, so it
+// resolves from the folder before that move: `cd sub; cd ..` reads `..` from `sub`, once.
+const CD_VERBS = new Set(['cd', 'pushd', 'chdir', 'sl', 'set-location', 'push-location']);
 // `-F<file>`, the file attached to the flag, of `git commit` and `git tag`: only the boolean short flags of those verbs may stand
 // before the `F` in a cluster (`-aF<file>`), so `-mFoo` stays a message. `-F-` is stdin, and a `~` right after the flag is no home
 // (see LONG_FLAG_TILDE for `--file=~`).
@@ -225,8 +228,9 @@ function shellCandidates(cmds: readonly ShellCommand[], dequote: Dequote, powers
       const own = words.slice(cand.at + 1, next ? next.at : words.length);
       const scripted = SCRIPT_VERB.test(cand.name);
       const database = DATABASE_VERB.test(cand.name);
+      const moves = CD_VERBS.has(cand.name.toLowerCase());
       for (const entry of argEntries(cand.name, own, dequote, powershell)) {
-        push(entry.text, entry.word.s, entry.search, false);
+        push(entry.text, moves ? (words[cand.at] as ShellWord).s : entry.word.s, entry.search, false);
         if (database || (scripted && SCRIPT_TEXT.test(entry.text))) scanText(entry.text, entry.word.s);
       }
     }

@@ -51,6 +51,7 @@ interface AdapterType
     version: string | null;
     hosts: string[];
     packages: string[];
+    sources?: string[];
     tools: string[];
     edit: string[];
     jobs?: Record<string, string[]>;
@@ -144,6 +145,7 @@ interface Registrations
 interface RegistrationFile
 {
     mcpServers?: unknown;
+    disabledMcpServers?: unknown;
     projects?: Record<string, RegistrationFile | undefined> | null;
 }
 interface PluginRow
@@ -192,6 +194,7 @@ interface Reach
     servers: Map<string, ReachServer>;
     load: boolean;
     lspNone?: boolean;
+    skipped?: Skipped[];
     parent?: Reach;
 }
 interface ResolvedRank
@@ -286,6 +289,11 @@ export const TOOLS_DOC = 'TOOLS-PREFERENCES.md';
 // so the line itself has a cap too: with the personal push beside it, one hook output stays well under Claude Code's.
 export const TOOLS_CAP = 3000;
 export const TOOLS_LINE_CAP = 4000;
+// The account file (`.claude.json`) is the CLI's own and can run to megabytes, and the hook runs at every start: one over this size is not read.
+export const ACCOUNT_FILE_MAX_BYTES = 4 * 1024 * 1024;
+const ACCOUNT_FILE_SKIPPED: Skipped = { label: 'account file', why: `over ${ACCOUNT_FILE_MAX_BYTES / (1024 * 1024)} MB, not read` };
+// A launch word naming a package by its git source: `git+<scheme>://<host>/<path>`, the path with an optional `.git`, `@<ref>` (a ref may hold `/`) and `#<fragment>`.
+const GIT_SOURCE = /^git\+[a-z][a-z0-9+.-]*:\/\/[^/\s]*\/(.+?)(?:\.git)?(?:@[^@\s#]*)?(?:#.*)?$/i;
 export const TOOLS_FIELD = /^- (Job|Order|Purpose|Held|Deny|Why):\s*(.*?)\s*$/;
 const ADAPTERS = path.join(import.meta.dirname, 'tool-adapters.json');
 export const PREFS_DIR = 'preferences';
@@ -509,29 +517,61 @@ export const accountFileOf = (env: Env = process.env): string => path.join(env.C
 // file is the CLI's own and whole only as an object; a 0-byte, array or scalar one is unreadable.
 function registrationsAt(scope: string, { projectRoot, accountFile }: { projectRoot: string; accountFile: string }): Registrations
 {
-    const file = scope === 'project' ? path.join(projectRoot, '.mcp.json') : accountFile;
+    const read = readRegistrationFile(scope === 'project' ? path.join(projectRoot, '.mcp.json') : accountFile, scope);
+    return 'state' in read ? { state: read.state, servers: {} } : { state: 'read', servers: serversAt(scope, read.data, projectRoot) };
+}
+// One registration file parsed: its state where it cannot be read, else its data - null for an empty project file.
+function readRegistrationFile(file: string, scope: string): { state: string } | { data: RegistrationFile | null }
+{
     let data: RegistrationFile | null;
     try { const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''); data = raw.trim() ? JSON.parse(raw) : scope === 'project' ? {} : null; }
-    catch (err) { return { state: (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : 'unreadable', servers: {} }; }
-    if (scope !== 'project' && (!data || typeof data !== 'object' || Array.isArray(data))) return { state: 'unreadable', servers: {} };
-    let servers = data && data.mcpServers;
-    if (scope === 'local')
+    catch (err) { return { state: (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : 'unreadable' }; }
+    if (scope !== 'project' && (!data || typeof data !== 'object' || Array.isArray(data))) return { state: 'unreadable' };
+    return { data };
+}
+// This project's entry under the account file's `projects`. The CLI keys a project by the path it was started from, so a
+// symlinked or differently spelt key (`/var` for `/private/var`, `C:/` for `C:\`) is found by what it resolves to.
+function projectEntryOf(data: RegistrationFile | null, projectRoot: string): RegistrationFile | undefined
+{
+    const projects = (data && data.projects) || {};
+    let real = projectRoot;
+    try { real = fs.realpathSync(projectRoot); } catch { /* the path as given */ }
+    let hit: RegistrationFile | undefined = projects[projectRoot] || projects[real];
+    if (!hit) for (const [key, value] of Object.entries(projects))
     {
-        const projects = (data && data.projects) || {};
-        let real = projectRoot;
-        try { real = fs.realpathSync(projectRoot); } catch { /* the path as given */ }
-        // The CLI keys a project by the path it was started from, so a symlinked or differently spelt key (`/var` for
-        // `/private/var`, `C:/` for `C:\`) is found by what it resolves to.
-        let hit: RegistrationFile | undefined = projects[projectRoot] || projects[real];
-        if (!hit) for (const [key, value] of Object.entries(projects))
-        {
-            let resolved: string;
-            try { resolved = fs.realpathSync(key); } catch { continue; }
-            if (resolved === real) { hit = value; break; }
-        }
-        servers = (hit || {}).mcpServers;
+        let resolved: string;
+        try { resolved = fs.realpathSync(key); } catch { continue; }
+        if (resolved === real) { hit = value; break; }
     }
-    return { state: 'read', servers: servers && typeof servers === 'object' && !Array.isArray(servers) ? servers as Registrations['servers'] : {} };
+    return hit;
+}
+// A scope's servers out of its parsed file: the project file's and the account file's top-level `mcpServers`, or this project's entry under `projects`.
+function serversAt(scope: string, data: RegistrationFile | null, projectRoot: string): Registrations['servers']
+{
+    let servers = data && data.mcpServers;
+    if (scope === 'local') servers = (projectEntryOf(data, projectRoot) || {}).mcpServers;
+    return servers && typeof servers === 'object' && !Array.isArray(servers) ? servers as Registrations['servers'] : {};
+}
+// The servers this project switched off: `disabledMcpServers` in the project's account-file entry, 'an opt-out list for
+// user-configured servers, plugin servers ...' that Claude Code does not connect to (code.claude.com/docs/en/mcp, 'Disable a
+// server without removing it', read 2026-12-09).
+function disabledAt(data: RegistrationFile | null, projectRoot: string): Set<string>
+{
+    const list = (projectEntryOf(data, projectRoot) || {}).disabledMcpServers;
+    return new Set(Array.isArray(list) ? list.filter((n): n is string => typeof n === 'string') : []);
+}
+// The account file's servers for this project, local scope before user scope, from ONE read - none when the file is missing, not JSON or over the cap, and `overCap` says the last. `off` is the project's disabledMcpServers from the same read.
+function accountServers(accountFile: string, projectRoot: string): { servers: Registrations['servers'][]; off: Set<string>; overCap: boolean }
+{
+    let size = 0;
+    try { size = fs.statSync(accountFile).size; } catch { return { servers: [], off: new Set(), overCap: false }; }
+    if (size > ACCOUNT_FILE_MAX_BYTES) return { servers: [], off: new Set(), overCap: true };
+    const read = readRegistrationFile(accountFile, 'user');
+    if (!('data' in read)) return { servers: [], off: new Set(), overCap: false };
+    // a server this project switched off is not reached, whichever scope registered it
+    const off = disabledAt(read.data, projectRoot);
+    const on = (found: Registrations['servers']): Registrations['servers'] => Object.fromEntries(Object.entries(found).filter(([name]) => !off.has(name)));
+    return { servers: ['local', 'user'].map((scope) => on(serversAt(scope, read.data, projectRoot))), off, overCap: false };
 }
 export function registrations({ projectRoot, accountFile = accountFileOf() }: { projectRoot: string; accountFile?: string }): Record<string, Registrations>
 {
@@ -631,6 +671,14 @@ function packageVersion(word: string, pkg: string): { version: string | null } |
     const m = /^(?:\[[^\]]*\])?(?:@|==)([^\s@=]+)$/.exec(word.slice(pkg.length));
     return m ? { version: m[1] as string } : null;
 }
+// A launch word that is a git source whose path ends in the row's source (`<owner>/<name>`), at the path's start or after a `/`;
+// a git host reads the owner and name in any letter case.
+function gitSourceMatches(word: string, source: string): boolean
+{
+    const where = GIT_SOURCE.exec(word)?.[1]?.toLowerCase();
+    const wanted = source.toLowerCase();
+    return where !== undefined && (where === wanted || where.endsWith(`/${wanted}`));
+}
 // The known type a registration is, and whether it runs at the table's pinned version - read from the table, never started.
 export function classify(def: unknown, { plugin = null, adapters = readAdapters() }: { plugin?: string | null; adapters?: Adapters } = {}): Classification
 {
@@ -648,6 +696,9 @@ export function classify(def: unknown, { plugin = null, adapters = readAdapters(
                 const m = packageVersion(word, pkg);
                 if (m) return { type, version: m.version, atPin: m.version !== null && m.version === t.version };
             }
+    for (const [type, t] of types)
+        for (const source of t.sources || [])
+            if (words.some((word) => gitSourceMatches(word, source))) return { type, version: null, atPin: false };
     return { type: null, version: null, atPin: false };
 }
 // What a refresh compares: the launch, never its env or headers - a rotated key lists the same tools.
@@ -850,8 +901,10 @@ export async function refreshInventory({ projectRoot, env = process.env, adapter
 
 // What the main session reaches: every built-in, each enabled stack plugin's server, each project registration of a known
 // type, and each inventory server still registered - a plugin's while its plugin stays enabled, a project one while
-// .mcp.json still holds its name. A type served twice is taken where first found, the stack's own plugin first. The
-// account file is not read: it is the CLI's and can run to megabytes, and the hook runs at every start.
+// .mcp.json still holds its name, a user or local one unless this project's disabledMcpServers names it. A type served twice is taken where first found, the stack's own plugin first. The
+// account file adds this project's local-scope servers and the user-scope ones (the same two keys `registrations` reads)
+// when it is ACCOUNT_FILE_MAX_BYTES or less: it can run to megabytes, and the hook runs at every start. One over the cap, or
+// one that is missing or not JSON, adds nothing; an over-cap one is named in `skipped`.
 export function mainReach({ projectRoot, env = process.env, adapters = readAdapters(), inventory = null }: { projectRoot: string; env?: Env; adapters?: Adapters; inventory?: Inventory | 'garbage' | null }): Reach
 {
     const types = adapters.types || {};
@@ -867,22 +920,29 @@ export function mainReach({ projectRoot, env = process.env, adapters = readAdapt
     const enabled = enabledPlugins(projectRoot, env);
     for (const [type, t] of Object.entries(types))
         for (const plugin of t.stack) if (enabled.get(plugin) === true) add(type, prefixOf(plugin, plugin), t.tools);
-    const project = registrationsAt('project', { projectRoot, accountFile: accountFileOf(env) }).servers;
-    for (const [name, def] of Object.entries(project))
+    const addServers = (found: Registrations['servers']): void =>
     {
-        const c = classify(def, { adapters });
-        if (c.type) add(c.type, prefixOf(name), (types[c.type] as AdapterType).tools);
-    }
+        for (const [name, def] of Object.entries(found))
+        {
+            const c = classify(def, { adapters });
+            if (c.type) add(c.type, prefixOf(name), (types[c.type] as AdapterType).tools);
+        }
+    };
+    const project = registrationsAt('project', { projectRoot, accountFile: accountFileOf(env) }).servers;
+    addServers(project);
+    const account = accountServers(accountFileOf(env), projectRoot);
+    for (const found of account.servers) addServers(found);
     for (const sv of Object.values(inv))
     {
         if (!sv || !sv.type || !sv.prefix) continue;
         if (sv.plugin && enabled.get(sv.plugin) !== true) continue;
         if (sv.scope === 'project' && !Object.prototype.hasOwnProperty.call(project, sv.name)) continue;
+        if ((sv.scope === 'user' || sv.scope === 'local') && account.off.has(sv.name)) continue;
         add(sv.type, sv.prefix, []);
     }
     // The install-time language-server check: no file yet keeps LSP, as before it existed.
     const coverage = lsp.readCoverage(projectRoot);
-    return { builtins: new Set(adapters.builtins || []), servers, load: true, lspNone: !!coverage && coverage.settled !== false && !coverage.covered.length };
+    return { builtins: new Set(adapters.builtins || []), servers, load: true, lspNone: !!coverage && coverage.settled !== false && !coverage.covered.length, ...(account.overCap ? { skipped: [ACCOUNT_FILE_SKIPPED] } : {}) };
 }
 
 // A frontmatter list, as a comma line or a YAML list under the key; null when the key is absent.
@@ -1007,10 +1067,10 @@ function resolveOrder({ entries, adapters = readAdapters(), inventory = null, re
 
 const PROBLEM_LINES = 3;
 // The start line: one line per job that has a rank, then what was skipped, the doc's problems and the suggestion.
-export function startLine({ jobs, docRel = null, defaults = false, problems = [], suggest = false, load = true, fillNote = true, skippedDoc = null }: { jobs: Job[]; docRel?: string | null; defaults?: boolean; problems?: string[]; suggest?: boolean; load?: boolean; fillNote?: boolean; skippedDoc?: { rel: string; why: string } | null }): string
+export function startLine({ jobs, docRel = null, defaults = false, problems = [], suggest = false, load = true, fillNote = true, skippedDoc = null, skippedReach = [] }: { jobs: Job[]; docRel?: string | null; defaults?: boolean; problems?: string[]; suggest?: boolean; load?: boolean; fillNote?: boolean; skippedDoc?: { rel: string; why: string } | null; skippedReach?: Skipped[] }): string
 {
     const stated = jobs.filter((j) => j.ranks.length);
-    const skipped = jobs.flatMap((j) => j.skipped);
+    const skipped = [...jobs.flatMap((j) => j.skipped), ...skippedReach];
     if (!stated.length && !skipped.length && !problems.length) return '';
     const filled = !defaults && stated.some((j) => j.isDefault) ? ' (the stack\'s defaults for the jobs it leaves out)' : '';
     const source = defaults ? (skippedDoc ? `the stack's defaults (${skippedDoc.rel} is ${skippedDoc.why} - not read)` : `the stack's defaults (no ${TOOLS_DOC})`) : `the user's, from ${docRel}${filled}`;
@@ -1079,7 +1139,7 @@ export function toolsLine({ projectRoot, env = process.env, seat = null, suggest
     try
     {
         const { jobs, doc, problems, reach, agent, skipped } = orderFor({ projectRoot, env, seat });
-        return startLine({ jobs, docRel: doc ? doc.rel : null, defaults: !doc, problems: agent ? [] : problems, suggest: suggest && !agent, load: reach.load, fillNote: !agent, skippedDoc: skipped });
+        return startLine({ jobs, docRel: doc ? doc.rel : null, defaults: !doc, problems: agent ? [] : problems, suggest: suggest && !agent, load: reach.load, fillNote: !agent, skippedDoc: skipped, skippedReach: agent ? [] : reach.skipped || [] });
     }
     catch { return ''; }
 }

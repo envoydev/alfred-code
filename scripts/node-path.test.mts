@@ -6,6 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import type { TestOptions } from 'node:test';
 import { nvmPathWarning } from './install/node-path.mts';
+import { WARNING } from './install/node-path-constants.mts';
 import type { NvmPathInput } from './install/node-path.mts';
 import * as seedSandbox from './seed-sandbox.mts';
 
@@ -170,4 +171,11 @@ test('install prints no nvm line for a node outside the nvm versions folder', PO
     // NVM_DIR is read since L1-21, so a machine that runs nvm must not hand the run its own folder.
     const r = seedRun('install', 'rule markdown-docs\n', { env: { NVM_DIR: undefined } });
     assert.doesNotMatch(r.out, /nvm version folder/);
+});
+
+// Triage D 13b: the `current/bin` PATH line works only when it comes after the line that loads nvm, in each profile that loads it.
+test('the Node-pin fix text says where the PATH line goes: after the line that loads nvm, in every profile (zsh: ~/.zshrc too)', () =>
+{
+    assert.match(WARNING('v1'), /after .*nvm/);
+    assert.match(WARNING('v1'), /after the line that loads nvm, in every profile that loads it \(zsh: ~\/\.zshrc too\)/);
 });

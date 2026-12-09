@@ -18,7 +18,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   rulings`); `plan-status.js` (PF1, 3.12) is copied the same way, since the plan skills write a plan folder's
   `status.json` through `node .claude/hooks/plan-status.js`. The core's hooks block is GENERATED from the manifest's `hooks[]` table after the core's
   own two per event (`mergeHooks`, lint check 48); every hook carries `"timeout": 10` (a hook with none
-  gets Claude Code's 600s) except `history-session.js`'s 60 on its `Stop` wiring (the turn build check rides it, below), `shell-guards.js`'s 100 and `file-guards.js`'s 90 (10 for each guard a dispatcher runs), from the
+  gets Claude Code's 600s) except `history-session.js`'s 60 on its `Stop` wiring (the turn build check rides it, below), `guard-ungated-commit.js`'s 30 on its `PreToolUse` wiring (the `^mcp__.*` row fails closed, so a cold start past 10 s would refuse a call the gate never judged; its own 8 s refusal stays; the final review of 2026-12-09), the setup gates' two fail-closed Bash rows (`run-dir-gate.js`, `guard-layer-table.js`) at `shell-guards.js`'s bound, `shell-guards.js`'s 100 and `file-guards.js`'s 90 (10 for each guard a dispatcher runs), from the
   `HOOK_TIMEOUTS` table (per file, per event) the seed writes, and launches in exec form - `"command": "node"`, `"args":
   ["${CLAUDE_PLUGIN_ROOT}/<file>", ...]` (`build-marketplace.mts` `launch`, Claude Code 2.1.139+) - so no shell starts it: on
   Windows a shell-form hook ran Git Bash's launcher, bash and then node, three processes a hook, and the user reported bash
@@ -156,7 +156,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   is typed.
   `guard-stop-contract.js`
   then answers - under a stamp naming THIS session only, never a hand-written one (audit HK02: it answered a second
-  session's asks) - each `AskUserQuestion` whose every question marks ONE `(Recommended)` option - `allow` with the questions
+  session's asks), and only while the user is away (`userAway`: the newest typed prompt is 10 minutes old or more, or none shows; `autoAnswer`, the user's pick of 2026-12-09) - each `AskUserQuestion` whose every question marks ONE `(Recommended)` option - `allow` with the questions
   echoed and an `answers` map in `updatedInput` (code.claude.com/docs/en/hooks, 'Tools that require user interaction'), a
   real answer the commit gate's `answered:` reads - taking the next option when the marked one is the fresh-session
   hand-off, and leaving to the user an ask with an unmarked question or a recommended OUTWARD act (`AUTO_OUTWARD_RE`:
@@ -166,7 +166,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   about 401k tokens per message' read as outward and sent an approval ask to the user - over 2,656 recommended questions
   in real transcripts the narrowed pattern drops 91 hits, all of those shapes or a `/purchases/` path, and adds none);
   under a live auto-run stamp of this session (`autoRun`) the new-cycle fresh-option deny and the fresh-session note
-  route stand down too, so no deny turns an auto-answered ask into one that waits;
+  route stand down too, so no deny turns an auto-answered ask into one that waits; the away gate reads `autoAnswer` at the answering call alone, so with the user present the ask takes the wait path (an `auto-ask-waits` row, 'you are at the terminal (a typed prompt under 10 minutes old)') and the new-cycle deny still stands down; a print-mode run (`printMode`, read beside `unattended` since under a live stamp `unattended` reads a fresh typed prompt as presence) is still answered; with no prelude both are false and nothing is answered. The trade-off: under a live stamp, an ask that comes within 10 minutes of the user's last typed prompt waits for the user, and Claude Code's own idle timeout (`afkTimeoutMs`, above) closes an unanswered one;
   and it sends a Stop back to the run while the stamp is live for this session AND its run marker stands
   (`auto-continue`, bounded by the Stop chain's `workSince`: held again only after a tool call; counted per marker beside
   the chain marker, `<marker>.auto` keyed `<session>@<marker mtime>`, and the 50th Stop passes with one
@@ -208,7 +208,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   gave each expansion its own, the banner and contract would be said twice, the fail-safe side, and R096's Stop cap
   would count from 1 again for the second - one more capped run of holds, never an unbounded one; final review m9,
   LIMIT): `**Auto-run: ON**` (each ask answered with its
-  Recommended option, an outward one or an unmarked one still waiting; on for the session until `/alfred-code:mode:auto-run off`)
+  Recommended option while the user is away, no typed prompt in the last 10 minutes, and waiting for them otherwise; an outward one or an unmarked one always waits; on for the session until `/alfred-code:mode:auto-run off`)
   or `**Auto-run: OFF**` (each ask waits; a refused start says why), then `**Context:**` - a session with a compact
   cause (`compactCause`: the project's variable, auto-run, its own switch) compacts (at the seeded `autoCompactWindow` when one is set, else Claude Code's own point), offers off
   compact too, and otherwise the fresh-session refresh once the carry passes `ctxThreshold()` - said as the trigger it is,
@@ -288,8 +288,12 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   when a hook fails'), the price being that a broken install blocks every shell call until fixed. The FILE dispatcher
   carries it too (audit 2026-10-30 HK-21, the plan's ruling: a crashed `file-guards.js` let a Read of a credential file
   through), so a broken install blocks every Read, Edit, Write and Grep as well; the secret guard's own
-  filesystem-server row carries it too (hooks audit 2026-11-19 B6-S3), and every other hook keeps the default
-  `continue`.
+  filesystem-server row carries it too (hooks audit 2026-11-19 B6-S3), and so does the commit gate's own
+  `^mcp__.*` row (`guard-ungated-commit.js`, the user's pick of 2026-12-09, in `BLOCK_ON_FAILURE`). The plugin entry sets it
+  also on the two Bash PreToolUse rows of the setup gates, `run-dir-gate.js` and `guard-layer-table.js`
+  (`build-marketplace.mts`; they are no copy-route hooks, so `BLOCK_ON_FAILURE` does not list them); the layer-table's
+  `AskUserQuestion` rows keep the default, since a slow hook there would stop the user's own answers. Every other hook
+  keeps the default `continue`.
   THE REMAINING PRICE of `node` as the one hook launcher (audit R10, the user's pick 'Keep node, warn early', 2026-11-27: a
   `sh` launcher would need Git Bash on Windows, and a plugin hook line is the same on every OS): a node that rests on one
   `~/.nvm/versions/node/<version>/` folder is gone with `nvm uninstall` of that version, and every hook then fails to start, so
@@ -1141,7 +1145,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     options of the asks themselves) needing the 200 characters too, and the denial saying to re-send the ask unchanged (usage audit
     2026-11-03 U04: 4 of 5 measured denials were of asks shown in full; the transcript can lag the ask's own message at
     PreToolUse, so a would-be denial first waits up to 1.5 s for the ask's own tool_use row and judges again - card item
-    10, 2026-11-23, three denials of shown approvals in eceba6a2 - and past that text in the message costs one re-send); and a
+    10, 2026-11-23, three denials of shown approvals in a field session - and past that text in the message costs one re-send); and a
     small solve-task close whose `Result:` line has no `review:` field (session 5984019e) - a close stating no `Size:` is
     judged on the cycle's size, read from the transcript: the newest one stated, raised by a `size check: raise to
     standard`, else spec-check's `size floor:` (a trivial floor counts, since a trivial run has no stop), only after a
@@ -1784,7 +1788,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     needs `scoringState` usable: either hook or its `scoring` part in `ALFRED_CODE_HOOKS_OFF`, or no loadable copy, and no
     line is injected, so nothing is graded and the backstop owes nothing (AC1-AC6, AC13, AC19, AC20, AC23-AC25;
     `communication-reminder.test.mts`). A line carrying only a `--mode-*` token is no stack. While auto-run is on, the context also carries `auto-run: on
-    - each ask takes its (Recommended) option; only /alfred-code:mode:auto-run off ends it`. THE ON LINE (the stack-modes spec section 3): every typed prompt while a mode is on gets one
+    - each ask takes its (Recommended) option while you are away (no typed prompt in the last 10 minutes); only /alfred-code:mode:auto-run off ends it`. THE ON LINE (the stack-modes spec section 3): every typed prompt while a mode is on gets one
     user-visible `systemMessage`, `Modes ON: auto-run, scoring (level N rounds M), auto-compact`, listing only the modes on (`auto-compact` for the causes
     `auto-run` and `mode`, never for the project's variable alone) - each computed
     from the prompt's own mode command (auto-run's `on` only when `autoRunRefusal` says nothing), else the stored state, never read

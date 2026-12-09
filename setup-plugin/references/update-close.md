@@ -128,6 +128,8 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
   joined or re-checked by this update and the ignores applied to it, one line each (`update-workspace.md` names them). Any `held` row puts ONE line on the
   follow-ups card: '`/alfred-code:update` here again, answering yes, updates the held projects' - and, where the core is
   installed for the whole account, that a held project already runs its new hooks and agents beside its older copies.
+  A child whose plan row carried `policy-rev: stale` puts `/capture-awareness in <rel>` on the follow-ups card, run in that
+  child: its AGENTS-AWARENESS.md predates this release's policy.
   Then ONE call,
   `node "$TMP/repo/scripts/workspace.js" check-loads --root <rel>` for each `updated` child (none: no call), joined by ` ; ` (each is
   one logged-out `claude -p` in a throwaway account, up to 90 s), and paste every `!!` line it prints. A `loaded twice`
@@ -137,7 +139,8 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
   `mcp data:` line. No block: say nothing.
 - **RESTART / WARN** - the `--log` call's `restart: yes|no` (a report LINE, not a question) and every `warn: <line>` (a
   fail-soft that fell back and continued - not a re-run trigger), verbatim.
-- **FOLLOW-UPS** - the `context7-local removed`, `claude-hud has no status line yet` and `!! <spec> <version> is under its
+- **FOLLOW-UPS** - the `context7-local removed`, `node comes from one nvm version folder`
+  (the Node-pin warning, with its whole fix text), `claude-hud has no status line yet` and `!! <spec> <version> is under its
   safe floor` lines (a plugin the pass left under its manifest row's `floor` - claude-hud below 0.15.0 carries two HIGH
   advisories; its update command is in the line), verbatim when caught, once each here (the last two also arrive as `warn:` lines).
 - **VALIDATE** - step 2's `validate: yes` (the version delta spans more than one release) or
@@ -146,12 +149,12 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
   nothing. Update prunes only what upstream deleted; what this project stopped needing is validate's pass.
 
 The run rewrote `alfred-code.stamp` - the next update or configure diffs from here. Name `/capture-awareness` (when
-installed) as the USER's next step when step 2's `changed-here:` line shows `skills=` or `agents=` above 0 (a `not counted` line
-suggests nothing) - gated on
+installed) as the USER's next step when step 2's `changed-here:` line shows `skills=` or `agents=` above 0 - gated on
 THAT number alone (the installer re-copies every file every run, so any other gate is always true; the generated
-inventory stamps each skill's first sentence, which drifts with content-only updates). Never invoke it from this
-run - the line is the user's to run, and no guard stops a Skill call of it; the report line is the
-mechanism. Name `/capture-awareness project` as well when the log
+inventory stamps each skill's first sentence, which drifts with content-only updates). A `changed-here: not counted`
+line (a capped compare, which cannot say what moved) also names `/capture-awareness`, since a renamed seat or skill may
+sit in the files it did not count. Never invoke it from this run - the line is the user's to run, and no guard stops a
+Skill call of it; the report line is the mechanism. Name `/capture-awareness project` as well when the log
 holds `the run book is RUN-AND-DEBUG-AWARENESS.md` - the project info and resources docs are new, and only that part
 writes them.
 

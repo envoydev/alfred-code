@@ -107,7 +107,7 @@ const handed = (r: HookRun) => (out(r).permissionDecision === undefined ? String
 const heldText = (r: HookRun) => handed(r);
 const heldRead = (r: HookRun) => /preferences/.test(handed(r));
 
-// Card item 13 (A13, 3d4c416d L7884 / L8919): a read or a review came back as a denied call carrying the preferences
+// Card item 13 (A13, a field session): a read or a review came back as a denied call carrying the preferences
 // ('Before this read, take the rest of ...', 'Before this review, read ...'), costing a refusal and a retry each. They now
 // ride additionalContext and the call runs; a write - an edit, a git write - still waits for them.
 test('a seat\'s read and the main session\'s review get the code docs as context and run; a git write still waits (A13)', () =>
@@ -652,7 +652,7 @@ function hookAsync(p: Project, payload: Payload): Promise<AsyncRun>
 {
     return new Promise<AsyncRun>((resolve) =>
     {
-        const child = spawn(process.execPath, [HOOK], { cwd: p.root, env: { ...process.env, CLAUDE_PROJECT_DIR: p.root } });
+        const child = spawn(process.execPath, [HOOK], { cwd: p.root, env: { ...process.env, CLAUDE_PROJECT_DIR: p.root, CLAUDE_CONFIG_DIR: p.config } });
         let stdout = '';
         child.stdout.on('data', (d: Buffer) => { stdout += d; });
         child.on('close', (status) => resolve({ status, stdout, stderr: '' }));

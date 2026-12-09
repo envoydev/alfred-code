@@ -596,6 +596,36 @@ test('plan at a root carries a child\'s role-ask row from its preflight, never a
     assert.doesNotMatch(r.out, /workspace: join /);
 });
 
+test('plan names a child whose awareness file holds an older policy-rev, as an ask row', () =>
+{
+    const at = tree({ ws: { stamp: true, record: { children: ['api/tool'] } }, 'ws/api': { stamp: true, git: true }, 'ws/api/tool': { stamp: true, git: true, record: { parent: '../..' } } });
+    const awareness = path.join(at('ws/api/tool'), '.alfred', 'docs', 'awareness');
+    fs.mkdirSync(awareness, { recursive: true });
+    fs.writeFileSync(path.join(awareness, 'AGENTS-AWARENESS.md'), '<!-- policy-rev: 0000aaaa -->\n# Awareness\n');
+    const { src } = fakeSource();
+    const r = cli('plan', '--root', at('ws'), '--source', src);
+    assert.strictEqual(r.code, 0, r.out);
+    assert.match(r.out, /^project: api\/tool\t.*\n(?:  .*\n)*  policy-rev: stale installed=0000aaaa snapshot=[0-9a-f]+$/m, r.out);
+});
+
+// The root's own preflight prints its policy-rev row; the plan names it for the children alone, so a stale root shows once.
+test('plan carries no policy-rev row for the root itself, whose own preflight prints it', () =>
+{
+    const at = tree({ ws: { stamp: true, record: { children: ['api'] } }, 'ws/api': { stamp: true, git: true, record: { parent: '..' } } });
+    for (const dir of ['ws', 'ws/api'])
+    {
+        const awareness = path.join(at(dir), '.alfred', 'docs', 'awareness');
+        fs.mkdirSync(awareness, { recursive: true });
+        fs.writeFileSync(path.join(awareness, 'AGENTS-AWARENESS.md'), '<!-- policy-rev: 0000aaaa -->\n# Awareness\n');
+    }
+    const { src } = fakeSource();
+    const r = cli('plan', '--root', at('ws'), '--source', src);
+    assert.strictEqual(r.code, 0, r.out);
+    const rootRows = r.out.slice(r.out.indexOf('project: .\t'), r.out.indexOf('project: api\t'));
+    assert.doesNotMatch(rootRows, /policy-rev/, `the root's own row is the preflight's, never the plan's:\n${r.out}`);
+    assert.match(r.out, /^project: api\t.*\n(?:  .*\n)*  policy-rev: stale /m, r.out);
+});
+
 // F24 (the 2026-10-28 workspace run): update-workspace.md asked for the project rows as one table, and the model built it
 // by hand; the plan now prints it, with a `total:` line the paste gate proves - only when a second project or a rescan
 // row is there, the case update-workspace.md is read in.

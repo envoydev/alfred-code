@@ -290,3 +290,36 @@ test('the seat-first asks keep their marks', () => {
         assert.ok(marked, `${u.file}: the ask "${u.firstLine.slice(0, 60)}" still marks '${u.recommended}'`);
     }
 });
+
+// ---- Serial seats: a third build mode for a plan whose tasks share one tree ------------------------
+// Session 2026-12-09 (the user's pick): a serial plan of 4 or more task cards went to the session or to parallel seats,
+// and parallel seats on one shared tree put two builds into one obj/bin. Serial seats run the cards one at a time.
+test('serial seats: the mode text maps a serial verdict of 4 or more cards to serial seats, and the ask lists the mode', () => {
+    const mech = flat(read('stack/skills/task-solve/references/step-mechanics.md'));
+    assert.match(mech, /Three build modes/, 'the mode list gains the third');
+    assert.match(mech, /\*\*serial seats\*\* - each task card goes to its stack's `<stack>-implementer` seat, ONE at a time, in the shared tree/);
+    assert.match(mech, /session edits and builds nothing while a seat runs/, 'so no two builds touch one obj/bin');
+    assert.match(mech, /`serial` with 4 or more task cards recommends serial seats/);
+    assert.match(mech, /`serial` with fewer cards, and `batched`, recommend session/);
+    assert.match(mech, /`parallel seats` recommends agents/, 'the parallel mapping is kept');
+    assert.match(mech, /a worktree seat stopped and re-dispatched\)\. Serial seats work in the shared tree too\./, 'no isolation covers the third mode');
+    assert.match(mech, /pick of serial seats is recorded as `approve --mode serial`/, 'the stamp has a third mode: a resume reads serial, never the parallel agents');
+    assert.doesNotMatch(mech, /approve --mode agents/, 'no text records a serial pick as agents');
+    const solve = flat(read('stack/skills/task-solve/SKILL.md'));
+    assert.match(solve, /`approve --mode <session\|agents\|serial>` after the answer/, 'the owner of the shared Approved: shape lists the three modes');
+    assert.match(solve, /\*serial seats\* \(`approve --mode serial`\): the agents dispatch, ONE seat at a time/, 'step 4 builds a serial stamp one seat at a time');
+    assert.match(solve, /`approve --mode <session\|agents\|serial>`\), and the mark follows step 3's mode-fit rule/, 'the merged-spec line names the three modes');
+    assert.doesNotMatch(solve, /Both modes build/, 'step 4 no longer assumes two modes');
+    assert.match(flat(read('stack/skills/habits-plan-writing/SKILL.md')), /`Approved: <date> - mode <session\|agents\|serial>`/, 'the plan-writing habit restates the three');
+    assert.match(flat(read('stack/skills/task-implement/SKILL.md')), /`task-solve`'s `mode <session\|agents\|serial>` approval line/);
+    const sharedOwner = JSON.parse(read('meta/shared-rules.json')).rules['plan-approved-mode-shape'];
+    assert.match(sharedOwner.owner.marker, /<session\|agents\|serial>/, 'the shared-rule marker is in step');
+    const ask = asks(read('stack/skills/task-solve/SKILL.md')).find((a) => /^The plan is gated/.test(a.question));
+    assert.ok(ask, 'the step-3 mode ask is a template');
+    assert.deepStrictEqual(ask.options.map((o) => o.replace(/ \(Recommended\)$/, '')),
+        ['Approve - build in this session', 'Approve - dispatch the agent seats', 'Approve - dispatch the seats one at a time', 'Not yet - changes needed', 'Resume in a fresh session']);
+    const exec = flat(read('stack/skills/habits-execution-strategy/SKILL.md'));
+    assert.match(exec, /\*\*Serial seats\*\* - /, 'the strategy skill names the mode');
+    assert.match(exec, /`serial` with 4 or more task cards marks the serial-seats option where the flow offers one, else the in-session one/, 'and its verdict maps to the mark, only where the flow has the option');
+    assert.doesNotMatch(exec, /to serial seats from 4 task cards/, 'the in-flow line no longer assumes every flow has the option');
+});

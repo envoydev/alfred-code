@@ -7,7 +7,7 @@ import path from 'node:path';
 import { execFileSync, spawn, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
-import { isolateHookSuite, verdictOf, legacyBlock, blockText } from './hook-test-env.mts';
+import { isolateHookSuite, verdictOf, legacyBlock, blockText, emptyAccount } from './hook-test-env.mts';
 import { repo as fixtureRepo, section, HOOKS, type Repo } from './docs-fixture.mts';
 import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
 import { planFolder, PLANS as PLAN_ROOT } from './plan-folder-fixture.mts';
@@ -190,7 +190,7 @@ test('a status object from an older engine still produces the start block', () =
     fs.copyFileSync(path.join(HOOKS, 'docs-session-command.mts'), path.join(dir, 'docs-session-command.mts'));
     const out = spawnSync(process.execPath, [path.join(dir, 'docs-session.js')], {
       cwd: r.root, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid() }), encoding: 'utf8',
-      env: { ...process.env, CLAUDE_PROJECT_DIR: r.root, ALFRED_CODE_DOCS_PATH: '.claude/docs', ALFRED_CODE_DOCS_VERSIONING: 'git' },
+      env: { ...process.env, CLAUDE_CONFIG_DIR: emptyAccount(), CLAUDE_PROJECT_DIR: r.root, ALFRED_CODE_DOCS_PATH: '.claude/docs', ALFRED_CODE_DOCS_VERSIONING: 'git' },
     });
     assert.strictEqual(out.stderr, '', 'the older engine is not an error');
     assert.match(ctx(out), /Orders own refunds/, 'the session is still oriented');
@@ -241,7 +241,7 @@ test('no docs folder, garbage stdin, unknown event: silent and exit 0', () => {
   try {
     const a = r.hook({ hook_event_name: 'SessionStart', session_id: sid() });
     assert.strictEqual(a.status, 0); assert.strictEqual(a.stdout, '');
-    const b = spawnSync(process.execPath, [HOOKS + '/docs-session.js'], { cwd: r.root, input: 'not json', encoding: 'utf8' });
+    const b = spawnSync(process.execPath, [HOOKS + '/docs-session.js'], { cwd: r.root, input: 'not json', encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: emptyAccount() } });
     assert.strictEqual(b.status, 0); assert.strictEqual(b.stdout, ''); assert.strictEqual(b.stderr, '');
     assert.strictEqual(r.hook({ hook_event_name: 'Notification', session_id: sid() }).stdout, '');
   } finally { r.rm(); }
@@ -261,7 +261,7 @@ test('the engine missing from beside the hook: exit 0, no output, no stderr', ()
     fs.copyFileSync(path.join(HOOKS, 'docs-session-command.mts'), path.join(lone, 'docs-session-command.mts'));
     const out = spawnSync(process.execPath, [path.join(lone, 'docs-session.js')], {
       cwd: r.root, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid() }), encoding: 'utf8',
-      env: { ...process.env, CLAUDE_PROJECT_DIR: r.root },
+      env: { ...process.env, CLAUDE_CONFIG_DIR: emptyAccount(), CLAUDE_PROJECT_DIR: r.root },
     });
     assert.strictEqual(out.status, 0);
     assert.strictEqual(out.stdout, '');
@@ -281,7 +281,7 @@ test('a syntax error in a PRESENT engine surfaces on stderr, never swallowed as 
     fs.writeFileSync(path.join(lone, 'docs-command.mts'), 'const x = ;\n');
     const out = spawnSync(process.execPath, [path.join(lone, 'docs-session.js')], {
       cwd: r.root, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid() }), encoding: 'utf8',
-      env: { ...process.env, CLAUDE_PROJECT_DIR: r.root },
+      env: { ...process.env, CLAUDE_CONFIG_DIR: emptyAccount(), CLAUDE_PROJECT_DIR: r.root },
     });
     assert.strictEqual(out.stdout, '');
     assert.match(out.stderr, /^docs-session: /, 'a genuine load failure must reach the outer wrapper, not be swallowed');
@@ -2521,7 +2521,7 @@ export const loadWatch = () => ({ watch: [], newModule: [], sourceRoots: ['src']
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-cap-root-'));
   try {
     const r = spawnSync(process.execPath, [path.join(dir, 'docs-session.js')], { input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid(), cwd: root }),
-      encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: root } });
+      encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: emptyAccount(), CLAUDE_PROJECT_DIR: root } });
     const text = ctx(r);
     for (const [label, p] of [['Conflicts: ', 'c#'], ['never detected as merged: ', 'del-'], ['with no proof they merged: ', 'live-']] as [string, string][]) {
       const line = text.split('\n').find((l: string) => l.includes(label)) || '';
@@ -3000,7 +3000,7 @@ test('a dead Scope with no preferences engine beside the hooks adds nothing (AC2
   const r = goneRepo();
   const hooks = fs.mkdtempSync(path.join(os.tmpdir(), 'hooks-copy-'));
   fs.cpSync(HOOKS, `${hooks}/hooks`, { recursive: true });
-  const run = (payload: Payload) => spawnSync(process.execPath, [`${hooks}/hooks/docs-session.js`], { cwd: r.root, input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: r.root, ALFRED_CODE_DOCS_PATH: '.claude/docs', ALFRED_CODE_DOCS_VERSIONING: '' } });
+  const run = (payload: Payload) => spawnSync(process.execPath, [`${hooks}/hooks/docs-session.js`], { cwd: r.root, input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: emptyAccount(), CLAUDE_PROJECT_DIR: r.root, ALFRED_CODE_DOCS_PATH: '.claude/docs', ALFRED_CODE_DOCS_VERSIONING: '' } });
   try {
     const s = sid();
     run({ hook_event_name: 'SessionStart', session_id: s });
@@ -3186,7 +3186,7 @@ test('HK-28 replay: an output-scoring seat is never denied at its hand-back, so 
     const docs = r.hook(handBackInput, GIT);
     assert.strictEqual(docs.stdout, '', 'docs-session never denies the scoring\'s hand-back');
     const seal = spawnSync(process.execPath, [path.join(HOOKS, 'guard-stop-contract.js')],
-      { cwd: r.root, input: JSON.stringify(handBackInput), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: r.root } });
+      { cwd: r.root, input: JSON.stringify(handBackInput), encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: emptyAccount(), CLAUDE_PROJECT_DIR: r.root } });
     assert.deepStrictEqual([seal.status, seal.stdout.trim()], [0, ''], 'the seal never delays the hand-back');
     assert.match(fs.readFileSync(card, 'utf8'), /^seal: sha256 [0-9a-f]{64}\nscore-file: /, 'the delivered report is the sealed one');
     assert.ok(refused(r.hook(handBack(s, 'impl1', 'status: DONE'), GIT)), 'the writing seat beside it is asked - the replay can deny');
@@ -3407,7 +3407,7 @@ test('member: with no workspace the first hook\'s file is never loaded', () => {
   fs.appendFileSync(pf, `\nrequire('fs').writeFileSync(${JSON.stringify(mark)}, 'x');\n`); // appended: the module's last statement, the code docs-session loads
   const plain = repo({ docsPath: '.alfred/docs', files: { 'src/a.ts': 'a\n' }, docs: { 'references/patterns.md': section('root-sec', 'src/**', 'ROOT-SECTION rule.') } });
   const r = joined();
-  const via = (p: MemberRepo, payload: Payload) => spawnSync(process.execPath, [path.join(hooks, 'docs-session.js')], { cwd: p.root, input: JSON.stringify({ cwd: p.root, ...payload }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_DOCS_PATH: '.alfred/docs', ALFRED_CODE_DOCS_VERSIONING: '', ...(p.env || {}) } });
+  const via = (p: MemberRepo, payload: Payload) => spawnSync(process.execPath, [path.join(hooks, 'docs-session.js')], { cwd: p.root, input: JSON.stringify({ cwd: p.root, ...payload }), encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: emptyAccount(), CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_DOCS_PATH: '.alfred/docs', ALFRED_CODE_DOCS_VERSIONING: '', ...(p.env || {}) } });
   try {
     plain.write('.claude/alfred-code.stamp', 'sha: x\n');
     for (const call of [(s: string) => edit('src/a.ts', s), (s: string) => pre('Bash', { command: 'sed -i s/a/b/ src/a.ts' }, s)]) {
@@ -3511,7 +3511,7 @@ const pad = (n: number) => `${'w '.repeat(Math.ceil(n / 2)).slice(0, n - 1)}w`;
 const ORIENT_FILE = 'api/.alfred/docs/architecture/ORIENTATION.md';
 const SECTION_FILE = 'api/.alfred/docs/architecture/references/patterns.md';
 const PROV_LINE = 'Provisional - replaced by the architecture capture.\n';
-const envOf = (r: MemberRepo, extra: Env = {}) => ({ ...process.env, CLAUDE_PROJECT_DIR: r.root, ALFRED_CODE_DOCS_PATH: '.alfred/docs', ALFRED_CODE_DOCS_VERSIONING: '', ...r.env, ...extra });
+const envOf = (r: MemberRepo, extra: Env = {}) => ({ ...process.env, CLAUDE_CONFIG_DIR: emptyAccount(), CLAUDE_PROJECT_DIR: r.root, ALFRED_CODE_DOCS_PATH: '.alfred/docs', ALFRED_CODE_DOCS_VERSIONING: '', ...r.env, ...extra });
 const runAsync = (r: MemberRepo, payload: Payload) => new Promise<{ stdout: string }>((resolve) => {
   const c = spawn(process.execPath, [path.join(HOOKS, 'docs-session.js')], { cwd: r.root, env: envOf(r) });
   let stdout = '';

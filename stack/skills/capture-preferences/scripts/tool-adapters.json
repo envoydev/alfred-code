@@ -55,6 +55,9 @@
       "packages": [
         "serena-agent"
       ],
+      "sources": [
+        "oraios/serena"
+      ],
       "hosts": [],
       "jobs": {
         "navigation": [
@@ -133,6 +136,7 @@
       "packages": [
         "@upstash/context7-mcp"
       ],
+      "sources": [],
       "hosts": [
         "mcp.context7.com"
       ],
@@ -157,6 +161,7 @@
       "packages": [
         "mcp-memory-service"
       ],
+      "sources": [],
       "hosts": [],
       "jobs": {
         "memory": [
@@ -218,6 +223,7 @@
       "packages": [
         "@playwright/mcp"
       ],
+      "sources": [],
       "hosts": [],
       "jobs": {
         "browser": [
@@ -290,6 +296,7 @@
       "packages": [
         "windows-mcp"
       ],
+      "sources": [],
       "hosts": [],
       "jobs": {
         "desktop": [
@@ -339,6 +346,7 @@
       "packages": [
         "macos-mcp"
       ],
+      "sources": [],
       "hosts": [],
       "jobs": {
         "desktop": [
@@ -375,6 +383,7 @@
       "packages": [
         "appium-mcp"
       ],
+      "sources": [],
       "hosts": [],
       "jobs": {
         "mobile": [

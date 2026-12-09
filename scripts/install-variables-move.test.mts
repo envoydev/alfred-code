@@ -15,6 +15,7 @@ import { envMigrations } from './install/env-migrations.mts';
 import * as rt from './install/runtime.mts';
 import * as stamp from './install/stamp-command.mts';
 import * as variables from './install/variables.mts';
+import { SKILL_BUDGET_FRACTION, SKILL_BUDGET_KEY } from './install/skill-budget-constants.mts';
 import { seedRun, POSIX_ONLY, releaseExport, skipWithout, plantOlderRoot, stepAt as itemAt, present, treeHash } from './seed-sandbox.mts';
 import { readWorkspaceRecord } from './workspace-fixture.mts';
 
@@ -257,6 +258,8 @@ test('AC8: an update over a v2.12.0 export whose own .gitignore line .alfred/ ig
     for (const [key, onlyWhen] of RETIRED) if (onlyWhen == null || raw[key] === onlyWhen) delete before.env[key];
     // and the modes: a stack seed of one is never carried into the mode file (it equals the default the loader reads)
     for (const key of MODES) delete before.env[key];
+    // and the skill listing budget this release adds to an older install
+    before[SKILL_BUDGET_KEY] = SKILL_BUDGET_FRACTION;
     // and the seat deny rows: a seat is a copy now, so the update takes them out
     const beforePermissions = present(before.permissions, 'permissions');
     beforePermissions.deny = present(beforePermissions.deny, 'deny rows').filter((r) => !/^Agent\(alfred-code:/.test(r));
@@ -426,7 +429,7 @@ for (const scope of ['project', 'local'])
         assert.strictEqual(windowsNamedIn(after.own, before.own), windows(before.own), itemAt(outs, 1));
         assert.match(after.own, /"autoMemoryEnabled":false/);
         const noWindows = (rows: Record<string, string>): Record<string, string> => Object.fromEntries(Object.entries(rows).filter(([k]) => !k.startsWith('modelSettings.')));
-        assert.deepStrictEqual(after.settingsRows, noWindows(before.settingsRows));
+        assert.deepStrictEqual(after.settingsRows, { ...noWindows(before.settingsRows), [SKILL_BUDGET_KEY]: stamp.valueHash(JSON.stringify(SKILL_BUDGET_FRACTION)) });
         if (scope !== 'local') assert.strictEqual(after.shared, '{}', 'settings.json keeps no window or memory row');
         assert.strictEqual(again.tree, after.tree, 'the second update changed a file');
         // a 0 in .variables no longer moves them: the mode file's own 1 is the switch (/alfred-code:mode:auto-compact off)

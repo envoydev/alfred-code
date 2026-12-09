@@ -12,8 +12,8 @@ this cycle, not remembered from an earlier one.
 
 - Mode fit - the step-3 approve ask
 - The APPROVAL stamp - writing it, and its lifetime
-- Agents-mode dispatch - step 4
-- The build bar - both modes
+- Agents and serial-seats dispatch - step 4
+- The build bar - every mode
 - Background runs - the one start line
 - Reviewer fit - the step-4 stop's recommendation
 - Conformance - step 5
@@ -23,7 +23,7 @@ this cycle, not remembered from an earlier one.
 
 ## Mode fit - the step-3 approve ask
 
-Two build modes, the recommendation decided per plan by the `Execution:` verdict that
+Three build modes, the recommendation decided per plan by the `Execution:` verdict that
 `habits-execution-strategy` gave for it, the reason in the option's description:
 
 - **session** - `task-implement` runs the tasks in this chat. Fits when the tasks are few,
@@ -32,17 +32,23 @@ Two build modes, the recommendation decided per plan by the `Execution:` verdict
   frontmatter models unless the user names one. Fits when the plan holds independent tasks that
   can build in parallel (the measured multi-slice exception: built inline, such a plan cost a
   multiple of its dispatched build).
+- **serial seats** - each task card goes to its stack's `<stack>-implementer` seat, ONE at a time, in the shared tree. The
+  session edits and builds nothing while a seat runs, so no two builds touch one `obj/bin`. Fits a serial plan of 4 or more
+  task cards, each owned by one stack's seat, where the cards depend on each other or share a build output. Its dispatch rules are
+  'Agents and serial-seats dispatch' below, the approval stamp first.
 
-The verdict maps straight to the mark: `parallel seats` recommends agents, `serial` or `batched`
-recommends session. The approval is recorded (`approve`) after this ask is answered, quoting the answer - never
+The verdict maps straight to the mark: `parallel seats` recommends agents; `serial` with 4 or more task cards recommends serial seats;
+`serial` with fewer cards, and `batched`, recommend session. A pick of serial seats is recorded as `approve --mode serial`, never `agents`, so a resumed build
+dispatches one seat at a time. The approval is recorded (`approve`) after this ask is answered, quoting the answer - never
 in the same step as the gate block, ahead of the ask. A plan whose cards own their files and verify alone recommends agents - building
-it one card after another loses time and buys no quality. A fixed default is not a recommendation. Agents mode exists only where subagent dispatch is
+it one card after another loses time and buys no quality. A fixed default is not a recommendation. Agents and serial-seats modes exist only where subagent dispatch is
 available; where it is not, the ask offers session only and says so.
 
 ## The APPROVAL stamp - writing it, and its lifetime
 
 The waiver's root stamp, its `AUTO` first line and the 'an earlier session's stamp is not consent' rule
-are in `SKILL.md`, and step 4's per-plan APPROVED stamp is under 'Agents-mode dispatch' below; these are the mechanics around both.
+are in `SKILL.md`, and step 4's per-plan APPROVED stamp is under 'Agents and serial-seats dispatch' below; these are the mechanics around both.
+The waiver's stamp is written when the session's own decision lands.
 
 - A relative write follows whatever cwd the shell drifted to, and the dispatch then bounces
   because the guard reads the absolute path.
@@ -72,11 +78,12 @@ are in `SKILL.md`, and step 4's per-plan APPROVED stamp is under 'Agents-mode di
   cache's own life - 5 min or 1 h, else 1 h; an explicit hour count overrides): the prompt that ends it is offered the
   fresh session by the hook, and the next ask lists it.
 
-## Agents-mode dispatch - step 4
+## Agents and serial-seats dispatch - step 4
 
 Each task card goes to its stack's `<stack>-implementer` seat, dispatched exactly as the roster
 spells it - a flat fan-out with the main
-session the only orchestrator:
+session the only orchestrator. Agents mode sends the cards at once; serial seats (`approve --mode serial`) send ONE card at a
+time and start the next only when that seat's report has landed. Every rule below holds for both:
 
 - **The stamp first.** Write the approval gate file first - first line `APPROVED <contract_version> - "<the step-3 answer, verbatim>"` (under auto-run the hook's `AUTO` stamp already stands - leave it)
   (the dispatch hook blocks an unstamped implementer). It is the plan's own - `<plan id>` is the plan folder's name. Write the stamp at the ABSOLUTE path `<project root>/<data root>/state/approvals/<plan id>/APPROVAL` with the Write tool, and give every implementer brief the line `plan: <plan id>` - the dispatch hook passes a brief only on its own plan's stamp. DELETE it when the fan-out completes,
@@ -89,7 +96,7 @@ session the only orchestrator:
   it (measured: 0 docs reads in 18 of 18 seat transcripts whose briefs named none).
 - **No isolation.** Dispatch into the shared tree, never a separate worktree: the seats build on the
   plan, keys and files this cycle has not committed, which a worktree cut from HEAD does not hold
-  (measured: a worktree seat stopped and re-dispatched).
+  (measured: a worktree seat stopped and re-dispatched). Serial seats work in the shared tree too.
 - **No `model:` override.** The seat's frontmatter pin is its model; a dispatch names one only when
   the user did. An execution method the user named (a subagent-driven one) sets the ORDER of the
   dispatches, never the seat type or its model (measured: 19 of 19 dispatches overridden).
@@ -98,13 +105,13 @@ session the only orchestrator:
   step-5 review / step-6 done-gate. A red build/test routes per the repair-agent rules; tick the
   plan's status file per task as reports land.
 
-## The build bar - both modes
+## The build bar - every mode
 
-Both modes build to the bar `task-implement` and every `<stack>-implementer` seat carry - the
+Every mode builds to the bar `task-implement` and every `<stack>-implementer` seat carry - the
 quality loop's five stages met on the first pass, comments carrying the why, each judgment call
 decided against the codebase's precedent - and the plan's decisions grow through `decide` as they
 land: recorded directly in session mode, folded in from each seat's `decisions:` report lines as
-its report lands in agents mode. A mid-build how-to-build question is a protocol violation.
+its report lands in agents or serial mode. A mid-build how-to-build question is a protocol violation.
 Build-time stops are for what the BUILD cannot decide - scope beyond the plan, a decision the plan
 left open that the code now forces, an EXTERNAL blocker (a dependency down, a credential missing, a
 locked file). A tool the environment blocks is not yet a blocker: `task-implement`'s in-session route

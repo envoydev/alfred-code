@@ -31,13 +31,25 @@ const require = createRequire(import.meta.url);
 // Each git call this guard runs stops after this long. At 5 s a Windows VM under load cut the commit set's `git diff`, and
 // the commit passed unread (gate 2026-12-08).
 const GIT_TIMEOUT_MS = 15000;
+// All the git calls of one run share this budget: about a dozen calls in series, each allowed 15 s, ran a slow machine past the
+// host's hook timeout, and the host then blocks the call with no reason. A call with no time left is a timeout, and the retry
+// refusal below answers it. The shell dispatcher runs this guard in-process and sets `GUARD_START`, so there the budget counts from
+// the gate's own start, not from a process start its boot and the guards ahead of it have spent; as its own process (the MCP
+// route) it counts from the process start.
+export const GIT_BUDGET_MS = 8000;
+const PROCESS_START = (global as { GUARD_START?: number }).GUARD_START ?? Date.now() - Math.round(process.uptime() * 1000);
+const gitTimeout = () => Math.max(1, Math.min(GIT_TIMEOUT_MS, PROCESS_START + GIT_BUDGET_MS - Date.now()));
 // A git call its timeout cut off: Node's ETIMEDOUT, or a kill signal with no exit status. Such a commit is refused with a
 // retry, never let through: a busy machine is no reason to skip the receipt.
 // An output past the buffer (ENOBUFS) is killed with a signal too: no timeout, since a retry overflows again.
 export const gitTimedOut = (e: unknown): boolean => e instanceof Error && !('code' in e && e.code === 'ENOBUFS')
   && (('code' in e && e.code === 'ETIMEDOUT') || ('signal' in e && Boolean(e.signal) && 'status' in e && e.status === null));
-const GIT_TIMEOUT_BLOCK = `Blocked: git commit - git did not answer within ${GIT_TIMEOUT_MS / 1000}s, so the guard could not read what this commit takes in. A busy machine does this; nothing is wrong with the commit itself. Run the same commit again.`;
+const GIT_TIMEOUT_BLOCK = `Blocked: git commit - the guard's git reads ran past their ${GIT_BUDGET_MS / 1000}s budget, so the guard could not read what this commit takes in. A busy machine does this; nothing is wrong with the commit itself. Run the same commit again.`;
 const GIT_TIMEOUT_ROUTE = 'run the same commit again';
+// The publish half names the act the gate refused (`shown`: `git push`, `merge`, `release` ...), so a forge merge is not
+// called a push.
+const gitTimeoutPublishBlock = (verb: string) => `Blocked: ${verb} - the guard's git reads ran past their ${GIT_BUDGET_MS / 1000}s budget, so the guard could not read what this publishes. A busy machine does this; nothing is wrong with the call itself. Run the same command again.`;
+const GIT_TIMEOUT_PUBLISH_ROUTE = 'run the same command again';
 
 type BarSet = { top: string, tracked: Map<string, number>, untracked: string[], count?: number, own: CommitSet | null, head?: string, base?: string, amendOf?: string | null };
 type Finding = { file: string, line: number, hit: string };
@@ -49,7 +61,7 @@ type ReceiptOpts = { gate: string, countAgainstTree: boolean, touchedProjects: s
 type Verdict = { waived: boolean, verified: boolean, problem: string | null, branch?: string, next?: string };
 
 type ReviewSnapshot = { files: Record<string, unknown>, id?: unknown, ts?: unknown };
-type CodeReview = { ts: number, targets: string[] | null };
+type CodeReview = { ts: number, targets: string[] | null, args?: string, base?: string };
 type ScanCall = { id: string, at: number, seat: boolean, review: string | null, ts: number, apply: () => void, seen?: boolean };
 type Proof = { at: number, kind: string, after: number };
 type PendingReceipt = { at: number, ts: number, cmd: string };
@@ -69,6 +81,7 @@ type Scan = {
   done: Set<string>,
   typedDone: number[],
   unprovenFindings: Array<string | null>,
+  unprovenAt: Array<{ review: string, ts: number }>,
 };
 type TurnView = { raw: string, gate: string | undefined, clean: string | null, bounds: number[] | null };
 type ActSlices = { z: number, clause: string, before: string, after: string };
@@ -223,9 +236,12 @@ if (cursorOff) process.exit(0);
   }) as typeof process.exit;
 })();
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
-// A commit whose git read its timeout cut off is refused with a retry (GIT_TIMEOUT_BLOCK); any other failure returns.
-function refuseTimedOut(e: unknown, input: Payload) {
-  if (gitTimedOut(e)) blockCall(input, 'route', GIT_TIMEOUT_BLOCK, GIT_TIMEOUT_ROUTE);
+// A commit or push whose git read its timeout cut off is refused with a retry that names the act (GIT_TIMEOUT_BLOCK,
+// gitTimeoutPublishBlock); any other failure returns.
+function refuseTimedOut(e: unknown, input: Payload, publishVerb?: string) {
+  if (!gitTimedOut(e)) return;
+  if (publishVerb) blockCall(input, 'route', gitTimeoutPublishBlock(publishVerb), GIT_TIMEOUT_PUBLISH_ROUTE);
+  blockCall(input, 'route', GIT_TIMEOUT_BLOCK, GIT_TIMEOUT_ROUTE);
 }
 function blockCall(input: Payload, cls: string, text: string, route?: string) {
   let code = 2;
@@ -640,14 +656,14 @@ let root = callDir(firstAct);
 // project dir stays the anchor: a subfolder cwd, or a project that is a subfolder of its repo, reads
 // the receipt where the session writes it.
 const topOf = (dir: string) => {
-  try { return fs.realpathSync.native(execFileSync(...gitSafe(['rev-parse', '--show-toplevel'], { cwd: dir, timeout: GIT_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'] })).toString().trim()); } catch { return null; }
+  try { return fs.realpathSync.native(execFileSync(...gitSafe(['rev-parse', '--show-toplevel'], { cwd: dir, timeout: gitTimeout(), stdio: ['ignore', 'pipe', 'ignore'] })).toString().trim()); } catch { return null; }
 };
 const gitTop = topOf(root);
 if (projectDir && gitTop && gitTop === topOf(projectDir)) root = projectDir;
 else if (gitTop) root = gitTop;
 // git's own stderr stays out of the hook's: the @{u} probes print `fatal: no upstream` on every
 // first push, and the harness shows the model the hook's stderr as the denial reason.
-const git = (args: string) => execSync(`git -c core.fsmonitor=false ${args}`, { cwd: root, timeout: GIT_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }).toString().trim();
+const git = (args: string) => execSync(`git -c core.fsmonitor=false ${args}`, { cwd: root, timeout: gitTimeout(), stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }).toString().trim();
 // The files this act would commit. The stack's own docs root is excluded: the receipt is written
 // INTO it moments before the act, so counting it inflated both the trivial-diff bar and the spec
 // check - a conformant `spec: 3 files` read as covering 3 of 4 because the fourth was the receipt.
@@ -736,9 +752,11 @@ function projectOf(f: string) {
 // commits are the ones no remote branch holds yet.
 function pushTouchedProjects() {
   let files: string[] = [];
+  // A read the budget cut off is no 'no projects': the timeout goes up to the retry refusal, as the commit half's reads do.
   try { files = git('diff @{u}..HEAD --name-only').split('\n').filter(Boolean); }
-  catch {
-    try { files = git('log --name-only --format= HEAD --not --remotes').split('\n').filter(Boolean); } catch { files = []; }
+  catch (e) {
+    if (gitTimedOut(e)) throw e;
+    try { files = git('log --name-only --format= HEAD --not --remotes').split('\n').filter(Boolean); } catch (e2) { if (gitTimedOut(e2)) throw e2; files = []; }
   }
   const pre = docsPrefix();
   // ab-HO3: what an act never commits is no project either - the data root's state/ and statistics/ beside the docs root
@@ -983,7 +1001,7 @@ function transcriptScan() {
   // answer, its labels and when it landed; done: the tool_use ids of the review calls that counted; typedDone: when each
   // typed review that counted started.
   _scan = { ran: new Set(), labels: new Set(), typed: [], typedRaw: [], reviews: [], reviewSeat: false, codeReviews: [], answers: [], refused: new Set(),
-    done: new Set(), typedDone: [], unprovenFindings: [] };
+    done: new Set(), typedDone: [], unprovenFindings: [], unprovenAt: [] };
   const tp = payload.transcript_path;
   if (!tp) return _scan;
   // A Skill or seat call counts once the scan is done, and only when its result was no error: a call another hook
@@ -1071,7 +1089,7 @@ function transcriptScan() {
               if (b.name === 'Skill') _scan.ran.add(bareSkill(named));
               if (seat) { _scan.reviews.push(ts); _scan.reviewSeat = true; _scan.codeReviews.push({ ts, targets: briefTargets(b.input.prompt, base) }); }
               if (review) _scan.reviews.push(ts);
-              if (review && review !== 'verify-plan') _scan.codeReviews.push({ ts, targets: reviewTargets(named, b.input.args, base) });
+              if (review && review !== 'verify-plan') _scan.codeReviews.push({ ts, targets: reviewTargets(named, b.input.args, base), args: String(b.input.args || ''), base });
             } });
           });
         }
@@ -1191,7 +1209,7 @@ function transcriptScan() {
             _scan.ran.add(bareSkill(name));
             _scan.reviews.push(ts);
             _scan.typedDone.push(ts);
-            if (review !== 'verify-plan') _scan.codeReviews.push({ ts, targets: reviewTargets(name, typedArgs, base) });
+            if (review !== 'verify-plan') _scan.codeReviews.push({ ts, targets: reviewTargets(name, typedArgs, base), args: String(typedArgs || ''), base });
           } });
         } else if (typedSkill) _scan.ran.add(bareSkill(typedSkill[1]));
       }
@@ -1266,7 +1284,9 @@ function transcriptScan() {
   // D2: a review a counted receipt followed without speaking for it stays open, and keeps only its start time - for the
   // consent order, never for what ran, what counted or what the code reviews covered.
   for (const k of open) if (k.seen && k.ts > 0) _scan.reviews.push(k.ts);
-  _scan.unprovenFindings = [...new Set(open.filter((k) => reviewProof(k.review) === 'findings' && k.review !== 'verify-plan').map((k) => k.review))];
+  const unproven = open.filter((k) => reviewProof(k.review) === 'findings' && k.review !== 'verify-plan');
+  _scan.unprovenFindings = [...new Set(unproven.map((k) => k.review))];
+  _scan.unprovenAt = unproven.filter((k) => k.ts > 0).map((k) => ({ review: String(k.review), ts: k.ts }));
   return _scan;
 }
 // The trivial-diff exit skips the verify receipt only, never the user's word (N01, 2026-11-27: a one-line commit went through
@@ -1420,6 +1440,24 @@ function lastCodeReviewMs() {
   const times = timedCodeReviews().map((r) => r.ts);
   return times.length ? Math.max(...times) : 0;
 }
+// A review of the code started after `at` that did not count, with why: it was pointed at words that name no path from its
+// cwd (it covers none of the change), or it ended with no `Findings:` line. Without this the refusal names only the older
+// review's time, and the same review is run again to the same end. One sentence for each such review, or ''.
+function laterReviewsNotCounted(at: number, hhmm: (t: number) => string): string {
+  const scan = transcriptScan();
+  const out: string[] = [];
+  for (const r of scan.codeReviews) {
+    if (r.ts <= at || r.args === undefined || !r.args.trim() || !r.targets || r.targets.length) continue;
+    out.push(`the review at ${hhmm(r.ts)} was pointed at ${JSON.stringify(r.args.trim().slice(0, 80))}, which names no path from ${r.base || root}, so it covers none of these files - name the files or a folder`);
+  }
+  for (const u of scan.unprovenAt) {
+    if (u.ts <= at) continue;
+    out.push(`the ${u.review} at ${hhmm(u.ts)} reached no \`Findings:\` line, so it did not count - print its report with that line as text`);
+  }
+  // Capped as the late-file list is: the first three, then a count.
+  const shown = out.slice(0, 3).join('; ') + (out.length > 3 ? `; and ${out.length - 3} more` : '');
+  return out.length ? `. Also: ${shown}` : '';
+}
 // The files this commit takes in that changed after the newest review COVERING each started, or that no review covered
 // - a version no review saw (2026-10-22, a side agent's note; the user's ruling 'After the last edit'; a review pointed at
 // paths covers those alone, the ruling 'Match path targets'), each as { rel, at }. The 2s slack is the receipt check's.
@@ -1493,9 +1531,11 @@ function editedAfterReview() {
 }
 // The version of `rel` the index stages when it differs from HEAD's, or null - none of its own, or a staged removal.
 function stagedBlob(top: string, rel: string): Buffer | null {
-  const run = (args: string[]) => execFileSync(...gitSafe(args, { cwd: top, timeout: GIT_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }));
-  try { run(['diff', '--cached', '--quiet', '--', `:(literal)${rel}`]); return null; } catch { /* the index stages a version */ }
-  try { return run(['cat-file', 'blob', `:0:${rel}`]); } catch { return null; }
+  const run = (args: string[]) => execFileSync(...gitSafe(args, { cwd: top, timeout: gitTimeout(), maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }));
+  // A git call the budget cut off answers nothing, and reading that as 'no staged version' would pass a commit on the tree
+  // text alone: the timeout goes up to the retry refusal.
+  try { run(['diff', '--cached', '--quiet', '--', `:(literal)${rel}`]); return null; } catch (e) { if (gitTimedOut(e)) throw e; /* the index stages a version */ }
+  try { return run(['cat-file', 'blob', `:0:${rel}`]); } catch (e) { if (gitTimedOut(e)) throw e; return null; }
 }
 // The versions of `rel` the commit may take in: the work tree's, and the index's as well when it stages one of its own -
 // a plain commit takes the index, `-a`, a named path or a chained add the tree - so a file the two differ on passes the
@@ -1521,9 +1561,9 @@ function specPaths(spec: unknown) {
 // paths spec: names, or, when it gives only a count, no more files than that count.
 function batchProblem(h: string, spec: unknown, opts: ReceiptOpts | undefined) {
   const top = gitTop || root;
-  const run = (args: string[]) => execFileSync(...gitSafe(['-c', 'core.quotePath=false', ...args], { cwd: top, timeout: GIT_TIMEOUT_MS, maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8');
+  const run = (args: string[]) => execFileSync(...gitSafe(['-c', 'core.quotePath=false', ...args], { cwd: top, timeout: gitTimeout(), maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8');
   const different = 'the review ran against a different commit';
-  try { run(['merge-base', '--is-ancestor', h, 'HEAD']); } catch { return different; }
+  try { run(['merge-base', '--is-ancestor', h, 'HEAD']); } catch (e) { if (gitTimedOut(e)) throw e; return different; }
   const fresh = 'review the tree as it stands and write head: as the output of git rev-parse HEAD';
   const files: Set<string> = new Set();
   try {
@@ -1533,9 +1573,9 @@ function batchProblem(h: string, spec: unknown, opts: ReceiptOpts | undefined) {
       return `a commit since it was made before this receipt was written, so the review never covered it - ${fresh}`;
     }
     for (const f of run(['diff', '--name-only', '-z', h, 'HEAD']).split('\0')) if (f) files.add(f);
-  } catch { return different; }
+  } catch (e) { if (gitTimedOut(e)) throw e; return different; }
   if (opts && opts.countAgainstTree) {
-    try { const s = commitSet(); for (const f of s.tracked.keys()) files.add(f); for (const f of s.untracked) files.add(f); } catch { /* unborn or unreadable: the commits alone */ }
+    try { const s = commitSet(); for (const f of s.tracked.keys()) files.add(f); for (const f of s.untracked) files.add(f); } catch (e) { if (gitTimedOut(e)) throw e; /* unborn or unreadable: the commits alone */ }
   }
   const own = ownPrefixes(top);
   for (const f of [...files]) if (own.some((p) => f.startsWith(p))) files.delete(f);
@@ -1649,7 +1689,7 @@ function judgeReceipt(body: unknown, opts?: ReceiptOpts | undefined): Verdict {
     return r;
   }
   let realHead = '';
-  try { realHead = git('rev-parse HEAD'); } catch { realHead = ''; }
+  try { realHead = git('rev-parse HEAD'); } catch (e) { if (gitTimedOut(e)) throw e; realHead = ''; }
   // The sha is the first 7-40 hex WORD on the line, lower-cased: stripping every other character read `head: unknown`
   // as no sha at all (it passed), and `head: <sha> (main)` or an upper-case sha as a different one (audit 2026-10-08).
   const h = ((/\b[0-9a-f]{7,40}\b/i.exec(head) || [''])[0]).toLowerCase();
@@ -1820,7 +1860,7 @@ function judgeReceipt(body: unknown, opts?: ReceiptOpts | undefined): Verdict {
       const hhmm = (t: number) => new Date(t).toTimeString().slice(0, 5);
       const why = at ? `changed after the last review of the code covering ${one ? 'it' : 'them'} started (${hhmm(at)})`
         : `${one ? 'is' : 'are'} in no review of the code this session ran (the last, at ${hhmm(last)}, was pointed at other paths, or was a seat whose brief named none of ${one ? 'it' : 'them'} and no \`git diff\` of the whole change)`;
-      r.problem = `${shown} ${why} - no review saw that version; run review-code on ${one ? 'it' : 'those files'} and copy its Findings field into the receipt`;
+      r.problem = `${shown} ${why} - no review saw that version; run review-code on ${one ? 'it' : 'those files'} and copy its Findings field into the receipt${laterReviewsNotCounted(at, hhmm)}`;
       r.next = `run review-code on ${shown}, then write a new receipt with scripts/receipt.js commit`;
       r.branch = 'review-stale';
       return r;
@@ -1975,8 +2015,11 @@ if (publishMatch) {
   const gated = leadPublishes || chainedPublish.length > 0;
   const actOf = (a: ForgeAct) => forgeVerb(a);
   const shown = leadPublishes || !chainedPublish.length ? act : actOf((chainedPublish[0] as ForgeAct));
-  if (gated && !carriesOwnReceipt('PUSH-GATE', publishMatch.index)) {
-    const r = readReceipt('PUSH-GATE', sessionStartMs());
+  let pushReceiptRead: ReturnType<typeof readReceipt> | null = null;
+  // A git read the budget cut off refuses the push with a retry: an uncaught throw here exits 1, and the push runs.
+  try { if (gated && !carriesOwnReceipt('PUSH-GATE', publishMatch.index)) pushReceiptRead = readReceipt('PUSH-GATE', sessionStartMs()); } catch (e) { refuseTimedOut(e, payload, shown); throw e; }
+  if (pushReceiptRead) {
+    const r = pushReceiptRead;
     if (!((r.waived || r.verified) && !r.problem)) {
       blockCall(payload, 'route',
         (r.stale
@@ -2140,7 +2183,7 @@ function measure(scope: Scope | null): CommitSet {
   const before = new Set([...preExisting()].map((f) => (inTop(rootRel) ? `${rootRel}/${f}` : f)));
   const own = ownPrefixes(top);
   const keep = (f: string) => f && !own.some((p) => f.startsWith(p));
-  const run = (args: string[]) => execFileSync(...gitSafe(['-c', 'core.quotePath=false', ...args], { cwd: top, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8');
+  const run = (args: string[]) => execFileSync(...gitSafe(['-c', 'core.quotePath=false', ...args], { cwd: top, timeout: gitTimeout(), maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8');
   const tracked: Map<string, number> = new Map();
   if (scope && scope.messageOnly) return { top, tracked, untracked: [], count: 0 }; // U26a: the message alone
   const numstat = (base: string[], paths: string[]) => {
@@ -2265,9 +2308,9 @@ function ledgerRows(head: string, since: string) {
   let still;
   try {
     still = new Set(execFileSync(...gitSafe(['-c', 'core.quotePath=false', 'diff', '--name-only', '-z', since, 'HEAD'], {
-      cwd: root, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
+      cwd: root, timeout: gitTimeout(), maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
     })).toString('utf8').split('\0').filter(Boolean));
-  } catch { return []; }
+  } catch (e) { if (gitTimedOut(e)) throw e; /* a read that timed out refuses the commit; any other failure leaves the rows out */ return []; }
   return [...byKey.values()].filter((row) => Object.keys(row.files).some((f) => still.has(f)));
 }
 // A trivial pass writes its row: this commit's own files, each with its churn (an untracked file's line count) - unless
@@ -2322,7 +2365,7 @@ function barSet() {
   if (prior.size) {
     try {
       const f = execFileSync(...gitSafe(['-c', 'core.quotePath=false', 'diff', '--numstat', '-z', '--no-renames', since, 'HEAD'], {
-        cwd: root, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
+        cwd: root, timeout: gitTimeout(), maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
       })).toString('utf8').split('\0');
       for (const rec of f) {
         const m = /^(-|\d+)\t(-|\d+)\t([\s\S]+)$/.exec(rec);
@@ -2369,14 +2412,14 @@ function stagedFindings() {
   // git's text, cut at what the budget has left: an overflow keeps what was read, never throws it away.
   const readText = (args: string[]) => {
     if (budget <= 0) return '';
-    const r = spawnSync(...gitSafe([...q, ...args], { cwd: root, timeout: GIT_TIMEOUT_MS, maxBuffer: budget, stdio: ['ignore', 'pipe', 'ignore'] }));
+    const r = spawnSync(...gitSafe([...q, ...args], { cwd: root, timeout: gitTimeout(), maxBuffer: budget, stdio: ['ignore', 'pipe', 'ignore'] }));
     if (r.error && (r.error as NodeJS.ErrnoException).code !== 'ENOBUFS') throw r.error;
     if (!r.error && r.status !== 0) throw new Error(`git ${args[0]} exited ${r.status}`);
     const text = (r.stdout || Buffer.alloc(0)).subarray(0, budget).toString('utf8');
     budget -= Buffer.byteLength(text);
     return text;
   };
-  const list = (args: string[]) => execFileSync(...gitSafe([...q, (args[0] as string), '-z', ...args.slice(1)], { cwd: root, timeout: GIT_TIMEOUT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }))
+  const list = (args: string[]) => execFileSync(...gitSafe([...q, (args[0] as string), '-z', ...args.slice(1)], { cwd: root, timeout: gitTimeout(), maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }))
     .toString('utf8').split('\0').filter(Boolean);
   // The files a diff would carry that are binary (numstat `-`) or past the cap on their own, sized from
   // the index for a staged diff and from the disk otherwise - left out, so none eats the budget.
@@ -2390,7 +2433,7 @@ function stagedFindings() {
     }
     let sizes = new Map();
     if (fromIndex && rows.length) {
-      const r = spawnSync(...gitSafe(['cat-file', '--batch-check=%(objectsize)'], { cwd: top, input: rows.map((x) => `:${x.path}`).join('\n') + '\n', timeout: GIT_TIMEOUT_MS, stdio: ['pipe', 'pipe', 'ignore'] }));
+      const r = spawnSync(...gitSafe(['cat-file', '--batch-check=%(objectsize)'], { cwd: top, input: rows.map((x) => `:${x.path}`).join('\n') + '\n', timeout: gitTimeout(), stdio: ['pipe', 'pipe', 'ignore'] }));
       const n = String(r.stdout || '').split('\n');
       sizes = new Map(rows.map((x, k) => [x.path, Number(n[k]) || 0]));
     }
@@ -2474,7 +2517,7 @@ function stagedFindings() {
     );
   }
 }
-if (carriesOwnReceipt('COMMIT-GATE', (commitMatch as CommitMatch).index)) process.exit(0);
+try { if (carriesOwnReceipt('COMMIT-GATE', (commitMatch as CommitMatch).index)) process.exit(0); } catch (e) { refuseTimedOut(e, payload); throw e; }
 // A SCRATCH commit is no project history: git runs in a checkout other than the project's own, on a DETACHED HEAD, under
 // the temp dir or the harness's scratch root (audit 2026-10-11 SD16, session 2ca8e8ee: a throwaway replay commit in a
 // detached scratch worktree was held for the project's receipt). The staged scan above still ran; a branch, the
@@ -2488,7 +2531,7 @@ if ((commitMatch as CommitMatch).call && gitTop && !(projectDir && gitTop === to
   const under = tmpRoots.some((d) => gitTop === d || gitTop.startsWith(d.endsWith(path.sep) ? d : d + path.sep));
   let detached = false;
   if (under) {
-    try { execFileSync(...gitSafe(['symbolic-ref', '-q', 'HEAD'], { cwd: gitTop, timeout: GIT_TIMEOUT_MS, stdio: 'ignore' })); } catch (e) { detached = !!e && (e as { status?: number }).status === 1; }
+    try { execFileSync(...gitSafe(['symbolic-ref', '-q', 'HEAD'], { cwd: gitTop, timeout: gitTimeout(), stdio: 'ignore' })); } catch (e) { detached = !!e && (e as { status?: number }).status === 1; }
   }
   if (under && detached) process.exit(0);
 }
@@ -2536,7 +2579,7 @@ if (c.problem && c.branch) global.BLOCK_DETAIL = { branch: c.branch };
 const head = c.stale
   ? `Blocked: git commit - the gate receipt at ${c.gate} is older than 2h or was written before this session began, and is treated as absent (a stale receipt from an earlier round or another session is not this diff's review).`
   : c.problem ? `Blocked: git commit - the gate receipt at ${c.gate} does not hold: ${c.problem}.` : 'Blocked: git commit on a non-trivial diff without the pre-commit gate receipt.';
-// Card item 6 (c7631764: 11 blocks in 18 minutes, the commit retried instead of the review): from this session's second
+// Card item 6 (a field session: 11 blocks in 18 minutes, the commit retried instead of the review): from this session's second
 // identical block on, the first line and the one next step - never the whole explanation again.
 if (sameBlockSeen(head)) {
   const next = c.next || (c.stale ? 'run the checkpoint again and write a fresh receipt with scripts/receipt.js commit - the old one is ignored'

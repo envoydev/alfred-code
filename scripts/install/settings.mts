@@ -31,6 +31,8 @@ import { BRAND } from './brand.mts';
 import { valueHash } from './stamp-command.mts';
 import type { DenyRow, HookRow } from './stamp-command.mts';
 import * as settingsKeys from './settings-keys.mts';
+import { SKILL_BUDGET_KEY } from './skill-budget-constants.mts';
+import { seedSkillBudget, type SkillBudgetHolders } from './skill-budget.mts';
 import * as shellGuards from '../../stack/hooks/shell-guards-command.mts';
 import * as fileGuards from '../../stack/hooks/file-guards-command.mts';
 import * as historySession from '../../stack/hooks/history-session-command.mts';
@@ -71,7 +73,7 @@ type ChildEnv = { memberEnv?: Env, copies?: string[], seeds?: string[], hooksOff
 type WriteLedger = LedgerRows & { prior?: LedgerRows | null | undefined, shippedDeny?: string[] | undefined, releaseHooks?: HookSpecRow[] | undefined };
 /** the rows a write leaves for the ledger */
 type Managed = { file: string, env: Record<string, Rows>, deny: DenyRow[], hooks: HookRow[], settings: Record<string, Rows> };
-type WriteOptions = { file: string, hookSpecs?: HookSpecRow[], retiredHooks?: string[], denySpecs?: string[], retiredDeny?: string[], seatNames?: string[], mcpOff?: string[], dropEmptyApprovals?: boolean, catalog?: CatalogRow[], migrations?: Migrations, docsVersioning?: Decision | null | undefined, docsPath?: DocsPathStep | null | undefined, autoCompact?: Decision | null | undefined, memory?: Decision | null | undefined, hooksOff?: string[] | undefined, hooksAnswered?: boolean, inheritedEnv?: Env | null | undefined, renamed?: Renamed | null | undefined, inheritedOverrides?: Record<string, unknown> | null | undefined, sharedFile?: string | null | undefined, attribution?: { inherited?: Record<string, unknown> | undefined } | null | undefined, worktreeBase?: { inherited?: unknown } | null | undefined, compactWindows?: unknown, ledger?: WriteLedger, variablesFile?: string | null | undefined, childEnv?: ChildEnv | null | undefined, keepOwn?: boolean, carried?: Env | undefined, routeKey?: string | null | undefined, log?: Log, note?: Log, report?: Report | null | undefined };
+type WriteOptions = { file: string, hookSpecs?: HookSpecRow[], retiredHooks?: string[], denySpecs?: string[], retiredDeny?: string[], seatNames?: string[], mcpOff?: string[], dropEmptyApprovals?: boolean, catalog?: CatalogRow[], migrations?: Migrations, docsVersioning?: Decision | null | undefined, docsPath?: DocsPathStep | null | undefined, autoCompact?: Decision | null | undefined, memory?: Decision | null | undefined, hooksOff?: string[] | undefined, hooksAnswered?: boolean, inheritedEnv?: Env | null | undefined, renamed?: Renamed | null | undefined, inheritedOverrides?: Record<string, unknown> | null | undefined, sharedFile?: string | null | undefined, attribution?: { inherited?: Record<string, unknown> | undefined } | null | undefined, worktreeBase?: { inherited?: unknown } | null | undefined, skillBudget?: SkillBudgetHolders | null | undefined, compactWindows?: unknown, ledger?: WriteLedger, variablesFile?: string | null | undefined, childEnv?: ChildEnv | null | undefined, keepOwn?: boolean, carried?: Env | undefined, routeKey?: string | null | undefined, log?: Log, note?: Log, report?: Report | null | undefined };
 // The settings files this process wrote, by resolved path: the end-of-run check of an emptied .claude/settings.json asks
 // whether this run changed the file (`dropEmptySharedSettings`).
 const WRITTEN = new Set();
@@ -99,7 +101,9 @@ export const HOOK_TIMEOUT = 10;
 // The shell-guard dispatcher runs every shell guard in one process, so its budget is theirs summed:
 // each guard keeps the 10s it had as its own hook.
 // history-session's Stop carries the turn check (history-session-command.mts wiringRows), so it takes the check's 60s.
-export const HOOK_TIMEOUTS = { 'check-turn-build.js': { Stop: 60 }, 'history-session.js': { Stop: 60 }, [`${shellGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * shellGuards.GUARDS.length },
+// The commit gate's own `^mcp__.*` row fails closed (BLOCK_ON_FAILURE), so a cold start that outlasts 10 s would refuse an MCP call
+// the gate never judged: it takes 30 s, and its own 8 s refusal inside it is unchanged.
+export const HOOK_TIMEOUTS = { 'check-turn-build.js': { Stop: 60 }, 'history-session.js': { Stop: 60 }, 'guard-ungated-commit.js': { PreToolUse: 30 }, [`${shellGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * shellGuards.GUARDS.length },
     [`${fileGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * fileGuards.GUARDS.length } };
 export const timeoutFor = (file: string, event: string): number => ((HOOK_TIMEOUTS as Record<string, Record<string, number> | undefined>)[file] || {})[event] || HOOK_TIMEOUT;
 // A hook whose only work is a side effect runs with `async: true`: the call never waits on its node spawn, and an async
@@ -119,8 +123,11 @@ export const asyncFor = (file: string, event: string): boolean => { const on = A
 // takes the key off the copy route's entry) or `claude plugin disable` on the plugin route. An older Claude Code drops the
 // key: its hook entry is a non-strict zod object (2.1.100 and 2.1.294 bundles read 2026-10-14), so nothing is rejected.
 // The secret guard's own PreToolUse row - a filesystem server's read of a file (audit 2026-10-30 HK-26) - is the same
-// read the file dispatcher refuses on failure, so it fails closed too (hooks audit 2026-11-19 B6-S3).
-const BLOCK_ON_FAILURE: Record<string, string[]> = { [`${shellGuards.SELF}.js`]: ['PreToolUse'], [`${fileGuards.SELF}.js`]: ['PreToolUse'], 'guard-secret-value.js': ['PreToolUse'] };
+// read the file dispatcher refuses on failure, so it fails closed too (hooks audit 2026-11-19 B6-S3). So does the commit
+// gate's own `^mcp__.*` row (the user's pick, 2026-12-09): a forge server's merge or push that the gate could not judge
+// would pass otherwise; its shell half already rides the dispatcher. The plugin entry's two setup gates (run-dir-gate and
+// guard-layer-table, on their Bash rows only) set the key in `build-marketplace.mts`: they are no copy-route hooks.
+const BLOCK_ON_FAILURE: Record<string, string[]> = { [`${shellGuards.SELF}.js`]: ['PreToolUse'], [`${fileGuards.SELF}.js`]: ['PreToolUse'], 'guard-secret-value.js': ['PreToolUse'], 'guard-ungated-commit.js': ['PreToolUse'] };
 export const onFailureFor = (file: string, event: string): 'block' | undefined => ((BLOCK_ON_FAILURE[file] || []).includes(event) ? 'block' : undefined);
 const hookEntry = (command: string, timeout: number, file: string, event: string): HookCommand => ({ type: 'command', command, timeout, ...(asyncFor(file, event) ? { async: true } : {}),
     ...(onFailureFor(file, event) ? { onFailure: onFailureFor(file, event) } : {}) });
@@ -947,7 +954,7 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
         seatNames = [],
         mcpOff = [], dropEmptyApprovals = false, catalog = [], migrations = {},
         docsVersioning, docsPath = null, autoCompact = null, memory = null, hooksOff, hooksAnswered = false, inheritedEnv = null, renamed = null,
-        inheritedOverrides = null, sharedFile = null, attribution = null, worktreeBase = null, compactWindows = null, ledger = {},
+        inheritedOverrides = null, sharedFile = null, attribution = null, worktreeBase = null, skillBudget = null, compactWindows = null, ledger = {},
         variablesFile = null, childEnv = null, keepOwn = false, carried = {}, routeKey = null, log = () => {}, note = () => {}, report = null,
     } = opts;
     // R10: the last run's ledger (null - no stamp, or one from before it: the fallback) and the hook
@@ -1127,6 +1134,14 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
             log(`  ${label}: worktree.baseRef head - an isolated seat's worktree branches from this HEAD, not the remote default branch`);
         }
     }
+    // Claude Code lists a skill's description only while the listing fits 1% of the window; the stack raises it to 2%
+    // (skill-budget.mts): add-only, so an older install gets it on its next run and a value the user set stays.
+    const skillBudgetBefore = Object.hasOwn(data, SKILL_BUDGET_KEY);
+    if (skillBudget && seedSkillBudget(data, skillBudget))
+    {
+        changed = true;
+        log(`  ${label}: ${SKILL_BUDGET_KEY} ${String(data[SKILL_BUDGET_KEY])} - the skill listing keeps every stack description in a 200K window`);
+    }
     // Ruling 10: the override rides applyEnv's overlay, so a rename or a retire reaches it and a flag's decision lands in it.
     const overlay = own;
     // The ledger row of a key in a file - under the name it had before this run's renames, when it was renamed. A file the
@@ -1294,6 +1309,12 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     {
         const json = JSON.stringify(data.worktree.baseRef);
         if (!baseRefBefore || (priorSettings && priorSettings['worktree.baseRef'] === valueHash(json))) managedAttr['worktree.baseRef'] = valueHash(json);
+    }
+    // The skill listing budget: seeded this run, or listed at the value written. No release before this one wrote it.
+    if (Object.hasOwn(data, SKILL_BUDGET_KEY))
+    {
+        const json = JSON.stringify(data[SKILL_BUDGET_KEY]);
+        if (!skillBudgetBefore || (priorSettings && priorSettings[SKILL_BUDGET_KEY] === valueHash(json))) managedAttr[SKILL_BUDGET_KEY] = valueHash(json);
     }
     // Claude's own memory switch, when the custom-memory pass above wrote it or holds the stack's row for it.
     if (memOwned) managedAttr.autoMemoryEnabled = valueHash(JSON.stringify(data.autoMemoryEnabled));

@@ -27,9 +27,14 @@ $ConfigDir = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-
 $Was = ''     # LATEST first: only `plugin update` lands a newer cache entry, and the newest entry IS the snapshot
 $Key = ''     # the marketplace key the core is listed under
 $Seed = if ($env:ALFRED_CODE_SEED) { $env:ALFRED_CODE_SEED } else { 'node' }
+$B = 120; $n = 0; if ("$env:ALFRED_CODE_BOUND" -match '^[0-9]+$' -and [int]::TryParse($env:ALFRED_CODE_BOUND, [ref]$n) -and $n -ge 1 -and $n -le 3600) { $B = $n }   # the bound in seconds, for each call below; no other value is read
+function Bnd {   # a job, so a stalled call ends at the bound; its output still comes back, and the !! line is Write-Host, past any redirect of the call
+  $j = Start-Job { param($a) & claude @a 2>$null } -ArgumentList (,$args)
+  if (Wait-Job $j -Timeout $B) { Receive-Job $j; Remove-Job $j } else { Stop-Job $j; Remove-Job $j; Write-Host "!! claude $args did not answer in ${B}s" }
+}
 if (Get-Command claude -ErrorAction SilentlyContinue) {
-  claude plugin marketplace update envoydev *> $null
-  $list = try { claude plugin list --json 2>$null | Out-String | ConvertFrom-Json } catch { $null }
+  Bnd plugin marketplace update envoydev | Out-Null
+  $list = try { Bnd plugin list --json | Out-String | ConvertFrom-Json } catch { $null }
   # PSObject, never `$list.installed`: over a bare array that is one $null per row - truthy, and no rows
   if ($list -and ($list.PSObject.Properties.Name -contains 'installed')) { $list = $list.installed }
   # the core installed for THIS project or the account, at each scope, this project's rows first - another plugin the catalog lists (alfred-tools, alfred-mods) updates on its own
@@ -39,7 +44,7 @@ if (Get-Command claude -ErrorAction SilentlyContinue) {
   foreach ($r in $rows) {
     $id = "$($r.id)"   # each row by its own id
     if ($id -like 'alfred-code@*' -and -not $Was) { $Was = $r.version; $Key = ($id -split '@')[1] }
-    claude plugin update $id --scope $r.scope -y *> $null
+    Bnd plugin update $id --scope $r.scope -y | Out-Null
   }
 }
 $Src = ''
@@ -69,7 +74,7 @@ if ($Src) {
   Invoke-WebRequest -Uri "$RepoUrl/releases/latest/download/alfred-code.zip" -OutFile "$TMP/alfred-code.zip"
   Expand-Archive -LiteralPath "$TMP/alfred-code.zip" -DestinationPath "$TMP/repo"
 }
-$Ver = ((Get-Content "$TMP/repo/RELEASE-SOURCE" -ErrorAction SilentlyContinue | Where-Object { $_ -match '^version: ' }) -replace '^version: ', '').Trim()
+$Ver = "$((Get-Content "$TMP/repo/RELEASE-SOURCE" -ErrorAction SilentlyContinue | Where-Object { $_ -match '^version: ' }) -replace '^version: ', '')".Trim()
 if (-not $Ver) { $Ver = try { "$((Get-Content -Raw -LiteralPath "$TMP/repo/setup-plugin/.claude-plugin/plugin.json" | ConvertFrom-Json).version)" } catch { '' } }   # a plugin-cache entry carries no RELEASE-SOURCE
 $Show = { param($v) if ($v) { $v } else { '?' } }
 Write-Output "RESOLVED TMP=$TMP $(& $Show $Ver) seed=$Seed running=$(& $Show $Was) key=$(& $Show $Key)"

@@ -2,7 +2,7 @@
 // scorecard.js - the mode-output-scoring's arithmetic and its loop, so no total, verdict or next move is left to the
 // model. `grade` recomputes a sealed scorecard against its rubric's json block and never reads the seat's own sum: a yes
 // with no quote is a no, an n/a counts only where the check allows one, a finding missing a field is discarded and named,
-// a kept BLOCKER caps the total at 60 and a self grade at 99, and the ceiling says how far the draft can still climb.
+// a kept BLOCKER caps the total at 60 and a self grade one under the level, and the ceiling says how far the draft can still climb.
 // `start` allocates each grade's id and paths, `next` reads rounds.log and prints the one move to make, `decide` records
 // the user's answer to the continue ask.
 // Dependencies: none - Node.js built-ins (git only to find the project root outside Claude Code).
@@ -145,6 +145,8 @@ interface OkGrade extends GradeBase
     verdict: 'pass' | 'fail';
     ceiling: number;
     blocked: string[];
+    // a SELF grade whose uncapped total reached the level: it would have passed, and the cap holds it back
+    selfHeld: boolean;
 }
 type GradeResult = BadGrade | OkGrade;
 interface GradeInput
@@ -204,6 +206,7 @@ interface Round
     open: string[];
     fixable: string[];
     discarded: string[];
+    selfHeld: boolean;
 }
 type GradedRound = Round & { value: number; ceiling: number };
 type FixOutcome = { incomplete: string; round?: never; line?: never } | { round: Round; line: string; incomplete?: never };
@@ -286,14 +289,14 @@ function errorText(e: unknown): string
 }
 
 const BLOCKER_CAP = 60;
-const SELF_CAP = 99;
+const SELF_HELD = "a SELF grade cannot pass: the draft waits for the user's approval or an independent grade";
 // A pass this close over the level is inside grader noise, so a closable MATERIAL earns the fix-on-pass offer - the
 // widest spread three Sonnet grades of one strong draft gave (one 15-point check flipping), docs/habits-scorer-evidence.md.
 // A fail is revised at once: re-grading it first was followed by the revision anyway in 10 of 10 A/B runs.
 const NOISE_BAND = 15;
 // A revise has to gain this much over the round before it, or the loop asks instead.
 const STALL = 5;
-const SLUG_RE = /^[a-z0-9-]{1,40}$/;
+const SLUG_RE = /^[a-z0-9-]{1,64}$/;
 const ID_RE = '[0-9a-f]{8}';
 
 // The docs each output's grader is handed (spec 5.13), as paths under the docs root: a folder ends with `/`, `target` is
@@ -533,7 +536,12 @@ export function grade({ scoreText, rubric, level = 80, self = false }: GradeInpu
   let ceiling = Math.round(met + closable);
   if (blockers.length) total = Math.min(total, BLOCKER_CAP);
   if (blockers.some((f) => f.needs.length)) ceiling = Math.min(ceiling, BLOCKER_CAP);
-  if (self) { total = Math.min(total, SELF_CAP); ceiling = Math.min(ceiling, SELF_CAP); }
+  // The user's pick of 2026-12-09: a SELF grade never passes. Its total stops at level - 1, so the verdict is always fail
+  // and the draft waits for the user's approval or an independent grade. The ceiling stays as computed, so a low SELF
+  // grade with room keeps its fix offer; only a held one (its uncapped total reached the level) has nothing to climb.
+  const selfHeld = self && total >= level && !blockers.length;
+  if (self) total = Math.min(total, level - 1);
+  if (selfHeld) ceiling = Math.min(ceiling, level - 1);
   const verdict = total >= level && !blockers.length ? 'pass' : 'fail';
   return {
     exit: verdict === 'pass' ? 0 : 1,
@@ -546,6 +554,7 @@ export function grade({ scoreText, rubric, level = 80, self = false }: GradeInpu
     fixable: kept.filter((f) => f.severity === 'MATERIAL' && f.closable).map((f) => f.title),
     flipped,
     ceiling,
+    selfHeld,
     needs: [...new Set([...rowNeeds, ...kept.flatMap((f) => f.needs)])],
     discarded: findings.filter((f) => f.missing.length).map(({ id, severity, missing }) => ({ id, severity, missing })),
     // PF1 D2: every finding the score file lists, in file order, with its disposition - discarded (a field missing),
@@ -610,7 +619,7 @@ const slash = (p: string): string => p.split(path.sep).join('/');
 // The slug folder, the project root it sits under and its files; only `start` turns --session self into a new self-<hex>.
 function slugContext(args: Args, env: NodeJS.ProcessEnv = process.env, allocate = false): SlugContext {
   const slug = args.slug || '';
-  if (!SLUG_RE.test(slug)) fail(2, `slug '${slug}' is not [a-z0-9-]{1,40}`);
+  if (!SLUG_RE.test(slug)) fail(2, `slug '${slug}' is not [a-z0-9-]{1,64}`);
   const session = sessionOf(args.session, env);
   if (!session) fail(4, 'no session id - rerun with --session self and grade with --self');
   const root = projectRoot(args.root, env);
@@ -738,7 +747,9 @@ function runStart(args: Args): number {
 }
 
 // The rounds of one attempt, in round order. A round is named by its first grade's id; a grade that fails `grade` with
-// exit 2 or 3, or has no score file, is skipped (R9); the round's value is the rounded mean of its valid grades.
+// exit 2 or 3, or has no score file, is skipped (R9); the round's value is the rounded mean of its valid grades. A round that
+// holds an independent grade is judged by the independent grades alone: a SELF grade never passes (the user, 2026-12-09), so
+// beside one it adds nothing to the value, the ceiling or the findings.
 function roundsIn(ctx: SlugContext, log: RoundsLog, attempt: number, rubric: Rubric, level: number): Round[] {
   const byRound = new Map<number, GradeLine[]>();
   for (const g of log.grades.filter((x) => x.attempt === attempt)) {
@@ -749,6 +760,7 @@ function roundsIn(ctx: SlugContext, log: RoundsLog, attempt: number, rubric: Rub
   const mean = (xs: number[]): number => Math.round(xs.reduce((a, b) => a + b, 0) / xs.length);
   return [...byRound.entries()].sort((a, b) => a[0] - b[0]).map(([round, grades]) => {
     const valid: OkGrade[] = [];
+    const independent: OkGrade[] = [];
     let self = false;
     let firstValid: string | null = null;
     for (const g of grades) {
@@ -758,24 +770,29 @@ function roundsIn(ctx: SlugContext, log: RoundsLog, attempt: number, rubric: Rub
       const r = grade({ scoreText: text, rubric, level, self: isSelf });
       if (failed(r)) continue;
       valid.push(r);
+      if (!isSelf) independent.push(r);
       firstValid = firstValid || g.id;
       self = self || isSelf;
     }
+    // the grades that decide the round: the independent ones when there are any, else the SELF grades alone
+    const counted = independent.length ? independent : valid;
+    if (independent.length) self = false;
     const first = present(grades[0]);
     // the round's findings, unique by title: the first valid grade's copy, then later grades' new titles (PF1 D2)
     const titles = new Set<string>();
-    const findings = valid.flatMap((r) => r.findings).filter((f) => !titles.has(f.title) && titles.add(f.title));
+    const findings = counted.flatMap((r) => r.findings).filter((f) => !titles.has(f.title) && titles.add(f.title));
     return {
       round, id: first.id, attempt, firstValid, findings, grades, valid, self,
       draft: path.join(ctx.folder, `${draftOf(log, first.id)}.draft.md`),
-      value: valid.length ? mean(valid.map((r) => r.total)) : null,
-      ceiling: valid.length ? mean(valid.map((r) => r.ceiling)) : null,
-      needs: unique(valid.flatMap((r) => r.needs)),
-      blocker: valid.some((r) => r.blockers > 0),
-      blocked: unique(valid.flatMap((r) => r.blocked)),
-      open: unique(valid.flatMap((r) => r.open)),
-      fixable: unique(valid.flatMap((r) => r.fixable)),
-      discarded: unique(valid.flatMap((r) => r.discarded.map((d) => `${d.id} ${d.severity} (no ${d.missing.join(', ')})`))),
+      value: counted.length ? mean(counted.map((r) => r.total)) : null,
+      ceiling: counted.length ? mean(counted.map((r) => r.ceiling)) : null,
+      needs: unique(counted.flatMap((r) => r.needs)),
+      blocker: counted.some((r) => r.blockers > 0),
+      blocked: unique(counted.flatMap((r) => r.blocked)),
+      open: unique(counted.flatMap((r) => r.open)),
+      fixable: unique(counted.flatMap((r) => r.fixable)),
+      discarded: unique(counted.flatMap((r) => r.discarded.map((d) => `${d.id} ${d.severity} (no ${d.missing.join(', ')})`))),
+      selfHeld: counted.some((r) => r.selfHeld),
     };
   });
 }
@@ -912,7 +929,7 @@ function runNext(args: Args): number {
   // A ceiling above the score with no decision capping it says why the loop stopped - the run cap (sc-7), a stall, a ceiling
   // under the level or too few points closable - never 'nothing closable left' (E-batch minor: a stall said it).
   const withheld = (r: GradedRound, stopped = ''): string[] => [
-    `Ceiling: ${r.ceiling}/100 (level ${level}) - ${r.needs.length ? r.needs.join('; ') : stopped && r.ceiling > r.value ? stopped : 'nothing closable left'}`,
+    `Ceiling: ${r.ceiling}/100 (level ${level}) - ${r.selfHeld ? [SELF_HELD, ...r.needs].join('; ') : r.needs.length ? r.needs.join('; ') : stopped && r.ceiling > r.value ? stopped : 'nothing closable left'}`,
     `Findings: ${r.blocked.length} BLOCKER, ${r.open.length} MATERIAL`,
     `Scored: ${r.value}/100 (level ${level}) - NOT PASSED after ${runs} run(s) - withheld at ${r.draft}`,
   ];
@@ -986,9 +1003,11 @@ function runNext(args: Args): number {
         const action = attempt === 1 ? 'ask-continue' : 'withhold-final';
         // the recommendation is the script's, never the model's (R19)
         let choice: string;
-        if (action === 'withhold-final') choice = best.blocker ? 'keep' : 'accept';
-        else if (best.needs.length && !args.auto) choice = 'answer';
-        else if (!best.blocker) choice = 'accept';
+        // under --auto no user answers, so a SELF draft is kept for the user: the accept would release it with no approval
+        const hold = best.self && !!args.auto;
+        if (action === 'withhold-final') choice = best.blocker || hold ? 'keep' : 'accept';
+        else if (best.needs.length && !best.selfHeld && !args.auto) choice = 'answer';
+        else if (!best.blocker) choice = hold ? 'keep' : 'accept';
         else choice = bought ? 'keep' : 'revise';
         const mark = `asked ${best.id} ${action}`;
         if (log.newest !== mark) fs.appendFileSync(ctx.logFile, `${mark}\n`);

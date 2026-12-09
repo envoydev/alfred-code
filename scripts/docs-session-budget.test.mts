@@ -118,6 +118,25 @@ test('a Stop on a slow checkout answers inside the hook timeout (A9)', { skip },
   } finally { git.rm(); r.rm(); }
 });
 
+// The PreToolUse route runs git too (a source write is judged against the watch list and the snapshot), and Claude Code
+// cancels it at the same timeout; a git that sleeps on every call must still end it inside the budget.
+const HOOK_BUDGET_MS = Number(/const HOOK_BUDGET_MS = (\d+);/.exec(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'docs-session-command.mts'), 'utf8'))?.[1]);
+
+test('a PreToolUse on a git that answers slowly ends inside the hook budget', { skip }, () => {
+  assert.ok(HOOK_BUDGET_MS > 0, 'the budget constant is read from the hook');
+  const r = slowRepo();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'slow-git-'));
+  const real = execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+  fs.writeFileSync(path.join(dir, 'git'), `#!/bin/sh\nsleep 3\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  try {
+    const sid = 'budget-pre-1';
+    r.hook({ hook_event_name: 'SessionStart', session_id: sid, source: 'startup' });
+    const { ms, cancelled } = claudeHook(r, { hook_event_name: 'PreToolUse', session_id: sid, tool_name: 'Write', tool_input: { file_path: path.join(r.root, 'src/Api/Program.cs'), content: 'x' } },
+      { PATH: `${dir}${path.delimiter}${process.env.PATH}` });
+    assert.ok(!cancelled && ms <= HOOK_BUDGET_MS + 1500, `PreToolUse took ${ms}ms - the budget is ${HOOK_BUDGET_MS}ms`);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); r.rm(); }
+});
+
 // The side review of 2026-11-23: a start the budget cut has no snapshot, and with none the Stop check never asks - in a
 // checkout that starts slow every time it would never ask at all.
 test('after a slow start the first tool call takes the snapshot, so the Stop docs check still asks', { skip }, () => {

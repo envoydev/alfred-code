@@ -129,14 +129,14 @@ test('auto-run off where git tracks the child\'s file changes no file, names the
 test('the context line says the auto-run is inherited on every prompt, the first included', { skip: SKIP_GIT }, () =>
 {
     const { child } = pair(ROOT_ON);
-    const line = ' auto-run: on, inherited from .. - each ask takes its (Recommended) option; /alfred-code:mode:auto-run off here stops it for this folder';
+    const line = ' auto-run: on, inherited from .. - each ask takes its (Recommended) option while you are away (no typed prompt in the last 10 minutes); /alfred-code:mode:auto-run off here stops it for this folder';
     for (const text of ['hello', 'and again']) assert.ok(reminder(child, text, 'one-session').includes(line), text);
 });
 
 test('the context line keeps its own wording where the child holds the auto-run itself', { skip: SKIP_GIT }, () =>
 {
     const ctx = reminder(pair({}, ROOT_ON).child, 'hello');
-    assert.match(ctx, / auto-run: on - each ask takes its \(Recommended\) option; only \/alfred-code:mode:auto-run off ends it/);
+    assert.match(ctx, / auto-run: on - each ask takes its \(Recommended\) option while you are away \(no typed prompt in the last 10 minutes\); only \/alfred-code:mode:auto-run off ends it/);
     assert.doesNotMatch(ctx, /inherited from/);
 });
 

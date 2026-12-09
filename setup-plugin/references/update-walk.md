@@ -245,10 +245,10 @@ claude-hud is installed - this run or already - and no settings file this projec
 `/alfred-code:init` in the close when it prints.
 
 **ONE post-install read.** Everything the report needs is in the log - take it in a single call, never a tail and
-never a second grep (a tail is ~75% static boilerplate, and two greps of one log cost two full context re-sends):
+never a second grep (a tail is ~75% boilerplate; two greps cost two context re-sends):
 
 ```bash
-grep -E 'installed/refreshed this run|mcp servers:|mcp data:|mcp pruned:|mcp [A-Za-z0-9_.-]+: (the|kept)|add it back:|is installed at [a-z]+ scope, not this run|is parked here - kept|plugin [A-Za-z0-9_.-]+:|plugin pruned|installed-only: (required|adopting|keeping|adding|dropping|every hook|the stamp predates)|agent kept:|roster:|names nothing this release ships|was dropped from this install|settings(\.local)?\.json( env)?:|renamed:|docs (migration|domain|root|move)|data root:|layout:|session status:|\.git/info/exclude: |!!|overwriting a hand-edited copy|context7-local removed|has no status line yet|plugin moved \[|taking over a copy|seats:|report: \.:|new session needed:' "$TMP/install.log"
+grep -E 'installed/refreshed this run|mcp servers:|mcp data:|mcp pruned:|mcp [A-Za-z0-9_.-]+: (the|kept)|add it back:|is installed at [a-z]+ scope, not this run|is parked here - kept|plugin [A-Za-z0-9_.-]+:|plugin pruned|installed-only: (required|adopting|keeping|adding|dropping|every hook|the stamp predates)|agent kept:|roster:|names nothing this release ships|was dropped from this install|settings(\.local)?\.json( env)?:|renamed:|docs (migration|domain|root|move)|data root:|layout:|session status:|\.git/info/exclude: |!!|overwriting a hand-edited copy|context7-local removed|has no status line yet|node comes from one nvm version folder|plugin moved \[|taking over a copy|seats:|report: \.:|new session needed:' "$TMP/install.log"
 ```
 
 Add a marker when the report needs another fact, never a call. The RESTART row and any

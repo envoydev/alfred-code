@@ -2841,6 +2841,8 @@ function installHooksAndRules(ctx: Ctx): void
         attribution: { inherited: shared().attribution },
         // R6: isolated seats branch from this HEAD; settings.json's own value stays.
         worktreeBase: { inherited: shared().worktree },
+        // The skill listing budget (skill-budget.mts): settings.json's own value and the account's stay.
+        skillBudget: { inherited: shared(), account: readJson(path.join(ctx.configDir, 'settings.json')) },
         // The per-model auto-compact window (settings.mts compactWindowSeeds), in this project's own file at every scope, never
         // the account's. settings.json is the sibling it never hides; the account file's own window outranks no project file,
         // so a model it names is left to it.

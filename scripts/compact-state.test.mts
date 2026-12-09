@@ -269,7 +269,7 @@ test('compact-state: a slash flow is named with its body path, and the compact s
     assert.match(fs.readFileSync(r.state, 'utf8'), /^active flow: none found$/m);
 });
 
-// Card item 5 (A5, fecb88be): /alfred-code:validate had closed and two other tasks ran before the compaction, yet the state
+// Card item 5 (A5, a field session): /alfred-code:validate had closed and two other tasks ran before the compaction, yet the state
 // named it open and the compact start told the session to re-read validate.md. The one flow-end rule closes it.
 test('compact-state: a slash flow closed before the compaction is not named open; one answered mid-run still is (A5)', () =>
 {
@@ -369,7 +369,7 @@ test('compact-state: a configured auto-compact window the compactions show was n
         fs.utimesSync(f, t, t);
     };
     const rows = (startedH: number, pre: number) => [{ ...usageRow('f', { cache_creation_input_tokens: 80000 }), timestamp: ago(startedH) },
-        { ...usageRow('a', { cache_read_input_tokens: pre - 300 }), timestamp: ago(0.1) }, { ...boundary('auto', pre), timestamp: ago(0.09) }];
+        { ...usageRow('a', { cache_read_input_tokens: pre - 300 }), timestamp: ago(0.1) }, { ...boundary('auto', pre), timestamp: ago(0.02) }];
     const engine = (p: Project, tp: string, sid: string) => { fresh.use({ transcript_path: tp, cwd: p.root, session_id: sid }); return fresh; };
     const saved = { ...process.env };
     try
@@ -456,7 +456,7 @@ test('compact-state: a /clear-started session after the save proves nothing abou
             fs.utimesSync(file, twoHours, twoHours);
             const head = clear ? [{ type: 'user', message: { role: 'user', content: '<command-name>/clear</command-name>\n<command-message>clear</command-message>' }, timestamp: ago(1) }] : [];
             const tp = p.transcript([...head, { ...usageRow('f', { cache_creation_input_tokens: 80000 }), timestamp: ago(1) },
-                { ...usageRow('a', { cache_read_input_tokens: 967300 }), timestamp: ago(0.1) }, { ...boundary('auto', 967600), timestamp: ago(0.09) }]);
+                { ...usageRow('a', { cache_read_input_tokens: 967300 }), timestamp: ago(0.1) }, { ...boundary('auto', 967600), timestamp: ago(0.02) }]);
             process.env.CLAUDE_PROJECT_DIR = p.root;
             const out = p.run({ hook_event_name: 'SessionStart', source: 'compact', transcript_path: tp }, env).stdout;
             const point = pointsOf(p).at(-1);
@@ -1940,4 +1940,48 @@ test('flowEndStep: /alfred-tools:update opens a walk as /alfred-code:update does
     flowEndStep(track, typed('/alfred-tools:update'));
     assert.strictEqual(flowEndStep(track, typed('/alfred-code:mode:auto-run on')), '', 'a mode switch leaves the walk');
     assert.strictEqual(flowEndStep(track, typed('/superpowers:brainstorming')), 'end', 'a namespaced skill ends it');
+});
+
+// The compact start describes THIS compaction: a boundary row older than the start's own freshness window belongs to an
+// earlier compaction, and its idle shape is no fact about this one (a later start, with the old boundary still last in the
+// transcript, gave the IDLE note over 20 more turns).
+test('idle compaction: the compact start reads a boundary of this compaction only (12c)', () =>
+{
+    const turns = (count: number, firstMsAgo: number) => Array.from({ length: count }, (_, i) =>
+        [stamped(userRow(`step ${i}`), firstMsAgo - i * 2000), stamped(usageRow(`t${i}`, { cache_read_input_tokens: 50000 }), firstMsAgo - i * 2000 - 1000)]).flat();
+    const startOf = (rows: unknown[]) =>
+    {
+        const p = project();
+        const tp = p.transcript(rows);
+        return p.run({ hook_event_name: 'SessionStart', source: 'compact', transcript_path: tp }).stdout;
+    };
+    const idleShaped = (boundaryMsAgo: number) => [stamped(userRow('go on'), 130 * MIN), reply(230000, 125 * MIN),
+        { ...boundaryRow(232000, Date.now() - boundaryMsAgo) }, summaryRow(Date.now() - boundaryMsAgo)];
+    const old = startOf([...idleShaped(60 * MIN), ...turns(20, 59 * MIN)]);
+    assert.doesNotMatch(old, /compacted while idle/, 'a 60-minute-old boundary is an earlier compaction');
+    assert.match(startOf(idleShaped(1 * MIN)), /compacted while idle/, 'a boundary 1 minute old still gives the idle note');
+    assert.match(startOf(idleShaped(4 * MIN)), /compacted while idle/, 'inside the window');
+    assert.doesNotMatch(startOf(idleShaped(6 * MIN)), /compacted while idle/, 'one step over the window');
+});
+
+// The compact start records the point of ITS compaction only: the last boundary of a later start belongs to an earlier
+// compaction, which recorded its own point (12c). Read as fresh it would be recorded again as a true point.
+test('idle compaction: the compact start records no point for an earlier compaction\'s boundary (12c)', () =>
+{
+    const startRows = (boundaryMsAgo: number | null, replyMsAgo: number, preTokens: number) =>
+    {
+        const p = project();
+        const at = boundaryMsAgo === null ? null : Date.now() - boundaryMsAgo;
+        const boundary = at === null ? (({ timestamp, ...rest }) => rest)(boundaryRow(preTokens, Date.now())) : boundaryRow(preTokens, at);
+        const tp = p.transcript([stamped(userRow('go on'), replyMsAgo + MIN), reply(preTokens - 2000, replyMsAgo), boundary, summaryRow(at ?? Date.now())]);
+        p.run({ hook_event_name: 'SessionStart', source: 'compact', transcript_path: tp });
+        return pointsOf(p);
+    };
+    assert.deepStrictEqual(startRows(60 * MIN, 125 * MIN, 232000), [], 'a 60-minute-old boundary adds no row');
+    assert.deepStrictEqual(startRows(null, 125 * MIN, 232000), [], 'a boundary with no time adds no row');
+    assert.deepStrictEqual(startRows(6 * MIN, 125 * MIN, 232000), [], 'one step over the window adds no row');
+    const idle = startRows(1 * MIN, 125 * MIN, 232000);
+    assert.deepStrictEqual(idle.map((r) => [r.tokens, r.held]), [[232000, true]], 'a fresh idle-shaped boundary is recorded held');
+    const full = startRows(1 * MIN, 5 * MIN, 150000);
+    assert.deepStrictEqual(full.map((r) => [r.tokens, Boolean(r.held)]), [[150000, false]], 'a fresh boundary after a recent reply is recorded as a true point');
 });

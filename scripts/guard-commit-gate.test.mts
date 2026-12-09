@@ -12,7 +12,7 @@ import test from 'node:test';
 // Non-English text is generated from code points (foreignWords): no other language is written into this repo's code.
 import { REVIEW_ROW, foreignWords, isolateHookSuite, legacyBlock, reviewedTranscript, userPick, verdictOf, blockText } from './hook-test-env.mts';
 import { loadManifest } from './install/manifest.mts';
-import { gitTimedOut } from '../stack/hooks/guard-ungated-commit-command.mts';
+import { GIT_BUDGET_MS, gitTimedOut } from '../stack/hooks/guard-ungated-commit-command.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 // ownTmp: the suite and every hook it spawns make their temp dirs under one dir of their own, removed after the run.
 isolateHookSuite({ ownTmp: true });
@@ -2455,7 +2455,7 @@ test('review proof 3.12: no receipt file inside the call\'s window is no proof',
     /without the pre-commit gate receipt/, 'A8 no receipt file');
 });
 
-// Card item 6 (A6, c7631764): 11 blocks in 18 minutes, the same commit retried after the same refusal - the model re-ran
+// Card item 6 (A6, a field session): 11 blocks in 18 minutes, the same commit retried after the same refusal - the model re-ran
 // the commit instead of the review. From the second identical block of a session on, the text is the refusal's first line
 // and the one next step, never the whole explanation again.
 test('commit gate: a second identical block says the one next step and stops repeating the explanation (A6)', () => {
@@ -2620,8 +2620,224 @@ test('git timeout: a commit whose git diff outlasts the timeout is refused with 
   fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = diff ] && sleep 16; done\nexec '${real}' "$@"\n`, { mode: 0o755 });
   const r = gateWith(dir, 'git commit -am x', {}, { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` });
   assert.equal(r.status, 2, r.stderr.slice(0, 300));
-  assert.match(r.stderr, /git did not answer within 15s/);
+  assert.match(r.stderr, /git reads ran past their 8s budget/);
   assert.match(r.stderr, /Run the same commit again/);
+});
+
+// The gate's git reads share one budget from the process start, so a slow machine meets the retry refusal before the host's
+// own timeout drops the verdict. A stub git sleeps 2 s on every call, so the unbudgeted run is far past the bound; Windows cannot run it as git.
+const slowGitBin = (seconds: number) => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'slow-git-'));
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nsleep ${seconds}\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  return { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` };
+};
+
+test('git budget: a commit on a slow git is refused with a retry inside the budget, by the dispatcher route', { skip: process.platform === 'win32' && 'a POSIX stub git' }, () => {
+  const dir = scratchRepo();
+  const env = slowGitBin(2);
+  const at = Date.now();
+  const r = runIn('shell-guards.js', { tool_name: 'Bash', tool_input: { command: 'git commit -m x' }, transcript_path: REVIEWED, cwd: dir }, {
+    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...env }, cwd: dir,
+  });
+  const ms = Date.now() - at;
+  assert.ok(ms <= GIT_BUDGET_MS + 1500, `the dispatcher took ${ms} ms, past the ${GIT_BUDGET_MS} ms budget`);
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /Run the same commit again/);
+});
+
+// A preload that holds the process for `ms` before its entry runs: the boot time a loaded machine spends before the gate starts.
+const bootDelay = (ms: number) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'boot-delay-')), 'delay.cjs');
+  fs.writeFileSync(file, `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${ms});\n`);
+  return { NODE_OPTIONS: `--require ${file}` };
+};
+
+test('git budget: the dispatcher\'s boot does not eat the gate\'s budget, the gate counts from its own start', { skip: process.platform === 'win32' && 'a POSIX preload path' }, () => {
+  const dir = scratchRepo();
+  // the dispatcher is held past the whole budget before it starts; counted from the process start the gate would have no time left
+  const r = runIn('shell-guards.js', { tool_name: 'Bash', tool_input: { command: 'git commit -m x' }, transcript_path: REVIEWED, cwd: dir }, {
+    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...bootDelay(GIT_BUDGET_MS + 1000) }, cwd: dir,
+  });
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /without the pre-commit gate receipt/, 'the gate read git and judged the commit');
+  assert.doesNotMatch(r.stderr, /Run the same commit again/, 'no timeout refusal from a budget spent before the gate began');
+});
+
+test('git budget: the gate as its own process (the MCP row) counts from the process start', { skip: process.platform === 'win32' && 'a POSIX preload path' }, () => {
+  const dir = scratchRepo();
+  spawnSync('git', ['-C', dir, 'add', '-A'], { encoding: 'utf8' });
+  const r = runIn('guard-ungated-commit.js', { tool_name: 'mcp__git__git_commit', tool_input: { repo_path: dir, message: 'x' }, transcript_path: REVIEWED }, {
+    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...bootDelay(GIT_BUDGET_MS + 1000) }, cwd: dir,
+  });
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /Run the same commit again/, 'a boot that spent the budget is the retry refusal');
+});
+
+test('git budget: an MCP git_commit on a slow git is refused with a retry inside the budget', { skip: process.platform === 'win32' && 'a POSIX stub git' }, () => {
+  const dir = scratchRepo();
+  spawnSync('git', ['-C', dir, 'add', '-A'], { encoding: 'utf8' });
+  const env = slowGitBin(2);
+  const at = Date.now();
+  const r = runIn('guard-ungated-commit.js', { tool_name: 'mcp__git__git_commit', tool_input: { repo_path: dir, message: 'x' }, transcript_path: REVIEWED }, {
+    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...env }, cwd: dir,
+  });
+  const ms = Date.now() - at;
+  assert.ok(ms <= GIT_BUDGET_MS + 1500, `the MCP route took ${ms} ms, past the ${GIT_BUDGET_MS} ms budget`);
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /Run the same commit again/);
+});
+
+// A git call cut off at once: the stub kills itself on the call whose arguments carry `<flag>` in that order, so the guard sees a signal and no status (a timeout)
+// with the budget still unspent - a later git call answers, and only a read that rethrows the cut decides the verdict.
+const killedCallGitBin = (flag: string) => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'killed-git-'));
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" ${flag} "*) kill -9 $$;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  return { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` };
+};
+// A git call that outlasts what is left of the budget is a timeout, and a read that swallowed it let the commit through: a
+// stub git sleeps only on the call that carries `<flag>`, so the budget is spent at that phase and no other.
+const slowCallGitBin = (flag: string) => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'slow-git-'));
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" ${flag} "*) exec sleep 12;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  return { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` };
+};
+
+test('git budget: a timeout reading the staged version refuses the commit, never passes the reviewed tree text', { skip: process.platform === 'win32' && 'a POSIX stub git' }, () => {
+  const dir = scratchRepo('js');
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const ago = (n: number) => new Date(Date.now() - n * 60 * 1000);
+  const a = path.join(dir, 'a.js');
+  const reviewed = fs.readFileSync(a, 'utf8');
+  const early = writeTranscript(dir, 'bt-early', [{ type: 'assistant', timestamp: ago(60).toISOString(), message: { content: [{ type: 'tool_use', id: 'r0', name: 'Skill', input: { skill: 'review-code' } }] } },
+    resultRow(ago(59))]);
+  runIn('guard-fresh-session-start.js', { hook_event_name: 'PreToolUse', session_id: 'sess-bt', cwd: dir, tool_name: 'Skill', tool_use_id: 'r0', tool_input: { skill: 'review-code' } }, {
+    env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir,
+  });
+  fs.writeFileSync(a, `${reviewed}\nline 40 unreviewed`); git('add', 'a.js');
+  fs.writeFileSync(a, reviewed); fs.utimesSync(a, ago(10), ago(10));
+  writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
+  const gate = (env: Env = {}) => gateWith(dir, 'git commit -m x', { transcript_path: early, session_id: 'sess-bt' }, env);
+  assert.match(gate().stderr, /a\.js changed after the last review of the code covering it started/, 'with git answering, the staged version no review saw is refused');
+  const r = gate(slowCallGitBin('--cached --quiet'));
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /Run the same commit again/, 'the budget spent on the index read is the retry refusal');
+});
+
+test('git budget: a timeout reading the trivial ledger refuses the commit, never drops the earlier commits\' churn', { skip: process.platform === 'win32' && 'a POSIX stub git' }, () => {
+  const dir = scratchRepo();
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const start = headOf(dir);
+  // an earlier commit of the session changed 30 lines of a.txt; the ledger holds its row beside the pinned start
+  fs.writeFileSync(path.join(dir, 'a.txt'), forty());
+  git('add', 'a.txt'); git('commit', '-qm', 'earlier');
+  const ledger = path.join(dir, '.alfred', 'state', 'sessions', 'trivial-sess-lg');
+  fs.mkdirSync(path.dirname(ledger), { recursive: true });
+  fs.writeFileSync(ledger, `${JSON.stringify({ start })}\n${JSON.stringify({ head: start, files: { 'a.txt': 40 }, at: new Date().toISOString() })}\n`);
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'seed\nsecond\n'); git('add', 'b.txt');
+  const gate = (env: Env = {}) => gateWith(dir, 'git commit -m x', { session_id: 'sess-lg' }, env);
+  const bar = gate();
+  assert.equal(bar.status, 2, 'with git answering, the earlier 40 lines and this one pass the trivial bar together');
+  assert.match(bar.stderr, /without the pre-commit gate receipt/, 'the bar\'s own refusal fired, not a retry');
+  assert.doesNotMatch(bar.stderr, /Run the same commit again/);
+  const r = gate(slowCallGitBin('--name-only'));
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /Run the same commit again/, 'the budget spent on the ledger read is the retry refusal');
+});
+
+// batchProblem counts this commit's own files against the batch's spec: a timeout reading that set dropped them, so the batch
+// read as the earlier commits alone and a commit over the reviewed set passed (final review of the session-analysis branch).
+test('git budget: a timeout counting this commit against a batch receipt refuses the commit, never counts the earlier commits alone', { skip: process.platform === 'win32' && 'a POSIX stub git' }, () => {
+  const dir = scratchRepo();
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const reviewed = headOf(dir);
+  writeReceipt(dir, 'COMMIT-GATE', commitReceipt(reviewed, { first: 'VERIFIED the checkpoint', spec: 'spec: 2 files' }));
+  const gate = path.join(dir, '.alfred', 'docs', 'flow', 'COMMIT-GATE');
+  const writtenAt = fs.statSync(gate).mtime;
+  git('add', 'a.txt', 'b.txt'); git('commit', '-qm', 'one');
+  fs.utimesSync(gate, writtenAt, writtenAt);
+  // commit 2 takes c.txt: with the earlier two that is 3 files against a 2-file spec
+  git('add', 'c.txt');
+  const answering = gateFull(dir, 'git commit -m two');
+  assert.equal(answering.status, 2, 'with git answering, the batch takes in 3 files against a 2-file spec');
+  assert.match(answering.stderr, /more than the 2 its spec: covered/);
+  const r = gateWith(dir, 'git commit -m two', {}, killedCallGitBin('diff --cached --numstat -z'));
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /Run the same commit again/, 'a cut on this commit\'s own set is the retry refusal');
+  assert.doesNotMatch(r.stderr, /more than the 2 its spec: covered/, 'no count made of the earlier commits alone');
+});
+
+test('git budget: a timeout in the push gate\'s receipt read refuses the push with the push retry text', { skip: process.platform === 'win32' && 'a POSIX stub git' }, () => {
+  const { dir, git } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'b.txt'), forty()); git('add', '-A'); git('commit', '-qm', 'b');
+  writeReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir), { scope: 'scope: workspace' }));
+  assert.equal(gateIn(dir, 'git push'), 0, 'with git answering, the receipt holds and the push passes');
+  const r = gateFull(dir, 'git push', slowCallGitBin('--name-only'));
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /git push - the guard's git reads ran past their 8s budget/);
+  assert.match(r.stderr, /Run the same command again/);
+  assert.doesNotMatch(r.stderr, /same commit/, 'the push refusal does not name a commit');
+});
+
+test('git budget: a timeout in the push gate\'s receipt read names a forge merge, never a push', { skip: process.platform === 'win32' && 'a POSIX stub git' }, () => {
+  const { dir, git } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'b.txt'), forty()); git('add', '-A'); git('commit', '-qm', 'b');
+  writeReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir), { scope: 'scope: workspace' }));
+  assert.equal(gateIn(dir, 'gh pr merge 7 --squash'), 0, 'with git answering, the receipt holds and the merge passes');
+  const r = gateFull(dir, 'gh pr merge 7 --squash', slowCallGitBin('--name-only'));
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /Blocked: merge - the guard's git reads ran past their 8s budget/);
+  assert.doesNotMatch(r.stderr, /git push/, 'a forge merge is not called a push');
+  assert.doesNotMatch(r.stderr, /same commit/);
+});
+
+test('review not counted: the list stops at three reviews, then counts the rest', () => {
+  const dir = scratchRepo('js');
+  const ago = (n: number) => new Date(Date.now() - n * 60 * 1000);
+  const rows: Row[] = [];
+  for (let i = 0; i < 5; i++) {
+    rows.push({ type: 'assistant', timestamp: ago(50 - i * 5).toISOString(), message: { content: [{ type: 'tool_use', id: `m${i}`, name: 'Skill', input: { skill: 'review-code', args: `word${i}` } }] } });
+    rows.push(resultRow(ago(49 - i * 5)));
+  }
+  const tp = writeTranscript(dir, 'nc-many', rows);
+  writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
+  const r = gateWith(dir, 'git commit -am x', { transcript_path: tp });
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.equal((r.stderr.match(/the review at \d\d:\d\d was pointed at/g) || []).length, 3, 'three reviews are named');
+  assert.match(r.stderr, /and 2 more/);
+});
+
+// The refusal names why a LATER review did not count, since the model reads only the older time and runs the same review again.
+test('review not counted: a later review pointed at free text names no path, and says so', () => {
+  const dir = scratchRepo('js');
+  const ago = (n: number) => new Date(Date.now() - n * 60 * 1000);
+  const call = (id: string, n: number, args?: string) => ({ type: 'assistant', timestamp: ago(n).toISOString(), message: { content: [{ type: 'tool_use', id, name: 'Skill',
+    input: args === undefined ? { skill: 'review-code' } : { skill: 'review-code', args } }] } });
+  const tp = writeTranscript(dir, 'nc-free', [call('c1', 30), resultRow(ago(29)), call('c2', 10, 'the staged changes'), resultRow(ago(9))]);
+  for (const f of ['a.js', 'b.js', 'c.js']) fs.utimesSync(path.join(dir, f), ago(120), ago(120));
+  fs.utimesSync(path.join(dir, 'a.js'), ago(20), ago(20));
+  writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
+  const r = gateWith(dir, 'git commit -am x', { transcript_path: tp });
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /a\.js changed after the last review of the code covering it started/);
+  assert.match(r.stderr, /pointed at .* names no path/);
+  assert.match(r.stderr, /the staged changes/);
+});
+
+test('review not counted: a later review that ends in prose with no Findings line says so', () => {
+  const dir = scratchRepo('js');
+  const ago = (n: number) => new Date(Date.now() - n * 60 * 1000);
+  const call = (id: string, n: number) => ({ type: 'assistant', timestamp: ago(n).toISOString(), message: { content: [{ type: 'tool_use', id, name: 'Skill', input: { skill: 'review-code' } }] } });
+  const tp = writeTranscript(dir, 'nc-prose', [call('c1', 30), resultRow(ago(29)), call('c2', 10), resultRow(ago(9), 'No findings.')]);
+  for (const f of ['a.js', 'b.js', 'c.js']) fs.utimesSync(path.join(dir, f), ago(120), ago(120));
+  fs.utimesSync(path.join(dir, 'a.js'), ago(20), ago(20));
+  writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
+  const r = gateWith(dir, 'git commit -am x', { transcript_path: tp });
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /a\.js changed after the last review of the code covering it started/);
+  assert.match(r.stderr, /no `Findings:` line/);
 });
 
 test('review proof 3.12: the WAIVED hint names no plan review', () => {

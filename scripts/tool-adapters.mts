@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // THE ADAPTER TABLE IS BUILT (tool preferences, phase 1). meta/tool-adapters.json is the one hand-edited home of each
 // known MCP server type: how a registration is recognised (the server name an earlier release shipped it under, a launch
-// package, a URL host), which of its tools serve each job, and which edit files or act outward. meta/ is never installed,
+// package, a git source path, a URL host), which of its tools serve each job, and which edit files or act outward. meta/ is never installed,
 // so the capture skill and the hooks read a built copy beside the skill's scripts, with each type's pinned version and
 // full tool list folded in from meta/mcp-tools.json - a known type at its pin is then read from the table and never
 // started. The stack ships no server since 2.10.1, so a type serves what the record's add-back launch serves: its whole
@@ -14,14 +14,14 @@ import fs, { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 
 interface JobRow { purpose?: unknown; default?: unknown }
-interface TypeRow { pin: string; off?: unknown; jobs?: Record<string, unknown>; stack?: unknown; packages?: unknown; hosts?: unknown; edit?: unknown }
+interface TypeRow { pin: string; off?: unknown; jobs?: Record<string, unknown>; stack?: unknown; packages?: unknown; sources?: unknown; hosts?: unknown; edit?: unknown }
 interface AdapterMeta { builtins?: unknown; deferred?: unknown; jobs?: Record<string, JobRow>; types?: Record<string, TypeRow> }
 interface PinnedServer { version?: string; tools?: string[] }
 interface PinnedTools { servers?: Record<string, PinnedServer> }
 interface JobOut { purpose: string; default?: string[] }
 interface TypeOut
 {
-    pin: string; stack: string[]; packages: string[]; hosts: string[];
+    pin: string; stack: string[]; packages: string[]; sources: string[]; hosts: string[];
     jobs: Record<string, string[]>; edit: string[]; version: string | null; tools: string[];
 }
 interface AdapterTable
@@ -69,7 +69,7 @@ export function build({ meta = readJson<AdapterMeta>(META), tools = readJson<Pin
             typeJobs[job] = listOf(list).map(known);
         }
         types[type] = {
-            pin: row.pin, stack: listOf(row.stack), packages: listOf(row.packages), hosts: listOf(row.hosts),
+            pin: row.pin, stack: listOf(row.stack), packages: listOf(row.packages), sources: listOf(row.sources), hosts: listOf(row.hosts),
             jobs: typeJobs, edit: listOf(row.edit).map(known), version, tools: served.sort(),
         };
     }

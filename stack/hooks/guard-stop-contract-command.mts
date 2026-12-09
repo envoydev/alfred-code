@@ -157,6 +157,7 @@ function main(): void {
 // this hook running.
 let envOf: (env: Env, suffix: string) => string | undefined = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
 let unattended: Prelude['unattended'] = () => false;
+let printMode: Prelude['printMode'] = () => false;     // hook-prelude.mts printMode - a `claude -p` run: nobody can answer an ask
 let autoLive: Prelude['autoStampLive'] = () => false;   // hook-prelude.mts autoStampLive - a live AUTO waiver of this session
 let stampOf: Prelude['approvalStamp'] = () => null;     // hook-prelude.mts approvalStamp - the stamp's state, an auto-run's named session included
 // hook-prelude.mts runMarkerFile - this session's auto-run marker, open while a run goes; null without the prelude (no hold)
@@ -186,6 +187,7 @@ if (IS_MAIN) {
     const prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
     envOf = prelude.envOf;
     unattended = prelude.unattended || unattended;
+    printMode = prelude.printMode || printMode;
     autoLive = prelude.autoStampLive || autoLive;
     stampOf = prelude.approvalStamp || stampOf;
     pluginWalk = prelude.pluginWalkNow || pluginWalk;
@@ -1508,6 +1510,8 @@ function walkBack<T>(start: () => (o: Row) => T | undefined, fallback: T): T {
 // cycle's key, and whether the receipt was there but unbacked.
 const SCORED_RE = /(?:^|\n)\s*\**Scored\**:\s*\d+\/100/;
 const DIAGNOSER_RE = /(?:^|:)issue-diagnoser-(?:ci|runtime)$/;
+// a plan file under work/plans/: the folder's own Markdown, `<feature>/<feature>.md`
+const PLAN_FILE_RE = /^([^/]+)\/\1\.md$/i;
 // A typed stack naming habits-adjust-agents-md grades nothing (mode-output-scoring SKILL.md), so it owes no T4 (sc-8): the
 // slash form, a `<command-name>` row, or the bare name after a usage word - the shape of hook-prelude.mts STACK_RE.
 const ADJUST_STACK_RE = /(?:^|[\s(>])(?:\/(?:alfred-code:)?|(?:using|with|via|run|stack|through)\s+(?:the\s+)?)habits-adjust-agents-md(?=[\s.,;:)!?<]|$)/i;
@@ -1551,7 +1555,8 @@ function scoringOwed(state: ScoringState, pre: Prelude, root: string) {
           const input = b.input || {};
           if (b.name === 'Write' && seen.t1 === null && fwd(input.file_path).includes(own) && fwd(input.file_path).endsWith('.draft.md')) seen.t1 = n;
           if (!state.on) continue;
-          if (b.name === 'Write' && /\.md$/i.test(fwd(input.file_path)) && under(input.file_path, plans)) seen.t2.push({ n, file: path.resolve(root, fwd(input.file_path)) });
+          // a plan is `<feature>/<feature>.md` (habits-plan-writing): a flat file beside it, a progress ledger, is no plan (triage 6d)
+          if (b.name === 'Write' && under(input.file_path, plans) && PLAN_FILE_RE.test(fwd(path.relative(plans, path.resolve(root, fwd(input.file_path)))))) seen.t2.push({ n, file: path.resolve(root, fwd(input.file_path)) });
           if (seen.t3 === null && ['Write', 'Edit', 'MultiEdit'].includes(b.name) && under(input.file_path, diagnoses)) {
             const pairs: Array<[unknown, unknown]> = b.name === 'Write' ? [[input.content, '']] : b.name === 'Edit' ? [[input.new_string, input.old_string]] : (Array.isArray(input.edits) ? input.edits : []).map((e: { new_string?: unknown, old_string?: unknown } | null): [unknown, unknown] => [e && e.new_string, e && e.old_string]);
             if (pairs.some(([next, prev]: [unknown, unknown]) => addsVerdict(next, prev))) seen.t3 = n;
@@ -1883,7 +1888,7 @@ function pointerSubject(t: unknown): Subject | null {
 // Known ceiling (U04, measured on 1e53bc45 and b2aa04d4): the transcript is written asynchronously and lags the message in
 // flight (code.claude.com/docs/en/hooks, transcript_path), so text the SAME message prints before its ask may not be on
 // disk here: a would-be denial waits up to ASK_ROW_WAIT_MS for the ask's own row and judges again (card item 10,
-// eceba6a2: three denials of shown approvals); past that the denial says to re-send the ask unchanged, which the
+// a field session: three denials of shown approvals); past that the denial says to re-send the ask unchanged, which the
 // once-per-text marker passes.
 function approvalOverNothingShown(questions: Array<AskQuestion | null>) {
   const raw = questions.map((q: AskQuestion | null) => String((q && q.question) || '')).join('\n');
@@ -1920,7 +1925,7 @@ function approvalOverNothingShown(questions: Array<AskQuestion | null>) {
     return !subject.noun || new RegExp(`\\b${stemOf(subject.noun)}`, 'i').test(shown) ? null : verdict;
   };
   const verdict = judge(shownSinceTyped());
-  // card item 10 (eceba6a2): the message carrying this ask may not be on disk yet - wait for it, then judge again
+  // card item 10 (a field session): the message carrying this ask may not be on disk yet - wait for it, then judge again
   return verdict && ownAskWritten() ? judge(shownSinceTyped()) : verdict;
 }
 // How long a would-be blind-approval denial waits for the message in flight to reach the transcript (card item 10), and
@@ -3139,7 +3144,7 @@ if (payload.hook_event_name === 'Stop') {
   // still out: a progress note over a running seat ('Chain A's fix delta is done ... Waiting on chain B') is no close,
   // and the fields belong to the close that comes after the notice (audit 2026-10-20 C02, 71d5428a, 3a8a1ee3).
   if (!continuation && autoLive(payload) && (DONE_RE.test(closeDone) || /\b(?:built|verified|implemented|pushed|merged|shipped)\b/i.test(closeDone))
-    && !fieldsStamped(prose) && solveTaskCycle() && liveBackgroundWork() !== true && !runStoppedNow(payload)) {
+    && !fieldsStamped(prose) && solveTaskCycle() && liveBackgroundWork() !== true && !runStoppedNow(payload) && !(typedQuestion(newestTypedPrompt()) && readOnlyTurn())) {
     blockDetail('auto-fields', 'solve-task close under AUTO without Result / Progress / Leftovers');
     process.stderr.write('This solve-task close went out under the AUTO waiver without its THREE named fields. A waived stop still\n'
       + 'prints them, because the morning reader has nothing else: restate the close with `Result:` (one line plus the\n'
@@ -3192,7 +3197,8 @@ if (payload.hook_event_name === 'Stop') {
     }
     blockDetail('auto-continue', autoStamp?.first.slice(0, 120));
     process.stderr.write(`auto-run is on and its run is not closed (${autoMarker} stands). This is a note to the model,\n`
-      + 'not a question to the user: go on with the run\'s next step now, taking each stop\'s (Recommended) option, or close the run. If the run is finished,\n'
+      + 'not a question to the user: go on with the run\'s next step now, or close the run.\n'
+      + 'While the user is away (no typed prompt in the last 10 minutes) take each stop\'s (Recommended) option; while they are at the terminal put each ask to them. If the run is finished,\n'
       + `print its close with its \`Done:\` and \`Left for you:\` lines (or \`Result:\` and \`Leftovers:\`) - the hook then removes ${autoMarker}, which ends this run; never delete it yourself and never ask the user to; ${(() => { try { return (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).autoLasts(process.env.CLAUDE_PROJECT_DIR || payload.cwd || ''); } catch { return 'auto-run stays on for the session until'; } })()}\n`
       + '/alfred-code:mode:auto-run off. If it waits on work this session started, end the turn with one line saying so; if the next\n'
       + 'step needs the user - an ask that must wait (open it \'waits for you: <why>\' and mark the safe option), or an outward act (push, publish, post, send) they have not approved, whether its ask is open or was answered in words - put that ask once now (for a series, one ask covering the rest of it) and end the turn on it; never restate it in prose.');
@@ -3296,18 +3302,19 @@ if (payload.hook_event_name === 'Stop') {
   // window would let every close through, the offer included.
   // Both read-only: a turn that edited, ran a write or launched work keeps today's hold (the spec; final review Important 1).
   const openQuestion = userQuestion();
-  const answeredReadOnly = !!openQuestion && readOnlyTurn(openQuestion.fromRow);
+  // A question the user typed with no ask open is the same case (triage 6a): a read-only turn answered it.
+  const answeredReadOnly = openQuestion ? readOnlyTurn(openQuestion.fromRow) : !partOff('guard-stop-contract', 'question') && typedQuestion(newestTypedPrompt()) && readOnlyTurn();
   if (answeredReadOnly && proseAsk(tail)) {
     blockDetail('question-turn-offer', proseAskMatch(tail) || tail.trim().slice(-80));
     process.stderr.write(
-      'The user met the open decision with a question, and this turn answers it.\n' +
+      (openQuestion ? 'The user met the open decision with a question, and this turn answers it.\n' : 'The user typed a question, and this read-only turn answers it.\n') +
       'you answered a question - end on the answer; the open decision waits for the user\'s next message. Drop the\n' +
       'closing offer and put no new ask in this turn - the decision comes back when their next message picks, approves or\n' +
       'says go on. A clarifying question back is fine; an offer to change something waits for that decision.');
     process.exit(2); // guard-ask: Stop hold
   }
   if (answeredReadOnly && endsOnQuestion) {
-    ledgerRow({ tool: '', mode: 'probe', kind: 'discussion-close', reason: `probe: a ${openQuestion.kind} question at an open ask, answered read-only and closed on a question - logged, not held` });
+    ledgerRow({ tool: '', mode: 'probe', kind: 'discussion-close', reason: `probe: a ${openQuestion ? openQuestion.kind : 'typed'} question${openQuestion ? ' at an open ask' : ''}, answered read-only and closed on a question - logged, not held` });
     process.exit(0);
   }
   if (askJustAnswered() && !(doneClose && USER_RUN_WAIT_RE.test(closeTail))) {
@@ -3783,15 +3790,16 @@ function holdLabel(label: unknown)
 }
 // A GRADE UNDER ITS PASS LEVEL waits (B10, T12): the `plan-approval` rule says a plan, spec or design under the pass score waits for
 // the user, and an ask to accept it at 60 is that wait. Both numbers are read from the question: 'N/100' and 'level M' or 'pass M'.
-// Only a question naming such a draft counts ('inline-plan scored 60/100'): the output-scoring skill's own continue ask for another
-// output ('designer-plan scored 70/100 (level 80)') is answered as before (ruling of the controller, 2026-11-27).
+// Only a question naming such a draft counts ('inline-plan scored 60/100'): another output's grade ('report scored 70/100 (level 80)')
+// is answered as before. The exemption for 'designer-plan' (ruling of the controller, 2026-11-27) is withdrawn: the user's floor
+// covers designer grades (A2), so a designer-plan under its level waits, its continue ask included.
 // C7 (N06, 2026-11-27) adds two forms of the same grade: 'scored N (level M)', and 'scored N of M' - M of 100 is the maximum and
 // the pass level comes from the question as above; an M under 100 is the pass level itself, read only where M is 50 or more and
 // the same sentence names a draft ('cap' and 'capped' count only there). 'step 2 of 5' and 'scored 3 of 4 checks' stay no grade.
-const DRAFT_WORD_RE = /(?<![\w-])(?:inline-plan|plan|spec|design|draft)\b/i;
+const DRAFT_WORD_RE = /(?<!\w)(?:inline-plan|plan|spec|design|draft)\b/i;
 const GRADE_RE = /\b(\d{1,3})\s*\/\s*100\b/g;
 // what a grade follows in its clause: a grade word ('scored', 'graded', 'rated', 'score of') or the draft word itself
-const GRADE_LEAD_RE = new RegExp(String.raw`(?:\b(?:scor(?:e|es|ed)|grade[sd]?|rated?)(?:\s+(?:of|at|is|was))?|(?<![\w-])(?:inline-plan|plan|spec|design|draft))\s*:?\s*$`, 'i');
+const GRADE_LEAD_RE = new RegExp(String.raw`(?:\b(?:scor(?:e|es|ed)|grade[sd]?|rated?)(?:\s+(?:of|at|is|was))?|(?<!\w)(?:inline-plan|plan|spec|design|draft))\s*:?\s*$`, 'i');
 const GRADE_WORD = '(?:scor(?:e|es|ed)|grade[sd]?)';
 // a count of other things ('45 of 50 tests') is no grade: one closed set of count nouns, checked right after M
 // one word may stand before the noun ('45 of 50 unit tests'); a connector there is no filler ('45 of 50 and tests pass' is a grade)
@@ -3864,6 +3872,8 @@ function autoAnswers(questions: unknown, why: Why = {}): Record<string, string> 
   const answers: Record<string, string> = {};
   for (const q of questions) {
     if (!q || typeof q.question !== 'string' || !Array.isArray(q.options)) { why.text = 'a question the hook cannot read'; return null; }
+    // a multi-select ask takes a set, never the one Recommended option: it waits for the user
+    if (q.multiSelect) { why.text = 'a multi-select question'; return null; }
     if (waitsForUser(q.question)) { why.text = `waits for you: ${q.question.replace(WAIT_LEAD_RE, '').trim()}`.slice(0, WAIT_WHY_MAX); return null; }
     if (gradeUnderPass(q.question)) { why.text = 'a grade under its pass level'; return null; }
     const marked = q.options.filter((o: AskOption | null) => o && typeof o.label === 'string' && /\(Recommended\)/i.test(o.label));
@@ -3897,6 +3907,12 @@ const walkHere = autoStampHere ? pluginWalk(payload) : '';
 // A typed stop since the stamp ends the answers too (A2d): the user is back, and the next ask goes to them.
 const runStopped = autoStampHere && !walkHere && typedStopSinceStamp(stampCutoffMs(askStamp, payload));
 const autoRun = autoStampHere && !walkHere && !runStopped;
+// Auto-run answers an ask only while the user is away (the user's pick, 2026-12-09): a typed prompt under AWAY_AFTER_MS old
+// means the user is at the terminal, so the ask waits for them. A print-mode run (`claude -p`) has nobody to answer, and
+// under a live stamp `unattended` reads the fresh prompt as presence first, so print mode is read beside it. This gates the
+// answering call alone - every other read of autoRun keeps its meaning. With no prelude both are `() => false`, so nothing
+// is answered: the safe side.
+const autoAnswer = autoRun && (unattended(payload) || printMode(payload));
 if (runStopped) ledgerRow({ tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-ask-stopped', reason: 'auto-run answers no ask after the user typed a stop - it goes to the user until the next run starts' });
 if (walkHere) ledgerRow({ tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-walk-asks', reason: `auto-run answers no ask inside a plugin's ${walkHere} walk - it goes to the user` });
 // A2b runs first: the deny comes before any auto-answer. A throw while judging fails open; the denial's own exit stays outside the try.
@@ -3922,7 +3938,8 @@ if (autoRun) {
   const waited: Why = {};
   const denied = classifierDeniedThisTurn(payload.transcript_path, payload.tool_use_id);
   if (denied) waited.text = 'an ask after the auto-mode classifier denied a call - the denial is the user\'s to settle';
-  const answers = denied ? null : autoAnswers(input.questions, waited);
+  if (!denied && !autoAnswer) waited.text = 'you are at the terminal (a typed prompt under 10 minutes old)';
+  const answers = denied || !autoAnswer ? null : autoAnswers(input.questions, waited);
   if (answers) {
     const picked = Object.entries(answers).map(([q, a]) => `'${q}' -> '${a}'`).join('; ');
     // The flow stop-field check runs BEFORE this return (audit 2026-10-20 C04): a waived stop still prints its fields.
@@ -4610,7 +4627,7 @@ function flowLine(line: string, at: number, state: FlowFacts): void {
   const isUser = /"type"\s*:\s*"user"/.test(line);
   const isAssistant = !isUser && /"type"\s*:\s*"assistant"/.test(line);
   // The one flow-end rule (hook-prelude.mts flowEndStep), before this row can open a run: a prompt typed after the run's close
-  // ends it, so a later reply owes no solve-task fields (card item 7, 3d4c416d: four holds on answers to plain questions).
+  // ends it, so a later reply owes no solve-task fields (card item 7, a field session: four holds on answers to plain questions).
   if (isAssistant || (isUser && !line.includes('"tool_result"'))) {
     const row = lineRow(line);
     const step = row ? flowEndStep(state.endTrack, row) : '';

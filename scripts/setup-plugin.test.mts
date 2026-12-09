@@ -7,9 +7,10 @@ import path from 'node:path';
 import graph from '../meta/stack-graph.json' with { type: 'json' };
 import { MODE_KEYS, VARIABLE_KEYS } from '../stack/hooks/layout.mts';
 import { isolateHookSuite, legacyBlock } from './hook-test-env.mts';
+import { WARNING } from './install/node-path-constants.mts';
 import * as plugins from './install/plugins-command.mts';
 import * as lintSkills from './lint-skills.mts';
-import { seedRun } from './seed-sandbox.mts';
+import { POSIX_ONLY, seedRun } from './seed-sandbox.mts';
 import * as stackSelect from './stack-select-command.mts';
 import { invalidReason } from './variables-env.mts';
 
@@ -85,6 +86,11 @@ test('the mode commands: user-typed only, on|off (a level word for guard-level),
         assert.ok(body.includes(`/alfred-code:mode:${name} $ARGUMENTS`), `${name}: the body shows what was typed`);
         assert.doesNotMatch(body, /mode-(auto-run|output-scoring)\b/, `${name}: names no stack skill`);
     }
+});
+
+test('the auto-run command with no hook line takes a stop\'s Recommended option only while the user is away', () => {
+    const body = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'mode', 'auto-run.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.match(body, /each stop takes its `\(Recommended\)` option while they are away \(no typed prompt in the last 10 minutes\), listed in the close/);
 });
 
 // Task 18a, then 2026-10-17: init is ONE command with two phases - the install (the selection walk and the install,
@@ -2314,4 +2320,152 @@ test('the workspace greps carry the set-aside row, and the two workspace referen
         assert.match(text, /`set-aside: <rel>`[^.]*no child for the fit check, the carry ask or the cascade/, name);
         assert.ok(text.includes('`/alfred-code:update` in `<rel>` brings it up to date'), `${name}: the close line`);
     }
+});
+
+// Triage D 9b: a capped compare prints `changed-here: not counted`, so the close cannot tell whether skills or seats moved.
+// It names /capture-awareness for that line too, as the user's own next step.
+test('update-close names /capture-awareness for a `changed-here: not counted` line, and the workspace plan names a stale child policy', () => {
+    const close = flat(refBody('update-close'));
+    assert.match(close, /`not counted`[^.]*`\/capture-awareness`|`changed-here: not counted`[^.]*`\/capture-awareness`/, 'a not-counted line names the re-capture');
+    assert.doesNotMatch(close, /a `not counted` line\s+suggests nothing/, 'the old "suggests nothing" wording is gone');
+    const ws = flat(refBody('update-workspace'));
+    assert.ok(ws.includes('`policy-rev: stale installed=<hex> snapshot=<hex>`'), 'the plan row list names the stale-policy ask');
+    assert.match(ws, /`policy-rev: stale`[^.]*no answer through the answers file[^.]*`\/capture-awareness in <rel>`/, 'its Recommended-answer paragraph names the follow-up');
+    assert.doesNotMatch(ws, /capped compare/, 'no comparison with the root trigger');
+    assert.match(close, /child whose plan row carried `policy-rev: stale`[^.]*`\/capture-awareness in <rel>`/, 'the close names the re-capture for each child with a stale policy row');
+});
+
+// Triage D 13a: the installer logs the Node-pin warning with no `!!`, and the walk's one grep kept only `!!` lines.
+test('the update walk grep keeps the Node-pin warning line, and the close lists it as a follow-up', () => {
+    const grep = /grep -E '([^']*)' "\$TMP\/install\.log"/.exec(refBody('update-walk'));
+    assert.ok(grep, 'the post-install grep');
+    const line = `==>   ${WARNING('v1.0.0')}`;
+    assert.match(line, new RegExp(grep[1] ?? ''), 'the grep matches the warning line');
+    assert.match(flat(refBody('update-close')), /\*\*FOLLOW-UPS\*\*[^*]*`node comes from one nvm version folder`/, 'the FOLLOW-UPS list names the warning');
+});
+
+// Triage D 13c: every `claude plugin` call of the resolve step is bounded, and the bound's `!!` line shows past a call's own redirect.
+const protocolBash = () => [...refBody('source-protocol').matchAll(/```bash\n([\s\S]*?)```/g)][0]?.[1] ?? '';
+const protocolPs = () => [...refBody('source-protocol-powershell').matchAll(/```powershell\n([\s\S]*?)```/g)][0]?.[1] ?? '';
+const ROW = '[{"id":"alfred-code@envoydev","scope":"user","version":"1.0.0"}]';
+function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bound: number | string, noPerl = false, extra: Record<string, string> = {}): { ms: number; stderr: string; stdout: string; status: number | null }
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wd-'));
+    try
+    {
+        const entry = path.join(dir, 'plugins', 'cache', 'm', 'alfred-code', '1.0.0');
+        fs.mkdirSync(path.join(entry, 'stack', 'skills'), { recursive: true });
+        fs.mkdirSync(path.join(entry, 'stack', 'agents'), { recursive: true });
+        fs.mkdirSync(path.join(entry, 'setup-plugin', '.claude-plugin'), { recursive: true });
+        fs.writeFileSync(path.join(entry, 'setup-plugin', '.claude-plugin', 'plugin.json'), '{"version":"1.0.0"}');
+        const bin = path.join(dir, 'bin'); fs.mkdirSync(bin);
+        // `exec sleep`: one process, so the alarm that ends it also closes the pipe a `$(...)` reads.
+        const body = stub === 'stall' ? 'exec sleep 200'
+            : stub === 'row-fast' ? `case "$2" in list) echo '${ROW}';; esac; exit 0`
+                : `case "$2" in list) echo '${ROW}'; exit 0;; esac; exec sleep 200`;
+        fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+        const work = path.join(dir, 'work'); fs.mkdirSync(work);
+        const file = path.join(dir, shell === 'pwsh' ? 'step.ps1' : 'step.sh');
+        fs.writeFileSync(file, shell === 'pwsh' ? protocolPs() : protocolBash());
+        let rest = process.env['PATH'];
+        if (noPerl)
+        {
+            // Symlinks to the tools the block needs, perl left out: the only PATH the run sees besides the stub.
+            const tools = path.join(dir, 'tools'); fs.mkdirSync(tools);
+            for (const t of ['git', 'tr', 'cut', 'mktemp', 'node', 'sed', 'head', 'awk', 'sort', 'tail', 'basename', 'cp', 'rm', 'mkdir', 'cat', 'sh', 'bash', 'zsh'])
+            {
+                const found = spawnSync('sh', ['-c', `command -v ${t}`], { encoding: 'utf8' }).stdout.trim();
+                if (found) fs.symlinkSync(found, path.join(tools, t));
+            }
+            rest = tools;
+        }
+        const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}${path.delimiter}${rest}`, HOME: dir, CLAUDE_CONFIG_DIR: dir, TMPDIR: dir, CLAUDE_CODE_PLUGIN_CACHE_DIR: path.join(dir, 'plugins'), ALFRED_CODE_BOUND: String(bound), ...extra };
+        delete env['CLAUDE_CODE_SESSION_ID'];
+        const args = shell === 'pwsh' ? ['-NoProfile', '-File', file] : [file];
+        const t0 = Date.now();
+        const r = spawnSync(shell, args, { cwd: work, env, encoding: 'utf8', timeout: 90000 });
+        return { ms: Date.now() - t0, stderr: `${r.stderr}`, stdout: `${r.stdout}`, status: r.status };
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+const ROW_STALL_BOUND = 8;
+const PWSH_ROW_STALL_BOUND = 12;
+const haveShell = (name: string) => spawnSync('sh', ['-c', `command -v ${name}`]).status === 0;
+for (const shell of ['bash', 'zsh'])
+{
+    test(`13c: the resolve block under ${shell} ends at the bound on a stalled claude, with the !! line visible`, { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!haveShell(shell) && `no ${shell}`) }, () => {
+        const stalled = watchdogRun(shell, 'stall', 3);
+        assert.match(stalled.stderr, /!! claude plugin list --json did not answer in 3s/, stalled.stderr);
+        assert.match(stalled.stderr, /!! claude plugin marketplace update envoydev did not answer in 3s/, stalled.stderr);
+        assert.ok(stalled.ms < 3000 + 2 * 2000 + 4000, `two stalled calls took ${stalled.ms} ms`);
+        assert.match(stalled.stdout, /^RESOLVED /m, stalled.stdout);
+        // The `list` call answers at once and must still answer inside the bound, so a loaded machine's slow start of the stub
+        // cannot turn it into a stall: this run gets a wider bound than the all-stalled one (two stalls, so twice the bound).
+        const row = watchdogRun(shell, 'row-stall', ROW_STALL_BOUND);
+        assert.match(row.stderr, new RegExp(`!! claude plugin update alfred-code@envoydev --scope user -y did not answer in ${ROW_STALL_BOUND}s`), row.stderr);
+        assert.ok(row.ms < 2 * ROW_STALL_BOUND * 1000 + 5000, `the stalled update took ${row.ms} ms`);
+    });
+    test(`13c: the resolve block under ${shell} does not wait out the bound for a claude that answers at once`, { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!haveShell(shell) && `no ${shell}`) }, () => {
+        const fast = watchdogRun(shell, 'row-fast', 120);
+        // The bound is 120 s: a run that waited it out is far past this, and a machine under load is not.
+        assert.ok(fast.ms < 30000, `a fast claude took ${fast.ms} ms`);
+        assert.doesNotMatch(fast.stderr, /did not answer/);
+        assert.match(fast.stdout, /^RESOLVED .* running=1\.0\.0 key=envoydev/m, fast.stdout);
+    });
+}
+test('13c: the PowerShell resolve bounds each claude plugin call through a job', () => {
+    const ps = protocolPs();
+    const code = ps.split('\n').filter((l) => !/^\s*#/.test(l));
+    assert.deepStrictEqual(code.filter((l) => /(^|[\s{|;(])claude plugin\b/.test(l)), [], 'no plugin call outside the Bnd job');
+    assert.strictEqual(code.filter((l) => /\bBnd plugin\b/.test(l)).length, 3, 'the three plugin calls go through Bnd');
+    assert.match(ps, /\$B = 120; \$n = 0; if \("\$env:ALFRED_CODE_BOUND" -match '\^\[0-9\]\+\$' -and \[int\]::TryParse\(\$env:ALFRED_CODE_BOUND, \[ref\]\$n\) -and \$n -ge 1 -and \$n -le 3600\) \{ \$B = \$n \}/, 'a bound that is no ASCII number in range is ignored');
+    assert.match(ps, /Start-Job \{ param\(\$a\) & claude @a 2>\$null \} -ArgumentList \(,\$args\)/);
+    assert.match(ps, /Wait-Job \$j -Timeout \$B/);
+    assert.match(ps, /!! claude \$args did not answer in \$\{B\}s/);
+});
+const pwshHere = spawnSync('sh', ['-c', 'command -v pwsh']).status === 0;
+test('13c: the PowerShell resolve ends at the bound on a stalled claude and parses a fast one', { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!pwshHere && 'no pwsh on PATH') }, () => {
+    const stalled = watchdogRun('pwsh', 'stall', 3);
+    const seen = `${stalled.stdout}${stalled.stderr}`;
+    assert.match(seen, /!! claude plugin list --json did not answer in 3s/, seen);
+    assert.match(seen, /!! claude plugin marketplace update envoydev did not answer in 3s/, seen);
+    assert.ok(stalled.ms < 3000 * 2 + 2 * 2000 + 8000, `took ${stalled.ms} ms`);
+    // A job starts a new PowerShell, slow on a loaded machine: the answering `list` call gets the wider bound (see the bash runs above).
+    const stuck = watchdogRun('pwsh', 'row-stall', PWSH_ROW_STALL_BOUND);
+    assert.match(`${stuck.stdout}${stuck.stderr}`, new RegExp(`!! claude plugin update alfred-code@envoydev --scope user -y did not answer in ${PWSH_ROW_STALL_BOUND}s`));
+    assert.ok(stuck.ms < 2 * PWSH_ROW_STALL_BOUND * 1000 + 15000, `the stalled update took ${stuck.ms} ms`);
+    const fast = watchdogRun('pwsh', 'row-fast', 120);
+    assert.ok(fast.ms < 60000, `a fast claude took ${fast.ms} ms`);   // the bound is 120 s: a PowerShell start is slow on a loaded machine, a wait of the bound is not
+    assert.match(fast.stdout, /running=1\.0\.0 key=envoydev/, `the fast list reached ConvertFrom-Json: ${fast.stdout}${fast.stderr}`);
+});
+for (const shell of ['bash', 'zsh'])
+{
+    test(`13c: with no perl on PATH the resolve block under ${shell} still runs its plugin calls, unbounded`, { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!haveShell(shell) && `no ${shell}`) }, () => {
+        const run = watchdogRun(shell, 'row-fast', 120, true);
+        assert.match(run.stdout, /^RESOLVED .* running=1\.0\.0 key=envoydev/m, `${run.stdout}${run.stderr}`);
+        assert.doesNotMatch(run.stderr, /did not answer/);
+    });
+}
+// The bound is read from ALFRED_CODE_BOUND alone: a stray `B` in the environment (a loop counter, a size) must not shorten every bound.
+for (const shell of ['bash', 'zsh'])
+{
+    test(`13c: a stray B in the environment does not set the bound of the resolve block under ${shell}`, { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!haveShell(shell) && `no ${shell}`) }, () => {
+        const stalled = watchdogRun(shell, 'stall', 3, false, { B: '1' });
+        assert.match(stalled.stderr, /!! claude plugin list --json did not answer in 3s/, stalled.stderr);
+        assert.doesNotMatch(stalled.stderr, /did not answer in 1s/, stalled.stderr);
+    });
+}
+// .NET's `\d` takes every Unicode digit and an int cast throws past its range: only an ASCII whole number from 1 to 3600 is a bound.
+for (const [name, value] of [['no number', 'abc'], ['an Arabic-Indic digit', '\u0663'], ['past the int range', '99999999999'], ['zero', '0'], ['over the range', '3601'], ['a sign', '+5']] as const)
+{
+    test(`13c: a bound that is ${name} is ignored by the PowerShell resolve`, { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!pwshHere && 'no pwsh on PATH') }, () => {
+        const run = watchdogRun('pwsh', 'row-fast', value);
+        assert.match(run.stdout, /running=1\.0\.0 key=envoydev/, `${run.stdout}${run.stderr}`);
+        assert.doesNotMatch(`${run.stdout}${run.stderr}`, /Exception|Cannot convert|did not answer/, `${run.stdout}${run.stderr}`);
+    });
+}
+test('13c: a stray B in the environment does not set the bound of the PowerShell resolve', { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!pwshHere && 'no pwsh on PATH') }, () => {
+    const run = watchdogRun('pwsh', 'row-fast', 120, false, { B: '1' });
+    assert.match(run.stdout, /running=1\.0\.0 key=envoydev/, `${run.stdout}${run.stderr}`);
+    assert.doesNotMatch(run.stderr, /did not answer/);
 });

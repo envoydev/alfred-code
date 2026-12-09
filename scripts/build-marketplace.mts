@@ -153,10 +153,15 @@ export function coreEntry(options: BuildOptions = {}): CoreEntry
                 // walk step is a `node` call, so `if` keeps the spawn off every other shell command (code.claude.com/
                 // docs/en/hooks, 'if': each subcommand is checked); the hook leaves at once on a non-walk node call.
                 matcher: 'Bash',
-                hooks: [{ type: 'command', if: 'Bash(node *)', ...launch('setup-plugin/hooks/guard-layer-table.js'), timeout: 10 },
+                // 2026-12-09 (the user's pick): both Bash gates fail closed - a crashed or stalled hook blocks the call, as
+                // settings.mts BLOCK_ON_FAILURE says of the dispatchers. The AskUserQuestion rows keep the default: a slow
+                // hook there would stop the user's own answers. Their bound is the shell dispatcher's, which runs beside them on
+                // every Bash call: a 10 s row was measured cancelled at about 44 s on a cold Windows start, and with the block
+                // each cancel refused a call that the dispatcher's 100 s let through (final review, 2026-12-09).
+                hooks: [{ type: 'command', if: 'Bash(node *)', ...launch('setup-plugin/hooks/guard-layer-table.js'), timeout: timeoutFor('shell-guards.js', 'PreToolUse'), onFailure: 'block' },
                     // 2026-11-20: the run-dir gate approves the resolve block and the walk's run-dir forms, and denies another
                     // session's run dir on proof. No `if`: it judges every Bash call that names `alfred-code.`.
-                    { type: 'command', ...launch('setup-plugin/hooks/run-dir-gate.js'), timeout: 10 }],
+                    { type: 'command', ...launch('setup-plugin/hooks/run-dir-gate.js'), timeout: timeoutFor('shell-guards.js', 'PreToolUse'), onFailure: 'block' }],
             }],
             // F4 (2026-10-28): the ask's own message is on disk only once the PreToolUse hooks finish, so the paste and
             // banner checks run here and void an unpasted answer through updatedToolOutput.

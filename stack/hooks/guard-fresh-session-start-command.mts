@@ -859,7 +859,7 @@ function writeAutoStamp({ root, sid, skill: name, words, current }: { root: stri
 }
 // A mode command's `[mode]` line after its save to the mode file (mode commands v2, spec 3.3), which the command file
 // tells the model to say. A mode stays on for the checkout, new sessions included, until its off.
-const AUTO_ON = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option.'
+const AUTO_ON = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option while you are away (no typed prompt in the last 10 minutes).'
   + ' auto-compact is ON with it';
 // The one plain word typed after a mode command, as typed: 'om' in `auto-run om`, in the tagged form's args too. A line
 // with a second token, a digit or a flag after the command has none, and keeps the TYPE_ALONE line.
@@ -975,7 +975,7 @@ function modePrompt() {
       const rel = relToRoot(root, markerFile);
       ledgerRow({ mode: 'auto', kind: 'auto-input', reason: 'auto-run kept: a prompt typed mid-run is input to the run' });
       lines.push('auto-run stays ON: the user typed this message while the run goes on, so it is INPUT to the run - answer '
-        + 'or apply it, then carry on with the run\'s next step; each ask still takes its (Recommended) option. If this message '
+        + 'or apply it, then carry on with the run\'s next step; while the user is at the terminal (a typed prompt under 10 minutes old) an ask waits for them, and once they are away each ask takes its (Recommended) option. If this message '
         + `asks to stop or pause the run, print its close with its \`Done:\` and \`Left for you:\` lines - the Stop hook then removes ${rel}, which ends this run; never delete it yourself or ask the user to; auto-run stays on until /alfred-code:mode:auto-run off.`);
     }
   }
@@ -1201,7 +1201,7 @@ function activeFlow(): Flow | null {
     let chain: Flow[] = [];
     let skillCalls = 0;
     // The one flow-end rule (hook-prelude.mts flowEndStep): a run the user's later prompt closed is no open flow (card item 5,
-    // fecb88be: a validate run that closed hours before was named open). The newest assistant row is parsed only when a
+    // a field session: a validate run that closed hours before was named open). The newest assistant row is parsed only when a
     // typed row needs it, so the whole-transcript read stays cheap.
     const track: Parameters<Prelude['flowEndStep']>[0] = {};
     let lastAssistant: string | null = null;
@@ -1284,7 +1284,7 @@ function boundaryPreTokens() {
       if (!row.includes('"compact_boundary"')) continue;
       try {
         const o = JSON.parse(row);
-        if (o.subtype === 'compact_boundary') return o.compactMetadata || {};
+        if (o.subtype === 'compact_boundary') return { ...(o.compactMetadata || {}), timestamp: o.timestamp };
       } catch { /* a cut row */ }
     }
   } catch { /* unreadable */ }
@@ -1572,7 +1572,8 @@ function autoModeStart() {
 const auto = EVENT === 'UserPromptExpansion' ? autoModeStart() : null;
 // --- the MODE BANNER (the user's ruling, 2026-10-15) ---
 // A typed task, capture, loop, issue or mode command opens its first reply with two lines saying how this session
-// will behave during the run: whether auto-run is on (each ask answered with its Recommended option, or each one waiting
+// will behave during the run: whether auto-run is on (each ask answered with its Recommended option while the user is away - no
+// typed prompt in the last 10 minutes - and waiting for them otherwise, or each one waiting
 // for the user), and how it meets a full context - it compacts (hook-prelude.mts compactCause), or it offers
 // a fresh session at its trigger - with the numbers behind it, from the same engine every offer reads. Once per typed
 // command: the expansion fires once, and the lines say they are not repeated. Never on a phase's Skill call, a seat's or
@@ -1639,7 +1640,7 @@ function modeBanner(autoOn: boolean) {
       : `at Claude Code's own point in ${room}`;
   const name = `/${skill.replace(/^alfred-code:/, '')}`;
   const mode = autoOn
-    ? `**Auto-run: ON** for ${name} - every question takes its (Recommended) option without waiting for you; one with no `
+    ? `**Auto-run: ON** for ${name} - every question takes its (Recommended) option without waiting for you while you are away (no typed prompt in the last 10 minutes), and waits for you while you are here; one with no `
       + 'recommended option, or whose recommendation acts outward (push, merge, deploy, publish, a PR, a billed run), still waits. A message you type mid-run is input to the run; '
       + `${lasts()} you type \`/alfred-code:mode:auto-run off\`.`
     : `**Auto-run: OFF** for ${name} - each question waits for your answer.`
@@ -1717,11 +1718,11 @@ if (auto && !auto.marker && !auto.markerFailed) {
 }
 if (auto) {
   const m = auto.marker;
-  const contract = (auto.markerFailed ? '!! the run marker could not be written - each ask still takes its (Recommended) option, but no hook sends a turn back between steps; tell the user so in one line.\n' : '')
+  const contract = (auto.markerFailed ? '!! the run marker could not be written - each ask still takes its (Recommended) option while the user is away, but no hook sends a turn back between steps; tell the user so in one line.\n' : '')
     + `auto-run is ON for this /${auto.run} run: ${standingHere() ? `auto-run is on for this checkout, new sessions included (${standingFile()})`
       : `auto-run is on for this session (${auto.file} holds the user's words)`}${m ? `, and ${m} marks this run` : ''}. `
-    + 'Nobody answers until the run ends. '
-    + '(1) Every stop takes its (Recommended) option: an AskUserQuestion whose every question marks one is answered with it by the stop hook, '
+    + 'While the user is away (no typed prompt in the last 10 minutes) nobody answers until the run ends; while they are at the terminal an ask waits for them. '
+    + '(1) While the user is away every stop takes its (Recommended) option: an AskUserQuestion whose every question marks one is answered with it by the stop hook, '
     + 'and one carrying a question that marks none - or whose recommended option acts outward (push, merge, deploy, publish, open a PR, post, send, delete a remote, rotate a credential, reset, drop, spend on a billed run) - waits for the user, so put only those; a pick that holds such an act (\'Hold - push later\') is answered; '
     + "a guard's security ask (a credential shown, work discarded, a write outside the project, a protective guard switched off) is never auto-run's to allow: take its safe option and list the act for the user in the close; "
     + "the (Recommended) option is the user's own choice where they stated one in this session - your case against it goes in the question text and the close - and it carries the run on to its end: never one that holds, stops or leaves for later a step the run may still take itself, or hands it to the user. "
@@ -1762,7 +1763,8 @@ if (EVENT === 'SessionStart') {
   // no fresh session offered, when it is Claude Code's idle compaction, which no full context caused.
   const verdict = boundary && boundary.trigger === 'auto' ? idleVerdict({ atBoundary: true }) : { idle: false, held: false };
   const idle = verdict.idle;
-  if (boundary && boundary.trigger === 'auto' && boundary.preTokens) recordCompaction(boundary.preTokens, verdict.held);
+  // An earlier compaction's boundary (or one with no time) recorded its own point then: only this compaction's is recorded now (12c).
+  if (boundary && boundary.trigger === 'auto' && boundary.preTokens && typeof fresh.boundaryFresh === 'function' && fresh.boundaryFresh(boundary.timestamp)) recordCompaction(boundary.preTokens, verdict.held);
   // a configured window this compaction (or an earlier one) shows was not honoured is said here, once (C10)
   const acwNote = acwIgnoredNote();
   const withNote = (t: string) => (acwNote ? (t ? `${t} ${acwNote}` : acwNote) : t);

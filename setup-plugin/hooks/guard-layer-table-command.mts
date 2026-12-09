@@ -838,7 +838,7 @@ if (EVENT === 'PostToolUse') {
   try { voidAsk(); } catch { /* fail-open */ }
   process.exit(0);
 }
-// Card item 8 (2026-11-23): the PostToolUse void threw the user's answer away (fecb88be, twice). Measured on Claude Code
+// Card item 8 (2026-11-23): the PostToolUse void threw the user's answer away (a field session, twice). Measured on Claude Code
 // 2.1.330 - a PreToolUse probe in three headless runs - a call's own message is not on disk when its PreToolUse hook starts
 // but lands 444-539 ms into it, so F4's reading no longer holds: the paste check runs here first, after waiting for the
 // ask's own row, and holds an unpasted ask before the user sees it. A row that does not come in time leaves the ask to

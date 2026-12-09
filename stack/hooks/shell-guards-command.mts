@@ -66,7 +66,7 @@ type Prelude = typeof import('./hook-prelude.mts');
 const isPayload = (value: unknown): value is Payload => value !== null && typeof value === 'object' && !Array.isArray(value);
 
 // the process globals a guard's block leaves behind (hook-prelude.mts blockVerdict) and the dispatcher's own, typed as optional so each can be deleted
-const globals: { BLOCK_DETAIL?: unknown; BLOCK_VERDICT?: VerdictRecord | undefined; PARK_ONCE?: Set<string> } = global;
+const globals: { BLOCK_DETAIL?: unknown; BLOCK_VERDICT?: VerdictRecord | undefined; PARK_ONCE?: Set<string>; GUARD_START?: number } = global;
 
 // The guards a shell call runs, in the manifest's order. A guard joins when its verdict is a
 // function of the payload and the files it reads - true of all ten, docs-session's and
@@ -306,6 +306,9 @@ export async function runGuard(file: string, stdin: Buffer, { nested = false }: 
     // does here, and none survives it - a staged-scan detail used to ride the next guard's row.
     delete globals.BLOCK_DETAIL;
     delete globals.BLOCK_VERDICT;
+    // Where this guard's own run begins: the commit gate counts its git budget from here, not from the dispatcher's process start,
+    // which its boot and the guards ahead of it have already spent.
+    globals.GUARD_START = Date.now();
 
     const base = createRequire(file);
     const mod: { id: string; filename: string; path: string; exports: object; loaded: boolean; children: unknown[]; paths: string[]; require?: unknown } = { id: file, filename: file, path: path.dirname(file), exports: {}, loaded: false, children: [], paths: [] };
@@ -358,6 +361,7 @@ export async function runGuard(file: string, stdin: Buffer, { nested = false }: 
         result.verdict = verdictOf(globals.BLOCK_VERDICT);
         delete globals.BLOCK_DETAIL;
         delete globals.BLOCK_VERDICT;
+        delete globals.GUARD_START;
     }
     if (compiled) compiled.save();
     result.code = exited ?? 0;

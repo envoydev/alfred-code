@@ -1166,7 +1166,7 @@ const said = (stdout: string) => ({ stdout, stderr: '', interrupted: false, isIm
 const answer = (r: { out: string }) => JSON.parse(r.out).hookSpecificOutput;
 const preload = (name: string, body: string) => { const p = path.join(TMP, name); fs.writeFileSync(p, body); return p; };
 
-// Card item 4 (A4, fecb88be / eceba6a2): a 5-char and a 12-char value - neither a .secrets value - were masked INSIDE
+// Card item 4 (A4, a field session): a 5-char and a 12-char value - neither a .secrets value - were masked INSIDE
 // ordinary words (a transcript field name, an issueIdOrKey), and the letters around the mask gave the value away. A value is
 // masked only as a whole token, a value under 6 characters is not masked (the start line warns), and the companion key file
 // gives its credentials, never its slugs and org names.
@@ -2206,4 +2206,71 @@ test('guard prompt classes: a content Grep of a credential file denies with the 
       }
     }
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// A bare origin (scheme, host, an optional port) under a credential-named key is an address, not a secret: a content Grep and a
+// Read pass and the masker leaves the value whole. A URL with userinfo, a path, a query or a token is still a credential.
+const ORIGIN_DOC = (value: string) => JSON.stringify({ Endpoints: { Auth: value } });
+const ORIGIN_STILL_CAUGHT = ['https://u:Fake99pw@auth.example.com', 'https://hooks.example.com/services/T0/B0/xyzFAKEtoken123456', 'https://api.example.com/?token=abcdef1234567890'];
+test('guard-secret-value: a bare origin URL under a credential-named key is no secret on any route', () => {
+  const f = fixtures();
+  const call = (tool_name: string, tool_input: Payload) => run({ tool_name, tool_input, session_id: 'suite' }).status;
+  for (const origin of ['https://auth.example.com', 'http://localhost:5173', 'https://example.test/']) {
+    const file = path.join(f.dir, 'endpoints.json');
+    fs.writeFileSync(file, ORIGIN_DOC(origin));
+    assert.strictEqual(call('Grep', { pattern: 'Auth', path: file, output_mode: 'content' }), 0, `a content Grep passes: ${origin}`);
+    assert.strictEqual(call('Read', { file_path: file }), 0, `a Read passes: ${origin}`);
+    const r = masked('cat endpoints.json', { response: said(`${ORIGIN_DOC(origin)}\n`), cwd: f.dir, env: { CLAUDE_PROJECT_DIR: f.dir } });
+    assert.strictEqual(r.out, '', `the masker leaves the value whole: ${origin} ${r.out}`);
+  }
+});
+
+test('guard-secret-value: a URL with userinfo, a path, a query or a token under a credential-named key is still denied', () => {
+  const f = fixtures();
+  const call = (tool_name: string, tool_input: Payload) => run({ tool_name, tool_input, session_id: 'suite' }).status;
+  for (const value of ORIGIN_STILL_CAUGHT) {
+    const file = path.join(f.dir, 'endpoints-caught.json');
+    fs.writeFileSync(file, ORIGIN_DOC(value));
+    assert.strictEqual(call('Grep', { pattern: 'Auth', path: file, output_mode: 'content' }), 2, `a content Grep is denied: ${value}`);
+    assert.strictEqual(call('Read', { file_path: file }), 2, `a Read is denied: ${value}`);
+    const r = masked('cat endpoints-caught.json', { response: said(`${ORIGIN_DOC(value)}\n`), cwd: f.dir, env: { CLAUDE_PROJECT_DIR: f.dir } });
+    assert.notStrictEqual(r.out, '', `the masker still masks: ${value}`);
+  }
+});
+
+test('guard-secret-value: a background build naming a key file is denied with a route that names the foreground run', () => {
+  const pem = ['-----BEGIN PRIVATE', ' KEY-----'].join('') + '\nMIGTAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBHkwdwIBAQQg\n' + ['-----END PRIVATE', ' KEY-----'].join('') + '\n';
+  const fx = coreProject({ 'keys/AuthKey_TEST000001.p8': pem });
+  const r = pre('xcodebuild -exportArchive -authenticationKeyPath keys/AuthKey_TEST000001.p8', { fx, background: true });
+  assert.strictEqual(r.status, 2, r.stderr);
+  const lead = r.stderr.split('\n')[0] as string;
+  assert.match(lead, /run it in the foreground \(its output comes back masked\)/);
+  assert.ok(!/--redacted/.test(lead), `the route names no --redacted: ${lead}`);
+});
+
+test('guard-secret-value: a core deny that is no background run keeps the --redacted route and never names the foreground run', () => {
+  const pem = ['-----BEGIN PRIVATE', ' KEY-----'].join('') + '\nMIGTAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBHkwdwIBAQQg\n' + ['-----END PRIVATE', ' KEY-----'].join('') + '\n';
+  const fx = coreProject({ 'keys/AuthKey_TEST000001.p8': pem });
+  for (const [what, opts] of [['a client under the floor', { fx, version: '2.1.321' }], ['PowerShell', { fx, tool: 'PowerShell' }], ['Monitor', { fx, tool: 'Monitor' }]] as [string, PreOpts][]) {
+    const r = pre('xcodebuild -exportArchive -authenticationKeyPath keys/AuthKey_TEST000001.p8', opts);
+    assert.strictEqual(r.status, 2, `${what}: ${r.stderr}`);
+    const lead = r.stderr.split('\n')[0] as string;
+    assert.match(lead, /--redacted/, `${what}: ${lead}`);
+    assert.ok(!/foreground/.test(r.stderr), `${what}: no foreground advice where a foreground run is not masked: ${r.stderr}`);
+  }
+});
+
+// The store (`<data root>/.secrets`) judges a value by `storeValueMasked`: a bare origin under a credential-named key is an address and prints
+// whole, while a URL with userinfo under the same key is still masked.
+test('guard-secret-value: a store value that is a bare origin prints whole, and one with userinfo is still masked', () => {
+  const out = (text: string) => { const r = masked('node print-it.js', { response: said(text) }); return r.out ? answer(r).updatedToolOutput.stdout : text; };
+  withA3Store(() => {
+    for (const origin of ['https://auth.example.com', 'http://localhost:5173']) assert.strictEqual(out(`auth at ${origin} now\n`), `auth at ${origin} now\n`, `a bare origin is no secret: ${origin}`);
+  }, 'SERVICE_AUTH=https://auth.example.com\nLOGIN_TOKEN=http://localhost:5173\n');
+  withA3Store(() => {
+    const url = 'https://u:Fake99pw@host.example.com';
+    const got = out(`auth at ${url} now\n`);
+    assert.ok(!got.includes('Fake99pw'), `the userinfo URL is still masked: ${got}`);
+    assert.notStrictEqual(got, `auth at ${url} now\n`);
+  }, 'SERVICE_AUTH=https://u:Fake99pw@host.example.com\n');
 });
