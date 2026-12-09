@@ -17,7 +17,7 @@ import { USER_OFF_WINS } from './install/plugins-command.mts';
 import { planDoubt, readPlan } from './install/workspace.mts';
 import { probeTsServer } from './ts-server/effects.mts';
 import { IGNORED_IN_FLAG } from './redundant-ignored/constants.mts';
-import { applyConditions } from './recs-conditions/apply.mts';
+import { applyConditions, redundantLeftOut } from './recs-conditions/apply.mts';
 import { MANAGED_FILE_FLAG, PROJECT_FLAG, SESSION_ENV_PROJECT } from './recs-conditions/constants.mts';
 import { enabledKeysFor } from './recs-conditions/effects.mts';
 import type { LeftOut } from './recs-conditions/types.mts';
@@ -625,10 +625,8 @@ export function findStackRedundant(graph: Graph, recs: Recs | null | undefined, 
                 (owners[l][name] = owners[l][name] || new Set()).add(st);
     }
 
-    const out: { category: Category; name: string; ownedBy: string; why?: string }[] = [];
     // A plugin the data leaves out where another is enabled (recs-conditions) is no baseline there: installed, it is redundant.
-    for (const row of leftOut)
-        if (((installed && installed.plugins) || []).includes(row.name)) out.push({ category: 'plugin', name: row.name, ownedBy: row.by, why: row.why });
+    const out: { category: Category; name: string; ownedBy: string; why?: string }[] = redundantLeftOut(leftOut, installed?.plugins);
     for (const l of LAYERS)
     {
         const general = new Set(((recs && recs.general) || {})[l] || []);

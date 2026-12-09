@@ -37,3 +37,10 @@ export function applyConditions<Recs extends RecsWithConditions>(recs: Recs, ena
     const always = { ...recs.always, [CONDITION_LAYER]: (recs.always?.[CONDITION_LAYER] ?? []).filter((name) => !gone.has(name)) };
     return { recs: { ...recs, always }, leftOut };
 }
+
+// The left-out plugins this project has installed: each is redundant here, named with the plugin that replaces it and why.
+export function redundantLeftOut(leftOut: readonly LeftOut[], installedPlugins: readonly string[] | undefined): { category: 'plugin'; name: string; ownedBy: string; why: string }[]
+{
+    const installed = new Set(installedPlugins ?? []);
+    return leftOut.filter((row) => installed.has(row.name)).map((row) => ({ category: 'plugin', name: row.name, ownedBy: row.by, why: row.why }));
+}

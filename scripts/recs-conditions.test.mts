@@ -346,3 +346,13 @@ test('enabledPluginKeys: the server-managed cache counts while under 24 hours ol
     assert.deepStrictEqual(keysAt(now + 3600 * 1000), ['alfred-mods@m'], 'a fresh cache wins alone');
     assert.deepStrictEqual(keysAt(now + 25 * 3600 * 1000), ['x@m'], 'past 24 hours the file tier decides');
 });
+
+// review-h3 Minor 8: the left-out rows that are installed are redundant - a pure decision of recs-conditions.
+test('redundantLeftOut names each left-out plugin that is installed, with its reason', async () =>
+{
+    const { redundantLeftOut } = await import('./recs-conditions/apply.mts');
+    const rows = [{ name: 'claude-hud', by: 'alfred-mods', why: 'alfred-mods is enabled', cell: 'x', line: 'y' }];
+    assert.deepEqual(redundantLeftOut(rows, ['claude-hud', 'other']), [{ category: 'plugin', name: 'claude-hud', ownedBy: 'alfred-mods', why: 'alfred-mods is enabled' }]);
+    assert.deepEqual(redundantLeftOut(rows, ['other']), []);
+    assert.deepEqual(redundantLeftOut(rows, undefined), []);
+});
