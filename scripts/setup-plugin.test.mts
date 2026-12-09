@@ -2348,7 +2348,7 @@ test('the update walk grep keeps the Node-pin warning line, and the close lists 
 const protocolBash = () => [...refBody('source-protocol').matchAll(/```bash\n([\s\S]*?)```/g)][0]?.[1] ?? '';
 const protocolPs = () => [...refBody('source-protocol-powershell').matchAll(/```powershell\n([\s\S]*?)```/g)][0]?.[1] ?? '';
 const ROW = '[{"id":"alfred-code@envoydev","scope":"user","version":"1.0.0"}]';
-function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bound: number | string, noPerl = false): { ms: number; stderr: string; stdout: string; status: number | null }
+function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bound: number | string, noPerl = false, extra: Record<string, string> = {}): { ms: number; stderr: string; stdout: string; status: number | null }
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wd-'));
     try
@@ -2372,14 +2372,14 @@ function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bo
         {
             // Symlinks to the tools the block needs, perl left out: the only PATH the run sees besides the stub.
             const tools = path.join(dir, 'tools'); fs.mkdirSync(tools);
-            for (const t of ['git', 'tr', 'cut', 'mktemp', 'node', 'sed', 'head', 'awk', 'sort', 'tail', 'basename', 'cp', 'rm', 'mkdir', 'cat', 'sh', 'bash'])
+            for (const t of ['git', 'tr', 'cut', 'mktemp', 'node', 'sed', 'head', 'awk', 'sort', 'tail', 'basename', 'cp', 'rm', 'mkdir', 'cat', 'sh', 'bash', 'zsh'])
             {
                 const found = spawnSync('sh', ['-c', `command -v ${t}`], { encoding: 'utf8' }).stdout.trim();
                 if (found) fs.symlinkSync(found, path.join(tools, t));
             }
             rest = tools;
         }
-        const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}${path.delimiter}${rest}`, HOME: dir, CLAUDE_CONFIG_DIR: dir, TMPDIR: dir, CLAUDE_CODE_PLUGIN_CACHE_DIR: path.join(dir, 'plugins'), B: String(bound) };
+        const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}${path.delimiter}${rest}`, HOME: dir, CLAUDE_CONFIG_DIR: dir, TMPDIR: dir, CLAUDE_CODE_PLUGIN_CACHE_DIR: path.join(dir, 'plugins'), ALFRED_BOUND: String(bound), ...extra };
         delete env['CLAUDE_CODE_SESSION_ID'];
         const args = shell === 'pwsh' ? ['-NoProfile', '-File', file] : [file];
         const t0 = Date.now();
@@ -2418,7 +2418,7 @@ test('13c: the PowerShell resolve bounds each claude plugin call through a job',
     const code = ps.split('\n').filter((l) => !/^\s*#/.test(l));
     assert.deepStrictEqual(code.filter((l) => /(^|[\s{|;(])claude plugin\b/.test(l)), [], 'no plugin call outside the Bnd job');
     assert.strictEqual(code.filter((l) => /\bBnd plugin\b/.test(l)).length, 3, 'the three plugin calls go through Bnd');
-    assert.match(ps, /\$B = 120; if \("\$env:B" -match '\^\\d\+\$'\) \{ \$B = \[int\]\$env:B \}/, 'a stray B that is no number is ignored');
+    assert.match(ps, /\$B = 120; \$n = 0; if \("\$env:ALFRED_BOUND" -match '\^\[0-9\]\+\$' -and \[int\]::TryParse\(\$env:ALFRED_BOUND, \[ref\]\$n\) -and \$n -ge 1 -and \$n -le 3600\) \{ \$B = \$n \}/, 'a bound that is no ASCII number in range is ignored');
     assert.match(ps, /Start-Job \{ param\(\$a\) & claude @a 2>\$null \} -ArgumentList \(,\$args\)/);
     assert.match(ps, /Wait-Job \$j -Timeout \$B/);
     assert.match(ps, /!! claude \$args did not answer in \$\{B\}s/);
@@ -2438,12 +2438,34 @@ test('13c: the PowerShell resolve ends at the bound on a stalled claude and pars
     assert.ok(fast.ms < 60000, `a fast claude took ${fast.ms} ms`);   // the bound is 120 s: a PowerShell start is slow on a loaded machine, a wait of the bound is not
     assert.match(fast.stdout, /running=1\.0\.0 key=envoydev/, `the fast list reached ConvertFrom-Json: ${fast.stdout}${fast.stderr}`);
 });
-test('13c: with no perl on PATH the resolve block still runs its plugin calls, unbounded', POSIX_ONLY, () => {
-    const run = watchdogRun('bash', 'row-fast', 120, true);
-    assert.match(run.stdout, /^RESOLVED .* running=1\.0\.0 key=envoydev/m, `${run.stdout}${run.stderr}`);
-    assert.doesNotMatch(run.stderr, /did not answer/);
-});
-test('13c: a B that is no number is ignored by the PowerShell resolve', { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!pwshHere && 'no pwsh on PATH') }, () => {
-    const run = watchdogRun('pwsh', 'row-fast', 'abc');
+for (const shell of ['bash', 'zsh'])
+{
+    test(`13c: with no perl on PATH the resolve block under ${shell} still runs its plugin calls, unbounded`, { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!haveShell(shell) && `no ${shell}`) }, () => {
+        const run = watchdogRun(shell, 'row-fast', 120, true);
+        assert.match(run.stdout, /^RESOLVED .* running=1\.0\.0 key=envoydev/m, `${run.stdout}${run.stderr}`);
+        assert.doesNotMatch(run.stderr, /did not answer/);
+    });
+}
+// The bound is read from ALFRED_BOUND alone: a stray `B` in the environment (a loop counter, a size) must not shorten every bound.
+for (const shell of ['bash', 'zsh'])
+{
+    test(`13c: a stray B in the environment does not set the bound of the resolve block under ${shell}`, { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!haveShell(shell) && `no ${shell}`) }, () => {
+        const stalled = watchdogRun(shell, 'stall', 3, false, { B: '1' });
+        assert.match(stalled.stderr, /!! claude plugin list --json did not answer in 3s/, stalled.stderr);
+        assert.doesNotMatch(stalled.stderr, /did not answer in 1s/, stalled.stderr);
+    });
+}
+// .NET's `\d` takes every Unicode digit and an int cast throws past its range: only an ASCII whole number from 1 to 3600 is a bound.
+for (const [name, value] of [['no number', 'abc'], ['an Arabic-Indic digit', '\u0663'], ['past the int range', '99999999999'], ['zero', '0'], ['over the range', '3601'], ['a sign', '+5']] as const)
+{
+    test(`13c: a bound that is ${name} is ignored by the PowerShell resolve`, { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!pwshHere && 'no pwsh on PATH') }, () => {
+        const run = watchdogRun('pwsh', 'row-fast', value);
+        assert.match(run.stdout, /running=1\.0\.0 key=envoydev/, `${run.stdout}${run.stderr}`);
+        assert.doesNotMatch(`${run.stdout}${run.stderr}`, /Exception|Cannot convert|did not answer/, `${run.stdout}${run.stderr}`);
+    });
+}
+test('13c: a stray B in the environment does not set the bound of the PowerShell resolve', { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!pwshHere && 'no pwsh on PATH') }, () => {
+    const run = watchdogRun('pwsh', 'row-fast', 120, false, { B: '1' });
     assert.match(run.stdout, /running=1\.0\.0 key=envoydev/, `${run.stdout}${run.stderr}`);
+    assert.doesNotMatch(run.stderr, /did not answer/);
 });

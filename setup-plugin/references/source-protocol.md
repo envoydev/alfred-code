@@ -24,7 +24,7 @@ copy, never in the cache.
 It tests its own marker FILE, never `$TMP` (Windows pre-sets a `TMP` variable):
 
 ```bash
-B=${B:-120}; exec 3>&2
+B=${ALFRED_BOUND:-120}; exec 3>&2
 bnd() ( perl -e 'alarm shift; exec @ARGV or exit 127' "$B" "$@"; s=$?; [ $s -eq 142 ] && echo "!! $* did not answer in ${B}s" >&3; exit $s )
 command -v perl >/dev/null||bnd() ( "$@" )
 for T in git tr cut mktemp node; do if ! command -v "$T" >/dev/null 2>&1; then echo "MISSING $T on the Bash PATH - nothing resolved"; exit 1; fi; done
@@ -56,7 +56,7 @@ SRC=$(for d in "$PLUGINS"/cache/*/*/*; do   # one glob: zsh aborts on a named gl
   [ -d "$d/stack/skills" ] && [ -d "$d/stack/agents" ] && [ ! -e "$d/.orphaned_at" ] && printf '%s\t%s\n' "$(basename "$d")" "$d"
 done 2>/dev/null | sort -V | tail -1 | cut -f2)
 if [ -n "$SRC" ]; then
-  cp -R "$SRC" "$TMP/repo"; rm -rf "$TMP/repo/.git"     # already fetched: no download
+  cp -R "$SRC" "$TMP/repo"; rm -rf "$TMP/repo/.git"
 else
   curl -fsSL "$REPO_URL/releases/latest/download/alfred-code.tar.gz" -o "$TMP/alfred-code.tar.gz"
   mkdir -p "$TMP/repo" && tar -xzf "$TMP/alfred-code.tar.gz" -C "$TMP/repo"

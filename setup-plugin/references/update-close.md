@@ -152,10 +152,9 @@ The run rewrote `alfred-code.stamp` - the next update or configure diffs from he
 installed) as the USER's next step when step 2's `changed-here:` line shows `skills=` or `agents=` above 0 - gated on
 THAT number alone (the installer re-copies every file every run, so any other gate is always true; the generated
 inventory stamps each skill's first sentence, which drifts with content-only updates). A `changed-here: not counted`
-line (a capped compare, which cannot say what moved) also names `/capture-awareness`, since a renamed seat or skill may sit in the files it did not
-count. Never invoke it from this
-run - the line is the user's to run, and no guard stops a Skill call of it; the report line is the
-mechanism. Name `/capture-awareness project` as well when the log
+line (a capped compare, which cannot say what moved) also names `/capture-awareness`, since a renamed seat or skill may
+sit in the files it did not count. Never invoke it from this run - the line is the user's to run, and no guard stops a
+Skill call of it; the report line is the mechanism. Name `/capture-awareness project` as well when the log
 holds `the run book is RUN-AND-DEBUG-AWARENESS.md` - the project info and resources docs are new, and only that part
 writes them.
 
