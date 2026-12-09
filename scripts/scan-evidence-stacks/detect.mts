@@ -2,6 +2,7 @@ import {
     ANGULAR_JSON, CAPACITOR_CONFIG, CONFIG_FILE, DOCKERFILE, DOTNET_STACKS, EXECUTABLE_KINDS, EXTENSION_CONFIG, EXTENSION_MANIFEST,
     EXTENSION_PACKAGE, FRAMEWORK_STACKS, IONIC_CONFIG, JS_SOURCE, KIND, LIBRARY_KINDS, MANIFEST_VERSION, MODEL_SNAPSHOT, PACKAGE_JSON, ROOT_DIR,
     STACK, TS_CONFIGS, WORKFLOWS_PREFIX,
+    FOLDER_NEEDS_QUOTES, FOLDER_SEPARATOR,
 } from './constants.mts';
 import type { DotnetProject, StackFacts, StackReport } from './types.mts';
 
@@ -26,7 +27,8 @@ function dotnetStackOf(project: DotnetProject): string | null
 // The folders of the EF Core markers: a project that references it, or the project folder above a `Migrations/` model snapshot.
 function entityFrameworkDirs(facts: StackFacts): string[]
 {
-    const projects = facts.dotnet.filter((project) => project.efCore).map((project) => project.dir);
+    // a test project's reference (InMemory, SQLite for tests) is how it tests, not a data layer of the repo
+    const projects = facts.dotnet.filter((project) => project.efCore && project.kind !== KIND.test).map((project) => project.dir);
     if (facts.dotnet.length === 0) return projects;
     const snapshots = facts.files.filter((rel) => MODEL_SNAPSHOT.test(rel)).map((rel) => dirOf(dirOf(rel)));
     return unique([...projects, ...snapshots]);
@@ -73,8 +75,10 @@ export function detectStacks(facts: StackFacts): StackReport
     const dotnetLibrariesOnly = onlyLibraries(facts);
     add(STACK.data, entityFrameworkDirs(facts));
 
-    const ionicDirs = dirsOf((name) => name === IONIC_CONFIG || CAPACITOR_CONFIG.test(name));
     const angularDirs = dirsOf((name) => name === ANGULAR_JSON);
+    // An Ionic or Capacitor shell is ionic-angular only beside an Angular app at, above or below it: over React or Vue it is not.
+    const ionicDirs = dirsOf((name) => name === IONIC_CONFIG || CAPACITOR_CONFIG.test(name))
+        .filter((ionic) => angularDirs.some((dir) => isUnder(dir, ionic) || isUnder(ionic, dir)));
     add(STACK.ionic, ionicDirs);
     // An Ionic app matches `angular.json` too: an Angular app is its own only where no Ionic shell sits at, above or below its
     // folder - a shell below the one root `angular.json` is a project of that same workspace.
@@ -116,4 +120,10 @@ export function underFolder(report: StackReport, rel: string): StackReport
 {
     const folders = Object.fromEntries(Object.entries(report.folders).map(([stack, dirs]) => [stack, dirs.map((dir) => (dir === ROOT_DIR ? rel : `${rel}/${dir}`))]));
     return { ...report, folders };
+}
+
+// The folders of one `stack at:` line: each as it is, or as a JSON string where it holds the separator or a quote.
+export function folderList(folders: readonly string[]): string
+{
+    return folders.map((folder) => (FOLDER_NEEDS_QUOTES.test(folder) ? JSON.stringify(folder) : folder)).join(FOLDER_SEPARATOR);
 }

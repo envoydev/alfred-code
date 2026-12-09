@@ -4,7 +4,6 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { POSIX_ONLY } from './seed-sandbox.mts';
 import { TS_PROJECT, agentsOf, cleanup, expected, manifest, run, sandbox, skillsOf } from './default-selection-sandbox.mts';
 
 const WEB = '<Project Sdk="Microsoft.NET.Sdk.Web">\n<ItemGroup><PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="9.0.0" /></ItemGroup>\n</Project>\n';
@@ -18,7 +17,7 @@ const wipe = (repo: string): void =>
     fs.rmSync(path.join(repo, '.alfred'), { recursive: true, force: true });
 };
 
-test('an ASP.NET project with an xunit v3 Exe test project gets aspnet and data, never console', POSIX_ONLY, () =>
+test('an ASP.NET project with an xunit v3 Exe test project gets aspnet and data, never console', () =>
 {
     const box = sandbox({ 'src/Api/Api.csproj': WEB, 'tests/Api.Tests/Api.Tests.csproj': XUNIT_V3 });
     try
@@ -32,7 +31,7 @@ test('an ASP.NET project with an xunit v3 Exe test project gets aspnet and data,
     finally { cleanup(box); }
 });
 
-test('the evidence rows join the default: npm for a lockfile, sqlite for EF Core SQLite, postgres for a compose service', POSIX_ONLY, () =>
+test('the evidence rows join the default: npm for a lockfile, sqlite for EF Core SQLite, postgres for a compose service', () =>
 {
     const ts = sandbox({ ...TS_PROJECT, 'package-lock.json': '{}\n' });
     const compose = sandbox({ 'compose.yml': 'services:\n  db:\n    image: postgres:16\n' });
@@ -48,7 +47,7 @@ test('the evidence rows join the default: npm for a lockfile, sqlite for EF Core
     finally { cleanup(ts); cleanup(compose); }
 });
 
-test('a repo of .NET libraries only takes the baseline and says the surface is still to be asked', POSIX_ONLY, () =>
+test('a repo of .NET libraries only takes the baseline and says the surface is still to be asked', () =>
 {
     const box = sandbox({ 'src/Lib/Lib.csproj': LIBRARY, 'tests/Lib.Tests/Lib.Tests.csproj': XUNIT_V3 });
     try
@@ -61,7 +60,7 @@ test('a repo of .NET libraries only takes the baseline and says the surface is s
     finally { cleanup(box); }
 });
 
-test('a plain install over a stamp with nothing installed takes the default and says so, --all named', POSIX_ONLY, () =>
+test('a plain install over a stamp with nothing installed takes the default and says so, --all named', () =>
 {
     const box = sandbox(TS_PROJECT);
     try
@@ -78,7 +77,7 @@ test('a plain install over a stamp with nothing installed takes the default and 
     finally { cleanup(box); }
 });
 
-test('a bare update over a stamp with nothing installed takes the default too', POSIX_ONLY, () =>
+test('a bare update over a stamp with nothing installed takes the default too', () =>
 {
     const box = sandbox(TS_PROJECT);
     try
@@ -92,7 +91,7 @@ test('a bare update over a stamp with nothing installed takes the default too', 
     finally { cleanup(box); }
 });
 
-test('a bare update over a whole-library install keeps every skill', POSIX_ONLY, () =>
+test('a bare update over a whole-library install keeps every skill', () =>
 {
     const box = sandbox(TS_PROJECT);
     try
@@ -105,7 +104,7 @@ test('a bare update over a whole-library install keeps every skill', POSIX_ONLY,
     finally { cleanup(box); }
 });
 
-test('a legacy copy with no stamp is read back as it is, never narrowed', POSIX_ONLY, () =>
+test('a legacy copy with no stamp is read back as it is, never narrowed', () =>
 {
     // Two of the three signatures of a record-less copy-route install (`legacySignature`): a stack hook file and a stack env key.
     const box = sandbox({

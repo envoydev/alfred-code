@@ -4,6 +4,8 @@ import { detectedStacks, scan, walk } from '../scan-evidence-command.mts';
 import { computeClosure } from '../stack-select-command.mts';
 import type { Graph } from '../stack-select-command.mts';
 import { enabledKeysFor } from '../recs-conditions/effects.mts';
+import { stampedUnder } from '../install/workspace.mts';
+import { underAny } from '../scan-evidence-children/merge.mts';
 import { defaultPicks, selectionText } from './apply.mts';
 import { EVIDENCE_FILE, GRAPH_FILE, RECS_FILE } from './constants.mts';
 import type { DefaultSelection, EvidenceFound, Picks, Recs } from './types.mts';
@@ -34,11 +36,21 @@ function closedPicks(graph: Graph | null, picks: Picks): Picks
     return { ...picks, skills: closure.skills, agents: closure.agents, rules: closure.rules, plugins: closure.plugins, mcps: closure.mcps, hooks: closure.hooks };
 }
 
+const relPosix = (root: string, file: string): string => path.relative(root, file).split(path.sep).join('/');
+
+// The projects installed below the root: each is its own project, so its files are no evidence for the root (review-h4 M5).
+function installedBelow(projectRoot: string): string[]
+{
+    try { return stampedUnder(projectRoot, projectRoot).filter((rel) => rel !== '.'); }
+    catch { return []; }
+}
+
 // The scan's own reading of a project, one walk for both: the stacks its files show and the evidence rows. Nothing readable, nothing found.
 function readScan(sourceDir: string, projectRoot: string): { stacks: string[]; libraries: boolean; found: EvidenceFound | null }
 {
+    const exclude = installedBelow(projectRoot);
     let files: string[] = [];
-    try { files = walk(projectRoot); }
+    try { files = walk(projectRoot, null, { exclude }).filter((file) => !underAny(relPosix(projectRoot, file), exclude)); }
     catch { files = []; }
     const report = detectedStacks(projectRoot, { files });
     const catalog = readMeta(sourceDir, EVIDENCE_FILE);

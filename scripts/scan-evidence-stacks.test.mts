@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { detectStacks, mergeReports, underFolder } from './scan-evidence-stacks/detect.mts';
+import { detectStacks, folderList, mergeReports, underFolder } from './scan-evidence-stacks/detect.mts';
 import { readStackFacts } from './scan-evidence-stacks/effects.mts';
 import type { DotnetProject, StackFacts } from './scan-evidence-stacks/types.mts';
 
@@ -210,4 +210,30 @@ test('H2: readStackFacts keeps a nested project service out of its parent projec
         assert.deepEqual(readStackFacts(root, files, rows).dotnet.map((p) => [p.rel, p.windowsService]), [['A/A.csproj', false], ['A/B/B.csproj', true]]);
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// N2 (review-h4-r2): the folders were joined with ',' as they are, so a folder named 'a,b' read as two.
+test('a stack at folder holding a comma or a quote is written as a JSON string, every other one as it is', () =>
+{
+    assert.equal(folderList(['.', 'pkg/a']), '.,pkg/a');
+    assert.equal(folderList(['apps/a,b', 'x']), '"apps/a,b",x');
+    assert.equal(folderList(['say "hi"']), '"say \\"hi\\""');
+    assert.equal(folderList([]), '');
+});
+
+// Deferred from the H4 review: a Capacitor or Ionic shell over React or Vue read as ionic-angular, and a test project's
+// EF Core reference (InMemory, SQLite for tests) read as a data stack.
+test('an Ionic or Capacitor shell with no angular.json at, above or below it is no ionic-angular', () =>
+{
+    assert.deepEqual(stacksOf({ files: ['capacitor.config.ts', 'tsconfig.json', 'package.json'] }), ['typescript'], 'a React or Vue Capacitor app');
+    assert.deepEqual(stacksOf({ files: ['ionic.config.json', 'package.json', 'src/main.js'] }), ['javascript'], 'an Ionic Vue app in JavaScript');
+    assert.deepEqual(stacksOf({ files: ['apps/web/capacitor.config.ts', 'apps/admin/angular.json'] }), ['web-angular'], 'an Angular app beside it stays its own');
+    assert.deepEqual(stacksOf({ files: ['angular.json', 'capacitor.config.ts'] }), ['ionic-angular'], 'with Angular it is still ionic-angular');
+});
+
+test('an EF Core reference in a test project alone is no data stack', () =>
+{
+    const test = project('test', { rel: 'tests/App.Tests/App.Tests.csproj', dir: 'tests/App.Tests', efCore: true });
+    assert.deepEqual(stacksOf({ dotnet: [project('web'), test] }), ['aspnet'], 'EF InMemory in the tests');
+    assert.deepEqual(stacksOf({ dotnet: [project('web', { efCore: true }), test] }), ['aspnet', 'data'], 'the app itself still is');
 });

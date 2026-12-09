@@ -134,6 +134,20 @@ const STATUS_FOLDER_PARTS = Object.freeze(['state', 'sessions', 'status']);
 const READER_PLUGIN_RE = /^(alfred-mods|session-inspector)@/;
 const SETTINGS_FILE = 'settings.json';
 const MANAGED_DROPIN_DIR = 'managed-settings.d';
+// The managed sources besides the file tier (code.claude.com/docs/en/managed-settings, 'How Claude Code combines managed
+// sources', read 2026-12-09): the server-managed cache in the account folder, kept for 24 hours after its fetch
+// (server-managed-settings, 'Fetch and caching behavior'); the macOS MDM domain; the Windows registry's `Settings` value.
+const REMOTE_SETTINGS_FILE = 'remote-settings.json';
+const REMOTE_CACHE_MAX_MS = 24 * 3600 * 1000;
+const MDM_DOMAIN = 'com.anthropic.claudecode';
+const MDM_DIR = '/Library/Managed Preferences';
+const POLICY_KEYS = { machine: 'HKLM\\SOFTWARE\\Policies\\ClaudeCode', user: 'HKCU\\SOFTWARE\\Policies\\ClaudeCode' } as const;
+const POLICY_VALUE = 'Settings';
+const REG_VALUE_RE = /^\s*Settings\s+REG_(?:EXPAND_)?SZ\s+(.*?)\s*$/mi;
+const MANAGED_MERGE = 'merge';
+// The control keys: they say how the sources combine, and a source holding only these is no policy source.
+const MANAGED_CONTROL_KEYS: ReadonlySet<string> = new Set(['managedSourcesBehavior', 'wslInheritsWindowsSettings']);
+const POLICY_TIMEOUT_MS = 5000;
 // The sweep (Part 3): a status file at the root younger than this may belong to a live session - the first age no
 // session leaves one (an unchanged file only has its time moved once past 24 hours) - and the root's exclude line.
 export const SWEEP_ROOT_MIN_AGE_MS = 25 * 3600 * 1000;
@@ -247,35 +261,109 @@ export function linkedState(root: string, deps?: DepsInput | null): boolean {
   } catch { return true; }
 }
 
-// The `enabledPlugins` object of one settings file, or null: a file that is missing, unreadable, not JSON or holding no
-// plain object there adds nothing.
-function enabledPluginsOf(file: string): Record<string, unknown> | null {
-  try {
-    const data = JSON.parse(fs.readFileSync(file, 'utf8')) as { enabledPlugins?: unknown } | null;
-    const plugins = data && typeof data === 'object' ? data.enabledPlugins : null;
-    return plugins && typeof plugins === 'object' && !Array.isArray(plugins) ? plugins as Record<string, unknown> : null;
-  } catch { return null; }
+const plainObject = (value: unknown): Record<string, unknown> | null => (value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null);
+// One settings file as an object, or null: a file that is missing, unreadable, not JSON or no plain object adds nothing.
+function settingsOf(file: string): Record<string, unknown> | null {
+  try { return plainObject(JSON.parse(fs.readFileSync(file, 'utf8'))); } catch { return null; }
 }
-// The settings files that can enable a plugin, lowest layer first: the user's, the project's, the local file Claude Code
-// reads for the root, the managed file and its drop-ins in name order.
+const enabledPluginsIn = (settings: Record<string, unknown> | null): Record<string, unknown> | null => plainObject(settings && settings.enabledPlugins);
+// The settings files below the managed tier, lowest first: the user's, the project's and the local file Claude Code reads
+// for the root.
 function settingsLayers(root: string, env: Env, d: Deps): string[] {
   const account = env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude');
-  const managed = layoutOf(d).managedSettingsFile();
+  return [path.join(account, SETTINGS_FILE), path.join(root, '.claude', SETTINGS_FILE), layoutOf(d).modeFile(root)];
+}
+// The file tier: the managed file, then its drop-ins in name order, merged - a later file's `enabledPlugins` keys win.
+// Null when no file holds a key.
+function managedFileTier(managed: string): Record<string, unknown> | null {
   const dropDir = path.join(path.dirname(managed), MANAGED_DROPIN_DIR);
   let drops: string[] = [];
   try { drops = fs.readdirSync(dropDir).filter((n) => n.endsWith('.json') && !n.startsWith('.')).sort().map((n) => path.join(dropDir, n)); } catch { /* none */ }
-  return [path.join(account, SETTINGS_FILE), path.join(root, '.claude', SETTINGS_FILE), layoutOf(d).modeFile(root), managed, ...drops];
+  const merged: Record<string, unknown> = {};
+  const plugins: Record<string, unknown> = {};
+  for (const file of [managed, ...drops]) {
+    const one = settingsOf(file);
+    if (!one) continue;
+    Object.assign(merged, one);
+    Object.assign(plugins, enabledPluginsIn(one));
+  }
+  if (!Object.keys(merged).length) return null;
+  return { ...merged, enabledPlugins: plugins };
 }
-// The `enabledPlugins` keys set to true in the merged layers (settingsLayers order, a later layer wins per key), the one
-// reader of the plugins a session loads: the status-file gate below and the installer's recommendations read it. Any
-// failure reads as none.
-export function enabledPluginKeys(root: string | null, env: Env | null | undefined, deps?: DepsInput | null): string[] {
+// The server-managed cache, while it is under 24 hours old; null otherwise.
+function remoteTier(env: Env, d: Deps): Record<string, unknown> | null {
+  const file = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), REMOTE_SETTINGS_FILE);
+  let mtimeMs: number;
+  try { mtimeMs = fs.statSync(file).mtimeMs; } catch { return null; }   // the clock is read only for a cache on disk
+  if (d.clock() - mtimeMs > REMOTE_CACHE_MAX_MS) return null;
+  return settingsOf(file);
+}
+const run = (d: Deps, cmd: string, argv: string[]): string => String((d.exec || execFileSync)(cmd, argv, { encoding: 'utf8', timeout: POLICY_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }));
+// A `reg query <key> /v Settings` listing's JSON, or null.
+export function registrySettings(listing: string): Record<string, unknown> | null {
+  const m = REG_VALUE_RE.exec(listing);
+  if (!m) return null;
+  try { return plainObject(JSON.parse(m[1] as string)); } catch { return null; }
+}
+function registryTier(d: Deps, key: string): Record<string, unknown> | null {
+  try { return registrySettings(run(d, 'reg', ['query', key, '/v', POLICY_VALUE])); } catch { return null; }
+}
+// The macOS MDM domain: the machine's profile, then the user's, read through plutil.
+function mdmTier(d: Deps): Record<string, unknown> | null {
+  let user = '';
+  try { user = os.userInfo().username; } catch { /* a uid with no passwd entry: the machine profile alone */ }
+  const files = [path.join(MDM_DIR, `${MDM_DOMAIN}.plist`), ...(user ? [path.join(MDM_DIR, user, `${MDM_DOMAIN}.plist`)] : [])];
+  for (const file of files) {
+    if (!fs.existsSync(file)) continue;
+    try { const read = plainObject(JSON.parse(run(d, 'plutil', ['-convert', 'json', '-o', '-', file]))); if (read) return read; } catch { /* the next one */ }
+  }
+  return null;
+}
+// What the managed tier sets in `enabledPlugins` (code.claude.com/docs/en/managed-settings, 'How Claude Code combines
+// managed sources'), from its sources highest first and the user-writable HKCU source apart. The merge key is read from
+// the highest source that holds it or a policy key; first-wins takes the highest source holding a policy key (a key
+// other than the control keys), HKCU last; merge applies every policy source, a higher one winning per key, and never
+// HKCU.
+export function managedPlugins(sources: ReadonlyArray<Record<string, unknown> | null>, user: Record<string, unknown> | null = null): Record<string, unknown> {
+  const policyIn = (one: Record<string, unknown> | null): one is Record<string, unknown> => !!one && Object.keys(one).some((key) => !MANAGED_CONTROL_KEYS.has(key));
+  const deciding = sources.find((one) => !!one && ('managedSourcesBehavior' in one || policyIn(one)));
+  const policy = sources.filter(policyIn);
+  if (deciding?.managedSourcesBehavior !== MANAGED_MERGE) {
+    const first = policy[0] ?? (policyIn(user) ? user : null);
+    return first ? { ...enabledPluginsIn(first) } : {};
+  }
+  const merged: Record<string, unknown> = {};
+  for (const one of [...policy].reverse()) Object.assign(merged, enabledPluginsIn(one));
+  return merged;
+}
+// `managedFile` replaces the whole managed tier with that file and its drop-ins (a test's seam). `policy` also reads the
+// MDM domain and the registry, which start a process: the installer asks for it, while a hook's gate keeps to files.
+export type ManagedOptions = { managedFile?: string | undefined; policy?: boolean | undefined };
+function managedSources(env: Env, d: Deps, opts: ManagedOptions): { sources: Array<Record<string, unknown> | null>; user: Record<string, unknown> | null } {
+  if (opts.managedFile) return { sources: [managedFileTier(opts.managedFile)], user: null };
+  const policy = opts.policy === true;
+  return {
+    sources: [
+      remoteTier(env, d),
+      policy && process.platform === 'darwin' ? mdmTier(d) : null,
+      policy && process.platform === 'win32' ? registryTier(d, POLICY_KEYS.machine) : null,
+      managedFileTier(layoutOf(d).managedSettingsFile()),
+    ],
+    user: policy && process.platform === 'win32' ? registryTier(d, POLICY_KEYS.user) : null,
+  };
+}
+// The `enabledPlugins` keys set to true: the user's, project and local files merged (a later one wins per key), then the
+// managed tier on top - the one reader of the plugins a session loads: the status-file gate below and the installer's
+// recommendations read it. Any failure reads as none.
+export function enabledPluginKeys(root: string | null, env: Env | null | undefined, deps?: DepsInput | null, opts: ManagedOptions = {}): string[] {
   try {
     const d = depsOf(deps);
     const source = env && typeof env === 'object' ? env : d.env;
     if (!root || !d.layout) return [];
     const merged: Record<string, unknown> = {};
-    for (const file of settingsLayers(root, source, d)) Object.assign(merged, enabledPluginsOf(file));
+    for (const file of settingsLayers(root, source, d)) Object.assign(merged, enabledPluginsIn(settingsOf(file)));
+    const tier = managedSources(source, d, opts);
+    Object.assign(merged, managedPlugins(tier.sources, tier.user));
     return Object.keys(merged).filter((key) => merged[key] === true);
   } catch { return []; }
 }

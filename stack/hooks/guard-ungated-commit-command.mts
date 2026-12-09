@@ -33,7 +33,8 @@ const require = createRequire(import.meta.url);
 const GIT_TIMEOUT_MS = 15000;
 // A git call its timeout cut off: Node's ETIMEDOUT, or a kill signal with no exit status. Such a commit is refused with a
 // retry, never let through: a busy machine is no reason to skip the receipt.
-export const gitTimedOut = (e: unknown): boolean => e instanceof Error
+// An output past the buffer (ENOBUFS) is killed with a signal too: no timeout, since a retry overflows again.
+export const gitTimedOut = (e: unknown): boolean => e instanceof Error && !('code' in e && e.code === 'ENOBUFS')
   && (('code' in e && e.code === 'ETIMEDOUT') || ('signal' in e && Boolean(e.signal) && 'status' in e && e.status === null));
 const GIT_TIMEOUT_BLOCK = `Blocked: git commit - git did not answer within ${GIT_TIMEOUT_MS / 1000}s, so the guard could not read what this commit takes in. A busy machine does this; nothing is wrong with the commit itself. Run the same commit again.`;
 const GIT_TIMEOUT_ROUTE = 'run the same commit again';

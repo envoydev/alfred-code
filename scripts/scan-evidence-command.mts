@@ -10,7 +10,7 @@ import * as rt from './install/runtime.mts';  // R105: every external command th
 import { readWorkspace, subtree } from './install/workspace.mts';
 import * as children from './scan-evidence-children/merge.mts';
 import * as childValues from './scan-evidence-children/constants.mts';
-import { detectStacks, mergeReports, underFolder } from './scan-evidence-stacks/detect.mts';
+import { detectStacks, folderList, mergeReports, underFolder } from './scan-evidence-stacks/detect.mts';
 import { readStackFacts } from './scan-evidence-stacks/effects.mts';
 import { LIBRARIES_ONLY_LINE, NONE_WORD, STACKS_LINE, STACK_AT_LINE } from './scan-evidence-stacks/constants.mts';
 import type { StackReport } from './scan-evidence-stacks/types.mts';
@@ -573,17 +573,22 @@ function main(argv: string[]): void
         if (!value) { console.error(`usage: scan-evidence.js ${childValues.FLAG_CHILDREN} <csv|${childValues.NONE}> --root <project> --catalog <evidence.json>`); process.exit(2); }
         plan = children.planChildren(value, subtree(root, { log: (line) => console.error(line) }));
     }
-    const own = scan(root, catalog, nested, { exclude: plan ? plan.rootExclude : [] });
-    const stacks = mergeReports([detectedStacks(root, { exclude: plan ? plan.rootExclude : [] }), ...(plan ? plan.reads.flatMap(({ rel, root: childRoot, exclude }) => (childRoot === undefined ? [] : [underFolder(detectedStacks(childRoot, { exclude }), rel)])) : [])]);
+    // One walk per root, read by both the evidence scan and the stack detection (it walked each twice before).
+    const walked = (at: string, exclude: string[], into: string[] | null): string[] => walk(at, into, { exclude }).filter(f => !children.underAny(relPosix(at, f), exclude));
+    const rootExclude = plan ? plan.rootExclude : [];
+    const rootFiles = walked(root, rootExclude, nested);
+    const childFiles = new Map((plan ? plan.reads : []).flatMap(({ rel, root: childRoot, exclude }) => (childRoot === undefined ? [] : [[rel, walked(childRoot, exclude, null)] as const])));
+    const own = scan(root, catalog, nested, { exclude: rootExclude, files: rootFiles });
+    const stacks = mergeReports([detectedStacks(root, { exclude: rootExclude, files: rootFiles }), ...(plan ? plan.reads.flatMap(({ rel, root: childRoot, exclude }) => (childRoot === undefined ? [] : [underFolder(detectedStacks(childRoot, { exclude, files: childFiles.get(rel) ?? null }), rel)])) : [])]);
     const payload: { found: unknown, stacks: string[], stackFolders: Record<string, string[]>, dotnetLibrariesOnly?: true, judgment?: unknown } = { stacks: stacks.stacks, stackFolders: stacks.folders, found: plan ? children.mergeFound(own, plan.reads.map(({ rel, root: childRoot, exclude }) =>
     {
         if (childRoot === undefined) throw new Error(`scan-evidence: planChildren gave the read ${rel} no root`);
-        return { rel, found: scan(childRoot, catalog, null, { exclude }) };
+        return { rel, found: scan(childRoot, catalog, null, { exclude, files: childFiles.get(rel) ?? null }) };
     })) : own };
     if (stacks.dotnetLibrariesOnly) payload.dotnetLibrariesOnly = true;
     const said = rootLines(root, nested, arg('--role') || '');
     said.push(`${STACKS_LINE}${stacks.stacks.join(', ') || NONE_WORD}`);
-    said.push(...stacks.stacks.map((stack) => `${STACK_AT_LINE}${stack}=${(stacks.folders[stack] ?? []).join(',')}`));
+    said.push(...stacks.stacks.map((stack) => `${STACK_AT_LINE}${stack}=${folderList(stacks.folders[stack] ?? [])}`));
     if (stacks.dotnetLibrariesOnly) said.push(LIBRARIES_ONLY_LINE);
     if (plan)
     {

@@ -928,7 +928,7 @@ test('claude-hud is a recommended pick, no plugin is a dependency row, and the L
     fs.writeFileSync(sel, JSON.stringify({ skills: [], rules: [], agents: [], mcps: [], plugins: [], hooks: [] }));
     const recsPath = path.join(import.meta.dirname, '..', 'meta', 'recommendations.json');
     const out = execFileSync(process.execPath, [path.join(import.meta.dirname, 'stack-select.js'), '--selection', sel, '--table', 'plugins', '--recs', recsPath,
-        '--graph', path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json')], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: dir, CLAUDE_PROJECT_DIR: dir } });   // no alfred-mods in a settings file of this machine
+        '--graph', path.join(import.meta.dirname, '..', 'meta', 'stack-graph.json'), '--managed-file', path.join(dir, 'no-managed.json')], { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: dir, CLAUDE_PROJECT_DIR: dir } });   // no alfred-mods in any settings source: the managed tier is a missing file
     const rowOf = (name: string) => out.split('\n').find((l) => l.split('|')[1] && (l.split('|')[1] as string).trim() === name) || '';
     assert.match(rowOf('claude-hud'), /\|\s*recommended\s*\|/, `claude-hud row: ${rowOf('claude-hud')}`);
     assert.doesNotMatch(out, /\|\s*dependency\s*\|/, 'no plugin is a dependency row');
