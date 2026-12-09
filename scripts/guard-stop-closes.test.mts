@@ -1220,15 +1220,15 @@ test('fn-8: gh repo view and gh api user are remote reads', () => {
 // T1 triage 6a: a typed question with no ask open is answered read-only, and a close ending on a question is a clarifying one.
 // An offer to run something still holds, as it does at an open ask.
 test('typed question, read-only answer: a clarifying close ending on a question passes; an offer is still held (6a)', () => {
-  const rows = [typed('Why does the login fail?'), ...work(4)];
-  const answer = 'The login fails because the store account is missing from the config.';
-  assert.strictEqual(over(rows, `${answer}\n\nWhich store account will you test it with?`).status, 0, 'a clarifying question back');
-  const offer = over(rows, `${answer}\n\nWant me to run the check?`);
+  const rows = [typed('Why does the cache miss?'), ...work(4)];
+  const answer = 'The cache misses because the key omits the locale.';
+  assert.strictEqual(over(rows, `${answer}\n\nWhich locale do you mean?`).status, 0, 'a clarifying question back');
+  const offer = over(rows, `${answer}\n\nShall I run the suite?`);
   assert.strictEqual(offer.status, 2, 'an offer is held');
   assert.match(offer.stderr, /you answered a question/);
   assert.doesNotMatch(offer.stderr, /decision-shaped/);
-  const wrote = [typed('Why does the login fail?'), call('e6a', 'Edit', { file_path: 'a.js', old_string: 'a', new_string: 'b' }), result('e6a', 'ok'), ...work(4)];
-  assert.strictEqual(over(wrote, `${answer}\n\nWhich store account will you test it with?`).status, 2, 'a turn that edited keeps the hold');
+  const wrote = [typed('Why does the cache miss?'), call('e6a', 'Edit', { file_path: 'a.js', old_string: 'a', new_string: 'b' }), result('e6a', 'ok'), ...work(4)];
+  assert.strictEqual(over(wrote, `${answer}\n\nWhich locale do you mean?`).status, 2, 'a turn that edited keeps the hold');
 });
 
 // Session audit 2026-11-27 B12 (S04): a done reply to a TYPED QUESTION was held as a done close with a pending step, and the

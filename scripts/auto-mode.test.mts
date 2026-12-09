@@ -1661,8 +1661,8 @@ test('scoring asks: a designer-plan graded under its level waits, one at the lev
 {
     const p = project();
     autoStamp(p, 'd1');
-    const under = 'The designer-plan scored 65/100 (level 90); the next revision can reach at most 78. How should it go on?';
-    const r = ask(p, 'd1', [q(under, ['Accept it at 65 (Recommended)', 'Revise once more'])]);
+    const under = 'The designer-plan scored 62/100 (level 90); the next revision can reach at most 78. How should it go on?';
+    const r = ask(p, 'd1', [q(under, ['Keep it at 62 (Recommended)', 'Revise once more'])]);
     assert.strictEqual(answered(r), null);
     assert.ok(rows(p, 'd1').some((x) => x.kind === 'auto-ask-waits' && /a grade under its pass level/.test(String(x.reason))), 'the wait names why');
     const over = 'The designer-plan scored 95/100 (level 90). How should it go on?';
@@ -1674,7 +1674,7 @@ test('auto-mode asks: a multi-select question with a Recommended option waits fo
 {
     const p = project();
     autoStamp(p, 'm1');
-    const question = 'Which items should the log cover?';
+    const question = 'Which sections?';
     assert.strictEqual(answered(ask(p, 'm1', [q(question, ['A (Recommended)', 'B', 'C', 'D'], true)])), null);
     assert.ok(rows(p, 'm1').some((x) => x.kind === 'auto-ask-waits' && /a multi-select question/.test(String(x.reason))), 'the wait names why');
     assert.deepStrictEqual(answered(ask(p, 'm1', [q(question, ['A (Recommended)', 'B', 'C', 'D'])])), { [question]: 'A (Recommended)' }, 'control: single-select');
@@ -1685,12 +1685,21 @@ test('auto-mode Stop: a typed question after /task-solve owes no AUTO fields on 
 {
     const p = project();
     const typed = (c: unknown) => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: c } });
-    const t = transcript([typed('<command-name>/task-solve</command-name>'), typed('Why do you not commit?')]);
+    const t = transcript([typed('<command-name>/task-solve</command-name>'), typed('How was this checked?')]);
     autoStamp(p, 'q6b');
     const r = run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'q6b', cwd: p.root, transcript_path: t,
-        last_assistant_message: 'The change is verified and I did not commit it, since no commit was asked for.', background_tasks: [] }, { CLAUDE_PROJECT_DIR: p.root });
+        last_assistant_message: 'The edit is verified against the tests.', background_tasks: [] }, { CLAUDE_PROJECT_DIR: p.root });
     assert.strictEqual(r.status, 0, r.stderr);
     assert.ok(!rows(p, 'q6b').some((x) => x.detail && x.detail.branch === 'auto-fields'), 'no auto-fields row');
+    // a question followed by build work is no read-only answer: the close still owes its fields
+    const built = transcript([typed('<command-name>/task-solve</command-name>'), typed('How was this checked?'),
+        { type: 'assistant', entrypoint: 'cli', message: { id: 'b1', role: 'assistant', content: [{ type: 'tool_use', id: 'e6b', name: 'Edit', input: { file_path: 'a.js', old_string: 'a', new_string: 'b' } }] } },
+        { type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'e6b', content: 'ok' }] } }]);
+    autoStamp(p, 'q6c');
+    const held = run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'q6c', cwd: p.root, transcript_path: built,
+        last_assistant_message: 'The edit is verified against the tests.', background_tasks: [] }, { CLAUDE_PROJECT_DIR: p.root });
+    assert.strictEqual(held.status, 2, 'a question then an Edit: the AUTO fields are still owed');
+    assert.ok(rows(p, 'q6c').some((x) => x.detail && x.detail.branch === 'auto-fields'), 'an auto-fields row');
 });
 
 // ---------------------------------------------------------------------------------------------

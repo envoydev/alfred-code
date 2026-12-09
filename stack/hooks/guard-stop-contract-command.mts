@@ -3142,7 +3142,7 @@ if (payload.hook_event_name === 'Stop') {
   // still out: a progress note over a running seat ('Chain A's fix delta is done ... Waiting on chain B') is no close,
   // and the fields belong to the close that comes after the notice (audit 2026-10-20 C02, 71d5428a, 3a8a1ee3).
   if (!continuation && autoLive(payload) && (DONE_RE.test(closeDone) || /\b(?:built|verified|implemented|pushed|merged|shipped)\b/i.test(closeDone))
-    && !fieldsStamped(prose) && solveTaskCycle() && liveBackgroundWork() !== true && !runStoppedNow(payload) && !typedQuestion(newestTypedPrompt())) {
+    && !fieldsStamped(prose) && solveTaskCycle() && liveBackgroundWork() !== true && !runStoppedNow(payload) && !(typedQuestion(newestTypedPrompt()) && readOnlyTurn())) {
     blockDetail('auto-fields', 'solve-task close under AUTO without Result / Progress / Leftovers');
     process.stderr.write('This solve-task close went out under the AUTO waiver without its THREE named fields. A waived stop still\n'
       + 'prints them, because the morning reader has nothing else: restate the close with `Result:` (one line plus the\n'
@@ -3304,7 +3304,7 @@ if (payload.hook_event_name === 'Stop') {
   if (answeredReadOnly && proseAsk(tail)) {
     blockDetail('question-turn-offer', proseAskMatch(tail) || tail.trim().slice(-80));
     process.stderr.write(
-      'The user met the open decision with a question, and this turn answers it.\n' +
+      (openQuestion ? 'The user met the open decision with a question, and this turn answers it.\n' : 'The user typed a question, and this read-only turn answers it.\n') +
       'you answered a question - end on the answer; the open decision waits for the user\'s next message. Drop the\n' +
       'closing offer and put no new ask in this turn - the decision comes back when their next message picks, approves or\n' +
       'says go on. A clarifying question back is fine; an offer to change something waits for that decision.');
