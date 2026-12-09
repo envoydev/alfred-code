@@ -35,7 +35,8 @@ function project(): Project
 function transcript()
 {
     const file = path.join(TMP, `t-${++counter}.jsonl`);
-    const at = new Date(Date.now() - 60000).toISOString();
+    // 11 minutes old: the user reads as away, so the answered case still answers (task 9)
+    const at = new Date(Date.now() - 11 * 60 * 1000).toISOString();
     const base = [
         { type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content: '<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>' } },
         { type: 'assistant', entrypoint: 'cli', timestamp: at, message: { id: `m${counter}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage: { cache_read_input_tokens: 30000 } } },

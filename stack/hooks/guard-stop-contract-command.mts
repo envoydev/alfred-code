@@ -3904,6 +3904,10 @@ const walkHere = autoStampHere ? pluginWalk(payload) : '';
 // A typed stop since the stamp ends the answers too (A2d): the user is back, and the next ask goes to them.
 const runStopped = autoStampHere && !walkHere && typedStopSinceStamp(stampCutoffMs(askStamp, payload));
 const autoRun = autoStampHere && !walkHere && !runStopped;
+// Auto-run answers an ask only while the user is away (the user's pick, 2026-12-09): a typed prompt under AWAY_AFTER_MS old
+// means the user is at the terminal, so the ask waits for them. This gates the answering call alone - every other read of
+// autoRun keeps its meaning. With no prelude `unattended` is `() => false`, so nothing is answered: the safe side.
+const autoAnswer = autoRun && unattended(payload);
 if (runStopped) ledgerRow({ tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-ask-stopped', reason: 'auto-run answers no ask after the user typed a stop - it goes to the user until the next run starts' });
 if (walkHere) ledgerRow({ tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-walk-asks', reason: `auto-run answers no ask inside a plugin's ${walkHere} walk - it goes to the user` });
 // A2b runs first: the deny comes before any auto-answer. A throw while judging fails open; the denial's own exit stays outside the try.
@@ -3929,7 +3933,8 @@ if (autoRun) {
   const waited: Why = {};
   const denied = classifierDeniedThisTurn(payload.transcript_path, payload.tool_use_id);
   if (denied) waited.text = 'an ask after the auto-mode classifier denied a call - the denial is the user\'s to settle';
-  const answers = denied ? null : autoAnswers(input.questions, waited);
+  if (!denied && !autoAnswer) waited.text = 'you are at the terminal (a typed prompt under 10 minutes old)';
+  const answers = denied || !autoAnswer ? null : autoAnswers(input.questions, waited);
   if (answers) {
     const picked = Object.entries(answers).map(([q, a]) => `'${q}' -> '${a}'`).join('; ');
     // The flow stop-field check runs BEFORE this return (audit 2026-10-20 C04): a waived stop still prints its fields.

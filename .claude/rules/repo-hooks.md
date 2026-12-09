@@ -156,7 +156,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   is typed.
   `guard-stop-contract.js`
   then answers - under a stamp naming THIS session only, never a hand-written one (audit HK02: it answered a second
-  session's asks) - each `AskUserQuestion` whose every question marks ONE `(Recommended)` option - `allow` with the questions
+  session's asks), and only while the user is away (`userAway`: the newest typed prompt is 10 minutes old or more, or none shows; `autoAnswer`, the user's pick of 2026-12-09) - each `AskUserQuestion` whose every question marks ONE `(Recommended)` option - `allow` with the questions
   echoed and an `answers` map in `updatedInput` (code.claude.com/docs/en/hooks, 'Tools that require user interaction'), a
   real answer the commit gate's `answered:` reads - taking the next option when the marked one is the fresh-session
   hand-off, and leaving to the user an ask with an unmarked question or a recommended OUTWARD act (`AUTO_OUTWARD_RE`:
@@ -166,7 +166,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   about 401k tokens per message' read as outward and sent an approval ask to the user - over 2,656 recommended questions
   in real transcripts the narrowed pattern drops 91 hits, all of those shapes or a `/purchases/` path, and adds none);
   under a live auto-run stamp of this session (`autoRun`) the new-cycle fresh-option deny and the fresh-session note
-  route stand down too, so no deny turns an auto-answered ask into one that waits;
+  route stand down too, so no deny turns an auto-answered ask into one that waits; the away gate reads `autoAnswer` at the answering call alone, so with the user present the ask takes the wait path (an `auto-ask-waits` row, 'you are at the terminal (a typed prompt under 10 minutes old)') and the new-cycle deny still stands down; with no prelude `unattended` is false and nothing is answered. The trade-off: under a live stamp, an ask that comes within 10 minutes of the user's last typed prompt waits for the user, and Claude Code's own idle timeout (`afkTimeoutMs`, above) closes an unanswered one;
   and it sends a Stop back to the run while the stamp is live for this session AND its run marker stands
   (`auto-continue`, bounded by the Stop chain's `workSince`: held again only after a tool call; counted per marker beside
   the chain marker, `<marker>.auto` keyed `<session>@<marker mtime>`, and the 50th Stop passes with one

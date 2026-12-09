@@ -34,7 +34,8 @@ function project(): Project
 function transcript(): string
 {
     const p = path.join(TMP, `t-${++n}.jsonl`);
-    const at = new Date(Date.now() - 60000).toISOString();
+    // 11 minutes old: the user reads as away, so the asks under test are still answered (task 9)
+    const at = new Date(Date.now() - 11 * 60 * 1000).toISOString();
     const typed = (text: string) => ({ type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content: [{ type: 'text', text }] } });
     const said = (usage: Record<string, number>) => ({ type: 'assistant', entrypoint: 'cli', timestamp: at, message: { id: `m${++n}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage } });
     const rows = [

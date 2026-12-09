@@ -32,11 +32,14 @@ function project(): Project
     fs.mkdirSync(approvals, { recursive: true });
     return { root, gate: path.join(approvals, 'APPROVAL') };
 }
-const typedAt = (text: string, msFromNow = 2000): Row => ({ type: 'user', entrypoint: 'cli', timestamp: new Date(Date.now() + msFromNow).toISOString(), message: { role: 'user', content: text } });
+// Counted from 11 minutes ago, so the user reads as away and a live stamp still answers (task 9); the stamp and the run marker below are dated from the same point.
+const AGED = Date.now() - 11 * 60 * 1000;
+const typedAt = (text: string, msFromNow = 2000): Row => ({ type: 'user', entrypoint: 'cli', timestamp: new Date(AGED + msFromNow).toISOString(), message: { role: 'user', content: text } });
 function transcript(rows: Row[] = []): string
 {
     const file = path.join(TMP, `t-${++counter}.jsonl`);
-    const at = new Date(Date.now() - 60000).toISOString();
+    // 11 minutes old: past the 10 minutes after which a live stamp reads the user as away, so the answers under test still go out (task 9)
+    const at = new Date(Date.now() - 11 * 60 * 1000).toISOString();
     const base: Row[] = [
         { type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content: '<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>' } },
         { type: 'assistant', entrypoint: 'cli', timestamp: at, message: { id: `m${counter}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage: { cache_read_input_tokens: 30000 } } },
@@ -97,11 +100,12 @@ test('auto-wave: a typed stop outlives only until the next run starts', () =>
 {
     const p = project();
     autoStamp(p, 's1');
+    fs.utimesSync(p.gate, new Date(AGED - 30000), new Date(AGED - 30000));
     const one = [pick('Run the tests next?', 'Run the tests (Recommended)', 'd', 'Skip them')];
     assert.strictEqual(answered(ask(p, 's1', one, [typedAt('stop everything until I ask')])), null, 'a stop alone waits');
-    openRun(p, 's1', Date.now() - 30000);
+    openRun(p, 's1', AGED - 5000);
     assert.strictEqual(answered(ask(p, 's1', one, [typedAt('stop everything until I ask')])), null, 'a run marker older than the stop holds nothing back');
-    openRun(p, 's1', Date.now() + 10000);
+    openRun(p, 's1', AGED + 10000);
     assert.ok(answered(ask(p, 's1', one, [typedAt('stop everything until I ask'), typedAt('/task-solve next', 5000)])), 'a run started after the stop is answered');
 });
 
