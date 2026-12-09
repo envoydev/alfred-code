@@ -12,7 +12,7 @@ own picks and ignores, and its own scope.
   this project's set do to that child; `?` with an indented `!! no projection - <why>` means its read-back failed, and
   the cascade skips it and everything below it.
 - Indented under a row, that project's own asks, as its own update would print them:
-  `docs-move: offer`, `instructions-file: ... update=ask*`, `instructions-both: ask`, `workspace: role-ask <case> <rel>`.
+  `docs-move: offer`, `instructions-file: ... update=ask*`, `instructions-both: ask`, `workspace: role-ask <case> <rel>`, `policy-rev: stale installed=<hex> snapshot=<hex>` (that child's AGENTS-AWARENESS.md predates this release's policy).
 - `set-aside: <rel>` - a joined child the user set aside, printed in place of its `project:` row: it is no child for the fit check, the carry ask or the cascade: it is not in the count and runs nothing here, and a plan with only `set-aside:` rows below asks and runs nothing. The close names each: '`/alfred-code:update` in `<rel>` brings it up to date'.
 - `gone: <rel>` - a listed child folder that no longer holds an install; the cascade removes its line.
 - `rescan: <rel>` - an installed project below with no parent line, no role recorded and its workspace switch not 0
@@ -59,6 +59,8 @@ On 'No, only this project', record it now, in step 2, and write no child's answe
 ```bash
 node "$TMP/repo/scripts/workspace.js" answer --file "$TMP/answers.json" --hold
 ```
+
+A `policy-rev: stale` row takes no answer through the answers file: the close names `/capture-awareness in <rel>` for each such child, the same follow-up the root gets after a capped compare.
 
 The Recommended answer per ask: `docs-move: offer` -> `--docs-root-move move`;
 `instructions-file:` -> the name template `instructions-place.md` names for its `update=` verdict, its Recommended value

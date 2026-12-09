@@ -9,7 +9,7 @@ import { MODE_KEYS, VARIABLE_KEYS } from '../stack/hooks/layout.mts';
 import { isolateHookSuite, legacyBlock } from './hook-test-env.mts';
 import * as plugins from './install/plugins-command.mts';
 import * as lintSkills from './lint-skills.mts';
-import { seedRun } from './seed-sandbox.mts';
+import { POSIX_ONLY, seedRun } from './seed-sandbox.mts';
 import * as stackSelect from './stack-select-command.mts';
 import { invalidReason } from './variables-env.mts';
 
@@ -2314,4 +2314,99 @@ test('the workspace greps carry the set-aside row, and the two workspace referen
         assert.match(text, /`set-aside: <rel>`[^.]*no child for the fit check, the carry ask or the cascade/, name);
         assert.ok(text.includes('`/alfred-code:update` in `<rel>` brings it up to date'), `${name}: the close line`);
     }
+});
+
+// Triage D 9b: a capped compare prints `changed-here: not counted`, so the close cannot tell whether skills or seats moved.
+// It names /capture-awareness for that line too, as the user's own next step.
+test('update-close names /capture-awareness for a `changed-here: not counted` line, and the workspace plan names a stale child policy', () => {
+    const close = flat(refBody('update-close'));
+    assert.match(close, /`not counted`[^.]*`\/capture-awareness`|`changed-here: not counted`[^.]*`\/capture-awareness`/, 'a not-counted line names the re-capture');
+    assert.doesNotMatch(close, /a `not counted` line\s+suggests nothing/, 'the old "suggests nothing" wording is gone');
+    const ws = flat(refBody('update-workspace'));
+    assert.ok(ws.includes('`policy-rev: stale installed=<hex> snapshot=<hex>`'), 'the plan row list names the stale-policy ask');
+    assert.match(ws, /`policy-rev: stale`[^.]*no answer through the answers file[^.]*`\/capture-awareness in <rel>`/, 'its Recommended-answer paragraph names the follow-up');
+});
+
+// Triage D 13a: the installer logs the Node-pin warning with no `!!`, and the walk's one grep kept only `!!` lines.
+test('the update walk grep keeps the Node-pin warning line, and the close lists it as a follow-up', () => {
+    const grep = /grep -E '([^']*)' "\$TMP\/install\.log"/.exec(refBody('update-walk'));
+    assert.ok(grep, 'the post-install grep');
+    const line = '==>   node comes from one nvm version folder (/h/.nvm/versions/node/v1.0.0). Removing that version stops every hook.';
+    assert.match(line, new RegExp(grep[1] ?? ''), 'the grep matches the warning line');
+    assert.match(flat(refBody('update-close')), /\*\*FOLLOW-UPS\*\*[^*]*`node comes from one nvm version folder`/, 'the FOLLOW-UPS list names the warning');
+});
+
+// Triage D 13c: every `claude plugin` call of the resolve step is bounded, and the bound's `!!` line shows past a call's own redirect.
+const protocolBash = () => [...refBody('source-protocol').matchAll(/```bash\n([\s\S]*?)```/g)][0]?.[1] ?? '';
+const protocolPs = () => [...refBody('source-protocol-powershell').matchAll(/```powershell\n([\s\S]*?)```/g)][0]?.[1] ?? '';
+const ROW = '[{"id":"alfred-code@envoydev","scope":"user","version":"1.0.0"}]';
+function watchdogRun(shell: string, stub: 'stall' | 'fast' | 'row-fast' | 'row-stall', bound: number): { ms: number; stderr: string; stdout: string; status: number | null }
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wd-'));
+    try
+    {
+        const entry = path.join(dir, 'plugins', 'cache', 'm', 'alfred-code', '1.0.0');
+        fs.mkdirSync(path.join(entry, 'stack', 'skills'), { recursive: true });
+        fs.mkdirSync(path.join(entry, 'stack', 'agents'), { recursive: true });
+        fs.mkdirSync(path.join(entry, 'setup-plugin', '.claude-plugin'), { recursive: true });
+        fs.writeFileSync(path.join(entry, 'setup-plugin', '.claude-plugin', 'plugin.json'), '{"version":"1.0.0"}');
+        const bin = path.join(dir, 'bin'); fs.mkdirSync(bin);
+        // `exec sleep`: one process, so the alarm that ends it also closes the pipe a `$(...)` reads.
+        const body = stub === 'stall' ? 'exec sleep 200'
+            : stub === 'fast' || stub === 'row-fast' ? `case "$2" in list) echo '${stub === 'fast' ? '[]' : ROW}';; esac; exit 0`
+                : `case "$2" in list) echo '${ROW}'; exit 0;; esac; exec sleep 200`;
+        fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+        const work = path.join(dir, 'work'); fs.mkdirSync(work);
+        const file = path.join(dir, shell === 'pwsh' ? 'step.ps1' : 'step.sh');
+        fs.writeFileSync(file, shell === 'pwsh' ? protocolPs() : protocolBash());
+        const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}${path.delimiter}${process.env['PATH']}`, HOME: dir, CLAUDE_CONFIG_DIR: dir, TMPDIR: dir, CLAUDE_CODE_PLUGIN_CACHE_DIR: path.join(dir, 'plugins'), B: String(bound) };
+        delete env['CLAUDE_CODE_SESSION_ID'];
+        const args = shell === 'pwsh' ? ['-NoProfile', '-File', file] : [file];
+        const t0 = Date.now();
+        const r = spawnSync(shell, args, { cwd: work, env, encoding: 'utf8', timeout: 90000 });
+        return { ms: Date.now() - t0, stderr: `${r.stderr}`, stdout: `${r.stdout}`, status: r.status };
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+}
+const haveShell = (name: string) => spawnSync('sh', ['-c', `command -v ${name}`]).status === 0;
+for (const shell of ['bash', 'zsh'])
+{
+    test(`13c: the resolve block under ${shell} ends at the bound on a stalled claude, with the !! line visible`, { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!haveShell(shell) && `no ${shell}`) }, () => {
+        const stalled = watchdogRun(shell, 'stall', 3);
+        assert.match(stalled.stderr, /!! claude plugin list --json did not answer in 3s/, stalled.stderr);
+        assert.match(stalled.stderr, /!! claude plugin marketplace update envoydev did not answer in 3s/, stalled.stderr);
+        assert.ok(stalled.ms < 3000 + 2 * 2000 + 4000, `two stalled calls took ${stalled.ms} ms`);
+        assert.match(stalled.stdout, /^RESOLVED /m, stalled.stdout);
+        const row = watchdogRun(shell, 'row-stall', 3);
+        assert.match(row.stderr, /!! claude plugin update alfred-code@envoydev --scope user -y did not answer in 3s/, row.stderr);
+        assert.ok(row.ms < 3000 + 2 * 2000 + 4000, `the stalled update took ${row.ms} ms`);
+    });
+    test(`13c: the resolve block under ${shell} does not wait out the bound for a claude that answers at once`, { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!haveShell(shell) && `no ${shell}`) }, () => {
+        const fast = watchdogRun(shell, 'row-fast', 120);
+        assert.ok(fast.ms < 5000, `a fast claude took ${fast.ms} ms`);
+        assert.doesNotMatch(fast.stderr, /did not answer/);
+        assert.match(fast.stdout, /^RESOLVED .* running=1\.0\.0 key=envoydev/m, fast.stdout);
+    });
+}
+test('13c: the PowerShell resolve bounds each claude plugin call through a job', () => {
+    const ps = protocolPs();
+    const calls = ps.split('\n').filter((l) => /\bclaude plugin\b|\bBnd plugin\b/i.test(l) && !/^\s*#/.test(l));
+    assert.ok(calls.length >= 3, 'the three plugin calls');
+    for (const l of calls) assert.match(l, /^\s*(\$\w+ = (try \{ )?)?(Bnd|Invoke-Bounded)\b|Start-Job/, `a plugin call outside the job: ${l.trim()}`);
+    assert.match(ps, /Start-Job \{ param\(\$a\) & claude @a 2>\$null \} -ArgumentList \(,\$args\)/);
+    assert.match(ps, /Wait-Job \$j -Timeout \$B/);
+    assert.match(ps, /!! claude \$args did not answer in \$\{B\}s/);
+});
+const pwshHere = spawnSync('sh', ['-c', 'command -v pwsh']).status === 0;
+test('13c: the PowerShell resolve ends at the bound on a stalled claude and parses a fast one', { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!pwshHere && 'no pwsh on PATH') }, () => {
+    const stalled = watchdogRun('pwsh', 'stall', 3);
+    const seen = `${stalled.stdout}${stalled.stderr}`;
+    assert.match(seen, /!! claude plugin list --json did not answer in 3s/, seen);
+    assert.match(seen, /!! claude plugin marketplace update envoydev did not answer in 3s/, seen);
+    assert.ok(stalled.ms < 3000 * 2 + 2 * 2000 + 8000, `took ${stalled.ms} ms`);
+    const stuck = watchdogRun('pwsh', 'row-stall', 3);
+    assert.match(`${stuck.stdout}${stuck.stderr}`, /!! claude plugin update alfred-code@envoydev --scope user -y did not answer in 3s/);
+    const fast = watchdogRun('pwsh', 'row-fast', 120);
+    assert.ok(fast.ms < 15000, `a fast claude took ${fast.ms} ms`);
+    assert.match(fast.stdout, /running=1\.0\.0 key=envoydev/, `the fast list reached ConvertFrom-Json: ${fast.stdout}${fast.stderr}`);
 });

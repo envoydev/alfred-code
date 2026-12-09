@@ -24,36 +24,38 @@ copy, never in the cache.
 It tests its own marker FILE, never `$TMP` (Windows pre-sets a `TMP` variable):
 
 ```bash
+B=${B:-120}; exec 3>&2
+bnd(){ perl -e 'alarm shift; exec @ARGV or exit 127' "$B" "$@"; s=$?; [ $s -eq 142 ] && echo "!! $* did not answer in ${B}s" >&3; return $s; }
 for T in git tr cut mktemp node; do if ! command -v "$T" >/dev/null 2>&1; then echo "MISSING $T on the Bash PATH - nothing resolved"; exit 1; fi; done
 RUN_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
-TD="${TMPDIR:-/tmp}"; TD="${TD%/}"   # a sandboxed command writes only under $TMPDIR (and the project)
+TD="${TMPDIR:-/tmp}"; TD="${TD%/}"   # a sandbox writes only under $TMPDIR
 MARK="$TD/alfred-code-run.$(printf '%s' "$RUN_ROOT" | tr -c 'A-Za-z0-9' '-' | cut -c1-60)-$(printf '%s' "$RUN_ROOT" | git hash-object --stdin | cut -c1-12).path"
 OLD=$(cat "$MARK" 2>/dev/null)
 CFG="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 if [ -O "$MARK" ] && [ -n "$OLD" ] && [ -d "$OLD/repo" ] && [ -f "$OLD/run-session" ] && [ "$(cat "$OLD/run-session")" = "${CLAUDE_CODE_SESSION_ID:-}" ]; then
-  TMP=$OLD; STATE=REUSING   # this session's own marker; another session's, or one from before the session check, resolves fresh
+  TMP=$OLD; STATE=REUSING   # this session's own marker; any other resolves fresh
 else
 STATE=RESOLVED
 REPO_URL=https://github.com/envoydev/alfred-code
-PLUGINS="${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$CFG/plugins}"   # the plugins root: the variable moves it, cache/ included
-TMP=$(mktemp -d "$TD/alfred-code.XXXXXX")   # the template names the dir: macOS mktemp -d alone ignores $TMPDIR
+PLUGINS="${CLAUDE_CODE_PLUGIN_CACHE_DIR:-$CFG/plugins}"   # the plugins root; the variable moves it
+TMP=$(mktemp -d "$TD/alfred-code.XXXXXX")   # the template names the dir: bare macOS mktemp -d ignores $TMPDIR
 if [ -z "$TMP" ] || [ ! -d "$TMP" ]; then echo "MISSING a temp dir under $TD - nothing resolved"; exit 1; fi
-WAS=""        # LATEST first: only `plugin update` lands a newer cache entry, and the newest entry IS the snapshot
+WAS=""        # LATEST first: `plugin update` lands the newer entry, which IS the snapshot
 MKT=""        # the marketplace key the core is listed under
 if command -v claude >/dev/null 2>&1; then
-  claude plugin marketplace update envoydev >/dev/null 2>&1
-  # the core installed for THIS project or the account, at each scope, this project's rows first: "<scope> <id> <version>" - another plugin the catalog lists (alfred-tools, alfred-mods) updates on its own
-  ROWS=$(claude plugin list --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const fs=require("fs"),R=p=>{try{return fs.realpathSync(p)}catch{return require("path").resolve(p)}},here=R(process.cwd());let a=JSON.parse(s);a=(Array.isArray(a)?a:a.installed||[]).filter(x=>/^alfred-code@envoydev$/.test(x.id||"")&&x.scope&&(!x.projectPath||R(x.projectPath)===here));a.sort((x,y)=>(y.projectPath?1:0)-(x.projectPath?1:0));for(const x of a)console.log(x.scope+" "+x.id+" "+x.version)}catch{}})')
+  bnd claude plugin marketplace update envoydev >/dev/null 2>&1
+  # the core for THIS project or the account, at each scope, this project's rows first: "<scope> <id> <version>" - other catalog plugins update on their own
+  ROWS=$(bnd claude plugin list --json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{try{const fs=require("fs"),R=p=>{try{return fs.realpathSync(p)}catch{return require("path").resolve(p)}},here=R(process.cwd());let a=JSON.parse(s);a=(Array.isArray(a)?a:a.installed||[]).filter(x=>/^alfred-code@envoydev$/.test(x.id||"")&&x.scope&&(!x.projectPath||R(x.projectPath)===here));a.sort((x,y)=>(y.projectPath?1:0)-(x.projectPath?1:0));for(const x of a)console.log(x.scope+" "+x.id+" "+x.version)}catch{}})')
   WAS=$(printf '%s\n' "$ROWS" | awk '$2~/^alfred-code@/{print $3;exit}')
   MKT=$(printf '%s\n' "$ROWS" | awk '$2~/^alfred-code@/{sub(/^[^@]*@/,"",$2);print $2;exit}')
-  printf '%s\n' "$ROWS" | while read -r SCOPE ID _; do [ -n "$ID" ] && claude plugin update "$ID" --scope "$SCOPE" -y </dev/null >/dev/null 2>&1; done
+  printf '%s\n' "$ROWS" | while read -r SCOPE ID _; do [ -n "$ID" ] && bnd claude plugin update "$ID" --scope "$SCOPE" -y </dev/null >/dev/null 2>&1; done
 fi
-SRC=$(for d in "$PLUGINS"/cache/*/*/*; do   # one glob: zsh aborts the whole loop when any named glob matches nothing
+SRC=$(for d in "$PLUGINS"/cache/*/*/*; do   # one glob: zsh aborts on a named glob that matches nothing
   PN=${d%/*}; PN=${PN##*/}; [ "$PN" = alfred-code ] || continue   # newest valid entry, any marketplace
   [ -d "$d/stack/skills" ] && [ -d "$d/stack/agents" ] && [ ! -e "$d/.orphaned_at" ] && printf '%s\t%s\n' "$(basename "$d")" "$d"
 done 2>/dev/null | sort -V | tail -1 | cut -f2)
 if [ -n "$SRC" ]; then
-  cp -R "$SRC" "$TMP/repo"; rm -rf "$TMP/repo/.git"     # the CLI already fetched it: nothing is downloaded
+  cp -R "$SRC" "$TMP/repo"; rm -rf "$TMP/repo/.git"     # already fetched: no download
 else
   curl -fsSL "$REPO_URL/releases/latest/download/alfred-code.tar.gz" -o "$TMP/alfred-code.tar.gz"
   mkdir -p "$TMP/repo" && tar -xzf "$TMP/alfred-code.tar.gz" -C "$TMP/repo"

@@ -246,6 +246,13 @@ test('start: one slug, one output; a released or final slug takes no new start (
         assert.strictEqual(fs.readFileSync(log(slug), 'utf8'), before);
     }
 });
+test('start: a slug of 41 to 64 characters starts, and 65 still exits 2 (triage A 14: plan slugs run past 40)', () => {
+    const long = 'a'.repeat(41); const edge = 'b'.repeat(64);
+    for (const slug of [long, edge]) assert.strictEqual(cli(['start', ...at(slug), '--output', 'designer-plan']).status, 0, slug);
+    const over = cli(['start', ...at('c'.repeat(65)), '--output', 'designer-plan']);
+    assert.strictEqual(over.status, 2); assert.match(over.stderr, /\{1,64\}/);
+    assert.match(read('stack/skills/mode-output-scoring/SKILL.md'), /at most 64 characters/);
+});
 test('start: from a subfolder cwd the folder lands under the project root, as the seal expects', () => {
     const sub = path.join(ROOT, 'src', 'deep'); fs.mkdirSync(sub, { recursive: true });
     const s = kv(cli(['start', '--session', 'S', '--slug', 's5', '--output', 'designer-plan'], { CLAUDE_PROJECT_DIR: ROOT }, sub));

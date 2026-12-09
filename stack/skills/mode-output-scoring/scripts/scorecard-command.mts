@@ -293,7 +293,7 @@ const SELF_CAP = 99;
 const NOISE_BAND = 15;
 // A revise has to gain this much over the round before it, or the loop asks instead.
 const STALL = 5;
-const SLUG_RE = /^[a-z0-9-]{1,40}$/;
+const SLUG_RE = /^[a-z0-9-]{1,64}$/;
 const ID_RE = '[0-9a-f]{8}';
 
 // The docs each output's grader is handed (spec 5.13), as paths under the docs root: a folder ends with `/`, `target` is
@@ -610,7 +610,7 @@ const slash = (p: string): string => p.split(path.sep).join('/');
 // The slug folder, the project root it sits under and its files; only `start` turns --session self into a new self-<hex>.
 function slugContext(args: Args, env: NodeJS.ProcessEnv = process.env, allocate = false): SlugContext {
   const slug = args.slug || '';
-  if (!SLUG_RE.test(slug)) fail(2, `slug '${slug}' is not [a-z0-9-]{1,40}`);
+  if (!SLUG_RE.test(slug)) fail(2, `slug '${slug}' is not [a-z0-9-]{1,64}`);
   const session = sessionOf(args.session, env);
   if (!session) fail(4, 'no session id - rerun with --session self and grade with --self');
   const root = projectRoot(args.root, env);

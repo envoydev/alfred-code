@@ -51,7 +51,7 @@
 //   instructions: none | <claude|root|split> <file> ...   (the AGENTS.md / CLAUDE.md files at the root and in .claude/)
 //   instructions-file: ...                  (the full read's line above)
 //
-// `--asks` prints the per-project ask lines alone (docs-move, instructions-file, instructions-both, workspace join - no
+// `--asks` prints the per-project ask lines alone (docs-move, instructions-file, instructions-both, workspace join, policy-rev - no
 // --snapshot, no compare): the workspace cascade's plan, one call per project.
 //
 // `--log <installer-log>` is a SEPARATE post-install mode (no --snapshot needed): it reads the
