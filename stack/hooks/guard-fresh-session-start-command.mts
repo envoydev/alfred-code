@@ -1572,7 +1572,8 @@ function autoModeStart() {
 const auto = EVENT === 'UserPromptExpansion' ? autoModeStart() : null;
 // --- the MODE BANNER (the user's ruling, 2026-10-15) ---
 // A typed task, capture, loop, issue or mode command opens its first reply with two lines saying how this session
-// will behave during the run: whether auto-run is on (each ask answered with its Recommended option, or each one waiting
+// will behave during the run: whether auto-run is on (each ask answered with its Recommended option while the user is away - no
+// typed prompt in the last 10 minutes - and waiting for them otherwise, or each one waiting
 // for the user), and how it meets a full context - it compacts (hook-prelude.mts compactCause), or it offers
 // a fresh session at its trigger - with the numbers behind it, from the same engine every offer reads. Once per typed
 // command: the expansion fires once, and the lines say they are not repeated. Never on a phase's Skill call, a seat's or
@@ -1639,7 +1640,7 @@ function modeBanner(autoOn: boolean) {
       : `at Claude Code's own point in ${room}`;
   const name = `/${skill.replace(/^alfred-code:/, '')}`;
   const mode = autoOn
-    ? `**Auto-run: ON** for ${name} - every question takes its (Recommended) option without waiting for you; one with no `
+    ? `**Auto-run: ON** for ${name} - every question takes its (Recommended) option without waiting for you while you are away (no typed prompt in the last 10 minutes), and waits for you while you are here; one with no `
       + 'recommended option, or whose recommendation acts outward (push, merge, deploy, publish, a PR, a billed run), still waits. A message you type mid-run is input to the run; '
       + `${lasts()} you type \`/alfred-code:mode:auto-run off\`.`
     : `**Auto-run: OFF** for ${name} - each question waits for your answer.`

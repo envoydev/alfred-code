@@ -157,6 +157,7 @@ function main(): void {
 // this hook running.
 let envOf: (env: Env, suffix: string) => string | undefined = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
 let unattended: Prelude['unattended'] = () => false;
+let printMode: Prelude['printMode'] = () => false;     // hook-prelude.mts printMode - a `claude -p` run: nobody can answer an ask
 let autoLive: Prelude['autoStampLive'] = () => false;   // hook-prelude.mts autoStampLive - a live AUTO waiver of this session
 let stampOf: Prelude['approvalStamp'] = () => null;     // hook-prelude.mts approvalStamp - the stamp's state, an auto-run's named session included
 // hook-prelude.mts runMarkerFile - this session's auto-run marker, open while a run goes; null without the prelude (no hold)
@@ -186,6 +187,7 @@ if (IS_MAIN) {
     const prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
     envOf = prelude.envOf;
     unattended = prelude.unattended || unattended;
+    printMode = prelude.printMode || printMode;
     autoLive = prelude.autoStampLive || autoLive;
     stampOf = prelude.approvalStamp || stampOf;
     pluginWalk = prelude.pluginWalkNow || pluginWalk;
@@ -3905,9 +3907,11 @@ const walkHere = autoStampHere ? pluginWalk(payload) : '';
 const runStopped = autoStampHere && !walkHere && typedStopSinceStamp(stampCutoffMs(askStamp, payload));
 const autoRun = autoStampHere && !walkHere && !runStopped;
 // Auto-run answers an ask only while the user is away (the user's pick, 2026-12-09): a typed prompt under AWAY_AFTER_MS old
-// means the user is at the terminal, so the ask waits for them. This gates the answering call alone - every other read of
-// autoRun keeps its meaning. With no prelude `unattended` is `() => false`, so nothing is answered: the safe side.
-const autoAnswer = autoRun && unattended(payload);
+// means the user is at the terminal, so the ask waits for them. A print-mode run (`claude -p`) has nobody to answer, and
+// under a live stamp `unattended` reads the fresh prompt as presence first, so print mode is read beside it. This gates the
+// answering call alone - every other read of autoRun keeps its meaning. With no prelude both are `() => false`, so nothing
+// is answered: the safe side.
+const autoAnswer = autoRun && (unattended(payload) || printMode(payload));
 if (runStopped) ledgerRow({ tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-ask-stopped', reason: 'auto-run answers no ask after the user typed a stop - it goes to the user until the next run starts' });
 if (walkHere) ledgerRow({ tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-walk-asks', reason: `auto-run answers no ask inside a plugin's ${walkHere} walk - it goes to the user` });
 // A2b runs first: the deny comes before any auto-answer. A throw while judging fails open; the denial's own exit stays outside the try.

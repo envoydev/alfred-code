@@ -1332,7 +1332,7 @@ export function withoutShortLived(text: unknown, now = Date.now()): string
 // Print mode: CLAUDE_CODE_ENTRYPOINT is the CLI's own answer (review A, M8) - 2.1.283 sets it to sdk-cli in print mode,
 // rewriting an inherited cli, and keeps an SDK launch's own value: one read, no torn row, and right for a resumed
 // session before its first new row. Set to anything, it decides; unset, the transcript's last `entrypoint` does.
-function printMode(input?: Payload | null, env: Env = process.env): boolean
+export function printMode(input?: Payload | null, env: Env = process.env): boolean
 {
     try
     {

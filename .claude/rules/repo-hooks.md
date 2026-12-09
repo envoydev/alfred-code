@@ -166,7 +166,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   about 401k tokens per message' read as outward and sent an approval ask to the user - over 2,656 recommended questions
   in real transcripts the narrowed pattern drops 91 hits, all of those shapes or a `/purchases/` path, and adds none);
   under a live auto-run stamp of this session (`autoRun`) the new-cycle fresh-option deny and the fresh-session note
-  route stand down too, so no deny turns an auto-answered ask into one that waits; the away gate reads `autoAnswer` at the answering call alone, so with the user present the ask takes the wait path (an `auto-ask-waits` row, 'you are at the terminal (a typed prompt under 10 minutes old)') and the new-cycle deny still stands down; with no prelude `unattended` is false and nothing is answered. The trade-off: under a live stamp, an ask that comes within 10 minutes of the user's last typed prompt waits for the user, and Claude Code's own idle timeout (`afkTimeoutMs`, above) closes an unanswered one;
+  route stand down too, so no deny turns an auto-answered ask into one that waits; the away gate reads `autoAnswer` at the answering call alone, so with the user present the ask takes the wait path (an `auto-ask-waits` row, 'you are at the terminal (a typed prompt under 10 minutes old)') and the new-cycle deny still stands down; a print-mode run (`printMode`, read beside `unattended` since under a live stamp `unattended` reads a fresh typed prompt as presence) is still answered; with no prelude both are false and nothing is answered. The trade-off: under a live stamp, an ask that comes within 10 minutes of the user's last typed prompt waits for the user, and Claude Code's own idle timeout (`afkTimeoutMs`, above) closes an unanswered one;
   and it sends a Stop back to the run while the stamp is live for this session AND its run marker stands
   (`auto-continue`, bounded by the Stop chain's `workSince`: held again only after a tool call; counted per marker beside
   the chain marker, `<marker>.auto` keyed `<session>@<marker mtime>`, and the 50th Stop passes with one
@@ -208,7 +208,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   gave each expansion its own, the banner and contract would be said twice, the fail-safe side, and R096's Stop cap
   would count from 1 again for the second - one more capped run of holds, never an unbounded one; final review m9,
   LIMIT): `**Auto-run: ON**` (each ask answered with its
-  Recommended option, an outward one or an unmarked one still waiting; on for the session until `/alfred-code:mode:auto-run off`)
+  Recommended option while the user is away, no typed prompt in the last 10 minutes, and waiting for them otherwise; an outward one or an unmarked one always waits; on for the session until `/alfred-code:mode:auto-run off`)
   or `**Auto-run: OFF**` (each ask waits; a refused start says why), then `**Context:**` - a session with a compact
   cause (`compactCause`: the project's variable, auto-run, its own switch) compacts (at the seeded `autoCompactWindow` when one is set, else Claude Code's own point), offers off
   compact too, and otherwise the fresh-session refresh once the carry passes `ctxThreshold()` - said as the trigger it is,
