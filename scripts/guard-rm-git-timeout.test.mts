@@ -67,3 +67,9 @@ test('a discard outside any repository still passes: git answered, nothing to lo
     try { assert.equal(judge(dir, 'git checkout -- .').verdict, 0); }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// Review of 3.23.1: an output past maxBuffer is killed with SIGTERM too, but it is no timeout - a retry overflows again.
+test('gitTimedOut: an output overflow (ENOBUFS) is no timeout', () =>
+{
+    assert.equal(gitTimedOut(Object.assign(new Error('spawnSync git ENOBUFS'), { code: 'ENOBUFS', signal: 'SIGTERM', status: null })), false);
+});

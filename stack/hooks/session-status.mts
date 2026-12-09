@@ -143,8 +143,10 @@ const MDM_DOMAIN = 'com.anthropic.claudecode';
 const MDM_DIR = '/Library/Managed Preferences';
 const POLICY_KEYS = { machine: 'HKLM\\SOFTWARE\\Policies\\ClaudeCode', user: 'HKCU\\SOFTWARE\\Policies\\ClaudeCode' } as const;
 const POLICY_VALUE = 'Settings';
-const REG_VALUE_RE = /^\s*Settings\s+REG_(?:EXPAND_)?SZ\s+(.*?)\s*$/m;
+const REG_VALUE_RE = /^\s*Settings\s+REG_(?:EXPAND_)?SZ\s+(.*?)\s*$/mi;
 const MANAGED_MERGE = 'merge';
+// The control keys: they say how the sources combine, and a source holding only these is no policy source.
+const MANAGED_CONTROL_KEYS: ReadonlySet<string> = new Set(['managedSourcesBehavior', 'wslInheritsWindowsSettings']);
 const POLICY_TIMEOUT_MS = 5000;
 // The sweep (Part 3): a status file at the root younger than this may belong to a live session - the first age no
 // session leaves one (an unchanged file only has its time moved once past 24 hours) - and the root's exclude line.
@@ -308,37 +310,47 @@ function registryTier(d: Deps, key: string): Record<string, unknown> | null {
 }
 // The macOS MDM domain: the machine's profile, then the user's, read through plutil.
 function mdmTier(d: Deps): Record<string, unknown> | null {
-  const files = [path.join(MDM_DIR, `${MDM_DOMAIN}.plist`), path.join(MDM_DIR, os.userInfo().username, `${MDM_DOMAIN}.plist`)];
+  let user = '';
+  try { user = os.userInfo().username; } catch { /* a uid with no passwd entry: the machine profile alone */ }
+  const files = [path.join(MDM_DIR, `${MDM_DOMAIN}.plist`), ...(user ? [path.join(MDM_DIR, user, `${MDM_DOMAIN}.plist`)] : [])];
   for (const file of files) {
     if (!fs.existsSync(file)) continue;
     try { const read = plainObject(JSON.parse(run(d, 'plutil', ['-convert', 'json', '-o', '-', file]))); if (read) return read; } catch { /* the next one */ }
   }
   return null;
 }
-// What the managed tier sets in `enabledPlugins`, from its sources highest first: the first source that holds any key
-// wins alone, unless one of them sets `managedSourcesBehavior: "merge"` - then every source applies, a higher one
-// winning per key.
-export function managedPlugins(sources: ReadonlyArray<Record<string, unknown> | null>): Record<string, unknown> {
-  const present = sources.filter((one): one is Record<string, unknown> => !!one && Object.keys(one).length > 0);
-  if (!present.length) return {};
-  if (!present.some((one) => one.managedSourcesBehavior === MANAGED_MERGE)) return { ...enabledPluginsIn(present[0] as Record<string, unknown>) };
+// What the managed tier sets in `enabledPlugins` (code.claude.com/docs/en/managed-settings, 'How Claude Code combines
+// managed sources'), from its sources highest first and the user-writable HKCU source apart. The merge key is read from
+// the highest source that holds it or a policy key; first-wins takes the highest source holding a policy key (a key
+// other than the control keys), HKCU last; merge applies every policy source, a higher one winning per key, and never
+// HKCU.
+export function managedPlugins(sources: ReadonlyArray<Record<string, unknown> | null>, user: Record<string, unknown> | null = null): Record<string, unknown> {
+  const policyIn = (one: Record<string, unknown> | null): one is Record<string, unknown> => !!one && Object.keys(one).some((key) => !MANAGED_CONTROL_KEYS.has(key));
+  const deciding = sources.find((one) => !!one && ('managedSourcesBehavior' in one || policyIn(one)));
+  const policy = sources.filter(policyIn);
+  if (deciding?.managedSourcesBehavior !== MANAGED_MERGE) {
+    const first = policy[0] ?? (policyIn(user) ? user : null);
+    return first ? { ...enabledPluginsIn(first) } : {};
+  }
   const merged: Record<string, unknown> = {};
-  for (const one of [...present].reverse()) Object.assign(merged, enabledPluginsIn(one));
+  for (const one of [...policy].reverse()) Object.assign(merged, enabledPluginsIn(one));
   return merged;
 }
 // `managedFile` replaces the whole managed tier with that file and its drop-ins (a test's seam). `policy` also reads the
 // MDM domain and the registry, which start a process: the installer asks for it, while a hook's gate keeps to files.
 export type ManagedOptions = { managedFile?: string | undefined; policy?: boolean | undefined };
-function managedSources(env: Env, d: Deps, opts: ManagedOptions): Array<Record<string, unknown> | null> {
-  if (opts.managedFile) return [managedFileTier(opts.managedFile)];
+function managedSources(env: Env, d: Deps, opts: ManagedOptions): { sources: Array<Record<string, unknown> | null>; user: Record<string, unknown> | null } {
+  if (opts.managedFile) return { sources: [managedFileTier(opts.managedFile)], user: null };
   const policy = opts.policy === true;
-  return [
-    remoteTier(env, d),
-    policy && process.platform === 'darwin' ? mdmTier(d) : null,
-    policy && process.platform === 'win32' ? registryTier(d, POLICY_KEYS.machine) : null,
-    managedFileTier(layoutOf(d).managedSettingsFile()),
-    policy && process.platform === 'win32' ? registryTier(d, POLICY_KEYS.user) : null,
-  ];
+  return {
+    sources: [
+      remoteTier(env, d),
+      policy && process.platform === 'darwin' ? mdmTier(d) : null,
+      policy && process.platform === 'win32' ? registryTier(d, POLICY_KEYS.machine) : null,
+      managedFileTier(layoutOf(d).managedSettingsFile()),
+    ],
+    user: policy && process.platform === 'win32' ? registryTier(d, POLICY_KEYS.user) : null,
+  };
 }
 // The `enabledPlugins` keys set to true: the user's, project and local files merged (a later one wins per key), then the
 // managed tier on top - the one reader of the plugins a session loads: the status-file gate below and the installer's
@@ -350,7 +362,8 @@ export function enabledPluginKeys(root: string | null, env: Env | null | undefin
     if (!root || !d.layout) return [];
     const merged: Record<string, unknown> = {};
     for (const file of settingsLayers(root, source, d)) Object.assign(merged, enabledPluginsIn(settingsOf(file)));
-    Object.assign(merged, managedPlugins(managedSources(source, d, opts)));
+    const tier = managedSources(source, d, opts);
+    Object.assign(merged, managedPlugins(tier.sources, tier.user));
     return Object.keys(merged).filter((key) => merged[key] === true);
   } catch { return []; }
 }

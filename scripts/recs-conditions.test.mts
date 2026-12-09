@@ -356,3 +356,23 @@ test('redundantLeftOut names each left-out plugin that is installed, with its re
     assert.deepEqual(redundantLeftOut(rows, ['other']), []);
     assert.deepEqual(redundantLeftOut(rows, undefined), []);
 });
+
+// Review of 3.23.1 (fix-loop round 1): the docs read the merge key only from the highest source that carries it or a
+// policy key, a source of control keys alone is no policy source, the user-writable HKCU source never merges, and a
+// registry value name matches in any case.
+test('managedPlugins: merge comes from the highest deciding source, control keys alone decide no policy, HKCU never merges', () =>
+{
+    const a = { enabledPlugins: { 'a@m': true } };
+    const b = { enabledPlugins: { 'b@m': true } };
+    assert.deepStrictEqual(managedPlugins([a, { ...b, managedSourcesBehavior: 'merge' }]), { 'a@m': true }, 'a lower merge key decides nothing');
+    assert.deepStrictEqual(managedPlugins([{ managedSourcesBehavior: 'first-wins' }, a]), { 'a@m': true }, 'a control-only source is skipped for policy');
+    assert.deepStrictEqual(managedPlugins([{ managedSourcesBehavior: 'merge' }, a, b]), { 'a@m': true, 'b@m': true }, 'a control-only source still sets merge');
+    assert.deepStrictEqual(managedPlugins([a], { ...b, managedSourcesBehavior: 'merge' }), { 'a@m': true }, 'HKCU neither merges nor decides beside a policy source');
+    assert.deepStrictEqual(managedPlugins([{ ...a, managedSourcesBehavior: 'merge' }], b), { 'a@m': true }, 'a merge leaves HKCU out');
+    assert.deepStrictEqual(managedPlugins([null, null], b), { 'b@m': true }, 'HKCU applies when it is the only source');
+});
+
+test('registrySettings: the value name matches in any case', () =>
+{
+    assert.deepStrictEqual(registrySettings('    settings    REG_SZ    {"enabledPlugins":{"x@m":true}}'), { enabledPlugins: { 'x@m': true } });
+});

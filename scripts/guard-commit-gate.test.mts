@@ -2608,6 +2608,11 @@ test('git timeout: a call cut by its timeout is told from any other git failure'
 // A slow machine (gate 2026-12-08: a Windows VM under load) cut the commit set's `git diff`, and the guard let the commit
 // through unread. The stub git sleeps past the guard's timeout on `diff` alone; Windows cannot run it, since execFileSync
 // finds git.exe and never a script.
+// Review of 3.23.1: an output past maxBuffer (ENOBUFS) is killed with a signal too, but a retry overflows again - no timeout.
+test('git timeout: an output overflow is no timeout', () => {
+  assert.equal(gitTimedOut(Object.assign(new Error('spawnSync git ENOBUFS'), { code: 'ENOBUFS', signal: 'SIGTERM', status: null })), false);
+});
+
 test('git timeout: a commit whose git diff outlasts the timeout is refused with a retry, never let through', { skip: process.platform === 'win32' && 'a POSIX stub git' }, () => {
   const dir = scratchRepo();
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'slow-git-'));
