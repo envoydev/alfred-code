@@ -1924,6 +1924,26 @@ test("inventory: the session's own roster wins, and a stamp that postdates the s
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('inventory: a `<folder>:<name>` roster copy folds into the on-disk name, and the on-disk count prints beside the total', () => {
+  const dir = tmp();
+  const root = path.join(dir, 'proj');
+  const claude = path.join(root, '.claude');
+  fs.mkdirSync(path.join(claude, 'skills', 'typescript'), { recursive: true });
+  fs.writeFileSync(path.join(claude, 'skills', 'typescript', 'SKILL.md'), '---\nname: typescript\ndescription: "fixture"\n---\n\nbody\n');
+  const file = path.join(dir, 'session.jsonl');
+  const listing = (ts: string, names: string[]) => line({ type: 'attachment', timestamp: ts, cwd: root, attachment: { type: 'skill_listing', isInitial: true, skillCount: names.length, names, content: names.map((n) => `- ${n}: fixture\n`).join('') } });
+  fs.writeFileSync(file, [
+    listing('2026-07-15T07:00:00.000Z', ['typescript', 'init', 'security-review']),
+    listing('2026-07-15T07:00:01.000Z', ['sub-folder:typescript']),
+  ].join(''));
+  const txt = execFileSync('node', [SCRIPT, file], { encoding: 'utf8' });
+  assert.ok(!/of 4 installed/.test(txt), `the folder copy is no fourth skill:\n${txt}`);
+  assert.match(txt, /SKILLS - used 0 of 3 installed \(1 on disk\)/);
+  const { inventory } = run([file]);
+  assert.deepStrictEqual(inventory.skills.map((r: { name: string }) => r.name).sort(), ['init', 'security-review', 'typescript']);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('--report-md carries a Session vintage block naming what the session loaded', () => {
   const dir = tmp();
   const root = path.join(dir, 'proj');
@@ -2059,7 +2079,7 @@ test('a slash run of a manual-only skill is a skill run, its body taken from the
   const md = execFileSync('node', [SCRIPT, file, '--report-md'], { encoding: 'utf8' });
   assert.match(md, /\| manual-skill \| slash command \| \d+ chars \| \d+ chars \| same \|/, 'the loaded body is compared');
   assert.ok(!md.includes('No skill or slash-command run'));
-  assert.match(md, /### Skills \(used 1 of 2 installed\)/);
+  assert.match(md, /### Skills \(used 1 of 2 installed \(1 on disk\)\)/);
   assert.ok(!/\| model \| slash command \|/.test(md));
   fs.rmSync(dir, { recursive: true, force: true });
 });

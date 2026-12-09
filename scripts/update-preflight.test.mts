@@ -850,6 +850,16 @@ test('changed-here: a truncated compare says it was not counted and never report
     assert.match(out, /^TRUNCATED/m, 'the fixture is past the compare cap');
     assert.match(out, /^changed-here: not counted \(the compare stops at 300 files\)$/m, out);
     assert.doesNotMatch(out, /changed-here: skills=/, 'no count from a partial list');
+    assert.match(out, /^changed: not counted \(the compare stops at 300 files\)$/m, out);
+    assert.doesNotMatch(out, /^changed: skills=/m, 'no zero count beside TRUNCATED');
+});
+
+test('changed: an untruncated compare prints its counts as before', () => {
+    const fixture = { files: [{ status: 'modified', filename: 'stack/skills/other-1/SKILL.md' }] };
+    const { snap, install, fixtureFile } = scaffold({ fixture, stamp: 'sha: aaa111\nversion: 0.2.60\nseats-route: plugin\nhooks-route: plugin\n', settings: { env: {} } });
+    const { out } = run(['--snapshot', snap, '--root', install, '--fixture', fixtureFile]);
+    assert.match(out, /^changed: skills=1 agents=0 rules=0 hooks=0 template=no$/m, out);
+    assert.doesNotMatch(out, /not counted/, out);
 });
 
 // audit 2026-10-11, session b3f8193f: the compare API caps at 300 files (`TRUNCATED`), and the 8 renames past the cap

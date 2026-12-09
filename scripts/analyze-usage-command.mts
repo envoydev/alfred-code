@@ -137,8 +137,8 @@ interface InstallRecord { scope?: string; projectPath?: string; installedAt?: st
 interface PluginRow { name: string; agents: string[]; hookKeys: string[]; exts: string[]; records: { key: string; scope: string | null; projectPath: string | null; installedAt: string | null }[] }
 interface PluginReg { list: PluginRow[] | null; source: string; configDir: string | null; settings: Map<string, Dict<unknown> | null> }
 interface McpInv { names: string[] | null; source: string }
-interface UseRow { name: string; source: string; used: string; how: Dict<number>; firstTs: string | null; sessionsUsed: number; installedIn: number; alwaysOn?: boolean; globs?: string[] }
-interface UseShape { name: string; source: string; used: string; how: string[]; firstUse: string | null; installedIn: number; sessionsUsed: number; ofSessions: number }
+interface UseRow { name: string; source: string; used: string; how: Dict<number>; firstTs: string | null; sessionsUsed: number; installedIn: number; alwaysOn?: boolean; globs?: string[]; onDisk?: boolean }
+interface UseShape { name: string; source: string; used: string; how: string[]; firstUse: string | null; installedIn: number; sessionsUsed: number; ofSessions: number; onDisk?: boolean }
 interface VintageRow { name: string; how: string; loadedChars: number | null; currentChars: number | null; file: string | null; verdict: string; ts: string | null }
 interface Vintage { stamp: Stamp | null; drifted: boolean; inventoryWhy: string; rows: VintageRow[] }
 interface InventoryAcc {
@@ -1431,7 +1431,7 @@ function inventoryOnDisk(explicitDir: string | null | undefined, cwd: string | n
 // in the transcript, dated. A name the roster lists and the disk does not is installed all the
 // same - only the name is needed to score use; a name on disk the roster never listed was not
 // there at the time, and reporting it 'installed and never used' is exactly the drift.
-function applySessionRoster(inv: Inventory, main: Stats): Inventory {
+function applySessionRoster(inv: Inventory, main: Stats, registered: ReadonlySet<string>): Inventory {
   const skills = main.availableSkills, agents = main.availableAgents;
   if ((!skills || !skills.length) && (!agents || !agents.length)) return inv;
   const out = { ...inv };
@@ -1440,16 +1440,21 @@ function applySessionRoster(inv: Inventory, main: Stats): Inventory {
   // (a pre-2.2.0 spelling), while every use is keyed through houseBare - so a dispatched seat read unused beside its own
   // 'observed' row, and its preloads read as slash commands (audit 2026-10-10 C06: 9a4ef375, bc2fa83e, 69dbed46).
   // Both sides go through the one function, once.
-  const canon = (names: Iterable<string>): string[] => [...new Set([...names].map(houseBare))];
+  // A roster name `<p>:<n>` folds into `<n>` when a file backs `<n>` and `<p>` names no registered plugin: it is a copy
+  // under a folder's name (a nested project's own listing), not another item, so the total stays the true inventory.
+  const canon = (names: Iterable<string>, onDisk: ReadonlyMap<string, unknown>): string[] => [...new Set([...names].map((raw) => {
+    const bare = houseBare(raw), at = bare.indexOf(':');
+    return at > 0 && !registered.has(bare.slice(0, at)) && onDisk.has(bare.slice(at + 1)) ? bare.slice(at + 1) : bare;
+  }))];
   if (skills && skills.length) {
     const onDisk = new Map(inv.skills.map((x): [string, SkillItem] => [x.name, x]));
-    const names = canon(skills);
+    const names = canon(skills, onDisk);
     out.skills = names.map((n): SkillItem => onDisk.get(n) || { name: n, file: null }).sort(byName);
     from.push(`${names.length} skills`);
   }
   if (agents && agents.length) {
     const onDisk = new Map(inv.agents.map((x): [string, AgentItem] => [x.name, x]));
-    const names = canon(agents);
+    const names = canon(agents, onDisk);
     out.agents = names.map((n): AgentItem => onDisk.get(n) || { name: n, file: null, skills: [] }).sort(byName);
     from.push(`${names.length} agent types`);
   }
@@ -1711,7 +1716,7 @@ function inventoryFor(acc: InventoryAcc, inventoryDir: string | null | undefined
     hit = { inv, mcp: loadMcpInventory(inv) };
     acc.invCache.set(key, hit);
   }
-  return { inv: applySessionRules(applySessionRoster(hit.inv, main), main), mcp: hit.mcp };
+  return { inv: applySessionRules(applySessionRoster(hit.inv, main, new Set((acc.plugins.list || []).map((p) => p.name))), main), mcp: hit.mcp };
 }
 
 // A stack item's name as the inventory keys it: the house plugin scope stripped (`alfred-code:task-solve`), and an
@@ -1756,8 +1761,9 @@ function installRows(acc: InventoryAcc, inv: Inventory, mcp: McpInv, main: Pick<
   const invSource = inv.kind === 'catalog' ? 'catalog' : 'installed';
   // A roster-sourced name is INSTALLED by the session's own record, whatever the disk side is.
   const rostered = (list: string[] | null | undefined): string => (list && list.length ? 'installed' : invSource);
-  for (const s of inv.skills) installRow(acc.skills, s.name, rostered(main.availableSkills));
-  for (const a of inv.agents) installRow(acc.agents, a.name, rostered(main.availableAgents));
+  // `onDisk`: a file backs the name in at least one inventory, as against a name only a roster gave.
+  for (const s of inv.skills) installRow(acc.skills, s.name, rostered(main.availableSkills)).onDisk ||= Boolean(s.file);
+  for (const a of inv.agents) installRow(acc.agents, a.name, rostered(main.availableAgents)).onDisk ||= Boolean(a.file);
   for (const r of inv.rules) {
     const row = installRow(acc.rules, r.name, invSource);
     // A rule path-scoped in ANY install is observable; only one that is always-on everywhere is not.
@@ -1969,6 +1975,7 @@ function finishInventoryUse(acc: InventoryAcc) {
     installedIn: row.installedIn,
     sessionsUsed: row.sessionsUsed,
     ofSessions: acc.sessions,
+    ...(row.onDisk === undefined ? {} : { onDisk: row.onDisk }),
   });
   const layer = (map: Map<string, UseRow>): UseShape[] => [...map.values()].sort(byName).map(shape);
   // A run spanning several projects has several inventories; name them all when they are few and
@@ -2014,11 +2021,14 @@ function inventoryLayers(invUse: InventoryUse) {
       notObservable: rows.filter((r) => r.used === 'not observable').map(label),
       observedOnly: rows.filter((r) => r.installedIn === 0 && r.used === 'yes').length,
       total: installed.length,
+      onDisk: rows.some((r) => r.onDisk !== undefined) ? installed.filter((r) => r.onDisk).length : null,
       rows: rows.length,
     };
   });
 }
 
+// The count a file backs, beside the total, where a roster named items no file backs.
+const onDiskNote = (L: { total: number; onDisk: number | null }): string => (L.onDisk !== null && L.onDisk < L.total ? ` (${L.onDisk} on disk)` : '');
 const usedCell = (r: UseShape): string => (r.ofSessions > 1 ? `yes (${r.sessionsUsed}/${r.ofSessions})` : 'yes');
 const installedCell = (r: UseShape): string => (r.installedIn ? `${r.installedIn}/${r.ofSessions}` : '-');
 
@@ -4485,7 +4495,7 @@ function printInventoryBlock(invUse: InventoryUse | null | undefined, rel?: stri
   console.log(`  source: skills/agents/rules from ${invUse.source.skills_agents_rules}; plugins from ${invUse.source.plugins}; MCP from ${invUse.source.mcps}`);
   for (const L of inventoryLayers(invUse)) {
     if (!L.rows) continue;
-    console.log(`  ${L.label.toUpperCase()} - used ${L.usedInstalled} of ${L.total} installed${L.observedOnly ? `, +${L.observedOnly} used but in no inventory the run could read` : ''}`);
+    console.log(`  ${L.label.toUpperCase()} - used ${L.usedInstalled} of ${L.total} installed${onDiskNote(L)}${L.observedOnly ? `, +${L.observedOnly} used but in no inventory the run could read` : ''}`);
     if (L.used.length) console.log(`    ${pad('name', 38)} ${pad('source', 10)} ${pad('installed', 9)} ${pad('used', 9)} ${pad('how', 42)} first use`);
     for (const r of L.used) console.log(`    ${pad(r.name, 38)} ${pad(r.source, 10)} ${pad(installedCell(r), 9)} ${pad(usedCell(r), 9)} ${pad(r.how.join(', '), 42)} ${r.firstUse || ''}`);
     if (L.notObservable.length) console.log(`    always-on - in every prompt, use not observable (${L.notObservable.length}): ${L.notObservable.join(', ')}`);
@@ -4789,7 +4799,7 @@ function inventoryMarkdown(invUse: InventoryUse | null | undefined, out: string[
   out.push('_Every row is an artifact an install HAS. A path-scoped rule is scored from the transcript records that name it (a `nested_memory` attach, guard-read-whole-file\'s shell-route notice) and by a glob proxy over the files the session touched; an always-on rule is in every prompt, so its use is not observable at all. A plugin counts as installed only in the sessions a registry record reaches (its scope, project, install date and enable) or that loaded or used it; a hook scores from the rows naming its command, so one that only adds context is not observable; and a catalog-sourced row proves the stack ships the artifact, never that this project installed it._', '');
   for (const L of inventoryLayers(invUse)) {
     if (!L.rows) continue;
-    out.push(`### ${L.label.charAt(0).toUpperCase()}${L.label.slice(1)} (used ${L.usedInstalled} of ${L.total} installed${L.observedOnly ? `, +${L.observedOnly} used but in no inventory the run could read` : ''})`, '');
+    out.push(`### ${L.label.charAt(0).toUpperCase()}${L.label.slice(1)} (used ${L.usedInstalled} of ${L.total} installed${onDiskNote(L)}${L.observedOnly ? `, +${L.observedOnly} used but in no inventory the run could read` : ''})`, '');
     if (L.used.length) {
       out.push('| name | source | installed | used | how | first use |', '|---|---|---|---|---|---|');
       for (const r of L.used) out.push(`| ${r.name} | ${r.source} | ${installedCell(r)} | ${usedCell(r)} | ${r.how.join(', ')} | ${r.firstUse || ''} |`);

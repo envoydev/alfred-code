@@ -596,6 +596,18 @@ test('plan at a root carries a child\'s role-ask row from its preflight, never a
     assert.doesNotMatch(r.out, /workspace: join /);
 });
 
+test('plan names a child whose awareness file holds an older policy-rev, as an ask row', () =>
+{
+    const at = tree({ ws: { stamp: true, record: { children: ['api/tool'] } }, 'ws/api': { stamp: true, git: true }, 'ws/api/tool': { stamp: true, git: true, record: { parent: '../..' } } });
+    const awareness = path.join(at('ws/api/tool'), '.alfred', 'docs', 'awareness');
+    fs.mkdirSync(awareness, { recursive: true });
+    fs.writeFileSync(path.join(awareness, 'AGENTS-AWARENESS.md'), '<!-- policy-rev: 0000aaaa -->\n# Awareness\n');
+    const { src } = fakeSource();
+    const r = cli('plan', '--root', at('ws'), '--source', src);
+    assert.strictEqual(r.code, 0, r.out);
+    assert.match(r.out, /^project: api\/tool\t.*\n(?:  .*\n)*  policy-rev: stale installed=0000aaaa snapshot=[0-9a-f]+$/m, r.out);
+});
+
 // F24 (the 2026-10-28 workspace run): update-workspace.md asked for the project rows as one table, and the model built it
 // by hand; the plan now prints it, with a `total:` line the paste gate proves - only when a second project or a rescan
 // row is there, the case update-workspace.md is read in.

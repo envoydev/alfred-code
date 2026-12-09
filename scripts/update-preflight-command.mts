@@ -261,6 +261,7 @@ function changedClasses(compareLines: string[])
 // so a count taken from it could read 0 for items past the cap. The line says it was not counted instead.
 const TRUNCATED_LINE_RE = /^TRUNCATED\b/;
 const NOT_COUNTED_LINE = 'changed-here: not counted (the compare stops at 300 files)';
+const NOT_COUNTED_CHANGED_LINE = 'changed: not counted (the compare stops at 300 files)';
 // A hook's code on the plugin route: its thin `.js` entry and the `.mts` modules beside it. A `<hook>-command.mts` is
 // switched off with its hook, so HOOKS_OFF is read for the hook's name.
 const HOOK_CODE_RE = /\.(js|mts)$/;
@@ -669,6 +670,8 @@ function main(): void
         if (both) console.log(both);
         const ask = fs.existsSync(stampFile) ? ws.roleAsk(path.resolve(root), { env: process.env, when: 'update' }) : null;
         if (ask) console.log(`workspace: role-ask ${ask.case} ${ask.rel}`);
+        // The snapshot here is this script's own repo, so a child's awareness file is read against the policy the cascade installs.
+        console.log(policyRevLine(root, path.join(import.meta.dirname, '..')));
         return;
     }
     // init and configure read the instruction-file facts alone - no compare, no network.
@@ -700,7 +703,9 @@ function main(): void
         env: process.env, claudeDir: routeDir, scope: stampScope === 'local' ? 'local' : 'project',
         ledgerEnv: path.resolve(routeDir) === path.resolve(claudeDir) ? ledgerEnvOf(stampFile) : null,
     });
-    console.log(`changed: skills=${c.skills} agents=${c.agents} rules=${c.rules} hooks=${c.hooks} template=${c.template ? 'yes' : 'no'}`);
+    // A compare cut at the cap lists part of the release, so a count read from it would claim the rest is zero.
+    console.log(lines.some((line) => TRUNCATED_LINE_RE.test(line)) ? NOT_COUNTED_CHANGED_LINE
+        : `changed: skills=${c.skills} agents=${c.agents} rules=${c.rules} hooks=${c.hooks} template=${c.template ? 'yes' : 'no'}`);
     console.log(changedHere(lines, { claudeDir, stampFile, settings: layered || settings, routes }));
     console.log(`validate: ${spansMultipleReleases(lines.find(l => l.startsWith('version: '))) ? 'yes' : 'no'}`);
     console.log(policyRevLine(root, snapshot));

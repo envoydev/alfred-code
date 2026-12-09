@@ -357,7 +357,7 @@ function readBack(root: string, source: string, file: string, parentPlan: string
     return read.plan ? { file, plan: read.plan } : { why: read.why };
 }
 
-const ASK = [/^docs-move: offer /, /^instructions-file: .*\bupdate=ask/, /^instructions-both: ask$/, /^workspace: role-ask /];
+const ASK = [/^docs-move: offer /, /^instructions-file: .*\bupdate=ask/, /^instructions-both: ask$/, /^workspace: role-ask /, /^policy-rev: stale /];
 
 // The project's own asks, as update-preflight prints them for it.
 function asksOf(root: string)
