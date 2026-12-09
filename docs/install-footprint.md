@@ -13,6 +13,7 @@ Written at every scope:
   - `permissions.deny` - the secret-file rows. No `Agent(alfred-code:<seat>)` row is written; an update removes the ones an older install wrote.
   - the `env` block - the stack's own keys, and `ALFRED_CODE_SKILLS_VIA_PLUGIN` (`false` for the copy route, `true` for the plugin) once the agents route was switched; a switch never removes it.
   - the `attribution` keys - commit, PR and session-link attribution off, each only where the project set none.
+  - `skillListingBudgetFraction: 0.02` - Claude Code lists a skill's description only while the listing fits 1% of the context window, which kept 8 of 27 stack descriptions on a TypeScript install in a 200K window. At 2% every stack description fits. It is written only where no settings file (this one, `settings.json` or your account's) sets the key; a value you set stays, and an uninstall removes the key only while it holds 0.02.
   - custom memory's `autoMemoryEnabled: false` when the `ALFRED_CODE_MEMORY=custom` choice is made.
 - **`.claude/settings.json`** - nothing the stack writes itself. At project scope `claude plugin install` enables the plugins here. An older install's rows move to `settings.local.json` on the first update; a row you changed since it was written stays here, named in the update's report.
 - **`.claude/alfred-code.stamp`** - the source revision, your picks and a ledger of every write.

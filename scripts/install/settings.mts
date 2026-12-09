@@ -31,6 +31,8 @@ import { BRAND } from './brand.mts';
 import { valueHash } from './stamp-command.mts';
 import type { DenyRow, HookRow } from './stamp-command.mts';
 import * as settingsKeys from './settings-keys.mts';
+import { SKILL_BUDGET_KEY } from './skill-budget-constants.mts';
+import { seedSkillBudget, type SkillBudgetHolders } from './skill-budget.mts';
 import * as shellGuards from '../../stack/hooks/shell-guards-command.mts';
 import * as fileGuards from '../../stack/hooks/file-guards-command.mts';
 import * as historySession from '../../stack/hooks/history-session-command.mts';
@@ -71,7 +73,7 @@ type ChildEnv = { memberEnv?: Env, copies?: string[], seeds?: string[], hooksOff
 type WriteLedger = LedgerRows & { prior?: LedgerRows | null | undefined, shippedDeny?: string[] | undefined, releaseHooks?: HookSpecRow[] | undefined };
 /** the rows a write leaves for the ledger */
 type Managed = { file: string, env: Record<string, Rows>, deny: DenyRow[], hooks: HookRow[], settings: Record<string, Rows> };
-type WriteOptions = { file: string, hookSpecs?: HookSpecRow[], retiredHooks?: string[], denySpecs?: string[], retiredDeny?: string[], seatNames?: string[], mcpOff?: string[], dropEmptyApprovals?: boolean, catalog?: CatalogRow[], migrations?: Migrations, docsVersioning?: Decision | null | undefined, docsPath?: DocsPathStep | null | undefined, autoCompact?: Decision | null | undefined, memory?: Decision | null | undefined, hooksOff?: string[] | undefined, hooksAnswered?: boolean, inheritedEnv?: Env | null | undefined, renamed?: Renamed | null | undefined, inheritedOverrides?: Record<string, unknown> | null | undefined, sharedFile?: string | null | undefined, attribution?: { inherited?: Record<string, unknown> | undefined } | null | undefined, worktreeBase?: { inherited?: unknown } | null | undefined, compactWindows?: unknown, ledger?: WriteLedger, variablesFile?: string | null | undefined, childEnv?: ChildEnv | null | undefined, keepOwn?: boolean, carried?: Env | undefined, routeKey?: string | null | undefined, log?: Log, note?: Log, report?: Report | null | undefined };
+type WriteOptions = { file: string, hookSpecs?: HookSpecRow[], retiredHooks?: string[], denySpecs?: string[], retiredDeny?: string[], seatNames?: string[], mcpOff?: string[], dropEmptyApprovals?: boolean, catalog?: CatalogRow[], migrations?: Migrations, docsVersioning?: Decision | null | undefined, docsPath?: DocsPathStep | null | undefined, autoCompact?: Decision | null | undefined, memory?: Decision | null | undefined, hooksOff?: string[] | undefined, hooksAnswered?: boolean, inheritedEnv?: Env | null | undefined, renamed?: Renamed | null | undefined, inheritedOverrides?: Record<string, unknown> | null | undefined, sharedFile?: string | null | undefined, attribution?: { inherited?: Record<string, unknown> | undefined } | null | undefined, worktreeBase?: { inherited?: unknown } | null | undefined, skillBudget?: SkillBudgetHolders | null | undefined, compactWindows?: unknown, ledger?: WriteLedger, variablesFile?: string | null | undefined, childEnv?: ChildEnv | null | undefined, keepOwn?: boolean, carried?: Env | undefined, routeKey?: string | null | undefined, log?: Log, note?: Log, report?: Report | null | undefined };
 // The settings files this process wrote, by resolved path: the end-of-run check of an emptied .claude/settings.json asks
 // whether this run changed the file (`dropEmptySharedSettings`).
 const WRITTEN = new Set();
@@ -952,7 +954,7 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
         seatNames = [],
         mcpOff = [], dropEmptyApprovals = false, catalog = [], migrations = {},
         docsVersioning, docsPath = null, autoCompact = null, memory = null, hooksOff, hooksAnswered = false, inheritedEnv = null, renamed = null,
-        inheritedOverrides = null, sharedFile = null, attribution = null, worktreeBase = null, compactWindows = null, ledger = {},
+        inheritedOverrides = null, sharedFile = null, attribution = null, worktreeBase = null, skillBudget = null, compactWindows = null, ledger = {},
         variablesFile = null, childEnv = null, keepOwn = false, carried = {}, routeKey = null, log = () => {}, note = () => {}, report = null,
     } = opts;
     // R10: the last run's ledger (null - no stamp, or one from before it: the fallback) and the hook
@@ -1132,6 +1134,14 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
             log(`  ${label}: worktree.baseRef head - an isolated seat's worktree branches from this HEAD, not the remote default branch`);
         }
     }
+    // Claude Code lists a skill's description only while the listing fits 1% of the window; the stack raises it to 2%
+    // (skill-budget.mts): add-only, so an older install gets it on its next run and a value the user set stays.
+    const skillBudgetBefore = Object.hasOwn(data, SKILL_BUDGET_KEY);
+    if (skillBudget && seedSkillBudget(data, skillBudget))
+    {
+        changed = true;
+        log(`  ${label}: ${SKILL_BUDGET_KEY} ${String(data[SKILL_BUDGET_KEY])} - the skill listing keeps every stack description in a 200K window`);
+    }
     // Ruling 10: the override rides applyEnv's overlay, so a rename or a retire reaches it and a flag's decision lands in it.
     const overlay = own;
     // The ledger row of a key in a file - under the name it had before this run's renames, when it was renamed. A file the
@@ -1299,6 +1309,12 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     {
         const json = JSON.stringify(data.worktree.baseRef);
         if (!baseRefBefore || (priorSettings && priorSettings['worktree.baseRef'] === valueHash(json))) managedAttr['worktree.baseRef'] = valueHash(json);
+    }
+    // The skill listing budget: seeded this run, or listed at the value written. No release before this one wrote it.
+    if (Object.hasOwn(data, SKILL_BUDGET_KEY))
+    {
+        const json = JSON.stringify(data[SKILL_BUDGET_KEY]);
+        if (!skillBudgetBefore || (priorSettings && priorSettings[SKILL_BUDGET_KEY] === valueHash(json))) managedAttr[SKILL_BUDGET_KEY] = valueHash(json);
     }
     // Claude's own memory switch, when the custom-memory pass above wrote it or holds the stack's row for it.
     if (memOwned) managedAttr.autoMemoryEnabled = valueHash(JSON.stringify(data.autoMemoryEnabled));
@@ -1742,7 +1758,7 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
             if (Object.hasOwn(data, key) && empty(data[key])) { delete data[key]; changed = true; }
         if (!changed) continue;
         if (named && !Object.keys(data).length) { fs.rmSync(file, { force: true }); log(`  ${name} removed - it held nothing but the stack's entries`); }
-        else { putFile(file, stringifyLike(data, formatOf(fileText))); log(`  ${name}: the stack's env keys, deny entries, hook wirings and attribution / worktree / auto-compact / memory keys removed`); }
+        else { putFile(file, stringifyLike(data, formatOf(fileText))); log(`  ${name}: the stack's env keys, deny entries, hook wirings and attribution / worktree / skill-budget / auto-compact / memory keys removed`); }
     }
     if (!only) removeManagedVariables({ file: variablesFile, rows: (ledger.env || {})['.variables'] || {}, scope, log, note });
     if (keptOff.length)

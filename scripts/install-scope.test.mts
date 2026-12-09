@@ -17,6 +17,7 @@ import { ruleAt } from './install/copy.mts';
 import { loadManifest } from './install/manifest.mts';
 import { readBackSettings } from './install/settings.mts';
 import { seedRun, POSIX_ONLY, plantSharedInstall, outAt, stepAt } from './seed-sandbox.mts';
+import { SKILL_BUDGET_FRACTION, SKILL_BUDGET_KEY } from './install/skill-budget-constants.mts';
 
 // What a JSON file read from disk holds: the shape is the file's, not the type's.
 type Json = ReturnType<typeof JSON.parse>;
@@ -511,6 +512,7 @@ test('install-scope: a local install moved to project scope keeps its rows in se
     assert.ok(local.permissions.deny.includes('Read(.env)'));
     assert.ok(local.attribution && typeof local.attribution === 'object');
     assert.strictEqual(local.worktree.baseRef, 'head');
+    assert.strictEqual(local[SKILL_BUDGET_KEY], SKILL_BUDGET_FRACTION, 'the skill listing budget is raised');
     assert.strictEqual(typeof local.env.ALFRED_CODE_HOOKS_OFF, 'string');
     assert.deepStrictEqual([local.env.MINE, local.env.ALFRED_CODE_HISTORY], ['1', '7'], 'the user\'s own values moved or changed');
     assert.match(after.stamp, /^scope: project$/m);
@@ -818,6 +820,7 @@ for (const scope of ['project', 'user'])
         assert.strictEqual(typeof result.local.env.ALFRED_CODE_HOOKS_OFF, 'string');
         assert.ok(result.local.attribution && typeof result.local.attribution === 'object');
         assert.strictEqual(result.local.worktree.baseRef, 'head');
+        assert.strictEqual(result.local[SKILL_BUDGET_KEY], SKILL_BUDGET_FRACTION);
         assert.doesNotMatch(result.stamp, ROWS);
     });
 }
