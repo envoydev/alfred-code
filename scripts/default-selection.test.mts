@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { defaultPicks, selectionText } from './default-selection/apply.mts';
 import { parseArgs } from './install/args.mts';
-import { skipWithout, releaseExport, updateInstalled, POSIX_ONLY } from './seed-sandbox.mts';
+import { skipWithout, releaseExport, updateInstalled } from './seed-sandbox.mts';
 import path from 'node:path';
 import { OLD_TAGS, TS_PROJECT, agentsOf, cleanup, expected, graph, manifest, recs, run, sandbox, skillsOf, snapshot } from './default-selection-sandbox.mts';
 
@@ -47,7 +47,7 @@ test('--all is refused beside uninstall, and an update or install still takes it
     assert.equal(parseArgs(['update', '--all']).all, true);
 });
 
-test('a fresh install with no selection in a TypeScript project gets the TypeScript set', POSIX_ONLY, () =>
+test('a fresh install with no selection in a TypeScript project gets the TypeScript set', () =>
 {
     const box = sandbox(TS_PROJECT);
     try
@@ -64,7 +64,7 @@ test('a fresh install with no selection in a TypeScript project gets the TypeScr
     finally { cleanup(box); }
 });
 
-test('the same install with --all gets the whole library', POSIX_ONLY, () =>
+test('the same install with --all gets the whole library', () =>
 {
     const box = sandbox(TS_PROJECT);
     try
@@ -77,7 +77,7 @@ test('the same install with --all gets the whole library', POSIX_ONLY, () =>
     finally { cleanup(box); }
 });
 
-test('a project with no detected stack gets the baseline alone', POSIX_ONLY, () =>
+test('a project with no detected stack gets the baseline alone', () =>
 {
     const box = sandbox({ 'README.md': '# demo\n' });
     try
@@ -90,7 +90,7 @@ test('a project with no detected stack gets the baseline alone', POSIX_ONLY, () 
     finally { cleanup(box); }
 });
 
-test('a garbage package.json does not crash the detection and adds no stack', POSIX_ONLY, () =>
+test('a garbage package.json does not crash the detection and adds no stack', () =>
 {
     const box = sandbox({ 'package.json': '{ not json at all', 'README.md': '# demo\n' });
     try
@@ -101,7 +101,7 @@ test('a garbage package.json does not crash the detection and adds no stack', PO
     finally { cleanup(box); }
 });
 
-test('a project folder with no file at all gets the baseline alone', POSIX_ONLY, () =>
+test('a project folder with no file at all gets the baseline alone', () =>
 {
     const box = sandbox({});
     try
@@ -112,7 +112,7 @@ test('a project folder with no file at all gets the baseline alone', POSIX_ONLY,
     finally { cleanup(box); }
 });
 
-test('a re-run of the same install changes nothing', POSIX_ONLY, () =>
+test('a re-run of the same install changes nothing', () =>
 {
     const box = sandbox(TS_PROJECT);
     try
@@ -174,4 +174,26 @@ test('a root default selection leaves out a project installed below it', async (
         assert.deepEqual(after?.stacks, [], 'the installed child is its own project');
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
+
+// review-h4 M1: the fallback no case reached - a snapshot whose recommendations cannot be read gives no default, and the
+// installer then installs the whole library with NO_RECOMMENDATIONS_LINE.
+test('a snapshot with no readable recommendations gives no default selection', async () =>
+{
+    const fs = await import('node:fs');
+    const os = await import('node:os');
+    const { projectDefaultSelection } = await import('./default-selection/effects.mts');
+    const source = fs.mkdtempSync(path.join(os.tmpdir(), 'alfred-norecs-'));
+    const project = fs.mkdtempSync(path.join(os.tmpdir(), 'alfred-norecs-p-'));
+    try
+    {
+        const env = { CLAUDE_CONFIG_DIR: path.join(project, 'account'), HOME: path.join(project, 'home') };
+        assert.equal(projectDefaultSelection({ sourceDir: source, projectRoot: project, env }), null, 'no meta folder');
+        fs.mkdirSync(path.join(source, 'meta'));
+        fs.writeFileSync(path.join(source, 'meta', 'recommendations.json'), '{ not json');
+        assert.equal(projectDefaultSelection({ sourceDir: source, projectRoot: project, env }), null, 'garbage JSON');
+        fs.writeFileSync(path.join(source, 'meta', 'recommendations.json'), '[1, 2]');
+        assert.equal(projectDefaultSelection({ sourceDir: source, projectRoot: project, env }), null, 'an array, not an object');
+    }
+    finally { fs.rmSync(source, { recursive: true, force: true }); fs.rmSync(project, { recursive: true, force: true }); }
 });
