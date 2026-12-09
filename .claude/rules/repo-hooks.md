@@ -288,8 +288,12 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   when a hook fails'), the price being that a broken install blocks every shell call until fixed. The FILE dispatcher
   carries it too (audit 2026-10-30 HK-21, the plan's ruling: a crashed `file-guards.js` let a Read of a credential file
   through), so a broken install blocks every Read, Edit, Write and Grep as well; the secret guard's own
-  filesystem-server row carries it too (hooks audit 2026-11-19 B6-S3), and every other hook keeps the default
-  `continue`.
+  filesystem-server row carries it too (hooks audit 2026-11-19 B6-S3), and so does the commit gate's own
+  `^mcp__.*` row (`guard-ungated-commit.js`, the user's pick of 2026-12-09, in `BLOCK_ON_FAILURE`). The plugin entry sets it
+  also on the two Bash PreToolUse rows of the setup gates, `run-dir-gate.js` and `guard-layer-table.js`
+  (`build-marketplace.mts`; they are no copy-route hooks, so `BLOCK_ON_FAILURE` does not list them); the layer-table's
+  `AskUserQuestion` rows keep the default, since a slow hook there would stop the user's own answers. Every other hook
+  keeps the default `continue`.
   THE REMAINING PRICE of `node` as the one hook launcher (audit R10, the user's pick 'Keep node, warn early', 2026-11-27: a
   `sh` launcher would need Git Bash on Windows, and a plugin hook line is the same on every OS): a node that rests on one
   `~/.nvm/versions/node/<version>/` folder is gone with `nvm uninstall` of that version, and every hook then fails to start, so

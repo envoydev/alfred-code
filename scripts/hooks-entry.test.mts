@@ -302,16 +302,27 @@ test('the hooks audit\'s currency rows follow the hooks reference: DirectoryAdde
 // 2.1.295+). The shell-guard dispatcher carries it on both routes: its rm, force-push and secret guards are the ones a
 // crashed or stalled dispatcher would silently pass. Two more rows carry it since (below), and no other hook does. The copy route backfills it onto an older entry once, touches no
 // hook of the user's, and a re-run changes nothing.
-test('only the two dispatchers and the secret guard\'s read row block the call when they fail - plugin and copy routes, backfilled once (HK07)', () => {
+test('only the two dispatchers, the secret guard\'s read row, the MCP commit gate and the setup gates\' Bash rows block the call when they fail - backfilled once (HK07)', () => {
     const flagged = Object.entries(block).flatMap(([event, groups]) => groups.flatMap((b) => b.hooks.filter((h) => h.onFailure !== undefined)
         .map((h) => `${event} ${b.matcher} ${h.onFailure} ${scriptOf(h)}`)));
     // audit 2026-10-30 HK-21: the file dispatcher carries it too; hooks audit 2026-11-19 B6-S3: so does the secret guard's own
     // filesystem-server read row, the same read the file dispatcher refuses on failure
     const secretRead = block.PreToolUse?.find((b) => b.hooks.some((h) => scriptOf(h) === 'guard-secret-value.js'));
+    // the run-dir, layer-table and MCP commit gates (the user's pick, 2026-12-09): the commit gate's own `^mcp__.*` row
+    const commitGate = block.PreToolUse?.find((b) => b.hooks.some((h) => scriptOf(h) === 'guard-ungated-commit.js'));
     assert.deepStrictEqual(flagged.sort(), [`PreToolUse ${dispatcher.MATCHER} block shell-guards.js`, `PreToolUse ${fileDispatcher.MATCHER} block file-guards.js`,
-        `PreToolUse ${secretRead?.matcher} block guard-secret-value.js`].sort());
+        `PreToolUse ${secretRead?.matcher} block guard-secret-value.js`, `PreToolUse ${commitGate?.matcher} block guard-ungated-commit.js`].sort());
     const core = JSON.stringify(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'plugin-entries.json'), 'utf8')));
-    assert.strictEqual((core.match(/"onFailure":"block"/g) || []).length, 3, 'the generated entry carries it once per dispatcher and once on the secret guard\'s read row');
+    // The generated entry carries it on six rows: the two dispatchers, the secret guard's read row, the commit gate's MCP row, and
+    // the two Bash rows of the setup-plugin gates (run-dir-gate, guard-layer-table). The layer-table's AskUserQuestion rows keep none.
+    assert.strictEqual((core.match(/"onFailure":"block"/g) || []).length, 6, 'the generated entry carries it on six rows');
+    const entry = (JSON.parse(core) as { entries: { hooks: Record<string, { matcher?: string; hooks: { args?: string[]; onFailure?: string }[] }[]> }[] }).entries[0];
+    const blocking = Object.entries(entry?.hooks ?? {}).flatMap(([event, groups]) => groups.flatMap((g) => g.hooks.filter((h) => h.onFailure === 'block')
+        .map((h) => `${event} ${g.matcher} ${(h.args ?? []).join(' ').replace(/^\$\{CLAUDE_PLUGIN_ROOT\}\/(stack|setup-plugin)\/hooks\//, '')}`)));
+    assert.deepStrictEqual(blocking.sort(), [`PreToolUse ${dispatcher.MATCHER} shell-guards.js`, `PreToolUse ${fileDispatcher.MATCHER} file-guards.js`,
+        `PreToolUse ${secretRead?.matcher} guard-secret-value.js`, 'PreToolUse ^mcp__.* guard-ungated-commit.js', 'PreToolUse Bash guard-layer-table.js', 'PreToolUse Bash run-dir-gate.js'].sort());
+    const askRows = (entry?.hooks.PreToolUse ?? []).filter((g) => g.matcher === 'AskUserQuestion').flatMap((g) => g.hooks);
+    assert.ok(askRows.length > 0 && askRows.every((h) => h.onFailure === undefined), 'the layer-table AskUserQuestion rows keep the default');
     assert.match(core, /shell-guards\.js"\],"timeout":\d+,"onFailure":"block"/, 'on the dispatcher');
     assert.match(core, /file-guards\.js"\],"timeout":\d+,"onFailure":"block"/, 'on the file dispatcher');
     assert.match(core, /guard-secret-value\.js"\],"timeout":\d+,"onFailure":"block"/, 'on the secret guard\'s read row');
@@ -319,6 +330,8 @@ test('only the two dispatchers and the secret guard\'s read row block the call w
     assert.strictEqual(onFailureFor('shell-guards.js', 'PreToolUse'), 'block');
     assert.strictEqual(onFailureFor('file-guards.js', 'PreToolUse'), 'block');
     assert.strictEqual(onFailureFor('guard-secret-value.js', 'PreToolUse'), 'block');
+    assert.strictEqual(onFailureFor('guard-ungated-commit.js', 'PreToolUse'), 'block');
+    assert.strictEqual(onFailureFor('guard-ungated-commit.js', 'PostToolUse'), undefined);
     for (const [file, event] of [['guard-stop-contract.js', 'Stop'], ['instrument-tool-usage.js', 'PreToolUse'], ['shell-guards.js', 'PostToolUse'], ['file-guards.js', 'PostToolUse'],
         ['guard-secret-value.js', 'PostToolUse'], ['guard-secret-value.js', 'PostToolUseFailure'], ['guard-secret-value.js', 'SessionStart']])
     {
@@ -349,6 +362,29 @@ test('only the two dispatchers and the secret guard\'s read row block the call w
         fs.rmSync(file);
         writeSettings(opts);
         assert.deepStrictEqual((JSON.parse(fs.readFileSync(file, 'utf8')) as SettingsFile).hooks.PreToolUse?.flatMap((e) => e.hooks).map((h) => h.onFailure), ['block']);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// The MCP commit gate (the user's pick, 2026-12-09): an install from before the key keeps its `^mcp__.*` row unchanged on
+// disk, and the installer's update run backfills the key onto it, once, beside the user's own hook on the same matcher.
+test('the update run backfills onFailure onto an older commit-gate row and leaves the user\'s hook alone', () => {
+    const { writeSettings, hookCommand } = require('./install/settings.mts') as typeof import('./install/settings.mts');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hooks-entry-commit-gate-'));
+    try {
+        const file = path.join(dir, '.claude', 'settings.json');
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        const cmd = hookCommand('guard-ungated-commit.js', '').command;
+        const mine = { type: 'command', command: 'node my-own-mcp-hook.js', timeout: 5 };
+        fs.writeFileSync(file, JSON.stringify({ hooks: { PreToolUse: [{ matcher: '^mcp__.*', hooks: [{ type: 'command', command: cmd, timeout: 10 }, mine] }] } }));
+        const opts = { file, catalog: JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')).env, migrations: {}, log: () => {}, note: () => {},
+            hookSpecs: [{ file: 'guard-ungated-commit.js', matcher: '^mcp__.*' }] };
+        writeSettings(opts);
+        const hooks = ((JSON.parse(fs.readFileSync(file, 'utf8')) as SettingsFile).hooks.PreToolUse ?? []).flatMap((e) => e.hooks);
+        assert.deepStrictEqual(hooks.filter((h) => h.command === cmd).map((h) => h.onFailure), ['block'], 'backfilled onto the older row, not doubled');
+        assert.deepStrictEqual(hooks.filter((h) => h.command === mine.command), [mine], 'the user\'s own hook is untouched');
+        const before = fs.readFileSync(file, 'utf8');
+        writeSettings(opts);
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), before, 'a re-run changes nothing');
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
