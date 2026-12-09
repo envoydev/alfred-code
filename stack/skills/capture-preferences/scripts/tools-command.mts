@@ -516,11 +516,21 @@ export const accountFileOf = (env: Env = process.env): string => path.join(env.C
 // file is the CLI's own and whole only as an object; a 0-byte, array or scalar one is unreadable.
 function registrationsAt(scope: string, { projectRoot, accountFile }: { projectRoot: string; accountFile: string }): Registrations
 {
-    const file = scope === 'project' ? path.join(projectRoot, '.mcp.json') : accountFile;
+    const read = readRegistrationFile(scope === 'project' ? path.join(projectRoot, '.mcp.json') : accountFile, scope);
+    return 'state' in read ? { state: read.state, servers: {} } : { state: 'read', servers: serversAt(scope, read.data, projectRoot) };
+}
+// One registration file parsed: its state where it cannot be read, else its data - null for an empty project file.
+function readRegistrationFile(file: string, scope: string): { state: string } | { data: RegistrationFile | null }
+{
     let data: RegistrationFile | null;
     try { const raw = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''); data = raw.trim() ? JSON.parse(raw) : scope === 'project' ? {} : null; }
-    catch (err) { return { state: (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : 'unreadable', servers: {} }; }
-    if (scope !== 'project' && (!data || typeof data !== 'object' || Array.isArray(data))) return { state: 'unreadable', servers: {} };
+    catch (err) { return { state: (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'absent' : 'unreadable' }; }
+    if (scope !== 'project' && (!data || typeof data !== 'object' || Array.isArray(data))) return { state: 'unreadable' };
+    return { data };
+}
+// A scope's servers out of its parsed file: the project file's and the account file's top-level `mcpServers`, or this project's entry under `projects`.
+function serversAt(scope: string, data: RegistrationFile | null, projectRoot: string): Registrations['servers']
+{
     let servers = data && data.mcpServers;
     if (scope === 'local')
     {
@@ -538,7 +548,16 @@ function registrationsAt(scope: string, { projectRoot, accountFile }: { projectR
         }
         servers = (hit || {}).mcpServers;
     }
-    return { state: 'read', servers: servers && typeof servers === 'object' && !Array.isArray(servers) ? servers as Registrations['servers'] : {} };
+    return servers && typeof servers === 'object' && !Array.isArray(servers) ? servers as Registrations['servers'] : {};
+}
+// The account file's servers for this project, local scope before user scope, from ONE read - none when the file is missing, not JSON or over the cap, and `overCap` says the last.
+function accountServers(accountFile: string, projectRoot: string): { servers: Registrations['servers'][]; overCap: boolean }
+{
+    let size = 0;
+    try { size = fs.statSync(accountFile).size; } catch { return { servers: [], overCap: false }; }
+    if (size > ACCOUNT_FILE_MAX_BYTES) return { servers: [], overCap: true };
+    const read = readRegistrationFile(accountFile, 'user');
+    return { servers: 'data' in read ? ['local', 'user'].map((scope) => serversAt(scope, read.data, projectRoot)) : [], overCap: false };
 }
 export function registrations({ projectRoot, accountFile = accountFileOf() }: { projectRoot: string; accountFile?: string }): Record<string, Registrations>
 {
@@ -885,22 +904,18 @@ export function mainReach({ projectRoot, env = process.env, adapters = readAdapt
     const enabled = enabledPlugins(projectRoot, env);
     for (const [type, t] of Object.entries(types))
         for (const plugin of t.stack) if (enabled.get(plugin) === true) add(type, prefixOf(plugin, plugin), t.tools);
-    const project = registrationsAt('project', { projectRoot, accountFile: accountFileOf(env) }).servers;
-    for (const [name, def] of Object.entries(project))
+    const addServers = (found: Registrations['servers']): void =>
     {
-        const c = classify(def, { adapters });
-        if (c.type) add(c.type, prefixOf(name), (types[c.type] as AdapterType).tools);
-    }
-    const accountFile = accountFileOf(env);
-    let overCap = false;
-    try { overCap = fs.statSync(accountFile).size > ACCOUNT_FILE_MAX_BYTES; } catch { /* missing: nothing to read */ }
-    if (!overCap)
-        for (const scope of ['local', 'user'])
-            for (const [name, def] of Object.entries(registrationsAt(scope, { projectRoot, accountFile }).servers))
-            {
-                const c = classify(def, { adapters });
-                if (c.type) add(c.type, prefixOf(name), (types[c.type] as AdapterType).tools);
-            }
+        for (const [name, def] of Object.entries(found))
+        {
+            const c = classify(def, { adapters });
+            if (c.type) add(c.type, prefixOf(name), (types[c.type] as AdapterType).tools);
+        }
+    };
+    const project = registrationsAt('project', { projectRoot, accountFile: accountFileOf(env) }).servers;
+    addServers(project);
+    const account = accountServers(accountFileOf(env), projectRoot);
+    for (const found of account.servers) addServers(found);
     for (const sv of Object.values(inv))
     {
         if (!sv || !sv.type || !sv.prefix) continue;
@@ -910,7 +925,7 @@ export function mainReach({ projectRoot, env = process.env, adapters = readAdapt
     }
     // The install-time language-server check: no file yet keeps LSP, as before it existed.
     const coverage = lsp.readCoverage(projectRoot);
-    return { builtins: new Set(adapters.builtins || []), servers, load: true, lspNone: !!coverage && coverage.settled !== false && !coverage.covered.length, ...(overCap ? { skipped: [ACCOUNT_FILE_SKIPPED] } : {}) };
+    return { builtins: new Set(adapters.builtins || []), servers, load: true, lspNone: !!coverage && coverage.settled !== false && !coverage.covered.length, ...(account.overCap ? { skipped: [ACCOUNT_FILE_SKIPPED] } : {}) };
 }
 
 // A frontmatter list, as a comma line or a YAML list under the key; null when the key is absent.

@@ -179,6 +179,18 @@ export function statusAccount(): string
     return statusAccountDir;
 }
 
+// An empty account folder a suite hands a hook as CLAUDE_CONFIG_DIR when the case sets none of its own, so no hook reads the
+// machine's real account file (`.claude.json`, which the tool order's reach now reads at every start). One per process.
+let emptyAccountDir: string | null = null;
+export function emptyAccount(): string
+{
+    if (emptyAccountDir) return emptyAccountDir;
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'hook-suite-empty-account-')));
+    emptyAccountDir = dir;
+    process.once('exit', () => { try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* gone */ } });
+    return dir;
+}
+
 // What a hook run decided, as one word. `r` is a spawnSync result (`status`) or a dispatcher result (`code`): a raw exit 2
 // is 2; else stdout read as ONE JSON object gives its permissionDecision when `ask` or `deny`; else 0. Non-empty stdout
 // that opens with `{` and does not parse as one object throws - two JSON objects read as no decision in Claude Code.

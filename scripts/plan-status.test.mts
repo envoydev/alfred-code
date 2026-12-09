@@ -83,6 +83,7 @@ test('validate names each problem by its field; an unknown key is none', () =>
     assert.match(head(bad((s) => { s.tasks.push(task({ doneAt: 'yesterday' })); })), /^tasks\[0\]\.doneAt - /);
     assert.match(head(bad((s) => { s.gate = { at: 'x', verdict: 'passed', block: '' }; })), /^gate\.at - /);
     assert.match(head(bad((s) => { s.approval = { mode: 'auto', words: null }; })), /^approval\.mode - /);
+    for (const mode of ['session', 'agents', 'serial', null]) assert.deepStrictEqual(bad((s) => { s.approval = { mode, words: null }; }), [], `an approval of mode ${mode} is valid`);
     assert.match(head(bad((s) => { s.decisions.push({ at: 'x' }); })), /^decisions\[0\]\.at - /);
     assert.match(head(bad((s) => { s.resume = null; })), /^resume - /);
     assert.strictEqual(bad((s) => { delete s.title; delete s.gate; }).length, 2, 'every problem, not the first alone');
@@ -421,12 +422,29 @@ test('approve: syncs, stamps the time with the mode or the words; the same appro
     assert.deepStrictEqual(read(w).approval, { mode: null, words: 'go ahead,\n"ship" it' });
 });
 
+// A serial-seats pick (the user's pick, 2026-12-09) is its own stamp mode: recorded as `agents` it read back as the parallel
+// dispatch on a resume, which is the shared-tree build the mode exists to stop. An older file with `session` or `agents` reads as before.
+test('approve: --mode serial is a third mode, printed and kept apart from agents; an older agents or session file still reads', () =>
+{
+    const p = plan();
+    assert.deepStrictEqual(lines(ok(call(p, ['approve', '--plan', 'csv', '--mode', 'serial'], '', '2026-11-13T10:05:00Z'))),
+        [`plan-status: approve ok - plan csv (${REL})`, 'Approved: 2026-11-13T10:05Z - mode serial', 'Resume: next task 1']);
+    assert.deepStrictEqual(read(p).approval, { mode: 'serial', words: null });
+    assert.match(lines(ok(call(p, ['resume', '--plan', 'csv']))).join('\n'), /^Approved: 2026-11-13T10:05Z - mode serial$/m, 'a resume reads it back');
+    for (const old of ['agents', 'session'])
+    {
+        const q = plan();
+        ok(call(q, ['approve', '--plan', 'csv', '--mode', old], '', '2026-11-13T10:05:00Z'));
+        assert.match(lines(ok(call(q, ['resume', '--plan', 'csv']))).join('\n'), new RegExp(`^Approved: 2026-11-13T10:05Z - mode ${old}$`, 'm'), `an approval of mode ${old} reads as before`);
+    }
+});
+
 test('approve: refused with neither a mode nor words, a mode that is none, no task, a bad card - and nothing is written', () =>
 {
     const p = plan();
-    refused(call(p, ['approve', '--plan', 'csv']), 2, /^plan-status: approve needs --mode session\|agents or a words: line\n$/);
+    refused(call(p, ['approve', '--plan', 'csv']), 2, /^plan-status: approve needs --mode session\|agents\|serial or a words: line\n$/);
     refused(call(p, ['approve', '--plan', 'csv'], 'words:\n'), 2, /approve needs --mode/);
-    refused(call(p, ['approve', '--plan', 'csv', '--mode', 'auto']), 2, /^plan-status: --mode is session or agents\n$/);
+    refused(call(p, ['approve', '--plan', 'csv', '--mode', 'auto']), 2, /^plan-status: --mode is session, agents or serial\n$/);
     const empty = plan({ md: markdown([]) });
     refused(call(empty, ['approve', '--plan', 'csv', '--mode', 'session']), 2, /^plan-status: approve refused: no task\n$/);
     const bad = plan({ md: markdown([[1, 'A', 5], [1, 'B', 5]]) });

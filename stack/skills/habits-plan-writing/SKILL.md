@@ -109,7 +109,7 @@ The heredoc is one way to hand the text over; any shell's way of piping text in 
 |---|---|
 | the plan is written, and after every edit to it before approval | `sync` |
 | the plan review's eight-field block | `gate` - the block on stdin, as printed |
-| the approval | `approve --mode session` or `--mode agents`; on its own, `words:` the user's, verbatim |
+| the approval | `approve --mode session`, `--mode agents` or `--mode serial`; on its own, `words:` the user's, verbatim |
 | before a task's code | `start --task <id>` |
 | after its gate | `done --task <id>` - `result:` |
 | a task waiting on a run that has not happened | `block --task <id>` - `needs:` |
@@ -148,7 +148,7 @@ An estimate is rewritten with its card's scope only before approval, followed by
 A plan written before the folder shape is one file, `<docs-path>/work/plans/<feature>.md`. It is read and stamped where it is - never moved, never converted, and no new plan is written this way. It has no `status.json`, so the script does not take it, and its stamps go into the file:
 
 - the header carries a `Resume:` line and each card a `- status:` line (`TODO`, `IN_PROGRESS`, `DONE (<the acceptance command's quoted result>)`, `IN_PROGRESS` plus `needs: <the run>`, `FAILED` plus the ask);
-- the plan review's eight-field block, `Gated:` last, then ONE `Approved:` line under the header (`Approved: <date> - mode <session|agents>`, or `- "<the user's words, verbatim>"`);
+- the plan review's eight-field block, `Gated:` last, then ONE `Approved:` line under the header (`Approved: <date> - mode <session|agents|serial>`, or `- "<the user's words, verbatim>"`);
 - build-time judgment calls are appended to its `## Decisions` ledger;
 - `Resume:` is rewritten after every tick and at every stop, and a card ticked `DONE` collapses to its title, its status line, its `estimate:` line and one evidence pointer;
 - `Completed: <date>` with the per-task evidence table closes the file, and a new scope after it starts a new plan.

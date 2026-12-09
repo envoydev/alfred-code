@@ -20,7 +20,7 @@ The plan is the whole input - not the chat that produced it. In a long build the
 
 ## Build mode - this chat or the implementer seats
 
-1. **Pick the mode.** When the invocation names no mode and no calling flow has already recorded one (`task-solve`'s `mode <session|agents>` approval line, an orchestrator's brief), ask ONE question before building and hold the answer; a mode the run already picked is inherited, never re-asked. The mark sits on the mode the `habits-execution-strategy` verdict picks (`parallel seats` moves it to the seats, listed first):
+1. **Pick the mode.** When the invocation names no mode and no calling flow has already recorded one (`task-solve`'s `mode <session|agents|serial>` approval line, an orchestrator's brief), ask ONE question before building and hold the answer; a mode the run already picked is inherited, never re-asked. The mark sits on the mode the `habits-execution-strategy` verdict picks (`parallel seats` moves it to the seats, listed first):
 
    ```ask
    Build here or through the implementer seats? <the verdict's reason>

@@ -19,7 +19,7 @@ run-time load.
 ## State - the plan folder is truth and cursor
 
 - **The plan folder** (`<docs-path>/work/plans/<feature>/`): `<feature>.md` the design, frozen at approval; `status.json` every stamp, tick and the resume note - the one cursor (step, modes, next task). Each stop runs `cursor` before its ask. Never edit `status.json`, `scoring.json` or an approved plan: only the script writes. On any conflict, the folder wins.
-- **Handoff notes** (`node .claude/hooks/handoff.js`) are the seats' hand-offs in agents mode
+- **Handoff notes** (`node .claude/hooks/handoff.js`) are the seats' hand-offs in agents and serial modes
   (`<feature>/<contract_version>/<seat>/<task>`), never a second cursor.
 
 **On invocation, resume before starting** - both before step 1, in this order:
@@ -120,10 +120,11 @@ On `path: merged`, steps 1 and 2 are ONE step, run by `references/full-spec.md`.
 Full spec - designed and audited in one step (<the Passes: line>; <the Gated: verdict>). Build it as planned <in this session | through the seats>: <the mode-fit reason>.
 - 'Build as planned - in this session (Recommended)' - <why the tasks fit one chat>
 - 'Build as planned - dispatch the agent seats' - <independent tasks that build in parallel>
+- 'Build as planned - dispatch the seats one at a time' - <4+ serial cards in one tree>
 - 'Not yet - changes needed' - edit the plan, or I ask what to change
 ```
 
-The stamps are step 2's and 3's (`gate`, `approve --mode <session|agents>`), and the mark moves to the seats option on step 3's mode-fit rule.
+The stamps are step 2's and 3's (`gate`, `approve --mode <session|agents|serial>`), and the mark follows step 3's mode-fit rule.
 
 ## The steps
 
@@ -157,23 +158,23 @@ line names: a POINTER for the user to type, never a call.
    The plan is gated. Build it <in this session | through the seats>: <the mode-fit reason>.
    - 'Approve - build in this session (Recommended)' - <why the tasks fit one chat>
    - 'Approve - dispatch the agent seats' - <independent tasks that build in parallel>
-   - 'Approve - dispatch the seats one at a time' - <4 or more serial task cards that share one tree>
+   - 'Approve - dispatch the seats one at a time' - <4+ serial cards in one tree>
    - 'Not yet - changes needed' - edit the plan, or I ask what to change
    - 'Resume in a fresh session' - required past the fresh-session trigger above
    ```
 
    The mark moves to the seats option when the mode-fit rule picks it for THIS plan, and to the fresh option where the resume rule above marks it. Approval and mode arrive as one answer; an Other answer
    with no mode is re-asked, never defaulted (a mode the invocation named leaves only approve / not-yet - restate it).
-   Record it with `approve --mode <session|agents>` after the answer, quoting the pick as the approval
+   Record it with `approve --mode <session|agents|serial>` after the answer, quoting the pick as the approval
    words - nothing builds without it.
 4. **BUILD** - per the approved mode:
    - *session*: run `task-implement` - it starts, ticks and resumes each task through the script.
-   - *serial seats* (recorded as `agents`): the same dispatch, one seat at a time; the session edits and builds nothing while a seat runs.
+   - *serial seats* (`approve --mode serial`): the agents dispatch, ONE seat at a time; the session edits nothing meanwhile.
    - *agents*: fan the task cards out to the matching `<stack>-implementer` seats, each dispatched
      exactly as the roster spells it, by the
      step mechanics' dispatch rules - the approval stamp first, the contract version and the card's
      docs anchors in every brief, no isolation, no `model:` override.
-   Both modes build to the step mechanics' bar and build-time stop list. State what blocks
+   Every mode builds to the step mechanics' bar and build-time stop list. State what blocks
    and what is done, then ONE ask - never 'retry the same command' or 'you run it':
 
    ```ask

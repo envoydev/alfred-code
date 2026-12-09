@@ -13,7 +13,7 @@ this cycle, not remembered from an earlier one.
 - Mode fit - the step-3 approve ask
 - The APPROVAL stamp - writing it, and its lifetime
 - Agents-mode dispatch - step 4
-- The build bar - both modes
+- The build bar - every mode
 - Background runs - the one start line
 - Reviewer fit - the step-4 stop's recommendation
 - Conformance - step 5
@@ -37,8 +37,8 @@ Three build modes, the recommendation decided per plan by the `Execution:` verdi
   task cards, each owned by one stack's seat, where the cards depend on each other or share a build output.
 
 The verdict maps straight to the mark: `parallel seats` recommends agents; `serial` with 4 or more task cards recommends serial seats;
-`serial` with fewer cards, and `batched`, recommend session. A pick of serial seats is recorded as `approve --mode agents` (the stamp keeps its two modes);
-the dispatch is one seat at a time. The approval is recorded (`approve`) after this ask is answered, quoting the answer - never
+`serial` with fewer cards, and `batched`, recommend session. A pick of serial seats is recorded as `approve --mode serial`, never `agents`, so a resumed build
+dispatches one seat at a time. The approval is recorded (`approve`) after this ask is answered, quoting the answer - never
 in the same step as the gate block, ahead of the ask. A plan whose cards own their files and verify alone recommends agents - building
 it one card after another loses time and buys no quality. A fixed default is not a recommendation. Agents and serial-seats modes exist only where subagent dispatch is
 available; where it is not, the ask offers session only and says so.
@@ -91,9 +91,9 @@ session the only orchestrator:
 - **The card's docs anchors ride the brief** - the `docs.js where <file>` section ids the design
   read for the card's files - so the seat reads those sections instead of re-orienting or skipping
   it (measured: 0 docs reads in 18 of 18 seat transcripts whose briefs named none).
-- **No isolation.** Serial seats work in the shared tree too. Dispatch into the shared tree, never a separate worktree: the seats build on the
+- **No isolation.** Dispatch into the shared tree, never a separate worktree: the seats build on the
   plan, keys and files this cycle has not committed, which a worktree cut from HEAD does not hold
-  (measured: a worktree seat stopped and re-dispatched).
+  (measured: a worktree seat stopped and re-dispatched). Serial seats work in the shared tree too.
 - **No `model:` override.** The seat's frontmatter pin is its model; a dispatch names one only when
   the user did. An execution method the user named (a subagent-driven one) sets the ORDER of the
   dispatches, never the seat type or its model (measured: 19 of 19 dispatches overridden).
@@ -102,13 +102,13 @@ session the only orchestrator:
   step-5 review / step-6 done-gate. A red build/test routes per the repair-agent rules; tick the
   plan's status file per task as reports land.
 
-## The build bar - both modes
+## The build bar - every mode
 
-Both modes build to the bar `task-implement` and every `<stack>-implementer` seat carry - the
+Every mode builds to the bar `task-implement` and every `<stack>-implementer` seat carry - the
 quality loop's five stages met on the first pass, comments carrying the why, each judgment call
 decided against the codebase's precedent - and the plan's decisions grow through `decide` as they
 land: recorded directly in session mode, folded in from each seat's `decisions:` report lines as
-its report lands in agents mode. A mid-build how-to-build question is a protocol violation.
+its report lands in agents or serial mode. A mid-build how-to-build question is a protocol violation.
 Build-time stops are for what the BUILD cannot decide - scope beyond the plan, a decision the plan
 left open that the code now forces, an EXTERNAL blocker (a dependency down, a credential missing, a
 locked file). A tool the environment blocks is not yet a blocker: `task-implement`'s in-session route

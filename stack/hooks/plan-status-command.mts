@@ -28,6 +28,10 @@ export const KEYS = ['schema', 'title', 'updatedAt', 'approvedAt', 'completedAt'
     'retiredIds', 'dropped', 'gate', 'approval', 'resume', 'decisions', 'deviations', 'conformance', 'completion'];
 export const TASK_KEYS = ['id', 'title', 'status', 'estimateMin', 'startedAt', 'doneAt', 'result', 'needs', 'why', 'card', 'by'];
 export const CAPS = { result: 2000, field: 1000, card: 6000, gate: 4000 };
+// The build mode an approval records. `serial` is serial seats: one implementer seat at a time in the shared tree, so a resume never reads it as the parallel `agents`.
+const APPROVAL_MODES = ['session', 'agents', 'serial'] as const;
+type ApprovalMode = typeof APPROVAL_MODES[number];
+const isApprovalMode = (v: unknown): v is ApprovalMode => APPROVAL_MODES.some((m) => m === v);
 const TASK_ID = /^[1-9]\d*$/;
 const LISTS = ['reopens', 'retiredIds', 'dropped', 'decisions', 'deviations'];
 const TEMP_STALE_MS = 60000;
@@ -50,7 +54,7 @@ export interface Task
     [key: string]: unknown;
 }
 export type Gate = { at: string; verdict: string; block: string };
-export type Approval = { mode: 'session' | 'agents' | null; words: string | null };
+export type Approval = { mode: ApprovalMode | null; words: string | null };
 export type Resume = { note: string | null; next: string | null; at: string };
 export type Conformance = { at: string; verdict: string; reviewer: string | null; skipped: string | null };
 export type Completion = { suite: string | null; open: string[] };
@@ -185,7 +189,7 @@ export function validate(status: unknown): string[]
         shape(status.gate, 'gate', ['at', 'verdict', 'block'], (k, v, field) => (k === 'at' ? time(v, field) : need(typeof v === 'string', field, 'not a string')));
     if (has.has('approval') && status.approval !== null)
         shape(status.approval, 'approval', ['mode', 'words'], (k, v, field) =>
-            (k === 'mode' ? need(v === null || v === 'session' || v === 'agents', field, 'not session, agents or null') : text(v, field)));
+            (k === 'mode' ? need(v === null || isApprovalMode(v), field, 'not session, agents, serial or null') : text(v, field)));
     if (has.has('resume'))
         shape(status.resume, 'resume', ['note', 'next', 'at'], (k, v, field) => (k === 'at' ? time(v, field) : text(v, field)));
     for (const k of ['reopens', 'dropped', 'decisions', 'deviations'])
@@ -626,10 +630,10 @@ const approvedLine = (st: Status): string => `Approved: ${st.approvedAt} - ${st.
 function verbApprove(plan: PlanRef, ctx: Ctx): Done
 {
     const mode = ctx.flags.mode;
-    if (mode !== undefined && mode !== 'session' && mode !== 'agents') usage('--mode is session or agents');
+    if (mode !== undefined && !isApprovalMode(mode)) usage('--mode is session, agents or serial');
     const { words } = labelled(ctx.stdin, { words: CAPS.field });
-    if (mode === undefined && words === undefined) usage('approve needs --mode session|agents or a words: line');
-    const approval: Approval = { mode: mode === 'session' || mode === 'agents' ? mode : null, words: words || null };
+    if (mode === undefined && words === undefined) usage('approve needs --mode session|agents|serial or a words: line');
+    const approval: Approval = { mode: isApprovalMode(mode) ? mode : null, words: words || null };
     return mutate(plan, 'approve', (status, c) =>
     {
         if (c.created || status.approvedAt === null || status.reopenedAt !== null)

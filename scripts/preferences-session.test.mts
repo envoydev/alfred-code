@@ -652,7 +652,7 @@ function hookAsync(p: Project, payload: Payload): Promise<AsyncRun>
 {
     return new Promise<AsyncRun>((resolve) =>
     {
-        const child = spawn(process.execPath, [HOOK], { cwd: p.root, env: { ...process.env, CLAUDE_PROJECT_DIR: p.root } });
+        const child = spawn(process.execPath, [HOOK], { cwd: p.root, env: { ...process.env, CLAUDE_PROJECT_DIR: p.root, CLAUDE_CONFIG_DIR: p.config } });
         let stdout = '';
         child.stdout.on('data', (d: Buffer) => { stdout += d; });
         child.on('close', (status) => resolve({ status, stdout, stderr: '' }));

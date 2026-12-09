@@ -20,7 +20,7 @@ The measurements behind these rules live in `references/evidence.md` - an audit 
 
 - Fires before the first edit of a task that needs more than a few steps across more than one file or subtask, spans stacks, touches auth, a migration or a public contract, or would fan work out to seats. A small task settles route, mode and model inline from the always-on line (a direct edit, one agent, batched calls, the session's model) - no load.
 - It decides the route, the mode, the model and the check tiers. Test-first (`habits-test-first`) still runs inside each track, and this skill never replaces it.
-- Inside a flow that owns dispatch - the solve flows, the diagnose flow, the version-upgrade flow - the flow calls it before its build-mode ask (the upgrade flow's approval gate) or its fix task cards. The route is then the flow, so it supplies the mode and the model in the `Execution:` verdict and the option it recommends; the flow keeps the plan file, the approval gate, the dispatch and the seats. A `serial` verdict moves the gate's mark to the in-session option (to serial seats from 4 task cards), never past the gate: the flow's seats stand until the user picks in-session there.
+- Inside a flow that owns dispatch - the solve flows, the diagnose flow, the version-upgrade flow - the flow calls it before its build-mode ask (the upgrade flow's approval gate) or its fix task cards. The route is then the flow, so it supplies the mode and the model in the `Execution:` verdict and the option it recommends; the flow keeps the plan file, the approval gate, the dispatch and the seats. A `serial` verdict moves the gate's mark to the in-session option - to the serial-seats option from 4 task cards, where the flow offers one - never past the gate: the user's pick there decides whether seats run.
 
 ## Route - where the work runs
 
@@ -111,7 +111,7 @@ Execution: route direct - mode serial - model session - the DTO lands first, bot
 ```
 
 Inside a flow, the recommended option follows the verdict: `parallel seats` marks the flow's
-seats option; `serial` with 4 or more task cards marks the serial-seats option; `serial` with fewer cards, and `batched`, the in-session one. Where no dispatch is available,
+seats option; `serial` with 4 or more task cards marks the serial-seats option where the flow offers one, else the in-session one; `serial` with fewer cards, and `batched`, the in-session one. Where no dispatch is available,
 `parallel seats` becomes batched calls in this session, said in the verdict.
 
 ## The plan - inline, five to ten lines
