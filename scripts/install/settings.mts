@@ -99,7 +99,9 @@ export const HOOK_TIMEOUT = 10;
 // The shell-guard dispatcher runs every shell guard in one process, so its budget is theirs summed:
 // each guard keeps the 10s it had as its own hook.
 // history-session's Stop carries the turn check (history-session-command.mts wiringRows), so it takes the check's 60s.
-export const HOOK_TIMEOUTS = { 'check-turn-build.js': { Stop: 60 }, 'history-session.js': { Stop: 60 }, [`${shellGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * shellGuards.GUARDS.length },
+// The commit gate's own `^mcp__.*` row fails closed (BLOCK_ON_FAILURE), so a cold start that outlasts 10 s would refuse an MCP call
+// the gate never judged: it takes 30 s, and its own 8 s refusal inside it is unchanged.
+export const HOOK_TIMEOUTS = { 'check-turn-build.js': { Stop: 60 }, 'history-session.js': { Stop: 60 }, 'guard-ungated-commit.js': { PreToolUse: 30 }, [`${shellGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * shellGuards.GUARDS.length },
     [`${fileGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * fileGuards.GUARDS.length } };
 export const timeoutFor = (file: string, event: string): number => ((HOOK_TIMEOUTS as Record<string, Record<string, number> | undefined>)[file] || {})[event] || HOOK_TIMEOUT;
 // A hook whose only work is a side effect runs with `async: true`: the call never waits on its node spawn, and an async

@@ -1571,7 +1571,7 @@ function batchProblem(h: string, spec: unknown, opts: ReceiptOpts | undefined) {
     for (const f of run(['diff', '--name-only', '-z', h, 'HEAD']).split('\0')) if (f) files.add(f);
   } catch (e) { if (gitTimedOut(e)) throw e; return different; }
   if (opts && opts.countAgainstTree) {
-    try { const s = commitSet(); for (const f of s.tracked.keys()) files.add(f); for (const f of s.untracked) files.add(f); } catch { /* unborn or unreadable: the commits alone */ }
+    try { const s = commitSet(); for (const f of s.tracked.keys()) files.add(f); for (const f of s.untracked) files.add(f); } catch (e) { if (gitTimedOut(e)) throw e; /* unborn or unreadable: the commits alone */ }
   }
   const own = ownPrefixes(top);
   for (const f of [...files]) if (own.some((p) => f.startsWith(p))) files.delete(f);

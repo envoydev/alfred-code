@@ -64,7 +64,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/setup-plugin/hooks/guard-layer-table.js"
             ],
-            "timeout": 10,
+            "timeout": 100,
             "onFailure": "block"
           },
           {
@@ -73,7 +73,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/setup-plugin/hooks/run-dir-gate.js"
             ],
-            "timeout": 10,
+            "timeout": 100,
             "onFailure": "block"
           }
         ]
@@ -168,7 +168,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-ungated-commit.js"
             ],
-            "timeout": 10,
+            "timeout": 30,
             "onFailure": "block"
           },
           {

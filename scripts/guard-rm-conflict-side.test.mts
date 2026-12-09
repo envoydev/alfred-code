@@ -28,18 +28,26 @@ function conflictedRepo(): string
     return dir;
 }
 
-const judge = (dir: string, command: string) =>
-    verdictOf(spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir }), encoding: 'utf8', cwd: dir, timeout: 60000, env: { ...process.env, CLAUDE_PROJECT_DIR: dir } }));
+const runHook = (dir: string, command: string) =>
+    spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd: dir }), encoding: 'utf8', cwd: dir, timeout: 60000, env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
+const judge = (dir: string, command: string) => verdictOf(runHook(dir, command));
+// A pass is an exit 0 with no decision: verdictOf reads 0 for a run that printed nothing, a crash included, so the status is asserted too.
+const passes = (dir: string, command: string) =>
+{
+    const r = runHook(dir, command);
+    assert.equal(r.status, 0, `${command}: exit ${r.status} ${String(r.stderr).slice(0, 200)}`);
+    assert.equal(verdictOf(r), 0, command);
+};
 
 test('a named conflict side on an unmerged file passes', () =>
 {
     const dir = conflictedRepo();
     try
     {
-        assert.equal(judge(dir, 'git checkout --theirs -- f'), 0);
-        assert.equal(judge(dir, 'git checkout --ours -- f'), 0);
-        assert.equal(judge(dir, 'git restore --theirs -- f'), 0);
-        assert.equal(judge(dir, 'git restore --ours f'), 0);
+        passes(dir, 'git checkout --theirs -- f');
+        passes(dir, 'git checkout --ours -- f');
+        passes(dir, 'git restore --theirs -- f');
+        passes(dir, 'git restore --ours f');
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

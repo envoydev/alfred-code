@@ -2662,6 +2662,14 @@ test('git budget: an MCP git_commit on a slow git is refused with a retry inside
 
 // A git call that outlasts what is left of the budget is a timeout, and a read that swallowed it let the commit through: a
 // stub git sleeps only on the call that carries `<flag>`, so the budget is spent at that phase and no other.
+// A git call cut off at once: the stub kills itself on the call whose arguments carry `<flag>` in that order, so the guard sees a signal and no status (a timeout)
+// with the budget still unspent - a later git call answers, and only a read that rethrows the cut decides the verdict.
+const killedCallGitBin = (flag: string) => {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'killed-git-'));
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" ${flag} "*) kill -9 $$;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
+  return { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` };
+};
 const slowCallGitBin = (flag: string) => {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'slow-git-'));
   const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
@@ -2709,6 +2717,28 @@ test('git budget: a timeout reading the trivial ledger refuses the commit, never
   const r = gate(slowCallGitBin('--name-only'));
   assert.equal(r.status, 2, r.stderr.slice(0, 300));
   assert.match(r.stderr, /Run the same commit again/, 'the budget spent on the ledger read is the retry refusal');
+});
+
+// batchProblem counts this commit's own files against the batch's spec: a timeout reading that set dropped them, so the batch
+// read as the earlier commits alone and a commit over the reviewed set passed (final review of the session-analysis branch).
+test('git budget: a timeout counting this commit against a batch receipt refuses the commit, never counts the earlier commits alone', { skip: process.platform === 'win32' && 'a POSIX stub git' }, () => {
+  const dir = scratchRepo();
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  const reviewed = headOf(dir);
+  writeReceipt(dir, 'COMMIT-GATE', commitReceipt(reviewed, { first: 'VERIFIED the checkpoint', spec: 'spec: 2 files' }));
+  const gate = path.join(dir, '.alfred', 'docs', 'flow', 'COMMIT-GATE');
+  const writtenAt = fs.statSync(gate).mtime;
+  git('add', 'a.txt', 'b.txt'); git('commit', '-qm', 'one');
+  fs.utimesSync(gate, writtenAt, writtenAt);
+  // commit 2 takes c.txt: with the earlier two that is 3 files against a 2-file spec
+  git('add', 'c.txt');
+  const answering = gateFull(dir, 'git commit -m two');
+  assert.equal(answering.status, 2, 'with git answering, the batch takes in 3 files against a 2-file spec');
+  assert.match(answering.stderr, /more than the 2 its spec: covered/);
+  const r = gateWith(dir, 'git commit -m two', {}, killedCallGitBin('diff --cached --numstat -z'));
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /Run the same commit again/, 'a cut on this commit\'s own set is the retry refusal');
+  assert.doesNotMatch(r.stderr, /more than the 2 its spec: covered/, 'no count made of the earlier commits alone');
 });
 
 test('git budget: a timeout in the push gate\'s receipt read refuses the push with the push retry text', { skip: process.platform === 'win32' && 'a POSIX stub git' }, () => {

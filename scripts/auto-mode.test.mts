@@ -1689,6 +1689,21 @@ test('scoring asks: a designer-plan graded under its level waits, one at the lev
     assert.deepStrictEqual(answered(ask(p, 'd1', [q(over, ['Build it (Recommended)', 'Revise'])])), { [over]: 'Build it (Recommended)' });
 });
 
+// Final review (T1 minor): the grade-lead test reads 'designer-plan' as the draft word like the draft-word test does, so a designer-plan grade
+// with no 'scored' before it and no pass named is judged against the default level, not skipped as a bare count.
+test('scoring asks: a bare designer-plan grade under the default level waits, one over it is answered', () =>
+{
+    const p = project();
+    autoStamp(p, 'd2');
+    const under = 'The designer-plan 62/100. How should it go on?';
+    assert.strictEqual(answered(ask(p, 'd2', [q(under, ['Keep it (Recommended)', 'Revise once more'])])), null);
+    assert.ok(rows(p, 'd2').some((x) => x.kind === 'auto-ask-waits' && /a grade under its pass level/.test(String(x.reason))), 'the wait names why');
+    const over = 'The designer-plan 95/100. How should it go on?';
+    assert.deepStrictEqual(answered(ask(p, 'd2', [q(over, ['Build it (Recommended)', 'Revise'])])), { [over]: 'Build it (Recommended)' });
+    const count = 'The review covers 25/100 services. How should it go on?';
+    assert.deepStrictEqual(answered(ask(p, 'd2', [q(count, ['Go on (Recommended)', 'Stop'])])), { [count]: 'Go on (Recommended)' }, 'control: a count is no grade');
+});
+
 // Triage 1b: a multi-select ask is no one-pick ask, so auto-run does not collapse it to its Recommended option.
 test('auto-mode asks: a multi-select question with a Recommended option waits for the user (1b)', () =>
 {
