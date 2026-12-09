@@ -42,7 +42,7 @@ const gitTimeout = () => Math.max(1, Math.min(GIT_TIMEOUT_MS, PROCESS_START + GI
 // An output past the buffer (ENOBUFS) is killed with a signal too: no timeout, since a retry overflows again.
 export const gitTimedOut = (e: unknown): boolean => e instanceof Error && !('code' in e && e.code === 'ENOBUFS')
   && (('code' in e && e.code === 'ETIMEDOUT') || ('signal' in e && Boolean(e.signal) && 'status' in e && e.status === null));
-const GIT_TIMEOUT_BLOCK = `Blocked: git commit - git did not answer within ${GIT_BUDGET_MS / 1000}s, so the guard could not read what this commit takes in. A busy machine does this; nothing is wrong with the commit itself. Run the same commit again.`;
+const GIT_TIMEOUT_BLOCK = `Blocked: git commit - the guard's git reads ran past their ${GIT_BUDGET_MS / 1000}s budget, so the guard could not read what this commit takes in. A busy machine does this; nothing is wrong with the commit itself. Run the same commit again.`;
 const GIT_TIMEOUT_ROUTE = 'run the same commit again';
 
 type BarSet = { top: string, tracked: Map<string, number>, untracked: string[], count?: number, own: CommitSet | null, head?: string, base?: string, amendOf?: string | null };
@@ -1443,7 +1443,9 @@ function laterReviewsNotCounted(at: number, hhmm: (t: number) => string): string
     if (u.ts <= at) continue;
     out.push(`the ${u.review} at ${hhmm(u.ts)} reached no \`Findings:\` line, so it did not count - print its report with that line as text`);
   }
-  return out.length ? `. Also: ${out.join('; ')}` : '';
+  // Capped as the late-file list is: the first three, then a count.
+  const shown = out.slice(0, 3).join('; ') + (out.length > 3 ? `; and ${out.length - 3} more` : '');
+  return out.length ? `. Also: ${shown}` : '';
 }
 // The files this commit takes in that changed after the newest review COVERING each started, or that no review covered
 // - a version no review saw (2026-10-22, a side agent's note; the user's ruling 'After the last edit'; a review pointed at
@@ -1519,8 +1521,10 @@ function editedAfterReview() {
 // The version of `rel` the index stages when it differs from HEAD's, or null - none of its own, or a staged removal.
 function stagedBlob(top: string, rel: string): Buffer | null {
   const run = (args: string[]) => execFileSync(...gitSafe(args, { cwd: top, timeout: gitTimeout(), maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }));
-  try { run(['diff', '--cached', '--quiet', '--', `:(literal)${rel}`]); return null; } catch { /* the index stages a version */ }
-  try { return run(['cat-file', 'blob', `:0:${rel}`]); } catch { return null; }
+  // A git call the budget cut off answers nothing, and reading that as 'no staged version' would pass a commit on the tree
+  // text alone: the timeout goes up to the retry refusal.
+  try { run(['diff', '--cached', '--quiet', '--', `:(literal)${rel}`]); return null; } catch (e) { if (gitTimedOut(e)) throw e; /* the index stages a version */ }
+  try { return run(['cat-file', 'blob', `:0:${rel}`]); } catch (e) { if (gitTimedOut(e)) throw e; return null; }
 }
 // The versions of `rel` the commit may take in: the work tree's, and the index's as well when it stages one of its own -
 // a plain commit takes the index, `-a`, a named path or a chained add the tree - so a file the two differ on passes the
@@ -2292,7 +2296,7 @@ function ledgerRows(head: string, since: string) {
     still = new Set(execFileSync(...gitSafe(['-c', 'core.quotePath=false', 'diff', '--name-only', '-z', since, 'HEAD'], {
       cwd: root, timeout: gitTimeout(), maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
     })).toString('utf8').split('\0').filter(Boolean));
-  } catch { return []; }
+  } catch (e) { if (gitTimedOut(e)) throw e; /* a read that timed out refuses the commit; any other failure leaves the rows out */ return []; }
   return [...byKey.values()].filter((row) => Object.keys(row.files).some((f) => still.has(f)));
 }
 // A trivial pass writes its row: this commit's own files, each with its churn (an untracked file's line count) - unless
@@ -2499,7 +2503,7 @@ function stagedFindings() {
     );
   }
 }
-if (carriesOwnReceipt('COMMIT-GATE', (commitMatch as CommitMatch).index)) process.exit(0);
+try { if (carriesOwnReceipt('COMMIT-GATE', (commitMatch as CommitMatch).index)) process.exit(0); } catch (e) { refuseTimedOut(e, payload); throw e; }
 // A SCRATCH commit is no project history: git runs in a checkout other than the project's own, on a DETACHED HEAD, under
 // the temp dir or the harness's scratch root (audit 2026-10-11 SD16, session 2ca8e8ee: a throwaway replay commit in a
 // detached scratch worktree was held for the project's receipt). The staged scan above still ran; a branch, the
