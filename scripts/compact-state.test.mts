@@ -1941,3 +1941,25 @@ test('flowEndStep: /alfred-tools:update opens a walk as /alfred-code:update does
     assert.strictEqual(flowEndStep(track, typed('/alfred-code:mode:auto-run on')), '', 'a mode switch leaves the walk');
     assert.strictEqual(flowEndStep(track, typed('/superpowers:brainstorming')), 'end', 'a namespaced skill ends it');
 });
+
+// The compact start describes THIS compaction: a boundary row older than the start's own freshness window belongs to an
+// earlier compaction, and its idle shape is no fact about this one (a later start, with the old boundary still last in the
+// transcript, gave the IDLE note over 20 more turns).
+test('idle compaction: the compact start reads a boundary of this compaction only (12c)', () =>
+{
+    const turns = (count: number, firstMsAgo: number) => Array.from({ length: count }, (_, i) =>
+        [stamped(userRow(`step ${i}`), firstMsAgo - i * 2000), stamped(usageRow(`t${i}`, { cache_read_input_tokens: 50000 }), firstMsAgo - i * 2000 - 1000)]).flat();
+    const startOf = (rows: unknown[]) =>
+    {
+        const p = project();
+        const tp = p.transcript(rows);
+        return p.run({ hook_event_name: 'SessionStart', source: 'compact', transcript_path: tp }).stdout;
+    };
+    const idleShaped = (boundaryMsAgo: number) => [stamped(userRow('go on'), 130 * MIN), reply(230000, 125 * MIN),
+        { ...boundaryRow(232000, Date.now() - boundaryMsAgo) }, summaryRow(Date.now() - boundaryMsAgo)];
+    const old = startOf([...idleShaped(60 * MIN), ...turns(20, 59 * MIN)]);
+    assert.doesNotMatch(old, /compacted while idle/, 'a 60-minute-old boundary is an earlier compaction');
+    assert.match(startOf(idleShaped(1 * MIN)), /compacted while idle/, 'a boundary 1 minute old still gives the idle note');
+    assert.match(startOf(idleShaped(4 * MIN)), /compacted while idle/, 'inside the window');
+    assert.doesNotMatch(startOf(idleShaped(6 * MIN)), /compacted while idle/, 'one step over the window');
+});

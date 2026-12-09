@@ -337,6 +337,7 @@ function sessionClearStarted(): boolean {
 // the model's row cannot know (audit 2026-10-10 C08: 29 compactions of one project at 300-400k against a 400k trigger,
 // so the Stop offer could not fire before the harness compacted).
 const COMPACT_POINTS_DAYS = 30;
+const COMPACT_FRESH_MS = 5 * 60 * 1000;   // a compact start reads the boundary of ITS compaction: an older last boundary is an earlier one (12c)
 export function compactPointsFile(write: boolean = false): string {
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
   let layout = null;
@@ -592,6 +593,7 @@ function compactionFacts({ atBoundary = false }: { atBoundary?: boolean } = {}):
   if (!atBoundary) return { lastReplyAt, promptSince, start: Date.now(), preTokens: NaN, boundaryAt: NaN, notice: false };
   const meta = (rows[b] as Row).compactMetadata || {};
   const boundaryAt = Date.parse((rows[b] as Row).timestamp || '');
+  if (!(Date.now() - boundaryAt <= COMPACT_FRESH_MS)) return null;   // 12c: an earlier compaction's boundary, or no time on it
   const duration = Number(meta.durationMs);
   let notice = false;
   for (const o of rows.slice(b + 1)) {

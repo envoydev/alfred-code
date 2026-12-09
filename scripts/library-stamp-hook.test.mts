@@ -360,3 +360,45 @@ test('a hook copy with no node-floor module beside it fails open: no line, no th
     fs.copyFileSync(HOOK, copy);
     assert.equal(runFloor(fx({}), { hook: copy }), '');
 });
+
+// 4a: a project one release behind whose stamp says the seats came through the plugin, with no seat linked, is told so in
+// words of its own - the 2.1.0 skills line is for a stamp with no `seats-route:` line.
+test('a plugin-route stamp with no linked seat says the stack seats are gone (4a)', () =>
+{
+    const seatsStamp = (version: string): string => `${stampOf(version)}seats-route: plugin\n`;
+    const gone = fx({ stampText: seatsStamp('3.17.0'), stackVersion: '3.23.1' });
+    fs.mkdirSync(path.join(gone.project, '.claude', 'agents'), { recursive: true });
+    const out = JSON.parse(runHook(gone));
+    assert.match(out.systemMessage, /no .*seat/);
+    assert.match(out.systemMessage, /The stack's agents moved out of the plugin: no stack seat dispatches here until you run \/alfred-code:update\./);
+    assert.doesNotMatch(out.systemMessage, /2\.1\.0 moved every skill/, 'the skills message is for its own case');
+    assert.match(out.hookSpecificOutput.additionalContext, /no stack seat dispatches/);
+    // a missing agents folder is no linked seat either
+    assert.match(JSON.parse(runHook(fx({ stampText: seatsStamp('3.17.0'), stackVersion: '3.23.1' }))).systemMessage, /no stack seat/);
+
+    // a current stamp with a linked seat: silent
+    const linked = fx({ stampText: seatsStamp('3.23.1'), stackVersion: '3.23.1' });
+    const agents = path.join(linked.project, '.claude', 'agents');
+    fs.mkdirSync(agents, { recursive: true });
+    fs.writeFileSync(path.join(linked.project, 'seat-source.md'), 'a seat\n');
+    fs.symlinkSync(path.join(linked.project, 'seat-source.md'), path.join(agents, 'seat.md'));
+    assert.equal(runHook(linked), '', 'a seat is linked: nothing to say');
+    // an older stamp with a linked seat keeps only the stale-copy line
+    const olderLinked = fx({ stampText: seatsStamp('3.17.0'), stackVersion: '3.23.1' });
+    fs.mkdirSync(path.join(olderLinked.project, '.claude', 'agents'), { recursive: true });
+    fs.writeFileSync(path.join(olderLinked.project, 'seat-source.md'), 'a seat\n');
+    fs.symlinkSync(path.join(olderLinked.project, 'seat-source.md'), path.join(olderLinked.project, '.claude', 'agents', 'seat.md'));
+    const stale = JSON.parse(runHook(olderLinked)).systemMessage;
+    assert.match(stale, /library copies are from 3\.17\.0/);
+    assert.doesNotMatch(stale, /no stack seat/);
+    // another route, or none: no seats line
+    assert.equal(runHook(fx({ stampText: `${stampOf('3.23.1')}seats-route: library\n`, stackVersion: '3.23.1' })), '');
+    assert.equal(runHook(fx({ stampVersion: '3.23.1', stackVersion: '3.23.1' })), '');
+});
+
+test('a stamp from before 2.1.0 still gets the skills message, not the seats one (4a)', () =>
+{
+    const msg = JSON.parse(runHook(fx({ stampVersion: '2.0.5', stackVersion: '2.1.0' }))).systemMessage;
+    assert.match(msg, /2\.1\.0 moved every skill into the project/);
+    assert.doesNotMatch(msg, /agents moved out of the plugin/);
+});
