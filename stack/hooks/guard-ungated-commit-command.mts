@@ -44,6 +44,8 @@ export const gitTimedOut = (e: unknown): boolean => e instanceof Error && !('cod
   && (('code' in e && e.code === 'ETIMEDOUT') || ('signal' in e && Boolean(e.signal) && 'status' in e && e.status === null));
 const GIT_TIMEOUT_BLOCK = `Blocked: git commit - the guard's git reads ran past their ${GIT_BUDGET_MS / 1000}s budget, so the guard could not read what this commit takes in. A busy machine does this; nothing is wrong with the commit itself. Run the same commit again.`;
 const GIT_TIMEOUT_ROUTE = 'run the same commit again';
+const GIT_TIMEOUT_PUSH_BLOCK = `Blocked: git push - the guard's git reads ran past their ${GIT_BUDGET_MS / 1000}s budget, so the guard could not read what this push publishes. A busy machine does this; nothing is wrong with the push itself. Run the same push again.`;
+const GIT_TIMEOUT_PUSH_ROUTE = 'run the same push again';
 
 type BarSet = { top: string, tracked: Map<string, number>, untracked: string[], count?: number, own: CommitSet | null, head?: string, base?: string, amendOf?: string | null };
 type Finding = { file: string, line: number, hit: string };
@@ -230,9 +232,12 @@ if (cursorOff) process.exit(0);
   }) as typeof process.exit;
 })();
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
-// A commit whose git read its timeout cut off is refused with a retry (GIT_TIMEOUT_BLOCK); any other failure returns.
-function refuseTimedOut(e: unknown, input: Payload) {
-  if (gitTimedOut(e)) blockCall(input, 'route', GIT_TIMEOUT_BLOCK, GIT_TIMEOUT_ROUTE);
+// A commit or push whose git read its timeout cut off is refused with a retry that names the act (GIT_TIMEOUT_BLOCK,
+// GIT_TIMEOUT_PUSH_BLOCK); any other failure returns.
+function refuseTimedOut(e: unknown, input: Payload, act: 'commit' | 'push' = 'commit') {
+  if (!gitTimedOut(e)) return;
+  if (act === 'push') blockCall(input, 'route', GIT_TIMEOUT_PUSH_BLOCK, GIT_TIMEOUT_PUSH_ROUTE);
+  blockCall(input, 'route', GIT_TIMEOUT_BLOCK, GIT_TIMEOUT_ROUTE);
 }
 function blockCall(input: Payload, cls: string, text: string, route?: string) {
   let code = 2;
@@ -743,9 +748,11 @@ function projectOf(f: string) {
 // commits are the ones no remote branch holds yet.
 function pushTouchedProjects() {
   let files: string[] = [];
+  // A read the budget cut off is no 'no projects': the timeout goes up to the retry refusal, as the commit half's reads do.
   try { files = git('diff @{u}..HEAD --name-only').split('\n').filter(Boolean); }
-  catch {
-    try { files = git('log --name-only --format= HEAD --not --remotes').split('\n').filter(Boolean); } catch { files = []; }
+  catch (e) {
+    if (gitTimedOut(e)) throw e;
+    try { files = git('log --name-only --format= HEAD --not --remotes').split('\n').filter(Boolean); } catch (e2) { if (gitTimedOut(e2)) throw e2; files = []; }
   }
   const pre = docsPrefix();
   // ab-HO3: what an act never commits is no project either - the data root's state/ and statistics/ beside the docs root
@@ -1552,7 +1559,7 @@ function batchProblem(h: string, spec: unknown, opts: ReceiptOpts | undefined) {
   const top = gitTop || root;
   const run = (args: string[]) => execFileSync(...gitSafe(['-c', 'core.quotePath=false', ...args], { cwd: top, timeout: gitTimeout(), maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8');
   const different = 'the review ran against a different commit';
-  try { run(['merge-base', '--is-ancestor', h, 'HEAD']); } catch { return different; }
+  try { run(['merge-base', '--is-ancestor', h, 'HEAD']); } catch (e) { if (gitTimedOut(e)) throw e; return different; }
   const fresh = 'review the tree as it stands and write head: as the output of git rev-parse HEAD';
   const files: Set<string> = new Set();
   try {
@@ -1562,7 +1569,7 @@ function batchProblem(h: string, spec: unknown, opts: ReceiptOpts | undefined) {
       return `a commit since it was made before this receipt was written, so the review never covered it - ${fresh}`;
     }
     for (const f of run(['diff', '--name-only', '-z', h, 'HEAD']).split('\0')) if (f) files.add(f);
-  } catch { return different; }
+  } catch (e) { if (gitTimedOut(e)) throw e; return different; }
   if (opts && opts.countAgainstTree) {
     try { const s = commitSet(); for (const f of s.tracked.keys()) files.add(f); for (const f of s.untracked) files.add(f); } catch { /* unborn or unreadable: the commits alone */ }
   }
@@ -1678,7 +1685,7 @@ function judgeReceipt(body: unknown, opts?: ReceiptOpts | undefined): Verdict {
     return r;
   }
   let realHead = '';
-  try { realHead = git('rev-parse HEAD'); } catch { realHead = ''; }
+  try { realHead = git('rev-parse HEAD'); } catch (e) { if (gitTimedOut(e)) throw e; realHead = ''; }
   // The sha is the first 7-40 hex WORD on the line, lower-cased: stripping every other character read `head: unknown`
   // as no sha at all (it passed), and `head: <sha> (main)` or an upper-case sha as a different one (audit 2026-10-08).
   const h = ((/\b[0-9a-f]{7,40}\b/i.exec(head) || [''])[0]).toLowerCase();
@@ -2004,8 +2011,11 @@ if (publishMatch) {
   const gated = leadPublishes || chainedPublish.length > 0;
   const actOf = (a: ForgeAct) => forgeVerb(a);
   const shown = leadPublishes || !chainedPublish.length ? act : actOf((chainedPublish[0] as ForgeAct));
-  if (gated && !carriesOwnReceipt('PUSH-GATE', publishMatch.index)) {
-    const r = readReceipt('PUSH-GATE', sessionStartMs());
+  let pushReceiptRead: ReturnType<typeof readReceipt> | null = null;
+  // A git read the budget cut off refuses the push with a retry: an uncaught throw here exits 1, and the push runs.
+  try { if (gated && !carriesOwnReceipt('PUSH-GATE', publishMatch.index)) pushReceiptRead = readReceipt('PUSH-GATE', sessionStartMs()); } catch (e) { refuseTimedOut(e, payload, 'push'); throw e; }
+  if (pushReceiptRead) {
+    const r = pushReceiptRead;
     if (!((r.waived || r.verified) && !r.problem)) {
       blockCall(payload, 'route',
         (r.stale

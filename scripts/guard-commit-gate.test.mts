@@ -2702,10 +2702,25 @@ test('git budget: a timeout reading the trivial ledger refuses the commit, never
   fs.writeFileSync(ledger, `${JSON.stringify({ start })}\n${JSON.stringify({ head: start, files: { 'a.txt': 40 }, at: new Date().toISOString() })}\n`);
   fs.writeFileSync(path.join(dir, 'b.txt'), 'seed\nsecond\n'); git('add', 'b.txt');
   const gate = (env: Env = {}) => gateWith(dir, 'git commit -m x', { session_id: 'sess-lg' }, env);
-  assert.equal(gate().status, 2, 'with git answering, the earlier 40 lines and this one pass the trivial bar together');
+  const bar = gate();
+  assert.equal(bar.status, 2, 'with git answering, the earlier 40 lines and this one pass the trivial bar together');
+  assert.match(bar.stderr, /without the pre-commit gate receipt/, 'the bar\'s own refusal fired, not a retry');
+  assert.doesNotMatch(bar.stderr, /Run the same commit again/);
   const r = gate(slowCallGitBin('--name-only'));
   assert.equal(r.status, 2, r.stderr.slice(0, 300));
   assert.match(r.stderr, /Run the same commit again/, 'the budget spent on the ledger read is the retry refusal');
+});
+
+test('git budget: a timeout in the push gate\'s receipt read refuses the push with the push retry text', { skip: process.platform === 'win32' && 'a POSIX stub git' }, () => {
+  const { dir, git } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'b.txt'), forty()); git('add', '-A'); git('commit', '-qm', 'b');
+  writeReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir), { scope: 'scope: workspace' }));
+  assert.equal(gateIn(dir, 'git push'), 0, 'with git answering, the receipt holds and the push passes');
+  const r = gateFull(dir, 'git push', slowCallGitBin('--name-only'));
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /git push - the guard's git reads ran past their 8s budget/);
+  assert.match(r.stderr, /Run the same push again/);
+  assert.doesNotMatch(r.stderr, /same commit/, 'the push refusal does not name a commit');
 });
 
 test('review not counted: the list stops at three reviews, then counts the rest', () => {
