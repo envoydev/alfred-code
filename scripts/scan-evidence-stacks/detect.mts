@@ -27,7 +27,8 @@ function dotnetStackOf(project: DotnetProject): string | null
 // The folders of the EF Core markers: a project that references it, or the project folder above a `Migrations/` model snapshot.
 function entityFrameworkDirs(facts: StackFacts): string[]
 {
-    const projects = facts.dotnet.filter((project) => project.efCore).map((project) => project.dir);
+    // a test project's reference (InMemory, SQLite for tests) is how it tests, not a data layer of the repo
+    const projects = facts.dotnet.filter((project) => project.efCore && project.kind !== KIND.test).map((project) => project.dir);
     if (facts.dotnet.length === 0) return projects;
     const snapshots = facts.files.filter((rel) => MODEL_SNAPSHOT.test(rel)).map((rel) => dirOf(dirOf(rel)));
     return unique([...projects, ...snapshots]);
@@ -74,8 +75,10 @@ export function detectStacks(facts: StackFacts): StackReport
     const dotnetLibrariesOnly = onlyLibraries(facts);
     add(STACK.data, entityFrameworkDirs(facts));
 
-    const ionicDirs = dirsOf((name) => name === IONIC_CONFIG || CAPACITOR_CONFIG.test(name));
     const angularDirs = dirsOf((name) => name === ANGULAR_JSON);
+    // An Ionic or Capacitor shell is ionic-angular only beside an Angular app at, above or below it: over React or Vue it is not.
+    const ionicDirs = dirsOf((name) => name === IONIC_CONFIG || CAPACITOR_CONFIG.test(name))
+        .filter((ionic) => angularDirs.some((dir) => isUnder(dir, ionic) || isUnder(ionic, dir)));
     add(STACK.ionic, ionicDirs);
     // An Ionic app matches `angular.json` too: an Angular app is its own only where no Ionic shell sits at, above or below its
     // folder - a shell below the one root `angular.json` is a project of that same workspace.
