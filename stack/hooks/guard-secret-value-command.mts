@@ -98,6 +98,9 @@ const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs
 // judge alike. The hook ships without meta/, hence the copy.
 const SECRET_KEY_SOURCE = '(TOKEN|SECRET|KEY|PASSWORD|PASSWD|DSN|CREDENTIAL|AUTH)$';
 const SECRET_KEY_RE = new RegExp(SECRET_KEY_SOURCE, 'i');
+// A bare origin - scheme, host, an optional port, at most one closing slash - is an address, never a credential, under any key
+// (`Endpoints.Auth: https://auth.example.com`). Userinfo, a path or a query leave this form, so they are judged as before.
+const ORIGIN_URL = /^https?:\/\/[A-Za-z0-9.-]+(?::\d{1,5})?\/?$/;
 // The output masker's own key test (A3, 2026-11-27; the user's pick 'Mask secret-shaped values only', widened to short
 // secrets such as ADMIN_CODE=4821): a STORE value is masked when a word of its key is one of these, or its value looks
 // like a credential. A word is a part of the key split on `_` `-` `.` and case changes; a word of END_WORD_MIN letters or
@@ -201,7 +204,7 @@ const credentialLike = (s: string) => SECRET_SHAPE.test(s)
 const isSampleValue = (key: unknown, v: unknown): boolean => {
   const s = String(v).trim();
   if (PEM_PRIVATE.test(s)) return false;
-  if (MODE_WORDS.has(s)) return true;
+  if (MODE_WORDS.has(s) || ORIGIN_URL.test(s)) return true;
   if (BARE_KEY.test(String(key)) && !credentialLike(s)) return true;
   return s.toLowerCase() === String(key).toLowerCase() || /\s/.test(s) || TEMPLATE_VALUE.test(s) || s.startsWith('MII')
     || /^(?:true|false|yes|no|on|off|null|none|nil)$/i.test(s) // a switch (`auth: true`), not a secret
@@ -234,7 +237,7 @@ const typeWord = (value: unknown) => {
 };
 // A3: is this live store value hidden in output - its key names a credential (and the value is 2 characters or more), or the value has a credential shape.
 const keyHidesValue = (key: unknown, value: string) => (value.length >= WEAK_VALUE_MIN && credentialKey(key)) || (value.length >= STORE_VALUE_MIN && strongCredentialKey(key));
-const storeValueMasked = (key: unknown, value: string) => isLive(value) && (keyHidesValue(key, value) || credentialLike(value) || PEM_PRIVATE.test(value));
+const storeValueMasked = (key: unknown, value: string) => isLive(value) && !ORIGIN_URL.test(value.trim()) && (keyHidesValue(key, value) || credentialLike(value) || PEM_PRIVATE.test(value));
 // A credential INSIDE a larger value: a connection string's `Password=` / `Pwd=` (`;` pairs, or Redis's `,`
 // pairs) and a URL's userinfo (`postgres://user:<pw>@host`). The key names the CONNECTION (`Postgres`,
 // `DATABASE_URL`), so the key test never saw it. Measured: a Staging Postgres and Redis password printed raw
@@ -2086,11 +2089,11 @@ if (isShellTool(payload.tool_name)) {
   const left = { n: 64 };
   const named: Map<ShellEntry, string[]> = new Map();
   const namedOf = (e: ShellEntry) => { if (!named.has(e)) named.set(e, namedBy(e, cwd, left)); return named.get(e) as string[]; };
-  const deny = (branch: string, file: string, why: string) => { global.BLOCK_DETAIL = { branch, matched: baseOf(file) }; refuse('route', `Blocked: ${why}\n${presenceHint(file)}`, `node "${ENTRY_FILE}" --redacted "${file}"`); };
+  const deny = (branch: string, file: string, why: string, route: string = `node "${ENTRY_FILE}" --redacted "${file}"`) => { global.BLOCK_DETAIL = { branch, matched: baseOf(file) }; refuse('route', `Blocked: ${why}\n${presenceHint(file)}`, route); };
   if (coreMode(payload)) {
     for (const e of sh) {
       const f = namedOf(e)[0];
-      if (f) deny('core', f, `this command names a credential file (${baseOf(f)}) on a route whose output cannot be masked - Cursor, PowerShell, Monitor,\na background run, or a Claude Code under ${MASKER_FLOOR}. Nothing ran.`);
+      if (f) deny('core', f, `this command names a credential file (${baseOf(f)}) on a route whose output cannot be masked - Cursor, PowerShell, Monitor,\na background run, or a Claude Code under ${MASKER_FLOOR}. Nothing ran.`, 'run it in the foreground (its output comes back masked)');
     }
     process.exit(0);
   }
