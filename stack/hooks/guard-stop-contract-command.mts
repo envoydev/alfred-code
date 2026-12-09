@@ -1886,7 +1886,7 @@ function pointerSubject(t: unknown): Subject | null {
 // Known ceiling (U04, measured on 1e53bc45 and b2aa04d4): the transcript is written asynchronously and lags the message in
 // flight (code.claude.com/docs/en/hooks, transcript_path), so text the SAME message prints before its ask may not be on
 // disk here: a would-be denial waits up to ASK_ROW_WAIT_MS for the ask's own row and judges again (card item 10,
-// eceba6a2: three denials of shown approvals); past that the denial says to re-send the ask unchanged, which the
+// a field session: three denials of shown approvals); past that the denial says to re-send the ask unchanged, which the
 // once-per-text marker passes.
 function approvalOverNothingShown(questions: Array<AskQuestion | null>) {
   const raw = questions.map((q: AskQuestion | null) => String((q && q.question) || '')).join('\n');
@@ -1923,7 +1923,7 @@ function approvalOverNothingShown(questions: Array<AskQuestion | null>) {
     return !subject.noun || new RegExp(`\\b${stemOf(subject.noun)}`, 'i').test(shown) ? null : verdict;
   };
   const verdict = judge(shownSinceTyped());
-  // card item 10 (eceba6a2): the message carrying this ask may not be on disk yet - wait for it, then judge again
+  // card item 10 (a field session): the message carrying this ask may not be on disk yet - wait for it, then judge again
   return verdict && ownAskWritten() ? judge(shownSinceTyped()) : verdict;
 }
 // How long a would-be blind-approval denial waits for the message in flight to reach the transcript (card item 10), and
@@ -4617,7 +4617,7 @@ function flowLine(line: string, at: number, state: FlowFacts): void {
   const isUser = /"type"\s*:\s*"user"/.test(line);
   const isAssistant = !isUser && /"type"\s*:\s*"assistant"/.test(line);
   // The one flow-end rule (hook-prelude.mts flowEndStep), before this row can open a run: a prompt typed after the run's close
-  // ends it, so a later reply owes no solve-task fields (card item 7, 3d4c416d: four holds on answers to plain questions).
+  // ends it, so a later reply owes no solve-task fields (card item 7, a field session: four holds on answers to plain questions).
   if (isAssistant || (isUser && !line.includes('"tool_result"'))) {
     const row = lineRow(line);
     const step = row ? flowEndStep(state.endTrack, row) : '';

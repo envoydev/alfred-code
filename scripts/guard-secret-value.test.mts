@@ -1166,7 +1166,7 @@ const said = (stdout: string) => ({ stdout, stderr: '', interrupted: false, isIm
 const answer = (r: { out: string }) => JSON.parse(r.out).hookSpecificOutput;
 const preload = (name: string, body: string) => { const p = path.join(TMP, name); fs.writeFileSync(p, body); return p; };
 
-// Card item 4 (A4, fecb88be / eceba6a2): a 5-char and a 12-char value - neither a .secrets value - were masked INSIDE
+// Card item 4 (A4, a field session): a 5-char and a 12-char value - neither a .secrets value - were masked INSIDE
 // ordinary words (a transcript field name, an issueIdOrKey), and the letters around the mask gave the value away. A value is
 // masked only as a whole token, a value under 6 characters is not masked (the start line warns), and the companion key file
 // gives its credentials, never its slugs and org names.

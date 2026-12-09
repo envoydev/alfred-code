@@ -2575,7 +2575,7 @@ if (c.problem && c.branch) global.BLOCK_DETAIL = { branch: c.branch };
 const head = c.stale
   ? `Blocked: git commit - the gate receipt at ${c.gate} is older than 2h or was written before this session began, and is treated as absent (a stale receipt from an earlier round or another session is not this diff's review).`
   : c.problem ? `Blocked: git commit - the gate receipt at ${c.gate} does not hold: ${c.problem}.` : 'Blocked: git commit on a non-trivial diff without the pre-commit gate receipt.';
-// Card item 6 (c7631764: 11 blocks in 18 minutes, the commit retried instead of the review): from this session's second
+// Card item 6 (a field session: 11 blocks in 18 minutes, the commit retried instead of the review): from this session's second
 // identical block on, the first line and the one next step - never the whole explanation again.
 if (sameBlockSeen(head)) {
   const next = c.next || (c.stale ? 'run the checkpoint again and write a fresh receipt with scripts/receipt.js commit - the old one is ignored'

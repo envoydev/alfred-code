@@ -180,7 +180,7 @@ test('PreToolUse with no tool_use id never waits, and judges no paste', () => {
   assert.ok(Date.now() - t0 < 1000, `took ${Date.now() - t0}ms`);
 });
 
-// Card item 8 (A8, fecb88be): the PostToolUse void threw the user's answer away twice. Measured 2026-11-23 on Claude Code
+// Card item 8 (A8, a field session): the PostToolUse void threw the user's answer away twice. Measured 2026-11-23 on Claude Code
 // 2.1.330 (three headless runs, a PreToolUse probe): a call's own message is NOT on disk when its PreToolUse hook starts
 // but lands 444-539 ms into it - F4's 'only after the PreToolUse hooks finish' no longer holds. So the paste check runs
 // before the ask is shown: the hook waits for the ask's own row, and an unpasted table holds the ask (the table printed

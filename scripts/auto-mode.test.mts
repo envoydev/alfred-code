@@ -94,7 +94,7 @@ const sub = (p: Project, sid: string, prompt: string, t: string, env: Env = {}, 
 // ---------------------------------------------------------------------------------------------
 // the stamp
 // ---------------------------------------------------------------------------------------------
-// Card item 11 (A11, 3d4c416d ledger L109-L111): under auto-run the stop contract logged 'skip: nobody is at the terminal'
+// Card item 11 (A11, a field session): under auto-run the stop contract logged 'skip: nobody is at the terminal'
 // 28 s to 74 s after the user typed. A live stamp reads as away only once the newest typed prompt is 10 minutes old.
 test('unattended: a live auto-run stamp is no absence while the user typed in the last 10 minutes (A11)', () =>
 {
@@ -2690,7 +2690,7 @@ test('pluginWalkOf: the walk keeps through a compaction, a built-in command and 
     assert.strictEqual(pluginWalkNow({ transcript_path: big }), 'validate', 'a walk older than the tail');
 });
 
-// Card item 12 (A12, fecb88be L44): an ask after a compaction whose summary only MENTIONS /alfred-code:update, a walk that had
+// Card item 12 (A12, a field session): an ask after a compaction whose summary only MENTIONS /alfred-code:update, a walk that had
 // closed hours before, went to the user as a walk ask. The one flow-end rule: the rows before the summary decide.
 test('pluginWalkOf: a summary naming a walk that closed before the compaction keeps nothing (A12)', () =>
 {
@@ -2706,7 +2706,7 @@ test('pluginWalkOf: a summary naming a walk that closed before the compaction ke
     assert.strictEqual(pluginWalkNow({ transcript_path: t }), '', 'the mid-turn ask after the compaction is no walk ask');
 });
 
-// Card item 7 (A7, 3d4c416d L8580-9141): the auto-fields hold fired on replies to plain questions long after the solve-task
+// Card item 7 (A7, a field session): the auto-fields hold fired on replies to plain questions long after the solve-task
 // run had closed - a run with no plan stamped Completed: never ended. The one flow-end rule ends it at the typed question.
 test('auto-mode Stop: a typed question after a solve-task close owes no fields, and a held close names only what it lacks (A7)', () =>
 {

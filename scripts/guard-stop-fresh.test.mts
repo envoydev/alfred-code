@@ -710,7 +710,7 @@ test('guard-stop-contract: an ask that sends the user to type into Other, or mar
     'two marks are still denied');
 });
 
-// Card item 10 (A10, eceba6a2): an approval ask was denied as 'not shown since the user's last message' while the SAME
+// Card item 10 (A10, a field session): an approval ask was denied as 'not shown since the user's last message' while the SAME
 // message showed it - the transcript lags the message in flight. Before it denies, the hook waits for that message's rows
 // (its own tool_use id, or the file growing) and judges again; a message that shows nothing is still denied.
 test('guard-stop-contract: an approval whose own message shows it is not denied while that message is still being written (A10)', async () => {

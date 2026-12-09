@@ -1201,7 +1201,7 @@ function activeFlow(): Flow | null {
     let chain: Flow[] = [];
     let skillCalls = 0;
     // The one flow-end rule (hook-prelude.mts flowEndStep): a run the user's later prompt closed is no open flow (card item 5,
-    // fecb88be: a validate run that closed hours before was named open). The newest assistant row is parsed only when a
+    // a field session: a validate run that closed hours before was named open). The newest assistant row is parsed only when a
     // typed row needs it, so the whole-transcript read stays cheap.
     const track: Parameters<Prelude['flowEndStep']>[0] = {};
     let lastAssistant: string | null = null;

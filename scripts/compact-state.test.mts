@@ -269,7 +269,7 @@ test('compact-state: a slash flow is named with its body path, and the compact s
     assert.match(fs.readFileSync(r.state, 'utf8'), /^active flow: none found$/m);
 });
 
-// Card item 5 (A5, fecb88be): /alfred-code:validate had closed and two other tasks ran before the compaction, yet the state
+// Card item 5 (A5, a field session): /alfred-code:validate had closed and two other tasks ran before the compaction, yet the state
 // named it open and the compact start told the session to re-read validate.md. The one flow-end rule closes it.
 test('compact-state: a slash flow closed before the compaction is not named open; one answered mid-run still is (A5)', () =>
 {

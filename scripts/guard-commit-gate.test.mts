@@ -2455,7 +2455,7 @@ test('review proof 3.12: no receipt file inside the call\'s window is no proof',
     /without the pre-commit gate receipt/, 'A8 no receipt file');
 });
 
-// Card item 6 (A6, c7631764): 11 blocks in 18 minutes, the same commit retried after the same refusal - the model re-ran
+// Card item 6 (A6, a field session): 11 blocks in 18 minutes, the same commit retried after the same refusal - the model re-ran
 // the commit instead of the review. From the second identical block of a session on, the text is the refusal's first line
 // and the one next step, never the whole explanation again.
 test('commit gate: a second identical block says the one next step and stops repeating the explanation (A6)', () => {
