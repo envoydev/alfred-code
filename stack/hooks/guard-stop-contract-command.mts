@@ -1508,6 +1508,8 @@ function walkBack<T>(start: () => (o: Row) => T | undefined, fallback: T): T {
 // cycle's key, and whether the receipt was there but unbacked.
 const SCORED_RE = /(?:^|\n)\s*\**Scored\**:\s*\d+\/100/;
 const DIAGNOSER_RE = /(?:^|:)issue-diagnoser-(?:ci|runtime)$/;
+// a plan file under work/plans/: the folder's own Markdown, `<feature>/<feature>.md`
+const PLAN_FILE_RE = /^([^/]+)\/\1\.md$/i;
 // A typed stack naming habits-adjust-agents-md grades nothing (mode-output-scoring SKILL.md), so it owes no T4 (sc-8): the
 // slash form, a `<command-name>` row, or the bare name after a usage word - the shape of hook-prelude.mts STACK_RE.
 const ADJUST_STACK_RE = /(?:^|[\s(>])(?:\/(?:alfred-code:)?|(?:using|with|via|run|stack|through)\s+(?:the\s+)?)habits-adjust-agents-md(?=[\s.,;:)!?<]|$)/i;
@@ -1551,7 +1553,8 @@ function scoringOwed(state: ScoringState, pre: Prelude, root: string) {
           const input = b.input || {};
           if (b.name === 'Write' && seen.t1 === null && fwd(input.file_path).includes(own) && fwd(input.file_path).endsWith('.draft.md')) seen.t1 = n;
           if (!state.on) continue;
-          if (b.name === 'Write' && /\.md$/i.test(fwd(input.file_path)) && under(input.file_path, plans)) seen.t2.push({ n, file: path.resolve(root, fwd(input.file_path)) });
+          // a plan is `<feature>/<feature>.md` (habits-plan-writing): a flat file beside it, a progress ledger, is no plan (triage 6d)
+          if (b.name === 'Write' && under(input.file_path, plans) && PLAN_FILE_RE.test(fwd(path.relative(plans, path.resolve(root, fwd(input.file_path)))))) seen.t2.push({ n, file: path.resolve(root, fwd(input.file_path)) });
           if (seen.t3 === null && ['Write', 'Edit', 'MultiEdit'].includes(b.name) && under(input.file_path, diagnoses)) {
             const pairs: Array<[unknown, unknown]> = b.name === 'Write' ? [[input.content, '']] : b.name === 'Edit' ? [[input.new_string, input.old_string]] : (Array.isArray(input.edits) ? input.edits : []).map((e: { new_string?: unknown, old_string?: unknown } | null): [unknown, unknown] => [e && e.new_string, e && e.old_string]);
             if (pairs.some(([next, prev]: [unknown, unknown]) => addsVerdict(next, prev))) seen.t3 = n;
@@ -3139,7 +3142,7 @@ if (payload.hook_event_name === 'Stop') {
   // still out: a progress note over a running seat ('Chain A's fix delta is done ... Waiting on chain B') is no close,
   // and the fields belong to the close that comes after the notice (audit 2026-10-20 C02, 71d5428a, 3a8a1ee3).
   if (!continuation && autoLive(payload) && (DONE_RE.test(closeDone) || /\b(?:built|verified|implemented|pushed|merged|shipped)\b/i.test(closeDone))
-    && !fieldsStamped(prose) && solveTaskCycle() && liveBackgroundWork() !== true && !runStoppedNow(payload)) {
+    && !fieldsStamped(prose) && solveTaskCycle() && liveBackgroundWork() !== true && !runStoppedNow(payload) && !typedQuestion(newestTypedPrompt())) {
     blockDetail('auto-fields', 'solve-task close under AUTO without Result / Progress / Leftovers');
     process.stderr.write('This solve-task close went out under the AUTO waiver without its THREE named fields. A waived stop still\n'
       + 'prints them, because the morning reader has nothing else: restate the close with `Result:` (one line plus the\n'
@@ -3296,7 +3299,8 @@ if (payload.hook_event_name === 'Stop') {
   // window would let every close through, the offer included.
   // Both read-only: a turn that edited, ran a write or launched work keeps today's hold (the spec; final review Important 1).
   const openQuestion = userQuestion();
-  const answeredReadOnly = !!openQuestion && readOnlyTurn(openQuestion.fromRow);
+  // A question the user typed with no ask open is the same case (triage 6a): a read-only turn answered it.
+  const answeredReadOnly = openQuestion ? readOnlyTurn(openQuestion.fromRow) : !partOff('guard-stop-contract', 'question') && typedQuestion(newestTypedPrompt()) && readOnlyTurn();
   if (answeredReadOnly && proseAsk(tail)) {
     blockDetail('question-turn-offer', proseAskMatch(tail) || tail.trim().slice(-80));
     process.stderr.write(
@@ -3307,7 +3311,7 @@ if (payload.hook_event_name === 'Stop') {
     process.exit(2); // guard-ask: Stop hold
   }
   if (answeredReadOnly && endsOnQuestion) {
-    ledgerRow({ tool: '', mode: 'probe', kind: 'discussion-close', reason: `probe: a ${openQuestion.kind} question at an open ask, answered read-only and closed on a question - logged, not held` });
+    ledgerRow({ tool: '', mode: 'probe', kind: 'discussion-close', reason: `probe: a ${openQuestion ? openQuestion.kind : 'typed'} question${openQuestion ? ' at an open ask' : ''}, answered read-only and closed on a question - logged, not held` });
     process.exit(0);
   }
   if (askJustAnswered() && !(doneClose && USER_RUN_WAIT_RE.test(closeTail))) {
@@ -3783,12 +3787,13 @@ function holdLabel(label: unknown)
 }
 // A GRADE UNDER ITS PASS LEVEL waits (B10, T12): the `plan-approval` rule says a plan, spec or design under the pass score waits for
 // the user, and an ask to accept it at 60 is that wait. Both numbers are read from the question: 'N/100' and 'level M' or 'pass M'.
-// Only a question naming such a draft counts ('inline-plan scored 60/100'): the output-scoring skill's own continue ask for another
-// output ('designer-plan scored 70/100 (level 80)') is answered as before (ruling of the controller, 2026-11-27).
+// Only a question naming such a draft counts ('inline-plan scored 60/100'): another output's grade ('report scored 70/100 (level 80)')
+// is answered as before. The exemption for 'designer-plan' (ruling of the controller, 2026-11-27) is withdrawn: the user's floor
+// covers designer grades (A2), so a designer-plan under its level waits, its continue ask included.
 // C7 (N06, 2026-11-27) adds two forms of the same grade: 'scored N (level M)', and 'scored N of M' - M of 100 is the maximum and
 // the pass level comes from the question as above; an M under 100 is the pass level itself, read only where M is 50 or more and
 // the same sentence names a draft ('cap' and 'capped' count only there). 'step 2 of 5' and 'scored 3 of 4 checks' stay no grade.
-const DRAFT_WORD_RE = /(?<![\w-])(?:inline-plan|plan|spec|design|draft)\b/i;
+const DRAFT_WORD_RE = /(?<!\w)(?:inline-plan|plan|spec|design|draft)\b/i;
 const GRADE_RE = /\b(\d{1,3})\s*\/\s*100\b/g;
 // what a grade follows in its clause: a grade word ('scored', 'graded', 'rated', 'score of') or the draft word itself
 const GRADE_LEAD_RE = new RegExp(String.raw`(?:\b(?:scor(?:e|es|ed)|grade[sd]?|rated?)(?:\s+(?:of|at|is|was))?|(?<![\w-])(?:inline-plan|plan|spec|design|draft))\s*:?\s*$`, 'i');
@@ -3864,6 +3869,8 @@ function autoAnswers(questions: unknown, why: Why = {}): Record<string, string> 
   const answers: Record<string, string> = {};
   for (const q of questions) {
     if (!q || typeof q.question !== 'string' || !Array.isArray(q.options)) { why.text = 'a question the hook cannot read'; return null; }
+    // a multi-select ask takes a set, never the one Recommended option: it waits for the user
+    if (q.multiSelect) { why.text = 'a multi-select question'; return null; }
     if (waitsForUser(q.question)) { why.text = `waits for you: ${q.question.replace(WAIT_LEAD_RE, '').trim()}`.slice(0, WAIT_WHY_MAX); return null; }
     if (gradeUnderPass(q.question)) { why.text = 'a grade under its pass level'; return null; }
     const marked = q.options.filter((o: AskOption | null) => o && typeof o.label === 'string' && /\(Recommended\)/i.test(o.label));

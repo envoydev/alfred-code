@@ -583,8 +583,8 @@ test('auto-mode asks: every question marking one Recommended option is answered 
     assert.deepStrictEqual(answered(ask(p, 'a1', [q('Size large. Run it where?', ['Resume in a fresh session (Recommended)', 'Run in this session', 'Dispatch the agent seats'])])),
         { 'Size large. Run it where?': 'Run in this session' });
     assert.strictEqual(answered(ask(p, 'a1', [q('Go on?', ['Start a fresh session (Recommended)'])])), null, 'no other option - the ask waits');
-    // a multi-select question with one marked option
-    assert.deepStrictEqual(answered(ask(p, 'a1', [q('Which layers?', ['Hooks (Recommended)', 'Rules'], true)])), { 'Which layers?': 'Hooks (Recommended)' });
+    // a multi-select question takes a set, never one pick: it waits (triage 1b)
+    assert.strictEqual(answered(ask(p, 'a1', [q('Which layers?', ['Hooks (Recommended)', 'Rules'], true)])), null);
     // outward acts wait: anything another person sees or nothing local undoes (audit HK01, the replayed labels)
     for (const [question, label] of [['The branch is pushed. Next?', 'Open the pull request (Recommended)'], ['Next?', 'Open the PR (Recommended)'],
         ['Ticket comment drafted. Post it?', 'Post the comment to the ticket (Recommended)'], ['Send the summary?', 'Send it to the team channel (Recommended)'],
@@ -915,10 +915,10 @@ test('auto-mode asks: a plan, spec or design graded under its pass level waits; 
     autoStamp(p, 'b10');
     for (const question of ['The inline-plan scored 60/100 (level 90). Next?', 'The plan scored 75/100 after round 3, pass 90. Next?',
         'The spec scored 89/100, pass level 90. Next?', 'The design draft scored 60/100 (level 90). Next?',
-        'The plan scored 60/100. Next?'])
+        'The plan scored 60/100. Next?', 'The designer-plan scored 60/100 (level 90). Next?'])
         assert.strictEqual(answered(ask(p, 'b10', [q(question, ['Accept it at 60 (Recommended)', 'Revise'])])), null, `waits: ${question}`);
     for (const question of ['The plan scored 92/100 (level 90). Next?', 'The plan scored 90/100, pass 90. Next?', 'The plan scored 85/100. Next?', 'Pass 90 tests this run. Next?',
-        'The designer-plan scored 60/100 (level 90). Next?', 'The report scored 60/100 (level 90). Next?'])
+        'The designer-plan scored 95/100 (level 90). Next?', 'The report scored 60/100 (level 90). Next?'])
         assert.deepStrictEqual(answered(ask(p, 'b10', [q(question, ['Build it (Recommended)', 'Revise'])])), { [question]: 'Build it (Recommended)' }, question);
 });
 
@@ -1643,7 +1643,7 @@ test('scoring asks: each option of the continue and withhold-final asks is auto-
     const options = [['Answer the open decisions', 'your answers join the task and one more attempt runs'],
         ['Accept it at 70, marked', 'it goes out now, its score and open findings named'],
         ['Revise once more', 'one more revision and grade, about one seat run'], ['Keep it withheld', 'the best draft stays where it is']] as const;
-    const question = 'The designer-plan scored 70/100 (level 80); the next revision can reach at most 78 - 1 open decision(s). How should it go on?';
+    const question = 'The root-cause scored 70/100 (level 80); the next revision can reach at most 78 - 1 open decision(s). How should it go on?';
     for (const [pick] of options)
     {
         const chosen = options.find(([l]) => l === pick);
@@ -1653,6 +1653,44 @@ test('scoring asks: each option of the continue and withhold-final asks is auto-
         const r = ask(p, 'sc1', [{ question, header: 'Scoring', multiSelect: false, options: ordered }]);
         assert.deepStrictEqual(answered(r), { [question]: ordered[0]?.label }, pick);
     }
+});
+
+// Triage 1d: the exemption for a 'designer-plan' grade is withdrawn - the user's floor covers designer grades - so a designer-plan
+// graded under its level waits, its continue ask included, and one at or over the level is still answered.
+test('scoring asks: a designer-plan graded under its level waits, one at the level is answered (1d)', () =>
+{
+    const p = project();
+    autoStamp(p, 'd1');
+    const under = 'The designer-plan scored 65/100 (level 90); the next revision can reach at most 78. How should it go on?';
+    const r = ask(p, 'd1', [q(under, ['Accept it at 65 (Recommended)', 'Revise once more'])]);
+    assert.strictEqual(answered(r), null);
+    assert.ok(rows(p, 'd1').some((x) => x.kind === 'auto-ask-waits' && /a grade under its pass level/.test(String(x.reason))), 'the wait names why');
+    const over = 'The designer-plan scored 95/100 (level 90). How should it go on?';
+    assert.deepStrictEqual(answered(ask(p, 'd1', [q(over, ['Build it (Recommended)', 'Revise'])])), { [over]: 'Build it (Recommended)' });
+});
+
+// Triage 1b: a multi-select ask is no one-pick ask, so auto-run does not collapse it to its Recommended option.
+test('auto-mode asks: a multi-select question with a Recommended option waits for the user (1b)', () =>
+{
+    const p = project();
+    autoStamp(p, 'm1');
+    const question = 'Which items should the log cover?';
+    assert.strictEqual(answered(ask(p, 'm1', [q(question, ['A (Recommended)', 'B', 'C', 'D'], true)])), null);
+    assert.ok(rows(p, 'm1').some((x) => x.kind === 'auto-ask-waits' && /a multi-select question/.test(String(x.reason))), 'the wait names why');
+    assert.deepStrictEqual(answered(ask(p, 'm1', [q(question, ['A (Recommended)', 'B', 'C', 'D'])])), { [question]: 'A (Recommended)' }, 'control: single-select');
+});
+
+// Triage 6b: a question the user typed mid-run is answered, not closed with the AUTO waiver's three fields.
+test('auto-mode Stop: a typed question after /task-solve owes no AUTO fields on a plain close (6b)', () =>
+{
+    const p = project();
+    const typed = (c: unknown) => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: c } });
+    const t = transcript([typed('<command-name>/task-solve</command-name>'), typed('Why do you not commit?')]);
+    autoStamp(p, 'q6b');
+    const r = run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'q6b', cwd: p.root, transcript_path: t,
+        last_assistant_message: 'The change is verified and I did not commit it, since no commit was asked for.', background_tasks: [] }, { CLAUDE_PROJECT_DIR: p.root });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.ok(!rows(p, 'q6b').some((x) => x.detail && x.detail.branch === 'auto-fields'), 'no auto-fields row');
 });
 
 // ---------------------------------------------------------------------------------------------

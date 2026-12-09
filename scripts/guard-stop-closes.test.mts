@@ -648,7 +648,7 @@ const clearOverride = () => fs.rmSync(path.join(ROOT, '.claude', 'settings.local
 // T1 is per session: the backstop reads only the session's own draft folder (R31), so every case builds the draft from its sid.
 const draftOf = (sid: string, id = 'ab12cd34') => `${ROOT}/.alfred/state/sessions/scoring/${sid}/x/${id}.draft.md`;
 const T1 = (sid: string): Row => call('t1', 'Write', { file_path: draftOf(sid), content: 'd' });
-const T2 = call('t2', 'Write', { file_path: `${ROOT}/.alfred/docs/work/plans/p.md`, content: 'p' });
+const T2 = call('t2', 'Write', { file_path: `${ROOT}/.alfred/docs/work/plans/p/p.md`, content: 'p' });
 const T3W = call('t3', 'Write', { file_path: `${ROOT}/.alfred/docs/work/diagnoses/f.md`, content: 'findings f:\n  Cause: OrderSyncJob.ExecuteAsync disposes the scope\n' });
 const T3E = call('t4', 'Edit', { file_path: `${ROOT}/.alfred/docs/work/diagnoses/f.md`, old_string: 'Cause: <pending>', new_string: 'Cause: unproven - 2 hypotheses ranked' });
 const T3S = call('t5', 'Agent', { subagent_type: 'alfred-code:issue-diagnoser-runtime', prompt: 'diagnose' });
@@ -671,6 +671,13 @@ test('scoring backstop: a Write of a plan folder\'s Markdown with no Scored line
   assert.strictEqual(scoring([typed('go'), T2F], 'done', { session_id: 'PF-T2' }, ALL), 2);
   backed('PF-T2b');
   assert.strictEqual(scoring([typed('go'), T2F], `done\n${SCORED}`, { session_id: 'PF-T2b' }, ALL), 0);
+});
+// T1 triage 6d: a progress ledger beside a plan (a flat file under work/plans/) is no plan file, so a close over it owes no grade.
+test('scoring backstop: a flat ledger Markdown under work/plans/ is no T2; a plan folder\'s Markdown still is (6d)', () => {
+  const ledger = call('t2l', 'Write', { file_path: `${ROOT}/.alfred/docs/work/plans/2026-01-01-x-ledger.md`, content: 'l' });
+  assert.strictEqual(scoring([typed('go'), ledger], 'Task 1 is done', { session_id: 'L6D-a' }, ALL), 0, 'a flat ledger');
+  const folder = call('t2m', 'Write', { file_path: `${ROOT}/.alfred/docs/work/plans/x/x.md`, content: 'p' });
+  assert.strictEqual(scoring([typed('go'), folder], 'Task 1 is done', { session_id: 'L6D-b' }, ALL), 2, 'a plan folder\'s plan still owes its grade');
 });
 test('scoring backstop: a draft in another session\'s folder is no T1 for this one (R31)', async () => {
   assert.strictEqual(scoring([typed('go'), T1('other')], 'done', { session_id: 'N1' }), 0);
@@ -760,9 +767,9 @@ test('scoring backstop: no flow exemption - /task-solve and a plan Write held; t
   assert.strictEqual(scoring([cmd('task-solve'), T2], 'plan written', { session_id: 'F1' }), 2);
   const slug = path.join(ROOT, '.alfred', 'state', 'sessions', 'scoring', 'F2', 'p');
   fs.mkdirSync(slug, { recursive: true });
-  fs.writeFileSync(path.join(slug, 'rounds.log'), 'output: designer-plan\ntarget: .alfred/docs/work/plans/p.md\n1 0 ab12cd34\nreleased ab12cd34\n');
+  fs.writeFileSync(path.join(slug, 'rounds.log'), 'output: designer-plan\ntarget: .alfred/docs/work/plans/p/p.md\n1 0 ab12cd34\nreleased ab12cd34\n');
   assert.strictEqual(scoring([typed('stamp it'), T2], 'rewritten', { session_id: 'F2' }), 0);
-  const back = call('t7', 'Write', { file_path: `${ROOT}\\.alfred\\docs\\work\\plans\\p.md`, content: 'p' });   // Review Focus: another spelling
+  const back = call('t7', 'Write', { file_path: `${ROOT}\\.alfred\\docs\\work\\plans\\p\\p.md`, content: 'p' });   // Review Focus: another spelling
   assert.strictEqual(scoring([typed('stamp it'), back], 'rewritten', { session_id: 'F2' }), 0);
   assert.strictEqual(scoring([cmd('task-version-upgrade'), call('s1', 'Skill', { skill: 'habits-execution-strategy' }), T1('F3')], 'plan above', { session_id: 'F3' }), 2);
 });
@@ -1148,8 +1155,9 @@ test('fn-8: gh repo view and gh api user are remote reads', () => {
       assert.match(r.stderr, /AskUserQuestion/, why);
     }
     const plain = [typed('What issues did you find?'), ...work(4)];
-    assert.strictEqual(stopAs(sidOf(), plain, CLARIFY).status, stopAs(sidOf(), plain, CLARIFY, { ALFRED_CODE_HOOKS_OFF: 'guard-stop-contract:question' }).status,
-      'a typed question with no ask before it: unchanged');
+    // 6a: a typed question with no ask before it, answered read-only, takes the same clarifying close; the part switch still turns it off
+    assert.strictEqual(stopAs(sidOf(), plain, CLARIFY).status, 0, 'a typed question with no ask before it: a clarifying close passes');
+    assert.strictEqual(stopAs(sidOf(), plain, CLARIFY, { ALFRED_CODE_HOOKS_OFF: 'guard-stop-contract:question' }).status, 2, 'the part switch holds it as before');
   });
 
   test('question at an open ask: the report\'s step 5 - rejected with no text, then a typed question', () => {
@@ -1157,8 +1165,11 @@ test('fn-8: gh repo view and gh api user are remote reads', () => {
     const rows = [typed('/task-solve next'), ASK('q1'), rejected('q1'), typed('Why do you keep asking about next work?'), ...work(4)];
     assert.strictEqual(stopAs(sid, rows, CLARIFY).status, 0);
     assert.strictEqual(probes(sid).length, 1);
-    assert.strictEqual(stopAs(sidOf(), [...rows.slice(0, 4), typed('ok'), typed('Why do you keep asking?'), ...work(4)], CLARIFY).status, 2,
-      'two typed messages since the ask: no longer an open ask');
+    const later = sidOf();
+    assert.strictEqual(stopAs(later, [...rows.slice(0, 4), typed('ok'), typed('Why do you keep asking?'), ...work(4)], CLARIFY).status, 0,
+      'two typed messages since the ask: no longer an open ask, but the newest is a typed question answered read-only (6a)');
+    assert.strictEqual(stopAs(sidOf(), [...rows.slice(0, 4), typed('ok'), typed('Why do you keep asking?'), ...edit('e5'), ...work(4)], CLARIFY).status, 2,
+      'a turn that edited keeps the hold');
   });
 
   test('question at an open ask: inside the just-answered window too', () => {
@@ -1188,10 +1199,12 @@ test('fn-8: gh repo view and gh api user are remote reads', () => {
   test('question at an open ask: a question typed after an Other instruction has no ask open', () => {
     const sid = sidOf();
     const rows = [...opened('Do the docs pass first instead'), ...edit('e4'), typed('Why did you change the loader?'), ...work(4)];
+    // 6a: no ask is open, but the typed question is answered read-only, so the offer is held and a clarifying close passes
     const offer = stopAs(sid, rows, OFFER);
-    assert.doesNotMatch(offer.stderr, /you answered a question - end on the answer/, offer.stderr);
+    assert.match(offer.stderr, /you answered a question - end on the answer/, offer.stderr);
     stopAs(sid, rows, CLARIFY);
-    assert.strictEqual(probes(sid).length, 0, 'no discussion-close row: no ask is open');
+    assert.ok(!probes(sid).some((x) => /at an open ask/.test(String(x.reason))), 'no discussion-close row names an open ask: none is open');
+    assert.strictEqual(probes(sid).length, 1, 'the typed-question close writes its probe row');
     const still = sidOf();
     assert.strictEqual(stopAs(still, [...opened(), ...work(2), typed('And why is that one first?'), ...work(4)], CLARIFY).status, 0, 'after an Other question, a typed one is still the input');
     assert.strictEqual(probes(still).length, 1);
@@ -1203,6 +1216,20 @@ test('fn-8: gh repo view and gh api user are remote reads', () => {
     assert.match(r.stderr, /AskUserQuestion/);
   });
 }
+
+// T1 triage 6a: a typed question with no ask open is answered read-only, and a close ending on a question is a clarifying one.
+// An offer to run something still holds, as it does at an open ask.
+test('typed question, read-only answer: a clarifying close ending on a question passes; an offer is still held (6a)', () => {
+  const rows = [typed('Why does the login fail?'), ...work(4)];
+  const answer = 'The login fails because the store account is missing from the config.';
+  assert.strictEqual(over(rows, `${answer}\n\nWhich store account will you test it with?`).status, 0, 'a clarifying question back');
+  const offer = over(rows, `${answer}\n\nWant me to run the check?`);
+  assert.strictEqual(offer.status, 2, 'an offer is held');
+  assert.match(offer.stderr, /you answered a question/);
+  assert.doesNotMatch(offer.stderr, /decision-shaped/);
+  const wrote = [typed('Why does the login fail?'), call('e6a', 'Edit', { file_path: 'a.js', old_string: 'a', new_string: 'b' }), result('e6a', 'ok'), ...work(4)];
+  assert.strictEqual(over(wrote, `${answer}\n\nWhich store account will you test it with?`).status, 2, 'a turn that edited keeps the hold');
+});
 
 // Session audit 2026-11-27 B12 (S04): a done reply to a TYPED QUESTION was held as a done close with a pending step, and the
 // user asked the question again. A typed question opens with a wh-word, or ends with '?' and opens with is/are/do/does/did/
