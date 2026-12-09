@@ -1431,3 +1431,96 @@ test('validate R7: a leaked path in a docs memory left after a switch to default
     }
     finally { s.done(); }
 });
+
+// A serena registered by its git source (session analysis 2026-12-09, the user's pick): `classify` typed a registration by
+// plugin, host or the `serena-agent` package word only, so a launch `uvx --from git+<url>/<owner>/serena` was no known
+// type and the order read `LSP > Grep`. The row's `sources` list now names the source path as data. These fixtures enable
+// no navigation plugin, which already reaches serena.
+const SERENA_RANK = 'serena find_symbol, find_referencing_symbols, get_symbols_overview > LSP > Grep.';
+const GIT_SERENA = { command: 'uvx', args: ['--from', 'git+https://github.com/oraios/serena', 'serena', 'start-mcp-server', '--context', 'claude-code'] };
+const bare = (s: Sandbox): void => s.write(path.join(s.root, '.claude', 'settings.json'), { enabledPlugins: {} });
+const navOf = (text: string): string => text.split('\n').find((l) => l.startsWith('- navigation')) || '';
+const accountPath = (s: Sandbox): string => path.join(s.config, '.claude.json');
+const padTo = (value: Record<string, unknown>, bytes: number): string =>
+{
+    const base = JSON.stringify({ ...value, pad: '' });
+    return JSON.stringify({ ...value, pad: 'x'.repeat(bytes - Buffer.byteLength(base)) });
+};
+
+test('serena by its git source in .mcp.json leads navigation; the serena-agent package still does; no serena stays LSP > Grep', () =>
+{
+    const s = sandbox();
+    try
+    {
+        bare(s);
+        assert.ok(navOf(s.line()).includes(': LSP > Grep.'), 'no serena: LSP > Grep as before');
+        s.write(path.join(s.root, '.mcp.json'), { mcpServers: { serena: GIT_SERENA } });
+        assert.ok(navOf(s.line()).includes(`: ${SERENA_RANK}`), navOf(s.line()));
+        s.write(path.join(s.root, '.mcp.json'), { mcpServers: { serena: { command: 'uvx', args: ['--from', 'serena-agent==2.1.0', 'serena', 'start-mcp-server'] } } });
+        assert.ok(navOf(s.line()).includes(`: ${SERENA_RANK}`), 'the package word still types it');
+        s.write(path.join(s.root, '.mcp.json'), { mcpServers: { other: { command: 'uvx', args: ['--from', 'git+https://example.com/example/tool', 'tool'] } } });
+        assert.ok(navOf(s.line()).includes(': LSP > Grep.'), 'a git source that is no row\'s source types nothing');
+    }
+    finally { s.done(); }
+});
+
+test('a git source is read with an optional .git or @ref, from any host, and only when its path ends in the row\'s source', () =>
+{
+    const adapters = tools.readAdapters();
+    const typeOfArgs = (word: string) => tools.classify({ command: 'uvx', args: ['--from', word, 'serena'] }, { adapters });
+    for (const word of ['git+https://github.com/oraios/serena', 'git+https://github.com/oraios/serena.git', 'git+https://github.com/oraios/serena@v1.2.3',
+        'git+https://github.com/oraios/serena.git@main', 'git+ssh://git@example.com/mirror/oraios/serena.git', 'git+https://example.com/oraios/serena#subdirectory=x'])
+        assert.deepStrictEqual(typeOfArgs(word), { type: 'serena', version: null, atPin: false }, word);
+    for (const word of ['git+https://github.com/oraios/serena-extras', 'git+https://github.com/other/serena', 'git+https://github.com/xoraios/serena',
+        'https://github.com/oraios/serena', 'github.com/oraios/serena', 'git+https://github.com/oraios'])
+        assert.strictEqual(typeOfArgs(word).type, null, word);
+});
+
+test('the account file adds this project\'s local-scope and the user-scope registrations, taken only from those two keys', () =>
+{
+    const s = sandbox();
+    try
+    {
+        bare(s);
+        s.write(accountPath(s), { projects: { [s.root]: { mcpServers: { serena: GIT_SERENA } } } });
+        assert.ok(navOf(s.line()).includes(`: ${SERENA_RANK}`), 'local scope');
+        s.write(accountPath(s), { projects: { [path.join(s.work, 'elsewhere')]: { mcpServers: { serena: GIT_SERENA } } } });
+        assert.ok(navOf(s.line()).includes(': LSP > Grep.'), 'another project\'s local scope adds nothing');
+        s.write(accountPath(s), { mcpServers: { serena: GIT_SERENA } });
+        assert.ok(navOf(s.line()).includes(`: ${SERENA_RANK}`), 'user scope');
+        s.write(accountPath(s), { someOtherKey: { mcpServers: { serena: GIT_SERENA } }, projects: { [s.root]: { other: { serena: GIT_SERENA } } } });
+        assert.ok(navOf(s.line()).includes(': LSP > Grep.'), 'no other key is read');
+    }
+    finally { s.done(); }
+});
+
+test('the account file is read at 4 MB, skipped with one note over it, and garbage changes nothing', () =>
+{
+    const s = sandbox();
+    try
+    {
+        bare(s);
+        const cap = 4 * 1024 * 1024;
+        const value = { mcpServers: { serena: GIT_SERENA } };
+        fs.writeFileSync(accountPath(s), padTo(value, cap - 1));
+        assert.ok(navOf(s.line()).includes(`: ${SERENA_RANK}`), 'one byte under the cap is read');
+        fs.writeFileSync(accountPath(s), padTo(value, cap));
+        assert.strictEqual(fs.statSync(accountPath(s)).size, cap);
+        assert.ok(navOf(s.line()).includes(`: ${SERENA_RANK}`), 'at the cap is read');
+        fs.writeFileSync(accountPath(s), padTo(value, cap + 1));
+        const over = s.line();
+        assert.ok(navOf(over).includes(': LSP > Grep.'), 'one byte over adds nothing');
+        assert.strictEqual(over.split('\n').filter((l) => l.startsWith('Skipped here:')).length, 1, over);
+        assert.ok(over.includes('Skipped here: account file (over 4 MB, not read).'), over);
+        for (const garbage of ['{ not json', '[1,2]', '', 'null'])
+        {
+            fs.writeFileSync(accountPath(s), garbage);
+            const text = s.line();
+            assert.ok(navOf(text).includes(': LSP > Grep.'), `garbage ${JSON.stringify(garbage)} adds nothing`);
+            assert.ok(!text.includes('Skipped here'), text);
+        }
+        fs.rmSync(accountPath(s));
+        assert.ok(!s.line().includes('Skipped here'), 'a missing file adds nothing');
+    }
+    finally { s.done(); }
+});

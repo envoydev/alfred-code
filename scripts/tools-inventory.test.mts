@@ -164,6 +164,24 @@ test('classify', () =>
     assert.strictEqual(tools.classify({ type: 'http', url: 'not a url' }, { adapters }).type, null);
 });
 
+test('classify reads a serena git source as the serena type, version unknown, and the inventory row says so', async () =>
+{
+    const git = { command: 'uvx', args: ['--from', 'git+https://github.com/oraios/serena', 'serena', 'start-mcp-server', '--context', 'claude-code'] };
+    assert.deepStrictEqual(tools.classify(git, { adapters }), { type: 'serena', version: null, atPin: false });
+    const s = sandbox();
+    try
+    {
+        s.mcpJson({ serena: git });
+        const spy = spyList({ ok: true, tools: adapters.types.serena.tools.map((name) => ({ name, readOnly: null, destructive: null, target: null })) });
+        const { inventory } = await take(s, { list: spy.list });
+        const entry = inventory.servers['mcp__serena__'] as Entry; // mcp-fixture
+        assert.strictEqual(entry.type, 'serena', 'an unpinned registration is typed and listed by the exchange, not the table');
+        assert.strictEqual(entry.listed, 'exchange');
+        assert.strictEqual(spy.calls.length, 1);
+    }
+    finally { s.done(); }
+});
+
 test('prefixOf spells the names Claude Code gives a server\'s tools', () =>
 {
     assert.strictEqual(tools.prefixOf('jetbrains', null), 'mcp__jetbrains__');

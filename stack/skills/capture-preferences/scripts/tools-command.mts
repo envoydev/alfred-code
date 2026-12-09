@@ -51,6 +51,7 @@ interface AdapterType
     version: string | null;
     hosts: string[];
     packages: string[];
+    sources?: string[];
     tools: string[];
     edit: string[];
     jobs?: Record<string, string[]>;
@@ -192,6 +193,7 @@ interface Reach
     servers: Map<string, ReachServer>;
     load: boolean;
     lspNone?: boolean;
+    skipped?: Skipped[];
     parent?: Reach;
 }
 interface ResolvedRank
@@ -286,6 +288,11 @@ export const TOOLS_DOC = 'TOOLS-PREFERENCES.md';
 // so the line itself has a cap too: with the personal push beside it, one hook output stays well under Claude Code's.
 export const TOOLS_CAP = 3000;
 export const TOOLS_LINE_CAP = 4000;
+// The account file (`.claude.json`) is the CLI's own and can run to megabytes, and the hook runs at every start: one over this size is not read.
+export const ACCOUNT_FILE_MAX_BYTES = 4 * 1024 * 1024;
+const ACCOUNT_FILE_SKIPPED: Skipped = { label: 'account file', why: `over ${ACCOUNT_FILE_MAX_BYTES / (1024 * 1024)} MB, not read` };
+// A launch word naming a package by its git source: `git+<scheme>://<host>/<path>`, the path with an optional `.git`, `@<ref>` and `#<fragment>`.
+const GIT_SOURCE = /^git\+[a-z][a-z0-9+.-]*:\/\/[^/\s]*\/(.+?)(?:\.git)?(?:@[^/@\s#]*)?(?:#.*)?$/i;
 export const TOOLS_FIELD = /^- (Job|Order|Purpose|Held|Deny|Why):\s*(.*?)\s*$/;
 const ADAPTERS = path.join(import.meta.dirname, 'tool-adapters.json');
 export const PREFS_DIR = 'preferences';
@@ -631,6 +638,12 @@ function packageVersion(word: string, pkg: string): { version: string | null } |
     const m = /^(?:\[[^\]]*\])?(?:@|==)([^\s@=]+)$/.exec(word.slice(pkg.length));
     return m ? { version: m[1] as string } : null;
 }
+// A launch word that is a git source whose path ends in the row's source (`<owner>/<name>`), at the path's start or after a `/`.
+function gitSourceMatches(word: string, source: string): boolean
+{
+    const where = GIT_SOURCE.exec(word)?.[1];
+    return where !== undefined && (where === source || where.endsWith(`/${source}`));
+}
 // The known type a registration is, and whether it runs at the table's pinned version - read from the table, never started.
 export function classify(def: unknown, { plugin = null, adapters = readAdapters() }: { plugin?: string | null; adapters?: Adapters } = {}): Classification
 {
@@ -648,6 +661,9 @@ export function classify(def: unknown, { plugin = null, adapters = readAdapters(
                 const m = packageVersion(word, pkg);
                 if (m) return { type, version: m.version, atPin: m.version !== null && m.version === t.version };
             }
+    for (const [type, t] of types)
+        for (const source of t.sources || [])
+            if (words.some((word) => gitSourceMatches(word, source))) return { type, version: null, atPin: false };
     return { type: null, version: null, atPin: false };
 }
 // What a refresh compares: the launch, never its env or headers - a rotated key lists the same tools.
@@ -851,7 +867,9 @@ export async function refreshInventory({ projectRoot, env = process.env, adapter
 // What the main session reaches: every built-in, each enabled stack plugin's server, each project registration of a known
 // type, and each inventory server still registered - a plugin's while its plugin stays enabled, a project one while
 // .mcp.json still holds its name. A type served twice is taken where first found, the stack's own plugin first. The
-// account file is not read: it is the CLI's and can run to megabytes, and the hook runs at every start.
+// account file adds this project's local-scope servers and the user-scope ones (the same two keys `registrations` reads)
+// when it is ACCOUNT_FILE_MAX_BYTES or less: it can run to megabytes, and the hook runs at every start. One over the cap, or
+// one that is missing or not JSON, adds nothing; an over-cap one is named in `skipped`.
 export function mainReach({ projectRoot, env = process.env, adapters = readAdapters(), inventory = null }: { projectRoot: string; env?: Env; adapters?: Adapters; inventory?: Inventory | 'garbage' | null }): Reach
 {
     const types = adapters.types || {};
@@ -873,6 +891,16 @@ export function mainReach({ projectRoot, env = process.env, adapters = readAdapt
         const c = classify(def, { adapters });
         if (c.type) add(c.type, prefixOf(name), (types[c.type] as AdapterType).tools);
     }
+    const accountFile = accountFileOf(env);
+    let overCap = false;
+    try { overCap = fs.statSync(accountFile).size > ACCOUNT_FILE_MAX_BYTES; } catch { /* missing: nothing to read */ }
+    if (!overCap)
+        for (const scope of ['local', 'user'])
+            for (const [name, def] of Object.entries(registrationsAt(scope, { projectRoot, accountFile }).servers))
+            {
+                const c = classify(def, { adapters });
+                if (c.type) add(c.type, prefixOf(name), (types[c.type] as AdapterType).tools);
+            }
     for (const sv of Object.values(inv))
     {
         if (!sv || !sv.type || !sv.prefix) continue;
@@ -882,7 +910,7 @@ export function mainReach({ projectRoot, env = process.env, adapters = readAdapt
     }
     // The install-time language-server check: no file yet keeps LSP, as before it existed.
     const coverage = lsp.readCoverage(projectRoot);
-    return { builtins: new Set(adapters.builtins || []), servers, load: true, lspNone: !!coverage && coverage.settled !== false && !coverage.covered.length };
+    return { builtins: new Set(adapters.builtins || []), servers, load: true, lspNone: !!coverage && coverage.settled !== false && !coverage.covered.length, ...(overCap ? { skipped: [ACCOUNT_FILE_SKIPPED] } : {}) };
 }
 
 // A frontmatter list, as a comma line or a YAML list under the key; null when the key is absent.
@@ -1007,10 +1035,10 @@ function resolveOrder({ entries, adapters = readAdapters(), inventory = null, re
 
 const PROBLEM_LINES = 3;
 // The start line: one line per job that has a rank, then what was skipped, the doc's problems and the suggestion.
-export function startLine({ jobs, docRel = null, defaults = false, problems = [], suggest = false, load = true, fillNote = true, skippedDoc = null }: { jobs: Job[]; docRel?: string | null; defaults?: boolean; problems?: string[]; suggest?: boolean; load?: boolean; fillNote?: boolean; skippedDoc?: { rel: string; why: string } | null }): string
+export function startLine({ jobs, docRel = null, defaults = false, problems = [], suggest = false, load = true, fillNote = true, skippedDoc = null, skippedReach = [] }: { jobs: Job[]; docRel?: string | null; defaults?: boolean; problems?: string[]; suggest?: boolean; load?: boolean; fillNote?: boolean; skippedDoc?: { rel: string; why: string } | null; skippedReach?: Skipped[] }): string
 {
     const stated = jobs.filter((j) => j.ranks.length);
-    const skipped = jobs.flatMap((j) => j.skipped);
+    const skipped = [...jobs.flatMap((j) => j.skipped), ...skippedReach];
     if (!stated.length && !skipped.length && !problems.length) return '';
     const filled = !defaults && stated.some((j) => j.isDefault) ? ' (the stack\'s defaults for the jobs it leaves out)' : '';
     const source = defaults ? (skippedDoc ? `the stack's defaults (${skippedDoc.rel} is ${skippedDoc.why} - not read)` : `the stack's defaults (no ${TOOLS_DOC})`) : `the user's, from ${docRel}${filled}`;
@@ -1079,7 +1107,7 @@ export function toolsLine({ projectRoot, env = process.env, seat = null, suggest
     try
     {
         const { jobs, doc, problems, reach, agent, skipped } = orderFor({ projectRoot, env, seat });
-        return startLine({ jobs, docRel: doc ? doc.rel : null, defaults: !doc, problems: agent ? [] : problems, suggest: suggest && !agent, load: reach.load, fillNote: !agent, skippedDoc: skipped });
+        return startLine({ jobs, docRel: doc ? doc.rel : null, defaults: !doc, problems: agent ? [] : problems, suggest: suggest && !agent, load: reach.load, fillNote: !agent, skippedDoc: skipped, skippedReach: agent ? [] : reach.skipped || [] });
     }
     catch { return ''; }
 }

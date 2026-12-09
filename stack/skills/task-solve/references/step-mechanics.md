@@ -23,7 +23,7 @@ this cycle, not remembered from an earlier one.
 
 ## Mode fit - the step-3 approve ask
 
-Two build modes, the recommendation decided per plan by the `Execution:` verdict that
+Three build modes, the recommendation decided per plan by the `Execution:` verdict that
 `habits-execution-strategy` gave for it, the reason in the option's description:
 
 - **session** - `task-implement` runs the tasks in this chat. Fits when the tasks are few,
@@ -32,11 +32,15 @@ Two build modes, the recommendation decided per plan by the `Execution:` verdict
   frontmatter models unless the user names one. Fits when the plan holds independent tasks that
   can build in parallel (the measured multi-slice exception: built inline, such a plan cost a
   multiple of its dispatched build).
+- **serial seats** - each task card goes to its stack's `<stack>-implementer` seat, ONE at a time, in the shared tree. The
+  session edits and builds nothing while a seat runs, so no two builds touch one `obj/bin`. Fits a serial plan of 4 or more
+  task cards, each owned by one stack's seat, where the cards depend on each other or share a build output.
 
-The verdict maps straight to the mark: `parallel seats` recommends agents, `serial` or `batched`
-recommends session. The approval is recorded (`approve`) after this ask is answered, quoting the answer - never
+The verdict maps straight to the mark: `parallel seats` recommends agents; `serial` with 4 or more task cards recommends serial seats;
+`serial` with fewer cards, and `batched`, recommend session. A pick of serial seats is recorded as `approve --mode agents` (the stamp keeps its two modes);
+the dispatch is one seat at a time. The approval is recorded (`approve`) after this ask is answered, quoting the answer - never
 in the same step as the gate block, ahead of the ask. A plan whose cards own their files and verify alone recommends agents - building
-it one card after another loses time and buys no quality. A fixed default is not a recommendation. Agents mode exists only where subagent dispatch is
+it one card after another loses time and buys no quality. A fixed default is not a recommendation. Agents and serial-seats modes exist only where subagent dispatch is
 available; where it is not, the ask offers session only and says so.
 
 ## The APPROVAL stamp - writing it, and its lifetime
@@ -87,7 +91,7 @@ session the only orchestrator:
 - **The card's docs anchors ride the brief** - the `docs.js where <file>` section ids the design
   read for the card's files - so the seat reads those sections instead of re-orienting or skipping
   it (measured: 0 docs reads in 18 of 18 seat transcripts whose briefs named none).
-- **No isolation.** Dispatch into the shared tree, never a separate worktree: the seats build on the
+- **No isolation.** Serial seats work in the shared tree too. Dispatch into the shared tree, never a separate worktree: the seats build on the
   plan, keys and files this cycle has not committed, which a worktree cut from HEAD does not hold
   (measured: a worktree seat stopped and re-dispatched).
 - **No `model:` override.** The seat's frontmatter pin is its model; a dispatch names one only when

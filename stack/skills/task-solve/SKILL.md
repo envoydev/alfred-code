@@ -157,6 +157,7 @@ line names: a POINTER for the user to type, never a call.
    The plan is gated. Build it <in this session | through the seats>: <the mode-fit reason>.
    - 'Approve - build in this session (Recommended)' - <why the tasks fit one chat>
    - 'Approve - dispatch the agent seats' - <independent tasks that build in parallel>
+   - 'Approve - dispatch the seats one at a time' - <4 or more serial task cards that share one tree>
    - 'Not yet - changes needed' - edit the plan, or I ask what to change
    - 'Resume in a fresh session' - required past the fresh-session trigger above
    ```
@@ -167,6 +168,7 @@ line names: a POINTER for the user to type, never a call.
    words - nothing builds without it.
 4. **BUILD** - per the approved mode:
    - *session*: run `task-implement` - it starts, ticks and resumes each task through the script.
+   - *serial seats* (recorded as `agents`): the same dispatch, one seat at a time; the session edits and builds nothing while a seat runs.
    - *agents*: fan the task cards out to the matching `<stack>-implementer` seats, each dispatched
      exactly as the roster spells it, by the
      step mechanics' dispatch rules - the approval stamp first, the contract version and the card's

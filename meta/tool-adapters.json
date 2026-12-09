@@ -12,7 +12,7 @@
     "mobile": { "purpose": "drive a mobile app" }
   },
   "types": {
-    "serena": { "pin": "alfred-navigation", "stack": ["alfred-navigation"], "packages": ["serena-agent"], "hosts": [],
+    "serena": { "pin": "alfred-navigation", "stack": ["alfred-navigation"], "packages": ["serena-agent"], "sources": ["oraios/serena"], "hosts": [],
       "jobs": { "navigation": ["find_symbol", "find_referencing_symbols", "get_symbols_overview"] },
       "off": ["create_text_file", "read_file", "execute_shell_command", "find_file", "list_dir", "search_for_pattern"],
       "upstream": "serena-agent 2.1.0 claude-code.yml sha256 78403573e7c71fe70b82253cb12a19b99b5c48f9702ea671f64257ad0e59c492",

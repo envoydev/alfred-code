@@ -14,7 +14,7 @@ interface TestMeta
 {
     jobs: { navigation: { default: string[] } };
     types: {
-        serena: { pin: string; off: string[]; context?: string; jobs: { navigation: string[]; refactoring?: string[] } };
+        serena: { pin: string; off: string[]; sources?: string[]; context?: string; jobs: { navigation: string[]; refactoring?: string[] } };
         playwright: { pin: string; edit: string[] };
         'memory-service': { pin: string; jobs: { memory: string[] } };
     };
@@ -125,4 +125,17 @@ test('drift is empty for the committed copy and names a stale one', () =>
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
     assert.ok(SHIPPED.endsWith(path.join('stack', 'skills', 'capture-preferences', 'scripts', 'tool-adapters.json')));
+});
+
+// A serena registered by its git source (`uvx --from git+<url>/<owner>/serena`) names no package word, so the row lists
+// the source path as data and `classify` matches it - no name is typed in the code.
+test('the built table carries serena\'s sources beside its packages, and a row with none carries an empty list', () =>
+{
+    const t = build();
+    assert.deepStrictEqual(typeOf(t, 'serena').sources, ['oraios/serena']);
+    assert.deepStrictEqual(typeOf(t, 'serena').packages, ['serena-agent']);
+    assert.deepStrictEqual(typeOf(t, 'context7').sources, []);
+    const meta = readMeta();
+    meta.types.serena.sources = ['example/other'];
+    assert.deepStrictEqual(typeOf(build({ meta }), 'serena').sources, ['example/other']);
 });

@@ -20,7 +20,7 @@ The measurements behind these rules live in `references/evidence.md` - an audit 
 
 - Fires before the first edit of a task that needs more than a few steps across more than one file or subtask, spans stacks, touches auth, a migration or a public contract, or would fan work out to seats. A small task settles route, mode and model inline from the always-on line (a direct edit, one agent, batched calls, the session's model) - no load.
 - It decides the route, the mode, the model and the check tiers. Test-first (`habits-test-first`) still runs inside each track, and this skill never replaces it.
-- Inside a flow that owns dispatch - the solve flows, the diagnose flow, the version-upgrade flow - the flow calls it before its build-mode ask (the upgrade flow's approval gate) or its fix task cards. The route is then the flow, so it supplies the mode and the model in the `Execution:` verdict and the option it recommends; the flow keeps the plan file, the approval gate, the dispatch and the seats. A `serial` verdict moves the gate's mark to the in-session option, never past the gate: the flow's seats stand until the user picks in-session there.
+- Inside a flow that owns dispatch - the solve flows, the diagnose flow, the version-upgrade flow - the flow calls it before its build-mode ask (the upgrade flow's approval gate) or its fix task cards. The route is then the flow, so it supplies the mode and the model in the `Execution:` verdict and the option it recommends; the flow keeps the plan file, the approval gate, the dispatch and the seats. A `serial` verdict moves the gate's mark to the in-session option (to serial seats from 4 task cards), never past the gate: the flow's seats stand until the user picks in-session there.
 
 ## Route - where the work runs
 
@@ -111,7 +111,7 @@ Execution: route direct - mode serial - model session - the DTO lands first, bot
 ```
 
 Inside a flow, the recommended option follows the verdict: `parallel seats` marks the flow's
-seats option, `serial` or `batched` the in-session one. Where no dispatch is available,
+seats option; `serial` with 4 or more task cards marks the serial-seats option; `serial` with fewer cards, and `batched`, the in-session one. Where no dispatch is available,
 `parallel seats` becomes batched calls in this session, said in the verdict.
 
 ## The plan - inline, five to ten lines
@@ -132,6 +132,7 @@ Where a `scoring: on` line naming the inline plan or a `scoring: stacked` line i
 - **One agent, in order** - the quality check fails for these units.
 - **One agent, batched calls** - the check passes and the units are small. Reads, searches and commands that do not depend on each other go in the same turn; a call whose input is another's result waits.
 - **Parallel seats** - the check passes for two or more units that are each sizeable (about ten tool calls, or a wide read that would flood this context) and whose shared contracts already exist in code. Up to `ALFRED_CODE_MAXIMUM_RUN_AGENTS` at once (the start line's 'Agents at once', else 5), queueing the rest as seats return. Never for a handful of calls (those are batched), never to re-check your own work.
+- **Serial seats** - the check fails (units run in order) and the plan holds 4 or more task cards in one shared tree. Each card goes to its stack's implementer seat, ONE at a time; the session edits and builds nothing while a seat runs, so no two builds touch one `obj/bin`.
 - **A fork or a briefed seat** - a fork starts from this whole conversation and re-sends it on every turn it takes; a named or Explore seat starts from its own floor plus the brief. Past the install's fresh-session trigger, brief a named or Explore seat; fork only a seat that needs this conversation's own state - the re-sent parent dominates a fork's input.
 
 Edit seats are the house `<stack>-implementer`, inside a flow (Route, above); read-only seats run on any route. The dispatch guard blocks a generic dispatch while a flow stamp is live. Seats that edit files in one directory each get a separate worktree where the platform offers one - and only when every contract they build on is COMMITTED: a worktree branches from HEAD, so seats that need this session's uncommitted plan, keys or files build in the shared tree, one owner per file. With no dispatch available, run the tracks inline in order.
