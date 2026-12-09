@@ -7,6 +7,7 @@ import path from 'node:path';
 import graph from '../meta/stack-graph.json' with { type: 'json' };
 import { MODE_KEYS, VARIABLE_KEYS } from '../stack/hooks/layout.mts';
 import { isolateHookSuite, legacyBlock } from './hook-test-env.mts';
+import { WARNING } from './install/node-path-constants.mts';
 import * as plugins from './install/plugins-command.mts';
 import * as lintSkills from './lint-skills.mts';
 import { POSIX_ONLY, seedRun } from './seed-sandbox.mts';
@@ -2325,13 +2326,15 @@ test('update-close names /capture-awareness for a `changed-here: not counted` li
     const ws = flat(refBody('update-workspace'));
     assert.ok(ws.includes('`policy-rev: stale installed=<hex> snapshot=<hex>`'), 'the plan row list names the stale-policy ask');
     assert.match(ws, /`policy-rev: stale`[^.]*no answer through the answers file[^.]*`\/capture-awareness in <rel>`/, 'its Recommended-answer paragraph names the follow-up');
+    assert.doesNotMatch(ws, /capped compare/, 'no comparison with the root trigger');
+    assert.match(close, /child whose plan row carried `policy-rev: stale`[^.]*`\/capture-awareness in <rel>`/, 'the close names the re-capture for each child with a stale policy row');
 });
 
 // Triage D 13a: the installer logs the Node-pin warning with no `!!`, and the walk's one grep kept only `!!` lines.
 test('the update walk grep keeps the Node-pin warning line, and the close lists it as a follow-up', () => {
     const grep = /grep -E '([^']*)' "\$TMP\/install\.log"/.exec(refBody('update-walk'));
     assert.ok(grep, 'the post-install grep');
-    const line = '==>   node comes from one nvm version folder (/h/.nvm/versions/node/v1.0.0). Removing that version stops every hook.';
+    const line = `==>   ${WARNING('v1.0.0')}`;
     assert.match(line, new RegExp(grep[1] ?? ''), 'the grep matches the warning line');
     assert.match(flat(refBody('update-close')), /\*\*FOLLOW-UPS\*\*[^*]*`node comes from one nvm version folder`/, 'the FOLLOW-UPS list names the warning');
 });
@@ -2340,7 +2343,7 @@ test('the update walk grep keeps the Node-pin warning line, and the close lists 
 const protocolBash = () => [...refBody('source-protocol').matchAll(/```bash\n([\s\S]*?)```/g)][0]?.[1] ?? '';
 const protocolPs = () => [...refBody('source-protocol-powershell').matchAll(/```powershell\n([\s\S]*?)```/g)][0]?.[1] ?? '';
 const ROW = '[{"id":"alfred-code@envoydev","scope":"user","version":"1.0.0"}]';
-function watchdogRun(shell: string, stub: 'stall' | 'fast' | 'row-fast' | 'row-stall', bound: number): { ms: number; stderr: string; stdout: string; status: number | null }
+function watchdogRun(shell: string, stub: 'stall' | 'row-fast' | 'row-stall', bound: number | string, noPerl = false): { ms: number; stderr: string; stdout: string; status: number | null }
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'wd-'));
     try
@@ -2353,13 +2356,25 @@ function watchdogRun(shell: string, stub: 'stall' | 'fast' | 'row-fast' | 'row-s
         const bin = path.join(dir, 'bin'); fs.mkdirSync(bin);
         // `exec sleep`: one process, so the alarm that ends it also closes the pipe a `$(...)` reads.
         const body = stub === 'stall' ? 'exec sleep 200'
-            : stub === 'fast' || stub === 'row-fast' ? `case "$2" in list) echo '${stub === 'fast' ? '[]' : ROW}';; esac; exit 0`
+            : stub === 'row-fast' ? `case "$2" in list) echo '${ROW}';; esac; exit 0`
                 : `case "$2" in list) echo '${ROW}'; exit 0;; esac; exec sleep 200`;
         fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
         const work = path.join(dir, 'work'); fs.mkdirSync(work);
         const file = path.join(dir, shell === 'pwsh' ? 'step.ps1' : 'step.sh');
         fs.writeFileSync(file, shell === 'pwsh' ? protocolPs() : protocolBash());
-        const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}${path.delimiter}${process.env['PATH']}`, HOME: dir, CLAUDE_CONFIG_DIR: dir, TMPDIR: dir, CLAUDE_CODE_PLUGIN_CACHE_DIR: path.join(dir, 'plugins'), B: String(bound) };
+        let rest = process.env['PATH'];
+        if (noPerl)
+        {
+            // Symlinks to the tools the block needs, perl left out: the only PATH the run sees besides the stub.
+            const tools = path.join(dir, 'tools'); fs.mkdirSync(tools);
+            for (const t of ['git', 'tr', 'cut', 'mktemp', 'node', 'sed', 'head', 'awk', 'sort', 'tail', 'basename', 'cp', 'rm', 'mkdir', 'cat', 'sh', 'bash'])
+            {
+                const found = spawnSync('sh', ['-c', `command -v ${t}`], { encoding: 'utf8' }).stdout.trim();
+                if (found) fs.symlinkSync(found, path.join(tools, t));
+            }
+            rest = tools;
+        }
+        const env: NodeJS.ProcessEnv = { ...process.env, PATH: `${bin}${path.delimiter}${rest}`, HOME: dir, CLAUDE_CONFIG_DIR: dir, TMPDIR: dir, CLAUDE_CODE_PLUGIN_CACHE_DIR: path.join(dir, 'plugins'), B: String(bound) };
         delete env['CLAUDE_CODE_SESSION_ID'];
         const args = shell === 'pwsh' ? ['-NoProfile', '-File', file] : [file];
         const t0 = Date.now();
@@ -2390,9 +2405,10 @@ for (const shell of ['bash', 'zsh'])
 }
 test('13c: the PowerShell resolve bounds each claude plugin call through a job', () => {
     const ps = protocolPs();
-    const calls = ps.split('\n').filter((l) => /\bclaude plugin\b|\bBnd plugin\b/i.test(l) && !/^\s*#/.test(l));
-    assert.ok(calls.length >= 3, 'the three plugin calls');
-    for (const l of calls) assert.match(l, /^\s*(\$\w+ = (try \{ )?)?(Bnd|Invoke-Bounded)\b|Start-Job/, `a plugin call outside the job: ${l.trim()}`);
+    const code = ps.split('\n').filter((l) => !/^\s*#/.test(l));
+    assert.deepStrictEqual(code.filter((l) => /(^|[\s{|;(])claude plugin\b/.test(l)), [], 'no plugin call outside the Bnd job');
+    assert.strictEqual(code.filter((l) => /\bBnd plugin\b/.test(l)).length, 3, 'the three plugin calls go through Bnd');
+    assert.match(ps, /\$B = 120; if \("\$env:B" -match '\^\\d\+\$'\) \{ \$B = \[int\]\$env:B \}/, 'a stray B that is no number is ignored');
     assert.match(ps, /Start-Job \{ param\(\$a\) & claude @a 2>\$null \} -ArgumentList \(,\$args\)/);
     assert.match(ps, /Wait-Job \$j -Timeout \$B/);
     assert.match(ps, /!! claude \$args did not answer in \$\{B\}s/);
@@ -2409,4 +2425,13 @@ test('13c: the PowerShell resolve ends at the bound on a stalled claude and pars
     const fast = watchdogRun('pwsh', 'row-fast', 120);
     assert.ok(fast.ms < 15000, `a fast claude took ${fast.ms} ms`);
     assert.match(fast.stdout, /running=1\.0\.0 key=envoydev/, `the fast list reached ConvertFrom-Json: ${fast.stdout}${fast.stderr}`);
+});
+test('13c: with no perl on PATH the resolve block still runs its plugin calls, unbounded', POSIX_ONLY, () => {
+    const run = watchdogRun('bash', 'row-fast', 120, true);
+    assert.match(run.stdout, /^RESOLVED .* running=1\.0\.0 key=envoydev/m, `${run.stdout}${run.stderr}`);
+    assert.doesNotMatch(run.stderr, /did not answer/);
+});
+test('13c: a B that is no number is ignored by the PowerShell resolve', { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!pwshHere && 'no pwsh on PATH') }, () => {
+    const run = watchdogRun('pwsh', 'row-fast', 'abc');
+    assert.match(run.stdout, /running=1\.0\.0 key=envoydev/, `${run.stdout}${run.stderr}`);
 });

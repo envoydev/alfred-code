@@ -128,6 +128,8 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
   joined or re-checked by this update and the ignores applied to it, one line each (`update-workspace.md` names them). Any `held` row puts ONE line on the
   follow-ups card: '`/alfred-code:update` here again, answering yes, updates the held projects' - and, where the core is
   installed for the whole account, that a held project already runs its new hooks and agents beside its older copies.
+  A child whose plan row carried `policy-rev: stale` puts `/capture-awareness in <rel>` on the follow-ups card, run in that
+  child: its AGENTS-AWARENESS.md predates this release's policy.
   Then ONE call,
   `node "$TMP/repo/scripts/workspace.js" check-loads --root <rel>` for each `updated` child (none: no call), joined by ` ; ` (each is
   one logged-out `claude -p` in a throwaway account, up to 90 s), and paste every `!!` line it prints. A `loaded twice`

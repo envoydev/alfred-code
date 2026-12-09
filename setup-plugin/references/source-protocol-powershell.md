@@ -27,7 +27,7 @@ $ConfigDir = if ($env:CLAUDE_CONFIG_DIR) { $env:CLAUDE_CONFIG_DIR } else { Join-
 $Was = ''     # LATEST first: only `plugin update` lands a newer cache entry, and the newest entry IS the snapshot
 $Key = ''     # the marketplace key the core is listed under
 $Seed = if ($env:ALFRED_CODE_SEED) { $env:ALFRED_CODE_SEED } else { 'node' }
-$B = if ($env:B) { [int]$env:B } else { 120 }   # the bound in seconds, for each call below
+$B = 120; if ("$env:B" -match '^\d+$') { $B = [int]$env:B }   # the bound in seconds, for each call below
 function Bnd {   # a job, so a stalled call ends at the bound; its output still comes back, and the !! line is Write-Host, past any redirect of the call
   $j = Start-Job { param($a) & claude @a 2>$null } -ArgumentList (,$args)
   if (Wait-Job $j -Timeout $B) { Receive-Job $j; Remove-Job $j } else { Stop-Job $j; Remove-Job $j; Write-Host "!! claude $args did not answer in ${B}s" }

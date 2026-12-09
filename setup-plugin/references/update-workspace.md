@@ -60,7 +60,7 @@ On 'No, only this project', record it now, in step 2, and write no child's answe
 node "$TMP/repo/scripts/workspace.js" answer --file "$TMP/answers.json" --hold
 ```
 
-A `policy-rev: stale` row takes no answer through the answers file: the close names `/capture-awareness in <rel>` for each such child, the same follow-up the root gets after a capped compare.
+A `policy-rev: stale` row takes no answer through the answers file: running `/capture-awareness` in that child fixes it, and the close names `/capture-awareness in <rel>` for each such child.
 
 The Recommended answer per ask: `docs-move: offer` -> `--docs-root-move move`;
 `instructions-file:` -> the name template `instructions-place.md` names for its `update=` verdict, its Recommended value
