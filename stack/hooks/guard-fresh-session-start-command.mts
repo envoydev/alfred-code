@@ -859,7 +859,7 @@ function writeAutoStamp({ root, sid, skill: name, words, current }: { root: stri
 }
 // A mode command's `[mode]` line after its save to the mode file (mode commands v2, spec 3.3), which the command file
 // tells the model to say. A mode stays on for the checkout, new sessions included, until its off.
-const AUTO_ON = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option.'
+const AUTO_ON = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option while you are away (no typed prompt in the last 10 minutes).'
   + ' auto-compact is ON with it';
 // The one plain word typed after a mode command, as typed: 'om' in `auto-run om`, in the tagged form's args too. A line
 // with a second token, a digit or a flag after the command has none, and keeps the TYPE_ALONE line.
@@ -975,7 +975,7 @@ function modePrompt() {
       const rel = relToRoot(root, markerFile);
       ledgerRow({ mode: 'auto', kind: 'auto-input', reason: 'auto-run kept: a prompt typed mid-run is input to the run' });
       lines.push('auto-run stays ON: the user typed this message while the run goes on, so it is INPUT to the run - answer '
-        + 'or apply it, then carry on with the run\'s next step; each ask still takes its (Recommended) option. If this message '
+        + 'or apply it, then carry on with the run\'s next step; while the user is at the terminal (a typed prompt under 10 minutes old) an ask waits for them, and once they are away each ask takes its (Recommended) option. If this message '
         + `asks to stop or pause the run, print its close with its \`Done:\` and \`Left for you:\` lines - the Stop hook then removes ${rel}, which ends this run; never delete it yourself or ask the user to; auto-run stays on until /alfred-code:mode:auto-run off.`);
     }
   }
@@ -1718,11 +1718,11 @@ if (auto && !auto.marker && !auto.markerFailed) {
 }
 if (auto) {
   const m = auto.marker;
-  const contract = (auto.markerFailed ? '!! the run marker could not be written - each ask still takes its (Recommended) option, but no hook sends a turn back between steps; tell the user so in one line.\n' : '')
+  const contract = (auto.markerFailed ? '!! the run marker could not be written - each ask still takes its (Recommended) option while the user is away, but no hook sends a turn back between steps; tell the user so in one line.\n' : '')
     + `auto-run is ON for this /${auto.run} run: ${standingHere() ? `auto-run is on for this checkout, new sessions included (${standingFile()})`
       : `auto-run is on for this session (${auto.file} holds the user's words)`}${m ? `, and ${m} marks this run` : ''}. `
-    + 'Nobody answers until the run ends. '
-    + '(1) Every stop takes its (Recommended) option: an AskUserQuestion whose every question marks one is answered with it by the stop hook, '
+    + 'While the user is away (no typed prompt in the last 10 minutes) nobody answers until the run ends; while they are at the terminal an ask waits for them. '
+    + '(1) While the user is away every stop takes its (Recommended) option: an AskUserQuestion whose every question marks one is answered with it by the stop hook, '
     + 'and one carrying a question that marks none - or whose recommended option acts outward (push, merge, deploy, publish, open a PR, post, send, delete a remote, rotate a credential, reset, drop, spend on a billed run) - waits for the user, so put only those; a pick that holds such an act (\'Hold - push later\') is answered; '
     + "a guard's security ask (a credential shown, work discarded, a write outside the project, a protective guard switched off) is never auto-run's to allow: take its safe option and list the act for the user in the close; "
     + "the (Recommended) option is the user's own choice where they stated one in this session - your case against it goes in the question text and the close - and it carries the run on to its end: never one that holds, stops or leaves for later a step the run may still take itself, or hands it to the user. "

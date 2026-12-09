@@ -309,6 +309,8 @@ test('mode texts: the Stop hold stderr and the auto-input note name the run mark
     openRun(p, 'x1');
     const note = context(sub(p, 'x1', 'use the v2 endpoint instead', t));
     assert.match(note, /^auto-run stays ON: the user typed this message while the run goes on, so it is INPUT to the run/);
+    assert.match(note, /while the user is at the terminal \(a typed prompt under 10 minutes old\) an ask waits for them, and once they are away each ask takes its \(Recommended\) option/, 'the note says an ask waits while the user is here');
+    assert.doesNotMatch(note, /each ask still takes its/, 'and no longer says every ask is answered');
     assert.match(note, /If this message asks to stop or pause the run, print its close with its `Done:` and `Left for you:` lines - the Stop hook then removes \.alfred\/state\/sessions\/AUTO-RUN-x1, which ends this run; never delete it yourself or ask the user to; auto-run stays on until \/alfred-code:mode:auto-run off\./);
     assert.doesNotMatch(note, /approvals\/APPROVAL/, 'the note never names the stamp');
     assert.ok(rows(p, 'x1').some((r) => r.kind === 'auto-input'), 'an auto-input row');
@@ -359,6 +361,7 @@ test('mode banner: auto-mode ON says every ask takes its Recommended option and 
     assert.strictEqual(on.status, 0, on.stderr);
     const said = context(on);
     assert.match(said, /^auto-run is ON for this \/loop-code-quality run/, 'the contract first, its shape unchanged');
+    assert.match(said, /While the user is away \(no typed prompt in the last 10 minutes\) nobody answers until the run ends; while they are at the terminal an ask waits for them\. \(1\) While the user is away every stop takes its \(Recommended\) option/, 'the contract says the answers hold while the user is away');
     assert.strictEqual(said.split(BANNER_HEAD).length, 2, 'the banner once');
     assert.deepStrictEqual(bannerOf(on), [
         '**Auto-run: ON** for /loop-code-quality - every question takes its (Recommended) option without waiting for you while you are away (no typed prompt in the last 10 minutes), and waits for you while you are here; one with no recommended option, or whose recommendation acts outward (push, merge, deploy, publish, a PR, a billed run), still waits. A message you type mid-run is input to the run; auto-run stays on, new sessions included, until you type `/alfred-code:mode:auto-run off`.',
@@ -2162,7 +2165,7 @@ test('R095: a run marker that cannot be written is said in one !! line, and the 
     {
         const said = context(typedRun(p, 'r95', '/loop-code-quality src/', t));
         assert.strictEqual(said.split('\n').filter((l) => l.startsWith('!!')).length, 1, said);
-        assert.match(said, /^!! the run marker could not be written/m);
+        assert.match(said, /^!! the run marker could not be written - each ask still takes its \(Recommended\) option while the user is away,/m);
         assert.match(said, /auto-run is ON for this \/loop-code-quality run/);
         assert.doesNotMatch(said, /sends you back/);
         assert.ok(fs.existsSync(p.gate), 'the stamp stands');
@@ -2194,7 +2197,7 @@ const AUTO_CMD = '/alfred-code:mode:auto-run';
 const COMPACT_CMD = '/alfred-code:mode:auto-compact';
 const modeLine = (p: Project, sid: string, line: string, t: string, env: Env = {}) => context(run('guard-fresh-session-start.js',
     { hook_event_name: 'UserPromptSubmit', session_id: sid, cwd: p.root, transcript_path: t, prompt: line }, { CLAUDE_PROJECT_DIR: p.root, ...env }));
-const AUTO_ON_LINE = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option. auto-compact is ON with it';
+const AUTO_ON_LINE = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option while you are away (no typed prompt in the last 10 minutes). auto-compact is ON with it';
 const autoOn = (p: Project, sid: string, t: string, env?: Env) => { const said = modeLine(p, sid, `${AUTO_CMD} on`, t, env); assert.ok(said.startsWith(AUTO_ON_LINE), said); };   // a window note may follow
 const TYPE_ALONE = '[mode] type the command alone on its line, then on or off';
 const compactSwitch = (p: Project, sid: string) => path.join(p.root, '.alfred', 'state', 'sessions', `AUTO-COMPACT-${sid}`);

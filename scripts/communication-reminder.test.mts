@@ -605,7 +605,7 @@ test('scoring: the compaction route carries the on line while on, and nothing wh
 // ---------------------------------------------------------------------------------------------
 // the ON line (stack-modes spec section 3): one systemMessage listing the modes on, computed from the prompt's own line
 // ---------------------------------------------------------------------------------------------
-const AUTO_LINE = 'auto-run: on - each ask takes its (Recommended) option; only /alfred-code:mode:auto-run off ends it';
+const AUTO_LINE = 'auto-run: on - each ask takes its (Recommended) option while you are away (no typed prompt in the last 10 minutes); only /alfred-code:mode:auto-run off ends it';
 const clearStamp = () => fs.rmSync(APPROVAL, { force: true });
 test('ON line: lists exactly the modes on, on the prompt that turns one on or off, /mode-auto-run fix X included (AC8)', () => {
     clearStamp();

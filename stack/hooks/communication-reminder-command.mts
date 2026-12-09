@@ -338,13 +338,13 @@ const clearTimeoutMarker = () => { const m = timeoutMarker(); try { if (m) fs.rm
 // decides; the scoring command saves ALFRED_CODE_SCORING to the checkout's mode file (mode-settings.mts writeModes) and gets its
 // `[mode]` line - the first line of the context, since the command file tells the model to say a line starting so. A
 // seat's prompt and a missing prelude carry no line. Each other line rides after the budget with one leading space.
-const AUTO_LINE = 'auto-run: on - each ask takes its (Recommended) option; only /alfred-code:mode:auto-run off ends it';
+const AUTO_LINE = 'auto-run: on - each ask takes its (Recommended) option while you are away (no typed prompt in the last 10 minutes); only /alfred-code:mode:auto-run off ends it';
 // The plugin's own walks are never auto-run's (the user's ruling, 2026-11-20): the line says so for their turns.
 // A standing auto-run the checkout inherits from a workspace member's mode file (mode inheritance D3): the member's rel, else ''.
 function inheritedAutoFrom(root: string): string | undefined {
   try { const i = (require('./mode-settings.mts') as ModeSettings).autoRunInherited(root, process.env); return i && i.held === 'own' ? i.from : ''; } catch { return ''; }
 }
-const inheritedAutoLine = (from: string | undefined): string => `auto-run: on, inherited from ${from} - each ask takes its (Recommended) option; /alfred-code:mode:auto-run off here stops it for this folder`;
+const inheritedAutoLine = (from: string | undefined): string => `auto-run: on, inherited from ${from} - each ask takes its (Recommended) option while you are away (no typed prompt in the last 10 minutes); /alfred-code:mode:auto-run off here stops it for this folder`;
 const walkLine = (walk: string): string => `auto-run: on, but not for /alfred-code:${walk} - put each of its asks to the user and wait for the answer`;
 const SCORING_UNUSABLE: Record<string, string> = { absent: 'the scoring skill is not installed in this project', off: 'the scoring skill is switched off in this project' };
 function scoringPhrases(prelude: ModesPrelude, outputs: string[]): string | undefined {
