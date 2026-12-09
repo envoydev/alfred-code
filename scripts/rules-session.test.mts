@@ -1166,6 +1166,32 @@ test('a plugin-route stamp with no linked seat gets the seats-moved line', () =>
     assert.ok(!part(p, 1).includes(SEATS_MOVED), 'a linked seat');
 });
 
+// rules-session's seats-moved predicate reads the stamp's route the way the installer's `readSeatsRoute` does (the library-stamp hook
+// asks that one), so both say it of the same project: held equal over every spelling of the line a stamp can carry.
+test('the seats-moved line and the installer read the stamp\'s seats route alike (CRLF, spaces, tabs, a longer word)', async () =>
+{
+  const { readSeatsRoute } = await import('./install/stamp-command.mts');
+  const spellings: [string, string][] = [
+    ['LF', 'source: test\nseats-route: plugin\n'],
+    ['CRLF', 'source: test\r\nseats-route: plugin\r\n'],
+    ['trailing spaces', 'source: test\nseats-route: plugin  \n'],
+    ['CRLF and trailing space', 'source: test\r\nseats-route: plugin \r\n'],
+    ['leading spaces', 'source: test\nseats-route:   plugin\n'],
+    ['a tab', 'source: test\nseats-route: plugin\t\n'],
+    ['no newline at the end', 'source: test\nseats-route: plugin'],
+    ['a longer word', 'source: test\nseats-route: plugin-x\n'],
+    ['library', 'source: test\nseats-route: library\n'],
+    ['no line', 'source: test\n'],
+  ];
+  for (const [name, text] of spellings)
+  {
+    const p = project();
+    put(path.join(p, '.claude', 'alfred-code.stamp'), text);
+    const installer = readSeatsRoute(path.join(p, '.claude', 'alfred-code.stamp')) === 'plugin';
+    assert.strictEqual(part(p, 1).includes(SEATS_MOVED), installer, `${name}: the hook and the installer agree (installer says plugin: ${installer})`);
+  }
+});
+
 test('a Cursor payload gets every rule\'s text, native ones included, and member text at SessionStart', () =>
 {
     const t = W();

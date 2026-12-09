@@ -300,9 +300,10 @@ test('the hooks audit\'s currency rows follow the hooks reference: DirectoryAdde
 
 // Audit 2026-10-14 HK07 (the user's ruling): a hook that fails - cannot start, times out, exits other than 0 / 2 - lets the
 // call through unless it sets `onFailure: "block"` (code.claude.com/docs/en/hooks, 'Block the action when a hook fails',
-// 2.1.295+). The shell-guard dispatcher carries it on both routes: its rm, force-push and secret guards are the ones a
-// crashed or stalled dispatcher would silently pass. The secret guard's read row, the MCP commit gate and the setup gates' Bash rows carry it since
-// (below), and no other hook does. The copy route backfills it onto an older entry once, touches no hook of the user's, and a re-run changes nothing.
+// 2.1.295+). Both dispatchers carry it: the shell-guard dispatcher on both routes - its rm, force-push and secret guards are the
+// ones a crashed or stalled dispatcher would silently pass - and the file dispatcher, whose Read, Edit, Write and Grep guards
+// (the credential read among them) a crash would pass the same way. The secret guard's read row, the MCP commit gate and the
+// setup gates' Bash rows carry it since (below), and no other hook does. The copy route backfills it onto an older entry once, touches no hook of the user's, and a re-run changes nothing.
 test('only the two dispatchers, the secret guard\'s read row, the MCP commit gate and the setup gates\' Bash rows block the call when they fail - backfilled once (HK07)', () => {
     const flagged = Object.entries(block).flatMap(([event, groups]) => groups.flatMap((b) => b.hooks.filter((h) => h.onFailure !== undefined)
         .map((h) => `${event} ${b.matcher} ${h.onFailure} ${scriptOf(h)}`)));

@@ -372,6 +372,8 @@ test('a plugin-route stamp with no linked seat says the stack seats are gone (4a
     assert.match(out.systemMessage, /no .*seat/);
     assert.match(out.systemMessage, /The stack's agents moved out of the plugin: no stack seat dispatches here until you run \/alfred-code:update\./);
     assert.doesNotMatch(out.systemMessage, /2\.1\.0 moved every skill/, 'the skills message is for its own case');
+    assert.strictEqual((out.systemMessage.match(/\/alfred-code:update/g) || []).length, 1, `one update instruction: ${out.systemMessage}`);
+    assert.match(out.systemMessage, /library copies are from 3\.17\.0, the stack is 3\.23\.1; /, 'the stale-copy part still says what is behind');
     assert.match(out.hookSpecificOutput.additionalContext, /no stack seat dispatches/);
     // a missing agents folder is no linked seat either
     assert.match(JSON.parse(runHook(fx({ stampText: seatsStamp('3.17.0'), stackVersion: '3.23.1' }))).systemMessage, /no stack seat/);

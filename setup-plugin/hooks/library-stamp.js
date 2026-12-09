@@ -138,7 +138,8 @@ function libraryWarning(input, root)
     if (!older && !shadowed.length && !seatsGone) return '';
     const parts = [];
     if (moved) parts.push(`this project's skills and seats are from ${lib.version}, and 2.1.0 moved every skill into the project, and every seat is now a library copy linked per pick, the core carries none (the stack is ${stack}) - until /alfred-code:update runs here the house skills the rules name are not installed and no seat is linked: run /alfred-code:update now`);
-    else if (older) parts.push(`this project's library copies are from ${lib.version}, the stack is ${stack} - run /alfred-code:update to take the newer skills and agents`);
+    // The seats' loss names the update once: its own line ends in the instruction, so the stale-copy line leaves its own off.
+    else if (older) parts.push(`this project's library copies are from ${lib.version}, the stack is ${stack}${seatsGone ? '' : ' - run /alfred-code:update to take the newer skills and agents'}`);
     if (seatsGone) parts.push(SEATS_GONE);
     if (shadowed.length) parts.push(`an account skill overrides this project's own copy of the same name (Claude Code runs personal over project): ${shadowed.join(', ')} - remove the account copy once every project has updated`);
     return `alfred-code: ${parts.join('; ')}.`;

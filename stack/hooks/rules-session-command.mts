@@ -39,7 +39,7 @@ const MEMBER_MORE = (left: number) => `- and ${left} more (the workspace record 
 const MEMBER_MORE_LINE = /^- and \d+ more \(/;
 const UPDATE_HINT = 'Rules not yet in .claude/rules - run /alfred-code:update so Claude Code loads them itself.';
 const SEATS_MOVED = 'The stack\'s agents moved out of the plugin - run /alfred-code:update to link this project\'s picks; until then no alfred-code seat dispatches here.';
-const SEATS_ROUTE_PLUGIN = /^seats-route: plugin$/m;
+const SEATS_ROUTE = /^seats-route: (.*)$/m;   // the installer's readSeatsRoute reads the same line, then trims it
 const INSTRUCTION_FILES = Object.freeze([['AGENTS.md'], ['CLAUDE.md'], ['.claude', 'AGENTS.md'], ['.claude', 'CLAUDE.md']]);
 
 // A rule as the loader sends it.
@@ -199,7 +199,7 @@ function memberRules(project: string, env: NodeJS.ProcessEnv = process.env, held
 // True when the stamp says the seats came through the plugin and no seat of the stack is linked into .claude/agents yet.
 function seatsMoved(project: string): boolean
 {
-    try { if (!SEATS_ROUTE_PLUGIN.test(fs.readFileSync(path.join(project, ...STAMP), 'utf8'))) return false; } catch { return false; }
+    try { if (((SEATS_ROUTE.exec(fs.readFileSync(path.join(project, ...STAMP), 'utf8')) || [])[1] || '').trim() !== 'plugin') return false; } catch { return false; }
     const dir = path.join(project, '.claude', 'agents');
     try { return !fs.readdirSync(dir).some((f) => fs.lstatSync(path.join(dir, f)).isSymbolicLink()); } catch { return true; }
 }

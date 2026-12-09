@@ -2646,6 +2646,34 @@ test('git budget: a commit on a slow git is refused with a retry inside the budg
   assert.match(r.stderr, /Run the same commit again/);
 });
 
+// A preload that holds the process for `ms` before its entry runs: the boot time a loaded machine spends before the gate starts.
+const bootDelay = (ms: number) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'boot-delay-')), 'delay.cjs');
+  fs.writeFileSync(file, `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ${ms});\n`);
+  return { NODE_OPTIONS: `--require ${file}` };
+};
+
+test('git budget: the dispatcher\'s boot does not eat the gate\'s budget, the gate counts from its own start', { skip: process.platform === 'win32' && 'a POSIX preload path' }, () => {
+  const dir = scratchRepo();
+  // the dispatcher is held past the whole budget before it starts; counted from the process start the gate would have no time left
+  const r = runIn('shell-guards.js', { tool_name: 'Bash', tool_input: { command: 'git commit -m x' }, transcript_path: REVIEWED, cwd: dir }, {
+    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...bootDelay(GIT_BUDGET_MS + 1000) }, cwd: dir,
+  });
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /without the pre-commit gate receipt/, 'the gate read git and judged the commit');
+  assert.doesNotMatch(r.stderr, /Run the same commit again/, 'no timeout refusal from a budget spent before the gate began');
+});
+
+test('git budget: the gate as its own process (the MCP row) counts from the process start', { skip: process.platform === 'win32' && 'a POSIX preload path' }, () => {
+  const dir = scratchRepo();
+  spawnSync('git', ['-C', dir, 'add', '-A'], { encoding: 'utf8' });
+  const r = runIn('guard-ungated-commit.js', { tool_name: 'mcp__git__git_commit', tool_input: { repo_path: dir, message: 'x' }, transcript_path: REVIEWED }, {
+    env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...bootDelay(GIT_BUDGET_MS + 1000) }, cwd: dir,
+  });
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /Run the same commit again/, 'a boot that spent the budget is the retry refusal');
+});
+
 test('git budget: an MCP git_commit on a slow git is refused with a retry inside the budget', { skip: process.platform === 'win32' && 'a POSIX stub git' }, () => {
   const dir = scratchRepo();
   spawnSync('git', ['-C', dir, 'add', '-A'], { encoding: 'utf8' });
@@ -2660,8 +2688,6 @@ test('git budget: an MCP git_commit on a slow git is refused with a retry inside
   assert.match(r.stderr, /Run the same commit again/);
 });
 
-// A git call that outlasts what is left of the budget is a timeout, and a read that swallowed it let the commit through: a
-// stub git sleeps only on the call that carries `<flag>`, so the budget is spent at that phase and no other.
 // A git call cut off at once: the stub kills itself on the call whose arguments carry `<flag>` in that order, so the guard sees a signal and no status (a timeout)
 // with the budget still unspent - a later git call answers, and only a read that rethrows the cut decides the verdict.
 const killedCallGitBin = (flag: string) => {
@@ -2670,6 +2696,8 @@ const killedCallGitBin = (flag: string) => {
   fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" ${flag} "*) kill -9 $$;; esac\nexec '${real}' "$@"\n`, { mode: 0o755 });
   return { PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}` };
 };
+// A git call that outlasts what is left of the budget is a timeout, and a read that swallowed it let the commit through: a
+// stub git sleeps only on the call that carries `<flag>`, so the budget is spent at that phase and no other.
 const slowCallGitBin = (flag: string) => {
   const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'slow-git-'));
   const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
@@ -2749,8 +2777,20 @@ test('git budget: a timeout in the push gate\'s receipt read refuses the push wi
   const r = gateFull(dir, 'git push', slowCallGitBin('--name-only'));
   assert.equal(r.status, 2, r.stderr.slice(0, 300));
   assert.match(r.stderr, /git push - the guard's git reads ran past their 8s budget/);
-  assert.match(r.stderr, /Run the same push again/);
+  assert.match(r.stderr, /Run the same command again/);
   assert.doesNotMatch(r.stderr, /same commit/, 'the push refusal does not name a commit');
+});
+
+test('git budget: a timeout in the push gate\'s receipt read names a forge merge, never a push', { skip: process.platform === 'win32' && 'a POSIX stub git' }, () => {
+  const { dir, git } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'b.txt'), forty()); git('add', '-A'); git('commit', '-qm', 'b');
+  writeReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir), { scope: 'scope: workspace' }));
+  assert.equal(gateIn(dir, 'gh pr merge 7 --squash'), 0, 'with git answering, the receipt holds and the merge passes');
+  const r = gateFull(dir, 'gh pr merge 7 --squash', slowCallGitBin('--name-only'));
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /Blocked: merge - the guard's git reads ran past their 8s budget/);
+  assert.doesNotMatch(r.stderr, /git push/, 'a forge merge is not called a push');
+  assert.doesNotMatch(r.stderr, /same commit/);
 });
 
 test('review not counted: the list stops at three reviews, then counts the rest', () => {

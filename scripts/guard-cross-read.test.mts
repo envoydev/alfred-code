@@ -245,3 +245,16 @@ test('cross-read.mts ships with the copied hooks, and a guard beside no copy of 
   fs.copyFileSync(path.join(hooks, 'cross-read.mts'), path.join(copy, 'cross-read.mts'));
   assert.strictEqual(verdictOf(runCopy()), 'ask', 'the same copy asks once the module is beside it');
 }));
+
+// cross-read.mts keeps its own copy of the shell reader's cd verbs (it loads beside the reader, never from it): the two
+// lists are read from the source and held equal, so a verb added to one is added to the other.
+test('cross-read.mts CD_VERBS holds the same verbs as shell-writes.mts CD_VERB', () => {
+  const hooks = path.join(import.meta.dirname, '..', 'stack', 'hooks');
+  const crossSrc = fs.readFileSync(path.join(hooks, 'cross-read.mts'), 'utf8');
+  const writesSrc = fs.readFileSync(path.join(hooks, 'shell-writes.mts'), 'utf8');
+  const copy = /const CD_VERBS = new Set\(\[([^\]]+)\]\)/.exec(crossSrc)?.[1];
+  const home = /const CD_VERB = '([^']+)'/.exec(writesSrc)?.[1];
+  assert.ok(copy && home, 'both lists are found in the source');
+  const verbs = (copy as string).split(',').map((w) => w.trim().replace(/^'|'$/g, '')).sort();
+  assert.deepStrictEqual(verbs, (home as string).split('|').sort());
+});

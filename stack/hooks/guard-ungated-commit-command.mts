@@ -31,11 +31,13 @@ const require = createRequire(import.meta.url);
 // Each git call this guard runs stops after this long. At 5 s a Windows VM under load cut the commit set's `git diff`, and
 // the commit passed unread (gate 2026-12-08).
 const GIT_TIMEOUT_MS = 15000;
-// All the git calls of one run share this budget, counted from the process start (the shell dispatcher's, where it runs this
-// guard in-process): about a dozen calls in series, each allowed 15 s, ran a slow machine past the host's hook timeout, and the
-// host then blocks the call with no reason. A call with no time left is a timeout, and the retry refusal below answers it.
+// All the git calls of one run share this budget: about a dozen calls in series, each allowed 15 s, ran a slow machine past the
+// host's hook timeout, and the host then blocks the call with no reason. A call with no time left is a timeout, and the retry
+// refusal below answers it. The shell dispatcher runs this guard in-process and sets `GUARD_START`, so there the budget counts from
+// the gate's own start, not from a process start its boot and the guards ahead of it have spent; as its own process (the MCP
+// route) it counts from the process start.
 export const GIT_BUDGET_MS = 8000;
-const PROCESS_START = Date.now() - Math.round(process.uptime() * 1000);
+const PROCESS_START = (global as { GUARD_START?: number }).GUARD_START ?? Date.now() - Math.round(process.uptime() * 1000);
 const gitTimeout = () => Math.max(1, Math.min(GIT_TIMEOUT_MS, PROCESS_START + GIT_BUDGET_MS - Date.now()));
 // A git call its timeout cut off: Node's ETIMEDOUT, or a kill signal with no exit status. Such a commit is refused with a
 // retry, never let through: a busy machine is no reason to skip the receipt.
@@ -44,8 +46,10 @@ export const gitTimedOut = (e: unknown): boolean => e instanceof Error && !('cod
   && (('code' in e && e.code === 'ETIMEDOUT') || ('signal' in e && Boolean(e.signal) && 'status' in e && e.status === null));
 const GIT_TIMEOUT_BLOCK = `Blocked: git commit - the guard's git reads ran past their ${GIT_BUDGET_MS / 1000}s budget, so the guard could not read what this commit takes in. A busy machine does this; nothing is wrong with the commit itself. Run the same commit again.`;
 const GIT_TIMEOUT_ROUTE = 'run the same commit again';
-const GIT_TIMEOUT_PUSH_BLOCK = `Blocked: git push - the guard's git reads ran past their ${GIT_BUDGET_MS / 1000}s budget, so the guard could not read what this push publishes. A busy machine does this; nothing is wrong with the push itself. Run the same push again.`;
-const GIT_TIMEOUT_PUSH_ROUTE = 'run the same push again';
+// The publish half names the act the gate refused (`shown`: `git push`, `merge`, `release` ...), so a forge merge is not
+// called a push.
+const gitTimeoutPublishBlock = (verb: string) => `Blocked: ${verb} - the guard's git reads ran past their ${GIT_BUDGET_MS / 1000}s budget, so the guard could not read what this publishes. A busy machine does this; nothing is wrong with the call itself. Run the same command again.`;
+const GIT_TIMEOUT_PUBLISH_ROUTE = 'run the same command again';
 
 type BarSet = { top: string, tracked: Map<string, number>, untracked: string[], count?: number, own: CommitSet | null, head?: string, base?: string, amendOf?: string | null };
 type Finding = { file: string, line: number, hit: string };
@@ -233,10 +237,10 @@ if (cursorOff) process.exit(0);
 })();
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
 // A commit or push whose git read its timeout cut off is refused with a retry that names the act (GIT_TIMEOUT_BLOCK,
-// GIT_TIMEOUT_PUSH_BLOCK); any other failure returns.
-function refuseTimedOut(e: unknown, input: Payload, act: 'commit' | 'push' = 'commit') {
+// gitTimeoutPublishBlock); any other failure returns.
+function refuseTimedOut(e: unknown, input: Payload, publishVerb?: string) {
   if (!gitTimedOut(e)) return;
-  if (act === 'push') blockCall(input, 'route', GIT_TIMEOUT_PUSH_BLOCK, GIT_TIMEOUT_PUSH_ROUTE);
+  if (publishVerb) blockCall(input, 'route', gitTimeoutPublishBlock(publishVerb), GIT_TIMEOUT_PUBLISH_ROUTE);
   blockCall(input, 'route', GIT_TIMEOUT_BLOCK, GIT_TIMEOUT_ROUTE);
 }
 function blockCall(input: Payload, cls: string, text: string, route?: string) {
@@ -2013,7 +2017,7 @@ if (publishMatch) {
   const shown = leadPublishes || !chainedPublish.length ? act : actOf((chainedPublish[0] as ForgeAct));
   let pushReceiptRead: ReturnType<typeof readReceipt> | null = null;
   // A git read the budget cut off refuses the push with a retry: an uncaught throw here exits 1, and the push runs.
-  try { if (gated && !carriesOwnReceipt('PUSH-GATE', publishMatch.index)) pushReceiptRead = readReceipt('PUSH-GATE', sessionStartMs()); } catch (e) { refuseTimedOut(e, payload, 'push'); throw e; }
+  try { if (gated && !carriesOwnReceipt('PUSH-GATE', publishMatch.index)) pushReceiptRead = readReceipt('PUSH-GATE', sessionStartMs()); } catch (e) { refuseTimedOut(e, payload, shown); throw e; }
   if (pushReceiptRead) {
     const r = pushReceiptRead;
     if (!((r.waived || r.verified) && !r.problem)) {
