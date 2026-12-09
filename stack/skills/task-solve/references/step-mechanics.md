@@ -46,9 +46,9 @@ available; where it is not, the ask offers session only and says so.
 
 ## The APPROVAL stamp - writing it, and its lifetime
 
-The waiver's root stamp and its `AUTO` first line are in `SKILL.md`, and step 4's per-plan APPROVED stamp is under
-'Agents and serial-seats dispatch' below; these are the mechanics around both. The waiver's stamp belongs to the session that
-dispatches - written when its own decision lands, deleted at its own close; an earlier session's leftover stamp is not consent.
+The waiver's root stamp, its `AUTO` first line and the 'an earlier session's stamp is not consent' rule
+are in `SKILL.md`, and step 4's per-plan APPROVED stamp is under 'Agents and serial-seats dispatch' below; these are the mechanics around both.
+The waiver's stamp is written when the session's own decision lands.
 
 - A relative write follows whatever cwd the shell drifted to, and the dispatch then bounces
   because the guard reads the absolute path.
