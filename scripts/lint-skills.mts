@@ -3277,7 +3277,7 @@ export const REALPATH_PINS = {
     'scripts/init-plan.test.mts': 1,
     'scripts/install-args.test.mts': 1,
     'scripts/install-mcp-migrate.test.mts': 3,
-    'scripts/install-renames.test.mts': 2,
+    'scripts/install-renames-renamed-map.test.mts': 2,
     'scripts/install-runtime.test.mts': 1,
     'scripts/install-uninstall.test.mts': 1,
     'scripts/install-workspace-mcp.test.mts': 5,
@@ -3405,7 +3405,7 @@ const RETIRED_AWARENESS_FILES: [RegExp, string, string][] = ([
 ] satisfies [RegExp, string][]).map(([re, use]): [RegExp, string, string] => [re, use, 'file']);
 const RETIRED_FILE_EXEMPT = new RegExp([OLD_LOCATION_EXEMPT.source, '^stack/mcp/data-root\\.mts$', '^stack/skills/mode-output-scoring/scripts/scorecard(-command\\.mts|\\.js)$', '^stack/skills/mode-output-scoring/references/outputs\\.md$',
     '^stack/skills/capture-awareness/scripts/awareness-state(-command\\.mts|\\.js)$', '^scripts/scan-evidence(-command\\.mts|\\.js)$', '^meta/conformance\\.json$', '^meta/skill-comply/[^/]+/fixtures/'].join('|'));
-const RETIRED_QUALITY_EXEMPT = /^stack\/hooks\/layout\.mts$|^setup-plugin\/references\/update-history\.md$|\.test\.(js|mts)$|^scripts\/fixtures\/|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/lint-skills\.mts$/;
+const RETIRED_QUALITY_EXEMPT = /^stack\/hooks\/layout\.mts$|^setup-plugin\/references\/update-history\.md$|\.test\.(js|mts)$|^scripts\/install-renames-fixture\.mts$|^scripts\/fixtures\/|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/lint-skills\.mts$/;
 const RETIRED_QUALITY_WORDS = /older copy|renamed|retired|\blayout\b|legacy/i;
 const RETIRED_MANIFEST_KEYS: readonly unknown[] = ['renamed', 'renamedTopics', 'retired'];
 const RETIRED_QUALITY_JSON: Record<string, (at: unknown[]) => boolean> = {
