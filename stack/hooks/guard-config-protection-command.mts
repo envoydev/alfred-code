@@ -271,7 +271,7 @@ const CORE_FALSE_RE = new RegExp(`(?<![\\w-])${CORE_PLUGIN}(?:@[\\w.-]+)?["'\\]\
 // guarded hooks it wires a copied twin of, core: enabledPlugins holds the core at false, coreOn: the core keys it holds at
 // true } - read as JSON (a BOM, comments and trailing commas forgiven), or null when it is no object.
 // Mode commands v2: auto-run is the user's typed word, so a write that leaves the variable at 1 is never the model's.
-const [AUTO_RUN_KEY, AUTO_RUN_DENY] = ['ALFRED_CODE_AUTO_RUN', 'auto-run is turned on by typing /alfred-code:mode:auto-run on, never by a write'];
+const [AUTO_RUN_KEY, AUTO_RUN_DENY] = [layout?.AUTO_RUN_KEY || 'ALFRED_CODE_AUTO_RUN', 'auto-run is turned on by typing /alfred-code:mode:auto-run on, never by a write'];
 const AUTO_RUN_RE = new RegExp(`${AUTO_RUN_KEY}["'\\\\\\s]*[:=]\\s*["']?1(?![\\w.])`);
 function offState(text: unknown): SettingsState | null {
   const src = String(text == null ? '' : text).replace(/^\uFEFF/, '');
