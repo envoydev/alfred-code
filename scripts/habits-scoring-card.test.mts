@@ -812,6 +812,28 @@ test('scoring.json: a re-grade appends and never rewrites an earlier run; releas
     assert.deepStrictEqual([doc.released, doc.releasedBefore, doc.status, doc.rounds.map((r) => [r.round, r.total]), doc.rounds[0]], [3, null, 'released', [[1, 90], [2, 60], [3, 92]], one]);
 });
 
+// The round's value and findings come from the grades that count, so its history time does too: the first independent grade's
+// file, else the first SELF grade's when the round holds no independent one.
+test('scoring.json: a mixed round takes its time from the independent grade, not an earlier SELF one; a SELF-only round keeps the SELF time', () =>
+{
+    const target = planTarget('pf-m');
+    const self = start('pf-m', ['--target', target]);
+    fs.writeFileSync(self['score-file'], selfCard(60));
+    fs.utimesSync(self['score-file'], new Date('2026-11-13T09:31:20Z'), new Date('2026-11-13T09:31:20Z'));
+    graded('pf-m', { total: 95, target, regradeOf: self.id, at: '2026-11-13T09:40:59Z' });
+    assert.match(next('pf-m')[0] ?? '', /^release /);
+    const [mixedRound] = scoring('pf-m').rounds;
+    assert.deepStrictEqual([mixedRound.id, mixedRound.total, mixedRound.at], [self.id, 95, '2026-11-13T09:40Z']);
+
+    const only = start('pf-s', ['--target', planTarget('pf-s')]);
+    fs.writeFileSync(only['score-file'], selfCard(60));
+    fs.utimesSync(only['score-file'], new Date('2026-11-13T09:31:20Z'), new Date('2026-11-13T09:31:20Z'));
+    fs.mkdirSync(path.join(PLAN_DIR, 'pf-s'));
+    next('pf-s');
+    const [selfRound] = scoring('pf-s').rounds;
+    assert.deepStrictEqual([selfRound.self, selfRound.at], [true, '2026-11-13T09:31Z']);
+});
+
 test('scoring.json: a first grading that ends withheld leaves no folder; with a folder it leaves withheld; accepted below the level is marked', () =>
 {
     graded('pf-d1', { total: 60, ceiling: 78, target: planTarget('pf-d') });
