@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import * as sc from './skill-comply.mts';
+import { must } from './test-assert.mts';
 
 const SCRIPT = path.join(import.meta.dirname, 'skill-comply.mts');
 
@@ -35,12 +36,6 @@ const expectOf = (skill: string): sc.Expectation => sc.loadExpectation(skill).da
 const verdicts = (r: sc.GradeResult): Record<string, string> => Object.fromEntries(r.steps.map((s) => [s.id, s.verdict]));
 const failing = (r: sc.GradeResult): string[] => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
 
-// A value that must be there: noUncheckedIndexedAccess reads every index, every `find` and every `match` as possibly empty.
-function must<T>(value: T | null | undefined, what = 'the value'): T
-{
-    assert.ok(value !== undefined && value !== null, `${what} is there`);
-    return value;
-}
 const explanation = (step: sc.StepResult | undefined): string => must(must(step, 'the step').results[0], 'its first grader result').explanation;
 
 function tmp(prefix: string): string

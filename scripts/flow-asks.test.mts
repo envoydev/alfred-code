@@ -11,6 +11,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { isolateHookSuite, verdictResult } from './hook-test-env.mts';
 import * as lintSkills from './lint-skills.mts';
+import { groupAt } from './test-assert.mts';
 
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite();
@@ -21,12 +22,6 @@ const { lintAskTemplates, lintFlowAskPresence, ASK_FLOW_SKILLS, ASK_FLOW_TEMPLAT
 
 const ROOT = path.join(import.meta.dirname, '..');
 const SKILLS = path.join(ROOT, 'stack', 'skills');
-// A capture group or a list entry the pattern always fills: its text, a failure where it is missing.
-const groupAt = (parts: readonly (string | undefined)[] | null, index = 1): string => {
-    const part = parts?.[index];
-    assert.ok(part !== undefined, `part ${index} of the match is there`);
-    return part;
-};
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 // A skill's whole text: the core plus every reference it loads on demand.
 const skillText = (name: string) => {

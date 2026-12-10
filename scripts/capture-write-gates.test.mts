@@ -9,15 +9,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { repo } from './docs-fixture.mts';
 import { lintAskTemplates } from './lint-skills.mts';
+import { groupAt } from './test-assert.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
-// A capture group or a split part the pattern always fills: its text, a failure where it is missing.
-const groupAt = (parts: readonly (string | undefined)[], index = 1): string =>
-{
-    const part = parts[index];
-    assert.ok(part !== undefined, `part ${index} of the match is there`);
-    return part;
-};
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const squash = (s: string) => s.replace(/\s+/g, ' ');
 

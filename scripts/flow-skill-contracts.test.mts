@@ -8,22 +8,12 @@ import path from 'node:path';
 import test from 'node:test';
 import * as docs from './install/docs.mts';
 import * as lintSkills from './lint-skills.mts';
-import sharedRulesJson from '../meta/shared-rules.json' with { type: 'json' };
+import { ROOT, read, flat, body, description, asks, shared, copiesOf } from './flow-skill-prose-fixture.mts';
+import { groupAt } from './test-assert.mts';
 
 const { lintAskTemplates, lintFlowAskPresence, ASK_FLOW_SKILLS } = lintSkills;
 
-const ROOT = path.join(import.meta.dirname, '..');
 const SKILLS = path.join(ROOT, 'stack', 'skills');
-// A capture group or a list entry the pattern always fills: its text, a failure where it is missing.
-const groupAt = (parts: readonly (string | undefined)[] | null, index = 1): string => {
-    const part = parts?.[index];
-    assert.ok(part !== undefined, `part ${index} of the match is there`);
-    return part;
-};
-const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (s: unknown) => String(s).replace(/\s+/g, ' ');
-const body = (text: unknown) => String(text).replace(/^---\n[\s\S]*?\n---\n/, '');
-const description = (name: string) => (read(`stack/skills/${name}/SKILL.md`).match(/^description:\s*"(.*)"\s*$/m) || [])[1] || '';
 // Every shipped skill markdown file: SKILL.md plus its references.
 const skillFiles = () => {
     const out = [];
@@ -35,15 +25,6 @@ const skillFiles = () => {
     }
     return out;
 };
-// Every `ask` block of a text, as { question, options: [label] }.
-interface Ask { question: string; options: string[] }
-const asks = (text: unknown): Ask[] => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => {
-    const lines = groupAt(m).split('\n').map((l) => l.trim()).filter(Boolean);
-    return { question: groupAt(lines, 0), options: lines.filter((l) => /^- '/.test(l)).map((l) => groupAt(l.match(/^- '(.*)' - /) || l.match(/^- '(.*)'\s*$/))) };
-});
-interface SharedEntry { owner: { file: string }; sites: { file: string }[]; _note?: string }
-const shared = (): Record<string, SharedEntry | undefined> => sharedRulesJson.rules;
-const copiesOf = (entry: { owner: { file: string }; sites?: { file: string }[] }) => [entry.owner, ...(entry.sites || [])].map((c) => c.file);
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'flow-skill-contracts-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));

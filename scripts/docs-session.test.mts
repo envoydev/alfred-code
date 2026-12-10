@@ -13,6 +13,7 @@ import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
 import { planFolder, PLANS as PLAN_ROOT } from './plan-folder-fixture.mts';
 import stackManifest from '../meta/stack-manifest.json' with { type: 'json' };
 import pluginEntry from '../.claude-plugin/plugin.json' with { type: 'json' };
+import { must } from './test-assert.mts';
 const require = createRequire(import.meta.url);
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite({ ownTmp: true }); // its per-session state files left 138 per run in the machine's temp dir (2026-10-16)
@@ -24,8 +25,6 @@ type Payload = Record<string, unknown>;
 type HookRun = SpawnSyncReturns<string>;
 type HookCmd = { command?: string, args?: string[] };
 type MemberRepo = Repo & { env?: Env };
-// A value the test needs to exist: the assert is the existence check, and it narrows the type.
-function must<T>(value: T | null | undefined): T { assert.ok(value !== undefined && value !== null); return value; }
 // The text a regex captures in a text it must match.
 function capture(re: RegExp, text: string, group = 1): string { const found = re.exec(text); assert.ok(found !== null); return must(found[group]); }
 let n = 0;

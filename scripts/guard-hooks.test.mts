@@ -14,13 +14,13 @@ import { pathToFileURL } from 'node:url';
 import { REVIEW_ROW, askText, blockText, isolateHookSuite, legacyBlock as legacyBlockOf, reviewedTranscript, userPick, verdictOf } from './hook-test-env.mts';
 import { realLong } from './test-paths.mts';
 import { putWorkspace } from './workspace-fixture.mts';
+import { must } from './test-assert.mts';
 
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite({ ownTmp: true }); // audit 2026-10-08: its hooks' tmp state stays in a dir of its own
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.mts unattended()
 
 type Payload = Record<string, unknown>;
-function must<T>(value: T | null | undefined): T { assert.ok(value !== undefined && value !== null); return value; }
 // A parsed JSON value checked to be an object; each member stays unknown until its use narrows it.
 function objectOf(value: unknown, what: string): Record<string, unknown> {
   assert.ok(value !== null && typeof value === 'object' && !Array.isArray(value), `${what} is a JSON object`);

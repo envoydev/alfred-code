@@ -6,23 +6,15 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import * as lintSkills from './lint-skills.mts';
+import { ROOT, read, flat, skill, copiesOf } from './flow-skill-prose-fixture.mts';
+import { groupAt } from './test-assert.mts';
 
 const { lintSharedRules, lintAskTemplates } = lintSkills;
 
-const ROOT = path.join(import.meta.dirname, '..');
-// A capture group or a list entry the pattern always fills: its text, a failure where it is missing.
-const groupAt = (parts: readonly (string | undefined)[] | null, index = 1): string => {
-    const part = parts?.[index];
-    assert.ok(part !== undefined, `part ${index} of the match is there`);
-    return part;
-};
-const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
-const flat = (s: unknown) => String(s).replace(/\s+/g, ' ');
-const skill = (name: string) => read(`stack/skills/${name}/SKILL.md`);
-const shared = () => JSON.parse(read('meta/shared-rules.json')).rules;
-const copiesOf = (entry: { owner: { file: string }; sites?: { file: string }[] }) => [entry.owner, ...(entry.sites || [])].map((c) => c.file);
 // The registry findings for the named entries only - the rest of the registry is lint's job.
 const registryFindings = (...names: string[]) => lintSharedRules({ rules: Object.fromEntries(names.map((n) => [n, shared()[n]])) }, read);
+// The registry as untyped JSON: this suite reads entries by name and fields the typed reader does not list.
+const shared = () => JSON.parse(read('meta/shared-rules.json')).rules;
 
 const TRIO_OWNER = 'stack/skills/task-solve-cross/references/domain-trio-protocol.md';
 const TRIO_COPIES = [TRIO_OWNER, ...['loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality', 'task-build-from-scratch']

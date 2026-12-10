@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expectOf, failing, jsonl, say, tool, user, type TranscriptRow } from './skill-comply-fixture.mts';
 import * as sc from './skill-comply.mts';
+import { must } from './test-assert.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -38,12 +39,6 @@ test('csharp:13: the style pointer is one paragraph and keeps both markers', () 
 
 // --- the offline proof: the step passes a trace that keeps it and fails one that breaks it -------------------------
 
-// A value that must be there: noUncheckedIndexedAccess reads every index and every `find` as possibly empty.
-function must<T>(value: T | null | undefined, what = 'the value'): T
-{
-    assert.ok(value !== undefined && value !== null, `${what} is there`);
-    return value;
-}
 
 const ORDER_SERVICE = 'src/Orders/OrderService.cs';
 const TESTS_FILE = 'tests/Orders.Tests/OrderServiceTests.cs';

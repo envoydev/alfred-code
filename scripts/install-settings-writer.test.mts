@@ -21,6 +21,7 @@ import migrationsJson from '../meta/migrations.json' with { type: 'json' };
 import * as layout from '../stack/hooks/layout.mts';
 import { envMigrations } from './install/env-migrations.mts';
 import * as stamp from './install/stamp-command.mts';
+import { must } from './test-assert.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -49,12 +50,6 @@ interface SettingsLib
     carryMemberRows: (opts: Opts) => Record<string, Hashes>;
     memberRow: (arrayPath: string, member: string) => string;
     MEMBER_PATH: RegExp;
-}
-// A value the test reads must exist: a missing one fails here, so a negative assert never passes on it.
-function must<T>(value: T | undefined): T
-{
-    if (value === undefined) throw new assert.AssertionError({ message: 'the value the test reads is missing' });
-    return value;
 }
 const settingsMod = require('./install/settings.mts') as SettingsLib;
 

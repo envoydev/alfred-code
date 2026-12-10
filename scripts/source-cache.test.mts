@@ -28,23 +28,12 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { pluginCache } from './install/source.mts';
+import { groupAt, must } from './test-assert.mts';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.join(import.meta.dirname, '..');
 // Every case plants its own plugin caches: a plugins root the caller's session moved would send each lookup past them.
 delete process.env.CLAUDE_CODE_PLUGIN_CACHE_DIR;
-// The capture group a pattern always fills: its text, a failure where the match is missing or missed it.
-const groupAt = (parts: RegExpMatchArray | null, index = 1): string => {
-    const part = parts?.[index];
-    assert.ok(part !== undefined, `group ${index} of the match is there`);
-    return part;
-};
-// A value that must be there: noUncheckedIndexedAccess reads every index as possibly empty.
-function must<T>(value: T | null | undefined, what = 'the value'): T
-{
-    assert.ok(value !== undefined && value !== null, `${what} is there`);
-    return value;
-}
 const hasPwsh = spawnSync('pwsh', ['-v'], { encoding: 'utf8' }).status === 0;
 const skipNoPwsh = hasPwsh ? false : 'pwsh not installed - ps1 behavioral test skipped';
 

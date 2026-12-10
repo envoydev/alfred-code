@@ -8,6 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { isolateHookSuite, foreignWords } from './hook-test-env.mts';
 import { repo, section, HOOKS, type Repo } from './docs-fixture.mts';
+import { must } from './test-assert.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite();
 type Engine = typeof import('../stack/hooks/docs-command.mts');
@@ -16,8 +17,6 @@ type Engine = typeof import('../stack/hooks/docs-command.mts');
 const ENGINE_PATH = path.join(HOOKS, 'docs-command.mts');
 let engineLoads = 0;
 async function freshEngine(): Promise<Engine> { return await import(pathToFileURL(ENGINE_PATH).href + '?fresh=' + (++engineLoads)); }
-// A value the test needs to exist: the assert is the existence check, and it narrows the type.
-function must<T>(value: T | null | undefined): T { assert.ok(value !== undefined && value !== null); return value; }
 
 const PATTERNS = section('orders', 'src/Api/Orders/**', 'Refunds are ledgered before the payment call.') + '\n'
   + section('users', 'src/Api/Users/**', 'Users are soft-deleted, never removed.');

@@ -7,7 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import * as lintSkills from './lint-skills.mts';
-import { ROOT, groupAt, read, flat, body, skill, description, section, asks, shared, copiesOf, part } from './flow-skill-prose-fixture.mts';
+import { ROOT, read, flat, body, skill, description, section, asks, shared, copiesOf, part } from './flow-skill-prose-fixture.mts';
+import { groupAt } from './test-assert.mts';
 
 const { lintAskTemplates } = lintSkills;
 

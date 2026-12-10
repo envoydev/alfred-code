@@ -9,22 +9,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expectOf, failing, jsonl, say, tool, type TranscriptRow } from './skill-comply-fixture.mts';
 import * as sc from './skill-comply.mts';
+import { groupAt, must } from './test-assert.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
-// A value that must be there: noUncheckedIndexedAccess reads every index and every `find` as possibly empty.
-function must<T>(value: T | null | undefined, what = 'the value'): T
-{
-    assert.ok(value !== undefined && value !== null, `${what} is there`);
-    return value;
-}
-// The capture group a pattern always fills: its text, a failure where the pattern missed.
-const groupAt = (parts: RegExpMatchArray | null, index = 1): string => {
-    const part = parts?.[index];
-    assert.ok(part !== undefined, `group ${index} of the match is there`);
-    return part;
-};
 
 const STACKS = ['aspnet', 'browser-extension', 'console', 'data', 'devops', 'ionic-angular', 'web-angular', 'windows-service', 'winforms', 'wpf'];
 const designer = (stack: string): string => `stack/agents/${stack}-solution-designer.md`;

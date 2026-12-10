@@ -13,6 +13,7 @@ import test from 'node:test';
 import { REVIEW_ROW, foreignWords, isolateHookSuite, legacyBlock, reviewedTranscript, userPick, verdictOf, blockText } from './hook-test-env.mts';
 import { loadManifest } from './install/manifest.mts';
 import { GIT_BUDGET_MS, gitTimedOut } from '../stack/hooks/guard-ungated-commit-command.mts';
+import { must } from './test-assert.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 // ownTmp: the suite and every hook it spawns make their temp dirs under one dir of their own, removed after the run.
 isolateHookSuite({ ownTmp: true });
@@ -20,7 +21,6 @@ isolateHookSuite({ ownTmp: true });
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 
 type Payload = Record<string, unknown>;
-function must<T>(value: T | undefined): T { assert.ok(value !== undefined); return value; }
 type Row = Record<string, unknown>;
 interface HookRun { status: number | null; stdout: string; stderr: string }
 type Git = (...a: string[]) => SpawnSyncReturns<string>;

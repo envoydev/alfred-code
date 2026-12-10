@@ -1,17 +1,11 @@
 // The shared readers of the flow-skill-prose suites (flow-skill-prose-*.test.mts): a skill body, a section, the ask templates and the shared-rule rows.
 
-import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import sharedRulesJson from '../meta/shared-rules.json' with { type: 'json' };
+import { groupAt } from './test-assert.mts';
 
 export const ROOT = path.join(import.meta.dirname, '..');
-// A capture group or a list entry the pattern always fills: its text, a failure where it is missing.
-export const groupAt = (parts: readonly (string | undefined)[] | null, index = 1): string => {
-    const part = parts?.[index];
-    assert.ok(part !== undefined, `part ${index} of the match is there`);
-    return part;
-};
 export const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 export const exists = (rel: string) => fs.existsSync(path.join(ROOT, rel));
 export const flat = (s: unknown) => String(s).replace(/\s+/g, ' ');

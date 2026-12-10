@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expectOf, failing, jsonl, say, tool, user } from './skill-comply-fixture.mts';
 import * as sc from './skill-comply.mts';
+import { must } from './test-assert.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -51,12 +52,6 @@ test('security:10: the security bullet points at the checkpoint', () =>
 
 // --- the offline proof: every new step passes a trace that keeps it and fails one that breaks it -----------------
 
-// A value that must be there: noUncheckedIndexedAccess reads every index and every `find` as possibly empty.
-function must<T>(value: T | null | undefined, what = 'the value'): T
-{
-    assert.ok(value !== undefined && value !== null, `${what} is there`);
-    return value;
-}
 // The `after` of a grader that orders one call after others: a list of matchers under `all`.
 interface AfterAll { all: { text_not_match?: string }[] }
 const isAfterAll = (value: unknown): value is AfterAll => typeof value === 'object' && value !== null && 'all' in value && Array.isArray(value.all);

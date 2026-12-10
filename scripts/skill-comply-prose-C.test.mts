@@ -8,17 +8,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expectOf, failing, jsonl, say, tool, user } from './skill-comply-fixture.mts';
 import * as sc from './skill-comply.mts';
+import { groupAt } from './test-assert.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
 const SKILL = 'stack/skills/issue-diagnoser/SKILL.md';
-// The capture group a pattern always fills: its text, a failure where it is missing.
-const groupAt = (parts: RegExpMatchArray, index = 1): string => {
-    const part = parts[index];
-    assert.ok(part !== undefined, `group ${index} of the match is there`);
-    return part;
-};
 // The ask blocks of a markdown text: each one's lines, trimmed.
 const asks = (text: unknown): string[][] => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)]
     .map((m) => groupAt(m).split('\n').map((l) => l.trim()).filter(Boolean));
