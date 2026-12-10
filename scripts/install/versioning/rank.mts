@@ -39,7 +39,7 @@ export function normaliseValue(raw: unknown): string | undefined
 // Whether the workspace chain's value answers a linked child (D10): it does unless the child's own layout holds a firm
 // answer that differs from it (rankVersioning's order). `advice` is the seed rule's { value, firm }. Returns the value or
 // undefined. The walk's default (`variables.js recommend --child`) and the seed (`stamp-docs-root.js --seed-versioning`) read it.
-export function chainAnswers({ chain, advice }: { chain?: string; advice?: Advice }): string | undefined
+export function chainAnswers({ chain, advice }: { chain?: string | undefined; advice?: Advice }): string | undefined
 {
     return chain && !(advice && advice.firm && advice.value !== chain) ? chain : undefined;
 }

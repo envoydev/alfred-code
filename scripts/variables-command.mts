@@ -102,7 +102,7 @@ export function parse(argv: string[]): Args | null
 function inheritedVersioning(root: string, advice: Advice, env: NodeJS.ProcessEnv)
 {
     const chain = normaliseValue((require('./install/workspace.mts') as WorkspaceApi).chainValues(path.resolve(root), { env })[DOCS_VERSIONING_KEY]);
-    return chainAnswers({ chain, advice } as Parameters<typeof chainAnswers>[0]);
+    return chainAnswers({ chain, advice });
 }
 
 // `env` is the launch env: the prelude the entry loads for its blocking stdio also applies the stack's variables to
