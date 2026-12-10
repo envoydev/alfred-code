@@ -106,6 +106,6 @@ export function writeBack(rewrite: Rewrite[], { top, log = quiet }: { top: strin
 }
 
 export const keepOnlyLines = keep.keepOnlyLines;
-export const keptRuleNames = keep.keptRuleNames;
+export const keptStoreRuleNames = keep.keptStoreRuleNames;
 export const memberOnlyRules = keep.memberOnlyRules;
 export const goneRuleNames = keep.goneRuleNames;

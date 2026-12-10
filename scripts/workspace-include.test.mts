@@ -3,7 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import { childStates, liveStates, answerError, applyAnswer, setAsideRels, asideRows, skippedRows, asideHeads, withoutSkipped, lines, flagError, csvOf } from './workspace-include/select.mts';
-import { keepTargets, addKept, pruneKept, storeLines, backstopLines, mapKept, keepLines, keptNotes, settleKept, inheritKept, splitMemberLines, keepOnlyLines, keptRuleNames, memberOnlyRules, goneRuleNames } from './workspace-include/keep.mts';
+import { keepTargets, addKept, pruneKept, storeLines, backstopLines, mapKept, keepLines, keptNotes, settleKept, inheritKept, splitMemberLines, keepOnlyLines, keptStoreRuleNames, memberOnlyRules, goneRuleNames } from './workspace-include/keep.mts';
 
 // An error message the call must return: the assert fails the test when there is none, and narrows the type.
 function messageOf(error: string | null): string
@@ -225,10 +225,10 @@ test('splitMemberLines reads the member lines by the lock state: fresh when lock
     assert.deepStrictEqual(splitMemberLines({ lines, priorOnly, locked: 'off' }), { lines, memberOwn: new Set(['skill a', 'rule r']) });
 });
 
-test('keepOnlyLines names the held lines only a keep holds; keptRuleNames and memberOnlyRules read the rules among them', () =>
+test('keepOnlyLines names the held lines only a keep holds; keptStoreRuleNames and memberOnlyRules read the rules among them', () =>
 {
     assert.deepStrictEqual(keepOnlyLines(['skill a', 'skill k', 'rule r'], ['skill k', 'rule r', 'skill a'], new Set(['skill a'])), ['skill k', 'rule r']);
-    assert.deepStrictEqual(keptRuleNames(['skill k', 'rule angular-conventions']), ['angular-conventions']);
+    assert.deepStrictEqual(keptStoreRuleNames(['skill k', 'rule angular-conventions']), ['angular-conventions']);
     assert.deepStrictEqual(memberOnlyRules(['a', 'b', 'c'], ['b']), ['a', 'c']);
     assert.deepStrictEqual(memberOnlyRules(['a'], []), ['a']);
 });

@@ -2075,7 +2075,7 @@ function membersHeld(ctx: Ctx, locked: boolean | 'off' | null): Held
         held.lines.push(l);
     }
     held.keepOnly = childKeep.keepOnlyLines(held.lines, keptStore, memberOwn);
-    held.keptRules = childKeep.keptRuleNames(keptStore);
+    held.keptRules = childKeep.keptStoreRuleNames(keptStore);
     if (held.lines.length) ctx.log(`  kept for members below: ${held.lines.map((l) => l.split(' ')[1]).join(', ')}`);
     return held;
 }
