@@ -201,9 +201,9 @@ function correctionStreak(currentPrompt: unknown): number {
 const CORRECTION_STRONG_RE = /^\W*(?:no|nope|nah|wrong|incorrect|not (?:that|this|what|quite|like that|right|correct)|undo|revert|roll ?back)\b|(?:^|[.,;:!?]\s*|\b(?:but|and|please|pls|so|then|also|just)\s+)(?:do not|don'?t|dont|never|stop \w+ing)\b|\byou (?:did not|didn'?t|didnt|have not|haven'?t|havent|should not|shouldn'?t|forgot|missed|ignored|broke|skipped|removed|deleted|dropped|lost|said|told)\b|(?<!\b(?:explain|describe|tell me|show me|clarify|walk me through)\b[^.!?\n]{0,40})\bwhy (?:did |do |are |have |haven'?t |didn'?t |would |were )?you\b(?! (?:cannot|can'?t|can not|couldn'?t)\b)|\bi (?:said|asked|told you|meant|wanted|did not ask|didn'?t ask|never asked|already (?:said|told|asked))\b|\b(?:still|again) (?:there|broken|fail\w*|wrong|the same|red|happen\w*|error\w*|doesn'?t|does not|isn'?t|is not|not)\b|\bsame (?:error|issue|problem|bug)\b|\b(?:that'?s|that is|this is|it'?s|it is) (?:wrong|incorrect|not (?:right|correct|what|how|it))\b|\bnot what i\b|\bi (?:do not|don'?t|dont|did not|didn'?t) (?:want|need|like)\b|(?<!\b(?:because|cause|coz|cuz)\b[^.,!?\n]{0,40})(?:\b(?:does not|doesn'?t|did not|didn'?t) (?:fit|work|help|make sense)\b|\bnot working\b)|\b(?:too (?:long|much text|verbose|many words|complicated|complex)|a lot of text|less text|shorter|simpler|more concise)\b/i;
 const CORRECTION_WEAK_RE = /^\W*but\b|^\W*(?:ok(?:ay)?|yes|yeah|fine|sure|good|right)\b\W*but\b|^\W*stop\b|\binstead\b|(?<!\b(?:what|which|how|whether|where|when|who|why)\b[^.,;:!?\n]{0,60})\b(?:it|this|that|they|these|those|there) should(?:n'?t| not| have| be| stay| use| go)\b/i;
 function correctionMarker(text: unknown): string | null {
-  const t = String(text || '').replace(/[‘’]/g, "'").trim();
-  const m = t.match(CORRECTION_STRONG_RE) || (!t.includes('?') && t.match(CORRECTION_WEAK_RE));
-  return m ? m[0].trim().slice(0, 40) : null;
+  const turn = String(text || '').replace(/[‘’]/g, "'").trim();
+  const found = turn.match(CORRECTION_STRONG_RE) || (!turn.includes('?') && turn.match(CORRECTION_WEAK_RE));
+  return found ? found[0].trim().slice(0, 40) : null;
 }
 // --- end correction-turn test
 
@@ -296,27 +296,27 @@ const PATH_IN_ANSWER_RE = /(?:^|[\s'"(`])((?:~|\.{1,2})?\/?(?:[\w.@-]+\/){2,}[\w
 const SAVE_LINE = 'keep what it teaches before continuing - a preference it states (\'per project, never global\') as an entry '
   + 'in the preferences docs (/capture-preferences), and the lesson or a project fact it states (a branch, an environment, a '
   + 'version pairing) in Claude Code\'s own memory';
-function typedAnswers(p: HookPayload): { question: string; answer: string }[] {
-  const asked = p.tool_input && p.tool_input.questions;
+function typedAnswers(input: HookPayload): { question: string; answer: string }[] {
+  const asked = input.tool_input && input.tool_input.questions;
   const questions = Array.isArray(asked) ? asked : [];
-  const response = p.tool_response;
+  const response = input.tool_response;
   let answers: Record<string, unknown> | null = response && typeof response === 'object' && response.answers && typeof response.answers === 'object'
     ? response.answers : null;
   if (!answers) {
     // the text form: The user answered: "Q"="A" (one pair per question)
-    const t = typeof p.tool_response === 'string' ? p.tool_response : JSON.stringify(p.tool_response || '');
+    const text = typeof input.tool_response === 'string' ? input.tool_response : JSON.stringify(input.tool_response || '');
     answers = {};
-    for (const [, question = '', value = ''] of t.matchAll(/"((?:[^"\\]|\\.)*)"="((?:[^"\\]|\\.)*)"/g)) answers[question] = value;
+    for (const [, question = '', value = ''] of text.matchAll(/"((?:[^"\\]|\\.)*)"="((?:[^"\\]|\\.)*)"/g)) answers[question] = value;
   }
   const out: { question: string; answer: string }[] = [];
-  for (const [q, a] of Object.entries(answers)) {
-    const answer = String(a || '').trim();
+  for (const [questionText, given] of Object.entries(answers)) {
+    const answer = String(given || '').trim();
     if (!answer) continue;
-    const spec = questions.find((x) => x && String(x.question || '').trim() === q.trim());
+    const spec = questions.find((x) => x && String(x.question || '').trim() === questionText.trim());
     const labels = new Set(((spec && spec.options) || []).map((o) => String((o && o.label) || '').trim()));
     const parts = spec && spec.multiSelect ? answer.split(/,\s*/) : [answer];
     if (labels.size && parts.every((x) => labels.has(x.trim()))) continue;
-    out.push({ question: q, answer });
+    out.push({ question: questionText, answer });
   }
   return out;
 }
@@ -428,17 +428,17 @@ function guardLevelNow(prelude: ModesPrelude, flags: ModeFlags | null, root: str
     if (flags.extra) return { level: read(), said: '[mode] the guard level is high, medium or low - nothing changed' };
     const word = flags.guardLevel;
     if (!word) return { level: read(), said: `[mode] guard level is ${read().toUpperCase()}` };
-    const ms = require('./mode-settings.mts') as ModeSettings;
-    const r = ms.writeModes(root, { ALFRED_CODE_GUARD_LEVEL: word === 'medium' ? null : word });
-    if (r.why) return { level: read(), said: `[mode] guard level could not be saved: ${ms.WHY[r.why]} - nothing changed` };
-    if (r.changed) ledgerRow({ mode: 'probe', kind: 'guard-level-flag', reason: `probe: guard level ${word} saved to the mode file`, detail: { level: word } });
-    return { level: word, said: `[mode] guard level is ${word.toUpperCase()}${ms.said(r)}` };
+    const settings = require('./mode-settings.mts') as ModeSettings;
+    const saved = settings.writeModes(root, { ALFRED_CODE_GUARD_LEVEL: word === 'medium' ? null : word });
+    if (saved.why) return { level: read(), said: `[mode] guard level could not be saved: ${settings.WHY[saved.why]} - nothing changed` };
+    if (saved.changed) ledgerRow({ mode: 'probe', kind: 'guard-level-flag', reason: `probe: guard level ${word} saved to the mode file`, detail: { level: word } });
+    return { level: word, said: `[mode] guard level is ${word.toUpperCase()}${settings.said(saved)}` };
   } catch { return { level: 'medium', said: '' }; }
 }
 // ' (at 400k)' when a settings file names this session's model's compaction window (the engine's own reader), else ''.
 function compactAt(): string {
-  try { const fresh = require('./fresh-session.mts') as Fresh; fresh.use(payload); const n = fresh.autoCompactWindow();
-    return n ? ` (at ${Math.round(n / 1000)}k)` : ''; } catch { return ''; }
+  try { const fresh = require('./fresh-session.mts') as Fresh; fresh.use(payload); const compactWindow = fresh.autoCompactWindow();
+    return compactWindow ? ` (at ${Math.round(compactWindow / 1000)}k)` : ''; } catch { return ''; }
 }
 // The modes for this payload, once: `prompt` is the typed text (null on the compaction route - no typed line, no stack,
 // no ON line). Returns the context lines, the scoring command's `[mode]` line and the ON line's text ('' when no mode is on).
@@ -514,48 +514,6 @@ function main(): void {
   let cursorOff = false;
   try { cursorOff = (require('./hook-prelude.mts') as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
   if (cursorOff) process.exit(0);
-
-  // --- block telemetry (shared by every guard hook; keep the copies identical) ------------
-  // A block costs a whole turn - the stderr goes back to the model and the work is re-done - so a
-  // FALSE positive is 10-100x the cost of the gate itself, and until this existed the block rate was
-  // the one number the stack could not measure (measured 2026-09-04: the hooks emit ~22-25ms and
-  // nothing else). One JSONL row per block, written where the tool-usage instrument writes, so
-  // scripts/analyze-usage.js can tally both from the same docs root. Best-effort in every direction:
-  // telemetry never changes the verdict and never throws.
-  (() => {
-    let last = '';
-    const w = process.stderr.write.bind(process.stderr) as (chunk: string | Uint8Array, ...rest: unknown[]) => boolean;
-    process.stderr.write = (chunk: string | Uint8Array, ...rest: unknown[]) => { last = String(chunk); return w(chunk, ...rest); };
-    const exit: (code?: number | string | null) => never = process.exit.bind(process);
-    process.exit = (code?: number | string | null): never => {
-      if (code === 2) {
-        try {
-          const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
-          // resolve, NOT join: an ABSOLUTE ALFRED_CODE_DOCS_PATH makes path.join('/a/b','/x/y')
-          // '/a/b/x/y', so every ledger row landed in a doubled path that nothing reads (measured
-          // across all ten guards). resolve honours an absolute value and still joins a relative one.
-          const dir = (() => { try { return (require('./layout.mts') as Layout).statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
-          fs.mkdirSync(dir, { recursive: true });
-          fs.appendFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
-            ts: new Date().toISOString(),
-            hook: path.basename(ENTRY_FILE),
-            event: payload.hook_event_name || payload.tool_name || '',
-            tool: payload.tool_name || '',
-            // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 5e550039 - seat
-            // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
-            agent: payload.agent_id || null,
-            tool_use_id: payload.tool_use_id || null,
-            reason: last.split('\n')[0]?.slice(0, 200),
-            // A hook may name the BRANCH that fired and what matched, when it has more than one
-            // (`global.BLOCK_DETAIL`, dropped by JSON.stringify when nothing set it). A block whose
-            // cause cannot be reconstructed cannot be tuned - this is the field that reconstructs it.
-            detail: (globalThis as { BLOCK_DETAIL?: unknown }).BLOCK_DETAIL || undefined,
-          }) + '\n');
-        } catch { /* telemetry is never allowed to break the gate */ }
-      }
-      exit(code);
-    };
-  })();
 
   if (payload.hook_event_name === 'PostToolUse' && payload.tool_name === 'AskUserQuestion' && askTimedOut(payload.tool_response)) {
     const marker = timeoutMarker();
