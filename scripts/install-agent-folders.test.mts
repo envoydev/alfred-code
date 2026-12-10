@@ -19,8 +19,6 @@ import { POSIX_ONLY, seedRun } from './seed-sandbox.mts';
 const require = createRequire(import.meta.url);
 const variables = variablesModule as unknown as VariablesApi;
 const docs = docsModule as unknown as DocsApi;
-// The agent-folder pass types its runtime narrower than the real module's overloads; the call it makes is the same.
-const runtime = rt as unknown as Parameters<typeof apply>[0]['rt'];
 
 type FolderFacts = Parameters<typeof folderPlan>[0];
 // The JavaScript modules whose inferred types do not hold here (a `null` default reads as the only value): the members this file uses.
@@ -45,7 +43,7 @@ const put = (root: string, rel: string, text: string): void => { const f = path.
 const run = (root: string, { scope = 'project', versioning = 'local', told = [], created = [], second = false, skip }: RunOptions = {}) =>
 {
     const lines: string[] = [];
-    const record = apply({ projectRoot: root, claudeDir: path.join(root, '.claude'), scope, log: (l) => lines.push(l), rt: runtime, told, created }, { versioning, second, ...(skip === undefined ? {} : { skip }) });
+    const record = apply({ projectRoot: root, claudeDir: path.join(root, '.claude'), scope, log: (l) => lines.push(l), rt, told, created }, { versioning, second, ...(skip === undefined ? {} : { skip }) });
     return { lines, ...record };
 };
 

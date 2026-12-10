@@ -13,7 +13,7 @@
 // The frozen sh/ps1 twins were removed in 2.0.0 (Phase 7b, R33): `ALFRED_CODE_SEED=shell` no longer
 // routes anywhere - it refuses with one line and exit 1, before this file does anything else (the D1
 // check, below).
-// The Node floor comes first: the modules below become TypeScript, which a Node under the floor cannot load, so the
+// The Node floor comes first: the modules below are TypeScript, which a Node without type stripping cannot load, so the
 // entry checks the version before it requires any of them - for every action, uninstall included.
 import nodeFloor from './node-floor.js';
 import fs from 'node:fs';
@@ -87,7 +87,7 @@ import { findFiles } from '../agents-md-check-command.mts';
 
 const { nodeFloorLine } = nodeFloor;
 const require = createRequire(import.meta.url);
-const KINDS = links.KINDS as Kind[];
+const KINDS = links.KINDS;
 const ENTRY_FILE = fileURLToPath(new URL('./alfred-code.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 
@@ -102,7 +102,6 @@ type SettleReadArgs = Parameters<typeof childKeep.settleLines>[0]['readArgs'];
 /** The stamp readers capture mandatory regex groups, so their rows hold strings; the readers' own return types say `string | undefined`. */
 type StoodDownRow = { scope: string, spec: string };
 type McpDeniedRow = { scope: string, name: string };
-type LedgerRows = Parameters<typeof settings.moveToLocal>[0]['ledger'];
 type ManagedRows = NonNullable<Ctx['managedSettings']>;
 type McpEntryArg = Parameters<typeof mcp.exactStack>[1];
 type DroppedListing = Parameters<typeof selection.droppedEntries>[0]['listing'];
@@ -111,7 +110,6 @@ type Kept = boolean | string | { say?: string } | null | undefined;
 type CtxFor<Fn> = Fn extends (ctx: infer C, ...rest: never[]) => unknown ? C : never;
 type StampArgs = Parameters<typeof stampLayer.writeStamp>[0];
 type PrepareArgs = Parameters<typeof workspace.prepare>[0];
-type AgentFoldersRt = Parameters<typeof agentFolders.apply>[0]['rt'];
 type ReadBackListing = Parameters<typeof selection.readBack>[0]['listing'];
 type SettingsDoc = { permissions?: { deny?: string[] }, hooks?: Parameters<typeof settings.wiringsOf>[0] };
 /** parseArgs' own shape, with the three values a run blanks (`args.memory = undefined`) widened to say so. */
@@ -569,7 +567,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
                     reseed: docsReseed, ledgerRows: ((priorLedger || {}).env || {})['.variables'] || {}, answeredEnv: null }).value;
             }
             catch (err) { note(`the docs versioning could not be read for the agent folders (${(err as Error).message}) - they stay as they are`); }
-            agentRecord = agentFolders.apply({ projectRoot, claudeDir, scope: args.scope, log, rt: rt as unknown as AgentFoldersRt,
+            agentRecord = agentFolders.apply({ projectRoot, claudeDir, scope: args.scope, log, rt,
                 told: stampFile ? stampLayer.readToldTracked(stampFile) : [], created: stampFile ? stampLayer.readCreatedDirs(stampFile) : [] }, { versioning: early });
         }
         const homes: Homes = { skills: links.homeOf(projectRoot, 'skills', { rt, write: writes }), agents: links.homeOf(projectRoot, 'agents', { rt, write: writes }) };
@@ -909,10 +907,10 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             accountFile, backupDirs,
             mcpRegs: {}, mcpForeign: new Map(), mcpSaid: new Set(),
             // The deniedMcpServers entries an earlier release wrote (the stamp's mcp-denied: line).
-            mcpDenied: { prior: stampLayer.readMcpDenied(stampFile) as McpDeniedRow[], now: null },
+            mcpDenied: { prior: stampLayer.readMcpDenied(stampFile), now: null },
             // M9 (R132): what the full copy route switched off here - the stamp's record, this run's
             // own stand-down, and what a switch back could not enable yet.
-            standDown: { prior: stampLayer.readStoodDown(stampFile) as StoodDownRow[], now: [], owed: null },
+            standDown: { prior: stampLayer.readStoodDown(stampFile), now: [], owed: null },
             // M3: the skills a same-named project folder kept from this run - never recorded as the stack's picks.
             foreignSkills: new Set(),
             foreignSeats: new Set(),
@@ -1088,7 +1086,7 @@ function runLayers(ctx: Ctx): void
     // After the settings pass, so `docsPath` is the docs root that pass wrote; the versioning is the run's one ranked answer (`ctx.versioning`).
     ignoreStep(ctx, docsPath);
     // D4: the agent folders again with the final answer; it writes only on a change, and a link-home change waits for the next run.
-    if (!ctx.args.printPlan) ctx.agentRecord = agentFolders.apply({ projectRoot: ctx.projectRoot, claudeDir: ctx.claudeDir, scope: ctx.args.scope, log: ctx.log, rt: ctx.rt as unknown as AgentFoldersRt,
+    if (!ctx.args.printPlan) ctx.agentRecord = agentFolders.apply({ projectRoot: ctx.projectRoot, claudeDir: ctx.claudeDir, scope: ctx.args.scope, log: ctx.log, rt: ctx.rt,
         told: ctx.agentRecord.toldTracked, created: ctx.agentRecord.createdDirs }, { versioning: ctx.versioning.value, second: true, skip: ctx.agentRecord.failedWant });
     if (!ctx.args.printPlan)
     {
@@ -2055,7 +2053,7 @@ function membersHeld(ctx: Ctx, locked: boolean | 'off' | null): Held
     }
     // What a root keeps for a set-aside child is read from the records whether the store lock is taken or not (a record read
     // needs no lock). A workspace switched off ('off') reads nothing: the last run's keep stays as it was.
-    const settled = childKeep.settleLines({ locked: locked as boolean, lines, priorOnly, readArgs: { projectRoot: ctx.projectRoot, dataRoot: ctx.dataInfo.root, env: ctx.env, log: (l) => ctx.log(`  ${l}`),
+    const settled = childKeep.settleLines({ locked, lines, priorOnly, readArgs: { projectRoot: ctx.projectRoot, dataRoot: ctx.dataInfo.root, env: ctx.env, log: (l) => ctx.log(`  ${l}`),
         ownLines: workspace.listLines(ctx.lists), priorOwn: ctx.installedBefore, renamed: ctx.manifest.renamed as unknown as SettleReadArgs['renamed'], retired: ctx.manifest.retired } });
     for (const n of settled.notes) ctx.log(`  ${n}`);
     held.rewrite = settled.rewrite;
@@ -2796,12 +2794,12 @@ function installHooksAndRules(ctx: Ctx): void
     if (ctx.localBad) ctx.log(`  !! settings: .claude/settings.local.json is ${ctx.localBad} - no settings row was written or moved this run`);
     const shippedDeny = [...new Set([...SHIPPED_DENY, ...memoryDenyShipped(ctx.source.dir), ...browserDenyShipped(ctx.source.dir)])];
     const carried = ctx.localBad || !ctx.ledger ? {}
-        : settings.moveToLocal({ claudeDir: ctx.claudeDir, ledger: ctx.ledger as unknown as LedgerRows, shippedDeny, log: ctx.log, note: ctx.note });
+        : settings.moveToLocal({ claudeDir: ctx.claudeDir, ledger: ctx.ledger, shippedDeny, log: ctx.log, note: ctx.note });
     const shared = () => settings.readBackSettings(ctx.claudeDir, 'project');
     const written: { refused: boolean, managed?: ManagedRows | undefined, variablesMoved?: string[] | undefined } = ctx.localBad ? { refused: true } : settings.writeSettings({
         // R10: the last run's ledger, and the wirings the RELEASE writes (none on the plugin route) - a
         // hook this run did not select keeps its wiring, one the release dropped loses it.
-        ledger: { prior: ctx.ledger as unknown as LedgerRows | null, releaseHooks: ctx.routes.hooks ? [] : ctx.manifest.catalogs.hooks, shippedDeny },
+        ledger: { prior: ctx.ledger, releaseHooks: ctx.routes.hooks ? [] : ctx.manifest.catalogs.hooks, shippedDeny },
         file: localSettings, keepOwn: ctx.args.scope !== 'local', carried, routeKey: ctx.routeKeyWrite,
         // The stack's stale wiring, 1.x keys and renamed skillOverrides keys in settings.json are taken out or re-keyed there.
         sharedFile: path.join(ctx.claudeDir, 'settings.json'),
@@ -3143,7 +3141,7 @@ function runUninstall({ stamp, dataInfo, projectRoot, claudeDir, configDir, acco
     // line) go with it - a row of the user's own shape stays.
     for (const at of ['local', 'project'])
     {
-        const names = (stampLayer.readMcpDenied(file) as McpDeniedRow[]).filter((e) => e.scope === at).map((e) => e.name);
+        const names = stampLayer.readMcpDenied(file).filter((e) => e.scope === at).map((e) => e.name);
         if (names.length) settings.applyMcpDeny({ file: path.join(claudeDir, at === 'local' ? 'settings.local.json' : 'settings.json'), lift: names, log, note });
     }
     // The folder the data is in, read before the settings pass removes the key that named it. Uninstall never moves the
@@ -3160,7 +3158,7 @@ function runUninstall({ stamp, dataInfo, projectRoot, claudeDir, configDir, acco
     // Workspace layering (spec 2.6): a parent's children read as standalone, each keeping the values it read from here
     // (D5) - so before the settings pass below takes this project's seeds out of its `.variables`.
     workspace.releaseChildren({ projectRoot, env, dataRoot: keptRoot, log: (m) => log(`  ${m}`), note });
-    settings.removeManagedSettings({ claudeDir, ledger: ledger as unknown as LedgerRows, shippedDeny: SHIPPED_DENY, mcpRemoved: removed, scope, log, note,
+    settings.removeManagedSettings({ claudeDir, ledger, shippedDeny: SHIPPED_DENY, mcpRemoved: removed, scope, log, note,
         variablesFile: variables.fileOf(projectRoot, { env: {}, dataRoot: keptRoot }) });
     modes.remove({ projectRoot, log });
     const homeDir = (k: Kind) => links.homeOf(projectRoot, k, { write: false }).dir;
