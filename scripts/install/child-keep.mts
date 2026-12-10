@@ -84,7 +84,7 @@ export function readKeep({ projectRoot, dataRoot, env = process.env, log = quiet
 
 // The member lines and the keep a root's run holds, from the lock state (`locked` true, false, or neither when no record is read):
 // { lines, memberOwn, keptStore, rewrite, notes }. `readArgs` are `readKeep`'s; the keep is read whether the lock is taken or not.
-export function settleLines({ locked, lines, priorOnly, readArgs }: { locked: boolean | null | undefined, lines: string[], priorOnly: string[], readArgs: ReadKeepArgs })
+export function settleLines({ locked, lines, priorOnly, readArgs }: { locked: boolean | 'off' | null | undefined, lines: string[], priorOnly: string[], readArgs: ReadKeepArgs })
 {
     const split = keep.splitMemberLines({ lines, priorOnly, locked });
     if (typeof locked !== 'boolean') return { ...split, keptStore: priorOnly, rewrite: [], notes: [] };
