@@ -394,7 +394,7 @@ test('the second read\'s autoRun decides fullContext', () =>
         const got = inChild({ CLAUDE_PROJECT_DIR: root }, `${fixture(FILE, P, { entry: null, autoRun: from, scorer: { on: false, level: 70, rounds: 1 } }, { fullContext: from ? 'compact' : 'fresh-session', model: null })}
             let calls = 0;
             const entryFor = () => { calls++; fs.writeFileSync(${FILE}, JSON.stringify({ ...JSON.parse(fs.readFileSync(${FILE}, 'utf8')), autoRun: ${to}, scorer: ${JSON.stringify(scorer)} })); return { branch: 'feat/x' }; };
-            const history = { ...require(${JSON.stringify(path.join(HOOKS, 'history.js'))}), entryFor };
+            const history = { ...require(${JSON.stringify(path.join(HOOKS, 'history-command.mts'))}), entryFor };
             const r = S.writeStatus({ ...${P}, hook_event_name: 'Stop' }, {}, { when: 'changed', deps: { history } });
             return { r, calls, want: S.handoffPrompt(${JSON.stringify(root)}, 'feat/x', {}), s: JSON.parse(fs.readFileSync(${FILE}, 'utf8')) };`);
         assert.deepStrictEqual([got.r, got.s.autoRun, got.s.fullContext], ['written', to, want], `autoRun ${from} then ${to}`);
