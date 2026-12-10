@@ -226,7 +226,7 @@ test('a forge-shaped server keeps its branch, tag and release words', () => {
   assert.strictEqual(conceptOf(mcp('work', 'create_branch', { owner: 'o', repo: 'r', branch: 'b' })), 'branch.write', 'repo coordinates');
   assert.strictEqual(conceptOf(mcp('work', 'create_release', { project_id: 'g/r', tag_name: 'v1' })), 'release.write', 'a project path');
   assert.strictEqual(conceptOf(mcp('work', 'repo_create_branch', { repositoryId: 'x', branchName: 'b' })), 'branch.write');
-  assert.strictEqual(conceptOf({ ...mcp('My Odd.Server-1', 'create_branch', { name: 'b' }), mcp_server: { name: 'My Odd.Server-1', source: 'project' } as { name: string } }, { forgeServers: ['My Odd.Server-1'] }), 'branch.write', 'a server found by its launch command');
+  assert.strictEqual(conceptOf({ ...mcp('My Odd.Server-1', 'create_branch', { name: 'b' }), mcp_server: { name: 'My Odd.Server-1', source: 'project' } }, { forgeServers: ['My Odd.Server-1'] }), 'branch.write', 'a server found by its launch command');
   assert.strictEqual(conceptOf(mcp('lab', 'create_branch', { project_id: 123, branch: 'b' })), 'branch.write', 'the project\'s .mcp.json launches it as a forge server');
   assert.strictEqual(conceptOf(mcp('other', 'create_branch', { project_id: 123, branch: 'b' })), null, 'a server nothing launches as a forge server');
   assert.strictEqual(conceptOf(mcp('git', 'git_push', { repo_path: '/work/r' })), 'branch.write', 'a push publishes on any server');

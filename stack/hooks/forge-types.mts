@@ -39,7 +39,7 @@ export interface Lexicon
   interpreters?: string[];
   requestCalls?: string[];
   paths?: { re: string; concept: string }[];
-  hints?: { kinds?: Record<string, string>; mcpLaunch?: string[] };
+  hints?: { kinds?: Record<string, string>; mcpLaunch?: string[]; clis?: Record<string, string>; install?: Record<string, { how?: string; brew?: string; after?: string[] }> };
   notice?: string | null;
 }
 export interface Verb { cls: string; word: string }
@@ -69,7 +69,7 @@ export type ShellResults = ForgeResult[] & { command?: string };
 export interface Fed { cmd: ShellCmd; at: number; text: string }
 export interface McpOptions { forgeServers?: string[] | undefined; cwd?: string | undefined }
 export interface ClassifyOptions { lexicon?: Lexicon; forgeServers?: string[]; parsed?: ShellRead['parsed'] }
-export interface ClassifyPayload { tool_name?: unknown; tool_input?: Dict; mcp_server?: { name?: string } | null; cwd?: string }
+export interface ClassifyPayload { tool_name?: unknown; tool_input?: Dict; mcp_server?: { name?: string; source?: string } | null; cwd?: string }
 export interface ToolAdapters { types?: Record<string, { jobs?: Record<string, unknown>; tools?: unknown[] }> }
 export interface LsRemote { ok: boolean; refs: Map<string, string>; head?: string | null; reason: string | null }
 export interface LsRemoteOptions { symref?: boolean; timeout?: number }
