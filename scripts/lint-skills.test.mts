@@ -1806,6 +1806,14 @@ test('a test file gaining a non-native realpathSync call over its pin is flagged
     assert.deepStrictEqual(lintRealpathPins(files, { 'scripts/x.test.js': 2 }), [], 'at its pin passes');
 });
 
+test('a test fixture file is pinned like a test file', () =>
+{
+    const files = [{ file: 'scripts/x-fixture.mts', text: `${REALPATH_CALL};\n` }];
+    const found = lintRealpathPins(files, {});
+    assert.strictEqual(found.length, 1, 'a split moves a call into a fixture, which the pins still count');
+    assert.deepStrictEqual(lintRealpathPins(files, { 'scripts/x-fixture.mts': 1 }), [], 'at its pin passes');
+});
+
 test('a file under its pin is told to lower it', () =>
 {
     const found = lintRealpathPins([{ file: 'scripts/x.test.js', text: `${REALPATH_CALL};\n` }], { 'scripts/x.test.js': 3 });
