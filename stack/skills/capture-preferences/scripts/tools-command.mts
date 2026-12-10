@@ -587,19 +587,25 @@ export function managedSettingsFile(platform: string = process.platform, env: En
     if (platform === 'win32') return path.win32.join(env.ProgramFiles || 'C:\\Program Files', 'ClaudeCode', 'managed-settings.json');
     return '/etc/claude-code/managed-settings.json';
 }
-// `enabledPlugins` as the settings resolve it for this project, each file overriding the ones before it, in the order Claude
-// Code gives them precedence (code.claude.com/docs/en/settings, 'Settings precedence'): the account file, the project's
-// settings.json, its settings.local.json, then the managed policy - managed-settings.json first and its managed-settings.d
-// drop-ins after it in name order. A file that is missing or not JSON adds nothing. `managedFile` stands in for the OS
-// path, for a test.
-export function enabledPlugins(projectRoot: string, env: Env = process.env, managedFile: string = managedSettingsFile(process.platform, env)): Map<string, boolean>
+// The settings files that count for this project, in the order Claude Code gives them precedence
+// (code.claude.com/docs/en/settings, 'Settings precedence'): the account file, the project's settings.json, its
+// settings.local.json, then the managed policy - managed-settings.json first and its managed-settings.d drop-ins after it in
+// name order. `enabledPlugins` and `disabledMcpjsonServers` both read this one list, so the two cannot drift. `managedFile`
+// stands in for the OS path, for a test.
+function settingsFiles(projectRoot: string, env: Env, managedFile: string): string[]
 {
-    const state = new Map<string, boolean>();
     const account = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');
     const dropDir = path.join(path.dirname(managedFile), 'managed-settings.d');
     let drops: string[] = [];
     try { drops = fs.readdirSync(dropDir).filter((n) => n.endsWith('.json') && !n.startsWith('.')).sort().map((n) => path.join(dropDir, n)); } catch { /* none */ }
-    for (const file of [account, path.join(projectRoot, '.claude', 'settings.json'), path.join(projectRoot, '.claude', 'settings.local.json'), managedFile, ...drops])
+    return [account, path.join(projectRoot, '.claude', 'settings.json'), path.join(projectRoot, '.claude', 'settings.local.json'), managedFile, ...drops];
+}
+// `enabledPlugins` as the settings resolve it for this project, each file overriding the ones before it. A file that is
+// missing or not JSON adds nothing.
+export function enabledPlugins(projectRoot: string, env: Env = process.env, managedFile: string = managedSettingsFile(process.platform, env)): Map<string, boolean>
+{
+    const state = new Map<string, boolean>();
+    for (const file of settingsFiles(projectRoot, env, managedFile))
     {
         const data = readJsonFile<{ enabledPlugins?: unknown }>(file);
         const map = data && typeof data === 'object' ? data.enabledPlugins : null;
@@ -607,6 +613,20 @@ export function enabledPlugins(projectRoot: string, env: Env = process.env, mana
             for (const [id, on] of Object.entries(map)) state.set(String(id).split('@')[0] as string, on === true);
     }
     return state;
+}
+// The `.mcp.json` servers any of those settings files rejects. Claude Code (code.claude.com/docs/en/mcp, read 2026-12-10):
+// 'A `disabledMcpjsonServers` entry in any settings file still rejects the server.' So the names of every file are joined,
+// and a file that is missing or not JSON adds none.
+export function disabledMcpjsonServers(projectRoot: string, env: Env = process.env, managedFile: string = managedSettingsFile(process.platform, env)): Set<string>
+{
+    const off = new Set<string>();
+    for (const file of settingsFiles(projectRoot, env, managedFile))
+    {
+        const data = readJsonFile<{ disabledMcpjsonServers?: unknown }>(file);
+        const list = data && typeof data === 'object' ? data.disabledMcpjsonServers : null;
+        if (Array.isArray(list)) for (const name of list) if (typeof name === 'string') off.add(name);
+    }
+    return off;
 }
 
 // `claude plugin list --json`: one row per plugin name, its narrowest install scope deciding (local, then project, then
@@ -918,8 +938,15 @@ export function mainReach({ projectRoot, env = process.env, adapters = readAdapt
         servers.set(type, { prefix, tools: new Set(listed && listed.length ? listed : fallback) });
     };
     const enabled = enabledPlugins(projectRoot, env);
+    const account = accountServers(accountFileOf(env), projectRoot);
+    // A plugin server registers as `plugin:<plugin-name>:<server-name>` (code.claude.com/docs/en/mcp, read 2026-12-10: 'The
+    // server itself registers under the scoped name `plugin:<plugin-name>:<server-name>`'), and `disabledMcpServers` is 'an
+    // opt-out list for user-configured servers, plugin servers, ...' (same page). The docs name no other stored form, so only
+    // that string is matched: if Claude Code stores another one, nothing matches and the order stays as it was. A stack
+    // plugin's server is named like the plugin (`prefixOf(plugin, plugin)`).
+    const pluginOff = (plugin: string, server: string): boolean => account.off.has(`plugin:${plugin}:${server}`);
     for (const [type, t] of Object.entries(types))
-        for (const plugin of t.stack) if (enabled.get(plugin) === true) add(type, prefixOf(plugin, plugin), t.tools);
+        for (const plugin of t.stack) if (enabled.get(plugin) === true && !pluginOff(plugin, plugin)) add(type, prefixOf(plugin, plugin), t.tools);
     const addServers = (found: Registrations['servers']): void =>
     {
         for (const [name, def] of Object.entries(found))
@@ -928,14 +955,15 @@ export function mainReach({ projectRoot, env = process.env, adapters = readAdapt
             if (c.type) add(c.type, prefixOf(name), (types[c.type] as AdapterType).tools);
         }
     };
-    const project = registrationsAt('project', { projectRoot, accountFile: accountFileOf(env) }).servers;
+    // A project `.mcp.json` server that a settings file lists in `disabledMcpjsonServers` is rejected, so it is not reached.
+    const rejected = disabledMcpjsonServers(projectRoot, env);
+    const project = Object.fromEntries(Object.entries(registrationsAt('project', { projectRoot, accountFile: accountFileOf(env) }).servers).filter(([name]) => !rejected.has(name)));
     addServers(project);
-    const account = accountServers(accountFileOf(env), projectRoot);
     for (const found of account.servers) addServers(found);
     for (const sv of Object.values(inv))
     {
         if (!sv || !sv.type || !sv.prefix) continue;
-        if (sv.plugin && enabled.get(sv.plugin) !== true) continue;
+        if (sv.plugin && (enabled.get(sv.plugin) !== true || pluginOff(sv.plugin, sv.name))) continue;
         if (sv.scope === 'project' && !Object.prototype.hasOwnProperty.call(project, sv.name)) continue;
         if ((sv.scope === 'user' || sv.scope === 'local') && account.off.has(sv.name)) continue;
         add(sv.type, sv.prefix, []);

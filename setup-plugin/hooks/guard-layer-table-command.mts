@@ -328,7 +328,7 @@ const WS_PLAN_HEADER = /^project\s*\|/;
 const LAST_LINE_REPORTS = [
   { re: /plugin-settings\.js\b/, skip: /--apply\b/, empty: /nothing to offer/, name: 'plugin-settings report' },
   { re: /audit-install\.js\b/, skip: /--json\b/, empty: /nothing to report/, name: 'install audit' },
-  // configure step 1's inventory table, proven by its `total: <n> installed` line (audit 2026-10-11, session a9e06780).
+  // configure step 1's inventory table, proven by its `total: <n> installed` line (audit 2026-10-11, session 5e550055).
   { re: INVENTORY_RE, skip: NEVER, empty: NEVER, name: 'install inventory' },
 ];
 // With no table call since the typed prompt there is nothing to prove (M15).
@@ -442,14 +442,14 @@ const span = (rs: string[], kind: string) => {
 };
 
 // configure step 1's closing ask (its two templates open with this question): the inventory table must have RUN since
-// the typed prompt - audit 2026-10-11, session a9e06780 asked 'Installed set is shown above' over a collapsed result.
+// the typed prompt - audit 2026-10-11, session 5e550055 asked 'Installed set is shown above' over a collapsed result.
 // Once it ran, the report gate below holds its `total:` line to the assistant text like any other table.
 const STEP1_ASK = /^\s*Adjust the installed selection\?/i;
 const asksStep1 = (input: ToolInput | undefined) => (input && Array.isArray(input.questions) ? input.questions : []).some((q) => STEP1_ASK.test(String((q && q.question) || '')));
 
 // THE SKELETON (audit 2026-10-11): init (both phases), configure and validate print one `[step n/N - <name>]` banner per step, a
 // skipped step's banner with one line saying why. Six of six guided runs in one consuming project skipped banners
-// (session 5f9fec85 printed 6 of 13, 6288ad94 2 of 12), and nothing read the clause. Judged only inside such a run once
+// (session 5e550021 printed 6 of 13, 5e550050 2 of 12), and nothing read the clause. Judged only inside such a run once
 // it has printed a banner: every step number from the first banner seen since the typed prompt to the highest must have
 // printed one. A run that prints none is not judged here (configure step 1's inventory gate catches its first ask).
 // setup merged into init on 2026-10-17; init's bootstrap phase prints banners too.

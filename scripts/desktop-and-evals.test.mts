@@ -157,7 +157,7 @@ test('CLAUDE.md describes no server launch: no Windows-MCP gate, no browser flag
 });
 
 // ---------------------------------------------------------------- SD08 - screenshot size and the Observe price
-// Audit 2026-10-11, sessions 7f8803eb and fdce35ae: a Windows Snapshot measured 10-30k chars against ~2.4-2.7k tokens
+// Audit 2026-10-11, sessions 5e550015 and 5e550018: a Windows Snapshot measured 10-30k chars against ~2.4-2.7k tokens
 // for a full-size screenshot, so 'Snapshot first ... an image is paid for on every later turn' steered to the dearer
 // look, and the 85 full-size screenshots of the two runs were re-sent on every later turn with the scale knob never
 // in view. The scale value itself is observe-first: the stack names WINDOWS_MCP_SCREENSHOT_SCALE and seeds none.

@@ -684,7 +684,7 @@ function respellPatterns(renamed: Renamed | null | undefined)
     return { pairs, re, nameRe, topicOf, swap };
 }
 
-// audit 2026-10-11, session b3f8193f: the installer only NAMES an old stack name in the project's own instruction file
+// audit 2026-10-11, session 5e550051: the installer only NAMES an old stack name in the project's own instruction file
 // (`!! <file> is yours ...`), and update's step 6 then spliced it by hand with no diff shown. This is that edit as a
 // plan: every line the narrow patterns hit, before and after, so the ask quotes it as its diff and `apply` writes
 // exactly those lines - the same hits the `!!` line counted, nothing else. A line ending (`\r`) and every other

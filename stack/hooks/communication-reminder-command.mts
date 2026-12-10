@@ -195,8 +195,8 @@ function correctionStreak(currentPrompt: unknown): number {
 // in-sample, 3 of the replay's 52 hits were not corrections. A STRONG marker counts anywhere; a WEAK
 // one (an opening 'but', 'instead', 'it should') only in a turn that asks nothing, where it is a
 // correction rather than a challenge. 'why can't you' is a question about a limit, not a correction.
-// Audit 2026-10-20 C20: 'why you' after an explain verb ('Explain why you chose X', 4a210c3c) asks for an explanation,
-// and a 'not working' / 'doesn't work' inside a stated reason ('push without ci, because it's not working', 3a8a1ee3) is
+// Audit 2026-10-20 C20: 'why you' after an explain verb ('Explain why you chose X', 5e550010) asks for an explanation,
+// and a 'not working' / 'doesn't work' inside a stated reason ('push without ci, because it's not working', 5e550096) is
 // the user's remark about their own system - neither counts.
 const CORRECTION_STRONG_RE = /^\W*(?:no|nope|nah|wrong|incorrect|not (?:that|this|what|quite|like that|right|correct)|undo|revert|roll ?back)\b|(?:^|[.,;:!?]\s*|\b(?:but|and|please|pls|so|then|also|just)\s+)(?:do not|don'?t|dont|never|stop \w+ing)\b|\byou (?:did not|didn'?t|didnt|have not|haven'?t|havent|should not|shouldn'?t|forgot|missed|ignored|broke|skipped|removed|deleted|dropped|lost|said|told)\b|(?<!\b(?:explain|describe|tell me|show me|clarify|walk me through)\b[^.!?\n]{0,40})\bwhy (?:did |do |are |have |haven'?t |didn'?t |would |were )?you\b(?! (?:cannot|can'?t|can not|couldn'?t)\b)|\bi (?:said|asked|told you|meant|wanted|did not ask|didn'?t ask|never asked|already (?:said|told|asked))\b|\b(?:still|again) (?:there|broken|fail\w*|wrong|the same|red|happen\w*|error\w*|doesn'?t|does not|isn'?t|is not|not)\b|\bsame (?:error|issue|problem|bug)\b|\b(?:that'?s|that is|this is|it'?s|it is) (?:wrong|incorrect|not (?:right|correct|what|how|it))\b|\bnot what i\b|\bi (?:do not|don'?t|dont|did not|didn'?t) (?:want|need|like)\b|(?<!\b(?:because|cause|coz|cuz)\b[^.,!?\n]{0,40})(?:\b(?:does not|doesn'?t|did not|didn'?t) (?:fit|work|help|make sense)\b|\bnot working\b)|\b(?:too (?:long|much text|verbose|many words|complicated|complex)|a lot of text|less text|shorter|simpler|more concise)\b/i;
 const CORRECTION_WEAK_RE = /^\W*but\b|^\W*(?:ok(?:ay)?|yes|yeah|fine|sure|good|right)\b\W*but\b|^\W*stop\b|\binstead\b|(?<!\b(?:what|which|how|whether|where|when|who|why)\b[^.,;:!?\n]{0,60})\b(?:it|this|that|they|these|those|there) should(?:n'?t| not| have| be| stay| use| go)\b/i;
@@ -282,15 +282,15 @@ function repeatsLastPrompt(currentPrompt: unknown): boolean {
 // --- the answer TYPED into an ask (audit 2026-10-10 C15 / C07) ----------------------------------------------------
 // An answer written into an AskUserQuestion's Other field is the user speaking, but it arrives as a tool result, so the
 // prompt-time readers above never saw it: two corrections typed there ('Why you bother me ... Right now!') logged no
-// correction row and the session's lesson never reached memory (4f1c2ebb), a project fact typed there was neither logged
-// nor saved (8f44a003), and an answer naming a folder was re-read as the hand-off destination and never opened
-// (69dbed46). So each answer that matches none of the offered labels writes one `ask-answer-typed` row, a short one
+// correction row and the session's lesson never reached memory (5e550041), a project fact typed there was neither logged
+// nor saved (5e550053), and an answer naming a folder was re-read as the hand-off destination and never opened
+// (5e550070). So each answer that matches none of the offered labels writes one `ask-answer-typed` row, a short one
 // carrying a correction marker also writes the `correction` row (the same test, the same nudge mode), and one naming a
 // path gets a note to open it and restate what it changes before acting. Log and inject only - it never blocks.
 const PATH_IN_ANSWER_RE = /(?:^|[\s'"(`])((?:~|\.{1,2})?\/?(?:[\w.@-]+\/){2,}[\w.@-]*)/;
 // The save line both correction routes inject. A correction often carries a PROJECT FACT (audit 2026-10-10, T5
-// cross-track, 84eedb4b: 'api from develop is for current version' - a branch pairing acted on, never stored) or a stated
-// preference (audit 2026-10-11 SD16, session ce9d4811: 'I do not want it global but per project scope' was never stored and
+// cross-track, 5e550024: 'api from develop is for current version' - a branch pairing acted on, never stored) or a stated
+// preference (audit 2026-10-11 SD16, session 5e550022: 'I do not want it global but per project scope' was never stored and
 // restated 3 minutes later). The stack depends on no memory server since 2026-10-24, so the line names the two homes that
 // outlast the session: the preferences docs for how the user wants the work done, Claude Code's own memory for the rest.
 const SAVE_LINE = 'keep what it teaches before continuing - a preference it states (\'per project, never global\') as an entry '
@@ -541,7 +541,7 @@ function main(): void {
             hook: path.basename(ENTRY_FILE),
             event: payload.hook_event_name || payload.tool_name || '',
             tool: payload.tool_name || '',
-            // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 0498718d - seat
+            // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 5e550039 - seat
             // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
             agent: payload.agent_id || null,
             tool_use_id: payload.tool_use_id || null,
@@ -592,7 +592,7 @@ function main(): void {
   }
 
   if (payload.hook_event_name === 'UserPromptSubmit') {
-    // A harness prompt is no user turn: no budget, no correction test (audit 2026-10-10 C25, 758ce661: the 780-char
+    // A harness prompt is no user turn: no budget, no correction test (audit 2026-10-10 C25, 5e550101: the 780-char
     // budget rode a background gate's completion notice, ~195 tokens carried on every later message; 2026-10-14 HK14: and
     // every seat's hand-back - 351 of 960 injections in a week).
     if (harnessPrompt(payload.prompt)) process.exit(0);

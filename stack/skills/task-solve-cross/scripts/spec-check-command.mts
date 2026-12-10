@@ -102,7 +102,7 @@ const INPUT_PARSING = /\b(?:pars(?:e|es|ed|ing|er)|validat\w*|sanitiz\w*|deseria
 const TRIVIAL_FILE_CAP = 1;
 const SMALL_FILE_CAP = 3;
 
-// A BUG REPORT, read from the words like the rest (audit 2026-10-20 C37, 7c1af769: the user asked 'have you managed to
+// A BUG REPORT, read from the words like the rest (audit 2026-10-20 C37, 5e550011: the user asked 'have you managed to
 // reproduce?' four times because no stop said; the stop-contract hook reads this line and owes a `Repro:` field on
 // the cycle's stops past design). Three signals, any one: the card or ticket KIND (`Type: Bug`); a TITLE - the first
 // line - opening on a fix, bug, error, exception or crash; anywhere, a failure the request REPORTS - a crash, a repro,
@@ -172,13 +172,13 @@ function report(classification: Classification): string {
         `size floor: ${classification.sizeFloor} - ${classification.sizeReason} (the Size line may raise it, never go below it)`,
         `spec: ${classification.full ? 'full' : `not full - ${classification.missing.join('; ')}`}`,
         `path: ${classification.path}`,
-        // A gated path read as 'design and audit in one step' skipped step 1's stop (audit 2026-10-20 C37, 71d5428a):
+        // A gated path read as 'design and audit in one step' skipped step 1's stop (audit 2026-10-20 C37, 5e550086):
         // the stop is printed, so the run copies a line instead of inferring the rule.
         `stop after design: ${classification.path === 'gated' ? 'yes - the design step ends on its stop, before the plan audit' : 'no - design and plan audit run as one step'}`,
     ].join('\n');
 }
 
-// The size re-check (usage audit 2026-10-11, session 5984019e: a run sized small at a 4-file starting diff ended at 10
+// The size re-check (usage audit 2026-10-11, session 5e550007: a run sized small at a 4-file starting diff ended at 10
 // touched files, two of them product code, and its close never raised the size, so the small row's one stop was the
 // only one). What the run touched is the tracked diff against HEAD plus the untracked files, minus the data root,
 // `.claude/` and the files the docs hook recorded as untracked when the change began - counted against the row's cap.

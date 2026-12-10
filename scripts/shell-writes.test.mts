@@ -574,26 +574,26 @@ test('audit 2026-10-10 C13: an interpreter write through a bound name, a compute
   // sed scripts with another delimiter and an address's text command are scripts, not paths
   assert.deepStrictEqual(targets("sed -i '' 's#a#b#g' src/a.ts"), ['src/a.ts']);
   assert.deepStrictEqual(targets("sed -i '' 's|a|b|' src/a.ts"), ['src/a.ts']);
-  assert.deepStrictEqual(targets("sed -i '' '/^Build waves/a\\\n X' plan.md"), ['plan.md'], 'a\\ with the text on the next line (0498718d)');
-  assert.deepStrictEqual(targets("sed -i '' '/^    \"order_not_in_process\": /a\\    \"x\": 1,' apps/consumer/public/i18n/en.json"), ['apps/consumer/public/i18n/en.json'], 'one-line a\\ (fbfc2de4)');
+  assert.deepStrictEqual(targets("sed -i '' '/^Build waves/a\\\n X' plan.md"), ['plan.md'], 'a\\ with the text on the next line (5e550039)');
+  assert.deepStrictEqual(targets("sed -i '' '/^    \"order_not_in_process\": /a\\    \"x\": 1,' apps/consumer/public/i18n/en.json"), ['apps/consumer/public/i18n/en.json'], 'one-line a\\ (5e550042)');
   assert.deepStrictEqual(targets("sed -i '' '3i\\\nnew line' f.txt"), ['f.txt']);
   assert.deepStrictEqual(targets("sed -i '' 's/a/b/' /tmp/s.a.b.ts"), ['/tmp/s.a.b.ts'], 'a dotted file name stays a path');
   assert.deepStrictEqual(targets("sed -i '' 's/x/y/' /tmp/a"), ['/tmp/a'], 'a one-letter file stays a path');
   // chmod's mode and chown's owner are no path
-  assert.deepStrictEqual(targets('chmod +x pw.sh'), ['pw.sh'], '758ce661');
+  assert.deepStrictEqual(targets('chmod +x pw.sh'), ['pw.sh'], '5e550101');
   assert.deepStrictEqual(targets('chmod -R 755 dist'), ['dist']);
   assert.deepStrictEqual(targets('chmod u+x,g-w a b'), ['a', 'b']);
   assert.deepStrictEqual(targets('chmod --reference=a.sh b.sh'), ['b.sh']);
   assert.deepStrictEqual(targets('chown me:staff f'), ['f']);
-  // an array assignment is no subshell running the file (bba03dad)
+  // an array assignment is no subshell running the file (5e550036)
   const dir = fs.mkdtempSync(path.join(TMP, 'arr-'));
   fs.writeFileSync(path.join(dir, 'checklist.md'), 'build > out.txt\nrm -rf /\n');
   assert.deepStrictEqual(targets('LIVE=(checklist.md); echo ok', dir), [], 'NAME=(file) is an array');
   assert.deepStrictEqual(targets('arr+=(a "b c)" d); (cd x && rm -f y)', dir), ['y'], 'a quoted ) inside it, then a real subshell');
 });
 
-// audit 2026-10-20 C31 (970539b7): a write verb inside a string literal is text the script writes, never a write it makes;
-// C25 (4d71a1b3): a `$NAME` the shell expands in a runtime's script takes the literal the same command assigned it.
+// audit 2026-10-20 C31 (5e550129): a write verb inside a string literal is text the script writes, never a write it makes;
+// C25 (5e550138): a `$NAME` the shell expands in a runtime's script takes the literal the same command assigned it.
 test('audit 2026-10-20 C31 / C25: a write verb in a string is text; a shell-expanded $NAME in a runtime script resolves', () => {
   const targets = (c: string) => shell.scanShell(c, {}).targets.map((t: { raw: string; unknown?: boolean }) => (t.unknown ? '<unknown>' : t.raw));
   // the audited shape: python edits a scratch .mjs, the node call it inserts is a string argument

@@ -1,7 +1,7 @@
 ---
 name: web-angular-implementer
 description: "Use to build ONE task from a web-angular-solution-designer plan: the standalone components, services and signal state it names (OnPush, RxJS teardown) plus TestBed harness tests. Do NOT use without a task + contract, to redesign or verify, or for Ionic/Capacitor (ionic-angular-implementer)."
-tools: LSP, Read, Edit, Write, Skill, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Edit, Write, Skill, Bash, Grep, Glob, WebFetch
 model: sonnet
 effort: medium
 maxTurns: 250

@@ -663,11 +663,15 @@ test('D1: on seed=shell every command body prints the refusal and runs no twin',
 // spells a stack entry `@envoydev`: it names the key the core is listed under - the resolve line's
 // `key=`. The resolve line's own row filter (`@envoydev$`, the anchored match it derives `key=` from)
 // is the one place the key is spelled.
-// audit 2026-10-11 (sessions 37d7a42c, 902182d2, 1c66b16d): every downloading command reads the whole protocol first,
+// audit 2026-10-11 (sessions 5e550136, 5e550134, 5e550135): every downloading command reads the whole protocol first,
 // through Bash; a 30,382-byte copy spilled past the Bash tool's output cap to a tool-results file and was read a second
 // time (~8.0k result, +13.6k context carried on every later message), and 28,910 bytes fit by ~1.1k with nothing holding
 // it there. The PowerShell route moved beside it, read only when bash cannot run; the cap keeps a third of headroom.
 const PROTOCOL_CAP = 14000;
+test('source-protocol.md keeps its narration rule for a failure: its consequence, never a stack trace', () => {
+    const protocol = fs.readFileSync(path.join(PLUGIN_DIR, 'references', 'source-protocol.md'), 'utf8');
+    assert.match(flat(protocol), /a failure: its consequence, never a stack trace/);
+});
 test(`source-protocol.md, read whole by every command, stays under ${PROTOCOL_CAP} chars; the PowerShell route lives beside it`, () => {
     const protocol = fs.readFileSync(path.join(PLUGIN_DIR, 'references', 'source-protocol.md'), 'utf8');
     assert.ok(protocol.length <= PROTOCOL_CAP, `source-protocol.md is ${protocol.length} chars, over the ${PROTOCOL_CAP} cap - move a branch out, as the PowerShell route was`);
@@ -907,7 +911,7 @@ test('validate reconciles both ways (--redundant + --missing), walks layers, run
     assert.ok(!/project mode only/i.test(body), 'validate runs at every scope');
     assert.match(flat(body), /\*\*Every scope\.\*\* A project, user or local install keeps its stamp, its library copies and its settings in the project's `\.claude\/`/);
     assert.match(flat(body), /Find the install with `node "\$TMP\/repo\/scripts\/install\/stamp\.js" state \.`/);
-    // audit 2026-10-11, session 6288ad94: a literal `<scope>` left the value to infer - the run guessed `project`,
+    // audit 2026-10-11, session 5e550050: a literal `<scope>` left the value to infer - the run guessed `project`,
     // read `user` back and re-ran the read-back. The stamp's own scope is read in its own call first, and its printed
     // word is written as the `--scope` value (literal-run-dir: no `$(...)` in a walk call).
     const SCOPE = '--scope <scope>';
@@ -1458,8 +1462,8 @@ test('init\'s install phase and configure name option asks, not typed numbers, f
 const updateBody = updateText;
 const stepOf = (body: string, from: string, to: string) => flat(body.slice(body.indexOf(from), body.indexOf(to)));
 
-// 37d7a42c: step 0 said 'continue either way' and the Never list 'never run on the expensive tier'; the run went on on
-// Opus and the user redid it on Sonnet. bca100bd: a measured-in-prose step 0 narrated its own skip. One rule each.
+// 5e550136: step 0 said 'continue either way' and the Never list 'never run on the expensive tier'; the run went on on
+// Opus and the user redid it on Sonnet. 5e550049: a measured-in-prose step 0 narrated its own skip. One rule each.
 test('update step 0: the tier hint is a stop the Never list agrees with, and the fresh-session ask is the hook note alone', () =>
 {
     const body = updateBody();
@@ -1482,7 +1486,7 @@ test('update step 0: the tier hint is a stop the Never list agrees with, and the
     assert.ok(quoted && hook.includes(quoted[1] ?? ''), `step 0 quotes '${quoted && quoted[1]}', which the hook's note must carry`);
 });
 
-// bca100bd: after a docs move the hooks kept writing the OLD root until the restart; the body said the new one.
+// 5e550049: after a docs move the hooks kept writing the OLD root until the restart; the body said the new one.
 test('update: the docs move says the hooks keep the old root until the restart', () =>
 {
     const body = flat(updateBody());
@@ -1492,7 +1496,7 @@ test('update: the docs move says the hooks keep the old root until the restart',
     assert.match(body, /a file under the old root's `state\/` or `statistics\/` - or, from a session that started before 2\.8\.0, its `flow\/` or `hook-blocks\/` - is this session's record and safe to delete/);
 });
 
-// b3f8193f: the project's own AGENTS.md was spliced by hand after an ask with no diff. 5b9ce9c5: the compare never ran
+// 5e550051: the project's own AGENTS.md was spliced by hand after an ask with no diff. 5e550052: the compare never ran
 // and nothing in the close showed it.
 test('update step 6: the own-file re-spell goes through the preflight plan and one ask, and the step closes on a receipt', () =>
 {
@@ -1514,7 +1518,7 @@ test('update step 6: the own-file re-spell goes through the preflight plan and o
 
 // ------------------------------------------------------------------ audit 2026-10-11 SD06 / SD10 (validate)
 
-// 6288ad94 / 757a4ac0: a credential rotation the user deferred through the run's own ask was listed as 'Still owed',
+// 5e550050 / 5e550122: a credential rotation the user deferred through the run's own ask was listed as 'Still owed',
 // and the stop guard blocked the close. The pinned contract: a `Deferred by you:` line, which the guard never counts.
 test('validate: an item the user deferred through this run\'s ask closes on a Deferred by you: line, not as owed', () =>
 {
@@ -1523,8 +1527,8 @@ test('validate: an item the user deferred through this run\'s ask closes on a De
 });
 
 // The pinned agents-md contract: validate's ask over the check rows lists its (Recommended) option first, as a template.
-// 6288ad94: 'Review' first and unmarked was taken, ~825k on 4 false-positive rows - 'Leave them' takes the mark.
-test('validate: the AGENTS.md check rows get one ask template, Leave them recommended and first (6288ad94)', () =>
+// 5e550050: 'Review' first and unmarked was taken, ~825k on 4 false-positive rows - 'Leave them' takes the mark.
+test('validate: the AGENTS.md check rows get one ask template, Leave them recommended and first (5e550050)', () =>
 {
     const body = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'validate.md'), 'utf8');
     const ask = askBlocks(body).filter((b) => /^Review the AGENTS\.md check rows/.test(b[0] ?? ''));
@@ -1549,7 +1553,7 @@ test('setup texts read JSON with node -e, never jq', () =>
 
 // ------------------------------------------------------------------ audit 2026-10-11 SD06 (configure step 1)
 
-// a9e06780: step 1 printed none of its blocks, asked an improvised question with the marked stop listed last, and read
+// 5e550055: step 1 printed none of its blocks, asked an improvised question with the marked stop listed last, and read
 // walk.md at the start of a run that stopped at step 1.
 test('configure step 1: the inventory comes from the preflight, the close is one of two templates, walk.md waits for step 3', () =>
 {
@@ -1569,7 +1573,7 @@ test('configure step 1: the inventory comes from the preflight, the close is one
     assert.strictEqual(askBlocks(body).length, SETUP_ASK_TEMPLATES['setup-plugin/commands/configure.md'], 'configure.md\'s asks are pinned');
 });
 
-// Audit 2026-10-11 (SD01, session 5f9fec85): configure step 10's settings read went through `jq` (absent on Git for
+// Audit 2026-10-11 (SD01, session 5e550021): configure step 10's settings read went through `jq` (absent on Git for
 // Windows, exit 127) and `--presence` (a length, never the mode), and the step's 'account: <mode>' line never appeared.
 // Both texts name ONE reader. Since swap 1 (2026-11-11) the secret guard rewrites nothing, and where no masker runs it
 // refuses a command whose words name a credential file - so the reader opens the file INSIDE its script: it passes on
@@ -1663,8 +1667,8 @@ test('C46: the protocol holds only what every run uses; the why and the rare bra
 });
 
 // Audit 2026-10-20 C15: a 72.5k-char update body loaded whole before its model gate, so a refused run carried it on
-// every later message and the re-run carried it twice (e43969a7 ~410k, 24841a36 ~237k); its respell diff was approved
-// three times unseen (e31af926); a TRUNCATED compare was never named (a72fdfbc); and '~10k' was 50-70% low (24841a36).
+// every later message and the re-run carried it twice (5e550109 ~410k, 5e550115 ~237k); its respell diff was approved
+// three times unseen (5e550128); a TRUNCATED compare was never named (5e550133); and '~10k' was 50-70% low (5e550115).
 // The residual: a refused run still carried the 35.7k-char body (~9k tokens); update.md is a router now (6.8k body chars
 // measured), and each step reference rides a Bash call the run already makes, so it must fit the Bash tool's output
 // cap with headroom (a 30,382-byte protocol copy spilled past it, see PROTOCOL_CAP).
@@ -1722,7 +1726,7 @@ test('C15: a TRUNCATED compare is named at step 2 and routes the reconcile to co
     assert.match(body, /\*\*COMPARE\*\* - the signal step 2 named, one line: [^.]*on `TRUNCATED`: 'the compare was capped at 300 files - run \/alfred-code:configure to reconcile what it may have missed', with configure on the suggestion card/);
 });
 
-// Audit 2026-10-20 C21 (878f253d): configure's post-check prescribed content but no shape, so the answer-length cap
+// Audit 2026-10-20 C21 (5e550108): configure's post-check prescribed content but no shape, so the answer-length cap
 // held it as a long answer; a table plus fixed labels is the shape the cap leaves alone.
 test('C21: configure reports in a fixed shape - one table, then labelled lines', () => {
     const c = cmdBody('configure');
@@ -2463,6 +2467,23 @@ for (const [name, value] of [['no number', 'abc'], ['an Arabic-Indic digit', '\u
         assert.match(run.stdout, /running=1\.0\.0 key=envoydev/, `${run.stdout}${run.stderr}`);
         assert.doesNotMatch(`${run.stdout}${run.stderr}`, /Exception|Cannot convert|did not answer/, `${run.stdout}${run.stderr}`);
     });
+}
+// The bash bound takes the PowerShell rule: ASCII digits only, 1 to 3600, else 120. perl's `alarm` reads `abc` as 0, which is no alarm at all.
+for (const shell of ['bash', 'zsh'])
+{
+    for (const [name, value, want] of [['no number', 'abc', '120'], ['zero', '0', '120'], ['over the range', '3601', '120'], ['past the integer range', '99999999999999999999', '120'], ['a sign', '+5', '120'], ['digits with a tail', '5s', '120'], ['empty', '', '120'], ['unset', undefined, '120'], ['one', '1', '1'], ['the top of the range', '3600', '3600']] as const)
+    {
+        test(`13c: the bash resolve under ${shell} reads a bound that is ${name} as ${want}`, { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!haveShell(shell) && `no ${shell}`) }, () => {
+            const block = protocolBash().split('\n');
+            const upto = block.findIndex((l) => l.startsWith('bnd()'));
+            assert.ok(upto > 0, 'the block defines bnd()');
+            const env: NodeJS.ProcessEnv = { ...process.env };
+            delete env['ALFRED_CODE_BOUND'];
+            if (value !== undefined) env['ALFRED_CODE_BOUND'] = value;
+            const r = spawnSync(shell, ['-c', `${block.slice(0, upto).join('\n')}\nprintf 'B=%s\\n' "$B"`], { env, encoding: 'utf8' });
+            assert.strictEqual(r.stdout.trim(), `B=${want}`, `${r.stdout}${r.stderr}`);
+        });
+    }
 }
 test('13c: a stray B in the environment does not set the bound of the PowerShell resolve', { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!pwshHere && 'no pwsh on PATH') }, () => {
     const run = watchdogRun('pwsh', 'row-fast', 120, false, { B: '1' });

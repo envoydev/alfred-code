@@ -1,7 +1,7 @@
 ---
 name: web-angular-solution-designer
 description: "Use when an Angular web feature needs designing before code: a read-only pass settling routes and lazy loading, server vs client state, signals, RxJS and SSR, split into tasks for web-angular-implementer. Do NOT use to write code or for Ionic/Capacitor (ionic-angular-solution-designer)."
-tools: LSP, Read, Skill, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Skill, Bash, Grep, Glob, WebFetch
 model: opus
 effort: medium
 color: cyan

@@ -77,11 +77,11 @@
 //   respell: <n> line(s) in <m> file(s) | respell: none
 //
 // `--apply` writes exactly those lines (one `respelled: <file> - <n> line(s)` each; a line edited since reads
-// `not applied`). Nothing else in the file is touched (audit 2026-10-11, session b3f8193f: a hand `sed -i` splice).
+// `not applied`). Nothing else in the file is touched (audit 2026-10-11, session 5e550051: a hand `sed -i` splice).
 //
 // `--inventory <installed.json>` is configure step 1's table, rendered from the installer's own read-back (its
 // `--plan-out` file) so the step's first block has one fixed shape and a closing line the plugin's layer-table gate
-// proves the paste by (audit 2026-10-11, session a9e06780: the inventory stayed in a collapsed tool result and the
+// proves the paste by (audit 2026-10-11, session 5e550055: the inventory stayed in a collapsed tool result and the
 // step-1 ask said 'Installed set is shown above'):
 //
 //   | category | count | items |
@@ -252,7 +252,7 @@ function changedClasses(compareLines: string[])
     return { skills: seen.skills.size, agents: seen.agents.size, rules: seen.rules.size, hooks: seen.hooks.size, template: seen.template };
 }
 
-// The release delta narrowed to what THIS install carries (audit 2026-10-11, session 5b9ce9c5: the close named
+// The release delta narrowed to what THIS install carries (audit 2026-10-11, session 5e550052: the close named
 // 'changed: skills=10 agents=44' as this install's refresh while the installer copied 9 of the 10 skills and the
 // install enabled 21 seats). A skill or rule counts when its copy is on disk; a seat when its copy is, or when it rides
 // the core and no deny names it; a hook file when its copy is, or when the plugin route carries it and
@@ -325,7 +325,7 @@ const RENAMED_KIND: Record<RenamedCategory, string> = { skill: 'skills', agent: 
 const ITEM_FILE: Record<RenamedCategory, (n: string) => string> = { skill: (n) => `stack/skills/${n}/SKILL.md`, agent: (n) => `stack/agents/${n}.md`, rule: (n) => `stack/rules/${n}.md` };
 function addedItems(compareLines: string[], claudeDir: string, renamed: Renamed = {}): AddedItem[]
 {
-    // audit 2026-10-11, session b3f8193f: the compare API caps at 300 files (`TRUNCATED`), so the renames past the cap
+    // audit 2026-10-11, session 5e550051: the compare API caps at 300 files (`TRUNCATED`), so the renames past the cap
     // never reached the ask - it named 26 renamed skill copies and the installer pruned 34. The snapshot's `renamed` map
     // is the installer's own source of truth, so every old name whose copy is on disk is a rename row whatever the
     // compare listed; the compare still decides the content delta.
@@ -491,7 +491,7 @@ function policyRevLine(root: string, snapshot: string): string
 // runs - no --snapshot needed, so this never re-hits the compare API.
 //
 // A session holds what it loaded at its start, so a restart is owed only for what this run CHANGED under it (audit
-// 2026-10-10, session 229e2715). The summary's `mcps=<n>` is the selection's size, printed on every run, so it said
+// 2026-10-10, session 5e550061). The summary's `mcps=<n>` is the selection's size, printed on every run, so it said
 // restart on every update; a line that changed a registration or a plugin is the signal - a retired server's
 // registration the update removed included. `--running <version>` names the release the session loaded (the RESOLVED line's
 // `running=`; `?` or empty is no check - a shell `${CLAUDE_PLUGIN_ROOT}` reads '' there, 2026-11-10); a plugin root still
@@ -508,7 +508,7 @@ const SESSION_CHANGED = [
     /(?:^|\s)plugin [A-Za-z0-9_.-]+: (?:\S+ -> \S+$|.*\(installed this run\))/m,
 ];
 
-// The installer's own rename and prune lines, counted and named (audit 2026-10-11, session b3f8193f: the close said
+// The installer's own rename and prune lines, counted and named (audit 2026-10-11, session 5e550051: the close said
 // 'Renamed: 35 skills' and 'the 26 old skill copies' from memory while the log held 34 of each - and neither the
 // step-7 grep nor this mode carried a prune line). One `renamed:` and one `pruned:` row, pasted verbatim.
 const RENAMED_LINE = /(?:^|\s)renamed: (skill|agent|rule|hook|mcp|plugin) (\S+) -> (\S+)/;

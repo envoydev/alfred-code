@@ -501,7 +501,7 @@ function parseMcpList(out: string): McpRow[]
 
 // A project path as the listing's `projectPath` is compared: a Windows drive path case-blind, separators and a trailing
 // one folded (`c:\WINDOWS\...` and `C:/Windows/.../` are one folder - the file system says so), a POSIX one through
-// realpath and case-exact. Audit 2026-10-11 SD07, session 7be545ce: a case-exact compare dropped the project's own row
+// realpath and case-exact. Audit 2026-10-11 SD07, session 5e550100: a case-exact compare dropped the project's own row
 // and the refresh wrote that drop into the always-on rule. A copy of the installer's plugins-command.mts projectKey (this script
 // ships without the installer); path-key.test.mts runs one table through both.
 // listing-key: a drive-letter path case-folded, any other path its real path with its case kept - the plugin listing's own compare (bug 5 of the complexity audit, Task 5's probe).
@@ -516,7 +516,7 @@ export function projectKey(p: unknown, platform: string = process.platform): str
 // precedence decides it (local over project over user). A row naming no scope ranks by its projectPath.
 const SCOPES = ['local', 'project', 'user', 'managed'];
 const scopeRank = (row: PluginState): number => (row.scope && SCOPES.includes(row.scope) ? SCOPES.indexOf(row.scope) : (row.projectPath ? 1 : 2));
-// `enabled` is a boolean on every CLI that prints --json; anything else is no answer, never 'enabled' (ce9d4811: the
+// `enabled` is a boolean on every CLI that prints --json; anything else is no answer, never 'enabled' (5e550022: the
 // first row that passed the path filter decided, and a non-false value read as enabled).
 const stateOf = (enabled: unknown): string => (enabled === true ? 'enabled' : enabled === false ? 'disabled' : 'unclear');
 
@@ -567,14 +567,14 @@ export function parsePluginList(out: string, projectRoot: string, { platform = p
 }
 
 // The deciding row per plugin, said: its scope and whose path, and how many other projects' rows were skipped - so a
-// state on the Plugins line is a read row, never an inference (ce9d4811, 7be545ce).
+// state on the Plugins line is a read row, never an inference (5e550022, 5e550100).
 const decidingRow = (p: PluginRow): string => `${p.name}: ${p.state} - row ${p.scope || 'no scope'}${p.projectPath ? ', this project\'s path' : ', no projectPath'}`
     + `${p.skipped ? `; ${p.skipped} other project row(s) skipped` : ''}`;
 
 // The plugin rows checked against what the settings say (local over project over user, `enabledPlugins`), so a
 // disagreement prints as one instead of the CLI's word alone: a row whose state the settings contradict, or whose
 // `enabled` is no boolean, is `state unclear: CLI <x> / settings <y>`; a plugin THIS project's settings enable that no
-// row for this path carries is listed as exactly that (7be545ce: csharp-lsp vanished from the rule with no row at all).
+// row for this path carries is listed as exactly that (5e550100: csharp-lsp vanished from the rule with no row at all).
 // Each one is a FLAG line. No commas inside a state: the Plugins line is comma-separated.
 export function crossCheckPlugins(rows: PluginRow[], settings: Map<string, PluginSetting>): { rows: PluginRow[]; flags: string[] }
 {
@@ -1019,7 +1019,7 @@ function inventory(projectRoot: string)
     for (const s of provided) sub(`${s.server.padEnd(20)} plugin      live: ${liveOf(`plugin:${s.plugin}:${s.server}`)}  from ${s.plugin}${routingKey(s.server) !== s.server ? `  routing: ${routingKey(s.server)}` : ''}`);
     // A live-only server gets no routing row by design, and the line says so with whether the project's own
     // instructions name it - a bare 'no routing rows for them' read as a defect and cost the user two asks
-    // (audit 2026-10-20 C44, 0738b25a), while the report's Flags rule forbids the model to add the cause itself.
+    // (audit 2026-10-20 C44, 5e550098), while the report's Flags rule forbids the model to add the cause itself.
     const instructions = ['AGENTS.md', '.claude/AGENTS.md', 'CLAUDE.md', '.claude/CLAUDE.md']
         .map((f) => readText(path.join(projectRoot, f)) || '').join('\n').toLowerCase();
     const instructionsName = (name: string) =>
@@ -1045,7 +1045,7 @@ function inventory(projectRoot: string)
     }
     // The report's Inventory line, ready-made: MCP is every server that reaches the session through a registration
     // or an enabled plugin (one routing target each), the other two figures beside it (audit 2026-10-10, session
-    // b91d6135: three printed figures, one hand-summed `MCP 6`).
+    // 5e550046: three printed figures, one hand-summed `MCP 6`).
     facts.inventoryLine = `skills ${skills.length} / seats ${seats.length} / rules ${rules.length} / MCP ${registered.length + provided.length} (${registered.length} in .mcp.json + ${provided.length} from plugins; ${live.ok ? `${liveRows.length} live` : 'live list unavailable'}) / plugins ${pluginProbe.ok ? plugins.checked.rows.length : 'CLI absent'}`;
     say('INVENTORY', facts.inventoryLine);
     return { out, say, facts };
@@ -1062,7 +1062,7 @@ function report(projectRoot: string): number
 // ---------------------------------------------------------------- --write: compose, compare, write, verify
 
 // The copy target in the agents reference is the ONE home of the doc's shape (SKILL.md's, of the rule's); --write fills
-// its slots from the inventory's own lines, so no row, count or sentence passes through the model (audit 2026-10-10, session b91d6135: the read-template,
+// its slots from the inventory's own lines, so no row, count or sentence passes through the model (audit 2026-10-10, session 5e550046: the read-template,
 // compose, compare and write turns copied script lines by hand for ~60% of the run's context tokens).
 function copyTarget(skillText: string | null): string | null
 {
@@ -1260,7 +1260,7 @@ function verify(projectRoot: string, ruleArg: string, result: VerifyResult = {},
             : bad.length ? `${bad.length} of ${rows.length} carry no 'first call:' - ${bad.map((r) => (/^- `([^`]+)`/.exec(r) || [, r.slice(0, 40)])[1]).join(', ')}`
                 : `${rows.length} of ${rows.length} carry their 'first call:' line`);
 
-    // The Plugins line against a fresh probe (ce9d4811: the rule said `csharp-lsp (enabled)` while the CLI listed every row
+    // The Plugins line against a fresh probe (5e550022: the rule said `csharp-lsp (enabled)` while the CLI listed every row
     // disabled, and VERIFY passed). A rule with no Plugins section, or no CLI to ask, has nothing to compare.
     const pluginsAt = /^## Plugins\r?\n([^\r\n]*)/m.exec(text);
     if (pluginsAt)

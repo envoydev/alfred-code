@@ -170,7 +170,7 @@ const hasReadHits = (hits: ReadHit[] | null): hits is ReadHitList => hits !== nu
           hook: path.basename(ENTRY_FILE),
           event: payload.hook_event_name || payload.tool_name || '',
           tool: payload.tool_name || '',
-          // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 0498718d - seat
+          // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 5e550039 - seat
           // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
           agent: payload.agent_id || null,
           tool_use_id: payload.tool_use_id || null,
@@ -341,7 +341,7 @@ function layoutReader(): typeof import('./layout.mts')
 // second account's memory writes were blocked (reproduced).
 const spacePrefix = HOME ? real(HOME) + path.sep + '.claude-' : null;
 const spaceOk = spacePrefix && !fold(ROOT).startsWith(fold(spacePrefix));
-// A LINKED WORKTREE of this project's own repository is the project (audit 2026-10-11 SD16, session 42951e5b: two Edits
+// A LINKED WORKTREE of this project's own repository is the project (audit 2026-10-11 SD16, session 5e550020: two Edits
 // in a `git worktree add` sibling the session had just made were blocked as another project, and the ask that followed
 // ended in the worktree's removal - 569.1k). Judged from the files git itself writes, no git call: the nearest folder
 // holding `.git` above the target, its `.git` FILE's `gitdir:` line, and that gitdir's `commondir` - the common git dir
@@ -1048,7 +1048,7 @@ function judge(rawIn: string, index: number, what: string, verb?: string) {
   const expanded = nativePath(expandTilde(raw));
   if (!path.isAbsolute(expanded) && base === null) return; // relative from an unknown anchor
   const abs = resolveTarget(expanded, base);
-  // A removal unlinks a symbolic link itself, never what it points at (audit 2026-10-10 C31, session 0d070bcc: `rm -f`
+  // A removal unlinks a symbolic link itself, never what it points at (audit 2026-10-10 C31, session 5e550019: `rm -f`
   // of the session's own scratch link to a sibling repo was blocked as a write into that repo, and the denial offered to
   // open the sibling). The link is judged where it LIVES - its folder resolved, its own name kept - unless a trailing
   // slash makes the shell follow it. Seeded into realish's cache, so the verdict and a denial's names read the same path.

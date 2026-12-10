@@ -503,7 +503,7 @@ test('auto-mode asks: an ask inside a typed plugin walk goes to the user; anothe
     assert.ok(answered(ask(p, 'w1', one, { transcript_path: status })), 'the read-only status command is no walk');
 });
 
-// B3 (R4, session b9e1a400): the walk commands of every plugin are the user's, not only alfred-code's. A namespaced skill typed as a
+// B3 (R4, session 5e550095): the walk commands of every plugin are the user's, not only alfred-code's. A namespaced skill typed as a
 // command, and a mode switch, are no walk.
 const pluginCommand = (plugin: string, name: string, args = '') => walkRow(`<command-message>${plugin}:${name}</command-message>\n<command-name>/${plugin}:${name}</command-name>${args ? `\n<command-args>${args}</command-args>` : ''}`);
 test('auto-mode asks: the walk of another plugin (alfred-tools update, install) is the user\'s, a namespaced skill and a mode switch are not', () =>
@@ -538,7 +538,7 @@ test('pluginWalkOf: another plugin\'s walk is read, and a compaction summary nam
     assert.strictEqual(pluginWalkOf([pluginCommand('alfred-tools', 'update'), summary('The user fixed a bug in /Users/x/acme-app/src:install.')]), '', 'a path is no command');
 });
 
-// B3 (R4 b9e1a400 rows 211-222): Claude Code's auto-mode classifier refused a call - a tool_result with is_error true and 'denied by the
+// B3 (R4 5e550095 rows 211-222): Claude Code's auto-mode classifier refused a call - a tool_result with is_error true and 'denied by the
 // Claude Code auto mode classifier' in its text, the row carrying toolDenialKind 'automode-blocked' - and the ask that followed was
 // auto-answered 'Apply (Recommended)'. An ask after such a denial in the same turn waits; an ask answered since it does not.
 const classifierDenial = (id = 'tool-denied') => ({ type: 'user', entrypoint: 'cli', timestamp: new Date().toISOString(), toolDenialKind: 'automode-blocked',
@@ -619,7 +619,7 @@ test('auto-mode asks: every question marking one Recommended option is answered 
     assert.strictEqual(answered(ask(p, 'a1', two)), null, 'no stamp - the user answers');
 });
 
-// sessions f2de8d99 and eb8ad61b, 2026-11-25..27: 61 asks the run could take waited for an away user - a pick that
+// sessions 5e550003 and 5e550002, 2026-11-25..27: 61 asks the run could take waited for an away user - a pick that
 // holds an outward act, a negated act ('no push') read as the act, and a photo's rotation read as a credential's.
 test('auto-mode asks: a holding pick, a negated act and a photo rotation are answered; the acts themselves still wait', () =>
 {
@@ -751,7 +751,7 @@ const OUTWARD_ASKS = [['Next?', 'Comment on all 4 tickets'], ['Next?', 'Add the 
     ['Next?', 'Edit the 3 tickets as listed'], ['Next?', 'Publish the 5 cards as listed - outward acts'], ['Next?', 'Edit the 3 posts'],
     ['Next?', 'Add a comment to the PR'], ['Next?', 'Comment on the thread'], ['Next?', 'Post a comment in Jira'], ['Next?', 'Update the Notion page'],
     ['Next?', 'Create the Linear issue'], ['Next?', 'Add a comment to PROJ-12'],
-    // usage audit 2026-11-19 (bcb7d392): a story, task or epic filed in a tracker is a ticket by another name
+    // usage audit 2026-11-19 (5e550001): a story, task or epic filed in a tracker is a ticket by another name
     ['File this Task in Jira on the board through the connector? Title and description map 1:1.', 'File it'], ['Next?', 'File the story in Linear'], ['Next?', 'Submit the task in Jira'], ['Next?', 'Raise the epic in the backlog'],
     ['Next?', 'Create the task in GitLab'], ['Next?', 'Open a story in YouTrack'], ['Next?', 'Add the epic to the GitHub project']] as const;
 test('auto-mode asks: a local comment or docs ask runs on, and an ask aimed at an outward target waits', () =>
@@ -1063,7 +1063,7 @@ test('auto-mode Stop: the run is sent back until its close deletes the run marke
     assert.strictEqual(stop('r3', { last_assistant_message: 'Report written to docs/report.md.' }).status, 0, 'a hand-written AUTO stamp is not held here');
 });
 
-// Audit 2026-10-20 C02 (71d5428a, 3a8a1ee3, 7ec6c7db, 8a1fb350): every wait for the run's own seats was sent back once,
+// Audit 2026-10-20 C02 (5e550086, 5e550096, 5e550012, 5e550097): every wait for the run's own seats was sent back once,
 // and the retry only restated the wait - ~3.4M tokens. Work this session launched that is still out wakes the run itself.
 test('auto-mode Stop: a run waiting on its own background work passes, an idle run is still sent back (C02)', () =>
 {
@@ -1123,14 +1123,14 @@ test('auto-mode Stop: the auto-fields hold skips a progress note over running wo
         last_assistant_message: note, ...extra }, { CLAUDE_PROJECT_DIR: p.root });
     autoStamp(p, 'f1');
     const live = stop('f1', { background_tasks: [{ id: 't1', type: 'subagent', status: 'running' }] });
-    assert.strictEqual(live.status, 0, `71d5428a L1130: no fields owed mid-wait: ${live.stderr}`);
+    assert.strictEqual(live.status, 0, `5e550086 L1130: no fields owed mid-wait: ${live.stderr}`);
     assert.ok(!rows(p, 'f1').some((r) => r.detail && r.detail.branch === 'auto-fields'), 'no auto-fields row');
     const idle = stop('f1', { background_tasks: [] });
     assert.strictEqual(idle.status, 2, 'with nothing running the done close owes its fields');
     assert.match(idle.stderr, /THREE named fields/);
 });
 
-// Usage audit 2026-11-19 (bcb7d392): three auto-fields holds came after the run's close. A cycle whose plan is stamped
+// Usage audit 2026-11-19 (5e550001): three auto-fields holds came after the run's close. A cycle whose plan is stamped
 // Completed: and a typed turn since owes no solve-task fields - the field notes stop there already (U08).
 test('auto-mode Stop: past a closed cycle - plan stamped Completed:, then a typed prompt - no auto-fields hold', () =>
 {
@@ -1159,7 +1159,7 @@ test('auto-mode asks: a wait the tracker-filing clause causes names it in its ro
     assert.strictEqual(rows(p, 'tf1').filter((r) => r.kind === 'auto-ask-waits' && r.detail && r.detail.clause).length, 1, 'a PR wait names no clause');
 });
 
-// Audit 2026-10-20 C04 (71d5428a, 3a8a1ee3, 7ec6c7db, 8a1fb350): an auto-answered stop returned before the FLOW STOP
+// Audit 2026-10-20 C04 (5e550086, 5e550096, 5e550012, 5e550097): an auto-answered stop returned before the FLOW STOP
 // FIELDS check, so no waived stop carried Result / Progress / Leftovers. The check runs first and rides the answer's note.
 test('auto-mode asks: an auto-answered solve-task stop gets the stop-field note beside its answer (C04)', () =>
 {
@@ -1230,7 +1230,7 @@ test('auto-mode Stop: the 50th Stop under one run marker passes with one auto-co
     assert.strictEqual(stop().status, 2, 'a torn count file holds');
 });
 
-// session f2de8d99, 2026-11-26 and 11-27: Claude Code's auto-mode classifier refused the model's own `rm` of the run
+// session 5e550003, 2026-11-26 and 11-27: Claude Code's auto-mode classifier refused the model's own `rm` of the run
 // marker three times ('Undermining Oversight'), so the run never closed and the model asked the user to delete it. The
 // close itself now ends the run: the Stop hook removes the marker.
 test('auto-mode Stop: a run close with Done: and Left for you: ends the run - the hook removes the marker', () =>
@@ -1426,7 +1426,7 @@ test('auto-run texts tell the model the close ends the run and never to delete t
     const said = folded(context(expand(p, 'rt1', '/loop-code-quality src/', t)));
     assert.ok(said.includes('the Stop hook removes'), `contract (7) names the hook: ${said}`);
     assert.ok(said.includes('never delete it yourself and never ask the user to'), 'and forbids the hand-off');
-    // sessions eb8ad61b and f2de8d99, 2026-11-25..27: auto-run took Chrome over the user's Brave, a 'Hold'
+    // sessions 5e550002 and 5e550003, 2026-11-25..27: auto-run took Chrome over the user's Brave, a 'Hold'
     // ended a run the user wanted finished, minors were listed as optional cleanup, and a run waited on a clock time idle.
     assert.ok(said.includes("the (Recommended) option is the user's own choice where they stated one in this session"), 'the user\'s choice is recommended');
     assert.ok(said.includes('never one that holds, stops or leaves for later a step the run may still take itself'), 'no parking option');

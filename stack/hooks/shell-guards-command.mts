@@ -521,17 +521,17 @@ export function combine(results: GuardResult[]): Combined
 // payload):
 //   - zsh (the Bash tool's shell, as bashToolShell reads it) aborts the WHOLE command on a bare glob it cannot match and on a bare
 //     word opening with `=` (`=====` looks up a command `====`); a tool-owned glob (`--include=*.ts`, `-name *.md`) and
-//     a `=word` are quoted before any guard reads the command, so every guard judges what runs (sessions 7491ab75: 25
-//     aborted steps; 0498718d: 44; 458953b8, f10cb06a, db6c1ae1: `echo =====`). A brace list after `--include=` is
+//     a `=word` are quoted before any guard reads the command, so every guard judges what runs (sessions 5e550118: 25
+//     aborted steps; 5e550039: 44; 5e550032, 5e550034, 5e550137: `echo =====`). A brace list after `--include=` is
 //     expanded the way the shell would have, one quoted word per alternative.
-//   - a FOREGROUND `until` / `while` loop that sleeps holds the turn and every queued message until it ends (516e653d:
-//     a question waited 6m58s; 3b53e0e8: a sentinel that never matched ran the full 600s): blocked, naming
+//   - a FOREGROUND `until` / `while` loop that sleeps holds the turn and every queued message until it ends (5e550063:
+//     a question waited 6m58s; 5e550043: a sentinel that never matched ran the full 600s): blocked, naming
 //     run_in_background and the Monitor tool. A `while read` loop reads input and is no poll; the command's `timeout`s
 //     summing to 120s or less bound it. A foreground `tail -f` is the same wait (deep hooks review 2026-10-16). On the
 //     PowerShell tool a `while` / `do` loop that runs `Start-Sleep` and a `Get-Content -Wait` are the same waits, and no
 //     bound is read there (hooks audit 2026-11-29 B13-RG1, `powershellWait`).
 //   - an unaddressed `sed -i` `s///` whose pattern matches more than one line of its file gets a note naming the lines
-//     (49cb4b82: both task cards flipped).
+//     (5e550033: both task cards flipped).
 // What the first background call of an actor is told (RU04): the watch mechanics the quality-gates rule used to carry.
 export const BACKGROUND_NOTE = 'Background wait (alfred-quality-gates.md): one command whose end is all that matters needs nothing more - its exit '
     + 're-invokes you. A suite of unknown length (failures show long before its end), a condition inside a run or across several '
@@ -541,7 +541,7 @@ export const BACKGROUND_NOTE = 'Background wait (alfred-quality-gates.md): one c
     + 'tasks, not shells. Tell the user ONE start line - what runs and when it should finish - then nothing until the result or a '
     + 'failure: one watch whose command ends on either (an `until` on the result line or a crash signature), never a reply per '
     + 'sample, never silence past the finish time you gave.';
-// What the first Monitor call of an actor is told (audit 2026-10-20 C32, 7c1af769 / 9a0314ed): the note above rode only a
+// What the first Monitor call of an actor is told (audit 2026-10-20 C32, 5e550011 / 5e550087): the note above rode only a
 // background Bash call, 1.5h before the Monitor whose per-sample lines woke 12 turns (2.8M) - every printed line is a wake.
 export const MONITOR_NOTE = 'Monitor watch: every line this command prints wakes a turn. Print only on a change, a threshold, the result or a '
     + 'failure signature - never a line per sample or per loop pass (`while true; do echo ...; sleep 30; done` wakes you every 30s) - '

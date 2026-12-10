@@ -414,7 +414,7 @@ test('--orientation refuses when either home\'s map exists', () =>
     finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-// Audit 2026-10-10 (session f10cb06a): inside git the scan walked ignored tool caches - mutation-test sandboxes, a CLI
+// Audit 2026-10-10 (session 5e550034): inside git the scan walked ignored tool caches - mutation-test sandboxes, a CLI
 // build cache, a browser profile - into the map as packages and an MV2 extension, and read no Nx target, so an Nx
 // workspace whose CI ran 14 steps printed 'none declared' for build, test, run and entry points.
 const NX = {

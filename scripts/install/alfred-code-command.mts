@@ -2266,7 +2266,7 @@ function installPlugins(ctx: Ctx): void
         : plugins.restoreStoodDown({ record: ctx.standDown.prior, plugins: set, isOn, cli: ctx.cli, log: ctx.log, note: ctx.note });
     ctx.standDown.owed = back.owed;
     // A stack row already at this snapshot's release is not updated again (plugins.atRelease): the source step
-    // updated every stack entry before the snapshot was read (audit 2026-10-11, session 5b9ce9c5).
+    // updated every stack entry before the snapshot was read (audit 2026-10-11, session 5e550052).
     const release = { market: ctx.market, version: releaseVersion(ctx.source.dir) };
     if (ctx.args.action === 'update')
     {

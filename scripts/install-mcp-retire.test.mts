@@ -12,6 +12,7 @@ import * as mcp from './install/mcp.mts';
 import { compareVersions } from './install/source.mts';
 import * as stampLib from './install/stamp-command.mts';
 import { seedRun, POSIX_ONLY, stepAt } from './seed-sandbox.mts';
+import { navigationGrants } from './seat-tools.mts';
 import { shippedRow } from './shipped-mcp-fixture.mts';
 import type { McpEntry } from './shipped-mcp-fixture.mts';
 // Loaded before any case, as the installer loads it: the keepMcpOrder case below needs it in place.
@@ -537,9 +538,11 @@ test('seed install + re-run (full copy route): copies hold no server and bare pr
     assert.ok(front !== undefined, 'the copied seat has front matter');
     assert.match(front, /^ {2}- habits-root-cause$/m, front);
     assert.doesNotMatch(front, /alfred-code:/, 'a preload still names the core plugin');
-    // 2026-10-24: the seat holds built-in tools only, so the copy names no server in either spelling
+    // 2026-10-24: the seat holds built-in tools, so the copy names no server in either spelling - but the one lift of
+    // 2026-12-10: serena's navigation grants, as exact names, which a copy keeps as written
     const tokens = (key: string) => ((front.split('\n').find((l) => l.startsWith(`${key}:`)) || '').slice(key.length + 1)).split(',').map((t) => t.trim()).filter(Boolean);
-    assert.ok(tokens('tools').length && !tokens('tools').some((t) => t.startsWith('mcp__')), `the tools list names no server:\n${front}`);
+    assert.ok(tokens('tools').length, `the tools list is there:\n${front}`);
+    assert.deepStrictEqual(tokens('tools').filter((t) => t.startsWith('mcp__')), navigationGrants(), `the tools list names no server but the navigation grants:\n${front}`);
     assert.deepStrictEqual(tokens('disallowedTools'), [], 'no removals');
     assert.ok(stepAt(steps, 0).preloaded, 'the preloaded skill is not installed as a copy');
     const touched = Object.keys(stepAt(steps, 0).mtimes).filter((f) => stepAt(steps, 1).mtimes[f] !== stepAt(steps, 0).mtimes[f]);

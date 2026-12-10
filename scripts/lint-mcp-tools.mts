@@ -4,6 +4,7 @@
 // third-party plugin in a usage sample) carries the whole word `mcp-fixture` in a comment and is skipped by all three.
 import fs from 'node:fs';
 import path from 'node:path';
+import { navigationGrants } from './seat-tools.mts';
 
 interface SweepFile { file: string; text: string }
 interface Manifest { renamed?: { mcps?: Record<string, string> }; retired?: { mcps?: string[] } }
@@ -16,6 +17,27 @@ const MCP_FIXTURE_MARKER = /(?:\/\/|#|<!--)[^\n]*?(?<![\w-])mcp-fixture(?![\w-])
 // (`mcp__plugin_<p>_<s>`, the seats' generated lines - scripts/seat-tools.mts); a sentence's period is not the server's.
 const PLUGIN_TOOL_SPELLING = /mcp__plugin_([A-Za-z0-9][A-Za-z0-9.-]*)_([A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?)(?:__([A-Za-z0-9][A-Za-z0-9_-]*)?|(?![A-Za-z0-9_-]))/g;
 const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// The one lift of the 2026-10-24 ruling (2026-12-10, 'Read-only grant'): the frontmatter `tools:` line of a stack seat may
+// name serena's `jobs.navigation` tools (meta/tool-adapters.json) as exact names. That line is a grant, not prose, so
+// checks 54 and 67 read it with those names taken out; the same names on any other line or file still fail.
+const SEAT_FILE = /^stack\/agents\/[^/]+\.md$/;
+// Only the `tools:` line between the file's opening `---` pair is a grant, and only a comma-separated token that EQUALS a
+// grant name is taken out - a longer name or a wildcard on one stays for the check to find.
+const withoutSeatGrants = (file: string, line: string, grants: string[], inFrontmatter: boolean): string =>
+{
+    if (!inFrontmatter || !SEAT_FILE.test(file) || !/^tools:/.test(line)) return line;
+    const at = line.indexOf(':') + 1;
+    const kept = line.slice(at).split(',').filter((token) => !grants.includes(token.trim()));
+    return line.slice(0, at) + kept.join(',');
+};
+
+// Whether each line of a file sits in its frontmatter: between the opening `---` on the first line and the next `---`.
+const frontmatterLines = (lines: string[]): boolean[] =>
+{
+    const end = lines[0]?.trimEnd() === '---' ? lines.findIndex((l, i) => i > 0 && l.trimEnd() === '---') : -1;
+    return lines.map((_, i) => end > 0 && i > 0 && i < end);
+};
 
 // The text files under the given roots, the way the three checks read them.
 export function shippedTextFiles(roots: string[] = ROOTS, root: string = ROOT): SweepFile[]
@@ -41,10 +63,14 @@ export function shippedTextFiles(roots: string[] = ROOTS, root: string = ROOT): 
     return files;
 }
 
-const each = (files: SweepFile[] | undefined, fn: (file: string, lineNumber: number, line: string) => void): void =>
+const each = (files: SweepFile[] | undefined, fn: (file: string, lineNumber: number, line: string, inFrontmatter: boolean) => void): void =>
 {
     for (const { file, text } of files || shippedTextFiles())
-        text.split('\n').forEach((line, i) => { if (!MCP_FIXTURE_MARKER.test(line)) fn(file, i + 1, line); });
+    {
+        const lines = text.split('\n');
+        const front = frontmatterLines(lines);
+        lines.forEach((line, i) => { if (!MCP_FIXTURE_MARKER.test(line)) fn(file, i + 1, line, front[i] === true); });
+    }
 };
 
 // The renamed and retired server names (meta/stack-manifest.json) - each old browser spelling per engine is its own
@@ -60,9 +86,12 @@ function oldNames(manifest?: Manifest): { successor: Record<string, string>; ret
 // no server at all, and a body naming one of its old names names a tool that resolves to nothing (a `tools:`
 // allowlist silently drops it, a `ToolSearch select:` line silently finds none). The names are read from the
 // manifest, never typed here - every name the stack renamed or retired (M31), today's included.
-export function lintMcpToolNames({ files, names }: { files?: SweepFile[]; names?: string[] } = {}): string[]
+export function lintMcpToolNames({ files, names, grants }: { files?: SweepFile[]; names?: string[]; grants?: string[] } = {}): string[]
 {
     let bareNames = names;
+    let allowed = grants;
+    try { allowed ??= navigationGrants(); }
+    catch (err) { return [`meta/tool-adapters.json could not be read, so the tool-name sweep did not run: ${err instanceof Error ? err.message : String(err)}`]; }
     if (!bareNames)
     {
         try
@@ -75,9 +104,9 @@ export function lintMcpToolNames({ files, names }: { files?: SweepFile[]; names?
     // a tool or wildcard (`mcp__<s>__...`), or a whole-server grant ending the word (`mcp__<s>`)
     const bare = new RegExp(`mcp__(${[...new Set(bareNames)].sort((a, b) => b.length - a.length).map(escape).join('|')})(?:__|(?![A-Za-z0-9_-]))`, 'g');
     const out: string[] = [];
-    each(files, (file, n, line) =>
+    each(files, (file, n, line, inFrontmatter) =>
     {
-        const found = line.match(bare);
+        const found = withoutSeatGrants(file, line, allowed, inFrontmatter).match(bare);
         if (found) out.push(`${file}:${n} names an MCP tool by its bare server spelling (\`${found[0]}\`) - a plugin server's tools are \`mcp__plugin_<plugin>_<server>__<tool>\`, so the bare form resolves to nothing. A deliberate fixture line carries \`mcp-fixture\` in a comment.`);
     });
     return out;
@@ -140,9 +169,12 @@ function retiredServerIds(): string[]
     const newest = servers.map((r) => r.retiredIn as string).sort(cmp).pop();
     return servers.filter((r) => r.retiredIn === newest).map((r) => r.name);
 }
-export function lintServerFreeBodies({ files, names }: { files?: SweepFile[]; names?: string[] } = {}): string[]
+export function lintServerFreeBodies({ files, names, grants }: { files?: SweepFile[]; names?: string[]; grants?: string[] } = {}): string[]
 {
     let ids = names;
+    let allowed = grants;
+    try { allowed ??= navigationGrants(); }
+    catch (err) { return [`meta/tool-adapters.json could not be read, so the server-free body sweep did not run: ${err instanceof Error ? err.message : String(err)}`]; }
     if (!ids)
     {
         try { ids = retiredServerIds(); }
@@ -151,9 +183,9 @@ export function lintServerFreeBodies({ files, names }: { files?: SweepFile[]; na
     const id = ids.length ? new RegExp(`(?<![\\w./<>-])(${[...ids].sort((a, b) => b.length - a.length).map(escape).join('|')})(?![\\w-]|\\.md)`) : null;
     const bodies = (files || shippedTextFiles(['stack', 'setup-plugin'])).filter((f) => BODY_FILE.test(f.file) && f.file !== RELEASE_RECORD);
     const out: string[] = [];
-    each(bodies, (file, n, line) =>
+    each(bodies, (file, n, line, inFrontmatter) =>
     {
-        const spelled = line.match(CONCRETE_SPELLING);
+        const spelled = withoutSeatGrants(file, line, allowed, inFrontmatter).match(CONCRETE_SPELLING);
         if (spelled) out.push(`${file}:${n} names the MCP tool \`${spelled[0]}\` - the stack depends on no MCP server, so a body names the job and the session-start tool order's tools for it. A deliberate example carries \`mcp-fixture\` in a comment.`);
         const named = id && id.exec(line);
         if (named) out.push(`${file}:${n} names \`${named[1]}\`, a server the stack retired - it ships none, so a body names the job, not a server. A deliberate example carries \`mcp-fixture\` in a comment.`);

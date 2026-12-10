@@ -1,7 +1,7 @@
 ---
 name: winforms-implementer
 description: "Use to build ONE task from a winforms-solution-designer plan: the forms, presenters or ViewModels, BindingSource wiring and thin code-behind it names, plus xUnit presenter tests on a mocked view. Do NOT use without a task + contract, to redesign or verify, or for WPF (wpf-implementer)."
-tools: LSP, Read, Edit, Write, Skill, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Edit, Write, Skill, Bash, Grep, Glob, WebFetch
 model: sonnet
 effort: medium
 maxTurns: 250

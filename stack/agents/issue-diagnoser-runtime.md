@@ -1,7 +1,7 @@
 ---
 name: issue-diagnoser-runtime
 description: "Use when something breaks at runtime locally - a crash, exception, stack trace or broken UI: a read-only pass that reproduces it, isolates the root cause to a file and symbol, and returns fix tasks. Do NOT use for red CI (issue-diagnoser-ci), a red test suite (the test resolvers) or the fix."
-tools: LSP, Read, Skill, Agent, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Skill, Agent, Bash, Grep, Glob, WebFetch
 model: opus
 effort: xhigh
 color: orange

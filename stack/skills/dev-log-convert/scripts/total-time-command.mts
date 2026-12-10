@@ -8,7 +8,7 @@
 // A duration in the summary ('raised the TTL to 30m') is never counted. A line whose head carries
 // no bracketed time is reported as `(time not specified)` and counts as zero. A bracketed token holding a
 // digit the units below do not account for ('30 min', '2-3h') is UNREADABLE: the run names the line, prints
-// no total and exits 2 - a silent drop once printed a day 1h short (audit 2026-10-11, session 5f9fec85).
+// no total and exits 2 - a silent drop once printed a day 1h short (audit 2026-10-11, session 5e550021).
 
 import { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

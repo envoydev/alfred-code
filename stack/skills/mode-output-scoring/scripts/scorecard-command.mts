@@ -192,7 +192,7 @@ interface Round
     round: number;
     id: string;
     attempt: number;
-    firstValid: string | null;
+    firstCounted: string | null;
     findings: FindingLine[];
     grades: GradeLine[];
     valid: OkGrade[];
@@ -762,6 +762,8 @@ function roundsIn(ctx: SlugContext, log: RoundsLog, attempt: number, rubric: Rub
     const valid: OkGrade[] = [];
     const independent: OkGrade[] = [];
     let self = false;
+    // the grade files the round's value comes from: the first independent one, else the first SELF one (it sets the history time)
+    let firstIndependent: string | null = null;
     let firstValid: string | null = null;
     for (const g of grades) {
       let text: string;
@@ -770,7 +772,7 @@ function roundsIn(ctx: SlugContext, log: RoundsLog, attempt: number, rubric: Rub
       const r = grade({ scoreText: text, rubric, level, self: isSelf });
       if (failed(r)) continue;
       valid.push(r);
-      if (!isSelf) independent.push(r);
+      if (!isSelf) { independent.push(r); firstIndependent = firstIndependent || g.id; }
       firstValid = firstValid || g.id;
       self = self || isSelf;
     }
@@ -782,7 +784,7 @@ function roundsIn(ctx: SlugContext, log: RoundsLog, attempt: number, rubric: Rub
     const titles = new Set<string>();
     const findings = counted.flatMap((r) => r.findings).filter((f) => !titles.has(f.title) && titles.add(f.title));
     return {
-      round, id: first.id, attempt, firstValid, findings, grades, valid, self,
+      round, id: first.id, attempt, firstCounted: firstIndependent || firstValid, findings, grades, valid, self,
       draft: path.join(ctx.folder, `${draftOf(log, first.id)}.draft.md`),
       value: counted.length ? mean(counted.map((r) => r.total)) : null,
       ceiling: counted.length ? mean(counted.map((r) => r.ceiling)) : null,
@@ -884,7 +886,7 @@ function writeScoring(ctx: SlugContext, was: RoundsLog, log: RoundsLog, { rubric
     const attempts = unique(log.grades.map((g) => g.attempt)).sort((a, b) => a - b);
     const rounds = attempts.flatMap((attempt) => roundsIn(ctx, log, attempt, present(rubric), level)).filter((r) => r.valid.length).map((r) => {
       let at: string | null = null;
-      try { at = engine.stamp(new Date(fs.statSync(path.join(ctx.folder, `${r.firstValid}.score.md`)).mtimeMs)); } catch { /* the entry's earlier time, else the write's */ }
+      try { at = engine.stamp(new Date(fs.statSync(path.join(ctx.folder, `${r.firstCounted}.score.md`)).mtimeMs)); } catch { /* the entry's earlier time, else the write's */ }
       return { id: r.id, attempt: r.attempt, self: r.self, value: r.value, findings: r.findings, at, rubric: rubricName, level };
     });
     const doc = scoringDoc({ prev, output: log.output, rounds, released: log.released, accepted: log.accepted, final: log.final, at: engine.stamp(new Date()) });

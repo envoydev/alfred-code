@@ -362,7 +362,7 @@ test('C22: Angular specs route to angular-testing, EF migrations attach the SQL 
 // ------------------------------------------------------------------ audit 2026-10-10 C23
 
 // The Bash tool's `grep` is a shell function running ugrep with `--ignore-files`; a `local` docs root's own
-// .gitignore is `*`, so a recursive grep over it printed nothing (bba03dad, three dead calls, ~0.92M).
+// .gitignore is `*`, so a recursive grep over it printed nothing (5e550036, three dead calls, ~0.92M).
 test('C23: the docs-root rule names the ignore-honouring grep and the two searches that see the root', () =>
 {
     assert.match(injected('alfred-docs-root'), /Search the root with `docs\.js` or `\/usr\/bin\/grep -r`, never a bare `grep -r`: the Bash tool's `grep` honours `\.gitignore`/);
@@ -370,8 +370,8 @@ test('C23: the docs-root rule names the ignore-honouring grep and the two search
 
 // ------------------------------------------------------------------ audit 2026-10-10 C29
 
-// 229e2715: the restart verdict needs the release the session loaded; its step 6 ran the AGENTS.md compare as a
-// `## ` heading diff, never the check. 0cdb0c1d: 'a fresh session' beside a separate restart row let /clear satisfy it.
+// 5e550061: the restart verdict needs the release the session loaded; its step 6 ran the AGENTS.md compare as a
+// `## ` heading diff, never the check. 5e550132: 'a fresh session' beside a separate restart row let /clear satisfy it.
 test('C29: update passes the running plugin root, runs the AGENTS.md check itself, and folds the capture into the restart', () =>
 {
     const update = squash(['setup-plugin/commands/update.md', 'setup-plugin/references/update-walk.md', 'setup-plugin/references/update-close.md'].map(read).join('\n'));
@@ -386,14 +386,14 @@ test('C29: update passes the running plugin root, runs the AGENTS.md check itsel
 
 // ------------------------------------------------------------------ audit 2026-10-10 C26 / C13
 
-// 390aebcb: a recommended option the session could not carry out ('Open a new gated cycle' - a command only the user
-// runs) was picked and handed back, a stop block and two messages later. f450ea64: a two-option ask marked neither.
+// 5e550038: a recommended option the session could not carry out ('Open a new gated cycle' - a command only the user
+// runs) was picked and handed back, a stop block and two messages later. 5e550037: a two-option ask marked neither.
 test('C26: a blocking ask marks one option (Recommended), lists it first, and labels the user\'s own action', () =>
 {
     assert.match(injected('alfred-interaction'), /concrete options, the recommended one marked \(Recommended\) and listed first, and an option only the user can carry out \(a manual-only command, `\/clear`, an input only they hold\) names their action in its label/);
 });
 
-// 9a4ef375 / 0498718d: implementer seats made 85% and 96% of their source edits as shell writes, which the Write|Edit
+// 5e550040 / 5e550039: implementer seats made 85% and 96% of their source edits as shell writes, which the Write|Edit
 // hooks never see; the navigation rule sanctioned any anchor-counted splice beside 'every other edit goes through Edit / Write'.
 test('C13: a splice is for a mechanical rename, and every implementer routes source edits through Edit / Write', () =>
 {
@@ -412,7 +412,7 @@ test('C13: a splice is for a mechanical rename, and every implementer routes sou
 
 // ------------------------------------------------------------------ audit 2026-10-10 C17
 
-// f24eb967: the scope survey `git add -N . && git diff HEAD --stat; git reset -q` unstaged the session's own `git rm`
+// 5e550008: the scope survey `git add -N . && git diff HEAD --stat; git reset -q` unstaged the session's own `git rm`
 // deletions, so the commit took 1 of 3 files. The survey the rule names is RUN here, over a staged deletion, a staged
 // edit and an untracked file: the index must come out as it went in, and the untracked file must be listed.
 test('C17: the commit-ask scope survey lists untracked files and leaves the index as it found it', { skip: process.platform === 'win32' && 'runs the survey through sh' }, () =>
@@ -442,8 +442,8 @@ test('C17: the commit-ask scope survey lists untracked files and leaves the inde
 
 // ------------------------------------------------------------------ audit 2026-10-10 C12
 
-// 4f1c2ebb: 'a pasted one may still do the job asked' beside 'Never ... pass a pasted secret to a tool' - the session
-// took the first, dug the value out of its own transcript after compaction and wrote it to a file. 84eedb4b: a seed
+// 5e550041: 'a pasted one may still do the job asked' beside 'Never ... pass a pasted secret to a tool' - the session
+// took the first, dug the value out of its own transcript after compaction and wrote it to a file. 5e550024: a seed
 // password from the project's docs was echoed unprompted, and a password the run created was echoed again.
 test('C12: a pasted secret serves its one call only, and a documented seed is cited, never echoed', () =>
 {
@@ -455,10 +455,10 @@ test('C12: a pasted secret serves its one call only, and a documented seed is ci
 
 // ------------------------------------------------------------------ audit 2026-10-10 C25 / C07 / C31
 
-// a3d497f8: Monitor loaded for a single background suite whose exit re-invoked the model anyway (~168k cache read).
-// 3b53e0e8: a foreground `until ... sleep` loop on a sentinel that never matched ran its full 600 s.
-// 68da4b6b: one red spec run took six calls to read - three re-runs and empty greps (~886k cache read).
-// fbfc2de4: a parity question answered 'Yes' from three ledger greps; the user re-asked, and the check found a regression.
+// 5e550044: Monitor loaded for a single background suite whose exit re-invoked the model anyway (~168k cache read).
+// 5e550043: a foreground `until ... sleep` loop on a sentinel that never matched ran its full 600 s.
+// 5e550045: one red spec run took six calls to read - three re-runs and empty greps (~886k cache read).
+// 5e550042: a parity question answered 'Yes' from three ledger greps; the user re-asked, and the check found a regression.
 test('C25 / C31 / C07: one background command needs no Monitor, a red run is logged once, a completeness verdict scopes itself', () =>
 {
     const gates = injected('alfred-quality-gates');
@@ -472,8 +472,8 @@ test('C25 / C31 / C07: one background command needs no Monitor, a red run is log
 
 // ------------------------------------------------------------------ audit 2026-10-10, T4 cross-track (seats)
 
-// e499fc94: 0 docs reads in 18 of 18 seat transcripts under an unconditional START clause; the brief now carries the
-// card's docs anchors. a6a24815: 'lint + typecheck green' over 2 prettier-dirty specs the project's CI fails on.
+// 5e550047: 0 docs reads in 18 of 18 seat transcripts under an unconditional START clause; the brief now carries the
+// card's docs anchors. 5e550048: 'lint + typecheck green' over 2 prettier-dirty specs the project's CI fails on.
 test('T4 cross-track: every seat\'s START reads the brief\'s docs anchors first, and every verifier runs the format check', () =>
 {
     const agents = fs.readdirSync(path.join(ROOT, 'stack', 'agents')).filter((f) => f.endsWith('.md')).map((f) => `stack/agents/${f}`);

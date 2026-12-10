@@ -22,6 +22,7 @@ import {
     hostStacks,
     lintAgentDescription,
     lintAgentServerFree,
+    lintSeatRowsServerFree,
     lintAgentShape,
     lintAgentTools,
     lintAgentTurnCap,
@@ -77,8 +78,11 @@ import {
 import type { Yaml } from './lint-skills.mts';
 import { placement } from './plugin-placement.mts';
 import { SIGNAL_KINDS } from './scan-evidence-command.mts';
+import { navigationGrants, navigationTools, REGISTERED_SERVER } from './seat-tools.mts';
 
 const require = createRequire(import.meta.url);
+// The registered-name spelling, built from the adapter row's name so the sweep (checks 54, 67) stays strict on scripts/.
+const SERENA = ['mcp', REGISTERED_SERVER, ''].join('__');
 
 // F4 item 4: two UNRELATED checks each carried a '// 27.' header - the real check 27 (the removed
 // `suggests:` edge, its rationale and its call site 'No install edge from a name...') and the
@@ -744,7 +748,7 @@ test('check 35: a trailing load verb with a back-reference is a directive too', 
 // 43. A seat grants no MCP server (the user's ruling of 2026-10-24: the stack depends on none), and a seat whose body
 // runs the handoff bus holds the Bash it runs through.
 test('check 43: a seat names no MCP server, and one that runs the handoff bus holds Bash', () => {
-    const granted = 'tools: mcp__plugin_alfred-memory_alfred-memory, LSP, Read, Bash\n'; // mcp-fixture
+    const granted = 'tools: mcp__plugin_alfred-memory_alfred-memory, Read, Bash\n'; // mcp-fixture
     const found = lintAgentServerFree('agents/fixture.md', granted);
     assert.strictEqual(found.length, 1, found.join('\n'));
     assert.match((found[0] ?? ''), /agents\/fixture\.md/);
@@ -759,9 +763,41 @@ test('check 43: a seat names no MCP server, and one that runs the handoff bus ho
     assert.match((bashFound[0] ?? ''), /handoff\.js/);
     assert.match((bashFound[0] ?? ''), /Bash/);
 
-    assert.deepStrictEqual(lintAgentServerFree('agents/fixture.md', 'tools: LSP, Read, Bash, WebFetch\n---\nnode .claude/hooks/handoff.js list a/v1\n'), []);
+    const held = navigationGrants().join(', ');
+    assert.deepStrictEqual(lintAgentServerFree('agents/fixture.md', `tools: LSP, ${held}, Read, Bash, WebFetch\n---\nnode .claude/hooks/handoff.js list a/v1\n`), []);
     // No tools: line at all = every tool inherited, Bash included - nothing to report.
     assert.deepStrictEqual(lintAgentServerFree('agents/fixture.md', 'no frontmatter tools line here\nhandoff.js put x\n'), []);
+});
+
+// The one lift of the 2026-10-24 ruling (2026-12-10, 'Read-only grant'): a seat may name serena's `jobs.navigation`
+// tools (meta/tool-adapters.json), as exact names, and a seat that holds LSP must hold all of them.
+test('check 43: a seat may name serena\'s navigation tools and no other server tool; an LSP seat lacking one fails', () => {
+    const [first = '', ...rest] = navigationGrants();
+    const held = navigationGrants().join(', ');
+    const nav = (text: string): string[] => lintAgentServerFree('agents/fixture.md', text);
+    assert.deepStrictEqual(nav(`tools: LSP, ${held}, Read\n`), [], 'the three after LSP pass');
+    assert.deepStrictEqual(nav(`tools: Read, ${held}\n`), [], 'a seat with no LSP may hold them too');
+    assert.strictEqual(nav(`tools: LSP, ${rest.join(', ')}, Read\n`).length, 1, 'an LSP seat missing one');
+    assert.match(nav(`tools: LSP, ${rest.join(', ')}, Read\n`).join(), new RegExp(first));
+    assert.strictEqual(nav('tools: LSP, Read\n').length, 1, 'an LSP seat with none');
+    assert.strictEqual(nav(`tools: LSP, ${held}, ${SERENA}rename_symbol\n`).length, 1, 'an edit tool of serena');
+    assert.strictEqual(nav(`tools: LSP, ${held}, ${SERENA}create_text_file\n`).length, 1, 'an off tool of serena');
+    assert.strictEqual(nav(`tools: LSP, ${held}, ${SERENA}*\n`).length, 1, 'serena whole, as a wildcard');
+    assert.strictEqual(nav(`tools: LSP, ${held}, mcp__serena\n`).length, 1, 'serena whole, as the server'); // mcp-fixture
+    assert.strictEqual(nav(`tools: LSP, ${held}, mcp__context7__query-docs\n`).length, 1, 'another server'); // mcp-fixture
+    assert.strictEqual(nav(`tools: LSP, ${held}\ndisallowedTools: ${first}\n`).length, 1, 'a removal names a server tool too');
+});
+
+test('check 43: a meta/seat-tools.json row may name serena\'s navigation tools only, and an LSP row holds them all', () => {
+    const rows = (seats: Record<string, string[]>): string[] => lintSeatRowsServerFree(seats);
+    const three = navigationTools().map((tool) => `${REGISTERED_SERVER}:${tool}`);   // the adapter row's names, as the lint reads them
+    assert.deepStrictEqual(rows({ a: ['LSP', ...three, 'Read'], b: ['Read', 'Bash'] }), []);
+    assert.strictEqual(rows({ a: ['LSP', 'Read'] }).length, 1, 'an LSP row with none');
+    assert.strictEqual(rows({ a: ['LSP', ...three.slice(1), 'Read'] }).length, 1, 'an LSP row missing find_symbol');
+    assert.strictEqual(rows({ a: ['LSP', ...three, 'serena:rename_symbol'] }).length, 1, 'an edit tool');
+    assert.strictEqual(rows({ a: ['LSP', ...three, 'serena:*'] }).length, 1, 'serena whole');
+    assert.strictEqual(rows({ a: ['LSP', ...three, 'context7:query-docs'] }).length, 1, 'another server');
+    assert.deepStrictEqual(lintSeatRowsServerFree(), [], 'the live rows pass');
 });
 
 test('checks 44 + 45: the real repo passes placement and its entries are current', () => {
@@ -1218,6 +1254,35 @@ test('M31 check 54 flags a renamed or retired server\'s bare spelling, and skips
     assert.deepStrictEqual(lintMcpToolNames(), [], 'the live tree carries none');
 });
 
+// The 2026-12-10 lift (check 54): serena's navigation tools in the bare spelling pass on the `tools:` line of a stack seat
+// and nowhere else; every other bare serena tool, and the same tool on any other line or file, still fails.
+test('check 54 lets a stack seat\'s tools: line name serena\'s navigation tools, and nothing else', () => {
+    const held = navigationGrants().join(', ');
+    const front = (text: string): string => `---\nname: a\n${text}---\nbody\n`;
+    const hits = (file: string, text: string): number => lintMcpToolNames({ files: [{ file, text: front(text) }] }).length;
+    assert.strictEqual(hits('stack/agents/a.md', `tools: LSP, ${held}, Read\n`), 0, 'the three on the tools: line');
+    assert.strictEqual(hits('stack/agents/a.md', `tools: LSP, ${held}, ${SERENA}rename_symbol\n`), 1, 'an edit tool beside them');
+    assert.strictEqual(hits('stack/agents/a.md', `tools: LSP, ${SERENA}find_symbol_by_name\n`), 1, 'a longer name is not the grant');
+    assert.strictEqual(hits('stack/agents/a.md', `tools: LSP, ${SERENA}*\n`), 1, 'the wildcard');
+    assert.strictEqual(hits('stack/agents/a.md', `disallowedTools: ${held}\n`), 1, 'the removal line');
+    const rawHits = (file: string, text: string): number => lintMcpToolNames({ files: [{ file, text }] }).length;
+    assert.strictEqual(hits('stack/agents/a.md', `Call ${held}.\n`), 1, 'a body line of a seat');
+    assert.strictEqual(hits('stack/agents/a.md', ` tools: ${held}\n`), 1, 'an indented line is no frontmatter key');
+    assert.strictEqual(hits('stack/skills/x/SKILL.md', `tools: ${held}\n`), 1, 'a skill');
+    assert.strictEqual(hits('scripts/t.test.mts', `tools: ${held}\n`), 1, 'a script');
+    assert.strictEqual(hits('stack/agents/sub/a.md', `tools: ${held}\n`), 1, 'not directly under stack/agents');
+    // the exception is the frontmatter line alone: a `tools:` line in a seat's body, or in a file with no frontmatter, fails
+    const [one = ''] = navigationGrants();
+    assert.strictEqual(rawHits('stack/agents/a.md', `---\nname: a\ntools: LSP, Read\n---\nExample:\n\ntools: ${one}\n`), 1, 'a tools: line in the body');
+    assert.strictEqual(rawHits('stack/agents/a.md', `tools: ${one}\n`), 1, 'no frontmatter at all');
+    assert.strictEqual(rawHits('stack/agents/a.md', `---\nname: a\ntools: LSP, ${one}\n`), 1, 'a frontmatter never closed');
+    assert.strictEqual(rawHits('stack/agents/a.md', `---\nname: a\ntools: LSP, ${one}\n---\nbody\n`), 0, 'the frontmatter line passes');
+    // only a token that EQUALS a grant name is dropped
+    assert.strictEqual(rawHits('stack/agents/a.md', `---\ntools: LSP, ${one}*\n---\n`), 1, 'a wildcard on a grant name');
+    assert.strictEqual(rawHits('stack/agents/a.md', `---\ntools: LSP, ${one}_x\n---\n`), 1, 'a longer name');
+    assert.strictEqual(rawHits('stack/agents/a.md', `---\ntools: LSP, 'x ${one}'\n---\n`), 1, 'a name inside a longer token');
+});
+
 // M35 (check 59): through 2.2.0 the renamed MCP ids were LISTED as aliases and the seats granted their old spellings, on
 // a `tools:` / `disallowedTools:` line only; 2.2.1 unlisted them, so the live run passes no alias. The `aliases` input
 // keeps the rule: a listed alias passes on a seat's grant line, and nowhere else.
@@ -1251,6 +1316,23 @@ test('check 67 flags an MCP tool spelling or a retired server id in a shipped bo
     assert.deepStrictEqual(hits('stack/skills/x/scripts/t.json', 'mcp__plugin_foo_foo__bar alfred-memory\n'), [], 'only .md bodies are read'); // mcp-fixture
     assert.deepStrictEqual(hits('setup-plugin/references/update-history.md', 'alfred-memory left\n'), [], 'the release record names what left');
     assert.deepStrictEqual(lintServerFreeBodies(), [], 'no shipped body names one');
+});
+
+// The 2026-12-10 lift (check 67): the frontmatter `tools:` line of a seat is a grant, not body prose - it may name serena's
+// navigation tools; the seat's body, a skill, a rule and a command still fail on the same names.
+test('check 67 lets a seat\'s tools: line name serena\'s navigation tools, and still fails any body line', () => {
+    const held = navigationGrants().join(', ');
+    const hits = (file: string, text: string): number => lintServerFreeBodies({ names: ['alfred-memory'], files: [{ file, text }] }).length;
+    assert.strictEqual(hits('stack/agents/a.md', `---\ntools: LSP, ${held}, Read\n---\nbody\n`), 0, 'the tools: line');
+    assert.strictEqual(hits('stack/agents/a.md', `---\ntools: LSP, ${held}, ${SERENA}rename_symbol\n---\n`), 1, 'another serena tool on it');
+    assert.strictEqual(hits('stack/agents/a.md', `---\ntools: LSP\n---\nCall ${SERENA}find_symbol first.\n`), 1, 'the body of a seat');
+    assert.strictEqual(hits('stack/agents/a.md', `---\ndisallowedTools: ${held}\n---\n`), 1, 'the removal line');
+    assert.strictEqual(hits('stack/skills/x/SKILL.md', `tools: ${held}\n`), 1, 'a skill');
+    assert.strictEqual(hits('stack/rules/r.md', `tools: ${held}\n`), 1, 'a rule');
+    const [one = ''] = navigationGrants();
+    assert.strictEqual(hits('stack/agents/a.md', `---\nname: a\ntools: LSP, Read\n---\nExample:\n\ntools: ${one}\n`), 1, 'a tools: line in the body of a seat');
+    assert.strictEqual(hits('stack/agents/a.md', `---\ntools: LSP, ${one}*\n---\n`), 1, 'a wildcard on a grant name');
+    assert.strictEqual(hits('setup-plugin/commands/c.md', `tools: ${held}\n`), 1, 'a command');
 });
 
 // Check 59. A renamed MCP server leaves its old plugin spelling behind in every `tools:` allowlist and

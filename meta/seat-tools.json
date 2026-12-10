@@ -1,8 +1,11 @@
 {
-  "note": "What each seat holds, in listing order - the one home of a seat's tools. `Read` is a built-in; `<server>:<tool>` one tool of a stack MCP server; `<server>:*` every tool of it; `<server>:!<tool>` that one removed (only beside `*`). The seat files' tools: and disallowedTools: lines are generated from this by node scripts/seat-tools.mts --write: a server is granted whole and the tools it lists not are removed, so a tool a pin adds reaches no seat until named here (lint check 63). Since 2026-10-24 (the user's ruling: the stack depends on no MCP server) every row is built-in tools only - `LSP` and grep navigate, WebFetch checks a library's docs (every seat that judges or writes code), Bash runs the handoff bus - and lint check 43 fails a row naming a server; the server shapes stay for tool preferences phase 4.",
+  "note": "What each seat holds, in listing order - the one home of a seat's tools. `Read` is a built-in; `<server>:<tool>` one tool of a stack MCP server; `<server>:*` every tool of it; `<server>:!<tool>` that one removed (only beside `*`). The seat files' tools: and disallowedTools: lines are generated from this by node scripts/seat-tools.mts --write: a server is granted whole and the tools it lists not are removed, so a tool a pin adds reaches no seat until named here (lint check 63). Since 2026-10-24 (the user's ruling: the stack depends on no MCP server) every row is built-in tools only - `LSP` and grep navigate, WebFetch checks a library's docs (every seat that judges or writes code), Bash runs the handoff bus - and lint check 43 fails a row naming a server; the server shapes stay for tool preferences phase 4. One lift, 2026-12-10 (the user's ruling, 'Read-only grant'): every row that holds `LSP` also holds `serena:find_symbol`, `serena:find_referencing_symbols` and `serena:get_symbols_overview` - serena's `jobs.navigation` tools in meta/tool-adapters.json, generated as exact tool names and never as `serena:*` - and lint check 43 fails any other server or serena tool, and an `LSP` row without the three. The grant is a no-op where serena is absent or registered under another name.",
   "seats": {
     "angular-test-resolver": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Edit",
       "Skill",
@@ -13,6 +16,9 @@
     ],
     "architecture-analyzer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Bash",
       "Grep",
@@ -20,6 +26,9 @@
     ],
     "aspnet-implementer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Edit",
       "Write",
@@ -31,6 +40,9 @@
     ],
     "aspnet-solution-designer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -40,6 +52,9 @@
     ],
     "aspnet-verifier": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -49,6 +64,9 @@
     ],
     "browser-extension-implementer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Edit",
       "Write",
@@ -60,6 +78,9 @@
     ],
     "browser-extension-solution-designer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -69,6 +90,9 @@
     ],
     "browser-extension-verifier": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -78,6 +102,9 @@
     ],
     "code-quality-analyzer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Bash",
       "Grep",
@@ -87,6 +114,9 @@
     ],
     "code-style-analyzer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Bash",
       "Grep",
@@ -95,6 +125,9 @@
     ],
     "console-implementer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Edit",
       "Write",
@@ -106,6 +139,9 @@
     ],
     "console-solution-designer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -115,6 +151,9 @@
     ],
     "console-verifier": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -124,6 +163,9 @@
     ],
     "data-implementer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Edit",
       "Write",
@@ -135,6 +177,9 @@
     ],
     "data-solution-designer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -144,6 +189,9 @@
     ],
     "data-verifier": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -153,6 +201,9 @@
     ],
     "devops-implementer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Edit",
       "Write",
@@ -164,6 +215,9 @@
     ],
     "devops-solution-designer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -173,6 +227,9 @@
     ],
     "devops-verifier": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -182,6 +239,9 @@
     ],
     "dotnet-build-error-resolver": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Edit",
       "Skill",
@@ -192,6 +252,9 @@
     ],
     "dotnet-test-failure-resolver": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Edit",
       "Skill",
@@ -202,6 +265,9 @@
     ],
     "evidence-gatherer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Bash",
       "Grep",
@@ -209,6 +275,9 @@
     ],
     "integration-reviewer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -218,6 +287,9 @@
     ],
     "ionic-angular-implementer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Edit",
       "Write",
@@ -229,6 +301,9 @@
     ],
     "ionic-angular-solution-designer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -238,6 +313,9 @@
     ],
     "ionic-angular-verifier": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -247,6 +325,9 @@
     ],
     "issue-diagnoser-ci": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Agent",
@@ -257,6 +338,9 @@
     ],
     "issue-diagnoser-runtime": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Agent",
@@ -267,6 +351,9 @@
     ],
     "ng-build-error-resolver": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Edit",
       "Skill",
@@ -277,6 +364,9 @@
     ],
     "output-scoring": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Grep",
       "Glob",
@@ -290,6 +380,9 @@
     ],
     "security-auditor": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -300,6 +393,9 @@
     ],
     "test-coverage-analyzer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Bash",
       "Grep",
@@ -308,6 +404,9 @@
     ],
     "web-angular-implementer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Edit",
       "Write",
@@ -319,6 +418,9 @@
     ],
     "web-angular-solution-designer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -328,6 +430,9 @@
     ],
     "web-angular-verifier": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -337,6 +442,9 @@
     ],
     "windows-service-implementer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Edit",
       "Write",
@@ -348,6 +456,9 @@
     ],
     "windows-service-solution-designer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -357,6 +468,9 @@
     ],
     "windows-service-verifier": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -366,6 +480,9 @@
     ],
     "winforms-implementer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Edit",
       "Write",
@@ -377,6 +494,9 @@
     ],
     "winforms-solution-designer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -386,6 +506,9 @@
     ],
     "winforms-verifier": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -395,6 +518,9 @@
     ],
     "wpf-implementer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Edit",
       "Write",
@@ -406,6 +532,9 @@
     ],
     "wpf-solution-designer": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",
@@ -415,6 +544,9 @@
     ],
     "wpf-verifier": [
       "LSP",
+      "serena:find_symbol",
+      "serena:find_referencing_symbols",
+      "serena:get_symbols_overview",
       "Read",
       "Skill",
       "Bash",

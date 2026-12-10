@@ -1,7 +1,7 @@
 ---
 name: architecture-analyzer
 description: "Use only as a read-only gatherer for one module or topic, dispatched by the architecture capture and scoping passes: purpose, public surface, dependencies, patterns and smells, tied to located symbols. Do NOT use for rule-based findings (code-quality-analyzer), the whole project, bugs or edits."
-tools: LSP, Read, Bash, Grep, Glob
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Bash, Grep, Glob
 model: sonnet
 effort: medium
 maxTurns: 100

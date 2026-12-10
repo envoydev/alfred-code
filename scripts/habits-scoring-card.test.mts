@@ -9,6 +9,10 @@ import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { grade, levelOf, OUTPUTS, parseRubric, sealOf } from '../stack/skills/mode-output-scoring/scripts/scorecard-command.mts';
 import { examples, keyLines, shapeOf } from './plan-contract-fixture.mts';
 import { putWorkspace } from './workspace-fixture.mts';
+import { navigationGrants } from './seat-tools.mts';
+
+// The output-scoring seat's tools: line: read-only built-ins, with serena's navigation grants after LSP (2026-12-10).
+const SCORING_TOOLS = new RegExp(`^tools: LSP, ${navigationGrants().join(', ')}, Read, Grep, Glob, WebFetch$`, 'm');
 
 const REPO = path.join(import.meta.dirname, '..');
 const read = (rel: string) => fs.readFileSync(path.join(REPO, rel), 'utf8');
@@ -28,7 +32,7 @@ const ATTACHED_RULES = [
 
 test('the output-scoring seat: read-only tools, sonnet/xhigh, one Scope, the attached rules verbatim, the inputs file read', () => {
     const { front, body } = split(read('stack/agents/output-scoring.md'));
-    assert.match(front, /^tools: LSP, Read, Grep, Glob, WebFetch$/m);
+    assert.match(front, SCORING_TOOLS);
     assert.match(front, /^model: sonnet$/m); assert.match(front, /^effort: xhigh$/m);
     assert.strictEqual((body.match(/^## Scope$/gm) || []).length, 1);
     for (const rule of ATTACHED_RULES) assert.ok(squash(body).includes(rule), rule.slice(0, 40));
@@ -730,7 +734,7 @@ test('the output-scoring seat reads in two batched turns', () => {
     const { front, body } = split(read('stack/agents/output-scoring.md'));
     assert.strictEqual((squash(body).match(/in ONE (?:more )?turn/g) || []).length, 2);
     assert.ok(squash(body).includes('a later turn only for a lookup an earlier read made necessary'));
-    assert.match(front, /^tools: LSP, Read, Grep, Glob, WebFetch$/m);
+    assert.match(front, SCORING_TOOLS);
 });
 
 // --- scoring.json (PF1 D11): written by scorecard.js alone, into the plan folder, from the call that releases
@@ -806,6 +810,28 @@ test('scoring.json: a re-grade appends and never rewrites an earlier run; releas
     assert.match(next('pf-c3')[0] ?? '', /^release /);
     doc = scoring('pf-c');
     assert.deepStrictEqual([doc.released, doc.releasedBefore, doc.status, doc.rounds.map((r) => [r.round, r.total]), doc.rounds[0]], [3, null, 'released', [[1, 90], [2, 60], [3, 92]], one]);
+});
+
+// The round's value and findings come from the grades that count, so its history time does too: the first independent grade's
+// file, else the first SELF grade's when the round holds no independent one.
+test('scoring.json: a mixed round takes its time from the independent grade, not an earlier SELF one; a SELF-only round keeps the SELF time', () =>
+{
+    const target = planTarget('pf-m');
+    const self = start('pf-m', ['--target', target]);
+    fs.writeFileSync(self['score-file'], selfCard(60));
+    fs.utimesSync(self['score-file'], new Date('2026-11-13T09:31:20Z'), new Date('2026-11-13T09:31:20Z'));
+    graded('pf-m', { total: 95, target, regradeOf: self.id, at: '2026-11-13T09:40:59Z' });
+    assert.match(next('pf-m')[0] ?? '', /^release /);
+    const [mixedRound] = scoring('pf-m').rounds;
+    assert.deepStrictEqual([mixedRound.id, mixedRound.total, mixedRound.at], [self.id, 95, '2026-11-13T09:40Z']);
+
+    const only = start('pf-s', ['--target', planTarget('pf-s')]);
+    fs.writeFileSync(only['score-file'], selfCard(60));
+    fs.utimesSync(only['score-file'], new Date('2026-11-13T09:31:20Z'), new Date('2026-11-13T09:31:20Z'));
+    fs.mkdirSync(path.join(PLAN_DIR, 'pf-s'));
+    next('pf-s');
+    const [selfRound] = scoring('pf-s').rounds;
+    assert.deepStrictEqual([selfRound.self, selfRound.at], [true, '2026-11-13T09:31Z']);
 });
 
 test('scoring.json: a first grading that ends withheld leaves no folder; with a folder it leaves withheld; accepted below the level is marked', () =>

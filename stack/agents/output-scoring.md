@@ -1,7 +1,7 @@
 ---
 name: output-scoring
 description: "Use when mode-output-scoring dispatches the grade of one drafted plan, ticket, verdict or answer against the rubric its brief names: a fresh read-only grader that quotes evidence per check and ranks findings. Not for code review or for fixing the draft."
-tools: LSP, Read, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Grep, Glob, WebFetch
 model: sonnet
 effort: xhigh
 color: purple

@@ -62,7 +62,7 @@ test('C02: Nx targets score as test / build / lint, a runner named as an argumen
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// C02 (f24eb967#11): a backgrounded suite writes its verdict to a log; the turn that reads the log has its check.
+// C02 (5e550008#11): a backgrounded suite writes its verdict to a log; the turn that reads the log has its check.
 test('C02: reading the log a backgrounded check wrote is that check\'s result - the green claim beside it is checked', () => {
   const dir = tmp();
   try {
@@ -209,7 +209,7 @@ test('C04: vintage reads Skill-call and command bodies from their meta rows, pas
 
 // C06: the inventory join. The harness roster spells a plugin seat with its scope and a skill under the name the
 // session's release gave it; every use is keyed bare and current. And the standing floor is the first message, which
-// carries the session's own opening prompt (8f44a003: a ~112k-char slash load inside a '139.4k' install floor).
+// carries the session's own opening prompt (5e550053: a ~112k-char slash load inside a '139.4k' install floor).
 test('C06: scoped and pre-rename roster names join their uses, preloads follow the seat, and the floor nets out the first prompt', () => {
   const dir = tmp();
   try {
@@ -258,7 +258,7 @@ test('C06: scoped and pre-rename roster names join their uses, preloads follow t
 });
 
 // C23: docs-session's first-change hold opens 'Docs not read yet', carries neither 'Blocked' nor 'Do NOT retry', and
-// landed in the TOOLS errors column and no denials-by-hook row (81264f0d, a3d497f8, c5000cb1, f24eb967).
+// landed in the TOOLS errors column and no denials-by-hook row (5e550066, 5e550044, 5e550065, 5e550008).
 test('C23: a result opening with the harness PreToolUse hook-error prefix is a hook block, joined to its ledger row', () => {
   const dir = tmp();
   try {
@@ -281,7 +281,7 @@ test('C23: a result opening with the harness PreToolUse hook-error prefix is a h
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// C16: a red run the test-first method meant (ca65b406: 'Run the mapper unit tests expecting the new ordering test
+// C16: a red run the test-first method meant (5e550067: 'Run the mapper unit tests expecting the new ordering test
 // red', habits-test-first loaded before it) was printed as a root-cause streak 'loaded after the fix'. It is intended
 // red, outside the streak count - only with the method in context (loaded earlier, or preloaded by the seat) and a
 // description that expects red.
@@ -317,7 +317,7 @@ test('C16: a red run expected red inside a test-first window is intended red, no
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// C16 (T1 cross-track, f6c591fa): a red-first run the hook logs apart as `test-first-red` is counted beside ROOT CAUSE,
+// C16 (T1 cross-track, 5e550023): a red-first run the hook logs apart as `test-first-red` is counted beside ROOT CAUSE,
 // so a low MISSED is read with the method's own red runs in view - even in a session with no streak row at all.
 test('C16: the test-first red runs the hook logged apart print beside ROOT CAUSE', () => {
   const dir = tmp();
@@ -338,7 +338,7 @@ test('C16: the test-first red runs the hook logged apart print beside ROOT CAUSE
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// C05: a commit that opens its own line of a multi-line call (390aebcb, 49cb4b82, f6c591fa: 'git commits 0' over a
+// C05: a commit that opens its own line of a multi-line call (5e550038, 5e550033, 5e550023: 'git commits 0' over a
 // receipted commit). A heredoc message naming the commit verb still counts nothing.
 test('C05: a git commit or gh pr merge on a later line of a multi-line call counts; a heredoc body never does', () => {
   const dir = tmp();

@@ -271,13 +271,13 @@ export function configuredCompactWindow(): CompactWindow | null {
   } catch { /* no root, no home */ }
   return null;
 }
-// A configured window the harness did NOT honour (audit 2026-10-20 C10, 81ebfa5f / 1aebc759 / b28289bf): a 350k
+// A configured window the harness did NOT honour (audit 2026-10-20 C10, 5e550082 / 5e550104 / 5e550103): a 350k
 // `modelSettings.<model>.autoCompactWindow` in the project's settings.local.json, and three sessions compacted at
 // 466.8k-469.7k while the asks quoted 350k. The settings reference does not say which scopes Claude Code reads the key
 // from, so no cause is claimed - only the measurement: an automatic compaction this project recorded for the model, more
 // than 5% above the configured window, by a session that LAUNCHED after the value was written (the key is read when claude
 // launches: a session already running when it was written proves nothing, and nor does one a /clear started, which runs in
-// the launch before it - usage audit 2026-11-19, 0fe48ef1: cleared 21 s after the save, it compacted at 967.6k of a 400k
+// the launch before it - usage audit 2026-11-19, 5e550105: cleared 21 s after the save, it compacted at 967.6k of a 400k
 // window; an env window counts this session's own points). Then the key is no window: the asks stop quoting it, and the
 // start hook says once that it was not honoured.
 const IGNORED_SLACK = 1.05;
@@ -992,7 +992,7 @@ export function isTypedTurn(o: { message: { content?: unknown }, isMeta?: boolea
   return !o.isMeta && c.some((b) => b && b.type === 'text' && String(b.text || '').trim());
 }
 // Did an AskUserQuestion THIS turn (since the last typed prompt) put the fresh-session choice, and get answered?
-// Measured (8b5dcb1a): a capture skill's own gate asked 'Fresh session (Recommended) / Continue here', the user
+// Measured (5e550124): a capture skill's own gate asked 'Fresh session (Recommended) / Continue here', the user
 // answered, and the fresh-session block on the close forced an identical second ask; task-solve's stop asks carry
 // 'Resume in a fresh session', and after 'Implement' the phase Skill call was denied with the same question. The
 // choice is made either way - 'Continue here' included. A Stop hook's own feedback row is no typed prompt. Fail-open.
@@ -1001,7 +1001,7 @@ const FRESH_ASK_RE = /(?:fresh session|new session|fresh chat)/i;
 // the idle ask route's too (review fix pass, run B, M4).
 export const isFreshAsk = (input: unknown): boolean => FRESH_ASK_RE.test(JSON.stringify(input || {}));
 // Both answer wordings: a picked option, and a free-text one ('The user answered:' - 7 of 12 answers in audit
-// 2026-10-10 session 4f1c2ebb, whose 4-second acknowledgement the Stop branch then blocked).
+// 2026-10-10 session 5e550041, whose 4-second acknowledgement the Stop branch then blocked).
 const ANSWERED_RE = /^\s*(?:Your questions have been answered:|The user answered:)/;
 const blockText = (b: Block): string => (typeof b.content === 'string' ? b.content : Array.isArray(b.content) ? b.content.map((x) => (x && x.text) || '').join('') : '');
 // A tool_result block of a user row that ANSWERS an ask: one of the two answer wordings, and no idle timeout - in the
@@ -1040,7 +1040,7 @@ export function freshAskAnsweredThisTurn(): boolean {
 // The context, in tokens, at the NEWEST answered AskUserQuestion that put the fresh-session choice - in any turn of the
 // newest 8MB - read from the usage of the model call that made the ask; 0 when there is none. The Stop offer counts it
 // as its own last offer, so a choice answered one typed turn back is not asked again until the carry grows past the
-// re-offer step (audit 2026-10-11 SD11, session 7f8803eb: 'Continue in fresh session' answered, the next turn's close
+// re-offer step (audit 2026-10-11 SD11, session 5e550015: 'Continue in fresh session' answered, the next turn's close
 // carrying the asked-for resume prompt was blocked and the re-ask denied by the user, 878.8k cache-read).
 export function freshAskAnsweredCtx(): number { return freshAskAnswered().ctx; }
 // The same newest answered fresh-session ask with `at`, the byte offset of the row that answered it (-1 when there is

@@ -24,11 +24,11 @@ run-time load.
 
 **On invocation, resume before starting** - both before step 1, in this order:
 
-1. `node .claude/hooks/handoff.js left <feature>` - always, a new request included.
+1. `node .claude/hooks/handoff.js left <feature>` - always, a new request included (the seats' notes, by name).
 2. Only when `<docs-path>/work/plans/<feature>/` exists: `node .claude/hooks/plan-status.js resume --plan <that folder>`.
    A new request has no folder yet - skip it, never guess an id.
 
-A cycle mid-flight resumes at its cursor, never at a passed step. A resume paste that lands in a chat still holding the earlier cycle's conversation (no
+A cycle mid-flight resumes at its cursor, never a passed step. A resume paste that lands in a chat still holding the earlier cycle's conversation (no
 `/clear` between) is answered with one line - `/clear first, then paste it again` - and nothing else.
 A NEW cycle after a finished one here offers the fresh-session hand-off
 in its first ask, after the in-session option. A cycle mid-build reads `Resume: step 4 BUILD - mode session - next task 2`.
@@ -51,8 +51,8 @@ Leftovers: <what this run started and did not finish | none>
 
 **Every ask marks exactly one option `(Recommended)`, listed first** - the move this stop's rule
 recommends, the reason in its description. An unmarked ask is malformed: rebuild it. A multi-select question marks one option too - or asks each judgment item as its own yes/no
-question; every option marked reads as a blanket approval. The templates below mark the usual pick;
-a stop's own rule may move the mark, never add a second. A step-done stop:
+question; every option marked reads as a blanket approval. The templates mark the usual pick;
+a stop's rule may move the mark, never add a second. A step-done stop:
 
 ```ask
 <Step> done - <artifact path>. Continue to <next step>: <the one reason it is next>.
@@ -60,7 +60,7 @@ a stop's own rule may move the mark, never add a second. A step-done stop:
 - 'Route back to <step>' - <the gap or finding that sends it back>
 - 'Resume in a fresh session' - required past the fresh-session trigger below
 ```
-A reply that ASKS is no pick: answer it and end the turn - the stop stays open. The options are
+A reply that ASKS is no pick: answer it and end the turn - the stop stays open. Options are
 concrete; free text comes through the built-in Other. Without such a tool, list the same options in plain
 text and END THE TURN.
 
@@ -167,7 +167,7 @@ line names: a POINTER for the user to type, never a call.
    Record it with `approve --mode <session|agents|serial>` after the answer, quoting the pick as the approval
    words - nothing builds without it.
 4. **BUILD** - per the approved mode:
-   - *session*: run `task-implement` (it ticks each task via the script).
+   - *session*: run `task-implement` (it ticks tasks via the script).
    - *serial seats* (`approve --mode serial`): the agents dispatch, ONE seat at a time; the session edits nothing meanwhile.
    - *agents*: fan the task cards out to the matching `<stack>-implementer` seats, each dispatched exactly as the roster spells it, by the
      step mechanics' dispatch rules - the approval stamp first, the contract version and the card's
@@ -190,8 +190,8 @@ line names: a POINTER for the user to type, never a call.
    - 'Resume in a fresh session' - the resume block ends this turn; this chat stops here
    ```
 
-   *Stop* at the build's end, which chooses the reviewer for step 5. Its first sentence is
-   the gate's own verdict line, quoted; a red the run root-caused outside the diff is quoted red,
+   *Stop* at the build's end, choosing the reviewer for step 5. Its first sentence is
+   the gate's verdict line, quoted; a red the run root-caused outside the diff is quoted red,
    its cause named, never called green:
 
    ```ask
@@ -201,7 +201,7 @@ line names: a POINTER for the user to type, never a call.
    - 'Skip - straight to the done-gate' - stamped as skipped, never the recommendation
    ```
 
-   The mark moves to the seat when the reviewer-fit rule picks it for the assembled diff.
+   The mark moves to the seat when the reviewer-fit rule picks it for the whole diff.
 5. **CONFORMANCE** (unless skipped - `conformance` with `skipped:` the user's words) - INVOKE the reviewer chosen at the step-4 stop, and
    re-review each punch-list fix, by the step mechanics' conformance rules. Record
    the verdict with `conformance`, `verdict:` and `reviewer: <reviewer>, <the pass that cleared the last fix delta>`. The stop's
@@ -266,7 +266,7 @@ line names: a POINTER for the user to type, never a call.
 - Never pass a stop without the user's explicit word, and never approve the plan yourself - the
   APPROVE stamp records the user's decision, not yours; an answer that names no build mode
   approves nothing.
-- Never dispatch a seat the user did not choose at a stop - dispatch is explicit-only.
+- Never dispatch a seat the user did not choose at a stop - dispatch is explicit-only house-wide.
 - Never keep cycle state only in chat: what the status file lacks does not exist.
 
 Flat plans (until 4.0.0) are stamped in the file.

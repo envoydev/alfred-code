@@ -40,9 +40,23 @@ export const roleOf = (server: string): string => (/^(?:chrome|msedge|firefox|we
 const grantOf = (server: string): string => `mcp__plugin_${server}_${server}`;
 const toolOf = (server: string, tool: string): string => `${grantOf(server)}__${tool}`;
 
+// THE ONE LIFT of the 2.10.1 ruling (the user, 2026-12-10, 'Read-only grant'): a seat may hold serena's navigation tools,
+// the tools of `jobs.navigation` in meta/tool-adapters.json, as exact names in the registered-name spelling, `mcp__<server>__<tool>`, the spelling of a
+// server the user registered under its own name. The grant is a no-op where serena is absent or registered otherwise.
+// Serena is never granted whole, and no other server or serena tool is.
+export const REGISTERED_SERVER = 'serena';
+const ADAPTERS_FILE = path.join(ROOT, 'meta', 'tool-adapters.json');
+const registeredToolOf = (tool: string): string => `mcp__${REGISTERED_SERVER}__${tool}`;
+export function navigationTools(file: string = ADAPTERS_FILE): string[]
+{
+    const adapters = JSON.parse(fs.readFileSync(file, 'utf8')) as { types?: Record<string, { jobs?: Record<string, string[]> } | undefined> };
+    return adapters.types?.[REGISTERED_SERVER]?.jobs?.navigation ?? [];
+}
+export const navigationGrants = (file?: string): string[] => navigationTools(file).map(registeredToolOf);
+
 const readJson = (file: string) => JSON.parse(fs.readFileSync(file, 'utf8')) as { servers?: Pins; seats?: Intent };
 const loadPins = (): Pins => (readJson(TOOLS_FILE).servers || {});
-const loadIntent = (): Intent => (readJson(INTENT_FILE).seats || {});
+export const loadIntent = (): Intent => (readJson(INTENT_FILE).seats || {});
 
 // One seat's intent, parsed: built-ins in order, and per server either the named tools or `*` with its exceptions.
 export function parseIntent(seat: string, tokens: unknown[])
@@ -82,6 +96,15 @@ export function generate(seat: string, tokens: unknown[], pins: Pins = loadPins(
         if (item.builtin) { tools.push(item.builtin); continue; }
         const server = item.server as string;
         const s = servers.get(server) as ServerIntent;
+        if (server === REGISTERED_SERVER)
+        {
+            const navigation = navigationTools();
+            if (s.all || s.except.length) { errors.push(`${seat}: ${server} is never granted whole - name its navigation tools one by one`); continue; }
+            for (const tool of s.tools)
+                if (navigation.includes(tool)) tools.push(registeredToolOf(tool));
+                else errors.push(`${seat}: ${server}:${tool} is not a navigation tool of ${server} (meta/tool-adapters.json jobs.navigation) - a seat holds those only`);
+            continue;
+        }
         const pinnedRow = pins[roleOf(server)];
         const pinned = pinnedRow && pinnedRow.tools;
         if (!Array.isArray(pinned)) { errors.push(`${seat}: ${server} has no pinned tool list in meta/mcp-tools.json, so its other tools cannot be removed - run node scripts/refresh-mcp-pins.mts --write`); continue; }

@@ -2,7 +2,7 @@
 // The release notes an update owes THIS install: the sections of setup-plugin/references/update-history.md for the
 // releases between the stamp's version and now, never the whole file. The notes rode every update's command body
 // whole (~12k of the 72.5k-char body), for every install, on every message of the run - an install already past a
-// release carried that release's rename story anyway (audit 2026-10-20 C15, e31af926 / a72fdfbc).
+// release carried that release's rename story anyway (audit 2026-10-20 C15, 5e550128 / 5e550133).
 //
 // A section heading names the release it belongs to:
 //   `## in <version> - <title>`     owed when the stamp's version is BELOW <version>

@@ -1,7 +1,7 @@
 ---
 name: test-coverage-analyzer
 description: "Use to characterize one surface's coverage from an already-produced instrumented run: parses cobertura / lcov / summary output into per-module numbers, uncovered hot spots and test smells; the coverage capture's seat. Do NOT use to run the suite or write files."
-tools: LSP, Read, Bash, Grep, Glob, Skill
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Bash, Grep, Glob, Skill
 model: sonnet
 effort: medium
 color: orange

@@ -814,10 +814,10 @@ const rowsIn = (dir: string): LedgerRow[] => { try { return fs.readFileSync(path
 
 test('audit 2026-10-10 C14: under zsh a tool-owned glob and a bare =word are quoted before any guard reads the command', () => {
   const dir = project('zsh-');
-  assert.equal(own(dir, 'grep -n --include=*.ts foo a.txt', ZSH).command, "grep -n --include='*.ts' foo a.txt", '7491ab75, 0498718d');
+  assert.equal(own(dir, 'grep -n --include=*.ts foo a.txt', ZSH).command, "grep -n --include='*.ts' foo a.txt", '5e550118, 5e550039');
   assert.equal(own(dir, 'grep -n --include=*.{ts,tsx} foo a.txt', ZSH).command, "grep -n --include='*.ts' --include='*.tsx' foo a.txt", 'a brace list, expanded as the shell would');
   assert.equal(own(dir, 'find . -name *.md -type f', ZSH).command, "find . -name '*.md' -type f");
-  assert.equal(own(dir, 'echo =====; cat a.txt | head -1', ZSH).command, "echo '====='; cat a.txt | head -1", '458953b8, f10cb06a, db6c1ae1');
+  assert.equal(own(dir, 'echo =====; cat a.txt | head -1', ZSH).command, "echo '====='; cat a.txt | head -1", '5e550032, 5e550034, 5e550137');
   assert.equal(own(dir, '[ "$a" == "b" ] && echo y', ZSH).command, `[ "$a" '==' "b" ] && echo y`);
   for (const c of ["grep -n --include='*.ts' foo a.txt", '[[ $a == b ]] && echo y', '(( 1 == 1 )) && echo y', 'echo "====="', 'X=1; echo $X', "cat <<'EOF'\n=====\n--include=*.ts\nEOF"])
     assert.equal(own(dir, c, ZSH).command, null, `left as written: ${c}`);
@@ -835,7 +835,7 @@ test('audit 2026-10-10 C14: under zsh a tool-owned glob and a bare =word are quo
 test('audit 2026-10-10 C25: a foreground until / while loop that sleeps is blocked, naming the background routes', () => {
   const dir = project('poll-');
   const r = own(dir, 'until grep -q READY run.log; do sleep 5; done');
-  assert.equal(r.verdict, 'ask', '516e653d, 3b53e0e8');
+  assert.equal(r.verdict, 'ask', '5e550063, 5e550043');
   assert.match(r.text, /FOREGROUND wait[\s\S]*run_in_background: true[\s\S]*ToolSearch select:Monitor/, 'the background routes lead');
   assert.doesNotMatch(r.text, /timeout 60 <the loop>/, 'no bounded-loop hint - the model chained them (deep hooks review 2026-10-16)');
   assert.equal(own(dir, 'while true; do curl -s localhost:1 && break; sleep 2; done').verdict, 'ask');
@@ -933,7 +933,7 @@ test('audit 2026-10-14 RU04: the first background Bash call of each actor carrie
   assert.equal(verdictOf(blocked), 'ask', 'the commit gate still blocks');
 });
 
-// audit 2026-10-20 C32 (7c1af769, 9a0314ed): the note rode only the first background Bash call, an hour before the Monitor
+// audit 2026-10-20 C32 (5e550011, 5e550087): the note rode only the first background Bash call, an hour before the Monitor
 // whose per-sample lines woke 12 and 35 turns - the first Monitor call of each actor now hears the per-wake rule itself.
 test('audit 2026-10-20 C32: the first Monitor call of each actor carries the per-wake note, once, beside the Bash note', () => {
   const dir = project('mon-');
@@ -946,7 +946,7 @@ test('audit 2026-10-20 C32: the first Monitor call of each actor carries the per
     return { status: r.status, context: h.additionalContext || '' };
   };
   const mon = { command: 'while true; do echo "$(date) $(pgrep -f node | wc -l)"; sleep 30; done', description: 'mem watch' };
-  // the shape of 7c1af769: a background Bash heard its note first, the Monitor came later
+  // the shape of 5e550011: a background Bash heard its note first, the Monitor came later
   assert.equal(call('m1', 'Bash', { command: 'npm run build > b.log 2>&1', run_in_background: true }).context, shell.BACKGROUND_NOTE);
   const first = call('m1', 'Monitor', mon);
   assert.equal(first.status, 0, 'a note, never a block');
@@ -970,7 +970,7 @@ test('audit 2026-10-10: an unaddressed sed -i s/// over several lines of its fil
   const dir = project('sed-');
   fs.writeFileSync(path.join(dir, 'plan.md'), '# plan\n- status: TODO\nx\n- status: TODO\n');
   const r = own(dir, "sed -i '' 's/^- status: TODO$/- status: IN_PROGRESS/' plan.md");
-  assert.match(r.context, /has no address and its pattern matches 2 lines of plan\.md \(lines 2, 4\)/, '49cb4b82');
+  assert.match(r.context, /has no address and its pattern matches 2 lines of plan\.md \(lines 2, 4\)/, '5e550033');
   assert.equal(own(dir, "sed -i '' '2s/^- status: TODO$/- status: IN_PROGRESS/' plan.md").context, '', 'an addressed command');
   assert.equal(own(dir, "sed -i '' 's/^# plan$/# Plan/' plan.md").context, '', 'one line matches');
   assert.equal(own(dir, "sed -i '' 's/(/[/' plan.md").context, '', 'a pattern that is not a regex in JS is skipped, never thrown');

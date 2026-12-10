@@ -22,7 +22,7 @@ const asks = (text: unknown): Ask[] => [...String(text).matchAll(/^[ \t]*```ask[
 });
 
 // ---- SD04: the AGENTS.md improve pass -------------------------------------------------------------------------------
-test('SD04 5b9ce9c5#3 6288ad94#8 bca100bd#5: check rows alone still get the ask, with a keep option; the diffs ride the ask; the outline compare is a script row', () => {
+test('SD04 5e550052#3 5e550050#8 5e550049#5: check rows alone still get the ask, with a keep option; the diffs ride the ask; the outline compare is a script row', () => {
     const text = read('stack/skills/habits-adjust-agents-md/SKILL.md');
     const t = flat(text);
     const [mixed, checkOnly] = asks(text).filter((a) => !/^Write <file> from the outline/.test(a.question));
@@ -47,20 +47,20 @@ const policyBlock = () => {
     return flat(lines.slice(at + 2, end).join('\n'));
 };
 // ---- SD10: the offer route ------------------------------------------------------------------------------------------
-test('SD10 d56562c7#1: an offer to make a change goes through AskUserQuestion; a prose want-me-to close is blocked', () => {
+test('SD10 5e550058#1: an offer to make a change goes through AskUserQuestion; a prose want-me-to close is blocked', () => {
     const t = flat(read('stack/rules/alfred-interaction.md'));
     assert.match(t, /No closing offer to elaborate; an offer to MAKE a change goes through AskUserQuestion - the stop guard blocks a prose 'want me to \.\.\.\?' close\./);
     assert.doesNotMatch(t, /an offer to MAKE a change is fine/);
 });
 
 // ---- SD09: the hook ledgers are evidence, never regenerable ---------------------------------------------------------
-test('SD09 d9035363#5: a docs cleanup keeps the hook ledgers and state/, or its ask names the loss', () => {
+test('SD09 5e550057#5: a docs cleanup keeps the hook ledgers and state/, or its ask names the loss', () => {
     const t = flat(read('stack/rules/alfred-docs-root.md').replace(/<!--[\s\S]*?-->/g, ''));
     assert.match(t, /The hooks' ledgers \(`<data root>\/statistics\/`, and the session history in `<data root>\/state\/history\/`\) are the only record of what ran and what the guards denied, and the rest of `<data root>\/state\/` is live per-session state: a cleanup keeps them, or its ask names that loss - never 'regenerable'/);
 });
 
 // ---- SD16: a run of unknown length is watched on its failure lines, not only for its exit ---------------------------
-test('SD16 7f8803eb#5: a suite of unknown length arms Monitor on its failure lines plus a quiet alert; exit-only is for a run whose end is all that matters', () => {
+test('SD16 5e550015#5: a suite of unknown length arms Monitor on its failure lines plus a quiet alert; exit-only is for a run whose end is all that matters', () => {
     // audit 2026-10-14 RU04: the text rides the first background call's note (shell-guards.js BACKGROUND_NOTE), not the always-on rule
     const t = flat((require('../stack/hooks/shell-guards-command.mts') as typeof import('../stack/hooks/shell-guards-command.mts')).BACKGROUND_NOTE);
     assert.match(t, /one command whose end is all that matters needs nothing more - its exit re-invokes you\. A suite of unknown length \(failures show long before its end\), a condition inside a run or across several arms takes the `Monitor` tool when you start it - on the failure lines plus an alert when the output goes quiet/);
@@ -68,14 +68,14 @@ test('SD16 7f8803eb#5: a suite of unknown length arms Monitor on its failure lin
 });
 
 // ---- SD15: a package change in a project file routes to the migration workflow ----------------------------------------
-test('SD15 42951e5b#8: the .NET router sends a package change to the migration-workflow skill, by description', () => {
+test('SD15 5e550020#8: the .NET router sends a package change to the migration-workflow skill, by description', () => {
     const t = flat(read('stack/rules/dotnet-repair-agents.md'));
     assert.match(t, /A package change in a project file \(a version bump, central package alignment in `Directory\.Packages\.props`\) is a migration step, not a repair: before its first edit, load the \.NET skill whose description covers updating NuGet packages, where the install has one\./);
     assert.doesNotMatch(t, /`dotnet-migrate`/, 'selected by description - the skill may be absent');
 });
 
 // ---- SD13: Windows shell idioms (Git Bash ships no jq; MSYS path conversion; PowerShell from Bash) -----------------
-test('SD13 177c5743#3 e90a1845#2 42951e5b#7 7f8803eb#9: JSON through node -e, rev:path with conversion off, PowerShell from a .ps1', () => {
+test('SD13 5e550073#3 5e550029#2 5e550020#7 5e550015#9: JSON through node -e, rev:path with conversion off, PowerShell from a .ps1', () => {
     const nav = flat(read('stack/rules/alfred-navigation.md'));
     assert.match(nav, /queried \(a `node -e` projection - Git for Windows ships no `jq` - or `grep -n`, then a ranged Read\)/);
     // audit 2026-10-14 RU13: the Windows line rides preferences-session.js on win32 only, never the always-on rule
@@ -91,7 +91,7 @@ test('SD13 177c5743#3 e90a1845#2 42951e5b#7 7f8803eb#9: JSON through node -e, re
 });
 
 // ---- SD16: the security review reads the full change set without moving the index ------------------------------------
-test('SD16 42951e5b#3: the review read is git diff HEAD plus each untracked file against /dev/null - never add -N or reset', () => {
+test('SD16 5e550020#3: the review read is git diff HEAD plus each untracked file against /dev/null - never add -N or reset', () => {
     // Audit 2026-10-14 RU02: the always-on rule points at the checkpoint; since 2026-10-22 the recipe lives in the two
     // house reviews' Target sections, which the checkpoint runs, and the checkpoint keeps the never line.
     assert.match(flat(read('stack/rules/alfred-security.md')), /untracked files included, for vulnerabilities - the FIRST action is the `habits-commit-checkpoint` Skill call/);
@@ -108,7 +108,7 @@ test('SD16 42951e5b#3: the review read is git diff HEAD plus each untracked file
 });
 
 // ---- SD12: the usage audit's batch bound, scope grep and summary ---------------------------------------------------
-test('SD12 ae38c08f#3 ae38c08f#6: the batch also closes past the fresh-session trigger, and one gate call after each bundle decides it and writes the summary rows', () => {
+test('SD12 5e550054#3 5e550054#6: the batch also closes past the fresh-session trigger, and one gate call after each bundle decides it and writes the summary rows', () => {
     const t = skill('capture-usage-report');
     assert.match(t, /\*\*The batch is BOUNDED - at 12 bundles, or at the first bundle boundary past this install's fresh-session trigger, whichever comes first/);
     assert.doesNotMatch(t, /the biggest scope marked Recommended is what forces compactions/, 'the compaction rationale alone does not cover a 1M window');
@@ -119,7 +119,7 @@ test('SD12 ae38c08f#3 ae38c08f#6: the batch also closes past the fresh-session t
     assert.doesNotMatch(t, /Rewrite it after EACH bundle closes, not once at the end of the run/, 'the reminder became the gate call');
 });
 
-test('SD12 ae38c08f#4 (skill half): the scope grep allows a plugin prefix and counts the core commands', () => {
+test('SD12 5e550054#4 (skill half): the scope grep allows a plugin prefix and counts the core commands', () => {
     const t = skill('capture-usage-report');
     assert.match(t, /grep -lE '<command-name>\/\?\(\[A-Za-z0-9_-\]\+:\)\?\(<names>\)<\/command-name>\|"skill":"\(\[A-Za-z0-9_-\]\+:\)\?\(<names>\)"'/);
     assert.match(t, /the core's `\/alfred-code:\*` command runs \(init, update, configure, validate, status, uninstall; `setup` before 2026-10-17\) count as stack runs too/);
@@ -130,12 +130,12 @@ test('SD12 ae38c08f#4 (skill half): the scope grep allows a plugin prefix and co
     assert.doesNotMatch('"text":"run /task-solve next"', re, 'a bare mention is not a run');
 });
 
-test('SD07 2ca8e8ee#10 42951e5b#6 fdce35ae#8: a named skill not installed here is offered through configure, never borrowed', () => {
+test('SD07 5e550009#10 5e550020#6 5e550018#8: a named skill not installed here is offered through configure, never borrowed', () => {
     const p = policyBlock();
     assert.match(p, /A skill the user names that is not installed here \(`Unknown skill`\): say so and offer `\/alfred-code:configure` to add it - never load another project's or a plugin cache's copy/);
 });
 
-test('SD14 ae38c08f#5 (skill half): an error on a call a PreToolUse hook rewrote is read against the rewrite first', () => {
+test('SD14 5e550054#5 (skill half): an error on a call a PreToolUse hook rewrote is read against the rewrite first', () => {
     const d = flat(read('stack/skills/capture-usage-report/references/diagnosis-discipline.md'));
     assert.match(d, /An error on a REWRITTEN call has the rewrite as its first suspect/);
     // The column and the line the discipline names are the analyzer's own words.

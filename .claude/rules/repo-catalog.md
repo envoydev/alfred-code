@@ -68,8 +68,13 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   each seat's `tools:` / `disallowedTools:` lines are GENERATED from its row in `meta/seat-tools.json` by
   `node scripts/seat-tools.mts --write` (lint check 63; 2026-10-14), because the dispatcher lists the `tools:` value
   verbatim in every session's first call. Since 2.10.1 no row grants an MCP server - the stack ships none - so every
-  seat holds built-in tools only (`LSP`, `Read`, `Grep`, `Glob`, `Bash`, `WebFetch` where it checks outside-world
-  claims); the generator's whole-server grant form (`<server>:*`, one `mcp__plugin_<n>_<n>` with the rest removed)
+  seat holds built-in tools (`LSP`, `Read`, `Grep`, `Glob`, `Bash`, `WebFetch` where it checks outside-world
+  claims); the one lift is the user's ruling of 2026-12-10, 'Read-only grant': a row that holds `LSP` also holds
+  `serena:find_symbol`, `serena:find_referencing_symbols` and `serena:get_symbols_overview` (serena's `jobs.navigation`
+  in `meta/tool-adapters.json`), which the generator writes as three exact tool names, never `serena:*`. Lint check 43
+  fails any other server or serena tool and an `LSP` row without the three; checks 54 and 67 pass the bare spelling
+  on a `stack/agents/*.md` `tools:` line only. The grant is a no-op where serena is absent or registered under another
+  name; a seat body stays MCP-neutral. The generator's whole-server grant form (`<server>:*`, one `mcp__plugin_<n>_<n>` with the rest removed)
   stays for a row that names one;
   their `skills:` preloads are BARE - the project copy (`npm run scope-preloads`, lint check 50).
   A linked seat answers to its bare name (the frontmatter `name`; `alfred-code:<seat>` was the plugin seat's spelling

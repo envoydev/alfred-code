@@ -182,7 +182,7 @@ test('inventory: the MCP block is the LIVE list, not .mcp.json alone, and every 
     // registered but NOT connected, and live but NOT registered - the two facts the file cannot give
     assert.match(out, /context7\s+registered\s+live: not in the live list/);
     assert.match(out, /claude\.ai Notion\s+-\s+live: connected\s+\(reaches the session from the account or the harness/);
-    // Audit 2026-10-20 C44 (0738b25a): the live-only line states why it has no routing row, so the Flags line the
+    // Audit 2026-10-20 C44 (5e550098): the live-only line states why it has no routing row, so the Flags line the
     // report copies reads as information - and says whether the project's own AGENTS.md routes it.
     assert.match(out, /claude\.ai Notion .*no routing row by design - name it in the project's AGENTS\.md to route it\)/);
     write(path.join(root, 'AGENTS.md'), '# Agents\n\n- Tickets: use the Notion connector for the specs board.\n');
@@ -646,7 +646,7 @@ test('--verify: a rule built from plugin-provided rows passes', { skip: posixOnl
 // tool, which print mode refused ('you haven't granted it yet'); it recovered through a heredoc and
 // emitted the body twice. The body goes under the docs root's flow/ folder instead - inside the project,
 // where acceptEdits lets the Write land, and out of git through the docs root's own .gitignore.
-// Audit 2026-10-10 (C06, session b91d6135): the read-template, compose, compare and write turns copied the script's own
+// Audit 2026-10-10 (C06, session 5e550046): the read-template, compose, compare and write turns copied the script's own
 // lines by hand - ~281k of 467k context tokens - and the report hand-summed three MCP figures into one. --write does it
 // all from the skill's copy target, and the report's Inventory line is printed ready-made.
 test('report: the plain inventory writes nothing and points at --write; the skill runs --write and composes nothing', { skip: posixOnly }, () =>
@@ -697,7 +697,7 @@ test('--write: a first capture composes the rule from the copy target, verifies 
     assert.strictEqual(reportLines(again.out).Verify, 'not run - nothing written');
     assert.strictEqual(fs.statSync(RULE(root)).mtimeMs, (BASE + 0) * 1000, 'not rewritten');
     assert.strictEqual(fs.readFileSync(RULE(root), 'utf8'), rule);
-    // Audit 2026-10-20 C44 (055f66c4): `--refresh` chosen before the precheck was read costs nothing on a current
+    // Audit 2026-10-20 C44 (5e550099): `--refresh` chosen before the precheck was read costs nothing on a current
     // doc - the identical compare runs before the refresh switch, so the file and its mtime stay.
     const early = run(['--write', '--refresh'], { cwd: root });
     assert.match(early.out, /COMPARE:\s+identical - not rewritten/);
@@ -789,12 +789,12 @@ test('policy: a skill is not loaded only for a question the code or the conversa
     assert.ok(!/never to answer a question\.\s/.test(skill), 'the unqualified form is gone');
 });
 
-// Audit 2026-10-11 SD07 (sessions 7be545ce, ce9d4811, both Windows): the Plugins line dropped a plugin the project enables
+// Audit 2026-10-11 SD07 (sessions 5e550100, 5e550022, both Windows): the Plugins line dropped a plugin the project enables
 // (a case-exact projectPath compare) and stamped another `enabled` while the CLI listed it disabled (the first row that
 // passed the filter decided) - both into the always-on rule, both through --verify. These run on EVERY OS: the input is
 // the Windows shape itself, never a POSIX stand-in.
 
-test('SD07 7be545ce#1: a Windows projectPath is this project whatever its drive or folder case and separators', () =>
+test('SD07 5e550100#1: a Windows projectPath is this project whatever its drive or folder case and separators', () =>
 {
     const rows = CI.parsePluginList(JSON.stringify([
         { id: 'csharp-lsp@claude-plugins-official', scope: 'project', enabled: true, projectPath: 'c:\\Users\\dev\\Source\\App' },
@@ -807,7 +807,7 @@ test('SD07 7be545ce#1: a Windows projectPath is this project whatever its drive 
     assert.notStrictEqual(CI.projectKey('/Repo'), CI.projectKey('/repo'), 'a POSIX path keeps its case: another case is another folder there');
 });
 
-test('SD07 ce9d4811#2: the narrowest row decides, and an `enabled` that is no boolean is no answer', () =>
+test('SD07 5e550022#2: the narrowest row decides, and an `enabled` that is no boolean is no answer', () =>
 {
     const rows = CI.parsePluginList(JSON.stringify([
         { id: 'csharp-lsp@claude-plugins-official', scope: 'user', enabled: true },
@@ -817,7 +817,7 @@ test('SD07 ce9d4811#2: the narrowest row decides, and an `enabled` that is no bo
     assert.deepStrictEqual(rows.map((r) => [r.name, r.state, r.scope]), [['csharp-lsp', 'disabled', 'project'], ['odd', 'unclear', 'project']]);
 });
 
-test('SD07 7be545ce#1 ce9d4811#2: the settings cross-check states a disagreement and a settings-only plugin, each as a flag', () =>
+test('SD07 5e550100#1 5e550022#2: the settings cross-check states a disagreement and a settings-only plugin, each as a flag', () =>
 {
     const settings = new Map([
         ['csharp-lsp', { on: true, file: 'settings.json', own: true }],
@@ -857,7 +857,7 @@ test('SD07: the inventory prints each deciding row and the flags; a settings-onl
     assert.match(out, /\/ plugins 2$/m);
 });
 
-test('SD07 ce9d4811#2: --verify fails a Plugins line a fresh probe contradicts, and passes the one it confirms', { skip: posixOnly }, () =>
+test('SD07 5e550022#2: --verify fails a Plugins line a fresh probe contradicts, and passes the one it confirms', { skip: posixOnly }, () =>
 {
     const root = project('sd07-verify');
     const bin = stubCli(path.join(TMP, 'sd07-verify-cli'), { plugins: JSON.stringify([{ id: 'superpowers@x', scope: 'user', enabled: false }]) });

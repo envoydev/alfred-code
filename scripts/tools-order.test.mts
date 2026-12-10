@@ -533,7 +533,7 @@ test('a deferred built-in rank carries its own load clause at the main start; a 
     finally { s.done(); }
 });
 
-test('the record\'s servers under their original names: the main session ranks them by type, a built-ins-only seat is not told of them', () =>
+test('the record\'s servers under their original names: the main session ranks them by type; a seat holding the navigation grants ranks serena first, and is told of no other server', () =>
 {
     const s = sandbox();
     try
@@ -546,7 +546,28 @@ test('the record\'s servers under their original names: the main session ranks t
         assert.ok(main.includes(`: context7 resolve-library-id, query-docs > WebFetch. Load: ToolSearch select:${'mcp__context7__'}resolve-library-id,`), main); // mcp-fixture
         assert.ok(!main.includes('Skipped here'), main);
         const seat = s.line({ seat: { frontmatter: fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'agents', 'aspnet-verifier.md'), 'utf8') } });
-        assert.ok(seat.includes(': LSP > Grep.') && !/serena|context7|Skipped here/.test(seat), seat);
+        assert.ok(seat.includes(': serena find_symbol, find_referencing_symbols, get_symbols_overview > LSP > Grep.') && !/context7|Skipped here|Load:/.test(seat), seat);
+    }
+    finally { s.done(); }
+});
+
+// The 2026-12-10 lift: a shipped seat's `tools:` line carries serena's three navigation tools as exact names. Where the
+// user registered serena under its own name the seat ranks it first; where none is registered the grant is a no-op.
+test('a shipped seat with the serena grants ranks serena first where serena is registered, and falls back to LSP > Grep where it is not', () =>
+{
+    const s = sandbox();
+    try
+    {
+        const record = JSON.parse(fs.readFileSync(new URL('../stack/mcp/original-mcps.json', import.meta.url), 'utf8')).mcpServers;
+        const frontmatter = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'agents', 'aspnet-verifier.md'), 'utf8');
+        s.write(path.join(s.root, '.claude', 'settings.json'), { enabledPlugins: {} });
+        assert.ok(s.line({ seat: { frontmatter } }).includes(': LSP > Grep.'), 'no serena registered: the grant names nothing');
+        s.write(path.join(s.root, '.mcp.json'), { mcpServers: { serena: record.serena } });
+        const seat = s.line({ seat: { frontmatter } });
+        assert.ok(seat.includes(': serena find_symbol, find_referencing_symbols, get_symbols_overview > LSP > Grep.'), seat);
+        assert.ok(!seat.includes('Load:') && seat.endsWith('\nCall them directly - your tools grant them.'), `a granted tool is called directly\n${seat}`);
+        const edit = frontmatter.replace(/^tools:.*$/m, 'tools: LSP, Read, Grep');
+        assert.ok(s.line({ seat: { frontmatter: edit } }).includes(': LSP > Grep.'), 'a seat without the grants is not told of serena');
     }
     finally { s.done(); }
 });
@@ -1544,6 +1565,77 @@ test('an inventory serena at user scope, listed in this project\'s disabledMcpSe
         assert.deepStrictEqual(reached(), ['serena'], 'not in the list: still reached');
         s.write(accountPath(s), { mcpServers: { serena: GIT_SERENA }, projects: { [path.join(s.work, 'elsewhere')]: { disabledMcpServers: ['serena'] } } });
         assert.deepStrictEqual(reached(), ['serena'], 'off in another project only: still reached');
+    }
+    finally { s.done(); }
+});
+
+// code.claude.com/docs/en/mcp (read 2026-12-10): 'A `disabledMcpjsonServers` entry in any settings file still rejects the server.'
+// A project `.mcp.json` server named there is not reached, whichever settings file names it.
+test('a project .mcp.json serena named in disabledMcpjsonServers, in any settings file, does not lead navigation', () =>
+{
+    const s = sandbox();
+    try
+    {
+        bare(s);
+        s.write(path.join(s.root, '.mcp.json'), { mcpServers: { serena: GIT_SERENA } });
+        assert.ok(navOf(s.line()).includes(`: ${SERENA_RANK}`), 'listed nowhere: reached');
+        s.write(path.join(s.root, '.claude', 'settings.local.json'), { disabledMcpjsonServers: ['serena'] });
+        assert.ok(navOf(s.line()).includes(': LSP > Grep.'), `project settings.local.json: ${navOf(s.line())}`);
+        fs.rmSync(path.join(s.root, '.claude', 'settings.local.json'));
+        s.write(path.join(s.config, 'settings.json'), { disabledMcpjsonServers: ['serena'] });
+        assert.ok(navOf(s.line()).includes(': LSP > Grep.'), 'account settings.json');
+        fs.rmSync(path.join(s.config, 'settings.json'));
+        s.write(path.join(s.root, '.claude', 'settings.json'), { enabledPlugins: {}, disabledMcpjsonServers: ['serena'] });
+        assert.ok(navOf(s.line()).includes(': LSP > Grep.'), 'project settings.json');
+        s.write(path.join(s.root, '.claude', 'settings.json'), { enabledPlugins: {}, disabledMcpjsonServers: ['other', 7, null] });
+        assert.ok(navOf(s.line()).includes(`: ${SERENA_RANK}`), 'a list that names another server, or holds a non-name, switches nothing off');
+        s.write(path.join(s.root, '.claude', 'settings.json'), { enabledPlugins: {}, disabledMcpjsonServers: 'serena' });
+        assert.ok(navOf(s.line()).includes(`: ${SERENA_RANK}`), 'a value that is no list is not read');
+    }
+    finally { s.done(); }
+});
+
+test('an inventory serena of project scope, named in disabledMcpjsonServers, is not reached; garbage in a settings file changes nothing', () =>
+{
+    const s = sandbox();
+    try
+    {
+        bare(s);
+        s.write(path.join(s.root, '.mcp.json'), { mcpServers: { serena: GIT_SERENA } });
+        s.inventory(server('mcp__serena__', 'serena', ['find_symbol'], { scope: 'project' })); // mcp-fixture
+        const reached = (): string[] => [...tools.mainReach({ projectRoot: s.root, env: s.env, inventory: tools.readInventory(s.root) }).servers.keys()];
+        assert.deepStrictEqual(reached(), ['serena'], 'not listed: reached');
+        s.write(path.join(s.root, '.claude', 'settings.local.json'), '{ not json');
+        assert.deepStrictEqual(reached(), ['serena'], 'garbage JSON in a settings file changes nothing');
+        s.write(path.join(s.root, '.claude', 'settings.local.json'), { disabledMcpjsonServers: ['serena'] });
+        assert.deepStrictEqual(reached(), [], 'listed: neither the registration nor the inventory row adds it');
+    }
+    finally { s.done(); }
+});
+
+// code.claude.com/docs/en/mcp (read 2026-12-10): 'The server itself registers under the scoped name `plugin:<plugin-name>:<server-name>`'.
+// A stack plugin's server is switched off by that string in the project's `disabledMcpServers`.
+test('a stack plugin server whose plugin:<plugin>:<server> name is in disabledMcpServers is not reached; with the list empty it is', () =>
+{
+    const s = sandbox();
+    try
+    {
+        const navKey = 'plugin:alfred-navigation:alfred-navigation';
+        const reached = (): string[] => [...tools.mainReach({ projectRoot: s.root, env: s.env, inventory: tools.readInventory(s.root) }).servers.keys()];
+        s.write(accountPath(s), { projects: { [s.root]: { disabledMcpServers: [] } } });
+        assert.ok(reached().includes('serena'), 'empty list: ranked as before');
+        s.write(accountPath(s), { projects: { [s.root]: { disabledMcpServers: [navKey] } } });
+        assert.ok(!reached().includes('serena'), 'the scoped name is listed: not ranked');
+        assert.ok(navOf(s.line()).includes(': LSP > Grep.'), navOf(s.line()));
+        s.write(accountPath(s), { projects: { [s.root]: { disabledMcpServers: ['alfred-navigation'] } } });
+        assert.ok(reached().includes('serena'), 'the bare plugin name is no match: ranked as before');
+        s.write(accountPath(s), '{ not json');
+        assert.ok(reached().includes('serena'), 'garbage in the account file changes nothing');
+        // an inventory row that carries its plugin follows the same name
+        s.inventory(server('mcp__plugin_alfred-navigation_alfred-navigation__', 'serena', ['find_symbol'], { scope: 'user', plugin: 'alfred-navigation', name: 'alfred-navigation' })); // mcp-fixture
+        s.write(path.join(s.root, '.claude', 'settings.json'), { enabledPlugins: { 'alfred-navigation@envoydev': true } });
+        s.write(accountPath(s), { projects: { [s.root]: { disabledMcpServers: [navKey] } } });
+        assert.ok(!reached().includes('serena'), 'the inventory row of that plugin server is skipped too');
     }
     finally { s.done(); }
 });

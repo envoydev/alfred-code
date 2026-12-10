@@ -21,9 +21,9 @@ const { asst, tool, sh, res, human, said, tmp } = suiteRows('analyze-usage-1011-
 const hookRow = (ts: string, type: string, toolUseID: string, file: string, extra: HookRowExtra = {}): Row => ({ type: 'attachment', timestamp: ts, attachment: {
   type, hookName: `PreToolUse:${extra.tool || 'Bash'}`, hookEvent: 'PreToolUse', toolUseID, command: `node "\${CLAUDE_PLUGIN_ROOT}/stack/hooks/${file}"`, ...extra.at } });
 
-// ae38c08f#5: a PreToolUse guard rewrote 2 of 149 Bash calls (`hookSpecificOutput.updatedInput`), one rewrite caused
+// 5e550054#5: a PreToolUse guard rewrote 2 of 149 Bash calls (`hookSpecificOutput.updatedInput`), one rewrite caused
 // the next error, and the TOOLS row named no hook - the report blamed the model's own heredoc.
-test('ae38c08f#5: a PreToolUse rewrite is counted per tool and names its hook beside the error the rewritten call returned', () => {
+test('5e550054#5: a PreToolUse rewrite is counted per tool and names its hook beside the error the rewritten call returned', () => {
   const dir = tmp();
   try {
     const rewrite = (cmd: string): HookRowExtra => ({ at: { stdout: JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', updatedInput: { command: cmd } } }), exitCode: 0, durationMs: 371 } });
@@ -56,9 +56,9 @@ test('ae38c08f#5: a PreToolUse rewrite is counted per tool and names its hook be
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// 5b9ce9c5#7: Windows PreToolUse lag ran 788-5,616ms on 6 of 13 calls; the call joined by its own tool_use_id still read
+// 5e550052#7: Windows PreToolUse lag ran 788-5,616ms on 6 of 13 calls; the call joined by its own tool_use_id still read
 // 'outside the ledger window' and the report printed a false 'ledger wired mid-session' cause.
-test('5b9ce9c5#7: a call joined by any pass is covered whatever its stamp; only an unjoined call is judged by time', () => {
+test('5e550052#7: a call joined by any pass is covered whatever its stamp; only an unjoined call is judged by time', () => {
   const dir = tmp();
   try {
     const ms = (sec: number, frac: string): string => `2026-07-15T07:00:${String(sec).padStart(2, '0')}.${frac}Z`;
@@ -86,10 +86,10 @@ test('5b9ce9c5#7: a call joined by any pass is covered whatever its stamp; only 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// 2ca8e8ee#8: 5 `hook_cancelled` rows with `timedOut: true` against the 10s cap - the instrumentation hook x3 (46.1s),
+// 5e550009#8: 5 `hook_cancelled` rows with `timedOut: true` against the 10s cap - the instrumentation hook x3 (46.1s),
 // the layer-table gate and the stop contract on an ask (17.1s, so its shape gate never ran) - and the analyzer read
 // none: the call whose instrumentation timed out printed as UNJOINED with the guess 'rejected before PreToolUse'.
-test('2ca8e8ee#8: cancelled hook runs make a per-hook timeout row, and a timed-out instrumentation hook is named as the unjoined call\'s cause', () => {
+test('5e550009#8: cancelled hook runs make a per-hook timeout row, and a timed-out instrumentation hook is named as the unjoined call\'s cause', () => {
   const dir = tmp();
   try {
     const cancel = (ts: string, id: string | null, file: string, ms: number, tool: string | null, timedOut = true, event = 'PreToolUse'): Row => ({ type: 'attachment', timestamp: ts, attachment: {
@@ -136,9 +136,9 @@ test('2ca8e8ee#8: cancelled hook runs make a per-hook timeout row, and a timed-o
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// 5b9ce9c5#8 / a9e06780#7: the rule glob proxy scored `skill-authoring.md` and `markdown-docs.md` used from Reads of
+// 5e550052#8 / 5e550055#7: the rule glob proxy scored `skill-authoring.md` and `markdown-docs.md` used from Reads of
 // files outside the project - a temp-dir checkout and the plugin cache - which no path-scoped rule attaches to.
-test('5b9ce9c5#8 / a9e06780#7: the rule glob proxy scores only paths under the session cwd, Windows spellings folded', () => {
+test('5e550052#8 / 5e550055#7: the rule glob proxy scores only paths under the session cwd, Windows spellings folded', () => {
   const dir = tmp();
   try {
     const read = (id: string, p: string): Row => tool(id, 'Read', { file_path: p });
@@ -168,9 +168,9 @@ test('5b9ce9c5#8 / a9e06780#7: the rule glob proxy scores only paths under the s
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// 11b595da#3: a 4-message run whose first floor copy was a cache WRITE printed 'standing inventory ~76.3k tok/msg ...
+// 5e550056#3: a 4-message run whose first floor copy was a cache WRITE printed 'standing inventory ~76.3k tok/msg ...
 // ~113% of cache-read' (76.3k x 4 = 305.2k over 269.5k cache-read, 55.9k cache-write beside it).
-test('11b595da#3: the standing-floor share is measured against the context sent, never above 100%', () => {
+test('5e550056#3: the standing-floor share is measured against the context sent, never above 100%', () => {
   const dir = tmp();
   try {
     const msg = (id: string, ts: string, cc: number, cr: number): Row => ({ type: 'assistant', timestamp: ts, cwd: WIN_CWD, message: { id, model: 'claude-sonnet-5', usage: usage(3, cc, cr, 50), content: [{ type: 'text', text: 'x' }] } });
@@ -191,9 +191,9 @@ test('11b595da#3: the standing-floor share is measured against the context sent,
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// 5984019e#8: a conforming flow run reports each stop's `Result:` inside its AskUserQuestion, and the green-claims row
+// 5e550007#8: a conforming flow run reports each stop's `Result:` inside its AskUserQuestion, and the green-claims row
 // read only end_turn prose - '1 of 1' over 9 ask results - nor did its regex read '<Name> <n> green' or '<Test> passes'.
-test('5984019e#8: an ask\'s question is an answer surface, and a named suite with its count or a named test passing is a green claim', () => {
+test('5e550007#8: an ask\'s question is an answer surface, and a named suite with its count or a named test passing is a green claim', () => {
   const dir = tmp();
   try {
     const ask = (id: string, ts: string, q: string): Row => asst(id, ts, [tool(id, 'AskUserQuestion', { questions: [{ question: q, header: 'Next', multiSelect: false, options: [{ label: 'Go on (Recommended)', description: 'x' }, { label: 'Stop', description: 'y' }] }] })]);
@@ -220,9 +220,9 @@ test('5984019e#8: an ask\'s question is an answer surface, and a named suite wit
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// 7f8803eb#8: 29 screenshots priced on arrival only ('~78.2k tok') while their carry - each re-sent as cache-read on
+// 5e550015#8: 29 screenshots priced on arrival only ('~78.2k tok') while their carry - each re-sent as cache-read on
 // every later message until a compaction - was ~6.50M (12.6%), so no waste analysis or verdict named them.
-test('7f8803eb#8: an image is priced on arrival AND as the cache-read it is carried for, until a compaction drops it', () => {
+test('5e550015#8: an image is priced on arrival AND as the cache-read it is carried for, until a compaction drops it', () => {
   const dir = tmp();
   try {
     const img = { type: 'image', source: { type: 'base64', media_type: 'image/png', data: 'A'.repeat(4000) } };
@@ -247,9 +247,9 @@ test('7f8803eb#8: an image is priced on arrival AND as the cache-read it is carr
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// bca100bd#7: `grep -c '<a line naming a doc path>' .claude/AGENTS.md` read AGENTS.md, and GENERATED DOCS scored the doc
+// 5e550049#7: `grep -c '<a line naming a doc path>' .claude/AGENTS.md` read AGENTS.md, and GENERATED DOCS scored the doc
 // named inside the PATTERN as read ('+1r via Bash') - a doc that no longer sat at that path.
-test('bca100bd#7: a doc path inside a grep pattern is no read; the files grep reads still are', () => {
+test('5e550049#7: a doc path inside a grep pattern is no read; the files grep reads still are', () => {
   const dir = tmp();
   try {
     const cmds = [
@@ -270,9 +270,9 @@ test('bca100bd#7: a doc path inside a grep pattern is no read; the files grep re
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// d9035363#7: `docs.js seed-ids` added 13 section ids to two docs and the GENERATED DOCS table printed 0 writes; `adr new`
+// 5e550057#7: `docs.js seed-ids` added 13 section ids to two docs and the GENERATED DOCS table printed 0 writes; `adr new`
 // and `promote` rewrite docs without a `set` too.
-test('d9035363#7: docs.js seed-ids, adr new and promote count as doc writes - on the files they name, else as their own row', () => {
+test('5e550057#7: docs.js seed-ids, adr new and promote count as doc writes - on the files they name, else as their own row', () => {
   const dir = tmp();
   try {
     const DJS = 'node .claude/hooks/docs.js';
@@ -298,9 +298,9 @@ test('d9035363#7: docs.js seed-ids, adr new and promote count as doc writes - on
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// d56562c7#2: the vintage graded a loaded body 'same' though three clauses had changed since - the headings were equal
+// 5e550058#2: the vintage graded a loaded body 'same' though three clauses had changed since - the headings were equal
 // and the -50 char net delta sat inside the 64-char tolerance.
-test('d56562c7#2: offsetting edits read DIFFERS by paragraph, and an expanded placeholder still reads same', () => {
+test('5e550058#2: offsetting edits read DIFFERS by paragraph, and an expanded placeholder still reads same', () => {
   const dir = tmp();
   try {
     const claude = path.join(dir, 'install', '.claude');
@@ -330,9 +330,9 @@ test('d56562c7#2: offsetting edits read DIFFERS by paragraph, and an expanded pl
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// d56562c7#3: `cat dist/register_service.bat` - a service-registration script two project files' PostBuild steps call -
+// 5e550058#3: `cat dist/register_service.bat` - a service-registration script two project files' PostBuild steps call -
 // scored a build-dir read (~626 tok) and fed the avoidable share the TOKEN VERDICT sums.
-test('d56562c7#3: a script under a build-looking folder is source, not a build-dir read; a dependency tree\'s script still is', () => {
+test('5e550058#3: a script under a build-looking folder is source, not a build-dir read; a dependency tree\'s script still is', () => {
   const dir = tmp();
   try {
     const rows = [
@@ -352,9 +352,9 @@ test('d56562c7#3: a script under a build-looking folder is source, not a build-d
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// cc87fa6c#3: the install stamp post-dated the session (a later update rewrote it), so the vintage block named no
+// 5e550026#3: the install stamp post-dated the session (a later update rewrote it), so the vintage block named no
 // version the session LOADED; ~8 calls went on deriving it by hand from the loaded text.
-test('cc87fa6c#3: the ledger row carries the stack version its hook ran from, and the vintage block names it when no stamp predates the session', () => {
+test('5e550026#3: the ledger row carries the stack version its hook ran from, and the vintage block names it when no stamp predates the session', () => {
   const dir = tmp();
   try {
     const hookSrc = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'instrument-tool-usage.js');

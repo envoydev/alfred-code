@@ -7,7 +7,7 @@
 // M3 claims a same-named rule copy the stamp does not record when its opening is the stack's. Checking the CURRENT
 // opening alone missed every copy made before the stamp recorded rules: markdown-docs.md has shipped seven openings and
 // devops-conventions.md six, so an older copy read as the project's own, was never refreshed, and the report told the
-// user to rename or remove it (audit 2026-10-20 C23, a72fdfbc, b1c22192, e43969a7, 24841a36).
+// user to rename or remove it (audit 2026-10-20 C23, 5e550133, 5e550110, 5e550109, 5e550115).
 //
 //   node scripts/install/rule-openings.mts [--root <repo>]      writes meta/rule-openings.json
 import crypto from 'node:crypto';

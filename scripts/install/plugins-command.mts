@@ -328,7 +328,7 @@ function doubledLine(rows: PluginRow[] | null | undefined, spec: string, scope: 
 // A stack row already at the snapshot's own release needs no `plugin update`: the source step (the protocol's
 // resolve, or refreshStackSource) updated every stack entry before the run read its snapshot, the snapshot IS the
 // newest entry, and every marketplace entry ships at the one release version. Updating it again spawned the CLI
-// once more per row for 'already at the latest version' (audit 2026-10-11, session 5b9ce9c5: six rows, on a machine
+// once more per row for 'already at the latest version' (audit 2026-10-11, session 5e550052: six rows, on a machine
 // where the resolve alone ran 240.8 s). `release` is `{ market, version }`; no version read skips nothing.
 export function atRelease(rows: PluginRow[] | null | undefined, spec: string, scope: string | undefined, release: Release | null | undefined): boolean
 {
@@ -967,7 +967,7 @@ export function foreignEntries(sourceDir: string): { has: (name: unknown) => boo
     return { has: (name: unknown) => !owned.has(String(name)), owned };
 }
 
-// The plugins THIS project's settings switch on that no install record reaches (audit 2026-10-10, session 758ce661: a
+// The plugins THIS project's settings switch on that no install record reaches (audit 2026-10-10, session 5e550101: a
 // project's settings enabled a browser engine, the capabilities rule listed it, and the only record was another
 // project's - the session had no browser tools and nothing said why). The settings' word is effectiveOn's, over the
 // three files the CLI writes; a record reaches when parsePluginList keeps it (this project's own, or an account-wide

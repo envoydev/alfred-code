@@ -143,7 +143,7 @@ export function alwaysOnSurface({
 
 // The dispatcher lists each seat as `- <plugin>:<name>: <description> (Tools: <tools>)` - the `tools:` value
 // verbatim (a YAML list joined with ', '), `*` when the seat names none. That suffix is sent beside every
-// description on every message (audit 2026-10-10, session 8f44a003: 33,635 of the listing's 45,027 chars), so
+// description on every message (audit 2026-10-10, session 5e550053: 33,635 of the listing's 45,027 chars), so
 // it is part of `total` - the user's 2026-10-13 ruling ('Count them, cap 80k'), taken with the navigation
 // server's memory tools leaving every seat's grant.
 export function listedTools(frontmatter: string): string

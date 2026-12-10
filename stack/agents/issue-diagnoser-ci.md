@@ -1,7 +1,7 @@
 ---
 name: issue-diagnoser-ci
 description: "Use when a CI pipeline or PR check is red: a read-only first pass that pulls the failing logs, tries one local repro, classifies each failure and returns a verdict plus route. Do NOT use for a bug that reproduces locally with no CI run, or to fix."
-tools: LSP, Read, Skill, Agent, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Skill, Agent, Bash, Grep, Glob, WebFetch
 model: opus
 effort: high
 color: orange

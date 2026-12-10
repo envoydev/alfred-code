@@ -289,7 +289,7 @@ test('guard-secret-value --presence: reports set (N chars) or absent, never a va
   assert.doesNotMatch(r.stdout + r.stderr, new RegExp(FAKE_TOKEN));
   assert.equal(presence(f.secret).stdout, 'SENTRY_SLUG=set (4 chars)\nSENTRY_ACCESS_TOKEN=set (40 chars)\n', 'no keys: every env key, in file order');
   assert.equal(presence(f.dotenv, 'API_KEY', 'DB_HOST').stdout, 'API_KEY=set (6 chars)\nDB_HOST=set (9 chars)\n', 'dotenv');
-  assert.equal(presence(f.emptyDotenv, 'API_KEY').stdout, 'API_KEY=empty (present, no value)\n', 'an empty value is present with no value, never absent (audit 2026-10-10, session f24eb967)');
+  assert.equal(presence(f.emptyDotenv, 'API_KEY').stdout, 'API_KEY=empty (present, no value)\n', 'an empty value is present with no value, never absent (audit 2026-10-10, session 5e550008)');
   assert.equal(presence(f.mcp, 'CONTEXT7_API_KEY').stdout, 'CONTEXT7_API_KEY=absent\n', 'no env block and no top-level key');
   const missing = presence(path.join(f.dir, 'nope.json'), 'SENTRY_SLUG');
   assert.equal(missing.status, 0);
@@ -298,7 +298,7 @@ test('guard-secret-value --presence: reports set (N chars) or absent, never a va
   assert.match(tilde.stdout, /^# .*\.this-file-does-not-exist-guard-secret-value\.json: not found\nX=absent\n$/, '~ is expanded');
 });
 
-test('every page naming the presence read names its three answers (audit 2026-10-10, session f24eb967)', () => {
+test('every page naming the presence read names its three answers (audit 2026-10-10, session 5e550008)', () => {
   // The guard prints KEY=empty for a key present with no value; a page listing only set / absent sent a reader to call it absent.
   const repo = path.join(import.meta.dirname, '..');
   const pages = ['configure', 'init', 'status', 'update', 'validate'].map((c) => path.join('setup-plugin', 'commands', `${c}.md`))

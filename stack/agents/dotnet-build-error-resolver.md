@@ -1,7 +1,7 @@
 ---
 name: dotnet-build-error-resolver
 description: "Use when a .NET solution does not compile after code changes: an autonomous loop that runs dotnet build, triages CS/NU/MSB errors, fixes the real cause minimally and rebuilds until clean; dotnet-test-failure-resolver runs next. Do NOT use to change behavior."
-tools: LSP, Read, Edit, Skill, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Edit, Skill, Bash, Grep, Glob, WebFetch
 model: sonnet
 effort: high
 maxTurns: 250

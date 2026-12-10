@@ -1,7 +1,7 @@
 ---
 name: code-style-analyzer
 description: "Use to characterize how the project writes code in one language: reads style configs and representative code, returns a structured style report (enforced rules, idioms, divergence from house conventions). Do NOT use to judge quality (code-quality-analyzer), map architecture or write files."
-tools: LSP, Read, Bash, Grep, Glob, Skill
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Bash, Grep, Glob, Skill
 model: sonnet
 effort: medium
 color: blue

@@ -1,7 +1,7 @@
 ---
 name: ng-build-error-resolver
 description: "Use when an Angular or Ionic app will not build: a loop that runs the production build, triages TS / NG / bundler and budget errors, fixes the real cause minimally and rebuilds until clean. Do NOT use for native-shell builds, red specs (angular-test-resolver) or red CI (issue-diagnoser-ci)."
-tools: LSP, Read, Edit, Skill, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Edit, Skill, Bash, Grep, Glob, WebFetch
 model: sonnet
 effort: high
 maxTurns: 250

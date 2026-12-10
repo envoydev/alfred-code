@@ -324,7 +324,7 @@ test('--log mode: restart no and no warn lines on a clean, MCP-less, hook-less r
     assert.doesNotMatch(out, /^warn: /m);
 });
 
-// audit 2026-10-10, session 229e2715: `restart: yes` on an update that changed nothing the session holds. The summary's
+// audit 2026-10-10, session 5e550061: `restart: yes` on an update that changed nothing the session holds. The summary's
 // `mcps=<n>` is the selection's size, printed on every run (measured 3 on the plugin route and on the MCP copy route
 // alike), and the delta's `--hooks 3` counted although the stamp read `hooks-route: plugin` and the session already ran
 // that release's hooks from the plugin cache.
@@ -788,7 +788,7 @@ test('an unstamped legacy install takes update\'s path with no data-move line, a
     assert.ok(fs.existsSync(path.join(install, '.serena', 'project.yml')), 'the old server data is left where it is');
 });
 
-// audit 2026-10-11, session 5b9ce9c5: the close named the release delta ('changed: skills=10 agents=44') as this
+// audit 2026-10-11, session 5e550052: the close named the release delta ('changed: skills=10 agents=44') as this
 // install's refresh while the installer copied 9 of the 10 skills and the install enabled 21 seats. `changed-here:`
 // is the part this install carries - a copy on disk, a seat on the core no deny names, a hook the plugin route carries
 // and HOOKS_OFF does not name - and the release's own `changed:` line stays as it was.
@@ -862,7 +862,7 @@ test('changed: an untruncated compare prints its counts as before', () => {
     assert.doesNotMatch(out, /not counted/, out);
 });
 
-// audit 2026-10-11, session b3f8193f: the compare API caps at 300 files (`TRUNCATED`), and the 8 renames past the cap
+// audit 2026-10-11, session 5e550051: the compare API caps at 300 files (`TRUNCATED`), and the 8 renames past the cap
 // never reached the ask - it named 26 renamed skill copies, and the installer pruned 34. Every old name of the
 // snapshot's `renamed` map whose copy is on disk is a rename row, listed by the compare or not.
 test('new items: a rename the truncated compare never listed is still a renamed row when its old copy is on disk', () => {
@@ -888,7 +888,7 @@ test('new items: a rename the truncated compare never listed is still a renamed 
         assert.match(out, new RegExp(`^new: skill ${to}\\t\\S+\\t.*from=${old}\\told-on-disk`, 'm'), `${old} -> ${to}:\n${out}`);
 });
 
-// audit 2026-10-11, session b3f8193f: the close stated 'Renamed: 35 skills' and 'the 26 old skill copies' from memory,
+// audit 2026-10-11, session 5e550051: the close stated 'Renamed: 35 skills' and 'the 26 old skill copies' from memory,
 // against 34 of each in the log. `--log` prints the installer's own counts, the pruned items by name.
 test('--log mode: the installer\'s renamed and pruned lines are counted, the pruned ones named', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-log-'));
@@ -912,7 +912,7 @@ test('--log mode: the installer\'s renamed and pruned lines are counted, the pru
     assert.match(quiet, /^pruned: none$/m);
 });
 
-// audit 2026-10-11, session b3f8193f: the installer only NAMES an old stack name in the project's own AGENTS.md, and
+// audit 2026-10-11, session 5e550051: the installer only NAMES an old stack name in the project's own AGENTS.md, and
 // step 6 spliced it with a hand `sed -i` after an ask that showed no diff. `--respell` prints that edit line by line
 // from the snapshot's own renamed map, and `--apply` writes exactly those lines - the same hits the `!!` line counted.
 test('--respell: the project\'s own instruction file gets a per-line plan, and --apply writes only those lines', async () => {
@@ -1016,7 +1016,7 @@ test('--respell leaves a ref to a project\'s own ARCHITECTURE.md or ORIENTATION.
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// audit 2026-10-11, session a9e06780: configure step 1's inventory, rendered from the read-back so its shape is fixed and
+// audit 2026-10-11, session 5e550055: configure step 1's inventory, rendered from the read-back so its shape is fixed and
 // the layer-table gate can prove the paste by its last line.
 test('--inventory: the five rows in order with counts, plugins with their scope, and the total line last - an mcps key is no row', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-inv-'));

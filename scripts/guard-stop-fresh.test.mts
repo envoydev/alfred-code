@@ -531,7 +531,7 @@ test('guard-stop-contract: the done half is read over the whole close (2.1.6 re-
 });
 
 // A consuming project's sessions (2026-09-28), each close verbatim or its load-bearing clause.
-test('guard-stop-contract: a bare \'remains\' is a status, only its pending forms are a step (8b5dcb1a)', () => {
+test('guard-stop-contract: a bare \'remains\' is a status, only its pending forms are a step (5e550124)', () => {
   assert.equal(close('Done - `playwright-chrome` removed from `.mcp.json` and `enabledMcpjsonServers`; only `sentry` remains.').status, 0,
     'what is left installed is no pending step');
   assert.equal(close('Done. The push remains to be done.').status, 2, "'remains to be done' is pending");
@@ -539,17 +539,17 @@ test('guard-stop-contract: a bare \'remains\' is a status, only its pending form
   assert.equal(close('Lint is green. That still remains open: the migration.').status, 2, "'remains open' is pending");
 });
 
-test('guard-stop-contract: a wait on forks, subagents or workers is a wait on work (177c5743)', () => {
+test('guard-stop-contract: a wait on forks, subagents or workers is a wait on work (5e550073)', () => {
   const text = 'Packages page audit done. Plan at `confluence-packages-update.md` (5 tasks). Waiting on the other 3 forks (stale-archive triage, extension-bundling page, Guide).';
   assert.equal(closeOver('fork-live', asyncAgent('toolu_fk1', 'af1'), text).status, 0, 'the measured close, its forks still out');
   assert.equal(closeOver('fork-sub', asyncAgent('toolu_fk2', 'af2'), 'Task 2 is done. Waiting on the two subagents.').status, 0, 'subagents');
   assert.equal(closeOver('fork-wrk', asyncAgent('toolu_fk3', 'af3'), 'Task 2 is done. Waiting for the workers to report.').status, 0, 'workers');
   assert.equal(closeOver('fork-none', fgBash, text).status, 2, 'nothing out - the same close is a stall');
   assert.equal(closeOver('fork-hb', asyncAgent('toolu_fk4', 'af4'), 'All 7 plans are done, waiting on your go-ahead.').status, 2,
-    'the hand-back beside a live fork still blocks (177c5743 L587)');
+    'the hand-back beside a live fork still blocks (5e550073 L587)');
 });
 
-test('guard-stop-contract: a queued notice has not ended the work, the delivered one has (177c5743)', () => {
+test('guard-stop-contract: a queued notice has not ended the work, the delivered one has (5e550073)', () => {
   const body = '<task-id>aq1</task-id>\n<tool-use-id>toolu_q1</tool-use-id>\n<status>completed</status>\n<summary>Agent finished</summary>';
   const enqueue = { type: 'queue-operation', operation: 'enqueue', content: `<task-notification>\n${body}\n</task-notification>` };
   const text = 'Localisation audit done. Last Phase 2 fork still running, nothing pending on your end.';
@@ -576,12 +576,12 @@ test('guard-stop-contract: only a close that OFFERS the fresh session skips the 
     'Task 4 landed. Resume in a fresh session with the block below and I pick up at task 5.')), 0,
     'the mandated resume wording is an offer');
   assert.equal(stop(at('fx-run', 500000, 'Run `/alfred-code:capture-awareness` in a new session - answer refresh there.')), 0,
-    "the imperative 'Run ... in a new session' hands the work over (8b5dcb1a)");
+    "the imperative 'Run ... in a new session' hands the work over (5e550124)");
   assert.equal(stop(at('fx-run-noun', 500000, 'The audit is written. A separate run from a fresh session would be worth it later.')), 2,
     "'run' as a noun only recommends");
 });
 
-// 8b5dcb1a: a skill's own gate asked the fresh-session choice, the user answered, and the block forced the same ask again.
+// 5e550124: a skill's own gate asked the fresh-session choice, the user answered, and the block forced the same ask again.
 test('guard-stop-contract: a fresh-session ask answered this turn is not asked again', () => {
   const stop = (tp: string) => runIn('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp }, { env: logEnv() }).status;
   const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
@@ -602,13 +602,13 @@ test('guard-stop-contract: a fresh-session ask answered this turn is not asked a
   assert.equal(fresh('fa-other', ask('t4', 'Which module first?', ['Api (Recommended)', 'Web']), answer('t4', 'Api (Recommended)')), 2, 'an unrelated ask');
   assert.equal(fresh('fa-open', ask('t5', 'Where should the capture run?', ['Fresh session (Recommended)', 'Continue here'])), 2, 'an ask never answered');
   // An ask answered in an EARLIER turn counts as the last offer at the carry it was made at (audit 2026-10-11 SD11,
-  // 7f8803eb: 'Continue in fresh session' answered at 435.6k, the next turn's close carrying the asked-for resume prompt
+  // 5e550015: 'Continue in fresh session' answered at 435.6k, the next turn's close carrying the asked-for resume prompt
   // was blocked at 438.8k and the re-ask denied by the user): re-offered only past the 1.5x re-offer step.
   const askAt = (id: string, ctx: number) => { const row = ask(id, 'Where should the capture run?', ['Fresh session (Recommended)', 'Continue here']); row.message.usage = { cache_read_input_tokens: ctx }; return row; };
   assert.equal(stop(transcript('fa-earlier', [floor, askAt('t6', 200000), answer('t6', 'Continue here'), typed('now the next module'), closeRow(CLOSE)])), 2,
     'an ask answered in an EARLIER turn at well under the carry: offered again');
   assert.equal(stop(transcript('fa-earlier-near', [floor, askAt('t8', 435642), answer('t8', 'Fresh session (Recommended)'), typed('create me a prompt for the next session'), closeRow(CLOSE)])), 0,
-    '7f8803eb: answered one typed turn back at nearly this carry - not asked again');
+    '5e550015: answered one typed turn back at nearly this carry - not asked again');
   assert.equal(stop(transcript('fa-earlier-bare', [floor, ask('t9', 'Where should the capture run?', ['Fresh session (Recommended)', 'Continue here']), answer('t9', 'Continue here'), typed('next'), closeRow(CLOSE)])), 2,
     'an earlier ask with no readable carry sets no step');
   const feedback = typed('Stop hook feedback:\n[guard-stop-contract.js]: The work in this turn is finished ...');
@@ -664,7 +664,7 @@ test('guard-stop-contract: after a Completed stamp and a typed turn, a declined 
 });
 
 test('guard-stop-contract: the fresh-session offer waits while work this session launched is out (audit 2026-10-10 C09)', () => {
-  // bba03dad: the offer said 'the work in this turn is finished' 3s after a verifier launched; the resume was picked,
+  // 5e550036: the offer said 'the work in this turn is finished' 3s after a verifier launched; the resume was picked,
   // the seat killed after one message and re-dispatched later.
   const tp = transcript('bg-defer', ctxRows('bg-defer', 500000, 'The review seat is out; the build itself is complete.'));
   const stop = (tasks: Row[]) => runIn('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp, background_tasks: tasks }, { env: logEnv() }).status;
@@ -674,14 +674,14 @@ test('guard-stop-contract: the fresh-session offer waits while work this session
 
 test('guard-stop-contract: an ask that sends the user to type into Other, or marks no recommendation, is sent back once (audit 2026-10-10 C26)', () => {
   const tp = transcript('ask-c26', [assistantRow('c26', 'ok', { cache_read_input_tokens: 900 })]);
-  // ecea6d56: 'Paste ids in Other (Recommended)' returned only its label three times
+  // 5e550071: 'Paste ids in Other (Recommended)' returned only its label three times
   const other = [{ question: 'The staging Google client ids?', options: [{ label: 'Paste ids in Other (Recommended)', description: 'Type both ids in the Other field' }, { label: 'Defer', description: 'later' }] }];
   const env = logEnv();
   const r = askIn(tp, other, env);
   assert.equal(r.status, 'ask', 'denied once');
   assert.match(r.stderr, /returns only its LABEL/);
   assert.equal(askIn(tp, other, env).status, 0, 're-sent, it passes - never a loop');
-  // bda299a8: two questions with no (Recommended) option
+  // 5e550064: two questions with no (Recommended) option
   const bare = [{ question: 'What should a Manager see?', options: [{ label: 'Hidden entirely', description: 'x' }, { label: 'Read-only', description: 'y' }] }];
   const u = askIn(tp, bare);
   assert.equal(u.status, 'ask');
@@ -737,7 +737,7 @@ test('guard-stop-contract: an approval whose own message shows it is not denied 
   assert.equal(bare.status, 'ask', 'a message that shows nothing is still sent back');
 });
 
-// Audit 2026-10-11, session 2ca8e8ee: 'The staged plan is ready ... Execute it stage by stage?' with no text block since the
+// Audit 2026-10-11, session 5e550009: 'The staged plan is ready ... Execute it stage by stage?' with no text block since the
 // prompt, and 'Post this simplified comment ... as shown' after the user's edit request - both approved unseen.
 test('guard-stop-contract: an approval ask over nothing the chat showed since the typed turn is sent back once', () => {
   const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
@@ -763,7 +763,7 @@ test('guard-stop-contract: an approval ask over nothing the chat showed since th
   assert.equal(askIn(transcript('blind-untyped', [toolRow('u1')]), plan).status, 0, 'no typed turn to read back to: never a denial');
 });
 
-// Audit 2026-10-11, session 5984019e: a small solve-task run closed and handed off a product change with no verifier load
+// Audit 2026-10-11, session 5e550007: a small solve-task run closed and handed off a product change with no verifier load
 // and no review anywhere in its text (task-solve SKILL.md: 'a small close's `Result:` carries `review: <reviewer> - <its verdict>`').
 test('guard-stop-contract: a small solve-task close whose Result line has no review field is sent back once', () => {
   const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
@@ -785,7 +785,7 @@ test('guard-stop-contract: a small solve-task close whose Result line has no rev
   assert.equal(askIn(transcript('small-noflow', [typed('fix it'), assistantRow('a', 'ok')]), close('fixed')).status, 0, 'no solve-task run in this session');
 });
 
-// Audit 2026-10-20 C37 (4a210c3c, 8da401b1): a small close that never stated `Size:` escaped the review check, which keyed
+// Audit 2026-10-20 C37 (5e550010, 5e550125): a small close that never stated `Size:` escaped the review check, which keyed
 // on the close's own `Size: small`. The cycle's size is read from the transcript - the size stated earlier, else the
 // `size floor:` spec-check printed - and only after a source edit, never where the standard row's steps ran.
 const specRun = (id: string | number, floor: string, bug?: string) => [
@@ -826,7 +826,7 @@ test('guard-stop-contract: a solve-task close stating no Size owes the review on
   assert.equal(deny('nosize-noedit', [marker, ...specRun(10, 'small'), built]), 0, 'no source edit yet - no close');
   assert.equal(deny('nosize-tmpedit', [marker, ...specRun(11, 'small'), toolCall(11, 'Write', { file_path: path.join(os.tmpdir(), 'scratch.js'), content: 'x' }), built]), 0,
     'a scratch file is no build');
-  assert.equal(deny('nosize-unknown', [marker, sourceEdit(12), built]), 0, 'no floor and no stated size: nothing owed (8da401b1 ran no spec-check)');
+  assert.equal(deny('nosize-unknown', [marker, sourceEdit(12), built]), 0, 'no floor and no stated size: nothing owed (5e550125 ran no spec-check)');
   const raised = { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'rz', content: 'size check: raise to standard - 4 files touched, small allows 3: a, b, c, d' }] } };
   assert.equal(deny('nosize-raised', [marker, ...specRun(13, 'small'), sourceEdit(13), raised, built]), 0, 'the re-check raised it to standard');
   assert.equal(deny('nosize-old-cycle', [marker, ...specRun(14, 'small'), sourceEdit(14), typed('<command-name>/task-solve</command-name>'), sourceEdit(15), built]), 0,
@@ -836,7 +836,7 @@ test('guard-stop-contract: a solve-task close stating no Size owes the review on
   assert.equal(deny('nosize-cross', [typed('<command-name>/task-solve-cross</command-name>'), ...specRun(17, 'small'), sourceEdit(17), built]), 0, 'the cross flow has no small row');
 });
 
-// Audit 2026-10-20 C37 (7c1af769): the user asked 'have you managed to reproduce?' four times - no stop of the bug run said.
+// Audit 2026-10-20 C37 (5e550011): the user asked 'have you managed to reproduce?' four times - no stop of the bug run said.
 // A stop past design in a cycle spec-check called a bug, or one whose plan carries a `## Repro` section, owes `Repro:` -
 // a note beside the answer, like the other stop fields.
 test('guard-stop-contract: a bug cycle\'s stop past design owes a Repro line - a note, never a deny (C37)', () => {
@@ -857,7 +857,7 @@ test('guard-stop-contract: a bug cycle\'s stop past design owes a Repro line - a
   assert.doesNotMatch(note('repro-predesign', [marker, ...specRun(4, 'standard', 'yes - x'), assistantRow('a', fields)]), /Repro/,
     'before design nothing was tried yet');
   assert.match(note('repro-edit', [marker, ...specRun(5, 'small', 'yes - x'), sourceEdit(5), assistantRow('a', fields)]), /`Repro:`/, 'a small run past its build');
-  // the resumed bug cycle: no spec-check in this session, the plan read back carries the section (the 7c1af769 shape)
+  // the resumed bug cycle: no spec-check in this session, the plan read back carries the section (the 5e550011 shape)
   const planRead = [toolCall('pr', 'Read', { file_path: '/p/.alfred/docs/plans/2026-10-15-oom.md' }),
     { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tupr', content: '     1\t# Firefox out of memory - plan\n   101\t## Repro - before fix\n   102\t- the report tab died at 3.5 GB' }] } }];
   assert.match(note('repro-plan', [marker, ...planRead, assistantRow('a', fields)]), /its plan carries a `## Repro` section/);
@@ -886,14 +886,14 @@ test('guard-stop-contract: a solve-task stop that owes a receipt is told which o
   const goOn = [{ question: 'Next?', options: [{ label: 'Go on (Recommended)', description: 'x' }, { label: 'Stop', description: 'y' }] }];
   const answered = (id: string) => [{ type: 'assistant', message: { id: `q-${id}`, content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: goOn } }] } },
     { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'Your questions have been answered: "Next?"="Go on (Recommended)". You can now continue.' }] } }];
-  // 3b53e0e8: the first stop went out with no Size line
+  // 5e550043: the first stop went out with no Size line
   assert.match(note('rc-first', [marker, assistantRow('a', fields)], goOn), /`Size: /);
   assert.equal(note('rc-first-ok', [marker, assistantRow('a', `Size: standard - two modules. ${fields}`)], goOn), '');
   assert.doesNotMatch(note('rc-later', [marker, ...answered('u1'), assistantRow('a', fields)], goOn), /Size/, 'a later stop owes no Size');
   const handOff = [{ question: 'A cycle already closed here. Where?', options: [{ label: 'Resume in a fresh session (Recommended)', description: '~90k here, ~40k fresh' }, { label: 'Continue here', description: 'x' }] }];
   // a 40k first message under the 90k carry, where a fresh session pays back (check 15 keeps the hand-off)
   assert.doesNotMatch(note('rc-handoff', [marker, assistantRow('f0', 'first', { cache_creation_input_tokens: 40000 }), assistantRow('a', fields, { cache_read_input_tokens: 90000 })], handOff), /Size/, 'the opening hand-off is no stop');
-  // e499fc94: the step-3 approval with no `mechanics: read`
+  // 5e550047: the step-3 approval with no `mechanics: read`
   const approve = [{ question: 'The plan is gated. Build it in this session: one chat fits.', options: [
     { label: 'Approve - build in this session (Recommended)', description: 'x' }, { label: 'Approve - dispatch the agent seats', description: 'y' },
     { label: 'Not yet - changes needed', description: 'z' }] }];
@@ -901,13 +901,13 @@ test('guard-stop-contract: a solve-task stop that owes a receipt is told which o
   const designRun = { type: 'assistant', message: { id: 'td', content: [{ type: 'tool_use', id: 'td1', name: 'Skill', input: { skill: 'alfred-code:task-design' } }] } };
   assert.match(note('rc-approve', [marker, ...answered('u2'), designRun, assistantRow('a', fields)], approve), /mechanics: read/);
   assert.equal(note('rc-approve-ok', [marker, ...answered('u3'), assistantRow('a', fields.replace('spec at', 'mechanics: read; plan at'))], approve), '');
-  // a09fc7d6#3 (audit 2026-10-20): the approval after this cycle's task-verify-plan run quotes the gate's `Passes:` line
+  // 5e550016#3 (audit 2026-10-20): the approval after this cycle's task-verify-plan run quotes the gate's `Passes:` line
   const gateRun = { type: 'assistant', message: { id: 'vp', content: [{ type: 'tool_use', id: 'vp1', name: 'Skill', input: { skill: 'alfred-code:task-verify-plan' } }] } };
   const mech = fields.replace('spec at', 'mechanics: read; plan at');
   assert.match(note('rc-passes', [marker, ...answered('u8'), gateRun, assistantRow('a', mech)], approve), /`Passes: risk <v>/);
   assert.equal(note('rc-passes-ok', [marker, ...answered('u9'), gateRun, assistantRow('a', `${mech} Passes: risk pass | scope pass | existence pass | edges MINOR | soundness pass`)], approve), '');
   assert.equal(note('rc-passes-none', [marker, ...answered('u10'), assistantRow('a', mech)], approve), '', 'no gate ran this cycle, no Passes owed');
-  // 390aebcb, 3ce6b036, 49cb4b82: the close with no `notes purged:` (`memories purged:` before 2026-10-24, still read)
+  // 5e550038, 5e550116, 5e550033: the close with no `notes purged:` (`memories purged:` before 2026-10-24, still read)
   const completed = { type: 'assistant', message: { id: 'done', content: [{ type: 'tool_use', id: 'w1', name: 'Edit',
     input: { file_path: '/p/.alfred/docs/plans/2026-10-08-x.md', old_string: 'Approved:', new_string: 'Approved: yes\nCompleted: 2026-10-08' } }] } };
   assert.match(note('rc-close', [marker, ...answered('u4'), completed, assistantRow('a', fields)], goOn), /`notes purged: <names\|none>`/);
@@ -917,7 +917,7 @@ test('guard-stop-contract: a solve-task stop that owes a receipt is told which o
     assistantRow('a', 'Result: Completed 2026-10-08, memories purged: none. Progress: 6 of 6 steps. Leftovers: none.')], goOn), '', 'an older skill copy\'s spelling still closes');
   assert.doesNotMatch(note('rc-after-close', [marker, ...answered('u6'), completed, ...answered('u7'), assistantRow('a', fields)], goOn), /notes purged/,
     'an ask after the close was answered is no close');
-  // a6a24815: the cross close report with no `ceilings:`
+  // 5e550048: the cross close report with no `ceilings:`
   const cross = typed('<command-name>/task-solve-cross</command-name>');
   const report = `${fields}\nmode: agents | contract: n/a\nlanes: api - endpoints - SIGNED_OFF\nfinal gate: PASS\npending: none\nleftovers: none\nnotes purged: none`;
   const seat = { type: 'assistant', message: { id: 'sd', content: [{ type: 'tool_use', id: 'sd1', name: 'Agent', input: { subagent_type: 'alfred-code:integration-reviewer', prompt: 'gate' } }] } };
@@ -927,7 +927,7 @@ test('guard-stop-contract: a solve-task stop that owes a receipt is told which o
 });
 
 test('guard-stop-contract: a new cycle after a finished one is sent back once without the fresh option (audit 2026-10-10 C08)', () => {
-  // bda299a8: cycle 2's first ask, typed after cycle 1's plan was stamped Completed:, carried no fresh-session option.
+  // 5e550064: cycle 2's first ask, typed after cycle 1's plan was stamped Completed:, carried no fresh-session option.
   const completed = { type: 'assistant', message: { id: 'done', content: [{ type: 'tool_use', id: 'w1', name: 'Edit',
     input: { file_path: '/p/.alfred/docs/plans/2026-10-08-x.md', old_string: 'Approved:', new_string: 'Approved: yes\nCompleted: 2026-10-08' } }] } };
   const base = [{ type: 'user', message: { role: 'user', content: '<command-name>/task-solve</command-name>' } },
@@ -945,7 +945,7 @@ test('guard-stop-contract: a new cycle after a finished one is sent back once wi
   assert.equal(askIn(transcript('nc-fresh', [...base, next, hot]), withFresh, logEnv()).status, 0, 'an ask carrying the option passes');
 });
 
-// Usage audit 2026-11-03 U05 (ce0b76e6 L1139): 'checks' sat in the OTHER option's description, so a right mark was denied.
+// Usage audit 2026-11-03 U05 (5e550126 L1139): 'checks' sat in the OTHER option's description, so a right mark was denied.
 test("guard-stop-contract (U05): the Recommended clause is compared with other options' labels only", () => {
   const tp = transcript('u05', [assistantRow('u5', 'ok', { cache_read_input_tokens: 900 })]);
   const q = [{ question: 'The browser opened for the repro is still running. Close it? Recommended: it was opened only for the repro and the checks.',
@@ -974,7 +974,7 @@ test('guard-stop-contract (U09): a plain Q&A ask after a Completed: stamp is no 
   }
 });
 
-// Usage audit 2026-11-03 U12 (b2aa04d4 L565, L1250, L1315): the model's stale 'Last measured: ~157k' stayed beside the
+// Usage audit 2026-11-03 U12 (5e550127 L565, L1250, L1315): the model's stale 'Last measured: ~157k' stayed beside the
 // hook's appended 'Measured now: ~335k' - two contradicting figures in one ask.
 test('guard-stop-contract (U12-1): fresh numbers replace a stale measured figure', () => {
   const hot = transcript('u12-hot', [assistantRow('h0', 'ok', { cache_creation_input_tokens: 90000 }), assistantRow('h1', 'ok', { cache_read_input_tokens: 900000 })]);
@@ -1307,7 +1307,7 @@ test('guard-stop-contract: a solve-task stop is reminded of its three named fiel
 
 test('guard-stop-contract: a solve-task stop MBs after its slash marker is still a cycle stop (audit 2026-10-10 C01)', () => {
   // 17 sessions: the marker sat at the transcript's head and the first stop 0.5-3MB later, past the 256KB tail
-  // solveTaskCycle() read - 0 of N stops carried the fields and the note never fired (0 of 12 in 0d070bcc).
+  // solveTaskCycle() read - 0 of N stops carried the fields and the note never fired (0 of 12 in 5e550019).
   const pad = (n: number) => Array.from({ length: n }, (_, i) => ({ type: 'user', message: { role: 'user',
     content: [{ type: 'tool_result', tool_use_id: `p${i}`, content: 'x'.repeat(100 * 1024) }] } }));
   const marker = { type: 'user', message: { role: 'user', content: '<command-name>/task-solve</command-name>' } };
@@ -1328,7 +1328,7 @@ test('guard-stop-contract: a solve-task stop MBs after its slash marker is still
   assert.equal(ctxOf(askIn(grows, oneQ, genv)), '', 'no flow yet');
   fs.appendFileSync(grows, [marker, ...pad(3), assistantRow('g2', 'Design done.', { cache_read_input_tokens: 900 })].map((r) => JSON.stringify(r)).join('\n') + '\n');
   assert.match(ctxOf(askIn(grows, oneQ, genv)), /THREE named fields/, 'the appended marker is found past the recorded miss');
-  // The fields written INLINE in a one-line question (session 516e653d, 5 of 5 compliant asks) satisfy the contract.
+  // The fields written INLINE in a one-line question (session 5e550063, 5 of 5 compliant asks) satisfy the contract.
   const inline = [{ question: 'Size: standard - two modules. Result: design done - docs/plans/x.md. Progress: 1 of 6 steps. Leftovers: none. Continue to the plan audit?',
     options: [{ label: 'Continue (Recommended)', description: 'run the gate' }, { label: 'Stop', description: 'hold' }] }];
   assert.equal(ctxOf(askIn(far, inline)), '', 'inline fields after a sentence boundary count');
@@ -1376,14 +1376,14 @@ test('guard-stop-contract: an answer a few calls back is still just answered, in
   ];
   const stopOn = (tp: string, text: string) => runIn('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp, last_assistant_message: text }, { env: logEnv() });
   const closeText = 'Docker has quit. The diff stays as you chose - say the word when you want it committed.';
-  // bc2fa83e: one Bash call (7.6KB of rows) put the answer past the 8KB tail and the restating close was blocked.
+  // 5e550059: one Bash call (7.6KB of rows) put the answer past the 8KB tail and the restating close was blocked.
   const oneCall = transcript('aj-one', [
     { type: 'user', message: { role: 'user', content: 'finish the feature' } }, ask('a1'),
     answer('a1', 'Your questions have been answered: "Commit now?"="Hold - review the diff first". You can now continue.'),
     ...call('b1', 'exit=0\n' + 'y'.repeat(12 * 1024)),
   ]);
   assert.equal(stopOn(oneCall, closeText).status, 0, 'one call after the answer is still just answered');
-  // 4f1c2ebb: a free-text answer is worded 'The user answered:' - its acknowledgement was blocked 4s later.
+  // 5e550041: a free-text answer is worded 'The user answered:' - its acknowledgement was blocked 4s later.
   const freeText = transcript('aj-free', [
     { type: 'user', message: { role: 'user', content: 'go on' } }, ask('a2'),
     answer('a2', 'The user answered: "Sign in as the customer?"="Disable automode". Read the answers carefully.'),
@@ -1414,7 +1414,7 @@ test('guard-fresh-session-start: an abandoned or double-submitted run is not a P
   const COLD = { cache_read_input_tokens: 60000 };
   const userRow = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
   const cmd = (name: string) => userRow(`<command-name>/${name}</command-name>`);
-  // A prior run counts once it WORKED - two tool calls (audit 2026-10-20 C13, 24841a36).
+  // A prior run counts once it WORKED - two tool calls (audit 2026-10-20 C13, 5e550115).
   const callRow = (id: string, usage: Row) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', name: 'Bash', input: { command: 'ls' } }], usage } });
   const result = () => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', content: 'ok' }] } });
   const worked = (id: string, usage: Row) => [callRow(`${id}-c1`, usage), result(), callRow(`${id}-c2`, usage), result()];
@@ -1514,7 +1514,7 @@ test('guard-stop-contract (C45): a referent approval is judged on what was shown
   const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
   const toolRow = (id: string) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `tu-${id}`, name: 'Read', input: { file_path: 'a.md' } }] } });
   const q = (question: string) => [{ question, options: [{ label: 'Apply (Recommended)', description: 'write it' }, { label: 'Skip', description: 'nothing' }] }];
-  // e31af926 L128: reworded from 'as shown' to 'the diff above' with the diff still unshown; e43969a7 L139: 'fixes shown above'
+  // 5e550128 L128: reworded from 'as shown' to 'the diff above' with the diff still unshown; 5e550109 L139: 'fixes shown above'
   for (const ask of ['Apply the diff above?', 'Apply the AGENTS.md fixes shown above?']) {
     const r = askIn(transcript(`c45-blind-${ask.length}`, [typed('update the install'), toolRow('b1')]), q(ask));
     assert.equal(r.status, 'ask', `nothing shown: ${ask}`);
@@ -1523,12 +1523,12 @@ test('guard-stop-contract (C45): a referent approval is judged on what was shown
   const diff = 'The diff, 7 lines:\n\n```diff\n- old line one of the rule file\n+ new line one of the rule file\n- old line two\n+ new line two\n```\n' + 'Each line keeps its section. '.repeat(6);
   for (const ask of ['Apply the diff above?', 'Apply the AGENTS.md fixes shown above?'])
     assert.equal(askIn(transcript(`c45-shown-${ask.length}`, [typed('update the install'), assistantRow('s1', diff)]), q(ask)).status, 0, `shown first: ${ask}`);
-  // fabea019 L1421: a review verdict ask - 'send it back to the build' - is no send-this approval
+  // 5e550094 L1421: a review verdict ask - 'send it back to the build' - is no send-this approval
   const verdict = [{ question: 'The review found one MATERIAL gap. Fix it now, or send it back to the build?', options: [{ label: 'Fix it now (Recommended)', description: 'x' }, { label: 'Send it back', description: 'y' }] }];
   assert.equal(askIn(transcript('c45-verdict', [typed('review it'), toolRow('v1')]), verdict).status, 0, 'send it back is no approval of a text');
   assert.equal(askIn(transcript('c45-send', [typed('draft the reply'), toolRow('v2')]), [{ question: 'Send it to the customer?', options: [{ label: 'Send (Recommended)', description: 'x' }, { label: 'Hold', description: 'y' }] }]).status, 'ask',
     "'send it' is still the approval it was");
-  // fabea019 L2845: the question recommended one option, the mark sat on another
+  // 5e550094 L2845: the question recommended one option, the mark sat on another
   const tp = transcript('c45-mark', [assistantRow('m1', 'ok', { cache_read_input_tokens: 900 })]);
   const mis = [{ question: 'Where do we verify? Recommended: the alpha site after you deploy the fix branch.', options: [
     { label: 'Swap the scripts on production (Recommended)', description: 'fast, risky' }, { label: 'Alpha site after the deploy', description: 'safe' }] }];

@@ -1327,7 +1327,7 @@ test('guard-catastrophic-rm: git destroys a working tree too, and prose about it
   assert.equal(rm('echo "careful" && git clean -fdx'), 'ask', 'but a real one after a prose mention still blocks');
 });
 
-// audit 2026-10-10 C17 (session 349e4825): an approved `git merge --abort && ... git reset --hard` was denied over the
+// audit 2026-10-10 C17 (session 5e550006): an approved `git merge --abort && ... git reset --hard` was denied over the
 // conflicted merge's index rows, which the abort drops before the reset runs.
 test('guard-catastrophic-rm: a reset after an abort of a merge in progress is judged without the merge\'s rows', () => {
   const dir = cleanRepo();
@@ -1369,7 +1369,7 @@ test('guard-catastrophic-rm: the gate reads the PATHSPEC, and no discard receipt
 
   assert.equal(rm('git restore b.txt').status, 0, 'a CLEAN path has nothing to lose, dirty tree or not');
   assert.equal(rm('git restore a.txt').status, 'ask', 'the dirty one it names is still blocked');
-  // hooks review 2026-10-16 (7376ac10, 9968046e): a variable the command assigned a literal names that literal; a loop,
+  // hooks review 2026-10-16 (5e550114, 5e550113): a variable the command assigned a literal names that literal; a loop,
   // a command substitution and an unset name stay the whole tree
   assert.equal(rm("F=b.txt; sed -i.bak 's/two/2/' $F; npm test; git checkout -- $F").status, 0, 'a literal $F names b.txt');
   assert.equal(rm('F="b.txt" && git restore "${F}"').status, 0, 'quoted and braced');
@@ -2585,7 +2585,7 @@ test('guard-cross-project-write: a shell path is anchored at the payload cwd, bo
   assert.equal(xp({ tool_name: 'Write', cwd: XP_OTHER, tool_input: { file_path: 'src/a.ts' } }), 0, 'a file tool keeps the project root');
 });
 
-// audit 2026-10-10 C31 (session 0d070bcc): `rm -f` of the session's own link to a sibling repo was judged as a write into
+// audit 2026-10-10 C31 (session 5e550019): `rm -f` of the session's own link to a sibling repo was judged as a write into
 // the sibling, because the link was resolved before the removal was judged.
 test('guard-cross-project-write: a removal judges a symbolic link where it lives, not where it points', { skip: process.platform === 'win32' && 'symlinks need privileges' }, () => {
   const link = path.join(XP_ROOT, 'link-to-b');
@@ -2604,7 +2604,7 @@ test('guard-cross-project-write: a removal judges a symbolic link where it lives
   } finally { drop(link); drop(back); }
 });
 
-// Audit 2026-10-11 SD16, session 42951e5b: two Edits in a `git worktree add` sibling of the session's own repo were blocked
+// Audit 2026-10-11 SD16, session 5e550020: two Edits in a `git worktree add` sibling of the session's own repo were blocked
 // as another project; the ask ended in the worktree's removal (569.1k). A linked worktree of ROOT's repo is the project.
 test('guard-cross-project-write: a linked worktree of the project\'s own repository is the project (audit 2026-10-11 SD16)', () => {
     const base = fs.mkdtempSync(path.join(TMP, 'xw-wt-'));
@@ -4153,9 +4153,9 @@ test('guard-fresh-session-start: a SECOND typed run is gated on the FIRST one, a
     const offered = slash(second, env);
     assert.match(offered, /ALREADY run one/, 'the offer names the reason - the prior run, not the size');
     assert.match(offered, /fresh session/, 'and carries the same offer the size trigger does');
-    // c6142301 (audit 2026-10-10 C09): the chained variant dropped the measured carry, so the ask said 'size unmeasured'
+    // 5e550025 (audit 2026-10-10 C09): the chained variant dropped the measured carry, so the ask said 'size unmeasured'
     assert.match(offered, /This session carries ~60k tokens per message/, 'and the session\'s own carry');
-    // Spent only once ANSWERED (audit 2026-10-10 C09, ca65b406): a double-submitted command put the offer on the
+    // Spent only once ANSWERED (audit 2026-10-10 C09, 5e550067): a double-submitted command put the offer on the
     // abandoned branch, and the live branch's re-expansion found it spent - so an unanswered offer is made again ...
     assert.match(slash(second, env), /ALREADY run one/, 'an offer nobody answered is made again on the next expansion');
     // ... and once the user has answered, the retry goes through.
@@ -4168,7 +4168,7 @@ test('guard-fresh-session-start: a SECOND typed run is gated on the FIRST one, a
       cmd('capture-awareness'), ...worked('a1', 'captured', FLOOR), assistantRow('a2', 'ok', COLD),
     ])), /ALREADY run one/, 'a transcript ending on the prior run\'s answer still chains');
 
-    // Audit 2026-10-20 C13, 24841a36: the model gate's one-line refusal, after a single probe call, is no finished run -
+    // Audit 2026-10-20 C13, 5e550115: the model gate's one-line refusal, after a single probe call, is no finished run -
     // the re-typed command is the run itself. Two calls into the run, it is one.
     assert.equal(slash(transcript('chain-refused', [
       cmd('alfred-code:update'), callRow('r0', FLOOR), toolResult(), assistantRow('r1', 'I have not started the update - switch with /model sonnet and run it again.', FLOOR),
@@ -4933,7 +4933,7 @@ test('deep review: guard-unapproved-dispatch passes a first dispatch with no Exe
   } finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
 
-// Audit 2026-10-20 C07 (8f130789 L68): an ask whose options only MENTIONED a fresh session ('noted for a fresh-session run')
+// Audit 2026-10-20 C07 (5e550088 L68): an ask whose options only MENTIONED a fresh session ('noted for a fresh-session run')
 // was read as carrying the hand-off, and at ~80k - its own cold floor - got the numbers line on 'Current session only'.
 test('guard-stop-contract: only an option that IS the fresh-session hand-off takes the numbers, and only where a fresh session pays back (C07)', () => {
   const logDir = fs.mkdtempSync(path.join(TMP, 'c07-'));

@@ -152,7 +152,7 @@ test('the CLI prints one line per item and the path last, from stdin or a file',
   assert.deepStrictEqual(lines.map((l) => l.split(':')[0]), ['surface', 'behaviour', 'verified', 'stacks', 'security', 'bug', 'size floor', 'spec', 'path', 'stop after design']);
   assert.match(r.stdout, /^bug: no$/m);
   assert.match(r.stdout, /^path: merged$/m);
-  // Audit 2026-10-20 C37 (71d5428a): a gated path's step-1 stop is printed, so the run copies it instead of inferring it.
+  // Audit 2026-10-20 C37 (5e550086): a gated path's step-1 stop is printed, so the run copies it instead of inferring it.
   assert.match(r.stdout, /^stop after design: no - design and plan audit run as one step$/m);
   const g = run(VAGUE);
   assert.match(g.stdout, /^spec: not full - no surface named/m);
@@ -167,7 +167,7 @@ test('the CLI prints one line per item and the path last, from stdin or a file',
   assert.notStrictEqual(missing.status, 0, 'an unreadable file is an error, never an empty request read as a verdict');
 });
 
-// Usage audit 2026-10-10 (C20, session 458953b8): a run sized itself small at 4 named files, one a vendored
+// Usage audit 2026-10-10 (C20, session 5e550032): a run sized itself small at 4 named files, one a vendored
 // cross-repo contract, against the row capped at 3 files with no public contract. The script states the floor the
 // request proves; the Size line may raise it, never go below it.
 test('the size floor: named files, a contract, input parsing, a security path and a second stack raise it to standard, never to cross', () => {
@@ -193,7 +193,7 @@ test('the size floor: named files, a contract, input parsing, a security path an
   assert.match(run('Fix the typo in README.md').stdout, /^size floor: trivial - 1 file\(s\) named, no contract, security or parsing signal \(the Size line may raise it, never go below it\)$/m);
 });
 
-// Audit 2026-10-20 C37 (7c1af769): no stop of a bug run said whether the reported error was reproduced. The script
+// Audit 2026-10-20 C37 (5e550011): no stop of a bug run said whether the reported error was reproduced. The script
 // prints `bug: yes|no`, which the stop-contract hook reads to owe a `Repro:` line - from the ticket kind, a title that
 // opens on a fix / bug / error / crash, or a reported failure anywhere; never from an error a feature should return.
 test('bug: the ticket kind, the title or a reported failure says yes; a feature naming an error it returns says no', () => {
@@ -224,7 +224,7 @@ test('the cross-task orchestrator carries a byte-identical copy of the script in
   assert.strictEqual(((p: string) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(twin), ((p: string) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(SCRIPT), 'the twin matches the owner byte for byte');
 });
 
-// Usage audit 2026-10-11, session 5984019e: a run sized small at a 4-file starting diff ended at 10 touched files and
+// Usage audit 2026-10-11, session 5e550007: a run sized small at a 4-file starting diff ended at 10 touched files and
 // never raised its size. `--touched <size>` counts what the run touched against the row's cap - the tracked diff plus
 // untracked files, minus the docs root, `.claude/` and the docs hook's untracked-at-start record (Windows-shaped here:
 // a backslash docs path and a CRLF record, on every OS).

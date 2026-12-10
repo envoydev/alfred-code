@@ -251,7 +251,7 @@ const COMPLETED_STAMP_RE = /(?:^|\n)[ \t]*(?:[-*][ \t]+)?\**Completed:\**[ \t]*\
 // `probe:` value.
 const RECEIPT_RE = /\bCOMMIT-GATE\b|\breceipt\.js\b|(?:^|[\s;&|(])node\s+\S+\s+commit\s/;
 const RECEIPT_PROBE_RE = /--probe\s+(?:'([^']*)'|"([^"]*)"|(\S+))|(?:^|\\n|\n)probe:\s*([^\\\n]*)/;
-// An MCP tool's own error body may say 'Blocked' or 'Do NOT retry' (usage audit 2026-11-19, bcb7d392: five 422 answers of
+// An MCP tool's own error body may say 'Blocked' or 'Do NOT retry' (usage audit 2026-11-19, 5e550001: five 422 answers of
 // one page-update tool counted as guard blocks, none with a ledger row): on an `mcp__` call only a hook's shape counts.
 const MCP_TOOL_RE = /^mcp__/;
 const HOOK_DENIAL_SHAPE_RE = /^\s*(?:\[[^\]]*\]\s*)?PreToolUse:[\w-]+ hook error:|hooks[\\/][\w.-]+\.js\b/;
@@ -276,7 +276,7 @@ function instructionsBreakdown(main: Stats) {
 // The standing floor's share of the context the session SENT: floor x messages against every input-side token - cache
 // read, cache write and uncached input, which is what each message's context is made of. Against cache-read alone, a
 // short run whose first floor copy was a cache WRITE printed an impossible '~113% of cache-read' (audit 2026-10-11,
-// session 11b595da: 76.3k x 4 msgs = 305.2k over 269.5k cache-read, with 55.9k of cache-write beside it).
+// session 5e550056: 76.3k x 4 msgs = 305.2k over 269.5k cache-read, with 55.9k of cache-write beside it).
 function floorShare(main: Stats): number | null {
   const t: Partial<Tally> = main.total || {};
   const sent = (t.cacheRead || 0) + (t.cacheCreate || 0) + (t.input || 0);
@@ -410,7 +410,7 @@ const CHECK_WINDOW = 40;    // tool calls a check may sit before a commit and st
 const BUILD_DIR_RE = /(?:^|[\/\\])(?:node_modules|bin|obj|dist|coverage|TestResults|target|__pycache__|\.venv|venv|vendor|\.git|\.angular|\.nuget|\.serena|\.playwright|\.alfred-memory|\.alfred[\/\\](?:serena|browser)|\.next|\.nuxt|\.gradle|\.idea|\.vs)(?:[\/\\]|$)|(?:^|[\/\\])(?:package-lock\.json|yarn\.lock|pnpm-lock\.yaml|packages\.lock\.json|Cargo\.lock|poetry\.lock|composer\.lock)$|\.(?:log|min\.js|min\.css|map)$/;
 // A SCRIPT a project keeps under such a folder is its source, not build output: `dist/register_service.bat`, run by two
 // project files' PostBuild steps and named in the run book, scored a build-dir read and fed the avoidable share (audit
-// 2026-10-11, session d56562c7). A dependency tree's own scripts are still the dependency's.
+// 2026-10-11, session 5e550058). A dependency tree's own scripts are still the dependency's.
 const SCRIPT_EXT_RE = /\.(?:bat|cmd|ps1|psm1|sh|bash)$/i;
 const DEPENDENCY_TREE_RE = /(?:^|[\/\\])(?:node_modules|vendor|\.venv|venv|\.nuget|__pycache__|\.git)(?:[\/\\]|$)/;
 const isBuildDirRead = (p: string): boolean => BUILD_DIR_RE.test(p) && !(SCRIPT_EXT_RE.test(p) && !DEPENDENCY_TREE_RE.test(p));
@@ -418,7 +418,7 @@ const isBuildDirRead = (p: string): boolean => BUILD_DIR_RE.test(p) && !(SCRIPT_
 // The shell route: Bash, PowerShell and Monitor (shell-writes.mts SHELL_TOOLS - Monitor runs its command under Bash's rules; 2.1.5 final review R8).
 const isShellTool = (name: string): boolean => name === 'Bash' || name === 'PowerShell' || name === 'Monitor';
 // A pipe's `| tail -40` or `| head -n +5` names no file: the option itself was taken as the path, and one compaction
-// re-read row printed '7 file(s)' for 1 (audit 2026-10-10, 516e653d: `-30`, `-20`, `-40` keyed as files). An option
+// re-read row printed '7 file(s)' for 1 (audit 2026-10-10, 5e550063: `-30`, `-20`, `-40` keyed as files). An option
 // value may be signed, and a capture that is still an option is no target - the next reading verb is tried.
 function shellReadTarget(cmd: string): string | null {
   const res = [/(?:^|[;&|(]\s*)(?:cat|head|tail|less|more|bat)\s+(?:-[\w-]+(?:\s+[+-]?\d+)?\s+)*["']?([^\s"'|;&<>)]+)/g,
@@ -438,7 +438,7 @@ function shellReadTarget(cmd: string): string | null {
 // the wrappers a runner rides (`CI=1 npx jest`, `timeout 300 dotnet test`). A path prefix is allowed
 // (`./node_modules/.bin/jest`) and the trailing boundary keeps a FILE NAME out (`jest.config.js`, `pytest.ini`): a
 // config file named on a command line is not a run. Matching anywhere in the segment scored `grep -rn jest
-// node_modules/@nx/jest/...` as a whole-suite test run (audit 2026-10-10, session f10cb06a) - a runner named as an
+// node_modules/@nx/jest/...` as a whole-suite test run (audit 2026-10-10, session 5e550034) - a runner named as an
 // argument is not a run.
 const RUNNER_PATH = String.raw`(?:[\w.@~$/\\-]*[/\\])?`;
 // A suite file run straight under node is a test run: a consuming project's 66 `node <suite>.test.cjs` runs read as 0
@@ -450,15 +450,15 @@ const CHECK_RES: Record<CheckKind, RegExp> = {
   test: new RegExp(String.raw`^${RUNNER_PATH}(?:dotnet\s+test|(?:npm|pnpm|yarn)\s+(?:run\s+)?test\S*|jest|vitest|mocha|playwright\s+test|ng\s+test|pytest|python3?\s+-m\s+pytest|go\s+test|cargo\s+test|node\s+${NODE_FLAGS}(?:--test|[\w.@~$/\\-]+\.test\.[cm]?js)|mvn\s+test|gradlew?\s+test|phpunit)(?![\w.-])`),
   build: new RegExp(String.raw`^${RUNNER_PATH}(?:dotnet\s+(?:build|publish)|(?:npm|pnpm|yarn)\s+(?:run\s+)?(?:build|typecheck|type-check)\S*|ng\s+build|tsc|vue-tsc|msbuild|cargo\s+build|go\s+build|mvn\s+(?:package|compile|install)|gradlew?\s+(?:build|assemble))(?![\w.-])`),
   // A formatter CHECK is a lint (`prettier --check` reads, `--write` rewrites), and so is one of the stack's own
-  // read-only checkers: `agents-md-check: clean` was a claim the scorecard could not see (audit 2026-10-10, 65abb00a).
+  // read-only checkers: `agents-md-check: clean` was a claim the scorecard could not see (audit 2026-10-10, 5e550068).
   // A shell / CI / config linter and a shell syntax pass are a DevOps session's own check: without them a commit after
-  // `bash -n`, shellcheck and actionlint scored unchecked (audit 2026-10-20 C41, 685c2f93).
+  // `bash -n`, shellcheck and actionlint scored unchecked (audit 2026-10-20 C41, 5e550069).
   lint: new RegExp(String.raw`^${RUNNER_PATH}(?:(?:npm|pnpm|yarn)\s+(?:run\s+)?(?:lint|format:check)\S*|eslint|shellcheck|actionlint|hadolint|yamllint|markdownlint(?:-cli2)?|(?:ba|z|da)?sh\s+-n|ng\s+lint|dotnet\s+format|ruff|flake8|golangci-lint|cargo\s+clippy|stylelint|biome\s+(?:check|lint|ci)|prettier\s+(?:\S+\s+)*?(?:--check|-c|--list-different|-l)(?=\s|$)|node\s+${RUNNER_PATH}(?:agents-md-check|library-check|lint-skills)\.js)(?![\w.-])`),
   ci: /^gh\s+(?:run\s+(?:view|watch|list)|pr\s+checks)(?![\w.-])/,
 };
 const SCOPED_RE = /--filter[= ]|--test-name-pattern|--testNamePattern|--testPathPattern|\s-t\s|\s-k\s|--grep[= ]|--include[= ]|--run\s+\S|[\w./-]+\.(?:spec|test)\.[cm]?[jt]sx?\b|[\w./-]+_test\.go\b|\btest_\w+\.py\b|::\w|[\w./-]+\.csproj\b|node\s+--test\s+[\w./-]+\.[cm]?js\b|cargo\s+test\s+[\w:]+|go\s+test\s+(?!\.\/\.\.\.)[\w./-]+/;
 // Nx: a monorepo runs every check through one launcher, and with no arm for it every Nx session scored 'test 0 /
-// build 0 / lint 0' and its checked commits as unchecked (audit 2026-10-10: 18 sessions, e.g. 0d070bcc ~70 nx runs).
+// build 0 / lint 0' and its checked commits as unchecked (audit 2026-10-10: 18 sessions, e.g. 5e550019 ~70 nx runs).
 // `nx <target> [project]`, `nx run <project>:<target>`, and `nx run-many | affected -t <targets>` - one call can be
 // several kinds (`-t test,lint,typecheck`). A typecheck is a build (`tsc` already is). Scoped: a test file
 // (`--testFile`), or one named project; `affected` and `run-many` over many projects are whole-suite.
@@ -671,7 +671,7 @@ export function classifyChecks(cmdCode: string, cmdShell?: string | null, bindin
   };
 }
 // A check run in the BACKGROUND writes its verdict to a log the session reads later, often in another turn: that read
-// is the check's result reaching the session (audit 2026-10-10, f24eb967: `cat $S/format.log; tail -5 $S/suite.log`
+// is the check's result reaching the session (audit 2026-10-10, 5e550008: `cat $S/format.log; tail -5 $S/suite.log`
 // carried 'format_exit=0' and 'Passed 1650', and the green claim beside it was scored unchecked).
 const LOG_READ_HEAD_RE = /^(?:cat|tail|head|less|more|bat|grep|egrep|rg|awk|sed|wc|jq)\s/;
 function readsCheckLog(cmdCode: string, cmdShell: string | null | undefined, bindings: Bindings | null | undefined, checkLogs: Set<string>): boolean {
@@ -702,7 +702,7 @@ function expandBound(text: unknown, bindings: Bindings | null | undefined): stri
 const GREEN_RE = /\b(?:all\s+(?:\d[\d,]*\s+)?tests?|tests?|test\s+suite|suite|build|lint|linter|typecheck|type-check|checks?|ci)\b[^.!?\n]{0,60}?\b(?:pass(?:es|ed|ing)?|green|succeed(?:s|ed)?|clean|ok)\b|\b\d[\d,]*\s*\/\s*\d[\d,]*\s+(?:tests?\s+)?pass(?:ed|ing)?\b/gi;
 // A suite or test NAMED with its count: 'Parser 716 green', 'Exporter 707 pass', 'Redo passes in full-suite order' -
 // the shapes a stop's `Result:` line takes, which GREEN_RE's keyword list never reads (audit 2026-10-11, session
-// 5984019e: 0 of 9 ask results matched). Case-sensitive on purpose: the name is a capitalised word. A pronoun or article
+// 5e550007: 0 of 9 ask results matched). Case-sensitive on purpose: the name is a capitalised word. A pronoun or article
 // is no name, a transitive 'passes the value' is no result, and a failure count in the same clause makes it no green.
 const GREEN_NAMED_RE = /\b(?!(?:It|This|That|These|Those|The|A|An|He|She|They|We|You|I|Which|Who|What|Where|When|Then|If|And|But|Or|So)\b)[A-Z][A-Za-z0-9_.-]*(?:\s+\d[\d,]*(?:\s*\/\s*\d[\d,]*)?)?\s+(?:pass(?:es|ed)?|green)\b(?!\s+(?:the|a|an|it|its|them|this|that|these|those|through|to|into|along|over|down|back)\b)/g;
 const FAILED_AFTER_RE = /^[^.!?\n;]{0,80}?\b(?:[1-9][\d,]*\s+(?:tests?\s+)?(?:failed|failing|failures?|errors?|red)\b|still\s+(?:red|failing))/i;
@@ -844,8 +844,8 @@ function foreignDocPath(p: unknown, cwd: unknown): boolean {
 }
 // A touched path as the project sees it: relative to the session's cwd, or null when it sits OUTSIDE the project (the
 // plugin cache, the temp dir, a sibling repo). A path-scoped rule's glob is the project's, so a file outside it attaches
-// nothing - the proxy scored `markdown-docs.md` used from two plugin-cache Reads (audit 2026-10-11, sessions a9e06780
-// and 5b9ce9c5). Windows spellings compare as one: backslashes, a drive letter in any case, Git Bash's `/c/...`. With no
+// nothing - the proxy scored `markdown-docs.md` used from two plugin-cache Reads (audit 2026-10-11, sessions 5e550055
+// and 5e550052). Windows spellings compare as one: backslashes, a drive letter in any case, Git Bash's `/c/...`. With no
 // cwd on record an absolute path is judged as written, the reading before this check.
 function projectRelPath(p: unknown, cwd: unknown): string | null {
   const winRoot = /^[A-Za-z]:[\\/]/.test(String(cwd || ''));
@@ -973,7 +973,7 @@ function plainResult(c: Block | null | undefined): string {
 }
 // A read whose result says the file - or a folder above it, down to the docs root - is not there read nothing:
 // `ls .alfred/docs/<dir>/ 2>&1; grep ... <dir>/<doc>.md 2>/dev/null` names only the missing folder (audit 2026-10-10,
-// 49cb4b82).
+// 5e550033).
 function missingInResult(text: string | null | undefined, p: unknown): boolean {
   if (!text || !p) return false;
   const parts = String(p).replace(/\\/g, '/').split('/');
@@ -1018,7 +1018,7 @@ function docsJsTouches(text: unknown, verbs: Set<string>): [string, 'bashReads' 
     }
   }
   if (verbs.has('where') && /^\S+#\S+ - /m.test(String(text))) out.push([DOCS_WHERE_ROW, 'bashReads']);
-  // The verbs that REWRITE docs without a `set` (audit 2026-10-11, session d9035363: `seed-ids` added 13 section ids to
+  // The verbs that REWRITE docs without a `set` (audit 2026-10-11, session 5e550057: `seed-ids` added 13 section ids to
   // two docs and the table printed 0 writes). `adr new` names each file it created or rewrote; `seed-ids` names a file
   // only on a per-file `ids added: <path> (+N)` line, else the run is one row of its own, as a `promote` that folded
   // sections into mainline is (its result lines name a section, never a path).
@@ -1106,7 +1106,7 @@ const skillBodyOf = (text: unknown): string => String(text || '')
   .replace(/^Base directory for this skill:.*\r?\n/, '')
   .trim();
 // The copy a session LOADED: the harness appends the run's arguments as `\n\nARGUMENTS: ...` after the body, and a
-// heading in them (a pasted brief) read as a section the source lacks (audit 2026-10-10, ca65b406: a false 'DIFFERS -
+// heading in them (a pasted brief) read as a section the source lacks (audit 2026-10-10, 5e550067: a false 'DIFFERS -
 // same sections, -4977 chars' for task-solve). No stack body spells that line, so the first one ends the body.
 const loadedBodyOf = (text: unknown): string => skillBodyOf(String(text || '').replace(/\n\nARGUMENTS: [\s\S]*$/, ''));
 const headingFingerprint = (text: unknown): string => String(text || '').split('\n')
@@ -1114,7 +1114,7 @@ const headingFingerprint = (text: unknown): string => String(text || '').split('
 // One short hash per PARAGRAPH, with what the harness expands read as one token on both sides: a `${VAR}` placeholder
 // and any absolute path (the expansion of one) become `<P>`, so only an edit moves a hash. The heading list and the
 // char count missed offsetting edits - a body that lost a sentence, gained a clause and had a line rewritten, 50 chars
-// net, read 'same' (audit 2026-10-11, session d56562c7).
+// net, read 'same' (audit 2026-10-11, session 5e550058).
 const EXPANDED_RE = /\$\{[A-Za-z_][A-Za-z0-9_]*\}[^\s`'"()<>\]]*|(?<![\w.~-])(?:[A-Za-z]:)?[\\/][^\s`'"()<>\]]*/g;
 const paraFingerprint = (text: unknown): string[] => String(text || '').replace(/\r\n?/g, '\n').split(/\n[ \t]*\n/)
   .map((p) => p.replace(EXPANDED_RE, '<P>').replace(/\s+/g, ' ').trim()).filter(Boolean)
@@ -1352,7 +1352,7 @@ export function loadPluginLayers(claudeDir: string): PluginLayers {
 }
 
 // A stamp written between the session's first and last rows: the session's own update (or one beside it) wrote it,
-// so rows before it ran on the prior install (audit 2026-10-10, 229e2715: a mid-session update read as 'installed
+// so rows before it ran on the prior install (audit 2026-10-10, 5e550061: a mid-session update read as 'installed
 // before this session ran'). Compared as instants - a stamp carries no milliseconds, a transcript row does.
 function installedDuring(installed: string | null, firstTs: string | null | undefined, lastTs: string | null | undefined): boolean {
   const [i, a, b] = [Date.parse(installed ?? ''), Date.parse(firstTs ?? ''), Date.parse(lastTs ?? '')];
@@ -1438,7 +1438,7 @@ function applySessionRoster(inv: Inventory, main: Stats, registered: ReadonlySet
   const from: string[] = [];
   // The roster spells a plugin item with its scope (`alfred-code:aspnet-verifier`) or under an older release's name
   // (a pre-2.2.0 spelling), while every use is keyed through houseBare - so a dispatched seat read unused beside its own
-  // 'observed' row, and its preloads read as slash commands (audit 2026-10-10 C06: 9a4ef375, bc2fa83e, 69dbed46).
+  // 'observed' row, and its preloads read as slash commands (audit 2026-10-10 C06: 5e550040, 5e550059, 5e550070).
   // Both sides go through the one function, once.
   // A roster name `<p>:<n>` folds into `<n>` when a file backs `<n>` and `<p>` names no registered plugin: it is a copy
   // under a folder's name (a nested project's own listing), not another item, so the total stays the true inventory.
@@ -1462,7 +1462,7 @@ function applySessionRoster(inv: Inventory, main: Stats, registered: ReadonlySet
   return out;
 }
 // The always-on rules the session was GIVEN (its `instructions` attachment) join the disk's rules, so a rule since
-// renamed or removed is still in the session's inventory (f10cb06a: seven `baseline-*` rules invisible).
+// renamed or removed is still in the session's inventory (5e550034: seven `baseline-*` rules invisible).
 function applySessionRules(inv: Inventory, main: Stats): Inventory {
   const files = main.instructionFiles || [];
   const given = files.map((f) => (/\/\.claude\/rules\/(.+\.md)$/.exec(f.path) || [])[1]).filter((n): n is string => Boolean(n));
@@ -1664,7 +1664,7 @@ function buildVintage(inv: Inventory, main: Stats): Vintage {
   const rows: VintageRow[] = [];
   const loaded = main.loadedSkillBodies || {};
   // A name the session ran under a scope or an older release's spelling is looked up as the install keys it now
-  // (audit 2026-10-10, e499fc94: three pre-rename skills read 'current source unreachable' beside their renamed files).
+  // (audit 2026-10-10, 5e550047: three pre-rename skills read 'current source unreachable' beside their renamed files).
   const sourceOf = (name: string): SkillItem | undefined => {
     const hits = [name, String(name).split(':').pop() ?? '', houseBare(name)].map((n) => bySkill.get(n)).filter((e): e is SkillItem => e !== undefined);
     return hits.find((e) => e.file) || hits[0];
@@ -2399,7 +2399,7 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
     }
     // What the session sent before its first answer - the typed prompt and a slash run's expansion - is the session's
     // own, not the install's: a /task-solve opening of ~112k chars sat inside a '139.4k standing inventory' that the
-    // report charged to the install (audit 2026-10-10 C06, 8f44a003).
+    // report charged to the install (audit 2026-10-10 C06, 5e550053).
     if (!foreign && !s.firstMsgCtx && o.type === 'user' && o.message) {
       const c = o.message.content;
       s.floorPromptChars += typeof c === 'string' ? c.length
@@ -2442,8 +2442,8 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
         // directory on disk stops being the moment the install moves - the drift that had reports
         // scoring a session against skills it never had.
         // A prompt the person typed while the model was busy arrives as a `queued_command` attachment, never as a user
-        // row - one authorized a seat dispatch, and the header read 'user prompts 3' over 5 (audit 2026-10-10, bda299a8
-        // and a6a24815). A task notification rides the same attachment and is no person.
+        // row - one authorized a seat dispatch, and the header read 'user prompts 3' over 5 (audit 2026-10-10, 5e550064
+        // and 5e550048). A task notification rides the same attachment and is no person.
         if (at.type === 'queued_command' && !foreign && at.commandMode !== 'task-notification'
           && (at.humanTurn === true || (at.origin && at.origin.kind === 'human'))) {
           const p = at.prompt;
@@ -2455,7 +2455,7 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
         }
         // What the session was GIVEN as standing instructions - each CLAUDE.md / AGENTS.md / always-on rule with its
         // text - is the session-start `instructions` attachment. The analyzer never read it, so the floor was one number
-        // and a rule loaded under its old and new name was invisible (audit 2026-10-10, d37841e9: 34,059 chars twice).
+        // and a rule loaded under its old and new name was invisible (audit 2026-10-10, 5e550030: 34,059 chars twice).
         if (at.type === 'instructions' && Array.isArray(at.files) && !foreign && !s.instructionFiles) {
           s.instructionFiles = at.files.filter((x) => x && typeof x.path === 'string').map((x) => ({
             path: (x.path ?? '').replace(/\\/g, '/'), type: x.type || null, chars: typeof x.content === 'string' ? x.content.length : 0,
@@ -2493,7 +2493,7 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
           }
           // A hook the harness CANCELLED - at its timeout (`timedOut`) or otherwise - gave no verdict: a PreToolUse gate that
           // times out does not gate, and the instrumentation hook writes no ledger row, so its call reads UNJOINED (audit
-          // 2026-10-11, session 2ca8e8ee: 5 timeouts against the 10s cap, one the stop contract's ask-shape gate).
+          // 2026-10-11, session 5e550009: 5 timeouts against the 10s cap, one the stop contract's ask-shape gate).
           if (at.type === 'hook_cancelled' && !foreign) {
             const hook = hookFileOf(at);
             const e = s.hookTimeouts[hook] || (s.hookTimeouts[hook] = { timedOut: 0, cancelled: 0, maxMs: 0, timeoutMs: null, events: {} });
@@ -2505,7 +2505,7 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
             if (at.toolUseID) (s.hookCancelsByCall[at.toolUseID] = s.hookCancelsByCall[at.toolUseID] || []).push({ hook, ms: Number(at.durationMs) || null, timedOut: !!at.timedOut });
           }
           // A PreToolUse hook that answers `hookSpecificOutput.updatedInput` REWROTE the call: what ran is not what the
-          // model wrote, so an error on that call is the rewrite's first suspect (audit 2026-10-11, session ae38c08f: a
+          // model wrote, so an error on that call is the rewrite's first suspect (audit 2026-10-11, session 5e550054: a
           // guard's rewrite of 1 of 149 Bash calls caused its error, and the report blamed the model's heredoc).
           if (at.type === 'hook_success' && !foreign && at.toolUseID && String(at.stdout || '').includes('updatedInput')) {
             const hso = (hookJsonOf(at.stdout) || {}).hookSpecificOutput;
@@ -2557,7 +2557,7 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
     if (style.inject.some((m) => raw.includes(m))) s.styleInjections++;
     // The session's window is its ACTIVITY - a user, assistant, system or attachment row. A queued `/clear` 3h41m after
     // the last turn (a `queue-operation` row) stretched 'Session 5h 17m' and read the ledger as covering ~30% of it
-    // (audit 2026-10-10, bc2fa83e); such a tail is kept apart and printed as idle.
+    // (audit 2026-10-10, 5e550059); such a tail is kept apart and printed as idle.
     const lastBefore = s.lastTs;
     if (o.timestamp) {
       if (!s.anyFirstTs) s.anyFirstTs = o.timestamp;
@@ -2660,7 +2660,7 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
     // match dropped every marker after the first on a line.
     // A slash run's body is the isMeta row the expansion writes right after the command (`Base directory for this
     // skill: ...`), never an `invoked_skills` attachment - and a manual-only skill is in no roster, so without it the
-    // run read as a harness command (11b595da: 'No skill or slash-command run', 'used 0 of 72').
+    // run read as a harness command (5e550056: 'No skill or slash-command run', 'used 0 of 72').
     // A Skill CALL's body is the same isMeta row, written after the call's result and naming the call in
     // `sourceToolUseID` - read only from `invoked_skills` (a compaction's copy), 12 of 14 vintage rows of an
     // uncompacted session said 'body not captured' over a body the transcript held (audit 2026-10-10 C04).
@@ -2689,7 +2689,7 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
         slashPending = null;
       } else if (o.isMeta && !o.isCompactSummary && txt.trim() && !/^\s*</.test(txt)) {
         // A COMMAND's expansion carries no `Base directory` line: `/alfred-code:update` loaded 63,950 chars as one isMeta
-        // row and the vintage said no copy existed (audit 2026-10-10, 229e2715). The harness's own rows open with a tag.
+        // row and the vintage said no copy existed (audit 2026-10-10, 5e550061). The harness's own rows open with a tag.
         const body = loadedBodyOf(txt);
         if (body) s.loadedSkillBodies[slashPending.name] = { chars: body.length, headings: headingFingerprint(body), paras: paraFingerprint(body), path: null, ts: o.timestamp || null, via: 'command' };
         slashPending = null;
@@ -2700,7 +2700,7 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
       for (const b of o.message.content) if (b && b.type === 'tool_result' && skillCallIds.has(b.tool_use_id)) lastSkillResult = skillCallIds.get(b.tool_use_id);
     }
     // A seat's frontmatter `skills:` arrive as isMeta rows spelled like a slash turn plus `<skill-format>true` - a
-    // preload, never a command the session ran (audit 2026-10-10, bc2fa83e: six preloads scored 'slash command x1').
+    // preload, never a command the session ran (audit 2026-10-10, 5e550059: six preloads scored 'slash command x1').
     const preloadRow = o.type === 'user' && o.isMeta && o.message && raw.includes('<command-name>') && raw.includes('<skill-format>true</skill-format>');
     if (preloadRow) {
       const c = o.message?.content;
@@ -2789,11 +2789,11 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
             afterCompaction = false;
           }
           // An image result is billed as pixels, never as its base64 text: what it cost is the context growth of the turn
-          // that carried it, net of the text results and the previous answer's output (audit 2026-10-10, b35afe70: 70
+          // that carried it, net of the text results and the previous answer's output (audit 2026-10-10, 5e550035: 70
           // screenshots read as 'Read ~933' and a spike cause '~2 tok', where the growth said ~64k).
           // The CARRY: every image already in context is re-sent as cache-read on this message too, until a compaction
           // or a /clear drops it - priced on arrival only, 29 screenshots read '~78.2k tok' where the carry was ~6.5M
-          // (audit 2026-10-11, session 7f8803eb, 12.6% of its cache-read), and no waste analysis named them.
+          // (audit 2026-10-11, session 5e550015, 12.6% of its cache-read), and no waste analysis named them.
           if (!foreign && liveImgTok && ctx > 0) s.imageCarryTok = (s.imageCarryTok || 0) + liveImgTok;
           const imgN = pending.reduce((n, p) => n + (p.images || 0), 0);
           let imgTok = 0;
@@ -2866,7 +2866,7 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
           if (readTarget) {
             info.readTarget = readTarget;
             if (isBuildDirRead(readTarget)) info.buildDir = true;
-            // One file, one key: a relative shell read and an absolute Read of it are the same file (516e653d keyed
+            // One file, one key: a relative shell read and an absolute Read of it are the same file (5e550063 keyed
             // OrderCompletionHandler.cs twice), resolved against the call's own cwd.
             const key = resolveAt(typeof o.cwd === 'string' && o.cwd ? String(o.cwd).replace(/\\/g, '/') : null, readTarget) || readTarget;
             const cur = rereadTrackers[rereadTrackers.length - 1];
@@ -2910,7 +2910,7 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
           if (FLOW_SKILL_RE.test(houseBare(c.input.skill))) stopFlowOpen = true;
           // While a FLOW skill's cycle is open, a reference skill loaded for it - after the flow's own clarify ask, many
           // messages in - serves that cycle; only another flow skill opens a phase of its own (audit 2026-10-10,
-          // b35afe70: a plugin reference loaded after the design step's ask took 148 of 180 msgs from task-solve).
+          // 5e550035: a plugin reference loaded after the design step's ask took 148 of 180 msgs from task-solve).
           const flowOpen = activeInvoke && FLOW_SKILL_RE.test(houseBare(activeInvoke.skill)) && !FLOW_SKILL_RE.test(houseBare(c.input.skill));
           if (activeInvoke && activeInvoke.skill !== c.input.skill && (flowOpen || (activeInvoke.msgs <= 5 && !askSinceInvoke))) {
             if (!companionOf[c.input.skill]) companionOf[c.input.skill] = activeInvoke.skill;
@@ -2972,7 +2972,7 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
             s.efficiency.checkLogReads = (s.efficiency.checkLogReads || 0) + 1;
           }
           // A newline opens a command as `;` does: `cd <repo>` / `git add ...` / `git commit -F - <<'EOF'` on three lines
-          // counted 0 and printed 'git commits 0' over a receipted commit (audit 2026-10-10 C05: 390aebcb, 49cb4b82, f6c591fa).
+          // counted 0 and printed 'git commits 0' over a receipted commit (audit 2026-10-10 C05: 5e550038, 5e550033, 5e550023).
           const commits = (cmdCode.match(/(?:^|[;&|(\n]\s*)git\s+(?:-[\w-]+(?:[= ]\S+)?\s+)*commit\b/g) || []).length;
           const merges = (cmdCode.match(/(?:^|[;&|(\n]\s*)gh\s+pr\s+merge\b/g) || []).length;
           if (COMPLETED_STAMP_RE.test(cmdStr)) stopFlowOpen = false;
@@ -3000,23 +3000,23 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
             const rootAlt = roots.map((r) => r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
             const docPathRe = new RegExp(`(?:^|[\\s"'\`=(])((?:[^\\s"'\`;|&)]*/)?(?:${rootAlt})[^\\s"'\`;|&)]+)`, 'g');
             // The command's own bindings are read as the literals they stand for: `P=<plan>; cat > $P` wrote the
-            // session's one plan and the table never listed it (audit 2026-10-10, b35afe70).
+            // session's one plan and the table never listed it (audit 2026-10-10, 5e550035).
             const docShell = expandBound(cmdShell, bindings);
             const docStr = expandBound(cmdStr, bindings);
             // Where each segment runs: the row's cwd, moved by a literal `cd` - so `cd <parent>` then
-            // `<sibling>/.alfred/docs/...` is the sibling's doc (audit 2026-10-10, 49cb4b82).
+            // `<sibling>/.alfred/docs/...` is the sibling's doc (audit 2026-10-10, 5e550033).
             let anchor = typeof o.cwd === 'string' && o.cwd ? String(o.cwd).replace(/\\/g, '/') : null;
             for (const seg of docShell.split(/&&|\|\||;|\n/)) {
               const head = segmentHead(seg);
               const cd = /^cd\s+(["']?)([^\s"'$`]+)\1\s*$/.exec(head.trim());
               if (cd) { anchor = resolveAt(anchor, cd[2]); continue; }
               // An existence test names a path and reads none of it: `[ -e "$p" ]`, `test -f`, `ls`, and a `for` list
-              // feeding only such tests (audit 2026-10-10, f10cb06a: seven docs scored a read by one existence loop).
+              // feeding only such tests (audit 2026-10-10, 5e550034: seven docs scored a read by one existence loop).
               const probe = DOC_PROBE_HEAD_RE.test(head) || loopOnlyProbes(seg, docShell);
               // An in-place edit is a write, never a read (`sed -i '' 's/.../' <plan>`, `perl -0pi -e ...`).
               const inPlace = IN_PLACE_HEAD_RE.test(head);
               // A grep's PATTERN is text it searches for, never a file it reads: `grep -c '<a line naming a doc>'
-              // AGENTS.md` read AGENTS.md and scored the named doc a read (audit 2026-10-11, session bca100bd).
+              // AGENTS.md` read AGENTS.md and scored the named doc a read (audit 2026-10-11, session 5e550049).
               const patterns = pipeStages(seg).flatMap(([from, stage]) => {
                 const sh = segmentHead(stage);
                 const off = from + stage.length - sh.length;
@@ -3030,7 +3030,7 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
                 if (/[*?\[]/.test(p)) continue; // a GLOB names no one document
                 const hit = roots.find((r) => p.includes(r));
                 if (!hit) continue;
-                // Another project's docs are not this project's (audit 2026-10-10, 49cb4b82: `../<sibling>/...` cards).
+                // Another project's docs are not this project's (audit 2026-10-10, 5e550033: `../<sibling>/...` cards).
                 if (foreignDocPath(resolveAt(anchor, p) || p, s.cwd)) continue;
                 const rel = p.slice(p.indexOf(hit) + hit.length);
                 // Only a DOCUMENT: keying on every token under the docs root produced 79 rows for
@@ -3052,7 +3052,7 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
                   ? new RegExp(`open\\(\\s*${varBound[1]}\\s*,[^)]*["']w["']|\\b${varBound[1]}\\.write_(text|bytes)\\(|\\bio\\.open\\(\\s*${varBound[1]}\\s*,[^)]*["']w["']`).test(docStr)
                   : false;
                 // A runtime handed the path as an ARGUMENT whose script reads its argv and writes a file:
-                // `python3 - "$P" <<'PY' ... open(p,'w')` - the plan edits of b35afe70 and ecea6d56 read as reads.
+                // `python3 - "$P" <<'PY' ... open(p,'w')` - the plan edits of 5e550035 and 5e550071 read as reads.
                 const argvWrite = !assigned && RUNTIME_HEAD_RE.test(head) && ARGV_READ_RE.test(docStr) && SCRIPT_WRITE_RE.test(docStr);
                 // `rm` CLEARS a receipt - counting it as a write reported a written document that
                 // was in fact deleted; and `mkdir -p <dir>` is neither read nor write of a document.
@@ -3081,7 +3081,7 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
         }
         if (c.name === 'AskUserQuestion') askSinceInvoke = true;
         // An ask is an ANSWER surface too: a flow's stop reports its `Result:` inside the question, never as end_turn
-        // prose, so a conforming run's green claims were never scored (audit 2026-10-11, session 5984019e: 9 asks).
+        // prose, so a conforming run's green claims were never scored (audit 2026-10-11, session 5e550007: 9 asks).
         if (c.name === 'AskUserQuestion' && !foreign && c.input && Array.isArray(c.input.questions)) {
           const asked = proseOf(c.input.questions.map((q) => String((q && q.question) || '')).join('\n'));
           if (asked && claimsGreen(asked)) {
@@ -3214,7 +3214,7 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
         if (imgs && imgStat) imgStat.images = (imgStat.images || 0) + imgs;
         if (!info) continue;
         // A correction TYPED into an ask (its Other field) waits on a save like a typed prompt (audit 2026-10-10 C15,
-        // 4f1c2ebb): communication-reminder logs it as a `correction` row `via: ask-answer`, so the row reading the
+        // 5e550041): communication-reminder logs it as a `correction` row `via: ask-answer`, so the row reading the
         // transcript reads it too - the same marker test, the same length cap, an offered label never counted.
         if (info.name === 'AskUserQuestion' && !c.is_error)
           for (const a of typedAskAnswers(info.questions, o.toolUseResult, text))
@@ -3250,7 +3250,7 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
           /Blocked: sleep\b/.test(text);                    // the Bash tool's own foreground-sleep block
         // The harness's own prefix for a PreToolUse denial names the event whatever the guard wrote: docs-session's hold
         // opens 'Docs not read yet' and landed in the errors column, in no denials-by-hook row (audit 2026-10-10 C23:
-        // 81264f0d, a3d497f8, c5000cb1, f24eb967). Its ledger row names the hook (joinUnattributedDenials).
+        // 5e550066, 5e550044, 5e550065, 5e550008). Its ledger row names the hook (joinUnattributedDenials).
         const readsAsBlock = c.is_error && (MCP_TOOL_RE.test(info.name) ? HOOK_DENIAL_SHAPE_RE.test(text)
           : (/\bBlocked\b/.test(text) || /\bDo NOT retry\b/i.test(text) || /^\s*(?:\[[^\]]*\]\s*)?PreToolUse:\w+ hook error:/.test(text)));
         const isHookBlock = readsAsBlock && !harnessDenial;
@@ -3263,7 +3263,7 @@ async function analyzeTranscript(file: string, window: TimeWindow | null | undef
             // An occurrence that classified as NOTHING - a bare `VAR=<path>` binding, a `mkdir` of
             // its directory - must not open a row: an all-zero row is one of the 79 the report
             // printed for ~6 real documents.
-            // A read whose result says the file is not there read nothing (audit 2026-10-10: ca65b406 and 49cb4b82
+            // A read whose result says the file is not there read nothing (audit 2026-10-10: 5e550067 and 5e550033
             // scored `code-style/CODE-STYLE.md +1r` over 'No such file or directory').
             if (e.r && !e.w && !e.c && missingInResult(plainResult(c), e.p)) continue;
             if (!e.w && !e.c && !e.r) continue;
@@ -3445,7 +3445,7 @@ function imageLine(main: Stats, agents: AgentStats[]): string | null {
 }
 // Calls whose input a PreToolUse hook REWROTE (`updatedInput`), by hook, and each error such a call returned with the
 // hook named - one line both renderers print under the TOOLS table. Without it an error the rewrite caused read as
-// the model's own (audit 2026-10-11, session ae38c08f).
+// the model's own (audit 2026-10-11, session 5e550054).
 function rewriteLine(main: Stats, agents: AgentStats[], tools: Dict<{ rewrites?: number; rewriteErrors?: { ts: string | null; hooks: string[] }[] }>): string | null {
   const n = Object.values(tools).reduce((k, t) => k + (t.rewrites || 0), 0);
   if (!n) return null;
@@ -3490,7 +3490,7 @@ function summarizeCauses(pending: Pending[], imageTok: number | null = 0): strin
 
 // cost-state sums every model the session billed, its seats included, so the main transcript alone is the wrong
 // subtrahend: one session printed a 66.5M 'untranscribed' gap where main + seats left 17.6M (audit 2026-10-10,
-// e499fc94). The seats' transcripts are subtracted before the remainder is named untranscribed.
+// 5e550047). The seats' transcripts are subtracted before the remainder is named untranscribed.
 function reconcileUntranscribed(main: Stats, agents: AgentStats[]): void {
   if (!main.costState) return;
   const seats = agents.reduce((n, a) => n + ((a.stats && a.stats.total && a.stats.total.cacheRead) || 0), 0);
@@ -3838,7 +3838,7 @@ function readBlockLedger(target: string | null | undefined, sessionId: string | 
     if (fs.statSync(target).isDirectory()) {
       // The docs root's `hook-blocks/` folder names a ledger `<sid>.jsonl`; a session bundle keeps it beside the transcript
       // as `hook-blocks-<sid>.jsonl`. Reading only the first gave a bundle folder a silent measured zero (audit
-      // 2026-10-10, 05c925e9: '0 whole-file denial(s)' over a ledger holding 4) - now neither found says so.
+      // 2026-10-10, 5e550060: '0 whole-file denial(s)' over a ledger holding 4) - now neither found says so.
       // In a bundle `<sid>.jsonl` is the transcript itself, never its ledger.
       const self = transcript ? path.resolve(transcript) : null;
       const own = sessionId ? [`hook-blocks-${sessionId}.jsonl`, `${sessionId}.jsonl`].map((n) => path.join(target, n)).find((f) => fs.existsSync(f) && path.resolve(f) !== self) : null;
@@ -3881,7 +3881,7 @@ function readBlockLedger(target: string | null | undefined, sessionId: string | 
       if (o.ts) out.rowTs.push({ ts: Date.parse(o.ts), hook: o.hook });
       const e: HookBlockStat = out.byHook[o.hook] || (out.byHook[o.hook] = { blocks: 0, reasons: new Map(), events: new Set(), tools: new Set() });
       e.blocks += 1;
-      // Who was blocked (audit 2026-10-10 C07, 0498718d): the block row carries `agent` - a seat's id, or null for the
+      // Who was blocked (audit 2026-10-10 C07, 5e550039): the block row carries `agent` - a seat's id, or null for the
       // main session. A row from before the field has none, and is counted apart, never guessed.
       if (Object.hasOwn(o, 'agent')) { if (o.agent) { out.seatRows = (out.seatRows || 0) + 1; e.seat = (e.seat || 0) + 1; } else out.mainRows = (out.mainRows || 0) + 1; }
       if (o.event) e.events.add(o.event);
@@ -4008,7 +4008,7 @@ function turnCheckAdvice(sessions: string[] | string, projectRoot: string, exclu
 // a failed Skill load - changed nothing and loaded nothing. A red run the test-first method meant is no
 // streak: with that method in context (loaded earlier in the file, or preloaded by the seat) and a call
 // description that expects red ('expecting the new test red', 'expecting it to fail'), it is counted as
-// intended red, outside the streaks (audit 2026-10-10, session ca65b406: 2 such runs read as streaks).
+// intended red, outside the streaks (audit 2026-10-10, session 5e550067: 2 such runs read as streaks).
 const newRootCause = () => ({ streaks: 0, beforeFix: 0, inContext: 0, preloaded: 0, afterFix: 0, missed: 0, noFix: 0, unmatched: 0, intended: 0, testFirstRed: 0 });
 const ROOT_CAUSE_SKILL_RE = /(?:^|:)(?:alfred-)?habits-root-cause$/;
 const TEST_FIRST_SKILL_RE = /(?:^|:)(?:alfred-)?habits-test-first$/;
@@ -4281,7 +4281,7 @@ export function hookJoinStats(main: JoinMain, agents: AgentStats[], hookLog: Joi
     let runnerUp: { r: JoinRow; d: number } | null = null;
     for (const r of rowsIdx) {
       if (r.used || r.tool !== c.tool) continue;
-      // A row naming another file or description is another call, however close in time (bc2fa83e: four Edits of one
+      // A row naming another file or description is another call, however close in time (5e550059: four Edits of one
       // batch took each other's rows by nearest stamp). A masked detail may be spelled apart, so it never excludes.
       if (otherDetail(c, r)) continue;
       const d = Math.abs(r.ms - t);
@@ -4296,7 +4296,7 @@ export function hookJoinStats(main: JoinMain, agents: AgentStats[], hookLog: Joi
   }
   // Pass 3 - an older row (no id) the time budget missed: the same tool naming the same detail (the Bash description, the
   // file's basename, the skill), written between the call and its result - PreToolUse fires in that span, however late a
-  // batched call runs. Calls take rows in order, so two Edits of one file pair first with first (d37841e9: 'Check for
+  // batched call runs. Calls take rows in order, so two Edits of one file pair first with first (5e550030: 'Check for
   // legacy capabilities rule files' 869ms late read as an UNJOINED call plus an orphan row naming that same text).
   let matchedByDetail = 0;
   // A call whose own instrumentation hook the harness cancelled has no row because the hook never wrote one - name that
@@ -4325,7 +4325,7 @@ export function hookJoinStats(main: JoinMain, agents: AgentStats[], hookLog: Joi
   const unmatchedRows = rowsIdx.filter((r) => !r.used).map((r) => ({ ts: r.ts, tool: r.tool }));
   // A call a pass JOINED is covered whatever its stamp: Windows PreToolUse lag ran 788-5,616ms on 6 of 13 calls of one
   // session, so a joined call stamped before the ledger's first row read 'outside the ledger window' and printed the
-  // false 'wired mid-session' cause (audit 2026-10-11, session 5b9ce9c5). Only an UNJOINED call is judged by its stamp.
+  // false 'wired mid-session' cause (audit 2026-10-11, session 5e550052). Only an UNJOINED call is judged by its stamp.
   const joined = (c: CallRef): boolean => joinedById.has(c) || joinedByTime.has(c);
   const inTsWindow = (c: CallRef): boolean => ms(c.ts) >= firstMs - HOOK_LATENCY_MS && ms(c.ts) <= lastMs + HOOK_LATENCY_MS;
   const inWin = allCalls.filter((c) => joined(c) || inTsWindow(c)).length;
@@ -4353,7 +4353,7 @@ function windowSource(main: Stats): string | null {
   if (!rem && !cs) return null;
   // The reminder is written once, at the start: a `/model` switch after it leaves the reminder naming the model the
   // session no longer runs on, and the line named the wrong model over 34 of 34 messages billed to the other one (audit
-  // 2026-10-20 C41, 40c4e87c). The assistant rows' majority wins when it disagrees with the reminder's base id; the
+  // 2026-10-20 C41, 5e550072). The assistant rows' majority wins when it disagrees with the reminder's base id; the
   // window suffix is taken from cost-state's id of that model when it carries one.
   const base = (id: unknown): string => String(id).replace(/\[[^\]]*\]$/, '');
   const ran = Object.entries(main.byModel || {}).filter(([m, t]) => m && !m.startsWith('<') && t && t.msgs).sort((a, b) => b[1].msgs - a[1].msgs);
@@ -4776,7 +4776,7 @@ function vintageMarkdown(invUse: InventoryUse | null | undefined, main: Stats, o
     out.push('| Stack install | no `alfred-code.stamp` reachable - the install version this session loaded is UNKNOWN, do not assume today\'s |');
   }
   // Written by the instrumentation hook on each call, from the plugin it ran from - so it holds when the stamp is gone
-  // or post-dates the session (audit 2026-10-11 SD14, session cc87fa6c).
+  // or post-dates the session (audit 2026-10-11 SD14, session 5e550026).
   if (ledgerVer) out.push(`| Stack loaded | ${ledgerVer} - the tool-usage ledger's \`version\`, read by the hook from the install it ran from |`);
   out.push(`| Inventory source | ${(v && v.inventoryWhy) || (invUse && invUse.source.skills_agents_rules) || '-'} |`, '');
   const rows = (v && v.rows) || [];
@@ -5279,7 +5279,7 @@ function checkReport(file: string): CheckResult {
     });
   }
   // The skeleton's TOKEN VERDICT asks for `avoidable <N of M tok, P%>`, a measured share; a verdict that says 'small' or
-  // 'none' with no number printed clean (audit 2026-10-10, 229e2715 and b35afe70: the measured share was 1.7%).
+  // 'none' with no number printed clean (audit 2026-10-10, 5e550061 and 5e550035: the measured share was 1.7%).
   const verdicts: CheckResult['verdicts'] = [];
   lines.forEach((line, i) => {
     if (!/TOKEN VERDICT/.test(line) || /^\s*[_>]/.test(line)) return;
@@ -5290,7 +5290,7 @@ function checkReport(file: string): CheckResult {
   return { file, rows: judgment, badLocators, verdicts, emptyClaims: emptyTableClaims(lines, authored), transcript, transcriptLines };
 }
 // A judgment line that says a machine table printed nothing ('none printed', 'no rows', 'nothing flagged') while this
-// report's own table of that name has rows (audit 2026-10-20 C40, fc4fec40: 'Sweep 1 - unheld-stop candidates: none
+// report's own table of that name has rows (audit 2026-10-20 C40, 5e550062: 'Sweep 1 - unheld-stop candidates: none
 // printed in the Environment table' over an Environment row printing 6). The name is a key row's label in a key-value
 // table (`| | |` header - the row is printed only when it has something, so an absent label is never judged), or the
 // heading of a machine section holding a column table ('Guard blocks', 'Skills').

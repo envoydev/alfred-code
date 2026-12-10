@@ -1,7 +1,7 @@
 ---
 name: ionic-angular-verifier
 description: "Use once every ionic-angular-implementer task has landed: a read-only gate over the assembled Ionic/Capacitor work against the plan and TS quality that reruns ionic build/test, defers the device E2E (deferred_runs), returns a punch-list. Do NOT use to fix or verify web Angular or extensions."
-tools: LSP, Read, Skill, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Skill, Bash, Grep, Glob, WebFetch
 model: sonnet
 effort: xhigh
 maxTurns: 350

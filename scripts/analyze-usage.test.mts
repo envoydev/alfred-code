@@ -395,7 +395,7 @@ test('harness denials never count as stack hook blocks, and stay visible as thei
     fs.rmSync(dir, { recursive: true, force: true });
 });
 
-// Usage audit 2026-11-19 (bcb7d392): an MCP server's own error body that says 'Blocked' or 'Do NOT retry' was filed as a
+// Usage audit 2026-11-19 (5e550001): an MCP server's own error body that says 'Blocked' or 'Do NOT retry' was filed as a
 // guard block with no ledger row behind it. On an mcp__ call only the harness's hook prefix or a hook's bracket counts.
 test('an MCP error body that says Blocked is no guard block; a guard denial of an MCP call still is', () => {
     const dir = tmp();
@@ -578,7 +578,7 @@ test('the window tier names its source, and an abandoned session says so', () =>
     fs.rmSync(dir, { recursive: true, force: true });
 });
 
-// Audit 2026-10-20 C41 (40c4e87c): a `/model` switch before the first assistant row left the reminder naming the
+// Audit 2026-10-20 C41 (5e550072): a `/model` switch before the first assistant row left the reminder naming the
 // model the session never ran on, and the line said so over 3 of 3 messages billed to the other one.
 test('C41: after a mid-session /model the assistant messages name the model, not the stale reminder', () => {
     const dir = tmp();
@@ -598,7 +598,7 @@ test('C41: after a mid-session /model the assistant messages name the model, not
     fs.rmSync(dir, { recursive: true, force: true });
 });
 
-// Audit 2026-10-20 C41 (685c2f93): a shell / CI linter and a shell syntax pass are checks.
+// Audit 2026-10-20 C41 (5e550069): a shell / CI linter and a shell syntax pass are checks.
 test('C41: shellcheck, actionlint, hadolint, yamllint, markdownlint and bash -n score as lint; a script run does not', () => {
     const kinds = (cmd: string) => classifyChecks(maskQuotedShell(cmd), cmd, new Map()).kinds.map((k) => k.kind);
     for (const cmd of ['shellcheck deploy.sh', 'actionlint', 'hadolint Dockerfile', 'yamllint .github', 'npx markdownlint-cli2 "**/*.md"', 'bash -n deploy.sh', 'sh -n x.sh']) {
@@ -1394,7 +1394,7 @@ test('scorecard: corrections are the hook\'s marker test, not a short turn after
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-// Audit 2026-10-11 SD14, session 5f9fec85: the pinned copy carries the owner's wh-clause lookbehind, so the saved share
+// Audit 2026-10-11 SD14, session 5e550021: the pinned copy carries the owner's wh-clause lookbehind, so the saved share
 // and the hook's probe rate judge a request like 'check how it should be wired' the same way - no correction.
 test('scorecard: a weak "it should" inside a wh-clause is no correction; standing alone it still is', () => {
   const dir = tmp();
@@ -1456,7 +1456,7 @@ test('scorecard: a correction is saved when a memory store follows within three 
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-test('scorecard: a correction typed into an ask waits on a save like a typed prompt; an offered label never does (audit 2026-10-10 C15, 4f1c2ebb)', () => {
+test('scorecard: a correction typed into an ask waits on a save like a typed prompt; an offered label never does (audit 2026-10-10 C15, 5e550041)', () => {
   const dir = tmp();
   const store = (id: string, ts: string) => scAsst(id, ts, usage(1, 0, 100, 5), [{ type: 'tool_use', id: `t${id}`, name: 'mcp__plugin_alfred-memory_alfred-memory__memory_store', input: { content: 'a lesson' } }]) + toolRes(ts, `t${id}`, 'stored'); // mcp-fixture
   const questions = [{ question: 'Ship it?', header: 'Ship', multiSelect: false, options: [{ label: 'Ship (Recommended)', description: 'a' }, { label: 'Hold', description: 'b' }] }];
@@ -2096,7 +2096,7 @@ test('--check-report reads no date as a locator, and checks only the judgment li
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
-// 11b595da: a slash run of a manual-only skill read as 'No skill or slash-command run' and 'used 0 of 72' - the
+// 5e550056: a slash run of a manual-only skill read as 'No skill or slash-command run' and 'used 0 of 72' - the
 // roster omits a `disable-model-invocation` skill, and its body arrives as the expansion's isMeta row.
 test('a slash run of a manual-only skill is a skill run, its body taken from the expansion row', () => {
   const dir = tmp();

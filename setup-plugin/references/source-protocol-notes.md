@@ -29,12 +29,12 @@ plugins run from: no probe, no archive.
 - **Guards first.** A Windows-form PATH (`C:\...;C:\...`, where Git Bash finds no coreutils and no `node`) stops
   the call on one `MISSING <tool>` line; the heal line goes in only then, since Claude Code asks before any PATH
   assignment and a heal in every block asked every user (live walk, 2026-11-20). An empty
-  `$TMP`, before any copy or marker write (session 5b9ce9c5 ran on and printed `RESOLVED TMP= ?` over an empty
+  `$TMP`, before any copy or marker write (session 5e550052 ran on and printed `RESOLVED TMP= ?` over an empty
   marker - 216k to repair).
 - **Only this session's marker is reused.** The resolve writes `$CLAUDE_CODE_SESSION_ID` into
   `$TMP/run-session`; a marker whose `$TMP/repo` is gone, whose session differs, or that names no session
   resolves fresh. A cleanup the user rejected left a marker that the next day's update reused - a 2.1.6 snapshot
-  with 2.1.8 installed, its preflight reading 'no change' (sessions a9e06780, bca100bd).
+  with 2.1.8 installed, its preflight reading 'no change' (sessions 5e550055, 5e550049).
 - The marker name is DERIVED from the project root - a readable prefix plus a hash of the whole root - so two
   sessions in two projects, or two sibling worktrees, never share one; a fixed name handed one run's `$TMP` to
   the other, and its cleanup deleted a live run's files. It and `$TMP` live under `$TMPDIR`: a sandboxed command
@@ -42,7 +42,7 @@ plugins run from: no probe, no archive.
 - **Two spellings.** On Windows `$TMP` is a Git Bash path the Read tool, `pwsh` and a native `node` cannot open;
   three sessions paid 209k-233k each rediscovering `cygpath -w`, so the resolve line prints the `WIN=` spelling once.
 - The protocol was read in ranges and twice when a 30,382-byte copy spilled past the Bash tool's output cap
-  (audit 2026-10-11, sessions 37d7a42c and 902182d2): the PowerShell route moved beside it then, and this file in
+  (audit 2026-10-11, sessions 5e550136 and 5e550134): the PowerShell route moved beside it then, and this file in
   2026-10-20.
 
 ## Fallbacks - no cache, or the download fails
@@ -58,7 +58,7 @@ plugins run from: no probe, no archive.
 ## The plugin-current check - its rarer cases
 
 - An update lands on disk and the session's HOOKS follow it at once - each hook launches from the newest cache
-  entry (measured on CLI 2.1.296, session 5f9fec85) - while the command and skill bodies, and their listings,
+  entry (measured on CLI 2.1.296, session 5e550021) - while the command and skill bodies, and their listings,
   stay on the version the session started with until a restart. `running=` is read BEFORE the resolve's own
   update: a fresh `claude plugin list` would report the version just installed.
 - Narrating a skipped check costs what the check would; a run that ASKED on one release behind spent 5 turns and

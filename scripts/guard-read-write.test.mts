@@ -431,8 +431,8 @@ test('audit 2026-10-10 C11: a seat\'s ranges are its own - the parent\'s rows ne
   const dir = capDir(); const f = path.join(dir, 'InviteHandlers.ts'); fs.writeFileSync(f, linesOf(738));
   const s = sid();
   assert.equal(readAt(f, 1, 260, s).status, 0, 'the main session reads 35%');
-  assert.equal(readAt(f, 299, 380, s, 'aced94b8').status, 0, 'the seat\'s first read, 51% alone, passes (3ce6b036 was blocked at 87%)');
-  assert.equal(readAt(f, 1, 120, s, 'aced94b8').status, 2, 'the seat\'s OWN second range past 60% still blocks');
+  assert.equal(readAt(f, 299, 380, s, '5e550117').status, 0, 'the seat\'s first read, 51% alone, passes (5e550116 was blocked at 87%)');
+  assert.equal(readAt(f, 1, 120, s, '5e550117').status, 2, 'the seat\'s OWN second range past 60% still blocks');
   assert.equal(readAt(f, 399, 200, s).status, 2, 'and the main session\'s own past 60% too');
 });
 
@@ -460,7 +460,7 @@ test('audit 2026-10-10 C11: rows read before an edit do not count against the ed
   const s = sid();
   for (const [o, l] of [[1, 200], [201, 200], [1361, 42]]) assert.equal(readAt(f, o, l, s).status, 0, `range ${o}+${l} of the 1468-line version`);
   fs.writeFileSync(f, linesOf(790)); const t = Date.now() / 1000 + 5; fs.utimesSync(f, t, t);
-  assert.equal(readAt(f, 601, 120, s).status, 0, 'a 15% read of the edited 790-line file is not blocked by the old version\'s rows (e499fc94)');
+  assert.equal(readAt(f, 601, 120, s).status, 0, 'a 15% read of the edited 790-line file is not blocked by the old version\'s rows (5e550047)');
   assert.equal(readAt(f, 1, 400, s).status, 2, 'the new version\'s own rows still reach the cap');
 });
 
@@ -469,8 +469,8 @@ test('audit 2026-10-10 C11: shell spans join the Read tool\'s range cap', () => 
   const s = sid();
   assert.equal(readAt(f, 1, 196, s).status, 0, 'Read 1-196 (30%)');
   assert.equal(readAt(f, 259, 394, s).status, 2, 'Read 259-652 blocked (90%)');
-  assert.equal(shellAt(dir, 'sed -n 197,500p server-messages.ts', s).status, 2, 'the sed span of the same file now blocks too: 77% (c5000cb1)');
-  assert.equal(shellAt(dir, "awk 'NR>=219 && NR<=490' server-messages.ts", s).status, 2, 'and an awk NR span (c6142301)');
+  assert.equal(shellAt(dir, 'sed -n 197,500p server-messages.ts', s).status, 2, 'the sed span of the same file now blocks too: 77% (5e550065)');
+  assert.equal(shellAt(dir, "awk 'NR>=219 && NR<=490' server-messages.ts", s).status, 2, 'and an awk NR span (5e550025)');
   assert.equal(shellAt(dir, 'tail -n 300 server-messages.ts', s).status, 2, 'and a tail');
   assert.equal(shellAt(dir, 'sed -n 197,240p server-messages.ts | grep -n foo', s).status, 0, 'a span into a filter prints nothing whole');
   assert.equal(shellAt(dir, 'sed -n 197,240p server-messages.ts', s).status, 0, 'a span inside the cap passes (37%)');
@@ -482,7 +482,7 @@ test('audit 2026-10-10 C11: shell spans join the Read tool\'s range cap', () => 
   assert.match(second.stderr, /at most 60%/, 'the denial states the cap');
 });
 
-// Audit 2026-10-11 SD16, session 5984019e: a sibling repo's 316-line service worker, Read 200+150 denied at 61% with the
+// Audit 2026-10-11 SD16, session 5e550007: a sibling repo's 316-line service worker, Read 200+150 denied at 61% with the
 // navigation remedy (that repo is in no index); the grep -C 3 fallback cut the handler at line 250 that held the answer.
 test('audit 2026-10-11 SD16: an out-of-project file is located with grep, and the cap denial says how many lines are left', () => {
   const dir = capDir(); const f = path.join(dir, 'index.js'); fs.writeFileSync(f, linesOf(632, 'js'));
@@ -509,14 +509,14 @@ test('audit 2026-10-10 C11: a markup template\'s denial names grep, never the sy
   const r = readAt(f, undefined, undefined, sid());
   assert.equal(r.status, 2, 'the whole read still blocks');
   assert.match(r.stderr, /grep -n/, 'the remedy is grep then a range');
-  assert.doesNotMatch(r.stderr, /get_symbols_overview/, 'no navigation call that cannot index markup (81264f0d)');
-  assert.match(r.stderr, /at most 60%/, 'the whole-file denial states the cap, never halves (7491ab75)');
+  assert.doesNotMatch(r.stderr, /get_symbols_overview/, 'no navigation call that cannot index markup (5e550066)');
+  assert.match(r.stderr, /at most 60%/, 'the whole-file denial states the cap, never halves (5e550118)');
   assert.doesNotMatch(r.stderr, /HALF the file/);
 });
 
 test('audit 2026-10-10 C11: an inverted grep prints the file minus its matches - judged like cat', () => {
   const dir = capDir(); fs.writeFileSync(path.join(dir, 'order-detail.page.ts'), linesOf(470)); fs.writeFileSync(path.join(dir, 'small.ts'), linesOf(50));
-  assert.equal(shellAt(dir, 'grep -v "^import" order-detail.page.ts', sid()).status, 2, 'grep -v over a 470-line source (0498718d, at twice its size since the 400-line threshold)');
+  assert.equal(shellAt(dir, 'grep -v "^import" order-detail.page.ts', sid()).status, 2, 'grep -v over a 470-line source (5e550039, at twice its size since the 400-line threshold)');
   assert.equal(shellAt(dir, 'cat order-detail.page.ts | grep -v "^import"', sid()).status, 2, 'and a cat piped into one');
   assert.equal(shellAt(dir, 'grep -vc "^import" order-detail.page.ts', sid()).status, 0, 'a count prints none of it');
   assert.equal(shellAt(dir, 'grep -v "^import" small.ts', sid()).status, 0, 'a small file is under the threshold');
@@ -528,15 +528,15 @@ test('audit 2026-10-10 C11: a loop over a few small literal files is sized per f
   for (const n of ['A', 'B', 'C', 'D']) fs.writeFileSync(path.join(sub, `${n}.cs`), linesOf(40));
   const cards = path.join(dir, 'cards'); fs.mkdirSync(cards);
   fs.writeFileSync(path.join(cards, 'one.md'), '# one\n' + 'text\n'.repeat(40)); fs.writeFileSync(path.join(cards, 'two.md'), '# two\n' + 'text\n'.repeat(40));
-  assert.equal(shellAt(dir, 'for f in Notifications/*.cs; do echo "== $f"; cat "$f"; done', sid()).status, 0, 'four 40-line files, 160 lines in all (49cb4b82)');
-  assert.equal(shellAt(dir, 'for f in cards/one.md cards/two.md; do cat "$f"; done', sid()).status, 0, 'two named task cards (fbfc2de4)');
+  assert.equal(shellAt(dir, 'for f in Notifications/*.cs; do echo "== $f"; cat "$f"; done', sid()).status, 0, 'four 40-line files, 160 lines in all (5e550033)');
+  assert.equal(shellAt(dir, 'for f in cards/one.md cards/two.md; do cat "$f"; done', sid()).status, 0, 'two named task cards (5e550042)');
   fs.writeFileSync(path.join(sub, 'E.cs'), linesOf(260));
   assert.equal(shellAt(dir, 'for f in Notifications/*.cs; do cat "$f"; done', sid()).status, 2, 'past THRESHOLD lines in all it is the sweep');
   assert.equal(shellAt(dir, 'for f in src/**/*.cs; do cat "$f"; done', sid()).status, 2, 'a recursive glob cannot be sized');
   assert.equal(shellAt(dir, 'for d in Notifications; do cat ${d}/A.cs; done', sid()).status, 2, 'a path built on the variable is not sized per file');
 });
 
-// audit 2026-10-20 C28 (3a8a1ee3, 56ca25cb, 1b432dd2, 8396b5df, a8804432): a glob of a few small files, a glob in a folder
+// audit 2026-10-20 C28 (5e550096, 5e550089, 5e550076, 5e550092, 5e550090): a glob of a few small files, a glob in a folder
 // name over two entry points and a sweep whose only sink is `wc` were denied as whole-file sweeps.
 test('audit 2026-10-20 C28: a glob is sized by what it expands to, and a sweep piped into wc is a count', () => {
   const dir = capDir();
@@ -547,15 +547,15 @@ test('audit 2026-10-20 C28: a glob is sized by what it expands to, and a sweep p
   for (const s of ['One', 'Two']) { fs.mkdirSync(path.join(dir, 'Services', s), { recursive: true }); fs.writeFileSync(path.join(dir, 'Services', s, 'Program.cs'), linesOf(40)); }
   const ok = (c: string, why?: string) => assert.equal(shellAt(dir, c, sid()).status, 0, why || c);
   const no = (c: string, why?: string) => assert.equal(shellAt(dir, c, sid()).status, 2, why || c);
-  ok('cat A.cs Req/ReorderCategories*.cs', 'two 2-line files by glob (3a8a1ee3)');
-  ok('cat Mig/*AddOrdersIndex.cs', 'a glob matching one small file (56ca25cb)');
+  ok('cat A.cs Req/ReorderCategories*.cs', 'two 2-line files by glob (5e550096)');
+  ok('cat Mig/*AddOrdersIndex.cs', 'a glob matching one small file (5e550089)');
   ok('cat Mig/*NoSuchName.cs', 'a glob matching nothing prints nothing');
-  ok('for f in Services/*/Program.cs; do cat -n "$f"; done', 'a glob in a folder name over two entry points (1b432dd2)');
+  ok('for f in Services/*/Program.cs; do cat -n "$f"; done', 'a glob in a folder name over two entry points (5e550076)');
   ok('cat Services/*/Program.cs', 'the same glob handed to cat');
-  ok('find . -name "*.cs" | xargs cat | wc -l', 'xargs cat into wc (a8804432)');
+  ok('find . -name "*.cs" | xargs cat | wc -l', 'xargs cat into wc (5e550090)');
   ok('find . -name "*.cs" -exec cat {} + | wc -l', 'find -exec cat into wc');
   ok('find . -name "*.cs" -exec cat {} \\; 2>/dev/null | wc -c', 'the \\; form, stderr dropped');
-  ok('for d in Req/; do echo "$d" $(cat $d*.cs | wc -l); done', 'a loop counting its files (8396b5df)');
+  ok('for d in Req/; do echo "$d" $(cat $d*.cs | wc -l); done', 'a loop counting its files (5e550092)');
   // what the guard exists for still blocks
   fs.writeFileSync(path.join(dir, 'Req', 'ReorderCategoriesBig.cs'), linesOf(450));
   no('cat Req/ReorderCategories*.cs', 'the same glob once it expands past THRESHOLD lines');
@@ -575,7 +575,7 @@ test('audit 2026-10-10 C11: a file the working tree adds completes past the cap;
   fs.writeFileSync(path.join(dir, 'AdminPlanLimitsTests.cs'), linesOf(502));
   const s = sid();
   assert.equal(readAt(path.join(dir, 'AdminPlanLimitsTests.cs'), 1, 252, s).status, 0, 'first half of a NEW file');
-  assert.equal(readAt(path.join(dir, 'AdminPlanLimitsTests.cs'), 253, 250, s).status, 0, 'its second half - under review whole (05c925e9)');
+  assert.equal(readAt(path.join(dir, 'AdminPlanLimitsTests.cs'), 253, 250, s).status, 0, 'its second half - under review whole (5e550060)');
   fs.appendFileSync(path.join(dir, 'Old.cs'), 'const changed = 1;\n');
   assert.equal(readAt(path.join(dir, 'Old.cs'), 1, 300, s).status, 0, 'half of a changed file');
   const r = readAt(path.join(dir, 'Old.cs'), 301, 301, s);
@@ -592,7 +592,7 @@ test('audit 2026-10-10 C11: a plan under the docs root reads whole; a missing re
   const rd = (p: string) => run(READ, { tool_name: 'Read', tool_input: { file_path: p }, session_id: sid() }, { cwd: dir, env: envd }).status;
   assert.equal(rd('.alfred/docs/plans/plan.md'), 0, 'the plan, 70KB, is the seat\'s mandated input');
   assert.equal(rd('notes.md'), 2, 'any other 70KB file still blocks');
-  assert.equal(shellAt(dir, 'cat -n src/PlanLimits/AdminPlanLimitsEndpoints.cs 2>/dev/null || find src -name x', sid()).status, 0, 'a wrong path has nothing to dump (f24eb967)');
+  assert.equal(shellAt(dir, 'cat -n src/PlanLimits/AdminPlanLimitsEndpoints.cs 2>/dev/null || find src -name x', sid()).status, 0, 'a wrong path has nothing to dump (5e550008)');
 });
 
 test('2.8.0: a plan under the docs root\'s work/plans/ reads whole, as one under the legacy plans/ did', () => {
@@ -626,13 +626,13 @@ test('a 61KB draft under state/sessions/scoring/ reads whole; a 61KB .md elsewhe
 
 test('audit 2026-10-10 C11/C13: the rule notice reads no redirect inside quotes and no target outside the project', () => {
   const s = sid();
-  assert.equal(announce(`perl -0pi -e 's/see > <name>.spec.ts/x/' notes.md`, s), '', 'a > inside the perl script is text (f10cb06a)');
-  assert.equal(announce(`cat > ${path.join(TMP, 'scratch', 'emitter.mjs')} <<'EOF'\nx\nEOF`, sid()), '', 'a scratch file outside the project (8f44a003)');
+  assert.equal(announce(`perl -0pi -e 's/see > <name>.spec.ts/x/' notes.md`, s), '', 'a > inside the perl script is text (5e550034)');
+  assert.equal(announce(`cat > ${path.join(TMP, 'scratch', 'emitter.mjs')} <<'EOF'\nx\nEOF`, sid()), '', 'a scratch file outside the project (5e550053)');
   assert.match(announce('printf x > src/app/tool.mjs', sid()), /javascript-conventions\.md/, 'an in-project write still announces');
-  // the interpreter splice the navigation rule sanctions: a bound name, then open(p, 'w') (81264f0d, 4f1c2ebb)
+  // the interpreter splice the navigation rule sanctions: a bound name, then open(p, 'w') (5e550066, 5e550041)
   assert.match(announce("python3 - <<'EOF'\np='libs/ui/src/lib/card.ts'\ns=open(p).read()\nopen(p,'w').write(s)\nEOF", sid()), /typescript-conventions\.md/,
     'a python heredoc edit of a .ts file names the TypeScript rule');
-  // a target is resolved after the cd before it, and a read-only sed names no write (49cb4b82, T5 cross-track)
+  // a target is resolved after the cd before it, and a read-only sed names no write (5e550033, T5 cross-track)
   const away = path.join(TMP, 'away');
   fs.mkdirSync(away, { recursive: true });
   assert.equal(announce(`cd ${away} && cat > scratch.ts <<'EOF'\nx\nEOF`, sid()), '', 'a write after a cd out of the project');

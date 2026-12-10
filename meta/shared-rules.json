@@ -301,7 +301,7 @@
       ]
     },
     "seat-start-docs-anchors": {
-      "_note": "A seat's START orientation reads the docs sections its brief names as the card's anchors (task-solve's brief carries each card's `docs.js where` ids), and the whole ARCHITECTURE-AWARENESS.md (ARCHITECTURE.md, its legacy name, before 3.5.0) / PROJECT-CODE-PREFERENCES.md (CODE-STYLE.md before 2026-10-21) only without them - measured (usage audit 2026-10-10, e499fc94): 0 docs reads in 18 of 18 seat transcripts under the unconditional clause. Byte-identical across the 24 seats that carry it.",
+      "_note": "A seat's START orientation reads the docs sections its brief names as the card's anchors (task-solve's brief carries each card's `docs.js where` ids), and the whole ARCHITECTURE-AWARENESS.md (ARCHITECTURE.md, its legacy name, before 3.5.0) / PROJECT-CODE-PREFERENCES.md (CODE-STYLE.md before 2026-10-21) only without them - measured (usage audit 2026-10-10, 5e550047): 0 docs reads in 18 of 18 seat transcripts under the unconditional clause. Byte-identical across the 24 seats that carry it.",
       "owner": {
         "file": "stack/agents/aspnet-implementer.md",
         "marker": "the sections a brief names as the card's docs anchors (`docs.js where` ids), and without them"
@@ -402,7 +402,7 @@
       ]
     },
     "verifier-format-check": {
-      "_note": "A verifier runs the project's own format check beside the build and tests and quotes it - measured (usage audit 2026-10-10, a6a24815): 'lint + typecheck green' stood over 2 prettier-dirty specs the project's CI fails on, caught on the verifier's second pass and costing a third. Byte-identical tail of each verifier's check 1.",
+      "_note": "A verifier runs the project's own format check beside the build and tests and quotes it - measured (usage audit 2026-10-10, 5e550048): 'lint + typecheck green' stood over 2 prettier-dirty specs the project's CI fails on, caught on the verifier's second pass and costing a third. Byte-identical tail of each verifier's check 1.",
       "owner": {
         "file": "stack/agents/aspnet-verifier.md",
         "marker": "Where the project has its own format check (a `format:check` script, the CI's format step), run it too and quote it - a format slip the CI fails on is a finding."
@@ -4149,7 +4149,7 @@
       ]
     },
     "where-to-run-ask-threshold": {
-      "_note": "The guided commands' step-0 'where to run it' ask is THRESHOLDED, not unconditional: it fires only past the same trigger guard-fresh-session-start.js uses (the resolved window's own tier trigger - ALFRED_CODE_CONTEXT_WINDOW_FOR_1M, default 400000, _FOR_300K, default 280000, or _FOR_200K, default 180000; the window is the model's own capacity and takes the largest tier it reaches, and a session with no tier - an unlisted model, a window under 200k, a tier left unset - takes ALFRED_CODE_CONTEXT_WINDOW_DEFAULT, default 180000, as the trigger itself), or when that hook has already injected it. Below the trigger, or with no readable context figure at all, the run starts silently - measured: the unconditional prose form fired on the FIRST message of a brand-new session, twice in one run, with no number behind it. The hook owns the trigger; each command body restates it so the walk and the gate can never sit on different numbers. update.md carries no copy: its step 0 acts on the hook note alone and never measures (audit 2026-10-11, session bca100bd: a prose-measured step 0 narrated its own skip), and setup-plugin.test.mts holds the note text it quotes to the hook.",
+      "_note": "The guided commands' step-0 'where to run it' ask is THRESHOLDED, not unconditional: it fires only past the same trigger guard-fresh-session-start.js uses (the resolved window's own tier trigger - ALFRED_CODE_CONTEXT_WINDOW_FOR_1M, default 400000, _FOR_300K, default 280000, or _FOR_200K, default 180000; the window is the model's own capacity and takes the largest tier it reaches, and a session with no tier - an unlisted model, a window under 200k, a tier left unset - takes ALFRED_CODE_CONTEXT_WINDOW_DEFAULT, default 180000, as the trigger itself), or when that hook has already injected it. Below the trigger, or with no readable context figure at all, the run starts silently - measured: the unconditional prose form fired on the FIRST message of a brand-new session, twice in one run, with no number behind it. The hook owns the trigger; each command body restates it so the walk and the gate can never sit on different numbers. update.md carries no copy: its step 0 acts on the hook note alone and never measures (audit 2026-10-11, session 5e550049: a prose-measured step 0 narrated its own skip), and setup-plugin.test.mts holds the note text it quotes to the hook.",
       "owner": {
         "file": "stack/hooks/fresh-session.mts",
         "marker": "The trigger is an ABSOLUTE token count per WINDOW TIER"

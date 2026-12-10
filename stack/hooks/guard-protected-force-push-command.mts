@@ -887,7 +887,7 @@ function main()
                         hook: path.basename(ENTRY_FILE),
                         event: payload.hook_event_name || payload.tool_name || '',
                         tool: payload.tool_name || '',
-                        // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 0498718d - seat
+                        // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 5e550039 - seat
                         // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
                         agent: payload.agent_id || null,
                         tool_use_id: payload.tool_use_id || null,

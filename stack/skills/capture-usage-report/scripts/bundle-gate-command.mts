@@ -13,14 +13,14 @@
 // named by CLAUDE_CODE_SESSION_ID (set in every tool shell) under the account's projects folder.
 // Why: a 12-bundle single-turn run on a 1M window crossed the 400k trigger after bundle 4 and ran on to 719.5k - no
 // Stop and no compaction came to offer a fresh session, and 48.15M of its 68.6M cache-read sat at or above 400k
-// (audit 2026-10-11, session ae38c08f).
+// (audit 2026-10-11, session 5e550054).
 //
 // --summary: the block between the bundle-gate markers in <dir>/SUMMARY.md is replaced with one row per bundle folder
 // that holds a report-usage.md - session, start date (the Environment 'Session window' row), headline verdict (the
 // Verdict table's 'worked as intended' cells) and bundle path; a report still carrying FILL IN reads 'in progress'.
 // Everything outside the markers is the run's own and is kept; a file with no block gets it appended, and a missing
 // file is created holding the block alone. A row per bundle is a mechanism, where 'rewrite it after each bundle' was a reminder the same run
-// skipped for 7 bundles (audit 2026-10-11, session ae38c08f).
+// skipped for 7 bundles (audit 2026-10-11, session 5e550054).
 // --bundles <rel>=<dir> (repeatable, W2): a run at a workspace root reads each project's own usage-report folder - the rows
 // come from those folders alone, each with a leading project cell, its bundle path written from the SUMMARY's folder.
 //
@@ -91,7 +91,7 @@ function liveTranscript(named: string | undefined): string | null
 // The largest context growth between two bundle boundaries this run: this gate's own earlier `next` readings in the
 // transcript (its tool results), then the context now. Why: the gate admitted a bundle 1,688 under the trigger after
 // two bundles had grown the context 26.7k and 15.0k, and that bundle ended 15.1k past it (audit 2026-10-20 C40,
-// 4d71a1b3). Authors in seats shrank the main session's growth per bundle (a dispatch, a one-line return, this call,
+// 5e550138). Authors in seats shrank the main session's growth per bundle (a dispatch, a one-line return, this call,
 // the spot check) but not to zero, so a margin under one bundle's growth still overshoots. Only the newest 16MB is read,
 // a drop (a compaction) is no growth, and an unreadable transcript projects nothing.
 const READING_RE = /BUNDLE-GATE: next - context ([\d,]+) of the fresh-session trigger/g;

@@ -24,7 +24,7 @@ copy, never in the cache.
 It tests its own marker FILE, never `$TMP` (Windows pre-sets a `TMP` variable):
 
 ```bash
-B=${ALFRED_CODE_BOUND:-120}; exec 3>&2
+B=${ALFRED_CODE_BOUND:-120}; case $B in *[!0-9]*)B=120;;esac; [ "$B" -ge 1 ] && [ "$B" -le 3600 ] || B=120; exec 3>&2
 bnd() ( perl -e 'alarm shift; exec @ARGV or exit 127' "$B" "$@"; s=$?; [ $s -eq 142 ] && echo "!! $* did not answer in ${B}s" >&3; exit $s )
 command -v perl >/dev/null||bnd() ( "$@" )
 for T in git tr cut mktemp node; do if ! command -v "$T" >/dev/null 2>&1; then echo "MISSING $T on the Bash PATH - nothing resolved"; exit 1; fi; done
@@ -78,7 +78,7 @@ Bash PATH` in Git Bash on Windows means the Bash tool got a Windows-form PATH (`
 in the resolve block, then run the block again:
 `PATH="/usr/bin:/bin:/mingw64/bin:$(/usr/bin/cygpath -u -p "$PATH" 2>/dev/null || printf '%s' "$PATH")"`. Each Bash call
 is a new shell, so there every later call starts with it again: the one case where a later call sets a variable. Claude
-Code asks before a PATH change, so those calls prompt. This is Windows Git Bash only. Only this
+Code asks before a PATH change, so those calls prompt. Windows Git Bash only. Only this
 session's marker is reused; the marker name is derived from the project root, so two projects or two worktrees never share one.
 
 ## Every later call names the run dir
@@ -124,7 +124,7 @@ and skill bodies wait for a restart - say that half waits, never that the restar
 ## Narrate, don't trace
 
 The user sees every tool call's header, so keep the machinery to few, small calls and put the meaning in your
-own narration lines between them:
+narration lines between them:
 
 - ONE quiet call per recompute: write the working file(s) and run `stack-select.js` in a single command, its
   output redirected to a file (`> "$TMP/select.out" 2>&1`), then read the file - never a call per file, never a
@@ -138,10 +138,9 @@ own narration lines between them:
 Final rule set: the 10 recommended (customize round confirmed no changes). Folding into raw.json and recomputing the agents layer's locked set.
 ```
 
-- Machinery that decides nothing (mktemp, downloads, cleanup) gets no narration; a failure is narrated with its
-  consequence, never a stack trace.
+- Machinery that decides nothing (mktemp, downloads, cleanup) gets no narration; a failure: its consequence, never a stack trace.
 - **Few calls means ONE call, not a parallel batch**: the resolve and any prerequisite probe go in a SINGLE Bash
-  call - two in parallel are two approval prompts at once.
+  call - two in parallel are two prompts.
 - A long file you CONSULT rather than quote (the AGENTS template, a catalog) is read into `$TMP` and narrated as
   a summary line, never `cat`-ed into the chat.
 

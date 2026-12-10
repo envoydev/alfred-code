@@ -628,7 +628,7 @@ test('the never-ran denial has its own valve of three', () => {
 
 // ------------------------------------------------------------------ audit 2026-10-11 SD06
 
-// a9e06780: configure step 1 printed none of its three blocks and asked 'Installed set is shown above' over a collapsed
+// 5e550055: configure step 1 printed none of its three blocks and asked 'Installed set is shown above' over a collapsed
 // read-back. Its closing ask needs the inventory table to have RUN, and then its `total:` line in the assistant text.
 const step1Ask = layerAsk('Adjust the installed selection? 2.3.0 -> 2.4.0, 3 skills changed.');
 const readBack = call('p1', 'Bash', { command: 'node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope project --installed-only --print-plan --plan-out "$TMP/installed.json" > "$TMP/plan.out" 2>&1' });
@@ -672,7 +672,7 @@ test('the inventory gate asks on every ask past MAX_DENIALS reads', () => {
   assert.strictEqual(run([...start, ...denials], step1Ask).status, 0, 'three denial results still open the valve');
 });
 
-// 5f9fec85 printed 6 of configure's 13 banners, 6288ad94 2 of validate's 12. Inside a guided run that has printed a
+// 5e550021 printed 6 of configure's 13 banners, 5e550050 2 of validate's 12. Inside a guided run that has printed a
 // banner, every step from the first banner seen to the highest must have printed one.
 const b = (n: number, of = 13, name = 'x'): Row => say(`[step ${n}/${of} - ${name}] something · next: y`);
 const areas = layerAsk('Which areas to adjust?');

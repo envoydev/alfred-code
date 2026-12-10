@@ -255,7 +255,7 @@ test('I1e: a dot-token that is a suffix or a kind of name is no dotfile - `.api.
 
 test('I1f: an absence word denies its clause - is absent, are missing from', () =>
 {
-    // AC-8 (2026-11-10): session be3a0031 raised two cert/ paths on a line that said the folder is absent in the checkout
+    // AC-8 (2026-11-10): session 5e550017 raised two cert/ paths on a line that said the folder is absent in the checkout
     const root = tree({ 'src/': '' });
     const text = [
         '`a/` is absent in this checkout.',
@@ -574,7 +574,7 @@ test('I3: the seed holding the user\'s own lines under a renamed H1 is the proje
     assert.match(cli(withAgents, ['--list']).stdout, /unfilled/, 'the import the installer writes under the H1 is the installer\'s');
 });
 
-// Audit 2026-10-11 SD04 (sessions e7c8cbb6, b3f8193f, bca100bd, 6288ad94, 5b9ce9c5, 5f9fec85): 3 to 4 rows per run, every one
+// Audit 2026-10-11 SD04 (sessions 5e550028, 5e550051, 5e550049, 5e550050, 5e550052, 5e550021): 3 to 4 rows per run, every one
 // correct text, and one 825k detour that reworded a correct line to silence the check. Three shapes, each replayed here.
 const SHIPPED_TEMPLATE = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'AGENTS.template.md'), 'utf8');
 

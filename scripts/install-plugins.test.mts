@@ -446,11 +446,11 @@ test('update: every marketplace the specs name is refreshed before the first upd
     }
 });
 
-// audit 2026-10-11, session 5b9ce9c5: the protocol's resolve updated every stack row, then the installer updated the
+// audit 2026-10-11, session 5e550052: the protocol's resolve updated every stack row, then the installer updated the
 // same rows again - six 'already at the latest version' spawns, on a machine where the resolve alone ran 240.8 s. A
 // stack row already at the snapshot's own release is skipped; one behind it, another marketplace's row and a run
 // with no release read are updated as before.
-test('update and install: a stack row already at the snapshot\'s release is not updated again (5b9ce9c5)', () =>
+test('update and install: a stack row already at the snapshot\'s release is not updated again (5e550052)', () =>
 {
     const rows = [
         { name: 'alfred-code', marketplace: 'envoydev', version: '2.3.0', scope: 'project', enabled: true },
@@ -2030,7 +2030,7 @@ test('seed update --installed-only: optional items stay where they are, and --sc
     assert.ok(!moved.calls.includes('plugin install claude-hud@claude-hud --scope user -y'), 'the moved item is not installed back at its old scope');
 });
 
-// audit 2026-10-10, session 758ce661: the project's settings enabled a browser engine and the capabilities rule listed
+// audit 2026-10-10, session 5e550101: the project's settings enabled a browser engine and the capabilities rule listed
 // it, but the only install record was another project's local one - the session had no browser tools, searched three
 // times, and nothing in the stack said why. `plugins.js unreached` names each such plugin for /alfred-code:status.
 test('unreachedPlugins: a plugin the settings switch on with no record reaching this project is named, and nothing else', () =>

@@ -79,7 +79,7 @@ test('the record is written once per HEAD: a resume or compact start never adds 
     } finally { p.rm(); }
 });
 
-// audit 2026-10-10 C09 (session c6142301): the session moved HEAD, then a compact start snapshotted the new HEAD and
+// audit 2026-10-10 C09 (session 5e550025): the session moved HEAD, then a compact start snapshotted the new HEAD and
 // listed 7 of the session's own new files as pre-existing - the commit guard would have left them out of its count.
 test('audit 2026-10-10 C09: a compact or resume start after the session moved HEAD takes no snapshot; its own files stay its change', () => {
     const p = project();

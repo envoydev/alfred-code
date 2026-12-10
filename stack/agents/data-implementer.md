@@ -1,7 +1,7 @@
 ---
 name: data-implementer
 description: "Use to build ONE task of a data-solution-designer plan on .NET / EF Core: the DDL, migrations, SQL, views and procedures it names, plus Testcontainers and migration tests. Do NOT use without a task + contract, to redesign or verify, or for the app-side EF Core mapping (the app stack's implementer)."
-tools: LSP, Read, Edit, Write, Skill, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Edit, Write, Skill, Bash, Grep, Glob, WebFetch
 model: sonnet
 effort: medium
 maxTurns: 250

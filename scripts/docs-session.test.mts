@@ -1852,7 +1852,7 @@ test('with no watch entry Stop never diffs the tree', { skip: process.platform =
   } finally { r.rm(); fs.rmSync(bin, { recursive: true, force: true }); }
 });
 
-// audit 2026-10-10 (84eedb4b, T4 cross-track): a plan stamped Completed: is a record - new scope opens a new plan file.
+// audit 2026-10-10 (5e550024, T4 cross-track): a plan stamped Completed: is a record - new scope opens a new plan file.
 test('a write to a plan stamped Completed: is denied unless it changes only stamp lines', () => {
   const PLAN = '# Plan: csv export\nGated: 2026-10-09\nApproved: 2026-10-09 - build inline\nCompleted: 2026-10-09\n\n## Tasks\n- [x] Task 1 - export\n';
   const r = repo({ files: { 'src/Api/Program.cs': 'app.Run();\n' }, docs: { 'references/patterns.md': PATTERNS } });
@@ -1980,14 +1980,14 @@ test('audit 2026-10-10 C23: a file a checkout brought in is not the session\'s c
   } finally { r.rm(); }
 });
 
-// Audit 2026-10-11 SD09, sessions cc87fa6c / e7c8cbb6: a rebase replays a pre-snapshot commit with a new committer time,
+// Audit 2026-10-11 SD09, sessions 5e550026 / 5e550028: a rebase replays a pre-snapshot commit with a new committer time,
 // and a pull brings a commit made elsewhere after the snapshot - both read as 'you changed'. HEAD's reflog says how each
 // commit arrived.
 test('audit 2026-10-11 SD09: a rebase, a pull and a cherry-pick of others\' work are not the session\'s change; its own commit, amend and rebased commit are', () => {
   const older = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
   const at = (date: string, fn: () => void) => { process.env.GIT_AUTHOR_DATE = date; process.env.GIT_COMMITTER_DATE = date; try { fn(); } finally { delete process.env.GIT_AUTHOR_DATE; delete process.env.GIT_COMMITTER_DATE; } };
   const asked = (r: Repo, s: string) => { const out = r.hook(stopEv(s)).stdout; return out ? JSON.parse(out).reason : ''; };
-  // the rebase replay (cc87fa6c)
+  // the rebase replay (5e550026)
   let r = repo({ files: { 'src/Api/Program.cs': 'app.Run();\n', 'src/Api/Other.cs': 'x\n' }, docs: { 'references/patterns.md': PATTERNS, 'watch.json': WATCH() } });
   try {
     r.git('checkout', '-qb', 'feature');
@@ -2026,7 +2026,7 @@ test('audit 2026-10-11 SD09: a rebase, a pull and a cherry-pick of others\' work
     r.git('rebase', '-q', 'base');
     assert.match(asked(r, s), /you changed src\/Api\/Program\.cs/, 'a commit authored in the session and rebased is still its own');
   } finally { r.rm(); }
-  // a pull (fast-forward) of a commit made elsewhere AFTER the snapshot (e7c8cbb6), and a cherry-pick of an old one
+  // a pull (fast-forward) of a commit made elsewhere AFTER the snapshot (5e550028), and a cherry-pick of an old one
   r = repo({ files: { 'src/Api/Program.cs': 'app.Run();\n' }, docs: { 'references/patterns.md': PATTERNS, 'watch.json': WATCH() } });
   try {
     const other = `${r.root}-teammate`;
@@ -2051,7 +2051,7 @@ test('audit 2026-10-11 SD09: a rebase, a pull and a cherry-pick of others\' work
   } finally { r.rm(); }
 });
 
-// Audit 2026-10-11 SD09, session 5f9fec85: `rm -f` of a git-ignored `.trx` under a test project's TestResults/ was held
+// Audit 2026-10-11 SD09, session 5e550021: `rm -f` of a git-ignored `.trx` under a test project's TestResults/ was held
 // as a source change, with a 3,606-char section pasted beside it.
 test('audit 2026-10-11 SD09: a run artifact git ignores, or one under TestResults/, is never held; a tracked source file still is', () => {
   const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'class Refund {}\n', '.gitignore': '*.log\n' }, docs: { 'references/patterns.md': PATTERNS } });
@@ -2068,7 +2068,7 @@ test('audit 2026-10-11 SD09: a run artifact git ignores, or one under TestResult
   } finally { r.rm(); }
 });
 
-// Audit 2026-10-11 SD09, session fdce35ae: 'you changed Directory.Build.props' for the user's own version bump, made in
+// Audit 2026-10-11 SD09, session 5e550018: 'you changed Directory.Build.props' for the user's own version bump, made in
 // the IDE during a 4h33m idle gap of a session that wrote nothing.
 test('audit 2026-10-11 SD09: an unclaimed change made while the session sat idle is not asked about; one made while it worked is', () => {
   const r = repo({ files: { 'src/Api/Program.cs': 'app.Run();\n' }, docs: { 'references/patterns.md': PATTERNS, 'watch.json': WATCH() } });
@@ -2162,7 +2162,7 @@ test('2026-10-16: a change another session on this checkout recorded as its own 
   } finally { r.rm(); }
 });
 
-// Audit 2026-10-20 C25 (6dba16e2, b5f384d2, 1b432dd2): the first source edit of every /clear resume was held, though the
+// Audit 2026-10-20 C25 (5e550107, 5e550079, 5e550076): the first source edit of every /clear resume was held, though the
 // resume read the plan whose `Oriented:` line names the sections the design read. Those sections count as read; a plan
 // naming none, a plan-shaped file outside plans/, or no plan read at all still leaves the edit held.
 test('audit 2026-10-20 C25: a resume that reads its plan\'s Oriented sections is not held; a plan naming none still is', () => {
@@ -2210,7 +2210,7 @@ test('2.8.0: a plan under work/plans/ is a plan - its Completed: stamp holds and
   } finally { r.rm(); }
 });
 
-// Audit 2026-10-20 C25 (4f2bfdee): a `node -e` writing to a computed path under a temp run dir was read as a write under
+// Audit 2026-10-20 C25 (5e550004): a `node -e` writing to a computed path under a temp run dir was read as a write under
 // the first source root and held twice ('Before changing src/*'). An unnamed interpreter write is a source write only
 // under a root the command names; a patch or a migration with no project still always is.
 test('audit 2026-10-20 C25: an interpreter write to a computed temp path is not held; one naming a source root is', () => {
@@ -2290,7 +2290,7 @@ test('U36: the SessionStart block names a section outgrown by new files', () => 
   } finally { r.rm(); }
 });
 
-// Audit 2026-10-20 C25 (0685cd0b): the once-per-session Stop ask fired on a PAUSE - 'coded, but I can't build or test it
+// Audit 2026-10-20 C25 (5e550078): the once-per-session Stop ask fired on a PAUSE - 'coded, but I can't build or test it
 // yet' under a background watch - and was spent there. While the harness's registry shows work still running the ask waits
 // for a later Stop, at most three times.
 test('audit 2026-10-20 C25: the Stop ask waits while background work runs, asks at a later Stop, and waits at most three times', () => {
@@ -2316,7 +2316,7 @@ test('audit 2026-10-20 C25: the Stop ask waits while background work runs, asks 
   } finally { r.rm(); }
 });
 
-// Audit 2026-10-20 C25 (c5287cc1, 7c1af769): a sibling session's `git stash push` was charged to a session that never
+// Audit 2026-10-20 C25 (5e550075, 5e550011): a sibling session's `git stash push` was charged to a session that never
 // touched the file, and a stash this session only applied read as its own authoring. A stash's files are recorded as
 // MOVED by the session that ran it: claimed against the others, never asked about itself; a file it then edits still is.
 test('audit 2026-10-20 C25: a file moved by git stash is not charged to the session that only moved it, nor to a sibling', () => {
@@ -2329,7 +2329,7 @@ test('audit 2026-10-20 C25: a file moved by git stash is not charged to the sess
     assert.deepStrictEqual(stashMoves('git stash push -m wip', r.root, r.root), ['src/Api/Program.cs']);
     assert.deepStrictEqual(stashMoves('git stash push -m wip -- src/Api/Users', r.root, r.root), [], 'a pathspec narrows it');
     assert.deepStrictEqual(stashMoves('git stash list', r.root, r.root), [], 'a listing moves nothing');
-    // c5287cc1: this session's snapshot holds the sibling's dirty file; the sibling then stashes it away.
+    // 5e550075: this session's snapshot holds the sibling's dirty file; the sibling then stashes it away.
     const mine = sid(); const theirs = sid();
     start(r, mine, GIT); start(r, theirs, GIT);
     bash(theirs, 'git stash push -m wip');
@@ -2339,7 +2339,7 @@ test('audit 2026-10-20 C25: a file moved by git stash is not charged to the sess
     assert.strictEqual(ask(mine), '', 'the measured case: not charged with the sibling\'s stash');
     assert.match(r.read('.alfred/statistics/docs-log.jsonl'), /"event":"changed-by-other-session","files":\["src\/Api\/Program\.cs"\]/);
     assert.strictEqual(ask(theirs), '', 'the stashing session moved it, never authored it');
-    // 7c1af769: a session applies a stash another session authored.
+    // 5e550011: a session applies a stash another session authored.
     const applier = sid();
     start(r, applier, GIT);
     bash(applier, 'git stash apply stash@{0}');
@@ -2356,7 +2356,7 @@ test('audit 2026-10-20 C25: a file moved by git stash is not charged to the sess
 });
 
 // ---- audit 2026-10-20 C43: an architecture write waits for the analyzer seats this session dispatched ----
-// add5a91e: 'Verification is done', the first Edit, then a sixth architecture-analyzer dispatched and 42 more reference
+// 5e550027: 'Verification is done', the first Edit, then a sixth architecture-analyzer dispatched and 42 more reference
 // Edits made while it ran. A write under <docs>/architecture/ is held once per dispatch while such a seat is out.
 const seatRows = (tp: string) => (...xs: unknown[]) => fs.appendFileSync(tp, xs.map((x) => (typeof x === 'string' ? x : JSON.stringify(x))).join('\n') + '\n');
 const dispatchRow = (id: string, type: string, desc = 'Verify patterns') => ({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Agent', input: { subagent_type: type, description: desc, prompt: 'verify' } }] } });
@@ -3243,7 +3243,7 @@ test('member: the first change under the child\'s source root is denied with the
 
 // Hooks audit 2026-11-19 (S-DS1): the hold asked `unattended()` at the member's root, so a joined member's standing
 // auto-run - the mode file of its own checkout - skipped the hold in an interactive session started at the root
-// (0fe48ef1, 2026-11-17). `api` gets a repository of its own here, so that file is its own mode file.
+// (5e550105, 2026-11-17). `api` gets a repository of its own here, so that file is its own mode file.
 test('member: a joined member\'s standing auto-run does not skip the hold of a session started at the root', () => {
   const r = joined();
   try {
@@ -3729,7 +3729,7 @@ test('PF1: status.json and scoring.json are written by their scripts only', () =
     for (const command of [`node .claude/hooks/plan-status.js show --plan csv`, `node .claude/hooks/plan-status.js done --plan csv --task 1 <<'EOF'\nresult: a > b\nEOF`, `cat ${PLAN_ROOT}/csv/status.json`])
       assert.ok(!blocked(r.hook(pre('Bash', { command }, s))), command);
     assert.ok(!blocked(r.hook(pre('Read', { file_path: at('status.json') }, s))), 'a read');
-    // session eb8ad61b, 2026-11-25: removing a scrapped plan whole - its Markdown or its folder too - drops it, forges nothing
+    // session 5e550002, 2026-11-25: removing a scrapped plan whole - its Markdown or its folder too - drops it, forges nothing
     for (const command of [`rm ${PLAN_ROOT}/csv/csv.md ${PLAN_ROOT}/csv/status.json && rmdir ${PLAN_ROOT}/csv`, `rm -rf ${PLAN_ROOT}/csv/status.json ${PLAN_ROOT}/csv/`])
       assert.ok(!blocked(r.hook(pre('Bash', { command }, s))), command);
     assert.ok(denied(r.hook(pre('Bash', { command: `rm ${PLAN_ROOT}/csv/status.json ${PLAN_ROOT}/csv/notes.md` }, s))), 'another file beside it is no plan removal');

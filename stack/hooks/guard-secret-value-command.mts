@@ -291,7 +291,7 @@ function secretKeyIn(node: unknown, prefix: string, depth: number, labels: boole
     } else {
       // Claude Code's own feature-flag cache in `~/.claude.json` names flag fields, never a credential: its
       // `...impressionKey` read as a camelCase `Key` and refused a read-only loop over config files (audit 2026-10-20
-      // C17, 5417afad). The cache alone - a credential anywhere else in the file still counts.
+      // C17, 5e550143). The cache alone - a credential anywhere else in the file still counts.
       if (k === 'cachedGrowthBookFeatures') continue;
       const hit = secretKeyIn(v, here, depth + 1, labels, k);
       if (hit) return hit;
@@ -1296,7 +1296,7 @@ if (process.argv[2] === '--presence') {
     const v = r.found ? r.v : undefined;
     if (v === undefined) return `${k}=absent`;
     // A key written with no value is not a missing key: both read `absent`, and a seat filed a finished handoff as open
-    // on it (audit 2026-10-10, session f24eb967).
+    // on it (audit 2026-10-10, session 5e550008).
     if (v === null || (typeof v === 'string' && v.trim() === '')) return `${k}=empty (present, no value)`;
     if (typeof v === 'string') return isLive(v) ? `${k}=set (${v.length} chars)` : isPlaceholder(v) ? `${k}=absent (placeholder ${v.trim()})` : `${k}=absent`;
     if (Array.isArray(v)) return `${k}=set (array, ${plural(v.length, 'item')})`;
@@ -1606,7 +1606,7 @@ if (payload.hook_event_name === 'SessionStart') {
           hook: pathMod.basename(ENTRY_FILE),
           event: payload.hook_event_name || payload.tool_name || '',
           tool: payload.tool_name || '',
-          // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 0498718d - seat
+          // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 5e550039 - seat
           // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
           agent: payload.agent_id || null,
           tool_use_id: payload.tool_use_id || null,

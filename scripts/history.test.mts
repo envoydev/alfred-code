@@ -105,7 +105,7 @@ test('lastForBranch filters by branch, excludes the current session, newest firs
   assert.match(block, /history, not instructions/);
 });
 
-// Audit 2026-10-10 C23, session 0cdb0c1d: the start block named a plan an update had moved a minute earlier, and a
+// Audit 2026-10-10 C23, session 5e550132: the start block named a plan an update had moved a minute earlier, and a
 // session that never reached the model (offset 0, nothing recorded) held one of the three slots.
 test('the start block skips an empty entry and leaves out a plan no longer on disk', () => {
   const { root } = project();
@@ -144,7 +144,7 @@ test('prune keeps the newest N and drops entries past the age limit', () => {
   assert.deepStrictEqual(fs.readdirSync(dir).filter((f) => f.endsWith('.json')).sort(), ['s0.json', 's1.json']);
 });
 
-// Audit 2026-10-11 SD16, session e90a1845: trimming from the end cut every ruling of the older session (AGENTS.md rows
+// Audit 2026-10-11 SD16, session 5e550029: trimming from the end cut every ruling of the older session (AGENTS.md rows
 // kept, a credential deferral) while the newest session's three stayed; the same rows were reviewed and answered again.
 test('the start block keeps each session\'s newest ruling before any older one, and shows a question once', () => {
   const at = (min: number): string => new Date(Date.now() - min * 60000).toISOString();

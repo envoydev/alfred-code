@@ -14,7 +14,7 @@ const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf
 const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
 const body = (rel: string): string => read(rel).replace(/^---\n[\s\S]*?\n---\n/, '');
 
-// C34 (b4033453, c5287cc1): a local start ran ~6 min against a production database on a typed 'it points at alpha'
+// C34 (5e550074, 5e550075): a local start ran ~6 min against a production database on a typed 'it points at alpha'
 // and one connection row seen elsewhere. The always-on gate reads the resolved target first; the run book records
 // where each environment's target is picked; a fact the user types is a NOTE the capture writes, not a path.
 test('C34: a data-store start reads its resolved target first, and the run book records it', () =>
@@ -32,7 +32,7 @@ test('C34: a data-store start reads its resolved target first, and the run book 
     assert.match(book, /Project: <created \| refreshed \| appended \| current \| kept>/);
 });
 
-// C33 (1b432dd2, a09fc7d6, 0685cd0b, b4033453, b5f384d2, d340e944): one clause each in the always-on interaction rule.
+// C33 (5e550076, 5e550016, 5e550078, 5e550074, 5e550079, 5e550077): one clause each in the always-on interaction rule.
 test('C33: do the step yourself, answer the typed question first, re-read state, check the recommended effect', () =>
 {
     const rule = flat(read('stack/rules/alfred-interaction.md'));
@@ -41,7 +41,7 @@ test('C33: do the step yourself, answer the typed question first, re-read state,
     assert.match(rule, /Re-read state carried from an earlier turn or session .* before it becomes an ask, and check a Recommended option's stated effect with one read - an unchecked one is worded as unverified\./);
 });
 
-// C35 (a2920886, eace9df8, 81ebfa5f): PARTIAL meant 'sampled by risk' in 9 of 9 hand-backs, so the re-gather step
+// C35 (5e550080, 5e550081, 5e550082): PARTIAL meant 'sampled by risk' in 9 of 9 hand-backs, so the re-gather step
 // could not hold; an INLINE capture dispatched seats; the round cap surprised an unattended run's user.
 test('C35: PARTIAL is files left unread, a risk sample is CHARACTERIZED, INLINE dispatches no seat', () =>
 {
@@ -57,7 +57,7 @@ test('C35: PARTIAL is files left unread, a risk sample is CHARACTERIZED, INLINE 
     assert.match(loop, /'3 rounds, then STOP with the remainder listed'/);
 });
 
-// C37 (7c1af769, 818d7cbf, feb34e2b, 71d5428a, d340e944, 18e5ba52): the solve flow's contract gaps. The body sits at
+// C37 (5e550011, 5e550085, 5e550084, 5e550086, 5e550077, 5e550083): the solve flow's contract gaps. The body sits at
 // its re-attach cap, so the rules every size needs live in full-spec.md, the one reference every size reads.
 test('C37: repro status, the answered question, the sibling route, the stamp order and the push count', () =>
 {
@@ -71,7 +71,7 @@ test('C37: repro status, the answered question, the sibling route, the stamp ord
     assert.match(read('stack/skills/task-solve/SKILL.md'), /<sha> on <branch> \(<N> commits\) is not pushed to <remote>/);
 });
 
-// C38 (9a0314ed, 0685cd0b, fc4fec40): 'pre-existing' and 'uncapped' closes with no run of the unpatched code; an
+// C38 (5e550087, 5e550078, 5e550062): 'pre-existing' and 'uncapped' closes with no run of the unpatched code; an
 // acceptance bar never tied to the reported symptom.
 test('C38: a pre-existing or uncapped claim needs a baseline run; a bug plan\'s acceptance reproduces the symptom', () =>
 {
@@ -79,7 +79,7 @@ test('C38: a pre-existing or uncapped claim needs a baseline run; a bug plan\'s 
     assert.match(flat(read('stack/skills/task-verify-plan/SKILL.md')), /A bug plan's acceptance run reproduces the reported symptom .* an unapproved stand-in is a finding/);
 });
 
-// C40 (8f130789): the closing `rm -rf <tmp>` chained with other steps waited ~10 h for a permission answer.
+// C40 (5e550088): the closing `rm -rf <tmp>` chained with other steps waited ~10 h for a permission answer.
 test('C40: the usage report removes its temp dir alone, in the last call, and stays under its cap', () =>
 {
     const raw = read('stack/skills/capture-usage-report/SKILL.md');
@@ -88,7 +88,7 @@ test('C40: the usage report removes its temp dir alone, in the last call, and st
     assert.ok(raw.length < 19000, `SKC06 cap: ${raw.length}`);
 });
 
-// C42 (56ca25cb) + C32 (a8804432#6): compound shell in worktree briefs (862k of refusals), a stamp that blocked the
+// C42 (5e550089) + C32 (5e550090#6): compound shell in worktree briefs (862k of refusals), a stamp that blocked the
 // checkpoint's seat, an invented reuse ask; notification polls while seats ran.
 test('C42: worktree briefs ask for plain commands, the loops clear their stamp before the commit ask, reuse is an ask', () =>
 {
@@ -104,7 +104,7 @@ test('C42: worktree briefs ask for plain commands, the loops clear their stamp b
     assert.match(read('stack/skills/loop-architecture-quality/references/loop-mechanics.md'), /- 'Reuse it as the work list \(Recommended\)'/);
 });
 
-// C22 (8396b5df, a8804432, 29e4002f) + C32: a next command typed into a 250k chat; polls while seats ran. Since the
+// C22 (5e550092, 5e550090, 5e550091) + C32: a next command typed into a 250k chat; polls while seats ran. Since the
 // cache-aware verdict (2026-10-28, the final review's I2) the command is offered here first and `/clear, then` rides the
 // fresh option, marked only where a hook says a fresh session pays back.
 test('C22 + C32: capture closes offer the next command here, then after /clear; dispatching captures end the turn', () =>
@@ -129,7 +129,7 @@ test('C22 + C32: capture closes offer the next command here, then after /clear; 
         assert.match(flat(read(`stack/skills/${rel}`)), /After the dispatch, end the turn: each hand-back arrives on its own/, rel);
 });
 
-// C43 (add5a91e, ce3fd60a, a09fc7d6): an 'always' role skipped silently, a seat dispatched after the first write, an
+// C43 (5e550027, 5e550093, 5e550016): an 'always' role skipped silently, a seat dispatched after the first write, an
 // invented lighter path on an assessment recomputed at the same sha.
 test('C43: one vocabulary cell per role, no probe after the first write, one sanctioned INLINE lighter path', () =>
 {
@@ -141,7 +141,7 @@ test('C43: one vocabulary cell per role, no probe after the first write, one san
     assert.match(caq, /a run whose HEAD moved - the loop's reconcile after shipped fixes included - runs in full/);
 });
 
-// C44 (fabea019, 4a210c3c): a key added after the browser server started, setup scripts DISCOVER skipped, a
+// C44 (5e550094, 5e550010): a key added after the browser server started, setup scripts DISCOVER skipped, a
 // hand-check that met its data blockers one browser call at a time. Audit 2026-10-30 HK-20 retired the browser key route
 // (no server receives the store since 2.10.1), so the reconnect line gave way to the sign-in ask.
 test('C44: the run book names the reconnect, the setup scripts and each flow\'s data', () =>
@@ -178,6 +178,12 @@ test('task-solve keeps its four meanings under the cap: the folder wins, a skill
     assert.ok(solve.includes('again on every new cycle, even when an earlier cycle loaded it'));
     assert.ok(solve.includes("never 'retry the same command' or 'you run it'"));
     assert.ok(solve.includes('finishes it here - the task cannot close without it.'));
+    // c784b39d's trims cut two more meanings, each is back.
+    assert.ok(solve.includes("always, a new request included (the seats' notes, by name)."));
+    assert.ok(solve.includes('dispatch is explicit-only house-wide.'));
+    // the size trims cut three more meanings, each is back.
+    assert.ok(solve.includes('free text comes through the built-in Other.'));
+    assert.ok(solve.includes("when the reviewer-fit rule picks it for the whole diff."));
 });
 
 // The always-on budget the clauses above are charged to (lint 33 holds the cap; this holds the track's own share).
@@ -188,7 +194,7 @@ test('the clauses stay inside the always-on budget, and task-solve inside its re
     assert.ok(body('stack/skills/task-solve/SKILL.md').length < 17700, 'task-solve stays under its re-attach cap (I29: 17,700)');
 });
 
-// C07 (fabea019): a stop 22 minutes into a cycle, at 275k on a 1M window, printed a resume block, and the model's
+// C07 (5e550094): a stop 22 minutes into a cycle, at 275k on a 1M window, printed a resume block, and the model's
 // answer to 'why at 280k?' claimed the cycle spanned hours. The offer is put only past one of the three conditions or
 // on the user's word, and the clock is the hook's. Room came from step 5's mechanics, moved beside the reviewer fit.
 test('C07: task-solve puts the fresh-session option and resume block only past a condition or on the user\'s ask', () =>

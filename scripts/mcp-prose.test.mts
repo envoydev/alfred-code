@@ -8,6 +8,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { spawnSync } from 'node:child_process';
 import { isolateHookSuite } from './hook-test-env.mts';
+import { navigationGrants } from './seat-tools.mts';
 // The purge-count cases run the memory engine (stack/hooks/memory.js) as a project would: no inherited stack env.
 isolateHookSuite();
 
@@ -291,8 +292,9 @@ test('M35 no seat grants or denies an old spelling of a renamed server', () =>
             {
                 seen += 1;
                 assert.ok(!old.some((o) => t.startsWith(`mcp__plugin_${o}_${o}__`)), `${f} ${key} still names ${t}`);
-                // 2026-10-24: no seat names a server at all, the current spelling included
-                assert.ok(!t.startsWith('mcp__'), `${f} ${key} names ${t}`);
+                // 2026-10-24: no seat names a server at all, the current spelling included - bar the one lift of
+                // 2026-12-10: serena's navigation tools, granted on the `tools:` line only
+                assert.ok(!t.startsWith('mcp__') || (key === 'tools' && navigationGrants().includes(t)), `${f} ${key} names ${t}`);
             }
     }
     assert.ok(seen > 0, 'no seat lists a tool - the check read nothing');

@@ -255,7 +255,7 @@ if (cursorOff) process.exit(0);
           hook: path.basename(ENTRY_FILE),
           event: payload.hook_event_name || payload.tool_name || '',
           tool: payload.tool_name || '',
-          // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 0498718d - seat
+          // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 5e550039 - seat
           // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
           agent: payload.agent_id || null,
           tool_use_id: payload.tool_use_id || null,
@@ -388,7 +388,7 @@ function blockCall(input: Payload, cls: string, text: string, route?: string) {
 
 // --- a red build or test run, as the runner reports it ------------------------------------------------
 // Read by the Stop branch's rationalization probe below. A piped run (`npm test | tail`) exits 0 whatever the tests
-// did, so the runner's own red summary is read too. Nx's own verdict joins the list (audit 2026-10-10 C02, 0d070bcc:
+// did, so the runner's own red summary is read too. Nx's own verdict joins the list (audit 2026-10-10 C02, 5e550019:
 // 'Running target test for 25 projects failed' and 'Failed tasks:' were a real red run the probe never saw). The
 // PostToolUse root-cause probe that also read it was dropped in the deep hooks review 2026-10-16 (27,380 async runs for
 // 250 rows nobody read).
@@ -459,7 +459,7 @@ const REOFFER_GROWTH = typeof fresh.REOFFER_GROWTH === 'number' ? fresh.REOFFER_
 // carry THIS work on somewhere else. Cues that merely recommend something ('worth', 'recommend')
 // are deliberately NOT in the list: they are what the missed close was made of.
 const FRESH_PHRASE = '(?:fresh session|new session|fresh chat)';
-// `run` only as the imperative opening a clause ('Run `/x` in a new session', 8b5dcb1a) - the noun ('a separate run
+// `run` only as the imperative opening a clause ('Run `/x` in a new session', 5e550124) - the noun ('a separate run
 // from a fresh session') recommends, like 'worth'.
 const FRESH_CUE = '(?:continu\\w+|resum\\w+|carry(?:ing)? (?:it|this|on)|pick(?:ing)? (?:it|this|the work) up'
   + '|restart\\w*|hand(?:ing)? (?:it|this) (?:off|over)|paste|plan file|resume block|move (?:it|this)|switch(?:ing)? to'
@@ -495,14 +495,14 @@ const FRESH_RE = new RegExp(`${FRESH_CUE}[^.!?\\n]{0,80}${FRESH_PHRASE}|${FRESH_
 //     instead' alternative added earlier did not reach it.
 // The audit 2026-10-10 additions (C15, each line tested FALSE against the regex as it stood, then replayed over every
 // turn-ending close in the audited bundles before it went in): the quoted hand-back token followed by its condition
-// ('Say 'commit' when you want them committed.' - the user asked 64 minutes later whether anything was left, f450ea64);
+// ('Say 'commit' when you want them committed.' - the user asked 64 minutes later whether anything was left, 5e550037);
 // the conditional offer either way round ('If you want a real confirmation, I can re-check...', 'I can do it if you
-// want.', 'I can run that manual check now if you want;', 'I can start the M2 plan ... whenever you want' - 9a4ef375,
-// 458953b8, 7491ab75); the two-path offer with no question mark ('I can draft a plan for #9 and #10 next, or go
+// want.', 'I can run that manual check now if you want;', 'I can start the M2 plan ... whenever you want' - 5e550040,
+// 5e550032, 5e550118); the two-path offer with no question mark ('I can draft a plan for #9 and #10 next, or go
 // through...') and the recommendation with its alternative ('My recommendation is to skip a full triage ... Otherwise
-// this parity scope can stop here.' - the user typed 'Do recommendation' 2 minutes later, 6ed392a5).
+// this parity scope can stop here.' - the user typed 'Do recommendation' 2 minutes later, 5e550102).
 // ...and the front-loaded offer 'Next I can drive the wizard in the browser, or pull the attachment first.' (audit 2026-10-20
-// C45, fcafd69c L275: a decision left in prose, answered 18 s later with no ask).
+// C45, 5e550123 L275: a decision left in prose, answered 18 s later with no ask).
 const PROSE_ASK_RE = /\b(say the word|say go|if you say (?:yes|go|ok|so)\b|just say so|or let me [a-z]|want me to (?:[^.?!\n]|\.(?!\s|$)){0,80}\?|shall i (?:[^.?!\n]|\.(?!\s|$)){0,80}\?|should i (?:[^.?!\n]|\.(?!\s|$)){0,80}\?|(?<!\bnot )(?<!\bnever )your call\b|let me know (?:when\b|(?:if|whether)\s+(?:(?:i|we)\s+(?:should(?!\s+have\b)|shall)\b|to\b|you(?:'d|\s+would)\s+rather\b|you(?:'re|\s+are)\s+(?:happy|ok|okay|fine)\s+(?:with|for)\b|you(?:'d|\s+would)?\s+(?:want|like|prefer)\b|[^.?!\n]{0,120}?(?:\b(?:and|then)\s+i'?ll\s+(?:push|merge|commit|deploy|release|ship|publish)\b|\bbefore\s+(?:i|we)\s+(?:push|merge|commit|deploy|release|ship|publish)\b|\bshould\s+go\s+out\b)))|give me the word|tell me (if|when|whether) you want|tell me which\b|(?:tell|let) me (?:know )?(?:if|whether) (?:i|we) (?:should(?!\s+have\b)|shall)\b|confirm (you want|whether|if|that you)\b|or i can [^.\n]{0,60}\binstead\b|paste (this|that|it) and i'?ll|run this to unblock|i'?ll [^.\n]{0,60}(the moment|as soon as|once) you\b|worth your decision|say ['"‘’“”][^'"‘’“”\n]{1,24}['"‘’“”],? (?:when|whenever|once|if|and i)\b|if you(?:'d)? (?:want|like|prefer)\b[^.\n]{0,100}, i (?:can|could)\b|i (?:can|could) [^.\n]{0,100}\b(?:if|whenever) you(?:'d)? (?:want|like|prefer)\b|i can [^.\n]{0,80}\bnext,? or\b|(?<=(?:^|[.!?\n])\s{0,3})next,? i (?:can|could) [^.\n]{0,160}\bor\b|my recommendation is to\b[^\n]{0,240}\botherwise\b)/i;
 // A RETROSPECTIVE '(your call)' is a note about a decision the user already took, not an offer of
 // one: 'Requirement recorded: 90% line coverage after exclusions (your call).' was blocked as an
@@ -568,7 +568,7 @@ function proseAskMatch(text: string): string | null {
   if (m) return m;
   // 'tell me THE <value>' asks for a value only the user can type - a farm id after their own login - which no option
   // can carry (an ask's pick returns its label; type-into-Other is denied), so it is asked in prose and is no decision
-  // (audit 2026-10-20 C45, fabea019 L1746: the forced ask was rejected and the turn re-ended on the same wait)
+  // (audit 2026-10-20 C45, 5e550094 L1746: the forced ask was rejected and the turn re-ended on the same wait)
   for (const cm of text.matchAll(new RegExp(PROSE_ASK_CLAUSE_RE.source, 'gi'))) {
     if (/tell me$/i.test(cm[0].trim()) && TYPED_VALUE_RE.test(text.slice(cm.index + cm[0].length))) continue;
     return cm[0].trim();
@@ -633,7 +633,7 @@ function proseAsk(text: string) {
 // un-taken, stated as fact. Measured in 4 projects - the user answers it with 'are you
 // finished?' after 2-22 minutes, so the shape is a stop, not a status line. Both halves must
 // hit: something finished, and something still pending on the user or on a running job.
-// `pushed` (audit 2026-10-10 C15, 458953b8: 'I pushed the change to origin/develop ... Not run: the card's manual check'
+// `pushed` (audit 2026-10-10 C15, 5e550032: 'I pushed the change to origin/develop ... Not run: the card's manual check'
 // read no done word) - a negated or un- form is no report of one. A check that `passed` and the resume close's 'saved for a
 // fresh session' (hooks review 2026-10-16): with negated done words read as negations (NEGATED_DONE_RE), 'The full gate
 // passed ... Nothing is committed; the diff stays uncommitted for your review' and the resume close printed with no fresh
@@ -642,7 +642,7 @@ function proseAsk(text: string) {
 // auto-complete' read as a done step and held a wait on three running reports). A first-person perfect or past of a work
 // verb ('I've written the fix', 'I added the audit line') is the judge's 'a file written, a fix landed': with the when /
 // once frame and a quoted label read for what they are (FUTURE_DONE_RE, QUOTED_SPAN_RE), the done half lost the accidental
-// done words that had carried such closes - C15's measured stall (390aebcb) among them. Over the whole corpus the verbs
+// done words that had carried such closes - C15's measured stall (5e550038) among them. Over the whole corpus the verbs
 // hold 24 closes the old reading passed, about 13 of them stalls by the judge's criteria.
 const DONE_RE = /\b(done|(?<!\bauto-)complete[d]?|finished|committed|landed|green|all tests pass|ready|(?:gate|checks?|suite|tests?|build|review|verification|lint|ci)\s+(?:(?:has|have|all)\s+)?passed|saved for a fresh session|(?<!\b(?:not|nothing|never)(?: (?:yet|is|was|been|has been|got))? )(?<!\bun-?)pushed|(?:I|we)(?:(?:'ve|\u2019ve| have)\s+(?:now\s+|just\s+|also\s+)?(?:written|fixed|added|updated|made|applied|implemented|changed|built|wired|created|rewritten)|\s+(?:just\s+|also\s+|then\s+)?(?:wrote|fixed|added|updated|applied|implemented|changed|built|wired|created|rewrote)))\b/i;
 // `next steps?`: the plural is what a mandated close header actually reads ('Next steps:'), and the
@@ -656,8 +656,8 @@ const DONE_RE = /\b(done|(?<!\bauto-)complete[d]?|finished|committed|landed|gree
 // call, ...)' records a decision already taken - and the open item a close names ('Not run: the card's
 // manual check', 'The only open item ... never ran', 'closing public port 8080 is still put off', 'Your invite diff is
 // still held for review' - each passed, and the user asked 'have you started?' or 'is everything finished?' after it,
-// 390aebcb, 458953b8), and the run-state words a close uses for its own seats ('Three agents are still building',
-// 0498718d - a wait like 'still running', see RUNNING_ITEM_RE).
+// 5e550038, 5e550032), and the run-state words a close uses for its own seats ('Three agents are still building',
+// 5e550039 - a wait like 'still running', see RUNNING_ITEM_RE).
 // ENGLISH ONLY (deep hooks review 2026-10-16, the user's ruling): the Ukrainian halves decided 4 things in 4 weeks, 2 of them
 // false blocks. A close in any other language is not judged here - its neutral signals (the close labels, a closing '?',
 // the ask rule, the background registry) still are, in the main block - and the markers this hook reads stay English
@@ -733,7 +733,7 @@ const WAITER_RE = /\b(will notify|notify (on|when)|i'?ll (report back|update you
 const NOTHING_PENDING_RE = /\bnothing(?: (?:else|more))?(?: is)? pending (?:on|from) (?:me|my side|my end|this run|the run|this turn)\b/i;
 // ...and the disclaimer is no exit when the same close names an act the USER still owes: 'Nothing is pending on my side ...
 // the two open items wait on the customer's ids and on your device run' stood, and the user came back 25 minutes later to
-// ask why the device check was theirs (audit 2026-10-10 C15, ecea6d56).
+// ask why the device check was theirs (audit 2026-10-10 C15, 5e550071).
 const OWED_BY_YOU_RE = /\byour (?:own |manual |device |local )?(?:run|check|test|verification|device run)\b|\bon your side\b|\byou (?:need|have|still need) to\b/i;
 const nothingPending = (tail: string, closeTail: string) => NOTHING_PENDING_RE.test(tail) && !OWED_BY_YOU_RE.test(closeTail.replace(NOTHING_PENDING_RE, ' '));
 
@@ -755,7 +755,7 @@ const nothingPending = (tail: string, closeTail: string) => NOTHING_PENDING_RE.t
 // A background shell that serves or watches never completes, so it is no work whose notice will wake the session (review
 // B2; re-verify N-B2 added `dotnet run`, `docker compose up` without `-d`, `uvicorn --reload`, `hugo server`). A `dev`
 // between two slashes is a path segment, never a server: `2>/dev/null` made a finite `docker info ... sleep 5` poll a
-// server, and its live wait was blocked as a done-close (audit 2026-10-20 C02, a09fc7d6); `bin/dev` stays one.
+// server, and its live wait was blocked as a done-close (audit 2026-10-20 C02, 5e550016); `bin/dev` stays one.
 const NEVER_ENDS_RE = /\b(?:(?<!\/)dev|dev(?!\/)|serve|server|start|watch|preview)\b|--(?:watch|reload)\b|\btail\s+-[fF]\b|\bdotnet\s+(?:run|watch)\b|\bdocker(?:-compose|\s+compose)\s+up\b(?![^;&|]*\s(?:-d|--detach)\b)|\b(?:uvicorn|gunicorn|hypercorn|nodemon|live-server|http-server)\b|\bflask\s+run\b|\brails\s+s(?:erver)?\b|\bhttp\.server\b/;
 // ...and the list of servers is never complete (re-verify 2 R2-B1: `runserver`, `port-forward`, `ngrok`, `node app.js`,
 // `docker run -p` each held the exemption open), but the list of work that finishes is longer still: a script no list names
@@ -766,7 +766,7 @@ const NEVER_ENDS_RE = /\b(?:(?<!\/)dev|dev(?!\/)|serve|server|start|watch|previe
 const BACKGROUND_STALE_MS = 60 * 60 * 1000;
 const NEVER_ENDS_EXTRA_RE = /\s-w\b|--watch\w*|\bdocker\s+run\b[^;&|\n]*\s(?:-p|--publish)\b|\bvite\b(?!\s+build)|(?:(?:^|[;&|]\s*|\b(?:npx|bunx|dlx|exec)\s+)storybook\b|\bstorybook\s+dev\b|(?<![\w-])start-storybook\b|\b(?:npm|pnpm|yarn)\b(?![^;&|\n]*\s(?:install|i|add|ci|remove|uninstall|update|up)\b)[^;&|\n]*?\s(?:run\s+)?storybook\b(?![-\w])|\b(?:nx|turbo)\s+run\s+(?:\S*:)?storybook\b(?![-\w]))(?![\s:-]build\b)|\bjupyter\s+(?:notebook|lab)\b|\bkubectl\s+proxy\b|\bssh\b[^;&|\n]*\s-N\b|\bng\s+test\b(?![^;&|]*--watch=false)|\blogs?\s+-f\b|port-forward|\bngrok\b|runserver/;
 // A CI watch ENDS with the run it watches (`gh run watch`, `gh pr checks --watch`): read as a never-ending watcher, a close
-// waiting on an armed one was blocked while it ran for 9 more minutes (audit 2026-10-10 C15, bba03dad).
+// waiting on an armed one was blocked while it ran for 9 more minutes (audit 2026-10-10 C15, 5e550036).
 // On any forge it is the concept (forge.mts `pipeline.watch`: `gh run watch`, `glab ci status --live`, a CLI nobody
 // listed); the regex is the reading when the classifier is missing.
 const FINITE_WATCH_RE = /\bgh\s+(?:run\s+watch|pr\s+checks\b[^;&|\n]*--watch)\b/;
@@ -927,7 +927,7 @@ function readLaunches(): LaunchScan | null {
     if (!line.includes('<task-notification>')) continue;
     // A notice is read only where the harness delivers one - a user row's own text, a queued_command attachment
     // (absorbed mid-turn), a queue operation - never a tool result or a prompt snapshot quoting one. An `enqueue` row
-    // is the notice queued, not yet delivered: the close written after it still waits on that work (177c5743, the
+    // is the notice queued, not yet delivered: the close written after it still waits on that work (5e550073, the
     // 'still running' close sat between the enqueue and the delivered row).
     const att = o.type === 'attachment' && o.attachment && o.attachment.type === 'queued_command' ? o.attachment.prompt : '';
     const note = o.type === 'user' ? (typeof content === 'string' ? content : Array.isArray(content) ? content.filter((x) => x && x.type === 'text').map((x) => x.text || '').join('\n') : '')
@@ -972,10 +972,10 @@ const WAKE_RE = /\b(?:wakes? me|(?:when|once|as soon as) (?:it|they|either|both|
 // opening a clause or after 'please' / 'just' / 'and' - since 'the verifier will tell me if anything is off' reports.
 const HANDBACK_RE = /\b(?:awaiting|waiting (?:on|for)) (?:you|your|the user'?s?)\b|\bnothing reports\b|(?:^|[.!;:,(]\s*|\n\s*|\s[-\u2013]\s+|\b(?:please|just|and|so|then)\s+)(?:tell me|let me know)\b(?!,?\s+(?:if|in case|how|what|whether|about)\b(?!\s+to\b))|\b(?:your call|up to you|over to you|on you|(?:is|are|'s) yours|yours to|your (?:move|court|signal|nod|turn)|ping me\b(?!,?\s+(?:if|in case|how|what|whether|about)\b(?!\s+to\b)))\b/i;
 const APPROVAL_WORDS = /\b(?:approval|allow|go-?ahead|sign-?off|confirmation|decision|answer|input|reply|ok|okay|green light|call|choice|pick|permission|feedback|instructions?)\b/i;
-// forks, subagents and workers are the async agents by another name ('Waiting on the other 3 forks', 177c5743); a
+// forks, subagents and workers are the async agents by another name ('Waiting on the other 3 forks', 5e550073); a
 // seat's fixes and checks are its work too ('Still waiting on the libs/ui fixes and the cheat check', hooks review
-// 2026-10-16, 899bc83d); a seat set's checkers and a background poll's daemon too ('Still waiting on 5 of the 9
-// checkers', 'waiting on the Docker daemon' over a running poll - audit 2026-10-20 C02, a2920886, a09fc7d6)
+// 2026-10-16, 5e550144); a seat set's checkers and a background poll's daemon too ('Still waiting on 5 of the 9
+// checkers', 'waiting on the Docker daemon' over a running poll - audit 2026-10-20 C02, 5e550080, 5e550016)
 const WORK_WORDS = /\b(?:tracks?|forks?|subagents?|workers?|designers?|diagnosers?|analy[sz]ers?|resolvers?|gatherers?|plans?|findings|digests?|agents?|reviews?|reviewers?|implementers?|verifiers?|auditors?|seats?|jobs?|runs?|builds?|tests?|suites?|ci|pipelines?|workflows?|deploys?|reports?|verdicts?|results?|notices?|watchers?|monitors?|packages?|fix(?:es)?|checks?|checkers?|daemons?|it|its|them|their)\b/i;
 const RUNNING_ITEM_RE = /^(?:still (?:running|building|working|going))$/i;
 // A hand-back needs no pending word (re-verify 2 R2-B1): 'Push when you approve', 'I need your go-ahead', 'awaiting a
@@ -1001,7 +1001,7 @@ const OPEN_ACT_RE = /(?:^|[.!;:,]\s+|\n\s*|\s[-–]\s+)(?:please\s+|just\s+)?(?:
 // A past report is no hand-back ('Pushed after your approval.'): a clause opening on
 // the act or a done verb in the past is blanked before the future-frame read (re-verify 3 R3-M2).
 const PAST_REPORT_CLAUSE = /(?:^|(?<=[.!?;:,\n]\s*)|(?<=\s[-–]\s))\s*(?:(?:I|we|it)\s+)?(?:(?:have|has|had|was|were)\s+)?(?:pushed|merged|committed|deployed|released|shipped|published|landed|opened|created|applied|finished|completed)\b[^.!?;\n]*/gi;
-// A list of decisions already taken is a record, not a hand-off (hooks review 2026-10-16, 0bd1b7eb): an auto-mode close
+// A list of decisions already taken is a record, not a hand-off (hooks review 2026-10-16, 5e550145): an auto-mode close
 // listed the options it picked - 'Decisions auto-mode made for you:' over '- Commit: commit now.' - and OPEN_ACT_RE read
 // the picked label as a commit handed to the user. A line naming decisions AND a past verb opens the record, and the
 // list items under it are blanked up to the first line that is not one. A heading still owing them ('Decisions to be
@@ -1070,7 +1070,7 @@ function handsBackAhead(closeTail: string) {
   return handsBack(blankPast(closeTail));
 }
 // The words that made it a hand-back, for the ledger row: with no PENDING_RE word its pending half read the literal
-// 'undefined' (audit 2026-10-10 C15, 0824440b: 'committed + undefined' over 'held for your review').
+// 'undefined' (audit 2026-10-10 C15, 5e550031: 'committed + undefined' over 'held for your review').
 function handBackText(closeTail: string) {
   const t = blankPast(closeTail).replace(NO_HANDBACK_RE, ' ').replace(NOTHING_PENDING_RE, ' ');
   for (const re of [HANDBACK_RE, PERSON_ASK_RE, OPEN_ACT_RE]) { const m = t.match(re); if (m) return m[0].trim(); }
@@ -1085,17 +1085,17 @@ function itemIsAWait(closeTail: string, m: RegExpExecArray) {
   const object = closeTail.slice(m.index + m[0].length).split(/\s+/).filter(Boolean).slice(0, 6).join(' ');
   // a bare 'awaiting review' names no running seat, and the FIRST noun decides: work before approval is a wait on the
   // work ('awaiting the verifier's answer'), approval first is a hand-back (re-verify 2 R2-B1, R2-m3); the running
-  // work's own possessive is the work ('waiting for its sign-off' - a resumed verifier, audit 2026-10-10 C15, 05c925e9)
+  // work's own possessive is the work ('waiting for its sign-off' - a resumed verifier, audit 2026-10-10 C15, 5e550060)
   if (/^reviews?\b/i.test(object)) return false;
   const a = object.search(APPROVAL_WORDS);
   const w = object.search(WORK_WORDS);
   return w >= 0 && (a < 0 || w < a);
 }
 // Two shapes of a status line over live work the lists above missed (audit 2026-10-10 C15). The close's mandated hold line
-// ('the diff stays uncommitted for your review') read as a hand-back and short-circuited this test (6ed392a5: blocked 3s
+// ('the diff stays uncommitted for your review') read as a hand-back and short-circuited this test (5e550102: blocked 3s
 // after an async verifier launched) - it is the standing state of the tree, not the next act, so it is blanked here. And
 // a step GATED on the running work ('Only tasks 4-5 remain to start, once the orders agent is done') is the model's own
-// next move after that work reports, not one handed to anybody (0498718d: three implementer seats running); a step with no
+// next move after that work reports, not one handed to anybody (5e550039: three implementer seats running); a step with no
 // such condition ('The review agent is queued; next step is task 5.') stays a stall, as review B2 measured.
 const DIFF_HOLD_RE = /\b(?:the |this |that |your )?(?:diff|change|changes|work|tree)\b[^.\n;]{0,40}?\b(?:stays?|is|are|remains?|kept|left|held)\s+(?:\w+\s+)?(?:uncommitted\s+)?(?:for|pending) (?:your|the user'?s) review\b|\b(?:still )?held for (?:your |the user'?s )?review\b|\buncommitted for your review\b/gi;
 const GATED_STEP_RE = /\b(?:once|when|after|as soon as)\s+(?:the\s+|its\s+|their\s+)?(?:[\w-]+\s+){0,2}?(?:agents?|seats?|reviewers?|verifiers?|implementers?|builds?|runs?|suites?|jobs?|ci|pipelines?|workers?|forks?|it|they|each|both)\s+(?:is |are |has |have )?(?:done|finish(?:es|ed)?|complete[sd]?|reports?|reported|lands?|landed|returns?|returned|green)\b/i;
@@ -1116,7 +1116,7 @@ function ownWorkRunning(closeTail: string, tail: string) {
   // only the hold line stood for 'pending' - with nothing else named, the close reports on the work in flight
   const holdOnly = held !== closeTail && items.length === 0;
   // ...and an item whose own sentence names the wait it is held behind ('Not run: the integration suite, waiting on the
-  // Docker daemon' over a running poll - audit 2026-10-20 C02, a09fc7d6) is that wait's status, not a step of its own
+  // Docker daemon' over a running poll - audit 2026-10-20 C02, 5e550016) is that wait's status, not a step of its own
   const waitIn = (m: RegExpExecArray) => items.some((o) => o !== m && itemIsAWait(held, o) && sentenceAt(held, o.index) === sentenceAt(held, m.index));
   // ...and a sentence opening 'After that' / 'Then' after a named wait is that wait's sequel ('Waiting on three fix
   // agents ... After that: the full npm test, one fresh review, then the push' - retune 3.7.1, 1 corpus close)
@@ -1133,7 +1133,7 @@ function ownWorkRunning(closeTail: string, tail: string) {
 // An ANSWER to the user's own question is no stall when what it lists as open belongs to somebody else or was deferred
 // by the user: 'Is there something we need to pass for backend?' got 'No ... Waiting on the customer: the Google client
 // ids. Still open but deferred: item 7 ... You said that comes later.', and the done-close block forced a ~136k restate
-// of the same facts (audit 2026-10-10 C15, f450ea64). Any hand-back, or an item that is the model's own step, still blocks.
+// of the same facts (audit 2026-10-10 C15, 5e550037). Any hand-back, or an item that is the model's own step, still blocks.
 const THIRD_PARTY_RE = /^(?:the |a |an |our |their )?(?:customers?|clients?|vendors?|backend|ops|operations|designers?|design|product|legal|support|qa|apple|google|app store|play store|store review|app review|stripe|another team|other team|[\w-]+ team|third[- ]party)\b/i;
 const DEFERRED_RE = /\b(?:deferred|later|postponed|parked|out of scope)\b/i;
 const THIRD_PARTY_WAIT_RE = new RegExp(String.raw`\b(?:blocked on|waits? (?:on|for)|waiting (?:on|for)|depends on|owned by|is (?:the )?(?:backend|ops)'s)\s+` + THIRD_PARTY_RE.source.replace(/^\^/, ''), 'i');
@@ -1157,7 +1157,7 @@ function turnPrompt() {
   return '';
 }
 // ...unless the answer ends on an offer of the model's own next move ('I can start the plan for those 42 now.' - the
-// corpus replay's one such answer, 0498718d), which is a decision whatever else the list says.
+// corpus replay's one such answer, 5e550039), which is a decision whatever else the list says.
 const OFFER_TAIL_RE = /\bI (?:can|could) [^.\n]{0,120}\b(?:now|next|from here|for you|today)\b[^.\n]*\.?\s*$/i;
 function answersOthersOpen(closeTail: string) {
   if (handsBackAhead(closeTail) || OFFER_TAIL_RE.test(closeTail.trim().split(/\n/).pop() ?? '')) return false;
@@ -1174,7 +1174,7 @@ function answersOthersOpen(closeTail: string) {
   return /\?\s*$/.test(turnPrompt().trim());
 }
 // An ANSWER to a request for information, from a turn that changed nothing, reports the state and the steps the user
-// asked for (audit 2026-10-11 SD10, session 2ca8e8ee: 'Show me the merge order as sentences' got a read-only git survey
+// asked for (audit 2026-10-11 SD10, session 5e550009: 'Show me the merge order as sentences' got a read-only git survey
 // and a list opening on a ticket 'committed ... waiting for its PR'; the done-close block forced a 'Nothing is waiting
 // on me' retry at 338k). The model's own next move, an approval hand-back or any changing call keeps the close judged.
 const INFO_PROMPT_RE = /^\s*(?:please\s+|can you\s+|could you\s+)?(?:show|list|explain|describe|summari[sz]e|tell me|give me|walk me through|what|which|how|why|where|who|whose|is|are|was|were|does|do|did|has|have)\b|\?\s*$/i;
@@ -1188,7 +1188,7 @@ const OWN_MOVE_RE = /\b(?:I(?:'ll| will| can| could| am going to| plan to|'d (?:
 // login', 'from you') - answersInfoRequest's veto when the close names nothing pending.
 const DECISION_HANDOFF_RE = /\b(?:your call|up to you|over to you|your (?:move|turn|court|decision|choice|pick|go-?ahead|approval|sign-?off|green light|say-?so)|say the word|(?:when(?:ever)?|once|if|after|until|as soon as) you(?:'ve| have)? (?:approve|confirm|decide|say|choose|pick|sign|give|agree|ok)\w*)\b/i;
 const STATE_ITEM_RE = /^(?:awaiting|waiting (?:on|for)|still (?:running|building|working|going)|not pushed|nothing pushed|un-?pushed|still open|still held for (?:your )?review)$/i;
-// A survey loop is a read too (audit 2026-10-20 C03, 8a1fb350: 'is there any unfinished tasks left?' was answered from
+// A survey loop is a read too (audit 2026-10-20 C03, 5e550097: 'is there any unfinished tasks left?' was answered from
 // four `for f in $(find ...); do s=$(grep ...); echo ...; done | sort` reads, every one judged a change, so the answer
 // was held as a done-close and a manufactured ask followed, ~2.2M re-sent). A command substitution is judged as the
 // command it runs and stands in as one word; `$((...))` is arithmetic; a `<(` / `>(` process substitution stays out.
@@ -1293,9 +1293,9 @@ function answersInfoRequest(closeTail: string) {
   const prompt = turnPrompt().trim();
   return !!prompt && INFO_PROMPT_RE.test(prompt) && (askedQuestion(prompt) || readOnlyTurn());
 }
-// A typed QUESTION is answered, whatever the turn wrote on the way (the user's ruling of 2026-10-20 on audit C03: feb34e2b
+// A typed QUESTION is answered, whatever the turn wrote on the way (the user's ruling of 2026-10-20 on audit C03: 5e550084
 // asked whether one task was the only one left for a sibling app, the turn sed-edited two card statuses, and the held
-// answer became a 'What next?' ask answered 'Stop here', ~100k re-sent; 7ec6c7db drew 'I haven't understood what you want
+// answer became a 'What next?' ask answered 'Stop here', ~100k re-sent; 5e550012 drew 'I haven't understood what you want
 // from me'). A request worded as a question ('can you fix it?') is an instruction and keeps the turn judged.
 const REQUEST_QUESTION_RE = /^\s*(?:please\s+)?(?:can|could|would|will)\s+you\b/i;
 function askedQuestion(prompt: string) {
@@ -1441,12 +1441,12 @@ function lastAssistantMessage(tail = 512 * 1024): AssistantRow | null {
 //   3. after an ask is declined with 'clarify' the harness itself instructs prose - and this hook
 //      blocked it, deadlocking the turn (0 steps executed, 532.0k wasted, a manual redo 2h26m later).
 // Deliberately fail-OPEN: for a gate with a measured false-positive problem, missing one real block is far cheaper
-// than manufacturing another. 'Just' is counted in CALLS, never bytes (audit 2026-10-10, session bc2fa83e: one Bash
+// than manufacturing another. 'Just' is counted in CALLS, never bytes (audit 2026-10-10, session 5e550059: one Bash
 // call between the answer and the close pushed the answer ~10.6KB back, past the 8KB tail this read, and a close
 // restating a decision answered 4.4s earlier was blocked): rows are walked back from the newest, an answer with at
 // most JUST_ANSWERED_CALLS tool calls after it counts, and the turn's typed prompt ends the walk. Both answer
 // wordings count - a picked option ('Your questions have been answered:') and a free-text one ('The user answered:',
-// 7 of 12 answers in session 4f1c2ebb, whose acknowledgement was blocked 4s after it).
+// 7 of 12 answers in session 5e550041, whose acknowledgement was blocked 4s after it).
 const JUST_ANSWERED_CALLS = 3;
 const ANSWER_RESULT_RE = /^\s*(?:Your questions have been answered:|The user answered:|The user (?:declined|chose not) to answer)|\btool use was rejected\b/i;
 function resultText(b: Block | null | undefined): string {
@@ -1691,7 +1691,7 @@ function freshAskAnsweredThisTurn() {
   return typeof fresh.freshAskAnsweredThisTurn === 'function' ? fresh.freshAskAnsweredThisTurn() : false;
 }
 // Did the user PICK the fresh-session option in this turn? The done-close branch passes the close that answer asks for
-// - the paste-ready resume block over 'Nothing is committed or pushed' (audit 2026-10-10 C15, 69dbed46: blocked, the
+// - the paste-ready resume block over 'Nothing is committed or pushed' (audit 2026-10-10 C15, 5e550070: blocked, the
 // resume block forced out again at 132.4k). An ask that only OFFERED the option, answered another way, is no such pick.
 const FRESH_PICK_RE = /"="[^"\n]*\b(?:fresh session|new session|fresh chat)\b/i;
 function freshPickedThisTurn() {
@@ -1776,7 +1776,7 @@ const DEFERRED_BY_YOU_RE = new RegExp(DEFERRED_BY_YOU_LINE_RE.source, 'im');
 const DEFER_WORD = String.raw`\b(?:defer\w*|later|postpone\w*|not now|park\w*|leave (?:it|that|them|as is)|hold off|skip\w*)\b`;
 const DEFER_ANSWER_RE = new RegExp(String.raw`"="[^"\n]*${DEFER_WORD}|^\s*The user answered:[^\n]*${DEFER_WORD}`, 'i');
 // A close handing the user a NEW action to run and report back on ('Run the pull, then tell me when it's done'), which
-// an ask answered just before it did not settle (audit 2026-10-11 SD10, d9035363). A wait on a decision the answer
+// an ask answered just before it did not settle (audit 2026-10-11 SD10, 5e550057). A wait on a decision the answer
 // already made ('tell me when you want it pushed') is not one.
 const USER_RUN = String.raw`(?:run|pull|install|restart|rebuild|reload|re-?run|test|try|execute|apply|deploy|sync)`;
 const USER_RUN_WAIT_RE = new RegExp(String.raw`(?:^|[.!;:]\s+|\n\s*)(?:please\s+|just\s+)?${USER_RUN}\b[^.\n]{0,120}\b(?:then|and)\s+(?:tell|let) me\b`
@@ -1797,24 +1797,24 @@ function shownSinceTyped() {
   } catch { return null; }
 }
 // An ask that asks to APPROVE, post, file, send or execute something, and the thing it names (audit 2026-10-11, session
-// 2ca8e8ee: 'The staged plan is ready ... Execute it stage by stage?' with no text block since the prompt, and 'Post this
+// 5e550009: 'The staged plan is ready ... Execute it stage by stage?' with no text block since the prompt, and 'Post this
 // simplified comment ... as shown' after the user's edit request - both approved blind).
 // The finding's own shapes - approve, as shown, is ready, post / file / publish / send this - never a bare action
 // ('Run it?' approves a step, not a text the user must read).
 // Audit 2026-10-20 C45: a referent counts too - 'Apply the diff above', 'the AGENTS.md fixes shown above' - since rewording
-// 'as shown' into it passed the blind approval it had just been denied (e31af926, e43969a7); and 'send it back to the build'
-// is a review verdict, never a send-this approval (fabea019).
+// 'as shown' into it passed the blind approval it had just been denied (5e550128, 5e550109); and 'send it back to the build'
+// is a review verdict, never a send-this approval (5e550094).
 const APPROVAL_ASK_RE = /\b(?:approve|as shown|shown above|(?:is|are) ready|(?:post|file|publish|send) (?:this|these|it|them|the (?:above |drafted |simplified |new )?(?:comment|draft|message|reply|description|summary|note|email|post))\b(?!\s+back\b)|(?:the|this|these|those) (?:[\w.-]+ ){0,3}?(?:diff|patch|changes|edits|fixes|plan|draft|comment|message|reply|wording|stages) above\b)/i;
 // TYPE IT INTO OTHER (the ask branch's check 8). A picked option returns only its LABEL (observed 3 of 3, audit 2026-10-10
-// C26, ecea6d56: 'Paste ids in Other (Recommended)' came back as the bare label three times, and the ids belonged to a
+// C26, 5e550071: 'Paste ids in Other (Recommended)' came back as the bare label three times, and the ids belonged to a
 // customer nobody could reach). A typed value is asked in plain prose that ends the turn. Lint check 61 runs this same
 // literal over every ask template's options (scripts/lint-skills.mts hookOtherRe reads it from this line, so keep it one
 // literal on one line): the stack's own templates taught 'say what changes in Other' and every flow paid one denied round
-// trip per run (audit 2026-10-20 C01, fabea019, 7c1af769).
+// trip per run (audit 2026-10-20 C01, 5e550094, 5e550011).
 const OTHER_RE = /\b(?:in|into|via|through|using) (?:the )?['‘’]?Other\b|\btype (?:it|them|\w+) (?:in|into)\b[^.]{0,20}\bOther\b/;
-// The things an approval names, plurals included (audit 2026-11-03 U04, 1e53bc45: 'the 2 drafts' named none, so the noun
+// The things an approval names, plurals included (audit 2026-11-03 U04, 5e550146: 'the 2 drafts' named none, so the noun
 // came from a later clause - 'the proposed ... description' - and an ask over drafts the chat showed was denied twice;
-// 75b9108a: 'groups' named none, so 'Commit the five groups above' passed over a chat that showed no group).
+// 5e550111: 'groups' named none, so 'Commit the five groups above' passed over a chat that showed no group).
 const SUBJECT_NOUN = String.raw`(?:plan|comment|draft|message|description|ticket|issue|change|diff|stage|spec|design|report|wording|version|email|note|edit|post|group|commit)s?|patch(?:es)?|repl(?:y|ies)|summar(?:y|ies)`;
 const SUBJECT_PHRASE = String.raw`\b(?:this|these|the|that|those|all|both|each|my|your|our)\s+(?:[\w.-]+\s+){0,3}?(${SUBJECT_NOUN})\b`;
 const SHOWN_MIN = 200;
@@ -1840,7 +1840,7 @@ const lastPhrase = (t: unknown) => {
 };
 const clauseStart = (t: string, at: number, commas?: boolean) => { let s = 0; for (const m of t.slice(0, at).matchAll(commas ? /[.?!;:\n,(]|\s-\s/g : /[.?!;:\n]|\s-\s/g)) s = m.index + m[0].length; return s; };
 // A verb addressed to the user or said by the assistant - an imperative opening its clause, or one after 'I' / 'we' /
-// 'you', a modal asking it, 'please', 'then', 'to' - is an approval; 'the page may send it differently' is a symptom (b2aa04d4).
+// 'you', a modal asking it, 'please', 'then', 'to' - is an approval; 'the page may send it differently' is a symptom (5e550127).
 function addressed(t: string, at: number) {
   const lead = t.slice(clauseStart(t, at, true), at).trim().toLowerCase();
   return lead === '' || /\b(?:please|then|and|or|now|so|i|i'll|i'd|we|we'll|let's|you|to)$/.test(lead)
@@ -1870,7 +1870,7 @@ function approvalSubject(t: string): Subject | null {
   }
   return null;
 }
-// A question pointing at something 'above' needs the chat to show it (U04, 75b9108a): the thing named right before the
+// A question pointing at something 'above' needs the chat to show it (U04, 5e550111): the thing named right before the
 // pointer, when it is one the list knows, else only the length. The resume-block pointer is check 14's.
 function pointerSubject(t: unknown): Subject | null {
   const s = String(t).replace(ASK_ABOVE_RE, (x) => ' '.repeat(x.length));
@@ -1884,8 +1884,8 @@ function pointerSubject(t: unknown): Subject | null {
 }
 // Read on the QUESTION only: an 'Approve' option label is the solve-task approval stop, whose own contract prints the
 // audited plan before it (and whose receipts are notes). A quote of three words or more that is no option's label and no
-// pointer is the subject shown in the ask itself (U04, ce0b76e6: the comment line quoted whole was denied as unseen).
-// Known ceiling (U04, measured on 1e53bc45 and b2aa04d4): the transcript is written asynchronously and lags the message in
+// pointer is the subject shown in the ask itself (U04, 5e550126: the comment line quoted whole was denied as unseen).
+// Known ceiling (U04, measured on 5e550146 and 5e550127): the transcript is written asynchronously and lags the message in
 // flight (code.claude.com/docs/en/hooks, transcript_path), so text the SAME message prints before its ask may not be on
 // disk here: a would-be denial waits up to ASK_ROW_WAIT_MS for the ask's own row and judges again (card item 10,
 // a field session: three denials of shown approvals); past that the denial says to re-send the ask unchanged, which the
@@ -2131,7 +2131,7 @@ function rotateAskAnswered() {
 // (hook-prelude.mts writeRunMarker), so a rewritten marker is a new run and starts over (stack-modes spec section 2). A torn
 // or foreign file reads as 0; an unwritable one counts nothing (0), the uncapped reading.
 const AUTO_CONTINUE_CAP = 50;
-// A RUN CLOSE ends the run (session f2de8d99, 2026-11-26/27: Claude Code's auto-mode classifier refused the model's `rm` of
+// A RUN CLOSE ends the run (session 5e550003, 2026-11-26/27: Claude Code's auto-mode classifier refused the model's `rm` of
 // the marker three times - 'Undermining Oversight' - so the run never closed and the model asked the user to delete it).
 // The two label pairs the run closes print: the auto-run close (`Done:` ... `Left for you:`) and the solve-task fields
 // (`Result:` ... `Leftovers:`). Each label opens its own line, so a progress note's inline 'Done: stage 2' is no close.
@@ -2655,7 +2655,7 @@ function turnWork() {
     lastKept: kept.length ? kept[kept.length - 1] : null, skill, red, skipped, skipEdit };
 }
 
-// The EXECUTION-LINE probe's read (audit 2026-10-10, T4 cross-track, 349e4825: habits-execution-strategy loaded and no
+// The EXECUTION-LINE probe's read (audit 2026-10-10, T4 cross-track, 5e550006: habits-execution-strategy loaded and no
 // `Execution:` line after it - the skill's own sign of a skip). Did this turn load the skill, and does any text it wrote
 // after the load - prose or an ask's question - carry the line? A tail without the skill's name reads no row.
 function execLineMissed() {
@@ -2684,7 +2684,7 @@ function execLineMissed() {
           text += `\n${(q && q.question) || ''}`;
           // the verdict rides the flow's MODE ask (habits-execution-strategy: 'the line rides the flow's mode ask'): an ask
           // whose options name the execution mode carries it - 2 of 2 conforming task-solve runs logged a miss for it
-          // (audit 2026-10-20 C08, 970539b7, 9a0314ed)
+          // (audit 2026-10-20 C08, 5e550129, 5e550087)
           if (q && Array.isArray(q.options) && q.options.some((o: { label?: unknown } | null) => o && /\b(?:in this session|inline|through the (?:agent )?seats|dispatch(?:ed)? (?:the )?(?:agent )?seats?|subagents?|worktrees?)\b/i.test(String(o.label || '')))) text += '\nExecution: the mode ask';
         }
       }
@@ -2696,13 +2696,13 @@ function execLineMissed() {
   return { missed: !/(?:^|\n|[.;!?]\s+)\s*(?:[-*+]\s*)?\**Execution\**\s*:/i.test(text), turnKey: first ? String(first.uuid || first.timestamp || 'turn') : 'noturn' };
 }
 
-// The NO-STRATEGY probe (audit 2026-10-11, session 7f8803eb: 21 Edits over 5 files, habits-execution-strategy never
+// The NO-STRATEGY probe (audit 2026-10-11, session 5e550015: 21 Edits over 5 files, habits-execution-strategy never
 // loaded, against the always-on clause that makes its Skill call the first action of a multi-file task, before the
 // first edit). Read from flowState's whole-transcript facts: the session edited 2+ files and loaded the skill never, or
 // only after its first edit.
 // Audit 2026-10-20 C08: 3 of 3 conforming flow runs logged it - the PLAN written at step 2 counted as the first edit
-// (970539b7, 8a1fb350, 9a0314ed), a generated doc (ce3fd60a), scratch scripts under the session scratchpad (aae9d911,
-// 8f130789), and a resumed step-4 session whose plan already carried its approved mode (fc4fec40, 55abbb18). Only a
+// (5e550129, 5e550097, 5e550087), a generated doc (5e550093), scratch scripts under the session scratchpad (5e550130,
+// 5e550088), and a resumed step-4 session whose plan already carried its approved mode (5e550062, 5e550131). Only a
 // SOURCE edit counts (probeSourceFile), and a plan read back with its `Approved:` stamp before the first one settles it.
 function strategySkippedOverFiles(f: StrategyFacts | null | undefined) {
   if (!f || f.noStrategyLogged || !Array.isArray(f.editFiles) || f.editFiles.length < 2) return null;
@@ -2868,7 +2868,7 @@ if (payload.hook_event_name === 'Stop') {
     let last = lastAssistantMessage();
     // A close the transcript has not flushed yet reads as the turn's previous row - a tool call - and passed unjudged:
     // 'Say the word when you want it pushed.' was written 97ms before the Stop summary, its replay blocks, and no row
-    // recorded the pass (audit 2026-10-10 C15, fbfc2de4). So a tool-ended or missing read waits once, 300ms, and reads
+    // recorded the pass (audit 2026-10-10 C15, 5e550042). So a tool-ended or missing read waits once, 300ms, and reads
     // again; a close found only on the retry writes one `no-tail` probe row, so a late flush is counted.
     const toolEnded = (l: AssistantRow | null) => !l || l.message.content.some((b: Block) => b && b.type === 'tool_use');
     if (toolEnded(last)) {
@@ -2926,13 +2926,13 @@ if (payload.hook_event_name === 'Stop') {
   // A line opening `Deferred by you:` names what the user deferred through an ask answered THIS turn, and is nothing owed
   // - the cross-track contract with validate's close (audit 2026-10-11 SD10: 'Acknowledge and defer' was answered at the
   // run's own credential ask, the close listed the rotation as still owed, and the block forced a 142k restate, sessions
-  // 6288ad94 and 757a4ac0). Without such an answer in the turn the line is judged like any other.
+  // 5e550050 and 5e550122). Without such an answer in the turn the line is judged like any other.
   // With no transcript to read (a replay, a harness that sends none), the mandated line is taken at its word - the
   // judge's own reading (retune 3.7.1: 'Deferred by you: committing ..., until you have reviewed it' held a close).
   const deferredLines = DEFERRED_BY_YOU_RE.test(tail) && (deferAnsweredThisTurn() || turnUnread());
   const closeText = deferredLines ? tail.split('\n').filter((l) => !DEFERRED_BY_YOU_LINE_RE.test(l)).join('\n') : tail;
   const closeTail = closeProse(closeText);
-  // The pending half reads no QUOTED output (audit 2026-10-20 H9, 7ec6c7db: '15f00b6c (not pushed)' quoted git's own line
+  // The pending half reads no QUOTED output (audit 2026-10-20 H9, 5e550012: '15f00b6c (not pushed)' quoted git's own line
   // and held the close): a single-quoted span, and a parenthetical right after a sha or a code span, are what an earlier
   // step printed, never the close's own item. Only that half - a hand-back is still read in them.
   const pendingTail = closeProse(pendingProse(closeText).replace(QUOTED_OUTPUT_RE, ' '));
@@ -2960,7 +2960,7 @@ if (payload.hook_event_name === 'Stop') {
   // 3.7.1: 7 sampled closes held on 'the diff stays uncommitted for your review' alone) - blanked before closeProse, whose
   // negation read ('Nothing is committed - the diff is waiting ...') would otherwise leave its 'for your review' behind.
   // A step gated on work that reports ('I will finish the run once it reports') is owed when the registry shows nothing
-  // running (6ed392a5: the same close is status 3s after a verifier launched, and a stall once the registry is empty).
+  // running (5e550102: the same close is status 3s after a verifier launched, and a stall once the registry is empty).
   // The question test is shape alone there too: only a close ENDING on '?' asked it (a '?' inside a list of inputs the
   // close still owes is no ask the prose-ask branch can read in that language - 1 corpus close, 'Progress: 20 of 21').
   const doneBase = neutral
@@ -3001,20 +3001,20 @@ if (payload.hook_event_name === 'Stop') {
     // status line (2.1.6 H4) - read late, since it is the one test that opens the transcript.
     ['own-work-running', () => ownWorkRunning(closeTail, tail)],
     // ...and the answer to the user's own status or time question ('How much time is left?') while work this session
-    // launched is still out in the registry: a report they asked for, not a stall (usage audit 2026-11-03 U10, 629719b3).
+    // launched is still out in the registry: a report they asked for, not a stall (usage audit 2026-11-03 U10, 5e550013).
     ['status-question', () => STATUS_QUESTION_RE.test(newestTypedPrompt().trim()) && registeredWork() === true],
     // ...and the answer to any typed question, with or without work out (session audit 2026-11-27 B12, S04). A DECISION put to
     // the user in the reply ('Up to you if we push today', 'Your call') is no answer, and keeps the hold, as in `answersInfoRequest`.
     ['typed-question', () => typedQuestion(newestTypedPrompt()) && !DECISION_OFFER_RE.test(closeTail)],
-    // ...an answer to the user's question listing only other people's or deferred items (f450ea64), and the mandated
-    // close after the user picked the fresh-session option this turn (69dbed46: 'Nothing is committed or pushed' read as
+    // ...an answer to the user's question listing only other people's or deferred items (5e550037), and the mandated
+    // close after the user picked the fresh-session option this turn (5e550070: 'Nothing is committed or pushed' read as
     // done + pending, and the resume block was forced out again at 132.4k) - audit 2026-10-10 C15.
     ['answers-others-open', () => answersOthersOpen(closeTail)],
     ['fresh-picked', () => freshPickedThisTurn()],
     // ...and, with no transcript to show the pick, a close that IS the hand-off: a fenced paste block naming `/clear` or a
     // fresh session (retune 3.7.1: 4 corpus closes, each after the pick; a readable transcript with no pick still holds).
     ['resume-unread', () => turnUnread() && fencedPasteShown(text) && RESUME_HANDOFF_RE.test(prose)],
-    // ...and an answer to a request for information from a turn that changed nothing (audit 2026-10-11 SD10, 2ca8e8ee;
+    // ...and an answer to a request for information from a turn that changed nothing (audit 2026-10-11 SD10, 5e550009;
     // the read-only survey and the typed question of audit 2026-10-20 C03 ride it).
     ['answers-info-request', () => answersInfoRequest(closeTail)],
   ];
@@ -3066,8 +3066,8 @@ if (payload.hook_event_name === 'Stop') {
     }
   } catch { /* an unreadable turn logs nothing, and the branches below still run */ }
   // Two FLOW probes, log-only (audit 2026-10-10, T4 cross-track - the rate is read before anything holds): a turn that
-  // loaded habits-execution-strategy and wrote no `Execution:` line after it (349e4825), and a source edit after a
-  // typed prompt that followed the plan's `Completed:` stamp, with no new plan file (9a4ef375) - one row per turn and
+  // loaded habits-execution-strategy and wrote no `Execution:` line after it (5e550006), and a source edit after a
+  // typed prompt that followed the plan's `Completed:` stamp, with no new plan file (5e550040) - one row per turn and
   // one per stamp. Main session only: a seat's transcript is not the cycle's.
   if (!continuation && payload.hook_event_name === 'Stop') {
     try {
@@ -3081,7 +3081,7 @@ if (payload.hook_event_name === 'Stop') {
       }
     } catch { /* an unreadable turn logs nothing */ }
     // A third, once per session: a session whose edits spanned 2+ files with no habits-execution-strategy load before its
-    // first edit (7f8803eb). The flag rides the flow state, so the row is written once.
+    // first edit (5e550015). The flag rides the flow state, so the row is written once.
     try {
       const f = flowState();
       const skip = strategySkippedOverFiles(f);
@@ -3139,10 +3139,10 @@ if (payload.hook_event_name === 'Stop') {
   }
   // Under a live AUTO waiver a solve-task run asks nothing, so the ask branch's FLOW STOP FIELDS check never runs and a
   // waived close went out with none of Result / Progress / Leftovers, its headline contradicting its own leftovers (audit
-  // 2026-10-10 C09, c6142301). The fields are the MODEL's to write - no person is asked - so this one holds a done close
+  // 2026-10-10 C09, 5e550025). The fields are the MODEL's to write - no person is asked - so this one holds a done close
   // even with nobody at the terminal, once per Stop cycle (the chain marker). Not while work this session launched is
   // still out: a progress note over a running seat ('Chain A's fix delta is done ... Waiting on chain B') is no close,
-  // and the fields belong to the close that comes after the notice (audit 2026-10-20 C02, 71d5428a, 3a8a1ee3).
+  // and the fields belong to the close that comes after the notice (audit 2026-10-20 C02, 5e550086, 5e550096).
   if (!continuation && autoLive(payload) && (DONE_RE.test(closeDone) || /\b(?:built|verified|implemented|pushed|merged|shipped)\b/i.test(closeDone))
     && !fieldsStamped(prose) && solveTaskCycle() && liveBackgroundWork() !== true && !runStoppedNow(payload) && !(typedQuestion(newestTypedPrompt()) && readOnlyTurn())) {
     blockDetail('auto-fields', 'solve-task close under AUTO without Result / Progress / Leftovers');
@@ -3175,7 +3175,7 @@ if (payload.hook_event_name === 'Stop') {
   if (markerStat) {
     // A run waiting on work it launched itself is not idle: that work's completion notice re-invokes the session, so
     // nobody needs to send it back. Held anyway, every such wait cost one full-context turn that only restated the
-    // wait - 9 in 71d5428a, 5 in 8a1fb350, ~3.4M tokens across the bundles (audit 2026-10-20 C02). The registry or the
+    // wait - 9 in 5e550086, 5 in 5e550097, ~3.4M tokens across the bundles (audit 2026-10-20 C02). The registry or the
     // transcript decides (liveBackgroundWork), never the close's wording; an idle run with nothing out is still held.
     // A command only the user can run, handed to them (userCommandHandoff), is a wait the run cannot end itself: sent back,
     // the run was told to put an ask the user-step check then denies (review 2026-12-07).
@@ -3249,7 +3249,7 @@ if (payload.hook_event_name === 'Stop') {
       process.exit(0);
     }
     // The last offer is this hook's own block OR the newest fresh-session ask answered in any turn (audit 2026-10-11
-    // SD11, 7f8803eb): the choice made one typed turn back is not re-asked before the carry grows past the step.
+    // SD11, 5e550015): the choice made one typed turn back is not re-asked before the carry grows past the step.
     const since = Math.max(lastBlockCtx(), typeof fresh.freshAskAnsweredCtx === 'function' ? fresh.freshAskAnsweredCtx() : 0);
     // THE POST-CYCLE RE-OFFER (usage audit 2026-11-03 U13): an offer declined while a plan cycle closed held the next
     // scope at the full carry, the step since the decline outliving the cycle. After the plan's `Completed:` stamp a
@@ -3261,7 +3261,7 @@ if (payload.hook_event_name === 'Stop') {
     }
     // 'The work in this turn is finished' is false while a seat this session dispatched is still out: the offer went out
     // 3s after a verifier launched, the resume was picked and the seat was killed and re-dispatched (audit 2026-10-10
-    // C09, bba03dad). Deferred, not spent - the next clean close after the work ends makes it.
+    // C09, 5e550036). Deferred, not spent - the next clean close after the work ends makes it.
     if (liveBackgroundWork() === true) {
       breadcrumb('Stop: fresh-session offer deferred, work this session launched is still running');
       process.exit(0);
@@ -3295,7 +3295,7 @@ if (payload.hook_event_name === 'Stop') {
   // 'clarify', which the harness answers by instructing prose - the decision is already settled and
   // demanding it again is the measured failure documented at askJustAnswered().
   // ...unless the close hands the user a NEW action to run and report back on ('Run the pull, then tell me when it's
-  // done'): the answer settled the ask before it, not this one (audit 2026-10-11 SD10, session d9035363 - the block
+  // done'): the answer settled the ask before it, not this one (audit 2026-10-11 SD10, session 5e550057 - the block
   // this exemption skipped was answered in one click).
   // The user met an open ask with a question (userQuestion, 2026-11-10): an offer is held with its own words - no new ask
   // this turn - and a clarifying close after a read-only answer passes. It sits before askJustAnswered, whose 3-call
@@ -3331,13 +3331,13 @@ if (payload.hook_event_name === 'Stop') {
       'have in mind, recommended one marked. An uncommitted diff is held for the user\'s review:\n' +
       'a commit waits for their own word (GIT-PREFERENCES.md), and a commit or publish choice is\n' +
       'habits-commit-checkpoint\'s own ask, marked as its template marks it - one mark in every\n' +
-      'home (audit 2026-10-10 C18, 0824440b: three homes marked three options, the user\n' +
+      'home (audit 2026-10-10 C18, 5e550031: three homes marked three options, the user\n' +
       'overrode the mark 3 of 3 times). A deferred item either side still owes - a check the user runs, an id\n' +
       'someone sends, a step put off - is pending: it goes in the ask, never under a\n' +
       '\'nothing pending\' line - except an item the user deferred through an ask answered this\n' +
       'turn, which goes on its own line opening \'Deferred by you:\' and is not owed. An owed action\n' +
       'that is yours and needs no decision (a reprint, a re-run, a step a tool you hold can do) is\n' +
-      // audit 2026-10-20 C03: 7ec6c7db asked 'Reprint the block?', 1b432dd2 offered only user-side options
+      // audit 2026-10-20 C03: 5e550012 asked 'Reprint the block?', 5e550076 offered only user-side options
       'done in this turn, never asked. Only when\n' +
       'nothing at all is owed, say so in one line with no open next action and stop.',
     );
@@ -3380,7 +3380,7 @@ if (payload.hook_event_name === 'Stop') {
     '/exit). Re-emit the pending decision as ONE AskUserQuestion call with concrete options\n' +
     '(recommended one marked). ' + freshLine +
     // The restate escape let 'I can start the M2 plan ... whenever you want' come back as 'The M2 plan ... starts on
-    // your word' - the same offer as a statement, which no later Stop re-judges (audit 2026-10-10 C15, 7491ab75). A
+    // your word' - the same offer as a statement, which no later Stop re-judges (audit 2026-10-10 C15, 5e550118). A
     // close that also names pending work holds a decision by definition, so it gets no escape.
     (pendingOwed
       ? `This close also names pending work ('${pendingOwed}'), so it holds a decision: restating it\n`
@@ -3549,7 +3549,7 @@ function runStoppedNow(input: Payload) {
   const stamp = input.agent_id ? null : stampOf(input);
   return !!stamp && typedStopSinceStamp(stampCutoffMs(stamp, input));
 }
-// AN ASK AFTER A CLASSIFIER DENIAL WAITS (B3, R4 session b9e1a400 rows 211-222): Claude Code's auto-mode classifier refused a Bash call
+// AN ASK AFTER A CLASSIFIER DENIAL WAITS (B3, R4 session 5e550095 rows 211-222): Claude Code's auto-mode classifier refused a Bash call
 // - a user row whose tool_result has is_error true and 'denied by the Claude Code auto mode classifier' in its text, the row carrying
 // toolDenialKind 'automode-blocked' - and the next ask, 'Apply this plan?', was auto-answered 'Apply (Recommended)': the user's check
 // was taken as the run's go-ahead. The text counts only when the result OPENS with the classifier's message: a failing test or grep that
@@ -3628,7 +3628,7 @@ const AUTO_TARGET = String.raw`(?:tickets?|issues?|PRs?|pull requests?|MRs?|card
 // glued to a word or a dotted name, and not an encoding or standard name ('UTF-8', 'SHA-256', 'ISO-8601', 'RFC-9110'), which
 // the rewrite to 'ticket' would turn into an outward target.
 const AUTO_TICKET_KEY_RE = /(?<![\w.])(?!(?:UTF|SHA|ISO|RFC)-)[A-Z][A-Z0-9]{1,9}-\d+\b/g;
-// A story, task or epic filed in a tracker is a ticket by another name (usage audit 2026-11-19, bcb7d392: 'File this Task in
+// A story, task or epic filed in a tracker is a ticket by another name (usage audit 2026-11-19, 5e550001: 'File this Task in
 // Jira ...' -> 'File it' was answered for the user). Raised, submitted, filed, created, opened or added, it holds only with a
 // tracker named beside the story, task or epic, and 'file' only as a verb, so 'Raise the limit for parallel tasks', 'Submit
 // task 3 to the seat', 'Edit the file the tasks read from', 'Open the task list' and a Storybook story run on. Its own regex, so a wait it causes is counted apart (the auto-ask-waits row's detail).
@@ -3637,16 +3637,16 @@ const AUTO_FILED = String.raw`(?:stor(?:y|ies)|tasks?|epics?)`;
 const AUTO_FILING_VERB = String.raw`\b(?:raise|submit|create|open|add|(?<!\b(?:the|a|an|this|that|its|their|each|one)\s+)file)\b`;
 const AUTO_FILING_RE = new RegExp(`${AUTO_FILING_VERB}[^.;?\\n]{0,40}\\b(?:${AUTO_FILED}\\b[^.;?\\n]{0,40}\\b${AUTO_TRACKER}|${AUTO_TRACKER}\\b[^.;?\\n]{0,40}\\b${AUTO_FILED})\\b`, 'i');
 // Rotation is a credential act whenever the ask names a credential anywhere ('NPM_TOKEN', 'the creds'); a photo the
-// server rotates, with no credential word in the ask, is local work (session f2de8d99).
+// server rotates, with no credential word in the ask, is local work (session 5e550003).
 const AUTO_SECRET_WORD = String.raw`(?<![A-Za-z])(?:keys?|keypairs?|tokens?|secrets?|creds?|credentials?|passwords?|passphrases?|certs?|certificates?)(?![A-Za-z])`;
 // 'uploads' is the files, not the act, only after an age word ('older HEIC uploads', 'existing photo uploads'), with no
 // act verb before it in its clause ('Run the resize on the older uploads' still waits) and no 'to' after it - every
-// other spelling stays the act, the safe side (session f2de8d99, 2026-11-26: a photo-resize ask waited on 'older HEIC
+// other spelling stays the act, the safe side (session 5e550003, 2026-11-26: a photo-resize ask waited on 'older HEIC
 // uploads'; three reviews of 2026-11-27 found the wider readings answered real uploads).
 const AUTO_UPLOADS_VERB = String.raw`(?:(?<!\b(?:older|old|existing|earlier|past|previous)\s+(?:(?:heic|jpe?g|png|webp|photos?|images?|media|files?)\s+)?)uploads|(?<=\b(?:retry|retries|resume|re-?run|run|launch|kick\s+off|start|restart|continue|queue|redo|finish|trigger|send|push|re-?upload|upload)\b[^.;?\n]*)uploads|uploads(?=\s+(?:to|into|onto)\b))(?!\s+(?:folder|dir(?:ectory)?)\b)`;
 const AUTO_DEFER_ACT = String.raw`(?:push(?:es|ed|ing)?|merg(?:e|es|ed|ing)|deploy(?:s|ed|ing|ment)?|publish(?:es|ed|ing)?|releases?|ship(?:s|ping)?|send(?:s|ing)?|post(?:s|ing)?|upload(?:s|ing)?)`;
 // A HOLD pick ('Hold', 'Hold - push later', 'Skip the publish', 'Leave them for later', 'Hold - publish when rooms are empty')
-// does nothing outward, so its question and the act it names are not read as the act (sessions f2de8d99 and eb8ad61b,
+// does nothing outward, so its question and the act it names are not read as the act (sessions 5e550003 and 5e550002,
 // 2026-11-25..27: 36 'Hold' picks waited for an away user, one for 7.5 hours; session audit 2026-11-27 B14, S01: a hold
 // with its act inside a deferral waited too). `holdLabel` says it: the label opens with a hold word, and once each clause
 // holding 'later', 'when', 'once', 'after' or 'until' is cut (from that word onward; see `holdLabel`), nothing outward is left. A clause opening with 'then' is
@@ -3667,7 +3667,7 @@ const AUTO_PICK_SCOPE_RE = /\b(?:not|nothing(?:\s+(?:is|gets|was))?)\s+(?:yet\s+
 const AUTO_SERIES_ACTS = String.raw`(?<!\b(?:no|not|without)\s+)\boutward acts?\b`;
 const AUTO_SERIES_RE = new RegExp(AUTO_SERIES_ACTS, 'i');
 const AUTO_OUTWARD_RE = new RegExp([
-  // A negated act is the opposite statement ('Commit locally (no push)', 'without pushing'): session f2de8d99,
+  // A negated act is the opposite statement ('Commit locally (no push)', 'without pushing'): session 5e550003,
   // 2026-11-25..27 - 11 local commit asks waited for an away user on such a line. AUTO_PICK_SCOPE_RE takes the pick's own.
   String.raw`(?<!\b(?:no|never|without)\s+)\b(?:push(?:es|ed|ing)?|merg(?:e|es|ed|ing)|deploy(?:s|ed|ing|ment)?|publish(?:es|ed|ing)?|release[sd]?|ship(?:s|ped|ping)?)\b`,
   String.raw`\b(?:pull requests?|merge requests?|PRs?|MRs?)\b`,
@@ -3763,7 +3763,7 @@ const cutAtDeferral = (text: string): string =>
     const tail = AUTO_DEFERRAL_END_RE.exec(text.slice(at));
     return tail ? `${text.slice(0, at)} ${cutAtDeferral(tail[1] ?? '')}` : text.slice(0, at);
 };
-// A pick's DESCRIPTION may say the outward act is held (session audit 2026-11-27 B14, replayed over session eb8ad61b: 5 asks whose
+// A pick's DESCRIPTION may say the outward act is held (session audit 2026-11-27 B14, replayed over session 5e550002: 5 asks whose
 // pick said 'the publish stays your word' waited for an away user). Only two held shapes are cut, and only inside one clause: an
 // outward act word DIRECTLY followed by 'waits for you' (or 'for your word', 'OK', 'go'; a wait on CI or a build is no hold), 'stays held', 'is' or 'stays your word', or 'asks you later' / 'asks you first'
 // ('the push gate asks you later'), and 'for you to <act>'. Nothing else is read as held: a deferral ('once CI is green I push'),
@@ -4083,13 +4083,13 @@ if (payload.tool_name === 'AskUserQuestion') {
     // 7. FRESH-SESSION NUMBERS. An option to resume fresh is the user's cost decision, and the flows' contract is the two
     // ABSOLUTE numbers - this session's carry and a fresh start's floor. The note route (3) lands after the answer, so
     // an ask that carried the option with no number, or with a stale one, went out as written: 3h46m idle with neither
-    // number (audit 2026-10-10 C09, 516e653d), '~192k' quoted 74 minutes after it was measured while the carry was
-    // 284.5k (e6a68237). Mechanical, so it is fixed here: the fresh option whose question quotes no number within 20%
+    // number (audit 2026-10-10 C09, 5e550063), '~192k' quoted 74 minutes after it was measured while the carry was
+    // 284.5k (5e550140). Mechanical, so it is fixed here: the fresh option whose question quotes no number within 20%
     // of the measured carry gets both numbers appended to its description.
     const FRESH_OPT_RE = /\b(?:fresh session|new session|fresh chat)\b/i;
     // isFreshOpt is any option naming a fresh session - checks 10, 13 and 14 read it. The numbers check and check 15 judge
     // only a HAND-OFF (isFreshHandoff, its label): a description that only mentions one ('runs the fresh-session
-    // self-check') took the numbers line at 80k (audit 2026-10-20 C07, 8f130789), and a setting is no hand-off (2026-10-29).
+    // self-check') took the numbers line at 80k (audit 2026-10-20 C07, 5e550088), and a setting is no hand-off (2026-10-29).
     const FRESH_DESC_RE = /^\s*(?:resume|start|continue|run|open|move|hand)\b[^.]{0,40}\b(?:fresh session|new session|fresh chat)\b/i;
     const isFreshOpt = (o: AskOption | null): boolean => !!(o && typeof o === 'object' && (FRESH_OPT_RE.test(String(o.label || '')) || FRESH_DESC_RE.test(String(o.description || ''))));
     let numbers = null;
@@ -4115,7 +4115,7 @@ if (payload.tool_name === 'AskUserQuestion') {
     })();
     // 9. THE RECOMMENDED MARK (alfred-interaction.md: 'the recommended one marked'). A single-select question with
     // options and none marked '(Recommended)', or more than one, went out in 2 of 11 questions of one session (C26,
-    // bda299a8), and the mark goes on the FIRST option (lint check 61's rule for the ask templates). Denied once: the
+    // 5e550064), and the mark goes on the FIRST option (lint check 61's rule for the ask templates). Denied once: the
     // same ask re-sent unchanged passes. No question is exempt for saying why it has no default (B8, session audit
     // 2026-11-27: that escape showed the user no pick): an ask that must wait opens 'waits for you: <why>' and marks the
     // safe option, and auto-run never answers it (waitsForUser).
@@ -4126,7 +4126,7 @@ if (payload.tool_name === 'AskUserQuestion') {
     }).length;
     // 9b. THE MARK AGREES WITH THE QUESTION. A question saying 'Recommended: the alpha site after you deploy the fix branch'
     // marked 'Swap the scripts on production (Recommended)'; the user rejected it to ask which one was meant (audit
-    // 2026-10-20 C45, fabea019 L2845). Read only when the question names its pick that way: the marked option shares no
+    // 2026-10-20 C45, 5e550094 L2845). Read only when the question names its pick that way: the marked option shares no
     // content word with it while another option does. Denied once, like the unmarked case.
     const contentWords = (t: unknown) => new Set(String(t).toLowerCase().match(/[a-z][a-z0-9-]{3,}/g) || []);
     const STOP_WORDS = new Set(['recommended', 'after', 'before', 'with', 'this', 'that', 'then', 'your', 'from', 'into', 'first', 'them', 'they', 'there', 'will', 'would', 'should', 'which', 'what', 'when', 'here', 'more', 'only', 'just', 'than']);
@@ -4138,12 +4138,12 @@ if (payload.tool_name === 'AskUserQuestion') {
       if (!said || !markedOne || marked.length !== 1) return false;
       const want = [...contentWords((said[1] ?? ''))].filter((w) => !STOP_WORDS.has(w));
       // the marked option is read whole; another option by its LABEL alone - a word in its description is no pick
-      // (usage audit 2026-11-03 U05, ce0b76e6: 'checks' in 'Keep it open' - 'for your own checks' denied a right mark)
+      // (usage audit 2026-11-03 U05, 5e550126: 'checks' in 'Keep it open' - 'for your own checks' denied a right mark)
       const shares = (o: AskOption, whole: boolean) => { const have = contentWords(whole ? `${o.label || ''} ${o.description || ''}` : `${o.label || ''}`); return want.some((w) => have.has(w)); };
       return want.length > 0 && !shares(markedOne, true) && q.options.some((o: AskOption | null) => o && o !== markedOne && shares(o, false));
     }).length;
     // 10. A NEW CYCLE IN A FINISHED CYCLE'S CHAT. task-solve: a cycle starting after a finished one in the same session
-    // recommends the fresh-session hand-off in its first ask - prose, slipped in bda299a8 (C08, ~2.0M avoidable). A
+    // recommends the fresh-session hand-off in its first ask - prose, slipped in 5e550064 (C08, ~2.0M avoidable). A
     // typed prompt after this session's plan was stamped `Completed:`, then an ask with no fresh option and a carry a
     // resume would recover, is that ask.
     // Only an ask that opens work counts: a flow stop (its `Result:` field) or an option naming a plan,
@@ -4163,7 +4163,7 @@ if (payload.tool_name === 'AskUserQuestion') {
     }
     // 11. APPROVAL OVER NOTHING SHOWN. An ask to approve, post, file or execute something is answered on what the chat
     // showed: no text since the user's last typed turn that carries the thing it names (at least SHOWN_MIN characters,
-    // naming its noun) is a blind approval (audit 2026-10-11, session 2ca8e8ee: a 6-stage plan and a ticket comment were
+    // naming its noun) is a blind approval (audit 2026-10-11, session 5e550009: a 6-stage plan and a ticket comment were
     // approved unseen, then the user typed 'show me it here'). Denied once per ask text, like the others: an ask whose
     // subject sits in a file the user has open is re-sent unchanged and passes.
     const blind = approvalOverNothingShown(questions);
@@ -4203,7 +4203,7 @@ if (payload.tool_name === 'AskUserQuestion') {
       const k = (n: number) => `~${Math.round(n / 1000)}k`;
       const numberLine = numbers ? ` Measured now: ${fresh.payText(numbers.ctx, fresh.freshVerdict(numbers.ctx))}` : '';
       // A stale figure the ask already states ('Last measured: ~157k ...') is REPLACED by the fresh one, never left beside
-      // it (usage audit 2026-11-03 U12, b2aa04d4: two contradicting figures in one ask).
+      // it (usage audit 2026-11-03 U12, 5e550127: two contradicting figures in one ask).
       // A token figure only - after a colon, or one with its k (final review M3: 'measured 3 suites' is a count) - and up to its
       // sentence's end, a '.' before a space or the end (a '.' inside '1.5x' cut the question there).
       const MEASURED_RE = /\b(?:last )?measured(?::\s*~?\d[\d.,]*k?|\s+~?\d[\d.,]*k)\b[^\n]*?\.(?=\s|$)/i;
@@ -4308,12 +4308,12 @@ if (payload.tool_name === 'AskUserQuestion') {
     // measurement taken before this turn is not evidence about now. Worded for where it lands - next to the
     // user's answer - so the model re-checks the scope the answer rests on rather than an ask already sent.
     // A bare 'push' is not git state: 'Run the push check on the Android emulator against staging?' named a push
-    // NOTIFICATION and got the git re-read note (audit 2026-10-10 C15, ecea6d56) - so push counts in a git shape only.
+    // NOTIFICATION and got the git re-read note (audit 2026-10-10 C15, 5e550071) - so push counts in a git shape only.
     const GIT_PUSH_RE = /\bgit push\b|\bunpushed\b|\bpush(?:ed|ing)?\s+(?:it|them|this|that|now|develop|main|master|origin|upstream|the\s+(?:branch|commits?|tags?|diff|changes?|fix))\b|\bpush(?:ed|ing)?\s+(?:\S+\s+){0,2}?to\s+(?:origin|the remote|remote|upstream|develop|main|master|github|gitlab)\b|\borigin\//i;
     if ((/\b(commit|branch|pull request|\bPRs?\b|merge|rebase|stash|staged|unstaged|uncommitted|untracked|deploy(ed|ment)?|pipeline|\bCI\b|workflow run|job)\b/i.test(askText) || GIT_PUSH_RE.test(askText) || namesRemoteState(askText))
         && !freshStateReadThisTurn(namesRemoteState(askText))) {
       // Merge, pull-request, remote and job state lives past the clone: `git status` cannot see whether a ticket branch
-      // merged, so such an ask is backed only by a remote-aware read (audit 2026-10-11 SD10, session 2ca8e8ee: 'wait
+      // merged, so such an ask is backed only by a remote-aware read (audit 2026-10-11 SD10, session 5e550009: 'wait
       // until the earlier ticket is merged' rested on a day-old read and one `git status --short`; it had merged - and
       // 'merged' was no word of the list above, so that ask drew no note at all).
       // Each note is its imperative alone (deep hooks review 2026-10-16, ~67k chars a window): the two stories - a
@@ -4355,7 +4355,7 @@ if (payload.tool_name === 'AskUserQuestion') {
         const why = overCtx
           ? `is past this window's fresh-session trigger (${at === null ? 'off' : Math.round(at / 1000) + 'k'})`
           : `has been open ${Math.max(clock.spanH, clock.gapH).toFixed(1)}h`;
-        // The moment is part of the number: an ask quoted a 74-minute-old '~192k' while the carry was 284.5k (C09, e6a68237).
+        // The moment is part of the number: an ask quoted a 74-minute-old '~192k' while the carry was 284.5k (C09, 5e550140).
         notes.push(`This session ${why} (measured at this ask, ${new Date().toISOString().slice(11, 16)} UTC - quote a later `
           + `ask's own number, never this one). ${fresh.payText(ctx, fresh.freshVerdict(ctx))} `
           + `The ask just answered offered no fresh session: if the work goes on, put an option to resume in a `
@@ -4464,7 +4464,7 @@ function turnProseBeforeAsk() {
 }
 
 // The three stop fields a solve-task stop names: Result / Progress / Leftovers - at a line start, bold or bulleted, or
-// opening a sentence inside a one-line question (audit 2026-10-10 C01, 516e653d: 5 of 5 compliant asks wrote them inline).
+// opening a sentence inside a one-line question (audit 2026-10-10 C01, 5e550063: 5 of 5 compliant asks wrote them inline).
 // The three solve-task close fields, in order (a declaration, so the Stop branch of `main` above can call it).
 function missingFields(t: string): string[] {
   const field = (name: string) => new RegExp(`(?:^|\\n|[.;!?)]\\s+|\\s[-|]\\s+)\\s*(?:[-*+]\\s*)?\\**${name}\\**\\s*:`, 'i');
@@ -4476,9 +4476,9 @@ function fieldsStamped(t: string) {
 
 // FLOW STOP FIELDS, the ask branch's check 6: a solve-task stop names three fields before its ask. Bold counts - it is
 // what the sessions that did comply actually wrote - and so does a field opening a sentence inside a one-line question
-// (audit 2026-10-10, session 516e653d: 5 of 5 compliant asks wrote 'Result: ... Progress: ...' inline). An ask auto-mode
-// answers gets the same notes beside its answer: it returned before this check, so 0 of 4 waived stops in 71d5428a,
-// 3a8a1ee3, 7ec6c7db and 8a1fb350 carried the fields or `mechanics: read` (audit 2026-10-20 C04).
+// (audit 2026-10-10, session 5e550063: 5 of 5 compliant asks wrote 'Result: ... Progress: ...' inline). An ask auto-mode
+// answers gets the same notes beside its answer: it returned before this check, so 0 of 4 waived stops in 5e550086,
+// 5e550096, 5e550012 and 5e550097 carried the fields or `mechanics: read` (audit 2026-10-20 C04).
 function flowFieldNotes(questions: Array<AskQ | null> | null | undefined, askText: string, turnText: string): string[] {
   const notes: string[] = [];
   const flow = flowState();
@@ -4522,9 +4522,9 @@ function flowFieldNotes(questions: Array<AskQ | null> | null | undefined, askTex
 }
 
 // The RECEIPTS one solve-task stop owes on top of the three fields, each the proof a step's read or purge ran (audit
-// 2026-10-10, T4 cross-track: a close with no purge receipt in 390aebcb, 3ce6b036 and 49cb4b82, a step-3 approval
-// with no `mechanics: read` in e499fc94, a first stop with no `Size:` in 3b53e0e8, a cross close report with no
-// `ceilings:` in a6a24815). Which stop owes which is read from the transcript, never from the model's own wording:
+// 2026-10-10, T4 cross-track: a close with no purge receipt in 5e550038, 5e550116 and 5e550033, a step-3 approval
+// with no `mechanics: read` in 5e550047, a first stop with no `Size:` in 5e550043, a cross close report with no
+// `ceilings:` in 5e550048). Which stop owes which is read from the transcript, never from the model's own wording:
 // the FIRST stop has no answered ask since the newest flow marker; the APPROVAL offers an 'Approve' option; the CLOSE
 // has no answered ask and no typed prompt since the plan's `Completed:` stamp, or prints the cross close report.
 function flowReceiptsOwed(flow: FlowFacts, text: string, questions: Array<AskQ | null> | null | undefined): string[] {
@@ -4543,7 +4543,7 @@ function flowReceiptsOwed(flow: FlowFacts, text: string, questions: Array<AskQ |
     owed.push('`mechanics: read` (the step-3 approval: `references/step-mechanics.md` read before the ask)');
   }
   // the gate's audit record: an approval after this cycle's task-verify-plan run quotes its `Passes:` line (audit
-  // 2026-10-20, a09fc7d6#3 - the approval went out with the five verdicts nowhere in it)
+  // 2026-10-20, 5e550016#3 - the approval went out with the five verdicts nowhere in it)
   if (!flow.cross && approval && flow.verifyPlanAt > flow.flowAt && !has(/\bPasses\**\s*:/)) {
     owed.push('`Passes: risk <v> | scope <v> | existence <v> | edges <v> | soundness <v>` (the approval after `task-verify-plan`, its line as written)');
   }
@@ -4557,10 +4557,10 @@ function flowReceiptsOwed(flow: FlowFacts, text: string, questions: Array<AskQ |
 
 // A SMALL solve-task run's close (its one stop, `Size: small`) whose `Result:` line carries no `review:` field - the
 // receipt that `task-verify-code` ran inline before it (task-solve SKILL.md: 'a small close's `Result:` carries
-// `review: <reviewer> - <its verdict>`'). Audit 2026-10-11, session 5984019e: a small run closed and handed off a product
+// `review: <reviewer> - <its verdict>`'). Audit 2026-10-11, session 5e550007: a small run closed and handed off a product
 // change with no verifier load and no review anywhere in its text. Any `Result:` line of the stop's text that names a
 // review passes.
-// A close that states NO size is judged on the cycle's (audit 2026-10-20 C37, 4a210c3c / 8da401b1: a small close with no
+// A close that states NO size is judged on the cycle's (audit 2026-10-20 C37, 5e550010 / 5e550125: a small close with no
 // `Size:` line escaped the check): the size stated earlier in the cycle, else spec-check's `size floor:` - where a
 // trivial or small floor stands for the run, since a trivial run has no stop at all. Only after a source edit this
 // cycle (a close follows the build) and never where the standard row's steps ran or a plan file was read or written,
@@ -4583,11 +4583,11 @@ function smallCloseOwesReview(flow: FlowFacts, text: string): CycleSize | null {
 // its slash marker in a typed user row or as a Skill call. A session that never ran the flow is never asked for the
 // flow's stamp. The marker sits at the transcript's HEAD - a slash cycle's first stop arrives 0.5-3MB after it (session
 // start attachments alone reach 450KB) - so the 256KB tail this read until 2.3.0 judged 0 of N stops in every long
-// cycle (audit 2026-10-10 C01: 17 sessions, e.g. 0 of 12 in 0d070bcc, 0 of 11 in 7491ab75). The whole transcript is
+// cycle (audit 2026-10-10 C01: 17 sessions, e.g. 0 of 12 in 5e550019, 0 of 11 in 5e550118). The whole transcript is
 // read ONCE and the answer kept per session (a `guard-stop-flow-*` file, swept with the hook's other state): the scan
 // records how far it read, so the next ask reads only the rows appended since. The same pass keeps where the newest
 // plan `Completed:` stamp was written and whether a typed prompt followed it - a NEW cycle opened in a chat that
-// already finished one (audit 2026-10-10 C08, bda299a8: cycle 2's first ask carried no fresh-session option and its
+// already finished one (audit 2026-10-10 C08, 5e550064: cycle 2's first ask carried no fresh-session option and its
 // design ran in-chat at 362-384k, ~2.0M avoidable; the user took the resume the moment it was offered).
 // (Every pattern is built in a function, not a top-level const: the ask branch above runs before a const this far
 // down exists.)
@@ -4656,7 +4656,7 @@ function flowLine(line: string, at: number, state: FlowFacts): void {
     state.cross = false;
     state.autoCmd = false;
   }
-  // The no-strategy probe's facts (audit 2026-10-11, session 7f8803eb): where the session first edited, the first two
+  // The no-strategy probe's facts (audit 2026-10-11, session 5e550015): where the session first edited, the first two
   // files it edited, and where it first loaded habits-execution-strategy - read across the whole transcript once, like
   // the rest of this state (its 17.7MB of screenshots put the edits far past any tail).
   if (isAssistant && line.includes('"tool_use"') && /"name"\s*:\s*"(?:Write|Edit|MultiEdit|NotebookEdit|Skill)"/.test(line)
@@ -4693,7 +4693,7 @@ function flowLine(line: string, at: number, state: FlowFacts): void {
   }
   cycleFacts(line, at, state, isUser, isAssistant);
   // A plan read back with its `Approved:` stamp before the first source edit: the mode was chosen when it was approved,
-  // in this session or an earlier one (a resumed step-4 session, fc4fec40 / 55abbb18 - audit 2026-10-20 C08).
+  // in this session or an earlier one (a resumed step-4 session, 5e550062 / 5e550131 - audit 2026-10-20 C08).
   if (state.approvedReadAt < 0 && isUser && line.includes('"tool_result"') && line.includes('Approved')) {
     try {
       const o = JSON.parse(line);
@@ -4768,8 +4768,8 @@ function flowLine(line: string, at: number, state: FlowFacts): void {
       }
     } catch { /* a cut row */ }
   } else if (isAssistant && state.completed !== null && state.typedAfter && line.includes('"tool_use"') && /"name"\s*:\s*"(?:Write|Edit|MultiEdit|NotebookEdit)"/.test(line)) {
-    // NEW SCOPE after a finished cycle (audit 2026-10-10, T4 cross-track: 9a4ef375 edited source after its plan's
-    // `Completed:` stamp with no new plan; e6a68237 opened one). A new plan file, or the first source edit, after the
+    // NEW SCOPE after a finished cycle (audit 2026-10-10, T4 cross-track: 5e550040 edited source after its plan's
+    // `Completed:` stamp with no new plan; 5e550140 opened one). A new plan file, or the first source edit, after the
     // stamp and a typed prompt - the Stop probe logs the edit that no plan covers, once per stamp.
     try {
       for (const b of JSON.parse(line).message.content || []) {
@@ -4792,7 +4792,7 @@ function flowLine(line: string, at: number, state: FlowFacts): void {
 //   lines spec-check printed into a tool result, and a `size check: raise to standard` from its re-check;
 // - where the standard row's own steps ran (a task-design / verify-plan / implement load), where a plan file was read
 //   or written, and where the newest source edit landed - a close comes after the build;
-// - where a plan carrying a `## Repro` section was read or written: a resumed bug cycle runs no spec-check (7c1af769
+// - where a plan carrying a `## Repro` section was read or written: a resumed bug cycle runs no spec-check (5e550011
 //   resumed from such a plan at step 6, and no stop of its 15 said whether the reported error was matched).
 function cycleFacts(line: string, at: number, state: FlowFacts, isUser: boolean, isAssistant: boolean): void {
   const SAID_RE = /\bSize\**\s*:\s*\**\s*(trivial|small|standard|cross)\b/gi;
@@ -4934,7 +4934,7 @@ function flowState(): FlowFacts {
 }
 // Past the cycle - its plan stamped `Completed:` and the user typed since, with no new marker or step call after that turn -
 // no solve-task close is owed: the same test flowFieldNotes reads (U08). The auto-fields hold kept firing on later closes
-// without it (usage audit 2026-11-19, bcb7d392: three holds after the run's close).
+// without it (usage audit 2026-11-19, 5e550001: three holds after the run's close).
 function solveTaskCycle() {
   const flow = flowState();
   if (flow.flow && flow.flowEndedAt > flow.flowAt) return false;   // the one flow-end rule (card item 7)
@@ -4998,7 +4998,7 @@ function typedTurnsBeforeThisReply() {
       try { o = JSON.parse(line); } catch { continue; }
       if (o && typeof o === 'object') rows.push(o);
     }
-    // Only the LIVE branch counts (audit 2026-10-10 C15, ca65b406): the client double-submitted a slash command as two
+    // Only the LIVE branch counts (audit 2026-10-10 C15, 5e550067): the client double-submitted a slash command as two
     // siblings of one parent, the abandoned one was counted as a second typed turn, and the note fired twice on one
     // message. Walk parentUuid back from the newest row (attachments and system rows are links too); rows with no uuid
     // (an older transcript) are read in order.

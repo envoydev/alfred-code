@@ -1,7 +1,7 @@
 ---
 name: dotnet-test-failure-resolver
 description: "Use when a .NET solution compiles but dotnet test is red: an autonomous loop that runs the suite, decides whether the bug is in the code or the test, fixes the correct side and re-runs until green. Not for a build that does not compile, and not for writing new tests from scratch."
-tools: LSP, Read, Edit, Skill, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Edit, Skill, Bash, Grep, Glob, WebFetch
 model: sonnet
 effort: high
 maxTurns: 250

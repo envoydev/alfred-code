@@ -1,7 +1,7 @@
 ---
 name: angular-test-resolver
 description: "Use when an Angular or Ionic app builds but its spec suite is red: an autonomous loop that runs the test command, decides whether the code or the spec is wrong, fixes that side and re-runs until green. Do NOT use for a failing build or to write new tests."
-tools: LSP, Read, Edit, Skill, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Edit, Skill, Bash, Grep, Glob, WebFetch
 model: sonnet
 effort: high
 maxTurns: 250
