@@ -272,7 +272,7 @@ export function fixtureEnv(dir: string): NodeJS.ProcessEnv
     const env = scrubStackEnv({ ...process.env });
     for (const key of Object.keys(env)) if (key.startsWith('CLAUDE_CODE_')) delete env[key];
     return { ...env, HOME: dir, USERPROFILE: dir, CLAUDE_CONFIG_DIR: path.join(dir, 'acct'), PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH ?? ''}`,
-        CLAUDE_STUB_LOG: path.join(dir, 'claude-calls.log'), CLAUDE_STUB_PLUGINS: path.join(dir, 'plugins.json'), ALFRED_CODE_MEMORY_WARM: '0' };
+        CLAUDE_STUB_LOG: path.join(dir, 'claude-calls.log'), CLAUDE_STUB_PLUGINS: path.join(dir, 'plugins.json') };
 }
 
 // A script's output with every absolute path of the fixture spelled as the goldens spell it: the project as `<root>`,
