@@ -78,7 +78,7 @@ import {
 import type { Yaml } from './lint-skills.mts';
 import { placement } from './plugin-placement.mts';
 import { SIGNAL_KINDS } from './scan-evidence-command.mts';
-import { navigationGrants, REGISTERED_SERVER } from './seat-tools.mts';
+import { navigationGrants, navigationTools, REGISTERED_SERVER } from './seat-tools.mts';
 
 const require = createRequire(import.meta.url);
 // The registered-name spelling, built from the adapter row's name so the sweep (checks 54, 67) stays strict on scripts/.
@@ -790,7 +790,7 @@ test('check 43: a seat may name serena\'s navigation tools and no other server t
 
 test('check 43: a meta/seat-tools.json row may name serena\'s navigation tools only, and an LSP row holds them all', () => {
     const rows = (seats: Record<string, string[]>): string[] => lintSeatRowsServerFree(seats);
-    const three = ['serena:find_symbol', 'serena:find_referencing_symbols', 'serena:get_symbols_overview'];
+    const three = navigationTools().map((tool) => `${REGISTERED_SERVER}:${tool}`);   // the adapter row's names, as the lint reads them
     assert.deepStrictEqual(rows({ a: ['LSP', ...three, 'Read'], b: ['Read', 'Bash'] }), []);
     assert.strictEqual(rows({ a: ['LSP', 'Read'] }).length, 1, 'an LSP row with none');
     assert.strictEqual(rows({ a: ['LSP', ...three.slice(1), 'Read'] }).length, 1, 'an LSP row missing find_symbol');
