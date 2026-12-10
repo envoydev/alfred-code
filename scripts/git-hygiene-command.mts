@@ -74,7 +74,7 @@ export function dataRootOffer({ projectRoot, localChild: asked = false }: OfferO
     const docsInside = rel && !rel.startsWith('..') && !path.posix.isAbsolute(rel);
     let versioning: string | null = null;
     let source: string | null = null;
-    try { ({ value: versioning, source } = (require('./install/copy.mts') as typeof import('./install/copy.mts')).resolveDocsVersioning(projectRoot, undefined, { ranked: true, withSource: true }) as { value: string; source: string }); } catch { versioning = null; }
+    try { ({ value: versioning, source } = (require('./install/copy.mts') as typeof import('./install/copy.mts')).resolveDocsVersioning(projectRoot, undefined, { ranked: true, withSource: true })); } catch { versioning = null; }
     // A value the workspace hands on is no choice of this project: hiding the root would hide `.variables` and pin the project to it.
     if (source === RANK.chain) return none('the docs versioning comes from the workspace - the root stays as the install wrote it');
     const child = asked && docsInside && versioning !== 'local' && localChild(projectRoot);
