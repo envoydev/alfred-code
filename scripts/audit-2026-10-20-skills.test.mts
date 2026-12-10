@@ -178,6 +178,9 @@ test('task-solve keeps its four meanings under the cap: the folder wins, a skill
     assert.ok(solve.includes('again on every new cycle, even when an earlier cycle loaded it'));
     assert.ok(solve.includes("never 'retry the same command' or 'you run it'"));
     assert.ok(solve.includes('finishes it here - the task cannot close without it.'));
+    // c784b39d's trims cut two more meanings, each is back.
+    assert.ok(solve.includes("always, a new request included (the seats' notes, by name)."));
+    assert.ok(solve.includes('dispatch is explicit-only house-wide.'));
 });
 
 // The always-on budget the clauses above are charged to (lint 33 holds the cap; this holds the track's own share).
