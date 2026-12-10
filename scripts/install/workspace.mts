@@ -59,7 +59,7 @@ type RefreshOptions = { projectRoot: string, env?: Env, log?: Log, warnUnignored
 type CheckLoadsOptions = { projectRoot: string, env?: Env, configDir?: string | undefined, claudeBin?: string, rt?: typeof runtime, now?: () => Date, managedFile?: string, platform?: NodeJS.Platform };
 type NoticeOptions = { scope: string, dataRoot?: string, before: unknown, after: unknown, value: string, source: string, seed: string, ownLine?: string | undefined, ledgerRow?: unknown, answered?: boolean | undefined, chain?: string | undefined, said?: string[], exec?: Exec };
 type WriteResult = { ok: true, view: WorkspaceView, wrote: boolean, changed: boolean, converted: boolean, why?: undefined } | { ok: false, why: string, view: WorkspaceView, wrote: false, changed: false, converted: false };
-type WriteOptions = { dataRoot?: string | null | undefined, runRoot?: string | undefined, plural?: boolean, log?: Log, now?: () => number, sleep?: (ms: number) => unknown, retryMs?: number, staleMs?: number, env?: Env | undefined };
+type WriteOptions = { dataRoot?: string | null | undefined, runRoot?: string | undefined, plural?: boolean, log?: Log, now?: () => number, sleep?: (ms: number) => unknown, retryMs?: number, staleMs?: number };
 type Mutate = (record: WorkspaceRecord) => WorkspaceRecord | void;
 // a record this process converted
 type Conversion = { root: string, record: WorkspaceRecord, own: boolean, runRoot: string };
@@ -77,7 +77,7 @@ type Ancestors = string[] & { ignored?: string | null, cut?: string[] };
 // what `prepare` reads of the workspace
 type Prepared = { on: boolean, parent: Member | null, members: Member[], ignores: Ignore[], parentLines: string[] | null, ownPrior: string[] | null | undefined, fileRoot?: string | null | undefined, garbage?: boolean };
 // the installer run's context, as far as this file reads it
-type Ctx = { projectRoot: string, claudeDir: string, env: Env, args: { action?: string, scope?: string }, configDir: string, source: { dir: string }, dataInfo: { root: string }, workspace?: Prepared | null | undefined, ledger?: { env?: Record<string, Record<string, string>>, settings?: Record<string, Record<string, string>>, workspaceMcp?: { local?: Record<string, string> } } | null | undefined, lists: Record<string, string[] | undefined> & { rules: string[] }, userAdds?: string[] | undefined, workspaceBlind?: boolean | undefined, localBad?: boolean | undefined, accountFile?: string | undefined, log: Log, note: Log, report?: import('./settings-keys.mts').Report | null | undefined, ownPicks?: string[] | null | undefined, workspaceRows?: Record<string, string> | undefined, workspaceMcp?: { local: Record<string, string> } | null | undefined };
+type Ctx = { projectRoot: string, claudeDir: string, env: Env, args: { action?: string, scope?: string }, configDir: string, source: { dir: string }, dataInfo: { root: string }, workspace?: Prepared | null | undefined, ledger?: Partial<NonNullable<ReturnType<typeof stamp.readLedger>>> | null | undefined, lists: Record<string, string[] | undefined> & { rules: string[] }, userAdds?: string[] | undefined, workspaceBlind?: boolean | undefined, localBad?: boolean | undefined, accountFile?: string | undefined, log: Log, note: Log, report?: import('./settings-keys.mts').Report | null | undefined, ownPicks?: string[] | null | undefined, workspaceRows?: Record<string, string> | undefined, workspaceMcp?: { local: Record<string, string> } | null | undefined };
 
 // ------------------------------------------------------------------ the mutators, on a record (workspace-file.mts emptyRecord's shape)
 
@@ -331,7 +331,7 @@ export function writeWorkspace(projectRoot: string, mutate: Mutate, { dataRoot, 
 // converted project. { ok, why, converted }.
 export function convertOwn({ projectRoot, env = process.env, dataRoot, log = () => {} }: { projectRoot: string, env?: Env, dataRoot?: string | null | undefined, log?: Log }): { ok: boolean, why: string | undefined, converted: boolean }
 {
-    const r = writeWorkspace(projectRoot, (record) => record, { env, dataRoot, runRoot: projectRoot, log });
+    const r = writeWorkspace(projectRoot, (record) => record, { dataRoot, runRoot: projectRoot, log });
     return { ok: r.ok, why: r.why, converted: Boolean(r.converted) };
 }
 
@@ -618,7 +618,7 @@ export function register(projectRoot: string, { env = process.env, exec = runtim
     if (!up.ok && up.why === 'locked') return { ok: false, code: 3, lines: [...said, `!! workspace: the workspace file in ${v.parent.rel} is locked by another run - nothing was written; the join is offered again at the next update`] };
     if (!up.ok && up.why === 'garbage') return { ok: false, code: 1, lines: [...said, `!! workspace: the workspace record in ${v.parent.rel} is garbage (not valid JSON) - nothing was joined; fix it by hand, then join again`] };
     if (!up.ok) return { ok: false, code: 1, lines: [...said, `!! workspace: the workspace file in ${v.parent.rel} could not be written (${up.why}) - nothing was joined`] };
-    const here = writeWorkspace(root, (m) => setAbove(setRole(setParent(m, v.parent.rel), null), above ? v.parent.rel : null), { env, dataRoot, log });
+    const here = writeWorkspace(root, (m) => setAbove(setRole(setParent(m, v.parent.rel), null), above ? v.parent.rel : null), { dataRoot, log });
     if (!here.ok)
     {
         // The parent's line alone is a child the chain never reaches: take it back, unless it was there before (a
@@ -901,7 +901,7 @@ export function applyRole(projectRoot: string, answer: string, { env = process.e
     const nearRel = () => { const p = findParent(root, { env }); return p ? p.rel : 'none'; };
     const write = (mutate: Mutate) =>
     {
-        const r = writeWorkspace(root, mutate, { env, dataRoot, log });
+        const r = writeWorkspace(root, mutate, { dataRoot, log });
         return r.ok ? null : fail(r.why === 'locked' ? 3 : 1, `!! workspace: this project's workspace file could not be written (${r.why})`);
     };
     const view = readWorkspace(root, { env, dataRoot }).view;
@@ -1251,7 +1251,7 @@ export function envPlan(ctx: Ctx): EnvPlan | null
     {
         const data = readJson(path.join(ctx.claudeDir, file));
         const env = data && data.env && typeof data.env === 'object' && !Array.isArray(data.env) ? data.env : {};
-        const rows = (((ctx.ledger && ctx.ledger.env) || {}) as Record<string, Record<string, string>>)[file] || {};
+        const rows = ((ctx.ledger && ctx.ledger.env) || {})[file] || {};
         return Object.entries(env).map(([key, value]) => ({ key, value, rows }));
     });
     const env = Object.fromEntries(held.map(({ key, value }) => [key, value]));
@@ -1722,7 +1722,7 @@ export function recordWord({ projectRoot, env = process.env, dataRoot, parentLin
         for (const l of ignore) addIgnore(m, split(l).category, split(l).name);
         for (const l of lift) removeIgnore(m, split(l).category, split(l).name);
         return m;
-    }, { env, dataRoot, log: (l) => log(`  ${l}`) });
+    }, { dataRoot, log: (l) => log(`  ${l}`) });
     if (!r.ok)
     {
         log(`  !! workspace: the ignore lines could not be written (${r.why}) - the next update takes ${[...ignore, ...lift].join(', ')} from the parent as before`);
@@ -1798,7 +1798,7 @@ export function editDenyRule(p: string, platform: NodeJS.Platform = process.plat
 // (R0); every member's memory folder is denied, but one this project shares (its own memory). A deny beats every allow,
 // so no folder holding this project, its docs root or its own memory is listed: the write guard alone keeps the rest
 // of such a folder (its memory branch).
-export function ancestorAccess(ctx: Ctx, w: Prepared): { dirs: string[], deny: string[] }
+export function ancestorAccess(ctx: Pick<Ctx, 'projectRoot' | 'env'>, w: { ignores?: Ignore[] | undefined, members?: Array<Pick<Member, 'root' | 'dataRoot'> & { view?: { ignores?: Ignore[] | undefined } | undefined }> | undefined }): { dirs: string[], deny: string[] }
 {
     const docsRootIgnored = (ignores: Ignore[] | undefined) => (ignores || []).some((i) => i.category === 'docs' && i.name === 'root');
     const ownMemory = layout.memoryDirsOf(ctx.projectRoot, { env: ctx.env });
@@ -2082,7 +2082,7 @@ const isObj = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof
 
 // D5's yes: the key under the current id. A value the user set under either id is kept, a file that does not parse
 // is refused - each named in `why`.
-export function applyAccountInstructions({ configDir }: { configDir: string }): { written: boolean, why?: string, hash?: string }
+export function applyAccountInstructions({ configDir }: { configDir: string }): { written: true, hash: string } | { written: false, why: string }
 {
     const file = path.join(configDir, 'settings.json');
     const held = accountValue(configDir);
@@ -2184,7 +2184,7 @@ export function releaseChildren({ projectRoot, env = process.env, dataRoot, log 
         log(`workspace: released ${rel} - it reads as standalone now, every item it holds its own`);
         released.push(rel);
     }
-    if (!only && (released.length || stale.length)) writeWorkspace(root, (m) => { for (const rel of [...released, ...stale]) removeChild(m, rel); return m; }, { env, dataRoot, log });
+    if (!only && (released.length || stale.length)) writeWorkspace(root, (m) => { for (const rel of [...released, ...stale]) removeChild(m, rel); return m; }, { dataRoot, log });
     return released;
 }
 
@@ -2204,7 +2204,7 @@ export function leaveParent({ projectRoot, env = process.env, dataRoot, log = ()
         if (!up.ok) return failed(up.why, `workspace: the workspace file in ${own.view.parent} could not be changed (${up.why}) - nothing was removed`);
         if (up.changed) log(`workspace: child ${childRel} removed from ${own.view.parent}`);
     }
-    const here = writeWorkspace(root, (m) => setParent(m, null), { env, dataRoot, log });
+    const here = writeWorkspace(root, (m) => setParent(m, null), { dataRoot, log });
     if (!here.ok) return failed(here.why, `workspace: this project's workspace file could not be changed (${here.why})`);
     log(`workspace: parent ${own.view.parent} removed`);
     return { left: true };

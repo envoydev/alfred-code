@@ -242,10 +242,7 @@ const accessTree = (local: Record<string, unknown>) =>
         fs.writeFileSync(path.join(at(work, rel), '.claude', 'settings.local.json'), JSON.stringify(o));
     }
     const env = acct(work);
-    // ancestorAccess reads only these fields, while its parameters name the installer's whole context and chain.
-    const context = { projectRoot: at(work, 'api'), env } as unknown as Parameters<typeof wsLib.ancestorAccess>[0];
-    const chain = { ignores: [], members: [{ root: at(work), dataRoot: '.alfred', view: { ignores: [] } }] } as unknown as Parameters<typeof wsLib.ancestorAccess>[1];
-    const access = wsLib.ancestorAccess(context, chain);
+    const access = wsLib.ancestorAccess({ projectRoot: at(work, 'api'), env }, { ignores: [], members: [{ root: at(work), dataRoot: '.alfred', view: { ignores: [] } }] });
     fs.rmSync(work, { recursive: true, force: true });
     return { work, access, covers: (file: string) => access.deny.some((rule) => (file + '/').startsWith(rule.slice('Edit(/'.length, -'**)'.length))) };
 };

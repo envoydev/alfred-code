@@ -178,7 +178,7 @@ function ignore(out: Out)
     // The mutators throw on a bad line; writeWorkspace would read that as an unwritable file.
     try { ws.addIgnore(ws.emptyRecord(), category, name); }
     catch (e) { throw bad((e instanceof Error ? e.message : String(e)).replace(/^workspace: /, '')); }
-    const r = ws.writeWorkspace(root, (m) => (add !== undefined ? ws.addIgnore(m, category, name) : ws.removeIgnore(m, category, name)), { env, log: out });
+    const r = ws.writeWorkspace(root, (m) => (add !== undefined ? ws.addIgnore(m, category, name) : ws.removeIgnore(m, category, name)), { log: out });
     if (!r.ok) throw new Exit(exitFor(r.why), `!! workspace: this project's workspace file could not be written (${r.why})`);
     out(`workspace: ignore ${category} ${name} ${add !== undefined ? (r.changed ? 'added' : 'kept') : (r.changed ? 'removed' : 'not there')}`);
 }
@@ -308,7 +308,7 @@ function accountInstructions(out: Out)
     if (modes[0] === '--apply')
     {
         const r = ws.applyAccountInstructions({ configDir });
-        if (!r.written || r.hash === undefined)
+        if (!r.written)
         {
             // Already set is the user's value or an earlier run's - recorded by whichever stamp wrote it, never claimed here.
             if (r.why === 'already set') { out('instructions-both: set - already in the account, not recorded as the stack\'s'); return; }
@@ -721,7 +721,7 @@ function ignoreChild(out: Out)
         carries.push([r, kept.carry, say]);
         ws.keepRules(r.root, { env: childEnv, log: say });
     }
-    const w = ws.writeWorkspace(root, (m) => ws.addIgnoredChild(m, rel, ws.diskFolds(root)), { env, log: out });
+    const w = ws.writeWorkspace(root, (m) => ws.addIgnoredChild(m, rel, ws.diskFolds(root)), { log: out });
     if (!w.ok) throw new Exit(exitFor(w.why), `!! workspace: this project's workspace file could not be written (${w.why})`);
     // The mark holds: the loader reads no member for these children now, so what they inherited from a member's mode file is carried into their own.
     for (const [r, carry, say] of carries) ws.carryModes(r.root, carry, { log: say });

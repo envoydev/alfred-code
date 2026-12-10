@@ -87,9 +87,8 @@ test('docs: a joined child\'s second install leaves its stamp unchanged - the ro
         {
             const child = path.join(repo, 'api');
             if (i > 0) return { stamp: noDates(stampOf(child)), local: readOr(path.join(child, '.claude', 'settings.local.json')), want: memOf(child) };
-            const env = { CLAUDE_CONFIG_DIR: path.join(path.dirname(repo), 'acct') };
-            assert.ok(workspace.writeWorkspace(child, (m) => workspace.setParent(m, '..'), { env }).ok);
-            assert.ok(workspace.writeWorkspace(repo, (m) => workspace.addChild(m, 'api'), { env }).ok);
+            assert.ok(workspace.writeWorkspace(child, (m) => workspace.setParent(m, '..')).ok);
+            assert.ok(workspace.writeWorkspace(repo, (m) => workspace.addChild(m, 'api')).ok);
             return null;
         },
     });

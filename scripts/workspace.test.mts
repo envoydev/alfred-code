@@ -935,12 +935,12 @@ test('D5 apply and remove keep a symlinked account settings.json a link', { skip
     fs.writeFileSync(real, text);
     const link = path.join(f.configDir, 'settings.json');
     fs.symlinkSync(real, link);
-    const { written, hash } = ws.applyAccountInstructions({ configDir: f.configDir });
-    assert.strictEqual(written, true);
+    const applied = ws.applyAccountInstructions({ configDir: f.configDir });
+    assert.ok(applied.written);
     assert.ok(fs.lstatSync(link).isSymbolicLink(), 'apply keeps the link');
     const data = JSON.parse(fs.readFileSync(real, 'utf8'));
     assert.strictEqual(data.pluginConfigs['cc-plugin-agents-md@builtin'].options.instructionFiles, 'claude-md-and-agents-md');
-    assert.deepStrictEqual(ws.removeAccountInstructions({ configDir: f.configDir, hash }), { removed: true });
+    assert.deepStrictEqual(ws.removeAccountInstructions({ configDir: f.configDir, hash: applied.hash }), { removed: true });
     assert.ok(fs.lstatSync(link).isSymbolicLink(), 'remove keeps the link');
     assert.strictEqual(fs.readFileSync(real, 'utf8'), text, 'the real file is back to its bytes');
 });
@@ -969,7 +969,9 @@ test('remove takes the key away only at its hash', () =>
 {
     const f = d5();
     accountSettings(f, { model: 'opus' });
-    const { hash } = ws.applyAccountInstructions({ configDir: f.configDir });
+    const applied = ws.applyAccountInstructions({ configDir: f.configDir });
+    assert.ok(applied.written);
+    const { hash } = applied;
     assert.deepStrictEqual(ws.removeAccountInstructions({ configDir: f.configDir, hash: 'b'.repeat(64) }).removed, false);
     assert.deepStrictEqual(ws.removeAccountInstructions({ configDir: f.configDir, hash }), { removed: true });
     assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(f.configDir, 'settings.json'), 'utf8')), { model: 'opus' }, 'the containers the apply made stay behind');

@@ -86,11 +86,11 @@ export function join(work: string, rel: string, { dataRoot, parent = '.' }: { da
 {
     const depth = rel.split('/').length - (parent === '.' ? 0 : parent.split('/').length);
     const up = Array.from({ length: depth }, () => '..').join('/');
-    assert.ok(wsLib.writeWorkspace(at(work, rel), (m) => wsLib.setParent(m, up), { env: acct(work), dataRoot }).ok);
+    assert.ok(wsLib.writeWorkspace(at(work, rel), (m) => wsLib.setParent(m, up), { dataRoot }).ok);
     const childRel = parent === '.' ? rel : rel.slice(parent.length + 1);
-    assert.ok(wsLib.writeWorkspace(at(work, parent), (m) => wsLib.addChild(m, childRel), { env: acct(work) }).ok);
+    assert.ok(wsLib.writeWorkspace(at(work, parent), (m) => wsLib.addChild(m, childRel)).ok);
 }
-export const edit = (work: string, rel: string, mutate: Parameters<typeof wsLib.writeWorkspace>[1], dataRoot?: string) => assert.ok(wsLib.writeWorkspace(at(work, rel), mutate, { env: acct(work), dataRoot }).ok);
+export const edit = (work: string, rel: string, mutate: Parameters<typeof wsLib.writeWorkspace>[1], dataRoot?: string) => assert.ok(wsLib.writeWorkspace(at(work, rel), mutate, { dataRoot }).ok);
 // The record's own text is the subject: a key the reader does not know, added by hand to workspace.json.
 export const addKey = (work: string, rel: string, key: string, value: unknown): void =>
 {
