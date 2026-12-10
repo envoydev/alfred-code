@@ -3299,7 +3299,6 @@ export const REALPATH_PINS = {
     'scripts/source-cache.test.mts': 2,
     'scripts/tools-doc.test.mts': 1,
     'scripts/tools-inventory.test.mts': 1,
-    'scripts/tools-order.test.mts': 1,
     'scripts/tools-refresh.test.mts': 1,
     'scripts/workspace.test.mts': 1,
 };
