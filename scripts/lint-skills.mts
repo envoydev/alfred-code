@@ -3267,7 +3267,7 @@ export const REALPATH_PINS = {
     'scripts/guard-sensitive-data.test.mts': 2,
     'scripts/habits-scoring-card-grade.test.mts': 2,
     'scripts/handoff-engine.test.mts': 1,
-    'scripts/history-session.test.mts': 3,
+    'scripts/history-session-status.test.mts': 3,
     'scripts/hook-prelude-process.test.mts': 2,
     'scripts/hook-prelude-review.test.mts': 1,
     'scripts/hook-prelude-setup.test.mts': 4,
