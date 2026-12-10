@@ -15,7 +15,7 @@ import test from 'node:test';
 
 type Verdict = 0 | 2 | 'ask' | 'deny';
 interface HookRun { status?: number | null; code?: number | null; stdout?: unknown; stderr?: unknown }
-interface HookOutput { permissionDecision?: unknown; additionalContext?: unknown; permissionDecisionReason?: unknown }
+export interface HookOutput { permissionDecision?: unknown; additionalContext?: unknown; permissionDecisionReason?: unknown; updatedInput?: unknown }
 
 const STACK_KEY = /^ALFRED_CODE_/;
 const SESSION_KEYS = ['CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_PLUGIN_ROOT', 'CLAUDE_PLUGIN_OPTION_HOOK_PROFILE', 'CLAUDE_PROJECT_DIR'];
@@ -109,6 +109,8 @@ export function testGitEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.Process
 // `ownTmp`: the suite and every hook it spawns get a temp dir of their own (TMPDIR, TEMP and TMP), removed after
 // the run - the read and stop hooks keep per-session state files under os.tmpdir(), and the suites left thousands of
 // them in the machine's temp dir (audit 2026-10-08: 5,910 `guard-read-*.json`). The stray check reads both temp dirs.
+export function isolateHookSuite(options: { ownTmp: true }): { project: string; tmp: string };
+export function isolateHookSuite(options?: { ownTmp?: boolean }): { project: string; tmp: string | null };
 export function isolateHookSuite({ ownTmp = false }: { ownTmp?: boolean } = {}): { project: string; tmp: string | null }
 {
     for (const k of Object.keys(process.env)) if (STACK_KEY.test(k) || SESSION_KEYS.includes(k)) delete process.env[k];
@@ -192,9 +194,10 @@ export function emptyAccount(): string
 }
 
 // What a hook run decided, as one word. `r` is a spawnSync result (`status`) or a dispatcher result (`code`): a raw exit 2
-// is 2; else stdout read as ONE JSON object gives its permissionDecision when `ask` or `deny`; else 0. Non-empty stdout
-// that opens with `{` and does not parse as one object throws - two JSON objects read as no decision in Claude Code.
-function hookOutputOf(r: HookRun): HookOutput
+// is 2; any other non-zero exit is a crash and throws with the stderr text; else stdout read as ONE JSON object gives its
+// permissionDecision when `ask` or `deny`; else 0. Non-empty stdout that opens with `{` and does not parse as one object
+// throws - two JSON objects read as no decision in Claude Code.
+export function hookOutputOf(r: HookRun): HookOutput
 {
     const out = String(r.stdout ?? '').trim();
     if (out === '' || out[0] !== '{') return {};
@@ -204,7 +207,9 @@ function hookOutputOf(r: HookRun): HookOutput
 }
 export function verdictOf(r: HookRun): Verdict
 {
-    if ((r.status ?? r.code) === 2) return 2;
+    const exit = r.status ?? r.code;
+    if (exit === 2) return 2;
+    if (typeof exit === 'number' && exit !== 0) throw new Error(`the hook exited ${exit}, neither an answer nor a block: ${String(r.stderr ?? '')}`);
     const decision = hookOutputOf(r).permissionDecision;
     return decision === 'ask' || decision === 'deny' ? decision : 0;
 }
@@ -240,3 +245,16 @@ export function verdictResult<R extends HookRun>(r: R): Omit<R, 'status' | 'stde
     const verdict = verdictOf(r);
     return { ...r, status: verdict, stderr: verdict === 'ask' || verdict === 'deny' ? legacyBlock(r).stderr : r.stderr };
 }
+
+// The additionalContext a hook run answered, or '' where it answered none or its stdout is no JSON.
+export const contextOf = (out: { stdout: string }): string => { try { return JSON.parse(out.stdout).hookSpecificOutput.additionalContext || ''; } catch { return ''; } };
+
+// A copy of the hook files (.js, .mts and .json) of `hooksDir` into `into`, less the names in `left`: the run of a hook
+// with one of its sibling modules gone.
+export function hooksWithout(hooksDir: string, left: readonly string[], into: string): void
+{
+    for (const f of fs.readdirSync(hooksDir)) if (/\.(?:js|mts|json)$/.test(f) && !left.includes(f)) fs.copyFileSync(path.join(hooksDir, f), path.join(into, f));
+}
+
+// The folders whose files the hook sweeps (guard-ask-sweep, guard-classes) read, from the repo root.
+export const HOOK_DIRS = ['stack/hooks', 'setup-plugin/hooks', 'scripts/run-dir-gate'];

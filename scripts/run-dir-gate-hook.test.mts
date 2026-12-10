@@ -12,7 +12,7 @@ import { writeTable, readRunDir, findMarker } from './run-dir-gate/effects.mts';
 import { RESOLVE_LINE, OFF_SWITCH } from './run-dir-gate/constants.mts';
 import { realLong } from './test-paths.mts';
 import { isolateHookSuite } from './hook-test-env.mts';
-const SUITE = isolateHookSuite({ ownTmp: true }) as { project: string; tmp: string };
+const SUITE = isolateHookSuite({ ownTmp: true });
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 

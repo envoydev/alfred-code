@@ -8,13 +8,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { isolateHookSuite, verdictOf } from './hook-test-env.mts';
+import { HOOK_DIRS, isolateHookSuite, verdictOf } from './hook-test-env.mts';
 import { realLong } from './test-paths.mts';
 isolateHookSuite({ ownTmp: true });
 
 const ROOT = path.join(import.meta.dirname, '..');
 // The folders guard-ask-sweep.test.mts sweeps; a file outside EXPECTED that names the prelude's block helpers fails the walk.
-const HOOK_DIRS = ['stack/hooks', 'setup-plugin/hooks', 'scripts/run-dir-gate'];
 const NAMES = ['blockCall', 'refuse', 'blockResult', 'blockVerdict', 'askOrBlock'];
 // Where a call's class and route sit among its arguments; blockVerdict and askOrBlock take them as options.
 const SLOTS: Record<string, { cls: number; route: number } | null> = { blockCall: { cls: 1, route: 3 }, refuse: { cls: 0, route: 2 }, blockResult: { cls: 3, route: 4 }, blockVerdict: null, askOrBlock: null };

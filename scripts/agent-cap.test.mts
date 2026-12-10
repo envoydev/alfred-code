@@ -2,7 +2,7 @@
 // how many of a session's agents may run at once. The registry under <data root>/state/sessions/, the dispatch guard's
 // deny, the start and stop events, the Stop reconcile and its one continuation, and the line the flows read.
 import test from 'node:test';
-import { isolateHookSuite, verdictOf, legacyBlock } from './hook-test-env.mts';
+import { contextOf, hooksWithout, isolateHookSuite, verdictOf, legacyBlock } from './hook-test-env.mts';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -749,7 +749,7 @@ test('a held lock lets the dispatch through with one agent-cap-unjudged row (AC8
 test('without agent-cap.mts beside them the hooks run unchanged (AC16)', () =>
 {
     const dir = fs.mkdtempSync(path.join(TMP, 'bare-'));
-    for (const f of fs.readdirSync(HOOKS)) if (((f.endsWith('.js') || f.endsWith('.mts')) || f.endsWith('.json')) && f !== 'agent-cap.mts') fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+    hooksWithout(HOOKS, ['agent-cap.mts'], dir);
     const CRASH = /Cannot find module|TypeError|ReferenceError|SyntaxError/;
     const root = project();
     const guard = path.join(dir, 'guard-unapproved-dispatch.js');
@@ -920,15 +920,14 @@ test('a typed prompt clears .denied, a harness prompt keeps it, and that Stop do
 test('the start line: none at 5 or unset, the number at 3, no cap at 0 - both answer routes and a seat\'s start (AC18)', () =>
 {
     const root = project();
-    const ctx = (r: HookResult) => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext || ''; } catch { return ''; } };
     const routes = (env: Env) => [
         callHook(ANSWER, root, { hook_event_name: 'UserPromptSubmit', session_id: 's1', cwd: root, prompt: 'hello' }, env),
         callHook(ANSWER, root, { hook_event_name: 'SessionStart', source: 'compact', session_id: 's1', cwd: root }, env),
-    ].map(ctx);
+    ].map(contextOf);
     for (const env of [{}, { ALFRED_CODE_MAXIMUM_RUN_AGENTS: '5' }]) for (const c of routes(env)) assert.doesNotMatch(c, /Agents at once/);
     for (const c of routes({ ALFRED_CODE_MAXIMUM_RUN_AGENTS: '3' })) assert.ok(c.includes('Agents at once: 3 (ALFRED_CODE_MAXIMUM_RUN_AGENTS)'), c);
     for (const c of routes({ ALFRED_CODE_MAXIMUM_RUN_AGENTS: '0' })) assert.ok(c.includes('Agents at once: no cap'), c);
-    const start = (env: Env) => ctx(callHook(GUARD, root, { hook_event_name: 'SubagentStart', session_id: 's1', cwd: root, transcript_path: path.join(root, 't.jsonl'), agent_id: 'a9', agent_type: 'Explore' }, env));
+    const start = (env: Env) => contextOf(callHook(GUARD, root, { hook_event_name: 'SubagentStart', session_id: 's1', cwd: root, transcript_path: path.join(root, 't.jsonl'), agent_id: 'a9', agent_type: 'Explore' }, env));
     assert.strictEqual(start({ ALFRED_CODE_MAXIMUM_RUN_AGENTS: '3' }), 'Agents at once: 3 (ALFRED_CODE_MAXIMUM_RUN_AGENTS)');
     assert.strictEqual(start({}), '');
 });

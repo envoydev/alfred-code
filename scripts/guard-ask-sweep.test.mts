@@ -7,13 +7,12 @@ import path from 'node:path';
 import test from 'node:test';
 import { canAsk } from '../stack/hooks/hook-prelude.mts';
 import { repo, section } from './docs-fixture.mts';
-import { isolateHookSuite, verdictOf, blockText } from './hook-test-env.mts';
+import { HOOK_DIRS, isolateHookSuite, verdictOf, blockText } from './hook-test-env.mts';
 
 isolateHookSuite({ ownTmp: true });
 
 const ROOT = path.join(import.meta.dirname, '..');
 // scripts/run-dir-gate writes the run-dir gate's verdict (setup-plugin/hooks/run-dir-gate.js hands it to emit), so it is swept too.
-const HOOK_DIRS = ['stack/hooks', 'setup-plugin/hooks', 'scripts/run-dir-gate'];
 const PRELUDE = 'hook-prelude.mts';
 // The deny forms read: a PreToolUse deny verdict, an exit 2 (literal, DENY_EXIT or a `{ code: 2 }` result) and a top-level
 // `decision: 'block'`, which Claude Code still reads as a deny on PreToolUse.

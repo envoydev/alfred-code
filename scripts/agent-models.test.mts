@@ -2,7 +2,7 @@
 // the model a seat runs on. `stack/hooks/agent-models.mts` reads it through the workspace chain - the nearest file naming
 // the seat wins - and checks its shape; the dispatch guard puts an entry's model into the one `updatedInput` it writes.
 import test from 'node:test';
-import { isolateHookSuite, verdictOf } from './hook-test-env.mts';
+import { hooksWithout, isolateHookSuite, verdictOf } from './hook-test-env.mts';
 import assert from 'node:assert';
 import { execFileSync, spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import fs from 'node:fs';
@@ -381,7 +381,7 @@ test('dispatch guard: a repo never set up leaves the pin on a core implementer t
 test('dispatch guard: without agent-models.mts beside it the guard runs unchanged', () =>
 {
     const dir = fs.mkdtempSync(path.join(TMP, 'bare-'));
-    for (const f of fs.readdirSync(HOOKS)) if (((f.endsWith('.js') || f.endsWith('.mts')) || f.endsWith('.json')) && f !== 'agent-models.mts') fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+    hooksWithout(HOOKS, ['agent-models.mts'], dir);
     const { at, put } = fixture();
     put('ws/.alfred/agents.json', seatsFile({ 'aspnet-verifier': 'opus', Explore: 'opus' }));
     const r = dispatch(at('ws'), VERIFY, { guard: path.join(dir, 'guard-unapproved-dispatch.js') });

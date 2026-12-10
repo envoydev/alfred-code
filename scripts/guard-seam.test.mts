@@ -10,7 +10,7 @@ import { createRequire, stripTypeScriptTypes } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { isolateHookSuite, verdictOf } from './hook-test-env.mts';
+import { hooksWithout, isolateHookSuite, verdictOf } from './hook-test-env.mts';
 isolateHookSuite({ ownTmp: true }); // TMP below and the hooks' temp state sit in a dir the suite removes after the run
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
@@ -254,8 +254,7 @@ test('seam delta 4: setsid carries its command for every guard', () => {
 const COMMIT = path.join(HOOKS, 'guard-ungated-commit.js');
 const bare = (missing: string[]) => {
   const dir = fs.mkdtempSync(path.join(TMP, 'bare-'));
-  for (const f of fs.readdirSync(HOOKS)) if ((f.endsWith('.js') || f.endsWith('.mts')) && !missing.includes(f)) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
-  for (const f of fs.readdirSync(HOOKS)) if (f.endsWith('.json')) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+  hooksWithout(HOOKS, missing, dir);
   return dir;
 };
 const NO_SHELL = bare(['shell-writes.mts']);
