@@ -31,9 +31,8 @@ const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'unattended-'));
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
-// hook-prelude.mts adds most of its exports through Object.assign, which its inferred type leaves out: the member this file uses.
-interface HookPrelude { unattended(input: unknown, env: NodeJS.ProcessEnv): boolean }
-const { unattended } = require('../stack/hooks/hook-prelude.mts') as HookPrelude;
+// A call, not a static import: the prelude applies the stack's variables to process.env as it loads, after the setup above.
+const { unattended } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
 
 type TranscriptKind = 'print' | 'interactive' | 'missing' | 'empty' | 'garbage';
 // What a hook run decided (verdictResult: `status` the one-word decision, `stderr` the guard's own reason, both text here).
