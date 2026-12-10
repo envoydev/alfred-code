@@ -2,8 +2,8 @@
   "generatedBy": "scripts/protocol-blocks.mts",
   "note": "Generated: the hash of each spelling of the resolve block, and each script the four walks run from the snapshot with a template per mode - the positionals and the flag values the walk bodies write. Run `npm run protocol-blocks` after a block changes.",
   "resolves": [
-    "6467419563af1b189d0dba9188a8947e0edd01a1bd7af9d35fbb05cf10225575",
-    "b5175dab11118d298bd25bc06468f9de7307b888d599cf649b6f836f38a98deb"
+    "61ccd2b4c557ed1da6c1751ddc2ae87ff44d43b474899692d2ba614cc612fc4f",
+    "a15d9d0bf171b68a876e40952ecff3c3420eb9d4758b2192e173dd3860da413d"
   ],
   "scripts": {
     "scripts/agents-md-check.js": {

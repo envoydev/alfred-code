@@ -181,6 +181,9 @@ test('task-solve keeps its four meanings under the cap: the folder wins, a skill
     // c784b39d's trims cut two more meanings, each is back.
     assert.ok(solve.includes("always, a new request included (the seats' notes, by name)."));
     assert.ok(solve.includes('dispatch is explicit-only house-wide.'));
+    // the size trims cut three more meanings, each is back.
+    assert.ok(solve.includes('free text comes through the built-in Other.'));
+    assert.ok(solve.includes("when the reviewer-fit rule picks it for the whole diff."));
 });
 
 // The always-on budget the clauses above are charged to (lint 33 holds the cap; this holds the track's own share).

@@ -668,6 +668,10 @@ test('D1: on seed=shell every command body prints the refusal and runs no twin',
 // time (~8.0k result, +13.6k context carried on every later message), and 28,910 bytes fit by ~1.1k with nothing holding
 // it there. The PowerShell route moved beside it, read only when bash cannot run; the cap keeps a third of headroom.
 const PROTOCOL_CAP = 14000;
+test('source-protocol.md keeps its narration rule for a failure: its consequence, never a stack trace', () => {
+    const protocol = fs.readFileSync(path.join(PLUGIN_DIR, 'references', 'source-protocol.md'), 'utf8');
+    assert.match(flat(protocol), /a failure: its consequence, never a stack trace/);
+});
 test(`source-protocol.md, read whole by every command, stays under ${PROTOCOL_CAP} chars; the PowerShell route lives beside it`, () => {
     const protocol = fs.readFileSync(path.join(PLUGIN_DIR, 'references', 'source-protocol.md'), 'utf8');
     assert.ok(protocol.length <= PROTOCOL_CAP, `source-protocol.md is ${protocol.length} chars, over the ${PROTOCOL_CAP} cap - move a branch out, as the PowerShell route was`);
