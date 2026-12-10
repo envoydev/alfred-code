@@ -264,7 +264,7 @@ function askUnread(command: string, judge: (command: string) => { why: string, a
     const harm = judge(command);
     if (!harm) process.exit(0);
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask',
-        permissionDecisionReason: `${harm.why}. ${harm.advice} (shell-writes.mts is missing beside ${(require('path') as typeof import('path')).basename(ENTRY_FILE)}, so this guard read the text only; /alfred-code:update repairs the install.)` } }));
+        permissionDecisionReason: `${harm.why}. ${harm.advice} (shell-writes.mts is missing beside ${path.basename(ENTRY_FILE)}, so this guard read the text only; /alfred-code:update repairs the install.)` } }));
     process.exit(0);
 }
 // One command's words per segment, read off the raw text: a split on && || ; & | and newlines, quotes dropped from a
