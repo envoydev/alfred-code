@@ -30,8 +30,8 @@ export const CORE = 'alfred-code';
 export const LIBRARY = 'library';
 
 type Selection = { skills: string[]; agents: string[]; rules: string[]; mcps: string[]; plugins: string[]; hooks: string[] };
-type Recs = { always: Partial<Selection>; stacks: Record<string, Partial<Selection>> };
-type PlacementOptions = { graph?: unknown; recs?: unknown };
+export type Recs = { always: Partial<Selection>; stacks: Record<string, Partial<Selection>> };
+type PlacementOptions = { graph?: Graph | undefined; recs?: Recs | undefined };
 export type PluginItems = { skills: string[]; agents: string[]; dependencies: string[] };
 
 function readJson(rel: string): unknown
@@ -60,8 +60,8 @@ export function descriptionChars(kind: string, name: string): number
 
 export function placement(options: PlacementOptions = {}): { plugins: { 'alfred-code': PluginItems } & Record<string, PluginItems>; library: { skills: string[]; agents: string[] }; stacks: string[] }
 {
-    const graph = (options.graph || readJson('meta/stack-graph.json')) as Graph;
-    const recs = (options.recs || readJson('meta/recommendations.json')) as Recs;
+    const graph = options.graph || (readJson('meta/stack-graph.json') as Graph);
+    const recs = options.recs || (readJson('meta/recommendations.json') as Recs);
     const stacks = Object.keys(recs.stacks);
     const plugins: { 'alfred-code': PluginItems } & Record<string, PluginItems> = { [CORE]: { skills: [], agents: [], dependencies: [] } };
     const library = { skills: Object.keys(graph.skills).sort(), agents: Object.keys(graph.agents).sort() };
@@ -72,7 +72,7 @@ export function placement(options: PlacementOptions = {}): { plugins: { 'alfred-
 // plugin-route install is read back: the seats that ran are these minus the denied.
 export function formerSeats(options: PlacementOptions = {}): string[]
 {
-    const graph = (options.graph || readJson('meta/stack-graph.json')) as Graph;
+    const graph = options.graph || (readJson('meta/stack-graph.json') as Graph);
     return Object.keys(graph.agents).sort();
 }
 
@@ -81,8 +81,8 @@ export function formerSeats(options: PlacementOptions = {}): string[]
 // by it until its first 2.1 update stamps `seats-route:`.
 export function formerCore(options: PlacementOptions = {}): { skills: string[]; agents: string[] }
 {
-    const graph = (options.graph || readJson('meta/stack-graph.json')) as Graph;
-    const recs = (options.recs || readJson('meta/recommendations.json')) as Recs;
+    const graph = options.graph || (readJson('meta/stack-graph.json') as Graph);
+    const recs = options.recs || (readJson('meta/recommendations.json') as Recs);
     const closed = computeClosure(graph, recs.always);
     return { skills: [...closed.skills].sort(), agents: [...closed.agents].sort() };
 }
@@ -98,8 +98,8 @@ export function costOf(place: unknown, stacks: string[], options: PlacementOptio
 // What the same project pays TODAY: per-item selection, no plugin anywhere.
 export function costToday(stacks: string[], options: PlacementOptions = {}): { chars: number; skills: number; agents: number }
 {
-    const graph = (options.graph || readJson('meta/stack-graph.json')) as Graph;
-    const recs = (options.recs || readJson('meta/recommendations.json')) as Recs;
+    const graph = options.graph || (readJson('meta/stack-graph.json') as Graph);
+    const recs = options.recs || (readJson('meta/recommendations.json') as Recs);
     const closed = computeClosure(graph, mergeSelections(recs.always, ...[...new Set(stacks)].map(s => recs.stacks[s] || {})));
     let chars = 0;
     for (const s of closed.skills) chars += descriptionChars('skill', s);

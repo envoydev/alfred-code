@@ -13,6 +13,8 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { placement, CORE } from './plugin-placement.mts';
+import type { Recs } from './plugin-placement.mts';
+import type { Graph } from './stack-select-command.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./selection-plugins.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -20,7 +22,7 @@ const require = createRequire(import.meta.url);
 
 type Picked = { skills: Set<string>; agents: Set<string>; mcps: Set<string> };
 type ItemLists = { skills: string[]; agents: string[] };
-type PlaceOptions = { placement?: ReturnType<typeof placement> | undefined; graph?: unknown; recs?: unknown };
+type PlaceOptions = { placement?: ReturnType<typeof placement> | undefined; graph?: Graph | undefined; recs?: Recs | undefined };
 
 export function readSelection(file: string): Picked
 {

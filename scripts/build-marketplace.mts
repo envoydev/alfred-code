@@ -27,6 +27,8 @@
 import fs, { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import * as pluginPlacement from './plugin-placement.mts';
+import type { Recs } from './plugin-placement.mts';
+import type { Graph } from './stack-select-command.mts';
 import * as installSettings from './install/settings.mts';
 import { loadManifest } from './install/manifest.mts';
 import * as hookPrelude from '../stack/hooks/hook-prelude.mts';
@@ -54,8 +56,8 @@ interface BuildOptions
     setupManifest?: string;
     sourceDir?: string;
     wirings?: Wiring[];
-    graph?: unknown;
-    recs?: unknown;
+    graph?: Graph | undefined;
+    recs?: Recs | undefined;
 }
 export interface CoreEntry
 {
