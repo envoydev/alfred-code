@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { pathToFileURL } from 'node:url';
-import { REVIEW_ROW, askText, blockText, isolateHookSuite, legacyBlock as legacyBlockOf, reviewedTranscript, userPick, verdictOf } from './hook-test-env.mts';
+import { REVIEW_ROW, askText, blockText, isolateHookSuite, legacyBlock, reviewedTranscript, userPick, verdictOf } from './hook-test-env.mts';
 import { realLong } from './test-paths.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 import { must } from './test-assert.mts';
@@ -26,8 +26,6 @@ function objectOf(value: unknown, what: string): Record<string, unknown> {
   assert.ok(value !== null && typeof value === 'object' && !Array.isArray(value), `${what} is a JSON object`);
   return Object.fromEntries(Object.entries(value));
 }
-type HookRun = Pick<SpawnSyncReturns<string>, 'status' | 'stdout' | 'stderr' | 'output'>;
-const legacyBlock = (result: SpawnSyncReturns<string>): HookRun => legacyBlockOf(result) as HookRun;
 interface Row { type?: string; message?: Record<string, unknown>; [key: string]: unknown }
 type RunOpts = Omit<SpawnSyncOptionsWithStringEncoding, 'encoding'>;
 type RunResult = ReturnType<typeof runIn>;
