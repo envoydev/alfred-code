@@ -39,6 +39,13 @@ const TEACHING_LINES = [
     { file: 'scripts/analyze-usage-command.mts', includes: "// `/init`, `/review` - a harness prompt command expands like a plugin command; only a stack item is graded." },
 ];
 
+// A teaching row names its file with forward slashes, so a Windows path (`scripts\\x.mts`) is read with them too.
+function taught(relative: string, lineText: string): boolean
+{
+    const name = relative.split('\\').join('/');
+    return TEACHING_LINES.some((row) => row.file === name && lineText.includes(row.includes));
+}
+
 function bareUses(text: string): BareUse[]
 {
     const uses: BareUse[] = [];
@@ -120,7 +127,6 @@ test('command names: no shipped text names a bare /init, /configure or /update',
 {
     const files = shippedFiles(ROOT);
     assert.ok(files.length > 100, `only ${files.length} shipped files were read`);
-    const taught = (relative: string, lineText: string): boolean => TEACHING_LINES.some((row) => row.file === relative && lineText.includes(row.includes));
     const found = files.flatMap((file) =>
     {
         const relative = path.relative(ROOT, file);
@@ -128,6 +134,15 @@ test('command names: no shipped text names a bare /init, /configure or /update',
         return bareUses(lines.join('\n')).filter(({ line }) => !taught(relative, lines[line - 1] ?? '')).map(({ line, use }) => `${relative}:${line} ${use}`);
     });
     assert.deepEqual(found, [], `name the plugin: /alfred-code:<name>\n${found.join('\n')}`);
+});
+
+test('command names: a teaching line matches on a Windows path as on a POSIX one', () =>
+{
+    const row = TEACHING_LINES[1];
+    assert.ok(row, 'the usage analyzer teaching row');
+    assert.ok(taught(row.file, row.includes));
+    assert.ok(taught(row.file.split('/').join('\\'), row.includes));
+    assert.ok(!taught(row.file.split('/').join('\\'), 'another line'));
 });
 
 test('command names: each teaching line is still in its file, so the list cannot rot', () =>
