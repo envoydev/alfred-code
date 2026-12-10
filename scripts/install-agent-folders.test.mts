@@ -8,9 +8,8 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import * as dataRoot from '../stack/mcp/data-root.mts';
 import * as docsModule from './install/docs.mts';
-import { ownNotice, trackedNotice } from './install/agent-folders/constants.mts';
+import { CLAUDE_IGNORE, CLAUDE_VERSIONING_IGNORE, CURSOR_VERSIONING_IGNORE, ownNotice, trackedNotice } from './install/agent-folders/constants.mts';
 import { apply } from './install/agent-folders/effects.mts';
 import { folderPlan } from './install/agent-folders/plan.mts';
 import * as rt from './install/runtime.mts';
@@ -22,7 +21,6 @@ const variables = variablesModule as unknown as VariablesApi;
 const docs = docsModule as unknown as DocsApi;
 // The agent-folder pass types its runtime narrower than the real module's overloads; the call it makes is the same.
 const runtime = rt as unknown as Parameters<typeof apply>[0]['rt'];
-const { CLAUDE_IGNORE, CLAUDE_VERSIONING_IGNORE, CURSOR_VERSIONING_IGNORE } = dataRoot;
 
 type FolderFacts = Parameters<typeof folderPlan>[0];
 // The JavaScript modules whose inferred types do not hold here (a `null` default reads as the only value): the members this file uses.

@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import * as seedSandbox from './seed-sandbox.mts';
-import * as dataRoot from '../stack/mcp/data-root.mts';
+import { CLAUDE_IGNORE } from './install/agent-folders/constants.mts';
 import { OWN_COMMENT } from './git-hygiene-command.mts';
 import { outAt, present, stepAt } from './seed-sandbox.mts';
 
@@ -25,7 +25,6 @@ interface SeedSandbox
     POSIX_ONLY: TestOptions;
 }
 const { seedRun, POSIX_ONLY } = seedSandbox as unknown as SeedSandbox;
-const { CLAUDE_IGNORE } = dataRoot;
 
 const SEL = 'skill csharp\nrule markdown-docs\n';
 // The docs versioning is named: at local scope the seed becomes `local` only with the default-scope change beside this one.

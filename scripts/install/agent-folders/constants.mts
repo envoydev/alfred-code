@@ -1,7 +1,9 @@
 // The agent-folder pass (workspace versioning, D4 / D8): which folders it keeps out of git and the texts it writes there.
-import * as dataRoot from '../../../stack/mcp/data-root.mts';
-
-export const { CLAUDE_IGNORE, CLAUDE_VERSIONING_IGNORE, CURSOR_VERSIONING_IGNORE } = dataRoot;
+// `.claude/.gitignore` of a local install (the installer's `agent-folders/effects.mts apply`): the whole folder stays out of git, this file too.
+export const CLAUDE_IGNORE = '# alfred-code: a local install - nothing under .claude is committed from this checkout\n*\n';
+// The same file, and a `.cursor` twin, for a project whose docs versioning is `local` (the workspace-versioning plan, D5): nothing under the folder is committed from this project.
+export const CLAUDE_VERSIONING_IGNORE = '# alfred-code: versioning local - nothing under .claude is committed from this project\n*\n';
+export const CURSOR_VERSIONING_IGNORE = '# alfred-code: versioning local - nothing under .cursor is committed from this project\n*\n';
 
 export const FOLDER = Object.freeze({ claude: '.claude', cursor: '.cursor' });
 export const FOLDERS = Object.freeze([FOLDER.claude, FOLDER.cursor]);
