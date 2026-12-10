@@ -10,21 +10,8 @@ import { isolateHookSuite } from './hook-test-env.mts';
 
 isolateHookSuite();
 
-// The members of stack/hooks/mode-settings.mts this test uses, typed by hand: the module is plain JavaScript whose inferred
-// types do not hold in a test that feeds it hostile and partial input.
-interface WriteModesResult { changed: boolean; why: string; replaced: string[]; left: string[]; unignored: boolean }
-interface ModeSettings
-{
-    localGitStatus(file: string): number | null;
-    localTrust(file: string, status?: (file: string) => number | null): string;
-    writeModes(root: string, updates: Record<string, string | null>, env: Record<string, string>): WriteModesResult;
-    autoRunHeld(root: string): string;
-    said(result: Pick<WriteModesResult, 'replaced' | 'left' | 'unignored'>): string;
-    indexMisses(file: string): number | null;
-}
-
 const require = createRequire(import.meta.url);
-const M = require('../stack/hooks/mode-settings.mts') as ModeSettings;
+const M = require('../stack/hooks/mode-settings.mts') as typeof import('../stack/hooks/mode-settings.mts');
 
 const TMP = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'mode-settings-')));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -318,10 +305,12 @@ test('autoRunHeld', () =>
     putRaw(root, '{ bad');
     assert.strictEqual(M.autoRunHeld(root), '');
 });
+// `said` reads the notes and the unignored flag alone; the other fields of a write result stay empty here.
+const NO_WRITE = { changed: false, why: '', windows: {} };
 test('said: the notes and the unignored line, or nothing', () =>
 {
-    assert.strictEqual(M.said({ replaced: [], left: [], unignored: false }), '');
-    assert.strictEqual(M.said({ replaced: ['replaced autoCompactEnabled false'], left: ['window for x left to .claude/settings.json'], unignored: true }),
+    assert.strictEqual(M.said({ ...NO_WRITE, replaced: [], left: [], unignored: false }), '');
+    assert.strictEqual(M.said({ ...NO_WRITE, replaced: ['replaced autoCompactEnabled false'], left: ['window for x left to .claude/settings.json'], unignored: true }),
         ' - replaced autoCompactEnabled false - window for x left to .claude/settings.json'
         + ' - .claude/settings.local.json was created and git does not ignore it here: add it to .gitignore');
 });
