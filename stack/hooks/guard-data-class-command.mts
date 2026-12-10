@@ -723,7 +723,7 @@ function main() {
   } catch {
     return;
   }
-  if (prelude.standDown(HOOK_NAME)) return;
+  if (prelude.standDown('guard-data-class')) return;
   let payload;
   try {
     payload = JSON.parse(fs.readFileSync(0, 'utf8'));
