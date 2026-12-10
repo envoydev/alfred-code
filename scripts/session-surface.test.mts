@@ -2,6 +2,7 @@
 // project's files, an account dir with a plugin registry, a marketplace and cached plugins whose hooks are tiny
 // node scripts. The real-install run is the temp-project matrix's; these pin the rules the map is built by.
 import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -467,6 +468,14 @@ test('a CLAUDE.md above the project still loads, and it keeps AGENTS.md out', ()
     fs.writeFileSync(path.join(fx.root, 'CLAUDE.md'), 'a parent note\n');
     const sources = rowsAt(fx.run(), 'session-start').map((r) => r.source);
     assert.deepEqual(sources, ['../CLAUDE.md']);
+});
+
+test('the entry started by path prints the map as JSON and exits 0', () =>
+{
+    const fx = install();
+    const r = spawnSync(process.execPath, [path.join(import.meta.dirname, 'session-surface.js'), fx.proj, '--config-dir', fx.acct, '--json'], { encoding: 'utf8', env: { ...process.env, HOME: fx.root } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.equal(JSON.parse(r.stdout).project, 'project');
 });
 
 test('usage: no project is exit 2, a missing directory exit 1', () =>
