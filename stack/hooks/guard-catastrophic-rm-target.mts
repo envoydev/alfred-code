@@ -1,0 +1,420 @@
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import type { GitRead, Payload } from './guard-catastrophic-rm-types.mts';
+import { reader } from './guard-catastrophic-rm-base.mts';
+
+
+// A recursive flag: --recursive, a short cluster of rm's own letters containing r/R (-r, -R, -rf,
+// -fr, -Rf, -rfv), or PowerShell's -Recurse and its prefixes. --force alone never recurses - and
+// PowerShell's -Force is one word, not a cluster: read as letters it carried an r, so `rm -Force *`
+// was judged a recursive wipe.
+function hasRecursive(args: string[]): boolean
+{
+    return args.some(t => t === '--recursive' || (/^-[fiIrRdv]+$/.test(t) && /[rR]/.test(t))
+        || /^-rec(?:u(?:r(?:se?)?)?)?(?::\$true)?$/i.test(t));
+}
+
+// The command words that delete: rm, and the PowerShell cmdlet with its aliases.
+const REMOVE_VERBS = new Set(['rm', 'remove-item', 'ri', 'del', 'erase', 'rd', 'rmdir']);
+// PowerShell parameters whose VALUE is a pattern or a name, never a target: `-Include *` narrows the
+// delete to what matches under the path, so the `*` is not the cwd.
+const VALUE_PARAMS = /^-(?:filter|include|exclude|credential|stream)$/i;
+
+// Strip one layer of surrounding quotes.
+function unquote(tok: string): string
+{
+    const t = tok.trim();
+    if (t.length >= 2 && ((t[0] === '"' && t.endsWith('"')) || (t[0] === "'" && t.endsWith("'"))))
+    {
+        return t.slice(1, -1);
+    }
+
+    return t;
+}
+
+// Clean a token down to its comparable path: strip ALL quote characters - not just a
+// fully-wrapping pair - so a quoted prefix with the glob outside the quotes (`"$HOME"/*`)
+// collapses to the same '$HOME/*' as the unquoted form. Then collapse any '..' segments
+// (literal-string matching would let '/home/../' and '/usr/../' resolve away to '/' at run
+// time yet read as non-catastrophic here) and drop a trailing slash ('~/' -> '~'). $HOME
+// stays literal because the string is unexpanded.
+function cleanTarget(tok: string): string
+{
+    let t = unquote(tok).replace(/['"]/g, '');
+    // A parameter's default or error form is the parameter when it is set (audit 2026-10-20 H6: `rm -rf "${HOME:?}"`
+    // passed), and a `$(pwd)` / backtick `pwd` is the working directory, `$PWD`.
+    t = t.replace(/\$\{([A-Za-z_]\w*):?[-?=][^}]*\}/g, '${$1}').replace(/\$\(\s*pwd(?:\s+-[LP])?\s*\)|`\s*pwd(?:\s+-[LP])?\s*`/g, '$PWD');
+    // A Windows spelling uses backslashes: fold them only where the token is plainly a Windows path
+    // (a drive, $env:, or ~\ / $HOME\) - in bash `\*` escapes the glob and names a file called '*'.
+    if (/^(?:[A-Za-z]:|\$\{?env:|~\\|\$\{?HOME\}?\\)/i.test(t)) t = t.replace(/\\/g, '/');
+    const absolute = t.startsWith('/');
+    const trailingGlob = /\/\*$/.test(t);
+    // Collapse '..' against earlier segments; '/home/..' -> '', './a/..' -> '.', 'a/../..' -> '..'.
+    const out: string[] = [];
+    for (const seg of t.split('/'))
+    {
+        if (seg === '..' && out.length && out[out.length - 1] !== '..' && out[out.length - 1] !== '')
+        {
+            out.pop();
+        }
+        else
+        {
+            out.push(seg);
+        }
+    }
+    t = out.join('/');
+    // A collapse that emptied an absolute path leaves bare '/' (or '/*' if it ended in a glob).
+    if (absolute && (t === '' || t === '/'))
+    {
+        t = trailingGlob ? '/*' : '/';
+    }
+
+    return t.replace(/\/+$/, '') || (absolute ? '/' : t);
+}
+
+// The directories a literal path may not name (audit 2026-10-20 H6: the home directory spelled absolute passed): the
+// home directory, the project root and the shell's cwd themselves, or any folder holding the home directory or the
+// project (a folder holding only the cwd is often a scratch parent). Set by main from the payload; empty in a library
+// caller. A path with a variable, a glob or a tilde is the symbolic rules' (below).
+const ANCHORS: { cwd: string, dirs: string[], holds: string[] } = { cwd: '', dirs: [], holds: [] };
+function isAnchorPath(t: string): boolean
+{
+    // Only a LEADING tilde expands; one inside a segment is a name (Windows CI's 8.3 temp path `RUNNER~1`).
+    if (!ANCHORS.dirs.length || /[$*?[{`]/.test(t) || t.startsWith('~') || !t) return false;
+    let abs = path.resolve(ANCHORS.cwd || process.cwd(), t.replace(/\/\*$/, ''));
+    try { abs = fs.realpathSync.native(abs); } catch { /* a path that does not exist yet is judged as written */ }
+    const fold = (p: string) => (process.platform === 'win32' ? p.toLowerCase() : p);
+    const a = fold(abs);
+    const inside = (outer: string, inner: string) => inner === outer || inner.startsWith(outer.endsWith(path.sep) ? outer : outer + path.sep);
+    return ANCHORS.dirs.some((d) => fold(d) === a) || ANCHORS.holds.some((d) => inside(a, fold(d)));
+}
+export function setAnchors(payload: Payload)
+{
+    const real = (p: string) => { try { return fs.realpathSync.native(p); } catch { return p ? path.resolve(p) : ''; } };
+    const cwd = typeof payload.cwd === 'string' && payload.cwd ? real(payload.cwd) : '';
+    const home = real(os.homedir());
+    const project = process.env.CLAUDE_PROJECT_DIR ? real(process.env.CLAUDE_PROJECT_DIR) : '';
+    ANCHORS.cwd = cwd;
+    ANCHORS.dirs = [home, project, cwd].filter(Boolean);
+    ANCHORS.holds = [home, project].filter(Boolean);
+}
+
+// Catastrophic, unrecoverable single targets: root, home, or a bare whole-dir glob.
+export function isCatastrophic(tok: string): boolean
+{
+    // Drop '.' path segments (a no-op in a path) so './.', '././', and './*' read the
+    // same as the bare cwd targets, then compare against the unrecoverable literals.
+    const cleaned = (cleanTarget(tok) || '/').split('/').filter(s => s !== '.').join('/');
+    const t = cleaned === '' ? '.' : cleaned;
+
+    if (/^[A-Za-z]:(?:\/\*)?$/.test(t)) return true;                             // C:\  C:/  C:\*
+    if (/^\/(?:cygdrive\/|mnt\/)?[A-Za-z](?:\/\*)?$/.test(t)) return true;            // /c  /cygdrive/c  /mnt/c
+    if (/^\$\{?env:(?:userprofile|home|homedrive|systemdrive|systemroot|windir)\}?(?:\/\*)?$/i.test(t)) return true;
+    // cmd's spellings of the same (audit 2026-10-30 HK-11: `cmd /c rd /s /q %USERPROFILE%` passed)
+    if (/^(?:%homedrive%%homepath%|%(?:userprofile|homepath|systemdrive|systemroot|windir|cd)%)(?:\/\*?)?$/i.test(t)) return true;
+    if (isAnchorPath(t)) return true;
+    return t === '/' || t === '/*' || t === '/.'
+        || t === '~' || t === '~/*'
+        || t === '$HOME' || t === '${HOME}' || t === '$HOME/*' || t === '${HOME}/*'
+        || t === '$PWD' || t === '${PWD}' || t === '$PWD/*' || t === '${PWD}/*'
+        || t === '*' || t === './*' || t === '.' || t === '..' || t === '../*'
+        || t === '.git' || (t.endsWith('/.git') && !t.includes('$'));                 // the commits, stashes and reflog; a variable path is not judged
+}
+
+// A single-segment absolute path ('/usr', '/etc', '/var') - non-catastrophic alone, but
+// a recursive rm naming TWO OR MORE of them is a system wipe each arg dodges individually.
+function isTopLevelDir(tok: string): boolean
+{
+    return /^\/[^/]+$/.test(cleanTarget(tok));
+}
+
+// The targets a delete names are catastrophic: one unrecoverable target, or several top-level dirs.
+const wipes = (paths: string[]): boolean => paths.some(isCatastrophic) || paths.filter(isTopLevelDir).length >= 2;
+
+// A segment's command word and its arguments, past leading env-assignments and benign prefixes, so the
+// verb must be the segment's COMMAND, not an argument to another program (no false positive on
+// `echo rm -rf /` or a commit msg).
+function commandOf(seg: string): { cmd: string, args: string[] }
+{
+    const tokens = seg.trim().split(/\s+/).filter(Boolean);
+    // past a body's keyword, a group's opener, assignments and shell-writes.mts's one wrapper list (it tidies `tokens` in place)
+    const i = reader().commandIndex(tokens);
+    return { cmd: tokens[i] || '', args: tokens.slice(i + 1) };
+}
+
+// The path arguments of a delete or a listing: not a flag, not a pattern parameter's value.
+const pathArgs = (args: string[]): string[] => args.filter((a, k) => !a.startsWith('-') && !(k > 0 && VALUE_PARAMS.test(args[k - 1] as string)));
+
+// find's own leading options, before the start points (`-D` takes a value).
+const FIND_LEAD = /^-(?:H|L|P|O\d*)$/;
+// Expression words that do not narrow what find walks - traversal and depth options, the type test (every
+// file of a kind is still the tree's content), the print actions and `-prune` / `-quit` (actions, not tests;
+// `-delete` turns on `-depth`, under which `-prune` does nothing). `-mindepth 1` keeps the start point itself
+// and still empties it.
+const FIND_WIDE = new Set(['-mindepth', '-maxdepth', '-depth', '-d', '-xdev', '-mount', '-x', '-type', '-xtype', '-follow',
+    '-noleaf', '-ignore_readdir_race', '-noignore_readdir_race', '-daystart', '-warn', '-nowarn', '-print', '-print0',
+    '-ls', '-true', '-a', '-and', '!', '\\!', '-not', '-prune', '-quit']);
+const FIND_WIDE_VALUE = new Set(['-mindepth', '-maxdepth', '-type', '-xtype']);
+// The filter tests that take a value: it is consumed, so `-name "("` names a file and never opens a group.
+const FIND_TEST_VALUE = /^-(?:i?name|i?path|i?wholename|i?regex|i?lname|[ac]?newer|newer[aBcmt][aBcmt]|[acm](?:time|min)|size|perm|user|group|uid|gid|links|inum|samefile|used|fstype|context)$/;
+const FIND_EXEC = new Set(['-exec', '-execdir', '-ok', '-okdir']);
+const FIND_EXEC_END = new Set([';', '\\;', '+', '\\']);
+
+// The expression as find reads it, one item per primary: '(' / ')', 'or' (`-o`, `-or`, `,`), 'delete' (`-delete`,
+// an exec of rm), 'filter' (a test that narrows) and 'wide' (everything that does not).
+function findItems(args: string[], i: number): string[]
+{
+    const items: string[] = [];
+    for (; i < args.length; i++)
+    {
+        const t = (args[i] as string);
+        const bare = unquote(t);
+        if (bare === '(' || bare === '\\(') items.push('(');
+        else if (bare === ')' || bare === '\\)') items.push(')');
+        else if (t === '-o' || t === '-or' || t === ',') items.push('or');
+        else if (t === '-delete') items.push('delete');
+        else if (FIND_EXEC.has(t))
+        {
+            items.push(path.basename(unquote(args[i + 1] || '')) === 'rm' ? 'delete' : 'wide');
+            while (i + 1 < args.length && !FIND_EXEC_END.has(args[i + 1] as string)) i++;
+        }
+        else if (FIND_WIDE.has(t)) { if (FIND_WIDE_VALUE.has(t)) i++; items.push('wide'); }
+        else if (t.startsWith('-')) { if (FIND_TEST_VALUE.test(t)) i++; items.push('filter'); }
+    }
+    return items;
+}
+
+// One level of the expression, items[lo, hi): its alternatives split at this level's own 'or' (`-a` binds tighter),
+// each walked left to right from `narrowedIn` - a filter before the group already narrows what reaches it. A delete
+// reached before any filter in its alternative is a wipe; the level narrows only when every alternative holds a
+// filter of its own.
+function judgeFind(items: string[], lo: number, hi: number, narrowedIn: boolean): { wipe: boolean, narrows: boolean }
+{
+    let wipe = false;
+    let narrowsAll = true;
+    let narrowed = narrowedIn;
+    let own = false;
+    for (let k = lo; k <= hi; k++)
+    {
+        const it = k < hi ? items[k] : 'or';
+        if (it === 'or') { if (!own) narrowsAll = false; narrowed = narrowedIn; own = false; }
+        else if (it === 'filter') narrowed = own = true;
+        else if (it === 'delete') { if (!narrowed) wipe = true; }
+        else if (it === '(')
+        {
+            let close = k + 1;
+            for (let d = 1; close < hi; close++)
+            {
+                if (items[close] === '(') d++;
+                else if (items[close] === ')' && --d === 0) break;
+            }
+            const inner = judgeFind(items, k + 1, close, narrowed);
+            if (inner.wipe) wipe = true;
+            if (inner.narrows) narrowed = own = true;
+            k = close;
+        }
+    }
+    return { wipe, narrows: narrowsAll };
+}
+
+// A literal find that deletes what it walks, unfiltered: its start points are the delete's targets.
+function findWipes(args: string[]): boolean
+{
+    let i = 0;
+    while (i < args.length && (FIND_LEAD.test(args[i] as string) || args[i] === '-D'))
+    {
+        i += args[i] === '-D' ? 2 : 1;
+    }
+    const starts: string[] = [];
+    while (i < args.length && !/^(?:-|\\?[()!])/.test(unquote(args[i] as string))) starts.push(args[i++] as string);
+    const items = findItems(args, i);
+    if (!items.includes('delete') || !wipes(starts.length ? starts : ['.'])) return false;
+    let depth = 0;
+    let balanced = true;
+    let topOr = false;
+    for (const it of items)
+    {
+        if (it === '(') depth++;
+        else if (it === ')') { if (depth === 0) balanced = false; else depth--; }
+        else if (it === 'or' && depth === 0) topOr = true;
+    }
+    // An unbalanced group - find refuses to run it - keeps the whole-expression rule the guard had: any filter
+    // narrows, unless an alternative sits outside every group.
+    if (!balanced || depth !== 0) return !items.includes('filter') || topOr;
+    return judgeFind(items, 0, items.length, false).wipe;
+}
+
+// A PowerShell listing piped into a remove: `Get-ChildItem <target> | Remove-Item -Recurse`.
+const LISTERS = new Set(['get-childitem', 'gci', 'ls', 'dir', 'get-item', 'gi']);
+
+// True if any segment is a recursive rm naming a catastrophic target, or naming
+// several top-level system dirs at once - or a find or a piped listing that deletes the same.
+export function isCatastrophicRm(command: string): boolean
+{
+    // Split a compound command (`a && rm -rf / ; b`) into segments so each delete is inspected on its own;
+    // the separators are kept (odd indexes) so a pipe can hand its listing to the remove after it.
+    // Best-effort: subshell/expansion forms fall through to allow.
+    const parts = reader().groupsAsCuts(command).split(/([;|&]{1,2}|\n)/); // a subshell or group's parens are cuts
+    for (let k = 0; k < parts.length; k += 2)
+    {
+        let { cmd, args } = commandOf(parts[k] as string);
+        let verb = cmd.toLowerCase();
+        // `cmd /c <command>` (Git Bash spells it `//c`) runs its command: read it as a wrapper (audit 2026-10-20 H6:
+        // `cmd /c rd /s /q C:\` passed). A quoted command line is read as the command.
+        if (/^(?:.*[\\/])?cmd(?:\.exe)?$/i.test(cmd))
+        {
+            const at = args.findIndex((a) => /^\/\/?[ck]$/i.test(a));
+            if (at < 0) continue;
+            if (isCatastrophicRm(args.slice(at + 1).join(' ').replace(/^"([\s\S]*)"$/, '$1'))) return true;
+            continue;
+        }
+        // cmd's own `rd` / `rmdir` / `del` / `erase` take `/s` for the whole tree and `/q` for no prompt - switches, never
+        // paths (`/s /q` read as two top-level dirs)
+        if (/^(?:rd|rmdir|del|erase)$/.test(verb) && args.some((a) => /^\/[A-Za-z]$/.test(a)))
+        {
+            args = args.map((a) => (/^\/s$/i.test(a) ? '-r' : /^\/[A-Za-z]$/.test(a) ? '-f' : a));
+        }
+        if (verb === 'find' || cmd.endsWith('/find'))
+        {
+            if (findWipes(args)) return true;
+            continue;
+        }
+        if (!cmd || !(REMOVE_VERBS.has(verb) || cmd.endsWith('/rm')))
+        {
+            continue;
+        }
+
+        const paths = pathArgs(args);
+        if (!paths.length && k >= 2 && parts[k - 1] === '|')
+        {
+            const lister = commandOf(parts[k - 2] as string);
+            if (LISTERS.has(lister.cmd.toLowerCase()) && (hasRecursive(args) || hasRecursive(lister.args))
+                && !lister.args.some((a) => VALUE_PARAMS.test(a)))
+            {
+                const targets = pathArgs(lister.args);
+                if (wipes(targets.length ? targets : ['.'])) return true;
+            }
+            continue;
+        }
+
+        if (hasRecursive(args) && wipes(paths))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+// ---- the targets as the shell runs them (audit 2026-10-30 HK-08, HK-09, HK-10) ------------------------------------
+// The segment test above reads each target as written, against the payload's cwd: `cd .. && rm -rf proj` deleted the
+// project, `H=$HOME; rm -rf "$H"` and `rm -rf $(echo ~)` the home directory, and `rm -rf .git/*` the history, all passing.
+// Here each recursive rm's operand is read from the parsed command: expanded through shell-writes.mts's one expander (a
+// variable the command assigned, `$(echo <literal>)`, `$PWD`), resolved from where the shell stands after the command's
+// own `cd` / `pushd`, then judged as a path - the home directory, the project, the cwd or a folder holding one, or
+// anything at or under a repository's `.git` that is on disk (resolved, never the spelling: `my.git` and a missing repo
+// pass). A whole-dir glob (`.git/*`, `~/*`) is its directory. What a stuck operation leaves in `.git` - `rebase-merge`,
+// `rebase-apply`, `sequencer`, a `*.lock`, the `*_HEAD` markers - is no history, and removing it is the documented way out.
+const GIT_TRANSIENT = /^(?:rebase-merge|rebase-apply|sequencer|[^/]*\.lock|MERGE_[A-Z_]+|CHERRY_PICK_HEAD|REVERT_HEAD|BISECT_[A-Z_]+|AUTO_MERGE)(?:\/|$)/;
+// What git regenerates or keeps only as a leftover is no history either (final review 2026-10-30, FB - the lead's ruling):
+// `refs/original` (filter-branch's backup refs, removed by hand by its own docs), one linked worktree's admin dir
+// `worktrees/<name>` (what `git worktree prune` removes) and `lfs/tmp`. A submodule's repository `modules/<path>` (its
+// unpushed commits) and `hooks` stay blocked; the denial names the submodule's safe route.
+const GIT_REGENERABLE = /^(?:refs\/original|worktrees\/[^/]+|lfs\/tmp)(?:\/|$)/;
+function underGit(abs: string): boolean
+{
+    const fold = (s: string) => (process.platform === 'darwin' || process.platform === 'win32' ? s.toLowerCase() : s);
+    const parts = abs.split(path.sep);
+    for (let i = 1; i < parts.length; i++)
+    {
+        if (fold(parts[i] as string) !== '.git') continue;
+        let st: import('fs').Stats | null = null;
+        try { st = fs.statSync(parts.slice(0, i + 1).join(path.sep)); } catch { return false; }
+        const rest = parts.slice(i + 1).join('/');
+        if (!rest) return true;
+        return st.isDirectory() && !GIT_TRANSIENT.test(rest) && !GIT_REGENERABLE.test(rest);
+    }
+    return false;
+}
+export function targetWipes(t: string, dir: string | null | undefined): string | false
+{
+    if (!t || /[$`]/.test(t)) return false;
+    let p = String(t).replace(/[\\/]+\*$/, '');
+    if (/[*?[\]{]/.test(p)) return false;
+    p = reader().nativePath(p);
+    if (!path.isAbsolute(p) && !dir) return false;
+    const abs = path.resolve(dir || path.sep, p || '.');
+    return isAnchorPath(abs) || underGit(abs) ? abs : false;
+}
+export function parsedWipe(read: GitRead | null | undefined): string | false
+{
+    if (!read || !read.parsed || !read.vars) return false;
+    for (const cmd of read.parsed.cmds)
+    {
+        for (const c of cmd.cands)
+        {
+            if (c.name !== 'rm' || !hasRecursive(c.argv)) continue;
+            let options = true;
+            for (let i = 0; i < c.argv.length; i++)
+            {
+                const w = (c.argv[i] as string);
+                if (options && w === '--') { options = false; continue; }
+                if (options && w.startsWith('-') && w !== '-') continue;
+                const at = (c.args[i] as { s: number }).s;
+                const hit = targetWipes(read.vars.expand(w, at), read.vars.pwdAt(at));
+                if (hit) return hit;
+            }
+        }
+    }
+    return false;
+}
+
+// The target a blocked delete names, for the prompt's first sentence (guards ask, spec G4: the user sees what is at risk).
+// The resolved path of a parsed rm; else the first catastrophic operand of an rm or find segment as written; else the
+// command's own opening, cut at 80 characters, so the prompt never names nothing.
+const TARGET_NAME_MAX = 80;
+export function wipeTargetOf(parsed: string | false, command: string): string
+{
+    if (typeof parsed === 'string' && parsed) return parsed;
+    const parts = reader().groupsAsCuts(command).split(/([;|&]{1,2}|\n)/);
+    for (let k = 0; k < parts.length; k += 2)
+    {
+        const { cmd, args } = commandOf(parts[k] as string);
+        const verb = cmd.toLowerCase();
+        if (verb === 'find' || cmd.endsWith('/find')) { const start = pathArgs(args)[0]; if (start) return start; continue; }
+        if (!cmd || !(REMOVE_VERBS.has(verb) || cmd.endsWith('/rm'))) continue;
+        const hit = pathArgs(args).find((a) => isCatastrophic(a) || isTopLevelDir(a));
+        if (hit) return hit;
+    }
+    return commandOpening(command);
+}
+// The opening sits in a code span inside the prompt's first sentence, so a backtick becomes a quote and the text stops
+// before a sentence end that has more text after it (the prompt would end the sentence there). A `.` ends a sentence only
+// after a character that is no space and no dot: a `.` or `..` path word (`cd ..`, `. ./env.sh`) is no stop.
+const OPENING_SENTENCE_END = /(?:(?<=[^\s.])\.|[!?])(?=\s)/;
+export function commandOpening(command: unknown): string
+{
+    const line = String(command || '').trim().replace(/\s+/g, ' ').replace(/`/g, "'");
+    const stop = OPENING_SENTENCE_END.exec(line);
+    const text = stop ? `${line.slice(0, stop.index).trimEnd()}...` : line;
+    return text.length > TARGET_NAME_MAX ? `${text.slice(0, TARGET_NAME_MAX - 3).trimEnd()}...` : text;
+}
+
+// The safe route out of a submodule, for a denial whose target is its repository under `.git/modules/` (final review
+// 2026-10-30, FB): that repository holds the submodule's own unpushed commits, so it goes last, by the user's hand.
+export function submoduleRoute(target: unknown): string
+{
+    const m = typeof target === 'string' ? /[\\/]\.git[\\/]modules[\\/](.+)$/i.exec(target) : null;
+    if (!m) return '';
+    const dir = (m[1] as string).replace(/\\/g, '/');
+    // a nested submodule's repository sits under its parent's (`modules/a/modules/b`): its commands run in the parent
+    const names = dir.split(/\/+modules\/+/);
+    const leaf = names.pop();
+    const parent = names.join('/');
+    const inParent = parent ? `git -C ${parent} ` : 'git ';
+    const work = parent ? `${parent}/${leaf}` : leaf;
+    return `To remove the submodule '${work}': check nothing in it is unpushed (\`git -C ${work} log --branches --not --remotes\` ` +
+        `prints nothing), then \`${inParent}submodule deinit -f ${leaf}\` and \`${inParent}rm ${leaf}\`; .git/modules/${dir} is the ` +
+        'user\'s to delete after that.\n';
+}
