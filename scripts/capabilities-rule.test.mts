@@ -170,6 +170,21 @@ test('I21: the always-on surface skips manual-only descriptions and prices the g
     assert.equal(s.total, s.rules + s.agents + s.agentTools + s.skills + s.generated);
 });
 
+// Audit 2026-12-04 FSP-9: a capabilities folder that is absent counts as nothing; one that is there and broken fails the measure.
+test('FSP-9: a broken awareness script or an unreadable skill file fails the surface; an absent one counts as nothing', () =>
+{
+    const base = path.join(TMP, 'surface-broken');
+    write(path.join(base, 'rules', 'r.md'), 'R\n');
+    fs.mkdirSync(path.join(base, 'agents'), { recursive: true });
+    fs.mkdirSync(path.join(base, 'skills'), { recursive: true });
+    const surface = (caps: string) => alwaysOnSurface({ rulesDir: path.join(base, 'rules'), agentsDir: path.join(base, 'agents'), skillsDir: path.join(base, 'skills'), capabilitiesDir: path.join(base, caps) });
+    assert.equal(surface('absent').generated, 0, 'no capabilities folder: nothing is counted');
+    write(path.join(base, 'bad-script', 'scripts', 'awareness-state-command.mts'), 'export const MAP_LINE = ;\n');
+    assert.throws(() => surface('bad-script'), SyntaxError);
+    fs.mkdirSync(path.join(base, 'dir-skill', 'SKILL.md'), { recursive: true });
+    assert.throws(() => surface('dir-skill'), (e: NodeJS.ErrnoException) => e.code === 'EISDIR');
+});
+
 // Audit 2026-10-10 C28 (session 5e550053): the dispatcher lists each seat with its '(Tools: ...)' suffix - 33,635
 // of the listing's 45,027 chars - and check 33 measured none of it.
 test('C28: the always-on surface measures each seat\'s listed tools suffix and prints it beside the capped parts', () =>
