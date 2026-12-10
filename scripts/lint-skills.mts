@@ -3282,7 +3282,7 @@ export const REALPATH_PINS = {
     'scripts/mcp-prose.test.mts': 2,
     'scripts/memory-docs-hooks.test.mts': 1,
     'scripts/mode-flags.test.mts': 1,
-    'scripts/preferences-session.test.mts': 2,
+    'scripts/preferences-session-hold.test.mts': 1,
     'scripts/preferences.test.mts': 4,
     'scripts/profile-fixture.test.mts': 1,
     'scripts/scan-evidence.test.mts': 1,
