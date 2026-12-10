@@ -8,6 +8,7 @@ import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { isolateHookSuite } from './hook-test-env.mts';
 import { PRELUDE, project, unsetEnv } from './hook-prelude-fixture.mts';
+import { isTestFixture } from './test-paths.mts';
 
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 const SUITE = isolateHookSuite();
@@ -297,7 +298,9 @@ test('blockingStdio: every entry that writes and calls process.exit makes stdio 
 {
     const ROOT = path.join(import.meta.dirname, '..');
     const exempt = (rel: string) => /\.test\.(js|mts)$/.test(rel) || /^stack\/mcp\//.test(rel) || /^scripts\/fixtures\//.test(rel)
-        || rel === 'scripts/seed-sandbox.mts' || rel === 'stack/hooks/hook-prelude.mts';
+        || rel === 'scripts/seed-sandbox.mts' || rel === 'stack/hooks/hook-prelude.mts'
+        // its entry, analyze-usage-command.mts, makes stdio blocking before it calls run()
+        || rel === 'scripts/analyze-usage/run.mts' || isTestFixture(rel, fs.readFileSync(path.join(ROOT, rel), 'utf8'));
     const files: string[] = [];
     const walk = (dir: string): void =>
     {

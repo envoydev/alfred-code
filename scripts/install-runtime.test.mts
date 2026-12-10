@@ -16,6 +16,7 @@ import { which, cliRunner, capture, resolveWin, resolveOnce, cmdArg, commandPlan
 import type { CommandOptions, CommandResult } from './install/runtime.mts';
 import { foreignWords } from './hook-test-env.mts';
 import { seedRun, POSIX_ONLY, present } from './seed-sandbox.mts';
+import { isTestFixture } from './test-paths.mts';
 
 interface Call { cmd: string; args: readonly string[]; opts: CommandOptions }
 // What a failed start throws: the status and the output the call carried.
@@ -389,7 +390,7 @@ test('install-runtime: no script outside runtime.mts starts an external command 
 {
     const dirs = [import.meta.dirname, path.join(import.meta.dirname, 'install')];
     const files = dirs.flatMap((d) => fs.readdirSync(d).map((f) => path.join(d, f)))
-        .filter((f) => (f.endsWith('.js') || f.endsWith('.mts')) && !(f.endsWith('.test.js') || f.endsWith('.test.mts')) && path.basename(f) !== 'runtime.mts');
+        .filter((f) => (f.endsWith('.js') || f.endsWith('.mts')) && !(f.endsWith('.test.js') || f.endsWith('.test.mts')) && path.basename(f) !== 'runtime.mts' && !isTestFixture(f, fs.readFileSync(f, 'utf8')));
     const direct = /(?<![.\w])(spawnSync|execFileSync|execSync|spawn|execFile)\(\s*(?!process\.execPath\b)/g;
     const hits = files.flatMap((f) =>
     {

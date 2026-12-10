@@ -32,3 +32,10 @@ export function samePath(a: string, b: string): boolean
     const [x, y] = [realLong(a), realLong(b)];
     return process.platform === 'win32' ? x.toLowerCase() === y.toLowerCase() : x === y;
 }
+
+// A split test's shared helpers live in `<name>-fixture.mts`: test code, unless it runs as a script of its own
+// (a main guard, as `profile-fixture.mts` has). The sweeps that skip `*.test.*` files skip these too.
+export function isTestFixture(file: string, text: string): boolean
+{
+    return file.endsWith('-fixture.mts') && !/\bIS_MAIN\b|process\.argv\[1\]/.test(text);
+}
