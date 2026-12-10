@@ -5,6 +5,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert';
 import { test } from 'node:test';
+import { PEM_PRIVATE, SECRET_SHAPE } from '../scripts/credential-shapes.mts';
+import { PEM_PRIVATE_G, SECRET_SHAPE_G } from '../scripts/analyze-usage/constants.mts';
 import { SCRIPT, bash, defined, fixture, invAsst, invRow, line, result, run, tmp, usage, use } from './analyze-usage-shared-fixture.mts';
 
 // The analyzer reads these keys from its environment, so a runner's own value would move the numbers the tests pin.
@@ -31,6 +33,12 @@ test('tool arguments are masked by credential SHAPE before any renderer prints t
   const md = execFileSync('node', [SCRIPT, file, '--report-md'], { encoding: 'utf8' });
   assert.ok(!md.includes(token) && !md.includes(gitlab), 'and no renderer prints it either');
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('the masking shapes are the credential shapes the guard judges by, with the global flag', () => {
+  assert.strictEqual(SECRET_SHAPE_G.source, SECRET_SHAPE.source);
+  assert.strictEqual(PEM_PRIVATE_G.source, PEM_PRIVATE.source);
+  assert.ok(SECRET_SHAPE_G.global && PEM_PRIVATE_G.global);
 });
 
 test('interrupts are counted on the parsed row, never on the raw line', () => {
