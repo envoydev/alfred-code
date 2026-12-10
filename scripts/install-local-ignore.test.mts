@@ -3,28 +3,14 @@
 // holding `*` - one small file inside each folder, nothing outside the project. Project and user scope write what they
 // wrote before. Each case reads the files the run left and asks git itself, with no global git config.
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import * as seedSandbox from './seed-sandbox.mts';
 import { CLAUDE_IGNORE } from './install/agent-folders/constants.mts';
 import { OWN_COMMENT } from './git-hygiene-command.mts';
-import { outAt, present, stepAt } from './seed-sandbox.mts';
+import { seedRun, POSIX_ONLY, outAt, present, stepAt } from './seed-sandbox.mts';
 
-// seed-sandbox.mts's inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
-interface SeedRunOptions<Result, Step>
-{
-    args?: unknown; prepare?: (repo: string) => unknown;
-    each?: (repo: string, step: number) => Step; inspect?: (repo: string) => Result;
-}
-interface SeedSandbox
-{
-    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>): { result: Result; out: string; outs: string[]; steps: Step[]; code: number };
-    POSIX_ONLY: TestOptions;
-}
-const { seedRun, POSIX_ONLY } = seedSandbox as unknown as SeedSandbox;
 
 const SEL = 'skill csharp\nrule markdown-docs\n';
 // The docs versioning is named: at local scope the seed becomes `local` only with the default-scope change beside this one.

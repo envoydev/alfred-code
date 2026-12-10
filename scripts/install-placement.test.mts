@@ -10,27 +10,14 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
 import GRAPH from '../meta/stack-graph.json' with { type: 'json' };
 import * as libraryLib from './install/library.mts';
 import * as placement from './plugin-placement.mts';
-import { outAt, stepAt } from './seed-sandbox.mts';
+import { seedRun, POSIX_ONLY, outAt, stepAt } from './seed-sandbox.mts';
 
-// The JavaScript module whose inferred types do not hold here (a `() => null` default reads as the only shape of `each`, a
-// default of `[]` as `never[]`): the members this file uses.
-interface SeedRunOptions<Step>
-{
-    args?: string[] | string[][]; env?: Record<string, string>[]; plugins?: string; prepare?: (repo: string) => void; each?: (repo: string, step: number) => Step;
-}
-interface SeedSandbox
-{
-    seedRun<Step = null>(action: string[], selection: string, options?: SeedRunOptions<Step>): { outs: string[]; steps: Step[] };
-    POSIX_ONLY: TestOptions;
-}
 // A settings file's keys this file reads.
 interface SettingsFile { permissions?: { deny?: string[] }; env?: Record<string, string> }
 const require = createRequire(import.meta.url);
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts') as SeedSandbox;
 const { formerCore } = placement;
 const { hashItem } = libraryLib;
 

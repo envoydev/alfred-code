@@ -4,19 +4,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
 import { nvmPathWarning } from './install/node-path.mts';
 import { WARNING } from './install/node-path-constants.mts';
 import type { NvmPathInput } from './install/node-path.mts';
-import * as seedSandbox from './seed-sandbox.mts';
-
-// The JavaScript module whose inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
-interface SeedSandbox
-{
-    seedRun(action: string, selection: string, options?: { env?: Record<string, string | undefined> }): { out: string };
-    POSIX_ONLY: TestOptions;
-}
-const { seedRun, POSIX_ONLY } = seedSandbox as SeedSandbox;
+import { seedRun, POSIX_ONLY } from './seed-sandbox.mts';
 
 const HOME = '/Users/x';
 const VERSIONED = `${HOME}/.nvm/versions/node/v24.11.0/bin/node`;

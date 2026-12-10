@@ -3,33 +3,16 @@
 import assert from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
 import * as dataRoot from '../stack/mcp/data-root.mts';
 import { MAX_SCAN_FILES, OLD_TEMPLATE_LINES } from './install/old-name-hold/constants.mts';
 import { scanOldNameReferences } from './install/old-name-hold/effects.mts';
 import { installedPaths } from './install/old-name-hold/installed.mts';
 import { oldNameReferences, holdsRename, holdLines } from './install/old-name-hold/references.mts';
 import { MARKER } from './install/native-rules-constants.mts';
-import { outAt, stepAt } from './seed-sandbox.mts';
-
-// The JavaScript module whose inferred types do not hold here (a `() => null` default reads as the only shape of `each`): the
-// members this file uses.
-interface SeedRunOptions<Step>
-{
-    args?: string[][]; env?: Record<string, string>; plugins?: string; each?: (repo: string, step: number) => Step;
-}
-interface SeedSandbox
-{
-    seedRun<Step = null>(action: string[], selection: string, options?: SeedRunOptions<Step>): { outs: string[]; steps: Step[] };
-    POSIX_ONLY: TestOptions;
-}
-
-const require = createRequire(import.meta.url);
-const { seedRun, POSIX_ONLY } = require('./seed-sandbox.mts') as SeedSandbox;
+import { seedRun, POSIX_ONLY, outAt, stepAt } from './seed-sandbox.mts';
 
 const ROOT = '.alfred';
 const { RUN_BOOKS } = dataRoot;

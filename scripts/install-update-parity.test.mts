@@ -5,23 +5,8 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
-import * as seedSandbox from './seed-sandbox.mts';
 import { realLong } from './test-paths.mts';
-
-// The JavaScript module whose inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
-interface SeedRunOptions<Result>
-{
-    plugins?: string; source?: string; seed?: string; inspect?: (repo: string) => Result;
-}
-interface SeedSandbox
-{
-    seedRun<Result = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result>): { result: Result };
-    releaseExport(tag: string): string;
-    skipWithout(tag: string): TestOptions;
-    updateInstalled(repo: string): string;
-}
-const { seedRun, releaseExport, skipWithout, updateInstalled } = seedSandbox as SeedSandbox;
+import { present, releaseExport, seedRun, skipWithout, updateInstalled } from './seed-sandbox.mts';
 
 const SELECTION = 'agent aspnet-implementer\nrule markdown-docs\n';
 const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', enabled: true, scope: 'user' }]);
@@ -86,7 +71,7 @@ for (const tag of TAGS)
 {
     test(`an update from ${tag} leaves what a fresh install of this tree leaves (plugin route)`, skipWithout(tag), () =>
     {
-        const old = releaseExport(tag);
+        const old = present(releaseExport(tag), `the ${tag} export`);
         const { result } = seedRun(['install'], SELECTION, { plugins: PLUGINS, source: old, seed: path.join(old, 'scripts', 'install', 'alfred-code.js'),
             inspect: (repo) => { updateInstalled(repo); return snapshotOf(repo); } });
         const found = differences(fresh(), result);

@@ -2,27 +2,12 @@
 // while a set-aside child keeps the rule, so the child loads it through Claude Code's ancestor loading and nothing is written in
 // the child. The file goes with the keep.
 import test from 'node:test';
-import type { TestOptions } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as nativeRules from './install/native-rules.mts';
-import * as seedSandbox from './seed-sandbox.mts';
 import { putWorkspace, readWorkspaceValues } from './workspace-fixture.mts';
-import { outAt, stepAt } from './seed-sandbox.mts';
-
-// seed-sandbox.mts's inferred types do not hold here (a default of `() => null` reads as the only shape): the members this file uses.
-interface SeedRunOptions<Result, Step>
-{
-    args?: unknown; env?: Record<string, string | undefined>; plugins?: string; prepare?: (repo: string) => unknown;
-    each?: (repo: string, step: number) => Step; inspect?: (repo: string) => Result;
-}
-interface SeedSandbox
-{
-    seedRun<Result = null, Step = null>(action: string | string[], selection: string, options?: SeedRunOptions<Result, Step>): { result: Result; out: string; outs: string[]; steps: Step[] };
-    POSIX_ONLY: TestOptions;
-}
-const { seedRun, POSIX_ONLY } = seedSandbox as unknown as SeedSandbox;
+import { seedRun, POSIX_ONLY, outAt, stepAt } from './seed-sandbox.mts';
 
 const RULE = 'angular-conventions';
 const KEPT_LINE = `rule ${RULE}`;
