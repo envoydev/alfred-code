@@ -26,6 +26,8 @@ type ToolInput = { file_path?: unknown, query?: unknown, url?: unknown, [field: 
 type Payload = { tool_name?: string | undefined, tool_input?: ToolInput | null | undefined, cwd?: string | undefined, hook_event_name?: string | undefined, agent_id?: string | undefined, tool_use_id?: string | undefined, session_id?: string | undefined };
 type Prelude = typeof import('./hook-prelude.mts');
 type Ctx = { prelude: Prelude, payload: Payload, root: string };
+// What the judges read of the prelude: the part switch and whether a person can answer. The ledger and the verdict take the whole Ctx.
+type JudgeCtx = Omit<Ctx, 'prelude'> & { prelude: Pick<Prelude, 'partOff' | 'canAsk'> };
 type Outcome = { mode: 'ask' | 'deny', text: string, branch: string, base: string, counts: Record<string, number> }
   | { mode: 'unjudged', branch: string, base: string, counts: Record<string, number> };
 type DumpFacts = { base?: unknown, ext?: unknown, bytes: number, tracked: boolean, head?: unknown };
@@ -450,7 +452,7 @@ export function rewriteBrief({ tool, text, paths, names, codeLines: lines, alias
   ].join('\n');
 }
 
-export function askText(route: string, path: string, detail: string, listFile: string | null | undefined): string {
+export function askText(route: string, path: string, detail: string, listFile?: string | null): string {
   const clear = listFile === null ? '' : ` a '!${path}' line in ${listFile === undefined ? LIST_FILE : listFile} clears it for good.`;
   if (route === 'document') {
     return `Read of ${path}: it is a business document (${detail}) - price lists, HR files and contracts belong only in an AI cleared for them; allow only if this document is cleared for this AI;${clear}`.replace(/;$/, '.');
@@ -557,7 +559,7 @@ function readLists(listFile: string): SensitiveLists {
   }
 }
 
-function readFacts(ctx: Ctx, file: string, stat: import('fs').Stats) {
+function readFacts(ctx: JudgeCtx, file: string, stat: import('fs').Stats) {
   const ext = path.extname(file).toLowerCase();
   const dumpsOn = !ctx.prelude.partOff(HOOK_NAME, PART.dumps);
   const docsOn = !ctx.prelude.partOff(HOOK_NAME, PART.documents);
@@ -566,11 +568,11 @@ function readFacts(ctx: Ctx, file: string, stat: import('fs').Stats) {
   return { ext, base: path.basename(file), bytes: stat.size, head, dumpsOn, docsOn, tracked: needsTracked ? isTracked(file) : true };
 }
 
-function nobodyAnswers(ctx: Ctx): boolean {
+function nobodyAnswers(ctx: JudgeCtx): boolean {
   return !ctx.prelude.canAsk(ctx.payload);
 }
 
-function readOutcome(ctx: Ctx): Outcome | null {
+function readOutcome(ctx: JudgeCtx): Outcome | null {
   const input = ctx.payload.tool_input;
   if (!input || typeof input.file_path !== 'string' || !input.file_path) return null;
   const file = path.resolve(ctx.payload.cwd || ctx.root, input.file_path);
@@ -639,7 +641,7 @@ function searchRepo(text: unknown, cwd: string, budgetMs: number, root: string):
   return found;
 }
 
-function egressOutcome(ctx: Ctx): Outcome | null {
+function egressOutcome(ctx: JudgeCtx): Outcome | null {
   const tool = String(ctx.payload.tool_name);
   const extra = String(process.env[SERVERS_ENV] || '').split(',').map((s) => s.trim()).filter(Boolean);
   const texts = judgedTexts(tool, ctx.payload.tool_input, extra);
@@ -657,7 +659,7 @@ function egressOutcome(ctx: Ctx): Outcome | null {
   return unjudged ? { mode: 'unjudged', branch: 'egress-unjudged', base: tool, counts: { elapsedMs: elapsedMs() } } : null;
 }
 
-export function judgeCall(ctx: Ctx): Outcome | null {
+export function judgeCall(ctx: JudgeCtx): Outcome | null {
   const tool = String(ctx.payload.tool_name || '');
   if (tool === 'Read') return readOutcome(ctx);
   if (!ctx.prelude.partOff(HOOK_NAME, PART.egress)) return egressOutcome(ctx);
@@ -721,7 +723,7 @@ function main() {
   } catch {
     return;
   }
-  if (prelude.standDown('guard-data-class')) return;
+  if (prelude.standDown(HOOK_NAME)) return;
   let payload;
   try {
     payload = JSON.parse(fs.readFileSync(0, 'utf8'));
