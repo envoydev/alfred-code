@@ -3279,7 +3279,6 @@ export const REALPATH_PINS = {
     'scripts/install-mcp-migrate.test.mts': 3,
     'scripts/install-renames-renamed-map.test.mts': 2,
     'scripts/install-runtime.test.mts': 1,
-    'scripts/install-uninstall.test.mts': 1,
     'scripts/install-workspace-mcp.test.mts': 5,
     'scripts/layout-variables.test.mts': 2,
     'scripts/lsp-coverage.test.mts': 1,
