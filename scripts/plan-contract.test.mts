@@ -25,7 +25,7 @@ interface ScoringDocResult
 }
 type StatusDoc = Record<string, unknown> & { tasks: Record<string, unknown>[] };
 
-const P: PlanStatus = require(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'plan-status.js'));
+const P: PlanStatus = require(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'plan-status-command.mts'));
 
 test('contract: the status example is a valid schema 1 file with the engine\'s keys, in order', () =>
 {
