@@ -303,7 +303,7 @@ test('agents F03 + AG01: a seat whose tools grant a locked server\'s tools - by 
     assert.ok(injected('alfred-navigation').includes('a seat whose tools grant them calls them directly'), 'alfred-navigation');
     // RU10 moved the memory line into the memory hook's SubagentStart push, carve-out and all; the tool order's start
     // line carries both since 2026-10-24 - a seat with a tools: line is told its ranks with no load line.
-    assert.ok(((p) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(ROOT, 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js'))
+    assert.ok(((p) => [p, p.replace(/\.js$/, '-command.mts'), p.replace(/\.js$/, '-order.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(ROOT, 'stack', 'skills', 'capture-preferences', 'scripts', 'tools.js'))
         .includes("'Call them directly - your tools grant them.'"), 'tools.js');
     assert.ok(injected('alfred-quality-gates').includes('(a seat whose tools grant it calls it directly)'));
     for (const name of ['alfred-navigation', 'alfred-quality-gates'])

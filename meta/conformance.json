@@ -39,7 +39,7 @@
     {
       "id": "N2", "area": "navigation",
       "claim": "Where the session-start tool order ranks the LSP tool first for navigation, the session's first symbol lookup is an LSP call - a Grep or shell grep counts only for an identifier or a declaration, never a phrase, an error message or other literal text, which no LSP serves.",
-      "source": { "file": "stack/skills/capture-preferences/scripts/tools-command.mts", "marker": "in each job use the first rank that serves the target before the next." },
+      "source": { "file": "stack/skills/capture-preferences/scripts/tools-order.mts", "marker": "in each job use the first rank that serves the target before the next." },
       "window": { "opens": { "event": { "ref": "locate_symbol" }, "first": true, "lookback": "session", "when": { "context": "^- navigation \\([^)]*\\): LSP\\b" } } },
       "steps": [ { "id": "top-rank", "type": "tool_used", "tool": "LSP", "min": 1 } ]
     },
