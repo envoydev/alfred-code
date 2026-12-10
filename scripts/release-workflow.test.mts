@@ -6,7 +6,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { spawnSync, execFileSync } from 'node:child_process';
-// @ts-expect-error - js-yaml ships no types and no @types/js-yaml is installed; adding the dev dependency would remove this
 import yaml from 'js-yaml';
 
 interface WorkflowStep
@@ -25,7 +24,7 @@ interface WorkflowDoc
     permissions: { actions: string };
     jobs: { release: { if: string; steps: WorkflowStep[] } };
 }
-const loadWorkflow = (text: string): WorkflowDoc => yaml.load(text);
+const loadWorkflow = (text: string): WorkflowDoc => yaml.load(text) as WorkflowDoc;
 
 const WORKFLOW = fs.readFileSync(path.join(import.meta.dirname, '..', '.github', 'workflows', 'release.yml'), 'utf8');
 

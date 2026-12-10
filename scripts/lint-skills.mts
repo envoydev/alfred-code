@@ -53,6 +53,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import { createRequire } from 'node:module';
 import { existsSync, realpathSync } from 'node:fs';
+import * as yaml from 'js-yaml';
 import path from 'path';
 import { alwaysOnParts, alwaysOnSurface } from './always-on-surface.mts';
 import * as buildMod from './build-marketplace.mts';
@@ -95,11 +96,6 @@ fs.readFileSync = ((p: fs.PathOrFileDescriptor, o?: fs.ReadFileSyncOptions | Buf
     if (o === undefined || o === null) return _readFileSync(p, o);
     return o.encoding === 'utf8' ? String(_readFileSync(p, o)).replace(/\r\n/g, '\n') : _readFileSync(p, o);
 }) as typeof fs.readFileSync;
-
-const yaml = require('js-yaml') as Yaml;
-
-// js-yaml ships no types and no @types/js-yaml is installed; the lint calls only `load`.
-export interface Yaml { load(text: string): unknown }
 
 /** What a catch clause binds: the message when it is an Error, else the value as text. */
 function errorMessage(err: unknown): string

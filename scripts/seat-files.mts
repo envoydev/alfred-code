@@ -3,7 +3,6 @@
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-// @ts-expect-error - js-yaml ships no types and no @types/js-yaml is installed; adding the dev dependency would remove this
 import yaml from 'js-yaml';
 
 // The front matter keys the seat tests read.

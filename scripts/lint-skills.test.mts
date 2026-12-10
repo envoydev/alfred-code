@@ -75,7 +75,7 @@ import {
     TOOL_NAMES,
     validateFindings,
 } from './lint-skills.mts';
-import type { Yaml } from './lint-skills.mts';
+import * as yaml from 'js-yaml';
 import { placement } from './plugin-placement.mts';
 import { SIGNAL_KINDS } from './scan-evidence-command.mts';
 import { navigationGrants, navigationTools, REGISTERED_SERVER } from './seat-tools.mts';
@@ -1478,7 +1478,6 @@ test('a skill description plus its when_to_use is capped at 160 chars', () =>
 // room, the alternative is named.
 test('a capped agent description still names the seat to use instead', () =>
 {
-    const yaml = require('js-yaml') as Yaml;
     const desc = (seat: string): string =>
     {
         const fm = /^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'agents', `${seat}.md`), 'utf8'));

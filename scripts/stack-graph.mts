@@ -7,16 +7,13 @@
 // Mentions are BACKTICKED tokens only (the same reliable signal the lint uses),
 // so prose words like the English 'memory' never create a false edge.
 import fs, { existsSync, realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import * as yaml from 'js-yaml';
 import path from 'node:path';
 // Imported first: lint-skills.mts makes every utf8 fs.readFileSync of the process take CRLF as LF as it loads, so the
 // patterns below stay written for `\n` on a Windows checkout.
 import * as lint from './lint-skills.mts';
 import { blockingStdio } from '../stack/hooks/hook-prelude.mts';
 import { CORE_DEP_PLUGINS } from './install/plugins-command.mts';
-
-const require = createRequire(import.meta.url);
-const yaml = require('js-yaml') as lint.Yaml;
 
 interface Catalogs
 {
