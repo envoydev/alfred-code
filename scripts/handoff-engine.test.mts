@@ -5,12 +5,10 @@
 import assert from 'node:assert';
 import { spawnSync, execFileSync } from 'node:child_process';
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-
-const require = createRequire(import.meta.url);
+import { LIST_CAP } from '../stack/hooks/handoff-command.mts';
 
 const ENGINE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'handoff.js');
 
@@ -210,7 +208,6 @@ test('B-m4b: Windows device names and a trailing dot are refused', () =>
 
 test('B-m4c: a run list is capped in total', () =>
 {
-    const { LIST_CAP } = require(ENGINE) as typeof import('../stack/hooks/handoff.js');
     assert.strictEqual(LIST_CAP, 40000);
     const root = project();
     try
