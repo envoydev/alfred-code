@@ -3290,7 +3290,7 @@ export const REALPATH_PINS = {
     'scripts/preferences-lint-docs.test.mts': 1,
     'scripts/preferences-session-hold.test.mts': 1,
     'scripts/profile-fixture.test.mts': 1,
-    'scripts/scan-evidence.test.mts': 1,
+    'scripts/scan-evidence-orientation.test.mts': 1,
     'scripts/secrets-run.test.mts': 1,
     'scripts/session-scope.test.mts': 1,
     'scripts/session-status.test.mts': 2,
