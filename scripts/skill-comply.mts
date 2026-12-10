@@ -467,7 +467,7 @@ function runGrader(g: Grader, run: ParsedRun, refs: Refs): Outcome
             return pass(hit === want, `/${g.pattern}/ ${hit ? 'found' : 'not found'} in ${target}`);
         }
         default:
-            if (SKIP_TYPES[g.type]) return skip(`${g.type}: ${SKIP_TYPES[g.type]}`);
+            if (Object.hasOwn(SKIP_TYPES, g.type)) return skip(`${g.type}: ${SKIP_TYPES[g.type]}`);
             return pass(false, `unknown grader type '${g.type}'`);
     }
 }
@@ -758,7 +758,7 @@ export function checkExpectation(exp: LoadedExpectation): string[]
         s.graders.forEach((g, i) =>
         {
             const gw = `${at} grader ${i}`;
-            if (!EVAL_TYPES.has(g.type) && !X_TYPES.has(g.type) && !SKIP_TYPES[g.type]) { problems.push(`${gw}: unknown type '${g.type}'`); return; }
+            if (!EVAL_TYPES.has(g.type) && !X_TYPES.has(g.type) && !Object.hasOwn(SKIP_TYPES, g.type)) { problems.push(`${gw}: unknown type '${g.type}'`); return; }
             if (g.type === 'tool_used' || g.type === 'x_quotes_user') checkMatcher(inlineMatcher(g), refs, gw, problems);
             if (g.type === 'tool_order') { checkMatcher(g.before, refs, `${gw}.before`, problems); checkMatcher(g.after, refs, `${gw}.after`, problems); }
             if (g.type === 'x_between')
@@ -798,11 +798,11 @@ const q = (s: unknown): string => (/^[A-Za-z0-9_/.,:=@%+-]+$/.test(String(s)) ? 
 // reach a replay either (ALFRED_CODE_DOCS_PATH, retired in 2.8.0; ALFRED_CODE_DATA_PATH, out of the catalog with the fixed root, an
 // absolute value still kept by the hooks' reader).
 const RETIRED_STILL_READ = ['ALFRED_CODE_DATA_PATH', 'ALFRED_CODE_DOCS_PATH'];
-function stackEnvKeys(): string[]
+export function stackEnvKeys(file: string = path.join(ROOT, 'meta', 'environment.json')): string[]
 {
     let keys: string[] = [];
-    try { keys = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'environment.json'), 'utf8')).env.map((r: { key: string }) => r.key); }
-    catch { keys = []; }
+    try { keys = JSON.parse(fs.readFileSync(file, 'utf8')).env.map((r: { key: string }) => r.key); }
+    catch (err) { throw new Error('skill-comply: meta/environment.json cannot be read - the replay cannot unset the stack keys', { cause: err }); }
     return [...keys, ...RETIRED_STILL_READ.filter((k) => !keys.includes(k))];
 }
 
@@ -907,7 +907,7 @@ function formatPlan(cmds: Command[], { skills, levels, budget }: PlanShape): str
     return out.join('\n') + '\n';
 }
 
-function runLive(cmds: Command[], { timeoutMs = 900000 }: { timeoutMs?: number } = {}): void
+export function runLive(cmds: Command[], { timeoutMs = 900000 }: { timeoutMs?: number } = {}): void
 {
     if (process.platform === 'win32') throw new Error('replay --live needs a POSIX shell');
     for (const c of cmds)
@@ -915,8 +915,10 @@ function runLive(cmds: Command[], { timeoutMs = 900000 }: { timeoutMs?: number }
         process.stderr.write(`skill-comply: ${c.kind}: ${c.cmd.slice(0, 160)}${c.cmd.length > 160 ? ' ...' : ''}\n`);
         const r = rt.spawnCommand('bash', ['-c', c.cmd], { stdio: 'inherit', timeout: c.kind === 'billed' ? timeoutMs : 600000 });
         const failed = r.status !== 0 || r.error;
-        if (failed && c.kind === 'prep') throw new Error(`a preparation step failed (exit ${r.status ?? (r.error as NodeJS.ErrnoException).code}) - nothing after it ran`);
-        if (failed) process.stderr.write(`skill-comply: ${c.kind} step exited ${r.status ?? (r.error as NodeJS.ErrnoException).code} - recorded, continuing\n`);
+        // A step killed by a signal has no status and no spawn error.
+        const exit = r.status ?? (r.error as NodeJS.ErrnoException | undefined)?.code ?? (r.signal ? `killed by ${r.signal}` : 'unknown');
+        if (failed && c.kind === 'prep') throw new Error(`a preparation step failed (exit ${exit}) - nothing after it ran`);
+        if (failed) process.stderr.write(`skill-comply: ${c.kind} step exited ${exit} - recorded, continuing\n`);
     }
 }
 

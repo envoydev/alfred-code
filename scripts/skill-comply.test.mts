@@ -722,6 +722,39 @@ test('check: every shipped expectation is valid and its quotes are still in the 
     assert.strictEqual(r.code, 0, r.out + r.err);
 });
 
+// Audit 2026-12-04 12:2: a grader type an object's prototype carries (`constructor`) is no known type.
+test('a grader type from the object prototype is unknown to the check and to the grader', () =>
+{
+    const dir = tmp('skill-comply-');
+    try
+    {
+        const exp = expectOf('csharp');
+        must(must(exp.steps[2]).graders[0]).type = 'constructor';
+        const file = path.join(dir, 'expect.json');
+        fs.writeFileSync(file, JSON.stringify(exp));
+        assert.match(sc.checkExpectation(sc.loadExpectation(file)).join('\n'), /unknown type 'constructor'/);
+        const graded = sc.grade(exp, jsonl([say('hello')]));
+        const step = must(graded.steps.find((s) => s.id === must(exp.steps[2]).id));
+        assert.match(JSON.stringify(step.results[0]), /unknown grader type 'constructor'/);
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Audit 2026-12-04 S62-6: a step killed by a signal has no exit status and no spawn error; a garbled environment catalog must not
+// leave the stack's keys set in the billed run.
+test('a live step killed by a signal is reported by its signal, and a garbled environment catalog stops the replay', POSIX_ONLY, () =>
+{
+    assert.throws(() => sc.runLive([{ cmd: 'kill -TERM $$', kind: 'prep' }]), /a preparation step failed \(exit killed by SIGTERM\)/);
+    const dir = tmp('skill-comply-');
+    try
+    {
+        const file = path.join(dir, 'environment.json');
+        fs.writeFileSync(file, '{');
+        assert.throws(() => sc.stackEnvKeys(file), (err: Error) => /meta\/environment\.json cannot be read/.test(err.message) && err.cause instanceof SyntaxError);
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('check: a quote the skill no longer says, a broken regex and an unknown grader are each named', () =>
 {
     const dir = tmp('skill-comply-');
