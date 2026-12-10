@@ -53,10 +53,10 @@ export function project()
     // Windows, so all three are pointed at it.
     const tmpdir = fs.mkdtempSync(path.join(TMP, `tmp-${seq}-`));
     const sid = `sess-${seq}`;
-    const run = (payload: string | Row, env: Env = {}, hook: string = HOOK): HookResult => (verdictResult(spawnSync(process.execPath, [hook], {
+    const run = (payload: string | Row, env: Env = {}, hook: string = HOOK): HookResult => verdictResult(spawnSync(process.execPath, [hook], {
         input: typeof payload === 'string' ? payload : JSON.stringify({ session_id: sid, cwd: root, ...payload }),
         encoding: 'utf8', env: { ...BASE_ENV, CLAUDE_PROJECT_DIR: root, TMPDIR: tmpdir, TEMP: tmpdir, TMP: tmpdir, ...env },
-    })) as HookResult);
+    }));
     // 2.8.0 layout: the snapshot and the compaction record live in <data root>/state/sessions/, the stamps in
     // state/approvals/; `flow` is the pre-2.8.0 folder a 2.7.0 hook wrote all three to
     const flow = path.join(root, '.alfred', 'docs', 'flow');
