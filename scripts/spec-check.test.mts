@@ -263,3 +263,21 @@ test('--touched: the size re-check counts the run\'s files against the row cap',
     finally { fs.rmSync(outside, { recursive: true, force: true }); }
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
 });
+
+test('--touched: a start record that cannot be read stops the count, it is not read as absent', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-touched-bad-'));
+  try {
+    const git = (...a: string[]) => execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...a], { cwd: repo, encoding: 'utf8' });
+    git('init', '-q');
+    fs.writeFileSync(path.join(repo, 'a.cs'), 'x\n');
+    git('add', '.');
+    git('commit', '-qm', 'base');
+    const head = git('rev-parse', 'HEAD').trim();
+    fs.writeFileSync(path.join(repo, 'a.cs'), 'y\n');
+    fs.mkdirSync(path.join(repo, '.alfred', 'state', 'sessions', `untracked-at-start-${head}`), { recursive: true });
+    const run = spawnSync(process.execPath, [SCRIPT, '--touched', 'small'], { cwd: repo, encoding: 'utf8', env: scrubbed() });
+    assert.notStrictEqual(run.status, 0, run.stdout);
+    assert.match(run.stderr, /EISDIR/);
+    assert.strictEqual(run.stdout, '');
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
