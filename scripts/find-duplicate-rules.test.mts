@@ -117,3 +117,19 @@ test('the CLI refuses --root with no path: exit 2 and one line, not a stack trac
     assert.strictEqual(run.status, 2, run.stderr);
     assert.strictEqual(run.stderr, 'find-duplicate-rules: --root takes a path\n');
 });
+
+test('the CLI refuses an unknown flag: exit 2 and one line naming it', () =>
+{
+    const run = spawnSync(process.execPath, [path.join(import.meta.dirname, 'find-duplicate-rules.mts'), '--bogus'], { encoding: 'utf8' });
+    assert.strictEqual(run.status, 2, run.stderr);
+    assert.strictEqual(run.stderr, 'find-duplicate-rules: unknown flag --bogus\n');
+});
+
+// One value outside each bound: a threshold above 1 and at 0, a word floor under the shingle size, no limit.
+for (const args of [['--threshold', '1.5'], ['--threshold', '0'], ['--min-words', '1'], ['--limit', '0']])
+    test(`the CLI refuses ${args.join(' ')}: exit 2 and the range line`, () =>
+    {
+        const run = spawnSync(process.execPath, [path.join(import.meta.dirname, 'find-duplicate-rules.mts'), ...args], { encoding: 'utf8' });
+        assert.strictEqual(run.status, 2, run.stderr);
+        assert.match(run.stderr, /^find-duplicate-rules: --threshold takes \(0, 1\], --min-words at least \d+, --limit at least 1\n$/);
+    });
