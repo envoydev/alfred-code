@@ -339,13 +339,16 @@ test('every hook suite takes the containment helper, and no suite hands a hook t
         return calls.some((a) => hookWord.test(a) || hooksDir.test(a) || entryName.test(a))
             || (calls.length > 0 && /input:\s*JSON\.stringify\(/.test(src) && (hooksDir.test(src) || entryName.test(src)));
     }).map((n) => n.replace(/\.test\.(js|mts)$/, ''));
-    for (const control of ['guard-hooks', 'shell-guards', 'check-turn-build', 'hooks-entry', 'install-plugins'])
+    for (const control of ['guard-hooks', 'shell-guards-dispatch', 'check-turn-build', 'hooks-entry', 'install-plugins'])
         assert.ok(discovered.includes(control), `the discovery finds the ${control} suite (found: ${discovered.join(', ')})`);
     for (const s of discovered)
     {
         const suiteFile = [`${s}.test.mts`, `${s}.test.js`].find((n) => fs.existsSync(path.join(import.meta.dirname, n)));
         assert.ok(suiteFile !== undefined, `${s} has a test file`);
-        assert.match(fs.readFileSync(path.join(import.meta.dirname, suiteFile), 'utf8'), /require\('\.\/hook-test-env\.mts'\)\.isolateHookSuite\((?:\{[^()]*\})?\)|import \{[^}]*\bisolateHookSuite\b[^}]*\} from '\.\/hook-test-env\.mts';[\s\S]*?\bisolateHookSuite\((?:\{[^()]*\})?\)/, `${s} spawns a hook and takes no helper`);
+        // A split suite takes the helper through the fixture it imports (`./<name>-fixture.mts`), once per file as before.
+        const own = fs.readFileSync(path.join(import.meta.dirname, suiteFile), 'utf8');
+        const fixtures = [...own.matchAll(/from '\.\/([\w-]+-fixture\.mts)'/g)].map((m) => fs.readFileSync(path.join(import.meta.dirname, m[1] as string), 'utf8'));
+        assert.match([own, ...fixtures].join('\n'), /require\('\.\/hook-test-env\.mts'\)\.isolateHookSuite\((?:\{[^()]*\})?\)|import \{[^}]*\bisolateHookSuite\b[^}]*\} from '\.\/hook-test-env\.mts';[\s\S]*?\bisolateHookSuite\((?:\{[^()]*\})?\)/, `${s} spawns a hook and takes no helper`);
     }
     for (const f of fs.readdirSync(import.meta.dirname).filter((n) => (n.endsWith('.test.js') || n.endsWith('.test.mts'))))
         assert.doesNotMatch(fs.readFileSync(path.join(import.meta.dirname, f), 'utf8'), /CLAUDE_PROJECT_DIR:\s*os\.tmpdir\(\)/, `${f} hands a hook the temp root as its project`);
