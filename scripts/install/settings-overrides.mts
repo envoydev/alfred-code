@@ -1,0 +1,81 @@
+// A renamed skill keeps its skillOverrides value.
+import { isDeepStrictEqual } from 'node:util';
+import type { Renamed, Settings, Log } from './settings-types.mts';
+
+// A skill a release RENAMED keeps the user's `skillOverrides` value under its new name - a value
+// already set under the new name wins, and the old key goes either way.
+// A MERGE (spec 5.2, 2026-10-29): several old skills became the parts of one, so first-wins would let one part's 'off'
+// switch off all of them. The value crosses only when every part has a spelling present in `o` and every present
+// spelling holds the same value; `olds` are the present spellings, removed either way. Only a spelling with a topic row
+// is a part's old name: one with none is an older name of the merged skill itself and keeps the plain re-key.
+const mergedNames = (renamed: Renamed | null | undefined): Set<string> => new Set(Object.keys((renamed && renamed.topics) || {}).map((old) => ((renamed && renamed.skills) || {})[old]).filter(Boolean) as string[]);
+// The parts an old name had, by topic row - and the merged skill's own list (`umbrellaParts`), which may name more.
+const topicParts = (newName: string, renamed: Renamed | null | undefined): Set<string> => new Set(Object.entries((renamed && renamed.topics) || {}).filter(([old]) => ((renamed && renamed.skills) || {})[old] === newName).map(([, part]) => part));
+const partsOf = (newName: string, renamed: Renamed | null | undefined): Set<string> => { const listed = renamed && renamed.parts && renamed.parts[newName]; return Array.isArray(listed) ? new Set(listed) : topicParts(newName, renamed); };
+// A part no old name had: no set of old values can ever cover it, so nothing carries.
+export const noPartSwitch = (newName: string, renamed: Renamed | null | undefined): boolean => { const had = topicParts(newName, renamed); return [...partsOf(newName, renamed)].some((part) => !had.has(part)); };
+export function mergedOverride(o: Record<string, unknown>, newName: string, renamed: Renamed | null | undefined): { carry: boolean, value?: unknown, olds: string[] }
+{
+    const skills = (renamed && renamed.skills) || {};
+    const topics = (renamed && renamed.topics) || {};
+    const olds = Object.keys(skills).filter((old) => skills[old] === newName && Object.hasOwn(topics, old) && Object.hasOwn(o, old));
+    const parts = partsOf(newName, renamed);
+    const present = new Set(olds.map((old) => topics[old]));
+    const first = olds[0] ?? '';
+    const same = olds.every((old) => isDeepStrictEqual(o[old], o[first]));
+    const carry = olds.length > 0 && same && [...parts].every((part) => present.has(part));
+    return carry ? { carry, value: o[first], olds } : { carry, olds };
+}
+const NUMBER_WORDS = ['no', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'];
+export const partsWord = (newName: string, renamed: Renamed | null | undefined): string =>
+{
+    const n = partsOf(newName, renamed).size;
+    return NUMBER_WORDS[n] || String(n);
+};
+export const quoted = (v: unknown): string | undefined => (typeof v === 'string' ? `'${v}'` : JSON.stringify(v));
+// An older plain spelling of `to` that `o` holds - the plain-spelling loop's own condition, so a merge line names the value
+// that loop is about to set instead of 'unset' (the 3.5.0 review, M1).
+export const plainSpelling = (o: Record<string, unknown>, to: string, renamed: Renamed | null | undefined): string | undefined =>
+{
+    const skills = (renamed && renamed.skills) || {};
+    return Object.keys(skills).find((from) => skills[from] === to && !Object.hasOwn((renamed && renamed.topics) || {}, from) && Object.hasOwn(o, from));
+};
+
+export function rekeyOverrides(data: Settings, renamed: Renamed | null | undefined, log: Log, label: string): boolean
+{
+    const o = data && data.skillOverrides;
+    if (!o || typeof o !== 'object' || Array.isArray(o)) return false;
+    let changed = false;
+    const topics = (renamed && renamed.topics) || {};
+    for (const to of mergedNames(renamed))
+    {
+        const m = mergedOverride(o, to, renamed);
+        if (!m.olds.length) continue;
+        const kept = Object.hasOwn(o, to);
+        const never = noPartSwitch(to, renamed);
+        if (!kept && m.carry) o[to] = m.value;
+        const spelling = kept ? undefined : plainSpelling(o, to, renamed);
+        const takes = spelling && `it takes ${quoted(o[spelling])} from ${spelling}`;
+        for (const from of m.olds)
+        {
+            if (never) log(`  !! ${label}: skillOverrides ${from}: ${quoted(o[from])} has no key after the merge - ${to} has no per-part switch; ${kept ? `it stays ${quoted(o[to])}` : takes || 'it stays unset'}`);
+            // R129 (burn-down 2026-11-04): a held new key keeps its value - the old one is dropped, never re-keyed
+            else if (kept) log(`  ${label}: skillOverrides ${from} (${quoted(o[from])}) dropped - ${to} already holds ${quoted(o[to])}`);
+            else if (m.carry) log(`  ${label}: skillOverrides ${from} re-keyed ${to} (the skill was renamed)`);
+            else log(`  ${label}: skillOverrides ${from} (${quoted(o[from])}) not carried - ${to} holds ${partsWord(to, renamed)} captures; ${takes || `set ${to} yourself to switch them all`}`);
+            delete o[from];
+        }
+        changed = true;
+    }
+    // the merge loop ran first: an older plain spelling of a merged skill carries now, unless a part's value got there
+    for (const [from, to] of Object.entries((renamed && renamed.skills) || {}))
+    {
+        if (Object.hasOwn(topics, from) || !Object.hasOwn(o, from)) continue;
+        const held = Object.hasOwn(o, to);
+        if (held) log(`  ${label}: skillOverrides ${from} (${quoted(o[from])}) dropped - ${to} already holds ${quoted(o[to])}`);
+        else { o[to] = o[from]; log(`  ${label}: skillOverrides ${from} re-keyed ${to} (the skill was renamed)`); }
+        delete o[from];
+        changed = true;
+    }
+    return changed;
+}

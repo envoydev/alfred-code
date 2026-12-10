@@ -2595,7 +2595,10 @@ function main(): void
     try
     {
         const envCatalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'environment.json'), 'utf8'));
-        const seedSrc = fs.readFileSync(path.join(ROOT, 'scripts', 'install', 'settings.mts'), 'utf8');
+        // The writer is settings.mts and the settings-*.mts files it re-exports from.
+        const installDir = path.join(ROOT, 'scripts', 'install');
+        const seedSrc = fs.readdirSync(installDir).filter((name) => /^settings(-[a-z-]+)?\.mts$/.test(name)).sort()
+            .map((name) => fs.readFileSync(path.join(installDir, name), 'utf8')).join('\n');
         let migrationsCatalog = null;
         try { migrationsCatalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'migrations.json'), 'utf8')); }
         catch { /* its own lint reports an unreadable migrations.json */ }
