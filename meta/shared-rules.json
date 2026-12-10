@@ -8924,7 +8924,7 @@
       },
       "sites": [
         {
-          "file": "stack/skills/capture-awareness/scripts/awareness-state-command.mts",
+          "file": "stack/skills/capture-awareness/scripts/awareness-probes.mts",
           "marker": "// listing-key: a drive-letter path case-folded, any other path its real path with its case kept - the plugin listing's own compare (bug 5 of the complexity audit, Task 5's probe)."
         }
       ]

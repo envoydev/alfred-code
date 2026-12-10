@@ -14,7 +14,7 @@ const TEXT_EXTENSIONS = new Set(['.md', '.js', '.mts', '.json', '.txt', '.yml', 
 const READER_COMMENT_FILES = new Map([
     ['stack/hooks/preferences-session-command.mts', 'reads the stack seat an agent type names; its comments say the prefix is still accepted'],
     ['stack/hooks/guard-unapproved-dispatch-command.mts', 'judges both spellings of a dispatch; its comments say so'],
-    ['stack/skills/capture-awareness/scripts/awareness-state-command.mts', 'reads deny rows an earlier release wrote in the prefixed spelling'],
+    ['stack/skills/capture-awareness/scripts/awareness-inventory.mts', 'reads deny rows an earlier release wrote in the prefixed spelling'],
 ]);
 const COMMENT_LINE = /^\s*\/\//;
 // The literal placeholder a body writes when it names no seat: `alfred-code:<seat>`, `alfred-code:<name>`, `alfred-code:<stack>-verifier`.
