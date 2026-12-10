@@ -6877,6 +6877,19 @@
         }
       ]
     },
+    "legacy-docs-root": {
+      "_note": "The docs root a release before 2.0.0 read with no key. The installer moves a stranded root from it, and the docs-session hook, which ships alone, reads it to name the files left there.",
+      "owner": {
+        "file": "scripts/install/docs.mts",
+        "marker": "const LEGACY_DOCS_ROOT = '.claude/docs';"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/docs-session-command.mts",
+          "marker": "const LEGACY_DOCS_ROOT = '.claude/docs';"
+        }
+      ]
+    },
     "correction-turn-test": {
       "_note": "The single-turn correction test - a short typed turn that follows an answer of any length and carries a correction marker. communication-reminder.js writes its correction probe row on it, and analyze-usage.js counts the corrections-saved row with it, so the probe rate and the saved share are measured over the SAME turns. The hook reads stdin on load, so the analyzer cannot require it - which is why the analyzer carries a verbatim copy.",
       "owner": {
