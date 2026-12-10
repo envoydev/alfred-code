@@ -88,7 +88,7 @@ test('every docs-root fallback in code is the data root\'s docs/, and the old ro
     }
     assert.ok(fallbacks.length >= 15, `the hooks' inline fallbacks are found (${fallbacks.length})`);
     // The one spelling: the data root's docs/ - a hook's own pinned dataRoot() (it ships with no module beside it), dataRoot(env) in layout.mts.
-    const DATA_DOCS = /^(?:'\.alfred\/docs'|`\$\{(?:dataRoot\((?:env|projectRoot(?:, env)?)?\)|dataRel|root|(?:require\('[./]+\/stack\/mcp\/data-root\.mts'\)|\(require\('[./]+\/stack\/mcp\/data-root\.mts'\) as typeof import\('[./]+\/stack\/mcp\/data-root\.mts'\)\))\.dataRootOf\(\{ projectDir: [^}]+ \}\)\.root)\}\/docs`)/;
+    const DATA_DOCS = /^(?:'\.alfred\/docs'|`\$\{(?:dataRoot\((?:env|projectRoot(?:, env)?)?\)|dataRel|root|dataRootOf\(\{ projectDir: [^}]+ \}\)\.root|(?:require\('[./]+\/stack\/mcp\/data-root\.mts'\)|\(require\('[./]+\/stack\/mcp\/data-root\.mts'\) as typeof import\('[./]+\/stack\/mcp\/data-root\.mts'\)\))\.dataRootOf\(\{ projectDir: [^}]+ \}\)\.root)\}\/docs`)/;
     assert.deepStrictEqual(fallbacks.filter(([, rest]) => !DATA_DOCS.test(rest)).map(([at, rest]) => `${at} ${rest.trim()}`), [], 'a fallback that is not the data root\'s docs/');
     assert.deepStrictEqual(stray, [], 'the old root spelled as a value outside the LEGACY_DOCS_ROOT constant');
 });

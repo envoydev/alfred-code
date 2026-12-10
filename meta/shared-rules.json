@@ -119,7 +119,7 @@
         },
         {
           "file": "scripts/stamp-docs-root-command.mts",
-          "marker": "return envOf(env, 'DOCS_PATH') || `${require('../stack/mcp/data-root.mts').dataRootOf({ projectDir: path.dirname(claudeDir) }).root}/docs`;"
+          "marker": "return envOf(env, 'DOCS_PATH') || `${dataRootOf({ projectDir: path.dirname(claudeDir) }).root}/docs`;"
         },
         {
           "file": "stack/hooks/guard-unapproved-dispatch-command.mts",
