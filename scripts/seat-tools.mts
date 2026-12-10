@@ -20,6 +20,7 @@
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { frontmatterOf } from './always-on-surface.mts';
 
 interface ServerIntent { tools: string[]; all: boolean; except: string[] }
 type Pins = Record<string, { tools?: string[]; version?: unknown } | undefined>;
@@ -137,11 +138,6 @@ export function effectiveTools(toolsLine: unknown, disallowedLine: unknown, pins
 }
 
 const lineRe = (key: string): RegExp => new RegExp(`^${key}:[ \\t]*(.*)$`, 'm');
-function frontmatterOf(text: string): string
-{
-    const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
-    return m ? (m[1] as string) : '';
-}
 export function linesOf(text: string): Lines
 {
     const fm = frontmatterOf(text);
