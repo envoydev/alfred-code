@@ -1504,10 +1504,10 @@ function throughStamp(managed: ReturnType<typeof settings.writeSettings>['manage
 {
     assert.ok(managed !== undefined);
     const file = path.join(TMP, `stamp-${++n}`);
-    fs.writeFileSync(file, renderLedger(managed as Partial<Ledger>).join('\n') + '\n');
+    fs.writeFileSync(file, renderLedger(managed).join('\n') + '\n');
     const ledger = readLedger(file);
     assert.ok(ledger !== null);
-    return ledger as PriorLedger;
+    return ledger;
 }
 
 test('auto-mode window: the settings pass writes no window - under --auto-compact on and under a hand-set 1', () =>
