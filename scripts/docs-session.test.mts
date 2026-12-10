@@ -8,7 +8,7 @@ import { execFileSync, spawn, spawnSync, type SpawnSyncReturns } from 'node:chil
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { isolateHookSuite, verdictOf, legacyBlock, blockText, emptyAccount } from './hook-test-env.mts';
-import { repo as fixtureRepo, section, HOOKS, type Repo } from './docs-fixture.mts';
+import { repo, section, HOOKS, type Repo } from './docs-fixture.mts';
 import { putWorkspace, type WorkspaceRecord } from './workspace-fixture.mts';
 import { planFolder, PLANS as PLAN_ROOT } from './plan-folder-fixture.mts';
 import stackManifest from '../meta/stack-manifest.json' with { type: 'json' };
@@ -28,18 +28,6 @@ type MemberRepo = Repo & { env?: Env };
 function must<T>(value: T | null | undefined): T { assert.ok(value !== undefined && value !== null); return value; }
 // The text a regex captures in a text it must match.
 function capture(re: RegExp, text: string, group = 1): string { const found = re.exec(text); assert.ok(found !== null); return must(found[group]); }
-// A hook run that threw writes 'docs-session: <message>' to stderr and nothing to stdout, which reads as silence: every
-// hook this suite runs through repo() fails on that line, so no silent case passes on a crash.
-function repo(options?: Parameters<typeof fixtureRepo>[0]): Repo {
-  const made = fixtureRepo(options);
-  const hook = (payload: unknown, extra?: Env): HookRun => {
-    const out = made.hook(payload, extra);
-    assert.doesNotMatch(out.stderr, /^docs-session: /m, out.stderr);
-    return out;
-  };
-  return { ...made, hook };
-}
-
 let n = 0;
 const sid = () => `docs-test-${process.pid}-${++n}`;
 const ctx = (out: HookRun): string => { try { const text: unknown = JSON.parse(out.stdout).hookSpecificOutput.additionalContext; return typeof text === 'string' ? text : ''; } catch { return ''; } };

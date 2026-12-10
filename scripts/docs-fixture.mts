@@ -55,7 +55,14 @@ export function repo({ tracked = false, files = {}, docs = {}, docsPath = '.clau
   // the machine's real one; a case's `extra` can still name its own.
   const env = (extra: EnvExtra): NodeJS.ProcessEnv => ({ ...process.env, CLAUDE_CONFIG_DIR: emptyAccount(), CLAUDE_PROJECT_DIR: root, ALFRED_CODE_DOCS_PATH: docsPath, ALFRED_CODE_DOCS_VERSIONING: '', ...extra });
   const cli = (args: string[], input?: string, extra: EnvExtra = {}): SpawnSyncReturns<string> => spawnSync(process.execPath, [path.join(HOOKS, 'docs.js'), ...args], { cwd: root, input, encoding: 'utf8', env: env(extra) });
-  const hook = (payload: unknown, extra: EnvExtra = {}): SpawnSyncReturns<string> => spawnSync(process.execPath, [path.join(HOOKS, 'docs-session.js')], { cwd: root, input: JSON.stringify(payload), encoding: 'utf8', env: env(extra) });
+  // A hook run that threw writes 'docs-session: <message>' to stderr and nothing to stdout, which reads as silence: it
+  // throws here, so no case that expects silence passes on a crash.
+  const hook = (payload: unknown, extra: EnvExtra = {}): SpawnSyncReturns<string> =>
+  {
+    const out = spawnSync(process.execPath, [path.join(HOOKS, 'docs-session.js')], { cwd: root, input: JSON.stringify(payload), encoding: 'utf8', env: env(extra) });
+    if (/^docs-session: /m.test(out.stderr)) throw new Error(`the docs session hook threw: ${out.stderr}`);
+    return out;
+  };
   return {
     root, git, write, cli, hook,
     read: (rel: string): string => fs.readFileSync(path.join(root, rel), 'utf8'),
