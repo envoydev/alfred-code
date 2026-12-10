@@ -162,6 +162,20 @@ test('scorecard: dispatch overhead flags a seat whose input was mostly its own f
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+// Audit 2026-12-04 B3-C2: a subagent meta file holding `null` was read as the meta, and the run exited with no report.
+test('a subagent meta file that holds null is read as no meta, and the run still reports', () => {
+  const dir = tmp();
+  const file = path.join(dir, 'session.jsonl');
+  fs.writeFileSync(file, scAsst('m1', scT(0), usage(1, 0, 100, 5), []));
+  const sub = path.join(dir, 'subagents');
+  fs.mkdirSync(sub);
+  fs.writeFileSync(path.join(sub, 'agent-a1.jsonl'), scAsst('a1', scT(1), usage(0, 0, 50000, 10), []));
+  fs.writeFileSync(path.join(sub, 'agent-a1.meta.json'), 'null');
+  const { dispatchOverhead: d } = run([file]);
+  assert.strictEqual(d.seats, 1);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 // Stack audit 2026-10-20 rules row 4: the answer budget is a HARD rule no hook enforces, so the scorecard counts the
 // final answers over the rule's 900 chars of prose - at the budget is in, one over is out, and code, tables and command
 // output never count - beside the old 1,800 count.

@@ -105,7 +105,7 @@ export async function analyzeSubagents(sessionFile: string, window: TimeWindow |
       }
       if (!f.endsWith('.jsonl')) continue;
       let meta: AgentMeta = {};
-      try { meta = JSON.parse(fs.readFileSync(path.join(d, f.replace(/\.jsonl$/, '.meta.json')), 'utf8')); } catch { /* meta optional */ }
+      try { const read: AgentMeta | null = JSON.parse(fs.readFileSync(path.join(d, f.replace(/\.jsonl$/, '.meta.json')), 'utf8')); if (read && typeof read === 'object') meta = read; } catch { /* meta optional */ }
       if (group && !meta.agentType) meta.agentType = 'workflow-subagent';
       const t = await analyzeTranscript(full, window);
       if (window && t.total.msgs === 0) continue; // dispatched entirely outside the window
