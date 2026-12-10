@@ -42,7 +42,7 @@ function project() {
     write('src/a.cs', 'seed\n');
     git('add', '-A'); git('commit', '-qm', 'seed');
     const env = { ...process.env, CLAUDE_PROJECT_DIR: dir, ALFRED_CODE_DOCS_PATH: DOCS };
-    const run = (hook: string, payload: Record<string, unknown>, extra: Record<string, string> = {}): HookResult => legacyBlock(spawnSync(process.execPath, [path.join(HOOKS, hook)], { cwd: dir, input: JSON.stringify(payload), encoding: 'utf8', env: { ...env, ...extra } })) as HookResult;
+    const run = (hook: string, payload: Record<string, unknown>, extra: Record<string, string> = {}): HookResult => legacyBlock(spawnSync(process.execPath, [path.join(HOOKS, hook)], { cwd: dir, input: JSON.stringify(payload), encoding: 'utf8', env: { ...env, ...extra } }));
     const start = (s: string, source = 'startup') => run('docs-session.js', { hook_event_name: 'SessionStart', session_id: s, source, cwd: dir });
     const bash = (s: string, command: string, extra?: Record<string, string>) => run('guard-ungated-commit.js', { hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: s, cwd: dir, tool_input: { command }, transcript_path: REVIEWED }, extra);
     const head = () => git('rev-parse', 'HEAD').stdout.trim();
