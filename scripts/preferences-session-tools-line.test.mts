@@ -5,7 +5,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { HOOK, HOOKS, PERSONAL, PERSONAL_PREFS, out, project, pushed, seatStart, sid, start, type HookRun, type Project } from './preferences-session-fixture.mts';
+import { HOOK, HOOKS, PERSONAL, PERSONAL_PREFS, out, project, pushed, seatStart, sid, start, type HookRun, type Project, partsOf } from './preferences-session-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
@@ -216,7 +216,7 @@ test('a missing tools.js leaves every other push as it was', () =>
         const file = path.join(lone, 'hooks', 'preferences-session.js');
         fs.mkdirSync(path.dirname(file), { recursive: true });
         fs.copyFileSync(HOOK, file);
-        fs.copyFileSync(path.join(HOOKS, 'preferences-session-command.mts'), path.join(path.dirname(file), 'preferences-session-command.mts'));
+        for (const part of ['preferences-session-command.mts', ...partsOf('preferences-session')]) fs.copyFileSync(path.join(HOOKS, part), path.join(path.dirname(file), part));
         const r = p.hook(start(sid(), 'startup'), {}, file);
         assert.strictEqual(r.status, 0, r.stderr);
         assert.match(pushed(r), /^The user's personal preferences/);

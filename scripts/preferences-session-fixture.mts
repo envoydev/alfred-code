@@ -26,6 +26,8 @@ export interface Project
 export interface ProjectOptions { docs?: Record<string, string>; watch?: boolean; tools?: boolean; host?: boolean }
 
 export const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
+// The split parts of a hook's command module, flat siblings of it: a test that copies the module copies them too.
+export const partsOf = (base: string): string[] => fs.readdirSync(HOOKS).filter((f) => f.startsWith(`${base}-`) && f.endsWith('.mts') && f !== `${base}-command.mts`);
 export const HOOK = path.join(HOOKS, 'preferences-session.js');
 export const PREFS = '.alfred/docs/preferences';
 

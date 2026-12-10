@@ -13,6 +13,8 @@ const TEXT_EXTENSIONS = new Set(['.md', '.js', '.mts', '.json', '.txt', '.yml', 
 // A comment line of a reader: it says which spelling the code still accepts, so it may name the prefixed form.
 const READER_COMMENT_FILES = new Map([
     ['stack/hooks/preferences-session-command.mts', 'reads the stack seat an agent type names; its comments say the prefix is still accepted'],
+    ['stack/hooks/preferences-session-push.mts', 'a part of preferences-session-command.mts: same reader, same comment'],
+    ['stack/hooks/preferences-session-seats.mts', 'a part of preferences-session-command.mts: same reader, same comment'],
     ['stack/hooks/guard-unapproved-dispatch-command.mts', 'judges both spellings of a dispatch; its comments say so'],
     ['stack/skills/capture-awareness/scripts/awareness-inventory.mts', 'reads deny rows an earlier release wrote in the prefixed spelling'],
 ]);

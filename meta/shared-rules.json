@@ -8479,7 +8479,7 @@
           "marker": "the entry's side marked (Recommended)"
         },
         {
-          "file": "stack/hooks/preferences-session-command.mts",
+          "file": "stack/hooks/preferences-session-needs.mts",
           "marker": "ask the user which wins, the entry\\'s side marked (Recommended)"
         }
       ]
