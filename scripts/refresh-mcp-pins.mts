@@ -44,6 +44,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
 import * as client from '../stack/skills/capture-preferences/scripts/mcp-client.mts';
+import { writeAll } from './seat-tools.mts';
 
 interface PackageSpec { registry: 'npm' | 'pypi'; package: string; spelling: string }
 interface Advisories { checked?: string; critical: number; high: number; total: number }
@@ -423,7 +424,7 @@ export async function main(argv: string[], deps: Partial<Deps> = {}): Promise<nu
     // shipped list - a test's own file never rewrites the shipped seats.
     if (path.resolve(d.toolsFile) === path.resolve(TOOLS))
     {
-        const { changed, errors } = (require('./seat-tools.mts') as typeof import('./seat-tools.mts')).writeAll();
+        const { changed, errors } = writeAll();
         d.log([`seats regenerated: ${changed}`, ...errors.map((e) => `  !! seat-tools: ${e}`)].join('\n'));
     }
     return refused ? 1 : 0;
