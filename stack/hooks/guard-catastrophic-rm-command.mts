@@ -878,7 +878,7 @@ function readLoss(plan: Plan, run: GitRun, opAborted: boolean = false): Loss[]
     }
     // A row the aborted operation made is not the user's work: git refuses to start one with the index off HEAD, so a
     // staged-only row or an unmerged one is the operation's, and its abort drops it before this call runs (audit
-    // 2026-10-10 C17, session 349e4825: `git merge --abort && git reset --hard origin/staging` was denied over the
+    // 2026-10-10 C17, session 5e550006: `git merge --abort && git reset --hard origin/staging` was denied over the
     // conflicted merge's 37 index rows; split, the reset found 0). A row the work tree also changes is still judged.
     const unmerged = (xy: string) => /^(?:DD|AU|UD|UA|DU|AA|UU)$/.test(xy);
     const opRow = (xy: string) => unmerged(xy) || (/^[MADRCT]$/.test(xy[0] as string) && xy[1] === ' ');
@@ -982,7 +982,7 @@ function main()
                         hook: path.basename(ENTRY_FILE),
                         event: payload.hook_event_name || payload.tool_name || '',
                         tool: payload.tool_name || '',
-                        // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 0498718d - seat
+                        // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 5e550039 - seat
                         // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
                         agent: payload.agent_id || null,
                         tool_use_id: payload.tool_use_id || null,
@@ -1095,7 +1095,7 @@ function main()
     const aborted: Set<string | null> = new Set();
     const topOf = (gitCwd: string): string | null => { try { return gitIn(gitCwd)(['rev-parse', '--show-toplevel']).trim(); } catch { return null; } };
     // A pathspec variable the same command assigned a LITERAL before the call is that literal (hooks review 2026-10-16,
-    // sessions 7376ac10 and 9968046e: `F=src/big.ts; sed -i ... $F; npm test; git checkout -- $F` was judged as the whole
+    // sessions 5e550114 and 5e550113: `F=src/big.ts; sed -i ... $F; npm test; git checkout -- $F` was judged as the whole
     // tree and named a dirty file the command never touched). A loop or `read` variable, a `$(...)` value and an unset
     // name stay unknowable - the whole tree.
     const argvOf = (call: GitCall): string[] => (call.argv || []).map((a: string) => (!/\$/.test(a) || !read.literalAt ? a : a.replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g, (m: string, br: string | undefined, bare: string | undefined) =>

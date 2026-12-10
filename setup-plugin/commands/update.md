@@ -16,7 +16,7 @@ a pin every install inherits is a behaviour change that ships with its own evide
 command. So on an expensive tier when a cheap one is available, step 0 is a STOP, not an ask: the opening line is the
 whole turn - 'this walk is scripted: `/model sonnet`, then `/alfred-code:update` again, runs it for about a third;
 `/alfred-code:update` again on this model runs it here' - and the turn ends before the snapshot is resolved (audit
-2026-10-11, session 37d7a42c: the run went on on Opus after the hint, 245.9k cache-read and 83.1k cache-write over 3
+2026-10-11, session 5e550136: the run went on on Opus after the hint, 245.9k cache-read and 83.1k cache-write over 3
 messages, and the user interrupted it and ran it again on Sonnet). **When the gate stops the run, that line is the
 turn: no tool call, nothing below is read or summarised, and the turn ends on it.** A second `/alfred-code:update` in
 this session goes ahead on whatever tier it finds, with no line. An unattended launch picks its model up front and
@@ -30,7 +30,7 @@ whether a guided run already ran in this session) and, when a move pays, injects
 turn that quotes the figure and says 'Do NOT start the run yet'. With that note, step 0 is its ask.
 Without it, step 0 does not exist: never measure, never mention it - no 'step 0 skipped', no 'fresh
 session', no 'context is low, proceeding' - the first line you write is step 1's (audit 2026-10-11,
-session bca100bd: 'Step 0 skipped (fresh session)' on the first message of a fresh session, the line
+session 5e550049: 'Step 0 skipped (fresh session)' on the first message of a fresh session, the line
 this clause forbids). Where the stack's hooks stand down (a legacy install before its first stamp,
 `hook_profile: minimal`) no note comes, and the walk runs here.
 
@@ -40,7 +40,7 @@ the harness has already refused.** Once an installer invocation has come back de
 recommended answer becomes 'you run it yourself' with the command to paste, and the settings rule
 that would pre-authorize it named beside it. State the figure the note quotes and the walk's own
 cost beside it: this body plus its own tool output, measured at ~15-17k tokens of tool results in two audited runs
-(audit 2026-10-20 C15, 24841a36 and e43969a7) - every one of its messages re-sends whatever this session already
+(audit 2026-10-20 C15, 5e550115 and 5e550109) - every one of its messages re-sends whatever this session already
 carries on top. Never quote a figure measured in another session for the carry.
 
 | answer | next action |

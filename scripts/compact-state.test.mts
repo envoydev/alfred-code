@@ -243,7 +243,7 @@ const usageRow = (id: string, usage: Row, text: string = 'ok') => ({ type: 'assi
 const boundary = (trigger: string, preTokens: number) => ({ type: 'system', subtype: 'compact_boundary', content: 'Conversation compacted', compactMetadata: { trigger, preTokens } });
 const startText = (r: HookResult) => JSON.parse(r.stdout).hookSpecificOutput.additionalContext;
 
-test('compact-state: a slash flow is named with its body path, and the compact start says to read it again (6ed392a5)', () =>
+test('compact-state: a slash flow is named with its body path, and the compact start says to read it again (5e550102)', () =>
 {
     const p = project();
     const skill = path.join(p.root, '.claude', 'skills', 'task-solve');
@@ -354,7 +354,7 @@ test('compact-state: an automatic compaction records its context, and the trigge
     finally { process.env = saved; }
 });
 
-// Audit 2026-10-20 C10 (81ebfa5f, 1aebc759, b28289bf): a 350k window in settings.local.json had no effect - three sessions
+// Audit 2026-10-20 C10 (5e550082, 5e550104, 5e550103): a 350k window in settings.local.json had no effect - three sessions
 // compacted at 466.8k-469.7k - while the asks quoted 350k. Once this project's own compactions show it, the key is no
 // window, and the start hook says so once.
 test('compact-state: a configured auto-compact window the compactions show was not honoured stops being quoted (audit 2026-10-20 C10)', async () =>
@@ -432,7 +432,7 @@ test('compact-state: a configured auto-compact window the compactions show was n
     finally { process.env = saved; }
 });
 
-// Usage audit 2026-11-19 (0fe48ef1): a session a /clear started 21 s after the window was saved compacted at 967.6k of a 400k
+// Usage audit 2026-11-19 (5e550105): a session a /clear started 21 s after the window was saved compacted at 967.6k of a 400k
 // window - it ran in the launch that had read the window before the save. Its compaction never marks the key not honoured;
 // the same compaction in a session launched after the save still does.
 test('compact-state: a /clear-started session after the save proves nothing about the window; a launch after the save does', async () =>
@@ -498,7 +498,7 @@ test('compact-state: the first change after an automatic compaction is held once
     assert.match(started, /without asking the user any further questions' - that is the harness's default line, and this hook supersedes it/);
     assert.match(started, /when a fresh session would pay back with the cache warm/, 'the start states the cache-aware verdict');
     assert.doesNotMatch(started, /recover a real share/, 'and no longer the 40% rule');
-    // audit 2026-10-20 C12, add5a91e: before any post-compaction reading, a shell call that writes nothing passes
+    // audit 2026-10-20 C12, 5e550027: before any post-compaction reading, a shell call that writes nothing passes
     assert.strictEqual(call(p, tp, 'Bash', { tool_input: { command: 'cat .alfred/docs/flow/COMPACT-STATE' } }), 0, 'a reading shell call passes');
     after(tp, usageRow('b', { cache_read_input_tokens: 120000 }));
     assert.strictEqual(call(p, tp, 'Read'), 0, 'a read is never held');
@@ -532,7 +532,7 @@ test('compact-state: the first change after an automatic compaction is held once
     const tw = w.transcript([usageRow('f', { cache_creation_input_tokens: 90000 }), boundary('auto', 317000)]);
     w.run({ hook_event_name: 'SessionStart', source: 'compact', transcript_path: tw }, env);
     after(tw, usageRow('b', { cache_read_input_tokens: 120000 }));
-    assert.strictEqual(call(w, tw, 'Edit'), 0, 'a carry mostly the cold floor (758ce661: 120k over 90k) is no hold');
+    assert.strictEqual(call(w, tw, 'Edit'), 0, 'a carry mostly the cold floor (5e550101: 120k over 90k) is no hold');
     const m = project();
     const tm = m.transcript([usageRow('f', { cache_creation_input_tokens: 40000 }), boundary('manual', 200000)]);
     m.run({ hook_event_name: 'SessionStart', source: 'compact', transcript_path: tm }, env);
@@ -548,7 +548,7 @@ test('compact-state: the first change after an automatic compaction is held once
     assert.strictEqual(call(a, ta, 'Edit'), 0, 'a live AUTO waiver holds nothing');
 });
 
-// AC-6 (session be3a0031): after 9.8h idle the hold asked for a fresh session while its own quoted payback was ~26
+// AC-6 (session 5e550017): after 9.8h idle the hold asked for a fresh session while its own quoted payback was ~26
 // messages for a task of ~3. Beside 'a single short step', the hold names a second exit - work shorter than the payback
 // it quotes - in every text it prints, and the line releases a hold when its count is under the quoted payback.
 test('compact-state: every hold text names the fewer-than-payback exit, and its line releases a hold it beats (AC-6)', () =>
@@ -591,7 +591,7 @@ test('compact-state: every hold text names the fewer-than-payback exit, and its 
     assert.strictEqual(edit(d).status, 'deny', 'a line naming no count is no exit');
 });
 
-test('compact-state: the hold reaches an edit and a shell call through their one-process dispatchers (C09, 7fae0c39 / 84eedb4b)', () =>
+test('compact-state: the hold reaches an edit and a shell call through their one-process dispatchers (C09, 5e550106 / 5e550024)', () =>
 {
     // The measured sessions went on with Bash and Edit after the compaction; both tools carry only their dispatcher
     // (2.1.5 M3), which runs the hook in-process from the manifest's folded rows.
@@ -605,7 +605,7 @@ test('compact-state: the hold reaches an edit and a shell call through their one
     p.run({ hook_event_name: 'SessionStart', source: 'compact', transcript_path: tp }, env);
     fs.appendFileSync(tp, JSON.stringify(usageRow('b', { cache_read_input_tokens: 120000 })) + '\n');
     assert.strictEqual(via(FILES, 'Read', { file_path: path.join(p.root, 'a.txt') }).status, 0, 'a read is never held');
-    // audit 2026-10-20 C12, add5a91e: a shell call that writes nothing is the reading the ask needs - it passes
+    // audit 2026-10-20 C12, 5e550027: a shell call that writes nothing is the reading the ask needs - it passes
     assert.strictEqual(via(SHELL, 'Bash', { command: 'cat .alfred/docs/flow/COMPACT-STATE; grep -rlE "x" src' }).status, 0, 'a reading shell call is never held');
     const shell = via(SHELL, 'Bash', { command: 'echo x > a.txt' });
     assert.strictEqual(shell.status, 'ask', 'the first changing shell call after the compaction is held');
@@ -624,13 +624,13 @@ test('compact-state: the hold reaches an edit and a shell call through their one
     assert.strictEqual(viaQ(SHELL, 'Bash', { command: 'echo y > a.txt' }).status, 0, 'two denials, then it gives way - the cap is shared by both routes');
 });
 
-test('compact-state: the prompt ending an idle gap past the clock hours is offered a fresh session once (C09, ca65b406)', () =>
+test('compact-state: the prompt ending an idle gap past the clock hours is offered a fresh session once (C09, 5e550067)', () =>
 {
     const log = fs.mkdtempSync(path.join(TMP, 'idle-'));
     const env = { ALFRED_CODE_HOOK_LOG_DIR: log };
     const ago = (h: number) => new Date(Date.now() - h * 3600000).toISOString();
     const at = (row: Row, h: number) => ({ ...row, timestamp: ago(h) });
-    // ca65b406: 19h02m idle, then a prompt at 289.9k over a 77.6k floor
+    // 5e550067: 19h02m idle, then a prompt at 289.9k over a 77.6k floor
     const rows = (h: number, carry: number = 289900) => [at(usageRow('f', { cache_creation_input_tokens: 77600 }), h + 1), at(usageRow('l', { cache_read_input_tokens: carry }), h)];
     const prompt = (p: Project, tp: string, extra: Row = {}, more: Env = {}) => p.run({ hook_event_name: 'UserPromptSubmit', prompt: 'next card', transcript_path: tp, ...extra }, { ...env, ...more });
     const p = project();
@@ -676,8 +676,8 @@ test('compact-state: the prompt ending an idle gap past the clock hours is offer
 });
 
 // Audit 2026-10-11 SD11: the injection was spent on the first prompt after the gap even when that prompt was a question
-// answered from context, and the work prompt minutes later went unasked (fdce35ae: 98 messages at 238.6k-412.6k;
-// 2ca8e8ee: 47 at 342k-390k). The gap leaves the compaction route's hold, marked idle: reads pass, the first change is held.
+// answered from context, and the work prompt minutes later went unasked (5e550018: 98 messages at 238.6k-412.6k;
+// 5e550009: 47 at 342k-390k). The gap leaves the compaction route's hold, marked idle: reads pass, the first change is held.
 test('compact-state: the idle gap leaves a hold the first change meets, released as the compaction hold is (audit 2026-10-11 SD11)', () =>
 {
     const env = { ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'idle-hold-')) };
@@ -696,7 +696,7 @@ test('compact-state: the idle gap leaves a hold the first change meets, released
     assert.strictEqual(s.via(FILES, 'Read', { file_path: path.join(s.p.root, 'a.txt') }).status, 0, 'a read is never held');
     assert.strictEqual(s.p.run({ hook_event_name: 'UserPromptSubmit', prompt: 'ok, go ahead and fix it', transcript_path: s.tp }, env).stdout, '', 'the work prompt is not injected again');
     const held = s.edit();
-    assert.strictEqual(held.status, 'ask', 'fdce35ae: the work prompt\'s first change is held');
+    assert.strictEqual(held.status, 'ask', '5e550018: the work prompt\'s first change is held');
     assert.match(held.stderr.replace(/\s+/g, ' '), /sat idle 19(?:\.0)?h before this turn and its prompt cache went cold; the turns since have re-written it, so the choice is priced as from now/);
     assert.match(held.stderr, /~290k tokens per message/);
     assert.match(held.stderr, /A fresh session restarts at ~78k, written new at 1\.25x/);
@@ -721,7 +721,7 @@ test('compact-state: the idle gap leaves a hold the first change meets, released
         /AUTO-COMPACTED/, 'a compaction hold already standing is kept');
 });
 
-// Audit 2026-10-20 C49, 8a1fb350: an ask posted at 01:09 and answered at 05:57 never reached the idle-gap offer - no
+// Audit 2026-10-20 C49, 5e550097: an ask posted at 01:09 and answered at 05:57 never reached the idle-gap offer - no
 // typed prompt ended the gap - and 52 messages ran at 198-244k after the cache went cold. The answer arms the idle hold.
 test('compact-state: an ask answered after a long gap leaves the idle hold for the first change (audit 2026-10-20 C49)', () =>
 {
@@ -1170,7 +1170,7 @@ test('compact-state: the chained, hold and idle routes offer only where a fresh 
     assert.match(offer, PAYS);
 });
 
-// Audit 2026-10-10 C19, b35afe70: spec-check printed `path: gated`, the plan was written and task-verify-plan ran 8s
+// Audit 2026-10-10 C19, 5e550035: spec-check printed `path: gated`, the plan was written and task-verify-plan ran 8s
 // later with no stop; the one stop the user saw in 38 minutes was the approval.
 test('gated stops: a gated cycle\'s gate and build skills wait for a stop after the step before them (C19)', () =>
 {
@@ -1208,7 +1208,7 @@ test('gated stops: a gated cycle\'s gate and build skills wait for a stop after 
     assert.strictEqual(b.status, 'ask', 'the build skill right after the gate is held');
     assert.match(b.stderr, /step 2 GATE ends with a STOP before task-implement/);
     pass('the build after the approval ask passes', [...base, ...answered, ...gate, ...answered], 'task-implement');
-    // b35afe70: the design's own clarify ask (L122) was answered BEFORE the plan was written - no stop after the artifact
+    // 5e550035: the design's own clarify ask (L122) was answered BEFORE the plan was written - no stop after the artifact
     const c = project();
     const mid = [typed('<command-name>/task-solve</command-name>'), ...spec('gated'), ...design, ...answered, ...plan];
     assert.strictEqual(c.run({ ...skillCall('task-verify-plan'), transcript_path: c.transcript(mid) }).status, 'ask', 'a clarify ask answered mid-design is no stop');

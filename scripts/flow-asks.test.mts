@@ -68,7 +68,7 @@ test('A4: lint check 61 fails an ask template with no mark, or with two', () => 
     assert.match(lintAskTemplates([{ file: 'd.md', text: `1. **STEP** - ask:\n\n${indented}\n` }]).join('\n'), /d\.md.*no option marked/, 'an indented template is read too');
 });
 
-// Audit 2026-10-20 C01 (fabea019, 7c1af769): 'Not yet - changes needed' - say what changes in Other' was sent verbatim and
+// Audit 2026-10-20 C01 (5e550094, 5e550011): 'Not yet - changes needed' - say what changes in Other' was sent verbatim and
 // denied by the stop contract's OTHER_RE on every run. Check 61 runs the hook's own regex, read from its source line.
 test('C01: check 61 fails an ask option that tells the user to type into Other, with the hook\'s own OTHER_RE', () => {
     const re = hookOtherRe();
@@ -136,7 +136,7 @@ test('A4: the three flow skills each carry ask templates, and every one passes c
     }
 });
 
-// The user's ruling 2026-10-13 (usage audit 2026-10-10, session 0824440b: the closes recommended Hold and the user overrode
+// The user's ruling 2026-10-13 (usage audit 2026-10-10, session 5e550031: the closes recommended Hold and the user overrode
 // it 3 of 3 times): a LOCAL commit takes the mark - it stays on this machine and `git reset --soft HEAD~1` undoes it - and
 // every push or publish ask recommends holding, since it leaves the machine. One rule, every ask that offers either.
 test('A4: a commit ask recommends the local commit and a push or publish ask recommends holding, in every skill', () => {

@@ -109,7 +109,7 @@ if (cursorOff) process.exit(0);
           hook: path.basename(ENTRY_FILE),
           event: payload.hook_event_name || payload.tool_name || '',
           tool: payload.tool_name || '',
-          // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 0498718d - seat
+          // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 5e550039 - seat
           // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
           agent: payload.agent_id || null,
           tool_use_id: payload.tool_use_id || null,
@@ -321,7 +321,7 @@ function smallFiles(files: string[]): boolean {
 // too since audit 2026-10-20 C28), with no substitution or variable. True when every file it names together prints no more than one cat the size gate
 // lets through - at most THRESHOLD lines and BIG_BYTES bytes in all - so the loop is no sweep: a loop over four small
 // files, and one over two named task cards, were denied and the next calls cat the same files whole (audit
-// 2026-10-10, sessions 49cb4b82 and fbfc2de4).
+// 2026-10-10, sessions 5e550033 and 5e550042).
 function smallLiteralLoop(list: string): boolean {
   if (/[$`(<]/.test(list)) return false;
   const words = shellWordsOf(list.replace(/[;\s]+$/, "")).filter(Boolean);
@@ -357,9 +357,9 @@ const LOAD_NAV = `  the navigation line of your session-start tool order - its T
   + `  (a seat whose tools grant them calls them directly; the LSP tool needs no server but the language server\n`
   + `  its language's code intelligence plugin starts)\n`;
 // A markup template has no symbols a navigation tool indexes: get_symbols_overview on a 326-line Angular template
-// was the remedy a denial named, and the session read the lines through `sed -n` instead (audit 2026-10-10, 81264f0d).
+// was the remedy a denial named, and the session read the lines through `sed -n` instead (audit 2026-10-10, 5e550066).
 const MARKUP_EXT = /\.(?:html|razor|cshtml|xaml)$/i;
-// A file OUTSIDE the project is in no index this session's navigation tools hold (audit 2026-10-11 SD16, 5984019e: a
+// A file OUTSIDE the project is in no index this session's navigation tools hold (audit 2026-10-11 SD16, 5e550007: a
 // sibling repo's service worker was denied with the navigation remedy, the grep -C 3 fallback cut the handler that
 // held the decisive line, and a wrong bug claim reached the user and two handoff memories for 12h).
 function outsideProject(p: unknown): boolean {
@@ -573,11 +573,11 @@ const sessionStateFile = (): string => pathMod.join(os.tmpdir(), `guard-read-${(
 // up to its own row in append order, every earlier row judged by this same rule, so a row past the cap counts nothing
 // and the last of a parallel batch sees the rows before it. The file is keyed by its real path (`./big.ts` reset the
 // coverage `big.ts` had). Audit 2026-10-10 C11: a row counts only for the SAME actor (the main session, or one seat by
-// its agent id - a seat's first read was blocked on its parent's and its siblings' rows, sessions 7491ab75, e499fc94,
-// 3ce6b036) and the SAME file version (mtime and line count - rows read before an edit, one past the new EOF, blocked a
+// its agent id - a seat's first read was blocked on its parent's and its siblings' rows, sessions 5e550118, 5e550047,
+// 5e550116) and the SAME file version (mtime and line count - rows read before an edit, one past the new EOF, blocked a
 // 15% read at 90%), and a shell span (`sed -n a,bp`, `head`, `tail`, `awk 'NR>=a && NR<=b'`) is a row like a Read's:
-// the cap was per route, and `sed -n` / `awk NR` read the rest of a file the Read half had just refused (c5000cb1,
-// c6142301, 0498718d, 81264f0d).
+// the cap was per route, and `sed -n` / `awk NR` read the rest of a file the Read half had just refused (5e550065,
+// 5e550025, 5e550039, 5e550066).
 const CAP = 0.6;
 const actorKey = String(payload.agent_id || 'main');
 // Seats the cap does not bind (audit 2026-10-14 HK16, the user's ruling): code-quality-analyzer reads code to judge it,
@@ -634,7 +634,7 @@ function rangeCap(abs: string, shown: string, lineCount: number, a: number, b: n
   const covered = coverOf(merged);
   if (covered <= lineCount * CAP || b - a + 1 <= SMALL_RANGE_LINES || rangeCapExempt()) return;
   // A file the working tree ADDS is under review whole - a verifier seat left half of a new 251-line test file unread
-  // behind this cap (audit 2026-10-10, session 05c925e9) - so its ranges complete it. A changed file names its diff.
+  // behind this cap (audit 2026-10-10, session 5e550060) - so its ranges complete it. A changed file names its diff.
   const state = treeState(fileKey);
   if (state === 'new') return;
   global.BLOCK_DETAIL = { branch: 'range-cap', covered: Math.round((100 * covered) / lineCount) };
@@ -643,7 +643,7 @@ function rangeCap(abs: string, shown: string, lineCount: number, a: number, b: n
       `ranges of one file may cover at most ${Math.round(CAP * 100)}% of it, on the Read tool and the shell's sed -n / head / tail / awk NR\n` +
       `alike: reconstructing a large file from splits is the whole-file read the guard exists to stop\n` +
       `(measured: 2-3-call splits rebuilt 7 blocked files in one run). Read the located symbol's range, never halves.\n` +
-      // the lines the cap still leaves (audit 2026-10-11 SD16, 5984019e: the denied Read held the decisive line, and a
+      // the lines the cap still leaves (audit 2026-10-11 SD16, 5e550007: the denied Read held the decisive line, and a
       // targeted 24-line range would have passed at 31% - the denial never said how much was left)
       `${Math.max(0, Math.floor(lineCount * CAP) - coverOf(prior || []))} of its ${lineCount} lines are still readable by range here - spend them on the located\n` +
       `function's own lines (a grep -n of its name gives the start), not on the rest of this request.\n` +
@@ -723,7 +723,7 @@ function writeTargets(text: string): string[] {
   };
   const words = (s: unknown) => shellWordsOf(s).forEach(add);
   // A `>` inside a quoted span is text - a sed or perl script argument, a `<name>.spec.ts` placeholder in a quoted
-  // `perl -e` - never a redirect (audit 2026-10-10, session f10cb06a: the notice named typescript-conventions.md off one).
+  // `perl -e` - never a redirect (audit 2026-10-10, session 5e550034: the notice named typescript-conventions.md off one).
   let quoted: Array<[number, number]> = [];
   try { quoted = (require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts')).quotedSpans(text); } catch { quoted = []; }
   const inQuotes = (i: number) => quoted.some(([a, b]) => i >= a && i < b);
@@ -785,12 +785,12 @@ function announceRules(text: string, extra: Array<[string, number] | string> = [
   const docsRel = docsRootEnv().replace(/^\.\//, '').replace(/\/+$/, '');
   const ungoverned = (t: string) => UNGOVERNED_MD.test(` ${t}`) || t.includes('.claude/') || t.includes(`${docsRel}/`);
   // A write outside the project - the session scratchpad, a temp folder - is governed by no rule of this project's
-  // (audit 2026-10-10, session 8f44a003: a heredoc into the scratchpad drew javascript-conventions.md).
+  // (audit 2026-10-10, session 5e550053: a heredoc into the scratchpad drew javascript-conventions.md).
   const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || '';
   const real = (p: string) => { try { return fs.realpathSync(p); } catch { return p; } };
   const roots = root ? [...new Set([pathMod.resolve(root), real(pathMod.resolve(root))])] : [];
   // A target is resolved where the shell stands when it is written: after `cd /tmp && cat > x.ts` the write is in /tmp,
-  // never the project (audit 2026-10-10, session 49cb4b82). `cds` are shell-writes.mts's, indexed into the same text.
+  // never the project (audit 2026-10-10, session 5e550033). `cds` are shell-writes.mts's, indexed into the same text.
   const cdBefore = (at: number) => {
     let d = null;
     for (const c of cds) if (at >= 0 && c.index < at) d = c[1] || c[0];
@@ -1040,7 +1040,7 @@ function wholeFiles(seg: string, command: string, hseg: string = seg): string[] 
       const given = o.vals.filter(([n]) => n === '-e' || n === '--regexp').map(([, w]) => w || '');
       const pats = given.length ? given : o.ops.slice(0, 1);
       // An INVERTED grep prints the file minus its matches - `grep -v '^import' page.ts` printed whole in-project sources
-      // after 39 Read denials (audit 2026-10-10, session 0498718d, 4.68M re-sent): judged by line count like `cat`.
+      // after 39 Read denials (audit 2026-10-10, session 5e550039, 4.68M re-sent): judged by line count like `cat`.
       if (o.has('-v', '--invert-match')) { files([...(given.length ? o.ops : o.ops.slice(1)), ...stdin]); continue; }
       // basic regex (plain grep, no -E / -P): `|` is a literal and `\|` the alternation
       const bre = verb === 'grep' && !o.has('-E', '-P', '--extended-regexp', '--perl-regexp');
@@ -1258,7 +1258,7 @@ function spanFiles(seg: string, fseg: string): SpanFile[] {
       }
     }
     // `awk 'NR>=a && NR<=b' f` (with or without `{print}`), `awk 'NR==a,NR==b' f` and an open `awk 'NR>=a' f`: a literal
-    // line span like sed's - it read the rest of a file the cap had refused (audit 2026-10-10, c6142301, 0498718d).
+    // line span like sed's - it read the rest of a file the cap had refused (audit 2026-10-10, 5e550025, 5e550039).
     if (awk && !own.some((w) => /^-(?:f|-file)$/.test(w))) {
       const script = (ops[0] || '').replace(/\s+/g, '').replace(/\{print(?:\$0)?;?\}$/, '');
       const m = script.match(/^NR(>=|>)(\d+)(?:&&NR(<=|<)(\d+))?$/) || script.match(/^NR==(\d+),NR==(\d+)$/);
@@ -1284,7 +1284,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
   // Runs FIRST and on EVERY Bash call, not just the dump verbs: a grep, a build and a test run all
   // name the files whose conventions the session needs, and none of them reaches the checks below.
   // ... plus the write targets shell-writes.mts reads, an interpreter script's own writes among them (`p = '<file>'` then
-  // `open(p, 'w')` in a `python3 - <<'EOF'` splice - audit 2026-10-10, session 81264f0d: 14 such edits drew no notice).
+  // `open(p, 'w')` in a `python3 - <<'EOF'` splice - audit 2026-10-10, session 5e550066: 14 such edits drew no notice).
   try {
     let extra: Array<[string, number]> = [];
     let cds: CdMatch[] = [];
@@ -1353,7 +1353,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
     return chars.join('');
   };
   // Does the stage at `from` (quotes blanked) pipe straight into `wc`? Then the sweep prints a count, never the files
-  // (audit 2026-10-20 C28, 8396b5df / a8804432: eight `... | xargs cat | wc -l`, `find -exec cat {} + | wc -l` and loop
+  // (audit 2026-10-20 C28, 5e550092 / 5e550090: eight `... | xargs cat | wc -l`, `find -exec cat {} + | wc -l` and loop
   // `$(cat $d*.cs | wc -l)` line counts denied as dumps). find's `\;` ends its -exec, not the stage.
   const countedFrom = (masked: string, from: number) => {
     for (let i = from; i < masked.length; i++) {
@@ -1529,8 +1529,8 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
     // in one measured project were `$R/...` paths the session had every right to read.
     if (isVar(f)) continue;
     // A glob is a sweep - markdown included, the most measured sweep (`cat skills/*/SKILL.md`) - unless it expands to
-    // files that together print no more than one cat the size gate lets through (audit 2026-10-20 C28, 3a8a1ee3 /
-    // 56ca25cb: `cat Req/ReorderCategories*.cs` over two 2-line files, and a glob matching one generated migration or
+    // files that together print no more than one cat the size gate lets through (audit 2026-10-20 C28, 5e550096 /
+    // 5e550089: `cat Req/ReorderCategories*.cs` over two 2-line files, and a glob matching one generated migration or
     // none, were denied and the next call read the same files by name). A glob it cannot expand stays a sweep.
     if (/[*?[]/.test(f) && (GATED_EXT.test(f) || SWEEP_EXT_ANY.test(f))) {
       const matched = unfollowedCd ? null : globFiles(nativePath(f));
@@ -1633,7 +1633,7 @@ if (!GATED_EXT.test(path)) {
   const whole = (input.offset ?? 0) <= 1 && input.limit == null && input.pages == null && !RENDERED_IMAGE.test(path);
   // A plan under the docs root's work/plans/ (plans/ before 2.8.0, until an update moves it) is a seat's MANDATED input,
   // read whole by design: a verifier denied its 65KB plan read it back through two ranges at once, so the block bought a
-  // round trip and nothing else (audit 2026-10-10, session 05c925e9).
+  // round trip and nothing else (audit 2026-10-10, session 5e550060).
   const docsRel = docsRootEnv().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
   // A scoring draft (mode-output-scoring) is the grader's mandated input the same way: the seat reads the whole draft.
   const dataRel = (() => { try { return (require('./layout.mts') as typeof import('./layout.mts')).dataRoot(process.env); } catch { return '.alfred'; } })();

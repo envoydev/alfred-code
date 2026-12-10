@@ -71,19 +71,19 @@ const waitAsk = (question: string): Row[] => [{ question, options: [{ label: 'Wa
 
 test('C15: the offer shapes the audit measured unheld are stops', () => {
   for (const [text, why] of [
-    ["The 81 changed files are ready for you to review on develop. Say 'commit' when you want them committed.", 'f450ea64: asked 64 minutes later whether anything was left'],
-    ['If you want a real confirmation, I can re-check every screen against its frame after CI finishes.', 'f450ea64: the conditional offer'],
-    ['That would save a few KB per lazy page at most; I can do it if you want.', '9a4ef375: the offer, then 34 minutes of silence'],
-    ['I can run that manual check now if you want; it starts the local backend and stops it afterwards.', '458953b8'],
-    ['Full list in the ledger. I can start the M2 plan for the minor gaps whenever you want.', '7491ab75'],
-    ["I can draft a plan for #9 and #10 next, or go through the 'DIFFERENT' rows and pick the ones worth matching.", '6ed392a5 L1578'],
-    ['My recommendation is to skip a full triage and do one quick pass over the behaviour rows. Otherwise this parity scope can stop here.', "6ed392a5 L1585: the user typed 'Do recommendation' 2 minutes later"],
+    ["The 81 changed files are ready for you to review on develop. Say 'commit' when you want them committed.", '5e550037: asked 64 minutes later whether anything was left'],
+    ['If you want a real confirmation, I can re-check every screen against its frame after CI finishes.', '5e550037: the conditional offer'],
+    ['That would save a few KB per lazy page at most; I can do it if you want.', '5e550040: the offer, then 34 minutes of silence'],
+    ['I can run that manual check now if you want; it starts the local backend and stops it afterwards.', '5e550032'],
+    ['Full list in the ledger. I can start the M2 plan for the minor gaps whenever you want.', '5e550118'],
+    ["I can draft a plan for #9 and #10 next, or go through the 'DIFFERENT' rows and pick the ones worth matching.", '5e550102 L1578'],
+    ['My recommendation is to skip a full triage and do one quick pass over the behaviour rows. Otherwise this parity scope can stop here.', "5e550102 L1585: the user typed 'Do recommendation' 2 minutes later"],
   ] as [string, string][]) assert.strictEqual(close(text).status, 2, why);
 });
 
 test('C15: the done half reads a push, the pending half reads a check never run and an open item', () => {
-  assert.strictEqual(close("I pushed the change to origin/develop.\n\n- Not run: the card's manual check against the local backend.").status, 2, '458953b8 L220');
-  assert.strictEqual(close("I added the audit line to each plan; it is marked 'probably done on the server'. The only open item is the rate-limit check, which never ran, and closing port 8080 is still put off. Your invite diff is still held for review.").status, 2, '390aebcb L776: the user asked 5.5 minutes later whether it had started');
+  assert.strictEqual(close("I pushed the change to origin/develop.\n\n- Not run: the card's manual check against the local backend.").status, 2, '5e550032 L220');
+  assert.strictEqual(close("I added the audit line to each plan; it is marked 'probably done on the server'. The only open item is the rate-limit check, which never ran, and closing port 8080 is still put off. Your invite diff is still held for review.").status, 2, '5e550038 L776: the user asked 5.5 minutes later whether it had started');
   const r = close('Pushed to develop. The only open item is the device check.');
   assert.strictEqual(r.status, 2);
   // the neighbours stay clean
@@ -94,7 +94,7 @@ test('C15: the done half reads a push, the pending half reads a check never run 
 
 test("C15: 'nothing pending on my side' is no exit while the close names the user's own run, and the escape says so", () => {
   const r = close("Both cards are done. Nothing is pending on my side - the two open items wait on the customer's ids and on your device run.");
-  assert.strictEqual(r.status, 2, 'ecea6d56: the user came back 25 minutes later to ask why the device check was theirs');
+  assert.strictEqual(r.status, 2, '5e550071: the user came back 25 minutes later to ask why the device check was theirs');
   assert.match(r.stderr, /A deferred item either side still owes/);
   assert.strictEqual(close('Done - the reload ran and the capture is current. Nothing is pending on this run - these are yours to run when you choose.').status, 0, 'the pinned suggestion-card line still closes cleanly');
 });
@@ -102,29 +102,29 @@ test("C15: 'nothing pending on my side' is no exit while the close names the use
 test('C15: a prose ask whose close also names pending work gets no restate escape', () => {
   const pending = close('Full list in the ledger; still open: the M2 gaps. I can start the M2 plan whenever you want.');
   assert.strictEqual(pending.status, 2);
-  assert.match(pending.stderr, /This close also names pending work \('still open'\)/, '7491ab75: the restated offer passed as a statement');
+  assert.match(pending.stderr, /This close also names pending work \('still open'\)/, '5e550118: the restated offer passed as a statement');
   assert.doesNotMatch(pending.stderr, /restate the close WITHOUT question/);
   const plain = close('Both work - your call which one ships.');
   assert.match(plain.stderr, /restate the close WITHOUT question/, 'a close with nothing pending keeps the escape');
 });
 
 test('C15: under live work the mandated hold line, a gated step, a resumed seat and a CI watch are status', () => {
-  // 0498718d: three implementer seats running
+  // 5e550039: three implementer seats running
   const building = 'Boards, team and clients (tasks 19-21) are done. Three agents are still building: orders, profile and the chat list. Only tasks 4-5 remain to start, once the orders agent is done with the translation files.';
   assert.strictEqual(over([typed('go')], building, { background_tasks: running }).status, 0, 'a step gated on the running work');
   assert.strictEqual(over([typed('go')], building, { background_tasks: [] }).status, 2, 'with nothing running it is a stall');
   assert.strictEqual(over([typed('go')], 'Task 4 is done. The review agent is queued; next step is task 5.', { background_tasks: running }).status, 2,
     'review B2: an ungated next step stays a stall under live work');
-  // 6ed392a5: the mandated hold line, 3s after an async verifier launched
+  // 5e550102: the mandated hold line, 3s after an async verifier launched
   const gate = 'The full gate passed with the fixes in, and the same reviewer is now checking just those fixes. I will finish the run once it reports. Nothing is committed; the diff stays uncommitted for your review.';
   assert.strictEqual(over([typed('go')], gate, { background_tasks: running }).status, 0, 'the hold line is the state of the tree, not the next act');
   assert.strictEqual(over([typed('go')], gate, { background_tasks: [] }).status, 2, 'with nothing running the hold still asks about the commit');
-  // 05c925e9: a SendMessage resumed the verifier, the close waits on its sign-off
+  // 5e550060: a SendMessage resumed the verifier, the close waits on its sign-off
   const signoff = "The six review fixes are built and green. I've sent the fix delta to the same verifier seat and I'm waiting for its sign-off. Nothing is pending from you right now.";
   assert.strictEqual(over([typed('go')], signoff, { background_tasks: running }).status, 0, "the running seat's own sign-off is a wait");
   assert.strictEqual(over([typed('go')], 'Build is done; the verifier is reviewing the diff and I am waiting on its report. The copy there waits on your allow at the close ask.',
-    { background_tasks: running }).status, 2, "05c925e9: 'your allow' is a decision the live work cannot excuse");
-  // bba03dad: an armed CI watch ends with its run
+    { background_tasks: running }).status, 2, "5e550060: 'your allow' is a decision the live work cannot excuse");
+  // 5e550036: an armed CI watch ends with its run
   const ci = "I'm waiting for develop CI run 375 on the branch head. Once it goes green I fast-forward staging; a background watch tells me when the run finishes.";
   assert.strictEqual(over([typed('go')], ci, { background_tasks: [{ id: 'b2', type: 'shell', status: 'running', command: 'gh run watch 375 --exit-status' }] }).status, 0, 'gh run watch');
   assert.strictEqual(over([typed('go')], ci, { background_tasks: [{ id: 'b3', type: 'shell', status: 'running', command: 'gh pr checks 12 --watch' }] }).status, 0, 'gh pr checks --watch');
@@ -132,10 +132,10 @@ test('C15: under live work the mandated hold line, a gated step, a resumed seat 
 
 test("C15: an answer to the user's own question listing others' or deferred items passes; the fresh-ask close passes", () => {
   const answer = "No, the backend needs nothing new; every earlier card is done or deliberately deferred.\n\n- **Still open but deferred:** item 7, pointing the store consoles at the new webhook paths. You said that comes later.\n- **Waiting on the customer:** the client ids for staging sign-in.";
-  assert.strictEqual(over([typed('Is there something we need to pass for backend?')], answer).status, 0, 'f450ea64: a ~136k restate of the same facts');
+  assert.strictEqual(over([typed('Is there something we need to pass for backend?')], answer).status, 0, '5e550037: a ~136k restate of the same facts');
   assert.strictEqual(over([typed('wrap up the backend side')], answer).status, 2, 'not an answer to a question: the stall shape holds');
   assert.strictEqual(over([typed('Anything left?')], 'Done. Waiting on the customer for the ids, and the next step is task 5.').status, 2, "the model's own step still blocks");
-  // 69dbed46: the user picked the fresh session; the mandated close read 'committed' + 'next steps'
+  // 5e550070: the user picked the fresh session; the mandated close read 'committed' + 'next steps'
   const fresh = [typed('continue'), call('ask1', 'AskUserQuestion', { questions: [{ question: 'Resume?', options: [{ label: 'Resume in a fresh session (Recommended)' }, { label: 'Continue here' }] }] }),
     result('ask1', 'Your questions have been answered: "Resume?"="Resume in a fresh session (Recommended)"'), ...work(4)];
   const resume = 'Result: state is saved for a fresh session. Nothing is committed or pushed.\n\n1. Type `/clear`.\n2. Paste:\n\n```text\n/task-solve plans/x.md - resume at step 4\n```\n\nNext steps: T1 src work, then T2 to T7.';
@@ -204,12 +204,12 @@ test('resume block (the 2026-10-17 usage audit): a pointer at a block above is h
 });
 
 test('C15: the corpus replay neighbours stay clean', () => {
-  assert.strictEqual(close('Nothing is waiting on you. The fix is pushed and CI has confirmed the upload works.').status, 0, "572a163d: 'Nothing is waiting on you'");
-  assert.strictEqual(close("Nothing is pending: all three commits are on develop, nothing is pushed, and there's no open next step.").status, 0, '7b524da0');
-  assert.strictEqual(close('No - no merge happened. The run is on develop, triggered by the empty commit I pushed there; I never ran or merged anything to staging.').status, 0, "6cbf9398: 'I never ran' denies an act");
-  assert.strictEqual(close('Pushed the cards. The backend card reads:\n\n````markdown\n**Still open:** the device check.\n```ts\nx\n```\n````\n\nThe full cards stay in the tasks folder.').status, 0, 'fbfc2de4: a four-backtick fence is payload');
+  assert.strictEqual(close('Nothing is waiting on you. The fix is pushed and CI has confirmed the upload works.').status, 0, "5e550119: 'Nothing is waiting on you'");
+  assert.strictEqual(close("Nothing is pending: all three commits are on develop, nothing is pushed, and there's no open next step.").status, 0, '5e550120');
+  assert.strictEqual(close('No - no merge happened. The run is on develop, triggered by the empty commit I pushed there; I never ran or merged anything to staging.').status, 0, "5e550121: 'I never ran' denies an act");
+  assert.strictEqual(close('Pushed the cards. The backend card reads:\n\n````markdown\n**Still open:** the device check.\n```ts\nx\n```\n````\n\nThe full cards stay in the tasks folder.').status, 0, '5e550042: a four-backtick fence is payload');
   assert.strictEqual(over([typed('Is anything left for the app?')], 'No - the categories change is done and on develop. The only card still open is blocked on the client.').status, 0,
-    'ca65b406: an answer naming a card blocked on a third party');
+    '5e550067: an answer naming a card blocked on a third party');
 });
 
 test("C15: the done-close row names the hand-back, never 'undefined'", () => {
@@ -221,7 +221,7 @@ test("C15: the done-close row names the hand-back, never 'undefined'", () => {
   const rows = blockRows(sid);
   const row = rows.find((r) => /done-close/.test(JSON.stringify(r)));
   assert.ok(row, 'a done-close row');
-  assert.doesNotMatch(JSON.stringify(row), /undefined/, '0824440b: committed + undefined');
+  assert.doesNotMatch(JSON.stringify(row), /undefined/, '5e550031: committed + undefined');
 });
 
 test('C15: a close not yet on disk at the first read is judged on the retry', async (t) => {
@@ -230,7 +230,7 @@ test('C15: a close not yet on disk at the first read is judged on the retry', as
   child.stdin.end(JSON.stringify({ session_id: 'late', hook_event_name: 'Stop', transcript_path: tp }));
   setTimeout(() => fs.appendFileSync(tp, JSON.stringify(result('x1', 'ok')) + '\n' + JSON.stringify(say('late', 'Committed. Say the word when you want it pushed.')) + '\n'), 120);
   const code = await new Promise((resolve) => child.on('exit', resolve));
-  assert.strictEqual(code, 2, "fbfc2de4: 'Say the word when you want it pushed.' was flushed 97ms before the summary and passed unjudged");
+  assert.strictEqual(code, 2, "5e550042: 'Say the word when you want it pushed.' was flushed 97ms before the summary and passed unjudged");
   // The append races the hook's start: where the hook first read the transcript after it, the retry never ran.
   if (!blockRows('late').some((row) => row.kind === 'no-tail')) t.skip("the close was on disk at the hook's first read");
 });
@@ -238,7 +238,7 @@ test('C15: a close not yet on disk at the first read is judged on the retry', as
 test('C15: the ask branch counts typed turns on the live branch, and push as git state only in a git shape', () => {
   const q = [{ question: 'Run it?', options: [{ label: 'Run (Recommended)', description: 'x' }, { label: 'Hold', description: 'y' }] }];
   const ask = askNote;
-  // ca65b406: the client double-submitted a slash command as two siblings of one parent
+  // 5e550067: the client double-submitted a slash command as two siblings of one parent
   const p = { type: 'assistant', uuid: 'p', parentUuid: null, message: { id: 'p', content: [{ type: 'text', text: 'done' }] } };
   const dead = { type: 'user', uuid: 'd', parentUuid: 'p', message: { role: 'user', content: '<command-name>/task-solve</command-name>' } };
   const live = { type: 'user', uuid: 'l', parentUuid: 'p', message: { role: 'user', content: '<command-name>/task-solve</command-name> the manager view' } };
@@ -261,14 +261,14 @@ test('C15: the ask branch counts typed turns on the live branch, and push as git
   ] as [Row[], string][]) assert.doesNotMatch(ask([...rows, say(`h${seq}`, 'ok')], q), /more than one message/, why);
   assert.match(ask([typed('<command-name>/task-solve</command-name> the view'), typed('and the admin view'), say('h9', 'ok')], q), /more than one message/,
     'a command with no output row of its own is a typed message');
-  // ecea6d56: a push NOTIFICATION check is not git state
+  // 5e550071: a push NOTIFICATION check is not git state
   const pushCheck = [{ question: 'Run the push check on the Android emulator against staging?', options: [{ label: 'Run it (Recommended)', description: 'x' }, { label: 'Defer', description: 'y' }] }];
   assert.doesNotMatch(ask([typed('go'), say('s1', 'ok')], pushCheck), /This ask named (?:remote or job|git) state/);
   const gitPush = [{ question: 'Push to origin/develop?', options: [{ label: 'Push now (Recommended)', description: 'x' }, { label: 'Hold', description: 'y' }] }];
   assert.match(ask([typed('go'), say('s2', 'ok')], gitPush), /This ask named (?:remote or job|git) state/);
 });
 
-// Audit 2026-10-10 C18, 0824440b: the commit / publish ask carried three different recommended options across three
+// Audit 2026-10-10 C18, 5e550031: the commit / publish ask carried three different recommended options across three
 // homes - the denial among them ('so it is never the recommended next move') - and the user overrode the mark 3 of 3.
 test('C18: the done-close denial sends a commit or publish choice to the checkpoint\'s own ask and mark', () => {
   const r = close('Pushed the cards to develop. The only open item is the device check.');
@@ -278,7 +278,7 @@ test('C18: the done-close denial sends a commit or publish choice to the checkpo
 });
 
 // Audit 2026-10-11 SD10 - the pinned 'Deferred by you:' contract (validate's close, T3): an item the user deferred through
-// an ask answered this turn sits on a line opening 'Deferred by you:' and is nothing owed (sessions 6288ad94 / 757a4ac0:
+// an ask answered this turn sits on a line opening 'Deferred by you:' and is nothing owed (sessions 5e550050 / 5e550122:
 // 'Acknowledge and defer' answered, the close listed the rotation as owed, the block forced a 142k restate).
 const asked = (id: string, answer: string): Row[] => [call(id, 'AskUserQuestion', { questions: [{ question: 'How do you want to handle the exposure?', options: [] }] }),
   result(id, `Your questions have been answered: "How do you want to handle the exposure?"="${answer}". You can now continue with these answers in mind.`)];
@@ -298,7 +298,7 @@ test('SD10: a Deferred by you line is nothing owed only after an ask answered th
   assert.strictEqual(over([typed('go'), ...work(4)], done + line).status, 2, 'no ask at all: the line is judged as written');
 });
 
-// d9035363: an ask answered one call back settled ITS question, not the new action the close hands the user.
+// 5e550057: an ask answered one call back settled ITS question, not the new action the close hands the user.
 test("SD10: an answer just given does not exempt a close handing the user a new run-and-report action", () => {
   const turn = () => [typed('go'), ...asked(`p${seq}`, 'I will pull first'), ...work(1)];
   const close1 = "The answer was 'I will pull first', and the clone is still at abc1234 (1.2.0). Run the pull, then tell me when it's done.\n\n- Once the head moves, I'll start both analyzer seats.";
@@ -312,7 +312,7 @@ test("SD10: an answer just given does not exempt a close handing the user a new 
   assert.strictEqual(over(turn(), "Done - the answer is recorded and nothing else is owed.").status, 0, 'a plain acknowledgement stays exempt');
 });
 
-// 2ca8e8ee: 'Show me the merge order as sentences' - a read-only survey and a list opening on a user-owned state.
+// 5e550009: 'Show me the merge order as sentences' - a read-only survey and a list opening on a user-owned state.
 test('SD10: an answer to a request for information from a read-only turn is no done-close stall', () => {
   const answer = 'Tickets 1 and 2 are already merged, and ticket 3 is committed on `tasks/t3` waiting for its PR.\n\n1. Merge the ticket 3 PR.\n2. Apply ticket 4 on a new branch, commit it and merge it.';
   const survey = (prompt: string, extra?: Row[]) => { const id = `g${seq}`; return [typed(prompt), call(id, 'Bash', { command: 'git branch --show-current; git log --oneline -4 | cat; git stash list 2>/dev/null' }), result(id, 'tasks/t3'), ...(extra || [])]; };
@@ -332,7 +332,7 @@ test('SD10: an answer to a request for information from a read-only turn is no d
   assert.strictEqual(over(survey('Show me what is left'), 'Ticket 3 is committed. The next step is the ticket 4 branch.').status, 2, 'a pending step, not a reported state: a show-request is no typed question');
 });
 
-// 2ca8e8ee: 'wait until the earlier ticket is merged' rested on a day-old read and one `git status --short`.
+// 5e550009: 'wait until the earlier ticket is merged' rested on a day-old read and one `git status --short`.
 test('SD10: a merge, PR or remote ask is backed only by a remote-aware read', () => {
   const ask = (rows: Row[], question: string) => askNote(rows, waitAsk(question));
   const ran = (command: string): Row[] => { const id = `r${seq}`; return [typed('go'), call(id, 'Bash', { command }), result(id, 'ok')]; };
@@ -361,7 +361,7 @@ test('a pipeline watch and a forge read count on every transport', () => {
   assert.doesNotMatch(note, /`gh /, 'no gh command is the advice');
 });
 
-// 31da645f: after its own prose-ask block the continuation ran an ask, a Skill, an Edit and a check, then closed on a new
+// 5e550005: after its own prose-ask block the continuation ran an ask, a Skill, an Edit and a check, then closed on a new
 // prose question that no hook judged. A tool call after the block reopens the cycle; a bare rewrite stays held.
 test('SD10: a continuation that made a tool call after this hook\'s block is judged again', () => {
   const env = logEnv();
@@ -445,7 +445,7 @@ test("hooks review: a wait on running seats' fixes and checks is status; a recor
   ] as [string, string][]) assert.strictEqual(close(text).status, 2, why);
 });
 
-// Audit 2026-10-20 C03 (8a1fb350 L2223): a typed question answered from survey loops - `for f in $(find ...); do
+// Audit 2026-10-20 C03 (5e550097 L2223): a typed question answered from survey loops - `for f in $(find ...); do
 // s=$(grep ...); echo ...; done | sort` - read as a changing turn, so the answer was held as a done-close. A substitution
 // is judged as the command it runs, the shell's grammar words change nothing; a write anywhere keeps the turn judged.
 test('C03: an answer to a typed question is no done-close stall, read-only or not; a show-request that wrote stays judged', () => {
@@ -465,7 +465,7 @@ test('C03: an answer to a typed question is no done-close stall, read-only or no
     'diff <(cat a) <(cat b)',
     './tools/grep -r x .',
   ]) {
-    // the user's ruling of 2026-10-20: a typed question is answered whatever the turn wrote (feb34e2b sed-edited cards)
+    // the user's ruling of 2026-10-20: a typed question is answered whatever the turn wrote (5e550084 sed-edited cards)
     assert.strictEqual(over([prompt, ...bash(command)], answer).status, 0, `a write under a typed question: ${command}`);
     assert.strictEqual(over([typed('show me the unfinished cards'), ...bash(command)], answer).status, 2, `a write under a show-request stays judged: ${command}`);
   }
@@ -492,32 +492,32 @@ test("C03: the done-close escape says a step the model can do itself is done, no
 // no option can carry it - while the front-loaded offer 'Next I can X, or Y.' is a decision left in prose.
 test("C45: 'tell me the <value>' after a user-only step is no prose ask; 'Next I can X, or Y' is one", () => {
   const login = "Please enter your credentials there and select the test farm. Once you're logged in, tell me the farm id.";
-  assert.strictEqual(close(login).status, 0, 'fabea019 L1746: the forced ask was rejected and the turn re-ended on the same wait');
+  assert.strictEqual(close(login).status, 0, '5e550094 L1746: the forced ask was rejected and the turn re-ended on the same wait');
   assert.strictEqual(close('Open the admin page and copy the webhook URL, then tell me the URL it shows.').status, 0, 'a URL to type');
   // the hand-back shapes the clause exists for still block
   for (const text of ['Run the migration, then tell me.', 'Check both screens and just tell me.', 'Tell me the option you prefer, or I pick the first.'])
     assert.strictEqual(close(text).status, 2, text);
   const next = close('The repro is written down. Next I can drive the wizard in the browser to confirm it, or pull the ticket attachment first.');
-  assert.strictEqual(next.status, 2, 'fcafd69c L275: answered 18 s later with no ask');
+  assert.strictEqual(next.status, 2, '5e550123 L275: answered 18 s later with no ask');
   assert.match(next.stderr, /decision-shaped question in prose/);
   assert.strictEqual(close('The repro is written down. Next I run the wizard in the browser to confirm it.').status, 0, 'a plain next step offers no alternative');
 });
 
 // Audit 2026-10-20 C02: `2>/dev/null` read as a dev server, so a finite background poll was no live work and its wait was
-// blocked (a09fc7d6); a set of checker seats ('Still waiting on 5 of the 9 checkers', a2920886) named no work word; and a
+// blocked (5e550016); a set of checker seats ('Still waiting on 5 of the 9 checkers', 5e550080) named no work word; and a
 // 'Not run:' item held behind the running wait ('Not run: the suite, waiting on the Docker daemon') read as a step.
 test("C02: a '/dev/null' poll is finite live work, checkers and a daemon are work, an item behind a wait is that wait", () => {
   const poll = (command: string) => [{ id: 'b1', type: 'shell', status: 'running', command }];
   const dockerWait = 'Green so far: build and unit tests 1677/1677. Not run: the integration suite, waiting on the Docker daemon (the wait is still going).';
   assert.strictEqual(over([typed('go')], dockerWait, { background_tasks: poll('for i in $(seq 1 36); do v=$(docker info 2>/dev/null); [ -n "$v" ] && break; sleep 5; done') }).status, 0,
-    'a09fc7d6 L896: the poll ends, and its notice wakes the session');
+    '5e550016 L896: the poll ends, and its notice wakes the session');
   assert.strictEqual(over([typed('go')], dockerWait, { background_tasks: poll('npm test > out.log 2>/dev/null; sleep 1') }).status, 0, 'a suite redirected to /dev/null is finite');
   // the hold is kept for what it exists for
   assert.strictEqual(over([typed('go')], dockerWait, { background_tasks: [] }).status, 2, 'nothing out: the wait is a stall');
   assert.strictEqual(over([typed('go')], dockerWait, { background_tasks: poll('npm run dev 2>/dev/null') }).status, 2, 'a dev server never ends, /dev/null or not');
   assert.strictEqual(over([typed('go')], dockerWait, { background_tasks: poll('bin/dev') }).status, 2, "a 'bin/dev' launcher is still a server");
   const checkers = 'The Common checker is done. It found no serious problems. Still waiting on 5 of the 9 checkers.';
-  assert.strictEqual(over([typed('go')], checkers, { background_tasks: running }).status, 0, 'a2920886 L519');
+  assert.strictEqual(over([typed('go')], checkers, { background_tasks: running }).status, 0, '5e550080 L519');
   assert.strictEqual(over([typed('go')], checkers, { background_tasks: [] }).status, 2, 'with no checker running it is a stall');
   assert.strictEqual(over([typed('go')], 'Build is done. Not run: the e2e suite. Waiting on the verifier agent.', { background_tasks: running }).status, 2,
     "a 'Not run:' item in its own sentence is still a step");
@@ -525,10 +525,10 @@ test("C02: a '/dev/null' poll is finite live work, checkers and a daemon are wor
 
 // Audit 2026-10-20 H9: the done-close exemptions wrote no row, so a change to one (C03) could not be measured - each that
 // fires on a close the base test held now writes one `mode: probe`, `kind: done-close-exempt` row naming it; and a quoted
-// span of earlier output held a close ('15f00b6c (not pushed)', session 7ec6c7db) - the pending half now reads no
+// span of earlier output held a close ('15f00b6c (not pushed)', session 5e550012) - the pending half now reads no
 // single-quoted span and no parenthetical right after a sha or a code span, while a real pending item still holds.
 test('H9: quoted output is no pending item, a real one still holds, and an exemption that fires writes its row', () => {
-  assert.strictEqual(close('Committed as 15f00b6c (not pushed). The suite is green.').status, 0, '7ec6c7db: git\'s own line, quoted');
+  assert.strictEqual(close('Committed as 15f00b6c (not pushed). The suite is green.').status, 0, '5e550012: git\'s own line, quoted');
   assert.strictEqual(close("Committed the fix; the log printed 'still running' before the retry. The suite is green.").status, 0, 'a single-quoted span');
   assert.strictEqual(close('Committed `a1b2c3d` (awaiting CI upstream). The suite is green.').status, 0, 'a parenthetical after a code span');
   assert.strictEqual(close('Committed as 15f00b6c (not pushed). The push is still unpushed - run it when you\'re ready.').status, 2, 'a real pending item beside the quote still holds');
@@ -1062,8 +1062,8 @@ test('U07: an assignment named start is no server', () => {
   assert.strictEqual(over([typed('go')], wait, sh('PORT=3000 npm start')).status, 2, 'an assignment before a server leaves the server');
 });
 
-// Usage audit 2026-11-03 U10, two closes rebuilt from the audited sessions (names neutral). 629719b3: 'How much time is
-// left?' answered while the 35-suite gate ran - held as done + pending. 68541f68: the user picked the login route and the
+// Usage audit 2026-11-03 U10, two closes rebuilt from the audited sessions (names neutral). 5e550013: 'How much time is
+// left?' answered while the 35-suite gate ran - held as done + pending. 5e550014: the user picked the login route and the
 // close told them how - it passes today (the answered-ask exemption: the pick is one tool call back), pinned.
 test('U10: a status question over live work, and a close after the user picked its pending step', () => {
   const close = 'About 5 minutes for the gate:\n\n- 31 of 35 suites are done. Left are the four short ones, about a minute each.\n- Then about 2 minutes to re-run the one red suite alone.\n- After that the build stops for your pick of reviewer, then the final check and close. Those take roughly 15-30 minutes, depending on the reviewer you pick.';
@@ -1084,7 +1084,7 @@ test('U10: a status question over live work, and a close after the user picked i
     result('q1', `Your questions have been answered: "${Q}"="Authenticate the tracker connector". You can now continue with these answers in mind.`),
     call('m1', 'mcp__claude_ai_Tracker__authenticate', {}), result('m1', 'This is a claude.ai MCP connector. Ask the user to run /mcp and select "claude.ai Tracker" to authenticate.')];
   const howTo = "**Result:** still blocked - the login flow can't be started from this session. It has to be started from `/mcp`.\n**Progress:** 0 of 6 steps\n**Leftovers:** none\n\nTo authenticate:\n- Type `/mcp` in the prompt and select 'claude.ai Tracker', then finish the browser login.\n- Tell me when it's done. I'll then read TKT-101 and check the code for the fix.";
-  assert.strictEqual(over(picked, howTo).status, 0, '68541f68: the step the user picked, explained - passes today, pinned');
+  assert.strictEqual(over(picked, howTo).status, 0, '5e550014: the step the user picked, explained - passes today, pinned');
 });
 
 // E-batch fn-8: `gh repo view` and `gh api user` read the remote, yet a merge ask after them drew the stale-scope note.

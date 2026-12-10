@@ -757,7 +757,7 @@ test('stop chain: own continuation stands down, a sibling one is judged, a fresh
     } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// Audit 2026-10-11 SD10, session 31da645f: after its own prose-ask block the stop contract's continuation ran an ask, a
+// Audit 2026-10-11 SD10, session 5e550005: after its own prose-ask block the stop contract's continuation ran an ask, a
 // Skill, an Edit and a check, then closed on a new prose question no hook judged. opts.workSince reopens the cycle when
 // the continuation made a tool call after the hook's block; a rewritten close with no call between stays held.
 test('stop chain: workSince reopens the cycle only after a tool call made since the hook\'s own block', () => {

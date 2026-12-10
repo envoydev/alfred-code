@@ -561,7 +561,7 @@ test('rationalization: one row per turn, and none on the continuation a block ca
 });
 
 // --- flow probes: Stop (log-only, audit 2026-10-10, T4 cross-track) -------------------------------
-// 349e4825: habits-execution-strategy loaded and no `Execution:` line after it; 9a4ef375: source edited after the plan's
+// 5e550006: habits-execution-strategy loaded and no `Execution:` line after it; 5e550040: source edited after the plan's
 // `Completed:` stamp under a new prompt, with no new plan file. One row each, never held, nothing injected.
 const flowProbes = (root: string, kind: string): LedgerRow[] => ledger(root).filter((r) => r.mode === 'probe' && r.kind === kind);
 const flowStop = (root: string, tp: string, text: string): Result =>
@@ -611,7 +611,7 @@ test('flow probes: a source edit under a new prompt after the plan\'s Completed 
     assert.strictEqual(flowProbes(ok, 'post-close-edit').length, 0, 'a new plan, the same turn as the stamp, a prose file, or no flow - nothing');
 });
 
-// Audit 2026-10-11, session 7f8803eb: 21 Edits over 5 files with habits-execution-strategy never loaded, against the
+// Audit 2026-10-11, session 5e550015: 21 Edits over 5 files with habits-execution-strategy never loaded, against the
 // always-on clause that makes it the first action of a multi-file task. Log-only, once per session.
 test('flow probes: a session whose edits span 2+ files with no habits-execution-strategy load before them writes one row', () => {
     const root = project();
@@ -639,9 +639,9 @@ test('flow probes: a session whose edits span 2+ files with no habits-execution-
 });
 
 // Audit 2026-10-20 C08: the probe fired on every conforming flow run - the plan written at step 2 counted as the first
-// edit (970539b7, 8a1fb350), scratch scripts under the session scratchpad (aae9d911, 8f130789), generated docs (ce3fd60a),
-// and a resumed step-4 session whose plan already carried its approved mode (fc4fec40, 55abbb18). The execution-line
-// probe missed the verdict riding the mode ask (9a0314ed, 970539b7).
+// edit (5e550129, 5e550097), scratch scripts under the session scratchpad (5e550130, 5e550088), generated docs (5e550093),
+// and a resumed step-4 session whose plan already carried its approved mode (5e550062, 5e550131). The execution-line
+// probe missed the verdict riding the mode ask (5e550087, 5e550129).
 test('flow probes (C08): only source edits inside the project count, an approved plan read first settles the mode, and the mode ask carries the Execution line', () => {
     const skill = call('Skill', { skill: 'alfred-code:habits-execution-strategy' });
     const plan = (root: string): string => path.join(root, '.alfred', 'docs', 'plans', '2026-10-15-pdf.md');
@@ -649,20 +649,20 @@ test('flow probes (C08): only source edits inside the project count, an approved
     const flowRun = project();
     flowStop(flowRun, transcript(flowRun, [typed('<command-name>/task-solve</command-name>'), ...writePlan(flowRun), skill.row, result(skill.id, 'ok'),
         ...steps(flowRun, [['edit', 'src/cart.ts'], ['edit', 'src/totals.ts']])]), 'Done.');
-    assert.strictEqual(flowProbes(flowRun, 'no-execution-strategy').length, 0, '8a1fb350: the plan written at step 2 is no first edit');
+    assert.strictEqual(flowProbes(flowRun, 'no-execution-strategy').length, 0, '5e550097: the plan written at step 2 is no first edit');
     const scratch = project();
     const tmpFile = (n: string): Row[] => { const e = call('Write', { file_path: path.join(os.tmpdir(), 'claude-501', 'scratchpad', n), content: 'x' }); return [e.row, result(e.id, 'ok')]; };
     flowStop(scratch, transcript(scratch, [typed('fix it'), ...tmpFile('repro.mjs'), ...tmpFile('entry.js'), ...steps(scratch, [['edit', 'src/cart.ts']])]), 'Done.');
-    assert.strictEqual(flowProbes(scratch, 'no-execution-strategy').length, 0, 'aae9d911: scratchpad scripts and one source file');
+    assert.strictEqual(flowProbes(scratch, 'no-execution-strategy').length, 0, '5e550130: scratchpad scripts and one source file');
     const docs = project();
     const doc = (n: string): Row[] => { const e = call('Write', { file_path: path.join(docs, '.alfred', 'docs', 'architecture', n), content: 'x' }); return [e.row, result(e.id, 'ok')]; };
     flowStop(docs, transcript(docs, [typed('capture it'), ...doc('boundaries.md'), ...doc('blind-spots.md')]), 'Done.');
-    assert.strictEqual(flowProbes(docs, 'no-execution-strategy').length, 0, 'ce3fd60a: generated docs');
+    assert.strictEqual(flowProbes(docs, 'no-execution-strategy').length, 0, '5e550093: generated docs');
     const resumed = project();
     const read = call('Read', { file_path: plan(resumed) });
     flowStop(resumed, transcript(resumed, [typed('/task-solve resume step 4'), read.row, result(read.id, '    16→Gated: 5 passes\n    17→Approved: build in this session - "approve"\n'),
         ...steps(resumed, [['edit', 'src/cart.ts'], ['edit', 'src/totals.ts']])]), 'Done.');
-    assert.strictEqual(flowProbes(resumed, 'no-execution-strategy').length, 0, 'fc4fec40: the mode was approved before this session');
+    assert.strictEqual(flowProbes(resumed, 'no-execution-strategy').length, 0, '5e550062: the mode was approved before this session');
     // the case the probe exists for still logs
     const real = project();
     flowStop(real, transcript(real, [typed('fix both'), ...writePlan(real), ...steps(real, [['edit', 'src/cart.ts'], ['edit', 'src/totals.ts']])]), 'Done.');
@@ -672,7 +672,7 @@ test('flow probes (C08): only source edits inside the project count, an approved
     const modeAsk = call('AskUserQuestion', { questions: [{ question: 'The plan passed. I recommend this session: the tasks depend on each other.', options: [{ label: 'Approve - build in this session (Recommended)' }, { label: 'Approve - dispatch the agent seats' }] }] });
     const ok = project();
     flowStop(ok, transcript(ok, [...base, modeAsk.row, result(modeAsk.id, 'Your questions have been answered: "x"="y"')]), 'Building.');
-    assert.strictEqual(flowProbes(ok, 'execution-line').length, 0, '9a0314ed: the mode ask carries the verdict');
+    assert.strictEqual(flowProbes(ok, 'execution-line').length, 0, '5e550087: the mode ask carries the verdict');
     const plain = call('AskUserQuestion', { questions: [{ question: 'The plan passed. Build it?', options: [{ label: 'Approve (Recommended)' }, { label: 'Not yet' }] }] });
     const miss = project();
     flowStop(miss, transcript(miss, [...base, plain.row, result(plain.id, 'Your questions have been answered: "x"="y"')]), 'Building.');

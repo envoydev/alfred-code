@@ -218,7 +218,7 @@ if (cursorOff) process.exit(0);
           hook: path.basename(ENTRY_FILE),
           event: payload.hook_event_name || payload.tool_name || '',
           tool: payload.tool_name || '',
-          // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 0498718d - seat
+          // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 5e550039 - seat
           // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
           agent: payload.agent_id || null,
           tool_use_id: payload.tool_use_id || null,
@@ -969,7 +969,7 @@ function consentIn(text: string, gate: string | undefined, detail?: { refused?: 
 
 // The SESSION's transcript, streamed once and shared by the checks that need it. A fixed 256KB tail missed a verify
 // Skill call 265KB-1.33MB back and told three sessions 'no Skill call ran in this session' (audit 2026-10-10, sessions
-// 229e2715, 84eedb4b x2, 9a4ef375); a receipt's evidence can sit anywhere in the session, so the whole file is read, line
+// 5e550061, 5e550024 x2, 5e550040); a receipt's evidence can sit anywhere in the session, so the whole file is read, line
 // by line, newest 64MB at most (a work count, never time). One pass collects what the checks ask: whether a Skill ran,
 // every AskUserQuestion option label the assistant wrote, and the user's own typed turns.
 const TRANSCRIPT_SCAN_MAX = 64 * 1024 * 1024;
@@ -1311,7 +1311,7 @@ function trivialConsent(scan: Scan) {
 // Is this exact string one of the assistant's own AskUserQuestion option labels? Compared with the
 // `(Recommended)` marker STRIPPED, because the harness stores the marked label as the user's answer
 // (correction 3) - so the marker's presence proves nothing either way. A quote the user TYPED in a turn of
-// their own is their words even when a label spells it too (audit 2026-10-10, session f24eb967: the user typed
+// their own is their words even when a label spells it too (audit 2026-10-10, session 5e550008: the user typed
 // 'commit and push' after an ask had offered 'Commit and push', and the receipt quoting it was refused).
 function isOwnOptionLabel(span: unknown) {
   const want = normQuote(span);
@@ -1372,7 +1372,7 @@ function turnHolds(view: TurnView, places: RegExp[]) {
   return true;
 }
 // The session's latest ask answer, for a denial that names what the receipt should carry: a receipt quoted the user's
-// typo ('commit and oush to develop') while the picked option sat in the transcript (audit 2026-10-10, session bda299a8).
+// typo ('commit and oush to develop') while the picked option sat in the transcript (audit 2026-10-10, session 5e550064).
 function answerHint() {
   const a = transcriptScan().answers;
   if (!a.length) return '';
@@ -1666,7 +1666,7 @@ function judgeReceipt(body: unknown, opts?: ReceiptOpts | undefined): Verdict {
       return r;
     }
     // A commit ask answered before any review ran consented on 'suite and format pass' alone, the review then running
-    // behind the answer (audit 2026-10-10, session a3d497f8). It stands while the commit is the diff the user approved: no
+    // behind the answer (audit 2026-10-10, session 5e550044). It stands while the commit is the diff the user approved: no
     // file it takes in changed after the answer, so the review found nothing to fix. A file changed after it - a review
     // fix - asks again (feedback 2026-12-07: a publish the user had approved asked again for its commit after a clean
     // review). Judged only when the answer and a review are both in the transcript; a review before the answer passes.
@@ -1701,7 +1701,7 @@ function judgeReceipt(body: unknown, opts?: ReceiptOpts | undefined): Verdict {
   if (realHead && !realHead.startsWith(h) && !h.startsWith(realHead)) {
     // One receipt covers a reviewed BATCH (habits-commit-checkpoint: clear it 'after the LAST commit'): commit 1 moves
     // HEAD, and demanding head: == HEAD sent three sessions to sed-rewrite head: to a sha the review never ran against
-    // (audit 2026-10-10, sessions 516e653d, 84eedb4b, ab61627f). A head: that is an ANCESTOR of HEAD still names the
+    // (audit 2026-10-10, sessions 5e550063, 5e550024, 5e550142). A head: that is an ANCESTOR of HEAD still names the
     // reviewed tree, and passes when every commit since it, plus what this act takes in, stays inside what the review
     // covered.
     const batch = batchProblem(h, spec, opts);
@@ -1736,7 +1736,7 @@ function judgeReceipt(body: unknown, opts?: ReceiptOpts | undefined): Verdict {
   }
   // The formatter CHECK over what the commit takes in (COMMIT-GATE only): the checkpoint formatted only the files the
   // session edited, and a commit shipped an unformatted inherited file that held CI's format gate red for 29.5h (audit
-  // 2026-10-10, session e6a68237). The receipt records the check and its verdict, `format: <check command> - clean over
+  // 2026-10-10, session 5e550140). The receipt records the check and its verdict, `format: <check command> - clean over
   // <N> staged files`; a quoted user waiver on the line (`format: skipped - "<their words>"`) stands in for it.
   if (opts && opts.gate === 'COMMIT-GATE') {
     const fmt = field('format');
@@ -1747,7 +1747,7 @@ function judgeReceipt(body: unknown, opts?: ReceiptOpts | undefined): Verdict {
       return r;
     }
     // The review's verdict travels with the receipt: two sessions' reviews closed in prose and no Findings field reached
-    // the user (audit 2026-10-10, sessions 349e4825, a3d497f8). `findings: <count by severity | none>`, or the user's
+    // the user (audit 2026-10-10, sessions 5e550006, 5e550044). `findings: <count by severity | none>`, or the user's
     // quoted waiver, the format: rule.
     const fnd = field('findings');
     const fndQuote = quotedOf(fnd);
@@ -1758,7 +1758,7 @@ function judgeReceipt(body: unknown, opts?: ReceiptOpts | undefined): Verdict {
       return r;
     }
     // The security half covers what the commit takes in: a receipt claimed a review over the full 11-file diff while the
-    // security diff read 4 (audit 2026-10-10, session 390aebcb). `security: ... - over <N> files` is held to the set.
+    // security diff read 4 (audit 2026-10-10, session 5e550038). `security: ... - over <N> files` is held to the set.
     const secOver = /\bover\s+(\d+)\s*files?\b/i.exec(field('security') || '');
     if (secOver) {
       let actual = 0;
@@ -1769,7 +1769,7 @@ function judgeReceipt(body: unknown, opts?: ReceiptOpts | undefined): Verdict {
       }
     }
     // A staged file changed AFTER the receipt was written: the review never saw that version - a fix delta committed
-    // under the review it was meant to get again (audit 2026-10-10, session f450ea64). The receipt's own write time is
+    // under the review it was meant to get again (audit 2026-10-10, session 5e550037). The receipt's own write time is
     // the review's latest moment; 2s of clock slack.
     if (opts.receiptMtimeMs) {
       const later: string[] = [];
@@ -1796,7 +1796,7 @@ function judgeReceipt(body: unknown, opts?: ReceiptOpts | undefined): Verdict {
   const probeLine = (bodyText.match(/^\s*live[-\s_]?probe\s*:?[ \t]*(.*)$/im) || [])[1] || '';
   const probeRan = !/\bNOT RUN\b/i.test(probeLine);
   // More than one project: a single-project push names its scope by the project itself (audit 2026-10-10, sessions
-  // bda299a8 and bba03dad: `length` alone demanded the line on three one-project pushes, against this comment).
+  // 5e550064 and 5e550036: `length` alone demanded the line on three one-project pushes, against this comment).
   if (opts && opts.touchedProjects && opts.touchedProjects.length > 1 && probeRan) {
     const scope = field('scope');
     if (!scope) {
@@ -2519,7 +2519,7 @@ function stagedFindings() {
 }
 try { if (carriesOwnReceipt('COMMIT-GATE', (commitMatch as CommitMatch).index)) process.exit(0); } catch (e) { refuseTimedOut(e, payload); throw e; }
 // A SCRATCH commit is no project history: git runs in a checkout other than the project's own, on a DETACHED HEAD, under
-// the temp dir or the harness's scratch root (audit 2026-10-11 SD16, session 2ca8e8ee: a throwaway replay commit in a
+// the temp dir or the harness's scratch root (audit 2026-10-11 SD16, session 5e550009: a throwaway replay commit in a
 // detached scratch worktree was held for the project's receipt). The staged scan above still ran; a branch, the
 // project's own tree or a path outside the temp roots is gated as before.
 if ((commitMatch as CommitMatch).call && gitTop && !(projectDir && gitTop === topOf(projectDir))) {

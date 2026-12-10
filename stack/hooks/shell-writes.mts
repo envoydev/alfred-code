@@ -769,7 +769,7 @@ const SED_SCRIPT = /^\/(?=[^/]*[\^$*+?\[\]\\.])[^/]*\/[a-zA-Z]*$/;
 // the address commands (`d p q =`) so `/etc/passwd` and `/tmp/file.txt` still read as paths.
 // Audit 2026-10-10 C13: a substitution with another delimiter (`s#a#b#g`, `s|a|b|`) and an address's text command
 // (`/^Build waves/a\ X`, `3i\ line`, `$a text`) are scripts too - read as paths, they blocked in-project edits as
-// cross-project writes (0498718d, fbfc2de4) and filled COMPACT-STATE with sed scripts (68da4b6b). The other delimiters
+// cross-project writes (5e550039, 5e550042) and filled COMPACT-STATE with sed scripts (5e550045). The other delimiters
 // are the ones scripts use; a `.`, `-` or `_` stays out, so `s.a.b.ts` is still a file.
 const SED_ADDR = String.raw`(?:\/(?:[^/\\]|\\.)*\/|\$|\d+)(?:,(?:\/(?:[^/\\]|\\.)*\/|\$|\d+))?`;
 const SED_SCRIPT_ARG = new RegExp(String.raw`^(?:${SED_ADDR}[dpq=]|[sy]([/#|:,@!~+%^;])(?:(?!\1)[^\\]|\\.)*\1(?:(?!\1)[^\\]|\\.)*\1[a-zA-Z0-9]*|(?:${SED_ADDR})?[aic](?:\\|\s)[\s\S]*)$`);
@@ -1031,7 +1031,7 @@ export function parseShell(command: string, opts: { assigns?: Map<string, string
       // a case pattern's own `(` (`(a) ...`) opens nothing
       if (ctx.pattern && !ctx.pattern.seen && wStart < 0 && (!ctx.cmd || (ctx.cmd === ctx.pattern.cmd && ctx.cmd.words.length === ctx.pattern.from))) { ctx.pattern.paren = true; continue; }
       // `NAME=( ... )` / `NAME+=( ... )` is an ARRAY assignment, never a subshell: `LIVE=(<file>.md)` ran the file as a
-      // script and blocked a read-only scan as a write to '/' (audit 2026-10-10, session bba03dad).
+      // script and blocked a read-only scan as a write to '/' (audit 2026-10-10, session 5e550036).
       if (wStart >= 0 && /^[A-Za-z_]\w*\+?=$/.test(command.slice(wStart, i))) {
         let lvl = 0; let j = i; let q = sp;
         for (; j < n; j++) {
@@ -1426,7 +1426,7 @@ export function gitMutates(sub: string | null, argv: string[]): boolean {
       return true;
     case 'stash': return !GIT_READ_STASH.has(argv[0]);
     // a listing (`--contains <sha>`, `--points-at`, `--merged`, `-l`, `-n<N>`, a `--sort`) reads; a delete, or a new name, writes
-    // (audit 2026-10-10, session bba03dad: `git tag --contains <sha>` blocked a read-only seat)
+    // (audit 2026-10-10, session 5e550036: `git tag --contains <sha>` blocked a read-only seat)
     case 'tag':
       if (argv.some((a) => /^(?:-d|--delete)$/.test(a))) return true;
       if (argv.some((a) => /^(?:-l|--list|-n\d*|--(?:no-)?contains(?:=.*)?|--points-at(?:=.*)?|--(?:no-)?merged(?:=.*)?|--sort(?:=.*)?|--column(?:=.*)?|--format(?:=.*)?|-v|--verify)$/.test(a))) return false;
@@ -1562,7 +1562,7 @@ function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts = {}):
   } else if (FS_CHANGE.has(name)) {
     // every argument counts: `rm -f a ../other/b`, `chmod +x ../other/x` - but chmod's MODE and chown's OWNER are the
     // first operand, never a path (`+x`, `755`, `u+x,g-w`, `user:group`), unless --reference names the file to copy
-    // them from (audit 2026-10-10, session 758ce661: COMPACT-STATE listed '+x' as a file written)
+    // them from (audit 2026-10-10, session 5e550101: COMPACT-STATE listed '+x' as a file written)
     let skip = (name === 'chmod' || name === 'chown') && !c.argv.some((a) => a.startsWith('--reference'));
     let count = false;
     for (const a of c.argv) {
@@ -2020,7 +2020,7 @@ function psFilePaths(m: RegExpMatchArray): string[] {
 }
 // The target a script's computed write reports: a variable spelling, so a guard that cannot judge `$NAME` skips it.
 export const UNKNOWN_WRITE = '$UNKNOWN_INTERPRETER_WRITE';
-// Where a script's string literals sit, so a write verb only counts in CODE (audit 2026-10-20 C31, 970539b7: a python
+// Where a script's string literals sit, so a write verb only counts in CODE (audit 2026-10-20 C31, 5e550129: a python
 // heredoc's `s.replace("...", "fs.mkdirSync('/work/out/dumps', ...)")` - text the script writes into a file - was read as
 // a node write outside the project). Quote-aware over ', ", ` and the triple forms; a one-quote string ends at its line's
 // end, so a comment's apostrophe (`# don't`) costs at most the rest of its own line. A verb inside a string is text.
@@ -2080,7 +2080,7 @@ export function runtimeScripts(raw: unknown) {
 function interpreterTargets(raw: string, P: Parsed, heredocs: Heredoc[], scripts: RuntimeScript[] = runtimeScriptsOf(raw, P, heredocs)) {
   if (!scripts.length) return [];
   // A `$NAME` the SHELL expands in the script (a double-quoted `-e "..."`, an unquoted heredoc) takes the newest literal
-  // the same command assigned it before the runtime (audit 2026-10-20 C25, 4d71a1b3: `D=<docs>/x; node -e "...
+  // the same command assigned it before the runtime (audit 2026-10-20 C25, 5e550138: `D=<docs>/x; node -e "...
   // writeFileSync('$D/SUMMARY.md', ...)"` was an unknown write, held by the docs gate as a source edit). Anything else
   // stays computed.
   const events = P.assignEvents || [];
@@ -2092,8 +2092,8 @@ function interpreterTargets(raw: string, P: Parsed, heredocs: Heredoc[], scripts
   const out: WriteTarget[] = [];
   // A write whose path the script computes (a loop variable, a parameter, an f-string) is still a write: one row per
   // script, `unknown`, spelled as a variable so every guard that skips an unexpanded `$NAME` skips it and the docs hook
-  // maps it to its first source root (audit 2026-10-10 C13: 34 heredoc edits in 4f1c2ebb, 16 in 68da4b6b, 155 of 183 seat
-  // edits in 9a4ef375 registered no write at all).
+  // maps it to its first source root (audit 2026-10-10 C13: 34 heredoc edits in 5e550041, 16 in 5e550045, 155 of 183 seat
+  // edits in 5e550040 registered no write at all).
   const unknown = new Set();
   const computed = (index: number): void => {
     if (unknown.has(index)) return;
@@ -2118,7 +2118,7 @@ function interpreterTargets(raw: string, P: Parsed, heredocs: Heredoc[], scripts
     const destroyed = new Set([...body.matchAll(DESTROYED)].filter((d) => !inStr(d.index)).map((d) => d[1]));
     for (const b of body.matchAll(PATH_BIND)) if (!inStr(b.index) && destroyed.has(b[1])) literal((b[3] as string), index);
     // `p = '<literal>'` ... `open(p, 'w')` / `writeFileSync(f, ...)` / `Path(p).write_text(...)`: the name resolves to every
-    // literal the script binds it to (81264f0d: 14 such edits to 13 files reached no rule and no docs gate)
+    // literal the script binds it to (5e550066: 14 such edits to 13 files reached no rule and no docs gate)
     const bound = new Map();
     for (const b of body.matchAll(STR_BIND)) { if (!code(b, (b[1] as string))) continue; if (!bound.has(b[1])) bound.set(b[1], []); bound.get(b[1]).push(b[3]); }
     const byName = (name: string, index: number): void => { const lits = bound.get(name); if (lits) for (const l of lits) literal(l, index); else computed(index); };
@@ -4442,7 +4442,7 @@ function gitTextIn(raw: unknown, cwd: string): GitText {
   const regionCds = new Map<number, Cd[]>();
   const cdTarget = (t: string) => nativePath(unquote(t));
   // A `cd "$WT"` whose variable the same command assigned a LITERAL before it is followed (audit 2026-10-11 SD16, session
-  // 2ca8e8ee: `WT=<scratch>; git worktree add --detach "$WT" ... && cd "$WT" && git commit` was judged in the project's
+  // 5e550009: `WT=<scratch>; git worktree add --detach "$WT" ... && cd "$WT" && git commit` was judged in the project's
   // tree, whose 39-file diff demanded a receipt). The newest literal set before the cd wins; anything else stays unread.
   const events = (parsed && parsed.assignEvents) || [];
   const literalAt = (name: string, at: number): string | null => {

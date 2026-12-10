@@ -241,7 +241,7 @@ export function upsert(root: string, payload: StopPayload): Tracked | null {
 
 // An entry with nothing to tell - its transcript never yielded a row, and no commit, ruling or plan - is skipped: a
 // session that never reached the model held one of the three slots and pushed out one with three rulings and a plan
-// (audit 2026-10-10 C23, session 0cdb0c1d).
+// (audit 2026-10-10 C23, session 5e550132).
 const emptyEntry = (e: HistoryEntry): boolean => e.offset === 0 && !(e.commits || []).length && !(e.rulings || []).length && !e.plan;
 // The branch's newest records from state/history/, and - while that holds none of the branch (a project the update has
 // not moved yet) - from the pre-2.8.0 <docs-path>/history/.
@@ -263,7 +263,7 @@ export function lastForBranch(root: string, branch: string | undefined, n: numbe
 }
 
 // A plan no longer on disk is left out: the block named a path an update had moved a minute before (audit 2026-10-10
-// C23, session 0cdb0c1d), and a stale path reads as a file claim. With no root the plan is shown as recorded.
+// C23, session 5e550132), and a stale path reads as a file claim. With no root the plan is shown as recorded.
 const planFile = (plan: string, root: string): string => (String(plan).startsWith('~/') ? path.join(os.homedir(), String(plan).slice(2)) : path.resolve(root, String(plan)));
 function planOnDisk(plan: string, root: string | null): boolean {
   if (!root) return true;
@@ -365,7 +365,7 @@ export function entryFor(root: string, sessionId: unknown): HistoryEntry | null 
     return e && typeof e === 'object' && !Array.isArray(e) ? e as HistoryEntry : null;
   } catch { return null; }
 }
-// Over the cap, rulings go last and fairly (audit 2026-10-11 SD16, session e90a1845: trimming from the end cut every
+// Over the cap, rulings go last and fairly (audit 2026-10-11 SD16, session 5e550029: trimming from the end cut every
 // ruling of the older session - AGENTS.md rows kept as they are, a credential deferral - while the newest session's three
 // stayed, and the same rows were reviewed again and answered the same). A question is shown once, at its newest answer;
 // the ruling lines leave in round-robin order across sessions (each session's oldest shown ruling first), then the older

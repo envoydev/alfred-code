@@ -10,5 +10,5 @@ every session stops paying for them. Read it to learn WHY a rule is shaped the w
 
 ## A fork or a briefed seat
 
-- **past the fresh-session trigger, brief a named or Explore seat** - measured (usage audit, session 177c5743): 29
+- **past the fresh-session trigger, brief a named or Explore seat** - measured (usage audit, session 5e550073): 29
   forks spent ~61.6M of their ~69.2M input tokens re-reading the parent, $20.44 against the main session's $17.73.

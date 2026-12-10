@@ -14,9 +14,9 @@ const ROOT = path.join(import.meta.dirname, '..');
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const flat = (s: unknown): string => String(s).replace(/\s+/g, ' ');
 
-// ------------------------------------------------------------------ the index-safe review read (SD16, 42951e5b#3)
+// ------------------------------------------------------------------ the index-safe review read (SD16, 5e550020#3)
 
-// 42951e5b: the review recipe `git add -N . && git diff HEAD; git reset -q`, run mid-merge, dropped MERGE_HEAD and the
+// 5e550020: the review recipe `git add -N . && git diff HEAD; git reset -q`, run mid-merge, dropped MERGE_HEAD and the
 // merge state was rebuilt by hand (387.0k). The checkpoint's two command blocks are RUN here over a resolved merge, an
 // untracked source file and an untracked credential file, the second block through the secret guard as the harness
 // would: MERGE_HEAD and the index come out as they went in, the new file's content is read, and the key stays masked.
@@ -109,7 +109,7 @@ test('the checkpoint review read keeps a merge and the index, reads a brand-new 
 
 // ------------------------------------------------------------------ JSON on Windows (SD13 contract, the skill texts)
 
-// Git for Windows ships no jq (e90a1845 and 177c5743 hit exit 127): a skill or seat that parses JSON says `node -e`.
+// Git for Windows ships no jq (5e550029 and 5e550073 hit exit 127): a skill or seat that parses JSON says `node -e`.
 // `gh ... --jq` is gh's own built-in filter and needs no jq binary. The capture-usage-report and habits-adjust-agents-md
 // folders are pinned by usage-audit-sd-t5.test.mts: their prose says 'never `jq`', which this pattern reads as a call.
 test('no skill or seat text runs a bare jq', () =>
@@ -134,8 +134,8 @@ const asksOf = (text: unknown): { question: string; options: string[] }[] => [..
     return { question: lines[0] ?? '', options: lines.slice(1).map((l) => (/^- '(.*)'(?: - |$)/.exec(l) || [])[1]).filter((label): label is string => Boolean(label)) };
 });
 
-// 42951e5b#9: the close ask left the unpushed commit out; the user typed 'commit both and push them' in Other.
-test('42951e5b#9: an unpushed commit is its own close question, Hold first and recommended', () =>
+// 5e550020#9: the close ask left the unpushed commit out; the user typed 'commit both and push them' in Other.
+test('5e550020#9: an unpushed commit is its own close question, Hold first and recommended', () =>
 {
     const solve = read('stack/skills/task-solve/SKILL.md');
     const push = asksOf(solve).find((a) => /is not pushed to <remote>/.test(a.question));
@@ -145,8 +145,8 @@ test('42951e5b#9: an unpushed commit is its own close question, Hold first and r
     assert.match(flat(solve), /An unpushed commit is its own question too/);
 });
 
-// 42951e5b#10: a documented test command proved wrong (6 false reds without a platform flag) had no close-out route.
-test('42951e5b#10: a command the cycle proved wrong is doc drift, named against AGENTS.md or the run book', () =>
+// 5e550020#10: a documented test command proved wrong (6 false reds without a platform flag) had no close-out route.
+test('5e550020#10: a command the cycle proved wrong is doc drift, named against AGENTS.md or the run book', () =>
 {
     const mech = flat(read('stack/skills/task-solve/references/step-mechanics.md'));
     assert.match(mech, /A build, test or run command this cycle proved wrong[^.]*is doc drift too/);
@@ -155,9 +155,9 @@ test('42951e5b#10: a command the cycle proved wrong is doc drift, named against 
 
 // ------------------------------------------------------------------ SD15 - the upgrade gate and the execution verdict
 
-// 2ca8e8ee#1: 'The staged plan is ready ... Execute it stage by stage?' fired with no text block since the plan was built -
-// the user approved blind. 2ca8e8ee#2: the run then dropped every seat on its own call ('the stages share csproj files').
-test('2ca8e8ee#1 #2: the upgrade gate follows a printed plan and offers the in-session mode, never drops seats alone', () =>
+// 5e550009#1: 'The staged plan is ready ... Execute it stage by stage?' fired with no text block since the plan was built -
+// the user approved blind. 5e550009#2: the run then dropped every seat on its own call ('the stages share csproj files').
+test('5e550009#1 #2: the upgrade gate follows a printed plan and offers the in-session mode, never drops seats alone', () =>
 {
     const up = read('stack/skills/task-version-upgrade/SKILL.md');
     assert.match(flat(up), /PRINT the staged plan in the chat first - the `playbooks:` line, then every stage with its edits, its verification command and its rollback point - in the same turn as the gate/);   // + SKF-12's receipt line
@@ -173,18 +173,18 @@ test('2ca8e8ee#1 #2: the upgrade gate follows a printed plan and offers the in-s
     assert.match(strat, /A `serial` verdict moves the gate's mark to the in-session option - to the serial-seats option from 4 task cards, where the flow offers one - never past the gate: the user's pick there decides whether seats run/);
 });
 
-// 42951e5b#2: the plan audit applied a 'non-judgment' fix that dropped a correct `-p:Platform=x86` from the test
+// 5e550020#2: the plan audit applied a 'non-judgment' fix that dropped a correct `-p:Platform=x86` from the test
 // command, hedged 'if the project lacks that configuration, say so', with no read of the test project: 6 false reds.
-test('42951e5b#2: a command-changing fix lands only with its proof quoted; a hedged one is an unverified finding', () =>
+test('5e550020#2: a command-changing fix lands only with its proof quoted; a hedged one is an unverified finding', () =>
 {
     const vp = flat(read('stack/skills/task-verify-plan/SKILL.md'));
     assert.match(vp, /Nor is a fix that changes a build, test or acceptance COMMAND \(a flag, a configuration, a project path\) unless the run or read that proves the new form is quoted in the `Gated` block/);
     assert.match(vp, /a fix hedged on an assumption \('if the project lacks that configuration, say so'\) is a finding marked `unverified`, left in the plan as written for the build to prove, never applied in-step/);
 });
 
-// 5984019e#7: 'Redo passes in full-suite order' rested on `grep ... | head -8` of 39 failure names; the other 31 were
+// 5e550007#7: 'Redo passes in full-suite order' rested on `grep ... | head -8` of 39 failure names; the other 31 were
 // never read, and 'the other 37 are the extension going silent' had no log check.
-test('5984019e#7: a per-test claim quotes that test\'s own log line, and a head of the list proves only what it printed', () =>
+test('5e550007#7: a per-test claim quotes that test\'s own log line, and a head of the list proves only what it printed', () =>
 {
     const gate = flat(read('stack/skills/habits-done-gate/SKILL.md'));
     assert.match(gate, /A claim about a NAMED test inside a run \('X passes in full-suite order', 'the other 37 fail for Y'\) quotes that test's own line from the run's saved log, found by its name/);
@@ -192,8 +192,8 @@ test('5984019e#7: a per-test claim quotes that test\'s own log line, and a head 
     assert.match(gate, /A claim about a named test, or about all the failures, resting on a `head` of the log that never printed it\./);
 });
 
-// 177c5743#5: 31 documentation plans adapted the code-only task card on their own.
-test('177c5743#5: a documentation plan has its own card - target, change, evidence, verification', () =>
+// 5e550073#5: 31 documentation plans adapted the code-only task card on their own.
+test('5e550073#5: a documentation plan has its own card - target, change, evidence, verification', () =>
 {
     const pw = read('stack/skills/habits-plan-writing/SKILL.md');
     const card = (/A documentation plan[\s\S]*?```text\n([\s\S]*?)```/.exec(pw) || [])[1] || '';
@@ -203,9 +203,9 @@ test('177c5743#5: a documentation plan has its own card - target, change, eviden
 
 // ------------------------------------------------------------------ SD15 - the related-projects capture
 
-// d9035363#3: the seats stamped the sibling's branch@sha against their agent file (the brief asked for it) and ran 12
+// 5e550057#3: the seats stamped the sibling's branch@sha against their agent file (the brief asked for it) and ran 12
 // read-only git calls; the prior doc's missing sibling sha forced a date-based drift reconstruction (5 Bash calls).
-test('d9035363#3: the analyzer stamps the sibling\'s read_at and may read its git history, never mutate it', () =>
+test('5e550057#3: the analyzer stamps the sibling\'s read_at and may read its git history, never mutate it', () =>
 {
     const seat = flat(read('stack/agents/related-project-analyzer.md'));
     assert.match(seat, /`Bash` reaches it only through READ-ONLY git - `git -C <sibling> rev-parse \| log \| diff \| ls-files \| show`/);
@@ -219,8 +219,8 @@ test('d9035363#3: the analyzer stamps the sibling\'s read_at and may read its gi
     assert.match(related, /the `read_at:` its entry already carries in the doc \(a re-capture starts from what changed since\)/);
 });
 
-// d9035363#4: the skill said apply markdown-style to the doc; the markdown-docs rule says the generated docs root takes no load.
-test('d9035363#4: the awareness docs load no formatting skill - each shape is fixed in its reference', () =>
+// 5e550057#4: the skill said apply markdown-style to the doc; the markdown-docs rule says the generated docs root takes no load.
+test('5e550057#4: the awareness docs load no formatting skill - each shape is fixed in its reference', () =>
 {
     const skill = read('stack/skills/capture-awareness/SKILL.md');
     for (const f of ['SKILL.md', 'references/agents.md', 'references/project.md', 'references/related-projects.md'])
@@ -230,11 +230,11 @@ test('d9035363#4: the awareness docs load no formatting skill - each shape is fi
 
 // ------------------------------------------------------------------ SD09 - the architecture capture's zero-drift exit
 
-// d9035363#1 (residual of 19a0571f): an older release's rule named `.alfred/docs/architecture/ASSESSMENT.md`, a doc
+// 5e550057#1 (residual of 19a0571f): an older release's rule named `.alfred/docs/architecture/ASSESSMENT.md`, a doc
 // that had moved, and survived two capture runs that exited at zero drift with 'no rule regeneration'. The part's own rule
 // left with the capture-awareness merge (2026-10-29): its zero-drift exit writes nothing, and the router's close recomposes
 // the awareness rule from disk after every part, so no path a run did not write can outlive it.
-test('d9035363#1: the zero-drift exit writes nothing, and the router close recomposes the awareness rule after it', () =>
+test('5e550057#1: the zero-drift exit writes nothing, and the router close recomposes the awareness rule after it', () =>
 {
     const part = flat(read('stack/skills/capture-awareness/references/architecture.md'));
     assert.match(part, /report `docs current at <branch>@<short-sha>, captured <date> - no drift, nothing rewritten` and stop - no other reference loads/);
@@ -242,8 +242,8 @@ test('d9035363#1: the zero-drift exit writes nothing, and the router close recom
     assert.match(flat(read('stack/skills/capture-awareness/SKILL.md')), /After the last part of any run but a lone code-style one, `node "<caps>" --rule` composes `\.claude\/rules\/alfred-awareness\.md`/);
 });
 
-// 177c5743#4: 29 fork seats spent ~61.6M of ~69.2M input tokens re-reading the parent; seats $20.44 against main $17.73.
-test('177c5743#4: the mode choice prices a fork against a briefed seat', () =>
+// 5e550073#4: 29 fork seats spent ~61.6M of ~69.2M input tokens re-reading the parent; seats $20.44 against main $17.73.
+test('5e550073#4: the mode choice prices a fork against a briefed seat', () =>
 {
     const strat = flat(read('stack/skills/habits-execution-strategy/SKILL.md'));
     assert.match(strat, /\*\*A fork or a briefed seat\*\* - a fork starts from this whole conversation and re-sends it on every turn it takes/);
@@ -251,8 +251,8 @@ test('177c5743#4: the mode choice prices a fork against a briefed seat', () =>
     assert.match(strat, /A fork dispatched past the fresh-session trigger for a unit a brief could carry\./);
 });
 
-// 5984019e#2 / #3: a small run grew to 10 files and closed with no review; the re-check is a script line, the review a receipt.
-test('5984019e#2 #3: a trivial or small close re-checks its size by script and carries its review receipt', () =>
+// 5e550007#2 / #3: a small run grew to 10 files and closed with no review; the re-check is a script line, the review a receipt.
+test('5e550007#2 #3: a trivial or small close re-checks its size by script and carries its review receipt', () =>
 {
     const solve = flat(read('stack/skills/task-solve/SKILL.md'));
     assert.match(solve, /The size can be raised mid-run, never lowered - re-checked before a trivial or small close \(`references\/full-spec\.md`\); a small close's `Result:` carries `review: <reviewer> - <its verdict>`/);

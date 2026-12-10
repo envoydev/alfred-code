@@ -210,7 +210,7 @@ export function plan({ inv, root, platform = process.platform, env = process.env
 }
 
 // AC-4 (2026-11-10): a root in NO repository that is a workspace root - its record says so, or two or more of its
-// immediate child folders hold a `.git` (session be3a0031: six child repositories, no record) - has no code of its own
+// immediate child folders hold a `.git` (session 5e550017: six child repositories, no record) - has no code of its own
 // for the architecture and code-style seats to describe; each child captures its own. `git` that cannot start (not on
 // PATH) says nothing, so the root plans as before. A repository at HOME (a dotfiles checkout) is no repository of the
 // root's own, as runtime.mts gitRoot reads it, and a child linked to a checkout counts (the final review's M5).

@@ -18,7 +18,7 @@ const { asst, tool, sh, res, human, said, tmp } = suiteRows('analyze-usage-audit
 // C07: the tool ledger. A row gains the call's own `tool_use_id` (and the subagent's `agent_id`) - added fields only,
 // every existing one unchanged - and the analyzer joins by that id first, then tool + time, then the detail a row names
 // between its call and the call's result. Old rows (no id) still join. The calls of one batched message run after it
-// finishes streaming: 31 of one session's calls read UNJOINED beside their own rows (bc2fa83e).
+// finishes streaming: 31 of one session's calls read UNJOINED beside their own rows (5e550059).
 test('C07: the ledger row carries tool_use_id and agent_id, and the join reads id, then time, then detail', () => {
   const dir = tmp();
   try {
@@ -63,7 +63,7 @@ test('C07: the ledger row carries tool_use_id and agent_id, and the join reads i
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// C07 (05c925e9): a session bundle keeps its block ledger as `hook-blocks-<sid>.jsonl` beside the transcript; passing
+// C07 (5e550060): a session bundle keeps its block ledger as `hook-blocks-<sid>.jsonl` beside the transcript; passing
 // the bundle folder read nothing and printed a measured '0 whole-file denial(s)'.
 test('C07: --hook-blocks on a bundle folder reads hook-blocks-<sid>.jsonl, and a folder with no ledger says so', () => {
   const dir = tmp();
@@ -85,7 +85,7 @@ test('C07: --hook-blocks on a bundle folder reads hook-blocks-<sid>.jsonl, and a
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// C07 (229e2715, b35afe70): `--check-report` printed clean over a TOKEN VERDICT whose avoidable share was a word.
+// C07 (5e550061, 5e550035): `--check-report` printed clean over a TOKEN VERDICT whose avoidable share was a word.
 test('C07: --check-report fails a TOKEN VERDICT that states no avoidable <N> of <M> with a percent', () => {
   const dir = tmp();
   try {
@@ -106,7 +106,7 @@ test('C07: --check-report fails a TOKEN VERDICT that states no avoidable <N> of 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// Audit 2026-10-20 C40 (fc4fec40): a report's Sweep 1 said 'none printed in the Environment table' while its own
+// Audit 2026-10-20 C40 (5e550062): a report's Sweep 1 said 'none printed in the Environment table' while its own
 // Environment row printed 6 unheld-stop candidates, and --check-report printed clean.
 test('C40: --check-report flags a judgment line saying a table printed nothing while that table has rows', () => {
   const dir = tmp();
@@ -135,7 +135,7 @@ test('C40: --check-report flags a judgment line saying a table printed nothing w
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// C07 (516e653d): the compaction re-read row counted 7 files for 1 - a pipe's `| tail -40` keyed `-40` as a file, and
+// C07 (5e550063): the compaction re-read row counted 7 files for 1 - a pipe's `| tail -40` keyed `-40` as a file, and
 // a relative shell read and an absolute Read of one file keyed apart.
 test('C07: a pipe option is no read target, and one file read by two spellings is one re-read', () => {
   const dir = tmp();
@@ -156,7 +156,7 @@ test('C07: a pipe option is no read target, and one file read by two spellings i
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// C07 (bda299a8, a6a24815): a prompt typed while the model works is a `queued_command` attachment, and the header
+// C07 (5e550064, 5e550048): a prompt typed while the model works is a `queued_command` attachment, and the header
 // counted 3 user prompts over 5.
 test('C07: a queued human prompt is a user turn; a queued task notification is not', () => {
   const dir = tmp();
@@ -178,7 +178,7 @@ test('C07: a queued human prompt is a user turn; a queued task notification is n
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// C07 (bc2fa83e): a queued `/clear` 3h41m after the last turn stretched the session to 5h 17m and the ledger's
+// C07 (5e550059): a queued `/clear` 3h41m after the last turn stretched the session to 5h 17m and the ledger's
 // coverage to ~30%.
 test('C07: the session window ends at the last activity row, and a queue-operation tail is printed as idle', () => {
   const dir = tmp();
@@ -203,7 +203,7 @@ test('C07: the session window ends at the last activity row, and a queue-operati
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// C07 (b35afe70): 70 screenshot results read as 'Read ~933' and a spike cause '~2 tok' - an image is billed by its pixel
+// C07 (5e550035): 70 screenshot results read as 'Read ~933' and a spike cause '~2 tok' - an image is billed by its pixel
 // dimensions, not its text, and its cost is the context growth of the turn that carried it.
 test('C07: image results are counted per tool and measured from the context growth of their turn', () => {
   const dir = tmp();
@@ -227,7 +227,7 @@ test('C07: image results are counted per tool and measured from the context grow
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// C07 (b35afe70): a reference skill loaded after the flow's own clarify ask took the flow's attribution - 148 of 180
+// C07 (5e550035): a reference skill loaded after the flow's own clarify ask took the flow's attribution - 148 of 180
 // messages charged to a plugin reference, 11 to the flow whose cycle was the whole session.
 test('C07: a reference skill loaded while a flow cycle is open folds into it; another flow skill opens its own phase', () => {
   const dir = tmp();
@@ -250,7 +250,7 @@ test('C07: a reference skill loaded while a flow cycle is open folds into it; an
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// C07 (d37841e9, f10cb06a): the session-start `instructions` attachment carries each standing file with its text; the
+// C07 (5e550030, 5e550034): the session-start `instructions` attachment carries each standing file with its text; the
 // analyzer never read it, so the floor was one number, a renamed rule loaded under both names was invisible, and the
 // rules inventory came from today's disk only.
 test('C07: the instructions attachment is the floor breakdown, flags a rule loaded under both names, and joins the rules inventory', () => {
@@ -284,7 +284,7 @@ test('C07: the instructions attachment is the floor breakdown, flags a rule load
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// C07 (e499fc94): cost-state sums every model the session billed, seats included; subtracting the main transcript alone
+// C07 (5e550047): cost-state sums every model the session billed, seats included; subtracting the main transcript alone
 // named a 66.5M 'untranscribed' gap where main + seats left 17.6M.
 test('C07: the untranscribed gap subtracts the seats\' transcripts, and none is named when they cover the bill', () => {
   const dir = tmp();
@@ -307,7 +307,7 @@ test('C07: the untranscribed gap subtracts the seats\' transcripts, and none is 
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-// C07 (T1 cross-track, 0498718d): every guard's block row carries `agent` and `tool_use_id`, and the HOOK BLOCKS total
+// C07 (T1 cross-track, 5e550039): every guard's block row carries `agent` and `tool_use_id`, and the HOOK BLOCKS total
 // splits the main session from the seats - a seat's blocks read as the main session's before. Driven through a real
 // guard, so the shared telemetry copy and the analyzer are held to each other.
 test('C07: a block row names the agent and the call, and HOOK BLOCKS splits main from seat', () => {

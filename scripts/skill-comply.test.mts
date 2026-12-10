@@ -111,7 +111,7 @@ test('a receipt with no format: or findings: line fails its step; an answered: r
     assert.strictEqual(verdicts(r)['receipt-format-findings'], 'PASS');
 });
 
-// 42951e5b (usage audit 2026-10-11): the add -N / reset recipe dropped MERGE_HEAD mid-merge - it fails its step now.
+// 5e550020 (usage audit 2026-10-11): the add -N / reset recipe dropped MERGE_HEAD mid-merge - it fails its step now.
 test('the old add -N / reset review recipe fails the full-change-set step and only that step', () =>
 {
     const r = sc.grade(expectOf('habits-commit-checkpoint'), checkpointRun({ oldRecipe: true }), { level: 'plain' });

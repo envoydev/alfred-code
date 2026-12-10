@@ -76,7 +76,7 @@ surface where the rule forbidding it cannot yet exist).
 Eleven user-facing steps; the machinery between them runs silently. One banner line before each - all
 eleven, every run, in order: a step with nothing to do prints its banner with ONE line saying why
 (`[step 6/11 - hooks] nothing to reconcile`), never a skipped one. The layer-table guard denies
-the next ask after a gap in the numbers (6 of 12 were missing in one run - audit 2026-10-20 C16, e43969a7):
+the next ask after a gap in the numbers (6 of 12 were missing in one run - audit 2026-10-20 C16, 5e550109):
 
 ```
 [step 3/11 - rules] reconcile the rule layer · next: agents
@@ -510,7 +510,7 @@ It closes the selection, writes `$TMP/selection.txt` beside `final.json`, and pr
   `node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only [--add '<line>']... [--drop '<line>']... --keep-pins 2>&1 | tee "$TMP/install.log"`
   - `--keep-pins` always: a reconcile never resets a deliberate local model/effort pin, and resetting one is
   configure's ask, not this command's (a run without it logged `keep-pins=off` and reset every pin unasked -
-  audit 2026-10-20 C16, e43969a7). One `--add` per `add` line, one `--drop` per `drop` and `keep-parked` line, each quoted,
+  audit 2026-10-20 C16, 5e550109). One `--add` per `add` line, one `--drop` per `drop` and `keep-parked` line, each quoted,
   applied on top of the same read-back. Never
   `--selection` on this seed: that route neither removes nor disables what the reconcile dropped,
   and it stamps every carried item as a pick. On `ALFRED_CODE_SEED=shell` the frozen twin no
@@ -594,7 +594,7 @@ by hand is reported with its line and never edited; a credential row is the rota
 closed as 'your call' in prose. A ruling recorded earlier (memory, an answer in this run) skips the ask only
 when it names THIS credential in THIS file; then the row is one report line, 'rotation: left as you ruled',
 and any other credential row is still the ask (one run skipped it on a ruling about a different file, and its
-close was blocked and re-sent - audit 2026-10-20 C16, b1c22192).
+close was blocked and re-sent - audit 2026-10-20 C16, 5e550110).
 
 Then, below an installed folder - joined or not, since the excludes are written for every stamped folder above - the
 load check: one logged-out `claude -p` in a throwaway account dir, which names every file above this project that
@@ -675,7 +675,7 @@ that is gone, a command whose program is not on PATH, a placeholder or TODO left
 carrying the template's authoring text, the stack's old rules list (`stack-rules`), or a CLAUDE.md that keeps an AGENTS.md
 from loading (`shadowed`, the import it needs named in the row). Rows get ONE ask, leaving them marked and first - the check is
 heuristic, a row can be correct text it could not resolve (a folder under a prefixed name, a program a
-script installs), and the approver takes the first option (audit 2026-10-11, session 6288ad94: 'Review'
+script installs), and the approver takes the first option (audit 2026-10-11, session 5e550050: 'Review'
 listed first and unmarked was taken, and the review of 4 rows that were all false positives cost ~825k):
 
 ```ask
@@ -714,11 +714,11 @@ audited session, which is why the reason rides beside every step. Close with thi
 'Nothing is pending on this run - these are yours to run when you choose.' The stop-contract
 guard reads that sentence as a finished close; without it a 'done + next step' card is blocked
 as a stall and the guard demands the very ask this paragraph removes.
-The line is CONDITIONAL: print it only when the card carries nothing OWED. A still-required user action - revoke the old token, fill in a credential, run a rotation - IS pending, so name it and put the close through the ask instead (measured: one close stated 'Still owed: revoke the old token in Sentry's dashboard' and this line in the same message). An item the user DEFERRED through an AskUserQuestion answer in this run ('Acknowledge and defer') is not owed: list it on ONE line that starts `Deferred by you:` and close with the line above - the stop-contract guard does not count that line as pending (audit 2026-10-11, session 6288ad94: a close listing a deferred rotation as 'Still owed from you' was blocked, and the retry cost 142.0k cache-read).
+The line is CONDITIONAL: print it only when the card carries nothing OWED. A still-required user action - revoke the old token, fill in a credential, run a rotation - IS pending, so name it and put the close through the ask instead (measured: one close stated 'Still owed: revoke the old token in Sentry's dashboard' and this line in the same message). An item the user DEFERRED through an AskUserQuestion answer in this run ('Acknowledge and defer') is not owed: list it on ONE line that starts `Deferred by you:` and close with the line above - the stop-contract guard does not count that line as pending (audit 2026-10-11, session 5e550050: a close listing a deferred rotation as 'Still owed from you' was blocked, and the retry cost 142.0k cache-read).
 
 ## Clean up the temp dir - ALWAYS
 
 Remove `$TMP` per `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/source-protocol.md` - by name, `rm -rf "$TMP"
 "$MARK"` after the resolve block, never a glob such as `alfred-code-run.*` (zsh aborts the whole line on a glob
-that matches nothing - audit 2026-10-20 C16, 4f2bfdee) - on EVERY exit path of THIS command: after apply, after an abort, after a disputed-detection stop, and after a clean bill
+that matches nothing - audit 2026-10-20 C16, 5e550004) - on EVERY exit path of THIS command: after apply, after an abort, after a disputed-detection stop, and after a clean bill
 (nothing redundant or missing). Then confirm the project tree holds only installed artifacts.

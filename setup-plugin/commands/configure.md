@@ -199,7 +199,7 @@ comparable banner by banner; the content varies, the skeleton never does.
 
   It prints the fixed `| category | count | items |` table, the five rows in order, and a `total: <n> installed` line -
   block (1) below, pasted byte-for-byte in a fenced block. The plugin's `guard-layer-table.js` denies the step-1 ask
-  until this call ran and its `total:` line is in your message (audit 2026-10-11, session a9e06780: the inventory
+  until this call ran and its `total:` line is in your message (audit 2026-10-11, session 5e550055: the inventory
   sat in a collapsed tool result and the ask said 'Installed set is shown above'). Also run the evidence scan quietly -
   `node "$TMP/repo/scripts/scan-evidence.js" --root . --catalog "$TMP/repo/meta/evidence.json"
   --children <csv|none> --out "$TMP/found.json"` (the value is `workspace-include.md`'s) - so the walk's tables can label what the project provably uses
@@ -258,7 +258,7 @@ Adjust the installed selection? No upstream changes since the install.
 A typed change puts neither ask: 'A typed change' answers it with 'Adjust the selection'.
 
 'Stop here' prints the remaining banners with their one skip line each, then the cleanup (audit 2026-10-11, session
-a9e06780: an improvised step-1 ask listed the marked stop last of three, and the user took it).
+5e550055: an improvised step-1 ask listed the marked stop last of three, and the user took it).
 
 ## 2. Choose the areas
 
@@ -279,7 +279,7 @@ installer run at step 11, which works from the whole selection - and gets one na
 ## The walk - steps 3-7, one layer at a time
 
 Read `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/walk.md` AT step 3, never earlier - a run that stops at step 1 or
-skips to step 10 never needs it (audit 2026-10-11, session a9e06780: read at the start, ~7.6k re-sent on 5 requests
+skips to step 10 never needs it (audit 2026-10-11, session 5e550055: read at the start, ~7.6k re-sent on 5 requests
 of a run that stopped at step 1) - and run it in **DELTA**
 mode - the install phase's own walk, over the installer's read-back instead of the recommendations, so the two
 cannot drift. The layers run in dependency order, rules -> agents -> skills -> hooks -> plugins
@@ -526,7 +526,7 @@ prints each on the installer call only where it differs.
 optional item installs' (`references/walk.md`) - was answered, or when the walk asked none (nothing optional
 kept, or the plugins layer not walked); the narration line before the call names which (`placement: answered` /
 `placement: not asked - <why>`). That answer is where the `--scope-of` flags come from, so an installer run
-before it owes a second run when the answer moves an item (audit 2026-10-20 C46, 878f253d).
+before it owes a second run when the answer moves an item (audit 2026-10-20 C46, 5e550108).
 
 **At a root with a set-aside child, the keep before the call.** Each drop line shows `kept for <rels>` in the walk's tables. Its drops at a root with a set-aside child take the same keep call before its apply, once per item, as validate does: the call printed with the `include` output, whose `!!` case and user-scope plugin case apply here too.
 
@@ -654,7 +654,7 @@ the walk owned the selection.
 ## Post-check
 
 The report has ONE fixed shape - a table, then labelled lines - so the answer budget, which leaves tables and
-fixed labels alone, never squeezes it (audit 2026-10-20 C21, 878f253d: a prose report with no shape was held as a
+fixed labels alone, never squeezes it (audit 2026-10-20 C21, 5e550108: a prose report with no shape was held as a
 long answer). One row per category this run touched, names in the cells, `-` for none:
 
 ```

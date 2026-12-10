@@ -170,7 +170,7 @@ test('I21: the always-on surface skips manual-only descriptions and prices the g
     assert.equal(s.total, s.rules + s.agents + s.agentTools + s.skills + s.generated);
 });
 
-// Audit 2026-10-10 C28 (session 8f44a003): the dispatcher lists each seat with its '(Tools: ...)' suffix - 33,635
+// Audit 2026-10-10 C28 (session 5e550053): the dispatcher lists each seat with its '(Tools: ...)' suffix - 33,635
 // of the listing's 45,027 chars - and check 33 measured none of it.
 test('C28: the always-on surface measures each seat\'s listed tools suffix and prints it beside the capped parts', () =>
 {

@@ -572,8 +572,8 @@ function lastTypedAt(file: string): number
 // it as consent for THIS session only: under 8h old and not written before the session's transcript was born (a
 // birthtime equal to the ctime is a filesystem's fallback, unknown - the age cap still holds). While it is live a
 // person-directed ask has nobody to answer it - measured: a fresh-session Stop block demanding an ask while three
-// seats ran under AUTO (9a4ef375), and a post-compaction 'ask the user' that a literal follower would have ended an
-// overnight run on (c6142301). The project root is the env's or the payload's own cwd, never this process's cwd.
+// seats ran under AUTO (5e550040), and a post-compaction 'ask the user' that a literal follower would have ended an
+// overnight run on (5e550025). The project root is the env's or the payload's own cwd, never this process's cwd.
 const AUTO_STAMP_MAX_MS = 8 * 60 * 60 * 1000;
 // A stamp an auto-run start writes (guard-fresh-session-start.js, at a typed `/alfred-code:mode:auto-run on` or a typed
 // `/mode-auto-run <request>`) names its session on a `session: <id>` line. It is live for THAT session for as
@@ -1845,7 +1845,7 @@ export function stopMarkerFile(hook: unknown, input: Payload, env?: Env): string
 
 // opts.workSince (opt-in, the stop contract): a continuation that made a TOOL CALL after this hook's own block is new
 // work, and its close is judged again - the marker is cleared and the cycle reopens (audit 2026-10-11 SD10, session
-// 31da645f: after a prose-ask block the continuation ran an ask, a Skill, an Edit and a check, then closed on a new
+// 5e550005: after a prose-ask block the continuation ran an ask, a Skill, an Edit and a check, then closed on a new
 // prose question nothing judged). A rewritten close with no call between stays held, so the once-per-close guard holds.
 function toolCallSince(transcriptPath: string, sinceMs: number): boolean
 {

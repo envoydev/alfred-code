@@ -114,7 +114,7 @@ test('unattended: CLAUDE_CODE_ENTRYPOINT decides first, the transcript only when
 
 test('unattended: a live AUTO waiver of this session is nobody at the terminal (audit 2026-10-10 C08/C09)', () =>
 {
-    // 9a4ef375: a fresh-session Stop block demanded an ask while three seats ran under AUTO; c6142301: the
+    // 5e550040: a fresh-session Stop block demanded an ask while three seats ran under AUTO; 5e550025: the
     // post-compaction 'ask the user' would have ended an overnight AUTO run. The stamp is the dispatch guard's.
     const root = fs.mkdtempSync(path.join(TMP, 'auto-'));
     const flow = path.join(root, '.alfred', 'docs', 'flow');
@@ -151,7 +151,7 @@ test('unattended: a live AUTO waiver of this session is nobody at the terminal (
     assert.strictEqual(stop().status, 0, 'under a live AUTO waiver the close stands');
     const rows = fs.readFileSync(path.join(root, '.alfred', 'statistics', 'hook-blocks', 'auto-s.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
     assert.ok(rows.some((r) => r.mode === 'unattended' && r.kind === 'done-close'), 'and one unattended row records it');
-    // c6142301: under AUTO a solve-task run asks nothing, so its close is where the three fields are held
+    // 5e550025: under AUTO a solve-task run asks nothing, so its close is where the three fields are held
     const closeOn = (text: string, extra: object = {}) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: `auto-f${++n}`, cwd: root, transcript_path: cycle, last_assistant_message: text, ...extra }, { CLAUDE_PROJECT_DIR: root }).status;
     assert.strictEqual(closeOn('All seven cards are built and verified.'), 2, 'a waived close with no fields is held once');
     assert.strictEqual(closeOn('All seven cards are built.\nResult: 7 cards - docs/plans/x.md\nProgress: 6 of 6 steps\nLeftovers: card 7 item 3'), 0, 'the fields clear it');

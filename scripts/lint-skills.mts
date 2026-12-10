@@ -1444,7 +1444,7 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     'setup-plugin/references/instructions-place.md': 8,
     // the legacy-unstamped ask: update this install or install from scratch (2026-10-17).
     'setup-plugin/commands/init.md': 1,
-    // +2: step 1's closing ask, one template per case (audit 2026-10-11, session a9e06780). +1: step 7's memory level,
+    // +2: step 1's closing ask, one template per case (audit 2026-10-11, session 5e550055). +1: step 7's memory level,
     // its table inline (audit 2026-10-21 commands T2-04: it pointed at init's table, which configure never loads).
     // +3: step 2's areas, step 10's permission mode and step 11's pins (audit 2026-10-21 commands T2-12).
     // -1: step 12's old-seed rename ask, folded into instructions-place.md's name ask (2026-10-22).
@@ -1456,7 +1456,7 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // +2: step 8's agents-route ask, one template per current route (the agents route switch, 2026-11-18).
     // +1: step 8's children-included change ask (workspace child stacks, 2026-11-25).
     'setup-plugin/commands/configure.md': 16,
-    // audit 2026-10-11: update's three asks plus step 6's re-spell of the project's own AGENTS.md (session b3f8193f).
+    // audit 2026-10-11: update's three asks plus step 6's re-spell of the project's own AGENTS.md (session 5e550051).
     // Audit 2026-10-20 C15: update.md is a router, so a gate-refused run carries none of them - the data-root and
     // instruction-file asks ride the walk (steps 1-3), the re-spell and git-hygiene asks the close (steps 6-8).
     'setup-plugin/commands/update.md': 0,
@@ -1488,7 +1488,7 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // 2026-11-03 usage audit). +2: step 4's docs memory template beside the default one, and the copy ask (memory P3,
     // 2026-11-04).
     'setup-plugin/references/init-bootstrap.md': 7,
-    // validate's AGENTS.md check ask, 'Leave them' recommended and first (audit 2026-10-11, session 6288ad94). +2: step 2's
+    // validate's AGENTS.md check ask, 'Leave them' recommended and first (audit 2026-10-11, session 5e550050). +2: step 2's
     // detection confirm and its dispute follow-up, which was asked in plain text (audit 2026-10-21 commands T2-08).
     // +3: the layer and environment consent rounds and the install audit's high-row ask (T2-12).
     'setup-plugin/commands/validate.md': 6,

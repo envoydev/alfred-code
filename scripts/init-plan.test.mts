@@ -269,7 +269,7 @@ test('captures: one row per awareness part', () =>
     assert.match(render(plan({ inv: INV({ agents: ['architecture-analyzer'] }), root, platform: 'linux', env: E(), probe: NONE })).find((l) => l.startsWith('init-plan:')) ?? '', /4 captures to run$/);
 });
 
-// AC-4 (2026-11-10): session be3a0031 planned the architecture and code-style captures on a root holding six child
+// AC-4 (2026-11-10): session 5e550017 planned the architecture and code-style captures on a root holding six child
 // repositories and no repository of its own - each child is the project those captures describe.
 test('captures: a workspace root with no repository of its own plans no architecture or code-style capture', () =>
 {

@@ -247,7 +247,7 @@ test('the correction test leaves questions, status checks and requests alone', (
     }
 });
 
-// Audit 2026-10-11 SD14, session 5f9fec85: a request matched the weak 'it should be' inside a wh-clause ('investigate
+// Audit 2026-10-11 SD14, session 5e550021: a request matched the weak 'it should be' inside a wh-clause ('investigate
 // what type of a ticket it should be') and was logged as a correction.
 test('the weak \'it should\' marker inside a wh-clause is no correction; standing alone it still is', () => {
     for (const prompt of ['Create a ticket for the browser extension, but before investigate what type of a ticket it should be',
@@ -259,7 +259,7 @@ test('the weak \'it should\' marker inside a wh-clause is no correction; standin
     }
 });
 
-// Audit 2026-10-20 C20 (4a210c3c, 3a8a1ee3): a request for an explanation and the user's remark about their own system
+// Audit 2026-10-20 C20 (5e550010, 5e550096): a request for an explanation and the user's remark about their own system
 // were logged as corrections of the model.
 test('C20: \'why you\' after an explain verb and a \'not working\' inside a stated reason are no correction; bare, both still are', () => {
     for (const prompt of ['Explain why you choose such an approach', 'Can you explain why you did that?', 'tell me why you picked Redis',
@@ -301,11 +301,11 @@ test('ALFRED_CODE_CORRECTION_NUDGE: log writes the row only, inject adds the sav
     const inject = prompted('no, shorter', { env: { ALFRED_CODE_CORRECTION_NUDGE: 'inject' } });
     assert.strictEqual(inject.rows.length, 1);
     assert.strictEqual(inject.rows[0].injected, true);
-    assert.match(inject.ctx, /a preference it states \('per project, never global'\) as an entry in the preferences docs \(\/capture-preferences\)/, 'audit 2026-10-11 SD16 (ce9d4811): a stated preference is named with its home');
+    assert.match(inject.ctx, /a preference it states \('per project, never global'\) as an entry in the preferences docs \(\/capture-preferences\)/, 'audit 2026-10-11 SD16 (5e550022): a stated preference is named with its home');
     assert.match(inject.ctx, LINE);
     // The stack depends on no memory server (2026-10-24): the line names no MCP tool.
     assert.doesNotMatch(inject.ctx, /mcp__|memory_store/, 'the save line names no server');
-    // 84eedb4b (audit 2026-10-10, T5 cross-track): a stated project fact rode a correction and was never stored
+    // 5e550024 (audit 2026-10-10, T5 cross-track): a stated project fact rode a correction and was never stored
     assert.match(inject.ctx, /a project fact it states \(a branch, an environment, a version pairing\) in Claude Code's own memory/, 'the save line names the fact\'s home too');
     assert.doesNotMatch(prompted('how much time is left?', { env: { ALFRED_CODE_CORRECTION_NUDGE: 'inject' } }).ctx, LINE, 'no correction, no line');
     for (const off of ['0', 'off']) {
@@ -316,8 +316,8 @@ test('ALFRED_CODE_CORRECTION_NUDGE: log writes the row only, inject adds the sav
 });
 
 // Audit 2026-10-10 C15 / C07: an answer TYPED into an ask (its Other field) is the user speaking, but it arrives as a
-// tool result - the prompt-time correction test never saw it (4f1c2ebb, 8f44a003) and an answer naming a folder was
-// never opened (69dbed46).
+// tool result - the prompt-time correction test never saw it (5e550041, 5e550053) and an answer naming a folder was
+// never opened (5e550070).
 let askSeq = 0;
 function answered(answers: Record<string, string> | null, { questions, env, text }: { questions?: unknown[]; env?: NodeJS.ProcessEnv; text?: string } = {}) {
     const sid = `ask-${++askSeq}`;
@@ -355,7 +355,7 @@ test('an answer typed into an ask is logged, a correction in it counts, a path i
     assert.strictEqual(run({ hook_event_name: 'PostToolUse', tool_name: 'AskUserQuestion', tool_response: 'garbage' }).status, 0);
 });
 
-// Audit 2026-10-10 C25, 758ce661: the 780-char budget rode a background gate's completion notice (~195 tokens carried on
+// Audit 2026-10-10 C25, 5e550101: the 780-char budget rode a background gate's completion notice (~195 tokens carried on
 // every later message). A harness task notice is no user turn.
 test('a task notice arriving as a prompt gets no budget and no correction row', () => {
     const sid = 'notice-1';

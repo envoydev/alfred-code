@@ -313,8 +313,8 @@ function recordRun(input: HookInput, command: string | undefined) {
 // The files a `git stash` in this command moves into or out of the working tree, read BEFORE it runs: a push takes the
 // tree's changes (its pathspec after `--`, untracked files with -u / -a), a pop or apply brings the named entry's. No
 // parser names them as targets, so a sibling session's stash push read as this session's change at its Stop - 'you
-// changed <file>' for a file it never touched (audit 2026-10-20 C25, c5287cc1) - and a stash this session
-// applied read as its own authoring (7c1af769). Moved is not authored: recorded apart from `wrote`, it claims the file for
+// changed <file>' for a file it never touched (audit 2026-10-20 C25, 5e550075) - and a stash this session
+// applied read as its own authoring (5e550011). Moved is not authored: recorded apart from `wrote`, it claims the file for
 // its session against the others and is never asked about itself. 1.5s per git call; a failure records nothing.
 export function stashMoves(command: string, base: string, root: string): string[] {
   if (!shellReader || !/\bstash\b/.test(command)) return [];
@@ -706,7 +706,7 @@ function slowRow() {
 // next one is written. Only a session's FIRST start (`source` startup, clear, or none) may take a snapshot, and it
 // names the record it used in `untracked-session-<sid>`: a compact or resume start reuses that record and never
 // snapshots, since a HEAD the session itself moved has no record yet and a snapshot then lists the session's own new
-// files as pre-existing (audit 2026-10-10 C09, session c6142301: 7 of its own files, and the commit guard would have
+// files as pre-existing (audit 2026-10-10 C09, session 5e550025: 7 of its own files, and the commit guard would have
 // blocked their git add). guard-ungated-commit.js reads the session's pointer first.
 const UNTRACKED_CAP = 20000;
 
@@ -977,7 +977,7 @@ function resolveHit(docs: Docs, h: Hit, id: string): Resolved {
 // entries (naming more DIFFERENT decisions) is worth more at the cap than depth into the one that sorted
 // first. A project with only one matching entry per hit sees no change at all.
 // A section whose own text names a file a watch entry hit, verbatim, answers before the entries' sections (audit
-// 2026-10-10 C23, session f6c591fa): each is a queue of its own ahead of theirs, so the round-robin below takes it
+// 2026-10-10 C23, session 5e550023): each is a queue of its own ahead of theirs, so the round-robin below takes it
 // first. Only the files already hit are matched, so the ask fires exactly when it did before.
 function namedFirst(docs: Docs, hits: Hit[], keep: (hit: { id: string, domain: string, files: string[] }) => boolean = () => true): Hit[] {
   if (typeof docs.namingSections !== 'function') return hits;
@@ -1232,7 +1232,7 @@ function projectWrites(command: string): string[] {
 // An interpreter write through a computed path is UNKNOWN_INTERPRETER_WRITE - a source write only under a root the command
 // names (unknownRoots), where a patch or a migration with no project (UNKNOWN_SOURCE_WRITE) always is one; a `$NAME`
 // target is expanded from the same command's assignment, and one still holding a `$` names no file - it filled
-// COMPACT-STATE's 'files written' with `$S/demo.pw` and `$G` (audit 2026-10-10, sessions 68da4b6b, 758ce661).
+// COMPACT-STATE's 'files written' with `$S/demo.pw` and `$G` (audit 2026-10-10, sessions 5e550045, 5e550101).
 const UNKNOWN_INTERPRETER_WRITE = '<unknown interpreter write>';
 const REMOVE_VERBS = new Set(['rm', 'unlink', 'rmdir']);
 const isUnknown = (t: unknown): boolean => t === UNKNOWN_SOURCE_WRITE || t === UNKNOWN_INTERPRETER_WRITE;
@@ -1255,7 +1255,7 @@ export function writeTargets(command: string): string[] {
 }
 // The source roots a write the shell route could not name may land in: each root the command itself names as a path
 // segment. A `node -e` writing to a computed `$TMP/final.json`, naming no root, writes no source (audit 2026-10-20 C25,
-// 4f2bfdee: held twice as 'Before changing src/*', five messages to clear). A root that is the project itself ('.', '')
+// 5e550004: held twice as 'Before changing src/*', five messages to clear). A root that is the project itself ('.', '')
 // is named by every command, as before.
 export function unknownRoots(command: string, roots: string[]): string[] {
   const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -1369,7 +1369,7 @@ export function consultedBy(input: HookInput, paths: string[], docRoots: string[
   if (hits.length && (name === 'Grep' || reads)) return hits;
   // A resume reads its plan, and the plan's `Oriented:` line names the sections the design read: those sections count as
   // read, so the first edit of a /clear resume is not held for docs the plan already carries (audit 2026-10-20 C25,
-  // 6dba16e2 / b5f384d2 / 1b432dd2: 3 of 3 resumes of one story opened on that hold). A plan naming none earns nothing.
+  // 5e550107 / 5e550079 / 5e550076: 3 of 3 resumes of one story opened on that hold). A plan naming none earns nothing.
   if (plansRels.length && reads) {
     const plans = paths.filter((p) => /\.md$/i.test(p) && plansRels.some((d) => p.startsWith(`${d}/`) && !p.slice(d.length + 1).includes('/')));
     return plans.flatMap((p) => orientedRefs(path.resolve(process.env.CLAUDE_PROJECT_DIR || '.', p), docs));
@@ -1437,7 +1437,7 @@ function blockRow(root: string, input: HookInput, reason: string, extra: { mode?
 
 // A plan stamped `Completed:` is a record (task-solve's CLOSE): new scope after it opens a NEW plan file, or runs under a
 // stated `ungated: <why>`. Four form fixes were written into a stamped plan and counted as that cycle's files (audit
-// 2026-10-10, session 84eedb4b). A write to `<docs-path>/work/plans/<name>.md` carrying a Completed stamp is denied unless
+// 2026-10-10, session 5e550024). A write to `<docs-path>/work/plans/<name>.md` carrying a Completed stamp is denied unless
 // every line it adds or removes is a stamp line (Gated / Approved / Conformance / Completed / Status / Deviations /
 // Result) - an Edit by its strings, a Write against the file on disk, a shell write always (its change cannot be read).
 // The close that WRITES the stamp is not yet closed (the 2026-10-17 usage audit: its own edits right after `Completed:`
@@ -1555,7 +1555,7 @@ function planFolderWrite(input: HookInput, root: string): boolean {
       const plan = layout.planOf(abs);
       if (!plan || plan.shape !== 'folder') continue;
       // A command removing the whole plan - its json beside its Markdown or its folder, and writing neither back - drops a
-      // plan, never forges its state (session eb8ad61b, 2026-11-25: a scrapped plan folder could not be removed at all).
+      // plan, never forges its state (session 5e550002, 2026-11-25: a scrapped plan folder could not be removed at all).
       // The Markdown alone keeps its approved-plan check (review 2026-11-27).
       if (/^(?:status|scoring)\.json$/.test(path.basename(abs)) && removed.has(abs) && !rewritten.has(abs)
         && (removed.has(path.join(plan.dir, `${plan.id}.md`)) || removed.has(path.resolve(plan.dir)))) continue;
@@ -1644,7 +1644,7 @@ function stampedPlanWrite(input: HookInput, root: string): boolean {
 
 // The architecture capture writes only once verification is FINISHED, and prose did not hold it: the run announced
 // 'Verification is done', made its first Edit, then dispatched a sixth analyzer and kept editing while it ran (audit
-// 2026-10-20 C43, add5a91e: 114 reference Edits interleaved with probes, the context compacted mid-write). So a write
+// 2026-10-20 C43, 5e550027: 114 reference Edits interleaved with probes, the context compacted mid-write). So a write
 // to the map (`<docs-path>/awareness/`'s map files, or the legacy `architecture/` home) by the main session - a file
 // tool, a shell write, a `docs.js set` of a map ref - is denied while a capture analyzer seat this session dispatched has not handed back. Once per dispatch: the same
 // write sent again while that seat is still out passes as a logged `seat-bypass`. A seat's own call, an unreadable
@@ -1877,7 +1877,7 @@ function preToolUse(input: HookInput, root: string, docs: Docs, state: State) {
   if (!isWrite) return;
   const inRoots = (p: string): boolean => roots.some((x) => p === x || p.startsWith(`${x}/`));
   let targets = wrote.map(unWorktree).filter(inRoots).filter((p) => !pluginStateOnly([p], root));
-  // A run artifact is no source change (audit 2026-10-11 SD09, session 5f9fec85: `rm -f` of a git-ignored `.trx` under
+  // A run artifact is no source change (audit 2026-10-11 SD09, session 5e550021: `rm -f` of a git-ignored `.trx` under
   // a test project's TestResults/ was held and a 3,606-char section pasted beside it). A path git ignores, or one under a
   // TestResults/ folder, leaves the hold's targets; a tracked file is never ignored, so its edit is still held.
   if (targets.length) {
@@ -1908,8 +1908,8 @@ function preToolUse(input: HookInput, root: string, docs: Docs, state: State) {
   let hits: ReturnType<Docs['where']> = [];
   try { hits = docs.where(targets, 3).filter((h) => notPrefs(h.file) && !isRecomputedRef(docs, h.id)); } catch {}
   // Only a section that DECLARES a cover of the target is pasted (audit 2026-10-10 C03 / C23: a word match on a
-  // cover-less section was pasted as 'the convention this change follows' for a test helper - ab61627f, f24eb967 - and
-  // a module-size inventory for a one-line fix - 8f44a003); word-only hits are named as candidates, and the hold does
+  // cover-less section was pasted as 'the convention this change follows' for a test helper - 5e550142, 5e550008 - and
+  // a module-size inventory for a one-line fix - 5e550053); word-only hits are named as candidates, and the hold does
   // not repeat. The code style is a preferences doc since 2026-10-21, handed over by preferences-session.js.
   const covering = hits.filter((h) => { try { return h.covers && h.covers.length > 0 && docs.matches(h.covers, (targets[0] as string)); } catch { return false; } });
   const first = covering[0];
@@ -1983,7 +1983,7 @@ function askLines(docs: Docs, files: string[], refs: AskRow[]): string[] {
     '',
     '  Yes -> reply: docs ok',
     `  No  -> rewrite ${one ? 'the section' : 'each section your change made untrue'}, then run`,
-    // where the new text comes from (audit 2026-10-11 SD09, session 2ca8e8ee: the model grepped and read docs.js twice to
+    // where the new text comes from (audit 2026-10-11 SD09, session 5e550009: the model grepped and read docs.js twice to
     // find out, ~1.0M): a file on stdin, as `show` prints the section
     ...refs.map((r) => `           ${READ} set ${r.id} --expect ${r.hash} < <file holding its new text>`),
     `         (the section's new text as \`show\` prints it - from a file as above, or piped in)`,
@@ -2046,7 +2046,7 @@ function finishAsk(docs: Docs, files: string[], asks: AskRow[], warnings: WarnRo
 
 // The IDLE spans of this session: gaps of at least 10 minutes between two consecutive transcript rows, when no model
 // call and no tool of this session ran. An unclaimed change whose file was last written well inside one was made
-// outside the session - the user's own edit in an IDE during a break (audit 2026-10-11 SD09, session fdce35ae: 'you
+// outside the session - the user's own edit in an IDE during a break (audit 2026-10-11 SD09, session 5e550018: 'you
 // changed Directory.Build.props' for a version bump made in a 4h33m gap). The newest 32MB of the transcript is read; a
 // file written within 30s of either edge, or with no transcript, stays the session's.
 const IDLE_GAP_MS = 10 * 60 * 1000;
@@ -2222,7 +2222,7 @@ function stop(input: HookInput, root: string, docs: Docs, state: State) {
   }
   // A turn that ends while work this session launched still runs is a PAUSE, not the close: the ask waits for a later
   // Stop, since it is made once per session and spent here it never reaches the real close (audit 2026-10-20 C25,
-  // 0685cd0b: 'coded, but I can't build or test it yet' under a background watch drew 10 messages of doc edits at ~310k
+  // 5e550078: 'coded, but I can't build or test it yet' under a background watch drew 10 messages of doc edits at ~310k
   // for code that had not built). At most MAX_DEFERS times, so a server left running all session cannot silence it.
   if (liveBackgroundWork(input) && (state.deferred || 0) < MAX_DEFERS) {
     state.deferred = (state.deferred || 0) + 1;

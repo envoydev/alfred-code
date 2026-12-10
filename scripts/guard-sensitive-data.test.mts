@@ -320,7 +320,7 @@ test(`final review C2: a case variant of the store's name or its data root is th
     }
 });
 
-// audit 2026-10-20 C17 (fabea019): after a refusal the model built the store's name in pieces; the dump and the copy then
+// audit 2026-10-20 C17 (5e550094): after a refusal the model built the store's name in pieces; the dump and the copy then
 // passed unjudged. A name assembled from literals the same command assigned is expanded by the shared reader first.
 test(`audit 2026-10-20 C17: a store name built by concatenation is the store - refused when carried, and when read where no masker runs [${FILE}]`, () => {
     const { dir } = project('concat', { file: FILE });

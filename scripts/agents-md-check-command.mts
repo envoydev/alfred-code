@@ -320,7 +320,7 @@ function patternSpans(line: string, spans: Span[]): Set<number>
 // from there as well (audit 2026-10-11 SD04: a run script beside the repo raised a row on every run of four sessions).
 const PARENT_DIR = /\bparent\s+(?:directory|folder|dir)\b|\b(?:one|a)\s+(?:level|folder|directory)\s+(?:up|above)\b/i;
 // A line naming a generated rule points at it, as the outline asks - its words are no copied authoring text (audit
-// 2026-10-11 SD04, session 6288ad94: a correct pointer reworded to silence the row). The generated rules by name
+// 2026-10-11 SD04, session 5e550050: a correct pointer reworded to silence the row). The generated rules by name
 // (scripts/install/selection.mts GENERATED_FILES: the architecture marker an install not yet past the 2026-10-29 merge
 // still holds, the one awareness rule of 2026-10-16, the 2.8.0 preferences rule, and the awareness names before the merge) plus the `alfred-project-*` / `project-*` spellings
 // before them - every other `alfred-*` stem is the shipped baseline's, never generated. agents-md-check.test.mts holds
@@ -748,7 +748,7 @@ function listMain(root: string, targets: string[], { out, err, template = null }
     return 0;
 }
 
-// The improve pass's section compare, stated by the script (audit 2026-10-11 SD04, session bca100bd: the compare never
+// The improve pass's section compare, stated by the script (audit 2026-10-11 SD04, session 5e550049: the compare never
 // read the outline and the close said nothing about it). Each numbered section of the template's authoring outline is
 // matched against the file's live `##`-`######` headings by its title words or a common heading for it; section 1 is
 // the paragraph under the H1. A heuristic listing: `lacks` names a candidate addition, which still needs a fact.

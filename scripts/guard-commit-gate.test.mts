@@ -495,7 +495,7 @@ test('U26a: a message-only amend --only judges no staged file', () => {
   assert.equal(gateIn(dir, 'git commit --amend --only -F - late.js'), 2, 'a named path is taken in and scanned');
 });
 
-// U26b (usage audit 2026-11-03, 75b9108a L329): 'commit' as the first half of a noun ('commit messages', 'commit description')
+// U26b (usage audit 2026-11-03, 5e550111 L329): 'commit' as the first half of a noun ('commit messages', 'commit description')
 // neither consents nor refuses - the audit's quote opened 'Commit now' and was refused for a 'not' before 'at commit description'.
 test('U26b: a noun use of commit neither consents nor refuses', () => {
   const dir = scratchRepo();
@@ -509,7 +509,7 @@ test('U26b: a noun use of commit neither consents nor refuses', () => {
   assert.equal(commit('commit it, the commit hash can change'), 0, 'a verb beside a noun use');
 });
 
-// U26c (usage audit 2026-11-03, 75b9108a L345): `git add -- ${=G1}` names its paths through a zsh split the gate cannot read
+// U26c (usage audit 2026-11-03, 5e550111 L345): `git add -- ${=G1}` names its paths through a zsh split the gate cannot read
 // before the command runs, so the commit is counted on the whole tree - by design - and the denial now names that word.
 test('U26c: a path word built at run time counts the whole tree, and the denial names it', () => {
   const dir = scratchRepo();
@@ -1208,7 +1208,7 @@ const gateWith = (dir: string, command: string, extra = {}, env = {}) => runIn('
 test('audit 2026-10-10 C01: a verify Skill call past the old 256KB tail still counts as run in this session', () => {
   const dir = scratchRepo();
   const skill = { type: 'assistant', message: { id: 'm0', content: [{ type: 'tool_use', id: 't0', name: 'Skill', input: { skill: 'task-verify-code' } }] } };
-  // 1.3MB of later rows between the Skill call and the commit (84eedb4b: the call sat 1.33MB back)
+  // 1.3MB of later rows between the Skill call and the commit (5e550024: the call sat 1.33MB back)
   const filler = Array.from({ length: 1300 }, (_, i) => ({ type: 'assistant', message: { id: `f${i}`, content: [{ type: 'text', text: 'x'.repeat(1000) }] } }));
   const tp = writeTranscript(dir, 'far-skill', [skill, resultRow(), ...filler]);
   const launched = writeTranscript(dir, 'far-launched', [skill, ...filler]);
@@ -1395,7 +1395,7 @@ test('audit 2026-10-10 C17: an answered: ask that came before every review is no
   // a file changed after the pick (a review fix) - the review still saw it, at 09:20 before the 09:25 review
   fs.utimesSync(path.join(dir, 'a.txt'), new Date('2026-10-10T09:20:00Z'), new Date('2026-10-10T09:20:00Z'));
   const r = gateWith(dir, 'git commit -am x', { transcript_path: early });
-  assert.equal(r.status, 2, 'the ask was answered before the review ran, and a file changed after it (a3d497f8)');
+  assert.equal(r.status, 2, 'the ask was answered before the review ran, and a file changed after it (5e550044)');
   assert.match(r.stderr, /was answered before any review ran in this session, and a\.txt changed after it/);
   fs.utimesSync(path.join(dir, 'a.txt'), new Date('2026-10-10T08:00:00Z'), new Date('2026-10-10T08:00:00Z'));
   assert.equal(gateWith(dir, 'git commit -am x', { transcript_path: late }).status, 0, 'review, then the ask');
@@ -1519,7 +1519,7 @@ test('2026-10-22 review proof: a VERIFIED line naming a review needs a run of th
   }
 });
 
-// 2026-11-04, the prose A/B's checkpoint case 87c667c8: the checkpoint loaded review-code, review-security and the done
+// 2026-11-04, the prose A/B's checkpoint case 5e550112: the checkpoint loaded review-code, review-security and the done
 // gate back to back and was refused three times. A text block is one result line however many `Findings` lines it holds
 // (a report's `**Findings:**` header and its closing `Findings:` line are one review's), so each review's report needs a
 // reply of its own, and the refusal says so.
@@ -2127,11 +2127,11 @@ test('audit 2026-10-10 C17: a refused consent quote names the option the user pi
   const tp = writeTranscript(dir, 'picked', [{ type: 'user', timestamp: '2026-10-10T14:52:00Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'answered' }] }, ...userPick(), toolUseResult: { answers: { 'Publish now?': 'Publish (Recommended)' } } }]);
   writeReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir), { auth: 'authorized: "commit and oush to develop"' }));
   const r = gateWith(dir, 'git push', { transcript_path: tp });
-  assert.equal(r.status, 2, 'a typo carries no publish verb (bda299a8)');
+  assert.equal(r.status, 2, 'a typo carries no publish verb (5e550064)');
   assert.match(r.stderr, /this session's latest ask was answered "Publish \(Recommended\)"; a picked option is written `answered: Publish \(Recommended\)`/);
 });
 
-// Audit 2026-10-11 SD16, session 2ca8e8ee: a throwaway replay commit in a DETACHED scratch worktree (`cd "$WT"`, WT
+// Audit 2026-10-11 SD16, session 5e550009: a throwaway replay commit in a DETACHED scratch worktree (`cd "$WT"`, WT
 // assigned in the same command) was judged in the project's 39-file tree and held for its receipt.
 test('audit 2026-10-11 SD16: a literal cd "$WT" is followed, and a detached scratch worktree under the temp dir is no project history', () => {
   const dir = scratchRepo();

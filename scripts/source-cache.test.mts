@@ -331,7 +331,7 @@ test("the protocol's bash snippet keeps its run marker under $TMPDIR, and a seco
         assert.match(second, new RegExp(` seed=\\S+ ACCOUNT=${path.join(home, '.claude').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} MARK=`), 'REUSING prints it too');
         assert.match(second, new RegExp(` MARK=${groupAt(printed, 3).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'), 'REUSING prints the same MARK=');
         assert.match(second, new RegExp(`^REUSING TMP=${groupAt(m).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} WIN=\\S+ 0\\.10\\.0 `, 'm'), 'the next call finds the same $TMP and names its version');
-        // audit 2026-10-11 (sessions a9e06780 / bca100bd): a marker another session left - its cleanup rejected -
+        // audit 2026-10-11 (sessions 5e550055 / 5e550049): a marker another session left - its cleanup rejected -
         // was reused 17 h later with a newer release installed. Only this session's own marker is reused.
         const other = execFileSync('bash', [script], { cwd: home, encoding: 'utf8', env: { ...env, CLAUDE_CODE_SESSION_ID: 'sess-b' } });
         const fresh = other.match(/^RESOLVED TMP=(\S+) /m);
@@ -352,7 +352,7 @@ test("the protocol's bash snippet keeps its run marker under $TMPDIR, and a seco
     }
 });
 
-// audit 2026-10-11, session 5b9ce9c5: the Windows Bash tool handed the shell a Windows-form PATH
+// audit 2026-10-11, session 5e550052: the Windows Bash tool handed the shell a Windows-form PATH
 // (`C:\...;C:\...`), so no coreutils and no node resolved - and the block ran on, printing a success-shaped
 // `RESOLVED TMP= ?` over an empty marker (216k to repair). The PATH is set INSIDE the shell, the way that
 // session met it, so the case runs on every OS: where the heal finds every tool the run resolves for real,

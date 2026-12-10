@@ -414,7 +414,7 @@ function whereAmong(current: Section[], paths: string[], limit: number, news: st
 }
 
 // The sections whose OWN text (subsections aside) names one of these repo paths verbatim - the surest sign a section
-// states a fact about that file, a count or a shape (audit 2026-10-10 C23, session f6c591fa: the watch entry's three
+// states a fact about that file, a count or a shape (audit 2026-10-10 C23, session 5e550023: the watch entry's three
 // sections stated no count for the changed contract, and the two naming it with a count were never offered). History
 // is never offered; the most paths named first, then the shorter text. `keep({ id, domain })` drops a section before
 // the cap, so a caller leaving a domain out still gets its full count of the rest.
@@ -762,7 +762,7 @@ const stripMd = (s: unknown) => String(s).replace(/\.md$/, '');
 // that was never named).
 // A filesystem path to a doc (`.alfred/docs/awareness/references/patterns.md`, absolute or project-relative) is the
 // same ref with the docs root in front: the root is stripped first, so the domain segment it leaves resolves as usual
-// (audit 2026-10-20 C27, ce3fd60a / add5a91e: 5 of 6 seats' first call was refused, the hint repeating the wrong form).
+// (audit 2026-10-20 C27, 5e550093 / 5e550027: 5 of 6 seats' first call was refused, the hint repeating the wrong form).
 function stripDocsRoot(ref: unknown) {
   const s = path.sep === '\\' ? String(ref).replace(/\\/g, '/') : String(ref);
   const abs = DOCS_ROOT.split(path.sep).join('/');
@@ -1253,7 +1253,7 @@ function allSections(): Section[] {
 // not a bare section id directly - a section's own id never carries a domain, so a domain-qualified ref must be
 // routed through findFile like every other reader before it can be matched against one.
 // The Known ceilings register only grows: the build closes append rows and the capture carries them row for row, so the
-// section passed its size cap and stayed there (audit 2026-10-20 C27, ce3fd60a: 10,171 chars). A row is CLOSED when its
+// section passed its size cap and stayed there (audit 2026-10-20 C27, 5e550093: 10,171 chars). A row is CLOSED when its
 // revisit cell opens on lifted / closed / resolved / done (the build that lifted it marks it so). `ceilings` lists them;
 // `--prune` moves them to history/known-ceilings-closed.md (history, never read at orientation) and rewrites the section
 // without them. A row whose where path (one holding a '/') is gone is only named STALE, never moved: a rename or a move
@@ -1793,7 +1793,7 @@ export function lint(domain?: string | undefined, { part = null }: { part?: stri
       if (!hist && s.ownChars > MAX_SECTION_CHARS) {
         // The map's Known ceilings is a register the build closes append rows to and the capture carries row for row
         // (doc-shapes.md): no run may split it, so the cap would be a PROBLEM row nothing can close (audit 2026-10-20
-        // C27, add5a91e / ce3fd60a: 7,858 then 10,171 chars, red on every capture). Its size stays visible as a note.
+        // C27, 5e550027 / 5e550093: 7,858 then 10,171 chars, red on every capture). Its size stays visible as a note.
         if (s.declaredId === KNOWN_CEILINGS && isMapFile(f) && MAP_KEYS.includes(relKey(f))) notes.push(`${key(f)}#${KNOWN_CEILINGS} is ${s.ownChars} chars (a row register: carried row for row, exempt from the ${MAX_SECTION_CHARS} cap; 'docs.js ceilings --prune' moves its closed rows to history)`);
         else problems.push(`oversized section (${s.ownChars} chars, cap ${MAX_SECTION_CHARS}): ${key(f)}#${s.declaredId || slug(s.heading)} - split it`);
       }
@@ -1801,7 +1801,7 @@ export function lint(domain?: string | undefined, { part = null }: { part?: stri
     // A file the architecture capture wrote in its latest pass (its `Captured:` stamp, written within WRITE_PASS_MS of the
     // map) owes `covers` lines by its shape, so a rewrite that dropped them is a PROBLEM that run can fix; a file it did
     // not touch, a human-authored one or another domain's keeps the note, since the capture may not rewrite it (audit
-    // 2026-10-20 C27, 29e4002f: five rewritten reference files closed on the note alone).
+    // 2026-10-20 C27, 5e550091: five rewritten reference files closed on the note alone).
     if (!hist && secs.length && !COVERLESS_DOMAINS.has(fileDomain(f)) && !secs.some((s) => s.covers.length)) {
       if (isMapFile(f) && CAPTURE_STAMP.test(raw.slice(0, HEAD_SNIFF_CHARS)) && sameWritePass(f)) problems.push(`no section declares covers: ${relKey(f)} - the capture's shape gives every section a <!-- covers: --> line`);
       else notes.push(`no section declares covers: ${relKey(f)}`);
@@ -1869,7 +1869,7 @@ export function lint(domain?: string | undefined, { part = null }: { part?: stri
   return { problems, notes };
 }
 
-// `onFile(file, n)` hears each file it rewrote (audit 2026-10-11, session d9035363: the CLI printed only a total, so
+// `onFile(file, n)` hears each file it rewrote (audit 2026-10-11, session 5e550057: the CLI printed only a total, so
 // the usage analyzer could not name the 13 ids it wrote into two files).
 function seedIds(onFile: (file: string, count: number) => void = () => {}): number {
   let added = 0;
@@ -2186,11 +2186,11 @@ export function snapshot(): Snapshot | null {
 }
 
 // Of the files the tree diff since the snapshot's HEAD names, only those a commit made SINCE the snapshot touched (audit
-// 2026-10-10 C23, session 349e4825: a checkout brought staging's own commit in, and the Stop ask said 'you changed' a
+// 2026-10-10 C23, session 5e550006: a checkout brought staging's own commit in, and the Stop ask said 'you changed' a
 // file the session never touched). A commit a checkout, pull or merge brought in was made before the snapshot, and a
 // merge commit's diff is what it brought, so neither counts; the tree diff stays the outer bound, so a change made and
 // reverted stays out. A snapshot taken before this (no `at`), or a range git cannot list, keeps the whole diff.
-// The committer clock alone cannot tell a replay (audit 2026-10-11 SD09, sessions cc87fa6c / e7c8cbb6: a `rebase` and a
+// The committer clock alone cannot tell a replay (audit 2026-10-11 SD09, sessions 5e550026 / 5e550028: a `rebase` and a
 // `pull` brought commits whose committer time is after the snapshot, and the Stop ask said 'you changed' files the
 // session never edited). HEAD's reflog since the snapshot says how each commit arrived: a `commit` entry (plain, amend,
 // initial) is the session's own; a rebase / pull --rebase / cherry-pick pick is a replay, its own only when the commit

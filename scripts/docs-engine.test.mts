@@ -1053,7 +1053,7 @@ test('lint <domain> limits the rows to that domain; no argument keeps the whole 
 test('seed-ids adds missing ids once; a second run changes nothing; duplicate headings get distinct ids', () => {
   const r = repo({ docs: { 'references/p.md': '## Orders\nA.\n\n## Orders\nB.\n\n## Users\n<!-- id: users -->\nC.\n' } });
   try {
-    // audit 2026-10-11, session d9035363: one line per file rewritten, as shown() prints it, before the total
+    // audit 2026-10-11, session 5e550057: one line per file rewritten, as shown() prints it, before the total
     assert.strictEqual(r.cli(['seed-ids']).stdout, 'ids added: .claude/docs/architecture/references/p.md (+2)\n2 ids added\n');
     const once = r.read('.claude/docs/architecture/references/p.md');
     assert.match(once, /<!-- id: orders -->[\s\S]*<!-- id: orders-2 -->/);
@@ -1197,7 +1197,7 @@ test('a mistyped or unknown leading segment throws instead of composing a path i
   } finally { r.rm(); }
 });
 
-// Audit 2026-10-20 C27 (sessions ce3fd60a, add5a91e): a filesystem path under the docs root - what a seat brief or a
+// Audit 2026-10-20 C27 (sessions 5e550093, 5e550027): a filesystem path under the docs root - what a seat brief or a
 // file listing spells - was refused, 5 of 6 seats' first call. The root is stripped, so the path resolves as its ref.
 test('a docs-root-prefixed path resolves like its section ref, relative, ./ and absolute', async () => {
   const r = twoDomainFixture();
@@ -1215,7 +1215,7 @@ test('a docs-root-prefixed path resolves like its section ref, relative, ./ and 
   } finally { r.rm(); }
 });
 
-// Audit 2026-10-20 C27 (add5a91e, ce3fd60a): Known ceilings is a row register the capture must carry row for row, so
+// Audit 2026-10-20 C27 (5e550027, 5e550093): Known ceilings is a row register the capture must carry row for row, so
 // its cap row could never be closed; any other section over the cap still fails.
 test('lint: the map\'s Known ceilings over the cap is a note; another oversized section is still a problem', () => {
   const big = (id: string) => `## ${id.replace(/-/g, ' ')}\n<!-- id: ${id} -->\n<!-- covers: src/** -->\n${'| a | b | c |\n'.repeat(500)}`;
@@ -1313,7 +1313,7 @@ test('set: a repo with no commit yet writes for its named branch, never .branche
   }
 });
 
-// Audit 2026-10-20 C27 (29e4002f): a capture rewrote reference files without covers lines and closed on a note.
+// Audit 2026-10-20 C27 (5e550091): a capture rewrote reference files without covers lines and closed on a note.
 test('lint: a capture-stamped file of this write pass with no covers is a problem; an untouched or unstamped one a note', () => {
   const STAMP = '`Captured: develop@ad485db0, 2026-10-13`\n\n';
   const bare = (id: string) => `## ${id}\n<!-- id: ${id} -->\nText.\n`;

@@ -117,7 +117,7 @@ test('SKF2-09: the solve flows quote the hook\'s two numbers, never a static rec
         assert.match(b, /\(this session's carry per message, a fresh one's cold floor\)/, d);
         assert.doesNotMatch(b, /audit 2026-10-20 C07/, `${d}: the audit breadcrumb lives in evidence.md`);
     }
-    assert.match(read('stack/skills/task-solve/references/evidence.md'), /audit 2026-10-20 C07, fabea019/);
+    assert.match(read('stack/skills/task-solve/references/evidence.md'), /audit 2026-10-20 C07, 5e550094/);
 });
 
 // Row 4 (DRIFTED): on npm 12 `--ignore-scripts` overrides `allowScripts` and skips the approved scripts too

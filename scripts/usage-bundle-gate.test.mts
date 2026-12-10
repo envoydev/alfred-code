@@ -1,6 +1,6 @@
 // The usage audit's bundle gate (stack/skills/capture-usage-report/scripts/bundle-gate.js): the batch closes at 12 bundles
 // OR at the first bundle boundary past the install's fresh-session trigger, and the same per-bundle call rewrites the
-// SUMMARY's bundle list. Audit 2026-10-11 SD12, session ae38c08f: a 12-bundle single-turn run on a 1M window crossed the
+// SUMMARY's bundle list. Audit 2026-10-11 SD12, session 5e550054: a 12-bundle single-turn run on a 1M window crossed the
 // 400k trigger after bundle 4 and peaked at 719.5k (48.15M of 68.6M cache-read at or above 400k) with no Stop and no
 // compaction to offer a fresh session; and SUMMARY.md was written after 8 bundles and after 12, not after each.
 // Every case runs on every OS: the inputs are files, the engine is the stack's own fresh-session.mts.
@@ -40,7 +40,7 @@ function gate(args: string[], { cwd = project(), env = {} }: { cwd?: string; env
     return { code: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
 }
 
-test('SD12 ae38c08f#3: past the fresh-session trigger the batch closes at this boundary, under it the next bundle runs', () =>
+test('SD12 5e550054#3: past the fresh-session trigger the batch closes at this boundary, under it the next bundle runs', () =>
 {
     const past = gate(['--done', '5', '--transcript', transcript('past', 450000)]);
     assert.equal(past.code, 0, past.err);
@@ -52,7 +52,7 @@ test('SD12 ae38c08f#3: past the fresh-session trigger the batch closes at this b
     assert.match(gate(['--done', '4', '--transcript', transcript('over', 400001)]).out, /^BUNDLE-GATE: CLOSE - context 400,001 is past the fresh-session trigger 400,000/);
 });
 
-test('SD12 ae38c08f#3: the 12-bundle bound still closes on its own; a switched-off trigger or an unreadable context leaves only it', () =>
+test('SD12 5e550054#3: the 12-bundle bound still closes on its own; a switched-off trigger or an unreadable context leaves only it', () =>
 {
     assert.match(gate(['--done', '12', '--transcript', transcript('bound', 150000)]).out, /^BUNDLE-GATE: CLOSE - 12 of 12 bundles, the batch bound/);
     assert.match(gate(['--done', '11', '--transcript', transcript('off', 900000)], { env: { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '0', ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: '0', ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '0' } }).out,
@@ -73,7 +73,7 @@ test('SD12 ae38c08f#3: the 12-bundle bound still closes on its own; a switched-o
     assert.equal(gate([]).code, 2);
 });
 
-test('SD12 ae38c08f#3: the live session is found by CLAUDE_CODE_SESSION_ID under the account projects folder', () =>
+test('SD12 5e550054#3: the live session is found by CLAUDE_CODE_SESSION_ID under the account projects folder', () =>
 {
     const acct = path.join(TMP, 'acct2');
     const dir = path.join(acct, 'projects', 'C--Work-App');
@@ -83,7 +83,7 @@ test('SD12 ae38c08f#3: the live session is found by CLAUDE_CODE_SESSION_ID under
     assert.match(r.out, /^BUNDLE-GATE: CLOSE - context 520,000 is past the fresh-session trigger 400,000/);
 });
 
-test('SD12 ae38c08f#6: --summary rewrites the bundle list in SUMMARY.md from the bundles on disk, the rest of the file kept', () =>
+test('SD12 5e550054#6: --summary rewrites the bundle list in SUMMARY.md from the bundles on disk, the rest of the file kept', () =>
 {
     const root = path.join(TMP, 'usage-report');
     const bundle = (sid: string, { start = '2026-10-05T16:11:59.967Z', fill = false, crlf = false }: { start?: string; fill?: boolean; crlf?: boolean } = {}) =>
@@ -114,7 +114,7 @@ test('SD12 ae38c08f#6: --summary rewrites the bundle list in SUMMARY.md from the
     assert.match(fs.readFileSync(path.join(fresh, 'SUMMARY.md'), 'utf8'), /^\| `dddd4444` \| 2026-10-05 \|/m, 'no SUMMARY yet: the file is created with the block');
 });
 
-// Audit 2026-10-20 C40, 4d71a1b3: the gate said `next` 1,688 under the trigger after bundles that had grown the context
+// Audit 2026-10-20 C40, 5e550138: the gate said `next` 1,688 under the trigger after bundles that had grown the context
 // 26.7k and 15.0k, and that bundle ended 15.1k past it. The gate's own earlier readings in the transcript give the run's
 // largest growth between bundles; a margin under it closes now.
 function withReadings(name: string, readings: number[], ctx: number): string
@@ -133,7 +133,7 @@ function withReadings(name: string, readings: number[], ctx: number): string
     return file;
 }
 
-test('C40 4d71a1b3#2: a margin under the run\'s largest growth between bundles closes the batch before the bundle that would cross', () =>
+test('C40 5e550138#2: a margin under the run\'s largest growth between bundles closes the batch before the bundle that would cross', () =>
 {
     // the audited shape: 340.0k -> 366.7k (+26.7k) -> 381.7k (+15.0k) -> 398.3k now, 1,688 under the trigger
     const audited = gate(['--done', '3', '--transcript', withReadings('audited', [340000, 366700, 381700], 398312)]);

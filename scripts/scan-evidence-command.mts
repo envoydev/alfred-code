@@ -47,7 +47,7 @@ function leavesOut(dir: string, pruneRepos: boolean): boolean
 
 // Inside git, the files git keeps - tracked, plus untracked it does not ignore - so an ignored tool cache (a
 // mutation-test sandbox, a CLI build cache, a browser profile) is never read as a module (audit 2026-10-10,
-// session f10cb06a); the skip-list and the depth cap hold either way. Outside git, or where git lists nothing
+// session 5e550034); the skip-list and the depth cap hold either way. Outside git, or where git lists nothing
 // (an ignored root), the folder walk. `nested`, when given, collects each folder below the root holding a `.git` entry
 // (a repo of its own, file or folder) the folder walk read into - git's own listing never enters one.
 // `exclude` (root-relative posix folders) drops a path under one on the git branch and is not entered on the folder branch

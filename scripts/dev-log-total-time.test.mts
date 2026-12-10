@@ -66,7 +66,7 @@ test('several ticket ids before the bracket still read the bracket', () =>
     assert.strictEqual(r.minutes, 135, r.stdout);
 });
 
-// Audit 2026-10-11, session 5f9fec85: a compact `(1h15m)` read as 15m (the unit's lookahead refused a digit,
+// Audit 2026-10-11, session 5e550021: a compact `(1h15m)` read as 15m (the unit's lookahead refused a digit,
 // so the `h` before `15m` never matched), and the shipped day printed 6h 30m where its lines sum to 7h 30m.
 // Every spelling the skill accepts, with and without the space, with a decimal point and a decimal comma.
 test('every accepted unit spelling reads in full, compact or spaced', () =>
@@ -96,7 +96,7 @@ test('a unit word other than h / m is unreadable: the drafted line is respelled 
     }
 });
 
-test('the 5f9fec85 day sums to its lines, not to a misparse', () =>
+test('the 5e550021 day sums to its lines, not to a misparse', () =>
 {
     const r = run(['1 ABC-1 (3h) - a.', '2 ABC-1 (2h) - b.', '3 ABC-1 (1h) - c.', '4 ABC-1 (1h15m) - d.', '5 ABC-1 (15m) - e.']);
     assert.strictEqual(r.status, 0, r.stderr);

@@ -163,7 +163,7 @@ if (cursorOff) process.exit(0);
           hook: path.basename(ENTRY_FILE),
           event: payload.hook_event_name || payload.tool_name || '',
           tool: payload.tool_name || '',
-          // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 0498718d - seat
+          // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 5e550039 - seat
           // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
           agent: payload.agent_id || null,
           tool_use_id: payload.tool_use_id || null,
@@ -216,8 +216,8 @@ const EVENT = payload.hook_event_name || '';
 const IS_SKILL_CALL = payload.tool_name === 'Skill';
 // THE POST-COMPACTION HOLD (audit 2026-10-10 C09). The compact start below only INJECTS - SessionStart cannot block -
 // and the injection lost to the harness's own summary line, 'Continue the conversation from where it left off without
-// asking the user any further questions', every time it was measured: six sessions went straight on (7fae0c39 ignored
-// it three times in one 80-minute turn, ~11.8M cache-read; adaa2ef3 built on for 101 messages). So the compact start
+// asking the user any further questions', every time it was measured: six sessions went straight on (5e550106 ignored
+// it three times in one 80-minute turn, ~11.8M cache-read; 5e550141 built on for 101 messages). So the compact start
 // leaves a one-shot marker, and the first call that CHANGES something after it - an edit, a shell command, a dispatch,
 // a phase Skill call - is denied once with the measured numbers, until an AskUserQuestion is answered or the turn says
 // the rest is a single short step. Reads (Read, Grep, Glob) pass: the plan header is read first.
@@ -249,7 +249,7 @@ function compactHoldFile() {
   const key = String(payload.transcript_path || payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
   return nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-compact-${key}.hold`);
 }
-// THE ASK-GAP ARM (audit 2026-10-20 C49, 8a1fb350): an ask answered after a long idle never reached the idle-gap offer -
+// THE ASK-GAP ARM (audit 2026-10-20 C49, 5e550097): an ask answered after a long idle never reached the idle-gap offer -
 // that route reads the gap since the last reply at a TYPED prompt, and here the gap sat inside the ask (posted 01:09,
 // answered 05:57); the first call after it re-cached ~170k and 52 messages ran at 198-244k. So a changing call whose
 // newest answered AskUserQuestion waited the idle wait or more leaves the idle route's hold, once per ask (a marker naming
@@ -428,12 +428,12 @@ const COMPACT_NOTE = `This session compacts instead of offering a fresh session 
 
 // The hold itself. Released - never denied again - once an ask was answered after the compaction, the turn wrote the
 // single-short-step line, a fresh session would not pay back with the cache warm (the engine's verdict - audit
-// 2026-10-10 C26, 758ce661: 120k carry over a 90k floor, the unconditional ask cost two turns), no person to ask
+// 2026-10-10 C26, 5e550101: 120k carry over a 90k floor, the unconditional ask cost two turns), no person to ask
 // (a live AUTO waiver included), or it has denied twice; a hold past 12h is stale. With no post-compaction reading yet
 // (ctx 0) the call passes and the hold stays armed, no denial spent, for the first changing call that has one. A seat's call is the parent's work in
 // flight, never held. One `compact-hold` row (`idle-hold` on the idle route) records how it ended.
 const SHORT_STEP_RE = /\b(?:single|one) short step\b/i;
-// AC-6 (session be3a0031: held after 9.8h idle for a task of ~3 messages under a quoted payback of ~26): the second exit,
+// AC-6 (session 5e550017: held after 9.8h idle for a task of ~3 messages under a quoted payback of ~26): the second exit,
 // work shorter than the payback the hold quoted. Its count must be under the payback the hold recorded at its denial; said
 // before any denial, the line form is taken as the single-short-step line is.
 const FEWER_RE = /\bfewer messages than the payback\b[^\n]*?~\s*(\d+)\s*messages?\b/i;
@@ -465,7 +465,7 @@ function shortStepSince(from: number, payback: number = 0): string {
 }
 // The hold waits for WORK: a shell command that writes nothing (no write target, no git write, by shell-writes.mts's
 // reader) is the reading a question needs, so it passes and keeps the hold standing - on the idle route (audit 2026-10-11
-// SD11) and the compaction route alike (audit 2026-10-20 C12, add5a91e: the first call after a compaction, a read-only
+// SD11) and the compaction route alike (audit 2026-10-20 C12, 5e550027: the first call after a compaction, a read-only
 // `cat COMPACT-STATE; grep`, was denied before any post-compaction context could be read - the next call would have read
 // 82k over a 74k floor and released the hold as not worth resuming, with no ask).
 function writesNothing(command: unknown) {
@@ -746,7 +746,7 @@ if (IS_HOLD_CALL && !IS_SKILL_CALL) {
   process.exit(0);
 }
 
-// THE IDLE-GAP ROUTE (audit 2026-10-10 C09, ca65b406): a next-day prompt after 19h02m idle re-cached 262.7k and ran 14
+// THE IDLE-GAP ROUTE (audit 2026-10-10 C09, 5e550067): a next-day prompt after 19h02m idle re-cached 262.7k and ran 14
 // messages at 289.9k with no fresh-session offer - the clock route lives only in the stop contract's AskUserQuestion
 // note, and that resume asked nothing. So the prompt that ENDS an idle gap past the wait since the last reply injects the
 // offer, once per gap, when a resume pays back with the cache warm (the engine's verdict) and the carry has grown the
@@ -805,7 +805,7 @@ function idleGapOffer() {
   }
   try { fs.writeFileSync(marker, String(last.at)); } catch { /* a lost marker offers twice at most */ }
   // The injection alone is spent on the first prompt even when that prompt is a question answered from context, and a
-  // work prompt minutes later went unasked (audit 2026-10-11 SD11: fdce35ae ran 98 messages at 238.6k-412.6k, 2ca8e8ee
+  // work prompt minutes later went unasked (audit 2026-10-11 SD11: 5e550018 ran 98 messages at 238.6k-412.6k, 5e550009
   // carried 342k-390k a message for 47). So the gap also leaves the compaction route's one-shot hold, marked `idle`:
   // the first CHANGING call after it is denied once with the numbers until an ask is answered (released as that hold
   // is - the single-short-step line, too little to recover, nobody at the terminal, two denials, 12h). A reading shell
@@ -922,7 +922,7 @@ function modeCommand(pre: Prelude, flags: ModeFlags, root: string, stamp: Approv
     + ` by itself here - /compact still works${allOff ? ' - the fresh-session offer is off here too, so nothing else relieves a full context' : ''}`
     + ms.said((r as WriteResult));
   // Claude Code reads the window when claude launches: a /clear in the same process kept the old one (usage audit
-  // 2026-11-19, 0fe48ef1: the mode was saved 21 s before its /clear, and the session compacted at 967.6k of 1M).
+  // 2026-11-19, 5e550105: the mode was saved 21 s before its /clear, and the session compacted at 967.6k of 1M).
   const id = (() => { try { return fresh.sessionModelId(); } catch { return null; } })();   // no engine: its own point
   const windowOf = id ? (r as WriteResult).windows[id] : undefined;
   return `[mode] auto-compact is ON: no fresh-session ask is made. From the next launch of claude - a /clear keeps the window this launch read - Claude Code compacts at ${
@@ -1182,7 +1182,7 @@ function skillHeads(root: string, skill: string): string[] {
 
 // The newest orchestration run this session started, and how: a SLASH command's body arrives once, as the expansion,
 // and is not re-attached after a compaction (the harness's `invoked_skills` attachment carries Skill-TOOL bodies only),
-// so a slash flow resumed from the summary alone - audit 2026-10-10 C09, 6ed392a5: the close ask dropped the
+// so a slash flow resumed from the summary alone - audit 2026-10-10 C09, 5e550102: the close ask dropped the
 // template's 'Commit now' option and both verbatim close lines, then a clarify, a re-ask and a typed redo. The whole
 // transcript is read in chunks (PreCompact is rare and the run's marker sits at its head).
 // The flows open at the compaction: the newest typed slash flow and every orchestration run the Skill tool started after
@@ -1418,13 +1418,13 @@ if (IS_SKILL_CALL && Object.prototype.hasOwnProperty.call(BUILTIN_REVIEW, skill.
 // A phase Skill call after a compaction is a change like any other (the post-compaction hold above).
 if (IS_SKILL_CALL) compactHold();
 
-// THE GATED STOPS (audit 2026-10-10 C19, b35afe70: spec-check printed `path: gated`, the plan was written and
+// THE GATED STOPS (audit 2026-10-10 C19, 5e550035: spec-check printed `path: gated`, the plan was written and
 // task-verify-plan ran 8s later with no stop, the gate's stop folded into the approval ask, and the 5 gaps the audit
 // fixed were never named - the one stop the user saw in 38 minutes was the approval). In a solve-task cycle whose spec
 // check printed `path: gated`, the GATE skill waits for a stop after the DESIGN skill, and the BUILD skill for one after
 // the GATE: an answered ask or a typed prompt since that step's own Skill call and its last plan-file write. Denied once per step call, then it
 // passes with a row; a seat's call and nobody at the terminal (an AUTO waiver included - the flow waives its stops)
-// are never held. The marker sits at the cycle's head - 14.6MB and a compaction before the gate call in b35afe70 - so
+// are never held. The marker sits at the cycle's head - 14.6MB and a compaction before the gate call in 5e550035 - so
 // the whole transcript is read, in 4MB chunks, on these two skill calls only.
 function transcriptLines(each: (line: string) => void) {
   const p = payload.transcript_path;
@@ -1459,7 +1459,7 @@ function gatedStepHold() {
   let stepId: string | null = null;
   let stopped = false;
   // The DESIGN's stop comes after its ARTIFACT: an ask answered before the plan reached disk is the design's own clarify
-  // question (b35afe70: its one ask before the gate was L122's, and the plan went to disk through `cat > $P <<'EOF'` at
+  // question (5e550035: its one ask before the gate was L122's, and the plan went to disk through `cat > $P <<'EOF'` at
   // L1503). The gate's stamp and step 3's `Approved:` line write the plan again, after the stop, and move nothing.
   const needsArtifact = prev === 'task-design';
   let artifact = !needsArtifact;
@@ -1626,7 +1626,7 @@ function modeBanner(autoOn: boolean) {
   const room = `its ${window ? `${tokens(window)} ` : ''}context window${model ? ` (${model})` : ''}`;
   const acw = fresh.autoCompactWindow();
   // A settings-file window takes effect when claude launches (repo-hooks.md, the compaction point), so the banner says one
-  // saved during this launch is the next launch's (usage audit 2026-11-19, bcb7d392: the window was saved 54 s into the
+  // saved during this launch is the next launch's (usage audit 2026-11-19, 5e550001: the window was saved 54 s into the
   // session, 8 s before its auto-run banner, and the session compacted at 977.7k of 1M).
   const saved = typeof fresh.configuredCompactWindow === 'function' ? fresh.configuredCompactWindow() : null;
   const launchNote = saved && saved.mtimeMs != null ? ' - Claude Code reads it when claude launches, so one saved during this launch applies from the next' : '';
@@ -1898,7 +1898,7 @@ function priorOrchestrationRun() {
     // the marker needs a real ASSISTANT turn between it and the next human turn: a run nobody
     // answered carried no history for the next run to re-send, which is the whole cost this
     // trigger is about.
-    // ...and an answer is not a RUN until it WORKED: audit 2026-10-20 C13, 24841a36 - the model gate's one-line refusal
+    // ...and an answer is not a RUN until it WORKED: audit 2026-10-20 C13, 5e550115 - the model gate's one-line refusal
     // ('switch to Sonnet and run it again'), after a single probe call, read as a finished run and the re-typed command was
     // told to start a fresh session. A run counts once its answer made RUN_MIN_CALLS tool calls, the whole run's calls
     // counted across the human turns inside it; an ask is a call, so a run that stopped to ask and went on still counts.
@@ -1939,7 +1939,7 @@ function chainedOfferFile() {
 }
 // The chained offer is SPENT only once an ask was answered after it, like the size offer: the file records the
 // transcript's size when it was injected (`size <n>`). Written at injection alone, an offer injected on a prompt the
-// client double-submitted landed on the abandoned branch and silenced the live one (audit 2026-10-10 C09, ca65b406:
+// client double-submitted landed on the abandoned branch and silenced the live one (audit 2026-10-10 C09, 5e550067:
 // 53 messages on cycle 1's history, ~9.3M of 35.1M cache-read). A file from before this line carries no size: spent.
 function chainedOfferSpent() {
   let text;
@@ -2034,7 +2034,7 @@ if (chained) {
 if (overSize) recordSizeOffer(ctx);
 
 // Both variants state the session's own numbers (an ask that said 'size unmeasured' two seconds after the size variant
-// had quoted ~404k - audit 2026-10-10 C09, c6142301), priced by the verdict that let the offer through.
+// had quoted ~404k - audit 2026-10-10 C09, 5e550025), priced by the verdict that let the offer through.
 const pay = fresh.payText(ctx, fresh.freshVerdict(ctx));
 const why = chained
   ? `is a deliberate orchestration run and this session has ALREADY run one, so the new run carries the\n`
