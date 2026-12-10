@@ -58,7 +58,7 @@ function project(name: string, { text = STORE, root = '.alfred', file = '.sensit
 const NAMES = ['.secrets', '.sensitive-data'];
 const RE = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 // A block reads as the suite always read it - exit 2, the reason on stderr (legacyBlock); the ask and the deny are pinned in guard-secret-value.test.mts.
-const run = (payload: Payload, env: NodeJS.ProcessEnv = {}): Run => legacyBlock(spawnSync(process.execPath, [HOOK], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, ...env } })) as Run;
+const run = (payload: Payload, env: NodeJS.ProcessEnv = {}): Run => legacyBlock(spawnSync(process.execPath, [HOOK], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, ...env } }));
 // A call's exit status, once it is checked that the guard rewrote nothing (swap 1 removed every rewrite).
 const verdict = (r: Run): number | null =>
 {
