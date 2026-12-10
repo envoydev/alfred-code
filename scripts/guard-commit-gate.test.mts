@@ -46,7 +46,7 @@ const REVIEWED = reviewedTranscript(TMP, [REVIEWED_TYPED]);
 
 // A block is an ask or a deny now (guards ask, D3); `legacyBlock` reads it as the exit 2 with the reason on stderr these cases were written for.
 const runIn = (hook: string, payload: Payload, opts: RunOpts): HookRun =>
-  legacyBlock(spawnSync(process.execPath, [path.join(HOOKS, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts })) as HookRun;
+  legacyBlock(spawnSync(process.execPath, [path.join(HOOKS, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));
 const gateFull = (dir: string, command: string, env: Env = {}) => runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command }, transcript_path: REVIEWED }, {
   env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...env }, cwd: dir,
 });
@@ -1697,7 +1697,7 @@ test('review 2026-10-23: a prelude without the review words refuses what needs a
   const gate = (): HookRun => legacyBlock(spawnSync(process.execPath, [path.join(hooks, 'guard-ungated-commit.js')], {
     input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git commit -am x' }, transcript_path: REVIEWED }), encoding: 'utf8',
     env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir,
-  })) as HookRun;
+  }));
   writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
   const r = gate();
   assert.equal(r.status, 2, `a reviewed transcript under an old prelude is refused, not crashed (${r.stderr.slice(0, 200)})`);
@@ -2342,7 +2342,7 @@ test('D25: a skip label a hook answered is no waiver; the user\'s is; the answer
   const withoutByUser = current.replace(/^export (?=(?:async )?(?:function|const|let) byUser\b)/m, '');
   assert.notEqual(withoutByUser, current, 'the copy lost its byUser export');
   fs.writeFileSync(preludeCopy, withoutByUser);
-  const runOlder = (hook: string, payload: Payload, opts: RunOpts): HookRun => legacyBlock(spawnSync(process.execPath, [path.join(older, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts })) as HookRun;
+  const runOlder = (hook: string, payload: Payload, opts: RunOpts): HookRun => legacyBlock(spawnSync(process.execPath, [path.join(older, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));
   const refused = waive(tpOf('d25-older', 'user_temporary'), runOlder);
   assert.equal(refused.status, 2, 'a prelude with no byUser: the skip is refused');
   assert.match(refused.stderr, /picked by no person/);
