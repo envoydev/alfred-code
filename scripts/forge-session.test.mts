@@ -210,11 +210,16 @@ test('the forge CLI plan follows the origin kind', () => {
   const lab = repo('git@gitlab.com:g/r.git');
   const p = profile(lab, envFor(lab));
   assert.deepStrictEqual(cliPlan(p, { platform: 'darwin', hasBrew: true }), { action: 'brew', cli: 'glab', formula: 'glab', after: null, how: 'https://gitlab.com/gitlab-org/cli' });
-  assert.strictEqual(cliPlan(p, { platform: 'darwin', hasBrew: false }).action, 'manual');
-  assert.match(cliPlan(p, { platform: 'darwin', hasBrew: false }).how ?? '', /install Homebrew, then brew install glab/);
+  const noBrew = cliPlan(p, { platform: 'darwin', hasBrew: false });
+  assert.strictEqual(noBrew.action, 'manual');
+  if (noBrew.action !== 'manual') throw new Error('unreachable');
+  assert.match(noBrew.how, /install Homebrew, then brew install glab/);
   assert.deepStrictEqual(cliPlan(p, { platform: 'linux', hasBrew: false }), { action: 'manual', cli: 'glab', need: 'glab', how: 'install glab by hand: https://gitlab.com/gitlab-org/cli' });
   const az = repo('https://org@dev.azure.com/org/p/_git/r');
-  assert.deepStrictEqual(cliPlan(profile(az, envFor(az)), { platform: 'darwin', hasBrew: true }).after, ['az', 'extension', 'add', '--name', 'azure-devops']);
+  const azPlan = cliPlan(profile(az, envFor(az)), { platform: 'darwin', hasBrew: true });
+  assert.strictEqual(azPlan.action, 'brew');
+  if (azPlan.action !== 'brew') throw new Error('unreachable');
+  assert.deepStrictEqual(azPlan.after, ['az', 'extension', 'add', '--name', 'azure-devops']);
 });
 
 test('no CLI is planned for an unknown forge, one already on PATH, or no remote', () => {
