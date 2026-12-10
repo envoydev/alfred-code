@@ -513,7 +513,8 @@ function answer(out: Out)
     const refusedGiven = answersRefused(given);
     if (refusedGiven) throw bad(`the answer ${refusedGiven}`);
     const data = readAnswers(file, { absentOk: true });
-    const merged = Array.isArray(data[rel]) ? [...data[rel]] : [];
+    const prior = data[rel];
+    const merged: unknown[] = Array.isArray(prior) ? [...prior] : [];
     for (let i = 0; i < given.length; i += 2)
     {
         const [flag, value] = [given[i], given[i + 1]];
@@ -637,7 +638,8 @@ function cascade(out: Out)
             if (r.state === ROW_GONE)
             {
                 const line = r.parentRel === '.' ? r.rel : r.rel.slice(r.parentRel.length + 1);
-                ws.writeWorkspace(parent.root, (m) => ws.removeChild(m, line), { runRoot: top, log: out });
+                const removed = ws.writeWorkspace(parent.root, (m) => ws.removeChild(m, line), { runRoot: top, log: out });
+                if (!removed.ok) out(`!! cascade: ${r.rel} is gone, but ${r.parentRel}'s workspace file could not be written (${removed.why}) - its child line stays until the next cascade`);
                 row(r.rel, ROW_GONE);
                 continue;
             }

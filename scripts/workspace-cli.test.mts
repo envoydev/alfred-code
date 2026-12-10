@@ -512,6 +512,17 @@ test('cascade --hold runs nothing, names every project below held and a gone one
     assert.strictEqual(cli('cascade', '--root', alone('solo'), '--hold').out, 'cascade: done 0 updated, 0 failed, 0 skipped, 0 held\n', 'a standalone project holds nothing');
 });
 
+// Audit 2026-12-04 S68-3: the cascade dropped the write result of a gone child's line, so a locked parent file read as done.
+test('cascade says so when a gone child\'s line cannot be removed from the parent\'s workspace file', () =>
+{
+    const at = cascadeTree();
+    putWorkspace(at('ws'), { children: ['api', 'web', 'old'] });
+    fs.writeFileSync(path.join(at('ws'), '.alfred', 'workspace.lock'), String(process.pid));
+    const { src } = fakeSource('==> done\n');
+    const r = cli('cascade', '--root', at('ws'), '--source', src);
+    assert.match(r.out, /^!! cascade: old is gone, but \.'s workspace file could not be written \(locked\)/m, r.out);
+});
+
 // Review 2026-10-28: the user's 'No, only this project' is written down at the ask, so the cascade call ten minutes later
 // is the same line on either answer and cannot run the children against it.
 test('answer --hold records \'only this project\' in the answers file, and the cascade then holds', () =>
