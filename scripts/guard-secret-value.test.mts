@@ -69,7 +69,7 @@ function fixtures() {
 }
 
 // `run` reads a block as the suite always did - exit 2, the reason on stderr (legacyBlock); the ask and the deny have their own cases below.
-const run = (payload: Payload, env: NodeJS.ProcessEnv = {}): Run => legacyBlock(spawnSync(process.execPath, [HOOK], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, ...env } })) as Run;
+const run = (payload: Payload, env: NodeJS.ProcessEnv = {}): Run => legacyBlock(spawnSync(process.execPath, [HOOK], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, ...env } }));
 // The shell route's verdicts under this suite's default payload - no transcript, so no client version: core mode,
 // where a command whose words name a credential file is REFUSED (2) and anything else passes (0). Nothing is rewritten
 // (swap 1); what a foreground Bash call prints above the floor is the masker's, tested from 'swap 1' down.
@@ -1547,7 +1547,7 @@ test('swap 1: the find and carried-script judges are gone', () => {
   const pre = (command: string) => {
     const session = `mask-${++maskSeq}`;
     const r = legacyBlock(spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, session_id: session, cwd: fx.project }), encoding: 'utf8',
-      env: { ...process.env, CLAUDE_PROJECT_DIR: fx.project, HOME: fx.home, USERPROFILE: fx.home, ALFRED_CODE_DOCS_PATH: '' } })) as Run;
+      env: { ...process.env, CLAUDE_PROJECT_DIR: fx.project, HOME: fx.home, USERPROFILE: fx.home, ALFRED_CODE_DOCS_PATH: '' } }));
     let rows = '';
     try { rows = fs.readFileSync(path.join(fx.project, '.alfred', 'statistics', 'hook-blocks', `${session}.jsonl`), 'utf8'); } catch { /* no row */ }
     return r.stderr + rows;
@@ -1594,7 +1594,7 @@ function pre(command: string, opts: PreOpts = {}): Run {
   const version = 'version' in opts ? (opts.version as string | null) : '2.1.322';
   const payload = { hook_event_name: 'PreToolUse', tool_name: opts.tool || 'Bash', tool_input: { command, ...(opts.background ? { run_in_background: true } : {}) },
     session_id: `core-${++maskSeq}`, cwd: opts.cwd || fx.project, ...(version === null ? {} : { transcript_path: transcriptOf(version) }), ...opts.payload };
-  const r = legacyBlock(spawnSync(process.execPath, [HOOK], { input: JSON.stringify(payload), encoding: 'utf8', env })) as Run;
+  const r = legacyBlock(spawnSync(process.execPath, [HOOK], { input: JSON.stringify(payload), encoding: 'utf8', env }));
   assert.ok(!/updatedInput/.test(r.stdout), `no rewrite: ${command}`);
   return r;
 }
@@ -1984,7 +1984,7 @@ const f2Run = (payload: Payload, fx: Project) => {
   delete env.ALFRED_CODE_DOCS_PATH;
   return spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: `f2-${++maskSeq}`, cwd: fx.project, ...payload }), encoding: 'utf8', env });
 };
-const f2Pre = (tool: string, input: Payload, fx: Project) => legacyBlock(f2Run({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, permission_mode: 'bypassPermissions' }, fx)) as Run;
+const f2Pre = (tool: string, input: Payload, fx: Project) => legacyBlock(f2Run({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, permission_mode: 'bypassPermissions' }, fx));
 // What the masker hands back for `command`, which printed `stdout`.
 const f2Masked = (command: string, stdout: string, fx: Project) => {
   const r = f2Run({ hook_event_name: 'PostToolUse', tool_name: 'Bash', tool_input: { command }, tool_response: said(stdout) }, fx);
