@@ -3276,7 +3276,7 @@ export const REALPATH_PINS = {
     'scripts/install-renames.test.mts': 2,
     'scripts/install-runtime.test.mts': 1,
     'scripts/install-uninstall.test.mts': 1,
-    'scripts/install-workspace.test.mts': 5,
+    'scripts/install-workspace-mcp.test.mts': 5,
     'scripts/layout-variables.test.mts': 2,
     'scripts/lsp-coverage.test.mts': 1,
     'scripts/mcp-prose.test.mts': 2,
