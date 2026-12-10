@@ -23,12 +23,12 @@ import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as copyModule from './copy.mts';
-import * as libraryModule from './library.mts';
-import * as seedsModule from './seeds.mts';
-import * as stampModule from './stamp-command.mts';
+import { commonJsScope, ruleAt } from './copy.mts';
+import { hashItem } from './library.mts';
+import { locateSeed } from './seeds.mts';
+import { entryHash } from './stamp-command.mts';
 import { FOLDER, FOLDERS, IGNORE_FILE } from './agent-folders/constants.mts';
-import { isStackText } from './agent-folders/plan.mts';
+import { folderDir, isStackText } from './agent-folders/plan.mts';
 import { OUTSIDE_WHY } from './nested-constants.mts';
 
 type Log = (line: string) => void;
@@ -41,20 +41,6 @@ interface ScopedRegistrations { state?: string; file?: string; servers: Record<s
 type ItemRow = [kind: string, name: string, at: string, hash: string];
 interface SeedRow { row: string; at: string; held: string }
 type StatusDeps = NonNullable<Parameters<typeof import('../../stack/hooks/session-status.mts').removeStatus>[1]>;
-// The stack's CommonJS modules have inferred types that do not hold here: the members this file uses.
-interface LibraryApi { hashItem(path: string): string | null }
-interface CopyApi
-{
-    commonJsScope(options: { dir: string; stackFiles?: string[]; log?: Log; note?: Log }): unknown;
-    ruleAt(projectRoot: string, name: string): string;
-}
-interface SeedsApi { locateSeed(projectRoot: string, kind?: string, held?: string): string }
-interface StampApi { entryHash(entry: unknown): string }
-
-const { hashItem } = libraryModule as unknown as LibraryApi;
-const { commonJsScope, ruleAt } = copyModule as unknown as CopyApi;
-const { entryHash } = stampModule as unknown as StampApi;
-const { locateSeed } = seedsModule as unknown as SeedsApi;
 const require = createRequire(import.meta.url);
 const ENTRY_FILE = fileURLToPath(new URL('./uninstall.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -296,7 +282,7 @@ export function removeAgentFolders({ projectRoot, claudeDir, created = [], log =
 {
     for (const folder of FOLDERS)
     {
-        const dir = folder === FOLDER.claude ? claudeDir : path.join(projectRoot, folder);
+        const dir = folderDir(projectRoot, claudeDir, folder);
         const file = path.join(dir, IGNORE_FILE);
         let have = null;
         try { have = fs.readFileSync(file, 'utf8'); } catch { /* none */ }
