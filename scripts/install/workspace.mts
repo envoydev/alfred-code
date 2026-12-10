@@ -1001,7 +1001,7 @@ export function chain(projectRoot: string, { maxDepth = 8, ownDataRoot }: { maxD
 
 // The project and every descendant its `child` lines reach, pre-order. A child folder that is missing or holds no
 // stamp is `gone`, and nothing below it is read.
-export function subtree(projectRoot: string, { env = process.env, maxDepth = 8, log = printLine }: { env?: Env, maxDepth?: number, log?: Log } = {}): SubtreeRow[]
+export function subtree(projectRoot: string, { env = process.env, maxDepth = 8, log = printLine }: { env?: Env | undefined, maxDepth?: number, log?: Log } = {}): SubtreeRow[]
 {
     const top = realOf(projectRoot);
     const rows: SubtreeRow[] = [{ root: top, rel: '.', depth: 0, parentRel: null, state: 'ok' }];
