@@ -30,7 +30,7 @@ const stampOf = (version: string): string => `sha: ${'a'.repeat(40)}\nversion: $
 // across folders (2.1.6 to 2.10.0 stamp.js read the browser engine order from stack/mcp/data-root.mts at load). The pinned
 // test below walks the eager requires, so a missing file is never the six silent no-ops it was - develop went red on
 // exactly this in 2.1.6, an eager `../../` require the old `./`-only pin never saw.
-const HOOK_INSTALL_FILES = ['scripts/install/stamp.js', 'scripts/install/stamp-command.mts', 'scripts/install/brand.mts', 'scripts/install/json-file.mts', 'stack/hooks/json-file.mts', 'scripts/install/node-floor.js', 'scripts/install/node-floor-constants.js'];
+const HOOK_INSTALL_FILES = ['scripts/install/stamp.js', 'scripts/install/stamp-command.mts', 'scripts/install/stamp-install.mts', 'scripts/install/stamp-items.mts', 'scripts/install/stamp-ledger.mts', 'scripts/install/stamp-read.mts', 'scripts/install/stamp-text.mts', 'scripts/install/stamp-write.mts', 'scripts/install/brand.mts', 'scripts/install/json-file.mts', 'stack/hooks/json-file.mts', 'scripts/install/node-floor.js', 'scripts/install/node-floor-constants.js'];
 // A plugin root holding the files the hook reads - the stamp reader (with the prelude its install-state
 // read walks) and the release version - and a project with (or without) a stamp. `record` leaves a
 // copied engine in the project, `globalStamp` a stamp in the account dir the hook must never read.
@@ -209,8 +209,8 @@ test('the installer files the hook loads standalone are copied whole: every eage
         const f = queue.shift() as string;
         if (eager.has(f)) continue;
         eager.add(f);
-        for (const m of fs.readFileSync(path.join(REPO, f), 'utf8').matchAll(/^(?:(?:const [^\n]*=|module\.exports =) require\('(\.{1,2}\/[\w./-]+\.(?:js|mts))'\)|export \* from '(\.{1,2}\/[\w./-]+\.(?:js|mts))'|import (?!type\b)[^\n]*? from '(\.{1,2}\/[\w./-]+\.(?:js|mts))')/gm))
-            queue.push(path.posix.normalize(path.posix.join(path.posix.dirname(f), (m[1] ?? m[2] ?? m[3]) as string)));
+        for (const m of fs.readFileSync(path.join(REPO, f), 'utf8').matchAll(/^(?:(?:const [^\n]*=|module\.exports =) require\('(\.{1,2}\/[\w./-]+\.(?:js|mts))'\)|export \* from '(\.{1,2}\/[\w./-]+\.(?:js|mts))'|export (?!type\b)\{[^}]*\} from '(\.{1,2}\/[\w./-]+\.(?:js|mts))'|import (?!type\b)[^\n]*? from '(\.{1,2}\/[\w./-]+\.(?:js|mts))')/gm))
+            queue.push(path.posix.normalize(path.posix.join(path.posix.dirname(f), (m[1] ?? m[2] ?? m[3] ?? m[4]) as string)));
     }
     assert.deepStrictEqual([...eager].filter((f) => !HOOK_INSTALL_FILES.includes(f)), [], 'a file stamp.js or brand.mts now requires at load is not in the plugin fixture (and the hook would fail open, silently)');
     assert.deepStrictEqual(HOOK_INSTALL_FILES.filter((f) => !eager.has(f)), [], 'the fixture copies a file nothing loads eagerly any more');
