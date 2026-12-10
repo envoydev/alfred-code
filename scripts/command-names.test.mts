@@ -22,8 +22,8 @@ const SHIPPED_ROOTS: ScanRoot[] = [
     // The docs pages: Markdown anywhere, and the HTML pages at the top level (the browser inventory is the user's page).
     { entry: DOCS_FOLDER, files: /\.md$/ },
     { entry: DOCS_FOLDER, files: /\.html$/, topOnly: true },
-    // The installer prints user-facing text from scripts/: its own tests and fixtures are not shipped text.
-    { entry: 'scripts', files: TEXT_FILE, skip: /(?:\.test\.[^/\\]+$|[/\\]fixtures(?:[/\\]|$))/ },
+    // The installer prints user-facing text from scripts/: its own tests and the top fixtures folder are not shipped text.
+    { entry: 'scripts', files: TEXT_FILE, skip: /(?:\.test\.[^/\\]+$|^scripts[/\\]fixtures(?:[/\\]|$))/ },
 ];
 // `/name` used as a command. Written after a word character, a colon, a slash, a dot, a dash, a tilde, a dollar sign or a
 // closing bracket it is a path segment, a URL part or a namespaced name (`scripts/update`, `https://x/update`,
@@ -102,7 +102,7 @@ test('command names: a namespaced name, a URL, a path segment and /update-config
 });
 
 // The scan takes its roots, so a synthetic tree shows what it reads: the installer's scripts and the HTML pages at the top of docs/.
-test('command names: the scan reads scripts/ and the top-level docs/*.html, and leaves out tests, fixtures and docs/superpowers', () =>
+test('command names: the scan reads scripts/ and the top-level docs/*.html, and leaves out tests, the top fixtures folder and docs/superpowers', () =>
 {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'command-names-'));
     try
@@ -111,14 +111,15 @@ test('command names: the scan reads scripts/ and the top-level docs/*.html, and 
         put('scripts/install/say.mts', "console.log('Run /init to start.');\n");
         put('scripts/install/say.test.mts', "console.log('Run /init to start.');\n");
         put('scripts/fixtures/sample.mts', "console.log('Run /init to start.');\n");
+        put('scripts/install/fixtures/say.mts', "console.log('Run /init to start.');\n");
         put('docs/page.html', '<p>Run /init to start.</p>\n');
         put('docs/deeper/page.html', '<p>Run /init to start.</p>\n');
         put('docs/superpowers/plan.md', 'Run /init to start.\n');
         put('docs/note.md', 'Run /alfred-code:init to start.\n');
         const files = shippedFiles(dir).map((file) => path.relative(dir, file).split(path.sep).join('/')).sort();
-        assert.deepEqual(files, ['docs/note.md', 'docs/page.html', 'scripts/install/say.mts']);
+        assert.deepEqual(files, ['docs/note.md', 'docs/page.html', 'scripts/install/fixtures/say.mts', 'scripts/install/say.mts']);
         const found = shippedFiles(dir).flatMap((file) => bareUses(fs.readFileSync(file, 'utf8')).map(({ use }) => `${path.relative(dir, file).split(path.sep).join('/')} ${use}`)).sort();
-        assert.deepEqual(found, ['docs/page.html /init', 'scripts/install/say.mts /init']);
+        assert.deepEqual(found, ['docs/page.html /init', 'scripts/install/fixtures/say.mts /init', 'scripts/install/say.mts /init']);
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
