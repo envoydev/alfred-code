@@ -36,7 +36,7 @@ interface BareUse { line: number, use: string }
 // A code comment of the usage analyzer is the same: it names Claude Code's own built-in `/init` as an example of a harness prompt command.
 const TEACHING_LINES = [
     { file: 'README.md', includes: 'and then a bare `/init`, `/configure` or `/update` reaches only one of the two.' },
-    { file: 'scripts/analyze-usage-command.mts', includes: "// `/init`, `/review` - a harness prompt command expands like a plugin command; only a stack item is graded." },
+    { file: 'scripts/analyze-usage/inventory-use.mts', includes: "// `/init`, `/review` - a harness prompt command expands like a plugin command; only a stack item is graded." },
 ];
 
 // A teaching row names its file with forward slashes, so a Windows path (`scripts\\x.mts`) is read with them too.

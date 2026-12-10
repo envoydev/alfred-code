@@ -139,7 +139,7 @@ test('SD14 5e550054#5 (skill half): an error on a call a PreToolUse hook rewrote
     const d = flat(read('stack/skills/capture-usage-report/references/diagnosis-discipline.md'));
     assert.match(d, /An error on a REWRITTEN call has the rewrite as its first suspect/);
     // The column and the line the discipline names are the analyzer's own words.
-    const a = read('scripts/analyze-usage-command.mts');
+    const a = ['print-report', 'report-lines'].map((n) => read(`scripts/analyze-usage/${n}.mts`)).join('\n');
     assert.match(a, /rpad\('hook-rw', 7\)/);
     assert.match(a, /ran with input a PreToolUse hook REWROTE/);
     assert.match(d, /hook-rw column and the skeleton's 'ran with input a PreToolUse hook REWROTE' line/);

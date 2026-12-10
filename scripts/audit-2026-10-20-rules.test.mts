@@ -101,7 +101,7 @@ test('row 4: the answer-budget entry names the rule as owner and the analyzer as
 {
     const entry = sharedRules.rules['answer-budget'];
     assert.strictEqual(entry.owner.file, 'stack/rules/alfred-interaction.md');
-    assert.deepStrictEqual(entry.sites.map((s) => s.file).sort(), ['scripts/analyze-usage-command.mts', 'stack/hooks/communication-reminder-command.mts']);
+    assert.deepStrictEqual(entry.sites.map((s) => s.file).sort(), ['scripts/analyze-usage/constants.mts', 'stack/hooks/communication-reminder-command.mts']);
     assert.match(entry._note, /The rule is canonical/);
 });
 
