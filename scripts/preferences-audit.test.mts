@@ -178,7 +178,7 @@ test('readDirs lists the own dirs first, then the root\'s; a copy with no layout
         const env = { CLAUDE_CONFIG_DIR: path.join(work, 'config') };
         const real = preferences;
         assert.deepStrictEqual(real.readDirs(api, { env }).map((e) => e.dir), [path.join(api, '.alfred', 'docs', 'preferences'), path.join(work, 'ws', '.alfred', 'docs', 'preferences')]);
-        put('lone/skills/capture-preferences/scripts/preferences.js', fs.readFileSync(createRequire(import.meta.url).resolve('../stack/skills/capture-preferences/scripts/preferences.js'), 'utf8')); put('lone/skills/capture-preferences/scripts/preferences-command.mts', fs.readFileSync(createRequire(import.meta.url).resolve('../stack/skills/capture-preferences/scripts/preferences-command.mts'), 'utf8'));
+        put('lone/skills/capture-preferences/scripts/preferences.js', fs.readFileSync(createRequire(import.meta.url).resolve('../stack/skills/capture-preferences/scripts/preferences.js'), 'utf8')); for (const part of fs.readdirSync(path.dirname(createRequire(import.meta.url).resolve('../stack/skills/capture-preferences/scripts/preferences.js'))).filter((n) => /^preferences-.*\.mts$/.test(n))) put(`lone/skills/capture-preferences/scripts/${part}`, fs.readFileSync(createRequire(import.meta.url).resolve(`../stack/skills/capture-preferences/scripts/${part}`), 'utf8'));
         const lone = require(path.join(work, 'lone', 'skills', 'capture-preferences', 'scripts', 'preferences.js')) as Preferences;
         assert.deepStrictEqual(lone.readDirs(api, { env }).map((e) => e.dir), [path.join(api, '.alfred', 'docs', 'preferences')]);
     }
