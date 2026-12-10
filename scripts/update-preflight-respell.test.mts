@@ -2,11 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { isolateHookSuite } from './hook-test-env.mts';
 import { putWorkspace } from './workspace-fixture.mts';
-import { run, scaffold, type WorkspaceInput } from './update-preflight-fixture.mts';
+import { run, scaffold, tempDir, type WorkspaceInput } from './update-preflight-fixture.mts';
 
 // No inherited stack env decides a case, and every scaffold and log folder lands in the suite's own temp dir, removed
 // when the suite ends.
@@ -16,7 +15,7 @@ isolateHookSuite({ ownTmp: true });
 // step 6 spliced it with a hand `sed -i` after an ask that showed no diff. `--respell` prints that edit line by line
 // from the snapshot's own renamed map, and `--apply` writes exactly those lines - the same hits the `!!` line counted.
 test('--respell: the project\'s own instruction file gets a per-line plan, and --apply writes only those lines', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-respell-'));
+    const dir = tempDir('preflight-respell-');
     try {
         const renamed = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8')).renamed;
         const renamedSkill = Object.entries(renamed.skills).find(([, n]) => n === 'capture-usage-report');
@@ -50,7 +49,7 @@ test('--respell: the project\'s own instruction file gets a per-line plan, and -
 // word - read from the snapshot's top-level renamedTopics, which the raw `renamed` block does not carry. Invented names:
 // the real old ones live in install-renames.test.mts.
 test('--respell shows the topic form of a merged name', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-respell-topic-'));
+    const dir = tempDir('preflight-respell-topic-');
     try {
         const snap = path.join(dir, 'snap');
         fs.mkdirSync(path.join(snap, 'meta'), { recursive: true });
@@ -68,7 +67,7 @@ test('--respell shows the topic form of a merged name', () => {
 // spec 2026-10-29 2.1 step 4 (D5): a section ref in a file the stack does not own - a plan, the user's notes - is named by
 // the update and planned here, never rewritten unasked; the key rows ride the same plan and apply as the name rows.
 test('--respell plans a section-key row', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-respell-keys-'));
+    const dir = tempDir('preflight-respell-keys-');
     try {
         const put = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
         put('.alfred/docs/awareness/ARCHITECTURE-AWARENESS.md', '# Architecture\n\n## Modules\n<!-- id: modules -->\n');
@@ -94,7 +93,7 @@ test('--respell plans a section-key row', () => {
 // team's own root ARCHITECTURE.md / ORIENTATION.md - so a fresh install with a captured map plans nothing for it; the
 // 'Re-spell them (Recommended)' ask had offered to break those links on every update, and auto-run applied it.
 test('--respell leaves a ref to a project\'s own ARCHITECTURE.md or ORIENTATION.md', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-respell-own-'));
+    const dir = tempDir('preflight-respell-own-');
     try {
         const put = (rel: string, text: string) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), text); };
         put('.alfred/docs/awareness/ARCHITECTURE-AWARENESS.md', '# Architecture\n\n## Modules\n<!-- id: modules -->\n');
@@ -119,7 +118,7 @@ test('--respell leaves a ref to a project\'s own ARCHITECTURE.md or ORIENTATION.
 // audit 2026-10-11, session 5e550055: configure step 1's inventory, rendered from the read-back so its shape is fixed and
 // the layer-table gate can prove the paste by its last line.
 test('--inventory: the five rows in order with counts, plugins with their scope, and the total line last - an mcps key is no row', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-inv-'));
+    const dir = tempDir('preflight-inv-');
     try {
         const file = path.join(dir, 'installed.json');
         fs.writeFileSync(file, '\uFEFF' + JSON.stringify({ skills: ['b', 'a'], agents: [], rules: ['r1'], hooks: ['h1', 'h2'], mcps: ['browser'],
@@ -140,7 +139,7 @@ test('--inventory: the five rows in order with counts, plugins with their scope,
 });
 
 test('--offers: the instructions line says where the instruction files are, for the place question - an account install has none', () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-place-'));
+    const root = tempDir('preflight-place-');
     try
     {
         fs.mkdirSync(path.join(root, '.claude'), { recursive: true });

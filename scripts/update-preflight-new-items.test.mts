@@ -3,13 +3,12 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { isolateHookSuite } from './hook-test-env.mts';
 import { loadManifest } from './install/manifest.mts';
 import { valueHash } from './install/stamp-command.mts';
-import { SCRIPT, run, scaffold } from './update-preflight-fixture.mts';
+import { SCRIPT, run, scaffold, tempDir } from './update-preflight-fixture.mts';
 
 // No inherited stack env decides a case, and every scaffold and log folder lands in the suite's own temp dir, removed
 // when the suite ends.
@@ -125,7 +124,7 @@ test('new items: none added prints `new: none`; an unreadable listing leaves an 
 
 test('new items: a compare naming no shipped item never calls `claude plugin list`', () => {
     const { snap, install, fixtureFile } = scaffold();   // adds stack/hooks/guard-new-thing.js, which no release ships
-    const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-bin-'));
+    const bin = tempDir('preflight-bin-');
     const calls = path.join(bin, 'calls.log');
     fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/sh\necho "$*" >> "${calls}"\nexit 1\n`, { mode: 0o755 });
     try

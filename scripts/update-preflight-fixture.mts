@@ -4,9 +4,20 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import test from 'node:test';
 import { putWorkspace } from './workspace-fixture.mts';
 
 export const SCRIPT = path.join(import.meta.dirname, 'update-preflight.js');
+
+// Every folder a case makes goes under os.tmpdir() through here, and the suite removes them all when its file ends.
+const made: string[] = [];
+test.after(() => { for (const dir of made) fs.rmSync(dir, { recursive: true, force: true }); });
+export function tempDir(prefix: string): string
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+    made.push(dir);
+    return dir;
+}
 
 export interface Fixture { files: { status: string; filename: string; previous_filename?: string }[] }
 export interface ScaffoldOptions { migrations?: unknown[]; settings?: Record<string, unknown> | null; stamp?: string | null; fixture?: Fixture }
@@ -27,7 +38,7 @@ export const FIXTURE: Fixture = { files: [
 
 export function scaffold({ migrations = [], settings = null, stamp = 'sha: aaa111\nversion: 0.2.60\n', fixture = FIXTURE }: ScaffoldOptions = {})
 {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-'));
+    const root = tempDir('preflight-');
     const snap = path.join(root, 'repo');
     fs.mkdirSync(path.join(snap, 'scripts', 'install'), { recursive: true });
     fs.mkdirSync(path.join(snap, 'meta'), { recursive: true });

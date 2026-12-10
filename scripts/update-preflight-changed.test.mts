@@ -3,11 +3,10 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { isolateHookSuite } from './hook-test-env.mts';
 import { loadManifest } from './install/manifest.mts';
-import { run, scaffold, type Fixture } from './update-preflight-fixture.mts';
+import { run, scaffold, tempDir, type Fixture } from './update-preflight-fixture.mts';
 
 // No inherited stack env decides a case, and every scaffold and log folder lands in the suite's own temp dir, removed
 // when the suite ends.
@@ -165,7 +164,7 @@ test('new items: a rename the truncated compare never listed is still a renamed 
 // audit 2026-10-11, session 5e550051: the close stated 'Renamed: 35 skills' and 'the 26 old skill copies' from memory,
 // against 34 of each in the log. `--log` prints the installer's own counts, the pruned items by name.
 test('--log mode: the installer\'s renamed and pruned lines are counted, the pruned ones named', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-log-'));
+    const dir = tempDir('preflight-log-');
     const log = path.join(dir, 'install.log');
     fs.writeFileSync(log, [
         '==> renamed: skill old-solve -> new-solve',

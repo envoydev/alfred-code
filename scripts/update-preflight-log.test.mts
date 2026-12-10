@@ -3,10 +3,9 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { isolateHookSuite } from './hook-test-env.mts';
-import { run, scaffold } from './update-preflight-fixture.mts';
+import { run, scaffold, tempDir } from './update-preflight-fixture.mts';
 
 // No inherited stack env decides a case, and every scaffold and log folder lands in the suite's own temp dir, removed
 // when the suite ends.
@@ -54,7 +53,7 @@ test('policy-rev: an install still holding the pre-2.1.6 file name is read, not 
 });
 
 test('--log mode: restart yes on a repaired registration in the installer log, and names each !! line', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-log-'));
+    const dir = tempDir('preflight-log-');
     const log = path.join(dir, 'install.log');
     fs.writeFileSync(log, [
         '  installed/refreshed this run - skills=12, plugins=6, mcps=5, hooks=11, agents=11, rules=9',
@@ -69,7 +68,7 @@ test('--log mode: restart yes on a repaired registration in the installer log, a
 });
 
 test('--log mode: restart yes on --hooks above 0 even when the log shows mcps=0', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-log-'));
+    const dir = tempDir('preflight-log-');
     const log = path.join(dir, 'install.log');
     fs.writeFileSync(log, '  installed/refreshed this run - skills=12, plugins=6, mcps=0, hooks=11, agents=11, rules=9');
     assert.match(run(['--log', log, '--hooks', '3']).out, /^restart: yes$/m);
@@ -77,7 +76,7 @@ test('--log mode: restart yes on --hooks above 0 even when the log shows mcps=0'
 });
 
 test('--log mode: restart no and no warn lines on a clean, MCP-less, hook-less run', () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-log-'));
+    const dir = tempDir('preflight-log-');
     const log = path.join(dir, 'install.log');
     fs.writeFileSync(log, '  installed/refreshed this run - skills=12, plugins=6, mcps=0, hooks=0, agents=11, rules=9');
     const { out } = run(['--log', log]);
@@ -92,7 +91,7 @@ test('--log mode: restart no and no warn lines on a clean, MCP-less, hook-less r
 const SNAP_VERSION: string = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'setup-plugin', '.claude-plugin', 'plugin.json'), 'utf8')).version;
 function logCase(lines: string[], { route = 'plugin', running = SNAP_VERSION }: { route?: string | null; running?: string | null } = {}): (extra?: string[]) => string | undefined
 {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'preflight-log-'));
+    const dir = tempDir('preflight-log-');
     const log = path.join(dir, 'install.log');
     fs.writeFileSync(log, ['==>   installed/refreshed this run - skills=31, plugins=0, mcps=3, hooks=18, agents=0, rules=9', ...lines].join('\n'));
     fs.mkdirSync(path.join(dir, 'project', '.claude'), { recursive: true });
