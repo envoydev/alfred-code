@@ -1258,17 +1258,29 @@ test('M31 check 54 flags a renamed or retired server\'s bare spelling, and skips
 // and nowhere else; every other bare serena tool, and the same tool on any other line or file, still fails.
 test('check 54 lets a stack seat\'s tools: line name serena\'s navigation tools, and nothing else', () => {
     const held = navigationGrants().join(', ');
-    const hits = (file: string, text: string): number => lintMcpToolNames({ files: [{ file, text }] }).length;
+    const front = (text: string): string => `---\nname: a\n${text}---\nbody\n`;
+    const hits = (file: string, text: string): number => lintMcpToolNames({ files: [{ file, text: front(text) }] }).length;
     assert.strictEqual(hits('stack/agents/a.md', `tools: LSP, ${held}, Read\n`), 0, 'the three on the tools: line');
     assert.strictEqual(hits('stack/agents/a.md', `tools: LSP, ${held}, ${SERENA}rename_symbol\n`), 1, 'an edit tool beside them');
     assert.strictEqual(hits('stack/agents/a.md', `tools: LSP, ${SERENA}find_symbol_by_name\n`), 1, 'a longer name is not the grant');
     assert.strictEqual(hits('stack/agents/a.md', `tools: LSP, ${SERENA}*\n`), 1, 'the wildcard');
     assert.strictEqual(hits('stack/agents/a.md', `disallowedTools: ${held}\n`), 1, 'the removal line');
+    const rawHits = (file: string, text: string): number => lintMcpToolNames({ files: [{ file, text }] }).length;
     assert.strictEqual(hits('stack/agents/a.md', `Call ${held}.\n`), 1, 'a body line of a seat');
     assert.strictEqual(hits('stack/agents/a.md', ` tools: ${held}\n`), 1, 'an indented line is no frontmatter key');
     assert.strictEqual(hits('stack/skills/x/SKILL.md', `tools: ${held}\n`), 1, 'a skill');
     assert.strictEqual(hits('scripts/t.test.mts', `tools: ${held}\n`), 1, 'a script');
     assert.strictEqual(hits('stack/agents/sub/a.md', `tools: ${held}\n`), 1, 'not directly under stack/agents');
+    // the exception is the frontmatter line alone: a `tools:` line in a seat's body, or in a file with no frontmatter, fails
+    const [one = ''] = navigationGrants();
+    assert.strictEqual(rawHits('stack/agents/a.md', `---\nname: a\ntools: LSP, Read\n---\nExample:\n\ntools: ${one}\n`), 1, 'a tools: line in the body');
+    assert.strictEqual(rawHits('stack/agents/a.md', `tools: ${one}\n`), 1, 'no frontmatter at all');
+    assert.strictEqual(rawHits('stack/agents/a.md', `---\nname: a\ntools: LSP, ${one}\n`), 1, 'a frontmatter never closed');
+    assert.strictEqual(rawHits('stack/agents/a.md', `---\nname: a\ntools: LSP, ${one}\n---\nbody\n`), 0, 'the frontmatter line passes');
+    // only a token that EQUALS a grant name is dropped
+    assert.strictEqual(rawHits('stack/agents/a.md', `---\ntools: LSP, ${one}*\n---\n`), 1, 'a wildcard on a grant name');
+    assert.strictEqual(rawHits('stack/agents/a.md', `---\ntools: LSP, ${one}_x\n---\n`), 1, 'a longer name');
+    assert.strictEqual(rawHits('stack/agents/a.md', `---\ntools: LSP, 'x ${one}'\n---\n`), 1, 'a name inside a longer token');
 });
 
 // M35 (check 59): through 2.2.0 the renamed MCP ids were LISTED as aliases and the seats granted their old spellings, on
@@ -1317,6 +1329,9 @@ test('check 67 lets a seat\'s tools: line name serena\'s navigation tools, and s
     assert.strictEqual(hits('stack/agents/a.md', `---\ndisallowedTools: ${held}\n---\n`), 1, 'the removal line');
     assert.strictEqual(hits('stack/skills/x/SKILL.md', `tools: ${held}\n`), 1, 'a skill');
     assert.strictEqual(hits('stack/rules/r.md', `tools: ${held}\n`), 1, 'a rule');
+    const [one = ''] = navigationGrants();
+    assert.strictEqual(hits('stack/agents/a.md', `---\nname: a\ntools: LSP, Read\n---\nExample:\n\ntools: ${one}\n`), 1, 'a tools: line in the body of a seat');
+    assert.strictEqual(hits('stack/agents/a.md', `---\ntools: LSP, ${one}*\n---\n`), 1, 'a wildcard on a grant name');
     assert.strictEqual(hits('setup-plugin/commands/c.md', `tools: ${held}\n`), 1, 'a command');
 });
 

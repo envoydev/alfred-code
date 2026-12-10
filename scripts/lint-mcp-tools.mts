@@ -22,10 +22,21 @@ const escape = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\
 // name serena's `jobs.navigation` tools (meta/tool-adapters.json) as exact names. That line is a grant, not prose, so
 // checks 54 and 67 read it with those names taken out; the same names on any other line or file still fail.
 const SEAT_FILE = /^stack\/agents\/[^/]+\.md$/;
-const withoutSeatGrants = (file: string, line: string, grants: string[]): string =>
+// Only the `tools:` line between the file's opening `---` pair is a grant, and only a comma-separated token that EQUALS a
+// grant name is taken out - a longer name or a wildcard on one stays for the check to find.
+const withoutSeatGrants = (file: string, line: string, grants: string[], inFrontmatter: boolean): string =>
 {
-    if (!SEAT_FILE.test(file) || !/^tools:/.test(line) || !grants.length) return line;
-    return line.replace(new RegExp(`(?<![\\w-])(?:${grants.map(escape).join('|')})(?![\\w-])`, 'g'), '');
+    if (!inFrontmatter || !SEAT_FILE.test(file) || !/^tools:/.test(line)) return line;
+    const at = line.indexOf(':') + 1;
+    const kept = line.slice(at).split(',').filter((token) => !grants.includes(token.trim()));
+    return line.slice(0, at) + kept.join(',');
+};
+
+// Whether each line of a file sits in its frontmatter: between the opening `---` on the first line and the next `---`.
+const frontmatterLines = (lines: string[]): boolean[] =>
+{
+    const end = lines[0]?.trimEnd() === '---' ? lines.findIndex((l, i) => i > 0 && l.trimEnd() === '---') : -1;
+    return lines.map((_, i) => end > 0 && i > 0 && i < end);
 };
 
 // The text files under the given roots, the way the three checks read them.
@@ -52,10 +63,14 @@ export function shippedTextFiles(roots: string[] = ROOTS, root: string = ROOT): 
     return files;
 }
 
-const each = (files: SweepFile[] | undefined, fn: (file: string, lineNumber: number, line: string) => void): void =>
+const each = (files: SweepFile[] | undefined, fn: (file: string, lineNumber: number, line: string, inFrontmatter: boolean) => void): void =>
 {
     for (const { file, text } of files || shippedTextFiles())
-        text.split('\n').forEach((line, i) => { if (!MCP_FIXTURE_MARKER.test(line)) fn(file, i + 1, line); });
+    {
+        const lines = text.split('\n');
+        const front = frontmatterLines(lines);
+        lines.forEach((line, i) => { if (!MCP_FIXTURE_MARKER.test(line)) fn(file, i + 1, line, front[i] === true); });
+    }
 };
 
 // The renamed and retired server names (meta/stack-manifest.json) - each old browser spelling per engine is its own
@@ -89,9 +104,9 @@ export function lintMcpToolNames({ files, names, grants }: { files?: SweepFile[]
     // a tool or wildcard (`mcp__<s>__...`), or a whole-server grant ending the word (`mcp__<s>`)
     const bare = new RegExp(`mcp__(${[...new Set(bareNames)].sort((a, b) => b.length - a.length).map(escape).join('|')})(?:__|(?![A-Za-z0-9_-]))`, 'g');
     const out: string[] = [];
-    each(files, (file, n, line) =>
+    each(files, (file, n, line, inFrontmatter) =>
     {
-        const found = withoutSeatGrants(file, line, allowed).match(bare);
+        const found = withoutSeatGrants(file, line, allowed, inFrontmatter).match(bare);
         if (found) out.push(`${file}:${n} names an MCP tool by its bare server spelling (\`${found[0]}\`) - a plugin server's tools are \`mcp__plugin_<plugin>_<server>__<tool>\`, so the bare form resolves to nothing. A deliberate fixture line carries \`mcp-fixture\` in a comment.`);
     });
     return out;
@@ -168,9 +183,9 @@ export function lintServerFreeBodies({ files, names, grants }: { files?: SweepFi
     const id = ids.length ? new RegExp(`(?<![\\w./<>-])(${[...ids].sort((a, b) => b.length - a.length).map(escape).join('|')})(?![\\w-]|\\.md)`) : null;
     const bodies = (files || shippedTextFiles(['stack', 'setup-plugin'])).filter((f) => BODY_FILE.test(f.file) && f.file !== RELEASE_RECORD);
     const out: string[] = [];
-    each(bodies, (file, n, line) =>
+    each(bodies, (file, n, line, inFrontmatter) =>
     {
-        const spelled = withoutSeatGrants(file, line, allowed).match(CONCRETE_SPELLING);
+        const spelled = withoutSeatGrants(file, line, allowed, inFrontmatter).match(CONCRETE_SPELLING);
         if (spelled) out.push(`${file}:${n} names the MCP tool \`${spelled[0]}\` - the stack depends on no MCP server, so a body names the job and the session-start tool order's tools for it. A deliberate example carries \`mcp-fixture\` in a comment.`);
         const named = id && id.exec(line);
         if (named) out.push(`${file}:${n} names \`${named[1]}\`, a server the stack retired - it ships none, so a body names the job, not a server. A deliberate example carries \`mcp-fixture\` in a comment.`);
