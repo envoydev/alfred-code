@@ -231,7 +231,7 @@ test('in a never-set-up project every plugin-launched hook writes nothing, and o
 test('no suite states the hook count as a number that went stale with the eighteenth hook (2.1.5 final review R12)', () => {
     // The counts written before the eighteenth hook outlived it; the comments now say what holds at any count.
     // The pattern is assembled, so this file does not match itself.
-    for (const f of ['install-plugins.test.mts', 'install-selection.test.mts', 'hook-plugin-parity.test.mts', 'hook-prelude.test.mts'])
+    for (const f of ['install-plugins.test.mts', 'install-selection.test.mts', 'hook-plugin-parity.test.mts', 'hook-prelude-gates.test.mts', 'hook-prelude-setup.test.mts', 'hook-prelude-sweep.test.mts', 'hook-prelude-process.test.mts', 'hook-prelude-review.test.mts', 'hook-prelude-events.test.mts', 'hook-prelude-twin.test.mts', 'hook-prelude-stand.test.mts'])
     {
         const src = fs.readFileSync(path.join(import.meta.dirname, f), 'utf8');
         const stale = new RegExp([['16', '17'], ['1', '17']].map(([n, m]) => `\\b${n} of ${m}\\b`).concat(['over', 'seventeen', 'rows'].join(' '), ['seventeen', 'stale', 'lists'].join(' ')).join('|'));
