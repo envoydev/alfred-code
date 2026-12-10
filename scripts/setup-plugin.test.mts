@@ -2471,7 +2471,7 @@ for (const [name, value] of [['no number', 'abc'], ['an Arabic-Indic digit', '\u
 // The bash bound takes the PowerShell rule: ASCII digits only, 1 to 3600, else 120. perl's `alarm` reads `abc` as 0, which is no alarm at all.
 for (const shell of ['bash', 'zsh'])
 {
-    for (const [name, value, want] of [['no number', 'abc', '120'], ['zero', '0', '120'], ['over the range', '3601', '120'], ['past the integer range', '99999999999999999999', '120'], ['a sign', '+5', '120'], ['digits with a tail', '5s', '120'], ['empty', '', '120'], ['unset', undefined, '120'], ['one', '1', '1'], ['the top of the range', '3600', '3600']] as const)
+    for (const [name, value, want] of [['no number', 'abc', '120'], ['zero', '0', '120'], ['over the range', '3601', '120'], ['past the integer range', '99999999999999999999', '120'], ['five digits', '12345', '120'], ['a sign', '+5', '120'], ['digits with a tail', '5s', '120'], ['empty', '', '120'], ['unset', undefined, '120'], ['one', '1', '1'], ['the top of the range', '3600', '3600']] as const)
     {
         test(`13c: the bash resolve under ${shell} reads a bound that is ${name} as ${want}`, { ...POSIX_ONLY, skip: POSIX_ONLY.skip || (!haveShell(shell) && `no ${shell}`) }, () => {
             const block = protocolBash().split('\n');
@@ -2482,6 +2482,7 @@ for (const shell of ['bash', 'zsh'])
             if (value !== undefined) env['ALFRED_CODE_BOUND'] = value;
             const r = spawnSync(shell, ['-c', `${block.slice(0, upto).join('\n')}\nprintf 'B=%s\\n' "$B"`], { env, encoding: 'utf8' });
             assert.strictEqual(r.stdout.trim(), `B=${want}`, `${r.stdout}${r.stderr}`);
+            assert.strictEqual(r.stderr, '', 'the bound check writes no error line');
         });
     }
 }
