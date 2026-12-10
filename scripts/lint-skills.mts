@@ -3297,7 +3297,6 @@ export const REALPATH_PINS = {
     'scripts/shell-guards-own-checks.test.mts': 1,
     'scripts/shell-guards-seat-writes.test.mts': 4,
     'scripts/shell-guards-slow-and-cache.test.mts': 1,
-    'scripts/shell-writes.test.mts': 1,
     'scripts/source-cache.test.mts': 2,
     'scripts/tools-doc.test.mts': 1,
     'scripts/tools-inventory.test.mts': 1,
