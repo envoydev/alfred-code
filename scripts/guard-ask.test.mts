@@ -8,26 +8,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolateHookSuite, verdictOf, blockText, askText } from './hook-test-env.mts';
+import { must } from './test-assert.mts';
 isolateHookSuite();
 // The prelude applies the stack's variables to process.env at load: it stays a call after isolateHookSuite().
 const require = createRequire(import.meta.url);
 type Payload = Record<string, unknown>;
-interface BlockOptions { env?: NodeJS.ProcessEnv; guard?: string; updatedInput?: unknown }
-interface Verdict
-{
-    decision: string;
-    hookSpecificOutput: { hookEventName: string; permissionDecision: string; permissionDecisionReason: string; additionalContext: string; updatedInput?: unknown };
-}
-interface Prelude
-{
-    canAsk: (payload: unknown, env: NodeJS.ProcessEnv) => boolean;
-    blockVerdict: (payload: Payload, reason: unknown, options: BlockOptions | null) => Verdict;
-    askOrBlock: (payload: Payload, reason: string, options: BlockOptions | null) => string;
-    blockExitCode: (payload: Payload, decision: string) => number;
-    unattended: (payload: Payload, env: NodeJS.ProcessEnv) => boolean;
-    ASKED_PREFIX: string;
-}
-const { canAsk, blockVerdict, askOrBlock, blockExitCode, unattended, ASKED_PREFIX } = require('../stack/hooks/hook-prelude.mts') as Prelude;
+const { canAsk, blockVerdict, askOrBlock, blockExitCode, unattended, ASKED_PREFIX } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
 const hostGlobal = global as typeof global & { BLOCK_VERDICT?: unknown };
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-ask-'));
@@ -102,9 +88,10 @@ test('blockVerdict: ask carries the user and the model text', () =>
     assert.strictEqual(out.hookEventName, 'PreToolUse');
     assert.strictEqual(out.permissionDecision, 'ask');
     assert.strictEqual(out.permissionDecisionReason, `alfred-code ${GUARD}: a recursive rm of ~ - nothing ran.\n${RECOMMENDED}`);
-    assert.ok(out.additionalContext.startsWith(`${ASKED_PREFIX}a recursive rm of ~ - nothing ran. If the result shows`), out.additionalContext);
-    assert.ok(out.additionalContext.endsWith(REASON), 'the model gets the full reason');
-    assert.ok(out.additionalContext.includes('If the user declined: '));
+    const context = must(out.additionalContext, 'the ask context');
+    assert.ok(context.startsWith(`${ASKED_PREFIX}a recursive rm of ~ - nothing ran. If the result shows`), context);
+    assert.ok(context.endsWith(REASON), 'the model gets the full reason');
+    assert.ok(context.includes('If the user declined: '));
 });
 
 test('blockVerdict: Held once is dropped too, and a long first sentence is capped at 400', () =>
@@ -209,7 +196,7 @@ test('askOrBlock: writes one JSON object, sets the verdict, returns it', () =>
 test('askOrBlock and blockVerdict: updatedInput rides an ask only, and nothing else changes without it', () =>
 {
     const realWrite = process.stdout.write;
-    const write = (payload: Payload, opts: BlockOptions | null): string =>
+    const write = (payload: Payload, opts: Parameters<typeof blockVerdict>[2]): string =>
     {
         const out: string[] = [];
         process.stdout.write = (chunk) => { out.push(String(chunk)); return true; };
