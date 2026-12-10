@@ -34,7 +34,7 @@ const ROOT = process.env.CLAUDE_PROJECT_DIR;
 interface RunResult { status: number | null; stdout: string; stderr: string }
 interface RunOptions { cwd?: string; env?: NodeJS.ProcessEnv }
 type Payload = Record<string, unknown>;
-const run = (hook: string, payload: Payload, opts?: RunOptions): RunResult => legacyBlock(spawnSync(process.execPath, [hook], { input: JSON.stringify(payload), encoding: 'utf8', ...opts })) as RunResult;
+const run = (hook: string, payload: Payload, opts?: RunOptions): RunResult => legacyBlock(spawnSync(process.execPath, [hook], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));
 const bash = (hook: string, command: string, opts?: RunOptions): RunResult => run(hook, { tool_name: 'Bash', tool_input: { command } }, opts);
 const ctxOf = (r: RunResult): string => { try { return JSON.parse(r.stdout).hookSpecificOutput.additionalContext; } catch { return ''; } };
 const sid = () => `rw-${Math.random().toString(36).slice(2)}`;
