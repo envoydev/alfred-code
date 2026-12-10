@@ -68,7 +68,7 @@ import * as placeMod from './plugin-placement.mts';
 import { leaves } from './plugin-settings-command.mts';
 import { SIGNAL_KINDS } from './scan-evidence-command.mts';
 import { scopedFor } from './scope-agent-preloads.mts';
-import { drift as seatToolsDrift } from './seat-tools.mts';
+import { drift as seatToolsDrift, loadIntent as loadSeatRows, navigationGrants, navigationTools, REGISTERED_SERVER } from './seat-tools.mts';
 import { drift as toolAdaptersDrift } from './tool-adapters.mts';
 import * as fileGuards from '../stack/hooks/file-guards-command.mts';
 // Characters a reader cannot see - the class lives in stack/hooks/hidden-chars.mts, where the commit
@@ -1344,17 +1344,41 @@ export function checkSkillScriptMarkers(root = ROOT)
 // through `node .claude/hooks/handoff.js`, which needs Bash (the alfred-memory grant this check required before is
 // gone). Tool preferences phase 4 is where a seat may hold a server again, behind its own gate. An agent with no
 // `tools:` line inherits every tool, so it has nothing to fix.
-export function lintAgentServerFree(label: string, text: string): string[]
+// The one lift (the user, 2026-12-10, 'Read-only grant'): a seat may name serena's `jobs.navigation` tools
+// (meta/tool-adapters.json) as exact names, and a seat that holds `LSP` holds all of them, so a new seat cannot miss one.
+// Any other server, any other serena tool and a whole-serena grant still fail; a removal line names no server at all.
+export function lintAgentServerFree(label: string, text: string, grants: string[] = navigationGrants()): string[]
 {
     const out: string[] = [];
     const line = /^tools:\s*(.+)$/m.exec(text || '');
     if (!line) return out;
     const removed = /^disallowedTools:\s*(.+)$/m.exec(text || '');
-    const servers = [line[1], removed ? removed[1] : ''].join(',').split(',').map(s => s.trim()).filter(s => s.startsWith('mcp__'));
-    if (servers.length) out.push(`${label} names MCP server tools (${servers.join(', ')}) - the stack depends on no MCP server, so a seat holds built-in tools only`);
     const tools = (line[1] ?? '').split(',').map(s => s.trim());
+    const servers = [...tools.filter(s => !grants.includes(s)), ...(removed ? (removed[1] ?? '').split(',').map(s => s.trim()) : [])].filter(s => s.startsWith('mcp__'));
+    if (servers.length) out.push(`${label} names MCP server tools (${servers.join(', ')}) - the stack depends on no MCP server, so a seat holds built-in tools and ${REGISTERED_SERVER}'s read-only navigation tools only`);
+    const missing = grants.filter(g => !tools.includes(g));
+    if (tools.includes('LSP') && missing.length)
+        out.push(`${label} holds LSP but not ${missing.join(', ')} - a seat that navigates holds all of ${REGISTERED_SERVER}'s read-only navigation tools (meta/tool-adapters.json jobs.navigation); add them to its row in meta/seat-tools.json`);
     if (/handoff\.js (put|list)/.test(text) && !tools.includes('Bash'))
         out.push(`${label} runs \`node .claude/hooks/handoff.js\` but its tools: allowlist holds no Bash - the handoff bus runs through it`);
+    return out;
+}
+
+// 43, the rows' side: a meta/seat-tools.json row names a server only for serena's `jobs.navigation` tools, and a row that
+// holds LSP names all of them (the generator turns each into its exact registered-name tool).
+export function lintSeatRowsServerFree(rows: Record<string, unknown[]> = loadSeatRows(), navigation: string[] = navigationTools()): string[]
+{
+    const out: string[] = [];
+    const grant = (tool: string): string => `${REGISTERED_SERVER}:${tool}`;
+    for (const [seat, row] of Object.entries(rows))
+    {
+        const tokens = row.map(String);
+        const named = tokens.filter(t => t.includes(':') && !navigation.map(grant).includes(t));
+        if (named.length) out.push(`meta/seat-tools.json: ${seat} names server tools (${named.join(', ')}) - a row names ${REGISTERED_SERVER}'s read-only navigation tools (${navigation.join(', ')}) and no other server tool`);
+        const missing = navigation.filter(t => !tokens.includes(grant(t)));
+        if (tokens.includes('LSP') && missing.length)
+            out.push(`meta/seat-tools.json: ${seat} holds LSP but not ${missing.map(grant).join(', ')} - a row that navigates holds all of ${REGISTERED_SERVER}'s read-only navigation tools`);
+    }
     return out;
 }
 
@@ -2805,6 +2829,11 @@ function main(): void
     try { seatDrift = seatToolsDrift(); }
     catch (err) { seatDrift = [`meta/seat-tools.json or meta/mcp-tools.json could not be read (${errorMessage(err)}), so no seat's tool lines were checked`]; }
     for (const finding of seatDrift) flag(finding);
+    // 43, the rows' side: a row names serena's navigation tools and no other server tool, and an LSP row names all of them.
+    let rowFindings: string[];
+    try { rowFindings = lintSeatRowsServerFree(); }
+    catch (err) { rowFindings = [`meta/seat-tools.json or meta/tool-adapters.json could not be read (${errorMessage(err)}), so no row was checked for server tools`]; }
+    for (const finding of rowFindings) flag(finding);
     // 66. The adapter table the capture skill and the hooks read is what meta/tool-adapters.json builds
     // (scripts/tool-adapters.mts): a stale copy, or a job or edit tool its pinned server does not have, is a finding.
     let adapterDrift: string[];

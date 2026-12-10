@@ -14,7 +14,7 @@ import { isolateHookSuite, verdictResult } from './hook-test-env.mts';
 import { readClaudeDocs } from './claude-docs.mts';
 import { repo, HOOKS } from './docs-fixture.mts';
 import { placement, CORE } from './plugin-placement.mts';
-import { effectiveTools } from './seat-tools.mts';
+import { effectiveTools, navigationGrants } from './seat-tools.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite();
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.mts unattended()
@@ -119,7 +119,8 @@ test('the seat is a read-only sonnet support seat whose findings each name a fil
     // built-in tools only since 2026-10-24: the LSP and grep locate, Bash reads git
     for (const need of ['Read', 'Grep', 'Glob', 'Bash', 'Skill', 'LSP'])
         assert.ok(tools.includes(need), `the seat is granted ${need}`);
-    assert.ok(!tools.some((t) => t.startsWith('mcp__')), 'no MCP server');
+    // the one lift (2026-12-10): serena's read-only navigation tools beside the LSP, as exact names, and no other server tool
+    assert.deepStrictEqual(tools.filter((t) => t.startsWith('mcp__')), navigationGrants(), 'no MCP server but the navigation grants');
 
     const b = squash(body(text));
     assert.match(b, /status: CHARACTERIZED \| PARTIAL \| BLOCKED/, 'a routable status line');

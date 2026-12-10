@@ -1,7 +1,7 @@
 ---
 name: evidence-gatherer
 description: "Use only as a dispatched read-only helper that runs one exact gather task (reproduce a failure, pull a CI log, tail an app log, locate a symbol) and returns a compact quoted digest. Do NOT use as the first delegation on a bug or a red pipeline (the diagnosers are), or to form hypotheses or fix."
-tools: LSP, Read, Bash, Grep, Glob
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Bash, Grep, Glob
 model: sonnet
 effort: low
 color: orange

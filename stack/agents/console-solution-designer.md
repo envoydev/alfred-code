@@ -1,7 +1,7 @@
 ---
 name: console-solution-designer
 description: "Use when a .NET worker, bot, daemon or CLI tool needs designing before code: a read-only pass settling the host/DI seam, hosted-service lifecycle and gateway resilience, then parallel tasks. Do NOT use to write code, for a Windows Service (windows-service-solution-designer) or another C# stack."
-tools: LSP, Read, Skill, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Skill, Bash, Grep, Glob, WebFetch
 model: opus
 effort: medium
 color: cyan

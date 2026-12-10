@@ -1,7 +1,7 @@
 ---
 name: security-auditor
 description: "Use when a feature or codebase needs a security posture audit before ship: a read-only adversarial sweep of authentication, authorization, input handling, secrets, config and data exposure, returning an OWASP/CWE punch-list. Do NOT use for a diff unless /review-security dispatches it, or to fix."
-tools: LSP, Read, Skill, Bash, Grep, Glob, WebSearch, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Skill, Bash, Grep, Glob, WebSearch, WebFetch
 model: opus
 effort: xhigh
 color: red

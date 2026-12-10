@@ -1,7 +1,7 @@
 ---
 name: winforms-solution-designer
 description: "Use when a WinForms desktop feature needs designing before code: a read-only pass that settles the code-behind line (MVP or MVVM binding), DI-resolvable forms, binding, UI-thread and disposal topology, then splits parallel tasks. Do NOT use to write code, or for WPF (wpf-solution-designer)."
-tools: LSP, Read, Skill, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Skill, Bash, Grep, Glob, WebFetch
 model: opus
 effort: medium
 color: cyan

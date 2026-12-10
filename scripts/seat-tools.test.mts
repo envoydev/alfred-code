@@ -86,18 +86,39 @@ test('drift: a hand edit, a seat with no row and a row with no seat are findings
     assert.deepStrictEqual(st.drift({ intent: { a: intent.a, b: ['Read'] }, pins: PINS, dir }), []);
 });
 
-// The user's ruling of 2026-10-24: the stack depends on no MCP server, so every shipped row is built-in tools only and
-// no seat lists a removal. The generator keeps its server shapes (the fixtures above) for the day a seat holds one again.
-test('the shipped seats match their rows, and every seat holds built-in tools only', () =>
+// The user's ruling of 2026-10-24: the stack depends on no MCP server, so a shipped row names none and no seat lists a
+// removal. The one lift (2026-12-10, 'Read-only grant'): a seat that holds `LSP` also holds serena's three navigation
+// tools, one exact name each. The generator keeps its whole-server shapes (the fixtures above) for a row that names one.
+test('the shipped seats match their rows; every seat holds built-ins, and an LSP seat holds serena\'s navigation tools besides', () =>
 {
     assert.deepStrictEqual(st.drift(), []);
     const dir = path.join(import.meta.dirname, '..', 'stack', 'agents');
+    const grants = st.navigationGrants();
+    assert.strictEqual(grants.length, 3);
     for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.md')))
     {
         const { tools, disallowed } = st.linesOf(fs.readFileSync(path.join(dir, f), 'utf8'));
-        assert.ok(tools && !/mcp__/.test(tools), `${f}: ${tools}`);
+        const names = tools.split(',').map((t) => t.trim());
+        assert.deepStrictEqual(names.filter((t) => t.startsWith('mcp__')), names.includes('LSP') ? grants : [], `${f}: ${tools}`);
+        if (names.includes('LSP')) assert.deepStrictEqual(names.slice(names.indexOf('LSP') + 1, names.indexOf('LSP') + 4), grants, `${f}: the grants follow LSP`);
         assert.ok(!disallowed, `${f}: no removals`);
     }
+});
+
+test('a serena row is granted tool by tool as exact names, never whole, and only for its navigation tools', () =>
+{
+    const nav = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'tool-adapters.json'), 'utf8')).types.serena.jobs.navigation as string[];
+    const prefix = ['mcp', st.REGISTERED_SERVER, ''].join('__');
+    const out = st.generate('s', ['LSP', ...nav.map((t) => `${st.REGISTERED_SERVER}:${t}`), 'Read']);
+    assert.deepStrictEqual(out.errors, []);
+    assert.strictEqual(out.tools, ['LSP', ...nav.map((t) => prefix + t), 'Read'].join(', '));
+    assert.strictEqual(out.disallowed, '', 'an exact grant removes nothing');
+    assert.deepStrictEqual(st.navigationGrants(), nav.map((t) => prefix + t), 'read from the adapter row');
+    const errs = (tokens: string[]): string => st.generate('s', tokens).errors.join(' | ');
+    assert.match(errs(['serena:*']), /whole/);
+    assert.match(errs(['serena:rename_symbol']), /not a navigation tool/);
+    assert.match(errs(['serena:create_text_file']), /not a navigation tool/);
+    assert.match(errs(['serena:find_symbol', 'serena:!find_symbol']), /whole|needs|beside/);
 });
 
 test('the lint checks read a whole-server grant', () =>
@@ -141,6 +162,7 @@ function unpinnedNamedServers(intent: Record<string, unknown[]>, pins: Pins): st
             if (at < 0) continue;
             const tool = token.slice(at + 1);
             if (tool === '*' || tool.startsWith('!')) continue;
+            if (token.slice(0, at) === st.REGISTERED_SERVER) continue; // an exact grant of the user's own registration: no pin, no widening
             const role = st.roleOf(token.slice(0, at));
             const row = pins[role];
             if (!row || typeof row.version !== 'string' || !/^[0-9]/.test(row.version)) out.add(`${role} (${seat})`);

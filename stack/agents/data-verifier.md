@@ -1,7 +1,7 @@
 ---
 name: data-verifier
 description: "Use once every data-implementer task has landed: a read-only gate over the .NET / EF Core SQL work against the plan (schema, migration integrity, query safety, indexing) that previews the EF migration script, reruns build and tests, returns a punch-list. Do NOT use to fix or to gate an app stack."
-tools: LSP, Read, Skill, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Skill, Bash, Grep, Glob, WebFetch
 model: sonnet
 effort: xhigh
 maxTurns: 350

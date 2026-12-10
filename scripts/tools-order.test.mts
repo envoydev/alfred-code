@@ -533,7 +533,7 @@ test('a deferred built-in rank carries its own load clause at the main start; a 
     finally { s.done(); }
 });
 
-test('the record\'s servers under their original names: the main session ranks them by type, a built-ins-only seat is not told of them', () =>
+test('the record\'s servers under their original names: the main session ranks them by type; a seat holding the navigation grants ranks serena first, and is told of no other server', () =>
 {
     const s = sandbox();
     try
@@ -546,7 +546,28 @@ test('the record\'s servers under their original names: the main session ranks t
         assert.ok(main.includes(`: context7 resolve-library-id, query-docs > WebFetch. Load: ToolSearch select:${'mcp__context7__'}resolve-library-id,`), main); // mcp-fixture
         assert.ok(!main.includes('Skipped here'), main);
         const seat = s.line({ seat: { frontmatter: fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'agents', 'aspnet-verifier.md'), 'utf8') } });
-        assert.ok(seat.includes(': LSP > Grep.') && !/serena|context7|Skipped here/.test(seat), seat);
+        assert.ok(seat.includes(': serena find_symbol, find_referencing_symbols, get_symbols_overview > LSP > Grep.') && !/context7|Skipped here|Load:/.test(seat), seat);
+    }
+    finally { s.done(); }
+});
+
+// The 2026-12-10 lift: a shipped seat's `tools:` line carries serena's three navigation tools as exact names. Where the
+// user registered serena under its own name the seat ranks it first; where none is registered the grant is a no-op.
+test('a shipped seat with the serena grants ranks serena first where serena is registered, and falls back to LSP > Grep where it is not', () =>
+{
+    const s = sandbox();
+    try
+    {
+        const record = JSON.parse(fs.readFileSync(new URL('../stack/mcp/original-mcps.json', import.meta.url), 'utf8')).mcpServers;
+        const frontmatter = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'agents', 'aspnet-verifier.md'), 'utf8');
+        s.write(path.join(s.root, '.claude', 'settings.json'), { enabledPlugins: {} });
+        assert.ok(s.line({ seat: { frontmatter } }).includes(': LSP > Grep.'), 'no serena registered: the grant names nothing');
+        s.write(path.join(s.root, '.mcp.json'), { mcpServers: { serena: record.serena } });
+        const seat = s.line({ seat: { frontmatter } });
+        assert.ok(seat.includes(': serena find_symbol, find_referencing_symbols, get_symbols_overview > LSP > Grep.'), seat);
+        assert.ok(!seat.includes('Load:') && seat.endsWith('\nCall them directly - your tools grant them.'), `a granted tool is called directly\n${seat}`);
+        const edit = frontmatter.replace(/^tools:.*$/m, 'tools: LSP, Read, Grep');
+        assert.ok(s.line({ seat: { frontmatter: edit } }).includes(': LSP > Grep.'), 'a seat without the grants is not told of serena');
     }
     finally { s.done(); }
 });

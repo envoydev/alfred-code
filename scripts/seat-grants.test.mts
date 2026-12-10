@@ -7,6 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import * as lint from './lint-skills.mts';
 import { body, copiesOf, meta, read, seats, squash } from './seat-files.mts';
+import { navigationGrants, navigationTools, REGISTERED_SERVER } from './seat-tools.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 // `tools` and `disallowedTools` share one format: a comma-separated string or a YAML list (code.claude.com/docs/en/sub-agents).
@@ -22,10 +23,19 @@ const verifiers = seats.filter((s) => s.endsWith('-verifier'));
 // A seat holds built-in tools only: `LSP` and grep navigate, WebFetch checks a library's docs, Bash runs the handoff bus.
 // Its start line (preferences-session's tool order) names the job's tools the seat holds, so a body describes a job's
 // tools - 'the navigation tools your start line orders' - and never names a server.
-test('no seat holds an MCP server tool', () =>
+// The one lift (2026-12-10, 'Read-only grant'): a seat that holds `LSP` also holds serena's `jobs.navigation` tools,
+// each as an exact name; no other server tool, no whole-server grant and no removal.
+test('no seat holds an MCP server tool but serena\'s navigation tools, and every LSP seat holds all of them', () =>
 {
-    const servers = seats.flatMap((s) => [...tools(s), ...disallowed(s), ...intent(s)].filter((t) => /^mcp__|:/.test(t)).map((t) => `${s}: ${t}`));
+    const grants = navigationGrants();
+    const rows = navigationTools().map((t) => `${REGISTERED_SERVER}:${t}`);
+    const servers = seats.flatMap((s) => [...tools(s).filter((t) => !grants.includes(t)), ...disallowed(s), ...intent(s).filter((t) => !rows.includes(t))]
+        .filter((t) => /^mcp__|:/.test(t)).map((t) => `${s}: ${t}`));
     assert.deepStrictEqual(servers, []);
+    const lsp = seats.filter((s) => tools(s).includes('LSP'));
+    assert.ok(lsp.length >= 44, `${lsp.length} seats hold LSP`);
+    assert.deepStrictEqual(lsp.filter((s) => grants.some((g) => !tools(s).includes(g)) || rows.some((r) => !intent(s).includes(r))), []);
+    assert.deepStrictEqual(seats.filter((s) => !tools(s).includes('LSP') && (grants.some((g) => tools(s).includes(g)))), [], 'a seat with no LSP holds none');
 });
 
 // I13, re-read: alfred-quality-gates.md sends an outside-world claim to a library's docs. A seat that judges or writes code

@@ -1,7 +1,7 @@
 ---
 name: aspnet-verifier
 description: "Use once every aspnet-implementer task has landed: a read-only gate on the ASP.NET Core work against the plan and C# quality (async, EF tracking and N+1, DI, layering); reruns dotnet build/test, returns a punch-list. Do NOT use to fix; cross-domain is integration-reviewer, schema is data-verifier."
-tools: LSP, Read, Skill, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Skill, Bash, Grep, Glob, WebFetch
 model: sonnet
 effort: xhigh
 maxTurns: 350

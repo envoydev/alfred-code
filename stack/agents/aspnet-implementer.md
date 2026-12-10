@@ -1,7 +1,7 @@
 ---
 name: aspnet-implementer
 description: "Use to build ONE task from an aspnet-solution-designer plan: the ASP.NET Core endpoints, services, EF Core data access, DTOs, validation and ProblemDetails it names, plus its xUnit tests. Do NOT use without a task + contract, to redesign or verify, or for schema/migration tasks (data-implementer)."
-tools: LSP, Read, Edit, Write, Skill, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Edit, Write, Skill, Bash, Grep, Glob, WebFetch
 model: sonnet
 effort: medium
 maxTurns: 250

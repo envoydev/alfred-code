@@ -9,6 +9,10 @@ import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { grade, levelOf, OUTPUTS, parseRubric, sealOf } from '../stack/skills/mode-output-scoring/scripts/scorecard-command.mts';
 import { examples, keyLines, shapeOf } from './plan-contract-fixture.mts';
 import { putWorkspace } from './workspace-fixture.mts';
+import { navigationGrants } from './seat-tools.mts';
+
+// The output-scoring seat's tools: line: read-only built-ins, with serena's navigation grants after LSP (2026-12-10).
+const SCORING_TOOLS = new RegExp(`^tools: LSP, ${navigationGrants().join(', ')}, Read, Grep, Glob, WebFetch$`, 'm');
 
 const REPO = path.join(import.meta.dirname, '..');
 const read = (rel: string) => fs.readFileSync(path.join(REPO, rel), 'utf8');
@@ -28,7 +32,7 @@ const ATTACHED_RULES = [
 
 test('the output-scoring seat: read-only tools, sonnet/xhigh, one Scope, the attached rules verbatim, the inputs file read', () => {
     const { front, body } = split(read('stack/agents/output-scoring.md'));
-    assert.match(front, /^tools: LSP, Read, Grep, Glob, WebFetch$/m);
+    assert.match(front, SCORING_TOOLS);
     assert.match(front, /^model: sonnet$/m); assert.match(front, /^effort: xhigh$/m);
     assert.strictEqual((body.match(/^## Scope$/gm) || []).length, 1);
     for (const rule of ATTACHED_RULES) assert.ok(squash(body).includes(rule), rule.slice(0, 40));
@@ -730,7 +734,7 @@ test('the output-scoring seat reads in two batched turns', () => {
     const { front, body } = split(read('stack/agents/output-scoring.md'));
     assert.strictEqual((squash(body).match(/in ONE (?:more )?turn/g) || []).length, 2);
     assert.ok(squash(body).includes('a later turn only for a lookup an earlier read made necessary'));
-    assert.match(front, /^tools: LSP, Read, Grep, Glob, WebFetch$/m);
+    assert.match(front, SCORING_TOOLS);
 });
 
 // --- scoring.json (PF1 D11): written by scorecard.js alone, into the plan folder, from the call that releases

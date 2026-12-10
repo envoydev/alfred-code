@@ -1,7 +1,7 @@
 ---
 name: integration-reviewer
 description: "Use as the mandatory final gate before commit on cross-domain work, after each domain verifier signs off: a read-only check of the assembled feature against the frozen contract, the seams, build, tests, migration and deploy safety. Do NOT use to fix, or for single-stack work."
-tools: LSP, Read, Skill, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Skill, Bash, Grep, Glob, WebFetch
 model: sonnet
 effort: xhigh
 maxTurns: 350

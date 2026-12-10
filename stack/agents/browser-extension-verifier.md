@@ -1,7 +1,7 @@
 ---
 name: browser-extension-verifier
 description: "Use once every browser-extension-implementer task has landed: a read-only gate over the assembled extension against the plan and TS quality that reruns the build and Vitest, defers the E2E run (deferred_runs) and returns a punch-list. Do NOT use to fix, or for web Angular (web-angular-verifier)."
-tools: LSP, Read, Skill, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Skill, Bash, Grep, Glob, WebFetch
 model: sonnet
 effort: xhigh
 maxTurns: 350

@@ -1,7 +1,7 @@
 ---
 name: code-quality-analyzer
 description: "Use as the code-quality capture's read-only gatherer for one module: findings against the rules the dispatch hands it, each tied to file:line. Do NOT use to map architecture (architecture-analyzer), measure coverage (test-coverage-analyzer), record style (code-style-analyzer), fix or write files."
-tools: LSP, Read, Bash, Grep, Glob, Skill, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Bash, Grep, Glob, Skill, WebFetch
 model: sonnet
 effort: medium
 maxTurns: 150

@@ -1,7 +1,7 @@
 ---
 name: winforms-verifier
 description: "Use once every winforms-implementer task has landed: a read-only gate over the WinForms work against the plan and C# quality (code-behind, UI-thread blocking, binding and disposal leaks, DPI) that reruns dotnet build/test and returns a punch-list. Do NOT use to fix, or for another C# stack."
-tools: LSP, Read, Skill, Bash, Grep, Glob, WebFetch
+tools: LSP, mcp__serena__find_symbol, mcp__serena__find_referencing_symbols, mcp__serena__get_symbols_overview, Read, Skill, Bash, Grep, Glob, WebFetch
 model: sonnet
 effort: xhigh
 maxTurns: 350
