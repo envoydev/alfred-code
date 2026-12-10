@@ -4,6 +4,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { OUTPUTS, parseRubric } from '../stack/skills/mode-output-scoring/scripts/scorecard-command.mts';
+import type { Rubric } from '../stack/skills/mode-output-scoring/scripts/scorecard-types.mts';
 import { REPO, SCORING_TOOLS, card, cli, graded, kv, read, scoreFile, split, squash, type Row } from './habits-scoring-card-fixture.mts';
 
 // The eight rubrics and the outputs table. full(output, na) grades a sealed card over the real rubric through
@@ -11,8 +12,7 @@ import { REPO, SCORING_TOOLS, card, cli, graded, kv, read, scoreFile, split, squ
 // { total, flipped } at level 80. tableOf(md) parses outputs.md's one table per R21.
 
 const RUBRICS: [string, number][] = [['designer-plan', 16], ['root-cause', 10], ['inline-plan', 5], ['topic-explainer', 12], ['ticket', 8], ['upgrade-plan', 8], ['pick', 6], ['custom', 8]];
-interface Rubric { output: string; checks: Record<string, { points: number; na: string | null }> }
-const rubricOf = (output: string): Rubric => parseRubric(read(`stack/skills/mode-output-scoring/references/rubric-${output}.md`)) as Rubric;
+const rubricOf = (output: string): Rubric => parseRubric(read(`stack/skills/mode-output-scoring/references/rubric-${output}.md`));
 function full(output: string, na: string[]) {
     const rows = Object.keys(rubricOf(output).checks).map((id) => (na.includes(id) ? [id, 'n/a', 'the case the check names'] : [id, 'yes', '"quoted"']) as Row);
     const r = kv(cli(['grade', scoreFile(card(rows)), '--output', output, '--level', '80']));
