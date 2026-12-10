@@ -1613,6 +1613,30 @@ test('an inventory serena of project scope, named in disabledMcpjsonServers, is 
     finally { s.done(); }
 });
 
+test('every settings file garbage, a project .mcp.json serena is ranked as with no settings at all', () =>
+{
+    const s = sandbox();
+    try
+    {
+        fs.rmSync(path.join(s.root, '.claude', 'settings.json'));
+        s.write(path.join(s.root, '.mcp.json'), { mcpServers: { serena: GIT_SERENA } });
+        const reached = (): string[] => [...tools.mainReach({ projectRoot: s.root, env: s.env, inventory: tools.readInventory(s.root) }).servers.keys()];
+        const none = navOf(s.line());
+        assert.ok(none.includes(`: ${SERENA_RANK}`), `no settings file: ${none}`);
+        assert.deepStrictEqual(reached(), ['serena']);
+        // The account file, the project's two files, a managed file and a managed drop-in: all garbage.
+        const managed = path.join(s.work, 'managed', 'managed-settings.json');
+        const drop = path.join(s.work, 'managed', 'managed-settings.d', '10-policy.json');
+        for (const file of [path.join(s.config, 'settings.json'), path.join(s.root, '.claude', 'settings.json'), path.join(s.root, '.claude', 'settings.local.json'), managed, drop])
+            s.write(file, '{not json');
+        assert.doesNotThrow(() => s.line());
+        assert.strictEqual(navOf(s.line()), none, 'the order is as with no settings');
+        assert.deepStrictEqual(reached(), ['serena']);
+        assert.deepStrictEqual([...tools.disabledMcpjsonServers(s.root, s.env, managed)], [], 'the managed file and its drop-in add nothing');
+    }
+    finally { s.done(); }
+});
+
 // code.claude.com/docs/en/mcp (read 2026-12-10): 'The server itself registers under the scoped name `plugin:<plugin-name>:<server-name>`'.
 // A stack plugin's server is switched off by that string in the project's `disabledMcpServers`.
 test('a stack plugin server whose plugin:<plugin>:<server> name is in disabledMcpServers is not reached; with the list empty it is', () =>
