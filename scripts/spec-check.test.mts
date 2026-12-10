@@ -228,6 +228,16 @@ test('the cross-task orchestrator carries a byte-identical copy of the script in
 // never raised its size. `--touched <size>` counts what the run touched against the row's cap - the tracked diff plus
 // untracked files, minus the docs root, `.claude/` and the docs hook's untracked-at-start record (Windows-shaped here:
 // a backslash docs path and a CRLF record, on every OS).
+test('a request named as a file argument is read from that file, not from stdin', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-request-'));
+  try {
+    const file = path.join(dir, 'request.txt');
+    fs.writeFileSync(file, FULL_API);
+    const r = run('', [file]);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /^path: merged$/m, 'the file text is the request; the empty stdin is not');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
 test('--touched: the size re-check counts the run\'s files against the row cap', () => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-touched-'));
   try {
@@ -279,5 +289,23 @@ test('--touched: a start record that cannot be read stops the count, it is not r
     assert.notStrictEqual(run.status, 0, run.stdout);
     assert.match(run.stderr, /EISDIR/);
     assert.strictEqual(run.stdout, '');
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
+
+// Before the first commit there is no HEAD: the staged files stand in for the tracked diff (the --cached fallback), the
+// untracked ones join them, and the docs hook's record is keyed `unborn` instead of a commit sha.
+test('--touched before the first commit: the staged and untracked files count, and the unborn record is subtracted', () => {
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-unborn-'));
+  try {
+    const git = (...a: string[]) => execFileSync('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...a], { cwd: repo, encoding: 'utf8' });
+    git('init', '-q');
+    fs.writeFileSync(path.join(repo, 'a.cs'), 'x\n');
+    git('add', 'a.cs');
+    fs.writeFileSync(path.join(repo, 'b.cs'), 'x\n');
+    const check = (size: string) => spawnSync(process.execPath, [SCRIPT, '--touched', size], { cwd: repo, encoding: 'utf8', env: scrubbed() }).stdout.trim();
+    assert.strictEqual(check('small'), 'size check: small holds - 2 of 3 file(s) touched: a.cs, b.cs', 'the staged file (--cached) and the untracked one');
+    fs.mkdirSync(path.join(repo, '.alfred', 'state', 'sessions'), { recursive: true });
+    fs.writeFileSync(path.join(repo, '.alfred', 'state', 'sessions', 'untracked-at-start-unborn'), 'b.cs\n');
+    assert.strictEqual(check('small'), 'size check: small holds - 1 of 3 file(s) touched: a.cs', 'the file recorded as untracked at the start is no change');
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
 });
