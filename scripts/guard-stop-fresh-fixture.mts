@@ -40,7 +40,7 @@ Object.assign(process.env, { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '400000', ALFRED
 // unpinned run forges field ledger rows into this repo's own docs root. Pin a scratch root.
 process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
 // status is the decision as one word (hook-test-env.mts verdictResult): 0 a pass, 'ask' a PreToolUse block, 2 a Stop hold.
-export const asResult = (r: Parameters<typeof verdictResult>[0]): Result => verdictResult(r) as Result;
+export const asResult = <R extends Parameters<typeof verdictResult>[0] & { stdout: string; stderr: string }>(r: R): Result => verdictResult(r);
 export const runIn = (hook: string, payload: Row, opts?: Row): Result =>
   asResult(spawnSync(process.execPath, [path.join(HOOKS, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));
 export function transcript(name: string, rows: Row[]) {
