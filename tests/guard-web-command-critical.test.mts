@@ -191,6 +191,23 @@ test('a cradle followed by 200,000 words is still read, and a throw of the reade
     assert.strictEqual(riskOf(hostile), null, 'the record row leaves a line the reader cannot finish out');
 });
 
+test('an unclosed heredoc opener beside backticks stays linear', () =>
+{
+    // A review reported an out-of-memory run on such text; no input of these shapes was found that takes more than milliseconds.
+    const shapes = [
+        (n: number) => `cat <<<<<EOF ${'`x` '.repeat(n)}`,
+        (n: number) => `cat <<<<<EOF\n${'`a\nb`\n'.repeat(n)}`,
+        (n: number) => `${'a <<<<<EOF `b\n'.repeat(n)}`,
+        (n: number) => `${'$(a <<<<<EOF `b '.repeat(n)}`,
+    ];
+    for (const shape of shapes)
+    {
+        const started = Date.now();
+        assert.strictEqual(criticalKind(shape(5000)), null);
+        assert.ok(Date.now() - started < 3000, 'the reader took longer than three seconds');
+    }
+});
+
 test('a pipeline in a subshell and a wrapped interpreter are read', () =>
 {
     expectKinds([
