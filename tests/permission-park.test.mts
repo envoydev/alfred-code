@@ -200,7 +200,8 @@ test('shell allowed', () =>
         ['receipt', 'node .claude/skills/habits-commit-checkpoint/scripts/receipt.js commit --findings none'],
         ['receipt in the account skills', `node ${path.join(ACCOUNT, 'skills', 'habits-commit-checkpoint', 'scripts', 'receipt.js')} commit`],
         ['git switch -c wip', 'git switch -c wip/demo-t2'], ['git add --', 'git add -- src/a.ts'],
-        ['git commit', 'git commit -m a -m b'], ['git switch develop', 'git switch develop'],
+        ['git restore --staged', 'git restore --staged -- src/a.ts'], ['git restore --staged two paths', 'git restore --staged -- src/a.ts src/b.ts'],
+        ['git branch -d a wip branch', 'git branch -d wip/demo-t1'], ['git commit', 'git commit -m a -m b'], ['git switch develop', 'git switch develop'],
         ['a quoted heredoc fed to cat', "cat <<'EOF'\n$HOME > x\nEOF"],
         ['a chain of listed commands', 'git add -- src/a.ts && git commit -m done'],
     ];
@@ -215,6 +216,9 @@ test('shell parked', () =>
 {
     const parked: string[] = [
         'git commit --amend -m a', 'git commit --no-verify -m a', 'git commit -n -m a', 'git commit -a -m a', 'git commit --allow-empty -m a', 'git commit', 'git commit -m',
+        'git restore src/a.ts', 'git restore -- src/a.ts', 'git restore --staged', 'git restore --staged src/a.ts', 'git restore --staged --worktree -- src/a.ts', 'git restore --source=HEAD~1 -- src/a.ts',
+        'git restore --staged -- .env', 'git restore --staged -- ../x', 'git restore --staged -- /etc/hosts', "git restore --staged -- 'src/*'", 'git restore --staged -- .', 'git restore --staged -- src',
+        'git branch -d develop', 'git branch -d wip/a..b', 'git branch -d wip/x.lock', 'git branch -d', 'git branch -d wip/a wip/b', 'git branch -d -f wip/a', 'git branch -d --force wip/a', 'git branch -dr wip/a', 'git branch -d wip/',
         'git add -f -- x', 'git add x', 'git add --', "git add -- 'src/*'", 'git add -- /etc/hosts', 'git add -- .env',
         'git switch -f develop', 'git switch --discard-changes develop', 'git switch -c feature', 'git switch nosuch', 'git switch -c wip/a..b', 'git switch -c wip/x.lock',
         'git switch -c wip/', 'git switch', 'git push', 'git reset --hard', 'git checkout x', 'git stash', 'git stash pop', 'git branch -D x', 'git branch', 'git branch --list -a',

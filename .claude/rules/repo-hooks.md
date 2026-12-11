@@ -1809,7 +1809,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `Write` and `NotebookEdit` inside the root and off Claude Code's protected-path list, the data root and the awareness
     folder; read-only shell calls (`Bash` only - a PowerShell call always parks) whose every operand is a file inside the
     root; `npm test`, `node --test` and a build, test or lint package script; the run book's build, test and lint commands;
-    the stack's `plan-status.js` and `handoff.js`; the local git calls of the wip route. Each class is a table row in
+    the stack's `plan-status.js` and `handoff.js`; the local git calls of the wip route (`git restore --staged -- <files inside the root>` and `git branch -d <a wip branch>` for the commit-did-not-land route included). Each class is a table row in
     `tests/permission-park.test.mts`.
     The ask-rule read: any `ask` rule in any scope - the account file (`CLAUDE_CONFIG_DIR` or `~/.claude`), the project's
     `settings.json` and `settings.local.json`, the remote cache `remote-settings.json` read at any age (the status reader drops

@@ -124,7 +124,7 @@ function readVerbOk(c: Call, f: ParkFacts, fold: boolean): boolean
     return operandsOk(c.argv, c.raw, f, fold);
 }
 
-// What `git add` takes: a file path, never a folder, a dot, a flag or a pathspec the shell or git widens.
+// What `git add` and `git restore --staged` take: a file path, never a folder, a dot, a flag or a pathspec the shell or git widens.
 function addPathOk(value: string, f: ParkFacts, fold: boolean): boolean
 {
     if (!value || value.startsWith('-') || /[\\/]$/.test(value) || partsOf(value).every((p) => p === '.' || p === '..')) return false;
@@ -144,6 +144,13 @@ function gitOk(c: Call, f: ParkFacts, fold: boolean): boolean
     // A backslash is a glob escape to git (`'\\.env'` names `.env`) and a name character to the check: no pathspec holds one.
     if (verb !== 'commit' && rest.some((a) => a.includes('\\'))) return false;
     if (GIT_READS.includes(verb)) return !flagWords(rest).some(badGitFlag) && operandsOk(rest, rawRest, f, fold, true);
+    // The commit-did-not-land route: a wip branch made empty is deleted, with the safe flag only, and the paths the run staged are unstaged.
+    if (verb === 'branch' && rest[0] === '-d') return rest.length === 2 && wipName(rest[1] as string);
+    if (verb === 'restore')
+    {
+        const paths = rest.slice(2);
+        return rest[0] === '--staged' && rest[1] === '--' && paths.length > 0 && operandsOk(rest, rawRest, f, fold, true) && paths.every((p) => addPathOk(p, f, fold));
+    }
     if (verb === 'branch') return rest[0] === '--list' && rest.length <= 2 && operandsOk(rest.slice(1), rawRest.slice(1), f, fold) && !(rest[1] ?? '').startsWith('-');
     if (verb === 'stash') return rest.length === 1 && rest[0] === 'list';
     if (verb === 'add')
