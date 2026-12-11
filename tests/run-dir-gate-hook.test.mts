@@ -76,14 +76,19 @@ test('the step 8 env call from a snapshot is allowed, and a catalog or migration
     const fx = fixture();
     const own = fx.runDir(SESSION);
     fx.marker(own);
-    const call = (catalog: string, migrations: string) => `node "${own}/repo/scripts/variables.js" env --root . --catalog "${catalog}" --migrations "${migrations}"`;
-    const env = run(payload(fx, call(`${own}/repo/meta/environment.json`, `${own}/repo/meta/migrations.json`)));
-    assert.equal(env.status, 0, env.stderr);
-    assert.equal(decisionOf(env).permissionDecision, 'allow', 'the call both step 8 bodies write');
+    const call = (catalog: string, migrations: string, walk = 'validate') => `node "${own}/repo/scripts/variables.js" env --root . --catalog "${catalog}" --migrations "${migrations}" --for ${walk}`;
+    for (const walk of ['configure', 'validate'])
+    {
+        const env = run(payload(fx, call(`${own}/repo/meta/environment.json`, `${own}/repo/meta/migrations.json`, walk)));
+        assert.equal(env.status, 0, env.stderr);
+        assert.equal(decisionOf(env).permissionDecision, 'allow', `the call the ${walk} step 8 body writes`);
+    }
     assert.equal(decisionOf(run(payload(fx, `node "${own}/repo/scripts/variables.js" show --root .`))).permissionDecision, 'allow', 'show --root . from the snapshot stays allowed');
     silent(run(payload(fx, call(`${fx.cwd}/environment.json`, `${own}/repo/meta/migrations.json`))), 'a catalog outside the run dir prompts');
     silent(run(payload(fx, call(`${own}/repo/meta/environment.json`, `${fx.cwd}/migrations.json`))), 'a migrations file outside the run dir prompts');
     silent(run(payload(fx, `node "${own}/repo/scripts/variables.js" env --root . --catalog "${own}/repo/meta/environment.json"`)), 'a call missing a required flag prompts');
+    silent(run(payload(fx, `node "${own}/repo/scripts/variables.js" env --root . --catalog "${own}/repo/meta/environment.json" --migrations "${own}/repo/meta/migrations.json"`)), 'a call missing --for prompts');
+    silent(run(payload(fx, call(`${own}/repo/meta/environment.json`, `${own}/repo/meta/migrations.json`, 'status'))), 'a --for value no body writes prompts');
 });
 
 test('the apply-plan calls from a snapshot are allowed, and the printed run: line with every flag of the Any OS line stays allowed', () =>
