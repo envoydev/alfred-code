@@ -1,0 +1,249 @@
+// The wip route end to end (stack-auto-run plan, task 6): a temp git repo on `develop`, an approved plan of four tasks, a live
+// AUTO stamp for s-away and an away transcript. The steps are the ones the skill gives ('Failed work under auto-run' in
+// stack/skills/task-solve/references/step-mechanics.md), each git step its own call with single-quoted -m values and the
+// `git diff --cached --name-only` check before the commit. Every call runs through the real commit gate first and runs only
+// where the gate lets it through; the plan-status calls are the real CLI entry. Synthetic data only: session ids s-away and
+// s-other, branches wip/demo-t1, wip/demo-t2 and wip/demo-t3.
+import test from 'node:test';
+import assert from 'node:assert';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { isolateHookSuite, testGitEnv } from '../scripts/hook-test-env.mts';
+import { realLong } from '../scripts/test-paths.mts';
+import { autoStamp, forty, runIn, transcript } from './auto-run-fixture.mts';
+
+isolateHookSuite({ ownTmp: true });
+// Guard prompt classes (2026-12-03): this suite reads the refusals as exit 2, which guard level 'high' keeps.
+process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
+const TMP = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'wip-route-')));
+process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
+test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
+
+const ENGINE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'plan-status.js');
+const AWAY = 's-away';
+const NOTE = 'npm test - 1 failing on the export';
+const DECISION_PRECEDENT = 'no precedent - failed task kept apart';
+
+interface Work { dir: string; transcript: string }
+interface Out { status: number | null; out: string; err: string; lines: string[] }
+const out = (r: { status: number | null; stdout: string; stderr: string }): Out => ({ status: r.status, out: r.stdout, err: r.stderr, lines: r.stdout.split('\n').filter(Boolean) });
+const git = (w: Work, ...argv: string[]): string => spawnSync('git', ['-C', w.dir, ...argv], { encoding: 'utf8', env: testGitEnv() }).stdout.trim();
+const put = (w: Work, file: string, text: string): void => { fs.mkdirSync(path.dirname(path.join(w.dir, file)), { recursive: true }); fs.writeFileSync(path.join(w.dir, file), text); };
+// A file of 40 lines that differ per `tag`: past the commit gate's trivial-diff bar, so the gate wants a receipt unless the wip pass applies.
+const body = (tag: string): string => forty().replace(/line/g, tag);
+const SEEDED = ['a.txt', 'b.txt', 'c.txt', 'd.txt', 'x.txt', 'm.txt', 'keep.txt'];
+const CARDS: Array<[number, string, string]> = [[1, 'Export projection', 'a.txt'], [2, 'Streamed endpoint', 'b.txt'], [3, 'Docs page', 'c.txt'], [4, 'Index page', 'd.txt']];
+
+// A repo on `develop` with the approved plan `demo` of four tasks, an AUTO stamp for s-away and an away transcript.
+// m.txt and keep.txt are dirty from the start: the user's own work, there before any task.
+function repo(): Work
+{
+    const dir = realLong(fs.mkdtempSync(path.join(TMP, 'repo-')));
+    const w: Work = { dir, transcript: transcript(TMP) };
+    git(w, 'init', '-q', '-b', 'develop');
+    git(w, 'config', 'user.email', 't@example.com');
+    git(w, 'config', 'user.name', 'test');
+    put(w, '.gitignore', '.alfred/\n');
+    for (const f of SEEDED) put(w, f, `seed ${f}\n`);
+    const plan = path.join('.alfred', 'docs', 'work', 'plans', 'demo');
+    put(w, path.join(plan, 'demo.md'), ['# demo - plan', '', '## Tasks', '', ...CARDS.flatMap(([n, title, file]) => [`### Task ${n} - ${title}`, '', `- files: ${file}`, '']), '## Decisions', '', '- none', ''].join('\n'));
+    git(w, 'add', '-A');
+    git(w, 'commit', '-qm', 'seed');
+    put(w, 'm.txt', 'm dirty at the start\n');
+    put(w, 'keep.txt', 'keep dirty at the start\n');
+    const approvals = path.join(dir, '.alfred', 'state', 'approvals');
+    fs.mkdirSync(approvals, { recursive: true });
+    autoStamp({ gate: path.join(approvals, 'APPROVAL') }, AWAY);
+    for (const [verb, ...more] of [['sync'], ['approve', '--mode', 'session']] as [string, ...string[]][]) assert.strictEqual(engine(w, verb, ...more).status, 0, verb);
+    return w;
+}
+
+// The engine's own CLI, as `node .claude/hooks/plan-status.js <verb> ... --plan demo` runs it in the session.
+const engine = (w: Work, verb: string, ...more: string[]): Out => engineIn(w, verb, '', ...more);
+function engineIn(w: Work, verb: string, stdin: string, ...more: string[]): Out
+{
+    const r = spawnSync(process.execPath, [ENGINE, verb, '--plan', 'demo', ...more], { cwd: w.dir, input: stdin, encoding: 'utf8',
+        env: { ...testGitEnv(), CLAUDE_PROJECT_DIR: w.dir, CLAUDE_CODE_SESSION_ID: AWAY } });
+    return out(r);
+}
+const startTask = (w: Work, id: string): void => { const r = engine(w, 'start', '--task', id); assert.strictEqual(r.status, 0, `start ${id}: ${r.err}`); assert.ok(!r.lines.some((l) => l.startsWith('!!')), r.out); };
+
+// The text the model types for one git step: a word with a space or a quote mark is single-quoted, as the skill says.
+const quoted = (a: string): string => (/^[\w./:=@,+-]+$/.test(a) ? a : `'${a}'`);
+const typed = (argv: string[]): string => ['git', ...argv].map(quoted).join(' ');
+const gate = (w: Work, command: string) => runIn('guard-ungated-commit.js',
+    { session_id: AWAY, cwd: w.dir, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, transcript_path: w.transcript },
+    { env: { ...process.env, CLAUDE_PROJECT_DIR: w.dir }, cwd: w.dir });
+const ledger = (w: Work): Array<Record<string, unknown>> =>
+{
+    try { return fs.readFileSync(path.join(w.dir, '.alfred', 'statistics', 'hook-blocks', `${AWAY}.jsonl`), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); }
+    catch { return []; }
+};
+// One git step as its own call: the gate reads it, and it runs only where the gate lets it through.
+function step(w: Work, ...argv: string[]): Out
+{
+    const verdict = gate(w, typed(argv));
+    assert.strictEqual(verdict.status, 0, `the gate lets '${typed(argv)}' through: ${verdict.stderr}`);
+    const r = spawnSync('git', argv, { cwd: w.dir, encoding: 'utf8', env: testGitEnv() });
+    assert.strictEqual(r.status, 0, `'${typed(argv)}' ran: ${r.stderr}`);
+    return out(r);
+}
+
+// The skill's step 1 to 4 for one failed task: fail, decide, then switch, add, check the index, commit, switch back.
+function failAndMove(w: Work, id: string, branch: string, why = NOTE): Out
+{
+    const failed = engineIn(w, 'fail', `why: ${why}\n`, '--task', id, '--wip-branch', branch);
+    assert.strictEqual(failed.status, 0, `fail ${id}: ${failed.err}`);
+    assert.ok(failed.lines.includes(`wip-branch: ${branch}`), failed.out);
+    assert.ok(!failed.lines.some((l) => l.startsWith('!!')), failed.out);
+    const decided = engineIn(w, 'decide', `choice: ${why}; tried the repair route; next, read the export test; branch ${branch}\nprecedent: ${DECISION_PRECEDENT}\n`);
+    assert.strictEqual(decided.status, 0, `decide: ${decided.err}`);
+    const names = (prefix: string) => failed.lines.filter((l) => l.startsWith(`${prefix}: `)).map((l) => l.slice(prefix.length + 2).split(' - ')[0] as string);
+    const moving = [...new Set([...names('move'), ...names('mixed').filter((p) => names('move').includes(p))])].sort();
+    const from = git(w, 'branch', '--show-current');
+    step(w, 'switch', '-c', branch);
+    step(w, 'add', '--', ...moving);
+    const staged = step(w, 'diff', '--cached', '--name-only').lines.sort();
+    assert.deepStrictEqual(staged, moving, 'the index holds only the move paths');
+    step(w, 'commit', '-m', `wip: task ${id} - ${why}`, '-m', `${why}; tried the repair route; next, read the export test`);
+    step(w, 'switch', from);
+    return failed;
+}
+
+test('two failed tasks move to wip branches', () =>
+{
+    const w = repo();
+    const head = git(w, 'rev-parse', 'HEAD');
+    // the gate is on: staged work on a wip branch no `fail` recorded is refused under a wip subject and under any other, so
+    // the passes below are the recorded-branch wip pass and nothing else
+    put(w, 'n1.txt', body('n1'));
+    git(w, 'switch', '-q', '-c', 'wip/demo-other');
+    git(w, 'add', '--', 'n1.txt');
+    for (const subject of ['wip: task 1 - red', 'fix: the export'])
+    {
+        const control = gate(w, typed(['commit', '-m', subject]));
+        assert.strictEqual(control.status, 2, `'${subject}' on an unrecorded branch wants the receipt`);
+        assert.match(control.stderr, /gate receipt/);
+    }
+    git(w, 'reset', '-q');
+    git(w, 'switch', '-q', 'develop');
+    git(w, 'branch', '-q', '-d', 'wip/demo-other');
+    fs.rmSync(path.join(w.dir, 'n1.txt'));
+
+    // task 1: adds n1.txt and edits x.txt, outside its card (a.txt); both move
+    startTask(w, '1');
+    put(w, 'n1.txt', body('n1'));
+    put(w, 'x.txt', body('x'));
+    const first = failAndMove(w, '1', 'wip/demo-t1');
+    assert.deepStrictEqual(first.lines.filter((l) => /^(?:move|mixed|kept):/.test(l)), ['move: n1.txt', 'move: x.txt']);
+    assert.strictEqual(git(w, 'branch', '--show-current'), 'develop');
+
+    // task 2: edits m.txt, dirty at the start (mixed, whole), and its card file b.txt; keep.txt stays dirty and untouched
+    startTask(w, '2');
+    put(w, 'b.txt', body('b'));
+    put(w, 'm.txt', `${body('m')}`);
+    const second = failAndMove(w, '2', 'wip/demo-t2');
+    const mixed = second.lines.filter((l) => l.startsWith('mixed: m.txt - dirty at the start; its earlier text is blob '));
+    assert.strictEqual(mixed.length, 1, second.out);
+    assert.ok(second.lines.includes('move: m.txt') && second.lines.includes('move: b.txt'), second.out);
+    assert.ok(!second.lines.some((l) => l.includes('keep.txt')), 'an untouched dirty file is no line');
+    const blob = /blob ([0-9a-f]+) /.exec(mixed[0] as string)?.[1] as string;
+    assert.strictEqual(git(w, 'cat-file', '-p', blob), 'm dirty at the start', 'the earlier text lives in the blob');
+
+    // develop holds none of their paths, and keep.txt is still dirty in the tree
+    assert.strictEqual(git(w, 'branch', '--show-current'), 'develop');
+    assert.strictEqual(git(w, 'rev-parse', 'HEAD'), head, 'develop took no commit');
+    assert.strictEqual(git(w, 'ls-files', 'n1.txt'), '', 'the added file is not on develop');
+    assert.strictEqual(git(w, 'status', '--porcelain'), 'M keep.txt', 'only the user\'s file is dirty');
+    assert.strictEqual(fs.readFileSync(path.join(w.dir, 'keep.txt'), 'utf8'), 'keep dirty at the start\n');
+    for (const f of ['x.txt', 'b.txt', 'm.txt']) assert.strictEqual(git(w, 'show', `develop:${f}`), `seed ${f}`, `${f} on develop is the seed`);
+
+    // the branches hold the work, and only a wip commit each
+    assert.deepStrictEqual(git(w, 'show', '--stat', '--format=%s', 'wip/demo-t1').split('\n').filter((l) => /\|/.test(l)).map((l) => l.trim().split(/\s+/)[0]).sort(), ['n1.txt', 'x.txt']);
+    assert.strictEqual(git(w, 'log', '-1', '--format=%s', 'wip/demo-t1'), `wip: task 1 - ${NOTE}`);
+    assert.strictEqual(git(w, 'rev-list', '--count', 'develop..wip/demo-t1'), '1');
+    assert.strictEqual(git(w, 'show', 'wip/demo-t2:m.txt'), body('m'), 'the mixed file sits whole on wip/demo-t2');
+    assert.strictEqual(git(w, 'show', 'wip/demo-t2:b.txt'), body('b'));
+    assert.strictEqual(git(w, 'show', 'wip/demo-t2:keep.txt'), 'seed keep.txt', 'the user\'s dirty file went nowhere');
+    assert.match(git(w, 'log', '-1', '--format=%B', 'wip/demo-t2'), /npm test - 1 failing on the export; tried the repair route/, 'the commit carries the note');
+
+    // the gate let both commits through as wip passes, each on its own recorded branch, and refused nothing
+    const rows = ledger(w);
+    assert.deepStrictEqual(rows.filter((r) => r.kind === 'wip-pass').map((r) => (r.detail as { branch: string }).branch), ['wip/demo-t1', 'wip/demo-t2']);
+    const refusals = rows.filter((r) => r.kind !== 'wip-pass');
+    assert.strictEqual(refusals.length, 2, 'the two control refusals are the only other rows');
+    assert.ok(refusals.every((r) => /pre-commit gate receipt/.test(String(r.reason))), JSON.stringify(refusals));
+
+    // the decisions reached the plan, and the branches are the engine's record
+    const status = JSON.parse(fs.readFileSync(path.join(w.dir, '.alfred', 'docs', 'work', 'plans', 'demo', 'status.json'), 'utf8'));
+    assert.deepStrictEqual(status.decisions.map((d: { precedent: string }) => d.precedent), [DECISION_PRECEDENT, DECISION_PRECEDENT], 'both decide rows reached the plan');
+    assert.match(status.decisions[1].choice, /wip\/demo-t2/);
+    assert.deepStrictEqual(status.tasks.map((t: { id: string; status: string }) => `${t.id}:${t.status}`), ['1:failed', '2:failed', '3:todo', '4:todo']);
+    const branches = fs.readFileSync(path.join(w.dir, '.alfred', 'state', 'sessions', `wip-branches-${AWAY}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l).branch);
+    assert.deepStrictEqual(branches, ['wip/demo-t1', 'wip/demo-t2']);
+
+    // the dependents are blocked on the failed tasks, as step 3 says
+    const blocked = engineIn(w, 'block', 'needs: task 1 (failed) - wip/demo-t1\n', '--task', '3');
+    assert.strictEqual(blocked.status, 0, blocked.err);
+    assert.strictEqual(JSON.parse(fs.readFileSync(path.join(w.dir, '.alfred', 'docs', 'work', 'plans', 'demo', 'status.json'), 'utf8')).tasks[2].status, 'blocked');
+
+    // the close's `Start here:` command shows the failed task's files
+    step(w, 'switch', 'wip/demo-t1');
+    assert.strictEqual(fs.readFileSync(path.join(w.dir, 'n1.txt'), 'utf8'), body('n1'));
+    assert.strictEqual(fs.readFileSync(path.join(w.dir, 'x.txt'), 'utf8'), body('x'));
+    assert.strictEqual(fs.readFileSync(path.join(w.dir, 'keep.txt'), 'utf8'), 'keep dirty at the start\n', 'and the user\'s dirty file comes along');
+    step(w, 'switch', 'develop');
+});
+
+test('one of two running tasks fails', () =>
+{
+    const w = repo();
+    // task 3 starts and works; task 4 starts after it, so task 3's edits are in task 4's start record and task 4 holds only its own
+    startTask(w, '3');
+    put(w, 'c.txt', body('c'));
+    put(w, 'n3.txt', body('n3'));
+    startTask(w, '4');
+    put(w, 'd.txt', body('d'));
+    put(w, 'n4.txt', body('n4'));
+    // task 4 still runs: the move waits, and the engine lists no path
+    const waits = engineIn(w, 'fail', `why: ${NOTE}\n`, '--task', '3', '--wip-branch', 'wip/demo-t3');
+    assert.strictEqual(waits.status, 0, waits.err);
+    assert.ok(waits.lines.includes('!! the move waits: task 4 in_progress - run fail --task 3 --wip-branch wip/demo-t3 again once they end'), waits.out);
+    assert.ok(!waits.lines.some((l) => /^(?:move|mixed|kept|wip-branch):/.test(l)), 'no path line and no branch line while it waits');
+    // task 4 ends, and the second fail names its paths as kept
+    const done = engineIn(w, 'done', 'result: ok\n', '--task', '4');
+    assert.strictEqual(done.status, 0, done.err);
+    const head = git(w, 'rev-parse', 'HEAD');
+    const second = failAndMove(w, '3', 'wip/demo-t3');
+    assert.deepStrictEqual(second.lines.filter((l) => /^(?:move|mixed|kept):/.test(l)), ['move: c.txt', 'move: n3.txt', 'kept: d.txt - task 4 changed it', 'kept: n4.txt - task 4 changed it'], second.out);
+    // task 4's paths stay in the tree for its own commit; the branch holds task 3's work alone
+    assert.strictEqual(git(w, 'branch', '--show-current'), 'develop');
+    assert.strictEqual(git(w, 'rev-parse', 'HEAD'), head);
+    assert.deepStrictEqual(git(w, 'status', '--porcelain').split('\n').map((l) => l.trim()).sort(), ['M d.txt', 'M keep.txt', 'M m.txt', '?? n4.txt'].sort());
+    assert.strictEqual(fs.readFileSync(path.join(w.dir, 'd.txt'), 'utf8'), body('d'));
+    assert.deepStrictEqual(git(w, 'show', '--stat', '--format=', 'wip/demo-t3').split('\n').filter((l) => /\|/.test(l)).map((l) => l.trim().split(/\s+/)[0]).sort(), ['c.txt', 'n3.txt']);
+    assert.strictEqual(ledger(w).filter((r) => r.kind === 'wip-pass').length, 1, 'one wip pass');
+    // a repeat fail with the recorded branch prints the same lines again and changes nothing
+    const again = engineIn(w, 'fail', `why: ${NOTE}\n`, '--task', '3', '--wip-branch', 'wip/demo-t3');
+    assert.strictEqual(again.status, 0, again.err);
+    assert.ok(again.lines.includes('wip-branch: wip/demo-t3'), again.out);
+});
+
+// Two tasks that began together cannot tell whose edit is whose: each holds every path changed since its own start, so a
+// failed task's call prints only `kept:` lines and nothing moves. The work stays in the tree - none of it is lost.
+test('tasks that started together keep every path for each other', () =>
+{
+    const w = repo();
+    startTask(w, '3');
+    startTask(w, '4');
+    put(w, 'c.txt', body('c'));
+    put(w, 'd.txt', body('d'));
+    assert.strictEqual(engineIn(w, 'done', 'result: ok\n', '--task', '4').status, 0);
+    const failed = engineIn(w, 'fail', `why: ${NOTE}\n`, '--task', '3', '--wip-branch', 'wip/demo-t3');
+    assert.strictEqual(failed.status, 0, failed.err);
+    assert.deepStrictEqual(failed.lines.filter((l) => /^(?:move|mixed|kept):/.test(l)), ['kept: c.txt - task 4 changed it', 'kept: d.txt - task 4 changed it'], failed.out);
+    assert.strictEqual(git(w, 'branch', '--list', 'wip/*'), '', 'the engine creates no branch');
+    assert.strictEqual(fs.readFileSync(path.join(w.dir, 'c.txt'), 'utf8'), body('c'), 'the work stays in the tree');
+});

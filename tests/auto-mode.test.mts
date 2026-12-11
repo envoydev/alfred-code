@@ -1263,6 +1263,56 @@ test('auto-mode Stop: a run close with Done: and Left for you: ends the run - th
     assert.ok(fs.existsSync(marker(p, 'rc6')), 'a fenced close template keeps the run open');
 });
 
+// stack-auto-run plan, task 6: the close the auto-run skill gives now carries Broke: and Start here: (the skill's 'The close').
+// The stop contract reads a run close by its label pairs, so the two new lines must end the run as any close does.
+const CLOSE_WITH_BROKE = ['Done: the export fix - not met, task 1 red',
+    'Broke: wip/demo-t1 - npm test red on the export',
+    'Changed: 2 files on wip/demo-t1, commit ae12608b',
+    'Checks: npm test - 1 failed',
+    'Decisions auto-run made for you:',
+    '- keep the failed task apart - Keep it apart and go on - the approved plan stays whole',
+    'Left for you: none',
+    'Start here: git switch wip/demo-t1, then fix the export'].join('\n');
+test('auto-mode Stop: a close with Broke and Start here ends the run - the hook removes the marker', () =>
+{
+    const p = project();
+    const t = transcript();
+    autoStamp(p, 'br1');
+    openRun(p, 'br1');
+    const closed = run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'br1', cwd: p.root, transcript_path: t,
+        last_assistant_message: CLOSE_WITH_BROKE, background_tasks: [] }, { CLAUDE_PROJECT_DIR: p.root });
+    assert.strictEqual(closed.status, 0, `the close passes: ${closed.stderr}`);
+    assert.ok(!fs.existsSync(marker(p, 'br1')), 'the hook removed the run marker');
+    assert.ok(fs.existsSync(p.gate), 'the stamp stands: auto-run stays on');
+    assert.strictEqual(rows(p, 'br1').filter((r) => r.kind === 'auto-run-closed').length, 1, 'one auto-run-closed row');
+    // the same lines under a Progress: short of its total are a stop mid-run, not the close
+    autoStamp(p, 'br2');
+    openRun(p, 'br2');
+    const mid = run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'br2', cwd: p.root, transcript_path: t,
+        last_assistant_message: `Progress: 2 of 4\n${CLOSE_WITH_BROKE}`, background_tasks: [] }, { CLAUDE_PROJECT_DIR: p.root });
+    assert.ok(fs.existsSync(marker(p, 'br2')), `a Progress: 2 of 4 stop keeps the run open: ${mid.status}`);
+});
+
+// The owed-label hold reads a close in another language by its labels: a `Left for you:` line with an act is owed work,
+// and `Broke:` is not - the failed task is already kept on its branch. The close is Cyrillic prose plus the English labels,
+// in a session with no run marker (an open run ends on its close before the hold reads it).
+test('auto-mode Stop: Broke alone is no owed work - no hold row', () =>
+{
+    const p = project();
+    const t = transcript();
+    const stop = (sid: string, text: string) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t,
+        last_assistant_message: text, background_tasks: [] }, { CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'br3-')) });
+    const prose = `${foreignWords(12, 61)}.\n${foreignWords(12, 62)}.`;
+    const close = (left: string) => `${prose}\n\nResult: ${foreignWords(3, 63)}\nBroke: wip/demo-t1 - npm test red on the export\nLeft for you: ${left}\nStart here: git switch wip/demo-t1`;
+    const broke = stop('br3', close('none'));
+    assert.strictEqual(broke.status, 0, `Broke: is no owed work: ${broke.stderr}`);
+    assert.deepStrictEqual(rows(p, 'br3').map((r) => r.kind), [], 'no hold row, and no other row');
+    // the control: an act under Left for you is owed work, so the same shape is held - the case sees a hold when there is one
+    const owed = stop('br4', close('push ae12608b'));
+    assert.strictEqual(owed.status, 2, `an owed Left for you: is held: ${owed.stderr}`);
+    assert.ok(rows(p, 'br4').length > 0, 'the hold writes its row');
+});
+
 // A2d (session audit 2026-11-27, S03 'Stay paused'): the user typed 'stop everything until I ask' and the run held every
 // Stop and answered every ask after it. A typed prompt aimed at the run itself ends it, as a run close does: the marker goes,
 // and no ask is answered until a newer stamp (a typed /task-solve). The saved switch and the stamp are not touched.
