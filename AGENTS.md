@@ -66,6 +66,19 @@ The mechanism notes for each part live in a path-scoped rule in `.claude/rules/`
   what proves Linux and Windows. This is the session's own step: the pre-push hook stays off.
 - **Commits carry no trace of the agent** - no co-author trailer, session link or 'Generated with' line. The rule is
   `.claude/rules/commits.md`, shared by every repo claude-kit serves.
+- **Security lens.** Before you brief a reviewer - a task review or a whole-branch review - run
+  `git diff --name-only <base>`. Where it names `stack/hooks/`, `setup-plugin/hooks/` or `scripts/install/`, paste
+  the block below verbatim into the brief; a seat never finds it alone. Where the seat has no Bash, run the
+  `git ls-files` line yourself and paste its output under the block. Why: the A/B of 2026-12-10 replayed two guard
+  bugs this repo shipped - a timeout fail-open its comment called intended, graded Minor even by a full security
+  lens, and a read guard blind to the repo's own `.mts` - and the full lens cost 9% more tokens for one weak hit.
+
+  ```text
+  Security lens - this diff touches a guard, a hook or the installer.
+  - Fail-open: for each call the code makes that can fail (git, a child process, the file system, a JSON parse, a timeout, a missing helper file), state what happens when it throws, times out or returns empty. A path that lets the guarded action through is Critical, whatever the code's comment says - a 'never block on our own failure' included.
+  - File kinds: list the kinds the guard keys on (extensions, tool names, matchers). Compare them with the kinds the repo holds (git ls-files | sed 's/.*\.//' | sort | uniq -c) and the kinds the diff adds. A kind in the repo or the diff that reaches the guarded action without the check is Critical.
+  - Each Critical names the input that reaches it.
+  ```
 - **Public repo.** No private project names or absolute local paths in tracked files.
 - **The 1.x name is gone, never reused.** Every install moved onto `alfred-code` (the user's ruling of
   2026-10-07), so no reader of the old spellings is left - not the env prefix, the stamp, the marketplace
