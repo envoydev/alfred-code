@@ -117,7 +117,12 @@ export function final(opts: FinalOptions): { notes: string[]; added: number; rem
     if (!isRecord(installed)) throw new Error(`cannot read installed ${opts.installed}: not a JSON object`);
     let text: string;
     try { text = fs.readFileSync(opts.accepted, 'utf8'); }
-    catch (err) { throw new Error(`cannot read accepted ${opts.accepted}: ${(err as NodeJS.ErrnoException).code || (err as Error).message}`); }
+    catch (err)
+    {
+        // A run that accepted no add or remove writes no file: that is an empty list, not a failed read.
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`cannot read accepted ${opts.accepted}: ${(err as NodeJS.ErrnoException).code || (err as Error).message}`);
+        text = '';
+    }
     const got = applyAccepted(installed, parseAccepted(text));
     fs.writeFileSync(opts.out, `${JSON.stringify(got.selection, null, 2)}\n`);
     return { notes: got.notes, added: got.added, removed: got.removed };

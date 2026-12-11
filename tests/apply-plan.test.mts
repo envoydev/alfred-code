@@ -532,6 +532,19 @@ test('apply-plan.js final: runs as a command and prints the skipped notes', () =
     assert.match(absent.stderr, /cannot read installed/);
 });
 
+test('apply-plan.js final: a run that accepted nothing writes no accepted file, and the final selection is the read-back as it is', () =>
+{
+    const f = finalSetup('');
+    fs.rmSync(f.accepted);
+    const got = spawnSync(process.execPath, [SCRIPT, 'final', '--installed', f.installed, '--accepted', f.accepted, '--out', f.out], { encoding: 'utf8' });
+    assert.strictEqual(got.status, 0, got.stderr);
+    assert.strictEqual(got.stdout, `final: +0 -0 -> ${f.out}\n`);
+    assert.deepStrictEqual((JSON.parse(fs.readFileSync(f.out, 'utf8')) as { skills: string[] }).skills, INSTALLED.skills);
+    const other = spawnSync(process.execPath, [SCRIPT, 'final', '--installed', f.installed, '--accepted', f.dir, '--out', f.out], { encoding: 'utf8' });
+    assert.strictEqual(other.status, 1, 'an accepted path that is no file still fails');
+    assert.match(other.stderr, /cannot read accepted/);
+});
+
 // --- check --grouped: the closed selection by category, each closure add marked with its reason.
 
 // A small graph: rule r1 needs skill s2 and agent a1; a1 needs skill s3 and plugin p1; s1 and s4 need nothing.
