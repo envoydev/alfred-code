@@ -143,12 +143,6 @@ type Prelude = {
   sweepStale?: ((dir: string, prefix: string) => void) | undefined,
   tempRoots?: (() => string[]) | undefined,
 };
-declare global
-{
-  // What a block leaves behind (hook-prelude.mts blockVerdict) and a block's detail.
-  var BLOCK_VERDICT: { decision?: string, reason: string } | undefined;
-  var BLOCK_DETAIL: Record<string, unknown> | undefined;
-}
 function main(): void {
 
 // The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).

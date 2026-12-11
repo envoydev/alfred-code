@@ -40,11 +40,6 @@ const ENTRY_FILE = fileURLToPath(new URL('./guard-unapproved-dispatch.js', impor
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-declare global {
-  // Set by hook-prelude.mts (blockVerdict) and by each block site; read by the telemetry row and the cap wrapper below.
-  var BLOCK_VERDICT: { decision?: string; reason: string } | undefined;
-  var BLOCK_DETAIL: Record<string, unknown> | undefined;
-}
 
 // The members of the payload this file reads - type literals, so the payload records of hook-prelude.mts and
 // agent-cap.mts take them.

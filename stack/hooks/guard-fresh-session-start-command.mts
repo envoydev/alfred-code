@@ -86,12 +86,6 @@ type TickFolder = { file: string, dir: string, rel: string, taskId: string };
 type PlanCall = { verb: string, task: string | null, dir: string, md: string, rel: string };
 /** The one-shot hold file. */
 type Hold = { at?: string, size?: number, route?: string, via?: string, ask?: string, plan?: string, dir?: string, rel?: string, task?: string, taskId?: string, resume?: string, payback?: number, denied?: number, ctx?: number, gapMs?: number, gapH?: number };
-declare global
-{
-  // What a block leaves behind (hook-prelude.mts blockVerdict).
-  var BLOCK_VERDICT: { decision?: string, reason: string } | undefined;
-  var BLOCK_DETAIL: Record<string, unknown> | undefined;
-}
 type Usage = { cache_read_input_tokens?: number, cache_creation_input_tokens?: number, input_tokens?: number };
 // 2.8.0: the hooks' state lives under <data root>/state/ (layout.mts) - the auto-mode stamp in approvals/, the PreCompact
 // snapshot in sessions/; the pre-2.8.0 <docs-path>/flow/ is still read for the 2.x line, and is the only home when

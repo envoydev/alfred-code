@@ -91,6 +91,13 @@ interface SnapshotOptions { env?: Env | undefined; now?: number | undefined; too
 interface SnapshotWhere { dir: string; prefix: string }
 interface Review { ts?: unknown; id?: unknown; files: Record<string, string> }
 interface SweepOptions { now?: number | undefined; maxAgeMs?: number | undefined; everyMs?: number | undefined; project?: string | undefined }
+// What a block leaves on the process (blockVerdict below sets the verdict), and a block site's detail: one
+// declaration for every guard that reads them.
+declare global
+{
+  var BLOCK_VERDICT: { decision?: string, reason: string } | undefined;
+  var BLOCK_DETAIL: Record<string, unknown> | undefined;
+}
 // What the dispatchers and guards leave on the process: the block verdict, and the acts a dispatcher lists once per call.
 const hookGlobal = globalThis as unknown as { PARK_ONCE?: unknown; BLOCK_VERDICT?: BlockRecord | undefined };
 interface ApprovalStamp { file: string; first: string; session: string; skill: string; live: boolean; mtimeMs: number }

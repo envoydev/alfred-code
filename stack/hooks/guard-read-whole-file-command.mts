@@ -21,11 +21,9 @@ const require = createRequire(import.meta.url);
 
 declare global
 {
-  // The judging budget and its test-preload ceiling (JUDGE_WORK below), and what a block leaves behind (hook-prelude.mts blockVerdict).
+  // The judging budget and its test-preload ceiling (JUDGE_WORK below). BLOCK_VERDICT and BLOCK_DETAIL: hook-prelude.mts.
   var JUDGE_WORK: { used: number, max: number } | undefined;
   var JUDGE_WORK_MAX: unknown;
-  var BLOCK_VERDICT: { decision?: string, reason: string } | undefined;
-  var BLOCK_DETAIL: Record<string, unknown> | undefined;
 }
 
 type ToolInput = { command?: unknown, file_path?: string, offset?: number, limit?: number | null, pages?: unknown };

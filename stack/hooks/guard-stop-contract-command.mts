@@ -69,9 +69,7 @@ type Payload = {
 };
 declare global
 {
-  // What a block leaves behind (hook-prelude.mts blockVerdict), a block's detail, and the mark that a Stop hold wrote the parked-acts list.
-  var BLOCK_VERDICT: { decision?: string, reason: string } | undefined;
-  var BLOCK_DETAIL: Record<string, unknown> | undefined;
+  // The mark that a Stop hold wrote the parked-acts list. BLOCK_VERDICT and BLOCK_DETAIL: hook-prelude.mts.
   var PARKED_WRITTEN: boolean | undefined;
 }
 /** the code of an error value, or undefined where it carries none */
