@@ -33,10 +33,10 @@ const plain = (c: WipCall): boolean => !c.opaque && !c.xargs && c.dirs.length ==
 // `git` directly followed by the verb: any global option between them (--exec-path, --namespace, --no-pager, -P) is another git.
 const direct = (c: WipCall, text: string): boolean => typeof c.at === 'number' && typeof c.subAt === 'number' && DIRECT_VERB_RE.test(text.slice(c.at, c.subAt));
 // `git add -- <files>` and nothing else, as the permission hook allows it: `--` first, so no flag at all (-A, -u, -f, --all), and
-// each word after it a file name - never a dot, a glob, a pathspec with magic, a backslash or a folder spelling, which would carry
+// each word after it a file name - never a dot, a glob, a pathspec with magic, a backslash, a `.` or `..` part (`src/..` is the folder above) or a folder spelling, which would carry
 // the user's other files and other tasks' paths onto the wip branch.
 const addsPlainly = (c: WipCall): boolean =>
-    c.argv[0] === END_OF_OPTIONS && c.argv.length > 1 && c.argv.slice(1).every((p) => typeof p === 'string' && p !== '' && !ADD_PATH_BAD.test(p) && !p.split(/[\\/]/).every((part) => part === '.' || part === '..' || part === ''));
+    c.argv[0] === END_OF_OPTIONS && c.argv.length > 1 && c.argv.slice(1).every((p) => typeof p === 'string' && p !== '' && !ADD_PATH_BAD.test(p) && !p.split(/[\\/]/).some((part) => part === '.' || part === '..'));
 
 // Whether the rest of the command is only plain adds. The commit is the one commit call; every other git call is `add` with no
 // force flag; each call is `git` and its verb with nothing between; every command word is `git`; no variable assignment and no
