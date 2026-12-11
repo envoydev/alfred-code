@@ -72,7 +72,7 @@ The waiver's stamp is written when the session's own decision lands.
   asked for a fresh session nobody could take, and a waived close printed none of its fields). So the fresh-session
   offer and the post-compaction hold are logged, not asked - the hooks read a live AUTO stamp as unattended - and the
   fresh-session option is never taken, since nobody is there to paste the resume block. Every stop still prints its
-  `Result:` / `Progress:` / `Leftovers:` lines, and the close its receipts: they are the user's first sight of the run.
+  `Result:` / `Progress:` / `Leftovers:` lines (bold labels count, a table does not), and the close its receipts: they are the user's first sight of the run.
 - **The fresh-session numbers are this stop's.** The stop-contract hook injects the carry and the cold floor at each
   stop; a figure injected at an earlier stop is stale (5e550140 quoted a 74-minute-old 192k while the request carried
   284.5k). An idle gap is the clock route's `ALFRED_CODE_FRESH_SESSION_AFTER_HOURS` (default `cache`: the prompt
@@ -210,7 +210,8 @@ beside a commit is gated. A plain `git add` beside the commit in one call is the
 0. At each task's start, in every mode: `node .claude/hooks/plan-status.js start --task <n> --plan <the plan folder>`. It
    records the tree's changed paths and a hash of each.
 1. `node .claude/hooks/plan-status.js fail --task <n> --wip-branch wip/<feature>-t<n> --plan <the plan folder>`, the note
-   as `why:`. Where that branch name is taken, add `-2`; from then on use the name on the `wip-branch:` line, in every
+   as `why:`. Give each engine call its stdin (`why:`, `choice:`, `precedent:`, `needs:`) as a quoted heredoc, `<<'EOF'`:
+   the permission hook parks the unquoted form while the user is away. Where that branch name is taken, add `-2`; from then on use the name on the `wip-branch:` line, in every
    command below and in the close. Then `node .claude/hooks/plan-status.js decide --plan <the plan folder>` with
    `choice:` and `precedent:` on stdin: `choice:` is the note - the failing command and its last error line, what was
    tried, the next thing to try, the branch - and `precedent:` is `no precedent - failed task kept apart`, so it reaches
@@ -224,11 +225,11 @@ beside a commit is gated. A plain `git add` beside the commit in one call is the
    - `kept: <path> - task <id> changed it` - another task holds it. Never move it: it stays for that task's commit.
    - `wip-branch: <name>` - the name the commit gate now knows. It prints only where a `move:` line does, or a `!!` line
      sends the paths to the hand list: with no `move:` line nothing goes to a branch.
-   No `move:` line and no `!!` line (tasks started together, every path `kept:`): there is no branch. Run no step 2 and no
+   No `move:` line and no `!!` line (tasks started together, every path `kept:`; a credential-file `!!` line below does not count): there is no branch. Run no step 2 and no
    `git switch -c`; `Start here:` names no branch for that task; list its paths under Left for you, and keep them out of
    every other task's commit checkpoint.
-2. Run step 2 on the move list or the hand list - where `fail` printed `move:` lines and no `!!` line, or the hand list
-   below. Run these, each as its own Bash call:
+2. Run step 2 on the move list or the hand list - where `fail` printed `move:` lines and no `!!` line (a credential-file
+   `!!` line apart), or the hand list below. Run these, each as its own Bash call:
    - `git switch -c wip/<feature>-t<n>` - the name on the `wip-branch:` line, a `-2` included
    - `git add -- <the move: paths>` (and each `mixed:` path that has a `move:` line)
    - `git diff --cached --name-only` - it lists only the `move:` and `mixed:` paths (the hand list, where step 2 runs on
@@ -261,6 +262,8 @@ beside a commit is gated. A plain `git add` beside the commit in one call is the
 
 A `!!` line from `fail` changes step 2:
 
+- `!! <path> - a credential file, never read or moved ...`: the engine does not read such a file (a key, `.env`, `.npmrc`).
+  It changes no step. List the path under Left for you if the task changed it, and keep it out of every commit.
 - `!! the branch record could not be written ...` or `!! no session id ...`: the commit gate will not pass the commit, so
   run no step 2. Leave the paths in the tree and list them under Left for you.
 - `!! the move waits: task <ids> in_progress ...` - in agents mode the seats share one tree, so the move waits until no

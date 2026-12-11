@@ -1557,6 +1557,9 @@ test('failed work: no branch where nothing moves, the note text the permission h
         '`!! the branch record could not be written ...` or `!! no session id ...`: the commit gate will not pass the commit, so run no step 2',
         'Scope beyond the plan: the task is marked blocked',
         'A decision the plan left open that the code now forces: the run takes the option the codebase\'s precedent favours',
+        'as a quoted heredoc, `<<\'EOF\'`: the permission hook parks the unquoted form while the user is away',
+        '`!! <path> - a credential file, never read or moved ...`',
+        'It changes no step. List the path under Left for you if the task changed it',
     ])
         assert.ok(failed.includes(piece), `the section names: ${piece}`);
 });

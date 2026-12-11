@@ -591,8 +591,8 @@ test('the blocked-task ask keeps its mark and gains the wip option', () => {
     assert.strictEqual(blocked.options[1], 'Keep it apart and go on', 'second, unmarked');
     const text = flat(skill('task-solve'));
     assert.ok(text.includes("- 'Keep it apart and go on' - its work goes to a wip/ branch with a note, and the run builds the tasks that do not need it"));
-    assert.ok(text.includes('Auto-run, user away: no ask (step mechanics, `## Failed work under auto-run`).'));
+    assert.ok(text.includes('Auto-run, away: no ask (`## Failed work under auto-run`).'));
     // the lines the wip trim had dropped are back (final review M4)
-    for (const piece of ['resumes at its cursor, never a passed step', 'EVERY stop, step-done ones too.', 'an omitted line is not; bold labels count, a table does not.'])
+    for (const piece of ['resumes at its cursor, never a passed step', 'EVERY stop, step-done ones too.', 'an omitted line is not.', '(it ticks tasks via the script)', 'waits for the user\'s pick (`GIT-PREFERENCES.md`):'])
         assert.ok(text.includes(piece), `the body keeps: ${piece}`);
 });

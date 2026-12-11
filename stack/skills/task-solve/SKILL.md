@@ -46,7 +46,7 @@ Progress:  <N> of <M> steps
 Leftovers: <what this run started and did not finish | none>
 ```
 
-`none` is an answer, an omitted line is not; bold labels count, a table does not.
+`none` is an answer, an omitted line is not.
 
 **Every ask marks exactly one option `(Recommended)`, listed first** - the move this stop's rule
 recommends, the reason in its description. An unmarked ask is malformed: rebuild it. A multi-select question marks one option too - or asks each judgment item as its own yes/no
@@ -166,7 +166,7 @@ line names: a POINTER for the user to type, never a call.
    Record it with `approve --mode <session|agents|serial>` after the answer, quoting the pick as the approval
    words - nothing builds without it.
 4. **BUILD** - per the approved mode:
-   - *session*: run `task-implement`.
+   - *session*: run `task-implement` (it ticks tasks via the script).
    - *serial seats* (`approve --mode serial`): the agents dispatch, ONE seat at a time; the session edits nothing meanwhile.
    - *agents*: fan the task cards out to the matching `<stack>-implementer` seats, each dispatched exactly as the roster spells it, by the
      step mechanics' dispatch rules - the approval stamp first, the contract version and the card's
@@ -182,7 +182,7 @@ line names: a POINTER for the user to type, never a call.
    - 'Wait for the blocker to clear' - stop until you say go
    ```
 
-   Auto-run, user away: no ask (step mechanics, `## Failed work under auto-run`).
+   Auto-run, away: no ask (`## Failed work under auto-run`).
 
    The harness compacting the context mid-build is a stop too (under AUTO, one line, then continue):
 
@@ -223,7 +223,7 @@ line names: a POINTER for the user to type, never a call.
    under AUTO the user's first sight of them.
    *Stop* - the close-out decisions: anything PENDING (an uncommitted diff, an unpushed commit, a
    deferred item, a cross-repo follow-up) goes into the ask; only a cycle with nothing pending ends on
-   the report alone. An uncommitted diff waits for the user's pick:
+   the report alone. An uncommitted diff waits for the user's pick (`GIT-PREFERENCES.md`):
 
    ```ask
    The feature is done and verified; the diff is uncommitted. Commit it on this machine?

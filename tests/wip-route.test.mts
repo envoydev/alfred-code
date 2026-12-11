@@ -326,3 +326,21 @@ test('a session in a linked worktree: the gate reads the record the engine wrote
     const verdict = treeGate(typed(['commit', '-m', 'wip: task 1 - red', '-m', 'npm test - 1 failing']));
     assert.strictEqual(verdict.status, 0, `the wip pass reads the record in the main checkout: ${verdict.stderr}`);
 });
+
+// Fix round 2 (N7): the engine calls of the route as the model types them - the note on stdin through a quoted heredoc - go through
+// the installed permission hook while the user is away, and none parks. The same body through an unquoted heredoc parks.
+test('the route\'s engine calls pass the permission hook through a quoted heredoc', () =>
+{
+    const w = repo();
+    const call = (verb: string, body: string, ...more: string[]): string => `node .claude/hooks/plan-status.js ${verb} --plan demo ${more.join(' ')} <<'EOF'\n${body}\nEOF`;
+    const raw = 'AssertionError: expected 2 > 1 at Object.<anonymous> ($HOME/`x`) a=b';
+    const calls = [
+        `node .claude/hooks/plan-status.js start --plan demo --task 1`,
+        call('fail', `why: ${raw}`, '--task 1', '--wip-branch wip/demo-t1'),
+        call('decide', `choice: ${raw}; branch wip/demo-t1\nprecedent: no precedent - failed task kept apart`),
+        call('block', 'needs: task 1 (failed)', '--task 2'),
+    ];
+    for (const command of calls) assert.strictEqual(parkAnswer(w, command), 'allow', `the permission hook answers '${command.split('\n')[0]}'`);
+    const unquoted = calls[1]?.replace("<<'EOF'", '<<EOF') as string;
+    assert.notStrictEqual(parkAnswer(w, unquoted), 'allow', 'the same body through an unquoted heredoc is parked');
+});
