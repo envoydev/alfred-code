@@ -151,9 +151,9 @@ updates the plan file. After that, refresh it at each step start, each step done
 each integrated change. A script writes it. The columns and rules below are the spec of what the script writes.
 
 - From the first step start on, run the script right after each Write of the plan file. Run it before the next
-  piece of work. Run it as its own tool call: `node .claude/kit/plan-time.mjs <plan file> <document>`. Never join another
-  command to it with `&&`, `;` or `|` - not even a check. It inserts the section after the header block at the
-  first run, and later replaces only the section, `## Time` through its closing `---` line.
+  piece of work. Run it as its own tool call: `node .claude/kit/plan-time.mjs <plan file> <document>`. Never join
+  another command to it with `&&`, `;` or `|` - not even a check. It inserts the section after the header block at
+  the first run, and later replaces only the section, `## Time` through its closing `---` line.
   The script prints the row of each step a flag names, the Total row and the change line it added.
   Read the script's output. After a call that exits 0, do not read the document.
   Run the task's checks and gate in their own tool calls, before the `--done` call.
