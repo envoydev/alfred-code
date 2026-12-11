@@ -98,7 +98,7 @@ test('a wip commit on a recorded wip branch passes', () =>
 test('only a plain add of named files passes beside the commit', () =>
 {
     const w = wipRepo({ staged: false });
-    for (const add of ['git add -A', 'git add .', 'git add -u', 'git add --all', 'git add a.txt', "git add -- 'src/*'", 'git add -- src/', 'git add -- .', 'git add -- ..', 'git add -- src/..', 'git add -- src/.', 'git add -- ./a.txt', 'git add -- a/../b.txt',
+    for (const add of ['git add -A', 'git add .', 'git add -u', 'git add --all', 'git add a.txt', "git add -- 'src/*'", 'git add -- src/', 'git add -- .', 'git add -- ..', 'git add -- /var/work/a.txt', 'git add -- C:/work/a.txt', 'git add -- src/..', 'git add -- src/.', 'git add -- ./a.txt', 'git add -- a/../b.txt',
         'git add -- :/', "git add -- ':(top)a.txt'", 'git add -- a.txt .', 'git add -p -- a.txt', 'git add --update -- a.txt', 'git add --all -- a.txt'])
         refused(gate(w, `${add} && git commit -m 'wip: x'`), add);
     assert.strictEqual(gate(w, "git add -- a.txt && git commit -m 'wip: x'").status, 0, 'one named file');
