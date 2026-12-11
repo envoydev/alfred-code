@@ -187,20 +187,25 @@ export function wipRefusal(ctx: Ctx, planId: string, t: Task, name: string): str
 }
 
 // `fail --wip-branch`: the branch record, then what to move. The lines are the warnings, or the path lines and the branch line.
+// Where no `move:` line prints and no `!!` line says the paths are for the hand list, nothing goes to a branch: no branch is
+// recorded for the gate and no `wip-branch:` line is printed.
 export function failLines(ctx: Ctx, plan: PlanRef, status: Status, t: Task, name: string): string[]
 {
     const session = ctx.env.CLAUDE_CODE_SESSION_ID || '';
     const out: string[] = [];
-    if (!session) out.push(`!! no session id - the commit gate will not vouch for ${name}`);
-    else if (!readBranches(ctx, session).some((r) => r.plan === plan.id && r.task === t.id && r.branch === name))
+    const record = (): void =>
     {
-        try { recordBranch(ctx, session, { branch: name, plan: plan.id, task: t.id, at: ctx.at }); }
-        catch { out.push(`!! the branch record could not be written - the commit gate will not vouch for ${name}`); }
-    }
+        if (!session) out.push(`!! no session id - the commit gate will not vouch for ${name}`);
+        else if (!readBranches(ctx, session).some((r) => r.plan === plan.id && r.task === t.id && r.branch === name))
+        {
+            try { recordBranch(ctx, session, { branch: name, plan: plan.id, task: t.id, at: ctx.at }); }
+            catch { out.push(`!! the branch record could not be written - the commit gate will not vouch for ${name}`); }
+        }
+    };
     const flying = status.tasks.filter((x) => x.id !== t.id && x.status === 'in_progress').map((x) => x.id);
-    if (flying.length) return [...out, `!! the move waits: task ${flying.join(', ')} in_progress - run fail --task ${t.id} --wip-branch ${name} again once they end`];
+    if (flying.length) { record(); return [...out, `!! the move waits: task ${flying.join(', ')} in_progress - run fail --task ${t.id} --wip-branch ${name} again once they end`]; }
     const start = session ? readStart(ctx, session, plan.id, t.id) : null;
-    if (!start) return [...out, `!! no start record for task ${t.id} - list its paths from git status by hand`];
+    if (!start) { record(); return [...out, `!! no start record for task ${t.id} - list its paths from git status by hand`]; }
     try
     {
         const top = topOf(ctx.root);
@@ -208,14 +213,15 @@ export function failLines(ctx: Ctx, plan: PlanRef, status: Status, t: Task, name
         const now = dirtyHashes(top, skip.folders, skip.file);
         const held = heldPaths(ctx, plan, status, t, session, now, start);
         const lost = held.unresolved;
-        if (lost.length) return [...out, ...lost.map((x) => `!! task ${x} ran beside task ${t.id} with no start record here - list the paths by hand`), `wip-branch: ${name}`];
+        if (lost.length) { record(); return [...out, ...lost.map((x) => `!! task ${x} ran beside task ${t.id} with no start record here - list the paths by hand`), `wip-branch: ${name}`]; }
         const moves = pathsToMove(start.dirty, now, held.held);
         const blob = (p: string): string | null => start.dirty[p] ?? null;
+        if (moves.move.length) record();
         return [...out, ...moves.move.map((p) => `move: ${quotePath(p)}`),
             ...moves.mixed.map((p) => (blob(p) ? `mixed: ${quotePath(p)} - dirty at the start; its earlier text is blob ${blob(p)} (git cat-file -p ${blob(p)})` : `mixed: ${quotePath(p)} - dirty at the start`)),
-            ...moves.kept.map(([p, id]) => `kept: ${quotePath(p)} - task ${id} changed it`), `wip-branch: ${name}`];
+            ...moves.kept.map(([p, id]) => `kept: ${quotePath(p)} - task ${id} changed it`), ...(moves.move.length ? [`wip-branch: ${name}`] : [])];
     }
-    catch { return [...out, `!! git could not be read for task ${t.id} - list its paths from git status by hand`]; }
+    catch { record(); return [...out, `!! git could not be read for task ${t.id} - list its paths from git status by hand`]; }
 }
 
 // What another task X of the plan holds, when this task T fails. T's start record snapshots every task. An X that still reads as

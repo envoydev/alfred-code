@@ -225,10 +225,10 @@ test('one of two running tasks fails', () =>
     assert.strictEqual(fs.readFileSync(path.join(w.dir, 'd.txt'), 'utf8'), body('d'));
     assert.deepStrictEqual(git(w, 'show', '--stat', '--format=', 'wip/demo-t3').split('\n').filter((l) => /\|/.test(l)).map((l) => l.trim().split(/\s+/)[0]).sort(), ['c.txt', 'n3.txt']);
     assert.strictEqual(ledger(w).filter((r) => r.kind === 'wip-pass').length, 1, 'one wip pass');
-    // a repeat fail with the recorded branch prints the same lines again and changes nothing
+    // a repeat fail with the recorded branch changes nothing; the work is on the branch, so no move: line and no branch line print
     const again = engineIn(w, 'fail', `why: ${NOTE}\n`, '--task', '3', '--wip-branch', 'wip/demo-t3');
     assert.strictEqual(again.status, 0, again.err);
-    assert.ok(again.lines.includes('wip-branch: wip/demo-t3'), again.out);
+    assert.ok(!again.lines.some((l) => /^(?:move|wip-branch):/.test(l)), again.out);
 });
 
 // Two tasks that began together cannot tell whose edit is whose: each holds every path changed since its own start, so a
@@ -244,6 +244,7 @@ test('tasks that started together keep every path for each other', () =>
     const failed = engineIn(w, 'fail', `why: ${NOTE}\n`, '--task', '3', '--wip-branch', 'wip/demo-t3');
     assert.strictEqual(failed.status, 0, failed.err);
     assert.deepStrictEqual(failed.lines.filter((l) => /^(?:move|mixed|kept):/.test(l)), ['kept: c.txt - task 4 changed it', 'kept: d.txt - task 4 changed it'], failed.out);
+    assert.ok(!failed.lines.some((l) => l.startsWith('wip-branch:')), `nothing moves, so no branch is named: ${failed.out}`);
     assert.strictEqual(git(w, 'branch', '--list', 'wip/*'), '', 'the engine creates no branch');
     assert.strictEqual(fs.readFileSync(path.join(w.dir, 'c.txt'), 'utf8'), body('c'), 'the work stays in the tree');
 });

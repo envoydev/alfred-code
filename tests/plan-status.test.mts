@@ -959,6 +959,7 @@ test("the flag's row: the task is failed with its why", () =>
 {
     const r = gitPlan();
     ok(wipCall(r, 'start', '1'));
+    r.put('n.txt', 'new\n');
     ok(failWip(r));
     assert.deepStrictEqual([taskOf(r, '1').status, taskOf(r, '1').why], ['failed', '1 failing']);
     const again = lines(ok(failWip(r)));
@@ -1147,6 +1148,7 @@ test('a repeat fail after the branch exists prints again when this session recor
 {
     const r = gitPlan();
     ok(wipCall(r, 'start', '1'));
+    r.put('n.txt', 'new\n');
     ok(failWip(r));
     r.git('branch', BRANCH);
     const again = lines(ok(failWip(r)));
@@ -1502,4 +1504,22 @@ test('a path that two tasks changed names both', () =>
     ok(wipCall(r, 'done', '2', [], AWAY, 'result: ok\n'));
     const out = lines(ok(failWip(r, '3', 'wip/demo-t3')));
     assert.ok(out.includes('kept: shared.txt - task 1, 2 changed it'), JSON.stringify(out));
+});
+
+test('a fail with no move: line prints no wip-branch: line and records no branch', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    ok(wipCall(r, 'start', '2'));
+    r.put('p2.txt', 'task 2 wrote this\n');
+    ok(wipCall(r, 'done', '2', [], AWAY, 'result: ok\n'));
+    const out = lines(ok(failWip(r)));
+    assert.ok(out.some((l) => l.startsWith('kept: p2.txt')), JSON.stringify(out));
+    assert.ok(!out.some((l) => l.startsWith('move:') || l.startsWith('wip-branch:')), JSON.stringify(out));
+    assert.ok(!fs.existsSync(r.branches), 'the gate is told of no branch');
+    assert.strictEqual(taskOf(r, '1').status, 'failed');
+    const nothing = gitPlan();
+    ok(wipCall(nothing, 'start', '1'));
+    const none = lines(ok(failWip(nothing)));
+    assert.ok(!none.some((l) => l.startsWith('wip-branch:')), `no path changed at all: ${JSON.stringify(none)}`);
 });
