@@ -61,8 +61,8 @@ const RETIRED_WORDING = ['marker block', 'every later block', 're-reads the mark
 const NO_RUN_DIR = 'names no run dir, so the gate has no run dir to check it against';
 const NODE_EVAL = 'a node -e program, not a shipped script of the run dir';
 const PROJECT_ENGINE = 'the project\'s own hook engine, not a script of the run dir\'s repo';
-// The two modes that widen what Claude does without asking: the write runs from the plugin root, a form the gate has no template for, so Claude Code asks first.
-const ELEVATED_MODE = 'permission-mode.js set with auto or bypassPermissions: the gate approves the four other modes only';
+// The four modes that widen what Claude does without asking: the write runs from the plugin root, a form the gate has no template for, so Claude Code asks first.
+const ELEVATED_MODE = 'permission-mode.js set with auto, bypassPermissions, acceptEdits or plan: the gate approves default and dontAsk only';
 const EXPECTED_PROMPTS: Prompt[] = [
     { walk: 'init', prefix: 'node "${CLAUDE_PLUGIN_ROOT}/scripts/install/stamp.js" state .', why: 'the first call, before any run dir exists; both scripts are the plugin root\'s' },
     { walk: 'init', prefix: 'uname -s ; git rev-parse --show-toplevel ; pwd', why: NO_RUN_DIR },

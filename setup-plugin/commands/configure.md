@@ -560,11 +560,11 @@ it for every project'), since account-wide and project-local are different conse
 installed, and ONLY when this run added or removed a skill, agent or plugin - the
 inventory that rule lists; a run that changed only env or settings names none) so the generated inventory reflects the new install (the line is addressed to the
 user, never acted on), and any environment writes from step 8. On a step-9 'set the default for
-this project' answer, run `node "$TMP/repo/scripts/permission-mode.js" set --root . default|acceptEdits|plan|dontAsk` here too, with the chosen value - it merges
+this project' answer, run `node "$TMP/repo/scripts/permission-mode.js" set --root . default|dontAsk` here too, with the chosen value - it merges
 `permissions.defaultMode` into the scope file step 9 named, never the account file, touching ONLY that key
-inside `permissions`; 'keep it as it is' writes nothing. For `auto` or `bypassPermissions` run
-`node "${CLAUDE_PLUGIN_ROOT}/scripts/permission-mode.js" set --root . auto|bypassPermissions` instead: it prompts by design, since those
-modes widen what runs unasked. An exit 1 - a settings file that is no JSON object, or a link - ends the write: report the
+inside `permissions`; 'keep it as it is' writes nothing. For `auto`, `bypassPermissions`, `acceptEdits` or `plan` run
+`node "${CLAUDE_PLUGIN_ROOT}/scripts/permission-mode.js" set --root . auto|bypassPermissions|acceptEdits|plan` instead: it prompts by design, since those
+modes widen what runs unasked (`acceptEdits` runs file edits and filesystem commands unasked; `plan` can run classifier-approved commands). An exit 1 - a settings file that is no JSON object, or a link - ends the write: report the
 line it printed and write nothing by hand.
 
 ### 11a. Plugin settings - apply the step-7 answer

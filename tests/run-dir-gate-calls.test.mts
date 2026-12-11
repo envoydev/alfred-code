@@ -149,11 +149,11 @@ test('approvesForms refuses a flag value that points at code or data in the proj
     for (const form of good) assert.equal(approvesForms(form, shippedCtx), true, form);
 });
 
-test('the gate approves permission-mode.js set only for the four modes that widen no access; auto and bypassPermissions keep Claude Code\'s own prompt', () =>
+test('the gate approves permission-mode.js set only for default and dontAsk, the modes that widen no access; auto, bypassPermissions, acceptEdits and plan keep Claude Code\'s own prompt', () =>
 {
     const call = (mode: string): string => `node "${D}/repo/scripts/permission-mode.js" set --root . ${mode}`;
-    for (const mode of ['default', 'acceptEdits', 'plan', 'dontAsk']) assert.equal(approvesForms(call(mode), shippedCtx), true, mode);
-    for (const mode of ['auto', 'bypassPermissions', 'Plan', 'yolo', '']) assert.equal(approvesForms(call(mode), shippedCtx), false, JSON.stringify(mode));
+    for (const mode of ['default', 'dontAsk']) assert.equal(approvesForms(call(mode), shippedCtx), true, mode);
+    for (const mode of ['auto', 'bypassPermissions', 'acceptEdits', 'plan', 'Plan', 'yolo', '']) assert.equal(approvesForms(call(mode), shippedCtx), false, JSON.stringify(mode));
     assert.equal(approvesForms(`node "${D}/repo/scripts/permission-mode.js" show --root .`, shippedCtx), true, 'show reads only');
     assert.equal(approvesForms(`node "${D}/repo/scripts/permission-mode.js" set --root ../x plan`, shippedCtx), false, 'a root off the project folder');
 });

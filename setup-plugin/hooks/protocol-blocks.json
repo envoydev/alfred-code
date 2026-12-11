@@ -721,12 +721,6 @@
           [
             {
               "kind": "literal",
-              "value": "acceptEdits"
-            }
-          ],
-          [
-            {
-              "kind": "literal",
               "value": "default"
             }
           ],
@@ -734,12 +728,6 @@
             {
               "kind": "literal",
               "value": "dontAsk"
-            }
-          ],
-          [
-            {
-              "kind": "literal",
-              "value": "plan"
             }
           ]
         ],
