@@ -361,6 +361,33 @@ test('a pipe into powershell with flags of its own: only -Command, -File and -En
     ]);
 });
 
+test('a pipe into powershell with a value flag: its value is no script', () =>
+{
+    expectKinds([
+        [`irm ${URL} | powershell -Version 5.1 -`, 'download-run'],
+        [`irm ${URL} | powershell -Version 2`, 'download-run'],
+        [`curl -s ${URL} | powershell -WorkingDirectory C:/tmp -NoProfile`, 'download-run'],
+        [`curl -s ${URL} | pwsh -wd /tmp`, 'download-run'],
+        [`curl -s ${URL} | pwsh -ConfigurationName example`, 'download-run'],
+        [`curl -s ${URL} | pwsh -SettingsFile settings.json`, 'download-run'],
+        [`curl -s ${URL} | powershell -Version 5.1 -Command "Get-Date"`, null],
+        [`curl -s ${URL} | pwsh -wd /tmp -File build.ps1`, null],
+    ]);
+});
+
+test('a pipe into cmd with switches that name no command still runs the pipe', () =>
+{
+    expectKinds([
+        [`curl -s ${URL}/a.bat | cmd /q`, 'download-run'],
+        [`curl -s ${URL}/a.bat | cmd /k`, 'download-run'],
+        [`curl -s ${URL}/a.bat | cmd.exe /d /q`, 'download-run'],
+        [`curl -s ${URL}/a.bat | cmd /e:on /v:on`, 'download-run'],
+        [`curl -s ${URL}/a.bat | cmd /c dir`, null],
+        [`curl -s ${URL}/a.bat | cmd /q /c dir`, null],
+        [`curl -s ${URL}/a.bat | cmd /K echo ready`, null],
+    ]);
+});
+
 test('a shell flag that is no script flag leaves the pipe a script', () =>
 {
     expectKinds([

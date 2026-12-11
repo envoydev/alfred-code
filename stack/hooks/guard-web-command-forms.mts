@@ -10,6 +10,7 @@ import {
     SUBSTITUTION_FRAMES, SYNTAX_ONLY_FLAG, VALUE_FLAGS,
 } from './guard-web-command-constants.mts';
 
+const CMD_NAME = 'cmd';
 export const isInterpreter = (name: string): boolean => INTERPRETERS.has(name) || INTERPRETER_PREFIXES.some((prefix) => name.startsWith(prefix));
 
 // The kind of critical command a word starts when an interpreter runs its output, or null.
@@ -41,6 +42,21 @@ export function sourceKind(word: CommandWord): CriticalKind | null
 // end in one of RUN_FLAG's letters and are no script flag there.
 const PS_SCRIPT_FLAGS_FULL: readonly string[] = ['command', 'file', 'encodedcommand'];
 const isPowerShellScriptFlag = (arg: string): boolean => arg.length >= 2 && arg.startsWith('-') && PS_SCRIPT_FLAGS_FULL.some((full) => full.startsWith(arg.slice(1).toLowerCase()));
+// The flags of PowerShell that take a value, by full name; a flag is read as a prefix of one (`-wd` and `-w` are the short forms of two).
+const PS_VALUE_FLAGS_FULL: readonly string[] = ['version', 'workingdirectory', 'configurationname', 'settingsfile', 'executionpolicy', 'windowstyle', 'inputformat', 'outputformat'];
+const PS_VALUE_FLAGS_SHORT: ReadonlySet<string> = new Set(['wd', 'ep', 'w', 'v', 'o', 'in']);
+const isPowerShellValueFlag = (arg: string): boolean =>
+{
+    if (!arg.startsWith('-') || arg.length < 2 || isPowerShellScriptFlag(arg))
+    {
+        return false;
+    }
+    const folded = arg.slice(1).toLowerCase();
+    return PS_VALUE_FLAGS_SHORT.has(folded) || (folded.length >= 2 && PS_VALUE_FLAGS_FULL.some((full) => full.startsWith(folded)));
+};
+// cmd reads a command only after /c, /k or /r with a word following it; its other switches (/q, /d, /e:on) leave it reading stdin.
+const CMD_RUN_SWITCH = /^\/[ckr]$/i;
+const CMD_SWITCH = /^\/[a-z?]/i;
 const isScriptFlag = (name: string, arg: string): boolean =>
     (POWERSHELL.has(name) ? isPowerShellScriptFlag(arg) : (SHELLS.has(name) ? SHELL_RUN_FLAG : RUN_FLAG).test(arg));
 const hasScriptFlag = (word: CommandWord): boolean => word.argv.some((arg) => isScriptFlag(word.name, arg));
@@ -55,9 +71,20 @@ function hasOwnScript(name: string, head: readonly string[], stdinValue: boolean
     for (let i = 0; i < head.length; i++)
     {
         const arg = head[i] ?? '';
-        if (valued.has(arg))
+        if (valued.has(arg) || (POWERSHELL.has(name) && isPowerShellValueFlag(arg)))
         {
             i++;
+        }
+        else if (name === CMD_NAME && CMD_RUN_SWITCH.test(arg))
+        {
+            if (i + 1 < head.length)
+            {
+                return true;
+            }
+        }
+        else if (name === CMD_NAME && CMD_SWITCH.test(arg))
+        {
+            // a switch that names no command
         }
         else if (POWERSHELL.has(name) && (PS_FLAG_VALUES.has(arg.toLowerCase()) || (stdinValue && i === head.length - 1 && isScriptFlag(name, arg))))
         {
