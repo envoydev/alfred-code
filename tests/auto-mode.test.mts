@@ -1567,7 +1567,7 @@ test('failed work: no branch where nothing moves, the note text the permission h
 // Round 3 (R2-3): the stop-contract rule that left SKILL.md for step-mechanics stays pinned in its new place.
 test('step mechanics keeps the three-field rule: bold labels count, a table does not', () =>
 {
-    assert.ok(folded(readRepo(...MECHANICS)).includes('`Result:` / `Progress:` / `Leftovers:` lines (bold labels count, a table does not)'));
+    assert.ok(folded(readRepo(...MECHANICS)).includes('lines, and the close its receipts (bold labels count, a table does not)'));
 });
 
 // Fix round 2 of Task 5: the route a model takes where the text was silent or wrong.

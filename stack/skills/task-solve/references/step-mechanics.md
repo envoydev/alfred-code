@@ -72,7 +72,7 @@ The waiver's stamp is written when the session's own decision lands.
   asked for a fresh session nobody could take, and a waived close printed none of its fields). So the fresh-session
   offer and the post-compaction hold are logged, not asked - the hooks read a live AUTO stamp as unattended - and the
   fresh-session option is never taken, since nobody is there to paste the resume block. Every stop still prints its
-  `Result:` / `Progress:` / `Leftovers:` lines (bold labels count, a table does not), and the close its receipts: they are the user's first sight of the run.
+  `Result:` / `Progress:` / `Leftovers:` lines, and the close its receipts (bold labels count, a table does not): they are the user's first sight of the run.
 - **The fresh-session numbers are this stop's.** The stop-contract hook injects the carry and the cold floor at each
   stop; a figure injected at an earlier stop is stale (5e550140 quoted a 74-minute-old 192k while the request carried
   284.5k). An idle gap is the clock route's `ALFRED_CODE_FRESH_SESSION_AFTER_HOURS` (default `cache`: the prompt
