@@ -2180,6 +2180,7 @@ test('validate and configure: a failed or timed-out probe offers nothing, and IN
     assert.match(flat(cmdBody('validate')), /a `secret: <key> - set \(N chars\)` or `secret: <key> - absent` line per credential-shaped key/, 'validate lists the secret lines');
     assert.match(flat(cmdBody('validate')), /never an INVALID fix and never takes the catalog default/, 'validate keeps the probe row out of the INVALID fix');
     assert.match(flat(cmdBody('validate')), /never the catalog's `git`/, 'validate keeps the probe rule');
+    assert.match(flat(cmdBody('validate')), /A stack entry enabled at a broader scope is switched off for this scope alone; a narrower-scope or managed row is named, never switched/, 'validate says what the report does with a broader-scope entry');
     assert.match(flat(cmdBody('configure')), /node "\$TMP\/repo\/scripts\/variables\.js" show --root \./, 'configure keeps the show call a hand comparison may use');
 });
 
