@@ -9,7 +9,7 @@ import * as layout from './layout.mts';
 import { WIP_GIT_BUFFER, WIP_GIT_TIMEOUT_MS, WIP_NOT_WORK } from './plan-status-model.mts';
 import type { BranchRecord, Ctx, PathHashes, PlanRef, StartRecord, Status, Task, TaskSnap } from './plan-status-model.mts';
 import { cardOf } from './plan-status-plan.mts';
-import { WIP_BRANCH_RE, cardPaths, heldBy, pathsToMove, quotePath, sameSnap } from './plan-status-wip.mts';
+import { WIP_BRANCH_RE, cardPaths, heldBy, isSecretName, pathsToMove, quotePath, sameSnap } from './plan-status-wip.mts';
 
 interface GitOut { status: number | null; stdout: string }
 function git(cwd: string, args: string[], input?: string): GitOut
@@ -40,7 +40,7 @@ export const validBranch = (top: string, name: string): boolean => git(top, ['ch
 
 // Every dirty path of the working tree - modified, staged, deleted or untracked - with the hash of its text, `git hash-object
 // -w` keeping each blob so a mixed file's earlier text can be read back. A deleted file is null. A folder (a nested repository)
-// is left out. `skip` are folders, relative to the top, and `skipFile` a path test, that are no work of a task (the hooks' own state).
+// is left out, and so is a file whose name says it holds credentials (never read, never hashed). `skip` are folders, relative to the top, and `skipFile` a path test, that are no work of a task (the hooks' own state).
 export function dirtyHashes(top: string, skip: string[] = [], skipFile: (rel: string) => boolean = () => false): PathHashes
 {
     const status = must(top, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
@@ -49,7 +49,7 @@ export function dirtyHashes(top: string, skip: string[] = [], skipFile: (rel: st
     for (const entry of status.split('\0').filter(Boolean))
     {
         const rel = entry.slice(3);
-        if (skip.some((s) => rel === s || rel.startsWith(`${s}/`)) || skipFile(rel)) continue;
+        if (skip.some((s) => rel === s || rel.startsWith(`${s}/`)) || skipFile(rel) || isSecretName(rel)) continue;
         let st: fs.Stats;
         try { st = fs.lstatSync(path.join(top, rel)); }
         catch { out[rel] = null; continue; }

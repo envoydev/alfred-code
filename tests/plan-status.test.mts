@@ -1534,3 +1534,20 @@ test('a fail with no move: line prints no wip-branch: line and records no branch
     const none = lines(ok(failWip(nothing)));
     assert.ok(!none.some((l) => l.startsWith('wip-branch:')), `no path changed at all: ${JSON.stringify(none)}`);
 });
+
+// Final review M5: `start` hashes with `-w`, which writes a loose blob into .git/objects - never for a file that holds credentials.
+test('a credential file is never hashed, written as a blob or listed for the move', () =>
+{
+    const r = gitPlan();
+    for (const name of ['.env', '.env.local', 'id_rsa', 'keys/deploy.pem', 'credentials.json', '.npmrc']) { fs.mkdirSync(path.dirname(path.join(r.root, name)), { recursive: true }); r.put(name, `TOKEN=synthetic-${name}\n`); }
+    r.put('.env.example', 'TOKEN=\n');
+    ok(wipCall(r, 'start', '1'));
+    const dirty = JSON.parse(fs.readFileSync(r.record, 'utf8')).dirty as Record<string, string | null>;
+    for (const name of ['.env', '.env.local', 'id_rsa', 'keys/deploy.pem', 'credentials.json', '.npmrc']) assert.ok(!(name in dirty), `${name} is not in the record`);
+    assert.ok('.env.example' in dirty, 'a template is no credential');
+    for (const name of ['.env', 'id_rsa', 'keys/deploy.pem'])
+        assert.notStrictEqual(spawnSync('git', ['-C', r.root, 'cat-file', '-e', r.hash(name)], { env: testGitEnv() }).status, 0, `${name} left no blob`);
+    r.put('.env', 'TOKEN=changed\n'); r.put('n.txt', 'new\n');
+    const out = lines(ok(failWip(r)));
+    assert.ok(out.includes('move: n.txt') && !out.some((l) => /\.env$|\.env |id_rsa|\.pem|credentials\.json|\.npmrc/.test(l)), JSON.stringify(out));
+});
