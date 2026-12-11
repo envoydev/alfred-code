@@ -189,10 +189,11 @@ function scriptRunOk(c: Call, f: ParkFacts, fold: boolean): boolean
 }
 
 // A test glob node expands itself, quoted or not. It may widen inside a name, never to a dot name: a segment that opens with a
-// dot or with a glob character can match `.env`, and a brace makes words the check never saw.
+// dot or with a glob character can match `.env`, a brace makes words the check never saw, and a parenthesis opens an extended
+// pattern (`@(.alfred)/@(.secrets)`) that names a folder the check never read.
 function testGlobOk(value: string): boolean
 {
-    if (value.includes('{')) return false;
+    if (/[{()]/.test(value)) return false;
     if (!GLOB_CHARS.test(value)) return true;
     return partsOf(value).every((seg) => !seg.startsWith('.') && !GLOB_CHARS.test(seg.charAt(0)));
 }

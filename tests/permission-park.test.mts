@@ -236,7 +236,7 @@ test('shell parked', () =>
         'for x in a; do ls; done', 'if true; then ls; fi', 'f() { ls; }; f', '(rm x)', '{ rm x; }',
         './npm test', '/usr/bin/git status', './git status', "'git' status", 'NPM test',
         'node --require x .claude/hooks/plan-status.js show', 'node --test --test-reporter=/x.js', 'node --test --test-reporter-destination=x', 'node --test ../x', 'node --test .env',
-        'node --test tests/{a,b}.mts', 'node --test .*', 'node x.js', 'node .claude/hooks/other.js', 'node -e x', 'node',
+        'node --test tests/{a,b}.mts', "node --test '@(.alfred)/@(.secrets)'", "node --test '+(.alfred)/x'", "node --test '!(a)'", "node --test 'tests/@(a|b).mts'", "npm test -- '@(.env)'", 'node --test .*', 'node x.js', 'node .claude/hooks/other.js', 'node -e x', 'node',
         'node .claude/hooks/plan-status.js show <<EOF\n$X\nEOF', 'node .claude/hooks/plan-status.js show <<EOF\nx\nEOF', 'cat <<< x', 'cat <(ls)',
         'node x/habits-commit-checkpoint/scripts/receipt.js commit', `node ${path.join(ACCOUNT, 'habits-commit-checkpoint', 'scripts', 'receipt.js')} commit`,
         `node ${path.join(ACCOUNT, 'skills', 'x', 'receipt.js')}`, 'node .claude/hooks/../../x/plan-status.js', 'ls\\\nsrc', '', '   ', '\n',
