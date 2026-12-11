@@ -545,7 +545,35 @@ export function userAway(input?: Payload | null, now = Date.now()): boolean
 {
     const file = input && typeof input === 'object' && typeof input.transcript_path === 'string' ? input.transcript_path : '';
     const at = file ? lastTypedAt(file) : 0;
-    return !at || now - at >= AWAY_AFTER_MS;
+    if (at) return now - at >= AWAY_AFTER_MS;
+    // No typed row in the widest window. Where the transcript is longer than that window the prompt lies further back, and a run of
+    // large tool output can push a minute-old prompt out of it: the user is away only where the window's own first row is old, never
+    // on no reading (the ask then reaches the user).
+    const first = file ? windowStartAt(file) : null;
+    return first === null ? true : first !== 0 && now - first >= AWAY_AFTER_MS;
+}
+// The timestamp (ms) of the first complete row of the widest tail window when the transcript is longer than it (0 where that row has
+// none), else null: a transcript the window holds whole has no older prompt to find.
+function windowStartAt(file: string): number | null
+{
+    try
+    {
+        const size = fs.statSync(file).size;
+        const span = TRANSCRIPT_WINDOWS[TRANSCRIPT_WINDOWS.length - 1] as number;
+        if (size <= span) return null;
+        const fd = fs.openSync(file, 'r');
+        try
+        {
+            const buf = Buffer.alloc(Math.min(span, 2 * 1024 * 1024));
+            const got = fs.readSync(fd, buf, 0, buf.length, size - span);
+            const lines = buf.subarray(0, got).toString('utf8').split('\n');
+            lines.shift();   // cut mid-row
+            for (const line of lines) { const row = rowOf(line); if (row && typeof row === 'object') return tsOfRow(row); }
+            return 0;
+        }
+        finally { fs.closeSync(fd); }
+    }
+    catch { return null; }
 }
 // The timestamp (ms) of the newest typed row in the transcript's tail windows, else 0.
 function lastTypedAt(file: string): number

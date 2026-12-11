@@ -34,7 +34,7 @@ process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 // With no project dir the prelude reads the variables of the project the cwd sits in, at load and in every hook it
 // spawns: run from a temp dir, so this checkout's own mode switches (its local settings) never decide a case.
 process.chdir(TMP);
-const { approvalStamp, autoStampLive, autoRunFor, AWAY_AFTER_MS, pluginWalkNow, pluginWalkOf, unattended } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
+const { approvalStamp, autoStampLive, autoRunFor, AWAY_AFTER_MS, pluginWalkNow, pluginWalkOf, unattended, userAway } = require('../stack/hooks/hook-prelude.mts') as typeof import('../stack/hooks/hook-prelude.mts');
 const settings = require('../scripts/install/settings.mts') as typeof import('../scripts/install/settings.mts');
 const { valueHash, renderLedger, readLedger } = require('../scripts/install/stamp-command.mts') as typeof import('../scripts/install/stamp-command.mts');
 
@@ -1920,6 +1920,32 @@ test('auto-mode asks: a user who typed under 10 minutes ago gets the ask, a user
     assert.match(contextOf(present), /This ask waits for the user/, 'the note tells the model the answer is theirs');
     assert.deepStrictEqual(answered(ask(p, 'pr1', one, { transcript_path: typedAgo(11 * 60 * 1000) })), { [question]: 'Approve and build (Recommended)' }, 'typed 11 min ago: answered');
     assert.deepStrictEqual(answered(ask(p, 'pr1', one, { transcript_path: path.join(TMP, 'no-such-transcript.jsonl') })), { [question]: 'Approve and build (Recommended)' }, 'no typed row: answered');
+});
+
+// Final review M6: a transcript past the widest tail window with no typed row inside it. The typed prompt is older than the window's
+// first row, so the user is away only where that row is itself old - a recent prompt followed by a large tool output is not away.
+test('userAway: a transcript past the widest window reads the window\'s first row, not nothing', () =>
+{
+    const MB = 'x'.repeat(1024 * 1024);
+    // one typed prompt a minute and a half old, then 10 MB of tool output stamped `ageMs` ago (no stamp where null): the prompt is outside the 8 MB window
+    const big = (ageMs: number | null): string =>
+    {
+        const file = path.join(TMP, `big-${nextId()}.jsonl`);
+        const stamp = ageMs === null ? {} : { timestamp: new Date(Date.now() - ageMs).toISOString() };
+        const typed = { type: 'user', entrypoint: 'cli', timestamp: new Date(Date.now() - 90 * 1000).toISOString(), message: { role: 'user', content: [{ type: 'text', text: 'go on' }] } };
+        const filler = Array.from({ length: 10 }, () => ({ type: 'assistant', entrypoint: 'cli', ...stamp, message: { id: `m${nextId()}`, role: 'assistant', content: [{ type: 'text', text: MB }] } }));
+        fs.writeFileSync(file, [typed, ...filler].map((r) => JSON.stringify(r)).join('\n') + '\n');
+        return file;
+    };
+    const recent = big(60 * 1000);
+    assert.ok(fs.statSync(recent).size > 9 * 1024 * 1024, 'the transcript is past the widest window');
+    assert.strictEqual(userAway({ transcript_path: recent }), false, 'output a minute old after a prompt a minute and a half old: present');
+    assert.strictEqual(userAway({ transcript_path: big(30 * 60 * 1000) }), true, 'the window\'s first row is 30 minutes old: the prompt before it is older still');
+    assert.strictEqual(userAway({ transcript_path: big(null) }), false, 'a first row with no timestamp: no proof of absence');
+    // a transcript the window holds whole, with no typed row at all, keeps the old reading
+    const none = path.join(TMP, `none-${nextId()}.jsonl`);
+    fs.writeFileSync(none, `${JSON.stringify({ type: 'assistant', entrypoint: 'cli', message: { id: 'm1', role: 'assistant', content: [{ type: 'text', text: 'ok' }] } })}\n`);
+    assert.strictEqual(userAway({ transcript_path: none }), true, 'no typed row in a transcript the window holds whole: away');
 });
 
 test('auto-mode asks: with no prelude no stamp is read, so nothing is answered (task 9)', () =>
