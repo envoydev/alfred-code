@@ -1130,6 +1130,10 @@
             {
               "kind": "literal",
               "value": "configure"
+            },
+            {
+              "kind": "literal",
+              "value": "validate"
             }
           ],
           "--migrations": [
@@ -1146,6 +1150,7 @@
         },
         "required": [
           "--catalog",
+          "--for",
           "--migrations",
           "--root"
         ]

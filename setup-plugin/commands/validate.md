@@ -270,43 +270,14 @@ The one layer that is not an artifact: the values this stack owns - each catalog
 `.alfred/.variables`, and `ALFRED_CODE_HOOKS_OFF` in the scope's settings `env`. Run ONE call and paste its output as it is:
 
 ```bash
-node "$TMP/repo/scripts/variables.js" env --root . --catalog "$TMP/repo/meta/environment.json" --migrations "$TMP/repo/meta/migrations.json"
+node "$TMP/repo/scripts/variables.js" env --root . --catalog "$TMP/repo/meta/environment.json" --migrations "$TMP/repo/meta/migrations.json" --for validate
 ```
 
-It prints one tab-separated line per catalog row, in catalog order: the `<KEY>`, its state, the value on disk (the catalog's default where no file holds it), the source (`own`, `from <rel>`, `settings.local.json`, `default`), the key it rides with (`-` for none) and the catalog's `what`. Then one line per key the catalog does not list - an OLD NAME or RETIRED key an older install left in the stack's file (`.claude/settings.local.json` laid over `.claude/settings.json`, at every scope) - then the `variables:` notes: a HOOKS_OFF line in `.variables` that is not read, a key the loader never reads, a key named like a credential with the `.secrets` to keep it in. Paste every note under the table, never a value. Then show one
-table of the actionable rows only - an install whose env already matches gets the single line
-`environment: nothing to reconcile` and you move on. **Never print, echo back, or ask for a credential VALUE.** A key matching the catalog's `secret_key_pattern`, or a row flagged `secret: true`, is reported as `set (N chars)` or `absent` and nothing else - not as a shown default, not in a table, not in a question. A value that must be set is set by the user in the file itself, or with a copy-ready command they run in their own terminal; it never travels through the chat. Measured: seven credential exposures in one corpus.
+It prints the table of the actionable rows - `# | variable | state | now | accept | reason` - as MISSING, OLD NAME, RETIRED, INVALID and LEFTOVER rows, where `accept` is what step 10 writes for the row (`-` where nothing is written). Under it come a `mode:` line per mode key, the `variables:` notes (a HOOKS_OFF line in `.variables` that is not read, a key the loader never reads, a key named like a credential with the `.secrets` to keep it in), then the `counts:`, `to write:` and `total:` lines. Paste every note, never a value. An install whose env already matches prints the single line `environment: nothing to reconcile`: you move on. **Never print, echo back, or ask for a credential VALUE.** A key matching the catalog's `secret_key_pattern`, or a row flagged `secret: true`, is reported as `set (N chars)` or `absent` and nothing else - not as a shown default, not in a table, not in a question. A value that must be set is set by the user in the file itself, or with a copy-ready command they run in their own terminal; it never travels through the chat.
 
-The state tells what a row gets:
+A `mode:` line is a mode key, reported with its state and command (typed alone on its line): never a value to fix. `variables.js set` refuses a mode key, and one refused key drops the whole call. A LEFTOVER row is never written or removed from here: its reason names `/alfred-code:update`. The MISSING `ALFRED_CODE_DOCS_VERSIONING` row's value is DETECTED, not constant: the call ran the read-only probe `node .claude/hooks/docs.js status` itself, so the row shows the probed value, never the catalog's `git` - and offers none where the probe failed or timed out.
 
-- `ok`, `group-off`, `no-seed` and `workspace <rel>` are no row. A `no-seed` row is never MISSING and never offered: it is set only in the launch environment or by hand (`ALFRED_CODE_WORKSPACE`). A `workspace` row is answered by the workspace, so it is not MISSING.
-- `introduced` is **MISSING** - a catalog row no file holds. This is the release-introduced case: a
-  variable added upstream after this install was made, which no artifact diff can surface because
-  it was never a file. Reason column: `not set - introduced after this install`. The catalog carries no version per row, so never print one.
-  The row offers the catalog default unchanged.
-- `probed <value> - <reason>` is **MISSING** for `ALFRED_CODE_DOCS_VERSIONING`, the ONE row that does not offer the catalog default: its value is DETECTED, not
-  constant, so writing the constant over a project whose docs are kept out of git is the exact silent switch
-  the rule exists to prevent. `env` ran the read-only probe `node .claude/hooks/docs.js status` for it; show THAT value (`git` or `local`) in the table, never the catalog's `git`. Reason column: `not set -
-  probed '<value>': <the reason>`. On any `invalid probe ...` state - `invalid probe failed - <why>` or `invalid probe timed out` - read that probe's `mode:` line yourself, and where it gives none, show the row with the reason and offer no value: such a row is never an INVALID fix and never takes the catalog default.
-- `leftover` is a key the catalog no longer lists, and it is never written or removed from here. `ALFRED_CODE_DOCS_PATH` (retired in 2.8.0 - the
-  docs root is always `<data root>/docs`): name `/alfred-code:update`, which moves the stack's docs from the root it names and then removes it, in its reason column.
-  `ALFRED_CODE_DATA_PATH` (retired in 3.11.0 - the data root is always `.alfred`): name `/alfred-code:update`, which moves the folder it names into `.alfred` and removes it.
-- `renamed-from <old>` is **OLD NAME** - a row's `renamed_from` still present in the file. Accepting MOVES the value to the
-  new key and drops the old one; nothing is deleted and no default is written over it. The
-  installers apply the same rename on their next run, so an unaccepted row is not lost, only later.
-- `retired <why>` is **RETIRED** - a key in the file that the catalog no longer lists and `migrations.json` names in a
-  `remove_settings_env` or `fold_settings_env` entry. Accepting drops it - a `fold <into>=<entry>` on the line means the key sits at its `when_value`, so the entry is added to its `into` csv first (`ALFRED_CODE_PUSH_GATE=0` becomes `guard-ungated-commit:push` in
-  `ALFRED_CODE_HOOKS_OFF`) and the switch it held stays off - and the `<why>` is the reason column.
-- `invalid <why>` is **INVALID** - a value that fails the row's `validate` shape (an `invalid probe ...` row is not one: see the `probed` bullet). Show the value and the expected shape (the `<why>`); the fix is the catalog default - read the row's `default` from the snapshot's `$TMP/repo/meta/environment.json` - unless the user types
-  another. The shape is the ONLY test - a value that differs from the default but passes it is `ok`, a deliberate pin,
-  never a finding.
-- `mode <command>` is a **MODE KEY** - one of the six typed modes, no MISSING or INVALID row. A mode key is
-  reported as a mode with its state, never a value to fix, and named with its command (`/alfred-code:mode:auto-run on|off`,
-  `/alfred-code:mode:auto-compact on|off`, `/alfred-code:mode:scoring on|off [level] [rounds]`, `/alfred-code:mode:guard-level high|medium|low`, typed alone on its line):
-  `variables.js set` refuses a mode key, and one refused key drops the whole call. `renamed-from <old>; mode <command>` is an OLD NAME row first: offer the move, then name the mode command for the renamed key.
-- `secret` is a presence line, never a value. `other` is a key the catalog does not list and no migration names: someone else's - leave it.
-
-Consent exactly like the artifact layers - one AskUserQuestion round, a typed answer picking rows by number - then
+Consent exactly like the artifact layers - one AskUserQuestion round, a typed answer picking rows by number, `<n>` the `to write:` count (`to write: 0` asks nothing) - then
 restate the outcome in one line:
 
 ```ask
@@ -415,7 +386,7 @@ dormancy alone is never a removal argument.
 ## 10. Apply - the same paths init's install phase and configure use
 
 Step 8's accepted environment rows
-are applied here too - MISSING and INVALID ones with ONE `node "$TMP/repo/scripts/variables.js" set --root . --scope
+are applied here too - the `accept` value of each MISSING and INVALID one with ONE `node "$TMP/repo/scripts/variables.js" set --root . --scope
 <scope> <KEY>=<value> ...`, which writes each where it takes effect and names the file; an OLD NAME or RETIRED key as a
 merge on the settings file that holds it, touching ONLY those keys - and named in the post-check the same way an added
 artifact is. An accepted
@@ -465,17 +436,12 @@ It closes the selection, writes `$TMP/selection.txt` beside `final.json`, and pr
   `--drop` flag is left off. After it come the lines the run leaves OFF: `kept-off <line>` (a switched-off item the
   closure re-requires but no accepted add names - report it as staying off) and `keep-parked plugin <name>` (a parked
   plugin the read-back would enable - a `--drop` whenever the installer runs, no reason on its own to run it). Otherwise
-  run the printed `run:` line from the snapshot with `2>&1 | tee "$TMP/install.log"` after it. It is the installer's own call, in the
-  form below, built from the same delta, so nothing the reconcile did not touch moves:
-  `node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only [--add '<line>']... [--drop '<line>']... --keep-pins 2>&1 | tee "$TMP/install.log"`
-  - `--keep-pins` always: a reconcile never resets a deliberate local model/effort pin, and resetting one is
-  configure's ask, not this command's. One `--add` per `add` line, one `--drop` per `drop` and `keep-parked` line, each quoted,
-  applied on top of the same read-back. Never
-  `--selection` on this seed: that route neither removes nor disables what the reconcile dropped,
-  and it stamps every carried item as a pick. On `ALFRED_CODE_SEED=shell` the frozen twin no
-  longer runs: print `the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer` and stop.
- The installer closes the selection and copies the added artifacts; already-installed
-  ones are simply re-laid, harmless. Show the prereq report first; never install past a blocker.
+  run the printed `run:` line from the snapshot with `2>&1 | tee "$TMP/install.log"` after it, the form
+  `node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only [--add '<line>']... [--drop '<line>']... --keep-pins 2>&1 | tee "$TMP/install.log"`. Never `--selection` on this seed:
+  that route neither removes nor disables what the reconcile dropped, and it stamps every carried item as a pick. `--keep-pins`
+  stays on it: a reconcile never resets a deliberate local model/effort pin, and resetting one is configure's ask. On
+  `ALFRED_CODE_SEED=shell` the frozen twin no longer runs: print `the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer` and stop.
+  Show the prereq report first; never install past a blocker.
 - **Removes**: on the Node seed the `--drop` lines ARE the removal, applied by that run. Report them from the lines `apply-plan report` prints in step 11, as printed: `skill <name> stays loaded` is carried, never removed; `--drop
   <line> not applied` is kept, with the reason. One removal the installer never makes, its command shown first:
   `claude plugin uninstall <name> --scope <the scope step 1 recorded for it>`. The removal ask that proposed it
@@ -654,9 +620,7 @@ output this run made stale, a credential to rotate or set by
 hand - as `Suggested next steps`, the recommended one first and each with the one reason it
 matters ('`/capture-awareness` - validate added 3 skills, so the generated
 inventory is short'). No AskUserQuestion over them: the walk's asks end with the installer (a
-write still gets its consent ask where it happens), and the closing ask over follow-ups was
-dropped as friction - the user's call, made knowing a prose next step was ignored 3 of 3 in one
-audited session, which is why the reason rides beside every step. Close with this line, verbatim:
+write still gets its consent ask where it happens), and the reason rides beside every step. Close with this line, verbatim:
 'Nothing is pending on this run - these are yours to run when you choose.' The stop-contract
 guard reads that sentence as a finished close; without it a 'done + next step' card is blocked
 as a stall and the guard demands the very ask this paragraph removes.

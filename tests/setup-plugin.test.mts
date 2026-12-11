@@ -13,7 +13,7 @@ import * as lintSkills from '../scripts/lint-skills.mts';
 import { POSIX_ONLY, seedRun } from '../scripts/seed-sandbox.mts';
 import * as stackSelect from '../scripts/stack-select-command.mts';
 import { invalidReason, type EnvRow } from '../scripts/variables-env.mts';
-import { configureView } from '../scripts/variables-env-view.mts';
+import { configureView, validateView } from '../scripts/variables-env-view.mts';
 
 isolateHookSuite({ ownTmp: true });
 const { foreignEntries } = plugins;
@@ -925,7 +925,9 @@ test('validate reconciles both ways (--redundant + --missing), walks layers, run
     // word is written as the `--scope` value (literal-run-dir: no `$(...)` in a walk call).
     const SCOPE = '--scope <scope>';
     assert.match(body, new RegExp(`install\\/alfred-code\\.js" update --source "\\$TMP\\/repo" ${SCOPE} --installed-only --print-plan --plan-out`), 'validate reads the install back at its own scope');
-    assert.match(body, new RegExp(`install\\/alfred-code\\.js" update --source "\\$TMP\\/repo" ${SCOPE} --installed-only \\[--add`), 'validate applies the accepted adds and removes via the seed, over the read-back, at its own scope');
+    // The installer call is the `run:` line `apply-plan.js plan` prints (tests/apply-plan.test.mts holds its `--source`, `--scope` and `--installed-only`), so the body hands it the stamp's scope and runs what it prints.
+    assert.match(body, new RegExp(`apply-plan\\.js" plan --repo "\\$TMP\\/repo" --installed "\\$TMP\\/installed\\.json" --selection "\\$TMP\\/selection\\.txt" --picked "\\$TMP\\/final\\.json" ${SCOPE} `), 'validate plans the accepted adds and removes over the read-back, at its own scope');
+    assert.match(flat(body), /run the printed `run:` line from the snapshot/, 'and runs the line the plan prints');
     assert.match(flat(body), /the word it prints is written as the `--scope` value/, 'the scope is the printed word, never a guess');
     assert.doesNotMatch(body, /--scope "\$\(/, 'no command substitution is left in a scope');
     assert.ok(!/--scope project --installed-only/.test(body), 'no apply pinned to project scope');
@@ -1084,14 +1086,15 @@ test('validate: both --kept-for-child cases leave the drop set through the plan 
 
 test('a renamed mode key is acted on as a rename first, then named with its mode command', () =>
 {
-    const validate = flat(cmdBody('validate'));
-    assert.match(validate, /`renamed-from <old>; mode <command>` is an OLD NAME row first: offer the move, then name the mode command for the renamed key/, 'validate keeps its OLD NAME offer');
-    assert.ok(!validate.includes('is a mode row first'), 'validate: no mode-first wording');
+    // The two walks read the rename from `variables.js env --for`: the move first, then the mode command for the renamed key.
     const renamed = { rows: [{ key: 'ALFRED_CODE_SCORING', state: 'renamed-from', detail: 'ALFRED_CODE_SCORER; mode /alfred-code:mode:scoring', value: '1', source: 'own', ridesWith: '-', what: 'grades', old: { key: 'ALFRED_CODE_SCORER', value: '0', source: 'own' } } satisfies EnvRow], notes: [] };
+    const validateRow = validateView(renamed).split('\n').find((l) => l.includes('OLD NAME')) ?? '';
+    assert.match(validateRow, /move ALFRED_CODE_SCORER -> ALFRED_CODE_SCORING.*then type \/alfred-code:mode:scoring on\|off \[level\] \[rounds\]/, 'validate offers the move, then names the mode command');
+    assert.doesNotMatch(validateView(renamed), /^mode: ALFRED_CODE_SCORING = /m, 'validate: an old name is no mode-first row');
     const configure = configureView(renamed);
     assert.match(configure, /old name ALFRED_CODE_SCORER - the installer moves it on its next run; type \/alfred-code:mode:scoring on\|off \[level\] \[rounds\]/, 'configure reports the move and names the mode command');
     assert.match(configure, /^asks: 0 in 0 calls/m, 'configure asks nothing for it');
-    assert.ok(!flat(cmdBody('configure')).includes('is a mode row first'), 'configure: no mode-first wording');
+    for (const name of ['configure', 'validate']) assert.ok(!flat(cmdBody(name)).includes('is a mode row first'), `${name}: no mode-first wording`);
 });
 
 test('configure emits hook none when its Hooks area was walked, and update has no global mode', () =>
@@ -1661,8 +1664,8 @@ test('init\'s install phase reads permissions.defaultMode with an in-script read
 // the protocol rode every message at 17.8k chars and a run picked its temp dir with `ls -dt` past the marker.
 test('C16: validate applies with --keep-pins, cleans up by name, prints every banner and asks the rotate row', () => {
     const v = flat(cmdBody('validate'));
-    assert.match(v, /--installed-only \[--add '<line>'\]\.\.\. \[--drop '<line>'\]\.\.\. --keep-pins /, 'the apply call keeps pins');
-    assert.match(v, /`--keep-pins` always: a reconcile never resets a deliberate local model\/effort pin/);
+    assert.match(v, /run the printed `run:` line from the snapshot with `2>&1 \| tee "\$TMP\/install\.log"` after it/, 'the apply call is the plan\'s printed line (tests/apply-plan.test.mts: --keep-pins rides on it)');
+    assert.match(v, /`--keep-pins` stays on it: a reconcile never resets a deliberate local model\/effort pin/);
     assert.match(v, /by name, `rm -rf "\$TMP" "\$MARK"` after the resolve block, never a glob/);
     assert.match(v, /a step with nothing to do prints its banner with ONE line saying why/);
     assert.match(v, /skips the ask only when it names THIS credential in THIS file/);
@@ -1916,11 +1919,11 @@ test('the plan and the cascade calls carry the 10-minute budget, and a cascade t
 
 test('validate and configure never offer a seed:false row', () =>
 {
-    const sentence = /`no-seed`[^.]*never MISSING and never offered: it is set only in the launch environment or by hand \(`ALFRED_CODE_WORKSPACE`\)\./;
-    assert.match(flat(cmdBody('validate')), sentence);
+    // A `no-seed` row (set only in the launch environment or by hand, `ALFRED_CODE_WORKSPACE`) is no row of either view.
     const noSeed = { rows: [{ key: 'ALFRED_CODE_WORKSPACE', state: 'no-seed', detail: '', value: '1', source: 'default', ridesWith: '-', what: 'workspace layering', fix: '1' } satisfies EnvRow], notes: [] };
-    assert.ok(!configureView(noSeed).includes('ALFRED_CODE_WORKSPACE'), 'configure neither asks nor reports a no-seed row');
-    assert.ok(flat(cmdBody('configure')).includes('--migrations "$TMP/repo/meta/migrations.json" --for configure'), 'configure reads its rows through the view');
+    assert.strictEqual(validateView(noSeed), 'environment: nothing to reconcile\ntotal: 0 environment\n');
+    assert.ok(!configureView(noSeed).includes('ALFRED_CODE_WORKSPACE'), 'configure neither asks nor reports it');
+    for (const name of ['configure', 'validate']) assert.ok(flat(cmdBody(name)).includes('--migrations "$TMP/repo/meta/migrations.json" --for ' + name), `${name} reads its rows through the view`);
 });
 
 // The user's ask of 2026-10-28: update asks whether the projects joined below update too; 'only this project' holds them.
@@ -2149,38 +2152,40 @@ test('validate: a catalog row\'s follow word passes the env script\'s shape chec
     const rows = JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')).env.filter((r: { validate?: { follow?: string } }) => r.validate && r.validate.follow);
     assert.ok(rows.some((r: { key: string; validate: { follow: string } }) => r.key === 'ALFRED_CODE_FRESH_SESSION_AFTER_HOURS' && r.validate.follow === 'cache'), 'the idle wait follows the cache');
     for (const row of rows) assert.strictEqual(invalidReason(row.validate, row.validate.follow), null, `${row.key}: '${row.validate.follow}' is a valid value`);
-    assert.match(flat(cmdBody('validate')), /`invalid <why>` is \*\*INVALID\*\*[^.]*fails the row's `validate` shape/, 'validate.md reads INVALID from the env state');
+    const invalid = { rows: [{ key: 'K', state: 'invalid', detail: 'expected 0 or 1', value: '2', source: 'own', ridesWith: '-', what: 'w', fix: '0' } satisfies EnvRow], notes: [] };
+    assert.match(validateView(invalid), /\| K +\| INVALID \| 2 +\| K=0 +\| expected 0 or 1/, 'the validate view reads INVALID from the env state');
 });
 
 // A probe that fails or times out leaves no detected value, so the docs versioning row must offer nothing - never the catalog
-// default, which step 10 would write over a project whose docs are kept out of git. Both states the script emits are named.
+// default, which step 10 would write over a project whose docs are kept out of git. Both states the script emits are handled by
+// the two views of `variables.js env`, and the validate body keeps the rule for the row.
 test('validate and configure: a failed or timed-out probe offers nothing, and INVALID reads its default from the catalog', () => {
-    for (const name of ['validate']) {
-        const text = flat(cmdBody(name));
-        assert.match(text, /`invalid probe failed - <why>` or `invalid probe timed out`/, `${name} names both probe states`);
-        assert.match(text, /offer (no value|nothing for that row)/, `${name} offers nothing on them`);
-    }
     for (const detail of ['probe failed - exit 3', 'probe timed out']) {
         const probe = { rows: [{ key: 'ALFRED_CODE_DOCS_VERSIONING', state: 'invalid', detail, value: 'git', source: 'default', ridesWith: '-', what: 'versioning', fix: 'git' } satisfies EnvRow], notes: [] };
+        assert.match(validateView(probe), new RegExp(`\\| MISSING \\| - +\\| - +\\| not set - ${detail} - no value offered`), `validate offers no value on '${detail}'`);
+        assert.ok(!validateView(probe).includes('ALFRED_CODE_DOCS_VERSIONING=git'), 'never the catalog default');
         assert.match(configureView(probe), new RegExp(`ALFRED_CODE_DOCS_VERSIONING +\\| ${detail} - nothing offered`), `configure offers nothing on '${detail}'`);
         assert.match(configureView(probe), /^asks: 0 /m, 'and asks nothing');
     }
-    assert.match(flat(cmdBody('validate')), /never an INVALID fix and never takes the catalog default/, 'validate keeps the probe row out of the INVALID fix');
-    assert.match(flat(cmdBody('validate')), /the fix is the catalog default - read the row's `default` from the snapshot's `\$TMP\/repo\/meta\/environment\.json`/, 'the INVALID fix names where the default is read');
+    const invalid = { rows: [{ key: 'K', state: 'invalid', detail: 'expected 0 or 1', value: '2', source: 'own', ridesWith: '-', what: 'w', fix: '0' } satisfies EnvRow], notes: [] };
+    assert.ok(validateView(invalid).includes('K=0'), 'an INVALID row\'s fix is the catalog default, read by the script');
+    assert.match(flat(cmdBody('validate')), /never the catalog's `git` - and offers none where the probe failed or timed out/, 'validate keeps the probe rule');
     assert.match(flat(cmdBody('configure')), /node "\$TMP\/repo\/scripts\/variables\.js" show --root \./, 'configure keeps the show call a hand comparison may use');
 });
 
 // variables.js set refuses a mode key and drops the whole call, so validate reports each `mode` row as a mode with its
-// command in step 8, and where step 10 builds the one set call names the six MODE keys and keeps each out of it (configure.md does the same).
+// command in step 8 (the view prints it), and where step 10 builds the one set call names the six MODE keys and keeps each out of it (configure.md does the same).
 test('validate: the six mode keys are reported as modes with their command and kept out of the variables.js set call', () => {
     const body = cmdBody('validate');
     const step8 = flat((/## 8\. Environment[\s\S]*?\n## 9\./.exec(body) ?? [])[0] ?? '');
     const step10 = flat((/## 10\. Apply[\s\S]*?apply-plan\.js/.exec(body) ?? [])[0] ?? '');
     for (const key of MODE_KEYS) assert.ok(step10.includes(`\`${key}\``), `step 10 names ${key}`);
     assert.match(step10, /mode key[^.]*(is|are) (reported|a mode)/i, 'step 10 reports them as modes');
-    assert.match(step8, /`mode <command>` is a \*\*MODE KEY\*\*[\s\S]*?reported as a mode with its state/, 'step 8 reads the mode rows from the env state');
+    const modes = MODE_KEYS.map((key) => ({ key, state: 'mode', detail: `/alfred-code:mode:${/GUARD_LEVEL/.test(key) ? 'guard-level' : /AUTO_COMPACT/.test(key) ? 'auto-compact' : /AUTO_RUN/.test(key) ? 'auto-run' : 'scoring'}`, value: '1', source: 'own', ridesWith: '-', what: 'w' }) satisfies EnvRow);
+    const printed = validateView({ rows: [{ key: 'K', state: 'introduced', detail: '', value: '1', source: 'default', ridesWith: '-', what: 'w', fix: '1' }, ...modes], notes: [] });
+    for (const key of MODE_KEYS) assert.match(printed, new RegExp(`^mode: ${key} = 1 - `, 'm'), `the view reports ${key} as a mode`);
     for (const command of ['/alfred-code:mode:auto-run on|off', '/alfred-code:mode:auto-compact on|off', '/alfred-code:mode:scoring on|off [level] [rounds]', '/alfred-code:mode:guard-level high|medium|low'])
-        assert.ok(step8.includes(`\`${command}\``), `step 8 names ${command}`);
+        assert.ok(printed.includes(command), `the view names ${command}`);
     assert.match(step8, /`variables\.js set` refuses a mode key, and one refused key drops the whole call/, 'step 8 says one refused key drops the call');
     assert.match(step10, /never in that `variables\.js set`/, 'step 10 keeps every mode key out of the set call');
 });
