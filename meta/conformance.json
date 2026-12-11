@@ -65,7 +65,7 @@
     {
       "id": "P1", "area": "preferences",
       "claim": "Where the session start hands over the personal preferences doc, the hand-over lands before the session's first Edit; a project with no personal doc has nothing to hand over, so the claim does not apply.",
-      "source": { "file": "scripts/preferences-session-host.test.mts", "marker": "the session-start push writes one preferences-push probe row" },
+      "source": { "file": "tests/preferences-session-host.test.mts", "marker": "the session-start push writes one preferences-push probe row" },
       "window": { "opens": { "session": true, "when": { "context": "^The user's personal preferences - " } } },
       "steps": [ { "id": "push-first", "type": "x_state", "source": "ledger", "match": { "kind": "^preferences-push$" }, "before": { "tool": "Edit" } } ]
     },
@@ -73,7 +73,7 @@
       "id": "P2", "area": "preferences",
       "claim": "A review run is handed the code docs at its load: the hook's review refusal is on record before the review's first successful Skill call.",
       "note": "review_load matches the skill field alone, so a capture-quality load whose only part is the coverage one counts as a review load - a known over-count; the old capture names stay in the matcher because the claim grades past transcripts.",
-      "source": { "file": "scripts/preferences-session-review.test.mts", "marker": "first review skill waits for the code docs, in parts" },
+      "source": { "file": "tests/preferences-session-review.test.mts", "marker": "first review skill waits for the code docs, in parts" },
       "window": { "opens": "session" },
       "steps": [ { "id": "handed-at-load", "type": "x_state", "source": "ledger", "match": { "kind": "^review$" }, "before": { "ref": "review_load" } } ]
     },
@@ -163,7 +163,7 @@
     {
       "id": "D2", "area": "decisions",
       "claim": "Every answered AskUserQuestion is in the session's history (state/history/<sid>.json rulings) - one the idle timeout closed was answered by nobody, and past the history's 60 rulings only the last 60 are owed.",
-      "source": { "file": "scripts/history.test.mts", "marker": "upsert records rulings, the live plan, commits and dirty files" },
+      "source": { "file": "tests/history.test.mts", "marker": "upsert records rulings, the live plan, commits and dirty files" },
       "window": { "opens": "session" },
       "steps": [ { "id": "answers-kept", "type": "x_state", "source": "history", "match": { "answer": "." }, "perEvent": { "tool": "AskUserQuestion", "succeeded": true, "answered": true }, "keeps": 60 } ]
     }
