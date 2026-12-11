@@ -1,6 +1,6 @@
 // The security lens a review brief carries when its diff touches a guard, a hook or the installer. It lives in
 // AGENTS.md (the 'Security lens' invariant), which every session in this repo loads, so the session that briefs a
-// reviewer always holds it. The block is pinned here: its opening line, its two checks, the three roots and the paste.
+// reviewer always holds it. The block is pinned here: its opening line, its two checks, the four roots and the paste.
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
@@ -8,7 +8,7 @@ import path from 'node:path';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const OPENING = 'Security lens - this diff touches a guard, a hook or the installer.';
-const ROOTS = ['stack/hooks/', 'setup-plugin/hooks/', 'scripts/install/'];
+const ROOTS = ['stack/hooks/', 'setup-plugin/hooks/', 'scripts/install/', 'scripts/run-dir-gate/'];
 const agents = fs.readFileSync(path.join(ROOT, 'AGENTS.md'), 'utf8');
 const flat = (s: string): string => s.replace(/\s+/g, ' ');
 
@@ -26,7 +26,7 @@ function textBlocks(bullet: string): string[]
     return [...bullet.matchAll(/^[ \t]*```text\r?\n([\s\S]*?)\r?\n[ \t]*```/gm)].map((m) => (m[1] ?? '').replace(/^[ \t]+/gm, ''));
 }
 
-test('the lens fires on exactly the guard, hook and installer roots, after a diff check', () =>
+test('the lens fires on exactly the guard, hook, installer and run-dir gate roots, after a diff check', () =>
 {
     const bullet = flat(lensBullet());
     assert.ok(bullet.includes('git diff --name-only'), 'the bullet names the diff check');

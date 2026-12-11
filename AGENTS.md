@@ -67,7 +67,7 @@ The mechanism notes for each part live in a path-scoped rule in `.claude/rules/`
 - **Commits carry no trace of the agent** - no co-author trailer, session link or 'Generated with' line. The rule is
   `.claude/rules/commits.md`, shared by every repo claude-kit serves.
 - **Security lens.** Before you brief a reviewer - a task review or a whole-branch review - run
-  `git diff --name-only <base>`. Where it names `stack/hooks/`, `setup-plugin/hooks/` or `scripts/install/`, paste
+  `git diff --name-only <base>`. Where it names `stack/hooks/`, `setup-plugin/hooks/`, `scripts/install/` or `scripts/run-dir-gate/`, paste
   the block below verbatim into the brief; a seat never finds it alone. Where the seat has no Bash, run the
   `git ls-files` line yourself and paste its output under the block. Why: the A/B of 2026-12-10 replayed two guard
   bugs this repo shipped - a timeout fail-open its comment called intended, graded Minor even by a full security
