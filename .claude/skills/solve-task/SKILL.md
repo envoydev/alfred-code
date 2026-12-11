@@ -144,10 +144,10 @@ updates the plan file. After that, refresh it at each plan-file write: a step st
 re-estimate and an integrated change. A script writes it. The columns and rules below are the spec of what
 the script writes.
 
-- After each plan-file write, run the kit's script, as the first step start also does:
+- From the first step start on, run the script after each plan-file write:
   `node .claude/kit/plan-time.mjs <plan file> <document>`. It inserts the section after the header block at the
   first run, and later replaces only the section, `## Time` through its closing `---` line.
-- Add `--change '<what changed>'` for a plan change, and `--waited <step id>` for a step the run waited in. The
+- Add `--change '<what changed>'` for a plan change. Add `--waited <step id>` for a step the run waited in. The
   script keeps the change lines and the `(waited)` marks of earlier runs.
 - A prompt run with no plan of its own has no plan document. Its section goes at the top of the ledger, made at the
   first step start too. The script creates a ledger that does not exist yet. Never put the section in the user's

@@ -24,6 +24,10 @@ const DIVIDER = '|---|---|---|---|---|';
 const STATE_TEXT = Object.freeze({ done: 'done', in_progress: 'in progress', pending: 'pending', skipped: 'skipped' });
 const CALIBRATION_MIN = 2;
 const MS_PER_MIN = 60000;
+// A change line the script wrote: `- <date> <time> <what>: total <before> → <after>`. No other bullet is the section's.
+const CHANGE_LINE = /^- \d{4}-\d\d-\d\d \d\d:\d\d .*: total .* → /;
+// A cell bar, not the `\|` a title's own bar is written as.
+const CELL_BAR = /(?<!\\)\|/;
 
 // Minutes as text: `<1m` under a minute, then `45m`, `1h 5m`, `1h`, rounded to the nearest minute.
 export function formatMinutes(minutes)
@@ -39,6 +43,12 @@ export function formatMinutes(minutes)
 export function formatStamp(date)
 {
     return date.toISOString().slice(0, 16).replace('T', ' ');
+}
+
+// As the alfred-mods Plan tab shows it: one decimal, or the first significant digit under 0.1, never '×0.0'.
+function ratioText(ratio)
+{
+    return ratio >= 0.1 ? ratio.toFixed(1) : ratio.toPrecision(1);
 }
 
 function minutesBetween(from, to)
@@ -68,9 +78,9 @@ export function readExistingSection(lines)
     let total = null;
     for (const line of lines)
     {
-        if (line.startsWith('- ')) { changes.push(line.trimEnd()); continue; }
+        if (CHANGE_LINE.test(line)) { changes.push(line.trimEnd()); continue; }
         if (!line.startsWith('|')) continue;
-        const cells = line.split('|').slice(1, -1).map((cell) => cell.trim());
+        const cells = line.split(CELL_BAR).slice(1, -1).map((cell) => cell.trim());
         if (cells.length < 5) continue;
         if (cells[0] === 'Total') { total = cells[1]; continue; }
         if (cells[2].includes(WAITED)) waited.add(cells[0].split(' ')[0]);
@@ -97,7 +107,7 @@ export function renderTimeSection({ steps, now, waited = new Set(), existing = n
     let spentTotal = 0;
     let anySpent = false;
     let leftTotal = 0;
-    let anyOpen = false;
+    let anyLeft = false;
     let doneCount = 0;
     const rows = steps.map((step) =>
     {
@@ -109,15 +119,14 @@ export function renderTimeSection({ steps, now, waited = new Set(), existing = n
         {
             const forecast = step.estimateMin * ratio;
             leftTotal += forecast;
-            anyOpen = true;
+            anyLeft = true;
             left = `≈${formatMinutes(forecast)}`;
         }
         else if (step.status === 'in_progress')
         {
             const forecast = step.estimateMin * ratio;
             const remaining = forecast - (spent ?? 0);
-            anyOpen = true;
-            if (remaining >= 0) { leftTotal += remaining; left = `≈${formatMinutes(remaining)}`; }
+            if (remaining >= 0) { leftTotal += remaining; anyLeft = true; left = `≈${formatMinutes(remaining)}`; }
             else left = `over by ${formatMinutes(-remaining)}`;
         }
         const spentText = spent === null ? '-' : `${formatMinutes(spent)}${marked.has(step.id) ? ` ${WAITED}` : ''}`;
@@ -126,9 +135,9 @@ export function renderTimeSection({ steps, now, waited = new Set(), existing = n
         return `| ${label} | ${formatMinutes(step.estimateMin)} | ${spentText} | ${left} | ${STATE_TEXT[step.status]} |`;
     });
 
-    const totalRow = `| Total | ${formatMinutes(estimateTotal)} | ${anySpent ? formatMinutes(spentTotal) : '-'} | ${anyOpen ? `≈${formatMinutes(leftTotal)}` : '-'} | ${doneCount}/${counted.length} done |`;
+    const totalRow = `| Total | ${formatMinutes(estimateTotal)} | ${anySpent ? formatMinutes(spentTotal) : '-'} | ${anyLeft ? `≈${formatMinutes(leftTotal)}` : '-'} | ${doneCount}/${counted.length} done |`;
     const ratioLine = live
-        ? `Ratio ×${ratio.toFixed(1)} from ${calibrating.length} done steps.`
+        ? `Ratio ×${ratioText(ratio)} from ${calibrating.length} done steps.`
         : 'Ratio uncalibrated - estimates as written.';
     const note = `${ratioLine} Spent and Left are wall clock; the alfred-mods Plan tab shows working time. Updated ${formatStamp(now)}.`;
 
@@ -140,6 +149,25 @@ export function renderTimeSection({ steps, now, waited = new Set(), existing = n
 
 const isRule = (line) => line.trimEnd() === RULE;
 const isSectionHeading = (line) => /^#{2,3} /.test(line);
+const isAnyHeading = (line) => /^#{1,6} /.test(line);
+
+// Which lines sit in a fenced code block (the fence lines too): a heading or a rule there is not the document's own.
+function fencedLines(lines)
+{
+    let fence = null;
+    return lines.map((line) =>
+    {
+        const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+        if (fence === null)
+        {
+            if (mark === undefined) return false;
+            fence = mark[0];
+            return true;
+        }
+        if (mark !== undefined && mark[0] === fence) fence = null;
+        return true;
+    });
+}
 
 // The document with its Time section made or replaced. `documentText` is null for a document that does not exist.
 export function applyTimeSection(documentText, options)
@@ -148,15 +176,20 @@ export function applyTimeSection(documentText, options)
         return `${renderTimeSection(options)}\n`;
 
     const lines = documentText.split('\n');
-    const at = lines.findIndex((line) => line.trimEnd() === HEADING);
+    const fenced = fencedLines(lines);
+    const open = (test) => (line, index) => !fenced[index] && test(line);
+
+    const at = lines.findIndex(open((line) => line.trimEnd() === HEADING));
     if (at !== -1)
     {
+        // The section ends at its first closing rule, or before the first heading of any level.
         let end = lines.length;
         let closed = false;
         for (let index = at + 1; index < lines.length; index += 1)
         {
+            if (fenced[index]) continue;
             if (isRule(lines[index])) { end = index + 1; closed = true; break; }
-            if (/^## /.test(lines[index])) { end = index; break; }
+            if (isAnyHeading(lines[index])) { end = index; break; }
         }
         const existing = readExistingSection(lines.slice(at + 1, end));
         const rest = lines.slice(end);
@@ -165,11 +198,11 @@ export function applyTimeSection(documentText, options)
         return [...lines.slice(0, at), ...renderTimeSection({ ...options, existing }).split('\n'), ...tail].join('\n');
     }
 
-    const title = lines.findIndex((line) => /^# /.test(line));
+    const title = lines.findIndex(open((line) => /^# /.test(line)));
     const section = renderTimeSection(options).split('\n');
     if (title === -1) return [...section, '', ...lines].join('\n');
 
-    let cut = lines.findIndex((line, index) => index > title && (isSectionHeading(line) || isRule(line)));
+    let cut = lines.findIndex((line, index) => index > title && !fenced[index] && (isSectionHeading(line) || isRule(line)));
     if (cut === -1) cut = lines.length;
     const head = lines.slice(0, cut);
     while (head.length > 0 && head[head.length - 1].trim() === '') head.pop();
@@ -235,7 +268,7 @@ function main(argv)
     console.log(`plan-time: wrote the ${HEADING} section of ${documentFile} (${steps.length} steps)`);
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url))
+if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)))
 {
     try { main(process.argv.slice(2)); }
     catch (err) { console.error(`plan-time: ${err.message}`); process.exitCode = 1; }
