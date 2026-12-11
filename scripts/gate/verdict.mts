@@ -31,7 +31,7 @@ export function nodeSkew(verdicts: Pick<Verdict, 'leg' | 'note' | 'result'>[], m
     {
         const mine = v.result?.node;
         if (v.leg === 'linux' || !mine || mine.split('.')[0] !== ref.split('.')[0] || compareVersions(mine, ref) >= 0) continue;
-        v.note = [v.note, `node ${mine} here, older than the ${ref} in node:${major} - CI runs the latest ${ref.split('.')[0]}.x; update it here`].filter(Boolean).join('; ');
+        v.note = [v.note, `node ${mine} here, older than the ${ref} in node:${major} - update it here`].filter(Boolean).join('; ');
     }
 }
 

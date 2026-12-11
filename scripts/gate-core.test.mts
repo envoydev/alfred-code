@@ -165,6 +165,8 @@ test('gate: legs come from --legs, then GATE_LEGS, then git config gate.legs; a 
     assert.throws(() => gate.parseArgs(['--legs', 'mac,bsd']), /--legs takes a list/);
     assert.throws(() => gate.parseArgs(['--legs', '']), /--legs takes a list/);
     assert.throws(() => gate.parseArgs(['--nope']), /unknown option --nope/);
+    assert.throws(() => gate.parseArgs(['--ref']), /--ref takes a revision/);
+    assert.throws(() => gate.parseArgs(['--ref', '--force']), /--ref takes a revision/);
     const repo = tmp('gate-cfg-');
     try
     {
@@ -183,6 +185,7 @@ test('gate: a leg on an older release of the pinned major than the node image is
     const verdicts = [v('mac', 'v22.16.0'), v('linux', 'v22.23.3'), v('win', 'v22.23.3'), v('x', 'v24.1.0', 'other major')];
     gate.nodeSkew(verdicts, 22);
     assert.match(String(verdicts[0]?.note), /node v22\.16\.0 here, older than the v22\.23\.3 in node:22/);
+    assert.doesNotMatch(String(verdicts[0]?.note), /CI runs the latest/, 'setup-node takes the cached release, not the latest');
     assert.deepStrictEqual(verdicts.slice(1).map(x => x.note), ['', '', 'other major']);
     const noLinux = [v('mac', 'v22.1.0')];
     gate.nodeSkew(noLinux, 22);

@@ -10,7 +10,12 @@ export function parseArgs(argv: string[]): Options
         const a = argv[i] as string;
         if (a === '--legs') opts.legs = parseLegs(argv[++i]);
         else if (a.startsWith('--legs=')) opts.legs = parseLegs(a.slice(7));
-        else if (a === '--ref') opts.ref = argv[++i] as string;
+        else if (a === '--ref')
+        {
+            const ref = argv[++i];
+            if (!ref || ref.startsWith('--')) throw new Error('--ref takes a revision');
+            opts.ref = ref;
+        }
         else if (a === '--force') opts.force = true;
         else if (a === '--keep') opts.keep = true;
         else if (a === '--tests')

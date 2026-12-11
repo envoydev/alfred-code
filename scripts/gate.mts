@@ -232,7 +232,7 @@ async function main(argv: string[]): Promise<number>
     if (opts.tests)
     {
         const unknown = unknownTestFiles(opts.tests, new Set(git(root, ['ls-tree', '-r', '--name-only', sha]).split('\n')));
-        if (unknown.length) throw new Error(`--tests takes test files of the commit, as repo paths (scripts/<name>.test.js); not one: ${unknown.join(', ')}`);
+        if (unknown.length) throw new Error(`--tests takes test files of the commit, as repo paths (scripts/<name>.test.mts); not one: ${unknown.join(', ')}`);
     }
     const branch =/^refs\/heads\/(.+)$/.exec(tryGit(root, ['rev-parse', '--symbolic-full-name', opts.ref]))?.[1] || 'alfred-gate';
     if (opts.ref === 'HEAD')

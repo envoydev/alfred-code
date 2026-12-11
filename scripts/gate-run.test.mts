@@ -114,6 +114,10 @@ test('gate: end to end on macOS - a pass is stamped and skipped next time, the t
         assert.ok(!fs.existsSync(path.join(fx.repo, '.git', 'alfred-gate', 'pass', `${bad}.json`)), 'a failure stamps nothing');
         // nothing to gate: a deletion alone
         assert.strictEqual(run(['--pre-push', 'origin', 'url'], `(delete) ${ZERO} refs/heads/gone ${SHA_B}\n`).status, 0);
+        // --tests names a file the commit lacks: the refusal shows the suite's own form
+        const missing = run(['--tests', 'scripts/nope.test.mts']);
+        assert.strictEqual(missing.status, 2, missing.stdout + missing.stderr);
+        assert.match(missing.stderr, /as repo paths \(scripts\/<name>\.test\.mts\); not one: scripts\/nope\.test\.mts/);
     }
     finally { fs.rmSync(fx.dir, { recursive: true, force: true }); }
 });
