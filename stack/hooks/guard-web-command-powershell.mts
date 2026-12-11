@@ -67,6 +67,9 @@ function atCommandPosition(statement: string, at: number): boolean
     return before < 0 || PS_COMMAND_BEFORE.test(statement[before] ?? '');
 }
 
+// A command position in `cmd`'s own syntax: the text right after `cmd /c` (or /k, /r, with any other `/x` switch before it) starts a command.
+const AFTER_CMD_RUN = /(?:^|[\s|({&;])cmd(?:\.exe)?(?:\s+\/[a-z])*\s+\/[ckr]\s+$/;
+
 // Right after a `powershell` or `pwsh` at a command position, its flags and their bare values: the first operand is its
 // script text (`which powershell iex` names programs, it runs none).
 function followsPowerShell(statement: string, tokens: readonly Token[], at: number): boolean
@@ -76,7 +79,8 @@ function followsPowerShell(statement: string, tokens: readonly Token[], at: numb
         const token = tokens[i]?.text ?? '';
         if (POWERSHELL.has(token))
         {
-            return atCommandPosition(statement, tokens[i]?.at ?? 0);
+            const where = tokens[i]?.at ?? 0;
+            return atCommandPosition(statement, where) || AFTER_CMD_RUN.test(statement.slice(0, where));
         }
         if (!token.startsWith('-') && !PS_FLAG_VALUES.has(token))
         {

