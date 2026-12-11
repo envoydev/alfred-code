@@ -116,7 +116,7 @@ export interface BranchRecord { branch: string; plan: string; task: string; at: 
 // The prefix and the cap of the lines the move prints, and the folders of the data root that are no work of a task.
 export const WIP_NOT_WORK = ['state', 'statistics'];
 // A path the move prints is C-quoted when it holds a control character, a quote or a backslash, as `git status` prints it without -z.
-export const PATH_QUOTE_RE = /[\x00-\x1f\x7f"\\]/;
+export const PATH_QUOTE_RE = /[\x00-\x1f\x7f-\x9f\u2028\u2029"\\]/;
 export const PATH_ESCAPES: Record<string, string> = { '\n': '\\n', '\t': '\\t', '\r': '\\r', '\b': '\\b', '\f': '\\f', '\v': '\\v', '\x07': '\\a', '"': '\\"', '\\': '\\\\' };
 export const WIP_GIT_TIMEOUT_MS = 15000;
 export const WIP_GIT_BUFFER = 64 * 1024 * 1024;

@@ -81,11 +81,13 @@ export function heldBy(paths: string[], owners: Array<{ id: string; paths: strin
     return held;
 }
 
-// A path as one line of output: C-quoted, as git quotes it, where it holds a newline, a tab or another control character (or a
+// One character as a quoted path spells it: octal as git does below 256, `\uXXXX` for a line or paragraph separator.
+const escapeOf = (ch: string): string => { const code = ch.charCodeAt(0); return code > 0xff ? `\\u${code.toString(16).padStart(4, '0')}` : `\\${code.toString(8).padStart(3, '0')}`; };
+// A path as one line of output: C-quoted, as git quotes it, where it holds a newline, a tab or another control character, a C1 one or a line or paragraph separator (or a
 // quote or backslash, so a quoted path is never mistaken for a plain one) - a file name can never end a line and start another.
 export function quotePath(path: string): string
 {
     if (!PATH_QUOTE_RE.test(path)) return path;
-    const body = [...path].map((ch) => PATH_ESCAPES[ch] ?? (PATH_QUOTE_RE.test(ch) ? `\\${ch.charCodeAt(0).toString(8).padStart(3, '0')}` : ch)).join('');
+    const body = [...path].map((ch) => PATH_ESCAPES[ch] ?? (PATH_QUOTE_RE.test(ch) ? escapeOf(ch) : ch)).join('');
     return `"${body}"`;
 }

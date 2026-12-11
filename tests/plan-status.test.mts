@@ -1182,6 +1182,17 @@ test('quotePath: a path with a control character, a quote or a backslash is C-qu
     assert.strictEqual(quotePath('a\\b'), '"a\\\\b"');
 });
 
+test('quotePath: the line breaks other readers know are quoted too - NEL, the line and paragraph separators and the C1 controls', () =>
+{
+    assert.strictEqual(quotePath('a\u0085b'), '"a\\205b"');
+    assert.strictEqual(quotePath('a\u2028b'), '"a\\u2028b"');
+    assert.strictEqual(quotePath('a\u2029b'), '"a\\u2029b"');
+    assert.strictEqual(quotePath('a\u009fb'), '"a\\237b"');
+    assert.strictEqual(quotePath('caf\u00e9 \u00a0x'), 'caf\u00e9 \u00a0x', 'text past the C1 range is left as it is');
+    for (const ch of ['\u0085', '\u2028', '\u2029'])
+        assert.strictEqual(quotePath(`move${ch}wip-branch: x`).split(/\r\n|[\n\r\u0085\u2028\u2029]/).length, 1, 'no reader that splits on it sees a second line');
+});
+
 // ---- fix round 2 of task 4 ----
 // The card of task `id` names `file` alone.
 const cardFile = (r: Repo, id: string, file: string): void =>
