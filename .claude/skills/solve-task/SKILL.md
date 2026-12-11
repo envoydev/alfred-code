@@ -156,6 +156,7 @@ each integrated change. A script writes it. The columns and rules below are the 
   first run, and later replaces only the section, `## Time` through its closing `---` line.
   The script prints the row of each step a flag names, the Total row and the change line it added.
   Read the script's output. After a call that exits 0, do not read the document.
+  Check the step's work before its `--done` call, in its own tool call. Add no other command to the script call.
 - A step start, end or skip is the call itself: add `--start <step id>`, `--done <step id>` or `--skip <step id>`.
   The script sets the state in the plan file from the clock. For a re-estimate or an integrated change, Write the
   plan file first, then run the call with `--change`.
