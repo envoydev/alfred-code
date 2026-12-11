@@ -1003,7 +1003,7 @@ const RUN_MARKER_RE = /<command-name>\s*\/?([A-Za-z0-9:_-]+)\s*<\/command-name>/
 // told to start a fresh session. A run counts once its answer made RUN_MIN_CALLS tool calls, the whole run's calls
 // counted across the human turns inside it; an ask is a call, so a run that stopped to ask and went on still counts.
 const RUN_MIN_CALLS = 2;
-// One of this stack's own guided commands: `/alfred-code:<name>` (the plugin namespace, never another plugin's).
+// One of this stack's own guided commands: `/alfred-code:` and a command name (the plugin namespace, never another plugin's).
 const isGuidedWalk = (name: string): boolean => /^alfred-code:[A-Za-z0-9_-]+$/.test(name);
 // Did an EARLIER typed run finish before the newest human turn? `text` is a transcript tail (the guard reads 8MB of it).
 // `isRun` says which command names are runs (the guard passes its orchestration list; the default is a guided walk of
