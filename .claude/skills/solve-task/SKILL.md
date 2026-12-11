@@ -148,7 +148,8 @@ the script writes.
   it as its own tool call, never joined to another command with `&&`, `;` or `|`:
   `node .claude/kit/plan-time.mjs <plan file> <document>`. It inserts the section after the header block at the
   first run, and later replaces only the section, `## Time` through its closing `---` line.
-- The script refuses a path outside the project, and anything but a `.json` plan file and a `.md` document.
+- The script reads only a plan file under `.alfred-mods/plans/`. It writes only a document under `docs/superpowers/`.
+  It refuses any other path, and a `--change` text with a control character.
 - Add `--change '<what changed>'` for a plan change. Add `--waited <step id>` for a step the run waited in. The
   script keeps the change lines and the `(waited)` marks of earlier runs.
 - A prompt run with no plan of its own has no plan document. Its section goes at the top of the ledger, made at the
