@@ -46,6 +46,9 @@ import { fileURLToPath } from 'node:url';
 const ENTRY_FILE = fileURLToPath(new URL('./guard-fresh-session-start.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
+// A copy route without the permissions module leaves the contract's permissions line out; the guard itself still loads.
+let permissionModeLine: ((mode: unknown) => string) | null = null;
+try { permissionModeLine = (require('./guard-fresh-session-start-permissions.mts') as typeof import('./guard-fresh-session-start-permissions.mts')).permissionModeLine; } catch { /* no module: no line */ }
 type Layout = typeof import('./layout.mts');
 type Fresh = typeof import('./fresh-session.mts');
 type WriteResult = import('./mode-settings.mts').WriteResult;
@@ -55,6 +58,7 @@ type ToolInput = PlanEdit & { command?: string | undefined, file_path?: string |
 type Payload = {
   session_id?: string,
   agent_id?: string,
+  permission_mode?: unknown,
   hook_event_name?: string,
   tool_name?: string,
   tool_input?: ToolInput | null,
@@ -1742,6 +1746,7 @@ if (auto) {
     + (m ? `(7) When the whole run is finished, print its close with its \`Done:\` and \`Left for you:\` lines (or \`Result:\` and \`Leftovers:\`) - the Stop hook removes ${m}, which ends this run; never delete it yourself and never ask the user to; ` : '(7) When the whole run is finished, print its close - that ends this run; ')
     + `${lasts()} /alfred-code:mode:auto-run off. `
     + `(8) A message the user types mid-run is input to the run: take it in and carry on; if it asks to stop the run, print its close as (7) says.`
+    + (permissionModeLine ? ` Permissions line - say it word for word in your route line: ${permissionModeLine(payload.permission_mode)}` : '')
     + (AUTO_SELF_RE.test(auto.run) ? ` ${solveFlowLine()}` : '');
   if (SAY) expansionOut(contract);
   process.exit(0);

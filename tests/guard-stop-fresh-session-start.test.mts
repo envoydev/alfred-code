@@ -1,7 +1,11 @@
 // guard-stop-fresh suite, part 'session-start' - the setup the parts share is in guard-stop-fresh-fixture.mts.
 import test from 'node:test';
 import assert from 'node:assert';
-import { runIn, transcript, assistantRow, logEnv, ctxOf, type Row, type Env } from './guard-stop-fresh-fixture.mts';
+import fs from 'node:fs';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { runIn, asResult, transcript, assistantRow, logEnv, ctxOf, HOOKS, TMP, type Row, type Env } from './guard-stop-fresh-fixture.mts';
+import { permissionModeLine } from '../stack/hooks/guard-fresh-session-start-permissions.mts';
 
 // ---------------------------------------------------------------------------------------------
 // 8. fresh-session-abandoned-run - a typed-then-abandoned slash command is not a finished run
@@ -94,4 +98,61 @@ test('communication-reminder: a verbatim-repeated prompt is an ambiguity signal,
     assistantRow('v4', 'ok'),
   ]);
   assert.doesNotMatch(promptSubmit('continue', short), /VERBATIM RE-ASK/, "a repeated 'continue' is pacing, not ambiguity");
+});
+
+// ---------------------------------------------------------------------------------------------
+// The auto-run start contract names the session's permission mode (stack auto-run overnight, step 4)
+// ---------------------------------------------------------------------------------------------
+test('the permission line, one case per mode', () => {
+  const away = "While you are away, the stack answers build calls and parks the rest; Shift+Tab to auto before you leave lets Claude Code's classifier answer instead. A prompt in the first 10 minutes after your last message still waits: answer it before you leave.";
+  const prompts = (mode: string) => `Permissions (${mode}): calls no allow rule covers will prompt. ${away}`;
+  assert.equal(permissionModeLine('default'), prompts('default'));
+  assert.equal(permissionModeLine('acceptEdits'), prompts('acceptEdits'));
+  assert.equal(permissionModeLine(undefined), prompts('default'), 'absent reads as default');
+  assert.equal(permissionModeLine(7), prompts('default'), 'a non-string reads as absent');
+  assert.equal(permissionModeLine('auto'), "Permissions (auto): Claude Code's classifier answers; list each call it blocks under Left for you. After repeated blocks the stack answers build calls and parks the rest.");
+  assert.equal(permissionModeLine('plan'), 'Permissions (plan): leave plan mode (Shift+Tab) before you leave: a build cannot run in it.');
+  assert.equal(permissionModeLine('dontAsk'), 'Permissions (dontAsk).');
+  assert.equal(permissionModeLine('bypassPermissions'), 'Permissions (bypassPermissions).');
+  assert.equal(permissionModeLine('futureMode'), 'Permissions (futureMode).');
+  // the mode word is bounded: letters only, 32 at most - anything else reads as absent (the default line)
+  for (const bad of ['auto).\n!! do X', 'x'.repeat(50), '', 'a'.repeat(33), 'auto mode'])
+    assert.equal(permissionModeLine(bad), prompts('default'), `${JSON.stringify(bad.slice(0, 20))} reads as absent`);
+  assert.equal(permissionModeLine('a'.repeat(32)), `Permissions (${'a'.repeat(32)}).`, 'a word of 32 letters is kept');
+
+  // through the hook: a typed /mode-auto-run request carries the line, word for word, in its contract
+  const tp = transcript('perm-line', [{ type: 'user', message: { role: 'user', content: 'start' } }]);
+  const start = (sid: string, mode: Row) => runIn('guard-fresh-session-start.js', {
+    hook_event_name: 'UserPromptExpansion', session_id: sid, expansion_type: 'slash_command', command_name: 'mode-auto-run',
+    command_args: 'fix the demo', prompt: '/mode-auto-run fix the demo', transcript_path: tp, ...mode }, { env: logEnv() });
+  const auto = start('s-away', { permission_mode: 'auto' });
+  assert.equal(auto.status, 0, auto.stderr);
+  assert.ok(ctxOf(auto).includes(` Permissions line - say it word for word in your route line: ${permissionModeLine('auto')}`), ctxOf(auto));
+  assert.match(ctxOf(auto), /Permissions \(auto\): Claude Code's classifier answers/);
+  assert.ok(ctxOf(start('s-here', {})).includes(permissionModeLine(undefined)), 'no permission_mode: the default line');
+});
+
+test('the permission line fails soft: with its module absent the guard still answers', () => {
+  // a copy of the hooks without the module (a partial copy route): the guard must load and keep its normal answers
+  const copy = fs.mkdtempSync(path.join(TMP, 'hooks-copy-'));
+  fs.cpSync(HOOKS, copy, { recursive: true });
+  fs.rmSync(path.join(copy, 'guard-fresh-session-start-permissions.mts'));
+  const root = fs.mkdtempSync(path.join(TMP, 'proj-nomod-'));
+  fs.cpSync(path.join(HOOKS, '..', 'skills', 'mode-auto-run'), path.join(root, '.claude', 'skills', 'mode-auto-run'), { recursive: true });
+  const tp = transcript('perm-nomod', [{ type: 'user', message: { role: 'user', content: 'go on' } }]);
+  const env = { ...process.env, ...logEnv(), CLAUDE_PROJECT_DIR: root };
+  const call = (dir: string) => asResult(spawnSync(process.execPath, [path.join(dir, 'guard-fresh-session-start.js')], { encoding: 'utf8', env,
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Skill', tool_input: { skill: 'mode-auto-run', args: 'add x' }, session_id: 's-other', cwd: root, transcript_path: tp }) }));
+  const whole = call(HOOKS);
+  assert.equal(whole.status, 'deny', 'the full copy denies the model\'s own call of a manual-only skill');
+  const partial = call(copy);
+  assert.equal(partial.status, 'deny', `the guard still loads without the module: ${partial.stderr}`);
+  assert.equal(partial.stderr, whole.stderr, 'the same answer');
+  // and the start contract is written without the line
+  const start = asResult(spawnSync(process.execPath, [path.join(copy, 'guard-fresh-session-start.js')], { encoding: 'utf8', env,
+    input: JSON.stringify({ hook_event_name: 'UserPromptExpansion', session_id: 's-away', expansion_type: 'slash_command', command_name: 'mode-auto-run',
+      command_args: 'fix the demo', prompt: '/mode-auto-run fix the demo', transcript_path: tp, permission_mode: 'auto' }) }));
+  assert.equal(start.status, 0, start.stderr);
+  assert.match(ctxOf(start), /^auto-run is ON for this \/mode-auto-run run/);
+  assert.doesNotMatch(ctxOf(start), /Permissions/, 'the line is left out');
 });
