@@ -9,7 +9,10 @@
 // Where the document has a `## Time` section, only that section - from its heading through its closing `---` line - is
 // replaced. Where it has none, the section goes after the header block (the first `# ` title and the lines before the
 // first `## `, `### ` or `---` line), or at the top of a document with no title. A document that does not exist is
-// created with the section. Nothing else in the document changes. The plan file must be a `.json` file under
+// created with the section. Nothing else in the document changes. `--start <id>`, `--done <id>` and `--skip <id>` (any
+// number, applied in the order given) first set those steps' state in the plan file from the clock - `startedAt` on a
+// start, `doneAt` on a done, no time on a skip - and rewrite the whole file, with `updatedAt`, through a temp file and a
+// rename; a flag that does not fit the step's state refuses the whole call. Without these flags the plan file is only read. The plan file must be a `.json` file under
 // `.alfred-mods/plans/` and the document a `.md` file under `docs/superpowers/`, both in the project (the git top-level of
 // the working folder, else the working folder); any other path, a `..` segment, a symlink that leads out, a hard link, a
 // name that differs only in case from an existing one and a `--change` text with a control character are refused, with
@@ -30,6 +33,8 @@ const STATE_TEXT = Object.freeze({ done: 'done', in_progress: 'in progress', pen
 const CALIBRATION_MIN = 2;
 const MS_PER_MIN = 60000;
 // The only places the script reads a plan file from and writes a document to, under the project root.
+// The flags that set a step's state from the clock, and the state each one names.
+const ACTION_FLAGS = Object.freeze({ '--start': 'start', '--done': 'done', '--skip': 'skip' });
 const PLAN_FOLDER = ['.alfred-mods', 'plans'];
 const DOCUMENT_FOLDER = ['docs', 'superpowers'];
 // A change line the script wrote: `- <date> <time> <what>: total <before> → <after>`. No other bullet is the section's.
@@ -297,12 +302,13 @@ function parseArguments(argv)
 {
     const positional = [];
     const waited = [];
+    const actions = [];
     let change = null;
     let now = null;
     for (let index = 0; index < argv.length; index += 1)
     {
         const argument = argv[index];
-        if (argument === '--change' || argument === '--waited' || argument === '--now')
+        if (argument === '--change' || argument === '--waited' || argument === '--now' || Object.hasOwn(ACTION_FLAGS, argument))
         {
             const value = argv[index + 1];
             if (value === undefined) throw new Error(`${argument} needs a value`);
@@ -313,15 +319,16 @@ function parseArguments(argv)
                 change = value;
             }
             else if (argument === '--waited') waited.push(value);
+            else if (Object.hasOwn(ACTION_FLAGS, argument)) actions.push({ kind: ACTION_FLAGS[argument], id: value });
             else now = value;
         }
         else if (argument.startsWith('--')) throw new Error(`unknown option ${argument}`);
         else positional.push(argument);
     }
-    if (positional.length !== 2) throw new Error('usage: plan-time.mjs <plan.json> <document.md> [--change <text>] [--waited <stepId>]... [--now <ISO time>]');
+    if (positional.length !== 2) throw new Error('usage: plan-time.mjs <plan.json> <document.md> [--start <id>] [--done <id>] [--skip <id>] [--change <text>] [--waited <id>]... [--now <ISO time>]');
     const date = now === null ? new Date() : new Date(now);
     if (Number.isNaN(date.getTime())) throw new Error(`--now is not a time: ${now}`);
-    return { planFile: positional[0], documentFile: positional[1], waited, change, now: date };
+    return { planFile: positional[0], documentFile: positional[1], waited, change, actions, now: date };
 }
 
 // The folder the script may work in: the git top-level of the working folder, else the working folder, as a real path.
@@ -386,7 +393,9 @@ function checkedPath(label, argument, extension, prefix, root, cwd)
     return real;
 }
 
-function readPlanSteps(planFile)
+// The plan file read and checked: its steps need an id with no whitespace, bar, backslash or control character (the
+// id is written into a table row), a known status and an estimate.
+function readPlan(planFile)
 {
     let text;
     try { text = fs.readFileSync(planFile, 'utf8'); }
@@ -399,20 +408,91 @@ function readPlanSteps(planFile)
     {
         if (typeof step?.id !== 'string' || !Object.hasOwn(STATE_TEXT, step.status) || typeof step.estimateMin !== 'number')
             throw new Error(`the plan file ${planFile} has a step with no id, a known status or an estimateMin`);
+        if (step.id === '' || /[\s|\\\u0000-\u001f\u007f-\u009f]/.test(step.id))
+            throw new Error(`the plan file ${planFile} has a step id with whitespace, a bar, a backslash or a control character`);
     }
-    return plan.steps;
+    return plan;
+}
+
+// The time as the plan file writes it: UTC, to the second.
+const planTime = (date) => date.toISOString().replace(/\.\d{3}Z$/, 'Z');
+
+// Applies --start, --done and --skip in order to a copy of the steps, refusing any that does not fit the step's state.
+// Only a pending step starts, only a running step ends, a pending or running step is skipped, and a step takes one flag
+// per call - except that --start may be followed by --done for the same step.
+function applyActions(steps, actions, now)
+{
+    const stamp = planTime(now);
+    const flagged = new Map();
+    for (const { kind, id } of actions)
+    {
+        const step = steps.find((candidate) => candidate.id === id);
+        if (step === undefined) throw new Error(`--${kind} names ${id}, which is not a step of the plan`);
+        const earlier = flagged.get(id);
+        if (earlier !== undefined && !(earlier === 'start' && kind === 'done'))
+            throw new Error(`--${kind} ${id} conflicts with --${earlier} ${id} in the same call`);
+        flagged.set(id, kind);
+        if (kind === 'start')
+        {
+            if (step.status !== 'pending') throw new Error(`--start ${id}: the step is already ${STATE_TEXT[step.status]}`);
+            step.status = 'in_progress';
+            step.startedAt = stamp;
+        }
+        else if (kind === 'done')
+        {
+            if (step.status === 'pending') throw new Error(`--done ${id}: the step never started`);
+            if (step.status !== 'in_progress') throw new Error(`--done ${id}: the step is already ${STATE_TEXT[step.status]}`);
+            step.status = 'done';
+            step.doneAt = stamp;
+        }
+        else
+        {
+            if (step.status !== 'pending' && step.status !== 'in_progress') throw new Error(`--skip ${id}: the step is already ${STATE_TEXT[step.status]}`);
+            step.status = 'skipped';
+        }
+    }
+}
+
+// A plan file the script may rewrite: the same checks as a read, and neither a link nor a path that goes through one.
+function checkedWritablePlan(argument, root, cwd)
+{
+    const real = checkedPath('plan file', argument, '.json', PLAN_FOLDER, root, cwd);
+    let isLink = false;
+    try { isLink = fs.lstatSync(real).isSymbolicLink(); }
+    catch (err) { if (err.code !== 'ENOENT') throw err; }
+    if (isLink || real !== path.resolve(cwd, argument))
+        throw new Error(`the plan file is, or goes through, a link: ${argument}`);
+    return real;
+}
+
+// Writes the text to a temp file in the target's folder, then renames it over the target. The temp file never stays.
+export function writeFileAtomic(target, text)
+{
+    const temp = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.${Date.now()}.tmp`);
+    try
+    {
+        fs.writeFileSync(temp, text, { flag: 'wx' });
+        fs.renameSync(temp, target);
+    }
+    finally { fs.rmSync(temp, { force: true }); }
 }
 
 function main(argv)
 {
-    const { planFile, documentFile, waited, change, now } = parseArguments(argv);
+    const { planFile, documentFile, waited, change, actions, now } = parseArguments(argv);
     const cwd = fs.realpathSync.native(process.cwd());
     const root = projectRoot(cwd);
-    const planPath = checkedPath('plan file', planFile, '.json', PLAN_FOLDER, root, cwd);
+    const planPath = actions.length > 0 ? checkedWritablePlan(planFile, root, cwd) : checkedPath('plan file', planFile, '.json', PLAN_FOLDER, root, cwd);
     const documentPath = checkedPath('document', documentFile, '.md', DOCUMENT_FOLDER, root, cwd);
-    const steps = readPlanSteps(planPath);
+    const plan = readPlan(planPath);
+    const steps = plan.steps;
     for (const id of waited)
         if (!steps.some((step) => step.id === id)) throw new Error(`--waited names ${id}, which is not a step of the plan`);
+    if (actions.length > 0)
+    {
+        applyActions(steps, actions, now);
+        plan.updatedAt = planTime(now);
+    }
 
     let documentText = null;
     try { documentText = fs.readFileSync(documentPath, 'utf8'); }
@@ -420,8 +500,10 @@ function main(argv)
 
     const onDrop = (line) => console.error(`plan-time: dropped from the ${HEADING} section: ${line}`);
     const result = applyTimeSection(documentText, { steps, now, waited: new Set(waited), change, onDrop });
+    if (actions.length > 0) writeFileAtomic(planPath, `${JSON.stringify(plan, null, 2)}\n`);
     fs.mkdirSync(path.dirname(documentPath), { recursive: true });
     fs.writeFileSync(documentPath, result);
+    for (const { kind, id } of actions) console.log(`plan-time: ${id} ${kind === 'start' ? 'started' : kind === 'done' ? 'done' : 'skipped'}`);
     console.log(`plan-time: wrote the ${HEADING} section of ${documentFile} (${steps.length} steps)`);
 }
 

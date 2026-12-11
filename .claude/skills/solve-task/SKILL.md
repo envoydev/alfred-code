@@ -109,12 +109,17 @@ alfred-mods reads the plan's progress from a file (its README, 'Plan and score f
 - `estimateMin`: the plan's figure where it gives one. Else the run's estimate of the builder's working minutes, with
   tests, the gate, one fix pass and build waits - not waits for the user. It can change only while the step is
   `pending`.
-- Before a task starts, set it `in_progress` with `startedAt`. After its checks and gate pass, set it `done` with
-  `doneAt`. Set a dropped task `skipped`.
+- Set a step's state with the kit's script, never by editing the plan file, and never type a time. Before a task
+  starts, run the script with `--start <step id>`. After its checks and gate pass, run it with `--done <step id>`.
+  For a dropped task, run it with `--skip <step id>`. The script stamps `startedAt` and `doneAt` from the clock, and
+  sets `updatedAt`. One call may take several flags: `--done T1 --start T2`. 'The Time section' gives the call.
+- Where the script is missing or fails, set the state by hand: `in_progress` with `startedAt` before a task starts,
+  `done` with `doneAt` after its checks and gate pass, `skipped` for a dropped task. Take each time from the clock.
 - `changes[]` starts with `{ at, kind: 'created', source: 'claude' }`. Text the user gives to fold into the plan
   changes the affected steps and adds `{ at, kind: 'integrated', source: 'user', step, note }`, the note their words
   in 200 characters or fewer. Give `step` the step id when the text is about one step, else leave it out.
-- Always rewrite the whole JSON plan file with the Write tool and update `updatedAt`. Never patch that file with Edit.
+- Create the plan file with the Write tool. A re-estimate or an integrated change rewrites the whole file with the
+  Write tool and updates `updatedAt`, then runs the script with `--change`. Never patch that file with Edit.
   A root that changed mid-build changes the path only: the steps and `changes[]` carry on.
 - Every subagent dispatched on a task - implementer, reviewers, fix passes - carries the two lines `plan: <slug>` and
   `task: <step id>` in its prompt.
@@ -140,16 +145,20 @@ alfred-mods reads the plan's progress from a file (its README, 'Plan and score f
 
 The plan document keeps a `## Time` section after its header block and before its first task. It ends with its own
 closing `---` line. Make it at the first step start. Before then there is no section: a re-estimate or a change only
-updates the plan file. After that, refresh it at each plan-file write: a step start, a step done or skipped, a
+updates the plan file. After that, refresh it at each plan-file change: a step start, a step done or skipped, a
 re-estimate and an integrated change. A script writes it. The columns and rules below are the spec of what
 the script writes.
 
-- From the first step start on, run the script right after each plan-file write, before the next piece of work. Run
+- From the first step start on, run the script right after each plan-file change, before the next piece of work. Run
   it as its own tool call, never joined to another command with `&&`, `;` or `|`:
   `node .claude/kit/plan-time.mjs <plan file> <document>`. It inserts the section after the header block at the
   first run, and later replaces only the section, `## Time` through its closing `---` line.
-- The script reads only a plan file under `.alfred-mods/plans/`. It writes only a document under `docs/superpowers/`.
-  It refuses any other path, and a `--change` text with a control character.
+- A step start, end or skip is the call itself: add `--start <step id>`, `--done <step id>` or `--skip <step id>`.
+  The script sets the state in the plan file from the clock. For a re-estimate or an integrated change, Write the
+  plan file first, then run the call with `--change`.
+- The script reads and writes a plan file only under `.alfred-mods/plans/`. It writes only a document under
+  `docs/superpowers/`. It refuses any other path, a `--change` text with a control character, and a flag that does not
+  fit the step's state.
 - Add `--change '<what changed>'` for a plan change. Add `--waited <step id>` for a step the run waited in. The
   script keeps the change lines and the `(waited)` marks of earlier runs.
 - A prompt run with no plan of its own has no plan document. Its section goes at the top of the ledger, made at the
