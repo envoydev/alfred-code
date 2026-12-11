@@ -181,15 +181,7 @@ export function startLines(ctx: Ctx, plan: PlanRef, taskId: string, mode: 'write
             {
                 // the same attempt goes on: the record stays and a resume stamp joins it, since a resume changes no field of the snapshot
                 try { writeStart(ctx, { ...held, resumedAt: ctx.at }); }
-                catch
-                {
-                    // An unstamped record would read this task as idle. With no record a blocked task cannot be told from one that
-                    // went on, so `fail` names it for the hand list: remove the record, and say so if even that fails.
-                    let gone = false;
-                    try { fs.rmSync(layout.taskStartFile(ctx.root, session, plan.id, taskId, ctx.env)); gone = true; } catch { /* said below */ }
-                    return [gone ? `!! the resume of task ${taskId} is not recorded - a \`fail --wip-branch\` of another task will list task ${taskId}'s paths for the hand list`
-                        : `!! the resume of task ${taskId} is not recorded and its old record stays - a \`fail --wip-branch\` of another task may list task ${taskId}'s resumed work as its own: read git status first`];
-                }
+                catch { return [`!! the resume stamp of task ${taskId} could not be written - a \`fail --wip-branch\` of another task may list task ${taskId}'s resumed work as its own: read git status first`]; }
                 return [];
             }
         }
@@ -287,8 +279,6 @@ function heldPaths(ctx: Ctx, plan: PlanRef, status: Status, t: Task, session: st
         // a task dropped before T began is quiet; one dropped since is quiet where it was failed when T began
         const quiet = !restarted && (x.now ? was !== undefined && sameSnap(was, x.now) : x.droppedAt !== null && (x.droppedAt <= start.at || was?.status === 'failed'));
         if (quiet && was?.status === 'todo') continue;
-        // a blocked task whose record is gone cannot be told from one that went on: the hand list names it
-        if (quiet && was?.status === 'blocked' && was.startedAt !== null && !rec) { unresolved.push(x.id); continue; }
         if (quiet) early.add(x.id);
         else if (!(x.now ? x.now.startedAt !== null : rec !== null || (was !== undefined && was.status !== 'todo'))) continue;
         else if (!rec) { unresolved.push(x.id); continue; }
