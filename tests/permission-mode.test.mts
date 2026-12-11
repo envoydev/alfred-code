@@ -238,3 +238,71 @@ test('set: an empty or blank file is read as no settings and written with the on
         assert.deepStrictEqual(JSON.parse(fs.readFileSync(w.projectFile, 'utf8')), { permissions: { defaultMode: 'auto' } });
     }
 });
+
+// A symlink is made with the platform's own call; a Windows runner without the privilege skips these.
+const NO_LINKS = { skip: process.platform === 'win32' && 'a Windows runner may lack the privilege to make a symlink' };
+
+test('set: a settings.local.json that is a symlink to the account file is refused, and neither file changes', NO_LINKS, () =>
+{
+    const w = world();
+    put(w.accountFile, modeFile('default'));
+    fs.mkdirSync(path.dirname(w.projectFile), { recursive: true });
+    fs.symlinkSync(w.accountFile, w.projectFile, 'file');
+    const before = hashOf(w.accountFile);
+    const got = set(w, 'bypassPermissions');
+    assert.strictEqual(got.code, 1, got.err);
+    assert.strictEqual(hashOf(w.accountFile), before, 'the account file is untouched');
+    assert.ok(fs.lstatSync(w.projectFile).isSymbolicLink(), 'the link stays a link');
+    assert.match(got.err, /^permission-mode: .*symlink/);
+    assert.strictEqual(got.err.trim().split('\n').length, 1, 'one line');
+});
+
+test('set: a dangling symlink in place of the file is refused, and nothing is made at its target', NO_LINKS, () =>
+{
+    const w = world();
+    const target = path.join(w.account, 'not-yet.json');
+    fs.mkdirSync(path.dirname(w.projectFile), { recursive: true });
+    fs.symlinkSync(target, w.projectFile, 'file');
+    assert.strictEqual(set(w, 'plan').code, 1);
+    assert.ok(!fs.existsSync(target), 'nothing was made through the link');
+});
+
+test('set: a .claude folder that is a symlink is refused, and the folder it points at gets no file', NO_LINKS, () =>
+{
+    const w = world();
+    const elsewhere = path.join(w.account, 'other-claude');
+    fs.mkdirSync(elsewhere);
+    fs.symlinkSync(elsewhere, path.join(w.root, '.claude'), 'dir');
+    const got = set(w, 'plan');
+    assert.strictEqual(got.code, 1, got.err);
+    assert.deepStrictEqual(fs.readdirSync(elsewhere), [], 'the target folder is empty');
+    assert.match(got.err, /symlink/);
+});
+
+test('set: a root that is a symlink to a plain project folder writes inside that folder, and one that holds a linked .claude is refused', NO_LINKS, () =>
+{
+    const w = world();
+    const real = path.join(w.account, 'real-project');
+    fs.mkdirSync(real);
+    const link = path.join(w.root, 'child');
+    fs.symlinkSync(real, link, 'dir');
+    assert.strictEqual(run(w, ['set', '--root', 'child', 'plan']).code, 0);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(real, PROJECT_FILE), 'utf8')), { permissions: { defaultMode: 'plan' } });
+    const other = path.join(w.account, 'other');
+    fs.mkdirSync(other);
+    const bad = path.join(w.root, 'linked');
+    fs.mkdirSync(bad);
+    fs.symlinkSync(other, path.join(bad, '.claude'), 'dir');
+    assert.strictEqual(run(w, ['set', '--root', 'linked', 'plan']).code, 1);
+    assert.deepStrictEqual(fs.readdirSync(other), []);
+});
+
+test('set: a root that is a plain folder is still written, and a root that is no folder is refused', () =>
+{
+    const w = world();
+    assert.strictEqual(set(w, 'dontAsk').code, 0);
+    assert.strictEqual(show(w).out, 'account: unset · project: dontAsk\n');
+    const got = run(w, ['set', '--root', 'no/such/folder', 'plan']);
+    assert.strictEqual(got.code, 1);
+    assert.ok(!fs.existsSync(path.join(w.root, 'no')), 'no folder is made for a missing root');
+});

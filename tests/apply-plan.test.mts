@@ -531,9 +531,9 @@ function groupedGraph(): { dir: string; graph: string }
     const dir = sandbox();
     const node = { skills: [], agents: [], mcps: [], plugins: [] };
     const graph = {
-        rules: { r1: { ...node, skills: ['s2'], agents: ['a1'] } },
+        rules: { r1: { ...node, skills: ['s2'], agents: ['a1'] }, shared: { ...node, skills: ['shared'] } },
         agents: { a1: { ...node, skills: ['s3'], plugins: ['p1'] } },
-        skills: { s1: { mcps: [], plugins: [] }, s2: { mcps: [], plugins: [] }, s3: { mcps: [], plugins: [] }, s4: { mcps: [], plugins: [] } },
+        skills: { s1: { mcps: [], plugins: [] }, s2: { mcps: [], plugins: [] }, s3: { mcps: [], plugins: [] }, s4: { mcps: [], plugins: [] }, shared: { mcps: [], plugins: [] } },
         catalog: { mcps: [], plugins: ['p1'], hooks: [] },
     };
     fs.writeFileSync(path.join(dir, 'graph.json'), JSON.stringify(graph));
@@ -618,4 +618,17 @@ test('apply-plan.js check --grouped: runs as a command and prints the grouped li
     const lines = got.stdout.trimEnd().split('\n');
     assert.ok(lines[lines.length - 1]?.startsWith('selection '), got.stdout + got.stderr);
     assert.ok(got.stdout.includes('selection skills ('), got.stdout);
+});
+
+test('check --grouped: a pick that shares its name with a closure add in another category stays bare', () =>
+{
+    // Rule `shared` requires skill `shared`: the skill is an add, the rule is a pick - reasons are keyed by bare name.
+    const lines = groupedLinesOf(groupedCheck({ rules: ['shared'] }, true).report);
+    const line = (category: string): string => lines.find((l) => l.startsWith(`selection ${category} `)) ?? '';
+    assert.match(line('rules'), /\bshared(,|$)/);
+    assert.ok(!line('rules').includes('shared (added'), line('rules'));
+    assert.ok(line('skills').includes('shared (added: required by rule shared)'), line('skills'));
+    // The same name picked in both categories: neither is an add.
+    const both = groupedLinesOf(groupedCheck({ rules: ['shared'], skills: ['shared'] }, true).report);
+    assert.ok(!both.some((l) => l.includes('shared (added')), both.join('\n'));
 });

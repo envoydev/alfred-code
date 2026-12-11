@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { formatOf, parseJson, stringifyLike } from '../../stack/hooks/json-file.mts';
 import { ACCOUNT_DIR_NAME, ACCOUNT_FILE, CONFIG_DIR_ENV, PROJECT_DIR_NAME, PROJECT_FILE } from './constants.mts';
-import { isObject, showLine, withMode } from './mode.mts';
+import { isInside, isObject, showLine, withMode } from './mode.mts';
 import type { JsonObject, Mode } from './types.mts';
 
 type Env = Record<string, string | undefined>;
@@ -26,10 +26,34 @@ export function showModes(root: string, env: Env): string
     return showLine(readSettings(accountFileOf(env)), readSettings(projectFileOf(root)));
 }
 
+// The write stays inside the project: a settings file or a `.claude` folder that is a link could lead it to the account's file
+// or to another project, so either is refused, and so is a root that is no folder. The root itself may be a link to a plain folder.
+function refuseLinks(root: string, file: string): void
+{
+    let realRoot: string;
+    try
+    {
+        realRoot = fs.realpathSync(root);
+        if (!fs.statSync(realRoot).isDirectory()) throw new Error('not a folder');
+    }
+    catch { throw new Error(`${root} is not a project folder; nothing written`); }
+    for (const link of [path.join(realRoot, PROJECT_DIR_NAME), path.join(realRoot, PROJECT_DIR_NAME, PROJECT_FILE)])
+    {
+        let isLink = false;
+        try { isLink = fs.lstatSync(link).isSymbolicLink(); }
+        catch { /* absent: nothing to follow */ }
+        if (isLink) throw new Error(`${path.relative(realRoot, link) || link} is a symlink; nothing written through it`);
+    }
+    // Whatever the walk above missed: the folder that holds the file must still resolve under the root.
+    const folder = path.dirname(file);
+    if (fs.existsSync(folder) && !isInside(realRoot, fs.realpathSync(folder))) throw new Error(`${folder} resolves outside ${root}; nothing written`);
+}
+
 /** Merges `permissions.defaultMode` into the project's scope file, keeping its BOM, line ends and indent; returns the line to print. Throws, writing nothing, on a file that is no JSON object. */
 export function setMode(root: string, mode: Mode): string
 {
     const file = projectFileOf(root);
+    refuseLinks(root, file);
     let text: string | null = null;
     try { text = fs.readFileSync(file, 'utf8'); }
     catch (err) { if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`cannot read ${file}: ${(err as NodeJS.ErrnoException).code ?? (err as Error).message}`); }

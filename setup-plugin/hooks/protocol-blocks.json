@@ -727,18 +727,6 @@
           [
             {
               "kind": "literal",
-              "value": "auto"
-            }
-          ],
-          [
-            {
-              "kind": "literal",
-              "value": "bypassPermissions"
-            }
-          ],
-          [
-            {
-              "kind": "literal",
               "value": "default"
             }
           ],

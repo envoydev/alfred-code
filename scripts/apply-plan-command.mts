@@ -59,13 +59,13 @@ export function check(opts: CheckOptions): { report: string; blockers: string[];
     const parsed = readJson('selection', opts.selection);
     // A selection is an object of picks: null would fail on its first key, and an array or a scalar would emit the baseline alone.
     if (!isRecord(parsed)) throw new Error(`cannot read selection ${opts.selection}: not a JSON object`);
-    const { unknown, closure } = closeSelection(graph, parsed);
+    const { raw, unknown, closure } = closeSelection(graph, parsed);
     const selectionTxt = path.join(path.dirname(path.resolve(opts.selection)), 'selection.txt');
     fs.writeFileSync(selectionTxt, emitSelectionFile(closure, { hooksAnswered: opts.hooksAnswered }));
     const required = Object.entries(closure.reasons).map(([name, why]) => `required: ${categoryOf(closure, name)} ${name} - ${why}`);
     const prereqs = prereqLines(closure, opts.detected ?? { ...detectBasics(), forgeCli: null });
     const blockers = prereqs.blockers.map((b) => b.need);
-    const grouped = opts.grouped === true ? groupedLines(closure) : [];
+    const grouped = opts.grouped === true ? groupedLines(closure, raw) : [];
     return { report: [...unknown.map(unknownLine), ...required, ...prereqs.lines, ...blockers.map((need) => `blocker: ${need}`), ...grouped].join('\n'), blockers, selectionTxt };
 }
 

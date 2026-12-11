@@ -149,6 +149,15 @@ test('approvesForms refuses a flag value that points at code or data in the proj
     for (const form of good) assert.equal(approvesForms(form, shippedCtx), true, form);
 });
 
+test('the gate approves permission-mode.js set only for the four modes that widen no access; auto and bypassPermissions keep Claude Code\'s own prompt', () =>
+{
+    const call = (mode: string): string => `node "${D}/repo/scripts/permission-mode.js" set --root . ${mode}`;
+    for (const mode of ['default', 'acceptEdits', 'plan', 'dontAsk']) assert.equal(approvesForms(call(mode), shippedCtx), true, mode);
+    for (const mode of ['auto', 'bypassPermissions', 'Plan', 'yolo', '']) assert.equal(approvesForms(call(mode), shippedCtx), false, JSON.stringify(mode));
+    assert.equal(approvesForms(`node "${D}/repo/scripts/permission-mode.js" show --root .`, shippedCtx), true, 'show reads only');
+    assert.equal(approvesForms(`node "${D}/repo/scripts/permission-mode.js" set --root ../x plan`, shippedCtx), false, 'a root off the project folder');
+});
+
 test('a flag of another mode of the same script, a positional the template lacks, and a `word` or a `phrase` off its class all refuse', () =>
 {
     const workspace = `node "${D}/repo/scripts/workspace.js"`;
