@@ -2175,6 +2175,9 @@ test('validate and configure: a failed or timed-out probe offers nothing, and IN
         const text = flat(cmdBody(name));
         assert.match(text, /`probe failed - <why>` or `probe timed out`[^.]*read that probe's `mode:` line yourself, and where it gives none, (say why|show the row with the reason) and offer (no value|nothing for that row)/, `${name} keeps the failed-probe fallback`);
     }
+    for (const name of ['validate', 'configure']) assert.match(flat(cmdBody(name)), /Where its `mode:` line gives a value, name that value (in your reply )?beside the reason: this walk writes nothing for the row/, `${name} routes a probe's mode value nowhere but the reply`);
+    assert.match(flat(cmdBody('validate')), /`accept` reads `add <entry> to <into>, then drop`, and its `reason` names `fold <into>=<entry>`/, 'validate names the cell that carries the fold');
+    assert.match(flat(cmdBody('validate')), /a `secret: <key> - set \(N chars\)` or `secret: <key> - absent` line per credential-shaped key/, 'validate lists the secret lines');
     assert.match(flat(cmdBody('validate')), /never an INVALID fix and never takes the catalog default/, 'validate keeps the probe row out of the INVALID fix');
     assert.match(flat(cmdBody('validate')), /never the catalog's `git`/, 'validate keeps the probe rule');
     assert.match(flat(cmdBody('configure')), /node "\$TMP\/repo\/scripts\/variables\.js" show --root \./, 'configure keeps the show call a hand comparison may use');
