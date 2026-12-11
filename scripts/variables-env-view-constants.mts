@@ -33,10 +33,36 @@ export const MODE_DETAIL = /; mode (\S+)$/;
 export const MODE_WRITE_NOTE = 'alone on its line; nothing is written';
 
 // Configure's offers.
+export const ASKABLE_STATES = ['ok', 'invalid', 'introduced', 'probed', 'workspace', 'group-off', 'renamed-from'] as const;
+export const PROBE_FAILURE = /^probe (failed|timed out)/;
+export const PROBE_DETAIL_SPLIT = ' - ';
 export const OFFER_HEADER = ['#', 'call', 'ask', 'now', 'answers'] as const;
 export const REPORT_HEADER = ['variable', 'note'] as const;
 export const ANSWER = {
     keep: 'keep (recommended); change - the new value via Other',
     keepDefault: 'keep the default (recommended); change - the new value via Other',
     keepOff: 'keep it off (recommended); turn it back on - Other: one number per key, in this order:',
+    keepThem: 'keep them (recommended); set your own - Other: one number per key, in this order:',
+    keepGroup: 'keep (recommended); change - Other: one value per key, in this order:',
+    useHead: "use '",
+    useTail: "' (recommended); change - the new value via Other",
+    noFeature: '; do not use the feature - writes',
+} as const;
+/** The note after a value in an ask's `now` cell, by state. */
+export const NOW_NOTE = {
+    invalid: 'invalid: ', introduced: 'not set - catalog default', workspace: 'from ', off: 'off', probed: 'probed: ',
+    oldNameHead: 'old name ', oldNameTail: ' - accepting moves the value',
+} as const;
+/** The text of a row that is reported with no question. */
+export const REPORT_TEXT = {
+    mode: 'mode ', type: ' - type ', oldNameHead: 'old name ', oldNameMode: ' - the installer moves it on its next run; type ', probeTail: ' - nothing offered',
+} as const;
+export const SECRET_LINE = 'secret: ';
+export const SECRET_JOIN = ' - ';
+
+/** The words of the view lines and cells, kept apart from the logic. */
+export const TEXT = {
+    notSet: 'not set - ', probedHead: "not set - probed '", probedMid: "': ", move: 'move ', moveArrow: ' -> ', foldAdd: 'add ', foldTo: ' to ', foldThen: ', then drop', drop: 'drop',
+    thenType: '; then type ', modeLine: 'mode: ', counts: 'counts: ', toWrite: 'to write: ', total: 'total: ', totalZero: 'total: 0 environment', totalTail: ' environment - ',
+    noQuestion: 'no question:', asks: 'asks: ', asksIn: ' in ', asksCalls: ' calls of at most ',
 } as const;

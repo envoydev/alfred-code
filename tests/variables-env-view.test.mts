@@ -162,7 +162,7 @@ test('configure view: a group at its off value is reported off, turning it on is
 {
     const rows = group().map((r) => ({ ...r, state: 'group-off' as const, value: '0' }));
     const c = cells(configureView(view(rows)), 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M');
-    assert.strictEqual(c[3], 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M=0, ALFRED_CODE_CONTEXT_WINDOW_FOR_300K=0 (off)');
+    assert.strictEqual(c[3], 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M=0 (off), ALFRED_CODE_CONTEXT_WINDOW_FOR_300K=0 (off)');
     assert.strictEqual(c[4], 'keep it off (recommended); turn it back on - Other: one number per key, in this order: ALFRED_CODE_CONTEXT_WINDOW_FOR_1M, ALFRED_CODE_CONTEXT_WINDOW_FOR_300K');
 });
 
@@ -201,8 +201,8 @@ test('configure view: an old name is an ask that moves the value; with a mode it
 {
     const out = configureView(view([row('ALFRED_CODE_HISTORY', 'renamed-from', { detail: 'ALFRED_CODE_OLD_HISTORY', value: '3', old: { key: 'ALFRED_CODE_OLD_HISTORY', value: '5', source: 'own' } }),
         row('ALFRED_CODE_SCORING', 'renamed-from', { detail: 'ALFRED_CODE_SCORER; mode /alfred-code:mode:scoring', value: '1', old: { key: 'ALFRED_CODE_SCORER', value: '0', source: 'own' } })]));
-    assert.strictEqual(cells(out, 'ALFRED_CODE_HISTORY')[3], 'ALFRED_CODE_OLD_HISTORY=5 (old name)');
-    assert.strictEqual(cells(out, 'ALFRED_CODE_HISTORY')[4], 'move the value to ALFRED_CODE_HISTORY (recommended); leave the old name');
+    assert.strictEqual(cells(out, 'ALFRED_CODE_HISTORY')[3], '5 (old name ALFRED_CODE_OLD_HISTORY - accepting moves the value)');
+    assert.strictEqual(cells(out, 'ALFRED_CODE_HISTORY')[4], 'keep (recommended); change - the new value via Other', 'no answer the body never gave');
     assert.match(out, /ALFRED_CODE_SCORING\s+\| old name ALFRED_CODE_SCORER - the installer moves it on its next run; type \/alfred-code:mode:scoring on\|off \[level\] \[rounds\]/);
     assert.match(out, /^asks: 1 in 1 calls/m);
 });
@@ -256,4 +256,42 @@ test('the CLI prints each view, and a bad --for value is a usage error', () =>
         assert.match(bad.stderr, /--for validate\|configure/);
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// ---------- fix round 1: a group under its old name, a rider's detail, a credential-shaped extra key
+
+const oldGroup = (): EnvRow[] => [
+    row('ALFRED_CODE_CONTEXT_WINDOW_FOR_1M', 'renamed-from', { detail: 'ALFRED_CODE_FRESH_SESSION_1M', value: '400000', groupOff: '0', fix: '400000', old: { key: 'ALFRED_CODE_FRESH_SESSION_1M', value: '0', source: 'own' } }),
+    row('ALFRED_CODE_CONTEXT_WINDOW_FOR_300K', 'ok', { value: '280000', ridesWith: 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M' }),
+];
+
+test('configure view: a group owner under its old name is still ONE ask with the feature\'s three answers, the move a note, the key named once', () =>
+{
+    const out = configureView(view(oldGroup()));
+    assert.match(out, /^asks: 1 in 1 calls/m);
+    const c = cells(out, 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M');
+    assert.strictEqual(c[3], 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M=0 (old name ALFRED_CODE_FRESH_SESSION_1M - accepting moves the value), ALFRED_CODE_CONTEXT_WINDOW_FOR_300K=280000');
+    assert.match(c[4] as string, /^keep them \(recommended\); set your own - Other: one number per key, .*; do not use the feature - writes 0 to /);
+    assert.ok(!out.includes('leave the old name'), 'no answer the body never gave');
+    assert.ok(!out.includes('=ALFRED_CODE_FRESH_SESSION_1M=') && !out.includes('FOR_1M=ALFRED_CODE_'), 'the old name is not the value');
+});
+
+test('configure view: a rider shows its invalid reason and its old-name move beside the value', () =>
+{
+    const rows = [row('OWN', 'ok', { value: '1', groupOff: '0' }),
+        row('BAD', 'invalid', { detail: 'expected a whole number of tokens, 0 or more', value: 'abc', ridesWith: 'OWN' }),
+        row('OLD', 'renamed-from', { detail: 'OLD_SPELLING', value: '280000', ridesWith: 'OWN', old: { key: 'OLD_SPELLING', value: '5', source: 'own' } })];
+    const c = cells(configureView(view(rows)), 'OWN');
+    assert.strictEqual(c[3], 'OWN=1, BAD=abc (invalid: expected a whole number of tokens, 0 or more), OLD=5 (old name OLD_SPELLING - accepting moves the value)');
+});
+
+test('validate view: a credential-shaped key the catalog does not list gets a presence line, never its value, even with no row', () =>
+{
+    const extra = row('ALFRED_CODE_FETCH_TOKEN_X', 'secret', { value: 'set (12 chars)', extra: true });
+    const alone = validateView(view([extra]));
+    assert.match(alone, /^secret: ALFRED_CODE_FETCH_TOKEN_X - set \(12 chars\)$/m);
+    assert.strictEqual(alone.split('\n')[0], 'environment: nothing to reconcile');
+    const under = validateView(view([row('A', 'introduced', { value: '1', source: 'default', fix: '1' }), row('ALFRED_CODE_FETCH_TOKEN', 'secret', { value: 'absent' })]));
+    assert.match(under, /^secret: ALFRED_CODE_FETCH_TOKEN - absent$/m, 'a catalog credential row is a presence line under a table');
+    assert.ok(!validateView(view([row('ALFRED_CODE_FETCH_TOKEN', 'secret', { value: 'absent' })])).includes('secret:'), 'a clean install keeps its one line');
 });

@@ -928,6 +928,7 @@ test('validate reconciles both ways (--redundant + --missing), walks layers, run
     // The installer call is the `run:` line `apply-plan.js plan` prints (tests/apply-plan.test.mts holds its `--source`, `--scope` and `--installed-only`), so the body hands it the stamp's scope and runs what it prints.
     assert.match(body, new RegExp(`apply-plan\\.js" plan --repo "\\$TMP\\/repo" --installed "\\$TMP\\/installed\\.json" --selection "\\$TMP\\/selection\\.txt" --picked "\\$TMP\\/final\\.json" ${SCOPE} `), 'validate plans the accepted adds and removes over the read-back, at its own scope');
     assert.match(flat(body), /run the printed `run:` line from the snapshot/, 'and runs the line the plan prints');
+    assert.match(body, new RegExp(`install\\/alfred-code\\.js" update --source "\\$TMP\\/repo" ${SCOPE} --installed-only \\[--add`), 'validate applies the accepted adds and removes via the seed, over the read-back, at its own scope');
     assert.match(flat(body), /the word it prints is written as the `--scope` value/, 'the scope is the printed word, never a guess');
     assert.doesNotMatch(body, /--scope "\$\(/, 'no command substitution is left in a scope');
     assert.ok(!/--scope project --installed-only/.test(body), 'no apply pinned to project scope');
@@ -1665,6 +1666,7 @@ test('init\'s install phase reads permissions.defaultMode with an in-script read
 test('C16: validate applies with --keep-pins, cleans up by name, prints every banner and asks the rotate row', () => {
     const v = flat(cmdBody('validate'));
     assert.match(v, /run the printed `run:` line from the snapshot with `2>&1 \| tee "\$TMP\/install\.log"` after it/, 'the apply call is the plan\'s printed line (tests/apply-plan.test.mts: --keep-pins rides on it)');
+    assert.match(v, /--installed-only \[--add '<line>'\]\.\.\. \[--drop '<line>'\]\.\.\. --keep-pins /, 'the apply call keeps pins');
     assert.match(v, /`--keep-pins` stays on it: a reconcile never resets a deliberate local model\/effort pin/);
     assert.match(v, /by name, `rm -rf "\$TMP" "\$MARK"` after the resolve block, never a glob/);
     assert.match(v, /a step with nothing to do prints its banner with ONE line saying why/);
@@ -2169,7 +2171,12 @@ test('validate and configure: a failed or timed-out probe offers nothing, and IN
     }
     const invalid = { rows: [{ key: 'K', state: 'invalid', detail: 'expected 0 or 1', value: '2', source: 'own', ridesWith: '-', what: 'w', fix: '0' } satisfies EnvRow], notes: [] };
     assert.ok(validateView(invalid).includes('K=0'), 'an INVALID row\'s fix is the catalog default, read by the script');
-    assert.match(flat(cmdBody('validate')), /never the catalog's `git` - and offers none where the probe failed or timed out/, 'validate keeps the probe rule');
+    for (const name of ['validate', 'configure']) {
+        const text = flat(cmdBody(name));
+        assert.match(text, /`probe failed - <why>` or `probe timed out`[^.]*read that probe's `mode:` line yourself, and where it gives none, (say why|show the row with the reason) and offer (no value|nothing for that row)/, `${name} keeps the failed-probe fallback`);
+    }
+    assert.match(flat(cmdBody('validate')), /never an INVALID fix and never takes the catalog default/, 'validate keeps the probe row out of the INVALID fix');
+    assert.match(flat(cmdBody('validate')), /never the catalog's `git`/, 'validate keeps the probe rule');
     assert.match(flat(cmdBody('configure')), /node "\$TMP\/repo\/scripts\/variables\.js" show --root \./, 'configure keeps the show call a hand comparison may use');
 });
 
@@ -2188,6 +2195,11 @@ test('validate: the six mode keys are reported as modes with their command and k
         assert.ok(printed.includes(command), `the view names ${command}`);
     assert.match(step8, /`variables\.js set` refuses a mode key, and one refused key drops the whole call/, 'step 8 says one refused key drops the call');
     assert.match(step10, /never in that `variables\.js set`/, 'step 10 keeps every mode key out of the set call');
+});
+
+test('validate step 10: a RETIRED key that folds adds its entry to the into csv before the key is dropped', () => {
+    const step10 = flat((/## 10\. Apply[\s\S]*?apply-plan\.js/.exec(cmdBody('validate')) ?? [])[0] ?? '');
+    assert.match(step10, /an OLD NAME or RETIRED key as a merge on the settings file that holds it, touching ONLY those keys[^.]*fold[^.]*adds the entry to its `into` csv first/);
 });
 
 // R115 (burn-down 2026-11-04): Claude Code reads a multi-select submitted with nothing ticked as unanswered, so an
