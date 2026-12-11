@@ -54,8 +54,10 @@ const isPowerShellValueFlag = (arg: string): boolean =>
     const folded = arg.slice(1).toLowerCase();
     return PS_VALUE_FLAGS_SHORT.has(folded) || (folded.length >= 2 && PS_VALUE_FLAGS_FULL.some((full) => full.startsWith(folded)));
 };
-// cmd reads a command only after /c, /k or /r with a word following it; its other switches (/q, /d, /e:on) leave it reading stdin.
-const CMD_RUN_SWITCH = /^\/[ckr]$/i;
+// cmd runs a command of its own only after /c or /r with a word following it; its other switches (/q, /d, /e:on) and /k, which
+// keeps reading stdin after its command, leave the pipe as the script.
+const CMD_RUN_SWITCH = /^\/[cr]$/i;
+const CMD_KEEP_SWITCH = /^\/k$/i;
 const CMD_SWITCH = /^\/[a-z?]/i;
 const isScriptFlag = (name: string, arg: string): boolean =>
     (POWERSHELL.has(name) ? isPowerShellScriptFlag(arg) : (SHELLS.has(name) ? SHELL_RUN_FLAG : RUN_FLAG).test(arg));
@@ -81,6 +83,10 @@ function hasOwnScript(name: string, head: readonly string[], stdinValue: boolean
             {
                 return true;
             }
+        }
+        else if (name === CMD_NAME && CMD_KEEP_SWITCH.test(arg))
+        {
+            return false; // /k runs its words, then reads the pipe
         }
         else if (name === CMD_NAME && CMD_SWITCH.test(arg))
         {

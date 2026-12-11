@@ -114,7 +114,7 @@ export function wiringRows(rows: (string | WiringRow)[] | null | undefined, { li
 }
 
 // ---- the hook -----------------------------------------------------------------------------------
-// Whether the csv opt-out (or the profile) has switched the guard off; a prelude that did not load leaves it on.
+// Whether the csv opt-out has switched the guard off (the profile never stands down a protective guard); a prelude that did not load leaves it on.
 function stoodDown(guard: string): boolean
 {
     try { return (require('./hook-prelude.mts') as Prelude).standDown(guard); }
