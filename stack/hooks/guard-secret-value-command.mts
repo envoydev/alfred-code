@@ -621,6 +621,22 @@ const pairCounts = ([k, v, mode]: Pair) => (mode === 'always' ? isLive(v) : mode
 // A key store is judged by its KIND, never its bytes: a PKCS#12, JKS or KeePass file is binary, and printing it hands
 // the chat what an offline attack needs.
 const isKeyStore = (file: unknown) => KEYSTORE_FILE.test(baseOf(file));
+// Whether a path is a credential file by its NAME alone, with no read: the kinds kindByName calls a pgpass, an htpasswd, a
+// netrc, a token or the secrets store (a dotenv that is no template included), a key store, and a path ending in a
+// well-known home credential file (`.npmrc`, `.pypirc`, `.git-credentials`, `.aws/credentials` among them). For a caller
+// that judges a path it will not open, as the permission-park hook does.
+// The credential files a home folder holds, as paths below it: the well-known list's home rows, and credentialByName's.
+const HOME_CREDENTIALS: readonly string[] = Object.freeze(['.aws/credentials', '.netrc', '.git-credentials', '.npmrc', '.pypirc', '.pgpass', '.docker/config.json', '.kube/config', '.config/gh/hosts.yml']);
+const NAME_KINDS: ReadonlySet<string> = new Set(['pgpass', 'htpasswd', 'netrc', 'token', 'sensitive']);
+export function credentialByName(file: string): boolean {
+  try {
+    const kind = kindByName(file);
+    if (kind && NAME_KINDS.has(kind)) return true;
+    if (isKeyStore(file)) return true;
+    const path = String(file).replace(/\\/g, '/').toLowerCase();
+    return HOME_CREDENTIALS.some((rel) => path === rel.toLowerCase() || path.endsWith(`/${rel.toLowerCase()}`));
+  } catch { return false; }
+}
 // Judge one file by CONTENT: the key that makes it a credential file, or null. JSON first (a
 // settings.json, .mcp.json, appsettings.json), then the formats above, then dotenv (a `.conf` holding `export
 // KEY=value` lines is read both ways); anything else - source code, docs - is never a credential file here (source
@@ -1667,7 +1683,7 @@ const WITHHELD_FAILED = 'output withheld: the masker failed';
 const spentMs = () => Math.round(process.uptime() * 1000);
 const JSON_CONFIG = /(?:^|[\\/])(?:\.mcp\.json|\.claude[\\/]settings[^\\/]*\.json)$/i;
 const WELL_KNOWN: ReadonlyArray<{ at: string, rel: string, kind?: string }> = Object.freeze([
-  ...['.aws/credentials', '.netrc', '.git-credentials', '.npmrc', '.pypirc', '.pgpass', '.docker/config.json', '.kube/config', '.config/gh/hosts.yml'].map((rel) => ({ at: 'home', rel })),
+  ...HOME_CREDENTIALS.map((rel) => ({ at: 'home', rel })),
   ...['settings.json', '.credentials.json'].map((rel) => ({ at: 'config', rel })),
   ...['.env*', '.mcp.json', '.claude/settings.json', '.claude/settings.local.json'].map((rel) => ({ at: 'project', rel })),
   { at: 'project', rel: `${dataRootRel()}/${LEGACY_SECRETS_FILE}`, kind: 'sensitive' },

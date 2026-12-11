@@ -1,0 +1,126 @@
+// The permission-park hook's named values: the modes, the tool sets, the protected paths, the shell allow list and the text.
+import type { FlagSpec } from './permission-park-types.mts';
+
+export const HOOK = 'permission-park';
+
+// A mode where the hook steps aside: the user's own choice already decides the call, or the call cannot run.
+export const STEP_ASIDE_MODES: readonly string[] = ['dontAsk', 'plan', 'bypassPermissions'];
+// A mode the hook answers in. A paused auto run reports `auto`, and is answered as `default`.
+export const ANSWER_MODES: readonly string[] = ['default', 'acceptEdits', 'auto'];
+export const DEFAULT_MODE = 'default';
+// A prompt that waits for the user by design: the stop contract says an ask waits.
+export const WAITING_TOOLS: readonly string[] = ['AskUserQuestion', 'ExitPlanMode'];
+export const READ_TOOLS: readonly string[] = ['Read', 'Glob', 'Grep', 'LSP'];
+export const WRITE_TOOLS: readonly string[] = ['Edit', 'Write', 'NotebookEdit'];
+// PowerShell is not here: the shell reader drops a backslash, so its paths read wrong. Every PowerShell call parks until a reader exists.
+export const SHELL_TOOLS: readonly string[] = ['Bash'];
+// The members of a tool input that name a path. A read tool with none reads the working folder.
+export const PATH_FIELDS: readonly string[] = ['file_path', 'filePath', 'path', 'notebook_path'];
+// The members that hold a search pattern with a path part: a Glob `pattern` and a Grep `glob`.
+export const GLOB_FIELDS: readonly string[] = ['pattern', 'glob'];
+
+// Claude Code's protected paths, read from code.claude.com/docs/en/permission-modes ('Protected paths') on 2026-12-11.
+// `.config/git` is a pair of parts. `.claude` is held whole here, the page's exceptions included.
+export const PROTECTED_DIRS: readonly string[] = ['.git', '.config/git', '.vscode', '.idea', '.husky', '.cargo', '.devcontainer', '.yarn', '.mvn', '.claude'];
+export const PROTECTED_FILES: readonly string[] = [
+    '.gitconfig', '.gitmodules',
+    '.bashrc', '.bash_profile', '.bash_login', '.bash_aliases', '.bash_logout', '.zshrc', '.zprofile', '.zshenv', '.zlogin', '.zlogout', '.profile', '.envrc',
+    '.npmrc', '.yarnrc', '.yarnrc.yml', '.pnp.cjs', '.pnp.loader.mjs', '.pnpmfile.cjs', 'bunfig.toml', '.bunfig.toml',
+    '.bazelrc', '.bazelversion', '.bazeliskrc',
+    '.pre-commit-config.yaml', 'lefthook.yml', 'lefthook.yaml', '.lefthook.yml', '.lefthook.yaml',
+    'gradle-wrapper.properties', 'maven-wrapper.properties',
+    '.devcontainer.json',
+    '.ripgreprc', 'pyrightconfig.json',
+    '.mcp.json', '.claude.json',
+    'remote-settings.json',
+    // Not on the page: the ignore files, which can un-ignore a dotenv for a later search.
+    '.gitignore', '.rgignore', '.ignore',
+];
+// A name family the list holds by pattern: the lefthook files, a dotenv, a settings file anywhere.
+export const LEFTHOOK_FILE = /^\.?lefthook/;
+export const DOTENV_NAME = /^\.env/;
+export const SETTINGS_FILE = /^settings.*\.json$/;
+// The project's own files a read never reaches, as paths under the root.
+export const READ_DENIED_DIRS: readonly string[] = ['.git'];
+export const READ_DENIED_PREFIXES: readonly string[] = ['.claude/settings', '.mcp.json'];
+// A name inside the data root a read never reaches.
+export const DATA_SECRETS = '.secrets';
+
+// The shell allow list.
+export const READ_VERBS: readonly string[] = ['ls', 'cat', 'head', 'tail', 'wc', 'grep', 'rg', 'diff', 'find'];
+export const GIT_READS: readonly string[] = ['status', 'diff', 'log', 'show', 'rev-parse'];
+export const SCRIPT_NAMES: readonly string[] = ['build', 'test', 'lint', 'typecheck', 'check', 'format:check'];
+export const SCRIPT_PREFIXES: readonly string[] = ['test:', 'lint:'];
+// A word that makes a package script outward: it publishes, installs or talks to a host.
+export const OUTWARD_WORDS: readonly string[] = ['push', 'publish', 'deploy', 'release', 'install', 'curl', 'wget', 'ssh', 'scp'];
+export const OUTWARD_RE = new RegExp(`\\b(?:${OUTWARD_WORDS.join('|')})\\b`, 'i');
+// A copy of capture-awareness's pair: the run book's names, newest first. A test holds the two equal.
+export const RUN_BOOK_NAMES: readonly string[] = ['RUN-AND-DEBUG-AWARENESS.md', 'PROJECT-AWARENESS.md'];   // the second is the legacy name
+// Under the root, the stack's own helper scripts. The receipt helper lives in the commit checkpoint skill.
+export const HELPERS: readonly string[] = ['.claude/hooks/plan-status.js', '.claude/hooks/handoff.js'];
+export const RECEIPT_TAIL = 'habits-commit-checkpoint/scripts/receipt.js';
+export const SKILLS_UNDER_ROOT = '.claude/skills';
+
+// The flags that make a read verb run a command or write a file.
+export const FIND_BAD_FLAGS = /^-(?:exec|execdir|ok|okdir|delete|fls|fprint\w*)$/;
+// A read verb's flags are an allow list (a deny list of spellings lost to clusters, escapes and abbreviations): the exact
+// long flags, a cluster of the short letters, and a value as its own word. Every other flag parks - a glob, a walk of a
+// folder, an unrestricted search, a config, a type definition, a command to run.
+const NUMBER = /^\d{1,6}$/;
+const ANY_WORD = /^[\s\S]*$/;
+export const RG_FLAGS: FlagSpec = {
+    long: ['--line-number', '--ignore-case', '--smart-case', '--word-regexp', '--fixed-strings', '--files-with-matches', '--count', '--invert-match'],
+    cluster: /^-[nisSwFlcvx]+$/,
+    values: { '-A': NUMBER, '-B': NUMBER, '-C': NUMBER, '-t': /^[a-z][a-z0-9]{0,31}$/, '--type': /^[a-z][a-z0-9]{0,31}$/ },
+};
+// grep walks no folder: no `-r`, `-R`, `-d` or `--directories` in any spelling is on the list.
+export const GREP_FLAGS: FlagSpec = {
+    long: ['--line-number', '--ignore-case', '--word-regexp', '--invert-match', '--count', '--files-with-matches', '--files-without-match', '--fixed-strings', '--extended-regexp',
+        '--basic-regexp', '--no-filename', '--with-filename', '--only-matching', '--quiet', '--no-messages', '--text', '--line-regexp', '--byte-offset'],
+    cluster: /^-[nivclLHhsEFGxwobqaIUz]+$/,
+    values: { '-A': NUMBER, '-B': NUMBER, '-C': NUMBER, '-m': NUMBER, '-e': ANY_WORD, '-f': ANY_WORD },
+};
+// diff compares two files: no `-r`, `-N`, `-x`, `-X`, `--from-file` or `-l` (it pipes through pr) is on the list.
+export const DIFF_FLAGS: FlagSpec = {
+    long: ['--brief', '--report-identical-files', '--context', '--unified', '--ignore-case', '--ignore-space-change', '--ignore-all-space', '--ignore-blank-lines', '--ignore-trailing-space',
+        '--ignore-tab-expansion', '--strip-trailing-cr', '--text', '--show-c-function', '--expand-tabs', '--initial-tab', '--side-by-side', '--minimal'],
+    cluster: /^-[uqscbBiwEZtTap]+$/,
+    values: { '-U': NUMBER, '-C': NUMBER },
+};
+// The flags of a helper call that name a place: the plan path, and the receipt's path list.
+export const PLAN_FLAG = '--plan';
+export const PATHS_FLAG = '--paths';
+// A git flag that writes a file or runs a program. Git takes an unambiguous prefix of a long flag.
+export const GIT_BAD_FLAGS: readonly string[] = ['--output', '--ext-diff', '--no-index'];
+export const GIT_ABBREV_MIN = 3;
+// A runner flag a node test run takes: the reporter is a bare name, never a module path.
+export const NODE_TEST_NAME_FLAG = '--test-name-pattern=';
+export const NODE_TEST_REPORTER_FLAG = /^--test-reporter=[a-z][a-z0-9-]*$/;
+export const NODE_TEST_FLAG = '--test';
+
+// The raw text of a shell call that is never on the list: a redirect, a substitution, a backtick, a variable, a prefix assignment, tee.
+export const SHELL_BAD_CHARS = /[<>`$]/;
+export const PREFIX_ASSIGN = /(^|[;&|(\n]\s*)[A-Za-z_][A-Za-z0-9_]*=/;
+export const TEE_WORD = /\btee\b/;
+export const LINE_JOIN = /\\\r?\n/;
+export const COMMAND_MAX = 64 * 1024;
+export const NAME_PREFIX_OK = '!';
+// A name a glob or a brace in an unquoted word can widen: the shell fills it in with names this hook never saw.
+export const GLOB_CHARS = /[*?[{]/;
+export const QUOTED_SPAN = /'[^']*'|"(?:[^"\\]|\\.)*"|\\./g;
+export const DRIVE_PATH = /^[A-Za-z]:[\\/]/;
+// A prompt line a run book command may carry before it, and a heading that names a build, a test or a lint.
+export const PROMPT_PREFIX = /^(?:\$|%|>|PS>)\s+/;
+export const RUN_BOOK_HEADING = /\b(?:build|test|lint)\b/i;
+export const RUN_BOOK_BAD_CHARS = /[|;&><$`]/;
+// A program a run book line never starts: a shell, a wrapper, a program that deletes or moves.
+export const RUN_BOOK_BAD_NAMES: ReadonlySet<string> = new Set(['rm', 'rmdir', 'mv', 'cp', 'dd', 'ln', 'chmod', 'chown', 'kill', 'pkill', 'sudo', 'su', 'sh', 'bash', 'zsh', 'dash', 'fish', 'eval', 'exec', 'source', 'xargs', 'env', 'timeout', 'nohup', 'time', 'command', 'builtin',
+    'pwsh', 'powershell', 'cmd', 'gh', 'rsync', 'scp', 'docker', 'kubectl', 'terraform', 'helm', 'aws', 'gcloud', 'az',
+    'npx', 'uv', 'uvx', 'pipx', 'podman', 'nc', 'ncat', 'sftp', 'ftp', 'psql', 'mysql', 'mongosh', 'truncate', 'shred']);
+// An interpreter: with an eval flag it runs the text it is handed.
+// A name as the reader gives it (lower case) that is an interpreter: its name and a version, `python3.12` and `pypy3`, never `phpunit` or `nodemon`.
+export const INTERPRETER_NAME = /^(?:python|pypy|nodejs|node|tsx|ts-node|deno|bun|ruby|perl|php|osascript|lua|rscript)[0-9.]*$/;
+export const EVAL_FLAG = /^-[A-Za-z]*[ceEprC][A-Za-z]*$|^--(?:eval|print|command|execute)(?:=|$)/;
+export const EVAL_WORD = /^(?:eval|exec)$/;
+
+export const parkMessage = (act: string): string => `alfred-code permission-park: parked for the user - ${act}. Do the work that does not need it, and list it under Left for you.`;

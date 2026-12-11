@@ -541,7 +541,7 @@ export const AWAY_AFTER_MS = 10 * 60 * 1000;
 // Whether the user is away under a live stamp: the newest row the user TYPED (typedRowText) in the transcript's tail
 // windows is AWAY_AFTER_MS old or more. No transcript, no typed row in the widest window, or one with no timestamp is
 // away - the stamp's old reading.
-function userAway(input?: Payload | null, now = Date.now()): boolean
+export function userAway(input?: Payload | null, now = Date.now()): boolean
 {
     const file = input && typeof input === 'object' && typeof input.transcript_path === 'string' ? input.transcript_path : '';
     const at = file ? lastTypedAt(file) : 0;
@@ -1404,7 +1404,7 @@ const PARKED_FILE_SUFFIX = '.jsonl';
 const PUSH_MARKER_SUFFIX = '.push';
 const HELD_MARKER_SUFFIX = '.held';
 const RUN_AT_RE = /^at:[ \t]*(\S+)/m;
-const pushLine = (act: string): string => `First parked act of this run: send one push notification now (PushNotification, where this session has it): 'Auto-run parked: ${act}'.`;
+export const pushLine = (act: string): string => `First parked act of this run: send one push notification now (PushNotification, where this session has it): 'Auto-run parked: ${act}'.`;
 const seatLine = (act: string): string => `Say in your report: 'Parked for the user: ${act}'.`;
 const ASK_CONTEXT_MIDDLE = '. If the result shows the call ran, the user approved it - do not redo it. If the user declined: ';
 const ASK_SENTENCE_MAX = 400;
