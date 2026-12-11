@@ -1626,3 +1626,22 @@ test('a task blocked from todo while the failing one ran never started: no unres
     assert.ok(!out.some((l) => l.startsWith('!!')), JSON.stringify(out));
     assert.ok(out.includes('move: one.txt'), JSON.stringify(out));
 });
+
+// Round 3 (R2-1): a resume stamp that cannot be saved fails toward safety - the task reads as overlapping, never as quiet.
+test('a resume whose stamp cannot be written is said, and a later fail does not move that task\'s work', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    ok(wipCall(r, 'block', '1', [], AWAY, 'needs: x\n'));
+    ok(wipAt(r, T1, 'start', '2'));
+    fs.chmodSync(r.record, 0o444);
+    const resumed = lines(ok(wipAt(r, T2, 'start', '1')));
+    assert.ok(resumed.some((l) => l.startsWith('!! the resume of task 1 is not recorded')), JSON.stringify(resumed));
+    assert.ok(!resumed.some((l) => l.includes('will list no paths')), 'the old line said what is not true');
+    r.put('p1.txt', 'task 1 went on\n');
+    ok(wipAt(r, T2, 'block', '1', [], 'needs: y\n'));
+    r.put('two.txt', 'task 2\n');
+    const out = lines(ok(wipAt(r, T2, 'fail', '2', ['--wip-branch', 'wip/demo-t2'], 'why: x\n')));
+    assert.ok(!out.some((l) => l.startsWith('move:')), `task 1's resumed work is not task 2's to move: ${JSON.stringify(out)}`);
+    assert.ok(out.some((l) => l.startsWith('!! task 1 ran beside task 2')), JSON.stringify(out));
+});

@@ -263,7 +263,7 @@ beside a commit is gated. A plain `git add` beside the commit in one call is the
 A `!!` line from `fail` changes step 2:
 
 - `!! <path> - a credential file, never read or moved ...`: the engine does not read such a file (a key, `.env`, `.npmrc`).
-  It changes no step. List the path under Left for you if the task changed it, and keep it out of every commit.
+  It changes no step. List every such path under Left for you, by name and unchecked, and keep it out of every commit.
 - `!! the branch record could not be written ...` or `!! no session id ...`: the commit gate will not pass the commit, so
   run no step 2. Leave the paths in the tree and list them under Left for you.
 - `!! the move waits: task <ids> in_progress ...` - in agents mode the seats share one tree, so the move waits until no

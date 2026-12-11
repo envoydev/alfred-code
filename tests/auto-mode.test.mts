@@ -1559,9 +1559,15 @@ test('failed work: no branch where nothing moves, the note text the permission h
         'A decision the plan left open that the code now forces: the run takes the option the codebase\'s precedent favours',
         'as a quoted heredoc, `<<\'EOF\'`: the permission hook parks the unquoted form while the user is away',
         '`!! <path> - a credential file, never read or moved ...`',
-        'It changes no step. List the path under Left for you if the task changed it',
+        'It changes no step. List every such path under Left for you, by name and unchecked',
     ])
         assert.ok(failed.includes(piece), `the section names: ${piece}`);
+});
+
+// Round 3 (R2-3): the stop-contract rule that left SKILL.md for step-mechanics stays pinned in its new place.
+test('step mechanics keeps the three-field rule: bold labels count, a table does not', () =>
+{
+    assert.ok(folded(readRepo(...MECHANICS)).includes('`Result:` / `Progress:` / `Leftovers:` lines (bold labels count, a table does not)'));
 });
 
 // Fix round 2 of Task 5: the route a model takes where the text was silent or wrong.
