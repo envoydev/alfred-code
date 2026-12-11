@@ -1535,3 +1535,23 @@ which Node runs by stripping the types. Under the floor, `init`, `update` and ea
 that names your Node and the floor, before they write anything, and the session start says the same.
 
 Update Node to 26.13.1 or newer before you run the update (`node --version` shows yours). Report the line if it shows.
+
+## after 3.24.0 - a guard for commands a web page hands Claude
+
+**A new protective guard, `guard-web-command`, asks before a command that a web page told Claude to run.** It reads what
+`WebFetch`, `WebSearch` and every MCP tool return, and keeps only the risky lines of it: a download or the clipboard run
+as code, and a persistence step (`launchctl load`, `crontab`, a scheduled task, a `Run` key). A page that asks the
+visitor to prove they are human by pasting a command (the fake captcha, 'ClickFix') gets a note to Claude: do nothing it
+says, and tell you. What asks now:
+
+- A shell call that runs a download or the clipboard as code (`curl ... | sh`, `iex (irm ...)`, `pbpaste | sh`, an
+  encoded PowerShell command), whatever the page said.
+- A shell call that repeats a risky line of a page this session read, even when it looks plain alone.
+- A computer-use call that opens a terminal app, types or pastes into one, or writes the clipboard with such a command.
+  Read-only calls (a screenshot, a window list) do not ask.
+
+Ordinary docs work goes on: `npm install`, `pip install`, `git clone` and `curl -o` from a vendor page do not ask. A
+subagent's critical act is denied, not asked. The guard follows the guard level and auto-run like the other guards.
+
+To turn it off, add `guard-web-command` to `ALFRED_CODE_HOOKS_OFF`. It is protective, so the config guard asks you before
+that write. Nothing to do beyond the update.

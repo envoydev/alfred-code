@@ -171,8 +171,8 @@ export const KEY_RUNS: readonly RegExp[] = [
 ];
 export const PASTE_KEY = new RegExp(String.raw`(?<!\w)(?:ctrl\s*\+\s*shift|ctrl|cmd)${KEY_WORD}\s*\+\s*v${KEY_WORD}(?!\w)`, 'g');
 
+export const REGEX_SPECIALS = /[.*+?^${}()|[\]\\]/g;
 // The phrases as one case-folded pattern, longest first, so 'i'm not a robot' wins over 'not a robot' at one place.
-const REGEX_SPECIALS = /[.*+?^${}()|[\]\\]/g;
 export const PHRASE_RUN = new RegExp(
     HUMAN_PHRASES.map((phrase) => phrase.toLowerCase().replace(REGEX_SPECIALS, String.raw`\$&`)).sort((a, b) => b.length - a.length).join('|'),
     'g',
@@ -201,6 +201,29 @@ export const JSON_ESCAPED: Readonly<Record<string, string>> = { b: '\b', f: '\f'
 export const WORD_TOKEN = /[a-z0-9_-]+/g;
 export const DECODER_WORDS: ReadonlySet<string> = new Set([DECODER_BASE64, DECODER_OPENSSL, ...PS_DECODE_WORDS]);
 export const UNREAD_KIND = 'unread';
+
+// Programs the critical and persistence readers key on by name, named once so the record row's word pre-filter reads them too.
+export const PROGRAMS = { launchctl: 'launchctl', crontab: 'crontab', chmod: 'chmod', mshta: 'mshta', regsvr32: 'regsvr32', rundll32: 'rundll32', osascript: 'osascript' } as const;
+// The record row's pre-filter. A line goes to the full risk reader when it holds a reader word (below), when a reader word shows
+// once its quotes and backslashes are removed (`c''url`), or when it holds an expansion mark (EXPANSION_MARK); every other line is dropped unread. This is a cost filter, not a proof:
+// it holds only for what the property test covers (the lines of the guard's own tests the reader flags, and the listed forms), and
+// a command word built some way no word, quote or mark of the line shows would pass it. The reader words are the sets the readers
+// key on, so a word added to a set reaches the filter: the sources of the three critical kinds (a downloader, a clipboard reader, a
+// decoder), the PowerShell run forms, the persistence programs and cmdlets, and the words that run text a reader decodes from an
+// echo, printf, group or nested quote - the interpreters, the sourcers (`source`, `.`, `eval`), `/dev/stdin` and the runner commands.
+export const RISK_WORDS: ReadonlySet<string> = new Set([
+    ...DOWNLOADERS, ...PS_DOWNLOAD_WORDS, ...CLIPBOARD_READERS, ...PS_CLIPBOARD_WORDS, ...DECODER_WORDS, ...POWERSHELL,
+    ...PERSISTENCE_CMDLETS, ...REGISTRY_WRITERS, ...REG_PROGRAMS, ...SCHTASKS_PROGRAMS, ...Object.values(PROGRAMS),
+    ...INTERPRETERS, ...SOURCERS, STDIN_PATH, ...RUNNER_COMMANDS,
+]);
+// A word that starts with one of these is a risk word too (`python3`, `python3.12`).
+export const RISK_PREFIXES: readonly string[] = INTERPRETER_PREFIXES;
+// A quote or a backslash inside a word: the readers drop them (`c''url`), so the filter looks again without them.
+export const QUOTE_ESCAPES = /['"\\]/;
+export const QUOTE_ESCAPES_ALL = /['"\\]/g;
+// An expansion or a substitution (`$x`, `${x}`, `$(...)`, `$'...'`, a backtick): the command word may come from it, and no word of the line
+// names it, so a line that holds one goes to the reader.
+export const EXPANSION_MARK = /[$`]/;
 
 // What the block says. The first two fill the text where no critical kind or stored line names the reason.
 export const STORED_TEXT_HEAD = 'this command repeats a line from ';

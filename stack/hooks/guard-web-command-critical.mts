@@ -11,7 +11,7 @@ import {
     CARRY_DEPTH, CHMOD_FLAG, CHMOD_OCTAL, CHMOD_SYMBOLIC_EXEC, CRITICAL_KIND, CRON_READ_FLAGS, CRONTAB_USER_FLAG, HAS_URL, LAUNCHCTL_VERBS,
     LINE_BREAK, ODD_DIGIT, OSASCRIPT_DANGER, PERSISTENCE_CMDLETS, QUOTES, REG_PROGRAMS, REGISTRY_WRITERS, REGSVR_REMOTE, REGSVR_SCRIPTLET,
     RISK_PERSISTENCE, RUN_KEY, RUNDLL_URL_HANDLER, SCHTASKS_CREATE, SCHTASKS_PROGRAMS, URL_ARG, WORD_BREAK,
-    CLIPBOARD_READERS, DECODER_WORDS, DOWNLOADERS, PS_CLIPBOARD_WORDS, WORD_TOKEN,
+    CLIPBOARD_READERS, DECODER_WORDS, DOWNLOADERS, PROGRAMS, PS_CLIPBOARD_WORDS, WORD_TOKEN,
 } from './guard-web-command-constants.mts';
 
 // A command that is critical by its own arguments, whatever feeds it.
@@ -21,13 +21,13 @@ function standaloneKind(word: CommandWord): CriticalKind | null
     const encoded = CRITICAL_KIND.encoded;
     switch (name)
     {
-        case 'mshta':
+        case PROGRAMS.mshta:
             return argv.some((arg) => URL_ARG.test(arg)) ? encoded : null;
-        case 'regsvr32':
+        case PROGRAMS.regsvr32:
             return argv.some((arg) => REGSVR_REMOTE.test(arg)) && argv.some((arg) => HAS_URL.test(arg) || REGSVR_SCRIPTLET.test(arg)) ? encoded : null;
-        case 'rundll32':
+        case PROGRAMS.rundll32:
             return argv.some((arg) => RUNDLL_URL_HANDLER.test(arg) || HAS_URL.test(arg) || /^javascript:/i.test(arg)) ? encoded : null;
-        case 'osascript':
+        case PROGRAMS.osascript:
             return argv.some((arg) => OSASCRIPT_DANGER.test(arg)) ? encoded : null;
         default:
             return null;
@@ -135,7 +135,7 @@ function chmodThenRun(words: readonly CommandWord[]): boolean
 {
     for (const chmod of words)
     {
-        if (chmod.name !== 'chmod')
+        if (chmod.name !== PROGRAMS.chmod)
         {
             continue;
         }
@@ -177,11 +177,11 @@ function posixPersistence(words: readonly CommandWord[]): boolean
 {
     for (const word of words)
     {
-        if (word.name === 'launchctl' && LAUNCHCTL_VERBS.has(word.argv[0] ?? ''))
+        if (word.name === PROGRAMS.launchctl && LAUNCHCTL_VERBS.has(word.argv[0] ?? ''))
         {
             return true;
         }
-        if (word.name === 'crontab' && crontabWrites(word.argv))
+        if (word.name === PROGRAMS.crontab && crontabWrites(word.argv))
         {
             return true;
         }

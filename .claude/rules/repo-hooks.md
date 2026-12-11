@@ -1730,6 +1730,71 @@ The twenty hooks folded into the core plugin: gates, guards, engines and what ea
     real path, so a link, a `..` or a backslash spelling is the same file. A Cursor payload is refused instead (stderr,
     exit 2: its preToolUse does not enforce an ask). The guard switch-off above is judged first. There is no off switch:
     an unattended run that edits a store rule waits at the host's prompt, the stated cost.
+  - `guard-web-command.js` (2026-12-11; the user's brief on ClickFix, the fake captcha) - asks before a command a web page
+    handed the model reaches the machine. Four rows, three manifest entries: the RECORD row (`@PostToolUse` on
+    `WebFetch|WebSearch|mcp__.*`) reads the result and keeps its risky lines - a critical command, or a persistence step
+    (`launchctl load|bootstrap|submit`, `crontab -` or a file, `chmod +x` then running it, `Register-ScheduledTask`,
+    `schtasks /create`, a `Run` key) - and EVERY line of a lure page (a human-check phrase within 600 characters of a
+    keystroke run: Win+R, Cmd+Space, a paste then Enter), and on a lure page answers `additionalContext` with the note
+    (never a block; English phrases only); the SHELL row (PreToolUse `Bash|PowerShell|Monitor`, folded into
+    `shell-guards.js`) asks on a critical command - a downloader, a clipboard reader or `base64 -d` feeding an interpreter
+    stage or a substitution, `powershell -enc`, `mshta` or `regsvr32` with a URL, `osascript` with `do shell script` - and
+    on a command that repeats a stored line of 12 characters or more (class `critical`; `guardMode` decides ask, park or
+    deny, unchanged); the SCREEN row (PreToolUse on any server's `app_*`, `write_clipboard`, `type`, `key`, `hold_key`,
+    `open_application`, `request_access` and `computer_batch`) denies typed or clipboard text that is a critical command or a
+    stored line (class `route`) and asks on a terminal app opened, named or typed into, a run key, and a paste or Enter within
+    10 minutes of a terminal mark or a lure record - read-only `app_*` calls (`app_screenshot`, `app_zoom`,
+    `app_list_windows`, `app_ax_find`) never ask; the CLIPBOARD row is not a process of its own: the secret masker's
+    `@PostToolUse:Bash` path hands a shell result that holds a clipboard reader (`pbpaste`, `xclip -o`, `xsel -o`,
+    `wl-paste`) to `clipboardFromMasker`, which records its output as a page (33 ms measured for a row of its own against
+    25 ms for a bare node, so it folds in).
+    PROTECTIVE, so `minimal` and Cursor keep it and a repo never set up keeps its critical patterns but writes nothing:
+    the harm (a payload run as the user) cannot be undone, and a stand-down would leave the lure open. It is spelled in
+    four places that a wiring test holds equal - the prelude's `PROTECTIVE`, the dispatcher's copy, the config guard's
+    fallback list and the comments here. A SEAT is denied at every level before `guardMode` runs (`agent_id` set): a parked
+    seat act would list the payload under 'Left for you', the line the lure wants pasted. The off switch is
+    `guard-web-command` in `ALFRED_CODE_HOOKS_OFF`; the config guard asks before that write.
+    STATE: one exclusive-create (`wx`) file per record in `.alfred/state/sessions/`, `web-lines-<session>-<ms>-<pid>-<hex>.json`
+    (`{ version, at, source, lure, lines }`; marks have a `-mark-` infix), never rewritten, so parallel records lose
+    nothing; the name past the session prefix is parsed by one exact pattern, so `s1` never reads `s1-x`. At most 200
+    lines of 2,000 characters a record, 50 files a session (the oldest go), 24 hours, `sweepStale` after 7 days; a read takes
+    the newest 200 lines; each line is masked with `SECRET_SHAPE` and a source loses its query. A seat's page binds the main
+    session (the payload carries the main `session_id`). THE FLOOR: state that cannot be listed or read leaves the critical
+    patterns and no stored line; every failure in the verdict path asks for a risky call (the shell row through the
+    dispatcher's protective fallback, the screen row fail-closed with `onFailure: "block"`, the entry's own fallback when a
+    sibling does not load); a missing effects file runs with no saved state, by design.
+    PRE-FILTER: `recordFrom` runs the full risk reader (`riskOf`) only on a line that passes `mayBeRisky`
+    (`guard-web-command-lines.mts`); the rest are dropped unread. It is a cost filter, not a proof of completeness. A line
+    passes when it holds a word of `RISK_WORDS` (`guard-web-command-constants.mts`) - the readers' own sets (the downloaders,
+    clipboard readers, decoders, PowerShell download, clipboard and run words, the persistence programs and cmdlets,
+    `PROGRAMS`, which the reader code now reads from the same constant) plus the words that run decoded text (the
+    interpreters and their `python` prefix, the sourcers `source`, `.` and `eval`, `/dev/stdin`, the runner commands) - so a
+    word added to a reader set reaches the filter; or a risk word that shows once the line's quotes and backslashes are removed
+    (`c''url`; a quote or backslash alone passes nothing); or any `$` or backtick (`$'\x63url'`, `$(printf 'l\x61unchctl') load X`, `${x:-launchctl}`), since the command word
+    may come from an expansion no word of the line names. A word followed by `://` is a URL scheme, not a command. What holds
+    is what `tests/guard-web-command-prefilter.test.mts` covers: every string of the guard's own tests that `riskOf` flags, the
+    listed dequote, printf, group and expansion forms and one line for each reader word no other test names pass the filter;
+    a filter without one reader word skips a line; and a page then Bash asks on the printf, `$(printf ...)` and `${l}ctl`
+    launchctl lines end to end. A command word built by a route the line does not show (a variable set on an earlier call)
+    is the guard's own non-goal.
+    MEASURED 2026-12-11 (Node 26.13.1, macOS, median of 20 runs after one warm-up, bare `node -e 0` 25.6 ms; scratchpad
+    script, untracked), with the pre-filter: the record row through the entry on a 200 KB page 47.1 ms (+21.5; target under
+    50 ms, met), on 512 KB 55.8 ms, on a 1 KB MCP result 37.0 ms (+11: the cost of one more node start per MCP call); a
+    200 KB page with a plain `curl -o` line every fifth line 60.6 ms, and one with a `node` / `npm start` / `./configure` /
+    `python3` line (and some `$HOME` lines) every fifth line 60.1 ms (over 50: each such line holds a reader or run word or a `$`, so the full reader reads it
+    and finds it plain, about 40 microseconds a line; a skipped risky line outranks the target, so the run words stay);
+    a 200 KB page made mostly of `$` lines (each goes to the full reader) 57-169 ms in process, measured by the review; before the filter the 200 KB page took 106 ms and 512 KB 189 ms. `onShell` in-process with 50 files of 200 lines 2.0 ms
+    warm and 7.0 ms on the first call, which loads the modules (target under 10 ms, met). The false-positive run
+    (`tests/guard-web-command-corpus.test.mts`, 80 synthetic pages, 210 plain lines): 0 false lure notes, 0 false asks by this
+    guard, 10 of 10 vendor `curl | sh` lines ask, 3 of 3 quoted lines ask on each of 5 advisories.
+    KNOWN MISSES: a lure seen only in a screenshot (the terminal rows still stop the act); a command built across calls or
+    hidden in a variable, alias, `eval` or an unlisted encoding; `Read` of a downloaded file and a `curl` whose output is
+    typed later (no web tool saw it); PowerShell `Get-Clipboard` output is not recorded (PowerShell results never reach the
+    masker); the clipboard read is lost when `guard-secret-value` is listed in `ALFRED_CODE_HOOKS_OFF` and on
+    `PostToolUseFailure`; a clipboard read gets no lure note; `win+r` and `ctrl+alt+t` write no terminal mark, so after a
+    Yes a later paste passes unless a lure was recorded; other languages than English in a lure phrase.
+    REVIEW TRIGGER: 30 days after release, read the guard ledger's fire count; at 0 fires and no lure note, drop the record
+    row on non-browser MCP results first.
   - `guard-desktop-exec.js` - RETIRED in complexity stage 1 B12 (2026-11-11): the gate on a desktop server's `App`
     `launch_executable`, `Shell`, `PowerShell`, `execute_shell_command` and Playwright's `browser_run_code_unsafe`, under
     any registration name, fired 0 times in 442 sessions, and the stack ships no such server since 2.10.1. The file is in

@@ -3,8 +3,8 @@
 import { redactShapes } from './hook-prelude.mts';
 import { riskOf } from './guard-web-command-critical.mts';
 import {
-    AGENT_FIELD, ENTER_SLICE, ENTER_WORD, EVENT_FIELD, EVENT_PRE, JSON_ESCAPE, JSON_ESCAPED, KEY_RUNS, SESSION_FIELD, TOOL_FIELD, LEAF_DEPTH, LINE_SPLIT, LURE_WINDOW, MARKDOWN_MARKS, MAX_LINE, MAX_LINES, MIN_MATCH, PASTE_ENTER_WINDOW, PASTE_KEY,
-    PHRASE_RUN, PROMPT_START, QUERY_START, READ_CAP, RESPONSE_FIELDS, SPACES, STATE_VERSION, URL_START,
+    AGENT_FIELD, ENTER_SLICE, ENTER_WORD, EVENT_FIELD, EVENT_PRE, EXPANSION_MARK, JSON_ESCAPE, JSON_ESCAPED, KEY_RUNS, SESSION_FIELD, TOOL_FIELD, LEAF_DEPTH, LINE_SPLIT, LURE_WINDOW, MARKDOWN_MARKS, MAX_LINE, MAX_LINES, MIN_MATCH, PASTE_ENTER_WINDOW, PASTE_KEY,
+    PHRASE_RUN, PROMPT_START, QUERY_START, QUOTE_ESCAPES, QUOTE_ESCAPES_ALL, READ_CAP, REGEX_SPECIALS, RESPONSE_FIELDS, RISK_PREFIXES, RISK_WORDS, SPACES, STATE_VERSION, URL_START,
 } from './guard-web-command-constants.mts';
 import type { LineHit, Payload, WebRecord, WebState } from './guard-web-command-types.mts';
 
@@ -110,6 +110,25 @@ export function isLurePage(text: string): boolean
 // One line as a person copies it: no leading prompt, one space between words, no ends.
 export const normalizeLine = (line: string): string => String(line ?? '').replace(PROMPT_START, '').replace(SPACES, ' ').trim();
 
+// A filter over words: does a line hold one of them as a whole word (not a URL scheme such as `https://`)? One compiled pattern;
+// a line with a quote or a backslash is looked at again without them, since the readers drop them inside a word, and a line
+// with a `$` or a backtick always passes, since the command word may come from an expansion and the filter adds no decoder.
+export function riskFilterFrom(words: Iterable<string>, prefixes: readonly string[] = []): (line: string) => boolean
+{
+    const escaped = (list: Iterable<string>): string => [...list].map((word) => word.replace(REGEX_SPECIALS, '\\$&')).join('|');
+    const whole = `(?:${escaped(words)})(?![a-z0-9_-]|://)`;
+    const pattern = new RegExp(`(?<![a-z0-9_-])(?:${prefixes.length > 0 ? `${whole}|(?:${escaped(prefixes)})` : whole})`);
+    return (line) =>
+    {
+        const folded = line.toLowerCase();
+        return EXPANSION_MARK.test(folded) || pattern.test(folded) || (QUOTE_ESCAPES.test(folded) && pattern.test(folded.replace(QUOTE_ESCAPES_ALL, '')));
+    };
+}
+
+// Can the line carry a risk? The full reader runs only on a line that passes the filter: a reader word (also one that shows once
+// quotes and backslashes are removed), a `$` or a backtick.
+export const mayBeRisky = riskFilterFrom(RISK_WORDS, RISK_PREFIXES);
+
 // What a result keeps: every line of a lure page, else the lines that carry a risk; masked, cut, and at most MAX_LINES.
 export function recordFrom(text: string, source: string, at: number): WebRecord | null
 {
@@ -121,7 +140,7 @@ export function recordFrom(text: string, source: string, at: number): WebRecord 
         {
             if (lines.length >= MAX_LINES) break;
             const line = normalizeLine(raw);
-            if (line === '' || (!lure && riskOf(line) === null)) continue;
+            if (line === '' || (!lure && (!mayBeRisky(line) || riskOf(line) === null))) continue;
             lines.push(redactShapes(line).slice(0, MAX_LINE));
         }
         if (lines.length === 0) return null;
