@@ -49,18 +49,17 @@ function switchOff(repo: string, ...entries: string[]): void
 }
 
 // A copied hook the off-list names whole is read as off, and on every copy route the update drops it as `--drop 'hook <name>'`
-// does: its copy goes, its wiring goes, the off-list is what the route writes (the name on the hooks-only copy route, none on the
-// full copy route). A part entry leaves its hook picked. Leaving the copy route
+// does: its copy goes, its wiring goes, and the off-list keeps the name as the user typed it (W5: the full copy route used to
+// write the key empty). A part entry leaves its hook picked. Leaving the copy route
 // prunes every copy, so only the off-list is asserted there.
 const FULL_COPY_ROUTE = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
 const wiresHook = (repo: string, name: string): boolean => JSON.stringify((readJson(localFile(repo)) || {}).hooks || {}).includes(`/.claude/hooks/${name}.js`);
 const hooksFolder = (repo: string): string[] => fs.readdirSync(path.join(repo, '.claude', 'hooks')).sort();
 const stateOf = (repo: string): HookState => ({ off: offList(repo).sort(), local: fs.readFileSync(localFile(repo), 'utf8'), hooks: hooksFolder(repo) });
 
-// The full copy route writes no whole-hook name: its off-state is the missing copy (derive-state `writable`), so only the part entry stays.
 const ROUTE_CASES: [string, EnvMap, EnvMap, boolean, boolean][] = [
     ['hooks-only copy route (the core stays)', COPY_ROUTE, COPY_ROUTE, true, true],
-    ['full copy route', FULL_COPY_ROUTE, FULL_COPY_ROUTE, true, false],
+    ['full copy route', FULL_COPY_ROUTE, FULL_COPY_ROUTE, true, true],
     ['leaving the copy route', COPY_ROUTE, {}, false, true],
 ];
 for (const [label, installEnv, updateEnv, copyRoute, listsWhole] of ROUTE_CASES)
@@ -79,7 +78,7 @@ for (const [label, installEnv, updateEnv, copyRoute, listsWhole] of ROUTE_CASES)
         } });
         const { first, again } = result;
         assert.ok(first.off.includes(PART_ENTRY), `the part entry stays in the off-list: ${first.off}`);
-        assert.strictEqual(first.off.includes(WHOLE_HOOK), listsWhole, `the off-list names the whole hook only where the route writes one: ${first.off}`);
+        assert.strictEqual(first.off.includes(WHOLE_HOOK), listsWhole, `the off-list keeps the whole hook the user typed: ${first.off}`);
         assert.strictEqual(first.wholeCopy, false, 'the copy of the hook the list names is gone');
         assert.strictEqual(first.wholeWired, false, 'and so is its wiring');
         if (copyRoute)
@@ -90,6 +89,28 @@ for (const [label, installEnv, updateEnv, copyRoute, listsWhole] of ROUTE_CASES)
         assert.deepStrictEqual(again, { off: first.off, local: first.local, hooks: first.hooks }, 'a second update changes nothing');
     });
 }
+
+// W5: the user's hand-typed `ALFRED_CODE_HOOKS_OFF=docs-session` on the full copy route. The update drops the copy and the wiring
+// (the hook is off) and keeps the value as typed - it used to write the key empty.
+test('update with no selection, full copy route: a hand-typed ALFRED_CODE_HOOKS_OFF=docs-session is kept as typed, the hook stays dropped, a second update changes nothing', POSIX_ONLY, () =>
+{
+    const { result } = seedRun<{ typed: string[]; wired: boolean; copy: boolean; again: string[] }>(['install'], SELECTION, { plugins: PLUGINS, env: FULL_COPY_ROUTE, inspect: (repo) =>
+    {
+        const data = readJson(localFile(repo)) || {};
+        data.env = { ...(data.env || {}), [OFF_KEY]: 'docs-session' };
+        fs.writeFileSync(localFile(repo), `${JSON.stringify(data, null, 2)}\n`);
+        updateInstalled(repo, { env: FULL_COPY_ROUTE });
+        const typed = offList(repo);
+        const wired = wiresHook(repo, 'docs-session');
+        const copy = fs.existsSync(hookFile(repo, 'docs-session'));
+        updateInstalled(repo, { env: FULL_COPY_ROUTE });
+        return { typed, wired, copy, again: offList(repo) };
+    } });
+    assert.deepStrictEqual(result.typed, ['docs-session'], 'the value is as typed');
+    assert.strictEqual(result.wired, false, 'the hook has no wiring');
+    assert.strictEqual(result.copy, false, 'and no copy');
+    assert.deepStrictEqual(result.again, ['docs-session'], 'a second update keeps it');
+});
 
 // F2: an update from an older release moves the stack's rows out of settings.json and leaves it holding `{}`.
 function updateOverSharedInstall({ prepareAfterInstall = () => {}, track = false }: { prepareAfterInstall?: (repo: string) => void; track?: boolean } = {}): SharedRun

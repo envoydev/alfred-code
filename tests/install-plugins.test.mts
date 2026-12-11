@@ -1624,8 +1624,8 @@ test('seed: a plugin-to-copy run that dies after some hook copies never reads th
         }
 });
 
-// N7 (Task 16b): the full copy route writes ALFRED_CODE_HOOKS_OFF '' at the end of the hooks layer (no
-// core, the copies are the record), while its `hooks-route: copy` line waited for the final stamp. A
+// N7 (Task 16b): the full copy route once wrote ALFRED_CODE_HOOKS_OFF '' at the end of the hooks layer (no
+// core, the copies are the record - since W5 it keeps the names the user typed), while its `hooks-route: copy` line waited for the final stamp. A
 // run that died in between left FINISHED copies under a stale 'plugin' line, and m8's set-aside then read
 // the blanked list: every hook back on. The line is now patched as soon as the hook copies land. Both
 // copy routes, dying on the layout pass's line - a step after the hooks layer.
@@ -1650,7 +1650,7 @@ test('seed: a copy-route run that dies after the hooks layer keeps the user\'s h
                 (line) => { if (dead || /(?:^|\s)layout: /.test(line)) { dead = true; throw new Error('FAULT: simulated death after the hooks layer'); } });
             assert.strictEqual(r2, 1, `${route}: the interrupted run must fail`);
             assert.deepStrictEqual(hooksOnDisk(), [...kept].sort(), `${route}: the hooks layer did not finish`);
-            if (route === 'full copy') assert.deepStrictEqual(s.hooksOff(), [], 'the full copy route blanks the stored list - the precondition');
+            if (route === 'full copy') assert.deepStrictEqual(s.hooksOff().sort(), [...OFF].sort(), 'the full copy route keeps the names the user typed (W5), so no blank list is left behind');
             assert.match(s.stamp(), /^hooks-route: copy$/m, `N7 (${route}): the finished copies were left under a stale route line`);
 
             // Step 3: the next copy-route update keeps exactly the 15 the user picked.

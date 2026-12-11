@@ -746,8 +746,8 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
                 for (const l of args.drop.filter((d) => locked.has(d)))
                     log(`installed-only: --drop ${l} not applied - locked, every install carries it`);
                 // A hook copied here that the stored ALFRED_CODE_HOOKS_OFF names whole (readBack, a copy route) is dropped like
-                // `--drop 'hook <name>'`: its copy and wiring go, and the off-list is what the route writes for a drop (the name on
-                // the hooks-only copy route; none on the full copy route, where the missing copy is off). A walk's --add of it is newer.
+                // `--drop 'hook <name>'`: its copy and wiring go, and the off-list keeps the name as typed
+                // on every copy route (W5). A walk's --add of it is newer.
                 const offDrops = back.offCopies.map((n) => `hook ${n}`).filter((l) => !args.add.includes(l));
                 const drops = [...new Set([...args.drop, ...offDrops])].filter((d) => !locked.has(d));
                 // A drop runs BEFORE the closure, so an item something kept still requires comes straight
@@ -2778,11 +2778,15 @@ function installHooksAndRules(ctx: Ctx): void
     // run - a bare install wires every hook, so it writes an empty list over whatever was stored.
     const state = ctx.picked ? deriveState({ selectionText: [...ctx.picked].join('\n'), sourceDir: ctx.source.dir }) : null;
     const hookName = (e: string) => (e.split('::')[0] ?? '').replace(/\.js$/, '');
-    const { hooksOff, hooksAnswered } = writable(state, {
-        routes: ctx.routes, answered: ctx.answered,
-        wired: ctx.routes.hooks ? null : [...new Set(ctx.lists.hooks.map(hookName))],
-        shipped: [...new Set(ctx.manifest.catalogs.hooks.map(hookName))],
-    });
+    const wiredNames = ctx.routes.hooks ? null : [...new Set(ctx.lists.hooks.map(hookName))];
+    const shippedHooks = [...new Set(ctx.manifest.catalogs.hooks.map(hookName))];
+    const written0 = writable(state, { routes: ctx.routes, answered: ctx.answered, wired: wiredNames, shipped: shippedHooks });
+    // W5: on a copy route a hook the user named whole in ALFRED_CODE_HOOKS_OFF is dropped from this run's wiring, and the
+    // value they typed stays in the list - the full copy route has no derived name for it, so the write left the key empty.
+    const typedOff = wiredNames ? shippedHooks.filter((h) => !wiredNames.includes(h) && [settings.readBackSettings(ctx.claudeDir, 'local'), settings.readBackSettings(ctx.claudeDir, 'project')]
+        .some((view) => hookDisabled(h, { ALFRED_CODE_HOOKS_OFF: String(envOf(view.env || {}, 'HOOKS_OFF') ?? '') }))) : [];
+    const hooksOff = [...new Set([...(written0.hooksOff || []), ...typedOff])];
+    const hooksAnswered = written0.hooksAnswered;
     // No seat is denied: every seat is a copy. The rows an older install wrote for a seat this release ships, retired or renamed go.
     const seatNames = [...new Set([...ctx.manifest.agents.map((f) => f.replace(/\.md$/, '')), ...ctx.manifest.retired.agents.map((f) => f.replace(/\.md$/, '')),
         ...Object.keys((ctx.manifest.renamed && ctx.manifest.renamed.agents) || {})])];
