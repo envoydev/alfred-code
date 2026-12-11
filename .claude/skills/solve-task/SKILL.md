@@ -144,10 +144,11 @@ updates the plan file. After that, refresh it at each plan-file write: a step st
 re-estimate and an integrated change. A script writes it. The columns and rules below are the spec of what
 the script writes.
 
-- From the first step start on, run the script right after each plan-file write, before the step's own work. Run it
-  as its own tool call, never in a batch: `node .claude/kit/plan-time.mjs <plan file> <document>`. It inserts the
-  section after the header block at the first run, and later replaces only the section, `## Time` through its
-  closing `---` line.
+- From the first step start on, run the script right after each plan-file write, before the next piece of work. Run
+  it as its own tool call, never joined to another command with `&&`, `;` or `|`:
+  `node .claude/kit/plan-time.mjs <plan file> <document>`. It inserts the section after the header block at the
+  first run, and later replaces only the section, `## Time` through its closing `---` line.
+- The script refuses a path outside the project, and anything but a `.json` plan file and a `.md` document.
 - Add `--change '<what changed>'` for a plan change. Add `--waited <step id>` for a step the run waited in. The
   script keeps the change lines and the `(waited)` marks of earlier runs.
 - A prompt run with no plan of its own has no plan document. Its section goes at the top of the ledger, made at the
@@ -170,10 +171,10 @@ the script writes.
 - State: `done`, `in progress`, `pending` or `skipped`. The Total row gives `<done>/<steps not skipped> done`.
 - Write minutes as `45m`, `1h 5m`, `1h`, and under a minute as `<1m`, as the alfred-mods Plan tab does. Round each
   minute figure to the nearest minute.
-- Under the table, one line: `Ratio ×<r> from <n> done steps.` Show `<r>` to 1 decimal, or its first digit under 0.1, as the
-  alfred-mods Plan tab does. Compute with the unrounded ratio. Before the ratio is live, write `Ratio uncalibrated -
-  estimates as written.` Then the note that Spent and Left are wall clock and the alfred-mods Plan tab shows working
-  time, then `Updated <date time>.`
+- Under the table, one line: `Ratio ×<r> from <n> done steps.` Show `<r>` to 1 decimal, or its first significant
+  digit under 0.1, as the alfred-mods Plan tab does. Compute with the unrounded ratio. Before the ratio is live,
+  write `Ratio uncalibrated - estimates as written.` Then the note that Spent and Left are wall clock and the
+  alfred-mods Plan tab shows working time, then `Updated <date time>.`
 - A plan change: an added step gets an estimate and a row. A dropped step stays as `skipped` and leaves the totals.
   A pending step's Estimate can change. A started step's Estimate stays frozen. Each change adds one line under
   the table: `- <date time> <what changed>: total <before> → <after>`.

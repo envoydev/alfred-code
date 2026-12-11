@@ -9,9 +9,12 @@
 // Where the document has a `## Time` section, only that section - from its heading through its closing `---` line - is
 // replaced. Where it has none, the section goes after the header block (the first `# ` title and the lines before the
 // first `## `, `### ` or `---` line), or at the top of a document with no title. A document that does not exist is
-// created with the section. Nothing else in the document changes. The change lines already under the table and the
+// created with the section. Nothing else in the document changes. The plan file must be a `.json` file and the document
+// a `.md` file, both inside the project (the git top-level of the working folder, else the working folder) and neither
+// under `.git` or `.claude`; a path that breaks this is refused, with nothing read, written or made. The change lines already under the table and the
 // `(waited)` marks already in it are kept; `--change` adds one line, `--waited` marks a step. `--now` fixes the clock
 // for tests. Exits 0, or 1 with the reason on stderr when an argument or the plan file is not usable.
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +30,7 @@ const MS_PER_MIN = 60000;
 // A change line the script wrote: `- <date> <time> <what>: total <before> → <after>`. No other bullet is the section's.
 const CHANGE_LINE = /^- \d{4}-\d\d-\d\d \d\d:\d\d .*: total .* → /;
 // A cell bar, not the `\|` a title's own bar is written as.
+const DIVIDER_ROW = /^\|(\s*:?-+:?\s*\|){5}\s*$/;
 const CELL_BAR = /(?<!\\)\|/;
 
 // Minutes as text: `<1m` under a minute, then `45m`, `1h 5m`, `1h`, rounded to the nearest minute.
@@ -70,6 +74,14 @@ function spentOf(step, now)
     return null;
 }
 
+// The cells of a table row of the script's own shape, five columns; null for any other line.
+function tableCells(line)
+{
+    if (!line.startsWith('|')) return null;
+    const cells = line.split(CELL_BAR).slice(1, -1).map((cell) => cell.trim());
+    return cells.length === 5 ? cells : null;
+}
+
 // What the existing section says: the ids marked `(waited)`, the Estimate total of its table, and its change lines.
 export function readExistingSection(lines)
 {
@@ -79,9 +91,8 @@ export function readExistingSection(lines)
     for (const line of lines)
     {
         if (CHANGE_LINE.test(line)) { changes.push(line.trimEnd()); continue; }
-        if (!line.startsWith('|')) continue;
-        const cells = line.split(CELL_BAR).slice(1, -1).map((cell) => cell.trim());
-        if (cells.length < 5) continue;
+        const cells = tableCells(line);
+        if (cells === null) continue;
         if (cells[0] === 'Total') { total = cells[1]; continue; }
         if (cells[2].includes(WAITED)) waited.add(cells[0].split(' ')[0]);
     }
@@ -161,7 +172,8 @@ function fencedLines(lines)
         const marks = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
         if (fence === null)
         {
-            if (marks === null) return false;
+            // A backtick fence's info string has no backtick: a line that starts with inline code opens nothing.
+            if (marks === null || (marks[1][0] === '`' && marks[2].includes('`'))) return false;
             fence = { char: marks[1][0], length: marks[1].length };
             return true;
         }
@@ -170,9 +182,12 @@ function fencedLines(lines)
     });
 }
 
-// A line the script writes into its section: blank, a table row, the Ratio and Updated note (hand-wrapped too), a change line.
-const isOwnLine = (line) => line.trim() === '' || line.startsWith('|') || CHANGE_LINE.test(line)
-    || /^(Ratio |Spent and Left )/.test(line) || /^\d{4}-\d\d-\d\d \d\d:\d\d\.$/.test(line) || /\bUpdated$/.test(line);
+// A line the script writes into its section: a table row of its five columns, the Ratio and Updated note (hand-wrapped
+// too), a change line. A blank line is neither; the scan treats it apart.
+const isNoteLine = (line) => /^(Ratio |Spent and Left )/.test(line) || /^\d{4}-\d\d-\d\d \d\d:\d\d\.$/.test(line) || /\bUpdated$/.test(line);
+const isOwnLine = (line) => tableCells(line) !== null || DIVIDER_ROW.test(line) || CHANGE_LINE.test(line) || isNoteLine(line);
+// The line after a note line that is not blank, a row, a bullet, a heading or a rule continues the note's paragraph.
+const continuesNote = (line) => line.trim() !== '' && !/^(\||- |#|---\s*$)/.test(line);
 
 // The document with its Time section made or replaced. `documentText` is null for a document that does not exist.
 export function applyTimeSection(documentText, options)
@@ -187,21 +202,42 @@ export function applyTimeSection(documentText, options)
     const at = lines.findIndex(open((line) => line.trimEnd() === HEADING));
     if (at !== -1)
     {
-        // The section ends at its first closing rule, or before the first heading of any level. With no closing rule it
-        // ends before the first line that is not the script's own, so prose and bullets after it stay.
+        // The section ends at a closing rule that comes right after a line of the script's own, else before the first
+        // heading of any level or the first line that is not the script's own, so prose and bullets after it stay.
         let end = lines.length;
         let closed = false;
         let firstForeign = -1;
+        let lastOwn = true;
+        let afterNote = false;
+        const foreign = [];
         for (let index = at + 1; index < lines.length; index += 1)
         {
-            if (fenced[index]) { if (firstForeign === -1) firstForeign = index; continue; }
-            if (isRule(lines[index])) { end = index + 1; closed = true; break; }
-            if (isAnyHeading(lines[index])) { end = index; break; }
-            if (firstForeign === -1 && !isOwnLine(lines[index])) firstForeign = index;
+            const line = lines[index];
+            if (!fenced[index])
+            {
+                if (isRule(line))
+                {
+                    if (lastOwn) { end = index + 1; closed = true; }
+                    break;
+                }
+                if (isAnyHeading(line)) { end = index; break; }
+                if (line.trim() === '') { afterNote = false; continue; }
+                const continued = afterNote && continuesNote(line);
+                if (isOwnLine(line) || continued)
+                {
+                    lastOwn = true;
+                    afterNote = isNoteLine(line) || continued;
+                    continue;
+                }
+            }
+            if (firstForeign === -1) firstForeign = index;
+            foreign.push(line);
+            lastOwn = false;
+            afterNote = false;
         }
         if (!closed && firstForeign !== -1) end = firstForeign;
         const inside = lines.slice(at + 1, end);
-        if (closed) for (const line of inside) if (!isOwnLine(line) && !isRule(line)) options.onDrop?.(line);
+        if (closed) for (const line of foreign) options.onDrop?.(line);
         const existing = readExistingSection(inside);
         const rest = lines.slice(end);
         // A section with no closing rule of its own was cut before what follows it: keep a blank line between them.
@@ -250,11 +286,61 @@ function parseArguments(argv)
     return { planFile: positional[0], documentFile: positional[1], waited, change, now: date };
 }
 
+// The folder the script may work in: the git top-level of the working folder, else the working folder, as a real path.
+function projectRoot(cwd)
+{
+    const git = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8' });
+    const top = git.status === 0 && git.stdout.trim() !== '' ? git.stdout.trim() : cwd;
+    return fs.realpathSync(top);
+}
+
+// The real path of a file that may not exist yet: its nearest existing folder resolved, so a link cannot carry it out.
+function realPathOf(target)
+{
+    const tail = [];
+    let current = target;
+    for (;;)
+    {
+        try { return path.join(fs.realpathSync(current), ...[...tail].reverse()); }
+        catch (err)
+        {
+            if (err.code !== 'ENOENT' && err.code !== 'ENOTDIR') throw err;
+            // A link that points nowhere would let a write land at its target.
+            try { fs.lstatSync(current); throw new Error('a link that points nowhere'); }
+            catch (inner) { if (inner.code !== 'ENOENT' && inner.code !== 'ENOTDIR') throw inner; }
+            const parent = path.dirname(current);
+            if (parent === current) return target;
+            tail.push(path.basename(current));
+            current = parent;
+        }
+    }
+}
+
+// The real path of an argument the script may use: a file of the given kind inside the project, never under .git or
+// .claude. Throws a short message, never a file's content.
+function checkedPath(label, argument, extension, root, cwd)
+{
+    const wanted = `the ${label} must be a ${extension} file: ${argument}`;
+    const absolute = path.resolve(cwd, argument);
+    if (!absolute.toLowerCase().endsWith(extension)) throw new Error(wanted);
+    const real = realPathOf(absolute);
+    if (!real.toLowerCase().endsWith(extension)) throw new Error(wanted);
+    const relative = path.relative(root, real);
+    if (relative === '' || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative))
+        throw new Error(`the ${label} is outside the project: ${argument}`);
+    if (relative.split(path.sep).some((part) => part === '.git' || part === '.claude'))
+        throw new Error(`the ${label} is under .claude or .git: ${argument}`);
+    return real;
+}
+
 function readPlanSteps(planFile)
 {
+    let text;
+    try { text = fs.readFileSync(planFile, 'utf8'); }
+    catch { throw new Error(`cannot read the plan file ${planFile}`); }
     let plan;
-    try { plan = JSON.parse(fs.readFileSync(planFile, 'utf8')); }
-    catch (err) { throw new Error(`cannot read the plan file ${planFile}: ${err.message}`); }
+    try { plan = JSON.parse(text); }
+    catch { throw new Error(`the plan file is not valid JSON: ${planFile}`); }
     if (!Array.isArray(plan?.steps)) throw new Error(`the plan file ${planFile} has no steps[]`);
     for (const step of plan.steps)
     {
@@ -267,18 +353,22 @@ function readPlanSteps(planFile)
 function main(argv)
 {
     const { planFile, documentFile, waited, change, now } = parseArguments(argv);
-    const steps = readPlanSteps(planFile);
+    const cwd = fs.realpathSync(process.cwd());
+    const root = projectRoot(cwd);
+    const planPath = checkedPath('plan file', planFile, '.json', root, cwd);
+    const documentPath = checkedPath('document', documentFile, '.md', root, cwd);
+    const steps = readPlanSteps(planPath);
     for (const id of waited)
         if (!steps.some((step) => step.id === id)) throw new Error(`--waited names ${id}, which is not a step of the plan`);
 
     let documentText = null;
-    try { documentText = fs.readFileSync(documentFile, 'utf8'); }
-    catch (err) { if (err.code !== 'ENOENT') throw err; }
+    try { documentText = fs.readFileSync(documentPath, 'utf8'); }
+    catch (err) { if (err.code !== 'ENOENT') throw new Error(`cannot read the document ${documentFile}`); }
 
     const onDrop = (line) => console.error(`plan-time: dropped from the ${HEADING} section: ${line}`);
     const result = applyTimeSection(documentText, { steps, now, waited: new Set(waited), change, onDrop });
-    fs.mkdirSync(path.dirname(path.resolve(documentFile)), { recursive: true });
-    fs.writeFileSync(documentFile, result);
+    fs.mkdirSync(path.dirname(documentPath), { recursive: true });
+    fs.writeFileSync(documentPath, result);
     console.log(`plan-time: wrote the ${HEADING} section of ${documentFile} (${steps.length} steps)`);
 }
 
