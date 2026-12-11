@@ -1518,7 +1518,7 @@ test('failed work: single-quoted commit text, the index check, the commit-did-no
         'git diff --cached --name-only',                                         // the commit takes the whole index
         'only the `move:` and `mixed:` paths',
         'commit did not land',
-        '`!! the branch record could not be written`',
+        '`!! the branch record could not be written ...`',
         'a project pre-commit hook fails',
         'switch back to the working branch',
         'keep them out of any commit checkpoint',
@@ -1538,13 +1538,36 @@ test('failed work: single-quoted commit text, the index check, the commit-did-no
         assert.strictEqual(failed.slice(Math.max(0, m.index - 'node .claude/hooks/'.length), m.index), 'node .claude/hooks/', 'the engine path at one call');
 });
 
+// The final fix pass: the text a model follows where the route was silent - no move line, a parked call, the shell characters of a note.
+test('failed work: no branch where nothing moves, the note text the permission hook passes, a parked call', () =>
+{
+    const failed = folded(section(readRepo(...MECHANICS), 'Failed work under auto-run'));
+    for (const piece of [
+        'It prints only where a `move:` line does',
+        'No `move:` line and no `!!` line',
+        'there is no branch. Run no step 2',
+        '`Start here:` names no branch for that task',
+        'keep them out of every other task\'s commit checkpoint',
+        'The permission hook parks a commit text that holds `<`, `>`, `$`, a backtick, `=` or the word `tee`',
+        'each of `<`, `>`, `$`, a backtick and `=` replaced by a space and the word `tee` left out',
+        'A git call the permission hook parks while the user is away',
+        'is not retried, reshaped or routed around: list that call under Left for you',
+        '`Broke:` names the task, \'no branch\' and the note\'s first line',
+        'has \'no branch\' on `Broke:`',
+        '`!! the branch record could not be written ...` or `!! no session id ...`: the commit gate will not pass the commit, so run no step 2',
+        'Scope beyond the plan: the task is marked blocked',
+        'A decision the plan left open that the code now forces: the run takes the option the codebase\'s precedent favours',
+    ])
+        assert.ok(failed.includes(piece), `the section names: ${piece}`);
+});
+
 // Fix round 2 of Task 5: the route a model takes where the text was silent or wrong.
 test('failed work: the unstage, the one blocked rule, the GIT_ names and the step-2 inputs', () =>
 {
     const failed = folded(section(readRepo(...MECHANICS), 'Failed work under auto-run'));
     for (const piece of [
         'unstage only the paths this run added for the move (`git restore --staged -- <those paths>`)',
-        'never anything the user staged',
+        'a path the user staged before the run cannot be told',
         'marked blocked with its need',
         '`needs:` on stdin',
         'it never re-scopes the approved plan alone',
@@ -1571,7 +1594,7 @@ test('failed work: no blocked-task ask while the user is away, the staged and em
         'puts no blocked-task ask',
         'a decision only the user can make',
         'Where step 2 ran, unstage and switch back',
-        'a `mixed:` path the user had staged stays staged',
+        'a path the user staged before the run cannot be told',
         '`git branch -d <the name>`',
         '`Start here:` names no branch for that task',
     ])

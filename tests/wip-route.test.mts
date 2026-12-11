@@ -22,6 +22,7 @@ process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 
 const ENGINE = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'plan-status.js');
+const PARK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'permission-park.js');
 const AWAY = 's-away';
 const NOTE = 'npm test - 1 failing on the export';
 const DECISION_PRECEDENT = 'no precedent - failed task kept apart';
@@ -76,6 +77,16 @@ const typed = (argv: string[]): string => ['git', ...argv].map(quoted).join(' ')
 const gate = (w: Work, command: string) => runIn('guard-ungated-commit.js',
     { session_id: AWAY, cwd: w.dir, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, transcript_path: w.transcript },
     { env: { ...process.env, CLAUDE_PROJECT_DIR: w.dir }, cwd: w.dir });
+// The permission-park hook's answer to one Bash call while the user is away: 'allow', 'deny' (parked) or '' (no output).
+function parkAnswer(w: Work, command: string): string
+{
+    const payload = { session_id: AWAY, cwd: w.dir, hook_event_name: 'PermissionRequest', permission_mode: 'default', tool_name: 'Bash', tool_input: { command }, transcript_path: w.transcript };
+    const r = spawnSync(process.execPath, [PARK], { input: JSON.stringify(payload), encoding: 'utf8',
+        env: { ...process.env, CLAUDE_PROJECT_DIR: w.dir, ALFRED_CODE_GUARD_LEVEL: 'medium', ALFRED_CODE_HOOK_LOG_DIR: path.join(TMP, 'hook-log') } });
+    return /"behavior":"(allow|deny)"/.exec(r.stdout)?.[1] ?? '';
+}
+// The skill's rule for the note in both `-m` texts: each of < > $ ` = becomes a space, and the word tee is left out.
+const cleaned = (text: string): string => text.replace(/[<>$`=]/g, ' ').replace(/\btee\b/g, '');
 const ledger = (w: Work): Array<Record<string, unknown>> =>
 {
     try { return fs.readFileSync(path.join(w.dir, '.alfred', 'statistics', 'hook-blocks', `${AWAY}.jsonl`), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); }
@@ -86,6 +97,7 @@ function step(w: Work, ...argv: string[]): Out
 {
     const verdict = gate(w, typed(argv));
     assert.strictEqual(verdict.status, 0, `the gate lets '${typed(argv)}' through: ${verdict.stderr}`);
+    assert.strictEqual(parkAnswer(w, typed(argv)), 'allow', `the permission hook answers '${typed(argv)}' while the user is away`);
     const r = spawnSync('git', argv, { cwd: w.dir, encoding: 'utf8', env: testGitEnv() });
     assert.strictEqual(r.status, 0, `'${typed(argv)}' ran: ${r.stderr}`);
     return out(r);
@@ -107,7 +119,7 @@ function failAndMove(w: Work, id: string, branch: string, why = NOTE): Out
     step(w, 'add', '--', ...moving);
     const staged = step(w, 'diff', '--cached', '--name-only').lines.sort();
     assert.deepStrictEqual(staged, moving, 'the index holds only the move paths');
-    step(w, 'commit', '-m', `wip: task ${id} - ${why}`, '-m', `${why}; tried the repair route; next, read the export test`);
+    step(w, 'commit', '-m', `wip: task ${id} - ${cleaned(why)}`, '-m', `${cleaned(why)}; tried the repair route; next, read the export test`);
     step(w, 'switch', from);
     return failed;
 }
@@ -247,4 +259,35 @@ test('tasks that started together keep every path for each other', () =>
     assert.ok(!failed.lines.some((l) => l.startsWith('wip-branch:')), `nothing moves, so no branch is named: ${failed.out}`);
     assert.strictEqual(git(w, 'branch', '--list', 'wip/*'), '', 'the engine creates no branch');
     assert.strictEqual(fs.readFileSync(path.join(w.dir, 'c.txt'), 'utf8'), body('c'), 'the work stays in the tree');
+});
+
+// The review's input: an error line with the characters the permission hook parks. Typed raw it is parked; cleaned as the skill
+// says, every step of the route passes the commit gate and the permission hook, and the unstage and the branch delete of the
+// commit-did-not-land route pass the hook too.
+const ERROR_LINE = 'AssertionError: expected 2 > 1 at Object.<anonymous> (export.test.mts:3) with $x, a=1 and a tee word';
+test('a note with shell characters: raw it is parked, cleaned the route passes the permission hook', () =>
+{
+    const w = repo();
+    startTask(w, '1');
+    put(w, 'n1.txt', body('n1'));
+    const raw = typed(['commit', '-m', `wip: task 1 - ${ERROR_LINE}`, '-m', ERROR_LINE]);
+    assert.strictEqual(parkAnswer(w, raw), 'deny', 'the raw error line is parked');
+    for (const bad of ['<', '>', '$', '`', '(a=1', 'tee']) assert.strictEqual(parkAnswer(w, typed(['commit', '-m', `wip: x ${bad}`, '-m', 'y'])), 'deny', `a text holding ${bad} is parked`);
+    const failed = failAndMove(w, '1', 'wip/demo-t1', ERROR_LINE);
+    assert.deepStrictEqual(failed.lines.filter((l) => /^move:/.test(l)), ['move: n1.txt']);
+    assert.strictEqual(parkAnswer(w, typed(['commit', '-m', `wip: task 1 - ${cleaned(ERROR_LINE)}`, '-m', cleaned(ERROR_LINE)])), 'allow');
+    const message = git(w, 'log', '-1', '--format=%B', 'wip/demo-t1');
+    assert.ok(message.includes('expected 2   1 at Object. anonymous  (export.test.mts:3) with  x, a 1 and a  word'), message);
+
+    // the commit-did-not-land route: unstage what the run staged, switch back, delete the empty branch
+    startTask(w, '2');
+    put(w, 'b.txt', body('b'));
+    step(w, 'switch', '-c', 'wip/demo-t2');
+    step(w, 'add', '--', 'b.txt');
+    step(w, 'restore', '--staged', '--', 'b.txt');
+    step(w, 'switch', 'develop');
+    step(w, 'branch', '-d', 'wip/demo-t2');
+    assert.strictEqual(git(w, 'branch', '--list', 'wip/demo-t2'), '', 'the empty branch is gone');
+    assert.strictEqual(fs.readFileSync(path.join(w.dir, 'b.txt'), 'utf8'), body('b'), 'the work stays in the tree');
+    for (const command of ['git branch -D wip/demo-t2', 'git branch -d develop', 'git restore --staged -- .env']) assert.strictEqual(parkAnswer(w, command), 'deny', `${command} is parked`);
 });
