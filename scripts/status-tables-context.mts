@@ -30,7 +30,7 @@ export const defaultRun: Runner = (argv, opts) =>
 
 export interface Reply { status: number | null; out: string; err: string; why: string }
 export interface PluginRow { id: string; name: string; market: string; version: string; scope: string; enabled: boolean; errors: string[]; details: string[]; installPath: string }
-export interface WorkspaceView { child: boolean; inWorkspace: boolean; own: Set<string>; ignored: string[]; ruleLines: string[] }
+export interface WorkspaceView { child: boolean; inWorkspace: boolean; own: Set<string>; ignored: string[]; ruleLines: string[]; lines: string[] }
 
 export interface Ctx
 {
@@ -127,7 +127,7 @@ export function makeCtx(o: { root: string; pluginRoot: string; run: Runner; env:
             const field = (key: string): string => (lines.find((l) => l.startsWith(`${key}: `)) ?? '').slice(key.length + 2).trim();
             const role = field('role');
             const names = (value: string): string[] => (value === '' || value === '-' ? [] : value.split(',').map((s) => s.trim()).filter(Boolean));
-            return { child: /^child of/.test(role), inWorkspace: /^(child of|root)/.test(role), own: new Set(names(field('own'))), ignored: names(field('ignored')), ruleLines: lines.filter((l) => l.startsWith('rules: ')) };
+            return { child: /^child of/.test(role), inWorkspace: /^(child of|root)/.test(role), own: new Set(names(field('own'))), ignored: names(field('ignored')), ruleLines: lines.filter((l) => l.startsWith('rules: ')), lines };
         }),
         carried: once((): { skills: string[]; agents: string[] } =>
         {

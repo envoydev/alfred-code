@@ -629,10 +629,15 @@ test('every command that runs the installer runs the SEED, and names the shell s
 // capture skill's script, at a path this tree ships.
 test('PF1: status shows a plans row from the engine\'s list and check --all', () =>
 {
-    const status = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'status.md'), 'utf8').replace(/\s+/g, ' ');
-    assert.match(status, /`plans`: one call, `node \.claude\/hooks\/plan-status\.js list ; node \.claude\/hooks\/plan-status\.js check --all`/);
-    assert.match(status, /each `!! <id>: <problem>` line of `check --all`/);
-    assert.match(status, /engine not installed - \/alfred-code:update copies it/);
+    // Step 2 is one call (D3 lift): the row rules are status-tables-general-rows.mts', pinned by status-tables-general.test.mts; the calls are the effects file's.
+    const status = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'status.md'), 'utf8');
+    assert.ok(status.includes('node "${CLAUDE_PLUGIN_ROOT}/scripts/status-tables.js" --root . --areas general'), 'status runs the general area');
+    const scripts = path.join(import.meta.dirname, '..', 'scripts');
+    const effects = fs.readFileSync(path.join(scripts, 'status-tables-general.mts'), 'utf8');
+    assert.match(effects, /'\.claude', 'hooks', 'plan-status\.js'/);
+    assert.match(effects, /\[engine, 'list'\]/);
+    assert.match(effects, /\[engine, 'check', '--all'\]/);
+    assert.match(fs.readFileSync(path.join(scripts, 'status-tables-general-constants.mts'), 'utf8'), /engine not installed - \/alfred-code:update copies it/);
     assert.doesNotMatch(status, /CLAUDE_PLUGIN_ROOT[^`]*plan-status/, 'the project\'s copy, as the skills call it');
 });
 
@@ -800,8 +805,11 @@ test('status: read-only from the running plugin - stamp state, health columns, u
         assert.ok(areas.includes(call), `status-tables makes the call ${call}`);
     assert.match(flat(cmdBody('validate')), /At a workspace root the advisory covers the root and each child, each row carrying its `<rel>: `/);
     assert.match(f, /Presence, never the value: the script reads a secret key only through `stack\/hooks\/guard-secret-value\.js --presence`/);
-    for (const row of ['stack version \\(stamp\\)', 'running plugin', 'scope', 'docs root', 'initialised'])
-        assert.match(status, new RegExp(`^\\| ${row} \\|`, 'm'), `the general table has its ${row} row`);
+    // Step 2 is one call (D3 lift): the general table's rows are the script's, in status-tables-general-rows.mts.
+    assert.ok(status.includes('--root . --areas general'), 'status runs the general area');
+    const rowsFile = fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'status-tables-general-rows.mts'), 'utf8');
+    for (const row of ['stack version (stamp)', 'running plugin', 'scope', 'docs root', 'initialised'])
+        assert.ok(rowsFile.includes(`'${row}'`), `the general table has its ${row} row`);
     // Review finding 10: the transcript folder is derived by the analyzer from its own cwd, by Claude Code's rule - every
     // non-alphanumeric character a dash - and no body builds it with `pwd | sed` (Git Bash's `pwd` is not the native path
     // Claude Code names the folder from).
