@@ -54,30 +54,6 @@ asks by hand to add one skill (2026-12-08).
 - **The close** names each ask not put with the option it took, in one line, and that `/alfred-code:configure` with
   nothing after it walks every area.
 
-**This run needs NO conversation context - so it is worth MOVING, but only out of a session that
-is actually loaded.** Measure before you ask: this session's own per-message context is `input +
-cache_read + cache_creation` off the last assistant message in the transcript. Ask ONLY when that
-figure is past the same trigger `guard-fresh-session-start.js` uses - the tier's own absolute
-trigger, `ALFRED_CODE_CONTEXT_WINDOW_FOR_1M` (default 400,000) on a window of 1M or more,
-`ALFRED_CODE_CONTEXT_WINDOW_FOR_300K` (default 280,000) on one of 300k up to 1M, or
-`ALFRED_CODE_CONTEXT_WINDOW_FOR_200K` (default 180,000) on one of 200k up to 300k - the window is the session
-model's own capacity, its row in `.claude/hooks/model-windows.json`; with no row, a window under 200k or a tier left
-unset, the trigger is `ALFRED_CODE_CONTEXT_WINDOW_DEFAULT` (default 180,000) itself - or when that hook has already
-injected the ask into this turn. Below the
-trigger, or when the figure cannot be read at all, or with `ALFRED_CODE_AUTO_COMPACT=1` or the tier's trigger at `0` (no fresh-session offer
-then), SKIP the ask silently and start step 1: an ask
-with no measurement behind it is the failure this replaced (measured: it fired on the FIRST message
-of a brand-new session, twice in one run, and could quote no number when the user challenged it).
-Never author the decision in prose either way.
-
-When it does fire, put it through AskUserQuestion: run here anyway, or run in a fresh session
-(recommended), quoting the figure you measured - never one measured in some other session. Every
-answer names its next action: fresh session -> give the paste-ready one-liner and end the turn;
-run here -> start step 1 now; not now -> say what is owed and end the turn. If a redirect displaces
-the ask, re-offer it ONCE. Measured: this command's siblings entered at 131,345 and 168,516 tokens
-per message with no ask at all, and one of them authored its own prose decision that was never put
-to the user.
-
 **THE PLUGIN CACHE IS THE SNAPSHOT - the common run downloads nothing** - the shared contract lives at
 `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/source-protocol.md`; read it first, in ONE Bash `cat`, and hold the whole run to
 it: resolve the snapshot once into `$TMP/repo` - copied from the newest valid plugin-cache entry, downloaded only when there is none (the reference owns the fallback), use every tool
@@ -144,6 +120,11 @@ comparable banner by banner; the content varies, the skeleton never does.
   to configure yet. `worktree-of-installed <main>` -> print exactly 'This is a git worktree of <main>, which holds the install - run /alfred-code:configure from there' and stop - a worktree shares that checkout's install, and nothing is written into this tree, or into that one from here. `legacy-unstamped` (a legacy copy-route install that never wrote a stamp) -> stop and route to `/alfred-code:update`,
   which reads its picks off disk and writes the stamp; configure runs after it. `installed` / `initialised` -> go on. Every scope keeps the stamp, the library copies and the
   settings in the project's `.claude/`, so there is one mode.
+- **The context gate.** This run needs no conversation context, so a loaded session is worth leaving. Run the state call with the gate behind it, in one Bash call: `; node "$TMP/repo/scripts/context-gate.js" --walk configure`. After the state word it prints one `context:` line. Read the line only on `installed` / `initialised`.
+  - On `ask`, put the ask through AskUserQuestion, quoting the line's figure: run in a fresh session (Recommended), or run here. A turn where the fresh-session hook already injected that ask gets the ask whatever the line says.
+  - On `skip`, start step 1 with no word about it.
+  - Every answer names its next action. Fresh session: remove `$TMP` as the 'Clean up' section says, give the paste-ready one-liner and end the turn. Run here: start step 1 now. Not now: remove `$TMP`, say what is owed and end the turn. If a redirect displaces the ask, re-offer it once.
+
 - **Which joined children this run includes** - one call, before the inventory call below, so the ask (if any) comes before
   the inventory table is printed:
 

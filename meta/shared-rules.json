@@ -4145,7 +4145,7 @@
       ]
     },
     "where-to-run-ask-threshold": {
-      "_note": "The guided commands' step-0 'where to run it' ask is THRESHOLDED, not unconditional: it fires only past the same trigger guard-fresh-session-start.js uses (the resolved window's own tier trigger - ALFRED_CODE_CONTEXT_WINDOW_FOR_1M, default 400000, _FOR_300K, default 280000, or _FOR_200K, default 180000; the window is the model's own capacity and takes the largest tier it reaches, and a session with no tier - an unlisted model, a window under 200k, a tier left unset - takes ALFRED_CODE_CONTEXT_WINDOW_DEFAULT, default 180000, as the trigger itself), or when that hook has already injected it. Below the trigger, or with no readable context figure at all, the run starts silently - measured: the unconditional prose form fired on the FIRST message of a brand-new session, twice in one run, with no number behind it. The hook owns the trigger; each command body restates it so the walk and the gate can never sit on different numbers. update.md carries no copy: its step 0 acts on the hook note alone and never measures (audit 2026-10-11, session 5e550049: a prose-measured step 0 narrated its own skip), and setup-plugin.test.mts holds the note text it quotes to the hook.",
+      "_note": "The guided commands' step-0 'where to run it' ask is THRESHOLDED, not unconditional: it fires only past the same trigger guard-fresh-session-start.js uses (the resolved window's own tier trigger - ALFRED_CODE_CONTEXT_WINDOW_FOR_1M, default 400000, _FOR_300K, default 280000, or _FOR_200K, default 180000; the window is the model's own capacity and takes the largest tier it reaches, and a session with no tier - an unlisted model, a window under 200k, a tier left unset - takes ALFRED_CODE_CONTEXT_WINDOW_DEFAULT, default 180000, as the trigger itself), or when that hook has already injected it. Below the trigger, or with no readable context figure at all, the run starts silently - measured: the unconditional prose form fired on the FIRST message of a brand-new session, twice in one run, with no number behind it. The hook owns the trigger; init.md restates it so the walk and the gate can never sit on different numbers. configure.md and validate.md carry no copy: they run scripts/context-gate.js, which reads the trigger from fresh-session.mts itself. update.md carries no copy: its step 0 acts on the hook note alone and never measures (audit 2026-10-11, session 5e550049: a prose-measured step 0 narrated its own skip), and setup-plugin.test.mts holds the note text it quotes to the hook.",
       "owner": {
         "file": "stack/hooks/fresh-session.mts",
         "marker": "The trigger is an ABSOLUTE token count per WINDOW TIER"
@@ -4153,14 +4153,6 @@
       "sites": [
         {
           "file": "setup-plugin/commands/init.md",
-          "marker": "or when that hook has already injected the ask into this turn"
-        },
-        {
-          "file": "setup-plugin/commands/configure.md",
-          "marker": "or when that hook has already injected the ask into this turn"
-        },
-        {
-          "file": "setup-plugin/commands/validate.md",
           "marker": "or when that hook has already injected the ask into this turn"
         }
       ]

@@ -967,6 +967,81 @@ export function contextNow(tail: number = 64 * 1024): number {
     return start > 0 && tail < 1024 * 1024 ? contextNow(1024 * 1024) : 0;
   } catch { return 0; }
 }
+// The usage of the last main-session reply in the text of a transcript's TAIL (the guard's own file read and its 8MB
+// retry stay with the caller; the context-gate script reads the same way). A `<synthetic>` row's zero usage is skipped,
+// a compaction boundary resets (the usage above it is the pre-compaction context, audit 2026-10-10 C08), and a first line
+// the tail window cut in two parses as nothing. The raw usage object comes back, so a caller sums what it needs.
+export function usageFromTail(text: string): Usage | null {
+  let usage: Usage | null = null;
+  for (const line of text.split('\n')) {
+    if (line.includes('"compact_boundary"') && /"subtype"\s*:\s*"compact_boundary"/.test(line)) { usage = null; continue; }
+    if (!line.includes('"assistant"')) continue;
+    try {
+      const o = JSON.parse(line);
+      if (o.type === 'assistant' && o.message && o.message.usage && o.message.model !== '<synthetic>') usage = o.message.usage;
+    } catch { /* partial first line of the tail window - skip */ }
+  }
+  return usage;
+}
+// A `user` record the harness wrote is not the user speaking. Measured 2026-09-14: a slash skill's
+// own body lands as an `isMeta` user record on the very next line, so every run's FIRST sub-skill
+// call read its own start as a prior run and offered a fresh session inside a fresh session.
+// The other harness-written kinds in the corpus: compact summaries, local-command output and
+// task notifications.
+export function isHumanTurn(line: string): boolean {
+  let row;
+  try { row = JSON.parse(line); } catch { return false; }
+  if (row.type !== 'user' || row.isMeta || row.isCompactSummary) return false;
+  const c = row.message && row.message.content;
+  const t = typeof c === 'string' ? c : (Array.isArray(c) ? (c.find((x: { type?: string }) => x && x.type === 'text') || {}).text || '' : '');
+  return !/^\s*<(local-command-stdout|local-command-caveat|task-notification)>/.test(t);
+}
+// A RUN is what the user typed: the slash route's `<command-name>` marker in a HUMAN turn's own prompt.
+const RUN_MARKER_RE = /<command-name>\s*\/?([A-Za-z0-9:_-]+)\s*<\/command-name>/;
+// ...and an answer is not a RUN until it WORKED: audit 2026-10-20 C13 - the model gate's one-line refusal
+// ('switch to Sonnet and run it again'), after a single probe call, read as a finished run and the re-typed command was
+// told to start a fresh session. A run counts once its answer made RUN_MIN_CALLS tool calls, the whole run's calls
+// counted across the human turns inside it; an ask is a call, so a run that stopped to ask and went on still counts.
+const RUN_MIN_CALLS = 2;
+// One of this stack's own guided commands: `/alfred-code:<name>` (the plugin namespace, never another plugin's).
+const isGuidedWalk = (name: string): boolean => /^alfred-code:[A-Za-z0-9_-]+$/.test(name);
+// Did an EARLIER typed run finish before the newest human turn? `text` is a transcript tail (the guard reads 8MB of it).
+// `isRun` says which command names are runs (the guard passes its orchestration list; the default is a guided walk of
+// this stack). `expanding`: the command being judged is not on disk yet (UserPromptExpansion fires as it expands), so it
+// is itself the human turn after the last answered run, which the final line counts.
+// The marker as text anywhere else is not a run - measured 2026-09-15, 28 of 73 markers in the corpus sat in tool results
+// (a `sed` over a test file, a transcript dump), and one replayed session was offered a fresh session for a run nobody
+// typed. A `Skill` tool_use is NOT a run either: a solve flow calls its own phases that way, and its approval step puts a
+// human turn between them, so counting them read ONE gated cycle as a chain (measured 2026-09-14).
+// ONE test does both jobs: an earlier run counts only when a HUMAN turn follows it - a `user` record that is not a
+// tool_result. That excludes the prompt being judged whether or not its row is on disk yet, because nothing human follows
+// it. It also keeps the SAME command chained twice, which matching the last hit by NAME did not.
+// ...and a typed marker is not a RUN until the model answered it. Measured (AUDIT/_tools/dupslash.js): 7 of 115 sessions
+// re-submitted an orchestration command before any assistant turn - a mis-typed or superseded command, or a double
+// submit 3-4s apart - and the human turn that followed made this read the abandoned one as a finished prior run. Worst
+// case: a fresh post-`/clear` build resume was told to start a fresh session, the user rejected the ask and quit with 0
+// of 2 tasks built and 100% of the session's 86.7k tokens spent on the detour. So the marker needs a real ASSISTANT turn
+// between it and the next human turn: a run nobody answered carried no history for the next run to re-send.
+export function priorWalkFromTail(text: string, { isRun = isGuidedWalk, expanding = false }: { isRun?: (name: string) => boolean, expanding?: boolean } = {}): boolean {
+  let seenRun = false;
+  let calls = 0;
+  for (const line of text.split('\n')) {
+    if (!line.trim()) continue;
+    // A row that carries BOTH type strings is a user row quoting a transcript, not an answer:
+    // it is skipped, which errs toward making no offer - the direction the measured harm was in.
+    if (seenRun && /"type"\s*:\s*"assistant"/.test(line) && !/"type"\s*:\s*"user"/.test(line)
+        && !/"model"\s*:\s*"<synthetic>"/.test(line)) {
+      calls += (line.match(/"type"\s*:\s*"tool_use"/g) || []).length;
+      continue;
+    }
+    if (!line.includes('"type":"user"') || line.includes('"tool_result"') || !isHumanTurn(line)) continue;
+    if (seenRun && calls >= RUN_MIN_CALLS) return true;
+    const c = (JSON.parse(line).message || {}).content;
+    const m = RUN_MARKER_RE.exec(typeof c === 'string' ? c : (Array.isArray(c) ? c.map((x: { type?: string, text?: string }) => (x && x.type === 'text' && x.text) || '').join('\n') : ''));
+    if (m && isRun(m[1] as string)) { seenRun = true; calls = 0; }
+  }
+  return expanding && seenRun && calls >= RUN_MIN_CALLS;
+}
 // ---- the asks this session answered (moved from guard-stop-contract.js, audit 2026-10-08) ------------------------------
 // The transcript's bytes from `from` on, the newest `max` at most; '' when there is none.
 function transcriptText(from: number = 0, max: number = 512 * 1024): string {

@@ -258,6 +258,28 @@
         "flags": {}
       }
     },
+    "scripts/context-gate.js": {
+      "": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--walk": [
+            {
+              "kind": "literal",
+              "value": "configure"
+            },
+            {
+              "kind": "literal",
+              "value": "validate"
+            }
+          ]
+        },
+        "required": [
+          "--walk"
+        ]
+      }
+    },
     "scripts/derive-state.js": {
       "": {
         "positionals": [

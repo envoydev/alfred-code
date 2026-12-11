@@ -11,34 +11,6 @@ discipline as the sibling commands - drive it interactively, walk one layer at a
 evidence/prerequisite before acting, never add or remove without consent. `stack-select.js` does
 the deterministic work; you orchestrate.
 
-**This run needs NO conversation context - so it is worth MOVING, but only out of a session that
-is actually loaded.** Measure before you ask: this session's own per-message context is `input +
-cache_read + cache_creation` off the last assistant message in the transcript. Ask ONLY when that
-figure is past the same trigger `guard-fresh-session-start.js` uses - the tier's own absolute
-trigger, `ALFRED_CODE_CONTEXT_WINDOW_FOR_1M` (default 400,000) on a window of 1M or more,
-`ALFRED_CODE_CONTEXT_WINDOW_FOR_300K` (default 280,000) on one of 300k up to 1M, or
-`ALFRED_CODE_CONTEXT_WINDOW_FOR_200K` (default 180,000) on one of 200k up to 300k - the window is the session
-model's own capacity, its row in `.claude/hooks/model-windows.json`; with no row, a window under 200k or a tier left
-unset, the trigger is `ALFRED_CODE_CONTEXT_WINDOW_DEFAULT` (default 180,000) itself - or when that hook has already
-injected the ask into this turn. One more case fires it regardless of the figure: this session already ran ANOTHER guided walk (a
-`/alfred-code:` command completed earlier in this chat). That history is pure carry for a run that needs
-none of it, and an absolute trigger never catches it - measured, a validate chained behind an update
-re-sent that history on all 24 of its messages at 121.7k per message, well under every tier's number.
-Below the
-trigger and with no earlier guided run, or when the figure cannot be read at all, or with `ALFRED_CODE_AUTO_COMPACT=1` or the tier's trigger at `0` (no fresh-session offer
-then), SKIP the ask silently and start step 1: an ask
-with no measurement behind it is the failure this replaced (measured: it fired on the FIRST message
-of a brand-new session, twice in one run, and could quote no number when the user challenged it).
-Never author the decision in prose either way.
-
-When it does fire, put it through AskUserQuestion: run here anyway, or run in a fresh session
-(recommended), quoting the figure you measured - never one measured in some other session. Every
-answer names its next action: fresh session -> give the paste-ready one-liner and end the turn;
-run here -> start step 1 now; not now -> say what is owed and end the turn. If a redirect displaces
-the ask, re-offer it ONCE. Measured: this command's siblings entered at 131,345 and 168,516 tokens
-per message with no ask at all, and one of them authored its own prose decision that was never put
-to the user.
-
 **THE PLUGIN CACHE IS THE SNAPSHOT - the common run downloads nothing but a newer release** - read `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/source-protocol.md`
 in ONE Bash `cat` before step 1 and hold the whole run to it: resolve the snapshot once into `$TMP/repo` - copied from the newest valid plugin-cache entry, downloaded only when there is none, use
 `stack-select.js` / the graph / `recommendations.json` / the installer from that snapshot, hand
@@ -59,6 +31,11 @@ installer call so the read-back and the apply read and write the settings file t
 (`.claude/settings.local.json`, the stack's settings file at every scope, laid over `.claude/settings.json`;
 a stack row is written back to the local file). One installer on
 every OS.
+
+**The context gate.** This run needs no conversation context, so a loaded session is worth leaving. Run the state call with the gate behind it, in one Bash call: `; node "$TMP/repo/scripts/context-gate.js" --walk validate`. After the state word it prints one `context:` line. Read the line only on `installed` / `initialised`.
+- On `ask`, put the ask through AskUserQuestion, quoting the line's figure (the line `context: earlier guided walk - ask` has none: say that an earlier guided walk ran in this chat): run in a fresh session (Recommended), or run here. A turn where the fresh-session hook already injected that ask gets the ask whatever the line says.
+- On `skip`, start step 1 with no word about it.
+- Every answer names its next action. Fresh session: remove `$TMP` as the 'Clean up' section says, give the paste-ready one-liner and end the turn. Run here: start step 1 now. Not now: remove `$TMP`, say what is owed and end the turn. If a redirect displaces the ask, re-offer it once.
 
 **Every ask in this run goes through the AskUserQuestion tool** - concrete options, the recommended one
 marked, free text via Other; a prose question or a bare stop-and-wait is invalid (measured: prose asks

@@ -58,7 +58,7 @@ export function transcriptRows({ sid, project, plan, firstMs, lastMs, marker = '
 }
 
 // Claude Code names a project's transcript folder after its path, every non-alphanumeric as '-'.
-const encodeProject = (dir: string): string => dir.replace(/[^A-Za-z0-9]/g, '-');
+export const encodeProject = (dir: string): string => dir.replace(/[^A-Za-z0-9]/g, '-');
 
 export function makeSession(opts: FixtureOptions = {}): Fixture
 {

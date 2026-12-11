@@ -368,7 +368,7 @@ try { fresh = require(nodePath.join(import.meta.dirname, 'fresh-session.mts')) a
   // the stand-in names only what the code below reads of the engine, so it is cast to the engine's type
   fresh = {
     use() {}, freshAt: (k: unknown, d: unknown) => d, FRESH_AT_200K: 0, FRESH_AT_300K: 0, FRESH_AT_1M: 0, FRESH_OFF: true, COMPACT_INSTEAD: false,
-    sessionModelId: () => null, tableWindow: () => null, recordSessionModel: () => false, knownWindow: () => null,
+    sessionModelId: () => null, tableWindow: () => null, usageFromTail: () => null, priorWalkFromTail: () => false, isHumanTurn: () => false, recordSessionModel: () => false, knownWindow: () => null,
     ctxThreshold: () => null, coldFloor: () => null, worthResuming: () => false,
     freshVerdict: () => ({ pays: false }), verdictProbe: () => null, payText: () => '', notPayText: () => '',
     transcriptSize: () => 0, freshAskAnsweredThisTurn: () => false, askAnsweredSince: () => true, autoCompactWindow: () => null,
@@ -1819,16 +1819,7 @@ function lastUsage(tail = 512 * 1024) {
     const fd = fs.openSync(p, 'r');
     const buf = Buffer.alloc(size - start);
     try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
-    let usage = null;
-    for (const line of buf.toString('utf8').split('\n')) {
-      // the usage above a compaction boundary is the pre-compaction context (audit 2026-10-10 C08)
-      if (line.includes('"compact_boundary"') && /"subtype"\s*:\s*"compact_boundary"/.test(line)) { usage = null; continue; }
-      if (!line.includes('"assistant"')) continue;
-      try {
-        const o = JSON.parse(line);
-        if (o.type === 'assistant' && o.message && o.message.usage && o.message.model !== '<synthetic>') usage = o.message.usage;
-      } catch { /* partial first line of the tail window - skip */ }
-    }
+    const usage = fresh.usageFromTail(buf.toString('utf8'));
     if (!usage && start > 0 && tail < 8 * 1024 * 1024) return lastUsage(8 * 1024 * 1024);
     return usage;
   } catch {
@@ -1846,19 +1837,9 @@ function lastUsage(tail = 512 * 1024) {
 // fresh session stronger, not weaker. What IS required is a human turn between the two, so a run
 // re-entering its own skill mid-flight is never read as a second run.
 const CHAIN_TAIL = 8 * 1024 * 1024;   // measured over the audited corpus: p90 transcript 0.7MB, largest 10.6MB
-// A `user` record the harness wrote is not the user speaking. Measured 2026-09-14: a slash skill's
-// own body lands as an `isMeta` user record on the very next line, so every run's FIRST sub-skill
-// call read its own start as a prior run and offered a fresh session inside a fresh session.
-// The other harness-written kinds in the corpus: compact summaries, local-command output and
-// task notifications.
-function isHumanTurn(line: string) {
-  let row;
-  try { row = JSON.parse(line); } catch { return false; }
-  if (row.type !== 'user' || row.isMeta || row.isCompactSummary) return false;
-  const c = row.message && row.message.content;
-  const t = typeof c === 'string' ? c : (Array.isArray(c) ? (c.find((x) => x && x.type === 'text') || {}).text || '' : '');
-  return !/^\s*<(local-command-stdout|local-command-caveat|task-notification)>/.test(t);
-}
+// The parse of a prior run - the typed marker, the human turn after it, the answered-run count - is
+// fresh-session.mts priorWalkFromTail, shared with the context-gate script; this keeps the file read.
+function isHumanTurn(line: string): boolean { return fresh.isHumanTurn(line); }
 function priorOrchestrationRun() {
   try {
     const p = payload.transcript_path;
@@ -1868,54 +1849,8 @@ function priorOrchestrationRun() {
     const fd = fs.openSync(p, 'r');
     const buf = Buffer.alloc(size - start);
     try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
-    // A RUN is what the user typed: the slash route's `<command-name>` marker in a HUMAN turn's own
-    // prompt. The marker as text anywhere else is not a run - measured 2026-09-15, 28 of 73 markers
-    // in the corpus sat in tool results (a `sed` over a test file, a transcript dump), and one
-    // replayed session was offered a fresh session for a run nobody typed. A `Skill` tool_use is
-    // NOT a run either: a solve flow calls its own phases (solution-design, implementer,
-    // verify-code) that way, and its approval step puts a human turn between them, so counting them
-    // read ONE gated cycle as a chain (measured 2026-09-14: the build step of a single cycle was
-    // offered a fresh session).
-    const re = /<command-name>\s*\/?([A-Za-z0-9:_-]+)\s*<\/command-name>/;
-    // ONE test does both jobs: an earlier run counts only when a HUMAN turn follows it - a `user`
-    // record that is not a tool_result. That excludes the prompt being judged whether or not its row
-    // is on disk yet, because nothing human follows it - and when it is NOT (UserPromptExpansion fires
-    // as the command expands), the command being judged is itself the human turn after the last
-    // answered run, which the return below counts. It also keeps the SAME command chained twice,
-    // which matching the last hit by NAME did not.
-    // ...and a typed marker is not a RUN until the model answered it. Measured (AUDIT/_tools/
-    // dupslash.js): 7 of 115 sessions re-submitted an orchestration command before any assistant
-    // turn - a mis-typed or superseded command, or a double submit 3-4s apart - and the human turn
-    // that followed made this read the abandoned one as a finished prior run. Worst case: a fresh
-    // post-`/clear` build resume was told to start a fresh session, the user rejected the ask and
-    // quit with 0 of 2 tasks built and 100% of the session's 86.7k tokens spent on the detour. So
-    // the marker needs a real ASSISTANT turn between it and the next human turn: a run nobody
-    // answered carried no history for the next run to re-send, which is the whole cost this
-    // trigger is about.
-    // ...and an answer is not a RUN until it WORKED: audit 2026-10-20 C13, 5e550115 - the model gate's one-line refusal
-    // ('switch to Sonnet and run it again'), after a single probe call, read as a finished run and the re-typed command was
-    // told to start a fresh session. A run counts once its answer made RUN_MIN_CALLS tool calls, the whole run's calls
-    // counted across the human turns inside it; an ask is a call, so a run that stopped to ask and went on still counts.
-    const RUN_MIN_CALLS = 2;
-    let seenRun = false;
-    let calls = 0;
-    for (const line of buf.toString('utf8').split('\n')) {
-      if (!line.trim()) continue;
-      // A row that carries BOTH type strings is a user row quoting a transcript, not an answer:
-      // it is skipped, which errs toward making no offer - the direction the measured harm was in.
-      if (seenRun && /"type"\s*:\s*"assistant"/.test(line) && !/"type"\s*:\s*"user"/.test(line)
-          && !/"model"\s*:\s*"<synthetic>"/.test(line)) {
-        calls += (line.match(/"type"\s*:\s*"tool_use"/g) || []).length;
-        continue;
-      }
-      if (!line.includes('"type":"user"') || line.includes('"tool_result"') || !isHumanTurn(line)) continue;
-      if (seenRun && calls >= RUN_MIN_CALLS) return true;
-      const c = (JSON.parse(line).message || {}).content;
-      const m = re.exec(typeof c === 'string' ? c : (Array.isArray(c) ? c.map((x) => (x && x.type === 'text' && x.text) || '').join('\n') : ''));
-      if (m && isOrchestration((m[1] as string))) { seenRun = true; calls = 0; }
-    }
-    // The command being judged, not on disk yet, is the human turn after an answered run.
-    return EVENT === 'UserPromptExpansion' && seenRun && calls >= RUN_MIN_CALLS;
+    // The command being judged, not on disk yet, is the human turn after an answered run (`expanding`).
+    return fresh.priorWalkFromTail(buf.toString('utf8'), { isRun: isOrchestration, expanding: EVENT === 'UserPromptExpansion' });
   } catch {
     return false;   // unreadable transcript - the size trigger still covers this session
   }
