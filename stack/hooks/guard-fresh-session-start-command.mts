@@ -364,11 +364,21 @@ if (!IS_SKILL_CALL && !IS_HOLD_CALL && !['UserPromptExpansion', 'UserPromptSubmi
 // guard-stop-contract.js. An update from an older install can run this hook before that file
 // lands: the stand-in keeps every fresh-session offer OFF and the rest of this hook running.
 let fresh: Fresh;
+// A typed turn, as fresh-session.mts isHumanTurn judges it. The stand-in (an engine missing or from before the shared
+// parses) keeps this copy: the active flow of a PreCompact note and the gated step's one hold read it, and neither is an offer.
+function humanTurn(line: string): boolean {
+  let row;
+  try { row = JSON.parse(line); } catch { return false; }
+  if (row.type !== 'user' || row.isMeta || row.isCompactSummary) return false;
+  const c = row.message && row.message.content;
+  const t = typeof c === 'string' ? c : (Array.isArray(c) ? (c.find((x: { type?: string }) => x && x.type === 'text') || {}).text || '' : '');
+  return !/^\s*<(local-command-stdout|local-command-caveat|task-notification)>/.test(t);
+}
 try { fresh = require(nodePath.join(import.meta.dirname, 'fresh-session.mts')) as Fresh; } catch {
   // the stand-in names only what the code below reads of the engine, so it is cast to the engine's type
   fresh = {
     use() {}, freshAt: (k: unknown, d: unknown) => d, FRESH_AT_200K: 0, FRESH_AT_300K: 0, FRESH_AT_1M: 0, FRESH_OFF: true, COMPACT_INSTEAD: false,
-    sessionModelId: () => null, tableWindow: () => null, usageFromTail: () => null, priorWalkFromTail: () => false, isHumanTurn: () => false, recordSessionModel: () => false, knownWindow: () => null,
+    sessionModelId: () => null, tableWindow: () => null, usageFromTail: () => null, priorWalkFromTail: () => false, isHumanTurn: humanTurn, recordSessionModel: () => false, knownWindow: () => null,
     ctxThreshold: () => null, coldFloor: () => null, worthResuming: () => false,
     freshVerdict: () => ({ pays: false }), verdictProbe: () => null, payText: () => '', notPayText: () => '',
     transcriptSize: () => 0, freshAskAnsweredThisTurn: () => false, askAnsweredSince: () => true, autoCompactWindow: () => null,
@@ -1839,7 +1849,7 @@ function lastUsage(tail = 512 * 1024) {
 const CHAIN_TAIL = 8 * 1024 * 1024;   // measured over the audited corpus: p90 transcript 0.7MB, largest 10.6MB
 // The parse of a prior run - the typed marker, the human turn after it, the answered-run count - is
 // fresh-session.mts priorWalkFromTail, shared with the context-gate script; this keeps the file read.
-function isHumanTurn(line: string): boolean { return fresh.isHumanTurn(line); }
+function isHumanTurn(line: string): boolean { return (typeof fresh.isHumanTurn === 'function' ? fresh.isHumanTurn : humanTurn)(line); }
 function priorOrchestrationRun() {
   try {
     const p = payload.transcript_path;

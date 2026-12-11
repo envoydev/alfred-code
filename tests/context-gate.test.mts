@@ -100,11 +100,13 @@ test('cli: past the trigger asks, quoting the figure and the trigger; under it s
     assert.strictEqual(run(g, 'configure'), 'context: 105k, trigger 180k - skip');
 });
 
-test('cli: a figure at the trigger asks, one under skips', () =>
+test('cli: a figure past the trigger asks, one at it or under skips (the hook asks on ctx > trigger)', () =>
 {
     const g = gate();
-    transcript(g, reply(SMALL, usage(0, 180000, 0)));
+    transcript(g, reply(SMALL, usage(0, 180001, 0)));
     assert.match(run(g, 'validate'), /- ask$/);
+    transcript(g, reply(SMALL, usage(0, 180000, 0)));
+    assert.match(run(g, 'validate'), /- skip$/);
     transcript(g, reply(SMALL, usage(0, 179999, 0)));
     assert.match(run(g, 'validate'), /- skip$/);
 });
@@ -175,21 +177,71 @@ test('cli: AUTO_COMPACT set only in .alfred/.variables is off too', () =>
     assert.strictEqual(run(g, 'configure'), 'context: off - skip');
 });
 
-test('cli: a transcript in another folder of projects/ is found by the session id', () =>
+// Runs `fn` with `projects/` readable only as a path, not as a listing: a file in a folder whose name the caller gives is
+// found, a scan of the folder is not. That leaves the layout's own folder the one way to the file. A listing that stays
+// open (Windows, root) skips the case.
+function withoutListing(g: Gate, fn: () => void, t: { skip: (why: string) => void }): void
+{
+    const projects = path.join(g.config, 'projects');
+    if (process.platform === 'win32' || process.getuid?.() === 0) return t.skip('a folder listing cannot be closed here');
+    fs.chmodSync(projects, 0o100);
+    try { fn(); }
+    finally { fs.chmodSync(projects, 0o700); }
+}
+
+test('cli: a transcript only in the folder the layout names is found without a scan', (t) =>
 {
     const g = gate();
-    transcript(g, reply(SMALL, usage(0, 190000, 0)), path.join(g.config, 'projects', 'some-other-folder'));
+    transcript(g, reply(SMALL, usage(0, 190000, 0)));
+    withoutListing(g, () => assert.strictEqual(run(g, 'configure'), 'context: 190k, trigger 180k - ask'), t);
+});
+
+test('cli: the layout\'s folder is tried before the scan - the same id in two folders reads the layout\'s', () =>
+{
+    const g = gate();
+    transcript(g, reply(SMALL, usage(0, 190000, 0)));
+    transcript(g, reply(SMALL, usage(0, 100000, 0)), path.join(g.config, 'projects', '-a-folder-the-scan-lists-first'));
     assert.strictEqual(run(g, 'configure'), 'context: 190k, trigger 180k - ask');
 });
 
-test('cli: a project path past 200 characters finds its hashed folder', () =>
+test('cli: a transcript only in another folder of projects/ is found by the scan, by the session id', () =>
 {
-    const g = gate('p'.repeat(210));
+    const g = gate();
+    transcript(g, reply(SMALL, usage(0, 190000, 0)), path.join(g.config, 'projects', 'some-other-folder'));
+    assert.ok(!fs.existsSync(g.folder), 'the layout\'s own folder holds nothing');
+    assert.strictEqual(run(g, 'configure'), 'context: 190k, trigger 180k - ask');
+});
+
+// The long path's folder: the first 200 characters of the encoded path, then a hash of the path (the form
+// guard-hooks.test.mts names for a path past 200 characters).
+const hashedFolder = (g: Gate): string =>
+{
     const hash = (p: string): string => { let h = 0; for (let i = 0; i < p.length; i++) h = ((h << 5) - h + p.charCodeAt(i)) | 0; return Math.abs(h).toString(36); };
     const name = encodeProject(g.project).normalize('NFC');
     assert.ok(name.length > 200);
-    transcript(g, reply(SMALL, usage(0, 190000, 0)), path.join(g.config, 'projects', `${name.slice(0, 200)}-${hash(g.project.normalize('NFC'))}`));
-    assert.strictEqual(run(g, 'validate'), 'context: 190k, trigger 180k - ask');
+    return path.join(g.config, 'projects', `${name.slice(0, 200)}-${hash(g.project.normalize('NFC'))}`);
+};
+
+test('cli: a project path past 200 characters finds its hashed folder, with no scan', (t) =>
+{
+    const g = gate('p'.repeat(210));
+    transcript(g, reply(SMALL, usage(0, 190000, 0)), hashedFolder(g));
+    withoutListing(g, () => assert.strictEqual(run(g, 'validate'), 'context: 190k, trigger 180k - ask'), t);
+});
+
+test('cli: a hook prelude that cannot load still prints the one unreadable line and exits 0', () =>
+{
+    const g = gate();
+    transcript(g, reply(SMALL, usage(0, 190000, 0)));
+    const copy = path.join(g.dir, 'copy');
+    const root = path.join(import.meta.dirname, '..');
+    for (const rel of ['scripts/context-gate.js', 'scripts/context-gate', 'scripts/install', 'stack/hooks', 'meta'])
+        if (fs.existsSync(path.join(root, rel))) fs.cpSync(path.join(root, rel), path.join(copy, rel), { recursive: true });
+    fs.rmSync(path.join(copy, 'stack', 'hooks', 'hook-prelude.mts'));
+    const env = { PATH: process.env.PATH ?? '', HOME: g.home, USERPROFILE: g.home, CLAUDE_CONFIG_DIR: g.config, CLAUDE_CODE_SESSION_ID: SID, ...SEEDS };
+    const r = spawnSync(process.execPath, [path.join(copy, 'scripts', 'context-gate.js'), '--walk', 'configure'], { cwd: g.project, env, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stdout, 'context: unreadable - skip\n');
 });
 
 test('cli: a bad or missing --walk prints usage and exits 2', () =>

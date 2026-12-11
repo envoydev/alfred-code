@@ -9,7 +9,7 @@
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { LINE_UNREADABLE, USAGE_HELP } from './constants.mts';
-import { gather, printLine } from './effects.mts';
+import { gather, printLine, printPlain } from './effects.mts';
 import { gateLine, parseWalk } from './measure.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('../context-gate.js', import.meta.url));
@@ -25,7 +25,7 @@ export function run(argv: readonly string[]): number
         return 2;
     }
     try { printLine(gateLine(gather(walk, process.env, process.cwd()))); }
-    catch { printLine(LINE_UNREADABLE); }
+    catch { printPlain(LINE_UNREADABLE); }
     return 0;
 }
 

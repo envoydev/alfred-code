@@ -73,3 +73,9 @@ export function printLine(line: string): void
     (require(path.join(HOOKS, 'hook-prelude.mts')) as typeof import('../../stack/hooks/hook-prelude.mts')).blockingStdio();
     process.stdout.write(`${line}\n`);
 }
+
+// The fallback line, written with no helper file: for the case where `printLine` itself cannot load its prelude.
+export function printPlain(line: string): void
+{
+    process.stdout.write(`${line}\n`);
+}

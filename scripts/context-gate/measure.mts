@@ -24,13 +24,13 @@ export function contextSum(usage: UsageCounts): number
 
 const thousands = (tokens: number): string => `${Math.round(tokens / 1000)}k`;
 
-// The gate's one line. Off first (nothing to measure), then the figure against the trigger (at or past asks), then the
-// earlier guided walk of validate, which asks at any size, then the unreadable case.
+// The gate's one line. Off first (nothing to measure), then the figure against the trigger (past it asks, at it skips, as
+// the hook does), then the earlier guided walk of validate, which asks at any size, then the unreadable case.
 export function gateLine(facts: GateFacts): string
 {
     if (facts.off) return LINE_OFF;
     if (!facts.transcript) return LINE_UNREADABLE;
-    if (facts.sum !== null && facts.at !== null && facts.sum >= facts.at) return `context: ${thousands(facts.sum)}, trigger ${facts.triggerText} - ask`;
+    if (facts.sum !== null && facts.at !== null && facts.sum > facts.at) return `context: ${thousands(facts.sum)}, trigger ${facts.triggerText} - ask`;
     if (facts.walk === 'validate' && facts.priorWalk) return LINE_EARLIER_WALK;
     if (facts.sum === null || facts.at === null) return LINE_UNREADABLE;
     return `context: ${thousands(facts.sum)}, trigger ${facts.triggerText} - skip`;
