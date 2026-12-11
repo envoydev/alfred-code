@@ -8,10 +8,12 @@ import { DISPATCH, DOWNLOAD_RUN, HOOKS, decisionOf, project, runHook, shellCall 
 
 const ROOT = path.join(import.meta.dirname, '..');
 const GUARD = 'guard-web-command';
+const SCREEN_MATCHER = 'mcp__.*__(app_.*|write_clipboard|type|key|hold_key|open_application|request_access|computer_batch)';
 const read = (file: string): string => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const { PROTECTIVE: PRELUDE_PROTECTIVE } = await import('../stack/hooks/hook-prelude.mts');
 const shell = await import('../stack/hooks/shell-guards-command.mts');
 const { HOOK_MODULES } = await import('../scripts/install/alfred-code-command.mts');
+const settingsTable = await import('../scripts/install/settings-hook-table.mts');
 
 interface Row { file: string; matcher: string; event: string; note: string }
 const manifest = JSON.parse(read('meta/stack-manifest.json')) as { hooks: Row[] };
@@ -19,12 +21,25 @@ const manifest = JSON.parse(read('meta/stack-manifest.json')) as { hooks: Row[] 
 test('the manifest rows', () =>
 {
     const rows = manifest.hooks.filter((row) => row.file === `${GUARD}.js`);
-    assert.deepStrictEqual(rows.map((row) => row.matcher), ['@PostToolUse:WebFetch|WebSearch|mcp__.*', 'Bash|PowerShell|Monitor'], 'no clipboard row of its own: it moved into the secret masker (the spec\'s over-30-ms branch)');
+    assert.deepStrictEqual(rows.map((row) => row.matcher), ['@PostToolUse:WebFetch|WebSearch|mcp__.*', 'Bash|PowerShell|Monitor', SCREEN_MATCHER], 'the record, shell and screen rows; no clipboard row of its own: it moved into the secret masker (the spec\'s over-30-ms branch)');
     for (const row of rows)
     {
         assert.strictEqual(row.event, '', row.matcher);
         assert.ok(row.note.length > 20 && !row.note.includes('\n'), `${row.matcher}: a one-line note`);
     }
+});
+
+test('the screen row fails closed on both routes, the record row stays fail-open', () =>
+{
+    const { onFailureFor, hookEntry } = settingsTable;
+    assert.strictEqual(onFailureFor(`${GUARD}.js`, 'PreToolUse'), 'block');
+    assert.strictEqual(onFailureFor(`${GUARD}.js`, 'PostToolUse'), undefined, 'a crash of the record row loses one record');
+    assert.strictEqual(hookEntry('node x', 10, `${GUARD}.js`, 'PreToolUse').onFailure, 'block', 'the copy route');
+    assert.strictEqual(hookEntry('node x', 10, `${GUARD}.js`, 'PostToolUse').onFailure, undefined);
+    const plugin = JSON.parse(read('.claude-plugin/plugin.json')) as { hooks: Record<string, { matcher?: string; hooks: { args?: string[]; onFailure?: string }[] }[]> };
+    const generated = Object.entries(plugin.hooks).flatMap(([event, groups]) => groups.flatMap((group) => group.hooks
+        .filter((hook) => (hook.args ?? []).some((arg) => arg.endsWith(`${GUARD}.js`))).map((hook) => `${event} ${group.matcher} ${hook.onFailure ?? 'open'}`)));
+    assert.deepStrictEqual(generated.sort(), [`PostToolUse WebFetch|WebSearch|mcp__.* open`, `PreToolUse ${SCREEN_MATCHER} block`].sort(), 'the plugin route');
 });
 
 test("the clipboard row rides the secret masker's PostToolUse process", () =>

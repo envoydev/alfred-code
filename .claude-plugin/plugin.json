@@ -147,6 +147,20 @@
         ]
       },
       {
+        "matcher": "mcp__.*__(app_.*|write_clipboard|type|key|hold_key|open_application|request_access|computer_batch)",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-web-command.js"
+            ],
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
         "matcher": "Task|Agent|SendMessage",
         "hooks": [
           {

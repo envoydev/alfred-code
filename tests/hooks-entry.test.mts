@@ -304,7 +304,7 @@ test('the hooks audit\'s currency rows follow the hooks reference: DirectoryAdde
 // ones a crashed or stalled dispatcher would silently pass - and the file dispatcher, whose Read, Edit, Write and Grep guards
 // (the credential read among them) a crash would pass the same way. The secret guard's read row, the MCP commit gate and the
 // setup gates' Bash rows carry it since (below), and no other hook does. The copy route backfills it onto an older entry once, touches no hook of the user's, and a re-run changes nothing.
-test('only the two dispatchers, the secret guard\'s read row, the MCP commit gate and the setup gates\' Bash rows block the call when they fail - backfilled once (HK07)', () => {
+test('only the two dispatchers, the secret guard\'s read row, the MCP commit gate, the web-command screen row and the setup gates\' Bash rows block the call when they fail - backfilled once (HK07)', () => {
     const flagged = Object.entries(block).flatMap(([event, groups]) => groups.flatMap((b) => b.hooks.filter((h) => h.onFailure !== undefined)
         .map((h) => `${event} ${b.matcher} ${h.onFailure} ${scriptOf(h)}`)));
     // audit 2026-10-30 HK-21: the file dispatcher carries it too; hooks audit 2026-11-19 B6-S3: so does the secret guard's own
@@ -312,17 +312,22 @@ test('only the two dispatchers, the secret guard\'s read row, the MCP commit gat
     const secretRead = block.PreToolUse?.find((b) => b.hooks.some((h) => scriptOf(h) === 'guard-secret-value.js'));
     // the run-dir, layer-table and MCP commit gates (the user's pick, 2026-12-09): the commit gate's own `^mcp__.*` row
     const commitGate = block.PreToolUse?.find((b) => b.hooks.some((h) => scriptOf(h) === 'guard-ungated-commit.js'));
+    // the web-command guard's screen row (the plan's ruling): a crash would let a terminal paste through; its record row stays open
+    const webScreen = block.PreToolUse?.find((b) => b.hooks.some((h) => scriptOf(h) === 'guard-web-command.js'));
     assert.deepStrictEqual(flagged.sort(), [`PreToolUse ${dispatcher.MATCHER} block shell-guards.js`, `PreToolUse ${fileDispatcher.MATCHER} block file-guards.js`,
-        `PreToolUse ${secretRead?.matcher} block guard-secret-value.js`, `PreToolUse ${commitGate?.matcher} block guard-ungated-commit.js`].sort());
+        `PreToolUse ${secretRead?.matcher} block guard-secret-value.js`, `PreToolUse ${commitGate?.matcher} block guard-ungated-commit.js`,
+        `PreToolUse ${webScreen?.matcher} block guard-web-command.js`].sort());
     const core = JSON.stringify(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'plugin-entries.json'), 'utf8')));
-    // The generated entry carries it on six rows: the two dispatchers, the secret guard's read row, the commit gate's MCP row, and
-    // the two Bash rows of the setup-plugin gates (run-dir-gate, guard-layer-table). The layer-table's AskUserQuestion rows keep none.
-    assert.strictEqual((core.match(/"onFailure":"block"/g) || []).length, 6, 'the generated entry carries it on six rows');
+    // The generated entry carries it on seven rows: the two dispatchers, the secret guard's read row, the commit gate's MCP row, the
+    // web-command guard's screen row, and the two Bash rows of the setup-plugin gates (run-dir-gate, guard-layer-table). The
+    // layer-table's AskUserQuestion rows keep none.
+    assert.strictEqual((core.match(/"onFailure":"block"/g) || []).length, 7, 'the generated entry carries it on seven rows');
     const entry = (JSON.parse(core) as { entries: { hooks: Record<string, { matcher?: string; hooks: { args?: string[]; onFailure?: string; timeout?: number }[] }[]> }[] }).entries[0];
     const blocking = Object.entries(entry?.hooks ?? {}).flatMap(([event, groups]) => groups.flatMap((g) => g.hooks.filter((h) => h.onFailure === 'block')
         .map((h) => `${event} ${g.matcher} ${(h.args ?? []).join(' ').replace(/^\$\{CLAUDE_PLUGIN_ROOT\}\/(stack|setup-plugin)\/hooks\//, '')}`)));
     assert.deepStrictEqual(blocking.sort(), [`PreToolUse ${dispatcher.MATCHER} shell-guards.js`, `PreToolUse ${fileDispatcher.MATCHER} file-guards.js`,
-        `PreToolUse ${secretRead?.matcher} guard-secret-value.js`, 'PreToolUse ^mcp__.* guard-ungated-commit.js', 'PreToolUse Bash guard-layer-table.js', 'PreToolUse Bash run-dir-gate.js'].sort());
+        `PreToolUse ${secretRead?.matcher} guard-secret-value.js`, 'PreToolUse ^mcp__.* guard-ungated-commit.js', 'PreToolUse Bash guard-layer-table.js', 'PreToolUse Bash run-dir-gate.js',
+        `PreToolUse ${webScreen?.matcher} guard-web-command.js`].sort());
     const askRows = (entry?.hooks.PreToolUse ?? []).filter((g) => g.matcher === 'AskUserQuestion').flatMap((g) => g.hooks);
     assert.ok(askRows.length > 0 && askRows.every((h) => h.onFailure === undefined), 'the layer-table AskUserQuestion rows keep the default');
     // A fail-closed row's bound is its host's: the setup gates' Bash rows take the shell dispatcher's (they run beside it on every Bash call) and the

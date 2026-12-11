@@ -44,9 +44,11 @@ export const asyncFor = (file: string, event: string): boolean => { const on = A
 // The secret guard's own PreToolUse row - a filesystem server's read of a file (audit 2026-10-30 HK-26) - is the same
 // read the file dispatcher refuses on failure, so it fails closed too (hooks audit 2026-11-19 B6-S3). So does the commit
 // gate's own `^mcp__.*` row (the user's pick, 2026-12-09): a forge server's merge or push that the gate could not judge
-// would pass otherwise; its shell half already rides the dispatcher. The plugin entry's two setup gates (run-dir-gate and
+// would pass otherwise; its shell half already rides the dispatcher. So does the web-command guard's PreToolUse screen row: a
+// crash or a timeout would let a terminal paste through (its shell row rides the dispatcher; its record row is PostToolUse and
+// stays fail-open, since a crash there loses one record). The plugin entry's two setup gates (run-dir-gate and
 // guard-layer-table, on their Bash rows only) set the key in `build-marketplace.mts`: they are no copy-route hooks.
-const BLOCK_ON_FAILURE: Record<string, string[]> = { [`${shellGuards.SELF}.js`]: ['PreToolUse'], [`${fileGuards.SELF}.js`]: ['PreToolUse'], 'guard-secret-value.js': ['PreToolUse'], 'guard-ungated-commit.js': ['PreToolUse'] };
+const BLOCK_ON_FAILURE: Record<string, string[]> = { [`${shellGuards.SELF}.js`]: ['PreToolUse'], [`${fileGuards.SELF}.js`]: ['PreToolUse'], 'guard-secret-value.js': ['PreToolUse'], 'guard-ungated-commit.js': ['PreToolUse'], 'guard-web-command.js': ['PreToolUse'] };
 export const onFailureFor = (file: string, event: string): 'block' | undefined => ((BLOCK_ON_FAILURE[file] || []).includes(event) ? 'block' : undefined);
 export const hookEntry = (command: string, timeout: number, file: string, event: string): HookCommand => ({ type: 'command', command, timeout, ...(asyncFor(file, event) ? { async: true } : {}),
     ...(onFailureFor(file, event) ? { onFailure: onFailureFor(file, event) } : {}) });

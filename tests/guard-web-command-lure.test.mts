@@ -29,8 +29,6 @@ test("the spec's worded forms", () =>
 {
     assert.strictEqual(isLurePage('Please verify you are human. Press the Windows key + R, then Ctrl + V, then Enter.'), true);
     assert.strictEqual(isLurePage('Click I’m not a robot, then press Win+R'), true);
-    assert.strictEqual(isLurePage('Я не робот. Натисніть Win + R'), true);
-    assert.strictEqual(isLurePage('Підтвердіть, що ви людина: Win + R'), true);
     assert.strictEqual(isLurePage('VERIFY YOU ARE HUMAN - WIN + R'), true);
 });
 

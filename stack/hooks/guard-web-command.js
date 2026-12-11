@@ -20,7 +20,8 @@ if (!loaded) askWithoutCommand();
 
 // The command file is missing or broken, so nothing reads the command: a crash here lets Claude Code pass the call, so this asks instead
 // when the raw text of a PreToolUse command holds a downloader, a clipboard reader or a decoder word - the words the command file's constants
-// name, spelled out here because that file is the one that did not load (a test holds the two to each other). Runs only as the process's entry.
+// name, spelled out here because that file is the one that did not load (a test holds the two to each other). The screen row asks the same
+// for a computer-use call that types, pastes or presses keys. Runs only as the process's entry.
 function askWithoutCommand()
 {
     const fs = require('node:fs');
@@ -28,7 +29,10 @@ function askWithoutCommand()
     const words = /(?:^|[^a-z0-9_-])(?:curl|wget|fetch|aria2c|http|https|xh|xhs|irm|iwr|invoke-restmethod|invoke-webrequest|pbpaste|wl-paste|xclip|xsel|get-clipboard|gcb|base64|openssl|frombase64string|encodedcommand)(?![a-z0-9_-])/i;
     // a PowerShell line with an encoded-command flag or its short forms (-e, -ec, -en..., -enc...), which the normal path reads and decodes
     const encoded = /\b(?:powershell|pwsh)(?:\.exe)?\b[^|;&\n]*\s-e(?:c|n[a-z]*)?(?![a-z0-9_-])/i;
-    const text = 'the guard could not finish its check, so this command was not read, and it holds a downloader, clipboard or decoder word (unread). Recommended: No - allow it only if you asked for this install yourself.';
+    const shellText = 'the guard could not finish its check, so this command was not read, and it holds a downloader, clipboard or decoder word (unread). Recommended: No - allow it only if you asked for this install yourself.';
+    // the calls that type, paste or press keys, or hold a list of them (the constants' SCREEN_TYPING)
+    const screenTools = /^mcp__.+__(?:type|key|hold_key|write_clipboard|app_type|app_key|computer_batch|app_batch)$/;
+    const screenText = 'the guard could not finish its check, so this screen action was not read, and it types, pastes or presses keys (unread). Recommended: No - allow it only if you asked for this yourself.';
     let raw = '';
     /** @type {any} */
     let payload = {};
@@ -37,8 +41,14 @@ function askWithoutCommand()
     const shaped = payload !== null && typeof payload === 'object' && !Array.isArray(payload);
     const command = shaped ? (payload.hook_event_name === 'PreToolUse' && payload.tool_input && typeof payload.tool_input.command === 'string' ? payload.tool_input.command : '') : '';
     // A payload that did not parse is read as text, when it names the pre-call event.
-    const judged = shaped && Object.keys(payload).length > 0 ? command : raw.includes('"PreToolUse"') ? raw : '';
-    if (!words.test(judged) && !encoded.test(judged)) process.exit(0);
+    const parsed = shaped && Object.keys(payload).length > 0; // `{}` is what a payload that did not parse leaves
+    const judged = parsed ? command : raw.includes('"PreToolUse"') ? raw : '';
+    const toolName = parsed ? payload.tool_name : (/"tool_name"\s*:\s*"([^"]*)"/.exec(raw) || [])[1];
+    const screen = typeof toolName === 'string' && screenTools.test(toolName) && (parsed ? payload.hook_event_name === 'PreToolUse' : raw.includes('"PreToolUse"'));
+    if (!screen && !words.test(judged) && !encoded.test(judged)) process.exit(0);
+    // a seat's call is denied, never asked, so its text carries no recommendation
+    const seat = parsed ? Boolean(payload.agent_id) : /"agent_id"\s*:\s*"[^"]+"/.test(raw);
+    const text = screen ? (seat ? screenText.replace(/ Recommended:.*$/, '') : screenText) : shellText;
     let off = false;
     try { off = require('./hook-prelude.mts').standDown('guard-web-command'); } catch { /* an install without the prelude keeps the guard running */ }
     if (off) process.exit(0);
@@ -46,7 +56,7 @@ function askWithoutCommand()
     try
     {
         const gates = require('./hook-prelude.mts');
-        code = gates.blockExitCode(payload, gates.askOrBlock(payload, text, { guard: 'guard-web-command', cls: 'critical', forceDeny: Boolean(shaped && payload.agent_id) }));
+        code = gates.blockExitCode(payload, gates.askOrBlock(payload, text, { guard: 'guard-web-command', cls: 'critical', forceDeny: seat }));
     }
     catch { try { fs.writeSync(2, 'alfred-code guard-web-command: ' + text + '\n'); } catch { /* no stderr to write to */ } }
     process.exit(code); // guard-ask: blockCall exit

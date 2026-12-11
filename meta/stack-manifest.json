@@ -799,6 +799,12 @@
       "note": "the shell row: a command that runs a download, the clipboard or encoded text as code (a pipe into an interpreter, a substitution, a here-string, an encoded PowerShell command) asks, as does a command that repeats a line this session read from the web, or one the reader could not finish that holds a downloader, clipboard or decoder word - a seat is denied at every level; this row folds into the shell-guard dispatcher; a PROTECTIVE guard, so `minimal`, a Cursor payload and a repo never set up keep it"
     },
     {
+      "file": "guard-web-command.js",
+      "matcher": "mcp__.*__(app_.*|write_clipboard|type|key|hold_key|open_application|request_access|computer_batch)",
+      "event": "",
+      "note": "the screen row: a computer-use call, under any server name, is judged - typed or clipboard text that is a critical command or a line this session read from the web is denied with the way round (a route), and a terminal app opened or named, a run key, a terminal typed after the launcher, or a paste, typing or Enter after a terminal was opened or after a lure page was read asks; a verdict writes a mark so the next paste or Enter asks too; this row fails closed (a crash or timeout blocks), and a PROTECTIVE guard keeps it in `minimal`, a Cursor payload and a repo never set up (which writes no mark)"
+    },
+    {
       "file": "guard-unapproved-dispatch.js",
       "matcher": "Task|Agent|SendMessage",
       "event": "",

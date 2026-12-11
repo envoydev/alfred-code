@@ -31,8 +31,8 @@ const EXPECTED: Record<string, { route: number; critical: number; routine: numbe
   'stack/hooks/guard-stop-contract-command.mts': { route: 3, critical: 0, routine: 0 },
   'stack/hooks/guard-unapproved-dispatch-command.mts': { route: 7, critical: 0, routine: 0 },
   'stack/hooks/guard-ungated-commit-command.mts': { route: 9, critical: 2, routine: 0 },
-  // The route site lands with the screen row (Task 4 of the web-command plan): 1 there.
-  'stack/hooks/guard-web-command-command.mts': { route: 0, critical: 1, routine: 0 },
+  // The one route site is the screen row's deny of typed text that is a critical command or a stored line.
+  'stack/hooks/guard-web-command-command.mts': { route: 1, critical: 1, routine: 0 },
   'stack/hooks/guard-web-command.js': { route: 0, critical: 1, routine: 0 },
   'stack/hooks/shell-guards-command.mts': { route: 4, critical: 0, routine: 0 },
   'stack/hooks/docs-session-command.mts': { route: 1, critical: 0, routine: 0 },

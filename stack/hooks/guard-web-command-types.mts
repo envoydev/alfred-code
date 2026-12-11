@@ -64,13 +64,22 @@ export interface WebIo
     mark: (session: string, mark: WebMark) => void;
 }
 
-// What the shell row hands back to block a call: the class (a critical act, in this task), the label in the text's
-// brackets, and the text.
+// What a row hands back to block a call: the class (a critical act, or a route that has a safe way round), the label in the
+// text's brackets, and the text.
 export interface Block
 {
-    cls: 'critical';
+    cls: 'critical' | 'route';
     kind: string;
     text: string;
+}
+
+// What the screen row finds in one computer-use call or batch: the worst class (route over critical over none), the label of
+// that verdict, and the marks the call earns - each kind once, in the order its newest action wrote it.
+export interface ScreenVerdict
+{
+    cls: 'critical' | 'route' | null;
+    kind: string;
+    marks: MarkKind[];
 }
 
 // The shell row's options: `unread` says the call's text was cut short, so the reader has not seen all of it.

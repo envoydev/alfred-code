@@ -119,6 +119,9 @@ export const ROUTES: Route[] = [
   // (one PostToolUse route here) and return no verdict - declared in UNEXERCISED below.
   { hook: 'guard-web-command.js', event: 'PreToolUse', tools: ['Bash', 'PowerShell', 'Monitor'], deny: true },
   { hook: 'guard-web-command.js', event: 'PostToolUse', deny: false, noShell: true },
+  // The screen row: any computer-use server, the full-screen and the app_* tools, replayed on tool names built under two server names.
+  { hook: 'guard-web-command.js', event: 'PreToolUse', deny: true, pattern: 'mcp__.*__(app_.*|write_clipboard|type|key|hold_key|open_application|request_access|computer_batch)',
+    tools: ['screen_a', 'plugin_screen_b'].flatMap((s) => ['type', 'key', 'hold_key', 'write_clipboard', 'open_application', 'request_access', 'computer_batch', 'app_type', 'app_key', 'app_batch'].map((t) => `mcp__${s}__${t}`)) },
   { hook: 'guard-stop-contract.js', event: 'Stop', deny: true },
   // One stop per recorded SUBAGENT transcript (<session>/subagents/agent-*.jsonl): its final text, the
   // whole file as agent_transcript_path, and agent_type from the sibling .meta.json - the payload the

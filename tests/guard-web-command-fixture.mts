@@ -73,6 +73,10 @@ export function runHookAsync(file: string, payload: object | string, dir: string
 
 export const shellCall = (command: string, dir: string, extra: object = {}, tool = 'Bash'): object =>
     ({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command }, session_id: SESSION, cwd: dir, ...extra });
+// A computer-use call under a server name the caller picks: the tool is `mcp__<server>__<tool>`, never a spelling of a real server.
+export const SERVERS = ['screen_a', 'plugin_screen_b'];
+export const screenCall = (tool: string, input: object, dir: string, extra: object = {}, server = SERVERS[0]): object =>
+    ({ hook_event_name: 'PreToolUse', tool_name: `mcp__${server}__${tool}`, tool_input: input, session_id: SESSION, cwd: dir, ...extra });
 export const webResult = (response: unknown, extra: object = {}, url = 'https://example.test/docs'): object =>
     ({ hook_event_name: 'PostToolUse', tool_name: 'WebFetch', tool_input: { url }, tool_response: response, session_id: SESSION, ...extra });
 export const shellResult = (command: string, stdout: string, dir: string, tool = 'Bash'): object =>

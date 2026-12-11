@@ -1,6 +1,9 @@
 // The web-command guard's rows, and the process they run in. One entry, two manifest rows, and a third that rides another process:
 //   PostToolUse WebFetch, WebSearch, mcp__*  the record row: keep what a web result held, say so on a lure page
 //   PreToolUse  Bash, PowerShell, Monitor    the shell row: ask before a critical command, or a stored web line
+//   PreToolUse  mcp__*__(app_*|type|key|...) the screen row: deny typed text that is a critical command or a stored line, ask before a
+//                                            terminal app, a run key, or a paste or Enter after one; FAILS CLOSED (settings-hook-table.mts
+//                                            BLOCK_ON_FAILURE), and any throw in its path asks for a screen action that types or presses keys
 //   PostToolUse Bash                         the clipboard row: keep what a clipboard reader printed, as a page. It has no row of its own:
 //                                            the secret masker's PostToolUse process calls `clipboardFromMasker` below (a PowerShell
 //                                            `Get-Clipboard` read is the known miss).
@@ -8,9 +11,9 @@
 // Everything this file reads from its siblings is loaded through `require` in a try, so a missing or broken sibling file
 // (an install that lost one) never ends this process with a crash, which Claude Code lets the call pass through on: the
 // shell row asks instead, when the raw text of the command holds a downloader, a clipboard reader or a decoder (or an
-// encoded PowerShell flag). A state door that throws runs the rows on an idle door; any other throw in `main` ends in
-// that ask, never in an exit 1. (guard-web-command.js asks the same where this whole
-// file did not load.)
+// encoded PowerShell flag), and the screen row asks for a call that types, pastes or presses keys. A state door that throws runs
+// the rows on an idle door; any other throw in `main` ends in that ask, never in an exit 1. (guard-web-command.js asks the same
+// where this whole file did not load.)
 //
 // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every hook. This is a PROTECTIVE
 // guard (hook-prelude.mts PROTECTIVE): `minimal`, a Cursor payload and a repo never set up leave it running; the csv opt-out
@@ -28,6 +31,7 @@ type Constants = typeof import('./guard-web-command-constants.mts');
 type Lines = typeof import('./guard-web-command-lines.mts');
 type Critical = typeof import('./guard-web-command-critical.mts');
 type Effects = typeof import('./guard-web-command-effects.mts');
+type Screen = typeof import('./guard-web-command-screen.mts');
 type Prelude = typeof import('./hook-prelude.mts');
 
 // What the shell row still says when its sibling files did not load: the words it reads in the raw text, and its text. Built
@@ -36,6 +40,16 @@ type Prelude = typeof import('./hook-prelude.mts');
 const INLINE_WORDS = /(?:^|[^a-z0-9_-])(?:curl|wget|fetch|aria2c|http|https|xh|xhs|irm|iwr|invoke-restmethod|invoke-webrequest|pbpaste|wl-paste|xclip|xsel|get-clipboard|gcb|base64|openssl|frombase64string|encodedcommand)(?![a-z0-9_-])/i;
 // A PowerShell line with an encoded-command flag or its short forms (-e, -ec, -en..., -enc...), which the normal path reads and decodes.
 const INLINE_ENCODED = /\b(?:powershell|pwsh)(?:\.exe)?\b[^|;&\n]*\s-e(?:c|n[a-z]*)?(?![a-z0-9_-])/i;
+// The screen calls that type, paste or press keys, spelled out for when the constants did not load; a test holds it to SCREEN_TYPING.
+const INLINE_SCREEN = /^mcp__.+__(?:type|key|hold_key|write_clipboard|app_type|app_key|computer_batch|app_batch)$/;
+// The fields of a payload no reader could parse, found by their keys: the same ones the lines file's payloadFromHead reads, spelled out for when it did not load.
+const RAW_EVENT = /"hook_event_name"\s*:\s*"(\w+)"/;
+const RAW_TOOL = /"tool_name"\s*:\s*"([^"]*)"/;
+const RAW_SESSION = /"session_id"\s*:\s*"([^"]*)"/;
+const RAW_AGENT = /"agent_id"\s*:\s*"([^"]+)"/;
+const RAW_SHELL_TOOL = /^(?:Bash|PowerShell|Monitor)$/;
+const RECOMMENDED_TAIL = / Recommended:.*$/;
+const SCREEN_LOAD_FALLBACK = 'the guard could not finish its check, so this screen action was not read, and it types, pastes or presses keys (unread). Recommended: No - allow it only if you asked for this yourself.';
 const LOAD_FALLBACK = 'the guard could not finish its check, so this command was not read, and it holds a downloader, clipboard or decoder word (unread). Recommended: No - allow it only if you asked for this install yourself.';
 const HOOK_NAME = 'guard-web-command';
 let unsetRepo = false;
@@ -51,6 +65,7 @@ const constants = (): Constants | null => need(() => require('./guard-web-comman
 const lines = (): Lines | null => need(() => require('./guard-web-command-lines.mts') as Lines);
 const critical = (): Critical | null => need(() => require('./guard-web-command-critical.mts') as Critical);
 const effects = (): Effects | null => need(() => require('./guard-web-command-effects.mts') as Effects);
+const screen = (): Screen | null => need(() => require('./guard-web-command-screen.mts') as Screen);
 const prelude = (): Prelude | null => need(() => require('./hook-prelude.mts') as Prelude);
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
@@ -156,6 +171,35 @@ export function onShell(payload: Payload, io: WebIo, { unread = false }: ShellOp
     }
 }
 
+// The screen row's fallback: a call that types, pastes or presses keys asks when this row could not read it.
+const fallbackScreen = (payload: Payload): Block | null =>
+    (typeof payload.tool_name === 'string' && INLINE_SCREEN.test(payload.tool_name) ? asBlock('unread', unrecommended(SCREEN_LOAD_FALLBACK, payload)) : null);
+// A seat's call is denied, never asked, so its text carries no recommendation to answer.
+const unrecommended = (text: string, payload: Payload): string => (payload.agent_id ? text.replace(RECOMMENDED_TAIL, '') : text);
+
+// The screen row: judge a computer-use call, write the marks it earns (a no-op where the repo was never set up), and block it
+// on a verdict - a route (a deny with the way round) or a critical ask. `unread` says the call was cut short or did not parse.
+// A throw, or a file that did not load, ends in the fallback ask, never in a pass.
+export function onScreen(payload: Payload, io: WebIo, { unread = false }: ShellOptions = {}): Block | null
+{
+    try
+    {
+        const c = constants();
+        const s = screen();
+        if (c === null || s === null || unread) return fallbackScreen(payload);
+        const now = Date.now();
+        const found = s.judgeScreen(typeof payload.tool_name === 'string' ? payload.tool_name : '', payload.tool_input, io.read(sessionOf(payload)), now);
+        for (const mark of found.marks) io.mark(sessionOf(payload), { version: c.STATE_VERSION, at: now, mark });
+        if (found.cls === null) return null;
+        const note = c.SCREEN_TEXT[found.kind] ?? '';
+        return { cls: found.cls, kind: found.kind, text: `${note} (${found.kind}).${found.cls === 'route' || payload.agent_id ? '' : ` ${c.SCREEN_RECOMMENDATION}`}` };
+    }
+    catch
+    {
+        return fallbackScreen(payload);
+    }
+}
+
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies, a seat's call is denied at every level
 // (`forceDeny`, since nobody can answer for a seat); with no prelude, stderr and exit 2. The block's row is written first.
 function blockCall(input: Payload, cls: 'critical' | 'route', text: string, route?: string): never
@@ -194,23 +238,39 @@ function readInput(c: Constants | null): { text: string; oversize: boolean } | n
     }
 }
 
-// The payload an input holds: its JSON when it parses as an object, else what its head says (the record row's raw scan).
-function payloadOf(input: { text: string; oversize: boolean }): Payload | null
+// The payload an input holds: its JSON when it parses as an object (`whole`), else what its head says (the record row's raw scan).
+function payloadOf(input: { text: string; oversize: boolean }): { payload: Payload; whole: boolean } | null
 {
     if (!input.oversize)
     {
         try
         {
             const parsed: unknown = JSON.parse(input.text);
-            if (isObject(parsed) && !Array.isArray(parsed)) return parsed;
+            if (isObject(parsed) && !Array.isArray(parsed)) return { payload: parsed, whole: true };
         }
         catch { /* a head scan below */ }
     }
-    return lines()?.payloadFromHead(input.text) ?? null;
+    const head = lines()?.payloadFromHead(input.text) ?? null;
+    return head === null ? null : { payload: head, whole: false };
 }
 
-// What the call is judged to: the record row's output (PostToolUse), or the shell row's block (PreToolUse). May throw.
-function judge(payload: Payload, c: Constants, input: { oversize: boolean }): { out: string; block: Block | null }
+// A call whose payload no reader could parse (the lines file did not load, or the payload is cut or over the cap): its head names the
+// event and the tool by their keys. A PreToolUse call that types, pastes or presses keys asks, and so does a shell call that holds a
+// risk word; any other call, and any other event, gives null.
+function rawBlock(text: string, c: Constants | null): { payload: Payload; block: Block } | null
+{
+    const event = RAW_EVENT.exec(text)?.[1];
+    const tool = RAW_TOOL.exec(text)?.[1];
+    if (event !== 'PreToolUse' || tool === undefined) return null;
+    const payload: Payload = { hook_event_name: event, tool_name: tool, session_id: RAW_SESSION.exec(text)?.[1] ?? '' };
+    const seat = RAW_AGENT.exec(text)?.[1];
+    if (seat !== undefined) payload.agent_id = seat;
+    const block = fallbackScreen(payload) ?? (RAW_SHELL_TOOL.test(tool) ? fallbackBlock(text, c) : null);
+    return block === null ? null : { payload, block };
+}
+
+// What the call is judged to: the record row's output (PostToolUse), or the shell or screen row's block (PreToolUse). May throw.
+function judge(payload: Payload, c: Constants, input: { oversize: boolean }, whole: boolean): { out: string; block: Block | null }
 {
     const event = payload.hook_event_name;
     const tool = typeof payload.tool_name === 'string' ? payload.tool_name : '';
@@ -222,6 +282,7 @@ function judge(payload: Payload, c: Constants, input: { oversize: boolean }): { 
     if (event === c.EVENT_POST) return { out: c.SHELL_TOOLS.has(tool) ? '' : onRecord(payload, io), block: null };
     // A call too large to parse was read by its head, and the reader has not seen all of it.
     if (event === c.EVENT_PRE && c.SHELL_TOOLS.has(tool)) return { out: '', block: onShell(payload, io, { unread: input.oversize }) };
+    if (event === c.EVENT_PRE && tool.startsWith(c.MCP_PREFIX)) return { out: '', block: onScreen(payload, io, { unread: input.oversize || !whole }) };
     return { out: '', block: null };
 }
 
@@ -241,26 +302,33 @@ export function main(): void
     const c = constants();
     const input = readInput(c);
     if (input === null) process.exit(0); // a read that fails is a harness malfunction, nothing to judge
-    const payload = payloadOf(input);
-    if (payload === null) process.exit(0);
+    const read = payloadOf(input);
+    const raw = read === null ? rawBlock(input.text, c) : null; // a payload no reader could parse: its head alone is judged
+    if (read === null && raw === null) process.exit(0);
+    const payload: Payload = read?.payload ?? raw?.payload ?? {};
+    const whole = read?.whole ?? false;
     // The judging runs in a try, the exit after it: a throw here (a state door that cannot be read, say) is no exit 1, which lets the
     // call pass. A command that holds a risk word asks, any other call passes silent.
     let out = '';
-    let block: Block | null = null;
-    try
+    let block: Block | null = raw?.block ?? null;
+    if (read !== null)
     {
-        // The constants file is the one that did not load: the shell row alone still asks, on the raw words.
-        if (c === null) block = payload.hook_event_name === 'PreToolUse' ? fallbackBlock(commandOf(payload)) : null;
-        else ({ out, block } = judge(payload, c, input));
-    }
-    catch
-    {
-        out = '';
-        block = payload.hook_event_name === 'PreToolUse' ? fallbackBlock(commandOf(payload), c) : null;
+        try
+        {
+            // The constants file is the one that did not load: the shell row alone still asks, on the raw words.
+            if (c === null) block = payload.hook_event_name === 'PreToolUse' ? (fallbackBlock(commandOf(payload)) ?? fallbackScreen(payload)) : null;
+            else ({ out, block } = judge(payload, c, input, whole));
+        }
+        catch
+        {
+            out = '';
+            block = payload.hook_event_name === 'PreToolUse' ? (fallbackBlock(commandOf(payload), c) ?? fallbackScreen(payload)) : null;
+        }
     }
     if (out !== '') process.stdout.write(out);
     if (block === null) return;
     (globalThis as { BLOCK_DETAIL?: unknown }).BLOCK_DETAIL = { branch: block.kind };
+    if (block.cls === 'route') blockCall(payload, 'route', block.text, c?.SCREEN_ROUTE);
     blockCall(payload, 'critical', block.text);
 }
 
