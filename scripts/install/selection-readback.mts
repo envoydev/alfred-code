@@ -150,6 +150,9 @@ export type ReadBackOptions = {
     linked?: string[] | undefined;
     log?: Logger | undefined;
 };
+// A settings block read from a person's file: any object, an array included, as the read-back took it before.
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+
 export function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () => false, keptUnpicked = () => false, listing = [], stackListing, settings, routes = {}, manifest, sourceDir,
     stampHooks = [], lastHooksRoute = null, stampPicked, always = {}, marketplace = BRAND.marketplace, said = new Set(), sharedOnlyDeny = [], inertSeats = [],
     scope, isOn = () => undefined, seatsRoute = null, ledgerSeats = [], held = [], linked = [], log = () => {} }: ReadBackOptions): ReadBack
@@ -183,7 +186,7 @@ export function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () =>
     const closeFrom = [...lines];
     const names = ours.filter(rowOn).map((r) => r.name);
     const stored = renameDeny(settings && typeof settings === 'object' ? settings : {}, { ...renaming, sharedOnly: sharedOnlyDeny });
-    const env = offNow(stored.env && typeof stored.env === 'object' ? stored.env : {});
+    const env = offNow(isRecord(stored.env) ? stored.env : {});
     // A copied hook the stored off-list names whole is switched off, not picked: the user added it by hand while its copy stayed
     // on disk, and the disk read above takes every copy for a pick. It leaves `lines` and `closeFrom`. On a copy route it is also
     // returned as `offCopies`: the caller applies those as `--drop 'hook <name>'` (copy and wiring go; the hooks-only copy route

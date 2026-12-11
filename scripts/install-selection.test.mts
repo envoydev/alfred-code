@@ -425,9 +425,7 @@ test('read-back: another marketplace\'s same-named plugin is never read as a sta
 
 test('read-back: a malformed deny or env block reads as absent, never aborts the update', () =>
 {
-    // The block as a hand-edited file can hold it: Settings names the env block's well-formed shape only.
-    const malformed = { permissions: { deny: { oops: 1 } }, env: 'x' } as unknown as Settings;
-    const r = readBackCase({ listing: [row('alfred-code@envoydev')], settings: malformed });
+    const r = readBackCase({ listing: [row('alfred-code@envoydev')], settings: { permissions: { deny: { oops: 1 } }, env: 'x' } });
     assert.ok(r.lines.includes('agent security-auditor'));
 });
 
@@ -1082,8 +1080,7 @@ test('lockedLines: the always rules and skills and the locked hooks, nothing els
     const hooks = sel.LOCKED_HOOKS.map((h) => `hook ${h}`);
     assert.deepStrictEqual(sel.lockedLines({ rules: ['a'], skills: ['b'], agents: ['c'] }), new Set(['rule a', 'skill b', ...hooks]));
     assert.strictEqual(sel.lockedLines(undefined).size, hooks.length);
-    // A malformed set as a hand-edited file can hold it: Always names the well-formed shape only.
-    assert.strictEqual(sel.lockedLines({ rules: 'a' } as unknown as Always).size, hooks.length);
+    assert.strictEqual(sel.lockedLines({ rules: 'a' }).size, hooks.length);
 });
 
 // E-batch O4: a hand-written partial --selection on install was applied as given - its closure came only at the next

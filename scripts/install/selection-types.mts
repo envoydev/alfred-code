@@ -19,7 +19,7 @@ export type Picked = Record<string, string[] | undefined>;
 export type Renamed = { skills?: Record<string, string> | undefined; agents?: Record<string, string> | undefined; rules?: Record<string, string> | undefined; mcps?: Record<string, string> | undefined; hooks?: Record<string, string> | undefined; topics?: Record<string, string> | undefined };
 export type RenameOptions = { renamed?: Renamed | null | undefined; log?: Logger | undefined; said?: Set<string> | undefined };
 export type DenyOptions = RenameOptions & { sharedOnly?: string[] | undefined };
-export type Settings = { permissions?: { deny?: unknown } | undefined; env?: Record<string, unknown> | undefined; hooks?: unknown; [key: string]: unknown };
+export type Settings = { permissions?: { deny?: unknown } | undefined; env?: unknown; hooks?: unknown; [key: string]: unknown };
 /** One line a re-spelling would change. */
 export type PlanRow = { file: string; line: number; before: string; after: string; names: [string, string][] };
 export type ReadBack = { lines: string[]; closeFrom: string[]; parked: string[]; deny: unknown[]; offCopies: string[]; installed: boolean; answered: { hooks: boolean; agents: boolean }; blind?: boolean };

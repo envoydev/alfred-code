@@ -100,8 +100,8 @@ export function droppedEntries({ before, after, listing = [], deps = {}, marketp
 
 // The always-on rules and skills are locked: the read-back adopts them whatever the disk says, so a drop of one would
 // come straight back on the next update. One home for the installer's drop refusal and stack-select's `locked` rows.
-export function lockedLines(always: Record<string, string[] | undefined> | null | undefined): Set<string>
+export function lockedLines(always: Readonly<Record<string, unknown>> | null | undefined): Set<string>
 {
-    const list = (k: string): string[] => (always && Array.isArray(always[k]) ? always[k] : []);
+    const list = (k: string): string[] => { const names = always?.[k]; return Array.isArray(names) ? names.map(String) : []; };
     return new Set([...list('rules').map((n) => `rule ${n}`), ...list('skills').map((n) => `skill ${n}`), ...LOCKED_HOOKS.map((n) => `hook ${n}`)]);
 }
