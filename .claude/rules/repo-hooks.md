@@ -1826,7 +1826,10 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     hook), the older bare spelling, the `${CLAUDE_PROJECT_DIR}` form, a stack file from another folder, a hook that is no command, an
     entry that mixes a stack hook with another. Not read, so a known gap: another plugin's own `hooks.json`, and `PreToolUse` hooks in
     skill and subagent frontmatter. A stale copy-route row from an older version parks until the update rewrites it. A relative `CLAUDE_CONFIG_DIR` parks every call (it would read against the hook's folder). A file that exists and cannot be read or parsed counts as an ask rule, so an unparseable managed file is
-    one; a missing file holds none. The managed tier is read one file at a time because the status reader's merge drops an
+    one, and so is a settings text that holds one key twice in one object (`JSON.parse` keeps the last, and which one Claude Code keeps
+    is not read here); a missing file holds none. RESIDUAL, the stack's own row is judged by its command string: the file at
+    `.claude/hooks/<file>` is not read or hashed, so a stack hook file changed by hand runs as the stack's own. And a guard that asks
+    for lack of its reader (`askUnread`, on a broken install) reaches this hook as a prompt like any other: it parks unless the call is on the allow list. The managed tier is read one file at a time because the status reader's merge drops an
     unparseable file.
     FAIL DIRECTION: every failure ends in no output (the normal prompt shows) or in a park (a deny with the message), never in
     an allow: a payload that is no object, a throw while gathering the facts or in the decision's gates, a missing prelude and

@@ -34,6 +34,39 @@ const isSource = (v: Record<string, unknown>): v is Record<string, unknown> & Se
     return keys.length === 2 && 'file' in v && 'text' in v && typeof v.file === 'string' && (typeof v.text === 'string' || v.text === null || v.text === false);
 };
 
+// A scan for a key that an object holds twice. JSON.parse keeps the last of them, and which one another reader keeps is not known
+// here, so the permission-park hook counts a settings text with a repeated key as unreadable. Pure; a text that is no JSON gives
+// false (the parse that follows says so).
+export function hasRepeatedKey(text: string): boolean
+{
+    const frames: Array<Set<string> | null> = [];     // an object's keys so far, null for an array
+    let wantKey = false;
+    for (let i = 0; i < text.length; i++)
+    {
+        const c = text[i] as string;
+        if (c === '"')
+        {
+            let end = i + 1;
+            while (end < text.length && text[end] !== '"') end += text[end] === '\\' ? 2 : 1;
+            const top = frames[frames.length - 1];
+            if (wantKey && top)
+            {
+                let key = text.slice(i + 1, end);
+                try { key = JSON.parse(text.slice(i, end + 1)) as string; } catch { /* the raw spelling stands */ }
+                if (top.has(key)) return true;
+                top.add(key);
+                wantKey = false;
+            }
+            i = end;
+        }
+        else if (c === '{') { frames.push(new Set()); wantKey = true; }
+        else if (c === '[') { frames.push(null); wantKey = false; }
+        else if (c === '}' || c === ']') { frames.pop(); wantKey = false; }
+        else if (c === ',') wantKey = frames[frames.length - 1] instanceof Set;
+    }
+    return false;
+}
+
 // Whether any scope holds an ask rule. A missing file (text null, a null source) holds none; one that exists and cannot
 // be read, or does not parse to an object, counts as holding one.
 export function askRuleIn(sources: Array<SettingsSource | Record<string, unknown> | null>): boolean
@@ -54,7 +87,7 @@ export function askRuleIn(sources: Array<SettingsSource | Record<string, unknown
             let parsed: unknown;
             try { parsed = JSON.parse(source.text); }
             catch { return true; }
-            if (!isObject(parsed) || holdsAsk(parsed)) return true;
+            if (!isObject(parsed) || hasRepeatedKey(source.text) || holdsAsk(parsed)) return true;
         }
         return false;
     }
@@ -108,7 +141,7 @@ export function preToolHookIn(sources: Array<SettingsSource | Record<string, unk
             let parsed: unknown;
             try { parsed = JSON.parse(source.text); }
             catch { return true; }
-            if (!isObject(parsed) || holdsPreToolHook(parsed)) return true;
+            if (!isObject(parsed) || hasRepeatedKey(source.text) || holdsPreToolHook(parsed)) return true;
         }
         return false;
     }

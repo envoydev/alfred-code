@@ -466,6 +466,9 @@ test('a hook object other than the installer\'s shape parks, even with an exact 
         noType: { command: exact },
         otherKey: { type: 'command', command: exact, env: { A: '1' } },
         badTimeout: { type: 'command', command: exact, timeout: 'x' },
+        asyncFalse: { type: 'command', command: exact, async: false },
+        onFailureAsk: { type: 'command', command: exact, onFailure: 'ask' },
+        onFailureOther: { type: 'command', command: exact, onFailure: 'continue' },
     };
     for (const [name, hook] of Object.entries(cases))
     {
@@ -482,6 +485,26 @@ test('a hook object other than the installer\'s shape parks, even with an exact 
     copyRoute(ok);
     addHooks(ok, [{ matcher: 'Bash', hooks: [{ type: 'command', command: exact, timeout: 10, onFailure: 'block' }] }]);
     assert.ok(!denied(ok), 'the installer\'s own keys');
+    const asyncOn = project();
+    copyRoute(asyncOn);
+    addHooks(asyncOn, [{ matcher: 'Bash', hooks: [{ type: 'command', command: exact, async: true }] }]);
+    assert.ok(!denied(asyncOn), 'async true is the installer\'s own value');
+});
+
+// A settings text with one key twice: JSON.parse keeps the last, and the reader Claude Code uses is not read here, so the text is
+// no reading at all - the call parks.
+test('a settings file with a key twice counts as unreadable', async () =>
+{
+    const { askRuleIn, preToolHookIn } = await import('../stack/hooks/permission-park-decide.mts');
+    const exact = '"$CLAUDE_PROJECT_DIR/.claude/hooks/guard-secret-value.js"';
+    const twice = `{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"node my-hook.js","command":${JSON.stringify(exact)}}]}]}}`;
+    assert.deepStrictEqual(JSON.parse(twice).hooks.PreToolUse[0].hooks[0].command, exact, 'JSON.parse keeps the last, which reads as the stack\'s own');
+    assert.strictEqual(preToolHookIn([{ file: 'f', text: twice }]), true, 'a command key twice parks');
+    assert.strictEqual(askRuleIn([{ file: 'f', text: '{"permissions":{"ask":["Bash(x)"],"ask":[]}}' }]), true, 'an ask key twice parks');
+    assert.strictEqual(askRuleIn([{ file: 'f', text: '{"a":{"x":1},"b":{"x":2},"c":[{"x":1},{"x":2}]}' }]), false, 'the same key in different objects is no repeat');
+    assert.strictEqual(askRuleIn([{ file: 'f', text: '{"a":"x","b":"{\\"a\\":1,\\"a\\":2}"}' }]), false, 'a string that holds keys twice is no repeat');
+    assert.strictEqual(askRuleIn([{ file: 'f', text: '{"ab":1,"a\\u0062":2}' }]), true, 'an escaped spelling of the same key');
+    assert.strictEqual(preToolHookIn([{ file: 'f', text: '{"env":{"A":"1","A":"2"}}' }]), true, 'any repeated key parks');
 });
 
 test('a parsed tier with a text key is read as a tier, not as a raw file', async () =>
