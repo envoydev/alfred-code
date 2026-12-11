@@ -1810,7 +1810,9 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     folder; read-only shell calls (`Bash` only - a PowerShell call always parks) whose every operand is a file inside the
     root; `npm test`, `node --test` and a build, test or lint package script; the run book's build, test and lint commands;
     the stack's `plan-status.js` and `handoff.js`; the local git calls of the wip route (`git restore --staged -- <files inside the root>` and `git branch -d <a wip branch>` for the commit-did-not-land route included). Each class is a table row in
-    `tests/permission-park.test.mts`.
+    `tests/permission-park.test.mts`. RESIDUAL: the script-body filter (no outward word in a script and its `pre` and `post`) reads `package.json` when
+    `npm test` runs, and `package.json` is an allowed Write, so it guards only scripts the model did not write - the same power an edited test file
+    run by `npm test` already gives (the spec's accepted cost). The wip pass of the commit gate takes `git add -- <named files>` beside the commit and no other add.
     The ask-rule read: any `ask` rule in any scope - the account file (`CLAUDE_CONFIG_DIR` or `~/.claude`), the project's
     `settings.json` and `settings.local.json`, the remote cache `remote-settings.json` read at any age (the status reader drops
     one past 24 hours, and an overnight cache is likely older), each managed tier as an object (`managedSources`, exported from

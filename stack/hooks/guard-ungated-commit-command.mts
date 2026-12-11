@@ -2546,8 +2546,15 @@ function wipPassBranch(): string | null {
   const wip = require('./guard-ungated-commit-wip.mts') as typeof import('./guard-ungated-commit-wip.mts');
   const p = prelude();
   const branch = execFileSync(...gitSafe(['symbolic-ref', '-q', '--short', 'HEAD'], { cwd: gitTop, timeout: gitTimeout(), stdio: ['ignore', 'pipe', 'ignore'] })).toString().trim();
-  const recorded = fs.readFileSync(layout.wipBranchesFile(projectDir || root, sid), 'utf8').split('\n').flatMap((line) => {
-    try { const row = JSON.parse(line); return row && [row.branch, row.plan, row.task, row.at].every((v) => typeof v === 'string' && v) ? [row.branch as string] : []; } catch { return []; }
+  // The engine roots its record where the Bash tool's cwd finds the install (the main checkout, for a session in a linked worktree,
+  // where the Bash env carries no CLAUDE_PROJECT_DIR) and this hook's own project dir may be the worktree: read both files.
+  const rootsOfRecord = [...new Set([projectDir || root, layout.projectRootOf(String(payload.cwd || root)).project])];
+  const recorded = rootsOfRecord.flatMap((at) => {
+    let text = '';
+    try { text = fs.readFileSync(layout.wipBranchesFile(at, sid), 'utf8'); } catch { return []; }
+    return text.split('\n').flatMap((line) => {
+      try { const row = JSON.parse(line); return row && [row.branch, row.plan, row.task, row.at].every((v) => typeof v === 'string' && v) ? [row.branch as string] : []; } catch { return []; }
+    });
   });
   const words = sw.commandWords(command, parsed).map((w) => (w.via === null ? w.name : `${w.via}:${w.name}`));
   const rawCommand = String((payload.tool_input || {}).command || '');

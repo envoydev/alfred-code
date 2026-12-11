@@ -27,6 +27,13 @@ const must = (cwd: string, args: string[], input?: string): string =>
 
 // The repository's top folder, as the disk spells it.
 export const topOf = (root: string): string => fs.realpathSync.native(must(root, ['rev-parse', '--show-toplevel']).trim());
+// The tree the call works in: the repository of the working folder - a linked worktree is its own tree, whose files the engine's root
+// (the main checkout, where the install record is) does not hold - else the root's own.
+function treeOf(ctx: Ctx): string
+{
+    try { return topOf(ctx.cwd); }
+    catch { return topOf(ctx.root); }
+}
 export const headOf = (top: string): string => { const r = git(top, ['rev-parse', '--verify', '-q', 'HEAD']); return r.status === 0 ? r.stdout.trim() : ''; };
 // Whether refs/heads/<name> exists: exit 1 of `show-ref` is no, any other failure throws.
 export function branchExists(top: string, name: string): boolean
@@ -158,7 +165,7 @@ export function startLines(ctx: Ctx, plan: PlanRef, taskId: string, mode: 'write
     try
     {
         if (mode === 'keep' && readStart(ctx, session, plan.id, taskId)) return [];
-        const top = topOf(ctx.root);
+        const top = treeOf(ctx);
         const skip = notWork(top, ctx, plan);
         rec = { session, plan: plan.id, task: taskId, at: ctx.at, head: headOf(top), tasks, dirty: dirtyHashes(top, skip.folders, skip.file) };
     }
@@ -174,7 +181,7 @@ export function wipRefusal(ctx: Ctx, planId: string, t: Task, name: string): str
     if (!WIP_BRANCH_RE.test(name)) return `${name} is not a wip branch name - wip/<plan>-<step>`;
     try
     {
-        const top = topOf(ctx.root);
+        const top = treeOf(ctx);
         if (!validBranch(top, name)) return `${name} is not a branch name git takes`;
         const session = ctx.env.CLAUDE_CODE_SESSION_ID || '';
         const mine = session ? readBranches(ctx, session).filter((r) => r.plan === planId && r.task === t.id) : [];
@@ -208,7 +215,7 @@ export function failLines(ctx: Ctx, plan: PlanRef, status: Status, t: Task, name
     if (!start) { record(); return [...out, `!! no start record for task ${t.id} - list its paths from git status by hand`]; }
     try
     {
-        const top = topOf(ctx.root);
+        const top = treeOf(ctx);
         const skip = notWork(top, ctx, plan);
         const now = dirtyHashes(top, skip.folders, skip.file);
         const held = heldPaths(ctx, plan, status, t, session, now, start);

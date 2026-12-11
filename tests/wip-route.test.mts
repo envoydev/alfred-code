@@ -296,3 +296,33 @@ test('a note with shell characters: raw it is parked, cleaned the route passes t
     assert.strictEqual(fs.readFileSync(path.join(w.dir, 'b.txt'), 'utf8'), body('b'), 'the work stays in the tree');
     for (const command of ['git branch -D wip/demo-t2', 'git branch -d develop', 'git restore --staged -- .env']) assert.strictEqual(parkAnswer(w, command), 'deny', `${command} is parked`);
 });
+
+// Final review M3: a session that starts in a linked worktree has CLAUDE_PROJECT_DIR on the worktree in its hooks, while the Bash tool's
+// env carries none, so the engine roots its files where the install record is - the main checkout - and the gate must read that file too.
+test('a session in a linked worktree: the gate reads the record the engine wrote in the main checkout', () =>
+{
+    const w = repo();
+    put(w, path.join('.claude', 'alfred-code.stamp'), 'installed\n');
+    const tree = realLong(path.join(TMP, `tree-${path.basename(w.dir)}`));
+    git(w, 'worktree', 'add', '-q', '-b', 'tree-branch', tree);
+    const inTree: Work = { dir: tree, transcript: w.transcript };
+    const bash = (verb: string, stdin: string, ...more: string[]): Out => out(spawnSync(process.execPath, [ENGINE, verb, '--plan', 'demo', ...more], { cwd: tree, input: stdin, encoding: 'utf8',
+        env: { ...testGitEnv(), CLAUDE_CODE_SESSION_ID: AWAY, CLAUDE_PROJECT_DIR: '' } }));
+    assert.strictEqual(bash('start', '', '--task', '1').status, 0);
+    put(inTree, 'n1.txt', body('n1'));
+    const failed = bash('fail', `why: ${NOTE}\n`, '--task', '1', '--wip-branch', 'wip/demo-t1');
+    assert.strictEqual(failed.status, 0, failed.err);
+    assert.ok(failed.lines.includes('move: n1.txt') && failed.lines.includes('wip-branch: wip/demo-t1'), failed.out);
+    assert.ok(fs.existsSync(path.join(w.dir, '.alfred', 'state', 'sessions', `wip-branches-${AWAY}.jsonl`)), 'the engine wrote its record in the main checkout');
+    // the hooks of this session see the worktree as the project: its own stamp, the main checkout's record
+    const approvals = path.join(tree, '.alfred', 'state', 'approvals');
+    fs.mkdirSync(approvals, { recursive: true });
+    autoStamp({ gate: path.join(approvals, 'APPROVAL') }, AWAY);
+    const treeGate = (command: string) => runIn('guard-ungated-commit.js',
+        { session_id: AWAY, cwd: tree, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, transcript_path: w.transcript },
+        { env: { ...process.env, CLAUDE_PROJECT_DIR: tree }, cwd: tree });
+    git(inTree, 'switch', '-q', '-c', 'wip/demo-t1');
+    git(inTree, 'add', '--', 'n1.txt');
+    const verdict = treeGate(typed(['commit', '-m', 'wip: task 1 - red', '-m', 'npm test - 1 failing']));
+    assert.strictEqual(verdict.status, 0, `the wip pass reads the record in the main checkout: ${verdict.stderr}`);
+});
