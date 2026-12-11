@@ -81,11 +81,11 @@ function rowsOf(layer: ReconcileLayer, input: ReconcileInput): { rows: Reconcile
     return { rows, notes: [...auditLines(input.evidence, layer).filter((l) => l.kind === 'no-evidence').map((l) => l.line), ...notes] };
 }
 
-/** The layer's table as `emitTable` lays it out, the `no-evidence:` lines under it, then the counts and `total:` lines. */
+/** The layer's table as `emitTable` lays it out, the `no-evidence:` lines under it, then the counts and `total:` lines. A layer with no row prints `nothing to reconcile`, its notes and `total: 0`. */
 export function buildReconcile(layer: ReconcileLayer, input: ReconcileInput): string
 {
     const { rows, notes } = rowsOf(layer, input);
-    if (rows.length === 0 && notes.length === 0) return `${layer}: nothing to reconcile\ntotal: 0 ${layer}\n`;
+    if (rows.length === 0) return [`${layer}: nothing to reconcile`, ...notes, `total: 0 ${layer}`].join('\n') + '\n';
     const cells = rows.map((r, i): [string, string, string, string] => [String(i + 1), r.name, r.state, r.reason]);
     const header: [string, string, string, string] = [HEADER_CELLS.number, LAYER_CATEGORY[layer], HEADER_CELLS.state, HEADER_CELLS.reason];
     const width = (c: 0 | 1 | 2): number => Math.max(header[c].length, ...cells.map((r) => r[c].length));

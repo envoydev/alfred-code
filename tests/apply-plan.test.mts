@@ -461,6 +461,13 @@ test('final: a plugin is added at the scope its line names, and a kept one keeps
     assert.deepStrictEqual(dup.json.plugins, INSTALLED.plugins, 'an installed plugin keeps its scope');
 });
 
+test('final: a plugin added with no scope is accepted and written as a bare name', () =>
+{
+    const got = finalOf(finalSetup('+ plugin csharp-lsp\n+ plugin typescript-lsp project\n', { skills: [], plugins: [{ name: 'claude-hud', scope: 'user' }] }));
+    assert.deepStrictEqual(got.json.plugins, [{ name: 'claude-hud', scope: 'user' }, 'csharp-lsp', { name: 'typescript-lsp', scope: 'project' }]);
+    assert.deepStrictEqual(got.notes, []);
+});
+
 test('final: plugins_disabled, left_out and parked_plugins are copied unchanged; a disabled plugin stays out of plugins', () =>
 {
     const got = finalOf(finalSetup('+ skill a\n'));
@@ -478,7 +485,7 @@ test('final: an installed plugin given as a bare name stays a bare name; a blank
 
 test('final: an unknown category or a malformed line exits 2 naming the line, and writes nothing', () =>
 {
-    for (const bad of ['* skill a', 'skill a', '+ widget a', '+ skill', '+ plugin typescript-lsp', '- skill a b', '+ skill a extra'])
+    for (const bad of ['* skill a', 'skill a', '+ widget a', '+ skill', '+ plugin typescript-lsp global extra', '- skill a b', '+ skill a extra', '- plugin csharp-lsp project'])
     {
         const f = finalSetup(`+ skill ok\n${bad}\n`);
         const got = spawnSync(process.execPath, [SCRIPT, 'final', '--installed', f.installed, '--accepted', f.accepted, '--out', f.out], { encoding: 'utf8' });

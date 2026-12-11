@@ -5,7 +5,7 @@ import { AcceptedLineError, type Accepted, type Category, type Entry, type Final
 const isCategory = (word: string): word is Category => Object.hasOwn(CATEGORY_LAYER, word);
 const nameOf = (entry: Entry): string => (typeof entry === 'object' ? entry.name : String(entry));
 
-/** The accepted lines: blank and `#` lines skipped, any other not of the three forms throws with the line. */
+/** The accepted lines: blank and `#` lines skipped, any other not of the forms `+ <category> <name>`, `- <category> <name>` or `+ plugin <name> [<scope>]` throws with the line. */
 export function parseAccepted(text: string): Accepted[]
 {
     const out: Accepted[] = [];
@@ -16,9 +16,9 @@ export function parseAccepted(text: string): Accepted[]
         const [sign, category, name, scope, ...rest] = line.split(/\s+/);
         if ((sign !== SIGNS.add && sign !== SIGNS.remove) || !category || !isCategory(category) || !name || rest.length > 0) throw new AcceptedLineError(line);
         const plugin = category === 'plugin';
-        // Only an added plugin carries a scope, and it must.
-        if (plugin && sign === SIGNS.add ? !scope : scope !== undefined) throw new AcceptedLineError(line);
-        out.push({ sign: sign as Sign, category, name, ...(plugin && sign === SIGNS.add ? { scope: scope as string } : {}), text: line });
+        // Only an added plugin may carry a scope, and it need not.
+        if (scope !== undefined && !(plugin && sign === SIGNS.add)) throw new AcceptedLineError(line);
+        out.push({ sign: sign as Sign, category, name, ...(scope !== undefined ? { scope } : {}), text: line });
     }
     return out;
 }

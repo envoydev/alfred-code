@@ -241,7 +241,7 @@ layer, announce its banner and run the SAME shape:
 node "$TMP/repo/scripts/stack-select.js" --reconcile <layer> --reconcile-redundant "$TMP/redundant.out" --reconcile-missing "$TMP/missing.out" --reconcile-evidence "$TMP/evidence.out" --reconcile-migrations "$TMP/preflight.out" --reconcile-installed "$TMP/installed.json"
 ```
 
-   It numbers this layer's actionable rows - REDUNDANT (installed, remove?), the fired `migration:` rows, MISSING (not installed, add?; the `evidence-missing:` signal is the reason) and, on the plugins layer, DISABLED - each with its reason. Under the table come this layer's `no-evidence:` lines as PLAIN TEXT - no row numbers, no consent. A line carrying `held by <cat> <name>` is NOT your-call: the kept closure requires it, so present it as locked-by-holder info - its real drop path is dropping the holder via the sibling configure, never a promise this walk can keep. The walk itself never acts on an advisory - step 9 revisits each one with code corroboration and may propose the drop there. The `counts:` line gives the `<n>` and `<m>` of the ask below. A layer with no row and no advisory prints the single line `<layer>: nothing to reconcile` and `total: 0`: move straight on, and do not invent rows.
+   It numbers this layer's actionable rows - REDUNDANT (installed, remove?), the fired `migration:` rows, MISSING (not installed, add?; the `evidence-missing:` signal is the reason) and, on the plugins layer, DISABLED - each with its reason. Under the table come this layer's `no-evidence:` lines as PLAIN TEXT - no row numbers, no consent. A line carrying `held by <cat> <name>` is NOT your-call: the kept closure requires it, so present it as locked-by-holder info - its real drop path is dropping the holder via the sibling configure, never a promise this walk can keep. The walk itself never acts on an advisory - step 9 revisits each one with code corroboration and may propose the drop there. The `counts:` line gives the `<n>` and `<m>` of the ask below. A layer with no row prints `<layer>: nothing to reconcile`, any advisory lines and `total: 0`: give its banner the one line `nothing to reconcile` (the ladder's form), skip the consent ask below, and move straight on - do not invent rows.
 
 2. **One consent round through AskUserQuestion** - four options (the tool's cap); a typed answer (`add 2 3`,
    `remove 1`) picks rows by number:
@@ -435,9 +435,9 @@ through `variables.js set` or that merge. A mode key (`ALFRED_CODE_AUTO_RUN`, `A
 `ALFRED_CODE_SCORING`, `ALFRED_CODE_SCORING_LEVEL`, `ALFRED_CODE_SCORING_ROUNDS`, `ALFRED_CODE_GUARD_LEVEL`) is a mode, never in that `variables.js set`:
 step 8 named its command, and the user types it.
 
-Write every accepted add and remove of steps 3-7 to `$TMP/accepted.txt`, one line each: `+ <category> <name>`, `- <category> <name>`,
-and for an added plugin `+ plugin <name> <scope>`, at the scope its add ask named. An accepted DISABLED row is no line there: it
-stays its own `claude plugin enable <name> --scope <the install's scope>` call. Then build the final selection - the installed
+Write every accepted add and remove of steps 3-7 to `$TMP/accepted.txt`, one line each: `+ <category> <name>` and `- <category> <name>`.
+An accepted DISABLED row is no line there: it stays its own `claude plugin enable <name> --scope <the install's scope>` call.
+An accepted migration row is no line either: its removal and `unwire:` come from the preflight entry's own `remove:` / `unwire:` lines. Then build the final selection - the installed
 set, PLUS every add, MINUS every remove - with ONE call:
 
 ```bash

@@ -1501,10 +1501,15 @@ test('reconcile: no-evidence lines of the layer sit under the table as plain tex
     assert.ok(!out.includes('csharp-lsp'), 'a plugin advisory is not a skills line');
     assert.ok(out.indexOf(plain) > out.indexOf('wpf-xaml'), 'advisories sit under the table');
     assert.ok(out.endsWith(`${RECONCILE_FOOTER(1, 'skills')}\n`), out);
-    // A layer with only an advisory still shows it, with no rows.
+    // A layer with only an advisory shows it and no empty table frame.
     const only = reconcileOf('skills', { evidence: `${plain}\n` });
-    assert.ok(only.includes(plain), only);
-    assert.ok(only.includes('total: 0 skills'), only);
+    assert.strictEqual(only, `skills: nothing to reconcile\n${plain}\ntotal: 0 skills\n`);
+});
+
+test('reconcile: a plugins layer with only the claude-hud advisory prints the advisory and no empty table frame', () =>
+{
+    const out = reconcileOf('plugins', { missing: 'missing: plugin claude-hud - needed by baseline, not installed\n' });
+    assert.strictEqual(out, 'plugins: nothing to reconcile\nadvisory: claude-hud is not active - an optional pick, kept off; /alfred-code:configure adds it\ntotal: 0 plugins\n');
 });
 
 test('reconcile: a fired migration line joins its layer as REDUNDANT with its why; an env-only entry joins none', () =>
@@ -1545,7 +1550,8 @@ test('reconcile: the plugins layer adds DISABLED rows from plugins_disabled and 
         '5|docs-kit|DISABLED|installed but disabled for this project',
     ]);
     assert.ok(!/\| claude-hud/.test(out), 'claude-hud is never a MISSING row');
-    assert.match(out, /^advisory: claude-hud is not installed - an optional pick, kept off; \/alfred-code:configure adds it$/m, out);
+    assert.match(out, /^advisory: claude-hud is not active - an optional pick, kept off; \/alfred-code:configure adds it$/m, out);
+    assert.ok(!out.includes('claude-hud is not installed'), 'the wording also holds for a claude-hud the user switched off');
     assert.match(out, /^no-evidence: plugin other-lsp - installed, no signal found \(advisory\)$/m);
     assert.match(out, /^counts: 2 MISSING, 1 REDUNDANT, 2 DISABLED$/m, out);
     assert.ok(out.endsWith(`${RECONCILE_FOOTER(5, 'plugins')}\n`), out);
