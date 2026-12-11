@@ -32,6 +32,8 @@ interface Prelude
 {
     useSession?: (session: string | undefined) => void;
     yieldToCopiedTwin: (hook: string, env: undefined, call: { event: string; tool: string; session: string | undefined }) => boolean;
+    askOrBlock: (input: Record<string, unknown>, reason: unknown, opts: { guard: string; cls: string; forceDeny: boolean }) => string;
+    blockExitCode: (input: unknown, decision: unknown) => number;
 }
 interface GuardResult { guard: string }
 interface Verdict { code: number; stdout: string; stderr: string }
@@ -39,11 +41,12 @@ interface ShellGuards
 {
     runGuard: (file: string, stdin: Buffer) => Promise<GuardResult>;
     isDenied: (result: GuardResult) => boolean;
+    unjudged: (stdin: Buffer, result: GuardResult, protective: ReadonlySet<string>) => GuardResult | null;
     combine: (results: GuardResult[]) => Verdict;
     exitWithVerdict: (verdict: Verdict) => void;
 }
 interface WiringRow { file?: string; matcher?: string; args?: string }
-interface ToolPayload { tool_name?: unknown; session_id?: unknown }
+interface ToolPayload { tool_name?: unknown; session_id?: unknown; agent_id?: unknown }
 
 // [guard, the tools its own manifest row matches], in the manifest's order.
 export const GUARDS: [string, string[]][] = [
@@ -110,6 +113,27 @@ export function wiringRows(rows: (string | WiringRow)[] | null | undefined, { li
 }
 
 // ---- the hook -----------------------------------------------------------------------------------
+// The runtime the guards run on (shell-guards-command.mts) did not load, so nothing judged the call. A call a PROTECTIVE guard
+// judges asks (a seat's is denied); any other call passes, as a crashed hook's does. Never returns.
+function askWithoutRuntime(call: ToolPayload, guards: string[]): never
+{
+    const protectedGuard = guards.find((g) => PROTECTIVE.has(g));
+    let code = 0;
+    if (protectedGuard !== undefined)
+    {
+        const text = `${protectedGuard} could not finish its check (the runtime beside it did not load), so this call was not judged.`;
+        code = 2;
+        try
+        {
+            const gates = require('./hook-prelude.mts') as Prelude;
+            const input = call as Record<string, unknown>;
+            code = gates.blockExitCode(input, gates.askOrBlock(input, text, { guard: protectedGuard, cls: 'critical', forceDeny: Boolean(call.agent_id) }));
+        }
+        catch { try { process.stderr.write(`alfred-code ${SELF}: ${text}\n`); } catch { /* no stderr */ } }
+    }
+    process.exit(code); // guard-ask: blockCall exit
+}
+
 async function main(): Promise<void>
 {
     let stdin: Buffer;
@@ -119,9 +143,11 @@ async function main(): Promise<void>
     // answer each guard gave it alone (they all fail open on it).
     let tool = '';
     let session: string | undefined;
+    let call: ToolPayload = {};
     try
     {
         const payload: ToolPayload = JSON.parse(stdin.toString('utf8')) || {};
+        call = payload;
         tool = String(payload.tool_name || '');
         session = typeof payload.session_id === 'string' && payload.session_id ? payload.session_id : undefined;
     }
@@ -139,11 +165,12 @@ async function main(): Promise<void>
     const guards = (named.length ? RUN_ORDER.filter((g) => named.includes(g)) : RUN_ORDER).filter((g) => TOOLS.get(g)?.includes(tool));
     let shell: ShellGuards;
     try { shell = require(path.join(import.meta.dirname, 'shell-guards-command.mts')) as ShellGuards; }
-    catch { process.exit(0); /* no runtime beside it: fail open, as a crashed hook would */ }
+    catch { askWithoutRuntime(call, guards); }
     const results: GuardResult[] = [];
     for (const g of guards)
     {
-        const r = await shell.runGuard(path.join(import.meta.dirname, `${g}.js`), stdin);
+        const ran = await shell.runGuard(path.join(import.meta.dirname, `${g}.js`), stdin);
+        const r = shell.unjudged(stdin, ran, PROTECTIVE) ?? ran; // a protective guard that gave no answer judged nothing: an ask, never a pass
         results.push(r);
         // A protective deny is a correct answer alone, so it is answered now (shell-guards.js, 2.1.5 M2); an ask is not.
         if (PROTECTIVE.has(g) && shell.isDenied(r)) break;

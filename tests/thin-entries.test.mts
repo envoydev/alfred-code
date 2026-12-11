@@ -42,3 +42,37 @@ test('every thin entry checks the Node floor first, then turns on the compile ca
         assert.equal((source.match(/\.mts'\)/g) ?? []).length, 1, `${rel}: loads more than one .mts module`);
     }
 });
+
+// A PROTECTIVE entry - the rm, secret and force-push guards, the shell and file dispatchers that run them, the web-command guard - loads its
+// .mts inside a try: a command file that is missing or broken must ask, and an uncaught require is an exit 1 that lets the call pass.
+const PROTECTIVE_ENTRIES = ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push', 'shell-guards', 'file-guards', 'guard-web-command'];
+const GUARDED_LOAD = /^try \{ module\.exports = require\('\.\/([\w.-]+)\.mts'\); loaded = true; \}$/m;
+
+test('every protective entry checks the Node floor, then the compile cache, then loads its one .mts module inside a try with an ask fallback', () =>
+{
+    for (const name of PROTECTIVE_ENTRIES)
+    {
+        const rel = path.join('stack', 'hooks', `${name}.js`);
+        const source = sourceOf(rel);
+        const floorAt = source.indexOf(NODE_FLOOR_INLINE);
+        const cacheAt = source.indexOf(CACHE_CALL);
+        const load = GUARDED_LOAD.exec(source);
+        assert.ok(load, `${rel}: the load is not inside a try`);
+        assert.ok(floorAt >= 0 && floorAt < cacheAt && cacheAt < load.index, `${rel}: the floor check, the compile cache line and the load are out of order`);
+        assert.equal(load[1], `${name}-command`, `${rel}: loads another module`);
+        assert.deepEqual([...source.matchAll(/require\('\.\/([\w.-]+)\.mts'\)/g)].map((m) => m[1]).filter((module) => module !== 'hook-prelude'), [`${name}-command`], `${rel}: loads another module than its command`);
+        assert.match(source, /if \(!loaded\) askWithoutCommand\(\);/, `${rel}: no ask where the command did not load`);
+    }
+});
+
+test('the three guard entries carry one ask fallback, equal but for the guard name', () =>
+{
+    const bodyOf = (name: string): string =>
+    {
+        const source = sourceOf(path.join('stack', 'hooks', `${name}.js`));
+        return source.slice(source.indexOf('function askWithoutCommand()')).split(name).join('<guard>');
+    };
+    const [first, ...rest] = ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push'].map(bodyOf);
+    assert.ok(first && first.includes('askOrBlock'), 'the fallback asks through the prelude');
+    for (const body of rest) assert.equal(body, first);
+});

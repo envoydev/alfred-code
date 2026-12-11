@@ -417,6 +417,19 @@ export function blockResult(payload: Payload, text: string, guard: string, cls?:
     catch { return { guard, code: 2, stdout: '', stderr: text }; } // guard-ask fallback: no prelude
 }
 
+// A PROTECTIVE guard that gave no answer - its entry missing, or it threw, or it ended with a code other than 0 and 2 - judged nothing,
+// and a call nobody judged is no pass: the answer is an ask (a deny where nobody can answer), naming the guard. Another guard
+// keeps its failure as a non-blocking note. Returns null where the guard answered, or is no protective one, or the call is no PreToolUse.
+export function unjudged(stdin: Buffer, result: GuardResult, protective: ReadonlySet<string>): GuardResult | null
+{
+    const name = result.guard.replace(/\.js$/, '');
+    if (!protective.has(name)) return null;
+    if (!(result.missing || result.error !== undefined || (result.code !== 0 && result.code !== 2))) return null;
+    const payload = payloadOf(stdin);
+    if (payload && typeof payload.hook_event_name === 'string' && payload.hook_event_name !== 'PreToolUse') return null;
+    return blockResult(payload ?? {}, `${name} could not finish its check (its file is missing or it failed), so this call was not judged.`, result.guard, 'critical');
+}
+
 // Whether a guard's answer is a deny - an exit 2 or a JSON `permissionDecision: deny`. An ask is no deny: the protective
 // run goes on, so every later guard judges the call and the one prompt names every harm.
 export function isDenied(result: GuardResult | null | undefined): boolean
@@ -1075,6 +1088,17 @@ async function runnerResults(stdin: Buffer, guards: string[]): Promise<GuardResu
     return out;
 }
 
+// The payload a stdin holds, or null where it is no JSON object.
+function payloadOf(stdin: Buffer): Payload | null
+{
+    try
+    {
+        const parsed: unknown = JSON.parse(stdin.toString('utf8'));
+        return isPayload(parsed) ? parsed : null;
+    }
+    catch { return null; }
+}
+
 // ---- the hook -----------------------------------------------------------------------------------
 async function main(): Promise<void>
 {
@@ -1109,7 +1133,8 @@ async function main(): Promise<void>
     for (const g of guards)
     {
         const at = performance.now();
-        const r = await runGuard(path.join(import.meta.dirname, `${g}.js`), stdin);
+        const ran = await runGuard(path.join(import.meta.dirname, `${g}.js`), stdin);
+        const r = unjudged(stdin, ran, PROTECTIVE) ?? ran;
         spent[g] = Math.round(performance.now() - at);
         results.push(r);
         // A protective deny is a correct answer alone, so it is answered now: a guard still to run that
