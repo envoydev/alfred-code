@@ -34,6 +34,7 @@ interface Prelude
     yieldToCopiedTwin: (hook: string, env: undefined, call: { event: string; tool: string; session: string | undefined }) => boolean;
     askOrBlock: (input: Record<string, unknown>, reason: unknown, opts: { guard: string; cls: string; forceDeny: boolean }) => string;
     blockExitCode: (input: unknown, decision: unknown) => number;
+    standDown: (hook: string) => boolean;
 }
 interface GuardResult { guard: string }
 interface Verdict { code: number; stdout: string; stderr: string }
@@ -113,11 +114,18 @@ export function wiringRows(rows: (string | WiringRow)[] | null | undefined, { li
 }
 
 // ---- the hook -----------------------------------------------------------------------------------
+// Whether the csv opt-out (or the profile) has switched the guard off; a prelude that did not load leaves it on.
+function stoodDown(guard: string): boolean
+{
+    try { return (require('./hook-prelude.mts') as Prelude).standDown(guard); }
+    catch { return false; }
+}
+
 // The runtime the guards run on (shell-guards-command.mts) did not load, so nothing judged the call. A call a PROTECTIVE guard
 // judges asks (a seat's is denied); any other call passes, as a crashed hook's does. Never returns.
 function askWithoutRuntime(call: ToolPayload, guards: string[]): never
 {
-    const protectedGuard = guards.find((g) => PROTECTIVE.has(g));
+    const protectedGuard = guards.find((g) => PROTECTIVE.has(g) && !stoodDown(g));
     let code = 0;
     if (protectedGuard !== undefined)
     {

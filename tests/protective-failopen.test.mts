@@ -106,3 +106,53 @@ test('the file dispatcher asks on a Read or a Grep when the secret guard cannot 
     const other = runHook(path.join(hooksWithout('guard-read-whole-file.js'), 'file-guards.js'), readCall(dir), dir);
     assert.deepStrictEqual([other.status, other.stdout], [0, ''], 'a missing entry of another file guard passes, as before');
 });
+
+test('a protective guard whose run rejects, or that exits 1, is no pass; a guard that exits 2 or 0 is judged as before', () =>
+{
+    const dir = project();
+    const cases: Array<[string, string]> = [
+        ['a run that rejects', "export const ran = Promise.reject(new Error('the guard failed'));\n"],
+        ['an exit 1', 'export const ran = Promise.resolve().then(() => process.exit(1));\n'],
+    ];
+    for (const guard of ['guard-catastrophic-rm', 'guard-protected-force-push', 'guard-secret-value'])
+        for (const [label, text] of cases)
+        {
+            const ran = runHook(path.join(hooksBroken(`${guard}-command.mts`, text), 'shell-guards.js'), shellCall('ls -la', dir), dir);
+            assert.strictEqual(decisionOf(ran), 'ask', `${guard}: ${label}: ${ran.stderr}`);
+        }
+    const clean = runHook(path.join(hooksBroken('guard-catastrophic-rm-command.mts', 'export const ran = Promise.resolve().then(() => process.exit(0));\n'), 'shell-guards.js'), shellCall('ls -la', dir), dir);
+    assert.deepStrictEqual([clean.status, clean.stdout], [0, ''], 'an exit 0 passes');
+});
+
+test('the csv opt-out of a protective guard stands down the ask for its missing entry, and only that guard\'s', () =>
+{
+    const dir = project();
+    const off = (...names: string[]) => ({ env: { ALFRED_CODE_HOOKS_OFF: names.join(',') } });
+    const shell = path.join(hooksWithout('guard-catastrophic-rm.js'), 'shell-guards.js');
+    assert.strictEqual(runHook(shell, shellCall('ls -la', dir), dir, off('guard-catastrophic-rm')).stdout, '', 'the guard switched off');
+    assert.strictEqual(decisionOf(runHook(shell, shellCall('ls -la', dir), dir, off('guard-secret-value'))), 'ask', 'another guard switched off');
+    const noRuntime = path.join(hooksWithout('shell-guards-command.mts'), 'shell-guards.js');
+    assert.strictEqual(decisionOf(runHook(noRuntime, shellCall('ls -la', dir), dir, off('guard-catastrophic-rm'))), 'ask', 'one of four switched off');
+    assert.strictEqual(runHook(noRuntime, shellCall('ls -la', dir), dir, off(...PROTECTIVE)).stdout, '', 'all four switched off');
+    for (const name of ['guard-secret-value.js', 'shell-guards-command.mts', 'file-guards-command.mts'])
+    {
+        const file = path.join(hooksWithout(name), 'file-guards.js');
+        assert.strictEqual(decisionOf(runHook(file, readCall(dir), dir)), 'ask', `${name}: not switched off`);
+        assert.strictEqual(runHook(file, readCall(dir), dir, off('guard-secret-value')).stdout, '', `${name}: switched off`);
+    }
+});
+
+test('unjudged reads each sign of a guard that did not answer: a throw, a code past 0 and 2, a missing entry', async () =>
+{
+    const { unjudged } = await import('../stack/hooks/shell-guards-command.mts');
+    const stdin = Buffer.from(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, session_id: SESSION }));
+    const protective = new Set(PROTECTIVE);
+    const result = (extra: object) => ({ guard: 'guard-catastrophic-rm.js', code: 0, stdout: '', stderr: '', ...extra });
+    assert.notStrictEqual(unjudged(stdin, result({ error: new Error('x') }), protective), null, 'a throw, whatever the code says');
+    assert.notStrictEqual(unjudged(stdin, result({ code: 1 }), protective), null, 'an exit 1');
+    assert.notStrictEqual(unjudged(stdin, result({ code: 3 }), protective), null, 'an exit 3');
+    assert.notStrictEqual(unjudged(stdin, result({ missing: true }), protective), null, 'a missing entry');
+    assert.strictEqual(unjudged(stdin, result({}), protective), null, 'an exit 0');
+    assert.strictEqual(unjudged(stdin, result({ code: 2 }), protective), null, 'an exit 2');
+    assert.strictEqual(unjudged(stdin, result({ code: 1, guard: 'guard-other.js' }), protective), null, 'a guard that is not protective');
+});

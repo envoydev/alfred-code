@@ -425,6 +425,7 @@ export function unjudged(stdin: Buffer, result: GuardResult, protective: Readonl
     const name = result.guard.replace(/\.js$/, '');
     if (!protective.has(name)) return null;
     if (!(result.missing || result.error !== undefined || (result.code !== 0 && result.code !== 2))) return null;
+    try { if (preludeOf()?.standDown(name)) return null; } catch { /* the guard stays on */ } // the user switched this guard off: its failure asks nothing
     const payload = payloadOf(stdin);
     if (payload && typeof payload.hook_event_name === 'string' && payload.hook_event_name !== 'PreToolUse') return null;
     return blockResult(payload ?? {}, `${name} could not finish its check (its file is missing or it failed), so this call was not judged.`, result.guard, 'critical');

@@ -28,6 +28,10 @@ function askWithoutCommand()
     let payload = {};
     try { payload = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { /* no payload: nothing to judge */ }
     if (payload === null || typeof payload !== 'object' || payload.hook_event_name !== 'PreToolUse') process.exit(0);
+    // the protective guards this entry runs: all of them switched off by the csv opt-out leaves nothing to judge
+    let off = false;
+    try { const gates = require('./hook-prelude.mts'); off = ['guard-protected-force-push', 'guard-catastrophic-rm', 'guard-secret-value', 'guard-web-command'].every((guard) => gates.standDown(guard)); } catch { /* an install without the prelude keeps the guards running */ }
+    if (off) process.exit(0);
     const text = 'shell-guards could not finish its check (its code did not load), so this call was not judged.';
     let code = 2;
     try
