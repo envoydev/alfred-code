@@ -3,7 +3,7 @@
 import type { EnvRow } from './variables-env.mts';
 import {
     ANSWER, ASKABLE_STATES, ASKS_PER_CALL, NOW_NOTE, PROBE_DETAIL_SPLIT, PROBE_FAILURE, REPORT_TEXT, SECRET_JOIN, SECRET_LINE, FOLD_DETAIL, LABEL, LABEL_ORDER, LEFTOVER_FALLBACK, LEFTOVER_REASON, MODE_COMMAND, MODE_DETAIL, MODE_USAGE, MODE_WRITE_NOTE, NONE,
-    NOTHING_TO_RECONCILE, OFFER_HEADER, TEXT, REASON_INTRODUCED, REASON_NO_VALUE, REASON_OLD_NAME, REPORT_HEADER, TRUNCATION_NOTE, VALIDATE_HEADER,
+    NOTHING_TO_RECONCILE, OFFER_HEADER, TEXT, REASON_INTRODUCED, REASON_NO_VALUE, REASON_OLD_NAME, REPORT_HEADER, TRUNCATION_NOTE, UNSET, VALIDATE_HEADER,
 } from './variables-env-view-constants.mts';
 
 interface EnvView { rows: EnvRow[]; notes: string[] }
@@ -23,7 +23,7 @@ const usageOf = (command: string): string => {
     return `${command} ${MODE_USAGE[name] ?? ''}`.trim();
 };
 const modeOf = (detail: string): string => MODE_DETAIL.exec(detail)?.[1] ?? '';
-const shown = (value: string): string => (value === '' ? 'unset' : value);
+const shown = (value: string): string => (value === '' ? UNSET : value);
 const isProbeFailure = (row: EnvRow): boolean => row.state === 'invalid' && PROBE_FAILURE.test(row.detail);
 
 interface Cells { label: string; now: string; accept: string; reason: string }
@@ -35,7 +35,7 @@ function validateCells(row: EnvRow): Cells | null
     if (row.state === 'introduced') return { label: LABEL.missing, now: NONE, accept: set(row.fix), reason: REASON_INTRODUCED };
     if (row.state === 'probed')
     {
-        const at = row.detail.indexOf(' - ');
+        const at = row.detail.indexOf(PROBE_DETAIL_SPLIT);
         const value = at === -1 ? row.detail : row.detail.slice(0, at);
         return { label: LABEL.missing, now: NONE, accept: set(value), reason: `${TEXT.probedHead}${value}${TEXT.probedMid}${at === -1 ? '' : row.detail.slice(at + PROBE_DETAIL_SPLIT.length)}` };
     }
@@ -68,7 +68,7 @@ export function validateView(view: EnvView): string
     if (shownRows.length === 0) return `${[NOTHING_TO_RECONCILE, ...presenceLines(view.rows.filter((r) => r.extra)), ...view.notes, TEXT.totalZero].join('\n')}\n`;
     const body = found.map((f, i) => [String(i + 1), f.key, f.c.label, f.c.now, f.c.accept, f.c.reason]);
     const secrets = presenceLines(view.rows);
-    const modes = view.rows.filter((r) => r.state === 'mode').map((r) => `${TEXT.modeLine}${r.key} = ${shown(r.value)} - ${usageOf(r.detail)}`);
+    const modes = view.rows.filter((r) => r.state === 'mode').map((r) => `${TEXT.modeLine}${r.key}${TEXT.modeEquals}${shown(r.value)}${TEXT.modeJoin}${usageOf(r.detail)}`);
     const count = (label: string): number => shownRows.filter((c) => c.label === label).length;
     const counts = `${TEXT.counts}${LABEL_ORDER.map((l) => `${count(l)} ${l}`).join(', ')}`;
     const write = shownRows.filter((c) => c.accept !== NONE).length;
@@ -121,7 +121,7 @@ function answersOf(ask: Ask): string
     const { owner, members } = ask;
     const order = members.map((m) => m.key).join(', ');
     if (members.length > 1 && owner.groupOff !== undefined)
-        return owner.state === 'group-off' ? `${ANSWER.keepOff} ${order}` : `${ANSWER.keepThem} ${order}${ANSWER.noFeature} ${owner.groupOff} to ${order}`;
+        return owner.state === 'group-off' ? `${ANSWER.keepOff} ${order}` : `${ANSWER.keepThem} ${order}${ANSWER.noFeature} ${owner.groupOff}${TEXT.setTo}${order}`;
     if (members.length > 1) return `${ANSWER.keepGroup} ${order}`;
     if (owner.state === 'group-off') return `${ANSWER.keepOff} ${order}`;
     if (owner.state === 'introduced') return ANSWER.keepDefault;

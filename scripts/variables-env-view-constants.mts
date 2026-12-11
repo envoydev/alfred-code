@@ -59,10 +59,12 @@ export const REPORT_TEXT = {
 } as const;
 export const SECRET_LINE = 'secret: ';
 export const SECRET_JOIN = ' - ';
+/** What a mode key's empty value reads as. */
+export const UNSET = 'unset';
 
 /** The words of the view lines and cells, kept apart from the logic. */
 export const TEXT = {
     notSet: 'not set - ', probedHead: "not set - probed '", probedMid: "': ", move: 'move ', moveArrow: ' -> ', foldAdd: 'add ', foldTo: ' to ', foldThen: ', then drop', drop: 'drop',
-    thenType: '; then type ', modeLine: 'mode: ', counts: 'counts: ', toWrite: 'to write: ', total: 'total: ', totalZero: 'total: 0 environment', totalTail: ' environment - ',
+    thenType: '; then type ', modeLine: 'mode: ', modeEquals: ' = ', modeJoin: ' - ', setTo: ' to ', counts: 'counts: ', toWrite: 'to write: ', total: 'total: ', totalZero: 'total: 0 environment', totalTail: ' environment - ',
     noQuestion: 'no question:', asks: 'asks: ', asksIn: ' in ', asksCalls: ' calls of at most ',
 } as const;
