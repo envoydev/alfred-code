@@ -1,7 +1,8 @@
 // The web-command guard's reader: is a command critical (it runs a download, the clipboard or encoded text as code), and
 // is a line a persistence step. Pure - text in, a kind out. POSIX forms go through shell-writes.mts (parseShell,
 // commandWords, carriedScripts) in the forms file; PowerShell forms are read as tokens in the powershell file, since
-// PowerShell's `( ... )` is no POSIX frame. A throw anywhere reads as 'nothing found' here - the caller decides what a miss means.
+// PowerShell's `( ... )` is no POSIX frame. `criticalKind` throws where the reader does, so a caller on a protective path asks and
+// never reads a throw as 'nothing found'; the lighter readers below read a throw as a miss, and the caller decides what a miss means.
 import { carriedScripts, commandWords, parseShell } from './shell-writes.mts';
 import type { CommandWord } from './shell-writes.mts';
 import type { CriticalKind, RiskKind } from './guard-web-command-types.mts';
@@ -66,17 +67,11 @@ function kindAt(command: string, depth: number): CriticalKind | null
         ?? powerShellKind(command);
 }
 
-// The critical kind of a command, or null. Never throws.
+// The critical kind of a command, or null. A throw of the reader reaches the caller: a throw is no 'nothing found', and the shell
+// and screen rows ask on it (the shell row's catch asks on a risk word, the screen row's on a typing tool).
 export function criticalKind(command: string): CriticalKind | null
 {
-    try
-    {
-        return kindAt(String(command ?? ''), 0);
-    }
-    catch
-    {
-        return null;
-    }
+    return kindAt(String(command ?? ''), 0);
 }
 
 // ---- a command the reader could not finish -----------------------------------------------------------------------
@@ -240,8 +235,16 @@ export function persistenceIn(line: string): boolean
     }
 }
 
-// The risk of a line: a critical kind first, else persistence, else null.
+// The risk of a line: a critical kind first, else persistence, else null. Never throws: only the record row reads it, and a line
+// the reader cannot finish is left out of the record, as before.
 export function riskOf(line: string): RiskKind | null
 {
-    return criticalKind(line) ?? (persistenceIn(line) ? RISK_PERSISTENCE : null);
+    try
+    {
+        return criticalKind(line) ?? (persistenceIn(line) ? RISK_PERSISTENCE : null);
+    }
+    catch
+    {
+        return null;
+    }
 }

@@ -41,7 +41,11 @@ export function runnerScripts(words: readonly CommandWord[]): string[]
         {
             continue;
         }
-        scripts.push(...word.argv);
+        // a loop, not a spread: a call of about 125,000 arguments throws RangeError
+        for (const arg of word.argv)
+        {
+            scripts.push(arg);
+        }
         const at = POWERSHELL.has(word.name) ? word.argv.findIndex((arg) => flagPrefix(arg, PS_COMMAND_FLAG)) : -1;
         if (at >= 0)
         {
