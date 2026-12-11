@@ -27,7 +27,7 @@ Evidence: `references/evidence.md`, an audit appendix, not a run-time load.
 2. Only when `<docs-path>/work/plans/<feature>/` exists: `node .claude/hooks/plan-status.js resume --plan <that folder>`.
    A new request has no folder yet - skip it, never guess an id.
 
-A cycle mid-flight resumes at its cursor. A resume paste that lands in a chat still holding the earlier cycle's conversation (no
+A cycle mid-flight resumes at its cursor, never a passed step. A resume paste that lands in a chat still holding the earlier cycle's conversation (no
 `/clear` between) is answered with one line - `/clear first, then paste it again` - and nothing else.
 A NEW cycle after a finished one here offers the fresh-session hand-off
 in its first ask, after the in-session option. A cycle mid-build reads `Resume: step 4 BUILD - mode session - next task 2`.
@@ -38,7 +38,7 @@ A fresh cycle (no plan stamp) with `left <feature>` above 0 finds an earlier run
 ## The stop contract
 
 A stop IS one AskUserQuestion call: report THREE named fields, then put the next move through the
-AskUserQuestion tool - EVERY stop.
+AskUserQuestion tool - EVERY stop, step-done ones too.
 
 ```
 Result:    <one line> - <the artifact path>
@@ -46,7 +46,7 @@ Progress:  <N> of <M> steps
 Leftovers: <what this run started and did not finish | none>
 ```
 
-`none` is an answer, an omitted line is not.
+`none` is an answer, an omitted line is not; bold labels count, a table does not.
 
 **Every ask marks exactly one option `(Recommended)`, listed first** - the move this stop's rule
 recommends, the reason in its description. An unmarked ask is malformed: rebuild it. A multi-select question marks one option too - or asks each judgment item as its own yes/no
@@ -182,7 +182,7 @@ line names: a POINTER for the user to type, never a call.
    - 'Wait for the blocker to clear' - stop until you say go
    ```
 
-   Auto-run, user away: a task still red after its repair takes 'Keep it apart and go on' (`references/step-mechanics.md`, `## Failed work under auto-run`).
+   Auto-run, user away: no ask (step mechanics, `## Failed work under auto-run`).
 
    The harness compacting the context mid-build is a stop too (under AUTO, one line, then continue):
 

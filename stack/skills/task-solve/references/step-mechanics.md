@@ -197,6 +197,9 @@ Recommended option, which is the re-scope. So the run puts no blocked-task ask (
 - A task blocked by something outside the run (a credential, a service, a decision only the user can make) is marked blocked with its need:
   `node .claude/hooks/plan-status.js block --task <n> --plan <the plan folder>`, with `needs:` on stdin. List it under
   Left for you. The run builds the tasks that do not need it; it never re-scopes the approved plan alone.
+- Scope beyond the plan: the task is marked blocked as above and listed under Left for you; the run builds none of the
+  extra scope. A decision the plan left open that the code now forces: the run takes the option the codebase's precedent
+  favours, records it with `decide` (`precedent:` names the evidence) and goes on.
 - A build task still red after its repair route (the resolver seats, then one scoped re-dispatch) takes 'Keep it apart
   and go on' and follows the steps below. Its work goes to a `wip/` branch with a note, the working branch keeps none of
   it, and the tasks that do not need it go on.
@@ -219,7 +222,11 @@ beside a commit is gated. A plain `git add` beside the commit in one call is the
      it back - stays in the tree and its earlier text lives only in the blob: the note carries the
      `git cat-file -p <hash>` command, and the file is listed under Left for you.
    - `kept: <path> - task <id> changed it` - another task holds it. Never move it: it stays for that task's commit.
-   - `wip-branch: <name>` - the name the commit gate now knows.
+   - `wip-branch: <name>` - the name the commit gate now knows. It prints only where a `move:` line does, or a `!!` line
+     sends the paths to the hand list: with no `move:` line nothing goes to a branch.
+   No `move:` line and no `!!` line (tasks started together, every path `kept:`): there is no branch. Run no step 2 and no
+   `git switch -c`; `Start here:` names no branch for that task; list its paths under Left for you, and keep them out of
+   every other task's commit checkpoint.
 2. Run step 2 on the move list or the hand list - where `fail` printed `move:` lines and no `!!` line, or the hand list
    below. Run these, each as its own Bash call:
    - `git switch -c wip/<feature>-t<n>` - the name on the `wip-branch:` line, a `-2` included
@@ -230,26 +237,32 @@ beside a commit is gated. A plain `git add` beside the commit in one call is the
    - `git switch <the working branch>`
 
    Single quotes keep a backtick, `$(...)` and `$VAR` in an error line from running or expanding. Double quotes either
-   fail at the gate or change the text, so use single quotes: keep `'` and every `GIT_` name out of both texts. The commit carries the whole note, so
+   fail at the gate or change the text, so use single quotes: keep `'` and every `GIT_` name out of both texts. The
+   permission hook parks a commit text that holds `<`, `>`, `$`, a backtick, `=` or the word `tee`, so copy the error line
+   into both `-m` texts with each of `<`, `>`, `$`, a backtick and `=` replaced by a space and the word `tee` left out
+   (`expected 2 > 1 at Object.<anonymous>` becomes `expected 2   1 at Object. anonymous `). The commit carries the whole note, so
    `git log wip/...` holds it without the ledger. The gate lets this commit through with no review receipt, and only
    this one: a `wip:` subject, on the recorded branch, with auto-run live and the user away. Never push the branch.
 
    **A commit did not land** - the gate refused it, a project pre-commit hook fails, or the index held more than the
    paths. Where step 2 ran, unstage and switch back: unstage only the paths this run added for the move
-   (`git restore --staged -- <those paths>`), never anything the user staged - a `mixed:` path the user had staged stays
-   staged, and its earlier text is in the recorded blob - then switch back to the working branch (the changes come
-   along). The `wip/` branch is empty: delete it with `git branch -d <the name>` after the switch, and `Start here:`
-   names no branch for that task. Where `fail` itself printed `!! the branch record could not be written` or
-   `!! no session id`, step 2 never ran: nothing to unstage. Either way leave the paths in the tree, name them in the
-   note (`decide`) and under Left for you, and keep them out of any commit checkpoint. Never `--no-verify`, never hunt
-   for a receipt.
+   (`git restore --staged -- <those paths>`) - the start record hashes the working tree, not the index, so a path the user
+   staged before the run cannot be told, and any other staged path stays - then switch back to the working branch (the
+   changes come along). The `wip/` branch is empty: delete it with `git branch -d <the name>` after the switch. `Broke:`
+   names the task, 'no branch' and the note's first line; `Start here:` names the top Left for you act. Leave the paths in
+   the tree, name them in the note (`decide`) and under Left for you, and keep them out of any commit checkpoint. Never
+   `--no-verify`, never hunt for a receipt. A git call the permission hook parks while the user is away - its message
+   names the call - is not retried, reshaped or routed around: list that call under Left for you.
 3. `node .claude/hooks/plan-status.js block --task <d> --plan <the plan folder>` on each task that depends on it, its
    `needs:` naming the failed task.
 4. The close names it: `Broke:` carries the task, its branch and the note's first line; `Start here:` gives
-   `git switch wip/<feature>-t<n>` (the name on the `wip-branch:` line) and the next thing to try.
+   `git switch wip/<feature>-t<n>` (the name on the `wip-branch:` line) and the next thing to try. A task with no branch -
+   nothing moved, or the commit did not land - has 'no branch' on `Broke:`, and `Start here:` names the top Left for you act.
 
 A `!!` line from `fail` changes step 2:
 
+- `!! the branch record could not be written ...` or `!! no session id ...`: the commit gate will not pass the commit, so
+  run no step 2. Leave the paths in the tree and list them under Left for you.
 - `!! the move waits: task <ids> in_progress ...` - in agents mode the seats share one tree, so the move waits until no
   other task of the wave is in progress. Block the dependents now and start no new task until the move is done; the
   block itself is step 3. Finish the tasks already running, wait for the other tasks to end, then run the same `fail` again; the repeat call
