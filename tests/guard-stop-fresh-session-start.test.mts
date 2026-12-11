@@ -132,11 +132,15 @@ test('the permission line, one case per mode', () => {
   assert.ok(ctxOf(start('s-here', {})).includes(permissionModeLine(undefined)), 'no permission_mode: the default line');
 });
 
-test('the permission line fails soft: with its module absent the guard still answers', () => {
-  // a copy of the hooks without the module (a partial copy route): the guard must load and keep its normal answers
+// A copy of the hooks without some files (a partial copy route): the guard must load and keep its normal answers, and write the
+// start contract without the line - whether the module is gone, its constants file is gone, or both.
+const NO_MODULE = ['guard-fresh-session-start-permissions.mts'];
+const NO_CONSTANTS = ['guard-fresh-session-start-permissions-constants.mts'];
+for (const [label, removed] of [['module', NO_MODULE], ['constants file', NO_CONSTANTS], ['module and constants file', [...NO_MODULE, ...NO_CONSTANTS]]] as Array<[string, string[]]>)
+test(`the permission line fails soft: with its ${label} absent the guard still answers`, () => {
   const copy = fs.mkdtempSync(path.join(TMP, 'hooks-copy-'));
   fs.cpSync(HOOKS, copy, { recursive: true });
-  fs.rmSync(path.join(copy, 'guard-fresh-session-start-permissions.mts'));
+  for (const name of removed) fs.rmSync(path.join(copy, name));
   const root = fs.mkdtempSync(path.join(TMP, 'proj-nomod-'));
   fs.cpSync(path.join(HOOKS, '..', 'skills', 'mode-auto-run'), path.join(root, '.claude', 'skills', 'mode-auto-run'), { recursive: true });
   const tp = transcript('perm-nomod', [{ type: 'user', message: { role: 'user', content: 'go on' } }]);
@@ -146,7 +150,7 @@ test('the permission line fails soft: with its module absent the guard still ans
   const whole = call(HOOKS);
   assert.equal(whole.status, 'deny', 'the full copy denies the model\'s own call of a manual-only skill');
   const partial = call(copy);
-  assert.equal(partial.status, 'deny', `the guard still loads without the module: ${partial.stderr}`);
+  assert.equal(partial.status, 'deny', `the guard still loads without the ${label}: ${partial.stderr}`);
   assert.equal(partial.stderr, whole.stderr, 'the same answer');
   // and the start contract is written without the line
   const start = asResult(spawnSync(process.execPath, [path.join(copy, 'guard-fresh-session-start.js')], { encoding: 'utf8', env,
@@ -155,4 +159,17 @@ test('the permission line fails soft: with its module absent the guard still ans
   assert.equal(start.status, 0, start.stderr);
   assert.match(ctxOf(start), /^auto-run is ON for this \/mode-auto-run run/);
   assert.doesNotMatch(ctxOf(start), /Permissions/, 'the line is left out');
+});
+
+// Both flat siblings are carried to a copy-route install and to lint's engine list: a sibling left out of either list is a file the
+// copy route never writes, which the soft load above would hide.
+test('HOOK_MODULES and lint carry both permission-line siblings', async () => {
+  const { HOOK_MODULES } = await import('../scripts/install/alfred-code-command.mts');
+  const lint = fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts', 'lint-skills.mts'), 'utf8');
+  const siblings = fs.readdirSync(HOOKS).filter((name) => name.startsWith('guard-fresh-session-start-') && name.endsWith('.mts'));
+  assert.deepStrictEqual(siblings.filter((n) => n.includes('permissions')).sort(), [...NO_CONSTANTS, ...NO_MODULE].sort());
+  for (const name of siblings) {
+    assert.ok(HOOK_MODULES.includes(name), `HOOK_MODULES lacks ${name}`);
+    assert.ok(lint.includes(`'${name}'`), `lint's engine list lacks ${name}`);
+  }
 });
