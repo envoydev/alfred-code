@@ -109,9 +109,9 @@ export type PathHashes = Record<string, string | null>;
 export interface MovePlan { move: string[]; mixed: string[]; kept: Array<[string, string]> }
 // What the tree held when a task started, and one branch a session's `fail --wip-branch` vouched for.
 // `tasks` snapshots every other task of the plan as the record was taken: its status, startedAt and doneAt. A task whose snapshot
-// still reads the same at `fail` did nothing since; any other, and a task the snapshot lacks, overlapped the task. It is written once; a task that resumes keeps it.
+// still reads the same at `fail` did nothing since; any other, and a task the snapshot lacks, overlapped the task. A task that resumes after a block keeps the record and stamps `resumedAt`: a resume changes none of the snapshot's fields.
 export interface TaskSnap { status: string; startedAt: string | null; doneAt: string | null }
-export interface StartRecord { session: string; plan: string; task: string; at: string; head: string; tasks: Record<string, TaskSnap>; dirty: PathHashes }
+export interface StartRecord { session: string; plan: string; task: string; at: string; head: string; tasks: Record<string, TaskSnap>; dirty: PathHashes; resumedAt?: string }
 export interface BranchRecord { branch: string; plan: string; task: string; at: string }
 // The prefix and the cap of the lines the move prints, and the folders of the data root that are no work of a task.
 export const WIP_NOT_WORK = ['state', 'statistics'];

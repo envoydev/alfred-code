@@ -20,7 +20,7 @@ export const sameSnap = (a: TaskSnap, b: TaskSnap): boolean => a.status === b.st
 // A file that holds credentials, by its name alone (a short copy of the secret guard's by-name list: the engine is copied to a
 // project by itself and cannot import the guard). `start` never hashes one - `git hash-object -w` would leave its text as a loose
 // object in .git/objects - and `fail` never lists one to move, so no credential is committed to a wip branch. A dotenv template is no credential.
-const SECRET_NAME_RE = /(?:^|\/)(?:\.env(?:\.(?!(?:example|sample|template|dist)$)[^/]*)?|\.secrets|\.mcps-secrets|\.sensitive-data|\.netrc|_netrc|\.pgpass|\.npmrc|\.pypirc|\.git-credentials|\.vault-token|\.htpasswd|id_(?:rsa|dsa|ecdsa|ed25519)(?:_[\w-]+)?|credentials\.json|client_secrets?\.json|service[-_]?account[\w.-]*\.json|[^/]+\.(?:pem|key|ppk|p12|pfx|jks|keystore|kdbx))$/i;
+const SECRET_NAME_RE = /(?:^|\/)(?:\.envrc|\.env(?:\.(?!(?:example|sample|template|dist)$)[^/]*)?|\.secrets|\.mcps-secrets|\.sensitive-data|\.netrc|_netrc|\.pgpass|\.npmrc|\.pypirc|\.git-credentials|\.vault-token|\.htpasswd|id_(?:rsa|dsa|ecdsa|ed25519)(?:_[\w-]+)?|credentials\.json|client_secrets?\.json|service[-_]?account[\w.-]*\.json|[^/]+\.(?:pem|key|ppk|p12|pfx|jks|keystore|kdbx))$/i;
 export const isSecretName = (rel: string): boolean => SECRET_NAME_RE.test(rel);
 
 const FILES_LINE_RE = /^\s*[-*]\s*files:[ \t]*(.*)$/i;

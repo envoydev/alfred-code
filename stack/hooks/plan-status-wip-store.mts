@@ -73,6 +73,14 @@ export function dirtyHashes(top: string, skip: string[] = [], skipFile: (rel: st
     }
     return out;
 }
+// The dirty paths whose names say they hold credentials: only their names, never their text. `fail` names each for the hand list,
+// since they are neither hashed at the start nor moved.
+export function secretDirty(top: string, skip: string[] = [], skipFile: (rel: string) => boolean = () => false): string[]
+{
+    const status = must(top, ['status', '--porcelain=v1', '-z', '--untracked-files=all', '--no-renames']);
+    return status.split('\0').filter(Boolean).map((e) => e.slice(3))
+        .filter((rel) => isSecretName(rel) && !skip.some((s) => rel === s || rel.startsWith(`${s}/`)) && !skipFile(rel)).sort();
+}
 // A path as the disk spells it: the real path of its nearest existing parent, the rest kept - the engine's root may be a link
 // (macOS /tmp) where git's top folder is real.
 function realOr(abs: string): string
@@ -126,7 +134,9 @@ export function readStart(ctx: Ctx, session: string, planId: string, taskId: str
         if (!isObject(rec) || rec.session !== session || rec.plan !== planId || rec.task !== taskId || !isText(rec.at) || typeof rec.head !== 'string' || !isObject(rec.tasks) || !isObject(rec.dirty)) return null;
         if (!Object.values(rec.dirty).every((h) => h === null || typeof h === 'string')) return null;
         if (!Object.values(rec.tasks).every(isSnap)) return null;
-        return { session, plan: planId, task: taskId, at: rec.at, head: rec.head, tasks: rec.tasks as Record<string, TaskSnap>, dirty: rec.dirty as PathHashes };
+        const out: StartRecord = { session, plan: planId, task: taskId, at: rec.at, head: rec.head, tasks: rec.tasks as Record<string, TaskSnap>, dirty: rec.dirty as PathHashes };
+        if (isText(rec.resumedAt)) out.resumedAt = rec.resumedAt;
+        return out;
     }
     catch { return null; }
 }
@@ -155,7 +165,7 @@ export function recordBranch(ctx: Ctx, session: string, rec: BranchRecord): void
 }
 
 // `start`: the record of the tree as the task begins, with a snapshot of the plan's other tasks at that moment (`tasks`).
-// 'keep' leaves the record a blocked task already holds as it is. Where git cannot be read there is no record and no line: `fail`
+// 'keep' leaves the record a blocked task already holds as it is, and stamps `resumedAt` on it. Where git cannot be read there is no record and no line: `fail`
 // says there is none when it needs one. A record git could read but the disk would not take is said.
 export function startLines(ctx: Ctx, plan: PlanRef, taskId: string, mode: 'write' | 'keep', tasks: Record<string, TaskSnap>): string[]
 {
@@ -164,7 +174,17 @@ export function startLines(ctx: Ctx, plan: PlanRef, taskId: string, mode: 'write
     let rec: StartRecord;
     try
     {
-        if (mode === 'keep' && readStart(ctx, session, plan.id, taskId)) return [];
+        if (mode === 'keep')
+        {
+            const held = readStart(ctx, session, plan.id, taskId);
+            if (held)
+            {
+                // the same attempt goes on: the record stays and a resume stamp joins it, since a resume changes no field of the snapshot
+                try { writeStart(ctx, { ...held, resumedAt: ctx.at }); }
+                catch { return [`!! the start record for task ${taskId} could not be written - \`fail --wip-branch\` will list no paths for it`]; }
+                return [];
+            }
+        }
         const top = treeOf(ctx);
         const skip = notWork(top, ctx, plan);
         rec = { session, plan: plan.id, task: taskId, at: ctx.at, head: headOf(top), tasks, dirty: dirtyHashes(top, skip.folders, skip.file) };
@@ -224,7 +244,8 @@ export function failLines(ctx: Ctx, plan: PlanRef, status: Status, t: Task, name
         const moves = pathsToMove(start.dirty, now, held.held);
         const blob = (p: string): string | null => start.dirty[p] ?? null;
         if (moves.move.length) record();
-        return [...out, ...moves.move.map((p) => `move: ${quotePath(p)}`),
+        const secret = secretDirty(top, skip.folders, skip.file).map((p) => `!! ${quotePath(p)} - a credential file, never read or moved - list it by hand if task ${t.id} changed it`);
+        return [...out, ...secret, ...moves.move.map((p) => `move: ${quotePath(p)}`),
             ...moves.mixed.map((p) => (blob(p) ? `mixed: ${quotePath(p)} - dirty at the start; its earlier text is blob ${blob(p)} (git cat-file -p ${blob(p)})` : `mixed: ${quotePath(p)} - dirty at the start`)),
             ...moves.kept.map(([p, id]) => `kept: ${quotePath(p)} - task ${id} changed it`), ...(moves.move.length ? [`wip-branch: ${name}`] : [])];
     }
@@ -232,12 +253,13 @@ export function failLines(ctx: Ctx, plan: PlanRef, status: Status, t: Task, name
 }
 
 // What another task X of the plan holds, when this task T fails. T's start record snapshots every task. An X that still reads as
-// the snapshot says, and whose own record is no newer than T's (a restart writes a new one), did nothing since T began. If it was
+// the snapshot says, and whose own record is no newer than T's (a restart writes a new one, a resume stamps `resumedAt`), did nothing since T began. If it was
 // done, failed or blocked then, it holds only a path its work left dirty at T's start, and its card holds nothing: the rest of the
 // tree is T's own work. A todo one holds the paths its card names. Every other X that ran - the snapshot differs, it is not in the
 // snapshot, or it was dropped since - holds each path it changed since its own start record. An overlapping X with no readable
 // record here cannot be told from T, so it is named in `unresolved` and no path is listed. An X that never started is skipped:
 // it holds the paths its card names, as a todo task does.
+// The times are minute-granular: a restart, a reopen or a resume in T's own start minute reads as quiet.
 interface Held { held: Map<string, string>; unresolved: string[] }
 interface Peer { id: string; now: TaskSnap | null; droppedAt: string | null }
 function heldPaths(ctx: Ctx, plan: PlanRef, status: Status, t: Task, session: string, now: PathHashes, start: StartRecord): Held
@@ -253,7 +275,7 @@ function heldPaths(ctx: Ctx, plan: PlanRef, status: Status, t: Task, session: st
         const was = start.tasks[x.id];
         const rec = readStart(ctx, session, plan.id, x.id);
         // a restart writes a new record, so a task whose record is newer than T's began again since
-        const restarted = rec !== null && rec.at > start.at;
+        const restarted = rec !== null && (rec.at > start.at || (rec.resumedAt !== undefined && rec.resumedAt > start.at));
         // a task dropped before T began is quiet; one dropped since is quiet where it was failed when T began
         const quiet = !restarted && (x.now ? was !== undefined && sameSnap(was, x.now) : x.droppedAt !== null && (x.droppedAt <= start.at || was?.status === 'failed'));
         if (quiet && was?.status === 'todo') continue;
