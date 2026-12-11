@@ -141,17 +141,20 @@ alfred-mods reads the plan's progress from a file (its README, 'Plan and score f
 The plan document keeps a `## Time` section after its header block and before its first task. It ends with its own
 closing `---` line. Make it at the first step start. Before then there is no section: a re-estimate or a change only
 updates the plan file. After that, refresh it at each plan-file write: a step start, a step done or skipped, a
-re-estimate and an integrated change.
+re-estimate and an integrated change. A script writes it. The columns and rules below are the spec of what
+the script writes.
 
-- At the first step start, insert the section after the header block with one Edit. The first write adds the closing
-  `---` line. Then refresh it as below.
+- After each plan-file write, run the kit's script, as the first step start also does:
+  `node .claude/kit/plan-time.mjs <plan file> <document>`. It inserts the section after the header block at the
+  first run, and later replaces only the section, `## Time` through its closing `---` line.
+- Add `--change '<what changed>'` for a plan change, and `--waited <step id>` for a step the run waited in. The
+  script keeps the change lines and the `(waited)` marks of earlier runs.
 - A prompt run with no plan of its own has no plan document. Its section goes at the top of the ledger, made at the
-  first step start too. Where no ledger exists yet, Write it with the section. Never put the section in the user's
+  first step start too. The script creates a ledger that does not exist yet. Never put the section in the user's
   prompt file.
-- Refresh it with one Edit. The old text is the whole section, from `## Time` through its closing `---` line. Change
-  nothing else in the document.
-- If the Edit fails, Read the document again and repeat it once. After a second failure the section stays stale, and
-  the close says so.
+- If the script is missing or fails, make the section by hand with one Edit, as the bullets below say. The old text
+  is the whole section. Read the document again and repeat the Edit once. After a second failure the section stays
+  stale. In each case the close says that the script did not run.
 - Columns: `Step | Estimate | Spent (wall clock) | Left (wall clock) | State`. One row per step, then a Total row.
 - Estimate: the step's `estimateMin` now. Total: the sum over the steps not skipped.
 - Spent: `doneAt` minus `startedAt` for a done step. For a running step, the write time minus `startedAt`. Before
