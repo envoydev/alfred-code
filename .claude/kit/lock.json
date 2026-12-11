@@ -1,5 +1,5 @@
 {
-  "kit": "claude-kit@74a7313",
+  "kit": "claude-kit@3904b36",
   "files": {
     ".claude/agents/audit-editor.md": "f0534debec1297a47109feca99a10f6167b2031264f3909875a6111cf9a8e4fe",
     ".claude/agents/audit-planner.md": "00d15258bb15bf0e4ae02397cb2cf5669f8b891470b768aaaa4240045a0dc6a9",
@@ -105,7 +105,7 @@
     ".claude/skills/repo-audit-usage/references/questions.md": "ef12d6f670b3d14abad945241e0de210839e642b274e7d2080d6986b9650a9b2",
     ".claude/skills/repo-audit-usage/references/synthesis.md": "122f312aae2ec9c32433f453d3af2f4722985834bab32c515539485f2a2cabf3",
     ".claude/skills/skill-authoring/SKILL.md": "1eaf93e5d8c4a892160d3f439e7467fc857afa52a1f09421ea90b596e56521cd",
-    ".claude/skills/solve-task/SKILL.md": "0979262a70d437f4f0e331b188ea3242342341c2ab36c5ad8208fa34945fde92",
+    ".claude/skills/solve-task/SKILL.md": "6c031c183e48ed267960f2db779472dca7a1b6e642f7e35e71d470d8258b17d3",
     ".claude/skills/ts-convert/SKILL.md": "02ad35def9c59984e4eaf0dd7ec705a28bf8def2049e513d25c94fb63250a891",
     ".claude/skills/ts-convert/references/conversion-rules.md": "ab1c17ef4f134220a823976d14ad015634a57ada739b021d03b04134838285e8",
     ".claude/skills/ts-convert/references/converter-brief.md": "b871d3ab84232850d27b4b19276609625c6923a7724bd70b01d534f92e102d73",

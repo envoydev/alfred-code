@@ -72,8 +72,9 @@ things in the code for the other three.
    session runs on it (one context, cheapest); otherwise superpowers:subagent-driven-development, each implementer
    dispatched with that `model`. Also subagent-driven when the user asks for a gate per task, or when all of
    `execution.md`'s Mode conditions hold; with superpowers:test-driven-development throughout. The ledger is
-   `docs/superpowers/sdd/<plan basename>/progress.md`. A build from an approved plan file publishes its progress as
-   'The plan file' below says. A bounded change built from an in-chat design, with no plan file, is dispatched to one
+   `docs/superpowers/sdd/<plan basename>/progress.md`. A build from an approved plan file publishes its progress and keeps
+   its `## Time` section, as 'The plan file' and 'The Time section' below say. A bounded change built from an in-chat
+   design, with no plan file, is dispatched to one
    implementer agent on the implement model, unless this session runs on it - then it runs here, by reason 1. The
    brief carries the approved design, the files it may edit, the checks, and the report it returns.
 6. Checks, in the tiers of `execution.md`:
@@ -117,7 +118,12 @@ alfred-mods reads the plan's progress from a file (its README, 'Plan and score f
   changed mid-build changes the path only: the steps and `changes[]` carry on.
 - Every subagent dispatched on a task - implementer, reviewers, fix passes - carries the two lines `plan: <slug>` and
   `task: <step id>` in its prompt.
-- A run with no plan file - a bounded change built from an in-chat design - writes no plan file.
+- A prompt run is `/solve-task` on a prompt file. Where it writes a plan (step 4), it uses that plan's file, document
+  and ledger: the prompt's parts are not a second plan. Where it writes no plan, the prompt's steps are the build.
+  The run then writes the plan file from those steps, one step each, with the same estimate rule. The prompt file is
+  its plan: the slug is the file's basename by the Slug rule above, and the ledger is
+  `docs/superpowers/sdd/<prompt basename>/progress.md`. Its `## Time` section goes at the top of that ledger, since
+  the prompt file is the user's. A bounded change built from an in-chat design writes no plan file.
 - The file is a view, never a gate: a write the permission mode denies is skipped, the build goes on, and the close
   says so.
 
@@ -128,6 +134,47 @@ alfred-mods reads the plan's progress from a file (its README, 'Plan and score f
     { "id": "T2", "title": "Rotate tokens", "status": "in_progress", "estimateMin": 20, "startedAt": "2026-10-27T13:41:00Z" },
     { "id": "T3", "title": "E2E tests", "status": "pending", "estimateMin": 15 } ],
   "changes": [ { "at": "2026-10-27T13:05:00Z", "kind": "created", "source": "claude" } ] }
+```
+
+## The Time section
+
+The plan document keeps a `## Time` section after its header block and before its first task. Refresh it at each
+plan-file write: a step start, a step done or skipped, a re-estimate and an integrated change.
+
+- Refresh it with one Edit. The old text is the whole section, from `## Time` to the line before the next `## `
+  heading. Change nothing else in the document.
+- If the Edit fails, Read the document again and repeat it once. After a second failure the section stays stale, and
+  the close says so.
+- Columns: `Step | Estimate | Spent (wall clock) | Left (wall clock) | State`. One row per step, then a Total row.
+- Estimate: the step's `estimateMin` now. Total: the sum over the steps not skipped.
+- Spent: `doneAt` minus `startedAt` for a done step. For a running step, the write time minus `startedAt`. Before
+  the start, `-`. Total: the sum.
+- Where the run waited for the user during a step (a question, an approval, a permission prompt), write `(waited)`
+  after its Spent figure. That step is not in the ratio.
+- Ratio: the Spent sum over the Estimate sum of the done steps with no `(waited)`, from 2 such steps. Before that
+  it is 1, and the line under the table says `uncalibrated - estimates as written`.
+- Left: `-` for a done or skipped step. A pending step: Estimate times the ratio. A running step: that figure minus
+  its Spent, never under 0. Past its forecast it reads `over by Nm`. Total: the sum of the Left figures.
+- State: `done`, `in progress`, `pending` or `skipped`. The Total row gives `<done>/<steps not skipped> done`.
+- Write minutes as `45m`, `1h 5m`, `1h`.
+- A plan change: an added step gets an estimate and a row. A dropped step stays as `skipped` and leaves the totals.
+  A pending step's Estimate can change. A started step's Estimate stays frozen. Each change adds one line under
+  the table: the time, what changed, and the total Estimate before and after.
+
+```markdown
+## Time
+
+| Step | Estimate | Spent (wall clock) | Left (wall clock) | State |
+|---|---|---|---|---|
+| T1 Add refresh endpoint | 15m | 20m | - | done |
+| T2 Rotate tokens | 20m | 25m | - | done |
+| T3 Update interceptor | 15m | 9m | ≈10m | in progress |
+| T4 E2E tests | 10m | - | ≈13m | pending |
+| Total | 1h | 54m | ≈23m | 2/4 done |
+
+Ratio ×1.29 from 2 done steps. Updated 2026-12-11 14:22.
+
+- 2026-12-11 14:05 T4 re-estimated 15m → 10m: total 1h 5m → 1h
 ```
 
 ## The close
