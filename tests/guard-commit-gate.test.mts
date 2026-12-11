@@ -695,6 +695,16 @@ test('guard-ungated-commit: a commit the guard cannot read the set of is measure
   assert.strictEqual(gateFull(dir, 'C=commit; git $C -m x').status, 2, 'an opaque subcommand is counted on the whole tree');
 });
 
+// Brace expansion builds the subcommand the way a variable does: the shell runs `git commit -m x`, and the reader saw one word.
+test('guard-ungated-commit: a git word with a brace is an opaque call and gates like a commit', () => {
+  const { dir, write, spec } = specRepo();
+  write('a.txt', FORTY);
+  spec('1 file');
+  for (const command of ['git {commit,-m,x}', 'git c{ommi,}t -m x', 'git {-c,core.x=y} commit -m x', 'git {commit,--amend,-m,x}'])
+    assert.strictEqual(gateFull(dir, command).status, 2, command);
+  assert.strictEqual(gateFull(dir, 'git status').status, 0, 'a plain read still runs');
+});
+
 test('guard-ungated-commit: with no session start to read, the trivial bar is the whole tree (2.1.6 review M2)', () => {
   // The review split a 60-line feature into six `git add featN.js && git commit` steps: the base gated all six, a
   // bar measured on each commit passed all six. The bar is cumulative per session (session-scope.test.mts); a payload
