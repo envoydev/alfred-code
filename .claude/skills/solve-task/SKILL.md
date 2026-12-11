@@ -19,7 +19,9 @@ State one line before anything else: `Size: <trivial|spike|bounded|architectural
 
 - trivial - no behaviour a test would see: a typo, a comment, formatting, a rename inside one file. It just gets
   made (`.claude/rules/execution.md`), its covering check runs, done. Anything that adds or changes behaviour - a new
-  flag, option, output or branch - is at least bounded, however short the request.
+  flag, option, output or branch - is at least bounded, however short the request. Wording in a skill, rule, agent
+  or hook prompt that changes what a run does is behaviour too, so it is at least bounded - though skills have no
+  tests. A typo or a formatting fix in one stays trivial.
 - spike, bounded, architectural - load superpowers:brainstorming next and take its path for this size: a spike has its question
   and probe approved first, then ends in an answer and keeps nothing in the tree - a spike branch that holds commits
   is left and named, as the `cleanup` rule says; a bounded change gets an in-chat design,
@@ -35,18 +37,27 @@ things in the code for the other three.
 - State them under the size line: `Models: session <this session's model> - plan <m>, review <m>, implement <m>,
   search <m>`. When this session's model is not the plan model, add that the spec and every decision made here are
   this session's model's work, not the plan model's, and that `/model` before the spec changes that - then go on.
-- They are what the settings select, not what this session runs on: a session cannot change its own model. A step
-  whose model is this session's own runs here; any other is dispatched to an agent with that `model` - or, where no
-  dispatch is available, runs here and the close says so.
+- A step runs on its set model - plan, review, implement or search - not on what this session runs on. A session
+  cannot change its own model. The plan model also runs a plan revision, and the implement model also runs the fix
+  pass of step 7. A step runs here only where one of these holds, and the close names which:
+  1. this session's model is the set model;
+  2. no dispatch is available - the harness has no agent tool, or two dispatches in a row failed;
+  3. the step is the spec, or a bounded change's in-chat design;
+  4. the step is a search whose target is known - a few reads of named files, or one grep;
+  5. the step is the build, and its size is trivial.
+
+  Size, cost, speed and 'small' are no other exception - a bounded prose change included. Every other step is
+  dispatched to an agent with that `model`. One exception to reason 1: the grade (steps 2 and 4) and the review
+  (step 7) always go to a fresh agent with the review model, even when this session runs on it. The grader seat and
+  a fresh review each need a new context.
 - A dispatched agent cannot see this conversation. Its brief carries the files it works from - the approved spec,
   the plan, this repo's `AGENTS.md` - and names what it returns; its result is read before the next step.
-- The spec is always written here, whatever the plan model: brainstorming is a conversation with the user, and an
-  agent cannot hold one.
+- The spec and an in-chat design are written here, whatever the plan model: brainstorming is a conversation with the
+  user, and an agent cannot hold one.
 - A wide search - where a thing is defined, what calls it, how a pattern is used across the code - goes to a
   read-only search agent (`Explore` where the harness has one) with `model:` the search model, asked for paths with
   line numbers and one line on each, never a judgment on the design. Read the lines it points at before deciding
-  anything on them: the search model finds, the step's own model decides. A lookup whose target is known - a named
-  file, one grep - is done here, and so is every search where no dispatch is available.
+  anything on them: the search model finds, the step's own model decides.
 
 ## The steps
 
@@ -56,12 +67,15 @@ things in the code for the other three.
    off, the user approves it and is notified that the run waits, under `auto-run` too; on, the run approves it and
    the score path is reported in place of the ask.
 4. Plan - superpowers:writing-plans writes `docs/superpowers/plans/<date>-<topic>.md` from the approved spec, on the
-   plan model; grade it to the pass score; approval as in step 3.
-5. Build - on the implement model. superpowers:executing-plans when this session runs on it (one context,
-   cheapest); otherwise superpowers:subagent-driven-development, each implementer dispatched with that `model`. Also
-   subagent-driven when the user asks for a gate per task, or when all of `execution.md`'s Mode conditions hold; with
-   superpowers:test-driven-development throughout. The ledger is `docs/superpowers/sdd/<plan basename>/progress.md`.
-   A build from an approved plan file publishes its progress as 'The plan file' below says.
+   plan model, a revision too; grade it to the pass score; approval as in step 3.
+5. Build - on the implement model, under the rule in 'The four models'. superpowers:executing-plans when this
+   session runs on it (one context, cheapest); otherwise superpowers:subagent-driven-development, each implementer
+   dispatched with that `model`. Also subagent-driven when the user asks for a gate per task, or when all of
+   `execution.md`'s Mode conditions hold; with superpowers:test-driven-development throughout. The ledger is
+   `docs/superpowers/sdd/<plan basename>/progress.md`. A build from an approved plan file publishes its progress as
+   'The plan file' below says. A bounded change built from an in-chat design, with no plan file, is dispatched to one
+   implementer agent on the implement model, unless this session runs on it - then it runs here, by reason 1. The
+   brief carries the approved design, the files it may edit, the checks, and the report it returns.
 6. Checks, in the tiers of `execution.md`:
    - per batch: `npm run lint` and the tests that cover the change;
    - a temp-project matrix from this working tree with AGENTS.md's required edge cases - fresh install, update over
@@ -70,8 +84,8 @@ things in the code for the other three.
    - the full `npm test` once, in the background, its output to a log, its tail read.
 
    House voice holds in every file written (single dashes; lint check 32). A case not run is reported NOT RUN.
-7. Review - one fresh review of the whole branch on the review model, one fix pass (each fix RED then GREEN), minors deferred to
-   the ledger.
+7. Review - one fresh review of the whole branch on the review model, one fix pass on the implement
+   model (each fix RED then GREEN), minors deferred to the ledger.
 8. Commit - one commit per plan task as its commit step says, else one commit for the change; by pathspec,
    never `.gitignore` or `docs/habits-scorer-flow.html`. A run the session loaded by itself - no `/solve-task`, no ask for this flow in the user's words - has
    no word for a commit: before its first one, in whichever step it falls, it asks once (AskUserQuestion: 'Commit
@@ -118,9 +132,11 @@ alfred-mods reads the plan's progress from a file (its README, 'Plan and score f
 
 ## The close
 
-`execution.md`'s close, then one line per step with the model it actually ran on (`here - <this session's model>`,
-or the dispatched model) and one for the searches, then 'Rulings I made' and 'Deferred minors' from the ledger, and
-`auto-run`'s close when it is on.
+`execution.md`'s close, then one line each for the spec, grade, plan, build, review, fix pass and searches, then
+'Rulings I made' and 'Deferred minors' from the ledger, and `auto-run`'s close when it is on. A line reads
+`<step> - <model> - as set` or `<step> - <model> - not as set: <the allowed reason>`. The reason is one of the five in
+'The four models'. A line with no allowed reason is a broken rule: it reads `<step> - <model> - broken rule: <the
+reason given>`, and the close's mode line says so too.
 
 ## Not here
 

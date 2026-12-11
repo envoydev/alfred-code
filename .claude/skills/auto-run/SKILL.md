@@ -49,10 +49,30 @@ Two places, because one is a record and the other is the switch:
 ## The rule
 
 - Every ask that would go to the user takes its `(Recommended)` option, and the ledger gets
-  `Ruling: <the ask> - <the option taken> - <cost if wrong>`.
+  `Ruling: <the ask> - <the option taken> - <why> - <cost if wrong>`. The why is the reason this option beat the
+  others, so the user can check the ruling without redoing it (the user, 2026-12-11).
 - An ask with no marked option takes the option you would recommend, ledgered the same way.
 - The user's own words about how to run ('one by one without stopping') outrank a prompt file's or a plan's own
   'one task only': finish a task, write its ledger line, start the next in the same turn.
+
+## Failed work
+
+A step that still fails its checks after its fix budget - the plan's or its skill's, else three fix attempts - is
+not a stop. Its work is kept apart, so the user finds it in the morning, and the run goes on (the user, 2026-12-11).
+
+1. Move the step's work to its own branch, `wip/<plan slug>-<step id>` (`wip/<task slug>` with no plan), with `-2`
+   added where that name exists: `git switch -c <branch>`, `git add -- <the step's paths>`, new files included, commit,
+   `git switch <working branch>`. Never merge it into the working branch. Where the request authorises no commits,
+   use `git stash push -u -m <branch name> -- <the step's paths>` instead. The session that dispatched a build seat
+   does this, never the seat.
+2. A file that held uncommitted changes when the step began - the user's, or an earlier step's - is left out of the
+   move and stays in the tree; the note names it.
+3. Write the note to the commit's body and to each ledger a ruling goes to: the failing command, its last error line,
+   what was tried, and the next thing to try. The note's first line is the failing command and its error.
+4. Record the branch or stash, as the `cleanup` rule says: it holds work, so it stays. In a plan file, set the step
+   `skipped`, since its contract has no failed state.
+5. Go on with the next step that does not depend on it. A step that does is skipped, and its ledger line names the
+   failed step.
 
 ## What still stops
 
@@ -87,24 +107,48 @@ Two places, because one is a record and the other is the switch:
     score path and open findings (the user, 2026-11-10). A stall or round 3 graded is not that end while the ceiling
     is the pass score or more, unless the caller sets its own round limit: the run grades on, as `refining-plans`
     says (the user, 2026-11-25).
-- A stop names the one decision it needs.
+- A stop names the one decision it needs and its recommended option on the turn's last line, after any close, and
+  sends a push notification where the session has a tool for one (`PushNotification` in Claude Code). It appends
+  `Waiting: <the decision> - <the recommended option>` to the run ledger. The ledger only appends: a stop writes no
+  block at its top, since every session that day shares it.
 
 ## Scope
 
 Work the request does not name is not done. It goes in a `## Optional` list in the close, each line
 `Recommended - <reason>` or `Not worth it - <reason>`.
 
-Tool permission prompts follow Claude Code's permission mode; this skill changes none.
+## The permission mode
+
+A prompt for a tool call stops an unattended run as surely as a question does, and this skill does not answer it. So
+before the first step, the run says in one line whether the session's permission mode will prompt (the user,
+2026-12-11).
+
+- Name the mode only from a harness note in the session, such as 'auto mode is active'. `permissions.defaultMode`
+  in the settings is only the mode a session starts in - a flag or a Shift+Tab press changes it - so with no note,
+  say the mode is not known.
+- `default` (manual) prompts on each call no allow rule covers. `acceptEdits` prompts on each command but common
+  file commands in the working directory, and on each path outside it. For either, and for a mode not known, say:
+  'Press Shift+Tab until the status bar shows auto mode before you leave: Claude Code's classifier then answers the
+  calls no allow rule covers. Where auto does not appear, add allow rules for the commands the run needs.'
+- `auto` rarely prompts, but it denies a call its classifier blocks, so a step can fail on a denial. `dontAsk`
+  denies each call that would prompt. `bypassPermissions` prompts only on an explicit ask rule. Say which one runs.
+- In `plan`, say: 'Press Shift+Tab to leave plan mode before you leave: a build cannot run in it.'
+- The run never changes the mode itself, and never writes `denyInsteadOfPrompting` or any other permission setting.
+  The mode is the user's check, as the `execution` rule's 'Blocked commands' says of a block.
+- A step a denial stopped goes on `Broke:` with the denied command, and its act under `Left for you`.
+- Where Claude Code is not the harness, say the harness's own word for whether calls will prompt.
 
 ## The close
 
 ```text
 Done: <what the request asked for, and whether it is met>
+Broke: <each failed step - its wip/ branch or stash, its note's first line> | none
+Start here: <one act of about 15 minutes: the waiting decision, else the first failed branch and its next thing to try, else the top Left for you act> | nothing waits
 Changed: <files, and each commit with its subject>
 Checks: <each command run, with its result line>
 Cleanup: <what was removed or stopped, and what was left with its reason - no line where the run made and started nothing>
 Decisions auto-mode made for you:
-- <the ask> - <the option taken>
+- <the ask> - <the option taken> - <why, in 15 words or fewer>
 - approval of <path> - approved by the run at <score path>
 Left for you: <each outward act, each NOT RUN and why> | none
 ```
