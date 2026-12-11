@@ -152,22 +152,27 @@ const isSectionHeading = (line) => /^#{2,3} /.test(line);
 const isAnyHeading = (line) => /^#{1,6} /.test(line);
 
 // Which lines sit in a fenced code block (the fence lines too): a heading or a rule there is not the document's own.
+// A fence closes on a bare fence of the same character, at least as long as the opening one, with no info string.
 function fencedLines(lines)
 {
     let fence = null;
     return lines.map((line) =>
     {
-        const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1];
+        const marks = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
         if (fence === null)
         {
-            if (mark === undefined) return false;
-            fence = mark[0];
+            if (marks === null) return false;
+            fence = { char: marks[1][0], length: marks[1].length };
             return true;
         }
-        if (mark !== undefined && mark[0] === fence) fence = null;
+        if (marks !== null && marks[1][0] === fence.char && marks[1].length >= fence.length && marks[2].trim() === '') fence = null;
         return true;
     });
 }
+
+// A line the script writes into its section: blank, a table row, the Ratio and Updated note (hand-wrapped too), a change line.
+const isOwnLine = (line) => line.trim() === '' || line.startsWith('|') || CHANGE_LINE.test(line)
+    || /^(Ratio |Spent and Left )/.test(line) || /^\d{4}-\d\d-\d\d \d\d:\d\d\.$/.test(line) || /\bUpdated$/.test(line);
 
 // The document with its Time section made or replaced. `documentText` is null for a document that does not exist.
 export function applyTimeSection(documentText, options)
@@ -182,19 +187,27 @@ export function applyTimeSection(documentText, options)
     const at = lines.findIndex(open((line) => line.trimEnd() === HEADING));
     if (at !== -1)
     {
-        // The section ends at its first closing rule, or before the first heading of any level.
+        // The section ends at its first closing rule, or before the first heading of any level. With no closing rule it
+        // ends before the first line that is not the script's own, so prose and bullets after it stay.
         let end = lines.length;
         let closed = false;
+        let firstForeign = -1;
         for (let index = at + 1; index < lines.length; index += 1)
         {
-            if (fenced[index]) continue;
+            if (fenced[index]) { if (firstForeign === -1) firstForeign = index; continue; }
             if (isRule(lines[index])) { end = index + 1; closed = true; break; }
             if (isAnyHeading(lines[index])) { end = index; break; }
+            if (firstForeign === -1 && !isOwnLine(lines[index])) firstForeign = index;
         }
-        const existing = readExistingSection(lines.slice(at + 1, end));
+        if (!closed && firstForeign !== -1) end = firstForeign;
+        const inside = lines.slice(at + 1, end);
+        if (closed) for (const line of inside) if (!isOwnLine(line) && !isRule(line)) options.onDrop?.(line);
+        const existing = readExistingSection(inside);
         const rest = lines.slice(end);
-        // A section with no closing rule of its own was cut at the next heading or the end: keep a blank line before it.
-        const tail = !closed && rest.length > 0 && rest[0] !== '' ? ['', ...rest] : rest;
+        // A section with no closing rule of its own was cut before what follows it: keep a blank line between them.
+        let tail = rest;
+        if (!closed && rest.length > 0 && rest[0] !== '') tail = ['', ...rest];
+        else if (!closed && rest.length === 0 && documentText.endsWith('\n')) tail = [''];
         return [...lines.slice(0, at), ...renderTimeSection({ ...options, existing }).split('\n'), ...tail].join('\n');
     }
 
@@ -262,13 +275,21 @@ function main(argv)
     try { documentText = fs.readFileSync(documentFile, 'utf8'); }
     catch (err) { if (err.code !== 'ENOENT') throw err; }
 
-    const result = applyTimeSection(documentText, { steps, now, waited: new Set(waited), change });
+    const onDrop = (line) => console.error(`plan-time: dropped from the ${HEADING} section: ${line}`);
+    const result = applyTimeSection(documentText, { steps, now, waited: new Set(waited), change, onDrop });
     fs.mkdirSync(path.dirname(path.resolve(documentFile)), { recursive: true });
     fs.writeFileSync(documentFile, result);
     console.log(`plan-time: wrote the ${HEADING} section of ${documentFile} (${steps.length} steps)`);
 }
 
-if (process.argv[1] && fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)))
+// True when this file is the script node runs; a path that cannot be resolved means it is only imported.
+function isMainModule()
+{
+    try { return fs.realpathSync(process.argv[1]) === fs.realpathSync(fileURLToPath(import.meta.url)); }
+    catch { return false; }
+}
+
+if (isMainModule())
 {
     try { main(process.argv.slice(2)); }
     catch (err) { console.error(`plan-time: ${err.message}`); process.exitCode = 1; }
