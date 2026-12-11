@@ -43,6 +43,9 @@ function recordBranch(dir: string, session: string, branch = BRANCH): void
     {
         const r = engine(dir, session, ...argv);
         assert.strictEqual(r.code, 0, `${argv[0]}: ${r.err}`);
+        // `fail` records its branch only where something moves: the task writes one file between its start and its fail
+        if (argv[0] === 'start') fs.writeFileSync(path.join(dir, 'task-work.txt'), 'the failed step\n');
+        if (argv[0] === 'fail') fs.rmSync(path.join(dir, 'task-work.txt'));
     }
 }
 
@@ -88,6 +91,18 @@ test('a wip commit on a recorded wip branch passes', () =>
     assert.deepStrictEqual(pass[0]?.detail, { branch: BRANCH });
     assert.ok(!JSON.stringify(rows).includes('red'), 'the row never carries the message');
     assert.strictEqual(rows.filter((row) => row.mode !== 'probe').length, 0, 'and no block row');
+});
+
+// Final review M1: the pass takes `git add -- <files>` beside the commit, as the permission hook does - never `-A`, `-u`, a dot, a folder
+// spelling or a glob, which would carry the user's other files and other tasks' paths onto the wip branch.
+test('only a plain add of named files passes beside the commit', () =>
+{
+    const w = wipRepo({ staged: false });
+    for (const add of ['git add -A', 'git add .', 'git add -u', 'git add --all', 'git add a.txt', "git add -- 'src/*'", 'git add -- src/', 'git add -- .', 'git add -- ..',
+        'git add -- :/', "git add -- ':(top)a.txt'", 'git add -- a.txt .', 'git add -p -- a.txt', 'git add --update -- a.txt', 'git add --all -- a.txt'])
+        refused(gate(w, `${add} && git commit -m 'wip: x'`), add);
+    assert.strictEqual(gate(w, "git add -- a.txt && git commit -m 'wip: x'").status, 0, 'one named file');
+    assert.strictEqual(gate(w, "git add -- a.txt b.txt && git commit -m 'wip: x'").status, 0, 'two named files');
 });
 
 test('an add in the same command passes', () =>

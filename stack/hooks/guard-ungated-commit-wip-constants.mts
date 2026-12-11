@@ -6,10 +6,10 @@ export const WIP_PASS_REASON = 'probe: a wip commit passed on a recorded wip bra
 // A wip commit opens with this, and carries its message in `-m <value>` pairs alone.
 export const WIP_SUBJECT_PREFIX = 'wip:';
 export const MESSAGE_FLAG = '-m';
-// The one call that may stand beside the commit, and the flags of it that put an ignored file in.
+// The one call that may stand beside the commit, and what a word of it may not hold: a glob or backslash, a pathspec with magic
+// (it opens with a colon), a flag, or a folder spelling (it ends in a slash).
 export const ADD_SUB = 'add';
-export const ADD_FORCE_SHORT = /^-[A-Za-z]*f/;
-export const ADD_FORCE_LONG = /^--f/;
+export const ADD_PATH_BAD = /[*?[\\]|^[:-]|[\\/]$/;
 export const END_OF_OPTIONS = '--';
 // Every command word of the command is this one.
 export const GIT_WORD = 'git';
