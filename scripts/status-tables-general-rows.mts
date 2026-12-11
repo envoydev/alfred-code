@@ -1,7 +1,7 @@
 // The general-info table of `/alfred-code:status` step 2: one function turns the values read into the eight rows and the
 // lines pasted under them. Pure - the reads are in status-tables-general.mts.
 import {
-    CHILD_ROLE, DATA_KEY, DATA_LEFTOVER, DATA_ROOT, DATE_PREFIX, DEFAULT_SCOPE, DOCS_KEY, DOCS_LEFTOVER, DOCS_ROOT, FLAT_LINE, LIST_NOTE, NOT_LISTED, NO_CLI, NO_ENGINE,
+    CHILD_ROLE, DATA_KEY, DATA_LEFTOVER, DATA_ROOT, DATE_PREFIX, DEFAULT_SCOPE, DOCS_KEY, DOCS_LEFTOVER, DOCS_ROOT, FLAT_LINE, FULL_COMMIT, LIST_NOTE, NOT_LISTED, NO_CLI, NO_ENGINE,
     NO_PLAN, NO_STAMP, PASTED_WORKSPACE, PENDING, SHORT_SHA,
 } from './status-tables-general-constants.mts';
 import type { GeneralInput, PlansRead, PluginRead, WorkspaceRead } from './status-tables-general-types.mts';
@@ -13,7 +13,8 @@ function versionRow(stamp: string | null): string
     const version = stampValue(stamp, 'version');
     if (stamp === null || version === null) return NO_STAMP;
     const sha = stampValue(stamp, 'sha');
-    return sha === null ? version : `${version} @ ${sha.slice(0, SHORT_SHA)}`;
+    // Only a full commit is cut; a tag such as `v3.25.10` (the plugin cache records one) prints whole.
+    return sha === null ? version : `${version} @ ${FULL_COMMIT.test(sha) ? sha.slice(0, SHORT_SHA) : sha}`;
 }
 
 function pluginRow(plugin: PluginRead): string
@@ -38,7 +39,7 @@ function workspaceRow(workspace: WorkspaceRead): string
 {
     if (workspace.state === 'unavailable') return `unavailable - ${workspace.why}`;
     const role = (workspace.lines.find((l) => l.startsWith('role: ')) ?? 'role: workspace off').slice('role: '.length).trim();
-    const gone = workspace.gone > 0 ? `, ${workspace.gone} gone` : '';
+    const gone = workspace.goneWhy !== undefined ? `, gone: unavailable - ${workspace.goneWhy}` : workspace.gone > 0 ? `, ${workspace.gone} gone` : '';
     if (!CHILD_ROLE.test(role)) return `${role}${gone}`;
     const check = (workspace.lines.find((l) => l.startsWith('check: ')) ?? 'check: never').slice('check: '.length).trim() || 'never';
     return `${role}${gone} - own ${workspace.own}, ignored ${workspace.ignored} - load check ${check}`;

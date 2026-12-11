@@ -2,13 +2,14 @@
 // env, the workspace and plan-status children - and the table and pasted lines the rows file builds from them. Nothing here writes a file.
 import fs from 'node:fs';
 import path from 'node:path';
-import { GENERAL_HEAD, GONE_CHILD, PLAN_CHECK_PROBLEM } from './status-tables-general-constants.mts';
+import { GENERAL_HEAD, GONE_CHILD, PLAN_CHECK_PROBLEM, PROBLEMS_EXIT } from './status-tables-general-constants.mts';
 import { generalLines, generalRows } from './status-tables-general-rows.mts';
 import type { PlansRead, PluginRead, WorkspaceRead } from './status-tables-general-types.mts';
 import { Unavailable, stackView, stampText, table, type Ctx } from './status-tables-context.mts';
 
 const lines = (text: string): string[] => text.split(/\r?\n/);
 const firstLine = (text: string): string => text.trim().split(/\r?\n/)[0] ?? '';
+const failure = (got: { err: string; status: number | null }): string => `failed - ${firstLine(got.err) || `exit ${got.status}`}`;
 
 function readPlugin(ctx: Ctx): PluginRead
 {
@@ -26,8 +27,10 @@ function readWorkspace(ctx: Ctx): WorkspaceRead
     {
         const view = ctx.workspace();
         const kids = ctx.go(ctx.script('scripts/workspace.js', 'children', '--root', '.'));
-        const gone = kids.why === '' && kids.status === 0 ? lines(kids.out).filter((l) => GONE_CHILD.test(l)).length : 0;
-        return { state: 'ok', lines: view.lines, own: view.own.size, ignored: view.ignored.length, gone };
+        const base = { state: 'ok' as const, lines: view.lines, own: view.own.size, ignored: view.ignored.length };
+        if (kids.why) return { ...base, gone: 0, goneWhy: kids.why };
+        if (kids.status !== 0) return { ...base, gone: 0, goneWhy: failure(kids) };
+        return { ...base, gone: lines(kids.out).filter((l) => GONE_CHILD.test(l)).length };
     }
     catch (err)
     {
@@ -42,10 +45,13 @@ function readPlans(ctx: Ctx): PlansRead
     if (!fs.existsSync(engine)) return { state: 'no-engine' };
     const list = ctx.go([engine, 'list']);
     if (list.why) return { state: 'unavailable', why: list.why };
-    if (list.status !== 0) return { state: 'unavailable', why: `failed - ${firstLine(list.err) || `exit ${list.status}`}` };
+    if (list.status !== 0) return { state: 'unavailable', why: failure(list) };
     const check = ctx.go([engine, 'check', '--all']);
     if (check.why) return { state: 'unavailable', why: check.why };
-    return { state: 'ok', list: lines(list.out).filter((l) => l.trim() !== ''), problems: lines(check.out).filter((l) => PLAN_CHECK_PROBLEM.test(l)) };
+    const problems = lines(check.out).filter((l) => PLAN_CHECK_PROBLEM.test(l));
+    // Exit 3 is `check` finding problems, which it prints; any other non-zero exit with no problem line is a failed call.
+    if (check.status !== 0 && check.status !== PROBLEMS_EXIT && problems.length === 0) return { state: 'unavailable', why: failure(check) };
+    return { state: 'ok', list: lines(list.out).filter((l) => l.trim() !== ''), problems };
 }
 
 // The table of eight rows, then the lines pasted under it.

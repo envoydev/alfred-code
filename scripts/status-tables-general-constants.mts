@@ -8,6 +8,7 @@ export const NO_PLAN = 'no plan';
 export const DEFAULT_SCOPE = 'project';
 export const PENDING = 'pending (run /alfred-code:init)';
 export const SHORT_SHA = 7;
+export const FULL_COMMIT = /^[0-9a-f]{40}$/i;
 
 export const DATA_ROOT = '.alfred';
 export const DOCS_ROOT = '.alfred/docs';
@@ -20,6 +21,8 @@ export const DATE_PREFIX = /^\d{4}-\d{2}-\d{2}/;
 export const CHILD_ROLE = /^child of/;
 export const GONE_CHILD = /^child: .*\tgone$/;
 export const PLAN_CHECK_PROBLEM = /^!! /;
+// The exit status of `plan-status.js check` that found problems and printed them.
+export const PROBLEMS_EXIT = 3;
 export const LIST_NOTE = /^(plan-status: |flat: |no plan$)/;
 export const FLAT_LINE = /^flat: (\d+)$/;
 // The lines of `workspace.js status` the body pastes under the table; a line may carry two spaces of indent.

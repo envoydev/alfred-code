@@ -5,7 +5,7 @@ export type PluginRead =
     | { state: 'listed'; version: string; market: string; scope: string; enabled: boolean };
 
 export type WorkspaceRead =
-    | { state: 'ok'; lines: string[]; own: number; ignored: number; gone: number }
+    | { state: 'ok'; lines: string[]; own: number; ignored: number; gone: number; /** Why `children` gave no count, when it failed. */ goneWhy?: string }
     | { state: 'unavailable'; why: string };
 
 export type PlansRead =

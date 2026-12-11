@@ -171,3 +171,32 @@ test('general: a failed workspace child and a missing CLI keep the other rows', 
     assert.ok(out.includes('| workspace | unavailable - failed - workspace: no record |'), out);
     assert.ok(out.includes('| plans | p1 - not approved'), out);
 });
+
+test('general fix 1: only a 40-hex commit is cut to 7; a tag sha prints whole', () =>
+{
+    const row = (sha: string, version = '3.25.10'): string => rowsOf({ stamp: `sha: ${sha}\nversion: ${version}\n` })['stack version (stamp)'] as string;
+    assert.strictEqual(row('v3.25.10'), '3.25.10 @ v3.25.10');
+    assert.strictEqual(row('0123456789ABCDEF0123456789abcdef01234567'), '3.25.10 @ 0123456');
+    assert.strictEqual(row('0123456789abcdef'), '3.25.10 @ 0123456789abcdef', 'a short hex is not a full commit');
+});
+
+test('general fix 2: a check --all that fails with no problem line makes the plans row unavailable', () =>
+{
+    const p = project();
+    const run: Runner = (argv, o) => (argv.some((a) => a.endsWith('plan-status.js')) && argv.includes('--all') ? { status: 1, stdout: '', stderr: 'plan-status: broke\nmore' } : p.run(argv, o));
+    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run, env: {} });
+    assert.ok(out.includes('| plans | unavailable - failed - plan-status: broke |'), out);
+    const silent: Runner = (argv, o) => (argv.some((a) => a.endsWith('plan-status.js')) && argv.includes('--all') ? { status: 2, stdout: '', stderr: '' } : p.run(argv, o));
+    assert.ok(renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: silent, env: {} }).includes('| plans | unavailable - failed - exit 2 |'));
+    assert.ok(renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: {} }).includes('| plans | p1 - not approved'), 'exit 3 with a problem line still reads');
+});
+
+test('general fix 3: a failed workspace children call shows in the role row', () =>
+{
+    const p = project();
+    const bad: Runner = (argv, o) => (argv.some((a) => a.endsWith('workspace.js')) && argv.includes('children') ? { status: 1, stdout: '', stderr: 'workspace: no tree\nmore' } : p.run(argv, o));
+    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: bad, env: {} });
+    assert.ok(out.includes('| workspace | child of .. (ws), gone: unavailable - failed - workspace: no tree - own 2, ignored 1 - load check clean 2026-10-25 |'), out);
+    const slow: Runner = (argv, o) => (argv.some((a) => a.endsWith('workspace.js')) && argv.includes('children') ? { status: null, stdout: '', stderr: '' } : p.run(argv, o));
+    assert.ok(renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: slow, env: {} }).includes('child of .. (ws), gone: unavailable - timed out - own'));
+});
