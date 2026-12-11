@@ -1271,20 +1271,22 @@ const SESSION2 = { CLAUDE_CODE_SESSION_ID: 's-other' };
 const noMoves = (out: string[]): boolean => !out.some((l) => /^(?:move|mixed|kept):/.test(l));
 const unresolved = (x: string, t: string): string => `!! task ${x} ran beside task ${t} with no start record here - list the paths by hand`;
 
-test('the start record lists the tasks done or failed when it was taken, once', () =>
+test('the start record snapshots the other tasks when it was taken, once', () =>
 {
     const r = gitPlan();
     ok(wipCall(r, 'start', '1'));
     ok(wipCall(r, 'done', '1', [], AWAY, 'result: ok\n'));
     ok(wipCall(r, 'start', '2'));
     const rec2 = layout.taskStartFile(r.root, 's-away', 'demo', '2');
-    assert.deepStrictEqual(JSON.parse(fs.readFileSync(rec2, 'utf8')).before, ['1']);
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(rec2, 'utf8')).tasks, {
+        1: { status: 'done', startedAt: '2026-11-13T10:00Z', doneAt: '2026-11-13T10:00Z' }, 3: { status: 'todo', startedAt: null, doneAt: null },
+    });
     ok(wipCall(r, 'block', '2', [], AWAY, 'needs: x\n'));
     ok(wipCall(r, 'start', '3'));
     ok(wipCall(r, 'done', '3', [], AWAY, 'result: ok\n'));
     const bytes = fs.readFileSync(rec2, 'utf8');
     ok(wipCall(r, 'start', '2'));
-    assert.strictEqual(fs.readFileSync(rec2, 'utf8'), bytes, 'a resume keeps the list it began with');
+    assert.strictEqual(fs.readFileSync(rec2, 'utf8'), bytes, 'a resume keeps the snapshot it began with');
 });
 
 test('a task that ran while the failing task was blocked holds the files it wrote', () =>
@@ -1306,8 +1308,8 @@ test('a task blocked while the failing task ran is no task finished before: with
 {
     const r = gitPlan();
     ok(wipCall(r, 'start', '1', [], SESSION2));
-    ok(wipCall(r, 'block', '1', [], SESSION2, 'needs: a service\n'));
     ok(wipCall(r, 'start', '2'));
+    ok(wipCall(r, 'block', '1', [], SESSION2, 'needs: a service\n'));
     r.put('x-work.txt', 'written while task 1 was blocked\n');
     const out = lines(ok(failWip(r, '2', 'wip/demo-t2')));
     assert.ok(out.includes(unresolved('1', '2')) && noMoves(out), JSON.stringify(out));
@@ -1395,4 +1397,109 @@ test('a start record that cannot be written is said, at the first start and at a
     ok(wipCall(r, 'block', '1', [], AWAY, 'needs: x\n'));
     const b = lines(ok(wipCall(r, 'start', '1')));
     assert.ok(b.some((l) => l.startsWith('!! the start record for task 1 could not be written')), `a resume with no record: ${JSON.stringify(b)}`);
+});
+
+// ---- final fix pass: a task that changed after T began overlaps T, whatever its status then ----
+const T1 = '2026-11-13T11:00:00Z';
+const T2 = '2026-11-13T12:00:00Z';
+const wipAt = (r: Repo, at: string, verb: string, id: string, more: string[] = [], stdin = ''): Result => call(r, [verb, '--plan', 'demo', '--task', id, ...more], stdin, at, AWAY);
+
+test('a task done before the failing one began and reopened after it keeps the files its new work wrote', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    ok(wipCall(r, 'done', '1', [], AWAY, 'result: ok\n'));
+    ok(wipAt(r, T1, 'start', '2'));
+    ok(wipAt(r, T1, 'reopen', '1', [], 'why: a gap\n'));
+    r.put('p1-again.txt', 'task 1 worked again while task 2 ran\n'); r.put('two.txt', 'task 2\n');
+    ok(wipAt(r, T2, 'done', '1', [], 'result: ok\n'));
+    const out = lines(ok(wipAt(r, T2, 'fail', '2', ['--wip-branch', 'wip/demo-t2'], 'why: x\n')));
+    assert.ok(out.includes('kept: p1-again.txt - task 1 changed it'), JSON.stringify(out));
+    assert.ok(!out.includes('move: p1-again.txt'), JSON.stringify(out));
+});
+
+test('a task failed before the failing one began and restarted after it keeps the files its new work wrote', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    ok(wipCall(r, 'fail', '1', [], AWAY, 'why: x\n'));
+    ok(wipAt(r, T1, 'start', '2'));
+    ok(wipAt(r, T2, 'start', '1'));
+    r.put('p1-retry.txt', 'task 1 tried again\n'); r.put('two.txt', 'task 2\n');
+    ok(wipAt(r, T2, 'fail', '1', [], 'why: x again\n'));
+    const out = lines(ok(wipAt(r, T2, 'fail', '2', ['--wip-branch', 'wip/demo-t2'], 'why: x\n')));
+    assert.ok(out.includes('kept: p1-retry.txt - task 1 changed it'), JSON.stringify(out));
+    assert.ok(!out.includes('move: p1-retry.txt'), JSON.stringify(out));
+});
+
+test('a task that is still done keeps the earlier rule: it holds only what it left dirty at the start', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    r.put('one.txt', 'task 1 work\n');
+    ok(wipCall(r, 'done', '1', [], AWAY, 'result: ok\n'));
+    ok(wipAt(r, T1, 'start', '2'));
+    r.put('two.txt', 'task 2\n');
+    const out = lines(ok(wipAt(r, T2, 'fail', '2', ['--wip-branch', 'wip/demo-t2'], 'why: x\n')));
+    assert.ok(out.includes('move: two.txt') && !out.some((l) => l.startsWith('!!')), JSON.stringify(out));
+    assert.ok(!out.some((l) => l.includes('one.txt')), `task 1's file was untouched since task 2 began: ${JSON.stringify(out)}`);
+});
+
+test('a task redesigned back to todo while the failing one ran keeps the files it wrote', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    ok(wipCall(r, 'block', '1', [], AWAY, 'needs: x\n'));
+    ok(wipAt(r, T1, 'start', '2'));
+    r.put('p2.txt', 'task 2 wrote this\n');
+    ok(call(r, ['redesign', '--plan', 'demo', '--task', '2'], 'why: new shape\n', T1, AWAY));
+    ok(call(r, ['approve', '--plan', 'demo', '--mode', 'session'], '', T1, AWAY));
+    ok(wipAt(r, T2, 'start', '1'));
+    r.put('one.txt', 'task 1\n');
+    const out = lines(ok(wipAt(r, T2, 'fail', '1', ['--wip-branch', 'wip/demo-t1'], 'why: x\n')));
+    assert.ok(out.includes('kept: p2.txt - task 2 changed it'), JSON.stringify(out));
+    assert.ok(!out.includes('move: p2.txt'), JSON.stringify(out));
+});
+
+test('a task blocked from todo never ran: it is no unresolved task, and the next failures still move', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    r.put('one.txt', 'task 1\n');
+    ok(wipCall(r, 'fail', '1', ['--wip-branch', 'wip/demo-t1'], AWAY, 'why: x\n'));
+    ok(wipCall(r, 'block', '2', [], AWAY, 'needs: task 1 (failed)\n'));
+    ok(wipCall(r, 'start', '3'));
+    r.put('three.txt', 'task 3\n');
+    const out = lines(ok(failWip(r, '3', 'wip/demo-t3')));
+    assert.ok(!out.some((l) => l.startsWith('!!')), JSON.stringify(out));
+    assert.ok(out.includes('move: three.txt'), JSON.stringify(out));
+});
+
+test('a task dropped while the failing one ran keeps the files it wrote; one dropped before it began holds nothing', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '3'));
+    ok(wipCall(r, 'fail', '3', [], AWAY, 'why: x\n'));
+    ok(wipCall(r, 'drop', '3', [], AWAY, 'why: out\n'));
+    ok(wipAt(r, T1, 'start', '1'));
+    ok(wipAt(r, T1, 'start', '2'));
+    r.put('p2.txt', 'task 2 wrote this\n'); r.put('one.txt', 'task 1\n');
+    ok(wipAt(r, T1, 'fail', '2', [], 'why: x\n'));
+    ok(wipAt(r, T2, 'drop', '2', [], 'why: out\n'));
+    const out = lines(ok(wipAt(r, T2, 'fail', '1', ['--wip-branch', 'wip/demo-t1'], 'why: x\n')));
+    assert.ok(out.includes('kept: p2.txt - task 2 changed it') && !out.includes('kept: p2.txt - task 3, 2 changed it'), `task 3 was dropped before task 1 began: ${JSON.stringify(out)}`);
+    assert.ok(!out.some((l) => l.startsWith('!!')), JSON.stringify(out));
+});
+
+test('a path that two tasks changed names both', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    ok(wipCall(r, 'start', '2'));
+    ok(wipCall(r, 'start', '3'));
+    r.put('shared.txt', 'two of them wrote this\n');
+    ok(wipCall(r, 'done', '1', [], AWAY, 'result: ok\n'));
+    ok(wipCall(r, 'done', '2', [], AWAY, 'result: ok\n'));
+    const out = lines(ok(failWip(r, '3', 'wip/demo-t3')));
+    assert.ok(out.includes('kept: shared.txt - task 1, 2 changed it'), JSON.stringify(out));
 });

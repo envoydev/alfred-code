@@ -3,6 +3,7 @@ import type { Approval, Ctx, Done, PlanRef, Status, Task } from './plan-status-m
 import { fold, newTask, parseCards, parseStdin, tasksLine } from './plan-status-plan.mts';
 import { cut, labelled, mutate, syncFromMarkdown, usage } from './plan-status-mutate.mts';
 import { failLines, startLines, wipRefusal } from './plan-status-wip-store.mts';
+import { snapOf } from './plan-status-wip.mts';
 
 
 const GATE_LABELS = ['Oriented', 'Asked', 'Decisions', 'Scope', 'Existence', 'Passes', 'Findings', 'Gated'];
@@ -177,7 +178,7 @@ export function verbStart(plan: PlanRef, ctx: Ctx): Done
         if (t.startedAt === null) t.startedAt = c.at;
         t.by = session;
         // a blocked task that goes on is the same attempt and keeps its record; a todo or a failed one begins again
-        return { warn: startLines(c, plan, t.id, was === 'blocked' ? 'keep' : 'write', status.tasks.filter((x) => x.id !== t.id && (x.status === 'done' || x.status === 'failed')).map((x) => x.id)) };
+        return { warn: startLines(c, plan, t.id, was === 'blocked' ? 'keep' : 'write', snapOf(status.tasks.filter((x) => x.id !== t.id))) };
     });
 }
 

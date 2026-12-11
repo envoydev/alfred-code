@@ -7,9 +7,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as layout from './layout.mts';
 import { WIP_GIT_BUFFER, WIP_GIT_TIMEOUT_MS, WIP_NOT_WORK } from './plan-status-model.mts';
-import type { BranchRecord, Ctx, PathHashes, PlanRef, StartRecord, Status, Task } from './plan-status-model.mts';
+import type { BranchRecord, Ctx, PathHashes, PlanRef, StartRecord, Status, Task, TaskSnap } from './plan-status-model.mts';
 import { cardOf } from './plan-status-plan.mts';
-import { WIP_BRANCH_RE, cardPaths, heldBy, pathsToMove, quotePath } from './plan-status-wip.mts';
+import { WIP_BRANCH_RE, cardPaths, heldBy, pathsToMove, quotePath, sameSnap } from './plan-status-wip.mts';
 
 interface GitOut { status: number | null; stdout: string }
 function git(cwd: string, args: string[], input?: string): GitOut
@@ -102,6 +102,8 @@ function notWork(top: string, ctx: Ctx, plan: PlanRef): { folders: string[]; fil
 
 const isObject = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
 const isText = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
+const isTime = (v: unknown): v is string | null => v === null || typeof v === 'string';
+const isSnap = (v: unknown): v is TaskSnap => isObject(v) && typeof v.status === 'string' && isTime(v.startedAt) && isTime(v.doneAt);
 export function writeStart(ctx: Ctx, rec: StartRecord): void
 {
     const file = layout.taskStartFile(ctx.root, rec.session, rec.plan, rec.task, ctx.env);
@@ -114,9 +116,10 @@ export function readStart(ctx: Ctx, session: string, planId: string, taskId: str
     try
     {
         const rec: unknown = JSON.parse(fs.readFileSync(layout.taskStartFile(ctx.root, session, planId, taskId, ctx.env), 'utf8'));
-        if (!isObject(rec) || rec.session !== session || rec.plan !== planId || rec.task !== taskId || !isText(rec.at) || typeof rec.head !== 'string' || !Array.isArray(rec.before) || !rec.before.every((id) => typeof id === 'string') || !isObject(rec.dirty)) return null;
+        if (!isObject(rec) || rec.session !== session || rec.plan !== planId || rec.task !== taskId || !isText(rec.at) || typeof rec.head !== 'string' || !isObject(rec.tasks) || !isObject(rec.dirty)) return null;
         if (!Object.values(rec.dirty).every((h) => h === null || typeof h === 'string')) return null;
-        return { session, plan: planId, task: taskId, at: rec.at, head: rec.head, before: rec.before as string[], dirty: rec.dirty as PathHashes };
+        if (!Object.values(rec.tasks).every(isSnap)) return null;
+        return { session, plan: planId, task: taskId, at: rec.at, head: rec.head, tasks: rec.tasks as Record<string, TaskSnap>, dirty: rec.dirty as PathHashes };
     }
     catch { return null; }
 }
@@ -144,10 +147,10 @@ export function recordBranch(ctx: Ctx, session: string, rec: BranchRecord): void
     fs.appendFileSync(file, `${JSON.stringify(rec)}\n`);
 }
 
-// `start`: the record of the tree as the task begins, with the ids of the plan's tasks done or failed at that moment (`before`).
+// `start`: the record of the tree as the task begins, with a snapshot of the plan's other tasks at that moment (`tasks`).
 // 'keep' leaves the record a blocked task already holds as it is. Where git cannot be read there is no record and no line: `fail`
 // says there is none when it needs one. A record git could read but the disk would not take is said.
-export function startLines(ctx: Ctx, plan: PlanRef, taskId: string, mode: 'write' | 'keep', before: string[]): string[]
+export function startLines(ctx: Ctx, plan: PlanRef, taskId: string, mode: 'write' | 'keep', tasks: Record<string, TaskSnap>): string[]
 {
     const session = ctx.env.CLAUDE_CODE_SESSION_ID || '';
     if (!session) return [`!! no session id - no start record for task ${taskId}`];
@@ -157,7 +160,7 @@ export function startLines(ctx: Ctx, plan: PlanRef, taskId: string, mode: 'write
         if (mode === 'keep' && readStart(ctx, session, plan.id, taskId)) return [];
         const top = topOf(ctx.root);
         const skip = notWork(top, ctx, plan);
-        rec = { session, plan: plan.id, task: taskId, at: ctx.at, head: headOf(top), before, dirty: dirtyHashes(top, skip.folders, skip.file) };
+        rec = { session, plan: plan.id, task: taskId, at: ctx.at, head: headOf(top), tasks, dirty: dirtyHashes(top, skip.folders, skip.file) };
     }
     catch { return []; /* no repository, or git did not answer */ }
     try { writeStart(ctx, rec); }
@@ -215,34 +218,45 @@ export function failLines(ctx: Ctx, plan: PlanRef, status: Status, t: Task, name
     catch { return [...out, `!! git could not be read for task ${t.id} - list its paths from git status by hand`]; }
 }
 
-// What another task X of the plan holds, when this task T fails. Only a positive list says X is no overlap: X is in T's `before`
-// (done or failed when T began) and is done or failed still. Such an X holds only a path its work left dirty at T's start, and its
-// card holds nothing: the rest of the tree is T's own work. Every other X that has run - it ran beside T, was blocked while T ran,
-// resumed, began while T was blocked, or is of another session - holds each path it changed since its own start record. An
-// overlapping X with no readable record here cannot be told from T, so it is named in `unresolved` and no path is listed. An X
-// not yet run holds the paths its card names.
+// What another task X of the plan holds, when this task T fails. T's start record snapshots every task. An X that still reads as
+// the snapshot says, and whose own record is no newer than T's (a restart writes a new one), did nothing since T began. If it was
+// done, failed or blocked then, it holds only a path its work left dirty at T's start, and its card holds nothing: the rest of the
+// tree is T's own work. A todo one holds the paths its card names. Every other X that ran - the snapshot differs, it is not in the
+// snapshot, or it was dropped since - holds each path it changed since its own start record. An overlapping X with no readable
+// record here cannot be told from T, so it is named in `unresolved` and no path is listed. An X that never started is skipped:
+// it holds the paths its card names, as a todo task does.
 interface Held { held: Map<string, string>; unresolved: string[] }
+interface Peer { id: string; now: TaskSnap | null; droppedAt: string | null }
 function heldPaths(ctx: Ctx, plan: PlanRef, status: Status, t: Task, session: string, now: PathHashes, start: StartRecord): Held
 {
-    const held = new Map<string, string>();
+    const owners = new Map<string, string[]>();
     const unresolved: string[] = [];
-    const others = status.tasks.filter((x) => x.id !== t.id);
     const early = new Set<string>();
-    for (const x of others)
+    const others = status.tasks.filter((x) => x.id !== t.id);
+    const peers: Peer[] = others.map((x) => ({ id: x.id, now: { status: x.status, startedAt: x.startedAt, doneAt: x.doneAt }, droppedAt: null }));
+    for (const d of status.dropped) if (d.id !== t.id && !others.some((x) => x.id === d.id)) peers.push({ id: d.id, now: null, droppedAt: d.at });
+    for (const x of peers)
     {
-        if (x.status === 'todo') continue;
+        const was = start.tasks[x.id];
         const rec = readStart(ctx, session, plan.id, x.id);
-        const finished = start.before.includes(x.id) && (x.status === 'done' || x.status === 'failed');
-        if (finished) early.add(x.id);
+        // a restart writes a new record, so a task whose record is newer than T's began again since
+        const restarted = rec !== null && rec.at > start.at;
+        // a task dropped before T began is quiet; one dropped since is quiet where it was failed when T began
+        const quiet = !restarted && (x.now ? was !== undefined && sameSnap(was, x.now) : x.droppedAt !== null && (x.droppedAt <= start.at || was?.status === 'failed'));
+        if (quiet && was?.status === 'todo') continue;
+        if (quiet) early.add(x.id);
+        else if (!(x.now ? x.now.startedAt !== null : rec !== null || (was !== undefined && was.status !== 'todo'))) continue;
         else if (!rec) { unresolved.push(x.id); continue; }
         if (!rec) continue;
-        const paths = finished ? Object.keys(start.dirty).filter((p) => p in now && rec.dirty[p] !== start.dirty[p]) : Object.keys(now).filter((p) => rec.dirty[p] !== now[p]);
-        for (const p of paths) if (!held.has(p)) held.set(p, x.id);
+        const paths = quiet ? Object.keys(start.dirty).filter((p) => p in now && rec.dirty[p] !== start.dirty[p]) : Object.keys(now).filter((p) => rec.dirty[p] !== now[p]);
+        for (const p of paths) owners.set(p, [...(owners.get(p) ?? []), x.id]);
     }
+    const held = new Map<string, string>();
+    for (const [p, ids] of owners) held.set(p, ids.join(', '));
     let md = '';
     try { md = fs.readFileSync(plan.md, 'utf8'); }
     catch { /* a card held on the task itself still counts */ }
-    const owners = others.filter((x) => !early.has(x.id)).map((x) => ({ id: x.id, paths: cardPaths(x.card ?? cardOf(md, x.id)) }));
-    for (const [p, id] of heldBy(Object.keys(now), owners)) if (!held.has(p)) held.set(p, id);
+    const cards = others.filter((x) => !early.has(x.id)).map((x) => ({ id: x.id, paths: cardPaths(x.card ?? cardOf(md, x.id)) }));
+    for (const [p, id] of heldBy(Object.keys(now), cards)) if (!held.has(p)) held.set(p, id);
     return { held, unresolved };
 }

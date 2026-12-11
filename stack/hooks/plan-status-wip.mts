@@ -3,10 +3,19 @@
 // The permission-park shell rules and the commit gate import WIP_BRANCH_RE from here, never the reverse, since the plugin
 // route copies only the engines.
 import { PATH_ESCAPES, PATH_QUOTE_RE } from './plan-status-model.mts';
-import type { MovePlan, PathHashes } from './plan-status-model.mts';
+import type { MovePlan, PathHashes, Task, TaskSnap } from './plan-status-model.mts';
 
 // A branch the stack makes for a failed step's work: `wip/` and one or more name parts of letters, digits, dot, dash.
 export const WIP_BRANCH_RE = /^wip\/[A-Za-z0-9][A-Za-z0-9._-]*(?:\/[A-Za-z0-9][A-Za-z0-9._-]*)*$/;
+
+// What a start record keeps of each task, and whether a task still reads as it was.
+export function snapOf(tasks: Task[]): Record<string, TaskSnap>
+{
+    const out: Record<string, TaskSnap> = {};
+    for (const t of tasks) out[t.id] = { status: t.status, startedAt: t.startedAt, doneAt: t.doneAt };
+    return out;
+}
+export const sameSnap = (a: TaskSnap, b: TaskSnap): boolean => a.status === b.status && a.startedAt === b.startedAt && a.doneAt === b.doneAt;
 
 const FILES_LINE_RE = /^\s*[-*]\s*files:[ \t]*(.*)$/i;
 const NESTED_ITEM_RE = /^\s{2,}[-*]\s+(.+)$/;
