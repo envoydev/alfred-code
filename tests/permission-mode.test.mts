@@ -7,6 +7,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { isInside } from '../scripts/permission-mode/mode.mts';
 
 const SCRIPT = path.join(import.meta.dirname, '..', 'scripts', 'permission-mode.js');
 const PROJECT_FILE = path.join('.claude', 'settings.local.json');
@@ -305,4 +306,33 @@ test('set: a root that is a plain folder is still written, and a root that is no
     const got = run(w, ['set', '--root', 'no/such/folder', 'plan']);
     assert.strictEqual(got.code, 1);
     assert.ok(!fs.existsSync(path.join(w.root, 'no')), 'no folder is made for a missing root');
+});
+
+// A hard link shares its data with the file it was made from, so a write through it would change the account's file too.
+test('set: a settings.local.json that is a hard link to the account file is refused, and neither file changes', () =>
+{
+    const w = world();
+    put(w.accountFile, modeFile('default'));
+    fs.mkdirSync(path.dirname(w.projectFile), { recursive: true });
+    fs.linkSync(w.accountFile, w.projectFile);
+    const before = hashOf(w.accountFile);
+    const got = set(w, 'bypassPermissions');
+    assert.strictEqual(got.code, 1, got.err);
+    assert.strictEqual(hashOf(w.accountFile), before, 'the account file is untouched');
+    assert.strictEqual(hashOf(w.projectFile), before, 'and so is the linked file');
+    assert.match(got.err, /^permission-mode: .*hard link/);
+    assert.strictEqual(got.err.trim().split('\n').length, 1, 'one line');
+});
+
+// The outside-the-root check of the folder that holds the file: only a junction or a mount can reach it on a real disk, so the test is the rule itself.
+test('isInside: the folder itself and what is under it are inside; a parent, a sibling and a sibling that shares a prefix are not', () =>
+{
+    const root = path.join(path.sep, 'work', 'project');
+    assert.strictEqual(isInside(root, root), true, 'the folder itself');
+    assert.strictEqual(isInside(root, path.join(root, '.claude')), true, 'one under');
+    assert.strictEqual(isInside(root, path.join(root, '.claude', 'deep')), true, 'two under');
+    assert.strictEqual(isInside(root, path.dirname(root)), false, 'one over');
+    assert.strictEqual(isInside(root, path.join(path.dirname(root), 'other')), false, 'a sibling');
+    assert.strictEqual(isInside(root, `${root}-x`), false, 'a sibling that shares the prefix');
+    assert.strictEqual(isInside(root, path.join(path.sep, 'elsewhere')), false, 'an unrelated path');
 });

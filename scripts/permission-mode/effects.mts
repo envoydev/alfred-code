@@ -27,7 +27,7 @@ export function showModes(root: string, env: Env): string
 }
 
 // The write stays inside the project: a settings file or a `.claude` folder that is a link could lead it to the account's file
-// or to another project, so either is refused, and so is a root that is no folder. The root itself may be a link to a plain folder.
+// or to another project, so either is refused, and so is a hard-linked file and a root that is no folder. The root itself may be a link to a plain folder.
 function refuseLinks(root: string, file: string): void
 {
     let realRoot: string;
@@ -44,6 +44,11 @@ function refuseLinks(root: string, file: string): void
         catch { /* absent: nothing to follow */ }
         if (isLink) throw new Error(`${path.relative(realRoot, link) || link} is a symlink; nothing written through it`);
     }
+    // A hard link shares its data with the file it was made from: a write here would change that file too.
+    let shared = false;
+    try { const st = fs.lstatSync(file); shared = st.isFile() && st.nlink > 1; }
+    catch { /* absent: nothing to share */ }
+    if (shared) throw new Error(`${path.join(PROJECT_DIR_NAME, PROJECT_FILE)} shares its data with another file (a hard link); nothing written through it`);
     // Whatever the walk above missed: the folder that holds the file must still resolve under the root.
     const folder = path.dirname(file);
     if (fs.existsSync(folder) && !isInside(realRoot, fs.realpathSync(folder))) throw new Error(`${folder} resolves outside ${root}; nothing written`);
