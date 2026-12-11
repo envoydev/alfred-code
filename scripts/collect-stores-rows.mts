@@ -12,7 +12,7 @@ export const HISTORY_DAYS_MS = 15552000000;
 export const SESSION_PREFIXES: [string, StoreClass][] = [
     ['AUTO-RUN-', 'meta'], ['AUTO-TAKEN-', 'meta'], ['AUTO-SAID-', 'meta'], ['AUTO-COMPACT-', 'meta'], ['COMPACT-STATE-', 'meta'], ['twins-', 'meta'],
     ['review-snapshot-', 'meta'], ['trivial-', 'meta'], ['untracked-', 'meta'], ['turn-check-', 'text'],
-    ['AGENT-CAP-', 'meta'], ['SCORING-', 'text'], ['preferences-', 'text'], ['rules-', 'meta'],
+    ['AGENT-CAP-', 'meta'], ['SCORING-', 'text'], ['preferences-', 'text'], ['rules-', 'meta'], ['task-start-', 'meta'], ['wip-branches-', 'meta'],
 ];
 // `dir` is <data root>/state/<kind> of the root that held it, so that data root is the item's source root.
 const stateItem = (kind: string, dir: string, name: string): Item => ({ to: `data/state/${kind}/${name}`, from: path.join(dir, name), root: path.dirname(path.dirname(dir)) });
