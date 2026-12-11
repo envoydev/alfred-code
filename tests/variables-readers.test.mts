@@ -1,0 +1,213 @@
+// AC22: every hook, engine and script reads the stack's variables through the one loader (`layout.variablesOf` /
+// `applyVariables`), never a moved key straight out of a settings env. This is the inventory: a hit outside ALLOWED
+// and PENDING fails, and so does a PENDING row that no longer hits, so the list only shrinks - each task that converts
+// a reader deletes its rows, and the last one leaves PENDING empty.
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import environment from '../meta/environment.json' with { type: 'json' };
+import { isTestFixture } from '../scripts/test-paths.mts';
+
+const require = createRequire(import.meta.url);
+const ROOT = path.join(import.meta.dirname, '..');
+// The keys that move into `.variables`: the catalog minus the one that stays in the settings (spec D3).
+const MOVED = environment.env.map((r) => r.key)
+    .filter((k) => k !== 'ALFRED_CODE_HOOKS_OFF' && k !== 'ALFRED_CODE_AUTO_RUN')   // auto-run is a mode, never a variable
+    .map((k) => k.slice('ALFRED_CODE_'.length));
+
+// Readers still to convert, as `<file>:<key suffix | env-lookup>` - none since T12c: every reader goes through the loader.
+const PENDING: string[] = [];
+
+// No read of a moved key in a settings file. Only the loader and the writer are allowed whole.
+const WHOLE = new Set(['stack/hooks/layout.mts', 'scripts/install/variables.mts', 'scripts/variables.js']);
+const ALLOWED: Record<string, string> = {
+    'scripts/install/alfred-code-command.mts:MEMORY': 'merged view (settings env with the .variables values laid over it), held by AC23 test "AC23: at <scope> scope AUTO_COMPACT=1 and MEMORY=custom keep every autoCompactWindow row and autoMemoryEnabled false byte-identical; 0 in .variables removes the rows"',
+    'scripts/install/alfred-code-command.mts:AUTO_COMPACT': 'variablesStep compares a flag with the loader\'s value (layout.variablesOf) - no settings read',
+    'scripts/install/alfred-code-command.mts:DOCS_VERSIONING': 'variablesStep compares a flag with the loader\'s value (layout.variablesOf) - no settings read',
+    'scripts/install/alfred-code-command.mts:env-lookup': 'stage 6 M6 reads HOOKS_OFF out of the settings view - the guard key that stays in the settings files (spec D3), no moved key, held by "M6: an update of a joined child keeps a whole hook its off-list names by hand, a part entry too, and the re-run changes nothing"',
+    'scripts/install/docs.mts:DOCS_VERSIONING': 'docsVersioningOnLeavingLocal compares the values its caller hands it (.variables and settings.local.json, each with its ledger env) against the ledger hash - no settings read, held by "install-scope: a move off local to <scope> reseeds the stack\'s local docs seed as git, with a line; the re-run changes nothing"',
+    'scripts/install/settings-env.mts:DOCS_VERSIONING': 'merged view (settings env with the .variables values laid over it): the seed and --docs-versioning decide in it before the move writes .variables, held by "a fresh install with --docs-versioning <mode> writes the <mode>-shaped data ignore (<scope> scope)" and the AC7 fresh-install tests',
+    'scripts/install/settings-write.mts:DOCS_VERSIONING': 'merged view (settings env with the .variables values laid over it): the seed and --docs-versioning decide in it before the move writes .variables, held by "a fresh install with --docs-versioning <mode> writes the <mode>-shaped data ignore (<scope> scope)" and the AC7 fresh-install tests',
+    'scripts/install/settings-env.mts:AUTO_COMPACT': 'merged view (settings env with the .variables values laid over it), held by AC23 test "AC23: at <scope> scope AUTO_COMPACT=1 and MEMORY=custom keep every autoCompactWindow row and autoMemoryEnabled false byte-identical; 0 in .variables removes the rows"',
+    'scripts/install/settings-write.mts:AUTO_COMPACT': 'merged view (settings env with the .variables values laid over it), held by AC23 test "AC23: at <scope> scope AUTO_COMPACT=1 and MEMORY=custom keep every autoCompactWindow row and autoMemoryEnabled false byte-identical; 0 in .variables removes the rows"',
+    'scripts/install/settings-env.mts:MEMORY': 'merged view (settings env with the .variables values laid over it), held by AC23 test "AC23: at <scope> scope AUTO_COMPACT=1 and MEMORY=custom keep every autoCompactWindow row and autoMemoryEnabled false byte-identical; 0 in .variables removes the rows"',
+    'scripts/install/settings-write.mts:MEMORY': 'merged view (settings env with the .variables values laid over it), held by AC23 test "AC23: at <scope> scope AUTO_COMPACT=1 and MEMORY=custom keep every autoCompactWindow row and autoMemoryEnabled false byte-identical; 0 in .variables removes the rows"',
+    'scripts/install/settings-leave.mts:env-lookup': 'applyEnv\'s migration and the uninstall read the settings env to move or remove it; `prior.env` is the stamp\'s ledger',
+    'scripts/install/settings-write.mts:env-lookup': 'applyEnv\'s migration and the uninstall read the settings env to move or remove it; `prior.env` is the stamp\'s ledger',
+    'scripts/update-preflight-command.mts:env-lookup': 'detects() reads the env object it is handed - a settings file\'s for a settings key, the loader\'s values (layout.variablesOf, layers files) for the stack\'s variables, held by "a preflight settings_env_value row matches a key only .variables holds"',
+    'scripts/install/children-only-constants.mts:ROOT_SKILLS': 'the key name as a constant; children-only-read.mts switchOf reads it through layout.variablesOf with the launch env - no settings read, held by "ALFRED_CODE_ROOT_SKILLS=all after a trim removes exactly the trim keys and leaves the hide keys"',
+    'scripts/variables-env.mts:DOCS_VERSIONING': 'the key name as a constant for the docs probe; every moved key\'s value comes from variables.show (layout.variablesOf), and the settings files are read only for the keys it never reads (the hook switch-offs, the auto-run mode) and the keys the catalog does not list, held by variables-env.test.mts',
+    'stack/hooks/hook-prelude.mts:GUARD_ASK': 'canAsk reads the env it is handed - the hook\'s env, which applyVariables fills',
+    'scripts/lint-skills.mts:DOCS_VERSIONING': 'a lint check that the seed special-cases the catalog key - no settings read',
+    'stack/skills/mode-output-scoring/scripts/scorecard-effects.mts:SCORING_LEVEL': 'setting() reads layout.variablesOf at the project root, held by "the scorecard reads SCORING_LEVEL=90 from the root\'s .variables in a child"',
+    'stack/skills/mode-output-scoring/scripts/scorecard-effects.mts:SCORING_ROUNDS': 'setting() reads layout.variablesOf at the project root, held by "the scorecard reads SCORING_LEVEL=90 from the root\'s .variables in a child"',
+    'stack/hooks/mode-settings.mts:AUTO_COMPACT': 'writeModes writes the mode file itself - the mode block is the user\'s typed mode, read there by design (mode commands v2), held by mode-settings.test.mts',
+    'stack/hooks/mode-settings.mts:env-lookup': 'autoRunHeld and writeModes read the mode file\'s own env - the mode file is the mode\'s one home, held by mode-settings.test.mts',
+    'scripts/install/modes.mts:AUTO_COMPACT': 'refresh reads the mode file\'s own key to copy a team 1 once, the loader\'s values (layout.variablesOf) for the team\'s, held by install-modes.test.mts',
+    'scripts/install/modes.mts:env-lookup': 'setAside, refresh and remove handle the mode block in the mode file itself, held by install-modes.test.mts',
+    'stack/hooks/hook-prelude.mts:AUTO_COMPACT': 'compactCause reads the env it is handed - the hook\'s env, which applyVariables fills',
+    // modeCommand's envIs is envOf(process.env, k) - the hook's env, which applyVariables fills; the file is scanned since
+    // the standing contract names .claude/settings.local.json (stage 3's final review, finding 7)
+    ...Object.fromEntries(['AUTO_COMPACT', 'CONTEXT_WINDOW_FOR_1M', 'CONTEXT_WINDOW_FOR_300K', 'CONTEXT_WINDOW_FOR_200K', 'CONTEXT_WINDOW_DEFAULT']
+        .map((k) => [`stack/hooks/guard-fresh-session-start-command.mts:${k}`, 'modeCommand\'s envIs reads envOf(process.env, k), which applyVariables fills'])),
+    'stack/hooks/hook-prelude.mts:SCORING': 'switchOn reads the hook\'s env, which applyVariables fills',
+    'stack/hooks/hook-prelude.mts:SCORING_LEVEL': 'reads the hook\'s env, which applyVariables fills',
+    'stack/hooks/hook-prelude.mts:SCORING_OUTPUTS': 'reads the hook\'s env, which applyVariables fills',
+    'stack/hooks/hook-prelude.mts:SCORING_ROUNDS': 'reads the hook\'s env, which applyVariables fills',
+    'stack/hooks/hook-prelude.mts:TURN_CHECK': 'the strict profile\'s switch list - no read',
+    'stack/hooks/fresh-session.mts:CONTEXT_WINDOW_DEFAULT': 'freshAt reads the process env, which applyVariables fills',
+    'stack/hooks/fresh-session.mts:CONTEXT_WINDOW_FOR_1M': 'freshAt reads the process env, which applyVariables fills',
+    'stack/hooks/fresh-session.mts:CONTEXT_WINDOW_FOR_300K': 'freshAt reads the process env, which applyVariables fills',
+    'stack/hooks/fresh-session.mts:CONTEXT_WINDOW_FOR_200K': 'freshAt reads the process env, which applyVariables fills',
+    'stack/hooks/fresh-session.mts:FRESH_SESSION_PAYBACK': 'paybackOf reads the env it is handed - the process env applyVariables fills',
+    'stack/hooks/fresh-session.mts:FRESH_SESSION_AFTER_HOURS': 'afterHoursOf reads the env it is handed - the process env applyVariables fills',
+};
+
+// A file that names a settings file in a string literal or calls a settings reader.
+const SETTINGS_FILE = /(['"`])[^'"`\n]*settings(\.local)?\.json/;
+const SETTINGS_READER = /\b(settingFrom|readBackSettings|readSettings)\(/;
+
+function scanned(): string[]
+{
+    return execFileSync('git', ['ls-files', '*.js', '*.mts'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean)
+        // the release matrices are test harnesses: they write 2.12.0-shaped settings on purpose, to update over them
+        .filter((f) => !(f.endsWith('.test.js') || f.endsWith('.test.mts') || isTestFixture(f, fs.readFileSync(path.join(ROOT, f), 'utf8'))) && !f.startsWith('scripts/fixtures/') && !f.startsWith('docs/workspace-layering-matrix/') && !WHOLE.has(f))
+        .filter((f) => { const t = fs.readFileSync(path.join(ROOT, f), 'utf8'); return SETTINGS_FILE.test(t) || SETTINGS_READER.test(t); });
+}
+
+// The rows one line hits. A process env read is no hit: the loader fills the process env, so those see the winner. A
+// read of the loader's own values (`envOf(variablesOf(...).values, 'K')`) is no hit either: it is the loader.
+function rowsOn(line: string): Set<string>
+{
+    const rest = line.replace(/process\.env\.ALFRED_CODE_\w+/g, '').replace(/process\.env\[[^\]]*\]/g, '')
+        .replace(/envOf\((?:[\w.]+\s*\|\|\s*)?process\.env\s*,[^)]*\)/g, '')
+        .replace(/envOf\(\s*[\w.]*variablesOf\([^)]*\)\.values\s*,\s*(['"`])\w+\1\s*\)/g, '');
+    const found = new Set<string>();
+    for (const s of MOVED)
+    {
+        // (a) `.env.ALFRED_CODE_<K>`, or a literal that is exactly the key (`[...]`, `Object.hasOwn(x, ...)` included);
+        // (b) a literal that is exactly the suffix
+        if (new RegExp(`\\.env\\.ALFRED_CODE_${s}\\b`).test(rest) || new RegExp(`(['"\`])(ALFRED_CODE_)?${s}\\1`).test(rest)) found.add(s);
+        // (c) a settingFrom of the suffix
+        const from = /settingFrom\(\{[^}]*suffix:\s*(['"`])([A-Z0-9_]+)\1/.exec(rest);
+        if (from && from[2] === s) found.add(s);
+    }
+    // (b) a template literal whose head is a moved suffix's start, up to an underscore (`SCORING_${x}`)
+    for (const m of rest.matchAll(/`([A-Z0-9_]+_)\$\{/g))
+    {
+        const head = m[1];
+        if (head === undefined) continue;
+        for (const s of MOVED) if (s.startsWith(head)) found.add(s);
+    }
+    // (c) a lookup into some object's env by a computed key
+    if (/envOf\((?!process\.env)[^,()]*\.env\b/.test(rest) || /[\w)\]]\.env\[(?!['"`])/.test(rest)) found.add('env-lookup');
+    return found;
+}
+
+function hits(): Map<string, number[]>
+{
+    const out = new Map<string, number[]>();
+    for (const f of scanned())
+    {
+        fs.readFileSync(path.join(ROOT, f), 'utf8').split(/\r?\n/).forEach((line, i) =>
+        {
+            if (/^\s*(\/\/|\/\*|\*)/.test(line)) return;
+            for (const k of rowsOn(line))
+            {
+                const row = `${f}:${k}`;
+                if (!out.has(row)) out.set(row, []);
+                out.get(row)?.push(i + 1);
+            }
+        });
+    }
+    return out;
+}
+
+test('no tracked .js outside the tests reads or writes a moved key in a settings env', () =>
+{
+    const found = hits();
+    const stray = [...found].filter(([row]) => !ALLOWED[row] && !PENDING.includes(row)).map(([row, lines]) => `${row} (line ${lines.join(', ')})`);
+    assert.deepStrictEqual(stray, [], 'read through layout.variablesOf, or list the row in ALLOWED with its reason');
+    const gone = PENDING.filter((row) => !found.has(row));
+    assert.deepStrictEqual(gone, [], 'a converted reader leaves PENDING in the same step');
+});
+
+test('PENDING is empty and every ALLOWED row still names a read the scan finds (AC22)', () =>
+{
+    assert.strictEqual(PENDING.length, 0);
+    const found = hits();
+    assert.deepStrictEqual(Object.keys(ALLOWED).filter((row) => !found.has(row)), [], 'a reader that no longer reads leaves ALLOWED in the same step');
+});
+
+test('the scan sees each access shape and passes over a process env read, a message and a comment', () =>
+{
+    const rows = (line: string) => [...rowsOn(line)].sort();
+    assert.deepStrictEqual(rows('const v = data.env.ALFRED_CODE_MEMORY;'), ['MEMORY']);
+    assert.deepStrictEqual(rows('if (Object.hasOwn(own, \'ALFRED_CODE_SCORING\')) x();'), ['SCORING']);
+    assert.deepStrictEqual(rows('const v = envOf(view, \'DOCS_VERSIONING\');'), ['DOCS_VERSIONING']);
+    assert.deepStrictEqual(rows('const k = `SCORING_${name}`;'), ['SCORING_LEVEL', 'SCORING_OUTPUTS', 'SCORING_ROUNDS']);
+    assert.deepStrictEqual(rows('const v = settingFrom({ env, projectDir, suffix: \'DOCS_VERSIONING\' });'), ['DOCS_VERSIONING']);
+    assert.deepStrictEqual(rows('const v = settings.env[row.key];'), ['env-lookup']);
+    assert.deepStrictEqual(rows('const v = envOf(data.env, suffix);'), ['env-lookup']);
+    assert.deepStrictEqual(rows('const v = envOf(process.env, \'MEMORY\') || process.env.ALFRED_CODE_SCORING;'), []);
+    assert.deepStrictEqual(rows('const v = envOf(env || process.env, \'HOOK_LOG_DIR\');'), []);
+    assert.deepStrictEqual(rows('const on = envOf(variablesOf(root, { env: process.env }).values, \'TURN_CHECK\') === \'1\';'), [], 'the loader\'s own values');
+    assert.deepStrictEqual(rows('return envOf(layout.variablesOf(root, { env: {}, layers: \'team\' }).values, \'DOCS_VERSIONING\');'), []);
+    assert.deepStrictEqual(rows('const v = envOf(variablesOf(root).values, \'X\') || data.env.ALFRED_CODE_MEMORY;'), ['MEMORY'], 'a settings read beside it still hits');
+    assert.deepStrictEqual(rows('log(\'set ALFRED_CODE_MEMORY in settings.json\');'), [], 'a key inside a longer string is no access');
+    assert.deepStrictEqual(rows('const T = `T${n}`;'), [], 'a head that is no key fragment');
+    assert.deepStrictEqual(rows('const CONFIG = /(?:\\.env[^/]*)$/;'), [], 'a regex naming .env files');
+});
+
+// Workspace versioning D10: `recommend --child` names the workspace root's value, so the walk shows it as the default.
+function linkedChild(rootText: string | null)
+{
+    const { putWorkspace } = require('./workspace-fixture.mts') as typeof import('./workspace-fixture.mts');
+    const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'recommend-ws-')));
+    const root = path.join(top, 'ws');
+    const child = path.join(root, 'api');
+    for (const dir of [child, root]) fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
+    for (const dir of [child, root]) fs.writeFileSync(path.join(dir, '.claude', 'alfred-code.stamp'), 'sha: x\nmanaged-env: \n');
+    execFileSync('git', ['init', '-q', '-b', 'develop', '.'], { cwd: child });
+    putWorkspace(root, { children: ['api'] });
+    putWorkspace(child, { parent: '..' });
+    const variables = path.join(root, '.alfred', '.variables');
+    if (rootText !== null) fs.writeFileSync(variables, rootText);
+    const recommend = (env: Record<string, string>, ...flags: string[]) => execFileSync('node', [path.join(ROOT, 'scripts', 'variables.js'), 'recommend', '--root', child, '--child', ...flags],
+        { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(top, 'acct'), ...env } }).trim();
+    return { top, variables, recommend };
+}
+const WORKSPACE_ON = { ALFRED_CODE_WORKSPACE: '1' };
+
+test('recommend --child names the root\'s value', () =>
+{
+    const at = linkedChild('ALFRED_CODE_DOCS_VERSIONING=local\n');
+    try
+    {
+        assert.strictEqual(at.recommend(WORKSPACE_ON), 'docs-versioning: from root local');
+        assert.match(at.recommend({ ALFRED_CODE_WORKSPACE: '0' }), /^docs-versioning: recommend git - /, 'the switch off: no chain, as today');
+        fs.writeFileSync(at.variables, 'ALFRED_CODE_DOCS_VERSIONING=maybe\n');
+        assert.match(at.recommend(WORKSPACE_ON), /^docs-versioning: recommend git - /, 'a garbage root value is no answer');
+        fs.rmSync(at.variables);
+        assert.match(at.recommend(WORKSPACE_ON), /^docs-versioning: recommend git - /, 'a root with no value: as today');
+    }
+    finally { fs.rmSync(at.top, { recursive: true, force: true }); }
+});
+
+test('recommend --child keeps the firm local of a local-scope child over a git root', () =>
+{
+    const at = linkedChild('ALFRED_CODE_DOCS_VERSIONING=git\n');
+    try
+    {
+        assert.match(at.recommend(WORKSPACE_ON, '--scope', 'local'), /^docs-versioning: recommend local - a local-scope child keeps its data root out of git$/,
+            'a firm layout answer that differs from the root\'s is the default');
+        assert.strictEqual(at.recommend(WORKSPACE_ON), 'docs-versioning: from root git', 'project scope is not firm: the root\'s value');
+        fs.writeFileSync(at.variables, 'ALFRED_CODE_DOCS_VERSIONING=local\n');
+        assert.strictEqual(at.recommend(WORKSPACE_ON, '--scope', 'local'), 'docs-versioning: from root local', 'a firm answer equal to the root\'s reads from root');
+    }
+    finally { fs.rmSync(at.top, { recursive: true, force: true }); }
+});
