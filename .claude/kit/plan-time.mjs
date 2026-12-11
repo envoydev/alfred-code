@@ -558,7 +558,8 @@ function main(argv)
     const steps = plan.steps;
     for (const id of waited)
         if (!steps.some((step) => step.id === id)) throw new Error(`--waited names ${id}, which is not a step of the plan`);
-    const before = steps.map((step) => ({ id: step.id, status: step.status, label: rowLabel(step) }));
+    // `tableCells` trims a cell, so the label to match is trimmed the same way: the row text itself stays as written.
+    const before = steps.map((step) => ({ id: step.id, status: step.status, label: rowLabel(step).trim() }));
     if (actions.length > 0)
     {
         applyActions(steps, actions, now);
