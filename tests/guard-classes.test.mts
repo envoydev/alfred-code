@@ -34,7 +34,15 @@ const EXPECTED: Record<string, { route: number; critical: number; routine: numbe
   // The one route site is the screen row's deny of typed text that is a critical command or a stored line.
   'stack/hooks/guard-web-command-command.mts': { route: 1, critical: 1, routine: 0 },
   'stack/hooks/guard-web-command.js': { route: 0, critical: 1, routine: 0 },
-  'stack/hooks/shell-guards-command.mts': { route: 4, critical: 0, routine: 0 },
+  // The one critical site is a protective guard that gave no answer (its entry missing, a throw): an ask, never a pass.
+  'stack/hooks/shell-guards-command.mts': { route: 4, critical: 1, routine: 0 },
+  // The ask of a protective entry whose command file did not load, and of the file dispatcher whose runtime did not.
+  'stack/hooks/guard-catastrophic-rm.js': { route: 0, critical: 1, routine: 0 },
+  'stack/hooks/guard-secret-value.js': { route: 0, critical: 1, routine: 0 },
+  'stack/hooks/guard-protected-force-push.js': { route: 0, critical: 1, routine: 0 },
+  'stack/hooks/shell-guards.js': { route: 0, critical: 1, routine: 0 },
+  'stack/hooks/file-guards.js': { route: 0, critical: 1, routine: 0 },
+  'stack/hooks/file-guards-command.mts': { route: 0, critical: 1, routine: 0 },
   'stack/hooks/docs-session-command.mts': { route: 1, critical: 0, routine: 0 },
   'stack/hooks/preferences-session-command.mts': { route: 1, critical: 0, routine: 0 },
   'setup-plugin/hooks/guard-layer-table-command.mts': { route: 5, critical: 0, routine: 0 },

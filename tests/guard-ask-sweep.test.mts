@@ -72,6 +72,13 @@ const EXPECTED_MARKERS = Object.freeze({
   'stack/hooks/guard-ungated-commit-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-web-command-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-web-command.js': { [MARKER.blockCall]: 1 }, // the entry's ask where the command file did not load
+  // the thin entries of the protective guards and of the dispatchers that run them: each asks where its command file did not load (a failed load is no pass)
+  'stack/hooks/guard-catastrophic-rm.js': { [MARKER.blockCall]: 1 },
+  'stack/hooks/guard-secret-value.js': { [MARKER.blockCall]: 1 },
+  'stack/hooks/guard-protected-force-push.js': { [MARKER.blockCall]: 1 },
+  'stack/hooks/shell-guards.js': { [MARKER.blockCall]: 1 },
+  'stack/hooks/file-guards.js': { [MARKER.blockCall]: 1 },
+  'stack/hooks/file-guards-command.mts': { [MARKER.blockCall]: 1 }, // its ask where the runtime beside it did not load
   // the verdict builder and its answer; emit asks through the helper, so each site only names the verdict
   'scripts/run-dir-gate/verdict.mts': { [MARKER.runDir]: 2 },
   'scripts/run-dir-gate/effects.mts': { [MARKER.runDir]: 2 },
