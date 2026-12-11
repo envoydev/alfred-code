@@ -628,14 +628,17 @@ const isKeyStore = (file: unknown) => KEYSTORE_FILE.test(baseOf(file));
 // The credential files a home folder holds, as paths below it: the well-known list's home rows, and credentialByName's.
 const HOME_CREDENTIALS: readonly string[] = Object.freeze(['.aws/credentials', '.netrc', '.git-credentials', '.npmrc', '.pypirc', '.pgpass', '.docker/config.json', '.kube/config', '.config/gh/hosts.yml']);
 const NAME_KINDS: ReadonlySet<string> = new Set(['pgpass', 'htpasswd', 'netrc', 'token', 'sensitive']);
+// A key or a service account by its own name, with no dot to mark it: an SSH private key, a PEM or key file, a Google client or service
+// account file. A public half (`id_rsa.pub`) is no match.
+const KEY_FILE_NAME = /^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:_[\w-]+)?|credentials\.json|client_secrets?\.json|service[-_]?account[\w.-]*\.json|.+\.(?:pem|key|ppk))$/i;
 export function credentialByName(file: string): boolean {
   try {
     const kind = kindByName(file);
     if (kind && NAME_KINDS.has(kind)) return true;
-    if (isKeyStore(file)) return true;
+    if (isKeyStore(file) || KEY_FILE_NAME.test(baseOf(file))) return true;
     const path = String(file).replace(/\\/g, '/').toLowerCase();
     return HOME_CREDENTIALS.some((rel) => path === rel.toLowerCase() || path.endsWith(`/${rel.toLowerCase()}`));
-  } catch { return false; }
+  } catch { return true; }   // a name that cannot be read is judged a credential: the caller parks
 }
 // Judge one file by CONTENT: the key that makes it a credential file, or null. JSON first (a
 // settings.json, .mcp.json, appsettings.json), then the formats above, then dotenv (a `.conf` holding `export

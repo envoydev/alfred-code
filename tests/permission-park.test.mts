@@ -351,11 +351,14 @@ test('constants', () =>
 
 test('credentialByName', () =>
 {
-    for (const file of ['.env', '.env.local', '/x/.netrc', '/x/_netrc', '.pgpass', '.mcps-secrets', '.alfred/.secrets', 'a.p12', '.npmrc', '/h/.aws/credentials', '/h/.git-credentials', '/h/.pypirc', 'C:\\h\\.aws\\credentials', '/x/.vault-token'])
+    for (const file of ['.env', '.env.local', '/x/.netrc', '/x/_netrc', '.pgpass', '.mcps-secrets', '.alfred/.secrets', 'a.p12', '.npmrc', '/h/.aws/credentials', '/h/.git-credentials', '/h/.pypirc', 'C:\\h\\.aws\\credentials', '/x/.vault-token',
+        'id_rsa', '/h/.ssh/id_ed25519', 'keys/id_ecdsa', 'server.pem', 'deploy/tls.key', 'a.ppk', 'credentials.json', 'config/Credentials.JSON', 'client_secret.json', 'service-account-prod.json'])
         assert.strictEqual(credentialByName(file), true, file);
-    for (const file of ['.env.example', 'src/a.ts', 'config.yml', 'README.md', '/h/.aws/config', '', 'credentials'])
+    for (const file of ['.env.example', 'src/a.ts', 'config.yml', 'README.md', '/h/.aws/config', '', 'credentials', 'id_rsa.pub', 'keyboard.ts', 'monkey.md', 'credentials.ts', 'my-service.json'])
         assert.strictEqual(credentialByName(file), false, file);
     assert.strictEqual(credentialByName(undefined as unknown as string), false, 'no name');
+    const hostile = { toString: () => { throw new Error('no'); } } as unknown as string;
+    assert.strictEqual(credentialByName(hostile), true, 'a name that cannot be read counts as a credential: the call parks');
 });
 
 test('never throws', () =>
