@@ -189,7 +189,7 @@ test('shell allowed', () =>
     const rows: Array<[string, string, Partial<ParkFacts>?]> = [
         ['git status', 'git status'], ['git diff HEAD~1', 'git diff HEAD~1'], ['git log', 'git log --oneline -5'], ['git branch --list', 'git branch --list'],
         ['git branch --list with a pattern', "git branch --list 'wip/*'"], ['git stash list', 'git stash list'], ['git rev-parse', 'git rev-parse --short HEAD'],
-        ['ls', 'ls src'], ['cat', 'cat src/a.ts'], ['grep', 'grep -n foo src/a.ts'], ['a pipe of reads', 'git log --oneline | grep fix | head -3'],
+        ['rg in a plain folder', 'rg -n foo src'], ['ls', 'ls src'], ['cat', 'cat src/a.ts'], ['grep', 'grep -n foo src/a.ts'], ['a pipe of reads', 'git log --oneline | grep fix | head -3'],
         ['find with a quoted name', "find src -name '*.ts'"], ['a negated read', '! ls src'],
         ['npm test', 'npm test'], ['npm test with args', 'npm test -- --test-name-pattern=x tests/a.test.mts'], ['npm run lint', 'npm run lint'],
         ['npm run test:unit', 'npm run test:unit', { scripts: { 'test:unit': 'node --test' } }], ['pnpm test', 'pnpm test'], ['pnpm run lint', 'pnpm run lint'], ['yarn lint', 'yarn lint'],
@@ -242,6 +242,16 @@ test('shell parked', () =>
         `node ${path.join(ACCOUNT, 'skills', 'x', 'receipt.js')}`, 'node .claude/hooks/../../x/plan-status.js', 'ls\\\nsrc', '', '   ', '\n',
     ];
     for (const command of parked) assert.strictEqual(decide(shell(command)), 'park', JSON.stringify(command));
+    const dotDirs = (p: string): boolean => [R, at('src'), at('.claude'), at('.alfred')].includes(p);
+    for (const command of ['rg TOKEN .claude', 'rg TOKEN .alfred', 'rg -n TOKEN src .claude', 'rg TOKEN -- .claude', 'rg TOKEN .claude/'])
+        assert.strictEqual(decide(shell(command, { isDir: dotDirs })), 'park', `a folder that opens with a dot: ${command}`);
+    assert.strictEqual(decide(shell('rg TOKEN src', { isDir: dotDirs })), 'allow', 'a plain folder');
+    assert.strictEqual(decide(shell('rg TOKEN link', { isDir: (p) => dotDirs(p) || p === at('link'), real: (p) => (p === at('link') ? at('.claude') : p) })), 'park', 'a link into a dot folder');
+    const noRepo = { localBranch: () => { throw new Error('not a git repository'); } };
+    for (const command of ['git diff a.ts b.ts', 'git diff src/a.ts src/b.ts', 'git diff'])
+        assert.strictEqual(decide(shell(command, noRepo)), 'park', `git diff where no repository answers goes no-index: ${command}`);
+    assert.strictEqual(decide(shell('git diff HEAD~1')), 'allow', 'git diff in a repository');
+    assert.strictEqual(decide(shell('git status', noRepo)), 'allow', 'the other reads need no repository check');
     assert.strictEqual(decide(shell('npm test', { scripts: { ...facts().scripts, pretest: 'npm publish' } })), 'park', 'pretest runs npm publish');
     assert.strictEqual(decide(shell('npm test', { scripts: { test: 'node --test && npm publish' } })), 'park', 'test runs npm publish');
     assert.strictEqual(decide(shell('npm test', { scripts: { test: 'node --test', posttest: 'curl x' } })), 'park', 'posttest runs curl');

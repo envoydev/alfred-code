@@ -112,13 +112,33 @@ function noFolder(argv: string[], f: ParkFacts): boolean
     return true;
 }
 
+// Whether no word that is no flag names a folder with a dot part (`.claude`, `.alfred`): rg skips hidden names it finds in a
+// walk, but searches in full a folder it is handed, settings and secrets files included.
+function noHiddenFolder(argv: string[], f: ParkFacts, fold: boolean): boolean
+{
+    let ended = false;
+    for (const a of argv)
+    {
+        if (!ended && a === '--') { ended = true; continue; }
+        if (!ended && a.length > 1 && a.startsWith('-')) continue;
+        if (a === '') continue;
+        const abs = path.resolve(f.cwd, a);
+        if (typeof f.isDir !== 'function' || f.isDir(abs) !== false)
+        {
+            const hidden = [abs, f.real(abs)].some((p) => (below(f.root, p, fold) ?? []).some((part) => part.startsWith('.')));
+            if (typeof f.isDir !== 'function' || hidden) return false;
+        }
+    }
+    return true;
+}
+
 // ls, cat, head, tail, wc, find: names or a file's own text, with the flags that run a command refused. grep and diff
 // read files only: their flags are an allow list and no operand is a folder. rg walks a folder by its allow list's rules.
 function readVerbOk(c: Call, f: ParkFacts, fold: boolean): boolean
 {
     if (!READ_VERBS.includes(c.name)) return false;
     if (c.name === 'find' && c.argv.some((a) => FIND_BAD_FLAGS.test(a))) return false;
-    if (c.name === 'rg' && !flagsOk(c.argv, RG_FLAGS)) return false;
+    if (c.name === 'rg' && !(flagsOk(c.argv, RG_FLAGS) && noHiddenFolder(c.argv, f, fold))) return false;
     if (c.name === 'grep' && !(flagsOk(c.argv, GREP_FLAGS) && noFolder(c.argv, f))) return false;
     if (c.name === 'diff' && !(flagsOk(c.argv, DIFF_FLAGS) && noFolder(c.argv, f))) return false;
     return operandsOk(c.argv, c.raw, f, fold);
@@ -133,6 +153,13 @@ function addPathOk(value: string, f: ParkFacts, fold: boolean): boolean
     return typeof f.isDir === 'function' && f.isDir(abs) === false;
 }
 
+// Whether git answers in the working folder: the branch lookup throws where there is no repository.
+function inRepo(f: ParkFacts): boolean
+{
+    try { f.localBranch('HEAD'); return true; }
+    catch { return false; }
+}
+
 function gitOk(c: Call, f: ParkFacts, fold: boolean): boolean
 {
     if (c.name !== 'git') return false;
@@ -143,6 +170,8 @@ function gitOk(c: Call, f: ParkFacts, fold: boolean): boolean
     if (rest.some((a) => a.startsWith(':'))) return false;
     // A backslash is a glob escape to git (`'\\.env'` names `.env`) and a name character to the check: no pathspec holds one.
     if (verb !== 'commit' && rest.some((a) => a.includes('\\'))) return false;
+    // Outside a repository `git diff <path> <path>` compares two folders or files with no index: it names the repository first.
+    if (verb === 'diff' && !inRepo(f)) return false;
     if (GIT_READS.includes(verb)) return !flagWords(rest).some(badGitFlag) && operandsOk(rest, rawRest, f, fold, true);
     // The commit-did-not-land route: a wip branch made empty is deleted, with the safe flag only, and the paths the run staged are unstaged.
     if (verb === 'branch' && rest[0] === '-d') return rest.length === 2 && wipName(rest[1] as string);
