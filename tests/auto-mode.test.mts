@@ -1284,7 +1284,7 @@ test('auto-mode Stop: a close with Broke and Start here ends the run - the hook 
     assert.strictEqual(closed.status, 0, `the close passes: ${closed.stderr}`);
     assert.ok(!fs.existsSync(marker(p, 'br1')), 'the hook removed the run marker');
     assert.ok(fs.existsSync(p.gate), 'the stamp stands: auto-run stays on');
-    assert.strictEqual(rows(p, 'br1').filter((r) => r.kind === 'auto-run-closed').length, 1, 'one auto-run-closed row');
+    assert.deepStrictEqual(rows(p, 'br1').map((r) => r.kind), ['auto-run-closed'], 'the close wrote its one row and nothing else');
     // the same lines under a Progress: short of its total are a stop mid-run, not the close
     autoStamp(p, 'br2');
     openRun(p, 'br2');

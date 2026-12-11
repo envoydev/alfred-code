@@ -110,16 +110,19 @@ function failAndMove(w: Work, id: string, branch: string, why = NOTE): Out
     assert.strictEqual(failed.status, 0, `fail ${id}: ${failed.err}`);
     assert.ok(failed.lines.includes(`wip-branch: ${branch}`), failed.out);
     assert.ok(!failed.lines.some((l) => l.startsWith('!!')), failed.out);
-    const decided = engineIn(w, 'decide', `choice: ${why}; tried the repair route; next, read the export test; branch ${branch}\nprecedent: ${DECISION_PRECEDENT}\n`);
-    assert.strictEqual(decided.status, 0, `decide: ${decided.err}`);
     const names = (prefix: string) => failed.lines.filter((l) => l.startsWith(`${prefix}: `)).map((l) => l.slice(prefix.length + 2).split(' - ')[0] as string);
     const moving = [...new Set([...names('move'), ...names('mixed').filter((p) => names('move').includes(p))])].sort();
+    // the skill: a mixed path is named as 'mixed' in the note, with the `git cat-file -p <hash>` that reads its earlier text
+    const mixedNote = failed.lines.filter((l) => l.startsWith('mixed: ') && moving.includes(l.slice(7).split(' - ')[0] as string))
+        .map((l) => `; ${l.slice(7).split(' - ')[0]} is mixed, its earlier text is git cat-file -p ${/blob ([0-9a-f]+) /.exec(l)?.[1]}`).join('');
+    const decided = engineIn(w, 'decide', `choice: ${why}; tried the repair route; next, read the export test; branch ${branch}${mixedNote}\nprecedent: ${DECISION_PRECEDENT}\n`);
+    assert.strictEqual(decided.status, 0, `decide: ${decided.err}`);
     const from = git(w, 'branch', '--show-current');
     step(w, 'switch', '-c', branch);
     step(w, 'add', '--', ...moving);
     const staged = step(w, 'diff', '--cached', '--name-only').lines.sort();
     assert.deepStrictEqual(staged, moving, 'the index holds only the move paths');
-    step(w, 'commit', '-m', `wip: task ${id} - ${cleaned(why)}`, '-m', `${cleaned(why)}; tried the repair route; next, read the export test`);
+    step(w, 'commit', '-m', `wip: task ${id} - ${cleaned(why)}`, '-m', `${cleaned(why)}; tried the repair route; next, read the export test${mixedNote}`);
     step(w, 'switch', from);
     return failed;
 }
@@ -180,6 +183,7 @@ test('two failed tasks move to wip branches', () =>
     assert.strictEqual(git(w, 'show', 'wip/demo-t2:b.txt'), body('b'));
     assert.strictEqual(git(w, 'show', 'wip/demo-t2:keep.txt'), 'seed keep.txt', 'the user\'s dirty file went nowhere');
     assert.match(git(w, 'log', '-1', '--format=%B', 'wip/demo-t2'), /npm test - 1 failing on the export; tried the repair route/, 'the commit carries the note');
+    assert.match(git(w, 'log', '-1', '--format=%B', 'wip/demo-t2'), new RegExp(`m\\.txt is mixed, its earlier text is git cat-file -p ${blob}`), 'and names the mixed path with its blob');
 
     // the gate let both commits through as wip passes, each on its own recorded branch, and refused nothing
     const rows = ledger(w);
@@ -192,6 +196,7 @@ test('two failed tasks move to wip branches', () =>
     const status = JSON.parse(fs.readFileSync(path.join(w.dir, '.alfred', 'docs', 'work', 'plans', 'demo', 'status.json'), 'utf8'));
     assert.deepStrictEqual(status.decisions.map((d: { precedent: string }) => d.precedent), [DECISION_PRECEDENT, DECISION_PRECEDENT], 'both decide rows reached the plan');
     assert.match(status.decisions[1].choice, /wip\/demo-t2/);
+    assert.match(status.decisions[1].choice, /m\.txt is mixed, its earlier text is git cat-file -p [0-9a-f]+/, 'the decision names the mixed path');
     assert.deepStrictEqual(status.tasks.map((t: { id: string; status: string }) => `${t.id}:${t.status}`), ['1:failed', '2:failed', '3:todo', '4:todo']);
     const branches = fs.readFileSync(path.join(w.dir, '.alfred', 'state', 'sessions', `wip-branches-${AWAY}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l).branch);
     assert.deepStrictEqual(branches, ['wip/demo-t1', 'wip/demo-t2']);
