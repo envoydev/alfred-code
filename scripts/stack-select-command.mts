@@ -23,6 +23,8 @@ import { enabledKeysFor } from './recs-conditions/effects.mts';
 import type { LeftOut } from './recs-conditions/types.mts';
 import { dropIgnoredRows } from './redundant-ignored/drop-ignored.mts';
 import { readIgnoresOf } from './redundant-ignored/effects.mts';
+import { RECONCILE_FLAG } from './stack-select/reconcile-constants.mts';
+import { runReconcile } from './stack-select/reconcile-effects.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./stack-select.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -773,6 +775,8 @@ async function main(argv: string[]): Promise<void>
 {
     const arg = (name: string): string | null | undefined => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : null; };
     const has = (name: string) => argv.includes(name);
+    // --reconcile <layer>: validate's per-layer table from the audit outputs. Parsed first, so the --redundant and --missing audit modes below never see its flags.
+    if (has(RECONCILE_FLAG)) process.exit(runReconcile(argv));
     const readJson = (flag: string, file: string | null | undefined) =>
     {
         if (!file) return null;

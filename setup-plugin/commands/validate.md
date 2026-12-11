@@ -215,14 +215,14 @@ One addition of your own, in ONE call - never by opening the catalog, which is a
 whose comment alone is 2,000 characters:
 
 ```bash
-node "$TMP/repo/scripts/update-preflight.js" --snapshot "$TMP/repo" --root .
+node "$TMP/repo/scripts/update-preflight.js" --snapshot "$TMP/repo" --root . > "$TMP/preflight.out"
 ```
 
-Its `migration:` lines are the retired GENERATED artifacts (e.g. the legacy inject-code-style
+Read its lines from `$TMP/preflight.out`, as you read the other audit outputs. Its `migration:` lines are the retired GENERATED artifacts (e.g. the legacy inject-code-style
 hook) that the stack-ownership model cannot flag, because generated output belongs to no stack.
 Each fired entry prints its own indented `why:` / `then:` / `remove:` / `unwire:` /
 `env-rename:` / `env-remove:` lines and an entry that did not fire prints nothing. Each detected
-entry joins the matching layer's REDUNDANT rows labeled `(migration: <why>)`; removing one also
+entry joins the matching layer's REDUNDANT rows labeled `(migration: <why>)` - the table call below builds that row; removing one also
 applies its `unwire:` edit and puts its `then:` follow-up in the report. (The version and diff
 lines the same call prints are update's business, not validate's - ignore them here; its `policy-rev:` row is the
 post-check's.) An entry acting
@@ -233,26 +233,15 @@ accepting it drops the key - the installers' own env pass does the same on their
 ## The walk - steps 3-7, one layer at a time
 
 The layer order is the dependency order rules -> agents -> skills -> hooks -> plugins. Per
-layer, slice `redundant.out` + `missing.out` to that layer and run the SAME shape:
+layer, announce its banner and run the SAME shape:
 
-1. **Show one table** of this layer's actionable rows - REDUNDANT (installed, remove?) and MISSING
-   (not installed, add?; `evidence-missing:` lines join as MISSING with the signal as the reason),
-   each with its reason. Under the table, this layer's `no-evidence:` lines as PLAIN TEXT - no row
-   numbers, no consent: 'advisory: dotnet-messaging installed, no messaging package found - kept,
-   your call'. A line carrying `held by <cat> <name>` is NOT your-call: the kept closure requires
-   it, so present it as locked-by-holder info - its real drop path is dropping the holder via the
-   sibling configure, never a promise this walk can keep. The walk itself never acts on an
-   advisory - step 9 revisits each one with code corroboration and may propose the drop there. A layer with none of the three gets a single line ('rules: nothing to reconcile')
-   and you move straight on - do not invent rows.
+1. **Show one table**, from ONE call per layer, printed under the step banner and pasted as printed in a code fence:
 
+```bash
+node "$TMP/repo/scripts/stack-select.js" --reconcile <layer> --reconcile-redundant "$TMP/redundant.out" --reconcile-missing "$TMP/missing.out" --reconcile-evidence "$TMP/evidence.out" --reconcile-migrations "$TMP/preflight.out" --reconcile-installed "$TMP/installed.json"
 ```
-[step 4/11 - agents] reconcile the agent layer · next: skills
- # | agent                  | state     | reason
----+------------------------+-----------+-----------------------------------
- 1 | wpf-implementer        | REDUNDANT | owned by wpf, not detected
- 2 | aspnet-verifier        | MISSING   | needed by aspnet
- 3 | issue-diagnoser-ci   | MISSING   | needed by baseline
-```
+
+   It numbers this layer's actionable rows - REDUNDANT (installed, remove?), the fired `migration:` rows, MISSING (not installed, add?; the `evidence-missing:` signal is the reason) and, on the plugins layer, DISABLED - each with its reason. Under the table come this layer's `no-evidence:` lines as PLAIN TEXT - no row numbers, no consent. A line carrying `held by <cat> <name>` is NOT your-call: the kept closure requires it, so present it as locked-by-holder info - its real drop path is dropping the holder via the sibling configure, never a promise this walk can keep. The walk itself never acts on an advisory - step 9 revisits each one with code corroboration and may propose the drop there. The `counts:` line gives the `<n>` and `<m>` of the ask below. A layer with no row and no advisory prints the single line `<layer>: nothing to reconcile` and `total: 0`: move straight on, and do not invent rows.
 
 2. **One consent round through AskUserQuestion** - four options (the tool's cap); a typed answer (`add 2 3`,
    `remove 1`) picks rows by number:
@@ -279,19 +268,9 @@ layer, slice `redundant.out` + `missing.out` to that layer and run the SAME shap
   v0.2.17 had no guided route to the instrument hook until this entry existed). On the PLUGIN route
   an accepted add is not an install at all: the name is removed from `ALFRED_CODE_HOOKS_OFF` in the
   `env` of `.claude/settings.local.json`, and the apply step reports it as that edit, not as a copied file.
-- **Plugins** - `claude-hud` is the one always-recommended plugin (2.2.0 - an optional pick,
-  marked in every walk where `alfred-mods` is not enabled): never REDUNDANT (an installed one is, where `alfred-mods` is enabled - stack-select prints the row), and never MISSING either - an install without it is the user's
-  choice, so it is at most one `no-evidence:`-style advisory naming `/alfred-code:configure` to add it. A
-  `claude-hud` the user disabled stays off - it is in no `plugins_disabled` row and never proposed for an
-  enable. The two optional ones (`csharp-lsp`, `typescript-lsp`) show
-  MISSING only on evidence - an `evidence-missing:` line naming the matched
-  manifest - or, for an LSP plugin, when its stack is detected but it was dropped. An LSP plugin
-  with neither a signal nor a detected owning stack is REDUNDANT; any other optional plugin without
-  a signal is a `no-evidence:` advisory, never a removal.
-  Every name in `plugins_disabled` gets its own **DISABLED** row in the plugins table - reason
-  `installed but disabled for this project` - and its accept action is `claude plugin enable
-  <name> --scope <the install's scope>`, never an install and never an uninstall. A DISABLED plugin the user leaves alone is a
-  deliberate choice and is not re-raised in the close.
+- **Plugins** - `claude-hud` is an optional pick, never MISSING (the table prints an advisory naming `/alfred-code:configure` where it is absent), and a `claude-hud` the user disabled stays off. The two optional LSP plugins show MISSING only on evidence or when their stack is detected but they were dropped; an LSP plugin with neither a signal nor a detected owning stack is REDUNDANT; any other optional plugin without a signal is a `no-evidence:` advisory, never a removal.
+  A DISABLED row's accept action is `claude plugin enable <name> --scope <the install's scope>`, never an install and never an uninstall. A DISABLED plugin the user leaves alone is a deliberate choice and is not re-raised in the close.
+
 ## 8. Environment - the stack's values against this release
 
 The one layer that is not an artifact: the values this stack owns - each catalog variable in the project's
@@ -443,8 +422,7 @@ dormancy alone is never a removal argument.
 
 ## 10. Apply - the same paths init's install phase and configure use
 
-Build the final selection = the installed set, PLUS every accepted add, MINUS every accepted
-remove, written to `$TMP/final.json` in the inventory's shape. Step 8's accepted environment rows
+Step 8's accepted environment rows
 are applied here too - MISSING and INVALID ones with ONE `node "$TMP/repo/scripts/variables.js" set --root . --scope
 <scope> <KEY>=<value> ...`, which writes each where it takes effect and names the file; an OLD NAME or RETIRED key as a
 merge on the settings file that holds it, touching ONLY those keys - and named in the post-check the same way an added
@@ -455,7 +433,20 @@ MISSING `ALFRED_CODE_DOCS_VERSIONING` row is the one exception: never fold it in
 table's preview a step stale, and report its printed line. Every other accepted row still goes
 through `variables.js set` or that merge. A mode key (`ALFRED_CODE_AUTO_RUN`, `ALFRED_CODE_AUTO_COMPACT`,
 `ALFRED_CODE_SCORING`, `ALFRED_CODE_SCORING_LEVEL`, `ALFRED_CODE_SCORING_ROUNDS`, `ALFRED_CODE_GUARD_LEVEL`) is a mode, never in that `variables.js set`:
-step 8 named its command, and the user types it. Emit + prereq-check it with ONE call -
+step 8 named its command, and the user types it.
+
+Write every accepted add and remove of steps 3-7 to `$TMP/accepted.txt`, one line each: `+ <category> <name>`, `- <category> <name>`,
+and for an added plugin `+ plugin <name> <scope>`, at the scope its add ask named. An accepted DISABLED row is no line there: it
+stays its own `claude plugin enable <name> --scope <the install's scope>` call. Then build the final selection - the installed
+set, PLUS every add, MINUS every remove - with ONE call:
+
+```bash
+node "$TMP/repo/scripts/apply-plan.js" final --installed "$TMP/installed.json" --accepted "$TMP/accepted.txt" --out "$TMP/final.json"
+```
+
+It prints one `skipped:` line for an add already installed or a remove of an absent item, and exits 2 on a malformed line, naming it.
+
+Emit + prereq-check the final selection with ONE call -
 
 ```bash
 node "$TMP/repo/scripts/apply-plan.js" check --repo "$TMP/repo" --selection "$TMP/final.json"

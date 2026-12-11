@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { check, parseArgs, plan, quoteForBash, report, type Answers } from '../scripts/apply-plan-command.mts';
+import { check, final, parseArgs, plan, quoteForBash, report, type Answers } from '../scripts/apply-plan-command.mts';
 import { buildFixture, FIXTURES_DIR, fixtureEnv } from './command-scripts-fixture.mts';
 import { stampFile } from '../scripts/install/brand.mts';
 import { renderStamp } from '../scripts/install/stamp-command.mts';
@@ -414,4 +414,104 @@ test('report: a real installer log', () =>
         assert.ok(got.some((l) => /removed \(dropped\): npm$/.test(l)), 'the removal is named');
     }
     assert.ok(!validate.some((l) => l.includes('installed/refreshed')));
+});
+
+// D3 lift, Task 3: `final` writes validate's final selection from the read-back and the accepted rows.
+const INSTALLED = {
+    skills: ['npm', 'markdown'], agents: ['wpf-implementer'], rules: ['wpf-style'], mcps: [], hooks: ['guard-secret-value'],
+    plugins: [{ name: 'claude-hud', scope: 'user' }, { name: 'csharp-lsp', scope: 'project' }],
+    plugins_disabled: ['docs-kit'], parked_plugins: ['security-kit'], left_out: ['skill denied-one'], scopes: { 'claude-hud': 'global' },
+};
+function finalSetup(accepted: string, installed: unknown = INSTALLED): { dir: string; installed: string; accepted: string; out: string }
+{
+    const dir = sandbox();
+    fs.writeFileSync(path.join(dir, 'installed.json'), JSON.stringify(installed));
+    fs.writeFileSync(path.join(dir, 'accepted.txt'), accepted);
+    return { dir, installed: path.join(dir, 'installed.json'), accepted: path.join(dir, 'accepted.txt'), out: path.join(dir, 'final.json') };
+}
+const finalOf = (f: ReturnType<typeof finalSetup>): { notes: string[]; json: Record<string, unknown> } =>
+{
+    const notes = final({ installed: f.installed, accepted: f.accepted, out: f.out }).notes;
+    return { notes, json: JSON.parse(fs.readFileSync(f.out, 'utf8')) as Record<string, unknown> };
+};
+
+test('final: an add and a remove change the installed set, the rest stays as the read-back has it', () =>
+{
+    const got = finalOf(finalSetup('+ skill dotnet-realtime\n- skill npm\n+ agent aspnet-verifier\n- rule wpf-style\n+ hook guard-ungated-commit\n'));
+    assert.deepStrictEqual(got.json.skills, ['markdown', 'dotnet-realtime']);
+    assert.deepStrictEqual(got.json.agents, ['wpf-implementer', 'aspnet-verifier']);
+    assert.deepStrictEqual(got.json.rules, []);
+    assert.deepStrictEqual(got.json.hooks, ['guard-secret-value', 'guard-ungated-commit']);
+    assert.deepStrictEqual(got.json.mcps, []);
+    assert.deepStrictEqual(got.notes, []);
+});
+
+test('final: an add already installed adds no duplicate; a remove of an absent item is no error and is named', () =>
+{
+    const got = finalOf(finalSetup('+ skill npm\n- skill not-here\n'));
+    assert.deepStrictEqual(got.json.skills, ['npm', 'markdown']);
+    assert.deepStrictEqual(got.notes, ['skipped: + skill npm - already installed', 'skipped: - skill not-here - not installed']);
+});
+
+test('final: a plugin is added at the scope its line names, and a kept one keeps its read-back scope', () =>
+{
+    const got = finalOf(finalSetup('+ plugin typescript-lsp global\n- plugin csharp-lsp\n'));
+    assert.deepStrictEqual(got.json.plugins, [{ name: 'claude-hud', scope: 'user' }, { name: 'typescript-lsp', scope: 'global' }]);
+    const dup = finalOf(finalSetup('+ plugin claude-hud project\n'));
+    assert.deepStrictEqual(dup.json.plugins, INSTALLED.plugins, 'an installed plugin keeps its scope');
+});
+
+test('final: plugins_disabled, left_out and parked_plugins are copied unchanged; a disabled plugin stays out of plugins', () =>
+{
+    const got = finalOf(finalSetup('+ skill a\n'));
+    assert.deepStrictEqual(got.json.plugins_disabled, ['docs-kit']);
+    assert.deepStrictEqual(got.json.parked_plugins, ['security-kit']);
+    assert.deepStrictEqual(got.json.left_out, ['skill denied-one']);
+    assert.ok(!(got.json.plugins as { name: string }[]).some((p) => p.name === 'docs-kit'));
+});
+
+test('final: an installed plugin given as a bare name stays a bare name; a blank line and a # line are skipped', () =>
+{
+    const got = finalOf(finalSetup('# note\n\n- plugin b\n', { skills: [], plugins: ['a', 'b'] }));
+    assert.deepStrictEqual(got.json.plugins, ['a']);
+});
+
+test('final: an unknown category or a malformed line exits 2 naming the line, and writes nothing', () =>
+{
+    for (const bad of ['* skill a', 'skill a', '+ widget a', '+ skill', '+ plugin typescript-lsp', '- skill a b', '+ skill a extra'])
+    {
+        const f = finalSetup(`+ skill ok\n${bad}\n`);
+        const got = spawnSync(process.execPath, [SCRIPT, 'final', '--installed', f.installed, '--accepted', f.accepted, '--out', f.out], { encoding: 'utf8' });
+        assert.strictEqual(got.status, 2, `${bad}: ${got.stderr}`);
+        assert.ok(got.stderr.includes(bad), `${bad} named in: ${got.stderr}`);
+        assert.ok(!fs.existsSync(f.out), `${bad}: nothing written`);
+    }
+});
+
+test('final: the output is what check --selection reads', () =>
+{
+    const f = finalSetup('+ skill dotnet-realtime\n- skill npm\n', JSON.parse(fs.readFileSync(path.join(FIXTURES_DIR, 'copy-route', 'installed.json'), 'utf8')));
+    finalOf(f);
+    const checked = check({ repo: REPO, selection: f.out, hooksAnswered: true, detected: ALL_BINS });
+    assert.ok(checked.report.includes('prereqs:'), checked.report);
+    assert.ok(fs.readFileSync(checked.selectionTxt, 'utf8').includes('skill dotnet-realtime'));
+    assert.ok(!fs.readFileSync(checked.selectionTxt, 'utf8').split('\n').includes('skill npm'));
+});
+
+test('parseArgs: final takes --installed, --accepted and --out, and nothing else', () =>
+{
+    assert.deepStrictEqual(parseArgs(['final', '--installed', 'i', '--accepted', 'a', '--out', 'o']), { mode: 'final', installed: 'i', accepted: 'a', out: 'o' });
+    for (const bad of [['final'], ['final', '--installed', 'i', '--accepted', 'a'], ['final', '--installed', 'i', '--accepted', 'a', '--out', 'o', '--repo', 'r']])
+        assert.strictEqual(typeof parseArgs(bad), 'string', JSON.stringify(bad));
+});
+
+test('apply-plan.js final: runs as a command and prints the skipped notes', () =>
+{
+    const f = finalSetup('- skill gone\n+ skill fresh\n');
+    const got = spawnSync(process.execPath, [SCRIPT, 'final', '--installed', f.installed, '--accepted', f.accepted, '--out', f.out], { encoding: 'utf8' });
+    assert.strictEqual(got.status, 0, got.stderr);
+    assert.strictEqual(got.stdout, `skipped: - skill gone - not installed\nfinal: +1 -0 -> ${f.out}\n`);
+    const absent = spawnSync(process.execPath, [SCRIPT, 'final', '--installed', path.join(f.dir, 'nope.json'), '--accepted', f.accepted, '--out', f.out], { encoding: 'utf8' });
+    assert.strictEqual(absent.status, 1);
+    assert.match(absent.stderr, /cannot read installed/);
 });

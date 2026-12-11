@@ -20,7 +20,7 @@ function readPlugin(ctx: Ctx): PluginRead
     return row ? { state: 'listed', version: row.version, market: row.market, scope: row.scope, enabled: row.enabled } : { state: 'not-listed' };
 }
 
-// The workspace view already holds `workspace.js status`; `children` adds the gone ones. A failed `children` adds none.
+// The workspace view already holds `workspace.js status`; `children` adds the gone ones. A failed `children` shows as `gone: unavailable - <why>`.
 function readWorkspace(ctx: Ctx): WorkspaceRead
 {
     try

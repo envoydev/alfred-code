@@ -77,6 +77,36 @@
           "--selection"
         ]
       },
+      "final": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--accepted": [
+            {
+              "kind": "runDir",
+              "suffix": "accepted.txt"
+            }
+          ],
+          "--installed": [
+            {
+              "kind": "runDir",
+              "suffix": "installed.json"
+            }
+          ],
+          "--out": [
+            {
+              "kind": "runDir",
+              "suffix": "final.json"
+            }
+          ]
+        },
+        "required": [
+          "--accepted",
+          "--installed",
+          "--out"
+        ]
+      },
       "plan": {
         "positionals": [
           []
@@ -855,6 +885,41 @@
             {
               "kind": "runDir",
               "suffix": "added.txt"
+            }
+          ],
+          "--reconcile": [
+            {
+              "kind": "word"
+            }
+          ],
+          "--reconcile-evidence": [
+            {
+              "kind": "runDir",
+              "suffix": "evidence.out"
+            }
+          ],
+          "--reconcile-installed": [
+            {
+              "kind": "runDir",
+              "suffix": "installed.json"
+            }
+          ],
+          "--reconcile-migrations": [
+            {
+              "kind": "runDir",
+              "suffix": "preflight.out"
+            }
+          ],
+          "--reconcile-missing": [
+            {
+              "kind": "runDir",
+              "suffix": "missing.out"
+            }
+          ],
+          "--reconcile-redundant": [
+            {
+              "kind": "runDir",
+              "suffix": "redundant.out"
             }
           ],
           "--recs": [

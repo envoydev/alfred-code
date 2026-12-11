@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { execFileSync, spawnSync } from 'node:child_process';
 import * as stackSelect from '../scripts/stack-select-command.mts';
+import * as reconcileModule from '../scripts/stack-select/reconcile.mts';
 import { LOCKED_HOOKS } from '../scripts/install/selection.mts';
 import graphJson from '../meta/stack-graph.json' with { type: 'json' };
 import recommendationsJson from '../meta/recommendations.json' with { type: 'json' };
@@ -1452,4 +1453,139 @@ test('stack-select: the hooks layer shows both hooks locked', () =>
     const rowOf = (n: string) => out.split('\n').find((l) => l.split('|')[1] && (l.split('|')[1] as string).trim() === n) || '';
     for (const h of LOCKED_HOOKS) assert.match(rowOf(h), /\blocked\b/, h);
     assert.doesNotMatch(rowOf('guard-ungated-commit'), /\blocked\b/);
+});
+
+// D3 lift, Task 3: `--reconcile <layer>` builds validate's per-layer table from the audit outputs, as the body built it by hand.
+const RECONCILE_STACK_SELECT = path.join(import.meta.dirname, '..', 'scripts', 'stack-select.js');
+const RECONCILE_FOOTER = (n: number, layer: string): string => `total: ${n} ${layer} - if fewer rows are visible above, the render was truncated: re-paste it verbatim`;
+const reconcileOf = (layer: string, parts: { redundant?: string; missing?: string; evidence?: string; migrations?: string; disabled?: string[] }): string =>
+    reconcileModule.buildReconcile(layer as import('../scripts/stack-select-command.mts').Layer, { redundant: '', missing: '', evidence: '', migrations: '', disabled: [], ...parts });
+
+test('reconcile: a layer with rows in all three files - redundant, missing, evidence-missing - numbered in the body order', () =>
+{
+    const out = reconcileOf('agents', {
+        redundant: 'redundant: agent wpf-implementer - owned by wpf, not detected\nredundant: skill other-skill - owned by wpf, not detected\n',
+        missing: 'missing: agent aspnet-verifier - needed by aspnet, not installed\nmissing: agent issue-diagnoser-ci - needed by baseline, not installed\nmissing: rule some-rule - needed by baseline, not installed\n',
+        evidence: 'evidence-missing: agent ef-helper - an EF migrations folder, not installed\n',
+    });
+    assert.strictEqual(out, [
+        '# | agent              | state     | reason',
+        '--+--------------------+-----------+---------------------------',
+        '1 | wpf-implementer    | REDUNDANT | owned by wpf, not detected',
+        '2 | aspnet-verifier    | MISSING   | needed by aspnet',
+        '3 | issue-diagnoser-ci | MISSING   | needed by baseline',
+        '4 | ef-helper          | MISSING   | an EF migrations folder',
+        '--+--------------------+-----------+---------------------------',
+        'counts: 3 MISSING, 1 REDUNDANT',
+        RECONCILE_FOOTER(4, 'agents'),
+        '',
+    ].join('\n'));
+});
+
+test('reconcile: a layer with no row and no advisory prints one line and total: 0', () =>
+{
+    assert.strictEqual(reconcileOf('rules', {}), 'rules: nothing to reconcile\ntotal: 0 rules\n');
+    const other = reconcileOf('rules', { redundant: 'redundant: skill a - owned by wpf, not detected\nmissing: agent b - needed by baseline, not installed\n' });
+    assert.strictEqual(other, 'rules: nothing to reconcile\ntotal: 0 rules\n', 'rows of another layer are left out');
+});
+
+test('reconcile: no-evidence lines of the layer sit under the table as plain text, a held-by line verbatim; other layers are left out', () =>
+{
+    const held = 'no-evidence: skill dotnet-data-access - installed, no signal found (advisory; held by agent data-seat)';
+    const plain = 'no-evidence: skill dotnet-messaging - installed, no signal found (advisory)';
+    const out = reconcileOf('skills', {
+        redundant: 'redundant: skill wpf-xaml - owned by wpf, not detected\n',
+        evidence: `${plain}\n${held}\nno-evidence: plugin csharp-lsp - installed, no signal found (advisory)\n`,
+    });
+    assert.ok(out.includes(`${plain}\n${held}\n`), out);
+    assert.ok(!out.includes('csharp-lsp'), 'a plugin advisory is not a skills line');
+    assert.ok(out.indexOf(plain) > out.indexOf('wpf-xaml'), 'advisories sit under the table');
+    assert.ok(out.endsWith(`${RECONCILE_FOOTER(1, 'skills')}\n`), out);
+    // A layer with only an advisory still shows it, with no rows.
+    const only = reconcileOf('skills', { evidence: `${plain}\n` });
+    assert.ok(only.includes(plain), only);
+    assert.ok(only.includes('total: 0 skills'), only);
+});
+
+test('reconcile: a fired migration line joins its layer as REDUNDANT with its why; an env-only entry joins none', () =>
+{
+    const migrations = [
+        'migration: inject-code-style-hook-to-rule\tfile_exists',
+        '  why: style delivery moved to a generated rule',
+        '  then: re-run the capture',
+        '  remove: .claude/hooks/inject-code-style.js',
+        '  unwire: inject-code-style.js',
+        'migration: scoring-renamed\tsettings_env_key',
+        '  why: the key was renamed',
+        '  env-rename: OLD -> NEW',
+        'version: 1.2.3 -> 1.2.4',
+        '',
+    ].join('\n');
+    const hooks = reconcileOf('hooks', { migrations });
+    assert.match(hooks, /1 \| inject-code-style \| REDUNDANT \| \(migration: style delivery moved to a generated rule\)/, hooks);
+    assert.ok(!hooks.includes('scoring'), 'an env entry belongs to the environment layer');
+    assert.strictEqual(reconcileOf('skills', { migrations }), 'skills: nothing to reconcile\ntotal: 0 skills\n');
+    assert.strictEqual(reconcileOf('agents', { migrations: 'migrations: none detected\n' }), 'agents: nothing to reconcile\ntotal: 0 agents\n');
+});
+
+test('reconcile: the plugins layer adds DISABLED rows from plugins_disabled and turns a missing claude-hud into an advisory', () =>
+{
+    const out = reconcileOf('plugins', {
+        redundant: 'redundant: plugin typescript-lsp - owned by web-angular, not detected\n',
+        missing: 'missing: plugin claude-hud - needed by baseline, not installed\nmissing: plugin csharp-lsp - needed by dotnet, not installed\n',
+        evidence: 'evidence-missing: plugin chrome-control - a browser test config, not installed\nno-evidence: plugin other-lsp - installed, no signal found (advisory)\n',
+        disabled: ['security-kit', 'docs-kit'],
+    });
+    const rows = out.split('\n').filter((l) => /\| (REDUNDANT|MISSING|DISABLED)/.test(l)).map((l) => l.split('|').map((c) => c.trim()).join('|'));
+    assert.deepStrictEqual(rows, [
+        '1|typescript-lsp|REDUNDANT|owned by web-angular, not detected',
+        '2|csharp-lsp|MISSING|needed by dotnet',
+        '3|chrome-control|MISSING|a browser test config',
+        '4|security-kit|DISABLED|installed but disabled for this project',
+        '5|docs-kit|DISABLED|installed but disabled for this project',
+    ]);
+    assert.ok(!/\| claude-hud/.test(out), 'claude-hud is never a MISSING row');
+    assert.match(out, /^advisory: claude-hud is not installed - an optional pick, kept off; \/alfred-code:configure adds it$/m, out);
+    assert.match(out, /^no-evidence: plugin other-lsp - installed, no signal found \(advisory\)$/m);
+    assert.match(out, /^counts: 2 MISSING, 1 REDUNDANT, 2 DISABLED$/m, out);
+    assert.ok(out.endsWith(`${RECONCILE_FOOTER(5, 'plugins')}\n`), out);
+    // Disabled names come only on the plugins layer.
+    assert.ok(!reconcileOf('skills', { disabled: ['security-kit'] }).includes('security-kit'));
+});
+
+test('reconcile: disabledNames reads strings and {name} objects out of plugins_disabled and nothing else', () =>
+{
+    assert.deepStrictEqual(reconcileModule.disabledNames({ plugins_disabled: ['a', { name: 'b', scope: 'project' }, null, 7] }), ['a', 'b', '7']);
+    assert.deepStrictEqual(reconcileModule.disabledNames({ plugins: [{ name: 'x' }] }), []);
+    assert.deepStrictEqual(reconcileModule.disabledNames(null), []);
+});
+
+test('stack-select.js --reconcile: the CLI reads the five files and prints the table; a bad call exits 2 naming the flag', () =>
+{
+    const dir = tempDir('reconcile-');
+    const file = (name: string, text: string): string => { const p = path.join(dir, name); fs.writeFileSync(p, text); return p; };
+    const flags = [
+        '--reconcile-redundant', file('redundant.out', 'redundant: rule wpf-style - owned by wpf, not detected\n'),
+        '--reconcile-missing', file('missing.out', 'missing: rule aspnet-style - needed by aspnet, not installed\n'),
+        '--reconcile-evidence', file('evidence.out', ''),
+        '--reconcile-migrations', file('preflight.out', 'migrations: none detected\n'),
+        '--reconcile-installed', file('installed.json', JSON.stringify({ plugins: [], plugins_disabled: ['x'] })),
+    ];
+    const run = (args: string[]) => spawnSync(process.execPath, [RECONCILE_STACK_SELECT, ...args], { encoding: 'utf8' });
+    const ok = run(['--reconcile', 'rules', ...flags]);
+    assert.strictEqual(ok.status, 0, ok.stderr);
+    assert.match(ok.stdout, /1 \| wpf-style\s+\| REDUNDANT \| owned by wpf, not detected/);
+    assert.match(ok.stdout, /2 \| aspnet-style \| MISSING\s+\| needed by aspnet/);
+    assert.ok(!ok.stdout.includes('DISABLED'), 'a disabled plugin shows on the plugins layer only');
+    const plugins = run(['--reconcile', 'plugins', ...flags]);
+    assert.match(plugins.stdout, /1 \| x\s+\| DISABLED \| installed but disabled for this project/);
+    const badLayer = run(['--reconcile', 'nope', ...flags]);
+    assert.strictEqual(badLayer.status, 2);
+    assert.match(badLayer.stderr, /nope/);
+    const noFile = run(['--reconcile', 'rules', ...flags.slice(0, 8), '--reconcile-installed', path.join(dir, 'absent.json')]);
+    assert.strictEqual(noFile.status, 2);
+    assert.match(noFile.stderr, /--reconcile-installed/);
+    const missingFlag = run(['--reconcile', 'rules', ...flags.slice(0, 8)]);
+    assert.strictEqual(missingFlag.status, 2);
+    assert.match(missingFlag.stderr, /--reconcile-installed/);
 });
