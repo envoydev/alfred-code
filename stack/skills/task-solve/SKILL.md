@@ -7,10 +7,9 @@ argument-hint: "<the task, feature or bug>"
 
 # Solve Task - the gated single-chat vertical
 
-One task/feature/bug, six steps, and the user holds the gate between every two. The twin
-skills do the work; this one owns the chain, stops, modes and cursor.
-Its measurements live in `references/evidence.md` - an audit appendix, not a
-run-time load.
+One task/feature/bug, six steps, the user holds each gate. The twin
+skills do the work; this one owns chain, stops, modes, cursor.
+Evidence: `references/evidence.md`, an audit appendix, not a run-time load.
 
 ## When to use
 
@@ -28,7 +27,7 @@ run-time load.
 2. Only when `<docs-path>/work/plans/<feature>/` exists: `node .claude/hooks/plan-status.js resume --plan <that folder>`.
    A new request has no folder yet - skip it, never guess an id.
 
-A cycle mid-flight resumes at its cursor, never a passed step. A resume paste that lands in a chat still holding the earlier cycle's conversation (no
+A cycle mid-flight resumes at its cursor. A resume paste that lands in a chat still holding the earlier cycle's conversation (no
 `/clear` between) is answered with one line - `/clear first, then paste it again` - and nothing else.
 A NEW cycle after a finished one here offers the fresh-session hand-off
 in its first ask, after the in-session option. A cycle mid-build reads `Resume: step 4 BUILD - mode session - next task 2`.
@@ -39,7 +38,7 @@ A fresh cycle (no plan stamp) with `left <feature>` above 0 finds an earlier run
 ## The stop contract
 
 A stop IS one AskUserQuestion call: report THREE named fields, then put the next move through the
-AskUserQuestion tool - EVERY stop, the plain step-done ones included.
+AskUserQuestion tool - EVERY stop.
 
 ```
 Result:    <one line> - <the artifact path>
@@ -47,7 +46,7 @@ Progress:  <N> of <M> steps
 Leftovers: <what this run started and did not finish | none>
 ```
 
-`none` is an answer, an omitted line is not; bold labels count, a table does not.
+`none` is an answer, an omitted line is not.
 
 **Every ask marks exactly one option `(Recommended)`, listed first** - the move this stop's rule
 recommends, the reason in its description. An unmarked ask is malformed: rebuild it. A multi-select question marks one option too - or asks each judgment item as its own yes/no
@@ -57,7 +56,7 @@ a stop's rule may move the mark, never add a second. A step-done stop:
 ```ask
 <Step> done - <artifact path>. Continue to <next step>: <the one reason it is next>.
 - '<Next step> (Recommended)' - <what it does, in one line>
-- 'Route back to <step>' - <the gap or finding that sends it back>
+- 'Route back to <step>' - <the gap>
 - 'Resume in a fresh session' - required past the fresh-session trigger below
 ```
 A reply that ASKS is no pick: answer it and end the turn - the stop stays open. Options are
@@ -163,11 +162,11 @@ line names: a POINTER for the user to type, never a call.
    ```
 
    The mark moves to the seats option when the mode-fit rule picks it for THIS plan, and to the fresh option where the resume rule above marks it. Approval and mode arrive as one answer; an Other answer
-   with no mode is re-asked, never defaulted (a mode the invocation named leaves only approve / not-yet - restate it).
+   with no mode is re-asked, never defaulted (a mode the invocation named leaves approve / not-yet).
    Record it with `approve --mode <session|agents|serial>` after the answer, quoting the pick as the approval
    words - nothing builds without it.
 4. **BUILD** - per the approved mode:
-   - *session*: run `task-implement` (it ticks tasks via the script).
+   - *session*: run `task-implement`.
    - *serial seats* (`approve --mode serial`): the agents dispatch, ONE seat at a time; the session edits nothing meanwhile.
    - *agents*: fan the task cards out to the matching `<stack>-implementer` seats, each dispatched exactly as the roster spells it, by the
      step mechanics' dispatch rules - the approval stamp first, the contract version and the card's
@@ -178,9 +177,12 @@ line names: a POINTER for the user to type, never a call.
    ```ask
    <What blocks task N>. <The in-session route> finishes it here - the task cannot close without it.
    - 'Re-scope around it - <the in-session route> (Recommended)' - <what the route does, one line>
+   - 'Keep it apart and go on' - its work goes to a wip/ branch with a note, and the run builds the tasks that do not need it
    - 'Drop the blocked part and close on the rest' - <what stays unbuilt>
-   - 'Wait for the blocker to clear' - the run stops here until you say go
+   - 'Wait for the blocker to clear' - stop until you say go
    ```
+
+   Auto-run, user away: a task still red after its repair takes 'Keep it apart and go on' (`references/step-mechanics.md`, `## Failed work under auto-run`).
 
    The harness compacting the context mid-build is a stop too (under AUTO, one line, then continue):
 
@@ -190,7 +192,7 @@ line names: a POINTER for the user to type, never a call.
    - 'Resume in a fresh session' - the resume block ends this turn; this chat stops here
    ```
 
-   *Stop* at the build's end, choosing the reviewer for step 5. Its first sentence is
+   *Stop* at the build's end, choosing step 5's reviewer. Its first sentence is
    the gate's verdict line, quoted; a red the run root-caused outside the diff is quoted red,
    its cause named, never called green:
 
@@ -198,7 +200,7 @@ line names: a POINTER for the user to type, never a call.
    <The gate's verdict line, quoted>. Review it <inline | through the seat>: <the reviewer-fit reason>.
    - 'task-verify-code in-session (Recommended)' - no dispatch, stays in this context
    - 'The <stack>-verifier seat' - isolated eyes, frontmatter model unless you name one
-   - 'Skip - straight to the done-gate' - stamped as skipped, never the recommendation
+   - 'Skip - straight to the done-gate' - stamped as skipped
    ```
 
    The mark moves to the seat when the reviewer-fit rule picks it for the whole diff.
@@ -221,7 +223,7 @@ line names: a POINTER for the user to type, never a call.
    under AUTO the user's first sight of them.
    *Stop* - the close-out decisions: anything PENDING (an uncommitted diff, an unpushed commit, a
    deferred item, a cross-repo follow-up) goes into the ask; only a cycle with nothing pending ends on
-   the report alone. An uncommitted diff waits for the user's pick (`GIT-PREFERENCES.md`):
+   the report alone. An uncommitted diff waits for the user's pick:
 
    ```ask
    The feature is done and verified; the diff is uncommitted. Commit it on this machine?

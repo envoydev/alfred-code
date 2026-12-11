@@ -20,6 +20,7 @@ this cycle, not remembered from an earlier one.
 - The step-6 notes purge
 - The sibling hand-off - step 6
 - Doc-drift surfaces - the step-6 close line
+- Failed work under auto-run - a build task still red after its repair route
 
 ## Mode fit - the step-3 approve ask
 
@@ -114,7 +115,7 @@ land: recorded directly in session mode, folded in from each seat's `decisions:`
 its report lands in agents or serial mode. A mid-build how-to-build question is a protocol violation.
 Build-time stops are for what the BUILD cannot decide - scope beyond the plan, a decision the plan
 left open that the code now forces, an EXTERNAL blocker (a dependency down, a credential missing, a
-locked file). A tool the environment blocks is not yet a blocker: `task-implement`'s in-session route
+locked file), and a task still red after its repair route (the resolver seats, then one scoped re-dispatch): each is the blocked-task ask - except under auto-run with the user away, when the run puts no blocked-task ask and acts by cause: 'Failed work under auto-run' below. A tool the environment blocks is not yet a blocker: `task-implement`'s in-session route
 comes first. A return with no closing status line - a seat stopped at its `maxTurns` (Claude Code marks the output partial from 2.1.246) or killed mid-task - is never DONE and never resumed as-is, since a resume hands a runaway a fresh budget: re-dispatch it ONCE with a scoped resume brief (its handoff note and partial diff name what landed); a second status-less return from that task goes to the user as BLOCKED.
 
 ## Background runs - the one start line
@@ -187,3 +188,73 @@ prints the old command, beside the command that worked. A plan's `## Decisions` 
 record - the plan closes, the run book is what the next session reads.
 
 Never edit `status.json`, `scoring.json` or an approved plan: the script is the only writer. Flat plans (until 4.0.0): a plan that is a single file is stamped in the file, by the closing section of the plan shape the build reads.
+
+## Failed work under auto-run
+
+Under auto-run with the user away, a re-scope changes the approved plan, and the hook answers any ask with its
+Recommended option, which is the re-scope. So the run puts no blocked-task ask (`SKILL.md`, step 4) and acts by cause:
+
+- A task blocked by something outside the run (a credential, a service, a decision only the user can make) is marked blocked with its need:
+  `node .claude/hooks/plan-status.js block --task <n> --plan <the plan folder>`, with `needs:` on stdin. List it under
+  Left for you. The run builds the tasks that do not need it; it never re-scopes the approved plan alone.
+- A build task still red after its repair route (the resolver seats, then one scoped re-dispatch) takes 'Keep it apart
+  and go on' and follows the steps below. Its work goes to a `wip/` branch with a note, the working branch keeps none of
+  it, and the tasks that do not need it go on.
+
+Each `git` step below is its own Bash call - the commit gate reads the branch before a command runs, so a switch typed
+beside a commit is gated. A plain `git add` beside the commit in one call is the one allowed pair.
+
+0. At each task's start, in every mode: `node .claude/hooks/plan-status.js start --task <n> --plan <the plan folder>`. It
+   records the tree's changed paths and a hash of each.
+1. `node .claude/hooks/plan-status.js fail --task <n> --wip-branch wip/<feature>-t<n> --plan <the plan folder>`, the note
+   as `why:`. Where that branch name is taken, add `-2`; from then on use the name on the `wip-branch:` line, in every
+   command below and in the close. Then `node .claude/hooks/plan-status.js decide --plan <the plan folder>` with
+   `choice:` and `precedent:` on stdin: `choice:` is the note - the failing command and its last error line, what was
+   tried, the next thing to try, the branch - and `precedent:` is `no precedent - failed task kept apart`, so it reaches
+   the plan's `## Decisions`. `fail` creates no branch; it prints what to move:
+   - `move: <path>` - a path the task added or changed, listed in the plan or not.
+   - `mixed: <path> - dirty at the start; its earlier text is blob <hash>` - the task changed a file that was dirty when
+     it began. Where a `move:` line lists it too, it goes to the branch whole: name it as 'mixed' in the note, with
+     `git cat-file -p <hash>`, so the morning reader splits it. A `mixed:` path with no `move:` line - the task cleaned
+     it back - stays in the tree and its earlier text lives only in the blob: the note carries the
+     `git cat-file -p <hash>` command, and the file is listed under Left for you.
+   - `kept: <path> - task <id> changed it` - another task holds it. Never move it: it stays for that task's commit.
+   - `wip-branch: <name>` - the name the commit gate now knows.
+2. Run step 2 on the move list or the hand list - where `fail` printed `move:` lines and no `!!` line, or the hand list
+   below. Run these, each as its own Bash call:
+   - `git switch -c wip/<feature>-t<n>` - the name on the `wip-branch:` line, a `-2` included
+   - `git add -- <the move: paths>` (and each `mixed:` path that has a `move:` line)
+   - `git diff --cached --name-only` - it lists only the `move:` and `mixed:` paths (the hand list, where step 2 runs on
+     one). Anything else staged is the user's or another task's: take the commit-did-not-land route, and unstage none of it.
+   - `git commit -m 'wip: <task> - <the note's first line>' -m '<the failing command and its last error line; what was tried; the next thing to try>'`
+   - `git switch <the working branch>`
+
+   Single quotes keep a backtick, `$(...)` and `$VAR` in an error line from running or expanding. Double quotes either
+   fail at the gate or change the text, so use single quotes: keep `'` and every `GIT_` name out of both texts. The commit carries the whole note, so
+   `git log wip/...` holds it without the ledger. The gate lets this commit through with no review receipt, and only
+   this one: a `wip:` subject, on the recorded branch, with auto-run live and the user away. Never push the branch.
+
+   **A commit did not land** - the gate refused it, a project pre-commit hook fails, or the index held more than the
+   paths. Where step 2 ran, unstage and switch back: unstage only the paths this run added for the move
+   (`git restore --staged -- <those paths>`), never anything the user staged - a `mixed:` path the user had staged stays
+   staged, and its earlier text is in the recorded blob - then switch back to the working branch (the changes come
+   along). The `wip/` branch is empty: delete it with `git branch -d <the name>` after the switch, and `Start here:`
+   names no branch for that task. Where `fail` itself printed `!! the branch record could not be written` or
+   `!! no session id`, step 2 never ran: nothing to unstage. Either way leave the paths in the tree, name them in the
+   note (`decide`) and under Left for you, and keep them out of any commit checkpoint. Never `--no-verify`, never hunt
+   for a receipt.
+3. `node .claude/hooks/plan-status.js block --task <d> --plan <the plan folder>` on each task that depends on it, its
+   `needs:` naming the failed task.
+4. The close names it: `Broke:` carries the task, its branch and the note's first line; `Start here:` gives
+   `git switch wip/<feature>-t<n>` (the name on the `wip-branch:` line) and the next thing to try.
+
+A `!!` line from `fail` changes step 2:
+
+- `!! the move waits: task <ids> in_progress ...` - in agents mode the seats share one tree, so the move waits until no
+  other task of the wave is in progress. Block the dependents now and start no new task until the move is done; the
+  block itself is step 3. Finish the tasks already running, wait for the other tasks to end, then run the same `fail` again; the repeat call
+  prints the same paths.
+- `!! no start record for task <id> ...`, `!! task <x> ran beside task <t> with no start record here ...` or
+  `!! git could not be read for task <id>`: the call printed no `move:` line. List the task's paths by hand from
+  `git status`, leave out every path another task of the run changed and every path another task's card owns, name the
+  list in the note, then run step 2 on it.

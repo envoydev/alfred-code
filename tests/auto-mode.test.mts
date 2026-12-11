@@ -1418,6 +1418,137 @@ test('auto-run texts tell the model the close ends the run and never to delete t
     assert.doesNotMatch(skill, /Then delete the run marker/, 'the skill no longer says to delete it');
 });
 
+// The mode skill's close and its failed-work route (the stack auto-run overnight plan, spec step 5). A /task-solve run under the
+// standing mode never loads the mode skill's body, so the steps live in the flow's step mechanics, which every build reads.
+const section = (text: string, title: string) =>
+{
+    const at = text.indexOf(`\n## ${title}`);
+    if (at < 0) return '';
+    const next = text.indexOf('\n## ', at + 4);
+    return text.slice(at, next < 0 ? undefined : next);
+};
+const modeSkill = () => readRepo('stack', 'skills', 'mode-auto-run', 'SKILL.md');
+const MECHANICS = ['stack', 'skills', 'task-solve', 'references', 'step-mechanics.md'];
+
+test('the auto-run close carries Broke, Start here and the why', () =>
+{
+    const fence = /```text\n([\s\S]*?)\n```/.exec(section(modeSkill(), 'The close'));
+    assert.ok(fence, 'the close has a text block');
+    assert.strictEqual(fence[1], [
+        'Done: <what the request asked for, and whether it is met>',
+        "Broke: <each failed task - its wip/ branch, its note's first line> | none",
+        'Changed: <files, and each commit with its subject>',
+        'Checks: <each command run, with its result line>',
+        'Decisions auto-run made for you:',
+        '- <the ask> - <the option taken> - <why, in 15 words or fewer>',
+        'Left for you: <each outward act, each parked act, each NOT RUN and why> | none',
+        "Start here: <one act of about 15 minutes: the first failed task's `git switch wip/...` and its next try, else the top Left for you act> | nothing waits",
+    ].join('\n'));
+});
+
+test('failed work names its commands', () =>
+{
+    const failed = section(readRepo(...MECHANICS), 'Failed work under auto-run');
+    assert.ok(failed, 'step-mechanics holds the section');
+    for (const piece of ['plan-status.js start', 'plan-status.js fail --task', '--wip-branch wip/', 'plan-status.js decide', 'git switch -c wip/', 'git add -- ', "-m 'wip: ",
+        'git switch <the working branch>', 'plan-status.js block', 'wait for the other tasks', 'mixed', 'kept:', "List the task's paths by hand", 'own Bash call'])
+        assert.ok(folded(failed).includes(piece), `the section names: ${piece}`);
+    const mode = section(modeSkill(), 'Failed work');
+    assert.ok(mode, 'the mode skill points at it');
+    assert.ok(mode.trim().split('\n').slice(1).filter((l) => l.trim()).length <= 3, 'at most 3 lines');
+    assert.doesNotMatch(mode, /git /, 'and names no git command');
+});
+
+// Fix round 1 of Task 5: each phrase pins one behaviour of the section (the gate's refusals, the whole index, the fallbacks).
+test('failed work: single-quoted commit text, the index check, the commit-did-not-land route and the hand lists', () =>
+{
+    const failed = folded(section(readRepo(...MECHANICS), 'Failed work under auto-run'));
+    for (const piece of [
+        "keep `'` and every `GIT_` name out of both texts",                                            // single-quoted -m values: no backtick, $(...) or $VAR reaches the gate
+        'git diff --cached --name-only',                                         // the commit takes the whole index
+        'only the `move:` and `mixed:` paths',
+        'commit did not land',
+        '`!! the branch record could not be written`',
+        'a project pre-commit hook fails',
+        'switch back to the working branch',
+        'keep them out of any commit checkpoint',
+        'Never `--no-verify`, never hunt for a receipt',
+        '`choice:` and `precedent:`',
+        'the name on the `wip-branch:` line',
+        'the dependents now and start no new task until the move is done',
+        '`!! git could not be read for task <id>`',
+        '`mixed:` path with no `move:` line',
+        'its earlier text lives only in the blob',
+        'another task\'s card owns',
+    ])
+        assert.ok(failed.includes(piece), `the section names: ${piece}`);
+    assert.doesNotMatch(failed, /-m "wip/, 'no double-quoted -m value');
+    // PF1 (flow-skill-prose-plan-folder): every plan-status.js call is the engine path
+    for (const m of failed.matchAll(/plan-status\.js/g))
+        assert.strictEqual(failed.slice(Math.max(0, m.index - 'node .claude/hooks/'.length), m.index), 'node .claude/hooks/', 'the engine path at one call');
+});
+
+// Fix round 2 of Task 5: the route a model takes where the text was silent or wrong.
+test('failed work: the unstage, the one blocked rule, the GIT_ names and the step-2 inputs', () =>
+{
+    const failed = folded(section(readRepo(...MECHANICS), 'Failed work under auto-run'));
+    for (const piece of [
+        'unstage only the paths this run added for the move (`git restore --staged -- <those paths>`)',
+        'never anything the user staged',
+        'marked blocked with its need',
+        '`needs:` on stdin',
+        'it never re-scopes the approved plan alone',
+        '`GIT_` name',
+        'either fail at the gate or change the text',
+        'Run step 2 on the move list or the hand list',
+        'Finish the tasks already running',
+    ])
+        assert.ok(failed.includes(piece), `the section names: ${piece}`);
+    assert.doesNotMatch(failed, /keeps the Recommended option/, 'an external blocker no longer keeps the Re-scope option');
+    assert.doesNotMatch(failed, /no `git restore --staged`/, 'the old no-unstage line is gone');
+    assert.doesNotMatch(failed, /Do the other work first/, 'no new task starts while the move waits');
+    const solve = folded(readRepo('stack', 'skills', 'task-solve', 'SKILL.md'));
+    assert.ok(solve.includes('a mode the invocation named leaves approve / not-yet'), 'a mode the user named is not offered again');
+    assert.ok(solve.includes('an audit appendix, not a run-time load'), 'evidence.md is no run-time load');
+});
+
+// Fix round 3 of Task 5: the hook answers any ask with its Recommended option, so the run puts no blocked-task ask while the user is away.
+test('failed work: no blocked-task ask while the user is away, the staged and empty-branch routes', () =>
+{
+    const mechanics = readRepo(...MECHANICS);
+    const failed = folded(section(mechanics, 'Failed work under auto-run'));
+    for (const piece of [
+        'puts no blocked-task ask',
+        'a decision only the user can make',
+        'Where step 2 ran, unstage and switch back',
+        'a `mixed:` path the user had staged stays staged',
+        '`git branch -d <the name>`',
+        '`Start here:` names no branch for that task',
+    ])
+        assert.ok(failed.includes(piece), `the section names: ${piece}`);
+    assert.doesNotMatch(failed, /a credential, a service, a decision\)/, 'a decision the plan left open stays its own stop');
+    const stop = folded(mechanics.slice(mechanics.indexOf('Build-time stops are for what the BUILD cannot decide'), mechanics.indexOf('## Background runs')));
+    assert.ok(stop.includes('puts no blocked-task ask'), 'the stop list says it too');
+    assert.doesNotMatch(stop, /each is the blocked-task ask\./, 'the stop list no longer sends the outside blocker to that ask');
+    const mode = section(modeSkill(), 'Failed work');
+    assert.ok(folded(mode).includes('blocked by something outside the run'), 'the mode skill names the outside blocker');
+    assert.ok(mode.trim().split('\n').slice(1).filter((l) => l.trim()).length <= 3, 'at most 3 lines');
+    assert.doesNotMatch(mode, /git /, 'and names no git command');
+});
+
+test('the build-time stop list names a task still red after its repair route', () =>
+{
+    const text = folded(readRepo(...MECHANICS));
+    assert.ok(text.includes("a task still red after its repair route"), 'the stop list names it');
+    assert.ok(text.includes("'Keep it apart and go on'"), 'and the option');
+});
+
+test('the route line says the permission line', () =>
+{
+    assert.ok(folded(modeSkill()).includes('say the `Permissions (...)` line from the contract, word for word'));
+    assert.ok(folded(section(modeSkill(), 'The limits')).includes("Tool permission prompts follow the user's permission mode; this skill changes none. While the user is away, the stack's permission hook answers build calls and parks the rest - list each parked call under Left for you."));
+});
+
 // ---------------------------------------------------------------------------------------------
 // the dispatch guard reads the same stamp
 // ---------------------------------------------------------------------------------------------

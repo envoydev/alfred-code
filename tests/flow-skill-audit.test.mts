@@ -580,3 +580,16 @@ test("C14: the commit checkpoint's message step compares the body shape with the
     assert.ok(cp.includes("compare the new message's body shape (indent, bullet marks, trailer lines) with the last 5 commits and follow it."), 'the shape sentence');
     assert.ok(cp.includes("A trailer line is the user's own kind, such as `Refs:`; an agent co-author line or any trace of the agent is never added."), 'the sentence never overrides the commits rule');
 });
+
+// The stack auto-run overnight plan, spec step 5: the blocked-task ask gains a wip option; the mark stays first, so lint check 61 holds.
+test('the blocked-task ask keeps its mark and gains the wip option', () => {
+    const blocked = asksIn(skill('task-solve')).find((a) => a.options[0]?.startsWith('Re-scope around it'));
+    assert.ok(blocked, 'the blocked-task ask is a template');
+    assert.strictEqual(blocked.options.length, 4);
+    assert.match(blocked.options[0] ?? '', /\(Recommended\)$/);
+    assert.strictEqual(blocked.options.filter((o) => o.includes('(Recommended)')).length, 1, 'one mark');
+    assert.strictEqual(blocked.options[1], 'Keep it apart and go on', 'second, unmarked');
+    const text = flat(skill('task-solve'));
+    assert.ok(text.includes("- 'Keep it apart and go on' - its work goes to a wip/ branch with a note, and the run builds the tasks that do not need it"));
+    assert.ok(text.includes("uto-run, user away: a task still red after its repair takes 'Keep it apart and go on' (`references/step-mechanics.md`, `## Failed work under auto-run`)."));
+});
