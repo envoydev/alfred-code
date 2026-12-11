@@ -122,8 +122,8 @@ alfred-mods reads the plan's progress from a file (its README, 'Plan and score f
   and ledger: the prompt's parts are not a second plan. Where it writes no plan, the prompt's steps are the build.
   The run then writes the plan file from those steps, one step each, with the same estimate rule. The prompt file is
   its plan: the slug is the file's basename by the Slug rule above, and the ledger is
-  `docs/superpowers/sdd/<prompt basename>/progress.md`. Its `## Time` section goes at the top of that ledger, since
-  the prompt file is the user's. A bounded change built from an in-chat design writes no plan file.
+  `docs/superpowers/sdd/<prompt basename>/progress.md`. Its `## Time` section goes in that ledger, as 'The Time
+  section' says. A bounded change built from an in-chat design writes no plan file.
 - The file is a view, never a gate: a write the permission mode denies is skipped, the build goes on, and the close
   says so.
 
@@ -139,11 +139,14 @@ alfred-mods reads the plan's progress from a file (its README, 'Plan and score f
 ## The Time section
 
 The plan document keeps a `## Time` section after its header block and before its first task. It ends with its own
-closing `---` line. Refresh it at each plan-file write: a step start, a step done or skipped, a re-estimate and an
-integrated change.
+closing `---` line. Make it at the first step start. Before then there is no section: a re-estimate or a change only
+updates the plan file. After that, refresh it at each plan-file write: a step start, a step done or skipped, a
+re-estimate and an integrated change.
 
 - At the first step start, insert the section after the header block with one Edit. The first write adds the closing
   `---` line. Then refresh it as below.
+- A prompt run with no plan of its own has no plan document. Its section goes at the top of the ledger. Make it with
+  Write when the ledger is made. Never put it in the user's prompt file.
 - Refresh it with one Edit. The old text is the whole section, from `## Time` through its closing `---` line. Change
   nothing else in the document.
 - If the Edit fails, Read the document again and repeat it once. After a second failure the section stays stale, and
@@ -157,11 +160,12 @@ integrated change.
 - Ratio: the Spent sum over the Estimate sum of the done steps with no `(waited)`, from 2 such steps. Before that
   it is 1.
 - Left: `-` for a done or skipped step. A pending step: Estimate times the ratio. A running step: its forecast
-  (Estimate times the ratio) minus its Spent, never under 0. Past the forecast, write `over by <Spent minus
-  forecast>`. Total: the sum of the Left figures. Each Left figure carries `≈`.
+  (Estimate times the ratio) minus its Spent. Past the forecast, write `over by <Spent minus forecast>`, with no `≈`.
+  An `over by` figure adds 0 to the Total. Total: the sum of the other Left figures. Each of them carries `≈`.
 - State: `done`, `in progress`, `pending` or `skipped`. The Total row gives `<done>/<steps not skipped> done`.
-- Write minutes as `45m`, `1h 5m`, `1h`.
-- Under the table, one line: `Ratio ×<r> from <n> done steps.` Before the ratio is live, write `Ratio uncalibrated -
+- Write minutes as `45m`, `1h 5m`, `1h`. Round each minute figure to the nearest minute.
+- Under the table, one line: `Ratio ×<r> from <n> done steps.` Show `<r>` to 1 decimal, as the alfred-mods Plan tab
+  does. Compute with the unrounded ratio. Before the ratio is live, write `Ratio uncalibrated -
   estimates as written.` Then the note that Spent and Left are wall clock and the alfred-mods Plan tab shows working
   time, then `Updated <date time>.`
 - A plan change: an added step gets an estimate and a row. A dropped step stays as `skipped` and leaves the totals.
@@ -179,7 +183,7 @@ integrated change.
 | T4 E2E tests | 10m | - | ≈13m | pending |
 | Total | 1h | 54m | ≈23m | 2/4 done |
 
-Ratio ×1.29 from 2 done steps. Spent and Left are wall clock; the alfred-mods Plan tab shows working time. Updated
+Ratio ×1.3 from 2 done steps. Spent and Left are wall clock; the alfred-mods Plan tab shows working time. Updated
 2026-12-11 14:22.
 
 - 2026-12-11 14:05 T4 re-estimated 15m → 10m: total 1h 5m → 1h
