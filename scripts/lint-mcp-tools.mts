@@ -1,5 +1,5 @@
 // THE MCP NAME CHECKS - 54, 59 and 67 of the parity lint (scripts/lint-skills.mts runs and re-exports them).
-// 54 and 59 read every text file under stack/, setup-plugin/, meta/ and scripts/, 67 the shipped bodies, line by line. A
+// 54 and 59 read every text file under stack/, setup-plugin/, meta/, scripts/ and tests/, 67 the shipped bodies, line by line. A
 // line that spells a name the stack does not ship ON PURPOSE (a test fixture, an old spelling a re-speller maps, a
 // third-party plugin in a usage sample) carries the whole word `mcp-fixture` in a comment and is skipped by all three.
 import fs from 'node:fs';
@@ -11,7 +11,7 @@ interface Manifest { renamed?: { mcps?: Record<string, string> }; retired?: { mc
 interface PluginEntry { name: string; mcpServers?: Record<string, unknown> }
 
 const ROOT = path.join(import.meta.dirname, '..');
-const ROOTS = ['stack', 'setup-plugin', 'meta', 'scripts'];
+const ROOTS = ['stack', 'setup-plugin', 'meta', 'scripts', 'tests'];
 const MCP_FIXTURE_MARKER = /(?:\/\/|#|<!--)[^\n]*?(?<![\w-])mcp-fixture(?![\w-])/;
 // A tool (`mcp__plugin_<p>_<s>__<tool>`), a wildcard (`__*`, no tool group) or a whole-server grant ending the word
 // (`mcp__plugin_<p>_<s>`, the seats' generated lines - scripts/seat-tools.mts); a sentence's period is not the server's.

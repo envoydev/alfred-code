@@ -42,12 +42,13 @@ test('check 32 sweeps .mts code for characters nobody can see, and shipped .mts 
         'stack/hooks/a.mts': "const bom = '\uFEFF';\n",
         'stack/hooks/b.mts': '// one \u2014 two\n',
         'scripts/c.mts': '// three \u2014 four\n',
+        'tests/d.mts': "const zwsp = '\u200B'; // five \u2014 six\n",
         'setup-plugin/x.md': '# x\n',
         'meta/y.json': '{}\n',
     });
     const { dashed, hidden } = voiceSweep(root);
-    assert.deepEqual(dashed, ['stack/hooks/b.mts:1'], 'shipped .mts carries house voice; scripts/ is swept for hidden characters only');
-    assert.deepEqual(hidden, ['hidden character U+FEFF at stack/hooks/a.mts:1 - write it as an escape']);
+    assert.deepEqual(dashed, ['stack/hooks/b.mts:1'], 'shipped .mts carries house voice; scripts/ and tests/ are swept for hidden characters only');
+    assert.deepEqual(hidden, ['hidden character U+FEFF at stack/hooks/a.mts:1 - write it as an escape', 'hidden character U+200B at tests/d.mts:1 - write it as an escape']);
 });
 
 test('check 56 reads the shipped .mts code under stack/', (t) =>

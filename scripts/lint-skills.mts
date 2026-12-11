@@ -477,7 +477,7 @@ export function capabilityClaimFiles(root = ROOT): { path: string; text: string 
 }
 
 // Check 32's sweep under `root`: the first em-dash of each shipped file (stack/, setup-plugin/, meta/) as `<file>:<line>`,
-// and a finding line for every character nobody can see, scripts/ included. A RUN's own output is not shipped text:
+// and a finding line for every character nobody can see, scripts/ and tests/ included. A RUN's own output is not shipped text:
 // `setup-plugin/evals/results/` holds the eval report and its aggregate JSON, written by Claude Code with its own
 // punctuation and re-dated on every run (gitignored for the same reason), so it is not swept.
 const VOICE_SWEEP_FILE = /\.(md|js|mts|sh|ps1|json|ya?ml)$/;
@@ -498,8 +498,8 @@ export function voiceSweep(root = ROOT): { dashed: string[]; hidden: string[] }
             else if (VOICE_SWEEP_FILE.test(e.name))
             {
                 const text = fs.readFileSync(full, 'utf8');
-                // the em-dash is house voice for what SHIPS; scripts/ is swept for hidden characters only
-                if (rel.split('/')[0] !== 'scripts')
+                // the em-dash is house voice for what SHIPS; scripts/ and tests/ are swept for hidden characters only
+                if (!['scripts', 'tests'].includes(rel.split('/')[0] ?? ''))
                 {
                     const hit = text.split('\n').findIndex(l => /[\u2014\u2015]/.test(l));
                     if (hit !== -1) dashed.push(`${r}:${hit + 1}`);
@@ -508,7 +508,7 @@ export function voiceSweep(root = ROOT): { dashed: string[]; hidden: string[] }
             }
         }
     };
-    for (const d of ['stack', 'setup-plugin', 'meta', 'scripts']) sweep(path.join(root, d), d);
+    for (const d of ['stack', 'setup-plugin', 'meta', 'scripts', 'tests']) sweep(path.join(root, d), d);
     return { dashed, hidden };
 }
 
@@ -3250,68 +3250,68 @@ export function lintOldLocations(files: TextFile[]): string[]
 // it lowers the pin. `node scripts/lint-skills.mts --print-realpath-pins` prints the table from the tree.
 const REALPATH_TEST_FILE = /(?:\.test\.[cm]?[jt]s|-fixture\.mts)$/;
 export const REALPATH_PINS = {
-    'scripts/analyze-usage-scorecard.test.mts': 1,
-    'scripts/audit-2026-10-30-fixpass-gaps.test.mts': 2,
-    'scripts/audit-2026-10-30-fixpass-receipts.test.mts': 2,
-    'scripts/audit-2026-10-30-fixpass-shell.test.mts': 2,
-    'scripts/audit-2026-11-03-guard-asks-fixture.mts': 3,
-    'scripts/audit-2026-11-03-guard-asks-openers.test.mts': 3,
-    'scripts/audit-2026-11-03-guard-asks-review.test.mts': 4,
-    'scripts/code-quality.test.mts': 1,
-    'scripts/docs-engine.test.mts': 2,
-    'scripts/docs-fixture.mts': 1,
-    'scripts/docs-versioning-rule.test.mts': 1,
-    'scripts/guard-commit-gate.test.mts': 1,
-    'scripts/guard-hooks.test.mts': 6,
-    'scripts/guard-read-write.test.mts': 7,
-    'scripts/guard-secret-value.test.mts': 3,
-    'scripts/guard-sensitive-data.test.mts': 2,
-    'scripts/habits-scoring-card-grade.test.mts': 2,
-    'scripts/handoff-engine.test.mts': 1,
-    'scripts/history-session-status.test.mts': 3,
-    'scripts/hook-prelude-fixture.mts': 1,
-    'scripts/hook-prelude-process.test.mts': 2,
-    'scripts/hook-prelude-review.test.mts': 1,
-    'scripts/hook-prelude-setup.test.mts': 4,
-    'scripts/hook-prelude-stand.test.mts': 1,
-    'scripts/hook-prelude-sweep.test.mts': 2,
-    'scripts/hooks-entry.test.mts': 1,
-    'scripts/init-plan.test.mts': 1,
-    'scripts/install-args.test.mts': 1,
-    'scripts/install-mcp-migrate.test.mts': 3,
-    'scripts/install-renames-renamed-map.test.mts': 2,
-    'scripts/install-runtime.test.mts': 1,
-    'scripts/install-uninstall-fixture.mts': 1,
-    'scripts/install-workspace-mcp.test.mts': 5,
-    'scripts/layout-variables.test.mts': 2,
-    'scripts/lsp-coverage.test.mts': 1,
-    'scripts/mcp-prose.test.mts': 2,
-    'scripts/memory-docs-hooks.test.mts': 1,
-    'scripts/mode-flags.test.mts': 1,
-    'scripts/preferences-audit.test.mts': 1,
-    'scripts/preferences-check.test.mts': 1,
-    'scripts/preferences-fixture.mts': 1,
-    'scripts/preferences-lint-docs.test.mts': 1,
-    'scripts/preferences-session-fixture.mts': 1,
-    'scripts/preferences-session-hold.test.mts': 1,
+    'tests/analyze-usage-scorecard.test.mts': 1,
+    'tests/audit-2026-10-30-fixpass-gaps.test.mts': 2,
+    'tests/audit-2026-10-30-fixpass-receipts.test.mts': 2,
+    'tests/audit-2026-10-30-fixpass-shell.test.mts': 2,
+    'tests/audit-2026-11-03-guard-asks-fixture.mts': 3,
+    'tests/audit-2026-11-03-guard-asks-openers.test.mts': 3,
+    'tests/audit-2026-11-03-guard-asks-review.test.mts': 4,
+    'tests/code-quality.test.mts': 1,
+    'tests/docs-engine.test.mts': 2,
+    'tests/docs-fixture.mts': 1,
+    'tests/docs-versioning-rule.test.mts': 1,
+    'tests/guard-commit-gate.test.mts': 1,
+    'tests/guard-hooks.test.mts': 6,
+    'tests/guard-read-write.test.mts': 7,
+    'tests/guard-secret-value.test.mts': 3,
+    'tests/guard-sensitive-data.test.mts': 2,
+    'tests/habits-scoring-card-grade.test.mts': 2,
+    'tests/handoff-engine.test.mts': 1,
+    'tests/history-session-status.test.mts': 3,
+    'tests/hook-prelude-fixture.mts': 1,
+    'tests/hook-prelude-process.test.mts': 2,
+    'tests/hook-prelude-review.test.mts': 1,
+    'tests/hook-prelude-setup.test.mts': 4,
+    'tests/hook-prelude-stand.test.mts': 1,
+    'tests/hook-prelude-sweep.test.mts': 2,
+    'tests/hooks-entry.test.mts': 1,
+    'tests/init-plan.test.mts': 1,
+    'tests/install-args.test.mts': 1,
+    'tests/install-mcp-migrate.test.mts': 3,
+    'tests/install-renames-renamed-map.test.mts': 2,
+    'tests/install-runtime.test.mts': 1,
+    'tests/install-uninstall-fixture.mts': 1,
+    'tests/install-workspace-mcp.test.mts': 5,
+    'tests/layout-variables.test.mts': 2,
+    'tests/lsp-coverage.test.mts': 1,
+    'tests/mcp-prose.test.mts': 2,
+    'tests/memory-docs-hooks.test.mts': 1,
+    'tests/mode-flags.test.mts': 1,
+    'tests/preferences-audit.test.mts': 1,
+    'tests/preferences-check.test.mts': 1,
+    'tests/preferences-fixture.mts': 1,
+    'tests/preferences-lint-docs.test.mts': 1,
+    'tests/preferences-session-fixture.mts': 1,
+    'tests/preferences-session-hold.test.mts': 1,
     'scripts/profile-fixture.mts': 1,
-    'scripts/profile-fixture.test.mts': 1,
-    'scripts/scan-evidence-orientation.test.mts': 1,
-    'scripts/secrets-run.test.mts': 1,
-    'scripts/session-scope.test.mts': 1,
-    'scripts/session-status.test.mts': 2,
-    'scripts/session-surface.test.mts': 1,
-    'scripts/shell-guards-fixture.mts': 1,
-    'scripts/shell-guards-own-checks.test.mts': 1,
-    'scripts/shell-guards-seat-writes.test.mts': 4,
-    'scripts/shell-guards-slow-and-cache.test.mts': 1,
-    'scripts/shell-writes-fixture.mts': 1,
-    'scripts/source-cache.test.mts': 2,
-    'scripts/tools-doc.test.mts': 1,
-    'scripts/tools-inventory.test.mts': 1,
-    'scripts/tools-order-fixture.mts': 1,
-    'scripts/tools-refresh.test.mts': 1,
-    'scripts/workspace.test.mts': 1,
+    'tests/profile-fixture.test.mts': 1,
+    'tests/scan-evidence-orientation.test.mts': 1,
+    'tests/secrets-run.test.mts': 1,
+    'tests/session-scope.test.mts': 1,
+    'tests/session-status.test.mts': 2,
+    'tests/session-surface.test.mts': 1,
+    'tests/shell-guards-fixture.mts': 1,
+    'tests/shell-guards-own-checks.test.mts': 1,
+    'tests/shell-guards-seat-writes.test.mts': 4,
+    'tests/shell-guards-slow-and-cache.test.mts': 1,
+    'tests/shell-writes-fixture.mts': 1,
+    'tests/source-cache.test.mts': 2,
+    'tests/tools-doc.test.mts': 1,
+    'tests/tools-inventory.test.mts': 1,
+    'tests/tools-order-fixture.mts': 1,
+    'tests/tools-refresh.test.mts': 1,
+    'tests/workspace.test.mts': 1,
 };
 export function nonNativeRealpathCalls(text: unknown): number
 {
@@ -3355,7 +3355,7 @@ export function lintRealpathPins(files: TextFile[], pins: Record<string, number>
 // 72. A tracked comment never cites a spec, plan or ledger file under docs/superpowers/ (R167, burn-down 2026-11-04):
 // that folder is git-ignored and machine-local, so the pointer leads nowhere for any other reader of a public repo. The
 // comment states the rule it needs in place. Code comment lines only (a trimmed line opening with //, # or *) under
-// scripts/, stack/ and setup-plugin/ - a string is a fixture, a folder named with no file points at no design, and a
+// scripts/, tests/, stack/ and setup-plugin/ - a string is a fixture, a folder named with no file points at no design, and a
 // path inside another root (.alfred/docs/...) is not this repo's.
 const SUPERPOWERS_CITE = /(?<![\w./-])docs\/superpowers\/(?:specs|plans|sdd)\/(?:[\w.-]+\/)*[\w.-]+\.md/;
 export function lintSuperpowersCites(files: TextFile[]): string[]
@@ -3363,7 +3363,7 @@ export function lintSuperpowersCites(files: TextFile[]): string[]
     const out: string[] = [];
     for (const { file, text } of files)
     {
-        if (!/^(?:scripts|stack|setup-plugin)\//.test(file) || /\.(?:md|json)$/i.test(file)) continue;
+        if (!/^(?:scripts|tests|stack|setup-plugin)\//.test(file) || /\.(?:md|json)$/i.test(file)) continue;
         String(text).split('\n').forEach((line, i) =>
         {
             if (/^\s*(?:\/\/|#|\*)/.test(line) && SUPERPOWERS_CITE.test(line))
@@ -3414,7 +3414,7 @@ const RETIRED_AWARENESS_FILES: [RegExp, string, string][] = ([
 ] satisfies [RegExp, string][]).map(([re, use]): [RegExp, string, string] => [re, use, 'file']);
 const RETIRED_FILE_EXEMPT = new RegExp([OLD_LOCATION_EXEMPT.source, '^stack/mcp/data-root\\.mts$', '^stack/skills/mode-output-scoring/scripts/scorecard(-command\\.mts|-constants\\.mts|\\.js)$', '^stack/skills/mode-output-scoring/references/outputs\\.md$',
     '^stack/skills/capture-awareness/scripts/(awareness-[a-z-]+\\.mts|awareness-state\\.js)$', '^scripts/scan-evidence(-command\\.mts|\\.js)$', '^meta/conformance\\.json$', '^meta/skill-comply/[^/]+/fixtures/'].join('|'));
-const RETIRED_QUALITY_EXEMPT = /^stack\/hooks\/layout\.mts$|^setup-plugin\/references\/update-history\.md$|\.test\.(js|mts)$|^scripts\/install-renames-fixture\.mts$|^scripts\/fixtures\/|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/lint-skills\.mts$/;
+const RETIRED_QUALITY_EXEMPT = /^stack\/hooks\/layout\.mts$|^setup-plugin\/references\/update-history\.md$|\.test\.(js|mts)$|^tests\/install-renames-fixture\.mts$|^scripts\/fixtures\/|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/lint-skills\.mts$/;
 const RETIRED_QUALITY_WORDS = /older copy|renamed|retired|\blayout\b|legacy/i;
 const RETIRED_MANIFEST_KEYS: readonly unknown[] = ['renamed', 'renamedTopics', 'retired'];
 const RETIRED_QUALITY_JSON: Record<string, (at: unknown[]) => boolean> = {
