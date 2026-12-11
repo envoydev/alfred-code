@@ -97,8 +97,8 @@ type RedirTarget = { src: string, s: number, e: number };
 type Redir = { op: string, target: RedirTarget | null };
 type Span = { from: number, to: number };
 type Cmd = { stage: number, words: [Word, ...Word[]], elem: Span, redirs?: Redir[] | undefined };
-type Parsed = { cmds: Cmd[], tooDeep?: boolean | undefined };
-type Call = { at: number, stop: number, sub: string | null, argv: string[], opaque?: boolean | undefined, xargs?: boolean | undefined, dirs: unknown[], config: unknown[], configEnv: unknown[], gitDir?: unknown, workTree?: unknown };
+type Parsed = { cmds: Cmd[], tooDeep?: boolean | undefined, assignEvents?: unknown[] | undefined };
+type Call = { at: number, subAt?: number | undefined, stop: number, sub: string | null, argv: string[], opaque?: boolean | undefined, xargs?: boolean | undefined, dirs: unknown[], config: unknown[], configEnv: unknown[], gitDir?: unknown, workTree?: unknown };
 type Heredoc = { bodyStart: number, bodyEnd: number, index: number, openEnd: number };
 type GitRead = { command: string, parsed: Parsed | null, calls: Call[], regions: unknown[], unreadAt: number, callDir: (word: { at: number }) => string, orderOf: (a: number, b: number) => number };
 /** What shell-writes.mts hands over, as far as this guard reads it. */
@@ -108,6 +108,7 @@ type ShellWrites = {
   blankHeredocs: (text: string) => string,
   blankComments: (text: string) => string,
   quotedSpans: (text: string) => Array<[number, number]>,
+  commandWords: (text: string, parsed?: Parsed | null) => Array<{ name: string, via: string | null }>,
 };
 
 type ToolInput = { command?: unknown, [field: string]: unknown };
@@ -122,6 +123,8 @@ type Prelude = {
   partOff: (hook: string, part: string) => boolean,
   canAsk: (payload: Payload) => boolean,
   unattended: (payload: Payload) => boolean,
+  autoRunFor: (payload: Payload) => boolean,
+  userAway: (payload: Payload) => boolean,
   cursorStandDown: (payload: Payload, file: string) => boolean,
   verdictFields: () => object,
   askOrBlock: (payload: Payload, text: string, options: { guard: string, cls: string, route?: string | undefined }) => unknown,
@@ -2529,6 +2532,46 @@ if ((commitMatch as CommitMatch).call && gitTop && !(projectDir && gitTop === to
   }
   if (under && detached) process.exit(0);
 }
+// The wip pass (stack-auto-run plan, task 4): while the user is away under auto-run, a commit of a failed step's work onto a wip
+// branch this session's `plan-status.js fail --wip-branch` recorded passes with no receipt. The staged scan above already ran.
+// Every fact is read from the command, the repo, the stamp and the transcript as they are; one that cannot be read - git, a
+// record file, the transcript, a sibling module - is no pass and the gate goes on as before. The MCP commit tool never passes.
+function wipPassBranch(): string | null {
+  const call = commitCall;
+  const sid = String(payload.session_id || '');
+  const transcript = payload.transcript_path;
+  if (!call || isMcpCall || !layout || !gitTop || !sid || typeof transcript !== 'string' || gitRead.unreadAt >= 0) return null;
+  if (payload.tool_name !== 'Bash' && payload.tool_name !== 'PowerShell') return null;
+  if (!fs.statSync(transcript).isFile()) return null;
+  const wip = require('./guard-ungated-commit-wip.mts') as typeof import('./guard-ungated-commit-wip.mts');
+  const p = prelude();
+  const branch = execFileSync(...gitSafe(['symbolic-ref', '-q', '--short', 'HEAD'], { cwd: gitTop, timeout: gitTimeout(), stdio: ['ignore', 'pipe', 'ignore'] })).toString().trim();
+  const recorded = fs.readFileSync(layout.wipBranchesFile(projectDir || root, sid), 'utf8').split('\n').flatMap((line) => {
+    try { const row = JSON.parse(line); return row && [row.branch, row.plan, row.task, row.at].every((v) => typeof v === 'string' && v) ? [row.branch as string] : []; } catch { return []; }
+  });
+  const words = sw.commandWords(command, parsed).map((w) => (w.via === null ? w.name : `${w.via}:${w.name}`));
+  const rawCommand = String((payload.tool_input || {}).command || '');
+  const facts = {
+    autoRun: p.autoRunFor(payload), away: p.userAway(payload), branch, recorded, argv: call.argv,
+    othersOnlyAdd: wip.onlyAddsBesideCommit(calls, call, words, parsed?.assignEvents?.length ?? 1, { raw: rawCommand, expanded: command }),
+  };
+  return wip.wipPass(facts) ? branch : null;
+}
+// One `mode: probe` row in the block ledger: the branch, never the message.
+function wipPassRow(branch: string) {
+  try {
+    const consts = require('./guard-ungated-commit-wip-constants.mts') as typeof import('./guard-ungated-commit-wip-constants.mts');
+    const dir = (layout as typeof import('./layout.mts')).statsPath(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), ['hook-blocks']);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.appendFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
+      ts: new Date().toISOString(), hook: path.basename(ENTRY_FILE), event: payload.hook_event_name || payload.tool_name || '', tool: payload.tool_name || '',
+      agent: payload.agent_id || null, mode: 'probe', kind: consts.WIP_PASS_KIND, reason: consts.WIP_PASS_REASON, detail: { branch },
+    }) + '\n');
+  } catch { /* a lost row is a lost measurement */ }
+}
+let wipBranch: string | null = null;
+try { wipBranch = wipPassBranch(); } catch { wipBranch = null; }
+if (wipBranch) { wipPassRow(wipBranch); process.exit(0); }
 // Trivial-diff exemption: total churn across this session's change - this commit plus what the session's
 // earlier trivial commits took in (barSet, above; the whole uncommitted tree when no session start can be read).
 // A chained `git add && git commit` stages mid-command, so the commit's set reads the add's own paths.

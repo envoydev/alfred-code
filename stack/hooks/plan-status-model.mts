@@ -83,6 +83,7 @@ export interface Flags
     'with-open'?: boolean;
     full?: boolean;
     all?: boolean;
+    'wip-branch'?: string;
     [flag: string]: string | boolean | undefined;
 }
 export interface Ctx
@@ -102,3 +103,18 @@ export interface Done { code: number; out: string[]; err?: string }
 export interface Change { refused?: string; keepNext?: boolean; lines?: string[] | ((status: Status) => string[]) }
 export interface Result { code: number; out: string; err: string }
 export type Handler = (ctx: Ctx) => Done;
+
+// The wip route (stack-auto-run plan, task 4). A path to the hash of its text in the working tree; null where the file is gone.
+export type PathHashes = Record<string, string | null>;
+export interface MovePlan { move: string[]; mixed: string[]; kept: Array<[string, string]> }
+// What the tree held when a task started, and one branch a session's `fail --wip-branch` vouched for.
+// `before` lists the other tasks of the plan that were done or failed when the record was taken: the ones provably finished before the task began. It is written once; a task that resumes keeps it.
+export interface StartRecord { session: string; plan: string; task: string; at: string; head: string; before: string[]; dirty: PathHashes }
+export interface BranchRecord { branch: string; plan: string; task: string; at: string }
+// The prefix and the cap of the lines the move prints, and the folders of the data root that are no work of a task.
+export const WIP_NOT_WORK = ['state', 'statistics'];
+// A path the move prints is C-quoted when it holds a control character, a quote or a backslash, as `git status` prints it without -z.
+export const PATH_QUOTE_RE = /[\x00-\x1f\x7f"\\]/;
+export const PATH_ESCAPES: Record<string, string> = { '\n': '\\n', '\t': '\\t', '\r': '\\r', '\b': '\\b', '\f': '\\f', '\v': '\\v', '\x07': '\\a', '"': '\\"', '\\': '\\\\' };
+export const WIP_GIT_TIMEOUT_MS = 15000;
+export const WIP_GIT_BUFFER = 64 * 1024 * 1024;

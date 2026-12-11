@@ -54,6 +54,16 @@ const kindOf = (kind: string): string =>
 };
 
 export const statePath = (root: string, kind: string, name: string, env: Env = process.env): string => path.resolve(root, dataRoot(env), 'state', kindOf(kind), name);
+// The wip route's two state files, both in sessions/ (stack-auto-run plan, task 4). Each id in a name is cut to letters, digits,
+// dash and underscore - any other character becomes an underscore - so no id moves a file out of the folder, and a reader
+// opens the exact name it computes, never a prefix scan. A name that joins ids joins them with a dot, which no id holds, so
+// two sets of ids never make one name.
+const nameId = (id: unknown): string => String(id).replace(/[^A-Za-z0-9_-]/g, '_') || '_';
+// The branches a session's `plan-status.js fail --wip-branch` vouched for, one JSON line each: { branch, plan, task, at }.
+export const wipBranchesFile = (root: string, sessionId: string, env: Env = process.env): string => statePath(root, 'sessions', `wip-branches-${nameId(sessionId)}.jsonl`, env);
+// What the working tree held when a task started: { session, plan, task, at, head, dirty }.
+export const taskStartFile = (root: string, sessionId: string, planId: string, taskId: string, env: Env = process.env): string =>
+    statePath(root, 'sessions', `task-start-${nameId(sessionId)}.${nameId(planId)}.${nameId(taskId)}.json`, env);
 // B16: whether `target` (a path as written, resolved against `root`) sits inside the data root - the plugin's own state, which is
 // no project file: it draws no docs hold and no path rule.
 const under = (folder: string, root: string, target: unknown): boolean =>

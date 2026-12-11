@@ -5,7 +5,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, spawn } from 'node:child_process';
-import { scrubbed } from '../scripts/hook-test-env.mts';
+import { scrubbed, testGitEnv } from '../scripts/hook-test-env.mts';
+import * as layout from '../stack/hooks/layout.mts';
+import { cardPaths, pathsToMove, quotePath } from '../stack/hooks/plan-status-wip.mts';
 import { realLong } from '../scripts/test-paths.mts';          // lint check 71: no JS-resolver realpath in a new test file
 import * as P from '../stack/hooks/plan-status-command.mts';
 import type { PlanRef, ReadResult, Resolved, Result, Status, Task } from '../stack/hooks/plan-status-command.mts';
@@ -562,7 +564,7 @@ test('start, done, block, fail, reopen: each move, its fields and its lines', ()
     ok(c('start', '2', '', '2026-11-13T12:00:00Z'));
     assert.strictEqual(task(p, '2').startedAt, '2026-11-13T11:31Z', 'startedAt is written once');
     refused(c('done', '3', 'result: r\n'), 2, /done refused: task 3 is todo - start it first/);
-    refused(c('block', '3', 'needs: n\n'), 2, /block refused: task 3 is not in_progress/);
+    refused(c('block', '1', 'needs: n\n'), 2, /block refused: task 1 is not in_progress or todo/);
     refused(c('fail', '3', 'why: w\n'), 2, /fail refused: task 3 is not in_progress or blocked/);
     refused(c('reopen', '3', 'why: w\n'), 2, /reopen refused: task 3 is not done/);
     refused(c('done', '2', ''), 2, /^plan-status: done needs a result: line\n$/);
@@ -879,4 +881,518 @@ test('a stdin label passed as a flag is the same label: --suite x is suite: x; t
     edit(p, (s) => s.tasks.forEach(done));
     ok(call(p, ['complete', '--plan', 'csv', '--suite', 'npm test - 4 passed, 0 failed'], '', '2026-11-13T12:00:00Z'));
     assert.deepStrictEqual(read(p).completion, { suite: 'npm test - 4 passed, 0 failed', open: [] });
+});
+
+// ---- the wip route (stack-auto-run plan, task 4): the start record, `fail --wip-branch` and the paths to move ----
+const AWAY = { CLAUDE_CODE_SESSION_ID: 's-away' };
+const BRANCH = 'wip/demo-t1';
+interface Repo extends Plan { git: (...a: string[]) => string; hash: (file: string) => string; put: (file: string, text: string) => void; record: string; branches: string }
+// A git project holding the approved plan `demo` (tasks 1-3), tracked a.txt, u.txt and v.txt, the data root ignored, and u.txt and v.txt dirty.
+function gitPlan({ trackDocs = false, linked = false }: { trackDocs?: boolean; linked?: boolean } = {}): Repo
+{
+    const p = plan({ id: 'demo', md: markdown().replace('# CSV export - plan', '# demo - plan') });
+    const git = (...a: string[]): string => spawnSync('git', ['-C', p.root, ...a], { encoding: 'utf8', env: testGitEnv() }).stdout.trim();
+    const put = (file: string, text: string): void => fs.writeFileSync(path.join(p.root, file), text);
+    git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
+    // a project that tracks its docs root keeps only the hooks' own state out of git
+    put('.gitignore', trackDocs ? '.alfred/state/\n.alfred/statistics/\n' : '.alfred/\n');
+    for (const f of ['a.txt', 'u.txt', 'v.txt']) put(f, `seed ${f}\n`);
+    ok(call(p, ['approve', '--plan', 'demo', '--mode', 'session'], '', '2026-11-13T10:05:00Z'));
+    git('add', '-A'); git('commit', '-qm', 'seed');
+    put('u.txt', 'u dirty at the start\n'); put('v.txt', 'v dirty at the start\n');
+    // a project reached through a link (macOS /tmp -> /private/tmp): the engine's root is the link, git's top the real folder
+    const root = linked ? path.join(ROOT, `link-${path.basename(p.root)}`) : p.root;
+    if (linked) fs.symlinkSync(p.root, root, 'dir');
+    return { ...p, root, git, put, hash: (file) => git('hash-object', file), record: layout.taskStartFile(root, 's-away', 'demo', '1'), branches: layout.wipBranchesFile(root, 's-away') };
+}
+const wipCall = (r: Repo, verb: string, id: string, more: string[] = [], env: Record<string, string> = AWAY, stdin = ''): Result => call(r, [verb, '--plan', 'demo', '--task', id, ...more], stdin, T0, env);
+const failWip = (r: Repo, id = '1', branch = BRANCH, env: Record<string, string> = AWAY): Result => wipCall(r, 'fail', id, ['--wip-branch', branch], env, 'why: 1 failing\n');
+const taskOf = (r: Repo, id: string) => read(r).tasks.find((t: Task) => t.id === id);
+
+test('the state files are named whole, each id reduced to letters, digits, dash and underscore', () =>
+{
+    const root = path.join(ROOT, 'names');
+    const sessions = path.join(root, '.alfred', 'state', 'sessions');
+    assert.strictEqual(layout.wipBranchesFile(root, 's-away'), path.join(sessions, 'wip-branches-s-away.jsonl'));
+    assert.strictEqual(layout.taskStartFile(root, 's-away', 'demo', '1'), path.join(sessions, 'task-start-s-away.demo.1.json'));
+    assert.notStrictEqual(layout.taskStartFile(root, 'a', 'b-c', '1'), layout.taskStartFile(root, 'a-b', 'c', '1'), 'ids joined by a character no id holds never collide');
+    assert.notStrictEqual(layout.taskStartFile(root, 'a', 'b', '1-2'), layout.taskStartFile(root, 'a', 'b-1', '2'));
+    for (const file of [layout.wipBranchesFile(root, '../s/x'), layout.taskStartFile(root, '../s', 'p.1/..', '1\\2')])
+    {
+        assert.strictEqual(path.dirname(file), sessions, 'no id moves the file out of the folder');
+        assert.match(path.basename(file), /^(?:wip-branches-[A-Za-z0-9_-]+\.jsonl|task-start-[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.json)$/);
+    }
+});
+
+test('start records the tree', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    const first = JSON.parse(fs.readFileSync(r.record, 'utf8'));
+    assert.deepStrictEqual(first.dirty, { 'u.txt': r.hash('u.txt'), 'v.txt': r.hash('v.txt') }, 'every dirty path with its blob hash, nothing under the data root');
+    assert.strictEqual(first.head, r.git('rev-parse', 'HEAD'));
+    assert.deepStrictEqual([first.plan, first.task, first.session, typeof first.at], ['demo', '1', 's-away', 'string']);
+    assert.strictEqual(r.git('cat-file', '-p', first.dirty['u.txt']), 'u dirty at the start', 'the blob is kept');
+    const bytes = fs.readFileSync(r.record, 'utf8');
+    r.put('u.txt', 'u edited later\n');
+    ok(wipCall(r, 'start', '1'), /nothing to change/);
+    assert.strictEqual(fs.readFileSync(r.record, 'utf8'), bytes, 'a task already in_progress keeps its first record');
+});
+
+test('fail prints the paths to move', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    const atStart = r.hash('u.txt');
+    r.put('n.txt', 'new\n'); r.put('a.txt', 'a edited\n'); r.put('u.txt', 'u edited by the task\n');
+    const out = lines(ok(failWip(r)));
+    for (const want of ['move: n.txt', 'move: a.txt', 'move: u.txt', `mixed: u.txt - dirty at the start; its earlier text is blob ${atStart} (git cat-file -p ${atStart})`, `wip-branch: ${BRANCH}`])
+        assert.ok(out.includes(want), `${want} in ${JSON.stringify(out)}`);
+    assert.ok(!out.some((l) => l.includes('v.txt')), 'a path dirty at the start and untouched is no line');
+    assert.ok(!out.some((l) => l.startsWith('!!')), 'no warning');
+    assert.strictEqual(out.indexOf(`wip-branch: ${BRANCH}`), out.findLastIndex((l) => /^(?:move|mixed|kept):/.test(l)) + 1, 'the branch line follows the path lines');
+    const rows = fs.readFileSync(r.branches, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+    assert.deepStrictEqual(rows.map((row) => [row.branch, row.plan, row.task, typeof row.at]), [[BRANCH, 'demo', '1', 'string']], 'the branch record line');
+});
+
+test("the flag's row: the task is failed with its why", () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    ok(failWip(r));
+    assert.deepStrictEqual([taskOf(r, '1').status, taskOf(r, '1').why], ['failed', '1 failing']);
+    const again = lines(ok(failWip(r)));
+    assert.match(again[0] ?? '', /fail - nothing to change/, 'the same branch again changes nothing and prints again');
+    assert.strictEqual(fs.readFileSync(r.branches, 'utf8').trim().split('\n').length, 1, 'and records it once');
+    assert.ok(again.includes(`wip-branch: ${BRANCH}`));
+    refused(failWip(r, '1', 'wip/demo-other'), 2, /task 1 is already failed with the wip branch wip\/demo-t1/);
+});
+
+test('a name already taken is refused and nothing changes', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    r.git('branch', BRANCH);
+    refused(failWip(r), 2, /fail refused: the branch wip\/demo-t1 exists/);
+    assert.strictEqual(taskOf(r, '1').status, 'in_progress');
+    assert.ok(!fs.existsSync(r.branches), 'no record');
+});
+
+test('a bad name is refused', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    for (const name of ['wip/../x', 'feature/x', 'wip/', 'wip', 'wip/a b', 'WIP/x', 'wip/-x', 'wip/x\ny'])
+        refused(failWip(r, '1', name), 2, /fail refused: .* is not a wip branch name/);
+    assert.strictEqual(taskOf(r, '1').status, 'in_progress');
+    assert.ok(!fs.existsSync(r.branches));
+});
+
+test('no session id: no record, the warning, exit 0', () =>
+{
+    const r = gitPlan();
+    const started = lines(ok(wipCall(r, 'start', '1', [], {})));
+    assert.ok(started.includes('!! no session id - no start record for task 1'), JSON.stringify(started));
+    const out = lines(ok(failWip(r, '1', BRANCH, {})));
+    assert.ok(out.includes(`!! no session id - the commit gate will not vouch for ${BRANCH}`), JSON.stringify(out));
+    assert.ok(!fs.existsSync(r.branches) && !fs.existsSync(r.record), 'no file');
+    assert.strictEqual(taskOf(r, '1').status, 'failed');
+});
+
+test('no start record: the warning and no move line', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1', [], {}));
+    r.put('n.txt', 'new\n');
+    const out = lines(ok(failWip(r)));
+    assert.ok(out.includes('!! no start record for task 1 - list its paths from git status by hand'), JSON.stringify(out));
+    assert.ok(!out.some((l) => l.startsWith('move:')));
+    assert.ok(fs.existsSync(r.branches), 'the branch is still recorded: the session is known');
+});
+
+test('a start record of another task, plan or session is no record', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    fs.writeFileSync(r.record, JSON.stringify({ ...JSON.parse(fs.readFileSync(r.record, 'utf8')), task: '2' }));
+    assert.ok(lines(ok(failWip(r))).some((l) => l.startsWith('!! no start record for task 1')), 'a record naming task 2');
+    const garbage = gitPlan();
+    ok(wipCall(garbage, 'start', '1'));
+    fs.writeFileSync(garbage.record, '{ not json');
+    assert.ok(lines(ok(failWip(garbage))).some((l) => l.startsWith('!! no start record for task 1')), 'a garbage file');
+});
+
+test('the move waits while another task is in_progress, then lists the other task\'s paths as kept', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    r.put('n.txt', 'new\n'); r.put('a.txt', 'a edited\n');
+    ok(wipCall(r, 'start', '2'));
+    r.put('w.txt', 'written by task 2\n');
+    const waits = lines(ok(failWip(r)));
+    assert.ok(waits.includes(`!! the move waits: task 2 in_progress - run fail --task 1 --wip-branch ${BRANCH} again once they end`), JSON.stringify(waits));
+    assert.ok(!waits.some((l) => /^(?:move|mixed|kept|wip-branch):/.test(l)), 'no path lines');
+    assert.strictEqual(taskOf(r, '1').status, 'failed');
+    ok(wipCall(r, 'done', '2', [], AWAY, 'result: ok\n'));
+    const out = lines(ok(failWip(r)));
+    assert.ok(out.includes('kept: w.txt - task 2 changed it'), JSON.stringify(out));
+    assert.ok(out.includes('move: n.txt') && out.includes('move: a.txt'), 'task 1\'s own paths still move');
+    assert.ok(!out.includes('move: w.txt'));
+    assert.ok(out.includes(`wip-branch: ${BRANCH}`));
+});
+
+test("another task's card path is kept too", () =>
+{
+    const r = gitPlan();
+    const md = fs.readFileSync(mdOf(r), 'utf8').replace(/- files: src\/x\.cs\n- estimate: 30m/, '- files: src/other.cs (create) - the endpoint\n- estimate: 30m');
+    fs.writeFileSync(mdOf(r), md);
+    edit(r, (s) => { s.tasks[1].card = null; });
+    ok(wipCall(r, 'start', '1'));
+    fs.mkdirSync(path.join(r.root, 'src'), { recursive: true });
+    r.put('src/other.cs', 'written while task 1 ran\n'); r.put('n.txt', 'new\n');
+    const out = lines(ok(failWip(r)));
+    assert.ok(out.includes('kept: src/other.cs - task 2 changed it'), JSON.stringify(out));
+    assert.ok(out.includes('move: n.txt'));
+});
+
+test('block takes a todo task', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'block', '3', [], AWAY, 'needs: task 1 (failed)\n'));
+    assert.deepStrictEqual([taskOf(r, '3').status, taskOf(r, '3').needs], ['blocked', 'task 1 (failed)']);
+    refused(wipCall(r, 'block', '3'), 2, /block refused: task 3 is not in_progress or todo/);
+});
+
+test('a start after a failed attempt writes a fresh record; a block then start keeps the first', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    const first = fs.readFileSync(r.record, 'utf8');
+    ok(wipCall(r, 'block', '1', [], AWAY, 'needs: x\n'));
+    r.put('u.txt', 'u edited\n');
+    ok(wipCall(r, 'start', '1'));
+    assert.strictEqual(fs.readFileSync(r.record, 'utf8'), first, 'blocked back to in_progress is the same attempt');
+    ok(failWip(r));
+    r.put('u.txt', 'u after the move\n');
+    ok(wipCall(r, 'start', '1'));
+    assert.strictEqual(JSON.parse(fs.readFileSync(r.record, 'utf8')).dirty['u.txt'], r.hash('u.txt'), 'a new attempt starts from the tree as it is');
+});
+
+test('pathsToMove: new paths move, changed ones move as mixed, a cleaned one is mixed, an equal one stays, a held one is kept', () =>
+{
+    const start = { 'u.txt': 'h1', 'v.txt': 'h2', 'c.txt': 'h3', 'd.txt': null, 'e.txt': 'h4' };
+    const now = { 'u.txt': 'h9', 'v.txt': 'h2', 'n.txt': 'h5', 'd.txt': 'h6', 'x.txt': null, 'k.txt': 'h7', 'e.txt': 'h4' };
+    const plan = pathsToMove(start, now, new Map([['k.txt', '2'], ['v.txt', '3']]));
+    assert.deepStrictEqual(plan.move, ['d.txt', 'n.txt', 'u.txt', 'x.txt']);
+    assert.deepStrictEqual(plan.mixed, ['c.txt', 'd.txt', 'u.txt']);
+    assert.deepStrictEqual(plan.kept, [['k.txt', '2']]);
+    assert.deepStrictEqual(pathsToMove({}, {}, new Map()), { move: [], mixed: [], kept: [] });
+    const held = pathsToMove({ 'u.txt': 'h1' }, { 'u.txt': 'h9' }, new Map([['u.txt', '2']]));
+    assert.deepStrictEqual([held.move, held.mixed, held.kept], [[], [], [['u.txt', '2']]], 'a held path is kept, not moved and not mixed');
+});
+
+test('cardPaths: the files lines of a card, in order, without the note after the path', () =>
+{
+    assert.deepStrictEqual(cardPaths('### Task 1 - x\n\n- files: src/a.cs (create) - the model\n- files: `src/b.cs` (modify)\n- files: ./src/c.cs\n- test: t\n'), ['src/a.cs', 'src/b.cs', 'src/c.cs']);
+    assert.deepStrictEqual(cardPaths('- files:\n  - src/n1.cs (modify)\n  - src/n2.cs\n- test: t\n'), ['src/n1.cs', 'src/n2.cs']);
+    assert.deepStrictEqual(cardPaths(null), []);
+    assert.deepStrictEqual(cardPaths(''), []);
+    assert.deepStrictEqual(cardPaths('no files here\n- estimate: 5m\n'), []);
+    assert.deepStrictEqual(cardPaths('- files: ../out/x.cs\n- files: /abs/y.cs\n- files: a\\b.cs\n'), ['a/b.cs'], 'a path outside the project or absolute is no card path; a backslash reads as a slash');
+});
+
+// ---- fix round 1 of task 4 ----
+const commitAll = (r: Repo): void => { r.git('add', '-A'); r.git('commit', '-qm', 'task work'); };
+
+test('a task that failed after an earlier task finished moves all its own work', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    r.put('one.txt', 'task 1 work\n');
+    ok(wipCall(r, 'done', '1', [], AWAY, 'result: ok\n'));
+    commitAll(r);
+    ok(wipCall(r, 'start', '2'));
+    r.put('two.txt', 'task 2 work\n'); r.put('a.txt', 'a edited by task 2\n');
+    const out = lines(ok(failWip(r, '2', 'wip/demo-t2')));
+    assert.ok(out.includes('move: two.txt') && out.includes('move: a.txt'), JSON.stringify(out));
+    assert.ok(!out.some((l) => l.startsWith('kept:')), `nothing is kept for a task that was done before: ${JSON.stringify(out)}`);
+});
+
+test('what an earlier task left uncommitted is kept for it, and an untouched one is no line', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    r.put('one.txt', 'task 1 work\n'); r.put('left.txt', 'task 1 left this\n');
+    ok(wipCall(r, 'done', '1', [], AWAY, 'result: ok\n'));
+    ok(wipCall(r, 'start', '2'));
+    r.put('one.txt', 'edited again by task 2\n'); r.put('two.txt', 'task 2 work\n');
+    const out = lines(ok(failWip(r, '2', 'wip/demo-t2')));
+    assert.ok(out.includes('kept: one.txt - task 1 changed it'), JSON.stringify(out));
+    assert.ok(out.includes('move: two.txt'));
+    assert.ok(!out.some((l) => l.includes('left.txt')) && !out.includes('move: one.txt'), JSON.stringify(out));
+});
+
+test('the plan folder and the docs root of plans are no work of a task, even when the project tracks them', () =>
+{
+    const r = gitPlan({ trackDocs: true });
+    ok(wipCall(r, 'start', '1'));
+    r.put('n.txt', 'new\n');
+    const out = lines(ok(failWip(r)));      // start and fail rewrote status.json, which the project tracks
+    assert.ok(out.includes('move: n.txt'));
+    assert.ok(!out.some((l) => /^(?:move|mixed|kept):/.test(l) && l.includes('.alfred')), JSON.stringify(out));
+    assert.ok(!JSON.parse(fs.readFileSync(r.record, 'utf8')).dirty['.alfred/docs/work/plans/demo/status.json'], 'nor in the start record');
+});
+
+test('a repeat fail after the branch exists prints again when this session recorded it for this task', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    ok(failWip(r));
+    r.git('branch', BRANCH);
+    const again = lines(ok(failWip(r)));
+    assert.ok(again.includes(`wip-branch: ${BRANCH}`), JSON.stringify(again));
+    assert.strictEqual(fs.readFileSync(r.branches, 'utf8').trim().split('\n').length, 1, 'recorded once');
+    refused(failWip(r, '1', BRANCH, { CLAUDE_CODE_SESSION_ID: 's-other' }), 2, /the branch wip\/demo-t1 exists/);
+    ok(wipCall(r, 'start', '2'));
+    refused(failWip(r, '2', BRANCH), 2, /the branch wip\/demo-t1 exists/);
+});
+
+test('a path with a newline or a control character is printed quoted and cannot forge a line', { skip: process.platform === 'win32' && 'file names with a newline' }, () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    r.put('new\nwip-branch: x', 'forged\n'); r.put('tab\there.txt', 't\n'); r.put('quo"te.txt', 'q\n');
+    const out = lines(ok(failWip(r)));
+    assert.strictEqual(out.filter((l) => l.startsWith('wip-branch:')).length, 1, JSON.stringify(out));
+    assert.strictEqual(out.filter((l) => /^(?:move|mixed|kept):/.test(l)).length, 3, 'one line a path');
+    assert.ok(out.includes('move: "new\\nwip-branch: x"') && out.includes('move: "tab\\there.txt"') && out.includes('move: "quo\\"te.txt"'), JSON.stringify(out));
+    assert.ok(!out.some((l) => l.startsWith('!!')));
+});
+
+test('quotePath: a path with a control character, a quote or a backslash is C-quoted, any other is left as it is', () =>
+{
+    assert.strictEqual(quotePath('src/a b.cs'), 'src/a b.cs');
+    assert.strictEqual(quotePath('caf\u00e9.txt'), 'caf\u00e9.txt');
+    assert.strictEqual(quotePath('a\nb'), '"a\\nb"');
+    assert.strictEqual(quotePath('a\tb\rc'), '"a\\tb\\rc"');
+    assert.strictEqual(quotePath('a\u0001b\u007f'), '"a\\001b\\177"');
+    assert.strictEqual(quotePath('say "hi"'), '"say \\"hi\\""');
+    assert.strictEqual(quotePath('a\\b'), '"a\\\\b"');
+});
+
+// ---- fix round 2 of task 4 ----
+// The card of task `id` names `file` alone.
+const cardFile = (r: Repo, id: string, file: string): void =>
+{
+    const md = fs.readFileSync(mdOf(r), 'utf8').split(/(?=^### Task )/m).map((part) => (part.startsWith(`### Task ${id} `) ? part.replace(/- files: .*/, `- files: ${file}`) : part)).join('');
+    fs.writeFileSync(mdOf(r), md);
+};
+
+test('overlapping tasks: a task that began while this one ran keeps the files it wrote, whichever finished first', () =>
+{
+    const r = gitPlan();
+    cardFile(r, '1', 'src/one.cs');
+    ok(wipCall(r, 'start', '1'));
+    ok(wipCall(r, 'start', '2'));
+    fs.mkdirSync(path.join(r.root, 'src'), { recursive: true });
+    r.put('p1-late.txt', 'task 1 wrote this while task 2 ran\n'); r.put('src/one.cs', 'task 1 card file\n');
+    ok(wipCall(r, 'done', '1', [], AWAY, 'result: ok\n'));
+    const out = lines(ok(failWip(r, '2', 'wip/demo-t2')));
+    assert.ok(out.includes('kept: p1-late.txt - task 1 changed it') && out.includes('kept: src/one.cs - task 1 changed it'), JSON.stringify(out));
+    assert.ok(!out.includes('move: p1-late.txt') && !out.includes('move: src/one.cs'), JSON.stringify(out));
+});
+
+test('overlapping tasks the other way round: a task that began while this one ran is held when this one fails first', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '2'));
+    ok(wipCall(r, 'start', '1'));
+    r.put('p1-late.txt', 'task 1 wrote this\n');
+    ok(wipCall(r, 'done', '1', [], AWAY, 'result: ok\n'));
+    const out = lines(ok(failWip(r, '2', 'wip/demo-t2')));
+    assert.ok(out.includes('kept: p1-late.txt - task 1 changed it'), JSON.stringify(out));
+});
+
+test('a blocked task that resumes while another runs is an overlap too', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    ok(wipCall(r, 'block', '1', [], AWAY, 'needs: a service\n'));
+    ok(wipCall(r, 'start', '2'));
+    ok(wipCall(r, 'start', '1'));
+    r.put('p1-late.txt', 'task 1 wrote this after it resumed\n');
+    ok(wipCall(r, 'done', '1', [], AWAY, 'result: ok\n'));
+    const out = lines(ok(failWip(r, '2', 'wip/demo-t2')));
+    assert.ok(out.includes('kept: p1-late.txt - task 1 changed it'), JSON.stringify(out));
+    assert.ok(!out.includes('move: p1-late.txt'));
+});
+
+test('a task that finished before this one began stays no overlap, by its changes or by its card', () =>
+{
+    const r = gitPlan();
+    cardFile(r, '1', 'src/one.cs'); cardFile(r, '3', 'src/three.cs');
+    ok(wipCall(r, 'start', '1'));
+    r.put('one.txt', 'task 1 work\n');
+    ok(wipCall(r, 'done', '1', [], AWAY, 'result: ok\n'));
+    commitAll(r);
+    ok(wipCall(r, 'start', '2'));
+    fs.mkdirSync(path.join(r.root, 'src'), { recursive: true });
+    r.put('src/one.cs', 'written by task 2\n'); r.put('src/three.cs', 'written by task 2 too\n'); r.put('two.txt', 'task 2\n');
+    const out = lines(ok(failWip(r, '2', 'wip/demo-t2')));
+    assert.ok(out.includes('move: src/one.cs') && out.includes('move: two.txt'), `an earlier finished task's card holds nothing: ${JSON.stringify(out)}`);
+    assert.ok(out.includes('kept: src/three.cs - task 3 changed it'), `a task not yet run still holds its card: ${JSON.stringify(out)}`);
+});
+
+test('a symlinked project root: the plan folder is still no work of a task', { skip: process.platform === 'win32' && 'a directory link' }, () =>
+{
+    const r = gitPlan({ trackDocs: true, linked: true });
+    ok(wipCall(r, 'start', '1'));
+    r.put('n.txt', 'new\n');
+    const out = lines(ok(failWip(r)));
+    assert.ok(out.includes('move: n.txt'), JSON.stringify(out));
+    assert.ok(!out.some((l) => /^(?:move|mixed|kept):/.test(l) && l.includes('.alfred')), JSON.stringify(out));
+    assert.ok(!Object.keys(JSON.parse(fs.readFileSync(r.record, 'utf8')).dirty).some((k) => k.includes('.alfred')), 'nor in the start record');
+});
+
+test("only this plan's own folder is skipped: a file of another plan in the plans folder is the task's work", () =>
+{
+    const r = gitPlan({ trackDocs: true });
+    ok(wipCall(r, 'start', '1'));
+    const other = path.join(r.root, '.alfred', 'docs', 'work', 'plans', 'other');
+    fs.mkdirSync(other, { recursive: true });
+    fs.writeFileSync(path.join(other, 'other.md'), '# other - plan\n');
+    const out = lines(ok(failWip(r)));
+    assert.ok(out.includes('move: .alfred/docs/work/plans/other/other.md'), JSON.stringify(out));
+    assert.ok(!out.some((l) => /^(?:move|mixed|kept):/.test(l) && l.includes('plans/demo/')), JSON.stringify(out));
+});
+
+// ---- fix round 3 of task 4: who finished before is a positive list; everyone else overlaps ----
+const SESSION2 = { CLAUDE_CODE_SESSION_ID: 's-other' };
+const noMoves = (out: string[]): boolean => !out.some((l) => /^(?:move|mixed|kept):/.test(l));
+const unresolved = (x: string, t: string): string => `!! task ${x} ran beside task ${t} with no start record here - list the paths by hand`;
+
+test('the start record lists the tasks done or failed when it was taken, once', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    ok(wipCall(r, 'done', '1', [], AWAY, 'result: ok\n'));
+    ok(wipCall(r, 'start', '2'));
+    const rec2 = layout.taskStartFile(r.root, 's-away', 'demo', '2');
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(rec2, 'utf8')).before, ['1']);
+    ok(wipCall(r, 'block', '2', [], AWAY, 'needs: x\n'));
+    ok(wipCall(r, 'start', '3'));
+    ok(wipCall(r, 'done', '3', [], AWAY, 'result: ok\n'));
+    const bytes = fs.readFileSync(rec2, 'utf8');
+    ok(wipCall(r, 'start', '2'));
+    assert.strictEqual(fs.readFileSync(rec2, 'utf8'), bytes, 'a resume keeps the list it began with');
+});
+
+test('a task that ran while the failing task was blocked holds the files it wrote', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    ok(wipCall(r, 'block', '1', [], AWAY, 'needs: a service\n'));
+    ok(wipCall(r, 'start', '2'));
+    r.put('two-work.txt', 'task 2 work\n');
+    ok(wipCall(r, 'done', '2', [], AWAY, 'result: ok\n'));
+    ok(wipCall(r, 'start', '1'));
+    r.put('one-work.txt', 'task 1 work\n');
+    const out = lines(ok(failWip(r)));
+    assert.ok(out.includes('kept: two-work.txt - task 2 changed it'), JSON.stringify(out));
+    assert.ok(!out.includes('move: two-work.txt'));
+});
+
+test('a task blocked while the failing task ran is no task finished before: with no record here it is named, not guessed', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1', [], SESSION2));
+    ok(wipCall(r, 'block', '1', [], SESSION2, 'needs: a service\n'));
+    ok(wipCall(r, 'start', '2'));
+    r.put('x-work.txt', 'written while task 1 was blocked\n');
+    const out = lines(ok(failWip(r, '2', 'wip/demo-t2')));
+    assert.ok(out.includes(unresolved('1', '2')) && noMoves(out), JSON.stringify(out));
+});
+
+test('a task that began after the failing one and finished before it fails is held, in a chain of three', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    r.put('one.txt', 'task 1 work\n');
+    ok(wipCall(r, 'done', '1', [], AWAY, 'result: ok\n'));
+    commitAll(r);
+    ok(wipCall(r, 'start', '2'));
+    ok(wipCall(r, 'start', '3'));
+    r.put('p2.txt', 'task 2 work\n');
+    ok(wipCall(r, 'done', '2', [], AWAY, 'result: ok\n'));
+    const out = lines(ok(failWip(r, '3', 'wip/demo-t3')));
+    assert.ok(out.includes('kept: p2.txt - task 2 changed it'), JSON.stringify(out));
+    assert.ok(!out.some((l) => l.includes('one.txt')), 'task 1 finished before and left nothing dirty');
+});
+
+test("a task of another session that ran beside this one: no path lines, one line naming it", () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    ok(wipCall(r, 'start', '2', [], SESSION2));
+    r.put('n.txt', 'new\n');
+    ok(wipCall(r, 'done', '2', [], SESSION2, 'result: ok\n'));
+    const out = lines(ok(failWip(r)));
+    assert.ok(out.includes(unresolved('2', '1')), JSON.stringify(out));
+    assert.ok(noMoves(out), JSON.stringify(out));
+    assert.ok(out.includes(`wip-branch: ${BRANCH}`), 'the branch line still prints');
+});
+
+test('a task started with no session id, and a corrupt record, leave no way to tell: the same line and no moves', () =>
+{
+    const bare = gitPlan();
+    ok(wipCall(bare, 'start', '1'));
+    ok(wipCall(bare, 'start', '2', [], {}));
+    ok(wipCall(bare, 'done', '2', [], AWAY, 'result: ok\n'));
+    const a = lines(ok(failWip(bare)));
+    assert.ok(a.includes(unresolved('2', '1')) && noMoves(a), JSON.stringify(a));
+    const torn = gitPlan();
+    ok(wipCall(torn, 'start', '1'));
+    ok(wipCall(torn, 'start', '2'));
+    fs.writeFileSync(layout.taskStartFile(torn.root, 's-away', 'demo', '2'), '{ not json');
+    ok(wipCall(torn, 'done', '2', [], AWAY, 'result: ok\n'));
+    const b = lines(ok(failWip(torn)));
+    assert.ok(b.includes(unresolved('2', '1')) && noMoves(b), JSON.stringify(b));
+});
+
+test('a task done before the failing one began without a record holds nothing, and its card path still moves', () =>
+{
+    const r = gitPlan();
+    cardFile(r, '1', 'src/one.cs');
+    ok(wipCall(r, 'start', '1', [], {}));
+    ok(wipCall(r, 'done', '1', [], {}, 'result: ok\n'));
+    ok(wipCall(r, 'start', '2'));
+    fs.mkdirSync(path.join(r.root, 'src'), { recursive: true });
+    r.put('src/one.cs', 'written by task 2\n'); r.put('two.txt', 'task 2\n');
+    const out = lines(ok(failWip(r, '2', 'wip/demo-t2')));
+    assert.ok(out.includes('move: src/one.cs') && out.includes('move: two.txt'), JSON.stringify(out));
+    assert.ok(!out.some((l) => l.startsWith('!!')), JSON.stringify(out));
+});
+
+test("another plan's engine files are no work of a task; its other files are", () =>
+{
+    const r = gitPlan({ trackDocs: true });
+    ok(wipCall(r, 'start', '1'));
+    const other = path.join(r.root, '.alfred', 'docs', 'work', 'plans', 'other');
+    fs.mkdirSync(other, { recursive: true });
+    for (const name of ['status.json', 'scoring.json', 'status.json.lock', 'status.json.4242.tmp', 'scoring.json.4242.tmp', 'other.md', 'notes.json']) fs.writeFileSync(path.join(other, name), '{}\n');
+    const out = lines(ok(failWip(r)));
+    const base = '.alfred/docs/work/plans/other/';
+    assert.deepStrictEqual(out.filter((l) => l.startsWith('move:')), [`move: ${base}notes.json`, `move: ${base}other.md`]);
+});
+
+test('a start record that cannot be written is said, at the first start and at a resume', () =>
+{
+    const r = gitPlan();
+    fs.mkdirSync(path.join(r.root, '.alfred'), { recursive: true });
+    fs.writeFileSync(path.join(r.root, '.alfred', 'state'), 'a file where the state folder goes\n');
+    const a = lines(ok(wipCall(r, 'start', '1')));
+    assert.ok(a.some((l) => l.startsWith('!! the start record for task 1 could not be written')), JSON.stringify(a));
+    ok(wipCall(r, 'block', '1', [], AWAY, 'needs: x\n'));
+    const b = lines(ok(wipCall(r, 'start', '1')));
+    assert.ok(b.some((l) => l.startsWith('!! the start record for task 1 could not be written')), `a resume with no record: ${JSON.stringify(b)}`);
 });

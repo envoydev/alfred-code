@@ -14,6 +14,7 @@ import { REVIEW_ROW, foreignWords, isolateHookSuite, legacyBlock, reviewedTransc
 import { loadManifest } from '../scripts/install/manifest.mts';
 import { GIT_BUDGET_MS, gitTimedOut } from '../stack/hooks/guard-ungated-commit-command.mts';
 import { must } from '../scripts/test-assert.mts';
+import { forty, runIn, scratchRepo } from './auto-run-fixture.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 // ownTmp: the suite and every hook it spawns make their temp dirs under one dir of their own, removed after the run.
 isolateHookSuite({ ownTmp: true });
@@ -44,28 +45,10 @@ process.env.CLAUDE_PROJECT_DIR = fs.mkdtempSync(path.join(TMP, 'root-'));
 const REVIEWED_TYPED = JSON.stringify({ type: 'user', timestamp: '2026-11-27T09:00:00Z', message: { role: 'user', content: 'commit it' } });
 const REVIEWED = reviewedTranscript(TMP, [REVIEWED_TYPED]);
 
-// A block is an ask or a deny now (guards ask, D3); `legacyBlock` reads it as the exit 2 with the reason on stderr these cases were written for.
-const runIn = (hook: string, payload: Payload, opts: RunOpts): HookRun =>
-  legacyBlock(spawnSync(process.execPath, [path.join(HOOKS, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));
 const gateFull = (dir: string, command: string, env: Env = {}) => runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command }, transcript_path: REVIEWED }, {
   env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...env }, cwd: dir,
 });
 const gateIn = (dir: string, command: string, env: Env = {}) => gateFull(dir, command, env).status;
-
-function forty() { return Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n'); }
-
-// A dirty repo, no remote - for the COMMIT-GATE cases (mirrors guard-hooks.test.mts's scratchRepo).
-function scratchRepo(ext = 'txt') {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-repo-'));
-  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
-  git('init', '-q');
-  git('config', 'user.email', 't@example.com');
-  git('config', 'user.name', 'test');
-  fs.writeFileSync(path.join(dir, `a.${ext}`), 'seed\n');
-  git('add', '-A'); git('commit', '-qm', 'seed');
-  for (const f of ['a', 'b', 'c']) fs.writeFileSync(path.join(dir, `${f}.${ext}`), forty());
-  return dir;
-}
 
 // A clone with a real upstream, so `git log @{u}..HEAD` / `git diff @{u}..HEAD` answer - the
 // PUSH-GATE cases need both the nothing-to-publish exemption and the scope check's diff source.

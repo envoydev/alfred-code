@@ -20,6 +20,7 @@ import type { Ledger } from '../scripts/install/stamp-command.mts';
 // expanded twice passes the same one.
 import { randomUUID } from 'node:crypto';
 import environment from '../meta/environment.json' with { type: 'json' };
+import { autoStamp, marker, nextId, openRun, transcript as fixtureTranscript } from './auto-run-fixture.mts';
 const require = createRequire(import.meta.url);
 isolateHookSuite();
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
@@ -44,7 +45,6 @@ interface LedgerRow { kind?: string; reason?: string; mode?: string; detail?: { 
 interface Question { question: string; header: string; multiSelect: boolean; options: { label: string; description: string }[] }
 interface Result { status: ReturnType<typeof verdictResult>['status']; stdout: string; stderr: string }
 
-let n = 0;
 function project(): Project
 {
     const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
@@ -53,25 +53,7 @@ function project(): Project
     fs.mkdirSync(approvals, { recursive: true });
     return { root, gate: path.join(approvals, 'APPROVAL'), legacy: path.join(root, '.alfred', 'docs', 'flow', 'APPROVAL'), blocks: path.join(root, '.alfred', 'statistics', 'hook-blocks') };
 }
-// An interactive transcript: the first message's context, then the newest one's.
-function transcript(rows: Row[] = [], model = 'claude-opus-5-5', ctx = 30000): string
-{
-    const p = path.join(TMP, `t-${++n}.jsonl`);
-    // 11 minutes old: past AWAY_AFTER_MS, so the user reads as away and a live stamp still answers (task 9); a case of a user who
-    // is present ages its own rows (typedAgo).
-    const at = new Date(Date.now() - AWAY_AFTER_MS - 60000).toISOString();
-    const base: Row[] = [
-        // The typed turns a live AUTO stamp is proven by (audit 2026-10-30 HK-03, hook-prelude.mts autoStampVerified): the
-        // user's mode command, in the harness's tagged shape, and the hand-written waiver's words.
-        { type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content: '<command-message>alfred-code:mode:auto-run</command-message>\n<command-name>/alfred-code:mode:auto-run</command-name>\n<command-args>on</command-args>' } },
-        { type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content: [{ type: 'text', text: 'take every recommendation' }] } },
-        { type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content: [{ type: 'text', text: 'go' }] } },
-        { type: 'assistant', entrypoint: 'cli', timestamp: at, message: { id: `m${++n}`, model, role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage: { cache_creation_input_tokens: 20000 } } },
-        { type: 'assistant', entrypoint: 'cli', timestamp: at, message: { id: `m${++n}`, model, role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage: { cache_read_input_tokens: ctx } } },
-    ];
-    fs.writeFileSync(p, [...base, ...rows].map((r) => JSON.stringify(r)).join('\n') + '\n');
-    return p;
-}
+const transcript = (rows: Row[] = [], model = 'claude-opus-5-5', ctx = 30000): string => fixtureTranscript(TMP, rows, model, ctx);
 // The window keys an install seeds (absent-only, meta/environment.json): an unset tier reads as the default's trigger.
 const WINDOW_SEEDS = { ALFRED_CODE_CONTEXT_WINDOW_FOR_1M: '400000', ALFRED_CODE_CONTEXT_WINDOW_FOR_300K: '280000',
     ALFRED_CODE_CONTEXT_WINDOW_FOR_200K: '180000', ALFRED_CODE_CONTEXT_WINDOW_DEFAULT: '180000' };
@@ -85,11 +67,6 @@ const run = (hook: string, payload: Row, env: Env = {}): Result =>
     return { ...verdict, stdout: spawned.stdout, stderr: String(verdict.stderr) };
 };
 const rows = (p: Project, sid: string): LedgerRow[] => { try { return fs.readFileSync(path.join(p.blocks, `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
-const autoStamp = (p: Project, sid: string, extra = '') => fs.writeFileSync(p.gate, `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n${extra}`);
-// The run marker (stack-modes spec section 2): open while a run in auto-run goes; the Stop hold and the dispatch guard read it.
-const marker = (p: Project, sid: string) => path.join(p.root, '.alfred', 'state', 'sessions', `AUTO-RUN-${sid}`);
-const openRun = (p: Project, sid: string, skill = 'loop-code-quality') => { fs.mkdirSync(path.dirname(marker(p, sid)), { recursive: true });
-    fs.writeFileSync(marker(p, sid), `skill: ${skill}\nprompt: 0123456789ab\nat: ${new Date().toISOString()}\n`); };
 const sub = (p: Project, sid: string, prompt: string, t: string, env: Env = {}, extra: Row = {}) => run('guard-fresh-session-start.js', { hook_event_name: 'UserPromptSubmit', session_id: sid, cwd: p.root, transcript_path: t, prompt, ...extra },
     { CLAUDE_PROJECT_DIR: p.root, ...(p.env || {}), ...env });
 
@@ -807,7 +784,7 @@ test('auto-mode asks: the pay-for-seats idiom and the fresh-session cost line ar
         input: { file_path: path.join(p.root, '.alfred/docs/plans/2026-10-16-x.md'), old_string: 'Approved:', new_string: 'Approved: yes\nCompleted: 2026-10-16' } }] } };
     const cycle = () => transcript([{ type: 'user', message: { role: 'user', content: '<command-name>/task-solve</command-name>' } }, completed,
         { type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'text', text: 'now the manager view' }] } },
-        { type: 'assistant', entrypoint: 'cli', message: { id: `m${++n}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage: { cache_read_input_tokens: 362000 } } }]);
+        { type: 'assistant', entrypoint: 'cli', message: { id: `m${nextId()}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage: { cache_read_input_tokens: 362000 } } }]);
     const outward = q('Result: design done. Ship it?', ['Push the branch (Recommended)', 'Stop']);
     const waits = ask(p, 'pay1', [outward], { transcript_path: cycle() });
     assert.strictEqual(waits.status, 0, `auto-mode: an outward ask waits for the user, never sent back for a fresh option: ${waits.stderr}`);
@@ -1502,7 +1479,7 @@ const read = (dir: string, name = 'settings.json') => JSON.parse(fs.readFileSync
 function throughStamp(managed: ReturnType<typeof settings.writeSettings>['managed'] | Partial<Ledger>): PriorLedger
 {
     assert.ok(managed !== undefined);
-    const file = path.join(TMP, `stamp-${++n}`);
+    const file = path.join(TMP, `stamp-${nextId()}`);
     fs.writeFileSync(file, renderLedger(managed).join('\n') + '\n');
     const ledger = readLedger(file);
     assert.ok(ledger !== null);
@@ -1780,7 +1757,7 @@ test('auto-mode asks: a live stamp and a present user still take no fresh-sessio
     // the finished cycle, then a typed prompt `typedMs` ago and a measured carry of 362k
     const cycle = (typedMs: number) => typedAgo(typedMs, [{ type: 'user', timestamp: new Date(Date.now() - typedMs - 60000).toISOString(), message: { role: 'user', content: '<command-name>/task-solve</command-name>' } }, completed,
         { type: 'user', entrypoint: 'cli', timestamp: new Date(Date.now() - typedMs).toISOString(), message: { role: 'user', content: [{ type: 'text', text: 'now the manager view' }] } },
-        { type: 'assistant', entrypoint: 'cli', timestamp: new Date().toISOString(), message: { id: `m${++n}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage: { cache_read_input_tokens: 362000 } } }]);
+        { type: 'assistant', entrypoint: 'cli', timestamp: new Date().toISOString(), message: { id: `m${nextId()}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage: { cache_read_input_tokens: 362000 } } }]);
     const next = [q('Result: design done. Start the build?', ['Start the build (Recommended)', 'Stop'])];
     const r = ask(p, 'fr1', next, { transcript_path: cycle(3 * 60 * 1000) });
     assert.strictEqual(r.status, 0, `no fresh-option deny while the stamp is live: ${r.stderr}`);
@@ -2226,10 +2203,10 @@ const compactSwitch = (p: Project, sid: string) => path.join(p.root, '.alfred', 
 // A transcript with no typed row that turns auto-run on: the mode command's saved variable needs none, and a stamp file needs one (R5).
 function bareTranscript()
 {
-    const p = path.join(TMP, `bare-${++n}.jsonl`);
+    const p = path.join(TMP, `bare-${nextId()}.jsonl`);
     const at = new Date(Date.now() - 60000).toISOString();
     fs.writeFileSync(p, [{ type: 'user', entrypoint: 'cli', timestamp: at, message: { role: 'user', content: 'go' } },
-        { type: 'assistant', entrypoint: 'cli', timestamp: at, message: { id: `m${++n}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage: { cache_read_input_tokens: 30000 } } }]
+        { type: 'assistant', entrypoint: 'cli', timestamp: at, message: { id: `m${nextId()}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage: { cache_read_input_tokens: 30000 } } }]
         .map((r) => JSON.stringify(r)).join('\n') + '\n');
     return p;
 }
@@ -2303,7 +2280,7 @@ test('mode command: auto-run on beside another session\'s live stamped run is no
 {
     const p = project();
     const t = bareTranscript();
-    const other = `live-${++n}`;
+    const other = `live-${nextId()}`;
     autoStamp(p, other);
     fs.writeFileSync(path.join(path.dirname(t), `${other}.jsonl`), '');
     const before = fs.readFileSync(p.gate, 'utf8');

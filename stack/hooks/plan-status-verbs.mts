@@ -2,6 +2,7 @@ import { CAPS, isApprovalMode } from './plan-status-model.mts';
 import type { Approval, Ctx, Done, PlanRef, Status, Task } from './plan-status-model.mts';
 import { fold, newTask, parseCards, parseStdin, tasksLine } from './plan-status-plan.mts';
 import { cut, labelled, mutate, syncFromMarkdown, usage } from './plan-status-mutate.mts';
+import { failLines, startLines, wipRefusal } from './plan-status-wip-store.mts';
 
 
 const GATE_LABELS = ['Oriented', 'Asked', 'Decisions', 'Scope', 'Existence', 'Passes', 'Findings', 'Gated'];
@@ -166,15 +167,17 @@ function taskVerb(plan: PlanRef, ctx: Ctx, verb: string, move: (t: Task, c: Ctx,
 export function verbStart(plan: PlanRef, ctx: Ctx): Done
 {
     const session = ctx.env.CLAUDE_CODE_SESSION_ID || null;
-    return taskVerb(plan, ctx, 'start', (t, c) =>
+    return taskVerb(plan, ctx, 'start', (t, c, status) =>
     {
         if (t.status === 'done') return { refused: `task ${t.id} is done - reopen it first` };
         if (t.status === 'in_progress')
             return { warn: t.by && session && t.by !== session ? [`!! task ${t.id} was started by another session (${t.by.slice(0, 8)})`] : [] };
+        const was = t.status;
         t.status = 'in_progress';
         if (t.startedAt === null) t.startedAt = c.at;
         t.by = session;
-        return null;
+        // a blocked task that goes on is the same attempt and keeps its record; a todo or a failed one begins again
+        return { warn: startLines(c, plan, t.id, was === 'blocked' ? 'keep' : 'write', status.tasks.filter((x) => x.id !== t.id && (x.status === 'done' || x.status === 'failed')).map((x) => x.id)) };
     });
 }
 
@@ -196,7 +199,7 @@ export function verbBlock(plan: PlanRef, ctx: Ctx): Done
     const { needs } = labelled(ctx.stdin, { needs: CAPS.field });
     return taskVerb(plan, ctx, 'block', (t) =>
     {
-        if (t.status !== 'in_progress') return { refused: `task ${t.id} is not in_progress` };
+        if (t.status !== 'in_progress' && t.status !== 'todo') return { refused: `task ${t.id} is not in_progress or todo` };
         Object.assign(t, { status: 'blocked', needs: needs || null });
         return null;
     });
@@ -205,11 +208,16 @@ export function verbBlock(plan: PlanRef, ctx: Ctx): Done
 export function verbFail(plan: PlanRef, ctx: Ctx): Done
 {
     const { why } = labelled(ctx.stdin, { why: CAPS.field });
-    return taskVerb(plan, ctx, 'fail', (t) =>
+    const wip = ctx.flags['wip-branch'];
+    return taskVerb(plan, ctx, 'fail', (t, c, status) =>
     {
-        if (t.status !== 'in_progress' && t.status !== 'blocked') return { refused: `task ${t.id} is not in_progress or blocked` };
-        Object.assign(t, { status: 'failed', why: why || null });
-        return null;
+        // with a wip branch, a task already failed is asked again: its status stays and the lines print once more
+        const again = wip !== undefined && t.status === 'failed';
+        if (!again && t.status !== 'in_progress' && t.status !== 'blocked') return { refused: `task ${t.id} is not in_progress or blocked` };
+        const refused = wip === undefined ? null : wipRefusal(c, plan.id, t, wip);
+        if (refused) return { refused };
+        if (!again) Object.assign(t, { status: 'failed', why: why || null });
+        return wip === undefined ? null : { warn: failLines(c, plan, status, t, wip) };
     });
 }
 

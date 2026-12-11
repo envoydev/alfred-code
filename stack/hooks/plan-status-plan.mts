@@ -16,7 +16,7 @@ export const VERBS = {
 export const TASK_VERBS = ['start', 'done', 'block', 'fail', 'reopen', 'add-task', 'drop'];
 export const STDIN_VERBS = ['gate', 'approve', 'redesign', 'done', 'block', 'fail', 'reopen', 'add-task', 'drop', 'cursor', 'decide',
     'deviate', 'conformance', 'complete'];
-export const VALUE_FLAGS = ['plan', 'task', 'after', 'mode'];
+export const VALUE_FLAGS = ['plan', 'task', 'after', 'mode', 'wip-branch'];
 // The one-line stdin labels each verb reads, also taken as `--<label> <text>` - the shape a run reaches for first (PF1
 // A/B rep round, 2026-11-14: 3 of 3 auto-close runs wrote `complete --suite ...`, one never closed). The gate's block
 // and add-task's card stay stdin only: each is many lines.
@@ -36,7 +36,7 @@ export const TAKES: Record<string, { flags: string[]; need: string[] }> = {
     start: { flags: ['plan', 'task'], need: ['plan', 'task'] },
     done: { flags: ['plan', 'task'], need: ['plan', 'task'] },
     block: { flags: ['plan', 'task'], need: ['plan', 'task'] },
-    fail: { flags: ['plan', 'task'], need: ['plan', 'task'] },
+    fail: { flags: ['plan', 'task', 'wip-branch'], need: ['plan', 'task'] },
     reopen: { flags: ['plan', 'task'], need: ['plan', 'task'] },
     'add-task': { flags: ['plan', 'after'], need: ['plan'] },
     drop: { flags: ['plan', 'task'], need: ['plan', 'task'] },
@@ -168,6 +168,22 @@ export function parseCards(markdown: string)
     const bare = cards.find((c) => c.estimateMin === null);
     if (bare && cards.some((c) => c.estimateMin !== null)) problems.push(`estimates on some cards only (none on task ${bare.id})`);
     return { title, cards: cards.map(({ id, title: t, estimateMin }) => ({ id, title: t, estimateMin })), problems };
+}
+
+// The text of one task's card in a plan's Markdown, from its heading to the next heading, outside the fenced blocks; null where no card has the id.
+export function cardOf(markdown: string, id: string): string | null
+{
+    const lines = String(markdown || '').replace(/\r\n?/g, '\n').split('\n');
+    const outside = outsideFences(lines);
+    let from = -1;
+    for (let i = 0; i < lines.length; i++)
+    {
+        if (!outside[i]) continue;
+        const line = lines[i] ?? '';
+        if (from >= 0 && (CARD_RE.test(line) || /^#{1,3} /.test(line))) return lines.slice(from, i).filter((_, k) => outside[from + k]).join('\n');
+        if (CARD_RE.exec(line)?.[1] === id) from = i;
+    }
+    return from >= 0 ? lines.slice(from).filter((_, k) => outside[from + k]).join('\n') : null;
 }
 
 export function counts(status: Status)
