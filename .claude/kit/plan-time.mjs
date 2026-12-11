@@ -20,6 +20,7 @@
 // `(waited)` marks already in it are kept; `--change` adds one line, `--waited` marks a step. `--now` fixes the clock
 // for tests. Exits 0, or 1 with the reason on stderr when an argument or the plan file is not usable.
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -326,6 +327,8 @@ function parseArguments(argv)
         else positional.push(argument);
     }
     if (positional.length !== 2) throw new Error('usage: plan-time.mjs <plan.json> <document.md> [--start <id>] [--done <id>] [--skip <id>] [--change <text>] [--waited <id>]... [--now <ISO time>]');
+    if (now !== null && actions.length > 0 && process.env.PLAN_TIME_TEST_NOW !== '1')
+        throw new Error('--now is for tests: a state flag takes its time from the clock');
     const date = now === null ? new Date() : new Date(now);
     if (Number.isNaN(date.getTime())) throw new Error(`--now is not a time: ${now}`);
     return { planFile: positional[0], documentFile: positional[1], waited, change, actions, now: date };
@@ -465,16 +468,38 @@ function checkedWritablePlan(argument, root, cwd)
     return real;
 }
 
-// Writes the text to a temp file in the target's folder, then renames it over the target. The temp file never stays.
-export function writeFileAtomic(target, text)
+// Writes the text to a temp file in the target's folder, then renames it over the target, which keeps the target's mode.
+// The temp file is created with `wx`, so a name already taken - a file, a link, a folder - stops the call and is left
+// as it is; the temp file is removed only when this call made it and the rename did not move it.
+export function writeFileAtomic(target, text, tempName = `.${path.basename(target)}.${randomBytes(6).toString('hex')}.tmp`)
 {
-    const temp = path.join(path.dirname(target), `.${path.basename(target)}.${process.pid}.${Date.now()}.tmp`);
+    const temp = path.join(path.dirname(target), tempName);
+    let mode;
+    try { mode = fs.statSync(target).mode & 0o777; }
+    catch (err) { if (err.code !== 'ENOENT') throw err; }
+    let descriptor;
+    try { descriptor = fs.openSync(temp, 'wx', mode ?? 0o666); }
+    catch (err)
+    {
+        if (err.code === 'EEXIST') throw new Error(`the temp file ${tempName} already exists, and was left as it is`);
+        throw err;
+    }
+    let moved = false;
     try
     {
-        fs.writeFileSync(temp, text, { flag: 'wx' });
+        try { if (mode !== undefined) fs.fchmodSync(descriptor, mode); }
+        catch { /* a system with no file modes keeps its own */ }
+        fs.writeSync(descriptor, text);
+        fs.closeSync(descriptor);
+        descriptor = undefined;
         fs.renameSync(temp, target);
+        moved = true;
     }
-    finally { fs.rmSync(temp, { force: true }); }
+    finally
+    {
+        if (descriptor !== undefined) fs.closeSync(descriptor);
+        if (!moved) fs.rmSync(temp, { force: true });
+    }
 }
 
 function main(argv)
@@ -500,9 +525,14 @@ function main(argv)
 
     const onDrop = (line) => console.error(`plan-time: dropped from the ${HEADING} section: ${line}`);
     const result = applyTimeSection(documentText, { steps, now, waited: new Set(waited), change, onDrop });
+    // The document goes first: a call that fails there has changed nothing, so it can run again.
+    try
+    {
+        fs.mkdirSync(path.dirname(documentPath), { recursive: true });
+        fs.writeFileSync(documentPath, result);
+    }
+    catch { throw new Error(`cannot write the document ${documentFile}`); }
     if (actions.length > 0) writeFileAtomic(planPath, `${JSON.stringify(plan, null, 2)}\n`);
-    fs.mkdirSync(path.dirname(documentPath), { recursive: true });
-    fs.writeFileSync(documentPath, result);
     for (const { kind, id } of actions) console.log(`plan-time: ${id} ${kind === 'start' ? 'started' : kind === 'done' ? 'done' : 'skipped'}`);
     console.log(`plan-time: wrote the ${HEADING} section of ${documentFile} (${steps.length} steps)`);
 }
