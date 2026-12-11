@@ -7,8 +7,8 @@ import path from 'node:path';
 import { DISPATCH, ENTRY, HOOKS, DOWNLOAD_RUN, decisionOf, hooksWithout, project, reasonOf, runHook, screenCall, shellCall } from './guard-web-command-fixture.mts';
 
 const SEAT = { agent_id: 'seat-1' };
-// The two characters the files may spell outside ASCII: the typographic apostrophe, and the squared plus that stands for the Windows key. Neither is a language.
-const ALLOWED = new Set([0x2019, 0x229e]);
+// The characters the files may spell outside ASCII: the typographic apostrophe, the key glyphs of the Windows and command keys, and the marks that show nothing. None is a language.
+const ALLOWED = new Set([0x2019, 0x229e, 0x2318, 0x200b, 0x200c, 0x200d, 0x2060, 0xfeff]);
 
 test('a seat\'s shell deny carries no Recommended line, on every route; a user\'s ask keeps it', () =>
 {

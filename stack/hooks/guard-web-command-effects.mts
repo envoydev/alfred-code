@@ -6,7 +6,7 @@ import path from 'node:path';
 import { neverSetUp, sweepStale, verdictFields } from './hook-prelude.mts';
 import { statePath, statsPath } from './layout.mts';
 import {
-    FILE_EXTENSION, FILE_TAIL, HEX_BYTES, HOOK, HOOK_BLOCKS, LEDGER_REASON_MAX, MARK_INFIX, MAX_FILES, NAME_RETRIES, NO_SESSION, PREFIX, PRUNE_MS, SESSION_UNSAFE, SESSIONS_KIND, STATE_VERSION,
+    FILE_EXTENSION, FILE_TAIL, HEX_BYTES, HOOK, HOOK_BLOCKS, LEDGER_REASON_MAX, MARK_INFIX, MARK_REFRESH_MS, MAX_FILES, NAME_RETRIES, NO_SESSION, PREFIX, PRUNE_MS, SESSION_UNSAFE, SESSIONS_KIND, STATE_VERSION,
 } from './guard-web-command-constants.mts';
 import type { Env, MarkKind, Payload, WebIo, WebMark, WebRecord, WebState } from './guard-web-command-types.mts';
 
@@ -168,6 +168,9 @@ export function webIo(root: string, env: Env): WebIo
         try
         {
             fs.mkdirSync(dir, { recursive: true });
+            pruneOld(dir, session);
+            // a mark of this kind written a moment ago already holds the window: a loop of screen calls adds no file per call
+            if (read(session).marks.some((held) => held.mark === entry.mark && entry.at >= held.at && entry.at - held.at < MARK_REFRESH_MS)) return;
             writeNew(dir, session, MARK_INFIX, entry.at, entry);
         }
         catch { /* as for a record */ }

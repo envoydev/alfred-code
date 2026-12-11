@@ -1547,7 +1547,8 @@ says, and tell you. What asks now:
 - A shell call that runs a download or the clipboard as code (`curl ... | sh`, `iex (irm ...)`, `pbpaste | sh`, an
   encoded PowerShell command), whatever the page said.
 - A shell call that repeats a risky line of a page this session read, even when it looks plain alone.
-- A computer-use call that opens a terminal app, types or pastes into one, or writes the clipboard with such a command.
+- A computer-use call that opens a terminal app, or types or pastes into one. Typed text, or text written to the clipboard,
+  that is itself such a command is refused, with the way round: tell you what the page asked for and stop that part.
   Read-only calls (a screenshot, a window list) do not ask.
 
 Ordinary docs work goes on: `npm install`, `pip install`, `git clone` and `curl -o` from a vendor page do not ask. A

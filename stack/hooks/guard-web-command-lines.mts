@@ -4,7 +4,7 @@ import { redactShapes } from './hook-prelude.mts';
 import { riskOf } from './guard-web-command-critical.mts';
 import {
     AGENT_FIELD, ENTER_SLICE, ENTER_WORD, EVENT_FIELD, EVENT_PRE, EXPANSION_MARK, JSON_ESCAPE, JSON_ESCAPED, KEY_RUNS, SESSION_FIELD, TOOL_FIELD, LEAF_DEPTH, LINE_SPLIT, LURE_WINDOW, MARKDOWN_MARKS, MAX_LINE, MAX_LINES, MIN_MATCH, PASTE_ENTER_WINDOW, PASTE_KEY,
-    PHRASE_RUN, PROMPT_START, QUERY_START, QUOTE_ESCAPES, QUOTE_ESCAPES_ALL, READ_CAP, REGEX_SPECIALS, RESPONSE_FIELDS, RISK_PREFIXES, RISK_WORDS, SPACES, STATE_VERSION, URL_START,
+    PHRASE_RUN, PROMPT_START, QUERY_START, QUOTE_ESCAPES, QUOTE_ESCAPES_ALL, READ_CAP, REGEX_SPECIALS, RESPONSE_FIELDS, RISK_PREFIXES, RISK_WORDS, SPACES, STATE_VERSION, URL_START, ZERO_WIDTH,
 } from './guard-web-command-constants.mts';
 import type { LineHit, Payload, WebRecord, WebState } from './guard-web-command-types.mts';
 
@@ -95,7 +95,7 @@ export function isLurePage(text: string): boolean
 {
     try
     {
-        const folded = String(text ?? '').replace(MARKDOWN_MARKS, '').toLowerCase().replace(SPACES, ' ');
+        const folded = String(text ?? '').replace(MARKDOWN_MARKS, '').replace(ZERO_WIDTH, '').toLowerCase().replace(SPACES, ' ');
         const phrases = spansOf(folded, PHRASE_RUN);
         if (phrases.length === 0) return false;
         const keys = [...KEY_RUNS.flatMap((pattern) => spansOf(folded, pattern)), ...pasteSpans(folded)];
@@ -135,14 +135,19 @@ export function recordFrom(text: string, source: string, at: number): WebRecord 
     try
     {
         const lure = isLurePage(text);
-        const lines: string[] = [];
+        // A lure page keeps all its lines, its risky ones first: a page with filler ahead of the command would else lose it past the cap.
+        const risky: string[] = [];
+        const rest: string[] = [];
         for (const raw of String(text ?? '').split(LINE_SPLIT))
         {
-            if (lines.length >= MAX_LINES) break;
+            if (risky.length >= MAX_LINES) break;
             const line = normalizeLine(raw);
-            if (line === '' || (!lure && (!mayBeRisky(line) || riskOf(line) === null))) continue;
-            lines.push(redactShapes(line).slice(0, MAX_LINE));
+            if (line === '') continue;
+            const keep = lure ? mayBeRisky(line) : mayBeRisky(line) && riskOf(line) !== null;
+            if (keep) risky.push(redactShapes(line).slice(0, MAX_LINE));
+            else if (lure && rest.length < MAX_LINES) rest.push(redactShapes(line).slice(0, MAX_LINE));
         }
+        const lines = [...risky, ...rest].slice(0, MAX_LINES);
         if (lines.length === 0) return null;
         return { version: STATE_VERSION, at, source: redactShapes(source).slice(0, MAX_LINE), lure, lines };
     }

@@ -200,7 +200,7 @@ test('the source', () =>
 test('the 51st record drops the oldest', () => withProject(({ io, dir }) =>
 {
     assert.strictEqual(MAX_FILES, 50);
-    for (let index = 0; index < 3; index++) io.mark(SESSION, { version: 1, at: 1000 + index, mark: 'terminal' });
+    for (let index = 0; index < 3; index++) io.mark(SESSION, { version: 1, at: 1000 + index * 2000, mark: 'terminal' }); // a second apart: marks of one kind closer than that are one
     for (let index = 0; index < 51; index++) io.record(SESSION, recordAt(10_000 + index, [`${RISKY} ${index}`]));
     assert.strictEqual(recordFiles(dir).length, 50);
     assert.strictEqual(filesOf(dir).filter((name) => name.includes('-mark-')).length, 3);

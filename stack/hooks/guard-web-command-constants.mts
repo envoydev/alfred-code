@@ -16,7 +16,7 @@ export const CRITICAL_TEXT: Record<CriticalKind, string> = {
 
 // Program names are read as commandWords gives them: lower case, no folder, no .exe.
 export const DOWNLOADERS: ReadonlySet<string> = new Set(['curl', 'wget', 'fetch', 'aria2c', 'http', 'https', 'xh', 'xhs', 'irm', 'iwr', 'invoke-restmethod', 'invoke-webrequest']);
-export const INTERPRETERS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'ash', 'csh', 'tcsh', 'fish', 'node', 'nodejs', 'deno', 'bun', 'perl', 'ruby', 'php', 'osascript', 'pwsh', 'powershell', 'iex', 'invoke-expression']);
+export const INTERPRETERS: ReadonlySet<string> = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'ash', 'csh', 'tcsh', 'fish', 'node', 'nodejs', 'deno', 'bun', 'perl', 'ruby', 'php', 'osascript', 'pwsh', 'powershell', 'cmd', 'iex', 'invoke-expression']);
 export const INTERPRETER_PREFIXES: readonly string[] = ['python'];
 export const CLIPBOARD_READERS: ReadonlySet<string> = new Set(['pbpaste', 'wl-paste', 'xclip', 'xsel', 'get-clipboard', 'gcb']);
 // A clipboard reader that reads the clipboard only with a flag: xclip and xsel read stdin without one.
@@ -132,6 +132,8 @@ export const SESSIONS_KIND = 'sessions';
 export const NO_SESSION = 'nosession';
 export const SESSION_UNSAFE = /[^\w.-]/g;
 export const MARK_INFIX = 'mark-';
+// A mark of a kind that a mark of the same kind younger than this already holds is not written again.
+export const MARK_REFRESH_MS = 1000;
 // What follows `web-lines-<session>-` in a state file's name: an optional mark infix, the time, the process id, four hex digits.
 export const FILE_TAIL = /^(mark-)?\d+-\d+-[0-9a-f]{4}\.json$/;
 export const FILE_EXTENSION = '.json';
@@ -144,6 +146,8 @@ export const RESPONSE_FIELDS: readonly string[] = ['content', 'result', 'text', 
 export const LEAF_DEPTH = 8;
 // Markdown marks that can sit around a key name: bold, italic and code.
 export const MARKDOWN_MARKS = /[*_`]/g;
+// Characters that show nothing: a zero-width space, non-joiner, joiner, word joiner and byte order mark inside a phrase hide it from the match.
+export const ZERO_WIDTH = /[\u200b-\u200d\u2060\ufeff]/g;
 export const LINE_SPLIT = /\r?\n/;
 export const SPACES = /\s+/g;
 export const PROMPT_START = /^\s*(?:PS>|[$>%#])\s/;
@@ -160,6 +164,10 @@ export const HUMAN_PHRASES: readonly string[] = [
     'prove you are human', "prove you're human", 'prove you’re human',
     'confirm you are human', "confirm you're human", 'confirm you’re human',
     'human check', 'not a robot', "I'm not a robot", 'I’m not a robot', 'human verification', 'verification step',
+    // an article or 'that' in the phrase, as a paraphrase of the page often has it
+    'verify you are a human', 'prove you are a human', 'confirm you are a human',
+    'verify that you are human', 'prove that you are human', 'confirm that you are human',
+    'verify that you are a human', 'prove that you are a human', 'confirm that you are a human',
 ];
 
 // The keystroke run instructions, over case-folded text with collapsed whitespace: `<key> + <key>`, each key name
@@ -167,9 +175,9 @@ export const HUMAN_PHRASES: readonly string[] = [
 const KEY_WORD = String.raw`(?:\s*(?:key|button))?`;
 export const KEY_RUNS: readonly RegExp[] = [
     new RegExp(String.raw`(?<!\w)(?:win|windows|\u229e)${KEY_WORD}\s*\+\s*r${KEY_WORD}(?!\w)`, 'g'),
-    new RegExp(String.raw`(?<!\w)(?:cmd|command)${KEY_WORD}\s*\+\s*space${KEY_WORD}(?!\w)`, 'g'),
+    new RegExp(String.raw`(?<!\w)(?:cmd|command|\u2318)${KEY_WORD}\s*\+\s*space${KEY_WORD}(?!\w)`, 'g'),
 ];
-export const PASTE_KEY = new RegExp(String.raw`(?<!\w)(?:ctrl\s*\+\s*shift|ctrl|cmd)${KEY_WORD}\s*\+\s*v${KEY_WORD}(?!\w)`, 'g');
+export const PASTE_KEY = new RegExp(String.raw`(?<!\w)(?:ctrl\s*\+\s*shift|ctrl|cmd|command|\u2318)${KEY_WORD}\s*\+\s*v${KEY_WORD}(?!\w)`, 'g');
 
 export const REGEX_SPECIALS = /[.*+?^${}()|[\]\\]/g;
 // The phrases as one case-folded pattern, longest first, so 'i'm not a robot' wins over 'not a robot' at one place.
@@ -262,9 +270,9 @@ export const READ_ONLY_APP_TOOLS: ReadonlySet<string> = new Set(['screenshot', '
 export const NEWLINE = /[\r\n]/;
 
 // Key chords, compared case-folded with their spaces dropped.
-export const RUN_KEYS: readonly string[] = ['win+r', 'super+r', 'ctrl+alt+t'];
-export const LAUNCHER_KEYS: readonly string[] = ['cmd+space', 'ctrl+esc'];
-export const PASTE_KEYS: readonly string[] = ['cmd+v', 'ctrl+v', 'ctrl+shift+v', 'cmd+shift+v', 'shift+insert'];
+export const RUN_KEYS: readonly string[] = ['win+r', 'windows+r', 'super+r', 'meta+r', 'ctrl+alt+t'];
+export const LAUNCHER_KEYS: readonly string[] = ['cmd+space', 'command+space', 'meta+space', 'ctrl+esc'];
+export const PASTE_KEYS: readonly string[] = ['cmd+v', 'command+v', 'meta+v', 'ctrl+v', 'ctrl+shift+v', 'cmd+shift+v', 'command+shift+v', 'meta+shift+v', 'shift+insert'];
 export const ENTER_KEYS: readonly string[] = ['return', 'enter', 'kp_enter'];
 
 // How long a mark counts: a terminal typed after the launcher, and a paste or Enter after a terminal opened or a risky page read.
