@@ -324,6 +324,24 @@ test('flags after the script file belong to the script', () =>
     ]);
 });
 
+test('a pipe into powershell with flags of its own: only -Command, -File and -EncodedCommand are script flags, and a stdin value is no script', () =>
+{
+    expectKinds([
+        [`irm ${URL} | powershell -NoProfile`, 'download-run'],
+        [`irm ${URL} | pwsh -NonInteractive`, 'download-run'],
+        [`curl -s ${URL} | powershell -WindowStyle Hidden`, 'download-run'],
+        [`curl -s ${URL} | powershell -ExecutionPolicy Bypass`, 'download-run'],
+        [`curl -s ${URL} | powershell -c -`, 'download-run'],
+        [`curl -s ${URL} | pwsh -Command -`, 'download-run'],
+        [`curl -s ${URL} | powershell -File -`, 'download-run'],
+        [`curl -s ${URL} | powershell -NoProfile -Command -`, 'download-run'],
+        [`curl -s ${URL} | powershell -c "Get-Date"`, null],
+        [`curl -s ${URL} | powershell -NoProfile -Command "Get-Date"`, null],
+        [`curl -s ${URL} | powershell -File build.ps1`, null],
+        [`curl -s ${URL} | powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1`, null],
+    ]);
+});
+
 test('a shell flag that is no script flag leaves the pipe a script', () =>
 {
     expectKinds([

@@ -6,7 +6,7 @@ import type { CriticalKind } from './guard-web-command-types.mts';
 import {
     BASE64_DECODE_FLAG, CLIPBOARD_FLAGGED, CLIPBOARD_READERS, CRITICAL_KIND, DECODER_BASE64, DECODER_OPENSSL, DOWNLOADERS, END_OF_FLAGS,
     GROUP_PIPE_GAP, GROUP_PIPE_GAP_MAX, HERE_STRING, INTERPRETER_PREFIXES, INTERPRETERS, MODULE_FLAG, PROCESS_FRAME, PYTHON_PREFIX,
-    NO_FLAGS, PYTHON_VALUE_FLAGS, REDIRECT_IN, RUN_FLAG, SHELL_RUN_FLAG, SHELLS, SOURCERS, STDIN_FLAG, STDIN_OPERANDS, STDIN_PATH, STDIN_SOURCERS,
+    NO_FLAGS, POWERSHELL, PS_FLAG_VALUES, PYTHON_VALUE_FLAGS, REDIRECT_IN, RUN_FLAG, SHELL_RUN_FLAG, SHELLS, SOURCERS, STDIN_FLAG, STDIN_OPERANDS, STDIN_PATH, STDIN_SOURCERS,
     SUBSTITUTION_FRAMES, SYNTAX_ONLY_FLAG, VALUE_FLAGS,
 } from './guard-web-command-constants.mts';
 
@@ -37,14 +37,19 @@ export function sourceKind(word: CommandWord): CriticalKind | null
 }
 
 // Is the argument a flag that hands the interpreter its script text?
-const isScriptFlag = (name: string, arg: string): boolean => (SHELLS.has(name) ? SHELL_RUN_FLAG : RUN_FLAG).test(arg);
+// PowerShell's script flags are the prefixes of `-Command`, `-File` and `-EncodedCommand`; `-NoProfile`, `-NonInteractive` and the like
+// end in one of RUN_FLAG's letters and are no script flag there.
+const PS_SCRIPT_FLAGS_FULL: readonly string[] = ['command', 'file', 'encodedcommand'];
+const isPowerShellScriptFlag = (arg: string): boolean => arg.length >= 2 && arg.startsWith('-') && PS_SCRIPT_FLAGS_FULL.some((full) => full.startsWith(arg.slice(1).toLowerCase()));
+const isScriptFlag = (name: string, arg: string): boolean =>
+    (POWERSHELL.has(name) ? isPowerShellScriptFlag(arg) : (SHELLS.has(name) ? SHELL_RUN_FLAG : RUN_FLAG).test(arg));
 const hasScriptFlag = (word: CommandWord): boolean => word.argv.some((arg) => isScriptFlag(word.name, arg));
 
 const valueFlagsOf = (name: string): ReadonlySet<string> => (name.startsWith(PYTHON_PREFIX) ? PYTHON_VALUE_FLAGS : VALUE_FLAGS.get(name) ?? NO_FLAGS);
 
 // Do the flags before a stdin marker give the interpreter a script of its own: a script flag (`-c`, `-e`), `-m mod`, a
 // syntax check (`-n`) or a script file? A flag's value (`-o pipefail`) is no file.
-function hasOwnScript(name: string, head: readonly string[]): boolean
+function hasOwnScript(name: string, head: readonly string[], stdinValue: boolean): boolean
 {
     const valued = valueFlagsOf(name);
     for (let i = 0; i < head.length; i++)
@@ -53,6 +58,10 @@ function hasOwnScript(name: string, head: readonly string[]): boolean
         if (valued.has(arg))
         {
             i++;
+        }
+        else if (POWERSHELL.has(name) && (PS_FLAG_VALUES.has(arg.toLowerCase()) || (stdinValue && i === head.length - 1 && isScriptFlag(name, arg))))
+        {
+            // a flag's value (`-ExecutionPolicy Bypass`), or a script flag whose value is the stdin marker (`-Command -`): no script of its own
         }
         else if (isScriptFlag(name, arg) || arg === MODULE_FLAG || arg === SYNTAX_ONLY_FLAG || !arg.startsWith('-'))
         {
@@ -69,7 +78,7 @@ function readsStdinAsCode(word: CommandWord): boolean
     const { argv } = word;
     const stop = argv.findIndex((arg) => STDIN_OPERANDS.has(arg) || arg === STDIN_FLAG || arg === END_OF_FLAGS);
     const head = stop < 0 ? argv : argv.slice(0, stop);
-    if (hasOwnScript(word.name, head))
+    if (hasOwnScript(word.name, head, stop >= 0 && argv[stop] === '-'))
     {
         return false;
     }
