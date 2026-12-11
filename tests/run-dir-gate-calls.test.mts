@@ -143,7 +143,7 @@ test('approvesForms refuses a flag value that points at code or data in the proj
         `${workspace} cascade --root . --source "${D}/repo" --answers "${D}/answers.json"`,
         `${workspace} answer --file "${D}/answers.json" --hold`,
         `${at('scripts/variables.js')} set --root . --scope local KEY=value`,
-        `${at('scripts/stamp-compare.js')} --snapshot "${D}/repo" --stamp .claude/alfred-code.stamp`,
+        `${at('scripts/stamp-compare.js')} --snapshot "${D}/repo" --stamp .claude/alfred-code.stamp --summary`,   // configure's call, with the flag its body writes since the D3 lift
         `${workspace} ignore --root . --add 'skills foo'`,
     ];
     for (const form of good) assert.equal(approvesForms(form, shippedCtx), true, form);

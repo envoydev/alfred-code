@@ -1583,20 +1583,25 @@ test('configure step 1: the inventory comes from the preflight, the close is one
 
 // Audit 2026-10-11 (SD01, session 5e550021): configure step 10's settings read went through `jq` (absent on Git for
 // Windows, exit 127) and `--presence` (a length, never the mode), and the step's 'account: <mode>' line never appeared.
-// Both texts name ONE reader. Since swap 1 (2026-11-11) the secret guard rewrites nothing, and where no masker runs it
+// Init's text names its in-script reader; configure's call is `permission-mode.js show` since the D3 lift, which opens the
+// file inside the script the same way (tests/permission-mode.test.mts reads the files). Since swap 1 (2026-11-11) the secret guard rewrites nothing, and where no masker runs it
 // refuses a command whose words name a credential file - so the reader opens the file INSIDE its script: it passes on
 // every host, prints the mode and no value, and prints `unset` for an absent key or file.
-test('init\'s install phase and configure read permissions.defaultMode with the same in-script reader, and it passes the secret guard on every host', { skip: process.platform === 'win32' && 'sh pipeline' }, () => {
+test('init\'s install phase reads permissions.defaultMode with an in-script reader, configure calls permission-mode.js, and both pass the secret guard on every host', { skip: process.platform === 'win32' && 'sh pipeline' }, () => {
     const reader = (rel: string): string => {
         const m = fs.readFileSync(path.join(PLUGIN_DIR, rel), 'utf8').replace(/\s*\n\s*/g, ' ').match(/`(node -e '[^']+')`/);
         assert.ok(m, `${rel} names the in-script reader`);
         return m[1] ?? '';
     };
-    const cmd = reader('commands/configure.md');
-    assert.strictEqual(reader('references/init-install.md'), cmd, 'one reader in both texts');
+    const cmd = reader('references/init-install.md');
     assert.match(cmd, /readFileSync\("<file>","utf8"\)/, 'the file is read inside the script');
-    for (const rel of ['commands/configure.md', 'references/init-install.md'])
-        assert.match(fs.readFileSync(path.join(PLUGIN_DIR, rel), 'utf8').replace(/\s*\n\s*/g, ' '), /never as an argument or through `cat`: the secret guard refuses a credential file named as a command word on hosts it cannot mask/, `${rel} says why`);
+    assert.match(fs.readFileSync(path.join(PLUGIN_DIR, 'references/init-install.md'), 'utf8').replace(/\s*\n\s*/g, ' '), /never as an argument or through `cat`: the secret guard refuses a credential file named as a command word on hosts it cannot mask/, 'init says why');
+    // configure: the one call, the script opens the files, and the body says why no file is named
+    const configure = fs.readFileSync(path.join(PLUGIN_DIR, 'commands/configure.md'), 'utf8').replace(/\s*\n\s*/g, ' ');
+    const showCall = 'node "$TMP/repo/scripts/permission-mode.js" show --root .';
+    assert.ok(configure.includes(`\`${showCall}\``) || configure.includes(showCall), 'configure calls permission-mode.js show');
+    assert.match(configure, /The script opens each file itself and prints no other value, since the secret guard refuses a credential file named as a command word on hosts it cannot mask/, 'configure says why');
+    assert.ok(!/node -e/.test(configure), 'configure has no node -e read left');
     const dir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'setup-reader-')));
     const home = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'setup-reader-home-')));
     try {
@@ -1623,6 +1628,12 @@ test('init\'s install phase and configure read permissions.defaultMode with the 
             return out;
         };
         for (const host of Object.keys(HOSTS)) {
+            // configure's call names no credential file as a command word, so no host refuses or rewrites it
+            for (const call of ['node "$TMP/repo/scripts/permission-mode.js" show --root .', 'node "$TMP/repo/scripts/permission-mode.js" set --root . plan']) {
+                const g = before(host, call);
+                assert.strictEqual(g.status, 0, `${host}: ${call}: ${g.stderr}`);
+                assert.ok(!/updatedInput/.test(String(g.stdout)), `${host}: nothing is rewritten`);
+            }
             fs.writeFileSync(f, JSON.stringify({ permissions: { defaultMode: 'acceptEdits' }, env: { SENTRY_ACCESS_TOKEN: token } }, null, 2));
             assert.strictEqual(read(host), 'acceptEdits\n', `${host}: a credential-bearing file still yields its mode`);
             fs.writeFileSync(f, JSON.stringify({ env: { SENTRY_ACCESS_TOKEN: token } }));

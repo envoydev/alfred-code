@@ -190,15 +190,15 @@ comparable banner by banner; the content varies, the skeleton never does.
   they choose:
 
 ```bash
-node "$TMP/repo/scripts/stamp-compare.js" --snapshot "$TMP/repo" --stamp .claude/alfred-code.stamp
+node "$TMP/repo/scripts/stamp-compare.js" --snapshot "$TMP/repo" --stamp .claude/alfred-code.stamp --summary
 ```
 
 (A fork install passes `--repo <owner/name>`; the script reads the snapshot's `RELEASE-SOURCE`,
 falling back to the clone's git HEAD, then to the `v<version>` tag of its `plugin.json`.) It prints the version delta first (`version: 0.1.0 ->
 0.2.0` - the plugin/marketplace version; `unknown` when either side lacks one), then
 `status<TAB>path` lines (`modified`/`added`/`removed`, and `renamed` with `<- old-path`)
-filtered to stack-owned paths. Summarise by category, naming the items - that is the honest
-answer to 'what does updating get me'. The diff is what has been RELEASED since the stamp
+filtered to stack-owned paths, then one `<category>: <n> - <names>` line per category (`--summary`). Paste those
+lines - they are the honest answer to 'what does updating get me'. The diff is what has been RELEASED since the stamp
 (merges to `main`, the release branch) - work still on `develop` is invisible here by design,
 so never diff against or mention `develop`. Two signal lines to handle, neither an error:
 
@@ -450,13 +450,16 @@ A typed change skips this ask and keeps the mode ('A typed change').
 
 Runs regardless of which areas were chosen at step 2 - it is not part of that picker (the tool caps a
 question there at 4 options, already spent on rules+agents+skills / hooks / plugins /
-environment). Read the account settings.json (`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json`)
-`permissions.defaultMode` and whether the project's own scope file (`.claude/settings.local.json`, the stack's
-settings file at every scope) already sets one - report both in one line (`account:
-auto · project: unset`). Read the key with ONE call per file, its path in forward slashes inside the script -
-`node -e 'let v;try{v=(JSON.parse(require("fs").readFileSync("<file>","utf8")).permissions||{}).defaultMode}catch{}console.log(v||"unset")'` -
-it prints the mode, or `unset` for an absent key or a missing or unreadable file. The file is read inside the script, never as an argument or through `cat`: the secret guard refuses a credential file named as a command word on hosts it cannot mask (Cursor, an older Claude Code), and the masker covers the output everywhere else; `jq` is absent on Git for Windows, and `--presence` prints only a length. Ask ONE
-AskUserQuestion:
+environment). ONE call reads the account's `permissions.defaultMode` and the project's own scope file
+(`.claude/settings.local.json`, the stack's settings file at every scope):
+
+```bash
+node "$TMP/repo/scripts/permission-mode.js" show --root .
+```
+
+It prints the one line the ask quotes (`account: auto · project: unset`); `unset` is an absent key or a missing or unreadable
+file. The script opens each file itself and prints no other value, since the secret guard refuses a credential file named
+as a command word on hosts it cannot mask. Ask ONE AskUserQuestion:
 
 ```ask
 Permission mode for this project? <account: <mode> · project: <mode | unset>>.
@@ -472,12 +475,12 @@ Environment step - every other key in `permissions` (`allow` / `deny` / `ask` /
 Run, with `--hooks-answered` whenever the Hooks area was walked this run, so a walk that switched every hook off emits `hook none` rather than no hook line - which reads as 'every hook':
 
 ```bash
-node "$TMP/repo/scripts/apply-plan.js" check --repo "$TMP/repo" --selection "$TMP/raw.json" [--hooks-answered]
+node "$TMP/repo/scripts/apply-plan.js" check --repo "$TMP/repo" --selection "$TMP/raw.json" [--hooks-answered] --grouped
 ```
 
-It closes the selection, writes `$TMP/selection.txt` beside `raw.json` and prints the `unknown:` and `required:` lines, the prereq report, then one `blocker: <need>` line per unmet blocker (exit 1 when there is one). **Fixed shape, three blocks:** (1) one
-verdict line - `blockers: N · warnings: N`; (2) the closed selection grouped by category - closure
-adds marked with their reasons, the final drop list (incl. accepted orphans) named; (3) each
+It closes the selection, writes `$TMP/selection.txt` beside `raw.json` and prints the `unknown:` and `required:` lines, the prereq report, then one `blocker: <need>` line per unmet blocker (exit 1 when there is one), then the `--grouped` lines. **Fixed shape, three blocks:** (1) one
+verdict line - `blockers: N · warnings: N`; (2) the `selection <category>` lines the `--grouped` flag prints - the closed
+selection by category, closure adds marked `(added: <reason>)` - pasted as they are, then the final drop list (incl. accepted orphans) named; (3) each
 blocker with its fix, each warning listed. Never run past a blocker
 (fix now, or reopen the owning layer and drop the affected items). Warnings are listed and
 passed. **Convention-conflict warnings:** when the project carries stated
@@ -604,9 +607,9 @@ it for every project'), since account-wide and project-local are different conse
 installed, and ONLY when this run added or removed a skill, agent or plugin - the
 inventory that rule lists; a run that changed only env or settings names none) so the generated inventory reflects the new install (the line is addressed to the
 user, never acted on), and any environment writes from step 8. On a step-9 'set the default for
-this project' answer, merge `permissions.defaultMode: <value>` into the scope file step 9 named
-here too - never the account file, touching ONLY that key inside `permissions`; 'keep it as it is'
-writes nothing.
+this project' answer, run `node "$TMP/repo/scripts/permission-mode.js" set --root . default|plan|acceptEdits|bypassPermissions|auto|dontAsk` here too, with the chosen value - it merges
+`permissions.defaultMode` into the scope file step 9 named, never the account file, touching ONLY that key
+inside `permissions`; 'keep it as it is' writes nothing.
 
 ### 11a. Plugin settings - apply the step-7 answer
 

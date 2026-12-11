@@ -52,6 +52,9 @@
           []
         ],
         "flags": {
+          "--grouped": [
+            true
+          ],
           "--hooks-answered": [
             true
           ],
@@ -712,6 +715,73 @@
         ]
       }
     },
+    "scripts/permission-mode.js": {
+      "set": {
+        "positionals": [
+          [
+            {
+              "kind": "literal",
+              "value": "acceptEdits"
+            }
+          ],
+          [
+            {
+              "kind": "literal",
+              "value": "auto"
+            }
+          ],
+          [
+            {
+              "kind": "literal",
+              "value": "bypassPermissions"
+            }
+          ],
+          [
+            {
+              "kind": "literal",
+              "value": "default"
+            }
+          ],
+          [
+            {
+              "kind": "literal",
+              "value": "dontAsk"
+            }
+          ],
+          [
+            {
+              "kind": "literal",
+              "value": "plan"
+            }
+          ]
+        ],
+        "flags": {
+          "--root": [
+            {
+              "kind": "cwdPath"
+            }
+          ]
+        },
+        "required": [
+          "--root"
+        ]
+      },
+      "show": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--root": [
+            {
+              "kind": "cwdPath"
+            }
+          ]
+        },
+        "required": [
+          "--root"
+        ]
+      }
+    },
     "scripts/plugin-settings.js": {
       "": {
         "positionals": [
@@ -974,11 +1044,15 @@
               "kind": "literal",
               "value": ".claude/alfred-code.stamp"
             }
+          ],
+          "--summary": [
+            true
           ]
         },
         "required": [
           "--snapshot",
-          "--stamp"
+          "--stamp",
+          "--summary"
         ]
       }
     },

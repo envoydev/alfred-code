@@ -522,3 +522,100 @@ test('apply-plan.js final: runs as a command and prints the skipped notes', () =
     assert.strictEqual(absent.status, 1);
     assert.match(absent.stderr, /cannot read installed/);
 });
+
+// --- check --grouped: the closed selection by category, each closure add marked with its reason.
+
+// A small graph: rule r1 needs skill s2 and agent a1; a1 needs skill s3 and plugin p1; s1 and s4 need nothing.
+function groupedGraph(): { dir: string; graph: string }
+{
+    const dir = sandbox();
+    const node = { skills: [], agents: [], mcps: [], plugins: [] };
+    const graph = {
+        rules: { r1: { ...node, skills: ['s2'], agents: ['a1'] } },
+        agents: { a1: { ...node, skills: ['s3'], plugins: ['p1'] } },
+        skills: { s1: { mcps: [], plugins: [] }, s2: { mcps: [], plugins: [] }, s3: { mcps: [], plugins: [] }, s4: { mcps: [], plugins: [] } },
+        catalog: { mcps: [], plugins: ['p1'], hooks: [] },
+    };
+    fs.writeFileSync(path.join(dir, 'graph.json'), JSON.stringify(graph));
+    return { dir, graph: path.join(dir, 'graph.json') };
+}
+const groupedCheck = (picks: Record<string, string[]>, grouped: boolean): { report: string; dir: string } =>
+{
+    const { dir, graph } = groupedGraph();
+    fs.writeFileSync(path.join(dir, 'raw.json'), JSON.stringify(picks));
+    return { report: check({ repo: REPO, selection: path.join(dir, 'raw.json'), hooksAnswered: true, graph, detected: ALL_BINS, ...(grouped ? { grouped: true } : {}) }).report, dir };
+};
+const groupedLinesOf = (report: string): string[] => report.split('\n').filter((l) => l.startsWith('selection '));
+
+test('check --grouped: closure adds are marked (added: <reason>), a pick is not, each category is one line', () =>
+{
+    const { report } = groupedCheck({ rules: ['r1'], skills: ['s1'] }, true);
+    const lines = groupedLinesOf(report);
+    const skills = lines.find((l) => l.startsWith('selection skills ')) ?? '';
+    assert.match(skills, /\bs1(,|$)/, 'a pick stays bare');
+    assert.ok(skills.includes('s2 (added: required by rule r1)'), skills);
+    assert.ok(skills.includes('s3 (added: required by agent a1)'), skills);
+    assert.ok(!skills.includes('s4'), 'an item nobody picked stays out');
+    assert.ok((lines.find((l) => l.startsWith('selection agents ')) ?? '').includes('a1 (added: required by rule r1)'));
+    assert.ok((lines.find((l) => l.startsWith('selection plugins ')) ?? '').includes('p1 (added: required by agent a1)'));
+    assert.ok((lines.find((l) => l.startsWith('selection rules ')) ?? '').includes('r1'));
+    assert.strictEqual(new Set(lines.map((l) => l.split(' ')[1])).size, lines.length, 'one line per category');
+    assert.ok(!lines.some((l) => l.startsWith('selection mcps ')), 'an empty category prints no line');
+});
+
+test('check --grouped: the count in each line is the number of items, and the lines come after every existing line', () =>
+{
+    const { report } = groupedCheck({ rules: ['r1'], skills: ['s1'] }, true);
+    for (const line of groupedLinesOf(report))
+    {
+        const [, count, names] = /^selection \w+ \((\d+)\): (.*)$/.exec(line) ?? [];
+        assert.strictEqual(Number(count), (names ?? '').split(/, (?![^(]*\))/).length, line);
+    }
+    const all = report.split('\n');
+    const firstGrouped = all.findIndex((l) => l.startsWith('selection '));
+    assert.ok(firstGrouped > 0 && all.slice(firstGrouped).every((l) => l.startsWith('selection ')), 'the grouped block is last');
+    assert.ok(all.slice(0, firstGrouped).some((l) => l.startsWith('required: ') || l.startsWith('prereqs:')), 'the existing lines come first');
+});
+
+test('check --grouped: a selection with no closure add marks nothing from the graph', () =>
+{
+    const { report } = groupedCheck({ skills: ['s1', 's4'] }, true);
+    const skills = groupedLinesOf(report).find((l) => l.startsWith('selection skills ')) ?? '';
+    assert.ok(skills.includes('s1') && skills.includes('s4'), skills);
+    assert.ok(!skills.includes('s2') && !skills.includes('s3'), skills);
+    assert.ok(!/\(added: required by/.test(skills), skills);
+});
+
+test('check --grouped: a drop that something kept requires returns, named with the reason the check prints', () =>
+{
+    // s2 was dropped from the picks, but the kept rule r1 requires it: the check re-adds it and says why.
+    const { report } = groupedCheck({ rules: ['r1'], skills: ['s1'] }, true);
+    const requiredLine = report.split('\n').find((l) => l.startsWith('required: skill s2 - ')) ?? '';
+    assert.strictEqual(requiredLine, 'required: skill s2 - required by rule r1');
+    assert.ok((groupedLinesOf(report).find((l) => l.startsWith('selection skills ')) ?? '').includes('s2 (added: required by rule r1)'));
+});
+
+test('check: without --grouped the report has no grouped line, and the grouped report only adds lines to it', () =>
+{
+    const plain = groupedCheck({ rules: ['r1'], skills: ['s1'] }, false).report;
+    const grouped = groupedCheck({ rules: ['r1'], skills: ['s1'] }, true).report;
+    assert.deepStrictEqual(groupedLinesOf(plain), []);
+    assert.ok(grouped.startsWith(plain), 'every earlier line is the same');
+});
+
+test('parseArgs: --grouped is a flag of check only', () =>
+{
+    assert.deepStrictEqual(parseArgs(['check', '--repo', 'r', '--selection', 's', '--grouped']), { mode: 'check', repo: 'r', selection: 's', hooksAnswered: false, grouped: true });
+    for (const bad of [['plan', '--repo', 'r', '--grouped'], ['final', '--installed', 'i', '--accepted', 'a', '--out', 'o', '--grouped'], ['report', '--for', 'configure', '--log', 'l', '--delta', 'd', '--grouped']])
+        assert.strictEqual(typeof parseArgs(bad), 'string', JSON.stringify(bad));
+});
+
+test('apply-plan.js check --grouped: runs as a command and prints the grouped lines last', () =>
+{
+    const { dir, graph } = groupedGraph();
+    fs.writeFileSync(path.join(dir, 'raw.json'), JSON.stringify({ rules: ['r1'] }));
+    const got = spawnSync(process.execPath, [SCRIPT, 'check', '--repo', REPO, '--selection', path.join(dir, 'raw.json'), '--graph', graph, '--grouped'], { encoding: 'utf8' });
+    const lines = got.stdout.trimEnd().split('\n');
+    assert.ok(lines[lines.length - 1]?.startsWith('selection '), got.stdout + got.stderr);
+    assert.ok(got.stdout.includes('selection skills ('), got.stdout);
+});

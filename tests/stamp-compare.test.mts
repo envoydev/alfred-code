@@ -140,3 +140,60 @@ test('the default --stamp reads .claude/alfred-code.stamp in the working directo
     assert.match(dflt.out, /^version: 1\.3\.0 -> 2\.0\.0$/m);
     fs.rmSync(project, { recursive: true, force: true });
 });
+
+// --summary: one `<category>: <n> - <names>` line per category, after the status lines, by path prefix.
+const SUMMARY_FIXTURE = { files: [
+    { status: 'modified', filename: 'stack/skills/csharp/SKILL.md' },
+    { status: 'modified', filename: 'stack/skills/csharp/references/style.md' },   // the same skill: one item
+    { status: 'added', filename: 'stack/skills/web/SKILL.md' },
+    { status: 'renamed', filename: 'stack/agents/new-seat.md', previous_filename: 'stack/agents/old-seat.md' },
+    { status: 'modified', filename: 'stack/agents/folder-seat/folder-seat.md' },
+    { status: 'removed', filename: 'stack/rules/web-conventions.md' },
+    { status: 'modified', filename: 'stack/hooks/guard-secret-value.js' },
+    { status: 'modified', filename: 'stack/hooks/guard-secret-value-command.mts' },
+    { status: 'added', filename: 'stack/commands/walk.md' },
+    { status: 'modified', filename: 'stack/scripts/run.js' },
+    { status: 'modified', filename: 'templates/AGENTS.md' },
+    { status: 'modified', filename: 'rules/top-level-rule.md' },                   // a top-level prefix counts the same
+    { status: 'modified', filename: 'README.md' },                                  // outside stack paths: not listed, not counted
+] };
+
+function summaryRun(fixture: object, extra: string[] = ['--summary']): RunResult
+{
+    const { snap, stampFile, fixtureFile } = makeDirs({ stamp: 'sha: aaa111\nversion: 0.2.17\n', releaseSource: 'sha: bbb222\nversion: 0.2.19\n', fixture });
+    return run(['--snapshot', snap, '--stamp', stampFile, '--fixture', fixtureFile, ...extra]);
+}
+
+test('--summary: one line per category after the status lines, items counted once, by path prefix', () => {
+    const { out, code } = summaryRun(SUMMARY_FIXTURE);
+    assert.strictEqual(code, 0);
+    const lines = out.trim().split('\n');
+    const statusLines = lines.filter((l) => l.includes('\t'));
+    assert.strictEqual(statusLines.length, 12, 'every listed change keeps its status line');
+    assert.strictEqual(lines.indexOf(statusLines[statusLines.length - 1] ?? '') + 1, lines.length - 7, 'the summary follows the status lines');
+    assert.deepStrictEqual(lines.slice(-7), [
+        'skills: 2 - csharp, web',
+        'agents: 2 - new-seat, folder-seat',
+        'rules: 2 - web-conventions, top-level-rule',
+        'hooks: 2 - guard-secret-value, guard-secret-value-command',
+        'commands: 1 - walk',
+        'scripts: 1 - run',
+        'other: 1 - templates/AGENTS.md',
+    ]);
+});
+
+test('--summary: a category with no change prints no line, and no flag prints none at all', () => {
+    const only = { files: [{ status: 'modified', filename: 'stack/skills/csharp/SKILL.md' }] };
+    assert.deepStrictEqual(summaryRun(only).out.trim().split('\n').slice(2), ['modified\tstack/skills/csharp/SKILL.md', 'skills: 1 - csharp']);
+    assert.ok(!/^skills: /m.test(summaryRun(only, []).out), 'no --summary, no summary line');
+});
+
+test('--summary: an empty diff, a same-sha run and no-stamp print no summary line', () => {
+    assert.strictEqual(summaryRun({ files: [{ status: 'modified', filename: 'README.md' }] }).out.trim().split('\n').length, 2);
+    const same = makeDirs({ stamp: 'sha: same999\nversion: 0.2.19\n', releaseSource: 'sha: same999\nversion: 0.2.19\n' });
+    assert.strictEqual(run(['--snapshot', same.snap, '--stamp', same.stampFile, '--summary']).out.trim().split('\n').length, 2);
+    const none = makeDirs({ stamp: null, releaseSource: 'sha: bbb222\nversion: 0.2.19\n' });
+    const got = run(['--snapshot', none.snap, '--stamp', none.stampFile, '--summary']);
+    assert.strictEqual(got.code, 2);
+    assert.ok(!/^[a-z]+: \d+ - /m.test(got.out));
+});

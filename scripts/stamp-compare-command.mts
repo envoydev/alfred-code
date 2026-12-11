@@ -11,6 +11,7 @@
 //   base: <sha> head: <sha>
 //   TRUNCATED - ...                  (only when the API capped at 300 files)
 //   <status>\t<path>[\t<- <old-path>]   filtered to stack-owned paths
+//   <category>: <n> - <names>        one line per category with a change, after the status lines (only with --summary)
 //
 // Exit codes the caller branches on: 0 = compare done; 2 = no stamp (prints
 // 'no-stamp'); 3 = compare unreachable (prints 'compare-unreachable'). Both
@@ -23,6 +24,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { BRAND, stampFile as stampIn } from './install/brand.mts';
 import { versionTag } from './install/source.mts';
+import { SUMMARY_FLAG } from './stamp-compare/summary-constants.mts';
+import { summaryLines } from './stamp-compare/summary.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./stamp-compare.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -104,7 +107,7 @@ async function main(): Promise<void>
         ? named
         : stampIn(named ? path.dirname(named) : '.claude').read || named || path.join('.claude', BRAND.stamp);
     const snapshot = arg('--snapshot');
-    if (!snapshot) { console.error('usage: stamp-compare.js --snapshot <extracted-repo-dir> [--stamp <stamp-file>] [--repo <owner/name>] [--fixture <compare.json>]'); process.exit(1); }
+    if (!snapshot) { console.error('usage: stamp-compare.js --snapshot <extracted-repo-dir> [--stamp <stamp-file>] [--repo <owner/name>] [--fixture <compare.json>] [--summary]'); process.exit(1); }
     const repo = arg('--repo') || 'envoydev/alfred-code';
 
     const stamp = readStampFile(stampFile);
@@ -121,9 +124,11 @@ async function main(): Promise<void>
     catch (e) { console.log('compare-unreachable'); console.error(`stamp-compare: ${messageOf(e)}`); process.exit(3); }
 
     if (files.length >= 300) console.log('TRUNCATED - the compare API caps at 300 files; this list may be incomplete');
-    for (const f of files)
-        if (STACK_PATHS.test(f.filename) || (f.previous_filename && STACK_PATHS.test(f.previous_filename)))
-            console.log(f.status + '\t' + f.filename + (f.previous_filename ? '\t<- ' + f.previous_filename : ''));
+    const listed = files.filter((f) => STACK_PATHS.test(f.filename) || (f.previous_filename && STACK_PATHS.test(f.previous_filename)));
+    for (const f of listed)
+        console.log(f.status + '\t' + f.filename + (f.previous_filename ? '\t<- ' + f.previous_filename : ''));
+    // --summary: the listed changes counted by category, after the status lines.
+    if (process.argv.includes(SUMMARY_FLAG)) for (const line of summaryLines(listed)) console.log(line);
 }
 
 // The command runs only when stamp-compare.js is the process's entry, so a module that loads this file starts no fetch.

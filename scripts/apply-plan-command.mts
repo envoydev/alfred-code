@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 // The shared apply chain of `/alfred-code:configure` (steps 10 and 11) and `/alfred-code:validate` (steps 10 and 11), as script calls.
 //
-//   node scripts/apply-plan.js check --repo <snapshot> --selection <raw.json|final.json> [--hooks-answered] [--graph <file>]
+//   node scripts/apply-plan.js check --repo <snapshot> --selection <raw.json|final.json> [--hooks-answered] [--graph <file>] [--grouped]
 //   node scripts/apply-plan.js plan  --repo <snapshot> --installed <installed.json> --selection <selection.txt> --picked <final.json>
 //        --scope <scope> --delta-out <file> [--root <project>] [answer flags]
 //   node scripts/apply-plan.js report --for configure|validate --log <install.log> --delta <delta.out>
 //   node scripts/apply-plan.js final --installed <installed.json> --accepted <accepted.txt> --out <final.json>
 //
 // `check` closes the selection as `stack-select --emit --check` does, writes `selection.txt` beside its input (nothing else) and prints the
-// prerequisite report, then a `blocker:` line per unmet blocker. `plan` runs the `derive-state --delta` derivation, writes the raw delta
+// prerequisite report, then a `blocker:` line per unmet blocker; `--grouped` adds, after those, the closed selection by category with each closure add marked `(added: <reason>)`. `plan` runs the `derive-state --delta` derivation, writes the raw delta
 // lines to `--delta-out` (nothing else) and prints `nothing to apply`, or `run:` with the one installer argv quoted for Bash, then the
 // `kept-off` and `keep-parked` lines. The argv keeps its `$TMP` unexpanded, in the one literal form the run-dir gate matches.
 // The answers the argv rests on are flags of the one `plan` call; `--keep-pins`, `--memory-copy` alone and `--kept-for-child` never make the run.
@@ -22,6 +22,8 @@ import { delta } from './derive-state-command.mts';
 import { instructionsFacts } from './update-preflight-command.mts';
 import { applyAccepted, parseAccepted } from './apply-plan/final.mts';
 import { AcceptedLineError } from './apply-plan/final-types.mts';
+import { GROUPED_FLAG } from './apply-plan/grouped-constants.mts';
+import { groupedLines } from './apply-plan/grouped.mts';
 import { categoryOf, closeSelection, detectBasics, emitSelectionFile, prereqLines, unknownLine, type Detected, type Graph } from './stack-select-command.mts';
 
 const require = createRequire(import.meta.url);
@@ -33,7 +35,7 @@ export interface Answers
     keepPins: boolean; scopeOf: string[]; docsVersioning?: string; instructionsFile?: string; instructionsAt?: string;
     memory?: string; memoryCopy: boolean; seatsRoute?: string; keptForChild: string[]; otherChanges: number;
 }
-export interface CheckOptions { repo: string; selection: string; hooksAnswered: boolean; graph?: string; detected?: Detected }
+export interface CheckOptions { repo: string; selection: string; hooksAnswered: boolean; graph?: string; detected?: Detected; grouped?: boolean }
 export interface ReportOptions { log: string; delta: string; for: 'configure' | 'validate' }
 export interface FinalOptions { installed: string; accepted: string; out: string }
 export interface PlanOptions { repo: string; installed: string; selectionTxt: string; picked: string; scope: string; root?: string; deltaOut: string; answers: Answers }
@@ -63,7 +65,8 @@ export function check(opts: CheckOptions): { report: string; blockers: string[];
     const required = Object.entries(closure.reasons).map(([name, why]) => `required: ${categoryOf(closure, name)} ${name} - ${why}`);
     const prereqs = prereqLines(closure, opts.detected ?? { ...detectBasics(), forgeCli: null });
     const blockers = prereqs.blockers.map((b) => b.need);
-    return { report: [...unknown.map(unknownLine), ...required, ...prereqs.lines, ...blockers.map((need) => `blocker: ${need}`)].join('\n'), blockers, selectionTxt };
+    const grouped = opts.grouped === true ? groupedLines(closure) : [];
+    return { report: [...unknown.map(unknownLine), ...required, ...prereqs.lines, ...blockers.map((need) => `blocker: ${need}`), ...grouped].join('\n'), blockers, selectionTxt };
 }
 
 // The instructions answer against the `instructions-file:` / `instructions:` lines of `update-preflight --offers` for `--root`, from the same
@@ -152,7 +155,7 @@ export function report(opts: ReportOptions): string[]
     return out;
 }
 
-const USAGE = `usage: node scripts/apply-plan.js check --repo <snapshot> --selection <raw.json|final.json> [--hooks-answered] [--graph <file>]
+const USAGE = `usage: node scripts/apply-plan.js check --repo <snapshot> --selection <raw.json|final.json> [--hooks-answered] [--graph <file>] [--grouped]
        node scripts/apply-plan.js plan --repo <snapshot> --installed <installed.json> --selection <selection.txt> --picked <final.json> --scope <scope> --delta-out <file>
             [--root <project>] [--keep-pins] [--scope-of <item>=<scope>]... [--docs-versioning <v>] [--instructions-file <v>] [--instructions-at <v>]
             [--memory <v> [--memory-copy]] [--seats-route <v>] [--kept-for-child '<line>']... [--other-changes <n>]
@@ -161,7 +164,7 @@ const USAGE = `usage: node scripts/apply-plan.js check --repo <snapshot> --selec
 
 export type Parsed = ({ mode: 'check' } & CheckOptions) | ({ mode: 'plan' } & PlanOptions) | ({ mode: 'report' } & ReportOptions) | ({ mode: 'final' } & FinalOptions);
 
-const CHECK_FLAGS = { value: ['--repo', '--selection', '--graph'], bool: ['--hooks-answered'] };
+const CHECK_FLAGS = { value: ['--repo', '--selection', '--graph'], bool: ['--hooks-answered', GROUPED_FLAG] };
 const REPORT_FLAGS = { value: ['--for', '--log', '--delta'], bool: [] as string[] };
 const FINAL_FLAGS = { value: ['--installed', '--accepted', '--out'], bool: [] as string[] };
 const PLAN_FLAGS = { value: ['--repo', '--installed', '--selection', '--picked', '--scope', '--delta-out', '--root', '--scope-of', '--docs-versioning', '--instructions-file', '--instructions-at',
@@ -191,7 +194,7 @@ export function parseArgs(argv: string[]): Parsed | string
     if (mode === 'check')
     {
         if (!need('--repo', '--selection')) return USAGE;
-        return { mode: 'check', repo: one('--repo') as string, selection: one('--selection') as string, hooksAnswered: bools.has('--hooks-answered'), ...opt('graph', '--graph') };
+        return { mode: 'check', repo: one('--repo') as string, selection: one('--selection') as string, hooksAnswered: bools.has('--hooks-answered'), ...opt('graph', '--graph'), ...(bools.has(GROUPED_FLAG) ? { grouped: true } : {}) };
     }
     if (mode === 'final')
     {

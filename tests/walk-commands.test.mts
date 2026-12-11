@@ -66,7 +66,6 @@ const EXPECTED_PROMPTS: Prompt[] = [
     { walk: 'init', prefix: 'uname -s ; git rev-parse --show-toplevel ; pwd', why: NO_RUN_DIR },
     { walk: 'init', prefix: "node -e 'let v;try{v=(JSON.parse(", why: NODE_EVAL },
     { walk: 'configure', prefix: 'node .claude/hooks/docs.js status', why: PROJECT_ENGINE },
-    { walk: 'configure', prefix: "node -e 'let v;try{v=(JSON.parse(", why: NODE_EVAL },
     { walk: 'update', prefix: 'printenv ALFRED_CODE_UNATTENDED', why: NO_RUN_DIR },
     { walk: 'validate', prefix: 'node .claude/hooks/docs.js status', why: PROJECT_ENGINE },
 ];

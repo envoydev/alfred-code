@@ -1,0 +1,240 @@
+// `permission-mode.js show` and `set`: configure step 9's read of the two scope files and step 11's write of one key. Every case runs the
+// real entry in a temp project with a temp HOME and CLAUDE_CONFIG_DIR, so no file of the machine running the suite is read or written.
+import assert from 'node:assert';
+import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+
+const SCRIPT = path.join(import.meta.dirname, '..', 'scripts', 'permission-mode.js');
+const PROJECT_FILE = path.join('.claude', 'settings.local.json');
+const SHARED_FILE = path.join('.claude', 'settings.json');
+const BOM = '\uFEFF';
+
+interface World { root: string; home: string; account: string; accountFile: string; projectFile: string }
+interface Result { out: string; err: string; code: number }
+
+const worlds: string[] = [];
+test.after(() => { for (const dir of worlds) fs.rmSync(dir, { recursive: true, force: true }); });
+
+// A project folder, a home and the account's config folder, all under one temp folder.
+function world(): World
+{
+    const base = fs.mkdtempSync(path.join(os.tmpdir(), 'permmode-'));
+    worlds.push(base);
+    const root = path.join(base, 'project');
+    const home = path.join(base, 'home');
+    const account = path.join(base, 'account');
+    for (const dir of [root, home, account]) fs.mkdirSync(dir);
+    return { root, home, account, accountFile: path.join(account, 'settings.json'), projectFile: path.join(root, PROJECT_FILE) };
+}
+
+function run(w: World, args: string[], env: Record<string, string | undefined> = {}): Result
+{
+    const got = spawnSync(process.execPath, [SCRIPT, ...args], {
+        cwd: w.root, encoding: 'utf8',
+        env: { ...process.env, HOME: w.home, USERPROFILE: w.home, CLAUDE_CONFIG_DIR: w.account, ...env },
+    });
+    return { out: got.stdout, err: got.stderr, code: got.status ?? -1 };
+}
+
+const show = (w: World, env?: Record<string, string | undefined>): Result => run(w, ['show', '--root', '.'], env);
+const set = (w: World, mode: string): Result => run(w, ['set', '--root', '.', mode]);
+const hashOf = (file: string): string => (fs.existsSync(file) ? createHash('sha256').update(fs.readFileSync(file)).digest('hex') : 'absent');
+const put = (file: string, text: string): void => { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); };
+const modeFile = (mode: string): string => JSON.stringify({ permissions: { defaultMode: mode } });
+
+test('show: no files reads unset for both scopes', () =>
+{
+    const got = show(world());
+    assert.deepStrictEqual([got.out, got.code], ['account: unset · project: unset\n', 0]);
+});
+
+test('show: the account value alone, the project value alone, and both', () =>
+{
+    const a = world();
+    put(a.accountFile, modeFile('auto'));
+    assert.strictEqual(show(a).out, 'account: auto · project: unset\n');
+    const p = world();
+    put(p.projectFile, modeFile('plan'));
+    assert.strictEqual(show(p).out, 'account: unset · project: plan\n');
+    const both = world();
+    put(both.accountFile, modeFile('auto'));
+    put(both.projectFile, modeFile('acceptEdits'));
+    assert.strictEqual(show(both).out, 'account: auto · project: acceptEdits\n');
+});
+
+test('show: an unreadable account file, a missing key and a value that is no string read unset', () =>
+{
+    const w = world();
+    put(w.accountFile, '{ not json');
+    put(w.projectFile, modeFile('plan'));
+    assert.deepStrictEqual([show(w).out, show(w).code], ['account: unset · project: plan\n', 0]);
+    put(w.accountFile, JSON.stringify({ permissions: { allow: ['Bash(ls)'] } }));
+    assert.strictEqual(show(w).out, 'account: unset · project: plan\n');
+    put(w.accountFile, JSON.stringify({ permissions: { defaultMode: 5 } }));
+    put(w.projectFile, JSON.stringify({ permissions: { defaultMode: { mode: 'plan' } } }));
+    assert.strictEqual(show(w).out, 'account: unset · project: unset\n');
+});
+
+test('show: a file with a BOM is read, and the account folder falls back to HOME/.claude when CLAUDE_CONFIG_DIR is empty', () =>
+{
+    const w = world();
+    put(w.accountFile, `${BOM}${modeFile('dontAsk')}`);
+    assert.strictEqual(show(w).out, 'account: dontAsk · project: unset\n');
+    put(path.join(w.home, '.claude', 'settings.json'), modeFile('bypassPermissions'));
+    assert.strictEqual(show(w, { CLAUDE_CONFIG_DIR: '' }).out, 'account: bypassPermissions · project: unset\n');
+});
+
+test('show: prints the mode only, never another value of the file', () =>
+{
+    const w = world();
+    const token = 'sk-synthetic-0123456789abcdef';
+    put(w.accountFile, JSON.stringify({ permissions: { defaultMode: 'auto' }, env: { SERVICE_TOKEN: token } }));
+    put(w.projectFile, JSON.stringify({ permissions: { defaultMode: `${token}` }, env: { SERVICE_TOKEN: token } }));
+    const got = show(w);
+    assert.ok(!got.out.includes('SERVICE_TOKEN') && !got.out.includes(token), got.out);
+    // A value outside the closed set of modes is never echoed: it reads unset.
+    assert.strictEqual(got.out, 'account: auto · project: unset\n');
+});
+
+test('show: a root that is no folder still reads unset', () =>
+{
+    const w = world();
+    const got = run(w, ['show', '--root', 'nowhere/below']);
+    assert.deepStrictEqual([got.out, got.code], ['account: unset · project: unset\n', 0]);
+});
+
+test('set: no file yet - the folder and the file are made, two-space, one key', () =>
+{
+    const w = world();
+    const got = set(w, 'plan');
+    assert.strictEqual(got.code, 0, got.err);
+    assert.strictEqual(fs.readFileSync(w.projectFile, 'utf8'), '{\n  "permissions": {\n    "defaultMode": "plan"\n  }\n}\n');
+    assert.match(got.out, /plan/);
+    assert.match(got.out, /settings\.local\.json/);
+    assert.strictEqual(show(w).out, 'account: unset · project: plan\n');
+});
+
+test('set: other permissions keys and other top-level keys stay, key order kept', () =>
+{
+    const w = world();
+    const before = { env: { A: '1' }, permissions: { allow: ['Bash(ls)'], defaultMode: 'default', deny: ['Read(x)'], additionalDirectories: ['../d'] }, model: 'm' };
+    put(w.projectFile, `${JSON.stringify(before, null, 2)}\n`);
+    assert.strictEqual(set(w, 'acceptEdits').code, 0);
+    const after = JSON.parse(fs.readFileSync(w.projectFile, 'utf8'));
+    assert.deepStrictEqual(after, { ...before, permissions: { ...before.permissions, defaultMode: 'acceptEdits' } });
+    assert.deepStrictEqual(Object.keys(after), ['env', 'permissions', 'model']);
+    assert.deepStrictEqual(Object.keys(after.permissions), ['allow', 'defaultMode', 'deny', 'additionalDirectories']);
+});
+
+test('set: a file with no permissions block gets one, a BOM file keeps its BOM', () =>
+{
+    const w = world();
+    put(w.projectFile, `${BOM}{\n  "env": { "A": "1" }\n}\n`);
+    assert.strictEqual(set(w, 'auto').code, 0);
+    const text = fs.readFileSync(w.projectFile, 'utf8');
+    assert.ok(text.startsWith(BOM), 'BOM kept');
+    assert.ok(!text.slice(1).includes(BOM));
+    assert.deepStrictEqual(JSON.parse(text.slice(1)), { env: { A: '1' }, permissions: { defaultMode: 'auto' } });
+});
+
+test('set: a CRLF file stays CRLF and a 4-space file stays 4-space, only the key changes', () =>
+{
+    const crlf = world();
+    put(crlf.projectFile, '{\r\n  "permissions": {\r\n    "defaultMode": "default"\r\n  }\r\n}\r\n');
+    assert.strictEqual(set(crlf, 'dontAsk').code, 0);
+    assert.strictEqual(fs.readFileSync(crlf.projectFile, 'utf8'), '{\r\n  "permissions": {\r\n    "defaultMode": "dontAsk"\r\n  }\r\n}\r\n');
+    const four = world();
+    put(four.projectFile, '{\n    "permissions": {\n        "defaultMode": "default",\n        "allow": ["x"]\n    }\n}\n');
+    assert.strictEqual(set(four, 'bypassPermissions').code, 0);
+    assert.strictEqual(fs.readFileSync(four.projectFile, 'utf8'), '{\n    "permissions": {\n        "defaultMode": "bypassPermissions",\n        "allow": [\n            "x"\n        ]\n    }\n}\n');
+});
+
+test('set: every mode of the closed set is accepted', () =>
+{
+    for (const mode of ['default', 'plan', 'acceptEdits', 'bypassPermissions', 'auto', 'dontAsk'])
+    {
+        const w = world();
+        assert.strictEqual(set(w, mode).code, 0, mode);
+        assert.strictEqual(show(w).out, `account: unset · project: ${mode}\n`);
+    }
+});
+
+test('set: a mode outside the set exits 2 and writes nothing', () =>
+{
+    for (const mode of ['yolo', 'Plan', '', 'plan ', 'auto;rm'])
+    {
+        const w = world();
+        put(w.projectFile, modeFile('default'));
+        const before = hashOf(w.projectFile);
+        const got = set(w, mode);
+        assert.strictEqual(got.code, 2, JSON.stringify(mode));
+        assert.strictEqual(hashOf(w.projectFile), before);
+        assert.match(got.err, /usage|default \/ plan/i);
+    }
+    const none = world();
+    assert.strictEqual(set(none, 'nope').code, 2);
+    assert.ok(!fs.existsSync(none.projectFile), 'no file made for a refused value');
+});
+
+test('set: a call with no subcommand or no mode exits 2', () =>
+{
+    const w = world();
+    assert.strictEqual(run(w, []).code, 2);
+    assert.strictEqual(run(w, ['frob', '--root', '.']).code, 2);
+    assert.strictEqual(run(w, ['set', '--root', '.']).code, 2);
+    assert.strictEqual(run(w, ['show']).code, 2, 'show needs --root');
+});
+
+test('set: a file that is not valid JSON, or whose permissions is no object, is refused and left as it is', () =>
+{
+    for (const text of ['{ not json', '[]', '{"permissions": []}', '{"permissions": "auto"}'])
+    {
+        const w = world();
+        put(w.projectFile, text);
+        const got = set(w, 'plan');
+        assert.strictEqual(got.code, 1, text);
+        assert.strictEqual(fs.readFileSync(w.projectFile, 'utf8'), text, 'bytes unchanged');
+        assert.match(got.err, /permission-mode:/);
+    }
+});
+
+test('set: a second run changes nothing', () =>
+{
+    const w = world();
+    set(w, 'plan');
+    const once = hashOf(w.projectFile);
+    assert.strictEqual(set(w, 'plan').code, 0);
+    assert.strictEqual(hashOf(w.projectFile), once);
+});
+
+test('set: the account file and the shared settings.json are never touched', () =>
+{
+    const w = world();
+    put(w.accountFile, modeFile('auto'));
+    put(path.join(w.root, SHARED_FILE), modeFile('default'));
+    put(path.join(w.home, '.claude', 'settings.json'), modeFile('default'));
+    const watched = [w.accountFile, path.join(w.root, SHARED_FILE), path.join(w.home, '.claude', 'settings.json')];
+    const before = watched.map(hashOf);
+    for (const prep of [(): void => undefined, (): void => put(w.projectFile, `${BOM}{"permissions":{"allow":[]}}`), (): void => put(w.projectFile, '{ garbage')])
+    {
+        prep();
+        set(w, 'plan');
+        set(w, 'nonsense');
+        assert.deepStrictEqual(watched.map(hashOf), before);
+    }
+});
+
+test('set: an empty or blank file is read as no settings and written with the one key', () =>
+{
+    for (const text of ['', '\n', '  \r\n'])
+    {
+        const w = world();
+        put(w.projectFile, text);
+        assert.strictEqual(set(w, 'auto').code, 0, JSON.stringify(text));
+        assert.deepStrictEqual(JSON.parse(fs.readFileSync(w.projectFile, 'utf8')), { permissions: { defaultMode: 'auto' } });
+    }
+});
