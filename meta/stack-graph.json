@@ -1165,6 +1165,7 @@
       "guard-web-command",
       "history-session",
       "instrument-tool-usage",
+      "permission-park",
       "preferences-session",
       "rules-session"
     ]

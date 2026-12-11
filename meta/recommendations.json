@@ -38,6 +38,7 @@
    "guard-data-class",
    "guard-web-command",
    "communication-reminder",
+   "permission-park",
    "instrument-tool-usage",
    "docs-session",
    "preferences-session",

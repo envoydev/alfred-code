@@ -12,9 +12,9 @@ paths:
 
 # Hooks
 
-The twenty hooks folded into the core plugin: gates, guards, engines and what each one does. Moved here verbatim from the repo `AGENTS.md` so it loads only when you edit these files.
+The twenty-one hooks folded into the core plugin: gates, guards, engines and what each one does. Moved here verbatim from the repo `AGENTS.md` so it loads only when you edit these files.
 
-- `stack/hooks/` - twenty hooks, folded INTO the core `alfred-code` plugin (2.0.0 - there is no
+- `stack/hooks/` - twenty-one hooks, folded INTO the core `alfred-code` plugin (2.0.0 - there is no
   hooks plugin). Nothing is copied or wired per project except the three engines (`docs.js`,
   `memory.js`, `history.js`) and `model-windows.json` in `.claude/hooks/`, because the skill and seat
   bodies run `node .claude/hooks/docs.js` (and the history block points at `history.js
@@ -1795,6 +1795,55 @@ The twenty hooks folded into the core plugin: gates, guards, engines and what ea
     Yes a later paste passes unless a lure was recorded; other languages than English in a lure phrase.
     REVIEW TRIGGER: 30 days after release, read the guard ledger's fire count; at 0 fires and no lure note, drop the record
     row on non-browser MCP results first.
+  - `permission-park.js` (`PermissionRequest`, no matcher; 2026-12-11, the stack's auto-run overnight) - while a live
+    auto-run has the user away, it answers a permission prompt on the build allow list and parks any other, so an overnight
+    run neither stalls on a prompt nor runs a call nobody judged. The window: the call is the main session's or a seat's;
+    `autoRunFor` is on, `userAway` is true (the newest typed prompt is 10 minutes old or more; guard level `low` does NOT
+    count as away here), the guard level is not `high`, no plugin walk runs, and the mode is `default`, `acceptEdits` or
+    `auto` (`dontAsk`, `plan` and `bypassPermissions` step aside, so do `AskUserQuestion` and `ExitPlanMode`). Outside it the
+    hook prints nothing. Files: the entry `permission-park.js`; `-command.mts` (the gates, `main`, the output line, the park
+    row), `-effects.mts` (the ONE file that touches the world: it gathers `ParkFacts`) and the pure decision and its allow
+    list in `-decide.mts`, `-shell.mts`, `-paths.mts`, `-git.mts`, `-runbook.mts`, `-constants.mts`, `-types.mts`. The
+    allow list, by class: `Read`, `Glob` and `LSP` on a file inside the project root (a `Grep` call always parks); `Edit`,
+    `Write` and `NotebookEdit` inside the root and off Claude Code's protected-path list, the data root and the awareness
+    folder; read-only shell calls (`Bash` only - a PowerShell call always parks) whose every operand is a file inside the
+    root; `npm test`, `node --test` and a build, test or lint package script; the run book's build, test and lint commands;
+    the stack's `plan-status.js` and `handoff.js`; the local git calls of the wip route. Each class is a table row in
+    `tests/permission-park.test.mts`.
+    The ask-rule read: any `ask` rule in any scope - the account file (`CLAUDE_CONFIG_DIR` or `~/.claude`), the project's
+    `settings.json` and `settings.local.json`, the remote cache `remote-settings.json` read at any age (the status reader drops
+    one past 24 hours, and an overnight cache is likely older), each managed tier as an object (`managedSources`, exported from
+    `session-status-managed.mts` for this), a macOS MDM profile that exists and did not read, and the managed file and its
+    drop-ins one by one - makes the hook park every call and allow none. A `hooks.PreToolUse` entry in any of those scopes does
+    the same, since another hook's 'ask' reaches this hook like any prompt - except an entry the installer wrote:
+    its keys are `matcher` and `hooks` only, and every hook in it has `type` 'command', only the keys `type`, `command`, `timeout`,
+    `async` and `onFailure` (no `args`, no `shell`), and a `command` equal, character for character, to one the installer writes for a
+    PreToolUse row (`"$CLAUDE_PROJECT_DIR/.claude/hooks/<file>"`, no argument). Those strings are `STACK_PRETOOL_COMMANDS` in
+    `permission-park-constants.mts`, a hand-kept list that a test holds equal to what `writeSettings` writes for the whole manifest,
+    so a new hook or a changed argument fails there. Anything else parks: another command, one with an extra argument (the hook
+    `guard-secret-value.js --with-sensitive -- node x.js` runs `x.js`), a dispatcher row naming a subset of guards (a de-selected
+    hook), the older bare spelling, the `${CLAUDE_PROJECT_DIR}` form, a stack file from another folder, a hook that is no command, an
+    entry that mixes a stack hook with another. Not read, so a known gap: another plugin's own `hooks.json`, and `PreToolUse` hooks in
+    skill and subagent frontmatter. A stale copy-route row from an older version parks until the update rewrites it. A relative `CLAUDE_CONFIG_DIR` parks every call (it would read against the hook's folder). A file that exists and cannot be read or parsed counts as an ask rule, so an unparseable managed file is
+    one; a missing file holds none. The managed tier is read one file at a time because the status reader's merge drops an
+    unparseable file.
+    FAIL DIRECTION: every failure ends in no output (the normal prompt shows) or in a park (a deny with the message), never in
+    an allow: a payload that is no object, a throw while gathering the facts or in the decision's gates, a missing prelude and
+    a Cursor host print nothing; a throw past the gates parks; a `parkAct` that throws (no sessions folder can be written) still
+    denies, with the plain text and no push line. Switch it off with `permission-park` in `ALFRED_CODE_HOOKS_OFF`.
+    The park: a deny whose message is `alfred-code permission-park: parked for the user - <the call>. Do the work that does
+    not need it, and list it under Left for you.`, one `parkAct` row (guard `permission-park`, class `routine`), and on the
+    run's first park the push line. The PermissionRequest input carries no `tool_use_id`, so a row from this hook has an
+    empty one and the list keys on the act alone. A seat's park writes its row (with `agent`) and no push line. Output shapes
+    follow code.claude.com/docs/en/hooks, 'PermissionRequest decision control' (read 2026-12-11): allow is
+    `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`, deny adds `message`.
+    RESIDUAL RISK - the first 10 minutes: Claude Code asks a PermissionRequest hook once, when the prompt opens, so a prompt
+    opened before the user counts as away waits for the user; the hook never re-asks. Known gaps: a recursive read of the
+    root is parked, package scripts are judged one level deep, Windows 8.3 short names are not covered, the Windows registry
+    tier, another plugin's `hooks.json` and `PreToolUse` hooks in skill and subagent frontmatter are not read, stale copy-route rows
+    from an older version park until the update rewrites them, and a transcript that is missing, a folder or unreadable means no
+    output (the hook cannot tell the user is away). The live-login spike that would show a hook answer reaching a real prompt is NOT RUN: its probe
+    is built and no session ran it.
   - `guard-desktop-exec.js` - RETIRED in complexity stage 1 B12 (2026-11-11): the gate on a desktop server's `App`
     `launch_executable`, `Shell`, `PowerShell`, `execute_shell_command` and Playwright's `browser_run_code_unsafe`, under
     any registration name, fired 0 times in 442 sessions, and the stack ships no such server since 2.10.1. The file is in

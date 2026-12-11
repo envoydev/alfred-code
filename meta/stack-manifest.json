@@ -1135,6 +1135,12 @@
       "note": "the same forge line for a dispatched subagent - SessionStart context never reaches one at dispatch, and a seat that merges or watches a pipeline needs the same facts"
     },
     {
+      "file": "permission-park.js",
+      "matcher": "@PermissionRequest",
+      "event": "",
+      "note": "while the user is away under a live auto-run, a permission prompt on the build allow list is answered and any other is parked for the close; nothing outside that window"
+    },
+    {
       "file": "instrument-tool-usage.js",
       "matcher": ".*",
       "event": "",

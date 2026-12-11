@@ -81,10 +81,10 @@ test('I4 and I5: CLAUDE.md states the narrowed loop sweep and the identifier rul
 
 test('I10 / stage 1 B12: the desktop gate is retired, and the hooks are counted as the manifest wires them', () => {
   // The desktop exec guard left in complexity stage 1 (B12): no row, no file; the rule loader joined in workspace stage 4a,
-  // so the count everywhere was nineteen (guard-data-class joined after it) and is twenty with guard-web-command.
+  // so the count everywhere was nineteen (guard-data-class joined after it) then twenty with guard-web-command and is twenty-one with permission-park.
   assert.strictEqual(manifestRows().filter((r) => r.file === 'guard-desktop-exec.js').length, 0);
-  assert.match(claude(), /`stack\/hooks\/` - twenty hooks/);
-  assert.match(claude(), /all twenty, generated from the manifest's `hooks\[\]`/);
+  assert.match(claude(), /`stack\/hooks\/` - twenty-one hooks/);
+  assert.match(claude(), /all twenty-one, generated from the manifest's `hooks\[\]`/);
   assert.doesNotMatch(claude(), /`guard-desktop-exec\.js` \(PreToolUse/);
   // The stale hook count, never the word itself: the footprint counts seventeen references.
   assert.doesNotMatch(read('README.md'), /seventeen (?:wired |stack )?hooks/);

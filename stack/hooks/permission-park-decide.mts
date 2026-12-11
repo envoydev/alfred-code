@@ -4,7 +4,7 @@
 // or its input is missing or malformed, the call is parked, never allowed.
 import path from 'node:path';
 import {
-    ANSWER_MODES, DEFAULT_MODE, GLOB_FIELDS, PATH_FIELDS, READ_TOOLS, SHELL_TOOLS, STEP_ASIDE_MODES, WAITING_TOOLS, WRITE_TOOLS,
+    ANSWER_MODES, DEFAULT_MODE, GLOB_FIELDS, PATH_FIELDS, READ_TOOLS, SHELL_TOOLS, STACK_ENTRY_KEYS, STACK_HOOK_KEYS, STACK_PRETOOL_COMMANDS, STEP_ASIDE_MODES, WAITING_TOOLS, WRITE_TOOLS,
 } from './permission-park-constants.mts';
 import { factsOk, FOLD_DEFAULT, partsOf, readTargetOk, writeTargetOk } from './permission-park-paths.mts';
 import { shellAllowed } from './permission-park-shell.mts';
@@ -27,9 +27,12 @@ function holdsAsk(settings: Record<string, unknown>): boolean
     return !Array.isArray(ask) || ask.length > 0;
 }
 
-// A source is a read settings file ({ file, text }); a parsed object with no `permissions` and a text member is one too.
-const isSource = (v: Record<string, unknown>): v is Record<string, unknown> & SettingsSource => 'text' in v && !('permissions' in v)
-    && (typeof v.text === 'string' || v.text === null || v.text === false);
+// A source is a read settings file: exactly the keys `file` and `text`, the way the effects file builds one. Any other object is a parsed
+// tier, even one with a `text` key (such a tier has more keys, or holds no rule or hook).
+const isSource = (v: Record<string, unknown>): v is Record<string, unknown> & SettingsSource => {
+    const keys = Object.keys(v);
+    return keys.length === 2 && 'file' in v && 'text' in v && typeof v.file === 'string' && (typeof v.text === 'string' || v.text === null || v.text === false);
+};
 
 // Whether any scope holds an ask rule. A missing file (text null, a null source) holds none; one that exists and cannot
 // be read, or does not parse to an object, counts as holding one.
@@ -52,6 +55,60 @@ export function askRuleIn(sources: Array<SettingsSource | Record<string, unknown
             try { parsed = JSON.parse(source.text); }
             catch { return true; }
             if (!isObject(parsed) || holdsAsk(parsed)) return true;
+        }
+        return false;
+    }
+    catch { return true; }
+}
+
+// A hook object is the stack's own when its type is 'command', its keys are among the ones the installer writes (no `args`, no
+// `shell`, no other), its `command` equals a string the installer writes (whole command, arguments included), and its `timeout`,
+// `async` and `onFailure` hold the values' own types.
+function stackHook(h: unknown): boolean
+{
+    if (!isObject(h) || h.type !== 'command' || typeof h.command !== 'string' || !STACK_PRETOOL_COMMANDS.includes(h.command)) return false;
+    if (!Object.keys(h).every((k) => STACK_HOOK_KEYS.includes(k))) return false;
+    return (h.timeout === undefined || typeof h.timeout === 'number') && (h.async === undefined || h.async === true) && (h.onFailure === undefined || h.onFailure === 'block');
+}
+
+// An entry is the stack's own when it has only the keys the installer writes, lists at least one hook and every one is the stack's own
+// (above). Anything else - another command, an extra argument, a chained command, a hook that is no command, an entry with no hooks - is not.
+function stackEntry(entry: unknown): boolean
+{
+    if (!isObject(entry) || !Object.keys(entry).every((k) => STACK_ENTRY_KEYS.includes(k))) return false;
+    return Array.isArray(entry.hooks) && entry.hooks.length > 0 && entry.hooks.every(stackHook);
+}
+
+// Whether one parsed settings object holds a PreToolUse hook: another hook of the user's or of a plugin may answer 'ask' there, and
+// that ask reaches this hook like any prompt. Any `hooks` or `PreToolUse` of the wrong shape counts; an empty list holds none, and an
+// entry that is the stack's own (above) is none either, since in this window the stack's guards park and never ask (guard level high, where they do ask, steps this hook aside).
+function holdsPreToolHook(settings: Record<string, unknown>): boolean
+{
+    const hooks = settings.hooks;
+    if (hooks === undefined || hooks === null) return false;
+    if (!isObject(hooks)) return true;
+    const rows = hooks.PreToolUse;
+    if (rows === undefined || rows === null) return false;
+    return !Array.isArray(rows) || rows.some((entry) => !stackEntry(entry));
+}
+
+// Whether any scope the hook reads holds a PreToolUse hook. A source that is missing holds none; one that is unreadable or does
+// not parse holds one (as for an ask rule).
+export function preToolHookIn(sources: Array<SettingsSource | Record<string, unknown> | null>): boolean
+{
+    try
+    {
+        for (const source of sources)
+        {
+            if (source === null) continue;
+            if (!isObject(source)) return true;
+            if (!isSource(source)) { if (holdsPreToolHook(source)) return true; continue; }
+            if (source.text === null) continue;
+            if (source.text === false) return true;
+            let parsed: unknown;
+            try { parsed = JSON.parse(source.text); }
+            catch { return true; }
+            if (!isObject(parsed) || holdsPreToolHook(parsed)) return true;
         }
         return false;
     }

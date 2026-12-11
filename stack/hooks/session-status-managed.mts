@@ -82,7 +82,7 @@ export function managedPlugins(sources: ReadonlyArray<Record<string, unknown> | 
   for (const one of [...policy].reverse()) Object.assign(merged, enabledPluginsIn(one));
   return merged;
 }
-function managedSources(env: Env, d: Deps, opts: ManagedOptions): { sources: Array<Record<string, unknown> | null>; user: Record<string, unknown> | null } {
+export function managedSources(env: Env, d: Deps, opts: ManagedOptions): { sources: Array<Record<string, unknown> | null>; user: Record<string, unknown> | null } {
   if (opts.managedFile) return { sources: [managedFileTier(opts.managedFile)], user: null };
   const policy = opts.policy === true;
   return {

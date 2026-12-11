@@ -746,6 +746,20 @@
           }
         ]
       }
+    ],
+    "PermissionRequest": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/stack/hooks/permission-park.js"
+            ],
+            "timeout": 10
+          }
+        ]
+      }
     ]
   }
 }

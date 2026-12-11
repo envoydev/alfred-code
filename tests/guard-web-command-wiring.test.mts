@@ -97,6 +97,6 @@ test('a copy-route install refuses a critical command', POSIX_ONLY, () =>
 
 test('the hook count', () =>
 {
-    assert.strictEqual(new Set(manifest.hooks.map((row) => row.file)).size, 20);
-    assert.match(read('AGENTS.md'), /`stack\/hooks\/` - twenty hooks/);
+    assert.strictEqual(new Set(manifest.hooks.map((row) => row.file)).size, 21);
+    assert.match(read('AGENTS.md'), /`stack\/hooks\/` - twenty-one hooks/);
 });
