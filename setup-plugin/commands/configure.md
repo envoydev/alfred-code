@@ -558,7 +558,7 @@ run - the area picker decides which tables you page through, never which files t
 rewrites. So an unwalked layer is untouched IN THE SELECTION and refreshed on disk, and a post-check
 that calls it 'untouched' is wrong. On the Node seed a `--drop` is applied BY the installer: it deletes the
 copied files and switches a broader-scope stack entry off for this scope alone, and it never touches a `managed` row or
-uninstalls a plugin. A `--drop` logged `not applied` is a kept item - report it as kept, with the reason the report prints.
+uninstalls a plugin. A narrower-scope row is named, never switched. A `--drop` logged `not applied` is a kept item - report it as kept, with the reason the report prints.
 
 Where the installer ran, read what it did with ONE call - with 'nothing to apply' there is no log:
 

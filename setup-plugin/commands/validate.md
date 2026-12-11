@@ -515,7 +515,7 @@ node "$TMP/repo/scripts/apply-plan.js" report --for validate --log "$TMP/install
 ```
 
 It prints the log's removal lines - what the `--drop` lines removed, kept or switched off - and nothing when the run removed
-nothing; step 10's 'Removes' says how to report each.
+nothing; step 10's 'Removes' says how to report each. A narrower-scope or managed row is named, never switched.
 
 Report per category what was added, removed - signal-backed and JUDGMENT-labeled separately -
 and left as-is (disputed detections, deliberate extras, declined suggestions, declined

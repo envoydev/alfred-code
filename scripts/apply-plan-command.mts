@@ -125,7 +125,7 @@ export function final(opts: FinalOptions): { notes: string[]; added: number; rem
 
 // The two pattern sets, as the bodies grep them: validate.md section 10, and configure.md section 11 with its post-check.
 const REPORT_PATTERNS = {
-    validate: /installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|scope, not this run|removed \(dropped\)|overwriting a hand-edited copy/,
+    validate: /installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|scope, not this run|narrower than this run|managed scope|removed \(dropped\)|overwriting a hand-edited copy/,
     configure: /installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|plugin moved|plugin move failed|scope, not this run|narrower than this run|managed scope|removed \(dropped\)|overwriting a hand-edited copy/,
 };
 const REFRESHED = /installed\/refreshed this run/;

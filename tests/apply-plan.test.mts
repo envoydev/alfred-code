@@ -303,6 +303,7 @@ const LOG = [
     '==> installed-only: --drop skill locked-one not applied - locked, every install carries it',
     '==>   skill removed (dropped): npm',
     '==>   narrower than this run: local row',
+    "==>   claude-hud@envoydev is installed at managed scope - your organization's managed settings own it; only an admin removes or switches it",
     '==>   stamp: <root>/.claude/alfred-code.stamp @ 207f4c9a9c68',
     '==>   installed/refreshed this run - skills=37, plugins=0, hooks=19, agents=1, rules=7; keep-pins=on',
 ];
@@ -320,10 +321,18 @@ test('report: validate keeps its own pattern set', () =>
     const validate = reportOf(LOG, 'validate');
     assert.ok(configure.includes('==>   plugin moved [project]: claude-hud (user -> project)'));
     assert.ok(configure.includes('==>   narrower than this run: local row'));
-    assert.ok(!validate.some((l) => l.includes('plugin moved') || l.includes('narrower than this run')));
+    assert.ok(configure.some((l) => l.includes('is installed at managed scope')));
+    assert.ok(!validate.some((l) => l.includes('plugin moved')));
     assert.ok(configure[0]?.includes('installed/refreshed this run'), 'configure prints the refreshed line first');
     assert.ok(!validate.some((l) => l.includes('installed/refreshed')));
     assert.deepStrictEqual(validate.filter((l) => l.includes('dropping skill')), ['==> installed-only: dropping skill npm - named by --drop']);
+});
+
+test('report: validate keeps the narrower-scope and managed-scope lines of a drop', () =>
+{
+    const validate = reportOf(LOG, 'validate');
+    assert.ok(validate.includes('==>   narrower than this run: local row'), 'a narrower row is named');
+    assert.ok(validate.some((l) => l.includes('is installed at managed scope')), 'a managed row is named');
 });
 
 test('report: validate shows the overwrite of a hand-edited copy', () =>

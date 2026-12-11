@@ -2510,3 +2510,10 @@ test('13c: a stray B in the environment does not set the bound of the PowerShell
     assert.match(run.stdout, /running=1\.0\.0 key=envoydev/, `${run.stdout}${run.stderr}`);
     assert.doesNotMatch(run.stderr, /did not answer/);
 });
+
+test('a narrower-scope or managed row is named, never switched, in both walks', () => {
+    for (const body of ['configure', 'validate']) {
+        const text = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', `${body}.md`), 'utf8').replace(/\s*\n\s*/g, ' ');
+        assert.match(text, /A narrower-scope (or managed )?row is named, never switched/, `${body}.md says a narrower row is never switched`);
+    }
+});
