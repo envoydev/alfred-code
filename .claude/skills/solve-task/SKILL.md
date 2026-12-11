@@ -114,8 +114,8 @@ alfred-mods reads the plan's progress from a file (its README, 'Plan and score f
 - `changes[]` starts with `{ at, kind: 'created', source: 'claude' }`. Text the user gives to fold into the plan
   changes the affected steps and adds `{ at, kind: 'integrated', source: 'user', step, note }`, the note their words
   in 200 characters or fewer. Give `step` the step id when the text is about one step, else leave it out.
-- Always rewrite the whole file with the Write tool and update `updatedAt`. Never patch it with Edit. A root that
-  changed mid-build changes the path only: the steps and `changes[]` carry on.
+- Always rewrite the whole JSON plan file with the Write tool and update `updatedAt`. Never patch that file with Edit.
+  A root that changed mid-build changes the path only: the steps and `changes[]` carry on.
 - Every subagent dispatched on a task - implementer, reviewers, fix passes - carries the two lines `plan: <slug>` and
   `task: <step id>` in its prompt.
 - A prompt run is `/solve-task` on a prompt file. Where it writes a plan (step 4), it uses that plan's file, document
@@ -138,28 +138,35 @@ alfred-mods reads the plan's progress from a file (its README, 'Plan and score f
 
 ## The Time section
 
-The plan document keeps a `## Time` section after its header block and before its first task. Refresh it at each
-plan-file write: a step start, a step done or skipped, a re-estimate and an integrated change.
+The plan document keeps a `## Time` section after its header block and before its first task. It ends with its own
+closing `---` line. Refresh it at each plan-file write: a step start, a step done or skipped, a re-estimate and an
+integrated change.
 
-- Refresh it with one Edit. The old text is the whole section, from `## Time` to the line before the next `## `
-  heading. Change nothing else in the document.
+- At the first step start, insert the section after the header block with one Edit. The first write adds the closing
+  `---` line. Then refresh it as below.
+- Refresh it with one Edit. The old text is the whole section, from `## Time` through its closing `---` line. Change
+  nothing else in the document.
 - If the Edit fails, Read the document again and repeat it once. After a second failure the section stays stale, and
   the close says so.
 - Columns: `Step | Estimate | Spent (wall clock) | Left (wall clock) | State`. One row per step, then a Total row.
 - Estimate: the step's `estimateMin` now. Total: the sum over the steps not skipped.
 - Spent: `doneAt` minus `startedAt` for a done step. For a running step, the write time minus `startedAt`. Before
   the start, `-`. Total: the sum.
-- Where the run waited for the user during a step (a question, an approval, a permission prompt), write `(waited)`
-  after its Spent figure. That step is not in the ratio.
+- If the run waited for the user during a step - a question, an approval or a permission prompt it saw - write
+  `(waited)` after its Spent figure. The ratio leaves that step out.
 - Ratio: the Spent sum over the Estimate sum of the done steps with no `(waited)`, from 2 such steps. Before that
-  it is 1, and the line under the table says `uncalibrated - estimates as written`.
-- Left: `-` for a done or skipped step. A pending step: Estimate times the ratio. A running step: that figure minus
-  its Spent, never under 0. Past its forecast it reads `over by Nm`. Total: the sum of the Left figures.
+  it is 1.
+- Left: `-` for a done or skipped step. A pending step: Estimate times the ratio. A running step: its forecast
+  (Estimate times the ratio) minus its Spent, never under 0. Past the forecast, write `over by <Spent minus
+  forecast>`. Total: the sum of the Left figures. Each Left figure carries `≈`.
 - State: `done`, `in progress`, `pending` or `skipped`. The Total row gives `<done>/<steps not skipped> done`.
 - Write minutes as `45m`, `1h 5m`, `1h`.
+- Under the table, one line: `Ratio ×<r> from <n> done steps.` Before the ratio is live, write `Ratio uncalibrated -
+  estimates as written.` Then the note that Spent and Left are wall clock and the alfred-mods Plan tab shows working
+  time, then `Updated <date time>.`
 - A plan change: an added step gets an estimate and a row. A dropped step stays as `skipped` and leaves the totals.
   A pending step's Estimate can change. A started step's Estimate stays frozen. Each change adds one line under
-  the table: the time, what changed, and the total Estimate before and after.
+  the table: `- <date time> <what changed>: total <before> → <after>`.
 
 ```markdown
 ## Time
@@ -172,9 +179,12 @@ plan-file write: a step start, a step done or skipped, a re-estimate and an inte
 | T4 E2E tests | 10m | - | ≈13m | pending |
 | Total | 1h | 54m | ≈23m | 2/4 done |
 
-Ratio ×1.29 from 2 done steps. Updated 2026-12-11 14:22.
+Ratio ×1.29 from 2 done steps. Spent and Left are wall clock; the alfred-mods Plan tab shows working time. Updated
+2026-12-11 14:22.
 
 - 2026-12-11 14:05 T4 re-estimated 15m → 10m: total 1h 5m → 1h
+
+---
 ```
 
 ## The close
