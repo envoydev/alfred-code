@@ -73,7 +73,7 @@ test('marks of one kind within a second are one file, and marks are pruned', () 
         const old = path.join(sessions, marks[0] ?? '');
         const aged = new Date(Date.now() - 25 * 60 * 60 * 1000);
         fs.utimesSync(old, aged, aged);
-        io.mark('s1', { version: 1, at: 9000, mark: 'paste' });
+        io.mark('s1', { version: 1, at: 9000, mark: 'launcher' });
         assert.ok(!fs.existsSync(old), 'the aged mark file is pruned');
         assert.strictEqual(files(), 3, 'two kept, one new');
     }
