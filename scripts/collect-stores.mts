@@ -9,7 +9,7 @@
 // <sid>.jsonl is merged into the bundle's copy, never written over it (collect-session.js).
 //
 // `held(ctx)` names the bundle paths that are the store's, so a store gone from the source but kept in the bundle reads
-// `kept` (spec 4.6). scripts/collect-stores-drift.test.mts holds the rows to the hooks that write the stores.
+// `kept` (spec 4.6). tests/collect-stores-drift.test.mts holds the rows to the hooks that write the stores.
 import type { Stats } from 'node:fs';
 import path from 'node:path';
 import * as layout from '../stack/hooks/layout.mts';

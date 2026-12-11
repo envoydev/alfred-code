@@ -299,7 +299,7 @@ export function projectRootOf(start: string | undefined, { home = os.homedir() }
 
 // ---- the workspace chain (workspace layering, release 2) -------------------------------------------------------------
 // The hook-side twin of scripts/install/workspace.mts chain(): the hooks cannot require the installer, so the same files
-// are read here with Node's own modules alone. scripts/layout-workspace.test.mts holds the two equal on every tree, and
+// are read here with Node's own modules alone. tests/layout-workspace.test.mts holds the two equal on every tree, and
 // the reader below is a byte-for-byte copy of stack/mcp/data-root.mts's (data-path-setting in meta/shared-rules.json).
 
 // One ALFRED_CODE_<suffix> setting as a script outside a session sees it: the shell env, then this machine's file before

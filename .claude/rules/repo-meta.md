@@ -12,6 +12,16 @@ paths:
   - "scripts/profile-fixture*"
   - "scripts/skill-headings*"
   - "scripts/git-hooks/**"
+  - "tests/lint*"
+  - "tests/build-*"
+  - "tests/analyze-usage*"
+  - "tests/scan-evidence*"
+  - "tests/skill-comply*"
+  - "tests/plugin-*"
+  - "tests/gate*"
+  - "tests/session-surface*"
+  - "tests/profile-fixture*"
+  - "tests/skill-headings*"
 ---
 
 # meta/ and the repo scripts
@@ -75,7 +85,7 @@ What each meta file owns and what the repo-level scripts (lint, usage analysis, 
     name, a 16-hex sha256 of every opening line (the first non-blank line after the frontmatter) the stack has shipped,
     append-only - the rule twin of `skill-headings.json`. The installer's `ruleClaim` takes over a pre-stamp stack rule
     copy whose opening is listed (audit 2026-10-20 C23: two stack rules sat as the user's own across 2.2.0-2.5.0);
-    `scripts/rule-openings.test.mts` fails when a current opening is missing, so run it after a rule's first line changes.
+    `tests/rule-openings.test.mts` fails when a current opening is missing, so run it after a rule's first line changes.
   - `tool-adapters.json` - hand-edited, the one home of each known MCP server type (how a registration is recognised, the
     tools that serve each job, the ones that edit or act outward) and each job's defaults; `npm run tool-adapters`
     (`scripts/tool-adapters.mts`) builds the copy the capture skill and the hooks read,

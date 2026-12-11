@@ -5,7 +5,7 @@
 // Exit codes: 0 written or nothing to change; 2 refused (usage, a rule, an unknown task); 3 the file on disk is not a
 // schema 1 status file; 4 the write could not be made. Never 1: an unexpected throw is exit 4. The whole file goes to
 // a temp file in the same folder, then a rename over status.json, under a lock (D8). The contract it writes to is
-// docs/plan-folder-contract.md; scripts/plan-contract.test.mts holds the two together.
+// docs/plan-folder-contract.md; tests/plan-contract.test.mts holds the two together.
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as layout from './layout.mts';

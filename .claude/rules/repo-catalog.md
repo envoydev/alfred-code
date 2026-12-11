@@ -80,7 +80,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   A linked seat answers to its bare name (the frontmatter `name`; `alfred-code:<seat>` was the plugin seat's spelling
   until 2026-11-23, spike S1), so every
   body that dispatches a named seat says to dispatch it exactly as the roster spells it (pinned as
-  `seat-dispatch-spelling`; `scripts/seat-dispatch-spelling.test.mts` fails a new site without it):
+  `seat-dispatch-spelling`; `tests/seat-dispatch-spelling.test.mts` fails a new site without it):
   - resolvers: `dotnet-build-error-resolver`, `dotnet-test-failure-resolver`, `ng-build-error-resolver`,
     `angular-test-resolver`;
   - cross-cutting: `issue-diagnoser-ci`, `issue-diagnoser-runtime`, `security-auditor` (read-only
@@ -98,7 +98,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   documentation tools the start line ranks, the vendor's own page when nothing else is registered); the five read-only
   gatherers do not. A seat reports through
   SubagentHandback when its tools include it, else its last message (`verifier-memory-before-report`);
-  `scripts/seat-grants.test.mts` holds the grants. No seat names a server since 2.10.1; check 59 fails any plugin spelling, and check 67 a retired server id in a seat
+  `tests/seat-grants.test.mts` holds the grants. No seat names a server since 2.10.1; check 59 fails any plugin spelling, and check 67 a retired server id in a seat
   body.
   Pins: resolvers `sonnet`/`high`, designers `opus`/`xhigh`, verifiers `sonnet`/`xhigh`, implementers
   `sonnet`/`medium`, support seats `sonnet`, and three read-only reasoners on `opus` - `issue-diagnoser-ci`
@@ -141,7 +141,7 @@ How the skills, the 45 agents, the shipped rules and the per-project AGENTS temp
   (`dotnet-repair-agents.md`, `angular-repair-agents.md`) and nine convention rules, each
   glob-attaching ONE file family to its house-style skill. Every convention rule uses the imperative form pinned as
   `convention-rule-first-action` in shared-rules.json, and the load receipt pinned as `convention-rule-load-receipt`
-  in the same ten files (`scripts/rule-prose.test.mts` fails a mismatch; `skill-authoring.md` left the stack for this repo's own `.claude/rules/` on 2026-10-22) - a new one copies both, never paraphrases them.
+  in the same ten files (`tests/rule-prose.test.mts` fails a mismatch; `skill-authoring.md` left the stack for this repo's own `.claude/rules/` on 2026-10-22) - a new one copies both, never paraphrases them.
   The `baseline-` prefix is retired (2.1.6, the user's ruling): the seven shipped rules and the generated
   `project-*` ones are `alfred-*` (`alfred-git` - retired 2026-10-21 into `alfred-preferences` -, `alfred-awareness`, ...), and `baseline-*` names live only in
   `retired.rules`, `renamed.rules`, the migration code and its tests, and the `docs/*-evidence.md` history. An update over

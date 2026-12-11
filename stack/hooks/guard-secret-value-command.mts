@@ -40,7 +40,7 @@ type LedgerDetail = { branch?: unknown, kind?: unknown, [field: string]: unknown
 type ParsedShell = ReturnType<typeof import('./shell-writes.mts').parseShell> & { cds: Array<{ index: number }> };
 type Prelude = typeof import('./hook-prelude.mts');
 declare global {
-  // The masker's budgets; a test's preload sets them (scripts/guard-secret-value.test.mts, 'mask-budget.js'), a run leaves them unset.
+  // The masker's budgets; a test's preload sets them (tests/guard-secret-value.test.mts, 'mask-budget.js'), a run leaves them unset.
   var MASK_BUDGET_MS: unknown;
   var MASK_SLOW_MS: unknown;
 }

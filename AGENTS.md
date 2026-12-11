@@ -30,7 +30,7 @@ npm install                            # first in a fresh clone
 npm run lint                           # scripts/lint-skills.mts - manifest, parity, house voice, the always-on budget
 npm test                               # scripts/run-tests.mts - the whole suite, minutes; run it in the background
 npm run typecheck                      # tsc over the roots: the .mts code and the // @ts-check JavaScript
-node --test scripts/<name>.test.mts    # one test file (.test.js until its batch converts it)
+node --test tests/<name>.test.mts      # one test file (the suite lives in tests/; shared helpers stay in scripts/)
 npm run kit:check                      # the files claude-kit manages are unedited, and no CLAUDE.md hides this file
 npm run gate                           # lint and test on the committed tree: macOS, Linux (Docker), Windows (a VM)
 npm run plugin-manifest                # regenerate the root .claude-plugin/plugin.json after a version bump

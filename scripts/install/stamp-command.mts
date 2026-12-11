@@ -93,7 +93,7 @@ const ENTRY_FILE = fileURLToPath(new URL('./stamp.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 // The readers that need a heavier module (tool-ignores, data-root, hook-prelude, manifest) load it when called:
 // library-stamp.js loads this file at every session start, and its plugin fixture holds the eager imports here to
-// brand.mts and json-file.mts (scripts/library-stamp-hook.test.mts).
+// brand.mts and json-file.mts (tests/library-stamp-hook.test.mts).
 const require = createRequire(import.meta.url);
 
 // `node scripts/install/stamp.js state [projectRoot]` - the router's read: one word on stdout, and for

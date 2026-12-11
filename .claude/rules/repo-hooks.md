@@ -5,6 +5,9 @@ paths:
   - "scripts/*hook*"
   - "scripts/*guard*"
   - "scripts/shell-*"
+  - "tests/*hook*"
+  - "tests/*guard*"
+  - "tests/shell-*"
 ---
 
 # Hooks
@@ -341,7 +344,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   protective ask lets every later guard judge and the one prompt names every harm. The dispatcher's own blocks (a read-only seat's
   write, the foreground wait, the runner's line cap and a runner line a guard blocks) use the same helper (`blockResult`). What does not change: Stop,
   SubagentStop, PostToolUse and UserPromptSubmit blocks (Claude Code has no ask there) and the CLI usage exits of the secret guard and
-  `secrets-run.js`; `scripts/guard-ask-sweep.test.mts` fails any hook source line that writes a `permissionDecision: 'deny'`, a top-level `decision: 'block'`, a `{ code: 2 }` result or `process.exit(2)` / `process.exit(DENY_EXIT)`, or exits through a variable the same function sets to 2 (`let code = 2`), and carries no marker comment, and pins the
+  `secrets-run.js`; `tests/guard-ask-sweep.test.mts` fails any hook source line that writes a `permissionDecision: 'deny'`, a top-level `decision: 'block'`, a `{ code: 2 }` result or `process.exit(2)` / `process.exit(DENY_EXIT)`, or exits through a variable the same function sets to 2 (`let code = 2`), and carries no marker comment, and pins the
   marker counts per file. A variable set to 2 by another route (a ternary, a call, another function) is out of its reach. The run-dir gate (`setup-plugin/hooks/run-dir-gate.js`, its deny of another session's run dir) is on the same footing: its `emit` (`scripts/run-dir-gate/effects.mts`) hands the deny to `askOrBlock`, and the sweep reads that folder too. The rm guard's prompt names the recursive delete first when the command holds one beside a discard or a marketplace removal. Four chat-yes openers left with it (the receipts, the typed paths and the discard pick, each named where its guard is described). Known limits:
   a nested seat may lose its parent link. Not measured live: the prompt in an interactive
   session, a hook `ask` under `bypassPermissions`, and how a subagent's prompt surfaces.
@@ -604,7 +607,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     character nest under 8 s). `trap`'s action is a carried script like `eval`'s. A `case` arm's pattern - from `case WORD in` or `;;` to its `)`, a
     leading `(` included - is no command (`parseShell`, 2026-11-24): `[/])` had read as a script run by its path, so a
     sourced `nvm.sh` was unread and the rm guard blocked `source ~/.nvm/nvm.sh` in every dirty checkout, and `git)` read
-    as a git call; a `$( )` inside a pattern still runs (`scripts/shell-writes-case.test.mts`). TWO budgets, both counts of work and never time: this guard's own judging budget below, and the scan
+    as a git call; a `$( )` inside a pattern still runs (`tests/shell-writes-case.test.mts`). TWO budgets, both counts of work and never time: this guard's own judging budget below, and the scan
     budget of `hook-prelude.mts` `SCAN_LIMITS` (8MB of text, 3 script levels, 48 judged git calls) that the shared reader spends.
     Judging scales linearly with the command inside one budget of WORK, never time, so a command gets the same verdict
     on any machine: each judging step charges the characters it reads, the thresholds at the top of each guard
@@ -2089,7 +2092,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     fallback runs at Stop only (`when: 'changed'`), when the carried value is empty, and reads the history entry's
     folder plan; SessionStart keeps `null`. A folder plan's `handoffPrompt` names `plan-status.js resume`, with no
     backticks (R26).
-    Nine files carry `PF1 flat plan - until 4.0.0` (`scripts/plan-flat-readers.test.mts` lists them): one grep finds
+    Nine files carry `PF1 flat plan - until 4.0.0` (`tests/plan-flat-readers.test.mts` lists them): one grep finds
     what 4.0.0 removes.
   - `forge-session.js` (`SessionStart` + `SubagentStart`) with its engine `forge.mts` (a library, the classifier) and `forge-lexicon.json` (the vocabulary, overlaid by
     `<data root>/forge-lexicon.json`: words under the keys the base has, and R013's three open maps - a host's kind in

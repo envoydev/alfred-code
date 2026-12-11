@@ -8,6 +8,11 @@ paths:
   - "scripts/run-dir-gate/**"
   - "scripts/protocol-blocks*"
   - "scripts/walk-commands*"
+  - "tests/install*"
+  - "tests/source*"
+  - "tests/run-dir-gate*"
+  - "tests/protocol-blocks*"
+  - "tests/walk-commands*"
 ---
 
 # Installer, plugin commands and delivery
@@ -190,7 +195,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
 | LSP | `csharp-lsp` / `typescript-lsp` plugins |
 
 - **The scope rules (the user's spec of 2026-10-08, checked against code.claude.com/docs/en/plugins/cli-reference,
-  /plugins/loading, /mcp and /managed-mcp; `scripts/install-scope-rules.test.mts`).** Every scope Claude Code
+  /plugins/loading, /mcp and /managed-mcp; `tests/install-scope-rules.test.mts`).** Every scope Claude Code
   offers - `local`, `project`, `user`, and `managed` (the admin's). (1) The core installs at the run's scope (the three `alfred-` servers that followed it until 2.10.1 are retired) - except on a `local` run that finds it at `project` or `user` scope with no local row here and ON in this project - by the settings files' word (`effectiveOn`), else the narrowest broader row's own listing flag, never a user row reached past a project row that is off: that row serves the project, so it is only updated there (`plugins.servedBroader`, the owner's report of 2026-11-11 - every local-scope workspace and child listed the core twice); on a local run a local row that is on beside such a row is named with its uninstall command, never removed (`doubledLine`). (2) A plugin at several scopes reads its narrowest row
   (`parsePluginList` ranks local, project, user, managed). (3) An uninstall or a move takes one scope's row; a
   broader row stays, named. (4) An update refreshes every scope a plugin is installed at (`updateEvery`) - a stack
@@ -254,7 +259,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   `JSON.parse`), and once `keepMcpOrder` kept the BOM every update dropped a pick and its `enabledMcpjsonServers` entry
   (matrix F-BOM, 2.1.6); a new reader of such a file uses the helper, never a bare parse. At project scope, after the retire step's `claude mcp remove` writes `.mcp.json`, the file gets its own bytes back when
   its content did not change, and otherwise keeps its BOM, line ending, indent and key order and every top-level key
-  besides `mcpServers` (`mcp.keepMcpOrder`, re-verify 4 T4). `scripts/install-mcp-retire.test.mts` pins it.
+  besides `mcpServers` (`mcp.keepMcpOrder`, re-verify 4 T4). `tests/install-mcp-retire.test.mts` pins it.
 
 - **Workspace layering (2026-10-26, on by default from 3.0.0).** A project installed inside an installed folder can join it as a CHILD: it takes the parent's set and
   the variables it reads through the chain, adds its own picks and can ignore any inherited item. Every project has a
@@ -400,8 +405,8 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   half-written one is rejected. It is by construction the revision the enabled plugins run from. The
   stack writes no cache of its own (the old `stack-source` cache, its promote, the release probe and
   `STACK_SOURCE_CACHE` are RETIRED). A shape change is a THREE-site edit (`scripts/install/source.mts`,
-  the protocol's two snippets), covered by `scripts/source-cache.test.mts` and
-  `scripts/install-source.test.mts`. A first run BOOTSTRAPS: no cache on a plugin route installs the
+  the protocol's two snippets), covered by `tests/source-cache.test.mts` and
+  `tests/install-source.test.mts`. A first run BOOTSTRAPS: no cache on a plugin route installs the
   core first so its cache serves the same run. Every run takes the LATEST: the seed (no `--source`)
   and both protocol snippets refresh the catalog and `plugin update` the installed CORE at each of
   its scopes BEFORE the cache is read - a refreshed catalog alone never moves the cache. Only the core:
@@ -437,5 +442,5 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   with its reason.
 - Never widen a value template toward the project folder to stop a prompt. A real call that prompts stays a prompt,
   or gets a body spelling the gate already passes.
-- `scripts/walk-commands.test.mts` holds every walk call to the gate, and its `EXPECTED_PROMPTS` keeps each walk at 3
+- `tests/walk-commands.test.mts` holds every walk call to the gate, and its `EXPECTED_PROMPTS` keeps each walk at 3
   prompts or fewer. A change that adds a prompt fails it; raise the bar only on the user's word.
