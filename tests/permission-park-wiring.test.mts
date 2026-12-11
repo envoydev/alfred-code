@@ -382,7 +382,7 @@ const { writeSettings: installSettings } = await import('../scripts/install/sett
 const { STACK_PRETOOL_COMMANDS } = await import('../stack/hooks/permission-park-constants.mts');
 const shellGuards = await import('../stack/hooks/shell-guards-command.mts');
 const fileGuards = await import('../stack/hooks/file-guards-command.mts');
-interface HookRow { matcher?: string; hooks: { type: string; command?: string; args?: string[]; shell?: string; timeout?: number; onFailure?: string }[] }
+interface HookRow { matcher?: string; hooks: { type: string; command?: string; args?: string[]; shell?: string; timeout?: number; onFailure?: string; async?: boolean }[] }
 
 // The copy route's own rows for the whole manifest, written by the installer's settings writer into <root>/.claude/settings.local.json.
 function copyRoute(p: Project): HookRow[]
