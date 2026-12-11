@@ -163,13 +163,15 @@ function gitOk(c: Call, f: ParkFacts, fold: boolean): boolean
 // Whether the working folder is the project root, since a package script is read from the root's package.json.
 const atRoot = (f: ParkFacts, fold: boolean): boolean => below(f.root, f.real(path.resolve(f.cwd)), fold)?.length === 0;
 
-function scriptRunOk(c: Call, f: ParkFacts): boolean
+// A package script takes the words after `--` as its own: npm appends them to the script body. Each is judged as `node --test`
+// judges its words (testWordsOk), so `npm test -- .env` parks as `node --test .env` does.
+function scriptRunOk(c: Call, f: ParkFacts, fold: boolean): boolean
 {
-    const viaArgs = (a: string[]): boolean => a.length === 0 || a[0] === '--';
+    const viaArgs = (a: string[], raw: string[]): boolean => a.length === 0 || (a[0] === '--' && testWordsOk(a.slice(1), raw.slice(1), f, fold));
     if (c.name === 'npm')
     {
-        if (c.argv[0] === 'test') return viaArgs(c.argv.slice(1)) && scriptAllowed('test', f.scripts);
-        return c.argv[0] === 'run' && c.argv.length >= 2 && viaArgs(c.argv.slice(2)) && scriptAllowed(c.argv[1] as string, f.scripts);
+        if (c.argv[0] === 'test') return viaArgs(c.argv.slice(1), c.raw.slice(1)) && scriptAllowed('test', f.scripts);
+        return c.argv[0] === 'run' && c.argv.length >= 2 && viaArgs(c.argv.slice(2), c.raw.slice(2)) && scriptAllowed(c.argv[1] as string, f.scripts);
     }
     if (c.name === 'pnpm' || c.name === 'yarn')
     {
@@ -188,15 +190,22 @@ function testGlobOk(value: string): boolean
     return partsOf(value).every((seg) => !seg.startsWith('.') && !GLOB_CHARS.test(seg.charAt(0)));
 }
 
+// The words a test runner takes: a flag only from the short list (a name pattern, a bare reporter), and each operand a read target
+// that no tilde and no glob reaching a dot name widens.
+function testWordsOk(argv: string[], raw: string[], f: ParkFacts, fold: boolean): boolean
+{
+    return argv.every((a, i) =>
+    {
+        if (a.startsWith('-')) return a.startsWith(NODE_TEST_NAME_FLAG) || NODE_TEST_REPORTER_FLAG.test(a);
+        const text = raw[i] as string;
+        return !text.startsWith('~') && testGlobOk(a) && pathWordOk(a, f, fold);
+    });
+}
+
 function nodeTestOk(c: Call, f: ParkFacts, fold: boolean): boolean
 {
     if (c.name !== 'node' || c.argv[0] !== NODE_TEST_FLAG) return false;
-    return c.argv.slice(1).every((a, i) =>
-    {
-        if (a.startsWith('-')) return a.startsWith(NODE_TEST_NAME_FLAG) || NODE_TEST_REPORTER_FLAG.test(a);
-        const text = c.raw[i + 1] as string;
-        return !text.startsWith('~') && testGlobOk(a) && pathWordOk(a, f, fold);
-    });
+    return testWordsOk(c.argv.slice(1), c.raw.slice(1), f, fold);
 }
 
 // The places a helper call names with `--plan <path>` and `--paths <path>...`: each must be inside the project, since a
@@ -274,7 +283,7 @@ function judge(command: string, f: ParkFacts, fold: boolean): boolean
         if (!call) return false;
         // Every class but the run book wants a bare name: `./npm` and `/tmp/git` are files the project holds, not the programs.
         const bare = call.rawName === call.name;
-        const ok = runBookOk(call, f, fold) || (bare && (readVerbOk(call, f, fold) || gitOk(call, f, fold) || (atRoot(f, fold) && scriptRunOk(call, f)) || nodeTestOk(call, f, fold) || helperOk(call, f, fold)));
+        const ok = runBookOk(call, f, fold) || (bare && (readVerbOk(call, f, fold) || gitOk(call, f, fold) || (atRoot(f, fold) && scriptRunOk(call, f, fold)) || nodeTestOk(call, f, fold) || helperOk(call, f, fold)));
         if (!ok) return false;
     }
     return true;
