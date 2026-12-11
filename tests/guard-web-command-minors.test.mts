@@ -35,7 +35,7 @@ test('command, meta and windows name the keys the short names do', () =>
 test('the lure test reads an article in the phrase, the command glyph and a zero-width mark', () =>
 {
     const keys = 'Press Win + R, then Ctrl + V, then Enter.';
-    for (const phrase of ['Verify you are a human.', 'Please confirm that you are human.', 'Prove that you are a human.', 'Verify you are huma​n.'])
+    for (const phrase of ['Verify you are a human.', 'Please confirm that you are human.', 'Prove that you are a human.', 'Verify you are huma\u200bn.'])
         assert.strictEqual(isLurePage(`${phrase} ${keys}`), true, phrase);
     assert.strictEqual(isLurePage('Verify you are human. Press ⌘ + Space, then type the command.'), true, 'the command glyph');
     assert.strictEqual(isLurePage('Verify you are a human. Press the button below.'), false, 'no key run');
