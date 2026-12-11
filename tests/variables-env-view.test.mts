@@ -18,7 +18,7 @@ const cells = (out: string, key: string): string[] => (out.split('\n').find((l) 
 test('validate view: an install that matches prints the one line, the notes and total 0', () =>
 {
     const out = validateView(view([row('A', 'ok', { value: '1' }), row('B', 'group-off'), row('C', 'no-seed'), row('D', 'workspace', { detail: 'root' }), row('E', 'secret', { value: 'absent' }), row('F', 'other', { extra: true })], ['variables: a note']));
-    assert.strictEqual(out, 'environment: nothing to reconcile\nvariables: a note\ntotal: 0 environment\n');
+    assert.strictEqual(out, 'environment: nothing to reconcile\nsecret: E - absent\nvariables: a note\ntotal: 0 environment\n');
 });
 
 test('validate view: introduced is a MISSING row that writes the catalog default', () =>
@@ -293,5 +293,5 @@ test('validate view: a credential-shaped key the catalog does not list gets a pr
     assert.strictEqual(alone.split('\n')[0], 'environment: nothing to reconcile');
     const under = validateView(view([row('A', 'introduced', { value: '1', source: 'default', fix: '1' }), row('ALFRED_CODE_FETCH_TOKEN', 'secret', { value: 'absent' })]));
     assert.match(under, /^secret: ALFRED_CODE_FETCH_TOKEN - absent$/m, 'a catalog credential row is a presence line under a table');
-    assert.ok(!validateView(view([row('ALFRED_CODE_FETCH_TOKEN', 'secret', { value: 'absent' })])).includes('secret:'), 'a clean install keeps its one line');
+    assert.strictEqual(validateView(view([row('ALFRED_CODE_FETCH_TOKEN', 'secret', { value: 'absent' })])), 'environment: nothing to reconcile\nsecret: ALFRED_CODE_FETCH_TOKEN - absent\ntotal: 0 environment\n', 'a clean install states a catalog credential row by presence too');
 });

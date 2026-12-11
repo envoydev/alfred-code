@@ -65,7 +65,7 @@ export function validateView(view: EnvView): string
 {
     const found = view.rows.flatMap((row) => { const c = validateCells(row); return c ? [{ key: row.key, c }] : []; });
     const shownRows = found.map((f) => f.c);
-    if (shownRows.length === 0) return `${[NOTHING_TO_RECONCILE, ...presenceLines(view.rows.filter((r) => r.extra)), ...view.notes, TEXT.totalZero].join('\n')}\n`;
+    if (shownRows.length === 0) return `${[NOTHING_TO_RECONCILE, ...presenceLines(view.rows), ...view.notes, TEXT.totalZero].join('\n')}\n`;
     const body = found.map((f, i) => [String(i + 1), f.key, f.c.label, f.c.now, f.c.accept, f.c.reason]);
     const secrets = presenceLines(view.rows);
     const modes = view.rows.filter((r) => r.state === 'mode').map((r) => `${TEXT.modeLine}${r.key}${TEXT.modeEquals}${shown(r.value)}${TEXT.modeJoin}${usageOf(r.detail)}`);
