@@ -19,6 +19,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["stack/hooks", "scripts", "setup-plugin/hooks", "stack/mcp", "meta/probes", "stack/skills/capture-awareness/scripts", "stack/skills/capture-preferences/scripts", "stack/skills/capture-quality/scripts", "stack/skills/capture-usage-report/scripts", "stack/skills/dev-log-convert/scripts", "stack/skills/habits-commit-checkpoint/scripts", "stack/skills/mode-output-scoring/scripts", "stack/skills/task-solve-cross/scripts", "stack/skills/task-solve/scripts"],
+  "include": ["stack/hooks", "scripts", "tests", "setup-plugin/hooks", "stack/mcp", "meta/probes", "stack/skills/capture-awareness/scripts", "stack/skills/capture-preferences/scripts", "stack/skills/capture-quality/scripts", "stack/skills/capture-usage-report/scripts", "stack/skills/dev-log-convert/scripts", "stack/skills/habits-commit-checkpoint/scripts", "stack/skills/mode-output-scoring/scripts", "stack/skills/task-solve-cross/scripts", "stack/skills/task-solve/scripts"],
   "exclude": ["scripts/fixtures", "node_modules"]
 }
