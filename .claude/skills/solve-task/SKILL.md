@@ -164,7 +164,8 @@ re-estimate and an integrated change.
   (Estimate times the ratio) minus its Spent. Past the forecast, write `over by <Spent minus forecast>`, with no `≈`.
   An `over by` figure adds 0 to the Total. Total: the sum of the other Left figures. Each of them carries `≈`.
 - State: `done`, `in progress`, `pending` or `skipped`. The Total row gives `<done>/<steps not skipped> done`.
-- Write minutes as `45m`, `1h 5m`, `1h`. Round each minute figure to the nearest minute.
+- Write minutes as `45m`, `1h 5m`, `1h`, and under a minute as `<1m`, as the alfred-mods Plan tab does. Round each
+  minute figure to the nearest minute.
 - Under the table, one line: `Ratio ×<r> from <n> done steps.` Show `<r>` to 1 decimal, as the alfred-mods Plan tab
   does. Compute with the unrounded ratio. Before the ratio is live, write `Ratio uncalibrated -
   estimates as written.` Then the note that Spent and Left are wall clock and the alfred-mods Plan tab shows working
