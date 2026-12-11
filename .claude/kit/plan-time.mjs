@@ -14,10 +14,9 @@
 // number, applied in the order given) first set those steps' state in the plan file from the clock - `startedAt` on a
 // start, `doneAt` on a done, no time on a skip - and rewrite the whole file, with `updatedAt`, through a temp file and a
 // rename; a flag that does not fit the step's state refuses the whole call. Without these flags the plan file is only read.
-// A call is a retry when the table already shows the state each flag gives while the plan file still holds another, as
-// after a failed plan write: a `--change` text that the last change line already holds, with the same total and the
-// stamp of the section's note, then adds no second line (the rule is in plan-time-retry.mjs, which sits beside this
-// file). On stdout the call prints one line for each flag, then the table row of each step a flag names, the Total row
+// A call is a retry when the table already shows, in one row for each step a flag names, the state that flag gives while
+// the plan file still holds another, as after a failed plan write: a `--change` text that the last change line already
+// holds, with the same total, then adds no second line (the rule is in plan-time-retry.mjs, which sits beside this file). On stdout the call prints one line for each flag, then the table row of each step a flag names, the Total row
 // and the change line it added - never another line of the document. A line dropped from the section goes to stderr,
 // with its control characters removed. The plan file must be a `.json` file under `.alfred-mods/plans/` and the
 // document a `.md` file under `docs/superpowers/`, both in the project (the git top-level of the working folder, else
@@ -31,7 +30,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STATE_TEXT, isRetry, outputLines, repeatsLastChange, totalCellOf, updatedStampOf } from './plan-time-retry.mjs';
+import { STATE_TEXT, addRow, isRetry, outputLines, repeatsLastChange, totalCellOf } from './plan-time-retry.mjs';
 
 const HEADING = '## Time';
 const RULE = '---';
@@ -40,6 +39,8 @@ const COLUMNS = '| Step | Estimate | Spent (wall clock) | Left (wall clock) | St
 const DIVIDER = '|---|---|---|---|---|';
 const CALIBRATION_MIN = 2;
 const MS_PER_MIN = 60000;
+// The most a step's estimate may be: a larger figure makes `formatMinutes` write an exponent the retry rule cannot read.
+const MAX_ESTIMATE_MIN = 100000;
 // The flags that set a step's state from the clock, and the state each one names.
 const ACTION_FLAGS = Object.freeze({ '--start': 'start', '--done': 'done', '--skip': 'skip' });
 // The only places the script reads a plan file from and writes a document to, under the project root.
@@ -108,25 +109,27 @@ function tableCells(line)
 }
 
 // What the existing section says: the ids marked `(waited)`, the Estimate total of its table (null when it is not a
-// time), its change lines, the state text of each step row by step id and the stamp of its note's `Updated` line.
+// time), its change lines and each step row - its label and state text - in a list by step id.
 export function readExistingSection(lines)
 {
     const waited = new Set();
     const changes = [];
-    const states = new Map();
-    const noteLines = [];
+    const rows = new Map();
     let total = null;
     for (const line of lines)
     {
         if (CHANGE_LINE.test(line)) { changes.push(line.trimEnd()); continue; }
         const cells = tableCells(line);
-        if (cells === null) { noteLines.push(line); continue; }
+        if (cells === null) continue;
         if (cells[0] === 'Total') { total = totalCellOf(cells[1]); continue; }
         if (cells[2].includes(WAITED)) waited.add(cells[0].split(' ')[0]);
-        if (Object.values(STATE_TEXT).includes(cells[4])) states.set(cells[0].split(' ')[0], cells[4]);
+        addRow(rows, cells);
     }
-    return { waited, changes, total, states, updated: updatedStampOf(noteLines) };
+    return { waited, changes, total, rows };
 }
+
+// The first cell of a step's table row: its id, then its title with no line break or control character and a bar escaped.
+const rowLabel = (step) => [cleanText(step.id), cleanText(step.title ?? '').replaceAll('|', '\\|')].filter(Boolean).join(' ');
 
 // The section text, ending with its closing `---` line, with no trailing newline.
 export function renderTimeSection(options)
@@ -138,7 +141,7 @@ export function renderTimeSection(options)
 // step id, `totalRow` the Total row, and `addedChange` the change line this call added, or null.
 export function buildTimeSection({ steps, now, waited = new Set(), existing = null, change = null, retry = false })
 {
-    const kept = existing ?? { waited: new Set(), changes: [], total: null, states: new Map(), updated: null };
+    const kept = existing ?? { waited: new Set(), changes: [], total: null, rows: new Map() };
     const marked = new Set([...kept.waited, ...waited]);
 
     const counted = steps.filter((step) => step.status !== 'skipped');
@@ -178,10 +181,7 @@ export function buildTimeSection({ steps, now, waited = new Set(), existing = nu
             else left = `over by ${formatMinutes(-remaining)}`;
         }
         const spentText = spent === null ? '-' : `${formatMinutes(spent)}${marked.has(step.id) ? ` ${WAITED}` : ''}`;
-        const title = cleanText(step.title ?? '').replaceAll('|', '\\|');
-        const id = cleanText(step.id);
-        const label = title === '' ? id : `${id} ${title}`;
-        const row = `| ${label} | ${formatMinutes(step.estimateMin)} | ${spentText} | ${left} | ${STATE_TEXT[step.status]} |`;
+        const row = `| ${rowLabel(step)} | ${formatMinutes(step.estimateMin)} | ${spentText} | ${left} | ${STATE_TEXT[step.status]} |`;
         rowsById.set(step.id, row);
         return row;
     });
@@ -194,7 +194,7 @@ export function buildTimeSection({ steps, now, waited = new Set(), existing = nu
 
     const changes = [...kept.changes];
     const total = formatMinutes(estimateTotal);
-    const repeat = repeatsLastChange({ retry, change, lastChange: kept.changes.at(-1) ?? null, total, updated: kept.updated });
+    const repeat = repeatsLastChange({ retry, change, lastChange: kept.changes.at(-1) ?? null, total });
     let addedChange = null;
     if (change !== null && !repeat)
     {
@@ -323,7 +323,7 @@ export function applyTimeSection(documentText, options)
         let tail = rest;
         if (!closed && rest.length > 0 && rest[0] !== '') tail = ['', ...rest];
         else if (!closed && rest.length === 0 && documentText.endsWith('\n')) tail = [''];
-        const retry = isRetry({ actions: options.actions ?? [], steps: options.before ?? [], states: existing.states });
+        const retry = isRetry({ actions: options.actions ?? [], steps: options.before ?? [], rows: existing.rows });
         return [...lines.slice(0, at), ...render({ existing, retry }).split('\n'), ...tail].join('\n');
     }
 
@@ -452,6 +452,7 @@ function readPlan(planFile)
     {
         if (typeof step?.id !== 'string' || !Object.hasOwn(STATE_TEXT, step.status) || typeof step.estimateMin !== 'number')
             throw new Error(`the plan file ${planFile} has a step with no id, a known status or an estimateMin`);
+        if (!(step.estimateMin >= 0 && step.estimateMin <= MAX_ESTIMATE_MIN)) throw new Error(`the plan file ${planFile} has a step whose estimateMin is not a number from 0 to ${MAX_ESTIMATE_MIN}`);
         if (step.id === '' || /[\s|\\\u0000-\u001f\u007f-\u009f]/.test(step.id))
             throw new Error(`the plan file ${planFile} has a step id with whitespace, a bar, a backslash or a control character`);
         if (step.id === 'Total') throw new Error(`the plan file ${planFile} has the step id Total, which the table's last row uses`);
@@ -557,7 +558,7 @@ function main(argv)
     const steps = plan.steps;
     for (const id of waited)
         if (!steps.some((step) => step.id === id)) throw new Error(`--waited names ${id}, which is not a step of the plan`);
-    const before = steps.map(({ id, status }) => ({ id, status }));
+    const before = steps.map((step) => ({ id: step.id, status: step.status, label: rowLabel(step) }));
     if (actions.length > 0)
     {
         applyActions(steps, actions, now);
@@ -570,8 +571,7 @@ function main(argv)
 
     const onDrop = (line) => console.error(`plan-time: dropped from the ${HEADING} section: ${cleanText(line)}`);
     let built = null;
-    const onBuilt = (parts) => { built = parts; };
-    const result = applyTimeSection(documentText, { steps, now, waited: new Set(waited), change, onDrop, actions, before, onBuilt });
+    const result = applyTimeSection(documentText, { steps, now, waited: new Set(waited), change, onDrop, actions, before, onBuilt: (parts) => { built = parts; } });
     // The document goes first: a call that fails there has changed nothing, so it can run again.
     try
     {

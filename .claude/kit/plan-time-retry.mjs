@@ -10,9 +10,8 @@ const ACTION_STATE = Object.freeze({ start: 'in_progress', done: 'done', skip: '
 // An Estimate figure as the script writes it: `<1m`, `45m`, `1h`, `1h 5m`.
 const MINUTES_TEXT = '(<1m|\\d+m|\\d+h(?: \\d+m)?)';
 const TOTAL_CELL = new RegExp(`^${MINUTES_TEXT}$`);
-// A change line: its stamp, its text up to the last `: total `, and its after-total.
-const CHANGE_PARTS = new RegExp(`^- (\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d) (.*): total [^→]* → ${MINUTES_TEXT}$`);
-const UPDATED_STAMP = /(?:^| )Updated (\d{4}-\d\d-\d\d \d\d:\d\d)\.$/;
+// A change line: its text up to the last `: total `, and its after-total.
+const CHANGE_PARTS = new RegExp(`^- \\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d (.*): total [^→]* → ${MINUTES_TEXT}$`);
 
 // The Total row's Estimate cell when it has the shape the script writes, else null: no other text of the document
 // reaches a change line or the output.
@@ -21,37 +20,41 @@ export function totalCellOf(cell)
     return TOTAL_CELL.test(cell) ? cell : null;
 }
 
-// The `YYYY-MM-DD HH:MM` of the note's `Updated` line, from the section's note lines (a hand-wrapped note included),
-// or null.
-export function updatedStampOf(noteLines)
+// Adds a table row's label and state to `rows`, a list by step id (the id is the first word of the label). A row whose
+// last cell is no state of a step is the header or the divider, and is left out.
+export function addRow(rows, cells)
 {
-    return UPDATED_STAMP.exec(noteLines.map((line) => line.trim()).join(' ').trim())?.[1] ?? null;
+    if (!Object.values(STATE_TEXT).includes(cells[4])) return;
+    const id = cells[0].split(' ')[0];
+    rows.set(id, [...(rows.get(id) ?? []), { label: cells[0], state: cells[4] }]);
 }
 
 // True when the document is ahead of the plan file, as after a failed plan write: there are flags, the table shows for
-// every step they name the state they give, and the plan file (`steps`, read before the flags) holds another state for
-// at least one of them. `states` is the table's state text by step id.
-export function isRetry({ actions, steps, states })
+// every step they name one row, with the label the step has now and the state the flags give, and the plan file
+// (`steps`, read before the flags, each with its row `label`) holds another state for at least one of them. `rows` is
+// the table's rows, as `{ label, state }` lists by step id.
+export function isRetry({ actions, steps, rows })
 {
     if (actions.length === 0) return false;
     const wanted = new Map(actions.map(({ kind, id }) => [id, STATE_TEXT[ACTION_STATE[kind]]]));
     let behind = false;
     for (const [id, text] of wanted)
     {
-        if (states.get(id) !== text) return false;
         const step = steps.find((candidate) => candidate.id === id);
-        if (step !== undefined && STATE_TEXT[step.status] !== text) behind = true;
+        const found = rows.get(id);
+        if (step === undefined || found?.length !== 1 || found[0].state !== text || found[0].label !== step.label) return false;
+        if (STATE_TEXT[step.status] !== text) behind = true;
     }
     return behind;
 }
 
 // True when a retry's `--change` line is the one the failed call already wrote: the text is the last change line's,
-// that line's after-total is this call's total, and its stamp is the note's `Updated` stamp, so that call wrote last.
-export function repeatsLastChange({ retry, change, lastChange, total, updated })
+// and that line's after-total is this call's total.
+export function repeatsLastChange({ retry, change, lastChange, total })
 {
     if (!retry || change === null || lastChange === null) return false;
     const parts = CHANGE_PARTS.exec(lastChange);
-    return parts !== null && parts[2] === change && parts[3] === total && parts[1] === updated;
+    return parts !== null && parts[1] === change && parts[2] === total;
 }
 
 // The lines a call prints from the built section: the row of each step a flag names, once and in the order of the
