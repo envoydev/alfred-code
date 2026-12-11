@@ -760,7 +760,7 @@
       "file": "guard-secret-value.js",
       "matcher": "@PostToolUse:Bash",
       "event": "",
-      "note": "the output masker (swap 1): what a Bash command printed goes back with each credential value shown as `<set (N chars)>` (`updatedToolOutput`, Claude Code 2.1.322+) - the values read after the run from four sources: the files the command names (every value of a dotenv or a store, every env / headers string of a JSON config), the well-known credential files, the stores and the key file, and credential-named variables; then the shape pass, line by line. Exact text only; past 5 s the output is withheld; a Cursor payload is observed, never answered"
+      "note": "the output masker (swap 1): what a Bash command printed goes back with each credential value shown as `<set (N chars)>` (`updatedToolOutput`, Claude Code 2.1.322+) - the values read after the run from four sources: the files the command names (every value of a dotenv or a store, every env / headers string of a JSON config), the well-known credential files, the stores and the key file, and credential-named variables; then the shape pass, line by line. Exact text only; past 5 s the output is withheld; a Cursor payload is observed, never answered; the web-command guard's clipboard row rides this process too (state only: what `pbpaste`, `xclip -o` or another clipboard reader printed is kept as a page, so the line run next is met by its shell row - a PowerShell `Get-Clipboard` read is the known miss, since PowerShell results never reach the masker)"
     },
     {
       "file": "guard-secret-value.js",
@@ -785,6 +785,18 @@
       "matcher": "^mcp__.+__.*(query|search|docs|lookup|resolve).*$",
       "event": "",
       "note": "the same outside-query judgement on a documentation server (context7 by default, ALFRED_CODE_EGRESS_SERVERS adds more): the matcher starts the hook only on query-shaped tool names, and inside it only a server on the documentation list is judged - any other server's call passes untouched"
+    },
+    {
+      "file": "guard-web-command.js",
+      "matcher": "@PostToolUse:WebFetch|WebSearch|mcp__.*",
+      "event": "",
+      "note": "the record row: what a web result held - a WebFetch page, a WebSearch result, an MCP tool's text - is read for persistence steps and for a ClickFix lure (a human-check phrase beside a keystroke run); its risky lines, every line of a lure page, are kept per session so the shell row can meet them later, and a lure page gets a note to the model as additionalContext - never a block"
+    },
+    {
+      "file": "guard-web-command.js",
+      "matcher": "Bash|PowerShell|Monitor",
+      "event": "",
+      "note": "the shell row: a command that runs a download, the clipboard or encoded text as code (a pipe into an interpreter, a substitution, a here-string, an encoded PowerShell command) asks, as does a command that repeats a line this session read from the web, or one the reader could not finish that holds a downloader, clipboard or decoder word - a seat is denied at every level; this row folds into the shell-guard dispatcher; a PROTECTIVE guard, so `minimal`, a Cursor payload and a repo never set up keep it"
     },
     {
       "file": "guard-unapproved-dispatch.js",

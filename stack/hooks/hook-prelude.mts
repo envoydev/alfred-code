@@ -27,13 +27,13 @@
 // so a plugin-launched hook there does nothing and writes nothing (no `.alfred/docs/` ledger or
 // history in a repo merely opened: R54). Set up means an install record in the project's `.claude/`,
 // or its git top level's, or - for a linked worktree - the main checkout's: the stamp, or a copied
-// engine. A copied hook is set up by definition. Three guards stay live even there (R86), each
+// engine. A copied hook is set up by definition. Four guards stay live even there (R86), each
 // skipping its block row: what they stop cannot be undone, and a user-scope core is the only guard
 // a repo never set up has.
 //
 // GATE 5 - the hook profile. The core entry's `hook_profile` userConfig (minimal / standard / strict,
 // set in /config and stored in the ACCOUNT settings' `pluginConfigs` - never a project file) reaches
-// every plugin hook as CLAUDE_PLUGIN_OPTION_HOOK_PROFILE. `minimal` keeps the three PROTECTIVE guards
+// every plugin hook as CLAUDE_PLUGIN_OPTION_HOOK_PROFILE. `minimal` keeps the four PROTECTIVE guards
 // only; `standard`, absent or anything unknown is today's set; `strict` is standard with the seeded-off
 // switches that are safe on read as on (STRICT_ON - the Stop build check). The project's csv still wins:
 // a hook it names stays off under every profile. A copied hook gets no option variable, so it reads
@@ -42,7 +42,7 @@
 // GATE 6 - a Cursor host. Cursor loads Claude Code hooks by default (a compatibility toggle) and turns a
 // Claude Stop block into an automatic follow-up with no loop limit, so a hook that asks or blocks can loop
 // a Cursor session forever. Under a Cursor PAYLOAD (cursorHost: a `cursor_version` field, or a camelCase
-// event name - Claude's are PascalCase) only the three PROTECTIVE guards run; every other hook stands down
+// event name - Claude's are PascalCase) only the four PROTECTIVE guards run; every other hook stands down
 // silently and writes no ledger row, as under GATE 4. Judged from the payload ALONE, never from the
 // environment: a `claude` session in Cursor's integrated terminal inherits Cursor's variables and keeps
 // every hook. A hook makes the check itself, right after it parsed its own payload (cursorStandDown), so no
@@ -78,7 +78,7 @@ interface Stamp { file: string; text: string; first: string; session: string; mt
 interface FlowTrack { closed?: boolean; slash?: boolean }
 interface ToolInput { file_path?: unknown; path?: unknown; command?: unknown; [key: string]: unknown }
 interface LinkToken { token: string; key: string; host: string; seconds: number; kind: string }
-interface BlockOptions { env?: Env | undefined; guard?: string | undefined; cls?: unknown; route?: unknown; updatedInput?: unknown }
+interface BlockOptions { env?: Env | undefined; guard?: string | undefined; cls?: unknown; route?: unknown; updatedInput?: unknown; forceDeny?: boolean | undefined }
 interface BlockRecord { decision?: unknown; reason?: unknown; cls?: unknown; route?: unknown; run?: unknown }
 // The PreToolUse answer a block writes: an ask carries the model's text and any input change, a deny neither.
 interface BlockOutput { hookEventName: 'PreToolUse'; permissionDecision: 'ask' | 'deny'; permissionDecisionReason: string; additionalContext?: string; updatedInput?: Payload }
@@ -481,8 +481,10 @@ function isCliInvocation(argv?: string[]): boolean
 
 // R86: what these stop cannot be undone, so GATE 4 never stands them down - each reads neverSetUp()
 // itself and skips its block row there instead. The desktop exec gate that joined them (final review IM2) left in
-// complexity stage 1 (B12): 0 fires in 442 sessions, and the stack ships no desktop server since 2.10.1.
-export const PROTECTIVE = new Set<string>(['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push']);
+// complexity stage 1 (B12): 0 fires in 442 sessions, and the stack ships no desktop server since 2.10.1. The web-command guard
+// joined them (2026-12-11): a command that runs a download, the clipboard or encoded text as code cannot be undone, and a
+// guard a minimal profile or a repo never set up dropped would leave that open exactly where nothing else is installed.
+export const PROTECTIVE = new Set<string>(['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push', 'guard-web-command']);
 // The hooks that answer a Cursor payload in Cursor's own shape, so GATE 6 lets them through (the rule loader, workspace stage 4a).
 const CURSOR_RUNS = new Set<string>(['rules-session']);
 
@@ -1711,12 +1713,13 @@ function deliverVerdict(input: Payload, reason: unknown, opts?: BlockOptions | n
     let guard = '';
     try
     {
-        const { env = process.env, guard: named = '', updatedInput, cls, route }: BlockOptions = opts || {};
+        const { env = process.env, guard: named = '', updatedInput, cls, route, forceDeny }: BlockOptions = opts || {};
         guard = named;
         text = String(reason);
         const output = { hookEventName: 'PreToolUse' } as const;
         const denied = (said: string, decision = 'deny'): Verdict => ({ decision, said, hookSpecificOutput: { ...output, permissionDecision: 'deny', permissionDecisionReason: said } });
-        const mode = cls === undefined ? (canAsk(input, env) ? 'ask' : 'deny') : guardMode(input, env, cls);
+        // `forceDeny` is a seat's call, which nobody can answer for: a deny at every level, before guardMode reads the mode.
+        const mode = forceDeny ? 'deny' : cls === undefined ? (canAsk(input, env) ? 'ask' : 'deny') : guardMode(input, env, cls);
         // A nested guard's text is the dispatcher's input, not the user's: plain, with its class and route on the record.
         if (mode === 'park' && nestedGuard(env)) return denied(redactShapes(text), 'park');
         if (mode === 'park')

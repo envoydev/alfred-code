@@ -180,3 +180,34 @@ export const PHRASE_RUN = new RegExp(
 );
 // 'return' is the longest Enter word: a slice reaches that far past the window and one more character.
 export const ENTER_SLICE = PASTE_ENTER_WINDOW + 'return'.length + 1;
+
+// ---- the entry: what it reads, which rows it routes, and what it says ---------------------------------------------------
+
+// The payload cap: a larger payload is never parsed. The record row reads its first READ_CAP bytes as raw text.
+export const STDIN_CAP = 8 * 1024 * 1024;
+export const EVENT_PRE = 'PreToolUse';
+export const EVENT_POST = 'PostToolUse';
+export const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell', 'Monitor']);
+export const CLIPBOARD_SOURCE = 'the clipboard';
+
+// The fields a raw head of a payload that did not parse is sniffed for, and the JSON escapes put back as text.
+export const EVENT_FIELD = /"hook_event_name"\s*:\s*"(\w+)"/;
+export const TOOL_FIELD = /"tool_name"\s*:\s*"([^"]*)"/;
+export const SESSION_FIELD = /"session_id"\s*:\s*"([^"]*)"/;
+export const AGENT_FIELD = /"agent_id"\s*:\s*"([^"]+)"/;
+export const JSON_ESCAPE = /\\(?:u([0-9a-fA-F]{4})|(["\\/bfnrt]))/g;
+export const JSON_ESCAPED: Readonly<Record<string, string>> = { b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
+
+// Words found in the raw text of a command that no reader could finish: any of them makes the shell row ask.
+export const WORD_TOKEN = /[a-z0-9_-]+/g;
+export const DECODER_WORDS: ReadonlySet<string> = new Set([DECODER_BASE64, DECODER_OPENSSL, ...PS_DECODE_WORDS]);
+export const UNREAD_KIND = 'unread';
+
+// What the block says. The first two fill the text where no critical kind or stored line names the reason.
+export const STORED_TEXT_HEAD = 'this command repeats a line from ';
+export const STORED_TEXT_TAIL = ', which this session read from the web';
+export const STORED_CLIPBOARD_TAIL = ', which this session read';
+export const UNREAD_TEXT = 'this command holds a downloader, clipboard or decoder word, and the reader could not read it to the end';
+export const RECOMMENDATION = 'Recommended: No - allow it only if you asked for this install yourself.';
+export const HOOK_BLOCKS = 'hook-blocks';
+export const LEDGER_REASON_MAX = 200;

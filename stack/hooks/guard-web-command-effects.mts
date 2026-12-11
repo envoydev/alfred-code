@@ -3,12 +3,12 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { neverSetUp, sweepStale } from './hook-prelude.mts';
-import { statePath } from './layout.mts';
+import { neverSetUp, sweepStale, verdictFields } from './hook-prelude.mts';
+import { statePath, statsPath } from './layout.mts';
 import {
-    FILE_EXTENSION, FILE_TAIL, HEX_BYTES, MARK_INFIX, MAX_FILES, NAME_RETRIES, NO_SESSION, PREFIX, PRUNE_MS, SESSION_UNSAFE, SESSIONS_KIND, STATE_VERSION,
+    FILE_EXTENSION, FILE_TAIL, HEX_BYTES, HOOK, HOOK_BLOCKS, LEDGER_REASON_MAX, MARK_INFIX, MAX_FILES, NAME_RETRIES, NO_SESSION, PREFIX, PRUNE_MS, SESSION_UNSAFE, SESSIONS_KIND, STATE_VERSION,
 } from './guard-web-command-constants.mts';
-import type { Env, MarkKind, WebIo, WebMark, WebRecord, WebState } from './guard-web-command-types.mts';
+import type { Env, MarkKind, Payload, WebIo, WebMark, WebRecord, WebState } from './guard-web-command-types.mts';
 
 const MARK_KINDS: ReadonlySet<string> = new Set<MarkKind>(['terminal', 'launcher']);
 
@@ -112,6 +112,32 @@ function writeNew(dir: string, session: string, infix: string, at: number, value
             if ((error as NodeJS.ErrnoException).code !== 'EEXIST') return;
         }
     }
+}
+
+// One row of the block ledger, the shape every guard writes: where the block fell, who was blocked, why, and the decision,
+// class and run the prelude kept. A row that cannot be written is a lost measurement, never a changed verdict.
+export function writeLedger(root: string, payload: Payload, env: Env): void
+{
+    try
+    {
+        const dir = statsPath(root, [HOOK_BLOCKS], env);
+        fs.mkdirSync(dir, { recursive: true });
+        const session = String(payload.session_id || NO_SESSION).replace(SESSION_UNSAFE, '_');
+        const verdict = (globalThis as { BLOCK_VERDICT?: { reason?: string } }).BLOCK_VERDICT;
+        const row = {
+            ts: new Date().toISOString(),
+            hook: `${HOOK}.js`,
+            event: payload.hook_event_name || payload.tool_name || '',
+            tool: payload.tool_name || '',
+            agent: payload.agent_id || null,
+            tool_use_id: payload.tool_use_id || null,
+            reason: (verdict?.reason ?? '').split('\n')[0]?.slice(0, LEDGER_REASON_MAX),
+            detail: (globalThis as { BLOCK_DETAIL?: unknown }).BLOCK_DETAIL || undefined,
+            ...verdictFields(),
+        };
+        fs.appendFileSync(path.join(dir, `${session}.jsonl`), `${JSON.stringify(row)}\n`);
+    }
+    catch { /* a lost row */ }
 }
 
 export function webIo(root: string, env: Env): WebIo

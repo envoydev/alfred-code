@@ -113,8 +113,8 @@ test('in a repo never set up the protective guards stay live and write nothing; 
     try
     {
         const { PROTECTIVE } = prelude;
-        assert.deepStrictEqual([...PROTECTIVE].sort(), ['guard-catastrophic-rm', 'guard-protected-force-push', 'guard-secret-value']);
-        for (const hook of ['guard-catastrophic-rm', 'guard-secret-value.js', 'guard-protected-force-push'])
+        assert.deepStrictEqual([...PROTECTIVE].sort(), ['guard-catastrophic-rm', 'guard-protected-force-push', 'guard-secret-value', 'guard-web-command']);
+        for (const hook of ['guard-catastrophic-rm', 'guard-secret-value.js', 'guard-protected-force-push', 'guard-web-command'])
             assert.strictEqual(standDown(hook, env, ['node', 'x.js']), false, `${hook} stays live`);
         for (const hook of ['guard-ungated-commit', 'guard-cross-project-write', 'guard-fresh-session-start', 'history-session', 'docs-session'])
             assert.strictEqual(standDown(hook, env, ['node', 'x.js']), true, `${hook} stands down`);

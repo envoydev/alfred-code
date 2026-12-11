@@ -2,7 +2,7 @@
 // is a line a persistence step. Pure - text in, a kind out. POSIX forms go through shell-writes.mts (parseShell,
 // commandWords, carriedScripts) in the forms file; PowerShell forms are read as tokens in the powershell file, since
 // PowerShell's `( ... )` is no POSIX frame. A throw anywhere reads as 'nothing found' here - the caller decides what a miss means.
-import { carriedScripts, commandWords } from './shell-writes.mts';
+import { carriedScripts, commandWords, parseShell } from './shell-writes.mts';
 import type { CommandWord } from './shell-writes.mts';
 import type { CriticalKind, RiskKind } from './guard-web-command-types.mts';
 import { isInterpreter, pipelineKind, substitutionKind } from './guard-web-command-forms.mts';
@@ -11,6 +11,7 @@ import {
     CARRY_DEPTH, CHMOD_FLAG, CHMOD_OCTAL, CHMOD_SYMBOLIC_EXEC, CRITICAL_KIND, CRON_READ_FLAGS, CRONTAB_USER_FLAG, HAS_URL, LAUNCHCTL_VERBS,
     LINE_BREAK, ODD_DIGIT, OSASCRIPT_DANGER, PERSISTENCE_CMDLETS, QUOTES, REG_PROGRAMS, REGISTRY_WRITERS, REGSVR_REMOTE, REGSVR_SCRIPTLET,
     RISK_PERSISTENCE, RUN_KEY, RUNDLL_URL_HANDLER, SCHTASKS_CREATE, SCHTASKS_PROGRAMS, URL_ARG, WORD_BREAK,
+    CLIPBOARD_READERS, DECODER_WORDS, DOWNLOADERS, PS_CLIPBOARD_WORDS, WORD_TOKEN,
 } from './guard-web-command-constants.mts';
 
 // A command that is critical by its own arguments, whatever feeds it.
@@ -75,6 +76,44 @@ export function criticalKind(command: string): CriticalKind | null
     catch
     {
         return null;
+    }
+}
+
+// ---- a command the reader could not finish -----------------------------------------------------------------------
+
+// Whether the raw text names a downloader, a clipboard reader or a decoder, the words of the three critical kinds.
+export function holdsRiskWord(text: string): boolean
+{
+    return (String(text ?? '').toLowerCase().match(WORD_TOKEN) ?? []).some((word) => DOWNLOADERS.has(word) || CLIPBOARD_READERS.has(word) || DECODER_WORDS.has(word));
+}
+
+// A command the reader gave up on (a script it could not read, a nesting too deep, a throw) that also holds one of those
+// words. A fail-open path otherwise: the reader says 'nothing found' about text it did not finish. A throw reads as unread.
+export function unreadRisk(command: string): boolean
+{
+    try
+    {
+        const text = String(command ?? '');
+        const unread = (carriedScripts(text).unread?.length ?? 0) > 0 || parseShell(text).tooDeep;
+        return unread && holdsRiskWord(text);
+    }
+    catch
+    {
+        return holdsRiskWord(String(command ?? ''));
+    }
+}
+
+// Does the command run a clipboard reader (`pbpaste`, `Get-Clipboard`)? By its command words, and by the tokens of PowerShell's own readers (`$x = Get-Clipboard`).
+export function readsClipboard(command: string): boolean
+{
+    try
+    {
+        const text = String(command ?? '');
+        return commandWords(text).some((word) => CLIPBOARD_READERS.has(word.name)) || (text.toLowerCase().match(WORD_TOKEN) ?? []).some((word) => PS_CLIPBOARD_WORDS.has(word));
+    }
+    catch
+    {
+        return false;
     }
 }
 

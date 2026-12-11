@@ -1801,6 +1801,9 @@ if (posted || eventIs(payload, 'PostToolUseFailure')) {
   }
   if (payload.tool_name !== 'Bash') done();
   if (!posted) { if (typeof payload.error === 'string') observe(payload.error); done(); }
+  // The web-command guard's clipboard row rides this process: a row of its own would add a node start to every Bash call. What a
+  // clipboard reader printed is kept as a page, state only; PowerShell results never reach here, the known miss.
+  try { (require(pathMod.join(import.meta.dirname, 'guard-web-command-command.mts')) as typeof import('./guard-web-command-command.mts')).clipboardFromMasker(payload as never); } catch { /* the web-command files are absent */ }
   if (res && res.isImage === true) done();
   if (!shaped) {
     const type = res === null ? 'null' : Array.isArray(res) ? 'array' : typeof res;

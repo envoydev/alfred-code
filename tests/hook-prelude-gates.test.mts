@@ -131,10 +131,10 @@ test('both gates FAIL OPEN - a missing, empty or malformed settings file yields 
 // GATE 5 - the hook profile. The core's `hook_profile` userConfig reaches every plugin hook as
 // CLAUDE_PLUGIN_OPTION_HOOK_PROFILE; the project's csv still wins over it.
 const PROFILE = 'CLAUDE_PLUGIN_OPTION_HOOK_PROFILE';
-const EVERY_HOOK = ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push', 'guard-read-whole-file', 'guard-ungated-commit',
+const EVERY_HOOK = ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push', 'guard-web-command', 'guard-read-whole-file', 'guard-ungated-commit',
     'guard-stop-contract', 'guard-cross-project-write', 'docs-session', 'history-session', 'check-turn-build', 'rules-session'];
 
-test('profile minimal keeps only the rm, secret and force-push guards; every other hook stands down', () => {
+test('profile minimal keeps only the four protective guards (rm, secret, force-push, web-command); every other hook stands down', () => {
     const { PROTECTIVE } = prelude;
     for (const hook of EVERY_HOOK)
         assert.strictEqual(standDown(hook, { [PROFILE]: 'minimal' }, ['node', 'x.js']), !PROTECTIVE.has(hook) && hook !== 'rules-session', hook);

@@ -208,7 +208,7 @@ try { prelude = (require('./hook-prelude.mts') as unknown as Prelude); } catch {
 // is live. Ceilings: a destination or a value the shell computes, a runtime script that builds the JSON, a git checkout or
 // clone laying a settings file down, and another extract tool. The core switched off in `enabledPlugins` or by the CLI is
 // THE PLUGIN SWITCH-OFF, below.
-const PROTECTIVE_GUARDS = (() => { try { return [...(prelude as Prelude).PROTECTIVE]; } catch { return ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push']; } })();
+const PROTECTIVE_GUARDS = (() => { try { return [...(prelude as Prelude).PROTECTIVE]; } catch { return ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push', 'guard-web-command']; } })();
 const RENAMED_HOOKS: Record<string, string> = (prelude && prelude.HOOK_RENAMED) || {};
 const HOME_DIR = (() => { try { return (require('os') as typeof import('os')).homedir() || ''; } catch { return process.env.HOME || ''; } })();
 const under = (dir: string, file: string): string | null => { const r = path.relative(dir, file); return r !== '' && !r.startsWith('..') && !path.isAbsolute(r) ? r.split(path.sep).join('/') : null; };

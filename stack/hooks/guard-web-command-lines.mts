@@ -3,10 +3,10 @@
 import { redactShapes } from './hook-prelude.mts';
 import { riskOf } from './guard-web-command-critical.mts';
 import {
-    ENTER_SLICE, ENTER_WORD, KEY_RUNS, LEAF_DEPTH, LINE_SPLIT, LURE_WINDOW, MARKDOWN_MARKS, MAX_LINE, MAX_LINES, MIN_MATCH, PASTE_ENTER_WINDOW, PASTE_KEY,
+    AGENT_FIELD, ENTER_SLICE, ENTER_WORD, EVENT_FIELD, EVENT_PRE, JSON_ESCAPE, JSON_ESCAPED, KEY_RUNS, SESSION_FIELD, TOOL_FIELD, LEAF_DEPTH, LINE_SPLIT, LURE_WINDOW, MARKDOWN_MARKS, MAX_LINE, MAX_LINES, MIN_MATCH, PASTE_ENTER_WINDOW, PASTE_KEY,
     PHRASE_RUN, PROMPT_START, QUERY_START, READ_CAP, RESPONSE_FIELDS, SPACES, STATE_VERSION, URL_START,
 } from './guard-web-command-constants.mts';
-import type { LineHit, WebRecord, WebState } from './guard-web-command-types.mts';
+import type { LineHit, Payload, WebRecord, WebState } from './guard-web-command-types.mts';
 
 interface Span { start: number; end: number }
 
@@ -155,6 +155,29 @@ export function storedHit(command: string, state: WebState): LineHit | null
             return { kind: record.lure ? 'lure' : 'risky', line, source: record.source, at: record.at };
         }
         return null;
+    }
+    catch
+    {
+        return null;
+    }
+}
+
+// A payload read from the raw head of text that did not parse, or that was too large to: its event, tool, session and seat
+// found by their keys, and the head itself, its JSON escapes put back, as the command or the result. Null where the head
+// names no event or no tool. Never throws.
+export function payloadFromHead(head: string): Payload | null
+{
+    try
+    {
+        const event = EVENT_FIELD.exec(head)?.[1];
+        const tool = TOOL_FIELD.exec(head)?.[1];
+        if (event === undefined || tool === undefined) return null;
+        const text = head.replace(JSON_ESCAPE, (_all: string, hex: string | undefined, simple: string | undefined) =>
+            (hex === undefined ? (JSON_ESCAPED[simple ?? ''] ?? simple ?? '') : String.fromCharCode(Number.parseInt(hex, 16))));
+        const found: Payload = { hook_event_name: event, tool_name: tool, session_id: SESSION_FIELD.exec(head)?.[1] ?? '' };
+        const seat = AGENT_FIELD.exec(head)?.[1];
+        if (seat !== undefined) found.agent_id = seat;
+        return event === EVENT_PRE ? { ...found, tool_input: { command: text } } : { ...found, tool_input: {}, tool_response: text };
     }
     catch
     {

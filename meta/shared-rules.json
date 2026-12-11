@@ -7218,6 +7218,10 @@
           "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
         },
         {
+          "file": "stack/hooks/guard-web-command.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
           "file": "stack/hooks/handoff.js",
           "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
         },

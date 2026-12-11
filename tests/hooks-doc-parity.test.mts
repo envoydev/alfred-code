@@ -31,7 +31,7 @@ const manifestRows = (): ManifestRow[] => JSON.parse(read('meta/stack-manifest.j
 
 test('I1: CLAUDE.md names the Monitor route and the widened dispatcher matcher', () => {
   const text = claude();
-  assert.match(text, /The ten guards with a\s+`Bash\|PowerShell\|Monitor` row are wired as ONE hook/);
+  assert.match(text, /The eleven guards with a\s+`Bash\|PowerShell\|Monitor` row are wired as ONE hook/);
   assert.doesNotMatch(text, /The eight guards with a\s+`Bash\|PowerShell` row/);
   for (const row of manifestRows().filter((r) => !r.matcher.startsWith('@') && /(^|\|)Bash(\||$)/.test(r.matcher)))
     assert.strictEqual(row.matcher, 'Bash|PowerShell|Monitor', `${row.file}: every shell row names Monitor`);
@@ -81,10 +81,10 @@ test('I4 and I5: CLAUDE.md states the narrowed loop sweep and the identifier rul
 
 test('I10 / stage 1 B12: the desktop gate is retired, and the hooks are counted as the manifest wires them', () => {
   // The desktop exec guard left in complexity stage 1 (B12): no row, no file; the rule loader joined in workspace stage 4a,
-  // so the count everywhere is nineteen (guard-data-class joined after it).
+  // so the count everywhere was nineteen (guard-data-class joined after it) and is twenty with guard-web-command.
   assert.strictEqual(manifestRows().filter((r) => r.file === 'guard-desktop-exec.js').length, 0);
-  assert.match(claude(), /`stack\/hooks\/` - nineteen hooks/);
-  assert.match(claude(), /all nineteen, generated from the manifest's `hooks\[\]`/);
+  assert.match(claude(), /`stack\/hooks\/` - twenty hooks/);
+  assert.match(claude(), /all twenty, generated from the manifest's `hooks\[\]`/);
   assert.doesNotMatch(claude(), /`guard-desktop-exec\.js` \(PreToolUse/);
   // The stale hook count, never the word itself: the footprint counts seventeen references.
   assert.doesNotMatch(read('README.md'), /seventeen (?:wired |stack )?hooks/);

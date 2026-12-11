@@ -18,7 +18,7 @@
 // with separate probe hooks): any block blocks - an exit 2, whose message is its stderr, or a JSON
 // `permissionDecision: deny`. Separate hooks showed the model ONE blocking reason, picked
 // non-deterministically; here every blocking guard's reason reaches it, in GUARDS order - except after a
-// PROTECTIVE guard's deny (force-push, rm, secret; an exit 2 or a JSON deny - an ask does not end the run, so every later guard
+// PROTECTIVE guard's deny (force-push, rm, secret, web command; an exit 2 or a JSON deny - an ask does not end the run, so every later guard
 // judges the call and the one prompt names every harm), which is answered at once: the guards run one after
 // another, so a later one stalling past the budget would drop it - a timed-out command hook has its output discarded
 // (code.claude.com/docs/en/hooks, 'Timeouts'). This hook carries `onFailure: "block"` (scripts/install/settings.mts
@@ -69,7 +69,7 @@ const isPayload = (value: unknown): value is Payload => value !== null && typeof
 const globals: { BLOCK_DETAIL?: unknown; BLOCK_VERDICT?: VerdictRecord | undefined; PARK_ONCE?: Set<string>; GUARD_START?: number } = global;
 
 // The guards a shell call runs, in the manifest's order. A guard joins when its verdict is a
-// function of the payload and the files it reads - true of all ten, docs-session's and
+// function of the payload and the files it reads - true of all eleven, docs-session's and
 // preferences-session's state files and the post-compaction hold's marker included. instrument-tool-usage is not here: it is wired on every tool (`.*`), so it would fire
 // for Bash as well.
 export const GUARDS = [
@@ -77,6 +77,7 @@ export const GUARDS = [
     'guard-catastrophic-rm',
     'guard-read-whole-file',
     'guard-secret-value',
+    'guard-web-command',
     'guard-ungated-commit',
     'guard-fresh-session-start',
     'guard-config-protection',
@@ -88,7 +89,7 @@ export const SELF = 'shell-guards';
 export const MATCHER = 'Bash|PowerShell|Monitor';
 // The guards whose exit 2 ends the run where it stands (2.1.5 M2) - hook-prelude.mts PROTECTIVE's shell members,
 // spelled here so a dispatcher running without the prelude keeps the rule.
-export const PROTECTIVE = new Set(['guard-protected-force-push', 'guard-catastrophic-rm', 'guard-secret-value']);
+export const PROTECTIVE = new Set(['guard-protected-force-push', 'guard-catastrophic-rm', 'guard-secret-value', 'guard-web-command']);
 // The order the guards RUN in: the protective ones first, so a guard stalling past the budget can never drop their
 // verdict (the secret guard ran after the read guard - the 2.1.5 hooks review), the rest in the manifest's order.
 // The answer still lists every message in GUARDS order.
@@ -320,10 +321,21 @@ export async function runGuard(file: string, stdin: Buffer, { nested = false }: 
         // A guard whose code lives in an ES module (`<guard>-command.mts` beside its thin entry) is imported afresh, once per
         // run: the query makes a new module each time, as the compile did, while the helpers it loads stay in the module caches.
         const code = file.endsWith('.mts') ? file : (fs.existsSync(file.replace(/\.js$/, '-command.mts')) ? file.replace(/\.js$/, '-command.mts') : null);
+        // A PROTECTIVE guard whose command file does not load (a syntax error, say) runs its thin entry by the compile route
+        // instead: that entry asks for a risky command where nothing could read it, and an import error would end the run
+        // as a non-blocking message with the call let through. Another guard keeps the failure as it was.
+        let loaded: { ran?: Promise<unknown> } | null = null;
         if (code)
         {
-            const ns: { ran?: Promise<unknown> } = await import(pathToFileURL(code).href + '?run=' + (++guardRuns));
-            if (ns.ran) await ns.ran;
+            try { loaded = await import(pathToFileURL(code).href + '?run=' + (++guardRuns)); }
+            catch (importError)
+            {
+                if (file.endsWith('.mts') || !PROTECTIVE.has(path.basename(file).replace(/(?:-command\.mts|\.js|\.mts)$/, ''))) throw importError;
+            }
+        }
+        if (loaded)
+        {
+            if (loaded.ran) await loaded.ran;
         }
         else
         {

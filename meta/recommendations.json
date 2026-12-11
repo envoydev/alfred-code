@@ -36,6 +36,7 @@
    "guard-cross-project-write",
    "guard-config-protection",
    "guard-data-class",
+   "guard-web-command",
    "communication-reminder",
    "instrument-tool-usage",
    "docs-session",

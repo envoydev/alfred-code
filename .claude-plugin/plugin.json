@@ -64,7 +64,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/setup-plugin/hooks/guard-layer-table.js"
             ],
-            "timeout": 100,
+            "timeout": 110,
             "onFailure": "block"
           },
           {
@@ -73,7 +73,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/setup-plugin/hooks/run-dir-gate.js"
             ],
-            "timeout": 100,
+            "timeout": 110,
             "onFailure": "block"
           }
         ]
@@ -87,7 +87,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/shell-guards.js"
             ],
-            "timeout": 100,
+            "timeout": 110,
             "onFailure": "block"
           }
         ]
@@ -383,6 +383,19 @@
             "command": "node",
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-secret-value.js"
+            ],
+            "timeout": 10
+          }
+        ]
+      },
+      {
+        "matcher": "WebFetch|WebSearch|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-web-command.js"
             ],
             "timeout": 10
           }

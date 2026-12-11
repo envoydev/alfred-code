@@ -63,3 +63,18 @@ export interface WebIo
     record: (session: string, record: WebRecord) => void;
     mark: (session: string, mark: WebMark) => void;
 }
+
+// What the shell row hands back to block a call: the class (a critical act, in this task), the label in the text's
+// brackets, and the text.
+export interface Block
+{
+    cls: 'critical';
+    kind: string;
+    text: string;
+}
+
+// The shell row's options: `unread` says the call's text was cut short, so the reader has not seen all of it.
+export interface ShellOptions
+{
+    unread?: boolean;
+}

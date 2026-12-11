@@ -70,6 +70,8 @@ const EXPECTED_MARKERS = Object.freeze({
   'stack/hooks/guard-read-whole-file-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-unapproved-dispatch-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-ungated-commit-command.mts': { [MARKER.blockCall]: 1 },
+  'stack/hooks/guard-web-command-command.mts': { [MARKER.blockCall]: 1 },
+  'stack/hooks/guard-web-command.js': { [MARKER.blockCall]: 1 }, // the entry's ask where the command file did not load
   // the verdict builder and its answer; emit asks through the helper, so each site only names the verdict
   'scripts/run-dir-gate/verdict.mts': { [MARKER.runDir]: 2 },
   'scripts/run-dir-gate/effects.mts': { [MARKER.runDir]: 2 },
@@ -78,7 +80,7 @@ const EXPECTED_MARKERS = Object.freeze({
 const BLOCKING_HOOKS = [
   'shell-guards', 'preferences-session', 'guard-catastrophic-rm', 'guard-protected-force-push', 'guard-read-whole-file',
   'guard-secret-value', 'guard-config-protection', 'guard-cross-project-write', 'guard-data-class', 'guard-ungated-commit',
-  'guard-fresh-session-start', 'guard-unapproved-dispatch', 'guard-stop-contract', 'docs-session',
+  'guard-fresh-session-start', 'guard-unapproved-dispatch', 'guard-stop-contract', 'docs-session', 'guard-web-command',
 ].map((name) => `stack/hooks/${name}.js`).concat('setup-plugin/hooks/guard-layer-table.js', 'scripts/run-dir-gate/effects.mts').map((f) => [f.replace(/\.js$/, '-command.mts'), f.replace(/\.js$/, '.mts'), f].find((n) => fs.existsSync(path.join(ROOT, n))) ?? f);
 
 const hookFiles = (): string[] => HOOK_DIRS.flatMap((dir) => fs.readdirSync(path.join(ROOT, dir))
