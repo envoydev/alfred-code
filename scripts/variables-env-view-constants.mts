@@ -61,6 +61,8 @@ export const SECRET_LINE = 'secret: ';
 export const SECRET_JOIN = ' - ';
 /** What a mode key's empty value reads as. */
 export const UNSET = 'unset';
+/** The characters of a cell that would split a row of the pasted table. */
+export const LINE_BREAKS = /[\t\r\n]+/g;
 
 /** The words of the view lines and cells, kept apart from the logic. */
 export const TEXT = {

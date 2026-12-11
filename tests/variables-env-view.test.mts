@@ -295,3 +295,14 @@ test('validate view: a credential-shaped key the catalog does not list gets a pr
     assert.match(under, /^secret: ALFRED_CODE_FETCH_TOKEN - absent$/m, 'a catalog credential row is a presence line under a table');
     assert.strictEqual(validateView(view([row('ALFRED_CODE_FETCH_TOKEN', 'secret', { value: 'absent' })])), 'environment: nothing to reconcile\nsecret: ALFRED_CODE_FETCH_TOKEN - absent\ntotal: 0 environment\n', 'a clean install states a catalog credential row by presence too');
 });
+
+test('views: a value or a detail that holds a line end or a tab stays on its own row', () =>
+{
+    const bad = row('ALFRED_CODE_OLD_SWITCH', 'retired', { detail: 'gone\nsince 3', value: 'a\r\nb\tc', extra: true });
+    const out = validateView(view([bad]));
+    const rowLine = out.split('\n').filter((l) => l.includes('ALFRED_CODE_OLD_SWITCH'));
+    assert.strictEqual(rowLine.length, 1, 'one line for the row');
+    assert.ok(rowLine[0]?.includes('a b c') && rowLine[0].includes('gone since 3'), rowLine[0]);
+    const asked = configureView(view([row('ALFRED_CODE_X', 'invalid', { detail: 'two\nlines', value: 'v\n', what: 'what\tit does' })]));
+    assert.ok(asked.split('\n').filter((l) => l.includes('ALFRED_CODE_X')).length === 1, asked);
+});

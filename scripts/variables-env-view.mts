@@ -3,14 +3,15 @@
 import type { EnvRow } from './variables-env.mts';
 import {
     ANSWER, ASKABLE_STATES, ASKS_PER_CALL, NOW_NOTE, PROBE_DETAIL_SPLIT, PROBE_FAILURE, REPORT_TEXT, SECRET_JOIN, SECRET_LINE, FOLD_DETAIL, LABEL, LABEL_ORDER, LEFTOVER_FALLBACK, LEFTOVER_REASON, MODE_COMMAND, MODE_DETAIL, MODE_USAGE, MODE_WRITE_NOTE, NONE,
-    NOTHING_TO_RECONCILE, OFFER_HEADER, TEXT, REASON_INTRODUCED, REASON_NO_VALUE, REASON_OLD_NAME, REPORT_HEADER, TRUNCATION_NOTE, UNSET, VALIDATE_HEADER,
+    NOTHING_TO_RECONCILE, OFFER_HEADER, TEXT, REASON_INTRODUCED, REASON_NO_VALUE, REASON_OLD_NAME, REPORT_HEADER, LINE_BREAKS, TRUNCATION_NOTE, UNSET, VALIDATE_HEADER,
 } from './variables-env-view-constants.mts';
 
 interface EnvView { rows: EnvRow[]; notes: string[] }
 
-/** A padded table: the header, a rule, one line per row, the rule again. The last column is not padded. */
-function layout(header: readonly string[], rows: string[][]): string[]
+/** A padded table: the header, a rule, one line per row, the rule again. The last column is not padded. A line end or a tab in a cell reads as a space, so a row stays on one line. */
+function layout(header: readonly string[], cells: string[][]): string[]
 {
+    const rows = cells.map((r) => r.map((cell) => cell.replace(LINE_BREAKS, ' ')));
     const width = (c: number): number => Math.max((header[c] as string).length, ...rows.map((r) => (r[c] as string).length));
     const widths = header.map((_, c) => width(c));
     const line = (r: readonly string[]): string => r.map((cell, c) => (c === r.length - 1 ? cell : cell.padEnd(widths[c] as number))).join(' | ');
