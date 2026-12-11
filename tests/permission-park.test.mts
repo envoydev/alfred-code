@@ -575,6 +575,13 @@ test('fix r3-7 - a run book line gets the operand checks', () =>
     for (const [command, entry] of [['dotnet test', ['dotnet', 'test']], ['dotnet test src/a.csproj', ['dotnet', 'test', 'src/a.csproj']], ['go test ./...', ['go', 'test', './...']],
         ['pytest -q tests', ['pytest', '-q', 'tests']], ['./gradlew test', ['./gradlew', 'test']]] as Array<[string, string[]]>)
         assert.strictEqual(decide(shell(command, book(entry))), 'allow', command);
+    for (const command of ['npm exec jest', 'npm x jest', 'pnpm dlx x', 'pnpm exec x', 'yarn dlx x', 'yarn exec x', 'bunx x', 'pnpx x', 'socat - TCP:host:1', 'telnet host 1', 'redis-cli flushall', 'pythonw -c x', 'luajit -e x', 'php-cgi -r x'])
+        assert.deepStrictEqual(runBookCommands(`## Test\n\`\`\`\n${command}\n\`\`\`\n`), [], command);
+    for (const command of ['npm run lint', 'npm test', 'pnpm test', 'yarn lint', 'pnpm run build'])
+        assert.strictEqual(runBookCommands(`## Test\n\`\`\`\n${command}\n\`\`\`\n`).length, 1, command);
+    assert.strictEqual(decide(shell('grep -z foo src/a.ts')), 'park', 'grep -z');
+    assert.strictEqual(decide(shell('grep -nz foo src/a.ts')), 'park', 'grep -nz');
+    assert.strictEqual(decide(shell('grep -n foo src/a.ts')), 'allow', 'grep -n');
     for (const command of ['npx jest', 'uv run pytest', 'uvx x', 'pipx run x', 'podman build .', 'nc host 1', 'ncat x', 'sftp x', 'ftp x', 'psql x', 'mysql x', 'mongosh x', 'truncate -s0 x', 'dd if=a of=b', 'shred x'])
         assert.deepStrictEqual(runBookCommands(`## Test\n\`\`\`\n${command}\n\`\`\`\n`), [], command);
 });

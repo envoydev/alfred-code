@@ -77,7 +77,7 @@ export const RG_FLAGS: FlagSpec = {
 export const GREP_FLAGS: FlagSpec = {
     long: ['--line-number', '--ignore-case', '--word-regexp', '--invert-match', '--count', '--files-with-matches', '--files-without-match', '--fixed-strings', '--extended-regexp',
         '--basic-regexp', '--no-filename', '--with-filename', '--only-matching', '--quiet', '--no-messages', '--text', '--line-regexp', '--byte-offset'],
-    cluster: /^-[nivclLHhsEFGxwobqaIUz]+$/,
+    cluster: /^-[nivclLHhsEFGxwobqaIU]+$/,
     values: { '-A': NUMBER, '-B': NUMBER, '-C': NUMBER, '-m': NUMBER, '-e': ANY_WORD, '-f': ANY_WORD },
 };
 // diff compares two files: no `-r`, `-N`, `-x`, `-X`, `--from-file` or `-l` (it pipes through pr) is on the list.
@@ -116,10 +116,12 @@ export const RUN_BOOK_BAD_CHARS = /[|;&><$`]/;
 // A program a run book line never starts: a shell, a wrapper, a program that deletes or moves.
 export const RUN_BOOK_BAD_NAMES: ReadonlySet<string> = new Set(['rm', 'rmdir', 'mv', 'cp', 'dd', 'ln', 'chmod', 'chown', 'kill', 'pkill', 'sudo', 'su', 'sh', 'bash', 'zsh', 'dash', 'fish', 'eval', 'exec', 'source', 'xargs', 'env', 'timeout', 'nohup', 'time', 'command', 'builtin',
     'pwsh', 'powershell', 'cmd', 'gh', 'rsync', 'scp', 'docker', 'kubectl', 'terraform', 'helm', 'aws', 'gcloud', 'az',
-    'npx', 'uv', 'uvx', 'pipx', 'podman', 'nc', 'ncat', 'sftp', 'ftp', 'psql', 'mysql', 'mongosh', 'truncate', 'shred']);
+    'npx', 'bunx', 'pnpx', 'uv', 'uvx', 'pipx', 'podman', 'nc', 'ncat', 'socat', 'telnet', 'sftp', 'ftp', 'psql', 'mysql', 'redis-cli', 'mongosh', 'truncate', 'shred']);
+// A package manager's verb that runs a package it fetches.
+export const RUN_BOOK_BAD_VERBS: Readonly<Record<string, readonly string[]>> = { npm: ['exec', 'x'], pnpm: ['dlx', 'exec'], yarn: ['dlx', 'exec'] };
 // An interpreter: with an eval flag it runs the text it is handed.
 // A name as the reader gives it (lower case) that is an interpreter: its name and a version, `python3.12` and `pypy3`, never `phpunit` or `nodemon`.
-export const INTERPRETER_NAME = /^(?:python|pypy|nodejs|node|tsx|ts-node|deno|bun|ruby|perl|php|osascript|lua|rscript)[0-9.]*$/;
+export const INTERPRETER_NAME = /^(?:python|pythonw|pypy|nodejs|node|tsx|ts-node|deno|bun|ruby|perl|php|php-cgi|osascript|lua|luajit|rscript)[0-9.]*$/;
 export const EVAL_FLAG = /^-[A-Za-z]*[ceEprC][A-Za-z]*$|^--(?:eval|print|command|execute)(?:=|$)/;
 export const EVAL_WORD = /^(?:eval|exec)$/;
 
