@@ -12,7 +12,8 @@ import * as plugins from '../scripts/install/plugins-command.mts';
 import * as lintSkills from '../scripts/lint-skills.mts';
 import { POSIX_ONLY, seedRun } from '../scripts/seed-sandbox.mts';
 import * as stackSelect from '../scripts/stack-select-command.mts';
-import { invalidReason } from '../scripts/variables-env.mts';
+import { invalidReason, type EnvRow } from '../scripts/variables-env.mts';
+import { configureView } from '../scripts/variables-env-view.mts';
 
 isolateHookSuite({ ownTmp: true });
 const { foreignEntries } = plugins;
@@ -1086,9 +1087,11 @@ test('a renamed mode key is acted on as a rename first, then named with its mode
     const validate = flat(cmdBody('validate'));
     assert.match(validate, /`renamed-from <old>; mode <command>` is an OLD NAME row first: offer the move, then name the mode command for the renamed key/, 'validate keeps its OLD NAME offer');
     assert.ok(!validate.includes('is a mode row first'), 'validate: no mode-first wording');
-    const configure = flat(cmdBody('configure'));
-    assert.match(configure, /`renamed-from <old>; mode <command>` is a rename first: report the move and name the mode command for the renamed key - `variables\.js set` refuses a mode key, so the installer makes the move/, 'configure reports the move');
-    assert.ok(!configure.includes('is a mode row first'), 'configure: no mode-first wording');
+    const renamed = { rows: [{ key: 'ALFRED_CODE_SCORING', state: 'renamed-from', detail: 'ALFRED_CODE_SCORER; mode /alfred-code:mode:scoring', value: '1', source: 'own', ridesWith: '-', what: 'grades', old: { key: 'ALFRED_CODE_SCORER', value: '0', source: 'own' } } satisfies EnvRow], notes: [] };
+    const configure = configureView(renamed);
+    assert.match(configure, /old name ALFRED_CODE_SCORER - the installer moves it on its next run; type \/alfred-code:mode:scoring on\|off \[level\] \[rounds\]/, 'configure reports the move and names the mode command');
+    assert.match(configure, /^asks: 0 in 0 calls/m, 'configure asks nothing for it');
+    assert.ok(!flat(cmdBody('configure')).includes('is a mode row first'), 'configure: no mode-first wording');
 });
 
 test('configure emits hook none when its Hooks area was walked, and update has no global mode', () =>
@@ -1915,7 +1918,9 @@ test('validate and configure never offer a seed:false row', () =>
 {
     const sentence = /`no-seed`[^.]*never MISSING and never offered: it is set only in the launch environment or by hand \(`ALFRED_CODE_WORKSPACE`\)\./;
     assert.match(flat(cmdBody('validate')), sentence);
-    assert.match(flat(cmdBody('configure')), sentence);
+    const noSeed = { rows: [{ key: 'ALFRED_CODE_WORKSPACE', state: 'no-seed', detail: '', value: '1', source: 'default', ridesWith: '-', what: 'workspace layering', fix: '1' } satisfies EnvRow], notes: [] };
+    assert.ok(!configureView(noSeed).includes('ALFRED_CODE_WORKSPACE'), 'configure neither asks nor reports a no-seed row');
+    assert.ok(flat(cmdBody('configure')).includes('--migrations "$TMP/repo/meta/migrations.json" --for configure'), 'configure reads its rows through the view');
 });
 
 // The user's ask of 2026-10-28: update asks whether the projects joined below update too; 'only this project' holds them.
@@ -2150,10 +2155,15 @@ test('validate: a catalog row\'s follow word passes the env script\'s shape chec
 // A probe that fails or times out leaves no detected value, so the docs versioning row must offer nothing - never the catalog
 // default, which step 10 would write over a project whose docs are kept out of git. Both states the script emits are named.
 test('validate and configure: a failed or timed-out probe offers nothing, and INVALID reads its default from the catalog', () => {
-    for (const name of ['validate', 'configure']) {
+    for (const name of ['validate']) {
         const text = flat(cmdBody(name));
         assert.match(text, /`invalid probe failed - <why>` or `invalid probe timed out`/, `${name} names both probe states`);
         assert.match(text, /offer (no value|nothing for that row)/, `${name} offers nothing on them`);
+    }
+    for (const detail of ['probe failed - exit 3', 'probe timed out']) {
+        const probe = { rows: [{ key: 'ALFRED_CODE_DOCS_VERSIONING', state: 'invalid', detail, value: 'git', source: 'default', ridesWith: '-', what: 'versioning', fix: 'git' } satisfies EnvRow], notes: [] };
+        assert.match(configureView(probe), new RegExp(`ALFRED_CODE_DOCS_VERSIONING +\\| ${detail} - nothing offered`), `configure offers nothing on '${detail}'`);
+        assert.match(configureView(probe), /^asks: 0 /m, 'and asks nothing');
     }
     assert.match(flat(cmdBody('validate')), /never an INVALID fix and never takes the catalog default/, 'validate keeps the probe row out of the INVALID fix');
     assert.match(flat(cmdBody('validate')), /the fix is the catalog default - read the row's `default` from the snapshot's `\$TMP\/repo\/meta\/environment\.json`/, 'the INVALID fix names where the default is read');

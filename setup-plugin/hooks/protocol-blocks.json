@@ -1126,6 +1126,12 @@
               "suffix": "repo/meta/environment.json"
             }
           ],
+          "--for": [
+            {
+              "kind": "literal",
+              "value": "configure"
+            }
+          ],
           "--migrations": [
             {
               "kind": "runDir",

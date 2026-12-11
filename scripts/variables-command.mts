@@ -5,7 +5,7 @@
 //   node scripts/variables.js set --root <dir> [--scope project|user|local] KEY=value ...   (KEY= removes the key)
 //   node scripts/variables.js show --root <dir>
 //   node scripts/variables.js recommend --root <dir> [--scope project|user|local] [--child]   (the docs-versioning answer)
-//   node scripts/variables.js env --root <dir> --catalog <environment.json> --migrations <migrations.json>   (each catalog row's state)
+//   node scripts/variables.js env --root <dir> --catalog <environment.json> --migrations <migrations.json> [--for validate|configure]   (each catalog row's state; --for prints a walk's rows)
 //
 // set exits 1 when a pair is refused (the key is named, never the value), 2 on a bad call.
 import { existsSync, realpathSync } from 'node:fs';
@@ -16,6 +16,8 @@ import * as layoutLib from '../stack/hooks/layout.mts';
 import * as variablesLib from './install/variables.mts';
 import * as stamp from './install/stamp-command.mts';
 import { envRows, formatEnv } from './variables-env.mts';
+import { configureView, validateView } from './variables-env-view.mts';
+import { VIEWS, type View } from './variables-env-view-constants.mts';
 import { KEY as DOCS_VERSIONING_KEY } from './install/versioning/constants.mts';
 import { normaliseValue, chainAnswers } from './install/versioning/rank.mts';
 
@@ -56,7 +58,7 @@ const USAGE = [
     'usage: node scripts/variables.js set --root <dir> [--scope project|user|local] KEY=value ...',
     '       node scripts/variables.js show --root <dir>',
     '       node scripts/variables.js recommend --root <dir> [--scope project|user|local] [--child]',
-    '       node scripts/variables.js env --root <dir> --catalog <environment.json> --migrations <migrations.json>',
+    '       node scripts/variables.js env --root <dir> --catalog <environment.json> --migrations <migrations.json> [--for validate|configure]',
 ].join('\n');
 const SCOPES = ['project', 'user', 'local'];
 
@@ -69,23 +71,25 @@ interface Args
     child: boolean;
     catalog: string;
     migrations: string;
+    view: View | '';
 }
 
 export function parse(argv: string[]): Args | null
 {
     const [cmd, ...rest] = argv;
     if (cmd === undefined || !['set', 'show', 'recommend', 'env'].includes(cmd)) return null;
-    const out: Args = { cmd, root: process.cwd(), scope: '', pairs: [], child: false, catalog: '', migrations: '' };
+    const out: Args = { cmd, root: process.cwd(), scope: '', pairs: [], child: false, catalog: '', migrations: '', view: '' };
     for (let i = 0; i < rest.length; i++)
     {
         const word = rest[i] as string;
-        if (word === '--root' || word === '--scope' || (cmd === 'env' && (word === '--catalog' || word === '--migrations')))
+        if (word === '--root' || word === '--scope' || (cmd === 'env' && (word === '--catalog' || word === '--migrations' || word === '--for')))
         {
             const value = rest[++i];
             if (value === undefined || value.startsWith('--')) return null;
             if (word === '--root') out.root = path.resolve(value);
             else if (word === '--catalog') out.catalog = path.resolve(value);
             else if (word === '--migrations') out.migrations = path.resolve(value);
+            else if (word === '--for') { const view = VIEWS.find((v) => v === value); if (!view) return null; out.view = view; }
             else if (cmd !== 'env' && SCOPES.includes(value)) out.scope = value;
             else return null;
         }
@@ -126,7 +130,13 @@ export function main(env: NodeJS.ProcessEnv = process.env): number
     }
     if (args.cmd === 'env')
     {
-        try { console.log(formatEnv(envRows({ root: args.root, catalog: args.catalog, migrations: args.migrations, env }))); }
+        try
+        {
+            const got = envRows({ root: args.root, catalog: args.catalog, migrations: args.migrations, env });
+            if (args.view === 'validate') process.stdout.write(validateView(got));
+            else if (args.view === 'configure') process.stdout.write(configureView(got));
+            else console.log(formatEnv(got));
+        }
         catch (err)
         {
             console.error(`variables env: ${(err as Error).message}`);

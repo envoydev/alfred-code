@@ -27,8 +27,8 @@ export const spawnRunner: Runner = (argv, opts) =>
 
 export type EnvState = 'ok' | 'introduced' | 'probed' | 'workspace' | 'no-seed' | 'invalid' | 'renamed-from' | 'retired' | 'leftover' | 'mode' | 'group-off' | 'secret' | 'other';
 // `old` rides a renamed-from row: the old spelling with the value and source it is held at (presence only for a credential-shaped one),
-// which `status` lists as its own row. `extra` marks a key the catalog does not list.
-export interface EnvRow { key: string; state: EnvState; detail: string; value: string; source: string; ridesWith: string; what: string; old?: { key: string; value: string; source: string }; extra?: true }
+// which `status` lists as its own row. `extra` marks a key the catalog does not list. `fix` is the catalog's default and `groupOff` its off value, for the views.
+export interface EnvRow { key: string; state: EnvState; detail: string; value: string; source: string; ridesWith: string; what: string; old?: { key: string; value: string; source: string }; extra?: true; fix?: string; groupOff?: string }
 
 interface Validate { type?: string; values?: string[]; min?: number; max?: number; off?: string; follow?: string }
 interface CatalogRow { key: string; default?: unknown; renamed_from?: string; seed?: boolean; group_off?: string; asked_with?: string; secret?: boolean; what?: string; validate?: Validate }
@@ -176,7 +176,8 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
 
     const out: EnvRow[] = rows.map((row) =>
     {
-        const base = { key: row.key, ridesWith: row.asked_with ?? '-', what: clause(row.what) };
+        const base = { key: row.key, ridesWith: row.asked_with ?? '-', what: clause(row.what),
+            ...(row.default !== undefined ? { fix: text(row.default) } : {}), ...(row.group_off !== undefined ? { groupOff: row.group_off } : {}) };
         if (row.secret === true || secretKey.test(row.key)) return { ...base, state: 'secret', detail: '', ...secretRow(row.key) };
         const got = valueOf(row);
         const make = (state: EnvState, detail = ''): EnvRow => ({ ...base, state, detail, ...got });

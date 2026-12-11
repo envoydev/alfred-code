@@ -290,47 +290,25 @@ walk.md's Plugins layer, the plugin-settings ask included - applied at step 11a.
 ## 8. Environment - the stack env values (when picked)
 
 The values come from the snapshot's `$TMP/repo/meta/environment.json` - the ONE list of what this release owns, each kept in the project's `<data root>/.variables` (`ALFRED_CODE_HOOKS_OFF` stays in the `env` of `.claude/settings.local.json`, the stack's settings file at every scope; a key
-that file also holds is read from, and written back to, it, since it applies over `.variables`). Run ONE call, paste its output as it is, and build the asks from its states - never assume a default:
+that file also holds is read from, and written back to, it, since it applies over `.variables`). Run ONE call, paste its output as it is, and ask what it prints - never assume a default:
 
 ```bash
-node "$TMP/repo/scripts/variables.js" env --root . --catalog "$TMP/repo/meta/environment.json" --migrations "$TMP/repo/meta/migrations.json"
+node "$TMP/repo/scripts/variables.js" env --root . --catalog "$TMP/repo/meta/environment.json" --migrations "$TMP/repo/meta/migrations.json" --for configure
 ```
 
-It prints one tab-separated line per catalog row, in catalog order: the `<KEY>`, its state, the value on disk (the catalog's default where no file holds it), the source (`own`, `from <rel>`, `settings.local.json`, `default`), the key it rides with (`-` for none) and the catalog's `what`. Then one line per key the catalog does not list, then the `variables:` notes. `node "$TMP/repo/scripts/variables.js" show --root .` reads the same values and sources, for a hand comparison. Put each `what` in front of the user in its own words; do not carry a copy of the rows here, or the walk shows five
-values on the day the catalog holds six. **Never print, echo back, or ask for a credential VALUE.** A key matching the catalog's `secret_key_pattern`, or a row flagged `secret: true`, is reported as `set (N chars)` or `absent` and nothing else - not as a shown default, not in a table, not in a question. A value that must be set is set by the user in the file itself, or with a copy-ready command they run in their own terminal; it never travels through the chat. Measured: seven credential exposures in one corpus. The installer seeds every row only when ABSENT, so this
-step is the one place they change deliberately. The state tells what a row gets:
-
-- `ok` and `invalid <why>` - a held value, kept or changed like any row; an `invalid` one shows its reason beside the value (an `invalid probe ...` row is the `probed` bullet's).
-- `introduced` - no file holds the row, so the release INTRODUCED it: offer it with the catalog's default.
-- `probed <value> - <reason>` - the missing `ALFRED_CODE_DOCS_VERSIONING` row. Its value is DETECTED, not constant, so offering the catalog's `git` would write it over a project whose docs are kept out of git - the switch the rule exists to prevent. Offer the probed value (`git` or `local`, with its reason) as the recommended answer, never the catalog default. `env` ran the read-only probe `node .claude/hooks/docs.js status` itself. On any `invalid probe ...` state - `invalid probe failed - <why>` or `invalid probe timed out` - read that probe's `mode:` line yourself, and where it gives none, say why and offer nothing for that row, never the catalog default.
-- `no-seed` - never MISSING and never offered: it is set only in the launch environment or by hand (`ALFRED_CODE_WORKSPACE`).
-- `workspace <rel>` - the workspace answers the row, so it is not MISSING: show no MISSING row for it.
-- `renamed-from <old>` - the old spelling is still on disk; accepting it moves the value, never resets it. `renamed-from <old>; mode <command>` is a rename first: report the move and name the mode command for the renamed key - `variables.js set` refuses a mode key, so the installer makes the move on its next run.
-- `group-off` - the row, and each row that rides with it, already sits at its off value.
-- `mode <command>` - see the MODE keys below.
-- `secret` - a presence line, never a value.
-- `retired`, `leftover` and `other` are validate's rows: show and write none of them here.
+It prints the ask rows - `# | call | ask | now | answers` - in catalog order, four asks to a call: a row that rides with another (`asked_with`) is folded into its owner's ask, and a feature row (`group_off`) is ONE ask for the whole feature with its three answers. Under `no question:` come the rows it only reports, then the `variables:` notes. `node "$TMP/repo/scripts/variables.js" show --root .` reads the same values and sources, for a hand comparison. Put each `what` in front of the user in its own words; do not carry a copy of the rows here, or the walk shows five
+values on the day the catalog holds six. **Never print, echo back, or ask for a credential VALUE.** A key matching the catalog's `secret_key_pattern`, or a row flagged `secret: true`, is reported as `set (N chars)` or `absent` and nothing else - not as a shown default, not in a table, not in a question. A value that must be set is set by the user in the file itself, or with a copy-ready command they run in their own terminal; it never travels through the chat. The installer seeds every row only when ABSENT, so this
+step is the one place they change deliberately.
 
 The data root is no row here: it is always `.alfred`, no question offers another folder, and the docs root is always
 `.alfred/docs`. Claude Code's own
 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` is NOT one of these rows - the stack does not own that key and
 this step neither offers nor touches it.
 
-Then the keep-or-change consent covering every row (keep - recommended; change, the new values via Other) - one question per row, asked in calls
-of at most four questions, in catalog order (the tool takes four a call), and a row carrying `asked_with` rides
-along with the row it names rather than spending its own question. A row carrying `group_off` is ONE question for the whole FEATURE it owns
-- it and its riders: name each key with the value currently on disk, and give three answers - keep
-them (recommended), set your own (Other: one number per key, in the catalog's own order), or do not
-use the feature (which writes the row's `group_off` value, read from the catalog, to every key in the group). Only a row
-carrying `group_off` gets an off answer; never invent one for a row without it, and a group already
-sitting at that value (state `group-off`) is reported as off, with turning it back on as the change. A `mode` row - the six MODE keys - is no
-question here: report each as a mode with its state, name its command (`/alfred-code:mode:auto-run on|off`,
-`/alfred-code:mode:auto-compact on|off`, `/alfred-code:mode:scoring on|off [level] [rounds]`, `/alfred-code:mode:guard-level high|medium|low`, typed alone on its line, which
-keeps it in this checkout's `.claude/settings.local.json` until its off), and write none of them - `variables.js set`
-refuses a mode key. Nothing else needs editing. Apply on consent with ONE
+Then the keep-or-change consent: one AskUserQuestion per `ask` row, in calls of at most four questions, in catalog order (the `call` column), each carrying its `now` and offering its `answers` as printed, the new values via Other - never an answer the row does not list. A `no question:` row is told to the user as printed and nothing is written for it. A mode key is typed by the user, alone on its line, which keeps it in this checkout's `.claude/settings.local.json` until its off: `variables.js set` refuses a mode key. An old name that is a mode key is a rename first - the installer makes the move on its next run. Nothing else needs editing. Apply on consent with ONE
 `node "$TMP/repo/scripts/variables.js" set --root . --scope <scope> <KEY>=<value> ...` naming ONLY the chosen keys - it
-writes each where it takes effect and prints the file; a refused key is named with its reason. The one EXCEPTION is a
-`probed` `ALFRED_CODE_DOCS_VERSIONING` row accepted at its probed (recommended) value: write that one by running
+writes each where it takes effect and prints the file; a refused key is named with its reason. The one EXCEPTION is the
+`ALFRED_CODE_DOCS_VERSIONING` ask whose `now` reads `probed` (the call ran the read-only probe `node .claude/hooks/docs.js status` itself), accepted at its probed (recommended) value: write that one by running
 `node "$TMP/repo/scripts/stamp-docs-root.js" <project root> --seed-versioning` instead, so the write re-probes at
 write time rather than trusting a probe a few turns stale, and report its printed line. A typed override (Other)
 for that same row is a deliberate decision like any other row's and goes through `variables.js set` as-is. Area
@@ -531,14 +509,14 @@ install, nothing to remove` - and skip to step 12 (a rename or place answer is a
 Otherwise, run the printed `run:` line **from the snapshot**; it passes `--source`, so the run
 lands the same revision step 1 previewed. One fixed capture form, always - `2>&1 | tee
 "$TMP/install.log"` after the printed line, so the post-install read below has a file that was actually
-written (the shared contract is in `source-protocol.md`'s 'Capture the installer's own output'). It is the installer's own call, in the form below, built from the same delta.
+written (the shared contract is in `source-protocol.md`'s 'Capture the installer's own output').
 
 **In a child, the ignores before the call.** A dropped `from root` item is an ignore of the parent's item and an
 added `ignored` one takes its ignore back: one call before the installer, `node "$TMP/repo/scripts/workspace.js" ignore
 --root . --add '<category> <name>'` per dropped `from root` row and `--remove` per added `ignored` row, joined by ` ; `,
 its lines reported. The delta's own `--drop` / `--add` lines still go on the installer call.
 
-- **Any OS:** `node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only [--add '<line>']... [--drop '<line>']... [--keep-pins] [--scope-of <item>=<global|project|local>]... [--docs-versioning git|local] [--instructions-file agents|claude] [--instructions-at root|claude] [--memory default|docs|custom [--memory-copy]] [--seats-route plugin|copy] 2>&1 | tee "$TMP/install.log"` - one `--add` per delta `add` line, one `--drop` per `drop` and `keep-parked` line, each quoted. One `--scope-of` per optional item the walk's last ask moved (`references/walk.md`, 'Where each optional item installs'), plus one per newly added item made global - none for 'Keep each where it is': an update keeps every item where it lives, and this flag is the one way one moves. The installer applies them on top of the SAME read-back step 1 showed, so an unwalked layer and a seat or hook switched off before this run stay exactly as they were. Never `--selection` on this seed: that route neither removes nor disables what the walk dropped, and it stamps every carried item as a pick.
+- **Any OS:** `node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only [--add '<line>']... [--drop '<line>']... [--keep-pins] [--scope-of <item>=<global|project|local>]... [--docs-versioning git|local] [--instructions-file agents|claude] [--instructions-at root|claude] [--memory default|docs|custom [--memory-copy]] [--seats-route plugin|copy] 2>&1 | tee "$TMP/install.log"` - the `run:` line the plan prints. Its `--scope-of` flags are the placement answer's, plus one per newly added item made global - none for 'Keep each where it is'. The call runs over the SAME read-back step 1 showed, so an unwalked layer and a seat or hook switched off before this run stay as they were. Never `--selection` on this seed: that route neither removes nor disables what the walk dropped, and it stamps every carried item as a pick.
 - **`ALFRED_CODE_SEED=shell`** - the resolve line reported `seed=shell` (`ALFRED_CODE_SEED` set to `shell`). The frozen OS twin is gone, so it no longer runs: print `the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer` and stop.
 - `--docs-versioning` only when the user's own invocation names a value (`/alfred-code:configure
   --docs-versioning local`): the installer writes it over the current value and prints the old and new
@@ -556,8 +534,7 @@ its lines reported. The delta's own `--drop` / `--add` lines still go on the ins
 The run refreshes EVERY installed item, in every category, whether or not its area was walked this
 run - the area picker decides which tables you page through, never which files the installer
 rewrites. So an unwalked layer is untouched IN THE SELECTION and refreshed on disk, and a post-check
-that calls it 'untouched' is wrong. On the Node seed a `--drop` is applied BY the installer: it deletes the
-copied files and switches a broader-scope stack entry off for this scope alone, and it never touches a `managed` row or
+that calls it 'untouched' is wrong. On the Node seed a `--drop` is applied BY the installer, which never touches a `managed` row or
 uninstalls a plugin. A narrower-scope row is named, never switched. A `--drop` logged `not applied` is a kept item - report it as kept, with the reason the report prints.
 
 Where the installer ran, read what it did with ONE call - with 'nothing to apply' there is no log:
@@ -651,8 +628,7 @@ hand - as `Suggested next steps`, the recommended one first and each with the on
 matters ('`/capture-awareness` - the selection changed, so the generated inventory still
 names what this project dropped'). No AskUserQuestion over them: the walk's asks end with the
 installer (a write still gets its consent ask where it happens - step 12's AGENTS.md reconcile),
-and the closing ask over follow-ups was dropped as friction - the user's call, made knowing a
-prose next step was ignored 3 of 3 in one audited session, which is why the reason rides beside
+and the reason rides beside
 every step. When step 1's `role:` line matched `root of (\d+)` and the run changed anything, the card's next-to-last
 line is 'The <n> project(s) below get this change when /alfred-code:update runs here.' Close with this line, verbatim:
 'Nothing is pending on this run - these are yours to run when you choose.' The stop-contract

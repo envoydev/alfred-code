@@ -359,3 +359,10 @@ test('env: the CLI prints the rows for a project and exits 0', () =>
     assert.strictEqual(bad.status, 2, 'a call without --catalog is a usage error');
     assert.match(bad.stderr, /variables.js env --root/);
 });
+
+test('env: a row carries the catalog default as fix and its off value as groupOff, for the walk views', () =>
+{
+    const got = read(project(FULL));
+    assert.deepStrictEqual([rowOf(got, 'ALFRED_CODE_HISTORY').fix, rowOf(got, 'ALFRED_CODE_HISTORY').groupOff], ['3', undefined]);
+    assert.deepStrictEqual([rowOf(got, 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M').fix, rowOf(got, 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M').groupOff], ['400000', '0']);
+});
