@@ -4,7 +4,8 @@
 // Writes the `## Time` section of a plan document or a run's ledger from the plan file's steps, as the `solve-task`
 // skill's 'The Time section' says:
 //
-//   node .claude/kit/plan-time.mjs <plan.json> <document.md> [--change '<what changed>'] [--waited <stepId>]... [--now <ISO time>]
+//   node .claude/kit/plan-time.mjs <plan.json> <document.md> [--start <id>] [--done <id>] [--skip <id>]...
+//     [--change '<what changed>'] [--waited <stepId>]... [--now <ISO time>]
 //
 // Where the document has a `## Time` section, only that section - from its heading through its closing `---` line - is
 // replaced. Where it has none, the section goes after the header block (the first `# ` title and the lines before the
@@ -12,30 +13,36 @@
 // created with the section. Nothing else in the document changes. `--start <id>`, `--done <id>` and `--skip <id>` (any
 // number, applied in the order given) first set those steps' state in the plan file from the clock - `startedAt` on a
 // start, `doneAt` on a done, no time on a skip - and rewrite the whole file, with `updatedAt`, through a temp file and a
-// rename; a flag that does not fit the step's state refuses the whole call. Without these flags the plan file is only read. The plan file must be a `.json` file under
-// `.alfred-mods/plans/` and the document a `.md` file under `docs/superpowers/`, both in the project (the git top-level of
-// the working folder, else the working folder); any other path, a `..` segment, a symlink that leads out, a hard link, a
-// name that differs only in case from an existing one and a `--change` text with a control character are refused, with
-// nothing read, written or made. The folders of a new document are made. The change lines already under the table and the
-// `(waited)` marks already in it are kept; `--change` adds one line, `--waited` marks a step. `--now` fixes the clock
-// for tests. Exits 0, or 1 with the reason on stderr when an argument or the plan file is not usable.
+// rename; a flag that does not fit the step's state refuses the whole call. Without these flags the plan file is only read.
+// A call is a retry when the table already shows the state each flag gives while the plan file still holds another, as
+// after a failed plan write: a `--change` text that the last change line already holds, with the same total and the
+// stamp of the section's note, then adds no second line (the rule is in plan-time-retry.mjs, which sits beside this
+// file). On stdout the call prints one line for each flag, then the table row of each step a flag names, the Total row
+// and the change line it added - never another line of the document. A line dropped from the section goes to stderr,
+// with its control characters removed. The plan file must be a `.json` file under `.alfred-mods/plans/` and the
+// document a `.md` file under `docs/superpowers/`, both in the project (the git top-level of the working folder, else
+// the working folder); any other path, a `..` segment, a symlink that leads out, a hard link, a name that differs only
+// in case from an existing one and a `--change` text with a control character or a line separator are refused, with
+// nothing read, written or made. The folders of a new document are made. The change lines already under the table and the `(waited)` marks
+// already in it are kept; `--change` adds one line, `--waited` marks a step. `--now` fixes the clock for tests. Exits 0,
+// or 1 with the reason on stderr when an argument or the plan file is not usable.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { STATE_TEXT, isRetry, outputLines, repeatsLastChange, totalCellOf, updatedStampOf } from './plan-time-retry.mjs';
 
 const HEADING = '## Time';
 const RULE = '---';
 const WAITED = '(waited)';
 const COLUMNS = '| Step | Estimate | Spent (wall clock) | Left (wall clock) | State |';
 const DIVIDER = '|---|---|---|---|---|';
-const STATE_TEXT = Object.freeze({ done: 'done', in_progress: 'in progress', pending: 'pending', skipped: 'skipped' });
 const CALIBRATION_MIN = 2;
 const MS_PER_MIN = 60000;
-// The only places the script reads a plan file from and writes a document to, under the project root.
 // The flags that set a step's state from the clock, and the state each one names.
 const ACTION_FLAGS = Object.freeze({ '--start': 'start', '--done': 'done', '--skip': 'skip' });
+// The only places the script reads a plan file from and writes a document to, under the project root.
 const PLAN_FOLDER = ['.alfred-mods', 'plans'];
 const DOCUMENT_FOLDER = ['docs', 'superpowers'];
 // A change line the script wrote: `- <date> <time> <what>: total <before> → <after>`. No other bullet is the section's.
@@ -44,7 +51,8 @@ const CHANGE_LINE = /^- \d{4}-\d\d-\d\d \d\d:\d\d .*: total .* → /;
 const CELL_BAR = /(?<!\\)\|/;
 
 // Text from the plan file as one line of a table row: line breaks and tabs become spaces, other control characters go.
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]/;
+// A `--change` text with one of these, or a line separator, is refused.
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 function cleanText(value)
 {
     return String(value).replace(/[\r\n\t\u2028\u2029]/g, ' ').replace(/[\u0000-\u001f\u007f-\u009f]/g, '');
@@ -99,27 +107,38 @@ function tableCells(line)
     return cells.length === 5 ? cells : null;
 }
 
-// What the existing section says: the ids marked `(waited)`, the Estimate total of its table, and its change lines.
+// What the existing section says: the ids marked `(waited)`, the Estimate total of its table (null when it is not a
+// time), its change lines, the state text of each step row by step id and the stamp of its note's `Updated` line.
 export function readExistingSection(lines)
 {
     const waited = new Set();
     const changes = [];
+    const states = new Map();
+    const noteLines = [];
     let total = null;
     for (const line of lines)
     {
         if (CHANGE_LINE.test(line)) { changes.push(line.trimEnd()); continue; }
         const cells = tableCells(line);
-        if (cells === null) continue;
-        if (cells[0] === 'Total') { total = cells[1]; continue; }
+        if (cells === null) { noteLines.push(line); continue; }
+        if (cells[0] === 'Total') { total = totalCellOf(cells[1]); continue; }
         if (cells[2].includes(WAITED)) waited.add(cells[0].split(' ')[0]);
+        if (Object.values(STATE_TEXT).includes(cells[4])) states.set(cells[0].split(' ')[0], cells[4]);
     }
-    return { waited, changes, total };
+    return { waited, changes, total, states, updated: updatedStampOf(noteLines) };
 }
 
 // The section text, ending with its closing `---` line, with no trailing newline.
-export function renderTimeSection({ steps, now, waited = new Set(), existing = null, change = null })
+export function renderTimeSection(options)
 {
-    const kept = existing ?? { waited: new Set(), changes: [], total: null };
+    return buildTimeSection(options).text;
+}
+
+// The section as `renderTimeSection` gives it, and the lines of it a call prints: `rows` is each step's table row by
+// step id, `totalRow` the Total row, and `addedChange` the change line this call added, or null.
+export function buildTimeSection({ steps, now, waited = new Set(), existing = null, change = null, retry = false })
+{
+    const kept = existing ?? { waited: new Set(), changes: [], total: null, states: new Map(), updated: null };
     const marked = new Set([...kept.waited, ...waited]);
 
     const counted = steps.filter((step) => step.status !== 'skipped');
@@ -137,6 +156,7 @@ export function renderTimeSection({ steps, now, waited = new Set(), existing = n
     let leftTotal = 0;
     let anyLeft = false;
     let doneCount = 0;
+    const rowsById = new Map();
     const rows = steps.map((step) =>
     {
         const spent = spentOf(step, now);
@@ -161,7 +181,9 @@ export function renderTimeSection({ steps, now, waited = new Set(), existing = n
         const title = cleanText(step.title ?? '').replaceAll('|', '\\|');
         const id = cleanText(step.id);
         const label = title === '' ? id : `${id} ${title}`;
-        return `| ${label} | ${formatMinutes(step.estimateMin)} | ${spentText} | ${left} | ${STATE_TEXT[step.status]} |`;
+        const row = `| ${label} | ${formatMinutes(step.estimateMin)} | ${spentText} | ${left} | ${STATE_TEXT[step.status]} |`;
+        rowsById.set(step.id, row);
+        return row;
     });
 
     const totalRow = `| Total | ${formatMinutes(estimateTotal)} | ${anySpent ? formatMinutes(spentTotal) : '-'} | ${anyLeft ? `≈${formatMinutes(leftTotal)}` : '-'} | ${doneCount}/${counted.length} done |`;
@@ -171,9 +193,17 @@ export function renderTimeSection({ steps, now, waited = new Set(), existing = n
     const note = `${ratioLine} Spent and Left are wall clock; the alfred-mods Plan tab shows working time. Updated ${formatStamp(now)}.`;
 
     const changes = [...kept.changes];
-    if (change !== null) changes.push(`- ${formatStamp(now)} ${change}: total ${kept.total ?? '-'} → ${formatMinutes(estimateTotal)}`);
+    const total = formatMinutes(estimateTotal);
+    const repeat = repeatsLastChange({ retry, change, lastChange: kept.changes.at(-1) ?? null, total, updated: kept.updated });
+    let addedChange = null;
+    if (change !== null && !repeat)
+    {
+        addedChange = `- ${formatStamp(now)} ${change}: total ${kept.total ?? '-'} → ${total}`;
+        changes.push(addedChange);
+    }
 
-    return [HEADING, '', COLUMNS, DIVIDER, ...rows, totalRow, '', note, '', ...(changes.length ? [...changes, ''] : []), RULE].join('\n');
+    const text = [HEADING, '', COLUMNS, DIVIDER, ...rows, totalRow, '', note, '', ...(changes.length ? [...changes, ''] : []), RULE].join('\n');
+    return { text, rows: rowsById, totalRow, addedChange };
 }
 
 const isRule = (line) => line.trimEnd() === RULE;
@@ -220,10 +250,19 @@ function noteSpan(lines, fenced, index)
 }
 
 // The document with its Time section made or replaced. `documentText` is null for a document that does not exist.
+// `options.actions` and `options.before` (the plan's steps before the flags) let it tell a retry from a first call.
+// `options.onBuilt` gets the parts of the section it wrote, as `buildTimeSection` returns them.
 export function applyTimeSection(documentText, options)
 {
+    // The section text, and the built parts of it handed to `options.onBuilt` for the lines a call prints.
+    const render = (extra = {}) =>
+    {
+        const built = buildTimeSection({ ...options, ...extra });
+        options.onBuilt?.(built);
+        return built.text;
+    };
     if (documentText === null || documentText.trim() === '')
-        return `${renderTimeSection(options)}\n`;
+        return `${render()}\n`;
 
     const lines = documentText.split('\n');
     const fenced = fencedLines(lines);
@@ -284,11 +323,12 @@ export function applyTimeSection(documentText, options)
         let tail = rest;
         if (!closed && rest.length > 0 && rest[0] !== '') tail = ['', ...rest];
         else if (!closed && rest.length === 0 && documentText.endsWith('\n')) tail = [''];
-        return [...lines.slice(0, at), ...renderTimeSection({ ...options, existing }).split('\n'), ...tail].join('\n');
+        const retry = isRetry({ actions: options.actions ?? [], steps: options.before ?? [], states: existing.states });
+        return [...lines.slice(0, at), ...render({ existing, retry }).split('\n'), ...tail].join('\n');
     }
 
     const title = lines.findIndex(open((line) => /^# /.test(line)));
-    const section = renderTimeSection(options).split('\n');
+    const section = render().split('\n');
     if (title === -1) return [...section, '', ...lines].join('\n');
 
     let cut = lines.findIndex((line, index) => index > title && !fenced[index] && (isSectionHeading(line) || isRule(line)));
@@ -397,7 +437,7 @@ function checkedPath(label, argument, extension, prefix, root, cwd)
 }
 
 // The plan file read and checked: its steps need an id with no whitespace, bar, backslash or control character (the
-// id is written into a table row), a known status and an estimate.
+// id is written into a table row), that no other step has and that is not `Total`, a known status and an estimate.
 function readPlan(planFile)
 {
     let text;
@@ -407,12 +447,16 @@ function readPlan(planFile)
     try { plan = JSON.parse(text); }
     catch { throw new Error(`the plan file is not valid JSON: ${planFile}`); }
     if (!Array.isArray(plan?.steps)) throw new Error(`the plan file ${planFile} has no steps[]`);
+    const seen = new Set();
     for (const step of plan.steps)
     {
         if (typeof step?.id !== 'string' || !Object.hasOwn(STATE_TEXT, step.status) || typeof step.estimateMin !== 'number')
             throw new Error(`the plan file ${planFile} has a step with no id, a known status or an estimateMin`);
         if (step.id === '' || /[\s|\\\u0000-\u001f\u007f-\u009f]/.test(step.id))
             throw new Error(`the plan file ${planFile} has a step id with whitespace, a bar, a backslash or a control character`);
+        if (step.id === 'Total') throw new Error(`the plan file ${planFile} has the step id Total, which the table's last row uses`);
+        if (seen.has(step.id)) throw new Error(`the plan file ${planFile} has two steps with the id ${step.id}`);
+        seen.add(step.id);
     }
     return plan;
 }
@@ -513,6 +557,7 @@ function main(argv)
     const steps = plan.steps;
     for (const id of waited)
         if (!steps.some((step) => step.id === id)) throw new Error(`--waited names ${id}, which is not a step of the plan`);
+    const before = steps.map(({ id, status }) => ({ id, status }));
     if (actions.length > 0)
     {
         applyActions(steps, actions, now);
@@ -523,8 +568,10 @@ function main(argv)
     try { documentText = fs.readFileSync(documentPath, 'utf8'); }
     catch (err) { if (err.code !== 'ENOENT') throw new Error(`cannot read the document ${documentFile}`); }
 
-    const onDrop = (line) => console.error(`plan-time: dropped from the ${HEADING} section: ${line}`);
-    const result = applyTimeSection(documentText, { steps, now, waited: new Set(waited), change, onDrop });
+    const onDrop = (line) => console.error(`plan-time: dropped from the ${HEADING} section: ${cleanText(line)}`);
+    let built = null;
+    const onBuilt = (parts) => { built = parts; };
+    const result = applyTimeSection(documentText, { steps, now, waited: new Set(waited), change, onDrop, actions, before, onBuilt });
     // The document goes first: a call that fails there has changed nothing, so it can run again.
     try
     {
@@ -534,6 +581,7 @@ function main(argv)
     catch { throw new Error(`cannot write the document ${documentFile}`); }
     if (actions.length > 0) writeFileAtomic(planPath, `${JSON.stringify(plan, null, 2)}\n`);
     for (const { kind, id } of actions) console.log(`plan-time: ${id} ${kind === 'start' ? 'started' : kind === 'done' ? 'done' : 'skipped'}`);
+    for (const line of outputLines(built, actions)) console.log(line);
     console.log(`plan-time: wrote the ${HEADING} section of ${documentFile} (${steps.length} steps)`);
 }
 

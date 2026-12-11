@@ -36,6 +36,7 @@ run its sync, which rewrites them in every repo.
   run's ledger from the plan file's steps, as the `solve-task` skill describes it. `--change '<what>'` adds a change
   line, `--waited <stepId>` marks a step `(waited)`. It replaces only that section; the skill runs it after each
   plan-file write.
+  It imports `plan-time-retry.mjs`, which sits beside it.
 - `repo.json` here is this repo's own: the values the kit's templates (`solve-task`, `execution.md`) are filled
   with - its name, its checks, its commit rule. Edit it here, then run claude-kit's sync to rewrite those files.
   Its `audit` map tells the `repo-audit-*` skills what this repo ships and how to check it; they read it at run time.
