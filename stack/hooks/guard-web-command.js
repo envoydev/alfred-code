@@ -48,7 +48,8 @@ function askWithoutCommand()
     if (!screen && !words.test(judged) && !encoded.test(judged)) process.exit(0);
     // a seat's call is denied, never asked, so its text carries no recommendation
     const seat = parsed ? Boolean(payload.agent_id) : /"agent_id"\s*:\s*"[^"]+"/.test(raw);
-    const text = screen ? (seat ? screenText.replace(/ Recommended:.*$/, '') : screenText) : shellText;
+    const said = screen ? screenText : shellText;
+    const text = seat ? said.replace(/ Recommended:.*$/, '') : said;
     let off = false;
     try { off = require('./hook-prelude.mts').standDown('guard-web-command'); } catch { /* an install without the prelude keeps the guard running */ }
     if (off) process.exit(0);

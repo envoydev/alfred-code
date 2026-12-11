@@ -47,6 +47,8 @@ const RAW_EVENT = /"hook_event_name"\s*:\s*"(\w+)"/;
 const RAW_TOOL = /"tool_name"\s*:\s*"([^"]*)"/;
 const RAW_SESSION = /"session_id"\s*:\s*"([^"]*)"/;
 const RAW_AGENT = /"agent_id"\s*:\s*"([^"]+)"/;
+// The command's string as far as the head goes: up to its closing quote, or the cut.
+const RAW_COMMAND = /"command"\s*:\s*"((?:[^"\\]|\\.)*)/;
 const RAW_SHELL_TOOL = /^(?:Bash|PowerShell|Monitor)$/;
 const RECOMMENDED_TAIL = / Recommended:.*$/;
 const SCREEN_LOAD_FALLBACK = 'the guard could not finish its check, so this screen action was not read, and it types, pastes or presses keys (unread). Recommended: No - allow it only if you asked for this yourself.';
@@ -73,15 +75,16 @@ const sessionOf = (payload: Payload): string => (typeof payload.session_id === '
 const commandOf = (payload: Payload): string => (isObject(payload.tool_input) && typeof payload.tool_input.command === 'string' ? payload.tool_input.command : '');
 const asBlock = (kind: string, text: string): Block => ({ cls: 'critical', kind, text });
 // The prompt's own label (`alfred-code guard-web-command: `) comes from the prelude's guardLabel, so the text carries none.
-const said = (c: Constants, note: string, kind: string): string => `${note} (${kind}). ${c.RECOMMENDATION}`;
+// A seat's call is denied, never asked, so its text carries no recommendation to answer.
+const said = (c: Constants, note: string, kind: string, payload: Payload): string => `${note} (${kind}).${payload.agent_id ? '' : ` ${c.RECOMMENDATION}`}`;
 const storedNote = (c: Constants, source: string): string => `${c.STORED_TEXT_HEAD}${source}${source === c.CLIPBOARD_SOURCE ? c.STORED_CLIPBOARD_TAIL : c.STORED_TEXT_TAIL}`;
 const escaped = (word: string): string => word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wordsOf = (c: Constants | null): RegExp => (c === null ? INLINE_WORDS : new RegExp(`(?:^|[^a-z0-9_-])(?:${[...new Set([...c.DOWNLOADERS, ...c.CLIPBOARD_READERS, ...c.DECODER_WORDS, c.PS_ENCODED_FLAG])].map(escaped).join('|')})(?![a-z0-9_-])`, 'i'));
-const fallbackBlock = (command: string, c: Constants | null = null): Block | null =>
+const fallbackBlock = (command: string, c: Constants | null, payload: Payload): Block | null =>
 {
     let words = INLINE_WORDS;
     try { words = wordsOf(c); } catch { /* the spelled-out list stands */ }
-    return words.test(command) || INLINE_ENCODED.test(command) ? asBlock('unread', LOAD_FALLBACK) : null;
+    return words.test(command) || INLINE_ENCODED.test(command) ? asBlock('unread', unrecommended(LOAD_FALLBACK, payload)) : null;
 };
 
 // A web result's source: its URL without query, else the search words, else the tool's name.
@@ -158,16 +161,16 @@ export function onShell(payload: Payload, io: WebIo, { unread = false }: ShellOp
         const c = constants();
         const l = lines();
         const reader = critical();
-        if (c === null || l === null || reader === null) return fallbackBlock(command, c);
+        if (c === null || l === null || reader === null) return fallbackBlock(command, c, payload);
         const kind = reader.criticalKind(command);
-        if (kind !== null) return asBlock(kind, said(c, c.CRITICAL_TEXT[kind], kind));
+        if (kind !== null) return asBlock(kind, said(c, c.CRITICAL_TEXT[kind], kind, payload));
         const hit = l.storedHit(command, io.read(sessionOf(payload)));
-        if (hit !== null) return asBlock(hit.kind, said(c, storedNote(c, hit.source), hit.kind));
-        return unread || reader.unreadRisk(command) ? asBlock(c.UNREAD_KIND, said(c, c.UNREAD_TEXT, c.UNREAD_KIND)) : null;
+        if (hit !== null) return asBlock(hit.kind, said(c, storedNote(c, hit.source), hit.kind, payload));
+        return unread || reader.unreadRisk(command) ? asBlock(c.UNREAD_KIND, said(c, c.UNREAD_TEXT, c.UNREAD_KIND, payload)) : null;
     }
     catch
     {
-        return fallbackBlock(command, constants());
+        return fallbackBlock(command, constants(), payload);
     }
 }
 
@@ -254,6 +257,16 @@ function payloadOf(input: { text: string; oversize: boolean }): { payload: Paylo
     return head === null ? null : { payload: head, whole: false };
 }
 
+// The command of a cut payload's head, as far as the head holds it: the other fields (a description, say) are no command. A head with no
+// `command` key is judged whole, as before.
+function rawCommand(text: string): string
+{
+    const found = RAW_COMMAND.exec(text);
+    if (found === null) return text;
+    try { return String(JSON.parse(`"${found[1]}"`)); }
+    catch { return found[1] ?? text; }
+}
+
 // A call whose payload no reader could parse (the lines file did not load, or the payload is cut or over the cap): its head names the
 // event and the tool by their keys. A PreToolUse call that types, pastes or presses keys asks, and so does a shell call that holds a
 // risk word; any other call, and any other event, gives null.
@@ -265,7 +278,7 @@ function rawBlock(text: string, c: Constants | null): { payload: Payload; block:
     const payload: Payload = { hook_event_name: event, tool_name: tool, session_id: RAW_SESSION.exec(text)?.[1] ?? '' };
     const seat = RAW_AGENT.exec(text)?.[1];
     if (seat !== undefined) payload.agent_id = seat;
-    const block = fallbackScreen(payload) ?? (RAW_SHELL_TOOL.test(tool) ? fallbackBlock(text, c) : null);
+    const block = fallbackScreen(payload) ?? (RAW_SHELL_TOOL.test(tool) ? fallbackBlock(rawCommand(text), c, payload) : null);
     return block === null ? null : { payload, block };
 }
 
@@ -316,13 +329,13 @@ export function main(): void
         try
         {
             // The constants file is the one that did not load: the shell row alone still asks, on the raw words.
-            if (c === null) block = payload.hook_event_name === 'PreToolUse' ? (fallbackBlock(commandOf(payload)) ?? fallbackScreen(payload)) : null;
+            if (c === null) block = payload.hook_event_name === 'PreToolUse' ? (fallbackBlock(commandOf(payload), null, payload) ?? fallbackScreen(payload)) : null;
             else ({ out, block } = judge(payload, c, input, whole));
         }
         catch
         {
             out = '';
-            block = payload.hook_event_name === 'PreToolUse' ? (fallbackBlock(commandOf(payload), c) ?? fallbackScreen(payload)) : null;
+            block = payload.hook_event_name === 'PreToolUse' ? (fallbackBlock(commandOf(payload), c, payload) ?? fallbackScreen(payload)) : null;
         }
     }
     if (out !== '') process.stdout.write(out);
