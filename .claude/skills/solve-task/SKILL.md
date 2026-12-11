@@ -145,8 +145,9 @@ re-estimate and an integrated change.
 
 - At the first step start, insert the section after the header block with one Edit. The first write adds the closing
   `---` line. Then refresh it as below.
-- A prompt run with no plan of its own has no plan document. Its section goes at the top of the ledger. Make it with
-  Write when the ledger is made. Never put it in the user's prompt file.
+- A prompt run with no plan of its own has no plan document. Its section goes at the top of the ledger, made at the
+  first step start too. Where no ledger exists yet, Write it with the section. Never put the section in the user's
+  prompt file.
 - Refresh it with one Edit. The old text is the whole section, from `## Time` through its closing `---` line. Change
   nothing else in the document.
 - If the Edit fails, Read the document again and repeat it once. After a second failure the section stays stale, and
