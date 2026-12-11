@@ -64,18 +64,16 @@ This command's extra stake in the snapshot: its revision is what step 1 compares
 to report what an update would bring - an archive's `RELEASE-SOURCE` commit, or the `v<version>` tag of
 a plugin-cache copy, which carries no `RELEASE-SOURCE` (never probe for one there).
 
-**Table before question - no exceptions.** Any table or report the user decides from (step 1's `--inventory` table, every layer's `stack-select.js --table` catalog, the `plugin-settings.js` report) is pasted into YOUR message, byte-for-byte in a fenced block, BEFORE the AskUserQuestion that asks about it, unless the gate's note under the table call says it printed the table for the user - never after, never only in the ask's preview panel, never replaced by 'shown above' or a prose summary. A tool result is collapsed in the UI, so a table you only ran is a table the user never saw (measured: agents and skills asks answered 'I do not see any table'). This is the one sanctioned exception to 'no pasted tool output', and the plugin's `guard-layer-table.js` hook voids the answer to an ask whose table is missing and prints the table itself.
+**Table before question - no exceptions.** Any table or report the user decides from (step 1's `--inventory` table, every layer's `stack-select.js --table` catalog, the `plugin-settings.js` report) is pasted into YOUR message, byte-for-byte in a fenced block, BEFORE the AskUserQuestion that asks about it, unless the gate's note under the table call says it printed the table for the user - never after, never only in the ask's preview panel, never replaced by 'shown above' or a prose summary. A tool result is collapsed in the UI, so a table you only ran is a table the user never saw. This is the one sanctioned exception to 'no pasted tool output', and the plugin's `guard-layer-table.js` hook voids the answer to an ask whose table is missing and prints the table itself.
 
 **Every ask in this run goes through the AskUserQuestion tool** - concrete options, the recommended one
-marked, free text via Other; a prose question or a bare stop-and-wait is invalid (measured: prose asks
-were skipped in live runs while tool-shaped asks were answered every time). A plain-text option list is
+marked, free text via Other; a prose question or a bare stop-and-wait is invalid. A plain-text option list is
 the fallback only where the harness lacks the tool.
 
 **House voice in every line this run emits** - narration, tables and the asks alike: single
 dashes, never em-dashes, and single quotes in prose. A fresh or refreshed install may have no
 `alfred-interaction.md` rule loaded at all, so this command's own text is the only place
-the voice can come from (measured: a first-run narration line opened with an em-dash, on the one
-surface where the rule forbidding it cannot yet exist).
+the voice can come from.
 
 ## The ladder - announce every step
 
@@ -106,7 +104,7 @@ comparable banner by banner; the content varies, the skeleton never does.
 - Do not paste tool output other than the decision tables, or run chatty per-file commands - the 'Narrate, don't trace' contract
   holds for the whole run.
 - Do not skip the area pick, the walked layers, the add/drop rounds, the prerequisite gate, or the explicit-removal
-  pass - except that a typed change skips the area pick and the add/drop asks, as 'A typed change' says. Do not write the archive, the extracted repo, or the working files into the project
+  pass ('A typed change' names what it skips). Do not write the archive, the extracted repo, or the working files into the project
   tree, and do not leave `$TMP` behind on any exit path. Do not commit anything on the user's
   behalf.
 
@@ -157,7 +155,7 @@ comparable banner by banner; the content varies, the skeleton never does.
   Then read the two offers this run may ask about, with no compare: `node "$TMP/repo/scripts/update-preflight.js"
   --offers --root .` prints an
   `instructions:` line and an `instructions-file:` line (step 11's place and name asks). It prints no
-  `docs-move:` line: a docs root set by hand is moved by `/alfred-code:update` alone, never here (audit 2026-10-21 C-Q1).
+  `docs-move:` line: a docs root set by hand is moved by `/alfred-code:update` alone, never here.
 
   `$TMP/installed.json` is the walk's inventory (`--installed`): `{rules, agents, skills, hooks,
   plugins, plugins_disabled, parked_plugins, left_out, answered}` in catalog names. Each plugin carries the SCOPE the listing printed,
@@ -180,8 +178,7 @@ comparable banner by banner; the content varies, the skeleton never does.
 
   It prints the fixed `| category | count | items |` table, the five rows in order, and a `total: <n> installed` line -
   block (1) below, pasted byte-for-byte in a fenced block. The plugin's `guard-layer-table.js` denies the step-1 ask
-  until this call ran and its `total:` line is in your message (audit 2026-10-11, session 5e550055: the inventory
-  sat in a collapsed tool result and the ask said 'Installed set is shown above'). Also run the evidence scan quietly -
+  until this call ran and its `total:` line is in your message. Also run the evidence scan quietly -
   `node "$TMP/repo/scripts/scan-evidence.js" --root . --catalog "$TMP/repo/meta/evidence.json"
   --children <csv|none> --out "$TMP/found.json"` (the value is `workspace-include.md`'s) - so the walk's tables can label what the project provably uses
   (`--found`).
@@ -238,14 +235,13 @@ Adjust the installed selection? No upstream changes since the install.
 
 A typed change puts neither ask: 'A typed change' answers it with 'Adjust the selection'.
 
-'Stop here' prints the remaining banners with their one skip line each, then the cleanup (audit 2026-10-11, session
-5e550055: an improvised step-1 ask listed the marked stop last of three, and the user took it).
+'Stop here' prints the remaining banners with their one skip line each, then the cleanup.
 
 ## 2. Choose the areas
 
 A typed change is not asked this: its areas are the layers its names fall in ('A typed change').
 
-One multi-pick: which areas to adjust this run - rules, agents, skills, hooks, plugins, environment (default: all). The AskUserQuestion tool caps a question at 4 options, so present exactly this fixed grouping rather than improvising one per run (measured: an ad hoc 5-option split errored once before self-healing). AskUserQuestion has no pre-selection (audit 2026-10-21 C-T4-01) and Claude Code reads a submit with nothing ticked as unanswered (R115), so the whole walk is its own first option:
+One multi-pick: which areas to adjust this run - rules, agents, skills, hooks, plugins, environment (default: all). The AskUserQuestion tool caps a question at 4 options, so present exactly this fixed grouping rather than improvising one per run. AskUserQuestion has no pre-selection and Claude Code reads a submit with nothing ticked as unanswered, so the whole walk is its own first option:
 
 ```ask
 Which areas to adjust this run?
@@ -260,8 +256,7 @@ installer run at step 11, which works from the whole selection - and gets one na
 ## The walk - steps 3-7, one layer at a time
 
 Read `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/walk.md` AT step 3, never earlier - a run that stops at step 1 or
-skips to step 10 never needs it (audit 2026-10-11, session 5e550055: read at the start, ~7.6k re-sent on 5 requests
-of a run that stopped at step 1) - and run it in **DELTA**
+skips to step 10 never needs it - and run it in **DELTA**
 mode - the install phase's own walk, over the installer's read-back instead of the recommendations, so the two
 cannot drift. The layers run in dependency order, rules -> agents -> skills -> hooks -> plugins
 (only the areas picked at step 2), over `raw.json` and `dropped.json` seeded from step 1's
@@ -510,7 +505,7 @@ prints each on the installer call only where it differs.
 optional item installs' (`references/walk.md`) - was answered, or when the walk asked none (nothing optional
 kept, or the plugins layer not walked); the narration line before the call names which (`placement: answered` /
 `placement: not asked - <why>`). That answer is where the `--scope-of` flags come from, so an installer run
-before it owes a second run when the answer moves an item (audit 2026-10-20 C46, 5e550108).
+before it owes a second run when the answer moves an item.
 
 **At a root with a set-aside child, the keep before the call.** Each drop line shows `kept for <rels>` in the walk's tables. Its drops at a root with a set-aside child take the same keep call before its apply, once per item, as validate does: the call printed with the `include` output, whose `!!` case and user-scope plugin case apply here too.
 
@@ -531,9 +526,7 @@ placement answer moved, `--docs-versioning` and the rest as that line's notes sa
 env, permission-mode and plugin-settings changes chosen, plus each removal the installer does not make. Each drop line the keep
 above took out of the drop set - a `!!` keep, or a user-scope plugin row, which takes no keep call (that file's two cases)
 - is one `--kept-for-child '<line>'`, the row's drop line from the walk table, such as `'skill npm'`, so that row's `--drop` flag is left off. When it prints `nothing to apply`, print ONE line - `unchanged - nothing to
-install, nothing to remove` - and skip to step 12 (a rename or place answer is a change: the installer runs). Do not run the installer to prove it (measured: a run whose
-selection it had itself proved identical spent 2 API messages and 351,777 re-sent tokens on an
-installer pass whose only real effect was resetting the agent model/effort pins).
+install, nothing to remove` - and skip to step 12 (a rename or place answer is a change: the installer runs). Do not run the installer to prove it.
 
 Otherwise, run the printed `run:` line **from the snapshot**; it passes `--source`, so the run
 lands the same revision step 1 previewed. One fixed capture form, always - `2>&1 | tee
@@ -563,26 +556,9 @@ its lines reported. The delta's own `--drop` / `--add` lines still go on the ins
 The run refreshes EVERY installed item, in every category, whether or not its area was walked this
 run - the area picker decides which tables you page through, never which files the installer
 rewrites. So an unwalked layer is untouched IN THE SELECTION and refreshed on disk, and a post-check
-that calls it 'untouched' is wrong (measured: four layers reported untouched while all 88 selected
-items had just been refreshed). On the Node seed a `--drop` is applied BY the installer:
-
-- a hook on the plugin route is named in `ALFRED_CODE_HOOKS_OFF`; a COPIED skill, agent, rule or hook
-  (every skill and every seat is a library copy, linked under its bare name - the link and the copy
-  both go; a hook only on its copy route) has its file deleted, a copied hook its wiring too;
-- a drop of an always-on skill logs `not applied - locked`, like a locked rule: every install
-  carries it (its own per-project lever is `skillOverrides`, which leaves the copy in place);
-- a drop something kept REQUIRES logs `--drop <line> not applied - something kept requires it`,
-  after the `required:` line naming what needs it, and a drop of an always-on rule or skill
-  logs `not applied - locked` - report both as kept, with that reason;
-- a stack entry enabled at a BROADER scope than this run's (user under a project or local run, project
-  under a local one) is switched off for this scope alone - `plugin disabled [<run scope>]: <entry> (... this
-  project only ...)`, an override every other project and teammate does not see; the broader row stays. A
-  NARROWER row (local under a project run) outranks anything this run writes, and a `managed` row is the
-  admin's - each is named, never switched;
-- nothing is ever installed to, removed from or switched at `managed` scope - an update is the one call
-  that scope takes.
-
-It does NOT uninstall a plugin.
+that calls it 'untouched' is wrong. On the Node seed a `--drop` is applied BY the installer: it deletes the
+copied files and switches a broader-scope stack entry off for this scope alone, and it never touches a `managed` row or
+uninstalls a plugin. A `--drop` logged `not applied` is a kept item - report it as kept, with the reason the report prints.
 
 Where the installer ran, read what it did with ONE call - with 'nothing to apply' there is no log:
 
@@ -641,8 +617,7 @@ the walk owned the selection.
 ## Post-check
 
 The report has ONE fixed shape - a table, then labelled lines - so the answer budget, which leaves tables and
-fixed labels alone, never squeezes it (audit 2026-10-20 C21, 5e550108: a prose report with no shape was held as a
-long answer). One row per category this run touched, names in the cells, `-` for none:
+fixed labels alone, never squeezes it. One row per category this run touched, names in the cells, `-` for none:
 
 ```
 | category | refreshed | added | dropped | kept (orphan or required) |
@@ -683,7 +658,7 @@ line is 'The <n> project(s) below get this change when /alfred-code:update runs 
 'Nothing is pending on this run - these are yours to run when you choose.' The stop-contract
 guard reads that sentence as a finished close; without it a 'done + next step' card is blocked
 as a stall and the guard demands the very ask this paragraph removes.
-The line is CONDITIONAL: print it only when the card carries nothing OWED. A still-required user action - revoke the old token, fill in a credential, run a rotation - IS pending, so name it and put the close through the ask instead (measured: one close stated 'Still owed: revoke the old token in Sentry's dashboard' and this line in the same message).
+The line is CONDITIONAL: print it only when the card carries nothing OWED. A still-required user action - revoke the old token, fill in a credential, run a rotation - IS pending, so name it and put the close through the ask instead.
 
 
 ## Clean up the temp dir - ALWAYS

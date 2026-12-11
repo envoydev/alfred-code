@@ -38,22 +38,20 @@ every OS.
 - Every answer names its next action. Fresh session: remove `$TMP` as the 'Clean up' section says, give the paste-ready one-liner and end the turn. Run here: start step 1 now. Not now: remove `$TMP`, say what is owed and end the turn. If a redirect displaces the ask, re-offer it once.
 
 **Every ask in this run goes through the AskUserQuestion tool** - concrete options, the recommended one
-marked, free text via Other; a prose question or a bare stop-and-wait is invalid (measured: prose asks
-were skipped in live runs while tool-shaped asks were answered every time). A plain-text option list is
+marked, free text via Other; a prose question or a bare stop-and-wait is invalid. A plain-text option list is
 the fallback only where the harness lacks the tool.
 
 **House voice in every line this run emits** - narration, tables and the asks alike: single
 dashes, never em-dashes, and single quotes in prose. A fresh or refreshed install may have no
 `alfred-interaction.md` rule loaded at all, so this command's own text is the only place
-the voice can come from (measured: a first-run narration line opened with an em-dash, on the one
-surface where the rule forbidding it cannot yet exist).
+the voice can come from.
 
 ## The ladder - announce every step
 
 Eleven user-facing steps; the machinery between them runs silently. One banner line before each - all
 eleven, every run, in order: a step with nothing to do prints its banner with ONE line saying why
 (`[step 6/11 - hooks] nothing to reconcile`), never a skipped one. The layer-table guard denies
-the next ask after a gap in the numbers (6 of 12 were missing in one run - audit 2026-10-20 C16, 5e550109):
+the next ask after a gap in the numbers:
 
 ```
 [step 3/11 - rules] reconcile the rule layer · next: agents
@@ -97,12 +95,10 @@ node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --sc
 `$TMP/installed.json` is the `--installed` input for the walk: `{rules, agents, skills, hooks,
 plugins, plugins_disabled, answered}` in catalog names. **Each plugin carries its SCOPE** (`{name,scope}`), because an uninstall is
 scope-addressed: a removal ask naming only the plugin lets the user consent to a project-local drop
-and get an account-wide one, and the wrong `--scope` fails with `not installed in project scope`
-(measured: 8 messages and 1.2M cache-read spent rediscovering the scope the listing had already
-printed). **A plugin the listing marks `disabled` is a THIRD state, not an absence:** it sits in
+and get an account-wide one, and the wrong `--scope` fails with `not installed in project scope`.
+**A plugin the listing marks `disabled` is a THIRD state, not an absence:** it sits in
 `plugins_disabled` and OUT of `plugins`, so the walk neither proposes installing what is already on
-disk nor removing what the user parked (measured: two stack plugins sat disabled through an update
-and a validate run four minutes apart, and both runs reported nothing to do); `parked_plugins` is
+disk nor removing what the user parked; `parked_plugins` is
 its catalog part. `left_out` lists what the user switched off - an item of a parked
 retired entry (and, on a stamp still on the old core route, a denied seat) - as selection lines, which `--missing` counts as present: never proposed back. Three
 signals in `$TMP/plan.out`, never printed to the user: `error: --installed-only found nothing
@@ -154,8 +150,7 @@ for and did not find (`wpf -> *.csproj <UseWPF>: none`). **This is the veto poin
 mis-detection (a WPF app on a non-standard SDK, SQL in an odd path) is corrected HERE, before the
 walk removes anything on it. Detecting nothing is valid; confirm through AskUserQuestion, and put the CONSEQUENCE in each option's
 description, not just the stack list - the answer authorizes removals, and a user who cannot see that
-asks about a stack that was never at risk (measured: the one Other reply in an audited run asked about a
-stack the run had DETECTED):
+asks about a stack that was never at risk:
 
 ```ask
 Detected stacks: <the detected set, or none>. Treat every other stack as absent? Its installed artifacts become removal candidates, each still asked about one at a time.
@@ -179,8 +174,7 @@ Compute the audits ONCE here, right after detection, against the current invento
 two stack-level passes, the evidence gaps, and the judgment lines (the evidence scan, with the
 judgment catalog, ran above). This is the only place any of it runs: whatever layer or question comes up later -
 plugins included - is answered from the four files this prints, never by hand-reading
-`recommendations.json` / `stack-graph.json` / `evidence.json` again (measured: a plugin question
-answered with 8 ad hoc catalog reads before this block's own pass had even run):
+`recommendations.json` / `stack-graph.json` / `evidence.json` again:
 
 ```
 node "$TMP/repo/scripts/stack-select.js" --redundant --installed "$TMP/installed.json" \
@@ -264,8 +258,7 @@ node "$TMP/repo/scripts/stack-select.js" --reconcile <layer> --reconcile-redunda
   re-closes the union, so you never double-add.
 - **Hooks** are leaf - REDUNDANT never appears (hooks are always-baseline or deliberate); MISSING
   only if a baseline hook is absent - a removed guard, or the env-gated `instrument-tool-usage`
-  on an install predating its catalog entry (measured: a v0.1.23-era install upgraded to
-  v0.2.17 had no guided route to the instrument hook until this entry existed). On the PLUGIN route
+  on an install predating its catalog entry. On the PLUGIN route
   an accepted add is not an install at all: the name is removed from `ALFRED_CODE_HOOKS_OFF` in the
   `env` of `.claude/settings.local.json`, and the apply step reports it as that edit, not as a copied file.
 - **Plugins** - `claude-hud` is an optional pick, never MISSING (the table prints an advisory naming `/alfred-code:configure` where it is absent), and a `claude-hud` the user disabled stays off. The two optional LSP plugins show MISSING only on evidence or when their stack is detected but they were dropped; an LSP plugin with neither a signal nor a detected owning stack is REDUNDANT; any other optional plugin without a signal is a `no-evidence:` advisory, never a removal.
@@ -338,8 +331,7 @@ the inventory being the remaining selection - a closure-held item is NOT in scop
 finding and name the holder, its drop path is the sibling configure).
 Add scope: release-shipped artifacts the walk left unproposed. **Every grep below runs INLINE in
 this session** - the corroboration for one item is a handful of bounded greps, and dispatching them
-costs more than running them (measured: an async dispatch plus a scheduled wakeup turned 4 greps into
-three idle turns). If a seat is dispatched anyway, wait on its completion notification - never spend a
+costs more than running them. If a seat is dispatched anyway, wait on its completion notification - never spend a
 turn polling for it. Four inputs, four gates:
 
 1. **The advisory list FIRST - corroborate non-use in the code.** Every `no-evidence:` item is a
@@ -477,23 +469,16 @@ It closes the selection, writes `$TMP/selection.txt` beside `final.json`, and pr
   form below, built from the same delta, so nothing the reconcile did not touch moves:
   `node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only [--add '<line>']... [--drop '<line>']... --keep-pins 2>&1 | tee "$TMP/install.log"`
   - `--keep-pins` always: a reconcile never resets a deliberate local model/effort pin, and resetting one is
-  configure's ask, not this command's (a run without it logged `keep-pins=off` and reset every pin unasked -
-  audit 2026-10-20 C16, 5e550109). One `--add` per `add` line, one `--drop` per `drop` and `keep-parked` line, each quoted,
+  configure's ask, not this command's. One `--add` per `add` line, one `--drop` per `drop` and `keep-parked` line, each quoted,
   applied on top of the same read-back. Never
   `--selection` on this seed: that route neither removes nor disables what the reconcile dropped,
   and it stamps every carried item as a pick. On `ALFRED_CODE_SEED=shell` the frozen twin no
   longer runs: print `the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer` and stop.
  The installer closes the selection and copies the added artifacts; already-installed
   ones are simply re-laid, harmless. Show the prereq report first; never install past a blocker.
-- **Removes**: on the Node seed the `--drop` lines ARE the removal, applied by that run: a hook
-  on the plugin route is named in `ALFRED_CODE_HOOKS_OFF`, and a copied or library skill, agent,
-  rule or hook loses its file - an agent its link and store folder too, a copied hook its wiring. Report them from the lines `apply-plan report` prints in step 11 (its removal lines, each `--drop <line> not applied - something kept requires it` followed by its reason line; a `dropping plugin <name>` for a `keep-parked` name is already left out): `skill <name> stays loaded` is a core
-  skill, which the core plugin goes on carrying - report it as carried, never as removed; `--drop
-  <line> not applied` is an item something kept requires, or an always-on rule or skill (`locked`) -
-  report it as kept, with the reason; a stack entry enabled at a broader scope is switched off for this
-  scope alone, a narrower or managed one is named, never switched. One removal the installer never makes, its command shown first:
-  `claude plugin uninstall <name> --scope <the scope step 1 recorded for it>` (2.2.0: no plugin rides
-  beside the core any more - claude-hud is a pick like the LSP pair). The removal ask that proposed it
+- **Removes**: on the Node seed the `--drop` lines ARE the removal, applied by that run. Report them from the lines `apply-plan report` prints in step 11, as printed: `skill <name> stays loaded` is carried, never removed; `--drop
+  <line> not applied` is kept, with the reason. One removal the installer never makes, its command shown first:
+  `claude plugin uninstall <name> --scope <the scope step 1 recorded for it>`. The removal ask that proposed it
   NAMES that scope ('enabled at USER scope - removing it removes it for every
   project'), since account-wide and project-local are different consents.
 - **Check the inventory's stamped policy against this release, mechanically.** The usage-policy
@@ -509,7 +494,7 @@ It closes the selection, writes `$TMP/selection.txt` beside `final.json`, and pr
   line is the user's to run: never attempt it. `alfred-code.stamp` is rewritten ONLY by an installer invocation - the apply step's
   own run writes it. A validate run that added nothing leaves the stamp exactly as it found it and never
   hand-edits it: the file's own header says the installers write it, and a hand-written one carries a
-  fabricated install time that every later stamp compare then trusts (measured: one run did exactly this).
+  fabricated install time that every later stamp compare then trusts.
 
 **The projects below - every run, after the apply or its 'nothing to apply'.** A child joined to this project reads
 its set only at its own update, so this reconcile reaches none of them unless it is carried. ONE call:
@@ -561,8 +546,7 @@ by hand is reported with its line and never edited; a credential row is the rota
 `alfred-security.md` owns, never a fix here - put through AskUserQuestion in the same turn as the paste, never
 closed as 'your call' in prose. A ruling recorded earlier (memory, an answer in this run) skips the ask only
 when it names THIS credential in THIS file; then the row is one report line, 'rotation: left as you ruled',
-and any other credential row is still the ask (one run skipped it on a ruling about a different file, and its
-close was blocked and re-sent - audit 2026-10-20 C16, 5e550110).
+and any other credential row is still the ask (a ruling about a different file does not skip it).
 
 Then, below an installed folder - joined or not, since the excludes are written for every stamped folder above - the
 load check: one logged-out `claude -p` in a throwaway account dir, which names every file above this project that
@@ -586,19 +570,14 @@ fix: a rank this machine has no inventory entry for, or does not reach, is `/cap
 changed since the inventory was taken is `/alfred-code:update` (or the capture again); an inventory that is not valid
 JSON is the capture again.
 
-Then check the LIBRARY copies - every skill (no plugin carries one since 2.1.0), a seat on its copy
-route, and every RULE (no plugin ever carries one), is a project copy, and the stamp holds the hash of
-what the last install wrote:
+Then run the step 1 library check again, over the result:
 
 ```bash
 node "$TMP/repo/scripts/library-check.js" --project . --source "$TMP/repo"
 ```
 
-Paste the output byte-for-byte in the same fenced block. A `drift` row is a copy edited in the
-project: the next update overwrites it and says so, so the edit belongs upstream or in a skill of
-the project's own, never in the copy. `behind` rows and the `stale stamp` line are what
-`/alfred-code:update` takes, and so is an `invalid:` line (exit 1 - a stamp name that failed
-validation, reported by count). A `blocked:` row (exit 1) is a skill switched to `off` or
+Paste the output byte-for-byte in the same fenced block. A `drift` row means what step 1 said. `behind` rows, the
+`stale stamp` line and an `invalid:` line (exit 1) are what `/alfred-code:update` takes. A `blocked:` row (exit 1) is a skill switched to `off` or
 `user-invocable-only` in `skillOverrides` that a shipped rule still sends the model to - a baseline's
 FIRST-action pointer or a convention rule's load - so that Skill call fails every time it is due: name
 the rule and the skill, and say the fix is the user's - `name-only` hides the description and keeps
@@ -643,8 +622,7 @@ that is gone, a command whose program is not on PATH, a placeholder or TODO left
 carrying the template's authoring text, the stack's old rules list (`stack-rules`), or a CLAUDE.md that keeps an AGENTS.md
 from loading (`shadowed`, the import it needs named in the row). Rows get ONE ask, leaving them marked and first - the check is
 heuristic, a row can be correct text it could not resolve (a folder under a prefixed name, a program a
-script installs), and the approver takes the first option (audit 2026-10-11, session 5e550050: 'Review'
-listed first and unmarked was taken, and the review of 4 rows that were all false positives cost ~825k):
+script installs), and the approver takes the first option:
 
 ```ask
 Review the AGENTS.md check rows listed in this reply?
@@ -682,11 +660,11 @@ audited session, which is why the reason rides beside every step. Close with thi
 'Nothing is pending on this run - these are yours to run when you choose.' The stop-contract
 guard reads that sentence as a finished close; without it a 'done + next step' card is blocked
 as a stall and the guard demands the very ask this paragraph removes.
-The line is CONDITIONAL: print it only when the card carries nothing OWED. A still-required user action - revoke the old token, fill in a credential, run a rotation - IS pending, so name it and put the close through the ask instead (measured: one close stated 'Still owed: revoke the old token in Sentry's dashboard' and this line in the same message). An item the user DEFERRED through an AskUserQuestion answer in this run ('Acknowledge and defer') is not owed: list it on ONE line that starts `Deferred by you:` and close with the line above - the stop-contract guard does not count that line as pending (audit 2026-10-11, session 5e550050: a close listing a deferred rotation as 'Still owed from you' was blocked, and the retry cost 142.0k cache-read).
+The line is CONDITIONAL: print it only when the card carries nothing OWED. A still-required user action - revoke the old token, fill in a credential, run a rotation - IS pending, so name it and put the close through the ask instead. An item the user DEFERRED through an AskUserQuestion answer in this run ('Acknowledge and defer') is not owed: list it on ONE line that starts `Deferred by you:` and close with the line above - the stop-contract guard does not count that line as pending.
 
 ## Clean up the temp dir - ALWAYS
 
 Remove `$TMP` per `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/source-protocol.md` - by name, `rm -rf "$TMP"
 "$MARK"` after the resolve block, never a glob such as `alfred-code-run.*` (zsh aborts the whole line on a glob
-that matches nothing - audit 2026-10-20 C16, 5e550004) - on EVERY exit path of THIS command: after apply, after an abort, after a disputed-detection stop, and after a clean bill
+that matches nothing) - on EVERY exit path of THIS command: after apply, after an abort, after a disputed-detection stop, and after a clean bill
 (nothing redundant or missing). Then confirm the project tree holds only installed artifacts.
