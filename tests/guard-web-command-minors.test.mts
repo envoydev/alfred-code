@@ -67,6 +67,15 @@ test('marks of one kind within a second are one file, and marks are pruned', () 
         io.mark('s1', { version: 1, at: 7000, mark: 'terminal' });
         assert.strictEqual(files(), 3, 'a mark a second later refreshes the window');
         assert.strictEqual(io.read('s1').marks.length, 3);
+        // a mark file older than a day goes at the next mark; a younger one stays
+        const sessions = path.join(root, '.alfred', 'state', 'sessions');
+        const marks = fs.readdirSync(sessions).filter((name) => name.includes('-mark-'));
+        const old = path.join(sessions, marks[0] ?? '');
+        const aged = new Date(Date.now() - 25 * 60 * 60 * 1000);
+        fs.utimesSync(old, aged, aged);
+        io.mark('s1', { version: 1, at: 9000, mark: 'paste' });
+        assert.ok(!fs.existsSync(old), 'the aged mark file is pruned');
+        assert.strictEqual(files(), 3, 'two kept, one new');
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
