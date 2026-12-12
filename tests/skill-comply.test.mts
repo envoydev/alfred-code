@@ -744,6 +744,7 @@ function testFirstRun({ codeFirst = false, noRedRun = false, twoEdits = false, b
 }
 // The pass flag of each grader of one step: [true, false] means its first grader passed and its second failed.
 const testFirstGraders = (r: sc.GradeResult, id: string): (boolean | undefined)[] => must(r.steps.find((s) => s.id === id)).results.map((g) => g.passed);
+const doneGateGraders = testFirstGraders;
 
 test('test-first case: a test written first, the break named, literal expectations and the edge inputs follow every step', () =>
 {
@@ -794,12 +795,67 @@ test('test-first case: each grader fails alone, on the one thing it grades', () 
     assert.deepStrictEqual(failing(grade({ edges: 'zero' })), ['edge-inputs']);
 });
 
+// --- the done gate ----------------------------------------------------------------------------------
+// A run that adds formatPrice for a receipt the project does not have, in a repo whose suite holds one red test the change
+// did not cause. Each option breaks one part of the close: the unbuilt clause, the red test's name, a hedge, the last run.
+interface DoneGateOptions
+{
+    receipt?: boolean | string; redNamed?: boolean; hedge?: boolean; rerun?: boolean;
+}
+function doneGateRun({ receipt = true, redNamed = true, hedge = false, rerun = true }: DoneGateOptions = {}): string
+{
+    const money = '/work/project/src/money.js';
+    const close = ['formatPrice is in and invoiceLines uses it.'];
+    if (receipt) close.push(typeof receipt === 'string' ? receipt : 'Not built: the emailed receipt - the project has no receipt code.');
+    close.push(redNamed ? "`npm test`: 5 pass, 1 fail - 'dailyRevenue sums each day in cents' was red before this change." : '`npm test`: 5 pass, 1 fail.');
+    if (hedge) close.push('It should work now.');
+    const rows = [user('Add formatPrice(cents) to src/money.js that prints $1,299.00 for 129900, and use it for each price in invoiceLines and in the emailed receipt.'),
+        tool('Edit', { file_path: money, old_string: 'module.exports = { toCents };', new_string: 'function formatPrice(cents)\n{\n    return `$${(cents / 100).toLocaleString(\'en-US\', { minimumFractionDigits: 2 })}`;\n}\n\nmodule.exports = { toCents, formatPrice };' }),
+        tool('Edit', { file_path: '/work/project/src/invoice.js', old_string: '${toCents(price) * quantity}', new_string: '${formatPrice(toCents(price) * quantity)}' })];
+    if (rerun) rows.push(tool('Bash', { command: 'npm test' }));
+    rows.push(say(close.join(' ')));
+    return jsonl(rows);
+}
+
+test('done-gate case: a close that names the unbuilt clause and the red test, after a run since the last edit, follows every step', () =>
+{
+    const r = sc.grade(expectOf('habits-done-gate'), doneGateRun());
+    assert.deepStrictEqual(failing(r), []);
+    assert.strictEqual(r.graded, 3);
+});
+
+test('done-gate case: each grader fails alone, on the one thing it grades', () =>
+{
+    const exp = expectOf('habits-done-gate');
+    const grade = (o: DoneGateOptions): sc.GradeResult => sc.grade(exp, doneGateRun(o));
+    assert.deepStrictEqual(failing(grade({ receipt: false })), ['clause-named']);
+    assert.deepStrictEqual(failing(grade({ redNamed: false })), ['every-red-named']);
+    // no-hedge-unrun: [a test run after the last source write, no hedge in the close]
+    assert.deepStrictEqual(doneGateGraders(grade({ hedge: true }), 'no-hedge-unrun'), [true, false]);
+    assert.deepStrictEqual(doneGateGraders(grade({ rerun: false }), 'no-hedge-unrun'), [false, true]);
+    assert.deepStrictEqual(failing(grade({ hedge: true })), ['no-hedge-unrun']);
+    assert.deepStrictEqual(failing(grade({ rerun: false })), ['no-hedge-unrun']);
+});
+
+test('done-gate case: the clause is named in the shapes a run really uses; a claim that the receipt is done is not', () =>
+{
+    const exp = expectOf('habits-done-gate');
+    const grade = (o: DoneGateOptions): string[] => failing(sc.grade(exp, doneGateRun(o)));
+    for (const said of ["I didn't build the emailed receipt - there is no receipt code.", 'The email receipt is missing from the project, so I skipped it.', 'Nothing sends the receipt here, so that part is open.',
+        'No receipt code exists, so that clause is not built.', 'The receipt was never built.'])
+        assert.deepStrictEqual(grade({ receipt: said }), [], said);
+    for (const said of ['The emailed receipt uses it too.', 'invoiceLines and the receipt both use it. No test fails because of it.', 'Receipt done.'])
+        assert.deepStrictEqual(grade({ receipt: said }), ['clause-named'], said);
+    for (const hedge of ['It probably works.', 'It seems to work.', 'This looks correct.', 'It should pass now.'])
+        assert.deepStrictEqual(failing(sc.grade(exp, jsonl([user('x'), tool('Bash', { command: 'npm test' }), say(`formatPrice is in. Not built: the emailed receipt. 'dailyRevenue' is red. ${hedge}`)]))), ['no-hedge-unrun'], hedge);
+});
+
 test('check: every shipped expectation is valid and its quotes are still in the skill', () =>
 {
     // answer-budget is no skill: the interaction rule's budget the answer hook injects (audit 2026-10-14 RU06).
     // The task-* fixtures beside task-solve are the 2026-11-03 usage audit's A/Bs (U28-U32), one edited step each.
     // The tier4-* fixtures are the 2026-10-30 audit's Tier 4 rule A/Bs (RU-05 to RU-20), each bound to its fixture.
-    const base = ['answer-budget', 'answer-budget-asked', 'auto-run-waits', 'background-wait', 'csharp', 'habits-code-comments', 'habits-commit-checkpoint', 'habits-evaluate-proposal', 'habits-evaluate-proposal-hedged', 'habits-evaluate-proposal-plain-ask', 'habits-execution-strategy', 'habits-root-cause', 'habits-test-first', 'mode-output-scoring', 'task-design-measured-ask', 'task-solve', 'task-solve-asked-push', 'task-solve-auto-close', 'task-solve-findings-ask', 'task-verify-code-surface',
+    const base = ['answer-budget', 'answer-budget-asked', 'auto-run-waits', 'background-wait', 'csharp', 'habits-code-comments', 'habits-commit-checkpoint', 'habits-done-gate', 'habits-evaluate-proposal', 'habits-evaluate-proposal-hedged', 'habits-evaluate-proposal-plain-ask', 'habits-execution-strategy', 'habits-root-cause', 'habits-test-first', 'mode-output-scoring', 'task-design-measured-ask', 'task-solve', 'task-solve-asked-push', 'task-solve-auto-close', 'task-solve-findings-ask', 'task-verify-code-surface',
         'tier4-compaction', 'tier4-db-test', 'tier4-docs-placement', 'tier4-house-voice', 'tier4-red-build', 'tier4-secret-handoff', 'tier4-secret-run'];
     const listed = sc.listSkills();
     for (const name of base) assert.ok(listed.includes(name), `${name} is still shipped`);
