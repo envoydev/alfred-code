@@ -294,6 +294,8 @@ export const TERMINAL_BUNDLES: readonly string[] = [
 export const TERMINAL_FOLDED: ReadonlySet<string> = new Set([...TERMINAL_APPS, ...TERMINAL_BUNDLES].map((name) => name.toLowerCase()));
 export const APP_ENDING = /\.(?:app|exe)$/;
 export const PATH_TAIL = /[^/\\]*$/;
+// One pair of quotes around a whole executable path, as a path holding a space is written: not part of its name.
+export const WRAPPING_QUOTES = /^(["'])(.*)\1$/s;
 export const TRAILING_SLASHES = /[/\\]+$/;
 // Calls that only look at an app: no verdict and no mark, whichever app they name. A batch action is named without the `app_` prefix.
 export const READ_ONLY_APP_TOOLS: ReadonlySet<string> = new Set(['screenshot', 'zoom', 'list_windows', 'ax_find']);

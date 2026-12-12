@@ -355,6 +355,14 @@ test('wip push check: a switch to the previous branch is read as the branch it n
   const none = pushRepo();
   withReceipt(none.dir);
   notWipRefused(gateFull(none.dir, 'git switch - && git push'), 'no previous branch: the switch fails and moves nothing');
+  // the previous branch is itself a wip/ branch: switching back to it and pushing HEAD elsewhere carries its commits
+  const back = wipRepo(false);
+  back.git('checkout', '-q', '-b', 'feature-z', 'origin/develop');
+  withReceipt(back.dir);
+  for (const command of ['git switch - && git push origin HEAD:develop', 'git checkout @{-1} && git push origin HEAD:develop']) {
+    assert.equal(gateFull(back.dir, command).status, 2, command);
+    assert.match(routeText(back.dir, command), ALONE_ROUTE, command);
+  }
 });
 
 test('wip push check: from a wip/ branch a branch made from HEAD carries its commits, and a path checkout moves nothing', () => {

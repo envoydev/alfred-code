@@ -2022,6 +2022,8 @@ function refuseWipPush(): void {
       if (!carries && previous !== null) {
         try { target = run(['rev-parse', '--abbrev-ref', previous]); } catch (e) { if (gitTimedOut(e)) unread(e); target = null; }
       }
+      // a move back to a wip/ branch carries its own commits, wherever the push then sends HEAD
+      if (!carries && target !== null && wip.isWipBranch(target)) carries = true;
       if (!carries && target !== null && resolves(`refs/heads/${target}`)) {
         let up = '';
         try { up = run(['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${target}@{u}`]); } catch (e) { if (gitTimedOut(e)) unread(e); }

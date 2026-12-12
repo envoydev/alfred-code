@@ -1,7 +1,7 @@
 // The web-command guard's screen row, as a judge: what a computer-use call or batch does toward a terminal. Pure - the state it
 // reads is handed in, the marks it earns are handed back, and the clock is an argument.
 import {
-    APP_BATCH, APP_ENDING, ARG_NEEDS_QUOTES, APP_MODES, APP_PREFIX, COMPUTER_BATCH, DESKTOP_APP, DESKTOP_TYPE, ENTER_KEYS, LAUNCHER_KEYS, LAUNCHER_MS, NEWLINE, OPEN_ACTION, OPEN_TOOLS, PASTE_KEYS, PATH_TAIL, PRESS_ENTER_FIELD, READ_ONLY_APP_TOOLS, RUN_KEYS, SCREEN_KEY_TOOLS,
+    APP_BATCH, APP_ENDING, ARG_NEEDS_QUOTES, APP_MODES, APP_PREFIX, COMPUTER_BATCH, DESKTOP_APP, DESKTOP_TYPE, ENTER_KEYS, LAUNCHER_KEYS, LAUNCHER_MS, NEWLINE, OPEN_ACTION, OPEN_TOOLS, PASTE_KEYS, PATH_TAIL, WRAPPING_QUOTES, PRESS_ENTER_FIELD, READ_ONLY_APP_TOOLS, RUN_KEYS, SCREEN_KEY_TOOLS,
     SCREEN_KIND, SCREEN_TEXT_TOOLS, SINGLE_QUOTE, SINGLE_QUOTE_ESCAPED, SPACE, SPACES, TERMINAL_FOLDED, TERMINAL_MS, TOOL_SEPARATOR, TRAILING_SLASHES, TYPE_ACTION,
 } from './guard-web-command-constants.mts';
 import { criticalKind, persistenceIn } from './guard-web-command-critical.mts';
@@ -123,7 +123,7 @@ function desktopActions(tool: string, fields: Record<string, unknown>): Action[]
     const mode = typeof fields.mode === 'string' ? fields.mode : APP_MODES.launch;
     if (mode === APP_MODES.launch || mode === APP_MODES.switch) return [{ base: OPEN_ACTION, scoped: false, fields: { app: fields.name } }];
     if (mode !== APP_MODES.executable) return [];
-    const executable = typeof fields.executable === 'string' ? fields.executable : '';
+    const executable = typeof fields.executable === 'string' ? fields.executable.replace(WRAPPING_QUOTES, '$2') : '';
     // The executable joins by its basename: a Windows path's backslashes are escapes to the reader that judges the line.
     const cmdline = [PATH_TAIL.exec(executable)?.[0] ?? executable, ...argWords(fields.args)].join(SPACE);
     return [{ base: OPEN_ACTION, scoped: false, fields: { app: executable } }, { base: TYPE_ACTION, scoped: true, fields: { text: cmdline } }];
