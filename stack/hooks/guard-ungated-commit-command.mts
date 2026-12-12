@@ -1985,13 +1985,16 @@ function refuseWipPush(): void {
   for (const push of calls.filter((c) => c.sub === 'push' && !c.opaque)) {
     if (pushDry(push.argv || [])) continue;
     const before = calls.filter((c) => c.at < push.at);
-    for (const mover of before) {
-      const makes = HISTORY_MOVER.has(mover.sub) || consts.REF_MOVERS.includes(String(mover.sub)) || consts.BRANCH_MAKERS.includes(String(mover.sub));
-      if (!makes || !wip.moverNamesWip(mover.argv || [])) continue;
+    // One refusal for every chained mover: the push is judged before the command runs, so it cannot read what the mover brings in.
+    const refuseMover = (mover: { sub: string | null }, why: string): void => {
       global.BLOCK_DETAIL = { branch: consts.WIP_MOVER_BRANCH };
       blockCall(payload, 'route',
-        `Blocked: git push - the git ${mover.sub} before it in this command names a wip branch, and this hook judges the push as the repository stands before the command runs, so it cannot read what the ${mover.sub} brings in.`,
+        `Blocked: git push - the git ${mover.sub} before it in this command ${why}, and this hook judges the push as the repository stands before the command runs, so it cannot read what the ${mover.sub} brings in.`,
         `run the git ${mover.sub} alone, then push in its own command, so the push reads what the move brought in`);
+    };
+    for (const mover of before) {
+      const makes = HISTORY_MOVER.has(mover.sub) || consts.REF_MOVERS.includes(String(mover.sub)) || consts.BRANCH_MAKERS.includes(String(mover.sub));
+      if (makes && wip.moverNamesWip(mover.argv || [])) refuseMover(mover, 'names a wip branch');
     }
     const cwd = callDir(push);
     const run = (args: string[]) => execFileSync(...gitSafe(args, { cwd, timeout: gitTimeout(), maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8').trim();
@@ -2009,6 +2012,21 @@ function refuseWipPush(): void {
     const named = wip.pushPositionals(push.argv || [])[0];
     const remote = (named !== undefined && remotes.includes(named) ? named : remotes.find((r) => upstream.startsWith(`${r}/`))) ?? 'origin';
     const upBranch = upstream.startsWith(`${remote}/`) ? upstream.slice(remote.length + 1) : null;
+    // A switch or checkout that moves HEAD ahead of the push: refused when HEAD starts on a wip/ branch, or when the branch it moves to holds a wip: commit.
+    for (const mover of before.filter((c) => wip.movesHead(c.sub, c.argv || []))) {
+      let carries = wip.isWipBranch(branch);
+      const target = wip.headTarget(mover.argv || []);
+      if (!carries && target !== null && resolves(`refs/heads/${target}`)) {
+        let up = '';
+        try { up = run(['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${target}@{u}`]); } catch (e) { if (gitTimedOut(e)) unread(e); }
+        const base = up !== '' ? `refs/remotes/${up}` : `refs/remotes/${remote}/${target}`;
+        const range = up !== '' || resolves(base)
+          ? ['log', '--format=%s', '--end-of-options', `${base}..refs/heads/${target}`]
+          : ['log', '--format=%s', '--not', '--exclude=*/wip/*', '--remotes', '--not', '--end-of-options', `refs/heads/${target}`];
+        carries = wip.wipOntoNonWip([{ dst: target, subjects: lines(range) }]) !== null;
+      }
+      if (carries) refuseMover(mover, 'moves HEAD');
+    }
     const found = wip.pushTargets(push.argv || [], branch, upBranch);
     const refs = found.kind === 'all' ? lines(['for-each-ref', '--format=%(refname:short)', 'refs/heads']).map((name) => ({ src: name, dst: name })) : found.targets;
     const targets: Array<{ dst: string, subjects: string[] }> = [];

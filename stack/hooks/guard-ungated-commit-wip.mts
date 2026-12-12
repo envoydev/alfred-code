@@ -4,7 +4,7 @@
 // fact that fails it. Pure: the gate gathers the facts, this file only judges them.
 import { WIP_BRANCH_RE } from './plan-status-wip.mts';
 import {
-    ADD_PATH_BAD, ADD_SUB, DIRECT_VERB_RE, END_OF_OPTIONS, GIT_ENV_RE, GIT_WORD, HEAD_REF, HEAD_WORDS, HEADS_PREFIX, MESSAGE_FLAG, PUSH_ALL_FLAG, PUSH_DELETE_FLAG, PUSH_VALUE_FLAGS,
+    ADD_PATH_BAD, ADD_SUB, BRANCH_CREATE_FLAG, DIRECT_VERB_RE, END_OF_OPTIONS, GIT_ENV_RE, GIT_WORD, HEAD_REF, HEAD_SWITCHERS, HEAD_WORDS, HEADS_PREFIX, MESSAGE_FLAG, PREVIOUS_BRANCH, PUSH_ALL_FLAG, PUSH_DELETE_FLAG, PUSH_VALUE_FLAGS, REPO_FLAG_RE,
     REMOTES_PREFIX_RE, REVISION_SUFFIX_RE, SUBJECT_SHOWN_MAX, TAGS_PREFIX, WIP_SUBJECT_PREFIX,
 } from './guard-ungated-commit-wip-constants.mts';
 import type { PushRef, PushTargets, WipCall, WipFacts, WipHit, WipTarget } from './guard-ungated-commit-wip-types.mts';
@@ -76,7 +76,8 @@ export function pushTargets(argv: string[], branch: string, upstream: string | n
     const flags = argv.slice(0, argv.indexOf(END_OF_OPTIONS) < 0 ? argv.length : argv.indexOf(END_OF_OPTIONS));
     if (flags.some((a) => PUSH_ALL_FLAG.test(a))) return { kind: 'all' };
     if (flags.some((a) => PUSH_DELETE_FLAG.test(a))) return { kind: 'refs', targets: [] };
-    const specs = pushPositionals(argv).slice(1);
+    // `--repo` names the remote, so no positional is the remote and every one is a refspec.
+    const specs = pushPositionals(argv).slice(flags.some((a) => REPO_FLAG_RE.test(a)) ? 0 : 1);
     const detached = branch === HEAD_REF;
     if (specs.length === 0) return { kind: 'refs', targets: detached && upstream === null ? [] : [{ src: HEAD_REF, dst: upstream ?? branch }] };
     const targets: PushRef[] = [];
@@ -108,6 +109,24 @@ export function moverNamesWip(words: string[]): boolean
         return WIP_BRANCH_RE.test(name) || (slash >= 0 && WIP_BRANCH_RE.test(name.slice(slash + 1)));
     });
 }
+
+// Whether a `switch` or `checkout` call leaves HEAD on another branch or revision: a word that is no flag (the previous branch `-` too) names one.
+// A path checkout (`--` in its words) moves nothing, and a branch made from HEAD (`-b <name>`) keeps its commits; a start point after the name moves them.
+export function movesHead(sub: string | null, argv: string[]): boolean
+{
+    if (sub === null || !HEAD_SWITCHERS.includes(sub) || (sub === 'checkout' && argv.includes(END_OF_OPTIONS))) return false;
+    const words = argv.filter((a) => !a.startsWith('-') || a === PREVIOUS_BRANCH).length;
+    return argv.some((a) => BRANCH_CREATE_FLAG.test(a)) ? words > 1 : words > 0;
+}
+
+// The branch or revision a `switch` or `checkout` moves to: its last word that is no flag, or null.
+export function headTarget(argv: string[]): string | null
+{
+    const words = argv.filter((a) => !a.startsWith('-'));
+    return words.length === 0 ? null : words[words.length - 1] ?? null;
+}
+
+export const isWipBranch = (name: string): boolean => WIP_BRANCH_RE.test(name);
 
 // The first target that goes onto a branch that is not wip/ and holds a subject opening `wip:`.
 export function wipOntoNonWip(targets: WipTarget[]): WipHit | null

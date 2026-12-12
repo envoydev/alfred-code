@@ -303,6 +303,9 @@ test('pushTargets reads the branches a push sends', () =>
     assert.deepStrictEqual(refs(['origin', 'HEAD'], 'HEAD', null), { kind: 'refs', targets: [] }, 'a lone HEAD on a detached HEAD names no branch');
     assert.deepStrictEqual(refs(['origin', 'HEAD:feature-x'], 'HEAD', null), one('HEAD', 'feature-x'), 'an explicit destination works on a detached HEAD');
     assert.deepStrictEqual(refs([], 'HEAD', null), { kind: 'refs', targets: [] }, 'a bare push on a detached HEAD sends nothing');
+    assert.deepStrictEqual(refs(['--repo=origin', 'wip/demo-t1:develop']), one('wip/demo-t1', 'develop'), '--repo=<remote> is the remote: every positional is a refspec');
+    assert.deepStrictEqual(refs(['--repo', 'origin', 'wip/demo-t1:develop']), one('wip/demo-t1', 'develop'), '--repo <remote> is the remote: every positional is a refspec');
+    assert.deepStrictEqual(refs(['--repo=origin']), one('HEAD', 'develop'), '--repo alone is a bare push');
     for (const flag of ['--all', '--branches', '--mirror']) assert.deepStrictEqual(refs([flag, 'origin']), { kind: 'all' }, flag);
     assert.deepStrictEqual(refs(['--tags', 'origin']), one('HEAD', 'develop'), '--tags sends tags, which this check never reads');
     assert.deepStrictEqual(refs(['origin', '--', '-x']), one('-x', '-x'), 'a word after -- is a refspec');

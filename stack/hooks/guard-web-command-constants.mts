@@ -74,7 +74,7 @@ export const REGSVR_SCRIPTLET = /scrobj/i;
 export const RUNDLL_URL_HANDLER = /^(?:url|ieframe|shdocvw)\.dll,(?:fileprotocolhandler|openurl)/i;
 export const OSASCRIPT_DANGER = /do shell script|do script|system events|keystroke|key code/i;
 // The AppleScript calls that run a string as a shell command or type it, with the string's body; `\"` and `\\` are its two escapes.
-export const APPLESCRIPT_RUN = /\b(?:do (?:shell )?script|keystroke)\s+"((?:[^"\\]|\\.)*)"/gi;
+export const APPLESCRIPT_RUN = /\b(?:do\s+(?:shell\s+)?script|keystroke)\s*\(?\s*"((?:[^"\\]|\\.)*)"/gi;
 export const APPLESCRIPT_ESCAPE = /\\(["\\])/g;
 // osascript flags that take a value, so the value is no script file.
 export const OSASCRIPT_VALUE_FLAGS: ReadonlySet<string> = new Set(['-l', '-s']);
@@ -272,6 +272,10 @@ export const APP_MODES = { launch: 'launch', switch: 'switch', executable: 'laun
 export const PRESS_ENTER_FIELD = 'press_enter';
 export const OPEN_ACTION = 'open_application';
 export const SPACE = ' ';
+// An `App` argument that a shell would split or read: it is single-quoted, an inner `'` written `'\''`, so a -c script stays one word.
+export const ARG_NEEDS_QUOTES = /[\s'"\\$`|&;<>()*?!{}[\]~#]/;
+export const SINGLE_QUOTE = /'/g;
+export const SINGLE_QUOTE_ESCAPED = "'\\''";
 // The shell tools of the desktop and code servers, under any server name: windows-mcp PowerShell, macos-mcp Shell, serena execute_shell_command.
 export const MCP_SHELL_TOOL = /^mcp__.+__(?:PowerShell|Shell|execute_shell_command)$/;
 export const MCP_POWERSHELL_BASE = 'PowerShell';

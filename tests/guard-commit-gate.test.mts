@@ -189,6 +189,16 @@ test('wip push check: a wip/ branch push and a push into a wip/ destination are 
   assert.doesNotMatch(bare.stderr, WIP_REFUSAL);
 });
 
+test('wip push check: --repo names the remote, so the first word after it is a refspec', () => {
+  const { dir } = wipRepo(false);
+  withReceipt(dir);
+  for (const command of ['git push --repo=origin wip/demo-t1:develop', 'git push --repo origin wip/demo-t1:develop']) {
+    const r = gateFull(dir, command);
+    assert.equal(r.status, 2, command);
+    assert.match(r.stderr, /wip: demo step.*develop/s, command);
+  }
+});
+
 test('wip push check: --all reads every branch, and a wip: commit already on the remote branch is not in the range', () => {
   const { dir } = wipRepo();
   withReceipt(dir);
@@ -251,6 +261,129 @@ test('wip push check: every push of a command is read, and a mover that names a 
   const plain = pushRepo();
   withReceipt(plain.dir);
   notWipRefused(gateFull(plain.dir, 'git checkout -b feature-x && git push -u origin feature-x'), 'a branch made in the command, no wip: commit on HEAD');
+});
+
+test('wip push check: a push after a switch or checkout that moves HEAD must run alone when HEAD starts on a wip/ branch or the target holds a wip: commit', () => {
+  const { dir } = wipRepo(false);
+  withReceipt(dir);
+  for (const command of ['git switch develop && git merge - && git push', 'git checkout develop && git merge @{-1} && git push']) {
+    const r = gateFull(dir, command);
+    assert.equal(r.status, 2, command);
+    assert.match(routeText(dir, command), ALONE_ROUTE, command);
+  }
+  // develop holds the wip: commit and HEAD starts on a plain branch
+  const held = wipRepo();
+  held.git('checkout', '-q', '-b', 'feature-z', 'origin/develop');
+  withReceipt(held.dir);
+  const toHeld = 'git switch develop && git push';
+  assert.equal(gateFull(held.dir, toHeld).status, 2, 'develop holds a wip: commit');
+  assert.match(routeText(held.dir, toHeld), ALONE_ROUTE);
+  // what this check leaves alone
+  notWipRefused(gateFull(dir, 'git switch develop'), 'a switch alone publishes nothing');
+  notWipRefused(gateFull(dir, 'git checkout -- w1.txt && git push'), 'a path checkout moves no branch');
+  notWipRefused(gateFull(dir, 'git checkout HEAD -- w1.txt && git push'), 'a path checkout from a revision moves no branch');
+  const clean = pushRepo();
+  clean.git('checkout', '-q', '-b', 'develop'); clean.git('push', '-q', '-u', 'origin', 'develop');
+  clean.git('checkout', '-q', '-b', 'feature-z');
+  withReceipt(clean.dir);
+  notWipRefused(gateFull(clean.dir, 'git switch develop && git push'), 'a clean develop, HEAD not on a wip/ branch');
+  notWipRefused(gateFull(clean.dir, 'git push'), 'a push alone, no wip: commit');
+});
+
+test('wip push check: --repo names the remote, so the first word after it is a refspec', () => {
+  const { dir } = wipRepo(false);
+  withReceipt(dir);
+  for (const command of ['git push --repo=origin wip/demo-t1:develop', 'git push --repo origin wip/demo-t1:develop']) {
+    const r = gateFull(dir, command);
+    assert.equal(r.status, 2, command);
+    assert.match(r.stderr, /wip: demo step.*develop/s, command);
+  }
+});
+
+test('wip push check: --all reads every branch, and a wip: commit already on the remote branch is not in the range', () => {
+  const { dir } = wipRepo();
+  withReceipt(dir);
+  const all = gateFull(dir, 'git push --all');
+  assert.equal(all.status, 2, 'develop holds a wip: commit');
+  assert.match(all.stderr, WIP_REFUSAL);
+  // the same commit, already on origin/develop, then a plain commit
+  const second = wipRepo();
+  second.git('push', '-q', 'origin', 'develop');
+  wipCommit(second.dir, second.git, 'feat: later');
+  withReceipt(second.dir);
+  notWipRefused(gateFull(second.dir, 'git push'), 'a wip: commit the remote already holds');
+});
+
+test('wip push check: the push half off, a delete, a dry run and a first push with no wip commit are not refused by it', () => {
+  const { dir } = wipRepo();
+  const off = gateFull(dir, 'git push', { ALFRED_CODE_HOOKS_OFF: 'guard-ungated-commit:push' });
+  assert.equal(off.status, 0, `guard-ungated-commit:push turns the check off with the push half: ${off.stderr}`);
+  withReceipt(dir);
+  notWipRefused(gateFull(dir, 'git push origin :develop'), 'a delete refspec');
+  notWipRefused(gateFull(dir, 'git push --dry-run'), 'a dry run');
+  notWipRefused(gateFull(dir, 'git push -n origin develop'), 'a short dry run');
+  const fresh = pushRepo();
+  fresh.git('checkout', '-q', '-b', 'feature-x');
+  wipCommit(fresh.dir, fresh.git, 'feat: demo step');
+  withReceipt(fresh.dir);
+  notWipRefused(gateFull(fresh.dir, 'git push -u origin feature-x'), 'the first push of a branch with no wip: commit');
+});
+
+test('wip push check: a wip: commit already on a remote wip/ branch is read when a new branch carries it', () => {
+  const { dir, git } = wipRepo(false);
+  git('push', '-q', '-u', 'origin', 'wip/demo-t1');
+  git('checkout', '-q', '-b', 'feature-x', 'wip/demo-t1');
+  withReceipt(dir);
+  const r = gateFull(dir, 'git push -u origin feature-x');
+  assert.equal(r.status, 2, 'the remote wip/ branch does not count as holding the commit');
+  assert.match(r.stderr, /wip: demo step.*feature-x/s);
+});
+
+test('wip push check: every push of a command is read, and a mover that names a wip branch must run alone', () => {
+  const { dir, git } = wipRepo(false);
+  git('branch', 'feature-x', 'develop');
+  withReceipt(dir);
+  const two = gateFull(dir, 'git push origin feature-x && git push origin wip/demo-t1:develop');
+  assert.equal(two.status, 2, 'the second push is read');
+  assert.match(two.stderr, WIP_REFUSAL);
+  const chained = gateFull(dir, 'git merge wip/demo-t1 && git push');
+  assert.equal(chained.status, 2);
+  assert.match(routeText(dir, 'git merge wip/demo-t1 && git push'), ALONE_ROUTE);
+  const alone = gateFull(dir, 'git merge wip/demo-t1');
+  assert.equal(alone.status, 0, 'a merge alone publishes nothing');
+  const maker = gateFull(dir, 'git checkout -b feature-y wip/demo-t1 && git push -u origin feature-y');
+  assert.equal(maker.status, 2);
+  assert.match(routeText(dir, 'git checkout -b feature-y wip/demo-t1 && git push -u origin feature-y'), ALONE_ROUTE);
+  for (const command of ['git update-ref refs/heads/develop wip/demo-t1 && git push origin develop', 'git reset --hard refs/heads/wip/demo-t1 && git push', 'git switch -c feature-y origin/wip/demo-t1 && git push -u origin feature-y']) {
+    const r = gateFull(dir, command);
+    assert.equal(r.status, 2, command);
+    assert.match(routeText(dir, command), ALONE_ROUTE, command);
+  }
+  const plain = pushRepo();
+  withReceipt(plain.dir);
+  notWipRefused(gateFull(plain.dir, 'git checkout -b feature-x && git push -u origin feature-x'), 'a branch made in the command, no wip: commit on HEAD');
+});
+
+test('wip push check: a push after a switch or checkout that moves HEAD must run alone', () => {
+  const { dir, git } = wipRepo(false);
+  withReceipt(dir);
+  for (const command of ['git switch develop && git merge - && git push', 'git checkout develop && git merge @{-1} && git push', 'git switch develop && git push']) {
+    const r = gateFull(dir, command);
+    assert.equal(r.status, 2, command);
+    assert.match(routeText(dir, command), ALONE_ROUTE, command);
+  }
+  // develop already holds the wip: commit, and the current branch is another wip/ branch
+  const held = wipRepo();
+  held.git('checkout', '-q', '-b', 'wip/demo-t1');
+  withReceipt(held.dir);
+  assert.equal(gateFull(held.dir, 'git switch develop && git push').status, 2, 'develop holds a wip: commit');
+  // what this check leaves alone
+  notWipRefused(gateFull(dir, 'git switch develop'), 'a switch alone publishes nothing');
+  notWipRefused(gateFull(dir, 'git checkout -- w1.txt && git push'), 'a path checkout moves no branch');
+  notWipRefused(gateFull(dir, 'git checkout HEAD -- w1.txt && git push'), 'a path checkout from a revision moves no branch');
+  const plain = pushRepo();
+  withReceipt(plain.dir);
+  notWipRefused(gateFull(plain.dir, 'git push'), 'a push alone, no wip: commit');
 });
 
 test('wip push check: a tag is no branch, and HEAD is read as the current branch', () => {

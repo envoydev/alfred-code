@@ -22,9 +22,14 @@ export const DIRECT_VERB_RE = /^git\s+$/;
 // The git verbs that make or move a branch, besides the history movers the command file already lists.
 export const BRANCH_MAKERS = ['checkout', 'switch', 'branch'];
 export const REF_MOVERS = ['update-ref'];
+// A switch or checkout moves HEAD to another branch unless it makes a branch from HEAD or checks out paths: these flags make a branch, and a `--` starts paths.
+export const HEAD_SWITCHERS = ['checkout', 'switch'];
+export const BRANCH_CREATE_FLAG = /^(?:-[bBcC]|--create|--force-create|--orphan)$/;
+export const PREVIOUS_BRANCH = '-';
 // The words of a push's own argv: the flags that name every branch (a tag set is no branch), the flags that delete, the flags that take a value.
 export const PUSH_ALL_FLAG = /^--(?:all|branches|mirror)$/;
 export const PUSH_DELETE_FLAG = /^(?:--delete|-[A-Za-z]*d[A-Za-z]*)$/;
+export const REPO_FLAG_RE = /^--repo(?:=|$)/;
 export const PUSH_VALUE_FLAGS = ['-o', '--push-option', '--repo', '--receive-pack', '--exec'];
 // The forms a ref word takes: `refs/heads/<name>`, `refs/remotes/<remote>/<name>`, a revision suffix (`~2`, `^`), a tag ref.
 export const HEADS_PREFIX = 'refs/heads/';
