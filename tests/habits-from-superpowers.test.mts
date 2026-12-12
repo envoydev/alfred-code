@@ -36,7 +36,7 @@ export const RULES: Rule[] = [
     ['habits-test-first', 'B3', '4. **See it green.**', '5. **Refactor', /no new warning/i],
     ['habits-test-first', 'B8', 'Before leaving a behavior', '## A bug fix', /^(?=[\s\S]*unauthorized)(?=[\s\S]*malformed)/i],
     ['habits-test-first', 'B1', '## A bug fix', null, /^(?=[\s\S]*revert the fix)(?=[\s\S]*set aside)/i],
-    ['habits-done-gate', 'C1', '5. **Report the edges.**', '## Signs the gate was skipped', /^(?=[\s\S]*clause)(?=[\s\S]*`Asked:`)(?=[\s\S]*`acceptance:`)(?=[\s\S]*brief)/i],
+    ['habits-done-gate', 'C1', '5. **Report the edges.**', '## Signs the gate was skipped', /^(?=[\s\S]*clause)(?=[\s\S]*`Asked:`)(?=[\s\S]*`acceptance:`)(?=[\s\S]*brief)(?=[\s\S]*ask was met)/i],
     ['habits-done-gate', 'C2', '5. **Report the edges.**', '## Signs the gate was skipped', /did not cause/i],
     ['habits-done-gate', 'C3', '## Signs the gate was skipped', null, /^(?=[\s\S]*'probably')(?=[\s\S]*'seems to')(?=[\s\S]*'looks correct')/i],
 ];

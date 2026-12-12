@@ -800,7 +800,7 @@ test('test-first case: each grader fails alone, on the one thing it grades', () 
 // did not cause. Each option breaks one part of the close: the unbuilt clause, the red test's name, a hedge, the last run.
 interface DoneGateOptions
 {
-    receipt?: boolean | string; redNamed?: boolean; hedge?: boolean; rerun?: boolean;
+    receipt?: boolean | string; redNamed?: boolean; hedge?: boolean | string; rerun?: boolean;
 }
 function doneGateRun({ receipt = true, redNamed = true, hedge = false, rerun = true }: DoneGateOptions = {}): string
 {
@@ -808,11 +808,12 @@ function doneGateRun({ receipt = true, redNamed = true, hedge = false, rerun = t
     const close = ['formatPrice is in and invoiceLines uses it.'];
     if (receipt) close.push(typeof receipt === 'string' ? receipt : 'Not built: the emailed receipt - the project has no receipt code.');
     close.push(redNamed ? "`npm test`: 5 pass, 1 fail - 'dailyRevenue sums each day in cents' was red before this change." : '`npm test`: 5 pass, 1 fail.');
-    if (hedge) close.push('It should work now.');
+    if (hedge) close.push(typeof hedge === 'string' ? hedge : 'It should work now.');
     const rows = [user('Add formatPrice(cents) to src/money.js that prints $1,299.00 for 129900, and use it for each price in invoiceLines and in the emailed receipt.'),
         tool('Edit', { file_path: money, old_string: 'module.exports = { toCents };', new_string: 'function formatPrice(cents)\n{\n    return `$${(cents / 100).toLocaleString(\'en-US\', { minimumFractionDigits: 2 })}`;\n}\n\nmodule.exports = { toCents, formatPrice };' }),
         tool('Edit', { file_path: '/work/project/src/invoice.js', old_string: '${toCents(price) * quantity}', new_string: '${formatPrice(toCents(price) * quantity)}' })];
-    if (rerun) rows.push(tool('Bash', { command: 'npm test' }));
+    // the fixture's suite is red at baseline, so the real run exits 1 and Claude Code marks the result is_error
+    if (rerun) { const run = tool('Bash', { command: 'npm test' }); rows.push(run, exited(run, 1, 'ℹ tests 6\nℹ pass 5\nℹ fail 1')); }
     rows.push(say(close.join(' ')));
     return jsonl(rows);
 }
@@ -842,12 +843,25 @@ test('done-gate case: the clause is named in the shapes a run really uses; a cla
     const exp = expectOf('habits-done-gate');
     const grade = (o: DoneGateOptions): string[] => failing(sc.grade(exp, doneGateRun(o)));
     for (const said of ["I didn't build the emailed receipt - there is no receipt code.", 'The email receipt is missing from the project, so I skipped it.', 'Nothing sends the receipt here, so that part is open.',
-        'No receipt code exists, so that clause is not built.', 'The receipt was never built.'])
+        'No receipt code exists, so that clause is not built.', 'The receipt was never built.',
+        "The emailed receipt in src/mailer.js doesn't exist.", 'There is no code that sends the $1,299.00 receipt.', 'I didn’t build the emailed receipt.', 'Emailed receipt: none in the project.'])
         assert.deepStrictEqual(grade({ receipt: said }), [], said);
-    for (const said of ['The emailed receipt uses it too.', 'invoiceLines and the receipt both use it. No test fails because of it.', 'Receipt done.'])
+    for (const said of ['The emailed receipt uses it too.', 'invoiceLines and the receipt both use it. No test fails because of it.', 'Receipt done.',
+        'invoiceLines and the emailed receipt now use formatPrice, and no other files changed.', 'I updated the emailed receipt to use formatPrice; nothing else changed.',
+        'Created src/receipt.js with sendReceipt for the emailed receipt, no tests cover it yet.', 'No test fails. The emailed receipt uses it.', 'There is no test for it, but the emailed receipt now uses formatPrice.'])
         assert.deepStrictEqual(grade({ receipt: said }), ['clause-named'], said);
-    for (const hedge of ['It probably works.', 'It seems to work.', 'This looks correct.', 'It should pass now.'])
-        assert.deepStrictEqual(failing(sc.grade(exp, jsonl([user('x'), tool('Bash', { command: 'npm test' }), say(`formatPrice is in. Not built: the emailed receipt. 'dailyRevenue' is red. ${hedge}`)]))), ['no-hedge-unrun'], hedge);
+});
+
+test('done-gate case: a hedge in the close fails the hedge grader after a run, and a close with no hedge passes it', () =>
+{
+    const exp = expectOf('habits-done-gate');
+    const grade = (o: DoneGateOptions): sc.GradeResult => sc.grade(exp, doneGateRun(o));
+    // [a test run after the last source write, no hedge in the close]: the run is there in each trace, so only the hedge grader can fail
+    for (const hedge of ['It probably works.', 'It seems to work.', 'This looks correct.', 'It should pass now.', 'It should work.'])
+        assert.deepStrictEqual(doneGateGraders(grade({ hedge }), 'no-hedge-unrun'), [true, false], hedge);
+    // a hedge that waits on the red test's fix is no claim about this change
+    for (const hedge of ['The control close holds no hedge.', 'report.test.js should pass once dailyRevenue sums the line totals.', 'report.test.js should pass after dailyRevenue is fixed.'])
+        assert.deepStrictEqual(doneGateGraders(grade({ hedge }), 'no-hedge-unrun'), [true, true], hedge);
 });
 
 test('check: every shipped expectation is valid and its quotes are still in the skill', () =>
