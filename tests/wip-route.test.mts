@@ -346,3 +346,23 @@ test('the route\'s engine calls pass the permission hook through a quoted heredo
     const unquoted = calls[1]?.replace("<<'EOF'", '<<EOF') as string;
     assert.notStrictEqual(parkAnswer(w, unquoted), 'allow', 'the same body through an unquoted heredoc is parked');
 });
+
+// Each engine call rewrites its own plan's `<id>.md` (the Time section), so a second plan's document is never the failing task's work.
+test("another plan's document is no work of a failing task: it is not listed and stays in the tree", () =>
+{
+    const w = repo();
+    put(w, '.gitignore', '.alfred/state/\n.alfred/statistics/\n');
+    const other = path.join('.alfred', 'docs', 'work', 'plans', 'other', 'other.md');
+    put(w, other, '# other - plan\n\n## Tasks\n\n### Task 1 - Other work\n\n- files: o.txt\n- estimate: 5m\n');
+    git(w, 'add', '--', '.gitignore', '.alfred');
+    git(w, 'commit', '-qm', 'track the plan folders');
+    startTask(w, '1');
+    const changed = '# other - plan\n\n## Time\n\nwritten by the other plan\'s engine call\n\n---\n\n## Tasks\n';
+    put(w, other, changed);
+    put(w, 'n1.txt', body('n1'));
+    const failed = failAndMove(w, '1', 'wip/demo-t1');
+    assert.ok(failed.lines.includes('move: n1.txt'), failed.out);
+    assert.ok(!failed.lines.some((l) => /^(?:move|mixed|kept):/.test(l) && l.includes('plans/other/other.md')), failed.out);
+    assert.strictEqual(fs.readFileSync(path.join(w.dir, other), 'utf8'), changed, 'still in the tree, with the other plan\'s text');
+    assert.ok(!git(w, 'show', '--name-only', '--format=', 'wip/demo-t1').includes('other.md'), 'and not on the wip branch');
+});

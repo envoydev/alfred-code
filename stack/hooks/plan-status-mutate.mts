@@ -5,6 +5,7 @@ import type { Change, Ctx, Done, PlanRef, Status } from './plan-status-model.mts
 import { HELD_CODES, LOCK_RETRY_MS, LOCK_STALE_MS, LOCK_WAIT_MS, Refusal, TASK_VERBS, newTask, parseCards, parseStdin, resumeText, tasksLine } from './plan-status-plan.mts';
 import type { ParsedCards } from './plan-status-plan.mts';
 import { codeOf, emptyStatus, readStatus, removeQuiet, sleep, validate, writeWhole } from './plan-status-store.mts';
+import { changeLines, notWritten, sectionChanges, spliceSection, timeSection } from './plan-status-time.mts';
 
 
 // Sync's merge of the Markdown's cards into the tasks (spec 3's sync row and its order rule). Returns a refusal or
@@ -93,6 +94,39 @@ function takeLock(plan: PlanRef): string
 
 export const NOT_SCHEMA = (detail: string): string => `status.json is not a schema 1 status file: ${detail} - the user's to repair (the docs hook refuses a model's edit): ask them to fix the file, or to delete it and run sync (it rebuilds the tasks at todo)`;
 
+// The plan document's `## Time` section after a status write, under the status lock. `before` is the status as the call found it
+// (null when the call made the file). Returns [] or one `!!` line, and never throws: a document the engine cannot write is
+// left as it is and the status write stands.
+function writeTimeSection(plan: PlanRef, before: Status | null, after: Status, at: string): string[]
+{
+    if (!after.tasks.some((t) => t.startedAt !== null)) return [];
+    const warn = (why: string): string[] => [notWritten(plan.id, why)];
+    try
+    {
+        try
+        {
+            if (fs.lstatSync(plan.md).isSymbolicLink()) return warn('a symbolic link');
+        }
+        catch (e)
+        {
+            const code = codeOf(e);
+            return warn(code === 'ENOENT' ? 'missing' : `cannot read (${code || e})`);
+        }
+        try { fs.accessSync(plan.md, fs.constants.W_OK); }
+        catch { return warn('read-only'); }
+        let old: string;
+        try { old = fs.readFileSync(plan.md, 'utf8'); }
+        catch (e) { return warn(`cannot read (${codeOf(e) || e})`); }
+        const spliced = spliceSection(old, timeSection(after, at, [...sectionChanges(old), ...changeLines(before, after, at)]));
+        if (!spliced.ok) return warn(spliced.why);
+        if (spliced.text === old) return [];
+        try { writeWhole(plan.md, spliced.text); }
+        catch (e) { return warn(`cannot write (${codeOf(e) || e})`); }
+        return [];
+    }
+    catch (e) { return warn(`cannot write (${codeOf(e) || e})`); }
+}
+
 // Steps 3 to 10 of the order of checks: the lock, the read, the common rules, the verb's change on a copy, the write.
 // change(status, ctx) returns { refused } or { lines } (a list, or a function of the status); ctx.created is true
 // when sync made the file.
@@ -140,7 +174,8 @@ export function mutate(plan: PlanRef, verb: string, change: (status: Status, ctx
         if (Buffer.byteLength(text) > MAX_BYTES) refuse('status.json would pass 1 MB - complete this plan and start a new one for the rest');
         try { writeWhole(path.join(plan.dir, 'status.json'), text); }
         catch (e) { throw new Refusal(4, `cannot write in ${plan.rel}: ${codeOf(e) || e}`); }
-        return { code: 0, out: [`plan-status: ${verb} ok - plan ${plan.id} (${plan.rel})`, ...linesOf(after), `Resume: ${resumeText(after)}`] };
+        const timeLines = writeTimeSection(plan, before, after, ctx.at);
+        return { code: 0, out: [`plan-status: ${verb} ok - plan ${plan.id} (${plan.rel})`, ...linesOf(after), ...timeLines, `Resume: ${resumeText(after)}`] };
     }
     finally { removeQuiet(lock); }
 }

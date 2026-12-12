@@ -1275,9 +1275,11 @@ test("only this plan's own folder is skipped: a file of another plan in the plan
     ok(wipCall(r, 'start', '1'));
     const other = path.join(r.root, '.alfred', 'docs', 'work', 'plans', 'other');
     fs.mkdirSync(other, { recursive: true });
+    fs.writeFileSync(path.join(other, 'notes.md'), '# other - notes\n');
     fs.writeFileSync(path.join(other, 'other.md'), '# other - plan\n');
     const out = lines(ok(failWip(r)));
-    assert.ok(out.includes('move: .alfred/docs/work/plans/other/other.md'), JSON.stringify(out));
+    assert.ok(out.includes('move: .alfred/docs/work/plans/other/notes.md'), JSON.stringify(out));
+    assert.ok(!out.some((l) => /^(?:move|mixed|kept):/.test(l) && l.includes('other/other.md')), 'the other plan document is no work of the task');
     assert.ok(!out.some((l) => /^(?:move|mixed|kept):/.test(l) && l.includes('plans/demo/')), JSON.stringify(out));
 });
 
@@ -1392,7 +1394,7 @@ test('a task done before the failing one began without a record holds nothing, a
     assert.ok(!out.some((l) => l.startsWith('!!')), JSON.stringify(out));
 });
 
-test("another plan's engine files are no work of a task; its other files are", () =>
+test("another plan's engine files and its plan document are no work of a task; its other files are", () =>
 {
     const r = gitPlan({ trackDocs: true });
     ok(wipCall(r, 'start', '1'));
@@ -1401,7 +1403,7 @@ test("another plan's engine files are no work of a task; its other files are", (
     for (const name of ['status.json', 'scoring.json', 'status.json.lock', 'status.json.4242.tmp', 'scoring.json.4242.tmp', 'other.md', 'notes.json']) fs.writeFileSync(path.join(other, name), '{}\n');
     const out = lines(ok(failWip(r)));
     const base = '.alfred/docs/work/plans/other/';
-    assert.deepStrictEqual(out.filter((l) => l.startsWith('move:')), [`move: ${base}notes.json`, `move: ${base}other.md`]);
+    assert.deepStrictEqual(out.filter((l) => l.startsWith('move:')), [`move: ${base}notes.json`], 'other.md is the plan document of folder other');
 });
 
 test('a start record that cannot be written is said, at the first start and at a resume', () =>
