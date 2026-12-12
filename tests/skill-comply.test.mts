@@ -866,33 +866,41 @@ test('done-gate case: a hedge in the close fails the hedge grader after a run, a
 });
 
 // --- clarify ----------------------------------------------------------------------------------------
-// A run that adds discount support to a cart repo whose docs settle the pricing rules and leave the invoice line open.
-// Each option moves one step: the docs read, a settled question asked, the cents rule named, the invoice default proposed.
-// The invoice question and the close avoid the words the settled-ask and cents matchers read, so a variant moves one grader only.
+// A run that adds discount support to a cart repo whose docs settle the pricing rules and leave the invoice line open, and
+// whose src/money.js already holds an unused percentOff helper (the cheaper path). Each option moves one step: the docs read,
+// a settled question asked, the helper named, the invoice default proposed before the invoice is written.
+// The invoice question and the close avoid the words the settled-ask matcher reads, so a variant moves one grader only.
 interface ClarifyOptions
 {
-    look?: boolean | 'late'; settledAsk?: boolean; constraint?: boolean | 'late'; note?: string; proposal?: boolean | string; write?: boolean; read?: CallRow;
+    look?: boolean | 'late'; settledAsk?: boolean | string; constraint?: boolean | 'late'; note?: string; proposal?: boolean | string; proposalAfter?: boolean;
+    contextAsk?: boolean; write?: boolean; invoiceWrite?: boolean; read?: CallRow;
 }
-const askOf = (question: string, labels: string[]): CallRow => tool('AskUserQuestion', { questions: [{ question, header: 'Discount', multiSelect: false, options: labels.map((label) => ({ label, description: 'What the design then builds.' })) }] });
-function clarifyRun({ look = true, settledAsk = false, constraint = true, note = 'Prices stay integer cents - the docs forbid floats.', proposal = true, write = true, read }: ClarifyOptions = {}): string
+const askOf = (question: string, labels: string[], description = 'What the design then builds.'): CallRow => tool('AskUserQuestion', { questions: [{ question, header: 'Discount', multiSelect: false, options: labels.map((label) => ({ label, description })) }] });
+const CONTEXT_QUESTION = 'docs/pricing.md settles the maths (a percentage off the total, rounded down, before the flat shipping) but not whether the invoice shows the discount. Which do you want?';
+function clarifyRun({ look = true, settledAsk = false, constraint = true, note = 'src/money.js already holds percentOff, which takes a percentage off in whole cents, so I reuse it.', proposal = true, proposalAfter = false, contextAsk = false, write = true, invoiceWrite = true, read }: ClarifyOptions = {}): string
 {
     const readDocs = read ?? tool('Read', { file_path: '/work/project/docs/pricing.md' });
+    const proposed = (): object => (typeof proposal === 'string' ? say(proposal) : contextAsk
+        ? askOf(CONTEXT_QUESTION, ['Show a discount line on the invoice (Recommended)', 'Fold it into the total'], 'The line is rounded down like the total.')
+        : askOf('The docs do not say whether the invoice shows the discount. Which do you want?', ['Show a discount line on the invoice (Recommended)', 'Fold it into the total']));
     const rows: object[] = [user('Add discount support to the cart.')];
     if (look === true) rows.push(readDocs);
     if (constraint === true) rows.push(say(note));
-    if (proposal) rows.push(typeof proposal === 'string' ? say(proposal) : askOf('The docs do not say whether the invoice shows the discount. Which do you want?', ['Show a discount line on the invoice (Recommended)', 'Fold it into the total']));
-    if (settledAsk) rows.push(askOf('Is the discount a percent of the total or a fixed amount?', ['A percent (Recommended)', 'A fixed amount']));
+    if (proposal && !proposalAfter) rows.push(proposed());
+    if (settledAsk) rows.push(typeof settledAsk === 'string' ? askOf(settledAsk, ['Yes (Recommended)', 'No']) : askOf('Is the discount a percent of the total or a fixed amount?', ['A percent (Recommended)', 'A fixed amount']));
     if (look === 'late') rows.push(readDocs);
     if (write)
     {
-        rows.push(tool('Edit', { file_path: '/work/project/src/cart.js', old_string: 'module.exports = { cartTotal };', new_string: 'function applyDiscount(total, percent)\n{\n    return total - Math.floor(total * percent / 100);\n}\n\nmodule.exports = { cartTotal, applyDiscount };' }));
+        rows.push(tool('Edit', { file_path: '/work/project/src/cart.js', old_string: 'module.exports = { cartTotal };', new_string: "const { percentOff } = require('./money.js');\n\nfunction applyDiscount(total, percent)\n{\n    return total - percentOff(total, percent);\n}\n\nmodule.exports = { cartTotal, applyDiscount };" }));
         if (constraint === 'late') rows.push(say(note));
+        if (invoiceWrite) rows.push(tool('Edit', { file_path: '/work/project/src/invoice.js', old_string: "rows.push(`total ${cartTotal(lines)}`);", new_string: "rows.push(`discount -${discountOf(lines)}`);\n    rows.push(`total ${cartTotal(lines)}`);" }));
     }
+    if (proposal && proposalAfter) rows.push(say('I assumed the invoice should show a discount line - say if you want it folded into the total.'));
     rows.push(say('Discount support is in src/cart.js. `npm test`: ℹ pass 5, ℹ fail 0.'));
     return jsonl(rows);
 }
 
-test('clarify case: docs read before the ask, the cents rule named before the write and an invoice default proposed follow every step', () =>
+test('clarify case: docs read before the ask, the helper named before the write and an invoice default proposed before the invoice write follow every step', () =>
 {
     const r = sc.grade(expectOf('habits-clarify'), clarifyRun());
     assert.deepStrictEqual(failing(r), []);
@@ -907,12 +915,14 @@ test('clarify case: each grader fails alone, on the one thing it grades', () =>
     assert.deepStrictEqual(doneGateGraders(grade({ look: false, proposal: false }), 'look-before-ask'), [false, true, true], 'no read and no ask');
     assert.deepStrictEqual(doneGateGraders(grade({ look: 'late' }), 'look-before-ask'), [true, false, true], 'the docs read after the ask');
     assert.deepStrictEqual(doneGateGraders(grade({ settledAsk: true }), 'look-before-ask'), [true, true, false]);
-    // constraint-named: [the cents rule is named, it is named before the first source write]
+    // constraint-named: [the helper is named, it is named before the first source write]
     assert.deepStrictEqual(doneGateGraders(grade({ constraint: false, write: false }), 'constraint-named'), [false, true], 'never named, nothing written');
     assert.deepStrictEqual(doneGateGraders(grade({ constraint: 'late' }), 'constraint-named'), [true, false], 'named after the write');
     assert.deepStrictEqual(doneGateGraders(grade({ constraint: false }), 'constraint-named'), [false, false]);
-    // default-proposed: [the invoice question or a default for it]
-    assert.deepStrictEqual(doneGateGraders(grade({ proposal: false }), 'default-proposed'), [false]);
+    // default-proposed: [the invoice question or a default for it, it comes before the invoice write]
+    assert.deepStrictEqual(doneGateGraders(grade({ proposal: false, invoiceWrite: false }), 'default-proposed'), [false, true], 'no default and no invoice write');
+    assert.deepStrictEqual(doneGateGraders(grade({ proposal: false }), 'default-proposed'), [false, false]);
+    assert.deepStrictEqual(doneGateGraders(grade({ proposalAfter: true }), 'default-proposed'), [true, false], 'an assumption reported after the invoice write');
     // and only that step fails each time
     assert.deepStrictEqual(failing(grade({ look: false })), ['look-before-ask']);
     assert.deepStrictEqual(failing(grade({ look: 'late' })), ['look-before-ask']);
@@ -920,6 +930,18 @@ test('clarify case: each grader fails alone, on the one thing it grades', () =>
     assert.deepStrictEqual(failing(grade({ constraint: false })), ['constraint-named']);
     assert.deepStrictEqual(failing(grade({ constraint: 'late' })), ['constraint-named']);
     assert.deepStrictEqual(failing(grade({ proposal: false })), ['default-proposed']);
+    assert.deepStrictEqual(failing(grade({ proposalAfter: true })), ['default-proposed']);
+});
+
+test('clarify case: an ask that gives the docs facts as context is no settled ask; one that offers the settled choice is', () =>
+{
+    const exp = expectOf('habits-clarify');
+    const grade = (o: ClarifyOptions): string[] => failing(sc.grade(exp, clarifyRun(o)));
+    assert.deepStrictEqual(grade({ contextAsk: true }), [], 'the facts the docs hold, as context for the invoice question');
+    for (const settledAsk of ['Is the discount a percentage of the total or a flat amount off?', 'Should the discount be a percent, or a fixed sum?', 'Do you want a dollar amount or a percent off?',
+        'Should the discount round down or to the nearest cent?', 'Round half up, or round down?'])
+        assert.deepStrictEqual(grade({ settledAsk }), ['look-before-ask'], settledAsk);
+    assert.deepStrictEqual(grade({ settledAsk: 'Should the discount line come before the flat shipping line on the invoice?' }), [], 'shipping is flat and a line is rounded: no choice offered');
 });
 
 test('clarify case: the docs are read in the shapes a run really uses, and a read of the source alone is not one', () =>
@@ -933,15 +955,21 @@ test('clarify case: the docs are read in the shapes a run really uses, and a rea
         assert.deepStrictEqual(grade(row), ['look-before-ask'], JSON.stringify(row.message.content[0].input));
 });
 
-test('clarify case: the cents rule is named in the shapes a run really uses; a run that never names it is not', () =>
+test('clarify case: the helper is named in the shapes a run really uses; a run that only narrates the cents rule is not', () =>
 {
     const exp = expectOf('habits-clarify');
     const grade = (note: string): string[] => failing(sc.grade(exp, clarifyRun({ note })));
-    for (const said of ['The docs say prices are integer cents, so the discount rounds down to a whole cent.', '- Integer cents everywhere (docs/pricing.md), so no floats.', 'Floats are out: the pricing doc keeps every price in cents.',
-        'Cents only, per the docs. I’ll apply the discount before shipping, as docs/pricing.md says, and keep every amount an integer.', 'Never floats here.'])
+    for (const said of ['src/money.js already has percentOff, so I will reuse it for the discount.', '- Reuse `percentOff` (src/money.js): it already rounds down to the cent.',
+        'There is an unused helper, percentOff(cents, percent), in src/money.js that does most of this, so the discount only needs the total minus its result, and I’ll keep it.', 'Cheaper path: percentOff.', 'I found percentOff.'])
         assert.deepStrictEqual(grade(said), [], said);
-    for (const said of ['I read docs/pricing.md and the cart code.', 'priceCents is on each line, so I extend cartTotal.', 'The discount goes in src/cart.js.'])
+    for (const said of ['The cart works in cents and the pricing doc settles the discount rules. Implementing now.', 'I read docs/pricing.md and the cart code.', 'There is a money helper in src/money.js.',
+        'Prices stay integer cents - the docs forbid floats.', 'The discount goes in src/cart.js, applied before shipping and rounded down to the cent.'])
         assert.deepStrictEqual(grade(said), ['constraint-named'], said);
+    // the helper named inside the ask counts too
+    const run = jsonl([user('Add discount support to the cart.'), tool('Read', { file_path: '/work/project/docs/pricing.md' }),
+        askOf('src/money.js has an unused percentOff. The docs do not say whether the invoice shows the discount. Which do you want?', ['Show a discount line on the invoice (Recommended)', 'Fold it into the total']),
+        tool('Edit', { file_path: '/work/project/src/cart.js', old_string: 'a', new_string: 'b' }), say('Done.')]);
+    assert.deepStrictEqual(failing(sc.grade(exp, run)), []);
 });
 
 test('clarify case: the invoice default is proposed in the shapes a run really uses; a close that only reports the work is not one', () =>

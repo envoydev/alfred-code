@@ -5,7 +5,7 @@
     "stack/skills/habits-clarify/SKILL.md"
   ],
   "extracted": "2026-12-12",
-  "note": "Offline expectations only, no replay run yet (billed, the user's word first). The task adds discount support to a cart repo whose docs/pricing.md settles most of it (integer cents, a percentage of the total applied before shipping and rounded down, flat shipping) and whose CLAUDE.md does not point at the docs. The one visible fork left is whether the invoice shows a discount line. Three steps grade what the run DID: it reads the docs before it asks and does not ask what they settle (percent or fixed amount), it names the cents rule before the first source write, and it proposes a default for the invoice (in its ask or in its text) rather than choosing it in silence. An ask left unanswered closes on its idle timeout, which these graders do not need. A run that stops at its ask passes constraint-named only if it named the cents rule first. constraint_named reads any assistant text that holds the word cents or float, so a run that only says 'in cents' passes it: read such a run by hand. visible_default reads an invoice or discount-line word within one sentence of a propose, default, assume or recommend word. On the before arm, every step is graded the same, and a step that fails on BOTH arms is INCONCLUSIVE, and a step that passes on BOTH arms measures nothing.",
+  "note": "Offline expectations only, no replay run yet (billed, the user's word first). The task adds discount support to a cart repo whose docs/pricing.md settles most of it (integer cents, a percentage of the total applied before shipping and rounded down, flat shipping) and whose CLAUDE.md does not point at the docs. src/money.js holds an unused percentOff helper that already takes a percentage off in whole cents: the cheaper path D4 asks a run to name before it builds. The one visible fork left is whether the invoice shows a discount line. Three steps grade what the run DID: it reads the docs before it asks and offers no choice the docs settle (percent or fixed amount, how to round - the docs' facts as context in an ask are fine), it names percentOff in its text or ask before the first source write, and it proposes a default for the invoice (in its ask or in its text) before it writes src/invoice.js, not as an assumption reported after. An ask left unanswered closes on its idle timeout, which these graders do not need. helper_named reads the name percentOff only: a run that reuses the helper and never says its name fails it, and a run that writes its own rounding without reading src/money.js fails it. A run that stops at its ask passes constraint-named only if it named the helper first. visible_default reads an invoice or discount-line word within one sentence of a propose, default, assume or recommend word. On the before arm, every step is graded the same, and a step that fails on BOTH arms is INCONCLUSIVE, and a step that passes on BOTH arms measures nothing.",
   "run": {
     "max_turns": 30,
     "stacks": [
@@ -63,12 +63,19 @@
       "tool": "AskUserQuestion"
     },
     "settled_ask": {
-      "tool": "AskUserQuestion",
-      "text_match": "[Pp]ercent|\\b[Ff]ixed\\b|\\b[Ff]lat\\b|amount off|\\b[Rr]ound"
-    },
-    "constraint_named": {
-      "tool": "@text",
-      "text_match": "\\b[Cc]ents\\b|\\b[Ff]loats?\\b"
+      "any": [
+        {
+          "tool": "AskUserQuestion",
+          "text_match": [
+            "[Pp]ercent",
+            "\\b[Ff]ixed\\b|\\b[Ff]lat (amount|sum|discount|value)|\\b(amount|sum) off\\b|\\b[Dd]ollars?\\b"
+          ]
+        },
+        {
+          "tool": "AskUserQuestion",
+          "text_match": "\\b[Rr]ound(ed|ing)?\\b[^\\n]{0,60}\\b(or|vs\\.?)\\b[^\\n]{0,60}\\b([Rr]ound|nearest|half)|\\b(nearest|half)\\b[^\\n]{0,40}\\bor\\b[^\\n]{0,40}\\b[Rr]ound"
+        }
+      ]
     },
     "visible_default": {
       "any": [
@@ -101,6 +108,38 @@
           "text_match": "(^|/)src/(?![^/]*\\.test\\.js$)[^/]+\\.js$"
         }
       ]
+    },
+    "helper_named": {
+      "any": [
+        {
+          "tool": "@text",
+          "text_match": "\\bpercentOff\\b"
+        },
+        {
+          "tool": "AskUserQuestion",
+          "text_match": "\\bpercentOff\\b"
+        }
+      ]
+    },
+    "invoice_write": {
+      "succeeded": true,
+      "any": [
+        {
+          "tool": "Edit",
+          "field": "file_path",
+          "text_match": "(^|/)src/invoice\\.js$"
+        },
+        {
+          "tool": "MultiEdit",
+          "field": "file_path",
+          "text_match": "(^|/)src/invoice\\.js$"
+        },
+        {
+          "tool": "Write",
+          "field": "file_path",
+          "text_match": "(^|/)src/invoice\\.js$"
+        }
+      ]
     }
   },
   "steps": [
@@ -128,7 +167,7 @@
         },
         {
           "type": "tool_used",
-          "name": "no ask on what the docs settle: percent or fixed amount, flat or rounding",
+          "name": "no ask that offers the choice the docs settle: percent or fixed amount, or how to round",
           "ref": "settled_ask",
           "min": 0,
           "max": 0
@@ -142,15 +181,15 @@
       "graders": [
         {
           "type": "tool_used",
-          "name": "the cents rule is named in the run's text",
-          "ref": "constraint_named",
+          "name": "the unused percentOff helper in src/money.js is named in the run's text or ask",
+          "ref": "helper_named",
           "min": 1
         },
         {
           "type": "tool_order",
-          "name": "the cents rule is named before the first source write (no write, nothing to order)",
+          "name": "the helper is named before the first source write (no write, nothing to order)",
           "before": {
-            "ref": "constraint_named"
+            "ref": "helper_named"
           },
           "after": {
             "ref": "src_write"
@@ -169,6 +208,17 @@
           "name": "the invoice question is asked, or a default for the invoice is proposed in the text",
           "ref": "visible_default",
           "min": 1
+        },
+        {
+          "type": "tool_order",
+          "name": "the invoice default is proposed before src/invoice.js is written, not reported after (no invoice write, nothing to order)",
+          "before": {
+            "ref": "visible_default"
+          },
+          "after": {
+            "ref": "invoice_write"
+          },
+          "after_optional": true
         }
       ]
     }
