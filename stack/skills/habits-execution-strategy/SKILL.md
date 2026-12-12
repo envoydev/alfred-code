@@ -74,7 +74,7 @@ quality?** Quality is lost when two units write the same file or shared contract
 another's output, when a unit cannot be verified alone, or when a unit still needs a decision only
 this session holds. When none of those holds for two or more units, parallel loses nothing and
 **parallel is the recommendation** - batched tool calls for small units, parallel seats for sizeable
-ones (Mode, below). When one holds, those units run in order; the rest may still run side by side.
+ones (Mode, below). When one holds, those units run in order; the rest may still run side by side. Failures that may share a cause are one unit until the root-cause loop splits them.
 
 ## Model - what each part runs on
 
@@ -86,7 +86,7 @@ ones (Mode, below). When one holds, those units run in order; the rest may still
   only on the user's explicit ask, never on your own judgment. A lighter model only for
   a mechanical task whose correctness shows on the diff AND an independent verifier re-runs its
   gates; never below the pin on auth, a migration, concurrency, security, a shared contract seam or
-  unclear legacy code. The heaviest model is for design and hard root cause, not routine edits.
+  unclear legacy code. The heaviest model is for design and hard root cause, not routine edits. A seat that came back blocked gets one change before it goes again - more context, a smaller unit or a stronger model - never the same brief.
 - **A seat type with no pin** (a general-purpose or explore subagent) runs on the session's model
   unless the dispatch names one - the heaviest model, when the session runs on it. Name its model in
   the verdict: the lighter one for read-only search, inventory and classification; the session's only
@@ -140,7 +140,7 @@ Edit seats are the house `<stack>-implementer`, inside a flow (Route, above); re
 ## A fan-out, in three steps
 
 1. **Contracts first, in order.** Shared interfaces, DTOs, schema and migrations, DI registrations and file ownership, then one build to prove they compile.
-2. **Brief each seat completely** - it cannot see this conversation: the objective, the files it owns and the ones it must not touch, the contract to code against, the tier-1 checks it must pass, and the report shape (changes, files, check results, open questions).
+2. **Brief each seat completely** - it cannot see this conversation: the objective, the files it owns and the ones it must not touch, the contract to code against, the tier-1 checks it must pass, and the report shape (changes, files, check results, open questions). A brief holds one unit and no report from earlier seats; pass an artifact as a file path. A brief to a reviewer or verifier never says what not to flag and never caps a severity.
 3. **Integrate one track at a time,** conflicts settled here. A seat's 'tests pass' or 'no other callers' stays unverified until the integrated build and tests confirm it.
 
 Inside the cross-domain solve flow its domain-trio protocol (split balance, the worktree brief, status routing, fan-in) wins; outside it, these three steps are the whole rule.

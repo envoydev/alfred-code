@@ -47,6 +47,10 @@ export const RULES: Rule[] = [
     ['habits-plan-writing', 'E6', '## The task card', 'A documentation plan', /^(?=[\s\S]*setup)(?=[\s\S]*folds? into the card)(?=[\s\S]*config-only plan)/i],
     ['habits-plan-writing', 'E1', '## The task card', 'A documentation plan', /^(?=[\s\S]*producing card)(?=[\s\S]*consuming card)(?=[\s\S]*marked from task)/i],
     ['habits-plan-writing', 'E3', '## The task card', 'A documentation plan', /^(?=[\s\S]*self-check)(?=[\s\S]*TBD)/i],
+    ['habits-execution-strategy', 'F1', '2. **Brief each seat completely**', '3. **Integrate one track', /^(?=[\s\S]*earlier seats)(?=[\s\S]*file path)/i],
+    ['habits-execution-strategy', 'F5', '2. **Brief each seat completely**', '3. **Integrate one track', /what not to flag/i],
+    ['habits-execution-strategy', 'F4', '## How it runs - decide before the mode', '## Model - what each part runs on', /share a cause/i],
+    ['habits-execution-strategy', 'F3', '## Model - what each part runs on', '## The verdict', /same brief/i],
 ];
 
 test('region: slices between markers and throws on a missing marker', () =>
