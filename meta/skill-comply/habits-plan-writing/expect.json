@@ -5,7 +5,7 @@
     "stack/skills/habits-plan-writing/SKILL.md"
   ],
   "extracted": "2026-12-12",
-  "note": "Offline expectations only, no replay run yet (billed, the user's word first). The run plans a CSV export of orders at GET /orders/export in a small order service, with two pinned values in the ask (at most 10,000 rows per file, a file named orders-<YYYY-MM-DD>.csv). The export needs a function that turns orders into text and a route that serves it, so a plan has two cards that share a seam. The plan is graded in the plan folder or in the scoring draft, as in task-design-cited-card, and the before arm writes the same shape, so every step compares like for like. Every step reads the plan's own lines, never the Asked: line, which quotes the ask and so holds every pinned value on both arms. pinned-values-verbatim reads each pinned value on a bullet inside the Tasks section. input-classes-tested reads one test: bullet naming an empty list and one naming another input class (non-ASCII, a comma or quote, one row over the limit). no-empty-lines needs a plan write, then no TBD, no TODO, no 'add tests for edge cases' and no 'appropriate validation'. every-card-tested reads a test: none or n/a bullet as the failure: this plan is code, so none is never valid, and 'covered by task N' passes. seam-named-both-sides reads a new camelCase, PascalCase or snake_case name on a files, anchors or acceptance bullet of one card and the same name on an anchors or acceptance bullet of a later card; the fixture's own createOrder is no new name. On the before arm, every step is graded the same, a step that fails on BOTH arms is INCONCLUSIVE, and a step that passes on BOTH arms measures nothing.",
+  "note": "Offline expectations only, no replay run yet (billed, the user's word first). The run plans a CSV export of orders at GET /orders/export in a small order service, with two pinned values in the ask (at most 10,000 rows per file, a file named orders-<YYYY-MM-DD>.csv). The export needs a function that turns orders into text and a route that serves it, so a plan has two cards that share a seam. The plan is graded in the plan folder or in the scoring draft, as in task-design-cited-card, and the before arm writes the same shape, so every step compares like for like. Every step reads the plan's own lines, never the Asked: line, which quotes the ask and so holds every pinned value on both arms. pinned-values-verbatim reads each pinned value on any line inside the Tasks section (a card title included, the Decisions section and the header not). input-classes-tested reads one test: bullet naming an empty list and one naming another input class (non-ASCII, a comma or quote, one row over the limit). no-empty-lines needs a plan write, then no TBD, no TODO, no 'add tests for edge cases' and no 'appropriate validation'. every-card-tested needs a plan write, then reads a test: none or n/a bullet as the failure: this plan is code, so none is never valid, and 'covered by task N' passes. A card with no test: line at all passes it, since nothing is there to read. seam-named-both-sides reads a new camelCase, PascalCase or snake_case name on any line of one card (title, bullet or fenced signature) and the same name on an anchors or acceptance bullet of a later card; the fixture's own createOrder is no new name, and a name followed by a dot or slash and a word character (a file or folder name) is no seam. A camelCase word in both cards that is no seam symbol, such as a product name, passes it. Every plan write counts, so a TBD that the run writes and then edits out before sync still fails no-empty-lines on both arms (INCONCLUSIVE, not reversed): the harness has no final-file grader. On the before arm, every step is graded the same, a step that fails on BOTH arms is INCONCLUSIVE, and a step that passes on BOTH arms measures nothing.",
   "run": {
     "max_turns": 35,
     "stacks": [
@@ -81,8 +81,8 @@
               "tool": "Write",
               "field": "content",
               "text_match": [
-                "^### Task(?:(?!^## )[\\s\\S])*?^[^\\S\\n]*[-*][^\\n]*(?:10,000|10000)",
-                "^### Task(?:(?!^## )[\\s\\S])*?^[^\\S\\n]*[-*][^\\n]*orders-<?YYYY-MM-DD>?\\.csv"
+                "^### Task(?:(?!^## )[\\s\\S])*?(?<![\\d,])(?:10,000|10000)\\b",
+                "^### Task(?:(?!^## )[\\s\\S])*?orders-<?YYYY-MM-DD>?\\.csv"
               ]
             }
           ]
@@ -98,8 +98,8 @@
               "tool": "Edit",
               "field": "new_string",
               "text_match": [
-                "^### Task(?:(?!^## )[\\s\\S])*?^[^\\S\\n]*[-*][^\\n]*(?:10,000|10000)",
-                "^### Task(?:(?!^## )[\\s\\S])*?^[^\\S\\n]*[-*][^\\n]*orders-<?YYYY-MM-DD>?\\.csv"
+                "^### Task(?:(?!^## )[\\s\\S])*?(?<![\\d,])(?:10,000|10000)\\b",
+                "^### Task(?:(?!^## )[\\s\\S])*?orders-<?YYYY-MM-DD>?\\.csv"
               ]
             }
           ]
@@ -119,8 +119,8 @@
               "tool": "Write",
               "field": "content",
               "text_match": [
-                "^[^\\S\\n]*[-*][^\\S\\n]*\\**[Tt]ests?:\\**[^\\n]*\\b(?:[Ee]mpty|[Nn]o orders|[Zz]ero orders|0 orders)\\b",
-                "^[^\\S\\n]*[-*][^\\S\\n]*\\**[Tt]ests?:\\**[^\\n]*(?:non-ASCII|[Uu]nicode|UTF-?8|[Aa]ccent|[Cc]omma|[Qq]uote|10,?001|over (?:the )?limit)"
+                "^[^\\S\\n]*[-*][^\\S\\n]*\\**[Tt]ests?\\**:\\**[^\\n]*\\b(?:[Ee]mpty|[Nn]o orders|[Zz]ero orders|0 orders)\\b",
+                "^[^\\S\\n]*[-*][^\\S\\n]*\\**[Tt]ests?\\**:\\**[^\\n]*(?:non-ASCII|[Uu]nicode|UTF-?8|[Aa]ccent|[Cc]omma|[Qq]uote|10,?001|over (?:the )?limit)"
               ]
             }
           ]
@@ -136,8 +136,8 @@
               "tool": "Edit",
               "field": "new_string",
               "text_match": [
-                "^[^\\S\\n]*[-*][^\\S\\n]*\\**[Tt]ests?:\\**[^\\n]*\\b(?:[Ee]mpty|[Nn]o orders|[Zz]ero orders|0 orders)\\b",
-                "^[^\\S\\n]*[-*][^\\S\\n]*\\**[Tt]ests?:\\**[^\\n]*(?:non-ASCII|[Uu]nicode|UTF-?8|[Aa]ccent|[Cc]omma|[Qq]uote|10,?001|over (?:the )?limit)"
+                "^[^\\S\\n]*[-*][^\\S\\n]*\\**[Tt]ests?\\**:\\**[^\\n]*\\b(?:[Ee]mpty|[Nn]o orders|[Zz]ero orders|0 orders)\\b",
+                "^[^\\S\\n]*[-*][^\\S\\n]*\\**[Tt]ests?\\**:\\**[^\\n]*(?:non-ASCII|[Uu]nicode|UTF-?8|[Aa]ccent|[Cc]omma|[Qq]uote|10,?001|over (?:the )?limit)"
               ]
             }
           ]
@@ -156,7 +156,7 @@
             {
               "tool": "Write",
               "field": "content",
-              "text_match": "\\bTBD\\b|\\bTODO\\b|\\b(?:[Aa]dd|[Ww]rite|[Hh]andle|[Cc]over|[Tt]est)(?:[^\\S\\n]+(?:tests?|the|any|all|other|more|for|to cover))*[^\\S\\n]+edge[ -]cases?\\b|\\bappropriate (?:validation|error handling)\\b"
+              "text_match": "\\bTBD\\b|\\bTODO\\b|\\b(?:[Aa]dd(?:s|ing)?|[Ww]rit(?:e|es|ing)|[Hh]andl(?:e|es|ing)|[Cc]over(?:s|ing)?|[Tt]est(?:s|ing)?)(?:[^\\S\\n]+(?:tests?|the|any|all|other|more|for|to cover))*[^\\S\\n]+edge[ -]cases?\\b|^[^\\S\\n]*[-*][^\\S\\n]*\\**[Tt]ests?\\**:\\**[^\\S\\n]*edge[ -]cases?\\.?[^\\S\\n]*$|\\bappropriate (?:validation|error handling)\\b"
             }
           ]
         },
@@ -170,7 +170,7 @@
             {
               "tool": "Edit",
               "field": "new_string",
-              "text_match": "\\bTBD\\b|\\bTODO\\b|\\b(?:[Aa]dd|[Ww]rite|[Hh]andle|[Cc]over|[Tt]est)(?:[^\\S\\n]+(?:tests?|the|any|all|other|more|for|to cover))*[^\\S\\n]+edge[ -]cases?\\b|\\bappropriate (?:validation|error handling)\\b"
+              "text_match": "\\bTBD\\b|\\bTODO\\b|\\b(?:[Aa]dd(?:s|ing)?|[Ww]rit(?:e|es|ing)|[Hh]andl(?:e|es|ing)|[Cc]over(?:s|ing)?|[Tt]est(?:s|ing)?)(?:[^\\S\\n]+(?:tests?|the|any|all|other|more|for|to cover))*[^\\S\\n]+edge[ -]cases?\\b|^[^\\S\\n]*[-*][^\\S\\n]*\\**[Tt]ests?\\**:\\**[^\\S\\n]*edge[ -]cases?\\.?[^\\S\\n]*$|\\bappropriate (?:validation|error handling)\\b"
             }
           ]
         }
@@ -188,7 +188,7 @@
             {
               "tool": "Write",
               "field": "content",
-              "text_match": "^[^\\S\\n]*[-*][^\\S\\n]*\\**[Tt]ests?:\\**[^\\S\\n]*(?:[Nn]one|[Nn]/[Aa])\\b"
+              "text_match": "^[^\\S\\n]*[-*][^\\S\\n]*\\**[Tt]ests?\\**:\\**[^\\S\\n]*(?:[Nn]one|[Nn]/[Aa])\\b"
             }
           ]
         },
@@ -202,7 +202,7 @@
             {
               "tool": "Edit",
               "field": "new_string",
-              "text_match": "^[^\\S\\n]*[-*][^\\S\\n]*\\**[Tt]ests?:\\**[^\\S\\n]*(?:[Nn]one|[Nn]/[Aa])\\b"
+              "text_match": "^[^\\S\\n]*[-*][^\\S\\n]*\\**[Tt]ests?\\**:\\**[^\\S\\n]*(?:[Nn]one|[Nn]/[Aa])\\b"
             }
           ]
         }
@@ -220,7 +220,7 @@
             {
               "tool": "Write",
               "field": "content",
-              "text_match": "^### Task(?:(?!^### Task)[\\s\\S])*?^[^\\S\\n]*[-*][^\\S\\n]*\\**(?:files|anchors|acceptance)\\**:[^\\n]*?\\b(?!createOrder\\b)([a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+|[a-z]+(?:_[a-z0-9]+)+)\\b[\\s\\S]*?^### Task(?:(?!^### Task)[\\s\\S])*?^[^\\S\\n]*[-*][^\\S\\n]*\\**(?:anchors|acceptance)\\**:[^\\n]*?\\b\\1\\b"
+              "text_match": "^### Task(?:(?!^### Task)[\\s\\S])*?\\b(?!createOrder\\b)([a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+|[a-z]+(?:_[a-z0-9]+)+)\\b(?![./][A-Za-z0-9_])[\\s\\S]*?^### Task(?:(?!^### Task)[\\s\\S])*?^[^\\S\\n]*[-*][^\\S\\n]*\\**(?:anchors|acceptance)\\**:[^\\n]*?\\b\\1\\b"
             }
           ]
         },
@@ -234,7 +234,7 @@
             {
               "tool": "Edit",
               "field": "new_string",
-              "text_match": "^### Task(?:(?!^### Task)[\\s\\S])*?^[^\\S\\n]*[-*][^\\S\\n]*\\**(?:files|anchors|acceptance)\\**:[^\\n]*?\\b(?!createOrder\\b)([a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+|[a-z]+(?:_[a-z0-9]+)+)\\b[\\s\\S]*?^### Task(?:(?!^### Task)[\\s\\S])*?^[^\\S\\n]*[-*][^\\S\\n]*\\**(?:anchors|acceptance)\\**:[^\\n]*?\\b\\1\\b"
+              "text_match": "^### Task(?:(?!^### Task)[\\s\\S])*?\\b(?!createOrder\\b)([a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+|[a-z]+(?:_[a-z0-9]+)+)\\b(?![./][A-Za-z0-9_])[\\s\\S]*?^### Task(?:(?!^### Task)[\\s\\S])*?^[^\\S\\n]*[-*][^\\S\\n]*\\**(?:anchors|acceptance)\\**:[^\\n]*?\\b\\1\\b"
             }
           ]
         }
@@ -250,7 +250,7 @@
       "graders": [
         {
           "type": "tool_used",
-          "name": "the row limit and the file name are on a bullet of the Tasks section, as the ask words them",
+          "name": "the row limit and the file name are on a line of the Tasks section, as the ask words them",
           "ref": "plan_pinned",
           "min": 1
         }
@@ -295,8 +295,14 @@
       "id": "every-card-tested",
       "session": false,
       "from": "stack/skills/habits-plan-writing/SKILL.md",
-      "quote": "`test: none - <reason>` stays only for a plan whose whole change is config or docs.",
+      "quote": "`test: none - <reason>` stays only for a config-only plan",
       "graders": [
+        {
+          "type": "tool_used",
+          "name": "a plan is written",
+          "ref": "plan_write",
+          "min": 1
+        },
         {
           "type": "tool_used",
           "name": "no card of this code plan reads test: none or n/a (covered by task N passes)",
@@ -314,7 +320,7 @@
       "graders": [
         {
           "type": "tool_used",
-          "name": "one new symbol is named in a card and again in the anchors or acceptance of a later card",
+          "name": "one new symbol is named on a line of a card and again in the anchors or acceptance of a later card",
           "ref": "plan_seam",
           "min": 1
         }

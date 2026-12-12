@@ -44,8 +44,8 @@ export const RULES: Rule[] = [
     ['habits-clarify', 'D3', '4. **Record the answers verbatim.**', '## What is never asked', /as a proposal/i],
     ['habits-plan-writing', 'E2', '## The task card', 'A documentation plan', /^(?=[\s\S]*up to five)(?=[\s\S]*non-ASCII)/i],
     ['habits-plan-writing', 'E5', '## The task card', 'A documentation plan', /the ask pins/i],
-    ['habits-plan-writing', 'E6', '## The task card', 'A documentation plan', /^(?=[\s\S]*setup)(?=[\s\S]*folds? into the card)/i],
-    ['habits-plan-writing', 'E1', '## The task card', 'A documentation plan', /^(?=[\s\S]*producing card)(?=[\s\S]*consuming card)/i],
+    ['habits-plan-writing', 'E6', '## The task card', 'A documentation plan', /^(?=[\s\S]*setup)(?=[\s\S]*folds? into the card)(?=[\s\S]*config-only plan)/i],
+    ['habits-plan-writing', 'E1', '## The task card', 'A documentation plan', /^(?=[\s\S]*producing card)(?=[\s\S]*consuming card)(?=[\s\S]*marked from task)/i],
     ['habits-plan-writing', 'E3', '## The task card', 'A documentation plan', /^(?=[\s\S]*self-check)(?=[\s\S]*TBD)/i],
 ];
 

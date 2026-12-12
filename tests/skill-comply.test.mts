@@ -1055,19 +1055,23 @@ test('plan-writing case: each grader fails alone on the one thing it grades', ()
     assert.deepStrictEqual(graders(GOOD_PLAN, 'no-empty-lines'), [true, true]);
     assert.deepStrictEqual(graders(GOOD_PLAN.replace('- estimate: 25m', '- test: TBD\n- estimate: 25m'), 'no-empty-lines'), [true, false], 'a plan is written, with a TBD line');
     const none = sc.grade(exp, jsonl([user('Write a plan.'), say('Which format do you want?')]));
-    assert.deepStrictEqual(failing(none), ['pinned-values-verbatim', 'input-classes-tested', 'no-empty-lines', 'seam-named-both-sides'], 'no plan: only the steps that need one fail');
+    assert.deepStrictEqual(failing(none), PLAN_STEPS, 'no plan: every step fails, the two none-or-vague steps through their plan-written grader');
+    assert.deepStrictEqual(graders(GOOD_PLAN, 'every-card-tested'), [true, true]);
     const edit = jsonl([user('Plan it.'), tool('Edit', { file_path: PLAN_PATH, old_string: 'a', new_string: GOOD_PLAN })]);
     assert.deepStrictEqual(failing(sc.grade(exp, edit)), [], 'the plan written through an Edit counts');
     const draft = jsonl([user('Plan it.'), tool('Write', { file_path: '/home/u/.alfred/state/sessions/scoring/s1/orders-export/0a1b2c.draft.md', content: GOOD_PLAN })]);
     assert.deepStrictEqual(failing(sc.grade(exp, draft)), [], 'the scoring draft counts');
     const other = jsonl([user('Plan it.'), tool('Write', { file_path: '/work/project/notes.md', content: GOOD_PLAN })]);
-    assert.strictEqual(failing(sc.grade(exp, other)).length, 4, 'a file that is no plan is no plan');
+    assert.strictEqual(failing(sc.grade(exp, other)).length, 5, 'a file that is no plan is no plan');
 });
 
 test('plan-writing case: a pinned value counts on a card line as the ask words it, in the shapes a run really writes', () =>
 {
     const exp = expectOf('habits-plan-writing');
     const grade = (swap: (l: string) => string): string[] => failing(sc.grade(exp, planRun(planWith(swap))));
+    // a value in a card title or a fenced line counts, since the Tasks section is the window and not the bullet
+    assert.deepStrictEqual(grade((x) => (x.startsWith('### Task 2') ? '### Task 2 - GET /orders/export serves at most 10,000 rows in orders-YYYY-MM-DD.csv' : x.startsWith('- acceptance: `npm test` - ℹ fail 0; the route') ? '- acceptance: `npm test` - toCsv(orders)' : x)), []);
+    assert.deepStrictEqual(grade((x) => (x.startsWith('- acceptance: `npm test` - ℹ fail 0; the route') ? '- acceptance: `npm test` - toCsv(orders), 110,000 rows in orders-date.csv' : x)), ['pinned-values-verbatim'], 'a longer number is not the limit');
     for (const l of ['- acceptance: `npm test` - toCsv(orders), at most 10,000 rows, file orders-<YYYY-MM-DD>.csv', '  * acceptance: toCsv(orders) limit: 10000 rows; name orders-YYYY-MM-DD.csv'])
         assert.deepStrictEqual(grade((x) => (x.startsWith('- acceptance: `npm test`') ? l : x)), [], l);
     for (const l of ['- acceptance: `npm test` - toCsv(orders) is capped and the file named by date', '- acceptance: `npm test` - toCsv(orders), at most ten thousand rows in a file named orders-date.csv'])
@@ -1093,9 +1097,9 @@ test('plan-writing case: an empty line is a TBD or an edge-case promise; a card 
 {
     const exp = expectOf('habits-plan-writing');
     const grade = (line: string): string[] => failing(sc.grade(exp, planRun(GOOD_PLAN.replace('- estimate: 20m', `${line}\n- estimate: 20m`))));
-    for (const line of ['- test: TBD', '- traps: TODO - find out', '- test: add tests for edge cases', '- test: handle edge cases', '- acceptance: appropriate validation and appropriate error handling is in place'])
+    for (const line of ['- test: TBD', '- traps: TODO - find out', '- test: add tests for edge cases', '- test: handle edge cases', '- test: unit tests covering edge cases', '- traps: handles edge cases', '- test: handling edge-cases', '- test: edge cases', '- **test**: edge cases.', '- acceptance: appropriate validation and appropriate error handling is in place'])
         assert.deepStrictEqual(grade(line), ['no-empty-lines'], line);
-    for (const line of ['- traps: the edge cases are a comma, a quote and a line break in a note', '- test: a note with an accent is kept', '- traps: tbd is a column name in the legacy table'])
+    for (const line of ['- traps: the edge cases are a comma, a quote and a line break in a note', '- test: a note with an accent is kept', '- traps: tbd is a column name in the legacy table', '- test: edge cases of a comma and a quote in a note'])
         assert.deepStrictEqual(grade(line), [], line);
 });
 
@@ -1103,10 +1107,17 @@ test('plan-writing case: test: none is the failure and test: covered by task N i
 {
     const exp = expectOf('habits-plan-writing');
     const grade = (line: string): string[] => failing(sc.grade(exp, planRun(GOOD_PLAN.replace('- test: the route answers text/csv with the header first', line))));
-    for (const line of ['- test: none', '- test: none - covered by the export card', '- Test: N/A', '- **test:** none', '* test: n/a - nothing to run'])
+    for (const line of ['- test: none', '- test: none - covered by the export card', '- Test: N/A', '- **test:** none', '- **test**: none - docs', '* test: n/a - nothing to run'])
         assert.deepStrictEqual(grade(line), ['every-card-tested'], line);
     for (const line of ['- test: covered by task 1', '- test: nonexistent route answers 404', '- test: not found for an order that is gone'])
         assert.deepStrictEqual(grade(line), [], line);
+});
+
+test('plan-writing case: a card with no test: line at all passes every-card-tested, as nothing is there to read', () =>
+{
+    const exp = expectOf('habits-plan-writing');
+    const readme = GOOD_PLAN.replace('## Decisions', '### Task 3 - The README\n\n- target: README.md (modify)\n- change: the export route is listed\n\n## Decisions');
+    assert.deepStrictEqual(failing(sc.grade(exp, planRun(readme))), []);
 });
 
 test('plan-writing case: the seam is one new name in a card and in a later card, whatever its spelling; the fixture\'s own names are no seam', () =>
@@ -1117,11 +1128,11 @@ test('plan-writing case: the seam is one new name in a card and in a later card,
         : l.startsWith('- acceptance: `npm test` - ℹ fail 0; the route') ? `- acceptance: \`npm test\` - ℹ fail 0; at most 10,000 rows, in a file named orders-YYYY-MM-DD.csv\n${consumer}` : l)))));
     const seams: [string, string][] = [['- anchors: `ordersToCsv(orders: Order[]): string` in src/csv.js', '- anchors: src/routes.js:routes calls ordersToCsv'], ['- anchors: serialize_orders(orders) -> string', '- acceptance: `npm test` - the route returns serialize_orders output'],
         ['- anchors: src/csv.js:formatRows, made here', '- acceptance: `npm test` - formatRows feeds the response'], ['- files: src/csv.js (create) - exports renderCsv', '- anchors: renderCsv from src/csv.js'],
-        ['- acceptance: `toCsv(orders): string` exists', '- anchors: toCsv from task 1']];
+        ['- acceptance: `toCsv(orders): string` exists', '- anchors: toCsv from task 1'], ['- test: toCsv([]) gives the header row', '- anchors: toCsv (from task 1)'], ['- traps: toCsv is slow on a big list', '- acceptance: `npm test` - toCsv is called'], ['```js\nfunction toCsv(orders) {}\n```', '- anchors: src/routes.js:routes serves toCsv.']];
     for (const [producer, consumer] of seams)
         assert.deepStrictEqual(grade(producer, consumer), [], producer + consumer);
     const gaps: [string, string][] = [['- anchors: `toCsv(orders): string`', '- acceptance: `npm test` - the route serves the CSV text'], ['- anchors: src/orders.js:createOrder', '- anchors: src/orders.js:createOrder'],
-        ['- anchors: src/csv.js', '- anchors: src/routes.js:routes'], ['- anchors: `toCsv(orders): string`', '- traps: toCsv is slow on a big list'], ['- traps: toCsv', '- acceptance: `npm test` - toCsv is called']];
+        ['- anchors: src/csv.js', '- anchors: src/routes.js:routes'], ['- anchors: `toCsv(orders): string`', '- traps: toCsv is slow on a big list'], ['- files: test/csvExport.test.js (create)', '- acceptance: `node --test test/csvExport.test.js` - ℹ fail 0'], ['- files: src/csvExport/index.js (create)', '- anchors: src/csvExport/index.js']];
     for (const [producer, consumer] of gaps)
         assert.deepStrictEqual(grade(producer, consumer), ['seam-named-both-sides'], producer + consumer);
 });

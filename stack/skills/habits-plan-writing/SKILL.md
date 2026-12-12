@@ -80,8 +80,8 @@ whole file, and never another ticket's plan in place of this shape.
   No extras, no section.
 - Before the cards, list up to five input classes the ask implies and no card tests - empty, very large, non-ASCII, concurrent. Each goes into the `test:` line of the card that owns the code, never into a new card or section.
 - A value the ask pins - a limit, a copy, a format - goes into the card verbatim.
-- Setup, config and docs fold into the card whose result needs them, never a card of their own. `test: covered by task N` stays for a card whose behaviour another card's test proves. `test: none - <reason>` stays only for a plan whose whole change is config or docs.
-- Where two cards share a seam, the producing card names the exact symbol and type it makes. The consuming card names the same symbol in its `anchors:` or `acceptance:` line. No new field.
+- Setup, config and docs fold into the card whose result needs them, never a card of their own. `test: covered by task N` stays for a card whose behaviour another card's test proves. `test: none - <reason>` stays only for a config-only plan; a docs plan takes the documentation card.
+- Where two cards share a seam, the producing card names the exact symbol and type it makes. The consuming card names the same symbol in its `anchors:` line (marked from task N) or its `acceptance:` line. No new field.
 - Before the first `sync`, run a self-check: each `Asked:` clause has a card, no line decides nothing ('TBD', 'add tests for edge cases'), names match across cards, no body is pasted.
 
 A documentation plan - pages, sections or docs files, no product code - takes the documentation card:
