@@ -100,10 +100,10 @@ test('an added hook named in settings.json stays off and says where it lives', (
     assert.deepStrictEqual(result.kept, [sharedOffLine('hook-a')]);
 });
 
-test('with no install record a local empty value stays as the user\'s shadow, as on the empty ledger', () =>
+test('with no install record a local empty value is reset like any local value, not kept as a shadow', () =>
 {
     const result = merge({ ledger: 'missing', local: state('', undefined, null), beneath: state('hook-x') });
-    assert.deepStrictEqual(result.write, { value: '', byStack: null });
+    assert.deepStrictEqual(result.write, { value: 'hook-x', byStack: 'hook-x' });
 });
 
 test('withoutProtective drops only the protective names, whole or with a part', () =>

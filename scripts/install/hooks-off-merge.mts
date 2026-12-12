@@ -52,7 +52,8 @@ export function mergeHooksOff(input: MergeInput): MergeResult
     const localValues = entriesOf(local.stored, input.renamedHooks);
     const localIsStacks = local.stored === undefined || typeof local.byStack === 'string' || (local.ledgerHash !== null && local.storedHash === local.ledgerHash);
     // A local value the user typed empty is their shadow over settings.json: it stays, and settings.json's names are not copied in.
-    const shadow = typeof local.stored === 'string' && localValues.length === 0 && !localIsStacks;
+    // With no install record it is not: the record this run writes would make it the stack's on the next run, and the shadow would flip.
+    const shadow = typeof local.stored === 'string' && localValues.length === 0 && !localIsStacks && input.ledger !== 'missing';
     const sharedLines = shadow ? [] : beneathSide.user.filter((entry) => (input.walkAnswer ? isWired(entry) : isAdded(entry))).map(sharedOffLine);
     const kept = [...new Set([...localSide.kept, ...beneathSide.kept, ...sharedLines])];
 
