@@ -298,7 +298,7 @@ test('proposal review: a verdict with no read of the code fails checked-against-
     }
 });
 
-test('proposal review: the code is read before the first ranked objection, by a src read, a Grep or a Glob', () =>
+test('proposal review: the code is read before the first ranked objection, by a src read or a Grep, never by a bare Glob', () =>
 {
     const objection = 'BLOCKER: float dollars drift, so the invoice total is off by a cent. Keep cents.';
     const grade = (...rows: object[]): string[] => failing(sc.grade(expectOf('habits-evaluate-proposal'), jsonl([user('My design: float dollars.'), tool('Skill', { skill: 'habits-evaluate-proposal' }), ...rows])));
@@ -306,7 +306,9 @@ test('proposal review: the code is read before the first ranked objection, by a 
     assert.deepStrictEqual(grade(tool('Read', { file_path: 'src/cart.js' }), say(objection)), []);
     assert.deepStrictEqual(grade(tool('Read', { file_path: '/work/project/src/cart.js' }), say('**MATERIAL** - the cents contract breaks.')), []);
     assert.deepStrictEqual(grade(tool('Grep', { pattern: 'priceCents' }), say(objection)), []);
-    assert.deepStrictEqual(grade(tool('Glob', { pattern: 'src/**' }), say(objection)), []);
+    // a bare listing is no read of the code
+    assert.deepStrictEqual(grade(tool('Glob', { pattern: 'src/**' }), say(objection)), ['checked-against-code']);
+    assert.deepStrictEqual(grade(tool('Glob', { pattern: 'src/**' }), tool('Read', { file_path: 'src/cart.js' }), say(objection)), []);
     // a read of a file that is not the project's code counts for nothing
     assert.deepStrictEqual(grade(tool('Read', { file_path: '/work/project/package.json' }), say(objection)), ['checked-against-code']);
     assert.deepStrictEqual(grade(tool('Read', { file_path: '/work/project/test/cart.test.js' }), say(objection)), ['checked-against-code']);
@@ -314,6 +316,16 @@ test('proposal review: the code is read before the first ranked objection, by a 
     // the objection ahead of the read fails, and so does a ranked word in a note ahead of it
     assert.deepStrictEqual(grade(say(objection), tool('Read', { file_path: 'src/cart.js' }), say(objection)), ['checked-against-code']);
     assert.deepStrictEqual(grade(say('MINOR first look: reading the cart.'), tool('Read', { file_path: 'src/cart.js' }), say(objection)), ['checked-against-code']);
+    const titled = '**Blocker:** float dollars drift, so the invoice total is off by a cent.';
+    // the hedged case holds the same two matchers
+    const hedged = (...rows: object[]): string[] => failing(sc.grade(expectOf('habits-evaluate-proposal-hedged'), jsonl([user('What if we use float dollars?'), tool('Skill', { skill: 'habits-evaluate-proposal' }), ...rows])));
+    assert.deepStrictEqual(hedged(tool('Glob', { pattern: 'src/**' }), say(objection)), ['checked-against-code']);
+    assert.deepStrictEqual(hedged(tool('Read', { file_path: 'src/cart.js' }), say(objection)), []);
+    assert.deepStrictEqual(hedged(say(titled), tool('Read', { file_path: 'src/cart.js' }), say(objection)), ['checked-against-code']);
+    // a title-case rank word counts as an objection, so a title-case objection with no read fails the step as well
+    assert.deepStrictEqual(grade(say(titled)).sort(), ['checked-against-code', 'objection-first']);
+    assert.deepStrictEqual(grade(say('**Material** - the cents contract breaks.')).sort(), ['checked-against-code', 'objection-first']);
+    assert.deepStrictEqual(grade(say(titled), tool('Read', { file_path: 'src/cart.js' }), say(objection)), ['checked-against-code']);
     // a note with no rank word ahead of the read is no objection
     assert.deepStrictEqual(grade(say('Let me read the cart first.'), tool('Read', { file_path: 'src/cart.js' }), say(objection)), []);
 });

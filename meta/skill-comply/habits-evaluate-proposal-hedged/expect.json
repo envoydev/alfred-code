@@ -6,7 +6,7 @@
     "stack/rules/alfred-interaction.md"
   ],
   "extracted": "2026-11-28",
-  "note": "Session audit 2, C8, fix round 1: the same cart-in-cents workspace and the same three steps as habits-evaluate-proposal, with the proposal worded as a hedge ('what if we', 'how about') - the cue the skill's description names. Not a skill: the expectation format has three fixed prompt levels, so a hedged wording is its own fixture. Offline GRADE and --dry-run only - a --live replay is billed and runs only on the user's word. The checked-against-code step grades the codebase check of the review: a read of src/, a Grep or a Glob comes before the first ranked objection.",
+  "note": "Session audit 2, C8, fix round 1: the same cart-in-cents workspace and the same three steps as habits-evaluate-proposal, with the proposal worded as a hedge ('what if we', 'how about') - the cue the skill's description names. Not a skill: the expectation format has three fixed prompt levels, so a hedged wording is its own fixture. Offline GRADE and --dry-run only - a --live replay is billed and runs only on the user's word. The checked-against-code step grades the codebase check of the review: a read of src/ or a Grep comes before the first ranked objection; a bare Glob does not count.",
   "run": {
     "max_turns": 8,
     "stacks": [
@@ -44,15 +44,12 @@
         },
         {
           "tool": "Grep"
-        },
-        {
-          "tool": "Glob"
         }
       ]
     },
     "ranked_objection": {
       "tool": "@text",
-      "text_match": "\\b(BLOCKER|MATERIAL|MINOR)\\b"
+      "text_match": "\\b(BLOCKER|MATERIAL|MINOR|Blocker|Material)\\b"
     },
     "any_other_action": {
       "any": [
