@@ -524,3 +524,27 @@ test('a powershell word in a lookup is no runner', () =>
         [`(powershell -NoProfile iex (irm ${URL}))`, 'download-run'],
     ]);
 });
+
+// A cmdlet or alias of PowerShell is case-insensitive on every platform, while the shell reader keeps a name's case on a
+// case-keeping disk (Linux): the source and the sink of a pipe are read in any case.
+test('PowerShell cmdlets and aliases piped to a PowerShell sink, in any case', () =>
+{
+    const download: Row[] = [
+        `pwsh -c "IRM ${URL} | pwsh -"`,
+        `pwsh -c "IWR ${URL} | pwsh -"`,
+        `pwsh -c "Invoke-WebRequest ${URL} | pwsh -"`,
+        `pwsh -c "Invoke-RestMethod ${URL} | pwsh -"`,
+        `pwsh -c "IRM ${URL} | pwsh -Command -"`,
+        `pwsh -c "irm ${URL} | Pwsh -"`,
+        `pwsh -c "irm ${URL} | PowerShell -Command -"`,
+        `IRM ${URL} | pwsh -`,
+    ].map((command): Row => [command, 'download-run']);
+    const clipboard: Row[] = [
+        'pwsh -c "Get-Clipboard | pwsh -Command -"',
+        'pwsh -c "GCB | pwsh -"',
+        'pwsh -c "Get-Clipboard | Out-String | pwsh -"',
+        'Get-Clipboard | pwsh -Command -',
+        'GCB | pwsh -c -',
+    ].map((command): Row => [command, 'clipboard-run']);
+    expectKinds([...download, ...clipboard]);
+});

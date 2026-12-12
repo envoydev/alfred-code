@@ -104,7 +104,7 @@ export function readsClipboard(command: string): boolean
     try
     {
         const text = String(command ?? '');
-        return commandWords(text).some((word) => CLIPBOARD_READERS.has(word.name)) || (text.toLowerCase().match(WORD_TOKEN) ?? []).some((word) => PS_CLIPBOARD_WORDS.has(word));
+        return commandWords(text).some((word) => CLIPBOARD_READERS.has(word.name.toLowerCase())) || (text.toLowerCase().match(WORD_TOKEN) ?? []).some((word) => PS_CLIPBOARD_WORDS.has(word));
     }
     catch
     {

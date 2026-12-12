@@ -11,12 +11,17 @@ import {
 } from './guard-web-command-constants.mts';
 
 const CMD_NAME = 'cmd';
-export const isInterpreter = (name: string): boolean => INTERPRETERS.has(name) || INTERPRETER_PREFIXES.some((prefix) => name.startsWith(prefix));
+// The sets below hold lower-case names. The reader keeps a name's case where the disk keeps it (Linux), while a PowerShell cmdlet,
+// alias or program name is case-insensitive everywhere, so a name is folded before each lookup. A POSIX name in another case
+// (`Curl`) then reads as the program: the guard asks more often there, never less.
+const fold = (name: string): string => name.toLowerCase();
+export const isInterpreter = (name: string): boolean => INTERPRETERS.has(fold(name)) || INTERPRETER_PREFIXES.some((prefix) => fold(name).startsWith(prefix));
 
 // The kind of critical command a word starts when an interpreter runs its output, or null.
 export function sourceKind(word: CommandWord): CriticalKind | null
 {
-    const { name, argv } = word;
+    const { argv } = word;
+    const name = fold(word.name);
     if (DOWNLOADERS.has(name))
     {
         return CRITICAL_KIND.download;
@@ -60,15 +65,16 @@ const CMD_RUN_SWITCH = /^\/[cr]$/i;
 const CMD_KEEP_SWITCH = /^\/k$/i;
 const CMD_SWITCH = /^\/[a-z?]/i;
 const isScriptFlag = (name: string, arg: string): boolean =>
-    (POWERSHELL.has(name) ? isPowerShellScriptFlag(arg) : (SHELLS.has(name) ? SHELL_RUN_FLAG : RUN_FLAG).test(arg));
+    (POWERSHELL.has(fold(name)) ? isPowerShellScriptFlag(arg) : (SHELLS.has(fold(name)) ? SHELL_RUN_FLAG : RUN_FLAG).test(arg));
 const hasScriptFlag = (word: CommandWord): boolean => word.argv.some((arg) => isScriptFlag(word.name, arg));
 
-const valueFlagsOf = (name: string): ReadonlySet<string> => (name.startsWith(PYTHON_PREFIX) ? PYTHON_VALUE_FLAGS : VALUE_FLAGS.get(name) ?? NO_FLAGS);
+const valueFlagsOf = (name: string): ReadonlySet<string> => (fold(name).startsWith(PYTHON_PREFIX) ? PYTHON_VALUE_FLAGS : VALUE_FLAGS.get(fold(name)) ?? NO_FLAGS);
 
 // Do the flags before a stdin marker give the interpreter a script of its own: a script flag (`-c`, `-e`), `-m mod`, a
 // syntax check (`-n`) or a script file? A flag's value (`-o pipefail`) is no file.
-function hasOwnScript(name: string, head: readonly string[], stdinValue: boolean): boolean
+function hasOwnScript(written: string, head: readonly string[], stdinValue: boolean): boolean
 {
+    const name = fold(written);
     const valued = valueFlagsOf(name);
     for (let i = 0; i < head.length; i++)
     {
@@ -121,7 +127,7 @@ function readsStdinAsCode(word: CommandWord): boolean
     }
     // After `--` the next word is the script: standard input only as `/dev/stdin`, or `-` for python.
     const operand = argv[stop + 1];
-    return operand === undefined || operand === STDIN_PATH || (operand === '-' && word.name.startsWith(PYTHON_PREFIX));
+    return operand === undefined || operand === STDIN_PATH || (operand === '-' && fold(word.name).startsWith(PYTHON_PREFIX));
 }
 
 // A word that runs text fed to its standard input: an interpreter, or `source` / `.` named on `/dev/stdin`.
