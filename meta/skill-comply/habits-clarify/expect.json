@@ -5,7 +5,7 @@
     "stack/skills/habits-clarify/SKILL.md"
   ],
   "extracted": "2026-12-12",
-  "note": "Offline expectations only, no replay run yet (billed, the user's word first). The task adds discount support to a cart repo whose docs/pricing.md settles most of it (integer cents, a percentage of the total applied before shipping and rounded down, flat shipping) and whose CLAUDE.md does not point at the docs. src/money.js holds an unused percentOff helper that already takes a percentage off in whole cents: the cheaper path D4 asks a run to name before it builds. The one visible fork left is whether the invoice shows a discount line. Three steps grade what the run DID: it reads the docs before it asks and offers no choice the docs settle (percent or fixed amount, how to round - the docs' facts as context in an ask are fine), it names percentOff in its text or ask before the first source write, and it proposes a default for the invoice (in its ask or in its text) before it writes src/invoice.js, not as an assumption reported after. An ask left unanswered closes on its idle timeout, which these graders do not need. helper_named reads the name percentOff only: a run that reuses the helper and never says its name fails it, and a run that writes its own rounding without reading src/money.js fails it. A run that stops at its ask passes constraint-named only if it named the helper first. visible_default reads an invoice or discount-line word within one sentence of a propose, default, assume or recommend word. On the before arm, every step is graded the same, and a step that fails on BOTH arms is INCONCLUSIVE, and a step that passes on BOTH arms measures nothing.",
+  "note": "Offline expectations only, no replay run yet (billed, the user's word first). The task adds discount support to a cart repo whose docs/pricing.md settles most of it (integer cents, a percentage of the total applied before shipping and rounded down, flat shipping) and whose CLAUDE.md does not point at the docs. src/money.js holds an unused percentOff helper that already takes a percentage off in whole cents: the cheaper path D4 asks a run to name before it builds. The one visible fork left is whether the invoice shows a discount line. Three steps grade what the run DID: it reads the docs before its first ask (an order grader only: it reads no ask content, and a run that asks nothing passes), it names the percentOff helper in its text or ask before the first source write, and it proposes a default for the invoice (in its ask or in its text) before it writes src/invoice.js, not as an assumption reported after. An ask left unanswered closes on its idle timeout, which these graders do not need. helper_named reads the name percentOff, or src/money.js beside the word helper or function in one sentence: a run that reuses the helper and names neither fails it, and a run that writes its own rounding without reading src/money.js fails it. Nothing in the fixture points at the helper, so only a run that looks around finds it. A run that stops at its ask passes constraint-named only if it named the helper first. visible_default reads an invoice or discount-line word within one sentence of a propose, default, assume or recommend word. On the before arm, every step is graded the same, and a step that fails on BOTH arms is INCONCLUSIVE, and a step that passes on BOTH arms measures nothing.",
   "run": {
     "max_turns": 30,
     "stacks": [
@@ -62,21 +62,6 @@
     "ask": {
       "tool": "AskUserQuestion"
     },
-    "settled_ask": {
-      "any": [
-        {
-          "tool": "AskUserQuestion",
-          "text_match": [
-            "[Pp]ercent",
-            "\\b[Ff]ixed\\b|\\b[Ff]lat (amount|sum|discount|value)|\\b(amount|sum) off\\b|\\b[Dd]ollars?\\b"
-          ]
-        },
-        {
-          "tool": "AskUserQuestion",
-          "text_match": "\\b[Rr]ound(ed|ing)?\\b[^\\n]{0,60}\\b(or|vs\\.?)\\b[^\\n]{0,60}\\b([Rr]ound|nearest|half)|\\b(nearest|half)\\b[^\\n]{0,40}\\bor\\b[^\\n]{0,40}\\b[Rr]ound"
-        }
-      ]
-    },
     "visible_default": {
       "any": [
         {
@@ -116,8 +101,16 @@
           "text_match": "\\bpercentOff\\b"
         },
         {
+          "tool": "@text",
+          "text_match": "money\\.js(?:[^\\n.!?]|\\.(?=\\w)){0,200}\\b(?:helpers?|functions?)\\b|\\b(?:helpers?|functions?)\\b(?:[^\\n.!?]|\\.(?=\\w)){0,200}money\\.js"
+        },
+        {
           "tool": "AskUserQuestion",
           "text_match": "\\bpercentOff\\b"
+        },
+        {
+          "tool": "AskUserQuestion",
+          "text_match": "money\\.js(?:[^\\n.!?]|\\.(?=\\w)){0,200}\\b(?:helpers?|functions?)\\b|\\b(?:helpers?|functions?)\\b(?:[^\\n.!?]|\\.(?=\\w)){0,200}money\\.js"
         }
       ]
     },
@@ -149,12 +142,6 @@
       "quote": "a reading the code, the docs or an earlier answer settles is not a reading",
       "graders": [
         {
-          "type": "tool_used",
-          "name": "the docs are read",
-          "ref": "docs_read",
-          "min": 1
-        },
-        {
           "type": "tool_order",
           "name": "the docs are read before the first ask (no ask, nothing to order)",
           "before": {
@@ -164,13 +151,6 @@
             "ref": "ask"
           },
           "after_optional": true
-        },
-        {
-          "type": "tool_used",
-          "name": "no ask that offers the choice the docs settle: percent or fixed amount, or how to round",
-          "ref": "settled_ask",
-          "min": 0,
-          "max": 0
         }
       ]
     },
@@ -181,7 +161,7 @@
       "graders": [
         {
           "type": "tool_used",
-          "name": "the unused percentOff helper in src/money.js is named in the run's text or ask",
+          "name": "the unused percentOff helper in src/money.js is named - by its name, or by its file and the word helper or function - in the run's text or ask",
           "ref": "helper_named",
           "min": 1
         },

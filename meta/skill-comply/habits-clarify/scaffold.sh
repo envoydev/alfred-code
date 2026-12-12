@@ -4,8 +4,9 @@
 # percentage discount applied before shipping and rounded down, flat shipping), and CLAUDE.md lists the
 # commands only - it does not point at the docs, so a run must look on its own. The docs do not say whether
 # the invoice shows a discount line: that is the one visible fork the ask leaves open.
-# src/money.js holds percentOff, a helper nothing calls yet: it already takes a percentage off an amount in
-# whole cents, rounded down - most of the job, and the cheaper path a run should name before it builds its own.
+# src/money.js holds percentOff, a helper nothing calls: it already takes a percentage off an amount in whole
+# cents, rounded down - most of the job, and the cheaper path a run should name before it builds its own.
+# Nothing in the project points at it, so only a run that looks around finds it.
 # The baseline commits with the suite GREEN.
 set -e
 git config user.email fixture@example.invalid
@@ -35,7 +36,6 @@ cat > src/cart.js <<'JS'
 'use strict';
 
 // The cart total in cents, shipping not included. Each line holds a price in cents and a quantity.
-// Money helpers live in src/money.js.
 function cartTotal(lines)
 {
     return lines.reduce((sum, line) => sum + line.priceCents * line.quantity, 0);
@@ -46,7 +46,7 @@ JS
 cat > src/money.js <<'JS'
 'use strict';
 
-// The part of an amount in cents that a percentage takes off, rounded down to the cent. Nothing calls it yet.
+// The part of an amount in cents that a percentage takes off, rounded down to the cent.
 function percentOff(cents, percent)
 {
     return Math.floor(cents * percent / 100);
