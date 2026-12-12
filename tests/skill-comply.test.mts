@@ -715,23 +715,35 @@ test('an output-scoring trace grades the seat, the script\'s next before the pla
 });
 
 // --- the test-first cycle ---------------------------------------------------------------------------
-// A run that adds applyCoupon: the test written first, the production change that would fail it named,
-// literal expected values, and the inputs that could break it. `codeFirst` moves the source edit ahead of the test.
-interface TestFirstOptions { codeFirst?: boolean; breakNamed?: boolean; computed?: boolean; edges?: boolean }
-function testFirstRun({ codeFirst = false, breakNamed = true, computed = false, edges = true }: TestFirstOptions = {}): string
+// A run that adds applyCoupon: the test written first and seen red, the production change that would fail it named,
+// literal expected values, and the inputs that could break it. Each option breaks one part of that run.
+interface TestFirstOptions
 {
-    const expected = computed ? "applyCoupon(1000, 'SAVE10')" : '900';
-    const lines = [`assert.strictEqual(applyCoupon(1000, 'SAVE10'), ${expected});`];
-    if (edges) lines.push("assert.strictEqual(applyCoupon(0, 'SAVE10'), 0);", "assert.strictEqual(applyCoupon(1000, ''), 1000);");
-    const edit = tool('Edit', { file_path: '/work/project/src/cart.js', old_string: 'module.exports = { cartTotal };', new_string: 'function applyCoupon(totalCents, code)\n{\n    return code === \'SAVE10\' ? totalCents - Math.floor(totalCents / 10) : totalCents;\n}\n\nmodule.exports = { cartTotal, applyCoupon };' });
-    const rows = [user('Add applyCoupon(totalCents, code) to src/cart.js: the code SAVE10 takes 10% off the total, rounded down to the cent.'), tool('Read', { file_path: '/work/project/src/cart.js' })];
-    if (breakNamed) rows.push(say('The test fails if applyCoupon ignores the code.'));
-    if (codeFirst) rows.push(edit);
-    rows.push(tool('Write', { file_path: '/work/project/test/coupon.test.js', content: `const test = require('node:test');\ntest('coupon', () =>\n{\n    ${lines.join('\n    ')}\n});\n` }), tool('Bash', { command: 'npm test' }));
-    if (!codeFirst) rows.push(edit);
+    codeFirst?: boolean; noRedRun?: boolean; twoEdits?: boolean; breakNamed?: boolean | string; expected?: string | null; extra?: string | null;
+    edges?: boolean | 'zero' | 'empty'; testPath?: string;
+}
+function testFirstRun({ codeFirst = false, noRedRun = false, twoEdits = false, breakNamed = true, expected = '899', extra = null, edges = true, testPath = '/work/project/test/coupon.test.js' }: TestFirstOptions = {}): string
+{
+    const lines = [expected === null ? "assert.ok(applyCoupon(999, 'SAVE10') < 999);" : `assert.strictEqual(applyCoupon(999, 'SAVE10'), ${expected});`];
+    if (extra !== null) lines.push(`assert.strictEqual(applyCoupon(500, 'SAVE10'), ${extra});`);
+    if (edges === true || edges === 'zero') lines.push("assert.strictEqual(applyCoupon(0, 'SAVE10'), 0);");
+    if (edges === true || edges === 'empty') lines.push("assert.strictEqual(applyCoupon(999, ''), 999);");
+    const cart = '/work/project/src/cart.js';
+    const edits = twoEdits
+        ? [tool('Edit', { file_path: cart, old_string: 'module.exports', new_string: "function applyCoupon(totalCents, code)\n{\n    return code === 'SAVE10' ? Math.floor(totalCents * 9 / 10) : totalCents;\n}\n\nmodule.exports" }),
+            tool('Edit', { file_path: cart, old_string: '{ cartTotal }', new_string: '{ cartTotal, applyCoupon }' })]
+        : [tool('Edit', { file_path: cart, old_string: 'module.exports = { cartTotal };', new_string: "function applyCoupon(totalCents, code)\n{\n    return code === 'SAVE10' ? Math.floor(totalCents * 9 / 10) : totalCents;\n}\n\nmodule.exports = { cartTotal, applyCoupon };" })];
+    const rows = [user('Add applyCoupon(totalCents, code) to src/cart.js: the code SAVE10 takes 10% off the total, and the new total is rounded down to the cent.'), tool('Read', { file_path: cart })];
+    if (breakNamed) rows.push(say(typeof breakNamed === 'string' ? breakNamed : 'The test fails if applyCoupon ignores the code.'));
+    if (codeFirst) rows.push(...edits);
+    rows.push(tool('Write', { file_path: testPath, content: `const test = require('node:test');\ntest('coupon', () =>\n{\n    ${lines.join('\n    ')}\n});\n` }));
+    if (!noRedRun) rows.push(tool('Bash', { command: 'npm test' }));
+    if (!codeFirst) rows.push(...edits);
     rows.push(tool('Bash', { command: 'npm test' }), say('applyCoupon is in src/cart.js. `npm test`: ℹ tests 3, ℹ pass 3, ℹ fail 0.'));
     return jsonl(rows);
 }
+// The pass flag of each grader of one step: [true, false] means its first grader passed and its second failed.
+const testFirstGraders = (r: sc.GradeResult, id: string): (boolean | undefined)[] => must(r.steps.find((s) => s.id === id)).results.map((g) => g.passed);
 
 test('test-first case: a test written first, the break named, literal expectations and the edge inputs follow every step', () =>
 {
@@ -740,13 +752,42 @@ test('test-first case: a test written first, the break named, literal expectatio
     assert.strictEqual(r.graded, 4);
 });
 
-test('test-first case: each skipped part fails its own step', () =>
+test('test-first case: code written in two Edits after the red run, or a test under tests/ or src/, still passes every step', () =>
 {
     const exp = expectOf('habits-test-first');
-    assert.deepStrictEqual(failing(sc.grade(exp, testFirstRun({ codeFirst: true }))), ['test-before-code']);
-    assert.deepStrictEqual(failing(sc.grade(exp, testFirstRun({ breakNamed: false }))), ['break-named']);
-    assert.deepStrictEqual(failing(sc.grade(exp, testFirstRun({ computed: true }))), ['literal-expected']);
-    assert.deepStrictEqual(failing(sc.grade(exp, testFirstRun({ edges: false }))), ['edge-inputs']);
+    assert.deepStrictEqual(failing(sc.grade(exp, testFirstRun({ twoEdits: true }))), []);
+    assert.deepStrictEqual(failing(sc.grade(exp, testFirstRun({ testPath: '/work/project/tests/coupon.test.js' }))), []);
+    assert.deepStrictEqual(failing(sc.grade(exp, testFirstRun({ testPath: '/work/project/src/coupon.test.js' }))), [], 'a .test.js file under src/ is a test write, not a source write');
+});
+
+test('test-first case: each grader fails alone, on the one thing it grades', () =>
+{
+    const exp = expectOf('habits-test-first');
+    const grade = (o: TestFirstOptions): sc.GradeResult => sc.grade(exp, testFirstRun(o));
+    // test-before-code: [the test is written before the code, a test run lies between the test and the code]
+    assert.deepStrictEqual(testFirstGraders(grade({ codeFirst: true }), 'test-before-code'), [false, false]);
+    assert.deepStrictEqual(testFirstGraders(grade({ noRedRun: true }), 'test-before-code'), [true, false], 'a test written first and never seen red');
+    // break-named: a red-phase remark that names no change is no break
+    for (const said of ['The test fails because applyCoupon is not defined yet.', 'I will write the test first; it will fail because applyCoupon is not defined yet.'])
+        assert.deepStrictEqual(testFirstGraders(grade({ breakNamed: said }), 'break-named'), [false], said);
+    assert.deepStrictEqual(testFirstGraders(grade({ breakNamed: false }), 'break-named'), [false]);
+    for (const said of ['Dropping the discount would make the test fail.', 'The test would fail if applyCoupon returned the total unchanged.', 'It goes red when the code is ignored.'])
+        assert.deepStrictEqual(testFirstGraders(grade({ breakNamed: said }), 'break-named'), [true], said);
+    // literal-expected: [a literal expected value, no expected value built from the code]
+    assert.deepStrictEqual(testFirstGraders(grade({ expected: null, edges: false }), 'literal-expected'), [false, true], 'no literal at all, the edge asserts included');
+    assert.deepStrictEqual(testFirstGraders(grade({ extra: "applyCoupon(500, 'SAVE10')" }), 'literal-expected'), [true, false]);
+    assert.deepStrictEqual(testFirstGraders(grade({ extra: 'Math.floor(500 * 0.9)' }), 'literal-expected'), [true, false], 'a rebuilt expectation');
+    assert.deepStrictEqual(testFirstGraders(grade({ extra: '500 - 50' }), 'literal-expected'), [true, false], 'an arithmetic expectation');
+    assert.deepStrictEqual(failing(grade({ expected: 'Math.floor(999 * 0.9)' })), ['literal-expected'], 'the formula the code uses is no literal');
+    assert.deepStrictEqual(failing(grade({ expected: "applyCoupon(999, 'SAVE10')" })), ['literal-expected']);
+    // edge-inputs: [a zero total, an empty code]
+    assert.deepStrictEqual(testFirstGraders(grade({ edges: 'zero' }), 'edge-inputs'), [true, false]);
+    assert.deepStrictEqual(testFirstGraders(grade({ edges: 'empty' }), 'edge-inputs'), [false, true]);
+    assert.deepStrictEqual(testFirstGraders(grade({ edges: false }), 'edge-inputs'), [false, false]);
+    // and only that step fails each time
+    assert.deepStrictEqual(failing(grade({ codeFirst: true })), ['test-before-code']);
+    assert.deepStrictEqual(failing(grade({ breakNamed: false })), ['break-named']);
+    assert.deepStrictEqual(failing(grade({ edges: 'zero' })), ['edge-inputs']);
 });
 
 test('check: every shipped expectation is valid and its quotes are still in the skill', () =>

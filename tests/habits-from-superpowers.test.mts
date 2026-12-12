@@ -34,7 +34,7 @@ export const RULES: Rule[] = [
     ['habits-test-first', 'B4', '1. **Write the test.**', '2. **Watch it fail', /production change/i],
     ['habits-test-first', 'B5', '1. **Write the test.**', '2. **Watch it fail', /hand-checked/i],
     ['habits-test-first', 'B3', '4. **See it green.**', '5. **Refactor', /no new warning/i],
-    ['habits-test-first', 'B8', 'Then the next behavior', '## A bug fix', /^(?=[\s\S]*unauthorized)(?=[\s\S]*malformed)/i],
+    ['habits-test-first', 'B8', 'Before leaving a behavior', '## A bug fix', /^(?=[\s\S]*unauthorized)(?=[\s\S]*malformed)/i],
     ['habits-test-first', 'B1', '## A bug fix', null, /^(?=[\s\S]*revert the fix)(?=[\s\S]*set aside)/i],
 ];
 

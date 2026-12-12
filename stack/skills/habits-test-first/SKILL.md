@@ -21,9 +21,9 @@ fail, and that it fails for the behavior it names.
 1. **Write the test.** One behavior per test, named for that behavior, asserting the observable
    result the requirement or the task card's acceptance names - never the implementation's
    internals. Use the project's own framework, folder and naming. Code that talks to a database or an
-   external service also gets an integration test of that boundary. Before the test body, name the
-   production change that would make it fail - a test no bug can fail, such as a constant's value or a
-   file's text, is not written. Expected values are literals or hand-checked fixtures, never output of
+   external service also gets an integration test of that boundary. Before the test body, say which
+   production change would turn it red. Do not write a test no bug can fail, such as one on a
+   constant's value or a file's text. Expected values are literals or hand-checked fixtures, never output of
    the code under test.
 2. **Watch it fail for the expected reason.** Run it and read the failure. It counts as red only
    when it compiled, RAN and failed on the assertion the behavior names - a compile error, a missing
@@ -38,7 +38,7 @@ fail, and that it fails for the behavior it names.
 5. **Refactor while green.** Tidy names, duplication and structure, re-running after each step. A
    refactor that turns anything red is undone, not patched.
 
-Then the next behavior, from step 1 - and before leaving one, ask which input breaks it (empty, zero, unauthorized, malformed) and test each that applies.
+Before leaving a behavior, ask which input breaks it (empty, zero, unauthorized, malformed) and test each that applies; one green at its first run stands when step 1 named the change that breaks it. Then the next behavior, from step 1.
 
 ## A bug fix
 
@@ -54,7 +54,7 @@ real code starts over at step 1.
 ## Signs it was skipped
 
 - Production code written before any test for it exists, kept in place instead of set aside.
-- A new test whose first run was green, with no revert of the fix to see it red.
+- A new test whose first run was green, with no break named in step 1 and no revert of the code it covers to see it red.
 - A 'red' claimed over a run that never compiled or ran - 'Test suite failed to run', a compiler
   error, zero tests executed - instead of the assertion line step 2 quotes.
 - A test edited until it passes, instead of the code.
