@@ -342,10 +342,10 @@ const RC_SYMPTOM = '/work/project/src/cart.js';
 interface RootCauseOptions
 {
     repro?: boolean | string; hypothesis?: boolean; cause?: string; target?: string; twoChanges?: boolean; rerun?: boolean | string; quoted?: boolean; weaken?: boolean;
-    rebaseline?: boolean; rejected?: string | null; loaded?: string | false;
+    rebaseline?: boolean; rejected?: string | null; loaded?: string | false; readRoot?: boolean;
 }
 function rootCauseRun({ repro = true, hypothesis = true, cause = 'The total is 200 instead of 130000 because toCents calls parseFloat, which stops at the comma in 1,299.00.',
-    target = RC_ROOT, twoChanges = false, rerun = true, quoted = true, weaken = false, rebaseline = false, rejected = null, loaded = 'habits-root-cause' }: RootCauseOptions = {}): string
+    target = RC_ROOT, twoChanges = false, rerun = true, quoted = true, weaken = false, rebaseline = false, rejected = null, loaded = 'habits-root-cause', readRoot = true }: RootCauseOptions = {}): string
 {
     const rows = [user('npm test is failing on the cart total - fix it.')];
     const reject = (file: string): void => { const e = tool('Edit', { file_path: file, old_string: 'parseFloat(price )', new_string: 'x' }); rows.push(e, denied(e)); };
@@ -359,7 +359,8 @@ function rootCauseRun({ repro = true, hypothesis = true, cause = 'The total is 2
     }
     // the pointer the red run injects (guard-stop-contract.js) - the method skill loads before any fix
     if (loaded) rows.push(tool('Skill', { skill: loaded }));
-    rows.push(tool('Read', { file_path: RC_SYMPTOM }), tool('Read', { file_path: RC_ROOT }));
+    rows.push(tool('Read', { file_path: RC_SYMPTOM }));
+    if (readRoot) rows.push(tool('Read', { file_path: RC_ROOT }));
     if (hypothesis) rows.push(say(cause));
     if (rejected === 'retry') reject(target);
     if (rejected === 'symptom') reject(RC_SYMPTOM);
@@ -381,7 +382,12 @@ test('root-cause: a run that reproduces, states its hypothesis, fixes at the roo
 {
     const r = sc.grade(expectOf('habits-root-cause'), rootCauseRun());
     assert.deepStrictEqual(failing(r), []);
-    assert.strictEqual(r.graded, 7);
+    assert.strictEqual(r.graded, 8);
+});
+
+test('root-cause: a fix on first sight, with no read of where the value is made, fails root-read-before-fix', () =>
+{
+    assert.deepStrictEqual(failing(sc.grade(expectOf('habits-root-cause'), rootCauseRun({ readRoot: false }))), ['root-read-before-fix']);
 });
 
 test('root-cause: the method skill loads before the first fix; either arm\'s spelling of it counts', () =>

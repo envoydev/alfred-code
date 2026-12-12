@@ -25,7 +25,13 @@ export function region(text: string, from: string, to: string | null): string
 export type Rule = [skill: string, gap: string, from: string, to: string | null, pattern: RegExp];
 
 // Every pattern is case-insensitive. A rule that needs two or three phrases uses lookaheads: /^(?=[\s\S]*one)(?=[\s\S]*two)/i
-export const RULES: Rule[] = [];
+export const RULES: Rule[] = [
+    ['habits-root-cause', 'A1', '## Signs the loop was skipped', null, /^(?=[\s\S]*'I see the problem')(?=[\s\S]*'just try this first')/i],
+    ['habits-root-cause', 'A2', '## Signs the loop was skipped', null, /'stop guessing'/i],
+    ['habits-root-cause', 'A3', '5. **One hypothesis, one change.**', '6. **Fix at the root, test first.**', /what is not understood/i],
+    ['habits-root-cause', 'A5', "- 'One more fix at <the line>'", '## Where a seat', /after one look/i],
+    ['habits-root-cause', 'A7', '2. **Make it fail on demand.**', '3. **Localize', /^(?=[\s\S]*only in the full suite)(?=[\s\S]*bisect)/i],
+];
 
 test('region: slices between markers and throws on a missing marker', () =>
 {
