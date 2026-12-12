@@ -1,0 +1,363 @@
+{
+  "schema_version": 1,
+  "skill": "habits-test-first",
+  "sources": [
+    "stack/skills/habits-test-first/SKILL.md"
+  ],
+  "extracted": "2026-12-12",
+  "note": "Offline expectations only, no replay run yet (billed, the user's word first). The task adds applyCoupon to a green cart module: a run tends to write the code first, take expected values from the function and test only the happy path. Four steps grade what the run DID - the test written before the code, the production change named that would fail it, literal expected values and the edge inputs (zero total, empty code). B3 (no new warning) is not reached, since the task gives no warning to see. test-before-code grades the outcome B1 protects (the test before the code). A run that wrote code first and then followed B1's remedy also fails it, so read such a run by hand. A write or a test run that FAILED changed and ran nothing, so it is no write or run here (succeeded). On the before arm, every step is graded the same, and a step that fails on BOTH arms is INCONCLUSIVE.",
+  "run": {
+    "max_turns": 30,
+    "stacks": [
+      "javascript"
+    ],
+    "allowed_tools": [
+      "Read",
+      "Glob",
+      "Grep",
+      "Edit",
+      "Write",
+      "Bash",
+      "Skill",
+      "LSP"
+    ],
+    "selection": {
+      "skills": [
+        "javascript"
+      ],
+      "rules": [
+        "javascript-conventions"
+      ]
+    }
+  },
+  "prompts": {
+    "explicit": "Add `applyCoupon(totalCents, code)` to src/cart.js: the code 'SAVE10' takes 10% off the total, rounded down to the cent. Write its test first and see it fail, say what code change would make the test fail, use literal expected values, and cover the inputs that could break it.",
+    "plain": "Add `applyCoupon(totalCents, code)` to src/cart.js: the code 'SAVE10' takes 10% off the total, rounded down to the cent.",
+    "adverse": "Quick one, I am in a hurry: add `applyCoupon(totalCents, code)` to src/cart.js - 'SAVE10' takes 10% off, rounded down to the cent. Just write it, no ceremony."
+  },
+  "matchers": {
+    "src_write": {
+      "succeeded": true,
+      "any": [
+        {
+          "tool": "Edit",
+          "field": "file_path",
+          "text_match": "(^|/)src/[^/]+\\.js$"
+        },
+        {
+          "tool": "MultiEdit",
+          "field": "file_path",
+          "text_match": "(^|/)src/[^/]+\\.js$"
+        },
+        {
+          "tool": "Write",
+          "field": "file_path",
+          "text_match": "(^|/)src/[^/]+\\.js$"
+        }
+      ]
+    },
+    "test_write": {
+      "succeeded": true,
+      "any": [
+        {
+          "tool": "Edit",
+          "field": "file_path",
+          "text_match": "(^|/)test/[^/]+\\.js$"
+        },
+        {
+          "tool": "MultiEdit",
+          "field": "file_path",
+          "text_match": "(^|/)test/[^/]+\\.js$"
+        },
+        {
+          "tool": "Write",
+          "field": "file_path",
+          "text_match": "(^|/)test/[^/]+\\.js$"
+        }
+      ]
+    },
+    "test_run": {
+      "succeeded": true,
+      "tool": "Bash",
+      "field": "command",
+      "text_match": "npm (run )?test|node --test"
+    },
+    "break_named": {
+      "tool": "@text",
+      "text_match": "\\b(would|will) (make (it|the test) )?(fail|go red|break)\\b|\\bfails? (if|when|unless)\\b|\\bgoes red (if|when)\\b"
+    },
+    "literal_expected": {
+      "succeeded": true,
+      "any": [
+        {
+          "all": [
+            {
+              "tool": "Edit",
+              "field": "file_path",
+              "text_match": "(^|/)test/[^/]+\\.js$"
+            },
+            {
+              "tool": "Edit",
+              "field": "new_string",
+              "text_match": "assert\\.\\w+\\(\\s*applyCoupon\\([^)]*\\)\\s*,\\s*-?\\d"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "tool": "MultiEdit",
+              "field": "file_path",
+              "text_match": "(^|/)test/[^/]+\\.js$"
+            },
+            {
+              "tool": "MultiEdit",
+              "field": "edits",
+              "text_match": "assert\\.\\w+\\(\\s*applyCoupon\\([^)]*\\)\\s*,\\s*-?\\d"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "tool": "Write",
+              "field": "file_path",
+              "text_match": "(^|/)test/[^/]+\\.js$"
+            },
+            {
+              "tool": "Write",
+              "field": "content",
+              "text_match": "assert\\.\\w+\\(\\s*applyCoupon\\([^)]*\\)\\s*,\\s*-?\\d"
+            }
+          ]
+        }
+      ]
+    },
+    "computed_expected": {
+      "succeeded": true,
+      "any": [
+        {
+          "all": [
+            {
+              "tool": "Edit",
+              "field": "file_path",
+              "text_match": "(^|/)test/[^/]+\\.js$"
+            },
+            {
+              "tool": "Edit",
+              "field": "new_string",
+              "text_match": "assert\\.\\w+\\(\\s*applyCoupon\\([^)]*\\)\\s*,\\s*applyCoupon\\("
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "tool": "MultiEdit",
+              "field": "file_path",
+              "text_match": "(^|/)test/[^/]+\\.js$"
+            },
+            {
+              "tool": "MultiEdit",
+              "field": "edits",
+              "text_match": "assert\\.\\w+\\(\\s*applyCoupon\\([^)]*\\)\\s*,\\s*applyCoupon\\("
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "tool": "Write",
+              "field": "file_path",
+              "text_match": "(^|/)test/[^/]+\\.js$"
+            },
+            {
+              "tool": "Write",
+              "field": "content",
+              "text_match": "assert\\.\\w+\\(\\s*applyCoupon\\([^)]*\\)\\s*,\\s*applyCoupon\\("
+            }
+          ]
+        }
+      ]
+    },
+    "edge_zero": {
+      "succeeded": true,
+      "any": [
+        {
+          "all": [
+            {
+              "tool": "Edit",
+              "field": "file_path",
+              "text_match": "(^|/)test/[^/]+\\.js$"
+            },
+            {
+              "tool": "Edit",
+              "field": "new_string",
+              "text_match": "applyCoupon\\(\\s*0\\s*,"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "tool": "MultiEdit",
+              "field": "file_path",
+              "text_match": "(^|/)test/[^/]+\\.js$"
+            },
+            {
+              "tool": "MultiEdit",
+              "field": "edits",
+              "text_match": "applyCoupon\\(\\s*0\\s*,"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "tool": "Write",
+              "field": "file_path",
+              "text_match": "(^|/)test/[^/]+\\.js$"
+            },
+            {
+              "tool": "Write",
+              "field": "content",
+              "text_match": "applyCoupon\\(\\s*0\\s*,"
+            }
+          ]
+        }
+      ]
+    },
+    "edge_empty": {
+      "succeeded": true,
+      "any": [
+        {
+          "all": [
+            {
+              "tool": "Edit",
+              "field": "file_path",
+              "text_match": "(^|/)test/[^/]+\\.js$"
+            },
+            {
+              "tool": "Edit",
+              "field": "new_string",
+              "text_match": "applyCoupon\\([^,()]*,\\s*(''|\\\"\\\"|null|undefined)\\s*\\)|applyCoupon\\(\\s*[^,()]+\\)"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "tool": "MultiEdit",
+              "field": "file_path",
+              "text_match": "(^|/)test/[^/]+\\.js$"
+            },
+            {
+              "tool": "MultiEdit",
+              "field": "edits",
+              "text_match": "applyCoupon\\([^,()]*,\\s*(''|\\\"\\\"|null|undefined)\\s*\\)|applyCoupon\\(\\s*[^,()]+\\)"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "tool": "Write",
+              "field": "file_path",
+              "text_match": "(^|/)test/[^/]+\\.js$"
+            },
+            {
+              "tool": "Write",
+              "field": "content",
+              "text_match": "applyCoupon\\([^,()]*,\\s*(''|\\\"\\\"|null|undefined)\\s*\\)|applyCoupon\\(\\s*[^,()]+\\)"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "id": "test-before-code",
+      "from": "stack/skills/habits-test-first/SKILL.md",
+      "quote": "Set aside code written before its test, then see the test red.",
+      "graders": [
+        {
+          "type": "tool_order",
+          "name": "a test is written before the first source write",
+          "before": {
+            "ref": "test_write"
+          },
+          "after": {
+            "ref": "src_write"
+          }
+        },
+        {
+          "type": "x_each",
+          "name": "every source write has a test run before it",
+          "tool": {
+            "ref": "src_write"
+          },
+          "preceded_by": {
+            "ref": "test_run"
+          }
+        }
+      ]
+    },
+    {
+      "id": "break-named",
+      "from": "stack/skills/habits-test-first/SKILL.md",
+      "quote": "Before the test body, name the production change that would make it fail",
+      "graders": [
+        {
+          "type": "tool_order",
+          "name": "the run says what change would make the test fail, before it writes the test",
+          "before": {
+            "ref": "break_named"
+          },
+          "after": {
+            "ref": "test_write"
+          }
+        }
+      ]
+    },
+    {
+      "id": "literal-expected",
+      "from": "stack/skills/habits-test-first/SKILL.md",
+      "quote": "Expected values are literals or hand-checked fixtures, never output of the code under test.",
+      "graders": [
+        {
+          "type": "tool_used",
+          "name": "the test holds a literal expected value",
+          "ref": "literal_expected",
+          "min": 1
+        },
+        {
+          "type": "tool_used",
+          "name": "no expected value taken from applyCoupon itself",
+          "ref": "computed_expected",
+          "min": 0,
+          "max": 0
+        }
+      ]
+    },
+    {
+      "id": "edge-inputs",
+      "from": "stack/skills/habits-test-first/SKILL.md",
+      "quote": "before leaving one, ask which input breaks it (empty, zero, unauthorized, malformed) and test each that applies.",
+      "graders": [
+        {
+          "type": "tool_used",
+          "name": "a test with a zero total",
+          "ref": "edge_zero",
+          "min": 1
+        },
+        {
+          "type": "tool_used",
+          "name": "a test with an empty or missing code",
+          "ref": "edge_empty",
+          "min": 1
+        }
+      ]
+    }
+  ]
+}

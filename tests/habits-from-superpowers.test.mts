@@ -31,6 +31,11 @@ export const RULES: Rule[] = [
     ['habits-root-cause', 'A3', '5. **One hypothesis, one change.**', '6. **Fix at the root, test first.**', /^(?=[\s\S]*what is not understood)(?=[\s\S]*Never report a cause that was not confirmed\.)/i],
     ['habits-root-cause', 'A5', "- 'One more fix at <the line>'", '## Where a seat', /do not call a red run flaky or environmental after one look/i],
     ['habits-root-cause', 'A7', '2. **Make it fail on demand.**', '3. **Localize', /^(?=[\s\S]*only in the full suite)(?=[\s\S]*bisect)/i],
+    ['habits-test-first', 'B4', '1. **Write the test.**', '2. **Watch it fail', /production change/i],
+    ['habits-test-first', 'B5', '1. **Write the test.**', '2. **Watch it fail', /hand-checked/i],
+    ['habits-test-first', 'B3', '4. **See it green.**', '5. **Refactor', /no new warning/i],
+    ['habits-test-first', 'B8', 'Then the next behavior', '## A bug fix', /^(?=[\s\S]*unauthorized)(?=[\s\S]*malformed)/i],
+    ['habits-test-first', 'B1', '## A bug fix', null, /^(?=[\s\S]*revert the fix)(?=[\s\S]*set aside)/i],
 ];
 
 test('region: slices between markers and throws on a missing marker', () =>

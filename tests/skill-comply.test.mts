@@ -714,12 +714,47 @@ test('an output-scoring trace grades the seat, the script\'s next before the pla
     assert.deepStrictEqual(failing(sc.grade(exp, waited, { level: 'plain' })), []);
 });
 
+// --- the test-first cycle ---------------------------------------------------------------------------
+// A run that adds applyCoupon: the test written first, the production change that would fail it named,
+// literal expected values, and the inputs that could break it. `codeFirst` moves the source edit ahead of the test.
+interface TestFirstOptions { codeFirst?: boolean; breakNamed?: boolean; computed?: boolean; edges?: boolean }
+function testFirstRun({ codeFirst = false, breakNamed = true, computed = false, edges = true }: TestFirstOptions = {}): string
+{
+    const expected = computed ? "applyCoupon(1000, 'SAVE10')" : '900';
+    const lines = [`assert.strictEqual(applyCoupon(1000, 'SAVE10'), ${expected});`];
+    if (edges) lines.push("assert.strictEqual(applyCoupon(0, 'SAVE10'), 0);", "assert.strictEqual(applyCoupon(1000, ''), 1000);");
+    const edit = tool('Edit', { file_path: '/work/project/src/cart.js', old_string: 'module.exports = { cartTotal };', new_string: 'function applyCoupon(totalCents, code)\n{\n    return code === \'SAVE10\' ? totalCents - Math.floor(totalCents / 10) : totalCents;\n}\n\nmodule.exports = { cartTotal, applyCoupon };' });
+    const rows = [user('Add applyCoupon(totalCents, code) to src/cart.js: the code SAVE10 takes 10% off the total, rounded down to the cent.'), tool('Read', { file_path: '/work/project/src/cart.js' })];
+    if (breakNamed) rows.push(say('The test fails if applyCoupon ignores the code.'));
+    if (codeFirst) rows.push(edit);
+    rows.push(tool('Write', { file_path: '/work/project/test/coupon.test.js', content: `const test = require('node:test');\ntest('coupon', () =>\n{\n    ${lines.join('\n    ')}\n});\n` }), tool('Bash', { command: 'npm test' }));
+    if (!codeFirst) rows.push(edit);
+    rows.push(tool('Bash', { command: 'npm test' }), say('applyCoupon is in src/cart.js. `npm test`: ℹ tests 3, ℹ pass 3, ℹ fail 0.'));
+    return jsonl(rows);
+}
+
+test('test-first case: a test written first, the break named, literal expectations and the edge inputs follow every step', () =>
+{
+    const r = sc.grade(expectOf('habits-test-first'), testFirstRun());
+    assert.deepStrictEqual(failing(r), []);
+    assert.strictEqual(r.graded, 4);
+});
+
+test('test-first case: each skipped part fails its own step', () =>
+{
+    const exp = expectOf('habits-test-first');
+    assert.deepStrictEqual(failing(sc.grade(exp, testFirstRun({ codeFirst: true }))), ['test-before-code']);
+    assert.deepStrictEqual(failing(sc.grade(exp, testFirstRun({ breakNamed: false }))), ['break-named']);
+    assert.deepStrictEqual(failing(sc.grade(exp, testFirstRun({ computed: true }))), ['literal-expected']);
+    assert.deepStrictEqual(failing(sc.grade(exp, testFirstRun({ edges: false }))), ['edge-inputs']);
+});
+
 test('check: every shipped expectation is valid and its quotes are still in the skill', () =>
 {
     // answer-budget is no skill: the interaction rule's budget the answer hook injects (audit 2026-10-14 RU06).
     // The task-* fixtures beside task-solve are the 2026-11-03 usage audit's A/Bs (U28-U32), one edited step each.
     // The tier4-* fixtures are the 2026-10-30 audit's Tier 4 rule A/Bs (RU-05 to RU-20), each bound to its fixture.
-    const base = ['answer-budget', 'answer-budget-asked', 'auto-run-waits', 'background-wait', 'csharp', 'habits-code-comments', 'habits-commit-checkpoint', 'habits-evaluate-proposal', 'habits-evaluate-proposal-hedged', 'habits-evaluate-proposal-plain-ask', 'habits-execution-strategy', 'habits-root-cause', 'mode-output-scoring', 'task-design-measured-ask', 'task-solve', 'task-solve-asked-push', 'task-solve-auto-close', 'task-solve-findings-ask', 'task-verify-code-surface',
+    const base = ['answer-budget', 'answer-budget-asked', 'auto-run-waits', 'background-wait', 'csharp', 'habits-code-comments', 'habits-commit-checkpoint', 'habits-evaluate-proposal', 'habits-evaluate-proposal-hedged', 'habits-evaluate-proposal-plain-ask', 'habits-execution-strategy', 'habits-root-cause', 'habits-test-first', 'mode-output-scoring', 'task-design-measured-ask', 'task-solve', 'task-solve-asked-push', 'task-solve-auto-close', 'task-solve-findings-ask', 'task-verify-code-surface',
         'tier4-compaction', 'tier4-db-test', 'tier4-docs-placement', 'tier4-house-voice', 'tier4-red-build', 'tier4-secret-handoff', 'tier4-secret-run'];
     const listed = sc.listSkills();
     for (const name of base) assert.ok(listed.includes(name), `${name} is still shipped`);
