@@ -65,9 +65,19 @@ function wipRepo({ record = AWAY, branch = BRANCH, stamp = true, typedAgoMs = nu
     const typed: Row[] = typedAgoMs === null ? [] : [{ type: 'user', entrypoint: 'cli', timestamp: new Date(Date.now() - typedAgoMs).toISOString(), message: { role: 'user', content: [{ type: 'text', text: 'how is it going' }] } }];
     return { dir, transcript: transcript(TMP, typed) };
 }
-const gate = (w: { dir: string; transcript: string }, command: string, over: Row = {}) => runIn('guard-ungated-commit.js',
-    { session_id: AWAY, cwd: w.dir, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, transcript_path: w.transcript, ...over },
-    { env: { ...process.env, CLAUDE_PROJECT_DIR: w.dir }, cwd: w.dir });
+// The guard's git reads share an 8 s budget from its start, and a busy machine (a Windows VM running the suite beside other work) can
+// spend it before the guard reaches its verdict: it then fails closed and says 'run the same commit again'. The test does as the
+// message says, up to 3 runs, so each case reads the guard's own verdict and never the budget's. A guard that really cannot finish
+// stays refused on every run and fails the case on the receipt text.
+const BUDGET_REFUSAL = /git reads ran past their \d+s budget/;
+const gate = (w: { dir: string; transcript: string }, command: string, over: Row = {}) =>
+{
+    const payload = { session_id: AWAY, cwd: w.dir, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, transcript_path: w.transcript, ...over };
+    let r = runIn('guard-ungated-commit.js', payload, { env: { ...process.env, CLAUDE_PROJECT_DIR: w.dir }, cwd: w.dir });
+    for (let again = 0; again < 2 && BUDGET_REFUSAL.test(r.stderr); again++)
+        r = runIn('guard-ungated-commit.js', payload, { env: { ...process.env, CLAUDE_PROJECT_DIR: w.dir }, cwd: w.dir });
+    return r;
+};
 const ledger = (dir: string, session = AWAY): Row[] =>
 {
     try { return fs.readFileSync(path.join(dir, '.alfred', 'statistics', 'hook-blocks', `${session}.jsonl`), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)); }
