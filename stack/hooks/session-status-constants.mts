@@ -34,6 +34,11 @@ export const MANAGED_MERGE = 'merge';
 // The control keys: they say how the sources combine, and a source holding only these is no policy source.
 export const MANAGED_CONTROL_KEYS: ReadonlySet<string> = new Set(['managedSourcesBehavior', 'wslInheritsWindowsSettings']);
 export const POLICY_TIMEOUT_MS = 5000;
+// The test switch: `npm test` sets it to '1' (scripts/hook-test-env.mts), and the plugin-list reader then skips the MDM and
+// registry reads for a read with no injected exec. It carries no ALFRED_CODE_ prefix, so the suite's env scrub keeps it. No
+// default sets it, and the permission-park hook never reads it.
+export const POLICY_OFF_KEY = 'ALFRED_TEST_NO_POLICY';
+export const POLICY_OFF_VALUE = '1';
 // The sweep (Part 3): a status file at the root younger than this may belong to a live session - the first age no
 // session leaves one (an unchanged file only has its time moved once past 24 hours) - and the root's exclude line.
 export const SWEEP_ROOT_MIN_AGE_MS = 25 * 3600 * 1000;

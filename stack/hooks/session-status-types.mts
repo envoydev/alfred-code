@@ -3,7 +3,7 @@ import { type ExecFileSyncOptionsWithStringEncoding } from 'child_process';
 
 export type Env = NodeJS.ProcessEnv;
 export type Payload = Record<string, unknown>;
-type Exec = (cmd: string, argv: string[], opts: ExecFileSyncOptionsWithStringEncoding) => string | Buffer;
+export type Exec = (cmd: string, argv: string[], opts: ExecFileSyncOptionsWithStringEncoding) => string | Buffer;
 export type Gate = () => unknown;
 export type GitCall = [string, string[], ExecFileSyncOptionsWithStringEncoding];
 export type WriteResult = 'skipped' | 'unchanged' | 'written';

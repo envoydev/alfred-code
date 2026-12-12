@@ -12,7 +12,7 @@ import { testGitEnv, verdictOf } from '../scripts/hook-test-env.mts';
 test('testGitEnv drops the caller repository and its config pins, and pins commit.gpgsign off', () =>
 {
     const env = testGitEnv({ PATH: '/bin', GIT_DIR: '/r/.git', GIT_WORK_TREE: '/w', GIT_INDEX_FILE: '/i', GIT_OBJECT_DIRECTORY: '/o', GIT_COMMON_DIR: '/c', GIT_CONFIG_PARAMETERS: "'commit.gpgsign'='true'", GIT_CONFIG_COUNT: '2', GIT_CONFIG_KEY_0: 'a.b', GIT_CONFIG_VALUE_0: 'c', GIT_CONFIG_KEY_1: 'd.e', GIT_CONFIG_VALUE_1: 'f', GIT_CONFIG_GLOBAL: '/g' });
-    assert.deepEqual(env, { PATH: '/bin', GIT_CONFIG_GLOBAL: '/g', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'false' });
+    assert.deepEqual(env, { PATH: '/bin', GIT_CONFIG_GLOBAL: '/g', GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'false', ALFRED_TEST_NO_POLICY: '1' });
 });
 
 test('a git init under testGitEnv makes the folder it runs in a repository and leaves the one GIT_DIR names', (t) =>

@@ -12,6 +12,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { POLICY_OFF_KEY, POLICY_OFF_VALUE } from '../stack/hooks/session-status-constants.mts';
 
 type Verdict = 0 | 2 | 'ask' | 'deny';
 interface HookRun { status?: number | null; code?: number | null; stdout?: unknown; stderr?: unknown }
@@ -103,7 +104,7 @@ export function testGitEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.Process
 {
     const out: NodeJS.ProcessEnv = {};
     for (const [key, value] of Object.entries(env)) if (!GIT_REPO_KEYS.has(key) && !GIT_CONFIG_PIN.test(key)) out[key] = value;
-    return { ...out, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'false' };
+    return { ...out, GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'commit.gpgsign', GIT_CONFIG_VALUE_0: 'false', [POLICY_OFF_KEY]: POLICY_OFF_VALUE };
 }
 
 // `ownTmp`: the suite and every hook it spawns get a temp dir of their own (TMPDIR, TEMP and TMP), removed after

@@ -523,7 +523,33 @@ test('a null MDM tier for a plist that exists parks through gatherFacts', async 
     const plist = path.join(TMP, `mdm-${++seq}.plist`);
     fs.writeFileSync(plist, 'not a plist');
     const payload = payloadOf(p, 'Read', { file_path: 'src/a.ts' });
-    assert.strictEqual(gatherFacts(payload, envOf(p), () => []).askRule, false, 'no plist');
-    assert.strictEqual(gatherFacts(payload, envOf(p), () => [plist]).askRule, true, 'a plist that exists and was not read');
-    assert.strictEqual(gatherFacts(payload, envOf(p), () => [path.join(TMP, 'absent.plist')]).askRule, false, 'a plist that is not there');
+    // The exec seam keeps the case off the machine's own profile: an empty profile, and a read that fails.
+    const empty = () => '{}';
+    const failing = () => { throw new Error('plutil failed'); };
+    assert.strictEqual(gatherFacts(payload, envOf(p), () => [], empty).askRule, false, 'no plist');
+    assert.strictEqual(gatherFacts(payload, envOf(p), () => [plist], failing).askRule, true, 'a plist that exists and was not read');
+    assert.strictEqual(gatherFacts(payload, envOf(p), () => [path.join(TMP, 'absent.plist')], empty).askRule, false, 'a plist that is not there');
+});
+
+test('the park hook reads the registry tier while the test switch is on', { skip: process.platform === 'win32' && 'the stub reg is a shell script' }, async (t) =>
+{
+    const { gatherFacts } = await import('../stack/hooks/permission-park-effects.mts');
+    const bin = fs.mkdtempSync(path.join(TMP, 'reg-bin-'));
+    const marker = path.join(bin, 'marker');
+    fs.writeFileSync(path.join(bin, 'reg'), `#!/bin/sh\necho "$@" >> '${marker}'\n`, { mode: 0o755 });
+    const oldPath = process.env.PATH;
+    const oldKey = process.env.ALFRED_TEST_NO_POLICY;
+    const oldPlatform = Object.getOwnPropertyDescriptor(process, 'platform') as PropertyDescriptor;
+    t.after(() =>
+    {
+        process.env.PATH = oldPath;
+        if (oldKey === undefined) delete process.env.ALFRED_TEST_NO_POLICY; else process.env.ALFRED_TEST_NO_POLICY = oldKey;
+        Object.defineProperty(process, 'platform', oldPlatform);
+    });
+    process.env.PATH = `${bin}${path.delimiter}${oldPath}`;
+    process.env.ALFRED_TEST_NO_POLICY = '1';
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    const p = project();
+    gatherFacts(payloadOf(p, 'Read', { file_path: 'src/a.ts' }), envOf(p), () => []);
+    assert.strictEqual(fs.readFileSync(marker, 'utf8').trim().split('\n').length, 2, 'the machine and user keys are read with the switch on');
 });

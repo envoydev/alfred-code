@@ -3,7 +3,7 @@ import os from 'os';
 import path from 'path';
 import { execFileSync } from 'child_process';
 import type { Deps, DepsInput, Env, ManagedOptions } from './session-status-types.mts';
-import { MANAGED_CONTROL_KEYS, MANAGED_DROPIN_DIR, MANAGED_MERGE, MDM_DIR, MDM_DOMAIN, POLICY_KEYS, POLICY_TIMEOUT_MS, POLICY_VALUE, READER_PLUGIN_RE, REG_VALUE_RE, REMOTE_CACHE_MAX_MS, REMOTE_SETTINGS_FILE, SETTINGS_FILE } from './session-status-constants.mts';
+import { MANAGED_CONTROL_KEYS, MANAGED_DROPIN_DIR, MANAGED_MERGE, MDM_DIR, MDM_DOMAIN, POLICY_KEYS, POLICY_OFF_KEY, POLICY_OFF_VALUE, POLICY_TIMEOUT_MS, POLICY_VALUE, READER_PLUGIN_RE, REG_VALUE_RE, REMOTE_CACHE_MAX_MS, REMOTE_SETTINGS_FILE, SETTINGS_FILE } from './session-status-constants.mts';
 import { depsOf, layoutOf } from './session-status-base.mts';
 
 
@@ -95,6 +95,12 @@ export function managedSources(env: Env, d: Deps, opts: ManagedOptions): { sourc
     user: policy && process.platform === 'win32' ? registryTier(d, POLICY_KEYS.user) : null,
   };
 }
+// The options the plugin-list reader hands `managedSources`: the policy tiers go off when `env` holds the test switch and no
+// exec was injected. A test that injects an exec keeps its reads, and any other value of the key reads as unset.
+export function policyOpts(opts: ManagedOptions, env: Env, injected: boolean): ManagedOptions {
+  if (injected || opts.policy !== true || env[POLICY_OFF_KEY] !== POLICY_OFF_VALUE) return opts;
+  return { ...opts, policy: false };
+}
 // The `enabledPlugins` keys set to true: the user's, project and local files merged (a later one wins per key), then the
 // managed tier on top - the one reader of the plugins a session loads: the status-file gate below and the installer's
 // recommendations read it. Any failure reads as none.
@@ -105,7 +111,8 @@ export function enabledPluginKeys(root: string | null, env: Env | null | undefin
     if (!root || !d.layout) return [];
     const merged: Record<string, unknown> = {};
     for (const file of settingsLayers(root, source, d)) Object.assign(merged, enabledPluginsIn(settingsOf(file)));
-    const tier = managedSources(source, d, opts);
+    // The switch is the process's own env: the callers pass a session's env, which a test builds by hand.
+    const tier = managedSources(source, d, policyOpts(opts, process.env, deps?.exec !== undefined));
     Object.assign(merged, managedPlugins(tier.sources, tier.user));
     return Object.keys(merged).filter((key) => merged[key] === true);
   } catch { return []; }

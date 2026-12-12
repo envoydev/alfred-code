@@ -15,6 +15,7 @@ import { runBookCommands } from './permission-park-runbook.mts';
 import { MANAGED_DROPIN_DIR, MDM_DIR, MDM_DOMAIN, REMOTE_SETTINGS_FILE } from './session-status-constants.mts';
 import { depsOf } from './session-status-base.mts';
 import { managedSources } from './session-status-managed.mts';
+import type { Exec } from './session-status-types.mts';
 import type { ParkFacts, SettingsSource } from './permission-park-types.mts';
 
 type Payload = Record<string, unknown>;
@@ -97,14 +98,14 @@ const accountOf = (env: Env): string => env.CLAUDE_CONFIG_DIR || path.join(os.ho
 // it, an MDM profile that did not read, and the managed file with its drop-ins read one by one (so an unparseable one counts, which
 // the merge would drop). The registry tier of Windows is read through `reg query`, which fails the same way for a missing key and for
 // a failure: a failed read there is not told apart (a known gap).
-function askSources(root: string, env: Env, plists: () => string[]): Array<SettingsSource | Record<string, unknown> | null>
+function askSources(root: string, env: Env, plists: () => string[], exec?: Exec): Array<SettingsSource | Record<string, unknown> | null>
 {
     const account = accountOf(env);
     const files = [path.join(account, 'settings.json'), path.join(root, '.claude', 'settings.json'), path.join(root, '.claude', 'settings.local.json')];
     const mode = modeFile(root);
     if (!files.includes(mode)) files.push(mode);
     const managed = managedSettingsFile(process.platform, env);
-    const tiers = managedSources(env, depsOf({ env }), { policy: true });
+    const tiers = managedSources(env, depsOf({ env, exec }), { policy: true });
     const mdm = process.platform === 'darwin' ? mdmGaps(tiers.sources[1] ?? null, plists(), existsAt) : [];
     return [...files.map(sourceOf), sourceOf(path.join(account, REMOTE_SETTINGS_FILE)), ...tiers.sources, tiers.user, ...mdm, sourceOf(managed), ...dropIns(managed)];
 }
@@ -159,8 +160,9 @@ function transcriptReadable(payload: Payload): boolean
 const textOf = (v: unknown): string => (typeof v === 'string' ? v : '');
 
 // The facts of one PermissionRequest payload. Nothing defaults to a wide value: a root or a cwd that is missing stays '', which
-// the decision's checks park on.
-export function gatherFacts(payload: Payload, env: Env, plists: () => string[] = mdmPlists): ParkFacts
+// the decision's checks park on. `exec` is a test seam for the policy reads: the hook's own call passes none, and no environment
+// key turns a read off here.
+export function gatherFacts(payload: Payload, env: Env, plists: () => string[] = mdmPlists, exec?: Exec): ParkFacts
 {
     const given = textOf(env.CLAUDE_PROJECT_DIR) || textOf(payload.cwd);
     const root = given ? realOf(given) : '';
@@ -173,7 +175,7 @@ export function gatherFacts(payload: Payload, env: Env, plists: () => string[] =
     const awarenessReal = awareness ? realOf(awareness) : '';
     const account = accountOf(env);
     const accountAbsolute = path.isAbsolute(account);
-    const askFiles = root && accountAbsolute ? askSources(root, env, plists) : [];
+    const askFiles = root && accountAbsolute ? askSources(root, env, plists, exec) : [];
     return {
         mode: modeValue === undefined || modeValue === null ? null : String(modeValue),
         tool: textOf(payload.tool_name),

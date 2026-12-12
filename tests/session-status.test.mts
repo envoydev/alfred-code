@@ -1907,3 +1907,44 @@ test('modesLine: a guard level other than medium is listed last', () =>
     assert.strictEqual(S().modesLine({ autoRun: true, guardLevel: 'loud' }), 'Modes ON: auto-run');
     assert.strictEqual(S().modesLine({ autoRun: false, guardLevel: 'medium' }), '');
 });
+
+// The test switch (ALFRED_TEST_NO_POLICY): the plugin-list reader skips the MDM and registry reads for an uninjected read.
+const MANAGED = await import('../stack/hooks/session-status-managed.mts');
+
+test('policyOpts: the test switch turns the policy tiers off for an uninjected read only', () =>
+{
+    assert.deepStrictEqual(MANAGED.policyOpts({ policy: true }, { ALFRED_TEST_NO_POLICY: '1' }, false), { policy: false });
+    assert.deepStrictEqual(MANAGED.policyOpts({ policy: true }, { ALFRED_TEST_NO_POLICY: '1' }, true), { policy: true }, 'an injected exec keeps the reads');
+    assert.deepStrictEqual(MANAGED.policyOpts({ policy: true }, { ALFRED_TEST_NO_POLICY: '0' }, false), { policy: true });
+    assert.deepStrictEqual(MANAGED.policyOpts({ policy: true }, { ALFRED_TEST_NO_POLICY: 'true' }, false), { policy: true });
+    assert.deepStrictEqual(MANAGED.policyOpts({ policy: true }, { ALFRED_TEST_NO_POLICY: '' }, false), { policy: true });
+    assert.deepStrictEqual(MANAGED.policyOpts({ policy: true }, {}, false), { policy: true }, 'the key unset');
+    assert.deepStrictEqual(MANAGED.policyOpts({ managedFile: 'x' }, { ALFRED_TEST_NO_POLICY: '1' }, false), { managedFile: 'x' });
+});
+
+test('enabledPluginKeys starts no reg while the test switch is on, and does with it off', { skip: process.platform === 'win32' && 'the stub reg is a shell script' }, (t) =>
+{
+    const bin = fs.mkdtempSync(path.join(TMP, 'reg-bin-'));
+    const marker = path.join(bin, 'marker');
+    fs.writeFileSync(path.join(bin, 'reg'), `#!/bin/sh\necho "$@" >> '${marker}'\n`, { mode: 0o755 });
+    const oldPath = process.env.PATH;
+    const oldKey = process.env.ALFRED_TEST_NO_POLICY;
+    const oldPlatform = Object.getOwnPropertyDescriptor(process, 'platform') as PropertyDescriptor;
+    t.after(() =>
+    {
+        process.env.PATH = oldPath;
+        if (oldKey === undefined) delete process.env.ALFRED_TEST_NO_POLICY; else process.env.ALFRED_TEST_NO_POLICY = oldKey;
+        Object.defineProperty(process, 'platform', oldPlatform);
+    });
+    process.env.PATH = `${bin}${path.delimiter}${oldPath}`;
+    Object.defineProperty(process, 'platform', { value: 'win32' });
+    const g = gateSetup();
+    const read = () => MANAGED.enabledPluginKeys(g.root, { CLAUDE_CONFIG_DIR: g.account }, {}, { policy: true });
+    delete process.env.ALFRED_TEST_NO_POLICY;
+    read();
+    assert.strictEqual(fs.readFileSync(marker, 'utf8').trim().split('\n').length, 2, 'the key unset: the machine and user keys are read');
+    fs.rmSync(marker);
+    process.env.ALFRED_TEST_NO_POLICY = '1';
+    read();
+    assert.ok(!fs.existsSync(marker), 'the key set: no reg starts');
+});
