@@ -423,7 +423,8 @@ test('fix 4 - the run book filter', () =>
 test('fix 5 - the fold reaches the operand check', () =>
 {
     const f = shell('cat src/a.ts');
-    const upper = R.toUpperCase();
+    // forward slashes: a backslash in a git pathspec is a glob escape, so the hook parks it on purpose, and a Windows folder reads the same with them
+    const upper = R.toUpperCase().replace(/\\/g, '/');
     assert.strictEqual(shellAllowed(`cat ${upper}/src/a.ts`, f, true), true);
     assert.strictEqual(shellAllowed(`cat ${upper}/src/a.ts`, f, false), false);
     assert.strictEqual(shellAllowed(`git diff --stat ${upper}/src/a.ts`, f, true), true);
