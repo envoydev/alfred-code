@@ -53,6 +53,7 @@ export const RULES: Rule[] = [
     ['habits-execution-strategy', 'F3', '## Model - what each part runs on', '## The verdict', /same brief/i],
     ['habits-evaluate-proposal', 'G1', '## The review', '- Lead with the strongest objection', /this codebase/i],
     ['habits-evaluate-proposal', 'G2', '## The review', null, /^(?=[\s\S]*callers)(?=[\s\S]*removal)/i],
+    ['habits-commit-checkpoint', 'H1', 'never the pre-merge tip', '1. Name what is going out', /merged tree/i],
 ];
 
 test('region: slices between markers and throws on a missing marker', () =>
