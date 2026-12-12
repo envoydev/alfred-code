@@ -14,7 +14,7 @@ const ABSENT: FileState = { stored: undefined, byStack: undefined, ledgerHash: n
 const state = (stored: unknown, byStack?: unknown, row: string | null = null): FileState =>
     ({ stored, byStack, ledgerHash: row, storedHash: typeof stored === 'string' ? hashOf(stored) : null });
 
-const input = (over: Partial<MergeInput>): MergeInput => ({ local: ABSENT, beneath: ABSENT, ledger: 'stamp', derived: [], wired: ['hook-a', 'hook-b', 'hook-c'],
+const input = (over: Partial<MergeInput>): MergeInput => ({ local: ABSENT, beneath: ABSENT, ledger: 'stamp', derived: [], wired: ['hook-a', 'hook-b', 'hook-c'], added: [],
     walkAnswer: false, renamedHooks: {}, protective: PROTECTIVE, ...over });
 const merge = (over: Partial<MergeInput>): MergeResult => mergeHooksOff(input(over));
 const written = (result: MergeResult): { value: string; byStack: string | null } => { assert.ok(result.write, 'a write'); return result.write; };
@@ -53,12 +53,44 @@ test('legacy: no stamp keeps the value but every protective guard, and says so',
     assert.deepStrictEqual(result.kept, [KEPT_NO_STAMP_LINE, guardBackLine('guard-secret-value'), guardBackLine('guard-catastrophic-rm:part')]);
 });
 
-test('legacy: no stamp with the guard typed in settings.json shadows it, never leaves it to apply', () =>
+test('legacy: no stamp with the guard typed in settings.json leaves it to apply as typed, run after run', () =>
 {
-    const result = merge({ ledger: 'none', beneath: state('guard-secret-value,hook-x') });
-    assert.deepStrictEqual(result.write, { value: 'hook-x', byStack: 'hook-x' });
-    assert.strictEqual(result.remove, false);
-    assert.deepStrictEqual(result.kept, [KEPT_NO_STAMP_LINE, guardBackLine('guard-secret-value')]);
+    for (const ledger of ['none', 'stamp'] as const)
+    {
+        const result = merge({ ledger, beneath: state('guard-secret-value,hook-x') });
+        assert.strictEqual(result.remove, true, `${ledger}: the local file is left to settings.json`);
+        assert.strictEqual(result.write, null);
+        assert.deepStrictEqual(result.kept, []);
+    }
+});
+
+test('legacy: no ledger leaves a settings.json value to apply as typed', () =>
+{
+    const result = merge({ ledger: 'missing', beneath: state('guard-secret-value,hook-x') });
+    assert.strictEqual(result.remove, true);
+    assert.deepStrictEqual(result.kept, []);
+});
+
+test('a settings.json value with a row at its hash is the stack\'s and is not kept', () =>
+{
+    const result = written(merge({ beneath: state('hook-x', undefined, hashOf('hook-x')) }));
+    assert.strictEqual(result.value, '');
+});
+
+test('a local empty value the user typed stays as their shadow over settings.json', () =>
+{
+    for (const row of [null, hashOf('x')])
+    {
+        const result = merge({ local: state('', undefined, row), beneath: state('hook-x') });
+        assert.deepStrictEqual(result.write, { value: '', byStack: null });
+        assert.strictEqual(result.remove, false);
+    }
+});
+
+test('an added hook is un-typed from the local list on any run, a settings.json name stays', () =>
+{
+    const result = written(merge({ added: ['hook-a', 'hook-x'], local: state('hook-a,hook-b'), beneath: state('hook-x') }));
+    assert.strictEqual(result.value, 'hook-b,hook-x');
 });
 
 test('a record splits the list: the stack\'s names go when wired, the typed stay', () =>

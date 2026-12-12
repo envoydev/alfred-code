@@ -12,6 +12,7 @@ export interface MergeInput
     ledger: LedgerKind;
     derived: readonly string[];
     wired: readonly string[];
+    added: readonly string[];
     walkAnswer: boolean;
     renamedHooks: Readonly<Record<string, string>>;
     protective: ReadonlySet<string>;

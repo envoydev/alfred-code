@@ -10,7 +10,7 @@ import test from 'node:test';
 import * as rt from '../scripts/install/runtime.mts';
 import { seedRun, POSIX_ONLY, updateInstalled, plantSharedInstall } from '../scripts/seed-sandbox.mts';
 import { OFF_KEY, BY_KEY, SELECTION, PLUGINS, COPY_ROUTE, TYPED, STACK_OFF, PART, readJson, localFile, sharedFile, hookFile, wiresHook, writeKey, keyAt, hasKey, selectionWiring, bareInstall } from '../scripts/hooks-off-sandbox.mts';
-import { KEPT_NO_STAMP_LINE } from '../scripts/install/hooks-off-constants.mts';
+import { KEPT_NO_STAMP_LINE, RESET_LINE } from '../scripts/install/hooks-off-constants.mts';
 import type { SettingsFile } from '../scripts/hooks-off-sandbox.mts';
 
 const require = createRequire(import.meta.url);
@@ -135,6 +135,7 @@ test('a selection that wires a hook the stack named off turns it back on and kee
         } });
     assert.deepStrictEqual(csv(steps[0]?.list), [STACK_OFF, TYPED].sort());
     assert.strictEqual(steps[0]?.record, STACK_OFF);
+    assert.strictEqual(steps[0]?.wired, false, 'the hook the stack named off is not wired');
     assert.strictEqual(steps[1]?.list, TYPED);
     assert.strictEqual(steps[1]?.record, '');
     assert.strictEqual(steps[1]?.wired, true, 'the hook the stack named off is wired again');
@@ -200,6 +201,96 @@ test('the plugin route seeds and answers as before', POSIX_ONLY, () =>
     const answered = seedRun<Seen>(['install'], selectionWiring(SELECTION, [STACK_OFF]), { plugins: PLUGINS, env: {}, inspect: seen }).result;
     assert.strictEqual(answered.list, STACK_OFF);
     assert.strictEqual(answered.record, undefined);
+});
+
+const GUARD = 'guard-secret-value';
+const stampOf = (repo: string): string => path.join(repo, '.claude', 'alfred-code.stamp');
+// The install record of an older stamp: its managed-* lines, which `readLedger` reads, are gone.
+const stripLedger = (repo: string): void => fs.writeFileSync(stampOf(repo), fs.readFileSync(stampOf(repo), 'utf8').split('\n').filter((line) => !line.startsWith('managed-')).join('\n'));
+const effective = (repo: string): string[] => csv(hasKey(localFile(repo), OFF_KEY) ? keyAt(localFile(repo)) : keyAt(sharedFile(repo)));
+
+test('a protective guard typed in settings.json with no stamp stays as typed on the second run, and the second run changes nothing', POSIX_ONLY, () =>
+{
+    const { steps } = seedRun<null, { text: string; shared: string; list: string[] }>(['install', 'install'], SELECTION, { plugins: PLUGINS, env: COPY_ROUTE,
+        prepare: (repo) => writeKey(sharedFile(repo), `${GUARD},${TYPED}`),
+        each: (repo) => ({ text: fs.readFileSync(localFile(repo), 'utf8'), shared: fs.readFileSync(sharedFile(repo), 'utf8'), list: effective(repo) }) });
+    for (const step of steps) assert.deepStrictEqual(step?.list, [GUARD, TYPED].sort(), 'the value applies as typed');
+    assert.strictEqual(steps[1]?.text, steps[0]?.text, 'the second run changes nothing');
+    assert.strictEqual(steps[1]?.shared, steps[0]?.shared);
+});
+
+test('a settings.json value over a stamp with no install record applies as typed on both updates', POSIX_ONLY, () =>
+{
+    const { result } = seedRun<string[][]>(['install'], SELECTION, { plugins: PLUGINS, env: COPY_ROUTE, prepare: (repo) => writeKey(sharedFile(repo), `${GUARD},${TYPED}`), inspect: (repo) =>
+    {
+        stripLedger(repo);
+        const lists: string[][] = [];
+        for (let run = 0; run < 2; run++) { updateInstalled(repo, { env: COPY_ROUTE }); lists.push(effective(repo)); }
+        return lists;
+    } });
+    assert.deepStrictEqual(result, [[GUARD, TYPED].sort(), [GUARD, TYPED].sort()]);
+});
+
+test('with no install record an update wires a reset name and does not name it off, and says so', POSIX_ONLY, () =>
+{
+    const { result } = seedRun<{ out: string; seen: Seen; guardCopy: boolean; guardWired: boolean }>(['install'], SELECTION, { plugins: PLUGINS, env: COPY_ROUTE, inspect: (repo) =>
+    {
+        writeKey(localFile(repo), 'guard-web-command');
+        stripLedger(repo);
+        const out = updateInstalled(repo, { env: COPY_ROUTE });
+        return { out, seen: seen(repo), guardCopy: fs.existsSync(hookFile(repo, 'guard-web-command')), guardWired: wiresHook(repo, 'guard-web-command') };
+    } });
+    assert.ok(result.guardCopy && result.guardWired, 'the guard copy stays and is wired');
+    assert.ok(!csv(result.seen.list).includes('guard-web-command'), `the list does not name it: '${result.seen.list}'`);
+    assert.ok(result.out.includes(RESET_LINE), result.out);
+});
+
+test('an update --add \'hook <name>\' turns on a hook typed off in settings.local.json, and the next update keeps it on', POSIX_ONLY, () =>
+{
+    const { result } = seedRun<Seen[]>(['install'], SELECTION, { plugins: PLUGINS, env: COPY_ROUTE, prepare: (repo) => writeKey(localFile(repo), TYPED), inspect: (repo) =>
+    {
+        const runs: Seen[] = [];
+        const typedCopy = (): boolean => fs.existsSync(hookFile(repo, TYPED));
+        const update = (args: string[] = []): void => { updateInstalled(repo, { env: COPY_ROUTE, args }); runs.push({ ...seen(repo), wired: typedCopy() }); };
+        update();
+        update(['--add', `hook ${TYPED}`]);
+        update();
+        return runs;
+    } });
+    assert.strictEqual(result[0]?.wired, false, 'the first update drops the hook the list names');
+    assert.strictEqual(result[1]?.wired, true, 'the --add turns it on');
+    assert.ok(!csv(result[1]?.list).includes(TYPED), `the list no longer names it: '${result[1]?.list}'`);
+    assert.ok(!csv(result[1]?.record).includes(TYPED));
+    assert.strictEqual(result[2]?.wired, true, 'the next update keeps it on');
+    assert.ok(!csv(result[2]?.list).includes(TYPED));
+});
+
+test('a local empty value the user typed over a settings.json list stays as their shadow', POSIX_ONLY, () =>
+{
+    const { result } = seedRun<string | undefined>(['install'], SELECTION, { plugins: PLUGINS, env: COPY_ROUTE, prepare: (repo) => writeKey(sharedFile(repo), TYPED), inspect: (repo) =>
+    {
+        writeKey(localFile(repo), '');
+        stripLedger(repo);
+        updateInstalled(repo, { env: COPY_ROUTE });
+        return keyAt(localFile(repo));
+    } });
+    assert.strictEqual(result, '');
+});
+
+test('install then two updates with a typed value in each file change nothing after the first update', POSIX_ONLY, () =>
+{
+    const { result } = seedRun<{ texts: string[]; list: string[] }>(['install'], SELECTION, { plugins: PLUGINS, env: COPY_ROUTE, prepare: (repo) =>
+    {
+        writeKey(localFile(repo), TYPED);
+        writeKey(sharedFile(repo), PART);
+    }, inspect: (repo) =>
+    {
+        const texts: string[] = [];
+        for (let run = 0; run < 2; run++) { updateInstalled(repo, { env: COPY_ROUTE }); texts.push(fs.readFileSync(localFile(repo), 'utf8')); }
+        return { texts, list: effective(repo) };
+    } });
+    assert.strictEqual(result.texts[1], result.texts[0], 'the second update changes nothing');
+    assert.deepStrictEqual(result.list.filter((name) => name === TYPED || name === PART).sort(), [PART, TYPED].sort());
 });
 
 // F2: an update from an older release moves the stack's rows out of settings.json and leaves it holding `{}`.

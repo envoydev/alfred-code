@@ -665,6 +665,10 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             const vouched = new Set(ledgerDeny.filter((d) => denyOf(d.file).includes(d.entry)).map((d) => d.file));
             const ghost = ledgerDeny.filter((d) => !vouched.has(d.file)).map((d) => d.entry);
             const readView = settings.readBackSettings(claudeDir, 'local');
+            // With no install record on the hooks copy route with the core on, the merge resets the stored off-list, so the read-back
+            // does not read it as the hooks' off-switch either: a reset name is wired this run, not dropped and named off again.
+            const offListReset = priorLedger === null && !routes.hooks && plugins.corePluginOn(routes);
+            const backView = offListReset ? { ...readView, env: Object.fromEntries(Object.entries(readView.env || {}).filter(([key]) => key !== HOOKS_OFF_KEY)) } : readView;
             const back = selection.readBack({
                 claudeDir, skillsDir, agentsDir, linked: recorded.map(lineOfLink),
                 foreignSkill: skillCheck.foreign,
@@ -672,7 +676,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
                 listing: listing as unknown as ReadBackListing, stackListing: stackListing as unknown as ReadBackListing,
                 // I2 / N5: the file this run writes, or at local scope settings.local.json laid over
                 // settings.json for `env` and `permissions.deny` (settings.mts readBackSettings).
-                settings: { ...readView, permissions: { ...readView.permissions, deny: [...([] as unknown[]).concat((readView.permissions || {}).deny || []), ...ghost] } },
+                settings: { ...backView, permissions: { ...readView.permissions, deny: [...([] as unknown[]).concat((readView.permissions || {}).deny || []), ...ghost] } },
                 routes, manifest, sourceDir: resolved.dir,
                 stampHooks: readStampHooks(stampFile),
                 lastHooksRoute: stampLayer.readHooksRoute(stampFile),
@@ -2785,7 +2789,7 @@ function installHooksAndRules(ctx: Ctx): void
     const written0 = writable(state, { routes: ctx.routes, answered: ctx.answered, wired: wiredNames, shipped: shippedHooks });
     // W5: on a copy route a hook the user named whole in ALFRED_CODE_HOOKS_OFF is dropped from this run's wiring, and the
     // whole name the stored list holds stays in the list - the full copy route has no derived name for it, so the write left the key empty.
-    const typedOff = wiredNames ? shippedHooks.filter((h) => !wiredNames.includes(h) && [settings.readBackSettings(ctx.claudeDir, 'local'), settings.readBackSettings(ctx.claudeDir, 'project')]
+    const typedOff = wiredNames && !(written0.besideCore && ctx.ledger === null) ? shippedHooks.filter((h) => !wiredNames.includes(h) && [settings.readBackSettings(ctx.claudeDir, 'local'), settings.readBackSettings(ctx.claudeDir, 'project')]
         .some((view) => hookDisabled(h, { ALFRED_CODE_HOOKS_OFF: String(envOf(view.env || {}, 'HOOKS_OFF') ?? '') }))) : [];
     const hooksOff = [...new Set([...(written0.hooksOff || []), ...typedOff])];
     const hooksAnswered = written0.hooksAnswered;
@@ -2807,7 +2811,7 @@ function installHooksAndRules(ctx: Ctx): void
     const hooksOffInputs: HooksOffInputs | null = !written0.besideCore || !wiredNames ? null : {
         ledger: ctx.ledger === null ? 'missing' : ctx.stampFile ? 'stamp' : 'none',
         rows: { local: ledgerRow('settings.local.json'), beneath: ledgerRow('settings.json') },
-        derived: hooksOff, wired: wiredNames,
+        derived: hooksOff, wired: wiredNames, added: ctx.userAdds.filter((line) => line.startsWith('hook ')).map((line) => line.slice(5)),
         walkAnswer: Boolean(ctx.picked && ctx.answered.hooks && !ctx.args.installedOnly && !ctx.defaultPicked),
         renamedHooks: ctx.manifest.renamed.hooks, protective: PROTECTIVE,
     };
