@@ -505,7 +505,10 @@ test('push gate: only a certain dry run goes ungated; -on, --no-dry-run, abbrevi
     'git push -n {--no-dry-run,origin} main', 'git push -n ${U:---no-dry-run} origin main']) {
     const got = run(dir, bash(cmd));
     assert.strictEqual(got.status, 2, `${cmd}: ${got.stderr}`);
-    assert.match(got.stderr, /PUSH-GATE/, cmd);
+    // A word built from $ or a brace list is read by the wip push check (before the receipt) as a positional, so a
+    // word after it is a source it cannot resolve, and it refuses first - still a block. Reading the built word would
+    // be a capability, so these forms stay blocked by either gate.
+    assert.match(got.stderr, /[$]|\{/.test(cmd) ? /PUSH-GATE|cannot read the pushed range/ : /PUSH-GATE/, cmd);
   }
   for (const cmd of ['git push -n origin main', 'git push --dry-run origin main', 'git push -vn origin main', 'git push --repo origin -n main', 'git push -o ci.skip -n origin main'])
     assert.strictEqual(run(dir, bash(cmd)).status, 0, `${cmd} is a dry run`);
