@@ -42,6 +42,11 @@ export const RULES: Rule[] = [
     ['habits-clarify', 'D1', '1. **List the readings.**', '2. **Ask one question at a time.**', /is not a reading/i],
     ['habits-clarify', 'D4', '1. **List the readings.**', '2. **Ask one question at a time.**', /cheaper path/i],
     ['habits-clarify', 'D3', '4. **Record the answers verbatim.**', '## What is never asked', /as a proposal/i],
+    ['habits-plan-writing', 'E2', '## The task card', 'A documentation plan', /^(?=[\s\S]*up to five)(?=[\s\S]*non-ASCII)/i],
+    ['habits-plan-writing', 'E5', '## The task card', 'A documentation plan', /the ask pins/i],
+    ['habits-plan-writing', 'E6', '## The task card', 'A documentation plan', /^(?=[\s\S]*setup)(?=[\s\S]*folds? into the card)/i],
+    ['habits-plan-writing', 'E1', '## The task card', 'A documentation plan', /^(?=[\s\S]*producing card)(?=[\s\S]*consuming card)/i],
+    ['habits-plan-writing', 'E3', '## The task card', 'A documentation plan', /^(?=[\s\S]*self-check)(?=[\s\S]*TBD)/i],
 ];
 
 test('region: slices between markers and throws on a missing marker', () =>
@@ -53,3 +58,10 @@ test('region: slices between markers and throws on a missing marker', () =>
 
 for (const [skill, gap, from, to, pattern] of RULES)
     test(`${skill} ${gap}: ${pattern.source.slice(0, 60)}`, () => assert.match(region(body(skill), from, to), pattern));
+
+test('habits-plan-writing E6 keeps the config-only card', () =>
+{
+    const text = body('habits-plan-writing');
+    assert.ok(text.includes('`test: none - config only`'));
+    assert.ok(text.includes('`test: covered by task 2`'));
+});
