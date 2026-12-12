@@ -1,0 +1,38 @@
+// Pins one key phrase per added rule in the habits skill bodies. Each row of RULES names a skill, the gap
+// it closes, the two markers that fence the step or list where the rule lives, and a pattern the fenced text must match.
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+
+const ROOT = path.join(import.meta.dirname, '..');
+
+// The skill body with every run of whitespace squashed to one space, so a phrase wrapped over two lines still matches.
+export const body = (skill: string): string =>
+    fs.readFileSync(path.join(ROOT, 'stack', 'skills', skill, 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+
+// The text from the first `from` marker up to the first `to` marker after it, or to the end when `to` is null.
+export function region(text: string, from: string, to: string | null): string
+{
+    const start = text.indexOf(from);
+    if (start < 0) throw new Error(`marker not found: ${from}`);
+    if (to === null) return text.slice(start);
+    const end = text.indexOf(to, start + from.length);
+    if (end < 0) throw new Error(`marker not found: ${to}`);
+    return text.slice(start, end);
+}
+
+export type Rule = [skill: string, gap: string, from: string, to: string | null, pattern: RegExp];
+
+// Every pattern is case-insensitive. A rule that needs two or three phrases uses lookaheads: /^(?=[\s\S]*one)(?=[\s\S]*two)/i
+export const RULES: Rule[] = [];
+
+test('region: slices between markers and throws on a missing marker', () =>
+{
+    assert.strictEqual(region('a X b Y c', 'X', 'Y'), 'X b ');
+    assert.strictEqual(region('a X b', 'X', null), 'X b');
+    assert.throws(() => region('a', 'X', null), /marker not found: X/);
+});
+
+for (const [skill, gap, from, to, pattern] of RULES)
+    test(`${skill} ${gap}: ${pattern.source.slice(0, 60)}`, () => assert.match(region(body(skill), from, to), pattern));
