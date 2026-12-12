@@ -746,8 +746,8 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
                 for (const l of args.drop.filter((d) => locked.has(d)))
                     log(`installed-only: --drop ${l} not applied - locked, every install carries it`);
                 // A hook copied here that the stored ALFRED_CODE_HOOKS_OFF names whole (readBack, a copy route) is dropped like
-                // `--drop 'hook <name>'`: its copy and wiring go, and the off-list keeps the name as typed
-                // on every copy route (W5). A walk's --add of it is newer.
+                // `--drop 'hook <name>'`: its copy and wiring go, and the off-list keeps the whole name
+                // the stored list holds on every copy route (W5). A walk's --add of it is newer.
                 const offDrops = back.offCopies.map((n) => `hook ${n}`).filter((l) => !args.add.includes(l));
                 const drops = [...new Set([...args.drop, ...offDrops])].filter((d) => !locked.has(d));
                 // A drop runs BEFORE the closure, so an item something kept still requires comes straight
@@ -2723,7 +2723,7 @@ function installHooksAndRules(ctx: Ctx): void
     // The copies are CommonJS; a `"type": "module"` project would load them as ESM (copy.commonJsScope).
     copy.commonJsScope({ dir: path.join(ctx.claudeDir, 'hooks'), stackFiles: catalogHooks.concat(HOOK_ENGINES, HOOK_MODULES), log: ctx.log, note: ctx.note });
     // N7: a copy error throws, so here every hook copy has landed - the copies are the record now, and
-    // the line says so before the settings write below blanks the stored list on the full copy route. A
+    // the line says so before the settings write below, which keeps the whole hook names the stored list holds on every copy route. A
     // 'plugin' line over stack copies then only ever means a copy run that died part way (m8).
     if (!ctx.routes.hooks) stampLayer.markHooksRoute(stampLayer.stampPath({ projectRoot: ctx.projectRoot }), 'copy');
     // No plugin ever carries a rule, so every rule is a LIBRARY copy on every route - the hash lands
@@ -2782,7 +2782,7 @@ function installHooksAndRules(ctx: Ctx): void
     const shippedHooks = [...new Set(ctx.manifest.catalogs.hooks.map(hookName))];
     const written0 = writable(state, { routes: ctx.routes, answered: ctx.answered, wired: wiredNames, shipped: shippedHooks });
     // W5: on a copy route a hook the user named whole in ALFRED_CODE_HOOKS_OFF is dropped from this run's wiring, and the
-    // value they typed stays in the list - the full copy route has no derived name for it, so the write left the key empty.
+    // whole name the stored list holds stays in the list - the full copy route has no derived name for it, so the write left the key empty.
     const typedOff = wiredNames ? shippedHooks.filter((h) => !wiredNames.includes(h) && [settings.readBackSettings(ctx.claudeDir, 'local'), settings.readBackSettings(ctx.claudeDir, 'project')]
         .some((view) => hookDisabled(h, { ALFRED_CODE_HOOKS_OFF: String(envOf(view.env || {}, 'HOOKS_OFF') ?? '') }))) : [];
     const hooksOff = [...new Set([...(written0.hooksOff || []), ...typedOff])];

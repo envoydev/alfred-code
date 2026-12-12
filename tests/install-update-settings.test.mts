@@ -49,7 +49,7 @@ function switchOff(repo: string, ...entries: string[]): void
 }
 
 // A copied hook the off-list names whole is read as off, and on every copy route the update drops it as `--drop 'hook <name>'`
-// does: its copy goes, its wiring goes, and the off-list keeps the name as the user typed it (W5: the full copy route used to
+// does: its copy goes, its wiring goes, and the off-list keeps the whole name the stored list holds (W5: the full copy route used to
 // write the key empty). A part entry leaves its hook picked. Leaving the copy route
 // prunes every copy, so only the off-list is asserted there.
 const FULL_COPY_ROUTE = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
@@ -91,8 +91,8 @@ for (const [label, installEnv, updateEnv, copyRoute, listsWhole] of ROUTE_CASES)
 }
 
 // W5: the user's hand-typed `ALFRED_CODE_HOOKS_OFF=docs-session` on the full copy route. The update drops the copy and the wiring
-// (the hook is off) and keeps the value as typed - it used to write the key empty.
-test('update with no selection, full copy route: a hand-typed ALFRED_CODE_HOOKS_OFF=docs-session is kept as typed, the hook stays dropped, a second update changes nothing', POSIX_ONLY, () =>
+// (the hook is off) and keeps the stored name - it used to write the key empty.
+test('update with no selection, full copy route: a hand-typed ALFRED_CODE_HOOKS_OFF=docs-session is kept, the hook stays dropped, a second update changes nothing', POSIX_ONLY, () =>
 {
     const { result } = seedRun<{ typed: string[]; wired: boolean; copy: boolean; again: string[] }>(['install'], SELECTION, { plugins: PLUGINS, env: FULL_COPY_ROUTE, inspect: (repo) =>
     {
@@ -106,7 +106,7 @@ test('update with no selection, full copy route: a hand-typed ALFRED_CODE_HOOKS_
         updateInstalled(repo, { env: FULL_COPY_ROUTE });
         return { typed, wired, copy, again: offList(repo) };
     } });
-    assert.deepStrictEqual(result.typed, ['docs-session'], 'the value is as typed');
+    assert.deepStrictEqual(result.typed, ['docs-session'], 'the stored name is kept');
     assert.strictEqual(result.wired, false, 'the hook has no wiring');
     assert.strictEqual(result.copy, false, 'and no copy');
     assert.deepStrictEqual(result.again, ['docs-session'], 'a second update keeps it');

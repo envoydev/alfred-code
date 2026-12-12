@@ -1636,7 +1636,7 @@ test('init\'s install phase reads permissions.defaultMode with an in-script read
         };
         for (const host of Object.keys(HOSTS)) {
             // configure's call names no credential file as a command word, so no host refuses or rewrites it
-            for (const call of ['node "$TMP/repo/scripts/permission-mode.js" show --root .', 'node "$TMP/repo/scripts/permission-mode.js" set --root . plan']) {
+            for (const call of ['node "$TMP/repo/scripts/permission-mode.js" show --root .', 'node "$TMP/repo/scripts/permission-mode.js" set --root . default']) {
                 const g = before(host, call);
                 assert.strictEqual(g.status, 0, `${host}: ${call}: ${g.stderr}`);
                 assert.ok(!/updatedInput/.test(String(g.stdout)), `${host}: nothing is rewritten`);

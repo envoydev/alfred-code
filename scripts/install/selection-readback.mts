@@ -189,8 +189,8 @@ export function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () =>
     const env = offNow(isRecord(stored.env) ? stored.env : {});
     // A copied hook the stored off-list names whole is switched off, not picked: the user added it by hand while its copy stayed
     // on disk, and the disk read above takes every copy for a pick. It leaves `lines` and `closeFrom`. On a copy route it is also
-    // returned as `offCopies`: the caller applies those as `--drop 'hook <name>'` (copy and wiring go; the hooks-only copy route
-    // keeps the name in the off-list, the full copy route's off-state is the missing copy). The plugin route keeps no copies, so it
+    // returned as `offCopies`: the caller applies those as `--drop 'hook <name>'` (copy and wiring go; every copy route keeps the
+    // whole name in the off-list, W5). The plugin route keeps no copies, so it
     // returns none. A locked hook is no pick either way and is left as it was.
     const storedOff = { ALFRED_CODE_HOOKS_OFF: String(envOf(env, 'HOOKS_OFF') || '') };
     const namedOff = (l: string): boolean => l.startsWith('hook ') && shipped.includes(l.slice(5)) && !LOCKED_HOOKS.includes(l.slice(5)) && hookDisabled(l.slice(5), storedOff);
