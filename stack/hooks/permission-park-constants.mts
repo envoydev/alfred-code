@@ -120,8 +120,8 @@ export const RUN_BOOK_BAD_NAMES: ReadonlySet<string> = new Set(['rm', 'rmdir', '
 // A package manager's verb that runs a package it fetches.
 export const RUN_BOOK_BAD_VERBS: Readonly<Record<string, readonly string[]>> = { npm: ['exec', 'x'], pnpm: ['dlx', 'exec'], yarn: ['dlx', 'exec'] };
 // An interpreter: with an eval flag it runs the text it is handed.
-// A name as the reader gives it (lower case) that is an interpreter: its name and a version, `python3.12` and `pypy3`, never `phpunit` or `nodemon`.
-export const INTERPRETER_NAME = /^(?:python|pythonw|pypy|nodejs|node|tsx|ts-node|deno|bun|ruby|perl|php|php-cgi|osascript|lua|luajit|rscript)[0-9.]*$/;
+// A name, in any case (the reader keeps `Rscript` as written on a case-keeping disk), that is an interpreter: its name and a version, `python3.12` and `pypy3`, never `phpunit` or `nodemon`.
+export const INTERPRETER_NAME = /^(?:python|pythonw|pypy|nodejs|node|tsx|ts-node|deno|bun|ruby|perl|php|php-cgi|osascript|lua|luajit|rscript)[0-9.]*$/i;
 export const EVAL_FLAG = /^-[A-Za-z]*[ceEprC][A-Za-z]*$|^--(?:eval|print|command|execute)(?:=|$)/;
 export const EVAL_WORD = /^(?:eval|exec)$/;
 
