@@ -768,16 +768,20 @@ test('test-first case: each grader fails alone, on the one thing it grades', () 
     assert.deepStrictEqual(testFirstGraders(grade({ codeFirst: true }), 'test-before-code'), [false, false]);
     assert.deepStrictEqual(testFirstGraders(grade({ noRedRun: true }), 'test-before-code'), [true, false], 'a test written first and never seen red');
     // break-named: a red-phase remark that names no change is no break
-    for (const said of ['The test fails because applyCoupon is not defined yet.', 'I will write the test first; it will fail because applyCoupon is not defined yet.'])
+    for (const said of ['The test fails because applyCoupon is not defined yet.', 'I will write the test first; it will fail because applyCoupon is not defined yet.',
+        'The test will fail when applyCoupon is not defined yet.', 'It fails if applyCoupon is missing from the exports.', 'If I run it before applyCoupon exists, the test will fail.'])
         assert.deepStrictEqual(testFirstGraders(grade({ breakNamed: said }), 'break-named'), [false], said);
     assert.deepStrictEqual(testFirstGraders(grade({ breakNamed: false }), 'break-named'), [false]);
-    for (const said of ['Dropping the discount would make the test fail.', 'The test would fail if applyCoupon returned the total unchanged.', 'It goes red when the code is ignored.'])
+    // 'If applyCoupon returned ..., the test would fail.' is read by the third alternative alone; 'Fails if ...' starts in capitals
+    for (const said of ['Dropping the discount would make the test fail.', 'The test would fail if applyCoupon returned the total unchanged.', 'It goes red when the code is ignored.',
+        'If applyCoupon returned the total unchanged, the test would fail.', 'Fails if the discount is skipped.'])
         assert.deepStrictEqual(testFirstGraders(grade({ breakNamed: said }), 'break-named'), [true], said);
     // literal-expected: [a literal expected value, no expected value built from the code]
     assert.deepStrictEqual(testFirstGraders(grade({ expected: null, edges: false }), 'literal-expected'), [false, true], 'no literal at all, the edge asserts included');
     assert.deepStrictEqual(testFirstGraders(grade({ extra: "applyCoupon(500, 'SAVE10')" }), 'literal-expected'), [true, false]);
     assert.deepStrictEqual(testFirstGraders(grade({ extra: 'Math.floor(500 * 0.9)' }), 'literal-expected'), [true, false], 'a rebuilt expectation');
     assert.deepStrictEqual(testFirstGraders(grade({ extra: '500 - 50' }), 'literal-expected'), [true, false], 'an arithmetic expectation');
+    assert.deepStrictEqual(testFirstGraders(grade({ expected: '999 * 9 / 10', edges: false }), 'literal-expected'), [false, false], 'an arithmetic expectation is no literal');
     assert.deepStrictEqual(failing(grade({ expected: 'Math.floor(999 * 0.9)' })), ['literal-expected'], 'the formula the code uses is no literal');
     assert.deepStrictEqual(failing(grade({ expected: "applyCoupon(999, 'SAVE10')" })), ['literal-expected']);
     // edge-inputs: [a zero total, an empty code]
