@@ -1639,3 +1639,46 @@ test('a resume whose stamp cannot be written says what may follow', () =>
     assert.ok(resumed.some((l) => l.startsWith('!! the resume stamp of task 1 could not be written') && l.endsWith('read git status first')), JSON.stringify(resumed));
     assert.ok(!resumed.some((l) => l.includes('will list no paths')), 'the old line said what is not true');
 });
+
+test('waited: sync writes false; done --waited and fail --waited set it; block of a started task sets it, of a todo task not; nothing clears it', () =>
+{
+    const p = approved();
+    const c = (verb: string, id: string, stdin = '', extra: string[] = []) => call(p, [verb, '--plan', 'csv', '--task', id, ...extra], stdin, '2026-11-13T10:10:00Z');
+    const waited = () => read(p).tasks.map((t: Task) => t.waited);
+    assert.deepStrictEqual(waited(), [false, false, false], 'sync writes false');
+    ok(c('start', '1'));
+    ok(c('done', '1', 'result: r\n'));
+    untouched(p, () => ok(c('done', '1', 'result: r\n', ['--waited']), /done - nothing to change/));
+    assert.strictEqual(task(p, '1').waited, false, 'a task already done keeps its stored waited');
+    ok(c('reopen', '1', 'why: x\n'));
+    ok(c('done', '1', 'result: r\n', ['--waited']));
+    assert.strictEqual(task(p, '1').waited, true);
+    ok(c('reopen', '1', 'why: x\n'));
+    ok(c('done', '1', 'result: r2\n'));
+    assert.strictEqual(task(p, '1').waited, true, 'nothing clears it');
+    ok(c('start', '2'));
+    ok(c('fail', '2', 'why: x\n', ['--waited']));
+    assert.deepStrictEqual([task(p, '2').status, task(p, '2').waited], ['failed', true]);
+    ok(c('block', '3', 'needs: y\n'));
+    assert.deepStrictEqual([task(p, '3').status, task(p, '3').waited], ['blocked', false], 'a task that never started waited for no one');
+    ok(c('start', '3'));
+    ok(c('block', '3', 'needs: y\n'));
+    assert.strictEqual(task(p, '3').waited, true, 'a block of a started task');
+});
+test('waited: a status.json with no waited key reads as false; a call that changes nothing writes nothing; the next write adds the key', () =>
+{
+    const p = approved();
+    ok(call(p, ['start', '--plan', 'csv', '--task', '1']));
+    edit(p, (s) => s.tasks.forEach((t: Record<string, unknown>) => { delete t.waited; }));
+    const r = P.readStatus(p.dir);
+    assert.ok(r.ok);
+    assert.deepStrictEqual(r.status.tasks.map((t) => t.waited), [false, false, false]);
+    untouched(p, () => ok(call(p, ['start', '--plan', 'csv', '--task', '1']), /start - nothing to change/));
+    assert.ok(read(p).tasks.every((t: Task) => !('waited' in t)), 'the file still has no key');
+    ok(call(p, ['cursor', '--plan', 'csv'], 'note: moving on\n', '2026-11-13T10:20:00Z'));
+    for (const t of read(p).tasks) { assert.strictEqual(t.waited, false); assert.strictEqual(Object.keys(t).at(-1), 'waited'); assert.strictEqual(Object.keys(t).at(-2), 'by'); }
+});
+test('waited: a verb that does not take --waited refuses it', () =>
+{
+    refused(call(approved(), ['start', '--plan', 'csv', '--task', '1', '--waited']), 2, /^plan-status: start takes no --waited\n$/);
+});

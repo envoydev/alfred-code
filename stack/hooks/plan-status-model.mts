@@ -14,7 +14,9 @@ export type TaskState = (typeof TASK_STATES)[number];
 export const STATUSES: readonly string[] = TASK_STATES;
 export const KEYS = ['schema', 'title', 'updatedAt', 'approvedAt', 'completedAt', 'tasks', 'reopenedAt', 'reopens',
     'retiredIds', 'dropped', 'gate', 'approval', 'resume', 'decisions', 'deviations', 'conformance', 'completion'];
-export const TASK_KEYS = ['id', 'title', 'status', 'estimateMin', 'startedAt', 'doneAt', 'result', 'needs', 'why', 'card', 'by'];
+export const TASK_KEYS = ['id', 'title', 'status', 'estimateMin', 'startedAt', 'doneAt', 'result', 'needs', 'why', 'card', 'by', 'waited'];
+// Task keys an older engine's file may lack: a reader takes each as its default, and the next write adds it.
+export const OPTIONAL_TASK_KEYS = ['waited'];
 export const CAPS = { result: 2000, field: 1000, card: 6000, gate: 4000 };
 // The build mode an approval records. `serial` is serial seats: one implementer seat at a time in the shared tree, so a resume never reads it as the parallel `agents`.
 const APPROVAL_MODES = ['session', 'agents', 'serial'] as const;
@@ -39,6 +41,7 @@ export interface Task
     why: string | null;
     card: string | null;
     by: string | null;
+    waited: boolean;
     [key: string]: unknown;
 }
 export type Gate = { at: string; verdict: string; block: string };
@@ -84,6 +87,7 @@ export interface Flags
     full?: boolean;
     all?: boolean;
     'wip-branch'?: string;
+    waited?: boolean;
     [flag: string]: string | boolean | undefined;
 }
 export interface Ctx

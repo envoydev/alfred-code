@@ -15,7 +15,7 @@ then a rename over `status.json`. Two-space JSON, LF, one final newline.
 
 Keys (in file order): `schema`, `title`, `updatedAt`, `approvedAt`, `completedAt`, `tasks`, `reopenedAt`, `reopens`, `retiredIds`, `dropped`, `gate`, `approval`, `resume`, `decisions`, `deviations`, `conformance`, `completion`
 
-Task keys (in file order): `id`, `title`, `status`, `estimateMin`, `startedAt`, `doneAt`, `result`, `needs`, `why`, `card`, `by`
+Task keys (in file order): `id`, `title`, `status`, `estimateMin`, `startedAt`, `doneAt`, `result`, `needs`, `why`, `card`, `by`, `waited`
 
 The contract's own keys are the first five and, in a task, the first six. The rest are added keys.
 
@@ -27,6 +27,9 @@ The contract's own keys are the first five and, in a task, the first six. The re
   something outside it. `estimateMin` is whole working minutes (null when the plan carries no estimates), frozen
   once the task has started. `startedAt` is set at the first move to `in_progress` and never moved. `doneAt` is set
   at `done` and cleared when the task is reopened.
+- `waited` is `true` once the run waited for the user during the task: `done --waited`, `fail --waited`, or a `block`
+  of a task that had started. Nothing clears it. The plan's `## Time` section leaves such a task out of its ratio.
+  A reader takes a task with no `waited` key as `false` (a file an older engine wrote); the next write adds the key.
 - A task added mid-build takes the next free id; a dropped task's id stays unused (`retiredIds`). `tasks` keeps the
   plan's order.
 
@@ -49,7 +52,8 @@ The contract's own keys are the first five and, in a task, the first six. The re
       "needs": null,
       "why": null,
       "card": null,
-      "by": null
+      "by": null,
+      "waited": false
     },
     {
       "id": "2",
@@ -62,7 +66,8 @@ The contract's own keys are the first five and, in a task, the first six. The re
       "needs": null,
       "why": null,
       "card": null,
-      "by": null
+      "by": null,
+      "waited": false
     }
   ],
   "reopenedAt": null,

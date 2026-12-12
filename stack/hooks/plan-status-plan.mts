@@ -25,7 +25,7 @@ export const LABEL_FLAGS: Record<string, string[]> = {
     cursor: ['note'], decide: ['choice', 'precedent'], deviate: ['what', 'why', 'asked'],
     conformance: ['verdict', 'reviewer', 'skipped'], complete: ['suite'],
 };
-export const BOOL_FLAGS = ['with-open', 'full', 'all'];
+export const BOOL_FLAGS = ['with-open', 'full', 'all', 'waited'];
 // What each verb takes; `need` lists the flags it cannot run without. A verb the engine has no handler for yet is an
 // unknown verb (HANDLERS below).
 export const TAKES: Record<string, { flags: string[]; need: string[] }> = {
@@ -34,9 +34,9 @@ export const TAKES: Record<string, { flags: string[]; need: string[] }> = {
     approve: { flags: ['plan', 'mode'], need: ['plan'] },
     redesign: { flags: ['plan', 'task'], need: ['plan'] },
     start: { flags: ['plan', 'task'], need: ['plan', 'task'] },
-    done: { flags: ['plan', 'task'], need: ['plan', 'task'] },
+    done: { flags: ['plan', 'task', 'waited'], need: ['plan', 'task'] },
     block: { flags: ['plan', 'task'], need: ['plan', 'task'] },
-    fail: { flags: ['plan', 'task', 'wip-branch'], need: ['plan', 'task'] },
+    fail: { flags: ['plan', 'task', 'wip-branch', 'waited'], need: ['plan', 'task'] },
     reopen: { flags: ['plan', 'task'], need: ['plan', 'task'] },
     'add-task': { flags: ['plan', 'after'], need: ['plan'] },
     drop: { flags: ['plan', 'task'], need: ['plan', 'task'] },
@@ -201,4 +201,4 @@ export function resumeText(status: Status): string
 export const tasksLine = (status: Status, suffix = ''): string => { const c = counts(status); return `Tasks: ${c.done} of ${c.total} done${suffix}`; };
 
 export const newTask = (id: string, title: string, estimateMin: number | null): Task => ({ id, title, status: 'todo', estimateMin, startedAt: null, doneAt: null,
-    result: null, needs: null, why: null, card: null, by: null });
+    result: null, needs: null, why: null, card: null, by: null, waited: false });

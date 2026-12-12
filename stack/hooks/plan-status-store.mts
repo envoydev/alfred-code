@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { KEYS, LISTS, MAX_BYTES, RENAME_RETRIES, RENAME_RETRY_MS, SCHEMA, STATUSES, TASK_ID, TASK_KEYS, TEMP_STALE_MS, TIME_RE, isApprovalMode } from './plan-status-model.mts';
+import { KEYS, LISTS, MAX_BYTES, OPTIONAL_TASK_KEYS, RENAME_RETRIES, RENAME_RETRY_MS, SCHEMA, STATUSES, TASK_ID, TASK_KEYS, TEMP_STALE_MS, TIME_RE, isApprovalMode } from './plan-status-model.mts';
 import type { ReadResult, Status } from './plan-status-model.mts';
 
 
@@ -35,10 +35,15 @@ export function validate(status: unknown): string[]
     const timeOrNull = (v: unknown, field: string): void => need(v === null || isTime(v), field, 'not a YYYY-MM-DDTHH:MMZ time or null');
     const text = (v: unknown, field: string): void => need(strOrNull(v), field, 'not a string or null');
     // An object value whose keys are each checked; a missing key is one problem and its type is not checked.
-    const shape = (v: unknown, field: string, keys: string[], check: (key: string, value: unknown, path: string) => void): void =>
+    // An optional key may be missing (no problem); where present it is checked like any other.
+    const shape = (v: unknown, field: string, keys: string[], check: (key: string, value: unknown, path: string) => void, optional: string[] = []): void =>
     {
         if (!isObject(v)) { out.push(`${field} - not an object`); return; }
-        for (const k of keys) if (!(k in v)) out.push(`${field}.${k} - missing`); else check(k, v[k], `${field}.${k}`);
+        for (const k of keys)
+        {
+            if (k in v) check(k, v[k], `${field}.${k}`);
+            else if (!optional.includes(k)) out.push(`${field}.${k} - missing`);
+        }
     };
     const present = KEYS.filter((k) => { if (k in status) return true; out.push(`${k} - missing`); return false; });
     const has = new Set(present);
@@ -69,8 +74,9 @@ export function validate(status: unknown): string[]
                 else if (k === 'status') need(typeof v === 'string' && STATUSES.includes(v), field, `not one of ${STATUSES.join(', ')}`);
                 else if (k === 'estimateMin') need(v === null || (typeof v === 'number' && Number.isInteger(v) && v >= 0), field, 'not a whole number of 0 or more, or null');
                 else if (k === 'startedAt' || k === 'doneAt') timeOrNull(v, field);
+                else if (k === 'waited') need(typeof v === 'boolean', field, 'not true or false');
                 else text(v, field);
-            }));
+            }, OPTIONAL_TASK_KEYS));
         }
     }
     if (has.has('gate') && status.gate !== null)
@@ -108,7 +114,11 @@ export function readStatus(dir: string): ReadResult
     try { status = JSON.parse(text); }
     catch { return { ok: false, why: 'unreadable', detail: 'not JSON' }; }
     const problems = validate(status);
-    return problems.length ? { ok: false, why: 'shape', detail: problems[0] ?? '' } : { ok: true, status: status as Status };
+    if (problems.length) return { ok: false, why: 'shape', detail: problems[0] ?? '' };
+    const read = status as Status;
+    // A file an older engine wrote has no `waited`: it reads as false, and the next write adds the key.
+    for (const t of read.tasks) t.waited ??= false;
+    return { ok: true, status: read };
 }
 
 export const sleep = (ms: number): 'ok' | 'not-equal' | 'timed-out' => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);

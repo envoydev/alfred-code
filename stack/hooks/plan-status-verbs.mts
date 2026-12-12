@@ -191,6 +191,7 @@ export function verbDone(plan: PlanRef, ctx: Ctx): Done
         if (t.status === 'done') return null;        // nothing to change: the stored result is kept
         if (t.status === 'todo' || t.status === 'failed') return { refused: `task ${t.id} is ${t.status} - start it first` };
         Object.assign(t, { status: 'done', doneAt: c.at, result });
+        if (c.flags.waited) t.waited = true;
         return null;
     });
 }
@@ -202,6 +203,7 @@ export function verbBlock(plan: PlanRef, ctx: Ctx): Done
     {
         if (t.status !== 'in_progress' && t.status !== 'todo') return { refused: `task ${t.id} is not in_progress or todo` };
         Object.assign(t, { status: 'blocked', needs: needs || null });
+        if (t.startedAt !== null) t.waited = true;
         return null;
     });
 }
@@ -218,6 +220,7 @@ export function verbFail(plan: PlanRef, ctx: Ctx): Done
         const refused = wip === undefined ? null : wipRefusal(c, plan.id, t, wip);
         if (refused) return { refused };
         if (!again) Object.assign(t, { status: 'failed', why: why || null });
+        if (c.flags.waited) t.waited = true;
         return wip === undefined ? null : { warn: failLines(c, plan, status, t, wip) };
     });
 }

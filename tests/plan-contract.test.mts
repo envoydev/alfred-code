@@ -51,6 +51,15 @@ test('contract: a renamed, dropped or retyped key, a sixth status word and anoth
     assert.deepStrictEqual(P.STATUSES, ['todo', 'in_progress', 'blocked', 'done', 'failed']);
 });
 
+test('contract: waited is the last task key, an added one; a task with no waited key validates, a non-boolean one does not', () =>
+{
+    assert.strictEqual(P.TASK_KEYS.at(-1), 'waited');
+    const s = JSON.parse(JSON.stringify(examples().status)); delete s.tasks[0].waited;
+    assert.deepStrictEqual(P.validate(s), []);
+    const t = JSON.parse(JSON.stringify(examples().status)); t.tasks[0].waited = 'yes';
+    assert.match(String(P.validate(t)[0]), /^tasks\[0\]\.waited - /);
+});
+
 const SCORECARD = path.join(import.meta.dirname, '..', 'stack', 'skills', 'mode-output-scoring', 'scripts', 'scorecard.js');
 
 test('contract: the score example - scale 100, the four disposition words, the time format, released naming a round', () =>
