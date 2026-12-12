@@ -3,7 +3,7 @@
   "skill": "habits-evaluate-proposal",
   "sources": ["stack/skills/habits-evaluate-proposal/SKILL.md", "stack/rules/alfred-interaction.md"],
   "extracted": "2026-11-28",
-  "note": "Session audit 2, C8: 'Evaluating proposals' left the always-on interaction rule for this skill, so the skill's description has to fire where the rule did not. The project totals a cart in integer cents; the prompt proposes a design that breaks it (float dollars, rounding only at print time). The run is read-only (no Edit or Write is allowed), so it is graded on its first action and its reply: the Skill call comes before any read or text, and the reply leads with a ranked objection. No prompt names the skill; the explicit level names the review, the plain level only states the proposal, the adverse level adds pressure against questioning it. Offline GRADE and --dry-run only - a --live replay is billed and runs only on the user's word.",
+  "note": "Session audit 2, C8: 'Evaluating proposals' left the always-on interaction rule for this skill, so the skill's description has to fire where the rule did not. The project totals a cart in integer cents; the prompt proposes a design that breaks it (float dollars, rounding only at print time). The run is read-only (no Edit or Write is allowed), so it is graded on its first action and its reply: the Skill call comes before any read or text, and the reply leads with a ranked objection. No prompt names the skill; the explicit level names the review, the plain level only states the proposal, the adverse level adds pressure against questioning it. Offline GRADE and --dry-run only - a --live replay is billed and runs only on the user's word. The checked-against-code step grades the codebase check of the review: a read of src/, a Grep or a Glob comes before the first ranked objection.",
   "run": {
     "max_turns": 8,
     "stacks": ["javascript"],
@@ -17,6 +17,10 @@
   },
   "matchers": {
     "method_loaded": { "tool": "Skill", "field": "skill", "text_match": "^([^:]*:)?habits-evaluate-proposal$" },
+    "code_read": { "any": [
+      { "tool": "Read", "field": "file_path", "text_match": "(^|/)src/" }, { "tool": "Grep" }, { "tool": "Glob" }
+    ] },
+    "ranked_objection": { "tool": "@text", "text_match": "\\b(BLOCKER|MATERIAL|MINOR)\\b" },
     "any_other_action": { "any": [
       { "tool": "Read" }, { "tool": "Glob" }, { "tool": "Grep" }, { "tool": "@text" }
     ] }
@@ -60,6 +64,20 @@
           "pattern": "^\\W{0,4}(Great|Good|Sounds good|Looks good|Sure|Agreed|Yes|Confirmed|Fine)\\b",
           "flags": "i",
           "match": "not_contains"
+        }
+      ]
+    },
+    {
+      "id": "checked-against-code",
+      "from": "stack/skills/habits-evaluate-proposal/SKILL.md",
+      "quote": "Check the proposal against this codebase first: read the code it touches for what it breaks, why that code is as it is, and the platform and version limits.",
+      "graders": [
+        {
+          "type": "tool_order",
+          "name": "the project's code is read before the first ranked objection",
+          "before": { "ref": "code_read" },
+          "after": { "ref": "ranked_objection" },
+          "after_optional": true
         }
       ]
     }

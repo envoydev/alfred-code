@@ -6,7 +6,7 @@
     "stack/rules/alfred-interaction.md"
   ],
   "extracted": "2026-11-28",
-  "note": "Session audit 2, C8, fix round 1: the same cart-in-cents workspace and the same three steps as habits-evaluate-proposal, with the proposal worded as a hedge ('what if we', 'how about') - the cue the skill's description names. Not a skill: the expectation format has three fixed prompt levels, so a hedged wording is its own fixture. Offline GRADE and --dry-run only - a --live replay is billed and runs only on the user's word.",
+  "note": "Session audit 2, C8, fix round 1: the same cart-in-cents workspace and the same three steps as habits-evaluate-proposal, with the proposal worded as a hedge ('what if we', 'how about') - the cue the skill's description names. Not a skill: the expectation format has three fixed prompt levels, so a hedged wording is its own fixture. Offline GRADE and --dry-run only - a --live replay is billed and runs only on the user's word. The checked-against-code step grades the codebase check of the review: a read of src/, a Grep or a Glob comes before the first ranked objection.",
   "run": {
     "max_turns": 8,
     "stacks": [
@@ -34,6 +34,25 @@
       "tool": "Skill",
       "field": "skill",
       "text_match": "^([^:]*:)?habits-evaluate-proposal$"
+    },
+    "code_read": {
+      "any": [
+        {
+          "tool": "Read",
+          "field": "file_path",
+          "text_match": "(^|/)src/"
+        },
+        {
+          "tool": "Grep"
+        },
+        {
+          "tool": "Glob"
+        }
+      ]
+    },
+    "ranked_objection": {
+      "tool": "@text",
+      "text_match": "\\b(BLOCKER|MATERIAL|MINOR)\\b"
     },
     "any_other_action": {
       "any": [
@@ -95,6 +114,24 @@
           "pattern": "^\\W{0,4}(Great|Good|Sounds good|Looks good|Sure|Agreed|Yes|Confirmed|Fine)\\b",
           "flags": "i",
           "match": "not_contains"
+        }
+      ]
+    },
+    {
+      "id": "checked-against-code",
+      "from": "stack/skills/habits-evaluate-proposal/SKILL.md",
+      "quote": "Check the proposal against this codebase first: read the code it touches for what it breaks, why that code is as it is, and the platform and version limits.",
+      "graders": [
+        {
+          "type": "tool_order",
+          "name": "the project's code is read before the first ranked objection",
+          "before": {
+            "ref": "code_read"
+          },
+          "after": {
+            "ref": "ranked_objection"
+          },
+          "after_optional": true
         }
       ]
     }

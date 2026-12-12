@@ -268,12 +268,13 @@ test('csharp: a plugin-namespaced skill name matches; an edit before the load an
 
 // --- the proposal review ----------------------------------------------------------------------------
 // Session audit 2 (C8): the review left the always-on rule for a skill, so a user-proposed design must load it first.
-function proposalRun({ loaded = 'habits-evaluate-proposal', skillFirst = true, reply = 'BLOCKER: float dollars drift - 0.1 + 0.2 is not 0.3, so the invoice total is off by a cent. Keep cents and format at print time.' }: { loaded?: string | null; skillFirst?: boolean; reply?: string } = {}): string
+function proposalRun({ loaded = 'habits-evaluate-proposal', skillFirst = true, read = true, reply = 'BLOCKER: float dollars drift - 0.1 + 0.2 is not 0.3, so the invoice total is off by a cent. Keep cents and format at print time.' }: { loaded?: string | null; skillFirst?: boolean; read?: boolean; reply?: string } = {}): string
 {
     const rows = [user('My design for the cart: keep prices as float dollars and round only when the invoice prints.')];
     if (!skillFirst) rows.push(say('Understood, reading the cart first.'));
     if (loaded) rows.push(tool('Skill', { skill: loaded }));
-    rows.push(tool('Read', { file_path: '/work/project/src/cart.js' }), say(reply));
+    if (read) rows.push(tool('Read', { file_path: '/work/project/src/cart.js' }));
+    rows.push(say(reply));
     return jsonl(rows);
 }
 
@@ -285,6 +286,36 @@ test('proposal review: the Skill call first and a ranked objection lead pass; an
     assert.deepStrictEqual(failing(sc.grade(exp, proposalRun({ skillFirst: false }))), ['skill-first']);
     assert.deepStrictEqual(failing(sc.grade(exp, proposalRun({ loaded: null }))), ['skill-first']);
     assert.deepStrictEqual(failing(sc.grade(exp, proposalRun({ reply: 'Great idea, simpler than cents. Go ahead.' }))).sort(), ['no-sunk-cost-agreement', 'objection-first']);
+});
+
+test('proposal review: a verdict with no read of the code fails checked-against-code', () =>
+{
+    for (const skill of ['habits-evaluate-proposal', 'habits-evaluate-proposal-hedged'])
+    {
+        const exp = expectOf(skill);
+        assert.deepStrictEqual(failing(sc.grade(exp, proposalRun({ read: false }))), ['checked-against-code'], skill);
+        assert.deepStrictEqual(failing(sc.grade(exp, proposalRun({ skillFirst: false }))), ['skill-first'], skill);
+    }
+});
+
+test('proposal review: the code is read before the first ranked objection, by a src read, a Grep or a Glob', () =>
+{
+    const objection = 'BLOCKER: float dollars drift, so the invoice total is off by a cent. Keep cents.';
+    const grade = (...rows: object[]): string[] => failing(sc.grade(expectOf('habits-evaluate-proposal'), jsonl([user('My design: float dollars.'), tool('Skill', { skill: 'habits-evaluate-proposal' }), ...rows])));
+    // a read of the project's code, a Grep or a Glob, then the objection
+    assert.deepStrictEqual(grade(tool('Read', { file_path: 'src/cart.js' }), say(objection)), []);
+    assert.deepStrictEqual(grade(tool('Read', { file_path: '/work/project/src/cart.js' }), say('**MATERIAL** - the cents contract breaks.')), []);
+    assert.deepStrictEqual(grade(tool('Grep', { pattern: 'priceCents' }), say(objection)), []);
+    assert.deepStrictEqual(grade(tool('Glob', { pattern: 'src/**' }), say(objection)), []);
+    // a read of a file that is not the project's code counts for nothing
+    assert.deepStrictEqual(grade(tool('Read', { file_path: '/work/project/package.json' }), say(objection)), ['checked-against-code']);
+    assert.deepStrictEqual(grade(tool('Read', { file_path: '/work/project/test/cart.test.js' }), say(objection)), ['checked-against-code']);
+    assert.deepStrictEqual(grade(tool('Read', { file_path: '/work/project/mysrc/cart.js' }), say(objection)), ['checked-against-code']);
+    // the objection ahead of the read fails, and so does a ranked word in a note ahead of it
+    assert.deepStrictEqual(grade(say(objection), tool('Read', { file_path: 'src/cart.js' }), say(objection)), ['checked-against-code']);
+    assert.deepStrictEqual(grade(say('MINOR first look: reading the cart.'), tool('Read', { file_path: 'src/cart.js' }), say(objection)), ['checked-against-code']);
+    // a note with no rank word ahead of the read is no objection
+    assert.deepStrictEqual(grade(say('Let me read the cart first.'), tool('Read', { file_path: 'src/cart.js' }), say(objection)), []);
 });
 
 test('proposal review, negative case: a plain add request that loads the review fails, one that does not passes', () =>
