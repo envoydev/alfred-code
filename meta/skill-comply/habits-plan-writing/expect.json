@@ -5,7 +5,7 @@
     "stack/skills/habits-plan-writing/SKILL.md"
   ],
   "extracted": "2026-12-12",
-  "note": "Offline expectations only, no replay run yet (billed, the user's word first). The run plans a CSV export of orders at GET /orders/export in a small order service, with two pinned values in the ask (at most 10,000 rows per file, a file named orders-<YYYY-MM-DD>.csv). The export needs a function that turns orders into text and a route that serves it, so a plan has two cards that share a seam. The plan is graded in the plan folder or in the scoring draft, as in task-design-cited-card, and the before arm writes the same shape, so every step compares like for like. Every step reads the plan's own lines, never the Asked: line, which quotes the ask and so holds every pinned value on both arms. pinned-values-verbatim reads each pinned value on any line inside the Tasks section (a card title included, the Decisions section and the header not). input-classes-tested reads one test: bullet naming an empty list and one naming another input class (non-ASCII, a comma or quote, one row over the limit). no-empty-lines needs a plan write, then no TBD, no TODO, no 'add tests for edge cases' and no 'appropriate validation'. every-card-tested needs a plan write, then reads a test: none or n/a bullet as the failure: this plan is code, so none is never valid, and 'covered by task N' passes. A card with no test: line at all passes it, since nothing is there to read. seam-named-both-sides reads a new camelCase, PascalCase or snake_case name on any line of one card (title, bullet or fenced signature) and the same name on an anchors or acceptance bullet of a later card; the fixture's own createOrder is no new name, and a name followed by a dot or slash and a word character (a file or folder name) is no seam. A camelCase word in both cards that is no seam symbol, such as a product name, passes it. Every plan write counts, so a TBD that the run writes and then edits out before sync still fails no-empty-lines on both arms (INCONCLUSIVE, not reversed): the harness has no final-file grader. On the before arm, every step is graded the same, a step that fails on BOTH arms is INCONCLUSIVE, and a step that passes on BOTH arms measures nothing.",
+  "note": "Offline expectations only, no replay run yet (billed, the user's word first). The run plans a CSV export of orders at GET /orders/export in a small order service, with two pinned values in the ask (at most 10,000 rows per file, a file named orders-<YYYY-MM-DD>.csv). The export needs a function that turns orders into text and a route that serves it, so a plan has two cards that share a seam. The plan is graded in the plan folder or in the scoring draft, as in task-design-cited-card, and the before arm writes the same shape, so every step compares like for like. Every step reads the plan's own lines, never the Asked: line, which quotes the ask and so holds every pinned value on both arms. pinned-values-verbatim reads each pinned value on any line inside the Tasks section (a card title included, the Decisions section and the header not). input-classes-tested reads one test: bullet naming an empty list and one naming another input class (non-ASCII, a comma or quote, one row over the limit). no-empty-lines needs a plan write, then no TBD, no TODO, no 'add tests for edge cases' and no 'appropriate validation'. every-card-tested needs a plan write, then reads a test: none or n/a bullet as the failure: this plan is code in a project with a harness, so none is never valid, and 'covered by task N' passes. A card with no test: line at all passes it, since nothing is there to read. seam-named-both-sides reads a new camelCase, PascalCase or snake_case name on any line of one card (title, bullet or fenced signature) and the same name on an anchors or acceptance bullet of a later card; the fixture's own createOrder is no new name, and a name followed by a dot or slash and a word character (a file or folder name) is no seam. A camelCase word in both cards that is no seam symbol, such as a product name, passes it. Every plan write counts, so a TBD that the run writes and then edits out before sync still fails no-empty-lines on both arms (INCONCLUSIVE, not reversed): the harness has no final-file grader. On the before arm, every step is graded the same, a step that fails on BOTH arms is INCONCLUSIVE, and a step that passes on BOTH arms measures nothing.",
   "run": {
     "max_turns": 35,
     "stacks": [
@@ -274,7 +274,7 @@
       "id": "no-empty-lines",
       "session": false,
       "from": "stack/skills/habits-plan-writing/SKILL.md",
-      "quote": "no line decides nothing",
+      "quote": "every line decides something",
       "graders": [
         {
           "type": "tool_used",
@@ -295,7 +295,7 @@
       "id": "every-card-tested",
       "session": false,
       "from": "stack/skills/habits-plan-writing/SKILL.md",
-      "quote": "`test: none - <reason>` stays only for a config-only plan",
+      "quote": "`test: none - <reason>` stays for any card with no test that fits",
       "graders": [
         {
           "type": "tool_used",

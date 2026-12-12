@@ -140,7 +140,7 @@ Edit seats are the house `<stack>-implementer`, inside a flow (Route, above); re
 ## A fan-out, in three steps
 
 1. **Contracts first, in order.** Shared interfaces, DTOs, schema and migrations, DI registrations and file ownership, then one build to prove they compile.
-2. **Brief each seat completely** - it cannot see this conversation: the objective, the files it owns and the ones it must not touch, the contract to code against, the tier-1 checks it must pass, and the report shape (changes, files, check results, open questions). A brief holds one unit and never pastes in a report from earlier seats; pass it, like any artifact, as a file path. A brief to a reviewer or verifier never says what not to flag and never caps a severity.
+2. **Brief each seat completely** - it cannot see this conversation: the objective, the files it owns and the ones it must not touch, the contract to code against, the tier-1 checks it must pass, and the report shape (changes, files, check results, open questions). A brief holds one unit and never pastes in a report from earlier seats; pass it, like any artifact, as a file path. A brief to a reviewer or verifier never says what not to flag inside its own scope and never caps a severity; naming what another stage or a recorded decision owns is scope, not a waiver.
 3. **Integrate one track at a time,** conflicts settled here. A seat's 'tests pass' or 'no other callers' stays unverified until the integrated build and tests confirm it.
 
 Inside the cross-domain solve flow its domain-trio protocol (split balance, the worktree brief, status routing, fan-in) wins; outside it, these three steps are the whole rule.

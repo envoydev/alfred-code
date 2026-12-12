@@ -38,7 +38,7 @@ fail, and that it fails for the behavior it names.
 5. **Refactor while green.** Tidy names, duplication and structure, re-running after each step. A
    refactor that turns anything red is undone, not patched.
 
-Before leaving a behavior, ask which input breaks it (empty, zero, unauthorized, malformed) and test each that applies; one green at its first run stands when step 1 named the change that breaks it. Then the next behavior, from step 1.
+Before leaving a behavior, ask which input breaks it (empty, zero, unauthorized, malformed) and test each that applies; one green at its first run stands only once the break step 1 named, applied for one run, turns it red. Then the next behavior, from step 1.
 
 ## A bug fix
 
@@ -54,7 +54,7 @@ real code starts over at step 1.
 ## Signs it was skipped
 
 - Production code written before any test for it exists, kept in place instead of set aside.
-- A new test whose first run was green, with no break named in step 1 and no revert of the code it covers to see it red.
+- A new test never seen red - by the code reverted or the named break applied for one run.
 - A 'red' claimed over a run that never compiled or ran - 'Test suite failed to run', a compiler
   error, zero tests executed - instead of the assertion line step 2 quotes.
 - A test edited until it passes, instead of the code.
