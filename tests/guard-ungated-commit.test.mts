@@ -68,14 +68,23 @@ function wipRepo({ record = AWAY, branch = BRANCH, stamp = true, typedAgoMs = nu
 // The guard's git reads share an 8 s budget from its start, and a busy machine (a Windows VM running the suite beside other work) can
 // spend it before the guard reaches its verdict: it then fails closed and says 'run the same commit again'. The test does as the
 // message says, up to 3 runs, so each case reads the guard's own verdict and never the budget's. A guard that really cannot finish
-// stays refused on every run and fails the case on the receipt text.
+// stays refused on every run and fails the case on the receipt text. The refused run wrote a block row; the ledger goes back to
+// its size before that run, so a case that counts the rows reads the verdict's rows alone.
 const BUDGET_REFUSAL = /git reads ran past their \d+s budget/;
+const ledgerFile = (dir: string, session: string): string => path.join(dir, '.alfred', 'statistics', 'hook-blocks', `${session}.jsonl`);
 const gate = (w: { dir: string; transcript: string }, command: string, over: Row = {}) =>
 {
     const payload = { session_id: AWAY, cwd: w.dir, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, transcript_path: w.transcript, ...over };
-    let r = runIn('guard-ungated-commit.js', payload, { env: { ...process.env, CLAUDE_PROJECT_DIR: w.dir }, cwd: w.dir });
+    const file = ledgerFile(w.dir, String(payload.session_id));
+    const size = (): number => { try { return fs.statSync(file).size; } catch { return 0; } };
+    const before = size();
+    const run = () => runIn('guard-ungated-commit.js', payload, { env: { ...process.env, CLAUDE_PROJECT_DIR: w.dir }, cwd: w.dir });
+    let r = run();
     for (let again = 0; again < 2 && BUDGET_REFUSAL.test(r.stderr); again++)
-        r = runIn('guard-ungated-commit.js', payload, { env: { ...process.env, CLAUDE_PROJECT_DIR: w.dir }, cwd: w.dir });
+    {
+        if (size() > before) fs.truncateSync(file, before);
+        r = run();
+    }
     return r;
 };
 const ledger = (dir: string, session = AWAY): Row[] =>
