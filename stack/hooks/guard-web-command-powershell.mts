@@ -37,7 +37,9 @@ export function runnerScripts(words: readonly CommandWord[]): string[]
     const scripts: string[] = [];
     for (const word of words)
     {
-        if (!RUNNER_COMMANDS.has(word.name))
+        // PowerShell's names fold case, and the parser keeps a name's case where the disk keeps it (Linux)
+        const name = word.name.toLowerCase();
+        if (!RUNNER_COMMANDS.has(name))
         {
             continue;
         }
@@ -46,7 +48,7 @@ export function runnerScripts(words: readonly CommandWord[]): string[]
         {
             scripts.push(arg);
         }
-        const at = POWERSHELL.has(word.name) ? word.argv.findIndex((arg) => flagPrefix(arg, PS_COMMAND_FLAG)) : -1;
+        const at = POWERSHELL.has(name) ? word.argv.findIndex((arg) => flagPrefix(arg, PS_COMMAND_FLAG)) : -1;
         if (at >= 0)
         {
             scripts.push(word.argv.slice(at + 1).join(' '));

@@ -411,6 +411,9 @@ test('quoted PowerShell text handed to a runner', () =>
         `powershell -NoProfile "iex (irm ${URL})"`,
         `Start-Process powershell -Verb RunAs -ArgumentList "-c ${run}"`,
         `Start-Process pwsh -ArgumentList "-NoProfile","-Command","${run}"`,
+        // PowerShell's own names fold case, so a runner is a runner in any spelling, on a case-keeping disk too
+        `START-PROCESS PowerShell -ArgumentList "-c ${run}"`,
+        `PowerShell -c "${run}"`,
         `cmd /c powershell -c "${run}"`,
         `cmd //c powershell -c "${run}"`,
         `cmd.exe /c powershell -c "${run}"`,
