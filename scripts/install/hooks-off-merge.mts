@@ -51,8 +51,9 @@ export function mergeHooksOff(input: MergeInput): MergeResult
     const localValues = entriesOf(local.stored, input.renamedHooks);
     const localIsStacks = local.stored === undefined || typeof local.byStack === 'string' || (local.ledgerHash !== null && local.storedHash === local.ledgerHash);
     // A local value the user typed empty is their shadow over settings.json: it stays, and settings.json's names are not copied in.
-    const shadow = typeof local.stored === 'string' && localValues.length === 0 && !localIsStacks;
-    const sharedLines = input.walkAnswer && !shadow ? beneathSide.user.filter(isWired).map(sharedOffLine) : [];
+    // With no install record (the 'missing' row) there is no proof the empty value is the user's, so it is reset like any local value.
+    const shadow = typeof local.stored === 'string' && localValues.length === 0 && !localIsStacks && input.ledger !== 'missing';
+    const sharedLines = shadow ? [] : beneathSide.user.filter((entry) => (input.walkAnswer ? isWired(entry) : isAdded(entry))).map(sharedOffLine);
     const kept = [...new Set([...localSide.kept, ...beneathSide.kept, ...sharedLines])];
 
     const typed = uniqueByKey(shadow ? localKept : [...localKept, ...beneathSide.user]);

@@ -10,7 +10,7 @@ import test from 'node:test';
 import * as rt from '../scripts/install/runtime.mts';
 import { seedRun, POSIX_ONLY, updateInstalled, plantSharedInstall } from '../scripts/seed-sandbox.mts';
 import { OFF_KEY, BY_KEY, SELECTION, PLUGINS, COPY_ROUTE, TYPED, STACK_OFF, PART, readJson, localFile, sharedFile, hookFile, wiresHook, writeKey, keyAt, hasKey, selectionWiring, bareInstall } from '../scripts/hooks-off-sandbox.mts';
-import { KEPT_NO_STAMP_LINE, RESET_LINE } from '../scripts/install/hooks-off-constants.mts';
+import { KEPT_NO_STAMP_LINE, RESET_LINE, sharedOffLine } from '../scripts/install/hooks-off-constants.mts';
 import type { SettingsFile } from '../scripts/hooks-off-sandbox.mts';
 
 const require = createRequire(import.meta.url);
@@ -265,16 +265,34 @@ test('an update --add \'hook <name>\' turns on a hook typed off in settings.loca
     assert.ok(!csv(result[2]?.list).includes(TYPED));
 });
 
-test('a local empty value the user typed over a settings.json list stays as their shadow', POSIX_ONLY, () =>
+test('a local empty value the user typed over a settings.json list stays as their shadow on every update', POSIX_ONLY, () =>
 {
-    const { result } = seedRun<string | undefined>(['install'], SELECTION, { plugins: PLUGINS, env: COPY_ROUTE, prepare: (repo) => writeKey(sharedFile(repo), TYPED), inspect: (repo) =>
+    const { result } = seedRun<{ lists: (string | undefined)[]; texts: string[]; copies: boolean[] }>(['install'], SELECTION, { plugins: PLUGINS, env: COPY_ROUTE, prepare: (repo) => writeKey(sharedFile(repo), TYPED), inspect: (repo) =>
     {
         writeKey(localFile(repo), '');
-        stripLedger(repo);
-        updateInstalled(repo, { env: COPY_ROUTE });
-        return keyAt(localFile(repo));
+        const run = { lists: [] as (string | undefined)[], texts: [] as string[], copies: [] as boolean[] };
+        for (let update = 0; update < 2; update++)
+        {
+            updateInstalled(repo, { env: COPY_ROUTE });
+            run.lists.push(keyAt(localFile(repo)));
+            run.texts.push(fs.readFileSync(localFile(repo), 'utf8'));
+            run.copies.push(fs.existsSync(hookFile(repo, TYPED)));
+        }
+        return run;
     } });
-    assert.strictEqual(result, '');
+    assert.deepStrictEqual(result.lists, ['', ''], 'the local empty value shadows settings.json on both updates');
+    assert.deepStrictEqual(result.copies, [true, true], 'the hook runs on both');
+    assert.strictEqual(result.texts[1], result.texts[0], 'the second update changes nothing');
+});
+
+test('an update --add \'hook <name>\' on a name typed in settings.json says it stays off and where it lives', POSIX_ONLY, () =>
+{
+    const { result } = seedRun<string>(['install'], SELECTION, { plugins: PLUGINS, env: COPY_ROUTE, prepare: (repo) => writeKey(sharedFile(repo), TYPED), inspect: (repo) =>
+    {
+        updateInstalled(repo, { env: COPY_ROUTE });
+        return updateInstalled(repo, { env: COPY_ROUTE, args: ['--add', `hook ${TYPED}`] });
+    } });
+    assert.ok(result.includes(sharedOffLine(TYPED)), result);
 });
 
 test('install then two updates with a typed value in each file change nothing after the first update', POSIX_ONLY, () =>

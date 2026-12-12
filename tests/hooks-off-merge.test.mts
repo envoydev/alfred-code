@@ -87,6 +87,18 @@ test('a local empty value the user typed stays as their shadow over settings.jso
     }
 });
 
+test('an added hook named in settings.json stays off and says where it lives', () =>
+{
+    const result = merge({ added: ['hook-a'], beneath: state('hook-a,hook-b') });
+    assert.deepStrictEqual(result.kept, [sharedOffLine('hook-a')]);
+});
+
+test('with no install record a local empty value is reset like any local value, not kept as a shadow', () =>
+{
+    const result = merge({ ledger: 'missing', local: state('', undefined, null), beneath: state('hook-x') });
+    assert.deepStrictEqual(result.write, { value: 'hook-x', byStack: 'hook-x' });
+});
+
 test('an added hook is un-typed from the local list on any run, a settings.json name stays', () =>
 {
     const result = written(merge({ added: ['hook-a', 'hook-x'], local: state('hook-a,hook-b'), beneath: state('hook-x') }));
