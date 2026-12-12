@@ -1964,11 +1964,80 @@ function sessionStartMs() {
     return st.birthtimeMs && st.birthtimeMs !== st.ctimeMs ? st.birthtimeMs : 0;
   } catch { return 0; }
 }
+// The wip push check (wip-push-gate design, 2026-12-12): a push whose commits hold a subject opening `wip:` is refused when its
+// destination is not a wip/ branch, receipt or not. It reads each literal `git push` of the command with git's own range
+// (the commits the remote lacks), and a history mover or branch maker chained ahead of a push that names a wip branch is
+// refused too, since the push is judged before the command runs. The words come from the command's text, so every git read
+// is an argv spawn with `--end-of-options` after the pseudo-options, never a shell string. A git read that fails refuses the push;
+// a missing helper file reads nothing.
+function refuseWipPush(): void {
+  let wip: typeof import('./guard-ungated-commit-wip.mts');
+  let consts: typeof import('./guard-ungated-commit-wip-constants.mts');
+  try {
+    wip = require('./guard-ungated-commit-wip.mts') as typeof wip;
+    consts = require('./guard-ungated-commit-wip-constants.mts') as typeof consts;
+  } catch { return; }
+  const unread = (e: unknown): never => {
+    refuseTimedOut(e, payload, PUBLISH_VERB.push);
+    blockCall(payload, 'route', consts.WIP_UNREAD_TEXT, consts.WIP_UNREAD_ROUTE);
+    throw e;
+  };
+  for (const push of calls.filter((c) => c.sub === 'push' && !c.opaque)) {
+    if (pushDry(push.argv || [])) continue;
+    const before = calls.filter((c) => c.at < push.at);
+    for (const mover of before) {
+      const makes = HISTORY_MOVER.has(mover.sub) || consts.REF_MOVERS.includes(String(mover.sub)) || consts.BRANCH_MAKERS.includes(String(mover.sub));
+      if (!makes || !wip.moverNamesWip(mover.argv || [])) continue;
+      global.BLOCK_DETAIL = { branch: consts.WIP_MOVER_BRANCH };
+      blockCall(payload, 'route',
+        `Blocked: git push - the git ${mover.sub} before it in this command names a wip branch, and this hook judges the push as the repository stands before the command runs, so it cannot read what the ${mover.sub} brings in.`,
+        `run the git ${mover.sub} alone, then push in its own command, so the push reads what the move brought in`);
+    }
+    const cwd = callDir(push);
+    const run = (args: string[]) => execFileSync(...gitSafe(args, { cwd, timeout: gitTimeout(), maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8').trim();
+    // A rev-parse that finds nothing exits 1 with no output; any other failure is unread.
+    const resolves = (rev: string): boolean => {
+      try { return run(['rev-parse', '--verify', '--quiet', '--end-of-options', rev]).length > 0; }
+      catch (e) { if ((e as { status?: number }).status === 1) return false; return unread(e); }
+    };
+    const lines = (args: string[]): string[] => { try { return run(args).split('\n').filter((l) => l !== ''); } catch (e) { return unread(e); } };
+    let branch = '';
+    try { branch = run(['rev-parse', '--abbrev-ref', 'HEAD']); } catch (e) { unread(e); }
+    let upstream = '';
+    try { upstream = run(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']); } catch (e) { if (gitTimedOut(e)) unread(e); }
+    const remotes = lines(['remote']);
+    const named = wip.pushPositionals(push.argv || [])[0];
+    const remote = (named !== undefined && remotes.includes(named) ? named : remotes.find((r) => upstream.startsWith(`${r}/`))) ?? 'origin';
+    const upBranch = upstream.startsWith(`${remote}/`) ? upstream.slice(remote.length + 1) : null;
+    const found = wip.pushTargets(push.argv || [], branch, upBranch);
+    const refs = found.kind === 'all' ? lines(['for-each-ref', '--format=%(refname:short)', 'refs/heads']).map((name) => ({ src: name, dst: name })) : found.targets;
+    const targets: Array<{ dst: string, subjects: string[] }> = [];
+    for (const { src, dst } of refs) {
+      if (src !== 'HEAD' && resolves(`refs/tags/${src}`)) continue;
+      // a branch an earlier call of the command makes does not exist yet: it starts at HEAD
+      let from = src;
+      if (!resolves(`${src}^{commit}`)) {
+        if (before.length === 0) unread(new Error(`the pushed source ${src} does not resolve`));
+        from = 'HEAD';
+      }
+      const range = resolves(`refs/remotes/${remote}/${dst}`)
+        ? ['log', '--format=%s', '--end-of-options', `refs/remotes/${remote}/${dst}..${from}`]
+        : ['log', '--format=%s', '--not', '--exclude=*/wip/*', '--remotes', '--not', '--end-of-options', from];
+      targets.push({ dst, subjects: lines(range) });
+    }
+    const hit = wip.wipOntoNonWip(targets);
+    if (hit) {
+      global.BLOCK_DETAIL = { branch: consts.WIP_ONTO_BRANCH };
+      blockCall(payload, 'route', wip.wipOntoText(hit), consts.WIP_ONTO_ROUTE);
+    }
+  }
+}
 if (publishMatch) {
   // The denial names the VERB that made the act a publish, never a slice of the command (B7, session audit 2026-11-27): a
   // slice carried a substitution's text and, once, a credential in a remote URL.
   const act = publishVerb(publishMatch);
   const isGitPush = publishMatch.git;
+  if (isGitPush && !publishMatch.hidden) refuseWipPush();
   // a dry run publishes nothing (the push's own argv), and neither does a push with nothing ahead of its upstream - each
   // only as the command's one act (pushAlone)
   const alone = isGitPush && pushAlone(publishMatch.call);

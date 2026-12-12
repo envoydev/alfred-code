@@ -26,3 +26,27 @@ export interface WipCall
     opaque?: boolean | undefined;
     xargs?: boolean | undefined;
 }
+
+// The push check: one branch a push sends - the revision it sends and the branch it goes to.
+export interface PushRef
+{
+    src: string;
+    dst: string;
+}
+
+// The branches a push sends: a list read from its words, or every local branch (`--all`, `--branches`, `--mirror`).
+export type PushTargets = { kind: 'refs'; targets: PushRef[] } | { kind: 'all' };
+
+// A pushed branch with the subjects of the commits the remote lacks.
+export interface WipTarget
+{
+    dst: string;
+    subjects: string[];
+}
+
+// The first wip commit found going onto a branch that is not wip/.
+export interface WipHit
+{
+    dst: string;
+    subject: string;
+}

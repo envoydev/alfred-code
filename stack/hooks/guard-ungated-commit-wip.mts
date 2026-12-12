@@ -3,8 +3,11 @@
 // review receipt. The pass is narrow on purpose - every condition below must hold, and a fact the gate could not read is a
 // fact that fails it. Pure: the gate gathers the facts, this file only judges them.
 import { WIP_BRANCH_RE } from './plan-status-wip.mts';
-import { ADD_PATH_BAD, ADD_SUB, DIRECT_VERB_RE, END_OF_OPTIONS, GIT_ENV_RE, GIT_WORD, MESSAGE_FLAG, WIP_SUBJECT_PREFIX } from './guard-ungated-commit-wip-constants.mts';
-import type { WipCall, WipFacts } from './guard-ungated-commit-wip-types.mts';
+import {
+    ADD_PATH_BAD, ADD_SUB, DIRECT_VERB_RE, END_OF_OPTIONS, GIT_ENV_RE, GIT_WORD, HEAD_REF, HEAD_WORDS, HEADS_PREFIX, MESSAGE_FLAG, PUSH_ALL_FLAG, PUSH_DELETE_FLAG, PUSH_VALUE_FLAGS,
+    REMOTES_PREFIX_RE, REVISION_SUFFIX_RE, SUBJECT_SHOWN_MAX, TAGS_PREFIX, WIP_SUBJECT_PREFIX,
+} from './guard-ungated-commit-wip-constants.mts';
+import type { PushRef, PushTargets, WipCall, WipFacts, WipHit, WipTarget } from './guard-ungated-commit-wip-types.mts';
 
 // What follows `commit`: one or more `-m <value>` pairs and nothing else - no path, no `-a`, no `--amend`, no attached value.
 export function commitArgvClean(argv: string[]): boolean
@@ -48,4 +51,78 @@ export function onlyAddsBesideCommit(calls: WipCall[], commit: WipCall, words: s
     if (words.length === 0 || !words.every((w) => w === GIT_WORD)) return false;
     if (!calls.includes(commit) || !plain(commit) || !direct(commit, text.expanded)) return false;
     return calls.every((c) => c === commit || (c.sub === ADD_SUB && plain(c) && direct(c, text.expanded) && addsPlainly(c)));
+}
+
+// The push check (wip-push-gate design, 2026-12-12): what a push sends, which words of a mover name a wip branch, and which
+// range holds a wip commit going onto a branch that is not wip/. Pure: the gate reads git and hands the values here.
+
+// The push's words past its flags: the remote first, then the refspecs. A value option takes its value with it; a word after `--` is a word.
+export function pushPositionals(argv: string[]): string[]
+{
+    const words: string[] = [];
+    for (let i = 0; i < argv.length; i++)
+    {
+        const a = String(argv[i]);
+        if (a === END_OF_OPTIONS) { words.push(...argv.slice(i + 1).map(String)); break; }
+        if (PUSH_VALUE_FLAGS.includes(a)) { i++; continue; }
+        if (!a.startsWith('-')) words.push(a);
+    }
+    return words;
+}
+
+// The branches a push sends, read from its own words. A tag, a delete and a detached HEAD with no destination send no branch.
+export function pushTargets(argv: string[], branch: string, upstream: string | null): PushTargets
+{
+    const flags = argv.slice(0, argv.indexOf(END_OF_OPTIONS) < 0 ? argv.length : argv.indexOf(END_OF_OPTIONS));
+    if (flags.some((a) => PUSH_ALL_FLAG.test(a))) return { kind: 'all' };
+    if (flags.some((a) => PUSH_DELETE_FLAG.test(a))) return { kind: 'refs', targets: [] };
+    const specs = pushPositionals(argv).slice(1);
+    const detached = branch === HEAD_REF;
+    if (specs.length === 0) return { kind: 'refs', targets: detached && upstream === null ? [] : [{ src: HEAD_REF, dst: upstream ?? branch }] };
+    const targets: PushRef[] = [];
+    for (const spec of specs)
+    {
+        const body = spec.replace(/^\+/, '');
+        const cut = body.indexOf(':');
+        const src = cut < 0 ? body : body.slice(0, cut);
+        const dst = cut < 0 ? null : body.slice(cut + 1);
+        if (src === '' || dst === '') continue;
+        if (src.startsWith(TAGS_PREFIX) || (dst !== null && dst.startsWith(TAGS_PREFIX))) continue;
+        const from = HEAD_WORDS.includes(src) ? HEAD_REF : src;
+        if (dst !== null) { targets.push({ src: from, dst: dst.startsWith(HEADS_PREFIX) ? dst.slice(HEADS_PREFIX.length) : dst }); continue; }
+        if (from === HEAD_REF) { if (!detached) targets.push({ src: HEAD_REF, dst: branch }); continue; }
+        targets.push({ src: from, dst: from.startsWith(HEADS_PREFIX) ? from.slice(HEADS_PREFIX.length) : from });
+    }
+    return { kind: 'refs', targets };
+}
+
+// Whether a non-flag word of a mover or branch-maker call names a wip branch: the word, or the word after its first `/` (`<remote>/wip/...`), once
+// `refs/heads/` or `refs/remotes/<remote>/` and a revision suffix (`~2`, `^`) are dropped.
+export function moverNamesWip(words: string[]): boolean
+{
+    return words.some((word) =>
+    {
+        if (word.startsWith('-')) return false;
+        const name = (word.startsWith(HEADS_PREFIX) ? word.slice(HEADS_PREFIX.length) : word.replace(REMOTES_PREFIX_RE, '')).replace(REVISION_SUFFIX_RE, '');
+        const slash = name.indexOf('/');
+        return WIP_BRANCH_RE.test(name) || (slash >= 0 && WIP_BRANCH_RE.test(name.slice(slash + 1)));
+    });
+}
+
+// The first target that goes onto a branch that is not wip/ and holds a subject opening `wip:`.
+export function wipOntoNonWip(targets: WipTarget[]): WipHit | null
+{
+    for (const target of targets)
+    {
+        if (WIP_BRANCH_RE.test(target.dst)) continue;
+        const subject = target.subjects.find((s) => s.startsWith(WIP_SUBJECT_PREFIX));
+        if (subject !== undefined) return { dst: target.dst, subject };
+    }
+    return null;
+}
+
+// The refusal of a wip commit going onto a branch that is not wip/: the commit (72 characters at most) and the destination.
+export function wipOntoText(hit: WipHit): string
+{
+    return `Blocked: git push - it carries the wip commit '${hit.subject.slice(0, SUBJECT_SHOWN_MAX)}' onto ${hit.dst}, which is not a wip/ branch. A wip: commit holds a failed step's unreviewed work.`;
 }

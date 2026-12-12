@@ -135,6 +135,151 @@ test('guard-ungated-commit: a push whose diff spans two projects needs a scope: 
   assert.equal(gateIn(dir, 'git push'), 0, 'a workspace-scope probe passes whatever the diff touches');
 });
 
+// ---------------------------------------------------------------------------------------------
+// The push gate refuses a `wip:` commit onto a branch that is not wip/ (spec 2026-12-12-wip-push-gate-design), receipt or not.
+// Synthetic names only: wip/demo-t1, feature-x, origin.
+// ---------------------------------------------------------------------------------------------
+let wipFile = 0;
+const wipCommit = (dir: string, git: Git, subject = 'wip: demo step') => {
+  fs.writeFileSync(path.join(dir, `w${++wipFile}.txt`), `${subject}\n`);
+  git('add', '-A'); git('commit', '-qm', subject);
+};
+// A clone whose `develop` tracks origin/develop; `onDevelop` puts the wip commit there, else on wip/demo-t1 (current branch).
+function wipRepo(onDevelop = true) {
+  const p = pushRepo();
+  p.git('checkout', '-q', '-b', 'develop'); p.git('push', '-q', '-u', 'origin', 'develop');
+  if (!onDevelop) p.git('checkout', '-q', '-b', 'wip/demo-t1');
+  wipCommit(p.dir, p.git);
+  return p;
+}
+const withReceipt = (dir: string) => writeStateReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir)));
+const WIP_REFUSAL = /wip commit '/;
+const ALONE_ROUTE = /run the git \w[\w-]* alone, then push in its own command/;
+// The route is the lead of a deny; guard level 'high' (this suite's) asks instead, so a route is read at the default level.
+const routeText = (dir: string, command: string) => blockText(gateFull(dir, command, { ALFRED_CODE_GUARD_LEVEL: 'medium' }));
+const notWipRefused = (r: HookRun, why: string) => {
+  assert.equal(r.status, 0, `${why}: ${r.stderr}`);
+  assert.doesNotMatch(r.stderr, WIP_REFUSAL, why);
+};
+
+test('a push that carries a wip: commit onto a branch that is not wip/ is refused, receipt or not', () => {
+  const { dir, git } = pushRepo();
+  git('checkout', '-q', '-b', 'develop'); git('push', '-q', '-u', 'origin', 'develop');
+  wipCommit(dir, git);
+  writeStateReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir)));
+  const r = gateFull(dir, 'git push');
+  assert.equal(r.status, 2, 'a valid receipt does not open a wip: commit onto develop');
+  assert.match(r.stderr, /wip: demo step/, 'names the commit');
+  assert.match(r.stderr, /develop/, 'names the destination');
+  assert.match(routeText(dir, 'git push'), /take this route instead: push it to a wip\/ branch, or reword or squash the wip: commit, then push again/, 'gives the route');
+});
+
+test('wip push check: a wip/ branch push and a push into a wip/ destination are judged as before', () => {
+  const { dir, git } = wipRepo(false);
+  withReceipt(dir);
+  notWipRefused(gateFull(dir, 'git push -u origin wip/demo-t1'), 'the wip branch itself');
+  const onto = gateFull(dir, 'git push origin wip/demo-t1:develop');
+  assert.equal(onto.status, 2, 'a wip/ source onto develop');
+  assert.match(onto.stderr, /wip: demo step.*develop/s);
+  notWipRefused(gateFull(dir, 'git push origin develop:wip/demo-t2'), 'a destination that is wip/');
+  // the receipt still decides a wip branch push
+  fs.rmSync(path.join(dir, '.alfred', 'state', 'approvals', 'PUSH-GATE'));
+  const bare = gateFull(dir, 'git push -u origin wip/demo-t1');
+  assert.equal(bare.status, 2, 'with no receipt the push half refuses, as today');
+  assert.doesNotMatch(bare.stderr, WIP_REFUSAL);
+});
+
+test('wip push check: --all reads every branch, and a wip: commit already on the remote branch is not in the range', () => {
+  const { dir } = wipRepo();
+  withReceipt(dir);
+  const all = gateFull(dir, 'git push --all');
+  assert.equal(all.status, 2, 'develop holds a wip: commit');
+  assert.match(all.stderr, WIP_REFUSAL);
+  // the same commit, already on origin/develop, then a plain commit
+  const second = wipRepo();
+  second.git('push', '-q', 'origin', 'develop');
+  wipCommit(second.dir, second.git, 'feat: later');
+  withReceipt(second.dir);
+  notWipRefused(gateFull(second.dir, 'git push'), 'a wip: commit the remote already holds');
+});
+
+test('wip push check: the push half off, a delete, a dry run and a first push with no wip commit are not refused by it', () => {
+  const { dir } = wipRepo();
+  const off = gateFull(dir, 'git push', { ALFRED_CODE_HOOKS_OFF: 'guard-ungated-commit:push' });
+  assert.equal(off.status, 0, `guard-ungated-commit:push turns the check off with the push half: ${off.stderr}`);
+  withReceipt(dir);
+  notWipRefused(gateFull(dir, 'git push origin :develop'), 'a delete refspec');
+  notWipRefused(gateFull(dir, 'git push --dry-run'), 'a dry run');
+  notWipRefused(gateFull(dir, 'git push -n origin develop'), 'a short dry run');
+  const fresh = pushRepo();
+  fresh.git('checkout', '-q', '-b', 'feature-x');
+  wipCommit(fresh.dir, fresh.git, 'feat: demo step');
+  withReceipt(fresh.dir);
+  notWipRefused(gateFull(fresh.dir, 'git push -u origin feature-x'), 'the first push of a branch with no wip: commit');
+});
+
+test('wip push check: a wip: commit already on a remote wip/ branch is read when a new branch carries it', () => {
+  const { dir, git } = wipRepo(false);
+  git('push', '-q', '-u', 'origin', 'wip/demo-t1');
+  git('checkout', '-q', '-b', 'feature-x', 'wip/demo-t1');
+  withReceipt(dir);
+  const r = gateFull(dir, 'git push -u origin feature-x');
+  assert.equal(r.status, 2, 'the remote wip/ branch does not count as holding the commit');
+  assert.match(r.stderr, /wip: demo step.*feature-x/s);
+});
+
+test('wip push check: every push of a command is read, and a mover that names a wip branch must run alone', () => {
+  const { dir, git } = wipRepo(false);
+  git('branch', 'feature-x', 'develop');
+  withReceipt(dir);
+  const two = gateFull(dir, 'git push origin feature-x && git push origin wip/demo-t1:develop');
+  assert.equal(two.status, 2, 'the second push is read');
+  assert.match(two.stderr, WIP_REFUSAL);
+  const chained = gateFull(dir, 'git merge wip/demo-t1 && git push');
+  assert.equal(chained.status, 2);
+  assert.match(routeText(dir, 'git merge wip/demo-t1 && git push'), ALONE_ROUTE);
+  const alone = gateFull(dir, 'git merge wip/demo-t1');
+  assert.equal(alone.status, 0, 'a merge alone publishes nothing');
+  const maker = gateFull(dir, 'git checkout -b feature-y wip/demo-t1 && git push -u origin feature-y');
+  assert.equal(maker.status, 2);
+  assert.match(routeText(dir, 'git checkout -b feature-y wip/demo-t1 && git push -u origin feature-y'), ALONE_ROUTE);
+  for (const command of ['git update-ref refs/heads/develop wip/demo-t1 && git push origin develop', 'git reset --hard refs/heads/wip/demo-t1 && git push', 'git switch -c feature-y origin/wip/demo-t1 && git push -u origin feature-y']) {
+    const r = gateFull(dir, command);
+    assert.equal(r.status, 2, command);
+    assert.match(routeText(dir, command), ALONE_ROUTE, command);
+  }
+  const plain = pushRepo();
+  withReceipt(plain.dir);
+  notWipRefused(gateFull(plain.dir, 'git checkout -b feature-x && git push -u origin feature-x'), 'a branch made in the command, no wip: commit on HEAD');
+});
+
+test('wip push check: a tag is no branch, and HEAD is read as the current branch', () => {
+  const { dir, git } = wipRepo(false);
+  git('tag', 'v1.0');
+  withReceipt(dir);
+  notWipRefused(gateFull(dir, 'git push origin v1.0'), 'a tag push');
+  notWipRefused(gateFull(dir, 'git push -u origin HEAD'), 'HEAD on wip/demo-t1 goes to wip/demo-t1');
+  const onDevelop = wipRepo();
+  onDevelop.git('push', '-q', 'origin', 'develop');
+  withReceipt(onDevelop.dir);
+  notWipRefused(gateFull(onDevelop.dir, 'git push origin HEAD'), 'HEAD on develop with the wip: commit only on origin/develop');
+});
+
+test('wip push check: the subject in the reason is cut at 72 characters', () => {
+  for (const length of [71, 72, 73]) {
+    const { dir, git } = pushRepo();
+    git('checkout', '-q', '-b', 'develop'); git('push', '-q', '-u', 'origin', 'develop');
+    const subject = `wip: ${'x'.repeat(length - 5)}`;
+    assert.equal(subject.length, length);
+    wipCommit(dir, git, subject);
+    withReceipt(dir);
+    const r = gateFull(dir, 'git push');
+    assert.equal(r.status, 2, String(length));
+    assert.ok(r.stderr.includes(`'${subject.slice(0, 72)}'`), `${length}: the first 72 characters show`);
+    assert.equal(r.stderr.includes(`'${subject}'`), length <= 72, `${length}: shown whole only up to 72`);
+  }
+});
+
 // Audit 2026-10-08 row 46: the Monitor tool runs its command under the shell route; no test replayed a commit through it.
 test('audit 2026-10-08: a commit through the Monitor tool is gated like one through Bash', () => {
   const dir = scratchRepo();
@@ -2915,6 +3060,8 @@ test('B7: a block reason names the verb that made the act a publish, never a sli
   const hidden = gateFull(dir, 'P=($(git push --force-with-lease origin acme-feature)); git commit -m x');
   assert.match(hidden.stderr, /^Blocked: a git call that may push without the publish gate receipt/m, 'a push the reader never opened');
   assert.doesNotMatch(hidden.stderr, /acme-feature|force-with-lease|\$\(/, 'no slice of the command');
+  // the push check reads the pushed range first, so the branch exists (a source that resolves to nothing is 'git cannot read the pushed range')
+  spawnSync('git', ['-C', dir, 'branch', 'acme-feature'], { encoding: 'utf8' });
   const plain = gateFull(dir, 'git push origin acme-feature');
   assert.match(plain.stderr, /^Blocked: git push without the publish gate receipt/m);
   assert.doesNotMatch(plain.stderr, /acme-feature/);

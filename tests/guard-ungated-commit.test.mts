@@ -13,7 +13,7 @@ import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import * as P from '../stack/hooks/plan-status-command.mts';
 import * as layout from '../stack/hooks/layout.mts';
-import { commitArgvClean, wipPass, wipSubject } from '../stack/hooks/guard-ungated-commit-wip.mts';
+import { commitArgvClean, moverNamesWip, pushTargets, wipOntoNonWip, wipPass, wipSubject } from '../stack/hooks/guard-ungated-commit-wip.mts';
 import type { WipFacts } from '../stack/hooks/guard-ungated-commit-wip-types.mts';
 import { autoStamp, runIn, scratchRepo, transcript } from './auto-run-fixture.mts';
 
@@ -275,4 +275,52 @@ test('wipSubject: the first line of the first -m value', () =>
     assert.strictEqual(wipSubject(['-m', 'x', '-m', 'wip: a']), 'x');
     assert.strictEqual(wipSubject([]), null);
     assert.strictEqual(wipSubject(['--amend']), null);
+});
+
+// ---- the push check's pure parts: which branches a push sends, which words name a wip branch, which range holds a wip commit ----
+test('pushTargets reads the branches a push sends', () =>
+{
+    const refs = (argv: string[], branch = 'develop', upstream: string | null = 'develop') => pushTargets(argv, branch, upstream);
+    const one = (src: string, dst: string) => ({ kind: 'refs', targets: [{ src, dst }] });
+    assert.deepStrictEqual(refs([]), one('HEAD', 'develop'), 'a bare push goes to its upstream branch');
+    assert.deepStrictEqual(refs(['origin']), one('HEAD', 'develop'));
+    assert.deepStrictEqual(refs([], 'feature-x', null), one('HEAD', 'feature-x'), 'no upstream: the current branch name');
+    assert.deepStrictEqual(refs([], 'feature-x', 'main'), one('HEAD', 'main'), 'the upstream names the destination');
+    assert.deepStrictEqual(refs(['origin', 'wip/demo-t1:develop']), one('wip/demo-t1', 'develop'), 'src:dst');
+    assert.deepStrictEqual(refs(['origin', 'feature-x']), one('feature-x', 'feature-x'), 'src alone goes to a branch of its name');
+    assert.deepStrictEqual(refs(['origin', '+feature-x']), one('feature-x', 'feature-x'), 'the force mark is dropped');
+    assert.deepStrictEqual(refs(['origin', ':develop']), { kind: 'refs', targets: [] }, 'a delete sends nothing');
+    assert.deepStrictEqual(refs(['--delete', 'origin', 'feature-x']), { kind: 'refs', targets: [] }, '--delete sends nothing');
+    assert.deepStrictEqual(refs(['-d', 'origin', 'feature-x']), { kind: 'refs', targets: [] }, '-d sends nothing');
+    assert.deepStrictEqual(refs(['-o', 'x', 'origin', 'a:b']), one('a', 'b'), 'a value option is skipped with its value');
+    assert.deepStrictEqual(refs(['-u', 'origin', 'feature-x']), one('feature-x', 'feature-x'), 'a flag is no refspec');
+    assert.deepStrictEqual(refs(['origin', 'HEAD:refs/heads/feature-x']), one('HEAD', 'feature-x'), 'refs/heads/ is dropped from the destination');
+    assert.deepStrictEqual(refs(['origin', 'refs/tags/v1']), { kind: 'refs', targets: [] }, 'a tag names no branch');
+    assert.deepStrictEqual(refs(['origin', 'HEAD:refs/tags/v1']), { kind: 'refs', targets: [] });
+    assert.deepStrictEqual(refs(['origin', 'a:b', 'c']), { kind: 'refs', targets: [{ src: 'a', dst: 'b' }, { src: 'c', dst: 'c' }] }, 'every refspec is a target');
+    assert.deepStrictEqual(refs(['origin', 'HEAD'], 'wip/demo-t1', 'wip/demo-t1'), one('HEAD', 'wip/demo-t1'), 'a lone HEAD goes to the current branch');
+    assert.deepStrictEqual(refs(['origin', '@'], 'wip/demo-t1', null), one('HEAD', 'wip/demo-t1'), 'a lone @ reads as HEAD');
+    assert.deepStrictEqual(refs(['origin', 'HEAD'], 'HEAD', null), { kind: 'refs', targets: [] }, 'a lone HEAD on a detached HEAD names no branch');
+    assert.deepStrictEqual(refs(['origin', 'HEAD:feature-x'], 'HEAD', null), one('HEAD', 'feature-x'), 'an explicit destination works on a detached HEAD');
+    assert.deepStrictEqual(refs([], 'HEAD', null), { kind: 'refs', targets: [] }, 'a bare push on a detached HEAD sends nothing');
+    for (const flag of ['--all', '--branches', '--mirror']) assert.deepStrictEqual(refs([flag, 'origin']), { kind: 'all' }, flag);
+    assert.deepStrictEqual(refs(['--tags', 'origin']), one('HEAD', 'develop'), '--tags sends tags, which this check never reads');
+    assert.deepStrictEqual(refs(['origin', '--', '-x']), one('-x', '-x'), 'a word after -- is a refspec');
+});
+test('moverNamesWip reads a wip branch word', () =>
+{
+    for (const words of [['wip/demo-t1'], ['origin/wip/demo-t1'], ['refs/heads/wip/demo-t1'], ['refs/remotes/origin/wip/demo-t1'], ['--no-ff', 'wip/demo-t1'], ['-b', 'feature-x', 'wip/demo-t1'], ['wip/demo-t1~1'], ['wip/demo-t1^']])
+        assert.strictEqual(moverNamesWip(words), true, JSON.stringify(words));
+    for (const words of [[], ['--no-ff'], ['feature'], ['-b'], ['-b', 'feature-x'], ['wip'], ['wip/'], ['wip/../x'], ['develop'], ['refs/heads/develop'], ['origin/develop'], ['--wip/demo-t1']])
+        assert.strictEqual(moverNamesWip(words), false, JSON.stringify(words));
+});
+test('wipOntoNonWip refuses a wip subject onto a non-wip destination only', () =>
+{
+    assert.strictEqual(wipOntoNonWip([]), null);
+    assert.deepStrictEqual(wipOntoNonWip([{ dst: 'develop', subjects: ['feat: a', 'wip: demo step'] }]), { dst: 'develop', subject: 'wip: demo step' });
+    assert.strictEqual(wipOntoNonWip([{ dst: 'wip/demo-t1', subjects: ['wip: demo step'] }]), null, 'a wip commit onto a wip branch');
+    assert.strictEqual(wipOntoNonWip([{ dst: 'develop', subjects: ['feat: a', 'fix: b'] }]), null, 'no wip subject');
+    assert.strictEqual(wipOntoNonWip([{ dst: 'develop', subjects: ['feat: wip: inside', ' wip: late', 'WIP: other case'] }]), null, 'only a subject opening wip: counts');
+    assert.strictEqual(wipOntoNonWip([{ dst: 'develop', subjects: [] }]), null, 'an empty range');
+    assert.deepStrictEqual(wipOntoNonWip([{ dst: 'wip/demo-t1', subjects: ['wip: a'] }, { dst: 'main', subjects: ['wip: b'] }, { dst: 'develop', subjects: ['wip: c'] }]), { dst: 'main', subject: 'wip: b' }, 'the first target that holds one');
 });
