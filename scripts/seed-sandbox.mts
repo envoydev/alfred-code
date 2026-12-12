@@ -345,13 +345,13 @@ export function plantSharedInstall(repo: string): string
 // `update --installed-only` with NO --selection file, in the same sandbox account and stub `claude`. The stack's
 // ALFRED_CODE_* names are scrubbed FIRST, then `extra` (a route switch) is added - scrubbing after would drop it.
 // Returns the run's stdout.
-export function updateInstalled(repo: string, { env: extra = {}, source = ROOT, seed = SEED }: { env?: EnvOverrides; source?: string; seed?: string } = {}): string
+export function updateInstalled(repo: string, { env: extra = {}, source = ROOT, seed = SEED, args = [] }: { env?: EnvOverrides; source?: string; seed?: string; args?: string[] } = {}): string
 {
     const work = path.dirname(repo);
     const env = { ...scrubStackEnv({ ...process.env }), HOME: work, CLAUDE_CONFIG_DIR: path.join(work, 'acct'),
         PATH: path.join(work, 'bin') + path.delimiter + process.env.PATH, CLAUDE_STUB_LOG: path.join(work, 'claude-calls.log'),
         CLAUDE_STUB_PLUGINS: path.join(work, 'plugins.json'), ...extra };
-    return execFileSync(process.execPath, [seed, 'update', '--installed-only', '--source', source], { cwd: repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+    return execFileSync(process.execPath, [seed, 'update', '--installed-only', '--source', source, ...args], { cwd: repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 // Helpers the seeded-run suites share (S15-1, S38-1 and S47-1 of the 2026-12-04 code audit: each suite kept its own copy).

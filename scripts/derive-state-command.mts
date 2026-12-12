@@ -388,6 +388,7 @@ export function writable(state: ReturnType<typeof deriveState> | null | undefine
         // absence is off.
         hooksOff: besideCore && wired ? shipped.filter((h) => !wired.includes(h)) : hooks && state && corePluginOn(routes) ? state.hooks.off : [],
         hooksAnswered: besideCore || hooks,
+        besideCore,
         // No seat is denied or allowed by a row any more: the seats are copies (kept in the shape for the CLI's JSON).
         agentDeny: [],
         agentAllow: [],

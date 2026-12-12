@@ -236,6 +236,12 @@ test('env: a key the catalog does not list and no migration names reads other, v
     assert.deepStrictEqual([row.state, row.value, row.source], ['other', 'x y', 'settings.local.json']);
 });
 
+test('env: ALFRED_CODE_HOOKS_OFF_BY_STACK is the installer\'s own record, not an other row', () =>
+{
+    const keys = read(project(FULL, { ALFRED_CODE_HOOKS_OFF_BY_STACK: 'hook-a' })).rows.map((row) => row.key);
+    assert.ok(!keys.includes('ALFRED_CODE_HOOKS_OFF_BY_STACK'), keys.join(','));
+});
+
 test('env: a secret row prints presence, never the value', () =>
 {
     const SECRET = 'sk-live-do-not-print-0123456789';

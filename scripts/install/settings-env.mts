@@ -1,5 +1,8 @@
 // The env pass: renames, retirements, folds and the seeds.
-import type { Env, Migrations, Log, CatalogRow, Decision, DocsPathStep, Chain, Landing } from './settings-types.mts';
+import type { Env, Migrations, Log, CatalogRow, Decision, DocsPathStep, Chain, Landing, HooksOffMergeInputs } from './settings-types.mts';
+import { mergeHooksOff } from './hooks-off-merge.mts';
+import { BY_STACK_KEY, HOOKS_OFF_KEY, REMOVED_LINE } from './hooks-off-constants.mts';
+import type { FileState } from './hooks-off-types.mts';
 
 const RENAME_CHAIN_MAX = 8;
 // The name a key ends on after every rename in `renameTo`.
@@ -128,6 +131,43 @@ export function respellHooksOff(env: Env, renamedHooks: Record<string, string>, 
     return true;
 }
 
+// The hooks copy route with the core on: ALFRED_CODE_HOOKS_OFF is this run's derived names beside the ones the user typed, and the
+// record key holds the stack's own (hooks-off-merge.mts decides; this writes). True when the file changed.
+function applyHooksOffMerge(env: Env, beneath: Env, { rows, hashOf, ...rest }: HooksOffMergeInputs, log: Log, label: string): boolean
+{
+    const stateOf = (source: Env, row: string | null): FileState =>
+    {
+        const stored = Object.hasOwn(source, HOOKS_OFF_KEY) ? source[HOOKS_OFF_KEY] : undefined;
+        return { stored, byStack: Object.hasOwn(source, BY_STACK_KEY) ? source[BY_STACK_KEY] : undefined, ledgerHash: row, storedHash: typeof stored === 'string' ? hashOf(stored) : null };
+    };
+    const result = mergeHooksOff({ ...rest, local: stateOf(env, rows.local), beneath: stateOf(beneath, rows.beneath) });
+    for (const line of result.kept) log(`  ${label} env: ${line}`);
+    let changed = false;
+    if (result.remove)
+    {
+        if (!Object.hasOwn(env, HOOKS_OFF_KEY) && !Object.hasOwn(env, BY_STACK_KEY)) return false;
+        delete env[HOOKS_OFF_KEY];
+        delete env[BY_STACK_KEY];
+        log(`  ${label} env: ${REMOVED_LINE}`);
+        return true;
+    }
+    if (!result.write) return false;
+    const { value, byStack } = result.write;
+    if (env[HOOKS_OFF_KEY] !== value)
+    {
+        env[HOOKS_OFF_KEY] = value;
+        changed = true;
+        log(`  ${label} env: ${HOOKS_OFF_KEY} = ${value || '(empty - every hook runs)'}`);
+    }
+    if (byStack === null ? Object.hasOwn(env, BY_STACK_KEY) : env[BY_STACK_KEY] !== byStack)
+    {
+        if (byStack === null) delete env[BY_STACK_KEY]; else env[BY_STACK_KEY] = byStack;
+        changed = true;
+        log(`  ${label} env: ${BY_STACK_KEY} ${byStack === null ? 'removed' : `= ${byStack || '(empty)'}`}`);
+    }
+    return changed;
+}
+
 // `inherited` (N6): the env of a file Claude Code lays THIS file over - settings.json beneath a
 // local-scope run's settings.local.json. A key it holds, under any spelling the renames carry, counts as
 // present for every absent-only seed below: a default here would hide the user's value there. Renames,
@@ -142,8 +182,8 @@ export function respellHooksOff(env: Env, renamedHooks: Record<string, string>, 
 // `seeds` (a joined child, workspace.mts envPlan): the keys a seed may fill - the workspace hands a child the rest (D4 step
 // 5), and a decision this run took (a flag, the hooks walk's answer) is written whatever it says. `seedLabel` names the
 // file a seed is said to land in (writeSettings moves the stack's variables into .variables).
-export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPath, autoCompact = null, memory = null, hooksOff, hooksAnswered, renamedHooks = {},
-    inherited, overlay, log, label = 'settings.json', overlayLabel = 'settings.local.json', stackWrote = null, seeds = null, seedLabel = null, chain = null }: { catalog: CatalogRow[], migrations: Migrations, docsVersioning?: Decision | null | undefined, docsPath?: DocsPathStep | null | undefined, autoCompact?: Decision | null | undefined, memory?: Decision | null | undefined, hooksOff?: string[] | undefined, hooksAnswered?: boolean | undefined, renamedHooks?: Record<string, string> | undefined, inherited?: Env | null | undefined, overlay?: Env | null | undefined, log: Log, label?: string | undefined, overlayLabel?: string | undefined, stackWrote?: ((label: string, key: string, value: unknown) => boolean) | null | undefined, seeds?: ((key: string) => boolean) | null | undefined, seedLabel?: ((key: string) => string) | null | undefined, chain?: Chain | null | undefined }): boolean
+export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPath, autoCompact = null, memory = null, hooksOff, hooksAnswered, hooksOffInputs = null, renamedHooks = {},
+    inherited, overlay, log, label = 'settings.json', overlayLabel = 'settings.local.json', stackWrote = null, seeds = null, seedLabel = null, chain = null }: { catalog: CatalogRow[], migrations: Migrations, docsVersioning?: Decision | null | undefined, docsPath?: DocsPathStep | null | undefined, autoCompact?: Decision | null | undefined, memory?: Decision | null | undefined, hooksOff?: string[] | undefined, hooksAnswered?: boolean | undefined, hooksOffInputs?: HooksOffMergeInputs | null | undefined, renamedHooks?: Record<string, string> | undefined, inherited?: Env | null | undefined, overlay?: Env | null | undefined, log: Log, label?: string | undefined, overlayLabel?: string | undefined, stackWrote?: ((label: string, key: string, value: unknown) => boolean) | null | undefined, seeds?: ((key: string) => boolean) | null | undefined, seedLabel?: ((key: string) => string) | null | undefined, chain?: Chain | null | undefined }): boolean
 {
     // Where a seed is said to land: a moved key goes to .variables (writeSettings' split), the rest to this file.
     const seedAt = (key: string): string => (seedLabel ? seedLabel(key) : label);
@@ -267,7 +307,11 @@ export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPa
     // ALFRED_CODE_HOOKS_OFF: a walk that answered the hooks layer THIS run wins over the stored
     // value - the one exception to absent-only, because the user is looking at the question. The walk answers HOOKS, so a
     // stored `<hook>:<part>` entry (a part switched off, hook-prelude.mts partOff) is no part of its answer and is kept.
-    if (hooksAnswered)
+    if (hooksOffInputs)
+    {
+        if (applyHooksOffMerge(env, beneath, hooksOffInputs, log, label)) changed = true;
+    }
+    else if (hooksAnswered)
     {
         const { into, lab, mine } = at('ALFRED_CODE_HOOKS_OFF');
         // The stored list is the one that applies: this file's, else the one beneath (a user's off-list an older release

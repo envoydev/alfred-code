@@ -9,11 +9,12 @@ import path from 'node:path';
 import test from 'node:test';
 import * as rt from '../scripts/install/runtime.mts';
 import { seedRun, POSIX_ONLY, updateInstalled, plantSharedInstall } from '../scripts/seed-sandbox.mts';
+import { OFF_KEY, BY_KEY, SELECTION, PLUGINS, COPY_ROUTE, TYPED, STACK_OFF, PART, readJson, localFile, sharedFile, hookFile, wiresHook, writeKey, keyAt, hasKey, selectionWiring, bareInstall } from '../scripts/hooks-off-sandbox.mts';
+import { KEPT_NO_STAMP_LINE } from '../scripts/install/hooks-off-constants.mts';
+import type { SettingsFile } from '../scripts/hooks-off-sandbox.mts';
 
 const require = createRequire(import.meta.url);
 
-// A settings file: the keys this file reads.
-interface SettingsFile { env?: Record<string, string>; hooks?: unknown; permissions?: { allow?: string[] }; [key: string]: unknown }
 interface HookState { off: string[]; local: string; hooks: string[] }
 interface HookRun extends HookState { wholeCopy: boolean; partCopy: boolean; wholeWired: boolean; partWired: boolean }
 // install/settings.mts has inferred types that do not hold here (a default of `[]` reads as `never[]`): the members this file uses.
@@ -26,17 +27,9 @@ interface SettingsApi
 type EnvMap = Record<string, string>;
 interface SharedRun { out: string; shared: SettingsFile | null; exists: boolean; local: SettingsFile | null }
 
-const SELECTION = 'agent aspnet-implementer\nrule markdown-docs\n';
-const PLUGINS = JSON.stringify([{ id: 'alfred-code@envoydev', enabled: true, scope: 'user' }]);
-const COPY_ROUTE = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' };
-const OFF_KEY = 'ALFRED_CODE_HOOKS_OFF';
 const WHOLE_HOOK = 'guard-read-whole-file';
 const PART_ENTRY = 'guard-ungated-commit:push';
 
-const readJson = (file: string): SettingsFile | null => { try { return JSON.parse(fs.readFileSync(file, 'utf8')) as SettingsFile; } catch { return null; } };
-const localFile = (repo: string): string => path.join(repo, '.claude', 'settings.local.json');
-const sharedFile = (repo: string): string => path.join(repo, '.claude', 'settings.json');
-const hookFile = (repo: string, name: string): string => path.join(repo, '.claude', 'hooks', `${name}.js`);
 const offList = (repo: string): string[] => String((((readJson(localFile(repo)) || {}).env) || {})[OFF_KEY] || '').split(',').filter(Boolean);
 
 // What the user does by hand: names a hook in the off-list of settings.local.json.
@@ -53,7 +46,6 @@ function switchOff(repo: string, ...entries: string[]): void
 // write the key empty). A part entry leaves its hook picked. Leaving the copy route
 // prunes every copy, so only the off-list is asserted there.
 const FULL_COPY_ROUTE = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false', ALFRED_CODE_SKILLS_VIA_PLUGIN: 'false' };
-const wiresHook = (repo: string, name: string): boolean => JSON.stringify((readJson(localFile(repo)) || {}).hooks || {}).includes(`/.claude/hooks/${name}.js`);
 const hooksFolder = (repo: string): string[] => fs.readdirSync(path.join(repo, '.claude', 'hooks')).sort();
 const stateOf = (repo: string): HookState => ({ off: offList(repo).sort(), local: fs.readFileSync(localFile(repo), 'utf8'), hooks: hooksFolder(repo) });
 
@@ -110,6 +102,104 @@ test('update with no selection, full copy route: a hand-typed ALFRED_CODE_HOOKS_
     assert.strictEqual(result.wired, false, 'the hook has no wiring');
     assert.strictEqual(result.copy, false, 'and no copy');
     assert.deepStrictEqual(result.again, ['docs-session'], 'a second update keeps it');
+});
+
+test('a fresh install on the hooks copy route with the core on keeps a hand-typed ALFRED_CODE_HOOKS_OFF name', POSIX_ONLY, () =>
+{
+    const { result } = seedRun<string | undefined>(['install'], SELECTION, { plugins: PLUGINS, env: COPY_ROUTE,
+        prepare: (repo) => writeKey(localFile(repo), TYPED), inspect: (repo) => keyAt(localFile(repo)) });
+    assert.ok(String(result).split(',').includes(TYPED), `the typed name is still there: '${result}'`);
+});
+
+interface Seen { list: string | undefined; record: string | undefined; wired: boolean; text: string }
+const selFile = (repo: string): string => path.join(repo, '..', 'sel.txt');
+const seen = (repo: string): Seen => ({ list: keyAt(localFile(repo)), record: keyAt(localFile(repo), BY_KEY), wired: fs.existsSync(hookFile(repo, STACK_OFF)), text: fs.readFileSync(localFile(repo), 'utf8') });
+const csv = (value: string | undefined): string[] => String(value ?? '').split(',').filter(Boolean).sort();
+
+test('a no-selection first install keeps a typed name', POSIX_ONLY, () =>
+{
+    const run = bareInstall((repo) => writeKey(localFile(repo), TYPED), COPY_ROUTE);
+    assert.ok(csv(run.local).includes(TYPED), `the typed name is kept: '${run.local}'`);
+    assert.ok(run.out.includes(KEPT_NO_STAMP_LINE), run.out);
+});
+
+test('a selection that wires a hook the stack named off turns it back on and keeps the typed name', POSIX_ONLY, () =>
+{
+    const { steps } = seedRun<null, Seen>(['install', 'install'], selectionWiring(SELECTION, [STACK_OFF, TYPED]), { plugins: PLUGINS, env: COPY_ROUTE,
+        prepare: (repo) => writeKey(localFile(repo), TYPED),
+        each: (repo, step) =>
+        {
+            const now = seen(repo);
+            if (step === 0) fs.writeFileSync(selFile(repo), selectionWiring(SELECTION, [TYPED]));
+            return now;
+        } });
+    assert.deepStrictEqual(csv(steps[0]?.list), [STACK_OFF, TYPED].sort());
+    assert.strictEqual(steps[0]?.record, STACK_OFF);
+    assert.strictEqual(steps[1]?.list, TYPED);
+    assert.strictEqual(steps[1]?.record, '');
+    assert.strictEqual(steps[1]?.wired, true, 'the hook the stack named off is wired again');
+});
+
+test('three runs in a row change nothing', POSIX_ONLY, () =>
+{
+    const { steps } = seedRun<null, Seen>(['install', 'install', 'install'], selectionWiring(SELECTION, [STACK_OFF, TYPED]), { plugins: PLUGINS, env: COPY_ROUTE,
+        prepare: (repo) => writeKey(localFile(repo), TYPED), each: seen });
+    assert.strictEqual(steps[1]?.text, steps[0]?.text, 'the second run changes nothing');
+    assert.strictEqual(steps[2]?.text, steps[0]?.text, 'the third run changes nothing');
+    assert.ok(csv(steps[2]?.list).includes(TYPED));
+    assert.strictEqual(steps[2]?.record, STACK_OFF, 'the record is still there after the third run');
+});
+
+test('a hook whose copy W5 dropped stays off after its name leaves settings.json, until --add \'hook <name>\' wires it and drops it from the list and the record', POSIX_ONLY, () =>
+{
+    const { result } = seedRun<Seen[]>(['install'], SELECTION, { plugins: PLUGINS, env: COPY_ROUTE, inspect: (repo) =>
+    {
+        const runs: Seen[] = [];
+        const update = (args: string[] = []): void => { updateInstalled(repo, { env: COPY_ROUTE, args }); runs.push(seen(repo)); };
+        writeKey(sharedFile(repo), STACK_OFF);
+        update();
+        update();
+        const shared = readJson(sharedFile(repo)) || {};
+        delete (shared.env || {})[OFF_KEY];
+        fs.writeFileSync(sharedFile(repo), `${JSON.stringify(shared, null, 2)}\n`);
+        update();
+        update(['--add', `hook ${STACK_OFF}`]);
+        return runs;
+    } });
+    assert.strictEqual(result[1]?.wired, false, 'the copy is dropped');
+    assert.strictEqual(result[1]?.list, STACK_OFF);
+    assert.strictEqual(result[1]?.record, STACK_OFF);
+    assert.strictEqual(result[2]?.list, STACK_OFF, 'it stays off after the name leaves settings.json');
+    assert.strictEqual(result[2]?.record, STACK_OFF);
+    assert.strictEqual(result[3]?.wired, true, 'the --add wires it');
+    assert.strictEqual(result[3]?.list, '');
+    assert.strictEqual(result[3]?.record, undefined);
+});
+
+test('a selection with hook lines un-types only the hooks it wires', POSIX_ONLY, () =>
+{
+    const { result } = seedRun<Seen>(['install'], selectionWiring(SELECTION, [STACK_OFF]), { plugins: PLUGINS, env: COPY_ROUTE,
+        prepare: (repo) => writeKey(localFile(repo), [TYPED, STACK_OFF, PART].join(',')), inspect: seen });
+    assert.deepStrictEqual(csv(result.list), [STACK_OFF, PART].sort());
+    assert.ok(!csv(result.record).includes(STACK_OFF) && !csv(result.record).includes(PART), `the record holds neither: '${result.record}'`);
+});
+
+test('a fresh install with nothing typed writes the empty value and no record', POSIX_ONLY, () =>
+{
+    const { result } = seedRun<{ value: string | undefined; record: boolean }>(['install'], SELECTION, { plugins: PLUGINS, env: COPY_ROUTE,
+        inspect: (repo) => ({ value: keyAt(localFile(repo)), record: hasKey(localFile(repo), BY_KEY) }) });
+    assert.strictEqual(result.value, '');
+    assert.strictEqual(result.record, false);
+});
+
+test('the plugin route seeds and answers as before', POSIX_ONLY, () =>
+{
+    const kept = seedRun<Seen>(['install'], SELECTION, { plugins: PLUGINS, env: {}, prepare: (repo) => writeKey(localFile(repo), TYPED), inspect: seen }).result;
+    assert.strictEqual(kept.list, TYPED);
+    assert.strictEqual(kept.record, undefined);
+    const answered = seedRun<Seen>(['install'], selectionWiring(SELECTION, [STACK_OFF]), { plugins: PLUGINS, env: {}, inspect: seen }).result;
+    assert.strictEqual(answered.list, STACK_OFF);
+    assert.strictEqual(answered.record, undefined);
 });
 
 // F2: an update from an older release moves the stack's rows out of settings.json and leaves it holding `{}`.
