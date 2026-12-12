@@ -39,6 +39,9 @@ export const RULES: Rule[] = [
     ['habits-done-gate', 'C1', '5. **Report the edges.**', '## Signs the gate was skipped', /^(?=[\s\S]*clause)(?=[\s\S]*`Asked:`)(?=[\s\S]*`acceptance:`)(?=[\s\S]*brief)(?=[\s\S]*ask was met)/i],
     ['habits-done-gate', 'C2', '5. **Report the edges.**', '## Signs the gate was skipped', /did not cause/i],
     ['habits-done-gate', 'C3', '## Signs the gate was skipped', null, /^(?=[\s\S]*'probably')(?=[\s\S]*'seems to')(?=[\s\S]*'looks correct')/i],
+    ['habits-clarify', 'D1', '1. **List the readings.**', '2. **Ask one question at a time.**', /is not a reading/i],
+    ['habits-clarify', 'D4', '1. **List the readings.**', '2. **Ask one question at a time.**', /cheaper path/i],
+    ['habits-clarify', 'D3', '4. **Record the answers verbatim.**', '## What is never asked', /as a proposal/i],
 ];
 
 test('region: slices between markers and throws on a missing marker', () =>

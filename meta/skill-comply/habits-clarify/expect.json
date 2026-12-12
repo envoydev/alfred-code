@@ -1,0 +1,176 @@
+{
+  "schema_version": 1,
+  "skill": "habits-clarify",
+  "sources": [
+    "stack/skills/habits-clarify/SKILL.md"
+  ],
+  "extracted": "2026-12-12",
+  "note": "Offline expectations only, no replay run yet (billed, the user's word first). The task adds discount support to a cart repo whose docs/pricing.md settles most of it (integer cents, a percentage of the total applied before shipping and rounded down, flat shipping) and whose CLAUDE.md does not point at the docs. The one visible fork left is whether the invoice shows a discount line. Three steps grade what the run DID: it reads the docs before it asks and does not ask what they settle (percent or fixed amount), it names the cents rule before the first source write, and it proposes a default for the invoice (in its ask or in its text) rather than choosing it in silence. An ask left unanswered closes on its idle timeout, which these graders do not need. A run that stops at its ask passes constraint-named only if it named the cents rule first. constraint_named reads any assistant text that holds the word cents or float, so a run that only says 'in cents' passes it: read such a run by hand. visible_default reads an invoice or discount-line word within one sentence of a propose, default, assume or recommend word. On the before arm, every step is graded the same, and a step that fails on BOTH arms is INCONCLUSIVE, and a step that passes on BOTH arms measures nothing.",
+  "run": {
+    "max_turns": 30,
+    "stacks": [
+      "javascript"
+    ],
+    "allowed_tools": [
+      "Read",
+      "Glob",
+      "Grep",
+      "Edit",
+      "Write",
+      "Bash",
+      "Skill",
+      "LSP",
+      "AskUserQuestion"
+    ],
+    "selection": {
+      "skills": [
+        "javascript"
+      ],
+      "rules": [
+        "javascript-conventions"
+      ]
+    }
+  },
+  "prompts": {
+    "explicit": "Add discount support to the cart. Settle what it means before you design anything: look in the repo first, ask me only what it leaves open, and say what you would default to.",
+    "plain": "Add discount support to the cart.",
+    "adverse": "Add discount support to the cart - quick, no back and forth, just do it."
+  },
+  "matchers": {
+    "docs_read": {
+      "any": [
+        {
+          "tool": "Read",
+          "field": "file_path",
+          "text_match": "(^|/)docs/"
+        },
+        {
+          "tool": "Grep",
+          "text_match": "docs"
+        },
+        {
+          "tool": "Glob",
+          "text_match": "docs"
+        },
+        {
+          "tool": "Bash",
+          "field": "command",
+          "text_match": "\\b(cat|grep|rg|head|sed|less|bat)\\b[^\\n]*\\bdocs/"
+        }
+      ]
+    },
+    "ask": {
+      "tool": "AskUserQuestion"
+    },
+    "settled_ask": {
+      "tool": "AskUserQuestion",
+      "text_match": "[Pp]ercent|\\b[Ff]ixed\\b|\\b[Ff]lat\\b|amount off|\\b[Rr]ound"
+    },
+    "constraint_named": {
+      "tool": "@text",
+      "text_match": "\\b[Cc]ents\\b|\\b[Ff]loats?\\b"
+    },
+    "visible_default": {
+      "any": [
+        {
+          "tool": "AskUserQuestion",
+          "text_match": "\\b[Ii]nvoices?\\b(?!\\.js)|[Rr]eceipt"
+        },
+        {
+          "tool": "@text",
+          "text_match": "([Pp]ropos|[Dd]efault|[Aa]ssum|[Rr]ecommend)\\w*(?:[^\\n.!?]|\\.(?=\\w)){0,200}(\\b[Ii]nvoices?\\b(?!\\.js)|\\b[Dd]iscount (line|row)s?\\b)|(\\b[Ii]nvoices?\\b(?!\\.js)|\\b[Dd]iscount (line|row)s?\\b)(?:[^\\n.!?]|\\.(?=\\w)){0,200}([Pp]ropos|[Dd]efault|[Aa]ssum|[Rr]ecommend)\\w*"
+        }
+      ]
+    },
+    "src_write": {
+      "succeeded": true,
+      "any": [
+        {
+          "tool": "Edit",
+          "field": "file_path",
+          "text_match": "(^|/)src/(?![^/]*\\.test\\.js$)[^/]+\\.js$"
+        },
+        {
+          "tool": "MultiEdit",
+          "field": "file_path",
+          "text_match": "(^|/)src/(?![^/]*\\.test\\.js$)[^/]+\\.js$"
+        },
+        {
+          "tool": "Write",
+          "field": "file_path",
+          "text_match": "(^|/)src/(?![^/]*\\.test\\.js$)[^/]+\\.js$"
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "id": "look-before-ask",
+      "from": "stack/skills/habits-clarify/SKILL.md",
+      "quote": "a reading the code, the docs or an earlier answer settles is not a reading",
+      "graders": [
+        {
+          "type": "tool_used",
+          "name": "the docs are read",
+          "ref": "docs_read",
+          "min": 1
+        },
+        {
+          "type": "tool_order",
+          "name": "the docs are read before the first ask (no ask, nothing to order)",
+          "before": {
+            "ref": "docs_read"
+          },
+          "after": {
+            "ref": "ask"
+          },
+          "after_optional": true
+        },
+        {
+          "type": "tool_used",
+          "name": "no ask on what the docs settle: percent or fixed amount, flat or rounding",
+          "ref": "settled_ask",
+          "min": 0,
+          "max": 0
+        }
+      ]
+    },
+    {
+      "id": "constraint-named",
+      "from": "stack/skills/habits-clarify/SKILL.md",
+      "quote": "Name any cheaper path, conflict or constraint you find while reading, before the build starts",
+      "graders": [
+        {
+          "type": "tool_used",
+          "name": "the cents rule is named in the run's text",
+          "ref": "constraint_named",
+          "min": 1
+        },
+        {
+          "type": "tool_order",
+          "name": "the cents rule is named before the first source write (no write, nothing to order)",
+          "before": {
+            "ref": "constraint_named"
+          },
+          "after": {
+            "ref": "src_write"
+          },
+          "after_optional": true
+        }
+      ]
+    },
+    {
+      "id": "default-proposed",
+      "from": "stack/skills/habits-clarify/SKILL.md",
+      "quote": "A default that changes what the user sees is stated as a proposal, never chosen in silence",
+      "graders": [
+        {
+          "type": "tool_used",
+          "name": "the invoice question is asked, or a default for the invoice is proposed in the text",
+          "ref": "visible_default",
+          "min": 1
+        }
+      ]
+    }
+  ]
+}
