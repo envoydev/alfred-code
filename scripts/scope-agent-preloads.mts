@@ -21,12 +21,14 @@ import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import * as placementLib from './plugin-placement.mts';
+import type { Recs } from './plugin-placement.mts';
+import type { Graph } from './stack-select-command.mts';
 
 const { placement, LIBRARY } = placementLib;
 const require = createRequire(import.meta.url);
 
 interface Place { plugins: Record<string, { skills: string[]; agents: string[] }>; library: { skills: string[] } }
-interface ScopedOptions { placement?: Place; agentsDir?: string; graph?: unknown; recs?: unknown }
+interface ScopedOptions { placement?: Place; agentsDir?: string; graph?: Graph | undefined; recs?: Recs | undefined }
 
 const REPO = path.resolve(import.meta.dirname, '..');
 const AGENTS_DIR = path.join(REPO, 'stack/agents');

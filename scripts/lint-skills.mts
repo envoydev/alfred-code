@@ -53,6 +53,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import { createRequire } from 'node:module';
 import { existsSync, realpathSync } from 'node:fs';
+import * as yaml from 'js-yaml';
 import path from 'path';
 import { alwaysOnParts, alwaysOnSurface } from './always-on-surface.mts';
 import * as buildMod from './build-marketplace.mts';
@@ -66,7 +67,7 @@ import { headingHash, headingOf, pastHeadings } from './install/skill-headings.m
 import { lintMcpToolNames, lintServerFreeBodies, lintStaleMcpToolNames } from './lint-mcp-tools.mts';  // checks 54, 59, 67
 import * as placeMod from './plugin-placement.mts';
 import { leaves } from './plugin-settings-command.mts';
-import { SIGNAL_KINDS } from './scan-evidence-command.mts';
+import { ENTRY_FLAGS, SIGNAL_KINDS } from './scan-evidence-command.mts';
 import { scopedFor } from './scope-agent-preloads.mts';
 import { drift as seatToolsDrift, loadIntent as loadSeatRows, navigationGrants, navigationTools, REGISTERED_SERVER } from './seat-tools.mts';
 import { drift as toolAdaptersDrift } from './tool-adapters.mts';
@@ -95,11 +96,6 @@ fs.readFileSync = ((p: fs.PathOrFileDescriptor, o?: fs.ReadFileSyncOptions | Buf
     if (o === undefined || o === null) return _readFileSync(p, o);
     return o.encoding === 'utf8' ? String(_readFileSync(p, o)).replace(/\r\n/g, '\n') : _readFileSync(p, o);
 }) as typeof fs.readFileSync;
-
-const yaml = require('js-yaml') as Yaml;
-
-// js-yaml ships no types and no @types/js-yaml is installed; the lint calls only `load`.
-export interface Yaml { load(text: string): unknown }
 
 /** What a catch clause binds: the message when it is an Error, else the value as text. */
 function errorMessage(err: unknown): string
@@ -351,7 +347,7 @@ export function lintEvidenceCatalog(catalog: EvidenceCatalog, rosters: Record<La
 
             for (const kind of Object.keys(entry))
             {
-                if (!kind.startsWith('_') && !SIGNAL_KINDS.includes(kind))
+                if (!kind.startsWith('_') && !SIGNAL_KINDS.includes(kind) && !ENTRY_FLAGS.includes(kind))
                 {
                     out.push(`evidence.json ${singular} '${name}' has unknown signal kind '${kind}' - the scan reads only ${SIGNAL_KINDS.join('/')}, so it would silently never match`);
                 }
@@ -481,7 +477,7 @@ export function capabilityClaimFiles(root = ROOT): { path: string; text: string 
 }
 
 // Check 32's sweep under `root`: the first em-dash of each shipped file (stack/, setup-plugin/, meta/) as `<file>:<line>`,
-// and a finding line for every character nobody can see, scripts/ included. A RUN's own output is not shipped text:
+// and a finding line for every character nobody can see, scripts/ and tests/ included. A RUN's own output is not shipped text:
 // `setup-plugin/evals/results/` holds the eval report and its aggregate JSON, written by Claude Code with its own
 // punctuation and re-dated on every run (gitignored for the same reason), so it is not swept.
 const VOICE_SWEEP_FILE = /\.(md|js|mts|sh|ps1|json|ya?ml)$/;
@@ -502,8 +498,8 @@ export function voiceSweep(root = ROOT): { dashed: string[]; hidden: string[] }
             else if (VOICE_SWEEP_FILE.test(e.name))
             {
                 const text = fs.readFileSync(full, 'utf8');
-                // the em-dash is house voice for what SHIPS; scripts/ is swept for hidden characters only
-                if (rel.split('/')[0] !== 'scripts')
+                // the em-dash is house voice for what SHIPS; scripts/ and tests/ are swept for hidden characters only
+                if (!['scripts', 'tests'].includes(rel.split('/')[0] ?? ''))
                 {
                     const hit = text.split('\n').findIndex(l => /[\u2014\u2015]/.test(l));
                     if (hit !== -1) dashed.push(`${r}:${hit + 1}`);
@@ -512,7 +508,7 @@ export function voiceSweep(root = ROOT): { dashed: string[]; hidden: string[] }
             }
         }
     };
-    for (const d of ['stack', 'setup-plugin', 'meta', 'scripts']) sweep(path.join(root, d), d);
+    for (const d of ['stack', 'setup-plugin', 'meta', 'scripts', 'tests']) sweep(path.join(root, d), d);
     return { dashed, hidden };
 }
 
@@ -2599,7 +2595,10 @@ function main(): void
     try
     {
         const envCatalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'environment.json'), 'utf8'));
-        const seedSrc = fs.readFileSync(path.join(ROOT, 'scripts', 'install', 'settings.mts'), 'utf8');
+        // The writer is settings.mts and the settings-*.mts files it re-exports from.
+        const installDir = path.join(ROOT, 'scripts', 'install');
+        const seedSrc = fs.readdirSync(installDir).filter((name) => /^settings(-[a-z-]+)?\.mts$/.test(name)).sort()
+            .map((name) => fs.readFileSync(path.join(installDir, name), 'utf8')).join('\n');
         let migrationsCatalog = null;
         try { migrationsCatalog = JSON.parse(fs.readFileSync(path.join(ROOT, 'meta', 'migrations.json'), 'utf8')); }
         catch { /* its own lint reports an unreadable migrations.json */ }
@@ -3249,55 +3248,70 @@ export function lintOldLocations(files: TextFile[]): string[]
 // drive-less roots, bdf3b1c1's RUNNER~1. The calls already in the tree stay pinned per file (some meet a value production
 // computes with the same resolver, so a blanket switch would break them); a file over its pin is a new call, a file under
 // it lowers the pin. `node scripts/lint-skills.mts --print-realpath-pins` prints the table from the tree.
-const REALPATH_TEST_FILE = /\.test\.[cm]?[jt]s$/;
+const REALPATH_TEST_FILE = /(?:\.test\.[cm]?[jt]s|-fixture\.mts)$/;
 export const REALPATH_PINS = {
-    'scripts/analyze-usage.test.mts': 1,
-    'scripts/audit-2026-10-30-fixpass-gaps.test.mts': 2,
-    'scripts/audit-2026-10-30-fixpass-receipts.test.mts': 2,
-    'scripts/audit-2026-10-30-fixpass-shell.test.mts': 2,
-    'scripts/audit-2026-11-03-guard-asks-openers.test.mts': 3,
-    'scripts/audit-2026-11-03-guard-asks-review.test.mts': 4,
-    'scripts/code-quality.test.mts': 1,
-    'scripts/docs-engine.test.mts': 2,
-    'scripts/docs-versioning-rule.test.mts': 1,
-    'scripts/guard-commit-gate.test.mts': 1,
-    'scripts/guard-hooks.test.mts': 6,
-    'scripts/guard-read-write.test.mts': 7,
-    'scripts/guard-secret-value.test.mts': 3,
-    'scripts/guard-sensitive-data.test.mts': 2,
-    'scripts/habits-scoring-card.test.mts': 2,
-    'scripts/handoff-engine.test.mts': 1,
-    'scripts/history-session.test.mts': 3,
-    'scripts/hook-prelude.test.mts': 10,
-    'scripts/hooks-entry.test.mts': 1,
-    'scripts/init-plan.test.mts': 1,
-    'scripts/install-args.test.mts': 1,
-    'scripts/install-mcp-migrate.test.mts': 3,
-    'scripts/install-renames.test.mts': 2,
-    'scripts/install-runtime.test.mts': 1,
-    'scripts/install-uninstall.test.mts': 1,
-    'scripts/install-workspace.test.mts': 5,
-    'scripts/layout-variables.test.mts': 2,
-    'scripts/lsp-coverage.test.mts': 1,
-    'scripts/mcp-prose.test.mts': 2,
-    'scripts/memory-docs-hooks.test.mts': 1,
-    'scripts/mode-flags.test.mts': 1,
-    'scripts/preferences-session.test.mts': 2,
-    'scripts/preferences.test.mts': 4,
-    'scripts/profile-fixture.test.mts': 1,
-    'scripts/scan-evidence.test.mts': 1,
-    'scripts/secrets-run.test.mts': 1,
-    'scripts/session-scope.test.mts': 1,
-    'scripts/session-status.test.mts': 2,
-    'scripts/session-surface.test.mts': 1,
-    'scripts/shell-guards.test.mts': 7,
-    'scripts/shell-writes.test.mts': 1,
-    'scripts/source-cache.test.mts': 2,
-    'scripts/tools-doc.test.mts': 1,
-    'scripts/tools-inventory.test.mts': 1,
-    'scripts/tools-order.test.mts': 1,
-    'scripts/tools-refresh.test.mts': 1,
-    'scripts/workspace.test.mts': 1,
+    'tests/analyze-usage-scorecard.test.mts': 1,
+    'tests/audit-2026-10-30-fixpass-gaps.test.mts': 2,
+    'tests/audit-2026-10-30-fixpass-receipts.test.mts': 2,
+    'tests/audit-2026-10-30-fixpass-shell.test.mts': 2,
+    'tests/audit-2026-11-03-guard-asks-fixture.mts': 3,
+    'tests/audit-2026-11-03-guard-asks-openers.test.mts': 3,
+    'tests/audit-2026-11-03-guard-asks-review.test.mts': 4,
+    'tests/code-quality.test.mts': 1,
+    'tests/docs-engine.test.mts': 2,
+    'tests/docs-fixture.mts': 1,
+    'tests/docs-versioning-rule.test.mts': 1,
+    'tests/guard-commit-gate.test.mts': 1,
+    'tests/guard-hooks.test.mts': 6,
+    'tests/guard-read-write.test.mts': 7,
+    'tests/guard-secret-value.test.mts': 3,
+    'tests/guard-sensitive-data.test.mts': 2,
+    'tests/habits-scoring-card-grade.test.mts': 2,
+    'tests/handoff-engine.test.mts': 1,
+    'tests/history-session-status.test.mts': 3,
+    'tests/hook-prelude-fixture.mts': 1,
+    'tests/hook-prelude-process.test.mts': 2,
+    'tests/hook-prelude-review.test.mts': 1,
+    'tests/hook-prelude-setup.test.mts': 4,
+    'tests/hook-prelude-stand.test.mts': 1,
+    'tests/hook-prelude-sweep.test.mts': 2,
+    'tests/hooks-entry.test.mts': 1,
+    'tests/init-plan.test.mts': 1,
+    'tests/install-args.test.mts': 1,
+    'tests/install-mcp-migrate.test.mts': 3,
+    'tests/install-renames-renamed-map.test.mts': 2,
+    'tests/install-runtime.test.mts': 1,
+    'tests/install-uninstall-fixture.mts': 1,
+    'tests/install-workspace-mcp.test.mts': 5,
+    'tests/layout-variables.test.mts': 2,
+    'tests/lsp-coverage.test.mts': 1,
+    'tests/mcp-prose.test.mts': 2,
+    'tests/memory-docs-hooks.test.mts': 1,
+    'tests/mode-flags.test.mts': 1,
+    'tests/preferences-audit.test.mts': 1,
+    'tests/preferences-check.test.mts': 1,
+    'tests/preferences-fixture.mts': 1,
+    'tests/preferences-lint-docs.test.mts': 1,
+    'tests/preferences-session-fixture.mts': 1,
+    'tests/preferences-session-hold.test.mts': 1,
+    'scripts/profile-fixture.mts': 1,
+    'tests/profile-fixture.test.mts': 1,
+    'tests/scan-evidence-orientation.test.mts': 1,
+    'tests/secrets-run.test.mts': 1,
+    'tests/session-scope.test.mts': 1,
+    'tests/session-status.test.mts': 2,
+    'tests/session-surface.test.mts': 1,
+    'tests/shell-guards-fixture.mts': 1,
+    'tests/shell-guards-own-checks.test.mts': 1,
+    'tests/shell-guards-seat-writes.test.mts': 4,
+    'tests/shell-guards-slow-and-cache.test.mts': 1,
+    'tests/shell-writes-fixture.mts': 1,
+    'tests/source-cache.test.mts': 2,
+    'tests/tools-doc.test.mts': 1,
+    'tests/tools-inventory.test.mts': 1,
+    'tests/tools-order-fixture.mts': 1,
+    'tests/tools-refresh.test.mts': 1,
+    'tests/workspace.test.mts': 1,
 };
 export function nonNativeRealpathCalls(text: unknown): number
 {
@@ -3341,7 +3355,7 @@ export function lintRealpathPins(files: TextFile[], pins: Record<string, number>
 // 72. A tracked comment never cites a spec, plan or ledger file under docs/superpowers/ (R167, burn-down 2026-11-04):
 // that folder is git-ignored and machine-local, so the pointer leads nowhere for any other reader of a public repo. The
 // comment states the rule it needs in place. Code comment lines only (a trimmed line opening with //, # or *) under
-// scripts/, stack/ and setup-plugin/ - a string is a fixture, a folder named with no file points at no design, and a
+// scripts/, tests/, stack/ and setup-plugin/ - a string is a fixture, a folder named with no file points at no design, and a
 // path inside another root (.alfred/docs/...) is not this repo's.
 const SUPERPOWERS_CITE = /(?<![\w./-])docs\/superpowers\/(?:specs|plans|sdd)\/(?:[\w.-]+\/)*[\w.-]+\.md/;
 export function lintSuperpowersCites(files: TextFile[]): string[]
@@ -3349,7 +3363,7 @@ export function lintSuperpowersCites(files: TextFile[]): string[]
     const out: string[] = [];
     for (const { file, text } of files)
     {
-        if (!/^(?:scripts|stack|setup-plugin)\//.test(file) || /\.(?:md|json)$/i.test(file)) continue;
+        if (!/^(?:scripts|tests|stack|setup-plugin)\//.test(file) || /\.(?:md|json)$/i.test(file)) continue;
         String(text).split('\n').forEach((line, i) =>
         {
             if (/^\s*(?:\/\/|#|\*)/.test(line) && SUPERPOWERS_CITE.test(line))
@@ -3398,9 +3412,9 @@ const RETIRED_AWARENESS_FILES: [RegExp, string, string][] = ([
     [/(?<![\w-])architecture\/ORIENTATION(?![\w-])/g, '`awareness/ARCHITECTURE-ORIENTATION-AWARENESS`'],
     [/(?<![\w-])alfred-architecture\.md/g, '`alfred-awareness.md`'],
 ] satisfies [RegExp, string][]).map(([re, use]): [RegExp, string, string] => [re, use, 'file']);
-const RETIRED_FILE_EXEMPT = new RegExp([OLD_LOCATION_EXEMPT.source, '^stack/mcp/data-root\\.mts$', '^stack/skills/mode-output-scoring/scripts/scorecard(-command\\.mts|\\.js)$', '^stack/skills/mode-output-scoring/references/outputs\\.md$',
-    '^stack/skills/capture-awareness/scripts/awareness-state(-command\\.mts|\\.js)$', '^scripts/scan-evidence(-command\\.mts|\\.js)$', '^meta/conformance\\.json$', '^meta/skill-comply/[^/]+/fixtures/'].join('|'));
-const RETIRED_QUALITY_EXEMPT = /^stack\/hooks\/layout\.mts$|^setup-plugin\/references\/update-history\.md$|\.test\.(js|mts)$|^scripts\/fixtures\/|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/lint-skills\.mts$/;
+const RETIRED_FILE_EXEMPT = new RegExp([OLD_LOCATION_EXEMPT.source, '^stack/mcp/data-root\\.mts$', '^stack/skills/mode-output-scoring/scripts/scorecard(-command\\.mts|-constants\\.mts|\\.js)$', '^stack/skills/mode-output-scoring/references/outputs\\.md$',
+    '^stack/skills/capture-awareness/scripts/(awareness-[a-z-]+\\.mts|awareness-state\\.js)$', '^scripts/scan-evidence(-command\\.mts|\\.js)$', '^meta/conformance\\.json$', '^meta/skill-comply/[^/]+/fixtures/'].join('|'));
+const RETIRED_QUALITY_EXEMPT = /^stack\/hooks\/layout\.mts$|^setup-plugin\/references\/update-history\.md$|\.test\.(js|mts)$|^tests\/install-renames-fixture\.mts$|^scripts\/fixtures\/|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/lint-skills\.mts$/;
 const RETIRED_QUALITY_WORDS = /older copy|renamed|retired|\blayout\b|legacy/i;
 const RETIRED_MANIFEST_KEYS: readonly unknown[] = ['renamed', 'renamedTopics', 'retired'];
 const RETIRED_QUALITY_JSON: Record<string, (at: unknown[]) => boolean> = {
@@ -3567,8 +3581,8 @@ export function lintHooksEntry(liveIn?: Record<string, unknown>): string[]
         out.push(`the \`${wanted.name}\` plugin manifest's hooks are STALE against the manifest's hooks table - run \`npm run plugin-manifest\` (\`node scripts/build-marketplace.mts --hooks-entry\` prints the wanted block).`);
 
     // Every wired hook file exists, and every hook file that exists is either wired or an engine.
-    const ENGINES = new Set(['docs.js', 'docs-command.mts', 'history.js', 'layout.mts', 'handoff.js', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'hook-prelude.mts', 'fresh-session.mts', 'shell-writes.mts', 'hidden-chars.mts', 'forge.mts', 'agent-cap.mts', 'agent-models.mts', 'session-status.mts', 'workspace-file.mts', 'plan-status.js', 'history-command.mts',
-        'mode-settings.mts', 'json-file.mts', 'reply-budget.mts', 'rules-summary.mts', 'rules-session-read.mts', 'cross-read.mts', 'asked-calls.mts', 'discard-consent.mts', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts', 'plan-status-command.mts', 'file-guards-command.mts', 'forge-session-command.mts', 'handoff-command.mts', 'history-session-command.mts', 'communication-reminder-command.mts', 'guard-unapproved-dispatch-command.mts', 'shell-guards-command.mts', 'rules-session-command.mts', 'guard-data-class-command.mts', 'guard-protected-force-push-command.mts', 'guard-catastrophic-rm-command.mts', 'guard-config-protection-command.mts', 'guard-cross-project-write-command.mts', 'guard-read-whole-file-command.mts', 'guard-fresh-session-start-command.mts', 'guard-secret-value-command.mts', 'preferences-session-command.mts', 'guard-stop-contract-command.mts', 'guard-ungated-commit-command.mts', 'docs-session-command.mts']);
+    const ENGINES = new Set(['docs.js', 'docs-command.mts', 'history.js', 'layout.mts', 'handoff.js', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'hook-prelude.mts', 'fresh-session.mts', 'shell-writes.mts', 'hidden-chars.mts', 'forge.mts', 'forge-types.mts', 'forge-vocab.mts', 'forge-api.mts', 'forge-shell.mts', 'forge-mcp.mts', 'forge-remote.mts', 'agent-cap.mts', 'agent-models.mts', 'session-status.mts', 'session-status-types.mts', 'session-status-constants.mts', 'session-status-base.mts', 'session-status-managed.mts', 'session-status-remove.mts', 'workspace-file.mts', 'plan-status.js', 'history-command.mts',
+        'mode-settings.mts', 'json-file.mts', 'reply-budget.mts', 'rules-summary.mts', 'rules-session-read.mts', 'cross-read.mts', 'asked-calls.mts', 'discard-consent.mts', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts', 'plan-status-command.mts', 'plan-status-model.mts', 'plan-status-store.mts', 'plan-status-plan.mts', 'plan-status-mutate.mts', 'plan-status-verbs.mts', 'plan-status-view.mts', 'plan-status-time.mts', 'file-guards-command.mts', 'forge-session-command.mts', 'handoff-command.mts', 'history-session-command.mts', 'communication-reminder-command.mts', 'guard-unapproved-dispatch-command.mts', 'shell-guards-command.mts', 'rules-session-command.mts', 'guard-data-class-command.mts', 'guard-protected-force-push-command.mts', 'guard-protected-force-push-types.mts', 'guard-protected-force-push-refs.mts', 'guard-protected-force-push-git.mts', 'guard-protected-force-push-head.mts', 'guard-protected-force-push-judge.mts', 'guard-catastrophic-rm-command.mts', 'guard-catastrophic-rm-types.mts', 'guard-catastrophic-rm-base.mts', 'guard-catastrophic-rm-target.mts', 'guard-catastrophic-rm-runtime.mts', 'guard-catastrophic-rm-loss.mts', 'guard-config-protection-command.mts', 'guard-config-protection-helpers.mts', 'guard-cross-project-write-command.mts', 'guard-cross-project-write-helpers.mts', 'guard-read-whole-file-command.mts', 'guard-fresh-session-start-command.mts', 'guard-secret-value-command.mts', 'preferences-session-command.mts', 'preferences-session-types.mts', 'preferences-session-base.mts', 'preferences-session-consts.mts', 'preferences-session-paths.mts', 'preferences-session-docs.mts', 'preferences-session-needs.mts', 'preferences-session-marks.mts', 'preferences-session-shell.mts', 'preferences-session-seats.mts', 'preferences-session-push.mts', 'guard-stop-contract-command.mts', 'guard-ungated-commit-command.mts', 'docs-session-command.mts', 'guard-web-command-types.mts', 'guard-web-command-constants.mts', 'guard-web-command-critical.mts', 'guard-web-command-forms.mts', 'guard-web-command-powershell.mts', 'guard-web-command-lines.mts', 'guard-web-command-effects.mts', 'guard-web-command-screen.mts', 'guard-web-command-command.mts', 'permission-park-types.mts', 'permission-park-constants.mts', 'permission-park-paths.mts', 'permission-park-git.mts', 'permission-park-effects.mts', 'permission-park-command.mts', 'permission-park-decide.mts', 'permission-park-shell.mts', 'permission-park-runbook.mts', 'guard-fresh-session-start-permissions.mts', 'guard-fresh-session-start-permissions-constants.mts', 'plan-status-wip.mts', 'plan-status-wip-store.mts', 'plan-time.js', 'plan-time-command.mts', 'plan-time-steps.mts', 'plan-time-constants.mts', 'plan-time-types.mts', 'guard-ungated-commit-wip.mts', 'guard-ungated-commit-wip-types.mts', 'guard-ungated-commit-wip-constants.mts']);
     const wired = new Set<string>();
     for (const [event, blocks] of Object.entries(stack))
         for (const block of blocks)

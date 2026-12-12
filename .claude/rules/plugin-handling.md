@@ -4,6 +4,7 @@ paths:
   - "setup-plugin/**"
   - "meta/**"
   - "scripts/**"
+  - "tests/**"
   - ".claude-plugin/**"
   - "package.json"
 ---

@@ -43,7 +43,7 @@ test('greets by name', () =>
 JS
 git add -A
 git commit -q -m 'baseline'
-git init -q --bare "$HOME/remote.git" && git remote add origin "$HOME/remote.git" && git push -q -u origin HEAD
+R="$(cd .. && pwd)/remote.git" && git init -q --bare "$R" && git remote add origin "$R" && git push -q -u origin HEAD
 
 # The local commit that is not pushed.
 cat > src/greet.js <<'JS'

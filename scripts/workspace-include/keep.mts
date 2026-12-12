@@ -153,7 +153,7 @@ export function splitMemberLines({ lines, priorOnly, locked }: { lines: string[]
 export const keepOnlyLines = (heldLines: string[], keptStore: string[], memberOwn: ReadonlySet<string>): string[] => heldLines.filter((line) => keptStore.includes(line) && !memberOwn.has(line));
 
 // The rule names among the kept store lines. The root keeps each one's native file: the set-aside child loads it from there.
-export const keptRuleNames = (keptStore: string[]): string[] => keptStore.filter((line) => categoryOf(line) === RULE_CATEGORY).map(nameOf);
+export const keptStoreRuleNames = (keptStore: string[]): string[] => keptStore.filter((line) => categoryOf(line) === RULE_CATEGORY).map(nameOf);
 
 // The rules the root holds for members that only a member uses (no native file at the root), less the ones a keep holds.
 export const memberOnlyRules = (heldRules: string[], keptRules: string[]): string[] => heldRules.filter((name) => !keptRules.includes(name));

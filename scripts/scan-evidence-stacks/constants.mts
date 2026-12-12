@@ -45,11 +45,22 @@ export const SERVICE_SCAN_KINDS: readonly string[] = [KIND.exe, KIND.worker, KIN
 
 // A folder is a posix path from the scanned root; the root itself is `.`.
 export const ROOT_DIR = '.';
+export const PARENT_DIR = '..';
 export const CSPROJ_SUFFIX = '.csproj';
 export const CS_SUFFIX = '.cs';
 export const WINDOWS_SERVICES = /Microsoft\.Extensions\.Hosting\.WindowsServices/i;
 export const SERVICE_BASE = /:\s*(?:[\w.]+\.)?ServiceBase\b/;
 export const EF_CORE = /Microsoft\.EntityFrameworkCore/i;
+// The SDK a csproj names: the `<Project Sdk>` attribute, an `<Sdk Name>` element, or an `<Import Project="Sdk.props" Sdk>` tag.
+export const PROJECT_SDK = /<Project[^>]*\bSdk="([^"]+)"/;
+export const SDK_ELEMENT = /<Sdk\b[^>]*\bName="([^"]+)"/;
+export const IMPORT_TAG = /<Import\b[^>]*>/g;
+export const SDK_PROPS_PROJECT = /\bProject="Sdk\.props"/;
+export const SDK_ATTR = /\bSdk="([^"]+)"/;
+// A source file a csproj links in; a glob or a property is not expanded, so such a link is not read.
+export const COMPILE_INCLUDE = /<Compile\b[^>]*\bInclude="([^"]+)"/g;
+export const LINK_UNREAD = /[*?]|\$\(/;
+export const BUILD_PROPS = 'Directory.Build.props';
 export const MODEL_SNAPSHOT = /(^|\/)Migrations\/[^/]*ModelSnapshot\.cs$/;
 
 export const ANGULAR_JSON = 'angular.json';
@@ -59,6 +70,8 @@ export const EXTENSION_MANIFEST = 'manifest.json';
 export const MANIFEST_VERSION = /"manifest_version"\s*:/;
 export const EXTENSION_CONFIG = /^wxt\.config\./;
 export const EXTENSION_PACKAGE = /"(wxt|@crxjs\/vite-plugin)"\s*:/;
+// A package.json that names one of these belongs to a framework workspace, so a TypeScript folder with such a package is not its own surface.
+export const FRAMEWORK_PACKAGE = /"(?:@angular\/[^"]*|@ionic\/[^"]*|wxt|@crxjs\/vite-plugin)"\s*:/;
 export const DOCKERFILE = 'Dockerfile';
 export const WORKFLOWS_PREFIX = '.github/workflows/';
 export const TS_CONFIGS: readonly string[] = ['tsconfig.json', 'jsconfig.json'];

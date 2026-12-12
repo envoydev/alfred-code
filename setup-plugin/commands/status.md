@@ -17,7 +17,7 @@ narration line per area at most. Anything the user wants CHANGED routes to the s
 ## Do not
 
 - Never download the source, resolve a snapshot, compute an upstream delta, or name what an update
-  would bring - that is `configure`'s opening. Never write or delete anything, `$TMP` included.
+  would bring - that is `configure`'s opening.
 - Never decide an install exists from `.claude/skills` or `.claude/agents` - the stamp state is the
   one test.
 - Never render a chosen area without its banner, merge areas into one table, or reorder them.
@@ -49,54 +49,17 @@ use the STACK VIEW: `settings.json`'s `env` with the local `env` laid over it.
 
 ## 2. General info - always, before the question
 
-One table, no ask - it is eight rows and every other area reads against it:
+One table, no ask - eight rows, and every other area reads against it. Run ONE call, and paste its output as printed, before the question:
 
-| item | value |
-|---|---|
-| stack version (stamp) | 2.0.0 @ <short-sha> |
-| running plugin | 2.0.0 - `alfred-code@<key>`, enabled at project scope |
-| scope | project |
-| data root | .alfred |
-| docs root | .alfred/docs |
-| initialised | 2026-09-24 |
-| workspace | child of .. (ws) - own 3, ignored 1 - load check clean 2026-10-25 |
-| plans | 2 plans, 1 flat |
-
-- `stack version`: the stamp's version and commit - `alfred-code.stamp` (`no stamp - source never
-  resolved at install time` when it is not there).
-- `running plugin`: the `alfred-code` row of `claude plugin list --json` - its version, its
-  marketplace key (the part after `@`) and its
-  scope. No CLI: `claude CLI unavailable`.
-- `scope`: the stamp's `scope:` line; absent = `project`.
-- `data root`: always `.alfred` - the one folder for this project's docs and the hooks' state. A leftover
-  `ALFRED_CODE_DATA_PATH` in a settings file (retired in 3.11.0) shows the folder it names instead, marked `(leftover -
-  /alfred-code:update moves it into .alfred and removes the key)`.
-- `docs root`: `.alfred/docs`; a leftover `ALFRED_CODE_DOCS_PATH` (retired in 2.8.0) shows instead, marked `(leftover - /alfred-code:update moves the docs and removes it)`.
-- `initialised`: the stamp's `initialised:` line - a date, or `pending` (run `/alfred-code:init`).
-- `workspace`: one call, `node "${CLAUDE_PLUGIN_ROOT}/scripts/workspace.js" status --root . ; node
-  "${CLAUDE_PLUGIN_ROOT}/scripts/workspace.js" children --root .`. Its first line, `role: <role>`, opens the row:
-  `child of <rel> (<folder name>)`, `root of <n> children`, `root, no child yet`, `standalone`, `standalone (no role recorded)` or
-  `workspace off`. A child adds ` - own <n>, ignored <n> - load check <state> <at>` (the counts of its `own:` and
-  `ignored:` lines, its `check:` line, `never` when none ran); a `gone` child line adds `, <n> gone`. Pasted under the
-  table as they are: a child's `docs:` and `memory:` lines (the ancestor docs roots it reads and the workspace root's
-  memory index, `ignored` where its file takes them out, `-` for none), each `secrets: <KEY> own|from <rel>` line (the
-  secrets chain by key and source, never a value), each `models:` line (`models: <kind> <name> = <model> (<from>)` - a
-  model `.alfred/agents.json` sets here or in a project above, `models: none`, or `models: not applied - ...` with the
-  dispatch guard off) and each `!! agents.json (<from>): ...` line (an entry that was skipped, and why),
-  the `links: <n> whole` line or each `!! link <path>: <state>` line (a skill or seat linked from `.alfred/stack`
-  that is `dangling`, `missing`, `edited` here or `stale` behind the store), the `held for members: <names>` line (the
-  picks a root holds in its store for the projects below), each `mcp <name>:` line (a member's local-scope server this project cannot see) and each `!!` line.
-- `plans`: one call, `node .claude/hooks/plan-status.js list ; node .claude/hooks/plan-status.js check --all`. The row
-  is the `list` output's second line when there is one plan, else `<n> plans` (the count of plan lines) plus `, <n>
-  flat` from its `flat:` line; `no plan` as printed. The `list` lines are pasted under the table as they are, then
-  each `!! <id>: <problem>` line of `check --all`. With no `.claude/hooks/plan-status.js` the row reads `engine not
-  installed - /alfred-code:update copies it`.
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/status-tables.js" --root . --areas general
+```
 
 ## 3. One question - what else to show
 
 One AskUserQuestion multi-select (the tool caps a question at four options, so the areas ship in
-this FIXED grouping; AskUserQuestion has no pre-selection - audit 2026-10-21 C-T4-01 - and Claude Code reads a submit
-with nothing ticked as unanswered, R115, so showing every area is its own first option); a typed answer names single
+this FIXED grouping; AskUserQuestion has no pre-selection, and Claude Code reads a submit
+with nothing ticked as unanswered, so showing every area is its own first option); a typed answer names single
 area numbers:
 
 ```ask

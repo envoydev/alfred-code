@@ -5,20 +5,23 @@ paths:
   - "scripts/*hook*"
   - "scripts/*guard*"
   - "scripts/shell-*"
+  - "tests/*hook*"
+  - "tests/*guard*"
+  - "tests/shell-*"
 ---
 
 # Hooks
 
-The nineteen hooks folded into the core plugin: gates, guards, engines and what each one does. Moved here verbatim from the repo `AGENTS.md` so it loads only when you edit these files.
+The twenty-one hooks folded into the core plugin: gates, guards, engines and what each one does. Moved here verbatim from the repo `AGENTS.md` so it loads only when you edit these files.
 
-- `stack/hooks/` - nineteen hooks, folded INTO the core `alfred-code` plugin (2.0.0 - there is no
+- `stack/hooks/` - twenty-one hooks, folded INTO the core `alfred-code` plugin (2.0.0 - there is no
   hooks plugin). Nothing is copied or wired per project except the three engines (`docs.js`,
   `memory.js`, `history.js`) and `model-windows.json` in `.claude/hooks/`, because the skill and seat
   bodies run `node .claude/hooks/docs.js` (and the history block points at `history.js
   rulings`); `plan-status.js` (PF1, 3.12) is copied the same way, since the plan skills write a plan folder's
-  `status.json` through `node .claude/hooks/plan-status.js`. The core's hooks block is GENERATED from the manifest's `hooks[]` table after the core's
+  `status.json` through `node .claude/hooks/plan-status.js`, and `plan-time.js` (with its four `plan-time-*.mts` siblings) beside it keeps the `## Time` section and the `.alfred-mods/plans/<slug>.json` plan file of a superpowers plan in a project with no claude-kit, through the pure module `plan-status-time.mts`. The core's hooks block is GENERATED from the manifest's `hooks[]` table after the core's
   own two per event (`mergeHooks`, lint check 48); every hook carries `"timeout": 10` (a hook with none
-  gets Claude Code's 600s) except `history-session.js`'s 60 on its `Stop` wiring (the turn build check rides it, below), `guard-ungated-commit.js`'s 30 on its `PreToolUse` wiring (the `^mcp__.*` row fails closed, so a cold start past 10 s would refuse a call the gate never judged; its own 8 s refusal stays; the final review of 2026-12-09), the setup gates' two fail-closed Bash rows (`run-dir-gate.js`, `guard-layer-table.js`) at `shell-guards.js`'s bound, `shell-guards.js`'s 100 and `file-guards.js`'s 90 (10 for each guard a dispatcher runs), from the
+  gets Claude Code's 600s) except `history-session.js`'s 60 on its `Stop` wiring (the turn build check rides it, below), `guard-ungated-commit.js`'s 30 on its `PreToolUse` wiring (the `^mcp__.*` row fails closed, so a cold start past 10 s would refuse a call the gate never judged; its own 8 s refusal stays; the final review of 2026-12-09), the setup gates' two fail-closed Bash rows (`run-dir-gate.js`, `guard-layer-table.js`) at `shell-guards.js`'s bound, `shell-guards.js`'s 110 and `file-guards.js`'s 90 (10 for each guard a dispatcher runs), from the
   `HOOK_TIMEOUTS` table (per file, per event) the seed writes, and launches in exec form - `"command": "node"`, `"args":
   ["${CLAUDE_PLUGIN_ROOT}/<file>", ...]` (`build-marketplace.mts` `launch`, Claude Code 2.1.139+) - so no shell starts it: on
   Windows a shell-form hook ran Git Bash's launcher, bash and then node, three processes a hook, and the user reported bash
@@ -27,7 +30,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   (macOS: 800 ms against 725 ms over the nine). Through `node`, since a bare path needs the exec bit
   and never runs on Windows. Lint holds every core hook to the form, and a reader of a hook's line joins `command` and `args`.
   The cost, which 2.1.6 M3 refused: Cursor's hook schema has only `command` (cursor.com/docs/reference/third-party-hooks), so a
-  Cursor bridge of the plugin's rows runs a bare `node` that exits 1 on the payload and fails open - GATE 6's three protective
+  Cursor bridge of the plugin's rows runs a bare `node` that exits 1 on the payload and fails open - GATE 6's four protective
   guards run in Cursor only from the copy route's rows, which stay shell form in `settings.local.json` (3.11.0: the stack's
   file at every scope), which Cursor reads while its Third-Party Imports setting is on, its default.
   `ALFRED_CODE_HOOKS_VIA_PLUGIN=false` restores the 0.2.x copy route (the
@@ -58,9 +61,9 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   never a repo kept at the home directory, for the installer's `gitRoot` as much as the hooks, seam m3 - or - for a git
   worktree - its main checkout, so a worktree of an
   installed checkout counts as set up; under a user-scope core such a repo is written nothing and only
-  the rm, secret and force-push guards stay live, writing no row - R54, R86 - plus the dispatch guard's
+  the rm, secret, force-push and web-command guards stay live, writing no row - R54, R86 - plus the dispatch guard's
   implementer gate, M9. Since 2026-11-23 the core carries no seat, so such a repo lists none and the old
-  known ceiling - 13,008 characters of core seat descriptions with no deny written - is gone); and a Cursor host, judged from the PAYLOAD alone (`cursor_version`, or a camelCase event name - never Cursor's environment variables, which a `claude` session in its terminal inherits): Cursor loads Claude hooks by default and turns a Stop block into an unbounded follow-up, so only the rm, secret and force-push guards run there and every other hook stands down silently, no ledger row. Each non-protective hook makes the call itself, `cursorStandDown(payload, __filename)`, right after parsing its own payload (no stdin is read or patched by the prelude; a test fails a hook file that lacks it). All fail open. Before the gates, loading the prelude applies the stack's variables to the hook's
+  known ceiling - 13,008 characters of core seat descriptions with no deny written - is gone); and a Cursor host, judged from the PAYLOAD alone (`cursor_version`, or a camelCase event name - never Cursor's environment variables, which a `claude` session in its terminal inherits): Cursor loads Claude hooks by default and turns a Stop block into an unbounded follow-up, so only the rm, secret, force-push and web-command guards run there and every other hook stands down silently, no ledger row. Each non-protective hook makes the call itself, `cursorStandDown(payload, __filename)`, right after parsing its own payload (no stdin is read or patched by the prelude; a test fails a hook file that lacks it). All fail open. Before the gates, loading the prelude applies the stack's variables to the hook's
   `process.env` (`layout.applyVariables`, 3.0.0): the project's `settings.local.json`, its `.variables`, the settings
   `env`, the launch env, then each workspace member's `.variables` - so a hook reads `process.env.ALFRED_CODE_*` as
   before, whichever file holds the value. Beside the gates,
@@ -272,11 +275,11 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   every time); the done gate reads neither. It is also the one home of the SHELL ROUTE, `SHELL_TOOLS` / `isShellTool`
   (Bash, PowerShell and Monitor - Monitor runs its `command` under Bash's permission rules, and a `ws` watch carries
   none), which every shell guard requires and the dispatcher's `MATCHER` spells (2.1.4 audit I1: no guard saw a
-  Monitor command). The ten guards with a
+  Monitor command). The eleven guards with a
   `Bash|PowerShell|Monitor` row are wired as ONE hook, `shell-guards.js` (R11; both generators fold the rows,
   `wiringRows`): each guard runs in-process with its own gates and ledger row (its `global.BLOCK_DETAIL` cleared before and after it), every block reason
   reaches the model, a throwing guard fails open alone - except that a PROTECTIVE guard's exit 2 (force-push, rm,
-  secret) is answered at once, since the guards run one after another and a later one stalling past the budget would
+  secret, web command) is answered at once, since the guards run one after another and a later one stalling past the budget would
   drop it (a timed-out `command` hook's output is discarded and, on PreToolUse, the call CONTINUES through the normal
   permission flow with every verdict dropped - code.claude.com/docs/en/hooks, 'Timeouts': 'don't count on a stalled
   hook to act as a gate'; the agent-sdk page's deny-on-timeout is the SDK callback family, not these; 2.1.5 M2 - every
@@ -320,7 +323,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   hook temp dir, the prefix swept after 7 days by `sweepStale`), and the
   next UserPromptSubmit (`communication-reminder.js`) hands the model the guard and reason of each call the user declined,
   once (`refusedCalls`: `toolResultOf` plus `declinedByUser`; a call that ran or a hook's deny is dropped, one with no
-  result kept for an hour). Limit: the prompt hook stands down in a repo never set up, where only the three protective
+  result kept for an hour). Limit: the prompt hook stands down in a repo never set up, where only the four protective
   guards ask, so there the model still gets no reason. The prompt
   comes every time: a yes in chat opens nothing. Where nobody can answer, it writes the same reason as a `deny` - a route site with its route lead; under auto-run a critical or routine act there is parked (level `high` aside, where nothing parks), a deny with the park lead plus a row in the parked list. `canAsk` is false for
   `dontAsk`, `bypassPermissions`, print mode (`claude -p`), `ALFRED_CODE_UNATTENDED=1` and a Cursor payload (whose deny also writes the
@@ -341,7 +344,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
   protective ask lets every later guard judge and the one prompt names every harm. The dispatcher's own blocks (a read-only seat's
   write, the foreground wait, the runner's line cap and a runner line a guard blocks) use the same helper (`blockResult`). What does not change: Stop,
   SubagentStop, PostToolUse and UserPromptSubmit blocks (Claude Code has no ask there) and the CLI usage exits of the secret guard and
-  `secrets-run.js`; `scripts/guard-ask-sweep.test.mts` fails any hook source line that writes a `permissionDecision: 'deny'`, a top-level `decision: 'block'`, a `{ code: 2 }` result or `process.exit(2)` / `process.exit(DENY_EXIT)`, or exits through a variable the same function sets to 2 (`let code = 2`), and carries no marker comment, and pins the
+  `secrets-run.js`; `tests/guard-ask-sweep.test.mts` fails any hook source line that writes a `permissionDecision: 'deny'`, a top-level `decision: 'block'`, a `{ code: 2 }` result or `process.exit(2)` / `process.exit(DENY_EXIT)`, or exits through a variable the same function sets to 2 (`let code = 2`), and carries no marker comment, and pins the
   marker counts per file. A variable set to 2 by another route (a ternary, a call, another function) is out of its reach. The run-dir gate (`setup-plugin/hooks/run-dir-gate.js`, its deny of another session's run dir) is on the same footing: its `emit` (`scripts/run-dir-gate/effects.mts`) hands the deny to `askOrBlock`, and the sweep reads that folder too. The rm guard's prompt names the recursive delete first when the command holds one beside a discard or a marketplace removal. Four chat-yes openers left with it (the receipts, the typed paths and the discard pick, each named where its guard is described). Known limits:
   a nested seat may lose its parent link. Not measured live: the prompt in an interactive
   session, a hook `ask` under `bypassPermissions`, and how a subagent's prompt surfaces.
@@ -604,7 +607,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     character nest under 8 s). `trap`'s action is a carried script like `eval`'s. A `case` arm's pattern - from `case WORD in` or `;;` to its `)`, a
     leading `(` included - is no command (`parseShell`, 2026-11-24): `[/])` had read as a script run by its path, so a
     sourced `nvm.sh` was unread and the rm guard blocked `source ~/.nvm/nvm.sh` in every dirty checkout, and `git)` read
-    as a git call; a `$( )` inside a pattern still runs (`scripts/shell-writes-case.test.mts`). TWO budgets, both counts of work and never time: this guard's own judging budget below, and the scan
+    as a git call; a `$( )` inside a pattern still runs (`tests/shell-writes-case.test.mts`). TWO budgets, both counts of work and never time: this guard's own judging budget below, and the scan
     budget of `hook-prelude.mts` `SCAN_LIMITS` (8MB of text, 3 script levels, 48 judged git calls) that the shared reader spends.
     Judging scales linearly with the command inside one budget of WORK, never time, so a command gets the same verdict
     on any machine: each judging step charges the characters it reads, the thresholds at the top of each guard
@@ -1110,6 +1113,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     statement about the verb refuses it, and only its own gate; 'commit' leading a noun ('commit messages', 'at commit
     description') is the noun and neither consents nor refuses (E-batch U26b). Opening a pull request ('open the PR') is
     consent; a question, a negation or the PR's description / template / page is not (H3). A wait on a review, an approval, a sign-off, QA or testing defers a publish verb, a merge included, and a 'land' whose object is a PR, MR or branch is a publish verb (2026-11-28). A quote cut out of the user's refusal is no typed consent (C17, 2026-11-28): `quoteTyped` places each part of the quote at its first place in a typed turn that holds no refused act verb of the gate's own class - the same `actNegated` test `consentIn` uses, read over the turn's clauses, a line break ending a sentence - so typed 'don't push it yet' gives a quote of 'push it' no place, while 'don't push it yet. ok, push it' and 'commit and push, don't merge' keep theirs; no cap and no foreign-letter check on the turn, one pass with no backtracking.
+  - The commit gate's wip pass (`guard-ungated-commit-wip*.mts`, the stack-auto-run plan's task 4): a commit of a failed step's work needs no receipt while the user is away under auto-run, and only on a `wip/` branch this session's `plan-status.js fail --wip-branch` recorded (`<data root>/state/sessions/wip-branches-<session>.jsonl`). It runs after the staged scan and the scratch-commit check, before the trivial-diff bar, and every one of these holds or the gate goes on as before: a live auto-run stamp for the session, the user's newest typed row old (`userAway`) in a transcript that reads, HEAD on a branch that matches `WIP_BRANCH_RE` and is in the record, the commit call's words `-m <value>` pairs and nothing else (no `-a`, `--amend`, path or `--no-verify`), the first `-m` opening `wip:`, and the rest of the command plain `git add` calls - no other git call, no other command word, no `-C`, `-c`, `--git-dir`, `--work-tree`, assignment or `GIT_` text, no `add -f`. A switch or a branch made in the same command would move the branch the gate read before it ran, so both stay gated. A failed git call, a missing or garbage record, an unreadable transcript and the `^mcp__.*` commit route are no pass; no env var counts. A pass exits 0 with one `mode: probe`, `kind: 'wip-pass'` ledger row naming the branch, never the message. The pure judge is `wipPass(facts)`; each condition has its own case in `tests/guard-ungated-commit.test.mts`. `git` must be directly followed by its verb (a global option such as `--exec-path` or `--namespace` before `commit` or `add` is no pass). Known residual: the gate has never gated the history movers (`merge`, `reset --hard`, `branch -f`, `cherry-pick`, `update-ref`, `rebase`), so a receipt-free wip commit can be moved onto `develop` by one of them afterwards; this pass adds no gating for them. The push gate closes it where the commit leaves the machine (`refuseWipPush`): each literal `git push` of the command is read with `git log` over the commits the remote lacks, and a subject opening `wip:` going to a branch that is not `wip/` is refused, receipt or not (block row `wip-onto-non-wip`); a mover or branch maker chained before the push that names a wip branch is refused with 'run it alone' (`wip-mover-chained`), and `guard-ungated-commit:push` in `ALFRED_CODE_HOOKS_OFF` turns the check off with the push half. Stated ceilings: an unread push, an MCP push tool, a forge merge and a bare push under `push.default=matching` are not read. Also open: a failed `wipPassRow` write loses the ledger row, and HEAD is read before the command runs.
   - `guard-stop-contract.js` (`Stop` + `SubagentStop`; PreToolUse `SubagentHandback` - the output-scoring seal, below; PreToolUse `AskUserQuestion` - its notes INJECTED, and a
     PreToolUse note lands beside the tool result, which for an ask is the user's ANSWER, so each is worded for that
     moment ('the ask just answered ... verify, re-ask if it moved'); the ask's own SHAPE is FIXED IN PLACE when every reason is
@@ -1727,6 +1731,129 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     real path, so a link, a `..` or a backslash spelling is the same file. A Cursor payload is refused instead (stderr,
     exit 2: its preToolUse does not enforce an ask). The guard switch-off above is judged first. There is no off switch:
     an unattended run that edits a store rule waits at the host's prompt, the stated cost.
+  - `guard-web-command.js` (2026-12-11; the user's brief on ClickFix, the fake captcha) - asks before a command a web page
+    handed the model reaches the machine. Four rows, three manifest entries: the RECORD row (`@PostToolUse` on
+    `WebFetch|WebSearch|mcp__.*`) reads the result and keeps its risky lines - a critical command, or a persistence step
+    (`launchctl load|bootstrap|submit`, `crontab -` or a file, `chmod +x` then running it, `Register-ScheduledTask`,
+    `schtasks /create`, a `Run` key) - and EVERY line of a lure page (a human-check phrase within 600 characters of a
+    keystroke run: Win+R, Cmd+Space, a paste then Enter), and on a lure page answers `additionalContext` with the note
+    (never a block; English phrases only); the SHELL row (PreToolUse `Bash|PowerShell|Monitor`, folded into
+    `shell-guards.js`) asks on a critical command - a downloader, a clipboard reader or `base64 -d` feeding an interpreter
+    stage or a substitution, `powershell -enc`, `mshta` or `regsvr32` with a URL, `osascript` with `do shell script` - and
+    on a command that repeats a stored line of 12 characters or more (class `critical`; `guardMode` decides ask, park or
+    deny, unchanged); the SCREEN row (PreToolUse on any server's `app_*`, `write_clipboard`, `type`, `key`, `hold_key`,
+    `open_application`, `request_access` and `computer_batch`) denies typed or clipboard text that is a critical command or a
+    stored line (class `route`) and asks on a terminal app opened, named or typed into, a run key, and a paste or Enter within
+    10 minutes of a terminal mark or a lure record - read-only `app_*` calls (`app_screenshot`, `app_zoom`,
+    `app_list_windows`, `app_ax_find`) never ask, and the desktop servers' own `Type` and `App` are read as `type` and
+    `open_application` (an `App` `launch_executable` by its command line); the MCP SHELL row (PreToolUse
+    `mcp__.*__(PowerShell|Shell|execute_shell_command)`, windows-mcp, macos-mcp and serena under any server name, fail-closed
+    like the screen row) gives the shell row's verdict on the tool's `command`, and macos-mcp's `osascript` mode by the string
+    of each `do shell script`, `do script` or `keystroke`; the CLIPBOARD row is not a process of its own: the secret masker's
+    `@PostToolUse:Bash` path hands a shell result that holds a clipboard reader (`pbpaste`, `xclip -o`, `xsel -o`,
+    `wl-paste`) to `clipboardFromMasker`, which records its output as a page (33 ms measured for a row of its own against
+    25 ms for a bare node, so it folds in).
+    PROTECTIVE, so `minimal` and Cursor keep it and a repo never set up keeps its critical patterns but writes nothing:
+    the harm (a payload run as the user) cannot be undone, and a stand-down would leave the lure open. It is spelled in
+    four places that a wiring test holds equal - the prelude's `PROTECTIVE`, the dispatcher's copy, the config guard's
+    fallback list and the comments here. A SEAT is denied at every level before `guardMode` runs (`agent_id` set): a parked
+    seat act would list the payload under 'Left for you', the line the lure wants pasted. The off switch is
+    `guard-web-command` in `ALFRED_CODE_HOOKS_OFF`; the config guard asks before that write.
+    STATE: one exclusive-create (`wx`) file per record in `.alfred/state/sessions/`, `web-lines-<session>-<ms>-<pid>-<hex>.json`
+    (`{ version, at, source, lure, lines }`; marks have a `-mark-` infix), never rewritten, so parallel records lose
+    nothing; the name past the session prefix is parsed by one exact pattern, so `s1` never reads `s1-x`. At most 200
+    lines of 2,000 characters a record, 50 files a session (the oldest go), 24 hours, `sweepStale` after 7 days; a read takes
+    the newest 200 lines; each line is masked with `SECRET_SHAPE` and a source loses its query. A seat's page binds the main
+    session (the payload carries the main `session_id`). THE FLOOR: state that cannot be listed or read leaves the critical
+    patterns and no stored line; every failure in the verdict path asks for a risky call (the shell row through the
+    dispatcher's protective fallback, the screen row fail-closed with `onFailure: "block"`, the entry's own fallback when a
+    sibling does not load); a missing effects file runs with no saved state, by design.
+    PRE-FILTER: `recordFrom` runs the full risk reader (`riskOf`) only on a line that passes `mayBeRisky`
+    (`guard-web-command-lines.mts`); the rest are dropped unread. It is a cost filter, not a proof of completeness. A line
+    passes when it holds a word of `RISK_WORDS` (`guard-web-command-constants.mts`) - the readers' own sets (the downloaders,
+    clipboard readers, decoders, PowerShell download, clipboard and run words, the persistence programs and cmdlets,
+    `PROGRAMS`, which the reader code now reads from the same constant) plus the words that run decoded text (the
+    interpreters and their `python` prefix, the sourcers `source`, `.` and `eval`, `/dev/stdin`, the runner commands) - so a
+    word added to a reader set reaches the filter; or a risk word that shows once the line's quotes and backslashes are removed
+    (`c''url`; a quote or backslash alone passes nothing); or any `$` or backtick (`$'\x63url'`, `$(printf 'l\x61unchctl') load X`, `${x:-launchctl}`), since the command word
+    may come from an expansion no word of the line names. A word followed by `://` is a URL scheme, not a command. What holds
+    is what `tests/guard-web-command-prefilter.test.mts` covers: every string of the guard's own tests that `riskOf` flags, the
+    listed dequote, printf, group and expansion forms and one line for each reader word no other test names pass the filter;
+    a filter without one reader word skips a line; and a page then Bash asks on the printf, `$(printf ...)` and `${l}ctl`
+    launchctl lines end to end. A command word built by a route the line does not show (a variable set on an earlier call)
+    is the guard's own non-goal.
+    MEASURED 2026-12-11 (Node 26.13.1, macOS, median of 20 runs after one warm-up, bare `node -e 0` 25.6 ms; scratchpad
+    script, untracked), with the pre-filter: the record row through the entry on a 200 KB page 47.1 ms (+21.5; target under
+    50 ms, met), on 512 KB 55.8 ms, on a 1 KB MCP result 37.0 ms (+11: the cost of one more node start per MCP call); a
+    200 KB page with a plain `curl -o` line every fifth line 60.6 ms, and one with a `node` / `npm start` / `./configure` /
+    `python3` line (and some `$HOME` lines) every fifth line 60.1 ms (over 50: each such line holds a reader or run word or a `$`, so the full reader reads it
+    and finds it plain, about 40 microseconds a line; a skipped risky line outranks the target, so the run words stay);
+    a 200 KB page made mostly of `$` lines (each goes to the full reader) 57-169 ms in process, measured by the review; before the filter the 200 KB page took 106 ms and 512 KB 189 ms. `onShell` in-process with 50 files of 200 lines 2.0 ms
+    warm and 7.0 ms on the first call, which loads the modules (target under 10 ms, met). The false-positive run
+    (`tests/guard-web-command-corpus.test.mts`, 80 synthetic pages, 210 plain lines): 0 false lure notes, 0 false asks by this
+    guard, 10 of 10 vendor `curl | sh` lines ask, 3 of 3 quoted lines ask on each of 5 advisories.
+    KNOWN MISSES: a lure seen only in a screenshot (the terminal rows still stop the act); a command built across calls or
+    hidden in a variable, alias, `eval` or an unlisted encoding; `Read` of a downloaded file and a `curl` whose output is
+    typed later (no web tool saw it); PowerShell `Get-Clipboard` output is not recorded (PowerShell results never reach the
+    masker); the clipboard read is lost when `guard-secret-value` is listed in `ALFRED_CODE_HOOKS_OFF` and on
+    `PostToolUseFailure`; a clipboard read gets no lure note; `win+r` and `ctrl+alt+t` write no terminal mark, so after a
+    Yes a later paste passes unless a lure was recorded; other languages than English in a lure phrase.
+    REVIEW TRIGGER: 30 days after release, read the guard ledger's fire count; at 0 fires and no lure note, drop the record
+    row on non-browser MCP results first.
+  - `permission-park.js` (`PermissionRequest`, no matcher; 2026-12-11, the stack's auto-run overnight) - while a live
+    auto-run has the user away, it answers a permission prompt on the build allow list and parks any other, so an overnight
+    run neither stalls on a prompt nor runs a call nobody judged. The window: the call is the main session's or a seat's;
+    `autoRunFor` is on, `userAway` is true (the newest typed prompt is 10 minutes old or more; guard level `low` does NOT
+    count as away here), the guard level is not `high`, no plugin walk runs, and the mode is `default`, `acceptEdits` or
+    `auto` (`dontAsk`, `plan` and `bypassPermissions` step aside, so do `AskUserQuestion` and `ExitPlanMode`). Outside it the
+    hook prints nothing. Files: the entry `permission-park.js`; `-command.mts` (the gates, `main`, the output line, the park
+    row), `-effects.mts` (the ONE file that touches the world: it gathers `ParkFacts`) and the pure decision and its allow
+    list in `-decide.mts`, `-shell.mts`, `-paths.mts`, `-git.mts`, `-runbook.mts`, `-constants.mts`, `-types.mts`. The
+    allow list, by class: `Read`, `Glob` and `LSP` on a file inside the project root (a `Grep` call always parks); `Edit`,
+    `Write` and `NotebookEdit` inside the root and off Claude Code's protected-path list, the data root and the awareness
+    folder; read-only shell calls (`Bash` only - a PowerShell call always parks) whose every operand is a file inside the
+    root; `npm test`, `node --test` and a build, test or lint package script; the run book's build, test and lint commands;
+    the stack's `plan-status.js` and `handoff.js`; the local git calls of the wip route (`git restore --staged -- <files inside the root>` and `git branch -d <a wip branch>` for the commit-did-not-land route included). Each class is a table row in
+    `tests/permission-park.test.mts`. RESIDUAL: the script-body filter (no outward word in a script and its `pre` and `post`) reads `package.json` when
+    `npm test` runs, and `package.json` is an allowed Write, so it guards only scripts the model did not write - the same power an edited test file
+    run by `npm test` already gives (the spec's accepted cost). The wip pass of the commit gate takes `git add -- <named files>` beside the commit and no other add.
+    The ask-rule read: any `ask` rule in any scope - the account file (`CLAUDE_CONFIG_DIR` or `~/.claude`), the project's
+    `settings.json` and `settings.local.json`, the remote cache `remote-settings.json` read at any age (the status reader drops
+    one past 24 hours, and an overnight cache is likely older), each managed tier as an object (`managedSources`, exported from
+    `session-status-managed.mts` for this), a macOS MDM profile that exists and did not read, and the managed file and its
+    drop-ins one by one - makes the hook park every call and allow none. A `hooks.PreToolUse` entry in any of those scopes does
+    the same, since another hook's 'ask' reaches this hook like any prompt - except an entry the installer wrote:
+    its keys are `matcher` and `hooks` only, and every hook in it has `type` 'command', only the keys `type`, `command`, `timeout`,
+    `async` and `onFailure` (no `args`, no `shell`), and a `command` equal, character for character, to one the installer writes for a
+    PreToolUse row (`"$CLAUDE_PROJECT_DIR/.claude/hooks/<file>"`, no argument). Those strings are `STACK_PRETOOL_COMMANDS` in
+    `permission-park-constants.mts`, a hand-kept list that a test holds equal to what `writeSettings` writes for the whole manifest,
+    so a new hook or a changed argument fails there. Anything else parks: another command, one with an extra argument (the hook
+    `guard-secret-value.js --with-sensitive -- node x.js` runs `x.js`), a dispatcher row naming a subset of guards (a de-selected
+    hook), the older bare spelling, the `${CLAUDE_PROJECT_DIR}` form, a stack file from another folder, a hook that is no command, an
+    entry that mixes a stack hook with another. Not read, so a known gap: another plugin's own `hooks.json`, and `PreToolUse` hooks in
+    skill and subagent frontmatter. A stale copy-route row from an older version parks until the update rewrites it. A relative `CLAUDE_CONFIG_DIR` parks every call (it would read against the hook's folder). A file that exists and cannot be read or parsed counts as an ask rule, so an unparseable managed file is
+    one, and so is a settings text that holds one key twice in one object (`JSON.parse` keeps the last, and which one Claude Code keeps
+    is not read here); a missing file holds none. RESIDUAL, the stack's own row is judged by its command string: the file at
+    `.claude/hooks/<file>` is not read or hashed, so a stack hook file changed by hand runs as the stack's own. And a guard that asks
+    for lack of its reader (`askUnread`, on a broken install) reaches this hook as a prompt like any other: it parks unless the call is on the allow list. The managed tier is read one file at a time because the status reader's merge drops an
+    unparseable file.
+    FAIL DIRECTION: every failure ends in no output (the normal prompt shows) or in a park (a deny with the message), never in
+    an allow: a payload that is no object, a throw while gathering the facts or in the decision's gates, a missing prelude and
+    a Cursor host print nothing; a throw past the gates parks; a `parkAct` that throws (no sessions folder can be written) still
+    denies, with the plain text and no push line. Switch it off with `permission-park` in `ALFRED_CODE_HOOKS_OFF`.
+    The park: a deny whose message is `alfred-code permission-park: parked for the user - <the call>. Do the work that does
+    not need it, and list it under Left for you.`, one `parkAct` row (guard `permission-park`, class `routine`), and on the
+    run's first park the push line. The PermissionRequest input carries no `tool_use_id`, so a row from this hook has an
+    empty one and the list keys on the act alone. A seat's park writes its row (with `agent`) and no push line. Output shapes
+    follow code.claude.com/docs/en/hooks, 'PermissionRequest decision control' (read 2026-12-11): allow is
+    `{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}`, deny adds `message`.
+    RESIDUAL RISK - the first 10 minutes: Claude Code asks a PermissionRequest hook once, when the prompt opens, so a prompt
+    opened before the user counts as away waits for the user; the hook never re-asks. Known gaps: a recursive read of the
+    root is parked, package scripts are judged one level deep, Windows 8.3 short names are not covered, the Windows registry
+    tier, another plugin's `hooks.json` and `PreToolUse` hooks in skill and subagent frontmatter are not read, stale copy-route rows
+    from an older version park until the update rewrites them, and a transcript that is missing, a folder or unreadable means no
+    output (the hook cannot tell the user is away). The live-login spike that would show a hook answer reaching a real prompt is NOT RUN: its probe
+    is built and no session ran it.
   - `guard-desktop-exec.js` - RETIRED in complexity stage 1 B12 (2026-11-11): the gate on a desktop server's `App`
     `launch_executable`, `Shell`, `PowerShell`, `execute_shell_command` and Playwright's `browser_run_code_unsafe`, under
     any registration name, fired 0 times in 442 sessions, and the stack ships no such server since 2.10.1. The file is in
@@ -2089,7 +2216,7 @@ The nineteen hooks folded into the core plugin: gates, guards, engines and what 
     fallback runs at Stop only (`when: 'changed'`), when the carried value is empty, and reads the history entry's
     folder plan; SessionStart keeps `null`. A folder plan's `handoffPrompt` names `plan-status.js resume`, with no
     backticks (R26).
-    Nine files carry `PF1 flat plan - until 4.0.0` (`scripts/plan-flat-readers.test.mts` lists them): one grep finds
+    Nine files carry `PF1 flat plan - until 4.0.0` (`tests/plan-flat-readers.test.mts` lists them): one grep finds
     what 4.0.0 removes.
   - `forge-session.js` (`SessionStart` + `SubagentStart`) with its engine `forge.mts` (a library, the classifier) and `forge-lexicon.json` (the vocabulary, overlaid by
     `<data root>/forge-lexicon.json`: words under the keys the base has, and R013's three open maps - a host's kind in

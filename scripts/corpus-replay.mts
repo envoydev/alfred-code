@@ -114,6 +114,17 @@ export const ROUTES: Route[] = [
   { hook: 'guard-data-class.js', event: 'PreToolUse', tools: ['Read', 'WebSearch', 'WebFetch'], deny: true },
   { hook: 'guard-data-class.js', event: 'PreToolUse', deny: true, pattern: '^mcp__.+__.*(query|search|docs|lookup|resolve).*$',
     tools: DOC_SERVER_NAMES.flatMap((s) => DOC_TOOL_NAMES.map((t) => `mcp__${s}__${t}`)) },
+  // The web-command guard (the web-command spec, 2026-12-11): the shell row asks before a command that runs a download, the
+  // clipboard or encoded text as code; the record and clipboard rows read what a web result or a clipboard reader printed
+  // (one PostToolUse route here) and return no verdict - declared in UNEXERCISED below.
+  { hook: 'guard-web-command.js', event: 'PreToolUse', tools: ['Bash', 'PowerShell', 'Monitor'], deny: true },
+  { hook: 'guard-web-command.js', event: 'PostToolUse', deny: false, noShell: true },
+  // The screen row: any computer-use server, the full-screen and the app_* tools, replayed on tool names built under two server names.
+  { hook: 'guard-web-command.js', event: 'PreToolUse', deny: true, pattern: 'mcp__.*__(app_.*|write_clipboard|type|key|hold_key|open_application|request_access|computer_batch|Type|App)',
+    tools: ['screen_a', 'plugin_screen_b'].flatMap((s) => ['type', 'key', 'hold_key', 'write_clipboard', 'open_application', 'request_access', 'computer_batch', 'app_type', 'app_key', 'app_batch', 'Type', 'App'].map((t) => `mcp__${s}__${t}`)) },
+  // The MCP shell row: a desktop or code server's shell tool, replayed under two server names.
+  { hook: 'guard-web-command.js', event: 'PreToolUse', deny: true, pattern: 'mcp__.*__(PowerShell|Shell|execute_shell_command)',
+    tools: ['shell_a', 'plugin_shell_b'].flatMap((s) => ['PowerShell', 'Shell', 'execute_shell_command'].map((t) => `mcp__${s}__${t}`)) },
   { hook: 'guard-stop-contract.js', event: 'Stop', deny: true },
   // One stop per recorded SUBAGENT transcript (<session>/subagents/agent-*.jsonl): its final text, the
   // whole file as agent_transcript_path, and agent_type from the sibling .meta.json - the payload the
@@ -211,6 +222,11 @@ export const UNEXERCISED: Record<string, string> = {
   'communication-reminder.js::PostToolUse':
     'the replay builds no PostToolUse payload - the corpus holds the calls, not their results; the typed-answer probe is pinned in communication-reminder.test.mts',
 };
+// The web-command guard's record and clipboard rows keep a result's lines and say so only on a lure page; the corpus holds the
+// calls, not their results. Both rows are pinned in guard-web-command-record.test.mts and guard-web-command-clipboard.test.mts.
+UNEXERCISED['guard-web-command.js::PostToolUse'] =
+  'the replay builds no PostToolUse payload - the corpus holds the calls, not their results; the record and clipboard rows are pinned in guard-web-command-record.test.mts and guard-web-command-clipboard.test.mts';
+
 // Wired 2026-10-10 (audit C09): the post-compaction hold denies only after a compact start wrote its marker, which a
 // per-call replay never runs; the hold is pinned in compact-state.test.mts.
 for (const tool of HOLD_TOOLS) {

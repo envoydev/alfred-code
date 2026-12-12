@@ -18,7 +18,7 @@
 // with separate probe hooks): any block blocks - an exit 2, whose message is its stderr, or a JSON
 // `permissionDecision: deny`. Separate hooks showed the model ONE blocking reason, picked
 // non-deterministically; here every blocking guard's reason reaches it, in GUARDS order - except after a
-// PROTECTIVE guard's deny (force-push, rm, secret; an exit 2 or a JSON deny - an ask does not end the run, so every later guard
+// PROTECTIVE guard's deny (force-push, rm, secret, web command; an exit 2 or a JSON deny - an ask does not end the run, so every later guard
 // judges the call and the one prompt names every harm), which is answered at once: the guards run one after
 // another, so a later one stalling past the budget would drop it - a timed-out command hook has its output discarded
 // (code.claude.com/docs/en/hooks, 'Timeouts'). This hook carries `onFailure: "block"` (scripts/install/settings.mts
@@ -69,7 +69,7 @@ const isPayload = (value: unknown): value is Payload => value !== null && typeof
 const globals: { BLOCK_DETAIL?: unknown; BLOCK_VERDICT?: VerdictRecord | undefined; PARK_ONCE?: Set<string>; GUARD_START?: number } = global;
 
 // The guards a shell call runs, in the manifest's order. A guard joins when its verdict is a
-// function of the payload and the files it reads - true of all ten, docs-session's and
+// function of the payload and the files it reads - true of all eleven, docs-session's and
 // preferences-session's state files and the post-compaction hold's marker included. instrument-tool-usage is not here: it is wired on every tool (`.*`), so it would fire
 // for Bash as well.
 export const GUARDS = [
@@ -77,6 +77,7 @@ export const GUARDS = [
     'guard-catastrophic-rm',
     'guard-read-whole-file',
     'guard-secret-value',
+    'guard-web-command',
     'guard-ungated-commit',
     'guard-fresh-session-start',
     'guard-config-protection',
@@ -88,7 +89,7 @@ export const SELF = 'shell-guards';
 export const MATCHER = 'Bash|PowerShell|Monitor';
 // The guards whose exit 2 ends the run where it stands (2.1.5 M2) - hook-prelude.mts PROTECTIVE's shell members,
 // spelled here so a dispatcher running without the prelude keeps the rule.
-export const PROTECTIVE = new Set(['guard-protected-force-push', 'guard-catastrophic-rm', 'guard-secret-value']);
+export const PROTECTIVE = new Set(['guard-protected-force-push', 'guard-catastrophic-rm', 'guard-secret-value', 'guard-web-command']);
 // The order the guards RUN in: the protective ones first, so a guard stalling past the budget can never drop their
 // verdict (the secret guard ran after the read guard - the 2.1.5 hooks review), the rest in the manifest's order.
 // The answer still lists every message in GUARDS order.
@@ -320,10 +321,21 @@ export async function runGuard(file: string, stdin: Buffer, { nested = false }: 
         // A guard whose code lives in an ES module (`<guard>-command.mts` beside its thin entry) is imported afresh, once per
         // run: the query makes a new module each time, as the compile did, while the helpers it loads stay in the module caches.
         const code = file.endsWith('.mts') ? file : (fs.existsSync(file.replace(/\.js$/, '-command.mts')) ? file.replace(/\.js$/, '-command.mts') : null);
+        // A PROTECTIVE guard whose command file does not load (a syntax error, say) runs its thin entry by the compile route
+        // instead: that entry asks for a risky command where nothing could read it, and an import error would end the run
+        // as a non-blocking message with the call let through. Another guard keeps the failure as it was.
+        let loaded: { ran?: Promise<unknown> } | null = null;
         if (code)
         {
-            const ns: { ran?: Promise<unknown> } = await import(pathToFileURL(code).href + '?run=' + (++guardRuns));
-            if (ns.ran) await ns.ran;
+            try { loaded = await import(pathToFileURL(code).href + '?run=' + (++guardRuns)); }
+            catch (importError)
+            {
+                if (file.endsWith('.mts') || !PROTECTIVE.has(path.basename(file).replace(/(?:-command\.mts|\.js|\.mts)$/, ''))) throw importError;
+            }
+        }
+        if (loaded)
+        {
+            if (loaded.ran) await loaded.ran;
         }
         else
         {
@@ -403,6 +415,20 @@ export function blockResult(payload: Payload, text: string, guard: string, cls?:
         return { guard, code, stdout: JSON.stringify({ hookSpecificOutput: verdict.hookSpecificOutput }), stderr: code === 2 ? text : '' };
     }
     catch { return { guard, code: 2, stdout: '', stderr: text }; } // guard-ask fallback: no prelude
+}
+
+// A PROTECTIVE guard that gave no answer - its entry missing, or it threw, or it ended with a code other than 0 and 2 - judged nothing,
+// and a call nobody judged is no pass: the answer is an ask (a deny where nobody can answer), naming the guard. Another guard
+// keeps its failure as a non-blocking note. Returns null where the guard answered, or is no protective one, or the call is no PreToolUse.
+export function unjudged(stdin: Buffer, result: GuardResult, protective: ReadonlySet<string>): GuardResult | null
+{
+    const name = result.guard.replace(/\.js$/, '');
+    if (!protective.has(name)) return null;
+    if (!(result.missing || result.error !== undefined || (result.code !== 0 && result.code !== 2))) return null;
+    try { if (preludeOf()?.standDown(name)) return null; } catch { /* the guard stays on */ } // the user switched this guard off: its failure asks nothing
+    const payload = payloadOf(stdin);
+    if (payload && typeof payload.hook_event_name === 'string' && payload.hook_event_name !== 'PreToolUse') return null;
+    return blockResult(payload ?? {}, `${name} could not finish its check (its file is missing or it failed), so this call was not judged.`, result.guard, 'critical');
 }
 
 // Whether a guard's answer is a deny - an exit 2 or a JSON `permissionDecision: deny`. An ask is no deny: the protective
@@ -1063,6 +1089,17 @@ async function runnerResults(stdin: Buffer, guards: string[]): Promise<GuardResu
     return out;
 }
 
+// The payload a stdin holds, or null where it is no JSON object.
+function payloadOf(stdin: Buffer): Payload | null
+{
+    try
+    {
+        const parsed: unknown = JSON.parse(stdin.toString('utf8'));
+        return isPayload(parsed) ? parsed : null;
+    }
+    catch { return null; }
+}
+
 // ---- the hook -----------------------------------------------------------------------------------
 async function main(): Promise<void>
 {
@@ -1097,7 +1134,8 @@ async function main(): Promise<void>
     for (const g of guards)
     {
         const at = performance.now();
-        const r = await runGuard(path.join(import.meta.dirname, `${g}.js`), stdin);
+        const ran = await runGuard(path.join(import.meta.dirname, `${g}.js`), stdin);
+        const r = unjudged(stdin, ran, PROTECTIVE) ?? ran;
         spent[g] = Math.round(performance.now() - at);
         results.push(r);
         // A protective deny is a correct answer alone, so it is answered now: a guard still to run that

@@ -36,7 +36,7 @@ function readInclude(root: string, { env, log = quiet }: Options): IncludeRead
     const read = ws.readWorkspace(root, { env });
     if (read.state === 'garbage') { ws.sayGarbage(read.file, root, log); return none(READ.garbage, read.file); }
     if (!read.view.children.length) return none(ws.roleOf(root, { env, log: quiet }).kind === 'root' ? READ.noChildren : READ.notRoot, read.file);
-    const rows = ws.subtree(root, { env, log });
+    const rows = ws.subtree(root, { log });
     const below = rows.filter((row) => row.depth >= MIN_BELOW_DEPTH && row.state === 'ok').map((row) => row.rel);
     return { state: READ.ok, rows: select.liveStates(select.childStates(read.view), rows, low), below, file: read.file };
 }
@@ -54,7 +54,7 @@ function writeInclude(root: string, answer: select.Answer, { env, log = quiet }:
     {
         select.applyAnswer(record, answer, low);
         record.keptFor = keep.pruneKept(record.keptFor, childIgnores, rootLines);
-    }, { env, log });
+    }, { log });
     if (!written.ok) return { ok: false, code: writeCode(written.why), why: written.why, rows: [] };
     return { ok: true, code: EXIT.ok, rows: select.liveStates(select.childStates(written.view), ws.subtree(root, { env, log: quiet }), low) };
 }
@@ -69,7 +69,7 @@ function writeKeep(root: string, line: string, { env, log = quiet }: Options): K
     const targets = keep.keepTargets(read.view, line, ignoresOf(root, select.setAsideRels(read.view), env), isEntry);
     if (targets.error) return failed(EXIT.usage, targets.error);
     if (!targets.kept.length) return { ok: true, code: EXIT.ok, kept: [], ignoring: targets.ignoring };
-    const written = ws.writeWorkspace(root, (record) => { for (const rel of targets.kept) keep.addKept(record, rel, line, low); }, { env, log });
+    const written = ws.writeWorkspace(root, (record) => { for (const rel of targets.kept) keep.addKept(record, rel, line, low); }, { log });
     if (!written.ok) return failed(writeCode(written.why), written.why, targets.ignoring);
     return { ok: true, code: EXIT.ok, kept: targets.kept, ignoring: targets.ignoring };
 }

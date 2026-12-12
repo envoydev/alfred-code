@@ -13,7 +13,7 @@
 // The frozen sh/ps1 twins were removed in 2.0.0 (Phase 7b, R33): `ALFRED_CODE_SEED=shell` no longer
 // routes anywhere - it refuses with one line and exit 1, before this file does anything else (the D1
 // check, below).
-// The Node floor comes first: the modules below become TypeScript, which a Node under the floor cannot load, so the
+// The Node floor comes first: the modules below are TypeScript, which a Node without type stripping cannot load, so the
 // entry checks the version before it requires any of them - for every action, uninstall included.
 import nodeFloor from './node-floor.js';
 import fs from 'node:fs';
@@ -87,7 +87,7 @@ import { findFiles } from '../agents-md-check-command.mts';
 
 const { nodeFloorLine } = nodeFloor;
 const require = createRequire(import.meta.url);
-const KINDS = links.KINDS as Kind[];
+const KINDS = links.KINDS;
 const ENTRY_FILE = fileURLToPath(new URL('./alfred-code.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 
@@ -102,7 +102,6 @@ type SettleReadArgs = Parameters<typeof childKeep.settleLines>[0]['readArgs'];
 /** The stamp readers capture mandatory regex groups, so their rows hold strings; the readers' own return types say `string | undefined`. */
 type StoodDownRow = { scope: string, spec: string };
 type McpDeniedRow = { scope: string, name: string };
-type LedgerRows = Parameters<typeof settings.moveToLocal>[0]['ledger'];
 type ManagedRows = NonNullable<Ctx['managedSettings']>;
 type McpEntryArg = Parameters<typeof mcp.exactStack>[1];
 type DroppedListing = Parameters<typeof selection.droppedEntries>[0]['listing'];
@@ -111,7 +110,6 @@ type Kept = boolean | string | { say?: string } | null | undefined;
 type CtxFor<Fn> = Fn extends (ctx: infer C, ...rest: never[]) => unknown ? C : never;
 type StampArgs = Parameters<typeof stampLayer.writeStamp>[0];
 type PrepareArgs = Parameters<typeof workspace.prepare>[0];
-type AgentFoldersRt = Parameters<typeof agentFolders.apply>[0]['rt'];
 type ReadBackListing = Parameters<typeof selection.readBack>[0]['listing'];
 type SettingsDoc = { permissions?: { deny?: string[] }, hooks?: Parameters<typeof settings.wiringsOf>[0] };
 /** parseArgs' own shape, with the three values a run blanks (`args.memory = undefined`) widened to say so. */
@@ -229,15 +227,15 @@ const RETIRED_DENY = [
 // skill and seat bodies run `node .claude/hooks/docs.js`, and the history start block
 // points at `node .claude/hooks/history.js rulings`; the plan skills write a plan folder's status.json through
 // `node .claude/hooks/plan-status.js` (PF1).
-export const HOOK_ENGINES = ['docs.js', 'docs-command.mts', 'history.js', 'history-command.mts', 'layout.mts', 'handoff.js', 'handoff-command.mts', 'plan-status.js', 'plan-status-command.mts', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'workspace-file.mts', 'model-windows.json'];
+export const HOOK_ENGINES = ['docs.js', 'docs-command.mts', 'history.js', 'history-command.mts', 'layout.mts', 'handoff.js', 'handoff-command.mts', 'plan-status.js', 'plan-status-command.mts', 'plan-status-model.mts', 'plan-status-store.mts', 'plan-status-plan.mts', 'plan-status-mutate.mts', 'plan-status-verbs.mts', 'plan-status-view.mts', 'plan-status-time.mts', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'workspace-file.mts', 'plan-status-wip.mts', 'plan-status-wip-store.mts', 'plan-time.js', 'plan-time-command.mts', 'plan-time-steps.mts', 'plan-time-constants.mts', 'plan-time-types.mts', 'model-windows.json'];
 // I12: the serena context the full copy route copied into the project's .claude up to 2.10.0 - no run copies it now,
 // so the ledger prunes an unchanged copy (pruneDroppedCopies).
 const NAV_CONTEXT = 'navigation-context.yml';
 // What only a COPIED hook loads - the engines inline their own helpers and a plugin hook loads these
 // from its own root - so the copy route ships them and the plugin route removes them with the hooks.
 // shell-guards.js and file-guards.js are the dispatchers the copy route wires for the picked shell and file guards (no catalog row).
-export const HOOK_MODULES = ['hook-prelude.mts', 'asked-calls.mts', 'fresh-session.mts', 'shell-writes.mts', 'hidden-chars.mts', 'forge.mts', 'forge-lexicon.json', 'shell-guards.js', 'shell-guards-command.mts',
-    'file-guards.js', 'file-guards-command.mts', 'agent-cap.mts', 'agent-models.mts', 'session-status.mts', 'mode-settings.mts', 'json-file.mts', 'reply-budget.mts', 'rules-summary.mts', 'rules-session-read.mts', 'cross-read.mts', 'discard-consent.mts', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts', 'forge-session-command.mts', 'history-session-command.mts', 'communication-reminder-command.mts', 'guard-unapproved-dispatch-command.mts', 'rules-session-command.mts', 'guard-data-class-command.mts', 'guard-protected-force-push-command.mts', 'guard-catastrophic-rm-command.mts', 'guard-config-protection-command.mts', 'guard-cross-project-write-command.mts', 'guard-read-whole-file-command.mts', 'guard-fresh-session-start-command.mts', 'guard-secret-value-command.mts', 'preferences-session-command.mts', 'guard-stop-contract-command.mts', 'guard-ungated-commit-command.mts', 'docs-session-command.mts'];
+export const HOOK_MODULES = ['hook-prelude.mts', 'asked-calls.mts', 'fresh-session.mts', 'shell-writes.mts', 'hidden-chars.mts', 'forge.mts', 'forge-types.mts', 'forge-vocab.mts', 'forge-api.mts', 'forge-shell.mts', 'forge-mcp.mts', 'forge-remote.mts', 'forge-lexicon.json', 'shell-guards.js', 'shell-guards-command.mts',
+    'file-guards.js', 'file-guards-command.mts', 'agent-cap.mts', 'agent-models.mts', 'session-status.mts', 'session-status-types.mts', 'session-status-constants.mts', 'session-status-base.mts', 'session-status-managed.mts', 'session-status-remove.mts', 'mode-settings.mts', 'json-file.mts', 'reply-budget.mts', 'rules-summary.mts', 'rules-session-read.mts', 'cross-read.mts', 'discard-consent.mts', 'check-turn-build-command.mts', 'instrument-tool-usage-command.mts', 'forge-session-command.mts', 'history-session-command.mts', 'communication-reminder-command.mts', 'guard-unapproved-dispatch-command.mts', 'rules-session-command.mts', 'guard-data-class-command.mts', 'guard-protected-force-push-command.mts', 'guard-protected-force-push-types.mts', 'guard-protected-force-push-refs.mts', 'guard-protected-force-push-git.mts', 'guard-protected-force-push-head.mts', 'guard-protected-force-push-judge.mts', 'guard-catastrophic-rm-command.mts', 'guard-catastrophic-rm-types.mts', 'guard-catastrophic-rm-base.mts', 'guard-catastrophic-rm-target.mts', 'guard-catastrophic-rm-runtime.mts', 'guard-catastrophic-rm-loss.mts', 'guard-config-protection-command.mts', 'guard-config-protection-helpers.mts', 'guard-cross-project-write-command.mts', 'guard-cross-project-write-helpers.mts', 'guard-read-whole-file-command.mts', 'guard-fresh-session-start-command.mts', 'guard-secret-value-command.mts', 'preferences-session-command.mts', 'preferences-session-types.mts', 'preferences-session-base.mts', 'preferences-session-consts.mts', 'preferences-session-paths.mts', 'preferences-session-docs.mts', 'preferences-session-needs.mts', 'preferences-session-marks.mts', 'preferences-session-shell.mts', 'preferences-session-seats.mts', 'preferences-session-push.mts', 'guard-stop-contract-command.mts', 'guard-ungated-commit-command.mts', 'docs-session-command.mts', 'guard-web-command-types.mts', 'guard-web-command-constants.mts', 'guard-web-command-critical.mts', 'guard-web-command-forms.mts', 'guard-web-command-powershell.mts', 'guard-web-command-lines.mts', 'guard-web-command-effects.mts', 'guard-web-command-screen.mts', 'guard-web-command-command.mts', 'permission-park-types.mts', 'permission-park-constants.mts', 'permission-park-paths.mts', 'permission-park-git.mts', 'permission-park-effects.mts', 'permission-park-command.mts', 'permission-park-decide.mts', 'permission-park-shell.mts', 'permission-park-runbook.mts', 'guard-fresh-session-start-permissions.mts', 'guard-fresh-session-start-permissions-constants.mts', 'guard-ungated-commit-wip.mts', 'guard-ungated-commit-wip-types.mts', 'guard-ungated-commit-wip-constants.mts'];
 // The one rule copy.stampDocsRoot rewrites in place, after copyLibrary already hashed it - its
 // bare name, matching a copyLibrary/stamp key (no .md).
 const DOCS_ROOT_RULE = 'alfred-docs-root';
@@ -569,7 +567,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
                     reseed: docsReseed, ledgerRows: ((priorLedger || {}).env || {})['.variables'] || {}, answeredEnv: null }).value;
             }
             catch (err) { note(`the docs versioning could not be read for the agent folders (${(err as Error).message}) - they stay as they are`); }
-            agentRecord = agentFolders.apply({ projectRoot, claudeDir, scope: args.scope, log, rt: rt as unknown as AgentFoldersRt,
+            agentRecord = agentFolders.apply({ projectRoot, claudeDir, scope: args.scope, log, rt,
                 told: stampFile ? stampLayer.readToldTracked(stampFile) : [], created: stampFile ? stampLayer.readCreatedDirs(stampFile) : [] }, { versioning: early });
         }
         const homes: Homes = { skills: links.homeOf(projectRoot, 'skills', { rt, write: writes }), agents: links.homeOf(projectRoot, 'agents', { rt, write: writes }) };
@@ -748,8 +746,8 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
                 for (const l of args.drop.filter((d) => locked.has(d)))
                     log(`installed-only: --drop ${l} not applied - locked, every install carries it`);
                 // A hook copied here that the stored ALFRED_CODE_HOOKS_OFF names whole (readBack, a copy route) is dropped like
-                // `--drop 'hook <name>'`: its copy and wiring go, and the off-list is what the route writes for a drop (the name on
-                // the hooks-only copy route; none on the full copy route, where the missing copy is off). A walk's --add of it is newer.
+                // `--drop 'hook <name>'`: its copy and wiring go, and the off-list keeps the whole name
+                // the stored list holds on every copy route (W5). A walk's --add of it is newer.
                 const offDrops = back.offCopies.map((n) => `hook ${n}`).filter((l) => !args.add.includes(l));
                 const drops = [...new Set([...args.drop, ...offDrops])].filter((d) => !locked.has(d));
                 // A drop runs BEFORE the closure, so an item something kept still requires comes straight
@@ -909,10 +907,10 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             accountFile, backupDirs,
             mcpRegs: {}, mcpForeign: new Map(), mcpSaid: new Set(),
             // The deniedMcpServers entries an earlier release wrote (the stamp's mcp-denied: line).
-            mcpDenied: { prior: stampLayer.readMcpDenied(stampFile) as McpDeniedRow[], now: null },
+            mcpDenied: { prior: stampLayer.readMcpDenied(stampFile), now: null },
             // M9 (R132): what the full copy route switched off here - the stamp's record, this run's
             // own stand-down, and what a switch back could not enable yet.
-            standDown: { prior: stampLayer.readStoodDown(stampFile) as StoodDownRow[], now: [], owed: null },
+            standDown: { prior: stampLayer.readStoodDown(stampFile), now: [], owed: null },
             // M3: the skills a same-named project folder kept from this run - never recorded as the stack's picks.
             foreignSkills: new Set(),
             foreignSeats: new Set(),
@@ -1088,7 +1086,7 @@ function runLayers(ctx: Ctx): void
     // After the settings pass, so `docsPath` is the docs root that pass wrote; the versioning is the run's one ranked answer (`ctx.versioning`).
     ignoreStep(ctx, docsPath);
     // D4: the agent folders again with the final answer; it writes only on a change, and a link-home change waits for the next run.
-    if (!ctx.args.printPlan) ctx.agentRecord = agentFolders.apply({ projectRoot: ctx.projectRoot, claudeDir: ctx.claudeDir, scope: ctx.args.scope, log: ctx.log, rt: ctx.rt as unknown as AgentFoldersRt,
+    if (!ctx.args.printPlan) ctx.agentRecord = agentFolders.apply({ projectRoot: ctx.projectRoot, claudeDir: ctx.claudeDir, scope: ctx.args.scope, log: ctx.log, rt: ctx.rt,
         told: ctx.agentRecord.toldTracked, created: ctx.agentRecord.createdDirs }, { versioning: ctx.versioning.value, second: true, skip: ctx.agentRecord.failedWant });
     if (!ctx.args.printPlan)
     {
@@ -2055,7 +2053,7 @@ function membersHeld(ctx: Ctx, locked: boolean | 'off' | null): Held
     }
     // What a root keeps for a set-aside child is read from the records whether the store lock is taken or not (a record read
     // needs no lock). A workspace switched off ('off') reads nothing: the last run's keep stays as it was.
-    const settled = childKeep.settleLines({ locked: locked as boolean, lines, priorOnly, readArgs: { projectRoot: ctx.projectRoot, dataRoot: ctx.dataInfo.root, env: ctx.env, log: (l) => ctx.log(`  ${l}`),
+    const settled = childKeep.settleLines({ locked, lines, priorOnly, readArgs: { projectRoot: ctx.projectRoot, dataRoot: ctx.dataInfo.root, env: ctx.env, log: (l) => ctx.log(`  ${l}`),
         ownLines: workspace.listLines(ctx.lists), priorOwn: ctx.installedBefore, renamed: ctx.manifest.renamed as unknown as SettleReadArgs['renamed'], retired: ctx.manifest.retired } });
     for (const n of settled.notes) ctx.log(`  ${n}`);
     held.rewrite = settled.rewrite;
@@ -2077,7 +2075,7 @@ function membersHeld(ctx: Ctx, locked: boolean | 'off' | null): Held
         held.lines.push(l);
     }
     held.keepOnly = childKeep.keepOnlyLines(held.lines, keptStore, memberOwn);
-    held.keptRules = childKeep.keptRuleNames(keptStore);
+    held.keptRules = childKeep.keptStoreRuleNames(keptStore);
     if (held.lines.length) ctx.log(`  kept for members below: ${held.lines.map((l) => l.split(' ')[1]).join(', ')}`);
     return held;
 }
@@ -2725,7 +2723,7 @@ function installHooksAndRules(ctx: Ctx): void
     // The copies are CommonJS; a `"type": "module"` project would load them as ESM (copy.commonJsScope).
     copy.commonJsScope({ dir: path.join(ctx.claudeDir, 'hooks'), stackFiles: catalogHooks.concat(HOOK_ENGINES, HOOK_MODULES), log: ctx.log, note: ctx.note });
     // N7: a copy error throws, so here every hook copy has landed - the copies are the record now, and
-    // the line says so before the settings write below blanks the stored list on the full copy route. A
+    // the line says so before the settings write below, which keeps the whole hook names the stored list holds on every copy route. A
     // 'plugin' line over stack copies then only ever means a copy run that died part way (m8).
     if (!ctx.routes.hooks) stampLayer.markHooksRoute(stampLayer.stampPath({ projectRoot: ctx.projectRoot }), 'copy');
     // No plugin ever carries a rule, so every rule is a LIBRARY copy on every route - the hash lands
@@ -2780,11 +2778,15 @@ function installHooksAndRules(ctx: Ctx): void
     // run - a bare install wires every hook, so it writes an empty list over whatever was stored.
     const state = ctx.picked ? deriveState({ selectionText: [...ctx.picked].join('\n'), sourceDir: ctx.source.dir }) : null;
     const hookName = (e: string) => (e.split('::')[0] ?? '').replace(/\.js$/, '');
-    const { hooksOff, hooksAnswered } = writable(state, {
-        routes: ctx.routes, answered: ctx.answered,
-        wired: ctx.routes.hooks ? null : [...new Set(ctx.lists.hooks.map(hookName))],
-        shipped: [...new Set(ctx.manifest.catalogs.hooks.map(hookName))],
-    });
+    const wiredNames = ctx.routes.hooks ? null : [...new Set(ctx.lists.hooks.map(hookName))];
+    const shippedHooks = [...new Set(ctx.manifest.catalogs.hooks.map(hookName))];
+    const written0 = writable(state, { routes: ctx.routes, answered: ctx.answered, wired: wiredNames, shipped: shippedHooks });
+    // W5: on a copy route a hook the user named whole in ALFRED_CODE_HOOKS_OFF is dropped from this run's wiring, and the
+    // whole name the stored list holds stays in the list - the full copy route has no derived name for it, so the write left the key empty.
+    const typedOff = wiredNames ? shippedHooks.filter((h) => !wiredNames.includes(h) && [settings.readBackSettings(ctx.claudeDir, 'local'), settings.readBackSettings(ctx.claudeDir, 'project')]
+        .some((view) => hookDisabled(h, { ALFRED_CODE_HOOKS_OFF: String(envOf(view.env || {}, 'HOOKS_OFF') ?? '') }))) : [];
+    const hooksOff = [...new Set([...(written0.hooksOff || []), ...typedOff])];
+    const hooksAnswered = written0.hooksAnswered;
     // No seat is denied: every seat is a copy. The rows an older install wrote for a seat this release ships, retired or renamed go.
     const seatNames = [...new Set([...ctx.manifest.agents.map((f) => f.replace(/\.md$/, '')), ...ctx.manifest.retired.agents.map((f) => f.replace(/\.md$/, '')),
         ...Object.keys((ctx.manifest.renamed && ctx.manifest.renamed.agents) || {})])];
@@ -2796,12 +2798,12 @@ function installHooksAndRules(ctx: Ctx): void
     if (ctx.localBad) ctx.log(`  !! settings: .claude/settings.local.json is ${ctx.localBad} - no settings row was written or moved this run`);
     const shippedDeny = [...new Set([...SHIPPED_DENY, ...memoryDenyShipped(ctx.source.dir), ...browserDenyShipped(ctx.source.dir)])];
     const carried = ctx.localBad || !ctx.ledger ? {}
-        : settings.moveToLocal({ claudeDir: ctx.claudeDir, ledger: ctx.ledger as unknown as LedgerRows, shippedDeny, log: ctx.log, note: ctx.note });
+        : settings.moveToLocal({ claudeDir: ctx.claudeDir, ledger: ctx.ledger, shippedDeny, log: ctx.log, note: ctx.note });
     const shared = () => settings.readBackSettings(ctx.claudeDir, 'project');
     const written: { refused: boolean, managed?: ManagedRows | undefined, variablesMoved?: string[] | undefined } = ctx.localBad ? { refused: true } : settings.writeSettings({
         // R10: the last run's ledger, and the wirings the RELEASE writes (none on the plugin route) - a
         // hook this run did not select keeps its wiring, one the release dropped loses it.
-        ledger: { prior: ctx.ledger as unknown as LedgerRows | null, releaseHooks: ctx.routes.hooks ? [] : ctx.manifest.catalogs.hooks, shippedDeny },
+        ledger: { prior: ctx.ledger, releaseHooks: ctx.routes.hooks ? [] : ctx.manifest.catalogs.hooks, shippedDeny },
         file: localSettings, keepOwn: ctx.args.scope !== 'local', carried, routeKey: ctx.routeKeyWrite,
         // The stack's stale wiring, 1.x keys and renamed skillOverrides keys in settings.json are taken out or re-keyed there.
         sharedFile: path.join(ctx.claudeDir, 'settings.json'),
@@ -3143,7 +3145,7 @@ function runUninstall({ stamp, dataInfo, projectRoot, claudeDir, configDir, acco
     // line) go with it - a row of the user's own shape stays.
     for (const at of ['local', 'project'])
     {
-        const names = (stampLayer.readMcpDenied(file) as McpDeniedRow[]).filter((e) => e.scope === at).map((e) => e.name);
+        const names = stampLayer.readMcpDenied(file).filter((e) => e.scope === at).map((e) => e.name);
         if (names.length) settings.applyMcpDeny({ file: path.join(claudeDir, at === 'local' ? 'settings.local.json' : 'settings.json'), lift: names, log, note });
     }
     // The folder the data is in, read before the settings pass removes the key that named it. Uninstall never moves the
@@ -3160,7 +3162,7 @@ function runUninstall({ stamp, dataInfo, projectRoot, claudeDir, configDir, acco
     // Workspace layering (spec 2.6): a parent's children read as standalone, each keeping the values it read from here
     // (D5) - so before the settings pass below takes this project's seeds out of its `.variables`.
     workspace.releaseChildren({ projectRoot, env, dataRoot: keptRoot, log: (m) => log(`  ${m}`), note });
-    settings.removeManagedSettings({ claudeDir, ledger: ledger as unknown as LedgerRows, shippedDeny: SHIPPED_DENY, mcpRemoved: removed, scope, log, note,
+    settings.removeManagedSettings({ claudeDir, ledger, shippedDeny: SHIPPED_DENY, mcpRemoved: removed, scope, log, note,
         variablesFile: variables.fileOf(projectRoot, { env: {}, dataRoot: keptRoot }) });
     modes.remove({ projectRoot, log });
     const homeDir = (k: Kind) => links.homeOf(projectRoot, k, { write: false }).dir;

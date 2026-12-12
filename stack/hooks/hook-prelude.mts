@@ -27,13 +27,13 @@
 // so a plugin-launched hook there does nothing and writes nothing (no `.alfred/docs/` ledger or
 // history in a repo merely opened: R54). Set up means an install record in the project's `.claude/`,
 // or its git top level's, or - for a linked worktree - the main checkout's: the stamp, or a copied
-// engine. A copied hook is set up by definition. Three guards stay live even there (R86), each
+// engine. A copied hook is set up by definition. Four guards stay live even there (R86), each
 // skipping its block row: what they stop cannot be undone, and a user-scope core is the only guard
 // a repo never set up has.
 //
 // GATE 5 - the hook profile. The core entry's `hook_profile` userConfig (minimal / standard / strict,
 // set in /config and stored in the ACCOUNT settings' `pluginConfigs` - never a project file) reaches
-// every plugin hook as CLAUDE_PLUGIN_OPTION_HOOK_PROFILE. `minimal` keeps the three PROTECTIVE guards
+// every plugin hook as CLAUDE_PLUGIN_OPTION_HOOK_PROFILE. `minimal` keeps the four PROTECTIVE guards
 // only; `standard`, absent or anything unknown is today's set; `strict` is standard with the seeded-off
 // switches that are safe on read as on (STRICT_ON - the Stop build check). The project's csv still wins:
 // a hook it names stays off under every profile. A copied hook gets no option variable, so it reads
@@ -42,7 +42,7 @@
 // GATE 6 - a Cursor host. Cursor loads Claude Code hooks by default (a compatibility toggle) and turns a
 // Claude Stop block into an automatic follow-up with no loop limit, so a hook that asks or blocks can loop
 // a Cursor session forever. Under a Cursor PAYLOAD (cursorHost: a `cursor_version` field, or a camelCase
-// event name - Claude's are PascalCase) only the three PROTECTIVE guards run; every other hook stands down
+// event name - Claude's are PascalCase) only the four PROTECTIVE guards run; every other hook stands down
 // silently and writes no ledger row, as under GATE 4. Judged from the payload ALONE, never from the
 // environment: a `claude` session in Cursor's integrated terminal inherits Cursor's variables and keeps
 // every hook. A hook makes the check itself, right after it parsed its own payload (cursorStandDown), so no
@@ -78,7 +78,7 @@ interface Stamp { file: string; text: string; first: string; session: string; mt
 interface FlowTrack { closed?: boolean; slash?: boolean }
 interface ToolInput { file_path?: unknown; path?: unknown; command?: unknown; [key: string]: unknown }
 interface LinkToken { token: string; key: string; host: string; seconds: number; kind: string }
-interface BlockOptions { env?: Env | undefined; guard?: string | undefined; cls?: unknown; route?: unknown; updatedInput?: unknown }
+interface BlockOptions { env?: Env | undefined; guard?: string | undefined; cls?: unknown; route?: unknown; updatedInput?: unknown; forceDeny?: boolean | undefined }
 interface BlockRecord { decision?: unknown; reason?: unknown; cls?: unknown; route?: unknown; run?: unknown }
 // The PreToolUse answer a block writes: an ask carries the model's text and any input change, a deny neither.
 interface BlockOutput { hookEventName: 'PreToolUse'; permissionDecision: 'ask' | 'deny'; permissionDecisionReason: string; additionalContext?: string; updatedInput?: Payload }
@@ -91,6 +91,13 @@ interface SnapshotOptions { env?: Env | undefined; now?: number | undefined; too
 interface SnapshotWhere { dir: string; prefix: string }
 interface Review { ts?: unknown; id?: unknown; files: Record<string, string> }
 interface SweepOptions { now?: number | undefined; maxAgeMs?: number | undefined; everyMs?: number | undefined; project?: string | undefined }
+// What a block leaves on the process (blockVerdict below sets the verdict), and a block site's detail: one
+// declaration for every guard that reads them.
+declare global
+{
+  var BLOCK_VERDICT: { decision?: string, reason: string } | undefined;
+  var BLOCK_DETAIL: Record<string, unknown> | undefined;
+}
 // What the dispatchers and guards leave on the process: the block verdict, and the acts a dispatcher lists once per call.
 const hookGlobal = globalThis as unknown as { PARK_ONCE?: unknown; BLOCK_VERDICT?: BlockRecord | undefined };
 interface ApprovalStamp { file: string; first: string; session: string; skill: string; live: boolean; mtimeMs: number }
@@ -474,8 +481,10 @@ function isCliInvocation(argv?: string[]): boolean
 
 // R86: what these stop cannot be undone, so GATE 4 never stands them down - each reads neverSetUp()
 // itself and skips its block row there instead. The desktop exec gate that joined them (final review IM2) left in
-// complexity stage 1 (B12): 0 fires in 442 sessions, and the stack ships no desktop server since 2.10.1.
-export const PROTECTIVE = new Set<string>(['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push']);
+// complexity stage 1 (B12): 0 fires in 442 sessions, and the stack ships no desktop server since 2.10.1. The web-command guard
+// joined them (2026-12-11): a command that runs a download, the clipboard or encoded text as code cannot be undone, and a
+// guard a minimal profile or a repo never set up dropped would leave that open exactly where nothing else is installed.
+export const PROTECTIVE = new Set<string>(['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push', 'guard-web-command']);
 // The hooks that answer a Cursor payload in Cursor's own shape, so GATE 6 lets them through (the rule loader, workspace stage 4a).
 const CURSOR_RUNS = new Set<string>(['rules-session']);
 
@@ -532,11 +541,39 @@ export const AWAY_AFTER_MS = 10 * 60 * 1000;
 // Whether the user is away under a live stamp: the newest row the user TYPED (typedRowText) in the transcript's tail
 // windows is AWAY_AFTER_MS old or more. No transcript, no typed row in the widest window, or one with no timestamp is
 // away - the stamp's old reading.
-function userAway(input?: Payload | null, now = Date.now()): boolean
+export function userAway(input?: Payload | null, now = Date.now()): boolean
 {
     const file = input && typeof input === 'object' && typeof input.transcript_path === 'string' ? input.transcript_path : '';
     const at = file ? lastTypedAt(file) : 0;
-    return !at || now - at >= AWAY_AFTER_MS;
+    if (at) return now - at >= AWAY_AFTER_MS;
+    // No typed row in the widest window. Where the transcript is longer than that window the prompt lies further back, and a run of
+    // large tool output can push a minute-old prompt out of it: the user is away only where the window's own first row is old, never
+    // on no reading (the ask then reaches the user).
+    const first = file ? windowStartAt(file) : null;
+    return first === null ? true : first !== 0 && now - first >= AWAY_AFTER_MS;
+}
+// The timestamp (ms) of the first complete row of the widest tail window when the transcript is longer than it (0 where that row has
+// none), else null: a transcript the window holds whole has no older prompt to find.
+function windowStartAt(file: string): number | null
+{
+    try
+    {
+        const size = fs.statSync(file).size;
+        const span = TRANSCRIPT_WINDOWS[TRANSCRIPT_WINDOWS.length - 1] as number;
+        if (size <= span) return null;
+        const fd = fs.openSync(file, 'r');
+        try
+        {
+            const buf = Buffer.alloc(Math.min(span, 2 * 1024 * 1024));
+            const got = fs.readSync(fd, buf, 0, buf.length, size - span);
+            const lines = buf.subarray(0, got).toString('utf8').split('\n');
+            lines.shift();   // cut mid-row
+            for (const line of lines) { const row = rowOf(line); if (row && typeof row === 'object') return tsOfRow(row); }
+            return 0;
+        }
+        finally { fs.closeSync(fd); }
+    }
+    catch { return null; }
 }
 // The timestamp (ms) of the newest typed row in the transcript's tail windows, else 0.
 function lastTypedAt(file: string): number
@@ -1395,7 +1432,7 @@ const PARKED_FILE_SUFFIX = '.jsonl';
 const PUSH_MARKER_SUFFIX = '.push';
 const HELD_MARKER_SUFFIX = '.held';
 const RUN_AT_RE = /^at:[ \t]*(\S+)/m;
-const pushLine = (act: string): string => `First parked act of this run: send one push notification now (PushNotification, where this session has it): 'Auto-run parked: ${act}'.`;
+export const pushLine = (act: string): string => `First parked act of this run: send one push notification now (PushNotification, where this session has it): 'Auto-run parked: ${act}'.`;
 const seatLine = (act: string): string => `Say in your report: 'Parked for the user: ${act}'.`;
 const ASK_CONTEXT_MIDDLE = '. If the result shows the call ran, the user approved it - do not redo it. If the user declined: ';
 const ASK_SENTENCE_MAX = 400;
@@ -1704,12 +1741,13 @@ function deliverVerdict(input: Payload, reason: unknown, opts?: BlockOptions | n
     let guard = '';
     try
     {
-        const { env = process.env, guard: named = '', updatedInput, cls, route }: BlockOptions = opts || {};
+        const { env = process.env, guard: named = '', updatedInput, cls, route, forceDeny }: BlockOptions = opts || {};
         guard = named;
         text = String(reason);
         const output = { hookEventName: 'PreToolUse' } as const;
         const denied = (said: string, decision = 'deny'): Verdict => ({ decision, said, hookSpecificOutput: { ...output, permissionDecision: 'deny', permissionDecisionReason: said } });
-        const mode = cls === undefined ? (canAsk(input, env) ? 'ask' : 'deny') : guardMode(input, env, cls);
+        // `forceDeny` is a seat's call, which nobody can answer for: a deny at every level, before guardMode reads the mode.
+        const mode = forceDeny ? 'deny' : cls === undefined ? (canAsk(input, env) ? 'ask' : 'deny') : guardMode(input, env, cls);
         // A nested guard's text is the dispatcher's input, not the user's: plain, with its class and route on the record.
         if (mode === 'park' && nestedGuard(env)) return denied(redactShapes(text), 'park');
         if (mode === 'park')

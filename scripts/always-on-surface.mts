@@ -50,6 +50,13 @@ export function capabilitiesFixedText(skillText?: unknown): { policy: string }
     return { policy: render(policy.join('\n')) };
 }
 
+// A file or module that is not there counts as nothing; any other failure (a syntax error, a read error) is the measure's own.
+function isAbsent(e: unknown): boolean
+{
+    const code = e instanceof Error && 'code' in e ? e.code : undefined;
+    return code === 'ENOENT' || code === 'MODULE_NOT_FOUND';
+}
+
 // The map line the awareness script writes into that rule when the map exists - read from the skill's own script, so
 // the measure follows its text; none when the script cannot be loaded.
 export function awarenessMapLine(capabilitiesDir: string = path.join(STACK, 'skills', 'capture-awareness')): string
@@ -59,7 +66,7 @@ export function awarenessMapLine(capabilitiesDir: string = path.join(STACK, 'ski
         const script: unknown = require(path.join(capabilitiesDir, 'scripts', 'awareness-state-command.mts'));
         return typeof script === 'object' && script !== null && 'MAP_LINE' in script ? String(script.MAP_LINE || '') : '';
     }
-    catch { return ''; }
+    catch (e) { if (isAbsent(e)) return ''; throw e; }
 }
 
 // The generated awareness rule's own text: SKILL.md's copy target as injected, its import slot left out - the docs it
@@ -133,7 +140,7 @@ export function alwaysOnSurface({
         if (/^true$/i.test(frontmatterValue(fm, 'disable-model-invocation'))) { manualOnly += 1; continue; }
         skills += frontmatterValue(fm, 'description').length + frontmatterValue(fm, 'when_to_use').length;
     }
-    const readSoft = (file: string): string => { try { return read(file); } catch { return ''; } };
+    const readSoft = (file: string): string => { try { return read(file); } catch (e) { if (isAbsent(e)) return ''; throw e; } };
     rules += render(readSoft(canaryFile)).length;
     // The agents reference holds the stamped usage policy in its copy target.
     const fixed = capabilitiesFixedText(readSoft(path.join(capabilitiesDir, 'references', 'agents.md')));

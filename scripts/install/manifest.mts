@@ -5,8 +5,8 @@
 // reader. This loader renders it into the entry SPELLINGS the shell twins used to write - `repo|name`,
 // `file.js::matcher::event`, `name|args`, `plugin@marketplace` - because every layer of this seed
 // still parses those spellings, and `scripts/build-marketplace.mts`'s hook-wiring generator reads the
-// rendered `hooks` catalog the same way. `scripts/install-manifest.test.mts` pins the loader's own
-// contract; `scripts/stack-manifest.test.mts` pins the manifest's shape.
+// rendered `hooks` catalog the same way. `tests/install-manifest.test.mts` pins the loader's own
+// contract; `tests/stack-manifest.test.mts` pins the manifest's shape.
 //
 // A row carrying `active: false` is SHIPPED BUT NOT SEEDED - a real state, not an absence. It stays
 // in the catalog (a stamp and an `--installed-only` derivation both need to know the release ships

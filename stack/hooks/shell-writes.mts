@@ -1868,7 +1868,7 @@ function gitDestinations(call: GitCall): string[] {
 // one regex let every option-like word be an option or the previous option's value, and every such word doubled the
 // work (re-verify 3 R3-M4). A git word in an argument position - an echo, a file name, a grep pattern - is no call
 // (R3-m7). Each call: { at (the git word), end (its list element's end), sub (normalised; null when none), subAt,
-// subRaw, opaque (the subcommand is an expansion: `$C`, `$(...)`, a backtick), argv (the dequoted words after the
+// subRaw, opaque (the subcommand is an expansion: `$C`, `$(...)`, a backtick, a brace), argv (the dequoted words after the
 // subcommand), args (their tokens), dirs (-C values, in order), config (-c values), gitDir, workTree, configEnv,
 // via (the wrapper before git: `xargs` makes the subcommand the input's), words (the tokens before the subcommand) }.
 const GIT_VALUE_LONG = new Set(['--git-dir', '--work-tree', '--namespace', '--super-prefix']);
@@ -1902,7 +1902,8 @@ function gitCallOf(cmd: Cmd, c: Cand): GitCall {
     call.subRaw = raw;
     call.subAt = (w[k] as Tok).s;
     call.subEnd = (w[k] as Tok).e;
-    call.opaque = /[$`]/.test(raw);
+    // a brace builds the word in the shell (`git {commit,-m,x}`, `git c{ommi,}t`): the reader cannot place the subcommand
+    call.opaque = /[$`{]/.test(raw);
     call.sub = FOLDS_CASE ? (argv[k] as string).toLowerCase() : (argv[k] as string);
     call.argv = argv.slice(k + 1);
     call.args = w.slice(k + 1);

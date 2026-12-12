@@ -182,7 +182,13 @@ export function resolveDocsRoot(projectRoot: string, scope?: string | null | und
 // the workspace's value, the seed rule: versioning/effects.mts). With `withSource` the answer is { value, source }, the source
 // a versioning/constants.mts RANK word ('own' for a value the project's files hold), so a caller can tell an inherited
 // value from the project's own.
-export function resolveDocsVersioning(projectRoot: string, scope?: string | null | undefined, { ranked = false, withSource = false }: { ranked?: boolean, withSource?: boolean } = {}): string | null | { value: string, source: string }
+type VersioningOptions = { ranked?: boolean, withSource?: boolean };
+type VersioningRead = { value: string, source: string };
+// A ranked read with its source always answers; an unranked one answers null where the project holds no value.
+export function resolveDocsVersioning(projectRoot: string, scope: string | null | undefined, options: { ranked: true, withSource: true }): VersioningRead;
+export function resolveDocsVersioning(projectRoot: string, scope: string | null | undefined, options: { ranked?: boolean, withSource: true }): VersioningRead | null;
+export function resolveDocsVersioning(projectRoot: string, scope?: string | null | undefined, options?: { ranked?: boolean, withSource?: false }): string | null;
+export function resolveDocsVersioning(projectRoot: string, scope?: string | null | undefined, { ranked = false, withSource = false }: VersioningOptions = {}): string | null | VersioningRead
 {
     const { readStampScope } = require('./stamp-command.mts') as typeof import('./stamp-command.mts');
     const { stampFile } = require('./brand.mts') as typeof import('./brand.mts');

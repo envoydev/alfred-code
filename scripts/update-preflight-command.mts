@@ -92,84 +92,29 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import * as jsonFile from './install/json-file.mts';
-import * as rt from './install/runtime.mts';  // R105: every external command through the one Windows-safe spawn
-import { isCore, rowOn, marketKey, stampFile as stampIn } from './install/brand.mts';
+import { stampFile as stampIn } from './install/brand.mts';
 // Ahead of every module below: the prelude applies the project's variables to process.env as it loads.
-import { blockingStdio, hookDisabled } from '../stack/hooks/hook-prelude.mts';
+import { blockingStdio } from '../stack/hooks/hook-prelude.mts';
 import { variablesOf } from '../stack/hooks/layout.mts';
 import { DATA_ROOT_DEFAULT, dataRootOf } from '../stack/mcp/data-root.mts';
-import { classifyNew, splitPick, stackSeat } from './derive-state-command.mts';
 import { isUnattended } from './init-plan-command.mts';
-import { resolveDocsRoot, ruleAt } from './install/copy.mts';
 import * as docsLib from './install/docs.mts';
-import { committedRoutesAt, ledgerEnvOf, parsePluginList } from './install/plugins-command.mts';
+import { committedRoutesAt, ledgerEnvOf } from './install/plugins-command.mts';
 import * as seeds from './install/seeds.mts';
 import * as selection from './install/selection.mts';
 import * as settingsLib from './install/settings.mts';
 import { versionTag } from './install/source.mts';
 import * as stampLib from './install/stamp-command.mts';
 import * as ws from './install/workspace.mts';
+import type { Migration, Settings, Renamed, Inventory } from './update-preflight-types.mts';
+import { arg, readJson } from './update-preflight-io.mts';
+import { policyRevLine, newItemLines } from './update-preflight-new.mts';
+import { changedClasses, TRUNCATED_LINE_RE, NOT_COUNTED_CHANGED_LINE, changedHere, spansMultipleReleases } from './update-preflight-changes.mts';
 
-const { parseJson } = jsonFile;
+
 // The thin entry a user's Node starts by path: the command runs only when it is the process's entry, never on an import.
 const ENTRY_FILE = fileURLToPath(new URL('./update-preflight.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
-
-type Settings = import('./install/settings.mts').Settings;
-interface Detect
-{
-    file_exists?: string;
-    settings_env_key?: string;
-    settings_env_value?: { key: string; equals: unknown };
-    settings_env_all?: { keys?: string[]; equals: unknown };
-    settings_hook_wired?: string;
-}
-interface Migration
-{
-    id?: string;
-    detect?: Detect;
-    why?: string;
-    then?: string;
-    remove?: string[];
-    unwire_settings_hook?: string;
-    rename_settings_env?: { from: string; to: string };
-    remove_settings_env?: { key: string };
-    clear_settings_env?: { key: string; when_value: string; to: string };
-    fold_settings_env?: { key: string; when_value: string; into: string; entry: string };
-    off_settings_env?: { key: string; when_value?: string[]; to: string; with?: string[] };
-}
-interface Inventory { [category: string]: unknown }
-interface Always { [kind: string]: string[] | undefined }
-interface NewItemInput { root: string; claudeDir: string; snapshot: string; settings: Settings | null | undefined; stampFile: string; compareLines: string[]; routes: CommittedRoutes }
-interface ChangedItems { skills: Set<string>; agents: Set<string>; rules: Set<string>; hooks: Set<string>; template: boolean }
-type CommittedRoutes = ReturnType<typeof committedRoutesAt>;
-interface ChangedHereInput { claudeDir: string; stampFile: string; settings: Settings | null | undefined; routes: CommittedRoutes }
-type ItemCategory = 'skill' | 'agent' | 'rule' | 'hook';
-type RenamedCategory = 'skill' | 'agent' | 'rule';
-type Renamed = Record<string, Record<string, string> | undefined>;
-interface AddedItem { category: ItemCategory; name: string; from?: string; oldOnDisk?: boolean }
-
-function arg(name: string): string | undefined;
-function arg<F extends string | null>(name: string, fallback: F): string | F;
-function arg(name: string, fallback?: string | null): string | null | undefined
-{
-    const i = process.argv.indexOf(name);
-    if (i < 0) return fallback;
-    const value = process.argv[i + 1];
-    if (value === undefined || value.startsWith('--'))
-    {
-        process.stderr.write(`update-preflight: ${name} takes a value\n`);
-        process.exit(2);
-    }
-    return value;
-}
-
-function readJson<T>(file: string): T | null
-{
-    try { return parseJson(fs.readFileSync(file, 'utf8')); }
-    catch { return null; }
-}
 
 // One migration entry's `detect` against the install root. Unknown kinds never fire - a
 // catalog written by a newer release must not make an older preflight claim a detection.
@@ -224,267 +169,6 @@ function migrationFields(e: Migration): [string, string][]
     if (e.fold_settings_env) out.push(['env-fold', `${e.fold_settings_env.key}: ${e.fold_settings_env.when_value} -> ${e.fold_settings_env.into} += ${e.fold_settings_env.entry} (any other value goes)`]);
     if (e.off_settings_env) out.push(['env-off', `${e.off_settings_env.key}: ${[...(e.off_settings_env.when_value || []), 'absent'].join(' | ')} -> ${e.off_settings_env.to} (with ${(e.off_settings_env.with || []).join(', ')} at ${e.off_settings_env.to})`]);
     return out;
-}
-
-// The compare's stack-owned paths, bucketed by the install class they land in. The update
-// close names what the release actually refreshed from THIS, not from the installer's log
-// tail (which counts everything it copied - it re-copies every file on every run).
-function changedItems(compareLines: string[]): ChangedItems
-{
-    const seen: ChangedItems = { skills: new Set(), agents: new Set(), rules: new Set(), hooks: new Set(), template: false };
-    for (const line of compareLines)
-    {
-        const m = /^(modified|added|removed|renamed)\t([^\t]+)/.exec(line);
-        if (!m) continue;
-        const p = m[2] ?? '';
-        // Distinct ITEMS, not files: a skill is its folder, so SKILL.md plus its references count once
-        // (measured: skills=108 reported against 78 shipped).
-        const item = /^stack\/(skills|agents|rules|hooks)\/([^/]+)/.exec(p);
-        if (item) seen[item[1] as 'skills' | 'agents' | 'rules' | 'hooks'].add(item[2] ?? '');
-        else if (/^stack\/(?:AGENTS|CLAUDE)\.template\.md$/.test(p)) seen.template = true;
-    }
-    return seen;
-}
-
-function changedClasses(compareLines: string[])
-{
-    const seen = changedItems(compareLines);
-    return { skills: seen.skills.size, agents: seen.agents.size, rules: seen.rules.size, hooks: seen.hooks.size, template: seen.template };
-}
-
-// The release delta narrowed to what THIS install carries (audit 2026-10-11, session 5e550052: the close named
-// 'changed: skills=10 agents=44' as this install's refresh while the installer copied 9 of the 10 skills and the
-// install enabled 21 seats). A skill or rule counts when its copy is on disk; a seat when its copy is, or when it rides
-// the core and no deny names it; a hook file when its copy is, or when the plugin route carries it and
-// ALFRED_CODE_HOOKS_OFF does not name it. The capture suggestion keys on this half.
-// A compare the API cut at its file cap lists only part of the release (stamp-compare.js prints the `TRUNCATED` line),
-// so a count taken from it could read 0 for items past the cap. The line says it was not counted instead.
-const TRUNCATED_LINE_RE = /^TRUNCATED\b/;
-const NOT_COUNTED_LINE = 'changed-here: not counted (the compare stops at 300 files)';
-const NOT_COUNTED_CHANGED_LINE = 'changed: not counted (the compare stops at 300 files)';
-// A hook's code on the plugin route: its thin `.js` entry and the `.mts` modules beside it. A `<hook>-command.mts` is
-// switched off with its hook, so HOOKS_OFF is read for the hook's name.
-const HOOK_CODE_RE = /\.(js|mts)$/;
-const COMMAND_MODULE_RE = /-command\.mts$/;
-function changedHere(compareLines: string[], { claudeDir, stampFile, settings, routes }: ChangedHereInput): string
-{
-    if (compareLines.some((line) => TRUNCATED_LINE_RE.test(line))) return NOT_COUNTED_LINE;
-    const seen = changedItems(compareLines);
-    const s: Settings = settings && typeof settings === 'object' ? settings : {};
-    const env: Record<string, unknown> = s.env && typeof s.env === 'object' ? s.env : {};
-    const denied = new Set((s.permissions && Array.isArray(s.permissions.deny) ? s.permissions.deny : []).map(stackSeat).filter(Boolean));
-    const seatsOnCore = [null, 'plugin'].includes(stampLib.readSeatsRoute(stampFile));
-    const hooksRoute = stampLib.readHooksRoute(stampFile);
-    const hooksOnPlugin = hooksRoute ? hooksRoute === 'plugin' : Boolean(routes && routes.hooks);
-    const has = (...p: string[]) => fs.existsSync(path.join(claudeDir, ...p));
-    const here = {
-        skills: [...seen.skills].filter((n) => has('skills', n, 'SKILL.md')),
-        agents: [...seen.agents].map((f) => f.replace(/\.md$/, '')).filter((n) => has('agents', n, `${n}.md`) || has('agents', `${n}.md`) || (seatsOnCore && !denied.has(n))),
-        rules: [...seen.rules].filter((f) => has('rules', f) || fs.existsSync(path.join(path.dirname(claudeDir), '.alfred', 'stack', 'rules', f))),
-        hooks: [...seen.hooks].filter((f) => has('hooks', f)
-            || (hooksOnPlugin && HOOK_CODE_RE.test(f) && !hookDisabled(f.replace(COMMAND_MODULE_RE, ''), { ALFRED_CODE_HOOKS_OFF: String(env.ALFRED_CODE_HOOKS_OFF || '') }))),
-    };
-    return `changed-here: skills=${here.skills.length} agents=${here.agents.length} rules=${here.rules.length} hooks=${here.hooks.length}`;
-}
-
-// Version-delta span, from the compare's own `version: <old> -> <new>` line - no second call,
-// no re-derivation: the same string stamp-compare already printed. Major/minor moving is always
-// multi-release; a patch-only move is multi-release past a single step.
-function parseVersion(v: unknown): [number, number, number] | null
-{
-    const m = /^(\d+)\.(\d+)\.(\d+)/.exec(String(v || ''));
-    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
-}
-
-function spansMultipleReleases(versionLine: string | undefined): boolean
-{
-    const m = /^version: (\S+) -> (\S+)$/.exec(versionLine || '');
-    if (!m) return false;
-    const a = parseVersion(m[1]);
-    const b = parseVersion(m[2]);
-    if (!a || !b) return false;
-    if (a[0] !== b[0] || a[1] !== b[1]) return true;
-    return (b[2] - a[2]) > 1;
-}
-
-// The items a release ADDED, from the compare's own lines: a skill is new when its SKILL.md is, a
-// seat, rule or hook when its one file is. A file added inside an existing skill is no new item.
-const ITEM_PATHS: [ItemCategory, RegExp][] = [
-    ['skill', /^stack\/skills\/([^/]+)\/SKILL\.md$/],
-    ['agent', /^stack\/agents\/([^/]+)\.md$/],
-    ['rule', /^stack\/rules\/([^/]+)\.md$/],
-    ['hook', /^stack\/hooks\/([^/]+)\.(js|mts)$/],
-];
-// A rename (`renamed\t<new>\t<- <old>`) keeps its old name as `from`, and whether the old COPY is
-// on disk - that is what decides that the update carries it rather than offering it.
-const OLD_COPY: Record<ItemCategory, (d: string, n: string) => string> = { skill: (d, n) => path.join(d, 'skills', n, 'SKILL.md'), agent: (d, n) => [path.join(d, 'agents', n, `${n}.md`), path.join(d, 'agents', `${n}.md`)].find((f) => fs.existsSync(f)) || path.join(d, 'agents', `${n}.md`),
-    rule: (d, n) => ruleAt(path.dirname(d), n), hook: (d, n) => path.join(d, 'hooks', `${n}.js`) };
-// A name the snapshot's `renamed` map (meta/stack-manifest.json) carries is the same item continuing
-// even when the compare saw only an add - git reports a rewritten folder as added plus removed.
-const RENAMED_KIND: Record<RenamedCategory, string> = { skill: 'skills', agent: 'agents', rule: 'rules' };
-const ITEM_FILE: Record<RenamedCategory, (n: string) => string> = { skill: (n) => `stack/skills/${n}/SKILL.md`, agent: (n) => `stack/agents/${n}.md`, rule: (n) => `stack/rules/${n}.md` };
-function addedItems(compareLines: string[], claudeDir: string, renamed: Renamed = {}): AddedItem[]
-{
-    // audit 2026-10-11, session 5e550051: the compare API caps at 300 files (`TRUNCATED`), so the renames past the cap
-    // never reached the ask - it named 26 renamed skill copies and the installer pruned 34. The snapshot's `renamed` map
-    // is the installer's own source of truth, so every old name whose copy is on disk is a rename row whatever the
-    // compare listed; the compare still decides the content delta.
-    const fromMap = (Object.entries(RENAMED_KIND) as [RenamedCategory, string][]).flatMap(([category, kind]) => Object.entries(renamed[kind] || {})
-        .filter(([from]) => fs.existsSync(OLD_COPY[category](claudeDir, from)))
-        .map(([from, to]) => `renamed\t${ITEM_FILE[category](to)}\t<- ${ITEM_FILE[category](from)}`));
-    compareLines = [...compareLines, ...fromMap];
-    const out: AddedItem[] = [];
-    for (const line of compareLines)
-    {
-        const m = /^(added|renamed)\t([^\t]+)(?:\t<- (.+))?$/.exec(line);
-        if (!m) continue;
-        for (const [category, re] of ITEM_PATHS)
-        {
-            const hit = re.exec(m[2] ?? '');
-            if (!hit || out.some((o) => o.category === category && o.name === hit[1])) continue;
-            const item: AddedItem = { category, name: hit[1] ?? '' };
-            const old = m[3] ? re.exec(m[3]) : null;
-            const mapped = Object.entries(renamed[RENAMED_KIND[category as RenamedCategory]] || {}).find(([, to]) => to === hit[1]);
-            const from = old && old[1] !== hit[1] ? old[1] : mapped && mapped[0];
-            if (from) { item.from = from; item.oldOnDisk = fs.existsSync(OLD_COPY[category](claudeDir, from)); }
-            out.push(item);
-        }
-    }
-    return out;
-}
-
-// The library items this project already holds as copies - a new rule whose closure pulls only
-// these costs nothing to take.
-function libraryCopies(claudeDir: string)
-{
-    const list = (dir: string, keep: (name: string) => boolean): string[] => { try { return fs.readdirSync(dir).filter(keep); } catch { return []; } };
-    return {
-        skills: list(path.join(claudeDir, 'skills'), (d) => fs.existsSync(path.join(claudeDir, 'skills', d, 'SKILL.md'))),
-        agents: list(path.join(claudeDir, 'agents'), (f) => f.endsWith('.md') || fs.existsSync(path.join(claudeDir, 'agents', f, `${f}.md`))).map((f) => f.replace(/\.md$/, '')),
-    };
-}
-
-// The stack's rows of `claude plugin list --json`, or null when it cannot be read - a verdict on a
-// listing nobody read would offer items the project already carries. `--listing <file>` stands in
-// for the CLI (tests, or a listing the caller already captured). With no `--marketplace` the key is
-// the one the installed core lives under - a 1.x install keeps its old key.
-function readListing(root: string, marketplace: string | undefined)
-{
-    const file = arg('--listing');
-    let text: string | null = null;
-    if (file) { try { text = fs.readFileSync(file, 'utf8'); } catch { text = null; } }
-    else
-    {
-        const r = rt.spawnCommand('claude', ['plugin', 'list', '--json'], { cwd: root, encoding: 'utf8', timeout: 60000 });
-        text = r.status === 0 ? String(r.stdout || '') : null;
-    }
-    try { JSON.parse(String(text)); } catch { return null; }
-    // THIS project's rows and the account's, as the seed reads them: the listing also prints other
-    // projects' project-scope rows, which may carry the other key.
-    const ours = parsePluginList(text, root, { byMarketplace: true });
-    return parsePluginList(text, root, { marketplace: marketplace || marketKey({ listing: ours }) });
-}
-
-// M8 (Task 22 fix round 1): the stamp's picks by kind, bare names - null when it records none, so a
-// renamed item is never judged declined on a stamp that could not say.
-function pickedByKind(stampFile: string, splitPick: (entry: string) => { name: string })
-{
-    const picks = stampLib.readPicked(stampFile);
-    const names = (list: string[]) => new Set(list.map((e) => splitPick(e).name));
-    return picks && { skill: names(picks.skills), agent: names(picks.agents) };
-}
-
-// R063 (burn-down 2026-11-04): the lines a linked child inherits - its parent's read-back (`--parent-plan`, else the
-// installer's own read of the parent) minus this child's ignore lines - or none when it is no linked child or the read
-// failed. An offer among them arrives whatever the answer, so its 'no' must be a --drop.
-function parentHeld(root: string, snapshot: string): Set<string>
-{
-    const parentPlan = arg('--parent-plan');
-    let w = null;
-    try
-    {
-        w = ws.prepare({ projectRoot: root, env: process.env,
-            args: parentPlan ? { action: 'update', parentPlan } : { action: 'update' }, sourceDir: snapshot });
-    }
-    catch { return new Set(); }
-    if (!w || !w.on || !w.parentLines) return new Set();
-    const ignored = new Set((w.ignores || []).map((i) => `${i.category} ${i.name}`));
-    return new Set(w.parentLines.filter((l) => !ignored.has(l)));
-}
-
-function newItemLines({ root, claudeDir, snapshot, settings, stampFile, compareLines, routes }: NewItemInput): string[]
-{
-    // Only what this release actually ships, BEFORE the listing is read: a path that names no item
-    // (an engine, a README) must not cost a `claude plugin list` call.
-    const found = addedItems(compareLines, claudeDir, (readJson<{ renamed?: Renamed }>(path.join(snapshot, 'meta', 'stack-manifest.json')) || {}).renamed || {});
-    const shipped = new Set(classifyNew({ added: found, routes: {} }).map((r) => `${r.category} ${r.name}`));
-    const added = found.filter((a) => shipped.has(`${a.category} ${a.name}`));
-    if (!added.length) return ['new: none'];
-    const listing = readListing(root, arg('--marketplace'));
-    const s = settings && typeof settings === 'object' ? settings : {};
-    const env = s.env && typeof s.env === 'object' ? s.env : {};
-    const hooksDir = path.join(claudeDir, 'hooks');
-    let hasHooks = false;
-    try { hasHooks = fs.readdirSync(hooksDir).some((f) => /^(guard-|docs-session|memory-session|instrument-).*\.js$/.test(f)); } catch { hasHooks = false; }
-    // The walk's None held across a release: every hook the LAST release shipped is switched off.
-    const hooksOff = String(env.ALFRED_CODE_HOOKS_OFF || '');
-    let shippedBefore: string[] = [];
-    try { shippedBefore = ((/^shipped-hooks: (.*)$/m.exec(fs.readFileSync(stampFile, 'utf8')) || [])[1] || '').split(',').filter(Boolean); } catch { shippedBefore = []; }
-    // The installer holds None only while the core that carries the hooks is enabled (it enables the
-    // core regardless, and writes no hook none without it) - so the verdict holds it only then too.
-    // Listed is enabled for the core: it is locked on, and the listing's flag can read false while
-    // it runs (brand.mts rowOn, docs/plugin-cli-evidence.md S22).
-    const coreOn = Boolean(listing && listing.some((r) => isCore(r.name) && rowOn(r)));
-    const noneBefore = coreOn && shippedBefore.length > 0 && shippedBefore.every((h) => hookDisabled(h, { ALFRED_CODE_HOOKS_OFF: hooksOff }));
-    const rows = classifyNew({
-        added, noneBefore,
-        plugins: listing && listing.filter(rowOn).map((r) => r.name),
-        parked: listing ? listing.filter((r) => !rowOn(r)).map((r) => r.name) : [],
-        deny: s.permissions && Array.isArray(s.permissions.deny) ? s.permissions.deny : [],
-        hooksOff,
-        routes,
-        // The snapshot's always set; a snapshot without one leaves the derivation its own source's.
-        always: ((readJson<{ always?: Always }>(path.join(snapshot, 'meta', 'recommendations.json')) || {}).always) || undefined,
-        hasHooks,
-        copied: libraryCopies(claudeDir),
-        picked: pickedByKind(stampFile, splitPick),
-    });
-    if (!rows.length) return ['new: none'];
-    const held = rows.some((r) => r.verdict === 'offer') ? parentHeld(root, snapshot) : new Set();
-    const isHeld = (r: (typeof rows)[number]): boolean => r.verdict === 'offer' && held.has(`${r.category} ${r.name}`);
-    // A parent-held offer arrives from the parent either way, so it is marked take: an unattended run's 'Take the
-    // recommended' keeps it, and only a person's no ignores it here.
-    return rows.map((r) => [
-        `new: ${r.category} ${r.name}`, r.verdict, r.entry || '-',
-        ...(isHeld(r) ? ['take'] : r.recommend ? [r.recommend] : []),
-        ...(r.enables && r.enables.length ? [`enables=${r.enables.join(',')}`] : []),
-        ...(r.copies && r.copies.length ? [`copies=${r.copies.map((c) => c.split(' ')[1]).join(',')}`] : []),
-        ...(r.from ? [`from=${r.from}`] : []),
-        ...(r.oldOnDisk ? ['old-on-disk'] : []),
-        ...(r.wasOff ? ['was-off'] : []),
-        ...(isHeld(r) ? ['parent-held'] : []),
-    ].join('\t'));
-}
-
-// The policy-rev second VALIDATE trigger - was two greps the caller ran by hand and then
-// re-confirmed 3 extra times in one audited run (~275k tokens): one printed row instead.
-function policyRevLine(root: string, snapshot: string): string
-{
-    // The awareness doc first (the user's ruling of 2026-10-16); the rules it replaced are read too - the pre-2.1.6 name
-    // among them - until the update this preflight precedes has moved them. The snapshot is the one this script runs
-    // from, so its policy is always the merged skill's agents reference.
-    let docs = '.alfred/docs';
-    try { docs = resolveDocsRoot(root).replace(/[\\/]+$/, ''); } catch { /* the default root */ }
-    const installedFile = [path.resolve(root, docs, 'awareness', 'AGENTS-AWARENESS.md'),
-        ...['alfred-agent-awareness.md', 'baseline-project-agent-capabilities.md'].map((n) => path.join(root, '.claude', 'rules', n))]
-        .find((f) => fs.existsSync(f)) || path.join(root, '.claude', 'rules', 'alfred-agent-awareness.md');
-    const snapshotFile = path.join(snapshot, 'stack', 'skills', 'capture-awareness', 'references', 'agents.md');
-    const readRev = (f: string) => { try { return (fs.readFileSync(f, 'utf8').match(/policy-rev: ([0-9a-f]+)/) || [])[1]; } catch { return undefined; } };
-    if (!fs.existsSync(installedFile)) return 'policy-rev: none';
-    const installed = readRev(installedFile);
-    const snap = readRev(snapshotFile);
-    if (installed && snap && installed === snap) return 'policy-rev: current';
-    return `policy-rev: stale installed=${installed || 'none'} snapshot=${snap || 'none'}`;
 }
 
 // `--log` postcheck mode: the RESTART/'!!' facts read from the installer's own log, after it

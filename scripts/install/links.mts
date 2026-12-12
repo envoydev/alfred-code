@@ -18,7 +18,7 @@ export type Want = { kind: string, name: string };
 export type Member = { root: string };
 type StoreHome = { dir: string, store: boolean };
 export type Home = { dir: string, store: boolean, state: string };
-export const KINDS = ['skills', 'agents'];
+export const KINDS = ['skills', 'agents'] as const;
 // Whether an agent folder is a junction on Windows, like a skill. On since 2026-11-24: a headless claude -p in the VM listed and
 // dispatched an agent through a junction (docs/layered-native-rules-evidence.md, check 1).
 export const AGENT_JUNCTION_ON_WIN32 = true;

@@ -9,7 +9,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { buildFixture, FIXTURE_NAMES, fixtureEnv, fixtureInputs, normalize, type Fixture, type FixtureName } from './command-scripts-fixture.mts';
+import { buildFixture, FIXTURE_NAMES, fixtureEnv, fixtureInputs, normalize, type Fixture, type FixtureName } from '../tests/command-scripts-fixture.mts';
 
 // The child processes the three bodies run, keyed by the command as the body writes it with the plugin root dropped.
 const CHILDREN: [string, string[]][] = [

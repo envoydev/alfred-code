@@ -78,6 +78,11 @@ whole file, and never another ticket's plan in place of this shape.
   with the reason, unless the user asked for it (a Decision carries `asked: <the answer>`) or the request cannot be
   met safely without it - then it is a card, and a Decision says why.
   No extras, no section.
+- Before the cards, list up to five input classes the ask implies and no card tests - empty, very large, non-ASCII, concurrent. Each goes into the `test:` line of the card that owns the code, never into a new card or section.
+- A value the ask pins - a limit, a copy, a format - goes into the card verbatim.
+- Setup, config and docs that serve a code card fold into the card whose result needs them, never a card of their own. `test: covered by task N` stays for a card whose behaviour another card's test proves. `test: none - <reason>` stays for any card with no test that fits - config-only, docs-only, a spike, or code with no harness; a docs plan takes the documentation card.
+- Where two cards share a seam, the producing card names the exact symbol and type it makes. The consuming card names the same symbol in its `anchors:` line (marked from task N) or its `acceptance:` line. No new field.
+- Before the first `sync`, run a self-check: each `Asked:` clause has a card, every line decides something (no 'TBD', no 'add tests for edge cases'), names match across cards, no code body pasted in.
 
 A documentation plan - pages, sections or docs files, no product code - takes the documentation card:
 four fields in place of `files`, `anchors`, `traps`, `test`, `acceptance` and `log_points`, the
@@ -105,15 +110,17 @@ EOF
 
 The heredoc is one way to hand the text over; any shell's way of piping text in works.
 
+Add `--waited` to `done` or `fail` when the run waited for the user during the task - a question, an approval, a permission prompt - so that the plan's Time section leaves the task out of its ratio; where the call answers `unknown flag --waited` (an older engine), run it again without the flag.
+
 | When | Verb, flags and stdin labels |
 |---|---|
 | the plan is written, and after every edit to it before approval | `sync` |
 | the plan review's eight-field block | `gate` - the block on stdin, as printed |
 | the approval | `approve --mode session`, `--mode agents` or `--mode serial`; on its own, `words:` the user's, verbatim |
 | before a task's code | `start --task <id>` |
-| after its gate | `done --task <id>` - `result:` |
+| after its gate | `done --task <id> [--waited]` - `result:` |
 | a task waiting on a run that has not happened | `block --task <id>` - `needs:` |
-| a task that failed, before its ask | `fail --task <id>` - `why:` |
+| a task that failed, before its ask | `fail --task <id> [--waited]` - `why:` |
 | a done task found wrong | `reopen --task <id>` - `why:` |
 | a judgment call the card left open | `decide` (`--task <id>` when it belongs to one) - `choice:`, `precedent:` |
 | a card built differently from what it says | `deviate` - `what:`, `why:`, and `asked:` the user's answer when it changes what the user sees |
@@ -132,7 +139,7 @@ Three calls read: `resume` prints the stamps, the plan's header and each open ca
 After the approval the Markdown is not edited. A departure takes one of two routes:
 
 - **It keeps the design** - recorded through the script: a judgment call (`decide`), a card built differently (`deviate`), a card added or split (`add-task`), a card dropped (`drop`). A departure that changes what the user sees, which `Asked:` does not name, needs the user's answer, quoted as `asked:`.
-- **The design proves wrong** - the user's answer reopens it: `redesign` (`--task <id>` for the task in flight, which goes back to waiting; `why:` on stdin). The Markdown is editable again, the plan review runs again, and `approve` closes the reopen. Until then no task is started or ticked.
+- **The design proves wrong** - the user's answer reopens it: `redesign` (`--task <id>` for the task in flight, which goes back to waiting; `why:` on stdin). The Markdown is editable again, the plan review runs again, and `approve` closes the reopen. Until then no task is started or ticked. Each `sync` rewrites the plan document's Time section, so Read the document again before the next Edit.
 
 An estimate is rewritten with its card's scope only before approval, followed by `sync`. Scope found mid-build is a new card through `add-task` with its own estimate.
 

@@ -207,7 +207,7 @@ function touchedFiles(cwd = process.cwd(), env = process.env): string[] | null {
     let before: string[] = [];
     for (const dir of [path.resolve(root, dataRoot(env), 'state', 'sessions'), path.join(root, docsRel, 'flow')]) {
         try { before = fs.readFileSync(path.join(dir, record), 'utf8').split(/\r?\n/).filter(Boolean).map(posix); break; }
-        catch { /* no record here - nothing to subtract */ }
+        catch (e) { if (!['ENOENT', 'ENOTDIR'].includes(String((e as NodeJS.ErrnoException).code))) throw e; /* no record here - nothing to subtract; any other error means a record exists that cannot be read */ }
     }
     // The docs root sits in the stack's data root (`<data root>/docs`), whose other files are the stack's too.
     const dataRel = path.posix.basename(docsRel) === 'docs' && !['.', ''].includes(path.posix.dirname(docsRel)) ? path.posix.dirname(docsRel) : docsRel;

@@ -9,7 +9,7 @@
 // the remainder goes through the navigation tools. A cat whose output is redirected into a file is a copy,
 // not a dump, and passes. A block goes through blockCall: the prelude's ask or deny on stdout with exit 0 (a Cursor deny or
 // park exits 2), or, with no prelude, the reason on stderr and exit 2. Exit 0 with no output allows the call.
-import { execFileSync, type ExecFileSyncOptions, type ExecFileSyncOptionsWithBufferEncoding } from 'node:child_process';
+import { execFileSync, type ExecFileSyncOptionsWithBufferEncoding } from 'node:child_process';
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -21,11 +21,9 @@ const require = createRequire(import.meta.url);
 
 declare global
 {
-  // The judging budget and its test-preload ceiling (JUDGE_WORK below), and what a block leaves behind (hook-prelude.mts blockVerdict).
+  // The judging budget and its test-preload ceiling (JUDGE_WORK below). BLOCK_VERDICT and BLOCK_DETAIL: hook-prelude.mts.
   var JUDGE_WORK: { used: number, max: number } | undefined;
   var JUDGE_WORK_MAX: unknown;
-  var BLOCK_VERDICT: { decision?: string, reason: string } | undefined;
-  var BLOCK_DETAIL: Record<string, unknown> | undefined;
 }
 
 type ToolInput = { command?: unknown, file_path?: string, offset?: number, limit?: number | null, pages?: unknown };
@@ -593,7 +591,7 @@ const treeState = (abs: string): string => {
   try {
     // gitSafe sets windowsHide: true on every call.
     const args = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).gitSafe(['status', '--porcelain', '--', pathMod.basename(abs)],
-      { cwd: pathMod.dirname(abs), timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }) as [string, string[], ExecFileSyncOptions];
+      { cwd: pathMod.dirname(abs), timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] });
     const out = execFileSync(...args).toString();
     const code = out.slice(0, 2);
     return !out ? '' : code === '??' || code[0] === 'A' ? 'new' : 'changed';
@@ -1096,7 +1094,7 @@ const DIFF_SUMMARY = /^--(?:stat|numstat|shortstat|dirstat[\w-]*|compact-summary
 function gitOut(argv: string[], dir: string): Buffer | null {
   const opts: ExecFileSyncOptionsWithBufferEncoding = { cwd: dir, timeout: 3000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] };
   let spawn: [string, string[], ExecFileSyncOptionsWithBufferEncoding];
-  try { spawn = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).gitSafe(argv, opts) as [string, string[], ExecFileSyncOptionsWithBufferEncoding]; } catch { spawn = ['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }]; }
+  try { spawn = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).gitSafe(argv, opts); } catch { spawn = ['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }]; }
   try { return execFileSync(...spawn); }
   catch (e) { return e instanceof Error && 'code' in e && e.code === 'ENOBUFS' && 'stdout' in e && Buffer.isBuffer(e.stdout) ? e.stdout : null; }
 }

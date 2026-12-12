@@ -47,7 +47,7 @@ function blockingStdio(streams = [process.stdout, process.stderr])
 }
 
 // WINDOWS: a copy of scripts/install/runtime.mts's resolveWin, cmdArg and commandPlan (an engine cannot require the
-// installer; scripts/secrets-run.test.mts holds the two equal on the same inputs). A .exe / .com starts directly, a .cmd /
+// installer; tests/secrets-run.test.mts holds the two equal on the same inputs). A .exe / .com starts directly, a .cmd /
 // .bat through cmd.exe with every argument quoted and caret-escaped twice, an argument holding a line break is refused.
 const STARTABLE = ['.com', '.exe', '.bat', '.cmd'];
 const isFileOnDisk = (p: string): boolean => { try { return fs.statSync(p).isFile(); } catch { return false; } };

@@ -13,4 +13,31 @@
 }
 // Node's compile cache keeps the type-stripped, compiled TypeScript between runs: a hook run took 98 ms without it, 40 ms with it (2026-12-07).
 try { require('node:module').enableCompileCache(require('node:path').join(require('node:os').tmpdir(), 'alfred-v8-modules')); } catch { /* only a Node with no enableCompileCache throws here; a dir it cannot write returns status FAILED and the entry loads uncached */ }
-module.exports = require('./guard-secret-value-command.mts');
+let loaded = false;
+try { module.exports = require('./guard-secret-value-command.mts'); loaded = true; }
+catch { /* the command did not load: the fallback below asks for a call this entry would have judged */ }
+if (!loaded) askWithoutCommand();
+
+// The command file is missing or broken, so nothing judges the call: a crash here lets Claude Code pass it, so this asks instead (a seat's
+// call is denied). Only a PreToolUse call, and only as the process's entry. The csv opt-out stands it down.
+function askWithoutCommand()
+{
+    const fs = require('node:fs');
+    try { if (fs.realpathSync(String(process.argv[1])) !== fs.realpathSync(__filename)) return; } catch { return; }
+    /** @type {any} */
+    let payload = {};
+    try { payload = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { /* no payload: nothing to judge */ }
+    if (payload === null || typeof payload !== 'object' || payload.hook_event_name !== 'PreToolUse') process.exit(0);
+    let off = false;
+    try { off = require('./hook-prelude.mts').standDown('guard-secret-value'); } catch { /* an install without the prelude keeps the guard running */ }
+    if (off) process.exit(0);
+    const text = 'guard-secret-value could not finish its check (its code did not load), so this call was not judged.';
+    let code = 2;
+    try
+    {
+        const gates = require('./hook-prelude.mts');
+        code = gates.blockExitCode(payload, gates.askOrBlock(payload, text, { guard: 'guard-secret-value', cls: 'critical', forceDeny: Boolean(payload.agent_id) }));
+    }
+    catch { try { fs.writeSync(2, 'alfred-code guard-secret-value: ' + text + '\n'); } catch { /* no stderr to write to */ } }
+    process.exit(code); // guard-ask: blockCall exit
+}

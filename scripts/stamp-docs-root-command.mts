@@ -18,7 +18,6 @@
 // Exit 0 always - a missing rule file or unreadable settings is a fail-soft no-op with a message.
 
 import fs, { existsSync, realpathSync } from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { envOf } from '../stack/hooks/hook-prelude.mts';
@@ -39,9 +38,6 @@ import { chainValues } from './install/workspace.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./stamp-docs-root.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 
-// resolveDocsRoot's data-root read stays a require: meta/shared-rules.json holds that line's text as a registered copy.
-const require = createRequire(import.meta.url);
-
 const STAMP_RE = /(This install's root: `)[^`]*(`)/;
 
 // The docs root when none is handed: a leftover docs key in the folder's own settings.json (a global install's account
@@ -50,7 +46,7 @@ function resolveDocsRoot(claudeDir: string): string
 {
     let env: Record<string, string | undefined> = {};
     try { env = parseJson(fs.readFileSync(path.join(claudeDir, 'settings.json'), 'utf8')).env || {}; } catch { /* no value here */ }
-    return envOf(env, 'DOCS_PATH') || `${require('../stack/mcp/data-root.mts').dataRootOf({ projectDir: path.dirname(claudeDir) }).root}/docs`;
+    return envOf(env, 'DOCS_PATH') || `${dataRootOf({ projectDir: path.dirname(claudeDir) }).root}/docs`;
 }
 
 // R87 / R89: which settings a PROJECT run reads and writes, by the install's scope (the stamp's

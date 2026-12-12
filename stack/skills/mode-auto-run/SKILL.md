@@ -43,7 +43,7 @@ from this skill, only named for the user.
 
 ## The route
 
-Say the route in one line before the work, then take it:
+Say the route in one line before the work, and say the `Permissions (...)` line from the contract, word for word. Then take the route:
 
 1. **A code change** - the request will edit a file outside the docs root, the data root and `.claude/` (a feature,
    a fix, a refactor, a failing test), whatever its size. A question ('why does X fail?', 'can we add Z?') is no code
@@ -81,7 +81,13 @@ Each `Left for you:` command runs unattended when typed: auto-run stays on in th
   ask outranks the pick: then ask per act, as before.
 - Work the request does not name goes in the close, each line marked `Recommended - <reason>` or
   `Not worth it - <reason>`.
-- Tool permission prompts follow the user's permission mode; this skill changes none.
+- Tool permission prompts follow the user's permission mode; this skill changes none. While the user is away, the stack's permission hook answers build calls and parks the rest - list each parked call under Left for you.
+
+## Failed work
+
+A build task still red after its repair route is kept apart on a `wip/` branch with a note, and the run goes on with the tasks that do not need it.
+A task blocked by something outside the run is marked blocked with its need and listed under Left for you; the run never re-scopes the approved plan alone.
+The task-solve flow's step mechanics hold the steps (the section on failed work under auto-run); `Broke:` and `Start here:` in the close carry the result.
 
 ## The close
 
@@ -89,11 +95,13 @@ After the flow's own close, when one ran:
 
 ```text
 Done: <what the request asked for, and whether it is met>
+Broke: <each failed task - its wip/ branch, its note's first line> | none
 Changed: <files, and each commit with its subject>
 Checks: <each command run, with its result line>
 Decisions auto-run made for you:
-- <the ask> - <the option taken>
-Left for you: <each outward act, each NOT RUN and why> | none
+- <the ask> - <the option taken> - <why, in 15 words or fewer>
+Left for you: <each outward act, each parked act, each NOT RUN and why> | none
+Start here: <one act of about 15 minutes: the first failed task's `git switch wip/...` and its next try, else the top Left for you act> | nothing waits
 ```
 
 The close ends the run: its `Done:` and `Left for you:` lines tell the Stop hook to remove the run marker, as the

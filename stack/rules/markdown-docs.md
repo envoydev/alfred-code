@@ -18,6 +18,10 @@ loaded, or say it was already in context - the receipt is what makes the load ha
 ends the already-in-context skip - a loaded skill outlives one only within a shared budget. Skip
 one-line tweaks.
 
+- Running a superpowers plan (`docs/superpowers/plans/*.md`) in a project with no `.claude/kit/`: keep its time with
+  `node .claude/hooks/plan-time.js <plan>` - before Task 1 with `--estimate T<n>=<min>` for each task, then `--start` and
+  `--done` per task, as its own call. Its usage line has the rest.
+
 <!-- Maintainer note: a run working through the shell gets no attach on a shell write -
      0 attaches over 123 `.md` write targets - so a sentence saying so here could never reach the run it
      describes; guard-read-whole-file.js names this rule on the first shell write instead (audit M67). -->

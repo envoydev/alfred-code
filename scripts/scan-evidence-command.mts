@@ -11,8 +11,9 @@ import { readWorkspace, subtree } from './install/workspace.mts';
 import * as children from './scan-evidence-children/merge.mts';
 import * as childValues from './scan-evidence-children/constants.mts';
 import { detectStacks, folderList, mergeReports, underFolder } from './scan-evidence-stacks/detect.mts';
+import { countsFor, sdkOf, testRelsOf } from './scan-evidence-stacks/csproj.mts';
 import { readStackFacts } from './scan-evidence-stacks/effects.mts';
-import { LIBRARIES_ONLY_LINE, NONE_WORD, STACKS_LINE, STACK_AT_LINE } from './scan-evidence-stacks/constants.mts';
+import { BUILD_PROPS, LIBRARIES_ONLY_LINE, NONE_WORD, STACKS_LINE, STACK_AT_LINE } from './scan-evidence-stacks/constants.mts';
 import type { StackReport } from './scan-evidence-stacks/types.mts';
 import { fileURLToPath } from 'node:url';
 const ENTRY_FILE = fileURLToPath(new URL('./scan-evidence.js', import.meta.url));
@@ -20,7 +21,7 @@ const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) 
 
 type Layer = 'skills' | 'mcps' | 'plugins';
 // a signal entry of meta/evidence.json
-type Entry = { packages?: string[], files?: string[], csprojContent?: { regex: string, label?: string }[], content?: { regex: string, glob: string, label?: string }[] };
+type Entry = { notFromTests?: boolean, packages?: string[], files?: string[], csprojContent?: { regex: string, label?: string }[], content?: { regex: string, glob: string, label?: string }[] };
 type Catalog = Partial<Record<Layer, Record<string, Entry>>>;
 type Found = Record<Layer, Record<string, string>>;
 // a package a manifest names
@@ -33,6 +34,8 @@ const MAX_CONTENT_BYTES = 512 * 1024;
 const LAYERS: Layer[] = ['skills', 'mcps', 'plugins'];
 // Every signal kind an entry may carry, in the order the scan tries them - the lint rejects any other.
 export const SIGNAL_KINDS = ['packages', 'files', 'csprojContent', 'content'];
+// The other keys an entry may carry: `notFromTests` drops a package a test project (or a props file over test projects alone) declares.
+export const ENTRY_FLAGS = ['notFromTests'];
 
 // A folder the cap leaves out holds something the scan would read: an entry that is no skip-listed folder, and, under
 // `pruneRepos`, no `.git` (a repository of its own is left out by choice, not by the cap).
@@ -186,6 +189,7 @@ export function scan(root: string, catalog: Catalog, nested: string[] | null = n
     const files = walked || walk(root, nested, { exclude }).filter(f => !children.underAny(relPosix(root, f), exclude));
     const packages = collectPackages(root, files);
     const dotnetManifests = files.filter(isDotnetManifest);
+    const testRels = testRelsOf(dotnetProjects(root, files), files.filter(f => path.basename(f) === BUILD_PROPS).map(f => relPosix(root, f)));
 
     const found: Found = { skills: {}, mcps: {}, plugins: {} };
     for (const layer of LAYERS)
@@ -195,7 +199,7 @@ export function scan(root: string, catalog: Catalog, nested: string[] | null = n
             let hit: string | null = null;
             for (const signal of entry.packages || [])
             {
-                const declared = packages.find(x => matchesPackage(signal, x.pkg));
+                const declared = packages.find(x => matchesPackage(signal, x.pkg) && countsFor(entry, x.rel, testRels));
                 if (declared) { hit = `${declared.pkg} in ${declared.rel}`; break; }
             }
             if (!hit) for (const glob of entry.files || [])
@@ -277,7 +281,7 @@ function dotnetProjects(root: string, files: string[])
     {
         const text = readCapped(file) || '';
         const dir = relPosix(root, path.dirname(file)) || '.';
-        const sdk = (/<Project[^>]*\bSdk="([^"]+)"/.exec(text) || /<Sdk\b[^>]*\bName="([^"]+)"/.exec(text) || [])[1] || '';
+        const sdk = sdkOf(text);
         const tfms = ((/<TargetFrameworks?>([^<]+)</.exec(text) || inherited || [])[1] || '').split(';').map(t => t.trim()).filter(Boolean);
         const refs = [...text.matchAll(/<PackageReference\b[^>]*\bInclude="([^"]+)"/g)].map(m => m[1]).filter((name): name is string => name !== undefined);
         const exe = /<OutputType>\s*(Win)?Exe\s*</i.test(text);

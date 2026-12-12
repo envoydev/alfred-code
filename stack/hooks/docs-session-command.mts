@@ -955,7 +955,7 @@ const saidDocsOk = (text: unknown): boolean => String(text == null ? '' : text).
 // protectedRef says no does the ordinary bare-then-qualified resolution run, unchanged from before - bare
 // first is still safe there, since a bare key that is genuinely ambiguous between two ordinary (non-protected)
 // files still throws in parseRef and askRef still catches it, same as always.
-function resolveHit(docs: Docs, h: Hit, id: string): Resolved {
+function resolveHit(docs: Pick<Docs, 'askRef' | 'protectedRef'>, h: Hit, id: string): Resolved {
   // Guarded like askRef's own callers below: an older docs.js copy beside this hook has no protectedRef
   // at all, and the safe degradation there is the resolution this file already had, not a thrown error.
   const warn = typeof docs.protectedRef === 'function' ? docs.protectedRef(h.domain, id) : null;
@@ -1007,7 +1007,7 @@ function askPools(docs: Docs, hits: Hit[], limit: number, exclude: (id: string) 
   return { asks: [...durable.asks, ...rc.asks], warnings: [...durable.warnings, ...rc.warnings].slice(0, limit) };
 }
 
-export function sectionRefs(docs: Docs, hits: Hit[], limit: number, exclude: (id: string) => boolean = () => false): { asks: AskRow[], warnings: WarnRow[] } {
+export function sectionRefs(docs: Pick<Docs, 'askRef' | 'protectedRef' | 'notOwnedOf' | 'unowned'>, hits: Hit[], limit: number, exclude: (id: string) => boolean = () => false): { asks: AskRow[], warnings: WarnRow[] } {
   const seenAsk: Set<string> = new Set();
   const seenWarn: Set<string> = new Set();
   const asks: AskRow[] = [];

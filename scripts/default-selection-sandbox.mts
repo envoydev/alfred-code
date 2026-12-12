@@ -49,7 +49,7 @@ export function sandbox(files: Record<string, string>): Sandbox
     layStubs(bin, false);
     fs.writeFileSync(path.join(work, 'plugins.json'), '[]');
     const env = { ...scrubStackEnv({ ...process.env }), HOME: work, CLAUDE_CONFIG_DIR: path.join(work, 'acct'), PATH: bin + path.delimiter + process.env.PATH,
-        CLAUDE_STUB_LOG: path.join(work, 'claude-calls.log'), CLAUDE_STUB_PLUGINS: path.join(work, 'plugins.json'), ALFRED_CODE_MEMORY_WARM: '0' };
+        CLAUDE_STUB_LOG: path.join(work, 'claude-calls.log'), CLAUDE_STUB_PLUGINS: path.join(work, 'plugins.json') };
     return { work, repo, env };
 }
 

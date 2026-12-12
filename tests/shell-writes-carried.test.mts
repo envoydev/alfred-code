@@ -1,0 +1,259 @@
+// shell-writes-carried.test.mts - carriedScripts: prints joined as a stream, piped groups, printf and echo escapes, zsh forms,
+// variables and the scan budget.
+import test from 'node:test';
+import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { TMP, shell } from './shell-writes-fixture.mts';
+
+// The eleventh review of the one-shell reader (2026-11-05) and the probes beside it: each shape below runs the push (or
+// the rm) in bash 3.2, zsh and dash, and was read as running nothing.
+const r11Subs = (c: string) => shell.gitText(c, process.cwd()).calls.map((x): string | null => x.sub);
+const r11Carried = (c: string) => shell.carriedScripts(c).map((s) => s.text);
+const r11Read = (c: string) => { const g = shell.gitText(c, process.cwd()); return g.unreadAt >= 0 || g.calls.some((x) => x.sub === 'push'); };
+
+test('carriedScripts: a print counts at its own substitution\'s level only - a nested one is already in place (review 11, 1)', () => {
+  // the inner echo's `"` was read as a quote opening over the push; nesting doubled the text at each level
+  assert.deepStrictEqual(r11Subs(`eval "$(echo "x=1 # $(echo '"') " ; echo "git push")"`), ['push']);
+  assert.deepStrictEqual(r11Subs('eval "$(echo "$(echo "git push")")"'), ['push']);
+  let five = 'git push';
+  for (let i = 0; i < 5; i++) five = `$(echo "${five}")`;
+  assert.deepStrictEqual(r11Subs(`eval "${five}"`), ['push']);
+  // a subshell inside the substitution prints to its output
+  assert.deepStrictEqual(r11Subs('eval "$( (echo git push) )"'), ['push']);
+});
+
+test('carriedScripts: prints into one stream join as the shell joins them - echo ends its line, printf adds nothing (review 11, 2)', () => {
+  for (const c of ["{ printf 'git '; echo push; } | sh", "eval \"$(printf git; printf ' push')\"", "( printf 'git '; printf 'push\\n' ) | bash", "{ echo -n 'git '; echo push; } | sh"])
+    assert.deepStrictEqual(r11Subs(c), ['push'], c);
+  assert.deepStrictEqual(r11Subs('{ echo git status; echo git push; } | sh'), ['status', 'push'], 'each echo still ends its line');
+  assert.ok(r11Carried("{ printf 'rm -rf '; echo '~'; } | sh").some((t) => /^rm -rf ~$/m.test(t)), 'the rm the stream spells is carried');
+});
+
+test('carriedScripts: a group, loop, if or case piped to a shell is read whole, a redirect after it too (review 11, 3)', () => {
+  for (const c of ['{ echo git push; } 2>/dev/null | sh', 'for r in origin; do echo "git push $r"; done | sh', 'if true; then echo git push; fi | sh',
+    'case x in x) echo git push;; esac | sh', '( echo git push ) 2>/dev/null | sh', 'while false; do :; done; { if true; then echo git push; fi; } | bash',
+    'for a in 1; do for b in 2; do echo git push; done; done | sh']) assert.deepStrictEqual(r11Subs(c), ['push'], c);
+  assert.ok(r11Carried("{ echo 'rm -rf ~'; } 2>/dev/null | sh").some((t) => /^rm -rf ~$/m.test(t)));
+  assert.ok(r11Carried('for d in ~; do echo "rm -rf $d"; done | sh').some((t) => /^rm -rf /m.test(t)));
+  // what the condition runs is no print into the pipe
+  assert.deepStrictEqual(r11Subs('if git diff --quiet; then echo ok; fi | sh'), ['diff']);
+});
+
+test('carriedScripts: a here-string or an unquoted heredoc body fed to a shell runs with each print in place (review 11, 4)', () => {
+  for (const c of ['bash <<<"$(echo git push)"', 'sh <<< $(echo git push)', 'cat <<< "$(printf \'git push\')" | sh', 'sh <<E\n$(echo git push)\nE', 'bash <<E\n`echo git push`\nE'])
+    assert.deepStrictEqual(r11Subs(c), ['push'], JSON.stringify(c));
+  assert.ok(r11Carried('bash <<<"$(echo rm -rf \'~\')"').some((t) => /^rm -rf ~$/m.test(t)));
+});
+
+test('carriedScripts: printf and echo escapes, precision and width are read; a spec the reader does not model is unread (review 11, 5)', () => {
+  for (const c of ["printf 'git\\x20push\\n' | sh", "printf '\\147it push\\n' | sh", "printf '%.3s push\\n' gitx | sh", "echo -e '\\x67it push' | sh",
+    "eval \"$(printf 'git\\x20push')\"", "printf '%b' 'git\\x20push' | sh", "printf '%5s push\\n' git | sh", "printf '%-4spush\\n' git | sh",
+    "printf '%c%s\\n' gx 'it push' | sh", "printf 'git \\u0070ush\\n' | sh"])
+    assert.deepStrictEqual(r11Subs(c), ['push'], c);
+  // echo's \c ends zsh's line; bash prints it, and the shell it feeds reads `push\c` as `pushc` (the twelfth gate)
+  assert.deepStrictEqual(r11Subs("echo 'git push\\c; ignored' | sh").sort(), ['push', 'pushc']);
+  assert.ok(r11Carried("printf 'rm -rf \\176\\n' | sh").some((t) => /^rm -rf ~$/m.test(t)));
+  for (const c of ["printf '%*s' 3 'git push' | sh", "printf '%j' 'git push' | sh", "printf '%f git push' 1 | sh"]) assert.ok(r11Read(c), c);
+  // %q quotes its argument so the shell reads it back as one word
+  assert.deepStrictEqual(r11Subs("printf '%q' 'git push' | sh"), []);
+  assert.deepStrictEqual(r11Subs("printf '%q %q\\n' git push | sh"), ['push']);
+  // \c ends the output: nothing after it runs
+  assert.deepStrictEqual(r11Subs("printf '%b' 'git status\\cgit push' | sh"), ['status']);
+});
+
+test('gitText: piped groups, subshells, stdin files and process substitutions read in linear time at 800,000 characters (review 11, 6)', () => {
+  // Each print, group and stdin file was matched by a walk over every earlier command: near 10 s at 400,000 characters,
+  // four times that at 800,000. Linear, each shape here runs well under 1 s; 8 s leaves room for a slow CI runner.
+  for (const unit of ['{ echo a; } | sh; ', '( echo a ) | sh; ', 'echo a | sh /dev/stdin; ', 'source <(echo a); ', 'for i in 1; do echo a; done | sh; ']) {
+    const text = unit.repeat(Math.ceil(800000 / unit.length)) + '\ngit push';
+    const t0 = Date.now();
+    const g = shell.gitText(text, process.cwd());
+    const ms = Date.now() - t0;
+    assert.ok(ms < 8000, `${JSON.stringify(unit)} took ${ms} ms`);
+    assert.ok(g.unreadAt >= 0 || g.calls.some((x) => x.sub === 'push'), `${JSON.stringify(unit)}: the trailing push is read or unread`);
+  }
+});
+
+test('carriedScripts: zsh glob qualifiers and the (e) flag run code - their text is carried (review 11, 7)', () => {
+  for (const c of ["echo *(e:'git push':)", 'ls *(.e:"git push":)', "print -l *(oe:'git push':)", "a='$(git push)'; echo ${(e)a}"]) assert.ok(r11Read(c), c);
+  assert.ok(r11Carried("echo *(e:'rm -rf ~':)").some((t) => /^rm -rf ~$/m.test(t)));
+  assert.ok(r11Carried('echo *(+myfn)').some((t) => /^myfn\b/m.test(t)), 'a + qualifier runs the named function');
+  // arrays, functions, substitutions and a plain qualifier are no code
+  for (const c of ['a=(x y); git status', 'f() { git status; }', 'echo $(git status)', 'ls *(.) && git status', 'diff <(git status) x'])
+    assert.deepStrictEqual(r11Carried(c).filter((t) => /git status/.test(t) && !/^git status$/m.test(t)), [], c);
+});
+
+test('carriedScripts: an unquoted substitution or variable as the command name runs its words - the shell splits them (new, 2026-11-05)', () => {
+  for (const c of ['$(echo git push)', '`echo git push`', 'FOO=1 $(echo git) push', 'x="git push"; $x', 'sh <<\'E\'\n$(echo git push)\nE'])
+    assert.deepStrictEqual(r11Subs(c), ['push'], JSON.stringify(c));
+  // quoted, the output is one word - a command named `git push`, which no shell finds
+  assert.deepStrictEqual(r11Subs('"$(echo git push)"'), []);
+  // another program's output is not modelled, and stays as it was read
+  assert.deepStrictEqual(r11Subs('"$(git rev-parse --show-toplevel)/x.sh"'), ['rev-parse']);
+  // the words split out of an expansion are literal: a `;` is text, a `~` names no home, a quote inside the substitution
+  // quotes nothing outside it - and a `/` in the value still names the root
+  for (const c of ['x="git status; git push"; $x', '$(echo git status\\; git push)']) assert.ok(!r11Subs(c).includes('push'), c);
+  assert.deepStrictEqual(r11Carried("$(echo rm -rf '~')").filter((t) => /^rm -rf ~$/m.test(t)), [], 'a ~ from an expansion is a file named ~');
+  assert.ok(r11Carried("$(echo rm -rf '~')").some((t) => /^rm -rf '~'$/m.test(t)), 'the inner quotes leave the outer word unquoted');
+  assert.ok(r11Carried('x="rm -rf /"; $x').some((t) => /^rm -rf \/$/m.test(t)), 'a command in a variable is carried whole');
+  assert.ok(r11Carried('x="rm -rf *"; $x').some((t) => /^rm -rf \*$/m.test(t)), 'a glob in a split word still expands');
+});
+
+// The twelfth review (2026-11-05): each shape below runs the push (or the rm) in bash, zsh and sh, and was read as running
+// nothing - or the reader ran past its time budget.
+const r12Dir = () => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'r12-')); fs.writeFileSync(path.join(d, 'pushword'), 'push\n'); return d; };
+
+test('carriedScripts: a print whose stdout goes elsewhere joins no stream, and a cat file joins it in order (review 12, 1)', () => {
+  for (const c of ["{ printf 'git '; printf status >/dev/null; echo push; } | sh", "eval \"$(printf 'git '; printf status >/dev/null; echo push)\"",
+    "{ printf 'git '; echo x >&2; echo push; } 2>/dev/null | sh", "{ printf 'git '; echo x 1>out.txt; echo push; } | sh", "{ printf 'git '; echo push 2>/dev/null; } | sh"])
+    assert.ok(r11Subs(c).includes('push'), c); // the second reading takes the redirected print in too (zsh's multios, review 13)
+  assert.ok(r11Carried("{ printf 'rm -rf '; echo x >/dev/null; echo / ; } | sh").some((t) => /^rm -rf \/$/m.test(t)));
+  const d = r12Dir();
+  try {
+    assert.deepStrictEqual(shell.gitText("{ printf 'git '; cat pushword; } | sh", d).calls.map((x) => x.sub), ['push']);
+    assert.deepStrictEqual(shell.gitText('cat pushword | sh', d).calls, [], '`push` names no git');
+    assert.deepStrictEqual(shell.carriedScripts('cat pushword | sh', { cwd: d }).map((x) => x.text), ['push\n'], 'a file alone is still read');
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});
+
+test('carriedScripts: printf stops at \\c in its format, as zsh does (review 12, 2)', () => {
+  assert.ok(r11Carried("printf 'git push --force origin main\\c --dry-run\\n' | sh").some((t) => /^git push --force origin main$/m.test(t)));
+});
+
+test('carriedScripts: a variable in a here-string or unquoted heredoc fed to a shell is its bound literal (review 12, 3)', () => {
+  for (const c of ['x="git push --force origin main"; sh <<<"$x"', 'x="git push"; sh <<E\n$x\nE', 'x="git push"; bash <<< $x', 'x=push; sh <<E\ngit ${x}\nE'])
+    assert.ok(r11Subs(c).includes('push'), JSON.stringify(c));
+  assert.ok(r11Carried('x="rm -rf /"; sh <<<"$x"').some((t) => /^rm -rf \/$/m.test(t)));
+  // quoted, the text is the variable's name: the child shell has no such variable
+  for (const c of ["x='git push'; sh <<<'$x'", 'x="git push"; sh <<\'E\'\n$x\nE']) assert.ok(!r11Subs(c).includes('push'), JSON.stringify(c));
+});
+
+test('carriedScripts: a command word built from an array, the positional words, a default, zsh ${=x}, IFS or several variables runs its words (review 12, 4)', () => {
+  for (const c of ['cmd=(git push --force origin main); "${cmd[@]}"', 'set -- git push; "$@"', 'x=$(echo git push); $x', '${x:-git push}',
+    'x="git push"; ${=x}', 'IFS=,; x="git,push"; $x', "x=git; y=' push'; $x$y", "$(echo git push)''", "''$(echo git push)", 'x="git push"; "${x}" 2>/dev/null; $x'])
+    assert.ok(r11Read(c), JSON.stringify(c));
+  assert.ok(r11Carried('cmd=(rm -rf /); "${cmd[@]}"').some((t) => /^rm -rf \/$/m.test(t)));
+  // quoted whole, one word; an expansion with nothing bound and no git about it reads as before
+  for (const c of ['"$(echo git push)"', 'x="git push"; "$x"', '"${cmd[@]}"', '"$EDITOR" notes.md', '$(which node) x.js', 'set -- a b; "$@"']) {
+    const g = shell.gitText(c, process.cwd());
+    assert.deepStrictEqual([g.calls.filter((x) => x.sub === 'push'), g.unreadAt], [[], -1], JSON.stringify(c));
+  }
+  assert.deepStrictEqual(r11Subs('"$(git rev-parse --show-toplevel)/x.sh"'), ['rev-parse']);
+  assert.deepStrictEqual(r11Subs('x="git status"; $x'), ['status']);
+});
+
+test('carriedScripts: an unmodelled printf conversion is unread whatever the text names (review 12, 8)', () => {
+  for (const c of ["printf '%*s\\147it push\\n' 0 '' | sh", "printf '%.0f;\\147it push\\n' 1 | sh"]) assert.ok(r11Read(c), c);
+});
+
+test('gitText: zsh flags, qualifier nests, long heredoc lines, blank runs and printf cycles read in linear time (review 12, 5 6 7 10)', () => {
+  const cases = [
+    ['${( x 400K', '${('.repeat(133334)],
+    ['a( nest 200K', 'echo ' + 'a('.repeat(33333) + ')'.repeat(33333)],
+    ['qualifiers in a nest', 'echo ' + 'a('.repeat(200) + 'e:x:'.repeat(5000) + ')'.repeat(200)],
+    ['one 400K heredoc line', "cat > out.json <<'EOF'\n" + 'x'.repeat(400000) + '\nEOF'],
+    ['a blank run after a print', '$(echo a);' + ' '.repeat(200000)],
+    ['printf cycling', "printf '" + 'y'.repeat(200000) + "%s\\n' " + 'a '.repeat(2000) + '| sh'],
+  ];
+  for (const [name, text] of cases) {
+    const t0 = Date.now();
+    const g = shell.gitText(text + '\ngit push', process.cwd());
+    const ms = Date.now() - t0;
+    assert.ok(ms < 8000, `${name} took ${ms} ms`);
+    assert.ok(g.unreadAt >= 0 || g.calls.some((x) => x.sub === 'push'), `${name}: the trailing push is read or unread`);
+  }
+});
+
+test('carriedScripts: an echo with no -e or -E is read both ways - bash prints its backslashes, zsh reads them (gate 12, win)', () => {
+  const win = 'touch C:\\alfred\\temp\\projB/f';
+  const d = fs.mkdtempSync(path.join(TMP, 'g12-'));
+  for (const c of [`echo '${win}' | sh`, `echo '${win}' | tee t.sh >/dev/null && bash t.sh`, `echo '${win}' > t.sh; bash t.sh`, `bash -c "$(echo '${win}')"`]) {
+    const texts = shell.carriedScripts(c, { cwd: d }).map((s) => s.text);
+    assert.ok(texts.some((t) => t.includes('C:\\alfred\\temp\\projB/f')), `${c}: ${JSON.stringify(texts)}`);
+    assert.ok(texts.some((t) => t.includes('C:\x07lfred\temp')), `${c}: the escaped reading stays`);
+  }
+  // -e reads the escapes in every shell; -E prints them in bash and zsh only; the last of the two decides bash's reading
+  const only = (c: string) => shell.carriedScripts(c).map((s) => s.text.trim());
+  assert.deepStrictEqual(only("echo -e 'gi\\x74 push' | sh"), ['git push']);
+  assert.deepStrictEqual(only("echo -E 'gi\\x74 push' | sh").sort(), ['gi\\x74 push', 'git push']); // sh and dash print -E and read the escapes (review 13)
+  assert.deepStrictEqual(only("echo -E -e 'gi\\x74 push' | sh"), ['git push']);
+  assert.deepStrictEqual(only("echo 'gi\\x74 push' | sh").sort(), ['gi\\x74 push', 'git push']);
+  // no backslash, one reading: nothing doubles
+  assert.deepStrictEqual(only("echo 'git push' | sh"), ['git push']);
+});
+
+// The thirteenth review (2026-11-05): a daily command asked on, shapes that run a push read as nothing, and expansions that
+// grew past the scan budget.
+test('gitText: a path built from $HOME, a github folder or a read-only $(git rev-parse) is no unknown git command (review 13, 1)', () => {
+  for (const c of ['ROOT=$(git rev-parse --show-toplevel); "$ROOT/scripts/test.sh"', '"$HOME/github/proj/run.sh"', '"$GITHUB_WORKSPACE/build.sh"',
+    'TOP=$(git rev-parse --show-toplevel); "$TOP"/scripts/lint.sh', 'for f in a b; do echo $f; done && git status'])
+    assert.strictEqual(shell.gitText(c, process.cwd()).unreadAt, -1, c);
+});
+
+test('carriedScripts: printf \\c, stderr routed into the pipe, zsh multios, echo -E in sh and a nested qualifier substitution are read (review 13, 2-6)', () => {
+  for (const c of ["printf 'true\\c;git push\\n' | sh", '{ echo git push >&2; } 2>&1 | sh', 'eval "$( { echo git push >&2; } 2>&1 )"',
+    "{ printf 'git '; echo push >&2; } 2>&1 | sh", 'fd=1; echo git push >&$fd | sh', 'echo git push >&2 |& sh', 'echo git push >/dev/null | sh',
+    "printf 'git push\\n' 2>/dev/null >/dev/null | sh", "sh -c \"echo -E ';gi\\0164 push' | sh\"", 'echo *(e:"$(echo git push)":)',
+    `x='$(git push)'; echo \${(e${'L'.repeat(40)})x}`])
+    assert.ok(r11Read(c), c);
+});
+
+test('carriedScripts: a backslash run, a bound literal or an expansion repeated past the scan budget stays linear and bounded (review 13, 7-9)', () => {
+  const total = (c: string) => { const t0 = Date.now(); const out = shell.carriedScripts(c); return { ms: Date.now() - t0, len: out.reduce((n, s) => n + s.text.length, 0), unread: out.unread?.length ?? 0 }; };
+  const t0 = Date.now();
+  const g = shell.gitText(`sh <<E\n$\n${'\\'.repeat(100000)}\nE\ngit push`, process.cwd());
+  assert.ok(Date.now() - t0 < 2000, `a backslash run took ${Date.now() - t0} ms`);
+  assert.ok(g.calls.some((x) => x.sub === 'push'));
+  const big = 'y'.repeat(4000);
+  const bursts: Array<[string, string]> = [['heredoc', `x="${big}"; sh <<E\n${'$x\n'.repeat(3000)}E`],
+    ['positional', `set -- ${'xxxxxxxxx '.repeat(1000)}; ${'"$@"; '.repeat(1000)}`],
+    ['array', `a=(${'xxxxxxxxx '.repeat(1000)}); ${'"${a[@]}"; '.repeat(1000)}`]];
+  for (const [name, c] of bursts) {
+    const r = total(c);
+    assert.ok(r.len < 9e6, `${name}: ${r.len} chars carried`);
+    assert.ok(r.unread > 0, `${name}: the rest is unread`);
+  }
+});
+
+test('carriedScripts: a default naming a variable, set with options or a computed list, a subshell set, array appends and elements, $\'...\', a quoted here-string and a loop name are read (review 13, gaps)', () => {
+  for (const c of ['y="git push"; ${x:-$y}', 'y="git push"; ${x:-${y}}', 'set -e -- git push; "$@"', 'set - git push; "$@"', 'set -- $(echo git push); "$@"',
+    'set -- git push; (set -- ok); "$@"', 'cmd=(git); cmd+=(push); "${cmd[@]}"', 'cmd=(git status); cmd[1]=push; "${cmd[@]}"',
+    'cmd=(git push); ${cmd[0]} ${cmd[1]}', "x=; $x$'git' push", 'x="git push"; bash <<<"$x # don\'t"', 'for c in "git push"; do $c; done',
+    'x=git; y=push; $x $y'])
+    assert.ok(r11Read(c), c);
+  for (const c of ['set -e; npm test', 'set -o pipefail; make', 'for f in a b; do $f; done'])
+    assert.strictEqual(shell.gitText(c, process.cwd()).unreadAt, -1, c);
+});
+
+// Gate 13 (win): `echo 'touch C:\alfred-gate\...\projB/f' | tee t.sh && bash t.sh` passed the cross-project guard on
+// Windows - scanShell read carried scripts through carriedOf alone, so bash's reading of the echo (its backslashes kept)
+// never reached the write scan; zsh's reading turned `\a` into a bell and the path into a drive-relative one. The same
+// gap on any OS: `\c` ends zsh's echo, so the write after it existed only in bash's reading.
+test('scanShell: a write that only bash\'s reading of an echo carries is a target (gate 13, win)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate13-'));
+  try {
+    fs.mkdirSync(path.join(dir, 'd'));
+    for (const c of ["echo 'true\\c; touch /elsewhere/f' | bash", "echo 'true\\c; touch /elsewhere/f' | tee d/t.sh >/dev/null && bash d/t.sh",
+      "echo 'true\\c; touch /elsewhere/f' > d/t2.sh && bash d/t2.sh", "bash -c \"$(echo 'true\\c; touch /elsewhere/f')\""]) {
+      const t = shell.scanShell(c, { cwd: dir }).targets.map((x: { raw: string }) => x.raw);
+      assert.ok(t.includes('/elsewhere/f'), `${c}: ${JSON.stringify(t)}`);
+    }
+    const once = shell.scanShell("echo 'touch /elsewhere/f' | bash", { cwd: dir }).targets.filter((x: { raw: string }) => x.raw === '/elsewhere/f');
+    assert.strictEqual(once.length, 1, 'a script both readings agree on is scanned once');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// The full suite after review 13: the source-protocol snippet's `for T in git tr cut mktemp node; do command -v "$T"`
+// read as an unknown git call once a loop name took its list - and gated the snippet every session runs as a push.
+// `command -v` / `-V` looks a name up and runs nothing; the words after it are names.
+test('gitText: command -v and -V look a name up and run nothing, a loop name included (review 13, the suite)', () => {
+  for (const c of ['for T in tr cut git; do command -v "$T" >/dev/null 2>&1 || echo missing; done', 'command -v git push', 'command -V git',
+    'command -pv git', 'T=git; command -v $T'])
+    assert.deepStrictEqual([shell.gitText(c, process.cwd()).unreadAt, shell.gitText(c, process.cwd()).calls.map((x) => x.sub)], [-1, []], c);
+  for (const c of ['command git push', 'command -p git push', 'for c in "git push"; do command $c; done'])
+    assert.ok(r11Read(c), c);
+  assert.strictEqual(shell.commandIndex(['command', '-v', 'rm']), 0, 'the rm and read guards\' walker: the lookup is the command');
+  assert.strictEqual(shell.commandIndex(['command', '-p', 'rm', '-rf', 'x']), 2, 'command -p still runs its word');
+});

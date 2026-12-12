@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 // The shared apply chain of `/alfred-code:configure` (steps 10 and 11) and `/alfred-code:validate` (steps 10 and 11), as script calls.
 //
-//   node scripts/apply-plan.js check --repo <snapshot> --selection <raw.json|final.json> [--hooks-answered] [--graph <file>]
+//   node scripts/apply-plan.js check --repo <snapshot> --selection <raw.json|final.json> [--hooks-answered] [--graph <file>] [--grouped]
 //   node scripts/apply-plan.js plan  --repo <snapshot> --installed <installed.json> --selection <selection.txt> --picked <final.json>
 //        --scope <scope> --delta-out <file> [--root <project>] [answer flags]
 //   node scripts/apply-plan.js report --for configure|validate --log <install.log> --delta <delta.out>
+//   node scripts/apply-plan.js final --installed <installed.json> --accepted <accepted.txt> --out <final.json>
 //
 // `check` closes the selection as `stack-select --emit --check` does, writes `selection.txt` beside its input (nothing else) and prints the
-// prerequisite report, then a `blocker:` line per unmet blocker. `plan` runs the `derive-state --delta` derivation, writes the raw delta
+// prerequisite report, then a `blocker:` line per unmet blocker; `--grouped` adds, after those, the closed selection by category with each closure add marked `(added: <reason>)`. `plan` runs the `derive-state --delta` derivation, writes the raw delta
 // lines to `--delta-out` (nothing else) and prints `nothing to apply`, or `run:` with the one installer argv quoted for Bash, then the
 // `kept-off` and `keep-parked` lines. The argv keeps its `$TMP` unexpanded, in the one literal form the run-dir gate matches.
 // The answers the argv rests on are flags of the one `plan` call; `--keep-pins`, `--memory-copy` alone and `--kept-for-child` never make the run.
@@ -19,6 +20,10 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { delta } from './derive-state-command.mts';
 import { instructionsFacts } from './update-preflight-command.mts';
+import { applyAccepted, parseAccepted } from './apply-plan/final.mts';
+import { AcceptedLineError } from './apply-plan/final-types.mts';
+import { GROUPED_FLAG } from './apply-plan/grouped-constants.mts';
+import { groupedLines } from './apply-plan/grouped.mts';
 import { categoryOf, closeSelection, detectBasics, emitSelectionFile, prereqLines, unknownLine, type Detected, type Graph } from './stack-select-command.mts';
 
 const require = createRequire(import.meta.url);
@@ -30,8 +35,9 @@ export interface Answers
     keepPins: boolean; scopeOf: string[]; docsVersioning?: string; instructionsFile?: string; instructionsAt?: string;
     memory?: string; memoryCopy: boolean; seatsRoute?: string; keptForChild: string[]; otherChanges: number;
 }
-export interface CheckOptions { repo: string; selection: string; hooksAnswered: boolean; graph?: string; detected?: Detected }
+export interface CheckOptions { repo: string; selection: string; hooksAnswered: boolean; graph?: string; detected?: Detected; grouped?: boolean }
 export interface ReportOptions { log: string; delta: string; for: 'configure' | 'validate' }
+export interface FinalOptions { installed: string; accepted: string; out: string }
 export interface PlanOptions { repo: string; installed: string; selectionTxt: string; picked: string; scope: string; root?: string; deltaOut: string; answers: Answers }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -53,13 +59,14 @@ export function check(opts: CheckOptions): { report: string; blockers: string[];
     const parsed = readJson('selection', opts.selection);
     // A selection is an object of picks: null would fail on its first key, and an array or a scalar would emit the baseline alone.
     if (!isRecord(parsed)) throw new Error(`cannot read selection ${opts.selection}: not a JSON object`);
-    const { unknown, closure } = closeSelection(graph, parsed);
+    const { raw, unknown, closure } = closeSelection(graph, parsed);
     const selectionTxt = path.join(path.dirname(path.resolve(opts.selection)), 'selection.txt');
     fs.writeFileSync(selectionTxt, emitSelectionFile(closure, { hooksAnswered: opts.hooksAnswered }));
     const required = Object.entries(closure.reasons).map(([name, why]) => `required: ${categoryOf(closure, name)} ${name} - ${why}`);
     const prereqs = prereqLines(closure, opts.detected ?? { ...detectBasics(), forgeCli: null });
     const blockers = prereqs.blockers.map((b) => b.need);
-    return { report: [...unknown.map(unknownLine), ...required, ...prereqs.lines, ...blockers.map((need) => `blocker: ${need}`)].join('\n'), blockers, selectionTxt };
+    const grouped = opts.grouped === true ? groupedLines(closure, raw) : [];
+    return { report: [...unknown.map(unknownLine), ...required, ...prereqs.lines, ...blockers.map((need) => `blocker: ${need}`), ...grouped].join('\n'), blockers, selectionTxt };
 }
 
 // The instructions answer against the `instructions-file:` / `instructions:` lines of `update-preflight --offers` for `--root`, from the same
@@ -103,9 +110,27 @@ export function plan(opts: PlanOptions): { lines: string[] }
     return { lines: [`run: ${argv.join(' ')}`, ...kept] };
 }
 
-// The two pattern sets, as the bodies grep them: validate.md section 10, and configure.md section 11 with its post-check.
+/** Validate's final selection: the read-back plus each accepted `+` line, minus each `-` line, written to `out`. Nothing is written when a line is malformed. */
+export function final(opts: FinalOptions): { notes: string[]; added: number; removed: number }
+{
+    const installed = readJson('installed', opts.installed);
+    if (!isRecord(installed)) throw new Error(`cannot read installed ${opts.installed}: not a JSON object`);
+    let text: string;
+    try { text = fs.readFileSync(opts.accepted, 'utf8'); }
+    catch (err)
+    {
+        // A run that accepted no add or remove writes no file: that is an empty list, not a failed read.
+        if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw new Error(`cannot read accepted ${opts.accepted}: ${(err as NodeJS.ErrnoException).code || (err as Error).message}`);
+        text = '';
+    }
+    const got = applyAccepted(installed, parseAccepted(text));
+    fs.writeFileSync(opts.out, `${JSON.stringify(got.selection, null, 2)}\n`);
+    return { notes: got.notes, added: got.added, removed: got.removed };
+}
+
+// The two pattern sets of the report's lines: the installer-run lines validate's and configure's reports keep (`report --for`).
 const REPORT_PATTERNS = {
-    validate: /installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|scope, not this run|removed \(dropped\)|overwriting a hand-edited copy/,
+    validate: /installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|scope, not this run|narrower than this run|managed scope|removed \(dropped\)|overwriting a hand-edited copy/,
     configure: /installed-only: (dropping|--drop|skill .* stays loaded)|plugin disabled|plugin disable failed|plugin moved|plugin move failed|scope, not this run|narrower than this run|managed scope|removed \(dropped\)|overwriting a hand-edited copy/,
 };
 const REFRESHED = /installed\/refreshed this run/;
@@ -135,16 +160,18 @@ export function report(opts: ReportOptions): string[]
     return out;
 }
 
-const USAGE = `usage: node scripts/apply-plan.js check --repo <snapshot> --selection <raw.json|final.json> [--hooks-answered] [--graph <file>]
+const USAGE = `usage: node scripts/apply-plan.js check --repo <snapshot> --selection <raw.json|final.json> [--hooks-answered] [--graph <file>] [--grouped]
        node scripts/apply-plan.js plan --repo <snapshot> --installed <installed.json> --selection <selection.txt> --picked <final.json> --scope <scope> --delta-out <file>
             [--root <project>] [--keep-pins] [--scope-of <item>=<scope>]... [--docs-versioning <v>] [--instructions-file <v>] [--instructions-at <v>]
             [--memory <v> [--memory-copy]] [--seats-route <v>] [--kept-for-child '<line>']... [--other-changes <n>]
-       node scripts/apply-plan.js report --for configure|validate --log <install.log> --delta <delta.out>`;
+       node scripts/apply-plan.js report --for configure|validate --log <install.log> --delta <delta.out>
+       node scripts/apply-plan.js final --installed <installed.json> --accepted <accepted.txt> --out <final.json>`;
 
-export type Parsed = ({ mode: 'check' } & CheckOptions) | ({ mode: 'plan' } & PlanOptions) | ({ mode: 'report' } & ReportOptions);
+export type Parsed = ({ mode: 'check' } & CheckOptions) | ({ mode: 'plan' } & PlanOptions) | ({ mode: 'report' } & ReportOptions) | ({ mode: 'final' } & FinalOptions);
 
-const CHECK_FLAGS = { value: ['--repo', '--selection', '--graph'], bool: ['--hooks-answered'] };
+const CHECK_FLAGS = { value: ['--repo', '--selection', '--graph'], bool: ['--hooks-answered', GROUPED_FLAG] };
 const REPORT_FLAGS = { value: ['--for', '--log', '--delta'], bool: [] as string[] };
+const FINAL_FLAGS = { value: ['--installed', '--accepted', '--out'], bool: [] as string[] };
 const PLAN_FLAGS = { value: ['--repo', '--installed', '--selection', '--picked', '--scope', '--delta-out', '--root', '--scope-of', '--docs-versioning', '--instructions-file', '--instructions-at',
     '--memory', '--seats-route', '--kept-for-child', '--other-changes'], bool: ['--keep-pins', '--memory-copy'] };
 
@@ -152,7 +179,7 @@ const PLAN_FLAGS = { value: ['--repo', '--installed', '--selection', '--picked',
 export function parseArgs(argv: string[]): Parsed | string
 {
     const [mode, ...rest] = argv;
-    const flags = mode === 'check' ? CHECK_FLAGS : mode === 'plan' ? PLAN_FLAGS : mode === 'report' ? REPORT_FLAGS : null;
+    const flags = mode === 'check' ? CHECK_FLAGS : mode === 'plan' ? PLAN_FLAGS : mode === 'report' ? REPORT_FLAGS : mode === 'final' ? FINAL_FLAGS : null;
     if (!flags) return USAGE;
     const values = new Map<string, string[]>();
     const bools = new Set<string>();
@@ -172,7 +199,12 @@ export function parseArgs(argv: string[]): Parsed | string
     if (mode === 'check')
     {
         if (!need('--repo', '--selection')) return USAGE;
-        return { mode: 'check', repo: one('--repo') as string, selection: one('--selection') as string, hooksAnswered: bools.has('--hooks-answered'), ...opt('graph', '--graph') };
+        return { mode: 'check', repo: one('--repo') as string, selection: one('--selection') as string, hooksAnswered: bools.has('--hooks-answered'), ...opt('graph', '--graph'), ...(bools.has(GROUPED_FLAG) ? { grouped: true } : {}) };
+    }
+    if (mode === 'final')
+    {
+        if (!need('--installed', '--accepted', '--out')) return USAGE;
+        return { mode: 'final', installed: one('--installed') as string, accepted: one('--accepted') as string, out: one('--out') as string };
     }
     if (mode === 'report')
     {
@@ -202,10 +234,21 @@ export function main(argv: string[]): number
             console.log(got.report);
             return got.blockers.length ? 1 : 0;
         }
+        if (parsed.mode === 'final')
+        {
+            const got = final(parsed);
+            for (const note of got.notes) console.log(note);
+            console.log(`final: +${got.added} -${got.removed} -> ${parsed.out}`);
+            return 0;
+        }
         for (const line of parsed.mode === 'report' ? report(parsed) : plan(parsed).lines) console.log(line);
         return 0;
     }
-    catch (err) { console.error(`apply-plan: ${(err as Error).message}`); return 1; }
+    catch (err)
+    {
+        console.error(`apply-plan: ${(err as Error).message}`);
+        return err instanceof AcceptedLineError ? 2 : 1;
+    }
 }
 
 if (IS_MAIN)

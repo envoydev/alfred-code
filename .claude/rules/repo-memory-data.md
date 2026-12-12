@@ -4,6 +4,7 @@ paths:
   - "stack/mcp/data-root.mts"
   - "scripts/install/data-root*"
   - "scripts/install/docs.mts"
+  - "tests/data-root*"
 ---
 
 # Memory, docs root and data root
@@ -39,7 +40,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   receipt the model writes cost a prompt, and a headless run could not write them at all. Since 2.8.0 it
   is always `<data root>/docs` (the user's ruling of 2026-10-20): `ALFRED_CODE_DOCS_PATH` is retired - no run writes it,
   every reader still reads a leftover one first for the 2.x line, and every code home of the fallback spells
-  `<data root>/docs` (`scripts/docs-root-default.test.mts` holds them to it). ONE `.gitignore` (the user's ruling of 2026-10-13): the data root's carries the docs rules
+  `<data root>/docs` (`tests/docs-root-default.test.mts` holds them to it). ONE `.gitignore` (the user's ruling of 2026-10-13): the data root's carries the docs rules
   by `ALFRED_CODE_DOCS_VERSIONING` (`data-root.mts dataIgnoreText`, `alfred-code.js ignoreStep`), and an update removes the
   docs root's own file and the nested ones earlier releases wrote (`history/`, the run book's `project-capabilities/`, the
   project memory folder) while each holds exactly the stack's text (`docs.pruneNestedIgnores`). A docs root OUTSIDE the data root, or under a data root whose file is
@@ -113,7 +114,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   docs and the versioning seed would read every fresh project as `local` (a `preferences/` domain holding only the git
   doc the install seeds casts no vote either - `docs.docsVersioningSeed`), and the file re-includes itself so it is
   committed and a teammate's clone has it - except at `local` scope with nothing under it committed (workspace stage 1,
-  2026-11-12), where the text is `/*` alone, the run also writes `.claude/.gitignore` holding `*` (`data-root.mts
+  2026-11-12), where the text is `/*` alone, the run also writes `.claude/.gitignore` holding `*` (`agent-folders/constants.mts
   CLAUDE_IGNORE`, `agent-folders/effects.js apply`: never over a file of the user's, never where git tracks a file
   under `.claude`, ledgered as the `managed-files` row `.gitignore`, taken back at another scope and by uninstall) and
   the stack's own line leaves `.git/info/exclude` (`git-hygiene.js rewriteOwnLine`, `drop`). WORKSPACE VERSIONING

@@ -97,8 +97,8 @@ type RedirTarget = { src: string, s: number, e: number };
 type Redir = { op: string, target: RedirTarget | null };
 type Span = { from: number, to: number };
 type Cmd = { stage: number, words: [Word, ...Word[]], elem: Span, redirs?: Redir[] | undefined };
-type Parsed = { cmds: Cmd[], tooDeep?: boolean | undefined };
-type Call = { at: number, stop: number, sub: string | null, argv: string[], opaque?: boolean | undefined, xargs?: boolean | undefined, dirs: unknown[], config: unknown[], configEnv: unknown[], gitDir?: unknown, workTree?: unknown };
+type Parsed = { cmds: Cmd[], tooDeep?: boolean | undefined, assignEvents?: unknown[] | undefined };
+type Call = { at: number, subAt?: number | undefined, stop: number, sub: string | null, argv: string[], opaque?: boolean | undefined, xargs?: boolean | undefined, dirs: unknown[], config: unknown[], configEnv: unknown[], gitDir?: unknown, workTree?: unknown };
 type Heredoc = { bodyStart: number, bodyEnd: number, index: number, openEnd: number };
 type GitRead = { command: string, parsed: Parsed | null, calls: Call[], regions: unknown[], unreadAt: number, callDir: (word: { at: number }) => string, orderOf: (a: number, b: number) => number };
 /** What shell-writes.mts hands over, as far as this guard reads it. */
@@ -108,6 +108,7 @@ type ShellWrites = {
   blankHeredocs: (text: string) => string,
   blankComments: (text: string) => string,
   quotedSpans: (text: string) => Array<[number, number]>,
+  commandWords: (text: string, parsed?: Parsed | null) => Array<{ name: string, via: string | null }>,
 };
 
 type ToolInput = { command?: unknown, [field: string]: unknown };
@@ -122,6 +123,8 @@ type Prelude = {
   partOff: (hook: string, part: string) => boolean,
   canAsk: (payload: Payload) => boolean,
   unattended: (payload: Payload) => boolean,
+  autoRunFor: (payload: Payload) => boolean,
+  userAway: (payload: Payload) => boolean,
   cursorStandDown: (payload: Payload, file: string) => boolean,
   verdictFields: () => object,
   askOrBlock: (payload: Payload, text: string, options: { guard: string, cls: string, route?: string | undefined }) => unknown,
@@ -143,12 +146,6 @@ type Prelude = {
   sweepStale?: ((dir: string, prefix: string) => void) | undefined,
   tempRoots?: (() => string[]) | undefined,
 };
-declare global
-{
-  // What a block leaves behind (hook-prelude.mts blockVerdict) and a block's detail.
-  var BLOCK_VERDICT: { decision?: string, reason: string } | undefined;
-  var BLOCK_DETAIL: Record<string, unknown> | undefined;
-}
 function main(): void {
 
 // The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
@@ -264,7 +261,7 @@ function askUnread(command: string, judge: (command: string) => { why: string, a
     const harm = judge(command);
     if (!harm) process.exit(0);
     process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'ask',
-        permissionDecisionReason: `${harm.why}. ${harm.advice} (shell-writes.mts is missing beside ${(require('path') as typeof import('path')).basename(ENTRY_FILE)}, so this guard read the text only; /alfred-code:update repairs the install.)` } }));
+        permissionDecisionReason: `${harm.why}. ${harm.advice} (shell-writes.mts is missing beside ${path.basename(ENTRY_FILE)}, so this guard read the text only; /alfred-code:update repairs the install.)` } }));
     process.exit(0);
 }
 // One command's words per segment, read off the raw text: a split on && || ; & | and newlines, quotes dropped from a
@@ -1967,11 +1964,107 @@ function sessionStartMs() {
     return st.birthtimeMs && st.birthtimeMs !== st.ctimeMs ? st.birthtimeMs : 0;
   } catch { return 0; }
 }
+// The wip push check (wip-push-gate design, 2026-12-12): a push whose commits hold a subject opening `wip:` is refused when its
+// destination is not a wip/ branch, receipt or not. It reads each literal `git push` of the command with git's own range
+// (the commits the remote lacks), and a history mover or branch maker chained ahead of a push that names a wip branch is
+// refused too, since the push is judged before the command runs. The words come from the command's text, so every git read
+// is an argv spawn with `--end-of-options` after the pseudo-options, never a shell string. A git read that fails refuses the push;
+// a missing helper file reads nothing.
+function refuseWipPush(): void {
+  let wip: typeof import('./guard-ungated-commit-wip.mts');
+  let consts: typeof import('./guard-ungated-commit-wip-constants.mts');
+  try {
+    wip = require('./guard-ungated-commit-wip.mts') as typeof wip;
+    consts = require('./guard-ungated-commit-wip-constants.mts') as typeof consts;
+  } catch { return; }
+  const unread = (e: unknown): never => {
+    refuseTimedOut(e, payload, PUBLISH_VERB.push);
+    blockCall(payload, 'route', consts.WIP_UNREAD_TEXT, consts.WIP_UNREAD_ROUTE);
+    throw e;
+  };
+  for (const push of calls.filter((c) => c.sub === 'push' && !c.opaque)) {
+    if (pushDry(push.argv || [])) continue;
+    const before = calls.filter((c) => c.at < push.at);
+    // One refusal for every chained mover: the push is judged before the command runs, so it cannot read what the mover brings in.
+    const refuseMover = (mover: { sub: string | null }, why: string): void => {
+      global.BLOCK_DETAIL = { branch: consts.WIP_MOVER_BRANCH };
+      blockCall(payload, 'route',
+        `Blocked: git push - the git ${mover.sub} before it in this command ${why}, and this hook judges the push as the repository stands before the command runs, so it cannot read what the ${mover.sub} brings in.`,
+        `run the git ${mover.sub} alone, then push in its own command, so the push reads what the move brought in`);
+    };
+    for (const mover of before) {
+      const makes = HISTORY_MOVER.has(mover.sub) || consts.REF_MOVERS.includes(String(mover.sub)) || consts.BRANCH_MAKERS.includes(String(mover.sub));
+      if (makes && wip.moverNamesWip(mover.argv || [])) refuseMover(mover, 'names a wip branch');
+    }
+    const cwd = callDir(push);
+    const run = (args: string[]) => execFileSync(...gitSafe(args, { cwd, timeout: gitTimeout(), maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8').trim();
+    // A rev-parse that finds nothing exits 1 with no output; any other failure is unread.
+    const resolves = (rev: string): boolean => {
+      try { return run(['rev-parse', '--verify', '--quiet', '--end-of-options', rev]).length > 0; }
+      catch (e) { if ((e as { status?: number }).status === 1) return false; return unread(e); }
+    };
+    const lines = (args: string[]): string[] => { try { return run(args).split('\n').filter((l) => l !== ''); } catch (e) { return unread(e); } };
+    let branch = '';
+    try { branch = run(['rev-parse', '--abbrev-ref', 'HEAD']); } catch (e) { unread(e); }
+    let upstream = '';
+    try { upstream = run(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']); } catch (e) { if (gitTimedOut(e)) unread(e); }
+    const remotes = lines(['remote']);
+    const named = wip.pushPositionals(push.argv || [])[0];
+    // A positional remote wins over --repo (git's own rule); with neither, the upstream's remote.
+    const remote = (named !== undefined && remotes.includes(named) ? named : wip.repoFlagValue(push.argv || []) ?? remotes.find((r) => upstream.startsWith(`${r}/`))) ?? 'origin';
+    const upBranch = upstream.startsWith(`${remote}/`) ? upstream.slice(remote.length + 1) : null;
+    // A switch or checkout that moves HEAD ahead of the push: refused when HEAD starts on a wip/ branch, or when the branch it moves to holds a wip: commit.
+    for (const mover of before.filter((c) => wip.movesHead(c.sub, c.argv || [], wip.isWipBranch(branch)))) {
+      let carries = wip.isWipBranch(branch);
+      let target = wip.headTarget(mover.argv || []);
+      // `-` and `@{-N}` name an earlier branch: git says which, before the command runs; no such branch means the switch fails and moves nothing.
+      const previous = wip.previousBranchRef(target);
+      if (!carries && previous !== null) {
+        try { target = run(['rev-parse', '--abbrev-ref', previous]); } catch (e) { if (gitTimedOut(e)) unread(e); target = null; }
+      }
+      // a move back to a wip/ branch carries its own commits, wherever the push then sends HEAD
+      if (!carries && target !== null && wip.isWipBranch(target)) carries = true;
+      if (!carries && target !== null && resolves(`refs/heads/${target}`)) {
+        let up = '';
+        try { up = run(['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${target}@{u}`]); } catch (e) { if (gitTimedOut(e)) unread(e); }
+        // an upstream that is a local branch has no remote-tracking ref: the remote's branch of the name stands in, else the commits no remote holds
+        const base = [up !== '' ? `refs/remotes/${up}` : '', `refs/remotes/${remote}/${target}`].filter((ref) => ref !== '').find((ref) => resolves(ref));
+        const range = base !== undefined
+          ? ['log', '--format=%s', '--end-of-options', `${base}..refs/heads/${target}`]
+          : ['log', '--format=%s', '--not', '--exclude=*/wip/*', '--remotes', '--not', '--end-of-options', `refs/heads/${target}`];
+        carries = wip.wipOntoNonWip([{ dst: target, subjects: lines(range) }]) !== null;
+      }
+      if (carries) refuseMover(mover, 'moves HEAD');
+    }
+    const found = wip.pushTargets(push.argv || [], branch, upBranch, remotes);
+    const refs = found.kind === 'all' ? lines(['for-each-ref', '--format=%(refname:short)', 'refs/heads']).map((name) => ({ src: name, dst: name })) : found.targets;
+    const targets: Array<{ dst: string, subjects: string[] }> = [];
+    for (const { src, dst } of refs) {
+      if (src !== 'HEAD' && resolves(`refs/tags/${src}`)) continue;
+      // a branch an earlier call of the command makes does not exist yet: it starts at HEAD
+      let from = src;
+      if (!resolves(`${src}^{commit}`)) {
+        if (before.length === 0) unread(new Error(`the pushed source ${src} does not resolve`));
+        from = 'HEAD';
+      }
+      const range = resolves(`refs/remotes/${remote}/${dst}`)
+        ? ['log', '--format=%s', '--end-of-options', `refs/remotes/${remote}/${dst}..${from}`]
+        : ['log', '--format=%s', '--not', '--exclude=*/wip/*', '--remotes', '--not', '--end-of-options', from];
+      targets.push({ dst, subjects: lines(range) });
+    }
+    const hit = wip.wipOntoNonWip(targets);
+    if (hit) {
+      global.BLOCK_DETAIL = { branch: consts.WIP_ONTO_BRANCH };
+      blockCall(payload, 'route', wip.wipOntoText(hit), consts.WIP_ONTO_ROUTE);
+    }
+  }
+}
 if (publishMatch) {
   // The denial names the VERB that made the act a publish, never a slice of the command (B7, session audit 2026-11-27): a
   // slice carried a substitution's text and, once, a credential in a remote URL.
   const act = publishVerb(publishMatch);
   const isGitPush = publishMatch.git;
+  if (isGitPush && !publishMatch.hidden) refuseWipPush();
   // a dry run publishes nothing (the push's own argv), and neither does a push with nothing ahead of its upstream - each
   // only as the command's one act (pushAlone)
   const alone = isGitPush && pushAlone(publishMatch.call);
@@ -2535,6 +2628,53 @@ if ((commitMatch as CommitMatch).call && gitTop && !(projectDir && gitTop === to
   }
   if (under && detached) process.exit(0);
 }
+// The wip pass (stack-auto-run plan, task 4): while the user is away under auto-run, a commit of a failed step's work onto a wip
+// branch this session's `plan-status.js fail --wip-branch` recorded passes with no receipt. The staged scan above already ran.
+// Every fact is read from the command, the repo, the stamp and the transcript as they are; one that cannot be read - git, a
+// record file, the transcript, a sibling module - is no pass and the gate goes on as before. The MCP commit tool never passes.
+function wipPassBranch(): string | null {
+  const call = commitCall;
+  const sid = String(payload.session_id || '');
+  const transcript = payload.transcript_path;
+  if (!call || isMcpCall || !layout || !gitTop || !sid || typeof transcript !== 'string' || gitRead.unreadAt >= 0) return null;
+  if (payload.tool_name !== 'Bash' && payload.tool_name !== 'PowerShell') return null;
+  if (!fs.statSync(transcript).isFile()) return null;
+  const wip = require('./guard-ungated-commit-wip.mts') as typeof import('./guard-ungated-commit-wip.mts');
+  const p = prelude();
+  const branch = execFileSync(...gitSafe(['symbolic-ref', '-q', '--short', 'HEAD'], { cwd: gitTop, timeout: gitTimeout(), stdio: ['ignore', 'pipe', 'ignore'] })).toString().trim();
+  // The engine roots its record where the Bash tool's cwd finds the install (the main checkout, for a session in a linked worktree,
+  // where the Bash env carries no CLAUDE_PROJECT_DIR) and this hook's own project dir may be the worktree: read both files.
+  const rootsOfRecord = [...new Set([projectDir || root, layout.projectRootOf(String(payload.cwd || root)).project])];
+  const recorded = rootsOfRecord.flatMap((at) => {
+    let text = '';
+    try { text = fs.readFileSync(layout.wipBranchesFile(at, sid), 'utf8'); } catch { return []; }
+    return text.split('\n').flatMap((line) => {
+      try { const row = JSON.parse(line); return row && [row.branch, row.plan, row.task, row.at].every((v) => typeof v === 'string' && v) ? [row.branch as string] : []; } catch { return []; }
+    });
+  });
+  const words = sw.commandWords(command, parsed).map((w) => (w.via === null ? w.name : `${w.via}:${w.name}`));
+  const rawCommand = String((payload.tool_input || {}).command || '');
+  const facts = {
+    autoRun: p.autoRunFor(payload), away: p.userAway(payload), branch, recorded, argv: call.argv,
+    othersOnlyAdd: wip.onlyAddsBesideCommit(calls, call, words, parsed?.assignEvents?.length ?? 1, { raw: rawCommand, expanded: command }),
+  };
+  return wip.wipPass(facts) ? branch : null;
+}
+// One `mode: probe` row in the block ledger: the branch, never the message.
+function wipPassRow(branch: string) {
+  try {
+    const consts = require('./guard-ungated-commit-wip-constants.mts') as typeof import('./guard-ungated-commit-wip-constants.mts');
+    const dir = (layout as typeof import('./layout.mts')).statsPath(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), ['hook-blocks']);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.appendFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
+      ts: new Date().toISOString(), hook: path.basename(ENTRY_FILE), event: payload.hook_event_name || payload.tool_name || '', tool: payload.tool_name || '',
+      agent: payload.agent_id || null, mode: 'probe', kind: consts.WIP_PASS_KIND, reason: consts.WIP_PASS_REASON, detail: { branch },
+    }) + '\n');
+  } catch { /* a lost row is a lost measurement */ }
+}
+let wipBranch: string | null = null;
+try { wipBranch = wipPassBranch(); } catch { wipBranch = null; }
+if (wipBranch) { wipPassRow(wipBranch); process.exit(0); }
 // Trivial-diff exemption: total churn across this session's change - this commit plus what the session's
 // earlier trivial commits took in (barSet, above; the whole uncommitted tree when no session start can be read).
 // A chained `git add && git commit` stages mid-command, so the commit's set reads the add's own paths.

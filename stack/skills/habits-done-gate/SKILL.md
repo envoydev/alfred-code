@@ -42,12 +42,15 @@ close all run on this one gate.
    to go green.
 5. **Report the edges.** Say what changed and what deliberately did not. Cannot run it? Say so,
    never silently skip: 'not run - <why>' is a result, 'done' over an unrun change is not.
+   Hold each clause of the ask against the change, and name each clause not built - green tests do not
+   show the ask was met. The ask is the user's words, the plan's `Asked:` line, or in a seat its brief and the
+   card's `acceptance:` where it has one. Name every red test in the run, a red one this change did not cause too.
 
 ## Signs the gate was skipped
 
 Go back to step 1 on any of these:
 
-- 'Should pass now' or 'this fixes it', with no run after the change.
+- 'Should pass now', 'probably', 'seems to', 'looks correct' or 'this fixes it', with no run since the last edit.
 - A run quoted from before the last edit.
 - A green claim over a red run, an unread run, or a pipe that hid the verdict.
 - A claim about a named test, or about all the failures, resting on a `head` of the log that never printed it.

@@ -22,7 +22,7 @@ import * as hide from '../workspace-include/hide.mts';
 import * as brand from './brand.mts';
 import * as settingsKeys from './settings-keys.mts';
 import { readSettings } from './settings.mts';
-import { OBJECT_PATH, SKILL_HIDDEN, SKILL_SHOWN, LAST_ROW } from './settings-keys-constants.mts';
+import { KEY_PATH, OBJECT_PATH, SKILL_HIDDEN, SKILL_SHOWN, LAST_ROW } from './settings-keys-constants.mts';
 import { RULES_DIR_PARTS } from './native-rules-constants.mts';
 
 export type Log = (line: string) => void;
@@ -124,7 +124,7 @@ export function syncSkillKeys(ctx: Ctx): { created: boolean }
     const prior = settingsMap['settings.local.json'] || {};
     const { want, said } = skillKeys(ctx, { prior });
     for (const line of said) ctx.log(`  ${line}`);
-    if (!Object.keys(want).length && !Object.keys(prior).some((row) => settingsKeys.KEY_PATH.test(row))) return { created: false };
+    if (!Object.keys(want).length && !Object.keys(prior).some((row) => KEY_PATH.test(row))) return { created: false };
     let before = null;
     try { before = fs.readFileSync(file); }
     catch (err) { if (!err || (err as NodeJS.ErrnoException).code !== 'ENOENT') { ctx.note(`settings.local.json could not be read (${err && (err as NodeJS.ErrnoException).code}) - its ${OBJECT_PATH.skillOverrides} keys are left as they are`); return { created: false }; } }
@@ -135,11 +135,11 @@ export function syncSkillKeys(ctx: Ctx): { created: boolean }
         const row = settingsKeys.keyRow(OBJECT_PATH.skillOverrides, name);
         if (want[name] === childrenOnly.NAME_ONLY && Object.hasOwn(got.rows, row) && !Object.hasOwn(prior, row)) ctx.log(childrenOnly.trimLogLine(name));
     }
-    const others = Object.fromEntries(Object.entries(prior).filter(([row]) => !settingsKeys.KEY_PATH.test(row)));
+    const others = Object.fromEntries(Object.entries(prior).filter(([row]) => !KEY_PATH.test(row)));
     // The ledger's own order (alfred-code-command.mts ledgerOf): the other rows, the keys, then the memory row last.
     const { [LAST_ROW]: lastRow, ...beforeLast } = others;
     const local = { ...beforeLast, ...got.rows, ...(lastRow === undefined ? {} : { [LAST_ROW]: lastRow }) };
-    const keysNow = (rows: Rows): string => Object.entries(rows).filter(([row]) => settingsKeys.KEY_PATH.test(row)).map(([row, hash]) => `${row}=${hash}`).sort().join(',');
+    const keysNow = (rows: Rows): string => Object.entries(rows).filter(([row]) => KEY_PATH.test(row)).map(([row, hash]) => `${row}=${hash}`).sort().join(',');
     if (!got.changed && keysNow(prior) === keysNow(got.rows)) return { created: false };
     const next: Record<string, Rows> = { ...settingsMap, 'settings.local.json': local };
     if (!Object.keys(local).length) delete next['settings.local.json'];

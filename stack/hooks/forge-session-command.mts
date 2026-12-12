@@ -25,7 +25,11 @@ interface Hints { clis?: Record<string, string>; kinds?: Record<string, string>;
 interface Profile { host: string | null; kind: string | null; remote: string | null; clis: string[]; mcp: string[]; root: string }
 interface ProfileView { host: string | null; kind: string | null; remote: string | null; clis?: string[]; mcp?: string[] }
 interface PlanOptions { platform?: string; hasBrew?: boolean; env?: NodeJS.ProcessEnv }
-interface CliPlan { action: 'none' | 'present' | 'brew' | 'manual'; cli?: string; formula?: string; after?: string[] | null; how?: string | undefined; need?: string }
+type CliPlan =
+  | { action: 'none' }
+  | { action: 'present'; cli: string }
+  | { action: 'brew'; cli: string; formula: string; after: string[] | null; how: string | undefined }
+  | { action: 'manual'; cli: string; need: string; how: string };
 interface HookPayload { hook_event_name?: string; cwd?: string }
 
 // The classifier engine beside it; an install without it says nothing (fail-open, like a missing prelude).

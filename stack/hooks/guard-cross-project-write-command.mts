@@ -48,6 +48,8 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { HOME, INTERPRETER_SHELL_FAMILY, INTERPRETER_VALUE_OPTIONS, expandTilde, nearestRepoRoot, recordKind, sqliteTarget, untrackedLocal } from './guard-cross-project-write-helpers.mts';
+
 const ENTRY_FILE = fileURLToPath(new URL('./guard-cross-project-write.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
@@ -109,22 +111,7 @@ const PLUGIN_ONLY = off || cursorOff;
 // B6 (session audit fixes): a `sqlite3` database and an interpreter's path argument past the workspace ask like a write.
 const SQLITE_VERB = /^sqlite3?$/;
 const INTERPRETER_VERB = /^(?:python[\d.]*|node|ruby|perl|bash|sh)$/;
-const SQLITE_VALUE_OPTIONS = new Set(['-cmd', '-init', '-separator', '-newline', '-nullvalue', '-vfs', '-mmap', '-pagecache', '-lookaside', '-maxsize', '-nonce', '-afl']);
-const SQLITE_READ_ONLY_OPTION = /^--?readonly$/;
-const SQLITE_MEMORY_DATABASE = /^(?::memory:|)$/;
-const SQLITE_URI_PREFIX = /^file:/i;
-const SQLITE_READ_ONLY_QUERY = /(?:^|&)(?:mode=ro|immutable=1)(?:&|$)/;
 const INTERPRETER_FAMILY = Object.freeze({ python: /^python/, node: /^node$/, ruby: /^ruby$/, perl: /^perl$/ });
-const INTERPRETER_SHELL_FAMILY = 'shell';
-// The options that take the next word as their value, per interpreter: `-e` is code to node, ruby and perl but errexit
-// to a shell, and `-E` ignores the environment in python. A word after a switch is then still a script.
-const INTERPRETER_VALUE_OPTIONS = Object.freeze({
-  python: new Set(['-c', '-m', '-W', '-X']),
-  node: new Set(['-e', '-p', '-r', '--eval', '--print', '--require', '--import', '--input-type']),
-  ruby: new Set(['-e', '-r', '-I']),
-  perl: new Set(['-e', '-E', '-m', '-M', '-I']),
-  [INTERPRETER_SHELL_FAMILY]: new Set(['-c', '-o']),
-});
 const SYSTEM_TOOL_ROOTS = Object.freeze(['/usr', '/bin', '/sbin', '/opt', '/etc', '/dev', '/System', '/Library', '/Applications', '/private/etc']);
 // The Windows system folders, named by the environment (L1-16): the compare folds case on win32, where a path's case is free.
 const WINDOWS_SYSTEM_ROOT_ENV = Object.freeze(['ProgramFiles', 'ProgramFiles(x86)', 'ProgramW6432', 'SystemRoot', 'windir']);
@@ -196,21 +183,6 @@ function blockCall(input: Payload, cls: string, text: string, route?: string) {
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
-
-// The project root is CLAUDE_PROJECT_DIR (the harness sets it for every hook). Without it - a
-// manual wiring, a test - the nearest ancestor of the session cwd holding a .git is the root,
-// because the cwd itself may be a SUBDIRECTORY the session cd-ed into, and taking that as the
-// root called the project's own sibling folder 'outside' (reproduced).
-function nearestRepoRoot(dir: string): string | null {
-  let d = path.resolve(dir);
-  for (let i = 0; i < 64; i++) {
-    if (fs.existsSync(path.join(d, '.git'))) return d;
-    const parent = path.dirname(d);
-    if (parent === d) return null;
-    d = parent;
-  }
-  return null;
-}
 const cwd0 = payload.cwd || process.cwd();
 const root = process.env.CLAUDE_PROJECT_DIR || nearestRepoRoot(cwd0) || cwd0;
 if (!root || !fs.existsSync(root)) process.exit(0); // no resolvable root - nothing to compare against
@@ -272,12 +244,6 @@ function realish(p: string): string {
   return out;
 }
 const ROOT = real(root);
-const HOME = os.homedir() || '';
-// `~\\x` is the Windows spelling of the same thing, and ALFRED_CODE_ALLOW_WRITE_OUTSIDE is
-// where a user writes one by hand - unexpanded, the allowance stays a literal `~...` string,
-// matches no path, and the tree the project genuinely owns is blocked (measured on windows-latest).
-const expandTilde = (p: string): string => (p === '~' || p.startsWith('~/') || (process.platform === 'win32' && p.startsWith('~\\')))
-  && HOME ? path.join(HOME, p.slice(1)) : p;
 
 // Anything under one of these may be written even though it is outside the project: the
 // session's own scratch, the account-level Claude config (memory writes land here - blocking
@@ -455,21 +421,6 @@ function memberMemory(t: string): MemberMemory | null {
   const hit = members.find((m) => memInside(t, m.dir)) || (GLOB_CHAR.test(String(t)) && members.find((m) => globReaches(t, m.dir)));
   return hit && !own.some((o) => memInside(o, hit.dir) && memInside(t, o)) ? hit : null;
 }
-// The memory folder the user's own settings name outside the account dir (the managed or account settings.json, or a
-// settings.local.json git does not track - never a file a clone can carry), whatever the switch says - unless it holds
-// the project or the home folder, which would swallow the gate (the containment rule above).
-// Claude Code's own test (permissions docs, 'When your local settings file needs trust'): a file git tracks, or one under
-// a symlinked `.claude`, is the repository's - and so is one in a repository nested at `.claude` (a submodule). Untracked
-// = a plain file in a real `.claude` and git answering 'no match' (exit 1) with no inherited GIT_* variable steering it;
-// a tracked or staged file, no git or a timeout trusts nothing. Asked only when that file holds a valid setting the
-// managed ones do not override.
-function untrackedLocal(file: string): boolean {
-  const dir = path.dirname(file);
-  const claude = fs.lstatSync(dir, { throwIfNoEntry: false });
-  if (!claude || !claude.isDirectory() || fs.existsSync(path.join(dir, '.git'))) return false;
-  if (!fs.lstatSync(file, { throwIfNoEntry: false })?.isFile()) return false;
-  try { return (require('./mode-settings.mts') as typeof import('./mode-settings.mts')).localGitStatus(file) === 1; } catch { return false; }
-}
 // The memory folder the user's own settings name (real path), asked once: the write half's ownMemory and the read half's
 // trustedReadMemory both read it, and each ask can start git.
 let memoryFolder: string | null | undefined;
@@ -629,10 +580,6 @@ function intoRecords(dir: string): boolean {
   if (!PROJECTS_DIR || !inside(dir, PROJECTS_DIR)) return false;
   try { return fs.readdirSync(dir).some((n) => RECORD_FILE.test(n)); } catch { return false; }
 }
-// What a target does to a record: `remove` (rm, rmdir, a move's source, PowerShell's remove and move), `into` (a copy or
-// move destination) or a plain write.
-const recordKind = (what: string, verb?: unknown): 'into' | 'remove' | null => (what === 'a copy/move destination' ? 'into'
-  : what === 'a move OUT of another project' || /^(?:rm|rmdir|rimraf|move-item|mi|move)$/i.test(String(verb || '')) ? 'remove' : null);
 function recordAt(target: string, kind: string | null): string | null {
   const t = realish(target);
   if (TRANSCRIPT && fold(t) === fold(TRANSCRIPT)) return t;
@@ -1073,30 +1020,6 @@ function judge(rawIn: string, index: number, what: string, verb?: string) {
   if (/[*?\[]/.test(otherProjectName(abs)) && !memberMemory(realish(abs))) return;
   // name the token the session wrote unless a cd moved it - then the resolved path says where it lands
   block(what, explicit ? raw : abs, abs);
-}
-// The database a `sqlite3` call opens: the first word that is no option (a value option takes the word after it). `{ path,
-// readOnly }`, or null for `:memory:`, a temporary database and a call that names none. A `file:` URI is read down to its
-// path; `-readonly`, `mode=ro` and `immutable=1` make the open a read, which this half leaves to the read half.
-function sqliteTarget(argv: string[]): { path: string, readOnly: boolean } | null {
-  let readOnly = false;
-  for (let at = 0; at < argv.length; at++) {
-    const word = (argv[at] as string);
-    if (word === '--') return databaseOf(argv[at + 1], readOnly);
-    if (!word.startsWith('-')) return databaseOf(word, readOnly);
-    if (SQLITE_READ_ONLY_OPTION.test(word)) readOnly = true;
-    else if (SQLITE_VALUE_OPTIONS.has(word.replace(/^--/, '-'))) at++;
-  }
-  return null;
-}
-function databaseOf(word: unknown, readOnly: boolean): { path: string, readOnly: boolean } | null {
-  if (typeof word !== 'string' || SQLITE_MEMORY_DATABASE.test(word)) return null;
-  if (!SQLITE_URI_PREFIX.test(word)) return { path: word, readOnly };
-  const [location, query = ''] = word.replace(SQLITE_URI_PREFIX, '').split('?', 2);
-  const filePath = (location as string).replace(/^\/\/[^/]*(?=\/)/, '');
-  let decoded = filePath;
-  try { decoded = decodeURIComponent(filePath); } catch { /* the path as written */ }
-  if (SQLITE_MEMORY_DATABASE.test(decoded)) return null;
-  return { path: decoded, readOnly: readOnly || SQLITE_READ_ONLY_QUERY.test(query) };
 }
 // The words of an interpreter call that name an existing path, read from `cwd` where a word is relative. An option is no
 // path and a value option of that interpreter (`-c`, `-e`: code) takes the next word; no script body is read. `exists` is

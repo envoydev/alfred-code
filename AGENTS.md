@@ -30,7 +30,7 @@ npm install                            # first in a fresh clone
 npm run lint                           # scripts/lint-skills.mts - manifest, parity, house voice, the always-on budget
 npm test                               # scripts/run-tests.mts - the whole suite, minutes; run it in the background
 npm run typecheck                      # tsc over the roots: the .mts code and the // @ts-check JavaScript
-node --test scripts/<name>.test.mts    # one test file (.test.js until its batch converts it)
+node --test tests/<name>.test.mts      # one test file (the suite lives in tests/; shared helpers stay in scripts/)
 npm run kit:check                      # the files claude-kit manages are unedited, and no CLAUDE.md hides this file
 npm run gate                           # lint and test on the committed tree: macOS, Linux (Docker), Windows (a VM)
 npm run plugin-manifest                # regenerate the root .claude-plugin/plugin.json after a version bump
@@ -41,7 +41,7 @@ npm run plugin-manifest                # regenerate the root .claude-plugin/plug
 The mechanism notes for each part live in a path-scoped rule in `.claude/rules/` and load when you edit its files. Read the named rule before you change that part; it holds the why, the measurements and the edge cases this file leaves out.
 
 - `stack/skills/` (library skills, each copied per pick), `stack/agents/` (45 seats, stored per project and linked like skills - the core carries none), `stack/rules/` (eighteen shipped rules) and `stack/AGENTS.template.md` (the per-project instruction skeleton): `repo-catalog.md`.
-- `stack/hooks/` - nineteen hooks (the rule loader `rules-session.js` among them) folded into the core `alfred-code` plugin, generated from the manifest's `hooks[]`: `repo-hooks.md`.
+- `stack/hooks/` - twenty-one hooks (the rule loader `rules-session.js` among them) folded into the core `alfred-code` plugin, generated from the manifest's `hooks[]`: `repo-hooks.md`.
 - `scripts/install/` - THE INSTALLER, the ONLY route, one `node` command on every OS - and `setup-plugin/`, the ten commands (the six guided ones and the four `mode/` switches) and the router skill. The delivery-surfaces table, the install stamp and the snapshot gotchas are there too: `repo-installer.md`.
 - `stack/mcp/` - the record of the MCP servers the stack shipped until 2.10.1 and the retire path that takes them out of an older install: `repo-mcp.md`.
 - Memory levels, the docs root, the data root and the two stores: `repo-memory-data.md`.
@@ -66,6 +66,19 @@ The mechanism notes for each part live in a path-scoped rule in `.claude/rules/`
   what proves Linux and Windows. This is the session's own step: the pre-push hook stays off.
 - **Commits carry no trace of the agent** - no co-author trailer, session link or 'Generated with' line. The rule is
   `.claude/rules/commits.md`, shared by every repo claude-kit serves.
+- **Security lens.** Before you brief a reviewer - a task review or a whole-branch review - run
+  `git diff --name-only <base>`. Where it names `stack/hooks/`, `setup-plugin/hooks/`, `scripts/install/` or `scripts/run-dir-gate/`, paste
+  the block below verbatim into the brief; a seat never finds it alone. Where the seat has no Bash, run the
+  `git ls-files` line yourself and paste its output under the block. Why: the A/B of 2026-12-10 replayed two guard
+  bugs this repo shipped - a timeout fail-open its comment called intended, graded Minor even by a full security
+  lens, and a read guard blind to the repo's own `.mts` - and the full lens cost 9% more tokens for one weak hit.
+
+  ```text
+  Security lens - this diff touches a guard, a hook or the installer.
+  - Fail-open: for each call the code makes that can fail (git, a child process, the file system, a JSON parse, a timeout, a missing helper file), state what happens when it throws, times out or returns empty. A path that lets the guarded action through is Critical, whatever the code's comment says - a 'never block on our own failure' included.
+  - File kinds: list the kinds the guard keys on (extensions, tool names, matchers). Compare them with the kinds the repo holds (git ls-files | sed 's/.*\.//' | sort | uniq -c) and the kinds the diff adds. A kind in the repo or the diff that reaches the guarded action without the check is Critical.
+  - Each Critical names the input that reaches it.
+  ```
 - **Public repo.** No private project names or absolute local paths in tracked files.
 - **The 1.x name is gone, never reused.** Every install moved onto `alfred-code` (the user's ruling of
   2026-10-07), so no reader of the old spellings is left - not the env prefix, the stamp, the marketplace

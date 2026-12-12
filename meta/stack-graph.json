@@ -1162,8 +1162,10 @@
       "guard-stop-contract",
       "guard-unapproved-dispatch",
       "guard-ungated-commit",
+      "guard-web-command",
       "history-session",
       "instrument-tool-usage",
+      "permission-park",
       "preferences-session",
       "rules-session"
     ]

@@ -6,6 +6,9 @@ paths:
   - "scripts/lint-mcp-tools.mts"
   - "scripts/refresh-mcp-pins.mts"
   - "scripts/build-marketplace.mts"
+  - "tests/lint-mcp-tools*"
+  - "tests/refresh-mcp-pins*"
+  - "tests/build-marketplace*"
 ---
 
 # MCP servers - the record and the retire path
@@ -21,7 +24,7 @@ The stack ships, registers and launches no MCP server since 2.10.1 (the user's r
 
 ## The retire path (update and uninstall)
 
-The first update onto 2.10.1 or later (`mcp.dueRetired`, the stamp's release before the row's `retiredIn`) takes out what an earlier release left; `scripts/install-mcp-retire.test.mts` and `scripts/install-mcp-migrate.test.mts` pin it.
+The first update onto 2.10.1 or later (`mcp.dueRetired`, the stamp's release before the row's `retiredIn`) takes out what an earlier release left; `tests/install-mcp-retire.test.mts` and `tests/install-mcp-migrate.test.mts` pin it.
 
 - **Plugins:** each retired server plugin is uninstalled as `name@<row's marketplace>` at the scopes the stack put it (`plugins.prunedRetired`); a row at another scope is kept and named, and a stale `enabledPlugins` key no record reaches leaves the project's settings (`plugins.dropStaleRetired`).
 - **Registrations** (`alfred-code.js retireMcps`): a copy-route row goes only where the stack vouches for it - the ledger's row unchanged, or with no ledger, and at local and user scope, the release template's exact shape (`mcp.exactStack`). Anything else under the name is the user's: kept and named once with `claude mcp remove <name> -s <scope>`. A registration under an original name (`mcp.ADD_BACK_NAMES`) is the user's add-back, never pruned or named.

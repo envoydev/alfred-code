@@ -119,7 +119,7 @@
         },
         {
           "file": "scripts/stamp-docs-root-command.mts",
-          "marker": "return envOf(env, 'DOCS_PATH') || `${require('../stack/mcp/data-root.mts').dataRootOf({ projectDir: path.dirname(claudeDir) }).root}/docs`;"
+          "marker": "return envOf(env, 'DOCS_PATH') || `${dataRootOf({ projectDir: path.dirname(claudeDir) }).root}/docs`;"
         },
         {
           "file": "stack/hooks/guard-unapproved-dispatch-command.mts",
@@ -3664,7 +3664,7 @@
           "marker": "const BUDGET = 900;"
         },
         {
-          "file": "scripts/analyze-usage-command.mts",
+          "file": "scripts/analyze-usage/constants.mts",
           "marker": "const ANSWER_BUDGET = 900;"
         }
       ]
@@ -3857,10 +3857,6 @@
         "marker": "block telemetry (shared by every guard hook; keep the copies identical)"
       },
       "sites": [
-        {
-          "file": "stack/hooks/communication-reminder-command.mts",
-          "marker": "block telemetry (shared by every guard hook; keep the copies identical)"
-        },
         {
           "file": "stack/hooks/guard-catastrophic-rm-command.mts",
           "marker": "block telemetry (shared by every guard hook; keep the copies identical)"
@@ -4149,7 +4145,7 @@
       ]
     },
     "where-to-run-ask-threshold": {
-      "_note": "The guided commands' step-0 'where to run it' ask is THRESHOLDED, not unconditional: it fires only past the same trigger guard-fresh-session-start.js uses (the resolved window's own tier trigger - ALFRED_CODE_CONTEXT_WINDOW_FOR_1M, default 400000, _FOR_300K, default 280000, or _FOR_200K, default 180000; the window is the model's own capacity and takes the largest tier it reaches, and a session with no tier - an unlisted model, a window under 200k, a tier left unset - takes ALFRED_CODE_CONTEXT_WINDOW_DEFAULT, default 180000, as the trigger itself), or when that hook has already injected it. Below the trigger, or with no readable context figure at all, the run starts silently - measured: the unconditional prose form fired on the FIRST message of a brand-new session, twice in one run, with no number behind it. The hook owns the trigger; each command body restates it so the walk and the gate can never sit on different numbers. update.md carries no copy: its step 0 acts on the hook note alone and never measures (audit 2026-10-11, session 5e550049: a prose-measured step 0 narrated its own skip), and setup-plugin.test.mts holds the note text it quotes to the hook.",
+      "_note": "The guided commands' step-0 'where to run it' ask is THRESHOLDED, not unconditional: it fires only past the same trigger guard-fresh-session-start.js uses (the resolved window's own tier trigger - ALFRED_CODE_CONTEXT_WINDOW_FOR_1M, default 400000, _FOR_300K, default 280000, or _FOR_200K, default 180000; the window is the model's own capacity and takes the largest tier it reaches, and a session with no tier - an unlisted model, a window under 200k, a tier left unset - takes ALFRED_CODE_CONTEXT_WINDOW_DEFAULT, default 180000, as the trigger itself), or when that hook has already injected it. Below the trigger, or with no readable context figure at all, the run starts silently - measured: the unconditional prose form fired on the FIRST message of a brand-new session, twice in one run, with no number behind it. The hook owns the trigger; init.md restates it so the walk and the gate can never sit on different numbers. configure.md and validate.md carry no copy: they run scripts/context-gate.js, which reads the trigger from fresh-session.mts itself. update.md carries no copy: its step 0 acts on the hook note alone and never measures (audit 2026-10-11: a prose-measured step 0 narrated its own skip), and setup-plugin.test.mts holds the note text it quotes to the hook.",
       "owner": {
         "file": "stack/hooks/fresh-session.mts",
         "marker": "The trigger is an ABSOLUTE token count per WINDOW TIER"
@@ -4157,14 +4153,6 @@
       "sites": [
         {
           "file": "setup-plugin/commands/init.md",
-          "marker": "or when that hook has already injected the ask into this turn"
-        },
-        {
-          "file": "setup-plugin/commands/configure.md",
-          "marker": "or when that hook has already injected the ask into this turn"
-        },
-        {
-          "file": "setup-plugin/commands/validate.md",
           "marker": "or when that hook has already injected the ask into this turn"
         }
       ]
@@ -6585,7 +6573,7 @@
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/skills/mode-output-scoring/scripts/scorecard-command.mts",
+          "file": "stack/skills/mode-output-scoring/scripts/scorecard-effects.mts",
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         }
       ]
@@ -6868,16 +6856,42 @@
         }
       ]
     },
+    "glob-to-regex": {
+      "_note": "The docs engine's glob to regex ('**' crosses segments, a bare '*' stops at one). docs-command.mts ships alone beside the engine copy and preferences-session-paths.mts ships with the plugin, so neither can import the other.",
+      "owner": {
+        "file": "stack/hooks/docs-command.mts",
+        "marker": "const globRe = (g: string) => new RegExp(`^${g.split('**').map((part) => part.replace(/[.+^${}()|[\\]\\\\]/g, '\\\\$&').replace(/\\*/g, '[^/]*')).join('.*')}$`);"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/preferences-session-paths.mts",
+          "marker": "const globRe = (g: string) => new RegExp(`^${g.split('**').map((part) => part.replace(/[.+^${}()|[\\]\\\\]/g, '\\\\$&').replace(/\\*/g, '[^/]*')).join('.*')}$`);"
+        }
+      ]
+    },
+    "legacy-docs-root": {
+      "_note": "The docs root a release before 2.0.0 read with no key. The installer moves a stranded root from it, and the docs-session hook, which ships alone, reads it to name the files left there.",
+      "owner": {
+        "file": "scripts/install/docs.mts",
+        "marker": "const LEGACY_DOCS_ROOT = '.claude/docs';"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/docs-session-command.mts",
+          "marker": "const LEGACY_DOCS_ROOT = '.claude/docs';"
+        }
+      ]
+    },
     "correction-turn-test": {
       "_note": "The single-turn correction test - a short typed turn that follows an answer of any length and carries a correction marker. communication-reminder.js writes its correction probe row on it, and analyze-usage.js counts the corrections-saved row with it, so the probe rate and the saved share are measured over the SAME turns. The hook reads stdin on load, so the analyzer cannot require it - which is why the analyzer carries a verbatim copy.",
       "owner": {
         "file": "stack/hooks/communication-reminder-command.mts",
-        "marker": "const CORRECTION_STRONG_RE = /^\\W*(?:no|nope|nah|wrong|incorrect|not (?:that|this|what|quite|like that|right|correct)|undo|revert|roll ?back)\\b|(?:^|[.,;:!?]\\s*|\\b(?:but|and|please|pls|so|then|also|just)\\s+)(?:do not|don'?t|dont|never|stop \\w+ing)\\b|\\byou (?:did not|didn'?t|didnt|have not|haven'?t|havent|should not|shouldn'?t|forgot|missed|ignored|broke|skipped|removed|deleted|dropped|lost|said|told)\\b|(?<!\\b(?:explain|describe|tell me|show me|clarify|walk me through)\\b[^.!?\\n]{0,40})\\bwhy (?:did |do |are |have |haven'?t |didn'?t |would |were )?you\\b(?! (?:cannot|can'?t|can not|couldn'?t)\\b)|\\bi (?:said|asked|told you|meant|wanted|did not ask|didn'?t ask|never asked|already (?:said|told|asked))\\b|\\b(?:still|again) (?:there|broken|fail\\w*|wrong|the same|red|happen\\w*|error\\w*|doesn'?t|does not|isn'?t|is not|not)\\b|\\bsame (?:error|issue|problem|bug)\\b|\\b(?:that'?s|that is|this is|it'?s|it is) (?:wrong|incorrect|not (?:right|correct|what|how|it))\\b|\\bnot what i\\b|\\bi (?:do not|don'?t|dont|did not|didn'?t) (?:want|need|like)\\b|(?<!\\b(?:because|cause|coz|cuz)\\b[^.,!?\\n]{0,40})(?:\\b(?:does not|doesn'?t|did not|didn'?t) (?:fit|work|help|make sense)\\b|\\bnot working\\b)|\\b(?:too (?:long|much text|verbose|many words|complicated|complex)|a lot of text|less text|shorter|simpler|more concise)\\b/i;\nconst CORRECTION_WEAK_RE = /^\\W*but\\b|^\\W*(?:ok(?:ay)?|yes|yeah|fine|sure|good|right)\\b\\W*but\\b|^\\W*stop\\b|\\binstead\\b|(?<!\\b(?:what|which|how|whether|where|when|who|why)\\b[^.,;:!?\\n]{0,60})\\b(?:it|this|that|they|these|those|there) should(?:n'?t| not| have| be| stay| use| go)\\b/i;\nfunction correctionMarker(text: unknown): string | null {\n  const t = String(text || '').replace(/[‘’]/g, \"'\").trim();\n  const m = t.match(CORRECTION_STRONG_RE) || (!t.includes('?') && t.match(CORRECTION_WEAK_RE));\n  return m ? m[0].trim().slice(0, 40) : null;\n}\n// --- end correction-turn test"
+        "marker": "const CORRECTION_STRONG_RE = /^\\W*(?:no|nope|nah|wrong|incorrect|not (?:that|this|what|quite|like that|right|correct)|undo|revert|roll ?back)\\b|(?:^|[.,;:!?]\\s*|\\b(?:but|and|please|pls|so|then|also|just)\\s+)(?:do not|don'?t|dont|never|stop \\w+ing)\\b|\\byou (?:did not|didn'?t|didnt|have not|haven'?t|havent|should not|shouldn'?t|forgot|missed|ignored|broke|skipped|removed|deleted|dropped|lost|said|told)\\b|(?<!\\b(?:explain|describe|tell me|show me|clarify|walk me through)\\b[^.!?\\n]{0,40})\\bwhy (?:did |do |are |have |haven'?t |didn'?t |would |were )?you\\b(?! (?:cannot|can'?t|can not|couldn'?t)\\b)|\\bi (?:said|asked|told you|meant|wanted|did not ask|didn'?t ask|never asked|already (?:said|told|asked))\\b|\\b(?:still|again) (?:there|broken|fail\\w*|wrong|the same|red|happen\\w*|error\\w*|doesn'?t|does not|isn'?t|is not|not)\\b|\\bsame (?:error|issue|problem|bug)\\b|\\b(?:that'?s|that is|this is|it'?s|it is) (?:wrong|incorrect|not (?:right|correct|what|how|it))\\b|\\bnot what i\\b|\\bi (?:do not|don'?t|dont|did not|didn'?t) (?:want|need|like)\\b|(?<!\\b(?:because|cause|coz|cuz)\\b[^.,!?\\n]{0,40})(?:\\b(?:does not|doesn'?t|did not|didn'?t) (?:fit|work|help|make sense)\\b|\\bnot working\\b)|\\b(?:too (?:long|much text|verbose|many words|complicated|complex)|a lot of text|less text|shorter|simpler|more concise)\\b/i;\nconst CORRECTION_WEAK_RE = /^\\W*but\\b|^\\W*(?:ok(?:ay)?|yes|yeah|fine|sure|good|right)\\b\\W*but\\b|^\\W*stop\\b|\\binstead\\b|(?<!\\b(?:what|which|how|whether|where|when|who|why)\\b[^.,;:!?\\n]{0,60})\\b(?:it|this|that|they|these|those|there) should(?:n'?t| not| have| be| stay| use| go)\\b/i;\nfunction correctionMarker(text: unknown): string | null {\n  const turn = String(text || '').replace(/[‘’]/g, \"'\").trim();\n  const found = turn.match(CORRECTION_STRONG_RE) || (!turn.includes('?') && turn.match(CORRECTION_WEAK_RE));\n  return found ? found[0].trim().slice(0, 40) : null;\n}\n// --- end correction-turn test"
       },
       "sites": [
         {
-          "file": "scripts/analyze-usage-command.mts",
-          "marker": "const CORRECTION_STRONG_RE = /^\\W*(?:no|nope|nah|wrong|incorrect|not (?:that|this|what|quite|like that|right|correct)|undo|revert|roll ?back)\\b|(?:^|[.,;:!?]\\s*|\\b(?:but|and|please|pls|so|then|also|just)\\s+)(?:do not|don'?t|dont|never|stop \\w+ing)\\b|\\byou (?:did not|didn'?t|didnt|have not|haven'?t|havent|should not|shouldn'?t|forgot|missed|ignored|broke|skipped|removed|deleted|dropped|lost|said|told)\\b|(?<!\\b(?:explain|describe|tell me|show me|clarify|walk me through)\\b[^.!?\\n]{0,40})\\bwhy (?:did |do |are |have |haven'?t |didn'?t |would |were )?you\\b(?! (?:cannot|can'?t|can not|couldn'?t)\\b)|\\bi (?:said|asked|told you|meant|wanted|did not ask|didn'?t ask|never asked|already (?:said|told|asked))\\b|\\b(?:still|again) (?:there|broken|fail\\w*|wrong|the same|red|happen\\w*|error\\w*|doesn'?t|does not|isn'?t|is not|not)\\b|\\bsame (?:error|issue|problem|bug)\\b|\\b(?:that'?s|that is|this is|it'?s|it is) (?:wrong|incorrect|not (?:right|correct|what|how|it))\\b|\\bnot what i\\b|\\bi (?:do not|don'?t|dont|did not|didn'?t) (?:want|need|like)\\b|(?<!\\b(?:because|cause|coz|cuz)\\b[^.,!?\\n]{0,40})(?:\\b(?:does not|doesn'?t|did not|didn'?t) (?:fit|work|help|make sense)\\b|\\bnot working\\b)|\\b(?:too (?:long|much text|verbose|many words|complicated|complex)|a lot of text|less text|shorter|simpler|more concise)\\b/i;\nconst CORRECTION_WEAK_RE = /^\\W*but\\b|^\\W*(?:ok(?:ay)?|yes|yeah|fine|sure|good|right)\\b\\W*but\\b|^\\W*stop\\b|\\binstead\\b|(?<!\\b(?:what|which|how|whether|where|when|who|why)\\b[^.,;:!?\\n]{0,60})\\b(?:it|this|that|they|these|those|there) should(?:n'?t| not| have| be| stay| use| go)\\b/i;\nfunction correctionMarker(text: unknown): string | null {\n  const t = String(text || '').replace(/[‘’]/g, \"'\").trim();\n  const m = t.match(CORRECTION_STRONG_RE) || (!t.includes('?') && t.match(CORRECTION_WEAK_RE));\n  return m ? m[0].trim().slice(0, 40) : null;\n}\n// --- end correction-turn test"
+          "file": "scripts/analyze-usage/text.mts",
+          "marker": "const CORRECTION_STRONG_RE = /^\\W*(?:no|nope|nah|wrong|incorrect|not (?:that|this|what|quite|like that|right|correct)|undo|revert|roll ?back)\\b|(?:^|[.,;:!?]\\s*|\\b(?:but|and|please|pls|so|then|also|just)\\s+)(?:do not|don'?t|dont|never|stop \\w+ing)\\b|\\byou (?:did not|didn'?t|didnt|have not|haven'?t|havent|should not|shouldn'?t|forgot|missed|ignored|broke|skipped|removed|deleted|dropped|lost|said|told)\\b|(?<!\\b(?:explain|describe|tell me|show me|clarify|walk me through)\\b[^.!?\\n]{0,40})\\bwhy (?:did |do |are |have |haven'?t |didn'?t |would |were )?you\\b(?! (?:cannot|can'?t|can not|couldn'?t)\\b)|\\bi (?:said|asked|told you|meant|wanted|did not ask|didn'?t ask|never asked|already (?:said|told|asked))\\b|\\b(?:still|again) (?:there|broken|fail\\w*|wrong|the same|red|happen\\w*|error\\w*|doesn'?t|does not|isn'?t|is not|not)\\b|\\bsame (?:error|issue|problem|bug)\\b|\\b(?:that'?s|that is|this is|it'?s|it is) (?:wrong|incorrect|not (?:right|correct|what|how|it))\\b|\\bnot what i\\b|\\bi (?:do not|don'?t|dont|did not|didn'?t) (?:want|need|like)\\b|(?<!\\b(?:because|cause|coz|cuz)\\b[^.,!?\\n]{0,40})(?:\\b(?:does not|doesn'?t|did not|didn'?t) (?:fit|work|help|make sense)\\b|\\bnot working\\b)|\\b(?:too (?:long|much text|verbose|many words|complicated|complex)|a lot of text|less text|shorter|simpler|more concise)\\b/i;\nconst CORRECTION_WEAK_RE = /^\\W*but\\b|^\\W*(?:ok(?:ay)?|yes|yeah|fine|sure|good|right)\\b\\W*but\\b|^\\W*stop\\b|\\binstead\\b|(?<!\\b(?:what|which|how|whether|where|when|who|why)\\b[^.,;:!?\\n]{0,60})\\b(?:it|this|that|they|these|those|there) should(?:n'?t| not| have| be| stay| use| go)\\b/i;\nfunction correctionMarker(text: unknown): string | null {\n  const turn = String(text || '').replace(/[‘’]/g, \"'\").trim();\n  const found = turn.match(CORRECTION_STRONG_RE) || (!turn.includes('?') && turn.match(CORRECTION_WEAK_RE));\n  return found ? found[0].trim().slice(0, 40) : null;\n}\n// --- end correction-turn test"
         }
       ]
     },
@@ -7201,6 +7215,10 @@
         },
         {
           "file": "stack/hooks/guard-ungated-commit.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
+          "file": "stack/hooks/guard-web-command.js",
           "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
         },
         {
@@ -8040,7 +8058,7 @@
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/skills/mode-output-scoring/scripts/scorecard-command.mts",
+          "file": "stack/skills/mode-output-scoring/scripts/scorecard-effects.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
@@ -8479,7 +8497,7 @@
           "marker": "the entry's side marked (Recommended)"
         },
         {
-          "file": "stack/hooks/preferences-session-command.mts",
+          "file": "stack/hooks/preferences-session-needs.mts",
           "marker": "ask the user which wins, the entry\\'s side marked (Recommended)"
         }
       ]
@@ -8924,7 +8942,7 @@
       },
       "sites": [
         {
-          "file": "stack/skills/capture-awareness/scripts/awareness-state-command.mts",
+          "file": "stack/skills/capture-awareness/scripts/awareness-probes.mts",
           "marker": "// listing-key: a drive-letter path case-folded, any other path its real path with its case kept - the plugin listing's own compare (bug 5 of the complexity audit, Task 5's probe)."
         }
       ]

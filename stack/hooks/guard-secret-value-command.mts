@@ -40,7 +40,7 @@ type LedgerDetail = { branch?: unknown, kind?: unknown, [field: string]: unknown
 type ParsedShell = ReturnType<typeof import('./shell-writes.mts').parseShell> & { cds: Array<{ index: number }> };
 type Prelude = typeof import('./hook-prelude.mts');
 declare global {
-  // The masker's budgets; a test's preload sets them (scripts/guard-secret-value.test.mts, 'mask-budget.js'), a run leaves them unset.
+  // The masker's budgets; a test's preload sets them (tests/guard-secret-value.test.mts, 'mask-budget.js'), a run leaves them unset.
   var MASK_BUDGET_MS: unknown;
   var MASK_SLOW_MS: unknown;
 }
@@ -621,6 +621,25 @@ const pairCounts = ([k, v, mode]: Pair) => (mode === 'always' ? isLive(v) : mode
 // A key store is judged by its KIND, never its bytes: a PKCS#12, JKS or KeePass file is binary, and printing it hands
 // the chat what an offline attack needs.
 const isKeyStore = (file: unknown) => KEYSTORE_FILE.test(baseOf(file));
+// Whether a path is a credential file by its NAME alone, with no read: the kinds kindByName calls a pgpass, an htpasswd, a
+// netrc, a token or the secrets store (a dotenv that is no template included), a key store, and a path ending in a
+// well-known home credential file (`.npmrc`, `.pypirc`, `.git-credentials`, `.aws/credentials` among them). For a caller
+// that judges a path it will not open, as the permission-park hook does.
+// The credential files a home folder holds, as paths below it: the well-known list's home rows, and credentialByName's.
+const HOME_CREDENTIALS: readonly string[] = Object.freeze(['.aws/credentials', '.netrc', '.git-credentials', '.npmrc', '.pypirc', '.pgpass', '.docker/config.json', '.kube/config', '.config/gh/hosts.yml']);
+const NAME_KINDS: ReadonlySet<string> = new Set(['pgpass', 'htpasswd', 'netrc', 'token', 'sensitive']);
+// A key or a service account by its own name, with no dot to mark it: an SSH private key, a PEM or key file, a Google client or service
+// account file. A public half (`id_rsa.pub`) is no match.
+const KEY_FILE_NAME = /^(?:id_(?:rsa|dsa|ecdsa|ed25519)(?:_[\w-]+)?|credentials\.json|client_secrets?\.json|service[-_]?account[\w.-]*\.json|.+\.(?:pem|key|ppk))$/i;
+export function credentialByName(file: string): boolean {
+  try {
+    const kind = kindByName(file);
+    if (kind && NAME_KINDS.has(kind)) return true;
+    if (isKeyStore(file) || KEY_FILE_NAME.test(baseOf(file))) return true;
+    const path = String(file).replace(/\\/g, '/').toLowerCase();
+    return HOME_CREDENTIALS.some((rel) => path === rel.toLowerCase() || path.endsWith(`/${rel.toLowerCase()}`));
+  } catch { return true; }   // a name that cannot be read is judged a credential: the caller parks
+}
 // Judge one file by CONTENT: the key that makes it a credential file, or null. JSON first (a
 // settings.json, .mcp.json, appsettings.json), then the formats above, then dotenv (a `.conf` holding `export
 // KEY=value` lines is read both ways); anything else - source code, docs - is never a credential file here (source
@@ -1667,7 +1686,7 @@ const WITHHELD_FAILED = 'output withheld: the masker failed';
 const spentMs = () => Math.round(process.uptime() * 1000);
 const JSON_CONFIG = /(?:^|[\\/])(?:\.mcp\.json|\.claude[\\/]settings[^\\/]*\.json)$/i;
 const WELL_KNOWN: ReadonlyArray<{ at: string, rel: string, kind?: string }> = Object.freeze([
-  ...['.aws/credentials', '.netrc', '.git-credentials', '.npmrc', '.pypirc', '.pgpass', '.docker/config.json', '.kube/config', '.config/gh/hosts.yml'].map((rel) => ({ at: 'home', rel })),
+  ...HOME_CREDENTIALS.map((rel) => ({ at: 'home', rel })),
   ...['settings.json', '.credentials.json'].map((rel) => ({ at: 'config', rel })),
   ...['.env*', '.mcp.json', '.claude/settings.json', '.claude/settings.local.json'].map((rel) => ({ at: 'project', rel })),
   { at: 'project', rel: `${dataRootRel()}/${LEGACY_SECRETS_FILE}`, kind: 'sensitive' },
@@ -1801,6 +1820,9 @@ if (posted || eventIs(payload, 'PostToolUseFailure')) {
   }
   if (payload.tool_name !== 'Bash') done();
   if (!posted) { if (typeof payload.error === 'string') observe(payload.error); done(); }
+  // The web-command guard's clipboard row rides this process: a row of its own would add a node start to every Bash call. What a
+  // clipboard reader printed is kept as a page, state only; PowerShell results never reach here, the known miss.
+  try { (require(pathMod.join(import.meta.dirname, 'guard-web-command-command.mts')) as typeof import('./guard-web-command-command.mts')).clipboardFromMasker(payload as never); } catch { /* the web-command files are absent */ }
   if (res && res.isImage === true) done();
   if (!shaped) {
     const type = res === null ? 'null' : Array.isArray(res) ? 'array' : typeof res;

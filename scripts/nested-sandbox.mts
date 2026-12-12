@@ -49,7 +49,7 @@ export function sandboxEnv(work: string): NodeJS.ProcessEnv
         PATH: `${path.join(work, 'bin')}${path.delimiter}${process.env.PATH}`,
         CLAUDE_STUB_LOG: path.join(work, 'claude-calls.log'), CLAUDE_STUB_PLUGINS: path.join(work, 'plugins.json') });
     for (const key of Object.keys(env)) if (key.startsWith('CLAUDE_CODE_')) delete env[key];
-    return { ...env, ...COPY_ROUTE, ALFRED_CODE_WORKSPACE: '1', ALFRED_CODE_MEMORY_WARM: '0' };
+    return { ...env, ...COPY_ROUTE, ALFRED_CODE_WORKSPACE: '1' };
 }
 
 // The two installs, `repo` and `repo/pkg`; `inspect(repo, run)` sees them with pkg's `.git` gone, `run(args)` being

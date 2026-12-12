@@ -6,7 +6,7 @@ WHEN, this file says WHAT holds. The commands cite it as
 `${CLAUDE_PLUGIN_ROOT}/setup-plugin/references/source-protocol.md`; read it in ONE Bash `cat`, never in ranges
 and never twice. A test caps it, since it rides every later message of the
 run. Two files beside it hold
-the rest, each read only when its case applies: `source-protocol-powershell.md` when the Bash tool cannot run
+the rest, each read only when needed: `source-protocol-powershell.md` when the Bash tool cannot run
 the bash blocks below, and `source-protocol-notes.md` for the why and the rare branches - no plugin cache, a
 failed download, a multi-release gap, a same-version re-release, old version dirs in the cache.
 
@@ -24,7 +24,7 @@ copy, never in the cache.
 It tests its own marker FILE, never `$TMP` (Windows pre-sets a `TMP` variable):
 
 ```bash
-B=${ALFRED_CODE_BOUND:-120}; case $B in *[!0-9]*)B=120;;esac; [ "$B" -ge 1 ] && [ "$B" -le 3600 ] || B=120; exec 3>&2
+B=${ALFRED_CODE_BOUND:-120}; case $B in *[!0-9]*|?????*)B=120;;esac; [ "$B" -ge 1 ] && [ "$B" -le 3600 ] || B=120; exec 3>&2
 bnd() ( perl -e 'alarm shift; exec @ARGV or exit 127' "$B" "$@"; s=$?; [ $s -eq 142 ] && echo "!! $* did not answer in ${B}s" >&3; exit $s )
 command -v perl >/dev/null||bnd() ( "$@" )
 for T in git tr cut mktemp node; do if ! command -v "$T" >/dev/null 2>&1; then echo "MISSING $T on the Bash PATH - nothing resolved"; exit 1; fi; done

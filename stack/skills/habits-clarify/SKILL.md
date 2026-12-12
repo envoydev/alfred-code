@@ -26,6 +26,8 @@ The measurements behind these rules live in `references/evidence.md` - an audit 
    fix it names), and a clause the words leave uncovered is a second reading - asked, or under AUTO
    recorded as a `## Decisions` line naming the dropped half - an uncovered clause otherwise goes
    unbuilt and ships.
+   Look before you ask: a reading the code, the docs or an earlier answer settles is not a reading.
+   Name any cheaper path, conflict or constraint you find while reading, before the build starts.
    One reading left: record the ask verbatim as the requirement and go on to the design - nothing
    to ask.
 2. **Ask one question at a time.** Through AskUserQuestion: the question names the fork and why it
@@ -41,7 +43,8 @@ The measurements behind these rules live in `references/evidence.md` - an audit 
    it before the next question.
 4. **Record the answers verbatim.** They are the requirement the design builds on: the plan's
    `Asked:` line, or the `requirements_source` a dispatched designer receives. A paraphrase loses
-   exactly the detail that was asked about.
+   exactly the detail that was asked about. A default that changes what the user sees is stated as
+   a proposal, never chosen in silence.
 
 ## What is never asked
 

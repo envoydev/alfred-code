@@ -224,9 +224,6 @@ export function seedRun<Result = null, Step = null>(action: string | string[], s
     // runner images set ANDROID_HOME and JAVA_HOME (the 2.4.0 release CI: a settings-file case read the runner's SDK).
     for (const k of ['ANDROID_HOME', 'ANDROID_SDK_ROOT', 'JAVA_HOME']) delete env[k];
     scrubStackEnv(env);
-    // The memory model pre-warm starts the service the snapshot declares (~166MB on a cold machine): off in the
-    // sandbox unless a case switches it on with its own stand-in for uvx.
-    env.ALFRED_CODE_MEMORY_WARM = '0';
     const envAt = (i: number): NodeJS.ProcessEnv =>
     {
         const out: NodeJS.ProcessEnv = { ...env };
@@ -353,7 +350,7 @@ export function updateInstalled(repo: string, { env: extra = {}, source = ROOT, 
     const work = path.dirname(repo);
     const env = { ...scrubStackEnv({ ...process.env }), HOME: work, CLAUDE_CONFIG_DIR: path.join(work, 'acct'),
         PATH: path.join(work, 'bin') + path.delimiter + process.env.PATH, CLAUDE_STUB_LOG: path.join(work, 'claude-calls.log'),
-        CLAUDE_STUB_PLUGINS: path.join(work, 'plugins.json'), ALFRED_CODE_MEMORY_WARM: '0', ...extra };
+        CLAUDE_STUB_PLUGINS: path.join(work, 'plugins.json'), ...extra };
     return execFileSync(process.execPath, [seed, 'update', '--installed-only', '--source', source], { cwd: repo, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 

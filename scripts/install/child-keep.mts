@@ -3,31 +3,21 @@
 // scripts/workspace-include/keep.mts and select.mts. workspace.mts reaches this file only through child-hide.mts,
 // which it requires inside a function.
 
-import { createRequire } from 'node:module';
 import path from 'node:path';
 import * as recordFile from '../../stack/hooks/workspace-file.mts';
 import * as keep from '../workspace-include/keep.mts';
 import * as select from '../workspace-include/select.mts';
 import * as stamp from './stamp-command.mts';
-
-const require = createRequire(import.meta.url);
-const ws = require('./workspace.mts') as unknown as WorkspaceModule;
+import * as ws from './workspace.mts';
 
 type Env = NodeJS.ProcessEnv;
-type WorkspaceRead = ReturnType<typeof import('./workspace.mts').readWorkspace>;
-type SubtreeRows = ReturnType<typeof import('./workspace.mts').subtree>;
+type WorkspaceRead = ReturnType<typeof ws.readWorkspace>;
 type SettleInput = Parameters<typeof keep.settleKept>[0];
 type IgnoreEntry = { category: string, name: string };
 type Rewrite = { root: string, dataRoot?: string | undefined, keptFor: Record<string, string[]> };
 type KeepRead = { storeLines: string[], rewrite: Rewrite[], notes: string[] };
 type BelowOptions = { env?: Env | undefined, dataRoot?: string | undefined, log?: ((line: string) => void) | undefined };
 type ReadKeepArgs = { projectRoot: string, dataRoot?: string | undefined, env?: Env | undefined, log?: ((line: string) => void) | undefined, ownLines: string[], priorOwn?: string[] | null | undefined, priorKept?: string[] | undefined, renamed?: SettleInput['renamed'], retired?: SettleInput['retired'] };
-/** What workspace.js hands over, as far as this file reads it. */
-type WorkspaceModule = {
-  readWorkspace: (projectRoot: string, opts?: { env?: Env | undefined, dataRoot?: string | undefined }) => WorkspaceRead,
-  subtree: (projectRoot: string, opts?: { env?: Env | undefined, maxDepth?: number, log?: (line: string) => void }) => SubtreeRows,
-  writeWorkspace: (projectRoot: string, mutate: (record: { keptFor: unknown }) => unknown, opts?: { dataRoot?: string | undefined, runRoot?: string, plural?: boolean, log?: (line: string) => void }) => { ok: boolean, why?: string },
-};
 
 const quiet = () => {};
 // A kept key is compared with a child the way the hook's `keptLinesFor` does: case folded where the disk folds it.
@@ -84,7 +74,7 @@ export function readKeep({ projectRoot, dataRoot, env = process.env, log = quiet
 
 // The member lines and the keep a root's run holds, from the lock state (`locked` true, false, or neither when no record is read):
 // { lines, memberOwn, keptStore, rewrite, notes }. `readArgs` are `readKeep`'s; the keep is read whether the lock is taken or not.
-export function settleLines({ locked, lines, priorOnly, readArgs }: { locked: boolean | null | undefined, lines: string[], priorOnly: string[], readArgs: ReadKeepArgs })
+export function settleLines({ locked, lines, priorOnly, readArgs }: { locked: boolean | 'off' | null | undefined, lines: string[], priorOnly: string[], readArgs: ReadKeepArgs })
 {
     const split = keep.splitMemberLines({ lines, priorOnly, locked });
     if (typeof locked !== 'boolean') return { ...split, keptStore: priorOnly, rewrite: [], notes: [] };
@@ -116,6 +106,6 @@ export function writeBack(rewrite: Rewrite[], { top, log = quiet }: { top: strin
 }
 
 export const keepOnlyLines = keep.keepOnlyLines;
-export const keptRuleNames = keep.keptRuleNames;
+export const keptStoreRuleNames = keep.keptStoreRuleNames;
 export const memberOnlyRules = keep.memberOnlyRules;
 export const goneRuleNames = keep.goneRuleNames;

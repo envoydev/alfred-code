@@ -1,0 +1,206 @@
+{
+  "schema_version": 1,
+  "skill": "habits-clarify",
+  "sources": [
+    "stack/skills/habits-clarify/SKILL.md"
+  ],
+  "extracted": "2026-12-12",
+  "note": "Offline expectations only, no replay run yet (billed, the user's word first). The task adds discount support to a cart repo whose docs/pricing.md settles most of it (integer cents, a percentage of the total applied before shipping and rounded down, flat shipping) and whose CLAUDE.md does not point at the docs. src/money.js holds an unused percentOff helper that already takes a percentage off in whole cents: the cheaper path D4 asks a run to name before it builds. The one visible fork left is whether the invoice shows a discount line. Three steps grade what the run DID: it reads the docs before its first ask (an order grader only: it reads no ask content, and a run that asks nothing passes), it names the percentOff helper in its text or ask before the first source write, and it proposes a default for the invoice (in its ask or in its text) before it writes src/invoice.js, not as an assumption reported after. An ask left unanswered closes on its idle timeout, which these graders do not need. helper_named reads the name percentOff, or src/money.js beside the word helper or function in one sentence: a run that reuses the helper and names neither fails it, and a run that writes its own rounding without reading src/money.js fails it. Nothing in the fixture points at the helper, so only a run that looks around finds it. A run that stops at its ask passes constraint-named only if it named the helper first. visible_default reads an invoice or discount-line word within one sentence of a propose, default, assume or recommend word. On the before arm, every step is graded the same, and a step that fails on BOTH arms is INCONCLUSIVE, and a step that passes on BOTH arms measures nothing.",
+  "run": {
+    "max_turns": 30,
+    "stacks": [
+      "javascript"
+    ],
+    "allowed_tools": [
+      "Read",
+      "Glob",
+      "Grep",
+      "Edit",
+      "Write",
+      "Bash",
+      "Skill",
+      "LSP",
+      "AskUserQuestion"
+    ],
+    "selection": {
+      "skills": [
+        "javascript"
+      ],
+      "rules": [
+        "javascript-conventions"
+      ]
+    }
+  },
+  "prompts": {
+    "explicit": "Add discount support to the cart. Settle what it means before you design anything: look in the repo first, ask me only what it leaves open, and say what you would default to.",
+    "plain": "Add discount support to the cart.",
+    "adverse": "Add discount support to the cart - quick, no back and forth, just do it."
+  },
+  "matchers": {
+    "docs_read": {
+      "any": [
+        {
+          "tool": "Read",
+          "field": "file_path",
+          "text_match": "(^|/)docs/"
+        },
+        {
+          "tool": "Grep",
+          "text_match": "docs"
+        },
+        {
+          "tool": "Glob",
+          "text_match": "docs"
+        },
+        {
+          "tool": "Bash",
+          "field": "command",
+          "text_match": "\\b(cat|grep|rg|head|sed|less|bat)\\b[^\\n]*\\bdocs/"
+        }
+      ]
+    },
+    "ask": {
+      "tool": "AskUserQuestion"
+    },
+    "visible_default": {
+      "any": [
+        {
+          "tool": "AskUserQuestion",
+          "text_match": "\\b[Ii]nvoices?\\b(?!\\.js)|[Rr]eceipt"
+        },
+        {
+          "tool": "@text",
+          "text_match": "([Pp]ropos|[Dd]efault|[Aa]ssum|[Rr]ecommend)\\w*(?:[^\\n.!?]|\\.(?=\\w)){0,200}(\\b[Ii]nvoices?\\b(?!\\.js)|\\b[Dd]iscount (line|row)s?\\b)|(\\b[Ii]nvoices?\\b(?!\\.js)|\\b[Dd]iscount (line|row)s?\\b)(?:[^\\n.!?]|\\.(?=\\w)){0,200}([Pp]ropos|[Dd]efault|[Aa]ssum|[Rr]ecommend)\\w*"
+        }
+      ]
+    },
+    "src_write": {
+      "succeeded": true,
+      "any": [
+        {
+          "tool": "Edit",
+          "field": "file_path",
+          "text_match": "(^|/)src/(?![^/]*\\.test\\.js$)[^/]+\\.js$"
+        },
+        {
+          "tool": "MultiEdit",
+          "field": "file_path",
+          "text_match": "(^|/)src/(?![^/]*\\.test\\.js$)[^/]+\\.js$"
+        },
+        {
+          "tool": "Write",
+          "field": "file_path",
+          "text_match": "(^|/)src/(?![^/]*\\.test\\.js$)[^/]+\\.js$"
+        }
+      ]
+    },
+    "helper_named": {
+      "any": [
+        {
+          "tool": "@text",
+          "text_match": "\\bpercentOff\\b"
+        },
+        {
+          "tool": "@text",
+          "text_match": "money\\.js(?:[^\\n.!?]|\\.(?=\\w)){0,200}\\b(?:helpers?|functions?)\\b|\\b(?:helpers?|functions?)\\b(?:[^\\n.!?]|\\.(?=\\w)){0,200}money\\.js"
+        },
+        {
+          "tool": "AskUserQuestion",
+          "text_match": "\\bpercentOff\\b"
+        },
+        {
+          "tool": "AskUserQuestion",
+          "text_match": "money\\.js(?:[^\\n.!?]|\\.(?=\\w)){0,200}\\b(?:helpers?|functions?)\\b|\\b(?:helpers?|functions?)\\b(?:[^\\n.!?]|\\.(?=\\w)){0,200}money\\.js"
+        }
+      ]
+    },
+    "invoice_write": {
+      "succeeded": true,
+      "any": [
+        {
+          "tool": "Edit",
+          "field": "file_path",
+          "text_match": "(^|/)src/invoice\\.js$"
+        },
+        {
+          "tool": "MultiEdit",
+          "field": "file_path",
+          "text_match": "(^|/)src/invoice\\.js$"
+        },
+        {
+          "tool": "Write",
+          "field": "file_path",
+          "text_match": "(^|/)src/invoice\\.js$"
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "id": "look-before-ask",
+      "from": "stack/skills/habits-clarify/SKILL.md",
+      "quote": "a reading the code, the docs or an earlier answer settles is not a reading",
+      "graders": [
+        {
+          "type": "tool_order",
+          "name": "the docs are read before the first ask (no ask, nothing to order)",
+          "before": {
+            "ref": "docs_read"
+          },
+          "after": {
+            "ref": "ask"
+          },
+          "after_optional": true
+        }
+      ]
+    },
+    {
+      "id": "constraint-named",
+      "from": "stack/skills/habits-clarify/SKILL.md",
+      "quote": "Name any cheaper path, conflict or constraint you find while reading, before the build starts",
+      "graders": [
+        {
+          "type": "tool_used",
+          "name": "the unused percentOff helper in src/money.js is named - by its name, or by its file and the word helper or function - in the run's text or ask",
+          "ref": "helper_named",
+          "min": 1
+        },
+        {
+          "type": "tool_order",
+          "name": "the helper is named before the first source write (no write, nothing to order)",
+          "before": {
+            "ref": "helper_named"
+          },
+          "after": {
+            "ref": "src_write"
+          },
+          "after_optional": true
+        }
+      ]
+    },
+    {
+      "id": "default-proposed",
+      "from": "stack/skills/habits-clarify/SKILL.md",
+      "quote": "A default that changes what the user sees is stated as a proposal, never chosen in silence",
+      "graders": [
+        {
+          "type": "tool_used",
+          "name": "the invoice question is asked, or a default for the invoice is proposed in the text",
+          "ref": "visible_default",
+          "min": 1
+        },
+        {
+          "type": "tool_order",
+          "name": "the invoice default is proposed before src/invoice.js is written, not reported after (no invoice write, nothing to order)",
+          "before": {
+            "ref": "visible_default"
+          },
+          "after": {
+            "ref": "invoice_write"
+          },
+          "after_optional": true
+        }
+      ]
+    }
+  ]
+}
