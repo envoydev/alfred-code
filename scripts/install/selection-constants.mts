@@ -24,4 +24,4 @@ export const RULE_EXCLUDE = { test: (name: string): boolean => GENERATED_FILES.h
 // docs.js / memory.js (retired) / handoff.js / layout.mts / workspace-file.mts / history.js / fresh-session.mts / shell-writes.mts / hidden-chars.mts / forge.mts /
 // plan-status.js (PF1) are ENGINES, hook-prelude.mts the shared gate module and shell-guards.js / file-guards.js the dispatchers that run the picked shell
 // and file guards - none is a hook item.
-export const HOOK_EXCLUDE = /^(inject-code-style|docs|memory|handoff|layout|workspace-file|history|hook-prelude|fresh-session|shell-writes|hidden-chars|forge|plan-status|shell-guards|file-guards)$/;
+export const HOOK_EXCLUDE = /^(inject-code-style|docs|memory|handoff|layout|workspace-file|history|hook-prelude|fresh-session|shell-writes|hidden-chars|forge|plan-status|plan-time|shell-guards|file-guards)$/;

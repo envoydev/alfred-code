@@ -192,3 +192,10 @@ test('checkPlanFile: a plan file with a steps array passes; garbage, no steps, a
     assert.match(why({ steps: [{ id: 'T1', title: 'a', status: 'pending', estimateMin: 'x' }] }), /estimateMin/);
     assert.match(why({ steps: [{ id: 'T1', title: 'a', status: 'pending', estimateMin: 1 }, { id: 'T1', title: 'b', status: 'pending', estimateMin: 1 }] }), /T1 twice/);
 });
+
+test('the status hook rows leave the plan-time engine out, as they leave plan-status out: neither is wired to an event', async () =>
+{
+    const { HOOK_EXCLUDE } = await import('../scripts/install/selection-constants.mts');
+    assert.ok(HOOK_EXCLUDE.test('plan-status'));
+    assert.ok(HOOK_EXCLUDE.test('plan-time'), 'plan-time.js is an engine a skill runs, not a hook row');
+});
