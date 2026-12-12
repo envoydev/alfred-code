@@ -208,8 +208,10 @@ test('two failed tasks move to wip branches', () =>
 
     // the close's `Start here:` command shows the failed task's files
     step(w, 'switch', 'wip/demo-t1');
-    assert.strictEqual(fs.readFileSync(path.join(w.dir, 'n1.txt'), 'utf8'), body('n1'));
-    assert.strictEqual(fs.readFileSync(path.join(w.dir, 'x.txt'), 'utf8'), body('x'));
+    // git writes the checked-out files with the platform's line ends (a Windows checkout turns `\n` into `\r\n`); the blob holds `\n`
+    const checkedOut = (file: string): string => fs.readFileSync(path.join(w.dir, file), 'utf8').replace(/\r\n/g, '\n');
+    assert.strictEqual(checkedOut('n1.txt'), body('n1'));
+    assert.strictEqual(checkedOut('x.txt'), body('x'));
     assert.strictEqual(fs.readFileSync(path.join(w.dir, 'keep.txt'), 'utf8'), 'keep dirty at the start\n', 'and the user\'s dirty file comes along');
     step(w, 'switch', 'develop');
 });
