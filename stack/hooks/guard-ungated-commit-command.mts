@@ -2010,24 +2010,31 @@ function refuseWipPush(): void {
     try { upstream = run(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']); } catch (e) { if (gitTimedOut(e)) unread(e); }
     const remotes = lines(['remote']);
     const named = wip.pushPositionals(push.argv || [])[0];
-    const remote = (named !== undefined && remotes.includes(named) ? named : remotes.find((r) => upstream.startsWith(`${r}/`))) ?? 'origin';
+    // A positional remote wins over --repo (git's own rule); with neither, the upstream's remote.
+    const remote = (named !== undefined && remotes.includes(named) ? named : wip.repoFlagValue(push.argv || []) ?? remotes.find((r) => upstream.startsWith(`${r}/`))) ?? 'origin';
     const upBranch = upstream.startsWith(`${remote}/`) ? upstream.slice(remote.length + 1) : null;
     // A switch or checkout that moves HEAD ahead of the push: refused when HEAD starts on a wip/ branch, or when the branch it moves to holds a wip: commit.
-    for (const mover of before.filter((c) => wip.movesHead(c.sub, c.argv || []))) {
+    for (const mover of before.filter((c) => wip.movesHead(c.sub, c.argv || [], wip.isWipBranch(branch)))) {
       let carries = wip.isWipBranch(branch);
-      const target = wip.headTarget(mover.argv || []);
+      let target = wip.headTarget(mover.argv || []);
+      // `-` and `@{-N}` name an earlier branch: git says which, before the command runs; no such branch means the switch fails and moves nothing.
+      const previous = wip.previousBranchRef(target);
+      if (!carries && previous !== null) {
+        try { target = run(['rev-parse', '--abbrev-ref', previous]); } catch (e) { if (gitTimedOut(e)) unread(e); target = null; }
+      }
       if (!carries && target !== null && resolves(`refs/heads/${target}`)) {
         let up = '';
         try { up = run(['rev-parse', '--abbrev-ref', '--symbolic-full-name', `${target}@{u}`]); } catch (e) { if (gitTimedOut(e)) unread(e); }
-        const base = up !== '' ? `refs/remotes/${up}` : `refs/remotes/${remote}/${target}`;
-        const range = up !== '' || resolves(base)
+        // an upstream that is a local branch has no remote-tracking ref: the remote's branch of the name stands in, else the commits no remote holds
+        const base = [up !== '' ? `refs/remotes/${up}` : '', `refs/remotes/${remote}/${target}`].filter((ref) => ref !== '').find((ref) => resolves(ref));
+        const range = base !== undefined
           ? ['log', '--format=%s', '--end-of-options', `${base}..refs/heads/${target}`]
           : ['log', '--format=%s', '--not', '--exclude=*/wip/*', '--remotes', '--not', '--end-of-options', `refs/heads/${target}`];
         carries = wip.wipOntoNonWip([{ dst: target, subjects: lines(range) }]) !== null;
       }
       if (carries) refuseMover(mover, 'moves HEAD');
     }
-    const found = wip.pushTargets(push.argv || [], branch, upBranch);
+    const found = wip.pushTargets(push.argv || [], branch, upBranch, remotes);
     const refs = found.kind === 'all' ? lines(['for-each-ref', '--format=%(refname:short)', 'refs/heads']).map((name) => ({ src: name, dst: name })) : found.targets;
     const targets: Array<{ dst: string, subjects: string[] }> = [];
     for (const { src, dst } of refs) {

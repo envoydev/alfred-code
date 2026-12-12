@@ -72,9 +72,9 @@ export const HAS_URL = /:\/\//;
 export const REGSVR_REMOTE = /^[/-]i:/i;
 export const REGSVR_SCRIPTLET = /scrobj/i;
 export const RUNDLL_URL_HANDLER = /^(?:url|ieframe|shdocvw)\.dll,(?:fileprotocolhandler|openurl)/i;
-export const OSASCRIPT_DANGER = /do shell script|do script|system events|keystroke|key code/i;
+export const OSASCRIPT_DANGER = /do\s+shell\s+script|do\s+script|system\s+events|keystroke|key\s+code/i;
 // The AppleScript calls that run a string as a shell command or type it, with the string's body; `\"` and `\\` are its two escapes.
-export const APPLESCRIPT_RUN = /\b(?:do\s+(?:shell\s+)?script|keystroke)\s*\(?\s*"((?:[^"\\]|\\.)*)"/gi;
+export const APPLESCRIPT_RUN = /\b(?:do\s+(?:shell\s+)?script|keystroke)\s*(?:\(\s*)?"((?:[^"\\]|\\.)*)"/gi;
 export const APPLESCRIPT_ESCAPE = /\\(["\\])/g;
 // osascript flags that take a value, so the value is no script file.
 export const OSASCRIPT_VALUE_FLAGS: ReadonlySet<string> = new Set(['-l', '-s']);

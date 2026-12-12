@@ -26,10 +26,16 @@ export const REF_MOVERS = ['update-ref'];
 export const HEAD_SWITCHERS = ['checkout', 'switch'];
 export const BRANCH_CREATE_FLAG = /^(?:-[bBcC]|--create|--force-create|--orphan)$/;
 export const PREVIOUS_BRANCH = '-';
+// `-` is the previous branch, and `@{-N}` is the Nth one back; a checkout of `.` takes the paths under the current folder.
+export const PREVIOUS_BRANCH_REF = /^@\{-\d+\}$/;
+export const PREVIOUS_BRANCH_AS_REF = '@{-1}';
+export const CURRENT_FOLDER = '.';
 // The words of a push's own argv: the flags that name every branch (a tag set is no branch), the flags that delete, the flags that take a value.
 export const PUSH_ALL_FLAG = /^--(?:all|branches|mirror)$/;
 export const PUSH_DELETE_FLAG = /^(?:--delete|-[A-Za-z]*d[A-Za-z]*)$/;
 export const REPO_FLAG_RE = /^--repo(?:=|$)/;
+export const REPO_FLAG = '--repo';
+export const REPO_FLAG_EQUALS = '--repo=';
 export const PUSH_VALUE_FLAGS = ['-o', '--push-option', '--repo', '--receive-pack', '--exec'];
 // The forms a ref word takes: `refs/heads/<name>`, `refs/remotes/<remote>/<name>`, a revision suffix (`~2`, `^`), a tag ref.
 export const HEADS_PREFIX = 'refs/heads/';

@@ -124,7 +124,8 @@ function desktopActions(tool: string, fields: Record<string, unknown>): Action[]
     if (mode === APP_MODES.launch || mode === APP_MODES.switch) return [{ base: OPEN_ACTION, scoped: false, fields: { app: fields.name } }];
     if (mode !== APP_MODES.executable) return [];
     const executable = typeof fields.executable === 'string' ? fields.executable : '';
-    const cmdline = [executable, ...argWords(fields.args)].join(SPACE);
+    // The executable joins by its basename: a Windows path's backslashes are escapes to the reader that judges the line.
+    const cmdline = [PATH_TAIL.exec(executable)?.[0] ?? executable, ...argWords(fields.args)].join(SPACE);
     return [{ base: OPEN_ACTION, scoped: false, fields: { app: executable } }, { base: TYPE_ACTION, scoped: true, fields: { text: cmdline } }];
 }
 

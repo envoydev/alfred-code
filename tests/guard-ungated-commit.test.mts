@@ -13,7 +13,7 @@ import { isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import * as P from '../stack/hooks/plan-status-command.mts';
 import * as layout from '../stack/hooks/layout.mts';
-import { commitArgvClean, moverNamesWip, pushTargets, wipOntoNonWip, wipPass, wipSubject } from '../stack/hooks/guard-ungated-commit-wip.mts';
+import { commitArgvClean, headTarget, movesHead, moverNamesWip, previousBranchRef, pushTargets, repoFlagValue, wipOntoNonWip, wipPass, wipSubject } from '../stack/hooks/guard-ungated-commit-wip.mts';
 import type { WipFacts } from '../stack/hooks/guard-ungated-commit-wip-types.mts';
 import { autoStamp, runIn, scratchRepo, transcript } from './auto-run-fixture.mts';
 
@@ -309,6 +309,49 @@ test('pushTargets reads the branches a push sends', () =>
     for (const flag of ['--all', '--branches', '--mirror']) assert.deepStrictEqual(refs([flag, 'origin']), { kind: 'all' }, flag);
     assert.deepStrictEqual(refs(['--tags', 'origin']), one('HEAD', 'develop'), '--tags sends tags, which this check never reads');
     assert.deepStrictEqual(refs(['origin', '--', '-x']), one('-x', '-x'), 'a word after -- is a refspec');
+});
+test('pushTargets: with --repo the first word is still the remote when it names one', () =>
+{
+    const remotes = ['origin', 'fork'];
+    const one = (src: string, dst: string) => ({ kind: 'refs', targets: [{ src, dst }] });
+    assert.deepStrictEqual(pushTargets(['--repo=origin', 'origin', 'feature-z'], 'feature-z', null, remotes), one('feature-z', 'feature-z'), 'a positional remote wins over --repo=');
+    assert.deepStrictEqual(pushTargets(['--repo', 'origin', 'origin', 'feature-z'], 'feature-z', null, remotes), one('feature-z', 'feature-z'), 'a positional remote wins over --repo <value>');
+    assert.deepStrictEqual(pushTargets(['--repo=origin', 'wip/demo-t1:develop'], 'develop', 'develop', remotes), one('wip/demo-t1', 'develop'), 'a first word that is no remote is a refspec');
+    assert.deepStrictEqual(pushTargets(['--repo=origin', 'fork'], 'develop', 'develop', remotes), one('HEAD', 'develop'), 'a lone remote word is a bare push');
+    assert.deepStrictEqual(pushTargets(['--repo=origin', 'feature-z'], 'develop', 'develop', []), one('feature-z', 'feature-z'), 'with no remote list every word is a refspec');
+});
+test('repoFlagValue reads the value of --repo', () =>
+{
+    assert.strictEqual(repoFlagValue(['--repo=fork', 'a:b']), 'fork');
+    assert.strictEqual(repoFlagValue(['--repo', 'fork', 'a:b']), 'fork');
+    assert.strictEqual(repoFlagValue(['origin', 'a:b']), null);
+    assert.strictEqual(repoFlagValue(['--repo']), null);
+    assert.strictEqual(repoFlagValue(['--', '--repo=fork']), null, 'a word after -- is no flag');
+});
+test('movesHead: path checkouts move nothing, a branch made from a wip/ HEAD moves its commits', () =>
+{
+    for (const argv of [['develop'], ['-'], ['@{-1}'], ['-f', 'develop'], ['-b', 'x', 'develop']]) assert.strictEqual(movesHead('checkout', argv, false), true, `checkout ${argv.join(' ')}`);
+    for (const argv of [['--', 'a.txt'], ['HEAD', 'a.txt'], ['HEAD', 'a.txt', 'b.txt'], ['.'], ['develop', 'a.txt']]) assert.strictEqual(movesHead('checkout', argv, false), false, `checkout ${argv.join(' ')}`);
+    assert.strictEqual(movesHead('switch', ['-c', 'x'], false), false, 'a branch made from HEAD keeps its commits');
+    assert.strictEqual(movesHead('switch', ['-c', 'x'], true), true, 'from a wip/ HEAD it carries them');
+    assert.strictEqual(movesHead('checkout', ['-b', 'x'], true), true);
+    assert.strictEqual(movesHead('checkout', ['-B', 'x'], true), true);
+    assert.strictEqual(movesHead('switch', ['--create', 'x'], true), true);
+    assert.strictEqual(movesHead('checkout', ['--', 'a.txt'], true), false, 'a path checkout moves nothing from a wip/ HEAD either');
+    assert.strictEqual(movesHead('merge', ['develop'], true), false);
+    assert.strictEqual(movesHead(null, ['develop'], true), false);
+});
+test('headTarget and previousBranchRef read where a switch goes', () =>
+{
+    assert.strictEqual(headTarget(['develop']), 'develop');
+    assert.strictEqual(headTarget(['-f', 'develop']), 'develop');
+    assert.strictEqual(headTarget(['-']), '-');
+    assert.strictEqual(headTarget(['@{-2}']), '@{-2}');
+    assert.strictEqual(headTarget(['-c']), null);
+    assert.strictEqual(previousBranchRef('-'), '@{-1}');
+    assert.strictEqual(previousBranchRef('@{-1}'), '@{-1}');
+    assert.strictEqual(previousBranchRef('@{-12}'), '@{-12}');
+    for (const word of ['develop', '@{u}', '@{-}', '@{1}', '@{-1}x', null]) assert.strictEqual(previousBranchRef(word), null, String(word));
 });
 test('moverNamesWip reads a wip branch word', () =>
 {
