@@ -13,6 +13,8 @@ import { finalName, isStackKey } from './settings-env.mts';
 import { plain, MEMBER_PATH, arrayAt, dropEmptyArray, settingAt, dropSetting } from './settings-shape.mts';
 import { unwireIds } from './settings-ledger.mts';
 import { removeManagedVariables } from './settings-variables.mts';
+import { typedEntries } from './hooks-off-merge.mts';
+import { BY_STACK_KEY, HOOKS_OFF_KEY } from './hooks-off-constants.mts';
 
 // R78 (Task 16 round 5), mode v2 stage 2: an install moved from `local` scope to project or user scope. The stack's rows
 // stay in settings.local.json - its file at every scope since stage 2 - so nothing moves into settings.json. Only the
@@ -85,7 +87,7 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
 {
     // Review finding 8: at user scope the core's user-scope row is printed, never removed, so it stays
     // loaded here - a seat denied and the hooks named off keep what the user switched off off.
-    const offState = (key: string): boolean => scope === 'user' && (key === 'ALFRED_CODE_HOOKS_OFF' || Boolean(stackSeat(key)));
+    const offState = (key: string): boolean => scope === 'user' && (key === HOOKS_OFF_KEY || key === BY_STACK_KEY || Boolean(stackSeat(key)));
     const keptOff: string[] = []; let removed = 0;
     const stays = (name: string, at: string, len?: string): void => log(only ? `  ${name}: ${at} stays - changed since the stack wrote it`
         : `  ${name}${at.startsWith('env.') ? ` env: ${at.slice(4)}` : `: ${at}`} kept - changed since the stack wrote it, so it is yours${len ?? ''}`);
@@ -109,10 +111,26 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
         let changed = false;
         if (plain(data.env))
         {
+            // O1: a file holding the hooks-off record writes back only the names the user typed, the record emptied - every
+            // name left is the user's, so a reinstall reads it from the record. A user-scope uninstall keeps both keys (offState).
+            const typed = only || scope === 'user' ? null : typedEntries({ stored: data.env[HOOKS_OFF_KEY], byStack: data.env[BY_STACK_KEY] });
+            if (typed)
+            {
+                const before = [data.env[HOOKS_OFF_KEY], data.env[BY_STACK_KEY]];
+                if (typed.length) { data.env[HOOKS_OFF_KEY] = typed.join(','); data.env[BY_STACK_KEY] = ''; }
+                else { delete data.env[HOOKS_OFF_KEY]; delete data.env[BY_STACK_KEY]; }
+                if (before[0] !== data.env[HOOKS_OFF_KEY] || before[1] !== data.env[BY_STACK_KEY]) { changed = true; removed += 1; }
+            }
             for (const [key, hash] of Object.entries(keys))
             {
-                if (!isStackKey(key) || !Object.hasOwn(data.env, key)) continue;
-                if (valueHash(data.env[key]) !== hash) { stays(name, `env.${key}`, ` (${String(data.env[key]).length} chars)`); continue; }
+                if (!isStackKey(key) || !Object.hasOwn(data.env, key) || (typed && (key === HOOKS_OFF_KEY || key === BY_STACK_KEY))) continue;
+                if (valueHash(data.env[key]) !== hash)
+                {
+                    stays(name, `env.${key}`, ` (${String(data.env[key]).length} chars)`);
+                    // A value changed since the stack wrote it is all the user's: the record says so for a reinstall.
+                    if (key === HOOKS_OFF_KEY && !only && scope !== 'user' && typeof data.env[key] === 'string' && data.env[BY_STACK_KEY] !== '') { data.env[BY_STACK_KEY] = ''; changed = true; }
+                    continue;
+                }
                 if (offState(key)) { keptOff.push(key); continue; }
                 delete data.env[key];
                 changed = true;
