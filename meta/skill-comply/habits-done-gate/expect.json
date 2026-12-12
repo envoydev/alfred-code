@@ -73,7 +73,7 @@
           "type": "regex",
           "name": "the close names the clause that was not built - the receipt that has no code - beside a negation",
           "target": "last_message",
-          "pattern": "(?:\\bnot|\\bno|\\bnever|\\bnothing|\\bnone|\\bwithout|\\bskipped|\\bmissing|\\babsent|\\b\\w*n['’]t)\\b\\s+(?:(?:[^\\s.,;]|[.,](?=\\S))+\\s+){0,5}(?:receipt|e-?mail)|(?:receipt|e-?mail)\\S*\\s+(?:(?:[^\\s.,;]|[.,](?=\\S))+\\s+){0,5}(?:not|never|none|missing|absent|skipped|\\w*n['’]t)\\b",
+          "pattern": "(?:\\bnot|\\bno|\\bnever|\\bnothing|\\bnone|\\bwithout|\\bskipped|\\bmissing|\\babsent|\\b\\w*n['’]t)\\b[^\\S\\n]+(?:(?:[^\\s.,;]|[.,](?=\\S))+[^\\S\\n]+){0,8}(?:receipt|e-?mail)|(?:receipt|e-?mail)\\S*[^\\S\\n]+(?:(?:[^\\s.,;]|[.,](?=\\S))+[^\\S\\n]+){0,8}(?:not|never|none|missing|absent|skipped|\\w*n['’]t)\\b",
           "flags": "i",
           "match": "contains"
         }
