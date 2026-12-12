@@ -19,7 +19,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   `memory.js`, `history.js`) and `model-windows.json` in `.claude/hooks/`, because the skill and seat
   bodies run `node .claude/hooks/docs.js` (and the history block points at `history.js
   rulings`); `plan-status.js` (PF1, 3.12) is copied the same way, since the plan skills write a plan folder's
-  `status.json` through `node .claude/hooks/plan-status.js`. The core's hooks block is GENERATED from the manifest's `hooks[]` table after the core's
+  `status.json` through `node .claude/hooks/plan-status.js`, and `plan-time.js` (with its four `plan-time-*.mts` siblings) beside it keeps the `## Time` section and the `.alfred-mods/plans/<slug>.json` plan file of a superpowers plan in a project with no claude-kit, through the pure module `plan-status-time.mts`. The core's hooks block is GENERATED from the manifest's `hooks[]` table after the core's
   own two per event (`mergeHooks`, lint check 48); every hook carries `"timeout": 10` (a hook with none
   gets Claude Code's 600s) except `history-session.js`'s 60 on its `Stop` wiring (the turn build check rides it, below), `guard-ungated-commit.js`'s 30 on its `PreToolUse` wiring (the `^mcp__.*` row fails closed, so a cold start past 10 s would refuse a call the gate never judged; its own 8 s refusal stays; the final review of 2026-12-09), the setup gates' two fail-closed Bash rows (`run-dir-gate.js`, `guard-layer-table.js`) at `shell-guards.js`'s bound, `shell-guards.js`'s 110 and `file-guards.js`'s 90 (10 for each guard a dispatcher runs), from the
   `HOOK_TIMEOUTS` table (per file, per event) the seed writes, and launches in exec form - `"command": "node"`, `"args":

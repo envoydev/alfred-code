@@ -166,8 +166,9 @@ export function sectionChanges(text: string): string[]
 }
 
 // The text with the section written: a refresh replaces the span from `## Time` to its own `---`; a first write goes before
-// `## Tasks`, else before the first card, else at the end. Every byte outside the span stays, line ends and BOM included.
-export function spliceSection(text: string, lines: string[]): Splice
+// the first line `firstBefore` matches when one is given and matches, else before `## Tasks`, else before the first card, else at
+// the end. Every byte outside the span stays, line ends and BOM included.
+export function spliceSection(text: string, lines: string[], firstBefore?: RegExp): Splice
 {
     const bom = text.startsWith(BOM) ? BOM : '';
     const parts = withoutBom(text).split(LINE_SPLIT_RE);
@@ -195,7 +196,8 @@ export function spliceSection(text: string, lines: string[]): Splice
     {
         const anchor = doc.findIndex((l, i) => outside[i] === true && l.trimEnd() === TASKS_HEADING);
         const card = doc.findIndex((l, i) => outside[i] === true && CARD_RE.test(l));
-        const index = anchor >= 0 ? anchor : card;
+        const chosen = firstBefore === undefined ? -1 : doc.findIndex((l, i) => outside[i] === true && firstBefore.test(l));
+        const index = chosen >= 0 ? chosen : anchor >= 0 ? anchor : card;
         const open = doc.length > 0 && doc[doc.length - 1] === '' && seps[doc.length - 1] === '';
         const endAt = open ? doc.length - 1 : doc.length;
         at = index >= 0 ? index : endAt;

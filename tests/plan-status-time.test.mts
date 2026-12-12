@@ -182,6 +182,19 @@ test('spliceSection: inserts before ## Tasks with a blank line on each side; els
     assert.deepStrictEqual(atEndNoNewline, { ok: true, text: joinLines(['# Plan A', 'Intro.', '', ...SPEC]) });
 });
 
+test('spliceSection: a first write goes before the first line firstBefore matches outside fences, ahead of ## Tasks; none matching keeps the old place', () =>
+{
+    const card = /^### Task ([1-9]\d*): (.+)$/;
+    const doc = joinLines(['# Plan A', '', '**Goal:** x.', '', '---', '', '```md', '### Task 7: in a fence', '```', '', '### Task 1: First', '', 'Body.', '', '### Task 2: Second', '']);
+    assert.deepStrictEqual(spliceSection(doc, SPEC, card),
+        { ok: true, text: joinLines(['# Plan A', '', '**Goal:** x.', '', '---', '', '```md', '### Task 7: in a fence', '```', '', ...SPEC, '', '### Task 1: First', '', 'Body.', '', '### Task 2: Second', '']) });
+    const before = joinLines(['# Plan A', '', '## Tasks', '', '### Task 1 - First', '']);
+    assert.deepStrictEqual(spliceSection(before, SPEC, card), spliceSection(before, SPEC));
+    const both = joinLines(['# Plan A', '', 'Intro.', '', '### Task 1: First', '', '## Tasks', '']);
+    assert.deepStrictEqual(spliceSection(both, SPEC, card), { ok: true, text: joinLines(['# Plan A', '', 'Intro.', '', ...SPEC, '', '### Task 1: First', '', '## Tasks', '']) });
+    assert.deepStrictEqual(spliceSection(doc, SPEC), spliceSection(doc, SPEC, undefined));
+});
+
 test('spliceSection: a refresh replaces only the span from ## Time to its own ---', () =>
 {
     const old = ['## Time', '', '| old |', '', '---'];

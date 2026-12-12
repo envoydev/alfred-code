@@ -65,9 +65,10 @@ function ordered<T extends Record<string, unknown>>(obj: T, keys: string[]): T
 const inFileOrder = (status: Status): Status => ordered({ ...status, tasks: status.tasks.map((t) => ordered(t, TASK_KEYS)) }, KEYS);
 const sameBut = (a: Status, b: Status, skip: string): boolean => JSON.stringify({ ...a, [skip]: null }) === JSON.stringify({ ...b, [skip]: null });
 
-function takeLock(plan: PlanRef): string
+// The lock at `lock`, taken by an exclusive create; `where` names the folder in the refusal for a write that cannot be made there.
+// One writer at a time: plan-status.js passes its `status.json.lock`, plan-time.js its plan file's lock.
+export function takeLock(lock: string, where: string = path.dirname(lock)): string
 {
-    const lock = path.join(plan.dir, 'status.json.lock');
     const start = Date.now();
     let denied = 0;
     for (;;)
@@ -76,17 +77,17 @@ function takeLock(plan: PlanRef): string
         catch (e)
         {
             const code = codeOf(e);
-            if (!HELD_CODES.has(code)) throw new Refusal(4, `cannot write in ${plan.rel}: ${code || e}`);
+            if (!HELD_CODES.has(code)) throw new Refusal(4, `cannot write in ${where}: ${code || e}`);
             let age: number | null = null;
             try { age = Date.now() - fs.statSync(lock).mtimeMs; }
             catch
             {
                 // No lock on disk: EEXIST means it was just let go, so the create runs again; EPERM or EBUSY twice
                 // with no lock is the folder refusing the write (a deny-write ACL, an immutable folder) - exit 4.
-                if (code !== 'EEXIST' && ++denied >= 2) throw new Refusal(4, `cannot write in ${plan.rel}: ${code}`);
+                if (code !== 'EEXIST' && ++denied >= 2) throw new Refusal(4, `cannot write in ${where}: ${code}`);
             }
             if (age !== null && age > LOCK_STALE_MS) { removeQuiet(lock); continue; }
-            if (Date.now() - start >= LOCK_WAIT_MS) throw new Refusal(4, 'status.json.lock is held - run the call again');
+            if (Date.now() - start >= LOCK_WAIT_MS) throw new Refusal(4, `${path.basename(lock)} is held - run the call again`);
             if (age !== null || code !== 'EEXIST') sleep(LOCK_RETRY_MS);
         }
     }
@@ -138,7 +139,7 @@ export function mutate(plan: PlanRef, verb: string, change: (status: Status, ctx
         if (verb === 'sync' || verb === 'approve') refuse(`no ${plan.id}.md in the plan folder`);
         throw new Refusal(2, 'no status yet - run sync');
     }
-    const lock = takeLock(plan);
+    const lock = takeLock(path.join(plan.dir, 'status.json.lock'), plan.rel);
     try
     {
         const read = readStatus(plan.dir);
