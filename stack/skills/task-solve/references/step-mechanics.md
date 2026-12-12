@@ -210,7 +210,7 @@ beside a commit is gated. A plain `git add` beside the commit in one call is the
 0. At each task's start, in every mode: `node .claude/hooks/plan-status.js start --task <n> --plan <the plan folder>`. It
    records the tree's changed paths and a hash of each.
 1. `node .claude/hooks/plan-status.js fail --task <n> --wip-branch wip/<feature>-t<n> --plan <the plan folder>`, the note
-   as `why:`. Give each engine call its stdin (`why:`, `choice:`, `precedent:`, `needs:`) as a quoted heredoc, `<<'EOF'`:
+   as `why:`. Add `--waited` when the run waited for the user during the task - a question, an approval, a permission prompt - so that the plan's Time section leaves the task out of its ratio; where the call answers `takes no --waited`, run it again without the flag (the move below goes on as before). Give each engine call its stdin (`why:`, `choice:`, `precedent:`, `needs:`) as a quoted heredoc, `<<'EOF'`:
    the permission hook parks the unquoted form while the user is away. Where that branch name is taken, add `-2`; from then on use the name on the `wip-branch:` line, in every
    command below and in the close. Then `node .claude/hooks/plan-status.js decide --plan <the plan folder>` with
    `choice:` and `precedent:` on stdin: `choice:` is the note - the failing command and its last error line, what was

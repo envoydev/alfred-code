@@ -175,3 +175,23 @@ test('the wip route: a Time section `!!` line changes no step - step 2 runs past
     assert.match(text, /where `fail` printed `move:` lines and no `!!` line \(a credential-file or Time section `!!` line apart\)/);
     assert.match(text, /- `!! <id>\.md: <why> - Time section not written`: the plan document's Time section was left as it was\. It changes no step: the move goes on/);
 });
+
+const TRIO = ['task-solve-cross', 'loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality', 'task-build-from-scratch']
+    .map((s) => `stack/skills/${s}/references/domain-trio-protocol.md`);
+test('plan time: every shipped done and fail call names --waited for a task the run waited in', () => {
+    assert.match(read('stack/skills/habits-plan-writing/SKILL.md'), /plan-status\.js done[\s\S]{0,400}`--waited`[\s\S]{0,200}waited for the user/);
+    assert.match(read('stack/skills/task-solve/references/step-mechanics.md'), /1\. `node \.claude\/hooks\/plan-status\.js fail[\s\S]{0,800}`--waited`/);
+    const implement = read('stack/skills/task-implement/SKILL.md');
+    assert.match(implement, /`done --task <id>`[\s\S]{0,400}`--waited`/, 'task-implement done');
+    assert.match(implement, /`fail --task <id>`[\s\S]{0,300}`--waited`/, 'task-implement fail');
+    assert.match(read('stack/skills/task-solve/references/full-spec.md'), /`done --task <id>`[\s\S]{0,300}`--waited`/, 'full-spec done');
+    for (const file of TRIO) assert.match(read(file), /`done --task <id>`[\s\S]{0,400}`--waited`/, file);
+});
+// The skew window: a skill text newer than the project's copied engine. Each clause carries the fallback, so a file
+// holds one fallback per clause (task-implement two, every other file one).
+const FALLBACK = /where the call answers `takes no --waited`, run it again without the flag/g;
+const CLAUSES: Record<string, number> = { 'stack/skills/habits-plan-writing/SKILL.md': 1, 'stack/skills/task-solve/references/step-mechanics.md': 1,
+    'stack/skills/task-implement/SKILL.md': 2, 'stack/skills/task-solve/references/full-spec.md': 1, ...Object.fromEntries(TRIO.map((f) => [f, 1])) };
+test('plan time: each --waited clause says to run the call again without the flag where an older engine refuses it', () => {
+    for (const [file, n] of Object.entries(CLAUSES)) assert.strictEqual((flat(read(file)).match(FALLBACK) || []).length, n, file);
+});

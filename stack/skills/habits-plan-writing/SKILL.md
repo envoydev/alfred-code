@@ -110,6 +110,8 @@ EOF
 
 The heredoc is one way to hand the text over; any shell's way of piping text in works.
 
+Add `--waited` to `done` or `fail` when the run waited for the user during the task - a question, an approval, a permission prompt - so that the plan's Time section leaves the task out of its ratio; where the call answers `takes no --waited`, run it again without the flag.
+
 | When | Verb, flags and stdin labels |
 |---|---|
 | the plan is written, and after every edit to it before approval | `sync` |
