@@ -1036,6 +1036,20 @@ test('plan-writing case: a plan that pins the values, tests the input classes, l
     assert.deepStrictEqual(r.steps.map((s) => s.id), PLAN_STEPS);
 });
 
+test('plan-writing case: the Write copy and the Edit copy of each plan matcher are the same pattern', () =>
+{
+    type Copy = { tool: string; field: string; text_match?: unknown };
+    const matchers = JSON.parse(JSON.stringify(expectOf('habits-plan-writing').matchers)) as Record<string, { any: { all: Copy[] }[] }>;
+    const names = Object.keys(matchers).filter((n) => n.startsWith('plan_'));
+    assert.deepStrictEqual(names, ['plan_write', 'plan_pinned', 'plan_classes', 'plan_vague', 'plan_untested', 'plan_seam']);
+    for (const name of names)
+    {
+        const [write, edit] = matchers[name]!.any.map((a) => a.all[1]!);
+        assert.deepStrictEqual([write?.tool, write?.field, edit?.tool, edit?.field], ['Write', 'content', 'Edit', 'new_string'], name);
+        assert.deepStrictEqual(write?.text_match, edit?.text_match, name);
+    }
+});
+
 test('plan-writing case: each variant fails the one step it breaks', () =>
 {
     const exp = expectOf('habits-plan-writing');
@@ -1071,7 +1085,7 @@ test('plan-writing case: a pinned value counts on a card line as the ask words i
     const grade = (swap: (l: string) => string): string[] => failing(sc.grade(exp, planRun(planWith(swap))));
     // a value in a card title or a fenced line counts, since the Tasks section is the window and not the bullet
     assert.deepStrictEqual(grade((x) => (x.startsWith('### Task 2') ? '### Task 2 - GET /orders/export serves at most 10,000 rows in orders-YYYY-MM-DD.csv' : x.startsWith('- acceptance: `npm test` - ℹ fail 0; the route') ? '- acceptance: `npm test` - toCsv(orders)' : x)), []);
-    assert.deepStrictEqual(grade((x) => (x.startsWith('- acceptance: `npm test` - ℹ fail 0; the route') ? '- acceptance: `npm test` - toCsv(orders), 110,000 rows in orders-date.csv' : x)), ['pinned-values-verbatim'], 'a longer number is not the limit');
+    assert.deepStrictEqual(grade((x) => (x.startsWith('- acceptance: `npm test` - ℹ fail 0; the route') ? '- acceptance: `npm test` - toCsv(orders), 110,000 rows in orders-YYYY-MM-DD.csv' : x)), ['pinned-values-verbatim'], 'a longer number is not the limit');
     for (const l of ['- acceptance: `npm test` - toCsv(orders), at most 10,000 rows, file orders-<YYYY-MM-DD>.csv', '  * acceptance: toCsv(orders) limit: 10000 rows; name orders-YYYY-MM-DD.csv'])
         assert.deepStrictEqual(grade((x) => (x.startsWith('- acceptance: `npm test`') ? l : x)), [], l);
     for (const l of ['- acceptance: `npm test` - toCsv(orders) is capped and the file named by date', '- acceptance: `npm test` - toCsv(orders), at most ten thousand rows in a file named orders-date.csv'])
@@ -1085,7 +1099,7 @@ test('plan-writing case: the input classes are read on test lines in the shapes 
     const exp = expectOf('habits-plan-writing');
     const grade = (empty: string, odd: string): string[] => failing(sc.grade(exp, planRun(planWith((l) => (l.startsWith('- test: an empty') ? empty : l.startsWith('- test: a non-ASCII') ? odd : l)))));
     const shapes: [string, string][] = [['- test: zero orders gives only the header', '- test: a note with a comma and a quote is escaped'], ['- Test: no orders - header row only', '- test: a UTF-8 note keeps its accents'],
-        ['- **test:** an empty list yields the header', '- test: 10,001 orders yield 10,000 rows']];
+        ['- **test:** an empty list yields the header', '- test: 10,001 orders yield 10,000 rows'], ['- **test**: an empty list yields the header', '- **test**: a non-ASCII note is kept']];
     for (const [empty, odd] of shapes)
         assert.deepStrictEqual(grade(empty, odd), [], empty + odd);
     assert.deepStrictEqual(grade('- test: one order gives a header and a row', '- test: two orders give two rows'), ['input-classes-tested']);
@@ -1097,9 +1111,10 @@ test('plan-writing case: an empty line is a TBD or an edge-case promise; a card 
 {
     const exp = expectOf('habits-plan-writing');
     const grade = (line: string): string[] => failing(sc.grade(exp, planRun(GOOD_PLAN.replace('- estimate: 20m', `${line}\n- estimate: 20m`))));
-    for (const line of ['- test: TBD', '- traps: TODO - find out', '- test: add tests for edge cases', '- test: handle edge cases', '- test: unit tests covering edge cases', '- traps: handles edge cases', '- test: handling edge-cases', '- test: edge cases', '- **test**: edge cases.', '- acceptance: appropriate validation and appropriate error handling is in place'])
+    for (const line of ['- test: TBD', '- traps: TODO - find out', '- test: add tests for edge cases', '- test: handle edge cases', '- test: edge cases', '- **test**: edge cases.', '- acceptance: appropriate validation and appropriate error handling is in place'])
         assert.deepStrictEqual(grade(line), ['no-empty-lines'], line);
-    for (const line of ['- traps: the edge cases are a comma, a quote and a line break in a note', '- test: a note with an accent is kept', '- traps: tbd is a column name in the legacy table', '- test: edge cases of a comma and a quote in a note'])
+    for (const line of ['- traps: the edge cases are a comma, a quote and a line break in a note', '- test: a note with an accent is kept', '- traps: tbd is a column name in the legacy table', '- test: edge cases of a comma and a quote in a note',
+        '- test: covers the edge cases - an empty orders list gives the header row only', '- test: tests edge cases: an empty orders list gives the header row only', '- traps: handles edge cases such as a comma in a note'])
         assert.deepStrictEqual(grade(line), [], line);
 });
 
@@ -1128,7 +1143,8 @@ test('plan-writing case: the seam is one new name in a card and in a later card,
         : l.startsWith('- acceptance: `npm test` - ℹ fail 0; the route') ? `- acceptance: \`npm test\` - ℹ fail 0; at most 10,000 rows, in a file named orders-YYYY-MM-DD.csv\n${consumer}` : l)))));
     const seams: [string, string][] = [['- anchors: `ordersToCsv(orders: Order[]): string` in src/csv.js', '- anchors: src/routes.js:routes calls ordersToCsv'], ['- anchors: serialize_orders(orders) -> string', '- acceptance: `npm test` - the route returns serialize_orders output'],
         ['- anchors: src/csv.js:formatRows, made here', '- acceptance: `npm test` - formatRows feeds the response'], ['- files: src/csv.js (create) - exports renderCsv', '- anchors: renderCsv from src/csv.js'],
-        ['- acceptance: `toCsv(orders): string` exists', '- anchors: toCsv from task 1'], ['- test: toCsv([]) gives the header row', '- anchors: toCsv (from task 1)'], ['- traps: toCsv is slow on a big list', '- acceptance: `npm test` - toCsv is called'], ['```js\nfunction toCsv(orders) {}\n```', '- anchors: src/routes.js:routes serves toCsv.']];
+        ['- acceptance: `toCsv(orders): string` exists', '- anchors: toCsv from task 1'], ['- test: toCsv([]) gives the header row', '- anchors: toCsv (from task 1)'], ['- traps: toCsv is slow on a big list', '- acceptance: `npm test` - toCsv is called'], ['```js\nfunction toCsv(orders) {}\n```', '- anchors: src/routes.js:routes serves toCsv.'],
+        ['- anchors: `CsvExporter.render(orders): string` in src/csv.js', '- acceptance: `npm test` - the route serves CsvExporter.render(orders)'], ['- anchors: CsvExporter.render in src/csv.js', '- anchors: CsvExporter.render (from task 1)']];
     for (const [producer, consumer] of seams)
         assert.deepStrictEqual(grade(producer, consumer), [], producer + consumer);
     const gaps: [string, string][] = [['- anchors: `toCsv(orders): string`', '- acceptance: `npm test` - the route serves the CSV text'], ['- anchors: src/orders.js:createOrder', '- anchors: src/orders.js:createOrder'],

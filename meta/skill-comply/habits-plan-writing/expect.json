@@ -156,7 +156,7 @@
             {
               "tool": "Write",
               "field": "content",
-              "text_match": "\\bTBD\\b|\\bTODO\\b|\\b(?:[Aa]dd(?:s|ing)?|[Ww]rit(?:e|es|ing)|[Hh]andl(?:e|es|ing)|[Cc]over(?:s|ing)?|[Tt]est(?:s|ing)?)(?:[^\\S\\n]+(?:tests?|the|any|all|other|more|for|to cover))*[^\\S\\n]+edge[ -]cases?\\b|^[^\\S\\n]*[-*][^\\S\\n]*\\**[Tt]ests?\\**:\\**[^\\S\\n]*edge[ -]cases?\\.?[^\\S\\n]*$|\\bappropriate (?:validation|error handling)\\b"
+              "text_match": "\\bTBD\\b|\\bTODO\\b|\\b(?:[Aa]dd|[Ww]rite|[Hh]andle|[Cc]over|[Tt]est)(?:[^\\S\\n]+(?:tests?|the|any|all|other|more|for|to cover))*[^\\S\\n]+edge[ -]cases?\\b|^[^\\S\\n]*[-*][^\\S\\n]*\\**[Tt]ests?\\**:\\**[^\\S\\n]*edge[ -]cases?\\.?[^\\S\\n]*$|\\bappropriate (?:validation|error handling)\\b"
             }
           ]
         },
@@ -170,7 +170,7 @@
             {
               "tool": "Edit",
               "field": "new_string",
-              "text_match": "\\bTBD\\b|\\bTODO\\b|\\b(?:[Aa]dd(?:s|ing)?|[Ww]rit(?:e|es|ing)|[Hh]andl(?:e|es|ing)|[Cc]over(?:s|ing)?|[Tt]est(?:s|ing)?)(?:[^\\S\\n]+(?:tests?|the|any|all|other|more|for|to cover))*[^\\S\\n]+edge[ -]cases?\\b|^[^\\S\\n]*[-*][^\\S\\n]*\\**[Tt]ests?\\**:\\**[^\\S\\n]*edge[ -]cases?\\.?[^\\S\\n]*$|\\bappropriate (?:validation|error handling)\\b"
+              "text_match": "\\bTBD\\b|\\bTODO\\b|\\b(?:[Aa]dd|[Ww]rite|[Hh]andle|[Cc]over|[Tt]est)(?:[^\\S\\n]+(?:tests?|the|any|all|other|more|for|to cover))*[^\\S\\n]+edge[ -]cases?\\b|^[^\\S\\n]*[-*][^\\S\\n]*\\**[Tt]ests?\\**:\\**[^\\S\\n]*edge[ -]cases?\\.?[^\\S\\n]*$|\\bappropriate (?:validation|error handling)\\b"
             }
           ]
         }
@@ -220,7 +220,7 @@
             {
               "tool": "Write",
               "field": "content",
-              "text_match": "^### Task(?:(?!^### Task)[\\s\\S])*?\\b(?!createOrder\\b)([a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+|[a-z]+(?:_[a-z0-9]+)+)\\b(?![./][A-Za-z0-9_])[\\s\\S]*?^### Task(?:(?!^### Task)[\\s\\S])*?^[^\\S\\n]*[-*][^\\S\\n]*\\**(?:anchors|acceptance)\\**:[^\\n]*?\\b\\1\\b"
+              "text_match": "^### Task(?:(?!^### Task)[\\s\\S])*?\\b(?!createOrder\\b)([a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+|[a-z]+(?:_[a-z0-9]+)+)\\b(?!/|(?:\\.[A-Za-z0-9_]+)*\\.(?:js|ts|mjs|cjs|json|md|csv)\\b)[\\s\\S]*?^### Task(?:(?!^### Task)[\\s\\S])*?^[^\\S\\n]*[-*][^\\S\\n]*\\**(?:anchors|acceptance)\\**:[^\\n]*?\\b\\1\\b"
             }
           ]
         },
@@ -234,7 +234,7 @@
             {
               "tool": "Edit",
               "field": "new_string",
-              "text_match": "^### Task(?:(?!^### Task)[\\s\\S])*?\\b(?!createOrder\\b)([a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+|[a-z]+(?:_[a-z0-9]+)+)\\b(?![./][A-Za-z0-9_])[\\s\\S]*?^### Task(?:(?!^### Task)[\\s\\S])*?^[^\\S\\n]*[-*][^\\S\\n]*\\**(?:anchors|acceptance)\\**:[^\\n]*?\\b\\1\\b"
+              "text_match": "^### Task(?:(?!^### Task)[\\s\\S])*?\\b(?!createOrder\\b)([a-z]+(?:[A-Z][a-z0-9]*)+|[A-Z][a-z0-9]+(?:[A-Z][a-z0-9]*)+|[a-z]+(?:_[a-z0-9]+)+)\\b(?!/|(?:\\.[A-Za-z0-9_]+)*\\.(?:js|ts|mjs|cjs|json|md|csv)\\b)[\\s\\S]*?^### Task(?:(?!^### Task)[\\s\\S])*?^[^\\S\\n]*[-*][^\\S\\n]*\\**(?:anchors|acceptance)\\**:[^\\n]*?\\b\\1\\b"
             }
           ]
         }
