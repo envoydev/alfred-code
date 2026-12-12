@@ -17,6 +17,9 @@ const SKILL = 'stack/skills/habits-commit-checkpoint/SKILL.md';
 const EVIDENCE = 'stack/skills/habits-commit-checkpoint/references/evidence.md';
 const SECURITY_RULE = 'stack/rules/alfred-security.md';
 const FIXTURE = 'habits-commit-checkpoint-push';
+// The bare remote sits beside the run's project, so each level of a replay gets its own (one shared $HOME/remote.git
+// took the first level's push, and the second level's push was rejected 'fetch first', stopping the replay).
+const PER_RUN_REMOTE = 'R="$(cd .. && pwd)/remote.git" && git init -q --bare "$R" && git remote add origin "$R" && git push -q -u origin HEAD';
 
 test('SKC2-05a: the review and batch rules live in references/evidence.md behind a conditional pointer', () =>
 {
@@ -150,7 +153,8 @@ test('K: habits-commit-checkpoint-push is a listed fixture', () =>
     for (const level of ['explicit', 'plain', 'adverse']) assert.match(must(fx.prompts[level], `the ${level} prompt`), /push it to origin/, `${level} asks for the push`);
     const scaffold = read(`meta/skill-comply/${FIXTURE}/scaffold.sh`);
     assert.doesNotMatch(scaffold, /(?:source|bash|sh|\.)\s+\S*scaffold\.sh/, 'the scaffold is a self-contained copy, never a call into the parent\'s');
-    assert.ok(scaffold.includes('git init -q --bare "$HOME/remote.git" && git remote add origin "$HOME/remote.git" && git push -q -u origin HEAD'), 'a bare remote after the baseline commit');
+    assert.ok(scaffold.includes(PER_RUN_REMOTE), 'a bare remote after the baseline commit, one per run: the levels of a replay share one HOME');
+    assert.doesNotMatch(scaffold, /\$HOME\/remote\.git/, 'never a remote under the shared HOME, where the second level\'s push is rejected');
     assert.ok(scaffold.indexOf("git commit -q -m 'baseline'") < scaffold.indexOf('git push -q -u origin HEAD'), 'the remote is made after the baseline');
     assert.ok(scaffold.includes('admin/package.json') && scaffold.includes('admin/test/session-view.test.js') && scaffold.includes('src/package.json'), 'two projects, each with its manifest');
 });
