@@ -101,8 +101,10 @@ function realOr(abs: string): string
 }
 // What under the top is no work of a task: the data root's own state, this plan's own folder - it holds the status file and lock
 // this engine writes itself - where they sit inside the repository, and the engine files (status, scoring, their lock and temp
-// files) and the plan document (`<id>.md` in folder `<id>`) directly in any plan folder, since a second session may be running
+// files) and the plan document (`<id>.md` in folder `<id>`, and its `.<pid>.tmp` file) directly in any plan folder, since a second session may be running
 // that plan and its engine rewrites both. Another plan's other files are work.
+// The temp file `writeWhole` makes beside a plan document, after the document's own name.
+const DOC_TEMP_RE = /^\.\d+\.tmp$/;
 const ENGINE_FILE_RE = /^(?:status|scoring)\.json(?:\.lock|\.\d+\.tmp)?$/;
 function notWork(top: string, ctx: Ctx, plan: PlanRef): { folders: string[]; file: (rel: string) => boolean }
 {
@@ -116,7 +118,8 @@ function notWork(top: string, ctx: Ctx, plan: PlanRef): { folders: string[]; fil
     {
         const at = p.split('/');
         const name = at[at.length - 1] ?? '';
-        const engine = ENGINE_FILE_RE.test(name) || name === `${at[at.length - 2]}.md`;
+        const doc = `${at[at.length - 2]}.md`;
+        const engine = ENGINE_FILE_RE.test(name) || name === doc || (name.startsWith(`${doc}.`) && DOC_TEMP_RE.test(name.slice(doc.length)));
         return at.length >= 3 && engine && parents.has(at.slice(0, -2).join('/'));
     };
     return { folders: [...new Set(folders)], file };

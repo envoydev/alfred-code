@@ -225,10 +225,10 @@ beside a commit is gated. A plain `git add` beside the commit in one call is the
    - `kept: <path> - task <id> changed it` - another task holds it. Never move it: it stays for that task's commit.
    - `wip-branch: <name>` - the name the commit gate now knows. It prints only where a `move:` line does, or a `!!` line
      sends the paths to the hand list: with no `move:` line nothing goes to a branch.
-   No `move:` line and no `!!` line (tasks started together, every path `kept:`; a credential-file `!!` line below does not count): there is no branch. Run no step 2 and no
+   No `move:` line and no `!!` line (tasks started together, every path `kept:`; a credential-file or Time section `!!` line below does not count): there is no branch. Run no step 2 and no
    `git switch -c`; `Start here:` names no branch for that task; list its paths under Left for you, and keep them out of
    every other task's commit checkpoint.
-2. Run step 2 on the move list or the hand list - where `fail` printed `move:` lines and no `!!` line (a credential-file
+2. Run step 2 on the move list or the hand list - where `fail` printed `move:` lines and no `!!` line (a credential-file or Time section
    `!!` line apart), or the hand list below. Run these, each as its own Bash call:
    - `git switch -c wip/<feature>-t<n>` - the name on the `wip-branch:` line, a `-2` included
    - `git add -- <the move: paths>` (and each `mixed:` path that has a `move:` line)
@@ -264,6 +264,8 @@ A `!!` line from `fail` changes step 2:
 
 - `!! <path> - a credential file, never read or moved ...`: the engine does not read such a file (a key, `.env`, `.npmrc`).
   It changes no step. List every such path under Left for you, by name and unchecked, and keep it out of every commit.
+- `!! <id>.md: <why> - Time section not written`: the plan document's Time section was left as it was. It changes no
+  step: the move goes on. Name the line in the close.
 - `!! the branch record could not be written ...` or `!! no session id ...`: the commit gate will not pass the commit, so
   run no step 2. Leave the paths in the tree and list them under Left for you.
 - `!! the move waits: task <ids> in_progress ...` - in agents mode the seats share one tree, so the move waits until no

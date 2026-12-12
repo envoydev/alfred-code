@@ -359,10 +359,14 @@ test("another plan's document is no work of a failing task: it is not listed and
     startTask(w, '1');
     const changed = '# other - plan\n\n## Time\n\nwritten by the other plan\'s engine call\n\n---\n\n## Tasks\n';
     put(w, other, changed);
+    const tmpFile = `${other}.4242.tmp`;
+    put(w, tmpFile, changed);        // another session's write in flight, or one a kill left
     put(w, 'n1.txt', body('n1'));
     const failed = failAndMove(w, '1', 'wip/demo-t1');
     assert.ok(failed.lines.includes('move: n1.txt'), failed.out);
     assert.ok(!failed.lines.some((l) => /^(?:move|mixed|kept):/.test(l) && l.includes('plans/other/other.md')), failed.out);
+    assert.ok(!failed.lines.some((l) => /^(?:move|mixed|kept):/.test(l) && l.includes('other.md.4242.tmp')), 'nor its temp file');
     assert.strictEqual(fs.readFileSync(path.join(w.dir, other), 'utf8'), changed, 'still in the tree, with the other plan\'s text');
     assert.ok(!git(w, 'show', '--name-only', '--format=', 'wip/demo-t1').includes('other.md'), 'and not on the wip branch');
+    assert.ok(fs.existsSync(path.join(w.dir, tmpFile)), 'the temp file stays in the tree');
 });

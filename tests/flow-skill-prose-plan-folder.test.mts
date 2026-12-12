@@ -168,3 +168,10 @@ test('PF1 A/B rep round 2 (adverse size-first): the Size line is its own chat li
     assert.match(t, /Print it as its own chat line the moment `spec-check\.js` returns - before any skill load, urgency included; `Result:` repeats it, never replaces it\./);
     assert.match(flat(skill('task-solve')), /1\. \*\*DESIGN\*\* - run `task-design`, with `habits-clarify` loaded first, once the `Size:` and `Spec:` lines are printed\./);
 });
+
+test('the wip route: a Time section `!!` line changes no step - step 2 runs past it, and the list names it', () => {
+    const text = flat(read('stack/skills/task-solve/references/step-mechanics.md'));
+    assert.match(text, /No `move:` line and no `!!` line \(tasks started together, every path `kept:`; a credential-file or Time section `!!` line below does not count\)/);
+    assert.match(text, /where `fail` printed `move:` lines and no `!!` line \(a credential-file or Time section `!!` line apart\)/);
+    assert.match(text, /- `!! <id>\.md: <why> - Time section not written`: the plan document's Time section was left as it was\. It changes no step: the move goes on/);
+});
