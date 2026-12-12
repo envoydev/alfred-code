@@ -969,6 +969,19 @@ test("the flag's row: the task is failed with its why", () =>
     refused(failWip(r, '1', 'wip/demo-other'), 2, /task 1 is already failed with the wip branch wip\/demo-t1/);
 });
 
+test('a fail --wip-branch repeated with --waited marks the failed task waited; a repeat without it keeps the mark', () =>
+{
+    const r = gitPlan();
+    ok(wipCall(r, 'start', '1'));
+    r.put('n.txt', 'new\n');
+    ok(failWip(r));
+    assert.strictEqual(taskOf(r, '1').waited, false);
+    ok(wipCall(r, 'fail', '1', ['--wip-branch', BRANCH, '--waited'], AWAY, 'why: 1 failing\n'));
+    assert.deepStrictEqual([taskOf(r, '1').status, taskOf(r, '1').waited], ['failed', true]);
+    ok(failWip(r));
+    assert.strictEqual(taskOf(r, '1').waited, true, 'nothing clears it');
+});
+
 test('a name already taken is refused and nothing changes', () =>
 {
     const r = gitPlan();
@@ -1683,4 +1696,21 @@ test('waited: a status.json with no waited key reads as false; a call that chang
 test('waited: a verb that does not take --waited refuses it', () =>
 {
     refused(call(approved(), ['start', '--plan', 'csv', '--task', '1', '--waited']), 2, /^plan-status: start takes no --waited\n$/);
+});
+test('waited: a task redesigned back to todo keeps its startedAt, so a later block marks it waited', () =>
+{
+    const p = approved();
+    const c = (verb: string, stdin = '', extra: string[] = []) => call(p, [verb, '--plan', 'csv', '--task', '1', ...extra], stdin, '2026-11-13T10:10:00Z');
+    ok(c('start'));
+    ok(call(p, ['redesign', '--plan', 'csv', '--task', '1'], 'why: new shape\n', '2026-11-13T10:20:00Z'));
+    assert.deepStrictEqual([task(p, '1').status, task(p, '1').startedAt, task(p, '1').waited], ['todo', '2026-11-13T10:10Z', false]);
+    ok(call(p, ['approve', '--plan', 'csv', '--mode', 'session'], '', '2026-11-13T10:30:00Z'));
+    ok(c('block', 'needs: y\n'));
+    assert.deepStrictEqual([task(p, '1').status, task(p, '1').waited], ['blocked', true], 'it did start once, so the block marks it');
+});
+test('waited: a refused fail --waited marks nothing and writes nothing', () =>
+{
+    const p = approved();
+    untouched(p, () => refused(call(p, ['fail', '--plan', 'csv', '--task', '1', '--waited'], 'why: x\n'), 2, /task 1 is not in_progress or blocked/));
+    assert.strictEqual(task(p, '1').waited, false);
 });

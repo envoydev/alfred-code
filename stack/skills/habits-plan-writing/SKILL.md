@@ -118,9 +118,9 @@ Add `--waited` to `done` or `fail` when the run waited for the user during the t
 | the plan review's eight-field block | `gate` - the block on stdin, as printed |
 | the approval | `approve --mode session`, `--mode agents` or `--mode serial`; on its own, `words:` the user's, verbatim |
 | before a task's code | `start --task <id>` |
-| after its gate | `done --task <id>` - `result:` |
+| after its gate | `done --task <id> [--waited]` - `result:` |
 | a task waiting on a run that has not happened | `block --task <id>` - `needs:` |
-| a task that failed, before its ask | `fail --task <id>` - `why:` |
+| a task that failed, before its ask | `fail --task <id> [--waited]` - `why:` |
 | a done task found wrong | `reopen --task <id>` - `why:` |
 | a judgment call the card left open | `decide` (`--task <id>` when it belongs to one) - `choice:`, `precedent:` |
 | a card built differently from what it says | `deviate` - `what:`, `why:`, and `asked:` the user's answer when it changes what the user sees |

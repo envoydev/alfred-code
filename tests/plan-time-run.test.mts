@@ -225,3 +225,35 @@ test('a call with no flag changes no step and a second one changes nothing; the 
     assert.strictEqual(text(p), md);
     assert.strictEqual(path.basename(p.file), 'csv.json');
 });
+
+// A document with CRLF line ends keeps them: the first section write and a later refresh both join their lines with CRLF.
+test('a CRLF plan keeps CRLF through the section write and a refresh', () =>
+{
+    const p = project(document().replace(/\n/g, '\r\n'));
+    ok(engine(p, [...ESTIMATES, '--now', T('10:00')]));
+    ok(engine(p, ['--start', 'T1', '--now', T('10:00')]));
+    ok(engine(p, ['--done', 'T1', '--start', 'T2', '--now', T('10:20')]));
+    const md = text(p);
+    assert.ok(md.includes('## Time\r\n'), 'the section is there');
+    assert.ok(!/(?<!\r)\n/.test(md), 'every line end is CRLF');
+    assert.match(md, /\| T1 Export projection \| 25m \| 20m \|/);
+});
+
+// A document with both line ends: the lines outside the section keep theirs, and the section's own lines take CRLF as the document does.
+test('a plan with mixed line ends keeps every line outside the section as it was', () =>
+{
+    const lines = document().split('\n');
+    const mixed = lines.map((l, i) => (i % 2 === 0 ? `${l}\r\n` : `${l}\n`)).join('').replace(/\r?\n$/, '');
+    const p = project(mixed);
+    ok(engine(p, [...ESTIMATES, '--now', T('10:00')]));
+    ok(engine(p, ['--start', 'T1', '--now', T('10:00')]));
+    ok(engine(p, ['--done', 'T1', '--now', T('10:20')]));
+    const md = text(p);
+    assert.match(md, /\| T1 Export projection \| 25m \| 20m \|/);
+    for (const needle of ['### Task 2: Streamed endpoint', '### Task 3: Docs page', '**Goal:** export rows.'])
+    {
+        const at = mixed.indexOf(needle);
+        const was = mixed.slice(at, mixed.indexOf('\n', at) + 1);
+        assert.ok(md.includes(was), `${needle} keeps its own line end`);
+    }
+});
