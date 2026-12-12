@@ -1,7 +1,8 @@
 // The web-command guard's rows, and the process they run in. One entry, two manifest rows, and a third that rides another process:
 //   PostToolUse WebFetch, WebSearch, mcp__*  the record row: keep what a web result held, say so on a lure page
 //   PreToolUse  Bash, PowerShell, Monitor    the shell row: ask before a critical command, or a stored web line
-//   PreToolUse  mcp__*__(app_*|type|key|...) the screen row: deny typed text that is a critical command or a stored line, ask before a
+//   PreToolUse  mcp__*__(PowerShell|Shell|execute_shell_command)  the MCP shell row: the shell row's verdict on the tool's `command`
+//   PreToolUse  mcp__*__(app_*|type|Type|App|...) the screen row: deny typed text that is a critical command or a stored line, ask before a
 //                                            terminal app, a run key, or a paste or Enter after one; FAILS CLOSED (settings-hook-table.mts
 //                                            BLOCK_ON_FAILURE), and any throw in its path asks for a screen action that types or presses keys
 //   PostToolUse Bash                         the clipboard row: keep what a clipboard reader printed, as a page. It has no row of its own:
@@ -30,6 +31,7 @@ const require = createRequire(import.meta.url);
 type Constants = typeof import('./guard-web-command-constants.mts');
 type Lines = typeof import('./guard-web-command-lines.mts');
 type Critical = typeof import('./guard-web-command-critical.mts');
+type Forms = typeof import('./guard-web-command-forms.mts');
 type Effects = typeof import('./guard-web-command-effects.mts');
 type Screen = typeof import('./guard-web-command-screen.mts');
 type Prelude = typeof import('./hook-prelude.mts');
@@ -41,7 +43,7 @@ const INLINE_WORDS = /(?:^|[^a-z0-9_-])(?:curl|wget|fetch|aria2c|http|https|xh|x
 // A PowerShell line with an encoded-command flag or its short forms (-e, -ec, -en..., -enc...), which the normal path reads and decodes.
 const INLINE_ENCODED = /\b(?:powershell|pwsh)(?:\.exe)?\b[^|;&\n]*\s-e(?:c|n[a-z]*)?(?![a-z0-9_-])/i;
 // The screen calls that type, paste or press keys, spelled out for when the constants did not load; a test holds it to SCREEN_TYPING.
-const INLINE_SCREEN = /^mcp__.+__(?:type|key|hold_key|write_clipboard|app_type|app_key|computer_batch|app_batch)$/;
+const INLINE_SCREEN = /^mcp__.+__(?:type|key|hold_key|write_clipboard|app_type|app_key|computer_batch|app_batch|Type|App)$/;
 // The fields of a payload no reader could parse, found by their keys: the same ones the lines file's payloadFromHead reads, spelled out for when it did not load.
 const RAW_EVENT = /"hook_event_name"\s*:\s*"(\w+)"/;
 const RAW_TOOL = /"tool_name"\s*:\s*"([^"]*)"/;
@@ -50,8 +52,10 @@ const RAW_AGENT = /"agent_id"\s*:\s*"([^"]+)"/;
 // The command's string as far as the head goes: up to its closing quote, or the cut.
 const RAW_COMMAND = /"command"\s*:\s*"((?:[^"\\]|\\.)*)/;
 const RAW_SHELL_TOOL = /^(?:Bash|PowerShell|Monitor)$/;
+// The MCP shell tools, spelled out for when the constants did not load; a test holds it to MCP_SHELL_TOOL.
+const RAW_MCP_SHELL_TOOL = /^mcp__.+__(?:PowerShell|Shell|execute_shell_command)$/;
 const RECOMMENDED_TAIL = / Recommended:.*$/;
-const SCREEN_LOAD_FALLBACK = 'the guard could not finish its check, so this screen action was not read, and it types, pastes or presses keys (unread). Recommended: No - allow it only if you asked for this yourself.';
+const SCREEN_LOAD_FALLBACK = 'the guard could not finish its check, so this screen action was not read, and it types, pastes, presses keys or starts a program (unread). Recommended: No - allow it only if you asked for this yourself.';
 const LOAD_FALLBACK = 'the guard could not finish its check, so this command was not read, and it holds a downloader, clipboard or decoder word (unread). Recommended: No - allow it only if you asked for this install yourself.';
 const HOOK_NAME = 'guard-web-command';
 let unsetRepo = false;
@@ -66,6 +70,7 @@ function need<T>(load: () => T): T | null
 const constants = (): Constants | null => need(() => require('./guard-web-command-constants.mts') as Constants);
 const lines = (): Lines | null => need(() => require('./guard-web-command-lines.mts') as Lines);
 const critical = (): Critical | null => need(() => require('./guard-web-command-critical.mts') as Critical);
+const forms = (): Forms | null => need(() => require('./guard-web-command-forms.mts') as Forms);
 const effects = (): Effects | null => need(() => require('./guard-web-command-effects.mts') as Effects);
 const screen = (): Screen | null => need(() => require('./guard-web-command-screen.mts') as Screen);
 const prelude = (): Prelude | null => need(() => require('./hook-prelude.mts') as Prelude);
@@ -153,7 +158,7 @@ export function clipboardFromMasker(payload: Payload): void
 
 // The shell row: a critical command, else a command that repeats a line this session read from the web, else a command the
 // reader could not finish that holds a downloader, clipboard or decoder word. Null lets the call pass.
-export function onShell(payload: Payload, io: WebIo, { unread = false }: ShellOptions = {}): Block | null
+export function onShell(payload: Payload, io: WebIo, { unread = false, appleScript = false }: ShellOptions = {}): Block | null
 {
     const command = commandOf(payload);
     try
@@ -162,7 +167,7 @@ export function onShell(payload: Payload, io: WebIo, { unread = false }: ShellOp
         const l = lines();
         const reader = critical();
         if (c === null || l === null || reader === null) return fallbackBlock(command, c, payload);
-        const kind = reader.criticalKind(command);
+        const kind = appleScript ? reader.appleScriptBodies(command).map((body) => reader.criticalKind(body)).find((found) => found !== null) ?? null : reader.criticalKind(command);
         if (kind !== null) return asBlock(kind, said(c, c.CRITICAL_TEXT[kind], kind, payload));
         const hit = l.storedHit(command, io.read(sessionOf(payload)));
         if (hit !== null) return asBlock(hit.kind, said(c, storedNote(c, hit.source), hit.kind, payload));
@@ -172,6 +177,17 @@ export function onShell(payload: Payload, io: WebIo, { unread = false }: ShellOp
     {
         return fallbackBlock(command, constants(), payload);
     }
+}
+
+// The MCP shell row: the shell row's verdict on the `command` of a desktop or code server's shell tool, run as the base tool the call stands
+// for. A call with no string `command` runs no shell and gets no verdict, unless it was cut short (`unread`); where the forms file did not load, the raw words decide.
+export function onMcpShell(payload: Payload, io: WebIo, unread: boolean): Block | null
+{
+    const name = typeof payload.tool_name === 'string' ? payload.tool_name : '';
+    const call = forms()?.mcpShellCall(name, payload.tool_input);
+    if (call === undefined) return fallbackBlock(commandOf(payload), constants(), payload);
+    if (call === null) return unread ? onShell(payload, io, { unread }) : null;
+    return onShell({ ...payload, tool_name: call.tool, tool_input: { command: call.command } }, io, { unread, appleScript: call.appleScript });
 }
 
 // The screen row's fallback: a call that types, pastes or presses keys asks when this row could not read it.
@@ -278,7 +294,7 @@ function rawBlock(text: string, c: Constants | null): { payload: Payload; block:
     const payload: Payload = { hook_event_name: event, tool_name: tool, session_id: RAW_SESSION.exec(text)?.[1] ?? '' };
     const seat = RAW_AGENT.exec(text)?.[1];
     if (seat !== undefined) payload.agent_id = seat;
-    const block = fallbackScreen(payload) ?? (RAW_SHELL_TOOL.test(tool) ? fallbackBlock(rawCommand(text), c, payload) : null);
+    const block = fallbackScreen(payload) ?? (RAW_SHELL_TOOL.test(tool) || RAW_MCP_SHELL_TOOL.test(tool) ? fallbackBlock(rawCommand(text), c, payload) : null);
     return block === null ? null : { payload, block };
 }
 
@@ -295,6 +311,7 @@ function judge(payload: Payload, c: Constants, input: { oversize: boolean }, who
     if (event === c.EVENT_POST) return { out: c.SHELL_TOOLS.has(tool) ? '' : onRecord(payload, io), block: null };
     // A call too large to parse was read by its head, and the reader has not seen all of it.
     if (event === c.EVENT_PRE && c.SHELL_TOOLS.has(tool)) return { out: '', block: onShell(payload, io, { unread: input.oversize }) };
+    if (event === c.EVENT_PRE && c.MCP_SHELL_TOOL.test(tool)) return { out: '', block: onMcpShell(payload, io, input.oversize || !whole) };
     if (event === c.EVENT_PRE && tool.startsWith(c.MCP_PREFIX)) return { out: '', block: onScreen(payload, io, { unread: input.oversize || !whole }) };
     return { out: '', block: null };
 }

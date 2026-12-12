@@ -86,4 +86,6 @@ export interface ScreenVerdict
 export interface ShellOptions
 {
     unread?: boolean;
+    // The command is AppleScript (macos-mcp's `Shell` in `osascript` mode): its string bodies are judged, not the text itself.
+    appleScript?: boolean;
 }

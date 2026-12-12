@@ -800,9 +800,15 @@
     },
     {
       "file": "guard-web-command.js",
-      "matcher": "mcp__.*__(app_.*|write_clipboard|type|key|hold_key|open_application|request_access|computer_batch)",
+      "matcher": "mcp__.*__(app_.*|write_clipboard|type|key|hold_key|open_application|request_access|computer_batch|Type|App)",
       "event": "",
-      "note": "the screen row: a computer-use call, under any server name, is judged - typed or clipboard text that is a critical command or a line this session read from the web is denied with the way round (a route), and a terminal app opened or named, a run key, a terminal typed after the launcher, or a paste, typing or Enter after a terminal was opened or after a lure page was read asks; a verdict writes a mark so the next paste or Enter asks too; this row fails closed (a crash or timeout blocks), and a PROTECTIVE guard keeps it in `minimal`, a Cursor payload and a repo never set up (which writes no mark)"
+      "note": "the screen row: a computer-use call, under any server name, is judged - typed or clipboard text that is a critical command or a line this session read from the web is denied with the way round (a route), and a terminal app opened or named, a run key, a terminal typed after the launcher, or a paste, typing or Enter after a terminal was opened or after a lure page was read asks; the desktop servers' own input tools (Type, App - windows-mcp, macos-mcp) are read the same way, an App launch_executable by its command line; a verdict writes a mark so the next paste or Enter asks too; this row fails closed (a crash or timeout blocks), and a PROTECTIVE guard keeps it in `minimal`, a Cursor payload and a repo never set up (which writes no mark)"
+    },
+    {
+      "file": "guard-web-command.js",
+      "matcher": "mcp__.*__(PowerShell|Shell|execute_shell_command)",
+      "event": "",
+      "note": "the MCP shell row: a desktop or code server's shell tool (windows-mcp PowerShell, macos-mcp Shell, serena execute_shell_command, under any server name) gets the shell row's verdict on its command; a PROTECTIVE guard"
     },
     {
       "file": "guard-unapproved-dispatch.js",

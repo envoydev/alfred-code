@@ -9,11 +9,42 @@ import type { CriticalKind, RiskKind } from './guard-web-command-types.mts';
 import { isInterpreter, pipelineKind, substitutionKind } from './guard-web-command-forms.mts';
 import { powerShellKind, runnerScripts } from './guard-web-command-powershell.mts';
 import {
-    CARRY_DEPTH, CHMOD_FLAG, CHMOD_OCTAL, CHMOD_SYMBOLIC_EXEC, CRITICAL_KIND, CRON_READ_FLAGS, CRONTAB_USER_FLAG, HAS_URL, LAUNCHCTL_VERBS,
-    LINE_BREAK, ODD_DIGIT, OSASCRIPT_DANGER, PERSISTENCE_CMDLETS, QUOTES, REG_PROGRAMS, REGISTRY_WRITERS, REGSVR_REMOTE, REGSVR_SCRIPTLET,
+    APPLESCRIPT_ESCAPE, APPLESCRIPT_RUN, BRACE_SEPARATOR, BRACE_WORD, CARRY_DEPTH, CERTUTIL_FETCH, CHMOD_FLAG, CHMOD_OCTAL, CHMOD_SYMBOLIC_EXEC, CRITICAL_KIND, CRON_READ_FLAGS, CRONTAB_USER_FLAG, HAS_URL, LAUNCHCTL_VERBS,
+    LINE_BREAK, ODD_DIGIT, OSASCRIPT_DANGER, OSASCRIPT_SCRIPT_FLAG, OSASCRIPT_VALUE_FLAGS, PERSISTENCE_CMDLETS, QUOTES, REG_PROGRAMS, REGISTRY_WRITERS, REGSVR_REMOTE, REGSVR_SCRIPTLET,
     RISK_PERSISTENCE, RUN_KEY, RUNDLL_URL_HANDLER, SCHTASKS_CREATE, SCHTASKS_PROGRAMS, URL_ARG, WORD_BREAK,
     CLIPBOARD_READERS, DECODER_WORDS, DOWNLOADERS, PROGRAMS, PS_CLIPBOARD_WORDS, WORD_TOKEN,
 } from './guard-web-command-constants.mts';
+
+// An AppleScript text that drives a shell or the keyboard: encoded, since the script itself is code the guard cannot read to the end.
+export function appleScriptKind(text: string): CriticalKind | null
+{
+    return OSASCRIPT_DANGER.test(text) ? CRITICAL_KIND.encoded : null;
+}
+
+// The body of each AppleScript string that runs as a shell command or is typed (`do shell script "..."`, Terminal's `do script
+// "..."`, System Events' `keystroke "..."`), with the string's two escapes undone. A body built at run time is not read.
+export function appleScriptBodies(text: string): string[]
+{
+    return [...String(text ?? '').matchAll(APPLESCRIPT_RUN)].map((found) => (found[1] ?? '').replace(APPLESCRIPT_ESCAPE, '$1'));
+}
+
+// Each match of a brace list written as its words with spaces, as bash expands it; the rest of the command is unchanged.
+export function expandBraces(command: string): string
+{
+    return command.replace(BRACE_WORD, (_whole: string, before: string, list: string) => `${before}${list.split(BRACE_SEPARATOR).join(' ')}`);
+}
+
+// An `osascript` with no `-e` operand and no script file reads its script from standard input, so the whole command text holds it.
+function stdinAppleScriptKind(words: readonly CommandWord[], command: string): CriticalKind | null
+{
+    const reads = words.some((word) =>
+    {
+        if (word.name !== PROGRAMS.osascript || word.argv.includes(OSASCRIPT_SCRIPT_FLAG)) return false;
+        const operands = word.argv.filter((arg, i) => arg === '-' || !(arg.startsWith('-') || OSASCRIPT_VALUE_FLAGS.has(word.argv[i - 1] ?? '')));
+        return operands.every((arg) => arg === '-');
+    });
+    return reads ? appleScriptKind(command) : null;
+}
 
 // A command that is critical by its own arguments, whatever feeds it.
 function standaloneKind(word: CommandWord): CriticalKind | null
@@ -29,7 +60,9 @@ function standaloneKind(word: CommandWord): CriticalKind | null
         case PROGRAMS.rundll32:
             return argv.some((arg) => RUNDLL_URL_HANDLER.test(arg) || HAS_URL.test(arg) || /^javascript:/i.test(arg)) ? encoded : null;
         case PROGRAMS.osascript:
-            return argv.some((arg) => OSASCRIPT_DANGER.test(arg)) ? encoded : null;
+            return appleScriptKind(argv.join(' '));
+        case PROGRAMS.certutil:
+            return argv.some((arg) => CERTUTIL_FETCH.test(arg)) && argv.some((arg) => HAS_URL.test(arg)) ? CRITICAL_KIND.download : null;
         default:
             return null;
     }
@@ -64,6 +97,7 @@ function kindAt(command: string, depth: number): CriticalKind | null
         ?? substitutionKind(words)
         ?? carriedKind(command, words, depth)
         ?? words.map(standaloneKind).find((kind) => kind !== null)
+        ?? stdinAppleScriptKind(words, command)
         ?? powerShellKind(command);
 }
 
@@ -71,7 +105,9 @@ function kindAt(command: string, depth: number): CriticalKind | null
 // and screen rows ask on it (the shell row's catch asks on a risk word, the screen row's on a typing tool).
 export function criticalKind(command: string): CriticalKind | null
 {
-    return kindAt(String(command ?? ''), 0);
+    const text = String(command ?? '');
+    const expanded = expandBraces(text);
+    return kindAt(text, 0) ?? (expanded === text ? null : kindAt(expanded, 0));
 }
 
 // ---- a command the reader could not finish -----------------------------------------------------------------------

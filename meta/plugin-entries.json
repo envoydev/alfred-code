@@ -151,7 +151,21 @@
             ]
           },
           {
-            "matcher": "mcp__.*__(app_.*|write_clipboard|type|key|hold_key|open_application|request_access|computer_batch)",
+            "matcher": "mcp__.*__(app_.*|write_clipboard|type|key|hold_key|open_application|request_access|computer_batch|Type|App)",
+            "hooks": [
+              {
+                "type": "command",
+                "command": "node",
+                "args": [
+                  "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-web-command.js"
+                ],
+                "timeout": 10,
+                "onFailure": "block"
+              }
+            ]
+          },
+          {
+            "matcher": "mcp__.*__(PowerShell|Shell|execute_shell_command)",
             "hooks": [
               {
                 "type": "command",

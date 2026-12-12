@@ -1745,7 +1745,11 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `open_application`, `request_access` and `computer_batch`) denies typed or clipboard text that is a critical command or a
     stored line (class `route`) and asks on a terminal app opened, named or typed into, a run key, and a paste or Enter within
     10 minutes of a terminal mark or a lure record - read-only `app_*` calls (`app_screenshot`, `app_zoom`,
-    `app_list_windows`, `app_ax_find`) never ask; the CLIPBOARD row is not a process of its own: the secret masker's
+    `app_list_windows`, `app_ax_find`) never ask, and the desktop servers' own `Type` and `App` are read as `type` and
+    `open_application` (an `App` `launch_executable` by its command line); the MCP SHELL row (PreToolUse
+    `mcp__.*__(PowerShell|Shell|execute_shell_command)`, windows-mcp, macos-mcp and serena under any server name, fail-closed
+    like the screen row) gives the shell row's verdict on the tool's `command`, and macos-mcp's `osascript` mode by the string
+    of each `do shell script`, `do script` or `keystroke`; the CLIPBOARD row is not a process of its own: the secret masker's
     `@PostToolUse:Bash` path hands a shell result that holds a clipboard reader (`pbpaste`, `xclip -o`, `xsel -o`,
     `wl-paste`) to `clipboardFromMasker`, which records its output as a page (33 ms measured for a row of its own against
     25 ms for a bare node, so it folds in).

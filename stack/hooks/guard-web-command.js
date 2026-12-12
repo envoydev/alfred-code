@@ -31,8 +31,8 @@ function askWithoutCommand()
     const encoded = /\b(?:powershell|pwsh)(?:\.exe)?\b[^|;&\n]*\s-e(?:c|n[a-z]*)?(?![a-z0-9_-])/i;
     const shellText = 'the guard could not finish its check, so this command was not read, and it holds a downloader, clipboard or decoder word (unread). Recommended: No - allow it only if you asked for this install yourself.';
     // the calls that type, paste or press keys, or hold a list of them (the constants' SCREEN_TYPING)
-    const screenTools = /^mcp__.+__(?:type|key|hold_key|write_clipboard|app_type|app_key|computer_batch|app_batch)$/;
-    const screenText = 'the guard could not finish its check, so this screen action was not read, and it types, pastes or presses keys (unread). Recommended: No - allow it only if you asked for this yourself.';
+    const screenTools = /^mcp__.+__(?:type|key|hold_key|write_clipboard|app_type|app_key|computer_batch|app_batch|Type|App)$/;
+    const screenText = 'the guard could not finish its check, so this screen action was not read, and it types, pastes, presses keys or starts a program (unread). Recommended: No - allow it only if you asked for this yourself.';
     let raw = '';
     /** @type {any} */
     let payload = {};

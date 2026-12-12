@@ -1,8 +1,8 @@
 // The web-command guard's screen row, as a judge: what a computer-use call or batch does toward a terminal. Pure - the state it
 // reads is handed in, the marks it earns are handed back, and the clock is an argument.
 import {
-    APP_BATCH, APP_ENDING, APP_PREFIX, COMPUTER_BATCH, ENTER_KEYS, LAUNCHER_KEYS, LAUNCHER_MS, NEWLINE, OPEN_TOOLS, PASTE_KEYS, PATH_TAIL, READ_ONLY_APP_TOOLS, RUN_KEYS, SCREEN_KEY_TOOLS,
-    SCREEN_KIND, SCREEN_TEXT_TOOLS, SPACES, TERMINAL_FOLDED, TERMINAL_MS, TOOL_SEPARATOR, TRAILING_SLASHES, TYPE_ACTION,
+    APP_BATCH, APP_ENDING, APP_MODES, APP_PREFIX, COMPUTER_BATCH, DESKTOP_APP, DESKTOP_TYPE, ENTER_KEYS, LAUNCHER_KEYS, LAUNCHER_MS, NEWLINE, OPEN_ACTION, OPEN_TOOLS, PASTE_KEYS, PATH_TAIL, PRESS_ENTER_FIELD, READ_ONLY_APP_TOOLS, RUN_KEYS, SCREEN_KEY_TOOLS,
+    SCREEN_KIND, SCREEN_TEXT_TOOLS, SPACE, SPACES, TERMINAL_FOLDED, TERMINAL_MS, TOOL_SEPARATOR, TRAILING_SLASHES, TYPE_ACTION,
 } from './guard-web-command-constants.mts';
 import { criticalKind, persistenceIn } from './guard-web-command-critical.mts';
 import { storedHit } from './guard-web-command-lines.mts';
@@ -92,6 +92,39 @@ function batchActions(tool: string, input: Record<string, unknown>): Action[]
     });
 }
 
+// The words of an `App` call's `args`: a list, or a string holding a JSON list; any other string is one word.
+function argWords(args: unknown): string[]
+{
+    if (Array.isArray(args)) return args.map(String);
+    if (typeof args !== 'string') return [];
+    try
+    {
+        const parsed: unknown = JSON.parse(args);
+        return Array.isArray(parsed) ? parsed.map(String) : [args];
+    }
+    catch { return [args]; }
+}
+
+// The actions of a desktop server's `Type` or `App` call, as the computer-use calls they stand for: `Type` is a `type` (an Enter adds a
+// newline), `App` in `launch` or `switch` mode an `open_application`, and `launch_executable` the same for its executable plus its command
+// line judged as typed text. `resize`, `move` and an unknown mode are no act of this row.
+function desktopActions(tool: string, fields: Record<string, unknown>): Action[]
+{
+    if (tool === DESKTOP_TYPE)
+    {
+        const text = typeof fields.text === 'string' ? fields.text : '';
+        const enter = fields[PRESS_ENTER_FIELD] === true || fields[PRESS_ENTER_FIELD] === 'true';
+        return [{ base: TYPE_ACTION, scoped: false, fields: { text: enter ? `${text}\n` : text } }];
+    }
+    if (tool !== DESKTOP_APP) return [];
+    const mode = typeof fields.mode === 'string' ? fields.mode : APP_MODES.launch;
+    if (mode === APP_MODES.launch || mode === APP_MODES.switch) return [{ base: OPEN_ACTION, scoped: false, fields: { app: fields.name } }];
+    if (mode !== APP_MODES.executable) return [];
+    const executable = typeof fields.executable === 'string' ? fields.executable : '';
+    const cmdline = [executable, ...argWords(fields.args)].join(SPACE);
+    return [{ base: OPEN_ACTION, scoped: false, fields: { app: executable } }, { base: TYPE_ACTION, scoped: true, fields: { text: cmdline } }];
+}
+
 // The worst verdict of a call or a batch, and the marks its actions earn. `tool_input` of any shape gives no verdict, never a throw.
 export function judgeScreen(toolName: string, input: unknown, state: WebState, now: number): ScreenVerdict
 {
@@ -100,7 +133,11 @@ export function judgeScreen(toolName: string, input: unknown, state: WebState, n
     const context: Context = { state, now, earned: [] };
     const scoped = tool.startsWith(APP_PREFIX);
     let found: Found = null;
-    if (tool === COMPUTER_BATCH || tool === APP_BATCH)
+    if (tool === DESKTOP_TYPE || tool === DESKTOP_APP)
+    {
+        for (const action of desktopActions(tool, fields)) found = worse(found, judgeAction(action, action.base, context));
+    }
+    else if (tool === COMPUTER_BATCH || tool === APP_BATCH)
     {
         // A look at an app is no act: only the batch's other actions, if any, name the app.
         const actions = batchActions(tool, fields);

@@ -120,8 +120,11 @@ export const ROUTES: Route[] = [
   { hook: 'guard-web-command.js', event: 'PreToolUse', tools: ['Bash', 'PowerShell', 'Monitor'], deny: true },
   { hook: 'guard-web-command.js', event: 'PostToolUse', deny: false, noShell: true },
   // The screen row: any computer-use server, the full-screen and the app_* tools, replayed on tool names built under two server names.
-  { hook: 'guard-web-command.js', event: 'PreToolUse', deny: true, pattern: 'mcp__.*__(app_.*|write_clipboard|type|key|hold_key|open_application|request_access|computer_batch)',
-    tools: ['screen_a', 'plugin_screen_b'].flatMap((s) => ['type', 'key', 'hold_key', 'write_clipboard', 'open_application', 'request_access', 'computer_batch', 'app_type', 'app_key', 'app_batch'].map((t) => `mcp__${s}__${t}`)) },
+  { hook: 'guard-web-command.js', event: 'PreToolUse', deny: true, pattern: 'mcp__.*__(app_.*|write_clipboard|type|key|hold_key|open_application|request_access|computer_batch|Type|App)',
+    tools: ['screen_a', 'plugin_screen_b'].flatMap((s) => ['type', 'key', 'hold_key', 'write_clipboard', 'open_application', 'request_access', 'computer_batch', 'app_type', 'app_key', 'app_batch', 'Type', 'App'].map((t) => `mcp__${s}__${t}`)) },
+  // The MCP shell row: a desktop or code server's shell tool, replayed under two server names.
+  { hook: 'guard-web-command.js', event: 'PreToolUse', deny: true, pattern: 'mcp__.*__(PowerShell|Shell|execute_shell_command)',
+    tools: ['shell_a', 'plugin_shell_b'].flatMap((s) => ['PowerShell', 'Shell', 'execute_shell_command'].map((t) => `mcp__${s}__${t}`)) },
   { hook: 'guard-stop-contract.js', event: 'Stop', deny: true },
   // One stop per recorded SUBAGENT transcript (<session>/subagents/agent-*.jsonl): its final text, the
   // whole file as agent_transcript_path, and agent_type from the sibling .meta.json - the payload the
