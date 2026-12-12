@@ -1502,6 +1502,39 @@ test('replay --dry-run with --effort and --token-keychain reads the keychain ins
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('replay --dry-run with --token-env reads the named variable inside the billed step only', POSIX_ONLY, () =>
+{
+    const dir = tmp('skill-comply-');
+    try
+    {
+        const base = ['replay', '--dry-run', '--skill', 'csharp', '--level', 'plain', '--source', path.join(import.meta.dirname, '..'), '--out', path.join(dir, 'run')];
+        const r = cli([...base, '--token-env', 'TEST_BENCH_TOKEN']);
+        assert.strictEqual(r.code, 0, r.err);
+        const lines = r.out.split('\n');
+        const billed = lines.filter((l, i) => lines[i - 1] === '# billed: one nested model session');
+        assert.strictEqual(billed.length, 1);
+        const b = must(billed[0]);
+        assert.ok(b.includes('export CLAUDE_CODE_OAUTH_TOKEN="$TEST_BENCH_TOKEN" && [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] && printf '), b);
+        assert.match(b, /^\(cd \S+ && export CLAUDE_CODE_OAUTH_TOKEN=/, 'the token line opens the billed subshell, never an env argument');
+        assert.match(b, / -u ANTHROPIC_API_KEY /);
+        assert.match(b, / -u TEST_BENCH_TOKEN /, 'the named variable does not reach the nested session under its own name');
+        const others = lines.filter((l) => !billed.includes(l));
+        assert.ok(others.every((l) => !/TEST_BENCH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|security find-generic-password/.test(l)), 'prep and grade lines never read the variable');
+        // The login prefix run in a shell: the value moves, and an unset variable stops the step.
+        const prefix = b.slice(b.indexOf('export '), b.indexOf('printf '));
+        const show = `${prefix}printf '%s' "$CLAUDE_CODE_OAUTH_TOKEN"`;
+        assert.strictEqual(execFileSync('bash', ['-c', show], { env: { PATH: process.env.PATH, TEST_BENCH_TOKEN: 'fake-bench-value' } }).toString(), 'fake-bench-value');
+        assert.throws(() => execFileSync('bash', ['-c', show], { env: { PATH: process.env.PATH }, stdio: 'pipe' }), 'an unset variable stops the step before claude starts');
+        const script = path.join(dir, 'plan.sh');
+        fs.writeFileSync(script, r.out);
+        execFileSync('bash', ['-n', script]);
+        assert.strictEqual(cli([...base, '--token-env', 'a b']).code, 2, 'a variable name is one shell name');
+        assert.strictEqual(cli([...base, '--token-env', 'HOME']).code, 2, 'a variable the replay sets itself is refused');
+        assert.strictEqual(cli([...base, '--token-env', 'TEST_BENCH_TOKEN', '--token-keychain', 'test-item']).code, 2, 'one login source at a time');
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('run.env of a fixture reaches only its own billed line', POSIX_ONLY, () =>
 {
     const withEnv = replayFor({ env: { CLAUDE_CODE_ENTRYPOINT: 'sdk-ts' } });

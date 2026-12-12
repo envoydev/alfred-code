@@ -66,7 +66,7 @@
 //   node scripts/skill-comply.mts grade <skill|expect.json> <transcript.jsonl> [--level <l>] [--json]
 //   node scripts/skill-comply.mts replay --dry-run [--skill a,b] [--level a,b] [--source <dir>] [--out <dir>]
 //                                   [--model <m>] [--effort <level>] [--max-budget-usd <n>] [--claude <bin>]
-//                                   [--token-keychain <item>]
+//                                   [--token-keychain <item> | --token-env <NAME>]
 //   node scripts/skill-comply.mts replay --live ...      (billed - never without the user's word)
 //   node scripts/skill-comply.mts compare <before-out> <after-out> [--skill a,b] [--level a,b]
 //
@@ -83,7 +83,9 @@
 // HOME and CLAUDE_CONFIG_DIR are isolated under --out; the billed step runs under that config dir,
 // which holds no login until one is given to it - `--token-keychain <item>` gives it one: the billed
 // step's own subshell reads the macOS keychain item into CLAUDE_CODE_OAUTH_TOKEN, so the value is never
-// printed, never in an argv and never in a file. POSIX shells only.
+// printed, never in an argv and never in a file. POSIX shells only. `--token-env <NAME>` gives it one from a variable
+// of the caller's own environment the same way: the billed step's subshell copies $NAME into CLAUDE_CODE_OAUTH_TOKEN and
+// drops NAME from the nested session's env, so the plan holds only the name.
 import fs, { existsSync, realpathSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -141,10 +143,10 @@ type RepGrade = { steps: { id: string; verdict: string }[] };
 interface RepRow { step: string; before: string; after: string; outcome: string }
 export interface Command { cmd: string; kind: string; note?: string | undefined }
 interface PlanShape { skills: string[]; levels: string[]; budget: string | number }
-interface ReplayOptions extends PlanShape { source?: string | undefined; out: string; model?: string | undefined; claude?: string; effort?: string | undefined; tokenKeychain?: string | undefined }
+interface ReplayOptions extends PlanShape { source?: string | undefined; out: string; model?: string | undefined; claude?: string; effort?: string | undefined; tokenKeychain?: string | undefined; tokenEnv?: string | undefined }
 interface Flags
 {
-    level?: string; skill?: string; source?: string; out?: string; model?: string; effort?: string; claude?: string; 'max-budget-usd'?: string; 'token-keychain'?: string;
+    level?: string; skill?: string; source?: string; out?: string; model?: string; effort?: string; claude?: string; 'max-budget-usd'?: string; 'token-keychain'?: string; 'token-env'?: string;
     json?: boolean; 'dry-run'?: boolean; live?: boolean;
 }
 
@@ -160,6 +162,7 @@ const SECRETS = ['SENTRY_SLUG', 'SENTRY_ACCESS_TOKEN', 'CONTEXT7_API_KEY'];
 // `claude --help` prints the installed version's list.
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max', 'ultracode'];
 const KEYCHAIN_ITEM = /^[A-Za-z0-9._-]+$/;
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
 // A fixture's run.env never carries a login, an API key or the isolation the plan sets itself.
 const ENV_REFUSED = new Set([...SECRETS, 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'HOME', 'CLAUDE_CONFIG_DIR', 'PATH', 'TMPDIR']);
 // A shell tool's non-zero exit comes back is_error with this head - the command RAN.
@@ -828,13 +831,16 @@ function replaySelection(e: Expectation, root = ROOT): Record<string, string[]>
 // `effort` pins the session's effort; a fixture's `run.model` wins over `model` for its own runs and its
 // `run.env` pairs ride its billed step alone. `tokenKeychain` names the macOS keychain item the billed
 // step's own subshell reads into CLAUDE_CODE_OAUTH_TOKEN (exported there, so `env` inherits it and no
-// argv holds it; an empty read stops the step before claude starts), with ANTHROPIC_API_KEY unset.
-export function replayPlan({ skills, levels, source, out, model, budget = 2, claude = 'claude', effort, tokenKeychain }: ReplayOptions): Command[]
+// argv holds it; an empty read stops the step before claude starts), with ANTHROPIC_API_KEY unset. `tokenEnv` names
+// a variable of the caller's environment the same subshell copies instead; that variable is unset for claude.
+export function replayPlan({ skills, levels, source, out, model, budget = 2, claude = 'claude', effort, tokenKeychain, tokenEnv }: ReplayOptions): Command[]
 {
     if (effort !== undefined && !EFFORTS.includes(effort)) throw new Error(`effort must be one of ${EFFORTS.join(', ')}`);
     if (tokenKeychain !== undefined && !KEYCHAIN_ITEM.test(String(tokenKeychain))) throw new Error('a keychain item is one plain word ([A-Za-z0-9._-])');
-    const login = tokenKeychain !== undefined
-        ? `export CLAUDE_CODE_OAUTH_TOKEN="$(security find-generic-password -s ${tokenKeychain} -w)" && [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] && ` : '';
+    if (tokenEnv !== undefined && (!ENV_NAME.test(String(tokenEnv)) || ENV_REFUSED.has(tokenEnv))) throw new Error('--token-env names one variable the replay does not set itself');
+    if (tokenEnv !== undefined && tokenKeychain !== undefined) throw new Error('--token-env and --token-keychain are two login sources: give one');
+    const from = tokenKeychain !== undefined ? `$(security find-generic-password -s ${tokenKeychain} -w)` : tokenEnv !== undefined ? `$${tokenEnv}` : null;
+    const login = from !== null ? `export CLAUDE_CODE_OAUTH_TOKEN="${from}" && [ -n "$CLAUDE_CODE_OAUTH_TOKEN" ] && ` : '';
     const cmds: Command[] = [];
     const add = (cmd: string, kind = 'prep', note?: string): number => cmds.push({ cmd, kind, note });
     const src = source ? path.resolve(source) : path.join(out, 'src');
@@ -849,7 +855,7 @@ export function replayPlan({ skills, levels, source, out, model, budget = 2, cla
     const stub = path.join(stubs, 'security');
     add(`mkdir -p ${q(stubs)} && printf '#!/bin/sh\\ncase "$1" in find-*) exit 44;; esac\\nexit 1\\n' > ${q(stub)} && chmod +x ${q(stub)}`);
     const clean = `env -i PATH=${q(stubs)}:"$PATH" TMPDIR="\${TMPDIR:-/tmp}" HOME=${q(home)} CLAUDE_CONFIG_DIR=${q(config)}`;
-    const unset = [...SECRETS, ...stackEnvKeys(), ...(tokenKeychain !== undefined ? ['ANTHROPIC_API_KEY'] : [])].map((k) => `-u ${k}`).join(' ');
+    const unset = [...SECRETS, ...stackEnvKeys(), ...(from !== null ? ['ANTHROPIC_API_KEY'] : []), ...(tokenEnv !== undefined ? [tokenEnv] : [])].map((k) => `-u ${k}`).join(' ');
     for (const skill of skills)
     {
         const { data: e, dir } = loadExpectation(skill);
@@ -893,8 +899,8 @@ function formatPlan(cmds: Command[], { skills, levels, budget }: PlanShape): str
     const billed = cmds.filter((c) => c.kind === 'billed').length;
     const out = ['#!/bin/bash',
         `# skill-comply replay: ${skills.length} skill(s) x ${levels.length} level(s) = ${billed} billed nested session(s), each capped at --max-budget-usd ${budget}.`,
-        cmds.some((c) => c.kind === 'billed' && c.cmd.includes('security find-generic-password'))
-            ? '# The billed steps run under the isolated CLAUDE_CONFIG_DIR below; each reads its login from the keychain inside its own subshell, never printed.'
+        cmds.some((c) => c.kind === 'billed' && c.cmd.includes('export CLAUDE_CODE_OAUTH_TOKEN='))
+            ? '# The billed steps run under the isolated CLAUDE_CONFIG_DIR below; each reads its login inside its own subshell, never printed.'
             : '# The billed steps run under the isolated CLAUDE_CONFIG_DIR below, which holds no login until you give it one.',
         'set -e'];
     for (const c of cmds)
@@ -928,7 +934,7 @@ function parseFlags(argv: string[]): { flags: Flags; pos: string[] }
 {
     const flags: Record<string, string | boolean> = {};
     const pos: string[] = [];
-    const valued = new Set(['--level', '--skill', '--source', '--out', '--model', '--max-budget-usd', '--claude', '--effort', '--token-keychain']);
+    const valued = new Set(['--level', '--skill', '--source', '--out', '--model', '--max-budget-usd', '--claude', '--effort', '--token-keychain', '--token-env']);
     const bare = new Set(['--json', '--dry-run', '--live']);
     for (let i = 0; i < argv.length; i++)
     {
@@ -951,7 +957,7 @@ function parseFlags(argv: string[]): { flags: Flags; pos: string[] }
 const USAGE = `usage:
   skill-comply.mts check [<skill>...]
   skill-comply.mts grade <skill|expect.json> <transcript.jsonl> [--level explicit|plain|adverse] [--json]
-  skill-comply.mts replay --dry-run [--skill a,b] [--level a,b] [--source <dir>] [--out <dir>] [--model <m>] [--effort <level>] [--max-budget-usd <n>] [--claude <bin>] [--token-keychain <item>]
+  skill-comply.mts replay --dry-run [--skill a,b] [--level a,b] [--source <dir>] [--out <dir>] [--model <m>] [--effort <level>] [--max-budget-usd <n>] [--claude <bin>] [--token-keychain <item> | --token-env <NAME>]
   skill-comply.mts replay --live    (same flags - starts billed nested sessions)
   skill-comply.mts compare <before-out> <after-out> [--skill a,b] [--level a,b]`;
 
@@ -1034,6 +1040,9 @@ function main(argv: string[]): number
         if (!/^\d+(\.\d+)?$/.test(String(budget)) || Number(budget) <= 0) { console.error('skill-comply: --max-budget-usd must be a positive number'); return 2; }
         if (flags.effort !== undefined && !EFFORTS.includes(flags.effort)) { console.error(`skill-comply: --effort must be one of ${EFFORTS.join(', ')}`); return 2; }
         if (flags['token-keychain'] !== undefined && !KEYCHAIN_ITEM.test(flags['token-keychain'])) { console.error('skill-comply: --token-keychain names one keychain item ([A-Za-z0-9._-])'); return 2; }
+        const tokenEnv = flags['token-env'];
+        if (tokenEnv !== undefined && (!ENV_NAME.test(tokenEnv) || ENV_REFUSED.has(tokenEnv))) { console.error('skill-comply: --token-env names one variable ([A-Za-z_][A-Za-z0-9_]*) the replay does not set itself'); return 2; }
+        if (tokenEnv !== undefined && flags['token-keychain'] !== undefined) { console.error('skill-comply: give --token-env or --token-keychain, not both'); return 2; }
         const out = path.resolve(flags.out || path.join(os.tmpdir(), `skill-comply-${new Date().toISOString().replace(/[:.]/g, '-')}`));
         let cmds: Command[];
         try
@@ -1045,7 +1054,7 @@ function main(argv: string[]): number
             }
             if (flags.source && !fs.existsSync(path.join(flags.source, 'scripts', 'install', 'alfred-code.js')))
                 throw new Error(`--source ${flags.source} is not a stack source (no scripts/install/alfred-code.js)`);
-            cmds = replayPlan({ skills, levels, source: flags.source, out, model: flags.model, budget, claude: flags.claude || 'claude', effort: flags.effort, tokenKeychain: flags['token-keychain'] });
+            cmds = replayPlan({ skills, levels, source: flags.source, out, model: flags.model, budget, claude: flags.claude || 'claude', effort: flags.effort, tokenKeychain: flags['token-keychain'], tokenEnv });
         }
         catch (err) { console.error(`skill-comply: ${(err as Error).message}`); return 1; }
         if (flags['dry-run'])
