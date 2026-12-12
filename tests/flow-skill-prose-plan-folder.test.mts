@@ -235,3 +235,16 @@ test('plan time: the trio line puts the --waited clause after the report closes,
 test('plan time: the redesign text says each sync rewrites the Time section, so the document is read again', () => {
     assert.match(flat(read('stack/skills/habits-plan-writing/SKILL.md')), /`sync` rewrites the plan document's Time section[^.]*Read the document again before the next Edit/);
 });
+
+test('plan time: step-mechanics step 1 covers an older engine that refuses --wip-branch', () => {
+    const text = flat(read('stack/skills/task-solve/references/step-mechanics.md'));
+    const clause = /[Ww]here the call answers `unknown flag --wip-branch` \(an older engine\), ([^.]*)\./.exec(text);
+    assert.ok(clause, 'step 1 names the --wip-branch refusal');
+    assert.match(clause[1] ?? '', /run `fail --task <n>` again with only its `why:`/);
+    assert.match(clause[1] ?? '', /no `--wip-branch`, no `--waited`/);
+    assert.match(clause[1] ?? '', /run no step 2/);
+    assert.match(clause[1] ?? '', /list them under Left for you/);
+    assert.match(clause[1] ?? '', /`\/alfred-code:update`/);
+    assert.match(text.split('unknown flag --wip-branch')[0] ?? '', /unknown flag --waited/);
+    assert.strictEqual((text.match(/unknown flag --wip-branch/g) || []).length, 1);
+});
