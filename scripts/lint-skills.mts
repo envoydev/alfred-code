@@ -67,7 +67,7 @@ import { headingHash, headingOf, pastHeadings } from './install/skill-headings.m
 import { lintMcpToolNames, lintServerFreeBodies, lintStaleMcpToolNames } from './lint-mcp-tools.mts';  // checks 54, 59, 67
 import * as placeMod from './plugin-placement.mts';
 import { leaves } from './plugin-settings-command.mts';
-import { SIGNAL_KINDS } from './scan-evidence-command.mts';
+import { ENTRY_FLAGS, SIGNAL_KINDS } from './scan-evidence-command.mts';
 import { scopedFor } from './scope-agent-preloads.mts';
 import { drift as seatToolsDrift, loadIntent as loadSeatRows, navigationGrants, navigationTools, REGISTERED_SERVER } from './seat-tools.mts';
 import { drift as toolAdaptersDrift } from './tool-adapters.mts';
@@ -347,7 +347,7 @@ export function lintEvidenceCatalog(catalog: EvidenceCatalog, rosters: Record<La
 
             for (const kind of Object.keys(entry))
             {
-                if (!kind.startsWith('_') && !SIGNAL_KINDS.includes(kind))
+                if (!kind.startsWith('_') && !SIGNAL_KINDS.includes(kind) && !ENTRY_FLAGS.includes(kind))
                 {
                     out.push(`evidence.json ${singular} '${name}' has unknown signal kind '${kind}' - the scan reads only ${SIGNAL_KINDS.join('/')}, so it would silently never match`);
                 }

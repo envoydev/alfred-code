@@ -1,6 +1,6 @@
 import {
     ANGULAR_JSON, CAPACITOR_CONFIG, CONFIG_FILE, DOCKERFILE, DOTNET_STACKS, EXECUTABLE_KINDS, EXTENSION_CONFIG, EXTENSION_MANIFEST,
-    EXTENSION_PACKAGE, FRAMEWORK_STACKS, IONIC_CONFIG, JS_SOURCE, KIND, LIBRARY_KINDS, MANIFEST_VERSION, MODEL_SNAPSHOT, PACKAGE_JSON, ROOT_DIR,
+    EXTENSION_PACKAGE, FRAMEWORK_PACKAGE, FRAMEWORK_STACKS, IONIC_CONFIG, JS_SOURCE, KIND, LIBRARY_KINDS, MANIFEST_VERSION, MODEL_SNAPSHOT, PACKAGE_JSON, ROOT_DIR,
     STACK, TS_CONFIGS, WORKFLOWS_PREFIX,
     FOLDER_NEEDS_QUOTES, FOLDER_SEPARATOR,
 } from './constants.mts';
@@ -56,6 +56,16 @@ function onlyLibraries(facts: StackFacts): boolean
     return own.length > 0 && own.every((project) => LIBRARY_KINDS.includes(project.kind) && !project.windowsService);
 }
 
+// A TypeScript folder is a surface of its own where no framework folder sits at or below it and, for each framework folder above it,
+// it holds a `package.json` of its own that names no framework package (a Firebase `functions/` folder, not an `e2e/` folder of the workspace).
+function ownsTypescript(dir: string, frameworkDirs: readonly string[], facts: StackFacts): boolean
+{
+    if (frameworkDirs.some((framework) => isUnder(framework, dir))) return false;
+    if (!frameworkDirs.some((framework) => isUnder(dir, framework))) return true;
+    const own = facts.packageJsons.find((file) => file.rel === `${dir}/${PACKAGE_JSON}`);
+    return own !== undefined && !FRAMEWORK_PACKAGE.test(own.text);
+}
+
 // The stacks a project's files show, each with the folders it was found in. A framework stack claims its own surface, so the
 // language stacks stay out beside one - except a TypeScript config in a folder no framework app owns, which is a surface of its own;
 // `typescript` covers JavaScript too.
@@ -96,7 +106,7 @@ export function detectStacks(facts: StackFacts): StackReport
     else
     {
         const owned = unique([...ionicDirs, ...angularDirs, ...extension]);
-        add(STACK.typescript, tsDirs.filter((dir) => !owned.some((framework) => isUnder(dir, framework) || isUnder(framework, dir))));
+        add(STACK.typescript, tsDirs.filter((dir) => ownsTypescript(dir, owned, facts)));
     }
     return { stacks: [...found.keys()], dotnetLibrariesOnly, folders: Object.fromEntries(found) };
 }

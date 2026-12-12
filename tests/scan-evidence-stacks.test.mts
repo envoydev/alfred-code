@@ -237,3 +237,57 @@ test('an EF Core reference in a test project alone is no data stack', () =>
     assert.deepEqual(stacksOf({ dotnet: [project('web'), test] }), ['aspnet'], 'EF InMemory in the tests');
     assert.deepEqual(stacksOf({ dotnet: [project('web', { efCore: true }), test] }), ['aspnet', 'data'], 'the app itself still is');
 });
+
+test('a csproj that imports Sdk.props with a web SDK is aspnet', () =>
+{
+    const imported = (attrs: string): string => `<Project>\n<Import ${attrs} />\n<PropertyGroup><TargetFramework>net9.0</TargetFramework></PropertyGroup>\n</Project>\n`;
+    const root = repo({ 'src/Api/Api.csproj': imported('Project="Sdk.props" Sdk="Microsoft.NET.Sdk.Web"') });
+    const swapped = repo({ 'src/Api/Api.csproj': imported('Sdk="Microsoft.NET.Sdk.Web" Project="Sdk.props"') });
+    const bare = repo({ 'src/Api/Api.csproj': imported('Project="Sdk.props"') });
+    try
+    {
+        assert.deepEqual(scanned(root).stacks, ['aspnet']);
+        assert.deepEqual(scanned(swapped).stacks, ['aspnet'], 'the attributes in the other order');
+        assert.equal(scanned(bare).dotnetLibrariesOnly, true, 'an import with no Sdk stays a library');
+    }
+    finally { for (const dir of [root, swapped, bare]) fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a ServiceBase linked in with Compile Include makes a windows service', () =>
+{
+    const exe = (include: string): string => `<Project Sdk="Microsoft.NET.Sdk">\n<PropertyGroup><OutputType>Exe</OutputType></PropertyGroup>\n<ItemGroup><Compile Include="${include}" /></ItemGroup>\n</Project>\n`;
+    const service = 'public class Service : System.ServiceProcess.ServiceBase { }\n';
+    const linked = repo({ 'src/Svc/Svc.csproj': exe('..\\Shared\\Service.cs'), 'src/Shared/Service.cs': service });
+    const unread = repo({
+        'app/Svc/Svc.csproj': exe('..\\..\\outside.cs'), 'outside.cs': service,
+        'app/Glob/Glob.csproj': exe('..\\Shared\\*.cs'), 'app/Dyn/Dyn.csproj': exe('$(SharedDir)\\Service.cs'), 'app/Shared/Service.cs': service,
+    });
+    // the scanned root is the 'app' folder: the link to 'outside.cs' resolves above it
+    try
+    {
+        assert.deepEqual(scanned(linked).stacks, ['windows-service']);
+        assert.deepEqual(scanned(path.join(unread, 'app')).stacks, ['console'], 'an outside-root link, a glob and a property are not read');
+    }
+    finally { for (const dir of [linked, unread]) fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('a TypeScript package below an Angular workspace is its own typescript surface', () =>
+{
+    const angular = ['angular.json', 'tsconfig.json'];
+    const own = (rel: string, text: string) => ({ rel, text });
+    const withFunctions = detectStacks(facts({
+        files: [...angular, 'functions/package.json', 'functions/tsconfig.json'],
+        packageJsons: [own('functions/package.json', '{ "dependencies": { "firebase-functions": "^6.0.0" } }')],
+    }));
+    assert.deepEqual(withFunctions.stacks, ['web-angular', 'typescript']);
+    assert.deepEqual(withFunctions.folders['typescript'], ['functions']);
+    assert.deepEqual(stacksOf({ files: [...angular, 'e2e/tsconfig.json'] }), ['web-angular'], 'an e2e folder of the same workspace has no package.json of its own');
+    assert.deepEqual(stacksOf({
+        files: [...angular, 'projects/lib/package.json', 'projects/lib/tsconfig.json'],
+        packageJsons: [own('projects/lib/package.json', '{ "peerDependencies": { "@angular/core": "^19.0.0" } }')],
+    }), ['web-angular'], 'a library project that names a framework package is the workspace');
+    assert.deepEqual(stacksOf({
+        files: [...angular, 'functions/package.json', 'functions/tsconfig.json'],
+        packageJsons: [own('functions/package.json', 'not json at all')],
+    }), ['web-angular', 'typescript'], 'a package.json that is not JSON is still tested as text');
+});

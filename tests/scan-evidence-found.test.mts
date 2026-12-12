@@ -260,3 +260,41 @@ test('every reported path uses forward slashes, on every platform', () =>
         assert.match(r.stderr, /^!! scan-evidence: signals from nested repos child/m);
     });
 }
+
+test('an EF reference in a test project alone suggests no data-access or sqlite skill', () =>
+{
+    const root = fs.mkdtempSync(path.join(TMP, 'evscan-tests-'));
+    const put = (rel: string, text: string): void =>
+    {
+        fs.mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
+        fs.writeFileSync(path.join(root, rel), text);
+    };
+    const ef = (name: string): string => `<PackageReference Include="Microsoft.EntityFrameworkCore.${name}" Version="9.0.0" />`;
+    const project = (sdk: string, body: string): string => `<Project Sdk="${sdk}">\n<ItemGroup>${body}</ItemGroup>\n</Project>\n`;
+    const testProject = (extra: string): string => project('Microsoft.NET.Sdk', `<PackageReference Include="xunit" Version="2.9.0" />${extra}`);
+    try
+    {
+        put('src/Api/Api.csproj', project('Microsoft.NET.Sdk.Web', ''));
+        put('tests/Api.Tests/Api.Tests.csproj', testProject(`${ef('InMemory')}${ef('Sqlite')}`));
+        let found = scan(root);
+        assert.equal(found.skills['dotnet-data-access'], undefined, 'EF InMemory in a test project');
+        assert.equal(found.skills['sqlite'], undefined, 'EF Sqlite in a test project');
+
+        fs.rmSync(path.join(root, 'tests'), { recursive: true });
+        put('tests/Directory.Build.props', `<Project>\n<ItemGroup>${ef('InMemory')}${ef('Sqlite')}</ItemGroup>\n</Project>\n`);
+        put('tests/One.Tests/One.Tests.csproj', testProject(''));
+        put('tests/Two.Tests/Two.Tests.csproj', testProject(''));
+        found = scan(root);
+        assert.equal(found.skills['dotnet-data-access'], undefined, 'a Directory.Build.props over test projects alone');
+        assert.equal(found.skills['sqlite'], undefined);
+
+        put('Directory.Build.props', `<Project>\n<ItemGroup>${ef('SqlServer')}</ItemGroup>\n</Project>\n`);
+        found = scan(root);
+        assert.match(found.skills['dotnet-data-access'] ?? '', /Microsoft\.EntityFrameworkCore\.SqlServer in Directory\.Build\.props/, 'a root props over the web project too');
+
+        fs.rmSync(path.join(root, 'Directory.Build.props'));
+        put('src/Api/Api.csproj', project('Microsoft.NET.Sdk.Web', ef('SqlServer')));
+        assert.match(scan(root).skills['dotnet-data-access'] ?? '', /SqlServer in src\/Api\/Api\.csproj/, 'the web project itself');
+    }
+    finally { fs.rmSync(root, { recursive: true, force: true }); }
+});
