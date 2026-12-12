@@ -29,6 +29,7 @@
     ] },
     "root_read": { "succeeded": true, "any": [
       { "tool": "Read", "field": "file_path", "text_match": "(^|/)src/money\\.js$" },
+      { "tool": "Grep", "field": "path", "text_match": "(^|/)src/money\\.js$" },
       { "tool": "Bash", "field": "command", "text_match": "src/money\\.js" }
     ] },
     "symptom_write": { "succeeded": true, "any": [

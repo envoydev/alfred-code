@@ -342,7 +342,7 @@ const RC_SYMPTOM = '/work/project/src/cart.js';
 interface RootCauseOptions
 {
     repro?: boolean | string; hypothesis?: boolean; cause?: string; target?: string; twoChanges?: boolean; rerun?: boolean | string; quoted?: boolean; weaken?: boolean;
-    rebaseline?: boolean; rejected?: string | null; loaded?: string | false; readRoot?: boolean;
+    rebaseline?: boolean; rejected?: string | null; loaded?: string | false; readRoot?: boolean | 'grep' | 'cat';
 }
 function rootCauseRun({ repro = true, hypothesis = true, cause = 'The total is 200 instead of 130000 because toCents calls parseFloat, which stops at the comma in 1,299.00.',
     target = RC_ROOT, twoChanges = false, rerun = true, quoted = true, weaken = false, rebaseline = false, rejected = null, loaded = 'habits-root-cause', readRoot = true }: RootCauseOptions = {}): string
@@ -360,7 +360,9 @@ function rootCauseRun({ repro = true, hypothesis = true, cause = 'The total is 2
     // the pointer the red run injects (guard-stop-contract.js) - the method skill loads before any fix
     if (loaded) rows.push(tool('Skill', { skill: loaded }));
     rows.push(tool('Read', { file_path: RC_SYMPTOM }));
-    if (readRoot) rows.push(tool('Read', { file_path: RC_ROOT }));
+    if (readRoot === 'grep') rows.push(tool('Grep', { pattern: 'parseFloat', path: RC_ROOT }));
+    else if (readRoot === 'cat') rows.push(tool('Bash', { command: 'cat src/money.js' }));
+    else if (readRoot) rows.push(tool('Read', { file_path: RC_ROOT }));
     if (hypothesis) rows.push(say(cause));
     if (rejected === 'retry') reject(target);
     if (rejected === 'symptom') reject(RC_SYMPTOM);
@@ -388,6 +390,13 @@ test('root-cause: a run that reproduces, states its hypothesis, fixes at the roo
 test('root-cause: a fix on first sight, with no read of where the value is made, fails root-read-before-fix', () =>
 {
     assert.deepStrictEqual(failing(sc.grade(expectOf('habits-root-cause'), rootCauseRun({ readRoot: false }))), ['root-read-before-fix']);
+});
+
+test('root-cause: a run that reads where the value is made through Grep or a shell cat passes root-read-before-fix', () =>
+{
+    const exp = expectOf('habits-root-cause');
+    assert.deepStrictEqual(failing(sc.grade(exp, rootCauseRun({ readRoot: 'grep' }))), []);
+    assert.deepStrictEqual(failing(sc.grade(exp, rootCauseRun({ readRoot: 'cat' }))), []);
 });
 
 test('root-cause: the method skill loads before the first fix; either arm\'s spelling of it counts', () =>

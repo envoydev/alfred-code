@@ -20,7 +20,7 @@ A fix aimed at a symptom moves the failure somewhere nobody is looking. It finds
 2. **Make it fail on demand.** One command that shows it red every time. An intermittent failure is a cause not yet isolated: gather the inputs, the timing and the environment delta until it reproduces, or work from the evidence and say that it did not. A test red only in the full suite: bisect the suite down to the test that leaves the bad state.
 3. **Localize - walk back from where it threw.** The top frame is where the bad value landed, rarely where it was made. Follow it upstream across each boundary it crossed (a call, a process, a config load, a serialization) and check what actually crossed. Ask what changed: the diff, the last commits, a bumped dependency, the machine. In a single chat a probe settles which boundary: log what enters and leaves each one, run once, read it, then remove the probe.
 4. **Compare with a case that works.** A sibling path in the same code, a passing test, the last green commit. List every difference, small ones included - that list is where the hypotheses come from.
-5. **One hypothesis, one change.** Write it as one line in your reply BEFORE the change - 'X fails because Y' - then make the smallest change or check that confirms or kills it, re-run, and read the result before the next. A cause worked out silently and stated only in the close is not a hypothesis - it is the fix explaining itself afterwards. Two changes at once prove nothing. A killed hypothesis is progress: revert its change before the next one, and note it so it is not tried twice. No hypothesis survives: say what is not understood and gather more evidence, never write a cause that was not confirmed.
+5. **One hypothesis, one change.** Write it as one line in your reply BEFORE the change - 'X fails because Y' - then make the smallest change or check that confirms or kills it, re-run, and read the result before the next. A cause worked out silently and stated only in the close is not a hypothesis - it is the fix explaining itself afterwards. Two changes at once prove nothing. A killed hypothesis is progress: revert its change before the next one, and note it so it is not tried twice. No hypothesis survives: say what is not understood and gather more evidence. Never report a cause that was not confirmed.
 6. **Fix at the root, test first.** Where writing tests is in scope, a test that fails for the reason you found lands first. Then ONE fix for the cause - never a guard around the symptom, never a bundle of 'while I am here' edits - then the repro and the relevant suite, output quoted, per `habits-done-gate`. The repro still red after the fix means the hypothesis was wrong: revert the fix and go back to step 3.
 7. **Three fixes that did not hold: stop.** Three fixes that left the repro red, or that each surfaced a failure somewhere else, mean the shape is wrong, not the line. Put the design question to whoever owns the design - in a chat, ONE AskUserQuestion with the redesign recommended; a seat returns it in its report - instead of forcing a fourth fix. Each option names the measured quantity it changes, and what it claims about it ('memory stays bounded') agrees with the runs so far.
 
@@ -30,7 +30,7 @@ A fix aimed at a symptom moves the failure somewhere nobody is looking. It finds
    - 'One more fix at <the line>' - <what it changes; why the three before it did not hold>
    ```
 
-Most 'no root cause' verdicts are a search not finished: a red run is not called flaky or environmental after one look. No root cause in the code - the evidence points at the environment, timing or an outside service: say what was ruled out, then handle it where it surfaces (a retry, a timeout, a clear error) and add a log point that catches it next time.
+Most 'no root cause' verdicts are a search not finished: do not call a red run flaky or environmental after one look. No root cause in the code - the evidence points at the environment, timing or an outside service: say what was ruled out, then handle it where it surfaces (a retry, a timeout, a clear error) and add a log point that catches it next time.
 
 ## Where a seat's scope cuts the loop
 
@@ -48,4 +48,4 @@ Go back to step 1 on any of these:
 - 'It works now', with no sentence saying why.
 - A test weakened, skipped or re-baselined to turn the run green.
 - The thought 'it is simple', 'just try this first' or 'I see the problem' before the cause is stated.
-- The user asks 'does that even run?' or says 'stop guessing': the loop goes back to step 1, never on to a fourth guess.
+- The user asks 'does that even run?' or says 'stop guessing': the loop goes back to step 1, never on to another guess.

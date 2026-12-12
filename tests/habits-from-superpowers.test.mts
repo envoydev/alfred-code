@@ -28,8 +28,8 @@ export type Rule = [skill: string, gap: string, from: string, to: string | null,
 export const RULES: Rule[] = [
     ['habits-root-cause', 'A1', '## Signs the loop was skipped', null, /^(?=[\s\S]*'I see the problem')(?=[\s\S]*'just try this first')/i],
     ['habits-root-cause', 'A2', '## Signs the loop was skipped', null, /'stop guessing'/i],
-    ['habits-root-cause', 'A3', '5. **One hypothesis, one change.**', '6. **Fix at the root, test first.**', /what is not understood/i],
-    ['habits-root-cause', 'A5', "- 'One more fix at <the line>'", '## Where a seat', /after one look/i],
+    ['habits-root-cause', 'A3', '5. **One hypothesis, one change.**', '6. **Fix at the root, test first.**', /^(?=[\s\S]*what is not understood)(?=[\s\S]*Never report a cause that was not confirmed\.)/i],
+    ['habits-root-cause', 'A5', "- 'One more fix at <the line>'", '## Where a seat', /do not call a red run flaky or environmental after one look/i],
     ['habits-root-cause', 'A7', '2. **Make it fail on demand.**', '3. **Localize', /^(?=[\s\S]*only in the full suite)(?=[\s\S]*bisect)/i],
 ];
 
