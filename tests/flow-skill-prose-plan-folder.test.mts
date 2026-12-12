@@ -4,6 +4,7 @@ import assert from 'node:assert';
 import path from 'node:path';
 import test from 'node:test';
 import * as lintSkills from '../scripts/lint-skills.mts';
+import { run } from '../stack/hooks/plan-status-command.mts';
 import { read, exists, flat, skill, description, section, asks } from './flow-skill-prose-fixture.mts';
 
 const { lintAskTemplates } = lintSkills;
@@ -131,7 +132,7 @@ test('PF1: task-implement ticks through the script, runs fail before its ask alo
     assert.strictEqual(all.length, 11);
     const foreign = all.find((a) => /was started by another session/.test(a.question));
     assert.deepStrictEqual(foreign?.options, ['Leave it to that session (Recommended)', 'Take it over here']);
-    for (const lead of [/another session started this task - stops here with ONE ask \(plain-text options where the harness lacks the tool\)/,
+    for (const lead of [/was started by another session` stops here with ONE ask \(plain-text options where the harness lacks the tool\)/,
         /gets ONE approval ask before task 1 \(plain-text options where the harness lacks the tool\)/])
         assert.match(text, lead, 'each ask this change adds or rewords keeps the plain-text fallback');
     assert.doesNotMatch(text.replace(/in a plan that is a single file[^;]*;/, '').replace(/Flat plans \(until 4\.0\.0\)[^.]*\./, ''), /IN_PROGRESS|`DONE`|`FAILED`|Approved: line/);
@@ -188,10 +189,49 @@ test('plan time: every shipped done and fail call names --waited for a task the 
     for (const file of TRIO) assert.match(read(file), /`done --task <id>`[\s\S]{0,400}`--waited`/, file);
 });
 // The skew window: a skill text newer than the project's copied engine. Each clause carries the fallback, so a file
-// holds one fallback per clause (task-implement two, every other file one).
-const FALLBACK = /where the call answers `takes no --waited`, run it again without the flag/g;
+// holds one fallback per clause (task-implement two, every other file one). The quoted text is what an engine that
+// predates --waited prints: its parseArgs refuses any flag outside its two lists before a verb's own 'takes no' check
+// (v3.24.0 and the base of this branch both print `unknown flag --waited`).
+const REFUSED = 'unknown flag --waited';
+const FALLBACK = new RegExp(`where the call answers \`${REFUSED}\` \\(an older engine\\), run it again without the flag`, 'g');
 const CLAUSES: Record<string, number> = { 'stack/skills/habits-plan-writing/SKILL.md': 1, 'stack/skills/task-solve/references/step-mechanics.md': 1,
     'stack/skills/task-implement/SKILL.md': 2, 'stack/skills/task-solve/references/full-spec.md': 1, ...Object.fromEntries(TRIO.map((f) => [f, 1])) };
+test('plan time: the quoted refusal is the text the engine gives for an unknown flag', () => {
+    const r = run(['done', '--no-such-flag']);
+    assert.deepStrictEqual([r.code, r.out], [2, '']);
+    assert.strictEqual(r.err, 'plan-status: unknown flag --no-such-flag\n');
+    assert.strictEqual(r.err.replace('plan-status: ', '').replace('--no-such-flag', '--waited').trimEnd(), REFUSED);
+});
 test('plan time: each --waited clause says to run the call again without the flag where an older engine refuses it', () => {
     for (const [file, n] of Object.entries(CLAUSES)) assert.strictEqual((flat(read(file)).match(FALLBACK) || []).length, n, file);
+});
+
+test('plan time: task-implement stops on the engine\'s own another-session line, and a Time section line changes no step', () => {
+    const text = flat(skill('task-implement'));
+    assert.match(text, /A `start` that prints `!! task <id> was started by another session` stops here with ONE ask/);
+    assert.match(text, /A `!! <id>\.md: <why> - Time section not written` line changes no step/);
+    assert.doesNotMatch(text, /prints a `!!` line - another session/);
+    assert.match(read('stack/hooks/plan-status-verbs.mts'), /`!! task \$\{t\.id\} was started by another session/);
+    assert.match(read('stack/hooks/plan-status-time.mts') + read('stack/hooks/plan-status-mutate.mts'), /Time section not written/);
+});
+
+test('plan time: the reuse rule keeps consolidate to the existing seam, as every implementer seat does', () => {
+    assert.match(flat(skill('task-implement')), /a second copy is a defect, consolidate to the existing seam\)/);
+});
+
+test('plan time: step-mechanics says what happens after the fallback in one reading', () => {
+    const text = flat(read('stack/skills/task-solve/references/step-mechanics.md'));
+    assert.match(text, /run it again without the flag, then go on with the move below\./);
+    assert.doesNotMatch(text, /goes on as before/);
+});
+
+test('plan time: the trio line puts the --waited clause after the report closes, and says the run once', () => {
+    const line = flat(read('stack/skills/task-solve-cross/references/domain-trio-protocol.md')).split('- **The plan\'s status file.**')[1] ?? '';
+    const clause = /`done --task <id>` with `result:` the acceptance result its report quotes, once the report closes DONE or DONE_WITH_CONCERNS, and `--waited` when ([^;]*?)\(a question/.exec(line);
+    assert.ok(clause, 'the done clause orders the report close before --waited');
+    assert.strictEqual(((clause[1] ?? '').match(/\bthe run\b/g) || []).length, 1, clause[1]);
+});
+
+test('plan time: the redesign text says each sync rewrites the Time section, so the document is read again', () => {
+    assert.match(flat(read('stack/skills/habits-plan-writing/SKILL.md')), /`sync` rewrites the plan document's Time section[^.]*Read the document again before the next Edit/);
 });

@@ -95,3 +95,11 @@ test('contract: the session example carries the status file\'s keys, in order, p
     assert.strictEqual(S.FIELDS[S.FIELDS.length - 1], 'plan');
     assert.match(session.plan, /^(?!\/|\.\.\/|[A-Za-z]:)[^\\]+\/plans\/[^/\\]+\/$/, 'relative, forward slashes, one trailing slash');
 });
+
+test('contract: the doc says the engine writes the Time section, and names the document\'s own temp file in the wip route', async () =>
+{
+    const fs = await import('node:fs');
+    const doc = fs.readFileSync(path.join(import.meta.dirname, '..', 'docs', 'plan-folder-contract.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.match(doc, /The engine, `plan-status\.js`, writes the `## Time` section into `<feature>\.md` on each write/);
+    assert.match(doc, /the plan document `<folder>\/<folder>\.md` and its `<folder>\.md\.<pid>\.tmp` file/);
+});

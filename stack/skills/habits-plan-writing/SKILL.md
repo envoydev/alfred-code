@@ -110,7 +110,7 @@ EOF
 
 The heredoc is one way to hand the text over; any shell's way of piping text in works.
 
-Add `--waited` to `done` or `fail` when the run waited for the user during the task - a question, an approval, a permission prompt - so that the plan's Time section leaves the task out of its ratio; where the call answers `takes no --waited`, run it again without the flag.
+Add `--waited` to `done` or `fail` when the run waited for the user during the task - a question, an approval, a permission prompt - so that the plan's Time section leaves the task out of its ratio; where the call answers `unknown flag --waited` (an older engine), run it again without the flag.
 
 | When | Verb, flags and stdin labels |
 |---|---|
@@ -139,7 +139,7 @@ Three calls read: `resume` prints the stamps, the plan's header and each open ca
 After the approval the Markdown is not edited. A departure takes one of two routes:
 
 - **It keeps the design** - recorded through the script: a judgment call (`decide`), a card built differently (`deviate`), a card added or split (`add-task`), a card dropped (`drop`). A departure that changes what the user sees, which `Asked:` does not name, needs the user's answer, quoted as `asked:`.
-- **The design proves wrong** - the user's answer reopens it: `redesign` (`--task <id>` for the task in flight, which goes back to waiting; `why:` on stdin). The Markdown is editable again, the plan review runs again, and `approve` closes the reopen. Until then no task is started or ticked.
+- **The design proves wrong** - the user's answer reopens it: `redesign` (`--task <id>` for the task in flight, which goes back to waiting; `why:` on stdin). The Markdown is editable again, the plan review runs again, and `approve` closes the reopen. Until then no task is started or ticked. Each `sync` rewrites the plan document's Time section, so Read the document again before the next Edit.
 
 An estimate is rewritten with its card's scope only before approval, followed by `sync`. Scope found mid-build is a new card through `add-task` with its own estimate.
 
