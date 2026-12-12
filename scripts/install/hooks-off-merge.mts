@@ -1,6 +1,6 @@
 // Which ALFRED_CODE_HOOKS_OFF names the user typed and which the stack derived. Pure: the caller reads the files and writes the result.
 import { addCsvEntry, csvEntryKey } from './settings-env.mts';
-import { KEPT_NO_STAMP_LINE, RESET_LINE, guardBackLine, sharedOffLine } from './hooks-off-constants.mts';
+import { KEPT_NO_STAMP_LINE, guardBackLine, sharedOffLine } from './hooks-off-constants.mts';
 import type { FileState, LedgerKind, MergeInput, MergeResult } from './hooks-off-types.mts';
 
 interface Side { user: string[]; kept: string[] }
@@ -31,10 +31,11 @@ function userSide(file: FileState, input: MergeInput, ledger: LedgerKind): Side
         return { user: values.filter((entry) => !record.has(csvEntryKey(entry))), kept: [] };
     }
     if (values.length === 0) return { user: [], kept: [] };
-    if (ledger === 'missing') return { user: [], kept: [RESET_LINE] };
     if (ledger === 'stamp') return { user: file.ledgerHash !== null && file.storedHash === file.ledgerHash ? [] : values, kept: [] };
+    // 'none' and 'missing' (no install record): the value is the user's less the protective guards, which never stay off without a record.
     const dropped = values.filter((entry) => input.protective.has(hookOf(entry)));
-    return { user: values.filter((entry) => !input.protective.has(hookOf(entry))), kept: [KEPT_NO_STAMP_LINE, ...dropped.map(guardBackLine)] };
+    const lead = ledger === 'none' ? [KEPT_NO_STAMP_LINE] : [];
+    return { user: values.filter((entry) => !input.protective.has(hookOf(entry))), kept: [...lead, ...dropped.map(guardBackLine)] };
 }
 
 export function mergeHooksOff(input: MergeInput): MergeResult
@@ -51,8 +52,7 @@ export function mergeHooksOff(input: MergeInput): MergeResult
     const localValues = entriesOf(local.stored, input.renamedHooks);
     const localIsStacks = local.stored === undefined || typeof local.byStack === 'string' || (local.ledgerHash !== null && local.storedHash === local.ledgerHash);
     // A local value the user typed empty is their shadow over settings.json: it stays, and settings.json's names are not copied in.
-    // With no install record (the 'missing' row) there is no proof the empty value is the user's, so it is reset like any local value.
-    const shadow = typeof local.stored === 'string' && localValues.length === 0 && !localIsStacks && input.ledger !== 'missing';
+    const shadow = typeof local.stored === 'string' && localValues.length === 0 && !localIsStacks;
     const sharedLines = shadow ? [] : beneathSide.user.filter((entry) => (input.walkAnswer ? isWired(entry) : isAdded(entry))).map(sharedOffLine);
     const kept = [...new Set([...localSide.kept, ...beneathSide.kept, ...sharedLines])];
 
@@ -76,4 +76,10 @@ export function typedEntries(file: { stored: unknown; byStack: unknown }): strin
     if (typeof file.stored !== 'string' || typeof file.byStack !== 'string') return null;
     const record = keySet(splitEntries(file.byStack));
     return uniqueByKey(splitEntries(file.stored)).filter((entry) => !record.has(csvEntryKey(entry)));
+}
+
+// An off-list value without the protective guards' names, whole or `<guard>:<part>`; the other entries stay as written.
+export function withoutProtective(value: string, protective: ReadonlySet<string>): string
+{
+    return value.split(',').filter((entry) => !protective.has(hookOf(entry.trim()))).join(',');
 }

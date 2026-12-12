@@ -3,8 +3,8 @@ import assert from 'node:assert';
 import crypto from 'node:crypto';
 import test from 'node:test';
 import { PROTECTIVE } from '../stack/hooks/hook-prelude.mts';
-import { KEPT_NO_STAMP_LINE, RESET_LINE, guardBackLine, sharedOffLine } from '../scripts/install/hooks-off-constants.mts';
-import { mergeHooksOff, typedEntries } from '../scripts/install/hooks-off-merge.mts';
+import { KEPT_NO_STAMP_LINE, guardBackLine, sharedOffLine } from '../scripts/install/hooks-off-constants.mts';
+import { mergeHooksOff, typedEntries, withoutProtective } from '../scripts/install/hooks-off-merge.mts';
 import type { FileState, MergeInput, MergeResult } from '../scripts/install/hooks-off-types.mts';
 
 const hashOf = (value: string): string => crypto.createHash('sha256').update(value).digest('hex');
@@ -39,11 +39,18 @@ test('legacy: a stamp ledger with no row keeps the value', () =>
     assert.strictEqual(result.byStack, '');
 });
 
-test('legacy: no ledger resets the value, and says so', () =>
+test('legacy: no ledger keeps the value but every protective guard, and says so for each guard', () =>
 {
-    const result = merge({ ledger: 'missing', local: state('hook-a') });
-    assert.strictEqual(written(result).value, '');
-    assert.deepStrictEqual(result.kept, [RESET_LINE]);
+    const result = merge({ ledger: 'missing', local: state('hook-a,guard-secret-value,guard-catastrophic-rm:part') });
+    assert.strictEqual(written(result).value, 'hook-a');
+    assert.deepStrictEqual(result.kept, [guardBackLine('guard-secret-value'), guardBackLine('guard-catastrophic-rm:part')]);
+});
+
+test('legacy: no ledger with no protective guard in the value keeps it all and logs nothing', () =>
+{
+    const result = merge({ ledger: 'missing', local: state('hook-a,hook-b:part') });
+    assert.strictEqual(written(result).value, 'hook-a,hook-b:part');
+    assert.deepStrictEqual(result.kept, []);
 });
 
 test('legacy: no stamp keeps the value but every protective guard, and says so', () =>
@@ -93,10 +100,15 @@ test('an added hook named in settings.json stays off and says where it lives', (
     assert.deepStrictEqual(result.kept, [sharedOffLine('hook-a')]);
 });
 
-test('with no install record a local empty value is reset like any local value, not kept as a shadow', () =>
+test('with no install record a local empty value stays as the user\'s shadow, as on the empty ledger', () =>
 {
     const result = merge({ ledger: 'missing', local: state('', undefined, null), beneath: state('hook-x') });
-    assert.deepStrictEqual(result.write, { value: 'hook-x', byStack: 'hook-x' });
+    assert.deepStrictEqual(result.write, { value: '', byStack: null });
+});
+
+test('withoutProtective drops only the protective names, whole or with a part', () =>
+{
+    assert.strictEqual(withoutProtective('hook-a, guard-secret-value ,guard-web-command:part,hook-b:part', PROTECTIVE), 'hook-a,hook-b:part');
 });
 
 test('an added hook is un-typed from the local list on any run, a settings.json name stays', () =>

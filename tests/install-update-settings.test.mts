@@ -10,7 +10,7 @@ import test from 'node:test';
 import * as rt from '../scripts/install/runtime.mts';
 import { seedRun, POSIX_ONLY, updateInstalled, plantSharedInstall } from '../scripts/seed-sandbox.mts';
 import { OFF_KEY, BY_KEY, SELECTION, PLUGINS, COPY_ROUTE, TYPED, STACK_OFF, PART, readJson, localFile, sharedFile, hookFile, wiresHook, writeKey, keyAt, hasKey, selectionWiring, bareInstall } from '../scripts/hooks-off-sandbox.mts';
-import { KEPT_NO_STAMP_LINE, RESET_LINE, sharedOffLine } from '../scripts/install/hooks-off-constants.mts';
+import { KEPT_NO_STAMP_LINE, guardBackLine, sharedOffLine } from '../scripts/install/hooks-off-constants.mts';
 import type { SettingsFile } from '../scripts/hooks-off-sandbox.mts';
 
 const require = createRequire(import.meta.url);
@@ -231,18 +231,20 @@ test('a settings.json value over a stamp with no install record applies as typed
     assert.deepStrictEqual(result, [[GUARD, TYPED].sort(), [GUARD, TYPED].sort()]);
 });
 
-test('with no install record an update wires a reset name and does not name it off, and says so', POSIX_ONLY, () =>
+test('with no install record an update wires a protective guard back on and keeps the other typed names, and says so', POSIX_ONLY, () =>
 {
-    const { result } = seedRun<{ out: string; seen: Seen; guardCopy: boolean; guardWired: boolean }>(['install'], SELECTION, { plugins: PLUGINS, env: COPY_ROUTE, inspect: (repo) =>
+    const { result } = seedRun<{ out: string; seen: Seen; guardCopy: boolean; guardWired: boolean; typedWired: boolean }>(['install'], SELECTION, { plugins: PLUGINS, env: COPY_ROUTE, inspect: (repo) =>
     {
-        writeKey(localFile(repo), 'guard-web-command');
+        writeKey(localFile(repo), `guard-web-command,${TYPED}`);
         stripLedger(repo);
         const out = updateInstalled(repo, { env: COPY_ROUTE });
-        return { out, seen: seen(repo), guardCopy: fs.existsSync(hookFile(repo, 'guard-web-command')), guardWired: wiresHook(repo, 'guard-web-command') };
+        return { out, seen: seen(repo), guardCopy: fs.existsSync(hookFile(repo, 'guard-web-command')), guardWired: wiresHook(repo, 'guard-web-command'), typedWired: fs.existsSync(hookFile(repo, TYPED)) };
     } });
     assert.ok(result.guardCopy && result.guardWired, 'the guard copy stays and is wired');
-    assert.ok(!csv(result.seen.list).includes('guard-web-command'), `the list does not name it: '${result.seen.list}'`);
-    assert.ok(result.out.includes(RESET_LINE), result.out);
+    assert.ok(!csv(result.seen.list).includes('guard-web-command'), `the list does not name the guard: '${result.seen.list}'`);
+    assert.ok(csv(result.seen.list).includes(TYPED), `the list keeps the other typed name: '${result.seen.list}'`);
+    assert.strictEqual(result.typedWired, false, 'the other typed hook stays off');
+    assert.ok(result.out.includes(guardBackLine('guard-web-command')), result.out);
 });
 
 test('an update --add \'hook <name>\' turns on a hook typed off in settings.local.json, and the next update keeps it on', POSIX_ONLY, () =>

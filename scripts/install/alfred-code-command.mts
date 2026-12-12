@@ -41,6 +41,7 @@ import * as pinsLayer from './pins.mts';
 import { seatsLine, countSeatFiles } from './seats-line.mts';
 import * as stampLayer from './stamp-command.mts';
 import { HOOKS_OFF_KEY } from './hooks-off-constants.mts';
+import { withoutProtective } from './hooks-off-merge.mts';
 import type { HooksOffInputs } from './hooks-off-types.mts';
 import * as library from './library.mts';
 import { recordView, recordOf, editedSince, carriedRows } from './records.mts';
@@ -665,10 +666,13 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             const vouched = new Set(ledgerDeny.filter((d) => denyOf(d.file).includes(d.entry)).map((d) => d.file));
             const ghost = ledgerDeny.filter((d) => !vouched.has(d.file)).map((d) => d.entry);
             const readView = settings.readBackSettings(claudeDir, 'local');
-            // With no install record on the hooks copy route with the core on, the merge resets the stored off-list, so the read-back
-            // does not read it as the hooks' off-switch either: a reset name is wired this run, not dropped and named off again.
+            // With no install record on the hooks copy route with the core on, the merge takes the protective guards out of the off-list
+            // settings.local.json holds, so the read-back does not read them as the hooks' off-switch either: a guard that comes back on is
+            // wired this run, not dropped and named off again. The other names stay, and so does a value only settings.json holds - the user's.
+            const localOffValue = ((readJson(path.join(claudeDir, 'settings.local.json')) || {}).env || {})[HOOKS_OFF_KEY];
+            const localOff = typeof localOffValue === 'string' ? localOffValue : null;
             const offListReset = priorLedger === null && !routes.hooks && plugins.corePluginOn(routes);
-            const backView = offListReset ? { ...readView, env: Object.fromEntries(Object.entries(readView.env || {}).filter(([key]) => key !== HOOKS_OFF_KEY)) } : readView;
+            const backView = offListReset && localOff !== null ? { ...readView, env: { ...(readView.env || {}), [HOOKS_OFF_KEY]: withoutProtective(localOff, PROTECTIVE) } } : readView;
             const back = selection.readBack({
                 claudeDir, skillsDir, agentsDir, linked: recorded.map(lineOfLink),
                 foreignSkill: skillCheck.foreign,
@@ -2789,7 +2793,10 @@ function installHooksAndRules(ctx: Ctx): void
     const written0 = writable(state, { routes: ctx.routes, answered: ctx.answered, wired: wiredNames, shipped: shippedHooks });
     // W5: on a copy route a hook the user named whole in ALFRED_CODE_HOOKS_OFF is dropped from this run's wiring, and the
     // whole name the stored list holds stays in the list - the full copy route has no derived name for it, so the write left the key empty.
-    const typedOff = wiredNames && !(written0.besideCore && ctx.ledger === null) ? shippedHooks.filter((h) => !wiredNames.includes(h) && [settings.readBackSettings(ctx.claudeDir, 'local'), settings.readBackSettings(ctx.claudeDir, 'project')]
+    // With no install record a protective guard typed in settings.local.json is not kept off (the merge logs it back on); one typed in settings.json stays the user's.
+    const noRecord = written0.besideCore && ctx.ledger === null;
+    const typedIn = (h: string): ReturnType<typeof settings.readBackSettings>[] => [...(noRecord && PROTECTIVE.has(h) ? [] : [settings.readBackSettings(ctx.claudeDir, 'local')]), settings.readBackSettings(ctx.claudeDir, 'project')];
+    const typedOff = wiredNames ? shippedHooks.filter((h) => !wiredNames.includes(h) && typedIn(h)
         .some((view) => hookDisabled(h, { ALFRED_CODE_HOOKS_OFF: String(envOf(view.env || {}, 'HOOKS_OFF') ?? '') }))) : [];
     const hooksOff = [...new Set([...(written0.hooksOff || []), ...typedOff])];
     const hooksAnswered = written0.hooksAnswered;
