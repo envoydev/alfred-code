@@ -40,11 +40,11 @@ Two ways in. Say in one line which one this run took:
 - **The grader** is the `refining-plans` skill, grading the plan when the plan grade is on.
 - **The editor** is the `audit-editor` agent. It applies the plan and decides nothing.
 - **Each seat's model** is passed as its dispatch's `model`: the one the user named for this run only, else the
-  `audit_model` or `implement_model` of step 2's settings - the audit model is the `plan_model` until it is set
+  `auditModel` or `implementModel` of step 2's settings - the audit model is the `planModel` until it is set
   (Opus plans and Sonnet edits where nothing sets another). A
   model named without that limit ('audit with fable', 'edit with haiku') is a saved setting and reaches the seat that
-  way; 'planner model fable' names the `plan_model`, not this seat. A value of `none`
-  passes no `model`. The grader runs on the `review_model`.
+  way; 'planner model fable' names the `planModel`, not this seat. A value of `none`
+  passes no `model`. The grader runs on the `reviewModel`.
 - **No dispatch available**, or one seat failing twice: run that seat's work here in a separate step, mark it
   `INLINE` in the report, and say the model split did not hold for it.
 
@@ -77,8 +77,8 @@ stay in the run folder.
 
 With `auto-run` on, the asks of steps 4 and 6 are not put: each takes its `(Recommended)` option and is ledgered as
 a ruling, as that skill says, and what that skill still stops on still stops. Step 8's ask is the approval of the
-plan, and the `auto_approve` setting decides it as the `plan-approval` rule says, whatever auto-run says: on, 'Apply
-all' is taken and ledgered; off, the ask is put and the user is notified that the run waits.
+plan, and `autoRun` decides it as the `plan-approval` rule says: on, 'Apply all' is taken and ledgered; off, the ask is
+put and the user is notified that the run waits.
 
 1. **Targets and scope.** Do the audit skill's Targets step: the `audit.<kind>` entry, its `roots`, `checks` and
    `notes`. No entry stops the run as that skill says. Then `git status --porcelain -- <targets>` must print
@@ -127,7 +127,7 @@ all' is taken and ledgered; off, the ask is put and the user is notified that th
 4. **Size before spend.** No planner starts before the user has seen two lines, in this form:
    `Size: <kind> - <files> files, <total> characters, <N> batch(es), <seats> planner seat(s)` and
    `Models: audit <model>, review <model>, implement <model>` - `audit` is the planner seat's model, the
-   `audit_model`. Where step 1 ran the scope, add its `Scope:` line
+   `auditModel`. Where step 1 ran the scope, add its `Scope:` line
    and, where it printed them, its `age:` line and its line that the audit skill changed - the cue for `full`.
    One batch: add whether
    the plan is graded, and go on. More than one batch: stop and ask,
@@ -170,13 +170,17 @@ all' is taken and ledgered; off, the ask is put and the user is notified that th
    the audit skill's goal and `baseline.md` - in a batched run the one the `set` seat wrote, never the batches'
    files - and, under 'Verified', the `Proved:` line of the check, with the instruction not to replay the edits
    and to read what a replay cannot show: whether each `New` says what its finding needs, the guards, the
-   checks, a registered text's markers. An audit plan is graded twice at most; the limit is this flow's own:
-   - the first grade at the pass score or more with no BLOCKER: send the planner each BLOCKER and MATERIAL the
+   checks, a registered text's markers. In `rounds` mode an audit plan is graded twice at most - the flow passes that as the script's `--round-limit 2`. In `level` mode the stall stop of `refining-plans` replaces the cap, and the bullets below end where its loop ends. The limit is this flow's own:
+   - the first grade at the pass score or more with no BLOCKER: send the planner every MATERIAL and MINOR the
      evidence confirms in one message, check each fix against its finding here, and go on with 'fixed after the
-     grade, not re-graded'. A MINOR sends no message: list it in the report under the plan grade;
-   - under the pass score, or with a BLOCKER: the same one message, then one more grade by a fresh reviewer. At
-     the pass score or more, go on as above. Still under it, the confirmed findings are fixed and the plan waits
-     for the user with its score path and open findings, under auto-run and `auto_approve` too: no third grade.
+     grade, not re-graded'; a finding the evidence shows wrong is rejected with that evidence. In `level` mode this
+     holds for a full PASS only: a PASS WITH FIXES (a MATERIAL open) goes back to the loop - the MATERIALs are sent in
+     the same one message and the plan is graded again - and a full PASS fixes its MINORs the same ungraded way;
+   - under the pass score, or with a BLOCKER: the same one message, with every confirmed BLOCKER, MATERIAL and MINOR, then one more grade by a fresh reviewer. At
+     the pass score or more, go on as above. Still under it, the confirmed findings are fixed and no third grade is
+     made: with `autoRun` on, the plan is approved marked below the pass score as the `plan-approval` rule says (every
+     finding fixed or rejected with evidence, none deferred); else it waits for the user with its score path and open
+     findings.
 
    A revision is always the planner's: never rewrite the plan here. Keep the score path.
 8. **The ask.** A report-only run - `WRITE` false, or a plan with no edit - prints the report and the plan's path,
@@ -184,7 +188,7 @@ all' is taken and ledgered; off, the ask is put and the user is notified that th
    Otherwise show one row per
    item - baseline grade, planned edits, expected grade - and name every edit that stands on a ruling taken under
    auto-run, with its `New` text and whether it can be struck alone: the user has not seen that answer. The rows and
-   those edits are printed whoever approves: with `auto_approve` on, only the ask below is not put. Then:
+   those edits are printed whoever approves: with `autoRun` on, only the ask below is not put. Then:
 
    ```ask
    Apply the audit plan - <N> edits in <M> files? Plan: <path>. Plan grade: <score path, or 'ungraded - <why>'>.
@@ -248,7 +252,7 @@ all' is taken and ledgered; off, the ask is put and the user is notified that th
     Not scored:  <k> items - <the audit skill's name for them> - only where the audit skill names such items
     ```
 
-    Then `final.md`'s 'Still open' list, one line each: with `auto_approve` on no ask showed the
+    Then `final.md`'s 'Still open' list, one line each: with `autoRun` on no ask showed the
     user an edit that stands on a ruling, and this is the list they act on. Then one line per seat with the model
     it ran on, and the run folder. Commit nothing: a commit waits for the
     user's word.
@@ -290,7 +294,7 @@ the plan is sent back to the planner for the text.
 - A planner started on a batched run before the size ask was answered or, under auto-run, ruled.
 - This session read the audited files or scored an item itself.
 - An edit landed before the ask or its ruling, or the editor changed something the plan does not list.
-- 'Apply all' taken with `auto_approve` off, on the strength of auto-run alone.
+- 'Apply all' taken with `autoRun` off.
 - A plan graded or applied after one of its targets changed.
 - `Plan grade: on` and the ask shows no score path.
 - The report does not say which model each seat ran on, has no scorecard, or the run folder has no `run.md`.

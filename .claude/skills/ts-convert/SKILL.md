@@ -27,10 +27,10 @@ converts one batch, and a batch lands only when the whole-repo typecheck and its
 - **This session coordinates.** It reads no code file beyond the first five lines of a `keep_js` file,
   for its `// @ts-check` line (step 2). It lists files, starts the seats, runs the checks' commands
   and reads only their output, asks the user, commits, and prints the result.
-- **The planner** is a general-purpose agent on the `plan_model`, dispatched with `references/plan-brief.md`, the
+- **The planner** is a general-purpose agent on the `planModel`, dispatched with `references/plan-brief.md`, the
   targets and the run folder. It builds the inventory, the import graph, the batches and `convert.md`. A revision
   after the grade, a re-plan and the search for a batch at fault go back to that seat.
-- **The converter** is a general-purpose agent on the `implement_model`, dispatched with
+- **The converter** is a general-purpose agent on the `implementModel`, dispatched with
   `references/converter-brief.md`, one batch of `convert.md` and `references/conversion-rules.md`. One at a time:
   each batch's check is the whole-repo typecheck, and later batches import earlier ones.
 - Each seat's model is passed as its dispatch's `model`, taken from the request's `kit status` line or from
@@ -83,7 +83,7 @@ and no per-package question; its size is on the size line. The facts under it ar
 
 After a compaction, Read `convert-run.md` and `progress.md` in the run folder before the next dispatch or ask.
 With `auto-run` on, an ask below takes its `(Recommended)` option and is ledgered in `convert-run.md` as a ruling;
-the approval of the plan follows the `plan-approval` rule whatever auto-run says.
+the approval of the plan follows the `plan-approval` rule.
 
 1. **Settings and targets.** Take the request's `kit status` line, or run `node .claude/kit/settings.mjs`. Resolve
    the targets, and read `keep_js`, `checks` and `notes` from `audit.code` where the repo has the entry.
@@ -119,7 +119,7 @@ the approval of the plan follows the `plan-approval` rule whatever auto-run says
 6. **Grade and approval.** With `WRITE` false, stop here: print the plan's path and its summary, build nothing.
    Otherwise, where scoring is on, load `refining-plans` and grade `convert.md` to the pass score - the task is the
    user's request and this skill's classes and module format; a revision is the planner's. Then the plan is
-   approved as the `plan-approval` rule says: by the run with `auto_approve` on, else by the user, who is notified.
+   approved as the `plan-approval` rule says: by the run with `autoRun` on, else by the user, who is notified.
    The approval line goes into `convert-run.md` - `Approved: convert.md <Baseline> - <by whom> - <score path>` -
    and a resume skips the plan and the grade only where that line is there.
 7. **Size before spend.** No converter starts before the user has seen:

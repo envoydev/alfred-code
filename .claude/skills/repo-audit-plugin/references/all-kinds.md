@@ -17,7 +17,7 @@ That is also the run order: wherever one kind goes before another - planning, ap
 table - it is this order, whatever order the request names them in.
 
 **One kind at a time** is the default: every planner seat running at one time belongs to one kind, which keeps a
-wide run under the planner model's limit. With `auto_approve` on, steps 5 to 9 are done for one kind, end to
+wide run under the planner model's limit. With `autoRun` on, steps 5 to 9 are done for one kind, end to
 end - plan, grade, approval, apply and commit, verify and record - before the next kind's planner starts. With
 it off, the kinds are planned and graded one after another, step 7's one hand-over follows the last grade, and
 the approved plans are then applied and verified one kind at a time. **`parallel`** after the command, or 'side
@@ -30,9 +30,9 @@ does not hold them back, since it edits nothing; a waiting plan whose targets th
 and its freshness check (the flow's step 7) sends it back to its planner on approval - so no other kind's planner
 reads a file the conversion edits mid-way and no applied plan goes stale:
 
-- `auto_approve` on, one kind at a time: the run order already holds it - `code`'s turn comes after the kinds
+- `autoRun` on, one kind at a time: the run order already holds it - `code`'s turn comes after the kinds
   before it are done end to end.
-- `auto_approve` off: the other wave 1 kinds are planned, graded and handed over together; `code` is a second
+- `autoRun` off: the other wave 1 kinds are planned, graded and handed over together; `code` is a second
   part of the run, as step 1 allows for kinds added later, started after those approved plans are applied and
   recorded. Its conversion plan and its audit plan each get their own hand-over.
 - `parallel`: the other wave 1 kinds run side by side; the conversion starts after the last of them is applied
@@ -105,15 +105,16 @@ earlier kind edited a path the conversion checks - `git status --porcelain -- <c
    across all kinds and batches, a seat that frees taking the next waiting batch; each kind's open questions are
    gathered and put together, at most four per ask. Either cap is for planning, where a seat reads its targets:
    the verify messages of step 9 go to every seat of a kind in one turn.
-6. **Grade.** Run the plan's freshness check and grade (step 7), twice at most as that step says: a plan still
-   under the pass score after its second grade waits for the user, and the run goes on with the next kind (step
-   11). With `parallel` and `Plan grade: on`, the first reviewer of every plan is dispatched in one message. A
-   plan's revision is its own planner's.
+6. **Grade.** Run the plan's freshness check and grade (step 7), twice at most as that step says, except in `level`
+   mode, where the stall stop replaces the cap: a plan still under the pass score after its last grade is approved
+   marked under `autoRun`, else it waits for the user, and the run goes on with the next kind (step 11). With `parallel` and `Plan grade: on`, the first reviewer of every plan is dispatched in one message. A
+   plan's revision is its own planner's. A first grade at the pass score sends every confirmed MATERIAL and MINOR in one
+   message, as that step says; in `level` mode a PASS WITH FIXES is graded again.
 7. **Approval** follows the `plan-approval` rule, per plan, and replaces the flow's step 8 ask for this run:
-   - `auto_approve=on`: every plan that passed is approved by the run and ledgered, and before its editor starts
+   - `autoRun=on`: every plan that passed, and every plan approved marked below the pass score, is approved by the run and ledgered, and before its editor starts
      every edit of it that stands on a ruling taken under auto-run is printed with its `New` text - the user has
      not seen that answer, and no ask will show it.
-   - `auto_approve=off`: hand all the plans over in one message - one row per kind with its baseline grades, plan
+   - `autoRun=off`: hand all the plans over in one message - one row per kind with its baseline grades, plan
      path, score path and edit count, and every edit that stands on a ruling taken under auto-run, with its `New`
      text - and notify the user. Never park on one kind's plan while another kind is
      still unplanned.
@@ -130,7 +131,7 @@ earlier kind edited a path the conversion checks - `git status --porcelain -- <c
 9. **Verify and record** (step 10): send the applied kind's planners their verify message in one turn - with
    `parallel`, every applied kind's - and record the kind's grades as soon as its last `final.md` is written -
    outside `parallel`, that is before the next plan is applied. Where another kind's plan was applied after this kind's planner started -
-   `auto_approve` off, or `parallel` - first run its scope once more and name in the verify message each
+   `autoRun` off, or `parallel` - first run its scope once more and name in the verify message each
    carried item that now reads `changed`: `final.md` and the scorecard list it as 'changed after planning - not
    audited', never as carried. One that now reads `older than` stays carried for this run - the day changed, not
    the item. A kind that is `done - all <n> items carried` is scoped once more the same way

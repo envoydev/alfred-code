@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Copied into each repo as .claude/kit/status-hook.mjs by claude-kit's sync - edit it in claude-kit, never here.
 //
-// A UserPromptSubmit hook: with every request it shows the user one line - is auto-run on, is scoring on, does the run
-// approve its own plans, which model plans, audits, reviews, implements and searches - and gives Claude the same values with their sources, so neither a new
-// session nor a compacted one has to remember them. The values are the kit's file .claude/kit/settings.json, then the
+// A UserPromptSubmit hook: with every request it shows the user one line - is auto-run on, the scoring in a few words ('scoring
+// 90 rounds 3', 'scoring 90 level 3' or 'scoring off'), which model plans, audits, reviews, implements and searches - and gives
+// Claude the same summary and every value with its source, so neither a new session nor a compacted one has to remember them. The values are the kit's file .claude/kit/settings.json, then the
 // KIT_* variables, then the defaults (kit-settings.mjs) - the last two only for a name the file lacks, and the hook fills in
 // what is missing.
 //
@@ -11,7 +11,8 @@
 // Apple-silicon laptop, 2026-11-17), far inside the timeout its entry in .claude/settings.json sets.
 //
 // A request that opens with words to switch a mode - 'stop scoring', 'turn on scoring', 'enable auto run', 'turn auto
-// run off', 'auto approve on' - or to name a role's model - 'plan model fable', 'set the review model to sonnet', 'audit with fable' - is
+// run off' - to set the scoring loop - 'scoring until level', 'scoring until 95', 'scoring by rounds', 'scoring 4 rounds',
+// 'stall after 3' - or to name a role's model - 'plan model fable', 'set the review model to sonnet', 'audit with fable' - is
 // saved to that file by this hook, and the same request already shows it. The hook also writes the whole file once where it is absent
 // or lacks a name (the owner's ruling, 2026-11-21), so every origin on the line then reads the file. What the user says in chat is saved until the
 // user changes it (the user's ruling, 2026-11-16). Only the first line of a request is read, and the words must make up
@@ -55,7 +56,7 @@ const siblings = await loadSiblings();
 const {
     ARTICLE, CUT_MARK, HOOK_ERROR_PREFIX, KIT_SETTINGS_FILE, MAX_SHOWN_LENGTH, MODEL_CONNECTORS,
     MODEL_LEADING_VERBS, MODEL_ROLES, MODEL_WORD_PATTERN, MODELS, NEWLINE, NOT_SAVED_PREFIX, POLITE_PREFIX, QUESTION_MARK,
-    ROLE_JOINERS, SAVED_PREFIX, SETTING, SETTINGS_REFUSED, SPLIT_VERBS, SWITCH, SWITCH_MODES, SWITCH_VERBS,
+    ROLE_JOINERS, SAVED_PREFIX, SCORING_END, SCORING_FORMS, SETTING, SETTINGS_REFUSED, SPLIT_VERBS, SWITCH, SWITCH_MODES, SWITCH_VERBS,
     VALUE_END, VERB_CONNECTOR, completeKitSettings, isKitFolder, resolveKitSettings, setKitSettings,
 } = siblings ?? {};
 
@@ -100,6 +101,18 @@ function switchOf(opening)
         }
     }
     return null;
+}
+
+// The scoring-loop choices an opening line holds - 'scoring until level', 'scoring 4 rounds', 'stall after 3' - or none. The
+// value of a number is its digits; the save checks its range, and a number out of range saves none of the form.
+function scoringChoicesOf(opening)
+{
+    for (const { pattern, saves } of SCORING_FORMS)
+    {
+        const found = new RegExp(`^${pattern}${VALUE_END}`).exec(opening);
+        if (found !== null) return saves.map(({ setting, value, number }) => ({ setting, value: number ? found[1] : value }));
+    }
+    return [];
 }
 
 function rolesNamed(roleList)
@@ -155,7 +168,9 @@ function choicesOf(request)
     const opening = openingOf(request);
     if (opening.endsWith(QUESTION_MARK)) return [];
     const switchAsked = switchOf(opening);
-    return switchAsked === null ? modelChoicesOf(opening) : [switchAsked];
+    if (switchAsked !== null) return [switchAsked];
+    const scoringChoices = scoringChoicesOf(opening);
+    return scoringChoices.length > 0 ? scoringChoices : modelChoicesOf(opening);
 }
 
 // A value or a source as the hook prints it, cut where it would run on: Claude Code replaces a string of more than
@@ -163,6 +178,16 @@ function choicesOf(request)
 function cutToShow(text)
 {
     return text.length > MAX_SHOWN_LENGTH ? `${text.slice(0, MAX_SHOWN_LENGTH)}${CUT_MARK}` : text;
+}
+
+// The scoring in a few words for the user's line and for Claude: 'scoring 90 rounds 3', 'scoring 90 level 3' (the stall
+// count) or 'scoring off'. It is part of the status line, never a line of its own.
+function scoringSummary(settings)
+{
+    if (settings[SETTING.scoring].value === SWITCH.off) return `scoring ${SWITCH.off}`;
+    const isLevel = settings[SETTING.scoringEnd].value === SCORING_END.level;
+    const count = settings[isLevel ? SETTING.scoringStall : SETTING.scoringRounds].value;
+    return `scoring ${settings[SETTING.passScore].value} ${settings[SETTING.scoringEnd].value} ${count}`;
 }
 
 function buildOutput(hookInput, env, root, folder)
@@ -173,17 +198,20 @@ function buildOutput(hookInput, env, root, folder)
     const settings = Object.fromEntries(Object.entries(resolveKitSettings(env, root))
         .map(([name, { value, origin }]) => [name, { value: cutToShow(value), origin: cutToShow(origin) }]));
 
-    const scoring = settings[SETTING.scoring].value;
+    const summary = scoringSummary(settings);
     const userLine = [
         `kit: auto-run ${settings[SETTING.autoRun].value}`,
-        `scoring ${scoring}${scoring === SWITCH.on ? ` (pass ${settings[SETTING.passScore].value})` : ''}`,
-        `auto-approve ${settings[SETTING.autoApprove].value}`,
+        summary,
         ...MODEL_ROLES.map(({ label, setting }) => `${label} ${settings[setting].value}`),
     ].join(' | ');
 
-    const names = [SETTING.autoRun, SETTING.scoring, SETTING.passScore, SETTING.autoApprove, ...MODEL_ROLES.map(({ setting }) => setting)];
+    const names = [
+        SETTING.autoRun, SETTING.scoring, SETTING.passScore, SETTING.scoringEnd, SETTING.scoringRounds, SETTING.scoringStall,
+        ...MODEL_ROLES.map(({ setting }) => setting),
+    ];
     const context = [
         'kit status (.claude/kit/status-hook.mjs):',
+        `${summary};`,
         ...names.map((name) => `${name}=${settings[name].value} (${settings[name].origin});`),
         ...(savedNote === null ? [] : [savedNote]),
     ].join(' ');

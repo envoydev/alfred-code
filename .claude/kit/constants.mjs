@@ -14,22 +14,47 @@ export const VARIABLE = Object.freeze({
     searchModel: 'KIT_SEARCH_MODEL',
     scoring: 'KIT_SCORING',
     autoRun: 'KIT_AUTO_RUN',
-    autoApprove: 'KIT_AUTO_APPROVE',
 });
 
 // The names the resolved settings go by, and the names the kit's own settings file may hold.
 export const SETTING = Object.freeze({
-    passScore: 'pass_score',
-    planModel: 'plan_model',
-    auditModel: 'audit_model',
-    reviewModel: 'review_model',
-    implementModel: 'implement_model',
-    searchModel: 'search_model',
+    passScore: 'passScore',
+    planModel: 'planModel',
+    auditModel: 'auditModel',
+    reviewModel: 'reviewModel',
+    implementModel: 'implementModel',
+    searchModel: 'searchModel',
     scoring: 'scoring',
-    autoRun: 'auto_run',
-    autoApprove: 'auto_approve',
+    autoRun: 'autoRun',
+    scoringRounds: 'scoringRounds',
+    scoringEnd: 'scoringEnd',
+    scoringStall: 'scoringStall',
 });
 
+// The snake_case names an earlier version wrote into the kit's file, each with the name that replaced it (the user's
+// ruling, 2026-12-13). The reader takes the new name, else the old one; the sync and every write rename the old one in
+// place. This table, the retired names below and their tests are the only place an old name may stay.
+export const LEGACY_NAMES = Object.freeze({
+    auto_run: SETTING.autoRun,
+    pass_score: SETTING.passScore,
+    plan_model: SETTING.planModel,
+    audit_model: SETTING.auditModel,
+    review_model: SETTING.reviewModel,
+    implement_model: SETTING.implementModel,
+    search_model: SETTING.searchModel,
+});
+// A name the kit dropped (the user's ruling, 2026-12-13): approval follows autoRun alone. The reader ignores it, the sync
+// removes it from the file, and `settings.mjs set` refuses it with RETIRED_REASON after the name.
+export const RETIRED_SETTINGS = Object.freeze(['auto_approve']);
+export const RETIRED_REASON = 'is retired: approval follows autoRun - the run approves drafts while auto-run is on, else the user does';
+
+// How the grading loop of the refining-plans skill ends: after `scoringRounds` graded rounds, or by re-grading until the pass score.
+export const SCORING_END = Object.freeze({ rounds: 'rounds', level: 'level' });
+export const DEFAULT_SCORING_END = SCORING_END.rounds;
+export const DEFAULT_SCORING_ROUNDS = 3;
+export const DEFAULT_SCORING_STALL = 3;
+export const MIN_SCORING_COUNT = 1;
+export const MAX_SCORING_COUNT = 10;
 export const DEFAULT_PASS_SCORE = 90;
 // The one role with no agent file to name its model: a search finds and reports, so the cheapest model does it.
 export const DEFAULT_SEARCH_MODEL = 'haiku';
@@ -37,13 +62,11 @@ export const COMMITTED_SETTINGS = '.claude/settings.json';
 
 export const SWITCH = Object.freeze({ on: 'on', off: 'off' });
 
-// The three modes a request can switch, whatever the variables say. `setting` is the mode's name among the settings,
-// `names` are what a request may call it. Auto-approve has no 'plan approval' among its names: 'disable plan approval'
-// reads both ways, so the session saves that one, not the hook.
+// The two modes a request can switch, whatever the variables say. `setting` is the mode's name among the settings,
+// `names` are what a request may call it.
 export const SWITCH_MODES = Object.freeze([
     Object.freeze({ setting: SETTING.autoRun, names: Object.freeze(['auto run', 'auto-run', 'autorun', 'auto mode']) }),
     Object.freeze({ setting: SETTING.scoring, names: Object.freeze(['scoring']) }),
-    Object.freeze({ setting: SETTING.autoApprove, names: Object.freeze(['auto approve', 'auto-approve', 'autoapprove', 'auto approval', 'auto-approval']) }),
 ]);
 // What a request may start with and still count, as a pattern source, and the article its names may carry:
 // 'Please, turn off the scoring'.
@@ -93,19 +116,50 @@ export const VALUE_END_PUNCTUATION = '.,;:!';
 const BOUNDARY = `$|[${VALUE_END_PUNCTUATION}](?: |$)`;
 export const VALUE_END = `(?:${BOUNDARY}| (?:${VALUE_TAILS.join('|')})(?:${BOUNDARY}))`;
 
+// The words a request may use to set the scoring loop (design 2026-12-13): 'scoring until level', 'scoring until 95',
+// 'scoring by rounds', 'scoring 4 rounds', 'scoring rounds 4', 'stall after 3', 'scoring stall 3'. `pattern` is a pattern
+// source that the hook anchors at the start and ends with VALUE_END, and `saves` lists what the form saves: a fixed
+// `value`, or `number` for the digits the pattern captures. The number's range is the setting's own, checked on the save.
+export const GRADE_WORDS = Object.freeze(['scoring', 'grade', 'grading']);
+const GRADE = `(?:${ARTICLE})?(?:${GRADE_WORDS.join('|')})`;
+const DIGITS = String.raw`(\d+)`;
+export const SCORING_FORMS = Object.freeze([
+    Object.freeze({ pattern: `${GRADE} until ${SCORING_END.level}`, saves: Object.freeze([{ setting: SETTING.scoringEnd, value: SCORING_END.level }]) }),
+    Object.freeze({
+        pattern: `${GRADE} until ${DIGITS}`,
+        saves: Object.freeze([{ setting: SETTING.scoringEnd, value: SCORING_END.level }, { setting: SETTING.passScore, number: true }]),
+    }),
+    Object.freeze({ pattern: `${GRADE} (?:by|until) ${SCORING_END.rounds}`, saves: Object.freeze([{ setting: SETTING.scoringEnd, value: SCORING_END.rounds }]) }),
+    ...[`${GRADE} ${DIGITS} rounds?`, `${GRADE_WORDS[0]} rounds ${DIGITS}`].map((pattern) => Object.freeze({
+        pattern,
+        saves: Object.freeze([{ setting: SETTING.scoringEnd, value: SCORING_END.rounds }, { setting: SETTING.scoringRounds, number: true }]),
+    })),
+    ...[`stall after ${DIGITS}`, `${GRADE_WORDS[0]} stall ${DIGITS}`].map((pattern) => Object.freeze({
+        pattern,
+        saves: Object.freeze([{ setting: SETTING.scoringStall, number: true }]),
+    })),
+]);
+
 // The kit's own settings folder and the file there, committed with the repo. It holds every setting, the switches too.
 export const KIT_FOLDER = '.claude/kit';
 export const KIT_SETTINGS_FILE = `${KIT_FOLDER}/settings.json`;
 export const MODEL_SETTINGS = Object.freeze([SETTING.planModel, SETTING.auditModel, SETTING.reviewModel, SETTING.implementModel, SETTING.searchModel]);
-export const SWITCH_SETTINGS = Object.freeze([SETTING.scoring, SETTING.autoRun, SETTING.autoApprove]);
-export const KIT_FILE_SETTINGS = Object.freeze([...MODEL_SETTINGS, SETTING.passScore, ...SWITCH_SETTINGS]);
+export const SWITCH_SETTINGS = Object.freeze([SETTING.scoring, SETTING.autoRun]);
+export const COUNT_SETTINGS = Object.freeze([SETTING.scoringRounds, SETTING.scoringStall]);
+export const KIT_FILE_SETTINGS = Object.freeze([
+    ...MODEL_SETTINGS, SETTING.passScore, ...SWITCH_SETTINGS, SETTING.scoringEnd, ...COUNT_SETTINGS,
+]);
 export const MIN_PASS_SCORE = 1;
 export const MAX_PASS_SCORE = 100;
 // What the origin of a fallen-through value says about the value, after 'is', and what a file's other problem tells the user.
 export const MODEL_REASON = `not one of ${MODELS.join(', ')}`;
 export const SCORE_REASON = `not a whole number from ${MIN_PASS_SCORE} to ${MAX_PASS_SCORE}`;
 export const SWITCH_REASON = "neither 'on' nor 'off'";
+export const COUNT_REASON = `not a whole number from ${MIN_SCORING_COUNT} to ${MAX_SCORING_COUNT}`;
+export const SCORING_END_REASON = `neither '${SCORING_END.rounds}' nor '${SCORING_END.level}'`;
 export const FIX_OR_DELETE = ' - fix or delete it';
+// What `node .claude/kit/settings.mjs <set|unset> <old name> ...` prints first, after the old name: '<old> is now <new>'.
+export const RENAMED_NOTICE = 'is now';
 // The words of `node .claude/kit/settings.mjs`: print the values, set one, or remove one from the kit's file.
 export const SETTINGS_COMMAND = Object.freeze({ set: 'set', unset: 'unset' });
 export const SETTINGS_EXIT = Object.freeze({ ok: 0, failed: 1 });
@@ -199,3 +253,28 @@ export const QUOTE_MARKS = Object.freeze(["'", '"']);
 
 // What prove-plan.mjs adds to each file it writes into an expected folder, so that no test runner's pattern matches it.
 export const EXPECTED_FILE_SUFFIX = '.expected';
+
+// scoring-decide.mjs and scoring-next.mjs: what the refining-plans loop's stop script says. A decision line is
+// `<decision> - rounds <used>/<cap>` in rounds mode and `<decision> - stall <k>/<scoringStall>` in level mode, where a stop
+// reads `stopped <reason> <action>`. The stops and their thresholds are the alfred-code stack's (scorecard-next.mts).
+export const SCORING_DECISION = Object.freeze({ revise: 'revise', pass: 'pass', passWithFixes: 'pass-with-fixes', stopped: 'stopped' });
+export const STOP_REASON = Object.freeze({
+    rounds: 'rounds', roseUnder5: 'rose-under-5', ceiling: 'ceiling', closable: 'closable', stall: 'stall',
+});
+export const STOP_ACTION = Object.freeze({ ask: 'ask', approveMarked: 'approve-marked', ruleBlocker: 'rule-blocker' });
+export const FINDING_SEVERITY = Object.freeze({ blocker: 'BLOCKER', material: 'MATERIAL' });
+// A graded round must rise by this many points over the one before, and this many points must be closable, for the loop to go on.
+export const MIN_ROUND_RISE = 5;
+export const MIN_CLOSABLE_POINTS = 5;
+// In level mode a round is progress when its total is this many points over the best total before it.
+export const MIN_NEW_BEST_GAIN = 1;
+export const SCORING_LINE_SEPARATOR = ' - ';
+export const SCORING_COUNT_LABEL = Object.freeze({ rounds: 'rounds', stall: 'stall' });
+// The scores file the script reads: `.json` under these folders of the project root.
+export const SCORES_FOLDER = Object.freeze(['.alfred-mods', 'scores']);
+export const SCORES_EXTENSION = '.json';
+export const SCORING_NEXT_PREFIX = 'scoring-next:';
+export const SCORING_NEXT_FLAG = Object.freeze({
+    ceiling: '--ceiling', closable: '--closable', first: '--first', roundLimit: '--round-limit', bought: '--bought',
+});
+export const SCORING_NEXT_USAGE = `usage: node ${KIT_FOLDER}/scoring-next.mjs <scores file> ${SCORING_NEXT_FLAG.ceiling} <n> ${SCORING_NEXT_FLAG.closable} <n> [${SCORING_NEXT_FLAG.first} <round>] [${SCORING_NEXT_FLAG.roundLimit} <n>] [${SCORING_NEXT_FLAG.bought} <n>]`;
