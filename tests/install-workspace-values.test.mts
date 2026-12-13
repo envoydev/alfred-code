@@ -10,7 +10,7 @@ import * as stampLib from '../scripts/install/stamp-command.mts';
 import * as variablesLib from '../scripts/install/variables.mts';
 import * as wsLib from '../scripts/install/workspace.mts';
 import { POSIX_ONLY, outAt, present, stepAt } from '../scripts/seed-sandbox.mts';
-import { LEVEL, OFF, acct, at, edit, effectiveOf, envOf, join, json, lineOf, readOr, scenario, setEnv, setVar, stampOf, update, varsOf } from './install-workspace-fixture.mts';
+import { LEVEL, LOCAL, OFF, ROOT_SEL, acct, at, edit, effectiveOf, envOf, join, json, lineOf, readOr, scenario, setEnv, setVar, stampOf, update, varsOf } from './install-workspace-fixture.mts';
 
 // W1: every run that writes a joined child's .variables drops each value equal to the one the chain hands it, ledger rows
 // included. A mode key lives in the mode file since mode v2 stage 3, so the equal key here is a plain variable.
@@ -111,6 +111,29 @@ test('M6: a walk answer that turns the hand-switched hook on (--add hook) takes 
     const r = scenario([{ at: '.' }, { at: 'api', after: (work: string) => { join(work, 'api'); } },
         update('api', { before: handOff, args: ['--add', 'hook docs-session'], after: (work: string) => offOf(work, 'api') })]);
     assert.deepStrictEqual(String(stepAt(r.steps, 2)).split(',').filter(Boolean), ['preferences-session:host'], outAt(r.outs, 2));
+});
+
+// With no install record on the hooks copy route, the merge turns a protective guard in the child's local off-list back on, so the
+// workspace filter reads the guard as on too: the parent's `hook` add stands and the copy is wired.
+const GUARD = 'guard-web-command';
+const COPY_HOOKS = { ALFRED_CODE_HOOKS_VIA_PLUGIN: 'false' };
+test('M6: a protective guard in a joined child\'s off-list, with no install record, is wired back on and no stays-off-here line names it', POSIX_ONLY, () =>
+{
+    const stamp = (work: string) => path.join(at(work, 'api'), '.claude', 'alfred-code.stamp');
+    const noRecord = (work: string) =>
+    {
+        fs.writeFileSync(stamp(work), readOr(stamp(work), '').split('\n').filter((line) => !line.startsWith('managed-')).join('\n'));
+        fs.rmSync(path.join(at(work, 'api'), '.claude', 'hooks', `${GUARD}.js`));
+        setEnv(work, 'api', 'settings.local.json', { [OFF]: `${GUARD},docs-session` });
+    };
+    const read = (work: string) => ({ off: offOf(work, 'api'), copy: fs.existsSync(path.join(at(work, 'api'), '.claude', 'hooks', `${GUARD}.js`)),
+        wired: JSON.stringify(json(LOCAL(work, 'api'))?.hooks ?? {}).includes(`/.claude/hooks/${GUARD}.js`) });
+    const r = scenario([{ at: '.', env: COPY_HOOKS, sel: `${ROOT_SEL}hook ${GUARD}\n` }, { at: 'api', env: COPY_HOOKS, after: (work: string) => { join(work, 'api'); } },
+        update('api', { env: COPY_HOOKS, before: noRecord, after: read })]);
+    const got = stepAt(r.steps, 2);
+    assert.ok(!String(got.off).split(',').includes(GUARD), `the off-list no longer names the guard: ${got.off}\n${outAt(r.outs, 2)}`);
+    assert.ok(got.copy && got.wired, `the guard's copy is wired: ${JSON.stringify(got)}\n${outAt(r.outs, 2)}`);
+    assert.doesNotMatch(outAt(r.outs, 2), new RegExp(`hook ${GUARD} stays off here`), outAt(r.outs, 2));
 });
 
 // F10 (the 2026-10-28 workspace run): a child joined BEFORE its install, given the value its workspace already hands it,
