@@ -209,6 +209,18 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   scope - plugins default to `user`, MCP servers to `local` (the retire path's removes). (8) A managed row is updated (`--scope managed`,
   the one call that scope takes) and never installed beside, uninstalled, disabled, moved or named with a
   `--scope managed` command (`plugins.leftAt`).
+- **The typed off-list (3.25; `install/hooks-off-merge.mts`, `install-update-settings.test.mts`).** A name the user types
+  into `ALFRED_CODE_HOOKS_OFF` survives the hooks copy route; the merge tells it from the stack's names by the
+  `ALFRED_CODE_HOOKS_OFF_BY_STACK` record. Known limits (2026-12-13 triage, one each): with no install record a hook
+  named in `settings.json` loses its copy on the second run, while it stays off on both; a `settings.json` list from
+  before mode v2 is read as typed (the ruling of 2026-12-12); three crafted inputs - a local `''` beside a record `''`,
+  an `--add` and a `--drop` of one hook in one run, an env value that is not a string; the no-record row changes the
+  files once while the effective list stays the same; a list that settles only on the second update keeps the hook off
+  on every run; the record is not dropped when an install leaves the copy route, so a user who switches routes twice
+  and types a name the old record lists sees it dropped once - a safe fix keeps the record in step on the plugin route,
+  a design change. Beside it: `variables-env-view.mts` splits a value on `\n` and `\r` only - `\v`, `\f`, U+0085,
+  U+2028 and U+2029 nobody types into a variable value; and the habits A/B grader's matchers (`skill-comply`) each need
+  a new matcher in the grader, not shipped code.
 - **The mode block (mode commands v2 stage 3, 3.11.0; before it the auto-compact window per model of 2026-10-14).**
   The six mode keys (`layout.MODE_KEYS`: `ALFRED_CODE_AUTO_RUN`, `_AUTO_COMPACT`, `_SCORING`, `_SCORING_LEVEL`, `_SCORING_ROUNDS`, `_GUARD_LEVEL`) in the
   env of the checkout's own settings file (`layout.modeFile`: `<root>/.claude/settings.local.json`; a same-repository
