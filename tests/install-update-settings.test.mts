@@ -114,6 +114,10 @@ test('a fresh install on the hooks copy route with the core on keeps a hand-type
 interface Seen { list: string | undefined; record: string | undefined; wired: boolean; text: string }
 const selFile = (repo: string): string => path.join(repo, '..', 'sel.txt');
 const seen = (repo: string): Seen => ({ list: keyAt(localFile(repo)), record: keyAt(localFile(repo), BY_KEY), wired: fs.existsSync(hookFile(repo, STACK_OFF)), text: fs.readFileSync(localFile(repo), 'utf8') });
+// The copy route names a strict subset of a dispatcher's guards after the quoted path in its row's command; a guard folded into
+// the dispatcher is on while that row names it (a row that names none runs them all, and is no subset).
+const dispatcherNames = (repo: string, guard: string): boolean => [...JSON.stringify((readJson(localFile(repo)) || {}).hooks || {}).matchAll(/(?:shell|file)-guards\.js\\"([^"]*)"/g)]
+    .some((row) => (row[1] ?? '').trim().split(/\s+/).includes(guard));
 const csv = (value: string | undefined): string[] => String(value ?? '').split(',').filter(Boolean).sort();
 
 test('a no-selection first install keeps a typed name', POSIX_ONLY, () =>
@@ -125,11 +129,11 @@ test('a no-selection first install keeps a typed name', POSIX_ONLY, () =>
 
 test('a selection that wires a hook the stack named off turns it back on and keeps the typed name', POSIX_ONLY, () =>
 {
-    const { steps } = seedRun<null, Seen>(['install', 'install'], selectionWiring(SELECTION, [STACK_OFF, TYPED]), { plugins: PLUGINS, env: COPY_ROUTE,
+    const { steps } = seedRun<null, Seen & { dispatched: boolean }>(['install', 'install'], selectionWiring(SELECTION, [STACK_OFF, TYPED]), { plugins: PLUGINS, env: COPY_ROUTE,
         prepare: (repo) => writeKey(localFile(repo), TYPED),
         each: (repo, step) =>
         {
-            const now = seen(repo);
+            const now = { ...seen(repo), dispatched: dispatcherNames(repo, STACK_OFF) };
             if (step === 0) fs.writeFileSync(selFile(repo), selectionWiring(SELECTION, [TYPED]));
             return now;
         } });
@@ -139,6 +143,8 @@ test('a selection that wires a hook the stack named off turns it back on and kee
     assert.strictEqual(steps[1]?.list, TYPED);
     assert.strictEqual(steps[1]?.record, '');
     assert.strictEqual(steps[1]?.wired, true, 'the hook the stack named off is wired again');
+    assert.strictEqual(steps[0]?.dispatched, false, 'the dispatcher row does not name the hook the stack named off');
+    assert.strictEqual(steps[1]?.dispatched, true, 'the dispatcher row names it again, as the folded guard it is');
 });
 
 test('three runs in a row change nothing', POSIX_ONLY, () =>
@@ -229,6 +235,21 @@ test('a settings.json value over a stamp with no install record applies as typed
         return lists;
     } });
     assert.deepStrictEqual(result, [[GUARD, TYPED].sort(), [GUARD, TYPED].sort()]);
+});
+
+test('with no install record, a local empty value over a settings.json name keeps the name off, with the same list, through two updates', POSIX_ONLY, () =>
+{
+    const { result } = seedRun<string[][]>(['install'], SELECTION, { plugins: PLUGINS, env: COPY_ROUTE, inspect: (repo) =>
+    {
+        fs.rmSync(stampOf(repo));
+        fs.rmSync(hookFile(repo, 'docs'), { force: true });
+        writeKey(localFile(repo), '');
+        writeKey(sharedFile(repo), TYPED);
+        const lists: string[][] = [];
+        for (let update = 0; update < 2; update++) { updateInstalled(repo, { env: COPY_ROUTE }); lists.push(effective(repo)); }
+        return lists;
+    } });
+    assert.deepStrictEqual(result, [[TYPED], [TYPED]], 'the hook name is off in the effective list after both updates, the same list both times');
 });
 
 test('with no install record an update wires a protective guard back on and keeps the other typed names, and says so', POSIX_ONLY, () =>

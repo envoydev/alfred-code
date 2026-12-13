@@ -1,6 +1,8 @@
 // The env pass: renames, retirements, folds and the seeds.
 import type { Env, Migrations, Log, CatalogRow, Decision, DocsPathStep, Chain, Landing, HooksOffMergeInputs } from './settings-types.mts';
 import { mergeHooksOff } from './hooks-off-merge.mts';
+import { csvEntryKey, addCsvEntry } from './settings-csv.mts';
+export { csvEntryKey, addCsvEntry } from './settings-csv.mts';
 import { BY_STACK_KEY, HOOKS_OFF_KEY, REMOVED_LINE } from './hooks-off-constants.mts';
 import type { FileState } from './hooks-off-types.mts';
 
@@ -85,13 +87,6 @@ function offWithTiers(env: Env, migrations: Migrations, log: Log, label: string,
 // seven switches into ALFRED_CODE_HOOKS_OFF as `<hook>:<part>` or a hook name). At its off value it becomes the entry, at
 // any other it was the seed's 'on' and just goes. The csv is made where it is missing, from `baseCsv` (the value beneath an
 // overlay) when given; `alsoInto` is an overlay csv that shadows this file's, which must carry the entry too.
-export const csvEntryKey = (entry: string): string => { const at = entry.indexOf(':'); const hook = (at > 0 ? entry.slice(0, at) : entry).trim().toLowerCase().replace(/\.js$/, ''); return at > 0 ? `${hook}:${entry.slice(at + 1).trim().toLowerCase()}` : hook; };
-export function addCsvEntry(csv: unknown, entry: string): unknown
-{
-    const items = String(csv || '').split(',').map((x) => x.trim()).filter(Boolean);
-    if (items.some((x) => csvEntryKey(x) === csvEntryKey(entry))) return csv;
-    return [...items, entry].join(',');
-}
 function foldEnv(env: Env, migrations: Migrations, log: Log, label: string, { baseCsv = null, alsoInto = null, alsoLabel = '' }: { baseCsv?: unknown, alsoInto?: Env | null, alsoLabel?: string } = {}): boolean
 {
     let changed = false;
