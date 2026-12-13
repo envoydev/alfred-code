@@ -10,6 +10,7 @@ import test from 'node:test';
 import * as layoutModule from '../stack/hooks/layout.mts';
 import modelWindows from '../stack/hooks/model-windows.json' with { type: 'json' };
 import * as rt from '../scripts/install/runtime.mts';
+import { endOf, stallOf } from '../stack/skills/mode-output-scoring/scripts/scorecard-effects.mts';
 import { seedRun, POSIX_ONLY, releaseExport, skipWithout, stepAt as nth, stepAt } from '../scripts/seed-sandbox.mts';
 
 const require = createRequire(import.meta.url);
@@ -354,16 +355,38 @@ test('an update keeps both keys as typed, and a second run changes nothing', POS
     for (const n of [0, 1, 2]) assert.deepStrictEqual(pick(stepAt(steps, n).env, [END, STALL, 'MY_KEY']), { [END]: 'level', [STALL]: '4', MY_KEY: 'a' }, nth(outs, n));
     assert.strictEqual(stepAt(steps, 2).text, stepAt(steps, 1).text, 'a re-run is byte-identical');
 });
-test('an update over the last release keeps both keys', skipWithout('v3.25.2'), () =>
+// T2 M6: the real upgrade. A 3.25.2 install holds the six old mode keys and never END or STALL; the update must leave them
+// absent (they read as rounds and 3 through the script's own reader), and a value the user types afterwards must survive the next update.
+const OLD_SIX = { ALFRED_CODE_AUTO_RUN: '0', ALFRED_CODE_AUTO_COMPACT: '0', ALFRED_CODE_SCORING: '1', ALFRED_CODE_SCORING_LEVEL: '90', ALFRED_CODE_SCORING_ROUNDS: '4', ALFRED_CODE_GUARD_LEVEL: 'high' };
+test('an update over a 3.25.2 install with the six old keys adds neither new key, reads rounds and 3, and keeps a typed pair through the next update', POSIX_ONLY, () =>
 {
     const exp = releaseExport('v3.25.2');
-    assert.ok(exp !== null, 'the v3.25.2 export is there');
-    const { outs, steps } = seedRun(['install', 'update'], SEL, {
-        plugins: PLUGINS, seed: [path.join(exp, 'scripts', 'install', 'alfred-code.js'), path.join(ROOT, 'scripts', 'install', 'alfred-code.js')], source: [exp, ROOT],
-        args: [scopeArgs('local'), scopeArgs('local', ['--installed-only'])], prepare: ignoreLocal,
-        each: (repo, n) => { if (n === 0) putLocal(repo, { ...local(repo), env: { ...(local(repo).env || {}), [END]: 'level', [STALL]: '4' } }); return local(repo).env || {}; },
+    if (exp === null) assert.fail('the old install cannot be built: this checkout has no v3.25.2 tag - fetch the tags (CI checks out with fetch-depth 0)');
+    const oldInstaller = path.join(exp, 'scripts', 'install', 'alfred-code.js');
+    const newInstaller = path.join(ROOT, 'scripts', 'install', 'alfred-code.js');
+    const { outs, steps } = seedRun(['install', 'update', 'update'], SEL, {
+        plugins: PLUGINS, seed: [oldInstaller, newInstaller, newInstaller], source: [exp, ROOT, ROOT],
+        args: [scopeArgs('local'), scopeArgs('local', ['--installed-only']), scopeArgs('local', ['--installed-only'])],
+        prepare: (repo) => { ignoreLocal(repo); putLocal(repo, { env: { MY_KEY: 'a', ...OLD_SIX } }); },
+        each: (repo, n) =>
+        {
+            const env = local(repo).env || {};
+            const read = { env, end: endOf(undefined, {}, repo), stall: stallOf(undefined, {}, repo) };
+            // the user types the pair between the first and the second update
+            if (n === 1) putLocal(repo, { ...local(repo), env: { ...env, [END]: 'level', [STALL]: '4' } });
+            return read;
+        },
     });
-    assert.deepStrictEqual(pick(stepAt(steps, 1), [END, STALL]), { [END]: 'level', [STALL]: '4' }, nth(outs, 1));
+    const six = (env: Record<string, string>) => Object.fromEntries(Object.keys(OLD_SIX).map((k) => [k, env[k]]));
+    for (const n of [0, 1]) assert.deepStrictEqual(six(stepAt(steps, n).env), OLD_SIX, `the six old keys stay as typed, step ${n}\n${nth(outs, n)}`);
+    for (const n of [0, 1])
+    {
+        assert.deepStrictEqual(pick(stepAt(steps, n).env, [END, STALL]), {}, `step ${n}: the old install and its update add neither key\n${nth(outs, n)}`);
+        assert.deepStrictEqual([stepAt(steps, n).end, stepAt(steps, n).stall], ['rounds', 3], `step ${n}: absent keys read rounds and 3`);
+    }
+    const last = stepAt(steps, 2);
+    assert.deepStrictEqual(pick(last.env, [END, STALL, 'MY_KEY']), { [END]: 'level', [STALL]: '4', MY_KEY: 'a' }, `a typed pair survives the next update\n${nth(outs, 2)}`);
+    assert.deepStrictEqual([last.end, last.stall], ['level', 4], 'and reads as typed');
 });
 test('uninstall takes both keys out and keeps the user\'s own', POSIX_ONLY, () =>
 {

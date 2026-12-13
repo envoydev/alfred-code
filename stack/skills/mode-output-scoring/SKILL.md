@@ -29,7 +29,7 @@ S="${CLAUDE_SKILL_DIR}/scripts/scorecard.js"
 node "$S" start --root "${CLAUDE_PROJECT_DIR}" --session "${CLAUDE_SESSION_ID}" --slug <slug> --output <output>
 ```
 
-Read the settings off the injected line and pass them to `start` and to every `next` (the `grade` call takes `--level` alone): `--level <n>` is the number after `scoring`; `--rounds <r>` where it says `rounds <r>`; `--end level --stall <s>` where it says `level <s>`. The script defaults to rounds 3 where none is passed.
+Read the settings off the injected line and pass them to `start` and to every `next` (the `grade` call takes `--level` alone): `--level <n>` is the number after `scoring`; `--end rounds --rounds <r>` where it says `rounds <r>`; `--end level --stall <s>` where it says `level <s>`. The script defaults to rounds 3 where none is passed.
 
 Every later call passes the same `--root`, `--session` and `--slug`.
 
@@ -79,7 +79,7 @@ The <output> scored <S>/100 (level <n>); the next revision can reach at most <ce
 
 - The option `next`'s `recommend` word names is the one marked `(Recommended)` and listed first; never pick it yourself.
 - 'Answer the open decisions' is left out in attempt 2 and under auto-run. On `withhold-final` the one question offers 'Accept it at <S>, marked' and 'Keep it withheld' only.
-- Under auto-run (`--auto` on `next`) no question is put: `next` recommends `accept` at every stop, a BLOCKER open or a SELF grade included, and prints a `Fix before release:` line with every finding of the best round under its withheld lines. Apply the ungraded fix pass to the best draft, run `decide --choice accept`, then `next`: the release is marked `accepted below the level` (SELF where the grade was). A finding with no honest fix is named as failed work in the reply - `keep` is the choice for that finding alone, never for the draft.
+- Under auto-run (`--auto` on `next`) no question is put: `next` recommends `accept` at every stop, a BLOCKER open or a SELF grade included, and prints a `Fix before release:` line with every finding of the best round under its withheld lines. Apply the ungraded fix pass to the best draft, run `decide --choice accept`, then `next`: the release is marked `accepted below the level` (SELF where the grade was). The reply's `Open:` line reads `Open: none`, followed by `Fixed after the last grade: <each finding - fixed | rejected: the evidence>`; never copy the graded `Open:` line of an accepted release. A finding with no honest fix (every path is a guess): run `decide --choice keep` instead, the output stays withheld, and the reply names it as failed work.
 
 Each finding question, BLOCKERs first, at most three:
 
@@ -112,4 +112,4 @@ A pass is released at once; there is no offer and no ask (it was one until 2026-
 - A score file the author wrote with no `self:` line, or a total in the reply the script did not print.
 - A revise after `next` printed an ask, or an option marked `(Recommended)` that `next` did not name.
 - A plan file written or an output sent while `next` printed a `Fix before release:` line the draft never took, or a reply whose `Open:` line still lists findings that were fixed.
-- A `--auto` stop that put a question, or kept the draft withheld on a BLOCKER or a SELF grade.
+- A `--auto` stop that put a question, kept the draft withheld on a BLOCKER or a SELF grade with an honest fix, or accepted one whose finding had no honest fix.

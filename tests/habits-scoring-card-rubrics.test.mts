@@ -108,8 +108,12 @@ test('SKILL.md passes --auto to next whenever auto-run is on, with no away test'
 
 test('SKILL.md: the injected line carries the settings the run passes on, and no offer-fix ask remains', () => {
     const body = squash(split(read('stack/skills/mode-output-scoring/SKILL.md')).body);
-    for (const flag of ['`--level <n>`', '`--rounds <r>`', '`--end level --stall <s>`']) assert.ok(body.includes(flag), flag);
+    for (const flag of ['`--level <n>`', '`--end rounds --rounds <r>`', '`--end level --stall <s>`']) assert.ok(body.includes(flag), flag);
     assert.ok(!body.includes('scoring: on') && !body.includes('scoring: stacked'), 'the old line forms are gone');
+    assert.ok(body.includes('`--end rounds --rounds <r>` where it says `rounds <r>`'), 'a rounds line passes the end too (T2 M4)');
+    assert.ok(body.includes('run `decide --choice keep` instead, the output stays withheld, and the reply names it as failed work'), 'a finding with no honest fix withholds the output (T2 I1)');
+    assert.ok(!body.includes('never for the draft'), 'the contradictory keep sentence is gone');
+    assert.ok(body.includes('`Open: none`, followed by `Fixed after the last grade: '), 'an accepted release never copies the graded Open line (T2 M1)');
     assert.ok(!/- 'Fix them first/.test(body) && !body.includes('`offer-fix <id> recommend'), 'no fix ask is put any more');
 });
 
@@ -175,4 +179,16 @@ test('the output-scoring seat reads in two batched turns', () => {
     assert.strictEqual((squash(body).match(/in ONE (?:more )?turn/g) || []).length, 2);
     assert.ok(squash(body).includes('a later turn only for a lookup an earlier read made necessary'));
     assert.match(front, SCORING_TOOLS);
+});
+
+// T2 M2, M3: the docs show the new Modes ON form, and the inventory page escapes the angle brackets of the command's argument hint.
+test('docs: the Modes ON example reads scoring <level> rounds <r>, and the HTML hint escapes its angle brackets', () => {
+    for (const file of ['README.md', 'docs/alfred-code.html']) {
+        const text = read(file);
+        assert.ok(!/scoring \(level/.test(text), `${file}: no old 'scoring (level N rounds M)' form`);
+        assert.ok(text.includes('scoring 80 rounds 3') || text.includes('Modes ON: auto-run, scoring '), `${file}: names the new form`);
+    }
+    const html = read('docs/alfred-code.html');
+    assert.ok(html.includes('rounds &lt;n&gt; | &lt;n&gt;]</code>'), 'the mode-command row escapes <n>');
+    assert.ok(!/\[level \[stall\] \| rounds <n>/.test(html), 'no raw <n> in the row');
 });
