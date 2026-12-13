@@ -12,6 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as layout from '../stack/hooks/layout.mts';
 import * as variables from './install/variables.mts';
+import { BY_STACK_KEY } from './install/hooks-off-constants.mts';
 
 export type Runner = (argv: string[], opts: { timeoutMs: number; cwd?: string }) => { status: number | null; stdout: string; stderr: string };
 
@@ -209,8 +210,8 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
         return make('introduced');
     });
 
-    // The keys the catalog does not list: a migration's retired key, a leftover path key, a credential-shaped key, or someone else's.
-    const known = new Set<string>([...byKey.keys(), ...rows.flatMap((r) => (r.renamed_from ? [r.renamed_from] : [])), ...layout.VARIABLE_KEYS, ...Object.values(layout.OLD_KEYS)]);
+    // The keys the catalog does not list (the installer's own hooks-off record is no row): a migration's retired key, a leftover path key, a credential-shaped key, or someone else's.
+    const known = new Set<string>([...byKey.keys(), ...rows.flatMap((r) => (r.renamed_from ? [r.renamed_from] : [])), ...layout.VARIABLE_KEYS, ...Object.values(layout.OLD_KEYS), BY_STACK_KEY]);
     const extra = [...new Set(layers.flatMap((layer) => Object.keys(layer.values)))].filter((k) => /^ALFRED_CODE_[A-Za-z0-9_]+$/.test(k) && !known.has(k)).sort();
     for (const key of extra)
     {

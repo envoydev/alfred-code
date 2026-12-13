@@ -317,7 +317,7 @@ test('writable: a surface the read-back found no evidence of writes nothing back
 {
     const state = derive(realSelection());
     const none = writable(state, { routes: ALL_ROUTES, answered: { hooks: false, agents: false } });
-    assert.deepStrictEqual(none, { hooksOff: [], hooksAnswered: false, agentDeny: [], agentAllow: [] });
+    assert.deepStrictEqual(none, { hooksOff: [], hooksAnswered: false, besideCore: false, agentDeny: [], agentAllow: [] });
     const both = writable(state, { routes: ALL_ROUTES, answered: { hooks: true, agents: true } });
     assert.strictEqual(both.hooksAnswered, true);
     assert.deepStrictEqual(both.agentAllow, state.agents.allow);
@@ -351,8 +351,10 @@ test('writable: on the hooks copy route with the core on, every shipped hook the
     const some = writable(null, { routes: core, answered: { hooks: false, agents: true }, wired: ['guard-b'], shipped });
     assert.deepStrictEqual(some.hooksOff, ['guard-a', 'guard-c']);
     assert.deepStrictEqual(writable(null, { routes: core, wired: shipped, shipped }).hooksOff, [], 'every hook wired: each core copy stands down for its twin');
+    assert.strictEqual(none.besideCore, true, 'the merge runs on this route');
     const full = writable(null, { routes: {}, wired: [], shipped });
     assert.deepStrictEqual([full.hooksOff, full.hooksAnswered], [[], false], 'no core on the full copy route');
+    assert.strictEqual(full.besideCore, false, 'no merge on the full copy route');
     const state = narrowed({ dropAgent: 'security-auditor', dropHook: 'communication-reminder' });
     assert.deepStrictEqual(writable(state, { routes: ALL_ROUTES, wired: [], shipped }).hooksOff, state.hooks.off, 'the plugin route reads the selection, never the copies');
 });

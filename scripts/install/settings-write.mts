@@ -20,6 +20,7 @@ import { hookCommand, wireHooks } from './settings-hooks.mts';
 import { removeSeatDenies } from './settings-deny.mts';
 import { rekeyOverrides, mergedOverride, noPartSwitch, plainSpelling, quoted, partsWord } from './settings-overrides.mts';
 import { moveVariables } from './settings-variables.mts';
+import { BY_STACK_KEY } from './hooks-off-constants.mts';
 
 export function writeSettings(opts: WriteOptions): { written: boolean, refused: boolean, managed?: Managed, variablesMoved?: string[] }
 {
@@ -27,7 +28,7 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
         file, hookSpecs = [], retiredHooks = [], denySpecs = [], retiredDeny = [],
         seatNames = [],
         mcpOff = [], dropEmptyApprovals = false, catalog = [], migrations = {},
-        docsVersioning, docsPath = null, autoCompact = null, memory = null, hooksOff, hooksAnswered = false, inheritedEnv = null, renamed = null,
+        docsVersioning, docsPath = null, autoCompact = null, memory = null, hooksOff, hooksAnswered = false, hooksOffInputs = null, inheritedEnv = null, renamed = null,
         inheritedOverrides = null, sharedFile = null, attribution = null, worktreeBase = null, skillBudget = null, compactWindows = null, ledger = {},
         variablesFile = null, childEnv = null, keepOwn = false, carried = {}, routeKey = null, log = () => {}, note = () => {}, report = null,
     } = opts;
@@ -233,7 +234,7 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     // A mode is never seeded into the file it is typed in: with no .variables to take a seed, the mode keys get none here.
     const childSeeds: ((key: string) => boolean) | null = childEnv ? (key) => !MOVED.has(key) || NEVER_CHAINED.has(key) || (childEnv.ignored || []).includes(key) : null;
     const noModeSeed = label === 'settings.local.json' && !vars;
-    if (applyEnv((data.env ??= {}), { catalog, migrations, docsVersioning, docsPath, autoCompact, memory, hooksOff, hooksAnswered,
+    if (applyEnv((data.env ??= {}), { catalog, migrations, docsVersioning, docsPath, autoCompact, memory, hooksOff, hooksAnswered, hooksOffInputs: hooksOffInputs ? { ...hooksOffInputs, hashOf: valueHash } : null,
         renamedHooks: (renamed && renamed.hooks) || {}, inherited: inheritedEnv, overlay, log, label, overlayLabel: label, stackWrote,
         seeds: childSeeds || noModeSeed ? (key) => (!childSeeds || childSeeds(key)) && !(noModeSeed && MODE_KEYS.includes(key)) : null, seedLabel: vars ? (key) => (MOVED.has(key) || Object.hasOwn(fileValues, key) ? '.variables' : label) : null,
         chain: childEnv && childEnv.linked ? { values: memberEnv, ignored: childEnv.ignored || [] } : null }) && !vars) changed = true;
@@ -308,8 +309,8 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
             log(`  ${label}: autoMemoryEnabled: false kept - yours; native memory needs it on, so Claude's own memory stays off until you remove it`);
     }
     // R10: the ledger pass, over the env of each file this run writes, the deny lists and the wirings.
-    // The route key has no catalog row: it joins the release's keys here, so the ledger pass never prunes it.
-    const releaseEnv = new Set([...catalog.map((r) => r.key), ROUTE_KEY]);
+    // The route key and the hooks-off record have no catalog row: they join the release's keys here, so the ledger pass never prunes it.
+    const releaseEnv = new Set([...catalog.map((r) => r.key), ROUTE_KEY, BY_STACK_KEY]);
     const writtenNow = routeKey ? { [ROUTE_KEY]: routeKey } : {};
     const priorEnv = (name: string): Rows | null => (prior && prior.env ? prior.env[name] || {} : null);
     const managedEnv: Record<string, Rows> = {};

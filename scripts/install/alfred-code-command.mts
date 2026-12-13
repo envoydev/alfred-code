@@ -40,6 +40,9 @@ import * as seeds from './seeds.mts';
 import * as pinsLayer from './pins.mts';
 import { seatsLine, countSeatFiles } from './seats-line.mts';
 import * as stampLayer from './stamp-command.mts';
+import { HOOKS_OFF_KEY } from './hooks-off-constants.mts';
+import { withoutProtective } from './hooks-off-merge.mts';
+import type { HooksOffInputs } from './hooks-off-types.mts';
 import * as library from './library.mts';
 import { recordView, recordOf, editedSince, carriedRows } from './records.mts';
 import * as skillHeadings from './skill-headings.mts';
@@ -76,7 +79,7 @@ import { RUN_SESSION_FILE, SESSION_ENV } from './run-session-constants.mts';
 import { readJson, formatOf, stringifyLike } from './json-file.mts';
 import { envMigrations } from './env-migrations.mts';
 import { BRAND, marketOf, movedCatalog } from './brand.mts';
-import { blockingStdio, envOf, hookDisabled } from '../../stack/hooks/hook-prelude.mts';
+import { blockingStdio, envOf, hookDisabled, PROTECTIVE } from '../../stack/hooks/hook-prelude.mts';
 import * as layout from '../../stack/hooks/layout.mts';
 import { computeClosure } from '../stack-select-command.mts';
 import { projectDefaultSelection } from '../default-selection/effects.mts';
@@ -141,7 +144,7 @@ type EnvRow = { key: string, default?: unknown, former_defaults?: unknown[], see
 type Ctx = {
     args: Args, env: Env, cliEnv: Env, log: Log, note: Log, plain: Log, cli: Cli, rt: Rt, source: Resolved, manifest: Manifest, lists: Lists, routes: Routes,
     projectRoot: string, claudeDir: string, skillsDir: string, agentsDir: string, rulesDir: string, homes: Homes, child: Child | null, configDir: string, mcpFile: string, home: string,
-    stampFile: string | null, hasClaude: boolean, claudeBroken: string | null, picked: Set<string> | null, answered: { hooks: boolean, agents: boolean }, dropEntries: ReturnType<typeof droppedByDrop>,
+    stampFile: string | null, hasClaude: boolean, claudeBroken: string | null, picked: Set<string> | null, defaultPicked: boolean, answered: { hooks: boolean, agents: boolean }, dropEntries: ReturnType<typeof droppedByDrop>,
     cliScope: string, refreshed: Set<string>, routeKeyWrite: string | null, market: string, marketSeen: { listing: Listing, marketplaces: ReturnType<typeof plugins.parseMarketplaces> } | null, readMarkets: () => ReturnType<typeof plugins.parseMarketplaces>,
     retiredMcpsDue: string[], leavingLocal: boolean, docsReseed: string | null, ledger: Ledger | null, legacyUnstamped: boolean, dataInfo: DataInfo, heldTwice: string[], report: Report, said: Set<string>,
     agentRecord: ReturnType<typeof agentFolders.apply>,
@@ -663,6 +666,13 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
             const vouched = new Set(ledgerDeny.filter((d) => denyOf(d.file).includes(d.entry)).map((d) => d.file));
             const ghost = ledgerDeny.filter((d) => !vouched.has(d.file)).map((d) => d.entry);
             const readView = settings.readBackSettings(claudeDir, 'local');
+            // With no install record on the hooks copy route with the core on, the merge takes the protective guards out of the off-list
+            // settings.local.json holds, so the read-back does not read them as the hooks' off-switch either: a guard that comes back on is
+            // wired this run, not dropped and named off again. The other names stay, and so does a value only settings.json holds - the user's.
+            const localOffValue = ((readJson(path.join(claudeDir, 'settings.local.json')) || {}).env || {})[HOOKS_OFF_KEY];
+            const localOff = typeof localOffValue === 'string' ? localOffValue : null;
+            const offListReset = priorLedger === null && !routes.hooks && plugins.corePluginOn(routes);
+            const backView = offListReset && localOff !== null ? { ...readView, env: { ...(readView.env || {}), [HOOKS_OFF_KEY]: withoutProtective(localOff, PROTECTIVE) } } : readView;
             const back = selection.readBack({
                 claudeDir, skillsDir, agentsDir, linked: recorded.map(lineOfLink),
                 foreignSkill: skillCheck.foreign,
@@ -670,7 +680,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
                 listing: listing as unknown as ReadBackListing, stackListing: stackListing as unknown as ReadBackListing,
                 // I2 / N5: the file this run writes, or at local scope settings.local.json laid over
                 // settings.json for `env` and `permissions.deny` (settings.mts readBackSettings).
-                settings: { ...readView, permissions: { ...readView.permissions, deny: [...([] as unknown[]).concat((readView.permissions || {}).deny || []), ...ghost] } },
+                settings: { ...backView, permissions: { ...readView.permissions, deny: [...([] as unknown[]).concat((readView.permissions || {}).deny || []), ...ghost] } },
                 routes, manifest, sourceDir: resolved.dir,
                 stampHooks: readStampHooks(stampFile),
                 lastHooksRoute: stampLayer.readHooksRoute(stampFile),
@@ -895,7 +905,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
         const ctxInit: Omit<Ctx, 'library' | 'held' | 'versioning' | 'respelledSeeds'> = {
             args, env, cliEnv, log, note, plain, cli, rt, source: resolved, manifest, lists, routes,
             projectRoot, claudeDir, skillsDir, agentsDir, rulesDir, homes, child, configDir, mcpFile, home, stampFile,
-            hasClaude, claudeBroken, picked, answered, dropEntries, cliScope, refreshed, routeKeyWrite,
+            hasClaude, claudeBroken, picked, defaultPicked: defaultText !== null, answered, dropEntries, cliScope, refreshed, routeKeyWrite,
             market, marketSeen, readMarkets, retiredMcpsDue, leavingLocal, docsReseed, ledger: priorLedger, legacyUnstamped,
             dataInfo, heldTwice, report, said, agentRecord,
             // The MCP plugin and server names the renames left behind (manifest `renamed.mcps`), and the ones this run prunes.
@@ -2783,7 +2793,10 @@ function installHooksAndRules(ctx: Ctx): void
     const written0 = writable(state, { routes: ctx.routes, answered: ctx.answered, wired: wiredNames, shipped: shippedHooks });
     // W5: on a copy route a hook the user named whole in ALFRED_CODE_HOOKS_OFF is dropped from this run's wiring, and the
     // whole name the stored list holds stays in the list - the full copy route has no derived name for it, so the write left the key empty.
-    const typedOff = wiredNames ? shippedHooks.filter((h) => !wiredNames.includes(h) && [settings.readBackSettings(ctx.claudeDir, 'local'), settings.readBackSettings(ctx.claudeDir, 'project')]
+    // With no install record a protective guard typed in settings.local.json is not kept off (the merge logs it back on); one typed in settings.json stays the user's.
+    const noRecord = written0.besideCore && ctx.ledger === null;
+    const typedIn = (h: string): ReturnType<typeof settings.readBackSettings>[] => [...(noRecord && PROTECTIVE.has(h) ? [] : [settings.readBackSettings(ctx.claudeDir, 'local')]), settings.readBackSettings(ctx.claudeDir, 'project')];
+    const typedOff = wiredNames ? shippedHooks.filter((h) => !wiredNames.includes(h) && typedIn(h)
         .some((view) => hookDisabled(h, { ALFRED_CODE_HOOKS_OFF: String(envOf(view.env || {}, 'HOOKS_OFF') ?? '') }))) : [];
     const hooksOff = [...new Set([...(written0.hooksOff || []), ...typedOff])];
     const hooksAnswered = written0.hooksAnswered;
@@ -2800,6 +2813,15 @@ function installHooksAndRules(ctx: Ctx): void
     const carried = ctx.localBad || !ctx.ledger ? {}
         : settings.moveToLocal({ claudeDir: ctx.claudeDir, ledger: ctx.ledger, shippedDeny, log: ctx.log, note: ctx.note });
     const shared = () => settings.readBackSettings(ctx.claudeDir, 'project');
+    // O1: on the hooks copy route with the core on the merge keeps what the user typed beside the names this run derives.
+    const ledgerRow = (file: string): string | null => ctx.ledger?.env?.[file]?.[HOOKS_OFF_KEY] ?? null;
+    const hooksOffInputs: HooksOffInputs | null = !written0.besideCore || !wiredNames ? null : {
+        ledger: ctx.ledger === null ? 'missing' : ctx.stampFile ? 'stamp' : 'none',
+        rows: { local: ledgerRow('settings.local.json'), beneath: ledgerRow('settings.json') },
+        derived: hooksOff, wired: wiredNames, added: ctx.userAdds.filter((line) => line.startsWith('hook ')).map((line) => line.slice(5)),
+        walkAnswer: Boolean(ctx.picked && ctx.answered.hooks && !ctx.args.installedOnly && !ctx.defaultPicked),
+        renamedHooks: ctx.manifest.renamed.hooks, protective: PROTECTIVE,
+    };
     const written: { refused: boolean, managed?: ManagedRows | undefined, variablesMoved?: string[] | undefined } = ctx.localBad ? { refused: true } : settings.writeSettings({
         // R10: the last run's ledger, and the wirings the RELEASE writes (none on the plugin route) - a
         // hook this run did not select keeps its wiring, one the release dropped loses it.
@@ -2833,7 +2855,7 @@ function installHooksAndRules(ctx: Ctx): void
         // user's own under that name, which keeps its approval (A-M3).
         mcpOff: retiredApprovals(ctx),
         dropEmptyApprovals: serversRetireDue(ctx),
-        hooksOff, hooksAnswered,
+        hooksOff, hooksAnswered, hooksOffInputs,
         // N6: settings.json still applies beneath the local file, so what it holds is no gap for a seed to fill - a local
         // default would hide it. A .variables this run may not write applies over settings.json all the same (D4 step 3).
         inheritedEnv: { ...(shared().env || {}), ...(ctx.variablesHeld || {}) },

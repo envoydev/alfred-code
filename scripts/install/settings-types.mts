@@ -1,6 +1,7 @@
 // The shapes the settings writer passes around.
 import type { DenyRow, HookRow } from './stamp-command.mts';
 import { type SkillBudgetHolders } from './skill-budget.mts';
+import type { HooksOffInputs } from './hooks-off-types.mts';
 
 export type Log = (line: string) => void;
 /** an `env` block, or the values of a .variables file */
@@ -28,6 +29,8 @@ export type Renamed = { skills?: Record<string, string>, topics?: Record<string,
 /** a flag's answer, or the docs-versioning decision */
 export type Decision = { value?: string | null, why?: string, seed?: string | null, noRepo?: boolean, firm?: boolean, chain?: string | undefined };
 export type DocsPathStep = { remove?: boolean, keep?: boolean, why?: string };
+/** applyEnv's merge inputs: the installer's, plus the hash the ledger rows are made with */
+export type HooksOffMergeInputs = HooksOffInputs & { hashOf: (value: string) => string };
 export type Chain = { values: Env, ignored?: string[] };
 export type Landing = { into: Env, lab: string, mine: boolean };
 /** workspace.mts envPlan's answer for a joined child */
@@ -35,4 +38,4 @@ type ChildEnv = { memberEnv?: Env, copies?: string[], seeds?: string[], hooksOff
 type WriteLedger = LedgerRows & { prior?: LedgerRows | null | undefined, shippedDeny?: string[] | undefined, releaseHooks?: HookSpecRow[] | undefined };
 /** the rows a write leaves for the ledger */
 export type Managed = { file: string, env: Record<string, Rows>, deny: DenyRow[], hooks: HookRow[], settings: Record<string, Rows> };
-export type WriteOptions = { file: string, hookSpecs?: HookSpecRow[], retiredHooks?: string[], denySpecs?: string[], retiredDeny?: string[], seatNames?: string[], mcpOff?: string[], dropEmptyApprovals?: boolean, catalog?: CatalogRow[], migrations?: Migrations, docsVersioning?: Decision | null | undefined, docsPath?: DocsPathStep | null | undefined, autoCompact?: Decision | null | undefined, memory?: Decision | null | undefined, hooksOff?: string[] | undefined, hooksAnswered?: boolean, inheritedEnv?: Env | null | undefined, renamed?: Renamed | null | undefined, inheritedOverrides?: Record<string, unknown> | null | undefined, sharedFile?: string | null | undefined, attribution?: { inherited?: Record<string, unknown> | undefined } | null | undefined, worktreeBase?: { inherited?: unknown } | null | undefined, skillBudget?: SkillBudgetHolders | null | undefined, compactWindows?: unknown, ledger?: WriteLedger, variablesFile?: string | null | undefined, childEnv?: ChildEnv | null | undefined, keepOwn?: boolean, carried?: Env | undefined, routeKey?: string | null | undefined, log?: Log, note?: Log, report?: Report | null | undefined };
+export type WriteOptions = { file: string, hookSpecs?: HookSpecRow[], retiredHooks?: string[], denySpecs?: string[], retiredDeny?: string[], seatNames?: string[], mcpOff?: string[], dropEmptyApprovals?: boolean, catalog?: CatalogRow[], migrations?: Migrations, docsVersioning?: Decision | null | undefined, docsPath?: DocsPathStep | null | undefined, autoCompact?: Decision | null | undefined, memory?: Decision | null | undefined, hooksOff?: string[] | undefined, hooksAnswered?: boolean, hooksOffInputs?: HooksOffInputs | null | undefined, inheritedEnv?: Env | null | undefined, renamed?: Renamed | null | undefined, inheritedOverrides?: Record<string, unknown> | null | undefined, sharedFile?: string | null | undefined, attribution?: { inherited?: Record<string, unknown> | undefined } | null | undefined, worktreeBase?: { inherited?: unknown } | null | undefined, skillBudget?: SkillBudgetHolders | null | undefined, compactWindows?: unknown, ledger?: WriteLedger, variablesFile?: string | null | undefined, childEnv?: ChildEnv | null | undefined, keepOwn?: boolean, carried?: Env | undefined, routeKey?: string | null | undefined, log?: Log, note?: Log, report?: Report | null | undefined };
