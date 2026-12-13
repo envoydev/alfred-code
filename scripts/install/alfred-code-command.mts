@@ -736,6 +736,8 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
                     // Stage 6 M6 (3.12): a whole hook this project's own ALFRED_CODE_HOOKS_OFF names (typed by hand - a walk's
                     // drop writes an `ignore` line) stays off: the parent's set no longer adds it back, so the off-list keeps it.
                     // A walk's --add of the hook is the user's newer word and turns it on.
+                    // With no install record on the copy route, `backView` has the protective guards taken out of that off-list,
+                    // so a guard the merge turns back on is not filtered out of the parent's add.
                     const offHere = { ALFRED_CODE_HOOKS_OFF: String(envOf(backView.env || {}, 'HOOKS_OFF') ?? '') };
                     d.add = d.add.filter((l) =>
                     {
