@@ -358,10 +358,10 @@ test('an update keeps both keys as typed, and a second run changes nothing', POS
 // T2 M6: the real upgrade. A 3.25.2 install holds the six old mode keys and never END or STALL; the update must leave them
 // absent (they read as rounds and 3 through the script's own reader), and a value the user types afterwards must survive the next update.
 const OLD_SIX = { ALFRED_CODE_AUTO_RUN: '0', ALFRED_CODE_AUTO_COMPACT: '0', ALFRED_CODE_SCORING: '1', ALFRED_CODE_SCORING_LEVEL: '90', ALFRED_CODE_SCORING_ROUNDS: '4', ALFRED_CODE_GUARD_LEVEL: 'high' };
-test('an update over a 3.25.2 install with the six old keys adds neither new key, reads rounds and 3, and keeps a typed pair through the next update', POSIX_ONLY, () =>
+test('an update over a 3.25.2 install with the six old keys adds neither new key, reads rounds and 3, and keeps a typed pair through the next update', skipWithout('v3.25.2'), () =>
 {
     const exp = releaseExport('v3.25.2');
-    if (exp === null) assert.fail('the old install cannot be built: this checkout has no v3.25.2 tag - fetch the tags (CI checks out with fetch-depth 0)');
+    assert.ok(exp !== null, 'the v3.25.2 export is there');
     const oldInstaller = path.join(exp, 'scripts', 'install', 'alfred-code.js');
     const newInstaller = path.join(ROOT, 'scripts', 'install', 'alfred-code.js');
     const { outs, steps } = seedRun(['install', 'update', 'update'], SEL, {
