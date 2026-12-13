@@ -26,7 +26,7 @@ export const LEFTOVER_FALLBACK = 'run /alfred-code:update';
 
 // A mode row's command, from the `mode <command>` detail the env rows carry, and the usage the user types.
 export const MODE_USAGE: Record<string, string> = {
-    'auto-run': 'on|off', 'auto-compact': 'on|off', scoring: 'on|off [level] [rounds]', 'guard-level': 'high|medium|low',
+    'auto-run': 'on|off', 'auto-compact': 'on|off', scoring: 'on|off [level] [level [stall] | rounds <n> | <n>]', 'guard-level': 'high|medium|low',
 };
 export const MODE_COMMAND = /^\/alfred-code:mode:([a-z-]+)$/;
 export const MODE_DETAIL = /; mode (\S+)$/;

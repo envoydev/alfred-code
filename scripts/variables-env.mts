@@ -41,7 +41,8 @@ const VERSIONING_KEY = 'ALFRED_CODE_DOCS_VERSIONING';
 const LEFTOVER_KEYS = ['ALFRED_CODE_DOCS_PATH', 'ALFRED_CODE_DATA_PATH'];
 const MODE_COMMANDS: Record<string, string> = {
     ALFRED_CODE_AUTO_RUN: 'auto-run', ALFRED_CODE_AUTO_COMPACT: 'auto-compact', ALFRED_CODE_SCORING: 'scoring',
-    ALFRED_CODE_SCORING_LEVEL: 'scoring', ALFRED_CODE_SCORING_ROUNDS: 'scoring', ALFRED_CODE_GUARD_LEVEL: 'guard-level',
+    ALFRED_CODE_SCORING_LEVEL: 'scoring', ALFRED_CODE_SCORING_ROUNDS: 'scoring', ALFRED_CODE_SCORING_END: 'scoring', ALFRED_CODE_SCORING_STALL: 'scoring',
+    ALFRED_CODE_GUARD_LEVEL: 'guard-level',
 };
 const GUARD = fileURLToPath(new URL('../stack/hooks/guard-secret-value.js', import.meta.url));
 

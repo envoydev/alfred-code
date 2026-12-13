@@ -356,8 +356,12 @@ function scoringPhrases(prelude: ModesPrelude, outputs: string[]): string | unde
 function scoringFrom(root: string, on: boolean): string {
   try { return (require('./mode-settings.mts') as ModeSettings).fromTag(root, 'ALFRED_CODE_SCORING', on, process.env); } catch { return ''; }
 }
+// The scoring in the user's words (2026-12-13), the number after `scoring` being the level: `90 rounds 5`, or `90 level 3` in
+// `level` mode (its stall count). A prelude older than this hook gives no end, which reads as rounds. Every line that carries
+// it opens with the `alfred-code:` label, so it is never read as the claude-kit `kit status:` line.
+const scoringWords = (s: Pick<ScoringState, 'level' | 'rounds'> & Partial<Pick<ScoringState, 'end' | 'stall'>>): string => (s.end === 'level' ? `${s.level} level ${s.stall ?? 3}` : `${s.level} rounds ${s.rounds}`);
 function scoringOnLine(prelude: ModesPrelude, s: ScoringState, auto: boolean): string {
-  return `scoring: on (level ${s.level}, rounds ${s.rounds}, ${s.source}${auto ? ', auto-run' : ''}) - load mode-output-scoring before releasing a ${scoringPhrases(prelude, s.outputs)}; /alfred-code:mode:scoring off stops it`;
+  return `alfred-code: scoring ${scoringWords(s)} (${s.source}${auto ? ', auto-run' : ''}) - load mode-output-scoring before releasing a ${scoringPhrases(prelude, s.outputs)}; /alfred-code:mode:scoring off stops it`;
 }
 // An ignored ALFRED_CODE_SCORING_OUTPUTS name is ledgered once per session and name: the names already reported sit in
 // the session's SCORING-NOTED- file, and a name that file cannot take is not ledgered, so no prompt repeats it (R25).
@@ -391,6 +395,7 @@ function autoRunNow(prelude: ModesPrelude, flags: ModeFlags | null): boolean {
 // The range a typed scoring level and run cap may take.
 const SCORING_LEVEL = Object.freeze({ min: 60, max: 100 });
 const SCORING_ROUNDS = Object.freeze({ min: 1, max: 10 });
+const SCORING_STALL = Object.freeze({ min: 1, max: 10 });
 // The scoring for this prompt: the state the loader's variables give, then the typed switch saved to the mode file (mode
 // commands v2) where the scoring can be switched. A level outside 60 to 100 or a failed save changes nothing (`said`).
 function scoringNow(prelude: ModesPrelude, flags: ModeFlags | null, root: string, sid: string | undefined): ScoringView | null {
@@ -412,11 +417,15 @@ function scoringNow(prelude: ModesPrelude, flags: ModeFlags | null, root: string
     if (level !== null && (level < SCORING_LEVEL.min || level > SCORING_LEVEL.max)) return { ...state, flag: null, said: `[mode] the level is a whole number from ${SCORING_LEVEL.min} to ${SCORING_LEVEL.max} - nothing changed` };
     const rounds = flags.rounds ? Number(flags.rounds) : null;   // stored canonical: 03 is 3
     if (rounds !== null && (rounds < SCORING_ROUNDS.min || rounds > SCORING_ROUNDS.max)) return { ...state, flag: null, said: `[mode] the rounds are a whole number from ${SCORING_ROUNDS.min} to ${SCORING_ROUNDS.max} - nothing changed` };
+    const stall = flags.stall ? Number(flags.stall) : null;   // stored canonical: 03 is 3
+    if (stall !== null && (stall < SCORING_STALL.min || stall > SCORING_STALL.max)) return { ...state, flag: null, said: `[mode] the stall is a whole number from ${SCORING_STALL.min} to ${SCORING_STALL.max} - nothing changed` };
+    const end = flags.end === 'level' || flags.end === 'rounds' ? flags.end : null;
     const modeSettings = require('./mode-settings.mts') as ModeSettings;
-    const written = modeSettings.writeModes(root, { ALFRED_CODE_SCORING: flag === 'on' ? '1' : '0', ...(level ? { ALFRED_CODE_SCORING_LEVEL: String(level) } : {}), ...(rounds ? { ALFRED_CODE_SCORING_ROUNDS: String(rounds) } : {}) });
+    const written = modeSettings.writeModes(root, { ALFRED_CODE_SCORING: flag === 'on' ? '1' : '0', ...(level ? { ALFRED_CODE_SCORING_LEVEL: String(level) } : {}), ...(rounds ? { ALFRED_CODE_SCORING_ROUNDS: String(rounds) } : {}),
+      ...(end ? { ALFRED_CODE_SCORING_END: end } : {}), ...(stall ? { ALFRED_CODE_SCORING_STALL: String(stall) } : {}) });
     if (written.why) return { ...state, flag: null, said: `[mode] scoring could not be saved: ${modeSettings.WHY[written.why]} - nothing changed` };
-    if (written.changed) ledgerRow({ mode: 'probe', kind: 'scoring-flag', reason: `probe: scoring ${flag} saved to the mode file`, detail: { state: flag, level, rounds } });
-    return { ...state, on: flag === 'on', level: level || state.level, rounds: rounds || state.rounds, flag, saved: modeSettings.said(written), source: 'env' };   // this prompt wrote the child's own value
+    if (written.changed) ledgerRow({ mode: 'probe', kind: 'scoring-flag', reason: `probe: scoring ${flag} saved to the mode file`, detail: { state: flag, level, rounds, end, stall } });
+    return { ...state, on: flag === 'on', level: level || state.level, rounds: rounds || state.rounds, end: end || state.end, stall: stall || state.stall, flag, saved: modeSettings.said(written), source: 'env' };   // this prompt wrote the child's own value
   } catch { return null; }
 }
 // The guard level for this prompt: the saved ALFRED_CODE_GUARD_LEVEL the loader gave, then the typed word saved to the mode
@@ -459,11 +468,11 @@ function modesText(prompt: string | null | undefined): ModesText {
     const guard = guardLevelNow(pre, flags, root);
     const lines: string[] = [];
     if (state && state.usable) {
-      if (state.flag === 'off') lines.push('scoring: off');
+      if (state.flag === 'off') lines.push('alfred-code: scoring off');
       else if (state.on) lines.push(scoringOnLine(pre, state, auto));
       // a mode line switches and starts nothing, so it is no stack (spec section 4, round-0 M7)
       if (prompt !== null && pre.stackNamed(prompt) && !(parsed && parsed.flagOnly)) {
-        lines.push(`scoring: stacked for this request (level ${state.level}, rounds ${state.rounds}) - grade this request's output with mode-output-scoring before releasing it`);
+        lines.push(`alfred-code: scoring ${scoringWords(state)} - stacked for this request - grade this request's output with mode-output-scoring before releasing it`);
       }
     }
     if (auto) {
@@ -475,11 +484,11 @@ function modesText(prompt: string | null | undefined): ModesText {
     // auto-compact: auto-run, or the variable - this prompt's typed on or off first, while the hook that saves it runs
     const typed = flags && flags.compact && !pre.hookDisabled('guard-fresh-session-start', process.env) ? flags.compact : '';
     const compact = auto || (typed ? typed === 'on' : Boolean(typeof pre.compactCause === 'function' && pre.compactCause(payload, process.env, flags)));
-    const on = [auto ? 'auto-run' : '', scoring ? `scoring (level ${state.level}${Number.isInteger(state.rounds) && state.rounds > 0 ? ` rounds ${state.rounds}` : ''})` : '', compact ? `auto-compact${compactAt()}` : '', guard.level !== 'medium' ? `guard level ${guard.level}` : ''].filter(Boolean);
+    const on = [auto ? 'auto-run' : '', scoring ? `scoring ${scoringWords(state)}` : '', compact ? `auto-compact${compactAt()}` : '', guard.level !== 'medium' ? `guard level ${guard.level}` : ''].filter(Boolean);
     const line = parsed && parsed.mode === 'guard-level' ? guard.said
       : !(parsed && parsed.mode === 'scoring') || parsed.extra || !state ? ''
       : !state.usable || state.copy === 'user-invocable-only' ? `[mode] scoring is not available here: ${(state.copy && SCORING_UNUSABLE[state.copy]) || (state.usable ? 'the scoring skill is user-invocable-only here' : 'a scoring hook is switched off')}`
-        : state.said || `[mode] scoring is ${scoring ? `ON${state.flag ? '' : scoringFrom(root, true)} (level ${state.level}, rounds ${state.rounds})` : `OFF${state.flag ? '' : scoringFrom(root, false)}${state.flag === 'off' ? ` (level ${state.level}, rounds ${state.rounds} kept)` : ''}`}${state.saved || ''}`;
+        : state.said || `[mode] alfred-code: scoring ${scoring ? `${scoringWords(state)}${state.flag ? '' : scoringFrom(root, true)}` : `off${state.flag ? '' : scoringFrom(root, false)}${state.flag === 'off' ? ` (${scoringWords(state)} kept)` : ''}`}${state.saved || ''}`;
     return { context: lines.map((l) => ` ${l}`).join('') + cap, message: prompt !== null && on.length ? `Modes ON: ${on.join(', ')}` : '', line, autoRun: auto, scoring: state };
   } catch { return none; }
 }

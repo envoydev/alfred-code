@@ -81,7 +81,8 @@ export interface Deps
   readonly layout: Layout | null;
   readonly planStatus: PlanStatus | null;
 }
-export type ScorerField = { on: boolean; level: unknown; rounds: unknown };
+// `end` and `stall` ride along only in `level` mode (2026-12-13), so the default shape is the one the plan folder contract names.
+export type ScorerField = { on: boolean; level: unknown; rounds: unknown; end?: 'level'; stall?: unknown };
 export interface StatusFile
 {
   schema: 1;

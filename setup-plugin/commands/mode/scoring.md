@@ -1,6 +1,6 @@
 ---
-description: "Turn output scoring on or off - on lasts until off, new sessions included - /alfred-code:mode:scoring on|off [level] [rounds], typed alone on its line."
-argument-hint: on|off [level] [rounds]
+description: "Turn output scoring on or off - on lasts until off, new sessions included - /alfred-code:mode:scoring on|off [level] [level [stall] | rounds <n> | <n>], typed alone on its line. Level grades until the output passes."
+argument-hint: on|off [level] [level [stall] | rounds <n> | <n>]
 disable-model-invocation: true
 ---
 
