@@ -141,7 +141,7 @@ put and the user is notified that the run waits.
    - 'Cancel' - nothing is started
    ```
 
-   Above three batches the mark moves: 'One batch first (Recommended)' is listed first and 'All <N> batches' second.
+   Above three batches the mark moves: 'One batch first (Recommended)' is listed first and 'All `<N>` batches' second.
 5. **Plan.** Dispatch one planner per batch, each with: the kind, the audit skill's folder, the repo root, its
    target paths, the run folder, the work folder, the audit skill's parameters, the `checks` and `notes`, step 1's
    `CARRIED:` lines, and mode `audit`. At most two planner seats run at a time, a third batch waiting for a free seat - four
@@ -208,33 +208,33 @@ put and the user is notified that the run waits.
    is named). Dispatch the editor with: the plan's path, the repo root, the items picked, the `checks` commands and
    the ledger's path. The editor runs the plan's own checks as well as these.
 10. **Verify.** Where the audited files reach a session through a copy the repo makes of them, refresh the copies
-   first, after the kind's commit where the run makes one - and only where the repo's `notes` name a command that
-   writes this repository's copies alone. Where they name none, or only one that writes other repositories too,
-   run nothing: report the copies as stale, and say which later checks and which part of the verify read them.
-   Then send the planner the ledger's path, the snapshot location and the answers of step 6 it was not sent, with
-   SendMessage, mode `verify`: it runs the audit skill's verification phase on what was edited, re-grades those
-   items and writes `final.md` and `grades.tsv`. Where this repo is the audit skills' home and the ledger marks
-   no edit `SKIPPED` or `FAILED`, the message ends 'then mode `retro`', so step 12 costs no resume of its own;
-   where an edit round follows, the retro goes with the last round's verify. A batched run verifies side
-   by side: each batch's own planner gets that message in one turn and writes `final-<n>.md` for its items, then
-   the `set` planner is sent those files, re-checks the set-wide findings and merges them into `final.md`. An edit
-   the ledger marks `SKIPPED` or `FAILED` is rewritten by the planner against the file as it now is, and steps 9 and
-   10 run again - at most the audit skill's `MAX_ITERATIONS` rounds in all, four where it names none. After the
-   last round, delete the work folder. Then
-   `find <run folder> -name '*.test.*' -not -path '*/expected*' -not -path '*/retro-expected/*'` must print
-   nothing; delete each folder it names, and name each in `run.md`.
+    first, after the kind's commit where the run makes one - and only where the repo's `notes` name a command that
+    writes this repository's copies alone. Where they name none, or only one that writes other repositories too,
+    run nothing: report the copies as stale, and say which later checks and which part of the verify read them.
+    Then send the planner the ledger's path, the snapshot location and the answers of step 6 it was not sent, with
+    SendMessage, mode `verify`: it runs the audit skill's verification phase on what was edited, re-grades those
+    items and writes `final.md` and `grades.tsv`. Where this repo is the audit skills' home and the ledger marks
+    no edit `SKIPPED` or `FAILED`, the message ends 'then mode `retro`', so step 12 costs no resume of its own;
+    where an edit round follows, the retro goes with the last round's verify. A batched run verifies side
+    by side: each batch's own planner gets that message in one turn and writes `final-<n>.md` for its items, then
+    the `set` planner is sent those files, re-checks the set-wide findings and merges them into `final.md`. An edit
+    the ledger marks `SKIPPED` or `FAILED` is rewritten by the planner against the file as it now is, and steps 9 and
+    10 run again - at most the audit skill's `MAX_ITERATIONS` rounds in all, four where it names none. After the
+    last round, delete the work folder. Then
+    `find <run folder> -name '*.test.*' -not -path '*/expected*' -not -path '*/retro-expected/*'` must print
+    nothing; delete each folder it names, and name each in `run.md`.
 
-   Then record the grades, where step 1 ran the scope:
-   `node .claude/kit/audit-scope.mjs record <kind> --run <run folder> --grades <run folder>/grades.tsv --under <the two hashes of step 1's 'Graded under:' line> [--with <path>]... <root>...`,
-   with step 1's paths and roots, as soon as the last `final.md` is written - in a run that takes its kinds one
-   at a time, before any later kind's plan is applied, so that no grade is stored beside the hash of a later edit. A report-only
-   run records the same way at step 8, its baseline grades standing. A run that stops before its verify records
-   nothing, so the items it edited read `changed` next time. Keep what `record` printed in `run.md` and print
-   its `Recorded:` line and each `skipped` line in the report; where it exits with anything but 0, print its
-   `audit-scope:` line - on an exit other than 2, the last line of its stderr - there instead and go on. Where
-   another kind's plan was applied after this kind's planner started and edits a
-   path under
-   this kind's roots or its `scope_with`, do not record the kind: the edited items then read `changed` next time.
+    Then record the grades, where step 1 ran the scope:
+    `node .claude/kit/audit-scope.mjs record <kind> --run <run folder> --grades <run folder>/grades.tsv --under <the two hashes of step 1's 'Graded under:' line> [--with <path>]... <root>...`,
+    with step 1's paths and roots, as soon as the last `final.md` is written - in a run that takes its kinds one
+    at a time, before any later kind's plan is applied, so that no grade is stored beside the hash of a later edit. A report-only
+    run records the same way at step 8, its baseline grades standing. A run that stops before its verify records
+    nothing, so the items it edited read `changed` next time. Keep what `record` printed in `run.md` and print
+    its `Recorded:` line and each `skipped` line in the report; where it exits with anything but 0, print its
+    `audit-scope:` line - on an exit other than 2, the last line of its stderr - there instead and go on. Where
+    another kind's plan was applied after this kind's planner started and edits a
+    path under
+    this kind's roots or its `scope_with`, do not record the kind: the edited items then read `changed` next time.
 11. **Report.** Print the audit skill's output contract from `final.md`, then the scorecard - the quality before
     the edits against the quality after them, from the audit's own grades, the
     baseline as `baseline.md` gives it - corrected by the `set` seat where a batch missed a finding - and each

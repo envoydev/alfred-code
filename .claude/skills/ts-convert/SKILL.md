@@ -50,7 +50,7 @@ Every `.js`, `.mjs`, `.cjs` and `.jsx` file under the targets takes one class - 
      by name. Found by a scan, never by memory: every token that ends in `.js`, `.mjs` or `.cjs` and is a tracked
      path under the targets (`scripts/<path>.js`, say), whatever precedes it, in every shipped file - the folders
      the repo's `notes` and instruction file name as shipped - names an (a) file. A token on a comment line of a code
-     file still names one, its `keep_js` reason 'named only in a comment in <file> - the user may prune' - except
+     file still names one, its `keep_js` reason 'named only in a comment in `<file>` - the user may prune' - except
      a test file the repo's test command runs, which no outside runtime loads: that comment is a reference to
      update.
    - **(b) closure** - it is in the closure of an (a) file, followed to its end: what it requires or imports, and
@@ -135,7 +135,7 @@ the approval of the plan follows the `plan-approval` rule.
    - 'Cancel' - nothing is built; the plan stays in the run folder
    ```
 
-   Above three batches the mark moves: 'One batch first (Recommended)' is listed first and 'All <N> batches'
+   Above three batches the mark moves: 'One batch first (Recommended)' is listed first and 'All `<N>` batches'
    second. After 'Pick files' the planner rebuilds the batches from the files named, their tests and the members
    of their cycles; a rebuilt plan that only drops files is not graded again, and one that changes an edit is.
 8. **The commit word.** Each green batch is one local commit, and the word for it is the user's: `commit` after
@@ -227,9 +227,9 @@ re-enters at step 5 - open questions, grade, approval - with the plan as it is. 
 `replan`, plans the rest again, and that plan is graded and approved again.
 
 The resume prints the size line for the batches left and puts the same ask, with one change: once a batch of this
-plan is green, 'One batch first' has done its work. The options are then 'All <N> remaining batches', 'The next 20
+plan is green, 'One batch first' has done its work. The options are then 'All `<N>` remaining batches', 'The next 20
 batches', 'Pick files' and 'Cancel', and the mark is on 'The next 20 batches' where more than 20 remain and on
-'All <N> remaining batches' where 20 or fewer do - so an unattended run, which takes the mark, converts at most 20
+'All `<N>` remaining batches' where 20 or fewer do - so an unattended run, which takes the mark, converts at most 20
 batches per command.
 
 ## Rollback

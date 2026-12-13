@@ -1,5 +1,5 @@
 {
-  "kit": "claude-kit@64fad2b",
+  "kit": "claude-kit@51ba2de",
   "files": {
     ".claude/agents/audit-editor.md": "f0534debec1297a47109feca99a10f6167b2031264f3909875a6111cf9a8e4fe",
     ".claude/agents/audit-planner.md": "00d15258bb15bf0e4ae02397cb2cf5669f8b891470b768aaaa4240045a0dc6a9",
@@ -38,7 +38,7 @@
     ".claude/skills/plugin-packaging/references/manifest-and-marketplace.md": "bb95566e76cd5d6661011b9f3be7377e5f0f4a24bea90d09b977f1e5cb2ac522",
     ".claude/skills/plugin-packaging/references/security-and-governance.md": "1e060dfd86fb6ad6aae9e36529e7f817bbe81994c1cd6ac08b85e141d210fa9a",
     ".claude/skills/project-structure/SKILL.md": "851a1eaabc99168e3a88c62243c5b431b8a0ddba87adc10fd89de2d90c09159e",
-    ".claude/skills/refining-plans/SKILL.md": "9d5d8d3fe872ee402edc03a5d8b92acc49441717eadc28c86c1b7590c8fbb2a2",
+    ".claude/skills/refining-plans/SKILL.md": "f7798f26b44879aa0b77261ea2c07903fbf16bd7cc7c1e9a19f78774a8eec5b0",
     ".claude/skills/refining-plans/references/reviewer-prompt.md": "24d7f43a615e87662c159941c6e7ee035cd8c849366ee32d295b4025bc013631",
     ".claude/skills/refining-plans/references/rubric.md": "8c6bf43913654af755c55363ac5614cb0c86a7168b7d4cebb0567f9902507b84",
     ".claude/skills/repo-audit-agent-md/SKILL.md": "972ebdaad1bd81f5dda775f257217a0debf4a8569d9ad2d2c5552987a047aeed",
@@ -71,7 +71,7 @@
     ".claude/skills/repo-audit-hooks/references/principles.md": "6390673232e3a499e7758a2118748562fb211ecef35750ca63d0c2291a53eb20",
     ".claude/skills/repo-audit-hooks/references/remediation.md": "8e02470bbd2f5b1a8d38c0a42637e71f991107f6ebc46147798d29626005055a",
     ".claude/skills/repo-audit-hooks/references/rubric.md": "ce616fa06107c5fd0fd4a98775e5e994ea5eb68be3db5d789427b1ac204e3902",
-    ".claude/skills/repo-audit-plugin/SKILL.md": "f617a3ded8b22934083eafe849a0752fddd5deff22d51c3d13d933befd43554f",
+    ".claude/skills/repo-audit-plugin/SKILL.md": "ec024c4057d1fdaeb47a306feec706b0a5ba9906a5e01273ce6de41ac270e1b6",
     ".claude/skills/repo-audit-plugin/references/all-kinds.md": "bb38c1ae2cf0798ae0e124336abae96885052343dd8c88dedf047621de22205c",
     ".claude/skills/repo-audit-plugin/references/plan-format.md": "5f311c1386be5bcfa8491b7a683537785b709f2531898a3c2d2364b6ba5d888b",
     ".claude/skills/repo-audit-rules/SKILL.md": "21657205e6543ae9ab5d17d9a6467e4658400c5a3b4ef48542e22ed6d1298d26",
@@ -106,7 +106,7 @@
     ".claude/skills/repo-audit-usage/references/synthesis.md": "122f312aae2ec9c32433f453d3af2f4722985834bab32c515539485f2a2cabf3",
     ".claude/skills/skill-authoring/SKILL.md": "1eaf93e5d8c4a892160d3f439e7467fc857afa52a1f09421ea90b596e56521cd",
     ".claude/skills/solve-task/SKILL.md": "46bb1b13918594b9e40805f59b9f3a9ec8621d99995b393a2a81832a14026c85",
-    ".claude/skills/ts-convert/SKILL.md": "01c7b63051972b122e737a828eb83becbee9209a82dfad6b6fe005750c0b3036",
+    ".claude/skills/ts-convert/SKILL.md": "f4397fb0ac8e9adbffe47f170105e6f18fb544b0885bf7de9204ef3027d98a1c",
     ".claude/skills/ts-convert/references/conversion-rules.md": "ab1c17ef4f134220a823976d14ad015634a57ada739b021d03b04134838285e8",
     ".claude/skills/ts-convert/references/converter-brief.md": "b871d3ab84232850d27b4b19276609625c6923a7724bd70b01d534f92e102d73",
     ".claude/skills/ts-convert/references/currency.md": "881fd43efefd0cca300024196754bb90684dbcd0a35f6d97ae8bb0a0fb6510fd",

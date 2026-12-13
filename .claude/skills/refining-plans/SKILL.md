@@ -69,7 +69,7 @@ The draft scored <S>/100 after round <n> (<why it stopped>); the next round can 
 - 'Answer <the decision> first' - only when a decision of yours is what caps the ceiling
 ```
 
-Recommend 'Fix all, one more round' when the ceiling is the pass score or more; under it, 'Answer <the decision> first' when your decision lifts it, else 'Hand it over as is'. The recommended option is always listed first. In `level` mode a 'one more round' answer revises and grades once more, and the script's next line decides.
+Recommend 'Fix all, one more round' when the ceiling is the pass score or more; under it, 'Answer `<the decision>` first' when your decision lifts it, else 'Hand it over as is'. The recommended option is always listed first. In `level` mode a 'one more round' answer revises and grades once more, and the script's next line decides.
 
 With auto-run on the ask is not put and nothing waits for the user: the script's action is `approve-marked` or `rule-blocker`. A decision only the user can make - an `Answer <the decision> first` recommendation, a MATERIAL tagged `[needs: ...]` - takes that decision's own recommended answer. Write `Ruling: <the ask> - <the option taken> - <why> - <cost if wrong>` to the run's ledger when one is named (a plan's `progress.md`, a task ledger under `docs/superpowers/`), else to `docs/superpowers/<YYYY-MM-DD>-auto-run.md` - the default ledger of the `auto-run` skill. A SELF grade (the fallback below) is approved the same way, marked SELF. Why: the user wants the plan made the best it can be without being asked; a stop under the pass score is settled by fixing or rejecting every finding, never by a wait (the user, 2026-12-13, replacing the rulings of 2026-11-25).
 
