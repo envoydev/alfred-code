@@ -46,8 +46,9 @@ const compactOn = (p: Payload, d: Deps): boolean | null => (d.prelude && d.prelu
 // The prompt writes an auto-compact-only change at once; a window's own change waits for the Stop.
 const compactSame = (s: StatusFile, p: Payload, d: Deps): boolean => { try { return !s.autoCompact || s.autoCompact.on === compactOn(p, d); } catch { return true; } };
 function scoringField(state: unknown): ScorerField | null {
-  const given = state as { usable?: unknown; on?: unknown; level?: unknown; rounds?: unknown } | null | undefined;
-  return given && typeof given === 'object' && given.usable ? { on: Boolean(given.on), level: given.level, rounds: given.rounds } : null;
+  const given = state as { usable?: unknown; on?: unknown; level?: unknown; rounds?: unknown; end?: unknown; stall?: unknown } | null | undefined;
+  if (!given || typeof given !== 'object' || !given.usable) return null;
+  return { on: Boolean(given.on), level: given.level, rounds: given.rounds, ...(given.end === 'level' ? { end: 'level' as const, stall: given.stall } : {}) };
 }
 
 // The prompt that resumes this session's work: its newest open plan on the branch, with the plan's Resume: text (spec 3).
@@ -293,7 +294,7 @@ const guardLevelOf = (d: Deps): string => { try { return d.prelude && d.prelude.
 // The modes a status names, in the words and order of the first prompt's ON line (communication-reminder.js); '' when none is on.
 export function modesLine(s: ModesSource | null | undefined): string {
   const [sc, ac]: [Record<string, unknown> | null, { on?: unknown; at?: unknown }] = s && typeof s === 'object' ? [scoringOf(s), (s.autoCompact || {}) as { on?: unknown; at?: unknown }] : [null, {}];
-  const on = [s && s.autoRun === true && 'auto-run', sc && sc.on && `scoring (level ${sc.level}${posInt(sc.rounds) ? ` rounds ${sc.rounds}` : ''})`,
+  const on = [s && s.autoRun === true && 'auto-run', sc && sc.on && `scoring ${sc.level}${sc.end === 'level' && posInt(sc.stall) ? ` level ${sc.stall}` : posInt(sc.rounds) ? ` rounds ${sc.rounds}` : ''}`,
     ac.on && `auto-compact${posInt(ac.at) ? ` (at ${Math.round((ac.at as number) / 1000)}k)` : ''}`,
     s && (s.guardLevel === 'high' || s.guardLevel === 'low') && `guard level ${s.guardLevel}`].filter(Boolean);
   return on.length ? `Modes ON: ${on.join(', ')}` : '';

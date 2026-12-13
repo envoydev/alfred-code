@@ -116,8 +116,11 @@ const selFile = (repo: string): string => path.join(repo, '..', 'sel.txt');
 const seen = (repo: string): Seen => ({ list: keyAt(localFile(repo)), record: keyAt(localFile(repo), BY_KEY), wired: fs.existsSync(hookFile(repo, STACK_OFF)), text: fs.readFileSync(localFile(repo), 'utf8') });
 // The copy route names a strict subset of a dispatcher's guards after the quoted path in its row's command; a guard folded into
 // the dispatcher is on while that row names it (a row that names none runs them all, and is no subset).
-const dispatcherNames = (repo: string, guard: string): boolean => [...JSON.stringify((readJson(localFile(repo)) || {}).hooks || {}).matchAll(/(?:shell|file)-guards\.js\\"([^"]*)"/g)]
-    .some((row) => (row[1] ?? '').trim().split(/\s+/).includes(guard));
+const dispatcherRows = (repo: string): string[][] => [...JSON.stringify((readJson(localFile(repo)) || {}).hooks || {}).matchAll(/(?:shell|file)-guards\.js\\"([^"]*)"/g)]
+    .map((row) => (row[1] ?? '').trim().split(/\s+/).filter(Boolean));
+const dispatcherNames = (repo: string, guard: string): boolean => dispatcherRows(repo).some((row) => row.includes(guard));
+// A row that lists guards and leaves this one out: false when no row exists, so 'not named' cannot pass on an absent row.
+const dispatcherLeavesOut = (repo: string, guard: string): boolean => dispatcherRows(repo).some((row) => row.length > 0 && !row.includes(guard));
 const csv = (value: string | undefined): string[] => String(value ?? '').split(',').filter(Boolean).sort();
 
 test('a no-selection first install keeps a typed name', POSIX_ONLY, () =>
@@ -129,11 +132,11 @@ test('a no-selection first install keeps a typed name', POSIX_ONLY, () =>
 
 test('a selection that wires a hook the stack named off turns it back on and keeps the typed name', POSIX_ONLY, () =>
 {
-    const { steps } = seedRun<null, Seen & { dispatched: boolean }>(['install', 'install'], selectionWiring(SELECTION, [STACK_OFF, TYPED]), { plugins: PLUGINS, env: COPY_ROUTE,
+    const { steps } = seedRun<null, Seen & { dispatched: boolean; leftOut: boolean }>(['install', 'install'], selectionWiring(SELECTION, [STACK_OFF, TYPED]), { plugins: PLUGINS, env: COPY_ROUTE,
         prepare: (repo) => writeKey(localFile(repo), TYPED),
         each: (repo, step) =>
         {
-            const now = { ...seen(repo), dispatched: dispatcherNames(repo, STACK_OFF) };
+            const now = { ...seen(repo), dispatched: dispatcherNames(repo, STACK_OFF), leftOut: dispatcherLeavesOut(repo, STACK_OFF) };
             if (step === 0) fs.writeFileSync(selFile(repo), selectionWiring(SELECTION, [TYPED]));
             return now;
         } });
@@ -144,6 +147,7 @@ test('a selection that wires a hook the stack named off turns it back on and kee
     assert.strictEqual(steps[1]?.record, '');
     assert.strictEqual(steps[1]?.wired, true, 'the hook the stack named off is wired again');
     assert.strictEqual(steps[0]?.dispatched, false, 'the dispatcher row does not name the hook the stack named off');
+    assert.strictEqual(steps[0]?.leftOut, true, 'a dispatcher row exists and leaves the hook the stack named off out');
     assert.strictEqual(steps[1]?.dispatched, true, 'the dispatcher row names it again, as the folded guard it is');
 });
 
@@ -242,6 +246,7 @@ test('with no install record, a local empty value over a settings.json name keep
     const { result } = seedRun<string[][]>(['install'], SELECTION, { plugins: PLUGINS, env: COPY_ROUTE, inspect: (repo) =>
     {
         fs.rmSync(stampOf(repo));
+        // Removing the hooks engine copy as well as the stamp is what makes this run read as having no install record: with the copy kept, the run takes the no-stamp row instead.
         fs.rmSync(hookFile(repo, 'docs'), { force: true });
         writeKey(localFile(repo), '');
         writeKey(sharedFile(repo), TYPED);

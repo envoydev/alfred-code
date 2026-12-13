@@ -25,7 +25,7 @@ One folder per scope at `<docs-path>/work/plans/<feature>/`, holding three files
 
 Never edit `status.json`, `scoring.json` or an approved plan: the script is the only writer. A new scope after the plan is completed starts a new folder. `<feature>` names the folder and the Markdown, and doubles as the plan id the approval stamp and every implementer brief's `plan:` line carry: letters, digits, `.`, `_` and `-` only, a letter or digit first, no dot last, never a Windows device name (`con`, `nul`, `com1`).
 
-Where a `scoring: on` line naming the designer plan file or a `scoring: stacked` line is in context, the FIRST action before releasing the plan - before `<feature>.md` is written to that path - is the `mode-output-scoring` Skill call with output `designer-plan`.
+Where an `alfred-code: scoring` line naming the designer plan file or a stacked `alfred-code: scoring` line is in context, the FIRST action before releasing the plan - before `<feature>.md` is written to that path - is the `mode-output-scoring` Skill call with output `designer-plan`.
 
 ```text
 # <Feature> - plan

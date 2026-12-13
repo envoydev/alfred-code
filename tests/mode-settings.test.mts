@@ -118,6 +118,19 @@ test('absent file: created with the block alone, .claude made', () =>
     assert.deepStrictEqual({ changed: r.changed, why: r.why }, { changed: true, why: '' });
     assert.deepStrictEqual(obj(root), { env: { [K('SCORING')]: '1', [K('SCORING_LEVEL')]: '75' } });
 });
+test('the scoring end and stall are mode keys: written as typed, removed on null, the user\'s own keys kept', () =>
+{
+    const root = P();
+    put(root, { env: { MY_KEY: 'keep' } });
+    const r = M.writeModes(root, { [K('SCORING_END')]: 'level', [K('SCORING_STALL')]: '4' }, ENV);
+    assert.deepStrictEqual({ changed: r.changed, why: r.why }, { changed: true, why: '' });
+    assert.deepStrictEqual(obj(root).env, { MY_KEY: 'keep', [K('SCORING_END')]: 'level', [K('SCORING_STALL')]: '4' });
+    assert.strictEqual(M.writeModes(root, { [K('SCORING_END')]: 'level', [K('SCORING_STALL')]: '4' }, ENV).changed, false, 'the same call twice changes nothing');
+    M.writeModes(root, { [K('SCORING_STALL')]: null }, ENV);
+    assert.deepStrictEqual(obj(root).env, { MY_KEY: 'keep', [K('SCORING_END')]: 'level' });
+    M.writeModes(root, { [K('SCORING_END')]: null }, ENV);
+    assert.deepStrictEqual(obj(root).env, { MY_KEY: 'keep' });
+});
 test('the table of 3.4', () =>
 {
     const root = P();

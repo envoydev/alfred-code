@@ -13,7 +13,7 @@ nothing; a wrong ruling costs rework they can see and undo. So every ask that wo
 
 - The user's words: 'auto mode', 'auto-run', 'run without asking', 'take the recommended options', 'continue without
   me', 'turn on auto run', 'enable auto run', or that they are away.
-- Also on as a standing default while the `kit status` line (or `node .claude/kit/settings.mjs`) says `auto_run` is on
+- Also on as a standing default while the `kit status` line (or `node .claude/kit/settings.mjs`) says `autoRun` is on
   from the settings. Say that it is on from the settings in the first reply that acts on it.
 - It is on from that message until the user turns it off, in this session and every later one. A message the user
   types mid-run keeps it on and is answered; one that says to stop it or turn it off - 'stop auto run', 'turn off
@@ -29,21 +29,21 @@ Two places, because one is a record and the other is the switch:
 - **The run ledger** records what the run decided, however many plans it spans: the ledger file the user's run already
   names, else `docs/superpowers/<YYYY-MM-DD>-auto-run.md` under the project root. Every session in the repo that day
   may write to it, so it never says whether THIS session is in auto-run.
-- **The switch** is `auto_run` in the kit's settings file, `.claude/kit/settings.json`. What the user says about the
+- **The switch** is `autoRun` in the kit's settings file, `.claude/kit/settings.json`. What the user says about the
   mode is saved there and holds in every session until it is changed.
 
 1. The first action saves the switch where the request's `kit status` line does not already say
-   `saved: auto_run=on`: run `node .claude/kit/settings.mjs set auto_run on` and say what it printed. Where the mode
+   `saved: autoRun=on`: run `node .claude/kit/settings.mjs set autoRun on` and say what it printed. Where the mode
    was already on from the settings, nothing is saved.
 2. Rulings go to the run ledger; those made while a plan executes go to that plan's
    `docs/superpowers/sdd/<plan basename>/progress.md` too.
-3. The status hook reads the settings with every request and reports `auto_run=on` or `off` with its source, so
+3. The status hook reads the settings with every request and reports `autoRun=on` or `off` with its source, so
    the mode outlives a compaction with no read. Where no `kit status` line arrives, run
    `node .claude/kit/settings.mjs` before the next ask after a compaction.
 4. When a request switches the mode - 'stop auto run', 'turn off auto mode', 'enable auto run' - read its `kit status`
-   line: `saved: auto_run=off in .claude/kit/settings.json` (or `on`) means the status hook saved it. Where the line
-   carries no `saved: auto_run=` - it says `not saved`, says nothing of it, or did not arrive - run
-   `node .claude/kit/settings.mjs set auto_run off` (or `on`) yourself. The saved value outranks a `KIT_AUTO_RUN`
+   line: `saved: autoRun=off in .claude/kit/settings.json` (or `on`) means the status hook saved it. Where the line
+   carries no `saved: autoRun=` - it says `not saved`, says nothing of it, or did not arrive - run
+   `node .claude/kit/settings.mjs set autoRun off` (or `on`) yourself. The saved value outranks a `KIT_AUTO_RUN`
    variable, both ways.
 
 ## The rule
@@ -90,23 +90,24 @@ not a stop. Its work is kept apart, so the user finds it in the morning, and the
   switched off - is never auto-run's to answer, whatever the user authorised around it: take its safe option and list
   the act under `Left for you`. Only the user's own pick of its unsafe option opens it; a reply that merely implies it
   does not (2026-11-04: a discard guard refused a receipt written on such a reply).
-- A plan so broken that every path forward is a guess.
-- Approval of a spec, a design or a plan is not this mode's to give or to withhold: the `auto_approve` setting
-  decides it, as the `plan-approval` rule says (the user, 2026-11-16, replacing the rulings of 2026-11-04 and
-  2026-11-10 that tied approval to auto-run and to a waiver said in the session). The trigger words above switch
-  auto-run alone.
-  - `auto_approve=on`: the run approves the draft and says so in the rule's line,
-    `Approved by the run (auto-approve on): <path> - <score path>`, written to the file's status line and to the run
-    ledger as well, and the next step starts in the same turn - for a plan, the build, with the execution method its
-    handoff recommends. A skill's own 'ask the user to review' step, its handoff included, is that approval and is
-    not put: a turn that ends on 'please review the plan' is this rule skipped (2026-11-04: two such stops in one
-    run).
-  - `auto_approve=off`: the draft waits for the user, who is notified, and the run goes on with work that does not
-    depend on it.
-  - A spec or plan whose grade loop ended under the pass score, on its best round, waits under either value with its
-    score path and open findings (the user, 2026-11-10). A stall or round 3 graded is not that end while the ceiling
-    is the pass score or more, unless the caller sets its own round limit: the run grades on, as `refining-plans`
-    says (the user, 2026-11-25).
+- A plan so broken that every path forward is a guess - a plan being built, not a graded draft: a graded draft under the pass score with no honest resolution is failed work, not a stop, as the `plan-approval` rule says.
+- Approval of a spec, a design or a plan is this mode's to give, and `autoRun` alone decides it, as the `plan-approval`
+  rule says (the user, 2026-12-13, replacing the separate approval switch and the rulings of 2026-11-04, 2026-11-10 and
+  2026-11-16). 'On' means `autoRun` on and nothing else - no presence test.
+  - At the pass score or more: the run approves the draft and says so in the rule's line,
+    `Approved by the run (auto-run): <path> - <score path>`, written to the file's status line and to the run ledger as
+    well, and the next step starts in the same turn - for a plan, the build, with the execution method its handoff
+    recommends. A skill's own 'ask the user to review' step, its handoff included, is that approval and is not put: a
+    turn that ends on 'please review the plan' is this rule skipped (2026-11-04: two such stops in one run).
+  - Under the pass score, where the loop of `refining-plans` ended there: nothing waits and no finding is left open.
+    Every finding of the best round - BLOCKER, MATERIAL and MINOR - is fixed, or rejected with the evidence that it is
+    wrong; a decision only the user could make takes its recommended answer, ledgered as a `Ruling:`. That last fix pass
+    is not graded again. Then the run approves the draft, marked, in the rule's line:
+    `Approved by the run below the pass score (auto-run): <path> - <score path> - <n> findings fixed after the last grade, <m> rejected with evidence`.
+    A finding with no honest resolution - every path is a guess - is failed work (above): kept apart, named, and the
+    run goes on with what does not depend on it. A SELF grade is approved the same way, marked SELF.
+  - With auto-run off the draft waits for the user, who is notified, under the pass score too: the `plan-approval`
+    rule has the wait.
 - A stop names the one decision it needs and its recommended option on the turn's last line, after any close, and
   sends a push notification where the session has a tool for one (`PushNotification` in Claude Code). It appends
   `Waiting: <the decision> - <the recommended option>` to the run ledger. The ledger only appends: a stop writes no

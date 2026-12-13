@@ -105,12 +105,12 @@ test('next: a SELF grade over the level says it cannot pass and offers no fix ro
     fs.writeFileSync(under['score-file'], `self: test\n${cardBody(rows100(60), [])}`);
     assert.ok(!next('sf2').join('\n').includes('cannot pass'));
 });
-// A SELF grade is kept for the user under --auto (the user is the approval); without --auto the user's own accept is.
-test('next: under --auto a SELF round recommends keep, over the level or under it; without --auto a SELF 100 recommends accept', () => {
+// Under --auto the user is away, so a SELF round recommends accept too (R4): the fix pass runs, then the release is marked SELF.
+test('next: a SELF round recommends accept, over the level or under it, with or without --auto', () => {
     const over = start('sf3'); fs.writeFileSync(over['score-file'], selfCard(100));
     const low = start('sf4'); fs.writeFileSync(low['score-file'], selfCard(60));
-    assert.strictEqual(next('sf3', ['--auto'])[0], `ask-continue ${over.id} recommend keep`);
-    assert.strictEqual(next('sf4', ['--auto'])[0], `ask-continue ${low.id} recommend keep`);
+    assert.strictEqual(next('sf3', ['--auto'])[0], `ask-continue ${over.id} recommend accept`);
+    assert.strictEqual(next('sf4', ['--auto'])[0], `ask-continue ${low.id} recommend accept`);
     assert.strictEqual(next('sf3')[0], `ask-continue ${over.id} recommend accept`);
 });
 // The cap holds the SELF total only: a low SELF grade with closable room keeps its fix offer, a held one offers none.

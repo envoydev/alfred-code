@@ -872,15 +872,22 @@ const AUTO_ON = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new
 // The one plain word typed after a mode command, as typed: 'om' in `auto-run om`, in the tagged form's args too. A line
 // with a second token, a digit or a flag after the command has none, and keeps the TYPE_ALONE line.
 const MODE_TYPO_RE = /^[A-Za-z]{1,20}$/;
-function modeTypoWord(prompt: string) {
+// What follows the command: its `<command-args>` row, else the line after its name.
+const modeArgs = (prompt: string): string => {
   const tagged = /<command-args>([\s\S]*?)(?:<\/command-args>|$)/.exec(prompt);
-  const rest = tagged ? (tagged[1] as string) : prompt.trim().replace(/^\S+/, '');
-  const [word, ...more] = rest.match(/\S+/g) || [];
+  return tagged ? (tagged[1] as string) : prompt.trim().replace(/^\S+/, '');
+};
+function modeTypoWord(prompt: string) {
+  const [word, ...more] = modeArgs(prompt).match(/\S+/g) || [];
   return word && !more.length && MODE_TYPO_RE.test(word) ? word : '';
 }
+// The scoring command's own grammar (R7): said when `on` or `off` is followed by something that is no level or end.
+const SCORING_GRAMMAR = '[mode] scoring takes on or off, then a level from 60 to 100, then level [stall], rounds <n> or <n> - nothing changed';
+const scoringBadEnd = (prompt: string): boolean => /^\s*(?:on|off)[ \t]+\S/i.test(modeArgs(prompt)) && !/[\r\n]/.test(modeArgs(prompt).trim());
 function modeCommand(pre: Prelude, flags: ModeFlags, root: string, stamp: ApprovalStamp | null, markerFile: string | null) {
   if (flags.mode === 'guard-level') return '';   // communication-reminder.js saves it and says the line, a wrong word included
   if (flags.extra) {
+    if (flags.mode === 'scoring' && scoringBadEnd(String(payload.prompt || ''))) return SCORING_GRAMMAR;
     const word = modeTypoWord(String(payload.prompt || ''));
     return word ? `[mode] '${word}' is not on or off - type \`${flags.commands[0]} on\` or \`off\`` : '[mode] type the command alone on its line, then on or off';
   }

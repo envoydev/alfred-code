@@ -35,6 +35,8 @@ export interface Args
     target?: string;
     level?: string;
     rounds?: string;
+    end?: string;
+    stall?: string;
     choice?: string;
     'regrade-of'?: string;
     'retry-of'?: string;

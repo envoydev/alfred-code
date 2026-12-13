@@ -124,13 +124,19 @@ export function moverNamesWip(words: string[]): boolean
     });
 }
 
+// The words of a `switch` or `checkout` call that are no flag; the previous branch `-` is one.
+export function nonFlagWords(argv: string[]): string[]
+{
+    return argv.filter((a) => !a.startsWith('-') || a === PREVIOUS_BRANCH);
+}
+
 // Whether a `switch` or `checkout` call leaves HEAD on another branch or revision: a word that is no flag (the previous branch `-` too) names one.
 // A path checkout moves nothing: `--` in its words, two words or more with no create flag (`HEAD a.txt`), or the one word `.`. A branch made from HEAD
 // (`-b <name>`) keeps its commits, so it moves them only from a wip/ HEAD (`onWip`) or with a start point after the name.
 export function movesHead(sub: string | null, argv: string[], onWip = false): boolean
 {
     if (sub === null || !HEAD_SWITCHERS.includes(sub) || (sub === 'checkout' && argv.includes(END_OF_OPTIONS))) return false;
-    const words = argv.filter((a) => !a.startsWith('-') || a === PREVIOUS_BRANCH);
+    const words = nonFlagWords(argv);
     if (argv.some((a) => BRANCH_CREATE_FLAG.test(a))) return onWip || words.length > 1;
     if (sub === 'checkout' && (words.length > 1 || words[0] === CURRENT_FOLDER)) return false;
     return words.length > 0;
@@ -139,7 +145,7 @@ export function movesHead(sub: string | null, argv: string[], onWip = false): bo
 // The branch or revision a `switch` or `checkout` moves to: its last word that is no flag (`-`, the previous branch, is one), or null.
 export function headTarget(argv: string[]): string | null
 {
-    const words = argv.filter((a) => !a.startsWith('-') || a === PREVIOUS_BRANCH);
+    const words = nonFlagWords(argv);
     return words.length === 0 ? null : words[words.length - 1] ?? null;
 }
 

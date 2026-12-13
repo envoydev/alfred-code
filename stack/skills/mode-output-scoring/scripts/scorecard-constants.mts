@@ -3,12 +3,11 @@ import type { OutputSpec } from './scorecard-types.mts';
 
 export const BLOCKER_CAP = 60;
 export const SELF_HELD = "a SELF grade cannot pass: the draft waits for the user's approval or an independent grade";
-// A pass this close over the level is inside grader noise, so a closable MATERIAL earns the fix-on-pass offer - the
-// widest spread three Sonnet grades of one strong draft gave (one 15-point check flipping), docs/habits-scorer-evidence.md.
-// A fail is revised at once: re-grading it first was followed by the revision anyway in 10 of 10 A/B runs.
-export const NOISE_BAND = 15;
-// A revise has to gain this much over the round before it, or the loop asks instead.
-export const STALL = 5;
+// A revise has to gain this much over the round before it, or the loop asks instead. Not the stall count of `level` mode
+// (ALFRED_CODE_SCORING_STALL, a number of rounds).
+export const MIN_RISE = 5;
+// In `level` mode a round is progress when it beats the best value before it by this much (the user's 1 point).
+export const MIN_BEST = 1;
 export const SLUG_RE = /^[a-z0-9-]{1,64}$/;
 export const ID_RE = '[0-9a-f]{8}';
 

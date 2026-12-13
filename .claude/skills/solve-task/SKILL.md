@@ -31,7 +31,7 @@ State one line before anything else: `Size: <trivial|spike|bounded|architectural
 ## The four models
 
 The `kit status` line the status hook adds to each request (or `node .claude/kit/settings.mjs`) names them:
-`plan_model` writes the plan, `review_model` grades and reviews, `implement_model` builds, `search_model` finds
+`planModel` writes the plan, `reviewModel` grades and reviews, `implementModel` builds, `searchModel` finds
 things in the code for the other three.
 
 - State them under the size line: `Models: session <this session's model> - plan <m>, review <m>, implement <m>,
@@ -63,9 +63,9 @@ things in the code for the other three.
 
 1. Spec - superpowers:brainstorming writes `docs/superpowers/specs/<date>-<topic>-design.md`.
 2. Grade - `refining-plans` to the pass score, its own loop.
-3. Approval - the `auto_approve` setting decides who approves the graded spec, as the `plan-approval` rule says:
-   off, the user approves it and is notified that the run waits, under `auto-run` too; on, the run approves it and
-   the score path is reported in place of the ask.
+3. Approval - `autoRun` decides who approves the graded spec, as the `plan-approval` rule says: off, the user
+   approves it and is notified that the run waits; on, the run approves it and the score path is reported in place of
+   the ask.
 4. Plan - superpowers:writing-plans writes `docs/superpowers/plans/<date>-<topic>.md` from the approved spec, on the
    plan model, a revision too; grade it to the pass score; approval as in step 3.
 5. Build - on the implement model, under the rule in 'The four models'. superpowers:executing-plans when this

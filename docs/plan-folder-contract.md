@@ -225,4 +225,4 @@ Keys (in file order): `schema`, `session`, `fullContext`, `updatedAt`, `model`, 
 }
 ```
 
-`scorer` is `{ on, level, rounds }` or `null`; the name stays until 4.0.0.
+`scorer` is `{ on, level, rounds }` or `null`; in level mode it also carries `end: "level"` and `stall`. The name stays until 4.0.0.

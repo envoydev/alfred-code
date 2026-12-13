@@ -79,7 +79,7 @@ test('the mode commands: user-typed only, on|off (a level word for guard-level),
         const body = text.slice(text.indexOf('\n---\n', 4) + 5);
         assert.match(fm, /^disable-model-invocation: true$/m, `${name}: only the user types it`);
         // mode commands v2 stage 3: scoring takes a level, then the rounds, after on|off
-        const hint = { scoring: /^argument-hint: on\|off \[level\] \[rounds\]$/m, 'guard-level': /^argument-hint: high\|medium\|low$/m }[name] || /^argument-hint: on\|off$/m;
+        const hint = { scoring: /^argument-hint: on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\]$/m, 'guard-level': /^argument-hint: high\|medium\|low$/m }[name] || /^argument-hint: on\|off$/m;
         assert.match(fm, hint, `${name}: the argument hint`);
         assert.match(fm, new RegExp(`^description: .*/alfred-code:mode:${name} ${typed}`, 'm'), `${name}: the description names the typed form`);
         assert.ok(body.split('\n').filter((l) => l.trim()).length <= 12, `${name}: a body of at most 12 lines`);
@@ -1090,10 +1090,10 @@ test('a renamed mode key is acted on as a rename first, then named with its mode
     // The two walks read the rename from `variables.js env --for`: the move first, then the mode command for the renamed key.
     const renamed = { rows: [{ key: 'ALFRED_CODE_SCORING', state: 'renamed-from', detail: 'ALFRED_CODE_SCORER; mode /alfred-code:mode:scoring', value: '1', source: 'own', ridesWith: '-', what: 'grades', old: { key: 'ALFRED_CODE_SCORER', value: '0', source: 'own' } } satisfies EnvRow], notes: [] };
     const validateRow = validateView(renamed).split('\n').find((l) => l.includes('OLD NAME')) ?? '';
-    assert.match(validateRow, /move ALFRED_CODE_SCORER -> ALFRED_CODE_SCORING.*then type \/alfred-code:mode:scoring on\|off \[level\] \[rounds\]/, 'validate offers the move, then names the mode command');
+    assert.match(validateRow, /move ALFRED_CODE_SCORER -> ALFRED_CODE_SCORING.*then type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\]/, 'validate offers the move, then names the mode command');
     assert.doesNotMatch(validateView(renamed), /^mode: ALFRED_CODE_SCORING = /m, 'validate: an old name is no mode-first row');
     const configure = configureView(renamed);
-    assert.match(configure, /old name ALFRED_CODE_SCORER - the installer moves it on its next run; type \/alfred-code:mode:scoring on\|off \[level\] \[rounds\]/, 'configure reports the move and names the mode command');
+    assert.match(configure, /old name ALFRED_CODE_SCORER - the installer moves it on its next run; type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\]/, 'configure reports the move and names the mode command');
     assert.match(configure, /^asks: 0 in 0 calls/m, 'configure asks nothing for it');
     for (const name of ['configure', 'validate']) assert.ok(!flat(cmdBody(name)).includes('is a mode row first'), `${name}: no mode-first wording`);
 });
@@ -2185,8 +2185,8 @@ test('validate and configure: a failed or timed-out probe offers nothing, and IN
 });
 
 // variables.js set refuses a mode key and drops the whole call, so validate reports each `mode` row as a mode with its
-// command in step 8 (the view prints it), and where step 10 builds the one set call names the six MODE keys and keeps each out of it (configure.md does the same).
-test('validate: the six mode keys are reported as modes with their command and kept out of the variables.js set call', () => {
+// command in step 8 (the view prints it), and where step 10 builds the one set call names the eight MODE keys and keeps each out of it (configure.md does the same).
+test('validate: the eight mode keys are reported as modes with their command and kept out of the variables.js set call', () => {
     const body = cmdBody('validate');
     const step8 = flat((/## 8\. Environment[\s\S]*?\n## 9\./.exec(body) ?? [])[0] ?? '');
     const step10 = flat((/## 10\. Apply[\s\S]*?apply-plan\.js/.exec(body) ?? [])[0] ?? '');
@@ -2195,7 +2195,7 @@ test('validate: the six mode keys are reported as modes with their command and k
     const modes = MODE_KEYS.map((key) => ({ key, state: 'mode', detail: `/alfred-code:mode:${/GUARD_LEVEL/.test(key) ? 'guard-level' : /AUTO_COMPACT/.test(key) ? 'auto-compact' : /AUTO_RUN/.test(key) ? 'auto-run' : 'scoring'}`, value: '1', source: 'own', ridesWith: '-', what: 'w' }) satisfies EnvRow);
     const printed = validateView({ rows: [{ key: 'K', state: 'introduced', detail: '', value: '1', source: 'default', ridesWith: '-', what: 'w', fix: '1' }, ...modes], notes: [] });
     for (const key of MODE_KEYS) assert.match(printed, new RegExp(`^mode: ${key} = 1 - `, 'm'), `the view reports ${key} as a mode`);
-    for (const command of ['/alfred-code:mode:auto-run on|off', '/alfred-code:mode:auto-compact on|off', '/alfred-code:mode:scoring on|off [level] [rounds]', '/alfred-code:mode:guard-level high|medium|low'])
+    for (const command of ['/alfred-code:mode:auto-run on|off', '/alfred-code:mode:auto-compact on|off', '/alfred-code:mode:scoring on|off [level] [level [stall] | rounds <n> | <n>]', '/alfred-code:mode:guard-level high|medium|low'])
         assert.ok(printed.includes(command), `the view names ${command}`);
     assert.match(step8, /`variables\.js set` refuses a mode key, and one refused key drops the whole call/, 'step 8 says one refused key drops the call');
     assert.match(step10, /never in that `variables\.js set`/, 'step 10 keeps every mode key out of the set call');

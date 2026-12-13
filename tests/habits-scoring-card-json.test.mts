@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { examples, keyLines, shapeOf } from './plan-contract-fixture.mts';
-import { BASE_ENV, PLAN_DIR, R100_FILE, REPO, ROOT, at, card100, cli, decide, dir, doc, graded, kv, next, selfCard, start } from './habits-scoring-card-fixture.mts';
+import { BASE_ENV, PLAN_DIR, R100_FILE, REPO, ROOT, at, card100, cli, decide, dir, doc, graded, kv, log, next, selfCard, start } from './habits-scoring-card-fixture.mts';
 
 const planTarget = (id: string) => `.alfred/docs/work/plans/${id}/${id}.md`;
 const scoringFile = (id: string) => path.join(PLAN_DIR, id, 'scoring.json');
@@ -21,8 +21,9 @@ test('scoring.json: a first release makes the plan folder and writes every round
     const target = planTarget('pf-a');
     const first = graded('pf-a', { total: 85, target, at: '2026-11-13T09:31:20Z',
         findings: [finding('MATERIAL', 'M1', 'Rollback owner unnamed', ' [needs: the rollback owner]'), finding('MATERIAL', 'M2', 'No test for the empty export', ' [closable]')] });
-    assert.strictEqual(next('pf-a')[0], `offer-fix ${first} recommend fix`);
+    fs.appendFileSync(log('pf-a'), `asked ${first} offer-fix\n`);                                  // an in-flight slug an older run left on the offer
     assert.strictEqual(decide('pf-a', 'fix').status, 0);
+    assert.strictEqual(next('pf-a')[0], `fix ${first}`);
     assert.ok(!fs.existsSync(path.join(PLAN_DIR, 'pf-a')), 'no folder while a first grading runs (D11)');
     const second = graded('pf-a', { total: 82, target, at: '2026-11-13T09:40:59Z',
         findings: [finding('MATERIAL', 'M1', 'Streaming limit unstated'), finding('MATERIAL', 'M2', 'No test for the empty export', ' [closable]')] });

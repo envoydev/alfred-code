@@ -114,7 +114,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   itself and no hook sees it (measured 2.1.322), so `/mode-auto-run <request>` and the mode keys set by hand are the
   switches. THE MODE BLOCK (mode commands v2 stage 3, 3.11.0): each command writes its key into the env of the
   checkout's own settings.local.json through `mode-settings.mts writeModes` (`repo-installer.md`, 'The mode block') -
-  `auto-run on` writes `ALFRED_CODE_AUTO_RUN=1` and `ALFRED_CODE_AUTO_COMPACT=1`, `scoring on|off [level] [rounds]` the
+  `auto-run on` writes `ALFRED_CODE_AUTO_RUN=1` and `ALFRED_CODE_AUTO_COMPACT=1`, `scoring on|off [level] [level [stall] | rounds <n> | <n>]` the
   scoring keys (three) - and the mode stays on, new sessions included, until its off; every hook reads it through
   `layout.applyVariables`, and an auto-run `1` counts only from the checkout's own untracked file
   (`mode-settings.mts autoRunHeld` / `hook-prelude.mts autoRunStanding`: a tracked or unvouched one is said, never taken). A joined child with no value of its own reads each mode key from the nearest workspace member that holds it, that member's mode file before its `.variables` (`layout.inheritedModes`, `mode-settings.mts autoRunInherited`), an inherited `1` under the same untracked-and-vouched bar, and every state line names the member (`ON (from <rel>)`, `inherited from <rel>`). A session started in a child's sub-folder reads the child's chain: `layout.applyVariables` first resolves the folder it is handed to the project that owns it (`owningProject`, the nearest folder up to the git top holding the install record), and the mode file stays the one Claude Code reads for the launch folder (`modeFile`).
@@ -1911,19 +1911,19 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     session's timeout marker and a note that it is no answer - no approval, consent or pick, re-ask when the user is
     back; the next answered ask or typed prompt clears the marker.
     THE SCORING'S LINES (mode-output-scoring, spec 2026-10-24 5.2 / 5.12; the switch a command since 2026-11-12):
-    `/alfred-code:mode:scoring on|off [level] [rounds]` (`modeFlags`) writes
-    the mode block's `ALFRED_CODE_SCORING` (and `_LEVEL`, 60 to 100, and `_ROUNDS`, 1 to 10), counts for its own prompt, and is answered with the
-    context's first line - `[mode] scoring is ON (level N, rounds R)`, `[mode] scoring is OFF`, `[mode] scoring could not be saved:
+    `/alfred-code:mode:scoring on|off [level] [level [stall] | rounds <n> | <n>]` (`modeFlags`) writes
+    the mode block's `ALFRED_CODE_SCORING` (and `_LEVEL`, 60 to 100, `_ROUNDS`, 1 to 10, `_END`, `rounds` or `level`, and `_STALL`, 1 to 10 - none of the last four is seeded; the tail after on|off is a level, then `level [stall]`, `round(s) <n>` or a bare number for rounds, and anything else, a number out of range included, changes nothing and says why; `scoringTail`), counts for its own prompt, and is answered with the
+    context's first line - `[mode] alfred-code: scoring <level> rounds <r>` (or `<level> level <s>`; `off (<level> rounds <r> kept)` when off), `[mode] scoring could not be saved:
     <why> - nothing changed` or `[mode] scoring is not available here: <reason>`; while on, every typed prompt - and a compaction's start, which drops injected text -
-    carries one `scoring: on (level, rounds, source[, auto-run]) ...` line naming the listed
-    outputs in words, so an ordinary reply never reads as one; a message that turns it off carries `scoring: off`. A typed stack - the skill's slash name as a word of the prose, a `<command-args>` row included, or the bare name
+    carries one `alfred-code: scoring <level> rounds <r> (<source>[, auto-run]) ...` line (`<level> level <s>` in level mode) naming the listed
+    outputs in words, so an ordinary reply never reads as one; a message that turns it off carries `alfred-code: scoring off`. A typed stack - the skill's slash name as a word of the prose, a `<command-args>` row included, or the bare name
     right after a usage word (`using`, `with`, `via`, `run`, `stack`, `through`; final review 4) -
-    adds `scoring: stacked for this request ...` with the switch off too, and on a `user-invocable-only` copy. All of it
+    adds `alfred-code: scoring <level> rounds <r> - stacked for this request - ...` with the switch off too, and on a `user-invocable-only` copy. All of it
     needs `scoringState` usable: either hook or its `scoring` part in `ALFRED_CODE_HOOKS_OFF`, or no loadable copy, and no
     line is injected, so nothing is graded and the backstop owes nothing (AC1-AC6, AC13, AC19, AC20, AC23-AC25;
     `communication-reminder.test.mts`). A line carrying only a `--mode-*` token is no stack. While auto-run is on, the context also carries `auto-run: on
     - each ask takes its (Recommended) option while you are away (no typed prompt in the last 10 minutes); only /alfred-code:mode:auto-run off ends it`. THE ON LINE (the stack-modes spec section 3): every typed prompt while a mode is on gets one
-    user-visible `systemMessage`, `Modes ON: auto-run, scoring (level N rounds M), auto-compact`, listing only the modes on (`auto-compact` for the causes
+    user-visible `systemMessage`, `Modes ON: auto-run, scoring <level> rounds <r>, auto-compact` (`scoring <level> level <s>` in level mode), listing only the modes on (`auto-compact` for the causes
     `auto-run` and `mode`, never for the project's variable alone) - each computed
     from the prompt's own mode command (auto-run's `on` only when `autoRunRefusal` says nothing), else the stored state, never read
     back after the start hook's write, since the two run in parallel; a compaction's start re-emits both context lines and

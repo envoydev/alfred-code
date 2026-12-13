@@ -73,7 +73,7 @@ interface Wired { event: string; matcher: string; command: string }
 interface PluginRow { event: string; matcher: string }
 interface Call { event?: unknown; tool?: unknown; session?: unknown }
 interface ModeFlags { commands: string[]; family: boolean; run: string[]; request: string; autoRun: string | null; scoring: string | null; compact: string | null; guardLevel: string | null; mode: string | null;
-    extra: boolean; flagOnly: boolean; old: string[]; level: string | null; rounds: string | null }
+    extra: boolean; flagOnly: boolean; old: string[]; level: string | null; rounds: string | null; end: string | null; stall: string | null }
 interface Stamp { file: string; text: string; first: string; session: string; mtimeMs: number }
 interface FlowTrack { closed?: boolean; slash?: boolean }
 interface ToolInput { file_path?: unknown; path?: unknown; command?: unknown; [key: string]: unknown }
@@ -84,7 +84,7 @@ interface BlockRecord { decision?: unknown; reason?: unknown; cls?: unknown; rou
 interface BlockOutput { hookEventName: 'PreToolUse'; permissionDecision: 'ask' | 'deny'; permissionDecisionReason: string; additionalContext?: string; updatedInput?: Payload }
 interface Verdict { decision: string; said: string; hookSpecificOutput: BlockOutput }
 interface ToolResult { found: boolean; isError?: boolean; text?: string }
-interface ScoringState { usable: boolean; on: boolean; level: number; rounds: number; outputs: string[]; ignored: string[]; source: string; copy: string | null }
+interface ScoringState { usable: boolean; on: boolean; level: number; rounds: number; end: 'rounds' | 'level'; stall: number; outputs: string[]; ignored: string[]; source: string; copy: string | null }
 interface ScanBudget { limits: { bytes: number; depth: number; gitJudged: number }; take(n: unknown): boolean; over(): boolean; deep(depth: number): boolean; judge(): boolean; readonly why: string; readonly bytes: number }
 interface SnapshotLimits { files: number; bytes: number; total: number; kept: number; prefix: string }
 interface SnapshotOptions { env?: Env | undefined; now?: number | undefined; toolUseId?: string | null | undefined; targets?: readonly string[] | null | undefined; limits?: SnapshotLimits | undefined }
@@ -936,10 +936,30 @@ export const MODE_LIKE_RE = /^--(?:mode-[a-z][a-z0-9-]*|auto-mode|score-(?:on|of
 const COMMAND_TOKEN_RE = /^\/[A-Za-z0-9:_-]+$/;
 const COMMAND_GROUP_MAX = 6;
 const commandSkill = (command: unknown): string => bareSkill(String(command).replace(/^\//, ''));
+// What follows `on` or `off` in the scoring command (R7): an optional level (digits), then an optional end - `level` with an
+// optional stall, `round` or `rounds` with a number, or a bare number (rounds). The caller judges each range; null is no
+// reading, which makes the line `extra` and switches nothing.
+interface ScoringTail { level: string | null; rounds: string | null; end: string | null; stall: string | null }
+function scoringTail(words: string[]): ScoringTail | null
+{
+    const digits = (w: string | undefined): w is string => w !== undefined && /^\d+$/.test(w);
+    const tail: ScoringTail = { level: null, rounds: null, end: null, stall: null };
+    const [head, ...rest] = words;
+    if (digits(head)) tail.level = head;
+    else if (head !== undefined) rest.unshift(head);
+    const [first, second, ...more] = rest;
+    if (first === undefined) return tail;
+    if (more.length) return null;
+    const word = first.toLowerCase();
+    if (second === undefined && digits(first)) return { ...tail, end: 'rounds', rounds: first };
+    if (word === 'level' && (second === undefined || digits(second))) return { ...tail, end: 'level', stall: second ?? null };
+    if ((word === 'round' || word === 'rounds') && digits(second)) return { ...tail, end: 'rounds', rounds: second };
+    return null;
+}
 export function modeFlags(text: unknown): ModeFlags
 {
     const flags: ModeFlags = { commands: [], family: false, run: [], request: '', autoRun: null, scoring: null, compact: null, guardLevel: null, mode: null, extra: false, flagOnly: false,
-        old: [], level: null, rounds: null };
+        old: [], level: null, rounds: null, end: null, stall: null };
     if (typeof text !== 'string') return flags;
     const tagged = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/.exec(text);
     const line = tagged ? `/${tagged[1]} ${(/<command-args>([\s\S]*?)(?:<\/command-args>|$)/.exec(text) || [])[1] || ''}` : text;
@@ -950,14 +970,14 @@ export function modeFlags(text: unknown): ModeFlags
     if (mode)
     {
         const modeName = mode[1] ?? '';
-        // scoring alone takes one or two more tokens of digits after on or off - the level, then the rounds; the caller judges each range
-        const slots = /^scoring$/i.test(modeName) && tokens.length >= 3 && tokens.length <= 4 && tokens.slice(2).every((t) => /^\d+$/.test(t[0])) ? tokens.slice(2).map((t) => t[0]) : [];
-        const [level = null, rounds = null] = slots;
-        const word = tokens.length === 2 || slots.length ? wordAt(1).toLowerCase() : '';
+        // scoring alone takes more after on or off - a level, then an end (scoringTail); the caller judges each range
+        const tail = /^scoring$/i.test(modeName) && tokens.length >= 3 ? scoringTail(tokens.slice(2).map((t) => t[0])) : null;
+        const { level = null, rounds = null, end = null, stall = null } = tail ?? {};
+        const word = tokens.length === 2 || tail ? wordAt(1).toLowerCase() : '';
         const isGuardLevel = /^guard-level$/i.test(modeName);
         const plain = isGuardLevel ? GUARD_LEVEL_WORDS.includes(word) : word === 'on' || word === 'off';
         Object.assign(flags, { commands: [wordAt(0)], family: true, flagOnly: true, mode: modeName.toLowerCase(), extra: tokens.length > 1 && !plain });
-        if (!flags.extra && word) Object.assign(flags, { [MODE_FIELD[modeName.toLowerCase()] ?? '']: word, level, rounds });
+        if (!flags.extra && word) Object.assign(flags, { [MODE_FIELD[modeName.toLowerCase()] ?? '']: word, level, rounds, end, stall });
         return flags;
     }
     let i = 0;
@@ -2080,6 +2100,9 @@ function wholeIn(value: unknown, min: number, max: number, otherwise: number): n
 }
 export const scoringLevel = (env: Env = process.env): number => wholeIn(envOf(env, 'SCORING_LEVEL'), 60, 100, 80);
 export const scoringRounds = (env: Env = process.env): number => wholeIn(envOf(env, 'SCORING_ROUNDS'), 1, 10, 3);
+// How the scoring loop ends (R2): `level` or, for anything else, `rounds`; and the rounds in a row with no progress that stop `level`.
+export const scoringEnd = (env: Env = process.env): 'rounds' | 'level' => (String(envOf(env, 'SCORING_END') ?? '').trim().toLowerCase() === 'level' ? 'level' : 'rounds');
+export const scoringStall = (env: Env = process.env): number => wholeIn(envOf(env, 'SCORING_STALL'), 1, 10, 3);
 // The csv read case-insensitively and trimmed; a name outside the three is reported back. Unset, empty (an empty value is
 // unset, as layout.mts valueIn reads it) or a list naming no valid output is the catalog default, plan files only (B1,
 // 2026-11-03): all three names grade every output.
@@ -2119,10 +2142,10 @@ function scoringSource(root: string, env: Env): string
 }
 export function scoringState(root: string, sessionId: unknown, env: Env = process.env): ScoringState
 {
-    const state: ScoringState = { usable: false, on: false, level: 80, rounds: 3, outputs: [...SCORING_AUTOMATIC], ignored: [], source: 'env', copy: null };
+    const state: ScoringState = { usable: false, on: false, level: 80, rounds: 3, end: 'rounds', stall: 3, outputs: [...SCORING_AUTOMATIC], ignored: [], source: 'env', copy: null };
     try
     {
-        Object.assign(state, { level: scoringLevel(env), rounds: scoringRounds(env), ...scoringOutputs(env) });
+        Object.assign(state, { level: scoringLevel(env), rounds: scoringRounds(env), end: scoringEnd(env), stall: scoringStall(env), ...scoringOutputs(env) });
         state.source = scoringSource(root, env);
         if (standDown('communication-reminder', env, []) || partOff('communication-reminder', 'scoring', env)
             || standDown('guard-stop-contract', env, []) || partOff('guard-stop-contract', 'scoring', env)) return state;

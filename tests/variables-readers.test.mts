@@ -45,6 +45,8 @@ const ALLOWED: Record<string, string> = {
     'scripts/lint-skills.mts:DOCS_VERSIONING': 'a lint check that the seed special-cases the catalog key - no settings read',
     'stack/skills/mode-output-scoring/scripts/scorecard-effects.mts:SCORING_LEVEL': 'setting() reads layout.variablesOf at the project root, held by "the scorecard reads SCORING_LEVEL=90 from the root\'s .variables in a child"',
     'stack/skills/mode-output-scoring/scripts/scorecard-effects.mts:SCORING_ROUNDS': 'setting() reads layout.variablesOf at the project root, held by "the scorecard reads SCORING_LEVEL=90 from the root\'s .variables in a child"',
+    'stack/skills/mode-output-scoring/scripts/scorecard-effects.mts:SCORING_END': 'setting() reads layout.variablesOf at the project root, held by "the scorecard reads SCORING_LEVEL=90 from the root\'s .variables in a child"',
+    'stack/skills/mode-output-scoring/scripts/scorecard-effects.mts:SCORING_STALL': 'setting() reads layout.variablesOf at the project root, held by "the scorecard reads SCORING_LEVEL=90 from the root\'s .variables in a child"',
     'stack/hooks/mode-settings.mts:AUTO_COMPACT': 'writeModes writes the mode file itself - the mode block is the user\'s typed mode, read there by design (mode commands v2), held by mode-settings.test.mts',
     'stack/hooks/mode-settings.mts:env-lookup': 'autoRunHeld and writeModes read the mode file\'s own env - the mode file is the mode\'s one home, held by mode-settings.test.mts',
     'scripts/install/modes.mts:AUTO_COMPACT': 'refresh reads the mode file\'s own key to copy a team 1 once, the loader\'s values (layout.variablesOf) for the team\'s, held by install-modes.test.mts',
@@ -58,6 +60,8 @@ const ALLOWED: Record<string, string> = {
     'stack/hooks/hook-prelude.mts:SCORING_LEVEL': 'reads the hook\'s env, which applyVariables fills',
     'stack/hooks/hook-prelude.mts:SCORING_OUTPUTS': 'reads the hook\'s env, which applyVariables fills',
     'stack/hooks/hook-prelude.mts:SCORING_ROUNDS': 'reads the hook\'s env, which applyVariables fills',
+    'stack/hooks/hook-prelude.mts:SCORING_END': 'reads the hook\'s env, which applyVariables fills',
+    'stack/hooks/hook-prelude.mts:SCORING_STALL': 'reads the hook\'s env, which applyVariables fills',
     'stack/hooks/hook-prelude.mts:TURN_CHECK': 'the strict profile\'s switch list - no read',
     'stack/hooks/fresh-session.mts:CONTEXT_WINDOW_DEFAULT': 'freshAt reads the process env, which applyVariables fills',
     'stack/hooks/fresh-session.mts:CONTEXT_WINDOW_FOR_1M': 'freshAt reads the process env, which applyVariables fills',
@@ -149,7 +153,7 @@ test('the scan sees each access shape and passes over a process env read, a mess
     assert.deepStrictEqual(rows('const v = data.env.ALFRED_CODE_MEMORY;'), ['MEMORY']);
     assert.deepStrictEqual(rows('if (Object.hasOwn(own, \'ALFRED_CODE_SCORING\')) x();'), ['SCORING']);
     assert.deepStrictEqual(rows('const v = envOf(view, \'DOCS_VERSIONING\');'), ['DOCS_VERSIONING']);
-    assert.deepStrictEqual(rows('const k = `SCORING_${name}`;'), ['SCORING_LEVEL', 'SCORING_OUTPUTS', 'SCORING_ROUNDS']);
+    assert.deepStrictEqual(rows('const k = `SCORING_${name}`;'), ['SCORING_END', 'SCORING_LEVEL', 'SCORING_OUTPUTS', 'SCORING_ROUNDS', 'SCORING_STALL']);
     assert.deepStrictEqual(rows('const v = settingFrom({ env, projectDir, suffix: \'DOCS_VERSIONING\' });'), ['DOCS_VERSIONING']);
     assert.deepStrictEqual(rows('const v = settings.env[row.key];'), ['env-lookup']);
     assert.deepStrictEqual(rows('const v = envOf(data.env, suffix);'), ['env-lookup']);

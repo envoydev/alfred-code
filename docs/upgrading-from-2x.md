@@ -218,7 +218,7 @@ mode stays on until its `off` command or the session ends; each prompt shows `Mo
 | Command | Effect |
 | --- | --- |
 | `/alfred-code:mode:auto-run on` / `off` | Every question takes its recommended option; nothing outward (push, merge, deploy, publish) runs unasked; no fresh-session question |
-| `/alfred-code:mode:scoring on` / `off` | A fresh grader scores plans and root-cause verdicts before you see them |
+| `/alfred-code:mode:scoring on` / `off` | A fresh grader scores plans and root-cause verdicts before you see them; `on 90 level 3` grades until the level or 3 flat rounds, `on 90 rounds 5` caps the runs |
 | `/alfred-code:mode:auto-compact on` / `off` | No fresh-session question: the session compacts instead |
 
 ```text
@@ -239,6 +239,8 @@ the children read them through the workspace unless they set their own:
 | `ALFRED_CODE_SCORING_OUTPUTS` | `designer-plan` | What is graded; add `root-cause,inline-plan` for everything |
 | `ALFRED_CODE_SCORING_LEVEL` | `80` | The score an output must reach, 60-100 |
 | `ALFRED_CODE_SCORING_ROUNDS` | `3` | Most grading runs per output, 1-10 |
+| `ALFRED_CODE_SCORING_END` | `rounds` | `rounds` stops at the rounds above; `level` grades until the output reaches the level and stops after the stall below with no progress. Typed: `/alfred-code:mode:scoring on 90 level 3` |
+| `ALFRED_CODE_SCORING_STALL` | `3` | Rounds with no progress that end a `level` run, 1-10 |
 
 3.11.0 renamed these four from `ALFRED_CODE_SCORER`, `_SCORER_LEVEL`, `_SCORER_OUTPUTS` and `_SCORER_ROUNDS`; an update
 renames them in place.
