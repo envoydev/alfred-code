@@ -68,6 +68,13 @@ export function runStart(args: Args): number {
   const owed = log && (new RegExp(`^bought ${ID_RE}$`).test(log.newest) || (log.fixing && log.grades.length === log.fixing.at));
   // `level` mode (R2) has no run cap; an output that runs once is always `rounds` mode
   const noCap = OUTPUTS[output].runs !== 1 && endOf(args.end, process.env, ctx.root) === 'level';
+  // In `level` mode the cap refusal is off, so a stop the user has not answered holds the next run instead: the newest line is
+  // the `asked` mark of an ask-continue or a withhold-final, and only `decide` (which writes another line) or an answers.md
+  // that opens attempt 2 lets `start` go on.
+  const stop = log && !of ? new RegExp(`^asked (${ID_RE}) (ask-continue|withhold-final)$`).exec(log.newest) : null;
+  if (noCap && stop && !(newest === 1 && isFile(answersFile))) {
+    fail(2, `slug ${ctx.slug} has an unanswered ${stop[2]} in attempt ${attempt} - run next and put its ask; a new run starts only after decide, or answers.md opens attempt 2`);
+  }
   if (log && !args['retry-of'] && !owed && !noCap) {
     const ids = new Set(log.grades.filter((g) => g.attempt === attempt).map((g) => g.id));
     const cap = (OUTPUTS[output].runs === 1 ? 1 : roundsOf(args.rounds, process.env, ctx.root)) + log.bought.filter((x) => ids.has(x)).length;

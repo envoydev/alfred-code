@@ -137,3 +137,24 @@ test('a round below the level never names Fix before release on a revise; a log 
     assert.deepStrictEqual(next('fp7'), [`fix ${id}`, 'Fixable: Rollback unnamed']);
     assert.strictEqual(decide('fp7', 'fix').status, 2, 'nothing is asked while fixing');
 });
+
+// T2 I2: `level` has no run cap, so an unanswered stop is the only thing that holds the next grader seat
+const lvStart = (slug: string) => cli(['start', ...at(slug), '--output', 'designer-plan', ...END]);
+test('level: start is refused while a stop is unanswered, and opens again after decide, after answers.md, never past a withhold-final', () => {
+    rounds('lv11', [70, 70]);
+    assert.match(next('lv11', [...END, '--stall', '1'])[0] ?? '', /^ask-continue /);
+    const refused = lvStart('lv11');
+    assert.strictEqual(refused.status, 2);
+    assert.match(refused.stderr, /unanswered ask-continue in attempt 1 - run next and put its ask; a new run starts only after decide, or answers\.md/);
+    assert.strictEqual(decide('lv11', 'revise').status, 0);
+    assert.strictEqual(lvStart('lv11').status, 0, 'after decide revise');
+    // answers.md opens attempt 2: the stop's mark stays the newest line, start is allowed
+    rounds('lv12', [70, 70]);
+    assert.match(next('lv12', [...END, '--stall', '1'])[0] ?? '', /^ask-continue /);
+    fs.writeFileSync(log('lv12').replace('rounds.log', 'answers.md'), 'x\n');
+    assert.strictEqual(lvStart('lv12').status, 0, 'answers.md opens attempt 2');
+    // a withhold-final in attempt 2 holds start again, answers.md or not
+    rounds('lv12', [70, 70, 70]);
+    assert.match(next('lv12', [...END, '--stall', '1'])[0] ?? '', /^withhold-final /);
+    assert.strictEqual(lvStart('lv12').status, 2);
+});
