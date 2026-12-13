@@ -71,9 +71,9 @@ export const doc = (rel: string) => { const f = path.join(ROOT, '.alfred', 'docs
 // [needs: the retention period] when ceiling < 100, `findings` (plus a BLOCKER or a MATERIAL) in its Findings, sealed
 // unless unsealed; it returns the id. next(slug, extra) returns the printed lines of `next ... --level 80 --rounds 3
 // --rubric R100_FILE ...extra`; decide(slug, choice) returns the spawn result.
-export interface GradedOptions { total: number; ceiling?: number; blocker?: boolean; material?: string; regradeOf?: string; retryOf?: string; unsealed?: boolean; output?: string; findings?: string[]; target?: string; at?: string }
-export function graded(slug: string, { total, ceiling = 100, blocker, material, regradeOf, retryOf, unsealed, output = 'designer-plan', findings = [], target, at: when }: GradedOptions): string {
-    const s = start(slug, [...(regradeOf ? ['--regrade-of', regradeOf] : retryOf ? ['--retry-of', retryOf] : []), ...(target ? ['--target', target] : [])], output);
+export interface GradedOptions { total: number; ceiling?: number; blocker?: boolean; material?: string; regradeOf?: string; retryOf?: string; unsealed?: boolean; output?: string; findings?: string[]; target?: string; at?: string; startExtra?: string[] }
+export function graded(slug: string, { total, ceiling = 100, blocker, material, regradeOf, retryOf, unsealed, output = 'designer-plan', findings = [], target, at: when, startExtra = [] }: GradedOptions): string {
+    const s = start(slug, [...(regradeOf ? ['--regrade-of', regradeOf] : retryOf ? ['--retry-of', retryOf] : []), ...(target ? ['--target', target] : []), ...startExtra], output);
     const tags: Record<string, string> = {};
     for (let n = total + 1; n <= ceiling; n++) tags[`c${n}`] = '[closable]';
     if (ceiling < 100) tags[`c${ceiling + 1}`] = '[needs: the retention period]';

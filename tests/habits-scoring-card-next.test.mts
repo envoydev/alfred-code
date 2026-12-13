@@ -45,12 +45,12 @@ test('the stall ask names the stall, and a ceiling under 5 above the total says 
     const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'mode-output-scoring', 'SKILL.md'), 'utf8');
     assert.match(skill, /the next revision can reach at most <ceiling> - <the needs line, why it stopped, or nothing closable left>/);
 });
-test('next --auto: revise first at the cap with a BLOCKER, then keep; accept with no BLOCKER; never answer (AC26, R19)', () => {
+test('next --auto: accept at a stop with or without a BLOCKER, never answer, never revise (R4)', () => {
     for (const t of [50, 52, 53]) graded('u1', { total: t, blocker: true, ceiling: 70 });
-    assert.strictEqual(next('u1', ['--auto'])[0]?.replace(/ask-continue \w+ /, ''), 'recommend revise');
+    assert.strictEqual(next('u1', ['--auto'])[0]?.replace(/ask-continue \w+ /, ''), 'recommend accept');
     assert.strictEqual(decide('u1', 'revise').status, 0); assert.strictEqual(next('u1', ['--auto'])[0], 'revise');
     graded('u1', { total: 54, blocker: true, ceiling: 70 });
-    assert.strictEqual(next('u1', ['--auto'])[0]?.replace(/ask-continue \w+ /, ''), 'recommend keep');
+    assert.strictEqual(next('u1', ['--auto'])[0]?.replace(/ask-continue \w+ /, ''), 'recommend accept');
     for (const t of [70, 72, 73]) graded('u2', { total: t, ceiling: 78 });                       // needs present
     assert.strictEqual(next('u2', ['--auto'])[0]?.replace(/ask-continue \w+ /, ''), 'recommend accept');
     assert.strictEqual(cli(['next', ...at('u3')]).status, 2);                                     // a slug never started
@@ -79,47 +79,41 @@ test('decide: answer writes nothing and attempt 2 waits for answers.md; answer i
     assert.strictEqual(decide('f1', 'answer').status, 2);
     assert.strictEqual(decide('f1', 'revise').status, 2);
 });
-// The fix-on-pass ask (the user's three zones, 2026-10-25): a pass under level + 15 holding a MATERIAL whose Fix is
-// [closable] is offered one more revision, recommended while a run is left; 95 and over, or no closable MATERIAL, releases.
+// R1: no fix-on-pass ask any more. A pass releases and names every MATERIAL and MINOR still open as `Fix before release:`, the
+// skill applies one ungraded fix pass, whatever the score and whether or not a run is left. A rounds.log an older run left on
+// an `asked ... offer-fix` or a `fixing` line is still read (an in-flight slug).
 const NEEDS_MATERIAL = '- [MATERIAL] M2 Owner unnamed. Failure: f Trigger: t Cost: c Evidence: e Fix: x [needs: the rollback owner]';
 const draftAt = (slug: string, id: string) => path.join(dir(slug), `${id}.draft.md`);
-test('next: a pass 80-94 with a closable MATERIAL offers the fix, recommended while a run is left; 95+, none closable or inline-plan release', () => {
-    const id = graded('w1', { total: 88, material: 'Rollback unnamed' });
-    const out = next('w1');
-    assert.deepStrictEqual(out, [`offer-fix ${id} recommend fix`, 'Fixable: Rollback unnamed',
-        'Scored: 88/100 (level 80) - fix offered - 1 run(s) - independent - designer-plan', 'Open: Rollback unnamed']);
-    const after = fs.readFileSync(log('w1'), 'utf8'); assert.match(after, new RegExp(`asked ${id} offer-fix\\n$`)); assert.doesNotMatch(after, /^released/m);
-    assert.deepStrictEqual(next('w1'), out); assert.strictEqual(fs.readFileSync(log('w1'), 'utf8'), after);
-    for (const [slug, total] of [['w2', 80], ['w3', 94]] as [string, number][]) {
-        const at80 = graded(slug, { total, material: 'Rollback unnamed' }); assert.strictEqual(next(slug)[0], `offer-fix ${at80} recommend fix`, slug);
+const oldOffer = (slug: string, id: string) => fs.appendFileSync(log(slug), `asked ${id} offer-fix\n`);
+test('next: a pass of any score releases at once, a MATERIAL or MINOR still open named as Fix before release; no offer-fix, no fixing line', () => {
+    for (const [slug, total] of [['w1', 88], ['w2', 80], ['w3', 94], ['w4', 95]] as [string, number][]) {
+        const id = graded(slug, { total, material: 'Rollback unnamed' });
+        assert.deepStrictEqual(next(slug), [`release ${id}`, `Scored: ${total}/100 (level 80) - 1 run(s) - independent - designer-plan`, 'Open: Rollback unnamed', 'Fix before release: MATERIAL Rollback unnamed'], slug);
+        assert.match(fs.readFileSync(log(slug), 'utf8'), new RegExp(`^released ${id}$`, 'm')); assert.doesNotMatch(fs.readFileSync(log(slug), 'utf8'), /offer-fix|fixing/);
     }
-    const top = graded('w4', { total: 95, material: 'Rollback unnamed' }); assert.strictEqual(next('w4')[0], `release ${top}`);
-    const owed = graded('w5', { total: 88, findings: [NEEDS_MATERIAL] }); assert.deepStrictEqual(next('w5').slice(0, 3), [`release ${owed}`,
-        'Scored: 88/100 (level 80) - 1 run(s) - independent - designer-plan', 'Open: Owner unnamed']);
+    const owed = graded('w5', { total: 88, findings: [NEEDS_MATERIAL] }); assert.deepStrictEqual(next('w5').slice(0, 4), [`release ${owed}`,
+        'Scored: 88/100 (level 80) - 1 run(s) - independent - designer-plan', 'Open: Owner unnamed', 'Fix before release: MATERIAL Owner unnamed']);
     const inline = graded('w6', { total: 88, material: 'Rollback unnamed', output: 'inline-plan' }); assert.strictEqual(next('w6')[0], `release ${inline}`);
-    const capped = graded('w7', { total: 88, material: 'Rollback unnamed' }); assert.strictEqual(next('w7', ['--rounds', '1'])[0], `offer-fix ${capped} recommend release`);
+    const capped = graded('w7', { total: 88, material: 'Rollback unnamed' }); assert.strictEqual(next('w7', ['--rounds', '1'])[0], `release ${capped}`);
+    assert.deepStrictEqual(next('w1'), next('w1'), 'a repeat call prints the same');
 });
-test('next --auto: the fix-on-pass recommendation is taken with no ask - fix while a run is left, else the release', () => {
+test('next --auto: a pass releases with the same Fix before release line - no fix round is asked', () => {
     const id = graded('y1', { total: 88, material: 'Rollback unnamed' });
-    assert.deepStrictEqual(next('y1', ['--auto']), [`fix ${id}`, 'Fixable: Rollback unnamed']);
-    assert.match(fs.readFileSync(log('y1'), 'utf8'), new RegExp(`asked ${id} offer-fix\\nfixing ${id}\\n$`));
-    assert.deepStrictEqual(next('y1', ['--auto']), [`fix ${id}`, 'Fixable: Rollback unnamed']);   // until the revision is graded
-    const capped = graded('y2', { total: 88, material: 'Rollback unnamed' });
-    assert.strictEqual(next('y2', ['--auto', '--rounds', '1'])[0], `release ${capped}`);
+    assert.deepStrictEqual(next('y1', ['--auto']), [`release ${id}`, 'Scored: 88/100 (level 80) - 1 run(s) - independent - designer-plan', 'Open: Rollback unnamed', 'Fix before release: MATERIAL Rollback unnamed']);
 });
-test('decide on an offer: fix marks fixing and next prints fix; release releases the graded draft; the other choices exit 2 either way', () => {
-    const id = graded('z1', { total: 88, material: 'Rollback unnamed' }); next('z1');
+test('decide on an old offer-fix line: fix marks fixing and next prints fix; release releases the graded draft; the other choices exit 2 either way', () => {
+    const id = graded('z1', { total: 88, material: 'Rollback unnamed' }); oldOffer('z1', id);
     assert.strictEqual(decide('z1', 'accept').status, 2); assert.strictEqual(decide('z1', 'keep').status, 2);
     const fix = decide('z1', 'fix'); assert.deepStrictEqual([fix.status, fix.stdout], [0, `fixing ${id}\n`]);
     assert.deepStrictEqual(next('z1'), [`fix ${id}`, 'Fixable: Rollback unnamed']);
-    const r = graded('z2', { total: 88, material: 'Rollback unnamed' }); next('z2');
+    const r = graded('z2', { total: 88, material: 'Rollback unnamed' }); oldOffer('z2', r);
     assert.strictEqual(decide('z2', 'release').stdout, `released ${r}\n`);
-    assert.deepStrictEqual(next('z2'), [`release ${r}`, 'Scored: 88/100 (level 80) - 1 run(s) - independent - designer-plan', 'Open: Rollback unnamed']);
+    assert.deepStrictEqual(next('z2'), [`release ${r}`, 'Scored: 88/100 (level 80) - 1 run(s) - independent - designer-plan', 'Open: Rollback unnamed'], 'the user took it as it is: no fix line');
     graded('z3', { total: 60, ceiling: 78 }); next('z3');                                          // a continue ask takes neither fix nor release
     for (const choice of ['fix', 'release']) assert.strictEqual(decide('z3', choice).status, 2, choice);
 });
-test('next after a fix: the revision goes out only when it passes with fewer MATERIAL findings, else the graded draft does, its path named', () => {
-    graded('g1', { total: 88, material: 'Rollback unnamed' }); next('g1'); decide('g1', 'fix');
+test('next after an old fixing line: the revision goes out only when it passes with fewer MATERIAL findings, else the graded draft does, its path named', () => {
+    const first = graded('g1', { total: 88, material: 'Rollback unnamed' }); oldOffer('g1', first); decide('g1', 'fix');
     const f = graded('g1', { total: 90 });
     const kept = next('g1');
     assert.deepStrictEqual(kept, [`release ${f}`, 'Scored: 90/100 (level 80) - 2 run(s) - independent - designer-plan',
@@ -129,11 +123,11 @@ test('next after a fix: the revision goes out only when it passes with fewer MAT
         ['g3', { total: 92, material: 'Rollback unnamed' }, 'the revision left 1 of 1 MATERIAL open'],
         ['g4', { total: 99, blocker: true }, 'the revision carries a BLOCKER']];
     for (const [slug, revision, why] of revisions) {
-        const orig = graded(slug, { total: 88, material: 'Rollback unnamed' }); next(slug); decide(slug, 'fix'); graded(slug, revision);
+        const orig = graded(slug, { total: 88, material: 'Rollback unnamed' }); oldOffer(slug, orig); decide(slug, 'fix'); graded(slug, revision);
         assert.deepStrictEqual(next(slug), [`release ${orig}`, 'Scored: 88/100 (level 80) - 2 run(s) - independent - designer-plan', 'Open: Rollback unnamed',
             `Fix: not kept - ${why} - release the draft at ${draftAt(slug, orig)}`], slug);
     }
-    graded('g5', { total: 88, material: 'Rollback unnamed' }); next('g5'); decide('g5', 'fix');
+    const o5 = graded('g5', { total: 88, material: 'Rollback unnamed' }); oldOffer('g5', o5); decide('g5', 'fix');
     const u = graded('g5', { total: 95, unsealed: true }); assert.strictEqual(next('g5')[0], `incomplete ${u}`);
     graded('g5', { total: 91, retryOf: u }); assert.strictEqual(next('g5')[0], `release ${u}`);       // the retry grades the same revision
 });
