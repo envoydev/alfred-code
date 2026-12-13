@@ -23,7 +23,7 @@ Issue / failure report
   -> fix decision gate: stop | resolver loop | single-domain fix | cross-domain fix
 ```
 
-Where a `scoring: on` line naming the root-cause verdict or a `scoring: stacked` line is in context, the FIRST action before releasing a diagnoser seat's report - routing on it, or embedding it in a task card - is the `mode-output-scoring` Skill call with output `root-cause`.
+Where an `alfred-code: scoring` line naming the root-cause verdict or a stacked `alfred-code: scoring` line is in context, the FIRST action before releasing a diagnoser seat's report - routing on it, or embedding it in a task card - is the `mode-output-scoring` Skill call with output `root-cause`.
 
 The strict rule:
 

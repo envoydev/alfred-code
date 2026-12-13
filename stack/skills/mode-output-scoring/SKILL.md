@@ -1,22 +1,22 @@
 ---
 name: mode-output-scoring
-description: "Use when a 'scoring: on' or 'scoring: stacked' line is in context and a plan, verdict or answer is drafted - grade it with a fresh seat before releasing it."
+description: "Use when an 'alfred-code: scoring' line is in context and a plan, verdict or answer is drafted - grade it with a fresh seat before releasing it."
 ---
 
 # Output scoring - grade before release
 
-A drafted output is graded by a fresh, read-only output-scoring seat that never saw the conversation, against the rubric of its kind, and released only when `scripts/scorecard.js` says it passed. The script does every sum, every verdict and every next move; the model writes the draft and TASK, dispatches the grader and does what the script prints. The level is a target, not a wall: when the draft cannot reach it, the user decides.
+A drafted output is graded by a fresh, read-only output-scoring seat that never saw the conversation, against the rubric of its kind, and released only when `scripts/scorecard.js` says it passed. The script does every sum, every verdict and every next move; the model writes the draft and TASK, dispatches the grader and does what the script prints. The level is a target, not a wall: when the draft cannot reach it, the user decides - and under auto-run the run accepts it, marked, after one fix pass.
 
 ## When to use
 
 - The scoring grades what a producer made and never stands in for one: a request to write, draft or produce a plan loads the plan-writing skill first, and its plan file is graded as `designer-plan`; `inline-plan` is only the execution strategy's plan for work this session builds now.
-- A `scoring: on (level <n>, rounds <r>, ...)` line is in context and a producer is about to release an output it names - a designer plan file, a root-cause verdict, an inline plan.
-- A `scoring: stacked for this request (...)` line is in context: whatever this request releases is graded, under its own rubric, or as `custom` when no producer ran.
+- An `alfred-code: scoring <level> rounds <r> (<source>...)` line, or `alfred-code: scoring <level> level <s> (<source>...)`, is in context and a producer is about to release an output it names - a designer plan file, a root-cause verdict, an inline plan. `rounds <r>` grades up to r runs; `level <s>` grades until the draft reaches the level, and stops after s rounds with no progress.
+- An `alfred-code: scoring <level> ... - stacked for this request - ...` line is in context: whatever this request releases is graded, under its own rubric, or as `custom` when no producer ran.
 - No such line in context: do nothing; the producer releases as today.
 - The switch: `/alfred-code:mode:scoring on` / `/alfred-code:mode:scoring off`, typed on its own line, turns the scoring on or off; on stays on, new sessions included, until the off command (with no hook running, for this conversation only). Typed with only a `--mode-*` token (a retired flag), this skill grades nothing: say in one line that the mode command replaced it, and stop.
 - Each producer carries the line that brings it here, in one of two shapes:
-  - automatic outputs: 'Where a `scoring: on` line naming <output> or a `scoring: stacked` line is in context, the FIRST action before releasing <output> is the `mode-output-scoring` Skill call with output `<name>`.'
-  - typed-only outputs: 'Where a `scoring: stacked` line is in context, the FIRST action before releasing <output> is the `mode-output-scoring` Skill call with output `<name>`.'
+  - automatic outputs: 'Where an `alfred-code: scoring` line naming <output> or a stacked `alfred-code: scoring` line is in context, the FIRST action before releasing <output> is the `mode-output-scoring` Skill call with output `<name>`.'
+  - typed-only outputs: 'Where a stacked `alfred-code: scoring` line is in context, the FIRST action before releasing <output> is the `mode-output-scoring` Skill call with output `<name>`.'
 - Not for a code diff - the review skills own those - and never inside a seat: the session that receives a seat's report grades what it writes or acts on.
 
 ## The loop
@@ -29,18 +29,19 @@ S="${CLAUDE_SKILL_DIR}/scripts/scorecard.js"
 node "$S" start --root "${CLAUDE_PROJECT_DIR}" --session "${CLAUDE_SESSION_ID}" --slug <slug> --output <output>
 ```
 
+Read the settings off the injected line and pass them to `start` and to every `next` (the `grade` call takes `--level` alone): `--level <n>` is the number after `scoring`; `--rounds <r>` where it says `rounds <r>`; `--end level --stall <s>` where it says `level <s>`. The script defaults to rounds 3 where none is passed.
+
 Every later call passes the same `--root`, `--session` and `--slug`.
 
-1. The output must be an automatic output a producer marked this cycle, or the cycle carries a `scoring: stacked` line. An ordinary reply is never graded and gets no line. Pick the output by what the request asked for before `start`; a `kind:` line that does not fit the request means a new slug under the right output.
+1. The output must be an automatic output a producer marked this cycle, or the cycle carries a stacked `alfred-code: scoring` line. An ordinary reply is never graded and gets no line. Pick the output by what the request asked for before `start`; a `kind:` line that does not fit the request means a new slug under the right output.
 2. `start`: `<slug>` from the output's subject, lower-case `[a-z0-9-]`, at most 64 characters, one slug per output. `--output` is the producer line's name. For `designer-plan` add `--target <docs-path>/work/plans/<feature>/<feature>.md`, the path the plan will be written to; for `inline-plan` add `--target` the plan file the draft names, when it names one. It prints `id:`, `draft:`, `score-file:`, `task:`, `inputs:`, `rubric:`, `attempt:` and `round:` (and `kind:` for `inline-plan`), and on the slug's first start writes `inputs.md`, the docs the grader is handed.
 3. Write TASK to the printed `task:` path before the first dispatch: the user's request and hard constraints verbatim (typos kept) and their answers to any question, never the author's reasoning, the alternatives weighed or a self-assessment. For a typed stack TASK is the text after the stacked skills, plus any constraint the user stated earlier for this request.
 4. Write the draft with the Write tool to the printed `draft:` path - round 0 the original, each later round the revision.
 5. Dispatch ONE new output-scoring seat per grade, exactly as the roster spells it - never a fork, never resumed, never told an earlier score, a finding or that this is a revision, and a brief names no file of the plan folder but the draft. The brief names the `task.md` path, the `inputs.md` path, the rubric path, the draft path, the seat's return format, and as its last line `score-file: <the printed score-file path>`. The hand-back hook writes the score file with its seal; never write or edit one. In an interactive session the seat runs in the background: the turn that dispatches it ends with the one line `Scoring <output> - the grader is running` and releases nothing; the loop resumes at the completion notification, and a message the user types meanwhile is answered without releasing the output. A seat that returns in the foreground hands its report back in the same turn: go on to step 6.
 6. `node "$S" grade <score file> --output <output> --level <n>`, the level from the injected line. Exit 2 (malformed) or 3 (no seal, or a broken one) is a failed grade: the Fallback's retry.
-7. `node "$S" next --root ... --session ... --slug <slug> --level <n> --rounds <r>`, plus `--auto` only while the user is away - auto-run is on (the `scoring: on` line names auto-run, or an `auto-run: on` line is in context) AND no prompt of theirs was typed in the last 10 minutes; a user at the terminal gets the plain ask, never the auto-shaped one - and do exactly what its first line says:
-   - `release <id>` - the pass below;
+7. `node "$S" next --root ... --session ... --slug <slug> --level <n> --rounds <r>` (or `--end level --stall <s>`), plus `--auto` whenever auto-run is on - the line names auto-run, or an `auto-run: on` line is in context - and do exactly what its first line says:
+   - `release <id>` - the pass below; where a `Fix before release:` line follows, step 8 first, ungraded;
    - `revise` - step 8, then `start` again (a new round), step 4 and step 5; a `From:` line under it names an earlier, higher-scoring draft and its findings - the revision starts from that draft and those findings, never the lower last one;
-   - `offer-fix <id> recommend <choice>` - Fix on a pass below; nothing is released yet;
    - `fix <id>` - step 8 over the findings its `Fixable:` line names, then `start` (a new round), step 4 and step 5;
    - `ask-continue <id> recommend <choice>` or `withhold-final <id> recommend <choice>` - Release and withhold below;
    - `final <id>` - the output stays withheld; say so with the lines it printed;
@@ -52,7 +53,7 @@ The files, under `<data root>/state/sessions/scoring/<session id>/<slug>/`: `tas
 
 ## Outputs
 
-The outputs, their producers, rubrics, runs and docs are the table in `references/outputs.md`. Each output runs up to the `rounds` of the injected line per attempt, `inline-plan` once; every grade counts as a run, a retry included. The rubric files sit beside it in `references/`; the seat reads them, the script reads their json block.
+The outputs, their producers, rubrics, runs and docs are the table in `references/outputs.md`. Each output runs up to the `rounds` of the injected line per attempt, `inline-plan` once; every grade counts as a run, a retry included. On a `level <s>` line there is no run cap: the attempt goes on until a pass or s rounds with no progress (`inline-plan` stays one run). The rubric files sit beside it in `references/`; the seat reads them, the script reads their json block.
 
 ## Typed stack
 
@@ -62,7 +63,8 @@ The outputs, their producers, rubrics, runs and docs are the table in `reference
 
 ## Release and withhold
 
-- `release`: the output goes where it goes today - the plan file to its path, the verdict into the findings file and the reply, the plan or the answer into the reply - followed by the `Scored:` line `next` printed and, when it printed one, the `Open:` line. After a fix, what goes out is the draft at the path its `Fix:` line names, and that line follows the others. A SELF grade never passes, so it never reaches `release` on its own: the user's accept releases it, and under auto-run `next` recommends `keep`, so the draft stays withheld for the user.
+- `release`: the output goes where it goes today - the plan file to its path, the verdict into the findings file and the reply, the plan or the answer into the reply - followed by the `Scored:` line `next` printed and, when it printed one, the `Open:` line. After a fix, what goes out is the draft at the path its `Fix:` line names, and that line follows the others. A SELF grade never passes, so it never reaches `release` on its own: the user's accept releases it, and under auto-run `next` recommends `accept`, which releases it marked SELF.
+- A `Fix before release:` line under `release` (a pass with MATERIAL or MINOR findings) lists them as `<severity> <title>`. Apply one UNGRADED fix pass to the draft before it goes out - step 8's dispositions, no new `start`, no new grade - and the reply's `Open:` line becomes `Fixed after the last grade: <the findings, each fixed or rejected with its evidence>`. Nothing is asked.
 - `ask-continue` / `withhold-final`: nothing is released or acted on - the plan file is not written to its real path, the work does not start, a flow does not route on the report, a pick's or an upgrade's ask is not put. The reply holds the `Scored: ... NOT PASSED ...` line `next` printed, then ONE AskUserQuestion call of at most 4 questions (plain-text options where the harness lacks the tool): the continue question first, then the open BLOCKERs, then the MATERIALs in rank order, one question each. Findings past the fourth are listed in the reply one line each with their fix, and go into `answers.md` as `recommended fix applied` unless the user's Other text says otherwise.
 
 The continue question, its numbers from `next`'s `Ceiling:` and `Findings:` lines:
@@ -77,7 +79,7 @@ The <output> scored <S>/100 (level <n>); the next revision can reach at most <ce
 
 - The option `next`'s `recommend` word names is the one marked `(Recommended)` and listed first; never pick it yourself.
 - 'Answer the open decisions' is left out in attempt 2 and under auto-run. On `withhold-final` the one question offers 'Accept it at <S>, marked' and 'Keep it withheld' only.
-- While the user is away (auto-run on and no typed prompt in the last 10 minutes; pass `--auto` to `next`) the call carries the continue question alone, with the `Findings:` line's count in place of the needs text: a finding's free text can carry a word that sends the whole ask to a person. On 'Revise once more' the revision applies each finding's recommended fix. A SELF round's recommendation is `keep`, never `accept`: only the user releases a SELF draft.
+- Under auto-run (`--auto` on `next`) no question is put: `next` recommends `accept` at every stop, a BLOCKER open or a SELF grade included, and prints a `Fix before release:` line with every finding of the best round under its withheld lines. Apply the ungraded fix pass to the best draft, run `decide --choice accept`, then `next`: the release is marked `accepted below the level` (SELF where the grade was). A finding with no honest fix is named as failed work in the reply - `keep` is the choice for that finding alone, never for the draft.
 
 Each finding question, BLOCKERs first, at most three:
 
@@ -96,17 +98,7 @@ Record the continue answer with `decide --choice <accept|revise|answer|keep>` - 
 
 ## Fix on a pass
 
-`offer-fix` comes on a pass under the level plus 15 that holds a MATERIAL finding one revision can close; a pass of 95 or over at the defaults, or one with nothing closable, is released at once. Nothing is released while it is asked: the reply holds the `Scored: ... fix offered ...` and `Open:` lines `next` printed, then ONE AskUserQuestion call (plain-text options where the harness lacks the tool):
-
-```ask
-The <output> passed at <S>/100 (level <n>) with <k> MATERIAL finding(s) one revision can close - <the Fixable line>. Fix them before it goes out?
-- 'Fix them first (Recommended)' - one revision and one more grade; the revision goes out only if it still passes with fewer MATERIAL findings, else this draft does
-- 'Use it as it is' - it goes out now at <S>, the findings named on its Open line
-```
-
-- On `recommend release` (no run left under the cap) 'Use it as it is' carries the mark and comes first, and 'Fix them first' says it buys one run past the cap.
-- Record the answer with `decide --choice <fix|release>`, then run `next` again: `fix` prints `fix <id>` (step 7), `release` the release.
-- Under auto-run no ask is put: `next` takes its own recommendation and prints `fix <id>` or the release.
+A pass is released at once; there is no offer and no ask (it was one until 2026-12-13). Where the pass holds MATERIAL or MINOR findings, `next` prints `release <id>` and a `Fix before release:` line, and the ungraded fix pass of Release and withhold applies. A log from an older run that still holds an `offer-fix` or `fixing` line is read as before: `decide --choice fix|release` answers it, and `fix <id>` still means step 8 over its `Fixable:` line, then a new round.
 
 ## Fallback
 
@@ -119,4 +111,5 @@ The <output> passed at <S>/100 (level <n>) with <k> MATERIAL finding(s) one revi
 - A plan file written, a verdict stamped or an answer sent while the line was in context, with no `Scored:` line.
 - A score file the author wrote with no `self:` line, or a total in the reply the script did not print.
 - A revise after `next` printed an ask, or an option marked `(Recommended)` that `next` did not name.
-- A plan file written or an output sent between an `offer-fix` and its `decide`.
+- A plan file written or an output sent while `next` printed a `Fix before release:` line the draft never took, or a reply whose `Open:` line still lists findings that were fixed.
+- A `--auto` stop that put a question, or kept the draft withheld on a BLOCKER or a SELF grade.

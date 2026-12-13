@@ -222,7 +222,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   U+2028 and U+2029 nobody types into a variable value; and the habits A/B grader's matchers (`skill-comply`) each need
   a new matcher in the grader, not shipped code.
 - **The mode block (mode commands v2 stage 3, 3.11.0; before it the auto-compact window per model of 2026-10-14).**
-  The six mode keys (`layout.MODE_KEYS`: `ALFRED_CODE_AUTO_RUN`, `_AUTO_COMPACT`, `_SCORING`, `_SCORING_LEVEL`, `_SCORING_ROUNDS`, `_GUARD_LEVEL`) in the
+  The eight mode keys (`layout.MODE_KEYS`: `ALFRED_CODE_AUTO_RUN`, `_AUTO_COMPACT`, `_SCORING`, `_SCORING_LEVEL`, `_SCORING_ROUNDS`, `_SCORING_END`, `_SCORING_STALL`, `_GUARD_LEVEL`) in the
   env of the checkout's own settings file (`layout.modeFile`: `<root>/.claude/settings.local.json`; a same-repository
   child and a worktree resolve to the top's) are the user's typed modes, and ONE writer holds them, `stack/hooks/
   mode-settings.mts writeModes(root, updates, env)`, which also writes Claude Code's `autoCompactEnabled` and
@@ -233,7 +233,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   still at the stack's own ledger hash taking its reseed row), and seeds no mode key into a local file with no
   `.variables`; after the pass one `refresh` call runs `writeModes` - `--auto-compact on` writes `1`, `off` removes the
   key, else a team's `1` (`.variables`, a chain member's included) is copied once into a file without the key; a
-  refused flag (`ctx.compactHeld`) copies nothing - and uninstall's `remove` takes the six keys out (an emptied file
+  refused flag (`ctx.compactHeld`) copies nothing - and uninstall's `remove` takes the eight keys out (an emptied file
   goes). `ALFRED_CODE_AUTO_COMPACT` is never seeded since 3.11.0 (`seed: false`, its `flag` the installer's own), and
   the `auto-compact-seed-retired` migration takes a seeded `0` out of `settings.json` and `.variables`. The settings
   pass writes no window any more: rows an earlier release ledgered (`managed-settings: <file>:modelSettings.<id>.

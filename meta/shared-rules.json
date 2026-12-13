@@ -8516,7 +8516,7 @@
       ]
     },
     "scoring-hook": {
-      "_note": "The producers' one line that sends an output through mode-output-scoring before it is released (spec section 6, R6): an automatic output's line names the `scoring: on` line and the stacked one, a typed-only output's only the stacked one; the skill's When to use states both shapes. issue-diagnoser's two lines (step 3 and 4a) share one site. mode-output-scoring sits in always.skills, so every producer that names it has it beside it.",
+      "_note": "The producers' one line that sends an output through mode-output-scoring before it is released (spec section 6, R6): an automatic output's line names the `alfred-code: scoring` ON line and the stacked one, a typed-only output's only the stacked one; the skill's When to use states both shapes. issue-diagnoser's two lines (step 3 and 4a) share one site. mode-output-scoring sits in always.skills, so every producer that names it has it beside it.",
       "owner": {
         "file": "stack/skills/mode-output-scoring/SKILL.md",
         "marker": "line is in context, the FIRST action before releasing"
