@@ -2,10 +2,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Args, FixOutcome, GradedRound, Round } from './scorecard-types.mts';
-import { ID_RE, NOISE_BAND, OUTPUTS, SELF_HELD, STALL } from './scorecard-constants.mts';
+import { ID_RE, MIN_RISE, OUTPUTS, SELF_HELD } from './scorecard-constants.mts';
 import { fail, hasOwnKey, present } from './scorecard-values.mts';
-import { isFile, levelOf, readLog, roundsOf, rubricFrom, slugContext } from './scorecard-effects.mts';
-import { bestOf, hasGrade, newestAttempt, roundsIn, rubricNameOf, writeScoring } from './scorecard-rounds.mts';
+import { endOf, isFile, levelOf, readLog, roundsOf, rubricFrom, slugContext, stallOf } from './scorecard-effects.mts';
+import { bestOf, fixBeforeRelease, flatRun, hasGrade, newestAttempt, roundsIn, rubricNameOf, writeScoring } from './scorecard-rounds.mts';
 
 export function runNext(args: Args): number {
   const ctx = slugContext(args);
@@ -17,6 +17,9 @@ export function runNext(args: Args): number {
   const rubric = rubricFrom({ rubric: args.rubric, output: log.output });
   const level = levelOf(args.level, process.env, ctx.root);
   const cap0 = OUTPUTS[outputName].runs === 1 ? 1 : roundsOf(args.rounds, process.env, ctx.root);
+  // `level` mode (R2): no run cap, it stops on a pass or a stall; an output that runs once (inline-plan) is always `rounds` mode.
+  const levelMode = OUTPUTS[outputName].runs !== 1 && endOf(args.end, process.env, ctx.root) === 'level';
+  const stallAt = stallOf(args.stall, process.env, ctx.root);
   const runs = log.grades.length;
   const attemptOf = (id: string): number => (log.grades.find((g) => g.id === id) || { attempt: newestAttempt(log) }).attempt;
   const roundNamed = (id: string): Round | null => roundsIn(ctx, log, attemptOf(id), rubric, level).find((r) => r.id === id) || null;
@@ -39,9 +42,10 @@ export function runNext(args: Args): number {
     return { round: r, line: `Fix: ${why ? `not kept - ${why}` : `kept - ${rev.open.length} of ${orig.open.length} MATERIAL left`} - release the draft at ${r.draft}` };
   };
   // A ceiling above the score with no decision capping it says why the loop stopped - the run cap (sc-7), a stall, a ceiling
-  // under the level or too few points closable - never 'nothing closable left' (E-batch minor: a stall said it).
+  // under the level or too few points closable - never 'nothing closable left' (E-batch minor: a stall said it). In `level`
+  // mode the stall is the only way the loop stops, so it is said whatever the ceiling.
   const withheld = (r: GradedRound, stopped = ''): string[] => [
-    `Ceiling: ${r.ceiling}/100 (level ${level}) - ${r.selfHeld ? [SELF_HELD, ...r.needs].join('; ') : r.needs.length ? r.needs.join('; ') : stopped && r.ceiling > r.value ? stopped : 'nothing closable left'}`,
+    `Ceiling: ${r.ceiling}/100 (level ${level}) - ${r.selfHeld ? [SELF_HELD, ...r.needs].join('; ') : r.needs.length ? r.needs.join('; ') : stopped && (levelMode || r.ceiling > r.value) ? stopped : 'nothing closable left'}`,
     `Findings: ${r.blocked.length} BLOCKER, ${r.open.length} MATERIAL`,
     `Scored: ${r.value}/100 (level ${level}) - NOT PASSED after ${runs} run(s) - withheld at ${r.draft}`,
   ];
@@ -52,7 +56,9 @@ export function runNext(args: Args): number {
     out.push(`final ${log.final}`, ...(hasGrade(named) ? withheld(named) : []));
   } else if (log.released) {
     named = roundNamed(log.released);
-    out.push(`release ${log.released}`, ...(hasGrade(named) ? released(named) : []));
+    // a pass names what the ungraded fix pass covers again on a repeat call, unless the user accepted below the level or answered an old offer
+    const again = hasGrade(named) && !log.accepted && !log.fixing && !log.offered.includes(log.released) ? fixBeforeRelease(named, ['MATERIAL', 'MINOR']) : [];
+    out.push(`release ${log.released}`, ...(hasGrade(named) ? released(named) : []), ...again);
     const fix = log.fixing && fixOutcome(log.fixing);
     if (fix && fix.line) out.push(fix.line);
   } else if (log.fixing) {
@@ -71,7 +77,8 @@ export function runNext(args: Args): number {
     const attempt = newestAttempt(log);
     const rounds = roundsIn(ctx, log, attempt, rubric, level);
     const graded = rounds.filter(hasGrade);
-    const passing = bestOf(graded.filter((r) => r.value >= level && !r.blocker));
+    // `level` mode releases only a full pass: the level or more with no BLOCKER and no MATERIAL open (R3)
+    const passing = bestOf(graded.filter((r) => r.value >= level && !r.blocker && (!levelMode || r.open.length === 0)));
     const last = present(rounds[rounds.length - 1]);
     // A revision starts from the best graded draft, not a lower last one (the user, 2026-10-27: a revision can score lower).
     const top = bestOf(graded);
@@ -80,24 +87,11 @@ export function runNext(args: Args): number {
     const bought = log.bought.filter((id) => ids.has(id)).length;
     const used = ids.size;
     const cap = cap0 + bought;
-    // The fix-on-pass offer (the user's three zones, 2026-10-25): a pass inside the noise band holding a MATERIAL whose Fix
-    // is [closable] is offered one more revision - recommended while a run is left, the release otherwise; 95 and over at
-    // the defaults, or nothing closable, releases at once. inline-plan runs once and is never offered.
-    const offer = passing && OUTPUTS[outputName].runs !== 1 && passing.value < level + NOISE_BAND && passing.fixable.length > 0;
-    const choice = used < cap ? 'fix' : 'release';
-    if (offer && !args.auto) {
-      named = passing;
-      if (!log.offered.includes(passing.id)) fs.appendFileSync(ctx.logFile, `asked ${passing.id} offer-fix\n`);
-      out.push(`offer-fix ${passing.id} recommend ${choice}`, `Fixable: ${passing.fixable.join('; ')}`, scored(passing, 'fix offered'), ...openLine(passing));
-    } else if (offer && choice === 'fix') {
-      // under --auto the script takes its own recommendation and puts no ask
-      named = passing;
-      fs.appendFileSync(ctx.logFile, `${log.offered.includes(passing.id) ? '' : `asked ${passing.id} offer-fix\n`}fixing ${passing.id}\n`);
-      out.push(`fix ${passing.id}`, `Fixable: ${passing.fixable.join('; ')}`);
-    } else if (passing) {
+    if (passing) {
+      // A pass goes out after one ungraded fix pass over what is still open - MATERIAL and MINOR, whatever the score (R1).
       named = passing;
       fs.appendFileSync(ctx.logFile, `released ${passing.id}\n`);
-      out.push(`release ${passing.id}`, ...released(passing));
+      out.push(`release ${passing.id}`, ...released(passing), ...fixBeforeRelease(passing, ['MATERIAL', 'MINOR']));
     } else if (!hasGrade(last)) {
       out.push(`incomplete ${last.id}`);
     } else if (new RegExp(`^bought ${ID_RE}$`).test(log.newest)) {
@@ -106,26 +100,28 @@ export function runNext(args: Args): number {
     } else {
       named = last;
       const before = graded.filter((r) => r.round < last.round).pop();
-      const gained = !before || last.value - before.value >= STALL;
-      if (used < cap && gained && last.ceiling >= level && last.ceiling >= last.value + STALL) {
+      const gained = !before || last.value - before.value >= MIN_RISE;
+      const stalled = levelMode && flatRun(graded) >= stallAt;
+      const goOn = levelMode ? !stalled : used < cap && gained && last.ceiling >= level && last.ceiling >= last.value + MIN_RISE;
+      if (goOn) {
         out.push('revise', ...from());
       } else {
         const best = present(bestOf(graded));
         named = best;
         const action = attempt === 1 ? 'ask-continue' : 'withhold-final';
-        // the recommendation is the script's, never the model's (R19)
+        // the recommendation is the script's, never the model's (R19); under --auto the user is away, so it is always accept (R4):
+        // the skill applies one ungraded fix pass over every finding, then releases marked
         let choice: string;
-        // under --auto no user answers, so a SELF draft is kept for the user: the accept would release it with no approval
-        const hold = best.self && !!args.auto;
-        if (action === 'withhold-final') choice = best.blocker || hold ? 'keep' : 'accept';
-        else if (best.needs.length && !best.selfHeld && !args.auto) choice = 'answer';
-        else if (!best.blocker) choice = hold ? 'keep' : 'accept';
+        if (args.auto) choice = 'accept';
+        else if (action === 'withhold-final') choice = best.blocker ? 'keep' : 'accept';
+        else if (best.needs.length && !best.selfHeld) choice = 'answer';
+        else if (!best.blocker) choice = 'accept';
         else choice = bought ? 'keep' : 'revise';
         const mark = `asked ${best.id} ${action}`;
         if (log.newest !== mark) fs.appendFileSync(ctx.logFile, `${mark}\n`);
-        const stopped = used >= cap ? 'the run cap is reached' : !gained ? `the last revision rose by under ${STALL}`
-          : last.ceiling < level ? 'the ceiling is under the level' : `under ${STALL} points closable`;
-        out.push(`${action} ${best.id} recommend ${choice}`, ...withheld(best, stopped));
+        const stopped = levelMode ? `the score did not improve for ${stallAt} rounds` : used >= cap ? 'the run cap is reached' : !gained ? `the last revision rose by under ${MIN_RISE}`
+          : last.ceiling < level ? 'the ceiling is under the level' : `under ${MIN_RISE} points closable`;
+        out.push(`${action} ${best.id} recommend ${choice}`, ...withheld(best, stopped), ...(args.auto ? fixBeforeRelease(best, ['BLOCKER', 'MATERIAL', 'MINOR']) : []));
       }
     }
   }

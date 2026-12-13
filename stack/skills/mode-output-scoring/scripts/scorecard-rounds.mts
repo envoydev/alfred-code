@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { GradedRound, GradeLine, OkGrade, PlanEngine, Round, RoundsLog, Rubric, ScoringDoc, ScoringEntry, ScoringRound, SlugContext } from './scorecard-types.mts';
-import { OUTPUTS, PLAN_DIR_RE } from './scorecard-constants.mts';
+import { MIN_BEST, OUTPUTS, PLAN_DIR_RE } from './scorecard-constants.mts';
 import { errorText, hasOwnKey, present, unique } from './scorecard-values.mts';
 import { failed, grade } from './scorecard-grade.mts';
 import { isDir, isFile, loader, planEngine } from './scorecard-effects.mts';
@@ -72,6 +72,25 @@ export function roundsIn(ctx: SlugContext, log: RoundsLog, attempt: number, rubr
 export const bestOf = (rounds: GradedRound[]): GradedRound | null => rounds.reduce<GradedRound | null>((best, r) => (best === null || r.value >= best.value ? r : best), null);
 // A round with at least one valid grade, so its value and ceiling are numbers.
 export const hasGrade = (r: Round | null): r is GradedRound => r !== null && r.valid.length > 0;
+
+// The `Fix before release:` line (R1, R4): the findings of a round with the given severities, as '<severity> <title>', joined
+// by '; ' (BLOCKERs first, then MATERIALs, then MINORs, each in file order) - none when the round has none, so no line is printed.
+export function fixBeforeRelease(r: Round, severities: string[]): string[] {
+  const items = severities.flatMap((severity) => r.findings.filter((f) => f.disposition !== 'discarded' && f.severity === severity).map((f) => `${f.severity} ${f.title}`));
+  return items.length ? [`Fix before release: ${items.join('; ')}`] : [];
+}
+// `level` mode's stall (R3): the length of the trailing run of graded rounds that made no progress. The first graded round is
+// progress; a later one is progress when it beats the best value before it by MIN_BEST or more, or holds fewer open MATERIALs
+// than the fewest any earlier round held.
+export function flatRun(graded: GradedRound[]): number {
+  let run = 0;
+  graded.forEach((r, i) => {
+    const before = graded.slice(0, i);
+    const progress = i === 0 || r.value - Math.max(...before.map((e) => e.value)) >= MIN_BEST || r.open.length < Math.min(...before.map((e) => e.open.length));
+    run = progress ? 0 : run + 1;
+  });
+  return run;
+}
 
 // scoring.json (PF1 D11): the plan folder's score file, docs/plan-folder-contract.md's shape, keys in its order. `prev`
 // is the file on disk or null; `rounds` this run's graded rounds. Entries of earlier runs stay first and untouched; this

@@ -52,6 +52,11 @@ export function setting(suffix: string, env: NodeJS.ProcessEnv = process.env, ro
 }
 export const levelOf = (value: unknown, env: NodeJS.ProcessEnv = process.env, root?: string): number => wholeIn(value, 60, 100, null) ?? wholeIn(setting('SCORING_LEVEL', env, root), 60, 100, 80);
 export const roundsOf = (value: unknown, env: NodeJS.ProcessEnv = process.env, root?: string): number => wholeIn(value, 1, 10, null) ?? wholeIn(setting('SCORING_ROUNDS', env, root), 1, 10, 3);
+// How the loop ends (R2): --end, else ALFRED_CODE_SCORING_END, else `rounds`; a word that is neither reads as the next source.
+const endWord = (value: unknown): 'rounds' | 'level' | null => { const s = String(value === undefined || value === null ? '' : value).trim().toLowerCase(); return s === 'rounds' || s === 'level' ? s : null; };
+export const endOf = (value: unknown, env: NodeJS.ProcessEnv = process.env, root?: string): 'rounds' | 'level' => endWord(value) ?? endWord(setting('SCORING_END', env, root)) ?? 'rounds';
+// The rounds in a row with no new best that stop a `level` loop: --stall, else ALFRED_CODE_SCORING_STALL, else 3.
+export const stallOf = (value: unknown, env: NodeJS.ProcessEnv = process.env, root?: string): number => wholeIn(value, 1, 10, null) ?? wholeIn(setting('SCORING_STALL', env, root), 1, 10, 3);
 
 // The rubric of --rubric, else of the --output row beside this script.
 export function rubricFrom(args: { rubric?: string | undefined; output?: string | null | undefined }): Rubric {

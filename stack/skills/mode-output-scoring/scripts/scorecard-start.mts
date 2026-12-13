@@ -5,7 +5,7 @@ import type { Args, SlugContext } from './scorecard-types.mts';
 import { ID_RE, OUTPUTS, RUN_BOOK_DOCS } from './scorecard-constants.mts';
 import type { OutputName } from './scorecard-constants.mts';
 import { fail, hasOwnKey, slash } from './scorecard-values.mts';
-import { hex, isDir, isFile, loader, readLog, roundsOf, setting, slugContext } from './scorecard-effects.mts';
+import { endOf, hex, isDir, isFile, loader, readLog, roundsOf, setting, slugContext } from './scorecard-effects.mts';
 import { draftOf, newestAttempt } from './scorecard-rounds.mts';
 
 // inputs.md (R26): each doc of the output's row that exists, a folder entry when the folder exists, the --target file,
@@ -62,11 +62,13 @@ export function runStart(args: Args): number {
     draftId = id;
   }
   // The run cap next holds (sc-6; spec 5.5: every grade line is one run, a regrade included): --rounds, else
-  // ALFRED_CODE_SCORING_ROUNDS, else 3 (inline-plan runs once), plus the attempt's bought runs. A retry of an incomplete
+  // ALFRED_CODE_SCORING_ROUNDS, else 3 (inline-plan runs once), plus the attempt's bought runs; `--end level` has no cap. A retry of an incomplete
   // grade is next's own order, and so is a revision next owes - the newest line a `bought`, or the fix-on-pass
   // revision not yet graded - so those start past it.
   const owed = log && (new RegExp(`^bought ${ID_RE}$`).test(log.newest) || (log.fixing && log.grades.length === log.fixing.at));
-  if (log && !args['retry-of'] && !owed) {
+  // `level` mode (R2) has no run cap; an output that runs once is always `rounds` mode
+  const noCap = OUTPUTS[output].runs !== 1 && endOf(args.end, process.env, ctx.root) === 'level';
+  if (log && !args['retry-of'] && !owed && !noCap) {
     const ids = new Set(log.grades.filter((g) => g.attempt === attempt).map((g) => g.id));
     const cap = (OUTPUTS[output].runs === 1 ? 1 : roundsOf(args.rounds, process.env, ctx.root)) + log.bought.filter((x) => ids.has(x)).length;
     if (ids.size >= cap) fail(2, `slug ${ctx.slug} has used its run cap of ${cap} in attempt ${attempt} - run next and put its ask; a run past the cap starts only after decide --choice revise`);

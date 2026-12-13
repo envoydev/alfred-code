@@ -117,7 +117,33 @@
       "default": "3",
       "renamed_from": "ALFRED_CODE_SCORER_ROUNDS",
       "ask": false,
-      "what": "mode-output-scoring: the most grading runs one attempt may spend, a whole number from 1 to 10 (anything else reads as 3). Every run counts - a retry of a malformed grade included; an inline plan always gets one, and each extra run the user buys at the continue ask adds one. `/alfred-code:mode:scoring on 90 3` saves it in the checkout's mode file, which outranks this variable.",
+      "what": "mode-output-scoring: the most grading runs one attempt may spend, a whole number from 1 to 10 (anything else reads as 3). Every run counts - a retry of a malformed grade included; an inline plan always gets one, and each extra run the user buys at the continue ask adds one. `/alfred-code:mode:scoring on 90 rounds 3` saves it in the checkout's mode file, which outranks this variable.",
+      "validate": {
+        "type": "int",
+        "min": 1,
+        "max": 10
+      }
+    },
+    {
+      "key": "ALFRED_CODE_SCORING_END",
+      "default": "rounds",
+      "ask": false,
+      "seed": false,
+      "what": "mode-output-scoring: how the loop ends. `rounds` (the default) stops at the first of the run cap ALFRED_CODE_SCORING_ROUNDS, a revision that rose by under 5, a ceiling under the level, or under 5 points closable. `level` keeps grading until the output passes - the level or more with no BLOCKER and no MATERIAL open - or ALFRED_CODE_SCORING_STALL graded rounds in a row make no progress; it has no run cap. An inline plan always runs once. Anything else reads as `rounds`. Never seeded. `/alfred-code:mode:scoring on 90 level 3` saves it in the checkout's mode file, which outranks this variable.",
+      "validate": {
+        "type": "enum",
+        "values": [
+          "rounds",
+          "level"
+        ]
+      }
+    },
+    {
+      "key": "ALFRED_CODE_SCORING_STALL",
+      "default": "3",
+      "ask": false,
+      "seed": false,
+      "what": "mode-output-scoring: in `level` mode (ALFRED_CODE_SCORING_END), the graded rounds in a row with no progress that stop the loop below the level, a whole number from 1 to 10 (anything else reads as 3). A round is progress when its score beats the best before it by 1 point or more, or it holds fewer open MATERIAL findings than any round before it. Never seeded. `/alfred-code:mode:scoring on 90 level 3` saves it in the checkout's mode file, which outranks this variable.",
       "validate": {
         "type": "int",
         "min": 1,

@@ -84,7 +84,7 @@ interface BlockRecord { decision?: unknown; reason?: unknown; cls?: unknown; rou
 interface BlockOutput { hookEventName: 'PreToolUse'; permissionDecision: 'ask' | 'deny'; permissionDecisionReason: string; additionalContext?: string; updatedInput?: Payload }
 interface Verdict { decision: string; said: string; hookSpecificOutput: BlockOutput }
 interface ToolResult { found: boolean; isError?: boolean; text?: string }
-interface ScoringState { usable: boolean; on: boolean; level: number; rounds: number; outputs: string[]; ignored: string[]; source: string; copy: string | null }
+interface ScoringState { usable: boolean; on: boolean; level: number; rounds: number; end: 'rounds' | 'level'; stall: number; outputs: string[]; ignored: string[]; source: string; copy: string | null }
 interface ScanBudget { limits: { bytes: number; depth: number; gitJudged: number }; take(n: unknown): boolean; over(): boolean; deep(depth: number): boolean; judge(): boolean; readonly why: string; readonly bytes: number }
 interface SnapshotLimits { files: number; bytes: number; total: number; kept: number; prefix: string }
 interface SnapshotOptions { env?: Env | undefined; now?: number | undefined; toolUseId?: string | null | undefined; targets?: readonly string[] | null | undefined; limits?: SnapshotLimits | undefined }
@@ -2080,6 +2080,9 @@ function wholeIn(value: unknown, min: number, max: number, otherwise: number): n
 }
 export const scoringLevel = (env: Env = process.env): number => wholeIn(envOf(env, 'SCORING_LEVEL'), 60, 100, 80);
 export const scoringRounds = (env: Env = process.env): number => wholeIn(envOf(env, 'SCORING_ROUNDS'), 1, 10, 3);
+// How the scoring loop ends (R2): `level` or, for anything else, `rounds`; and the rounds in a row with no progress that stop `level`.
+export const scoringEnd = (env: Env = process.env): 'rounds' | 'level' => (String(envOf(env, 'SCORING_END') ?? '').trim().toLowerCase() === 'level' ? 'level' : 'rounds');
+export const scoringStall = (env: Env = process.env): number => wholeIn(envOf(env, 'SCORING_STALL'), 1, 10, 3);
 // The csv read case-insensitively and trimmed; a name outside the three is reported back. Unset, empty (an empty value is
 // unset, as layout.mts valueIn reads it) or a list naming no valid output is the catalog default, plan files only (B1,
 // 2026-11-03): all three names grade every output.
@@ -2119,10 +2122,10 @@ function scoringSource(root: string, env: Env): string
 }
 export function scoringState(root: string, sessionId: unknown, env: Env = process.env): ScoringState
 {
-    const state: ScoringState = { usable: false, on: false, level: 80, rounds: 3, outputs: [...SCORING_AUTOMATIC], ignored: [], source: 'env', copy: null };
+    const state: ScoringState = { usable: false, on: false, level: 80, rounds: 3, end: 'rounds', stall: 3, outputs: [...SCORING_AUTOMATIC], ignored: [], source: 'env', copy: null };
     try
     {
-        Object.assign(state, { level: scoringLevel(env), rounds: scoringRounds(env), ...scoringOutputs(env) });
+        Object.assign(state, { level: scoringLevel(env), rounds: scoringRounds(env), end: scoringEnd(env), stall: scoringStall(env), ...scoringOutputs(env) });
         state.source = scoringSource(root, env);
         if (standDown('communication-reminder', env, []) || partOff('communication-reminder', 'scoring', env)
             || standDown('guard-stop-contract', env, []) || partOff('guard-stop-contract', 'scoring', env)) return state;
