@@ -14,7 +14,7 @@ interface ModeFlags
 {
     commands: string[]; family: boolean; run: string[]; request: string; autoRun: string | null; scoring: string | null;
     compact: string | null; guardLevel: string | null; mode: string | null; extra: boolean; flagOnly: boolean; old: string[];
-    level: string | null; rounds: string | null;
+    level: string | null; rounds: string | null; end: string | null; stall: string | null;
 }
 interface Prelude
 {
@@ -33,7 +33,7 @@ interface Prelude
 const require = createRequire(import.meta.url);
 const { modeFlags, autoRunRefusal, runMarkerFile, runMarkerSkill, writeRunMarker, otherSessionLive, FLOW_FAMILY_RE } = require('../stack/hooks/hook-prelude.mts') as Prelude;
 
-const EMPTY: ModeFlags = { commands: [], family: false, run: [], request: '', autoRun: null, scoring: null, compact: null, guardLevel: null, mode: null, extra: false, flagOnly: false, old: [], level: null, rounds: null };
+const EMPTY: ModeFlags = { commands: [], family: false, run: [], request: '', autoRun: null, scoring: null, compact: null, guardLevel: null, mode: null, extra: false, flagOnly: false, old: [], level: null, rounds: null, end: null, stall: null };
 
 // The 2.2.0 old prefix, built at run time: the rename sweep fails any tracked file that spells an old name.
 const OLD_FLOW = ['alfred', 'task-solve'].join('-');
@@ -92,6 +92,33 @@ const ROWS: [string, Partial<ModeFlags>][] = [
     [`${AUTO} on 75`, { autoRun: null, level: null, extra: true }],
     [`${COMPACT} off 75`, { compact: null, level: null, extra: true }],
     ['<command-name>/alfred-code:mode:scoring</command-name>\n<command-args>on 75</command-args>', { scoring: 'on', level: '75', extra: false }],
+    // the end slot (R7): after on or off, an optional level, then `level [stall]`, `round(s) <n>` or a bare number (rounds)
+    [`${SCORING} on 90 level 3`, { scoring: 'on', level: '90', end: 'level', stall: '3', rounds: null, extra: false }],
+    [`${SCORING} on 90 level`, { scoring: 'on', level: '90', end: 'level', stall: null, rounds: null, extra: false }],
+    [`${SCORING} on 90 round 5`, { scoring: 'on', level: '90', end: 'rounds', rounds: '5', stall: null, extra: false }],
+    [`${SCORING} on 90 rounds 5`, { scoring: 'on', level: '90', end: 'rounds', rounds: '5', extra: false }],
+    [`${SCORING} on 90 5`, { scoring: 'on', level: '90', end: 'rounds', rounds: '5', extra: false }],
+    [`${SCORING} on 90`, { scoring: 'on', level: '90', end: null, rounds: null, stall: null, extra: false }],
+    [`${SCORING} on level 3`, { scoring: 'on', level: null, end: 'level', stall: '3', extra: false }],
+    [`${SCORING} on level`, { scoring: 'on', level: null, end: 'level', stall: null, extra: false }],
+    [`${SCORING} on rounds 5`, { scoring: 'on', level: null, end: 'rounds', rounds: '5', extra: false }],
+    [`${SCORING} off 90 LEVEL 3`, { scoring: 'off', level: '90', end: 'level', stall: '3', extra: false }],
+    [`${SCORING} ON 90 Rounds 5`, { scoring: 'on', level: '90', end: 'rounds', rounds: '5', extra: false }],
+    [`${SCORING} on 90 level 0`, { scoring: 'on', end: 'level', stall: '0', extra: false }],
+    [`${SCORING} on 90 level 11`, { scoring: 'on', end: 'level', stall: '11', extra: false }],
+    [`${SCORING} on 90 rounds 11`, { scoring: 'on', end: 'rounds', rounds: '11', extra: false }],
+    [`${SCORING} on 90 level 3 4`, { scoring: null, end: null, stall: null, level: null, extra: true }],
+    [`${SCORING} on 90 level x`, { scoring: null, end: null, stall: null, extra: true }],
+    [`${SCORING} on 90 rounds`, { scoring: null, end: null, rounds: null, extra: true }],
+    [`${SCORING} on 90 round x`, { scoring: null, end: null, rounds: null, extra: true }],
+    [`${SCORING} on 90 rounds 5 6`, { scoring: null, end: null, rounds: null, extra: true }],
+    [`${SCORING} on 90 sideways`, { scoring: null, end: null, level: null, extra: true }],
+    [`${SCORING} on 90 5 level`, { scoring: null, end: null, extra: true }],
+    [`${SCORING} on level 3 90`, { scoring: null, end: null, extra: true }],
+    [`${SCORING} on 90 stall 3`, { scoring: null, end: null, stall: null, extra: true }],
+    [`${AUTO} on level`, { autoRun: null, end: null, extra: true }],
+    [`${COMPACT} off level 3`, { compact: null, end: null, stall: null, extra: true }],
+    ['<command-name>/alfred-code:mode:scoring</command-name>\n<command-args>on 90 level 3</command-args>', { scoring: 'on', level: '90', end: 'level', stall: '3', extra: false }],
     // a retired flag switches nothing: the leading run is stripped into `old`
     ['/task-solve --mode-auto-run-on X', { family: true, autoRun: null, scoring: null, mode: null, old: ['--mode-auto-run-on'], run: ['--mode-auto-run-on'], request: 'X', flagOnly: false }],
     ['/task-solve --mode-auto-run-off X', { autoRun: null, old: ['--mode-auto-run-off'], request: 'X' }],

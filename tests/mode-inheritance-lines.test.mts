@@ -143,13 +143,13 @@ test('the context line keeps its own wording where the child holds the auto-run 
 test('the bare scoring line and its context line name the member the scoring is inherited from', { skip: SKIP_GIT }, () =>
 {
     const { child } = pair({ [K('SCORING')]: '1', [K('SCORING_LEVEL')]: '90' });
-    assert.ok(reminder(child, '/alfred-code:mode:scoring').startsWith('[mode] scoring is ON (from ..) (level 90, rounds 3)'));
-    assert.match(reminder(child, 'hello'), /scoring: on \(level 90, rounds 3, inherited from \.\.\)/);
+    assert.ok(reminder(child, '/alfred-code:mode:scoring').startsWith('[mode] alfred-code: scoring 90 rounds 3 (from ..)'));
+    assert.match(reminder(child, 'hello'), /alfred-code: scoring 90 rounds 3 \(inherited from \.\.\)/);
 });
 
 test('the bare scoring line says OFF with the member where the root holds ALFRED_CODE_SCORING=0', { skip: SKIP_GIT }, () =>
 {
-    assert.ok(reminder(pair({ [K('SCORING')]: '0' }).child, '/alfred-code:mode:scoring').startsWith('[mode] scoring is OFF (from ..)'));
+    assert.ok(reminder(pair({ [K('SCORING')]: '0' }).child, '/alfred-code:mode:scoring').startsWith('[mode] alfred-code: scoring off (from ..)'));
 });
 
 test('an inherited 1 whose member file git cannot vouch for is said as OFF with the member named', { skip: SKIP_LINK }, () =>
@@ -165,9 +165,9 @@ test('an inherited 1 whose member file git cannot vouch for is said as OFF with 
 test('a scoring flag typed in the child is its own value: no member is named on its lines', { skip: SKIP_GIT }, () =>
 {
     const off = reminder(pair({ [K('SCORING')]: '0' }).child, '/alfred-code:mode:scoring off');
-    assert.ok(off.startsWith('[mode] scoring is OFF (level 80, rounds 3 kept)'), off.slice(0, 80));
+    assert.ok(off.startsWith('[mode] alfred-code: scoring off (80 rounds 3 kept)'), off.slice(0, 80));
     const on = reminder(pair({ [K('SCORING')]: '1' }).child, '/alfred-code:mode:scoring on 90');
-    assert.ok(on.startsWith('[mode] scoring is ON (level 90, rounds 3)'), on.slice(0, 80));
+    assert.ok(on.startsWith('[mode] alfred-code: scoring 90 rounds 3'), on.slice(0, 80));
     assert.doesNotMatch(on, /inherited from|\(from /);
 });
 
@@ -204,6 +204,6 @@ test('a session started in a sub-folder of the child names no member for a scori
     const src = path.join(child, 'src');
     fs.mkdirSync(src);
     const context = reminder(src, 'hello');
-    assert.doesNotMatch(context, /scoring: on \([^)]*inherited from/, context.slice(0, 400));
+    assert.doesNotMatch(context, /alfred-code: scoring \d+ rounds \d+ \([^)]*inherited from/, context.slice(0, 400));
     assert.notStrictEqual(scoringSource(src).source === 'inherited from ..' && scoringSource(src).on, true);
 });

@@ -82,7 +82,7 @@ test('every rubric carries the attached severity, caps and the five-field findin
 
 test('SKILL.md: the description, the session-id layout line, the roster clause, the asks, the stack form and the auto-mode text', () => {
     const { front, body } = split(read('stack/skills/mode-output-scoring/SKILL.md'));
-    assert.match(front, /^description: "Use when a 'scoring: on' or 'scoring: stacked' line is in context and a plan, verdict or answer is drafted - grade it with a fresh seat before releasing it\."$/m);
+    assert.match(front, /^description: "Use when an 'alfred-code: scoring' line is in context and a plan, verdict or answer is drafted - grade it with a fresh seat before releasing it\."$/m);
     assert.ok(!/^context: fork$/m.test(front), 'never forked - a fork ends a typed stack');
     assert.match(body, /--session "\$\{CLAUDE_SESSION_ID\}"/);
     assert.match(body, /--root "\$\{CLAUDE_PROJECT_DIR\}"/);
@@ -90,20 +90,27 @@ test('SKILL.md: the description, the session-id layout line, the roster clause, 
     assert.match(body, /```ask\n[^\n]+\?\n- 'Answer the open decisions \(Recommended\)' - /);
     assert.ok(body.includes("'Keep it withheld'") && body.includes('decide --choice'), 'the continue ask and its record');
     assert.ok(body.includes('/<producer> /mode-output-scoring <request>'), 'the typed stack form');
-    assert.ok(body.includes('the continue question alone') && body.includes('`task:` path') && body.includes('--auto'), 'auto-mode and TASK');
+    assert.ok(body.includes('no question is put') && body.includes('`task:` path') && body.includes('--auto'), 'auto-mode and TASK');
     assert.ok(body.includes('references/outputs.md'), 'the outputs table');
     assert.ok(read('docs/alfred-code.html').includes('mode-output-scoring/references/outputs.md'), 'the HTML links the table (AC28)');
 });
 
-// `--auto` follows presence, not the mode alone: the same away rule the hooks use (no typed prompt in the last 10 minutes), so a user
-// at the terminal gets the plain continue ask.
-test('SKILL.md passes --auto to next only while the user is away: auto-run on and no typed prompt in the last 10 minutes', () => {
+// `--auto` follows auto-run alone (R5, 2026-12-13): the 'no typed prompt in the last 10 minutes' test left the skill, so a user at the
+// terminal with auto-run on gets the auto-shaped stop too, and the run accepts.
+test('SKILL.md passes --auto to next whenever auto-run is on, with no away test', () => {
     const body = squash(split(read('stack/skills/mode-output-scoring/SKILL.md')).body);
-    assert.ok(body.includes('plus `--auto` only while the user is away - auto-run is on'), 'the pass rule names the away condition');
-    assert.ok(body.includes('no prompt of theirs was typed in the last 10 minutes'), 'the away rule is the hooks\' 10 minutes');
-    assert.ok(body.includes('a user at the terminal gets the plain ask, never the auto-shaped one'));
-    assert.ok(body.includes('While the user is away (auto-run on and no typed prompt in the last 10 minutes; pass `--auto` to `next`)'), 'the auto-shape paragraph names it too');
-    assert.ok(!body.includes('plus `--auto` when auto-run is on'), 'the mode-only rule is gone');
+    assert.ok(body.includes('plus `--auto` whenever auto-run is on'), 'the pass rule names auto-run alone');
+    assert.ok(!body.includes('10 minutes') && !body.includes('typed prompt') && !body.includes('while the user is away'), 'the away test is gone');
+    assert.ok(body.includes('no question is put') && body.includes('`next` recommends `accept` at every stop'), 'the auto stop accepts');
+    assert.ok(body.includes('`Fix before release:`') && body.includes('`Fixed after the last grade: '), 'the ungraded fix pass and its reply line');
+    assert.ok(!body.includes('plus `--auto` only while'), 'the away rule is gone');
+});
+
+test('SKILL.md: the injected line carries the settings the run passes on, and no offer-fix ask remains', () => {
+    const body = squash(split(read('stack/skills/mode-output-scoring/SKILL.md')).body);
+    for (const flag of ['`--level <n>`', '`--rounds <r>`', '`--end level --stall <s>`']) assert.ok(body.includes(flag), flag);
+    assert.ok(!body.includes('scoring: on') && !body.includes('scoring: stacked'), 'the old line forms are gone');
+    assert.ok(!/- 'Fix them first/.test(body) && !body.includes('`offer-fix <id> recommend'), 'no fix ask is put any more');
 });
 
 // The A/B's phase 3 (2026-10-28): a round-0 finding asked for a repeat cancel to be ruled on, the revision added a reject
@@ -126,7 +133,7 @@ test('each producer carries the scoring line with its output, in the shape its r
     for (const [file, output, automatic] of PRODUCER_SITES) {
         const text = squash(read(file));
         assert.ok(text.includes('line is in context, the FIRST action before releasing') && text.includes(`Skill call with output \`${output}\``), file);
-        assert.strictEqual(text.includes('`scoring: on` line naming'), automatic, `${file}: automatic ${automatic}`);
+        assert.strictEqual(text.includes('`alfred-code: scoring` line naming'), automatic, `${file}: automatic ${automatic}`);
     }
     const diag = read('stack/skills/issue-diagnoser/SKILL.md');
     assert.strictEqual((diag.match(/Skill call with output `root-cause`/g) || []).length, 2);

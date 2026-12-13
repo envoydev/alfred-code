@@ -2582,6 +2582,21 @@ test('mode command: anything but on or off changes nothing', () =>
     assert.ok(!fs.existsSync(p.gate) && rawMode(p) === null && !rows(p, 'x1').length);
 });
 
+// R7: a scoring command with a bad end - a missing number after round(s), an unknown word, a word where a number goes - says what the command takes
+const SCORING_CMD = '/alfred-code:mode:scoring';
+const SCORING_GRAMMAR = '[mode] scoring takes on or off, then a level from 60 to 100, then level [stall], rounds <n> or <n> - nothing changed';
+test('mode command: a scoring line with a bad end says the grammar and changes nothing', () =>
+{
+    const p = project();
+    const t = transcript();
+    for (const text of ['on 90 rounds', 'on 90 round x', 'on 90 level x', 'on 90 sideways', 'on 90 level 3 4', 'off 90 5 level', 'ON 90 stall 3'])
+        assert.strictEqual(modeLine(p, 'x3', `${SCORING_CMD} ${text}`, t), SCORING_GRAMMAR, text);
+    assert.strictEqual(modeLine(p, 'x3', `<command-name>${SCORING_CMD}</command-name>\n<command-args>on 90 rounds</command-args>`, t), SCORING_GRAMMAR, 'the tagged form too');
+    assert.strictEqual(modeLine(p, 'x3', `${SCORING_CMD} /task-solve x`, t), TYPE_ALONE, 'a second command keeps the old line');
+    assert.strictEqual(modeLine(p, 'x3', `${SCORING_CMD} on 90 level 3`, t), '', 'a good line is the answer hook\'s to say');
+    assert.ok(rawMode(p) === null, 'nothing switched');
+});
+
 // session audit 2026-11-27, S06: '/alfred-code:mode:auto-run om' got 'type the command alone on its line', which says
 // nothing of the typo. One mistyped word is named, with the two words the command takes.
 test('mode command: a mistyped word is named and the command is told its on and off', () =>
@@ -2705,11 +2720,11 @@ test('old flag: the answer hook\'s scoring switch and ON line read no retired fl
     const switches = () => (rawMode(p) === null ? [] : ['the mode file']);   // v2: a scoring switch is the mode file's
     for (const text of ['go --mode-output-scorer-on', '/task-solve fix x --mode-output-scorer-on', '/task-solve --mode-output-scorer-on x', '/mode-output-scoring --mode-output-scorer-on',
         '/review-code --mode-output-scorer-on x', 'what does `/task-solve --mode-output-scorer-on` do', '--score-on', '/task-solve --score-on x'])
-        assert.doesNotMatch(said('g1', text, '0'), /scoring: on|\[mode\]/, text);
+        assert.doesNotMatch(said('g1', text, '0'), /alfred-code: scoring \d|\[mode\]/, text);
     assert.deepStrictEqual(switches(), [], 'no scoring switch written');
-    assert.match(said('g1', '/task-solve --mode-output-scorer-off x', '1'), /scoring: on \(level 80, rounds 3, env\)/, 'a retired off flag leaves the scoring on');
-    assert.doesNotMatch(said('g2', '/mode-output-scoring --mode-output-scorer-on', '0'), /scoring: stacked/, 'a retired flag alone is no stacked request');
-    assert.match(said('g2', '/mode-output-scoring --mode-output-scorer-on explain x', '0'), /scoring: stacked for this request/, 'a request behind it still is');
+    assert.match(said('g1', '/task-solve --mode-output-scorer-off x', '1'), /alfred-code: scoring 80 rounds 3 \(env\)/, 'a retired off flag leaves the scoring on');
+    assert.doesNotMatch(said('g2', '/mode-output-scoring --mode-output-scorer-on', '0'), / - stacked for this request/, 'a retired flag alone is no stacked request');
+    assert.match(said('g2', '/mode-output-scoring --mode-output-scorer-on explain x', '0'), / - stacked for this request/, 'a request behind it still is');
     for (const line of ['/review-code --mode-auto-run-on X', '/task-solve --mode-auto-run-on X', '/habits-explain-topic --mode-output-scorer-on X', '/task-solve --auto-mode --score-on X'])
         assert.strictEqual(answer('g3', line, '0').systemMessage, undefined, line);
     autoStamp(p, 'g4');

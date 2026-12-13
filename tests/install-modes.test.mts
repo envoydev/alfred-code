@@ -334,3 +334,46 @@ test('the order: an older local install\'s ledgered windows give way to the ones
     assert.strictEqual(stepAt(steps, 1).data.autoCompactEnabled, true);
     assert.doesNotMatch(stepAt(steps, 1).ledger, /modelSettings\./, 'no window row left in the ledger');
 });
+
+// The scoring end and stall (2026-12-13) are mode keys: typed by the user, never seeded, kept through an update, taken out by uninstall.
+const END = 'ALFRED_CODE_SCORING_END';
+const STALL = 'ALFRED_CODE_SCORING_STALL';
+test('the scoring end and stall are mode keys, and an install seeds neither', POSIX_ONLY, () =>
+{
+    assert.ok(layout.MODE_KEYS.includes(END) && layout.MODE_KEYS.includes(STALL));
+    const { out, result } = seedRun(['install'], SEL, { plugins: PLUGINS, args: scopeArgs('local'), prepare: ignoreLocal, inspect: (repo) => ({ env: local(repo).env || {}, vars: varsOf(repo) }) });
+    for (const key of [END, STALL]) assert.ok(!Object.hasOwn(result.env, key) && !Object.hasOwn(result.vars, key), `${key} is not seeded\n${out}`);
+});
+test('an update keeps both keys as typed, and a second run changes nothing', POSIX_ONLY, () =>
+{
+    const { outs, steps } = seedRun(['install', 'update', 'update'], SEL, {
+        plugins: PLUGINS, args: [scopeArgs('local'), scopeArgs('local', ['--installed-only']), scopeArgs('local', ['--installed-only'])],
+        prepare: (repo) => { ignoreLocal(repo); putLocal(repo, { env: { MY_KEY: 'a', ALFRED_CODE_SCORING: '1', ALFRED_CODE_SCORING_LEVEL: '90', [END]: 'level', [STALL]: '4' } }); },
+        each: (repo) => ({ text: readOr(localFile(repo)), env: local(repo).env || {} }),
+    });
+    for (const n of [0, 1, 2]) assert.deepStrictEqual(pick(stepAt(steps, n).env, [END, STALL, 'MY_KEY']), { [END]: 'level', [STALL]: '4', MY_KEY: 'a' }, nth(outs, n));
+    assert.strictEqual(stepAt(steps, 2).text, stepAt(steps, 1).text, 'a re-run is byte-identical');
+});
+test('an update over the last release keeps both keys', skipWithout('v3.25.2'), () =>
+{
+    const exp = releaseExport('v3.25.2');
+    assert.ok(exp !== null, 'the v3.25.2 export is there');
+    const { outs, steps } = seedRun(['install', 'update'], SEL, {
+        plugins: PLUGINS, seed: [path.join(exp, 'scripts', 'install', 'alfred-code.js'), path.join(ROOT, 'scripts', 'install', 'alfred-code.js')], source: [exp, ROOT],
+        args: [scopeArgs('local'), scopeArgs('local', ['--installed-only'])], prepare: ignoreLocal,
+        each: (repo, n) => { if (n === 0) putLocal(repo, { ...local(repo), env: { ...(local(repo).env || {}), [END]: 'level', [STALL]: '4' } }); return local(repo).env || {}; },
+    });
+    assert.deepStrictEqual(pick(stepAt(steps, 1), [END, STALL]), { [END]: 'level', [STALL]: '4' }, nth(outs, 1));
+});
+test('uninstall takes both keys out and keeps the user\'s own', POSIX_ONLY, () =>
+{
+    const { outs, steps } = seedRun(['install', 'uninstall'], SEL, {
+        plugins: PLUGINS, args: [scopeArgs('local'), scopeArgs('local')],
+        prepare: (repo) => { ignoreLocal(repo); putLocal(repo, { env: { MY_KEY: 'a', ALFRED_CODE_SCORING: '1', [END]: 'level', [STALL]: '4' } }); },
+        each: (repo) => local(repo),
+    });
+    const after = stepAt(steps, 1);
+    for (const key of [END, STALL]) assert.ok(!Object.hasOwn(after.env || {}, key), `${key}\n${nth(outs, 1)}`);
+    assert.strictEqual((after.env || {}).MY_KEY, 'a');
+});
+const pick = (o: Record<string, string>, keys: string[]): Record<string, string> => Object.fromEntries(keys.filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k] as string]));

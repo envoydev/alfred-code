@@ -181,6 +181,23 @@ test('scoring parses: the level, the run cap and the outputs list', () => {
         assert.deepStrictEqual(scoringOutputs({ ALFRED_CODE_SCORING_OUTPUTS: v } as Env), { outputs, ignored }, `outputs ${v}`);
 });
 
+test('scoring parses: the end and the stall, a garbage value reading the default (R2, R9)', () => {
+    const endCases: [string | undefined, string][] = [['level', 'level'], ['rounds', 'rounds'], [' LEVEL ', 'level'], ['sideways', 'rounds'], ['', 'rounds'], [undefined, 'rounds'], ['3', 'rounds']];
+    for (const [v, want] of endCases) assert.strictEqual(prelude.scoringEnd({ ALFRED_CODE_SCORING_END: v }), want, `end ${v}`);
+    const stallCases: [string | undefined, number][] = [['1', 1], ['10', 10], ['3', 3], ['0', 3], ['11', 3], ['abc', 3], ['', 3], [undefined, 3], ['2.5', 3]];
+    for (const [v, want] of stallCases) assert.strictEqual(prelude.scoringStall({ ALFRED_CODE_SCORING_STALL: v }), want, `stall ${v}`);
+});
+test('scoringState carries the end and the stall, the defaults rounds and 3, and a garbage value reads them', () => {
+    const plain = scoringState(scoringRoot, 's1', scoringOn);
+    assert.deepStrictEqual([plain.end, plain.stall], ['rounds', 3]);
+    const level = scoringState(scoringRoot, 's1', { ...scoringOn, ALFRED_CODE_SCORING_END: 'level', ALFRED_CODE_SCORING_STALL: '5' });
+    assert.deepStrictEqual([level.end, level.stall], ['level', 5]);
+    const garbage = scoringState(scoringRoot, 's1', { ...scoringOn, ALFRED_CODE_SCORING_END: 'x', ALFRED_CODE_SCORING_STALL: '99' });
+    assert.deepStrictEqual([garbage.end, garbage.stall], ['rounds', 3]);
+    const off = scoringState(scoringRoot, 's1', { ...scoringOn, ALFRED_CODE_HOOKS_OFF: 'communication-reminder' });
+    assert.deepStrictEqual([off.usable, off.end, off.stall], [false, 'rounds', 3], 'an unusable state still holds the shape');
+});
+
 test('scoringState: env only - no session file, no file field, and every switch that makes it unusable (AC13, AC20)', () => {
     assert.deepStrictEqual(pickState(scoringState(scoringRoot, 's1', scoringOn)), { usable: true, on: true, source: 'env' });
     assert.ok(!Object.hasOwn(scoringState(scoringRoot, 's1', scoringOn), 'file'), 'no file field');
