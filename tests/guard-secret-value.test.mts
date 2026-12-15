@@ -11,6 +11,9 @@ import { askText, blockText, foreignWords, isolateHookSuite, legacyBlock, userPi
 isolateHookSuite({ ownTmp: true });   // its asks write relay records under the temp dir
 
 const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-secret-value.js');
+// The guard's source files: the thin entry plus the command and every part split out of it (a negative read must reach all of them).
+const secretGuardFiles = (): string[] => ['guard-secret-value.js', ...fs.readdirSync(path.dirname(HOOK)).filter((f) => /^guard-secret-value-[a-z-]+\.mts$/.test(f)).sort()];
+const secretGuardText = (): string => secretGuardFiles().map((f) => fs.readFileSync(path.join(path.dirname(HOOK), f), 'utf8')).join('\n');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-secret-'));
 // Every guard appends a block row under `<root>/<data root>/statistics/hook-blocks/`, and the root falls back
 // to the process cwd - pin a scratch root so this suite never writes into the repo's own ledger.
@@ -773,7 +776,7 @@ test('audit 2026-10-08: a Grep pattern JavaScript reads differently, and a crede
 
 test('guard-secret-value: no denial suggests jq, which Git Bash on Windows does not ship', () => {
   const f = fixtures();
-  assert.doesNotMatch(fs.readFileSync(HOOK, 'utf8'), /`jq '\.\.\. \| length'`/, 'the length suggestion is gone');
+  assert.doesNotMatch(secretGuardText(), /`jq '\.\.\. \| length'`/, 'the length suggestion is gone');
   const r = run({ tool_name: 'Bash', tool_input: { command: `cat ${f.secret} | xargs touch` }, session_id: 'suite' });
   assert.equal(r.status, 2);
   assert.doesNotMatch(r.stderr.split(f.dir).join(''), /\bjq\b/);
@@ -1911,8 +1914,7 @@ test('swap 1 ask: a SECRET-READ-ALLOW receipt opens nothing', () => {
   assert.strictEqual(fileCall('Grep', { pattern: GH, path: fileOf('.env.example') }, { payload: live }).word, 'deny', 'a credential literal in a Grep pattern');
   // the stop contract's command file and every part split out of it, and the secret guard's
   const stopParts = fs.readdirSync(HOOKS_DIR).filter((f) => /^guard-stop-contract-.+\.mts$/.test(f)).sort();
-  const secretParts = fs.readdirSync(HOOKS_DIR).filter((f) => /^guard-secret-value-[a-z]+\.mts$/.test(f)).sort();
-  for (const f of ['guard-secret-value.js', ...secretParts, ...stopParts])
+  for (const f of [...secretGuardFiles(), ...stopParts])
     assert.ok(!fs.readFileSync(path.join(HOOKS_DIR, f), 'utf8').includes(receiptName), `${f} names no receipt`);
 });
 
