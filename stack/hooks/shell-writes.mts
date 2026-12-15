@@ -20,6 +20,7 @@ import fs, { type Stats } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { scanBudget } from './hook-prelude.mts';
+import { shellWritesState } from './shell-writes-state.mts';
 
 export type Span = [number, number];
 export interface Heredoc { index: number; delim: string; strip: boolean; quoted: boolean; openEnd: number; lineStart: number; lineEnd: number; bodyStart: number; bodyEnd: number; end: number }
@@ -695,8 +696,8 @@ const unescape = (s: unknown): string => {
     if (str[j + 1] === 'c' && j + 2 < str.length) { out += String.fromCharCode(str.charCodeAt(j + 2) & 31); i = j + 3; continue; }
     const e = escapeAt(str, j, true);
     if (e.len === 1 && j + 1 < str.length) { // an escape neither knows: bash keeps the backslash, zsh drops it (`$'g\it'`)
-      readingsDiffer = true;
-      if (!bashReading) { i = j + 1; continue; }
+      shellWritesState.readingsDiffer = true;
+      if (!shellWritesState.bashReading) { i = j + 1; continue; }
     }
     out += e.text;
     i = j + e.len;
@@ -2353,8 +2354,8 @@ function escapesOut(s: string): { text: string; stop: boolean } {
 // joins the stream - zsh's multios sends a pipe stage's redirected output down the pipe too, and an enclosing `2>&1`,
 // `|&` or `exec` sends stderr there. A pass sets `readingsDiffer` when one of these met a text where the two part, and
 // carriedScripts then reads the command again with `bashReading` on.
-let bashReading = false;
-let readingsDiffer = false;
+shellWritesState.bashReading = false;
+shellWritesState.readingsDiffer = false;
 function echoPrint(words: string[]): PrintRead {
   const w = words.slice();
   let line = true;
@@ -2364,8 +2365,8 @@ function echoPrint(words: string[]): PrintRead {
   const r = escapesOut(said);
   const read = r.text + (line && !r.stop ? '\n' : '');
   const bash = mode === 'e' ? read : said + (line ? '\n' : '');
-  if (bash !== read) readingsDiffer = true;
-  return { text: bashReading ? bash : read, odd: false };
+  if (bash !== read) shellWritesState.readingsDiffer = true;
+  return { text: shellWritesState.bashReading ? bash : read, odd: false };
 }
 // A printf number: a leading quote is the next character's code, else C's decimal, octal and hex forms; null for any other
 function printfNumber(a: string): number | null {
@@ -2398,8 +2399,8 @@ function printfPrint(words: string[]): PrintRead {
       const ch = format[k];
       if (ch === '\\') {
         const e = escapeAt(format, k, true);
-        if (e.stop && bashReading) { out += '\\c'; k += e.len; continue; } // bash, sh and dash print it and go on
-        if (e.stop) { readingsDiffer = true; return { text: out, odd: false }; }
+        if (e.stop && shellWritesState.bashReading) { out += '\\c'; k += e.len; continue; } // bash, sh and dash print it and go on
+        if (e.stop) { shellWritesState.readingsDiffer = true; return { text: out, odd: false }; }
         out += e.text;
         k += e.len;
         continue;
@@ -3066,8 +3067,8 @@ function carriedOf(P: Parsed, raw: string, heredocs: Heredoc[], opts: ScanOpts, 
   // `{ printf 'git '; echo push; } | sh` read as two scripts, `git` and `push`) - plus each file a cat prints, a script of its own
   const reaches = (k: Cmd, text: string) => {
     if (stdoutOf(k, text) === 'out') return true;
-    readingsDiffer = true;
-    return bashReading;
+    shellWritesState.readingsDiffer = true;
+    return shellWritesState.bashReading;
   };
   const printedBy = (cmds: Cmd[], at: number) => {
     let stream = '';
@@ -3253,8 +3254,8 @@ function carriedOf(P: Parsed, raw: string, heredocs: Heredoc[], opts: ScanOpts, 
         const split = y.fields.join(' ');
         const w = expandWord(t, t.s, null, true);
         const whole = w && w.fields ? w.fields.join(' ') : split;
-        if (whole !== split) readingsDiffer = true;
-        return bashReading ? split : whole;
+        if (whole !== split) shellWritesState.readingsDiffer = true;
+        return shellWritesState.bashReading ? split : whole;
       }
     }
     return dequote(t.raw);
@@ -3625,8 +3626,8 @@ function carriedOf(P: Parsed, raw: string, heredocs: Heredoc[], opts: ScanOpts, 
         if (r && r.els) {
           const bash = r.els[n] === undefined ? '' : r.els[n] as string;
           const zsh = n > 0 && r.els[n - 1] !== undefined ? r.els[n - 1] as string : '';
-          if (bash !== zsh) readingsDiffer = true;
-          put(bashReading ? bash : zsh, { reread: true });
+          if (bash !== zsh) shellWritesState.readingsDiffer = true;
+          put(shellWritesState.bashReading ? bash : zsh, { reread: true });
         } else if (r) { if (n === 0) put(r.v, { reread: true }); else miss(false); }
       } else if ((m = /^=([A-Za-z_]\w*)$/.exec(body))) {
         const r = lookup(m[1] as string);
@@ -3908,8 +3909,8 @@ function carriedOf(P: Parsed, raw: string, heredocs: Heredoc[], opts: ScanOpts, 
 export function carriedScripts(raw: unknown, opts: ScanOpts = {}): CarriedList {
   try { return carriedScriptsIn(raw, opts); }
   catch (e) {
-    bashReading = false;
-    readingsDiffer = false;
+    shellWritesState.bashReading = false;
+    shellWritesState.readingsDiffer = false;
     const none: CarriedList = [];
     none.unread = opts.run ? opts.run.unread : [];
     none.unread.push({ at: 0, why: `the reader failed on this command (${(e && (e as { name?: string }).name) || 'error'})`, path: null, force: true });
@@ -3931,17 +3932,17 @@ function carriedScriptsIn(raw: unknown, opts: ScanOpts = {}): CarriedList {
 // scripts join the first's. The one home for carriedScripts and scanShell (gate 13: scanShell read the first alone, so a
 // write only bash's echo carried - a Windows path's backslashes, the text after a `\c` - passed the cross-project guard).
 function carriedBoth(P: Parsed, raw: string, heredocs: Heredoc[], opts: ScanOpts, run: Run): CarriedList {
-  const outer = readingsDiffer;
-  readingsDiffer = false;
+  const outer = shellWritesState.readingsDiffer;
+  shellWritesState.readingsDiffer = false;
   const out: CarriedList = carriedOf(P, raw, heredocs, opts, run);
-  if (readingsDiffer && !bashReading) {
-    bashReading = true;
+  if (shellWritesState.readingsDiffer && !shellWritesState.bashReading) {
+    shellWritesState.bashReading = true;
     try {
       const seen = new Set<string>(out.map((sc) => `${sc.at}\0${sc.text}`));
       for (const sc of carriedOf(P, raw, heredocs, opts, run)) if (!seen.has(`${sc.at}\0${sc.text}`)) out.push(sc);
-    } finally { bashReading = false; }
+    } finally { shellWritesState.bashReading = false; }
   }
-  readingsDiffer = outer || readingsDiffer;
+  shellWritesState.readingsDiffer = outer || shellWritesState.readingsDiffer;
   return out;
 }
 
@@ -4398,8 +4399,8 @@ export function gitText(raw: unknown, cwd: string): GitText {
 // The read a failure leaves: every word unread, `failed` naming the error - the force-push guard, which leaves unread text
 // alone by design, blocks on it when the text names a push (review 15, 7)
 export function failedRead(raw: unknown, cwd: string, e: unknown): GitText {
-  bashReading = false;
-  readingsDiffer = false;
+  shellWritesState.bashReading = false;
+  shellWritesState.readingsDiffer = false;
   let command = '';
   try { command = String(raw || ''); } catch { /* an unprintable value */ }
   return { command, parsed: parseShell(''), calls: [], regions: [], unreadAt: 0, callDir: () => cwd || null, literalAt: () => null, vars: null, orderOf: () => 0, failed: String((e && (e as { message?: unknown }).message) || e) };
@@ -4523,8 +4524,8 @@ export function scanShell(rawCommand: unknown, opts: ScanOpts = {}): ShellScan {
   if (opts.depth) return scanShellIn(rawCommand, opts);
   try { return scanShellIn(rawCommand, opts); }
   catch (e) {
-    bashReading = false;
-    readingsDiffer = false;
+    shellWritesState.bashReading = false;
+    shellWritesState.readingsDiffer = false;
     let command = '';
     try { command = String(rawCommand || ''); } catch { /* an unprintable value */ }
     const unread = opts.run ? opts.run.unread : [];
