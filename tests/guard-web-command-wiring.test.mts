@@ -56,7 +56,8 @@ test('the four PROTECTIVE places agree', () =>
     assert.ok(fallback.includes(`'${GUARD}'`), 'the config guard names it in its fallback list');
     assert.ok(PRELUDE_PROTECTIVE.has(GUARD) && shell.PROTECTIVE.has(GUARD), 'the prelude and the dispatcher hold it');
     assert.deepStrictEqual([...shell.PROTECTIVE].sort(), shell.GUARDS.filter((name: string) => PRELUDE_PROTECTIVE.has(name)).sort());
-    for (const file of ['stack/hooks/hook-prelude.mts', '.claude/rules/repo-hooks.md']) assert.doesNotMatch(read(file), /three protective/i, file);
+    const preludeFiles = fs.readdirSync(path.join(ROOT, 'stack/hooks')).filter((name) => /^hook-prelude(-[a-z]+)?\.mts$/.test(name)).map((name) => `stack/hooks/${name}`);
+    for (const file of [...preludeFiles, '.claude/rules/repo-hooks.md']) assert.doesNotMatch(read(file), /three protective/i, file);
 });
 
 test('the dispatcher join', () =>

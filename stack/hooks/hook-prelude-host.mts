@@ -6,8 +6,6 @@ import type { Env, LinkToken, Payload, Row } from './hook-prelude-constants.mts'
 import { envOf } from './hook-prelude-gates.mts';
 import { LOCAL_ONLY_RE, transcriptField, userAway } from './hook-prelude-transcript.mts';
 import { autoStampLive } from './hook-prelude-approval.mts';
-import { autoRunFor } from './hook-prelude-modes.mts';
-import { pluginWalkNow } from './hook-prelude-flow.mts';
 
 // The hooks that answer a Cursor payload in Cursor's own shape, so GATE 6 lets them through (the rule loader, workspace stage 4a).
 export const CURSOR_RUNS = new Set<string>(['rules-session']);
@@ -193,31 +191,11 @@ export const SENTENCE_END_RE = /^[\s\S]*?[.!?](?=\s|$)/;
 // A code span (`...`) is read whole first, so a `.` or `..` path word inside one (`cd ..`) is no sentence stop; text with an
 // unpaired backtick takes the plain read above.
 export const SPAN_SENTENCE_END_RE = /^(?:`[^`]*`|[^`])*?[.!?](?=\s|$)/;
-const NO_ANSWER_MODES = new Set<unknown>(['dontAsk', 'bypassPermissions']);
-const SUBAGENT_HANDBACK = 'SubagentHandback';
 export const guardLabel = (guard: unknown): string =>
 {
     try { return guard ? `alfred-code ${guard}` : 'alfred-code'; }
     catch { return 'alfred-code'; }
 };
-// Whether a person can answer a prompt for this call. False for anything but a plain-object payload, the handback tool, a
-// Cursor payload, a mode that never prompts, ALFRED_CODE_UNATTENDED=1, print mode and the rollback switch
-// ALFRED_CODE_GUARD_ASK=0. It never reads the auto-run stamp: an idle user under auto-run is asked. A throw reads as false.
-export function canAsk(input: unknown, env: Env = process.env): boolean
-{
-    try
-    {
-        if (!isPlainObject(input)) return false;
-        if (input.tool_name === SUBAGENT_HANDBACK) return false;
-        if (cursorHost(input)) return false;
-        if (NO_ANSWER_MODES.has(input.permission_mode)) return false;
-        const source = env || process.env;
-        if (String(source.ALFRED_CODE_UNATTENDED || '').trim() === '1') return false;
-        if (printMode(input, source)) return false;
-        return String(envOf(source, 'GUARD_ASK') ?? '').trim() !== '0';
-    }
-    catch { return false; }
-}
 // The three classes a guard block carries (guard prompt classes, 2026-12-03): a route has a safe way round and is never
 // asked, a critical act cannot be undone, a routine act can.
 export const GUARD_CLASSES: readonly string[] = Object.freeze(['route', 'critical', 'routine']);
@@ -241,28 +219,6 @@ export function guardLevel(env?: Env): string
 export function awayNow(input?: Payload | null, env?: Env): boolean
 {
     return guardLevel(env) === 'low' || userAway(input);
-}
-// What a guard block does for a class, the caller and the mode: 'ask' the user, 'deny' with no prompt, or 'park' the act
-// for the close. Level high gives today's result first; a hand-back is never parked; a route is never asked; a plugin walk
-// under auto-run asks, since its asks go to the user; a throw reads as today's result.
-export function guardMode(input?: Payload | null, env?: Env, cls?: unknown): string
-{
-    const askable = canAsk(input, env);
-    try
-    {
-        if (guardLevel(env) === 'high') return askable ? 'ask' : 'deny';
-        if (input && input.tool_name === SUBAGENT_HANDBACK) return 'deny';
-        const kind = classOf(cls);
-        if (kind === 'route') return 'deny';
-        const auto = autoRunFor(input, env) && !pluginWalkNow(input);
-        const parkOrDeny = auto ? 'park' : 'deny';
-        if (!askable) return parkOrDeny;
-        if (input && input.agent_id) return parkOrDeny;
-        if (!auto) return 'ask';
-        if (kind === 'routine') return 'park';
-        return awayNow(input, env) ? 'park' : 'ask';
-    }
-    catch { return askable ? 'ask' : 'deny'; }
 }
 export const rootOfCall = (input: Payload | null | undefined, env?: Env): string => (env || process.env).CLAUDE_PROJECT_DIR || (input && typeof input.cwd === 'string' ? input.cwd : '');
 // The credential shapes a parked act is masked by: a copy of guard-secret-value.js SECRET_SHAPE (meta/shared-rules.json

@@ -5,10 +5,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { safeSession } from './hook-prelude-constants.mts';
-import type { Call, Env, PluginRow, Wired } from './hook-prelude-constants.mts';
+import { isPlainObject, safeSession } from './hook-prelude-constants.mts';
+import type { Call, Env, Payload, PluginRow, Wired } from './hook-prelude-constants.mts';
 import { layout } from './hook-prelude-layout.mts';
-import { baseName, coreRows, covers, wiredEntries } from './hook-prelude-gates.mts';
+import { baseName, coreRows, covers, envOf, wiredEntries } from './hook-prelude-gates.mts';
+import { awayNow, classOf, cursorHost, guardLevel, printMode } from './hook-prelude-host.mts';
+import { autoRunFor } from './hook-prelude-modes.mts';
+import { pluginWalkNow } from './hook-prelude-flow.mts';
 import { sweepStale } from './hook-prelude-stop.mts';
 
 const require = createRequire(import.meta.url);
@@ -165,4 +168,46 @@ export function neverSetUp(env?: Env): boolean
     const root = source.CLAUDE_PROJECT_DIR;
     if (!root) return false;
     return !checkoutsOf(path.resolve(root)).some((at) => INSTALL_RECORDS.some((record) => fs.existsSync(path.join(at, '.claude', ...record))));
+}
+const NO_ANSWER_MODES = new Set<unknown>(['dontAsk', 'bypassPermissions']);
+const SUBAGENT_HANDBACK = 'SubagentHandback';
+// Whether a person can answer a prompt for this call. False for anything but a plain-object payload, the handback tool, a
+// Cursor payload, a mode that never prompts, ALFRED_CODE_UNATTENDED=1, print mode and the rollback switch
+// ALFRED_CODE_GUARD_ASK=0. It never reads the auto-run stamp: an idle user under auto-run is asked. A throw reads as false.
+export function canAsk(input: unknown, env: Env = process.env): boolean
+{
+    try
+    {
+        if (!isPlainObject(input)) return false;
+        if (input.tool_name === SUBAGENT_HANDBACK) return false;
+        if (cursorHost(input)) return false;
+        if (NO_ANSWER_MODES.has(input.permission_mode)) return false;
+        const source = env || process.env;
+        if (String(source.ALFRED_CODE_UNATTENDED || '').trim() === '1') return false;
+        if (printMode(input, source)) return false;
+        return String(envOf(source, 'GUARD_ASK') ?? '').trim() !== '0';
+    }
+    catch { return false; }
+}
+// What a guard block does for a class, the caller and the mode: 'ask' the user, 'deny' with no prompt, or 'park' the act
+// for the close. Level high gives today's result first; a hand-back is never parked; a route is never asked; a plugin walk
+// under auto-run asks, since its asks go to the user; a throw reads as today's result.
+export function guardMode(input?: Payload | null, env?: Env, cls?: unknown): string
+{
+    const askable = canAsk(input, env);
+    try
+    {
+        if (guardLevel(env) === 'high') return askable ? 'ask' : 'deny';
+        if (input && input.tool_name === SUBAGENT_HANDBACK) return 'deny';
+        const kind = classOf(cls);
+        if (kind === 'route') return 'deny';
+        const auto = autoRunFor(input, env) && !pluginWalkNow(input);
+        const parkOrDeny = auto ? 'park' : 'deny';
+        if (!askable) return parkOrDeny;
+        if (input && input.agent_id) return parkOrDeny;
+        if (!auto) return 'ask';
+        if (kind === 'routine') return 'park';
+        return awayNow(input, env) ? 'park' : 'ask';
+    }
+    catch { return askable ? 'ask' : 'deny'; }
 }

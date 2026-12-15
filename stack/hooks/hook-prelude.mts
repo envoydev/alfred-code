@@ -97,11 +97,14 @@ export function compactCause(input?: Payload | null, env: Env = process.env, fla
 
 // Every name this file exported before the split, re-exported from the part that now holds it.
 export { CORE_PLUGIN, PROTECTIVE, SCORING_SKILLS, MODE_LIKE_RE, safeSession } from './hook-prelude-constants.mts';
-export { yieldToCopiedTwin, useSession, writeTwinSnapshot, INSTALL_RECORDS, checkoutsOf, neverSetUp } from './hook-prelude-twin.mts';
-export { envOf, HOOK_PROFILES, hookProfile, profileOff, switchOn, HOOK_RENAMED, hookDisabled, PART_SWITCHES, partOff } from './hook-prelude-gates.mts';
+export { yieldToCopiedTwin, useSession, writeTwinSnapshot, INSTALL_RECORDS, checkoutsOf, neverSetUp, canAsk, guardMode } from './hook-prelude-twin.mts';
+export { envOf, HOOK_PROFILES, hookProfile, profileOff, HOOK_RENAMED, hookDisabled, PART_SWITCHES, partOff } from './hook-prelude-gates.mts';
+export { switchOn, proseOf, skillCopyState, oursLoadable, SCORING_PHRASES, scoringLevel, scoringRounds, scoringEnd, scoringStall,
+    scoringOutputs, scoringHeldFile, scoringNotedFile, scoringState, STACK_RE, stackNamed, PLAN_READERS, producerMarks,
+    sweepScoringFolders } from './hook-prelude-scoring.mts';
 export { IDLE_GAP_MS, SESSION_ID_RE, idleFloor, isIdleNotice, localOnlyRow, idleByTiming, unreadable, SHORT_LIVED_MAX_S,
-    shortLivedLinks, withoutShortLived, printMode, unattended, cursorHost, ASKED_PREFIX, pushLine, canAsk, GUARD_CLASSES, classOf,
-    guardLevel, awayNow, guardMode, SECRET_SHAPE, redactShapes } from './hook-prelude-host.mts';
+    shortLivedLinks, withoutShortLived, printMode, unattended, cursorHost, ASKED_PREFIX, pushLine, GUARD_CLASSES, classOf,
+    guardLevel, awayNow, SECRET_SHAPE, redactShapes } from './hook-prelude-host.mts';
 export { transcriptField, AWAY_AFTER_MS, userAway, harnessPrompt, ASK_TIMEOUT_RE, askTimedOut } from './hook-prelude-transcript.mts';
 export { autoRunStanding, autoLasts, approvalStamp, autoStampLive, byUser, typedAutoEvent, autoStampVerified } from './hook-prelude-approval.mts';
 export { FLOW_FAMILY_RE, modeFlags, otherSessionLive, autoRunRefusal, autoRunFor } from './hook-prelude-modes.mts';
@@ -109,9 +112,6 @@ export { flowEndStep, pluginWalkOf, pluginWalkNow, COMPACT_SAID, runMarkerFile, 
 export { actOf, runIdOf, parkedFile, parkAct, parkedRows, parkedHeldFile, clearParked } from './hook-prelude-park.mts';
 export { verdictFields, blockVerdict, askOrBlock, blockExitCode, cursorStandDown, standDown } from './hook-prelude-verdict.mts';
 export { stopMarkerFile, stopHeldThisCycle, markStopHeld, STALE_MS, SWEEP_EVERY_MS, sweepStamp, leavesProject, sweepStale, capLog } from './hook-prelude-stop.mts';
-export { proseOf, skillCopyState, oursLoadable, SCORING_PHRASES, scoringLevel, scoringRounds, scoringEnd, scoringStall,
-    scoringOutputs, scoringHeldFile, scoringNotedFile, scoringState, STACK_RE, stackNamed, PLAN_READERS, producerMarks,
-    sweepScoringFolders } from './hook-prelude-scoring.mts';
 export { SCAN_LIMITS, scanBudget, tempRoots, gitSafe, askTimeoutMarker, toolResultOf, declinedByUser, bareSkill, reviewKind,
     QUALITY_TOPICS, qualityPart, REVIEW_SKILL, REVIEW_SEAT, codeReviewCall, reviewTargets, reviewCovers, briefTargets,
     REVIEW_PROOF, reviewProof, REVIEW_SNAPSHOT, snapshotReview, readReviewSnapshots, heldByReview, HOUSE_DASH } from './hook-prelude-review.mts';

@@ -23,9 +23,6 @@ export function envOf(env: Record<string, unknown>, suffix: string): unknown
 // GATE 5. The core's `hook_profile` userConfig is a plain string, default `standard`: these are the
 // three values it reads, and any other value is read as `standard`.
 export const HOOK_PROFILES: string[] = ['minimal', 'standard', 'strict'];
-// The seeded-off switches strict turns on: a deterministic check, never a monitor that judges the
-// model's habits (those stay log-only until measured) nor instrumentation (measurement, not a check).
-const STRICT_ON = new Set(['TURN_CHECK']);
 export function hookProfile(env?: Env): string
 {
     const value = String((env || process.env).CLAUDE_PLUGIN_OPTION_HOOK_PROFILE || '').trim().toLowerCase();
@@ -36,19 +33,6 @@ const UNSWITCHABLE = new Set(['rules-session']);
 export function profileOff(hook: unknown, env?: Env): boolean
 {
     return hookProfile(env) === 'minimal' && !PROTECTIVE.has(baseName(hook)) && !UNSWITCHABLE.has(baseName(hook));
-}
-// A hook's own on-switch (`ALFRED_CODE_<suffix>=1`), with the profile applied: strict reads a STRICT_ON
-// switch as on over the seeded 0. The csv needs no case here - a hook it names stood down before this. A DEFAULT_ON
-// switch reads an unset key as its catalog default, on (the scoring since 2026-11-03, B1); only an explicit value but 1
-// turns it off.
-const DEFAULT_ON = new Set(['SCORING']);
-export function switchOn(suffix: string, env?: Env): boolean
-{
-    const source = env || process.env;
-    if (STRICT_ON.has(suffix) && hookProfile(source) === 'strict') return true;
-    const value = envOf(source, suffix);
-    if (value === undefined && DEFAULT_ON.has(suffix)) return true;
-    return String(value || '').trim() === '1';
 }
 // A hook's OLD name in the csv still switches it off (audit 2026-10-20, the hooks track's minor list: the csv is the
 // user's own text, and an update never rewrites it). Old name -> new, the manifest's `renamed.hooks`, copied here so the

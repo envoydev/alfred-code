@@ -7,13 +7,29 @@ import { createRequire } from 'node:module';
 import { SCORING_SKILLS, safeSession } from './hook-prelude-constants.mts';
 import type { Env, Row, ScoringState } from './hook-prelude-constants.mts';
 import { layout } from './hook-prelude-layout.mts';
-import { envOf, partOff, switchOn } from './hook-prelude-gates.mts';
+import { envOf, hookProfile, partOff } from './hook-prelude-gates.mts';
 import { standDown } from './hook-prelude-verdict.mts';
 import { STALE_BUDGET_MS, STALE_MS, SWEEP_EVERY_MS, leavesProject, sweepStamp } from './hook-prelude-stop.mts';
 import { bareSkill } from './hook-prelude-review.mts';
 
 const require = createRequire(import.meta.url);
 
+// The seeded-off switches strict turns on: a deterministic check, never a monitor that judges the
+// model's habits (those stay log-only until measured) nor instrumentation (measurement, not a check).
+const STRICT_ON = new Set(['TURN_CHECK']);
+// A hook's own on-switch (`ALFRED_CODE_<suffix>=1`), with the profile applied: strict reads a STRICT_ON
+// switch as on over the seeded 0. The csv needs no case here - a hook it names stood down before this. A DEFAULT_ON
+// switch reads an unset key as its catalog default, on (the scoring since 2026-11-03, B1); only an explicit value but 1
+// turns it off.
+const DEFAULT_ON = new Set(['SCORING']);
+export function switchOn(suffix: string, env?: Env): boolean
+{
+    const source = env || process.env;
+    if (STRICT_ON.has(suffix) && hookProfile(source) === 'strict') return true;
+    const value = envOf(source, suffix);
+    if (value === undefined && DEFAULT_ON.has(suffix)) return true;
+    return String(value || '').trim() === '1';
+}
 // THE SCORING'S SHARED STATE (mode-output-scoring, 2026-10-25). communication-reminder reads it for the injected lines and the
 // flags, the stop contract for the backstop and the seal, so both judge one state from one reader.
 //

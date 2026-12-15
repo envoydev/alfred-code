@@ -5,9 +5,9 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { PROTECTIVE, hookGlobal, isPlainObject } from './hook-prelude-constants.mts';
 import type { BlockOptions, BlockOutput, BlockRecord, Call, Env, Payload, Verdict } from './hook-prelude-constants.mts';
-import { neverSetUp, yieldToCopiedTwin } from './hook-prelude-twin.mts';
+import { canAsk, guardMode, neverSetUp, yieldToCopiedTwin } from './hook-prelude-twin.mts';
 import { baseName, hookDisabled, isCliInvocation, profileOff } from './hook-prelude-gates.mts';
-import { ASKED_PREFIX, ASK_CONTEXT_MIDDLE, ASK_RECOMMENDATION, ASK_SENTENCE_MAX, BLOCK_LEAD_RE, CURSOR_RUNS, PARK_GO_ON, ROUTE_LEAD, SENTENCE_END_RE, SPAN_SENTENCE_END_RE, canAsk, classOf, cursorHost, guardLabel, guardMode, nestedGuard, pushLine, redactShapes, seatLine } from './hook-prelude-host.mts';
+import { ASKED_PREFIX, ASK_CONTEXT_MIDDLE, ASK_RECOMMENDATION, ASK_SENTENCE_MAX, BLOCK_LEAD_RE, CURSOR_RUNS, PARK_GO_ON, ROUTE_LEAD, SENTENCE_END_RE, SPAN_SENTENCE_END_RE, classOf, cursorHost, guardLabel, nestedGuard, pushLine, redactShapes, seatLine } from './hook-prelude-host.mts';
 import { parkAct, runIdOf } from './hook-prelude-park.mts';
 
 const require = createRequire(import.meta.url);

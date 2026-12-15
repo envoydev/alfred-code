@@ -55,6 +55,8 @@ const ALLOWED: Record<string, string> = {
     // the standing contract names .claude/settings.local.json (stage 3's final review, finding 7)
     ...Object.fromEntries(['AUTO_COMPACT', 'CONTEXT_WINDOW_FOR_1M', 'CONTEXT_WINDOW_FOR_300K', 'CONTEXT_WINDOW_FOR_200K', 'CONTEXT_WINDOW_DEFAULT']
         .map((k) => [`stack/hooks/guard-fresh-session-start-command.mts:${k}`, 'modeCommand\'s envIs reads envOf(process.env, k), which applyVariables fills'])),
+    'stack/hooks/hook-prelude-twin.mts:GUARD_ASK': 'canAsk reads the env it is handed - the hook\'s env, which applyVariables fills',
+    'stack/hooks/hook-prelude-scoring.mts:TURN_CHECK': 'the strict profile\'s switch list - no read',
     'stack/hooks/hook-prelude-scoring.mts:SCORING': 'switchOn reads the hook\'s env, which applyVariables fills',
     'stack/hooks/hook-prelude-scoring.mts:SCORING_LEVEL': 'reads the hook\'s env, which applyVariables fills',
     'stack/hooks/hook-prelude-scoring.mts:SCORING_OUTPUTS': 'reads the hook\'s env, which applyVariables fills',
