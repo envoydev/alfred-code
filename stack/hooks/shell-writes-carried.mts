@@ -4,7 +4,7 @@ import fs, { type Stats } from 'node:fs';
 import { scanBudget } from './hook-prelude.mts';
 import { shellWritesState } from './shell-writes-state.mts';
 import { type Cmd, type EscapeRead, homeDir, nativePath, type PrintRead, type Redir, type Run, type RunOpts, type ScriptRead } from './shell-writes-constants.mts';
-import { dequote, unquote } from './shell-writes-quote.mts';
+import { dequote, subsIn, unquote } from './shell-writes-quote.mts';
 import type { Tok } from './shell-writes-walk.mts';
 import { runnerQuote } from './shell-writes-scripts.mts';
 
@@ -323,3 +323,45 @@ export function stdoutOf(cmd: Cmd, text: string): string {
 }
 export const echoOut = (words: string[]) => echoPrint(words).text;
 export const printfOut = (words: string[]) => printfPrint(words).text;
+// carriedOf's own constants and helpers that use nothing of the function (R7 of the file-splits plan), at module scope so a lift can reach them
+export const NAME_WORD = /^\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))$/;
+// A word's text with its substitutions taken out: what quotes it as a whole, never a quote inside a substitution
+export const outsideSubs = (t: Tok) => {
+  if (!t.lex) return t.raw;
+  let out = '';
+  let last = 0;
+  for (const [off, end] of [...subsIn(t.lex, t.s, t.e)].sort((x, y) => x[0] - y[0])) { out += t.raw.slice(last, off); last = end + 1; }
+  return out + t.raw.slice(last);
+};
+// The words a shell splits an expansion into, as a line that reads back the same words: each is literal - no tilde,
+// variable or quote in it is read again, and `;`, `|` or `&` is text - so any word holding one is quoted; a glob still
+// expands on a split word, so `*`, `?` and `[ ]` stay bare
+export const literalWords = (text: unknown) => String(text).split(/[ \t\n]+/).filter(Boolean).map((w) => (/^[\w@%+=:,./*?[\]-]+$/.test(w) ? w : runnerQuote(w))).join(' ');
+export const reaches = (k: Cmd, text: string) => {
+  if (stdoutOf(k, text) === 'out') return true;
+  shellWritesState.readingsDiffer = true;
+  return shellWritesState.bashReading;
+};
+export const PRINT_DEPTH = 8;
+export const lineEnd = (t: string) => (!t || t.endsWith('\n') ? t : `${t}\n`);
+export const LIST_MAX = 1024;
+export const ASSIGNING = new Set(['read', 'readarray', 'mapfile', 'getopts', 'declare', 'typeset', 'local', 'export', 'readonly', 'unset', 'let', 'vared', 'coproc', 'zparseopts', 'zstyle', 'zformat', 'strftime', 'sysread', 'getln', 'zregexparse', 'pcre_match']);
+export const SOURCING = new Set(['eval', 'source', '.']);
+export const fieldWord = (w: string) => (/^[\w@%+=:,./*?[\]-]+$/.test(w) ? w : runnerQuote(w));
+// `$'...'`: bash's and zsh's C-style string, its escapes read (\c ends it)
+export const ansiC = (src: string, i: number) => {
+  let j = i + 2;
+  while (j < src.length && src[j] !== "'") j += src[j] === '\\' ? 2 : 1;
+  let text = '';
+  for (let k = i + 2; k < Math.min(j, src.length);) {
+    if (src[k] !== '\\') { text += src[k]; k++; continue; }
+    const e = escapeAt(src, k, true);
+    if (e.stop) break;
+    text += e.text;
+    k += e.len;
+  }
+  return { text, end: j };
+};
+export const DEEP_WHY = 'output printed through substitutions nested too deep to read, or inside a parameter expansion whose value decides where it lands';
+export const ODD_WHY = 'a printf conversion the reader does not model (a * width, a float or an unknown one), printing text a shell then runs';
+export const STDIN_FILE = /^\/(?:dev\/stdin|dev\/fd\/0|proc\/self\/fd\/0)$/;

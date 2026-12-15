@@ -26,8 +26,8 @@ import { MAX_NEST, parseShell, type Tok } from './shell-writes-walk.mts';
 import { anchorAt, anchorer, type Cand, compiledAnchor, MAX_PATH } from './shell-writes-words.mts';
 import { gitCallOf, gitCalls, gitMutates, isFileRedir, writesOf } from './shell-writes-rules.mts';
 import { heredocOwners, interpreterTargets, PS_FILE_CALL, psFilePaths, runtimeScriptsOf } from './shell-writes-interp.mts';
-import { echoPrint, escapeAt, GLOB_CHARS, globMatch, lateHere, listDir, newRun, normPath, printfPrint, readScript, SHELLS, stdoutOf } from './shell-writes-carried.mts';
-import { packageRun, runnerLine, runnerQuote, verbatimWord, writtenScripts } from './shell-writes-scripts.mts';
+import { ansiC, ASSIGNING, DEEP_WHY, echoPrint, fieldWord, GLOB_CHARS, globMatch, lateHere, lineEnd, LIST_MAX, listDir, literalWords, NAME_WORD, newRun, normPath, ODD_WHY, outsideSubs, PRINT_DEPTH, printfPrint, reaches, readScript, SHELLS, SOURCING, STDIN_FILE } from './shell-writes-carried.mts';
+import { packageRun, runnerLine, verbatimWord, writtenScripts } from './shell-writes-scripts.mts';
 import { blockMaps, frameWithin, levelOf, loopAt, loopHeadsIn, makeRun, PARAM_E, QUAL_AFTER, qualifierCode, singleQuoted } from './shell-writes-make.mts';
 import { shellVars } from './shell-writes-vars.mts';
 import { expandGitAliases } from './shell-writes-alias.mts';
@@ -86,7 +86,6 @@ function carriedOf(P: Parsed, raw: string, heredocs: Heredoc[], opts: ScanOpts, 
   // calling shell expands it; a bare one is read whole, which errs toward judging. A name bound to a substitution, or
   // never bound, stays out of model. Such a text is marked `bound`: it maps to no span of the command.
   let vars: ReturnType<typeof shellVars> | null = null;
-  const NAME_WORD = /^\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))$/;
   const boundText = (word: unknown, at: number) => {
     const m = NAME_WORD.exec(String(word));
     if (!m) return null;
@@ -98,18 +97,6 @@ function carriedOf(P: Parsed, raw: string, heredocs: Heredoc[], opts: ScanOpts, 
     const inner = t.raw[0] === '"' ? (t.raw.length > 1 && t.raw.endsWith('"') ? t.raw.slice(1, -1) : null) : t.raw;
     return inner === null ? null : boundText(inner, t.s);
   };
-  // A word's text with its substitutions taken out: what quotes it as a whole, never a quote inside a substitution
-  const outsideSubs = (t: Tok) => {
-    if (!t.lex) return t.raw;
-    let out = '';
-    let last = 0;
-    for (const [off, end] of [...subsIn(t.lex, t.s, t.e)].sort((x, y) => x[0] - y[0])) { out += t.raw.slice(last, off); last = end + 1; }
-    return out + t.raw.slice(last);
-  };
-  // The words a shell splits an expansion into, as a line that reads back the same words: each is literal - no tilde,
-  // variable or quote in it is read again, and `;`, `|` or `&` is text - so any word holding one is quoted; a glob still
-  // expands on a split word, so `*`, `?` and `[ ]` stay bare
-  const literalWords = (text: unknown) => String(text).split(/[ \t\n]+/).filter(Boolean).map((w) => (/^[\w@%+=:,./*?[\]-]+$/.test(w) ? w : runnerQuote(w))).join(' ');
   // A script file named by `word` (its token `tok`, for a glob) at `at`: { text, cwd } | null, noting an unread one.
   const fromFile = (word: string | null | undefined, at: number, direct?: boolean | undefined, tok?: Tok | undefined) => {
     if (!files || !word) return null;
@@ -147,11 +134,6 @@ function carriedOf(P: Parsed, raw: string, heredocs: Heredoc[], opts: ScanOpts, 
   // What a list of commands prints into one stream, as far as the text shows it: echo, printf and a cat of a heredoc or
   // here-string, joined as the shell writes them - echo ends its line, printf adds nothing (the eleventh review:
   // `{ printf 'git '; echo push; } | sh` read as two scripts, `git` and `push`) - plus each file a cat prints, a script of its own
-  const reaches = (k: Cmd, text: string) => {
-    if (stdoutOf(k, text) === 'out') return true;
-    shellWritesState.readingsDiffer = true;
-    return shellWritesState.bashReading;
-  };
   const printedBy = (cmds: Cmd[], at: number) => {
     let stream = '';
     let parts = 0;
@@ -252,9 +234,7 @@ function carriedOf(P: Parsed, raw: string, heredocs: Heredoc[], opts: ScanOpts, 
   let paramPrint = false; // a print inside a parameter expansion: unread, as `deepPrint`
   let oddPrint = false; // a printf conversion the reader does not model
   const resetPrint = () => { deepPrint = false; paramPrint = false; oddPrint = false; };
-  const PRINT_DEPTH = 8;
   const printText = (name: string, words: string[]) => { const r = name === 'echo' ? echoPrint(words) : printfPrint(words); if (r.odd) oddPrint = true; return r.text; };
-  const lineEnd = (t: string) => (!t || t.endsWith('\n') ? t : `${t}\n`);
   const printOf = (src: string, a: number, e: number, depth: number) => {
     const bt = src[a] === '`';
     let inner = src.slice(a + (bt ? 1 : 2), e - 1);
@@ -486,7 +466,6 @@ function carriedOf(P: Parsed, raw: string, heredocs: Heredoc[], opts: ScanOpts, 
   // thirteenth review: `for c in "git push"; do $c; done` and `cmd=(git); cmd+=(push); "${cmd[@]}"` ran unread)
   // Bounded (review 14, 6: `\([^)]*\)` rescanned to the end of the text at each `a=(`, 8.8 s on 200 KB): a loop list is read
   // to 1 KB - a longer one is judged as naming git - and an array to its first `)`, found once for every array after it.
-  const LIST_MAX = 1024;
   const binders = new Map<string, boolean>();
   const binderGit = (name: string): boolean => {
     if (binders.has(name)) return binders.get(name) as boolean;
@@ -526,8 +505,6 @@ function carriedOf(P: Parsed, raw: string, heredocs: Heredoc[], opts: ScanOpts, 
   // counts where the parser opens its block (`do for t in ...`, `then for ...`), and a use reads its own loop's words, not
   // every same-name loop's (1,000 repeated loops pushed a million calls). Anything else gives null - the conservative
   // reading stands.
-  const ASSIGNING = new Set(['read', 'readarray', 'mapfile', 'getopts', 'declare', 'typeset', 'local', 'export', 'readonly', 'unset', 'let', 'vared', 'coproc', 'zparseopts', 'zstyle', 'zformat', 'strftime', 'sysread', 'getln', 'zregexparse', 'pcre_match']);
-  const SOURCING = new Set(['eval', 'source', '.']);
   let loopScan: { computed: boolean; sourcing: Cmd[] } | null = null; // once per command: an assignment to a computed name anywhere, and each eval / source / `.`
   const loopScanOf = () => {
     if (loopScan) return loopScan;
@@ -626,21 +603,6 @@ function carriedOf(P: Parsed, raw: string, heredocs: Heredoc[], opts: ScanOpts, 
     if (lit !== null) return { v: lit };
     const p = assignedPrint(ev, name);
     return p !== null ? { v: p } : { unknown: true, git: gitWord(r) };
-  };
-  const fieldWord = (w: string) => (/^[\w@%+=:,./*?[\]-]+$/.test(w) ? w : runnerQuote(w));
-  // `$'...'`: bash's and zsh's C-style string, its escapes read (\c ends it)
-  const ansiC = (src: string, i: number) => {
-    let j = i + 2;
-    while (j < src.length && src[j] !== "'") j += src[j] === '\\' ? 2 : 1;
-    let text = '';
-    for (let k = i + 2; k < Math.min(j, src.length);) {
-      if (src[k] !== '\\') { text += src[k]; k++; continue; }
-      const e = escapeAt(src, k, true);
-      if (e.stop) break;
-      text += e.text;
-      k += e.len;
-    }
-    return { text, end: j };
   };
   const expandWord = (tok: Tok, at: number, frame: PFrame | null, nosplit = false): Expanded | null => {
     const src = tok.raw;
@@ -746,8 +708,6 @@ function carriedOf(P: Parsed, raw: string, heredocs: Heredoc[], opts: ScanOpts, 
     if (cur !== null) fields.push(cur);
     return { fields, plain, bound: anyVar && !printed };
   };
-  const DEEP_WHY = 'output printed through substitutions nested too deep to read, or inside a parameter expansion whose value decides where it lands';
-  const ODD_WHY = 'a printf conversion the reader does not model (a * width, a float or an unknown one), printing text a shell then runs';
   // an odd printf is unread whatever its text names: what it prints is not known (the twelfth review, 8)
   const flagged = (at: number) => { if (oddPrint) unread(at, ODD_WHY, null, true); else if (deepPrint || paramPrint) unread(at, DEEP_WHY); };
   // A `<( )` word: the commands inside it
@@ -756,7 +716,6 @@ function carriedOf(P: Parsed, raw: string, heredocs: Heredoc[], opts: ScanOpts, 
     const fr = mapsOf().byOpen.get(t.s);
     return fr && fr.kind === '<(' ? levelOf(P, fr, fr.cmdFrom, fr.cmdTo) : null;
   };
-  const STDIN_FILE = /^\/(?:dev\/stdin|dev\/fd\/0|proc\/self\/fd\/0)$/;
   const unsureAt = lexShell(raw).unsure;
   if (unsureAt >= 0) unread(unsureAt, 'a heredoc with no terminator line inside a substitution, which bash 3.2 ends at its ) and bash 5 and zsh do not');
   if (lexShell(raw).doubt >= 0) unread(lexShell(raw).doubt, lexShell(raw).doubtWhy);
