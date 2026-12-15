@@ -48,12 +48,24 @@ test('level: a rise of 1 point is a new best, so it is no stall', () => {
     assert.match(next('lv5', [...END, '--stall', '1'])[0] ?? '', /^ask-continue /);
 });
 test('level: a 92 with a MATERIAL open is revised, never released - and in rounds mode it releases with the fix named', () => {
-    const id = graded('lv6', { total: 92, material: 'Rollback unnamed', startExtra: END });
+    graded('lv6', { total: 92, material: 'Rollback unnamed', startExtra: END });
     assert.deepStrictEqual(next('lv6', END), ['revise']);
     assert.ok(!fs.readFileSync(log('lv6'), 'utf8').includes('released'));
     const rid = graded('lv6r', { total: 92, material: 'Rollback unnamed' });
     assert.deepStrictEqual(next('lv6r'), [`release ${rid}`, 'Scored: 92/100 (level 80) - 1 run(s) - independent - designer-plan', 'Open: Rollback unnamed', 'Fix before release: MATERIAL Rollback unnamed']);
-    assert.ok(id.length === 8);
+});
+test('level: a ceiling under the level, or under 5 points closable, still revises - only a stall stops it', () => {
+    graded('lv6c', { total: 60, ceiling: 70, startExtra: END });
+    assert.deepStrictEqual(next('lv6c', END), ['revise'], 'ceiling 70 at level 80');
+    graded('lv6d', { total: 78, ceiling: 80, startExtra: END });
+    assert.deepStrictEqual(next('lv6d', END), ['revise'], 'ceiling 80 is 2 over a total of 78');
+});
+test('level: --auto at a stall recommends accept and names the stall, every finding of the best round to fix', () => {
+    rounds('lv6e', [70, 70, 70, 70],{ material: 'Rollback unnamed', findings: [finding('MINOR', 'N1', 'Heading style')] });
+    const out = next('lv6e', [...END, '--stall', '3', '--auto']);
+    assert.match(out[0] ?? '', /^ask-continue \w{8} recommend accept$/);
+    assert.ok(out.some((l) => /the score did not improve for 3 rounds/.test(l)), out.join('\n'));
+    assert.ok(out.includes('Fix before release: MATERIAL Rollback unnamed; MINOR Heading style'), out.join('\n'));
 });
 test('level: a flat total with fewer MATERIALs is progress, with as many it is a stall', () => {
     graded('lv7', { total: 70, material: 'Rollback unnamed', findings: [finding('MATERIAL', 'M2', 'Owner unnamed')], startExtra: END });
