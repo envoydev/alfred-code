@@ -360,7 +360,8 @@ test('the Git Bash mount-path translation has ONE home, shell-writes.mts, which 
   assert.strictEqual(sw.nativePath('/usr/local', 'win32'), '/usr/local', 'a longer first segment is no drive');
   for (const f of ['guard-config-protection', 'guard-cross-project-write', 'guard-secret-value', 'guard-read-whole-file', 'guard-ungated-commit']) {
     const src = fs.readFileSync(path.join(HOOKS, `${f}-command.mts`), 'utf8');
-    assert.doesNotMatch(src, /const MOUNT_RE =/, `${f} keeps no inline copy`);
+    const parts = fs.readdirSync(HOOKS).filter((n) => n.startsWith(`${f}-`) && n.endsWith('.mts') && n !== `${f}-command.mts`);
+    assert.doesNotMatch([src, ...parts.map((n) => fs.readFileSync(path.join(HOOKS, n), 'utf8'))].join('\n'), /const MOUNT_RE =/, `${f} keeps no inline copy`);
     // Destructured straight from the require, or from the module it binds first (guard-secret-value since audit
     // 2026-10-30 T2 takes shellVars and printedFiles from the same require).
     assert.match(src, /nativePath \} = (?:require\([^)]*shell-writes\.mts'\)\)|(?:\w+\.)?shellWrites\))/, `${f} requires it`);

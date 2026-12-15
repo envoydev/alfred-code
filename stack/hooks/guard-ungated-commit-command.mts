@@ -1779,7 +1779,7 @@ if (!commitMatch) { if (askMatch) forgeAsk(askMatch); process.exit(0); }
 // tree against HEAD - alone under `--only` (the default), on top of the index under `--include`.
 // At most 2MB of text is read: a binary file and a single file past the cap are skipped (their
 // text is never read), and past the total the scan stops adding text but keeps every hit it found.
-// The two shapes are COPIES of guard-secret-value-command.mts, pinned by meta/shared-rules.json
+// The two shapes are COPIES of guard-secret-value-words.mts, pinned by meta/shared-rules.json
 // (credential-literal-shapes, credential-literal-pem). No g flag.
 const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
 const PEM_PRIVATE = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/;
