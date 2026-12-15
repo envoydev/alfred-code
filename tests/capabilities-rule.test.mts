@@ -206,7 +206,8 @@ test('C28: the always-on surface measures each seat\'s listed tools suffix and p
 test('I21: the lint comment no longer claims ~10% headroom, and CLAUDE.md states what check 33 counts', () =>
 {
     const lint = read('scripts/lint-skills.mts');
-    assert.ok(!lint.includes('~10% headroom'), 'the stale headroom claim is gone');
+    const lintParts = fs.readdirSync(path.join(ROOT, 'scripts', 'lint-skills')).filter((name) => /^[a-z0-9-]+\.mts$/.test(name)).map((name) => read(`scripts/lint-skills/${name}`));
+    assert.ok(![lint, ...lintParts].some((text) => text.includes('~10% headroom')), 'the stale headroom claim is gone');
     const md = squash(readClaudeDocs());
     assert.ok(!md.includes('pathless rules 25,090'), 'the whole-file figure is gone');
     assert.ok(md.includes('frontmatter and HTML comments stripped'), 'CLAUDE.md says the rules are counted as injected');
