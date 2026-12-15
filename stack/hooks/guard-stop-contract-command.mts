@@ -115,7 +115,7 @@ if (IS_MAIN) {
     if (prelude.stopMarkerFile) autoCountFile = (input) => `${prelude.stopMarkerFile('guard-stop-contract', input)}.auto`;
     standsDown = prelude.standDown('guard-stop-contract');
   } catch { /* an install without the prelude runs the hook unchanged */ }
-  // outside the try: a runner whose exit throws (shell-guards-command.mts runGuard) must not have the catch swallow it
+  // outside the try: a runner whose exit throws (shell-guards-runner.mts runGuard) must not have the catch swallow it
   if (standsDown) process.exit(0);
 }
 // The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
@@ -1648,7 +1648,7 @@ if (payload.hook_event_name === 'Stop') {
       }
     } catch { /* fail-open: the backstop never breaks a Stop */ }
   }
-  // the hold's exit stays outside the fail-open try: a runner whose exit throws (shell-guards-command.mts runGuard) must not have it swallowed
+  // the hold's exit stays outside the fail-open try: a runner whose exit throws (shell-guards-runner.mts runGuard) must not have it swallowed
   if (scoringHold) {
     process.stderr.write(scoringHold);
     process.exit(2); // guard-ask: Stop hold
@@ -2534,7 +2534,7 @@ if (payload.tool_name === 'AskUserQuestion') {
   // the user's answer to a waited ask is theirs: the model must not log it as an `auto:` pick (second-pass audit C4, N03)
   if (autoAskWaits) notes.push('This ask waits for the user. Their answer is their own: never report it as an auto-run pick.');
   // Set right before the denial's exit inside the try below. A real process never returns from process.exit, but a
-  // runner whose exit throws (shell-guards-command.mts runGuard, the suites' in-process runner, scripts/hook-inprocess.mts)
+  // runner whose exit throws (shell-guards-runner.mts runGuard, the suites' in-process runner, scripts/hook-inprocess.mts)
   // would have the fail-open catch swallow it and run the hook on - so the catch lets that throw through.
   let denied = false;
   try {
@@ -3385,5 +3385,5 @@ function typedTurnsBeforeThisReply() {
 
 }
 
-// the run the entry's process starts after this module is evaluated; shell-guards-command.mts runGuard awaits it for an in-process run
+// the run the entry's process starts after this module is evaluated; shell-guards-runner.mts runGuard awaits it for an in-process run
 export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(main) : undefined;

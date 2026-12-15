@@ -8,6 +8,9 @@ import { injectedRuleText } from '../scripts/always-on-surface.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
+// a hook's command file and every part split out of it, joined (a part's name may carry a hyphen)
+const hookText = (stem: string): string => fs.readdirSync(path.join(ROOT, 'stack/hooks'))
+  .filter((name) => new RegExp(`^${stem}-[a-z-]+\\.mts$`).test(name)).map((name) => read(`stack/hooks/${name}`)).join('\n');
 const squash = (s: string): string => s.replace(/\s+/g, ' ');
 const agent = (seat: string): string => squash(read(`stack/agents/${seat}.md`));
 const descriptionOf = (seat: string): string => (read(`stack/agents/${seat}.md`).match(/^description:\s*"(.*)"\s*$/m) || [])[1] || '';
@@ -59,7 +62,7 @@ test('AG-10: related-project-analyzer states the guard gap that is real', () =>
 {
     const text = agent('related-project-analyzer');
     assert.match(text, /a target the shell expands at run time passes every guard/);
-    assert.match(read('stack/hooks/shell-guards-command.mts'), /\[a-z\]\[\\w-\]\*-analyzer/, 'the gate still covers the analyzers');
+    assert.match(hookText('shell-guards'), /\[a-z\]\[\\w-\]\*-analyzer/, 'the gate still covers the analyzers');
 });
 
 // AG-11: the LSP is already the first rank of the navigation sentence; 'or the LSP' after it was a server-era remnant.

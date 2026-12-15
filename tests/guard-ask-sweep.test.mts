@@ -54,7 +54,7 @@ const MARKER = Object.freeze({
 // The marker count each file carries today, by marker. A site added to a Stop branch or a CLI usage exit changes one on purpose.
 const EXPECTED_MARKERS = Object.freeze({
   'stack/hooks/guard-stop-contract-command.mts': { [MARKER.stop]: 12, [MARKER.fallback]: 1, [MARKER.blockCall]: 1 },
-  'stack/hooks/shell-guards-command.mts': { [MARKER.combine]: 1, [MARKER.fallback]: 1 },
+  'stack/hooks/shell-guards-merge.mts': { [MARKER.combine]: 1, [MARKER.fallback]: 1 },
   'stack/hooks/guard-secret-value-command.mts': { [MARKER.cli]: 2, [MARKER.blockCall]: 1 },
   'stack/hooks/secrets-run-command.mts': { [MARKER.cli]: 1 },
   'stack/hooks/docs-session-command.mts': { [MARKER.stop]: 1 },
@@ -70,7 +70,7 @@ const EXPECTED_MARKERS = Object.freeze({
   'stack/hooks/guard-cross-project-write-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-fresh-session-start-block.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-protected-force-push-command.mts': { [MARKER.blockCall]: 1 },
-  'stack/hooks/guard-read-whole-file-command.mts': { [MARKER.blockCall]: 1 },
+  'stack/hooks/guard-read-whole-file-base.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-unapproved-dispatch-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-ungated-commit-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-web-command-command.mts': { [MARKER.blockCall]: 1 },
@@ -92,8 +92,9 @@ const BLOCKING_HOOKS = [
   'guard-secret-value', 'guard-config-protection', 'guard-cross-project-write', 'guard-data-class', 'guard-ungated-commit',
   'guard-fresh-session-start', 'guard-unapproved-dispatch', 'guard-stop-contract', 'docs-session', 'guard-web-command',
 ].map((name) => `stack/hooks/${name}.js`).concat('setup-plugin/hooks/guard-layer-table.js', 'scripts/run-dir-gate/effects.mts').map((f) => [f.replace(/\.js$/, '-command.mts'), f.replace(/\.js$/, '.mts'), f].find((n) => fs.existsSync(path.join(ROOT, n))) ?? f)
-  // docs-session's block (blockWrite) moved to its seats part with the file-splits cut, so the table names that part.
-  .map((f) => (f === 'stack/hooks/docs-session-command.mts' ? 'stack/hooks/docs-session-seats.mts' : f));
+  // docs-session's block (blockWrite) moved to its seats part with the file-splits cut, so the table names that part; the read guard's blockCall
+  // moved to its base part and the dispatcher's blockResult to its merge part.
+  .map((f) => ({ 'stack/hooks/docs-session-command.mts': 'stack/hooks/docs-session-seats.mts', 'stack/hooks/guard-read-whole-file-command.mts': 'stack/hooks/guard-read-whole-file-base.mts', 'stack/hooks/shell-guards-command.mts': 'stack/hooks/shell-guards-merge.mts' })[f] ?? f);
 
 const hookFiles = (): string[] => HOOK_DIRS.flatMap((dir) => fs.readdirSync(path.join(ROOT, dir))
   .filter((f) => /\.(js|mts)$/.test(f) && !isPrelude(f)).map((f) => `${dir}/${f}`));

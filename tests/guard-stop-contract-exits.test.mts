@@ -1,6 +1,6 @@
 // The stop contract's two exits that a fail-open catch could swallow: the prelude's stand-down (exit 0) and the scoring
 // backstop's hold (exit 2). A runner whose process.exit throws - inProcess (hook-inprocess.mts), through
-// shell-guards-command.mts runGuard - reaches the catch, so each exit stays outside its try. Each case runs the hook in
+// shell-guards-runner.mts runGuard - reaches the catch, so each exit stays outside its try. Each case runs the hook in
 // this process and spawned, and the two answers agree.
 import assert from 'node:assert';
 import fs from 'node:fs';
