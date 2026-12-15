@@ -43,94 +43,41 @@ import os from 'node:os';
 import nodePath from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
-const ENTRY_FILE = fileURLToPath(new URL('./guard-fresh-session-start.js', import.meta.url));
+import { ENTRY_FILE, docsRootEnv, layout, permissionModeLine } from './guard-fresh-session-start-base.mts';
+import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
+import type { Payload, Prelude, Fresh, Usage, AnsweredAsk, ContentBlock, TickFlat, PlanCall, TickFolder, Hold, ToolInput, PlanEdit, ApprovalStamp, ModeFlags, WriteResult, Flow, PointerRow } from './guard-fresh-session-start-types.mts';
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
-// A copy route without the permissions module leaves the contract's permissions line out; the guard itself still loads.
-let permissionModeLine: ((mode: unknown) => string) | null = null;
-try { permissionModeLine = (require('./guard-fresh-session-start-permissions.mts') as typeof import('./guard-fresh-session-start-permissions.mts')).permissionModeLine; } catch { /* no module: no line */ }
-type Layout = typeof import('./layout.mts');
-type Fresh = typeof import('./fresh-session.mts');
-type WriteResult = import('./mode-settings.mts').WriteResult;
-type PlanEdit = { old_string?: string | undefined, new_string?: string | undefined, replace_all?: boolean | undefined };
-type ToolInput = PlanEdit & { command?: string | undefined, file_path?: string | undefined, content?: string | undefined, edits?: (PlanEdit | null)[] | undefined, skill?: string | undefined, name?: string | undefined, args?: string | undefined, subagent_type?: string | undefined, prompt?: string | undefined };
-/** What the harness sends this hook on stdin. */
-type Payload = {
-  session_id?: string,
-  agent_id?: string,
-  permission_mode?: unknown,
-  hook_event_name?: string,
-  tool_name?: string,
-  tool_input?: ToolInput | null,
-  tool_use_id?: string,
-  cwd?: string,
-  transcript_path?: string,
-  prompt?: string,
-  prompt_id?: string,
-  command_name?: string,
-  command_args?: string,
-  trigger?: string,
-  source?: string,
-  model?: string,
-  to_model?: string,
-};
-type Prelude = typeof import('./hook-prelude.mts');
-type ModeFlags = ReturnType<Prelude['modeFlags']>;
-type ApprovalStamp = NonNullable<ReturnType<Prelude['approvalStamp']>>;
-type AnsweredAsk = { id: string, at: number, usage: Usage | null, input: unknown };
-type ContentBlock = { type?: string, name?: string, id?: string, input?: unknown, text?: unknown, tool_use_id?: string };
-/** One open run the compact pointer names. */
-type PointerRow = { name: string | undefined, slash: boolean, body: string | undefined, chars?: number, after?: number };
-/** An open orchestration run found in the transcript. */
-type Flow = { name: string, route: string, at?: number, chain?: Flow[], body?: string | null, after?: number, chars?: number, reread?: boolean };
-/** A flat plan's tick: the edit's own file. */
-type TickFlat = { file: string, dir?: undefined, rel?: undefined, taskId?: undefined };
-/** A folder plan's tick: the plan-status call's plan. */
-type TickFolder = { file: string, dir: string, rel: string, taskId: string };
-type PlanCall = { verb: string, task: string | null, dir: string, md: string, rel: string };
-/** The one-shot hold file. */
-type Hold = { at?: string, size?: number, route?: string, via?: string, ask?: string, plan?: string, dir?: string, rel?: string, task?: string, taskId?: string, resume?: string, payback?: number, denied?: number, ctx?: number, gapMs?: number, gapH?: number };
-type Usage = { cache_read_input_tokens?: number, cache_creation_input_tokens?: number, input_tokens?: number };
-// 2.8.0: the hooks' state lives under <data root>/state/ (layout.mts) - the auto-mode stamp in approvals/, the PreCompact
-// snapshot in sessions/; the pre-2.8.0 <docs-path>/flow/ is still read for the 2.x line, and is the only home when
-// layout.mts is not beside this file.
-let layout: Layout | null = null;
-try { layout = require('./layout.mts') as Layout; } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
 
 // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
-let envOf: (env: NodeJS.ProcessEnv, suffix: string) => string | undefined = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
-let unattended: (input?: Payload, env?: NodeJS.ProcessEnv) => boolean = () => false;
+guardFreshSessionStartState.envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
+guardFreshSessionStartState.unattended = () => false;
 // hook-prelude.mts harnessPrompt - a prompt the harness wrote (a task notice, a command's output, a seat's hand-back).
-let harnessPrompt: (prompt: unknown) => boolean = (prompt) => /^\s*<(?:task-notification|local-command-stdout|local-command-caveat)>/.test(String(prompt || ''));
+guardFreshSessionStartState.harnessPrompt = (prompt) => /^\s*<(?:task-notification|local-command-stdout|local-command-caveat)>/.test(String(prompt || ''));
 // hook-prelude.mts flowEndStep - the one flow-end rule (card items 5, 7, 12); without the prelude a flow never ends, as before
-let flowEndStep: Prelude['flowEndStep'] = () => '';
+guardFreshSessionStartState.flowEndStep = () => '';
 if (IS_MAIN) {
   try {
     const prelude = (require('./hook-prelude.mts') as Prelude);
-    envOf = prelude.envOf;
-    unattended = prelude.unattended || unattended;
-    harnessPrompt = prelude.harnessPrompt || harnessPrompt;
-    flowEndStep = prelude.flowEndStep || flowEndStep;
+    guardFreshSessionStartState.envOf = prelude.envOf;
+    guardFreshSessionStartState.unattended = prelude.unattended || guardFreshSessionStartState.unattended;
+    guardFreshSessionStartState.harnessPrompt = prelude.harnessPrompt || guardFreshSessionStartState.harnessPrompt;
+    guardFreshSessionStartState.flowEndStep = prelude.flowEndStep || guardFreshSessionStartState.flowEndStep;
     if (prelude.standDown('guard-fresh-session-start')) process.exit(0);
   } catch { /* an install without the prelude runs the hook unchanged */ }
 }
-// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
-// data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
-// harness's scratch and is kept; anything else is .alfred.
-const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
-const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
-let payload: Payload;
+guardFreshSessionStartState.payload = undefined!;
 try {
-  payload = JSON.parse(fs.readFileSync(0, 'utf8'));
+  guardFreshSessionStartState.payload = JSON.parse(fs.readFileSync(0, 'utf8'));
 } catch {
   process.exit(0);
 }
-if (!payload || typeof payload !== 'object') process.exit(0); // a JSON scalar/null - nothing to judge
+if (!guardFreshSessionStartState.payload || typeof guardFreshSessionStartState.payload !== 'object') process.exit(0); // a JSON scalar/null - nothing to judge
 // GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
 let cursorOff = false;
-try { cursorOff = (require('./hook-prelude.mts') as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
+try { cursorOff = (require('./hook-prelude.mts') as Prelude).cursorStandDown(guardFreshSessionStartState.payload, ENTRY_FILE); } catch { /* no prelude: run */ }
 if (cursorOff) process.exit(0);
 
 // --- block telemetry (shared by every guard hook; keep the copies identical) ------------
@@ -150,21 +97,21 @@ if (cursorOff) process.exit(0);
       try {
         const fs = require('fs') as typeof import('fs');
         const path = require('path') as typeof import('path');
-        const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+        const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
         // resolve, NOT join: an ABSOLUTE ALFRED_CODE_DOCS_PATH makes path.join('/a/b','/x/y')
         // '/a/b/x/y', so every ledger row landed in a doubled path that nothing reads (measured
         // across all ten guards). resolve honours an absolute value and still joins a relative one.
         const dir = (() => { try { return (require('./layout.mts') as typeof import('./layout.mts')).statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
         fs.mkdirSync(dir, { recursive: true });
-        fs.appendFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
+        fs.appendFileSync(path.join(dir, `${String(guardFreshSessionStartState.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
           ts: new Date().toISOString(),
           hook: path.basename(ENTRY_FILE),
-          event: payload.hook_event_name || payload.tool_name || '',
-          tool: payload.tool_name || '',
+          event: guardFreshSessionStartState.payload.hook_event_name || guardFreshSessionStartState.payload.tool_name || '',
+          tool: guardFreshSessionStartState.payload.tool_name || '',
           // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 5e550039 - seat
           // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
-          agent: payload.agent_id || null,
-          tool_use_id: payload.tool_use_id || null,
+          agent: guardFreshSessionStartState.payload.agent_id || null,
+          tool_use_id: guardFreshSessionStartState.payload.tool_use_id || null,
           reason: ((global.BLOCK_VERDICT ? global.BLOCK_VERDICT.reason : last).split('\n')[0] as string).slice(0, 200),
           // A hook may name the BRANCH that fired and what matched, when it has more than one
           // (`global.BLOCK_DETAIL`, dropped by JSON.stringify when nothing set it). A block whose
@@ -183,7 +130,7 @@ if (cursorOff) process.exit(0);
 // A hold or an offer that ASKS is itself the offer, shown once: `askedOffer`, set by the hold or the offer before its block,
 // runs when the prompt went out, so the next call is not held again whatever the user answered (the model never puts the
 // AskUserQuestion once the user approved the call). A deny - nobody to ask - leaves the state to its older readers.
-let askedOffer: (() => void) | null = null;
+guardFreshSessionStartState.askedOffer = null;
 // `denyOnly` is for a block no Yes could undo - a prompt there would do nothing: the same deny in every mode (ALFRED_CODE_GUARD_ASK=0
 // for this one call, as the layer-table gate's hold does).
 function blockCall(input: Payload, cls: string, text: string, route: string, denyOnly?: boolean) {
@@ -191,7 +138,7 @@ function blockCall(input: Payload, cls: string, text: string, route: string, den
   try {
     const p = (require('./hook-prelude.mts') as Prelude);
     const decision = p.askOrBlock(input, text, { guard: 'guard-fresh-session-start', cls, route, ...(denyOnly ? { env: { ...process.env, ALFRED_CODE_GUARD_ASK: '0' } } : {}) });
-    if (decision === 'ask' && askedOffer) { try { askedOffer(); } catch { /* state is best effort */ } }
+    if (decision === 'ask' && guardFreshSessionStartState.askedOffer) { try { guardFreshSessionStartState.askedOffer(); } catch { /* state is best effort */ } }
     code = p.blockExitCode(input, decision);
   }
   catch { process.stderr.write(text); }
@@ -201,17 +148,17 @@ function blockCall(input: Payload, cls: string, text: string, route: string, den
 // block. Best-effort - a lost row is a lost measurement, never a changed turn.
 function ledgerRow(row: Record<string, unknown>) {
   try {
-    const dir = (() => { try { return (require('./layout.mts') as typeof import('./layout.mts')).statsPath(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), ['hook-blocks']); } catch { return nodePath.resolve(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), docsRootEnv(), 'hook-blocks'); } })();
+    const dir = (() => { try { return (require('./layout.mts') as typeof import('./layout.mts')).statsPath(process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd(), ['hook-blocks']); } catch { return nodePath.resolve(process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd(), docsRootEnv(), 'hook-blocks'); } })();
     fs.mkdirSync(dir, { recursive: true });
-    fs.appendFileSync(nodePath.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
-      ts: new Date().toISOString(), hook: nodePath.basename(ENTRY_FILE), event: payload.hook_event_name || '', tool: payload.tool_name || '', ...row,
+    fs.appendFileSync(nodePath.join(dir, `${String(guardFreshSessionStartState.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
+      ts: new Date().toISOString(), hook: nodePath.basename(ENTRY_FILE), event: guardFreshSessionStartState.payload.hook_event_name || '', tool: guardFreshSessionStartState.payload.tool_name || '', ...row,
     }) + '\n');
   } catch { /* never throws */ }
 }
 const UNATTENDED_SKIP = 'skip: auto-run is on, or this is a print-mode run - no person is asked, logged, not offered';
 
-const EVENT = payload.hook_event_name || '';
-const IS_SKILL_CALL = payload.tool_name === 'Skill';
+guardFreshSessionStartState.EVENT = guardFreshSessionStartState.payload.hook_event_name || '';
+const IS_SKILL_CALL = guardFreshSessionStartState.payload.tool_name === 'Skill';
 // THE POST-COMPACTION HOLD (audit 2026-10-10 C09). The compact start below only INJECTS - SessionStart cannot block -
 // and the injection lost to the harness's own summary line, 'Continue the conversation from where it left off without
 // asking the user any further questions', every time it was measured: six sessions went straight on (5e550106 ignored
@@ -220,32 +167,32 @@ const IS_SKILL_CALL = payload.tool_name === 'Skill';
 // a phase Skill call - is denied once with the measured numbers, until an AskUserQuestion is answered or the turn says
 // the rest is a single short step. Reads (Read, Grep, Glob) pass: the plan header is read first.
 const HOLD_TOOL_RE = /^(?:Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor|Agent|Task|Skill)$/;
-const IS_HOLD_CALL = HOLD_TOOL_RE.test(String(payload.tool_name || '')) && (EVENT === 'PreToolUse' || !EVENT);
+const IS_HOLD_CALL = HOLD_TOOL_RE.test(String(guardFreshSessionStartState.payload.tool_name || '')) && (guardFreshSessionStartState.EVENT === 'PreToolUse' || !guardFreshSessionStartState.EVENT);
 // THE REVIEW SNAPSHOT (2026-10-22, the user's ruling 'Snapshot at review'): a review of the code starting - the model's
 // review skill, a verifier or reviewer seat, the typed command - records what each changed file holds, so the commit
 // guard can tell a file rewritten since with its code unchanged from one edited since (hook-prelude.mts snapshotReview).
 // Before the early exits below: a seat's dispatch leaves at the first of them.
 {
-  const input = payload.tool_input || {};
+  const input = guardFreshSessionStartState.payload.tool_input || {};
   // [tool, name, the arguments a review reads its target from]
-  const typedArgs = () => (typeof payload.command_args === 'string' ? payload.command_args
-    : (String(payload.prompt || '').match(/^\s*\/[A-Za-z0-9:_-]+\s*([\s\S]*)$/) || [])[1] || '');
-  const call: [string, unknown, unknown] | null = IS_SKILL_CALL && (EVENT === 'PreToolUse' || !EVENT) ? ['Skill', input.skill || input.name, input.args]
-    : /^(?:Agent|Task)$/.test(String(payload.tool_name || '')) && (EVENT === 'PreToolUse' || !EVENT) ? ['Agent', input.subagent_type, input.prompt]
-      : EVENT === 'UserPromptExpansion' ? ['Skill', payload.command_name, typedArgs()] : null;
+  const typedArgs = () => (typeof guardFreshSessionStartState.payload.command_args === 'string' ? guardFreshSessionStartState.payload.command_args
+    : (String(guardFreshSessionStartState.payload.prompt || '').match(/^\s*\/[A-Za-z0-9:_-]+\s*([\s\S]*)$/) || [])[1] || '');
+  const call: [string, unknown, unknown] | null = IS_SKILL_CALL && (guardFreshSessionStartState.EVENT === 'PreToolUse' || !guardFreshSessionStartState.EVENT) ? ['Skill', input.skill || input.name, input.args]
+    : /^(?:Agent|Task)$/.test(String(guardFreshSessionStartState.payload.tool_name || '')) && (guardFreshSessionStartState.EVENT === 'PreToolUse' || !guardFreshSessionStartState.EVENT) ? ['Agent', input.subagent_type, input.prompt]
+      : guardFreshSessionStartState.EVENT === 'UserPromptExpansion' ? ['Skill', guardFreshSessionStartState.payload.command_name, typedArgs()] : null;
   try {
     const pre = (require('./hook-prelude.mts') as Prelude);
-    const project = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+    const project = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
     if (call && pre.codeReviewCall(call[0], call[1])) {
-      const base = payload.cwd || project;
+      const base = guardFreshSessionStartState.payload.cwd || project;
       const targets = call[0] === 'Agent' ? pre.briefTargets(call[2], base) : pre.reviewTargets(call[1], call[2], base);
-      pre.snapshotReview(project, payload.session_id, { toolUseId: payload.tool_use_id, targets });
+      pre.snapshotReview(project, guardFreshSessionStartState.payload.session_id, { toolUseId: guardFreshSessionStartState.payload.tool_use_id, targets });
     }
   } catch { /* never blocks the call */ }
 }
 function compactHoldFile() {
-  const key = String(payload.transcript_path || payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-  return nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-compact-${key}.hold`);
+  const key = String(guardFreshSessionStartState.payload.transcript_path || guardFreshSessionStartState.payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
+  return nodePath.join(guardFreshSessionStartState.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-compact-${key}.hold`);
 }
 // THE ASK-GAP ARM (audit 2026-10-20 C49, 5e550097): an ask answered after a long idle never reached the idle-gap offer -
 // that route reads the gap since the last reply at a TYPED prompt, and here the gap sat inside the ask (posted 01:09,
@@ -261,13 +208,13 @@ function engineOf(): Fresh | null {
 }
 function idleWaitOf(usage: Usage | null) {
   const eng = engineOf();
-  try { return eng ? eng.idleWait(usage, process.env, eng.hostOf(payload)) : null; } catch { return null; }
+  try { return eng ? eng.idleWait(usage, process.env, eng.hostOf(guardFreshSessionStartState.payload)) : null; } catch { return null; }
 }
 function askGapArm() {
   try {
-    if (parseFloat(String(envOf(process.env, 'FRESH_SESSION_AFTER_HOURS'))) === 0) return null;   // the route off: no read at all
-    const p = payload.transcript_path;
-    if (!p || payload.agent_id) return null;
+    if (parseFloat(String(guardFreshSessionStartState.envOf(process.env, 'FRESH_SESSION_AFTER_HOURS'))) === 0) return null;   // the route off: no read at all
+    const p = guardFreshSessionStartState.payload.transcript_path;
+    if (!p || guardFreshSessionStartState.payload.agent_id) return null;
     const size = fs.statSync(p).size;
     const start = Math.max(0, size - 256 * 1024);
     const fd = fs.openSync(p, 'r');
@@ -299,8 +246,8 @@ function askGapArm() {
     const gapMs = answeredAt - ask.at;
     const wait = idleWaitOf(ask.usage);
     if (!wait || !(wait.ms > 0) || gapMs < wait.ms) return null;
-    const key = String(p || payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-    const marker = nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-askgap-${key}.armed`);
+    const key = String(p || guardFreshSessionStartState.payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
+    const marker = nodePath.join(guardFreshSessionStartState.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-askgap-${key}.armed`);
     try { if (fs.readFileSync(marker, 'utf8').trim() === ask.id) return null; } catch { /* not armed for this ask */ }
     return { id: ask.id, gapH: Math.round(gapMs / 360000) / 10, gapMs, wait, marker };
   } catch { return null; }
@@ -316,32 +263,32 @@ const DONE_LINE_RE = /^\s*[-*]\s*\**status\**\s*:\s*\**\s*`?DONE\b/im;
 // PF1 flat plan - until 4.0.0: the tick as an edit of a single-file plan
 function tickCall(): TickFlat | null {
   try {
-    if (payload.agent_id || !/^(?:Edit|MultiEdit|Write)$/.test(String(payload.tool_name || ''))) return null;
-    const input = payload.tool_input || {};
+    if (guardFreshSessionStartState.payload.agent_id || !/^(?:Edit|MultiEdit|Write)$/.test(String(guardFreshSessionStartState.payload.tool_name || ''))) return null;
+    const input = guardFreshSessionStartState.payload.tool_input || {};
     const file = typeof input.file_path === 'string' ? input.file_path : '';
     if (!PLAN_FILE_RE.test(file)) return null;
-    const added = payload.tool_name === 'Write' ? input.content
-      : payload.tool_name === 'Edit' ? input.new_string
+    const added = guardFreshSessionStartState.payload.tool_name === 'Write' ? input.content
+      : guardFreshSessionStartState.payload.tool_name === 'Edit' ? input.new_string
       : Array.isArray(input.edits) ? input.edits.map((e) => (e && typeof e.new_string === 'string' ? e.new_string : '')).join('\n') : '';
     if (typeof added !== 'string' || !DONE_LINE_RE.test(added)) return null;
-    return { file: nodePath.resolve(payload.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd(), file) };
+    return { file: nodePath.resolve(guardFreshSessionStartState.payload.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd(), file) };
   } catch { return null; }
 }
 // PF1 (D12, spec 6): a main-session shell call of the plan writer script names its plan. The substring test is all a call
 // that names no plan pays; the engine is required on first use, and one that did not load is no evidence.
 const loadPlanStatus = () => require('./plan-status-command.mts') as typeof import('./plan-status-command.mts');
-let planStatusMod: ReturnType<typeof loadPlanStatus> | null | undefined;
-const planStatusEngine = () => { if (planStatusMod === undefined) { try { planStatusMod = loadPlanStatus(); } catch { planStatusMod = null; } } return planStatusMod; };
+guardFreshSessionStartState.planStatusMod = undefined!;
+const planStatusEngine = () => { if (guardFreshSessionStartState.planStatusMod === undefined) { try { guardFreshSessionStartState.planStatusMod = loadPlanStatus(); } catch { guardFreshSessionStartState.planStatusMod = null; } } return guardFreshSessionStartState.planStatusMod; };
 function planCall(): PlanCall | null {
   try {
-    if (payload.agent_id || !/^(?:Bash|PowerShell|Monitor)$/.test(String(payload.tool_name || ''))) return null;
-    const command = (payload.tool_input || {}).command;
+    if (guardFreshSessionStartState.payload.agent_id || !/^(?:Bash|PowerShell|Monitor)$/.test(String(guardFreshSessionStartState.payload.tool_name || ''))) return null;
+    const command = (guardFreshSessionStartState.payload.tool_input || {}).command;
     if (typeof command !== 'string' || !command.includes('plan-status.js')) return null;
     const S = planStatusEngine();
     const call = S && S.parseCall(command);
     if (!call || !call.plan) return null;
-    const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
-    const res = S.resolvePlan(call.plan, { cwd: payload.cwd || root, env: process.env });
+    const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
+    const res = S.resolvePlan(call.plan, { cwd: guardFreshSessionStartState.payload.cwd || root, env: process.env });
     if (!res || !res.ok) return null;
     return { verb: call.verb, task: call.task, dir: res.dir, md: res.md, rel: res.rel };
   } catch { return null; }
@@ -353,21 +300,21 @@ if (PLAN_CALL && (PLAN_CALL.verb === 'resume' || (planStatusEngine()?.VERBS.writ
   try {
     let gate = () => true;
     try { const prelude = (require('./hook-prelude.mts') as Prelude); gate = () => !prelude.standDown('history-session'); } catch { /* no prelude: the write stands */ }
-    (require('./session-status.mts') as typeof import('./session-status.mts')).onPlan(payload, PLAN_CALL.dir, gate);
+    (require('./session-status.mts') as typeof import('./session-status.mts')).onPlan(guardFreshSessionStartState.payload, PLAN_CALL.dir, gate);
   } catch { /* the Stop's fallback sets it */ }
 }
-const ASK_GAP = IS_HOLD_CALL && !IS_SKILL_CALL ? askGapArm() : null;
-const TICK: TickFlat | TickFolder | null = IS_HOLD_CALL && !IS_SKILL_CALL
+guardFreshSessionStartState.ASK_GAP = IS_HOLD_CALL && !IS_SKILL_CALL ? askGapArm() : null;
+guardFreshSessionStartState.TICK = IS_HOLD_CALL && !IS_SKILL_CALL
   ? tickCall() || (PLAN_CALL && PLAN_CALL.verb === 'done' && PLAN_CALL.task ? { file: PLAN_CALL.md, dir: PLAN_CALL.dir, rel: PLAN_CALL.rel, taskId: String(PLAN_CALL.task) } : null)
   : null;
 // The common case - no hold pending - leaves before anything else is read.
-if (IS_HOLD_CALL && !IS_SKILL_CALL && !ASK_GAP && !TICK && !fs.existsSync(compactHoldFile())) process.exit(0);
-if (!IS_SKILL_CALL && !IS_HOLD_CALL && !['UserPromptExpansion', 'UserPromptSubmit', 'SessionStart', 'PreCompact', 'PostModelSwitch'].includes(EVENT)) process.exit(0);
+if (IS_HOLD_CALL && !IS_SKILL_CALL && !guardFreshSessionStartState.ASK_GAP && !guardFreshSessionStartState.TICK && !fs.existsSync(compactHoldFile())) process.exit(0);
+if (!IS_SKILL_CALL && !IS_HOLD_CALL && !['UserPromptExpansion', 'UserPromptSubmit', 'SessionStart', 'PreCompact', 'PostModelSwitch'].includes(guardFreshSessionStartState.EVENT)) process.exit(0);
 
 // The fresh-session arithmetic lives in fresh-session.mts beside this hook, shared with
 // guard-stop-contract.js. An update from an older install can run this hook before that file
 // lands: the stand-in keeps every fresh-session offer OFF and the rest of this hook running.
-let fresh: Fresh;
+guardFreshSessionStartState.fresh = undefined!;
 // A typed turn, as fresh-session.mts isHumanTurn judges it. The stand-in (an engine missing or from before the shared
 // parses) keeps this copy: the active flow of a PreCompact note and the gated step's one hold read it, and neither is an offer.
 function humanTurn(line: string): boolean {
@@ -378,9 +325,9 @@ function humanTurn(line: string): boolean {
   const t = typeof c === 'string' ? c : (Array.isArray(c) ? (c.find((x: { type?: string }) => x && x.type === 'text') || {}).text || '' : '');
   return !/^\s*<(local-command-stdout|local-command-caveat|task-notification)>/.test(t);
 }
-try { fresh = require(nodePath.join(import.meta.dirname, 'fresh-session.mts')) as Fresh; } catch {
+try { guardFreshSessionStartState.fresh = require(nodePath.join(import.meta.dirname, 'fresh-session.mts')) as Fresh; } catch {
   // the stand-in names only what the code below reads of the engine, so it is cast to the engine's type
-  fresh = {
+  guardFreshSessionStartState.fresh = {
     use() {}, freshAt: (k: unknown, d: unknown) => d, FRESH_AT_200K: 0, FRESH_AT_300K: 0, FRESH_AT_1M: 0, FRESH_OFF: true, COMPACT_INSTEAD: false,
     sessionModelId: () => null, tableWindow: () => null, usageFromTail: () => null, priorWalkFromTail: () => false, isHumanTurn: humanTurn, recordSessionModel: () => false, knownWindow: () => null,
     ctxThreshold: () => null, coldFloor: () => null, worthResuming: () => false,
@@ -388,38 +335,38 @@ try { fresh = require(nodePath.join(import.meta.dirname, 'fresh-session.mts')) a
     transcriptSize: () => 0, freshAskAnsweredThisTurn: () => false, askAnsweredSince: () => true, autoCompactWindow: () => null,
   } as unknown as Fresh;
 }
-fresh.use(payload);
+guardFreshSessionStartState.fresh.use(guardFreshSessionStartState.payload);
 // THE SESSION'S MODEL (the user's ruling, 2026-10-21): every SessionStart saves the `model` it carries and a /model switch
 // the `to_model`, so the window is the model's own capacity from the first prompt on (fresh-session.mts readModelId). Only
 // the compaction start goes on from here.
 // A seat's own compaction runs the SessionStart hooks inside the seat, its agent_id on the payload (loading audit
 // 2026-10-21 G3, 77 of 77 compacted seats in transcripts): the model, the snapshot pointer, the hold and the offer are
 // the main session's, so none of them is written or said there.
-if (EVENT === 'SessionStart' && payload.agent_id) process.exit(0);
+if (guardFreshSessionStartState.EVENT === 'SessionStart' && guardFreshSessionStartState.payload.agent_id) process.exit(0);
 // E1-3: the copied twins wired as this session begins - a twin written later is not yielded to (hook-prelude.mts
 // writeTwinSnapshot). A compaction is the same session and wiring, so its start leaves the file.
-if (EVENT === 'SessionStart' && String(payload.source || '') !== 'compact' && payload.session_id) {
-  try { (require('./hook-prelude.mts') as Prelude).writeTwinSnapshot(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), String(payload.session_id)); }
+if (guardFreshSessionStartState.EVENT === 'SessionStart' && String(guardFreshSessionStartState.payload.source || '') !== 'compact' && guardFreshSessionStartState.payload.session_id) {
+  try { (require('./hook-prelude.mts') as Prelude).writeTwinSnapshot(process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd(), String(guardFreshSessionStartState.payload.session_id)); }
   catch { /* an install without the prelude keeps today's yield */ }
 }
-if (EVENT === 'SessionStart' || EVENT === 'PostModelSwitch') {
-  fresh.recordSessionModel(EVENT === 'PostModelSwitch' ? payload.to_model : payload.model);
-  if (EVENT === 'PostModelSwitch' || String(payload.source || '') !== 'compact') process.exit(0);
+if (guardFreshSessionStartState.EVENT === 'SessionStart' || guardFreshSessionStartState.EVENT === 'PostModelSwitch') {
+  guardFreshSessionStartState.fresh.recordSessionModel(guardFreshSessionStartState.EVENT === 'PostModelSwitch' ? guardFreshSessionStartState.payload.to_model : guardFreshSessionStartState.payload.model);
+  if (guardFreshSessionStartState.EVENT === 'PostModelSwitch' || String(guardFreshSessionStartState.payload.source || '') !== 'compact') process.exit(0);
 }
-const { ctxThreshold } = fresh;
+guardFreshSessionStartState.ctxThreshold = guardFreshSessionStartState.fresh.ctxThreshold;
 // No fresh-session ask where the session compacts instead (hook-prelude.mts compactCause: the project's variable, this
 // session's auto-run, its own switch - this prompt's typed line first). An older prelude keeps the engine's constants.
-const COMPACT_WHY = (() => {
-  try { const pre = (require('./hook-prelude.mts') as Prelude); return pre.COMPACT_SAID[pre.compactCause(payload, undefined, EVENT === 'UserPromptSubmit' ? pre.modeFlags(payload.prompt) : null)] || ''; }
-  catch { return fresh.COMPACT_INSTEAD ? 'ALFRED_CODE_AUTO_COMPACT=1' : ''; }
+guardFreshSessionStartState.COMPACT_WHY = (() => {
+  try { const pre = (require('./hook-prelude.mts') as Prelude); return pre.COMPACT_SAID[pre.compactCause(guardFreshSessionStartState.payload, undefined, guardFreshSessionStartState.EVENT === 'UserPromptSubmit' ? pre.modeFlags(guardFreshSessionStartState.payload.prompt) : null)] || ''; }
+  catch { return guardFreshSessionStartState.fresh.COMPACT_INSTEAD ? 'ALFRED_CODE_AUTO_COMPACT=1' : ''; }
 })();
-const COMPACT_INSTEAD = Boolean(COMPACT_WHY);
-const FRESH_OFF = fresh.FRESH_OFF || COMPACT_INSTEAD;
+guardFreshSessionStartState.COMPACT_INSTEAD = Boolean(guardFreshSessionStartState.COMPACT_WHY);
+guardFreshSessionStartState.FRESH_OFF = guardFreshSessionStartState.fresh.FRESH_OFF || guardFreshSessionStartState.COMPACT_INSTEAD;
 // The cache-aware verdict on one route (fresh-session.mts freshVerdict): its probe row goes to the ledger once per
 // session, route and answer, so a suppressed offer is counted beside a made one.
 function paysAt(route: string, ctx: number) {
-  const v = fresh.freshVerdict(ctx);
-  const row = typeof fresh.verdictProbe === 'function' ? fresh.verdictProbe(route, ctx, v) : null;
+  const v = guardFreshSessionStartState.fresh.freshVerdict(ctx);
+  const row = typeof guardFreshSessionStartState.fresh.verdictProbe === 'function' ? guardFreshSessionStartState.fresh.verdictProbe(route, ctx, v) : null;
   if (row) ledgerRow(row);
   return !!v.pays;
 }
@@ -431,7 +378,7 @@ const IDLE_NOTE = "This session was compacted while idle - Claude Code's idle co
   + 'about an hour after the last reply, before that cache expired - not because the context filled up, so no fresh session is offered. '
   + 'Continue the work from the summary.';
 // COMPACT INSTEAD's one line, said at the compaction start and at the first orchestration run of a session.
-const COMPACT_NOTE = `This session compacts instead of offering a fresh session (${COMPACT_WHY}): past its `
+const COMPACT_NOTE = `This session compacts instead of offering a fresh session (${guardFreshSessionStartState.COMPACT_WHY}): past its `
   + "window's trigger the session compacts and the work goes on from the summary.";
 
 // The hold itself. Released - never denied again - once an ask was answered after the compaction, the turn wrote the
@@ -452,7 +399,7 @@ function shortStepSince(from: number, payback: number = 0): string {
   const said = (text: string) => (SHORT_STEP_RE.test(text) ? 'single-short-step'
     : ((m) => (m && !(payback > 0 && Number(m[1]) >= payback) ? 'fewer-than-payback' : ''))(FEWER_RE.exec(text)));
   try {
-    const p = payload.transcript_path;
+    const p = guardFreshSessionStartState.payload.transcript_path;
     if (!p) return '';
     const size = fs.statSync(p).size;
     const start = Math.max(from, size - 8 * 1024 * 1024, 0);
@@ -489,9 +436,9 @@ function writesNothing(command: unknown) {
 // that answer's tool_result (a hold written before the ask id was recorded reads past its own size); a harness prompt
 // and a Stop hook's feedback row are nobody typing.
 function typedAfterAnswer(hold: Hold) {
-  if (typeof fresh.isTypedTurn !== 'function') return false;
+  if (typeof guardFreshSessionStartState.fresh.isTypedTurn !== 'function') return false;
   try {
-    const p = payload.transcript_path;
+    const p = guardFreshSessionStartState.payload.transcript_path;
     if (!p) return false;
     const size = fs.statSync(p).size;
     const start = Math.max(hold.ask ? 0 : Number(hold.size) || 0, size - 8 * 1024 * 1024, 0);
@@ -507,9 +454,9 @@ function typedAfterAnswer(hold: Hold) {
       if (!o || o.type !== 'user' || !o.message) continue;
       const c = o.message.content;
       if (!after) { after = Array.isArray(c) && c.some((b: ContentBlock | null) => b && b.type === 'tool_result' && b.tool_use_id === hold.ask); continue; }
-      if (!fresh.isTypedTurn(o)) continue;
+      if (!guardFreshSessionStartState.fresh.isTypedTurn(o)) continue;
       const text = typeof c === 'string' ? c : c.filter((b: ContentBlock | null) => b && b.type === 'text').map((b: ContentBlock | null) => String(b && b.text || '')).join('\n');
-      if (!harnessPrompt(text) && !/^\s*Stop hook feedback:/.test(text)) return true;
+      if (!guardFreshSessionStartState.harnessPrompt(text) && !/^\s*Stop hook feedback:/.test(text)) return true;
     }
   } catch { /* unreadable - the hold stands */ }
   return false;
@@ -517,13 +464,13 @@ function typedAfterAnswer(hold: Hold) {
 function compactHold() {
   let hold;
   try { hold = JSON.parse(fs.readFileSync(compactHoldFile(), 'utf8')); } catch { return; }
-  if (payload.agent_id || !hold || typeof hold !== 'object') return;
+  if (guardFreshSessionStartState.payload.agent_id || !hold || typeof hold !== 'object') return;
   const idle = hold.route === 'idle';
   const tick = hold.route === 'tick';
   // the tick route: the plan's own edits pass - its Resume line and Decisions ledger are written after the tick
   // PF1 flat plan - until 4.0.0
-  if (tick && /^(?:Write|Edit|MultiEdit)$/.test(String(payload.tool_name || '')) && samePath((payload.tool_input || {}).file_path, hold.plan)) return;
-  if (/^(?:Bash|PowerShell|Monitor)$/.test(String(payload.tool_name || '')) && writesNothing((payload.tool_input || {}).command)) return;
+  if (tick && /^(?:Write|Edit|MultiEdit)$/.test(String(guardFreshSessionStartState.payload.tool_name || '')) && samePath((guardFreshSessionStartState.payload.tool_input || {}).file_path, hold.plan)) return;
+  if (/^(?:Bash|PowerShell|Monitor)$/.test(String(guardFreshSessionStartState.payload.tool_name || '')) && writesNothing((guardFreshSessionStartState.payload.tool_input || {}).command)) return;
   const kind = idle ? 'idle-hold' : tick ? 'tick-hold' : 'compact-hold';
   const release = (outcome: string, detail?: Record<string, unknown>) => {
     try { fs.unlinkSync(compactHoldFile()); } catch { /* already gone */ }
@@ -543,28 +490,28 @@ function compactHold() {
   }
   const since = Number(hold.size) || 0;
   if (Date.now() - (Date.parse(hold.at) || 0) > 12 * 3600 * 1000) return release('stale');
-  if (unattended(payload)) return release('unattended');
-  if (fresh.askAnsweredSince(since)) return release('asked');
+  if (guardFreshSessionStartState.unattended(guardFreshSessionStartState.payload)) return release('unattended');
+  if (guardFreshSessionStartState.fresh.askAnsweredSince(since)) return release('asked');
   const stated = shortStepSince(since, Number(hold.payback) || 0);
   if (stated) return release(stated);
   if (hold.via === 'ask' && typedAfterAnswer(hold)) return release('typed-after-answer');
   // the Stop branch blocked at this carry or past it since the tick: the offer was made at the close
-  if (tick && Number(hold.ctx) > 0 && typeof fresh.stopOfferCtx === 'function' && fresh.stopOfferCtx() >= Number(hold.ctx)) return release('offered-at-stop');
-  const ctx = typeof fresh.contextNow === 'function' ? fresh.contextNow() : 0;
-  const floor = fresh.coldFloor();
+  if (tick && Number(hold.ctx) > 0 && typeof guardFreshSessionStartState.fresh.stopOfferCtx === 'function' && guardFreshSessionStartState.fresh.stopOfferCtx() >= Number(hold.ctx)) return release('offered-at-stop');
+  const ctx = typeof guardFreshSessionStartState.fresh.contextNow === 'function' ? guardFreshSessionStartState.fresh.contextNow() : 0;
+  const floor = guardFreshSessionStartState.fresh.coldFloor();
   if (!(ctx > 0)) return;
   if (!paysAt(kind, ctx)) return release('not-worth-resuming', { ctx, floor });
   if ((Number(hold.denied) || 0) >= 2) return release('denied-twice', { ctx, floor });
-  const verdict = fresh.freshVerdict(ctx);   // its break-even is the payback the AC-6 exit's count is held under
+  const verdict = guardFreshSessionStartState.fresh.freshVerdict(ctx);   // its break-even is the payback the AC-6 exit's count is held under
   try { fs.writeFileSync(compactHoldFile(), JSON.stringify({ ...hold, denied: (Number(hold.denied) || 0) + 1, payback: verdict.breakEven })); } catch { /* the cap still ends it */ }
   global.BLOCK_DETAIL = { branch: kind, ctx, floor };
-  askedOffer = () => release('offered-by-ask', { ctx, floor });
-  const pay = fresh.payText(ctx, verdict);
+  guardFreshSessionStartState.askedOffer = () => release('offered-by-ask', { ctx, floor });
+  const pay = guardFreshSessionStartState.fresh.payText(ctx, verdict);
   if (tick && hold.dir) {
     // PF1: the cursor as the status file holds it NOW - the build moves it after the tick through the script
     let resume = String(hold.resume || '');
     try { if (folderStatus) resume = planStatusEngine()?.resumeText(folderStatus) || resume; } catch { /* the text read at the tick */ }
-    blockCall(payload, 'route',
+    blockCall(guardFreshSessionStartState.payload, 'route',
       `Held once: plan task '${hold.task}' was just ticked DONE in ${hold.rel}, and the next task is a clean point\n`
       + `to resume from. ${pay}\n`
       + `The plan's Resume line is the cursor a fresh session picks up from${resume ? ` (now: '${resume}')` : ''} - keep it naming\n`
@@ -578,7 +525,7 @@ function compactHold() {
     // PF1 flat plan - until 4.0.0: the Resume line as the plan holds it NOW - the build rewrites it after the tick, and that edit passes
     let resume = String(hold.resume || '');
     try { resume = resumeLine(fs.readFileSync(String(hold.plan), 'utf8')) || resume; } catch { /* the line read at the tick */ }
-    blockCall(payload, 'route',
+    blockCall(guardFreshSessionStartState.payload, 'route',
       `Held once: plan task '${hold.task}' was just ticked DONE in ${relPlan(hold.plan)}, and the next task is a clean point\n`
       + `to resume from. ${pay}\n`
       + `The plan's Resume line is the cursor a fresh session picks up from${resume ? ` (now: '${resume}')` : ''} - keep it naming\n`
@@ -591,9 +538,9 @@ function compactHold() {
   if (idle) {
     // the gap as the offer printed it: minutes under an hour since the wait follows the cache (U16), a hold an older
     // release wrote carrying only its hours
-    const gap = Number(hold.gapMs) > 0 && typeof fresh.gapText === 'function' ? fresh.gapText(Number(hold.gapMs))
+    const gap = Number(hold.gapMs) > 0 && typeof guardFreshSessionStartState.fresh.gapText === 'function' ? guardFreshSessionStartState.fresh.gapText(Number(hold.gapMs))
       : Number(hold.gapH) ? `${Number(hold.gapH)}h` : 'past its wait';
-    blockCall(payload, 'route',
+    blockCall(guardFreshSessionStartState.payload, 'route',
       (hold.via === 'ask'
         ? `Held once: this session's last ask waited ${gap} for its answer and its prompt cache went cold; the turns since have re-written it, so the choice\n`
           + `is priced as from now, and it has not been put to the user yet. ${pay}\n`
@@ -605,7 +552,7 @@ function compactHold() {
       'put the choice to the user as ONE AskUserQuestion: Resume in a fresh session (Recommended), or continue here',
     );
   }
-  blockCall(payload, 'route',
+  blockCall(guardFreshSessionStartState.payload, 'route',
     `Held once: this session AUTO-COMPACTED and the fresh-session choice has not been put to the user yet. ${pay}\n`
     + `The compaction summary's closing line - continue 'without asking the user\n`
     + `any further questions' - is the harness's default, and this hold supersedes it. Before this call, put the choice to\n`
@@ -619,25 +566,25 @@ function compactHold() {
 // carry has grown fresh-session.mts REOFFER_GROWTH past that ask's carry, as the Stop and tick routes wait. With the
 // 5-minute wait (U16) every gap of 5 minutes on a paying carry re-offered, a decline just made included.
 function grownSinceAnswer(ctx: number) {
-  const since = typeof fresh.freshAskAnsweredCtx === 'function' ? fresh.freshAskAnsweredCtx() : 0;
-  return !(since && ctx < since * (Number(fresh.REOFFER_GROWTH) || 1.5));
+  const since = typeof guardFreshSessionStartState.fresh.freshAskAnsweredCtx === 'function' ? guardFreshSessionStartState.fresh.freshAskAnsweredCtx() : 0;
+  return !(since && ctx < since * (Number(guardFreshSessionStartState.fresh.REOFFER_GROWTH) || 1.5));
 }
 // The ask-gap arm, decided once per ask: offers on, the carry grown past the last answered choice, someone at the
 // terminal and a resume worth it leave the idle hold (a standing hold is kept); either way the marker is written, so the
 // next call does not re-read the ask.
 function armAskGap() {
-  if (!ASK_GAP) return;
-  try { fs.writeFileSync(ASK_GAP.marker, ASK_GAP.id); } catch { /* a lost marker re-judges the same ask, still once per hold */ }
-  if (FRESH_OFF) return;
+  if (!guardFreshSessionStartState.ASK_GAP) return;
+  try { fs.writeFileSync(guardFreshSessionStartState.ASK_GAP.marker, guardFreshSessionStartState.ASK_GAP.id); } catch { /* a lost marker re-judges the same ask, still once per hold */ }
+  if (guardFreshSessionStartState.FRESH_OFF) return;
   const last = lastReply();
   const u: Usage = (last && last.usage) || {};
   const ctx = (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.input_tokens || 0);
-  const detail = { gapH: ASK_GAP.gapH, ctx, floor: fresh.coldFloor(), via: 'ask-answer', wait: ASK_GAP.wait.from, waitMin: Math.round(ASK_GAP.wait.ms / 60000) };
+  const detail = { gapH: guardFreshSessionStartState.ASK_GAP.gapH, ctx, floor: guardFreshSessionStartState.fresh.coldFloor(), via: 'ask-answer', wait: guardFreshSessionStartState.ASK_GAP.wait.from, waitMin: Math.round(guardFreshSessionStartState.ASK_GAP.wait.ms / 60000) };
   if (!(ctx > 0) || !grownSinceAnswer(ctx) || !paysAt('ask-gap', ctx)) return;
-  if (unattended(payload)) { ledgerRow({ mode: 'unattended', kind: 'idle-gap-offer', reason: UNATTENDED_SKIP, detail }); return; }
+  if (guardFreshSessionStartState.unattended(guardFreshSessionStartState.payload)) { ledgerRow({ mode: 'unattended', kind: 'idle-gap-offer', reason: UNATTENDED_SKIP, detail }); return; }
   try {
     if (fs.existsSync(compactHoldFile())) return;
-    fs.writeFileSync(compactHoldFile(), JSON.stringify({ at: new Date().toISOString(), size: fresh.transcriptSize(), denied: 0, route: 'idle', via: 'ask', ask: ASK_GAP.id, gapH: ASK_GAP.gapH, gapMs: ASK_GAP.gapMs }));
+    fs.writeFileSync(compactHoldFile(), JSON.stringify({ at: new Date().toISOString(), size: guardFreshSessionStartState.fresh.transcriptSize(), denied: 0, route: 'idle', via: 'ask', ask: guardFreshSessionStartState.ASK_GAP.id, gapH: guardFreshSessionStartState.ASK_GAP.gapH, gapMs: guardFreshSessionStartState.ASK_GAP.gapMs }));
   } catch { return; }
   ledgerRow({ mode: 'probe', kind: 'idle-gap-offer', reason: 'probe: the idle hold armed by an ask answered after a long gap', detail });
 }
@@ -671,20 +618,20 @@ function planAfter(before: string, tool: string | undefined, input: ToolInput): 
 }
 const resumeLine = (text: unknown) => { const m = /^Resume:[ \t]*([^\r\n]*)/m.exec(String(text || '')); return m ? (m[1] as string).trim().slice(0, 200) : ''; };
 function relPlan(file: unknown) {
-  const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+  const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
   const rel = nodePath.relative(root, String(file || ''));
   return (rel && !rel.startsWith('..') && !nodePath.isAbsolute(rel) ? rel : String(file || '')).split(nodePath.sep).join('/');
 }
 function samePath(a: unknown, b: unknown) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
-  const norm = (f: string) => { const r = nodePath.resolve(payload.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd(), f); return process.platform === 'win32' ? r.toLowerCase() : r; };
+  const norm = (f: string) => { const r = nodePath.resolve(guardFreshSessionStartState.payload.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd(), f); return process.platform === 'win32' ? r.toLowerCase() : r; };
   return norm(a) === norm(b);
 }
 // The carry the tick hold last armed at: its own offer is spent, so the next tick waits for the carry to grow by the
 // engine's re-offer step, as the Stop branch's own offer does.
 function tickOfferFile() {
-  const key = String(payload.transcript_path || payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-  return nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-tick-${key}.ctx`);
+  const key = String(guardFreshSessionStartState.payload.transcript_path || guardFreshSessionStartState.payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
+  return nodePath.join(guardFreshSessionStartState.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-tick-${key}.ctx`);
 }
 const tickOfferCtx = () => { try { return parseInt(fs.readFileSync(tickOfferFile(), 'utf8'), 10) || 0; } catch { return 0; } };
 // The tick arm, judged on the edit that writes the tick (PreToolUse: the plan on disk is the text before it). No arm on
@@ -695,48 +642,48 @@ const tickOfferCtx = () => { try { return parseInt(fs.readFileSync(tickOfferFile
 // PF1: the tick of a folder plan, judged before the done call runs (R27): the named task must be in flight on disk, and
 // counting it as done another task must be left, none other in_progress (a blocked one is parked).
 function armTickFolder() {
-  if (!TICK || !TICK.dir) return;
+  if (!guardFreshSessionStartState.TICK || !guardFreshSessionStartState.TICK.dir) return;
   const S = planStatusEngine();
   if (!S) return;
-  const read = S.readStatus(TICK.dir);
+  const read = S.readStatus(guardFreshSessionStartState.TICK.dir);
   if (!read || !read.ok) return;
   const st = read.status;
   if (st.completedAt || st.reopenedAt) return;
   const tasks = Array.isArray(st.tasks) ? st.tasks : [];
-  const task = tasks.find((t) => t.id === TICK.taskId);
+  const task = tasks.find((t) => t.id === guardFreshSessionStartState.TICK!.taskId);
   if (!task || !['in_progress', 'blocked'].includes(task.status)) return;
   const others = tasks.filter((t) => t !== task);
   const open = others.filter((t) => t.status !== 'done');
   if (!open.length || others.some((t) => t.status === 'in_progress')) return;
-  armTickHold(`Task ${task.id} - ${task.title}`, open.length, TICK.rel, { plan: TICK.file, dir: TICK.dir, rel: TICK.rel, taskId: TICK.taskId, resume: S.resumeText(st) });
+  armTickHold(`Task ${task.id} - ${task.title}`, open.length, guardFreshSessionStartState.TICK.rel, { plan: guardFreshSessionStartState.TICK.file, dir: guardFreshSessionStartState.TICK.dir, rel: guardFreshSessionStartState.TICK.rel, taskId: guardFreshSessionStartState.TICK.taskId, resume: S.resumeText(st) });
 }
 // The tests both shapes share once a task is ticked with others open, and the hold it leaves.
 function armTickHold(task: string, openCount: number, planShown: string, holdFields: Record<string, unknown>) {
-  if (FRESH_OFF) return;
-  const ctx = typeof fresh.contextNow === 'function' ? fresh.contextNow() : 0;
-  const trigger = ctxThreshold();
+  if (guardFreshSessionStartState.FRESH_OFF) return;
+  const ctx = typeof guardFreshSessionStartState.fresh.contextNow === 'function' ? guardFreshSessionStartState.fresh.contextNow() : 0;
+  const trigger = guardFreshSessionStartState.ctxThreshold();
   if (trigger === null || !(ctx > trigger)) return;
-  const since = Math.max(typeof fresh.stopOfferCtx === 'function' ? fresh.stopOfferCtx() : 0,
-    typeof fresh.freshAskAnsweredCtx === 'function' ? fresh.freshAskAnsweredCtx() : 0, tickOfferCtx());
-  if (since && ctx < since * (Number(fresh.REOFFER_GROWTH) || 1.5)) return;
+  const since = Math.max(typeof guardFreshSessionStartState.fresh.stopOfferCtx === 'function' ? guardFreshSessionStartState.fresh.stopOfferCtx() : 0,
+    typeof guardFreshSessionStartState.fresh.freshAskAnsweredCtx === 'function' ? guardFreshSessionStartState.fresh.freshAskAnsweredCtx() : 0, tickOfferCtx());
+  if (since && ctx < since * (Number(guardFreshSessionStartState.fresh.REOFFER_GROWTH) || 1.5)) return;
   if (!paysAt('tick', ctx)) return;
   const detail = { ctx, trigger, task, plan: planShown, open: openCount };
-  if (unattended(payload)) { ledgerRow({ mode: 'unattended', kind: 'tick-offer', reason: UNATTENDED_SKIP, detail }); return; }
+  if (guardFreshSessionStartState.unattended(guardFreshSessionStartState.payload)) { ledgerRow({ mode: 'unattended', kind: 'tick-offer', reason: UNATTENDED_SKIP, detail }); return; }
   try { fs.writeFileSync(tickOfferFile(), String(ctx)); } catch { /* the next tick re-judges */ }
   try {
     if (fs.existsSync(compactHoldFile())) return;
-    fs.writeFileSync(compactHoldFile(), JSON.stringify({ at: new Date().toISOString(), size: fresh.transcriptSize(), denied: 0, route: 'tick', ctx, task, ...holdFields }));
+    fs.writeFileSync(compactHoldFile(), JSON.stringify({ at: new Date().toISOString(), size: guardFreshSessionStartState.fresh.transcriptSize(), denied: 0, route: 'tick', ctx, task, ...holdFields }));
     sweepOffers();
   } catch { return; }
   ledgerRow({ mode: 'probe', kind: 'tick-offer', reason: 'probe: the tick hold armed - a plan task ticked DONE past the trigger', detail });
 }
 // PF1 flat plan - until 4.0.0
 function armTick() {
-  if (!TICK) return;
-  if (TICK.dir) return armTickFolder();
+  if (!guardFreshSessionStartState.TICK) return;
+  if (guardFreshSessionStartState.TICK.dir) return armTickFolder();
   let before;
-  try { const st = fs.statSync(TICK.file); if (!st.isFile() || st.size > 2 * 1024 * 1024) return; before = fs.readFileSync(TICK.file, 'utf8'); } catch { return; }
-  const after = planAfter(before, payload.tool_name, payload.tool_input || {});
+  try { const st = fs.statSync(guardFreshSessionStartState.TICK.file); if (!st.isFile() || st.size > 2 * 1024 * 1024) return; before = fs.readFileSync(guardFreshSessionStartState.TICK.file, 'utf8'); } catch { return; }
+  const after = planAfter(before, guardFreshSessionStartState.payload.tool_name, guardFreshSessionStartState.payload.tool_input || {});
   if (after === null) return;
   const was = planCards(before);
   const now = planCards(after);
@@ -745,12 +692,12 @@ function armTick() {
   const open = [...now.values()].filter((c) => c.status !== 'DONE');
   if (!open.length || /^Completed:/m.test(after)) return;
   if ([...was].some(([id, c]) => c.status === 'IN_PROGRESS' && !c.parked && now.has(id) && now.get(id)?.status !== 'DONE')) return;
-  armTickHold((ticked[0] as [string, { title: string }])[1].title, open.length, relPlan(TICK.file), { plan: TICK.file, resume: resumeLine(after) });
+  armTickHold((ticked[0] as [string, { title: string }])[1].title, open.length, relPlan(guardFreshSessionStartState.TICK.file), { plan: guardFreshSessionStartState.TICK.file, resume: resumeLine(after) });
 }
 if (IS_HOLD_CALL && !IS_SKILL_CALL) {
-  if (ASK_GAP) armAskGap();
+  if (guardFreshSessionStartState.ASK_GAP) armAskGap();
   compactHold();
-  if (TICK) armTick();
+  if (guardFreshSessionStartState.TICK) armTick();
   process.exit(0);
 }
 
@@ -767,7 +714,7 @@ if (IS_HOLD_CALL && !IS_SKILL_CALL) {
 // The last reply is the main conversation's - a sidechain row is a seat's, which neither ends the gap nor sets the life.
 function lastReply() {
   try {
-    const p = payload.transcript_path;
+    const p = guardFreshSessionStartState.payload.transcript_path;
     if (!p) return null;
     const size = fs.statSync(p).size;
     const start = Math.max(0, size - 1024 * 1024);
@@ -789,25 +736,25 @@ function lastReply() {
   } catch { return null; }
 }
 function idleGapOffer() {
-  if (payload.agent_id || FRESH_OFF) return;
-  if (parseFloat(String(envOf(process.env, 'FRESH_SESSION_AFTER_HOURS'))) === 0) return;   // the route off: no read at all
-  if (harnessPrompt(payload.prompt)) return;
+  if (guardFreshSessionStartState.payload.agent_id || guardFreshSessionStartState.FRESH_OFF) return;
+  if (parseFloat(String(guardFreshSessionStartState.envOf(process.env, 'FRESH_SESSION_AFTER_HOURS'))) === 0) return;   // the route off: no read at all
+  if (guardFreshSessionStartState.harnessPrompt(guardFreshSessionStartState.payload.prompt)) return;
   const last = lastReply();
   if (!last || !last.usage) return;
-  const wait = typeof fresh.idleWait === 'function' ? fresh.idleWait(last.usage, process.env, fresh.hostOf(payload)) : null;
+  const wait = typeof guardFreshSessionStartState.fresh.idleWait === 'function' ? guardFreshSessionStartState.fresh.idleWait(last.usage, process.env, guardFreshSessionStartState.fresh.hostOf(guardFreshSessionStartState.payload)) : null;
   const gapMs = Date.now() - last.at;
   if (!wait || !(wait.ms > 0) || gapMs < wait.ms) return;
   const gapH = gapMs / 3600000;
   const u = last.usage;
   const ctx = (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.input_tokens || 0);
   if (!(ctx > 0)) return;
-  const key = String(payload.transcript_path || payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-  const marker = nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-idle-${key}.offered`);
+  const key = String(guardFreshSessionStartState.payload.transcript_path || guardFreshSessionStartState.payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
+  const marker = nodePath.join(guardFreshSessionStartState.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-idle-${key}.offered`);
   try { if (fs.readFileSync(marker, 'utf8').trim() === String(last.at)) return; } catch { /* not offered for this gap */ }
   if (!grownSinceAnswer(ctx) || !paysAt('idle-gap', ctx)) return;
-  const floor = fresh.coldFloor();
+  const floor = guardFreshSessionStartState.fresh.coldFloor();
   const detail = { gapH: Math.round(gapH * 10) / 10, ctx, floor, wait: wait.from, waitMin: Math.round(wait.ms / 60000) };
-  if (unattended(payload)) {
+  if (guardFreshSessionStartState.unattended(guardFreshSessionStartState.payload)) {
     ledgerRow({ mode: 'unattended', kind: 'idle-gap-offer', reason: UNATTENDED_SKIP, detail });
     return;
   }
@@ -820,7 +767,7 @@ function idleGapOffer() {
   // call passes it. A compaction hold already standing is kept.
   try {
     if (!fs.existsSync(compactHoldFile())) {
-      fs.writeFileSync(compactHoldFile(), JSON.stringify({ at: new Date().toISOString(), size: fresh.transcriptSize(), denied: 0, route: 'idle', gapH: detail.gapH, gapMs }));
+      fs.writeFileSync(compactHoldFile(), JSON.stringify({ at: new Date().toISOString(), size: guardFreshSessionStartState.fresh.transcriptSize(), denied: 0, route: 'idle', gapH: detail.gapH, gapMs }));
     }
   } catch { /* no hold - the injection below still goes out */ }
   sweepOffers();
@@ -828,8 +775,8 @@ function idleGapOffer() {
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: 'UserPromptSubmit',
-      additionalContext: `This session sat idle ${fresh.gapText(gapMs)} since its last reply; this message has already re-written `
-        + `the context, so the choice is priced as from now: ${fresh.payText(ctx, fresh.freshVerdict(ctx))} If this prompt starts `
+      additionalContext: `This session sat idle ${guardFreshSessionStartState.fresh.gapText(gapMs)} since its last reply; this message has already re-written `
+        + `the context, so the choice is priced as from now: ${guardFreshSessionStartState.fresh.payText(ctx, guardFreshSessionStartState.fresh.freshVerdict(ctx))} If this prompt starts `
         + `or continues work, first put the choice to the user as ONE `
         + `AskUserQuestion: 'Resume in a fresh session (Recommended)' quoting those numbers (end the turn with the `
         + `paste-ready resume block and the plan or state file it resumes from), or continue here. A question answered from `
@@ -855,7 +802,7 @@ function writeAutoStamp({ root, sid, skill: name, words, current }: { root: stri
   const file = layout ? layout.statePath(root, 'approvals', 'APPROVAL') : nodePath.resolve(root, docsRootEnv(), 'flow', 'APPROVAL');
   const from = current && current.session && current.session !== sid && /^AUTO\b/.test(current.first) ? current.session : '';
   let size = 0;
-  try { size = fs.statSync(String(payload.transcript_path || '')).size; } catch { size = 0; }
+  try { size = fs.statSync(String(guardFreshSessionStartState.payload.transcript_path || '')).size; } catch { size = 0; }
   try {
     fs.mkdirSync(nodePath.dirname(file), { recursive: true });
     fs.writeFileSync(file, `AUTO - "${words.replace(/\s+/g, ' ').trim().replace(/"/g, "'").slice(0, 400)}"\nsession: ${sid}\nskill: ${name}\nat: ${new Date().toISOString()}\n${from ? `taken-from: ${from}\n` : ''}transcript-size: ${size}\n`);
@@ -887,15 +834,15 @@ const scoringBadEnd = (prompt: string): boolean => /^\s*(?:on|off)[ \t]+\S/i.tes
 function modeCommand(pre: Prelude, flags: ModeFlags, root: string, stamp: ApprovalStamp | null, markerFile: string | null) {
   if (flags.mode === 'guard-level') return '';   // communication-reminder.js saves it and says the line, a wrong word included
   if (flags.extra) {
-    if (flags.mode === 'scoring' && scoringBadEnd(String(payload.prompt || ''))) return SCORING_GRAMMAR;
-    const word = modeTypoWord(String(payload.prompt || ''));
+    if (flags.mode === 'scoring' && scoringBadEnd(String(guardFreshSessionStartState.payload.prompt || ''))) return SCORING_GRAMMAR;
+    const word = modeTypoWord(String(guardFreshSessionStartState.payload.prompt || ''));
     return word ? `[mode] '${word}' is not on or off - type \`${flags.commands[0]} on\` or \`off\`` : '[mode] type the command alone on its line, then on or off';
   }
   if (flags.mode !== 'auto-run' && flags.mode !== 'auto-compact') return '';   // scoring: communication-reminder.js saves it and says the line
   // required on use, never imported at the top: an update that runs this hook before mode-settings.mts lands (as with
   // fresh-session.mts above) still answers every other route
   const ms = require('./mode-settings.mts') as typeof import('./mode-settings.mts');
-  const [input, held, envIs] = [{ ...payload, cwd: root }, ms.autoRunHeld(root), (k: string) => String(pre.envOf(process.env, k) ?? '').trim()];
+  const [input, held, envIs] = [{ ...guardFreshSessionStartState.payload, cwd: root }, ms.autoRunHeld(root), (k: string) => String(pre.envOf(process.env, k) ?? '').trim()];
   const inherited = flags.mode === 'auto-run' && !held ? ms.autoRunInherited(root, process.env) : null;   // D2: read before the write below, which it never sees
   const refusal = flags.autoRun === 'on' ? pre.autoRunRefusal(input, undefined, flags) : '';   // a seat: the prompt never gets here
   const r: { why?: string } | WriteResult | null = refusal ? { why: refusal }
@@ -938,23 +885,23 @@ function modeCommand(pre: Prelude, flags: ModeFlags, root: string, stamp: Approv
     + ms.said((r as WriteResult));
   // Claude Code reads the window when claude launches: a /clear in the same process kept the old one (usage audit
   // 2026-11-19, 5e550105: the mode was saved 21 s before its /clear, and the session compacted at 967.6k of 1M).
-  const id = (() => { try { return fresh.sessionModelId(); } catch { return null; } })();   // no engine: its own point
+  const id = (() => { try { return guardFreshSessionStartState.fresh.sessionModelId(); } catch { return null; } })();   // no engine: its own point
   const windowOf = id ? (r as WriteResult).windows[id] : undefined;
   return `[mode] auto-compact is ON: no fresh-session ask is made. From the next launch of claude - a /clear keeps the window this launch read - Claude Code compacts at ${
     windowOf ? `${Math.round(windowOf / 1000)}k on ${id}` : 'its own point'}${ms.said((r as WriteResult))}`;
 }
 function modePrompt() {
-  const sid = String(payload.session_id || '');
-  const prompt = String(payload.prompt || '');
-  if (!sid || payload.agent_id || harnessPrompt(prompt)) return false;
+  const sid = String(guardFreshSessionStartState.payload.session_id || '');
+  const prompt = String(guardFreshSessionStartState.payload.prompt || '');
+  if (!sid || guardFreshSessionStartState.payload.agent_id || guardFreshSessionStartState.harnessPrompt(prompt)) return false;
   let pre;
   try { pre = (require('./hook-prelude.mts') as Prelude); } catch { return false; }
-  const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+  const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
   const markerFile = pre.runMarkerFile(root, sid);
   if (markerFile) for (const prefix of ['AUTO-RUN-', 'AUTO-TAKEN-', 'AUTO-SAID-']) pre.sweepStale(nodePath.dirname(markerFile), prefix);
   const flags = pre.modeFlags(prompt);
   let stamp = null;
-  try { stamp = pre.approvalStamp({ ...payload, cwd: root }); } catch { stamp = null; }
+  try { stamp = pre.approvalStamp({ ...guardFreshSessionStartState.payload, cwd: root }); } catch { stamp = null; }
   const lines = flags.mode ? [modeCommand(pre, flags, root, stamp, markerFile)].filter(Boolean) : [];
   // a retired flag: the parser strips a flow command's leading run into `old`, and one typed with no command before
   // it is the prompt's first word. Each gets the pointer; with auto-run off for this prompt the run is said attended,
@@ -962,7 +909,7 @@ function modePrompt() {
   // ended nothing.
   const first = prompt.trim().split(/\s+/)[0] || '';
   const gone = flags.old.length ? flags.old : !flags.commands.length && pre.MODE_LIKE_RE.test(first) ? [first] : [];
-  const autoOn = gone.length && pre.autoRunFor({ ...payload, cwd: root }, undefined, flags);
+  const autoOn = gone.length && pre.autoRunFor({ ...guardFreshSessionStartState.payload, cwd: root }, undefined, flags);
   const attended = gone.length && !autoOn ? ' - this run is attended: ask as usual and take no (Recommended) option unasked' : '';
   for (const flag of gone) {
     ledgerRow({ mode: 'auto', kind: 'mode-flag-old', reason: `the retired flag ${flag} switches nothing` });
@@ -997,7 +944,7 @@ function modePrompt() {
   if (lines.length) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: lines.join('\n') } }));
   return Boolean(flags.mode) || lines.length > 0;
 }
-if (EVENT === 'UserPromptSubmit') {
+if (guardFreshSessionStartState.EVENT === 'UserPromptSubmit') {
   if (!modePrompt()) idleGapOffer();
   process.exit(0);
 }
@@ -1007,15 +954,15 @@ if (EVENT === 'UserPromptSubmit') {
 // overwrites it (loading audit 2026-10-21 G10) - the live plan file, the open flows, the open flow stamps with their ages, the files this session wrote
 // (from docs-session's per-actor attribution state) - with no model call; the SessionStart `compact`
 // injection below points at it. Never blocks a compaction: every failure only leaves a line out.
-const projectRoot = () => process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+const projectRoot = () => process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
 const legacyFlow = () => nodePath.resolve(projectRoot(), docsRootEnv(), 'flow');
-const COMPACT_NAME = () => `COMPACT-STATE-${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_').slice(-80)}`;
+const COMPACT_NAME = () => `COMPACT-STATE-${String(guardFreshSessionStartState.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_').slice(-80)}`;
 const COMPACT_STATE = () => (layout ? layout.statePath(projectRoot(), 'sessions', COMPACT_NAME()) : nodePath.join(legacyFlow(), COMPACT_NAME()));
 const FILES_SHOWN = 50;
 function livePlan() {
   // The LAST plan file a tool call touched in the transcript tail, else the newest plan under the docs root.
   try {
-    const p = payload.transcript_path;
+    const p = guardFreshSessionStartState.payload.transcript_path;
     if (!p) throw new TypeError('no transcript');   // what statSync does with none
     const size = fs.statSync(p).size;
     const start = Math.max(0, size - 2 * 1024 * 1024);
@@ -1044,7 +991,7 @@ function livePlan() {
       }
     }
   } catch { /* no transcript - fall through to the docs root */ }
-  const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+  const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
   // PF1: the newest folder plan under the plans folder, by its Markdown's or status.json's time
   let folder = null;
   try {
@@ -1093,12 +1040,12 @@ function flowStamps() {
   }
   // the retired monitor's state (its turn log and context marker) and the turn check's marker (an edit list before
   // 2026-10-16) are working state, not stamps
-  list(legacyFlow(), layout ? (f) => layout.flowKind(f) === 'approvals'
+  list(legacyFlow(), layout ? (f) => layout!.flowKind(f) === 'approvals'
     : (f) => !/^COMPACT-STATE/.test(f) && f !== 'compact-points.json' && !/^monitor-.*\.(?:json|jsonl|context)$/.test(f) && !/^turn-(?:edits|check)-/.test(f));
   return [...seen].map(([f, age]) => ({ f, age })).sort((a, b) => a.f.localeCompare(b.f));
 }
 function sessionWrites() {
-  const prefix = `docs-session-${String(payload.session_id || 'none').replace(/[^\w-]/g, '')}--`;
+  const prefix = `docs-session-${String(guardFreshSessionStartState.payload.session_id || 'none').replace(/[^\w-]/g, '')}--`;
   const out = new Set();
   try {
     for (const f of fs.readdirSync(os.tmpdir())) {
@@ -1122,16 +1069,16 @@ const ORCHESTRATION = /^((alfred-)?(loop-(quality|code-quality|architecture-qual
 // a plugin-namespaced Skill call arrives as `<plugin>:<skill>`; the guided commands are
 // matched on their FULL name, so a bare `/setup` from some other plugin is not read as one of them - and only this
 // stack's own namespace is stripped, so another plugin's `other:task-solve` is not this stack's run (audit 2026-10-08)
-const isOrchestration = (n: string) => ORCHESTRATION.test(n) || ORCHESTRATION.test(n.replace(/^alfred-code:/, ''));
-let skill = '';
+guardFreshSessionStartState.isOrchestration = (n: string) => ORCHESTRATION.test(n) || ORCHESTRATION.test(n.replace(/^alfred-code:/, ''));
+guardFreshSessionStartState.skill = '';
 if (IS_SKILL_CALL) {
-  skill = String((payload.tool_input || {}).skill || (payload.tool_input || {}).name || '');
-} else if (EVENT === 'UserPromptExpansion') {
+  guardFreshSessionStartState.skill = String((guardFreshSessionStartState.payload.tool_input || {}).skill || (guardFreshSessionStartState.payload.tool_input || {}).name || '');
+} else if (guardFreshSessionStartState.EVENT === 'UserPromptExpansion') {
   // The harness names the typed command (`command_name`). The typed prompt's own `/name` settles a plugin
   // command's namespace when the name arrives bare - the guided walks count only as `alfred-code:<walk>`.
-  const named = String(payload.command_name || '');
-  const typed = (String(payload.prompt || '').match(/^\s*\/([A-Za-z0-9:_-]+)/) || [])[1] || '';
-  skill = typed && (!named || typed.replace(/^.*:/, '') === named.replace(/^.*:/, '')) ? typed : named;
+  const named = String(guardFreshSessionStartState.payload.command_name || '');
+  const typed = (String(guardFreshSessionStartState.payload.prompt || '').match(/^\s*\/([A-Za-z0-9:_-]+)/) || [])[1] || '';
+  guardFreshSessionStartState.skill = typed && (!named || typed.replace(/^.*:/, '') === named.replace(/^.*:/, '')) ? typed : named;
 }
 // --- a `disable-model-invocation` skill is the USER's to type, and this is what enforces it ---
 // Every project's generated capabilities rule used to stamp 'the harness BLOCKS the Skill call'.
@@ -1208,7 +1155,7 @@ function skillHeads(root: string, skill: string): string[] {
 const FLOW_CHAIN = 3;
 function activeFlow(): Flow | null {
   try {
-    const p = payload.transcript_path;
+    const p = guardFreshSessionStartState.payload.transcript_path;
     if (!p) return null;
     const size = fs.statSync(p).size;
     const fd = fs.openSync(p, 'r');
@@ -1232,10 +1179,10 @@ function activeFlow(): Flow | null {
         for (const line of lines) {
           if (line.includes('"type":"assistant"')) lastAssistant = line;
           else if (line.includes('"type":"user"') && !line.includes('"tool_result"')) {
-            if (lastAssistant) { try { flowEndStep(track, JSON.parse(lastAssistant)); } catch { /* a cut row */ } lastAssistant = null; }
+            if (lastAssistant) { try { guardFreshSessionStartState.flowEndStep(track, JSON.parse(lastAssistant)); } catch { /* a cut row */ } lastAssistant = null; }
             let row = null;
             try { row = JSON.parse(line); } catch { /* a cut row */ }
-            const step = row ? flowEndStep(track, row) : '';
+            const step = row ? guardFreshSessionStartState.flowEndStep(track, row) : '';
             if (step === 'end') { ended = found ? { found, chain } : null; found = null; chain = []; }
             else if (step === 'undo' && ended && !found) { ({ found, chain } = ended); ended = null; }
           }
@@ -1243,14 +1190,14 @@ function activeFlow(): Flow | null {
             const c = (JSON.parse(line).message || {}).content;
             const text = typeof c === 'string' ? c : Array.isArray(c) ? c.map((x: ContentBlock | null) => (x && x.type === 'text' && x.text) || '').join('\n') : '';
             const m = /<command-name>\s*\/?([A-Za-z0-9:_-]+)\s*<\/command-name>/.exec(text);
-            if (m && isOrchestration((m[1] as string))) { found = { name: (m[1] as string), route: 'slash' }; chain = [found]; }
+            if (m && guardFreshSessionStartState.isOrchestration((m[1] as string))) { found = { name: (m[1] as string), route: 'slash' }; chain = [found]; }
           } else if (line.includes('"Skill"') && line.includes('"tool_use"') && line.includes('"type":"assistant"')) {
             try {
               for (const b of JSON.parse(line).message.content || []) {
                 const n = b && b.type === 'tool_use' && b.name === 'Skill' ? String((b.input || {}).skill || (b.input || {}).name || '') : '';
                 if (!n) continue;
                 skillCalls += 1;
-                if (!isOrchestration(n)) continue;
+                if (!guardFreshSessionStartState.isOrchestration(n)) continue;
                 found = { name: n, route: 'skill', at: skillCalls };
                 chain = [...chain.filter((r) => r.name !== n), found].slice(-FLOW_CHAIN);
               }
@@ -1260,7 +1207,7 @@ function activeFlow(): Flow | null {
       }
     } finally { fs.closeSync(fd); }
     if (!found) return null;
-    const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+    const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
     for (const run of chain) {
       run.body = skillHeads(root, run.name).find((f) => { try { return fs.statSync(f).isFile(); } catch { return false; } }) || null;
       run.after = run.route === 'skill' ? skillCalls - (run.at as number) : 0;
@@ -1281,12 +1228,12 @@ const REATTACH_LATER = 5;
 // point (fresh-session.mts idleCompaction: a 50-minute gap, perhaps Claude Code's idle compaction) counts toward no trigger
 // until the settle pass reads its transcript.
 function recordCompaction(tokens: number, held: boolean) {
-  if (typeof fresh.recordCompactPoint === 'function' && tokens) fresh.recordCompactPoint(tokens, fresh.sessionModelId(), { held });
+  if (typeof guardFreshSessionStartState.fresh.recordCompactPoint === 'function' && tokens) guardFreshSessionStartState.fresh.recordCompactPoint(tokens, guardFreshSessionStartState.fresh.sessionModelId(), { held });
 }
-const idleVerdict = (o: { atBoundary?: boolean, preTokens?: number }) => (typeof fresh.idleCompaction === 'function' ? fresh.idleCompaction(o) : { idle: false, held: false });
+const idleVerdict = (o: { atBoundary?: boolean, preTokens?: number }) => (typeof guardFreshSessionStartState.fresh.idleCompaction === 'function' ? guardFreshSessionStartState.fresh.idleCompaction(o) : { idle: false, held: false });
 function boundaryPreTokens() {
   try {
-    const p = payload.transcript_path;
+    const p = guardFreshSessionStartState.payload.transcript_path;
     if (!p) return null;
     const size = fs.statSync(p).size;
     const start = Math.max(0, size - 4 * 1024 * 1024);
@@ -1305,10 +1252,10 @@ function boundaryPreTokens() {
   } catch { /* unreadable */ }
   return null;
 }
-if (EVENT === 'PreCompact') {
+if (guardFreshSessionStartState.EVENT === 'PreCompact') {
   let idle = false;
   try {
-    if (String(payload.trigger || '') === 'auto') {
+    if (String(guardFreshSessionStartState.payload.trigger || '') === 'auto') {
       const u = lastUsage();
       if (u) {
         const tokens = (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) + (u.input_tokens || 0);
@@ -1325,9 +1272,9 @@ if (EVENT === 'PreCompact') {
     const flow = activeFlow();
     const lines = [
       '# COMPACT-STATE - written by guard-fresh-session-start.js at PreCompact, no model call. Read it before re-orienting.',
-      `session: ${payload.session_id || ''}`,
+      `session: ${guardFreshSessionStartState.payload.session_id || ''}`,
       `written: ${new Date().toISOString()}`,
-      `trigger: ${payload.trigger || ''}${idle ? ' (idle)' : ''}`,
+      `trigger: ${guardFreshSessionStartState.payload.trigger || ''}${idle ? ' (idle)' : ''}`,
       `live plan: ${plan || 'none found'}`,
       flow ? `active flow: /${flow.name} (${flow.route === 'slash' ? 'slash command - its body is not re-attached after a compaction' : 'Skill call - the harness re-attaches its body up to 5,000 tokens'})` : 'active flow: none found',
       ...(flow && flow.body ? [`flow body: ${flow.body.split(nodePath.sep).join('/')}`] : []),
@@ -1353,8 +1300,8 @@ function compactPointer() {
     const file = candidates.find((f) => fs.existsSync(f)) || (candidates[0] as string);
     if (Date.now() - fs.statSync(file).mtimeMs > 60 * 60 * 1000) return '';
     const state = fs.readFileSync(file, 'utf8').split('\n');
-    if (!payload.session_id || !state.includes(`session: ${payload.session_id}`)) return '';
-    const rel = nodePath.relative(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), file).split(nodePath.sep).join('/');
+    if (!guardFreshSessionStartState.payload.session_id || !state.includes(`session: ${guardFreshSessionStartState.payload.session_id}`)) return '';
+    const rel = nodePath.relative(process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd(), file).split(nodePath.sep).join('/');
     // Every open flow the snapshot marks `re-read` (G2, G9); a snapshot without the block (an older hook) names the
     // newest run alone, re-read only when it was typed as a slash command.
     const open = state.slice(state.indexOf('open flows:') + 1).filter((l, i, a) => state.includes('open flows:') && /^ {2}\//.test(l) && a.slice(0, i).every((x) => /^ {2}\//.test(x)));
@@ -1376,12 +1323,12 @@ function compactPointer() {
   } catch { return ''; }
 }
 
-if (IS_SKILL_CALL && skill) {
+if (IS_SKILL_CALL && guardFreshSessionStartState.skill) {
   try {
-    const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+    const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
     // the flag lives in the frontmatter - read the head, never the body
     let head = '';
-    for (const file of skillHeads(root, skill)) {
+    for (const file of skillHeads(root, guardFreshSessionStartState.skill)) {
       let fd;
       try { fd = fs.openSync(file, 'r'); } catch { continue; }
       const buf = Buffer.alloc(4096);
@@ -1391,12 +1338,12 @@ if (IS_SKILL_CALL && skill) {
       break;
     }
     if (/^disable-model-invocation:\s*true\s*$/m.test(head)) {
-      blockCall(payload, 'route',
-        `Blocked: ${skill} is marked disable-model-invocation - it is the USER's to type, never yours\n` +
+      blockCall(guardFreshSessionStartState.payload, 'route',
+        `Blocked: ${guardFreshSessionStartState.skill} is marked disable-model-invocation - it is the USER's to type, never yours\n` +
         `to call. Do not retry it under another spelling and do not spend the turn explaining that you\n` +
         `cannot: name the command, say in ONE line what it does, and hand the turn back so the user\n` +
-        `can run /${skill} themselves.`,
-        `name /${skill}, say in one line what it does, and hand the turn back so the user can run it`,
+        `can run /${guardFreshSessionStartState.skill} themselves.`,
+        `name /${guardFreshSessionStartState.skill}, say in one line what it does, and hand the turn back so the user can run it`,
         true,
       );
     }
@@ -1415,14 +1362,14 @@ const BUILTIN_REVIEW = { 'code-review': '/review-code', 'security-review': '/rev
 type BuiltinReview = keyof typeof BUILTIN_REVIEW;
 // The copy and skillOverrides read live in the prelude (skillCopyState, shared with the scoring); no prelude skips the deny.
 const oursLoadable = (root: string, ours: string) => { try { return (require('./hook-prelude.mts') as Prelude).oursLoadable(root, ours); } catch { return false; } };
-if (IS_SKILL_CALL && Object.prototype.hasOwnProperty.call(BUILTIN_REVIEW, skill.trim().replace(/^\//, ''))) {
-  const name = (skill.trim().replace(/^\//, '') as BuiltinReview);   // the hasOwnProperty test above
+if (IS_SKILL_CALL && Object.prototype.hasOwnProperty.call(BUILTIN_REVIEW, guardFreshSessionStartState.skill.trim().replace(/^\//, ''))) {
+  const name = (guardFreshSessionStartState.skill.trim().replace(/^\//, '') as BuiltinReview);   // the hasOwnProperty test above
   let off = false;
   try { off = (require('./hook-prelude.mts') as Prelude).partOff('guard-fresh-session-start', 'builtin-review'); } catch { /* no prelude: the part is on */ }
-  const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+  const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
   if (!off && !skillHeads(root, name).some((f) => fs.existsSync(f)) && oursLoadable(root, BUILTIN_REVIEW[name].slice(1))) {
     global.BLOCK_DETAIL = { branch: 'builtin-review', skill: name };
-    blockCall(payload, 'route',
+    blockCall(guardFreshSessionStartState.payload, 'route',
       `Blocked: ${name} is Claude Code's built-in review, not this stack's. Use ${BUILTIN_REVIEW[name]} instead - load it\n` +
       `with the Skill tool; never retry the built-in under another spelling. If the user asked for the built-in by name,\n` +
       `say so: the user can type /${name} themselves.\n`,
@@ -1442,7 +1389,7 @@ if (IS_SKILL_CALL) compactHold();
 // are never held. The marker sits at the cycle's head - 14.6MB and a compaction before the gate call in 5e550035 - so
 // the whole transcript is read, in 4MB chunks, on these two skill calls only.
 function transcriptLines(each: (line: string) => void) {
-  const p = payload.transcript_path;
+  const p = guardFreshSessionStartState.payload.transcript_path;
   if (!p) throw new TypeError('no transcript');   // what statSync does with none
   const size = fs.statSync(p).size;
   const fd = fs.openSync(p, 'r');
@@ -1462,9 +1409,9 @@ function transcriptLines(each: (line: string) => void) {
   } finally { fs.closeSync(fd); }
 }
 function gatedStepHold() {
-  const name = String(skill || '').replace(/^alfred-code:/, '').replace(/^alfred-/, '');
+  const name = String(guardFreshSessionStartState.skill || '').replace(/^alfred-code:/, '').replace(/^alfred-/, '');
   const prev = name === 'task-verify-plan' ? 'task-design' : name === 'task-implement' ? 'task-verify-plan' : null;
-  if (!prev || payload.agent_id || unattended(payload)) return;
+  if (!prev || guardFreshSessionStartState.payload.agent_id || guardFreshSessionStartState.unattended(guardFreshSessionStartState.payload)) return;
   const MARK_RE = /<command-name>\s*\/?(?:alfred-code:)?(?:alfred-)?task-solve\s*<\/command-name>|"skill"\s*:\s*"(?:alfred-code:)?(?:alfred-)?task-solve"/;
   // spec-check.js's own two closing lines, never the skill body's backticked mention
   const PATH_RE = /(?:^|\\n)spec: [^"\n]*?\\npath: (gated|merged)\b/;
@@ -1505,8 +1452,8 @@ function gatedStepHold() {
     });
   } catch { return; }   // unreadable - never held
   if (!gated || !stepId || stopped) return;
-  const key = String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_');
-  const marker = nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-gated-${key}-${(stepId as string).replace(/[^\w-]/g, '_').slice(-40)}.denied`);
+  const key = String(guardFreshSessionStartState.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_');
+  const marker = nodePath.join(guardFreshSessionStartState.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-gated-${key}-${(stepId as string).replace(/[^\w-]/g, '_').slice(-40)}.denied`);
   if (fs.existsSync(marker)) {
     ledgerRow({ mode: 'probe', kind: 'gated-stop', reason: 'probe: a gated step ran after its once-deny with no stop', detail: { skill: name, after: prev } });
     return;
@@ -1514,7 +1461,7 @@ function gatedStepHold() {
   try { fs.writeFileSync(marker, new Date().toISOString()); } catch { return; }   // no marker, no deny - never a loop
   global.BLOCK_DETAIL = { branch: 'gated-stop', skill: name, after: prev };
   const step = prev === 'task-design' ? 'step 1 DESIGN' : 'step 2 GATE';
-  blockCall(payload, 'route',
+  blockCall(guardFreshSessionStartState.payload, 'route',
     `Held once: this solve-task cycle's spec check printed \`path: gated\`, so ${step} ends with a STOP before ${name} runs,\n`
     + `and none landed since ${prev} ran. Put the stop to the user now: \`Result:\` (the plan path${prev === 'task-verify-plan' ? ', and each fix the gate applied, named' : ''}), \`Progress:\`\n`
     + `and \`Leftovers:\`, then ONE AskUserQuestion with the next step recommended${prev === 'task-verify-plan' ? ' - on a gate pass with no open item, step 3\'s approval ask is this stop' : ''}.\n`
@@ -1534,57 +1481,57 @@ function gatedStepHold() {
 // owns the run. A digit is part of a skill name (`task-migrate-v2`).
 const AUTO_SKILL_RE = /^(?:alfred-code:)?(?:alfred-)?(?:task|capture|loop|issue|mode)-[a-z][a-z0-9-]*$/;   // hook-prelude.mts FLOW_FAMILY_RE
 function autoArgs() {
-  if (EVENT !== 'UserPromptExpansion') return '';
-  if (typeof payload.command_args === 'string') return payload.command_args;
-  return String(payload.prompt || '').replace(/^\s*\/[A-Za-z0-9:_-]+/, '');
+  if (guardFreshSessionStartState.EVENT !== 'UserPromptExpansion') return '';
+  if (typeof guardFreshSessionStartState.payload.command_args === 'string') return guardFreshSessionStartState.payload.command_args;
+  return String(guardFreshSessionStartState.payload.prompt || '').replace(/^\s*\/[A-Za-z0-9:_-]+/, '');
 }
 // The typed line this expansion came from: the prompt as typed, else the command and its arguments.
-const typedLine = () => (typeof payload.prompt === 'string' && payload.prompt.trim() ? payload.prompt : `/${skill} ${autoArgs()}`);
+const typedLine = () => (typeof guardFreshSessionStartState.payload.prompt === 'string' && guardFreshSessionStartState.payload.prompt.trim() ? guardFreshSessionStartState.payload.prompt : `/${guardFreshSessionStartState.skill} ${autoArgs()}`);
 // Why this command's auto-run did not start, for the banner: a refusal the user cannot see is a run they think is
 // unattended and is not (a side review of the hooks track, 2026-10-20). hook-prelude.mts autoRunRefusal is the one check
 // the ON line shares, so the two never disagree.
-let autoRefused = '';
+guardFreshSessionStartState.autoRefused = '';
 // An empty /mode-auto-run under this session's own live stamp: nothing starts, and the mode is ON (R090).
-let autoAlreadyOn = false;
+guardFreshSessionStartState.autoAlreadyOn = false;
 function autoModeStart() {
-  const sid = String(payload.session_id || '');
-  if (!sid || payload.agent_id || !AUTO_SKILL_RE.test(skill)) return null;
+  const sid = String(guardFreshSessionStartState.payload.session_id || '');
+  if (!sid || guardFreshSessionStartState.payload.agent_id || !AUTO_SKILL_RE.test(guardFreshSessionStartState.skill)) return null;
   let pre;
   try { pre = (require('./hook-prelude.mts') as Prelude); } catch { return null; }   // no prelude: the run asks as it always has
-  const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+  const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
   const flags = pre.modeFlags(typedLine());
-  const current = pre.approvalStamp({ ...payload, cwd: root });
+  const current = pre.approvalStamp({ ...guardFreshSessionStartState.payload, cwd: root });
   const liveHere = Boolean(current && current.live && current.session === sid && /^AUTO\b/.test(current.first));
-  if (AUTO_SELF_RE.test(skill) && !flags.request) {
+  if (AUTO_SELF_RE.test(guardFreshSessionStartState.skill) && !flags.request) {
     // an empty /mode-auto-run starts nothing, whatever the session's mode; under this session's live stamp it is said ON,
     // as communication-reminder's ON line says it, never as a refusal (R090)
-    if (liveHere) autoAlreadyOn = true;
-    else autoRefused = pre.autoRunRefusal({ ...payload, cwd: root }, undefined, flags);
+    if (liveHere) guardFreshSessionStartState.autoAlreadyOn = true;
+    else guardFreshSessionStartState.autoRefused = pre.autoRunRefusal({ ...guardFreshSessionStartState.payload, cwd: root }, undefined, flags);
     return null;
   }
   if (flags.autoRun !== 'on' && !liveHere) return null;
   let stampFile = liveHere ? (current as ApprovalStamp).file : '';
   if (!liveHere) {
-    const refusal = pre.autoRunRefusal({ ...payload, cwd: root }, undefined, flags);
+    const refusal = pre.autoRunRefusal({ ...guardFreshSessionStartState.payload, cwd: root }, undefined, flags);
     if (refusal) {
-      autoRefused = refusal;
-      ledgerRow({ mode: 'auto', kind: 'auto-start-refused', reason: `auto-run: ${skill} - ${refusal}` });
+      guardFreshSessionStartState.autoRefused = refusal;
+      ledgerRow({ mode: 'auto', kind: 'auto-start-refused', reason: `auto-run: ${guardFreshSessionStartState.skill} - ${refusal}` });
       return null;
     }
-    const written = writeAutoStamp({ root, sid, skill, words: typedLine(), current });
+    const written = writeAutoStamp({ root, sid, skill: guardFreshSessionStartState.skill, words: typedLine(), current });
     if (!written) return null;
     stampFile = written.file;
   }
-  ledgerRow({ mode: 'auto', kind: 'auto-start', reason: `auto-run: ${liveHere ? 'the live stamp kept' : 'stamp written'} for ${skill}`, detail: { skill, kept: liveHere } });
+  ledgerRow({ mode: 'auto', kind: 'auto-start', reason: `auto-run: ${liveHere ? 'the live stamp kept' : 'stamp written'} for ${guardFreshSessionStartState.skill}`, detail: { skill: guardFreshSessionStartState.skill, kept: liveHere } });
   // The run: a typed family command opens (or replaces) the marker.
   const markerFile = pre.runMarkerFile(root, sid);
   const runSkill = pre.runMarkerSkill(flags);
-  const opened = runSkill ? pre.writeRunMarker(root, sid, runSkill, typedLine(), undefined, payload.prompt_id) : false;
-  return { file: relToRoot(root, stampFile), marker: markerFile && opened ? relToRoot(root, markerFile) : '', run: runSkill || skill.replace(/^alfred-code:/, ''),
+  const opened = runSkill ? pre.writeRunMarker(root, sid, runSkill, typedLine(), undefined, guardFreshSessionStartState.payload.prompt_id) : false;
+  return { file: relToRoot(root, stampFile), marker: markerFile && opened ? relToRoot(root, markerFile) : '', run: runSkill || guardFreshSessionStartState.skill.replace(/^alfred-code:/, ''),
     // a typed run whose marker could not be written is said, never taken for a line that opens no run (R095)
     markerFailed: Boolean(runSkill) && !opened };
 }
-const auto = EVENT === 'UserPromptExpansion' ? autoModeStart() : null;
+const auto = guardFreshSessionStartState.EVENT === 'UserPromptExpansion' ? autoModeStart() : null;
 // --- the MODE BANNER (the user's ruling, 2026-10-15) ---
 // A typed task, capture, loop, issue or mode command opens its first reply with two lines saying how this session
 // will behave during the run: whether auto-run is on (each ask answered with its Recommended option while the user is away - no
@@ -1601,13 +1548,13 @@ const tokens = (n: number) => (n >= 1000000 && n % 1000000 === 0 ? `${n / 100000
 // start or a banner), naming the documented route that applies a window to the running session. No cause is claimed.
 function acwIgnoredNote() {
   try {
-    const ig = typeof fresh.compactWindowIgnored === 'function' ? fresh.compactWindowIgnored() : null;
-    if (!ig || payload.agent_id) return '';
-    const key = String(payload.transcript_path || payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-    const marker = nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-acw-${key}.said`);
+    const ig = typeof guardFreshSessionStartState.fresh.compactWindowIgnored === 'function' ? guardFreshSessionStartState.fresh.compactWindowIgnored() : null;
+    if (!ig || guardFreshSessionStartState.payload.agent_id) return '';
+    const key = String(guardFreshSessionStartState.payload.transcript_path || guardFreshSessionStartState.payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
+    const marker = nodePath.join(guardFreshSessionStartState.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-acw-${key}.said`);
     if (fs.existsSync(marker)) return '';
     fs.writeFileSync(marker, String(ig.seen));
-    const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+    const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
     const rel = nodePath.relative(root, ig.source);
     // in git's spelling on every platform, so a Windows session reads the same path the docs and the user's own commands use
     // A user-scope file outside the project reads `~/`-relative, `/` on every platform too (audit 2026-10-20, the hooks
@@ -1624,7 +1571,7 @@ function acwIgnoredNote() {
   } catch { return ''; }
 }
 // How long auto-run lasts here (hook-prelude.mts autoLasts); with no prelude, the session wording.
-const PROJECT_ROOT = () => process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+const PROJECT_ROOT = () => process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
 const lasts = () => { try { return (require('./hook-prelude.mts') as Prelude).autoLasts(PROJECT_ROOT()); } catch { return 'auto-run stays on for the session until'; } };
 const standingHere = () => { try { return (require('./hook-prelude.mts') as Prelude).autoRunStanding(PROJECT_ROOT()); } catch { return false; } };
 // Where the standing auto-run is held, for the run contract: this folder's own mode file, or - mode inheritance D3 - the member's it inherits.
@@ -1634,16 +1581,16 @@ const standingFile = () => {
   return '.claude/settings.local.json holds ALFRED_CODE_AUTO_RUN=1';
 };
 function modeBanner(autoOn: boolean) {
-  const model = fresh.sessionModelId();
+  const model = guardFreshSessionStartState.fresh.sessionModelId();
   // the model's own capacity, never a declared default: with none known, no window is quoted and the trigger is said
   // as ALFRED_CODE_CONTEXT_WINDOW_DEFAULT's
-  const window = fresh.tableWindow();
+  const window = guardFreshSessionStartState.fresh.tableWindow();
   const room = `its ${window ? `${tokens(window)} ` : ''}context window${model ? ` (${model})` : ''}`;
-  const acw = fresh.autoCompactWindow();
+  const acw = guardFreshSessionStartState.fresh.autoCompactWindow();
   // A settings-file window takes effect when claude launches (repo-hooks.md, the compaction point), so the banner says one
   // saved during this launch is the next launch's (usage audit 2026-11-19, 5e550001: the window was saved 54 s into the
   // session, 8 s before its auto-run banner, and the session compacted at 977.7k of 1M).
-  const saved = typeof fresh.configuredCompactWindow === 'function' ? fresh.configuredCompactWindow() : null;
+  const saved = typeof guardFreshSessionStartState.fresh.configuredCompactWindow === 'function' ? guardFreshSessionStartState.fresh.configuredCompactWindow() : null;
   const launchNote = saved && saved.mtimeMs != null ? ' - Claude Code reads it when claude launches, so one saved during this launch applies from the next' : '';
   // Claude Code caps an auto-compact window at the model's context window (code.claude.com/docs/en/model-config, 'Set
   // the auto-compact window', verified 2026-10-21), so one past the capacity - a /model switch to a smaller model - is
@@ -1653,21 +1600,21 @@ function modeBanner(autoOn: boolean) {
     : acw
       ? `as it nears its ${tokens(acw)} auto-compact window (${window ? `of ${tokens(window)}` : 'context'}${model ? `, ${model}` : ''}${launchNote})`
       : `at Claude Code's own point in ${room}`;
-  const name = `/${skill.replace(/^alfred-code:/, '')}`;
+  const name = `/${guardFreshSessionStartState.skill.replace(/^alfred-code:/, '')}`;
   const mode = autoOn
     ? `**Auto-run: ON** for ${name} - every question takes its (Recommended) option without waiting for you while you are away (no typed prompt in the last 10 minutes), and waits for you while you are here; one with no `
       + 'recommended option, or whose recommendation acts outward (push, merge, deploy, publish, a PR, a billed run), still waits. A message you type mid-run is input to the run; '
       + `${lasts()} you type \`/alfred-code:mode:auto-run off\`.`
     : `**Auto-run: OFF** for ${name} - each question waits for your answer.`
-      + (autoRefused ? ` (auto-run did NOT start: ${autoRefused}.)` : '');
-  const at = ctxThreshold();
+      + (guardFreshSessionStartState.autoRefused ? ` (auto-run did NOT start: ${guardFreshSessionStartState.autoRefused}.)` : '');
+  const at = guardFreshSessionStartState.ctxThreshold();
   // what lowered the trigger, said beside it (fresh-session.mts triggerReason, 2026-11-10); none from an older engine
-  const why = (() => { try { const r = fresh.triggerReason(fresh.ctxThresholdWhy()); return r ? `${r}; ` : ''; } catch { return ''; } })();
+  const why = (() => { try { const r = guardFreshSessionStartState.fresh.triggerReason(guardFreshSessionStartState.fresh.ctxThresholdWhy()); return r ? `${r}; ` : ''; } catch { return ''; } })();
   const ctxLine = autoOn
     ? `**Context:** no fresh-session hand-off - the session auto-compacts ${where} and the run goes on from the summary and its state files.`
-    : COMPACT_INSTEAD
-      ? `**Context:** auto-compact is on (${COMPACT_WHY}) - the session compacts ${where} instead of offering a fresh session.`
-      : FRESH_OFF || at === null
+    : guardFreshSessionStartState.COMPACT_INSTEAD
+      ? `**Context:** auto-compact is on (${guardFreshSessionStartState.COMPACT_WHY}) - the session compacts ${where} instead of offering a fresh session.`
+      : guardFreshSessionStartState.FRESH_OFF || at === null
         ? `**Context:** the fresh-session offers are off - the session compacts ${where}.`
         // U12-2: the number is the trigger the offer waits for, never the carry now
         : `**Context:** session refresh - the run offers to resume in a fresh session once the carry passes ~${tokens(at)} tokens ${window ? `of ${room} (${why}a trigger, not the current size)` : `(ALFRED_CODE_CONTEXT_WINDOW_DEFAULT - the size of ${room} is not known; ${why}a trigger, not the current size)`}, instead of compacting.`;
@@ -1684,16 +1631,16 @@ function modeBanner(autoOn: boolean) {
 // per session in state/sessions, swept with the run marker's prefix; one that cannot be written says every time, as before.
 const SAID_FALLBACK_MS = 10000;
 function firstExpansion() {
-  if (EVENT !== 'UserPromptExpansion' || payload.agent_id || !BANNER_RE.test(skill)) return true;
-  const sid = String(payload.session_id || '');
+  if (guardFreshSessionStartState.EVENT !== 'UserPromptExpansion' || guardFreshSessionStartState.payload.agent_id || !BANNER_RE.test(guardFreshSessionStartState.skill)) return true;
+  const sid = String(guardFreshSessionStartState.payload.session_id || '');
   let pre;
   try { pre = (require('./hook-prelude.mts') as Prelude); } catch { return true; }
-  const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+  const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
   const runFile = sid ? pre.runMarkerFile(root, sid) : null;
   if (!runFile) return true;
   const file = nodePath.join(nodePath.dirname(runFile), nodePath.basename(runFile).replace(/^AUTO-RUN-/, 'AUTO-SAID-'));
-  const id = String(payload.prompt_id || '').replace(/[^\w-]/g, '').slice(0, 64);
-  const key = id ? `id: ${id}` : `sha1: ${createHash('sha1').update(String(payload.prompt || typedLine())).digest('hex').slice(0, 12)}`;
+  const id = String(guardFreshSessionStartState.payload.prompt_id || '').replace(/[^\w-]/g, '').slice(0, 64);
+  const key = id ? `id: ${id}` : `sha1: ${createHash('sha1').update(String(guardFreshSessionStartState.payload.prompt || typedLine())).digest('hex').slice(0, 12)}`;
   try {
     if (fs.readFileSync(file, 'utf8').trim() === key && (id || Date.now() - fs.statSync(file).mtimeMs < SAID_FALLBACK_MS)) return false;
   } catch { /* none yet */ }
@@ -1701,22 +1648,22 @@ function firstExpansion() {
   return true;
 }
 const SAY = firstExpansion();
-const banner = SAY && EVENT === 'UserPromptExpansion' && !payload.agent_id && BANNER_RE.test(skill) && !unattended({ ...payload, session_id: '' })
-  ? modeBanner(Boolean(auto) || autoAlreadyOn) : '';
+const banner = SAY && guardFreshSessionStartState.EVENT === 'UserPromptExpansion' && !guardFreshSessionStartState.payload.agent_id && BANNER_RE.test(guardFreshSessionStartState.skill) && !guardFreshSessionStartState.unattended({ ...guardFreshSessionStartState.payload, session_id: '' })
+  ? modeBanner(Boolean(auto) || guardFreshSessionStartState.autoAlreadyOn) : '';
 // Every UserPromptExpansion output goes through here, the banner after the text; `leave` is an exit with nothing else to say.
 function expansionOut(text: string) {
   const body = [text, banner].filter(Boolean).join('\n\n');
   if (body) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'UserPromptExpansion', additionalContext: body } }));
 }
 function leave() {
-  if (EVENT === 'UserPromptExpansion') expansionOut('');
+  if (guardFreshSessionStartState.EVENT === 'UserPromptExpansion') expansionOut('');
   process.exit(0);
 }
 // The solve flow a /mode-auto-run code change follows by reading it: the library copy the model could load - personal, then
 // project, the prelude's order - while skillOverrides leaves it on or user-invocable-only; never the plugin cache's own
 // stack/skills source, which is no copy. A copy skillOverrides turns off is said as such (M8), never as not installed.
 function solveFlowLine() {
-  const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+  const root = process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
   let state = 'absent';
   try { state = (require('./hook-prelude.mts') as Prelude).skillCopyState(root, 'task-solve'); } catch { /* no prelude: none named */ }
   const cfg = process.env.CLAUDE_CONFIG_DIR || nodePath.join(process.env.HOME || process.env.USERPROFILE || '', '.claude');
@@ -1753,26 +1700,26 @@ if (auto) {
     + (m ? `(7) When the whole run is finished, print its close with its \`Done:\` and \`Left for you:\` lines (or \`Result:\` and \`Leftovers:\`) - the Stop hook removes ${m}, which ends this run; never delete it yourself and never ask the user to; ` : '(7) When the whole run is finished, print its close - that ends this run; ')
     + `${lasts()} /alfred-code:mode:auto-run off. `
     + `(8) A message the user types mid-run is input to the run: take it in and carry on; if it asks to stop the run, print its close as (7) says.`
-    + (permissionModeLine ? ` Permissions line - say it word for word in your route line: ${permissionModeLine(payload.permission_mode)}` : '')
+    + (permissionModeLine ? ` Permissions line - say it word for word in your route line: ${permissionModeLine(guardFreshSessionStartState.payload.permission_mode)}` : '')
     + (AUTO_SELF_RE.test(auto.run) ? ` ${solveFlowLine()}` : '');
   if (SAY) expansionOut(contract);
   process.exit(0);
 }
-if (EVENT === 'UserPromptExpansion' && autoAlreadyOn) {
+if (guardFreshSessionStartState.EVENT === 'UserPromptExpansion' && guardFreshSessionStartState.autoAlreadyOn) {
   if (SAY) expansionOut('auto-run is already ON for this session - no run started: type the request after /mode-auto-run. Do nothing else for this line.');
   process.exit(0);
 }
 // M7: a refused /mode-auto-run start offers no fresh session - nothing runs, so there is nothing to resume; nor does a
 // /mode-auto-run line with no request, which only flips a switch (final review I3)
-if (EVENT === 'UserPromptExpansion' && AUTO_SELF_RE.test(skill)) leave();
-if (IS_SKILL_CALL && (EVENT === 'PreToolUse' || !EVENT)) gatedStepHold();
+if (guardFreshSessionStartState.EVENT === 'UserPromptExpansion' && AUTO_SELF_RE.test(guardFreshSessionStartState.skill)) leave();
+if (IS_SKILL_CALL && (guardFreshSessionStartState.EVENT === 'PreToolUse' || !guardFreshSessionStartState.EVENT)) gatedStepHold();
 
-if (EVENT !== 'SessionStart' && !isOrchestration(skill)) leave();
+if (guardFreshSessionStartState.EVENT !== 'SessionStart' && !guardFreshSessionStartState.isOrchestration(guardFreshSessionStartState.skill)) leave();
 
 // SessionStart carries no run name and nothing measurable - the transcript has just been REPLACED
 // by its summary - so the compaction event itself is the evidence, and the offer goes out on it.
-if (EVENT === 'SessionStart') {
-  if (String(payload.source || '') !== 'compact') process.exit(0);
+if (guardFreshSessionStartState.EVENT === 'SessionStart') {
+  if (String(guardFreshSessionStartState.payload.source || '') !== 'compact') process.exit(0);
   const pointer = compactPointer();
   const boundary = boundaryPreTokens();
   // The boundary row's own measurement of where the harness compacted (fresh-session.mts observedCompaction) - held, and
@@ -1780,13 +1727,13 @@ if (EVENT === 'SessionStart') {
   const verdict = boundary && boundary.trigger === 'auto' ? idleVerdict({ atBoundary: true }) : { idle: false, held: false };
   const idle = verdict.idle;
   // An earlier compaction's boundary (or one with no time) recorded its own point then: only this compaction's is recorded now (12c).
-  if (boundary && boundary.trigger === 'auto' && boundary.preTokens && typeof fresh.boundaryFresh === 'function' && fresh.boundaryFresh(boundary.timestamp)) recordCompaction(boundary.preTokens, verdict.held);
+  if (boundary && boundary.trigger === 'auto' && boundary.preTokens && typeof guardFreshSessionStartState.fresh.boundaryFresh === 'function' && guardFreshSessionStartState.fresh.boundaryFresh(boundary.timestamp)) recordCompaction(boundary.preTokens, verdict.held);
   // a configured window this compaction (or an earlier one) shows was not honoured is said here, once (C10)
   const acwNote = acwIgnoredNote();
   const withNote = (t: string) => (acwNote ? (t ? `${t} ${acwNote}` : acwNote) : t);
   // Nobody at the terminal (hook-prelude.mts unattended) has nobody to ask: the pointer, never the offer - and the
   // skipped offer leaves its row (review A, M3). A compaction the USER asked for (`/compact`) is no ceiling reached.
-  const quiet = !FRESH_OFF && !idle && unattended(payload);
+  const quiet = !guardFreshSessionStartState.FRESH_OFF && !idle && guardFreshSessionStartState.unattended(guardFreshSessionStartState.payload);
   if (quiet) ledgerRow({ mode: 'unattended', kind: 'compact-offer', reason: UNATTENDED_SKIP });
   const manual = !!boundary && boundary.trigger === 'manual';
   const after = 'Two more things for the moment after a compaction. The summary above is the harness' + String.fromCharCode(39) + 's own ' +
@@ -1795,17 +1742,17 @@ if (EVENT === 'SessionStart') {
     'live, re-read its HEADER first - it holds the anchors and the next step - before re-orienting ' +
     'from the code (measured: a resume grepped the tree and read a 10k-char source range before ' +
     'opening the plan whose header already named the ranges).' + (pointer ? ` ${pointer}` : '');
-  if (FRESH_OFF || quiet || manual || idle) {
+  if (guardFreshSessionStartState.FRESH_OFF || quiet || manual || idle) {
     // Compacting IS this project's answer to a full context (fresh-session.mts COMPACT_INSTEAD): the summary's own
     // 'continue' line stands, and the two notes after it still apply.
-    const text = withNote(idle ? `${IDLE_NOTE} ${after}` : manual ? after : COMPACT_INSTEAD ? `${COMPACT_NOTE} Continue the work from the summary. ${after}` : pointer);
+    const text = withNote(idle ? `${IDLE_NOTE} ${after}` : manual ? after : guardFreshSessionStartState.COMPACT_INSTEAD ? `${COMPACT_NOTE} Continue the work from the summary. ${after}` : pointer);
     if (text) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: text } }));
     process.exit(0);
   }
   // The one-shot hold the first changing call meets (compactHold, above), keyed by the transcript's size now: an ask
   // answered past it releases it.
   try {
-    fs.writeFileSync(compactHoldFile(), JSON.stringify({ at: new Date().toISOString(), size: fresh.transcriptSize(), denied: 0 }));
+    fs.writeFileSync(compactHoldFile(), JSON.stringify({ at: new Date().toISOString(), size: guardFreshSessionStartState.fresh.transcriptSize(), denied: 0 }));
     sweepOffers();
   } catch { /* no hold - the injection below still goes out */ }
   process.stdout.write(JSON.stringify({
@@ -1834,14 +1781,14 @@ if (EVENT === 'SessionStart') {
 // `<synthetic>` row's zero usage is skipped, and a last row bigger than the window retries over 8MB.
 function lastUsage(tail = 512 * 1024) {
   try {
-    const p = payload.transcript_path;
+    const p = guardFreshSessionStartState.payload.transcript_path;
     if (!p) return null;
     const size = fs.statSync(p).size;
     const start = Math.max(0, size - tail);
     const fd = fs.openSync(p, 'r');
     const buf = Buffer.alloc(size - start);
     try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
-    const usage = fresh.usageFromTail(buf.toString('utf8'));
+    const usage = guardFreshSessionStartState.fresh.usageFromTail(buf.toString('utf8'));
     if (!usage && start > 0 && tail < 8 * 1024 * 1024) return lastUsage(8 * 1024 * 1024);
     return usage;
   } catch {
@@ -1861,10 +1808,10 @@ function lastUsage(tail = 512 * 1024) {
 const CHAIN_TAIL = 8 * 1024 * 1024;   // measured over the audited corpus: p90 transcript 0.7MB, largest 10.6MB
 // The parse of a prior run - the typed marker, the human turn after it, the answered-run count - is
 // fresh-session.mts priorWalkFromTail, shared with the context-gate script; this keeps the file read.
-function isHumanTurn(line: string): boolean { return (typeof fresh.isHumanTurn === 'function' ? fresh.isHumanTurn : humanTurn)(line); }
+function isHumanTurn(line: string): boolean { return (typeof guardFreshSessionStartState.fresh.isHumanTurn === 'function' ? guardFreshSessionStartState.fresh.isHumanTurn : humanTurn)(line); }
 function priorOrchestrationRun() {
   try {
-    const p = payload.transcript_path;
+    const p = guardFreshSessionStartState.payload.transcript_path;
     if (!p) return false;
     const size = fs.statSync(p).size;
     const start = Math.max(0, size - CHAIN_TAIL);
@@ -1872,7 +1819,7 @@ function priorOrchestrationRun() {
     const buf = Buffer.alloc(size - start);
     try { fs.readSync(fd, buf, 0, buf.length, start); } finally { fs.closeSync(fd); }
     // The command being judged, not on disk yet, is the human turn after an answered run (`expanding`).
-    return fresh.priorWalkFromTail(buf.toString('utf8'), { isRun: isOrchestration, expanding: EVENT === 'UserPromptExpansion' });
+    return guardFreshSessionStartState.fresh.priorWalkFromTail(buf.toString('utf8'), { isRun: guardFreshSessionStartState.isOrchestration, expanding: guardFreshSessionStartState.EVENT === 'UserPromptExpansion' });
   } catch {
     return false;   // unreadable transcript - the size trigger still covers this session
   }
@@ -1881,12 +1828,12 @@ function priorOrchestrationRun() {
 // through. This trigger has no number to grow, so repeating it would only print an answered
 // question again.
 function compactNoteFile() {
-  const key = String(payload.transcript_path || payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-  return nodePath.join(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-compactnote-${key}.said`);
+  const key = String(guardFreshSessionStartState.payload.transcript_path || guardFreshSessionStartState.payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
+  return nodePath.join(guardFreshSessionStartState.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), `guard-fresh-compactnote-${key}.said`);
 }
 function chainedOfferFile() {
-  const key = String(payload.transcript_path || payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-  return `${envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-fresh-chained-${key}.offered`;
+  const key = String(guardFreshSessionStartState.payload.transcript_path || guardFreshSessionStartState.payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
+  return `${guardFreshSessionStartState.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-fresh-chained-${key}.offered`;
 }
 // The chained offer is SPENT only once an ask was answered after it, like the size offer: the file records the
 // transcript's size when it was injected (`size <n>`). Written at injection alone, an offer injected on a prompt the
@@ -1896,7 +1843,7 @@ function chainedOfferSpent() {
   let text;
   try { text = fs.readFileSync(chainedOfferFile(), 'utf8'); } catch { return false; }
   const m = /^size (\d+)/.exec(text.trim());
-  return !m || fresh.askAnsweredSince(parseInt((m[1] as string), 10));
+  return !m || guardFreshSessionStartState.fresh.askAnsweredSince(parseInt((m[1] as string), 10));
 }
 // The SIZE offer's re-arm. The denial mandates an AskUserQuestion whose second answer is 'run it
 // here anyway with the cost stated' - and until 0.2.74 nothing honoured that answer: no receipt, no
@@ -1910,8 +1857,8 @@ function chainedOfferSpent() {
 // new question, because the number the offer is about has changed.
 const REOFFER_GROWTH = 1.5;
 function sizeOfferFile() {
-  const key = String(payload.transcript_path || payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
-  return `${envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-fresh-size-${key}.offered`;
+  const key = String(guardFreshSessionStartState.payload.transcript_path || guardFreshSessionStartState.payload.session_id || '').replace(/[^a-zA-Z0-9]/g, '_').slice(-80);
+  return `${guardFreshSessionStartState.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-fresh-size-${key}.offered`;
 }
 // The offer file holds the context it was made at and the transcript's size then: the offer counts as ANSWERED only
 // once an ask was answered past that size. Written at the deny alone, the identical retry passed with no ask between
@@ -1922,32 +1869,32 @@ function sizeOfferedAt() {
 function sizeOfferAnswered() {
   try {
     const at = fs.readFileSync(sizeOfferFile(), 'utf8').trim().split(/\s+/)[1];
-    return at === undefined || fresh.askAnsweredSince(parseInt(at, 10) || 0);
+    return at === undefined || guardFreshSessionStartState.fresh.askAnsweredSince(parseInt(at, 10) || 0);
   } catch { return true; }
 }
 function recordSizeOffer(ctx: number) {
-  try { fs.writeFileSync(sizeOfferFile(), `${ctx} ${fresh.transcriptSize()}`); } catch { /* never let state break the gate */ }
+  try { fs.writeFileSync(sizeOfferFile(), `${ctx} ${guardFreshSessionStartState.fresh.transcriptSize()}`); } catch { /* never let state break the gate */ }
   sweepOffers();
 }
 // State hygiene when an offer is written (hook-prelude.mts sweepStale, audit 2026-10-08 S9): offers past 7 days go.
 function sweepOffers() {
   try {
     const pre = (require('./hook-prelude.mts') as Prelude);
-    if (typeof pre.sweepStale === 'function') pre.sweepStale(envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), 'guard-fresh-');
+    if (typeof pre.sweepStale === 'function') pre.sweepStale(guardFreshSessionStartState.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), 'guard-fresh-');
   } catch { /* no prelude: nothing swept */ }
 }
 
 // A SUBAGENT's Skill call (the payload carries agent_id) is a phase of work its parent dispatched:
 // the carry read here is the parent session's, and a seat has no user to answer the offer - so
 // neither trigger judges it.
-if (payload.agent_id) leave();
+if (guardFreshSessionStartState.payload.agent_id) leave();
 // COMPACT INSTEAD: no offer is made here, and the run is told once per session - its own stop asks offer the
 // fresh-session hand-off past the trigger, and the stop contract denies an ask that still carries one.
-if (COMPACT_INSTEAD) {
+if (guardFreshSessionStartState.COMPACT_INSTEAD) {
   let first = true;
   try { fs.writeFileSync(compactNoteFile(), new Date().toISOString(), { flag: 'wx' }); sweepOffers(); } catch (e) { first = !(e && (e as NodeJS.ErrnoException).code === 'EEXIST'); }
-  const note = first ? `${COMPACT_NOTE} So /${skill} puts no fresh-session option in any ask and never ends a turn to move to a new session.` : '';
-  if (EVENT === 'UserPromptExpansion') expansionOut(note);
+  const note = first ? `${COMPACT_NOTE} So /${guardFreshSessionStartState.skill} puts no fresh-session option in any ask and never ends a turn to move to a new session.` : '';
+  if (guardFreshSessionStartState.EVENT === 'UserPromptExpansion') expansionOut(note);
   else if (note) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: note } }));
   process.exit(0);
 }
@@ -1956,28 +1903,28 @@ const usage = lastUsage();
 const ctx = usage
   ? (usage.cache_read_input_tokens || 0) + (usage.cache_creation_input_tokens || 0) + (usage.input_tokens || 0)
   : 0;
-const FRESH_AT = ctxThreshold();   // null = this window's trigger is switched off
+const FRESH_AT = guardFreshSessionStartState.ctxThreshold();   // null = this window's trigger is switched off
 // Both triggers are subject to the same question - what a resume would actually recover - so the
 // gate and the offer can never sit on different arithmetic in one session.
 const sizeAlreadyOffered = sizeOfferedAt();
 // An offer stands until an ask answers it; an ask THIS turn that already put the fresh-session choice to the user
 // (task-solve's stop asks carry it) is that answer for the phase Skill call that follows (audit 2026-10-08).
-const overSize = !FRESH_OFF && FRESH_AT !== null && ctx > FRESH_AT
+const overSize = !guardFreshSessionStartState.FRESH_OFF && FRESH_AT !== null && ctx > FRESH_AT
   && (!sizeAlreadyOffered || !sizeOfferAnswered() || ctx >= sizeAlreadyOffered * REOFFER_GROWTH)
-  && !(IS_SKILL_CALL && fresh.freshAskAnsweredThisTurn()) && paysAt('size', ctx);
+  && !(IS_SKILL_CALL && guardFreshSessionStartState.fresh.freshAskAnsweredThisTurn()) && paysAt('size', ctx);
 // The chained trigger judges only a run the user TYPED (the slash route); a Skill call is a phase
 // of a run already in flight, and the size trigger still covers that route.
-const chained = EVENT === 'UserPromptExpansion' && !FRESH_OFF && !overSize
+const chained = guardFreshSessionStartState.EVENT === 'UserPromptExpansion' && !guardFreshSessionStartState.FRESH_OFF && !overSize
   && !chainedOfferSpent() && priorOrchestrationRun() && paysAt('chained', ctx);
 if (!overSize && !chained) leave();
 // Nobody at the terminal (hook-prelude.mts unattended) has nobody to offer it to: one row, and no offer state is
 // spent, so a person resuming the session later is still offered it (review A, M3).
-if (unattended(payload)) {
-  ledgerRow({ mode: 'unattended', kind: chained ? 'chained-offer' : 'size-offer', reason: UNATTENDED_SKIP, detail: { skill, ctx } });
+if (guardFreshSessionStartState.unattended(guardFreshSessionStartState.payload)) {
+  ledgerRow({ mode: 'unattended', kind: chained ? 'chained-offer' : 'size-offer', reason: UNATTENDED_SKIP, detail: { skill: guardFreshSessionStartState.skill, ctx } });
   leave();
 }
 if (chained) {
-  try { fs.writeFileSync(chainedOfferFile(), `size ${fresh.transcriptSize()} ${new Date().toISOString()}`); } catch { /* never let state break the gate */ }
+  try { fs.writeFileSync(chainedOfferFile(), `size ${guardFreshSessionStartState.fresh.transcriptSize()} ${new Date().toISOString()}`); } catch { /* never let state break the gate */ }
   sweepOffers();
 }
 // Written on BOTH routes. The slash route injects rather than denies, but it is the same offer to
@@ -1986,7 +1933,7 @@ if (overSize) recordSizeOffer(ctx);
 
 // Both variants state the session's own numbers (an ask that said 'size unmeasured' two seconds after the size variant
 // had quoted ~404k - audit 2026-10-10 C09, 5e550025), priced by the verdict that let the offer through.
-const pay = fresh.payText(ctx, fresh.freshVerdict(ctx));
+const pay = guardFreshSessionStartState.fresh.payText(ctx, guardFreshSessionStartState.fresh.freshVerdict(ctx));
 const why = chained
   ? `is a deliberate orchestration run and this session has ALREADY run one, so the new run carries the\n`
     + `finished run's whole history (measured: four flows chained with no /clear boundary ran at\n`
@@ -1996,9 +1943,9 @@ const why = chained
 
 // The slash route only ADDS context - a blocked expansion shows its reason to the user, not the
 // model - so it states the same thing as an instruction and lets the model ask.
-if (EVENT === 'UserPromptExpansion') {
+if (guardFreshSessionStartState.EVENT === 'UserPromptExpansion') {
   expansionOut(
-    `/${skill} ${why.replace(/\n/g, ' ')} ` +
+    `/${guardFreshSessionStartState.skill} ${why.replace(/\n/g, ' ')} ` +
     `Do NOT start the run yet. Put it to the user as ONE AskUserQuestion: start it in a fresh ` +
     `session (recommended - end this turn with the paste-ready invocation and the state file it ` +
     `resumes from), or run it here anyway with the cost stated.`,
@@ -2006,11 +1953,11 @@ if (EVENT === 'UserPromptExpansion') {
   process.exit(0);
 }
 
-askedOffer = () => { try { fs.writeFileSync(sizeOfferFile(), String(ctx)); } catch { /* the file keeps its size: the offer then waits for an answered ask */ } };   // no size: read as answered, so only growth re-offers
-blockCall(payload, 'route',
-  `Blocked: ${skill} ${why}\n`
+guardFreshSessionStartState.askedOffer = () => { try { fs.writeFileSync(sizeOfferFile(), String(ctx)); } catch { /* the file keeps its size: the offer then waits for an answered ask */ } };   // no size: read as answered, so only growth re-offers
+blockCall(guardFreshSessionStartState.payload, 'route',
+  `Blocked: ${guardFreshSessionStartState.skill} ${why}\n`
   + `Put it to the user as ONE AskUserQuestion: start it in a fresh session (recommended - end\n`
   + `this turn with the paste-ready invocation and the state file it resumes from), or run it\n`
   + `here anyway with the cost stated. Do not start the run before that answer lands.`,
-  `put it to the user as ONE AskUserQuestion: start ${skill} in a fresh session (recommended), or run it here with the cost stated`,
+  `put it to the user as ONE AskUserQuestion: start ${guardFreshSessionStartState.skill} in a fresh session (recommended), or run it here with the cost stated`,
 );

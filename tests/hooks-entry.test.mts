@@ -248,7 +248,7 @@ test('the slash route is UserPromptExpansion, its matcher naming every orchestra
     // branch ends a session's own auto-mode or offers on a gap, and exits, so the slash offer never runs on an ordinary prompt.
     const submit = (block.UserPromptSubmit || []).filter((b) => b.hooks.some((h) => launchLine(h).includes(file)));
     assert.ok(submit.length <= 1, 'at most once on UserPromptSubmit');
-    assert.match(src, /if \(EVENT === 'UserPromptSubmit'\) \{\s*if \(!modePrompt\(\)\) idleGapOffer\(\);\s*process\.exit\(0\);\s*\}/, 'and that route is the mode prompt or the idle gap, then out');
+    assert.match(src, /if \((?:guardFreshSessionStartState\.)?EVENT === 'UserPromptSubmit'\) \{\s*if \(!modePrompt\(\)\) idleGapOffer\(\);\s*process\.exit\(0\);\s*\}/, 'and that route is the mode prompt or the idle gap, then out');
     const orchestrationSource = src.match(/^const ORCHESTRATION = \/(.+)\/;$/m)?.[1];
     assert.ok(orchestrationSource !== undefined, 'the hook declares ORCHESTRATION on its own line');
     const orchestration = new RegExp(orchestrationSource);
