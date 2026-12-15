@@ -6,6 +6,7 @@ paths:
   - "setup-plugin/**"
   - "stack/skills/habits-adjust-agents-md/**"
   - "scripts/run-dir-gate/**"
+  - "scripts/layer-table/**"
   - "scripts/protocol-blocks*"
   - "scripts/walk-commands*"
   - "tests/install*"

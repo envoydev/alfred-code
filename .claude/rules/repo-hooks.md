@@ -2,6 +2,7 @@
 paths:
   - "stack/hooks/**"
   - "setup-plugin/hooks/**"
+  - "scripts/layer-table/**"
   - "scripts/*hook*"
   - "scripts/*guard*"
   - "scripts/shell-*"
