@@ -1669,6 +1669,27 @@ test('audit 2026-10-10 C17: an answered: ask that came before every review is no
   assert.match(unreviewed.stderr, /names no review and no review ran in this session/);
 });
 
+// H3 (file-splits): the publish block of a commit-and-push reads the commit caches early, through the PUSH-GATE receipt's answered: pick. Before the
+// lift, that read hit a `let` not yet run (a ReferenceError, exit 1, the command went on); now the caches are fields of the call's context, so the
+// read works and the pick that came before every review gets its ask. A push alone is not pinned here.
+test('H3: a commit-and-push whose PUSH-GATE answered: pick came before the first review asks, where it once crashed and passed', () => {
+  const { dir, git } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'one\n'); git('add', '-A'); git('commit', '-qm', 'second');
+  for (const f of ['a', 'b', 'c']) fs.writeFileSync(path.join(dir, `${f}.txt`), forty());
+  const head = headOf(dir);
+  const answer = { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Push the fix now?': 'Push now (Recommended)' } } };
+  const review = { type: 'assistant', timestamp: '2026-10-10T09:25:41Z', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } };
+  // the transcript first: a receipt written before the session began is absent
+  const tp = writeTranscript(dir, 'pick-before-review', [answer, review, resultRow('2026-10-10T09:28:00Z')]);
+  writeStateReceipt(dir, 'PUSH-GATE', pushReceipt(head, { auth: 'answered: Push now (Recommended)', spec: 'spec: 1 commit', probe: 'live-probe: NOT RUN - fixture' }));
+  writeStateReceipt(dir, 'COMMIT-GATE', commitReceipt(head, { auth: 'authorized: "commit and push"' }));
+  const r = gateWith(dir, 'git commit -am x && git push', { transcript_path: tp });
+  // legacyBlock turns the guard's ask into the exit 2 and stderr text the rest of this file reads; a crash would be exit 1 with a ReferenceError
+  assert.equal(r.status, 2, `an ask, not a crash: ${r.stderr.slice(0, 300)}`);
+  assert.doesNotMatch(r.stderr, /ReferenceError/);
+  assert.match(r.stderr, /was answered before any review ran in this session/);
+});
+
 test('2026-10-22 own reviewers: review-code and review-security are reviews the gate reads, the built-in is not, and the denial names ours', () => {
   const dir = scratchRepo();
   const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
