@@ -23,6 +23,7 @@ const MOVED = environment.env.map((r) => r.key)
 const PENDING: string[] = [];
 
 // No read of a moved key in a settings file. Only the loader and the writer are allowed whole.
+// The loader's own parts (`layout-*.mts`, split from layout.mts) are the loader too, and are exempt the same way.
 const WHOLE = new Set(['stack/hooks/layout.mts', 'scripts/install/variables.mts', 'scripts/variables.js']);
 const ALLOWED: Record<string, string> = {
     'scripts/install/alfred-code-command.mts:MEMORY': 'merged view (settings env with the .variables values laid over it), held by AC23 test "AC23: at <scope> scope AUTO_COMPACT=1 and MEMORY=custom keep every autoCompactWindow row and autoMemoryEnabled false byte-identical; 0 in .variables removes the rows"',
@@ -79,7 +80,7 @@ function scanned(): string[]
 {
     return execFileSync('git', ['ls-files', '*.js', '*.mts'], { cwd: ROOT, encoding: 'utf8' }).split('\n').filter(Boolean)
         // the release matrices are test harnesses: they write 2.12.0-shaped settings on purpose, to update over them
-        .filter((f) => !(f.endsWith('.test.js') || f.endsWith('.test.mts') || isTestFixture(f, fs.readFileSync(path.join(ROOT, f), 'utf8'))) && !f.startsWith('scripts/fixtures/') && !f.startsWith('docs/workspace-layering-matrix/') && !WHOLE.has(f))
+        .filter((f) => !(f.endsWith('.test.js') || f.endsWith('.test.mts') || isTestFixture(f, fs.readFileSync(path.join(ROOT, f), 'utf8'))) && !f.startsWith('scripts/fixtures/') && !f.startsWith('docs/workspace-layering-matrix/') && !WHOLE.has(f) && !/^stack\/hooks\/layout-[a-z-]+\.mts$/.test(f))
         .filter((f) => { const t = fs.readFileSync(path.join(ROOT, f), 'utf8'); return SETTINGS_FILE.test(t) || SETTINGS_READER.test(t); });
 }
 

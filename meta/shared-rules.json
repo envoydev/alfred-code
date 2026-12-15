@@ -6503,7 +6503,7 @@
           "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
-          "file": "stack/hooks/history-command.mts",
+          "file": "stack/hooks/history-base.mts",
           "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
@@ -6549,7 +6549,7 @@
           "marker": "function envOf(env: Record<string, string | undefined>, suffix: string): string | undefined\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/hooks/history-command.mts",
+          "file": "stack/hooks/history-base.mts",
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
@@ -6557,7 +6557,7 @@
           "marker": "function envOf(env: NodeJS.ProcessEnv, suffix: string): string | undefined\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/hooks/layout.mts",
+          "file": "stack/hooks/layout-plans.mts",
           "marker": "function envOf(env: Record<string, string | undefined>, suffix: string): string | undefined\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
@@ -6586,7 +6586,7 @@
       },
       "sites": [
         {
-          "file": "stack/hooks/layout.mts",
+          "file": "stack/hooks/layout-plans.mts",
           "marker": "const INSTALL_RECORDS = [['alfred-code.stamp'], ['hooks', 'docs.js']];"
         }
       ]
@@ -8037,7 +8037,7 @@
     "data-root-reader": {
       "_note": "The data root, always .alfred (an absolute ALFRED_CODE_DATA_PATH is a harness's scratch and is kept) - one reading in the hooks' layout.js and every script that writes under it without the hooks beside it (2.8.0 layout; the fixed root, 2026-11-11).",
       "owner": {
-        "file": "stack/hooks/layout.mts",
+        "file": "stack/hooks/layout-plans.mts",
         "marker": "const dataRoot = (env: Env = process.env): string => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
       },
       "sites": [
@@ -8110,7 +8110,7 @@
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/hooks/history-command.mts",
+          "file": "stack/hooks/history-base.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {

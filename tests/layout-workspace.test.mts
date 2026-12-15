@@ -699,10 +699,11 @@ test('a garbage workspace.json reads as no record, and the old file beside it is
 
 test('layout.mts requires only Node\'s own modules and ./workspace-file.mts', () =>
 {
-    const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'layout.mts'), 'utf8');
+    const hooksDir = path.join(import.meta.dirname, '..', 'stack', 'hooks');
+    const src = ['layout.mts', ...fs.readdirSync(hooksDir).filter((name) => /^layout-.+\.mts$/.test(name))].map((name) => fs.readFileSync(path.join(hooksDir, name), 'utf8')).join('\n');
     const required = [...src.matchAll(/(?:require\(\s*|\bfrom\s+)['"]([^'"]+)['"]/g)].map((m) => m[1] as string);
     const builtin = builtinModules;
-    assert.deepStrictEqual(required.filter((r) => !builtin.includes(r.replace(/^node:/, '')) && r !== './workspace-file.mts'), []);
+    assert.deepStrictEqual(required.filter((r) => !builtin.includes(r.replace(/^node:/, '')) && r !== './workspace-file.mts' && !/^\.\/layout-[a-z-]+\.mts$/.test(r)), []);
     assert.ok(required.includes('./workspace-file.mts'), required.join(', '));
 });
 

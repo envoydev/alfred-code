@@ -13,8 +13,9 @@ const AT_LEAST: Record<string, number> = {
     'stack/hooks/guard-fresh-session-start-command.mts': 3,
     'stack/hooks/guard-unapproved-dispatch-command.mts': 1,
     'stack/hooks/session-status.mts': 1,
-    'stack/hooks/history-command.mts': 3,
-    'stack/hooks/layout.mts': 1,
+    'stack/hooks/history-command.mts': 2,
+    'stack/hooks/history-start.mts': 2,
+    'stack/hooks/layout-plans.mts': 1,
     'stack/hooks/plan-status-view.mts': 1,
     'scripts/analyze-usage/constants.mts': 1,
 };

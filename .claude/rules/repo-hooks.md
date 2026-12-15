@@ -74,7 +74,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   writer re-spells a stored one, and `selection.mts` keeps it out of every hook name and selection line.
   3.11.0's scoring rename leaves six old-name readers, each marked `until 4.0.0` so 4.0.0 finds them with one grep
   (the sixth, `scripts/install/workspace.mts envPlan`, judges a 2.12 settings key under its new name before the rename pass):
-  `layout.mts OLD_KEYS` (the four variables), the `guard-answer:scorer` / `guard-answer:scoring` (now `communication-reminder:scoring`) and `guard-stop-contract:scorer` rows of
+  `layout-variables.mts OLD_KEYS` (the four variables), the `guard-answer:scorer` / `guard-answer:scoring` (now `communication-reminder:scoring`) and `guard-stop-contract:scorer` rows of
   `HOOK_RENAMED`, `hook-prelude-constants.mts SCORING_SKILLS` with `hook-prelude-scoring.mts STACK_RE` (a copy, a typed stack and a run under the old skill
   name), the `SETTINGS_PATH` mark in `scripts/install/stamp.js`, and `alfred-code.js dropOldScoringState` (the dead
   session state an update removes). AN ASK NOBODY ANSWERED (ruling S3, 2026-10-20): Claude Code 2.1.304 closes an AskUserQuestion left idle past
@@ -850,7 +850,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   - `guard-unapproved-dispatch.js` (PreToolUse `Task|Agent|SendMessage`, `SubagentStart`, `SubagentStop`) - blocks an `*-implementer` dispatch (bare or
     `alfred-code:`-prefixed; a foreign plugin's is not the flow's seat) without its plan's gate file (written on explicit approval or an AUTO waiver) -
     PER PLAN since 2.8.0 (spec Part 4, the user's ruling of 2026-10-20: two sessions on two plans shared one stamp): the brief
-    names its plan on a `plan: <plan id>` line (`layout.mts planIdOf`: a path or `.md` name reduced to its basename, an
+    names its plan on a `plan: <plan id>` line (`layout-plans.mts planIdOf`: a path or `.md` name reduced to its basename, an
     invalid id denied as `implementer-bad-plan-id`), and only `<data root>/state/approvals/<plan id>/APPROVAL`
     (`approvalPath`) passes it, or a live root `AUTO` (auto-mode's, a solve flow's typed waiver); a root `APPROVED` passes
     only a brief with no `plan:` line - a pre-2.8.0 skill copy's, for the 2.x line. The generic rule, the timeout-write
@@ -1681,7 +1681,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     2026-11-25 no `GUARD-OFF-ALLOW` receipt is read). On win32 the off-list key is read in any letter case (the environment is case-insensitive there,
     so `alfred_code_hooks_off` is the same variable - review fix pass run B m8). Watched files: the project's
     `.claude/settings.json` and `settings.local.json`, the repository
-    root's `settings.local.json` (`layout.mts localSettingsFile`, Claude Code 2.1.211+), the account's `settings.json`
+    root's `settings.local.json` (`layout-memory.mts localSettingsFile`, Claude Code 2.1.211+), the account's `settings.json`
     (`CLAUDE_CONFIG_DIR`, else `~/.claude`), the managed file and its `managed-settings.d/*.json`. Judged on every route:
     a file tool and a filesystem server on the file they leave (JSONC, a BOM and trailing commas forgiven; a fragment or
     an Edit Claude Code may still apply another way by the names it adds), a shell write to a watched file on the JSON it

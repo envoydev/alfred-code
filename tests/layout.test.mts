@@ -145,6 +145,7 @@ test('the module loads with nothing beside it', () =>
     const dir = tmp();
     fs.copyFileSync(LAYOUT, path.join(dir, 'layout.mts'));
     fs.copyFileSync(path.join(path.dirname(LAYOUT), 'workspace-file.mts'), path.join(dir, 'workspace-file.mts'));
+    for (const part of fs.readdirSync(path.dirname(LAYOUT)).filter((name) => /^(layout|workspace-file)-.+\.mts$/.test(name))) fs.copyFileSync(path.join(path.dirname(LAYOUT), part), path.join(dir, part));
     const loaded = require(path.join(dir, 'layout.mts')) as typeof import('../stack/hooks/layout.mts');
     assert.strictEqual(typeof loaded.findState, 'function');
     fs.rmSync(dir, { recursive: true, force: true });

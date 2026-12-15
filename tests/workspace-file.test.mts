@@ -363,10 +363,11 @@ test('validators: isChildPath and isIgnoreEntry', () =>
 
 test("workspace-file.mts requires only Node's own modules", () =>
 {
-    const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'workspace-file.mts'), 'utf8');
+    const hooksDir = path.join(import.meta.dirname, '..', 'stack', 'hooks');
+    const src = ['workspace-file.mts', ...fs.readdirSync(hooksDir).filter((name) => /^workspace-file-.+\.mts$/.test(name))].map((name) => fs.readFileSync(path.join(hooksDir, name), 'utf8')).join('\n');
     const reqs = [...src.matchAll(/(?:require\(\s*|^import [^'"\n]*from\s+)['"]([^'"]+)['"]/gm)].map((m) => m[1] ?? '');
     assert.ok(reqs.length > 0);
-    for (const r of reqs) assert.ok(/^(?:node:)?(?:fs|path|os)$/.test(r), r);
+    for (const r of reqs) assert.ok(/^(?:node:)?(?:fs|path|os)$/.test(r) || /^\.\/workspace-file-[a-z]+\.mts$/.test(r), r);
 });
 
 test('workspace-fixture: putWorkspace then readWorkspaceRecord round-trips a record in each format', () =>
