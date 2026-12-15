@@ -220,7 +220,7 @@ export const STORES: StoreRow[] = [
         held: () => ['data/statistics/docs-log.jsonl'],
     },
     {
-        // fresh-session.mts recordCompactPoint - the newest 40 compactions, 30 days, none under 50,000 tokens.
+        // fresh-session-window.mts recordCompactPoint - the newest 40 compactions, 30 days, none under 50,000 tokens.
         id: 'compact-points', cls: 'meta', match: 'row', kind: 'sessions', name: 'compact-points.json', inData: true,
         find: (ctx) =>
         {
@@ -236,7 +236,7 @@ export const STORES: StoreRow[] = [
         held: () => ['data/state/sessions/compact-points.json'],
     },
     {
-        // fresh-session.mts recordSessionModel - { [sid]: { model, at } }, the newest 40 sessions.
+        // fresh-session-window.mts recordSessionModel - { [sid]: { model, at } }, the newest 40 sessions.
         id: 'models', cls: 'meta', match: 'row', kind: 'sessions', name: 'models.json', inData: true,
         find: (ctx) =>
         {

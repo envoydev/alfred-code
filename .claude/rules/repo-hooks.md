@@ -222,7 +222,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   (`expansionOut`), so each of those keeps its shape; a seat, the Skill route and nobody at the terminal get none - judged
   without the session's own AUTO stamp, which is the auto-mode the banner reports (`auto-mode.test.mts`, 'mode banner').
   The fresh-session arithmetic (trigger per window tier, window lookup, cold floor) lives in one
-  engine, `fresh-session.mts`, which the stop contract and the fresh-session start hook require from their
+  engine, `fresh-session.mts` (with its `fresh-session-*.mts` parts, re-exported from it), which the stop contract and the fresh-session start hook require from their
   own directory; a hook that runs before it lands keeps every offer off. `shell-writes.mts` parses a
   shell command's writes for the cross-project guard and the done gate, after blanking heredoc bodies
   and comments (an apostrophe in a comment flipped every quoted span after it, and the source-protocol
@@ -1359,7 +1359,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     (idle)` and the compact start's line (no fresh session, no hold); the HOLD - the 50-minute gap alone, since
     PreCompact's count runs 1-5k under the boundary's `preTokens`, or an unknown gap: a last reply with no time, no
     reply at all, or a boundary with no time (R133; never CALLED idle, so `trigger: auto` stays) - marks the point `held`, which counts toward no
-    trigger until `fresh-session.mts settleCompactPoints` reads its transcript: once per process, one binary-searched
+    trigger until `fresh-session-settle.mts settleCompactPoints` reads its transcript: once per process, one binary-searched
     window per run of points under 15 min apart (never the whole file - real ones reach 214 MB; 32 MB a window, 64 MB a
     pass, the rest waiting for the next; a later window reads only the room the pass has left and, cut by it, decides
     nothing - R130; a transcript that cannot be read, a directory among them, skips its run and the next settles - R131;

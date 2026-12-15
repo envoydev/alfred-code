@@ -1,6 +1,7 @@
-// guard-fresh-session-start-base.mts - the module bindings of guard-fresh-session-start-command.mts: each is a `require` of a module the cache holds once, so
-// its value is the same on every load and the part keeps no per-run state (R2 of the file-splits plan).
+// guard-fresh-session-start-base.mts - the module bindings of guard-fresh-session-start-command.mts (each is a `require` of a module the cache holds once, so its value is the
+// same on every load and the part keeps no per-run state) and the helpers of the PreCompact paths, which read the cell (R2 of the file-splits plan).
 import { createRequire } from 'node:module';
+import nodePath from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
 import type { Layout } from './guard-fresh-session-start-types.mts';
@@ -19,3 +20,13 @@ try { layout = require('./layout.mts') as Layout; } catch { /* an older copy rou
 // harness's scratch and is kept; anything else is .alfred.
 const dataRoot = (env = process.env) => { const raw = String(guardFreshSessionStartState.envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
 export const docsRootEnv = () => guardFreshSessionStartState.envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
+// PreCompact: the last moment the whole transcript is still there. Write what a resume needs to
+// <data root>/state/sessions/COMPACT-STATE-<session> - one per session, so a parallel session's PreCompact never
+// overwrites it (loading audit 2026-10-21 G10) - the live plan file, the open flows, the open flow stamps with their ages, the files this session wrote
+// (from docs-session's per-actor attribution state) - with no model call; the SessionStart `compact`
+// injection below points at it. Never blocks a compaction: every failure only leaves a line out.
+export const projectRoot = () => process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
+export const legacyFlow = () => nodePath.resolve(projectRoot(), docsRootEnv(), 'flow');
+export const COMPACT_NAME = () => `COMPACT-STATE-${String(guardFreshSessionStartState.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_').slice(-80)}`;
+export const COMPACT_STATE = () => (layout ? layout.statePath(projectRoot(), 'sessions', COMPACT_NAME()) : nodePath.join(legacyFlow(), COMPACT_NAME()));
+export const FILES_SHOWN = 50;
