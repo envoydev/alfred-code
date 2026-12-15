@@ -39,7 +39,7 @@ export const COMMAND_HOOK = 'command';
 export const FLAG = { json: '--json', prefix: '--' } as const;
 export const DEFAULT_ROOT = '.';
 export const JSON_INDENT = 2;
-// guard-layer-table-command.mts reads this line as the audit's empty answer.
+// scripts/layer-table/rows.mts (LAST_LINE_REPORTS, the layer-table gate) reads this line as the audit's empty answer.
 export const NOTHING_TO_REPORT = 'install audit: nothing to report';
 export const TABLE_HEAD = '| Severity | Where | Finding | Fix |\n|---|---|---|---|';
 // A pipe inside a cell would split the markdown row.

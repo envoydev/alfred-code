@@ -64,15 +64,14 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import { layerTableState } from '../../scripts/layer-table/state.mts';
-import type { Block, Payload, Prelude, Printed, Row, TableSpec, ToolInput, ToolResponse, Use, Voided, Walk } from '../../scripts/layer-table/types.mts';
+import type { Payload, Prelude, Printed, Row, TableSpec, ToolInput, Voided, Walk } from '../../scripts/layer-table/types.mts';
+import { AUDIT_RE, INVENTORY_RE, LAST_LINE_REPORTS, MARKER, MAX_DENIALS, NO_OUTPUT, TABLE_RE, WALK_TAIL, WS_PLAN_HEADER, WS_PLAN_PROOF, WS_PLAN_RE, appendRow, bannerGap, blockingRecords, guidedRun, layersAsked, ownAskOnDisk, printedPath, probeRow, probeUnapplied, readRows, recorded, redirectsStdout, resultText, span, tableCall, tailHasTable, wasPrinted } from '../../scripts/layer-table/rows.mts';
+import { AREA_ASK, EMIT_RE, INSTALL_RE, ORDER, answeredAsk, tableAlone, unrunLayer, voidedResponse, walkSpan } from '../../scripts/layer-table/walk.mts';
 layerTableState.ENTRY_FILE = fileURLToPath(new URL('./guard-layer-table.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(layerTableState.ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
 const hostGlobal = global as typeof global & { BLOCK_VERDICT?: Record<string, unknown> | undefined };
-
-const MARKER = 'alfred-code layer-table gate';
-const MAX_DENIALS = 3;
 const PRINTED = 'the gate printed the table for the user';
 const PRELUDE = path.join(import.meta.dirname, '..', '..', 'stack', 'hooks', 'hook-prelude.mts');
 
@@ -108,20 +107,6 @@ let cursorOff = false;
 try { cursorOff = (require(PRELUDE) as Prelude).cursorStandDown(layerTableState.payload, layerTableState.ENTRY_FILE); } catch { /* no prelude: run */ }
 if (cursorOff) process.exit(0);
 if (!['AskUserQuestion', 'Bash'].includes(layerTableState.payload.tool_name) || !layerTableState.payload.transcript_path) process.exit(0);
-
-// One block row in the hook-blocks ledger, so this gate's block RATE is measured like every other guard's - in the data
-// root's statistics/ (2.8.0, stack/hooks/layout.mts; this plugin's hooks ship apart from it, so the reader is inline).
-// Best-effort; a repo never set up gets none.
-// data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
-// harness's scratch and is kept; anything else is .alfred.
-const dataRoot = (env = process.env) => { const raw = String(layerTableState.envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
-const blocksFile = () => path.join(path.resolve(process.env.CLAUDE_PROJECT_DIR || layerTableState.payload.cwd || process.cwd(), dataRoot(), 'statistics', 'hook-blocks'),
-  `${String(layerTableState.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`);
-const appendRow = (row: Record<string, unknown>) => {
-  const file = blocksFile();
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.appendFileSync(file, JSON.stringify({ ts: new Date().toISOString(), hook: path.basename(layerTableState.ENTRY_FILE), event: layerTableState.EVENT, tool: layerTableState.payload.tool_name || '', ...row }) + '\n');
-};
 // The row names the call (`tool_use_id`) and carries the verdict's `decision`: the stop contract joins a hook's ask to the user's No on it
 // by those two fields (`hookAskedCall`), so a No on this gate's prompt is read as a refusal, not as an answer.
 function blockRow(reason: string, table: string | undefined) {
@@ -147,301 +132,22 @@ function blockCall(input: Payload, cls: string, text: string, route: string, bra
   blockRow(text.split('\n')[0] ?? '', branch);
   process.exit(code); // guard-ask: blockCall exit
 }
-// One probe row per kind and id: a later gate run reads the same transcript again and writes none.
-function probeRow(kind: string, id: string, extra: Record<string, unknown> = {}) {
-  if (layerTableState.unsetRepo) return;
-  try {
-    let have = '';
-    try { have = fs.readFileSync(blocksFile(), 'utf8'); } catch { /* none yet */ }
-    const seen = have.split('\n').some((l) => { try { const o = JSON.parse(l); return o.kind === kind && o.detail && o.detail.id === id; } catch { return false; } });
-    if (!seen) appendRow({ mode: 'probe', kind, detail: { id, ...extra } });
-  } catch { /* telemetry is never allowed to break the gate */ }
-}
-
-const WALK_TAIL = 2 * 1024 * 1024;
-const readRows = (tail = 512 * 1024): string[] => {
-  const size = fs.statSync(layerTableState.payload.transcript_path).size;
-  const start = Math.max(0, size - tail);
-  const fd = fs.openSync(layerTableState.payload.transcript_path, 'r');
-  try {
-    const buf = Buffer.alloc(size - start);
-    fs.readSync(fd, buf, 0, buf.length, start);
-    return buf.toString('utf8').split('\n');
-  } finally {
-    fs.closeSync(fd);
-  }
-};
 
 layerTableState.ownId = typeof layerTableState.payload.tool_use_id === 'string' ? layerTableState.payload.tool_use_id : '';
-
-// A trailing-backslash continuation keeps the command on one logical line.
-const TABLE_RE = /stack-select\.js\b(?:[^\n]|\\\r?\n)*?--table\s+["']?([a-z]+)/;
-// validate's own audit battery (no --table footer to prove against - the calls redirect to a file);
-// proof is the state word its rendered table is required to print verbatim.
-const AUDIT_RE = /stack-select\.js\b(?:[^\n]|\\\r?\n)*?--(redundant|missing|evidence-gaps|judgment)\b/;
 const AUDIT_PROOF = /\b(REDUNDANT|MISSING|DISABLED|JUDGMENT-DROP|JUDGMENT-ADD)\b/;
 // B2 (R3): the ask's own question shows the rows only where a state word stands beside a NAME (an item with a '-', '_', '.'
 // or '/' in it: 'MISSING (alfred-x, alfred-y)', 'MISSING: rules/x.md'). A count ('2 MISSING', 'MISSING: 3') names no row.
 const AUDIT_ROWS_NAMED = new RegExp(`${AUDIT_PROOF.source}[\\s:(,]*(?:(?:rule|agent|skill|hook|plugin)s?\\s+)?[A-Za-z0-9]+[-_./][\\w./-]*`);
-// B2 (R2): an audit that printed nothing - or only the harness's placeholder - has no table to paste, but only where its
-// stdout reaches the result: a call that redirects stdout to a file (`> f`, `>> f`, `| tee f`) always reads back empty, and
-// its table is the file's, so such a call keeps the state-word proof.
-const NO_OUTPUT = /^(?:\(Bash completed with no output\))?$/;
-const STDERR_ONLY = /(?:^|[\s;|&])2>\s*(?:&\d|[^\s;|&]+)|[\s;|&]\d?>&\d/g;
-const STDOUT_TO_FILE = /(?:^|[\s;|&\d])>>?\s*[^\s&>|;]|&>|\btee\b\s+(?:-a\s+)?[^\s|;&-]/;
-const redirectsStdout = (cmd: string) => STDOUT_TO_FILE.test(cmd.replace(STDERR_ONLY, ' '));
-// Reports proven by their LAST line in the assistant text. `skip` is the flag that makes the same
-// script print no table; `empty` is the all-clear line, which init's install phase and validate pass over silently.
-const NEVER = /(?!)/;
-const INVENTORY_RE = /update-preflight\.js\b(?:[^\n]|\\\r?\n)*?--inventory\b/;
-// F24 (2026-10-28): update's workspace plan prints its project table with a `total: <n> projects` line - a decision table
-// only when that line is in its result (a standalone plan prints none).
-const WS_PLAN_RE = /workspace\.js\b(?:[^\n]|\\\r?\n)*?\bplan\b/;
-const WS_PLAN_PROOF = /total:\s*\d+\s+projects?\b/;
-const WS_PLAN_HEADER = /^project\s*\|/;
-const LAST_LINE_REPORTS = [
-  { re: /plugin-settings\.js\b/, skip: /--apply\b/, empty: /nothing to offer/, name: 'plugin-settings report' },
-  { re: /audit-install\.js\b/, skip: /--json\b/, empty: /nothing to report/, name: 'install audit' },
-  // configure step 1's inventory table, proven by its `total: <n> installed` line (audit 2026-10-11, session 5e550055).
-  { re: INVENTORY_RE, skip: NEVER, empty: NEVER, name: 'install inventory' },
-];
-// With no table call since the typed prompt there is nothing to prove (M15).
-const tableCall = (cmd: string) => TABLE_RE.test(cmd) || AUDIT_RE.test(cmd) || WS_PLAN_RE.test(cmd) || LAST_LINE_REPORTS.some((r) => r.re.test(cmd) && !r.skip.test(cmd));
-const tailHasTable = (rs: string[]) => {
-  for (let i = rs.length - 1; i >= 0; i--) {
-    let o: Row;
-    try { o = JSON.parse(rs[i] ?? ''); } catch { continue; }
-    const content = o && o.message && o.message.content;
-    if (o && o.type === 'user' && typeof content === 'string') return false;
-    if (Array.isArray(content) && content.some((b) => b && b.type === 'tool_use' && tableCall(String((b.input && b.input.command) || '')))) return true;
-  }
-  return false;
-};
-
-// A layer's selection ask, by the walk's own templates (walk.md): 'Agents: install the marked rows?',
-// 'Add to the installed skills?'. The gate above judges a table that RAN; a walk that never ran the
-// layer's table at all asked with nothing on screen (the user's report of 2026-10-06: 'No tables with
-// hooks, skills, agents, rules are shown'), so such an ask needs that layer's `--table` call since the
-// typed prompt - judged only inside a walk (a `stack-select.js` call in the same span).
-const LAYERS = 'rules|agents|skills|hooks|plugins';
-const LAYER_ASK = new RegExp(`^\\s*(?:(${LAYERS})\\s*:|(?:add to|drop from) the installed (${LAYERS})\\b)`, 'i');
-const layersAsked = (input: ToolInput | undefined) => {
-  const qs = input && Array.isArray(input.questions) ? input.questions : [];
-  const out = new Set<string>();
-  for (const q of qs) {
-    const m = LAYER_ASK.exec(String((q && q.question) || ''));
-    if (m) out.add((m[1] || m[2] || '').toLowerCase());
-  }
-  return [...out];
-};
-const unrunLayer = (rs: string[], asked: string[]) => {
-  const w = walkSpan(rs);
-  if (!w || !w.uses.some((b) => /stack-select\.js\b/.test(String((b.input && b.input.command) || '')))) return null;
-  const ran = new Set();
-  let denials: Record<string, number> = {};
-  for (const b of w.uses) {
-    if (b.typed || answeredAsk(w, b)) { denials = {}; continue; }
-    const d = b.id in w.results && new RegExp(`${MARKER}: the (${LAYERS}) table never ran`).exec(w.results[b.id] ?? '');
-    if (d) denials[d[1] ?? ''] = (denials[d[1] ?? ''] || 0) + 1;
-    const m = TABLE_RE.exec(String((b.input && b.input.command) || ''));
-    if (m) ran.add((m[1] ?? '').toLowerCase());
-  }
-  return asked.find((l) => !ran.has(l) && (denials[l] || 0) < MAX_DENIALS) || null;
-};
-
-const resultText = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && x.text) || '').join('\n') : '');
-
-// The void's own record: each `hook_blocking_error` row carrying the marker, by its toolUseID. The 2026-10-28 probe
-// recorded the field names, not their nesting, so the id is read at the row's top level or under `attachment`.
-const blockingRecords = (rs: string[]) => {
-  const out = new Map<string, string>();
-  for (const line of rs) {
-    if (!line.includes('hook_blocking_error') || !line.includes(MARKER)) continue;
-    let o: Row;
-    try { o = JSON.parse(line); } catch { continue; }
-    const a = (o && o.attachment) || {};
-    const id = o.toolUseID ?? a.toolUseID;
-    if (typeof id !== 'string' || !id) continue;
-    const v = a.blockingError ?? o.blockingError;
-    out.set(id, typeof v === 'string' && v.includes(MARKER) ? v : line);
-  }
-  return out;
-};
-// A stored result as the readers take it: a void Claude Code did not apply is still a void.
-const recorded = (records: Map<string, string>, id: string, text: string) => (text.includes(MARKER) || !records.has(id) ? text : `${text}\n${records.get(id)}`);
-// The model saw the blind answer beside the reason (the block-only behaviour): one probe row per such ask.
-const probeUnapplied = (rs: string[]) => {
-  const records = blockingRecords(rs);
-  if (!records.size) return;
-  for (const line of rs) {
-    if (!line.includes('tool_result')) continue;
-    let o: Row;
-    try { o = JSON.parse(line); } catch { continue; }
-    const content = o && o.type === 'user' && o.message && o.message.content;
-    if (!Array.isArray(content)) continue;
-    for (const b of content) {
-      if (b && b.type === 'tool_result' && records.has(b.tool_use_id) && !resultText(b.content).includes(MARKER)) probeRow('void-not-applied', b.tool_use_id);
-    }
-  }
-};
-
-// One pass back to the typed prompt: the prompt itself, the assistant text, the commands run, and how many of OUR
-// denials of `kind` came after the last answered ask - so each check below keeps its own valve of MAX_DENIALS.
-const span = (rs: string[], kind: string) => {
-  const out: { prompt: string; texts: string[]; commands: string[]; denials: number } = { prompt: '', texts: [], commands: [], denials: 0 };
-  const records = blockingRecords(rs);
-  const results: Record<string, string> = {};
-  let answered = false;
-  for (let i = rs.length - 1; i >= 0; i--) {
-    let o: Row;
-    try { o = JSON.parse(rs[i] ?? ''); } catch { continue; }
-    const content = o && o.message && o.message.content;
-    if (o && o.type === 'user' && typeof content === 'string') { out.prompt = content; break; }
-    if (!Array.isArray(content)) continue;
-    for (const b of content) {
-      if (!b) continue;
-      if (o.type === 'user' && b.type === 'tool_result') {
-        const r = recorded(records, b.tool_use_id, resultText(b.content));
-        results[b.tool_use_id] = r;
-        if (!answered && r.includes(`${MARKER}: ${kind}`)) out.denials += 1;
-      }
-      if (o.type !== 'assistant') continue;
-      if (b.type === 'text') out.texts.push(b.text || '');
-      if (b.type !== 'tool_use') continue;
-      if (b.name === 'AskUserQuestion' && b.id !== layerTableState.ownId && b.id in results && !(results[b.id] ?? '').includes(MARKER)) answered = true;
-      out.commands.push(String((b.input && b.input.command) || ''));
-    }
-  }
-  return out;
-};
 
 // configure step 1's closing ask (its two templates open with this question): the inventory table must have RUN since
 // the typed prompt - audit 2026-10-11, session 5e550055 asked 'Installed set is shown above' over a collapsed result.
 // Once it ran, the report gate below holds its `total:` line to the assistant text like any other table.
 const STEP1_ASK = /^\s*Adjust the installed selection\?/i;
 const asksStep1 = (input: ToolInput | undefined) => (input && Array.isArray(input.questions) ? input.questions : []).some((q) => STEP1_ASK.test(String((q && q.question) || '')));
-
-// THE SKELETON (audit 2026-10-11): init (both phases), configure and validate print one `[step n/N - <name>]` banner per step, a
-// skipped step's banner with one line saying why. Six of six guided runs in one consuming project skipped banners
-// (session 5e550021 printed 6 of 13, 5e550050 2 of 12), and nothing read the clause. Judged only inside such a run once
-// it has printed a banner: every step number from the first banner seen since the typed prompt to the highest must have
-// printed one. A run that prints none is not judged here (configure step 1's inventory gate catches its first ask).
-// setup merged into init on 2026-10-17; init's bootstrap phase prints banners too.
-const GUIDED = /\balfred-code:(init|configure|validate)\b/;
-const BANNER = /\[step (\d+)\/(\d+) - /g;
-const bannerGap = (rs: string[]) => {
-  const s = span(rs, 'step banner');
-  if (!GUIDED.test(s.prompt) || s.denials >= MAX_DENIALS) return null;
-  const seen = new Set<number>();
-  let total = 0;
-  for (const t of s.texts) for (const m of t.matchAll(BANNER)) { seen.add(Number(m[1])); total = Number(m[2]); }
-  if (!seen.size) return null;
-  const lo = Math.min(...seen);
-  const hi = Math.max(...seen);
-  const missing: number[] = [];
-  for (let n = lo; n <= hi; n++) if (!seen.has(n)) missing.push(n);
-  return missing.length ? { missing, total } : null;
-};
-const guidedRun = (rs: string[]) => {
-  const s = span(rs, 'step banner');
-  return GUIDED.test(s.prompt) && s.texts.some((t) => /\[step \d+\/\d+ - /.test(t));
-};
-
-// THE NEXT STEP (2026-10-21): a Bash walk step is judged against the walk so far - the latest layer table needs an
-// answered ask after it, and init's walk (all five layers, in order) needs every earlier layer's table to have run before
-// a later table, the prerequisite check (`--emit`) or the installer. Configure walks only the areas its user picked, so
-// it gets the first check alone. Both are judged only since a typed init / configure prompt.
-const ORDER = ['rules', 'agents', 'skills', 'hooks', 'plugins'];
-const WALKS = /\balfred-code:(init|configure)\b/;
-const EMIT_RE = /stack-select\.js\b(?:[^\n]|\\\r?\n)*?--emit\b/;
-const INSTALL_RE = /install[\\/]alfred-code\.js["']?\s+install\b/;
-// The walk's span (step 6.5): rows back to the newest typed init / configure command, its tool calls in order with each
-// typed reply as a `{ typed: true }` entry where it stands, and the results by tool_use_id; null outside a walk.
-const SLASH_RE = /^\s*(?:<command-(?:message|name)>|\/[A-Za-z][\w:-]*(?:\s|$))/;
-const SHELL_ROW_RE = /^\s*<bash-(?:input|stdout|stderr)>/;
 layerTableState.harnessPrompt = () => false;   // no prelude: a harness prompt reads as a typed reply, an answer - the open side
 try { layerTableState.harnessPrompt = (require(PRELUDE) as Prelude).harnessPrompt; } catch { /* run without it */ }
 layerTableState.askTimedOut = () => false;
 try { layerTableState.askTimedOut = (require(PRELUDE) as Prelude).askTimedOut; } catch { /* run without it */ }
-const rowText = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && x.type === 'text' && x.text) || '').join('\n') : '');
-// A configure command typed with a change after its name - '/alfred-code:configure add angular-material skill only' - is
-// the layer's answer: configure.md's 'A typed change' puts no layer ask, so the next step is not held for one (2026-12-08).
-// The words after the name, less the docs-versioning flag and its value, must hold an add, drop or remove verb.
-const DOCS_FLAG_RE = /--docs-versioning(?:=\S*|\s+(?!--)\S+)?/gi;   // the word after it is its value, a bad one too: that run stops on the usage line
-const AREA_ASK = /^Which areas to adjust this run\?/;   // configure step 2's ask
-const CHANGE_VERB_RE = /(?:^|\s)(?:add|drop|remove)(?=\s|$)/i;
-function typedChange(text: string): boolean {
-  const tagged = /<command-args>([\s\S]*?)<\/command-args>/.exec(text);
-  const args = tagged ? tagged[1] ?? '' : text.replace(/^[\s\S]*?alfred-code:configure\b/, '');
-  return CHANGE_VERB_RE.test(args.replace(DOCS_FLAG_RE, ' '));
-}
-// After a compaction the typed command row is still in the transcript before the summary: a configure typed with a change
-// keeps it across the summary, unless the run fell back to the area ask before it (deferred minor, 2026-12-08). A row the
-// tail does not hold, or another typed slash command first, reads as no change - the walk is judged, the strict side.
-function changeBefore(rs: string[], summaryAt: number): boolean {
-  let fellBack = false;
-  for (let i = summaryAt - 1; i >= 0; i--) {
-    let o: Row;
-    try { o = JSON.parse(rs[i] ?? ''); } catch { continue; }
-    const content = o && o.message && o.message.content;
-    if (o && o.type === 'assistant' && Array.isArray(content)
-      && content.some((b) => b && b.name === 'AskUserQuestion' && (b.input?.questions ?? []).some((q) => AREA_ASK.test(String(q?.question ?? ''))))) fellBack = true;
-    if (o && o.type === 'user' && o.isCompactSummary) return false;
-    if (!(o && o.type === 'user' && typeof content === 'string') || o.isMeta || layerTableState.harnessPrompt(content) || SHELL_ROW_RE.test(content)) continue;
-    const walk = WALKS.exec(content);
-    if (walk) return walk[1] === 'configure' && !fellBack && typedChange(content);
-    if (SLASH_RE.test(content)) return false;
-  }
-  return false;
-}
-function walkSpan(rs: string[]): Walk | null {
-  const rows: ({ typed: true } | { type: string | undefined; content: Block[] })[] = [];
-  let walk: RegExpExecArray | null = null;
-  let compacted = false;
-  let change = false;
-  for (let i = rs.length - 1; i >= 0 && !walk; i--) {
-    let o: Row;
-    try { o = JSON.parse(rs[i] ?? ''); } catch { continue; }
-    const content = o && o.message && o.message.content;
-    if (o && o.type === 'user' && o.isCompactSummary) {
-      walk = WALKS.exec(rowText(content));
-      if (!walk) return null;
-      compacted = true;
-      if (walk[1] === 'configure') change = changeBefore(rs, i);
-      break;
-    }
-    if (o && o.type === 'user' && typeof content === 'string') {
-      if (o.isMeta || layerTableState.harnessPrompt(content) || SHELL_ROW_RE.test(content)) continue;
-      walk = WALKS.exec(content);
-      if (walk) { change = walk[1] === 'configure' && typedChange(content); break; }
-      if (SLASH_RE.test(content)) return null;
-      rows.unshift({ typed: true });
-      continue;
-    }
-    if (Array.isArray(content)) rows.unshift({ type: o.type, content });
-  }
-  if (!walk) return null;
-  const records = blockingRecords(rs);
-  const results: Record<string, string> = {};
-  const failed: Record<string, boolean> = {};
-  const uses: Use[] = [];
-  for (const o of rows) {
-    if ('typed' in o) { uses.push(o); continue; }
-    for (const b of o.content) {
-      if (!b) continue;
-      if (o.type === 'user' && b.type === 'tool_result') {
-        results[b.tool_use_id] = recorded(records, b.tool_use_id, resultText(b.content));
-        if (b.is_error === true) failed[b.tool_use_id] = true;
-      }
-      if (o.type === 'assistant' && b.type === 'tool_use' && b.id !== layerTableState.ownId) uses.push(b);
-    }
-  }
-  return { walk: walk[1], compacted, change, uses, results, failed };
-}
-// An ask the user answered: a result that is no error (every real answer arrives with is_error false), no denial of
-// ours, and no idle timeout's close (ruling S3).
-const answeredAsk = (w: Walk, b: Block) => b.name === 'AskUserQuestion' && b.id !== layerTableState.ownId && b.id in w.results && !w.failed[b.id]
-  && !(w.results[b.id] ?? '').includes(MARKER) && !layerTableState.askTimedOut(w.results[b.id] ?? '');
 function judgeStep(rs: string[], cmd: string) {
   const w = walkSpan(rs);
   if (!w) return;
@@ -486,15 +192,6 @@ function judgeStep(rs: string[], cmd: string) {
   }
 }
 
-// The answers replaced by the void line - null for a shape this was not measured on (no answers object, or an empty one).
-const voidedResponse = (resp: ToolResponse | undefined, line: string) => {
-  const answers = resp && resp.answers;
-  if (!resp || !answers || Object.prototype.toString.call(answers) !== '[object Object]' || !Object.keys(answers).length) return null;
-  const out = { ...resp, answers: Object.fromEntries(Object.keys(answers).map((k) => [k, line])) };
-  if ('annotations' in resp) out.annotations = {};
-  return out;
-};
-
 // The decision table a call makes, from its command and its output: `{ name, proof, to?, from? }`, `proof` null for an
 // all-clear report (nothing to show), or null for no table call.
 function tableSpec(cmd: string, text: string): TableSpec | null {
@@ -520,17 +217,6 @@ function tableSpec(cmd: string, text: string): TableSpec | null {
     return { name: report.name, proof: noTable ? null : { test: (t) => t.includes(last) } };
   }
   return null;
-}
-
-// What a void prints (F27): a table closed by its total line (`to`) ends there, and the plan starts at its header - the
-// update call cats update-workspace.md after the plan, and its preflight lines come before it. A report or an audit,
-// whose proof is no closing line, prints whole.
-function tableAlone(text: string, { to, from }: { to?: RegExp | undefined; from?: RegExp | undefined }) {
-  const lines = text.split('\n');
-  let end = lines.length;
-  if (to) for (let i = lines.length - 1; i >= 0; i--) if (to.test(lines[i] ?? '')) { end = i + 1; break; }
-  const start = from ? Math.max(0, lines.slice(0, end).findIndex((l) => from.test(l))) : 0;
-  return lines.slice(start, end).join('\n').trimEnd();
 }
 
 // The paste check: walk backwards, collecting assistant text, tool results and our own earlier voids until the latest
@@ -627,9 +313,6 @@ function unpasted(rows: string[]): Printed | Voided | null {
 // Once per session and tool id (the marker file, created exclusively); a table past PRINT_MAX prints nothing and the
 // paste check stays its gate. `guard-layer-table:print` in ALFRED_CODE_HOOKS_OFF switches it off.
 const PRINT_MAX = 9000;
-const safeName = (v: unknown) => String(v || '').replace(/[^\w.-]/g, '_');
-const printedPath = (session: string | undefined, id: string) => path.join(os.tmpdir(), `alfred-layer-printed-${safeName(session || 'nosession')}-${safeName(id)}`);
-const wasPrinted = (session: string | undefined, id: string) => { try { return !!id && fs.existsSync(printedPath(session, id)); } catch { return false; } };
 function printTable() {
   const resp = layerTableState.payload.tool_response;
   if (!layerTableState.ownId || !resp || resp.is_error) return;
@@ -711,23 +394,6 @@ if (layerTableState.payload.tool_name === 'Bash') {
 if (layerTableState.EVENT === 'PostToolUse') {
   try { voidAsk(); } catch { /* fail-open */ }
   process.exit(0);
-}
-// Card item 8 (2026-11-23): the PostToolUse void threw the user's answer away (a field session, twice). Measured on Claude Code
-// 2.1.330 - a PreToolUse probe in three headless runs - a call's own message is not on disk when its PreToolUse hook starts
-// but lands 444-539 ms into it, so F4's reading no longer holds: the paste check runs here first, after waiting for the
-// ask's own row, and holds an unpasted ask before the user sees it. A row that does not come in time leaves the ask to
-// the PostToolUse void, the net.
-const ASK_ROW_WAIT_MS = 1500;
-const ASK_ROW_STEP_MS = 100;
-function ownAskOnDisk() {
-  if (!layerTableState.ownId || !layerTableState.payload.transcript_path) return false;
-  const needle = `"id":${JSON.stringify(layerTableState.ownId)}`;
-  const holds = () => { try { return fs.readFileSync(layerTableState.payload.transcript_path, 'utf8').includes(needle); } catch { return false; } };
-  for (const until = Date.now() + ASK_ROW_WAIT_MS; ;) {
-    if (holds()) return true;
-    if (Date.now() >= until) return false;
-    try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ASK_ROW_STEP_MS); } catch { return false; }
-  }
 }
 // The printed-table marker (printTable's, `wasPrinted` reads it) set for a table the hold's ask prints beside it: the table
 // is then on screen when the user answers, so the PostToolUse void leaves a Yes alone and a re-send after a No passes.

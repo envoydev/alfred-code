@@ -258,4 +258,4 @@ export function hooksWithout(hooksDir: string, left: readonly string[], into: st
 }
 
 // The folders whose files the hook sweeps (guard-ask-sweep, guard-classes) read, from the repo root.
-export const HOOK_DIRS = ['stack/hooks', 'setup-plugin/hooks', 'scripts/run-dir-gate'];
+export const HOOK_DIRS = ['stack/hooks', 'setup-plugin/hooks', 'scripts/run-dir-gate', 'scripts/layer-table'];
