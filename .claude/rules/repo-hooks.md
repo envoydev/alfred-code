@@ -75,7 +75,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   3.11.0's scoring rename leaves six old-name readers, each marked `until 4.0.0` so 4.0.0 finds them with one grep
   (the sixth, `scripts/install/workspace.mts envPlan`, judges a 2.12 settings key under its new name before the rename pass):
   `layout.mts OLD_KEYS` (the four variables), the `guard-answer:scorer` / `guard-answer:scoring` (now `communication-reminder:scoring`) and `guard-stop-contract:scorer` rows of
-  `HOOK_RENAMED`, `hook-prelude.mts SCORING_SKILLS` with `STACK_RE` (a copy, a typed stack and a run under the old skill
+  `HOOK_RENAMED`, `hook-prelude-constants.mts SCORING_SKILLS` with `hook-prelude-scoring.mts STACK_RE` (a copy, a typed stack and a run under the old skill
   name), the `SETTINGS_PATH` mark in `scripts/install/stamp.js`, and `alfred-code.js dropOldScoringState` (the dead
   session state an update removes). AN ASK NOBODY ANSWERED (ruling S3, 2026-10-20): Claude Code 2.1.304 closes an AskUserQuestion left idle past
   its auto-continue timeout itself - `afkTimeoutMs` on the result, 'No response after <N>s - the user may be away from
@@ -98,7 +98,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   **auto-run** (the mode commands, the owner's request of 2026-11-12; before them the stack-modes spec of 2026-10-27 and
   its four `--mode-*` flags, and auto-mode's per-run flag from the rulings of 2026-10-14 to 2026-10-17): three plugin
   commands under `setup-plugin/commands/mode/`, each typed ALONE on its line with `on` or `off` -
-  `/alfred-code:mode:auto-run`, `/alfred-code:mode:scoring`, `/alfred-code:mode:auto-compact`; a fourth, `/alfred-code:mode:guard-level high|medium|low` (guard prompt classes, 2026-12-03), takes a level word instead of on or off, saves `ALFRED_CODE_GUARD_LEVEL` (`medium` removes the key) and is said by `communication-reminder.js`. `hook-prelude.mts modeFlags`
+  `/alfred-code:mode:auto-run`, `/alfred-code:mode:scoring`, `/alfred-code:mode:auto-compact`; a fourth, `/alfred-code:mode:guard-level high|medium|low` (guard prompt classes, 2026-12-03), takes a level word instead of on or off, saves `ALFRED_CODE_GUARD_LEVEL` (`medium` removes the key) and is said by `communication-reminder.js`. `hook-prelude-modes.mts modeFlags`
   is the ONE parser every reader calls - the start hook, the scoring switch, the ON line, the banner, the dispatch guard
   and the stop contract's solve-flow mark. A mode command line gives `mode`, `flagOnly` and the field it switches
   (`autoRun`, `scoring`, `compact`); anything but one `on` / `off` after it sets `extra`, which switches nothing and is
@@ -117,10 +117,10 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   `auto-run on` writes `ALFRED_CODE_AUTO_RUN=1` and `ALFRED_CODE_AUTO_COMPACT=1`, `scoring on|off [level] [level [stall] | rounds <n> | <n>]` the
   scoring keys (three) - and the mode stays on, new sessions included, until its off; every hook reads it through
   `layout.applyVariables`, and an auto-run `1` counts only from the checkout's own untracked file
-  (`mode-settings.mts autoRunHeld` / `hook-prelude.mts autoRunStanding`: a tracked or unvouched one is said, never taken). A joined child with no value of its own reads each mode key from the nearest workspace member that holds it, that member's mode file before its `.variables` (`layout.inheritedModes`, `mode-settings.mts autoRunInherited`), an inherited `1` under the same untracked-and-vouched bar, and every state line names the member (`ON (from <rel>)`, `inherited from <rel>`). A session started in a child's sub-folder reads the child's chain: `layout.applyVariables` first resolves the folder it is handed to the project that owns it (`owningProject`, the nearest folder up to the git top holding the install record), and the mode file stays the one Claude Code reads for the launch folder (`modeFile`).
+  (`mode-settings.mts autoRunHeld` / `hook-prelude-approval.mts autoRunStanding`: a tracked or unvouched one is said, never taken). A joined child with no value of its own reads each mode key from the nearest workspace member that holds it, that member's mode file before its `.variables` (`layout.inheritedModes`, `mode-settings.mts autoRunInherited`), an inherited `1` under the same untracked-and-vouched bar, and every state line names the member (`ON (from <rel>)`, `inherited from <rel>`). A session started in a child's sub-folder reads the child's chain: `layout.applyVariables` first resolves the folder it is handed to the project that owns it (`owningProject`, the nearest folder up to the git top holding the install record), and the mode file stays the one Claude Code reads for the launch folder (`modeFile`).
   `mode-settings.mts` and `json-file.js` are copied hook modules (`HOOK_MODULES`). The per-session switch files
   (`AUTO-COMPACT-<session>`, `SCORING-<session>`) are gone, and an ask's answer counts as the user's only when its own
-  row's `permissionDecision.source` opens `user` (`hook-prelude.mts byUser`, D25), so under the standing variable no
+  row's `permissionDecision.source` opens `user` (`hook-prelude-approval.mts byUser`, D25), so under the standing variable no
   hook-answered ask opens a picked waiver.
   Two files for a `/mode-auto-run <request>` run. The MODE STAMP
   `<data root>/state/approvals/APPROVAL` (`AUTO - "<the typed words>"`, `session:`, `skill:`, `at:`, `transcript-size:`,
@@ -246,7 +246,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   <name>` before the `-c`), `eval`, a heredoc, a here-string, `< file`, an `echo` / `printf` (its format cycled over its
   arguments) / `cat <file>` stage piped in past any `tee`, and a script FILE a shell runs (`bash x.sh`, `. x.sh`,
   `source`, `./x.sh` with a shell shebang or none), read from disk against the caller's cwd - or from the text the same
-  command wrote into it first - inside the scan budget (`hook-prelude.mts` `SCAN_LIMITS`: 8MB of text scanned, 3 levels
+  command wrote into it first - inside the scan budget (`hook-prelude-review.mts` `SCAN_LIMITS`: 8MB of text scanned, 3 levels
   of carried scripts and 48 destructive git calls judged by the rm guard, work counts and never time, so a verdict never depends on machine load; each byte is charged
   once, where it comes from - the command, and a script file as it is read up to its first NUL byte, so a
   self-extracting installer costs its shell head; past it the rest is unread and judged conservatively); `-n` and `-o
@@ -338,7 +338,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   and a critical act parks when the user is away (10 minutes with no typed message) or at level `low`. `ALFRED_CODE_GUARD_ASK=0` (the launch environment, a settings `env` or `.variables`;
   any other value asks) brings the plain block back everywhere, a route site with its route lead; under auto-run a critical or routine act still parks (level `high` aside). The helper never answers `allow`: a call no guard judged harmful gets
   no output, as before, and a failure inside it writes a `deny`, never nothing. It sets `global.BLOCK_VERDICT`, so the block row each
-  guard writes is as before and `analyze-usage.js --hook-blocks` still counts each fired block. Since guard prompt classes (2026-12-03) each block row also carries `decision` (`ask`, `deny` or `park`), `cls` (`route`, `critical` or `routine`) and `run` (the run marker's `at:` value, else `session:<id>`), from `hook-prelude.mts verdictFields`: the row is written AFTER the verdict, ONE row per block, and a row naming a `mode` (a probe or a hand-over) or a Stop or PostToolUse hold, which no ask or deny answers, carries none. The dispatchers collect each guard's
+  guard writes is as before and `analyze-usage.js --hook-blocks` still counts each fired block. Since guard prompt classes (2026-12-03) each block row also carries `decision` (`ask`, `deny` or `park`), `cls` (`route`, `critical` or `routine`) and `run` (the run marker's `at:` value, else `session:<id>`), from `hook-prelude-verdict.mts verdictFields`: the row is written AFTER the verdict, ONE row per block, and a row naming a `mode` (a probe or a hand-over) or a Stop or PostToolUse hold, which no ask or deny answers, carries none. The dispatchers collect each guard's
   answer (`shell-guards.js` `combine`): two asks join into ONE prompt, their user texts a blank line apart, and a deny beside an ask
   keeps the ask's full reason after it as `Also:`; they end the run early on a PROTECTIVE guard's deny alone (`isDenied`), so a
   protective ask lets every later guard judge and the one prompt names every harm. The dispatcher's own blocks (a read-only seat's
@@ -436,7 +436,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   `hook-prelude.test.mts` fails an entry that does neither. Launchers under `stack/mcp/` are exempt: they hand stdio to a server.
   GIT FROM A HOOK (audit 2026-10-20 H2): a hook runs before the permission prompt, often in a repository the model only
   named, and the read, rm and commit guards ran that repository's own `core.fsmonitor` program (replayed). Every git a hook
-  spawns goes through `hook-prelude.mts gitSafe(argv, opts)` - `-c core.fsmonitor=false` and `GIT_OPTIONAL_LOCKS=0` - or,
+  spawns goes through `hook-prelude-review.mts gitSafe(argv, opts)` - `-c core.fsmonitor=false` and `GIT_OPTIONAL_LOCKS=0` - or,
   in the engines copied without the prelude (`docs.js`, `history.js`, `memory.js`) and `check-turn-build.js` /
   `shell-writes.mts`, spells the same two inline; the rm, force-push and commit guards keep an inline twin for a missing
   prelude, and a sweep in `hook-prelude.test.mts` fails a git spawn that does neither. Known ceiling: a repository-local
@@ -450,12 +450,12 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   2026-11-15), so an attached installer run keeps its console. Limit: the hook processes themselves are started by Claude
   Code, and whether IT hides them is not this repo's to set; the effect on a Windows screen was not seen when this landed.
   STATE HYGIENE (audit 2026-10-08 S9): a hook that writes per-session state sweeps its own prefix's files untouched for 7
-  days, inside 50ms, at most once a day per dir and prefix (`hook-prelude.mts` `sweepStale`, the docs-session sweep's pattern; a
+  days, inside 50ms, at most once a day per dir and prefix (`hook-prelude-stop.mts` `sweepStale`, the docs-session sweep's pattern; a
   `.alfred-sweep-<prefix>` stamp gates it, since listing a 52,840-entry temp dir twice cost 78ms of every Stop) - the stop
   contract at each Stop (`guard-stop-*`, the `alfred-stop-held-*` chain markers, and its log capped to the newest 256KB
   past 1MB, `capLog`), the fresh-session hook when it writes an offer (`guard-fresh-*`), the read guard when it logs a
   range (`guard-read-*`) and the commit guard when it writes its
-  trivial ledger (`<data root>/state/sessions/trivial-*`); a folder inside the project that resolves outside it (a link) is never stamped or swept - `sweepStale`, `sweepScoringFolders` and docs-session's untracked-record sweep all ask `hook-prelude.mts leavesProject`.
+  trivial ledger (`<data root>/state/sessions/trivial-*`); a folder inside the project that resolves outside it (a link) is never stamped or swept - `sweepStale`, `sweepScoringFolders` and docs-session's untracked-record sweep all ask `hook-prelude-stop.mts leavesProject`.
   A block asks the user at Claude Code's own permission prompt and opens nothing by a chat yes (guards ask instead of block,
   2026-11-25; the paragraph before 'A MISSING HELPER'). The chat-yes openers are gone: no `DISCARD-ALLOW`,
   `CROSS-WRITE-ALLOW`, `GUARD-OFF-ALLOW` or `STAGED-SCAN-ALLOW` file, no typed path and no discard pick in an answered
@@ -608,7 +608,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     leading `(` included - is no command (`parseShell`, 2026-11-24): `[/])` had read as a script run by its path, so a
     sourced `nvm.sh` was unread and the rm guard blocked `source ~/.nvm/nvm.sh` in every dirty checkout, and `git)` read
     as a git call; a `$( )` inside a pattern still runs (`tests/shell-writes-case.test.mts`). TWO budgets, both counts of work and never time: this guard's own judging budget below, and the scan
-    budget of `hook-prelude.mts` `SCAN_LIMITS` (8MB of text, 3 script levels, 48 judged git calls) that the shared reader spends.
+    budget of `hook-prelude-review.mts` `SCAN_LIMITS` (8MB of text, 3 script levels, 48 judged git calls) that the shared reader spends.
     Judging scales linearly with the command inside one budget of WORK, never time, so a command gets the same verdict
     on any machine: each judging step charges the characters it reads, the thresholds at the top of each guard
     (`JUDGE_MAX_WORK`, 20x the costliest of 54,503 recorded commands; the secret guard's own budget and depth cap left
@@ -696,7 +696,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     print and nothing is rewritten - no `updatedInput` is ever written, and the dump, env, variable, git-probe,
     walk-probe, feeder, engine and runtime-code judges left with the rewrite (about 3,000 lines of the guard). Above
     THE FLOOR - Claude Code `2.1.322` (`MASKER_FLOOR`; the client's version is the transcript's newest `version` row,
-    `hook-prelude.mts transcriptField`, compared numerically per part; no transcript, no version row, a torn last row
+    `hook-prelude-transcript.mts transcriptField`, compared numerically per part; no transcript, no version row, a torn last row
     or a suffixed version is no version) - a foreground Bash call runs as written and THE OUTPUT MASKER below covers
     what it printed. Before the run the route keeps, in order: (1) the literal check; (2) THE STORE CHECK (below);
     (3) where no masker runs, THE DENY-ON-NAME CORE (`coreMode`: a Cursor payload - first, so no transcript is read -
@@ -727,7 +727,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     the usage line and exits 2. The
     Read tool and a credential literal stay blocked - but a FETCH of a short-lived link passes the literal check (the
     user's ruling 2026-10-14, after a Jira image download's `?token=<JWT>` was refused in every session): a token in a
-    link's query whose link states an hour or less (`hook-prelude.mts` `shortLivedLinks` - a JWT's `exp`, and `exp - iat`
+    link's query whose link states an hour or less (`hook-prelude-host.mts` `shortLivedLinks` - a JWT's `exp`, and `exp - iat`
     when it has one; S3's `X-Amz-Expires` beside an `AKIA`/`ASIA` credential and a signature), when every step naming it
     is a fetch (curl, wget, xh, httpie, `Invoke-WebRequest` / `-RestMethod`) whose first URL carries it and no other shape
     is left once it is blanked (`withoutShortLived`). A header, a lifeless or longer token, a write, an assignment and a
@@ -934,7 +934,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `-H`, `--source-branch`) without `--push` (audit 2026-10-30, the hooks report's threat table; `gh pr create` pushes
     an unpushed branch and its `--dry-run` 'May still push git changes', cli.github.com/manual/gh_pr_create). A dry
     run of a push or a branch level with upstream is never gated; `guard-ungated-commit:push` in `ALFRED_CODE_HOOKS_OFF` turns the push half off
-    (`hook-prelude.mts partOff`, the env audit of 2026-10-21; the old `ALFRED_CODE_PUSH_GATE=0` is still read for the 2.x
+    (`hook-prelude-gates.mts partOff`, the env audit of 2026-10-21; the old `ALFRED_CODE_PUSH_GATE=0` is still read for the 2.x
     line and an update folds it in). 'Level' is
     read BEFORE the command runs, so a history mover (commit, merge, cherry-pick, am, rebase, revert, pull, reset) or an
     unreadable git call chained ahead of the push counts as ahead (audit 2026-10-08: `git commit -am x && git push`
@@ -975,7 +975,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     verifier / reviewer seat (`guard-fresh-session-start.js` on PreToolUse `Skill` / `Agent`, before its early exits) or
     the typed command (its UserPromptExpansion) - writes `<data root>/state/sessions/review-snapshot-<sid>@<call>.json`:
     the sha1 of each file `git diff HEAD` and the untracked list hold (newest 8 reviews, 2000 files, 4MB a file, 64MB read
-    in all, swept after 7 days; `hook-prelude.mts snapshotReview`), and a late file whose bytes match passes
+    in all, swept after 7 days; `hook-prelude-review.mts snapshotReview`), and a late file whose bytes match passes
     (`heldByReview`) - a stash and pop, a branch round-trip. A file past 4MB, past the first 2000 or past the 64MB total is
     not recorded, so its time alone decides: the stricter rule, never a pass - and the total keeps the hashing inside the
     hook's 10s timeout. One file per call (the review of 2026-10-23): two seats dispatched in one message start two hooks
@@ -996,7 +996,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     review, the no-name rule and the freshness time alike - and the snapshot the call took (its `id`).
     A review covers only what it was pointed at (a sixth side note; the user's ruling 'Match path targets', 2026-10-22: a
     `review-code` of one file cleared five). `review-code` and `review-security` read their target from the call's `args`,
-    the typed `<command-args>` or the expansion's `command_args` (`hook-prelude.mts reviewTargets`: each word naming an
+    the typed `<command-args>` or the expansion's `command_args` (`hook-prelude-review.mts reviewTargets`: each word naming an
     existing file or folder, realpath'd from the row's `cwd`; words naming none - a branch, a PR - cover none of the
     uncommitted change); no target word, `task-verify-code` and a loop cover the whole change. A SEAT covers what its
     brief names (`briefTargets`; 'Fix ALL left gaps': a seat cleared every file): a `git diff` with no range, no second
@@ -1011,7 +1011,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     snapshot its dispatch took count for nothing.
     A review SKILL counts only once its RESULT LINE followed it ('Fix ALL left gaps': its result only ever says it
     launched): `Findings:` for `review-code`, `review-security`, `task-verify-code` and `task-verify-plan`, `Outcome:` for a
-    loop (`hook-prelude.mts REVIEW_PROOF` / `reviewProof`; bold, a list marker, a table cell and ` - ` after the word count),
+    loop (`hook-prelude-review.mts REVIEW_PROOF` / `reviewProof`; bold, a list marker, a table cell and ` - ` after the word count),
     in the model's own text or in the report of a seat dispatched after the call (review-code and review-security hand a
     large change to one). Each line closes the NEWEST open review when it is that review's kind and nothing otherwise, so
     a review left unfinished stays open under a later one; a refused call takes none. The typed command is held the same
@@ -1122,7 +1122,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `mode: rewrite`, `ask-fixed` row - and denied once per ask text, carrying them, only beside a reason it cannot fix (an
     unmarked question, type-into-Other, a blind approval, a missing review, a new cycle) or a compact-instead drop that leaves
     a question one option. The mechanical reasons: its house voice (an
-    em- or en-dash or a horizontal bar - `hook-prelude.mts` `HOUSE_DASH` - or a straight or
+    em- or en-dash or a horizontal bar - `hook-prelude-review.mts` `HOUSE_DASH` - or a straight or
     curly double quote; audit 2026-10-08) outside a backticked span or fenced block, which it neither judges nor rewrites
     (R5: a string's delimiters in code stay double), once per ask text (a marker the log dir cannot hold goes under the temp
     dir, so a missing dir never re-denies), carrying the corrected strings (I3); a fresh-session option quoting no number
@@ -1189,7 +1189,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     the user's ruling: the Ukrainian halves decided 4 closes in 4 weeks, 2 of them false blocks): a close in another
     language is judged only on its neutral signals (its English close labels and its shape - THE RETUNE below - the ask
     rule, the background registry), auto-mode never
-    answers an ask it cannot read (`autoAnswers`, `hook-prelude.mts unreadable` - 30% or more of the letters outside ASCII),
+    answers an ask it cannot read (`autoAnswers`, `hook-prelude-host.mts unreadable` - 30% or more of the letters outside ASCII),
     and the markers it reads stay English whatever the answer's language (alfred-interaction.md); holds ONCE a subagent that stops on a wait nobody will end ('I'll wait for...' or its own
     ScheduleWakeup) with no background work of its own; a close saying the RUN has nothing pending (the pinned line in shared-rules.json) is
     finished. A fork, subagent or worker is work that ends; a `queue-operation` row that only QUEUED a task notice
@@ -1353,7 +1353,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     only `trigger: auto`, and its notice row (`system` / `informational`, 'Compacted while idle ...' in the terminal,
     'Compacted using a summary written while you were away ...' in VS Code and the desktop app) lands after the
     compact start's hooks run (hooks 14.795, notice 14.804 on a 2026-10-23 transcript), so the hooks judge by timing
-    (`hook-prelude.mts idleByTiming`: 50 min or more from the last main-thread reply to the compaction's start, no row
+    (`hook-prelude-host.mts idleByTiming`: 50 min or more from the last main-thread reply to the compaction's start, no row
     since that could start a model call - a local command and a `!` line cannot, a tool result can - and the context at
     or over `CLAUDE_CODE_IDLE_COMPACT_MIN_TOKENS`, else 200,000). That VERDICT decides COMPACT-STATE's `trigger: auto
     (idle)` and the compact start's line (no fresh session, no hold); the HOLD - the 50-minute gap alone, since
@@ -1700,7 +1700,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     another compressor, a link inside an archive, a download (what `curl` writes does not exist yet) - so a download and
     extract in the project root asks, the stated cost. A source an earlier step fills is judged on what the command
     carries. `sponge` is a writer for every guard. THE COPIED TWIN (run B M2: a Write of `.claude/hooks/shell-guards.js`
-    plus a settings entry running it stood the plugin's dispatcher down, `hook-prelude.mts yieldToCopiedTwin`, and `rm -rf ~`
+    plus a settings entry running it stood the plugin's dispatcher down, `hook-prelude-twin.mts yieldToCopiedTwin`, and `rm -rf ~`
     passed): a settings write ADDING a hooks entry whose command names `.claude/hooks/<hook>.js` for a dispatcher
     (`shell-guards`, `file-guards`), a protective guard or the cross-project guard (the transcript rule) counts as a switch-off on every route, an entry the file already held passes; and while the plugin
     route is live (`CLAUDE_PLUGIN_ROOT` set, this run not the project's copy) a write that creates or replaces one of those
@@ -1907,7 +1907,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     Claude Code's own memory (audit 2026-10-10, T5 cross-track); no memory server since 2.10.1 - `0` is off. Its `PostToolUse` `AskUserQuestion` half reads an
     answer typed into an ask (matching no offered label): one `ask-answer-typed` probe row, the same correction test and
     row over a short one, and a note to open a path it names and restate what it changes (audit 2026-10-10 C15 / C07).
-    An ask the idle timeout closed (ruling S3, `hook-prelude.mts` `askTimedOut`) gets one `ask-timeout` probe row, the
+    An ask the idle timeout closed (ruling S3, `hook-prelude-transcript.mts` `askTimedOut`) gets one `ask-timeout` probe row, the
     session's timeout marker and a note that it is no answer - no approval, consent or pick, re-ask when the user is
     back; the next answered ask or typed prompt clears the marker.
     THE SCORING'S LINES (mode-output-scoring, spec 2026-10-24 5.2 / 5.12; the switch a command since 2026-11-12):
@@ -1951,7 +1951,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `normRef`) is at or after the newest change of the files that would ask about it - it was rewritten this turn (U27-1,
     the Stop route only); an inline runtime (`node -e`, `python3 -c`, `-p`, `--eval`) whose every path word - the
     script's literals, past one after `+` or holding `${`, and the words after it - resolves under a temp root
-    (`hook-prelude.mts tempRoots`: the OS temp dir and the harness's `/tmp/claude-<uid>`, realpath'd) and outside the
+    (`hook-prelude-review.mts tempRoots`: the OS temp dir and the harness's `/tmp/claude-<uid>`, realpath'd) and outside the
     project is no source write, and a word holding `$` keeps the old reading (U27-2). The engine's `stale` lists a
     section with NO covers line, in any domain but `preferences`, once a commit since its stamp ADDS a file outside
     the data root (`no-covers-new-files`; the covered reason is `covered-files-changed`): one `git rev-list --no-walk
@@ -2101,7 +2101,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     Its stdin is read as the guards read theirs, `fs.readFileSync(0)` (the file and shell dispatchers run it in-process, which a
     bounded async reader cannot serve); Claude Code closes the pipe after the payload.
     Each doc is read where it first sits - the session's folder,
-    its checkouts up to the git top level, then a linked worktree's main checkout (`hook-prelude.mts checkoutsOf`), which alone
+    its checkouts up to the git top level, then a linked worktree's main checkout (`hook-prelude-twin.mts checkoutsOf`), which alone
     holds the two personal docs git keeps out (audit 2026-10-21 Q-1; `preferences.js` reads the same way); a doc that is a
     link where it first sits is never read, nor passed over for another copy (PF-1: a cloned repo could point one at a
     credential store). A target in a seat's `.claude/worktrees/<n>/` is judged as the project path it mirrors. Exempt
@@ -2193,7 +2193,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     The fields are fresh-session's own numbers, `autoRunFor` (one decision with communication-reminder's line - stricter than
     `autoStampLive`, the stamp must name the session), `scoringState` and the newest open plan's `Resume:` text from
     `history.js openPlan` (section 2, 3; null while `ALFRED_CODE_HISTORY=0`). `fullContext` reads `compact` wherever no
-    fresh session is offered - `autoRun` true, or nobody at the terminal (`hook-prelude.mts unattended`, which also reads
+    fresh session is offered - `autoRun` true, or nobody at the terminal (`hook-prelude-host.mts unattended`, which also reads
     the hand-written `AUTO` stamp `autoRunFor` refuses) - else fresh-session's rule; a Stop whose second read finds
     `autoRun` changed rebuilds. Written at SessionStart (always), at Stop
     when a field but `updatedAt` changed (an unchanged file over 24 hours old gets its mtime moved) and at
@@ -2290,7 +2290,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     - THE FILE-TOOL ROW (Claude Code only, `rules-summary.mts`, a module the hook calls, never wired): every file tool records which child folder holding its own `.claude/rules` the file sits in (`<data root>/state/sessions/rules-touched-<session>.json`, real-pathed, a record past 7 days swept), and an Edit, Write, MultiEdit or NotebookEdit gets the key line (`keyLine`, 240 characters) of each path-scoped native rule whose `paths:` match its file, walked up from the file's folder and kept inside the session folder, plus the child's `alfred-awareness` line, once per session, actor and file (`rules-edit-<session>-<actor>.json`); a Read prints nothing. A glob matches the way Claude Code reads it (`**/`, a trailing `/**`, `*`; a glob with `? [ { !` matches nothing and check 73 fails a shipped one).
     - THE SUMMARY LINE: `communication-reminder.js` adds `Native rules, full text in context - follow them: <level> (<a> always-on, <p> by path) + <child> (<n>)` to each prompt reminder - a count pair for each level from the topmost ancestor below the home folder down to the session folder (after the session folder's `claudeMdExcludes`), then each touched child's total. Nothing when no level holds a rule.
     It reads its gates through the prelude
-    (since stage 4c it is not switchable: `hook-prelude.mts UNSWITCHABLE` keeps it on under the off-list and `minimal`, and
+    (since stage 4c it is not switchable: `hook-prelude-gates.mts UNSWITCHABLE` keeps it on under the off-list and `minimal`, and
     `selection.LOCKED_HOOKS` holds it and the config guard on in every answered selection - a None turns every other hook
     off, and the read-back still says `hook none`) and two itself: no `.alfred/stack/rules` in the
     chain prints and writes nothing, and a `--part` argument is never read as a CLI call. Limits: a seat's own compaction

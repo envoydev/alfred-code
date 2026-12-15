@@ -1949,13 +1949,15 @@ test('review 2026-10-23: a prelude without the review words refuses what needs a
   const hooks = fs.mkdtempSync(path.join(os.tmpdir(), 'old-prelude-'));
   for (const f of fs.readdirSync(HOOKS)) if ((f.endsWith('.js') || f.endsWith('.mts'))) fs.copyFileSync(path.join(HOOKS, f), path.join(hooks, f));
   const words = ['bareSkill', 'reviewKind', 'REVIEW_SKILL', 'REVIEW_SEAT', 'codeReviewCall', 'reviewTargets', 'reviewCovers', 'briefTargets', 'REVIEW_PROOF', 'reviewProof', 'REVIEW_SNAPSHOT', 'snapshotReview', 'readReviewSnapshots', 'heldByReview'];
-  // an ES module's exports cannot be deleted after load: the copy declares each word without exporting it
+  // an ES module's exports cannot be deleted after load: the copy declares each word without exporting it - or, where the word moved
+  // to a part file, drops it from the `export { ... } from` list of hook-prelude.mts
   const preludeFile = path.join(hooks, 'hook-prelude.mts');
   let preludeText = fs.readFileSync(preludeFile, 'utf8');
   for (const k of words) {
-    const exported = new RegExp(`^export (?=(?:async )?(?:function|const|let) ${k}\\b)`, 'm');
-    assert.match(preludeText, exported, `the copy exports ${k}`);
-    preludeText = preludeText.replace(exported, '');
+    const declared = new RegExp(`^export (?=(?:async )?(?:function|const|let) ${k}\\b)`, 'm');
+    const listed = new RegExp(`(export \\{[^}]*?)\\b${k}\\b,?\\s*([^}]*\\} from)`);
+    assert.ok(declared.test(preludeText) || listed.test(preludeText), `the copy exports ${k}`);
+    preludeText = declared.test(preludeText) ? preludeText.replace(declared, '') : preludeText.replace(listed, '$1$2');
   }
   fs.writeFileSync(preludeFile, preludeText);
   const gate = (): HookRun => legacyBlock(spawnSync(process.execPath, [path.join(hooks, 'guard-ungated-commit.js')], {
@@ -2603,7 +2605,8 @@ test('D25: a skip label a hook answered is no waiver; the user\'s is; the answer
   fs.cpSync(HOOKS, older, { recursive: true });
   const preludeCopy = path.join(older, 'hook-prelude.mts');
   const current = fs.readFileSync(preludeCopy, 'utf8');
-  const withoutByUser = current.replace(/^export (?=(?:async )?(?:function|const|let) byUser\b)/m, '');
+  // byUser moved to a part file: the copy drops it from the `export { ... } from` list of hook-prelude.mts
+  const withoutByUser = current.replace(/(export \{[^}]*?)\bbyUser\b,?\s*([^}]*\} from)/, '$1$2');
   assert.notEqual(withoutByUser, current, 'the copy lost its byUser export');
   fs.writeFileSync(preludeCopy, withoutByUser);
   const runOlder = (hook: string, payload: Payload, opts: RunOpts): HookRun => legacyBlock(spawnSync(process.execPath, [path.join(older, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));

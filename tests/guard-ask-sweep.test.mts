@@ -14,6 +14,8 @@ isolateHookSuite({ ownTmp: true });
 const ROOT = path.join(import.meta.dirname, '..');
 // scripts/run-dir-gate writes the run-dir gate's verdict (setup-plugin/hooks/run-dir-gate.js hands it to emit), so it is swept too.
 const PRELUDE = 'hook-prelude.mts';
+// The prelude's parts (hook-prelude-<part>.mts) hold its verdict code and are the prelude as well.
+const isPrelude = (f: string): boolean => f === PRELUDE || /^hook-prelude-[a-z]+\.mts$/.test(f);
 // The deny forms read: a PreToolUse deny verdict, an exit 2 (literal, DENY_EXIT or a `{ code: 2 }` result) and a top-level
 // `decision: 'block'`, which Claude Code still reads as a deny on PreToolUse.
 const DENY_RE = /permissionDecision:\s*['"]deny['"]|process\.exit\(\s*(?:2|DENY_EXIT)\s*\)|\bcode:\s*2\b|['"]?\bdecision['"]?\s*:\s*['"]block['"]/;
@@ -91,7 +93,7 @@ const BLOCKING_HOOKS = [
 ].map((name) => `stack/hooks/${name}.js`).concat('setup-plugin/hooks/guard-layer-table.js', 'scripts/run-dir-gate/effects.mts').map((f) => [f.replace(/\.js$/, '-command.mts'), f.replace(/\.js$/, '.mts'), f].find((n) => fs.existsSync(path.join(ROOT, n))) ?? f);
 
 const hookFiles = (): string[] => HOOK_DIRS.flatMap((dir) => fs.readdirSync(path.join(ROOT, dir))
-  .filter((f) => /\.(js|mts)$/.test(f) && f !== PRELUDE).map((f) => `${dir}/${f}`));
+  .filter((f) => /\.(js|mts)$/.test(f) && !isPrelude(f)).map((f) => `${dir}/${f}`));
 const linesOf = (rel: string): string[] => fs.readFileSync(path.join(ROOT, rel), 'utf8').split('\n');
 const markerIn = (line: string): string | undefined => Object.values(MARKER).find((m) => line.includes(m));
 // Every unmarked deny site of one file: a marker on the site's own line or the line before it clears it.

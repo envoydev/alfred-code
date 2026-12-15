@@ -2490,7 +2490,7 @@ test('the ORIENTATION push follows mapDomain', () => {
 // is cut at six names with a count and the status command. Run against a stub engine holding nine of each.
 test('the SessionStart lists are cut at six names with a count', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-cap-'));
-  for (const f of ['docs-session.js', 'docs-session-command.mts', 'hook-prelude.mts']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+  for (const f of ['docs-session.js', 'docs-session-command.mts', ...fs.readdirSync(HOOKS).filter((name) => name.startsWith('hook-prelude'))]) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
   const nine = (p: string) => Array.from({ length: 9 }, (_, i) => `${p}${i + 1}`);
   fs.writeFileSync(path.join(dir, 'docs-command.mts'), `import { join } from 'node:path';
 const nine = ${nine.toString()};

@@ -159,7 +159,7 @@ The one installer route, the plugin commands, the delivery surfaces and the snap
     ran before a later table, `--emit` or `install`; configure skips areas by design, so only the first check, and a configure typed with a change after its name ('add angular-material skill only', `typedChange`) is not held by it at all: the typed words are the layer's answer (2026-12-08) - until it falls back to step 2's area ask, and across a compaction too, read from the typed row before the summary (`changeBefore`). Each has
     its own valve of three; any other node call leaves before the prelude loads. Step 6.5 (2026-10-21): both walk checks
     read the span back to the newest typed init / configure command (a 2MB tail; past it nothing is judged) - a typed
-    reply is the user's answer where it stands, a harness prompt (`hook-prelude.mts harnessPrompt`, a `! ` shell row) is
+    reply is the user's answer where it stands, a harness prompt (`hook-prelude-transcript.mts harnessPrompt`, a `! ` shell row) is
     neither, another typed slash command ends the walk, a compaction summary restarts it only when it names it, and an ask
     the idle timeout closed is no answer; one typed reply had switched the gate off for every later layer. Known ceilings (audit 2026-10-21 H7): a walk run through the
     PowerShell tool is not judged on this path, and neither is a step the `if: Bash(node *)` rule never matches - a node
