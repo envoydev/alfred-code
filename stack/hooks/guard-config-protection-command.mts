@@ -11,61 +11,19 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { ARCHIVE_MAX, HOOKS_OFF_KEY, appliedChange, archiveBytes, entryKey, expandArchiveAsUnzip, foldCase, offListText, real, sedApplied, sourcesOf, stripJsonComments } from './guard-config-protection-helpers.mts';
 import type { Edit, Resolver, ToolInput } from './guard-config-protection-helpers.mts';
+import { docsRootEnv, layout, prelude, reader, shell, zlib } from './guard-config-protection-base.mts';
+import { guardConfigProtectionState } from './guard-config-protection-state.mts';
+import type { ArchiveEntry, CopyPlan, Hit, Landing, LandingContext, Payload, PluginAct, Prelude, Scan, ScanTarget, SettingsState, State, Watched, WatchedFile } from './guard-config-protection-types.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-config-protection.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
-type Payload = { cwd?: string, session_id?: unknown, agent_id?: unknown, tool_use_id?: unknown, hook_event_name?: string, tool_name?: string, tool_input?: ToolInput, cursor_version?: unknown };
-type WatchedFile = { abs: string, shown: string };
-type Watched = { files: Map<string, string>, dropIns: string | null };
-type State = { off: Set<string>, all: boolean, twins: Set<string>, core: boolean, coreOn: Set<string> | undefined, coreOff?: Set<string>, autoRun: boolean };
-type SettingsState = State & { coreOn: Set<string>, coreOff: Set<string> };
-type Hit = WatchedFile & { added: string[], twins: string[], all: boolean, core?: boolean, autoRun?: boolean, twinFile?: string, unread?: string, removed?: boolean, cli?: boolean };
-type Landing = { w: string, kind: string, from?: string | null, deep?: boolean, src?: string | null, text?: string | null };
-type LandingContext = { how?: string, carried?: (src: string) => State | null };
-type ArchiveEntry = { type: string, read: () => string | null };
-type PluginAct = { verb: string, id: string, scope: string, at: number };
-type ScanTarget = { verb?: string, raw?: string, index: number, argv?: string[], what?: string };
-type Scan = { cds: unknown, targets: ScanTarget[], expandVars: (text: string, at: number) => string };
-type CopyPlan = { sources: string[], dest: string | null, intoDir: boolean, fileDest: boolean, recursive: boolean, parents: boolean, symbolic: boolean };
-type ExtractPlan = { mode?: string, archive: string | null, strip: number, renamed?: boolean, absolute?: boolean, junk?: boolean, extracts?: boolean };
-interface Shell
-{
-  heredocsOf: (command: string) => Array<{ bodyStart: number, bodyEnd: number }>;
-  quotedSpans: (text: string) => Array<[number, number]>;
-  blankHeredocs: (text: string) => string;
-  blankComments: (text: string) => string;
-  unquote: (text: string) => string;
-  isVar: (text: string) => boolean;
-  anchorAt: (cds: unknown, index: number, root: string, norm: (text: string) => string) => string | null;
-  scanShell: (command: string, options: { cwd: string, landing: boolean }) => Scan;
-  carriedScripts: (command: string, options: { cwd: string }) => Array<{ text: string }>;
-  shellWords: (text: string) => string[];
-  commandIndex: (words: string[]) => number;
-  PS_COPY: Set<string>;
-  copyPlan: (verb: string, argv: string[]) => CopyPlan;
-  psCopyPlan: (verb: string, words: string[]) => CopyPlan;
-  tarPlan: (argv: string[]) => ExtractPlan;
-  unzipPlan: (argv: string[]) => ExtractPlan;
-  isShellTool: (toolName: unknown) => boolean;
-}
-interface Prelude
-{
-  envOf: (env: Record<string, string | undefined>, suffix: string) => string | undefined;
-  standDown: (hook: string) => boolean;
-  neverSetUp: () => boolean;
-  verdictFields: () => object;
-  askOrBlock: (input: Payload, text: string, options: { guard: string, cls: string, route?: unknown }) => unknown;
-  blockExitCode: (input: Payload, verdict: unknown) => number;
-  PROTECTIVE: Set<string>;
-  HOOK_RENAMED: Record<string, string>;
-}
 
 // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running - envOf falls back to the bare ALFRED_CODE_ read (pre-2.0.0 behaviour) the same
 // way.
-let envOf: (env: Record<string, string | undefined>, suffix: string) => string | undefined = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
+guardConfigProtectionState.envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
 // The stand-downs are read (the prelude's gate contract, which hook-prelude.test.mts holds every hook to) and none is
 // applied: the guard switch-off half (SYS-01, below) holds under every one of them. R86: a repo never set up gets no
 // block row from that half.
@@ -74,29 +32,23 @@ let unsetRepo = false;
 if (IS_MAIN) {
   try {
     const prelude = (require('./hook-prelude.mts') as unknown as Prelude);
-    envOf = prelude.envOf;
+    guardConfigProtectionState.envOf = prelude.envOf;
     off = prelude.standDown('guard-config-protection');
     unsetRepo = prelude.neverSetUp();
   } catch { /* an install without the prelude runs the hook unchanged */ }
 }
 
-// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
-// data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
-// harness's scratch and is kept; anything else is .alfred.
-const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
-const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
-
 // Git Bash / MSYS spell a Windows path in POSIX mount form; translate before any resolution.
 // The translation is shell-writes.mts's one home (2.1.5 M8); without the module a path is taken as written.
-let nativePath: (p: unknown) => string = (p) => String(p);
-try { ({ nativePath } = require(path.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts')); } catch { /* an install without it */ }
+guardConfigProtectionState.nativePath = (p) => String(p);
+try { ({ nativePath: guardConfigProtectionState.nativePath } = require(path.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts')); } catch { /* an install without it */ }
 
-let payload: Payload;
-try { payload = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { process.exit(0); }
-if (!payload || typeof payload !== 'object') process.exit(0);
+guardConfigProtectionState.payload = undefined!;
+try { guardConfigProtectionState.payload = JSON.parse(fs.readFileSync(0, 'utf8')); } catch { process.exit(0); }
+if (!guardConfigProtectionState.payload || typeof guardConfigProtectionState.payload !== 'object') process.exit(0);
 // GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - read for the contract; SYS-01 holds under it.
 let cursorOff = false;
-try { cursorOff = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
+try { cursorOff = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).cursorStandDown(guardConfigProtectionState.payload, ENTRY_FILE); } catch { /* no prelude: run */ }
 
     // --- block telemetry (shared by every guard hook; keep the copies identical) ------------
     // A block costs a whole turn - the stderr goes back to the model and the work is re-done - so a
@@ -116,21 +68,21 @@ try { cursorOff = (require('./hook-prelude.mts') as typeof import('./hook-prelud
             {
                 try
                 {
-                    const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+                    const root = process.env.CLAUDE_PROJECT_DIR || guardConfigProtectionState.payload.cwd || process.cwd();
                     // resolve, NOT join: an ABSOLUTE ALFRED_CODE_DOCS_PATH makes path.join('/a/b','/x/y')
         // '/a/b/x/y', so every ledger row landed in a doubled path that nothing reads (measured
         // across all ten guards). resolve honours an absolute value and still joins a relative one.
         const dir = (() => { try { return (require('./layout.mts') as typeof import('./layout.mts')).statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
                     fs.mkdirSync(dir, { recursive: true });
-                    fs.appendFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
+                    fs.appendFileSync(path.join(dir, `${String(guardConfigProtectionState.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
                         ts: new Date().toISOString(),
                         hook: path.basename(ENTRY_FILE),
-                        event: payload.hook_event_name || payload.tool_name || '',
-                        tool: payload.tool_name || '',
+                        event: guardConfigProtectionState.payload.hook_event_name || guardConfigProtectionState.payload.tool_name || '',
+                        tool: guardConfigProtectionState.payload.tool_name || '',
                         // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 5e550039 - seat
                         // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
-                        agent: payload.agent_id || null,
-                        tool_use_id: payload.tool_use_id || null,
+                        agent: guardConfigProtectionState.payload.agent_id || null,
+                        tool_use_id: guardConfigProtectionState.payload.tool_use_id || null,
                         reason: ((global.BLOCK_VERDICT ? global.BLOCK_VERDICT.reason : last).split('\n')[0] as string).slice(0, 200),
           // A hook may name the BRANCH that fired and what matched, when it has more than one
           // (`global.BLOCK_DETAIL`, dropped by JSON.stringify when nothing set it). A block whose
@@ -154,18 +106,9 @@ function blockCall(input: Payload, cls: string, text: string, route?: unknown) {
   process.exit(code); // guard-ask: blockCall exit
 }
 
-const ROOT = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
-const CWD = payload.cwd || ROOT;
-const resolveIn = (p: unknown) => path.resolve(CWD, nativePath(p));
-// The shell route's one reader (scanShell, carriedScripts, the copy plans); without it the shell route is not judged.
-let shell: Shell | null = null;
-try { shell = require(path.join(import.meta.dirname, 'shell-writes.mts')) as unknown as Shell; } catch { shell = null; }
-// A call reached without the reader fails as a call on null always did; every call site that tests `shell` first reads it directly.
-function reader(): Shell
-{
-  if (!shell) throw new TypeError('shell-writes.mts did not load');
-  return shell;
-}
+guardConfigProtectionState.ROOT = process.env.CLAUDE_PROJECT_DIR || guardConfigProtectionState.payload.cwd || process.cwd();
+guardConfigProtectionState.CWD = guardConfigProtectionState.payload.cwd || guardConfigProtectionState.ROOT;
+const resolveIn = (p: unknown) => path.resolve(guardConfigProtectionState.CWD, guardConfigProtectionState.nativePath(p));
 
 // A filesystem server the user registers (audit 2026-11-03 SYS-02; HK-26 gave the secret guard its read route): the
 // reference server's schemas (@modelcontextprotocol/server-filesystem, src/filesystem/server.ts in
@@ -179,15 +122,9 @@ const FS_WRITE_TOOL = /^mcp__.+__(?:write_file|edit_file|move_file)$/;
 const fsPath = (p: unknown): string | null => {
   if (typeof p !== 'string' || !p.trim()) return null;
   const home = (require('os') as typeof import('os')).homedir();
-  const n = nativePath(p === '~' || /^~[\\/]/.test(p) ? (home ? path.join(home, p.slice(1)) : p) : p);
-  return path.resolve(ROOT, n);
+  const n = guardConfigProtectionState.nativePath(p === '~' || /^~[\\/]/.test(p) ? (home ? path.join(home, p.slice(1)) : p) : p);
+  return path.resolve(guardConfigProtectionState.ROOT, n);
 };
-// layout.mts finds the settings files; without it beside this file the settings paths are not read.
-let layout: typeof import('./layout.mts') | null = null;
-try { layout = require('./layout.mts') as typeof import('./layout.mts'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
-// The prelude (hook-prelude.mts) supplies PROTECTIVE and HOOK_RENAMED below; with no prelude PROTECTIVE falls back to a fixed list and HOOK_RENAMED to none.
-let prelude: Prelude | null = null;
-try { prelude = (require('./hook-prelude.mts') as unknown as Prelude); } catch { prelude = null; }
 
 // ---- SYS-01 (system audit 2026-11-03, BLOCKER): a write that switches a PROTECTIVE guard off --------------------------
 // The hooks read their off-list (the HOOKS_OFF csv) from the settings `env` (hook-prelude.mts GATE 1: layout.mts applies the project's
@@ -210,31 +147,31 @@ try { prelude = (require('./hook-prelude.mts') as unknown as Prelude); } catch {
 // THE PLUGIN SWITCH-OFF, below.
 const PROTECTIVE_GUARDS = (() => { try { return [...(prelude as Prelude).PROTECTIVE]; } catch { return ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push', 'guard-web-command']; } })();
 const RENAMED_HOOKS: Record<string, string> = (prelude && prelude.HOOK_RENAMED) || {};
-const HOME_DIR = (() => { try { return (require('os') as typeof import('os')).homedir() || ''; } catch { return process.env.HOME || ''; } })();
+guardConfigProtectionState.HOME_DIR = (() => { try { return (require('os') as typeof import('os')).homedir() || ''; } catch { return process.env.HOME || ''; } })();
 const under = (dir: string, file: string): string | null => { const r = path.relative(dir, file); return r !== '' && !r.startsWith('..') && !path.isAbsolute(r) ? r.split(path.sep).join('/') : null; };
-const shownAs = (file: string): string => { const r = real(file); const inRoot = under(real(ROOT), r); if (inRoot) return inRoot; const inHome = HOME_DIR ? under(real(HOME_DIR), r) : null; return inHome ? `~/${inHome}` : r; };
-const accountDir = () => process.env.CLAUDE_CONFIG_DIR || (HOME_DIR ? path.join(HOME_DIR, '.claude') : '');
-let watched: Watched | null = null;
+const shownAs = (file: string): string => { const r = real(file); const inRoot = under(real(guardConfigProtectionState.ROOT), r); if (inRoot) return inRoot; const inHome = guardConfigProtectionState.HOME_DIR ? under(real(guardConfigProtectionState.HOME_DIR), r) : null; return inHome ? `~/${inHome}` : r; };
+const accountDir = () => process.env.CLAUDE_CONFIG_DIR || (guardConfigProtectionState.HOME_DIR ? path.join(guardConfigProtectionState.HOME_DIR, '.claude') : '');
+guardConfigProtectionState.watched = null;
 // The settings file `abs` is, as { abs, shown }, or null: the project's two, the repository root's local one Claude Code
 // reads for a sub-folder or a worktree (layout.mts localSettingsFile), the account's, the managed file and its drop-ins.
 function settingsAt(abs: string): WatchedFile | null {
-  if (!watched) {
-    watched = { files: new Map(), dropIns: null };
-    const add = (file: string | null | undefined) => { if (file) (watched as Watched).files.set(foldCase(real(file)), shownAs(file)); };
-    add(path.join(ROOT, '.claude', 'settings.json'));
-    add(path.join(ROOT, '.claude', 'settings.local.json'));
-    try { add(layout && layout.localSettingsFile(ROOT)); } catch { /* no repository */ }
+  if (!guardConfigProtectionState.watched) {
+    guardConfigProtectionState.watched = { files: new Map(), dropIns: null };
+    const add = (file: string | null | undefined) => { if (file) (guardConfigProtectionState.watched as Watched).files.set(foldCase(real(file)), shownAs(file)); };
+    add(path.join(guardConfigProtectionState.ROOT, '.claude', 'settings.json'));
+    add(path.join(guardConfigProtectionState.ROOT, '.claude', 'settings.local.json'));
+    try { add(layout && layout.localSettingsFile(guardConfigProtectionState.ROOT)); } catch { /* no repository */ }
     const account = accountDir();
     if (account) add(path.join(account, 'settings.json'));
     try {
       const managed = layout && layout.managedSettingsFile(process.platform);
-      if (managed) { add(managed); watched.dropIns = foldCase(real(path.join(path.dirname(managed), 'managed-settings.d'))); }
+      if (managed) { add(managed); guardConfigProtectionState.watched.dropIns = foldCase(real(path.join(path.dirname(managed), 'managed-settings.d'))); }
     } catch { /* no managed path */ }
   }
   const r = real(abs);
-  const shown = watched.files.get(foldCase(r));
+  const shown = guardConfigProtectionState.watched.files.get(foldCase(r));
   if (shown) return { abs: r, shown };
-  if (watched.dropIns && /\.json$/i.test(r) && foldCase(path.dirname(r)) === watched.dropIns) return { abs: r, shown: r };
+  if (guardConfigProtectionState.watched.dropIns && /\.json$/i.test(r) && foldCase(path.dirname(r)) === guardConfigProtectionState.watched.dropIns) return { abs: r, shown: r };
   return null;
 }
 const readOr = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
@@ -315,20 +252,20 @@ const switchedOff = (file: WatchedFile, before: State, after: State): Hit | null
 };
 // The plugin route is live when this run is the plugin's copy (Claude Code sets CLAUDE_PLUGIN_ROOT for a plugin hook) and
 // not the project's own copy under an inherited root - hook-prelude.mts yieldToCopiedTwin's test.
-const HOOKS_DIR = path.join(ROOT, '.claude', 'hooks');
-const pluginLive = () => Boolean(process.env.CLAUDE_PLUGIN_ROOT) && foldCase(real(import.meta.dirname)) !== foldCase(real(HOOKS_DIR));
+guardConfigProtectionState.HOOKS_DIR = path.join(guardConfigProtectionState.ROOT, '.claude', 'hooks');
+const pluginLive = () => Boolean(process.env.CLAUDE_PLUGIN_ROOT) && foldCase(real(import.meta.dirname)) !== foldCase(real(guardConfigProtectionState.HOOKS_DIR));
 // The guarded hook a path is a copied twin of, as { abs, shown, name, twinFile } - only while the plugin route is live:
 // on the copy route that file IS the guard, and the installer writes it.
 function twinAt(abs: string): Hit | null {
   if (!pluginLive()) return null;
   const r = real(abs);
-  if (foldCase(path.dirname(r)) !== foldCase(real(HOOKS_DIR))) return null;
+  if (foldCase(path.dirname(r)) !== foldCase(real(guardConfigProtectionState.HOOKS_DIR))) return null;
   const m = /^(.+)\.js$/i.exec(path.basename(r));
   const name = m ? (m[1] as string).toLowerCase() : '';
   return TWIN_GUARDED.includes(name) ? { abs: r, shown: shownAs(r), added: [], twins: [], all: false, twinFile: name } : null;
 }
 function guardOffFile(given?: ToolInput): Hit | null {
-  const ti = given || payload.tool_input || {};
+  const ti = given || guardConfigProtectionState.payload.tool_input || {};
   const target = ti.file_path || ti.notebook_path;
   if (typeof target !== 'string' || !target) return null;
   const twin = twinAt(resolveIn(target));
@@ -346,8 +283,8 @@ function guardOffFile(given?: ToolInput): Hit | null {
   return switchedOff(file, before, namedState(edits.map((e) => (e && typeof e.new_string === 'string' ? e.new_string : '')).join('\n')));
 }
 function guardOffFs(): Hit | null {
-  const ti = payload.tool_input || {};
-  const verb = String(payload.tool_name).replace(/^mcp__.+__/, '');
+  const ti = guardConfigProtectionState.payload.tool_input || {};
+  const verb = String(guardConfigProtectionState.payload.tool_name).replace(/^mcp__.+__/, '');
   if (verb === 'move_file') {
     // a rename: the source becomes the destination, a folder with everything under it
     const dest = fsPath(ti.destination);
@@ -385,15 +322,15 @@ function carriedState(command: string, scan: Scan): State {
     const st = offState(command[a] === '"' ? inner.replace(/\\(["\\$`])/g, '$1') : inner);
     if (st) { states.push(st); blank(a, b); }
   }
-  const norm = (t: string) => nativePath(reader().unquote(t));
+  const norm = (t: string) => guardConfigProtectionState.nativePath(reader().unquote(t));
   let read = 0;
   for (const m of reader().blankHeredocs(text).matchAll(/'[^']*'|"(?:[^"\\]|\\.)*"|[^\s;&|<>()]+/g)) {
     if (read >= 16) break;
     const word = reader().unquote(m[0]);
     if (!word || /^-/.test(word) || /[$`*?]/.test(word)) continue;
-    let anchor = CWD;
-    try { anchor = reader().anchorAt(scan.cds, m.index, CWD, norm) || CWD; } catch { anchor = CWD; }
-    const abs = path.resolve(anchor, nativePath(word.replace(/^~(?=[\\/])/, HOME_DIR || '~')));
+    let anchor = guardConfigProtectionState.CWD;
+    try { anchor = reader().anchorAt(scan.cds, m.index, guardConfigProtectionState.CWD, norm) || guardConfigProtectionState.CWD; } catch { anchor = guardConfigProtectionState.CWD; }
+    const abs = path.resolve(anchor, guardConfigProtectionState.nativePath(word.replace(/^~(?=[\\/])/, guardConfigProtectionState.HOME_DIR || '~')));
     let st = null;
     try { st = fs.statSync(abs); } catch { st = null; }
     if (!st || !st.isFile() || st.size > 1024 * 1024 || settingsAt(abs)) continue;
@@ -405,14 +342,12 @@ function carriedState(command: string, scan: Scan): State {
   // keys the file will hold: no dropped-key read (the fresh review of 2026-11-03: any JSON file word read as 'drops it')
   return { ...merged(states), coreOn: undefined };
 }
-let zlib: typeof import('zlib') | null = null;
-try { zlib = require('zlib') as typeof import('zlib'); } catch { zlib = null; }
 const isDirAt = (p: string): boolean => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
 // The watched paths a landing is compared with: [{ w (folded real path), kind: 'settings' | 'twin' }].
 function watchList(): Array<{ w: string, kind: string }> {
-  settingsAt(ROOT);
-  const list: Array<{ w: string, kind: string }> = [...(watched as Watched).files.keys()].map((w) => ({ w, kind: 'settings' }));
-  if (pluginLive()) for (const n of TWIN_GUARDED) list.push({ w: foldCase(real(path.join(HOOKS_DIR, `${n}.js`))), kind: 'twin' });
+  settingsAt(guardConfigProtectionState.ROOT);
+  const list: Array<{ w: string, kind: string }> = [...(guardConfigProtectionState.watched as Watched).files.keys()].map((w) => ({ w, kind: 'settings' }));
+  if (pluginLive()) for (const n of TWIN_GUARDED) list.push({ w: foldCase(real(path.join(guardConfigProtectionState.HOOKS_DIR, `${n}.js`))), kind: 'twin' });
   return list;
 }
 // Each watched path at or under `base` (where `src` lands, as a file or a folder), with the source file that lands on
@@ -427,7 +362,7 @@ function landedAt(base: string, src: string | null, { any = false, recursive = f
     const rel = under(b, w);
     if (rel) out.push({ w, kind, from: src ? path.join(src, rel) : null, deep: true, src });
   }
-  const d = (watched as Watched).dropIns;
+  const d = (guardConfigProtectionState.watched as Watched).dropIns;
   if (d) {
     if (any) { if (b === d || (recursive && under(b, d) !== null)) out.push({ w: d, kind: 'dropins', from: null }); }
     else if (foldCase(path.dirname(b)) === d && /\.json$/i.test(b)) out.push({ w: b, kind: 'settings', from: src });
@@ -490,7 +425,7 @@ function copyLanded(verb: string, plan: CopyPlan, resolveWord: Resolver): Landin
       } else bases.push(destAbs);
       for (const base of new Set(bases)) {
         // `ln -s` points at its source from the link's own folder
-        const from = plan.symbolic && !path.isAbsolute(nativePath(raw)) ? path.resolve(path.dirname(base), nativePath(raw)) : s;
+        const from = plan.symbolic && !path.isAbsolute(guardConfigProtectionState.nativePath(raw)) ? path.resolve(path.dirname(base), guardConfigProtectionState.nativePath(raw)) : s;
         // THE NULL DEVICE copies nothing in: `cp /dev/null f` empties f. Node on Windows reads `/dev/null` as C:\dev\null,
         // which is missing, so the empty text is stated, never read (3.7.1, the windows-2025 job); NUL is its Windows name.
         const empty = !plan.symbolic && (raw === '/dev/null' || (process.platform === 'win32' && /^nul$/i.test(String(raw))));
@@ -596,7 +531,7 @@ function extractLanded(verb: string, argv: string[], resolveWord: Resolver, dest
       if (!entries) { out.push(kind === 'twin' ? { w, kind } : { w, kind, text: null }); continue; }
       pick(w, kind, byKey.get(foldCase(rel)));
     }
-    const dropIns = (watched as Watched).dropIns;
+    const dropIns = (guardConfigProtectionState.watched as Watched).dropIns;
     const relD = dropIns ? (base === dropIns ? '' : under(base, dropIns)) : null;
     if (relD !== null) {
       if (!entries) out.push({ w: (dropIns as string), kind: 'dropins' });
@@ -628,10 +563,10 @@ const PLUGIN_ON_VERBS = new Set(['install', 'i', 'enable']);
 const PLUGIN_SCOPE_ORDER: readonly string[] = Object.freeze(['local', 'project', 'user']);
 const PLUGIN_SCOPE_FILES = Object.freeze({
   user: () => { const dir = accountDir(); return dir ? path.join(dir, 'settings.json') : null; },
-  project: () => path.join(ROOT, '.claude', 'settings.json'),
-  local: () => path.join(ROOT, '.claude', 'settings.local.json'),
+  project: () => path.join(guardConfigProtectionState.ROOT, '.claude', 'settings.json'),
+  local: () => path.join(guardConfigProtectionState.ROOT, '.claude', 'settings.local.json'),
 });
-let coreKeptNote: string | null = null;
+guardConfigProtectionState.coreKeptNote = null;
 function pluginActs(text: unknown): { acts: PluginAct[], seps: string[] } {
   const src = reader().blankComments(reader().blankHeredocs(String(text || '')));
   const chars = src.split('');
@@ -716,7 +651,7 @@ function pluginCliOff(texts: string[]): Hit | null {
   for (const a of removals) {
     const line = `claude plugin ${a.verb} ${a.id}`;
     const keeper = Object.hasOwn(PLUGIN_SCOPE_FILES, a.scope) ? scopeKeepingCore(a, removals) : null;
-    if (keeper) { coreKeptNote = coreKeptNote || `alfred-code: \`${line} --scope ${a.scope}\` leaves the core on at ${keeper} scope, so the guards stay up.`; continue; }
+    if (keeper) { guardConfigProtectionState.coreKeptNote = guardConfigProtectionState.coreKeptNote || `alfred-code: \`${line} --scope ${a.scope}\` leaves the core on at ${keeper} scope, so the guards stay up.`; continue; }
     return { abs: line, shown: line, added: [], twins: [], all: false, core: true, cli: true };
   }
   return null;
@@ -738,29 +673,29 @@ function removedCore(abs: string): Hit | null {
 let scanned: { command: string, scan: Scan } | null | undefined;
 function shellScan(): { command: string, scan: Scan } | null {
   if (scanned !== undefined) return scanned;
-  let command = String((payload.tool_input || {}).command || '');
-  if (/^PowerShell$/i.test(String(payload.tool_name || ''))) command = command.replace(/\\/g, '/');
-  try { scanned = shell && command.trim() ? { command, scan: shell.scanShell(command, { cwd: CWD, landing: true }) } : null; } catch { scanned = null; }
+  let command = String((guardConfigProtectionState.payload.tool_input || {}).command || '');
+  if (/^PowerShell$/i.test(String(guardConfigProtectionState.payload.tool_name || ''))) command = command.replace(/\\/g, '/');
+  try { scanned = shell && command.trim() ? { command, scan: shell.scanShell(command, { cwd: guardConfigProtectionState.CWD, landing: true }) } : null; } catch { scanned = null; }
   return scanned;
 }
 // A word as the shell resolves it where target t stands; null when the shell computes it.
 function wordAt(scan: Scan, t: ScanTarget, word: string | undefined): string | null {
-  const anchor = reader().anchorAt(scan.cds, t.index, CWD, (w: string) => nativePath(reader().unquote(w)));
+  const anchor = reader().anchorAt(scan.cds, t.index, guardConfigProtectionState.CWD, (w: string) => guardConfigProtectionState.nativePath(reader().unquote(w)));
   const raw = scan.expandVars(String(word || ''), t.index);
   if (!raw || reader().isVar(raw) || /[$`]/.test(raw)) return null;
-  const spelled = nativePath(raw.replace(/^~(?=[\\/])/, HOME_DIR || '~'));
+  const spelled = guardConfigProtectionState.nativePath(raw.replace(/^~(?=[\\/])/, guardConfigProtectionState.HOME_DIR || '~'));
   if (anchor === null && !path.isAbsolute(spelled)) return null;
-  return path.resolve(anchor || CWD, spelled);
+  return path.resolve(anchor || guardConfigProtectionState.CWD, spelled);
 }
 function guardOffShell(): Hit | null {
   const read = shellScan();
   if (!read) return null;
   const { command, scan } = read;
   let carriedTexts: string[] = [];
-  try { carriedTexts = reader().carriedScripts(command, { cwd: CWD }).map((sc) => sc.text); } catch { carriedTexts = []; }
+  try { carriedTexts = reader().carriedScripts(command, { cwd: guardConfigProtectionState.CWD }).map((sc) => sc.text); } catch { carriedTexts = []; }
   const cliOff = pluginCliOff([command, ...carriedTexts]);
   if (cliOff) return cliOff;
-  const norm = (t: string) => nativePath(reader().unquote(t));
+  const norm = (t: string) => guardConfigProtectionState.nativePath(reader().unquote(t));
   let carried: State | null = null;
   const carriedNow = () => (carried || (carried = carriedState(command, scan)));
   // Every path an EARLIER step of this command fills (a redirect, a tee, a copy's destination, a mkdir - never a removal,
@@ -773,10 +708,10 @@ function guardOffShell(): Hit | null {
         if (t.verb === 'rm' || /^a move OUT/.test(String(t.what || ''))) continue;
         const raw = scan.expandVars(String(t.raw || ''), t.index);
         if (!raw || reader().isVar(raw)) continue;
-        const anchor = reader().anchorAt(scan.cds, t.index, CWD, norm);
-        const spelled = nativePath(raw.replace(/^~(?=[\\/])/, HOME_DIR || '~'));
+        const anchor = reader().anchorAt(scan.cds, t.index, guardConfigProtectionState.CWD, norm);
+        const spelled = guardConfigProtectionState.nativePath(raw.replace(/^~(?=[\\/])/, guardConfigProtectionState.HOME_DIR || '~'));
         if (anchor === null && !path.isAbsolute(spelled)) continue;
-        written.push({ at: foldCase(real(path.resolve(anchor || CWD, spelled))), index: t.index, argv: t.argv });
+        written.push({ at: foldCase(real(path.resolve(anchor || guardConfigProtectionState.CWD, spelled))), index: t.index, argv: t.argv });
       }
     }
     const a = foldCase(real(abs));
@@ -843,7 +778,7 @@ function guardOffDenial(off: Hit) {
     ...(off.twinFile ? [`puts a copy of ${off.twinFile}.js where the plugin's own stands down for it once a project settings entry names it`] : [])].join(' and ');
   const guarded = [...off.added, ...twins, ...(off.twinFile ? [off.twinFile] : [])];
   global.BLOCK_DETAIL = { branch: 'guard-off', file: off.shown, guards: guarded, all: off.all, ...(off.core ? { core: true } : {}), ...(off.unread ? { unread: true } : {}) };
-  blockCall(payload, 'critical',
+  blockCall(guardConfigProtectionState.payload, 'critical',
     (off.unread
       ? `Blocked: this write lands ${off.shown} by ${off.unread} - what it switches off is unknown, and a settings file can stand a protective guard down from the next call on.\n`
       : off.cli
@@ -859,11 +794,11 @@ function guardOffDenial(off: Hit) {
 {
   let switched = null;
   try {
-    switched = FS_WRITE_TOOL.test(String(payload.tool_name || '')) ? guardOffFs()
-      : shell && shell.isShellTool(payload.tool_name) ? guardOffShell() : guardOffFile();
+    switched = FS_WRITE_TOOL.test(String(guardConfigProtectionState.payload.tool_name || '')) ? guardOffFs()
+      : shell && shell.isShellTool(guardConfigProtectionState.payload.tool_name) ? guardOffShell() : guardOffFile();
   } catch { switched = null; /* a judge that throws passes the call: the guard fails open */ }
   if (switched && switched.autoRun) { global.BLOCK_DETAIL = { branch: 'auto-run-write', file: switched.shown };   // no ask, no receipt
-    blockCall(payload, 'critical', `Blocked: this write leaves ${AUTO_RUN_KEY} at 1 in ${switched.shown} - ${AUTO_RUN_DENY}.\n`); }
+    blockCall(guardConfigProtectionState.payload, 'critical', `Blocked: this write leaves ${AUTO_RUN_KEY} at 1 in ${switched.shown} - ${AUTO_RUN_DENY}.\n`); }
   if (switched) guardOffDenial(switched);
 }
 
@@ -874,8 +809,8 @@ function guardOffDenial(off: Hit) {
 // check's (it is the data root). A read writes nothing and passes. Cursor's preToolUse does not enforce an ask: exit 2 there.
 const STORE_RE = /[\\/]\.alfred[\\/](?:stack(?:[\\/]rules(?:[\\/][^\\/]+)?)?|workspace\.json|\.sensitive-paths)$/i;
 function storeWrite() {
-  const ti = payload.tool_input || {};
-  const name = String(payload.tool_name || '');
+  const ti = guardConfigProtectionState.payload.tool_input || {};
+  const name = String(guardConfigProtectionState.payload.tool_name || '');
   const read = !FS_WRITE_TOOL.test(name) && shell && shell.isShellTool(name) ? shellScan() : null;
   const targets = FS_WRITE_TOOL.test(name) ? [ti.path, ti.source, ti.destination].map(fsPath)
     : read ? read.scan.targets.map((t) => wordAt(read.scan, t, t.raw))
@@ -889,14 +824,14 @@ function storeWrite() {
   if (file) {
     const clearList = /[\\/]\.sensitive-paths$/i.test(file);
     let cursor = false;
-    try { cursor = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).cursorHost(payload); } catch { cursor = typeof payload.cursor_version === 'string'; }
-    if (cursor) blockCall(payload, 'critical', `hand this edit to the user: ${file} is ${clearList ? 'the data-class guard\'s list of cleared paths' : 'a project rule source'}`);
+    try { cursor = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).cursorHost(guardConfigProtectionState.payload); } catch { cursor = typeof guardConfigProtectionState.payload.cursor_version === 'string'; }
+    if (cursor) blockCall(guardConfigProtectionState.payload, 'critical', `hand this edit to the user: ${file} is ${clearList ? 'the data-class guard\'s list of cleared paths' : 'a project rule source'}`);
     const reason = clearList
       ? `${file} is your list of sensitive and cleared paths for the data-class guard - a '!' line lets a dump or document be read without asking. Confirm this write only if you made this change.`
       : `${file} is a project rule source (or the workspace file): confirm this write, or make the change with /alfred-code:configure`;
     // The list of cleared paths switches a protective guard off for a path (critical); a rule source or the workspace file can be restored (routine).
-    if (clearList) blockCall(payload, 'critical', reason);
-    blockCall(payload, 'routine', reason);
+    if (clearList) blockCall(guardConfigProtectionState.payload, 'critical', reason);
+    blockCall(guardConfigProtectionState.payload, 'routine', reason);
   }
 }
-if (coreKeptNote) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: coreKeptNote } }));
+if (guardConfigProtectionState.coreKeptNote) process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: guardConfigProtectionState.coreKeptNote } }));
