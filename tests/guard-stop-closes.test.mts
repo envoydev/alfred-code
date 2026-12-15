@@ -911,7 +911,8 @@ test('seal: the score-file line may follow up to two preface lines', () => {
 });
 // sc-12: the seal is the spec's 5.11 (5.10 is the read guard)
 test('seal: the hook comment and repo-hooks.md name spec 5.11', () => {
-  const hook = fs.readFileSync(HOOK_SOURCE, 'utf8');
+  // the command file and every part split out of it (a negative read must reach the parts too)
+  const hook = fs.readdirSync(path.dirname(HOOK_SOURCE)).filter((f) => /^guard-stop-contract-.+\.mts$/.test(f)).map((f) => fs.readFileSync(path.join(path.dirname(HOOK_SOURCE), f), 'utf8')).join('\n');
   assert.ok(hook.includes("seal (mode-output-scoring, spec 5.11)"), 'the hook comment'); assert.ok(!hook.includes('spec 5.10)'), 'no 5.10 left in the hook');
   const doc = fs.readFileSync(path.join(import.meta.dirname, '..', '.claude', 'rules', 'repo-hooks.md'), 'utf8');
   assert.ok(doc.includes('THE SEAL (5.11)'), 'repo-hooks.md'); assert.ok(!doc.includes('THE SEAL (5.10)'), 'no 5.10 left in repo-hooks.md');

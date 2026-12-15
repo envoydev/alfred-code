@@ -9,7 +9,7 @@ const REPO = path.join(import.meta.dirname, '..');
 const MARK = 'PF1 flat plan - until 4.0.0';
 const AT_LEAST: Record<string, number> = {
     'stack/hooks/docs-session-hold.mts': 1,
-    'stack/hooks/guard-stop-contract-command.mts': 2,
+    'stack/hooks/guard-stop-contract-steps-5.mts': 2,
     'stack/hooks/guard-fresh-session-start-hold.mts': 3,
     'stack/hooks/guard-fresh-session-start-mode.mts': 2,
     'stack/hooks/guard-fresh-session-start-ticks.mts': 1,
