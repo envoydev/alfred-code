@@ -61,11 +61,11 @@ test('level: a ceiling under the level, or under 5 points closable, still revise
     assert.deepStrictEqual(next('lv6d', END), ['revise'], 'ceiling 80 is 2 over a total of 78');
 });
 test('level: --auto at a stall recommends accept and names the stall, every finding of the best round to fix', () => {
-    rounds('lv6e', [70, 70, 70, 70],{ material: 'Rollback unnamed', findings: [finding('MINOR', 'N1', 'Heading style')] });
+    rounds('lv6e', [70, 70, 70, 70], { blocker: true, material: 'Rollback unnamed', findings: [finding('MINOR', 'N1', 'Heading style')] });
     const out = next('lv6e', [...END, '--stall', '3', '--auto']);
     assert.match(out[0] ?? '', /^ask-continue \w{8} recommend accept$/);
     assert.ok(out.some((l) => /the score did not improve for 3 rounds/.test(l)), out.join('\n'));
-    assert.ok(out.includes('Fix before release: MATERIAL Rollback unnamed; MINOR Heading style'), out.join('\n'));
+    assert.ok(out.includes('Fix before release: BLOCKER Drops rows; MATERIAL Rollback unnamed; MINOR Heading style'), out.join('\n'));
 });
 test('level: a flat total with fewer MATERIALs is progress, with as many it is a stall', () => {
     graded('lv7', { total: 70, material: 'Rollback unnamed', findings: [finding('MATERIAL', 'M2', 'Owner unnamed')], startExtra: END });

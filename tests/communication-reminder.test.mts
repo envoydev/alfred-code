@@ -934,6 +934,8 @@ test('end grammar: on level 90 (a stall over 10, no level typed) names the order
     assert.strictEqual(lineOf(outOf('n4b', `${SCORING} on level 90`)), order); assert.strictEqual(rawMode(), before);
     assert.strictEqual(lineOf(outOf('n4b', `${SCORING} on 90 level 11`)), STALL_LINE, 'a level typed: the plain stall line');
     assert.strictEqual(lineOf(outOf('n4b', `${SCORING} on level 0`)), STALL_LINE, 'a stall under 1 is no level mix-up');
+    assert.strictEqual(lineOf(outOf('n4b', `${SCORING} on level 30`)), STALL_LINE, 'a number under 60 is no level');
+    assert.strictEqual(lineOf(outOf('n4b', `${SCORING} off level 90`)), STALL_LINE, 'an off takes no level');
     assert.strictEqual(rawMode(), before);
 });
 test('end grammar: a rounds value out of range, and a level out of range, still change nothing', () => {
