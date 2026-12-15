@@ -4227,7 +4227,7 @@
           "marker": "const isVar = (s: string): boolean => /\\$\\{?[A-Za-z_]/.test(s);"
         },
         {
-          "file": "stack/hooks/shell-writes.mts",
+          "file": "stack/hooks/shell-writes-words.mts",
           "marker": "const CD_VERB = 'set-location|push-location|chdir|pushd|cd|sl';"
         },
         {

@@ -642,7 +642,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     2026-10-20 H7: a `find <dirs> -name <one literal name> -exec cat` (or `| xargs cat`) is a sweep of whatever files that
     name matches - a bounded walk from the find's start points (`NAMED_FIND_CAP`, 20,000 entries) sizes each match, and
     one over THRESHOLD lines (a gated extension) or BIG_BYTES (any other) blocks as `named-find-dump`; a name with a glob
-    character stays the sweep rule's. Audit 2026-10-30 HK-19: `wholeFiles` reads `shell-writes.mts` `PRINT_VERBS`, so
+    character stays the sweep rule's. Audit 2026-10-30 HK-19: `wholeFiles` reads `shell-writes.mts` `PRINT_VERBS` (held in `shell-writes-interp.mts`), so
     `shuf` and the table's other verbs are sized like `cat`; `git show <rev>:<path>` / `:<path>` is sized from the blob
     (`cat-file`, no filter), and a diff naming paths sizes each file it ADDS (a print of a copy's destination was sized
     as its source until complexity stage 1 A5). RU-03: the two Angular rows of the convention notice cover every glob of
@@ -711,7 +711,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     the third so `base64 .env && make` is told the encoder rule, and a print that is NOT ALONE (a `PRINT_VERBS` entry
     naming one beside another file operand, or with a step after its pipeline in the same list: `cat .env && npm
     test`). A step before the read, a filter piped after it and a wrapper (`sudo cat .env`) change nothing. The words
-    are `shell-writes.mts commandWords` entries read once (`shellEntries`, no script file read) - the command's own
+    are `shell-writes.mts commandWords` (in `shell-writes-rules.mts`) entries read once (`shellEntries`, no script file read) - the command's own
     and those of each inline script a SHELL carries (`carriedScripts`, one level: `bash -c`, a heredoc or
     here-string into a shell, `eval`, behind a wrapper; a runtime's `node -e` is never read); `namedBy` resolves
     each entry's own argv words, an option's `=value` side, a `rev:path` word's path (`git show HEAD:.env`), the
@@ -740,7 +740,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     note line naming the count and `--presence`. The values are read AFTER the run (`collectValues`) from four sources:
     (1) the existing files the command's text names - `pathFragments`, the raw text split on blanks, quotes and
     `=:;|&<>(),`, at most 200 fragments, an observation of names and never a parse - tried at the cwd, the project, each
-    directory the command names and each directory a `cd` / `pushd` of it leaves (`shell-writes.mts anchorAt`): every
+    directory the command names and each directory a `cd` / `pushd` of it leaves (`shell-writes.mts anchorAt`, in `shell-writes-words.mts`): every
     value of a dotenv or a store, every string under an `env` or `headers` object of `.mcp.json`, `.claude/settings*.json`
     and the account `settings.json`, and any other file's credential verdicts (`valuesOf`, the redacted view's judgement
     with a recording mask; a file `secretIn` calls no credential file gives nothing); (2) `WELL_KNOWN` - the home
@@ -1095,7 +1095,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     slice that crosses it. The session is gated by the start sha history-session.js pins in
     `<data root>/state/history/<session>.json` at the first SessionStart (kept across a resume or compaction): a new session
     begins a new change, and with no record the bar is the whole tree; a start the session rewrote (amended, rebased) is
-    read from where it meets HEAD. The git calls are read by shell-writes.mts's walker (`gitCalls`), as are the
+    read from where it meets HEAD. The git calls are read by shell-writes.mts's walker (`gitCalls`, in `shell-writes-rules.mts`), as are the
     git aliases and carried scripts (`expandGitAliases`, `carriedScripts`, above): each alias is expanded in place and each carried script, its own aliases expanded, joins
     the command after a newline; an alias still standing after 5 steps, a lookup git cannot answer, an xargs-fed
     subcommand, or text past the scan budget that names git gates the call as a commit, unread, and as a push (any
@@ -1104,7 +1104,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     readers left in complexity stage 1, B8: 0 fires in 442 sessions). Every check reads
     git however it is spelled (`/usr/bin/git`, `\git`, `--git-dir <d>`, `--work-tree <d>`), and behind a runner no
     list names (`xcrun`, `arch -arm64`, `bundle exec`, `op run --`, `flock`): a bare `git` word after a head that does
-    more than print, read or edit data is the call (`DATA_HEADS` in shell-writes.mts, so `echo` / `grep` / `ls` stay text;
+    more than print, read or edit data is the call (`DATA_HEADS` in shell-writes.mts, held in `shell-writes-walk.mts`, so `echo` / `grep` / `ls` stay text;
     re-verify 4 R4-M2). Consent is read per clause
     and per gate (re-verify 2 R2-M3): a commit verb consents to the COMMIT-GATE and a publish verb (push, merge, release,
     open the PR) to the PUSH-GATE; a negation before or after the verb ('don't push', 'no need to commit', 'commit is
@@ -1602,7 +1602,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   after a plugin the account's `installed_plugins.json` lists passes (claude-hud's `plugins/claude-hud/`; never the
   core's name, never one Claude Code keeps there - `cache`, `marketplaces`, `store`, `synced`, `repos`, `.trash`); paths compared as REAL paths in their on-disk
     letter case (the native realpath, and on win32 a case-folded compare as well - M9); a Git Bash mount path (`/c/...`,
-    `/cygdrive/c/...`) is translated first (`shell-writes.mts` `nativePath`, the one home every path-resolving guard
+    `/cygdrive/c/...`) is translated first (`shell-writes.mts` `nativePath`, held in `shell-writes-constants.mts`, the one home every path-resolving guard
     requires - 2.1.5 M8). A write past the boundary asks the user, every time
     (no `CROSS-WRITE-ALLOW` receipt is read since 2026-11-25); `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` opens a second
     tree permanently. Audit 2026-10-30 HK-13 / HK-14: `scanShell`'s `expandVars` runs `shellVars` first (`$HOME`,
@@ -1691,7 +1691,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `cp -t .claude <f>`, `cd .claude && cp <f> .`, `mv <f> .claude`, `rsync <dir>/ .claude/`, `ln -sf <f> .claude/`,
     `tar -C .claude -xf x.tar` and `jq ... f | sponge f` passed): every watched path a copy, move, link, install, rsync,
     `Copy-Item`, extract, download or `move_file` would land is judged on what lands there - a folder destination takes the
-    source's last name (`shell-writes.mts copyPlan` / `psCopyPlan`: `-t`, `-T`, `--parents`, rsync's trailing slash and
+    source's last name (`shell-writes.mts copyPlan` / `psCopyPlan`, in `shell-writes-verbs.mts`: `-t`, `-T`, `--parents`, rsync's trailing slash and
     cp's `/.` laying down contents, a last-name glob expanded, `ln -s` read from the link's folder), a recursive copy or
     move by the file at the same place under its source, an extract by the archive's own entry (tar plain or gzipped and
     zip, read in the hook - `--strip-components`, `-P`, unzip's `-j`; `tarPlan` / `unzipPlan`, and `scanShell`'s `landing`
