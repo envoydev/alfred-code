@@ -63,137 +63,12 @@ import { fileURLToPath } from 'node:url';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-const ENTRY_FILE = fileURLToPath(new URL('./guard-layer-table.js', import.meta.url));
-const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
+import { layerTableState } from '../../scripts/layer-table/state.mts';
+import type { Block, Payload, Prelude, Printed, Row, TableSpec, ToolInput, ToolResponse, Use, Voided, Walk } from '../../scripts/layer-table/types.mts';
+layerTableState.ENTRY_FILE = fileURLToPath(new URL('./guard-layer-table.js', import.meta.url));
+const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(layerTableState.ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-interface Question
-{
-  question?: unknown;
-  options?: { label?: unknown }[] | undefined;
-}
-interface ToolInput
-{
-  command?: unknown;
-  questions?: Question[] | undefined;
-}
-interface ToolResponse
-{
-  is_error?: boolean;
-  stdout?: unknown;
-  answers?: Record<string, unknown>;
-  annotations?: unknown;
-}
-// `tool_name` and `transcript_path` are read only after the gate below has left on a payload without them.
-interface Payload
-{
-  tool_name: string;
-  hook_event_name?: string;
-  tool_input?: ToolInput;
-  tool_response?: ToolResponse;
-  transcript_path: string;
-  session_id?: string;
-  tool_use_id?: unknown;
-  cwd?: string;
-}
-// One block of a transcript row's content. `id` and `tool_use_id` are always present on a tool_use and a tool_result block.
-interface Block
-{
-  type?: string;
-  text?: string;
-  name?: string;
-  id: string;
-  tool_use_id: string;
-  input?: ToolInput;
-  content?: unknown;
-  is_error?: boolean;
-  typed?: false | undefined;
-}
-type Content = string | Block[] | undefined;
-interface Row
-{
-  type?: string;
-  isCompactSummary?: boolean;
-  isMeta?: boolean;
-  message?: { content?: Content };
-  toolUseID?: string;
-  attachment?: { toolUseID?: string; blockingError?: unknown };
-  blockingError?: unknown;
-}
-// A walk step: a tool_use block, or a typed reply where the user typed one.
-interface TypedReply
-{
-  typed: true;
-  name?: undefined;
-  id?: undefined;
-  input?: undefined;
-}
-type Use = Block | TypedReply;
-interface TableSpec
-{
-  name: string;
-  proof: { test: (text: string) => boolean } | null;
-  to?: RegExp;
-  from?: RegExp;
-  layerAsks?: boolean;
-  askProof?: RegExp;
-}
-interface Printed
-{
-  printed: string;
-  branch?: undefined;
-  tableId?: undefined;
-  shown?: undefined;
-  lead?: undefined;
-  line?: undefined;
-}
-interface Voided
-{
-  printed?: undefined;
-  branch: string;
-  tableId?: string;
-  shown?: string;
-  lead?: string;
-  line: string;
-}
-interface Walk
-{
-  walk: string | undefined;
-  compacted: boolean;
-  change: boolean;
-  uses: Use[];
-  results: Record<string, string>;
-  failed: Record<string, boolean>;
-}
-interface Verdict
-{
-  decision: string;
-  hookSpecificOutput: { permissionDecisionReason: string } & Record<string, unknown>;
-}
-interface AskOptions
-{
-  guard: string;
-  cls: string;
-  route: string;
-  env?: NodeJS.ProcessEnv | undefined;
-}
-interface Prelude
-{
-  envOf: (env: NodeJS.ProcessEnv, suffix: string) => unknown;
-  standDown: (hook: string, env: NodeJS.ProcessEnv, argv: string[], options: { setUp: boolean }) => boolean;
-  neverSetUp: () => boolean;
-  cursorStandDown: (input: Payload, file: string) => boolean;
-  verdictFields: () => Record<string, unknown>;
-  guardMode: (input: Payload, env: NodeJS.ProcessEnv, cls: string) => string;
-  blockExitCode: (input: Payload, decision: string) => number;
-  askOrBlock: (input: Payload, reason: string, options: AskOptions) => string;
-  harnessPrompt: (prompt: string) => boolean;
-  askTimedOut: (response: string) => boolean;
-  partOff: (hook: string, part: string, env: NodeJS.ProcessEnv) => boolean;
-  sweepStale: (dir: string, prefix: string) => void;
-  canAsk: (input: Payload) => boolean;
-  blockVerdict: (input: Payload, reason: string, options: AskOptions) => Verdict;
-}
 const hostGlobal = global as typeof global & { BLOCK_VERDICT?: Record<string, unknown> | undefined };
 
 const MARKER = 'alfred-code layer-table gate';
@@ -201,58 +76,57 @@ const MAX_DENIALS = 3;
 const PRINTED = 'the gate printed the table for the user';
 const PRELUDE = path.join(import.meta.dirname, '..', '..', 'stack', 'hooks', 'hook-prelude.mts');
 
-let payload: Payload;
 try {
-  payload = JSON.parse(fs.readFileSync(0, 'utf8'));
+  layerTableState.payload = JSON.parse(fs.readFileSync(0, 'utf8'));
 } catch {
   process.exit(0);
 }
-if (!payload || typeof payload !== 'object') process.exit(0);
+if (!layerTableState.payload || typeof layerTableState.payload !== 'object') process.exit(0);
 const WALK_STEP = /(?:stack-select|plugin-settings|install[\\/]alfred-code)\.js\b/;
 // The scripts whose output is a decision table - printed for the user at PostToolUse Bash (2026-11-10, below).
 const TABLE_SCRIPT = /(?:stack-select|workspace|plugin-settings|audit-install|update-preflight)\.js\b/;
-const bashCommand = payload.tool_name === 'Bash' ? String((payload.tool_input && payload.tool_input.command) || '') : '';
-if (payload.tool_name === 'Bash' && !(payload.hook_event_name === 'PostToolUse' ? TABLE_SCRIPT : WALK_STEP).test(bashCommand)) process.exit(0);
+const bashCommand = layerTableState.payload.tool_name === 'Bash' ? String((layerTableState.payload.tool_input && layerTableState.payload.tool_input.command) || '') : '';
+if (layerTableState.payload.tool_name === 'Bash' && !(layerTableState.payload.hook_event_name === 'PostToolUse' ? TABLE_SCRIPT : WALK_STEP).test(bashCommand)) process.exit(0);
 
-const EVENT = payload.hook_event_name || 'PreToolUse';
-let envOf: (env: NodeJS.ProcessEnv, suffix: string) => unknown = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
-let unsetRepo = true;
+layerTableState.EVENT = layerTableState.payload.hook_event_name || 'PreToolUse';
+layerTableState.envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
+layerTableState.unsetRepo = true;
 let prelude: Prelude | null = null;
 if (IS_MAIN) {
   let off = false;
   try {
     prelude = require(PRELUDE) as Prelude;
-    envOf = prelude.envOf;
+    layerTableState.envOf = prelude.envOf;
     off = prelude.standDown('guard-layer-table', process.env, process.argv, { setUp: false });
-    unsetRepo = prelude.neverSetUp();
+    layerTableState.unsetRepo = prelude.neverSetUp();
   } catch { /* an install without the prelude runs the gate unchanged, writing no row */ }
   if (off) process.exit(0);
 }
 
 // GATE 6: a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
 let cursorOff = false;
-try { cursorOff = (require(PRELUDE) as Prelude).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
+try { cursorOff = (require(PRELUDE) as Prelude).cursorStandDown(layerTableState.payload, layerTableState.ENTRY_FILE); } catch { /* no prelude: run */ }
 if (cursorOff) process.exit(0);
-if (!['AskUserQuestion', 'Bash'].includes(payload.tool_name) || !payload.transcript_path) process.exit(0);
+if (!['AskUserQuestion', 'Bash'].includes(layerTableState.payload.tool_name) || !layerTableState.payload.transcript_path) process.exit(0);
 
 // One block row in the hook-blocks ledger, so this gate's block RATE is measured like every other guard's - in the data
 // root's statistics/ (2.8.0, stack/hooks/layout.mts; this plugin's hooks ship apart from it, so the reader is inline).
 // Best-effort; a repo never set up gets none.
 // data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
 // harness's scratch and is kept; anything else is .alfred.
-const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
-const blocksFile = () => path.join(path.resolve(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), dataRoot(), 'statistics', 'hook-blocks'),
-  `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`);
+const dataRoot = (env = process.env) => { const raw = String(layerTableState.envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
+const blocksFile = () => path.join(path.resolve(process.env.CLAUDE_PROJECT_DIR || layerTableState.payload.cwd || process.cwd(), dataRoot(), 'statistics', 'hook-blocks'),
+  `${String(layerTableState.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`);
 const appendRow = (row: Record<string, unknown>) => {
   const file = blocksFile();
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.appendFileSync(file, JSON.stringify({ ts: new Date().toISOString(), hook: path.basename(ENTRY_FILE), event: EVENT, tool: payload.tool_name || '', ...row }) + '\n');
+  fs.appendFileSync(file, JSON.stringify({ ts: new Date().toISOString(), hook: path.basename(layerTableState.ENTRY_FILE), event: layerTableState.EVENT, tool: layerTableState.payload.tool_name || '', ...row }) + '\n');
 };
 // The row names the call (`tool_use_id`) and carries the verdict's `decision`: the stop contract joins a hook's ask to the user's No on it
 // by those two fields (`hookAskedCall`), so a No on this gate's prompt is read as a refusal, not as an answer.
 function blockRow(reason: string, table: string | undefined) {
-  if (unsetRepo) return;
-  try { appendRow({ reason: reason.slice(0, 200), detail: { branch: table }, ...(payload.tool_use_id ? { tool_use_id: String(payload.tool_use_id) } : {}), ...verdictFieldsOf() }); } catch { /* telemetry is never allowed to break the gate */ }
+  if (layerTableState.unsetRepo) return;
+  try { appendRow({ reason: reason.slice(0, 200), detail: { branch: table }, ...(layerTableState.payload.tool_use_id ? { tool_use_id: String(layerTableState.payload.tool_use_id) } : {}), ...verdictFieldsOf() }); } catch { /* telemetry is never allowed to break the gate */ }
 }
 // The decision, the class and the run of the verdict the gate just wrote (the prelude's verdictFields); {} for a void, which no ask or deny answers.
 function verdictFieldsOf() {
@@ -275,7 +149,7 @@ function blockCall(input: Payload, cls: string, text: string, route: string, bra
 }
 // One probe row per kind and id: a later gate run reads the same transcript again and writes none.
 function probeRow(kind: string, id: string, extra: Record<string, unknown> = {}) {
-  if (unsetRepo) return;
+  if (layerTableState.unsetRepo) return;
   try {
     let have = '';
     try { have = fs.readFileSync(blocksFile(), 'utf8'); } catch { /* none yet */ }
@@ -286,9 +160,9 @@ function probeRow(kind: string, id: string, extra: Record<string, unknown> = {})
 
 const WALK_TAIL = 2 * 1024 * 1024;
 const readRows = (tail = 512 * 1024): string[] => {
-  const size = fs.statSync(payload.transcript_path).size;
+  const size = fs.statSync(layerTableState.payload.transcript_path).size;
   const start = Math.max(0, size - tail);
-  const fd = fs.openSync(payload.transcript_path, 'r');
+  const fd = fs.openSync(layerTableState.payload.transcript_path, 'r');
   try {
     const buf = Buffer.alloc(size - start);
     fs.readSync(fd, buf, 0, buf.length, start);
@@ -298,7 +172,7 @@ const readRows = (tail = 512 * 1024): string[] => {
   }
 };
 
-const ownId = typeof payload.tool_use_id === 'string' ? payload.tool_use_id : '';
+layerTableState.ownId = typeof layerTableState.payload.tool_use_id === 'string' ? layerTableState.payload.tool_use_id : '';
 
 // A trailing-backslash continuation keeps the command on one logical line.
 const TABLE_RE = /stack-select\.js\b(?:[^\n]|\\\r?\n)*?--table\s+["']?([a-z]+)/;
@@ -434,7 +308,7 @@ const span = (rs: string[], kind: string) => {
       if (o.type !== 'assistant') continue;
       if (b.type === 'text') out.texts.push(b.text || '');
       if (b.type !== 'tool_use') continue;
-      if (b.name === 'AskUserQuestion' && b.id !== ownId && b.id in results && !(results[b.id] ?? '').includes(MARKER)) answered = true;
+      if (b.name === 'AskUserQuestion' && b.id !== layerTableState.ownId && b.id in results && !(results[b.id] ?? '').includes(MARKER)) answered = true;
       out.commands.push(String((b.input && b.input.command) || ''));
     }
   }
@@ -485,10 +359,10 @@ const INSTALL_RE = /install[\\/]alfred-code\.js["']?\s+install\b/;
 // typed reply as a `{ typed: true }` entry where it stands, and the results by tool_use_id; null outside a walk.
 const SLASH_RE = /^\s*(?:<command-(?:message|name)>|\/[A-Za-z][\w:-]*(?:\s|$))/;
 const SHELL_ROW_RE = /^\s*<bash-(?:input|stdout|stderr)>/;
-let harnessPrompt: (prompt: string) => boolean = () => false;   // no prelude: a harness prompt reads as a typed reply, an answer - the open side
-try { harnessPrompt = (require(PRELUDE) as Prelude).harnessPrompt; } catch { /* run without it */ }
-let askTimedOut: (response: string) => boolean = () => false;
-try { askTimedOut = (require(PRELUDE) as Prelude).askTimedOut; } catch { /* run without it */ }
+layerTableState.harnessPrompt = () => false;   // no prelude: a harness prompt reads as a typed reply, an answer - the open side
+try { layerTableState.harnessPrompt = (require(PRELUDE) as Prelude).harnessPrompt; } catch { /* run without it */ }
+layerTableState.askTimedOut = () => false;
+try { layerTableState.askTimedOut = (require(PRELUDE) as Prelude).askTimedOut; } catch { /* run without it */ }
 const rowText = (c: unknown): string => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((x) => (x && x.type === 'text' && x.text) || '').join('\n') : '');
 // A configure command typed with a change after its name - '/alfred-code:configure add angular-material skill only' - is
 // the layer's answer: configure.md's 'A typed change' puts no layer ask, so the next step is not held for one (2026-12-08).
@@ -513,7 +387,7 @@ function changeBefore(rs: string[], summaryAt: number): boolean {
     if (o && o.type === 'assistant' && Array.isArray(content)
       && content.some((b) => b && b.name === 'AskUserQuestion' && (b.input?.questions ?? []).some((q) => AREA_ASK.test(String(q?.question ?? ''))))) fellBack = true;
     if (o && o.type === 'user' && o.isCompactSummary) return false;
-    if (!(o && o.type === 'user' && typeof content === 'string') || o.isMeta || harnessPrompt(content) || SHELL_ROW_RE.test(content)) continue;
+    if (!(o && o.type === 'user' && typeof content === 'string') || o.isMeta || layerTableState.harnessPrompt(content) || SHELL_ROW_RE.test(content)) continue;
     const walk = WALKS.exec(content);
     if (walk) return walk[1] === 'configure' && !fellBack && typedChange(content);
     if (SLASH_RE.test(content)) return false;
@@ -537,7 +411,7 @@ function walkSpan(rs: string[]): Walk | null {
       break;
     }
     if (o && o.type === 'user' && typeof content === 'string') {
-      if (o.isMeta || harnessPrompt(content) || SHELL_ROW_RE.test(content)) continue;
+      if (o.isMeta || layerTableState.harnessPrompt(content) || SHELL_ROW_RE.test(content)) continue;
       walk = WALKS.exec(content);
       if (walk) { change = walk[1] === 'configure' && typedChange(content); break; }
       if (SLASH_RE.test(content)) return null;
@@ -559,15 +433,15 @@ function walkSpan(rs: string[]): Walk | null {
         results[b.tool_use_id] = recorded(records, b.tool_use_id, resultText(b.content));
         if (b.is_error === true) failed[b.tool_use_id] = true;
       }
-      if (o.type === 'assistant' && b.type === 'tool_use' && b.id !== ownId) uses.push(b);
+      if (o.type === 'assistant' && b.type === 'tool_use' && b.id !== layerTableState.ownId) uses.push(b);
     }
   }
   return { walk: walk[1], compacted, change, uses, results, failed };
 }
 // An ask the user answered: a result that is no error (every real answer arrives with is_error false), no denial of
 // ours, and no idle timeout's close (ruling S3).
-const answeredAsk = (w: Walk, b: Block) => b.name === 'AskUserQuestion' && b.id !== ownId && b.id in w.results && !w.failed[b.id]
-  && !(w.results[b.id] ?? '').includes(MARKER) && !askTimedOut(w.results[b.id] ?? '');
+const answeredAsk = (w: Walk, b: Block) => b.name === 'AskUserQuestion' && b.id !== layerTableState.ownId && b.id in w.results && !w.failed[b.id]
+  && !(w.results[b.id] ?? '').includes(MARKER) && !layerTableState.askTimedOut(w.results[b.id] ?? '');
 function judgeStep(rs: string[], cmd: string) {
   const w = walkSpan(rs);
   if (!w) return;
@@ -586,7 +460,7 @@ function judgeStep(rs: string[], cmd: string) {
   });
   const denials = (kind: string) => uses.slice(answeredAt + 1).filter((b) => !b.typed && b.id in results && (results[b.id] ?? '').includes(`${MARKER}: ${kind}`)).length;
   const deny = (text: string, route: string, branch: string) => {
-    blockCall(payload, 'route', text, route, branch);
+    blockCall(layerTableState.payload, 'route', text, route, branch);
   };
   const next = TABLE_RE.exec(cmd);
   const nextLayer = next && (next[1] ?? '').toLowerCase();
@@ -693,14 +567,14 @@ function unpasted(rows: string[]): Printed | Voided | null {
       }
       if (o.type === 'assistant' && b.type === 'tool_use' && b.name === 'AskUserQuestion') askIds.add(b.id);
       // an ask that errored or timed out decided nothing, so the walk goes on past it (E-batch ws-1)
-      if (o.type === 'assistant' && b.type === 'tool_use' && b.name === 'AskUserQuestion' && b.id !== ownId
-          && b.id in results && !(results[b.id] ?? '').includes(MARKER) && !errored.has(b.id) && !askTimedOut(results[b.id] ?? '')) {
+      if (o.type === 'assistant' && b.type === 'tool_use' && b.name === 'AskUserQuestion' && b.id !== layerTableState.ownId
+          && b.id in results && !(results[b.id] ?? '').includes(MARKER) && !errored.has(b.id) && !layerTableState.askTimedOut(results[b.id] ?? '')) {
         stop = true;   // an answered ask: a new decision point
         break;
       }
       // B2: an earlier ask about something else (it errored or timed out, or the walk would have stopped above) ends a layer
       // or audit table's judgment - that table belonged to a decision this ask is not part of.
-      if (o.type === 'assistant' && b.type === 'tool_use' && b.name === 'AskUserQuestion' && b.id !== ownId && !table
+      if (o.type === 'assistant' && b.type === 'tool_use' && b.name === 'AskUserQuestion' && b.id !== layerTableState.ownId && !table
           && b.id in results && !(results[b.id] ?? '').includes(MARKER) && !layersAsked(b.input).length) foreignAsk = true;
       if (o.type === 'assistant' && b.type === 'tool_use' && !table && !errored.has(b.id)) {
         table = tableSpec(String((b.input && b.input.command) || ''), results[b.id] || '');
@@ -709,11 +583,11 @@ function unpasted(rows: string[]): Printed | Voided | null {
     }
   }
   // 2026-11-10: the gate printed this table under its own call, so it was on screen when the user answered.
-  if (table && wasPrinted(payload.session_id, tableId)) return { printed: tableId };
+  if (table && wasPrinted(layerTableState.payload.session_id, tableId)) return { printed: tableId };
   const ours = table ? [...denialTexts].filter(([id, t]) => askIds.has(id) && t.includes(`the ${table.name} ran`)).map(([, t]) => t) : [];
   // A void that printed this table put it on screen, so the re-ask is answered with it in view (F27).
   // B2 (R3): the ask's own question text is on screen too, so an audit ask that names its rows ('Rules: 2 MISSING (alfred-x)') shows them.
-  const questions = ((payload.tool_input && payload.tool_input.questions) || []).map((q) => String((q && q.question) || '')).join('\n');
+  const questions = ((layerTableState.payload.tool_input && layerTableState.payload.tool_input.questions) || []).map((q) => String((q && q.question) || '')).join('\n');
   if (!table || !table.proof || (foreignAsk && table.layerAsks) || ours.length >= MAX_DENIALS || ours.some((t) => t.includes(PRINTED))
       || table.proof.test(texts) || (table.askProof && table.askProof.test(questions))) return null;
   // F27: no text block at all since the table - the measured fact, so the model cannot read it as a paste it made. Six
@@ -757,8 +631,8 @@ const safeName = (v: unknown) => String(v || '').replace(/[^\w.-]/g, '_');
 const printedPath = (session: string | undefined, id: string) => path.join(os.tmpdir(), `alfred-layer-printed-${safeName(session || 'nosession')}-${safeName(id)}`);
 const wasPrinted = (session: string | undefined, id: string) => { try { return !!id && fs.existsSync(printedPath(session, id)); } catch { return false; } };
 function printTable() {
-  const resp = payload.tool_response;
-  if (!ownId || !resp || resp.is_error) return;
+  const resp = layerTableState.payload.tool_response;
+  if (!layerTableState.ownId || !resp || resp.is_error) return;
   const raw = typeof resp === 'string' ? resp : typeof resp.stdout === 'string' ? resp.stdout : '';
   const text = raw.replace(/\r\n/g, '\n');
   if (!text.trim() || !tableCall(bashCommand)) return;
@@ -769,13 +643,13 @@ function printTable() {
   let off = false;
   try { off = (prelude || (require(PRELUDE) as Prelude)).partOff('guard-layer-table', 'print', process.env); } catch { /* no prelude: print */ }
   if (off) return;
-  try { fs.closeSync(fs.openSync(printedPath(payload.session_id, ownId), 'wx')); } catch { return; }
+  try { fs.closeSync(fs.openSync(printedPath(layerTableState.payload.session_id, layerTableState.ownId), 'wx')); } catch { return; }
   process.stdout.write(JSON.stringify({
     systemMessage: `Alfred - the ${spec.name}:\n${shown}`,
     hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: `the ${spec.name} is on the user's screen now ` +
       `(printed under this call) - do not paste it again; send the step banner, at most one line, then the ask` },
   }));
-  probeRow('layer-table-print', ownId);
+  probeRow('layer-table-print', layerTableState.ownId);
   try { if (prelude) prelude.sweepStale(os.tmpdir(), 'alfred-layer-printed-'); } catch { /* housekeeping only */ }
 }
 
@@ -785,7 +659,7 @@ function voidAsk() {
   probeUnapplied(rows);
   let off = false;
   try { off = (prelude || (require(PRELUDE) as Prelude)).partOff('guard-layer-table', 'void', process.env); } catch { /* no prelude: the void runs */ }
-  if (off || !voidedResponse(payload.tool_response, MARKER)) return;
+  if (off || !voidedResponse(layerTableState.payload.tool_response, MARKER)) return;
   const guided = guidedRun(rows);
   if (!tailHasTable(rows) && !guided) return;
   // 2026-11-10 (the user's report on 3.9.2: an init answer voided for a banner gap, with configure's '7/12' example): a gap
@@ -806,7 +680,7 @@ function voidAsk() {
   }
   // guard-ask: PostToolUse void
   process.stdout.write(JSON.stringify({ decision: 'block', reason: found.shown ? `${found.lead}\n${found.shown}\n${found.line}` : found.line,
-    hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: voidedResponse(payload.tool_response, found.line), ...context } }));
+    hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: voidedResponse(layerTableState.payload.tool_response, found.line), ...context } }));
   blockRow(found.line, found.branch);
 }
 
@@ -814,19 +688,19 @@ function voidAsk() {
 // - the miss signal: a user who did not see the table asks about it). A rejected ask fires no PostToolUse hook
 // (measured, Claude Code 2.1.321), so it is never counted here.
 function printAnswerProbe(tableId: string) {
-  const answers = (payload.tool_response && payload.tool_response.answers) || {};
-  const labels = new Set(((payload.tool_input && payload.tool_input.questions) || [])
+  const answers = (layerTableState.payload.tool_response && layerTableState.payload.tool_response.answers) || {};
+  const labels = new Set(((layerTableState.payload.tool_input && layerTableState.payload.tool_input.questions) || [])
     .flatMap((q) => ((q && q.options) || []).map((o) => String((o && o.label) || '').trim())));
   const isLabel = (a: unknown) => String(a).split(/,\s*/).every((part) => labels.has(part.trim()));
   const answer = Object.values(answers).every(isLabel) ? 'label' : 'other';
-  probeRow('layer-table-print-answer', ownId, { answer, table: tableId });
+  probeRow('layer-table-print-answer', layerTableState.ownId, { answer, table: tableId });
 }
 
-if (payload.tool_name === 'Bash' && EVENT === 'PostToolUse') {
+if (layerTableState.payload.tool_name === 'Bash' && layerTableState.EVENT === 'PostToolUse') {
   try { printTable(); } catch { /* fail-open */ }
   process.exit(0);
 }
-if (payload.tool_name === 'Bash') {
+if (layerTableState.payload.tool_name === 'Bash') {
   try {
     const rs = readRows(WALK_TAIL);
     probeUnapplied(rs);
@@ -834,7 +708,7 @@ if (payload.tool_name === 'Bash') {
   } catch { /* fail-open */ }
   process.exit(0);
 }
-if (EVENT === 'PostToolUse') {
+if (layerTableState.EVENT === 'PostToolUse') {
   try { voidAsk(); } catch { /* fail-open */ }
   process.exit(0);
 }
@@ -846,9 +720,9 @@ if (EVENT === 'PostToolUse') {
 const ASK_ROW_WAIT_MS = 1500;
 const ASK_ROW_STEP_MS = 100;
 function ownAskOnDisk() {
-  if (!ownId || !payload.transcript_path) return false;
-  const needle = `"id":${JSON.stringify(ownId)}`;
-  const holds = () => { try { return fs.readFileSync(payload.transcript_path, 'utf8').includes(needle); } catch { return false; } };
+  if (!layerTableState.ownId || !layerTableState.payload.transcript_path) return false;
+  const needle = `"id":${JSON.stringify(layerTableState.ownId)}`;
+  const holds = () => { try { return fs.readFileSync(layerTableState.payload.transcript_path, 'utf8').includes(needle); } catch { return false; } };
   for (const until = Date.now() + ASK_ROW_WAIT_MS; ;) {
     if (holds()) return true;
     if (Date.now() >= until) return false;
@@ -883,22 +757,22 @@ function holdUnpasted() {
   let asked = false;
   try {
     const p = prelude || (require(PRELUDE) as Prelude);
-    asked = Boolean(found.shown && found.tableId && p.canAsk(payload) && markPrinted(payload.session_id, found.tableId));
+    asked = Boolean(found.shown && found.tableId && p.canAsk(layerTableState.payload) && markPrinted(layerTableState.payload.session_id, found.tableId));
     verdict = asked
-      ? p.blockVerdict(payload, `the ${name} ran but its output is not in the message above - ${PRINTED}. Send this same ask again, unchanged - do not re-run or paste the table.`, { guard: 'guard-layer-table', cls: 'route', route: 'send this same ask again, unchanged - do not re-run or paste the table' })
-      : p.blockVerdict(payload, line, { guard: 'guard-layer-table', cls: 'route', route: found.shown ? 'send this same ask again, unchanged - do not re-run or paste the table' : 'send ONE message: the step banner, the output byte-for-byte in a fenced code block, then this same ask', env: { ...process.env, ALFRED_CODE_GUARD_ASK: '0' } });
+      ? p.blockVerdict(layerTableState.payload, `the ${name} ran but its output is not in the message above - ${PRINTED}. Send this same ask again, unchanged - do not re-run or paste the table.`, { guard: 'guard-layer-table', cls: 'route', route: 'send this same ask again, unchanged - do not re-run or paste the table' })
+      : p.blockVerdict(layerTableState.payload, line, { guard: 'guard-layer-table', cls: 'route', route: found.shown ? 'send this same ask again, unchanged - do not re-run or paste the table' : 'send ONE message: the step banner, the output byte-for-byte in a fenced code block, then this same ask', env: { ...process.env, ALFRED_CODE_GUARD_ASK: '0' } });
   } catch { /* no prelude: today's deny */ }
   const output = verdict ? verdict.hookSpecificOutput : { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: line }; // guard-ask fallback: no prelude
   process.stdout.write(JSON.stringify({ ...(found.shown ? { systemMessage: `Alfred - the ${name}:\n${found.shown}` } : {}), hookSpecificOutput: output }));
   blockRow(line, found.branch);
   if (verdict) hostGlobal.BLOCK_VERDICT = { ...hostGlobal.BLOCK_VERDICT, decision: verdict.decision, reason: verdict.hookSpecificOutput.permissionDecisionReason };
-  process.exit(verdict ? (prelude || (require(PRELUDE) as Prelude)).blockExitCode(payload, verdict.decision) : 0);
+  process.exit(verdict ? (prelude || (require(PRELUDE) as Prelude)).blockExitCode(layerTableState.payload, verdict.decision) : 0);
 }
 try { holdUnpasted(); } catch { /* fail-open: the PostToolUse void is the net */ }
 try {
   const rows = readRows();
   probeUnapplied(rows);
-  const asked = layersAsked(payload.tool_input);
+  const asked = layersAsked(layerTableState.payload.tool_input);
   // A layer ask is rare, so it alone pays for the walk's 2MB tail.
   const missing = asked.length ? unrunLayer(readRows(WALK_TAIL), asked) : null;
   if (missing) {
@@ -907,9 +781,9 @@ try {
       `from the layer's WHOLE catalog. Run \`node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --table ${missing}\` ` +
       `with the walk's other flags (walk.md, per layer beat 2), never redirected, then send ONE message: the step banner, ` +
       `its output byte-for-byte inside a fenced code block, then this same ask.\n`;
-    blockCall(payload, 'route', denial, `node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --table ${missing}, with the walk's other flags, never redirected`, `${missing} table`);
+    blockCall(layerTableState.payload, 'route', denial, `node "$TMP/repo/scripts/stack-select.js" --selection "$TMP/raw.json" --table ${missing}, with the walk's other flags, never redirected`, `${missing} table`);
   }
-  if (asksStep1(payload.tool_input)) {
+  if (asksStep1(layerTableState.payload.tool_input)) {
     const s = span(rows, 'the install inventory never ran');
     if (!s.commands.some((c) => INVENTORY_RE.test(c)) && s.denials < MAX_DENIALS) {
       const denial =
@@ -917,7 +791,7 @@ try {
         `inventory table. Run \`node "$TMP/repo/scripts/update-preflight.js" --inventory "$TMP/installed.json"\` (after the ` +
         `step-1 read-back), then send ONE message: the step banner, its output byte-for-byte inside a fenced code block, ` +
         `the update-preview line, then this same ask.\n`;
-      blockCall(payload, 'route', denial, 'node "$TMP/repo/scripts/update-preflight.js" --inventory "$TMP/installed.json", then send the step banner, its output in a fenced code block and this same ask', 'install inventory');
+      blockCall(layerTableState.payload, 'route', denial, 'node "$TMP/repo/scripts/update-preflight.js" --inventory "$TMP/installed.json", then send the step banner, its output in a fenced code block and this same ask', 'install inventory');
     }
   }
 } catch { /* fail-open */ }
