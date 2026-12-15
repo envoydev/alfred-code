@@ -35,62 +35,23 @@
 // <docs root>/.branches/<branch>/ until it merges. Absent, the mode is 'local' only when the docs are kept OUT of
 // git - no domain is tracked and either a domain exists or git ignores the docs root - and 'git' otherwise, a fresh
 // project included (keptOutOfGit below; the installers and stamp-docs-root.js seed by the same rule).
-import crypto from 'node:crypto';
 import { execFileSync, spawnSync } from 'node:child_process';
+// The shapes, the constants and the helpers that read no state sit in the sibling parts docs-base.mts and docs-sections.mts (copied with it as engines,
+// the 350-line cap); this file keeps every binding that holds state or reads it, and re-exports every name. The state is not gathered into a cell:
+// docs-session.js loads this engine again per root (a ?root= query) and a plain instance would read the later load's fields.
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { ADR_FILE, ADR_INDEX, BLOCK_BYTES, BLOCK_KEYS, BRANCH_FILES_MAX, CAPTURE_FILES_MAX, CAPTURE_STAMP, CEILINGS_HISTORY, CEILING_ROW_CHARS, CLOSED_CELL_RE, COMMENT, COVERLESS_DOMAINS, COVERLESS_SHAS, COVERS, DAY_MS, FRESH_FOLD_MS, GIT_TIMEOUT_MS, HEAD_SNIFF_CHARS, HISTORY, HOOK_FOOTER, ID, INDEX_HEAD, INDEX_RULE, KNOWN_CEILINGS, LOCK_STALE_MS, MAINLINE, MAP_DOMAINS, MAP_KEYS, MAX_SECTION_CHARS, MIN_GIT_MS, NARROW_CAP_MIN_FILES, NARROW_CAP_SHARE, NOT_OWNED_DEFAULTS, ORPHAN_OVERLAY_DAYS, PORCELAIN_CAP, PROMOTED_TAIL, PROVISIONAL, RESERVED_DOMAIN_NAMES, SHOWN_COMMITS_MAX, SHOW_CHARS, SNAPSHOT_DIRS_MAX, STAMP, WATCH_ROOTS, WRITE_PASS_MS, declaredVersioning, deepFreeze, globList, globRe, key, mapNames, matches, messageOf, newestFileMs, norm, overlayClash, overlayOwner, overrideFiles, readMetaAt, safe, safeRead, shownFrom, slug, stripMd, tableCells, timedOut } from './docs-base.mts';
+import type { AdrIndexResult, AdrNewResult, AdrRecord, CeilingRow, CeilingsResult, DomainWatch, Heading, MergeResult, Meta, NamingHit, NewModuleEntry, OverrideRange, PromoteOk, PromoteResult, PromoteRow, Section, SetResult, Snapshot, StaleRow, WatchEntry } from './docs-base.mts';
+import { cells, ensureHeadingAndId, fencer, firstSentence, indexTable, metaUnder, narrowestFirst, parseWith, sectionHash, sectionId, spliceSection, stampLineOf, stripStamp, tokens, trailingBlanks, withStamp } from './docs-sections.mts';
+export { mapNames, RESERVED_DOMAIN_NAMES, HOOK_FOOTER, matches, VERSIONING_KEYS, key, shownFrom } from './docs-base.mts';
+
 const ENTRY_FILE = fileURLToPath(new URL('./docs.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
-
-type Section = {
-  id: string;
-  file: string;
-  from: string;
-  heading: string;
-  level: number;
-  start: number;
-  end: number;
-  ownEnd: number;
-  text: string;
-  chars: number;
-  ownChars: number;
-  covers: string[];
-  declared: boolean;
-  declaredId: string;
-  history: boolean;
-  stamp: string;
-  stampWith: Record<string, string>;
-  overlaid: boolean;
-  overrideOf?: string;
-  conflict?: boolean;
-  orphan?: boolean;
-  added?: boolean;
-};
-type WatchEntry = { kind: string, globs: string[], sections: string[], domain: string };
-type NewModuleEntry = { globs: string[], sections: string[], domain: string };
-type DomainWatch = { sourceRoots: string[], watch: WatchEntry[], newModule: NewModuleEntry | null, notOwned: string[], recomputed: boolean, problems: string[], missing?: boolean };
-type Meta = { branch: string | null, base: string | null, head: string | null, files: Record<string, string>, updated: string };
-type StaleRow = { s: Section, files: string[], reason: string };
-type SetResult = { error?: string, wrote?: string, inPlace?: boolean, added?: boolean, resolved?: string[], base?: string, into?: string };
-type PromoteRow = { id: string, result: string, why?: string | undefined };
-type PromoteResult = PromoteOk | { error: string, results?: undefined, removed?: undefined, changed?: undefined, locked?: undefined };
-type CeilingRow = { i: number, line: string, why: string, stale: string };
-type CeilingsResult = { error: string, closed?: undefined } | CeilingsOk;
-type Snapshot = { head: string | null, at: number, dirty: Record<string, string>, dirs: string[] };
-type AdrRecord = { n: number, num: string, file: string, title: string, status: string };
-type AdrIndexResult = { file: string, error: string, rows?: undefined } | { file: string, rows: number, error?: undefined };
-type AdrNewResult = { error: string, file?: undefined } | AdrNewOk;
-type MergeResult = { error: string, text?: undefined, conflicts?: undefined } | { error?: undefined, text: string, conflicts: number };
-type OverrideRange = { start: number, end: number, id: string, path?: string | undefined, conflict?: boolean, orphan?: boolean, added?: boolean };
-type NamingHit = { id: string, domain: string, files: string[], chars: number };
-type Heading = { level: number, heading: string, line: number };
-type PromoteOk = { error?: undefined, results: PromoteRow[], removed: boolean, changed: boolean, locked?: boolean };
-type AdrNewOk = { error?: undefined, file: string, num: string, seeded: string | null, index: AdrIndexResult };
-type CeilingsOk = { error?: undefined, closed: CeilingRow[], stale: CeilingRow[], total: number, chars?: number, moved?: number, wrote?: string | undefined, history?: string | undefined };
 
 // The stack's setting ALFRED_CODE_<suffix>, '' read as unset. This engine ships alone (copied beside
 // docs-session.js, without hook-prelude.mts), so its own copy of envOf is inline rather than required -
@@ -111,16 +72,6 @@ const ROOT = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const dataRoot = (env: Record<string, string | undefined> = process.env): string => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
 const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
 export const DOCS_ROOT = path.resolve(ROOT, docsRootEnv());
-// The architecture map's home (the capture-awareness merge, 2026-10-29): awareness/ARCHITECTURE-AWARENESS.md and its
-// ARCHITECTURE-ORIENTATION-AWARENESS.md, or - in an install /alfred-code:update has not moved yet, a first-look one
-// included - architecture/ARCHITECTURE.md and ORIENTATION.md, the legacy home. Both spellings stay readable for the skew window: the core
-// updates itself before the update moves a project's docs.
-const MAP_DOMAINS = ['awareness', 'architecture'];
-const MAP_KEYS = ['ARCHITECTURE', 'ARCHITECTURE-AWARENESS'];
-const BLOCK_KEYS = ['ORIENTATION', 'ARCHITECTURE-ORIENTATION-AWARENESS'];
-export const mapNames = (domain: string): { map: string, block: string } => (domain === 'architecture'
-  ? { map: 'ARCHITECTURE.md', block: 'ORIENTATION.md' } // the legacy home
-  : { map: 'ARCHITECTURE-AWARENESS.md', block: 'ARCHITECTURE-ORIENTATION-AWARENESS.md' });
 export function mapDomain(docsRoot: string = DOCS_ROOT) {
   const holds = (d: string) => { const n = mapNames(d); return fs.existsSync(path.join(docsRoot, d, n.map)) || fs.existsSync(path.join(docsRoot, d, n.block)); };
   return holds('architecture') && !holds('awareness') ? 'architecture' : 'awareness';
@@ -128,16 +79,6 @@ export function mapDomain(docsRoot: string = DOCS_ROOT) {
 const DOCS = path.join(DOCS_ROOT, mapDomain());
 export const BLOCK_FILE = path.join(DOCS, mapNames(mapDomain()).block);
 const BRANCHES = path.join(DOCS_ROOT, '.branches');
-// A domain is a top-level folder under the docs root holding a watch.json. Convention, not a registry:
-// adding one needs no engine change. A dotted folder is never a domain - .branches is state, not docs.
-// 'references' and 'history' are reserved and never a domain either: every domain owns a subfolder by
-// each name, so a domain sharing that name would make a bare ref's leading segment ambiguous between
-// the two.
-// Cached like the git-state probes below: parseRef calls this on every bare reference, and the docs root
-// does not gain a domain mid-process. resetDomains() below is the escape hatch a fixture needs when it
-// adds a domain after the module was already required.
-// 'memory' is Claude Code's own memory under docs mode (memory P3).
-export const RESERVED_DOMAIN_NAMES = new Set(['references', 'history', 'memory']);
 let DOMAINS_CACHE: string[] | undefined;
 export const domains = (): string[] => {
   if (DOMAINS_CACHE) return DOMAINS_CACHE;
@@ -164,57 +105,6 @@ export const domainDir = (name: string) => path.join(DOCS_ROOT, name);
 // require() must call again to see the new content.
 let WATCH_CACHE: Map<string, DomainWatch> | undefined;
 export const resetDomains = () => { DOMAINS_CACHE = undefined; WATCH_CACHE = undefined; };
-const MAINLINE = ['develop', 'main', 'master', 'trunk'];
-const MAX_SECTION_CHARS = 6000;
-// The architecture map's register of deliberate shortcuts, and the stamp line every doc the architecture capture writes
-// opens with (capture-awareness references/architecture-doc-shapes.md) - both read by lint below.
-const KNOWN_CEILINGS = 'known-ceilings';
-const CAPTURE_STAMP = /^[\s>*_`]*Captured:\s*\S+@[0-9a-f]{4,}/m;
-// A domain whose sections cover no files by design: the user's preferences (/capture-preferences) do not drift with
-// the code, so no section owes a `covers` line and none is ever outgrown.
-const COVERLESS_DOMAINS = new Set(['preferences']);
-// One capture's write pass: a file written within this span of the map itself (its map file, which every capture
-// rewrites) was written by the same run.
-const WRITE_PASS_MS = 2 * 3600 * 1000;
-const SHOW_CHARS = 14000;
-const BLOCK_BYTES = 4096;
-const ID = /<!--\s*id:\s*([\w.-]+)\s*-->/i;
-const STAMP = /<!--\s*captured:\s*([0-9a-f]{7,40})(?:\s+with:\s*([^>]*?))?\s*-->/i;
-const COVERS = /<!--\s*covers:\s*([^>]*?)\s*-->/i;
-const HISTORY = /<!--\s*orient:\s*history\s*-->/i;
-// The first-look scan (scan-evidence.js --orientation) writes the orientation block with this marker before any capture
-// exists. It describes the tree from manifests only, so every reader treats it as stale by definition: status and
-// stale say so, and the session hook pushes it with that warning, until the architecture capture replaces the file.
-const PROVISIONAL = /provisional - replaced by the architecture capture/i;
-// The lines docs-session.js wraps around the block on every push. A copy pasted INTO the block file reached every
-// session twice (deep hooks review 2026-10-16), so the hook drops such a line and lint names it.
-export const HOOK_FOOTER = /^\s*(?:How this project is documented - read this before|The docs live under `|`[^`]*\bwhere <path>` names the sections covering a file|For a specific symbol the CODE wins)/;
-const COMMENT = /^\s*<!--.*-->\s*$/;
-const STOP = new Set(['test', 'tests', 'common', 'features', 'endpoints', 'endpoint', 'src', 'file', 'class', 'async', 'http', 'json', 'with', 'from', 'this', 'that', 'into', 'over', 'core', 'main', 'code']);
-const norm = (t: unknown) => String(t).replace(/\r\n/g, '\n').replace(/\n+$/, '');
-// The message of a caught value: every caller here catches an Error, but `catch` binds unknown.
-const messageOf = (e: unknown): string => (e instanceof Error ? e.message : String(e));
-// The bounds the readers below keep. Each value is the one the code used inline before it was named.
-const META_LINES_MAX = 8; // comment lines read as a section's meta under its heading
-const NARROW_CAP_MIN_FILES = 40; // a glob spanning more files than this, or than the share below, is about an area
-const NARROW_CAP_SHARE = 0.03;
-const PROMOTED_TAIL = 100; // rows of promoted.jsonl read: nobody prunes that ledger, so only its tail can be recent
-const CAPTURE_FILES_MAX = 40; // changed files a capture stamp hashes
-const HEAD_SNIFF_CHARS = 600; // the head of a doc read for the history and capture-stamp markers
-const BRANCH_FILES_MAX = 200; // committed files a branch's landing evidence records
-const DAY_MS = 86400000;
-const ORPHAN_OVERLAY_DAYS = 30; // an overlay no live or merged branch names is swept once it is this old
-const SNAPSHOT_DIRS_MAX = 20000; // folders a session snapshot records
-const SHOWN_COMMITS_MAX = 500; // commits one `git show --name-only` reads
-const CEILING_ROW_CHARS = 160; // characters of a ceilings row the CLI prints
-
-// THE TIME BUDGET (card items 1, 2 and 9, the 2026-11-22/23 sessions): a hook caller sets an absolute deadline, and every
-// git call after it is skipped while each one before it is cut to the time left - a cold, large checkout cancelled the
-// session hook at Claude Code's 10s timeout on every start, compaction and Stop, and a cancelled hook sends nothing.
-// OUT_OF_TIME says a call was skipped or cut, so the caller drops what git would have decided. No deadline (the CLI, a
-// skill's call) changes nothing.
-const GIT_TIMEOUT_MS = 5000;
-const MIN_GIT_MS = 100;
 let DEADLINE: number | null = null;
 let OUT_OF_TIME = false;
 export const setDeadline = (at: number | null) => { DEADLINE = Number.isFinite(at) ? at : null; OUT_OF_TIME = false; };
@@ -226,7 +116,6 @@ const budgetMs = (own: number = GIT_TIMEOUT_MS): number => {
   if (left < MIN_GIT_MS) { OUT_OF_TIME = true; return 0; }
   return Math.min(own, left);
 };
-const timedOut = (e: unknown): boolean => e instanceof Error && (('code' in e && e.code === 'ETIMEDOUT') || ('signal' in e && Boolean(e.signal) && 'status' in e && e.status === null));
 
 export const git = (args: string[], { raw = false, ...opts }: { raw?: boolean, timeout?: number, env?: NodeJS.ProcessEnv, input?: string, stdio?: import('child_process').StdioOptions } = {}): string | null => {
   const timeoutMs = budgetMs(opts.timeout || GIT_TIMEOUT_MS);
@@ -237,8 +126,6 @@ export const git = (args: string[], { raw = false, ...opts }: { raw?: boolean, t
     return raw ? out : out.trim(); // porcelain rows start with a status column that may be a space
   } catch (e) { if (timedOut(e) && DEADLINE !== null) OUT_OF_TIME = true; return null; }
 };
-
-const safe = (b: unknown) => String(b).replace(/[^\w.-]+/g, '-').replace(/^-|-$/g, '') || 'detached';
 // Six git-state probes - branch, hasGit, tracked, isShallow, mainlineRefs, isMainline - are re-derived by every
 // caller (autoPromote, refreshBaseMeta, status, lint and loadWatch each ask again). A process runs one CLI command
 // or one hook event and nothing here changes underfoot, so the first answer is cached for the rest of the process.
@@ -251,45 +138,6 @@ export function branch(): string | null {
     BRANCH_CACHE = !b || b === 'HEAD' ? null : b;
   }
   return BRANCH_CACHE;
-}
-
-const slug = (h: string) => h.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
-
-const globList = (s: unknown) => String(s).split(/[,\s]+/).map((g) => g.trim()).filter(Boolean);
-// glob -> regex: '**' spans directories, '*' stops at one.
-const globRe = (g: string) => new RegExp(`^${g.split('**').map((part) => part.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')).join('.*')}$`);
-export const matches = (globs: string[], p: string) => globs.some((g) => globRe(g).test(p));
-
-// The comment lines directly under a heading carry its id, covers and stamp.
-function metaUnder(lines: string[], at: number) {
-  const out = [];
-  for (let j = at + 1; j < lines.length && j <= at + META_LINES_MAX && COMMENT.test(lines[j] as string); j++) out.push(lines[j]);
-  return out.join('\n');
-}
-const parseWith = (s: string | undefined) => Object.fromEntries(String(s || '').split(/,\s*/).filter((x) => x.includes('='))
-  .map((x) => [x.slice(0, x.lastIndexOf('=')).trim(), x.slice(x.lastIndexOf('=') + 1).trim()]));
-
-const sectionId = (s: { id: string }) => s.id.slice(s.id.indexOf('#') + 1);
-const trailingBlanks = (lines: string[]) => { let k = 0; while (k < lines.length && lines[lines.length - 1 - k] === '') k++; return k; };
-
-// A section text always starts with its heading and carries its id, so the override can be found again whatever the
-// writer left out; the file name of the override is the authority on the id.
-function ensureHeadingAndId(text: unknown, id: string, fallbackHeading: string): string[] {
-  const lines = String(text).replace(/\r\n/g, '\n').replace(/\n+$/, '').split('\n');
-  while (lines.length && !(lines[0] as string).trim()) lines.shift();
-  if (!/^#{2,4}\s+\S/.test(lines[0] || '')) lines.unshift(fallbackHeading);
-  let j = 1;
-  const meta: string[] = [];
-  while (j < lines.length && COMMENT.test(lines[j] as string)) meta.push(lines[j++] as string);
-  return [(lines[0] as string), `<!-- id: ${id} -->`, ...meta.filter((m) => !ID.test(m)), ...lines.slice(j)];
-}
-
-function tokens(p: unknown) {
-  return [...new Set(String(p).replace(/\.[A-Za-z]+$/, '').split(/[^A-Za-z0-9]+/)
-    .flatMap((w) => w.replace(/([a-z0-9])([A-Z])/g, '$1 $2').split(' '))
-    .map((w) => w.toLowerCase())
-    .filter((w) => w.length >= 4 && !STOP.has(w))
-    .map((w) => (w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w)))];
 }
 
 // The project's files, for measuring how much a glob covers: git's view when there is a repo (tracked plus untracked,
@@ -310,18 +158,6 @@ const globWidth = (g: string) => {
 const coverWidth = (covers: string[], paths: string[]) => Math.max(1, Math.min(...covers.filter((g) => paths.some((p) => matches([g], p))).map(globWidth)));
 // A glob spanning more than this is about an area, not about the file in hand.
 const narrowCap = () => Math.max(NARROW_CAP_MIN_FILES, Math.round(repoFiles().length * NARROW_CAP_SHARE));
-// ONE order for every list where() builds: the narrowest declared cover, then the section that declares its own
-// covers, then the shorter text. A second list ordered any other way (by the order the doc files happen to be
-// scanned in, say) would decide the expensive inline slot by accident.
-const narrowestFirst = (a: { width: number, declared: boolean, chars: number }, b: { width: number, declared: boolean, chars: number }) => a.width - b.width || Number(b.declared) - Number(a.declared) || a.chars - b.chars;
-
-// What a merge folded into mainline and nobody has caught up with: the ids promoteLocked wrote into its own ledger
-// (promoted.jsonl, beside the overlays) within the last FRESH_FOLD_MS. This is an ENGINE fact rather than a session
-// one on purpose - the gate and the `where` command must give the same answer, or a model that checks the docs
-// before it edits gets a worse answer than one that does not, which is exactly backwards. The window is this
-// stack's own receipt window: a working day later the fold is simply what the docs say. A missing or unreadable
-// ledger means nothing is fresh, which is the plain ranking.
-const FRESH_FOLD_MS = 8 * 3600 * 1000;
 function freshlyPromoted(now: number = Date.now()): string[] {
   let rows;
   try { rows = fs.readFileSync(path.join(BRANCHES, 'promoted.jsonl'), 'utf8').split('\n').filter(Boolean); } catch { return []; }
@@ -520,15 +356,6 @@ function captureStamp(covers: string[]) {
     .map((f) => `${f}=${fs.existsSync(path.join(ROOT, f)) ? (git(['hash-object', f]) || '').slice(0, 12) : '-'}`);
   return `<!-- captured: ${head}${withList.length ? ` with: ${withList.join(', ')}` : ''} -->`;
 }
-
-// U36 (usage audit 2026-11-03): a section with no covers line, in a domain whose sections cover code, was never outgrown
-// - a capture written before a module existed read as current for good. Once a commit since its stamp ADDS a file outside
-// the data root, it is listed (reason no-covers-new-files). One rev-list call orders the stamps newest first and drops an
-// unknown sha; only the newest COVERLESS_SHAS are diffed (`--diff-filter=A <sha> HEAD`). E-batch M8: an added file counts
-// only when its TOP-LEVEL folder is missing from the stamp's tree (`ls-tree <sha>`) - U36's claim is folders arriving, and
-// any added file listed every coverless section in an active repo for good. 1s for the order, 1.2s per diff and 0.5s per
-// tree, so the added work stays under 5s of the docs hook's 10s; a failed call lists nothing, today's reading.
-const COVERLESS_SHAS = 2;
 const ADDED: Map<string, string[]> = new Map();
 function addedSince(sha: string) {
   if (!ADDED.has(sha)) {
@@ -560,16 +387,6 @@ function stale(): StaleRow[] {
 }
 export const orientationState = () => (!fs.existsSync(BLOCK_FILE) ? 'none' : PROVISIONAL.test(safeRead(BLOCK_FILE)) ? 'provisional' : 'captured');
 
-const walkFiles = (dir: string): string[] => (fs.existsSync(dir) ? fs.readdirSync(dir, { withFileTypes: true }) : [])
-  .flatMap((e) => (e.isDirectory() ? walkFiles(path.join(dir, e.name)) : [path.join(dir, e.name)]))
-  .filter((f) => f.endsWith('.md'));
-
-// Splice a section's new text over [start, end) of a file's lines, keeping the blank lines that separated it.
-function spliceSection(lines: string[], s: { start: number, end: number }, text: unknown) {
-  const body = String(text).replace(/\n+$/, '').split('\n');
-  return [...lines.slice(0, s.start), ...body, ...Array(trailingBlanks(lines.slice(s.start, s.end))).fill(''), ...lines.slice(s.end)];
-}
-
 // Three-way merge of three texts through git merge-file; conflicts come back as marked text.
 function merge3(ours: string, base: string, theirs: string, name: string): MergeResult {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-merge-'));
@@ -600,20 +417,6 @@ function tracked() {
   if (TRACKED_CACHE === undefined) TRACKED_CACHE = durableDomains().some((d) => git(['ls-files', '--error-unmatch', domainDir(d)]) !== null);
   return TRACKED_CACHE;
 }
-// The env keys that can declare the mode, in precedence order. ONE list, and every message below names the key that
-// ACTUALLY answered rather than spelling one - a twin reading a different spelling then diverges on this line alone
-// instead of on the header, the two status lines and the two mismatch sentences.
-export const VERSIONING_KEYS = ['ALFRED_CODE_DOCS_VERSIONING'];
-// How the docs are versioned is an install-time DECISION, not a guess: 'git' = committed docs, git versions them per
-// branch (no overlay, ever); 'local' = the overlay model. An absent or unrecognised value falls back to
-// keptOutOfGit() below.
-const declaredVersioning = () => {
-  for (const key of VERSIONING_KEYS) {
-    const v = String(process.env[key] || '').trim().toLowerCase();
-    if (v === 'git' || v === 'local') return { mode: v, key };
-  }
-  return null;
-};
 // Does git ignore the docs root? Asked of `<root>/` with the trailing slash: git answers check-ignore for a path that
 // does not exist yet (a fresh project), but a directory-only pattern ('.alfred/docs/') matches the bare name only
 // once the folder exists - the slash makes it match before. Relative to the project root, so a symlinked absolute
@@ -674,12 +477,6 @@ export function isMainline(b: string | null) {
   MAINLINE_CACHE.set(b, result);
   return result;
 }
-// safe() folds 'feature/login' and 'feature-login' onto ONE directory name, so two branches can land on one
-// overlay: the second would read the first's decisions as its own, overwrite them, and have them promoted under
-// its name. BASE.json records the branch the overlay was written for, and that record decides who owns it - a
-// branch that is not the owner reads mainline and is refused every write here.
-const overlayOwner = (dir: string) => { const m = readMetaAt(dir); return m && typeof m.branch === 'string' && m.branch ? m.branch : null; };
-const overlayClash = (dir: string, b: string | null) => { const owner = overlayOwner(dir); return Boolean(owner && owner !== b); };
 const overlayDir = () => {
   const b = branch();
   if (!b || !hasGit() || gitVersioned() || isMainline(b)) return null;
@@ -729,7 +526,6 @@ export const isMapFile = (file: string) => {
   const k = relKey(file);
   return MAP_KEYS.includes(k) || BLOCK_KEYS.includes(k) || k === 'BRANCH-DELTA' || /^(references|history)\//.test(k);
 };
-export const key = (file: string) => path.basename(file, '.md');
 // A file's key, qualified by its own domain - what a 'Known:' hint prints, so two domains holding the
 // same basename read as two distinguishable names rather than one repeated twice.
 const knownKey = (f: string) => `${fileDomain(f)}/${relKey(f)}`;
@@ -747,11 +543,6 @@ export const findFile = (fileKey: unknown) => {
   const file = path.join(domainDir(parsed.domain), parsed.file);
   return domainFiles(parsed.domain).includes(file) ? file : undefined;
 };
-// A trailing '.md' is one of the three spellings docs-session.js documents to users as equivalent
-// ('patterns#orders', 'references/patterns#orders', 'patterns.md#orders') - stripped once, here, so every
-// caller that peels a '.md' off a file key agrees on what counts rather than each carrying its own idea
-// (a '.md' peeled in one place and not another has already shipped a regression the whole suite missed).
-const stripMd = (s: unknown) => String(s).replace(/\.md$/, '');
 // A ref is <domain>/<file>#<id>. A leading segment names a domain only when domains() actually has it -
 // so a domain's own references/ or history/ subfolder (and a typo of a real domain name) is never
 // mistaken for one. Everything else is the BARE <file>#<id> - subfolder path and all - which keeps
@@ -793,20 +584,7 @@ export function parseRef(ref: unknown): { domain: string | null, file: string, i
   const [hit] = matches;
   return { domain: hit ? hit.d : null, file: hit ? `${relKey(hit.f as string)}.md` : `${fileKey}.md`, id: bare };
 }
-const safeRead = (file: string) => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
 const isHistory = (file: string) => relKey(file).startsWith('history/') || HISTORY.test(safeRead(file).slice(0, HEAD_SNIFF_CHARS));
-
-// CommonMark fences: a ~~~ fence and a longer-than-three backtick fence are fences too, and only a closer of the same
-// character and at least the opener's length ends one. The returned test says whether a line ends up inside a fence.
-function fencer(): (line: string) => boolean {
-  let open = '';
-  return (line) => {
-    const m = (/^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line) as [string, string, string] | null);
-    if (!open) { if (m && !(m[1][0] === '`' && m[2].includes('`'))) open = m[1]; }
-    else if (m && m[1][0] === open[0] && m[1].length >= open.length && !m[2].trim()) open = '';
-    return open !== '';
-  };
-}
 
 // Sections run from one heading (## to ####) to the next heading at the same or a higher level; a section's OWN text
 // stops at its first child heading, trailing blank lines dropped, and that is what the size budget measures.
@@ -839,35 +617,6 @@ export function parse(file: string, raw: string): Section[] {
       stamp: stamp[1] || '', stampWith: parseWith(stamp[2]), overlaid: false,
     };
   });
-}
-
-const stripStamp = (t: unknown) => norm(t).split('\n').filter((l) => !STAMP.test(l)).join('\n');
-// What a section SAYS, with the capture stamp left out: the stamp line is regenerated on every write, so hashing it
-// would report a lost update whenever a section was re-saved with the same words. Twelve hex characters - this is a
-// concurrency check between two agents of one session, not a signature.
-const sectionHash = (text: unknown) => crypto.createHash('sha1').update(stripStamp(text)).digest('hex').slice(0, 12);
-// The section's FIRST SENTENCE, capped at QUOTE_CHARS: the finish ask quotes it so there is something concrete to
-// compare a change against, and a section that grew to 6000 chars must not grow the ask with it.
-const QUOTE_CHARS = 200;
-// B17: a line holding only a list marker ('1.', '-', '*') has no text to quote: the excerpt takes the first line that does.
-const LIST_MARKER_ONLY = /^\s*(?:[-*+]|\d+[.)])\s*$/;
-// ... and a marker that leads text is no part of the sentence: '1. Refunds are processed.' quotes 'Refunds are processed.', not '1.'.
-const LIST_MARKER_LEAD = /^(?:[-*+]|\d+[.)])\s+/;
-const excerptLine = (lines: string[]) => lines.find((l) => l.trim() && !COMMENT.test(l) && !LIST_MARKER_ONLY.test(l)) || '';
-function firstSentence(text: unknown) {
-  const body = excerptLine(norm(text).split('\n').slice(1));
-  const line = body.trim().replace(LIST_MARKER_LEAD, '');
-  const m = /^(.*?[.!?])(\s|$)/.exec(line);
-  const one = (m ? (m[1] as string) : line).trim();
-  return one.length > QUOTE_CHARS ? `${one.slice(0, QUOTE_CHARS - 3)}...` : one;
-}
-const stampLineOf = (t: unknown) => norm(t).split('\n').find((l) => STAMP.test(l)) || '';
-// A merged text carries no stamp (both sides were stripped): the given one goes back after the heading's comments.
-function withStamp(text: unknown, stamp: string) {
-  const lines = stripStamp(text).split('\n');
-  let j = 1;
-  while (j < lines.length && COMMENT.test(lines[j] as string)) j++;
-  return [...lines.slice(0, j), ...(stamp ? [stamp] : []), ...lines.slice(j)].join('\n');
 }
 
 function sectionOverrides(file: string, dir: string | null): Map<string, string> {
@@ -954,12 +703,6 @@ function conflictView(ref: unknown, branchName?: string): string {
   if (m.error) return `cannot merge: ${m.error}`;
   return `${key(file)}#${id} - mainline against ${label}${m.conflicts ? '' : ' (no conflict left)'}\nSave the reconciled section with: node .claude/hooks/docs.js set ${key(file)}#${id}\n\n${m.text}`;
 }
-
-// A rename row ('R  old -> new') carries both sides: the old path is otherwise never seen again, so a caller
-// watching it would miss its disappearance. Every other row still yields its one path.
-// Past PORCELAIN_CAP paths the ones a watch entry or a source root names are kept first: the cap took the first 2,000 in
-// git's order, so 2,000 untracked paths sorting ahead of a new `src/New/Program.cs` cost it its ask (audit 2026-10-08).
-const PORCELAIN_CAP = 2000;
 const porcelainPaths = (): string[] => {
   const all = (git(['status', '--porcelain', '--untracked-files=all'], { raw: true }) || '')
     .split('\n').filter(Boolean).flatMap((l) => {
@@ -1007,10 +750,6 @@ export function blobsOf(files: Iterable<string>): Map<string, string> {
   for (const f of live) { if (outOfTime()) break; out.set(f, blobOf(f)); }
   return out;
 }
-// Every path this engine PRINTS is project-relative and '/'-separated on every platform - the form the covers globs,
-// the watch roots and git itself use, so an answer read on Windows can be pasted back into a ref or a glob. Only the
-// platform's OWN separator is translated: on posix a backslash is a legal character in a file name.
-export const shownFrom = (root: string, p: string, P: typeof path = path) => P.relative(root, p).split(P.sep).join('/');
 const shown = (p: string) => shownFrom(ROOT, p);
 const docsRel = () => shown(DOCS_ROOT);
 
@@ -1104,9 +843,6 @@ export function refreshBaseMeta() {
     if (!meta || !tip || tip === meta.head || inMainline(tip)) continue;
     writeBaseMeta(path.join(BRANCHES, name), meta.branch, tip);
   }
-}
-function readMetaAt(dir: string): Meta | null {
-  try { return JSON.parse(fs.readFileSync(path.join(dir, 'BASE.json'), 'utf8')); } catch { return null; }
 }
 const readMeta = (name: string) => readMetaAt(path.join(BRANCHES, name));
 
@@ -1260,9 +996,6 @@ function allSections(): Section[] {
 // in a refactor leaves the shortcut in the code, so the row is re-anchored or marked by whoever knows.
 // At the map's home (mapDomain): awareness/ARCHITECTURE-AWARENESS.md, or architecture/ARCHITECTURE.md, the legacy home, before the move.
 const CEILINGS_REF = `${mapDomain()}/${mapNames(mapDomain()).map}#${KNOWN_CEILINGS}`;
-const CEILINGS_HISTORY = 'known-ceilings-closed.md';
-const CLOSED_CELL_RE = /^\s*\**(?:lifted|closed|resolved|done)\b/i;
-const tableCells = (line: string) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
 function ceilingRows(): { s: Section, lines: string[], header: string, rows: CeilingRow[] } | null {
   const file = path.join(DOCS, mapNames(mapDomain()).map);
   const s = allSections().find((x) => x.file === file && x.id === `${key(file)}#${KNOWN_CEILINGS}`);
@@ -1403,10 +1136,6 @@ export function show(ref: unknown): string {
 const overlayNames = (): string[] => (fs.existsSync(BRANCHES) ? fs.readdirSync(BRANCHES, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name).sort() : []);
 let SHALLOW_CACHE: boolean | undefined;
 const isShallow = () => (SHALLOW_CACHE === undefined ? (SHALLOW_CACHE = git(['rev-parse', '--is-shallow-repository']) === 'true') : SHALLOW_CACHE);
-const overrideFiles = (dir: string) => walkFiles(dir).filter((f) => {
-  const parts = path.relative(dir, f).split(path.sep);
-  return !parts.includes('.base') && !parts.includes('.conflict');
-});
 
 // Direct proof that a branch was merged: a commit in mainline's history names the branch's tip as a parent other
 // than its first, so a merge commit brought it in.
@@ -1467,14 +1196,6 @@ function mergedBranches(): { name: string, branch: string, how: string }[] {
   }
   return out;
 }
-
-// promote is a read-modify-write of the mainline doc file per section, and it deletes the overlay afterwards. Two
-// sessions starting on mainline at the same moment (a session start auto-promotes) can each read the file before
-// either writes: one promoted section is lost AND both overlays are removed, so that branch's text is gone for
-// good. One lock file per docs root, taken with O_EXCL - the loser does nothing and says so rather than racing.
-// Only a lock older than LOCK_STALE_MS is broken: a promote of every override of one branch is milliseconds, so a
-// minute can only mean a killed process.
-const LOCK_STALE_MS = 60000;
 function takeLock(): (() => void) | null {
   const file = path.join(BRANCHES, '.promote.lock');
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -1650,23 +1371,6 @@ function unpromotable(): { deleted: string[], onMainline: string[] } {
   return { deleted: rest.filter((n) => !live.has(n)), onMainline: here };
 }
 export const deletedUnmerged = () => unpromotable().deleted;
-
-// The newest mtime of any file under a directory - a fallback clock for an overlay whose BASE.json cannot
-// say when it was last touched (missing, unreadable, or written before 'updated' existed).
-function newestFileMs(dir: string) {
-  let max = fs.statSync(dir).mtimeMs;
-  const walk = (d: string) => {
-    let entries = [];
-    try { entries = fs.readdirSync(d, { withFileTypes: true }); } catch { return; }
-    for (const e of entries) {
-      const p = path.join(d, e.name);
-      if (e.isDirectory()) walk(p);
-      else max = Math.max(max, fs.statSync(p).mtimeMs);
-    }
-  };
-  walk(dir);
-  return max;
-}
 
 function prune(name?: string): string[] {
   if (name) {
@@ -1896,28 +1600,6 @@ function seedIds(onFile: (file: string, count: number) => void = () => {}): numb
   }
   return added;
 }
-
-const WATCH_ROOTS = ['src', 'tests'];
-// One domain's own watch.json - sourceRoots, watch[] of {kind, globs, sections}, newModule and notOwned,
-// exactly the shape every shipped watch.json already uses. A sections entry may be bare or
-// domain-qualified; both are resolved by the reader (askRef, via parseRef) rather than here, so nothing
-// about this shape changes for an existing file.
-// watchOf is exported, and so is unowned (one of its own arrays) - loadWatch is exported too, and while it
-// builds a fresh outer object, the watch/newModule entries inside it are the very same nested objects this
-// cache holds. Whatever any of them hand back IS the cached value, not a view of it, so a caller that
-// sorts, pushes or splices into it would corrupt every later read of this domain for the rest of the
-// process - including the notOwned refusal above. Frozen once here, at cache-write time rather than once
-// per read, so a mutation attempt throws instead of landing, without paying an allocation on every
-// domainFiles/notOwnedOf call the way a copy-per-read would - the cache above exists precisely to keep
-// that call cheap. Generic over the shape rather than naming sourceRoots/watch/newModule/notOwned one by
-// one, so it keeps covering every field without needing a matching edit here when one is added.
-const deepFreeze = <T,>(v: T): T => {
-  if (v && typeof v === 'object' && !Object.isFrozen(v)) {
-    Object.freeze(v);
-    Object.values(v).forEach(deepFreeze);
-  }
-  return v;
-};
 export function watchOf(domain: string): DomainWatch {
   if (!WATCH_CACHE) WATCH_CACHE = new Map();
   if (WATCH_CACHE.has(domain)) return (WATCH_CACHE.get(domain) as DomainWatch);
@@ -2055,17 +1737,6 @@ export function watchMerge(domain: string | undefined, input: string, { kinds = 
 // The declared notOwned list, exactly as that domain's own watch.json states it - no default folded
 // in, so a caller that wants the whole effective list (domainFiles, set) goes through notOwnedOf below.
 export const unowned = (domain: string) => watchOf(domain).notOwned;
-// The orientation block is the map's own generated, byte-capped file (see BLOCK_FILE/BLOCK_BYTES in
-// lint) - unowned by the write path whatever that domain's watch.json says, so no existing watch.json
-// needs a notOwned entry added for it. Folded into the SAME glob-matching mechanism a domain's own
-// declared list extends, rather than a second hardcoded filename check beside it.
-// Narrower than the pre-domain skip this replaces: that one excluded any file literally named
-// ORIENTATION.md (the legacy name), in every domain and in references/ or history/ too. A bare glob only matches at a
-// domain's own root (see the glob semantics above findFile), so this now shields architecture's real
-// BLOCK_FILE alone. Since the awareness move (2026-10-29) the block sits in awareness/ under its own name, beside two
-// files the stack writes once and never sections - the agents inventory and the user's own USER-AWARENESS.md; the
-// architecture default stays for an install not yet moved.
-const NOT_OWNED_DEFAULTS: Record<string, string[]> = { architecture: ['ORIENTATION.md'] /* the legacy home */, awareness: ['AGENTS-AWARENESS.md', 'ARCHITECTURE-ORIENTATION-AWARENESS.md', 'USER-AWARENESS.md'] };
 export const notOwnedOf = (domain: string) => (NOT_OWNED_DEFAULTS[domain] ? [...new Set([...NOT_OWNED_DEFAULTS[domain], ...unowned(domain)])] : unowned(domain));
 // A bare ref (no <domain>/ prefix) to a notOwned file resolves no domain at all: parseRef's own domain
 // search runs over domainFiles, which has already excluded the file, so 'no such doc file' is what a bare
@@ -2263,12 +1934,6 @@ export function changedSince(snap: Snapshot | null | undefined) {
 // own numbering), and the table is regenerated from the record files, which are the source. This path CREATES a
 // record and rewrites the index; it never rewrites a record - `set` still refuses the whole domain (notOwned **.md).
 const ADR_DIR = () => path.join(DOCS_ROOT, 'decisions');
-const ADR_FILE = /^(\d+)-[^/\\]+\.md$/;
-const ADR_INDEX = 'DECISIONS.md';
-const INDEX_HEAD = /^\|\s*ADR\s*\|\s*Title\s*\|\s*Status\s*\|\s*$/i;
-const INDEX_RULE = /^\|(\s*:?-{3,}:?\s*\|){3}\s*$/;
-const cells = (row: string) => row.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map((c) => c.trim());
-const cellText = (s: unknown) => String(s).replace(/\|/g, '\\|');
 
 function adrRecords(dir: string = ADR_DIR()): AdrRecord[] {
   let names = [];
@@ -2286,8 +1951,6 @@ function adrRecords(dir: string = ADR_DIR()): AdrRecord[] {
     return { n: Number(num), num, file, title, status: status || '-' };
   }).sort((a, b) => a.n - b.n || a.file.localeCompare(b.file));
 }
-
-const indexTable = (recs: AdrRecord[]) => ['| ADR | Title | Status |', '|---|---|---|', ...recs.map((r) => `| [${r.num}](${r.file}) | ${cellText(r.title)} | ${cellText(r.status)} |`)];
 
 // Rewrites only the table: every line outside it is kept byte for byte. A table the engine cannot map back to the
 // record files is left untouched and reported - a rewrite that silently dropped a row it did not write would lose

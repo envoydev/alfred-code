@@ -172,6 +172,7 @@ test('a status object from an older engine still produces the start block', () =
     const engine = fs.readFileSync(path.join(HOOKS, 'docs-command.mts'), 'utf8');
     assert.match(engine, /\n {4}stranded,\n/, 'the field this skew drops');
     fs.writeFileSync(path.join(dir, 'docs-command.mts'), engine.replace(/\n {4}stranded,\n/, '\n'));
+    for (const part of fs.readdirSync(HOOKS).filter((name) => /^docs-(?!session|command)[a-z]+\.mts$/.test(name))) fs.copyFileSync(path.join(HOOKS, part), path.join(dir, part));
     fs.copyFileSync(path.join(HOOKS, 'docs.js'), path.join(dir, 'docs.js'));
     fs.copyFileSync(path.join(HOOKS, 'docs-session.js'), path.join(dir, 'docs-session.js'));
     fs.copyFileSync(path.join(HOOKS, 'docs-session-command.mts'), path.join(dir, 'docs-session-command.mts'));
