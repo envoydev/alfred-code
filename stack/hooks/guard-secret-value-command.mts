@@ -19,79 +19,38 @@ import os from 'node:os';
 import pathMod from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { fileURLToPath } from 'node:url';
-const ENTRY_FILE = fileURLToPath(new URL('./guard-secret-value.js', import.meta.url));
+import { guardSecretValueState } from './guard-secret-value-state.mts';
+import type { DenyStore, Env, JsonObject, LedgerDetail, LineRedactor, Lookup, Masker, OtherPairs, Pair, PairReader, ParsedShell, Payload, Prelude, PrintedValue, ReadWindow, SecretChain, SensitiveChain, ShellEntry, ShortLink, ToolInput, ToolResponse, ValueSource } from './guard-secret-value-types.mts';
+import { ENTRY_FILE, dataRoot, docsRootEnv } from './guard-secret-value-base.mts';
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
-type Env = Record<string, string | undefined>;
-/** a name, its value, and how the value is judged ('pos', 'always' or by its key) */
-type Pair = [string, string | null, (string | undefined)?];
-type PairReader = (lines: string[], meaningful: string[], text: string, file: string) => Pair[];
-type OtherPairs = { kind: string, pairs: Pair[] };
-type ReadWindow = { offset?: unknown, limit?: unknown };
-type Lookup = { found: boolean, v?: unknown };
-type DenyStore = { file: string, root: string | null, real: string };
-type SecretChain = typeof import('./secret-chain.mts');
-type Masker = (value: string) => string;
-/** the shape `shaped` below verifies before any read of it */
-type ToolResponse = { stdout: string, stderr: string, isImage?: unknown };
-type ShortLink = { token: string, host: string, seconds: number, kind: string, key: string };
-type LedgerDetail = { branch?: unknown, kind?: unknown, [field: string]: unknown };
-type ParsedShell = ReturnType<typeof import('./shell-writes.mts').parseShell> & { cds: Array<{ index: number }> };
-type Prelude = typeof import('./hook-prelude.mts');
 declare global {
   // The masker's budgets; a test's preload sets them (tests/guard-secret-value.test.mts, 'mask-budget.js'), a run leaves them unset.
   var MASK_BUDGET_MS: unknown;
   var MASK_SLOW_MS: unknown;
 }
-type JsonObject = Record<string, unknown>;
-type SensitiveChain = { values: Record<string, string>, from: Record<string, string>, files: Record<string, string> };
-type PrintedValue = { key: string, value: string, any: boolean };
-type ValueSource = { key: string, source: string, file: string | null };
-type LineRedactor = { line: (raw: string) => string, masked: () => number };
-type ShellEntry = { sh: ShellText, name: string, argv: string[], at: number, cmd: { redirs: Array<{ op: string, target?: { s: number, e: number } | null }>, words: Array<{ raw?: string }>, elem?: unknown, stage: number, index: number } };
-type ShellText = { text: string, P: ParsedShell, cwd: string, expand: (word: string, at: number) => string };
-type ToolInput = { command?: unknown, run_in_background?: unknown, file_path?: unknown, offset?: unknown, limit?: unknown, paths?: unknown, path?: unknown, head?: unknown, pattern?: unknown, output_mode?: unknown, glob?: unknown, type?: unknown, multiline?: unknown, '-i'?: unknown };
-type Payload = {
-  tool_name?: string,
-  tool_input?: ToolInput | null,
-  tool_response?: unknown,
-  tool_output?: unknown,
-  error?: unknown,
-  cwd?: string,
-  session_id?: string,
-  hook_event_name?: string,
-  agent_id?: string,
-  tool_use_id?: string,
-  permission_mode?: string,
-  transcript_path?: string,
-};
 
 // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
-let envOf: (env: Env, suffix: string) => string | undefined = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
+guardSecretValueState.envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
 // R86: a repo never set up keeps this guard live but gets no block row (R54) - false fails open to logging.
-let unsetRepo = false;
-let twinYield: ((session: string | undefined) => unknown) | null = null;
+guardSecretValueState.unsetRepo = false;
+guardSecretValueState.twinYield = null;
 if (IS_MAIN) {
   let off = false;
   try {
     const prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
-    envOf = prelude.envOf;
+    guardSecretValueState.envOf = prelude.envOf;
     // The twin yield waits for the payload's session (E-batch final review M1): a twin wired mid-session never stands it down.
     off = prelude.standDown('guard-secret-value', undefined, undefined, { twin: false });
-    twinYield = (session) => prelude.yieldToCopiedTwin('guard-secret-value', undefined, { session });
-    unsetRepo = prelude.neverSetUp();
+    guardSecretValueState.twinYield = (session) => prelude.yieldToCopiedTwin('guard-secret-value', undefined, { session });
+    guardSecretValueState.unsetRepo = prelude.neverSetUp();
   } catch { /* an install without the prelude runs the hook unchanged */ }
   // Outside the try: the shell-guard dispatcher runs this file in-process, where that catch would swallow the exit.
   if (off) process.exit(0);
 }
-// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
-// data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
-// harness's scratch and is kept; anything else is .alfred.
-const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
-const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
 
 // Keys whose value is a credential - the SAME string as meta/environment.json `secret_key_pattern`
 // (npm run lint fails when the two differ), matched case-insensitively so `apiKey` and `API_KEY`
@@ -795,25 +754,25 @@ function secretIn(file: string, window: ReadWindow | null = null): string | null
 // resolves against the CURRENT drive instead. Translate before resolving; off Windows the spelling
 // is a real POSIX path and is never touched.
 // The translation is shell-writes.mts's one home (2.1.5 M8); without the module a path is taken as written.
-let nativePath: (p: string) => string = (p) => String(p);
+guardSecretValueState.nativePath = (p) => String(p);
 // homeDir: os.homedir() throws on Windows under an empty USERPROFILE, which crashed this guard at load (exit 1, open).
-const homeDir = () => { try { return os.homedir() || process.env.HOME || ''; } catch { return nativePath(process.env.HOME || ''); } };
+const homeDir = () => { try { return os.homedir() || process.env.HOME || ''; } catch { return guardSecretValueState.nativePath(process.env.HOME || ''); } };
 // The module itself too: its one variable reader (`shellVars`, audit 2026-10-30 a0) expands what KNOWN_VARS does not bind.
 // null while the module is absent, and in an import that does not run the hook: shell-writes.mts loads hook-prelude.mts,
 // whose load applies the project's variables to process.env. The shell route below reads `!shellWrites` before it uses any of it.
-let shellWrites = null as unknown as typeof import('./shell-writes.mts');
+guardSecretValueState.shellWrites = null as unknown as typeof import('./shell-writes.mts');
 if (IS_MAIN) {
-  try { shellWrites = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts'); ({ nativePath } = shellWrites); } catch { /* an install without it */ }
+  try { guardSecretValueState.shellWrites = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts'); ({ nativePath: guardSecretValueState.nativePath } = guardSecretValueState.shellWrites); } catch { /* an install without it */ }
 }
-const HOME = homeDir();
-const accountDir = () => process.env.CLAUDE_CONFIG_DIR || pathMod.join(HOME, '.claude');
+guardSecretValueState.HOME = homeDir();
+const accountDir = () => process.env.CLAUDE_CONFIG_DIR || pathMod.join(guardSecretValueState.HOME, '.claude');
 // The variables a credential path is spelled with: `~`, $HOME, $USERPROFILE (the Windows spelling of the same
 // directory - without it the account file on a Windows install was never judged), $CLAUDE_PROJECT_DIR and
 // $CLAUDE_CONFIG_DIR, also in the `${VAR:-default}` form, and `$PWD`: where the shell stands, the payload's cwd
 // moved by a `cd` this guard followed (HK-04). Any other `$` is an unexpanded variable this guard cannot judge - the
 // word is skipped rather than guessed at. A function: the lets it reads are set by the time the shell branch runs.
-const KNOWN_VARS = (): { HOME: string, USERPROFILE: string, CLAUDE_PROJECT_DIR: string, CLAUDE_CONFIG_DIR: string, PWD: string, [name: string]: string | undefined } => ({ HOME, USERPROFILE: process.env.USERPROFILE || HOME, CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR || '',
-  CLAUDE_CONFIG_DIR: accountDir(), PWD: cwdAnchor || (payload && typeof payload.cwd === 'string' && payload.cwd) || process.cwd() });
+const KNOWN_VARS = (): { HOME: string, USERPROFILE: string, CLAUDE_PROJECT_DIR: string, CLAUDE_CONFIG_DIR: string, PWD: string, [name: string]: string | undefined } => ({ HOME: guardSecretValueState.HOME, USERPROFILE: process.env.USERPROFILE || guardSecretValueState.HOME, CLAUDE_PROJECT_DIR: process.env.CLAUDE_PROJECT_DIR || '',
+  CLAUDE_CONFIG_DIR: accountDir(), PWD: guardSecretValueState.cwdAnchor || (guardSecretValueState.payload && typeof guardSecretValueState.payload.cwd === 'string' && guardSecretValueState.payload.cwd) || process.cwd() });
 // The shell's quote removal over one word: `"$PWD"/.env` is the word `$PWD/.env` (HK-04). A quote left open keeps the
 // word as written. Backslashes stay - a Windows path is spelled with them.
 function unquoteWord(word: unknown): string {
@@ -843,23 +802,23 @@ function expandPath(token: unknown): string | null {
   const known = KNOWN_VARS(); // PWD included: where the shell stands
   // the substitutions first: a backtick `pwd` opening the word is no stray quote to strip
   let p = unquoteWord(token).replace(PWD_SUBST, () => known.PWD).replace(GIT_TOP_SUBST, (m) => gitTop(known.PWD) || m);
-  p = p.replace(/^["'`]|["'`]$/g, '').replace(/^~(?=\/|$)/, HOME);
+  p = p.replace(/^["'`]|["'`]$/g, '').replace(/^~(?=\/|$)/, guardSecretValueState.HOME);
   p = p.replace(/\$\{(\w+)(?::-[^}]*)?\}|\$(\w+)/g, (m, a, b) => (known[a || b] != null ? (known[a || b] as string) : m));
   // what is left goes through the one shared reader (`${PWD:?}`, `${HOME:=x}`, `$env:USERPROFILE`)
-  if (/\$/.test(p) && shellWrites && shellWrites.shellVars) {
-    try { p = shellWrites.shellVars(NO_COMMAND, { cwd: known.PWD, home: HOME, project: process.env.CLAUDE_PROJECT_DIR || null }).expand(p, 0); } catch { /* left as written */ }
+  if (/\$/.test(p) && guardSecretValueState.shellWrites && guardSecretValueState.shellWrites.shellVars) {
+    try { p = guardSecretValueState.shellWrites.shellVars(NO_COMMAND, { cwd: known.PWD, home: guardSecretValueState.HOME, project: process.env.CLAUDE_PROJECT_DIR || null }).expand(p, 0); } catch { /* left as written */ }
   }
   // `my\ dir/settings.json` is one token the shell hands over with the space intact.
-  return /\$/.test(p) ? null : nativePath(p.replace(/\\ /g, ' '));
+  return /\$/.test(p) ? null : guardSecretValueState.nativePath(p.replace(/\\ /g, ' '));
 }
-let payload: Payload; // set below; resolveFile reads its cwd
+guardSecretValueState.payload = undefined!; // set below; resolveFile reads its cwd
 // A `cd` earlier in the command moves the anchor for the words after it (namedBy, storeCarry: shell-writes.mts anchorAt).
 // The default anchors stay in the list - a cd this guard cannot follow leaves the judgement exactly where it was.
-let cwdAnchor: string | null = null;
+guardSecretValueState.cwdAnchor = null;
 // The anchors a relative path is tried against. A payload field is attacker-shaped input, not a
 // promise: a non-string `cwd` reached pathMod.join and threw ERR_INVALID_ARG_TYPE, and a hook that
 // exits 1 fails OPEN - the dump it was judging ran (review finding, reproduced with `"cwd": 5`).
-const anchorDirs = () => [...new Set([cwdAnchor, process.env.CLAUDE_PROJECT_DIR, payload && payload.cwd, process.cwd()]
+const anchorDirs = () => [...new Set([guardSecretValueState.cwdAnchor, process.env.CLAUDE_PROJECT_DIR, guardSecretValueState.payload && guardSecretValueState.payload.cwd, process.cwd()]
   .filter((d) => typeof d === 'string' && d) as string[])]; // deduped - the project dir and the cwd are usually one directory, listed once
 
 // Brace alternatives (`{settings,x}.json`) - one group per pass, no whitespace or quotes inside,
@@ -922,7 +881,7 @@ function statFile(p: string): string | null {
 // is read by no shell, so a `[`, `{a,b}`, `$` or quote in a folder name is part of it - under `Work [acme]/` every Read
 // of a credential file passed (hooks audit 2026-11-29 B8-RG1). The shell reading stays the fallback (`~`, `$HOME`, a glob).
 function resolveFile(token: unknown): string | null {
-  const literal = statFile(nativePath(String(token)));
+  const literal = statFile(guardSecretValueState.nativePath(String(token)));
   if (literal) return literal;
   for (const p of candidatePaths(token)) { const f = statFile(p); if (f) return f; }
   return null;
@@ -932,7 +891,7 @@ function resolveFile(token: unknown): string | null {
 function shellFiles(token: unknown): string[] {
   let expanded = null;
   for (const p of candidatePaths(token)) { expanded = statFile(p); if (expanded) break; }
-  return [...new Set([expanded, statFile(nativePath(String(token)))].filter(Boolean) as string[])];
+  return [...new Set([expanded, statFile(guardSecretValueState.nativePath(String(token)))].filter(Boolean) as string[])];
 }
 
 // The native realpath first, as secret-chain.mts and layout.mts take it (a Windows 8.3 short name in one spelling and the
@@ -1129,12 +1088,12 @@ function sensitiveFile(start: string = process.cwd()): string {
 }
 // The workspace chain (release 2): secret-chain.mts beside the hook reads the project's own store and each linked
 // ancestor's at its own data root; without it (an older copy route) the project's own store alone.
-let chainModule: SecretChain | null | undefined;
+guardSecretValueState.chainModule = undefined!;
 function secretChain(): SecretChain | null {
-  if (chainModule === undefined) {
-    try { chainModule = require(pathMod.join(import.meta.dirname, 'secret-chain.mts')) as typeof import('./secret-chain.mts'); } catch { chainModule = null; }
+  if (guardSecretValueState.chainModule === undefined) {
+    try { guardSecretValueState.chainModule = require(pathMod.join(import.meta.dirname, 'secret-chain.mts')) as typeof import('./secret-chain.mts'); } catch { guardSecretValueState.chainModule = null; }
   }
-  return chainModule;
+  return guardSecretValueState.chainModule;
 }
 const isStoreFile = (f: string) => { try { return fs.statSync(f).isFile(); } catch { return false; } };
 // The values a run in `start` gets: { values, from: { KEY: rel }, files: { rel: file } } - '.' is the project's own store,
@@ -1155,11 +1114,11 @@ function sensitiveChain(start: string = process.cwd()): SensitiveChain {
 }
 // Every store a deny covers, from where the call runs: the project's own and each linked ancestor's, whatever the kill
 // switch says - it stops the values, never the deny. [{ file, root, real }], read once per run.
-let denyStoreList: DenyStore[] | undefined;
+guardSecretValueState.denyStoreList = undefined!;
 function denyStores(): DenyStore[] {
-  if (denyStoreList) return denyStoreList;
+  if (guardSecretValueState.denyStoreList) return guardSecretValueState.denyStoreList;
   let start = process.cwd();
-  try { if (payload && typeof payload.cwd === 'string' && payload.cwd) start = payload.cwd; } catch { /* a CLI mode */ }
+  try { if (guardSecretValueState.payload && typeof guardSecretValueState.payload.cwd === 'string' && guardSecretValueState.payload.cwd) start = guardSecretValueState.payload.cwd; } catch { /* a CLI mode */ }
   let list: DenyStore[] | null = null;
   const mod = secretChain();
   if (mod) { try { list = mod.storesOf(start, { env: process.env, forDeny: true }); } catch { list = null; } }
@@ -1167,7 +1126,7 @@ function denyStores(): DenyStore[] {
     const f = sensitiveFile(start);
     list = isStoreFile(f) ? [{ file: f, root: null, real: realOf(f) }] : [];
   }
-  return (denyStoreList = list);
+  return (guardSecretValueState.denyStoreList = list);
 }
 // Those stores as real paths - what a tree-taking verb on a folder above one, or a find reaching one, carries.
 function sensitiveStores() {
@@ -1257,7 +1216,7 @@ if (process.argv[2] === '--with-sensitive') {
 if (process.argv[2] === '--presence') {
   const fileArg = String(process.argv[3] || '');
   const keys = process.argv.slice(4);
-  const file = nativePath(fileArg.replace(/^~(?=\/|$)/, HOME));
+  const file = guardSecretValueState.nativePath(fileArg.replace(/^~(?=\/|$)/, guardSecretValueState.HOME));
   const out = [];
   let text: string | null = null;
   let store: number | null = null; // a binary key store's size: it has one name, `key store`, and never a text reading
@@ -1353,7 +1312,7 @@ if (process.argv[2] === '--presence') {
 if (process.argv[2] === '--redacted') {
   const fileArg = String(process.argv[3] || '');
   const filtered = process.argv[4] === '--note-to-stderr';
-  const file = nativePath(fileArg.replace(/^~(?=\/|$)/, HOME));
+  const file = guardSecretValueState.nativePath(fileArg.replace(/^~(?=\/|$)/, guardSecretValueState.HOME));
   let text = null;
   let out = '';
   try {
@@ -1558,20 +1517,20 @@ if (IS_MAIN && /^--/.test(process.argv[2] || '')) {
 }
 
 try {
-  payload = JSON.parse(fs.readFileSync(0, 'utf8'));
+  guardSecretValueState.payload = JSON.parse(fs.readFileSync(0, 'utf8'));
 } catch {
   process.exit(0); // unparseable stdin - don't block
 }
-if (!payload || typeof payload !== 'object') process.exit(0); // a JSON scalar/null - nothing to judge
+if (!guardSecretValueState.payload || typeof guardSecretValueState.payload !== 'object') process.exit(0); // a JSON scalar/null - nothing to judge
 let yields = false;
-try { yields = Boolean(twinYield && twinYield(payload.session_id)); } catch { yields = false; }
+try { yields = Boolean(guardSecretValueState.twinYield && guardSecretValueState.twinYield(guardSecretValueState.payload.session_id)); } catch { yields = false; }
 if (yields) process.exit(0);
 // A cwd that is not a path is no anchor: the probes handed `cwd: 5` to spawnSync, which threw, and a throwing guard
 // fails open in the dispatcher - the dump it was judging ran (audit 2026-10-08).
-if (payload.cwd != null && (typeof payload.cwd !== 'string' || !payload.cwd)) delete payload.cwd;
+if (guardSecretValueState.payload.cwd != null && (typeof guardSecretValueState.payload.cwd !== 'string' || !guardSecretValueState.payload.cwd)) delete guardSecretValueState.payload.cwd;
 // SessionStart: the project's sensitive data by KEY only, and the run that uses it - nothing when there is none.
-if (payload.hook_event_name === 'SessionStart') {
-  const cwd = payload.cwd || process.cwd();
+if (guardSecretValueState.payload.hook_event_name === 'SessionStart') {
+  const cwd = guardSecretValueState.payload.cwd || process.cwd();
   // the workspace chain's KEYS by source (release 2): '<own store> holds A; from ..: B; from ../..: C', the project's own
   // first, an ancestor's by its folder; never a value
   const chain = sensitiveChain(cwd);
@@ -1612,23 +1571,23 @@ if (payload.hook_event_name === 'SessionStart') {
   process.stderr.write = (chunk: string | Uint8Array, ...rest: unknown[]) => { last = String(chunk); return w(chunk, ...rest); };
   const exit: (code?: number | string | null) => never = process.exit.bind(process);
   process.exit = (code?: number | string | null): never => {
-    if ((code === 2 || global.BLOCK_VERDICT) && !unsetRepo) {
+    if ((code === 2 || global.BLOCK_VERDICT) && !guardSecretValueState.unsetRepo) {
       try {
-        const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+        const root = process.env.CLAUDE_PROJECT_DIR || guardSecretValueState.payload.cwd || process.cwd();
         // resolve, NOT join: an ABSOLUTE ALFRED_CODE_DOCS_PATH makes path.join('/a/b','/x/y')
         // '/a/b/x/y', so every ledger row landed in a doubled path that nothing reads (measured
         // across all ten guards). resolve honours an absolute value and still joins a relative one.
         const dir = (() => { try { return (require('./layout.mts') as typeof import('./layout.mts')).statsPath(root, ['hook-blocks']); } catch { return pathMod.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
         fs.mkdirSync(dir, { recursive: true });
-        fs.appendFileSync(pathMod.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
+        fs.appendFileSync(pathMod.join(dir, `${String(guardSecretValueState.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
           ts: new Date().toISOString(),
           hook: pathMod.basename(ENTRY_FILE),
-          event: payload.hook_event_name || payload.tool_name || '',
-          tool: payload.tool_name || '',
+          event: guardSecretValueState.payload.hook_event_name || guardSecretValueState.payload.tool_name || '',
+          tool: guardSecretValueState.payload.tool_name || '',
           // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 5e550039 - seat
           // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
-          agent: payload.agent_id || null,
-          tool_use_id: payload.tool_use_id || null,
+          agent: guardSecretValueState.payload.agent_id || null,
+          tool_use_id: guardSecretValueState.payload.tool_use_id || null,
           reason: ((global.BLOCK_VERDICT ? global.BLOCK_VERDICT.reason : last).split('\n')[0] as string).slice(0, 200),
           // A hook may name the BRANCH that fired and what matched, when it has more than one
           // (`global.BLOCK_DETAIL`, dropped by JSON.stringify when nothing set it). A block whose
@@ -1648,22 +1607,22 @@ if (payload.hook_event_name === 'SessionStart') {
 // (R54), like a block. Best-effort - a lost row is a lost measurement, never a changed verdict. The payload's
 // `permission_mode` rides along (audit 2026-10-10 C09), with the actor, the call id and, on a Cursor payload, `host: 'cursor'`.
 let onCursor = false;
-try { onCursor = Boolean((require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).cursorHost(payload)); } catch { /* no prelude: Claude Code */ }
+try { onCursor = Boolean((require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).cursorHost(guardSecretValueState.payload)); } catch { /* no prelude: Claude Code */ }
 // Appends one row to this session's hook-blocks ledger, built inside the try: a row that cannot be built or written is
 // lost, never thrown. The callers check `unsetRepo` first.
 function appendRow(build: () => object): void {
   try {
-    const dir = (() => { try { return (require('./layout.mts') as typeof import('./layout.mts')).statsPath(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), ['hook-blocks']); } catch { return pathMod.resolve(process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd(), docsRootEnv(), 'hook-blocks'); } })();
+    const dir = (() => { try { return (require('./layout.mts') as typeof import('./layout.mts')).statsPath(process.env.CLAUDE_PROJECT_DIR || guardSecretValueState.payload.cwd || process.cwd(), ['hook-blocks']); } catch { return pathMod.resolve(process.env.CLAUDE_PROJECT_DIR || guardSecretValueState.payload.cwd || process.cwd(), docsRootEnv(), 'hook-blocks'); } })();
     fs.mkdirSync(dir, { recursive: true });
-    fs.appendFileSync(pathMod.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify(build()) + '\n');
+    fs.appendFileSync(pathMod.join(dir, `${String(guardSecretValueState.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify(build()) + '\n');
   } catch { /* never throws */ }
 }
 function ledgerRow(mode: string, detail: LedgerDetail) {
-  if (unsetRepo) return;
-  if (typeof payload.permission_mode === 'string' && payload.permission_mode) detail = { ...detail, permissionMode: payload.permission_mode };
+  if (guardSecretValueState.unsetRepo) return;
+  if (typeof guardSecretValueState.payload.permission_mode === 'string' && guardSecretValueState.payload.permission_mode) detail = { ...detail, permissionMode: guardSecretValueState.payload.permission_mode };
   appendRow(() => ({
-    ts: new Date().toISOString(), hook: pathMod.basename(ENTRY_FILE), event: payload.hook_event_name || payload.tool_name || '',
-    tool: payload.tool_name || '', agent: payload.agent_id || null, tool_use_id: payload.tool_use_id || null,
+    ts: new Date().toISOString(), hook: pathMod.basename(ENTRY_FILE), event: guardSecretValueState.payload.hook_event_name || guardSecretValueState.payload.tool_name || '',
+    tool: guardSecretValueState.payload.tool_name || '', agent: guardSecretValueState.payload.agent_id || null, tool_use_id: guardSecretValueState.payload.tool_use_id || null,
     mode, reason: `${mode}: ${detail.branch || detail.kind}`, detail, ...(onCursor ? { host: 'cursor' } : {}),
   }));
 }
@@ -1767,7 +1726,7 @@ function collectValues(p: Payload, every: boolean = true): { values: Map<string,
   };
   // 1. the files the command names, at the cwd, the project, each directory it names and each directory a cd leaves
   const dirs: (string | null)[] = [cwd, project];
-  try { const P = shellWrites.parseShell(command) as ParsedShell; dirs.push(...P.cds.map((c) => shellWrites.anchorAt(P.cds, c.index + 1, cwd))); } catch { /* no parse: the cwd and the project */ }
+  try { const P = guardSecretValueState.shellWrites.parseShell(command) as ParsedShell; dirs.push(...P.cds.map((c) => guardSecretValueState.shellWrites.anchorAt(P.cds, c.index + 1, cwd))); } catch { /* no parse: the cwd and the project */ }
   const named = pathFragments(command).flatMap((f) => { try { return candidatePaths(f); } catch { return []; } });
   const isDir = (d: string) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } };
   for (const n of named) for (const d of [cwd, project]) { const at = pathMod.resolve(d, n); if (dirs.length < 16 && isDir(at)) dirs.push(at); }
@@ -1775,7 +1734,7 @@ function collectValues(p: Payload, every: boolean = true): { values: Map<string,
   const dirList = [...new Set(dirs.filter(present))];
   for (const n of named) for (const d of pathMod.isAbsolute(n) ? [''] : dirList) take(pathMod.resolve(d, n), every, 'named');
   // 2. the well-known files, 3. the stores and the key file, 4. credential-named variables
-  const base: Record<string, string> = { home: HOME, config: accountDir(), project };
+  const base: Record<string, string> = { home: guardSecretValueState.HOME, config: accountDir(), project };
   for (const row of WELL_KNOWN) {
     let rels = [row.rel];
     if (row.rel === '.env*') { try { rels = fs.readdirSync(project).filter((n) => /^\.env/i.test(n)); } catch { rels = []; } }
@@ -1783,7 +1742,7 @@ function collectValues(p: Payload, every: boolean = true): { values: Map<string,
   }
   let stores: string[] = [];
   try { stores = denyStores().map((s) => s.file); } catch { /* no chain reader */ }
-  for (const f of stores.concat([project, cwd].flatMap((d) => [d, pathMod.resolve(d, dataRootRel())]).concat(HOME, accountDir()).filter(Boolean).map((d) => pathMod.join(d, KEY_FILE)))) take(f, true, 'store');
+  for (const f of stores.concat([project, cwd].flatMap((d) => [d, pathMod.resolve(d, dataRootRel())]).concat(guardSecretValueState.HOME, accountDir()).filter(Boolean).map((d) => pathMod.join(d, KEY_FILE)))) take(f, true, 'store');
   for (const [k, v] of Object.entries(process.env)) if (SECRET_KEY_RE.test(k) && holdsCredential(k, v)) add(k, v as string, 'env', null);
   return { values, files: [...files] };
 }
@@ -1799,15 +1758,15 @@ function maskText(text: unknown, values: Map<string, ValueSource>): { text: stri
   out = out.split('\n').map((l) => shapes.line(l)).join('\n');
   return { text: out, count: hits.length + shapes.masked(), hits };
 }
-const posted = eventIs(payload, 'PostToolUse');
-if (posted || eventIs(payload, 'PostToolUseFailure')) {
-  const res = payload.tool_response as ToolResponse;
+const posted = eventIs(guardSecretValueState.payload, 'PostToolUse');
+if (posted || eventIs(guardSecretValueState.payload, 'PostToolUseFailure')) {
+  const res = guardSecretValueState.payload.tool_response as ToolResponse;
   const shaped = Boolean(res) && typeof res === 'object' && typeof res.stdout === 'string' && typeof res.stderr === 'string';
   const uniq = (list: unknown[]) => [...new Set(list.filter(Boolean))];
   let files = 0;
   const done: () => never = () => { const ms = spentMs(); if (ms > MASK_SLOW_MS) ledgerRow('probe', { kind: 'mask-slow', ms, files }); process.exit(0); };
   const observe = (text: string) => {
-    const got = collectValues(payload, false);
+    const got = collectValues(guardSecretValueState.payload, false);
     files = got.files.length;
     const { hits } = maskText(text, got.values);
     if (hits.length) ledgerRow('probe', { kind: 'exposure', keys: uniq(hits.map((h) => h.key)).slice(0, 8), count: hits.length, files: uniq(hits.map((h) => h.file)) });
@@ -1815,14 +1774,14 @@ if (posted || eventIs(payload, 'PostToolUseFailure')) {
   };
   if (onCursor) {
     // the second tool name is taken here alone: the shell route's names are decision 17's
-    if (posted && /^(?:Bash|Shell)$/.test(payload.tool_name as string)) observe(shaped ? `${res.stdout}\n${res.stderr}` : String(typeof res === 'string' ? res : payload.tool_output || ''));
+    if (posted && /^(?:Bash|Shell)$/.test(guardSecretValueState.payload.tool_name as string)) observe(shaped ? `${res.stdout}\n${res.stderr}` : String(typeof res === 'string' ? res : guardSecretValueState.payload.tool_output || ''));
     done();
   }
-  if (payload.tool_name !== 'Bash') done();
-  if (!posted) { if (typeof payload.error === 'string') observe(payload.error); done(); }
+  if (guardSecretValueState.payload.tool_name !== 'Bash') done();
+  if (!posted) { if (typeof guardSecretValueState.payload.error === 'string') observe(guardSecretValueState.payload.error); done(); }
   // The web-command guard's clipboard row rides this process: a row of its own would add a node start to every Bash call. What a
   // clipboard reader printed is kept as a page, state only; PowerShell results never reach here, the known miss.
-  try { (require(pathMod.join(import.meta.dirname, 'guard-web-command-command.mts')) as typeof import('./guard-web-command-command.mts')).clipboardFromMasker(payload as never); } catch { /* the web-command files are absent */ }
+  try { (require(pathMod.join(import.meta.dirname, 'guard-web-command-command.mts')) as typeof import('./guard-web-command-command.mts')).clipboardFromMasker(guardSecretValueState.payload as never); } catch { /* the web-command files are absent */ }
   if (res && res.isImage === true) done();
   if (!shaped) {
     const type = res === null ? 'null' : Array.isArray(res) ? 'array' : typeof res;
@@ -1837,7 +1796,7 @@ if (posted || eventIs(payload, 'PostToolUseFailure')) {
   let out: ReturnType<typeof maskText>;
   let err: ReturnType<typeof maskText>;
   try {
-    got = collectValues(payload);
+    got = collectValues(guardSecretValueState.payload);
     files = got.files.length;
     if (spentMs() > MASK_BUDGET_MS) { ledgerRow('probe', { kind: 'mask-withheld' }); answer(WITHHELD, ''); done(); }
     out = maskText(res.stdout, got.values);
@@ -1856,7 +1815,7 @@ if (posted || eventIs(payload, 'PostToolUseFailure')) {
   done();
 }
 
-const input = payload.tool_input || {};
+const input = guardSecretValueState.payload.tool_input || {};
 // A refusal asks where a person can answer and denies where nobody can (blockCall); no receipt opens one (swap 1).
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
 function blockCall(input: Payload, cls: string, text: string, route?: string) {
@@ -1865,7 +1824,7 @@ function blockCall(input: Payload, cls: string, text: string, route?: string) {
   catch { process.stderr.write(text); }
   process.exit(code); // guard-ask: blockCall exit
 }
-const refuse = (cls: string, msg: string, route?: string) => blockCall(payload, cls, msg, route);
+const refuse = (cls: string, msg: string, route?: string) => blockCall(guardSecretValueState.payload, cls, msg, route);
 // The store's values reach a command through --with-sensitive, which alfred-security.md says the denial names; a key
 // file's never do (--with-sensitive reads the data-root store alone).
 const runHint = (file: string) => (isStoreName(realOf(file)) && baseOf(realOf(file)) !== KEY_FILE
@@ -1902,10 +1861,10 @@ function shortLivedFetch(raw: string): ShortLink[] | null {
 }
 // One MEASUREMENT row per passed fetch: the host, the seconds left and the kind - never the token.
 function shortLivedRow(links: ShortLink[]) {
-  if (unsetRepo) return;
+  if (guardSecretValueState.unsetRepo) return;
   appendRow(() => ({
-    ts: new Date().toISOString(), hook: pathMod.basename(ENTRY_FILE), event: payload.hook_event_name || payload.tool_name || '',
-    tool: payload.tool_name || '', mode: 'probe', kind: 'short-lived-link', reason: 'probe: a fetch of a short-lived link passed the literal check',
+    ts: new Date().toISOString(), hook: pathMod.basename(ENTRY_FILE), event: guardSecretValueState.payload.hook_event_name || guardSecretValueState.payload.tool_name || '',
+    tool: guardSecretValueState.payload.tool_name || '', mode: 'probe', kind: 'short-lived-link', reason: 'probe: a fetch of a short-lived link passed the literal check',
     detail: { links: links.map((l) => ({ host: l.host, seconds: l.seconds, kind: l.kind, key: l.key })) },
   }));
 }
@@ -1941,21 +1900,21 @@ const isStoreName = (f: string) => { const b = baseOf(f); return b === LEGACY_SE
 function shellEntries(command: string, cwd: string): ShellEntry[] {
   const out: ShellEntry[] = [];
   const read = (raw: string, dir: string) => {
-    const scan = shellWrites.scanShell(raw, { cwd: dir, files: false });
+    const scan = guardSecretValueState.shellWrites.scanShell(raw, { cwd: dir, files: false });
     // `expand`: a word as the shared reader expands it where it stands - a name the command assigned a literal, `$PWD` after a cd
-    const sh = { text: scan.command, P: shellWrites.parseShell(scan.command), cwd: dir, expand: scan.expandVars };
-    for (const e of shellWrites.commandWords(sh.text, sh.P)) out.push(Object.assign(e, { sh, argv: e.argv.map(String) }) as unknown as ShellEntry);
+    const sh = { text: scan.command, P: guardSecretValueState.shellWrites.parseShell(scan.command), cwd: dir, expand: scan.expandVars };
+    for (const e of guardSecretValueState.shellWrites.commandWords(sh.text, sh.P)) out.push(Object.assign(e, { sh, argv: e.argv.map(String) }) as unknown as ShellEntry);
   };
   try {
     read(command, cwd);
-    for (const s of shellWrites.carriedScripts(command, { cwd, files: false })) read(s.text, s.cwd || cwd);
+    for (const s of guardSecretValueState.shellWrites.carriedScripts(command, { cwd, files: false })) read(s.text, s.cwd || cwd);
   } catch { /* what was read stands */ }
   return out;
 }
 // The directory an earlier `cd` / `pushd` of the same text leaves at this command word; a cd it cannot follow
 // (`cd -`, an unexpanded variable) is no anchor, so the judgement stays where it was.
 function anchorFor(entry: ShellEntry, cwd: string): string | null {
-  try { const a = shellWrites.anchorAt(entry.sh.P.cds, entry.at, entry.sh.cwd) || entry.sh.cwd; return a && a !== cwd ? a : null; } catch { return null; }
+  try { const a = guardSecretValueState.shellWrites.anchorAt(entry.sh.P.cds, entry.at, entry.sh.cwd) || entry.sh.cwd; return a && a !== cwd ? a : null; } catch { return null; }
 }
 // The credential files one command word's own words name: each argv word (an option's `=value` side and a `rev:path`'s path too) and each
 // input redirect's target, resolved through candidatePaths at the default anchors and the cd's. `left` is the
@@ -1965,7 +1924,7 @@ function namedBy(entry: ShellEntry, cwd: string, left: { n: number }): string[] 
   const argv = entry.argv;
   if (baseOf(argv[0] || '') === pathMod.basename(ENTRY_FILE) && OWN_MODES.includes(argv[1] as string)) return [];
   const words = argv.slice();
-  for (const r of entry.cmd.redirs) if (r.op === '<' && r.target) words.push(shellWrites.dequote(entry.sh.text.slice(r.target.s, r.target.e)));
+  for (const r of entry.cmd.redirs) if (r.op === '<' && r.target) words.push(guardSecretValueState.shellWrites.dequote(entry.sh.text.slice(r.target.s, r.target.e)));
   // On Windows a relative path's backslash is the separator the model meant (`.claude\settings.json`): Git Bash drops
   // it, and the shared reader keeps it only for a drive or UNC path - so each such word is tried as written too.
   if (process.platform === 'win32') {
@@ -1974,7 +1933,7 @@ function namedBy(entry: ShellEntry, cwd: string, left: { n: number }): string[] 
     for (const r of entry.cmd.redirs) if (r.op === '<' && r.target) asWritten(entry.sh.text.slice(r.target.s, r.target.e));
   }
   const out = [];
-  cwdAnchor = anchorFor(entry, cwd);
+  guardSecretValueState.cwdAnchor = anchorFor(entry, cwd);
   for (const w of words) {
     if (left.n-- <= 0) break;
     const cut = w.search(/[=:]/); // an option's `=value` side, a `rev:path`
@@ -1985,7 +1944,7 @@ function namedBy(entry: ShellEntry, cwd: string, left: { n: number }): string[] 
         if (isStoreName(f) || isEngine(f) || secretIn(f)) out.push(f);
     }
   }
-  cwdAnchor = null;
+  guardSecretValueState.cwdAnchor = null;
   return out;
 }
 // THE STORE CHECK (ruling 6): the store stays model-blind. A copy, move, link, archive or `git add` NAMING it is
@@ -2020,9 +1979,9 @@ function storeCarry(command: string, cwd: string, sh: ShellEntry[] = shellEntrie
     if (spec.dest && t < 0 && ops.length > 1) ops = ops.slice(0, -1);
     const tree = Boolean(spec.tree) && argv.some((w) => (spec.tree as RegExp).test(w));
     const left = excluded.map((x) => x.replace(/^\.\//, '').replace(/\/?\**$/, '')).filter(Boolean);
-    cwdAnchor = anchorFor(e, cwd);
+    guardSecretValueState.cwdAnchor = anchorFor(e, cwd);
     // the operand as written first, as resolveFile takes it (B8-RG1)
-    const paths = (op: string) => { try { return [nativePath(op), ...candidatePaths(op)].flatMap((p) => (pathMod.isAbsolute(p) ? [p] : anchorDirs().map((d) => pathMod.join(d, p)))); } catch { return []; } };
+    const paths = (op: string) => { try { return [guardSecretValueState.nativePath(op), ...candidatePaths(op)].flatMap((p) => (pathMod.isAbsolute(p) ? [p] : anchorDirs().map((d) => pathMod.join(d, p)))); } catch { return []; } };
     let hit: string | null | undefined = null;
     for (const op of ops.flatMap((w) => { const x = e.sh.expand(w, e.at); return x !== w ? [w, x] : [w]; })) {
       hit = storeNameTests(op).MENTION.test(op) ? op : paths(op).find((p) => {
@@ -2033,7 +1992,7 @@ function storeCarry(command: string, cwd: string, sh: ShellEntry[] = shellEntrie
       });
       if (hit) break;
     }
-    cwdAnchor = null;
+    guardSecretValueState.cwdAnchor = null;
     if (hit) return baseOf(realOf(hit)) === KEY_FILE ? `Blocked: this command copies or moves a key file (${KEY_FILE}) - every value in it is a credential, and a copy\nputs them where the chat can read.\n${presenceHint(realOf(hit))}` : storeRefusal();
   }
   return null;
@@ -2046,7 +2005,7 @@ function storeCarry(command: string, cwd: string, sh: ShellEntry[] = shellEntrie
 const COMPARE_VERBS = new Set(['diff', 'sdiff', 'cmp']);
 const ENCODE_VERBS = new Set(['base64', 'xxd', 'od', 'hexdump', 'rev', 'fold']);
 const isCompare = (e: ShellEntry) => COMPARE_VERBS.has(e.name) || (e.name === 'git' && e.argv.includes('diff') && e.argv.includes('--no-index'));
-if (isShellTool(payload.tool_name)) {
+if (isShellTool(guardSecretValueState.payload.tool_name)) {
   const raw = String(input.command || '');
   // A credential-shaped literal typed into a command is already in the transcript as the call's own
   // input; blocking still keeps it out of a file, a header and a remote, and names the rule. Judged
@@ -2064,7 +2023,7 @@ if (isShellTool(payload.tool_name)) {
   // (its output is the values transformed), a send off the machine, or a print in the mode no masker covers (coreMode);
   // a copy, a move, a presence check or a template (`.env.example`) runs unasked (the user's ruling, 2026-11-19, on the
   // hooks audit's Q6: never a block, never a prompt for a safe command, an honest recommendation).
-  if (!shellWrites) {
+  if (!guardSecretValueState.shellWrites) {
     const secretWord = (a: string) => { const x = a.replace(/^['"@<]+|['"]+$/g, ''); return !TEMPLATE_FILE.test(x)
       && (storeNameTests(x).MENTION.test(x) || x.includes(KEY_FILE) || /(?:^|[\\/])\.(?:env|secrets)(?:\.[\w-]+)?$/i.test(x)); };
     // a print of a secret FILE: for grep, rg, awk and sed the first word past the options is the pattern or the script,
@@ -2087,8 +2046,8 @@ if (isShellTool(payload.tool_name)) {
         leak = 'This encodes or compares a secret file, and that output is the values transformed, which no masker can hide';
       else if (segs.some((w) => ['curl', 'wget', 'scp', 'nc', 'rsync', 'sftp'].includes(String(w[0] || '').toLowerCase()) && w.slice(1).some(secretWord)))
         leak = 'This sends a secret file off this machine';
-      else if (segs.some(printsSecret) && (coreMode(payload) || segs.length > 1))
-        leak = coreMode(payload) ? 'This prints a secret file, and in this session no masker hides the values, so they stay in this transcript'
+      else if (segs.some(printsSecret) && (coreMode(guardSecretValueState.payload) || segs.length > 1))
+        leak = coreMode(guardSecretValueState.payload) ? 'This prints a secret file, and in this session no masker hides the values, so they stay in this transcript'
           : 'This prints a secret file into another command, and the masker covers only a print that stands alone';
       if (leak) break;
     }
@@ -2098,7 +2057,7 @@ if (isShellTool(payload.tool_name)) {
     }
     process.exit(0);
   }
-  const cwd = payload.cwd || process.cwd();
+  const cwd = guardSecretValueState.payload.cwd || process.cwd();
   const sh = shellEntries(raw, cwd);
   const carried = storeCarry(raw, cwd, sh);
   if (carried) {
@@ -2112,15 +2071,15 @@ if (isShellTool(payload.tool_name)) {
   const named: Map<ShellEntry, string[]> = new Map();
   const namedOf = (e: ShellEntry) => { if (!named.has(e)) named.set(e, namedBy(e, cwd, left)); return named.get(e) as string[]; };
   const deny = (branch: string, file: string, why: string, route: string = `node "${ENTRY_FILE}" --redacted "${file}"`) => { global.BLOCK_DETAIL = { branch, matched: baseOf(file) }; refuse('route', `Blocked: ${why}\n${presenceHint(file)}`, route); };
-  if (coreMode(payload)) {
+  if (coreMode(guardSecretValueState.payload)) {
     for (const e of sh) {
       const f = namedOf(e)[0];
-      if (f) deny('core', f, `this command names a credential file (${baseOf(f)}) on a route whose output cannot be masked - Cursor, PowerShell, Monitor,\na background run, or a Claude Code under ${MASKER_FLOOR}. Nothing ran.`, (payload.tool_input || {}).run_in_background === true ? 'run it in the foreground (its output comes back masked)' : undefined);
+      if (f) deny('core', f, `this command names a credential file (${baseOf(f)}) on a route whose output cannot be masked - Cursor, PowerShell, Monitor,\na background run, or a Claude Code under ${MASKER_FLOOR}. Nothing ran.`, (guardSecretValueState.payload.tool_input || {}).run_in_background === true ? 'run it in the foreground (its output comes back masked)' : undefined);
     }
     process.exit(0);
   }
   for (const e of sh) {
-    const print = shellWrites.printedFiles(e.name, e.argv);
+    const print = guardSecretValueState.shellWrites.printedFiles(e.name, e.argv);
     const encodes = ENCODE_VERBS.has(e.name);
     if (!print && !encodes && !isCompare(e)) continue;
     // an encoder reads what an earlier stage of its own pipeline prints
@@ -2161,13 +2120,13 @@ function askOrDeny(file: string, key: string) {
   const what = `holds a credential under \`${key}\``;
   const presence = `node "${ENTRY_FILE}" --presence "${file}" [KEY ...]`;
   let nobody = true; // no prelude reads as nobody: deny
-  try { nobody = !(require('./hook-prelude.mts') as Prelude).canAsk(payload, process.env); } catch { /* no prelude: deny */ }
+  try { nobody = !(require('./hook-prelude.mts') as Prelude).canAsk(guardSecretValueState.payload, process.env); } catch { /* no prelude: deny */ }
   if (nobody) refuse('route', `Blocked: Read of ${file}, which ${what} - nobody can answer an ask here, and the value would enter the transcript permanently. Presence: ${presence}; the user opens the file.\n`, presence);
   // The exit wrapper writes this block's ONE row - the decision, the class and the call id - with this branch as its detail;
   // the stop contract reads an ask there as the consent to the Read (askedExposure).
   global.BLOCK_DETAIL = { branch: 'read', file: pathMod.basename(file) };
   // The helper's own prompt (its label, its recommendation, the presence route for the model on a decline) around this sentence.
-  const verdict = (require('./hook-prelude.mts') as Prelude).blockVerdict(payload, `Read of ${file}: it ${what}, and allowing it puts the value in this transcript permanently.\nPresence only: ${presence}\n`, { guard: 'guard-secret-value', cls: 'route', route: `node "${ENTRY_FILE}" --redacted "${file}", or --presence "${file}" [KEY ...]` });
+  const verdict = (require('./hook-prelude.mts') as Prelude).blockVerdict(guardSecretValueState.payload, `Read of ${file}: it ${what}, and allowing it puts the value in this transcript permanently.\nPresence only: ${presence}\n`, { guard: 'guard-secret-value', cls: 'route', route: `node "${ENTRY_FILE}" --redacted "${file}", or --presence "${file}" [KEY ...]` });
   process.stdout.write(JSON.stringify({ hookSpecificOutput: verdict.hookSpecificOutput }));
   process.exit(0);
 }
@@ -2175,7 +2134,7 @@ function askOrDeny(file: string, key: string) {
 // The settings.json permissions.deny already stops a Read of the ACCOUNT files by path; this is the
 // content-judged complement for everything the path list cannot name - a project settings.json
 // holding a misplaced token, a dotenv, an appsettings.json.
-if (payload.tool_name === 'Read') {
+if (guardSecretValueState.payload.tool_name === 'Read') {
   const file = resolveFile(String(input.file_path || ''));
   // a window (`offset` / `limit`) of a file past MAX_BYTES is judged on its own lines (HK-07); a smaller file whole
   const window = input.offset != null || input.limit != null ? { offset: input.offset, limit: input.limit } : null;
@@ -2189,8 +2148,8 @@ if (payload.tool_name === 'Read') {
 // base64 of any file, a `.env` included), and `read_multiple_files` by `paths` (the server's README). Each path takes the Read judgement, a `head` as a window from line 1; matched by the tool's
 // name under any registration, since the stack ships no server. A listing or a file's facts print no content.
 const FS_READ_TOOL = /^mcp__.+__(?:read_file|read_text_file|read_multiple_files|read_media_file)$/;
-if (FS_READ_TOOL.test(String(payload.tool_name || ''))) {
-  const many = /__read_multiple_files$/.test(String(payload.tool_name));
+if (FS_READ_TOOL.test(String(guardSecretValueState.payload.tool_name || ''))) {
+  const many = /__read_multiple_files$/.test(String(guardSecretValueState.payload.tool_name));
   const paths = many ? (Array.isArray(input.paths) ? input.paths : []) : [input.path];
   const head = Number(input.head);
   const window = !many && Number.isInteger(head) && head > 0 ? { offset: 1, limit: head } : null;
@@ -2199,7 +2158,7 @@ if (FS_READ_TOOL.test(String(payload.tool_name || ''))) {
     const key = file && secretIn(file, window);
     if (key) {
       global.BLOCK_DETAIL = { branch: 'mcp-file-read', matched: pathMod.basename(file).slice(0, 40) };
-      refuse('route', `Blocked: ${String(payload.tool_name).replace(/^mcp__.+__/, '')} of ${file}, which holds a credential under \`${key}\` - a`
+      refuse('route', `Blocked: ${String(guardSecretValueState.payload.tool_name).replace(/^mcp__.+__/, '')} of ${file}, which holds a credential under \`${key}\` - a`
         + ` filesystem server returns the file's text to the chat, the same value read a Read is refused.\n` + presenceHint(file), `node "${ENTRY_FILE}" --redacted "${file}"`);
     }
   }
@@ -2269,7 +2228,7 @@ function walkCredentialFile(root: string, tool: ToolInput): string | null {
 // pattern happened to select non-credential keys. Only the CONTENT mode prints values;
 // `files_with_matches` (the default) and `count` return a path or a number and are never blocked,
 // which keeps 'does this file mention SENTRY_SLUG' a free question.
-if (payload.tool_name === 'Grep') {
+if (guardSecretValueState.payload.tool_name === 'Grep') {
   // The Bash route blocks a credential-shaped LITERAL typed into the command; the Grep tool takes
   // the same literal in `pattern` and nothing judged it, so the value the shell route refuses was
   // free through the search tool. The pattern is the call's own input and lands in the transcript
@@ -2290,7 +2249,7 @@ if (payload.tool_name === 'Grep') {
     const file = target ? resolveFile(target) : null;
     let dir = null;
     if (target && !file) {
-      for (const p of [nativePath(target), ...candidatePaths(target)]) {
+      for (const p of [guardSecretValueState.nativePath(target), ...candidatePaths(target)]) {
         for (const c of pathMod.isAbsolute(p) ? [p] : anchorDirs().map((d) => pathMod.join(d, p))) { try { if (!dir && fs.statSync(c).isDirectory()) dir = c; } catch { /* next anchor */ } }
       }
     }
@@ -2305,7 +2264,7 @@ if (payload.tool_name === 'Grep') {
           `node "${ENTRY_FILE}" --redacted "${file}" --note-to-stderr | grep -n '<pattern>'`);
       }
     } else if (!target || dir) {
-      const hit = walkCredentialFile(dir || (typeof payload.cwd === 'string' && payload.cwd ? payload.cwd : process.env.CLAUDE_PROJECT_DIR || process.cwd()), input);
+      const hit = walkCredentialFile(dir || (typeof guardSecretValueState.payload.cwd === 'string' && guardSecretValueState.payload.cwd ? guardSecretValueState.payload.cwd : process.env.CLAUDE_PROJECT_DIR || process.cwd()), input);
       if (hit) {
         refuse('route', `Blocked: Grep -> content over a directory reaches ${hit}, which holds a credential under \`${secretIn(hit)}\`, and the pattern matches a line of it.\n` +
           `A content-mode Grep is refused on ANY line of a credential file - a narrower pattern that still matches a line of\n` +

@@ -21,6 +21,8 @@ const copied = (file: string, args = '') => ({ type: 'command', command: `"$CLAU
 const onEvent = (event: string, matcher: string | undefined, ...hooks: unknown[]) => ({ hooks: { [event]: [{ ...(matcher === undefined ? {} : { matcher }), hooks }] } });
 // the prelude and its parts: a copied dispatcher loads the prelude beside it, and a missing part throws ERR_MODULE_NOT_FOUND
 const preludeFiles = fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((name) => /^hook-prelude(-[a-z]+)?\.mts$/.test(name));
+// the secret guard's command file and every part split out of it: a copy missing one fails to load
+const secretValueFiles = fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((name) => /^guard-secret-value-[a-z]+\.mts$/.test(name));
 const bash = (command: string) => ({ tool_name: 'Bash', tool_input: { command } });
 const DOTENV = 'API_KEY=sk-live-abcdef1234567890abcdef12\n';
 // The manifest rows of `file` the copy route wires on its own events (@Event) and on every MCP server (^mcp__), as <file>::<matcher>.
@@ -96,7 +98,7 @@ function copyRouteSettings(specs: string[])
 
 test('HK-02 legitimate twin: the copy route\'s own wiring and files still stand the plugin copy down (no double run)', () => {
     const wired = copyRouteSettings(['shell-guards.js::Bash|PowerShell|Monitor', 'file-guards.js::Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob', ...ownRows('guard-secret-value.js')]);
-    const p = twinProject({ settings: wired, files: ['shell-guards.js', 'shell-guards-command.mts', 'file-guards.js', 'guard-secret-value.js', 'guard-secret-value-command.mts', 'guard-catastrophic-rm.js', 'guard-catastrophic-rm-command.mts', 'guard-catastrophic-rm-types.mts', 'guard-catastrophic-rm-base.mts', 'guard-catastrophic-rm-target.mts', 'guard-catastrophic-rm-runtime.mts', 'guard-catastrophic-rm-loss.mts',
+    const p = twinProject({ settings: wired, files: ['shell-guards.js', 'shell-guards-command.mts', 'file-guards.js', 'guard-secret-value.js', ...secretValueFiles, 'guard-catastrophic-rm.js', 'guard-catastrophic-rm-command.mts', 'guard-catastrophic-rm-types.mts', 'guard-catastrophic-rm-base.mts', 'guard-catastrophic-rm-target.mts', 'guard-catastrophic-rm-runtime.mts', 'guard-catastrophic-rm-loss.mts',
         'guard-protected-force-push-command.mts', 'guard-protected-force-push-types.mts', 'guard-protected-force-push-refs.mts', 'guard-protected-force-push-git.mts', 'guard-protected-force-push-head.mts', 'guard-protected-force-push-judge.mts', ...preludeFiles, 'shell-writes.mts', 'shell-writes-state.mts', 'shell-writes-constants.mts', 'shell-writes-lex.mts', 'shell-writes-quote.mts', 'shell-writes-walk.mts', 'shell-writes-words.mts', 'shell-writes-rules.mts', 'shell-writes-verbs.mts', 'shell-writes-interp.mts', 'shell-writes-carried.mts', 'shell-writes-scripts.mts', 'shell-writes-make.mts', 'shell-writes-vars.mts', 'shell-writes-alias.mts', 'shell-writes-git.mts'] });
     try
     {
@@ -258,7 +260,7 @@ test('HK-02: a guard the plugin dispatcher runs in-process yields only to a twin
     for (const settings of [onEvent('PreToolUse', 'Nothing', copied('guard-catastrophic-rm.js'), copied('guard-secret-value.js')),
         onEvent('SessionStart', undefined, copied('guard-catastrophic-rm.js'), copied('guard-secret-value.js'))])
     {
-        const p = twinProject({ settings, files: ['guard-catastrophic-rm.js', 'guard-secret-value.js', 'guard-secret-value-command.mts'] });
+        const p = twinProject({ settings, files: ['guard-catastrophic-rm.js', 'guard-secret-value.js', ...secretValueFiles] });
         try
         {
             assert.strictEqual(dispatch(p, 'shell-guards.js', bash('rm -rf ~'), ['guard-catastrophic-rm']).status, 2, JSON.stringify(settings));
@@ -271,7 +273,7 @@ test('HK-02: a guard the plugin dispatcher runs in-process yields only to a twin
 });
 
 test('HK-02: standDown carries the narrowed twin rule, and a copied hook still never yields', () => {
-    const p = twinProject({ settings: onEvent('PreToolUse', 'Nothing', copied('guard-secret-value.js')), files: ['guard-secret-value.js', 'guard-secret-value-command.mts'] });
+    const p = twinProject({ settings: onEvent('PreToolUse', 'Nothing', copied('guard-secret-value.js')), files: ['guard-secret-value.js', ...secretValueFiles] });
     try
     {
         assert.strictEqual(standDown('guard-secret-value', p.env, ['node', 'x.js']), false, 'a protective guard never stands down for a twin that does not cover it');

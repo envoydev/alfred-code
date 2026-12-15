@@ -363,8 +363,8 @@ test('the Git Bash mount-path translation has ONE home, shell-writes.mts, which 
     assert.doesNotMatch(src, /const MOUNT_RE =/, `${f} keeps no inline copy`);
     // Destructured straight from the require, or from the module it binds first (guard-secret-value since audit
     // 2026-10-30 T2 takes shellVars and printedFiles from the same require).
-    assert.match(src, /nativePath \} = (?:require\([^)]*shell-writes\.mts'\)\)|shellWrites\))/, `${f} requires it`);
-    if (/nativePath \} = shellWrites\)/.test(src)) assert.match(src, /shellWrites = require\([^)]*shell-writes\.mts'\)\)/, `${f} binds shellWrites to shell-writes.mts`);
+    assert.match(src, /nativePath \} = (?:require\([^)]*shell-writes\.mts'\)\)|(?:\w+\.)?shellWrites\))/, `${f} requires it`);
+    if (/nativePath \} = (?:\w+\.)?shellWrites\)/.test(src)) assert.match(src, /shellWrites = require\([^)]*shell-writes\.mts'\)\)/, `${f} binds shellWrites to shell-writes.mts`);
   }
   const rules = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'shared-rules.json'), 'utf8'));
   assert.ok(!JSON.stringify(rules).includes('"gitbash-mount-path"'), 'the pin that held the copies together is retired');
