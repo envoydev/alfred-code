@@ -1,0 +1,231 @@
+// guard-config-protection-switches.mts - SYS-01's reading of the settings files: which files are watched, the off-list and the twin entries each holds, and the state a write carries.
+// Every value it reads is a field of the per-run cell (guard-config-protection-state.mts); the part keeps no state of its own.
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import path from 'node:path';
+import { layout, prelude, reader } from './guard-config-protection-base.mts';
+import { appliedChange, type Edit, foldCase, offListText, real, stripJsonComments, type ToolInput } from './guard-config-protection-helpers.mts';
+import { guardConfigProtectionState } from './guard-config-protection-state.mts';
+import type { Hit, Prelude, Scan, SettingsState, State, Watched, WatchedFile } from './guard-config-protection-types.mts';
+const require = createRequire(import.meta.url);
+
+export const resolveIn = (p: unknown) => path.resolve(guardConfigProtectionState.CWD, guardConfigProtectionState.nativePath(p));
+
+// A filesystem server the user registers (audit 2026-11-03 SYS-02; HK-26 gave the secret guard its read route): the
+// reference server's schemas (@modelcontextprotocol/server-filesystem, src/filesystem/server.ts in
+// github.com/modelcontextprotocol/servers, read 2026-11-03) - `write_file` { path, content } is judged as a Write,
+// `edit_file` { path, edits: [{ oldText, newText }], dryRun } as an edit (each first exact match replaced, lib.ts
+// applyFileEdits; a dry run writes nothing, and an oldText the file does not hold falls back to the fragments, the file
+// tool's rule), and `move_file` { source, destination } by what it removes and what it lands. Matched by the tool's
+// name under any registration; a relative path is read at the project root and a leading `~` expanded, as the server
+// does (lib.ts validatePath). A field that is no string names no file.
+export const FS_WRITE_TOOL = /^mcp__.+__(?:write_file|edit_file|move_file)$/;
+export const fsPath = (p: unknown): string | null => {
+  if (typeof p !== 'string' || !p.trim()) return null;
+  const home = (require('os') as typeof import('os')).homedir();
+  const n = guardConfigProtectionState.nativePath(p === '~' || /^~[\\/]/.test(p) ? (home ? path.join(home, p.slice(1)) : p) : p);
+  return path.resolve(guardConfigProtectionState.ROOT, n);
+};
+
+// ---- SYS-01 (system audit 2026-11-03, BLOCKER): a write that switches a PROTECTIVE guard off --------------------------
+// The hooks read their off-list (the HOOKS_OFF csv) from the settings `env` (hook-prelude.mts GATE 1: layout.mts applies the project's
+// settings.local.json and settings.json at every hook start, and Claude Code hands each hook the env of the user, project,
+// local - the repository root's since 2.1.211 - and managed files), and Claude Code's `disableAllHooks: true` stands every
+// hook down. So a write adding the rm, secret or force-push guard (hook-prelude.mts PROTECTIVE) to the csv, or
+// setting disableAllHooks, stood that guard down from the next call on, and no guard judged it (replayed under
+// bypassPermissions). Such a write is asked about (a deny where nobody can answer) on every route this guard covers - a file tool and a filesystem
+// server judged on the file it leaves, a shell write on the JSON it carries (a heredoc body, a quoted literal, a copied
+// file) and by name for the rest, an in-place sed applied in memory - and no receipt and no chat yes opens it: the
+// permission prompt asks each time. It runs before every stand-down - the csv (naming this guard first would open the protective
+// ones), `minimal`, a repo never set up (no block row there, R86), a Cursor payload, the old CONFIG_PROTECT=0. Removing a
+// guard from the list, or any other key, passes. Not read: `.variables` (layout.mts never reads HOOKS_OFF there, D7) and a
+// workspace member's files (they hand a child `<hook>:<part>` entries only, and no protective guard has a part). Review fix
+// pass run B: a copy, move, link, install, rsync, Copy-Item or tar / unzip extract is judged by the watched files it LANDS
+// (landedAt below; a folder destination takes the source's last name), content it cannot read asks, `sponge` writes, a
+// new hooks entry wiring a copied twin (TWIN_GUARDED) is a switch-off, and so is a twin file written while the plugin route
+// is live. Ceilings: a destination or a value the shell computes, a runtime script that builds the JSON, a git checkout or
+// clone laying a settings file down, and another extract tool. The core switched off in `enabledPlugins` or by the CLI is
+// THE PLUGIN SWITCH-OFF, below.
+const PROTECTIVE_GUARDS = (() => { try { return [...(prelude as Prelude).PROTECTIVE]; } catch { return ['guard-catastrophic-rm', 'guard-secret-value', 'guard-protected-force-push', 'guard-web-command']; } })();
+const RENAMED_HOOKS: Record<string, string> = (prelude && prelude.HOOK_RENAMED) || {};
+export const under = (dir: string, file: string): string | null => { const r = path.relative(dir, file); return r !== '' && !r.startsWith('..') && !path.isAbsolute(r) ? r.split(path.sep).join('/') : null; };
+export const shownAs = (file: string): string => { const r = real(file); const inRoot = under(real(guardConfigProtectionState.ROOT), r); if (inRoot) return inRoot; const inHome = guardConfigProtectionState.HOME_DIR ? under(real(guardConfigProtectionState.HOME_DIR), r) : null; return inHome ? `~/${inHome}` : r; };
+export const accountDir = () => process.env.CLAUDE_CONFIG_DIR || (guardConfigProtectionState.HOME_DIR ? path.join(guardConfigProtectionState.HOME_DIR, '.claude') : '');
+// The settings file `abs` is, as { abs, shown }, or null: the project's two, the repository root's local one Claude Code
+// reads for a sub-folder or a worktree (layout.mts localSettingsFile), the account's, the managed file and its drop-ins.
+export function settingsAt(abs: string): WatchedFile | null {
+  if (!guardConfigProtectionState.watched) {
+    guardConfigProtectionState.watched = { files: new Map(), dropIns: null };
+    const add = (file: string | null | undefined) => { if (file) (guardConfigProtectionState.watched as Watched).files.set(foldCase(real(file)), shownAs(file)); };
+    add(path.join(guardConfigProtectionState.ROOT, '.claude', 'settings.json'));
+    add(path.join(guardConfigProtectionState.ROOT, '.claude', 'settings.local.json'));
+    try { add(layout && layout.localSettingsFile(guardConfigProtectionState.ROOT)); } catch { /* no repository */ }
+    const account = accountDir();
+    if (account) add(path.join(account, 'settings.json'));
+    try {
+      const managed = layout && layout.managedSettingsFile(process.platform);
+      if (managed) { add(managed); guardConfigProtectionState.watched.dropIns = foldCase(real(path.join(path.dirname(managed), 'managed-settings.d'))); }
+    } catch { /* no managed path */ }
+  }
+  const r = real(abs);
+  const shown = guardConfigProtectionState.watched.files.get(foldCase(r));
+  if (shown) return { abs: r, shown };
+  if (guardConfigProtectionState.watched.dropIns && /\.json$/i.test(r) && foldCase(path.dirname(r)) === guardConfigProtectionState.watched.dropIns) return { abs: r, shown: r };
+  return null;
+}
+export const readOr = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
+const offEntry = (e: unknown): string => { const n = String(e).trim().toLowerCase().replace(/\.js$/, ''); return RENAMED_HOOKS[n] || n; };
+// THE COPIED TWIN (review fix pass run B M2): hook-prelude.mts yieldToCopiedTwin stands a plugin hook down beside a copy at
+// `<project>/.claude/hooks/<hook>.js` that a project settings entry wires - the copy route's own shape. A hooks entry
+// naming the shell or file dispatcher, a protective guard or the cross-project guard (whose transcript rule every
+// security receipt rests on) under `.claude/hooks/` therefore switches the plugin's guard off once the file is there,
+// and the file stands it down once an entry names it. The installer writes both through its own process on the copy
+// route (`ALFRED_CODE_HOOKS_VIA_PLUGIN=false`), never through a tool this guard judges, so only the model's writes ask.
+const TWIN_GUARDED = [...new Set(['shell-guards', 'file-guards', ...PROTECTIVE_GUARDS, 'guard-cross-project-write'])];
+const TWIN_RE = new RegExp(`(?:^|[\\\\/"'\\s=])\\.claude[\\\\/]+hooks[\\\\/]+(${TWIN_GUARDED.join('|')})\\.js(?![\\w.-])`, 'gi');
+const twinNames = (text: unknown): Set<string> => new Set([...String(text || '').matchAll(TWIN_RE)].map((m) => (m[1] as string).toLowerCase()));
+// Every hook command a settings object wires, whatever the event or matcher (the twin rule's own reading is narrower).
+function wiredTwins(data: { hooks?: unknown } | null | undefined): Set<string> {
+  const out: Set<string> = new Set();
+  const hooks = data && data.hooks && typeof data.hooks === 'object' && !Array.isArray(data.hooks) ? data.hooks : {};
+  for (const blocks of Object.values(hooks)) for (const block of Array.isArray(blocks) ? blocks : [])
+    for (const h of block && Array.isArray(block.hooks) ? block.hooks : []) if (h && typeof h.command === 'string') for (const n of twinNames(h.command)) out.add(n);
+  return out;
+}
+// THE PLUGIN SWITCH-OFF (SYS-01b; a side agent's note, the user's design of 2026-11-03): `enabledPlugins` holding the core
+// `alfred-code@<key>` at false - or a file that enabled it no longer enabling it, since a dropped key loads nothing
+// (docs/plugin-cli-evidence.md S29) - stands EVERY Alfred Code guard down from the next session, wider than any off-list
+// entry; so do `claude plugin disable|uninstall|remove` of the core and `disable --all` (pluginCliOff, below). The same ask.
+// A reinstall or re-enable of the core later in the same command is no switch-off (the
+// update notes' same-version re-release). Ceilings: a scoped `claude plugin marketplace remove` of the core's marketplace,
+// and a dropped key on a route that cannot parse the file it leaves (a fragment, a shell write by name).
+export const CORE_PLUGIN = 'alfred-code';
+export const isCoreId = (k: unknown): boolean => (String(k).split('@')[0] as string).toLowerCase() === CORE_PLUGIN;
+// The core's key named `false`, by text: `"alfred-code@envoydev": false`, `["alfred-code@envoydev"] = false`.
+const CORE_FALSE_RE = new RegExp(`(?<![\\w-])${CORE_PLUGIN}(?:@[\\w.-]+)?["'\\]\\s]*[:=]\\s*["']?false\\b`, 'i');
+// What a settings text switches off - { off: the protective guards its csv names, all: disableAllHooks is true, twins: the
+// guarded hooks it wires a copied twin of, core: enabledPlugins holds the core at false, coreOn: the core keys it holds at
+// true } - read as JSON (a BOM, comments and trailing commas forgiven), or null when it is no object.
+// Mode commands v2: auto-run is the user's typed word, so a write that leaves the variable at 1 is never the model's.
+export const [AUTO_RUN_KEY, AUTO_RUN_DENY] = [layout?.AUTO_RUN_KEY || 'ALFRED_CODE_AUTO_RUN', 'auto-run is turned on by typing /alfred-code:mode:auto-run on, never by a write'];
+const AUTO_RUN_RE = new RegExp(`${AUTO_RUN_KEY}["'\\\\\\s]*[:=]\\s*["']?1(?![\\w.])`);
+export function offState(text: unknown): SettingsState | null {
+  const src = String(text == null ? '' : text).replace(/^\uFEFF/, '');
+  let data = null;
+  for (const t of [src, stripJsonComments(src).replace(/,(\s*[}\]])/g, '$1')]) { try { data = JSON.parse(t); break; } catch { data = null; } }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
+  const env = data.env && typeof data.env === 'object' && !Array.isArray(data.env) ? data.env : {};
+  const csv = offListText(env);
+  const plugins = data.enabledPlugins && typeof data.enabledPlugins === 'object' && !Array.isArray(data.enabledPlugins) ? data.enabledPlugins : {};
+  const coreKeys = Object.keys(plugins).filter(isCoreId);
+  return { off: new Set(csv.split(',').map(offEntry).filter((n) => PROTECTIVE_GUARDS.includes(n))), all: data.disableAllHooks === true, twins: wiredTwins(data),
+    core: coreKeys.some((k) => plugins[k] === false), coreOn: new Set(coreKeys.filter((k) => plugins[k] === true)), coreOff: new Set(coreKeys.filter((k) => plugins[k] === false)),
+    autoRun: env[AUTO_RUN_KEY] != null && String(env[AUTO_RUN_KEY]).trim() === '1' };
+}
+// A text that is no settings object (a fragment, a command, a script) by what it names: a guard's name as a word,
+// `disableAllHooks` unless set false, a guarded hook's path under `.claude/hooks/`, and the core's key named false. What
+// it enables is unknown (`coreOn` undefined), so a dropped key is never read from it.
+function namedState(text: unknown): State {
+  const s = String(text || '');
+  return { off: new Set(PROTECTIVE_GUARDS.filter((n) => new RegExp(`(?<![\\w-])${n}(?:\\.js)?(?![\\w-])`, 'i').test(s))),
+    all: /disableAllHooks/.test(s) && !/disableAllHooks["'\\\s]*[:=]\s*["']?false\b/i.test(s),
+    twins: twinNames(s), core: CORE_FALSE_RE.test(s), coreOn: undefined, autoRun: AUTO_RUN_RE.test(s) };
+}
+export const NOTHING_OFF: State = { off: new Set(), all: false, twins: new Set(), core: false, coreOn: new Set(), autoRun: false };
+export const stateOf = (text: unknown): State => (text == null ? NOTHING_OFF : offState(text) || namedState(text));
+// The state of a file's WHOLE new text (a Write, an applied Edit, a copy's source): a text that is no settings object -
+// empty, or JSON Claude Code cannot load - enables no plugin, so a core key it held is dropped.
+export const wholeState = (text: unknown): State => (text == null ? NOTHING_OFF : offState(text) || { ...namedState(text), coreOn: new Set() });
+export const merged = (states: State[]): State => {
+  const known = states.filter((s) => s.coreOn);
+  return { off: new Set(states.flatMap((s) => [...s.off])), all: states.some((s) => s.all), twins: new Set(states.flatMap((s) => [...s.twins])),
+    core: states.some((s) => s.core), coreOn: known.length ? new Set(known.flatMap((s) => [...(s.coreOn as Set<string>)])) : undefined,
+    autoRun: states.some((s) => s.autoRun) };
+};
+export const switchedOff = (file: WatchedFile, before: State, after: State): Hit | null => {
+  const added = [...after.off].filter((n) => !before.off.has(n));
+  const twins = [...after.twins].filter((n) => !before.twins.has(n));
+  const core = (after.core && !before.core) || Boolean(before.coreOn && before.coreOn.size && after.coreOn && !after.coreOn.size);
+  if (after.autoRun && !before.autoRun) return { ...file, added, twins, all: false, core: false, autoRun: true };
+  return added.length || twins.length || (after.all && !before.all) || core ? { ...file, added, twins, all: after.all && !before.all, core } : null;
+};
+// The plugin route is live when this run is the plugin's copy (Claude Code sets CLAUDE_PLUGIN_ROOT for a plugin hook) and
+// not the project's own copy under an inherited root - hook-prelude.mts yieldToCopiedTwin's test.
+const pluginLive = () => Boolean(process.env.CLAUDE_PLUGIN_ROOT) && foldCase(real(import.meta.dirname)) !== foldCase(real(guardConfigProtectionState.HOOKS_DIR));
+// The guarded hook a path is a copied twin of, as { abs, shown, name, twinFile } - only while the plugin route is live:
+// on the copy route that file IS the guard, and the installer writes it.
+export function twinAt(abs: string): Hit | null {
+  if (!pluginLive()) return null;
+  const r = real(abs);
+  if (foldCase(path.dirname(r)) !== foldCase(real(guardConfigProtectionState.HOOKS_DIR))) return null;
+  const m = /^(.+)\.js$/i.exec(path.basename(r));
+  const name = m ? (m[1] as string).toLowerCase() : '';
+  return TWIN_GUARDED.includes(name) ? { abs: r, shown: shownAs(r), added: [], twins: [], all: false, twinFile: name } : null;
+}
+export function guardOffFile(given?: ToolInput): Hit | null {
+  const ti = given || guardConfigProtectionState.payload.tool_input || {};
+  const target = ti.file_path || ti.notebook_path;
+  if (typeof target !== 'string' || !target) return null;
+  const twin = twinAt(resolveIn(target));
+  if (twin) return twin;
+  const file = settingsAt(resolveIn(target));
+  if (!file) return null;
+  const beforeText = readOr(file.abs);
+  const before = stateOf(beforeText);
+  if (typeof ti.content === 'string') return switchedOff(file, before, wholeState(ti.content));
+  if (typeof ti.new_source === 'string') return switchedOff(file, before, namedState(ti.new_source));
+  const change = beforeText == null ? null : appliedChange(ti, file.abs);
+  if (change && change.applied) return switchedOff(file, before, wholeState(change.after));
+  // An edit Claude Code may still apply another way (its quote normalisation): judged on what it adds, by name.
+  const edits: Edit[] = Array.isArray(ti.edits) ? ti.edits : [ti];
+  return switchedOff(file, before, namedState(edits.map((e) => (e && typeof e.new_string === 'string' ? e.new_string : '')).join('\n')));
+}
+// What a shell write can carry into a file: each JSON object it holds (a heredoc body, a quoted literal) read as settings,
+// each existing file it names (a copy's source, a script - at most 16, 1MB each; never a settings file itself) read as
+// settings or by name, and the rest of its text by name.
+export function carriedState(command: string, scan: Scan): State {
+  const states: State[] = [];
+  let text = command;
+  const blank = (a: number, b: number) => { text = text.slice(0, a) + text.slice(a, b).replace(/[^\n]/g, ' ') + text.slice(b); };
+  let docs: Array<{ bodyStart: number, bodyEnd: number }> = [];
+  try { docs = reader().heredocsOf(command); } catch { docs = []; }
+  for (const h of docs) {
+    const st = offState(command.slice(h.bodyStart, h.bodyEnd));
+    if (st) { states.push(st); blank(h.bodyStart, h.bodyEnd); }
+  }
+  let spans: Array<[number, number]> = [];
+  try { spans = reader().quotedSpans(reader().blankHeredocs(command)); } catch { spans = []; }
+  for (const [a, b] of spans) {
+    const inner = command.slice(a + 1, b - 1);
+    if (!/^\s*\{/.test(inner)) continue;
+    const st = offState(command[a] === '"' ? inner.replace(/\\(["\\$`])/g, '$1') : inner);
+    if (st) { states.push(st); blank(a, b); }
+  }
+  const norm = (t: string) => guardConfigProtectionState.nativePath(reader().unquote(t));
+  let read = 0;
+  for (const m of reader().blankHeredocs(text).matchAll(/'[^']*'|"(?:[^"\\]|\\.)*"|[^\s;&|<>()]+/g)) {
+    if (read >= 16) break;
+    const word = reader().unquote(m[0]);
+    if (!word || /^-/.test(word) || /[$`*?]/.test(word)) continue;
+    let anchor = guardConfigProtectionState.CWD;
+    try { anchor = reader().anchorAt(scan.cds, m.index, guardConfigProtectionState.CWD, norm) || guardConfigProtectionState.CWD; } catch { anchor = guardConfigProtectionState.CWD; }
+    const abs = path.resolve(anchor, guardConfigProtectionState.nativePath(word.replace(/^~(?=[\\/])/, guardConfigProtectionState.HOME_DIR || '~')));
+    let st = null;
+    try { st = fs.statSync(abs); } catch { st = null; }
+    if (!st || !st.isFile() || st.size > 1024 * 1024 || settingsAt(abs)) continue;
+    read += 1;
+    states.push(stateOf(readOr(abs)));
+  }
+  states.push(namedState(text));
+  // what the command makes of these is unknown (a jq filter, a sponge, a concatenation), so no state here says which core
+  // keys the file will hold: no dropped-key read (the fresh review of 2026-11-03: any JSON file word read as 'drops it')
+  return { ...merged(states), coreOn: undefined };
+}
+export const isDirAt = (p: string): boolean => { try { return fs.statSync(p).isDirectory(); } catch { return false; } };
+// The watched paths a landing is compared with: [{ w (folded real path), kind: 'settings' | 'twin' }].
+export function watchList(): Array<{ w: string, kind: string }> {
+  settingsAt(guardConfigProtectionState.ROOT);
+  const list: Array<{ w: string, kind: string }> = [...(guardConfigProtectionState.watched as Watched).files.keys()].map((w) => ({ w, kind: 'settings' }));
+  if (pluginLive()) for (const n of TWIN_GUARDED) list.push({ w: foldCase(real(path.join(guardConfigProtectionState.HOOKS_DIR, `${n}.js`))), kind: 'twin' });
+  return list;
+}

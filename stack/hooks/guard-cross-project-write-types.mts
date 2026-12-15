@@ -4,3 +4,5 @@ export type ReadHit = { tool: string | undefined, path: string, search: boolean 
 export type MemberMemory = { dir: string, root: string };
 export type MemoryDirs = { members: MemberMemory[], own: string[] };
 export type CrossRead = typeof import('./cross-read.mts');
+export type Prelude = typeof import('./hook-prelude.mts');
+export type ReadHitList = [ReadHit, ...ReadHit[]];

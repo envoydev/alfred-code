@@ -52,7 +52,8 @@ test("the clipboard row rides the secret masker's PostToolUse process", () =>
 
 test('the four PROTECTIVE places agree', () =>
 {
-    const fallback = /catch \{ return \[([^\]]*)\]; \}/.exec(read('stack/hooks/guard-config-protection-command.mts'))?.[1] ?? '';
+    // the list sits in the switches part since the cut
+    const fallback = /catch \{ return \[([^\]]*)\]; \}/.exec(read('stack/hooks/guard-config-protection-switches.mts'))?.[1] ?? '';
     assert.ok(fallback.includes(`'${GUARD}'`), 'the config guard names it in its fallback list');
     assert.ok(PRELUDE_PROTECTIVE.has(GUARD) && shell.PROTECTIVE.has(GUARD), 'the prelude and the dispatcher hold it');
     assert.deepStrictEqual([...shell.PROTECTIVE].sort(), shell.GUARDS.filter((name: string) => PRELUDE_PROTECTIVE.has(name)).sort());

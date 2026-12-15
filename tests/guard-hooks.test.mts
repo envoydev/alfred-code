@@ -2648,7 +2648,8 @@ test('guard-cross-project-write: a linked worktree of the project\'s own reposit
 // The fork-liveness probe is retired (2026-10-09, the user's ruling after its rows were read): no transcript head read
 // on a mutating call, no `mode: probe` row.
 test('guard-cross-project-write: the retired fork-liveness probe reads no transcript head and writes no probe row', () => {
-  const src = fs.readFileSync(path.join(HOOKS, 'guard-cross-project-write-command.mts'), 'utf8');
+  // the command file and every part of it
+  const src = fs.readdirSync(HOOKS).filter((n) => /^guard-cross-project-write-[a-z-]+\.mts$/.test(n)).map((n) => fs.readFileSync(path.join(HOOKS, n), 'utf8')).join('\n');
   assert.doesNotMatch(src, /forkProbe|fork-liveness|FORK_LIVE_MS|FORK_HEAD_BYTES/, 'no fork probe code is left in the hook');
   // and since the deep hooks review 2026-10-16 no probe at all - the interpreter-write count went too
   assert.deepStrictEqual([...src.matchAll(/reason: 'probe: ([\w-]+)'/g)].map((m) => m[1]), []);
@@ -3321,7 +3322,8 @@ test('drive-less roots: every rooted path with no drive lands on the project\'s 
   assert.equal(on('sub\\x'), w.resolve('sub\\x'), 'a relative path resolves as before');
   assert.equal(resolveOn('/', '/home/u/proj', path.posix, 'linux'), '/', 'off Windows `/` is the one root');
   assert.equal(resolveOn('/dev/null', '/home/u/proj', path.posix, 'linux'), '/dev/null');
-  assert.match(fs.readFileSync(path.join(HOOKS, 'guard-cross-project-write-command.mts'), 'utf8'), /resolveOn \? [\w.]*resolveOn\(p, [\w.]*ROOT\)/,
+  // the realish line sits in the roots part since the cut
+  assert.match(fs.readFileSync(path.join(HOOKS, 'guard-cross-project-write-roots.mts'), 'utf8'), /resolveOn \? [\w.]*resolveOn\(p, [\w.]*ROOT\)/,
     'the cross-project guard resolves every path through it');
 });
 
