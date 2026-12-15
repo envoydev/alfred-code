@@ -274,7 +274,7 @@ test('layerHolding names the first layer between .variables and the members that
 // so its importers and its own calls all see it.
 const docsStandIn = (file: string, appended: string): string =>
 {
-    fs.writeFileSync(file, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/docs.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`);
+    fs.writeFileSync(file, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/docs-domains.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`);
     return `--import ${pathToFileURL(file).href}`;
 };
 

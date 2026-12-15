@@ -4,6 +4,7 @@ paths:
   - "stack/mcp/data-root.mts"
   - "scripts/install/data-root*"
   - "scripts/install/docs.mts"
+  - "scripts/install/docs-*"
   - "tests/data-root*"
 ---
 

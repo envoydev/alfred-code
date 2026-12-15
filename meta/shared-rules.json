@@ -6872,7 +6872,7 @@
     "legacy-docs-root": {
       "_note": "The docs root a release before 2.0.0 read with no key. The installer moves a stranded root from it, and the docs-session hook, which ships alone, reads it to name the files left there.",
       "owner": {
-        "file": "scripts/install/docs.mts",
+        "file": "scripts/install/docs-root.mts",
         "marker": "const LEGACY_DOCS_ROOT = '.claude/docs';"
       },
       "sites": [

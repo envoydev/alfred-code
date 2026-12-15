@@ -600,7 +600,7 @@ test('a linked child whose advice read failed keeps its stack seed this run and 
     const spy = path.join(TMP, 'advice-fail.mjs');
     // An ES module's exports cannot be replaced from outside: a load hook appends the stand-in to the module's own source.
     const appended = `\n;docsVersioningAdvice = () => { throw new Error('advice down'); };\n`;
-    fs.writeFileSync(spy, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/docs.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`);
+    fs.writeFileSync(spy, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/docs-domains.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`);
     const r = scenario([{}, { at: API, after: look }, { at: API, act: 'update', before: join, env: { NODE_OPTIONS: `--import ${pathToFileURL(spy).href}` }, after: look }]);
     assert.deepStrictEqual(r.steps[2], { own: 'git', read: 'git', row: hashOf('git'), answered: [] }, r.outs[2]);
     assert.ok(r.outs[2] !== undefined);
