@@ -20,7 +20,8 @@ process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 
 const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 const READ = path.join(HOOKS, 'guard-read-whole-file.js');
-const READ_COMMAND = path.join(HOOKS, 'guard-read-whole-file-command.mts');
+// the command file and every part of it: a copy of the hook needs them all
+const READ_FILES = fs.readdirSync(HOOKS).filter((n) => /^guard-read-whole-file-[a-z-]+\.mts$/.test(n));
 const XWRITE = path.join(HOOKS, 'guard-cross-project-write.js');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-rw-'));
 // Every guard appends a block row to `<root>/<data root>/statistics/hook-blocks/`, where the root falls back to
@@ -101,7 +102,7 @@ test('guard-read-whole-file: only a rule this install actually has is announced'
   fs.mkdirSync(path.join(install, '.claude', 'rules'), { recursive: true });
   const hook = path.join(install, '.claude', 'hooks', 'guard-read-whole-file.js');
   fs.copyFileSync(READ, hook);
-  fs.copyFileSync(READ_COMMAND, path.join(install, '.claude', 'hooks', 'guard-read-whole-file-command.mts'));
+  for (const n of READ_FILES) fs.copyFileSync(path.join(HOOKS, n), path.join(install, '.claude', 'hooks', n));
   fs.writeFileSync(path.join(install, '.claude', 'rules', 'csharp-conventions.md'), '# csharp\n');
   const s = sid();
   // The hook reads the install's rules dir from its own sibling AND from the anchors - the project
@@ -124,7 +125,7 @@ test('guard-read-whole-file: a plugin-launched hook reads the project\'s rules, 
   fs.mkdirSync(path.join(cache, 'stack', 'rules'), { recursive: true });
   const hook = path.join(cache, 'stack', 'hooks', 'guard-read-whole-file.js');
   fs.copyFileSync(READ, hook);
-  fs.copyFileSync(READ_COMMAND, path.join(cache, 'stack', 'hooks', 'guard-read-whole-file-command.mts'));
+  for (const n of READ_FILES) fs.copyFileSync(path.join(HOOKS, n), path.join(cache, 'stack', 'hooks', n));
   for (const r of ['winforms-conventions.md', 'csharp-conventions.md']) fs.writeFileSync(path.join(cache, 'stack', 'rules', r), '# rule\n');
   const project = fs.mkdtempSync(path.join(TMP, 'project-'));
   fs.mkdirSync(path.join(project, '.claude', 'rules'), { recursive: true });

@@ -14,8 +14,9 @@ import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import pathMod from 'node:path';
-import { fileURLToPath } from 'node:url';
-const ENTRY_FILE = fileURLToPath(new URL('./guard-read-whole-file.js', import.meta.url));
+import { ENTRY_FILE, dataRoot, docsRootEnv } from './guard-read-whole-file-base.mts';
+import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
+import type { Heredoc, Payload, ShellWrites } from './guard-read-whole-file-types.mts';
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
@@ -26,9 +27,6 @@ declare global
   var JUDGE_WORK_MAX: unknown;
 }
 
-type ToolInput = { command?: unknown, file_path?: string, offset?: number, limit?: number | null, pages?: unknown };
-type Payload = { tool_name?: string, cwd?: string, session_id?: string, agent_id?: string | null, agent_type?: unknown, hook_event_name?: string, tool_use_id?: string, tool_input?: ToolInput };
-type Heredoc = import('./shell-writes.mts').Heredoc;
 interface Span
 {
   (lc: number): number;
@@ -36,12 +34,6 @@ interface Span
 }
 type SpanFile = { f: string, printed: (lc: number) => number, range?: ((lc: number) => [number, number]) | undefined };
 type CdMatch = import('./shell-writes.mts').Cd;
-type ShellWrites = typeof import('./shell-writes.mts');
-// The docs root: <data root>/docs - a leftover ALFRED_CODE_DOCS_PATH (retired in 2.8.0) read first (hook-prelude.mts envOf).
-// data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
-// harness's scratch and is kept; anything else is .alfred.
-const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
-const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
 // The judging budget (review M3 of 2.1.6), its thresholds in this one place. It counts WORK, never time, so a
 // command gets the same verdict on any machine under any load: each judging step charges the characters it reads,
 // past JUDGE_MAX_WORK the command is blocked - judged the conservative way, never let through. The credential guard
@@ -49,34 +41,34 @@ const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs
 // `global.JUDGE_WORK_MAX`.
 // 20x the most any of 54,503 recorded commands cost (99,197), and about a second of judging
 const JUDGE_MAX_WORK = 2000000;
-const JUDGE_WORK = global.JUDGE_WORK = { used: 0, max: Number(global.JUDGE_WORK_MAX) || JUDGE_MAX_WORK };
+guardReadWholeFileState.JUDGE_WORK = global.JUDGE_WORK = { used: 0, max: Number(global.JUDGE_WORK_MAX) || JUDGE_MAX_WORK };
 class JudgeBudget extends Error {}
-function judgeTick(units: number) { JUDGE_WORK.used += units; if (JUDGE_WORK.used > JUDGE_WORK.max) throw new JudgeBudget('work'); }
+function judgeTick(units: number) { guardReadWholeFileState.JUDGE_WORK.used += units; if (guardReadWholeFileState.JUDGE_WORK.used > guardReadWholeFileState.JUDGE_WORK.max) throw new JudgeBudget('work'); }
 
 // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running.
-let envOf: (env: Record<string, string | undefined>, suffix: string) => string | undefined = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
+guardReadWholeFileState.envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
 if (IS_MAIN) {
   let off = false;
   try {
     const prelude = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts');
-    envOf = prelude.envOf;
+    guardReadWholeFileState.envOf = prelude.envOf;
     off = prelude.standDown('guard-read-whole-file');
   } catch { /* an install without the prelude runs the hook unchanged */ }
   // Outside the try: the shell-guard dispatcher runs this file in-process, where that catch would swallow the exit.
   if (off) process.exit(0);
 }
-let payload: Payload;
+guardReadWholeFileState.payload = undefined!;
 try {
-  payload = JSON.parse(fs.readFileSync(0, 'utf8'));
+  guardReadWholeFileState.payload = JSON.parse(fs.readFileSync(0, 'utf8'));
 } catch {
   process.exit(0); // unparseable stdin - don't block
 }
-if (!payload || typeof payload !== 'object') process.exit(0); // a JSON scalar/null - nothing to judge
+if (!guardReadWholeFileState.payload || typeof guardReadWholeFileState.payload !== 'object') process.exit(0); // a JSON scalar/null - nothing to judge
 // GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
 let cursorOff = false;
-try { cursorOff = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).cursorStandDown(payload, ENTRY_FILE); } catch { /* no prelude: run */ }
+try { cursorOff = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).cursorStandDown(guardReadWholeFileState.payload, ENTRY_FILE); } catch { /* no prelude: run */ }
 if (cursorOff) process.exit(0);
 
 // --- block telemetry (shared by every guard hook; keep the copies identical) ------------
@@ -96,21 +88,21 @@ if (cursorOff) process.exit(0);
       try {
         const fs = require('fs') as typeof import('fs');
         const path = require('path') as typeof import('path');
-        const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || process.cwd();
+        const root = process.env.CLAUDE_PROJECT_DIR || guardReadWholeFileState.payload.cwd || process.cwd();
         // resolve, NOT join: an ABSOLUTE ALFRED_CODE_DOCS_PATH makes path.join('/a/b','/x/y')
         // '/a/b/x/y', so every ledger row landed in a doubled path that nothing reads (measured
         // across all ten guards). resolve honours an absolute value and still joins a relative one.
         const dir = (() => { try { return (require('./layout.mts') as typeof import('./layout.mts')).statsPath(root, ['hook-blocks']); } catch { return path.resolve(root, docsRootEnv(), 'hook-blocks'); } })();
         fs.mkdirSync(dir, { recursive: true });
-        fs.appendFileSync(path.join(dir, `${String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
+        fs.appendFileSync(path.join(dir, `${String(guardReadWholeFileState.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`), JSON.stringify({
           ts: new Date().toISOString(),
           hook: path.basename(ENTRY_FILE),
-          event: payload.hook_event_name || payload.tool_name || '',
-          tool: payload.tool_name || '',
+          event: guardReadWholeFileState.payload.hook_event_name || guardReadWholeFileState.payload.tool_name || '',
+          tool: guardReadWholeFileState.payload.tool_name || '',
           // WHO was blocked and on which call: a seat's block is its own row (audit 2026-10-10 C07, 5e550039 - seat
           // blocks read as the main session's), and the call id joins the row to the transcript without a clock.
-          agent: payload.agent_id || null,
-          tool_use_id: payload.tool_use_id || null,
+          agent: guardReadWholeFileState.payload.agent_id || null,
+          tool_use_id: guardReadWholeFileState.payload.tool_use_id || null,
           reason: ((global.BLOCK_VERDICT ? global.BLOCK_VERDICT.reason : last).split('\n')[0] as string).slice(0, 200),
           // A hook may name the BRANCH that fired and what matched, when it has more than one
           // (`global.BLOCK_DETAIL`, dropped by JSON.stringify when nothing set it). A block whose
@@ -172,7 +164,7 @@ const lineCountOf = (p: string): number => {
 // relative path must be anchored - same anchor the sibling hooks use (measured: 10 relative
 // `cat -n` dumps after a `cd` all resolved ENOENT -> lineCount 0 -> the guard silently passed
 // ~20k tokens of whole-file dumps; reproduced: the same payload blocks from the project root).
-const anchorDirs = [process.env.CLAUDE_PROJECT_DIR, payload.cwd, process.cwd()].filter((d): d is string => typeof d === 'string' && d !== '');
+guardReadWholeFileState.anchorDirs = [process.env.CLAUDE_PROJECT_DIR, guardReadWholeFileState.payload.cwd, process.cwd()].filter((d): d is string => typeof d === 'string' && d !== '');
 // A `cd <dir> &&` at the head of the command moves the anchor for everything after it, and a
 // relative target then resolves nowhere - which failed CLOSED and denied the call. Add every
 // literal `cd` target as one more candidate anchor; a variable or `-` target is unfollowable and
@@ -197,25 +189,25 @@ const expandWith = (assigns: Map<string, string>, s: unknown): string => String(
 // the cross-project guard block a session's own temp cleanup. Translate before resolving; off
 // Windows the spelling is a real POSIX path and is never touched.
 // The translation is shell-writes.mts's one home (2.1.5 M8); without the module a path is taken as written.
-let nativePath: (p: unknown) => string = (p) => String(p);
-try { ({ nativePath } = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts')); } catch { /* an install without it */ }
+guardReadWholeFileState.nativePath = (p) => String(p);
+try { ({ nativePath: guardReadWholeFileState.nativePath } = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts')); } catch { /* an install without it */ }
 // A git object a command prints whole (`git show HEAD:src/a.ts`, `:src/a.ts`), read once and sized as the file it is
 // (audit 2026-10-30 HK-19): its spelling is the key the size and line checks below look up before the disk.
-const VIRTUAL: Map<string, { lc: number, bytes: number }> = new Map();
+guardReadWholeFileState.VIRTUAL = new Map();
 // The byte size of a possibly-relative path, anchored like the line count; 0 when it is no regular file.
 const sizeOf = (raw: string): number => {
-  if (VIRTUAL.has(raw)) return (VIRTUAL.get(raw) as { lc: number, bytes: number }).bytes;
-  const p = nativePath(raw);
-  for (const abs of pathMod.isAbsolute(p) ? [p] : anchorDirs.map((d) => pathMod.join(d, p))) {
+  if (guardReadWholeFileState.VIRTUAL.has(raw)) return (guardReadWholeFileState.VIRTUAL.get(raw) as { lc: number, bytes: number }).bytes;
+  const p = guardReadWholeFileState.nativePath(raw);
+  for (const abs of pathMod.isAbsolute(p) ? [p] : guardReadWholeFileState.anchorDirs.map((d) => pathMod.join(d, p))) {
     try { const st = fs.statSync(abs); return st.isFile() ? st.size : 0; } catch { /* next anchor */ }
   }
   return 0;
 };
 const resolveLineCount = (raw: string): { lc: number, resolved: boolean } => {
-  if (VIRTUAL.has(raw)) return { lc: (VIRTUAL.get(raw) as { lc: number, bytes: number }).lc, resolved: true };
-  const p = nativePath(raw);
+  if (guardReadWholeFileState.VIRTUAL.has(raw)) return { lc: (guardReadWholeFileState.VIRTUAL.get(raw) as { lc: number, bytes: number }).lc, resolved: true };
+  const p = guardReadWholeFileState.nativePath(raw);
   if (pathMod.isAbsolute(p)) return { lc: lineCountOf(p), resolved: true };
-  for (const d of anchorDirs) {
+  for (const d of guardReadWholeFileState.anchorDirs) {
     const abs = pathMod.join(d, p);
     if (fs.existsSync(abs)) return { lc: lineCountOf(abs), resolved: true };
   }
@@ -223,8 +215,8 @@ const resolveLineCount = (raw: string): { lc: number, resolved: boolean } => {
 };
 // The path a possibly-relative target names on disk, anchored the same way, or null when nothing is there.
 const resolvedPath = (raw: string): string | null => {
-  const p = nativePath(raw);
-  for (const abs of pathMod.isAbsolute(p) ? [p] : anchorDirs.map((d) => pathMod.join(d, p))) if (fs.existsSync(abs)) return abs;
+  const p = guardReadWholeFileState.nativePath(raw);
+  for (const abs of pathMod.isAbsolute(p) ? [p] : guardReadWholeFileState.anchorDirs.map((d) => pathMod.join(d, p))) if (fs.existsSync(abs)) return abs;
   return null;
 };
 // The first file a `find <start ...> -name|-iname <literal>` names that is too big to print whole, sized like a `cat` of it
@@ -268,7 +260,7 @@ function namedFindOverCap(text: string, name: string, folded: boolean): { file: 
 }
 // Set by the shell matcher when the command cd's somewhere it cannot follow (a variable, `-`): a relative target that
 // resolves nowhere may then sit under that unknown directory.
-let unfollowedCd = false;
+guardReadWholeFileState.unfollowedCd = false;
 // The files a glob names, expanded one path segment at a time the way the shell does (a dotfile only for a segment
 // opening with a dot), from the first anchor holding its literal head. Null when it cannot be sized: `**`, a bracket
 // class the regex cannot take, a head no anchor holds, or past GLOB_SIZE_CAP entries read (audit 2026-10-20 C28: `WindowsServices/*/Program.cs`,
@@ -280,7 +272,7 @@ function globFiles(p: string): string[] | null {
   const first = parts.findIndex((s) => /[*?[]/.test(s));
   if (first < 0) return null;
   const head = parts.slice(0, first).join('/');
-  const root = pathMod.isAbsolute(p) ? (head || '/') : anchorDirs.map((d) => pathMod.join(d, head)).find((d) => fs.existsSync(d));
+  const root = pathMod.isAbsolute(p) ? (head || '/') : guardReadWholeFileState.anchorDirs.map((d) => pathMod.join(d, head)).find((d) => fs.existsSync(d));
   if (!root) return null;
   let level = [root];
   let read = 0;
@@ -326,8 +318,8 @@ function smallLiteralLoop(list: string): boolean {
   if (!words.length) return false;
   const files: string[] = [];
   for (const w of words) {
-    const p = nativePath(w);
-    if (!/[*?[]/.test(p)) { const at = resolvedPath(p); if (at) files.push(at); else if (unfollowedCd) return false; continue; }
+    const p = guardReadWholeFileState.nativePath(w);
+    if (!/[*?[]/.test(p)) { const at = resolvedPath(p); if (at) files.push(at); else if (guardReadWholeFileState.unfollowedCd) return false; continue; }
     const matched = globFiles(p);
     if (!matched) return false; // a glob the guard cannot expand cannot be sized
     files.push(...matched);
@@ -385,29 +377,29 @@ const navHint = (p: unknown): string => (MARKUP_EXT.test(String(p))
   LOAD_NAV +
   `With none of them: grep -n '<symbol>' '${p}', then Read the range it names.`);
 
-const input = payload.tool_input || {};
+const input = guardReadWholeFileState.payload.tool_input || {};
 
 // A heredoc body is DATA, not shell: a plan or checklist that merely DESCRIBES a dangerous command
 // is inert text, and matching it blocks a document write for its own prose (reproduced). Blank the
 // payload spans, keeping the character count so any index into the command still holds - with
 // shell-writes.mts's blanker, which keeps each heredoc's FIRST line: `cat <<'EOF'; cat big.ts` runs its
 // dump on that line, and blanking the whole match hid it (2.1.6 K1).
-let blankHeredocs: (c: string, known?: Heredoc[]) => string = (c) => c; // a copy that runs before shell-writes.mts lands blanks nothing and judges every body as code
-let heredocsOf: (c: string) => Heredoc[] = () => [];
-let heredocBody: (c: string, h: Heredoc) => string = () => '';
-let heredocVerbatim: (c: string, h: Heredoc) => boolean = () => false;
-let heredocSubstitutions: (body: string) => Array<{ from: number, to: number }> = () => [];
-let commandIndex: (words: string[]) => number = () => 0;
-let groupsAsCuts: (t: string) => string = (t) => t;
-try { ({ blankHeredocs, heredocsOf, heredocBody, heredocVerbatim, heredocSubstitutions, commandIndex, groupsAsCuts } = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts')); } catch { /* an install without it */ }
+guardReadWholeFileState.blankHeredocs = (c) => c; // a copy that runs before shell-writes.mts lands blanks nothing and judges every body as code
+guardReadWholeFileState.heredocsOf = () => [];
+guardReadWholeFileState.heredocBody = () => '';
+guardReadWholeFileState.heredocVerbatim = () => false;
+guardReadWholeFileState.heredocSubstitutions = () => [];
+guardReadWholeFileState.commandIndex = () => 0;
+guardReadWholeFileState.groupsAsCuts = (t) => t;
+try { ({ blankHeredocs: guardReadWholeFileState.blankHeredocs, heredocsOf: guardReadWholeFileState.heredocsOf, heredocBody: guardReadWholeFileState.heredocBody, heredocVerbatim: guardReadWholeFileState.heredocVerbatim, heredocSubstitutions: guardReadWholeFileState.heredocSubstitutions, commandIndex: guardReadWholeFileState.commandIndex, groupsAsCuts: guardReadWholeFileState.groupsAsCuts } = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts')); } catch { /* an install without it */ }
 // A heredoc FED TO A SHELL is commands, the same as `sh -c '<script>'` (2.1.6): measured, `bash <<'EOF'` around a `cat`
 // of a 1,000-line file passed, its body blanked as data. That body comes back in place, its own heredocs blanked in turn
 // (and read back when a shell reads them), unless the shell's output is bounded by a filter or sent into a file.
 // The spans are `heredocsOf`'s, the reader every guard shares, so every opener spelling it accepts is one here too
 // (`<<\EOT` was never judged, seam M1).
 function stripHeredocsOf(c: string, depth: number = 0): string {
-  const docs = heredocsOf(c);
-  let out = hereStringsAsInline(blankHeredocs(c, docs));
+  const docs = guardReadWholeFileState.heredocsOf(c);
+  let out = hereStringsAsInline(guardReadWholeFileState.blankHeredocs(c, docs));
   // A shell body nested past three levels is not read as data: it is judged out of budget and blocks, as the work
   // budget does - `cat big.ts` five `bash <<EOF` levels deep passed (audit 2026-10-08).
   if (depth > 3) {
@@ -418,10 +410,10 @@ function stripHeredocsOf(c: string, depth: number = 0): string {
     const line = c.slice(h.lineStart, h.lineEnd);
     const word = heredocRunner(line, h.index - h.lineStart);
     if (heredocBounded(line, h.index - h.lineStart)) continue;
-    const body = heredocBody(c, h);
+    const body = guardReadWholeFileState.heredocBody(c, h);
     if (!body) continue;
-    if (!word && !heredocVerbatim(c, h)) { // data the shell expands: each `$( ... )` in it runs, its text put back in place (seam m5)
-      for (const { from, to } of heredocSubstitutions(body)) out = out.slice(0, h.bodyStart + from) + body.slice(from, to) + out.slice(h.bodyStart + to);
+    if (!word && !guardReadWholeFileState.heredocVerbatim(c, h)) { // data the shell expands: each `$( ... )` in it runs, its text put back in place (seam m5)
+      for (const { from, to } of guardReadWholeFileState.heredocSubstitutions(body)) out = out.slice(0, h.bodyStart + from) + body.slice(from, to) + out.slice(h.bodyStart + to);
       continue;
     }
     if (!word || !SHELL_RUNNER.test(word)) continue;
@@ -561,7 +553,7 @@ function heredocBounded(line: string, at: number): boolean {
   return FILTER_PIPE.test(tail) || INTO_FILE.test(tail) || INTO_FILE.test(own);
 }
 // One per-session state file, shared by the cumulative read cap and the convention-rule announcer.
-const sessionStateFile = (): string => pathMod.join(os.tmpdir(), `guard-read-${(payload.session_id || 'nosession').replace(/[^\w-]/g, '')}.json`);
+const sessionStateFile = (): string => pathMod.join(os.tmpdir(), `guard-read-${(guardReadWholeFileState.payload.session_id || 'nosession').replace(/[^\w-]/g, '')}.json`);
 
 // ---- the cumulative range cap, ONE rule for the Read tool and the shell's literal spans ---------------------------
 // Merge this range into the coverage of the file; past CAP of its lines the remainder goes through the navigation
@@ -577,14 +569,14 @@ const sessionStateFile = (): string => pathMod.join(os.tmpdir(), `guard-read-${(
 // the cap was per route, and `sed -n` / `awk NR` read the rest of a file the Read half had just refused (5e550065,
 // 5e550025, 5e550039, 5e550066).
 const CAP = 0.6;
-const actorKey = String(payload.agent_id || 'main');
+guardReadWholeFileState.actorKey = String(guardReadWholeFileState.payload.agent_id || 'main');
 // Seats the cap does not bind (audit 2026-10-14 HK16, the user's ruling): code-quality-analyzer reads code to judge it,
 // and over 2026-10-07..14 its 85 runs made 143 of the 277 range-cap blocks (and 290 of all 588 read-guard blocks), while
 // the verifiers made 9. The size and sweep gates still bind it. Bare or the house's own prefix - another plugin's seat
 // of that name is not ours.
 const RANGE_CAP_EXEMPT_SEATS = new Set(['code-quality-analyzer']);
-const rangeCapExempt = () => payload.agent_id !== undefined && payload.agent_id !== null
-  && RANGE_CAP_EXEMPT_SEATS.has(String(payload.agent_type || '').replace(/^alfred-code:/, ''));
+const rangeCapExempt = () => guardReadWholeFileState.payload.agent_id !== undefined && guardReadWholeFileState.payload.agent_id !== null
+  && RANGE_CAP_EXEMPT_SEATS.has(String(guardReadWholeFileState.payload.agent_type || '').replace(/^alfred-code:/, ''));
 const fileVersion = (abs: string, lineCount: number): string => { try { return `${Math.floor(fs.statSync(abs).mtimeMs)}:${lineCount}`; } catch { return `?:${lineCount}`; } };
 // The file's state in the working tree: 'new' (untracked or added), 'changed', or '' (clean, or no repo).
 const treeState = (abs: string): string => {
@@ -603,7 +595,7 @@ function rangeCap(abs: string, shown: string, lineCount: number, a: number, b: n
   const ver = fileVersion(fileKey, lineCount);
   const rangeLog = sessionStateFile().replace(/\.json$/, '-ranges.jsonl');
   const rowId = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-  try { fs.appendFileSync(rangeLog, JSON.stringify({ f: fileKey, a, b, id: rowId, ag: actorKey, v: ver }) + '\n'); } catch { /* best-effort */ }
+  try { fs.appendFileSync(rangeLog, JSON.stringify({ f: fileKey, a, b, id: rowId, ag: guardReadWholeFileState.actorKey, v: ver }) + '\n'); } catch { /* best-effort */ }
   // State hygiene when this guard writes its state (hook-prelude.mts sweepStale, audit 2026-10-08 S9): its session files
   // past 7 days go.
   try { const pre = require('./hook-prelude.mts') as typeof import('./hook-prelude.mts'); if (typeof pre.sweepStale === 'function') pre.sweepStale(os.tmpdir(), 'guard-read-'); } catch { /* no prelude */ }
@@ -622,7 +614,7 @@ function rangeCap(abs: string, shown: string, lineCount: number, a: number, b: n
       let row;
       try { row = JSON.parse(line); } catch { continue; }
       // a row written before 2026-10-10 carries no actor or version: the main session's, of this version
-      if (!row || row.f !== fileKey || (row.ag || 'main') !== actorKey || (row.v && row.v !== ver)) continue;
+      if (!row || row.f !== fileKey || (row.ag || 'main') !== guardReadWholeFileState.actorKey || (row.v && row.v !== ver)) continue;
       const next = mergeIn(merged, row.a, Math.min(row.b, lineCount));
       if (row.id === rowId) { prior = merged; merged = next; mine = true; break; }
       if (coverOf(next) <= lineCount * CAP) merged = next; // an earlier row past the cap was blocked: it read nothing
@@ -636,8 +628,8 @@ function rangeCap(abs: string, shown: string, lineCount: number, a: number, b: n
   const state = treeState(fileKey);
   if (state === 'new') return;
   global.BLOCK_DETAIL = { branch: 'range-cap', covered: Math.round((100 * covered) / lineCount) };
-  blockCall(payload, 'route',
-    `Blocked: ranged reads of ${shown} now cover ${Math.round((100 * covered) / lineCount)}% of its ${lineCount} lines in this ${actorKey === 'main' ? 'session' : 'seat'} -\n` +
+  blockCall(guardReadWholeFileState.payload, 'route',
+    `Blocked: ranged reads of ${shown} now cover ${Math.round((100 * covered) / lineCount)}% of its ${lineCount} lines in this ${guardReadWholeFileState.actorKey === 'main' ? 'session' : 'seat'} -\n` +
       `ranges of one file may cover at most ${Math.round(CAP * 100)}% of it, on the Read tool and the shell's sed -n / head / tail / awk NR\n` +
       `alike: reconstructing a large file from splits is the whole-file read the guard exists to stop\n` +
       `(measured: 2-3-call splits rebuilt 7 blocked files in one run). Read the located symbol's range, never halves.\n` +
@@ -749,7 +741,7 @@ function writeTargets(text: string): string[] {
 const copiedSibling = pathMod.basename(import.meta.dirname) === 'hooks' && pathMod.basename(pathMod.dirname(import.meta.dirname)) === '.claude';
 const ruleInstalled = (rule: string): boolean => {
   let known = false;
-  for (const d of [...(copiedSibling ? [pathMod.join(import.meta.dirname, '..', 'rules')] : []), ...anchorDirs.map((a) => pathMod.join(a, '.claude', 'rules'))]) {
+  for (const d of [...(copiedSibling ? [pathMod.join(import.meta.dirname, '..', 'rules')] : []), ...guardReadWholeFileState.anchorDirs.map((a) => pathMod.join(a, '.claude', 'rules'))]) {
     if (!fs.existsSync(d)) continue;
     known = true;
     if (fs.existsSync(pathMod.join(d, rule))) return true;
@@ -758,16 +750,16 @@ const ruleInstalled = (rule: string): boolean => {
 };
 // Stage 4c: where a rule store exists the loader's view decides - a store rule (a root's in a joined child too) is named
 // by its path, a native one by .claude/rules. Read only once a write matched a rule; fail-open to the check above.
-let loaded: Map<string, string> | null | undefined;
+guardReadWholeFileState.loaded = undefined;
 const ruleAt = (rule: string): string | null => {
-  if (loaded === undefined) {
+  if (guardReadWholeFileState.loaded === undefined) {
     try {
-      const r = (require('./rules-session-command.mts') as typeof import('./rules-session-command.mts')).rulesFor(anchorDirs[0] || process.cwd());
+      const r = (require('./rules-session-command.mts') as typeof import('./rules-session-command.mts')).rulesFor(guardReadWholeFileState.anchorDirs[0] || process.cwd());
       const served = [...r.scoped, ...r.always].map((x) => ([`${x.name}.md`, x.rel] as [string, string]));
-      loaded = r.hasStore ? new Map([...r.natives.map((n) => ([`${n}.md`, `.claude/rules/${n}.md`] as [string, string])), ...served]) : null;
-    } catch { loaded = null; }
+      guardReadWholeFileState.loaded = r.hasStore ? new Map([...r.natives.map((n) => ([`${n}.md`, `.claude/rules/${n}.md`] as [string, string])), ...served]) : null;
+    } catch { guardReadWholeFileState.loaded = null; }
   }
-  return loaded ? loaded.get(rule) || null : ruleInstalled(rule) ? `.claude/rules/${rule}` : null;
+  return guardReadWholeFileState.loaded ? guardReadWholeFileState.loaded.get(rule) || null : ruleInstalled(rule) ? `.claude/rules/${rule}` : null;
 };
 // The generated docs root is not governed by markdown-docs.md - the rule's own body says so - and
 // neither is the install's own `.claude/` tree, so a `.md` target there names no rule - not even one
@@ -777,14 +769,14 @@ const ruleAt = (rule: string): string | null => {
 // `docs` (a pre-2.8.0 ALFRED_CODE_DOCS_PATH an update has not drained yet) a write to
 // a doc under `docs/` still drew the announcement the rule says does not apply.
 const escapeRe = (v: unknown): string => String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-const UNGOVERNED_MD = new RegExp(
+guardReadWholeFileState.UNGOVERNED_MD = new RegExp(
   `(?:^|[\\s"'=])(?:\\./)?(?:\\.claude|${escapeRe(docsRootEnv().replace(/^\.\//, '').replace(/\/+$/, ''))})/`);
 function announceRules(text: string, extra: Array<[string, number] | string> = [], cds: CdMatch[] = []) {
   const docsRel = docsRootEnv().replace(/^\.\//, '').replace(/\/+$/, '');
-  const ungoverned = (t: string) => UNGOVERNED_MD.test(` ${t}`) || t.includes('.claude/') || t.includes(`${docsRel}/`);
+  const ungoverned = (t: string) => guardReadWholeFileState.UNGOVERNED_MD.test(` ${t}`) || t.includes('.claude/') || t.includes(`${docsRel}/`);
   // A write outside the project - the session scratchpad, a temp folder - is governed by no rule of this project's
   // (audit 2026-10-10, session 5e550053: a heredoc into the scratchpad drew javascript-conventions.md).
-  const root = process.env.CLAUDE_PROJECT_DIR || payload.cwd || '';
+  const root = process.env.CLAUDE_PROJECT_DIR || guardReadWholeFileState.payload.cwd || '';
   const real = (p: string) => { try { return fs.realpathSync(p); } catch { return p; } };
   const roots = root ? [...new Set([pathMod.resolve(root), real(pathMod.resolve(root))])] : [];
   // A target is resolved where the shell stands when it is written: after `cd /tmp && cat > x.ts` the write is in /tmp,
@@ -797,8 +789,8 @@ function announceRules(text: string, extra: Array<[string, number] | string> = [
   const inProject = (t: string, at: number = -1) => {
     if (!roots.length || isVar(t)) return true;
     const cd = cdBefore(at);
-    const base = cd ? pathMod.resolve(anchorDirs[0] || root, nativePath(cd)) : (anchorDirs[0] || root);
-    const abs = pathMod.resolve(base, nativePath(t));
+    const base = cd ? pathMod.resolve(guardReadWholeFileState.anchorDirs[0] || root, guardReadWholeFileState.nativePath(cd)) : (guardReadWholeFileState.anchorDirs[0] || root);
+    const abs = pathMod.resolve(base, guardReadWholeFileState.nativePath(t));
     const absReal = pathMod.join(real(pathMod.dirname(abs)), pathMod.basename(abs));
     return [abs, absReal].some((a) => roots.some((r) => a === r || a.startsWith(r + pathMod.sep)));
   };
@@ -852,9 +844,9 @@ function lineHolding(text: string, re: RegExp): string | null {
 // filter.
 // `while read l; do echo "$l"; done < file`: a read loop whose body echoes every line unconditionally is cat. One pass
 // over the command's loop words, its answer kept for the command's every `done` stage.
-let loopMemo: { command: string | null, echoes: boolean } = { command: null, echoes: false };
+guardReadWholeFileState.loopMemo = { command: null, echoes: false };
 function readLoopEchoes(command: string): boolean {
-  if (loopMemo.command === command) return loopMemo.echoes;
+  if (guardReadWholeFileState.loopMemo.command === command) return guardReadWholeFileState.loopMemo.echoes;
   let echoes = false; let open = false; let read = false; let body = -1;
   for (const w of command.matchAll(/\b(while|read|do|done)\b/g)) {
     if (w[1] === 'while') { open = true; read = false; body = -1; }
@@ -866,7 +858,7 @@ function readLoopEchoes(command: string): boolean {
       open = false; read = false; body = -1;
     }
   }
-  loopMemo = { command, echoes };
+  guardReadWholeFileState.loopMemo = { command, echoes };
   return echoes;
 }
 // The command with the text inside each quoted span filled with `\x01`, index for index (newlines and the quotes kept),
@@ -904,7 +896,7 @@ function quoteFilled(command: string): string {
   const chars = command.split('');
   const held: boolean[] = [];
   let sep = -1; let p = 0; let nl = -1;
-  for (const [a, b] of shellWrites ? shellWrites.quotedSpans(command) : []) {
+  for (const [a, b] of guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.quotedSpans(command) : []) {
     for (; p < a; p++) if (chars[p] === ';' || chars[p] === '&' || chars[p] === '|' || chars[p] === '\n') sep = p;
     if (nl < a) { nl = command.indexOf('\n', a); if (nl < 0) nl = command.length; }
     const resumed = held.length > 0 && command[a - 1] === ')';
@@ -970,7 +962,7 @@ function wholeFiles(seg: string, command: string, hseg: string = seg): string[] 
   stages.push(seg.slice(from));
   for (const stage of stages) {
     const words = stage.match(/"[^"]*"|'[^']*'|\S+/g) || [];
-    const k = commandIndex(words); // past a body's keyword, a group's opener, assignments and shell-writes.mts's one wrapper list (seam M2, delta 1); tidies `words` in place
+    const k = guardReadWholeFileState.commandIndex(words); // past a body's keyword, a group's opener, assignments and shell-writes.mts's one wrapper list (seam M2, delta 1); tidies `words` in place
     const verb = unq(words[k] || '').replace(/^.*[\\/]/, '').replace(/\.exe$/i, '').toLowerCase();
     const stdin: string[] = [];
     const args: string[] = [];
@@ -988,7 +980,7 @@ function wholeFiles(seg: string, command: string, hseg: string = seg): string[] 
     if (verb === 'git') { files(gitPrinted(args.map(unq))); continue; }
     // the one print-verb table (shell-writes.mts PRINT_VERBS, audit 2026-10-30 a0 / HK-19: `shuf big.ts` passed); the
     // table below stays for a shell-writes.mts older than it
-    const printed = verb !== 'cat' && shellWrites && typeof shellWrites.printedFiles === 'function' ? shellWrites.printedFiles(verb, args.map(unq)) : null;
+    const printed = verb !== 'cat' && guardReadWholeFileState.shellWrites && typeof guardReadWholeFileState.shellWrites.printedFiles === 'function' ? guardReadWholeFileState.shellWrites.printedFiles(verb, args.map(unq)) : null;
     if (printed) { if (!printed.bounded) files([...printed.files, ...stdin]); continue; }
     if (Object.prototype.hasOwnProperty.call(SIMPLE, verb)) { files([...parse(args, SIMPLE[verb], /^--(?:tabs|width|lines|key|output|separator|suffix)$/).ops, ...stdin]); continue; }
     if (verb === 'bat' || verb === 'batcat') { const o = parse(args, 'lrHmp', /^--(?:line-range|language|highlight-line|map-syntax|paging|style|theme)$/); if (!o.has('-r', '--line-range')) files(o.ops); continue; }
@@ -1099,20 +1091,20 @@ function gitOut(argv: string[], dir: string): Buffer | null {
   catch (e) { return e instanceof Error && 'code' in e && e.code === 'ENOBUFS' && 'stdout' in e && Buffer.isBuffer(e.stdout) ? e.stdout : null; }
 }
 function blobToken(spec: string, dir: string): string | null {
-  if (!VIRTUAL.has(spec)) {
+  if (!guardReadWholeFileState.VIRTUAL.has(spec)) {
     const out = gitOut(['cat-file', 'blob', spec], dir);
     if (!out) return null;
     const text = out.toString('utf8');
-    VIRTUAL.set(spec, { lc: text ? text.replace(/\n$/, '').split('\n').length : 0, bytes: out.length });
+    guardReadWholeFileState.VIRTUAL.set(spec, { lc: text ? text.replace(/\n$/, '').split('\n').length : 0, bytes: out.length });
   }
   return spec;
 }
 function gitPrinted(words: string[]): string[] {
-  let dir = payload.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
+  let dir = guardReadWholeFileState.payload.cwd || process.env.CLAUDE_PROJECT_DIR || process.cwd();
   let i = 0;
   for (; i < words.length; i++) {
     const w = (words[i] as string);
-    if (w === '-C') { dir = pathMod.resolve(dir, nativePath(words[++i] || '')); continue; }
+    if (w === '-C') { dir = pathMod.resolve(dir, guardReadWholeFileState.nativePath(words[++i] || '')); continue; }
     if (GIT_GLOBAL_VALUE.has(w)) { i++; continue; }
     if (!w.startsWith('-')) break;
   }
@@ -1132,7 +1124,7 @@ function gitPrinted(words: string[]): string[] {
     if (w === '--cached' || w === '--staged') { cached = true; continue; }
     if (w === '--no-index') { noIndex = true; continue; }
     if (w.startsWith('-')) continue;
-    (fs.existsSync(pathMod.resolve(dir, nativePath(w))) ? paths : revs).push(w);
+    (fs.existsSync(pathMod.resolve(dir, guardReadWholeFileState.nativePath(w))) ? paths : revs).push(w);
   }
   if (noIndex) { const ops = [...revs, ...paths]; return ops.length === 2 && ops.includes('/dev/null') ? ops.filter((o) => o !== '/dev/null') : []; }
   if (!paths.length || revs.some((r) => !/^[\w./~^@{}+:-]+$/.test(r))) return [];
@@ -1217,7 +1209,7 @@ function segmentSpan(seg: string, fseg: string): { printed: (lc: number) => numb
     if (!FILTER_STAGE.test(filled)) { consumer = true; continue; }
     filters++;
     const words = raw.trim().match(/"[^"]*"|'[^']*'|\S+/g) || [];
-    const stageWords = words.slice(commandIndex(words));
+    const stageWords = words.slice(guardReadWholeFileState.commandIndex(words));
     const span = headTailSpan(stageWords) || selectSpan(stageWords);
     if (span) { const before = printed; printed = (lc) => span(before(lc)); continue; }
     if (wholeFiles(`${raw} < ${MARK}`, raw, `${filled} < ${MARK}`).includes(MARK)) continue;
@@ -1230,7 +1222,7 @@ function spanFiles(seg: string, fseg: string): SpanFile[] {
   const out: SpanFile[] = [];
   for (const [raw] of pipeStagesOf(seg, fseg)) {
     const words = raw.trim().match(/"[^"]*"|'[^']*'|\S+/g) || [];
-    const k = commandIndex(words);
+    const k = guardReadWholeFileState.commandIndex(words);
     const own = words.slice(k);
     const verb = String(own[0] || '').replace(/^.*[\\/]/, '').toLowerCase();
     const awk = /^[gmn]?awk$/.test(verb);
@@ -1276,9 +1268,9 @@ const SUBST_SWEEP = /\b(?:cat|nl|tac|bat)\s+(?:-\w+\s+)*["']?(?:\$\(|`)\s*(?:fin
 // SHELL ROUTE: which tools carry a shell command (Bash, PowerShell, Monitor) is shell-writes.mts's one list,
 // shipped beside this hook on both routes. A copy that runs before it lands judges by the payload's shape - a
 // string `command` - and blanks no quoted span in the loop test below.
-let shellWrites: ShellWrites | null = null;
-try { shellWrites = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts'); } catch { shellWrites = null; }
-if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.command === 'string') {
+guardReadWholeFileState.shellWrites = null;
+try { guardReadWholeFileState.shellWrites = require(pathMod.join(import.meta.dirname, 'shell-writes.mts')) as typeof import('./shell-writes.mts'); } catch { guardReadWholeFileState.shellWrites = null; }
+if (guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.isShellTool(guardReadWholeFileState.payload.tool_name) : typeof input.command === 'string') {
   // Runs FIRST and on EVERY Bash call, not just the dump verbs: a grep, a build and a test run all
   // name the files whose conventions the session needs, and none of them reaches the checks below.
   // ... plus the write targets shell-writes.mts reads, an interpreter script's own writes among them (`p = '<file>'` then
@@ -1286,12 +1278,12 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
   try {
     let extra: Array<[string, number]> = [];
     let cds: CdMatch[] = [];
-    if (shellWrites) {
-      const scan = shellWrites.scanShell(String((payload.tool_input || {}).command || ''), {});
+    if (guardReadWholeFileState.shellWrites) {
+      const scan = guardReadWholeFileState.shellWrites.scanShell(String((guardReadWholeFileState.payload.tool_input || {}).command || ''), {});
       extra = scan.targets.filter((t) => !t.unknown).map((t) => ([scan.expandVars(String(t.raw || '')), t.index] as [string, number])).filter(([t]) => t && !isVar(t));
       cds = scan.cds || [];
     }
-    announceRules(stripHeredocsOf(String((payload.tool_input || {}).command || '')), extra, cds);
+    announceRules(stripHeredocsOf(String((guardReadWholeFileState.payload.tool_input || {}).command || '')), extra, cds);
   } catch { /* an injection never breaks the gate */ }
   try {
   // A heredoc body is DATA, not shell: a plan or checklist that merely DESCRIBES a dangerous
@@ -1304,9 +1296,9 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
   // the run from each one (review M3 of 2.1.6). Only the targets are read, never a position.
   for (const c of command.replace(/\n\s*/g, '\n').matchAll(CD_RE)) {
     const target = expandWith(assigns, (c[1] as string).replace(/^["']|["']$/g, ''));
-    if (target === '-' || isVar(target)) { unfollowedCd = true; continue; }
-    const abs = pathMod.isAbsolute(nativePath(target)) ? nativePath(target) : pathMod.join(anchorDirs[0] || process.cwd(), target);
-    if (!anchorDirs.includes(abs)) anchorDirs.push(abs);
+    if (target === '-' || isVar(target)) { guardReadWholeFileState.unfollowedCd = true; continue; }
+    const abs = pathMod.isAbsolute(guardReadWholeFileState.nativePath(target)) ? guardReadWholeFileState.nativePath(target) : pathMod.join(guardReadWholeFileState.anchorDirs[0] || process.cwd(), target);
+    if (!guardReadWholeFileState.anchorDirs.includes(abs)) guardReadWholeFileState.anchorDirs.push(abs);
   }
   // Only `cat`/`sed` were gated, so the same whole-file dump walked through under any other verb:
   // `head -n 100000`, `tail -n +1`, `less`, `awk '1'`, `python3 -c "print(open(f).read())"` all
@@ -1347,7 +1339,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
   // itself. Every other loop that happens to mention a `.js` (`node x.js`, a `*.jsonl` ledger) passes.
   const blankQuoted = (text: string) => {
     const chars = text.split('');
-    for (const [a, b] of shellWrites ? shellWrites.quotedSpans(text) : []) for (let i = a; i < b; i++) if (chars[i] !== '\n') chars[i] = ' ';
+    for (const [a, b] of guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.quotedSpans(text) : []) for (let i = a; i < b; i++) if (chars[i] !== '\n') chars[i] = ' ';
     return chars.join('');
   };
   // Does the stage at `from` (quotes blanked) pipe straight into `wc`? Then the sweep prints a count, never the files
@@ -1407,7 +1399,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
     const bigNamed = namedOne && !counted ? namedFindOverCap(sweepText, (namedFind[3] as string), namedFind[1] === 'i') : null;
     if (bigNamed) {
       global.BLOCK_DETAIL = { branch: 'named-find-dump', file: pathMod.basename(bigNamed.file) };
-      blockCall(payload, 'route',
+      blockCall(guardReadWholeFileState.payload, 'route',
         `Blocked: ${sweep} prints ${bigNamed.file} whole - ${bigNamed.why}.\n` +
         `The find names the file, but the cat after it prints every line, which is the whole-file read the Read gate\n` +
         `blocks. Locate what you need first (the navigation tools - LSP documentSymbol / goToDefinition - or grep -n for a\n` +
@@ -1417,7 +1409,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
     }
     if (loop || (!namedOne && !counted && SWEEP_EXT_ANY.test(sweepText))) {
       global.BLOCK_DETAIL = loop ? { branch: 'sweep', var: loop.var, operand: loop.operand } : { branch: 'sweep', shape: sweep };
-      blockCall(payload, 'route',
+      blockCall(guardReadWholeFileState.payload, 'route',
         `Blocked: whole-file sweep of source files via ${sweep}.\n` +
         `Every file in the sweep is dumped unchecked - the per-file size gate cannot see a loop\n` +
         `variable or a find placeholder. Per alfred-navigation.md, locate what you need first\n` +
@@ -1433,7 +1425,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
   const filled = quoteFilled(command);
   const intoFile = redirectedGroups(filled);
   const cuts = [0];
-  for (const s of groupsAsCuts(filled).matchAll(/&&|\|\||;|\n/g)) cuts.push(s.index, s.index + s[0].length); // a subshell or group's parens are cuts
+  for (const s of guardReadWholeFileState.groupsAsCuts(filled).matchAll(/&&|\|\||;|\n/g)) cuts.push(s.index, s.index + s[0].length); // a subshell or group's parens are cuts
   cuts.push(command.length);
   for (let c = 0; c < cuts.length; c += 2) {
     const at = (cuts[c] as number);
@@ -1459,7 +1451,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
       || unquotedMatch(seg, hseg, /\b(?:less|more)\s+((?:-\S+\s+)*\S+)/)
       || unquotedMatch(seg, hseg, /\bawk\s+(?:['"])1(?:['"])\s+((?:-\S+\s+)*\S+)/);
     if (unb && gatedIn((unb[1] as string))) {
-      blockCall(payload, 'route',
+      blockCall(guardReadWholeFileState.payload, 'route',
         'Blocked: unbounded whole-file dump (head -n <huge> / tail -n +1 / less / awk \'1\').\n' +
         'Per alfred-navigation.md, read the located range - the navigation tools\' goToDefinition, or a bounded\n' +
         'sed -n \'<start>,<end>p\' once you know where to look. Where the navigation tools are deferred, load them first with\n' + LOAD_NAV,
@@ -1507,7 +1499,7 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
     const subSweep = unquotedMatch(seg, hseg, SUBST_SWEEP);
     if (subSweep && SWEEP_EXT_ANY.test(subSweep[0])) {
       global.BLOCK_DETAIL = { branch: 'sweep', shape: 'substitution' };
-      blockCall(payload, 'route',
+      blockCall(guardReadWholeFileState.payload, 'route',
         `Blocked: a listing substitution (${subSweep[0].slice(0, 120)}) hands every file it names to the dump verb - a whole-file sweep.\n` +
         `Name the one file and read a range, or grep -n across them for what you need first:\n` + LOAD_NAV,
         `name the one file and read a range, or grep -n across them for what you need first`,
@@ -1531,9 +1523,9 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
     // 5e550089: `cat Req/ReorderCategories*.cs` over two 2-line files, and a glob matching one generated migration or
     // none, were denied and the next call read the same files by name). A glob it cannot expand stays a sweep.
     if (/[*?[]/.test(f) && (GATED_EXT.test(f) || SWEEP_EXT_ANY.test(f))) {
-      const matched = unfollowedCd ? null : globFiles(nativePath(f));
+      const matched = guardReadWholeFileState.unfollowedCd ? null : globFiles(guardReadWholeFileState.nativePath(f));
       if (matched && smallFiles(matched)) continue;
-      blockCall(payload, 'route',
+      blockCall(guardReadWholeFileState.payload, 'route',
         `Blocked: a glob (${f}) hands every matching file to cat - a whole-file sweep, whatever each one weighs.\n` +
         `Name the one file and read a range, or locate the symbol first:\n` + navHint(f),
         `name the one file and read a range, or grep -n '<pattern>' '${f}' first`,
@@ -1546,8 +1538,8 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
       const size = sizeOf(f);
       if (size > BIG_BYTES) {
         global.BLOCK_DETAIL = { branch: 'size', bytes: size };
-        blockCall(payload, 'route',
-          `Blocked: whole-file print of ${f} (${Math.round(size / 1024)}KB) via ${payload.tool_name}.\n` +
+        blockCall(guardReadWholeFileState.payload, 'route',
+          `Blocked: whole-file print of ${f} (${Math.round(size / 1024)}KB) via ${guardReadWholeFileState.payload.tool_name}.\n` +
           `A file this large does not fit a tool result - printing it whole spends its entire size on context, the\n` +
           `whole-file Read the Read gate blocks routed through the shell. Take what you came for instead:\n` +
           `  grep -n '<pattern>' '${f}'   ->  then a bounded sed -n '<start>,<end>p' on the lines it names\n` +
@@ -1564,11 +1556,11 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
     // Read half's own 'half the file or less per range'.
     const n = shown(lc);
     if (lc > THRESHOLD && n > THRESHOLD && (n === lc || n > lc / 2)) {
-      blockCall(payload, 'route',
-        `Blocked: ${n === lc ? 'whole-file dump' : `a ${n}-line span`} of ${f} (${lc} lines) via ${payload.tool_name}.\n` +
+      blockCall(guardReadWholeFileState.payload, 'route',
+        `Blocked: ${n === lc ? 'whole-file dump' : `a ${n}-line span`} of ${f} (${lc} lines) via ${guardReadWholeFileState.payload.tool_name}.\n` +
         `Per alfred-navigation.md, a bare cat/sed of a large source file is the same\n` +
         `whole-file read the Read gate blocks - routed through the shell.\n` +
-        (VIRTUAL.has(f)
+        (guardReadWholeFileState.VIRTUAL.has(f)
           ? `It is a git object, so bound the print: git show '${f}' | grep -n '<pattern>', then\n` +
             `git show '${f}' | sed -n '<start>,<end>p' on the lines it names (git diff <rev> -- <path> for what changed).\n`
           : navHint(f)),
@@ -1588,8 +1580,8 @@ if (shellWrites ? shellWrites.isShellTool(payload.tool_name) : typeof input.comm
   } catch (err) {
     if (!(err instanceof JudgeBudget)) throw err;
     global.BLOCK_DETAIL = { branch: 'budget', matched: err.message };
-    blockCall(payload, 'route', `Blocked: this command is too large or too deeply nested for the read guard to judge inside its\n` +
-      `budget (${JUDGE_WORK.max} characters of judging) - nothing ran, and a command it cannot judge is read as the whole-file dump it may be.\n` +
+    blockCall(guardReadWholeFileState.payload, 'route', `Blocked: this command is too large or too deeply nested for the read guard to judge inside its\n` +
+      `budget (${guardReadWholeFileState.JUDGE_WORK.max} characters of judging) - nothing ran, and a command it cannot judge is read as the whole-file dump it may be.\n` +
       `Split it into smaller commands, or locate what you need first and read that range. Where the navigation tools\n` +
       `are deferred, load them first with\n` + LOAD_NAV,
       'split the command into smaller commands, or locate what you need first and read that range');
@@ -1602,7 +1594,7 @@ const path = input.file_path || '';
 // A harness tool-result or task-output file is the harness's own spill, not project code: the guard has nothing to steer
 // there. Judged on the real path, so a dot-dot or a link out of the harness folder is judged where it lands.
 const configDir = process.env.CLAUDE_CONFIG_DIR || pathMod.join(os.homedir() || '', '.claude');
-const realOrResolved = (p: string): string => { const abs = pathMod.resolve(anchorDirs[0] || process.cwd(), p); try { return fs.realpathSync(abs); } catch { return abs; } };
+const realOrResolved = (p: string): string => { const abs = pathMod.resolve(guardReadWholeFileState.anchorDirs[0] || process.cwd(), p); try { return fs.realpathSync(abs); } catch { return abs; } };
 const isHarnessFile = (p: string): boolean => {
   if (!p) return false;
   const real = realOrResolved(p);
@@ -1650,7 +1642,7 @@ if (!GATED_EXT.test(path)) {
       pages = (buf.toString('latin1').match(/\/Type\s*\/Page(?![A-Za-z])/g) || []).length;
     } catch { pages = 0; }
     if (pages > 0 && pages <= 10) process.exit(0);
-    blockCall(payload, 'route', `Blocked: whole-file Read of ${path} (${Math.round(size / 1024)}KB, ${pages ? `${pages} pages` : 'page count unknown'}).\n`
+    blockCall(guardReadWholeFileState.payload, 'route', `Blocked: whole-file Read of ${path} (${Math.round(size / 1024)}KB, ${pages ? `${pages} pages` : 'page count unknown'}).\n`
       + 'Read a PDF by page: Read with `pages: "1-5"` (at most 20 pages a call), then the next range only if the first did not answer.\n',
       `Read ${path} with pages: "1-5" (at most 20 pages a call)`);
   }
@@ -1667,7 +1659,7 @@ if (!GATED_EXT.test(path)) {
       head = buf.subarray(0, n);
     } catch { /* unreadable - fall back to the line-based remedy */ }
     const unlined = !!head && (head.includes(0) || head.toString('latin1').split('\n').some((l) => l.length > 1000));
-    blockCall(payload, 'route',
+    blockCall(guardReadWholeFileState.payload, 'route',
       `Blocked: whole-file Read of ${path} (${Math.round(size / 1024)}KB).\n` +
       `A file this large does not fit a tool result - reading it whole spends its entire size on\n` +
       `context, and every message after it re-sends that. Take what you came for instead:\n` +
@@ -1692,8 +1684,8 @@ const wholeShape = (input.offset ?? 0) <= 1 && (input.limit == null || input.lim
 // A head window genuinely smaller than the file is targeted; a limit that spans
 // the whole file (limit: 2000 from the top) is a whole-file Read wearing a range.
 if (wholeShape) {
-  const state = treeState(pathMod.resolve(anchorDirs[0] || process.cwd(), path));
-  blockCall(payload, 'route',
+  const state = treeState(pathMod.resolve(guardReadWholeFileState.anchorDirs[0] || process.cwd(), path));
+  blockCall(guardReadWholeFileState.payload, 'route',
     `Blocked: whole-file Read of ${path} (${lineCount} lines). Read is for code you've ALREADY located: locate the\n` +
       `symbol, then Read its range with offset+limit. A limit covering the whole file is still a whole read, and ranges\n` +
       `of one file may cover at most ${Math.round(CAP * 100)}% of it per session - never read it in halves.\n` +
@@ -1705,5 +1697,5 @@ if (wholeShape) {
 
 // Cumulative cap: one rule with the shell's literal spans (rangeCap, above).
 const end = Math.min(lineCount, offset + (input.limit != null ? input.limit : lineCount) - 1);
-rangeCap(pathMod.resolve(anchorDirs[0] || process.cwd(), path), path, lineCount, offset, end);
+rangeCap(pathMod.resolve(guardReadWholeFileState.anchorDirs[0] || process.cwd(), path), path, lineCount, offset, end);
 process.exit(0);
