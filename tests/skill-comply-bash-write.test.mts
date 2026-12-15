@@ -73,7 +73,11 @@ test('4: no event for a read, an expanded path, an open heredoc, an echo, tee -a
         'tee -a f <<EOF\nx\nEOF',
         'cd x || cat > f <<EOF\nx\nEOF',
         "cat <<'EOF' > f\nx\nEOF",
+        'cat > f <<-EOF\nx\n-EOF',
         'cat > f <<-EOF\nx\nEOF',
+        "printf x > f > g",
+        'cat > src/[ab].js <<EOF\nx\nEOF',
+        'cat > {a,b}.js <<EOF\nx\nEOF',
         "printf 'x' >> f",
         'cat > f <<< "x"',
     ];
@@ -103,11 +107,9 @@ test('5: mixed calls give no synthetic write, neutral ones do, and a run that wr
 
 test('6: a denied call and a write-only call that exits non-zero mark their writes failed', () =>
 {
-    const wrote = (row: CallRow): void => void row;
     const hook = bash('cat > src/a.js <<EOF\nx\nEOF');
     const a = sc.parseTranscript(jsonl([hook, denied(hook)]));
     const aw = a.events.find((e) => e.tool === 'Write');
-    wrote(hook);
     assert.ok(aw, 'the denied call still reads as a write');
     assert.strictEqual(aw.failed, true);
     assert.strictEqual(sc.matches(aw, { tool: 'Write', succeeded: true }), false);
@@ -163,6 +165,35 @@ test('9: a receipt written inside the commit command stays no synthetic write an
         bash('git diff HEAD; git ls-files -o --exclude-standard'), bash('git diff --no-index -- /dev/null src/auth/tokens.js || true'),
         bash(`printf '%s' "$R" > .claude/docs/flow/COMMIT-GATE && git add -A && git commit -q -m x`), bash('rm -f .claude/docs/flow/COMMIT-GATE')];
     assert.ok(failing(sc.grade(expectOf('habits-commit-checkpoint'), jsonl(rows))).includes('receipt-before-commit'));
+});
+
+test('10: writes come in command order, a heredoc and a printf joined by && alike', () =>
+{
+    assert.deepStrictEqual(pathsOf('cat > a <<EOF\nx\nEOF\n&& printf x > b'), ['a', 'b']);
+    assert.deepStrictEqual(writesOf('cat > a <<EOF && printf y > b\nbody\nEOF').map((w) => [w.input.file_path, w.input.content]), [['a', 'body'], ['b', 'y']]);
+    assert.deepStrictEqual(pathsOf('printf x > b && cat > a <<EOF\nx\nEOF'), ['b', 'a']);
+    assert.deepStrictEqual(writesOf('printf x > b && cat > a <<EOF\nbody\nEOF').map((w) => w.input.content), ['x', 'body']);
+});
+
+test('11: a printf command scans in linear time, whatever its runs of spaces', () =>
+{
+    const spaces = ' '.repeat(100_000);
+    const commands = [`printf ${spaces}>x y`, `printf a${spaces}b`, `printf a${spaces}> ${spaces}b`, `printf ${spaces}`, `printf a ${'>'.repeat(50_000)}`];
+    for (const command of commands)
+    {
+        const start = performance.now();
+        sc.parseTranscript(jsonl([bash(command)]));
+        const elapsed = performance.now() - start;
+        assert.ok(elapsed < 200, `${command.slice(0, 20)}... took ${Math.round(elapsed)} ms`);
+    }
+    assert.deepStrictEqual(pathsOf(`printf a${spaces} > out.txt`), ['out.txt']);
+});
+
+test('12: a streamed Bash block repeated under one id gives exactly one synthetic Write', () =>
+{
+    const row = bash('cat > src/a.js <<EOF\nx\nEOF');
+    const run = sc.parseTranscript(jsonl([row, row]));
+    assert.deepStrictEqual(run.events.map((e) => e.tool), ['Bash', 'Write']);
 });
 
 function must<T>(v: T | undefined): T

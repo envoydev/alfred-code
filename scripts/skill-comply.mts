@@ -173,10 +173,11 @@ const EXIT_STATUS = /^Exit code \d+/;
 // grades a heredoc write like a Write call. A word is bare or in one pair of quotes.
 const BASH_WRITE_MARK = 'bash-write';
 const WORD = String.raw`"[^"]*"|'[^']*'|[^\s'"<>|&;()]+`;
-const HEREDOC_WRITE = new RegExp(String.raw`^(?:cat\s*>>?|tee\s)\s*(${WORD})\s*<<\s*(${WORD})$`);
-const PRINTF_WRITE = new RegExp(String.raw`^printf\s+(.+?)(?<![>&])(?<!\s\d)\s*>(?!>)\s*(${WORD})$`);
+const HEREDOC_WRITE = new RegExp(String.raw`^(?:cat\s*>>?|tee\s)\s*(${WORD})\s*<<(?!-)\s*(${WORD})$`);
+const PRINTF_HEAD = /^printf\s+/;
+const WORD_ONLY = new RegExp(`^(?:${WORD})$`);
 const NEUTRAL_SEGMENT = new RegExp(String.raw`^(?:cd\s+(?:${WORD})|mkdir(?:\s+-p)?\s+(?:${WORD}))$`);
-const UNEXPANDED_PATH = /[$`*?~]/;
+const UNEXPANDED_PATH = /[$`*?~[{]/;
 // A user row the harness wrote with no isMeta - a task notice, a command's output, a peer session's message, an
 // interrupt marker (hook-prelude.mts harnessPrompt's list) - is no typed turn: it marks as an attachment.
 const HARNESS_ROW = /^\s*(?:<(?:local-command-stdout|local-command-caveat|task-notification|agent-message|bash-input|bash-stdout|bash-stderr|system-reminder)\b|Another Claude session sent a message:|\[Request interrupted by user)/;
@@ -343,29 +344,60 @@ function cutLine(line: string): { parts: string[]; or: boolean }
 export function bashWrites(command: string): { path: string; content: string }[]
 {
     const lines = command.replace(/\r\n?/g, '\n').split('\n');
-    const writes: { path: string; content: string }[] = [];
+    const writes: { path: string; content: string; tag?: string }[] = [];
     for (let n = 0; n < lines.length; n++)
     {
         const cut = cutLine(lines[n] ?? '');
         if (cut.or) return [];
-        const bodies: { path: string; tag: string }[] = [];
+        const bodies: (typeof writes)[number][] = [];
         for (const part of cut.parts)
         {
             const heredoc = HEREDOC_WRITE.exec(part);
-            const printf = heredoc ? null : PRINTF_WRITE.exec(part);
-            if (heredoc) bodies.push({ path: unquote(String(heredoc[1])), tag: unquote(String(heredoc[2])) });
-            else if (printf) writes.push({ path: unquote(String(printf[2])), content: String(printf[1]) });
+            const printf = heredoc ? null : printfWrite(part);
+            if (heredoc)
+            {
+                const pending = { path: unquote(String(heredoc[1])), content: '', tag: unquote(String(heredoc[2])) };
+                bodies.push(pending);
+                writes.push(pending);
+            }
+            else if (printf) writes.push(printf);
             else if (!NEUTRAL_SEGMENT.test(part)) return [];
         }
         for (const body of bodies)
         {
             const end = lines.findIndex((l, i) => i > n && l === body.tag);
             if (end < 0) return [];
-            writes.push({ path: body.path, content: lines.slice(n + 1, end).join('\n') });
+            body.content = lines.slice(n + 1, end).join('\n');
             n = end;
         }
     }
-    return writes.filter((w) => w.path && !UNEXPANDED_PATH.test(w.path)).length === writes.length ? writes : [];
+    return writes.every((w) => w.path && !UNEXPANDED_PATH.test(w.path)) ? writes.map(({ path: file, content }) => ({ path: file, content })) : [];
+}
+
+// `printf <args> > <path>` as one segment: ONE unquoted `>`, no `>>`, `&>` or `2>`, and a single word after it. One
+// pass over the text, quote-aware as `cutLine` is, so a long run of spaces costs time in line with its length.
+function printfWrite(part: string): { path: string; content: string } | null
+{
+    const head = PRINTF_HEAD.exec(part);
+    if (!head) return null;
+    let quote = '';
+    let at = -1;
+    for (let i = head[0].length; i < part.length; i++)
+    {
+        const ch = part.charAt(i);
+        if (quote) { if (ch === quote) quote = ''; else if (ch === '\\' && quote === '"') i++; continue; }
+        if (ch === '\\') { i++; continue; }
+        if (ch === '"' || ch === "'") { quote = ch; continue; }
+        if (ch !== '>') continue;
+        if (at >= 0) return null;
+        at = i;
+    }
+    if (at < 0 || quote) return null;
+    const before = part.charAt(at - 1);
+    if (before === '&' || (/\d/.test(before) && /\s/.test(part.charAt(at - 2)))) return null;
+    const content = part.slice(head[0].length, at).trim();
+    const target = part.slice(at + 1).trim();
+    return content && WORD_ONLY.test(target) ? { path: unquote(target), content } : null;
 }
 
 function jsonText(v: unknown): string
