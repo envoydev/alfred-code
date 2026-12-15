@@ -927,6 +927,15 @@ for (const n of ['0', '11', '99999999999999999999']) test(`end grammar: on 90 le
     const before = rawMode();
     assert.strictEqual(lineOf(outOf('n4', `${SCORING} on 90 level ${n}`)), STALL_LINE); assert.strictEqual(rawMode(), before);
 });
+test('end grammar: on level 90 (a stall over 10, no level typed) names the order on <level> level <stall> and writes nothing', () => {
+    outOf('n4b', `${SCORING} on 90 level 3`);
+    const before = rawMode();
+    const order = '[mode] the stall is a whole number from 1 to 10 - to set the level, type on <level> level <stall> - nothing changed';
+    assert.strictEqual(lineOf(outOf('n4b', `${SCORING} on level 90`)), order); assert.strictEqual(rawMode(), before);
+    assert.strictEqual(lineOf(outOf('n4b', `${SCORING} on 90 level 11`)), STALL_LINE, 'a level typed: the plain stall line');
+    assert.strictEqual(lineOf(outOf('n4b', `${SCORING} on level 0`)), STALL_LINE, 'a stall under 1 is no level mix-up');
+    assert.strictEqual(rawMode(), before);
+});
 test('end grammar: a rounds value out of range, and a level out of range, still change nothing', () => {
     outOf('n5', `${SCORING} on 90 level 3`);
     const before = rawMode();

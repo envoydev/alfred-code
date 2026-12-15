@@ -418,7 +418,12 @@ function scoringNow(prelude: ModesPrelude, flags: ModeFlags | null, root: string
     const rounds = flags.rounds ? Number(flags.rounds) : null;   // stored canonical: 03 is 3
     if (rounds !== null && (rounds < SCORING_ROUNDS.min || rounds > SCORING_ROUNDS.max)) return { ...state, flag: null, said: `[mode] the rounds are a whole number from ${SCORING_ROUNDS.min} to ${SCORING_ROUNDS.max} - nothing changed` };
     const stall = flags.stall ? Number(flags.stall) : null;   // stored canonical: 03 is 3
-    if (stall !== null && (stall < SCORING_STALL.min || stall > SCORING_STALL.max)) return { ...state, flag: null, said: `[mode] the stall is a whole number from ${SCORING_STALL.min} to ${SCORING_STALL.max} - nothing changed` };
+    if (stall !== null && (stall < SCORING_STALL.min || stall > SCORING_STALL.max))
+    {
+      // `on level 90` reads as stall 90: with no level typed and a stall over the range, name the order the user may have meant.
+      const order = level === null && stall > SCORING_STALL.max ? ' - to set the level, type on <level> level <stall>' : '';
+      return { ...state, flag: null, said: `[mode] the stall is a whole number from ${SCORING_STALL.min} to ${SCORING_STALL.max}${order} - nothing changed` };
+    }
     const end = flags.end === 'level' || flags.end === 'rounds' ? flags.end : null;
     const modeSettings = require('./mode-settings.mts') as ModeSettings;
     const written = modeSettings.writeModes(root, { ALFRED_CODE_SCORING: flag === 'on' ? '1' : '0', ...(level ? { ALFRED_CODE_SCORING_LEVEL: String(level) } : {}), ...(rounds ? { ALFRED_CODE_SCORING_ROUNDS: String(rounds) } : {}),
