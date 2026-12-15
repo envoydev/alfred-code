@@ -175,7 +175,7 @@ test('a status object from an older engine still produces the start block', () =
     for (const part of fs.readdirSync(HOOKS).filter((name) => /^docs-(?!session|command)[a-z]+\.mts$/.test(name))) fs.copyFileSync(path.join(HOOKS, part), path.join(dir, part));
     fs.copyFileSync(path.join(HOOKS, 'docs.js'), path.join(dir, 'docs.js'));
     fs.copyFileSync(path.join(HOOKS, 'docs-session.js'), path.join(dir, 'docs-session.js'));
-    fs.copyFileSync(path.join(HOOKS, 'docs-session-command.mts'), path.join(dir, 'docs-session-command.mts'));
+    for (const part of fs.readdirSync(HOOKS).filter((name) => /^docs-session-.+\.mts$/.test(name))) fs.copyFileSync(path.join(HOOKS, part), path.join(dir, part));
     const out = spawnSync(process.execPath, [path.join(dir, 'docs-session.js')], {
       cwd: r.root, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid() }), encoding: 'utf8',
       env: { ...process.env, CLAUDE_CONFIG_DIR: emptyAccount(), CLAUDE_PROJECT_DIR: r.root, ALFRED_CODE_DOCS_PATH: '.claude/docs', ALFRED_CODE_DOCS_VERSIONING: 'git' },
@@ -246,7 +246,7 @@ test('the engine missing from beside the hook: exit 0, no output, no stderr', ()
   const lone = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-lone-'));
   try {
     fs.copyFileSync(path.join(HOOKS, 'docs-session.js'), path.join(lone, 'docs-session.js'));
-    fs.copyFileSync(path.join(HOOKS, 'docs-session-command.mts'), path.join(lone, 'docs-session-command.mts'));
+    for (const part of fs.readdirSync(HOOKS).filter((name) => /^docs-session-.+\.mts$/.test(name))) fs.copyFileSync(path.join(HOOKS, part), path.join(lone, part));
     const out = spawnSync(process.execPath, [path.join(lone, 'docs-session.js')], {
       cwd: r.root, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid() }), encoding: 'utf8',
       env: { ...process.env, CLAUDE_CONFIG_DIR: emptyAccount(), CLAUDE_PROJECT_DIR: r.root },
@@ -265,7 +265,7 @@ test('a syntax error in a PRESENT engine surfaces on stderr, never swallowed as 
   const lone = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-broken-'));
   try {
     fs.copyFileSync(path.join(HOOKS, 'docs-session.js'), path.join(lone, 'docs-session.js'));
-    fs.copyFileSync(path.join(HOOKS, 'docs-session-command.mts'), path.join(lone, 'docs-session-command.mts'));
+    for (const part of fs.readdirSync(HOOKS).filter((name) => /^docs-session-.+\.mts$/.test(name))) fs.copyFileSync(path.join(HOOKS, part), path.join(lone, part));
     fs.writeFileSync(path.join(lone, 'docs-command.mts'), 'const x = ;\n');
     const out = spawnSync(process.execPath, [path.join(lone, 'docs-session.js')], {
       cwd: r.root, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid() }), encoding: 'utf8',
@@ -2491,7 +2491,7 @@ test('the ORIENTATION push follows mapDomain', () => {
 // is cut at six names with a count and the status command. Run against a stub engine holding nine of each.
 test('the SessionStart lists are cut at six names with a count', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-cap-'));
-  for (const f of ['docs-session.js', 'docs-session-command.mts', ...fs.readdirSync(HOOKS).filter((name) => name.startsWith('hook-prelude'))]) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+  for (const f of ['docs-session.js', ...fs.readdirSync(HOOKS).filter((name) => /^docs-session-.+\.mts$/.test(name) || name.startsWith('hook-prelude'))]) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
   const nine = (p: string) => Array.from({ length: 9 }, (_, i) => `${p}${i + 1}`);
   fs.writeFileSync(path.join(dir, 'docs-command.mts'), `import { join } from 'node:path';
 const nine = ${nine.toString()};

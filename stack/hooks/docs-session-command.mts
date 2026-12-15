@@ -23,106 +23,45 @@ import { createRequire } from 'node:module';
 import os from 'os';
 import path from 'path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { docsSessionState } from './docs-session-state.mts';
+import type { AgentState, AskRow, DeadRow, DeadScope, Docs, Gate, GitSafe, Hit, HookInput, Layout, Owner, Part, PlanStatusEngine, PreferencesSession, PrefsReader, Prelude, Resolved, ScopeCache, SeatOut, SeatScan, ShellReader, Snapshot, State, ToolInput, WarnRow } from './docs-session-types.mts';
+import { layout } from './docs-session-base.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./docs-session.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
-
-type Docs = typeof import('./docs-command.mts');
-type Layout = typeof import('./layout.mts');
-type ShellReader = typeof import('./shell-writes.mts');
-type GitOptions = import('child_process').ExecFileSyncOptionsWithBufferEncoding;
-// The switchable parts of this hook.
-type Part = 'block' | 'gate' | 'ask';
-type ToolEdit = { old_string?: string | undefined, new_string?: string | undefined, oldText?: string | undefined, newText?: string | undefined };
-type ToolInput = { command?: string | undefined, file_path?: string | undefined, path?: string | undefined, relative_path?: string | undefined, notebook_path?: string | undefined, content?: string | undefined, old_string?: string | undefined, new_string?: string | undefined, edits?: ToolEdit[] | undefined, message?: string | undefined, source?: string | undefined, destination?: string | undefined, dryRun?: boolean | undefined };
-type HookInput = { session_id?: string | undefined, agent_id?: string | undefined, agent_type?: string | undefined, hook_event_name?: string | undefined, tool_name?: string | undefined, tool_input?: ToolInput | null | undefined, mcpTool?: string | undefined, cwd?: string | undefined, source?: string | undefined, transcript_path?: string | undefined, stop_hook_active?: boolean | undefined, last_assistant_message?: string | undefined, background_tasks?: ({ status?: unknown } | null)[] | undefined };
-type Snapshot = NonNullable<ReturnType<Docs['snapshot']>>;
-// One actor's first-change record.
-type Gate = { consults: string[], holds: number, candidates: boolean };
-type SeatOut = { type: string, desc: string, agent?: string };
-type SeatScan = { at: number, out: Record<string, SeatOut> };
-type ScopeCache = { key: string, dead: number, witnesses: string[] };
-// The session's own state file.
-type State = {
-  consults: string[];
-  holds: number;
-  edits: number;
-  asked: boolean;
-  snapshot: Snapshot | null;
-  gate?: Record<string, Gate>;
-  candidates?: boolean;
-  seatScan?: SeatScan;
-  seatHeld?: string[];
-  snapshotTries?: number;
-  deferred?: number;
-  scopes?: ScopeCache;
-};
-// One actor's state file, beside the session's.
-type AgentState = {
-  snapshot: Snapshot | null;
-  asked: string[];
-  warned: string[];
-  askedAt: string;
-  blocked: boolean;
-  answered: boolean;
-  wrote?: string[];
-  moved?: string[];
-  root?: string;
-  ran?: number;
-  via?: string;
-};
-type Hit = { kind: string, files: string[], sections: string[], domain: string };
-type AskRow = { id: string, heading: string, file: string, first: string, hash?: string };
-type WarnRow = { id: string, heading: string, file: string, first: string };
-type Resolved = { warn: WarnRow, ask?: undefined } | { ask: AskRow, warn?: undefined } | null;
-type Owner = { member: { root: string, rel: string, key: string } | null, file: string, targets: string[], git: boolean } | null;
-type PreferencesSession = typeof import('./preferences-session-command.mts');
-type PlanStatusEngine = typeof import('./plan-status-command.mts');
-type DeadRow = { file: string, id: string, glob: string };
-type DeadScope = DeadRow & { matches: (file: string) => boolean };
-type PrefsReader = { deadScopes: (root: string) => { doc?: { file?: unknown } | null, id: string, glob: string }[], scopeOf: (glob: string) => { test: (file: string) => boolean }[], scopeWitnesses?: (root: string) => { file: string, id: string, glob: string, witness: string | null }[], scopeDocsKey?: (root: string) => string };
-type Prelude = typeof import('./hook-prelude.mts');
-type GitSafe = (argv: string[], opts?: GitOptions) => [string, string[], GitOptions];
 const gitSafe: GitSafe = (argv, opts) => (require('./hook-prelude.mts') as { gitSafe: GitSafe }).gitSafe(argv, opts);
-
 // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in every
 // hook. Fail-open on purpose - no prelude, no project dir or a malformed settings file all leave
 // this hook running - envOf falls back to the bare ALFRED_CODE_ read (pre-2.0.0 behaviour) the same
 // way, so a skewed copy (this hook beside an older or missing engine/prelude) still orients instead
 // of crashing.
-let envOf: (env: NodeJS.ProcessEnv, suffix: string) => string | undefined = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
-let unattended: (input?: HookInput, env?: NodeJS.ProcessEnv) => boolean = () => false;
+docsSessionState.envOf = (env, suffix) => env[`ALFRED_CODE_${suffix}`];
+docsSessionState.unattended = () => false;
 // The Stop chain (hook-prelude.mts stopHeldThisCycle): without the prelude, any continuation stands down - the old reading.
-let stopHeld: (input: HookInput) => boolean = (input) => !!(input && input.stop_hook_active);
-let markHeld: (input: HookInput) => void = () => {};
+docsSessionState.stopHeld = (input) => !!(input && input.stop_hook_active);
+docsSessionState.markHeld = () => {};
 // A part's off switch (hook-prelude.mts partOff); with no prelude, the old per-part keys alone.
 const LEGACY_PART = { block: 'DOCS_BLOCK', gate: 'DOCS_GATE', ask: 'DOCS_ASK' };
-let partOff: (hook: string, part: Part) => boolean = (hook, part) => envOf(process.env, LEGACY_PART[part]) === '0';
+docsSessionState.partOff = (hook, part) => docsSessionState.envOf(process.env, LEGACY_PART[part]) === '0';
 if (IS_MAIN) {
   let off = false;
   try {
     const prelude = (require('./hook-prelude.mts') as Prelude);
-    envOf = prelude.envOf;
-    unattended = prelude.unattended || unattended;
+    docsSessionState.envOf = prelude.envOf;
+    docsSessionState.unattended = prelude.unattended || docsSessionState.unattended;
     if (prelude.stopHeldThisCycle) {
-      stopHeld = (input) => prelude.stopHeldThisCycle('docs-session', input);
-      markHeld = (input) => prelude.markStopHeld('docs-session', input);
+      docsSessionState.stopHeld = (input) => prelude.stopHeldThisCycle('docs-session', input);
+      docsSessionState.markHeld = (input) => prelude.markStopHeld('docs-session', input);
     }
-    partOff = prelude.partOff || partOff;
+    docsSessionState.partOff = prelude.partOff || docsSessionState.partOff;
     off = prelude.standDown('docs-session');
   } catch { /* an install without the prelude runs the hook unchanged */ }
   // Outside the try: the shell-guard dispatcher runs this file in-process, where that catch would swallow the exit.
   if (off) process.exit(0);
 }
-
-const docsOff = (part: Part) => partOff('docs-session', part);
-
+const docsOff = (part: Part) => docsSessionState.partOff('docs-session', part);
 // layout.mts's reader when it is beside this file; an older copy route without layout.mts reads the fixed root itself.
-export const docsRootEnv = () => (layout && typeof layout.docsRoot === 'function' ? layout.docsRoot() : envOf(process.env, 'DOCS_PATH') || '.alfred/docs');
-// 2.8.0: the hooks' state lives under <data root>/state/ (layout.mts); the pre-2.8.0 <docs-path>/flow/ is still read for
-// the 2.x line, and is the only path when layout.mts is not beside this file.
-let layout: Layout | null = null;
-try { layout = require('./layout.mts') as typeof import('./layout.mts'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
+export const docsRootEnv = () => (layout && typeof layout.docsRoot === 'function' ? layout.docsRoot() : docsSessionState.envOf(process.env, 'DOCS_PATH') || '.alfred/docs');
 const MAX_HOLDS = 2;
 const COMPACT_NOTE_IDS = 6;
 const INLINE_CHARS = 3000;
@@ -148,18 +87,17 @@ const PROMOTE_FLOOR_MS = 2500;
 const DEFERRED_SNAPSHOT_MS = 4000;
 const DEFERRED_SNAPSHOT_TRIES = 2;
 const BUDGETED_EVENTS = new Set(['SessionStart', 'PreToolUse', 'Stop', 'SubagentStart', 'SubagentStop']);
-const PROCESS_START = Date.now() - Math.round(process.uptime() * 1000);
+docsSessionState.PROCESS_START = Date.now() - Math.round(process.uptime() * 1000);
 // Run in-process by the shell dispatcher, this script's own run starts at `GUARD_START`: its slow row counts from there, so
 // the dispatcher's boot and the guards ahead of it stay on the dispatcher's own slow row. The budget still counts from the
 // process start, which the host's hook timeout counts from.
-const OWN_START = (global as { GUARD_START?: number }).GUARD_START ?? PROCESS_START;
-let DEADLINE: number | null = null;
-const PHASES: Record<string, number> = {};
-const budgetLeft = () => (DEADLINE === null ? Infinity : DEADLINE - Date.now());
+docsSessionState.OWN_START = (global as { GUARD_START?: number }).GUARD_START ?? docsSessionState.PROCESS_START;
+docsSessionState.DEADLINE = null;
+docsSessionState.PHASES = {};
+const budgetLeft = () => (docsSessionState.DEADLINE === null ? Infinity : docsSessionState.DEADLINE - Date.now());
 const gitTimeout = (own = 5000) => Math.max(0, Math.min(own, budgetLeft()));
-const phase = <T,>(name: string, run: () => T): T => { const at = Date.now(); try { return run(); } finally { PHASES[name] = (PHASES[name] || 0) + Date.now() - at; } };
+const phase = <T,>(name: string, run: () => T): T => { const at = Date.now(); try { return run(); } finally { docsSessionState.PHASES[name] = (docsSessionState.PHASES[name] || 0) + Date.now() - at; } };
 const OUT_OF_TIME_LINE = `The docs hook ran out of its time on this start (a slow checkout): branch versions, conflicts and staleness were left out - \`${READ} status\` lists them.`;
-
 const readInput = (): HookInput => { try { const v = JSON.parse(fs.readFileSync(0, 'utf8') || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; } };
 // ONE spelling for every path this hook records, compares or matches against a source root: git answers in forward
 // slashes, and on win32 `path.relative` answers in backslashes, so an unnormalised path matches nothing git reports -
@@ -168,11 +106,13 @@ const readInput = (): HookInput => { try { const v = JSON.parse(fs.readFileSync(
 export const toPosix = (p: string, sep: string = path.sep): string => (sep === '/' ? p : String(p).split(sep).join('/'));
 // Stage 6: a call under a joined member keeps that member's gate in the session's `-m-<key>` file (MEMBER); HOME is the
 // start project, whose write record and ledgers the call still writes; PATH_LINE opens the member's denial.
-let MEMBER = '', MEMBER_REL = '', PATH_LINE = '';
-let HOME: string | null = null;
-let OWNER: Owner = null;
+docsSessionState.MEMBER = '';
+docsSessionState.MEMBER_REL = '';
+docsSessionState.PATH_LINE = '';
+docsSessionState.HOME = null;
+docsSessionState.OWNER = null;
 const statePath = (s: string | undefined, agent?: string): string => path.join(os.tmpdir(),
-  `docs-session-${String(s || 'none').replace(/[^\w-]/g, '')}${agent ? `--${agent}` : MEMBER ? `-m-${MEMBER}` : ''}.json`);
+  `docs-session-${String(s || 'none').replace(/[^\w-]/g, '')}${agent ? `--${agent}` : docsSessionState.MEMBER ? `-m-${docsSessionState.MEMBER}` : ''}.json`);
 export const loadState = (s: string | undefined): State => { let v: Partial<State> = {}; try { v = JSON.parse(fs.readFileSync(statePath(s), 'utf8')); } catch {} return { consults: [], holds: 0, edits: 0, asked: false, snapshot: null, ...v }; };
 // This hook's own litter: one state file per session plus one per actor, in a directory its sibling scan then reads.
 // Swept opportunistically when a NEW state file appears - once per process, so a busy session pays it once and a
@@ -183,7 +123,7 @@ export const loadState = (s: string | undefined): State => { let v: Partial<Stat
 // walking. 50ms out of the wired 10s, and whatever is left over is taken by the next run.
 const SWEEP_MS = 7 * 24 * 3600 * 1000;
 const SWEEP_BUDGET_MS = 50;
-let swept = false;
+docsSessionState.swept = false;
 export function sweepOldState(now = Date.now(), dir = os.tmpdir()) {
   const deadline = Date.now() + SWEEP_BUDGET_MS;
   try {
@@ -206,7 +146,7 @@ export const saveState = (s: string | undefined, v: State | AgentState, agent?: 
   let staged = false;
   try { fs.writeFileSync(tmp, JSON.stringify(v)); staged = true; fs.renameSync(tmp, file); }
   catch { try { fs.rmSync(tmp, { force: true }); if (staged) fs.writeFileSync(file, JSON.stringify(v)); } catch {} }
-  if (fresh && !swept) { swept = true; sweepOldState(); }
+  if (fresh && !docsSessionState.swept) { docsSessionState.swept = true; sweepOldState(); }
 };
 // A dispatched agent gets a state file of its OWN, beside the session's and named for it. Same store, one key finer:
 // agents run in parallel, and a shared file they all read-modify-write loses rows - a lost 'blocked' row is a SECOND
@@ -248,27 +188,27 @@ function gateOf(state: State, input: HookInput): Gate {
 function rearmMembers(input: HookInput, rearmGates: boolean) {
   const stem = `${path.basename(statePath(input.session_id), '.json')}-m-`;
   for (const f of rearmGates ? tmpEntries().filter((e) => e.startsWith(stem) && /^[0-9a-f]{12}\.json$/.test(e.slice(stem.length))) : []) {
-    MEMBER = f.slice(stem.length, -5); const st = loadState(input.session_id);
+    docsSessionState.MEMBER = f.slice(stem.length, -5); const st = loadState(input.session_id);
     Object.assign(gateOf(st, input), { consults: [], holds: 0, candidates: false }); saveState(input.session_id, st);
   }
-  MEMBER = '';
+  docsSessionState.MEMBER = '';
   const claims = tmpEntries().filter((e) => e.startsWith(stem) && e.endsWith(`-e-${claimKey(input)}.json`));
   for (const f of claims) try { fs.unlinkSync(path.join(os.tmpdir(), f)); } catch {}
 }
 // Stage 6 entry push: the member's orientation, once per actor and member - the claim an exclusive-create file
 // (EEXIST drops the piece; any other failure sends it), the text fitted to 5,000 with the path line by a lower block cap.
-let ENTRY: { claim: string, text: string } | null = null;
-let WROTE = false;
+docsSessionState.ENTRY = null;
+docsSessionState.WROTE = false;
 const claimKey = (input: HookInput): string => actorKey(input).replace(/[^\w.-]/g, '');
 function entryOf(input: HookInput, root: string, docs: Docs): { claim: string, text: string } | null {
   const claim = statePath(input.session_id).replace(/\.json$/, `-e-${claimKey(input)}.json`);
   if (fs.existsSync(claim)) return null;
   let text = '';
-  for (let cap = 4096; cap >= 0; cap -= 200) { text = orientation(root, docs, cap).join('\n'); if (PATH_LINE.length + 1 + text.length <= 5000) break; }
+  for (let cap = 4096; cap >= 0; cap -= 200) { text = orientation(root, docs, cap).join('\n'); if (docsSessionState.PATH_LINE.length + 1 + text.length <= 5000) break; }
   return { claim, text };
 }
-const claimed = () => { try { fs.writeFileSync((ENTRY as { claim: string }).claim, '', { flag: 'wx' }); return true; } catch (e) { return (e as NodeJS.ErrnoException).code !== 'EEXIST'; } };
-const entryTail = () => { if (ENTRY && !WROTE && claimed()) emit('PreToolUse', `${PATH_LINE}\n${ENTRY.text}`); };
+const claimed = () => { try { fs.writeFileSync((docsSessionState.ENTRY as { claim: string }).claim, '', { flag: 'wx' }); return true; } catch (e) { return (e as NodeJS.ErrnoException).code !== 'EEXIST'; } };
+const entryTail = () => { if (docsSessionState.ENTRY && !docsSessionState.WROTE && claimed()) emit('PreToolUse', `${docsSessionState.PATH_LINE}\n${docsSessionState.ENTRY.text}`); };
 // A worktree a seat was given under `.claude/worktrees/<n>/` mirrors the project: its paths are judged as the project's.
 const unWorktree = (p: string): string => { const m = /^\.claude\/worktrees\/[^/]+\/(.+)$/.exec(p); return m ? (m[1] as string) : p; };
 // The checkout an actor's writes belong to, recorded beside them so another session on the same project can tell its
@@ -281,8 +221,8 @@ const tmpEntries = (): string[] => { try { return fs.readdirSync(os.tmpdir()); }
 const WROTE_CAP = 500;
 function recordWrite(root: string, input: HookInput, wrote: string[]) {
   if (docsOff('ask')) return; // the switch turns the part off, record included
-  if (HOME) wrote = wrote.map((p) => (isUnknown(p) ? p : toPosix(path.relative((layout as Layout).realpathOrSelf((HOME as string)), path.resolve(root, p)))));
-  root = HOME || root;
+  if (docsSessionState.HOME) wrote = wrote.map((p) => (isUnknown(p) ? p : toPosix(path.relative((layout as Layout).realpathOrSelf((docsSessionState.HOME as string)), path.resolve(root, p)))));
+  root = docsSessionState.HOME || root;
   const key = actorKey(input);
   const a = loadAgent(input.session_id, key);
   const had = (a.wrote || []).length;
@@ -317,7 +257,7 @@ function recordRun(input: HookInput, command: string | undefined) {
 // applied read as its own authoring (5e550011). Moved is not authored: recorded apart from `wrote`, it claims the file for
 // its session against the others and is never asked about itself. 1.5s per git call; a failure records nothing.
 export function stashMoves(command: string, base: string, root: string): string[] {
-  if (!shellReader || !/\bstash\b/.test(command)) return [];
+  if (!docsSessionState.shellReader || !/\bstash\b/.test(command)) return [];
   const lines = (dir: string, args: string[]): string[] => {
     try {
       return execFileSync(...gitSafe(['-c', 'core.quotePath=false', ...args], { cwd: dir, timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] }))
@@ -326,7 +266,7 @@ export function stashMoves(command: string, base: string, root: string): string[
   };
   const out = new Set<string>();
   let calls: ReturnType<ShellReader['gitCalls']> = [];
-  try { calls = shellReader.gitCalls(command); } catch { return []; }
+  try { calls = docsSessionState.shellReader.gitCalls(command); } catch { return []; }
   for (const g of calls) {
     if (g.sub !== 'stash') continue;
     const dir = g.dirs && g.dirs.length ? path.resolve(base, ...g.dirs) : base;
@@ -401,19 +341,19 @@ export function otherSessionWrites(session: string | undefined, root: string, si
   return out;
 }
 // The untracked-at-start line rides the SessionStart block when there is one, and goes out alone when there is not.
-let startNote = '';
+docsSessionState.startNote = '';
 const emit = (event: string, text: string) => {
-  const body = event === 'SessionStart' && startNote ? `${text}\n\n${startNote}` : text;
-  if (event === 'SessionStart') startNote = '';
+  const body = event === 'SessionStart' && docsSessionState.startNote ? `${text}\n\n${docsSessionState.startNote}` : text;
+  if (event === 'SessionStart') docsSessionState.startNote = '';
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: body } }));
 };
 // SHELL ROUTE: which tools carry a shell command (Bash, PowerShell, Monitor) is shell-writes.mts's one list,
 // shipped beside this hook on both routes. Judging only `Bash` left the first-change gate open on every Windows
 // session and earned a doc read through PowerShell no consult credit; a copy that runs before the module lands
 // judges the file tools alone.
-let isShellTool: (name: string | undefined) => boolean = () => false;
-let shellReader: ShellReader | null = null;
-try { shellReader = require(path.join(import.meta.dirname, 'shell-writes.mts')) as ShellReader; ({ isShellTool } = (shellReader as ShellReader)); } catch { /* see above */ }
+docsSessionState.isShellTool = () => false;
+docsSessionState.shellReader = null;
+try { docsSessionState.shellReader = require(path.join(import.meta.dirname, 'shell-writes.mts')) as ShellReader; ({ isShellTool: docsSessionState.isShellTool } = (docsSessionState.shellReader as ShellReader)); } catch { /* see above */ }
 // A navigation server's two edit tools (Serena's, I12): each changes a source file, named in `tool_input.relative_path`
 // (toolPaths reads it), so its first change is held like an Edit's. The stack ships no server (2026-10-24): the tools are
 // matched by name under whatever server the user registered.
@@ -445,13 +385,12 @@ const planDirsOf = (root: string): string[] => (layout ? layout.planDirs(root) :
 const docsLogFile = (root: string): string => (layout ? layout.statsPath(root, ['docs-log.jsonl']) : path.join(path.resolve(root, docsRootEnv()), 'docs-log.jsonl'));
 const log = (root: string, input: HookInput, row: Record<string, unknown>) => {
   try {
-    const file = docsLogFile(HOME || root);
-    if (MEMBER_REL) row = { member: MEMBER_REL, ...row };
+    const file = docsLogFile(docsSessionState.HOME || root);
+    if (docsSessionState.MEMBER_REL) row = { member: docsSessionState.MEMBER_REL, ...row };
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.appendFileSync(file, `${JSON.stringify({ at: new Date().toISOString(), session: input.session_id || '', ...row })}\n`);
   } catch {}
 };
-
 // R5 (release 3): each linked ancestor whose docs root holds a domain, nearest first, named read-only - main session
 // only, a seat works from its brief. The areas follow docs.js domains()'s rule, read here: that module is bound to
 // this project's own docs root.
@@ -475,7 +414,6 @@ function workspaceDocsLines(input: HookInput, root: string, docs: Docs): string[
   }
   return out;
 }
-
 function orientation(root: string, docs: Docs, cap: number = 4096): string[] {
   let block = '';
   try { block = fs.readFileSync(docs.BLOCK_FILE, 'utf8').trim(); } catch {}
@@ -507,7 +445,6 @@ function orientation(root: string, docs: Docs, cap: number = 4096): string[] {
     'For a specific symbol the CODE wins; the docs give the decisions, the conventions and the reasons.',
   ];
 }
-
 // A4: the note a compact start carries in place of a re-armed hold: the sections this actor read before the compaction,
 // at most COMPACT_NOTE_IDS of them with a count for the rest, and what to do before a change they cover.
 function compactNote(ids: string[]): string {
@@ -601,7 +538,6 @@ function sessionStart(input: HookInput, root: string, docs: Docs, state: State) 
   }
   emit('SessionStart', [...lines, ...(extra.length ? ['', ...extra] : [])].join('\n'));
 }
-
 // Each bind imports the engine afresh (a query-suffixed URL), so it evaluates against the new CLAUDE_PROJECT_DIR.
 let docsLoads = 0;
 async function main(): Promise<void> {
@@ -613,8 +549,8 @@ async function main(): Promise<void> {
   try { cursorOff = (require('./hook-prelude.mts') as Prelude).cursorStandDown(input, ENTRY_FILE); } catch { /* no prelude: run */ }
   if (cursorOff) return;
   let root = process.env.CLAUDE_PROJECT_DIR || input.cwd || process.cwd();
-  if (BUDGETED_EVENTS.has(event)) DEADLINE = PROCESS_START + HOOK_BUDGET_MS;
-  RUN = { root, input };
+  if (BUDGETED_EVENTS.has(event)) docsSessionState.DEADLINE = docsSessionState.PROCESS_START + HOOK_BUDGET_MS;
+  docsSessionState.RUN = { root, input };
   const start = root;
   process.env.CLAUDE_PROJECT_DIR = root;
   // before the domain gate: a plan file lives under the docs root whether or not a domain does
@@ -624,7 +560,7 @@ async function main(): Promise<void> {
   if (event === 'SessionStart') {
     const stranded = sweepStrandedRoot(root);
     if (stranded !== null) log(root, input, { event: 'stranded-root', from: LEGACY_DOCS_ROOT, files: stranded });
-    startNote = [phase('untracked', () => recordUntracked(input, root)), ...garbageRecordLines(input, root)].filter(Boolean).join('\n');
+    docsSessionState.startNote = [phase('untracked', () => recordUntracked(input, root)), ...garbageRecordLines(input, root)].filter(Boolean).join('\n');
     if (input.source === 'compact' || input.source === 'clear') rearmMembers(input, input.source === 'clear');
   }
   // Stage 6: a call whose file sits in a joined member is judged by that member's docs and gate (preferences-session.js
@@ -633,14 +569,14 @@ async function main(): Promise<void> {
   let undo: (() => void) | null = null;
   let rel = '';
   if (event === 'PreToolUse' && layout && typeof layout.hasMembers === 'function' && layout.hasMembers(start)) {
-    try { const ps = (require('./preferences-session-command.mts') as PreferencesSession); OWNER = ps.ownerOf(input, start); member = OWNER && OWNER.member;
-      if (member) { rel = toPosix(path.relative(layout.realpathOrSelf(start), member.root)); PATH_LINE = ps.pathLine(rel); } } catch {}
+    try { const ps = (require('./preferences-session-command.mts') as PreferencesSession); docsSessionState.OWNER = ps.ownerOf(input, start); member = docsSessionState.OWNER && docsSessionState.OWNER.member;
+      if (member) { rel = toPosix(path.relative(layout.realpathOrSelf(start), member.root)); docsSessionState.PATH_LINE = ps.pathLine(rel); } } catch {}
     if (member) undo = layout.enterMember(member.root);
     try { if (member && (require('./hook-prelude.mts') as Prelude).hookDisabled('docs-session')) return (undo as () => void)(); } catch {}
   }
   const bind = async (m: { root: string, key: string } | null): Promise<Docs> => {
-    root = m ? m.root : start; MEMBER = m ? m.key : ''; HOME = m ? start : null; MEMBER_REL = m ? rel : '';
-    if (!m) { OWNER = null; PATH_LINE = ''; }
+    root = m ? m.root : start; docsSessionState.MEMBER = m ? m.key : ''; docsSessionState.HOME = m ? start : null; docsSessionState.MEMBER_REL = m ? rel : '';
+    if (!m) { docsSessionState.OWNER = null; docsSessionState.PATH_LINE = ''; }
     process.env.CLAUDE_PROJECT_DIR = root; return budgeted(await import(pathToFileURL(path.join(import.meta.dirname, 'docs-command.mts')).href + '?root=' + (++docsLoads)));
   };
   // On the PLUGIN route this hook runs from the marketplace clone, where docs.js and
@@ -653,7 +589,7 @@ async function main(): Promise<void> {
   let docs;
   try { docs = member ? await bind(member) : budgeted(await import(pathToFileURL(path.join(import.meta.dirname, 'docs-command.mts')).href)); if (member && !durableOf(docs).length) { (undo as () => void)(); docs = await bind(null); } }
   catch (e) { if ((e as NodeJS.ErrnoException).code === 'ERR_MODULE_NOT_FOUND' && /docs-command\.mts/.test((e as Error).message)) return; throw e; }
-  if (MEMBER && input.tool_name !== HANDBACK_TOOL && !docsOff('block')) ENTRY = entryOf(input, root, docs);
+  if (docsSessionState.MEMBER && input.tool_name !== HANDBACK_TOOL && !docsOff('block')) docsSessionState.ENTRY = entryOf(input, root, docs);
   // before the domain gate: a first capture writes architecture/ before any domain exists
   if (event === 'PreToolUse' && seatHold(input, root, docs)) return;
   // A domain is any top-level folder under the docs root holding a watch.json (architecture counts even
@@ -676,26 +612,23 @@ async function main(): Promise<void> {
   if (event === 'PreToolUse') return preToolUse(input, root, docs, state);
   if (event === 'Stop') return phase('stop', () => stop(input, root, docs, state));
 }
-
 // The engine cut to this run's deadline; an older engine with no budget runs as before.
 function budgeted(docs: Docs): Docs {
-  if (DEADLINE !== null && typeof docs.setDeadline === 'function') docs.setDeadline(DEADLINE);
-  DOCS = docs;
+  if (docsSessionState.DEADLINE !== null && typeof docs.setDeadline === 'function') docs.setDeadline(docsSessionState.DEADLINE);
+  docsSessionState.DOCS = docs;
   return docs;
 }
-
 // One probe row for a run past SLOW_MS or cut by the budget: the script, the event and each phase's ms.
-let RUN: { root: string, input: HookInput } | null = null;
-let DOCS: Docs | null = null;
+docsSessionState.RUN = null;
+docsSessionState.DOCS = null;
 function slowRow() {
-  if (DEADLINE === null || !RUN) return;
-  const totalMs = Date.now() - OWN_START;
-  const cut = Boolean(DOCS && ranOutOfTime(DOCS));
+  if (docsSessionState.DEADLINE === null || !docsSessionState.RUN) return;
+  const totalMs = Date.now() - docsSessionState.OWN_START;
+  const cut = Boolean(docsSessionState.DOCS && ranOutOfTime(docsSessionState.DOCS));
   if (totalMs < SLOW_MS && !cut) return;
-  blockRow(RUN.root, RUN.input, `probe: slow - docs-session.js ran ${totalMs}ms on ${RUN.input.hook_event_name}${cut ? ', its git work cut by the time budget' : ''}`,
-    { mode: 'probe', kind: 'slow', detail: { total_ms: totalMs, budget_ms: HOOK_BUDGET_MS, cut, phases: PHASES } });
+  blockRow(docsSessionState.RUN.root, docsSessionState.RUN.input, `probe: slow - docs-session.js ran ${totalMs}ms on ${docsSessionState.RUN.input.hook_event_name}${cut ? ', its git work cut by the time budget' : ''}`,
+    { mode: 'probe', kind: 'slow', detail: { total_ms: totalMs, budget_ms: HOOK_BUDGET_MS, cut, phases: docsSessionState.PHASES } });
 }
-
 // What was untracked before the session began is not the session's change (pilot 3: ~150 files the harness left
 // untracked drove 19 commit-gate denials, and one close committed them). The list is keyed by HEAD and written ONCE
 // per HEAD: a resume, a compact start, a fresh-session hand-off and a /clear all find it and keep it, so the files an
@@ -709,7 +642,6 @@ function slowRow() {
 // files as pre-existing (audit 2026-10-10 C09, session 5e550025: 7 of its own files, and the commit guard would have
 // blocked their git add). guard-ungated-commit.js reads the session's pointer first.
 const UNTRACKED_CAP = 20000;
-
 // A docs move can leave the old default behind holding hook state: the move's own tool call
 // ends in PostToolUse hooks that still read the session's old docs root, and their recursive mkdir rebuilds the
 // folder the move just emptied (2.2.0 upgrade: one monitor row in .claude/docs/flow). The next session start folds
@@ -763,7 +695,6 @@ function sweepStrandedRoot(root: string): number | null {
   try { fold(from, to, undefined); fs.rmdirSync(from); } catch { return null; /* a partial fold leaves the rest for the next start */ }
   return files;
 }
-
 // 2.8.0: the records and pointers are session scratch, <data root>/state/sessions/ (layout.mts); one an older hook left
 // in the pre-2.8.0 <docs-path>/flow/ is still read, so a session it started keeps its record.
 // workspace.json design, Section 1: each workspace record the chain read as not valid JSON - this project's own, a parent's,
@@ -780,7 +711,6 @@ function garbageRecordLines(input: HookInput, root: string): string[] {
     });
   } catch { return []; }
 }
-
 function recordUntracked(input: HookInput, root: string): string {
   let file: string | undefined;
   let list: string[] | undefined;
@@ -807,7 +737,7 @@ function recordUntracked(input: HookInput, root: string): string {
       const out = execFileSync(...gitSafe(['-c', 'core.quotePath=false', 'ls-files', '--others', '--exclude-standard', '-z'],
         { cwd: root, timeout: gitTimeout() || 1, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] })).toString('utf8');
       // The stack's own files are never the change: the docs root, and the data root's state/ and statistics/.
-      const own = [docsRootEnv(), ...(layout ? ['state', 'statistics'].map((d) => path.join(layout.dataRoot(), d)) : [])]
+      const own = [docsRootEnv(), ...(layout ? ['state', 'statistics'].map((d) => path.join(layout!.dataRoot(), d)) : [])]
         .map((d) => toPosix(path.relative(root, path.resolve(root, d)))).filter((d) => d && !d.startsWith('..'));
       const inDocs = (f: string): boolean => own.some((d) => f === d || f.startsWith(`${d}/`));
       list = out.split('\0').filter((f) => f && !f.includes('\n') && !inDocs(f)).slice(0, UNTRACKED_CAP);
@@ -836,11 +766,9 @@ export function sweepRecords(dir: string, now: number = Date.now(), { project = 
     }
   } catch { /* a sweep never fails the start */ }
 }
-
 // Claude Code's own seats that write no project code: the orientation block is ~1-4KB they never use and the snapshot
 // feeds an ask they never earn (deep hooks review 2026-10-16). A stack seat or general-purpose still gets both.
 const NO_DOCS_SEATS = new Set((['Explore', 'Plan', 'claude-code-guide', 'statusline-setup'] as (string | undefined)[]));
-
 // After a git merge of committed docs, or a hand edit: the two breakages that make a doc untrustworthy to read.
 // Read by the engine's own integrity pass - the two checks alone, one parse per file: the whole lint re-parsed every
 // doc per watch id (492ms at 40 docs, 2,301ms at 100, audit 2026-10-08). An older engine beside this hook has none.
@@ -849,7 +777,6 @@ function integrityLine(docs: Docs): string {
   try { broken = typeof docs.integrity === 'function' ? docs.integrity() : docs.lint().problems.filter((p) => /^(merge conflict markers|duplicate id)/.test(p)); } catch {}
   return broken.length ? `The docs need a repair before they are trusted: ${broken.slice(0, 3).join('; ')}${broken.length > 3 ? ` (+${broken.length - 3} more: \`${READ} lint\`)` : ''}.` : '';
 }
-
 function subagentStart(input: HookInput, root: string, docs: Docs) {
   if (NO_DOCS_SEATS.has(input.agent_type)) return;
   // The snapshot is what makes the finish ask possible, and it is NOT the orientation block: the block's switch
@@ -864,7 +791,6 @@ function subagentStart(input: HookInput, root: string, docs: Docs) {
   // A seat reads the same docs, so it is told the same repair line the session start carries (loading audit G8).
   if (!docsOff('block')) emit('SubagentStart', [...orientation(root, docs), integrityLine(docs)].filter(Boolean).join('\n'));
 }
-
 // A section ref is spelled three ways on the CLI ('patterns#orders', 'references/patterns#orders',
 // 'patterns.md#orders'), all resolving to the same section, so the ledger and the ask are compared in one spelling.
 const normRef = (ref: unknown): string => {
@@ -942,7 +868,6 @@ function setAfter(root: string, files: string[]): (id: string) => boolean {
 // an agent declines ("I cannot truthfully reply 'docs ok'"), is not read as saying it.
 const DOCS_OK_LINE = /^[\s>*_`'"-]*docs ok[\s.!*_`'"]*$/i;
 const saidDocsOk = (text: unknown): boolean => String(text == null ? '' : text).split(/\r?\n/).some((l) => DOCS_OK_LINE.test(l));
-
 // A watch.json entry's sections are stored verbatim, and watchHits tags every hit with the domain that entry
 // came from. Two domains can declare the exact same bare spelling ('patterns#orders'), each meaning its OWN
 // file - so resolving is done per hit, never by flattening every hit's ids into one Set first (that dedupe is
@@ -963,7 +888,6 @@ function resolveHit(docs: Pick<Docs, 'askRef' | 'protectedRef'>, h: Hit, id: str
   const ask = docs.askRef(id) || docs.askRef(`${h.domain}/${id}`);
   return ask ? { ask } : null;
 }
-
 // Two pools, not one: an ask offers a rewrite, a warning offers none, and they must never compete for the
 // same slots - a warning that lost its place to an ask which merely sorted earlier would be the exact
 // silence this task exists to end. Filled by ROUND-ROBIN across hits (one id per hit per pass) rather than
@@ -985,7 +909,6 @@ function namedFirst(docs: Docs, hits: Hit[], keep: (hit: { id: string, domain: s
   try { named = docs.namingSections(hits.flatMap((h) => h.files), ASK_SECTIONS, keep); } catch { return hits; }
   return [...named.map((n) => ({ kind: 'names the file', files: n.files, sections: [n.id], domain: n.domain })), ...hits];
 }
-
 // A RECOMPUTED domain's sections (docs.js recomputed: rewritten from the code at each capture, so reading one is no
 // orientation and a seat never answers for one). Each reader is guarded, so an older engine reads every domain durable.
 const isRecomputedDomain = (docs: Docs, d: string): boolean => { try { return typeof docs.recomputed === 'function' && docs.recomputed(d); } catch { return false; } };
@@ -995,7 +918,6 @@ function durableDocFiles(docs: Docs): string[] {
   const dirs = durableOf(docs).map((d) => docs.domainDir(d));
   return docs.docFiles().filter((f) => dirs.some((d) => !path.relative(d, f).startsWith('..')));
 }
-
 // The close ask's two pools: the durable sections first, up to the cap, then the recomputed ones in the slots left -
 // a weakness section never takes a durable section's place, whichever names the file. `rcHits` is the recomputed
 // pool's own hit list (the close adds the seats' files to it); a section is placed by the domain its ref resolves to.
@@ -1006,7 +928,6 @@ function askPools(docs: Docs, hits: Hit[], limit: number, exclude: (id: string) 
   const rc = sectionRefs(docs, namedFirst(docs, rcHits, (n) => isRecomputedDomain(docs, n.domain)), left, (id) => exclude(id) || !isRecomputedRef(docs, id));
   return { asks: [...durable.asks, ...rc.asks], warnings: [...durable.warnings, ...rc.warnings].slice(0, limit) };
 }
-
 export function sectionRefs(docs: Pick<Docs, 'askRef' | 'protectedRef' | 'notOwnedOf' | 'unowned'>, hits: Hit[], limit: number, exclude: (id: string) => boolean = () => false): { asks: AskRow[], warnings: WarnRow[] } {
   const seenAsk: Set<string> = new Set();
   const seenWarn: Set<string> = new Set();
@@ -1054,7 +975,6 @@ export function sectionRefs(docs: Pick<Docs, 'askRef' | 'protectedRef' | 'notOwn
   }
   return { asks, warnings };
 }
-
 // The agent that made a change is the only context that knows why it was made - the main session usually does not -
 // so the ask lands with that agent, once, for the files THAT agent changed (its start snapshot against the tree now).
 // WHEN it lands decides whether it counts: a seat reports through its SubagentHandback tool call, and the report is
@@ -1064,7 +984,6 @@ export function sectionRefs(docs: Pick<Docs, 'askRef' | 'protectedRef' | 'notOwn
 // with the docs line), and SubagentStop asks only a seat that stopped without a hand-back. PreToolUse fires on that tool:
 // 35 hook runs recorded in seat transcripts. Cursor has no such tool, so its seats keep the SubagentStop route.
 const HANDBACK_TOOL = 'SubagentHandback';
-
 // The row an answered ask writes. It states what HAPPENED to the sections we asked about - which of them the agent
 // rewrote through `docs.js set` - and nothing claims to know what it meant. Logged once and nothing more: no dedupe rests
 // on it, because an agent that simply went on and one that rewrote every section are otherwise the same event.
@@ -1082,7 +1001,6 @@ function answerRow(root: string, input: HookInput, a: AgentState, key: string, r
   // to the ask-update row that named them.
   log(root, input, { event: 'ask-answer', agent: key, via: a.via || 'stop', sections: asked, warned: a.warned || [], rewrote, outcome, saidDocsOk: saidDocsOk(reply) });
 }
-
 const HOLD_ROUTE = 'repeat the change now; the docs it needed are in the reason';
 // The one write of a PreToolUse block (guards ask, D1): the prelude decides (a route block - this guard's - is a deny with the route
 // lead at the default level, an ask only at level high where a person can answer) and writes the hook's one JSON object itself.
@@ -1093,7 +1011,6 @@ function blockWrite(input: HookInput, reason: string, route: string = HOLD_ROUTE
   if (prelude && prelude.askOrBlock) { prelude.askOrBlock(input, reason, { guard: 'docs-session', cls: 'route', route }); return; }
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } })); // guard-ask fallback: no prelude
 }
-
 function handback(input: HookInput, root: string, docs: Docs) {
   if (docsOff('ask') || !input.agent_id) return;
   const key = agentKey(input);
@@ -1106,7 +1023,6 @@ function handback(input: HookInput, root: string, docs: Docs) {
   blockWrite(input, reason, 'update the docs the reason names, then send the hand-back again');
   blockRow(root, input, reason);
 }
-
 function subagentStop(input: HookInput, root: string, docs: Docs) {
   if (docsOff('ask')) return;
   const key = agentKey(input);
@@ -1121,7 +1037,6 @@ function subagentStop(input: HookInput, root: string, docs: Docs) {
   process.stdout.write(JSON.stringify({ decision: 'block', reason })); // guard-ask: Stop hold
   blockRow(root, input, reason);
 }
-
 // The ask itself, shared by both routes: null when this agent owes none, else the reason - and the agent's state then
 // records it (blocked, the asked ids, the instant), so neither route asks it twice. Each route writes the block row after its
 // own verdict.
@@ -1191,7 +1106,6 @@ function seatAsk(input: HookInput, root: string, docs: Docs, a: AgentState, key:
   log(root, input, { event: 'ask-update', agent: key, agentType: input.agent_type || '', via: a.via, sections: asks.map((r) => r.id), warnings: warnings.map((r) => r.id), files: files.slice(0, 5), kinds: [...new Set(hits.map((h) => h.kind))] });
   return reason;
 }
-
 // What the tool is about to touch, project-relative.
 function toolPaths(input: HookInput, root: string): string[] {
   const t = input.tool_input || {};
@@ -1204,7 +1118,6 @@ function toolPaths(input: HookInput, root: string): string[] {
   }
   return [...new Set(out.map((p) => toPosix(path.relative(root, path.resolve(root, p)))).filter((p) => p && !p.startsWith('..')))];
 }
-
 // The paths a shell command WRITES, not every path it mentions: shell-writes.mts's own reading (redirects, tee, in-place
 // sed/perl, cp/mv, rm/mkdir/touch, an interpreter's script), so this hook and the guards never disagree on what a write is,
 // plus the writers only a source project cares about (a migration, a scaffold, a patch, dd). `grep -n X src/... 2>/dev/null`
@@ -1214,15 +1127,15 @@ const UNKNOWN_SOURCE_WRITE = '<unknown source write>';
 function projectWrites(command: string): string[] {
   const out: string[] = [];
   const flagged = (rest: string[], ...names: string[]): string => { const o = rest.findIndex((w) => names.includes(w)); return o >= 0 && rest[o + 1] ? (rest[o + 1] as string) : UNKNOWN_SOURCE_WRITE; };
-  if (!shellReader) return out;
-  for (const g of shellReader.gitCalls(command)) {
+  if (!docsSessionState.shellReader) return out;
+  for (const g of docsSessionState.shellReader.gitCalls(command)) {
     if (g.sub === 'apply') out.push(UNKNOWN_SOURCE_WRITE);
     else if (g.sub === 'restore' || (g.sub === 'checkout' && g.argv.includes('--'))) {
       const at = g.argv.indexOf('--');
       out.push(...(at >= 0 ? g.argv.slice(at + 1) : g.argv).filter((w) => !w.startsWith('-')));
     }
   }
-  for (const w of shellReader.commandWords(command)) {
+  for (const w of docsSessionState.shellReader.commandWords(command)) {
     if (w.name === 'dotnet' && w.argv[0] === 'new') out.push(flagged(w.argv, '-o', '--output'));
     else if (w.name === 'dotnet' && w.argv[0] === 'ef' && w.argv[1] === 'migrations' && /^(add|remove)$/.test(w.argv[2] || '')) out.push(flagged(w.argv, '-p', '--project'));
     else if (w.name === 'dd') out.push(...w.argv.filter((a) => a.startsWith('of=')).map((a) => a.slice(3)));
@@ -1239,16 +1152,16 @@ const isUnknown = (t: unknown): boolean => t === UNKNOWN_SOURCE_WRITE || t === U
 // The paths a command removes (`rm`, `unlink`, `rmdir`) and the paths it writes any other way, as written; a `$NAME`
 // still unexpanded names none.
 function removedTargets(command: string): { removes: string[], others: string[] } {
-  if (!shellReader) return { removes: [], others: [] };
-  const scan = shellReader.scanShell(String(command), {});
+  if (!docsSessionState.shellReader) return { removes: [], others: [] };
+  const scan = docsSessionState.shellReader.scanShell(String(command), {});
   const spell = (t: { raw?: unknown }) => scan.expandVars(String(t.raw || '')).replace(/^['"]|['"]$/g, '').replace(/\/+$/, '');
   const named = scan.targets.filter((t) => !t.unknown).map((t) => ({ verb: t.verb, at: spell(t) })).filter((t) => t.at && !t.at.includes('$'));
   return { removes: named.filter((t) => REMOVE_VERBS.has(t.verb)).map((t) => t.at),
     others: [...named.filter((t) => !REMOVE_VERBS.has(t.verb)).map((t) => t.at), ...projectWrites(command)] };
 }
 export function writeTargets(command: string): string[] {
-  if (!shellReader) return [];
-  const scan = shellReader.scanShell(String(command), {});
+  if (!docsSessionState.shellReader) return [];
+  const scan = docsSessionState.shellReader.scanShell(String(command), {});
   const out = scan.targets.map((t) => (t.unknown ? UNKNOWN_INTERPRETER_WRITE : scan.expandVars(String(t.raw || ''))))
     .filter((t) => t && !t.startsWith('/dev/null') && (isUnknown(t) || !t.includes('$')));
   return [...new Set([...out, ...projectWrites(command)])];
@@ -1270,7 +1183,7 @@ export function unknownRoots(command: string, roots: string[]): string[] {
 // held, and its retry held again. A word holding `$` proves nothing, and with no path word the reading is as before.
 const INLINE_FLAG = /^-(?:e|c|p|-eval|-print)$/;
 function scratchOnly(command: string, root: string, cwd: string | undefined): boolean {
-  if (!shellReader || typeof shellReader.commandWords !== 'function') return false;
+  if (!docsSessionState.shellReader || typeof docsSessionState.shellReader.commandWords !== 'function') return false;
   let temps;
   try { temps = (require('./hook-prelude.mts') as Prelude).tempRoots(); } catch { return false; }
   const real = (p: string): string => {
@@ -1284,7 +1197,7 @@ function scratchOnly(command: string, root: string, cwd: string | undefined): bo
   const project = real(root);
   const pathy = (w: string): boolean => /[\\/]/.test(w) && !/^[a-z][\w+.-]*:\/\//i.test(w);
   const words: string[] = [];
-  for (const w of shellReader.commandWords(command)) {
+  for (const w of docsSessionState.shellReader.commandWords(command)) {
     const at = w.argv.findIndex((a) => INLINE_FLAG.test(a));
     if (at < 0 || typeof w.argv[at + 1] !== 'string') continue;
     // a literal after `+` is a suffix joined to a path the script holds elsewhere, and one interpolating `${` is built at
@@ -1304,14 +1217,14 @@ function scratchOnly(command: string, root: string, cwd: string | undefined): bo
 // state; a copy with no layout.mts, or an older one with no `underStateOnly`, reads none as state.
 function pluginStateOnly(targets: unknown, root: string): boolean {
   if (!layout || typeof layout.underStateOnly !== 'function' || !Array.isArray(targets) || !targets.length) return false;
-  return targets.every((target) => typeof target === 'string' && target && !isUnknown(target) && layout.underStateOnly(root, target.replace(/^['"]|['"]$/g, '')));
+  return targets.every((target) => typeof target === 'string' && target && !isUnknown(target) && layout!.underStateOnly(root, target.replace(/^['"]|['"]$/g, '')));
 }
 // The path words a stdin-script interpreter call names after its flags (`python3 -I - <path> <<'EOF'`): the heredoc body is
 // not an argument, so a 'tests/' inside it names no path. A call with an inline script (`-e`, `-c`) names none here.
 function interpreterPathWords(command: string): string[] {
-  if (!shellReader || typeof shellReader.commandWords !== 'function') return [];
+  if (!docsSessionState.shellReader || typeof docsSessionState.shellReader.commandWords !== 'function') return [];
   const words: string[] = [];
-  for (const w of shellReader.commandWords(command)) {
+  for (const w of docsSessionState.shellReader.commandWords(command)) {
     if (w.argv.some((a) => INLINE_FLAG.test(a))) return [];
     // L1-17: a `--name=value` flag names its value as the next word would
     words.push(...w.argv.map((a) => (a.startsWith('--') ? a.replace(/^--[^=\s]*=/, '') : a))
@@ -1320,7 +1233,6 @@ function interpreterPathWords(command: string): string[] {
   return words;
 }
 const relative = (root: string, paths: string[]): string[] => [...new Set(paths.map((p) => toPosix(path.relative(root, path.resolve(root, p.replace(/^['"]|['"]$/g, ''))))).filter((p) => p && !p.startsWith('..')))];
-
 // Only reading a section's text is a consult: `where`, `toc` and listings point at sections without reading them.
 // `docRoots` is a LIST now, one entry per domain (each domain's own root, project-relative) - a project can be
 // documented in preferences/ or awareness/ alone, and a read under any one of them is a real consult, not
@@ -1342,9 +1254,9 @@ export function consultedBy(input: HookInput, paths: string[], docRoots: string[
   const command = typeof t.command === 'string' ? t.command : '';
   let run = command;
   try {
-    if (shellReader && typeof shellReader.quotedSpans === 'function') {
+    if (docsSessionState.shellReader && typeof docsSessionState.shellReader.quotedSpans === 'function') {
       const chars = command.split('');
-      for (const [a, b] of shellReader.quotedSpans(command)) if (/\s/.test(command.slice(a, b))) for (let i = a; i < b && i < chars.length; i++) chars[i] = ' ';
+      for (const [a, b] of docsSessionState.shellReader.quotedSpans(command)) if (/\s/.test(command.slice(a, b))) for (let i = a; i < b && i < chars.length; i++) chars[i] = ' ';
       run = chars.join('');
     }
   } catch { run = command; }
@@ -1363,7 +1275,7 @@ export function consultedBy(input: HookInput, paths: string[], docRoots: string[
   }
   if (/docs\.js[ \t]+(toc|where|files|status|lint|watch|stale)\b/.test(command)) return [];
   const underDocs = (p: string): boolean => docRoots.some((d) => p === d || p.startsWith(`${d}/`));
-  const reads = /^Read$/.test(name) || (isShellTool(name) && !writeTargets(command).length && SHELL_READ_VERB.test(run));
+  const reads = /^Read$/.test(name) || (docsSessionState.isShellTool(name) && !writeTargets(command).length && SHELL_READ_VERB.test(run));
   // a Grep reads the text of what it searches, a doc folder included; a Read or a shell read names its file
   const hits = paths.filter((p) => underDocs(p) && (name === 'Grep' ? !/\.(?:json|jsonl)$/i.test(p) : /\.md$/i.test(p)));
   if (hits.length && (name === 'Grep' || reads)) return hits;
@@ -1378,7 +1290,7 @@ export function consultedBy(input: HookInput, paths: string[], docRoots: string[
 }
 // The section refs a plan's `Oriented:` lines name that the engine resolves - `project-structure#inventory, PROJECT-CAPABILITIES#build,
 // PROJECT-CODE-PREFERENCES.md lines 30-99` gives the first two. The first 64KB of the plan is read, where its header sits.
-const ORIENTED_LINE = /^[\s>*_-]*Oriented\**\s*:(.*)$/gim;
+docsSessionState.ORIENTED_LINE = /^[\s>*_-]*Oriented\**\s*:(.*)$/gim;
 function orientedRefs(abs: string, docs: Docs): string[] {
   if (!docs || typeof docs.askRef !== 'function') return [];
   let text = '';
@@ -1387,19 +1299,17 @@ function orientedRefs(abs: string, docs: Docs): string[] {
     try { const buf = Buffer.alloc(64 * 1024); text = buf.toString('utf8', 0, fs.readSync(fd, buf, 0, buf.length, 0)); } finally { fs.closeSync(fd); }
   } catch { return []; }
   const out = new Set<string>();
-  for (const m of text.matchAll(ORIENTED_LINE)) {
+  for (const m of text.matchAll(docsSessionState.ORIENTED_LINE)) {
     for (const r of (m[1] as string).match(/[A-Za-z][\w.\/-]*#[\w-]+/g) || []) {
       try { if (docs.askRef(r) && !isRecomputedRef(docs, r)) out.add(r); } catch { /* an unresolved name earns nothing */ }
     }
   }
   return [...out];
 }
-
 // No domain declares a watch entry or a new-module rule, so no change can hit one: watchHits() would return nothing.
 function noWatch(docs: Docs): boolean {
   try { const w = docs.loadWatch(); return !w.watch.length && !w.newModule.length; } catch { return false; }
 }
-
 // A skip with nobody at the terminal is one `mode: unattended` row in the hook-blocks ledger, as every other asking hook
 // writes it - it went to docs-log.jsonl alone, which the block-rate tally never reads (audit 2026-10-08).
 // One row per kind per session (audit 2026-10-20 H11: a row on every Stop and every held write - 145 rows, 61 in one
@@ -1425,16 +1335,15 @@ function verdictFieldsOf(): object {
 // measurement and carries none, and a Stop hold, which no ask or deny answers, finds none set.
 function blockRow(root: string, input: HookInput, reason: string, extra: { mode?: string, kind?: string, detail?: unknown } = {}) {
   try {
-    const home = HOME || root;
+    const home = docsSessionState.HOME || root;
     const dir = layout ? layout.statsPath(home, ['hook-blocks']) : path.resolve(home, docsRootEnv(), 'hook-blocks');
     fs.mkdirSync(dir, { recursive: true });
     const row: Record<string, unknown> = { ts: new Date().toISOString(), hook: 'docs-session.js', event: input.hook_event_name || '', tool: input.mcpTool || input.tool_name || '', ...(extra.mode ? {} : verdictFieldsOf()), ...extra };
-    if (MEMBER_REL) row.member = MEMBER_REL;
+    if (docsSessionState.MEMBER_REL) row.member = docsSessionState.MEMBER_REL;
     const file = path.join(dir, `${String(input.session_id || 'nosession').replace(/[^\w.-]/g, '_')}.jsonl`);
     fs.appendFileSync(file, `${JSON.stringify({ ...row, reason: (String(reason).split('\n')[0] as string).slice(0, 200) })}\n`);
   } catch {}
 }
-
 // A plan stamped `Completed:` is a record (task-solve's CLOSE): new scope after it opens a NEW plan file, or runs under a
 // stated `ungated: <why>`. Four form fixes were written into a stamped plan and counted as that cycle's files (audit
 // 2026-10-10, session 5e550024). A write to `<docs-path>/work/plans/<name>.md` carrying a Completed stamp is denied unless
@@ -1514,7 +1423,7 @@ function stampAfterTimeoutWrite(input: HookInput, root: string): boolean {
   if (/^(?:Edit|Write|MultiEdit)$/.test(name) && typeof t.file_path === 'string' && isStamp(path.resolve(root, t.file_path))) {
     const added = name === 'Write' ? String(t.content || '') : (name === 'Edit' ? [t] : Array.isArray(t.edits) ? t.edits : []).map((e) => String((e && e.new_string) || '')).join('\n');
     hit = STAMP_WORD.test(added);
-  } else if (isShellTool(name) && typeof t.command === 'string' && /\b(?:APPROVED|AUTO)\b/.test(t.command)) {
+  } else if (docsSessionState.isShellTool(name) && typeof t.command === 'string' && /\b(?:APPROVED|AUTO)\b/.test(t.command)) {
     const base = typeof input.cwd === 'string' && input.cwd ? input.cwd : root;
     hit = writeTargets(t.command).some((w) => !isUnknown(w) && isStamp(path.resolve(base, w.replace(/^['"]|['"]$/g, ''))));
   }
@@ -1532,8 +1441,8 @@ function stampAfterTimeoutWrite(input: HookInput, root: string): boolean {
 // Markdown is frozen. By shape - <plans>/<id>/ holding <id>.md - so a workspace member's plan is held with no member
 // lookup, and for any actor. The JSON denial stands whatever the file holds (R31); the approval denial reads the status
 // and fails open on anything it cannot read. A folder with no Markdown is no plan (R32).
-let planStatusMod: PlanStatusEngine | null | undefined;
-const planStatusEngine = () => { if (planStatusMod === undefined) { try { planStatusMod = require('./plan-status-command.mts') as PlanStatusEngine; } catch { planStatusMod = null; } } return planStatusMod; };
+docsSessionState.planStatusMod = undefined!;
+const planStatusEngine = () => { if (docsSessionState.planStatusMod === undefined) { try { docsSessionState.planStatusMod = require('./plan-status-command.mts') as PlanStatusEngine; } catch { docsSessionState.planStatusMod = null; } } return docsSessionState.planStatusMod; };
 function planFolderWrite(input: HookInput, root: string): boolean {
   try {
     if (!layout || typeof layout.planOf !== 'function') return false;
@@ -1544,7 +1453,7 @@ function planFolderWrite(input: HookInput, root: string): boolean {
     const rewritten = new Set();
     if (/^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(name)) {
       for (const p of [t.file_path, t.notebook_path]) if (typeof p === 'string' && p) targets.push(path.resolve(root, p));
-    } else if (isShellTool(name) && typeof t.command === 'string') {
+    } else if (docsSessionState.isShellTool(name) && typeof t.command === 'string') {
       const base = typeof input.cwd === 'string' && input.cwd ? input.cwd : root;
       for (const w of writeTargets(t.command)) if (!isUnknown(w)) targets.push(path.resolve(base, w.replace(/^['"]|['"]$/g, '')));
       const { removes, others } = removedTargets(t.command);
@@ -1621,7 +1530,7 @@ function stampedPlanWrite(input: HookInput, root: string): boolean {
       const adds = edits ? edits.some((e) => e && COMPLETED_STAMP.test(String(e.new_string || '')) && !COMPLETED_STAMP.test(String(e.old_string || ''))) : COMPLETED_STAMP.test(String(t.content || ''));
       if (adds) markClose(input, abs);
     }
-  } else if (isShellTool(name) && typeof t.command === 'string') {
+  } else if (docsSessionState.isShellTool(name) && typeof t.command === 'string') {
     const base = typeof input.cwd === 'string' && input.cwd ? input.cwd : root;
     for (const w of writeTargets(t.command)) {
       if (isUnknown(w)) continue;
@@ -1641,7 +1550,6 @@ function stampedPlanWrite(input: HookInput, root: string): boolean {
   blockRow(root, input, reason);
   return true;
 }
-
 // The architecture capture writes only once verification is FINISHED, and prose did not hold it: the run announced
 // 'Verification is done', made its first Edit, then dispatched a sixth analyzer and kept editing while it ran (audit
 // 2026-10-20 C43, 5e550027: 114 reference Edits interleaved with probes, the context compacted mid-write). So a write
@@ -1674,7 +1582,7 @@ function architectureWrites(input: HookInput, root: string, docs: Docs): string[
   const out = [];
   if (/^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(name)) {
     for (const p of [t.file_path, t.notebook_path]) if (typeof p === 'string' && p && under(path.resolve(root, p))) out.push(p);
-  } else if (isShellTool(name) && typeof t.command === 'string') {
+  } else if (docsSessionState.isShellTool(name) && typeof t.command === 'string') {
     const base = typeof input.cwd === 'string' && input.cwd ? input.cwd : root;
     for (const w of writeTargets(t.command)) if (!isUnknown(w) && under(path.resolve(base, w.replace(/^['"]|['"]$/g, '')))) out.push(w);
     for (const m of t.command.matchAll(/docs\.js["']?[ \t]+set[ \t]+['"]?([\w#.\/-]+)/g)) {
@@ -1791,12 +1699,11 @@ function seatHold(input: HookInput, root: string, docs: Docs): boolean {
 const deny = (input: HookInput, reason: string, route?: string) => {
   // The PATH line follows the reason's first SENTENCE (preferences-session.js withPathLine): that sentence is the prompt's
   // summary, so it must say what is held and name no path, while the line still comes before the member-relative paths it governs.
-  let text = PATH_LINE ? (require('./preferences-session-command.mts') as PreferencesSession).withPathLine(reason, PATH_LINE) : reason;
-  if (ENTRY && text.length + 2 + ENTRY.text.length <= 7000 && claimed()) text += `\n\n${ENTRY.text}`;
-  WROTE = true;
+  let text = docsSessionState.PATH_LINE ? (require('./preferences-session-command.mts') as PreferencesSession).withPathLine(reason, docsSessionState.PATH_LINE) : reason;
+  if (docsSessionState.ENTRY && text.length + 2 + docsSessionState.ENTRY.text.length <= 7000 && claimed()) text += `\n\n${docsSessionState.ENTRY.text}`;
+  docsSessionState.WROTE = true;
   blockWrite(input, text, route);
 };
-
 // Before this call runs, the tree is still the one the session found when the main session has written nothing and run
 // no command that may write: a snapshot taken now is the start's. A seat keeps its own.
 function deferredSnapshot(input: HookInput, root: string, docs: Docs, state: State) {
@@ -1810,11 +1717,10 @@ function deferredSnapshot(input: HookInput, root: string, docs: Docs, state: Sta
   saveState(input.session_id, state);
   log(root, input, { event: 'snapshot-deferred', taken: Boolean(state.snapshot), try: state.snapshotTries });
 }
-
 function preToolUse(input: HookInput, root: string, docs: Docs, state: State) {
   deferredSnapshot(input, root, docs, state);
-  const home = HOME || root;
-  const paths = OWNER && OWNER.file && !isShellTool(input.tool_name || '') ? [toPosix(path.relative(root, OWNER.file))] : toolPaths(input, root);
+  const home = docsSessionState.HOME || root;
+  const paths = docsSessionState.OWNER && docsSessionState.OWNER.file && !docsSessionState.isShellTool(input.tool_name || '') ? [toPosix(path.relative(root, docsSessionState.OWNER.file))] : toolPaths(input, root);
   // One root per domain, not one hardcoded architecture/ - a project documented only in preferences/ must still
   // get credit for reading it. domains() is already required to succeed for this hook to have run at all (see
   // main()'s own gate above), so no extra guard is needed here.
@@ -1823,17 +1729,17 @@ function preToolUse(input: HookInput, root: string, docs: Docs, state: State) {
   // Only these tools can name a source target, so nothing else pays for the watch list.
   const name = input.tool_name || '';
   const fileWrite = /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(name) || NAV_EDIT.test(name);
-  const isWrite = fileWrite || isShellTool(name);
+  const isWrite = fileWrite || docsSessionState.isShellTool(name);
   let roots = ['src', 'tests'];
   if (isWrite) { try { roots = docs.loadWatch().sourceRoots; } catch {} }
   const command = typeof (input.tool_input || {}).command === 'string' ? ((input.tool_input as ToolInput).command as string) : '';
-  if (isShellTool(name)) {
+  if (docsSessionState.isShellTool(name)) {
     recordRun(input, command);
     recordMoved(home, input, stashMoves(command, typeof input.cwd === 'string' && input.cwd ? input.cwd : home, home));
   }
   // a member call's named writes are the owner's, placed by the command's own cd; the unknown-write markers stay writeTargets'
-  const named = (c: string): string[] => (MEMBER ? [...relative(root, (OWNER as NonNullable<Owner>).targets), ...writeTargets(c).filter(isUnknown)] : writeTargets(c));
-  const shellWrites0 = isShellTool(name) ? named(command) : null;
+  const named = (c: string): string[] => (docsSessionState.MEMBER ? [...relative(root, (docsSessionState.OWNER as NonNullable<Owner>).targets), ...writeTargets(c).filter(isUnknown)] : writeTargets(c));
+  const shellWrites0 = docsSessionState.isShellTool(name) ? named(command) : null;
   // a computed interpreter write that only touches scratch paths is dropped here (U27-2), so it neither holds nor attributes
   // ... and so does one whose every path word is the plugin's own state (B16): its script body naming 'tests/' is no source write
   const shellWrites = shellWrites0 && shellWrites0.includes(UNKNOWN_INTERPRETER_WRITE)
@@ -1902,7 +1808,7 @@ function preToolUse(input: HookInput, root: string, docs: Docs, state: State) {
   if (gate.holds >= MAX_HOLDS) { log(root, input, { event: 'bypass', target: targets[0], holds: gate.holds }); allow(); return; }
   // Nobody at the terminal (hook-prelude.mts unattended): the hold is still logged as a bypass, never made. Judged at the
   // session's own root: under a joined member CLAUDE_PROJECT_DIR is the member's, whose standing auto-run is not this session's.
-  if (unattended(input, { ...process.env, CLAUDE_PROJECT_DIR: home })) { log(root, input, { event: 'bypass', target: targets[0], why: 'unattended' }); unattendedRow(root, input, 'docs hold'); allow(); return; }
+  if (docsSessionState.unattended(input, { ...process.env, CLAUDE_PROJECT_DIR: home })) { log(root, input, { event: 'bypass', target: targets[0], why: 'unattended' }); unattendedRow(root, input, 'docs hold'); allow(); return; }
   gate.holds++;
   saveState(input.session_id, state);
   let hits: ReturnType<Docs['where']> = [];
@@ -1945,7 +1851,6 @@ function preToolUse(input: HookInput, root: string, docs: Docs, state: State) {
   deny(input, reason);
   blockRow(root, input, reason);
 }
-
 // The one ask this hook makes - a finished agent's SubagentStop and the main session's Stop send the same shape, so
 // there is a single thing to learn. It has to be answerable by someone who has never read these docs: the section
 // named the way a person would say it, the file it sits in, its CURRENT first sentence to compare the change
@@ -1990,7 +1895,6 @@ function askLines(docs: Docs, files: string[], refs: AskRow[]): string[] {
     ...tail,
   ];
 }
-
 // The warning half - a protected section quoted exactly the way an ask quotes one, so it reads the same at a
 // glance, but with no command anywhere near it: this engine's own write refusal already means nothing here
 // can save a rewrite of that file, so offering `set` would be a command nobody may act on. It has to be
@@ -2009,7 +1913,6 @@ function warnLines(files: string[], refs: WarnRow[]): string[] {
       : 'If your change makes any of those untrue, say so in your answer - this engine cannot rewrite them, only a person can.',
   ];
 }
-
 // The warning block leads, the ask block follows - never merged into a single confusing one, and the
 // warning never borrows a command from its neighbour, because none of the lines it prints ever comes from
 // askLines. An ask can be discharged with one reply ('docs ok') and ends the turn as far as a reader can
@@ -2043,7 +1946,6 @@ function finishAsk(docs: Docs, files: string[], asks: AskRow[], warnings: WarnRo
   if (closing.length) parts.push('', ...closing);
   return parts.join('\n');
 }
-
 // The IDLE spans of this session: gaps of at least 10 minutes between two consecutive transcript rows, when no model
 // call and no tool of this session ran. An unclaimed change whose file was last written well inside one was made
 // outside the session - the user's own edit in an IDE during a break (audit 2026-10-11 SD09, session 5e550018: 'you
@@ -2077,7 +1979,6 @@ function changedWhileIdle(root: string, files: string[], transcriptPath: string 
   }
   return out;
 }
-
 // Work this session launched that is still out at Stop, from the harness's own registry - the Stop payload's
 // `background_tasks` (code.claude.com/docs/en/hooks, 'Stop input': empty when nothing is in flight; the stop contract
 // reads the same field). Any unsettled entry counts: a watch that resumes the build is the pause this defers for. No
@@ -2086,51 +1987,48 @@ const MAX_DEFERS = 3;
 const SETTLED_STATUS = /^(?:completed?|done|failed|killed|stopped|cancell?ed|error|finished)$/i;
 const liveBackgroundWork = (input: HookInput): boolean => input.hook_event_name === 'Stop' && Array.isArray(input.background_tasks)
   && input.background_tasks.some((t) => t && typeof t === 'object' && !SETTLED_STATUS.test(String(t.status || '')));
-
 // A code or architecture preference entry whose Scope: reaches no file (D4 of the docs-watch spec): the capture's own
 // reader decides (preferences.js deadScopes, beside these hooks where preferences-session.js finds it). The user's words
 // are never rewritten - the close names the entry. No copy, a throw or no row adds nothing.
-let prefsReader: PrefsReader | null | undefined;
+docsSessionState.prefsReader = undefined!;
 // The dead rows the witness read of this same Stop found (scopesMayBeDead's miss): taken here instead of listing the
 // tree a second time (final review m8). Null on a cache hit, which reads the tree once below.
-let deadFromWitnesses: DeadRow[] | null = null;
+docsSessionState.deadFromWitnesses = null;
 function deadScopeRows(root: string): DeadScope[] {
   deadScopeRows.load();
-  if (!prefsReader || typeof prefsReader.deadScopes !== 'function' || typeof prefsReader.scopeOf !== 'function') return [];
+  if (!docsSessionState.prefsReader || typeof docsSessionState.prefsReader.deadScopes !== 'function' || typeof docsSessionState.prefsReader.scopeOf !== 'function') return [];
   try {
     // The vanished file is matched by the reader that found the Scope: dead, so every spelling it reads (a folder, a
     // bare path, a file-name glob, a rooted glob) is judged one way (final review I2).
-    const rows = deadFromWitnesses || prefsReader.deadScopes(root).map((r) => ({ file: path.basename(String((r.doc && r.doc.file) || '')), id: r.id, glob: r.glob }));
-    return rows.map((r) => ({ ...r, part: (prefsReader as PrefsReader).scopeOf(r.glob)[0] }))
+    const rows = docsSessionState.deadFromWitnesses || docsSessionState.prefsReader.deadScopes(root).map((r) => ({ file: path.basename(String((r.doc && r.doc.file) || '')), id: r.id, glob: r.glob }));
+    return rows.map((r) => ({ ...r, part: (docsSessionState.prefsReader as PrefsReader).scopeOf(r.glob)[0] }))
       .filter((r) => r.part && typeof r.part.test === 'function')
       .map(({ part, ...r }) => ({ ...r, matches: (part as { test: (file: string) => boolean }).test }));
   } catch { return []; }
 }
 deadScopeRows.load = () => {
-  if (prefsReader === undefined) {
-    try { prefsReader = require(path.join(import.meta.dirname, '..', 'skills', 'capture-preferences', 'scripts', 'preferences.js')) as PrefsReader; } catch { prefsReader = null; }
+  if (docsSessionState.prefsReader === undefined) {
+    try { docsSessionState.prefsReader = require(path.join(import.meta.dirname, '..', 'skills', 'capture-preferences', 'scripts', 'preferences.js')) as PrefsReader; } catch { docsSessionState.prefsReader = null; }
   }
 };
-
 // Whether a Scope: may be dead, without listing the tree on every Stop (R081): the reader names one file each live Scope
 // reaches, and while the docs keep their times and each of those files still exists, no live Scope can have died since,
 // so the last count stands. A dead one can only revive (a new file), which costs a diff, never a missed name. An older
 // capture copy with no witness reader takes the old read.
 function scopesMayBeDead(root: string, state: State, sessionId: string | undefined): boolean {
   deadScopeRows.load();
-  if (!prefsReader || typeof prefsReader.scopeWitnesses !== 'function' || typeof prefsReader.scopeDocsKey !== 'function') return deadScopeRows(root).length > 0;
+  if (!docsSessionState.prefsReader || typeof docsSessionState.prefsReader.scopeWitnesses !== 'function' || typeof docsSessionState.prefsReader.scopeDocsKey !== 'function') return deadScopeRows(root).length > 0;
   try {
-    const key = prefsReader.scopeDocsKey(root);
+    const key = docsSessionState.prefsReader.scopeDocsKey(root);
     const c = state.scopes;
     if (c && c.key === key && Array.isArray(c.witnesses) && c.witnesses.every((f) => fs.existsSync(path.join(root, f)))) return c.dead > 0;
-    const w = prefsReader.scopeWitnesses(root);
-    deadFromWitnesses = w.filter((x) => !x.witness).map((x) => ({ file: x.file, id: x.id, glob: x.glob }));
-    state.scopes = { key, dead: deadFromWitnesses.length, witnesses: (([...new Set(w.map((x) => x.witness).filter(Boolean))]) as string[]) };
+    const w = docsSessionState.prefsReader.scopeWitnesses(root);
+    docsSessionState.deadFromWitnesses = w.filter((x) => !x.witness).map((x) => ({ file: x.file, id: x.id, glob: x.glob }));
+    state.scopes = { key, dead: docsSessionState.deadFromWitnesses.length, witnesses: (([...new Set(w.map((x) => x.witness).filter(Boolean))]) as string[]) };
     saveState(sessionId, state);
     return (state.scopes as ScopeCache).dead > 0;
   } catch { return false; }
 }
-
 // A recomputed hit the capture already saw: its domain's watch.json was written after this session started and after
 // every file the hit names last changed (a deleted file has no time, so it keeps the hit). A quality loop recomputes the
 // assessment at its stop, after its fixes, so those fixes are not asked again; a fix made after the recompute is.
@@ -2140,13 +2038,12 @@ function captureSaw(root: string, docs: Docs, h: Hit, startedAt: number): boolea
   if (!(w >= (startedAt + 1) * 1000)) return false;
   return h.files.every((f) => { try { return fs.statSync(path.join(root, f)).mtimeMs <= w; } catch { return false; } });
 }
-
 // The same check for work done outside any subagent - and the only cover skills have, since a skill has no end
 // event of its own and its work lands here.
 function stop(input: HookInput, root: string, docs: Docs, state: State) {
   // Once per session (state.asked); a continuation a SIBLING Stop hook caused is judged, since what it rewrote is this
   // session's change too (hook-prelude.mts, the Stop chain - audit 2026-10-08 S1).
-  if (docsOff('ask') || stopHeld(input) || state.asked || !state.snapshot) return;
+  if (docsOff('ask') || docsSessionState.stopHeld(input) || state.asked || !state.snapshot) return;
   if (typeof docs.askRef !== 'function') return;
   // Nothing watched and no dead Scope: to name, nothing to ask: the tree diff it would pay for (47-261ms, every turn)
   // can only end in no hit (audit 2026-10-08).
@@ -2215,7 +2112,7 @@ function stop(input: HookInput, root: string, docs: Docs, state: State) {
   const deadIds = dead.map((r) => `${r.file} ${r.id}`);
   // Nobody at the terminal (hook-prelude.mts unattended): the ask would only turn the final answer into
   // 'docs ok' (8 of 12 print-mode cells, pilot 2). Logged, never made.
-  if (unattended(input)) {
+  if (docsSessionState.unattended(input)) {
     log(root, input, { event: 'ask-skipped', why: 'unattended', sections: asks.map((r) => r.id), deadScopes: deadIds, files: files.slice(0, 5) });
     unattendedRow(root, input, 'docs finish ask');
     return;
@@ -2235,14 +2132,13 @@ function stop(input: HookInput, root: string, docs: Docs, state: State) {
   const reason = finishAsk(docs, files, asks, warnings, SUMMARY_LAST, dead);
   log(root, input, { event: 'ask-update', sections: asks.map((r) => r.id), warnings: warnings.map((r) => r.id), deadScopes: deadIds, files: files.slice(0, 5), kinds: [...new Set([...hits, ...rcHits].map((h) => h.kind))] });
   blockRow(root, input, reason);
-  markHeld(input);
+  docsSessionState.markHeld(input);
   process.stdout.write(JSON.stringify({ decision: 'block', reason })); // guard-ask: Stop hold
 }
-
 // The run starts after module evaluation, so a later require of this file never meets a main still running. shell-guards
 // awaits `ran` when it runs this guard in-process.
 async function runMain(): Promise<void> {
-  try { await main(); entryTail(); if (startNote) { const note = startNote; startNote = ''; emit('SessionStart', note); } slowRow(); }
+  try { await main(); entryTail(); if (docsSessionState.startNote) { const note = docsSessionState.startNote; docsSessionState.startNote = ''; emit('SessionStart', note); } slowRow(); }
   catch (error) { process.stderr.write(`docs-session: ${(error as Error).message}\n`); }
 }
 export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(runMain) : undefined;
