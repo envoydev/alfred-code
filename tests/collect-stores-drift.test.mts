@@ -263,8 +263,8 @@ const PINNED: Record<string, string> = {
     'turn-check-': 'check-turn-build-command.mts',
     'AGENT-CAP-': 'agent-cap.mts',
     'review-snapshot-': 'hook-prelude-review.mts',
-    'untracked-': 'docs-session-command.mts',
-    'untracked-at-start-': 'docs-session-command.mts',
+    'untracked-': 'docs-session-ledger.mts',
+    'untracked-at-start-': 'docs-session-ledger.mts',
     'preferences-': 'preferences-session-command.mts',
 };
 function pinned(prefix: string, hooksDir: string = path.join(REPO, 'stack', 'hooks'))

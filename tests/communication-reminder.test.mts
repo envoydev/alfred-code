@@ -666,7 +666,7 @@ test('ON line: with the start hook switched off a typed on claims no auto-run, s
 test('ON line: a prelude older than autoRunFor (a copy-route skew) still lists auto-run and carries its line', async () => {
     const real = path.dirname(HOOK);
     const dir = fs.mkdtempSync(path.join(TMP, 'old-prelude-'));
-    ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(HOOK, path.join(dir, 'communication-reminder.js'));
+    ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) for (const name of fs.readdirSync(path.dirname(code)).filter((n) => /^communication-reminder-.+\.mts$/.test(n))) fs.copyFileSync(path.join(path.dirname(code), name), path.join(path.dirname(to), name)); })(HOOK, path.join(dir, 'communication-reminder.js'));
     for (const name of ['layout.mts', 'agent-cap.mts', 'session-status.mts']) {
         fs.writeFileSync(path.join(dir, name), `export * from ${JSON.stringify(pathToFileURL(path.join(real, name)).href)};\n`);
         assert.ok(Object.keys(await import(pathToFileURL(path.join(dir, name)).href)).length > 0, `the ${name} stand-in loads`);

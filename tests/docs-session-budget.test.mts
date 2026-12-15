@@ -120,7 +120,7 @@ test('a Stop on a slow checkout answers inside the hook timeout (A9)', { skip },
 
 // The PreToolUse route runs git too (a source write is judged against the watch list and the snapshot), and Claude Code
 // cancels it at the same timeout; a git that sleeps on every call must still end it inside the budget.
-const HOOK_BUDGET_MS = Number(/const HOOK_BUDGET_MS = (\d+);/.exec(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', 'docs-session-command.mts'), 'utf8'))?.[1]);
+const HOOK_BUDGET_MS = Number(/const HOOK_BUDGET_MS = (\d+);/.exec(fs.readdirSync(path.join(import.meta.dirname, '..', 'stack', 'hooks')).filter((name) => /^docs-session-(command|.+)\.mts$/.test(name)).map((name) => fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', name), 'utf8')).join('\n'))?.[1]);
 
 test('a PreToolUse on a git that answers slowly ends inside the hook budget', { skip }, () => {
   assert.ok(HOOK_BUDGET_MS > 0, 'the budget constant is read from the hook');

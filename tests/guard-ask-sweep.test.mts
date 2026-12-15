@@ -57,7 +57,8 @@ const EXPECTED_MARKERS = Object.freeze({
   'stack/hooks/shell-guards-command.mts': { [MARKER.combine]: 1, [MARKER.fallback]: 1 },
   'stack/hooks/guard-secret-value-command.mts': { [MARKER.cli]: 2, [MARKER.blockCall]: 1 },
   'stack/hooks/secrets-run-command.mts': { [MARKER.cli]: 1 },
-  'stack/hooks/docs-session-command.mts': { [MARKER.fallback]: 1, [MARKER.stop]: 2 },
+  'stack/hooks/docs-session-command.mts': { [MARKER.stop]: 1 },
+  'stack/hooks/docs-session-seats.mts': { [MARKER.fallback]: 1, [MARKER.stop]: 1 },
   'stack/hooks/preferences-session-command.mts': { [MARKER.fallback]: 1 },
   'setup-plugin/hooks/guard-layer-table-command.mts': { [MARKER.fallback]: 1, [MARKER.blockCall]: 1, [MARKER.postToolUse]: 1 },
   // the Stop block of the turn build check, and the usage exits of the handoff CLI
@@ -90,7 +91,9 @@ const BLOCKING_HOOKS = [
   'shell-guards', 'preferences-session', 'guard-catastrophic-rm', 'guard-protected-force-push', 'guard-read-whole-file',
   'guard-secret-value', 'guard-config-protection', 'guard-cross-project-write', 'guard-data-class', 'guard-ungated-commit',
   'guard-fresh-session-start', 'guard-unapproved-dispatch', 'guard-stop-contract', 'docs-session', 'guard-web-command',
-].map((name) => `stack/hooks/${name}.js`).concat('setup-plugin/hooks/guard-layer-table.js', 'scripts/run-dir-gate/effects.mts').map((f) => [f.replace(/\.js$/, '-command.mts'), f.replace(/\.js$/, '.mts'), f].find((n) => fs.existsSync(path.join(ROOT, n))) ?? f);
+].map((name) => `stack/hooks/${name}.js`).concat('setup-plugin/hooks/guard-layer-table.js', 'scripts/run-dir-gate/effects.mts').map((f) => [f.replace(/\.js$/, '-command.mts'), f.replace(/\.js$/, '.mts'), f].find((n) => fs.existsSync(path.join(ROOT, n))) ?? f)
+  // docs-session's block (blockWrite) moved to its seats part with the file-splits cut, so the table names that part.
+  .map((f) => (f === 'stack/hooks/docs-session-command.mts' ? 'stack/hooks/docs-session-seats.mts' : f));
 
 const hookFiles = (): string[] => HOOK_DIRS.flatMap((dir) => fs.readdirSync(path.join(ROOT, dir))
   .filter((f) => /\.(js|mts)$/.test(f) && !isPrelude(f)).map((f) => `${dir}/${f}`));

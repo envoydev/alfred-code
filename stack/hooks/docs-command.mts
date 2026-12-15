@@ -1075,7 +1075,7 @@ export function askRef(ref: unknown) {
 // write one - an overlay predating the notOwned declaration is the separate, already-handled orphan
 // case lint and promote report on their own).
 // Scoped to ONE domain, on purpose, not searched across every domain the way a bare ref otherwise is:
-// the caller (docs-session-command.mts's sectionRefs) checks a watch hit's OWN domain here BEFORE any bare or
+// the caller (docs-session-ledger.mts's sectionRefs) checks a watch hit's OWN domain here BEFORE any bare or
 // cross-domain resolution runs, which is what keeps a hit from ever being answered by a different
 // domain's same-named file once its own copy was made invisible by notOwned.
 export function protectedRef(domain: string, ref: unknown) {
@@ -1533,7 +1533,7 @@ export function lint(domain?: string | undefined, { part = null }: { part?: stri
   const archKind = (k: unknown) => typeof k === 'string' && k.startsWith('architecture: ');
   const entryRow = (p: string) => { const m = /watch\[(\d+)\]/.exec(p); return !m || !part || side(archKind((rawEntries[Number(m[1])] || {}).kind)); };
   problems.push(...(domain ? watchOf(domain).problems.filter(entryRow) : w.problems));
-  // Resolved through ALL THREE attempts the session hook makes (docs-session-command.mts resolveHit), in its order,
+  // Resolved through ALL THREE attempts the session hook makes (docs-session-ledger.mts resolveHit), in its order,
   // because lint is the arbiter three shipped skills tell an agent to obey: a PROBLEM line here gets a
   // watch entry edited or deleted, so an entry the hook resolves and lint calls missing instructs the repair
   // of correct configuration and silently ends the finish ask for that section.
@@ -1729,7 +1729,7 @@ export function watchMerge(domain: string | undefined, input: string, { kinds = 
     resetDomains();
   } else {
     // The same entries still mark a capture that ran: the close skips a recomputed hit the capture saw by this file's
-    // time (docs-session-command.mts captureSaw), and a recompute that changed nothing saw the change all the same (final review I1).
+    // time (docs-session-finish.mts captureSaw), and a recompute that changed nothing saw the change all the same (final review I1).
     try { const now = new Date(); fs.utimesSync(file, now, now); } catch {}
   }
   return { kept: list.length - replaced, replaced, added: entries.length, file };

@@ -1367,7 +1367,7 @@ test('a real watch.json sections entry and the references/ spelling both resolve
   } finally { r.rm(); }
 });
 
-// Fix round 2 (task-3-fix-review.md, finding 1): stack/hooks/docs-session-command.mts (normRef) names three spellings that
+// Fix round 2 (task-3-fix-review.md, finding 1): stack/hooks/docs-session-ledger.mts (normRef) names three spellings that
 // resolve to the same section - 'patterns#orders', 'references/patterns#orders' and
 // 'patterns.md#orders'. findFile used to carry its own explicit basename tier that stripped '.md';
 // parseRef's merged search compares a fileKey against relKey/key, both already extension-stripped, so
@@ -1996,7 +1996,7 @@ test('the notOwned refusal reaches the bare spelling too, not only the domain-qu
 // 'NOTES.md' became the candidate 'NOTES.md.md', which never matches the declared 'NOTES.md'. The bare
 // spelling ('NOTES#notes') and the domain-qualified spelling ('architecture/NOTES.md#notes', which
 // never reaches notOwnedMatch at all) both worked; only bare-plus-'.md' fell through - and that is the
-// spelling stack/hooks/docs-session-command.mts (normRef) names as equivalent to the other two.
+// spelling stack/hooks/docs-session-ledger.mts (normRef) names as equivalent to the other two.
 test('the notOwned refusal reaches the bare-plus-.md spelling too, not only bare and domain-qualified', () => {
   const r = repo({ docs: { 'NOTES.md': '## Notes\n<!-- id: notes -->\nEditorial notes.\n' } });
   try {
