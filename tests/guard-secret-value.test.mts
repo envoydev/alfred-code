@@ -1909,7 +1909,9 @@ test('swap 1 ask: a SECRET-READ-ALLOW receipt opens nothing', () => {
   assert.strictEqual(fileCall('mcp__filesystem__read_text_file', { path: kube }, { payload: live }).word, 'deny', 'a filesystem server read'); // mcp-fixture
   assert.strictEqual(fileCall('Bash', { command: `echo ${GH}` }, { payload: live }).word, 'ask', 'a credential literal in a command');
   assert.strictEqual(fileCall('Grep', { pattern: GH, path: fileOf('.env.example') }, { payload: live }).word, 'deny', 'a credential literal in a Grep pattern');
-  for (const f of ['guard-secret-value.js', 'guard-stop-contract-command.mts'])
+  // the stop contract's command file and every part split out of it
+  const stopParts = fs.readdirSync(HOOKS_DIR).filter((f) => /^guard-stop-contract-.+\.mts$/.test(f)).sort();
+  for (const f of ['guard-secret-value.js', ...stopParts])
     assert.ok(!fs.readFileSync(path.join(HOOKS_DIR, f), 'utf8').includes(receiptName), `${f} names no receipt`);
 });
 

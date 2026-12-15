@@ -4728,7 +4728,9 @@ test('fresh-session engine: the arithmetic both fresh-session hooks share lives 
   const eng = freshEngine;
   for (const fn of FRESH_FNS) assert.equal(typeof eng[fn], 'function', `the engine exports ${fn}`);
   for (const h of ['guard-stop-contract-command.mts', 'guard-fresh-session-start-command.mts']) {
-    const src = fs.readFileSync(path.join(HOOKS, h), 'utf8');
+    // the command file and every part split out of it: a definition moved into a part must still be seen
+    const parts = fs.readdirSync(HOOKS).filter((f) => f.startsWith(h.replace(/-command\.mts$/, '-')) && f !== h && f.endsWith('.mts')).sort();
+    const src = [h, ...parts].map((f) => fs.readFileSync(path.join(HOOKS, f), 'utf8')).join('\n');
     for (const fn of FRESH_FNS) assert.ok(!new RegExp(`(const|let|function)\\s+${fn}\\b`).test(src), `${h} no longer defines ${fn}`);
   }
   eng.use({});
@@ -4789,7 +4791,7 @@ test('coldFloor: no reply in the first 8MB gives null', () => {
 
 test('fresh-session engine: both hooks run silent when the engine file is missing', () => {
   const dir = fs.mkdtempSync(path.join(TMP, 'no-engine-'));
-  for (const f of ['guard-stop-contract.js', 'guard-stop-contract-command.mts', 'guard-fresh-session-start.js', 'guard-fresh-session-start-command.mts', 'hook-prelude.mts', 'model-windows.json']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+  for (const f of ['guard-stop-contract.js', 'guard-stop-contract-command.mts', 'guard-stop-contract-types.mts', 'guard-stop-contract-io.mts', 'guard-stop-contract-runs.mts', 'guard-stop-contract-closes.mts', 'guard-stop-contract-credentials.mts', 'guard-stop-contract-patterns.mts', 'guard-fresh-session-start.js', 'guard-fresh-session-start-command.mts', 'hook-prelude.mts', 'model-windows.json']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
   const tp = transcript('no-engine', [{ type: 'assistant', message: { model: 'claude-sonnet-5', role: 'assistant', content: [{ type: 'text', text: 'Done.' }], usage: { input_tokens: 1, cache_read_input_tokens: 900000 } } }]);
   const go = (hook: string, payload: Payload) => hookSpawn([path.join(dir, hook)], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
   const stop = go('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp, last_assistant_message: 'Done.' });
