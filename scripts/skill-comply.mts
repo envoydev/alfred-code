@@ -168,6 +168,15 @@ const ENV_REFUSED = new Set([...SECRETS, 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_A
 // A shell tool's non-zero exit comes back is_error with this head - the command RAN.
 const SHELL_TOOLS = new Set(['Bash', 'PowerShell']);
 const EXIT_STATUS = /^Exit code \d+/;
+
+// A Bash call that does nothing but write files gets one synthetic `Write` event per file, so every write matcher
+// grades a heredoc write like a Write call. A word is bare or in one pair of quotes.
+const BASH_WRITE_MARK = 'bash-write';
+const WORD = String.raw`"[^"]*"|'[^']*'|[^\s'"<>|&;()]+`;
+const HEREDOC_WRITE = new RegExp(String.raw`^(?:cat\s*>>?|tee\s)\s*(${WORD})\s*<<\s*(${WORD})$`);
+const PRINTF_WRITE = new RegExp(String.raw`^printf\s+(.+?)(?<![>&])(?<!\s\d)\s*>(?!>)\s*(${WORD})$`);
+const NEUTRAL_SEGMENT = new RegExp(String.raw`^(?:cd\s+(?:${WORD})|mkdir(?:\s+-p)?\s+(?:${WORD}))$`);
+const UNEXPANDED_PATH = /[$`*?~]/;
 // A user row the harness wrote with no isMeta - a task notice, a command's output, a peer session's message, an
 // interrupt marker (hook-prelude.mts harnessPrompt's list) - is no typed turn: it marks as an attachment.
 const HARNESS_ROW = /^\s*(?:<(?:local-command-stdout|local-command-caveat|task-notification|agent-message|bash-input|bash-stdout|bash-stderr|system-reminder)\b|Another Claude session sent a message:|\[Request interrupted by user)/;
@@ -196,6 +205,7 @@ export function parseTranscript(text: string, { sidechain = false, seat = false 
     const users: string[] = [];
     const marks: Mark[] = [];
     const byId = new Map<string | undefined, TraceEvent>();
+    const writesOf = new Map<string, TraceEvent[]>();
     const seenText = new Set<string>();
     let lastMessage = '';
     let result = '';
@@ -238,6 +248,16 @@ export function parseTranscript(text: string, { sidechain = false, seat = false 
                     const ev = { tool: String(c.name || ''), input, inputText: jsonText(input), isError: false, failed: false, ts };
                     events.push(ev);
                     if (c.id) byId.set(c.id, ev);
+                    if (canonical(ev.tool) === 'Bash' && typeof input.command === 'string')
+                    {
+                        const synthetic = bashWrites(input.command).map(({ path: file, content }): TraceEvent =>
+                        {
+                            const body = { file_path: file, content, synthetic: BASH_WRITE_MARK };
+                            return { tool: 'Write', input: body, inputText: jsonText(body), isError: false, failed: false, ts };
+                        });
+                        events.push(...synthetic);
+                        if (c.id && synthetic.length) writesOf.set(c.id, synthetic);
+                    }
                 }
                 else if (c.type === 'text' && typeof c.text === 'string' && c.text.trim())
                 {
@@ -279,6 +299,8 @@ export function parseTranscript(text: string, { sidechain = false, seat = false 
                     ev.isError = c.is_error === true;
                     const body = typeof c.content === 'string' ? c.content : strings(c.content).join('\n');
                     ev.failed = ev.isError && !(SHELL_TOOLS.has(canonical(ev.tool)) && EXIT_STATUS.test(body));
+                    // a write-only call that exits non-zero failed in one of its steps: its writes may not exist
+                    for (const w of writesOf.get(String(c.tool_use_id)) ?? []) { w.isError = ev.isError; w.failed = ev.isError; }
                     if (canonical(ev.tool) === 'AskUserQuestion' && ASK_TIMEOUT_RE.test(body)) ev.timedOut = true;
                 }
             }
@@ -286,6 +308,64 @@ export function parseTranscript(text: string, { sidechain = false, seat = false 
         else if (o.type === 'result' && typeof o.result === 'string') result = o.result;
     }
     return { events, users, lastMessage: lastMessage || result, bad, marks };
+}
+
+const unquote = (w: string): string => (/^(["']).*\1$/s.test(w) && w.length > 1 ? w.slice(1, -1) : w);
+
+// One line cut at `&&`, `||`, `;`, `|` and `&` outside quotes; `or` says the line held a `||`.
+function cutLine(line: string): { parts: string[]; or: boolean }
+{
+    const parts: string[] = [];
+    let or = false;
+    let quote = '';
+    let from = 0;
+    for (let i = 0; i < line.length; i++)
+    {
+        const ch = line.charAt(i);
+        if (quote) { if (ch === quote) quote = ''; else if (ch === '\\' && quote === '"') i++; continue; }
+        if (ch === '\\') { i++; continue; }
+        if (ch === '"' || ch === "'") { quote = ch; continue; }
+        if (ch !== '&' && ch !== '|' && ch !== ';') continue;
+        const pair = line.charAt(i + 1) === ch && ch !== ';';
+        if (ch === '|' && pair) or = true;
+        parts.push(line.slice(from, i));
+        if (pair) i++;
+        from = i + 1;
+    }
+    parts.push(line.slice(from));
+    return { parts: parts.map((p) => p.trim()).filter(Boolean), or };
+}
+
+// The files a Bash command writes when EVERY segment of it is a heredoc write (`cat >`, `cat >>`, `tee`), a
+// `printf ... > path`, `cd <dir>` or `mkdir [-p] <dir>`. Any other segment, a `||`, an open heredoc or a path that
+// needs the shell to expand it gives none: a write joined to another command does not happen before that command's
+// own checks, so no place for its event grades both right. A path is kept as written, no cd resolved.
+export function bashWrites(command: string): { path: string; content: string }[]
+{
+    const lines = command.replace(/\r\n?/g, '\n').split('\n');
+    const writes: { path: string; content: string }[] = [];
+    for (let n = 0; n < lines.length; n++)
+    {
+        const cut = cutLine(lines[n] ?? '');
+        if (cut.or) return [];
+        const bodies: { path: string; tag: string }[] = [];
+        for (const part of cut.parts)
+        {
+            const heredoc = HEREDOC_WRITE.exec(part);
+            const printf = heredoc ? null : PRINTF_WRITE.exec(part);
+            if (heredoc) bodies.push({ path: unquote(String(heredoc[1])), tag: unquote(String(heredoc[2])) });
+            else if (printf) writes.push({ path: unquote(String(printf[2])), content: String(printf[1]) });
+            else if (!NEUTRAL_SEGMENT.test(part)) return [];
+        }
+        for (const body of bodies)
+        {
+            const end = lines.findIndex((l, i) => i > n && l === body.tag);
+            if (end < 0) return [];
+            writes.push({ path: body.path, content: lines.slice(n + 1, end).join('\n') });
+            n = end;
+        }
+    }
+    return writes.filter((w) => w.path && !UNEXPANDED_PATH.test(w.path)).length === writes.length ? writes : [];
 }
 
 function jsonText(v: unknown): string
