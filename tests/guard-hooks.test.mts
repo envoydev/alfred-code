@@ -3321,7 +3321,7 @@ test('drive-less roots: every rooted path with no drive lands on the project\'s 
   assert.equal(on('sub\\x'), w.resolve('sub\\x'), 'a relative path resolves as before');
   assert.equal(resolveOn('/', '/home/u/proj', path.posix, 'linux'), '/', 'off Windows `/` is the one root');
   assert.equal(resolveOn('/dev/null', '/home/u/proj', path.posix, 'linux'), '/dev/null');
-  assert.match(fs.readFileSync(path.join(HOOKS, 'guard-cross-project-write-command.mts'), 'utf8'), /resolveOn \? resolveOn\(p, ROOT\)/,
+  assert.match(fs.readFileSync(path.join(HOOKS, 'guard-cross-project-write-command.mts'), 'utf8'), /resolveOn \? [\w.]*resolveOn\(p, [\w.]*ROOT\)/,
     'the cross-project guard resolves every path through it');
 });
 
