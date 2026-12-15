@@ -189,7 +189,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   `harnessPrompt`, HK14 - is no input. A hand-written stamp (task-solve's, no `session:` line) is never held there. The compaction point is no runtime act: Claude Code reads `autoCompactWindow` when
   claude launches (measured 2026-10-14 on 2.1.299: written mid-session it changed nothing, set before the start it
   compacted at 76k of a 100k window; a /clear keeps the launch's window - 2026-11-19, a session cleared 21 s after the mode was saved compacted at 967.6k of 1M; re-measured the same day on 2.1.328 with a 100k window saved mid-session: the /clear-started session reached 193k with no compaction, the next launch compacted at 73.8k), so the mode block's writer sets it per model where the checkout compacts instead
-  (`ALFRED_CODE_AUTO_COMPACT=1`; `mode-settings.mts writeModes`, `fresh-session.mts compactWindowSeeds`, `repo-installer.md`). **Compact instead** (the user's
+  (`ALFRED_CODE_AUTO_COMPACT=1`; `mode-settings.mts writeModes`, `fresh-session-window.mts compactWindowSeeds`, `repo-installer.md`). **Compact instead** (the user's
   ruling, 2026-10-14; a cause per call since the mode commands of 2026-11-12): a session compacts instead of offering a
   fresh one for one of three causes, read per call by `hook-prelude.mts compactCause` in this order - `project`
   (`ALFRED_CODE_AUTO_COMPACT=1`, still `fresh-session.mts` `COMPACT_INSTEAD` for the engine's own readers), `auto-run`
@@ -1387,7 +1387,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     seeded `cache` the note keeps 2h, `CLOCK_HOURS`, since it judges the session's span too). The offer waits
     while work this session launched is still out (it said 'the work in this turn is finished' 3s after a verifier left).
     THE VERDICT (the cache-aware design of 2026-10-28; the user's report of offers near 100k with the prompt cache warm):
-    every route that offers, recommends, holds for or demands a fresh session asks `fresh-session.mts` `freshVerdict(ctx)`
+    every route that offers, recommends, holds for or demands a fresh session asks `fresh-session-verdict.mts` `freshVerdict(ctx)`
     (`worthResuming` returns its `pays`; the 40% rule, `MIN_RECOVERABLE_SHARE`, is retired). The floor F is the
     session's first main-session assistant row with a usage (`coldFloor`: forward in 512KB chunks to 8MB, a row that
     straddles a chunk read whole, never a sidechain or `<synthetic>` row - the old single 512KB read found none in 93 of
@@ -1529,7 +1529,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     5-minute wait a 'Continue here' given after the wait read as a new slow ask, armed the hold again and denied the
     next change at once, and every 5-minute gap on a paying carry re-offered the choice just declined. THE IDLE WAIT (usage audit
     2026-11-03 U16: the seeded 2h waited past the cache on every route, so the gap's first message had paid the cold
-    re-write long before the offer) follows the prompt cache: `fresh-session.mts idleWait(usage)` takes the life the
+    re-write long before the offer) follows the prompt cache: `fresh-session-verdict.mts idleWait(usage)` takes the life the
     reply before the gap wrote - the last reply on the prompt route, the ask's own on the ask route - through a HOST
     ADAPTER, `cacheLifeOf` (Claude Code's reader takes `message.usage.cache_creation`: `ephemeral_1h_input_tokens` is
     1h, `ephemeral_5m_input_tokens` 5m; Cursor and Codex keep no such record, so no reader); both zero or absent, or a

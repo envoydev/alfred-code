@@ -13,12 +13,12 @@ import path from 'path';
 import * as prelude from './hook-prelude.mts';
 import { freshSessionState } from './fresh-session-state.mts';
 import type { Payload, Env, Usage, Block, Row } from './fresh-session-types.mts';
-import { tierKeyOf } from './fresh-session-window.mts';
+import { DEFAULT_SEED } from './fresh-session-window.mts';
 
 // The parts hold the moved declarations; the names this file exported stay exported from here.
 export { compactWindowIgnored, autoCompactWindow, settleCompactPoints, boundaryFresh, idleCompaction, knownWindow, ctxThreshold, ctxThresholdWhy, triggerReason, triggerText } from './fresh-session-settle.mts';
-export { coldFloor, RESUME_READ, CACHE_READ_RATES, WRITE_RATES, readRateOf, paybackOf, cacheTtl, AFTER_HOURS_FOLLOW, afterHoursOf, hostOf, cacheLifeOf, idleWait, gapText, freshVerdict, rateX, payText, notPayText, verdictRow, verdictProbe, worthResuming, contextNow } from './fresh-session-verdict.mts';
-export { tierKeyOf, sessionModelId, recordSessionModel, modelKey, tableWindow, configuredCompactWindow, compactPointsFile, recordCompactPoint } from './fresh-session-window.mts';
+export { coldFloor, RESUME_READ, CACHE_READ_RATES, WRITE_RATES, readRateOf, cacheTtl, AFTER_HOURS_FOLLOW, hostOf, cacheLifeOf, idleWait, gapText, freshVerdict, rateX, payText, notPayText, verdictRow, verdictProbe, worthResuming, contextNow } from './fresh-session-verdict.mts';
+export { tierKeyOf, compactWindowSeeds, paybackOf, afterHoursOf, sessionModelId, recordSessionModel, modelKey, tableWindow, configuredCompactWindow, compactPointsFile, recordCompactPoint } from './fresh-session-window.mts';
 
 const require = createRequire(import.meta.url);
 const { envOf } = prelude;
@@ -61,22 +61,7 @@ export function freshAt(key: unknown, dflt: number): number {
   const n = parseInt(String(envOf(process.env, String(key).replace(/^ALFRED_CODE_/, ''))), 10);
   return Number.isNaN(n) || n < 0 ? dflt : n;   // unset or garbage takes the fallback; 0 is a real answer (off)
 }
-// The default's seed, and what it reads as when unset or garbage: it fires before compaction in every window of 200K or
-// more, so a session the hook cannot place is never judged against a number past where the harness compacts.
-const DEFAULT_SEED = 180000;
 export const DEFAULT_AT = freshAt('ALFRED_CODE_CONTEXT_WINDOW_DEFAULT', DEFAULT_SEED);
-// { <model id>: <tokens> }: each tier's trigger from `env` (unset or garbage: its DEFAULT, else DEFAULT_SEED; `0` skips it), held
-// at 90% of the window and inside 100k-1M; under 200K no row. ALFRED_CODE_AUTO_COMPACT is the caller's test.
-export function compactWindowSeeds(models: unknown, env: Env | null = {}): Record<string, number> {
-  const num = (key: string) => { const n = parseInt((env && Object.hasOwn(env, key) ? env[key] : NaN) as string, 10); return Number.isNaN(n) || n < 0 ? null : n; };
-  const dflt = num('ALFRED_CODE_CONTEXT_WINDOW_DEFAULT') ?? DEFAULT_SEED;
-  const out: Record<string, number> = {};
-  for (const [id, n] of Object.entries(models && typeof models === 'object' && !Array.isArray(models) ? models : {})) {
-    const at = tierKeyOf(n) && /^[a-z0-9][a-z0-9-]{0,99}$/.test(id) ? num(tierKeyOf(n) as string) ?? dflt : 0;
-    if (at > 0) out[id] = Math.max(100000, Math.min(1000000, at >= Number(n) ? Math.floor(Number(n) * 0.9) : at));
-  }
-  return out;
-}
 export const FRESH_AT_1M = freshAt('ALFRED_CODE_CONTEXT_WINDOW_FOR_1M', DEFAULT_AT);
 export const FRESH_AT_300K = freshAt('ALFRED_CODE_CONTEXT_WINDOW_FOR_300K', DEFAULT_AT);
 export const FRESH_AT_200K = freshAt('ALFRED_CODE_CONTEXT_WINDOW_FOR_200K', DEFAULT_AT);

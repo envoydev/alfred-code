@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'os';
 import path from 'path';
 import { freshSessionState } from './fresh-session-state.mts';
-import type { TierKey, SavedModel, CompactWindow, Point } from './fresh-session-types.mts';
+import type { Env, TierKey, SavedModel, CompactWindow, Point } from './fresh-session-types.mts';
 import * as prelude from './hook-prelude.mts';
 const require = createRequire(import.meta.url);
 const { envOf } = prelude;
@@ -14,6 +14,34 @@ export function tierKeyOf(window: unknown): TierKey | null {
   const w = Number(window) || 0;
   return w >= 1000000 ? 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M' : w >= 300000 ? 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K'
     : w >= 200000 ? 'ALFRED_CODE_CONTEXT_WINDOW_FOR_200K' : null;
+}
+// The default's seed, and what it reads as when unset or garbage: it fires before compaction in every window of 200K or
+// more, so a session the hook cannot place is never judged against a number past where the harness compacts.
+export const DEFAULT_SEED = 180000;
+// { <model id>: <tokens> }: each tier's trigger from `env` (unset or garbage: its DEFAULT, else DEFAULT_SEED; `0` skips it), held
+// at 90% of the window and inside 100k-1M; under 200K no row. ALFRED_CODE_AUTO_COMPACT is the caller's test.
+export function compactWindowSeeds(models: unknown, env: Env | null = {}): Record<string, number> {
+  const num = (key: string) => { const n = parseInt((env && Object.hasOwn(env, key) ? env[key] : NaN) as string, 10); return Number.isNaN(n) || n < 0 ? null : n; };
+  const dflt = num('ALFRED_CODE_CONTEXT_WINDOW_DEFAULT') ?? DEFAULT_SEED;
+  const out: Record<string, number> = {};
+  for (const [id, n] of Object.entries(models && typeof models === 'object' && !Array.isArray(models) ? models : {})) {
+    const at = tierKeyOf(n) && /^[a-z0-9][a-z0-9-]{0,99}$/.test(id) ? num(tierKeyOf(n) as string) ?? dflt : 0;
+    if (at > 0) out[id] = Math.max(100000, Math.min(1000000, at >= Number(n) ? Math.floor(Number(n) * 0.9) : at));
+  }
+  return out;
+}
+export const PAYBACK_DEFAULT = 30;
+// ALFRED_CODE_FRESH_SESSION_PAYBACK: a whole number from 0 to 1000; anything else is 30, and 0 lets no offer pay.
+export function paybackOf(env: Env = process.env): number {
+  const raw = envOf(env, 'FRESH_SESSION_PAYBACK');
+  const s = raw === undefined || raw === null ? '' : String(raw).trim();
+  return /^\d+$/.test(s) && Number(s) <= 1000 ? Number(s) : PAYBACK_DEFAULT;
+}
+// The knob: a non-negative hour count (decimals work, `0` off) is the user's wait; anything else - unset, 'cache', garbage,
+// a negative - is null, follow the cache.
+export function afterHoursOf(env: Env = process.env): number | null {
+  const n = parseFloat(String(envOf(env || {}, 'FRESH_SESSION_AFTER_HOURS')));
+  return Number.isNaN(n) || n < 0 ? null : n;
 }
 // --- which context WINDOW is this session running in? -------------------------------------
 // ONE rule: the session model's FULL id is looked up in `model-windows.json`, shipped beside this hook

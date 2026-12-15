@@ -224,3 +224,13 @@ export function livePlan() {
   const pick = folder && (!flat || folder.t >= flat.t) ? folder : flat;
   return pick ? `${pick.rel} (newest under the docs root)` : null;
 }
+// How long auto-run lasts here (hook-prelude.mts autoLasts); with no prelude, the session wording.
+const PROJECT_ROOT = () => process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
+export const lasts = () => { try { return (require('./hook-prelude.mts') as Prelude).autoLasts(PROJECT_ROOT()); } catch { return 'auto-run stays on for the session until'; } };
+export const standingHere = () => { try { return (require('./hook-prelude.mts') as Prelude).autoRunStanding(PROJECT_ROOT()); } catch { return false; } };
+// Where the standing auto-run is held, for the run contract: this folder's own mode file, or - mode inheritance D3 - the member's it inherits.
+export const standingFile = () => {
+  try { const i = (require('./mode-settings.mts') as typeof import('./mode-settings.mts')).autoRunInherited(PROJECT_ROOT(), process.env);
+    if (i && i.held === 'own') return `${i.from}/.claude/settings.local.json holds ALFRED_CODE_AUTO_RUN=1 - this folder inherits it`; } catch { /* the own file's wording */ }
+  return '.claude/settings.local.json holds ALFRED_CODE_AUTO_RUN=1';
+};

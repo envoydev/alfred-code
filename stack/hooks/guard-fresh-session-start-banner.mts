@@ -4,6 +4,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import nodePath from 'node:path';
 import { AUTO_SKILL_RE, typedLine } from './guard-fresh-session-start-flow.mts';
+import { lasts } from './guard-fresh-session-start-mode.mts';
 import { guardFreshSessionStartState } from './guard-fresh-session-start-state.mts';
 import type { Prelude } from './guard-fresh-session-start-types.mts';
 const require = createRequire(import.meta.url);
@@ -45,16 +46,6 @@ export function acwIgnoredNote() {
       + 'and applies it to the running session (code.claude.com/docs/en/model-config) - say so to the user once, never claim the old value holds.';
   } catch { return ''; }
 }
-// How long auto-run lasts here (hook-prelude.mts autoLasts); with no prelude, the session wording.
-const PROJECT_ROOT = () => process.env.CLAUDE_PROJECT_DIR || guardFreshSessionStartState.payload.cwd || process.cwd();
-export const lasts = () => { try { return (require('./hook-prelude.mts') as Prelude).autoLasts(PROJECT_ROOT()); } catch { return 'auto-run stays on for the session until'; } };
-export const standingHere = () => { try { return (require('./hook-prelude.mts') as Prelude).autoRunStanding(PROJECT_ROOT()); } catch { return false; } };
-// Where the standing auto-run is held, for the run contract: this folder's own mode file, or - mode inheritance D3 - the member's it inherits.
-export const standingFile = () => {
-  try { const i = (require('./mode-settings.mts') as typeof import('./mode-settings.mts')).autoRunInherited(PROJECT_ROOT(), process.env);
-    if (i && i.held === 'own') return `${i.from}/.claude/settings.local.json holds ALFRED_CODE_AUTO_RUN=1 - this folder inherits it`; } catch { /* the own file's wording */ }
-  return '.claude/settings.local.json holds ALFRED_CODE_AUTO_RUN=1';
-};
 export function modeBanner(autoOn: boolean) {
   const model = guardFreshSessionStartState.fresh.sessionModelId();
   // the model's own capacity, never a declared default: with none known, no window is quoted and the trigger is said

@@ -52,6 +52,10 @@ const ALLOWED: Record<string, string> = {
     'scripts/install/modes.mts:AUTO_COMPACT': 'refresh reads the mode file\'s own key to copy a team 1 once, the loader\'s values (layout.variablesOf) for the team\'s, held by install-modes.test.mts',
     'scripts/install/modes.mts:env-lookup': 'setAside, refresh and remove handle the mode block in the mode file itself, held by install-modes.test.mts',
     'stack/hooks/hook-prelude.mts:AUTO_COMPACT': 'compactCause reads the env it is handed - the hook\'s env, which applyVariables fills',
+    // modeCommand's envIs is envOf(process.env, k) - the hook's env, which applyVariables fills; the file is scanned since
+    // the standing contract names .claude/settings.local.json (stage 3's final review, finding 7)
+    ...Object.fromEntries(['AUTO_COMPACT', 'CONTEXT_WINDOW_FOR_1M', 'CONTEXT_WINDOW_FOR_300K', 'CONTEXT_WINDOW_FOR_200K', 'CONTEXT_WINDOW_DEFAULT']
+        .map((k) => [`stack/hooks/guard-fresh-session-start-mode.mts:${k}`, 'modeCommand\'s envIs reads envOf(process.env, k), which applyVariables fills'])),
     'stack/hooks/hook-prelude-twin.mts:GUARD_ASK': 'canAsk reads the env it is handed - the hook\'s env, which applyVariables fills',
     'stack/hooks/hook-prelude-scoring.mts:TURN_CHECK': 'the strict profile\'s switch list - no read',
     'stack/hooks/hook-prelude-scoring.mts:SCORING': 'switchOn reads the hook\'s env, which applyVariables fills',
@@ -60,9 +64,12 @@ const ALLOWED: Record<string, string> = {
     'stack/hooks/hook-prelude-scoring.mts:SCORING_ROUNDS': 'reads the hook\'s env, which applyVariables fills',
     'stack/hooks/hook-prelude-scoring.mts:SCORING_END': 'reads the hook\'s env, which applyVariables fills',
     'stack/hooks/hook-prelude-scoring.mts:SCORING_STALL': 'reads the hook\'s env, which applyVariables fills',
-    'stack/hooks/fresh-session-window.mts:CONTEXT_WINDOW_FOR_1M': 'tierKeyOf names the tier key and reads no value; freshAt (fresh-session.mts) reads the process env, which applyVariables fills',
-    'stack/hooks/fresh-session-window.mts:CONTEXT_WINDOW_FOR_300K': 'tierKeyOf names the tier key and reads no value; freshAt (fresh-session.mts) reads the process env, which applyVariables fills',
-    'stack/hooks/fresh-session-window.mts:CONTEXT_WINDOW_FOR_200K': 'tierKeyOf names the tier key and reads no value; freshAt (fresh-session.mts) reads the process env, which applyVariables fills',
+    'stack/hooks/fresh-session-window.mts:CONTEXT_WINDOW_DEFAULT': 'freshAt reads the process env, which applyVariables fills',
+    'stack/hooks/fresh-session-window.mts:CONTEXT_WINDOW_FOR_1M': 'freshAt reads the process env, which applyVariables fills',
+    'stack/hooks/fresh-session-window.mts:CONTEXT_WINDOW_FOR_300K': 'freshAt reads the process env, which applyVariables fills',
+    'stack/hooks/fresh-session-window.mts:CONTEXT_WINDOW_FOR_200K': 'freshAt reads the process env, which applyVariables fills',
+    'stack/hooks/fresh-session-window.mts:FRESH_SESSION_PAYBACK': 'paybackOf reads the env it is handed - the process env applyVariables fills',
+    'stack/hooks/fresh-session-window.mts:FRESH_SESSION_AFTER_HOURS': 'afterHoursOf reads the env it is handed - the process env applyVariables fills',
 };
 
 // A file that names a settings file in a string literal or calls a settings reader.

@@ -4,7 +4,7 @@ import os from 'os';
 import path from 'path';
 import { freshSessionState } from './fresh-session-state.mts';
 import type { Usage, Env, Ttl, Verdict } from './fresh-session-types.mts';
-import { modelKey, sessionModelId } from './fresh-session-window.mts';
+import { modelKey, sessionModelId, paybackOf, afterHoursOf } from './fresh-session-window.mts';
 import * as prelude from './hook-prelude.mts';
 const { envOf } = prelude;
 // --- what a fresh session restarts at: the session's own cold floor ---------------------------
@@ -75,16 +75,9 @@ export const CACHE_READ_RATES: Readonly<Record<string, number>> = Object.freeze(
     'claude-fable-5-1': 25, 'claude-mythos-5-1': 25 });
 const OTHER_READ_RATE = 100;   // an unknown model over-states the read: more offers, the old direction
 export const WRITE_RATES = Object.freeze({ '1h': 2000, '5m': 1250 });
-const PAYBACK_DEFAULT = 30;
 export function readRateOf(id: unknown): number {
   const key = modelKey(id, Object.keys(CACHE_READ_RATES));
   return key ? (CACHE_READ_RATES[key] as number) : OTHER_READ_RATE;
-}
-// ALFRED_CODE_FRESH_SESSION_PAYBACK: a whole number from 0 to 1000; anything else is 30, and 0 lets no offer pay.
-export function paybackOf(env: Env = process.env): number {
-  const raw = envOf(env, 'FRESH_SESSION_PAYBACK');
-  const s = raw === undefined || raw === null ? '' : String(raw).trim();
-  return /^\d+$/.test(s) && Number(s) <= 1000 ? Number(s) : PAYBACK_DEFAULT;
 }
 // The session's cache TTL: the newest main-session reply that WROTE cache says which (`cache_creation`'s 1h or 5m
 // split), read backward from a 64KB tail widened once to 1MB. It reads on past a `compact_boundary` - the TTL is the
@@ -134,12 +127,6 @@ function readTtl(tail: number = 64 * 1024): Ttl {
 export const AFTER_HOURS_FOLLOW = 'cache';   // the catalog's default word (meta/environment.json): anything not an hour count follows
 const CACHE_LIFE_MS = Object.freeze({ '1h': 3600000, '5m': 300000 });
 const IDLE_WAIT_FALLBACK_MS = 3600000;
-// The knob: a non-negative hour count (decimals work, `0` off) is the user's wait; anything else - unset, 'cache', garbage,
-// a negative - is null, follow the cache.
-export function afterHoursOf(env: Env = process.env): number | null {
-  const n = parseFloat(String(envOf(env || {}, 'FRESH_SESSION_AFTER_HOURS')));
-  return Number.isNaN(n) || n < 0 ? null : n;
-}
 // THE HOST ADAPTER. A reader per host takes the newest main-conversation reply's usage and answers the cache life that
 // reply wrote, in ms, or null for none. Claude Code's transcript records it as `message.usage.cache_creation` -
 // `ephemeral_1h_input_tokens` / `ephemeral_5m_input_tokens` - the 1h split first, as cacheTtl reads it. Cursor and Codex
