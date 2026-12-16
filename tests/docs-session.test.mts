@@ -295,6 +295,22 @@ test('a module a PRESENT engine part imports that is missing surfaces on stderr,
   } finally { r.rm(); fs.rmSync(lone, { recursive: true, force: true }); }
 });
 
+test('a missing docs engine file exits silently in a folder whose path holds an apostrophe', () => {
+  const r = repo({ docs: { 'references/patterns.md': PATTERNS } });
+  const lone = fs.mkdtempSync(path.join(os.tmpdir(), "docs-O'Brien-"));
+  try {
+    fs.copyFileSync(path.join(HOOKS, 'docs-session.js'), path.join(lone, 'docs-session.js'));
+    for (const part of fs.readdirSync(HOOKS).filter((name) => /^docs-session-.+\.mts$/.test(name))) fs.copyFileSync(path.join(HOOKS, part), path.join(lone, part));
+    const out = spawnSync(process.execPath, [path.join(lone, 'docs-session.js')], {
+      cwd: r.root, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid() }), encoding: 'utf8',
+      env: { ...process.env, CLAUDE_CONFIG_DIR: emptyAccount(), CLAUDE_PROJECT_DIR: r.root },
+    });
+    assert.strictEqual(out.status, 0, out.stderr);
+    assert.strictEqual(out.stdout, '');
+    assert.strictEqual(out.stderr, '', 'docs-command.mts is absent from the copy, and the apostrophe in its path ends no match');
+  } finally { r.rm(); fs.rmSync(lone, { recursive: true, force: true }); }
+});
+
 const pre = (tool: string, input: Payload, session: string) => ({ hook_event_name: 'PreToolUse', session_id: session, tool_name: tool, tool_input: input });
 const denied = (out: HookRun) => verdictOf(out) === 'ask';
 // A pass is no block of either kind: a deny, where nobody can answer, is no pass.

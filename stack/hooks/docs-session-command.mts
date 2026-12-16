@@ -147,11 +147,11 @@ async function main(): Promise<void> {
   // a partial or skewed copy on the HOOKS COPY ROUTE (ALFRED_CODE_HOOKS_VIA_PLUGIN=false), where
   // docs.js failed to land beside this file - exit silently for exactly THAT missing-module case,
   // like every other fail-open path here: the missing file is a docs engine file, named in the message's own quotes (the importer
-  // after it is no part of the match). A syntax error, a missing module that is no engine file or any other load failure in a
+  // after it is no part of the match, and an apostrophe inside the path is part of it). A syntax error, a missing module that is no engine file or any other load failure in a
   // PRESENT engine is a genuine bug and must surface on stderr, not be swallowed.
   let docs;
   try { docs = member ? await bind(member) : budgeted(await import(pathToFileURL(path.join(import.meta.dirname, 'docs-command.mts')).href)); if (member && !durableOf(docs).length) { (undo as () => void)(); docs = await bind(null); } }
-  catch (e) { if ((e as NodeJS.ErrnoException).code === 'ERR_MODULE_NOT_FOUND' && /Cannot find module '[^']*[\\/]docs-(?!session)[a-z]+\.mts'/.test((e as Error).message)) return; throw e; }
+  catch (e) { if ((e as NodeJS.ErrnoException).code === 'ERR_MODULE_NOT_FOUND' && /Cannot find module '(?:[^']|'(?! imported from))*[\\/]docs-(?!session)[a-z]+\.mts'/.test((e as Error).message)) return; throw e; }
   if (docsSessionState.MEMBER && input.tool_name !== HANDBACK_TOOL && !docsOff('block')) docsSessionState.ENTRY = entryOf(input, root, docs);
   // before the domain gate: a first capture writes architecture/ before any domain exists
   if (event === 'PreToolUse' && seatHold(input, root, docs)) return;
