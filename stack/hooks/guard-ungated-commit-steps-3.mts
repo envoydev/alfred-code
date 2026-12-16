@@ -46,6 +46,7 @@ function sentSources(ctx: UngatedCommitContext): { branches: boolean, tags: bool
   if (!ctx.publishMatch || !ctx.publishMatch.git) return { branches: false, tags: false, revs: ['HEAD'] };
   if (ctx.publishMatch.hidden || !pushes.length || pushes.some((c) => c.opaque)) return { branches: true, tags: true, revs: ['HEAD'] };
   const wip = require('./guard-ungated-commit-wip.mts') as typeof import('./guard-ungated-commit-wip.mts');
+  const { PUSH_DELETE_FLAG } = require('./guard-ungated-commit-wip-constants.mts') as typeof import('./guard-ungated-commit-wip-constants.mts');
   const revs: string[] = [];
   let branches = false;
   let tags = false;
@@ -55,9 +56,15 @@ function sentSources(ctx: UngatedCommitContext): { branches: boolean, tags: bool
     const found = wip.pushTargets(argv, '', null, []);
     if (found.kind === 'all') { branches = true; continue; }
     const named = found.targets.map((t) => t.src);
-    for (const spec of wip.pushPositionals(argv).slice(1)) {
-      const src = spec.replace(/^\+/, '').split(':')[0] || '';
-      if (src.startsWith('refs/tags/')) named.push(src);
+    // a tag source, or a source sent to a tag (`<src>:refs/tags/x`), which pushTargets drops; a delete sends no commit, whatever it names
+    if (!argv.some((a) => PUSH_DELETE_FLAG.test(a))) {
+      for (const spec of wip.pushPositionals(argv).slice(1)) {
+        const body = spec.replace(/^\+/, '');
+        const cut = body.indexOf(':');
+        const src = cut < 0 ? body : body.slice(0, cut);
+        const dst = cut < 0 ? '' : body.slice(cut + 1);
+        if (src !== '' && (src.startsWith('refs/tags/') || dst.startsWith('refs/tags/'))) named.push(src);
+      }
     }
     for (const src of named.length ? named : ['HEAD']) if (!revs.includes(src)) revs.push(src);
   }
