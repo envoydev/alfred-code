@@ -1079,7 +1079,8 @@ test('T4b: a file:// resource read of the store is refused, a plain file and ano
   for (const bad of ['file://[', 'file:///%zz', 'file://remote-host/x', ' FILE://[::1']) {
     const r = read(bad);
     assert.strictEqual(r.status, 2, `a file: uri that names no path: ${bad}`);
-    assert.match(r.stderr, /sensitive data/, `${bad}: the store's message`);
+    assert.match(r.stderr, /names no absolute local path/, `${bad}: its own reason`);
+    assert.doesNotMatch(r.stderr, /sensitive data/, `${bad}: it names no store`);
   }
 });
 

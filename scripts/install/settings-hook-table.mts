@@ -42,7 +42,9 @@ export const asyncFor = (file: string, event: string): boolean => { const on = A
 // takes the key off the copy route's entry) or `claude plugin disable` on the plugin route. An older Claude Code drops the
 // key: its hook entry is a non-strict zod object (2.1.100 and 2.1.294 bundles read 2026-10-14), so nothing is rejected.
 // The secret guard's own PreToolUse row - a filesystem server's read of a file (audit 2026-10-30 HK-26) - is the same
-// read the file dispatcher refuses on failure, so it fails closed too (hooks audit 2026-11-19 B6-S3). So does the commit
+// read the file dispatcher refuses on failure, so it fails closed too (hooks audit 2026-11-19 B6-S3), and so does its `ReadMcpResourceTool`
+// row (T4b: a `file:` resource template reads any file) - the cost there is that every server's resource read blocks on a broken install, not
+// only a file's. So does the commit
 // gate's own `^mcp__.*` row (the user's pick, 2026-12-09): a forge server's merge or push that the gate could not judge
 // would pass otherwise; its shell half already rides the dispatcher. So does the web-command guard's PreToolUse screen row: a
 // crash or a timeout would let a terminal paste through (its shell row rides the dispatcher; its record row is PostToolUse and

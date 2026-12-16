@@ -664,8 +664,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     holding the store is refused, with no shell-writes.mts needed; the same server's `edit_file` (a failed edit's error and a
     `dryRun`'s diff quote the file's lines) and `ReadMcpResourceTool` (a `file://` resource template reads any file), T4b: the
     `path`, or the path `fileURLToPath(new URL(uri))` gives for a `file:` uri, takes the Read judgement; another scheme passes,
-    and a `file:` uri that names no path (a parse error, a bad percent escape, off Windows a host) is refused with the store's
-    message, so a throw never reads as 'no file' - one more node start on those calls only;
+    and a `file:` uri that names no path (a parse error, a bad percent escape, off Windows a host) is refused with a reason of its own (it names no absolute local path), so a throw never reads as 'no file' - one more node start on those calls only;
     the browser `browser_file_upload` route of audit 2026-10-14 PL3 went in complexity stage 1, A1: it never fired, and
     no browser server ships) - credentials are read for PRESENCE, never
     value. Judged by file CONTENT (a JSON, dotenv, INI - `~/.aws/credentials`, `~/.pypirc`, a `[section]` file,

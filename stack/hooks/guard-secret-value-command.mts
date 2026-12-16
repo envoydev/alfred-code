@@ -422,11 +422,11 @@ if (FS_READ_TOOL.test(toolName)) {
   for (const p of paths.slice(0, 50)) refuseFsRead(p, window);
 }
 // edit_file (a dryRun or not) and a `file:` resource read are two more routes onto the same text (T4b). A `file:` uri that
-// names no path (resourceFile null) is refused with the store's message - a throw never reads as 'no file'.
+// names no path (resourceFile null) is refused with a reason of its own - a throw never reads as 'no file'.
 if (FS_EDIT_TOOL.test(toolName)) refuseFsRead(input.path, null);
 if (RESOURCE_TOOL.test(toolName)) {
   const named = resourceFile(input.uri);
-  if (named === null) { global.BLOCK_DETAIL = { branch: 'mcp-resource-uri' }; refuse('route', storeRefusal(), `run the command that needs the values through the runner: node "${ENTRY_FILE}" --with-sensitive -- "<command line>"`); }
+  if (named === null) { global.BLOCK_DETAIL = { branch: 'mcp-resource-uri' }; refuse('route', 'Blocked: ReadMcpResourceTool of a file: uri that names no absolute local path (a host, a bad escape) - the guard cannot tell which file it reads, so it refuses the read.', 'give the absolute file:/// uri of the file'); }
   if (named !== undefined) refuseFsRead(named, null);
 }
 // A filesystem server's copy_file / move_file (batch 74): the store or a key file carried to a path the chat can read. The
