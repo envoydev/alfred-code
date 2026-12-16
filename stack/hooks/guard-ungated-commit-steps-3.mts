@@ -9,20 +9,45 @@ import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { transcriptScan, timedCodeReviews } from './guard-ungated-commit-steps-2.mts';
 import { git, preExisting, pushTouchedProjects, ownPrefixes } from './guard-ungated-commit-steps-1.mts';
 
-// The files the commit takes in that changed after `at` - prose too, since the user's pick approved the whole diff - with
-// the receipt check's 2s slack; a file gone from the tree whose index stages a version of its own counts, its time unknown.
-export function changedSince(ctx: UngatedCommitContext, at: number): string[] {
-  const set = commitSet(ctx);
-  let top = set.top;
-  try { top = fs.realpathSync.native(set.top); } catch { /* the path as git gave it */ }
+// The files the act takes in that changed after `at` - prose too, since the user's pick approved the whole diff - with
+// the receipt check's 2s slack. A commit takes in its own set (commitSet): a file gone from the tree whose index stages a
+// version of its own counts, its time unknown. A publish takes in the local commits no remote-tracking ref holds
+// (sentSince) - and a publish with no commit in its command only those, never the uncommitted tree, which it does not send.
+export function changedSince(ctx: UngatedCommitContext, at: number, publish = false): string[] {
   const out: string[] = [];
-  for (const rel of [...set.tracked.keys(), ...set.untracked]) {
-    let changed;
-    try { changed = fs.statSync(path.join(top, rel)).mtimeMs; } catch {
-      if (!stagedBlob(ctx, top, rel)) continue;
-      changed = Infinity;
+  if (ctx.commitMatch) {
+    const set = commitSet(ctx);
+    let top = set.top;
+    try { top = fs.realpathSync.native(set.top); } catch { /* the path as git gave it */ }
+    for (const rel of [...set.tracked.keys(), ...set.untracked]) {
+      let changed;
+      try { changed = fs.statSync(path.join(top, rel)).mtimeMs; } catch {
+        if (!stagedBlob(ctx, top, rel)) continue;
+        changed = Infinity;
+      }
+      if (changed > at + 2000) out.push(rel);
     }
-    if (changed > at + 2000) out.push(rel);
+  }
+  if (publish || !ctx.commitMatch) for (const rel of sentSince(ctx, at)) if (!out.includes(rel)) out.push(rel);
+  return out;
+}
+
+// The files of the local commits made after `at` that no remote-tracking ref holds - what a push sends that the pick never
+// saw. `--not --remotes`, never `@{u}`: a branch with no upstream still has a defined set (every commit no remote holds),
+// where `@{u}` fails there. The commit's own time (%ct, seconds) against the same 2s slack. A commit that lists no file (a
+// merge, an empty commit) is named by its short sha, since it brings in work the pick never saw. A git failure throws: a
+// timeout is the caller's refusal, and any other failure leaves the pick unmeasured, which the caller refuses too.
+export function sentSince(ctx: UngatedCommitContext, at: number): string[] {
+  const text = execFileSync(...ctx.gitSafe(['-c', 'core.quotePath=false', 'log', '--format=%x01%ct %h', '--name-only', 'HEAD', '--not', '--remotes'], {
+    cwd: ctx.gitTop || ctx.root, timeout: ctx.gitTimeout(), maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
+  })).toString('utf8');
+  const out: string[] = [];
+  for (const block of text.split('\x01').slice(1)) {
+    const [head = '', ...names] = block.split('\n');
+    const [time = '', sha = ''] = head.split(' ');
+    if (Number(time) * 1000 <= at + 2000) continue;
+    const files = names.filter(Boolean);
+    for (const f of files.length ? files : [`commit ${sha}`]) if (!out.includes(f)) out.push(f);
   }
   return out;
 }
@@ -282,9 +307,9 @@ export function measure(ctx: UngatedCommitContext, scope: Scope | null): CommitS
 // never helped - the A/B runs hit 'the tree has M uncommitted' in 12 of 12 PR runs, and 3 stopped there. The whole
 // tree stands in when the command does not spell the set out (`unknown` above, `git $C`, a chained git call that
 // moves the index some other way - `git rm`, `git mv`, `git stash pop`, ...), and when named paths resolve to
-// nothing while the tree is dirty - a set the guard could not place, never an empty commit. An unborn HEAD throws,
-// as `git diff HEAD` always did, and every caller fails open on it. A command with no commit in it (a push alone) is
-// measured on the whole tree too.
+// nothing while the tree is dirty - a set the guard could not place, never an empty commit. An unborn HEAD throws, as
+// `git diff HEAD` always did: the answered: check of judgeReceipt refuses the receipt on it, and the two count checks
+// beside it read 0. A command with no commit in it measures the whole tree here, though no publish check asks it to.
 export function commitSet(ctx: UngatedCommitContext) {
   if (ctx.commitSetCache) return ctx.commitSetCache;
   git(ctx, 'rev-parse --verify -q HEAD');

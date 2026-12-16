@@ -93,7 +93,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     const reviews = transcriptScan(ctx).reviews.filter((t) => t > 0);
     let changed: string[] = [];
     let unmeasured = false;
-    try { if (at && reviews.length && Math.min(...reviews) > at) changed = changedSince(ctx, at); } catch (e) {
+    try { if (at && reviews.length && Math.min(...reviews) > at) changed = changedSince(ctx, at, !!opts && opts.gate === 'PUSH-GATE'); } catch (e) {
       // A timeout refuses the act through the caller. Any other failure - an unborn HEAD, no repo, a read past its buffer - leaves
       // the receipt's pick unmeasured, and an unmeasured pick is no consent to the act: refuse it, never let the throw end the hook.
       if (ctx.gitTimedOut(e)) throw e;
@@ -211,7 +211,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
           try { m = fs.statSync(path.resolve(set.top || ctx.gitTop || ctx.root, f)).mtimeMs; } catch { continue; }
           if (m > opts.receiptMtimeMs + 2000) later.push(f);
         }
-      } catch { /* unreadable: nothing judged */ }
+      } catch (e) { if (ctx.gitTimedOut(e)) throw e; /* unreadable: nothing judged */ }
       if (later.length) {
         r.problem = `${later.slice(0, 3).join(', ')}${later.length > 3 ? ` and ${later.length - 3} more` : ''} changed after this receipt was written - the review never saw that version; review the delta again (the same reviewer) and rewrite the receipt`;
         return r;

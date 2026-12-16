@@ -1694,10 +1694,12 @@ test('H3: a commit-and-push whose PUSH-GATE answered: pick came before the first
 // P1 (file-splits): a `git push` ALONE has no commit in the command, so `ctx.commitMatch` is null. The same PUSH-GATE `answered:` pick that
 // came before the first review made `changedSince` read `commitSet`, which read `commitMatch.index` and threw a TypeError: the hook exited 1,
 // which does not block, and the push ran with no gate (through the dispatcher the throw became exit 0 and a non-blocking systemMessage, so the push
-// ran there too). A push alone now measures the whole tree, as an opaque commit does.
-function pushAlonePick(pickAfterReview: boolean) {
+// ran there too). P2: what a push sends is the local commits no remote holds, so a push alone judges those, never the uncommitted tree.
+// `commitAfterPick` dates the fixture's unpushed commit after the pick (2026-10-10), else before it; the three files are dirty, fresh, either way.
+function pushAlonePick(pickAfterReview: boolean, commitAfterPick = false) {
   const { dir, git } = pushRepo();
-  fs.writeFileSync(path.join(dir, 'b.txt'), 'one\n'); git('add', '-A'); git('commit', '-qm', 'second');
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'one\n'); git('add', '-A');
+  spawnSync('git', ['-C', dir, 'commit', '-qm', 'second'], { encoding: 'utf8', env: { ...process.env, ...(commitAfterPick ? {} : { GIT_COMMITTER_DATE: '2026-10-09T00:00:00Z' }) } });
   for (const f of ['a', 'b', 'c']) fs.writeFileSync(path.join(dir, `${f}.txt`), forty());
   const head = headOf(dir);
   const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Push the fix now?': 'Push now (Recommended)' } } });
@@ -1710,21 +1712,34 @@ function pushAlonePick(pickAfterReview: boolean) {
   return { dir, tp };
 }
 
-test('P1: a push alone whose PUSH-GATE answered: pick came before the first review and a file changed after it asks, not crashes', () => {
-  const { dir, tp } = pushAlonePick(false);
+test('P2: a push alone asks when a commit made after an answered-before-review pick is not on any remote, naming that commit\'s file', () => {
+  const { dir, tp } = pushAlonePick(false, true);
   const r = gateWith(dir, 'git push', { transcript_path: tp });
   assert.equal(r.status, 2, `an ask, not a crash (exit 1 ran the push ungated): ${r.stderr.slice(0, 300)}`);
   assert.doesNotMatch(r.stderr, /TypeError/);
-  assert.match(r.stderr, /was answered before any review ran in this session, and a\.txt, b\.txt, c\.txt changed after it/);
+  assert.match(r.stderr, /was answered before any review ran in this session, and b\.txt changed after it/, 'the commit\'s file, not the dirty a.txt or c.txt');
 });
 
-test('P1: a push alone with the same receipt and no file changed after the pick is not asked', () => {
+test('P2: a push alone is not asked for an uncommitted file touched after the pick - the push does not send it', () => {
   const { dir, tp } = pushAlonePick(false);
-  const old = new Date('2026-10-09T00:00:00Z');
-  // the transcript sits untracked in the repo, so it is a file of the tree too
-  for (const f of ['a.txt', 'b.txt', 'c.txt', path.basename(tp)]) fs.utimesSync(path.join(dir, f), old, old);
+  fs.writeFileSync(path.join(dir, 'scratch.txt'), 'new\n');
   const r = gateWith(dir, 'git push', { transcript_path: tp });
-  assert.equal(r.status, 0, `every file is older than the pick: ${r.stderr.slice(0, 300)}`);
+  assert.equal(r.status, 0, `the only unpushed commit is older than the pick: ${r.stderr.slice(0, 300)}`);
+});
+
+test('P2: a commit-and-push still asks for a file changed after the pick, though no unpushed commit is newer than it', () => {
+  const { dir, tp } = pushAlonePick(false);
+  writeStateReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { auth: 'authorized: "commit and push"' }));
+  const r = gateWith(dir, 'git commit -am x && git push', { transcript_path: tp });
+  assert.equal(r.status, 2, `the commit takes the dirty files in: ${r.stderr.slice(0, 300)}`);
+  assert.match(r.stderr, /was answered before any review ran in this session, and [abc]\.txt/);
+});
+
+test('P2: a forge merge asks for a commit made after the pick that no remote holds', () => {
+  const { dir, tp } = pushAlonePick(false, true);
+  const r = gateWith(dir, 'gh pr merge 1 --merge', { transcript_path: tp });
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /was answered before any review ran in this session, and b\.txt changed after it/);
 });
 
 test('P1: a push alone whose pick came after the review keeps its verdict', () => {
@@ -1745,7 +1760,8 @@ function unmeasuredPick(kind: 'orphan' | 'norepo') {
   return { dir, tp };
 }
 
-test('P1 round 1: a git push from an unborn HEAD with an answered-before-review pick is asked, never an exit 1', () => {
+// refuseWipPush ends this one before the receipt is judged (its unread-range refusal), so it pins only 'no exit 1'; it guards the day that helper file is absent.
+test('P1 round 1: a git push from an unborn HEAD is refused by the wip push check first, and never exits 1', () => {
   const { dir, tp } = unmeasuredPick('orphan');
   const r = gateWith(dir, 'git push origin main', { transcript_path: tp });
   assert.equal(r.status, 2, `an ask, not a crash: ${r.stderr.slice(0, 300)}`);
