@@ -200,11 +200,12 @@ export function editDenyRule(p: string, platform: NodeJS.Platform = process.plat
 // is an additional directory with an Edit deny beside it, unless `ignore docs root` here or in a nearer member drops it
 // (R0); every member's memory folder is denied, but one this project shares (its own memory). A deny beats every allow,
 // so no folder holding this project, its docs root or its own memory is listed: the write guard alone keeps the rest
-// of such a folder (its memory branch). 2026-12-16: each member's stack store is the same pair - the child's skill, agent
-// and rule folders are links into it, and a read through a link whose target lies outside the allowed directories prompts
-// (permissions docs, 'Symlinks'). The store is the installer's own, so the child reads it and never edits it. A store is
-// skipped where it is missing, is no folder, sits inside this project, or its real place lies outside its member (a link
-// out of the workspace is never granted): each of those fails closed, to the prompt that was there before.
+// of such a folder (its memory branch). 2026-12-16: the folders a link of this project can point at in a member (stack
+// store, `.claude/skills`, `.claude/agents`: `memberFolders`) are the same pair, since a read through a link whose target
+// lies outside the allowed directories prompts (permissions docs, 'Symlinks'). They are the installer's own, so the child
+// reads them and never edits them. One is skipped where it is missing, is no folder, sits inside this project, or its
+// real place lies outside its member (a link out of the workspace is never granted): each of those fails closed, to the
+// prompt that was there before.
 export function ancestorAccess(ctx: Pick<Ctx, 'projectRoot' | 'env'>, w: { ignores?: Ignore[] | undefined, members?: Array<Pick<Member, 'root' | 'dataRoot'> & { view?: { ignores?: Ignore[] | undefined } | undefined }> | undefined }): { dirs: string[], deny: string[] }
 {
     const docsRootIgnored = (ignores: Ignore[] | undefined) => (ignores || []).some((i) => i.category === 'docs' && i.name === 'root');
@@ -220,8 +221,7 @@ export function ancestorAccess(ctx: Pick<Ctx, 'projectRoot' | 'env'>, w: { ignor
     {
         const docs = layout.docsRootOf(m.root, { env: ctx.env, dataRoot: m.dataRoot });
         if (!dropped && !holdsMine(docs)) dirs.push(docs);
-        const store = memberStore(m.root, ctx.projectRoot);
-        if (store && !holdsMine(store)) stores.push(store);
+        for (const folder of memberFolders(m.root, ctx.projectRoot)) if (!holdsMine(folder)) stores.push(folder);
         for (const dir of layout.memoryDirsOf(m.root, { env: ctx.env })) if (!own.has(realKey(dir)) && !holdsMine(dir)) memory.push(dir);
         if (docsRootIgnored(m.view && m.view.ignores)) dropped = true;
     }
@@ -229,16 +229,31 @@ export function ancestorAccess(ctx: Pick<Ctx, 'projectRoot' | 'env'>, w: { ignor
     return { dirs, deny: [...dirs, ...memory].map((p) => editDenyRule(p)) };
 }
 
-// A member's stack store (`<data root>/stack`, links.mts storeOf) when it may be granted to `project`: a folder, outside the
-// project and really inside the member's own folder. Any throw reads as 'not a store here'.
-function memberStore(memberRoot: string, project: string): string | null
+// A folder of `memberRoot` that may be granted to `project`: a folder, outside the project, really inside the member's own
+// folder. Any throw reads as 'not grantable'.
+function grantable(dir: string, memberRoot: string, project: string): boolean
+{
+    if (!isDir(dir)) return false;
+    const inside = (parent: string, child: string) => child.startsWith(`${parent.replace(/\/$/, '')}/`);
+    const real = realKey(dir);
+    return inside(realKey(memberRoot), real) && !inside(realKey(project), real);
+}
+
+// What a link of `project` can point at in a member: its stack store (`<data root>/stack`, links.mts storeOf) and, for
+// skills and agents, the member's HOME of the kind (links.homeOf) - `<member>/.claude/<kind>` while git shows that folder,
+// the store's own kind folder when git ignores it. A home inside the store adds no row of its own. Nothing is written.
+function memberFolders(memberRoot: string, project: string): string[]
 {
     const links = require('./links.mts') as typeof import('./links.mts');
     const store = links.storeOf(memberRoot, '');
-    if (!isDir(store)) return null;
-    const inside = (parent: string, child: string) => child.startsWith(`${parent.replace(/\/$/, '')}/`);
-    const real = realKey(store);
-    return inside(realKey(memberRoot), real) && !inside(realKey(project), real) ? store : null;
+    const out = grantable(store, memberRoot, project) ? [store] : [];
+    for (const kind of ['skills', 'agents'])
+    {
+        const home = links.homeOf(memberRoot, kind, { write: false }).dir;
+        const key = realKey(home);
+        if (!out.some((d) => key === realKey(d) || key.startsWith(`${realKey(d).replace(/\/$/, '')}/`)) && grantable(home, memberRoot, project)) out.push(home);
+    }
+    return out;
 }
 
 // ------------------------------------------------------------------ D8, a linked member's local MCP registrations

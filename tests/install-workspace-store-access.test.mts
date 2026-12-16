@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import * as rt from '../scripts/install/runtime.mts';
 import * as layoutLib from '../stack/hooks/layout.mts';
 import * as wsLib from '../scripts/install/workspace.mts';
 import { realLong } from '../scripts/test-paths.mts';
@@ -14,6 +15,8 @@ import { acct, at, join, json, ledgerRowsOf, scenario, update, type JsonFile, ty
 
 const STORE = path.join('.alfred', 'stack');
 const storeAt = (work: string, rel = '.') => path.join(realLong(at(work, rel)), STORE);
+// The root's own `.claude/skills` is git-visible in these sandboxes, so it is the home its children's skills link from.
+const homeAt = (work: string, rel = '.') => path.join(realLong(at(work, rel)), '.claude', 'skills');
 const docsAt = (work: string, rel = '.') => layoutLib.docsRootOf(realLong(at(work, rel)), { env: acct(work) });
 const denyFor = (p: string) => wsLib.editDenyRule(p, process.platform);
 const localOf = (work: string, rel: string): JsonFile => json(path.join(at(work, rel), '.claude', 'settings.local.json')) || {};
@@ -91,7 +94,7 @@ test('nothing outside the workspace chain is granted: a store that is a link out
 test('a joined child gets its root\'s store as an added directory with an Edit deny, ledgered per member; a second run changes nothing; the user\'s own entry is kept', POSIX_ONLY, () =>
 {
     const read = (work: string) => ({ perms: permsOf(work, 'api'), dirs: ledgerRowsOf(work, 'api', 'permissions.additionalDirectories').length, deny: ledgerRowsOf(work, 'api', 'permissions.deny').length,
-        hash: treeHash(path.join(at(work, 'api'), '.claude')), store: storeAt(work), docs: docsAt(work), held: fs.readdirSync(path.join(at(work, '.'), STORE)) });
+        hash: treeHash(path.join(at(work, 'api'), '.claude')), store: storeAt(work), home: homeAt(work), docs: docsAt(work), held: fs.readdirSync(path.join(at(work, '.'), STORE)) });
     const r = scenario([
         { at: '.', after: (work: string) => join(work, 'api') },
         { at: 'api', before: (work: string) =>
@@ -104,28 +107,89 @@ test('a joined child gets its root\'s store as an added directory with an Edit d
     ]);
     const got = stepAt(r.steps, 1);
     assert.ok(got.held.length > 0, 'the root holds a store');
-    assert.deepStrictEqual([...present(got.perms.additionalDirectories, 'the additional directories')].sort(), ['/mine', got.docs, got.store].sort(), outAt(r.outs, 1));
+    assert.deepStrictEqual([...present(got.perms.additionalDirectories, 'the additional directories')].sort(), ['/mine', got.docs, got.store, got.home].sort(), outAt(r.outs, 1));
     const denies = present(got.perms.deny, 'the deny list');
     assert.ok(denies.includes(denyFor(got.store)) && denies.includes(denyFor(got.docs)));
-    assert.deepStrictEqual([got.dirs, got.deny], [2, 3], 'the user\'s entry is no row; docs, store (and memory) are the stack\'s');
+    assert.deepStrictEqual([got.dirs, got.deny], [3, 4], 'the user\'s entry is no row; docs, store, the .claude home (and memory) are the stack\'s');
     assert.deepStrictEqual(stepAt(r.steps, 2).perms, got.perms, 'the update keeps them');
     assert.strictEqual(stepAt(r.steps, 3).hash, stepAt(r.steps, 2).hash, 'a second update changes nothing');
 });
 
 test('an update over an older child (rows for the docs root only) adds the store rows; the same workspaceStep sync runs on every update', POSIX_ONLY, () =>
 {
-    const read = (work: string) => ({ perms: permsOf(work, 'api'), dirs: ledgerRowsOf(work, 'api', 'permissions.additionalDirectories').length, store: storeAt(work), docs: docsAt(work) });
+    const read = (work: string) => ({ perms: permsOf(work, 'api'), dirs: ledgerRowsOf(work, 'api', 'permissions.additionalDirectories').length, store: storeAt(work), home: homeAt(work), docs: docsAt(work) });
     const r = scenario([
         { at: '.', after: (work: string) => join(work, 'api') },
         // the older child: its first install ran while the root's store folder did not exist, so it holds the docs rows alone
-        { at: 'api', before: (work: string) => fs.rmSync(path.join(at(work, '.'), STORE), { recursive: true, force: true }), after: (work: string) => ({ perms: permsOf(work, 'api'), dirs: ledgerRowsOf(work, 'api', 'permissions.additionalDirectories').length, docs: docsAt(work) }) },
+        { at: 'api', before: (work: string) => fs.rmSync(path.join(at(work, '.'), STORE), { recursive: true, force: true }), after: (work: string) => ({ perms: permsOf(work, 'api'), dirs: ledgerRowsOf(work, 'api', 'permissions.additionalDirectories').length, docs: docsAt(work), home: homeAt(work) }) },
         update('api', { before: (work: string) => fs.mkdirSync(path.join(at(work, '.'), STORE, 'skills'), { recursive: true }), after: read }),
     ]);
     const old = stepAt(r.steps, 1);
-    assert.deepStrictEqual(old.perms.additionalDirectories, [old.docs], outAt(r.outs, 1));
-    assert.strictEqual(old.dirs, 1);
+    assert.deepStrictEqual([...present(old.perms.additionalDirectories, 'the additional directories')].sort(), [old.docs, old.home].sort(), outAt(r.outs, 1));
+    assert.strictEqual(old.dirs, 2);
     const now = stepAt(r.steps, 2);
-    assert.deepStrictEqual([...present(now.perms.additionalDirectories, 'the additional directories')].sort(), [now.docs, now.store].sort(), outAt(r.outs, 2));
+    assert.deepStrictEqual([...present(now.perms.additionalDirectories, 'the additional directories')].sort(), [now.docs, now.store, now.home].sort(), outAt(r.outs, 2));
     assert.ok(present(now.perms.deny, 'the deny list').includes(denyFor(now.store)));
-    assert.strictEqual(now.dirs, 2);
+    assert.strictEqual(now.dirs, 3);
+});
+
+// Round 1: a link points at the member's HOME for the kind - `<member>/.claude/<kind>` when git shows that folder, the store only when git ignores it.
+const gitInit = (ws: string) => rt.execCommand('git', ['init', '-q', ws]);
+const claudeAt = (ws: string, kind: string) => path.join(ws, '.claude', kind);
+const withHomes = (ws: string) => { for (const kind of ['skills', 'agents']) fs.mkdirSync(claudeAt(ws, kind), { recursive: true }); };
+
+test('a member\'s .claude skills and agents folders are granted with an Edit deny when git shows them (the links point there); no second row where the home is inside the store', () =>
+{
+    const shown = accessOf((ws) => { gitInit(ws); withStore(ws); withHomes(ws); });
+    assert.deepStrictEqual(shown.access.dirs, [path.join(shown.ws, '.alfred', 'docs'), path.join(shown.ws, STORE), claudeAt(shown.ws, 'skills'), claudeAt(shown.ws, 'agents')]);
+    for (const dir of shown.access.dirs) assert.ok(shown.access.deny.includes(denyFor(dir)), `a deny beside ${dir}`);
+    // outside a repository the home is the store's own folder: nothing new to grant
+    const stored = accessOf((ws) => { withStore(ws); fs.mkdirSync(path.join(ws, STORE, 'agents'), { recursive: true }); withHomes(ws); });
+    assert.deepStrictEqual(stored.access.dirs, [path.join(stored.ws, '.alfred', 'docs'), path.join(stored.ws, STORE)]);
+    // no store yet: the homes are the .claude folders
+    const bare = accessOf(withHomes);
+    assert.deepStrictEqual(bare.access.dirs, [path.join(bare.ws, '.alfred', 'docs'), claudeAt(bare.ws, 'skills'), claudeAt(bare.ws, 'agents')]);
+});
+
+test('a member\'s .claude home folder that is missing, no folder, inside the project or a link out of the member is not granted', POSIX_ONLY, () =>
+{
+    const missing = accessOf((ws) => { gitInit(ws); fs.mkdirSync(claudeAt(ws, 'skills'), { recursive: true }); });
+    assert.deepStrictEqual(missing.access.dirs, [path.join(missing.ws, '.alfred', 'docs'), claudeAt(missing.ws, 'skills')], 'agents folder absent: no row');
+    const out = accessOf((ws) =>
+    {
+        gitInit(ws);
+        const outside = path.join(path.dirname(ws), 'elsewhere', 'skills');
+        fs.mkdirSync(outside, { recursive: true });
+        fs.mkdirSync(path.join(ws, '.claude'), { recursive: true });
+        fs.symlinkSync(outside, claudeAt(ws, 'skills'), 'dir');
+    });
+    assert.deepStrictEqual(out.access.dirs, [path.join(out.ws, '.alfred', 'docs')]);
+    assert.ok(!out.access.deny.some((d) => d.includes('elsewhere')), `${out.access.deny}`);
+    const own = accessOf((ws) => { gitInit(ws); fs.mkdirSync(claudeAt(path.join(ws, 'api'), 'skills'), { recursive: true }); }, { members: ['api'] });
+    assert.ok(!own.access.dirs.some((d) => d.includes(path.join('api', '.claude'))), `${own.access.dirs}`);
+});
+
+test('a child\'s real skill links land under a granted additional directory, with an Edit deny, when the root\'s .claude/skills is visible to git', POSIX_ONLY, () =>
+{
+    const read = (work: string) =>
+    {
+        const skills = path.join(at(work, 'api'), '.claude', 'skills');
+        const links = fs.readdirSync(skills).filter((n) => fs.lstatSync(path.join(skills, n)).isSymbolicLink());
+        return { perms: permsOf(work, 'api'), real: links.map((n) => realLong(path.join(skills, n))), count: fs.readdirSync(skills).length };
+    };
+    const r = scenario([
+        { at: '.', after: (work: string) => join(work, 'api') },
+        // the child's .claude is ignored (its skills become links); the root's is not (its skills stay real folders in .claude/skills)
+        { at: 'api', before: (work: string) => fs.writeFileSync(path.join(at(work, 'api'), '.gitignore'), '.claude/\n.alfred/\n'), after: read },
+    ]);
+    const got = stepAt(r.steps, 1);
+    assert.ok(got.real.length > 0, `the child holds real links: ${got.count} entries\n${outAt(r.outs, 1)}`);
+    const dirs = present(got.perms.additionalDirectories, 'the additional directories');
+    const denies = present(got.perms.deny, 'the deny list');
+    for (const target of got.real)
+    {
+        const home = dirs.find((d) => target.startsWith(`${d}${path.sep}`));
+        assert.ok(home, `${target} lies under a granted directory: ${dirs.join(' | ')}`);
+        assert.ok(denies.includes(denyFor(present(home, 'the granted home'))), `an Edit deny beside ${home}`);
+    }
 });
