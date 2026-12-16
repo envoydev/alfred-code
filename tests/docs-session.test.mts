@@ -3895,7 +3895,7 @@ test('B2-S1: a plan folder\'s status.json and an approved plan are refused on th
   } finally { r.rm(); }
 });
 
-test('B2-S1: asFileTool reads the three write tools as the tool each stands for, and leaves every other payload alone', () => {
+test('B2-S1: asFileTool reads the three original write tools as the tool each stands for, and leaves every other payload alone', () => {
   const { asFileTool } = require('../stack/hooks/docs-session-command.mts') as typeof import('../stack/hooks/docs-session-command.mts');
   const at = (tool: string, input: Payload) => asFileTool({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input });
   assert.deepStrictEqual(at('mcp__fs__write_file', { path: 'a.ts', content: 'x' }).tool_input, { file_path: 'a.ts', content: 'x' });
@@ -3935,7 +3935,7 @@ test('batch 74: asFileTool reads append_file as an edit or a write, copy_file as
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('B2-S1: the manifest wires docs-session on the three filesystem-server write tools beside the two navigation edits', () => {
+test('B2-S1: the manifest wires docs-session on the five filesystem-server write tools beside the two navigation edits', () => {
   const rows = stackManifest.hooks.filter((row) => row.file === 'docs-session.js' && row.matcher.startsWith('^mcp__'));
   assert.strictEqual(rows.length, 1);
   const re = new RegExp(must(rows[0]).matcher);

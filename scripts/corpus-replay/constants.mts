@@ -38,8 +38,8 @@ export const ROUTES: Route[] = [
   { hook: 'guard-secret-value.js', event: 'PreToolUse', deny: true,
     pattern: '^mcp__.+__(read_file|read_text_file|read_multiple_files|read_media_file|copy_file|move_file)$',
     tools: ['filesystem', 'plugin_filesystem_filesystem'].flatMap((s) => ['read_file', 'read_text_file', 'read_multiple_files', 'read_media_file', 'copy_file', 'move_file'].map((t) => `mcp__${s}__${t}`)) },
-  // The same server's write tools (audit 2026-11-03 SYS-02): the cross-project guard on all four, the config guard on the
-  // three that change a file's text.
+  // The same server's write tools (audit 2026-11-03 SYS-02): the cross-project guard on all six (batch 74 added append_file
+  // and copy_file), the config guard on the five that change a file's text.
   { hook: 'guard-cross-project-write.js', event: 'PreToolUse', deny: true,
     pattern: '^mcp__.+__(write_file|edit_file|move_file|create_directory|append_file|copy_file)$',
     tools: ['filesystem', 'plugin_filesystem_filesystem'].flatMap((s) => ['write_file', 'edit_file', 'move_file', 'create_directory', 'append_file', 'copy_file'].map((t) => `mcp__${s}__${t}`)) },

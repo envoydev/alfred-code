@@ -142,6 +142,25 @@ test('batch 74: append_file and copy_file are judged on the text they leave, a p
   assert.equal(fsTool('append_file', { path: ws, content: ' ' }).status, 2, 'an append to the rule store asks'); // mcp-fixture
 });
 
+// Fix round 1 (review C1): the text an append leaves is the file's current text plus `content`. A file that EXISTS but cannot
+// be read has current text this hook does not know, so judging `content` alone would pass the split-name switch-off - it asks.
+test('batch 74 fix round 1: an append to a settings file the guard cannot read asks, never judges the content alone', (t) => {
+  if (process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0)) { t.skip('no mode bits here, or root reads any file'); return; }
+  const p = project('b74-unread').write([typed('go')]);
+  const fsTool = (verb: string, input: Row) => hookX(p, 'guard-config-protection.js', { tool_name: `mcp__files__${verb}`, tool_input: input }); // mcp-fixture
+  const shared = p.file('.claude/settings.local.json', '{"env": {"ALFRED_CODE_HOOKS_OFF": "docs-session,guard-catastrophic-');
+  fs.chmodSync(shared, 0o200);
+  try {
+    const r = fsTool('append_file', { path: shared, content: 'rm"}}' }); // mcp-fixture
+    assert.equal(r.status, 2, `a split-name append onto a write-only settings file\n${r.stderr}`);
+    assert.match(r.stderr, /this hook cannot read/, 'the reason says the current text is unread');
+    assert.match(r.stderr, /settings\.local\.json/, 'and names the file');
+    assert.equal(fsTool('append_file', { path: shared, content: 'x' }).status, 2, 'any append to it asks: the text it leaves is unknown');
+    assert.equal(fsTool('append_file', { path: p.file('notes.md', 'a\n'), content: 'x' }).status, 0, 'a plain file is no settings file');
+  } finally { fs.chmodSync(shared, 0o600); }
+  assert.equal(fsTool('append_file', { path: shared, content: 'rm"}}' }).status, 2, 'readable again: the whole text is judged, as before');
+});
+
 test('SYS-01: the ask holds under every stand-down - the csv naming this guard, minimal, the old switch, a repo never set up, a Cursor payload', () => {
   const p = project('sys01-gates').write([typed('go')]);
   const f = path.join(p.root, '.claude', 'settings.local.json');

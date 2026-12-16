@@ -182,12 +182,20 @@ export function guardOffFile(given?: ToolInput): Hit | null {
   const edits: Edit[] = Array.isArray(ti.edits) ? ti.edits : [ti];
   return switchedOff(file, before, namedState(edits.map((e) => (e && typeof e.new_string === 'string' ? e.new_string : '')).join('\n')));
 }
-// An append_file's verdict: the settings file's current text (empty when it is absent or unreadable) plus `content`, judged
-// as the Write of that whole text. A file that is no settings file keeps its own text unread. A fragment alone would ask
-// for a guard name it only completes, or pass one the whole text completes.
+// An append_file's verdict: the settings file's current text plus `content`, judged as the Write of that whole text. A file
+// that does not exist yet has no current text (the append creates it); one that EXISTS but cannot be read (a mode, an ACL)
+// has text this hook does not know, so judging `content` alone would pass a guard name the two halves complete: that asks,
+// as every other write whose result this hook cannot read does. A file that is no settings file keeps its own text unread.
 export function guardOffAppend(abs: string, content: string): Hit | null {
   const file = settingsAt(abs);
-  return guardOffFile({ file_path: abs, content: (file ? readOr(file.abs) ?? '' : '') + content });
+  let current = '';
+  if (file) {
+    try { current = fs.readFileSync(file.abs, 'utf8'); } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      if (code !== 'ENOENT' && code !== 'ENOTDIR') return { ...file, added: [], twins: [], all: false, unread: 'an append to a settings file whose current text this hook cannot read' };
+    }
+  }
+  return guardOffFile({ file_path: abs, content: current + content });
 }
 // What a shell write can carry into a file: each JSON object it holds (a heredoc body, a quoted literal) read as settings,
 // each existing file it names (a copy's source, a script - at most 16, 1MB each; never a settings file itself) read as
