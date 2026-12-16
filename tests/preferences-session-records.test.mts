@@ -7,6 +7,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { toolsLib } from '../stack/hooks/preferences-session-base.mts';
+import { scopeOf } from '../stack/hooks/preferences-session-docs.mts';
+import { deadScopeRows } from '../stack/hooks/docs-session-finish.mts';
+import { docsSessionState } from '../stack/hooks/docs-session-state.mts';
 import { GIT, HOOKS, PERSONAL, PERSONAL_PREFS, PREFS, PROJECT, bash, denied, edit, hookAsync, out, pre, project, pushed, reason, sid, start2, type HookRun, type Payload, partsOf } from './preferences-session-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });
@@ -271,4 +275,22 @@ test('PF-10: a session started in a subfolder finds the project\'s docs', () =>
         assert.ok(!fs.existsSync(path.join(sub, '.alfred')), 'nothing is written under the subfolder');
     }
     finally { p.rm(); }
+});
+
+// S85-2 (audit 2026-12-04): three of the four product sites load a capture-preferences module inside try/catch, so a target that
+// does not load turns into a silent null. This test reads the loaded result, so a wrong target is red here and nowhere else.
+test('S85-2: the hook-side readers load their capture-preferences modules', () =>
+{
+    const lib = toolsLib();
+    assert.ok(lib, 'the tools module loads');
+    for (const name of ['toolsLine', 'suggestOnce', 'markSuggested', 'pluginAgentFile', 'wantsSuggest', 'memoryMode', 'jobOrder', 'memoryStartLine'] as const)
+        assert.strictEqual(typeof lib[name], 'function', `toolsLib().${name} is a function the hook calls`);
+    const parts = scopeOf('src/**');
+    assert.strictEqual(parts.length, 1, 'a null reader returns no matcher');
+    assert.ok(parts[0]?.('src/a.ts'), 'the matcher reads the glob');
+    deadScopeRows.load();
+    const reader = docsSessionState.prefsReader;
+    assert.ok(reader, 'the docs gate loads its reader');
+    assert.strictEqual(typeof reader.deadScopes, 'function');
+    assert.strictEqual(typeof reader.scopeOf, 'function');
 });

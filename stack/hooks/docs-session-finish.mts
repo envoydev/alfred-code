@@ -68,7 +68,7 @@ export function deadScopeRows(root: string): DeadScope[] {
 }
 deadScopeRows.load = () => {
   if (docsSessionState.prefsReader === undefined) {
-    try { docsSessionState.prefsReader = require(path.join(import.meta.dirname, '..', 'skills', 'capture-preferences', 'scripts', 'preferences.js')) as PrefsReader; } catch { docsSessionState.prefsReader = null; }
+    try { docsSessionState.prefsReader = require(path.join(import.meta.dirname, '..', 'skills', 'capture-preferences', 'scripts', 'preferences-command.mts')) as PrefsReader; } catch { docsSessionState.prefsReader = null; }
   }
 };
 // Whether a Scope: may be dead, without listing the tree on every Stop (R081): the reader names one file each live Scope

@@ -141,8 +141,10 @@ function claudeCodeCacheLife(usage: unknown): number | null {
 const CACHE_LIFE_READERS: Readonly<Record<string, (usage: unknown) => number | null>> = Object.freeze({ 'claude-code': claudeCodeCacheLife });
 // The host that sent the payload: Cursor by the payload alone (hook-prelude.mts cursorHost, never the environment), else
 // Claude Code. A host this file cannot tell apart reads as Claude Code, whose reader finds no split in a record it did not write.
-export function hostOf(p: Record<string, unknown> = freshSessionState.payload): string {
-  try { if (typeof prelude.cursorHost === 'function' && prelude.cursorHost(p)) return 'cursor'; } catch { /* read as Claude Code */ }
+export function hostOf(p: unknown = freshSessionState.payload): string {
+  // Only a plain object can carry a Cursor field; null, an array or a scalar reads as the empty payload.
+  const input = p !== null && typeof p === 'object' && !Array.isArray(p) ? p : {};
+  try { if (typeof prelude.cursorHost === 'function' && prelude.cursorHost(input)) return 'cursor'; } catch { /* read as Claude Code */ }
   return 'claude-code';
 }
 export function cacheLifeOf(usage: unknown, host: string = hostOf()): number | null {

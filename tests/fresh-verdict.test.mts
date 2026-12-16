@@ -229,8 +229,8 @@ test('cacheLifeOf: the Claude Code reader takes the cache_creation split, a host
   assert.equal(eng.cacheLifeOf(split(500, 0), 'codex'), null, 'nor any host without a reader');
   assert.equal(eng.hostOf({ cursor_version: '1.7.0', hook_event_name: 'beforeShellExecution' }), 'cursor');
   assert.equal(eng.hostOf({ hook_event_name: 'UserPromptSubmit', transcript_path: '/x.jsonl' }), 'claude-code');
-  // @ts-expect-error - fresh-session.mts infers hostOf's parameter as '{} | undefined' from its default; a JSDoc type there would remove this
   assert.equal(eng.hostOf(null), 'claude-code', 'garbage reads as Claude Code, whose reader finds no record');
+  for (const junk of ['cursor', 42, true, ['cursor_version'], () => 'x']) assert.equal(eng.hostOf(junk), 'claude-code', `${typeof junk}: not a payload`);
 });
 test('idleWait: the setting overrides, else the cache life, else one hour', () => {
   const at = (v?: string) => (v === undefined ? {} : { ALFRED_CODE_FRESH_SESSION_AFTER_HOURS: v });

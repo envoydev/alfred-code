@@ -13,7 +13,7 @@ export let forgeLib: ForgeLib | null = null;
 let toolsCache: ToolsLib | null | undefined;
 export const toolsLib = (): ToolsLib | null => {
   if (toolsCache === undefined) {
-    try { toolsCache = (require(path.join(import.meta.dirname, '..', 'skills', 'capture-preferences', 'scripts', 'tools.js')) as ToolsLib); } catch { toolsCache = null; }
+    try { toolsCache = (require(path.join(import.meta.dirname, '..', 'skills', 'capture-preferences', 'scripts', 'tools-command.mts')) as ToolsLib); } catch { toolsCache = null; }
   }
   return toolsCache;
 };
