@@ -102,7 +102,7 @@ export function pushTargets(argv: string[], branch: string, upstream: string | n
 {
     const flags = argv.slice(0, argv.indexOf(END_OF_OPTIONS) < 0 ? argv.length : argv.indexOf(END_OF_OPTIONS));
     if (flags.some((a) => PUSH_ALL_FLAG.test(a))) return { kind: 'all' };
-    if (flags.some((a) => PUSH_DELETE_FLAG.test(a))) return { kind: 'refs', targets: [] };
+    if (pushDeletes(argv)) return { kind: 'refs', targets: [] };
     // `--repo` names the remote, but a positional <repository> wins over it: the first word is the remote when it names a configured one, else every word is a refspec.
     const words = pushPositionals(argv);
     const specs = words.slice(flags.some((a) => REPO_FLAG_RE.test(a)) && !remotes.includes(words[0] ?? '') ? 0 : 1);

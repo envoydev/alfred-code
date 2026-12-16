@@ -294,6 +294,11 @@ test('pushTargets reads the branches a push sends', () =>
     assert.deepStrictEqual(refs(['-d', 'origin', 'feature-x']), { kind: 'refs', targets: [] }, '-d sends nothing');
     assert.deepStrictEqual(refs(['-o', 'x', 'origin', 'a:b']), one('a', 'b'), 'a value option is skipped with its value');
     assert.deepStrictEqual(refs(['-u', 'origin', 'feature-x']), one('feature-x', 'feature-x'), 'a flag is no refspec');
+    // round 1 I-1: a value that holds a d is no delete flag, so the push still names its branch
+    assert.deepStrictEqual(refs(['-o', '-d', 'origin', 'feature-x']), one('feature-x', 'feature-x'), 'the value of -o is no flag');
+    assert.deepStrictEqual(refs(['-odraft', 'origin', 'feature-x']), one('feature-x', 'feature-x'), '-o<value> is no delete');
+    assert.deepStrictEqual(refs(['-odraft', 'origin', 'wip/x:main']), one('wip/x', 'main'), 'the wip-onto check still sees the destination');
+    assert.deepStrictEqual(refs(['-o', 'ci.skip', '-d', 'origin', 'feature-x']), { kind: 'refs', targets: [] }, 'a real delete after an option still sends nothing');
     assert.deepStrictEqual(refs(['origin', 'HEAD:refs/heads/feature-x']), one('HEAD', 'feature-x'), 'refs/heads/ is dropped from the destination');
     assert.deepStrictEqual(refs(['origin', 'refs/tags/v1']), { kind: 'refs', targets: [] }, 'a tag names no branch');
     assert.deepStrictEqual(refs(['origin', 'HEAD:refs/tags/v1']), { kind: 'refs', targets: [] });

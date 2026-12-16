@@ -1813,6 +1813,10 @@ test('final fix wave I1: a push option whose value holds a d is no delete, so th
     assert.equal(r.status, 2, `${command}: the fix under the tag ships with the push: ${r.stderr.slice(0, 300)}`);
     assert.match(r.stderr, /and f\.txt changed after it/, command);
   }
+  for (const command of ['git push origin feat', 'git push -o -d origin feat', 'git push -odraft origin feat', 'git push -o ci.skip origin feat']) {
+    const r = gateWith(dir, command, { transcript_path: tp });
+    assert.equal(r.status, 2, `round 1 I-1, ${command}: a branch push gets the plain push's verdict: ${r.stderr.slice(0, 300)}`);
+  }
   assert.equal(gateWith(dir, 'git push -o ci.skip origin -d refs/tags/v1', { transcript_path: tp }).status, 0, 'a real delete after an option still sends no commit');
   assert.equal(gateWith(dir, 'git push origin -- refs/tags/v1 -d', { transcript_path: tp }).status, 2, 'a word after -- is no flag');
 });
