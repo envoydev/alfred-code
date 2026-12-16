@@ -277,6 +277,24 @@ test('a syntax error in a PRESENT engine surfaces on stderr, never swallowed as 
   } finally { r.rm(); fs.rmSync(lone, { recursive: true, force: true }); }
 });
 
+// Final fix wave M1: Node's message names the IMPORTER too ('Cannot find module <x> imported from <dir>/docs-command.mts'), so a match on
+// the whole message read any module a docs part imports as a missing engine file and exited silently.
+test('a module a PRESENT engine part imports that is missing surfaces on stderr, only a missing docs engine file exits silently', () => {
+  const r = repo({ docs: { 'references/patterns.md': PATTERNS } });
+  const lone = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-import-'));
+  try {
+    fs.copyFileSync(path.join(HOOKS, 'docs-session.js'), path.join(lone, 'docs-session.js'));
+    for (const part of fs.readdirSync(HOOKS).filter((name) => /^docs-session-.+\.mts$/.test(name))) fs.copyFileSync(path.join(HOOKS, part), path.join(lone, part));
+    fs.writeFileSync(path.join(lone, 'docs-command.mts'), "import './not-an-engine-part.mts';\n");
+    const out = spawnSync(process.execPath, [path.join(lone, 'docs-session.js')], {
+      cwd: r.root, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid() }), encoding: 'utf8',
+      env: { ...process.env, CLAUDE_CONFIG_DIR: emptyAccount(), CLAUDE_PROJECT_DIR: r.root },
+    });
+    assert.strictEqual(out.stdout, '');
+    assert.match(out.stderr, /^docs-session: /, 'a missing module that is no docs engine file reaches the outer wrapper');
+  } finally { r.rm(); fs.rmSync(lone, { recursive: true, force: true }); }
+});
+
 const pre = (tool: string, input: Payload, session: string) => ({ hook_event_name: 'PreToolUse', session_id: session, tool_name: tool, tool_input: input });
 const denied = (out: HookRun) => verdictOf(out) === 'ask';
 // A pass is no block of either kind: a deny, where nobody can answer, is no pass.
