@@ -1069,7 +1069,7 @@ test('T4b: a file:// resource read of the store is refused, a plain file and ano
   assert.strictEqual(refused.status, 2, 'a file: uri of the store');
   assert.match(refused.stderr, /Blocked: ReadMcpResourceTool of .*\.secrets, which holds a credential/);
   assert.strictEqual(read(asUri(keyFile)).status, 2, 'a file: uri of a key file');
-  assert.strictEqual(read(`file://${path.dirname(store).replace('.alfred', '%2Ealfred')}/%2Esecrets`).status, 2, 'a percent-encoded segment naming the store');
+  assert.strictEqual(read(asUri(store).replace('/.alfred/', '/%2Ealfred/').replace('/.secrets', '/%2Esecrets')).status, 2, 'a percent-encoded segment naming the store');
   assert.strictEqual(read(asUri(store).replace('file:', 'FILE:')).status, 2, 'the scheme in capitals');
   assert.strictEqual(read(`  ${asUri(store)}`).status, 2, 'a leading space');
   assert.strictEqual(read(asUri(plain)).status, 0, 'a file: uri of a plain file');
@@ -1089,9 +1089,9 @@ test('T4b: resourceFile refuses a file: uri with a host other than localhost, on
   const { resourceFile } = await import('../stack/hooks/guard-secret-value-scan.mts');
   for (const bad of ['file://.alfred/.secrets', 'file://./.alfred/.secrets', 'file://README.md', 'file://remote-host/x', 'file://[::1]/x', 'FILE://host/.alfred/.secrets', 'file://user@host/x'])
     assert.strictEqual(resourceFile(bad), null, bad);
-  assert.strictEqual(typeof resourceFile('file:///tmp/x'), 'string', 'an empty host names the path');
-  assert.strictEqual(typeof resourceFile('file://localhost/tmp/x'), 'string', 'localhost names the path');
-  assert.strictEqual(typeof resourceFile('file://LocalHost/tmp/x'), 'string', 'localhost in capitals');
+  // a drive-letter path: fileURLToPath takes it on both platforms ('/C:/x' off Windows, 'C:\\x' on it), a POSIX path only off Windows
+  for (const [uri, why] of [['file:///C:/x', 'an empty host names the path'], ['file://localhost/C:/x', 'localhost names the path'], ['file://LocalHost/C:/x', 'localhost in capitals']] as const)
+    assert.strictEqual(typeof resourceFile(uri), 'string', why);
   assert.strictEqual(resourceFile('server://x'), undefined, 'another scheme');
   assert.strictEqual(resourceFile('file://['), null, 'a uri that does not parse');
 });
