@@ -26,11 +26,18 @@ const PARTS: readonly (readonly [string, string, string])[] = [
 const readText = (p: string): string | null => { try { return fs.readFileSync(p, 'utf8'); } catch { return null; } };
 const settingsEnv = (file: string): Record<string, string | undefined> => { try { return (JSON.parse(readText(file) || 'null') || {}).env || {}; } catch { return {}; } };
 
-// The data root, as capture-awareness' awareness-state.js names it: always `.alfred` under the project root.
-const dataRoot = () => '.alfred';
+// The stack's setting ALFRED_CODE_<suffix>, '' read as unset (env-reader in meta/shared-rules.json pins the copies).
+const envOf: (env: Record<string, string | undefined>, suffix: string) => string | undefined = function envOf(env, suffix)
+{
+    const value = env[`ALFRED_CODE_${suffix}`];
+    return value === '' ? undefined : value;
+};
+// data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
+// harness's scratch and is kept; anything else is .alfred.
+const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
 
 // The docs root: a leftover ALFRED_CODE_DOCS_PATH first (the 2.x line), settings.local.json over settings.json, else
-// <data root>/docs - awareness-state.js docsRoot.
+// <data root>/docs - awareness-state.js docsRoot, with the data root read as data-root-reader reads it.
 function docsRoot(projectRoot: string, env: NodeJS.ProcessEnv = process.env): string
 {
     if (env.ALFRED_CODE_DOCS_PATH) return env.ALFRED_CODE_DOCS_PATH;
@@ -39,7 +46,7 @@ function docsRoot(projectRoot: string, env: NodeJS.ProcessEnv = process.env): st
         const value = settingsEnv(path.join(projectRoot, '.claude', file)).ALFRED_CODE_DOCS_PATH;
         if (value) return value;
     }
-    return `${dataRoot()}/docs`;
+    return `${dataRoot(env)}/docs`;
 }
 
 function gitOf(projectRoot: string): (args: string[]) => { status: number | null; out: string }

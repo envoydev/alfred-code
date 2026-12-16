@@ -6575,6 +6575,10 @@
         {
           "file": "stack/skills/mode-output-scoring/scripts/scorecard-effects.mts",
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
+        },
+        {
+          "file": "stack/skills/capture-quality/scripts/quality-state-command.mts",
+          "marker": "const envOf: (env: Record<string, string | undefined>, suffix: string) => string | undefined = function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n};"
         }
       ]
     },
@@ -8116,6 +8120,10 @@
         {
           "file": "stack/hooks/instrument-tool-usage-command.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
+        },
+        {
+          "file": "stack/skills/capture-quality/scripts/quality-state-command.mts",
+          "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         }
       ]
     },
@@ -9145,6 +9153,49 @@
         {
           "file": "stack/skills/mode-output-scoring/scripts/scorecard-effects.mts",
           "marker": "const layoutFile = [path.join(import.meta.dirname, '..', '..', '..', 'hooks'), path.join(process.env.CLAUDE_PROJECT_DIR || process.cwd(), '.claude', 'hooks')].map((d) => path.join(d, 'layout.mts')).find((f) => fs.existsSync(f));"
+        }
+      ]
+    },
+    "managed-settings-file": {
+      "_note": "The managed settings file per OS (code.claude.com/docs/en/managed-settings), read by capture-preferences' tools-registrations.mts and capture-awareness' awareness-routing.mts - each skill ships apart, and a copied skill cannot import across skills or from the hooks folder - and by the hooks' layout-memory.mts. S85-4 (audit 2026-12-04): the awareness plugin reader had no managed file at all. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/skills/capture-preferences/scripts/tools-registrations.mts",
+        "marker": "export function managedSettingsFile(platform: string = process.platform, env: Env = process.env): string\n{\n    if (platform === 'darwin') return '/Library/Application Support/ClaudeCode/managed-settings.json';\n    if (platform === 'win32') return path.win32.join(env.ProgramFiles || 'C:\\\\Program Files', 'ClaudeCode', 'managed-settings.json');\n    return '/etc/claude-code/managed-settings.json';\n}"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/capture-awareness/scripts/awareness-routing.mts",
+          "marker": "export function managedSettingsFile(platform: string = process.platform, env: NodeJS.ProcessEnv = process.env): string\n{\n    if (platform === 'darwin') return '/Library/Application Support/ClaudeCode/managed-settings.json';\n    if (platform === 'win32') return path.win32.join(env.ProgramFiles || 'C:\\\\Program Files', 'ClaudeCode', 'managed-settings.json');\n    return '/etc/claude-code/managed-settings.json';\n}"
+        },
+        {
+          "file": "stack/hooks/layout-memory.mts",
+          "marker": "export function managedSettingsFile(platform: string = process.platform, env: Env = process.env): string\n{\n    if (platform === 'darwin') return '/Library/Application Support/ClaudeCode/managed-settings.json';\n    if (platform === 'win32') return path.win32.join(env.ProgramFiles || 'C:\\\\Program Files', 'ClaudeCode', 'managed-settings.json');\n    return '/etc/claude-code/managed-settings.json';\n}"
+        }
+      ]
+    },
+    "settings-file-order": {
+      "_note": "The settings files that count for a project, in Claude Code's precedence order (code.claude.com/docs/en/settings): the account file, the project's settings.json and settings.local.json, then the managed file and its managed-settings.d drop-ins in name order. capture-preferences' tools-registrations.mts reads enabledPlugins and disabledMcpjsonServers from it, capture-awareness' awareness-routing.mts reads enabledPlugins from its own copy - two skills that ship apart. S85-4 (audit 2026-12-04). Lint checks each copy against its own marker; when you change one copy, change the other and its marker too.",
+      "owner": {
+        "file": "stack/skills/capture-preferences/scripts/tools-registrations.mts",
+        "marker": "function settingsFiles(projectRoot: string, env: Env, managedFile: string): string[]\n{\n    const account = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');\n    const dropDir = path.join(path.dirname(managedFile), 'managed-settings.d');\n    let drops: string[] = [];\n    try { drops = fs.readdirSync(dropDir).filter((n) => n.endsWith('.json') && !n.startsWith('.')).sort().map((n) => path.join(dropDir, n)); } catch { /* none */ }\n    return [account, path.join(projectRoot, '.claude', 'settings.json'), path.join(projectRoot, '.claude', 'settings.local.json'), managedFile, ...drops];\n}"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/capture-awareness/scripts/awareness-routing.mts",
+          "marker": "function settingsFiles(projectRoot: string, env: NodeJS.ProcessEnv, managedFile: string): string[]\n{\n    const account = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');\n    const dropDir = path.join(path.dirname(managedFile), 'managed-settings.d');\n    let drops: string[] = [];\n    try { drops = fs.readdirSync(dropDir).filter((n) => n.endsWith('.json') && !n.startsWith('.')).sort().map((n) => path.join(dropDir, n)); } catch { /* none */ }\n    return [account, path.join(projectRoot, '.claude', 'settings.json'), path.join(projectRoot, '.claude', 'settings.local.json'), managedFile, ...drops];\n}"
+        }
+      ]
+    },
+    "awareness-docs-root": {
+      "_note": "The docs root a capture script reads: a leftover ALFRED_CODE_DOCS_PATH first (the environment, then settings.local.json over settings.json), else <data root>/docs. capture-awareness' docsRoot returns { value, from } and capture-preferences' docsRoot a string, so the two shapes differ and each skill ships apart with no import across. capture-quality's docsRoot is not pinned: its data root keeps an absolute ALFRED_CODE_DATA_PATH (data-root-reader), the other two keep a fixed .alfred. S85-4 (audit 2026-12-04). Lint checks each copy against its own marker; when you change one copy, change the other and its marker too.",
+      "owner": {
+        "file": "stack/skills/capture-preferences/scripts/preferences-docs.mts",
+        "marker": "export const docsRoot = (projectRoot: string): string => setting(projectRoot, 'ALFRED_CODE_DOCS_PATH') || `${dataRoot(projectRoot)}/docs`;"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/capture-awareness/scripts/awareness-project.mts",
+          "marker": "export function docsRoot(projectRoot: string): { value: string; from: string }\n{\n    for (const key of DOCS_PATH_KEYS)\n    {\n        if (process.env[key]) return { value: process.env[key], from: `${key} in the environment` };\n    }\n    // A local-scope install writes the key into settings.local.json, which is read over settings.json (R99).\n    for (const file of ['settings.local.json', 'settings.json'])\n    {\n        try\n        {\n            const env: Record<string, string> = (JSON.parse(readText(path.join(projectRoot, '.claude', file)) || '{}') || {}).env || {};\n            for (const key of DOCS_PATH_KEYS)\n            {\n                if (env[key]) return { value: env[key], from: `${key} in .claude/${file} env` };\n            }\n        }\n        catch { /* a malformed settings file is the next one's case, not a failure */ }\n    }\n    return { value: `${dataRoot(projectRoot)}/docs`, from: 'the data root\\'s docs/' };\n}"
         }
       ]
     }
