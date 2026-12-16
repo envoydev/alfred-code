@@ -1775,6 +1775,24 @@ test('P2 round 1: a push of HEAD under another name still measures HEAD, and a p
   assert.match(head.stderr, /and f\.txt changed after it/);
 });
 
+test('P2 round 2: a pushed branch named like a top-level file is read as a revision, not refused as ambiguous', () => {
+  const { dir, tp } = branchPick();
+  fs.writeFileSync(path.join(dir, 'main'), 'a file named like the branch\n');
+  const r = gateWith(dir, 'git push origin main', { transcript_path: tp });
+  assert.equal(r.status, 0, `main holds only the pre-pick commit: ${r.stderr.slice(0, 300)}`);
+});
+
+test('P2 round 2: a push of a tag whose commit was made after the pick asks, by name, by refs/tags/ and by --tags', () => {
+  const { dir, tp } = branchPick();
+  spawnSync('git', ['-C', dir, 'tag', 'v1', 'feat'], { encoding: 'utf8' });
+  for (const command of ['git push origin v1', 'git push origin refs/tags/v1', 'git push --tags', 'git push --tags origin']) {
+    const r = gateWith(dir, command, { transcript_path: tp });
+    assert.equal(r.status, 2, `${command}: the fix under the tag ships with the push: ${r.stderr.slice(0, 300)}`);
+    assert.match(r.stderr, /and f\.txt changed after it/, command);
+  }
+  assert.equal(gateWith(dir, 'git push origin main', { transcript_path: tp }).status, 0, 'a push of main sends no tag');
+});
+
 test('P2: a forge merge asks for a commit made after the pick that no remote holds', () => {
   const { dir, tp } = pushAlonePick(false, true);
   const r = gateWith(dir, 'gh pr merge 1 --merge', { transcript_path: tp });

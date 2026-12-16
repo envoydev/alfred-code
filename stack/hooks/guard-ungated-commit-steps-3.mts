@@ -36,22 +36,32 @@ export function changedSince(ctx: UngatedCommitContext, at: number, publish = fa
 }
 
 // What a publish sends, as the `git log` positives: a git push's own sources (`wip.pushTargets`, the parse refuseWipPush already
-// runs - the checked-out branch for a bare push, each named branch or revision, every local branch for `--all` / `--mirror`), HEAD for a
-// push naming no branch (a tag or a delete) and for a forge act (a merge or a pull request, whose real head the receipt's own check reads).
-// A push the reader could not read, or one hidden in a substitution, sends every local branch. Without the wip helper the sources cannot be
-// read: that throws, and the caller refuses the receipt as unmeasured.
-function sentSources(ctx: UngatedCommitContext): { branches: boolean, revs: string[] } {
+// runs - the checked-out branch for a bare push, each named branch, tag or revision, every local branch for `--all` / `--mirror`), HEAD for a
+// push naming no branch (a delete) and for a forge act (a merge or a pull request, whose real head the receipt's own check reads).
+// `pushTargets` drops a `refs/tags/` source, so those are read from the same `pushPositionals` words; `--tags` and `--mirror` add every
+// tag. A push the reader could not read, or one hidden in a substitution, sends every local branch and tag. Without the wip helper the
+// sources cannot be read: that throws, and the caller refuses the receipt as unmeasured.
+function sentSources(ctx: UngatedCommitContext): { branches: boolean, tags: boolean, revs: string[] } {
   const pushes = ctx.calls.filter((c) => c.sub === 'push');
-  if (!ctx.publishMatch || !ctx.publishMatch.git) return { branches: false, revs: ['HEAD'] };
-  if (ctx.publishMatch.hidden || !pushes.length || pushes.some((c) => c.opaque)) return { branches: true, revs: ['HEAD'] };
+  if (!ctx.publishMatch || !ctx.publishMatch.git) return { branches: false, tags: false, revs: ['HEAD'] };
+  if (ctx.publishMatch.hidden || !pushes.length || pushes.some((c) => c.opaque)) return { branches: true, tags: true, revs: ['HEAD'] };
   const wip = require('./guard-ungated-commit-wip.mts') as typeof import('./guard-ungated-commit-wip.mts');
   const revs: string[] = [];
+  let branches = false;
+  let tags = false;
   for (const c of pushes) {
-    const found = wip.pushTargets(c.argv || [], '', null, []);
-    if (found.kind === 'all') return { branches: true, revs: ['HEAD'] };
-    for (const src of found.targets.length ? found.targets.map((t) => t.src) : ['HEAD']) if (!revs.includes(src)) revs.push(src);
+    const argv = c.argv || [];
+    if (argv.some((a) => a === '--tags' || a === '--mirror')) tags = true;
+    const found = wip.pushTargets(argv, '', null, []);
+    if (found.kind === 'all') { branches = true; continue; }
+    const named = found.targets.map((t) => t.src);
+    for (const spec of wip.pushPositionals(argv).slice(1)) {
+      const src = spec.replace(/^\+/, '').split(':')[0] || '';
+      if (src.startsWith('refs/tags/')) named.push(src);
+    }
+    for (const src of named.length ? named : ['HEAD']) if (!revs.includes(src)) revs.push(src);
   }
-  return { branches: false, revs };
+  return { branches, tags, revs: revs.length ? revs : ['HEAD'] };
 }
 
 // The files of the local commits made after `at` that no remote-tracking ref holds - what a publish sends that the pick never saw.
@@ -60,8 +70,9 @@ function sentSources(ctx: UngatedCommitContext): { branches: boolean, revs: stri
 // short sha, since it brings in work the pick never saw. A git failure throws: a timeout is the caller's refusal, and any other failure
 // (a source that does not resolve included) leaves the pick unmeasured, which the caller refuses too.
 export function sentSince(ctx: UngatedCommitContext, at: number): string[] {
-  const { branches, revs } = sentSources(ctx);
-  const args = ['-c', 'core.quotePath=false', 'log', '--format=%x01%ct %h', '--name-only', ...(branches ? ['--branches'] : []), '--not', '--remotes', '--not', '--end-of-options', ...revs];
+  const { branches, tags, revs } = sentSources(ctx);
+  // the closing `--` reads each source as a revision: a branch named like a top-level file (`main` beside a file `main`) is not ambiguous
+  const args = ['-c', 'core.quotePath=false', 'log', '--format=%x01%ct %h', '--name-only', ...(branches ? ['--branches'] : []), ...(tags ? ['--tags'] : []), '--not', '--remotes', '--not', '--end-of-options', ...revs, '--'];
   const text = execFileSync(...ctx.gitSafe(args, {
     cwd: ctx.gitTop || ctx.root, timeout: ctx.gitTimeout(), maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
   })).toString('utf8');
@@ -333,7 +344,8 @@ export function measure(ctx: UngatedCommitContext, scope: Scope | null): CommitS
 // moves the index some other way - `git rm`, `git mv`, `git stash pop`, ...), and when named paths resolve to
 // nothing while the tree is dirty - a set the guard could not place, never an empty commit. An unborn HEAD throws, as
 // `git diff HEAD` always did. Its callers each meet that throw their own way: judgeReceipt's answered: check refuses the receipt,
-// the count checks and the receipt-mtime check read nothing, batchProblem keeps the commits alone, and barSet fails open as before.
+// the count checks and the receipt-mtime check read nothing, batchProblem keeps the commits alone, and barSet fails open as before;
+// editedAfterReview and changedSince read the same set, and the throw reaches their callers.
 // A command with no commit in it measures the whole tree here, though no publish check asks it to.
 export function commitSet(ctx: UngatedCommitContext) {
   if (ctx.commitSetCache) return ctx.commitSetCache;
