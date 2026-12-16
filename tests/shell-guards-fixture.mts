@@ -19,7 +19,7 @@ export const DISPATCH = path.join(HOOKS, 'shell-guards.js');
 export const shell = require('../stack/hooks/shell-guards-command.mts');
 export const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'shell-guards-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
-export const BIG = path.join(import.meta.dirname, '..', 'scripts', 'lint-skills.mts');
+export const BIG = path.join(import.meta.dirname, 'guard-hooks.test.mts');
 export const ROUTE_LEAD = 'Not asked - take this route instead: ';
 export const prelude = await import('../stack/hooks/hook-prelude.mts');
 // The containment every guard suite applies: an empty account dir, no ambient stack settings from the
