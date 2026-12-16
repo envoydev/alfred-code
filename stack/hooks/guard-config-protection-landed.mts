@@ -5,7 +5,7 @@ import path from 'node:path';
 import { reader, zlib } from './guard-config-protection-base.mts';
 import { ARCHIVE_MAX, archiveBytes, entryKey, foldCase, real, type Resolver, sourcesOf } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
-import { NOTHING_OFF, accountDir, fsPath, guardOffFile, isCoreId, isDirAt, merged, offState, readOr, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, watchList, wholeState } from './guard-config-protection-switches.mts';
+import { NOTHING_OFF, accountDir, fsPath, guardOffAppend, guardOffFile, isCoreId, isDirAt, merged, offState, readOr, settingsAt, shownAs, stateOf, switchedOff, twinAt, under, watchList, wholeState } from './guard-config-protection-switches.mts';
 import type { ArchiveEntry, CopyPlan, Hit, Landing, LandingContext, PluginAct, Watched } from './guard-config-protection-types.mts';
 
 export function guardOffFs(): Hit | null {
@@ -21,8 +21,16 @@ export function guardOffFs(): Hit | null {
     for (const l of landedAt(dest, source || null)) { const hit = judgeLanded(l, { how: 'a move' }); if (hit) return hit; }
     return null;
   }
+  if (verb === 'copy_file') {
+    // a copy lands its source's text on the destination and removes nothing: the source is read, never judged as gone
+    const dest = fsPath(ti.destination);
+    if (!dest) return null;
+    for (const l of landedAt(dest, fsPath(ti.source) || null)) { const hit = judgeLanded(l, { how: 'a copy' }); if (hit) return hit; }
+    return null;
+  }
   const abs = fsPath(ti.path);
   if (!abs) return null;
+  if (verb === 'append_file') return typeof ti.content === 'string' ? guardOffAppend(abs, ti.content) : null;
   if (verb === 'write_file') return typeof ti.content === 'string' ? guardOffFile({ file_path: abs, content: ti.content }) : null;
   if (ti.dryRun === true || !Array.isArray(ti.edits) || !ti.edits.length) return null;
   return guardOffFile({ file_path: abs, edits: ti.edits.map((e) => ({ old_string: e && typeof e.oldText === 'string' ? e.oldText : '', new_string: e && typeof e.newText === 'string' ? e.newText : '' })) });

@@ -180,6 +180,25 @@ test('B2-X1: a filesystem server\'s write_file, edit_file and move_file take the
     finally { p.rm(); }
 });
 
+// batch 74 (audit 2026-12-04): append_file writes its `path`; copy_file writes its `destination` and only reads its source.
+test('batch 74: append_file takes the first-edit hold on its path, copy_file on its destination only', () =>
+{
+    const p = project();
+    try
+    {
+        const appended = p.hook(pre('mcp__filesystem__append_file', { path: 'src/app.ts', content: 'x' }, sid())); // mcp-fixture
+        assert.ok(denied(appended), 'append_file is held');
+        assert.match(reason(appended), /src\/app\.ts/, 'the hold names the appended path');
+        const copied = p.hook(pre('mcp__filesystem__copy_file', { source: 'src/app.ts', destination: 'src/copy.ts' }, sid())); // mcp-fixture
+        assert.ok(denied(copied), 'copy_file is held');
+        assert.match(reason(copied), /src\/copy\.ts/, 'the hold names the destination');
+        assert.doesNotMatch(reason(copied), /src\/app\.ts/, 'a copy reads its source: holding it would be a false edit hold');
+        assert.ok(!denied(p.hook(pre('mcp__filesystem__copy_file', { source: 'src/app.ts' }, sid()))), 'a copy with no destination writes nothing'); // mcp-fixture
+        assert.ok(!denied(p.hook(pre('mcp__filesystem__append_file', { content: 'x' }, sid()))), 'an append with no path writes nothing'); // mcp-fixture
+    }
+    finally { p.rm(); }
+});
+
 test('PF-7 / G1: a seat in .claude/worktrees is held like the project, and a linked worktree reads the main checkout\'s docs', () =>
 {
     const p = project({ docs: { 'PERSONAL-PREFERENCES.md': PERSONAL_PREFS, 'PERSONAL-CODE-PREFERENCES.md': PERSONAL, 'PROJECT-CODE-PREFERENCES.md': PROJECT } });

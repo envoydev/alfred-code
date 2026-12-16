@@ -149,10 +149,13 @@ export const emit = (event: string, text: string) => {
   if (event === 'SessionStart') docsSessionState.startNote = '';
   process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: event, additionalContext: body } }));
 };
-// A filesystem server's three write tools, the names guard-config-protection.js and guard-cross-project-write.js take
-// (audit 2026-11-03 SYS-02): each writes a file in `tool_input.path` (a move: `source` to `destination`), so it is read as
-// the Write, MultiEdit or shell move it stands for, and every gate below judges it as it judges those (B2-S1).
-const FS_WRITE = /^mcp__.+__(?:write_file|edit_file|move_file)$/;
+// A filesystem server's five write tools, the names guard-config-protection.js and guard-cross-project-write.js take
+// (audit 2026-11-03 SYS-02; append_file and copy_file, batch 74): each writes a file in `tool_input.path` (a move or a copy:
+// `source` to `destination`), so it is read as the Write, MultiEdit or shell move or copy it stands for, and every gate below
+// judges it as it judges those (B2-S1). An append is the MultiEdit that adds `content` to the text the file holds now, a
+// Write where the file is absent or cannot be read; a copy is a `cp`, so the gate counts no removal.
+const FS_WRITE = /^mcp__.+__(?:write_file|edit_file|move_file|append_file|copy_file)$/;
+const APPEND_READ_MAX = 4 * 1024 * 1024;
 const shellQuoted = (word: string): string => `'${word.replace(/'/g, `'\\''`)}'`;
 export function asFileTool(input: HookInput): HookInput {
   const name = input && input.tool_name;
@@ -166,8 +169,20 @@ export function asFileTool(input: HookInput): HookInput {
     const edits = Array.isArray(args.edits) ? args.edits : [];
     return as('MultiEdit', { file_path: args.path, edits: edits.map((e) => ({ old_string: e && e.oldText, new_string: e && e.newText })) });
   }
+  if (name.endsWith('__append_file')) {
+    if (typeof args.path !== 'string' || !args.path || typeof args.content !== 'string') return input;
+    let current: string | null = null;
+    // a relative path is the server's to resolve; read here against the payload's cwd, else the process's. A file past
+    // the cap is not read (the hook's budget is 10s) and judged as the Write it falls back to: every gate keys on the path.
+    try {
+      const at = path.resolve(typeof input.cwd === 'string' && input.cwd ? input.cwd : process.cwd(), args.path);
+      current = fs.statSync(at).size > APPEND_READ_MAX ? null : fs.readFileSync(at, 'utf8');
+    } catch { current = null; }
+    return current === null ? as('Write', { file_path: args.path, content: args.content })
+      : as('MultiEdit', { file_path: args.path, edits: [{ old_string: current, new_string: current + args.content }] });
+  }
   if (typeof args.source !== 'string' || typeof args.destination !== 'string') return input;
-  return as('Bash', { command: `mv -- ${shellQuoted(args.source)} ${shellQuoted(args.destination)}` });
+  return as('Bash', { command: `${name.endsWith('__copy_file') ? 'cp' : 'mv'} -- ${shellQuoted(args.source)} ${shellQuoted(args.destination)}` });
 }
 // One log file holds every session's rows, and two sessions interleave in it, so each row carries the id that
 // tells them apart. It lives beside hook-blocks/ and tools-usage/ in the data root's statistics/ (2.8.0, layout.mts) -

@@ -152,9 +152,35 @@ export function storeCarry(command: string, cwd: string, sh: ShellEntry[] = shel
       if (hit) break;
     }
     guardSecretValueState.cwdAnchor = null;
-    if (hit) return baseOf(realOf(hit)) === KEY_FILE ? `Blocked: this command copies or moves a key file (${KEY_FILE}) - every value in it is a credential, and a copy\nputs them where the chat can read.\n${presenceHint(realOf(hit))}` : storeRefusal();
+    if (hit) return carryRefusal(hit);
   }
   return null;
+}
+// The refusal of a store or key file a copy or move carries: the key file's own message, the store's otherwise.
+const carryRefusal = (hit: string): string => (baseOf(realOf(hit)) === KEY_FILE
+  ? `Blocked: this command copies or moves a key file (${KEY_FILE}) - every value in it is a credential, and a copy\nputs them where the chat can read.\n${presenceHint(realOf(hit))}`
+  : storeRefusal());
+// A filesystem server's copy_file and move_file (batch 74) carry `source` to a path the chat can read, as the shell `cp` and
+// `mv` do. The source is judged directly by storeCarry's per-operand tests - its text (`storeNameTests`), the store or key
+// file it resolves to (as written, and by its real path), and a folder above a store (a copy takes a folder whole) - and
+// never as a rendered shell command: that route reads `shell-writes.mts`, which an install may lack, and would pass the copy.
+// A destination carries nothing. A source that is no string or is empty names no file.
+export const FS_CARRY_TOOL = /^mcp__.+__(?:copy_file|move_file)$/;
+export function fsCarry(source: unknown): string | null {
+  if (typeof source !== 'string' || !source.trim()) return null;
+  guardSecretValueState.cwdAnchor = null;
+  let hit: string | undefined = storeNameTests(source).MENTION.test(source) ? source : undefined;
+  if (!hit) {
+    let paths: string[] = [];
+    try { paths = [guardSecretValueState.nativePath(source), ...candidatePaths(source)].flatMap((p) => (pathMod.isAbsolute(p) ? [p] : anchorDirs().map((d) => pathMod.join(d, p)))); } catch { paths = []; }
+    hit = paths.find((p) => {
+      const real = realOf(p);
+      if (isStoreName(p) || isStoreName(real)) return true;
+      const top = real.endsWith(pathMod.sep) ? real : real + pathMod.sep;
+      return sensitiveStores().some((st) => st.startsWith(top));
+    });
+  }
+  return hit ? carryRefusal(hit) : null;
 }
 // THE THREE DENIES above the floor (ruling 2) - prints the masker cannot cover. A COMPARISON exits non-zero whenever
 // its operands differ, and a failed call's output takes no replacement. An ENCODER's output is the content transformed,

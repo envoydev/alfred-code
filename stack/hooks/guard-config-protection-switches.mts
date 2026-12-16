@@ -16,10 +16,12 @@ export const resolveIn = (p: unknown) => path.resolve(guardConfigProtectionState
 // github.com/modelcontextprotocol/servers, read 2026-11-03) - `write_file` { path, content } is judged as a Write,
 // `edit_file` { path, edits: [{ oldText, newText }], dryRun } as an edit (each first exact match replaced, lib.ts
 // applyFileEdits; a dry run writes nothing, and an oldText the file does not hold falls back to the fragments, the file
-// tool's rule), and `move_file` { source, destination } by what it removes and what it lands. Matched by the tool's
-// name under any registration; a relative path is read at the project root and a leading `~` expanded, as the server
-// does (lib.ts validatePath). A field that is no string names no file.
-export const FS_WRITE_TOOL = /^mcp__.+__(?:write_file|edit_file|move_file)$/;
+// tool's rule), `move_file` { source, destination } by what it removes and what it lands, `append_file` { path, content }
+// on the file's current text plus `content` (the whole text it leaves, never `content` alone), and `copy_file` { source,
+// destination } by what it lands (a copy removes nothing, so a source that is a settings file is no removal). Matched by
+// the tool's name under any registration; a relative path is read at the project root and a leading `~` expanded, as the
+// server does (lib.ts validatePath). A field that is no string names no file.
+export const FS_WRITE_TOOL = /^mcp__.+__(?:write_file|edit_file|move_file|append_file|copy_file)$/;
 export const fsPath = (p: unknown): string | null => {
   if (typeof p !== 'string' || !p.trim()) return null;
   const home = (require('os') as typeof import('os')).homedir();
@@ -179,6 +181,13 @@ export function guardOffFile(given?: ToolInput): Hit | null {
   // An edit Claude Code may still apply another way (its quote normalisation): judged on what it adds, by name.
   const edits: Edit[] = Array.isArray(ti.edits) ? ti.edits : [ti];
   return switchedOff(file, before, namedState(edits.map((e) => (e && typeof e.new_string === 'string' ? e.new_string : '')).join('\n')));
+}
+// An append_file's verdict: the settings file's current text (empty when it is absent or unreadable) plus `content`, judged
+// as the Write of that whole text. A file that is no settings file keeps its own text unread. A fragment alone would ask
+// for a guard name it only completes, or pass one the whole text completes.
+export function guardOffAppend(abs: string, content: string): Hit | null {
+  const file = settingsAt(abs);
+  return guardOffFile({ file_path: abs, content: (file ? readOr(file.abs) ?? '' : '') + content });
 }
 // What a shell write can carry into a file: each JSON object it holds (a heredoc body, a quoted literal) read as settings,
 // each existing file it names (a copy's source, a script - at most 16, 1MB each; never a settings file itself) read as

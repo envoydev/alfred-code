@@ -983,6 +983,48 @@ test('HK-26: a filesystem server read of a credential file is refused, a clean o
   for (const tool of ['mcp__filesystem__list_directory', 'mcp__filesystem__read_text_file_x', 'read_text_file']) assert.ok(!re.test(tool), tool); // mcp-fixture
 });
 
+// Batch 74 (audit 2026-12-04): a filesystem server's copy_file and move_file carry a file to a path the chat can read, as
+// the shell `cp` and `mv` do (the store check, ruling 6). The source is judged by the same per-operand test the shell
+// route applies - never a rendered command, which would pass where shell-writes.mts is missing.
+test('batch 74: a filesystem server copy_file or move_file of the store or a key file is refused', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'b74-'));
+  fs.mkdirSync(path.join(dir, '.alfred'));
+  const store = path.join(dir, '.alfred', '.secrets');
+  fs.writeFileSync(store, 'DB_HOST=db.internal\n');
+  const keyFile = path.join(dir, '.mcps-secrets');
+  fs.writeFileSync(keyFile, `API_TOKEN=${FAKE_TOKEN}\n`);
+  const plain = path.join(dir, 'plain.txt');
+  fs.writeFileSync(plain, 'hello\n');
+  const call = (tool: string, input: Payload) => run({ tool_name: tool, tool_input: input, cwd: dir, session_id: 'fs' }, { CLAUDE_PROJECT_DIR: dir });
+  for (const verb of ['copy_file', 'move_file']) {
+    const tool = `mcp__filesystem__${verb}`; // mcp-fixture
+    const dest = path.join(dir, 'notes', 'plain.txt');
+    const stored = call(tool, { source: store, destination: dest });
+    assert.strictEqual(stored.status, 2, `${verb} of the store`);
+    assert.match(stored.stderr, /sensitive data/, `${verb}: the shell cp's store reason`);
+    const keyed = call(tool, { source: keyFile, destination: dest });
+    assert.strictEqual(keyed.status, 2, `${verb} of a key file`);
+    assert.match(keyed.stderr, /copies or moves a key file/, `${verb}: the shell cp's key file reason`);
+    assert.strictEqual(call(tool, { source: '.alfred/.secrets', destination: dest }).status, 2, `${verb}: a relative source`);
+    assert.strictEqual(call(tool, { source: dir, destination: path.join(os.tmpdir(), 'b74-out') }).status, 2, `${verb}: a folder that holds the store`);
+    assert.strictEqual(call(tool, { source: plain, destination: dest }).status, 0, `${verb}: a plain file passes`);
+    assert.strictEqual(call(tool, { destination: dest }).status, 0, `${verb}: no source, nothing to judge`);
+    assert.strictEqual(call(tool, { source: 7, destination: dest }).status, 0, `${verb}: a source that is no string`);
+  }
+  const link = path.join(dir, 'looks-plain.txt');
+  try { fs.symlinkSync(store, link); assert.strictEqual(call('mcp__filesystem__copy_file', { source: link, destination: path.join(dir, 'x') }).status, 2, 'a link to the store, by its real path'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EPERM') throw e; } // mcp-fixture
+  assert.strictEqual(call('mcp__filesystem__write_file', { path: store, content: 'x' }).status, 0, 'a write is not this guard\'s'); // mcp-fixture
+});
+
+test('batch 74: the manifest wires the secret guard on copy_file and move_file', () => {
+  const row = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8')).hooks
+    .find((h: { file: string; matcher: string }) => h.file === 'guard-secret-value.js' && /read_text_file/.test(h.matcher));
+  assert.ok(row, 'a manifest row');
+  const re = new RegExp(row.matcher);
+  for (const tool of ['copy_file', 'move_file', 'read_text_file']) assert.ok(re.test(`mcp__filesystem__${tool}`), tool); // mcp-fixture
+  assert.ok(!re.test('mcp__filesystem__write_file'), 'write_file stays out'); // mcp-fixture
+});
+
 // O2 (inventory A): read_media_file reads a file by path like read_file.
 test('O2: read_media_file is judged like read_file', () => {
   const dir = fs.mkdtempSync(path.join(TMP, 'o2-'));

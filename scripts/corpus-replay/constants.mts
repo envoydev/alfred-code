@@ -36,16 +36,16 @@ export const ROUTES: Route[] = [
   // A file server's read tools, the secret guard's fifth read route (audit 2026-10-30 HK-26): a user-registered
   // filesystem server under any registration name.
   { hook: 'guard-secret-value.js', event: 'PreToolUse', deny: true,
-    pattern: '^mcp__.+__(read_file|read_text_file|read_multiple_files|read_media_file)$',
-    tools: ['filesystem', 'plugin_filesystem_filesystem'].flatMap((s) => ['read_file', 'read_text_file', 'read_multiple_files', 'read_media_file'].map((t) => `mcp__${s}__${t}`)) },
+    pattern: '^mcp__.+__(read_file|read_text_file|read_multiple_files|read_media_file|copy_file|move_file)$',
+    tools: ['filesystem', 'plugin_filesystem_filesystem'].flatMap((s) => ['read_file', 'read_text_file', 'read_multiple_files', 'read_media_file', 'copy_file', 'move_file'].map((t) => `mcp__${s}__${t}`)) },
   // The same server's write tools (audit 2026-11-03 SYS-02): the cross-project guard on all four, the config guard on the
   // three that change a file's text.
   { hook: 'guard-cross-project-write.js', event: 'PreToolUse', deny: true,
-    pattern: '^mcp__.+__(write_file|edit_file|move_file|create_directory)$',
-    tools: ['filesystem', 'plugin_filesystem_filesystem'].flatMap((s) => ['write_file', 'edit_file', 'move_file', 'create_directory'].map((t) => `mcp__${s}__${t}`)) },
+    pattern: '^mcp__.+__(write_file|edit_file|move_file|create_directory|append_file|copy_file)$',
+    tools: ['filesystem', 'plugin_filesystem_filesystem'].flatMap((s) => ['write_file', 'edit_file', 'move_file', 'create_directory', 'append_file', 'copy_file'].map((t) => `mcp__${s}__${t}`)) },
   { hook: 'guard-config-protection.js', event: 'PreToolUse', deny: true,
-    pattern: '^mcp__.+__(write_file|edit_file|move_file)$',
-    tools: ['filesystem', 'plugin_filesystem_filesystem'].flatMap((s) => ['write_file', 'edit_file', 'move_file'].map((t) => `mcp__${s}__${t}`)) },
+    pattern: '^mcp__.+__(write_file|edit_file|move_file|append_file|copy_file)$',
+    tools: ['filesystem', 'plugin_filesystem_filesystem'].flatMap((s) => ['write_file', 'edit_file', 'move_file', 'append_file', 'copy_file'].map((t) => `mcp__${s}__${t}`)) },
   // The data-class guard (the data-class spec, 2026-11-21): a Read of a dump or a business document is the host's ASK (no exit
   // 2), and an outside query naming project code is refused. Both are declared in UNEXERCISED below. A documentation
   // server is the user's, so its names are built here.

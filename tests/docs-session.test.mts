@@ -3866,6 +3866,8 @@ test('B2-S1: a filesystem server\'s write_file, edit_file and move_file are held
       assert.match(write.stdout, /patterns#orders covers src\/Api\/Orders\/Refund\.cs - here it is/);
       assert.ok(denied(r.hook(pre(`mcp__${server}__edit_file`, { path: 'src/Api/Orders/Refund.cs', edits: [{ oldText: 'x', newText: 'y' }] }, sid()))), `${server}: edit_file is held`);
       assert.ok(denied(r.hook(pre(`mcp__${server}__move_file`, { source: 'src/Api/Orders/Refund.cs', destination: "src/Api/Orders/It's.cs" }, sid()))), `${server}: move_file is held`);
+      assert.ok(denied(r.hook(pre(`mcp__${server}__append_file`, { path: 'src/Api/Orders/Refund.cs', content: 'y\n' }, sid()))), `${server}: append_file is held (batch 74)`);
+      assert.ok(denied(r.hook(pre(`mcp__${server}__copy_file`, { source: 'src/Api/Orders/Refund.cs', destination: 'src/Api/Orders/Copy.cs' }, sid()))), `${server}: copy_file is held (batch 74)`);
     }
     assert.ok(!blocked(r.hook(pre('mcp__filesystem__edit_file', { path: 'src/Api/Orders/Refund.cs', edits: [{ oldText: 'x', newText: 'y' }], dryRun: true }, sid()))), 'a dry run writes nothing');
     assert.ok(!blocked(r.hook(pre('mcp__filesystem__read_text_file', { path: 'src/Api/Orders/Refund.cs' }, sid()))), 'a read is never held');
@@ -3906,10 +3908,37 @@ test('B2-S1: asFileTool reads the three write tools as the tool each stands for,
   }
 });
 
+test('batch 74: asFileTool reads append_file as an edit or a write, copy_file as a cp', () => {
+  const { asFileTool } = require('../stack/hooks/docs-session-command.mts') as typeof import('../stack/hooks/docs-session-command.mts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'b74-as-'));
+  try {
+    const file = path.join(dir, 'a.txt');
+    fs.writeFileSync(file, 'a\n');
+    const at = (tool: string, input: Payload, extra: Payload = {}) => asFileTool({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, ...extra });
+    const appended = at('mcp__fs__append_file', { path: file, content: 'b' }); // mcp-fixture
+    assert.strictEqual(appended.tool_name, 'MultiEdit');
+    assert.deepStrictEqual(appended.tool_input, { file_path: file, edits: [{ old_string: 'a\n', new_string: 'a\nb' }] });
+    assert.strictEqual(appended.mcpTool, 'mcp__fs__append_file'); // mcp-fixture
+    const absent = path.join(dir, 'absent.txt');
+    const created = at('mcp__fs__append_file', { path: absent, content: 'b' }); // mcp-fixture
+    assert.strictEqual(created.tool_name, 'Write');
+    assert.deepStrictEqual(created.tool_input, { file_path: absent, content: 'b' });
+    assert.strictEqual(at('mcp__fs__append_file', { path: dir, content: 'b' }).tool_name, 'Write', 'a folder does not read: a write'); // mcp-fixture
+    const relative = at('mcp__fs__append_file', { path: 'a.txt', content: 'c' }, { cwd: dir }); // mcp-fixture
+    assert.strictEqual(relative.tool_name, 'MultiEdit', 'a relative path is read against the payload cwd');
+    assert.deepStrictEqual(relative.tool_input, { file_path: 'a.txt', edits: [{ old_string: 'a\n', new_string: 'a\nc' }] });
+    assert.strictEqual(must(at('mcp__fs__copy_file', { source: "it's.ts", destination: 'b.ts' }).tool_input).command, "cp -- 'it'\\''s.ts' 'b.ts'"); // mcp-fixture
+    for (const [tool, input] of [['mcp__fs__copy_file', { source: 'a.ts' }], ['mcp__fs__copy_file', { source: 'a.ts', destination: 5 }], ['mcp__fs__append_file', { content: 'x' }], ['mcp__fs__append_file', { path: 5, content: 'x' }], ['mcp__fs__append_file', { path: file }]] as [string, Payload][]) { // mcp-fixture
+      const payload = { tool_name: tool, tool_input: input };
+      assert.strictEqual(asFileTool(payload), payload, `${tool} ${JSON.stringify(input)}`);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('B2-S1: the manifest wires docs-session on the three filesystem-server write tools beside the two navigation edits', () => {
   const rows = stackManifest.hooks.filter((row) => row.file === 'docs-session.js' && row.matcher.startsWith('^mcp__'));
   assert.strictEqual(rows.length, 1);
   const re = new RegExp(must(rows[0]).matcher);
-  for (const tool of ['rename_symbol', 'safe_delete_symbol', 'write_file', 'edit_file', 'move_file']) assert.ok(re.test(`mcp__filesystem__${tool}`), tool);
+  for (const tool of ['rename_symbol', 'safe_delete_symbol', 'write_file', 'edit_file', 'move_file', 'append_file', 'copy_file']) assert.ok(re.test(`mcp__filesystem__${tool}`), tool);
   for (const tool of ['read_text_file', 'create_directory', 'replace_symbol_body', 'write_file_x']) assert.ok(!re.test(`mcp__filesystem__${tool}`), tool);
 });

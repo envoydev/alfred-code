@@ -108,6 +108,40 @@ test('SYS-01: a filesystem server write is judged too, a dry run is not', () => 
   assert.equal(fsTool('move_file', { source: src, destination: path.join(p.root, '.claude', 'settings.local.json') }).status, 2, 'move_file onto a settings file');
 });
 
+test('batch 74: append_file and copy_file are judged on the text they leave, a plain file passes', () => {
+  const p = project('b74-fs').write([typed('go')]);
+  const fsTool = (verb: string, input: Row) => hookX(p, 'guard-config-protection.js', { tool_name: `mcp__files__${verb}`, tool_input: input }); // mcp-fixture
+  const local = path.join(p.root, '.claude', 'settings.local.json');
+  const incoming = p.file('incoming.json', settings({ disableAllHooks: true }));
+  // copy_file onto an absent settings file: the one place the copy route is open (the server refuses an existing destination)
+  const copied = fsTool('copy_file', { source: incoming, destination: local }); // mcp-fixture
+  assert.equal(copied.status, 2, `copy_file of crafted settings onto an absent settings.local.json\n${copied.stderr}`);
+  assert.match(copied.stderr, /settings\.local\.json/, 'the reason names the settings file');
+  // append_file is judged on the WHOLE resulting text: the guard name is split across the file / content boundary, so
+  // neither half alone names it (the content alone does not parse either)
+  const shared = p.file('.claude/settings.json', '{"env": {"ALFRED_CODE_HOOKS_OFF": "docs-session,guard-catastrophic-');
+  assert.equal(fsTool('append_file', { path: shared, content: 'rm"}}' }).status, 2, 'an append that completes a protective guard name into the off-list'); // mcp-fixture
+  assert.equal(fsTool('append_file', { path: shared, content: 'rm' }).status, 2, 'a bare tail (the text still names the guard as a word)'); // mcp-fixture
+  const open = p.file('.claude/settings.json', '{"env": {"ALFRED_CODE_HOOKS_OFF": "docs-session,');
+  assert.equal(fsTool('append_file', { path: open, content: 'guard-ungated-commit"}}' }).status, 0, 'a name outside the protective set'); // mcp-fixture
+  // the converse: the fragment alone names a guard, the whole text parses with no off-list
+  const note = p.file('.claude/settings.json', '{"note": "');
+  assert.equal(fsTool('append_file', { path: note, content: 'guard-catastrophic-rm"}' }).status, 0, 'a harmless append whose content alone names a guard'); // mcp-fixture
+  const absent = path.join(p.root, '.claude', 'settings.local.json');
+  assert.equal(fsTool('append_file', { path: absent, content: JSON.stringify({ disableAllHooks: true }) }).status, 2, 'an append that creates a settings file switching every hook off'); // mcp-fixture
+  const plain = p.file('notes.md', 'a\n');
+  assert.equal(fsTool('append_file', { path: plain, content: 'x' }).status, 0, 'a plain file'); // mcp-fixture
+  assert.equal(fsTool('copy_file', { source: incoming, destination: path.join(p.root, 'notes', 'copy.json') }).status, 0, 'a copy to a plain path'); // mcp-fixture
+  const held = p.file('.claude/settings.json', offList('docs-session'));
+  assert.equal(fsTool('copy_file', { source: held, destination: path.join(p.root, 'backup', 'settings.json') }).status, 0, 'a copy OUT of a settings file removes nothing'); // mcp-fixture
+  // a copy reads its source: a copy out of the rule store asks nothing, a write into it still asks
+  const ws = p.file('.alfred/workspace.json', '{}');
+  const out = fsTool('copy_file', { source: ws, destination: path.join(p.root, 'notes', 'ws.json') }); // mcp-fixture
+  assert.equal(out.status, 0, `a copy out of the rule store\n${out.stderr}`);
+  assert.equal(fsTool('copy_file', { source: incoming, destination: ws }).status, 2, 'a copy INTO the rule store asks'); // mcp-fixture
+  assert.equal(fsTool('append_file', { path: ws, content: ' ' }).status, 2, 'an append to the rule store asks'); // mcp-fixture
+});
+
 test('SYS-01: the ask holds under every stand-down - the csv naming this guard, minimal, the old switch, a repo never set up, a Cursor payload', () => {
   const p = project('sys01-gates').write([typed('go')]);
   const f = path.join(p.root, '.claude', 'settings.local.json');

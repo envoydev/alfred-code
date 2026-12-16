@@ -746,9 +746,9 @@
     },
     {
       "file": "guard-secret-value.js",
-      "matcher": "^mcp__.+__(read_file|read_text_file|read_multiple_files|read_media_file)$",
+      "matcher": "^mcp__.+__(read_file|read_text_file|read_multiple_files|read_media_file|copy_file|move_file)$",
       "event": "",
-      "note": "the fifth read route: a filesystem server the user registers returns a file's text - the Read judgement over tool_input.path (a head as a window) or .paths, matched by the tool's name under any registration (audit 2026-10-30 HK-26)"
+      "note": "the fifth read route: a filesystem server the user registers returns a file's text - the Read judgement over tool_input.path (a head as a window) or .paths, matched by the tool's name under any registration (audit 2026-10-30 HK-26); and its copy_file and move_file, whose tool_input.source is judged as the shell cp or mv of it is - the store, a key file or a folder holding the store is refused (batch 74; append_file writes only what the model sends, so it is not wired here)"
     },
     {
       "file": "guard-secret-value.js",
@@ -932,9 +932,9 @@
     },
     {
       "file": "guard-config-protection.js",
-      "matcher": "^mcp__.+__(write_file|edit_file|move_file)$",
+      "matcher": "^mcp__.+__(write_file|edit_file|move_file|append_file|copy_file)$",
       "event": "",
-      "note": "same gate on a filesystem server the user registers: write_file judged as a Write over tool_input.path, edit_file as an edit over its edits (a dryRun writes nothing), move_file by what it removes and what it lands, matched by the tool's name under any registration (audit 2026-11-03 SYS-02)"
+      "note": "same gate on a filesystem server the user registers: write_file judged as a Write over tool_input.path, edit_file as an edit over its edits (a dryRun writes nothing), move_file by what it removes and what it lands, append_file on the file's current text plus its content (the whole text it leaves), copy_file by what it lands on tool_input.destination (a copy removes nothing), matched by the tool's name under any registration (audit 2026-11-03 SYS-02, batch 74)"
     },
     {
       "file": "guard-cross-project-write.js",
@@ -950,9 +950,9 @@
     },
     {
       "file": "guard-cross-project-write.js",
-      "matcher": "^mcp__.+__(write_file|edit_file|move_file|create_directory)$",
+      "matcher": "^mcp__.+__(write_file|edit_file|move_file|create_directory|append_file|copy_file)$",
       "event": "",
-      "note": "same gate on a filesystem server the user registers: write_file, edit_file and create_directory judged on tool_input.path, move_file on its source and its destination, matched by the tool's name under any registration (audit 2026-11-03 SYS-02)"
+      "note": "same gate on a filesystem server the user registers: write_file, edit_file, create_directory and append_file judged on tool_input.path, move_file on its source and its destination, copy_file on its destination alone (it only reads its source), matched by the tool's name under any registration (audit 2026-11-03 SYS-02, batch 74)"
     },
     {
       "file": "communication-reminder.js",
@@ -1004,9 +1004,9 @@
     },
     {
       "file": "docs-session.js",
-      "matcher": "^mcp__.+__(rename_symbol|safe_delete_symbol|write_file|edit_file|move_file)$",
+      "matcher": "^mcp__.+__(rename_symbol|safe_delete_symbol|write_file|edit_file|move_file|append_file|copy_file)$",
       "event": "",
-      "note": "the same hold on a navigation server's two edit tools (Serena's rename_symbol / safe_delete_symbol) - the file is tool_input.relative_path - and on a filesystem server's three write tools (write_file / edit_file / move_file, the config and cross-project guards' set), each read as the Write, MultiEdit or mv it stands for (B2-S1), matched by name under whatever server the user registered"
+      "note": "the same hold on a navigation server's two edit tools (Serena's rename_symbol / safe_delete_symbol) - the file is tool_input.relative_path - and on a filesystem server's five write tools (write_file / edit_file / move_file / append_file / copy_file, the config and cross-project guards' set), each read as the Write, MultiEdit, mv or cp it stands for (B2-S1; an append_file is a MultiEdit of the text the file holds plus its content, a Write where the file is absent), matched by name under whatever server the user registered"
     },
     {
       "file": "docs-session.js",
@@ -1042,7 +1042,7 @@
       "file": "preferences-session.js",
       "matcher": "^mcp__.*",
       "event": "",
-      "note": "every MCP call, read by its tool name (the stack ships no server since 2026-10-24): a navigation server's two edit tools take the first-edit hold (the file is tool_input.relative_path), and so do a filesystem server's write_file, edit_file and move_file (tool_input.path, a move's source and destination; an edit_file dry run is no edit - hooks audit 2026-11-29 B2-X1), its five symbol lookups a judge's read hold (a seat that locates before it reads may never call Read), and a tool forge.mts reads as opening or merging a change request, a branch write or a release (create_merge_request, push_files, repo_pull_request_write with autoComplete) the first-git-write hold, as the shell route does"
+      "note": "every MCP call, read by its tool name (the stack ships no server since 2026-10-24): a navigation server's two edit tools take the first-edit hold (the file is tool_input.relative_path), and so do a filesystem server's write_file, edit_file, move_file, append_file and copy_file (tool_input.path, a move's source and destination, a copy's destination alone - it only reads its source; an edit_file dry run is no edit - hooks audit 2026-11-29 B2-X1, batch 74), its five symbol lookups a judge's read hold (a seat that locates before it reads may never call Read), and a tool forge.mts reads as opening or merging a change request, a branch write or a release (create_merge_request, push_files, repo_pull_request_write with autoComplete) the first-git-write hold, as the shell route does"
     },
     {
       "file": "preferences-session.js",

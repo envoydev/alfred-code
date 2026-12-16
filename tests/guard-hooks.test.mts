@@ -3077,6 +3077,34 @@ test('guard-cross-project-write: a filesystem server write is judged like a Writ
   for (const tool of ['mcp__filesystem__read_text_file', 'mcp__filesystem__write_file_x', 'write_file']) assert.ok(!re.test(tool), tool); // mcp-fixture
 });
 
+// Batch 74 (audit 2026-12-04): append_file takes `path` and copy_file `source` and `destination` - the filesystem
+// server's schemas. An append writes `path`; a copy writes `destination` and only reads `source`, so a copy OUT of
+// another project is no write and records no end there.
+test('guard-cross-project-write: append_file and copy_file are judged on the path they write (batch 74)', () => {
+  const sid = `xp-b74-${process.pid}`;
+  const append = 'mcp__filesystem__append_file'; // mcp-fixture
+  const copy = 'mcp__filesystem__copy_file'; // mcp-fixture
+  const inside = path.join(XP_ROOT, 'b74-a.txt');
+  const outside = path.join(XP_OTHER, 'b74-a.txt');
+  assert.equal(xp({ tool_name: append, session_id: sid, tool_input: { path: outside, content: 'x' } }), 2, 'an append into a sibling project');
+  assert.equal(xp({ tool_name: append, tool_input: { path: inside, content: 'x' } }), 0, 'an append inside the project');
+  assert.equal(xp({ tool_name: append, tool_input: { path: '../projB/x.ts', content: 'x' } }), 2, 'a relative reach');
+  assert.equal(xp({ tool_name: append, tool_input: { content: 'x' } }), 0, 'no path, nothing to judge');
+  assert.equal(xp({ tool_name: append, tool_input: { path: 42 } }), 0, 'a path that is no string');
+  assert.equal(xp({ tool_name: copy, session_id: sid, tool_input: { source: inside, destination: outside } }), 2, 'a copy INTO a sibling project');
+  assert.equal(xp({ tool_name: copy, tool_input: { source: outside, destination: inside } }), 0, 'a copy OUT of a sibling reads it, writes here');
+  assert.equal(xp({ tool_name: copy, tool_input: { source: inside, destination: path.join(XP_ROOT, 'b74-b.txt') } }), 0, 'our own copy');
+  assert.equal(xp({ tool_name: copy, tool_input: { source: outside } }), 0, 'a copy with no destination writes nothing');
+  assert.equal(xp({ tool_name: copy, tool_input: { destination: outside } }), 2, 'a destination alone is judged');
+  const rows = fs.readFileSync(path.join(XP_ROOT, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepStrictEqual(rows.map((r) => r.detail && r.detail.branch), ['mcp-file-write', 'mcp-file-write'], 'each block row names its branch');
+  const row = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8')).hooks
+    .find((h: { file: string; matcher: string }) => h.file === 'guard-cross-project-write.js' && /write_file/.test(h.matcher));
+  const re = new RegExp(row.matcher);
+  assert.ok(re.test(append) && re.test(copy), 'the manifest wires both tools');
+  assert.ok(!re.test('mcp__filesystem__copy_file_x'), 'anchored'); // mcp-fixture
+});
+
 // --- block telemetry: the block RATE is what says a gate earns its keep ----
 // Measured 2026-09-04: hooks cost 22-25ms, essentially all of it the node spawn, so their
 // runtime is not the risk - a FALSE block is, because it costs the denial text plus a whole

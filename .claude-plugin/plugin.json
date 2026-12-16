@@ -107,7 +107,7 @@
         ]
       },
       {
-        "matcher": "^mcp__.+__(read_file|read_text_file|read_multiple_files|read_media_file)$",
+        "matcher": "^mcp__.+__(read_file|read_text_file|read_multiple_files|read_media_file|copy_file|move_file)$",
         "hooks": [
           {
             "type": "command",
@@ -265,7 +265,7 @@
         ]
       },
       {
-        "matcher": "^mcp__.+__(write_file|edit_file|move_file)$",
+        "matcher": "^mcp__.+__(write_file|edit_file|move_file|append_file|copy_file)$",
         "hooks": [
           {
             "type": "command",
@@ -278,7 +278,7 @@
         ]
       },
       {
-        "matcher": "^mcp__.+__(write_file|edit_file|move_file|create_directory)$",
+        "matcher": "^mcp__.+__(write_file|edit_file|move_file|create_directory|append_file|copy_file)$",
         "hooks": [
           {
             "type": "command",
@@ -291,7 +291,7 @@
         ]
       },
       {
-        "matcher": "^mcp__.+__(rename_symbol|safe_delete_symbol|write_file|edit_file|move_file)$",
+        "matcher": "^mcp__.+__(rename_symbol|safe_delete_symbol|write_file|edit_file|move_file|append_file|copy_file)$",
         "hooks": [
           {
             "type": "command",

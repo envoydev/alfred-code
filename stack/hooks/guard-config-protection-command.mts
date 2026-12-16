@@ -1,5 +1,5 @@
 // guard-config-protection.js - PreToolUse (Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|Monitor, and a filesystem
-// server's write_file / edit_file / move_file under any registration name - SYS-02, below).
+// server's write_file / edit_file / move_file / append_file / copy_file under any registration name - SYS-02, below).
 // Two checks, on every route and under every stand-down: a write that switches a PROTECTIVE guard off asks the user
 // (SYS-01, below), and so does a write to a project rule source or the workspace file (THE RULE STORE, below). The
 // lint-config judge that shared this file - a change to an existing lint, format or strictness config, and the
@@ -258,7 +258,8 @@ function storeWrite() {
   const ti = guardConfigProtectionState.payload.tool_input || {};
   const name = String(guardConfigProtectionState.payload.tool_name || '');
   const read = !FS_WRITE_TOOL.test(name) && shell && shell.isShellTool(name) ? shellScan() : null;
-  const targets = FS_WRITE_TOOL.test(name) ? [ti.path, ti.source, ti.destination].map(fsPath)
+  // a copy reads its source and removes nothing, so only its destination is a write into the store
+  const targets = FS_WRITE_TOOL.test(name) ? (/__copy_file$/.test(name) ? [ti.destination] : [ti.path, ti.source, ti.destination]).map(fsPath)
     : read ? read.scan.targets.map((t) => wordAt(read.scan, t, t.raw))
       : [ti.file_path, ti.notebook_path].map((t) => (typeof t === 'string' && t ? resolveIn(t) : null));
   const hit = targets.find((t) => t && (STORE_RE.test(t) || STORE_RE.test(real(t))));

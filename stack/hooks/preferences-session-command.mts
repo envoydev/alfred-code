@@ -51,7 +51,7 @@ import crypto from 'crypto';
 import { fileURLToPath } from 'node:url';
 import type { Context, Doc, EntryPush, HookInput, Marks, Prelude, RecordFiles, SeatDocs } from './preferences-session-types.mts';
 import { codeNeeds, codeReason, docRead, gitReason } from './preferences-session-needs.mts';
-import { ARCH_SEAT, CODE_DOCS, CODE_MIN_ROOM, DESIGN_RUN, EDIT_TOOLS, FS_DRY_RUN, FS_PATH_KEYS, FS_WRITE, GIT_DOC, GREP_STEER, INLINE_CAP, JUDGE, NAV_EDIT, NAV_READ, PERSONAL_DOC, READ_PATH, runKinds } from './preferences-session-consts.mts';
+import { ARCH_SEAT, CODE_DOCS, CODE_MIN_ROOM, DESIGN_RUN, EDIT_TOOLS, FS_COPY, FS_DRY_RUN, FS_PATH_KEYS, FS_WRITE, GIT_DOC, GREP_STEER, INLINE_CAP, JUDGE, NAV_EDIT, NAV_READ, PERSONAL_DOC, READ_PATH, runKinds } from './preferences-session-consts.mts';
 import { inPrefs, readDoc } from './preferences-session-docs.mts';
 import { blockRow, dropRecord, loadMarks, readMarks, recordFiles, saveMarks } from './preferences-session-marks.mts';
 import { forgeLib, layout, prelude, shellReader } from './preferences-session-base.mts';
@@ -344,7 +344,7 @@ function main(): void {
     gitWrite = owner ? owner.git : gitWrites(command, cwd);
   } else if (FS_WRITE.test(name)) {
     if (FS_DRY_RUN.test(name) && t.dryRun === true) return;
-    const written = FS_PATH_KEYS.map((k) => t[k]).filter((p) => typeof p === 'string' && p);
+    const written = (FS_COPY.test(name) ? ['destination'] : FS_PATH_KEYS).map((k) => t[k]).filter((p) => typeof p === 'string' && p);
     if (!written.length) return;
     editTargets = owner && owner.file ? [owner.file] : written.map((p) => path.resolve(cwd, p));
   } else if (/^mcp__/.test(name) && forgeLib) {

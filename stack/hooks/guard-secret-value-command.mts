@@ -24,7 +24,7 @@ import { ENTRY_FILE, docsRootEnv } from './guard-secret-value-base.mts';
 import { eventIs, msOr } from './guard-secret-value-collect.mts';
 import { otherPairs } from './guard-secret-value-pairs.mts';
 import { anchorDirs, candidatePaths, realOf, resolveFile } from './guard-secret-value-paths.mts';
-import { ENCODE_VERBS, FETCH_STEP_RE, FS_READ_TOOL, MASKER_FLOOR, atFloor, clientVersion, isCompare, isStoreName, namedBy, presenceHint, shellEntries, shortLivedRow, storeCarry, storeNameTests, storeRefusal, walkCredentialFile } from './guard-secret-value-scan.mts';
+import { ENCODE_VERBS, FETCH_STEP_RE, FS_CARRY_TOOL, FS_READ_TOOL, MASKER_FLOOR, atFloor, clientVersion, fsCarry, isCompare, isStoreName, namedBy, presenceHint, shellEntries, shortLivedRow, storeCarry, storeNameTests, storeRefusal, walkCredentialFile } from './guard-secret-value-scan.mts';
 import { dataRootRel, sensitiveChain } from './guard-secret-value-stores.mts';
 import { HOME_CREDENTIALS, secretIn } from './guard-secret-value-text.mts';
 import { KEY_FILE, LEGACY_SECRETS_FILE, SECRET_SHAPE, TEMPLATE_FILE, baseOf, embeddedCredential, isLive, storeValueMasked } from './guard-secret-value-words.mts';
@@ -417,6 +417,18 @@ if (FS_READ_TOOL.test(String(guardSecretValueState.payload.tool_name || ''))) {
       refuse('route', `Blocked: ${String(guardSecretValueState.payload.tool_name).replace(/^mcp__.+__/, '')} of ${file}, which holds a credential under \`${key}\` - a`
         + ` filesystem server returns the file's text to the chat, the same value read a Read is refused.\n` + presenceHint(file), `node "${ENTRY_FILE}" --redacted "${file}"`);
     }
+  }
+}
+// A filesystem server's copy_file / move_file (batch 74): the store or a key file carried to a path the chat can read. The
+// source is judged as the shell copy's operand is (fsCarry), with the same refusal; it needs no shell-writes.mts, so a
+// missing helper never lets it through.
+if (FS_CARRY_TOOL.test(String(guardSecretValueState.payload.tool_name || ''))) {
+  const carried = fsCarry(input.source);
+  if (carried) {
+    global.BLOCK_DETAIL = { branch: 'mcp-store-carry' };
+    const route = carried === storeRefusal() ? `run the command that needs the values through the runner: node "${ENTRY_FILE}" --with-sensitive -- "<command line>"`
+      : `read a file's values masked: node "${ENTRY_FILE}" --redacted "<file>", or its presence: node "${ENTRY_FILE}" --presence "<file>" [KEY ...]`;
+    refuse('route', carried, route);
   }
 }
 // The Grep TOOL is the third read route onto the same file, and it was ungated: measured live, a

@@ -301,7 +301,7 @@ function block(what: string, shown: string, abs: string = shown) {
   // The main block names its branch like the unread one below (audit 2026-10-20, the hooks track's minor list: every
   // other row of this guard carried none, so the ledger could not split a file-tool write from a shell one).
   global.BLOCK_DETAIL = { branch: /^(?:Write|Edit|MultiEdit|NotebookEdit) of a file$/.test(what) ? 'file-tool'
-    : /^(?:write_file|edit_file|move_file|create_directory) /.test(what) ? 'mcp-file-write' : /git write/.test(what) ? 'git-write' : 'shell-write' };
+    : /^(?:write_file|edit_file|move_file|create_directory|append_file|copy_file) /.test(what) ? 'mcp-file-write' : /git write/.test(what) ? 'git-write' : 'shell-write' };
   const top = workspaceTop();
   const scope = top ? `workspace (${top})` : `project (${guardCrossProjectWriteState.ROOT})`;
   if (guardCrossProjectWriteState.SEAT) seatRefusal(what, shown, `outside this session's ${scope}`, `what must change in ${other}, where (file + symbol) and why`);
@@ -365,19 +365,21 @@ if (guardCrossProjectWriteState.tool === 'Write' || guardCrossProjectWriteState.
 }
 
 // A filesystem server the user registers writes too (audit 2026-11-03 SYS-02; HK-26 gave the secret guard its read
-// route): `write_file`, `edit_file` and `create_directory` take `path`, `move_file` takes `source` and `destination` - the
-// reference server's schemas (@modelcontextprotocol/server-filesystem, src/filesystem/server.ts in
-// github.com/modelcontextprotocol/servers, read 2026-11-03). Matched by the tool's name under any registration, since the
-// stack ships no server. The server expands a leading `~` (lib.ts validatePath); a relative path is read at the project
-// root, the file tools' anchor. A move takes its source OUT of where it stood, so both ends are judged, as `mv` is - its
-// destination is the new path itself (the server refuses one that exists), a plain write; a field missing or not a
-// string names no target.
-const FS_WRITE_TOOL = /^mcp__.+__(?:write_file|edit_file|move_file|create_directory)$/;
+// route): `write_file`, `edit_file`, `create_directory` and `append_file` take `path`, `move_file` and `copy_file` take
+// `source` and `destination` - the reference server's schemas (@modelcontextprotocol/server-filesystem,
+// src/filesystem/server.ts in github.com/modelcontextprotocol/servers, read 2026-11-03). Matched by the tool's name under
+// any registration, since the stack ships no server. The server expands a leading `~` (lib.ts validatePath); a relative
+// path is read at the project root, the file tools' anchor. A move takes its source OUT of where it stood, so both ends
+// are judged, as `mv` is - its destination is the new path itself (the server refuses one that exists), a plain write. A
+// copy only READS its source, so it judges the destination alone and records no end for the source, as `cp` does; an
+// append writes `path`, a plain write. A field missing or not a string names no target.
+const FS_WRITE_TOOL = /^mcp__.+__(?:write_file|edit_file|move_file|create_directory|append_file|copy_file)$/;
 if (FS_WRITE_TOOL.test(String(guardCrossProjectWriteState.tool || ''))) {
   const verb = String(guardCrossProjectWriteState.tool).replace(/^mcp__.+__/, '');
   const ends: [unknown, string, string | null][] = verb === 'move_file'
     ? [[guardCrossProjectWriteState.input.source, `${verb} of a source`, 'remove'], [guardCrossProjectWriteState.input.destination, `${verb} to a destination`, null]]
-    : [[guardCrossProjectWriteState.input.path, `${verb} of a ${verb === 'create_directory' ? 'folder' : 'file'}`, null]];
+    : verb === 'copy_file' ? [[guardCrossProjectWriteState.input.destination, `${verb} to a destination`, null]]
+      : [[guardCrossProjectWriteState.input.path, `${verb} of a ${verb === 'create_directory' ? 'folder' : 'file'}`, null]];
   for (const [p, what, kind] of ends) {
     if (typeof p !== 'string' || !p.trim()) continue;
     const abs = resolveTarget(expandTilde(p));
