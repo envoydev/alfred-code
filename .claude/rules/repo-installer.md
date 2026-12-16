@@ -297,7 +297,12 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   `stamp.settingsLine`, a failed stamp write puts the settings file back, `--print-plan` never reaches it - and the
   stamp's `own-picks:` / `own-env:` lines that tell a child's own from what it inherits; in a linked
   child it syncs `permissions.additionalDirectories` to the ancestor docs roots (none past an `ignore docs root` here or
-  in a nearer member) and `permissions.deny` to an `Edit(//<path>/**)` row over each of them and over every member's
+  in a nearer member) and to each member's stack store `<data root>/stack` (2026-12-16: the child's
+  skill, agent and rule folders are links into a member's store, and a read through a link whose target is outside the
+  allowed directories prompts; the store row is kept past an `ignore docs root`, and skipped where the folder is missing,
+  sits in the project itself, or really lies outside its member - nothing outside the chain is granted) and
+  `permissions.deny` to an `Edit(//<path>/**)` row over each of them (the store too, so the child reads it and never edits
+  it through a link) and over every member's
   memory folder that is not the child's own (`ancestorAccess`, `editDenyRule`, `//c/...` on Windows; release 3 - such a
   deny matches the requested path or the file it resolves to, and on macOS and Linux one written through a symlinked
   folder matches its real location too from Claude Code 2.1.268: the permissions docs, 'Symlinks', G4); then

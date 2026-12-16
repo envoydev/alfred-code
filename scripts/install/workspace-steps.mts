@@ -10,7 +10,7 @@ import { parseJson } from './json-file.mts';
 import * as runtime from './runtime.mts';
 import * as stamp from './stamp-command.mts';
 import type { Log, Env, Ignore, Member, PlanOut, Ancestors, Prepared, Ctx } from './workspace-types.mts';
-import { addIgnore, removeIgnore, workspaceOn, readWorkspace, sayGarbage, writeWorkspace, realOf, realKey, relPosix } from './workspace-record.mts';
+import { addIgnore, removeIgnore, workspaceOn, readWorkspace, sayGarbage, writeWorkspace, realOf, realKey, relPosix, isDir } from './workspace-record.mts';
 import { ignoredBy, chain, uniqSorted, planLines, ownPicksAfter } from './workspace-tree.mts';
 import { stampedAncestors, wideRange, chainExcludes, excludeGlobs } from './workspace-excludes.mts';
 import { accountPaths, isObj, releaseChildren } from './workspace-account.mts';
@@ -200,7 +200,11 @@ export function editDenyRule(p: string, platform: NodeJS.Platform = process.plat
 // is an additional directory with an Edit deny beside it, unless `ignore docs root` here or in a nearer member drops it
 // (R0); every member's memory folder is denied, but one this project shares (its own memory). A deny beats every allow,
 // so no folder holding this project, its docs root or its own memory is listed: the write guard alone keeps the rest
-// of such a folder (its memory branch).
+// of such a folder (its memory branch). 2026-12-16: each member's stack store is the same pair - the child's skill, agent
+// and rule folders are links into it, and a read through a link whose target lies outside the allowed directories prompts
+// (permissions docs, 'Symlinks'). The store is the installer's own, so the child reads it and never edits it. A store is
+// skipped where it is missing, is no folder, sits inside this project, or its real place lies outside its member (a link
+// out of the workspace is never granted): each of those fails closed, to the prompt that was there before.
 export function ancestorAccess(ctx: Pick<Ctx, 'projectRoot' | 'env'>, w: { ignores?: Ignore[] | undefined, members?: Array<Pick<Member, 'root' | 'dataRoot'> & { view?: { ignores?: Ignore[] | undefined } | undefined }> | undefined }): { dirs: string[], deny: string[] }
 {
     const docsRootIgnored = (ignores: Ignore[] | undefined) => (ignores || []).some((i) => i.category === 'docs' && i.name === 'root');
@@ -209,16 +213,32 @@ export function ancestorAccess(ctx: Pick<Ctx, 'projectRoot' | 'env'>, w: { ignor
     const mine = [ctx.projectRoot, layout.docsRootOf(ctx.projectRoot, { env: ctx.env }), ...ownMemory].map(realKey);
     const holdsMine = (dir: string) => { const key = realKey(dir); return mine.some((k) => k === key || k.startsWith(key.endsWith('/') ? key : `${key}/`)); };
     const dirs = [];
+    const stores = [];
     const memory = [];
     let dropped = docsRootIgnored(w.ignores);
     for (const m of w.members || [])
     {
         const docs = layout.docsRootOf(m.root, { env: ctx.env, dataRoot: m.dataRoot });
         if (!dropped && !holdsMine(docs)) dirs.push(docs);
+        const store = memberStore(m.root, ctx.projectRoot);
+        if (store && !holdsMine(store)) stores.push(store);
         for (const dir of layout.memoryDirsOf(m.root, { env: ctx.env })) if (!own.has(realKey(dir)) && !holdsMine(dir)) memory.push(dir);
         if (docsRootIgnored(m.view && m.view.ignores)) dropped = true;
     }
+    dirs.push(...stores);
     return { dirs, deny: [...dirs, ...memory].map((p) => editDenyRule(p)) };
+}
+
+// A member's stack store (`<data root>/stack`, links.mts storeOf) when it may be granted to `project`: a folder, outside the
+// project and really inside the member's own folder. Any throw reads as 'not a store here'.
+function memberStore(memberRoot: string, project: string): string | null
+{
+    const links = require('./links.mts') as typeof import('./links.mts');
+    const store = links.storeOf(memberRoot, '');
+    if (!isDir(store)) return null;
+    const inside = (parent: string, child: string) => child.startsWith(`${parent.replace(/\/$/, '')}/`);
+    const real = realKey(store);
+    return inside(realKey(memberRoot), real) && !inside(realKey(project), real) ? store : null;
 }
 
 // ------------------------------------------------------------------ D8, a linked member's local MCP registrations
