@@ -143,7 +143,7 @@ export function settingsPluginState(projectRoot: string, env: NodeJS.ProcessEnv 
             : path.basename(path.dirname(file)) === 'managed-settings.d' ? `managed-settings.d/${path.basename(file)}`
             : 'account settings.json';
         let settings: SettingsFile | null = null;
-        try { settings = JSON.parse(readText(file) || 'null'); }
+        try { settings = JSON.parse((readText(file) || 'null').replace(/^\uFEFF/, '')); }
         catch { settings = null; }
         const map: unknown = settings && typeof settings === 'object' ? settings.enabledPlugins : null;
         if (map && typeof map === 'object' && !Array.isArray(map))

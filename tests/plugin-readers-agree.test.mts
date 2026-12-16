@@ -50,6 +50,16 @@ test('S85-4: the awareness and preferences plugin readers agree on one table of 
     assert.equal(on.get('p-on'), true);
 });
 
+test('final fix wave M3: a settings file a PowerShell 5.1 wrote with a BOM reads the same in both readers', () =>
+{
+    const { root, managed, env } = table();
+    fs.writeFileSync(managed, `\uFEFF${JSON.stringify({ enabledPlugins: { 'p-bom@m': true, 'p-managed@m': false } })}`);
+    const aware = settingsPluginState(root, env, managed);
+    assert.equal(aware.get('p-bom')?.on, true, 'a plugin only the BOM file names');
+    assert.equal(aware.get('p-managed')?.on, false, 'and its off value wins');
+    assert.deepEqual([...aware].map(([id, s]) => [id, s.on]).sort(), [...enabledPlugins(root, env, managed)].sort(), 'the preferences reader agrees');
+});
+
 test('S85-4: a managed row never drops a plugin the project names - own stays, the managed value and file win', () =>
 {
     const { root, managed, env } = table();
