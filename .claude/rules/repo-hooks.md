@@ -463,7 +463,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
   AskUserQuestion opens a block, and no hook reads them (the rm guard's typed discard word of 2026-11-27 is its own
   narrow rule, above); the user's Yes at the prompt opens that one call, asked each time. No hook reads a file an older
   release left under `<data root>/state/approvals/`, and none deletes it: delete it by hand if you like. The receipts that stay are PROOF, not consent -
-  COMMIT-GATE and PUSH-GATE (the commit guard's own `readReceipt`: under 8h, written after the session began) and the dispatch
+  COMMIT-GATE and PUSH-GATE (the commit guard's own `readReceipt`: under 2h (`MAX_RECEIPT_AGE_MS`), written after the session began) and the dispatch
   guard's APPROVAL stamp - and where their block fires it asks. The stop contract's rotation read takes no receipt since swap 1: an exposure is consented when
   the session's hook-blocks ledger holds the secret guard's block row with `decision: 'ask'` (an older release wrote `mode: 'ask'`) and that call's `tool_use_id` (`askedExposure`; a forged row skips one rotation ask, nothing more).
   A HOOK-WRITTEN AUTO stamp carries `transcript-size: <bytes>` (the start hook's writer) and is live only

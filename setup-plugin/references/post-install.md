@@ -34,7 +34,7 @@ Every stack plugin should read enabled for this project. One that does not is on
 time after that.
 
 An LSP plugin answers only once its language server is on PATH - `typescript-language-server` (with TypeScript 6)
-for `typescript-lsp`, `csharp-ls` (it needs the .NET 10 SDK) for `csharp-lsp`; init's bootstrap offers both. Without
+for `typescript-lsp`, `csharp-ls` (it needs the .NET SDK its README names) for `csharp-lsp`; init's bootstrap offers both. Without
 it the plugin reads enabled and answers nothing, and symbol lookups fall back to a scoped grep.
 
 ## 2. Git hygiene - keep the machine-local artifacts out of the repo

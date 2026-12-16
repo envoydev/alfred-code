@@ -137,9 +137,9 @@ The one installer route, the plugin commands, the delivery surfaces and the snap
     namespaced, skills list bare) - do not convert either back.
   - Table before question: `hooks/guard-layer-table.js` voids, at PostToolUse `AskUserQuestion`, the answer to an ask
     (up to 3 times per table since the last answered ask; fails open, and on a `tool_response` with no answers object) whose decision table was run but never pasted - a `stack-select.js
-    --table` catalog, the `plugin-settings.js` report or validate's install audit. F4, 2026-10-28: the ask's own message
-    reaches the transcript only after the PreToolUse hooks finish, so a PreToolUse paste check never saw the paste
-    (`docs/workspace-layering-evidence.md`, 'Fix run'); the void is `decision: block` plus `updatedToolOutput`, each answer
+    --table` catalog, the `plugin-settings.js` report or validate's install audit. Since card item 8 (2026-11-23) the paste check runs first at PreToolUse, where the ask's own message lands
+    444-539 ms into the hook on Claude Code 2.1.330, so an unpasted ask is held before the user sees it; the PostToolUse void stays
+    as the net for a row that comes late (`docs/workspace-layering-evidence.md`, 'Fix run'); the void is `decision: block` plus `updatedToolOutput`, each answer
     replaced by the denial line, so the stored result carries the marker every reader counts, a void Claude Code did not
     apply is read from its `hook_blocking_error` row and writes one `void-not-applied` probe row, and
     `guard-layer-table:void` in `ALFRED_CODE_HOOKS_OFF` switches it off. F27, the same run: Sonnet answered six voids with
@@ -259,7 +259,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   release's rows out, where the ledger or the exact shipped shape vouches for them, and gives the file back its bytes
   (`repo-mcp.md`). Every JSON file the installer parses
   that a person may edit (`.mcp.json`, `settings*.json`, the account's `.claude.json`) goes through ONE reader,
-  `stack/hooks/json-file.mts` since 3.11.0 (the hooks read the mode file through it; `install/json-file.mts` re-exports it) (`parseJson` / `readJson`; the scripts that read the same files - `stack-select.js`, `plugin-settings.js`,
+  `stack/hooks/json-file.mts` since 3.11.0 (the hooks read the mode file through it; `install/json-file.mts` re-exports it) (`parseJson` / `readJson`; the scripts that read the same files - `plugin-settings.js`,
   `analyze-usage.js`, `library-check.js`, `audit-install.js`, `hud-statusline.js`, `agents-md-check.js` - use it too, and all run from
   the whole tree, so it ships beside them): a leading BOM is stripped, and anything else wrong - a BOM plus
   garbage included - still throws, so it is still unreadable. Every installer WRITE of such a file goes back through the
