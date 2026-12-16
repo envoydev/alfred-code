@@ -1804,6 +1804,19 @@ test('P2 round 3: a push whose destination is a tag measures its source', () => 
   assert.equal(gateWith(dir, 'git push origin :refs/tags/x', { transcript_path: tp }).status, 0, 'a colon with no source deletes: it sends no commit');
 });
 
+// Final fix wave I1: a push option's value read as the delete flag skipped the tag's measure.
+test('final fix wave I1: a push option whose value holds a d is no delete, so the tag is still measured', () => {
+  const { dir, tp } = branchPick();
+  spawnSync('git', ['-C', dir, 'tag', 'v1', 'feat'], { encoding: 'utf8' });
+  for (const command of ['git push -o -d origin refs/tags/v1', 'git push -odraft origin v1:refs/tags/v1', 'git push --push-option=ci -o ci.skip origin refs/tags/v1']) {
+    const r = gateWith(dir, command, { transcript_path: tp });
+    assert.equal(r.status, 2, `${command}: the fix under the tag ships with the push: ${r.stderr.slice(0, 300)}`);
+    assert.match(r.stderr, /and f\.txt changed after it/, command);
+  }
+  assert.equal(gateWith(dir, 'git push -o ci.skip origin -d refs/tags/v1', { transcript_path: tp }).status, 0, 'a real delete after an option still sends no commit');
+  assert.equal(gateWith(dir, 'git push origin -- refs/tags/v1 -d', { transcript_path: tp }).status, 2, 'a word after -- is no flag');
+});
+
 test('P2 round 3: deleting a tag sends no commit, whether the tag is local or not', () => {
   const { dir, tp } = branchPick();
   const gone = gateWith(dir, 'git push origin --delete refs/tags/v1', { transcript_path: tp });
@@ -1862,6 +1875,45 @@ test('P1 round 1: a forge merge outside any repo with an answered-before-review 
   const r = gateWith(dir, 'gh pr merge 1 --merge -R o/r', { transcript_path: tp });
   assert.equal(r.status, 2, `an ask, not a crash: ${r.stderr.slice(0, 300)}`);
   assert.match(r.stderr, /could not be read here/);
+});
+
+// Final fix wave C1: a repository with no commit yet let its first commit through ungated, since `barSet`'s HEAD read threw and its catch exited 0.
+// The staged change is measured against the empty tree now, and judged as every other commit is.
+function unbornRepo(fileCount: number, lines: () => string) {
+  const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'unborn-')));
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  git('init', '-q');
+  git('config', 'user.email', 't@example.com');
+  git('config', 'user.name', 'test');
+  for (const f of ['a', 'b', 'c'].slice(0, fileCount)) fs.writeFileSync(path.join(dir, `${f}.txt`), lines());
+  return { dir, git };
+}
+
+test('final fix wave C1: a first commit of a feature in a repository with no commit is judged like one over a seed', () => {
+  const { dir, git } = unbornRepo(3, forty);
+  git('add', '-A');
+  const staged = gateFull(dir, 'git commit -m feat');
+  assert.equal(staged.status, 2, `the unborn first commit is gated: ${staged.stderr.slice(0, 300)}`);
+  assert.match(staged.stderr, /without the pre-commit gate receipt/);
+  const seeded = scratchRepo();
+  spawnSync('git', ['-C', seeded, 'add', '-A'], { encoding: 'utf8' });
+  const over = gateFull(seeded, 'git commit -m feat');
+  assert.equal(over.status, staged.status, 'the same verdict the seeded repo gets');
+  assert.equal(blockText(staged).split('\n')[0]!.replace(/\d+/g, 'N'), blockText(over).split('\n')[0]!.replace(/\d+/g, 'N'), 'with the same first line');
+  const chained = gateFull(dir, 'git add -A && git commit -m feat');
+  assert.equal(chained.status, 2, `a chained add and commit: ${chained.stderr.slice(0, 300)}`);
+});
+
+test('final fix wave C1: a tiny first commit gets the verdict a tiny commit over a seed gets, and a commit outside any repository passes', () => {
+  const { dir, git } = unbornRepo(1, () => 'one\n');
+  git('add', '-A');
+  assert.equal(gateIn(dir, 'git commit -m typo'), 0, 'a one-line first commit with the user\'s word passes as a trivial one');
+  const seeded = unbornRepo(1, () => 'seed\n');
+  seeded.git('add', '-A'); seeded.git('commit', '-qm', 'seed');
+  fs.writeFileSync(path.join(seeded.dir, 'a.txt'), 'seed\ntwo\n');
+  assert.equal(gateIn(seeded.dir, 'git commit -am typo'), 0, 'control: the same over a seed');
+  const none = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'norepo-')));
+  assert.equal(gateIn(none, 'git commit -m x'), 0, 'outside any repository there is nothing to measure');
 });
 
 test('2026-10-22 own reviewers: review-code and review-security are reviews the gate reads, the built-in is not, and the denial names ours', () => {

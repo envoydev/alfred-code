@@ -4,7 +4,7 @@
 // fact that fails it. Pure: the gate gathers the facts, this file only judges them.
 import { WIP_BRANCH_RE } from './plan-status-wip.mts';
 import {
-    ADD_PATH_BAD, ADD_SUB, BRANCH_CREATE_FLAG, CURRENT_FOLDER, DIRECT_VERB_RE, END_OF_OPTIONS, GIT_ENV_RE, GIT_WORD, HEAD_REF, HEAD_SWITCHERS, HEAD_WORDS, HEADS_PREFIX, MESSAGE_FLAG, PREVIOUS_BRANCH, PREVIOUS_BRANCH_AS_REF, PREVIOUS_BRANCH_REF, PUSH_ALL_FLAG, PUSH_DELETE_FLAG, PUSH_VALUE_FLAGS, REPO_FLAG_RE,
+    ADD_PATH_BAD, ADD_SUB, BRANCH_CREATE_FLAG, CURRENT_FOLDER, DIRECT_VERB_RE, END_OF_OPTIONS, GIT_ENV_RE, GIT_WORD, HEAD_REF, HEAD_SWITCHERS, HEAD_WORDS, HEADS_PREFIX, MESSAGE_FLAG, PREVIOUS_BRANCH, PREVIOUS_BRANCH_AS_REF, PREVIOUS_BRANCH_REF, PUSH_ALL_FLAG, PUSH_DELETE_FLAG, PUSH_VALUE_CLUSTER, PUSH_VALUE_FLAGS, REPO_FLAG_RE,
     REMOTES_PREFIX_RE, REPO_FLAG, REPO_FLAG_EQUALS, REVISION_SUFFIX_RE, SUBJECT_SHOWN_MAX, TAGS_PREFIX, WIP_SUBJECT_PREFIX,
 } from './guard-ungated-commit-wip-constants.mts';
 import type { PushRef, PushTargets, WipCall, WipFacts, WipHit, WipTarget } from './guard-ungated-commit-wip-types.mts';
@@ -68,6 +68,20 @@ export function pushPositionals(argv: string[]): string[]
         if (!a.startsWith('-')) words.push(a);
     }
     return words;
+}
+
+// Whether a push's own flags delete: a delete flag among the words that are not an option's value (the next word of a value flag, the rest of `-o<value>`) and before `--`.
+export function pushDeletes(argv: string[]): boolean
+{
+    for (let i = 0; i < argv.length; i++)
+    {
+        const a = String(argv[i]);
+        if (a === END_OF_OPTIONS) break;
+        if (PUSH_VALUE_FLAGS.includes(a)) { i++; continue; }
+        if (PUSH_VALUE_CLUSTER.test(a)) continue;
+        if (PUSH_DELETE_FLAG.test(a)) return true;
+    }
+    return false;
 }
 
 // The value of a push's `--repo` flag (`--repo=<r>` or `--repo <r>`), or null.

@@ -461,7 +461,14 @@ try {
   }
 } catch (e) {
   refuseTimedOut(e, ctx.payload);
-  process.exit(0); // not a git repo / git unavailable - never block on our own failure
+  // Outside a repository there is nothing to measure or to gate. Inside one, a failed measure (an unborn HEAD is measured against
+  // the empty tree, so only a failure of that too reaches here) refuses the commit as unmeasured - a first commit is normal work,
+  // and a failure path that let it through would leave it ungated.
+  if (!ctx.gitTop) process.exit(0);
+  blockCall(ctx.payload, 'route',
+    'Blocked: git commit - the change this commit takes in could not be measured here (git failed reading the staged change), so it is gated as a large one.\n' +
+      'Write the gate receipt for it (run the checkpoint, habits-commit-checkpoint, then scripts/receipt.js commit), or ask the user to run the commit themselves.',
+    'run the checkpoint (habits-commit-checkpoint) and write the receipt with scripts/receipt.js commit');
 }
 try { ctx.c = readReceipt(ctx, 'COMMIT-GATE', sessionStartMs(ctx)); } catch (e) {
   refuseTimedOut(e, ctx.payload);

@@ -9,7 +9,7 @@ import { SCAN_LIMIT, headerName, prelude } from './guard-ungated-commit-receipts
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { git } from './guard-ungated-commit-steps-1.mts';
 import { sessionStart, ledgerRows } from './guard-ungated-commit-steps-4.mts';
-import { lineFinding, commitScope, measure, commitSet } from './guard-ungated-commit-steps-3.mts';
+import { lineFinding, commitScope, measure, commitSet, barBase, commitSetOn } from './guard-ungated-commit-steps-3.mts';
 const require = createRequire(import.meta.url);
 
 // Whether this session's block ledger already holds this guard's row with the same first line (card item 6). Unreadable: no.
@@ -25,7 +25,13 @@ export function sameBlockSeen(ctx: UngatedCommitContext, head: string) {
 
 export function barSet(ctx: UngatedCommitContext) {
   if (ctx.barSetCache) return ctx.barSetCache;
-  git(ctx, 'rev-parse --verify -q HEAD');
+  const base0 = barBase(ctx);
+  if (base0 !== 'HEAD') {
+    // No commit yet: nothing earlier in the session to count, so the commit's own set against the empty tree is the bar.
+    const first = commitSetOn(ctx, base0);
+    ctx.barSetCache = { top: first.top, tracked: new Map(first.tracked), untracked: first.untracked, own: first, head: '', base: '', amendOf: null };
+    return ctx.barSetCache;
+  }
   const since = sessionStart(ctx);
   if (!since) {
     ctx.barSetCache = { ...measure(ctx, null), own: null };

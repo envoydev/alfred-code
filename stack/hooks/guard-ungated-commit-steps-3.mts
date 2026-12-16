@@ -46,7 +46,6 @@ function sentSources(ctx: UngatedCommitContext): { branches: boolean, tags: bool
   if (!ctx.publishMatch || !ctx.publishMatch.git) return { branches: false, tags: false, revs: ['HEAD'] };
   if (ctx.publishMatch.hidden || !pushes.length || pushes.some((c) => c.opaque)) return { branches: true, tags: true, revs: ['HEAD'] };
   const wip = require('./guard-ungated-commit-wip.mts') as typeof import('./guard-ungated-commit-wip.mts');
-  const { PUSH_DELETE_FLAG } = require('./guard-ungated-commit-wip-constants.mts') as typeof import('./guard-ungated-commit-wip-constants.mts');
   const revs: string[] = [];
   let branches = false;
   let tags = false;
@@ -57,7 +56,7 @@ function sentSources(ctx: UngatedCommitContext): { branches: boolean, tags: bool
     if (found.kind === 'all') { branches = true; continue; }
     const named = found.targets.map((t) => t.src);
     // a tag source, or a source sent to a tag (`<src>:refs/tags/x`), which pushTargets drops; a delete sends no commit, whatever it names
-    if (!argv.some((a) => PUSH_DELETE_FLAG.test(a))) {
+    if (!wip.pushDeletes(argv)) {
       for (const spec of wip.pushPositionals(argv).slice(1)) {
         const body = spec.replace(/^\+/, '');
         const cut = body.indexOf(':');
@@ -301,7 +300,7 @@ export function commitScope(ctx: UngatedCommitContext) {
 // whole tree, else the index plus what `-a`, a chained `git add` or the named paths (`--only` / `--include`) take in.
 // Left out: the docs root, the data root's state/ (the receipt lives there) and statistics/, and what was untracked when
 // the change began.
-export function measure(ctx: UngatedCommitContext, scope: Scope | null): CommitSet {
+export function measure(ctx: UngatedCommitContext, scope: Scope | null, base = 'HEAD'): CommitSet {
   const top = ctx.gitTop || ctx.root;
   const real = (p: string) => { try { return fs.realpathSync.native(p); } catch { return p; } };
   const realRoot = real(ctx.root);
@@ -329,16 +328,16 @@ export function measure(ctx: UngatedCommitContext, scope: Scope | null): CommitS
     }
   };
   if (!scope) {
-    numstat(['diff', 'HEAD'], []);
+    numstat(['diff', base], []);
     others([]);
   } else if (scope.mode === 'only') {
-    numstat(['diff', 'HEAD'], scope.commitPaths);
+    numstat(['diff', base], scope.commitPaths);
     if (scope.untracked || scope.paths.length) others(scope.commitPaths);
   } else {
     numstat(['diff', '--cached'], []);
-    if (scope.mode === 'include') numstat(['diff', 'HEAD'], scope.commitPaths);
-    if (scope.tracked) numstat(['diff', 'HEAD'], []);
-    else if (scope.paths.length) numstat(['diff', 'HEAD'], scope.paths);
+    if (scope.mode === 'include') numstat(['diff', base], scope.commitPaths);
+    if (scope.tracked) numstat(['diff', base], []);
+    else if (scope.paths.length) numstat(['diff', base], scope.paths);
     if (scope.untracked) others([]);
     else if (scope.paths.length) others(scope.paths);
   }
@@ -351,22 +350,37 @@ export function measure(ctx: UngatedCommitContext, scope: Scope | null): CommitS
 // moves the index some other way - `git rm`, `git mv`, `git stash pop`, ...), and when named paths resolve to
 // nothing while the tree is dirty - a set the guard could not place, never an empty commit. An unborn HEAD throws, as
 // `git diff HEAD` always did. Its callers each meet that throw their own way: judgeReceipt's answered: check refuses the receipt,
-// the count checks and the receipt-mtime check read nothing, batchProblem keeps the commits alone, and barSet fails open as before;
+// the count checks and the receipt-mtime check read nothing, batchProblem keeps the commits alone, and barSet measures the first commit against the empty tree (`barBase`);
 // editedAfterReview and changedSince read the same set, and the throw reaches their callers.
 // A command with no commit in it measures the whole tree here, though no publish check asks it to.
 export function commitSet(ctx: UngatedCommitContext) {
   if (ctx.commitSetCache) return ctx.commitSetCache;
   git(ctx, 'rev-parse --verify -q HEAD');
+  ctx.commitSetCache = commitSetOn(ctx, 'HEAD');
+  return ctx.commitSetCache;
+}
+
+// What the commit bar measures against: HEAD, or - while the repository holds no commit yet - the empty tree, so a first
+// commit is judged by what it adds, as any other is. Outside a repository, or when the empty tree cannot be read either,
+// it throws: the caller refuses the call as unmeasured, or passes it outside a repository.
+export function barBase(ctx: UngatedCommitContext): string {
+  try { git(ctx, 'rev-parse --verify -q HEAD'); return 'HEAD'; } catch (e) {
+    if (ctx.gitTimedOut(e) || !ctx.gitTop) throw e;
+  }
+  return execFileSync(...ctx.gitSafe(['hash-object', '-t', 'tree', '--stdin'], { cwd: ctx.root, input: '', timeout: ctx.gitTimeout(), stdio: ['pipe', 'pipe', 'ignore'] })).toString().trim();
+}
+
+// `commitSet`'s measure over a given base, never cached: a set read off the empty tree is no answer for the callers that need a HEAD.
+export function commitSetOn(ctx: UngatedCommitContext, base: string): CommitSet {
   // A push alone (or a merge) names no commit: `commitMatch` is null, and the whole tree stands in, as for an opaque one.
   const match = ctx.commitMatch as CommitMatch | null;
   const moved = !!match && ctx.calls.some((c) => c.at < match.index && INDEX_MOVER.has(c.sub));
   const scope = !match || match.opaque || moved ? null : commitScope(ctx);
-  let set = measure(ctx, scope && !scope.unknown ? scope : null);
+  let set = measure(ctx, scope && !scope.unknown ? scope : null, base);
   if (scope && !scope.unknown && !scope.messageOnly && !set.count && (scope.paths.length || scope.commitPaths.length)) {
-    const tree = measure(ctx, null);
+    const tree = measure(ctx, null, base);
     if (tree.count) set = tree;
   }
   set.opaqueWord = scope && scope.unknown && scope.opaqueWord ? scope.opaqueWord : '';
-  ctx.commitSetCache = set;
   return set;
 }

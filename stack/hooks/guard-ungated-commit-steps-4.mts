@@ -397,7 +397,7 @@ export function ledgerRows(ctx: UngatedCommitContext, head: string, since: strin
 // A trivial pass writes its row: this commit's own files, each with its churn (an untracked file's line count) - unless
 // a receipt covers the commit, which then adds nothing to the bar.
 export function recordTrivial(ctx: UngatedCommitContext, set: BarSet) {
-  if (!set.own || !sessionId(ctx) || (!(ctx.commitMatch as CommitMatch).opaque && commitScope(ctx).dryRun)) return;
+  if (!set.own || !set.base || !sessionId(ctx) || (!(ctx.commitMatch as CommitMatch).opaque && commitScope(ctx).dryRun)) return;
   try {
     const c = readReceipt(ctx, 'COMMIT-GATE', sessionStartMs(ctx));
     if ((c.waived || c.verified) && !c.problem) return;
