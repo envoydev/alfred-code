@@ -118,6 +118,18 @@ test('A4: check 61 counts each flow skill\'s templates in SKILL.md itself, so re
     assert.match(lintFlowAskPresence({ ...texts, 'task-solve': undefined }).join('\n'), /task-solve\/SKILL\.md/, 'a missing SKILL.md is red');
 });
 
+// Final fix wave T12/T13 M2: the counter counts closed fences only, so a pinned SKILL.md whose last template lost its closing line reads one short.
+test('A4: a flow skill whose last ask template is left unterminated goes red', () => {
+    const name = 'task-solve-cross';
+    const original = fs.readFileSync(path.join(SKILLS, name, 'SKILL.md'), 'utf8');
+    const lastFence = original.lastIndexOf('```ask');
+    const close = original.indexOf('```', lastFence + 6);
+    assert.ok(lastFence >= 0 && close > lastFence, 'the last template has a closing fence');
+    const open = original.slice(0, close) + original.slice(close + 3);
+    assert.deepStrictEqual(lintFlowAskPresence({ [name]: original }).filter((f) => f.includes(`${name}/SKILL.md`)), [], 'closed, it passes');
+    assert.match(lintFlowAskPresence({ [name]: open }).join('\n'), new RegExp(`${name}/SKILL\\.md: carries \\d+ \`ask\` template`), 'unterminated, it is one short');
+});
+
 test('A4: the three flow skills each carry ask templates, and every one passes check 61', () => {
     // audit 2026-10-14 SKF-06: the three loops, task-implement and task-build-from-scratch joined - auto-mode answers only a marked ask
     assert.deepStrictEqual([...ASK_FLOW_SKILLS].sort(), ['capture-awareness', 'capture-quality', 'habits-adjust-agents-md', 'issue-diagnoser', 'loop-architecture-quality', 'loop-code-quality',

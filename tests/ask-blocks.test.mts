@@ -30,3 +30,13 @@ test('S2: askBlocks reads a question, its options, the marked one and an apostro
     assert.strictEqual(blocks[0]?.index, TEXT.indexOf('```ask'), 'index is where the fence opens');
     assert.deepStrictEqual(askBlocks('no block here\n```js\nx\n```'), []);
 });
+
+// Final fix wave T12/T13 M2: the counter behind the pinned template counts (lint check 61) counts closed fences only, so a pinned file whose last fence
+// lost its closing line reads one template short and goes red.
+test('an unterminated ask fence is no block, so it is not counted', () =>
+{
+    const open = ['```ask', 'Go on?', "- 'Go (Recommended)' - build it", '```', 'Then.', '```ask', 'Stop?', "- 'Stop (Recommended)' - end it"].join('\n');
+    assert.deepStrictEqual(askBlocks(open).map((b) => b.question), ['Go on?'], 'the first, closed fence only');
+    assert.strictEqual(askBlocks(`${open}\n\`\`\``).length, 2, 'closing it makes it a block');
+    assert.deepStrictEqual(askBlocks('```ask\nOnly one?\n- \'Yes (Recommended)\' - ok'), [], 'a lone unterminated fence is none');
+});

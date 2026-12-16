@@ -1456,6 +1456,15 @@ test('seed plan: --print-plan over a project with cut plugins prints no removal 
 });
 
 const HOOK_ENGINES = ['docs.js', 'docs-command.mts', 'docs-base.mts', 'docs-sections.mts', 'docs-ctx.mts', 'docs-bind.mts', 'docs-repo.mts', 'docs-files.mts', 'docs-versioning.mts', 'docs-read.mts', 'docs-write.mts', 'docs-refs.mts', 'docs-promote.mts', 'docs-watch.mts', 'docs-scan.mts', 'history.js', 'history-command.mts', 'layout.mts', 'handoff.js', 'handoff-command.mts', 'plan-status.js', 'plan-status-command.mts', 'plan-status-model.mts', 'plan-status-store.mts', 'plan-status-plan.mts', 'plan-status-mutate.mts', 'plan-status-verbs.mts', 'plan-status-view.mts', 'plan-status-time.mts', 'secret-chain.mts', 'secrets-run.js', 'secrets-run-command.mts', 'workspace-file.mts', 'plan-status-wip.mts', 'plan-status-wip-store.mts', 'plan-time.js', 'plan-time-command.mts', 'plan-time-steps.mts', 'plan-time-constants.mts', 'plan-time-types.mts', 'model-windows.json', 'package.json', 'layout-plans.mts', 'layout-chain.mts', 'layout-variables.mts', 'layout-memory.mts', 'layout-docs-memory.mts', 'workspace-file-types.mts', 'workspace-file-checks.mts', 'workspace-file-legacy.mts', 'history-base.mts', 'history-start.mts'];
+
+// The one-word docs part name is load-bearing in four places (the missing-engine match in docs-session-command.mts, docs-session.test.mts,
+// awareness-state.test.mts, flow-skill-prose-flows.test.mts): a docs engine part named otherwise slips past each of them.
+test('every docs-* engine part is named docs-<one word>.mts', () =>
+{
+    const parts = HOOK_ENGINES.filter((f) => /^docs-/.test(f));
+    assert.ok(parts.length > 10, 'the docs engine parts are listed');
+    assert.deepStrictEqual(parts.filter((f) => !/^docs-[a-z]+\.mts$/.test(f)), [], 'a docs engine part with a digit or a second word in its name');
+});
 function hooksRouteSandbox(prefix: string, selection = 'skill markdown-style\n')
 {
     const work = fs.mkdtempSync(path.join(os.tmpdir(), prefix));

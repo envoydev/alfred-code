@@ -13,7 +13,8 @@ isolateHookSuite({ ownTmp: true });   // its asks write relay records under the 
 
 const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-secret-value.js');
 // The guard's source files: the thin entry plus the command and every part split out of it (a negative read must reach all of them).
-const secretGuardFiles = (): string[] => ['guard-secret-value.js', ...fs.readdirSync(path.dirname(HOOK)).filter((f) => /^guard-secret-value-[a-z-]+\.mts$/.test(f)).sort()];
+const secretGuardFiles = (): string[] => ['guard-secret-value.js', ...fs.readdirSync(path.dirname(HOOK)).filter((f) => /^guard-secret-value-[a-z0-9-]+\.mts$/.test(f)).sort()];
+test('final fix wave I3: the negative source reads reach a part named with a digit', () => assert.ok(secretGuardFiles().includes('guard-secret-value-steps-2.mts')));
 const secretGuardText = (): string => secretGuardFiles().map((f) => fs.readFileSync(path.join(path.dirname(HOOK), f), 'utf8')).join('\n');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-secret-'));
 // Every guard appends a block row under `<root>/<data root>/statistics/hook-blocks/`, and the root falls back
