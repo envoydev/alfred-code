@@ -310,6 +310,8 @@ test('only the two dispatchers, the secret guard\'s read row, the MCP commit gat
     // audit 2026-10-30 HK-21: the file dispatcher carries it too; hooks audit 2026-11-19 B6-S3: so does the secret guard's own
     // filesystem-server read row, the same read the file dispatcher refuses on failure
     const secretRead = block.PreToolUse?.find((b) => b.hooks.some((h) => scriptOf(h) === 'guard-secret-value.js'));
+    // T4b: the secret guard's ReadMcpResourceTool row is its second block row - a resource read that cannot be judged is refused like a file-server read
+    const secretResource = block.PreToolUse?.find((b) => b.matcher === 'ReadMcpResourceTool' && b.hooks.some((h) => scriptOf(h) === 'guard-secret-value.js'));
     // the run-dir, layer-table and MCP commit gates (the user's pick, 2026-12-09): the commit gate's own `^mcp__.*` row
     const commitGate = block.PreToolUse?.find((b) => b.hooks.some((h) => scriptOf(h) === 'guard-ungated-commit.js'));
     // the web-command guard's screen row (the plan's ruling): a crash would let a terminal paste through; its record row stays open
@@ -317,18 +319,18 @@ test('only the two dispatchers, the secret guard\'s read row, the MCP commit gat
     const webMcpShell = webRows.find((b) => /PowerShell\|Shell/.test(b.matcher ?? ''));
     const webScreen = webRows.find((b) => b !== webMcpShell);
     assert.deepStrictEqual(flagged.sort(), [`PreToolUse ${dispatcher.MATCHER} block shell-guards.js`, `PreToolUse ${fileDispatcher.MATCHER} block file-guards.js`,
-        `PreToolUse ${secretRead?.matcher} block guard-secret-value.js`, `PreToolUse ${commitGate?.matcher} block guard-ungated-commit.js`,
+        `PreToolUse ${secretRead?.matcher} block guard-secret-value.js`, `PreToolUse ${secretResource?.matcher} block guard-secret-value.js`, `PreToolUse ${commitGate?.matcher} block guard-ungated-commit.js`,
         `PreToolUse ${webScreen?.matcher} block guard-web-command.js`, `PreToolUse ${webMcpShell?.matcher} block guard-web-command.js`].sort());
     const core = JSON.stringify(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'plugin-entries.json'), 'utf8')));
-    // The generated entry carries it on eight rows: the two dispatchers, the secret guard's read row, the commit gate's MCP row, the
+    // The generated entry carries it on nine rows: the two dispatchers, the secret guard's read row and its ReadMcpResourceTool row, the commit gate's MCP row, the
     // web-command guard's screen row and MCP shell row, and the two Bash rows of the setup-plugin gates (run-dir-gate, guard-layer-table). The
     // layer-table's AskUserQuestion rows keep none.
-    assert.strictEqual((core.match(/"onFailure":"block"/g) || []).length, 8, 'the generated entry carries it on eight rows');
+    assert.strictEqual((core.match(/"onFailure":"block"/g) || []).length, 9, 'the generated entry carries it on nine rows');
     const entry = (JSON.parse(core) as { entries: { hooks: Record<string, { matcher?: string; hooks: { args?: string[]; onFailure?: string; timeout?: number }[] }[]> }[] }).entries[0];
     const blocking = Object.entries(entry?.hooks ?? {}).flatMap(([event, groups]) => groups.flatMap((g) => g.hooks.filter((h) => h.onFailure === 'block')
         .map((h) => `${event} ${g.matcher} ${(h.args ?? []).join(' ').replace(/^\$\{CLAUDE_PLUGIN_ROOT\}\/(stack|setup-plugin)\/hooks\//, '')}`)));
     assert.deepStrictEqual(blocking.sort(), [`PreToolUse ${dispatcher.MATCHER} shell-guards.js`, `PreToolUse ${fileDispatcher.MATCHER} file-guards.js`,
-        `PreToolUse ${secretRead?.matcher} guard-secret-value.js`, 'PreToolUse ^mcp__.* guard-ungated-commit.js', 'PreToolUse Bash guard-layer-table.js', 'PreToolUse Bash run-dir-gate.js',
+        `PreToolUse ${secretRead?.matcher} guard-secret-value.js`, `PreToolUse ${secretResource?.matcher} guard-secret-value.js`, 'PreToolUse ^mcp__.* guard-ungated-commit.js', 'PreToolUse Bash guard-layer-table.js', 'PreToolUse Bash run-dir-gate.js',
         `PreToolUse ${webScreen?.matcher} guard-web-command.js`, `PreToolUse ${webMcpShell?.matcher} guard-web-command.js`].sort());
     const askRows = (entry?.hooks.PreToolUse ?? []).filter((g) => g.matcher === 'AskUserQuestion').flatMap((g) => g.hooks);
     assert.ok(askRows.length > 0 && askRows.every((h) => h.onFailure === undefined), 'the layer-table AskUserQuestion rows keep the default');

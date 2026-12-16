@@ -24,7 +24,7 @@ import { ENTRY_FILE, docsRootEnv } from './guard-secret-value-base.mts';
 import { eventIs, msOr } from './guard-secret-value-collect.mts';
 import { otherPairs } from './guard-secret-value-pairs.mts';
 import { anchorDirs, candidatePaths, realOf, resolveFile } from './guard-secret-value-paths.mts';
-import { ENCODE_VERBS, FETCH_STEP_RE, FS_CARRY_TOOL, FS_READ_TOOL, MASKER_FLOOR, atFloor, clientVersion, fsCarry, isCompare, isStoreName, namedBy, presenceHint, shellEntries, shortLivedRow, storeCarry, storeNameTests, storeRefusal, walkCredentialFile } from './guard-secret-value-scan.mts';
+import { ENCODE_VERBS, FETCH_STEP_RE, FS_CARRY_TOOL, FS_EDIT_TOOL, FS_READ_TOOL, MASKER_FLOOR, RESOURCE_TOOL, atFloor, clientVersion, fsCarry, isCompare, isStoreName, namedBy, presenceHint, resourceFile, shellEntries, shortLivedRow, storeCarry, storeNameTests, storeRefusal, walkCredentialFile } from './guard-secret-value-scan.mts';
 import { dataRootRel, sensitiveChain } from './guard-secret-value-stores.mts';
 import { HOME_CREDENTIALS, secretIn } from './guard-secret-value-text.mts';
 import { KEY_FILE, LEGACY_SECRETS_FILE, SECRET_SHAPE, TEMPLATE_FILE, baseOf, embeddedCredential, isLive, storeValueMasked } from './guard-secret-value-words.mts';
@@ -404,20 +404,30 @@ if (guardSecretValueState.payload.tool_name === 'Read') {
   if (key && isStoreName(realOf(file))) refuse('route', `Blocked: Read of ${file}, which holds a credential under \`${key}\`.\n` + presenceHint(file), `node "${ENTRY_FILE}" --redacted "${file}"`);
   if (key) askOrDeny(file, key);
 }
-if (FS_READ_TOOL.test(String(guardSecretValueState.payload.tool_name || ''))) {
-  const many = /__read_multiple_files$/.test(String(guardSecretValueState.payload.tool_name));
+// The Read judgement of one path a filesystem server or a resource read returns: a credential in the file, or the store, is refused.
+const refuseFsRead = (p: unknown, window: { offset: number, limit: number } | null) => {
+  const file = resolveFile(String(p || ''));
+  const key = file && secretIn(file, window);
+  if (!key) return;
+  global.BLOCK_DETAIL = { branch: 'mcp-file-read', matched: pathMod.basename(file).slice(0, 40) };
+  refuse('route', `Blocked: ${String(guardSecretValueState.payload.tool_name).replace(/^mcp__.+__/, '')} of ${file}, which holds a credential under \`${key}\` - a`
+    + ` filesystem server returns the file's text to the chat, the same value read a Read is refused.\n` + presenceHint(file), `node "${ENTRY_FILE}" --redacted "${file}"`);
+};
+const toolName = String(guardSecretValueState.payload.tool_name || '');
+if (FS_READ_TOOL.test(toolName)) {
+  const many = /__read_multiple_files$/.test(toolName);
   const paths = many ? (Array.isArray(input.paths) ? input.paths : []) : [input.path];
   const head = Number(input.head);
   const window = !many && Number.isInteger(head) && head > 0 ? { offset: 1, limit: head } : null;
-  for (const p of paths.slice(0, 50)) {
-    const file = resolveFile(String(p || ''));
-    const key = file && secretIn(file, window);
-    if (key) {
-      global.BLOCK_DETAIL = { branch: 'mcp-file-read', matched: pathMod.basename(file).slice(0, 40) };
-      refuse('route', `Blocked: ${String(guardSecretValueState.payload.tool_name).replace(/^mcp__.+__/, '')} of ${file}, which holds a credential under \`${key}\` - a`
-        + ` filesystem server returns the file's text to the chat, the same value read a Read is refused.\n` + presenceHint(file), `node "${ENTRY_FILE}" --redacted "${file}"`);
-    }
-  }
+  for (const p of paths.slice(0, 50)) refuseFsRead(p, window);
+}
+// edit_file (a dryRun or not) and a `file:` resource read are two more routes onto the same text (T4b). A `file:` uri that
+// names no path (resourceFile null) is refused with the store's message - a throw never reads as 'no file'.
+if (FS_EDIT_TOOL.test(toolName)) refuseFsRead(input.path, null);
+if (RESOURCE_TOOL.test(toolName)) {
+  const named = resourceFile(input.uri);
+  if (named === null) { global.BLOCK_DETAIL = { branch: 'mcp-resource-uri' }; refuse('route', storeRefusal(), `run the command that needs the values through the runner: node "${ENTRY_FILE}" --with-sensitive -- "<command line>"`); }
+  if (named !== undefined) refuseFsRead(named, null);
 }
 // A filesystem server's copy_file / move_file (batch 74): the store or a key file carried to a path the chat can read. The
 // source is judged as the shell copy's operand is (fsCarry), with the same refusal; it needs no shell-writes.mts, so a

@@ -2,6 +2,7 @@
 // Moved out of guard-secret-value-command.mts unchanged (file-splits plan, task A8); its functions include shellEntries, namedBy, storeCarry and walkCredentialFile.
 import fs from 'node:fs';
 import pathMod from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { createRequire } from 'node:module';
 import { guardSecretValueState } from './guard-secret-value-state.mts';
 import type { Payload, ShellEntry, ShortLink, ToolInput } from './guard-secret-value-types.mts';
@@ -211,6 +212,24 @@ export function storeNameTests(text: string): { MENTION: RegExp, BARE: RegExp, R
 // base64 of any file, a `.env` included), and `read_multiple_files` by `paths` (the server's README). Each path takes the Read judgement, a `head` as a window from line 1; matched by the tool's
 // name under any registration, since the stack ships no server. A listing or a file's facts print no content.
 export const FS_READ_TOOL = /^mcp__.+__(?:read_file|read_text_file|read_multiple_files|read_media_file)$/;
+
+// Two more read routes onto the same file (T4b, the Task 4 review's O1 and O2). A filesystem server's edit_file returns lines of
+// the file it cannot edit - the closest match of a failed `oldText` with its line numbers, and a `dryRun`'s diff with context -
+// so its `path` takes the read judgement. ReadMcpResourceTool reads a file through a server's `file://` resource template, so
+// a `file:` uri takes it on the path the uri names.
+export const FS_EDIT_TOOL = /^mcp__.+__edit_file$/;
+export const RESOURCE_TOOL = /^ReadMcpResourceTool$/;
+// The file a resource uri names: the path (decoded by the platform's own URL parser, never by hand), undefined where the uri is
+// no `file:` uri (another server's resource is no file; a uri that is no string is no call the tool accepts), and null where a
+// `file:` uri cannot be turned into a path - it fails to parse, carries a malformed percent escape or, off Windows, a host. Null
+// is refused by the caller: a throw here must never read as 'no file'.
+export function resourceFile(uri: unknown): string | null | undefined {
+  if (typeof uri !== 'string') return undefined;
+  let url: URL;
+  try { url = new URL(uri); } catch { return /^[\0-\x20]*file:/i.test(uri.replace(/[\t\n\r]/g, '')) ? null : undefined; }
+  if (url.protocol !== 'file:') return undefined;
+  try { return fileURLToPath(url); } catch { return null; }
+}
 
 // The first credential file a content-mode Grep over `root` would print a line of: a file the (glob / type) filters let the
 // search reach, whose text the pattern matches and whose CONTENT holds a credential. Breadth-first in name order, so the same

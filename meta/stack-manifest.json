@@ -746,9 +746,15 @@
     },
     {
       "file": "guard-secret-value.js",
-      "matcher": "^mcp__.+__(read_file|read_text_file|read_multiple_files|read_media_file|copy_file|move_file)$",
+      "matcher": "^mcp__.+__(read_file|read_text_file|read_multiple_files|read_media_file|copy_file|move_file|edit_file)$",
       "event": "",
-      "note": "the fifth read route: a filesystem server the user registers returns a file's text - the Read judgement over tool_input.path (a head as a window) or .paths, matched by the tool's name under any registration (audit 2026-10-30 HK-26); and its copy_file and move_file, whose tool_input.source is judged as the shell cp or mv of it is - the store, a key file or a folder holding the store is refused (batch 74; append_file writes only what the model sends, so it is not wired here)"
+      "note": "the fifth read route: a filesystem server the user registers returns a file's text - the Read judgement over tool_input.path (a head as a window) or .paths, matched by the tool's name under any registration (audit 2026-10-30 HK-26); and its copy_file and move_file, whose tool_input.source is judged as the shell cp or mv of it is - the store, a key file or a folder holding the store is refused (batch 74; append_file writes only what the model sends, so it is not wired here); and its edit_file, whose tool_input.path takes the same Read judgement - a failed edit's error and a dryRun's diff quote the file's lines (T4b)"
+    },
+    {
+      "file": "guard-secret-value.js",
+      "matcher": "ReadMcpResourceTool",
+      "event": "",
+      "note": "the sixth read route (T4b): a resource read returns a file's text when the server's template is file://{+path} - a tool_input.uri on the file: scheme takes the Read judgement on the path the platform's URL parser decodes from it, a file: uri that names no path is refused, any other scheme passes"
     },
     {
       "file": "guard-secret-value.js",

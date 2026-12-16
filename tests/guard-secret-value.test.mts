@@ -6,6 +6,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import url from 'node:url';
 import { askText, blockText, foreignWords, isolateHookSuite, legacyBlock, userPick, verdictOf } from '../scripts/hook-test-env.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite({ ownTmp: true });   // its asks write relay records under the temp dir
@@ -1023,6 +1024,75 @@ test('batch 74: the manifest wires the secret guard on copy_file and move_file',
   const re = new RegExp(row.matcher);
   for (const tool of ['copy_file', 'move_file', 'read_text_file']) assert.ok(re.test(`mcp__filesystem__${tool}`), tool); // mcp-fixture
   assert.ok(!re.test('mcp__filesystem__write_file'), 'write_file stays out'); // mcp-fixture
+});
+
+// T4b (the Task 4 review's O1 and O2): edit_file returns store lines in a failed edit's error and a dryRun's diff, and
+// ReadMcpResourceTool reads any file through a server's file:// resource template. Each takes the read judgement.
+test('T4b: edit_file of the store or a key file is refused, a dryRun included, and a plain file passes', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 't4b-'));
+  fs.mkdirSync(path.join(dir, '.alfred'));
+  const store = path.join(dir, '.alfred', '.secrets');
+  fs.writeFileSync(store, 'DB_HOST=db.internal\n');
+  const keyFile = path.join(dir, '.mcps-secrets');
+  fs.writeFileSync(keyFile, `API_TOKEN=${FAKE_TOKEN}\n`);
+  const plain = path.join(dir, 'plain file.txt');
+  fs.writeFileSync(plain, 'hello\n');
+  const call = (tool: string, input: Payload) => run({ tool_name: tool, tool_input: input, cwd: dir, session_id: 't4b' }, { CLAUDE_PROJECT_DIR: dir });
+  const edit = 'mcp__filesystem__edit_file'; // mcp-fixture
+  const edits = [{ oldText: 'no such line', newText: 'y' }];
+  const missed = call(edit, { path: store, edits });
+  assert.strictEqual(missed.status, 2, 'a non-matching edit of the store');
+  assert.match(missed.stderr, /Blocked: edit_file of .*\.secrets, which holds a credential/);
+  assert.strictEqual(call(edit, { path: store, edits, dryRun: true }).status, 2, 'a dryRun of the store');
+  assert.strictEqual(call(edit, { path: keyFile, edits, dryRun: true }).status, 2, 'a dryRun of a key file');
+  assert.strictEqual(call(edit, { path: '.alfred/.secrets', edits }).status, 2, 'a relative path');
+  assert.strictEqual(call('mcp__plugin_fs_fs__edit_file', { path: store, edits }).status, 2, 'under another registration'); // mcp-fixture
+  assert.strictEqual(call(edit, { path: plain, edits }).status, 0, 'a plain file');
+  assert.strictEqual(call(edit, { edits }).status, 0, 'no path, nothing to judge');
+  assert.strictEqual(call('mcp__filesystem__edit_file_x', { path: store, edits }).status, 0, 'a tool of another name'); // mcp-fixture
+});
+
+test('T4b: a file:// resource read of the store is refused, a plain file and another scheme pass, a bad file: uri is refused', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 't4b-'));
+  fs.mkdirSync(path.join(dir, '.alfred'));
+  const store = path.join(dir, '.alfred', '.secrets');
+  fs.writeFileSync(store, 'DB_HOST=db.internal\n');
+  const keyFile = path.join(dir, '.mcps-secrets');
+  fs.writeFileSync(keyFile, `API_TOKEN=${FAKE_TOKEN}\n`);
+  const plain = path.join(dir, 'plain file.txt');
+  fs.writeFileSync(plain, 'hello\n');
+  const call = (tool: string, input: Payload) => run({ tool_name: tool, tool_input: input, cwd: dir, session_id: 't4b' }, { CLAUDE_PROJECT_DIR: dir });
+  const resource = 'ReadMcpResourceTool';
+  const asUri = (p: string) => url.pathToFileURL(p).href;
+  const read = (uri: unknown) => call(resource, { server: 'files', uri });
+  const refused = read(asUri(store));
+  assert.strictEqual(refused.status, 2, 'a file: uri of the store');
+  assert.match(refused.stderr, /Blocked: ReadMcpResourceTool of .*\.secrets, which holds a credential/);
+  assert.strictEqual(read(asUri(keyFile)).status, 2, 'a file: uri of a key file');
+  assert.strictEqual(read(`file://${path.dirname(store).replace('.alfred', '%2Ealfred')}/%2Esecrets`).status, 2, 'a percent-encoded segment naming the store');
+  assert.strictEqual(read(asUri(store).replace('file:', 'FILE:')).status, 2, 'the scheme in capitals');
+  assert.strictEqual(read(`  ${asUri(store)}`).status, 2, 'a leading space');
+  assert.strictEqual(read(asUri(plain)).status, 0, 'a file: uri of a plain file');
+  assert.strictEqual(read('server://x').status, 0, 'a resource of another scheme');
+  assert.strictEqual(read('https://example.test/.secrets').status, 0, 'an https resource');
+  assert.strictEqual(read(undefined).status, 0, 'no uri');
+  for (const bad of ['file://[', 'file:///%zz', 'file://remote-host/x', ' FILE://[::1']) {
+    const r = read(bad);
+    assert.strictEqual(r.status, 2, `a file: uri that names no path: ${bad}`);
+    assert.match(r.stderr, /sensitive data/, `${bad}: the store's message`);
+  }
+});
+
+test('T4b: the manifest wires the secret guard on edit_file and on ReadMcpResourceTool', () => {
+  const rows = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8')).hooks
+    .filter((h: { file: string }) => h.file === 'guard-secret-value.js') as { matcher: string }[];
+  const fsRow = rows.find((h) => /read_text_file/.test(h.matcher));
+  assert.ok(fsRow, 'the filesystem row');
+  const re = new RegExp(fsRow.matcher);
+  assert.ok(re.test('mcp__filesystem__edit_file'), 'edit_file wired'); // mcp-fixture
+  assert.ok(!re.test('mcp__filesystem__edit_file_x') && !re.test('mcp__filesystem__write_file'), 'anchored, write_file stays out'); // mcp-fixture
+  const resourceRow = rows.find((h) => h.matcher === 'ReadMcpResourceTool');
+  assert.ok(resourceRow, 'a ReadMcpResourceTool row');
 });
 
 // O2 (inventory A): read_media_file reads a file by path like read_file.

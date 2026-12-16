@@ -14,7 +14,7 @@ export const ROUTES: Route[] = [
   { hook: 'guard-protected-force-push.js', event: 'PreToolUse', tools: ['Bash', 'PowerShell', 'Monitor'], deny: true },
   { hook: 'guard-catastrophic-rm.js', event: 'PreToolUse', tools: ['Bash', 'PowerShell', 'Monitor'], deny: true },
   { hook: 'guard-read-whole-file.js', event: 'PreToolUse', tools: ['Read', 'Bash', 'PowerShell', 'Monitor'], deny: true },
-  { hook: 'guard-secret-value.js', event: 'PreToolUse', tools: ['Read', 'Bash', 'PowerShell', 'Monitor', 'Grep'], deny: true },
+  { hook: 'guard-secret-value.js', event: 'PreToolUse', tools: ['Read', 'Bash', 'PowerShell', 'Monitor', 'Grep', 'ReadMcpResourceTool'], deny: true },
   { hook: 'guard-unapproved-dispatch.js', event: 'PreToolUse', tools: ['Task', 'Agent', 'SendMessage'], deny: true },
   // The agent cap's lifecycle halves (ALFRED_CODE_MAXIMUM_RUN_AGENTS, 2026-10-27): a start takes a pending file, a stop marks
   // it - state only, no verdict (declared in UNEXERCISED below).
@@ -36,8 +36,8 @@ export const ROUTES: Route[] = [
   // A file server's read tools, the secret guard's fifth read route (audit 2026-10-30 HK-26): a user-registered
   // filesystem server under any registration name.
   { hook: 'guard-secret-value.js', event: 'PreToolUse', deny: true,
-    pattern: '^mcp__.+__(read_file|read_text_file|read_multiple_files|read_media_file|copy_file|move_file)$',
-    tools: ['filesystem', 'plugin_filesystem_filesystem'].flatMap((s) => ['read_file', 'read_text_file', 'read_multiple_files', 'read_media_file', 'copy_file', 'move_file'].map((t) => `mcp__${s}__${t}`)) },
+    pattern: '^mcp__.+__(read_file|read_text_file|read_multiple_files|read_media_file|copy_file|move_file|edit_file)$',
+    tools: ['filesystem', 'plugin_filesystem_filesystem'].flatMap((s) => ['read_file', 'read_text_file', 'read_multiple_files', 'read_media_file', 'copy_file', 'move_file', 'edit_file'].map((t) => `mcp__${s}__${t}`)) },
   // The same server's write tools (audit 2026-11-03 SYS-02): the cross-project guard on all six (batch 74 added append_file
   // and copy_file), the config guard on the five that change a file's text.
   { hook: 'guard-cross-project-write.js', event: 'PreToolUse', deny: true,

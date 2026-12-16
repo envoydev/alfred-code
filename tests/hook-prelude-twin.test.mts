@@ -32,7 +32,7 @@ type ManifestHook = { file: string; matcher: string };
 function ownRows(file: string): string[]
 {
     const manifest: { hooks: ManifestHook[] } = JSON.parse(fs.readFileSync(new URL('../meta/stack-manifest.json', import.meta.url), 'utf8'));
-    return manifest.hooks.filter((h) => h.file === file && /^(?:@|\^mcp__)/.test(h.matcher)).map((h) => `${file}::${h.matcher}`);
+    return manifest.hooks.filter((h) => h.file === file && /^(?:@|\^mcp__|ReadMcpResourceTool$)/.test(h.matcher)).map((h) => `${file}::${h.matcher}`);
 }
 
 test('HK-02 replay: a dangling shell-guards twin under matcher Nothing no longer stands the plugin dispatcher down', () => {
