@@ -221,13 +221,16 @@ export const FS_EDIT_TOOL = /^mcp__.+__edit_file$/;
 export const RESOURCE_TOOL = /^ReadMcpResourceTool$/;
 // The file a resource uri names: the path (decoded by the platform's own URL parser, never by hand), undefined where the uri is
 // no `file:` uri (another server's resource is no file; a uri that is no string is no call the tool accepts), and null where a
-// `file:` uri cannot be turned into a path - it fails to parse, carries a malformed percent escape or, off Windows, a host. Null
-// is refused by the caller: a throw here must never read as 'no file'.
+// `file:` uri cannot be turned into a path - it fails to parse, carries a malformed percent escape or a host other than
+// `localhost`. The host check is ours, on every platform: fileURLToPath throws on a host off Windows only, and on Windows
+// reads `file://.alfred/.secrets` as the UNC path `\\.alfred\.secrets`, which no stat finds. Null is refused by the caller: a
+// throw here must never read as 'no file'.
 export function resourceFile(uri: unknown): string | null | undefined {
   if (typeof uri !== 'string') return undefined;
   let url: URL;
   try { url = new URL(uri); } catch { return /^[\0-\x20]*file:/i.test(uri.replace(/[\t\n\r]/g, '')) ? null : undefined; }
   if (url.protocol !== 'file:') return undefined;
+  if (url.host !== '' && url.host.toLowerCase() !== 'localhost') return null;
   try { return fileURLToPath(url); } catch { return null; }
 }
 

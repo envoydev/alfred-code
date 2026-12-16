@@ -1083,6 +1083,19 @@ test('T4b: a file:// resource read of the store is refused, a plain file and ano
   }
 });
 
+// Fix round 1, C1: Node's fileURLToPath throws on a host off Windows only, and on Windows turns `file://.alfred/.secrets` into the UNC
+// path `\\.alfred\.secrets`, which no stat finds. The host check is the guard's own, so this holds on every platform.
+test('T4b: resourceFile refuses a file: uri with a host other than localhost, on every platform', async () => {
+  const { resourceFile } = await import('../stack/hooks/guard-secret-value-scan.mts');
+  for (const bad of ['file://.alfred/.secrets', 'file://./.alfred/.secrets', 'file://README.md', 'file://remote-host/x', 'file://[::1]/x', 'FILE://host/.alfred/.secrets', 'file://user@host/x'])
+    assert.strictEqual(resourceFile(bad), null, bad);
+  assert.strictEqual(typeof resourceFile('file:///tmp/x'), 'string', 'an empty host names the path');
+  assert.strictEqual(typeof resourceFile('file://localhost/tmp/x'), 'string', 'localhost names the path');
+  assert.strictEqual(typeof resourceFile('file://LocalHost/tmp/x'), 'string', 'localhost in capitals');
+  assert.strictEqual(resourceFile('server://x'), undefined, 'another scheme');
+  assert.strictEqual(resourceFile('file://['), null, 'a uri that does not parse');
+});
+
 test('T4b: the manifest wires the secret guard on edit_file and on ReadMcpResourceTool', () => {
   const rows = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8')).hooks
     .filter((h: { file: string }) => h.file === 'guard-secret-value.js') as { matcher: string }[];
