@@ -22,12 +22,12 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import * as prelude from '../stack/hooks/hook-prelude.mts';
+import { TEST_FILE } from './gate/constants.mts';
 import { checkoutLedgers, ledgerSnapshot, ledgerGrowth, testGitEnv } from './hook-test-env.mts';
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const PATTERNS = ['scripts/**/*.test.js', 'scripts/**/*.test.mts', 'tests/**/*.test.mts'];
 const TEST_ROOTS = ['scripts', 'tests'];
-const TEST_FILE = /\.test\.(js|mts)$/;
 
 const isTarget = (arg: string): boolean => !arg.startsWith('-') && (/\.[cm]?[jt]s$/.test(arg) || arg.includes('*'));
 
