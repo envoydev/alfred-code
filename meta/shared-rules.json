@@ -8993,6 +8993,160 @@
           "marker": "A line starting `[mode]` is in this turn's context: say that line to the user, word for word, and stop. - No such line (the hooks are off, or this host runs none): say in one line that"
         }
       ]
+    },
+    "settled-status": {
+      "_note": "Audit 2026-12-04 B69-S2 / S72-1: the status words that say a background task is over - completed, done, failed, killed, stopped, cancelled, error, finished - read by the agent cap, the stop contract and the docs gate's live-background check. Three homes because the stop guard loads agent-cap.mts inside a try, so its copy must stand alone, and the docs gate (docs-session-finish.mts) names neither agent-cap nor the stop contract. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/agent-cap.mts",
+        "marker": "export const SETTLED_STATUS = /^(?:completed?|done|failed|killed|stopped|cancell?ed|error|finished)$/i;"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/guard-stop-contract-runs.mts",
+          "marker": "export const SETTLED_STATUS = /^(?:completed?|done|failed|killed|stopped|cancell?ed|error|finished)$/i;"
+        },
+        {
+          "file": "stack/hooks/docs-session-finish.mts",
+          "marker": "const SETTLED_STATUS = /^(?:completed?|done|failed|killed|stopped|cancell?ed|error|finished)$/i;"
+        }
+      ]
+    },
+    "read-stdin-bounded": {
+      "_note": "Audit 2026-12-04 S72-4 / 80:3: the SessionStart/Stop hooks read stdin through a promise that settles once on end, error or a 2 s timeout, so a stdin that never closes cannot hold the hook past its budget. Two homes because forge-session and history-session ship as separate hook files and neither loads the other. The copies differ only in the generic on the promise. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/forge-session-command.mts",
+        "marker": "function readStdinBounded(timeoutMs: number): Promise<string> { return new Promise((resolve) => { let data = ''; let settled = false; const finish = (value: string): void => { if (settled) return; settled = true; clearTimeout(timer); try { process.stdin.pause(); process.stdin.removeAllListeners(); } catch {} resolve(value); }; const timer = setTimeout(() => finish(data), timeoutMs); try { process.stdin.setEncoding('utf8'); process.stdin.on('data', (chunk) => { data += chunk; }); process.stdin.on('end', () => finish(data)); process.stdin.on('error', () => finish(data)); process.stdin.resume(); } catch { finish(''); } }); }"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/history-session-command.mts",
+          "marker": "function readStdinBounded(timeoutMs: number): Promise<string> { return new Promise<string>((resolve) => { let data = ''; let settled = false; const finish = (value: string): void => { if (settled) return; settled = true; clearTimeout(timer); try { process.stdin.pause(); process.stdin.removeAllListeners(); } catch {} resolve(value); }; const timer = setTimeout(() => finish(data), timeoutMs); try { process.stdin.setEncoding('utf8'); process.stdin.on('data', (chunk) => { data += chunk; }); process.stdin.on('end', () => finish(data)); process.stdin.on('error', () => finish(data)); process.stdin.resume(); } catch { finish(''); } }); }"
+        }
+      ]
+    },
+    "deepest-existing-folder": {
+      "_note": "Audit 2026-12-04 B74-S1: a path that may not exist yet is resolved through its deepest existing folder with the rest re-attached, so a symlinked or 8.3-short parent reads the same as a root that resolved long. Three homes because the config guard's helpers, the preferences hook and layout-plans.mts (loaded by every hook as layout.mts) ship apart. layout-plans.mts realpathOrSelf resolves the full path first, as the others do, then climbs the same way; its one extra step is a non-native realpath attempt before the climb, so its marker is its whole function. The cross-project guard's climb (guard-cross-project-write-roots.mts realish) reads a cache first and writes its state cell, so it differs for a reason and is not a site. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/guard-config-protection-helpers.mts",
+        "marker": "export const real = (p: string): string => { const abs = path.resolve(p); const rest: string[] = []; for (let dir = abs; ;) { try { return path.join(fs.realpathSync.native(dir), ...rest); } catch { /* keep climbing */ } const up = path.dirname(dir); if (up === dir) return abs; rest.unshift(path.basename(dir)); dir = up; } };"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/preferences-session-paths.mts",
+          "marker": "export function real(p: string): string { let cur = path.resolve(p); const rest = []; for (;;) { try { return path.join(fs.realpathSync.native(cur), ...rest); } catch { /* not there yet: one folder up */ } const up = path.dirname(cur); if (up === cur) return path.resolve(p); rest.unshift(path.basename(cur)); cur = up; } }"
+        },
+        {
+          "file": "stack/hooks/layout-plans.mts",
+          "marker": "export function realpathOrSelf(p: string): string { try { return fs.realpathSync.native(p); } catch { /* not there */ } try { return fs.realpathSync(p); } catch { /* not there */ } // Not created yet: its deepest existing folder resolved natively, the rest re-attached (an 8.3 parent kept short // while its project resolved long - 2.1.7, the windows-2025 job). const abs = path.resolve(p); const rest: string[] = []; for (let dir = abs; ;) { const up = path.dirname(dir); if (up === dir) return abs; rest.unshift(path.basename(dir)); dir = up; try { return path.join(fs.realpathSync.native(dir), ...rest); } catch { /* keep climbing */ } } }"
+        }
+      ]
+    },
+    "transcript-birth": {
+      "_note": "Audit 2026-12-04 B79-S1: a session's start time is the transcript's birth time, and a birth time equal to its ctime is the file system's fallback and counts as unknown (0). Three homes: the approval stamp reader in the prelude, the dispatch guard (which loads the prelude inside a try) and the commit guard. Each marker is that copy's own statement. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/hook-prelude-approval.mts",
+        "marker": "const born = t.birthtimeMs && t.birthtimeMs !== t.ctimeMs ? t.birthtimeMs : 0;"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/guard-unapproved-dispatch-steps.mts",
+          "marker": "sessionStartMs = st.birthtimeMs && st.birthtimeMs !== st.ctimeMs ? st.birthtimeMs : 0;"
+        },
+        {
+          "file": "stack/hooks/guard-ungated-commit-steps-3.mts",
+          "marker": "return st.birthtimeMs && st.birthtimeMs !== st.ctimeMs ? st.birthtimeMs : 0;"
+        }
+      ]
+    },
+    "approval-stamp-age": {
+      "_note": "Audit 2026-12-04 B79-S2: an auto-run stamp counts for 8 hours and no longer. Two homes: the prelude's autoStampLive and the dispatch guard's own stamp read, which loads the prelude inside a try and so keeps its own constant. The names differ; the value is the rule. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/hook-prelude-approval.mts",
+        "marker": "const AUTO_STAMP_MAX_MS = 8 * 60 * 60 * 1000;"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/guard-unapproved-dispatch-steps.mts",
+          "marker": "const MAX_STAMP_AGE_MS = 8 * 60 * 60 * 1000;"
+        }
+      ]
+    },
+    "mask-min": {
+      "_note": "Audit 2026-12-04 S77-2: the shortest value a run's masker shows as <KEY> is 4 characters (PORT=80 would mask every 80). Three homes because the secret guard's --with-sensitive run, secrets-run.js and secret-chain.js's masker ship apart. The third marker is the masker's signature line, whose `min = 4` default is the value. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/guard-secret-value-stores.mts",
+        "marker": "export const MASK_MIN = 4;"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/secrets-run-command.mts",
+          "marker": "const MASK_MIN = 4;"
+        },
+        {
+          "file": "stack/hooks/secret-chain.mts",
+          "marker": "export function masker(values: Record<string, unknown> | null | undefined, min = 4): (text: unknown) => string"
+        }
+      ]
+    },
+    "untracked-at-start-record": {
+      "_note": "Audit 2026-12-04 S87-2: the record of what was untracked when a session began is named untracked-at-start-<HEAD sha>, the sha 7 to 64 hex characters, else 'unborn'. Four homes: the owner marker pins the name the docs hook builds when it looks the record up in recordUntracked (docs-session-ledger.mts), not the write; the commit guard and the two task-solve spec-check scripts build the same name, and the scripts ship in skill folders and load no hook file. The receipt script builds the name in another form and is not a site. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/docs-session-ledger.mts",
+        "marker": "file = find(`untracked-at-start-${/^[0-9a-f]{7,64}$/.test(head) ? head : 'unborn'}`);"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/guard-ungated-commit-steps-1.mts",
+          "marker": "const name = `untracked-at-start-${/^[0-9a-f]{7,64}$/.test(head) ? head : 'unborn'}`;"
+        },
+        {
+          "file": "stack/skills/task-solve/scripts/spec-check-command.mts",
+          "marker": "const record = `untracked-at-start-${/^[0-9a-f]{7,64}$/.test(head) ? head : 'unborn'}`;"
+        },
+        {
+          "file": "stack/skills/task-solve-cross/scripts/spec-check-command.mts",
+          "marker": "const record = `untracked-at-start-${/^[0-9a-f]{7,64}$/.test(head) ? head : 'unborn'}`;"
+        }
+      ]
+    },
+    "prelude-whole-in": {
+      "_note": "Audit 2026-12-04 SP86-2: a whole number in min..max, else the fallback - the runtime parse of the scoring level, rounds and stall. Two homes because the mode-output-scoring script ships in a skill folder and loads no hook file. The signatures differ (a number against a generic T), so each marker is its own declaration. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/hook-prelude-scoring.mts",
+        "marker": "function wholeIn(value: unknown, min: number, max: number, otherwise: number): number { const s = String(value === undefined || value === null ? '' : value).trim(); if (!/^\\d+$/.test(s)) return otherwise; const n = Number(s); return n >= min && n <= max ? n : otherwise; }"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/mode-output-scoring/scripts/scorecard-values.mts",
+          "marker": "export function wholeIn<T>(value: unknown, min: number, max: number, otherwise: T): number | T { const s = String(value === undefined || value === null ? '' : value).trim(); if (!/^\\d+$/.test(s)) return otherwise; const n = Number(s); return n >= min && n <= max ? n : otherwise; }"
+        }
+      ]
+    },
+    "prelude-safe-session": {
+      "_note": "Audit 2026-12-04 SP86-2: a session id as a folder or file name - every character outside [\\w.-] becomes an underscore and a whole . or .. becomes one - so no id names a path outside the scoring folder (R31). Two homes because the mode-output-scoring script ships in a skill folder and loads no hook file. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/hook-prelude-constants.mts",
+        "marker": "export function safeSession(id: unknown): string { const s = String(id === undefined || id === null ? '' : id).replace(/[^\\w.-]/g, '_'); return /^\\.*$/.test(s) ? '_' : s; }"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/mode-output-scoring/scripts/scorecard-values.mts",
+          "marker": "export function safeSession(id: unknown): string { const s = String(id === undefined || id === null ? '' : id).replace(/[^\\w.-]/g, '_'); return /^\\.*$/.test(s) ? '_' : s; }"
+        }
+      ]
+    },
+    "skill-hook-engine": {
+      "_note": "Audit 2026-12-04 SP86-1: a skill script finds a hook engine in the plugin's hooks folder beside the skills, else in the project's .claude/hooks (a script reached through a link runs from the store, where no engine sits). Two homes because capture-preferences and mode-output-scoring ship apart and load no shared file. The copies differ in shape and each keeps its own text: hookEngine requires every existing copy and returns null, the scorecard finds layout.mts only, takes the first existing copy and throws when none; a missing engine ends the same in both (the loader stays null and the caller degrades: the tools script reads paths alone and returns no docs state, the scorecard reads the plain env and reports the plan engine as not found), and no caller uses the second copy hookEngine loads. preferences-docs.mts and the scorecard's planEngine hold the same lookup inline and are not sites. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/skills/capture-preferences/scripts/tools-base.mts",
+        "marker": "export const hookEngine = <T extends object>(name: string, root: string): T | null => [path.join(import.meta.dirname, '..', '..', '..', 'hooks'), path.join(root, '.claude', 'hooks')].map((d) => path.join(d, name)).filter((f) => fs.existsSync(f)).map((f) => require(f))[0] || null;"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/mode-output-scoring/scripts/scorecard-effects.mts",
+          "marker": "const layoutFile = [path.join(import.meta.dirname, '..', '..', '..', 'hooks'), path.join(process.env.CLAUDE_PROJECT_DIR || process.cwd(), '.claude', 'hooks')].map((d) => path.join(d, 'layout.mts')).find((f) => fs.existsSync(f));"
+        }
+      ]
     }
   }
 }
