@@ -169,7 +169,7 @@ test('runGuard: a nested run restores ALFRED_CODE_GUARD_NESTED and reports the v
     const first = await shell.runGuard(guard, payload, { nested: true });
     assert.strictEqual(process.env.ALFRED_CODE_GUARD_NESTED, undefined, 'unset before, unset after');
     assert.strictEqual(first.verdict && first.verdict.cls, 'route', JSON.stringify(first.verdict));
-    assert.ok(first.verdict.route, 'the verdict carries the route');
+    assert.ok(first.verdict?.route, 'the verdict carries the route');
     assert.strictEqual(globals.BLOCK_VERDICT, undefined);
     process.env.ALFRED_CODE_GUARD_NESTED = 'kept';
     await shell.runGuard(guard, payload, { nested: true });

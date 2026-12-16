@@ -16,7 +16,8 @@ isolateHookSuite({ ownTmp: true }); // RU04: the background note's once-per-acto
 delete process.env.CLAUDE_CODE_ENTRYPOINT; // the runner's own entrypoint (sdk-cli under claude -p) never decides a case - hook-prelude.mts unattended()
 export const HOOKS = path.join(import.meta.dirname, '..', 'stack', 'hooks');
 export const DISPATCH = path.join(HOOKS, 'shell-guards.js');
-export const shell = require('../stack/hooks/shell-guards-command.mts');
+// A top-level await import, after isolateHookSuite and the env lines above: a static import would hoist it before them.
+export const shell = await import('../stack/hooks/shell-guards-command.mts');
 export const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'shell-guards-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
 export const BIG = path.join(import.meta.dirname, 'guard-hooks.test.mts');
@@ -72,7 +73,8 @@ export function run(file: string, payload: object, { cwd, env = {}, args = [] }:
 }
 export type RunResult = ReturnType<typeof run>;
 // The process globals the dispatcher's block code sets and clears; the cases below read them.
-export const globals = globalThis as { BLOCK_DETAIL?: unknown; BLOCK_VERDICT?: { cls?: string }; PARK_ONCE?: Set<string> };
+// typed where the dispatcher declares them (shell-guards-runner.mts), so no cast here
+export const { globals } = await import('../stack/hooks/shell-guards-runner.mts');
 export const bashPayload = (command: string, cwd: string, tool = 'Bash') => ({ session_id: 'sg', hook_event_name: 'PreToolUse', tool_name: tool, tool_input: { command }, cwd });
 export const ledgerRows = (dir: string, session = 'sg'): LedgerRow[] => {
   const f = path.join(dir, '.alfred', 'statistics', 'hook-blocks', `${session}.jsonl`);

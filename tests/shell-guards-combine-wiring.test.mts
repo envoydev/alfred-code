@@ -89,7 +89,7 @@ test('the manifest wires every dispatched guard on the shell tools, and nothing 
   const rows = loadManifest(path.join(import.meta.dirname, '..')).catalogs.hooks.map((row) => row.replace(/::$/, ''));
   for (const g of shell.GUARDS) assert.ok(rows.includes(`${g}.js::Bash|PowerShell|Monitor`), `${g} keeps its own Bash|PowerShell|Monitor catalog row`);
   const onShell = rows.filter((row) => { const m = row.split('::')[1] || ''; return !m.startsWith('@') && /(^|\|)(Bash|PowerShell|Monitor)(\||$)/.test(m); });
-  assert.deepStrictEqual(onShell.filter((row) => !shell.GUARDS.includes(row.split('::')[0]?.replace(/\.js$/, ''))), [], 'a shell-tool wiring outside the dispatcher is a second process per Bash call');
+  assert.deepStrictEqual(onShell.filter((row) => !shell.GUARDS.includes(row.split('::')[0]?.replace(/\.js$/, '') ?? '')), [], 'a shell-tool wiring outside the dispatcher is a second process per Bash call');
   for (const g of shell.GUARDS) assert.ok(fs.existsSync(path.join(HOOKS, `${g}.js`)), `${g}.js exists`);
 });
 test('the core entry launches the dispatcher once on the shell tools, with the summed timeout', () => {
