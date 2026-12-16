@@ -283,12 +283,15 @@ export function measure(ctx: UngatedCommitContext, scope: Scope | null): CommitS
 // tree stands in when the command does not spell the set out (`unknown` above, `git $C`, a chained git call that
 // moves the index some other way - `git rm`, `git mv`, `git stash pop`, ...), and when named paths resolve to
 // nothing while the tree is dirty - a set the guard could not place, never an empty commit. An unborn HEAD throws,
-// as `git diff HEAD` always did, and every caller fails open on it.
+// as `git diff HEAD` always did, and every caller fails open on it. A command with no commit in it (a push alone) is
+// measured on the whole tree too.
 export function commitSet(ctx: UngatedCommitContext) {
   if (ctx.commitSetCache) return ctx.commitSetCache;
   git(ctx, 'rev-parse --verify -q HEAD');
-  const moved = ctx.calls.some((c) => c.at < (ctx.commitMatch as CommitMatch).index && INDEX_MOVER.has(c.sub));
-  const scope = (ctx.commitMatch as CommitMatch).opaque || moved ? null : commitScope(ctx);
+  // A push alone (or a merge) names no commit: `commitMatch` is null, and the whole tree stands in, as for an opaque one.
+  const match = ctx.commitMatch as CommitMatch | null;
+  const moved = !!match && ctx.calls.some((c) => c.at < match.index && INDEX_MOVER.has(c.sub));
+  const scope = !match || match.opaque || moved ? null : commitScope(ctx);
   let set = measure(ctx, scope && !scope.unknown ? scope : null);
   if (scope && !scope.unknown && !scope.messageOnly && !set.count && (scope.paths.length || scope.commitPaths.length)) {
     const tree = measure(ctx, null);

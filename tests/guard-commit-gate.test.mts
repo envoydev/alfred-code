@@ -1690,6 +1690,48 @@ test('H3: a commit-and-push whose PUSH-GATE answered: pick came before the first
   assert.match(r.stderr, /was answered before any review ran in this session/);
 });
 
+// P1 (file-splits): a `git push` ALONE has no commit in the command, so `ctx.commitMatch` is null. The same PUSH-GATE `answered:` pick that
+// came before the first review made `changedSince` read `commitSet`, which read `commitMatch.index` and threw a TypeError: the hook exited 1,
+// which does not block, and the push ran with no gate (the dispatcher turns the throw into exit 1 the same way). A push alone now measures the
+// whole tree, as an opaque commit does.
+function pushAlonePick(pickAfterReview: boolean) {
+  const { dir, git } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'one\n'); git('add', '-A'); git('commit', '-qm', 'second');
+  for (const f of ['a', 'b', 'c']) fs.writeFileSync(path.join(dir, `${f}.txt`), forty());
+  const head = headOf(dir);
+  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Push the fix now?': 'Push now (Recommended)' } } });
+  const review = (ts: string) => ({ type: 'assistant', timestamp: ts, message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } });
+  const rows = pickAfterReview
+    ? [review('2026-10-10T09:17:02Z'), resultRow('2026-10-10T09:18:00Z'), answer('2026-10-10T09:25:41Z')]
+    : [answer('2026-10-10T09:17:02Z'), review('2026-10-10T09:25:41Z'), resultRow('2026-10-10T09:28:00Z')];
+  const tp = writeTranscript(dir, pickAfterReview ? 'push-alone-pick-after' : 'push-alone-pick-before', rows);
+  writeStateReceipt(dir, 'PUSH-GATE', pushReceipt(head, { auth: 'answered: Push now (Recommended)', spec: 'spec: 1 commit', probe: 'live-probe: NOT RUN - fixture' }));
+  return { dir, tp };
+}
+
+test('P1: a push alone whose PUSH-GATE answered: pick came before the first review and a file changed after it asks, not crashes', () => {
+  const { dir, tp } = pushAlonePick(false);
+  const r = gateWith(dir, 'git push', { transcript_path: tp });
+  assert.equal(r.status, 2, `an ask, not a crash (exit 1 ran the push ungated): ${r.stderr.slice(0, 300)}`);
+  assert.doesNotMatch(r.stderr, /TypeError/);
+  assert.match(r.stderr, /was answered before any review ran in this session, and a\.txt, b\.txt, c\.txt changed after it/);
+});
+
+test('P1: a push alone with the same receipt and no file changed after the pick is not asked', () => {
+  const { dir, tp } = pushAlonePick(false);
+  const old = new Date('2026-10-09T00:00:00Z');
+  // the transcript sits untracked in the repo, so it is a file of the tree too
+  for (const f of ['a.txt', 'b.txt', 'c.txt', path.basename(tp)]) fs.utimesSync(path.join(dir, f), old, old);
+  const r = gateWith(dir, 'git push', { transcript_path: tp });
+  assert.equal(r.status, 0, `every file is older than the pick: ${r.stderr.slice(0, 300)}`);
+});
+
+test('P1: a push alone whose pick came after the review keeps its verdict', () => {
+  const { dir, tp } = pushAlonePick(true);
+  const r = gateWith(dir, 'git push', { transcript_path: tp });
+  assert.equal(r.status, 0, `the pick followed the review: ${r.stderr.slice(0, 300)}`);
+});
+
 test('2026-10-22 own reviewers: review-code and review-security are reviews the gate reads, the built-in is not, and the denial names ours', () => {
   const dir = scratchRepo();
   const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
