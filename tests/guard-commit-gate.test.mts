@@ -1920,6 +1920,19 @@ test('final fix wave C1: a tiny first commit gets the verdict a tiny commit over
   assert.equal(gateIn(none, 'git commit -m x'), 0, 'outside any repository there is nothing to measure');
 });
 
+test('round 1 O-1: a first commit that names its paths is scanned for what it adds, as the plain one is', () => {
+  const { dir, git } = unbornRepo(1, () => `const a = '${TOKEN}';\n`);
+  git('add', '-A');
+  const plain = gateFull(dir, 'git commit -m typo');
+  assert.match(plain.stderr, SCAN_BLOCK, 'control: the plain first commit is scanned');
+  for (const c of ['git commit -m typo a.txt', 'git commit -m typo --only a.txt', 'git commit -m typo --include a.txt']) {
+    const r = gateFull(dir, c);
+    assert.equal(r.status, 2, `${c}: ${r.stderr.slice(0, 300)}`);
+    assert.match(r.stderr, SCAN_BLOCK, c);
+    assert.match(r.stderr, /a\.txt:1 - a credential-shaped literal/, c);
+  }
+});
+
 test('2026-10-22 own reviewers: review-code and review-security are reviews the gate reads, the built-in is not, and the denial names ours', () => {
   const dir = scratchRepo();
   const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });

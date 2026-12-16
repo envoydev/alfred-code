@@ -152,15 +152,17 @@ export function stagedFindings(ctx: UngatedCommitContext) {
   const others = (paths: string[]) => list(['ls-files', '--others', '--exclude-standard', ...(paths.length ? ['--', ...paths] : [])]);
   try {
     if (scope.mode === 'only') {
-      out.push(...scanDiff(['diff', 'HEAD'], scope.commitPaths, false));
+      // HEAD, or the empty tree while the repository holds no commit yet: `git diff HEAD` throws there and the scan would keep no hit
+      out.push(...scanDiff(['diff', barBase(ctx)], scope.commitPaths, false));
       // a chained add stages an untracked path first, and the commit then takes it in
       if (scope.untracked || scope.paths.length) scanLoose(others(scope.commitPaths));
       return out;
     }
     const staged = scanDiff(['diff', '--cached'], [], true);
     if (scope.mode === 'include') {
-      const named = new Set(list(['diff', 'HEAD', '--name-only', '--', ...scope.commitPaths]));
-      out.push(...staged.filter((f) => !named.has(f.file)), ...scanDiff(['diff', 'HEAD'], scope.commitPaths, false));
+      const base = barBase(ctx);
+      const named = new Set(list(['diff', base, '--name-only', '--', ...scope.commitPaths]));
+      out.push(...staged.filter((f) => !named.has(f.file)), ...scanDiff(['diff', base], scope.commitPaths, false));
     } else out.push(...staged);
     if (scope.tracked) out.push(...scanDiff(['diff'], [], false));
     else if (scope.paths.length) out.push(...scanDiff(['diff'], scope.paths, false));
