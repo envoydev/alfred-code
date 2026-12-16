@@ -311,7 +311,9 @@ test('blockingStdio: every entry that writes and calls process.exit makes stdio 
         // a part of the Stop contract runs inside guard-stop-contract-command.mts, which loads the prelude before it calls any of them
         || rel === 'scripts/analyze-usage/run.mts' || rel === 'scripts/update-preflight-io.mts' || /^stack\/hooks\/guard-stop-contract-(?:steps|stop)-\d\.mts$/.test(rel)
         // the parts of the secret guard's main run inside guard-secret-value-command.mts, which loads the prelude before it calls any of them
-        || /^stack\/hooks\/guard-secret-value-steps(?:-2)?\.mts$/.test(rel) || isTestFixture(rel, fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+        || /^stack\/hooks\/guard-secret-value-steps(?:-2)?\.mts$/.test(rel)
+        // the entry steps of the fresh-session start guard run inside guard-fresh-session-start-command.mts, which loads the prelude at load time before it calls any of them
+        || rel === 'stack/hooks/guard-fresh-session-start-entry.mts' || isTestFixture(rel, fs.readFileSync(path.join(ROOT, rel), 'utf8'));
     const files: string[] = [];
     const walk = (dir: string): void =>
     {

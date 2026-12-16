@@ -30,3 +30,10 @@ export const legacyFlow = () => nodePath.resolve(projectRoot(), docsRootEnv(), '
 export const COMPACT_NAME = () => `COMPACT-STATE-${String(guardFreshSessionStartState.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_').slice(-80)}`;
 export const COMPACT_STATE = () => (layout ? layout.statePath(projectRoot(), 'sessions', COMPACT_NAME()) : nodePath.join(legacyFlow(), COMPACT_NAME()));
 export const FILES_SHOWN = 50;
+// The idle compaction's line (fresh-session.mts idleCompaction): no full context caused it, so nothing is offered. Claude
+// Code compacts an idle conversation only while it is on the one-hour cache (code.claude.com/docs/en/prompt-caching,
+// 'Compacting the conversation'), so this line and the idle-gap offer's one-hour wait (U16) meet the same gap: the
+// compaction comes first, and the offer reads no context past it.
+export const IDLE_NOTE = "This session was compacted while idle - Claude Code's idle compaction, which runs on the one-hour prompt cache "
+  + 'about an hour after the last reply, before that cache expired - not because the context filled up, so no fresh session is offered. '
+  + 'Continue the work from the summary.';
