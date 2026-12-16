@@ -12,7 +12,7 @@ import { askText, deadlineMs, denyText, egressFindings, elapsedMs, insideRel, is
 import { DATA_EXTS, DEFAULT_DATA_ROOT, DOC_EXTS, DUMP_MIN_BYTES, HOOK_BLOCKS_DIR, HOOK_NAME, LIST_FILE, LIST_NAME, PART, SERVERS_ENV, SESSION_STORES, TEXT_DATA_EXTS, documentVerdict, dumpVerdict, parseSensitivePaths, pathState, piiCounts, sessionStore } from './guard-data-class-pii.mts';
 import type { Ctx, JudgeCtx, Outcome, Prelude, RepoFound, SensitiveLists, SessionStores } from './guard-data-class-types.mts';
 export { DUMP_MIN_BYTES, PII_MIN, HEAD_BYTES, EGRESS_DEADLINE_MS, DATA_EXTS, TEXT_DATA_EXTS, DOC_EXTS, PUBLIC_NAMES, DOC_SERVERS, cardDigits, sessionStore, piiCounts, parseSensitivePaths, globMatch, pathState, dumpVerdict, documentVerdict } from './guard-data-class-pii.mts';
-export { serverOf, judgedTexts, tokensOf, pathCandidates, relativizeTokens, trackedArgv, pathsArgv, namesArgv, pathsFound, namesFound, codeLines, egressFindings, nameCandidates, rewriteBrief, askText, denyText } from './guard-data-class-brief.mts';
+export { serverOf, judgedTexts, tokensOf, pathCandidates, relativizeTokens, trackedArgv, pathsArgv, namesArgv, pathsFound, namesFound, codeLines, egressFindings, nameCandidates, readHead, rewriteBrief, askText, denyText } from './guard-data-class-brief.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./guard-data-class.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);

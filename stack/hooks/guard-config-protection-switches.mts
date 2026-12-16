@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { layout, prelude, reader } from './guard-config-protection-base.mts';
-import { appliedChange, type Edit, foldCase, offListText, real, stripJsonComments, type ToolInput } from './guard-config-protection-helpers.mts';
+import { appliedChange, type Edit, foldCase, offListText, real, stripJsonc, type ToolInput } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import type { Hit, Prelude, Scan, SettingsState, State, Watched, WatchedFile } from './guard-config-protection-types.mts';
 const require = createRequire(import.meta.url);
@@ -114,7 +114,7 @@ const AUTO_RUN_RE = new RegExp(`${AUTO_RUN_KEY}["'\\\\\\s]*[:=]\\s*["']?1(?![\\w
 export function offState(text: unknown): SettingsState | null {
   const src = String(text == null ? '' : text).replace(/^\uFEFF/, '');
   let data = null;
-  for (const t of [src, stripJsonComments(src).replace(/,(\s*[}\]])/g, '$1')]) { try { data = JSON.parse(t); break; } catch { data = null; } }
+  for (const t of [src, stripJsonc(src)]) { try { data = JSON.parse(t); break; } catch { data = null; } }
   if (!data || typeof data !== 'object' || Array.isArray(data)) return null;
   const env = data.env && typeof data.env === 'object' && !Array.isArray(data.env) ? data.env : {};
   const csv = offListText(env);

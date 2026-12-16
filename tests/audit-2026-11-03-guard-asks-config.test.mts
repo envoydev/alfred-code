@@ -35,6 +35,19 @@ test('SYS-01: a write adding a protective guard to the off-list, or setting disa
   assert.equal(configWrite(p, shared, settings({ disableAllHooks: false })).status, 0, 'disableAllHooks false keeps every hook');
 });
 
+test('B74-S2: a commented settings text whose HOOKS_OFF value ends ",}" still names the protective guard', () => {
+  const p = project('b74s2').write([typed('tidy the settings')]);
+  const shared = path.join(p.root, '.claude', 'settings.json');
+  const text = (csv: string): string => `{ // a comment\n "env": { "ALFRED_CODE_HOOKS_OFF": "${csv}" } }`;
+  const off = configWrite(p, shared, text('guard-catastrophic-rm,}'));
+  assert.equal(off.status, 2, `a comment, then a ',}' inside the value\n${off.stderr}`);
+  assert.match(off.stderr, /guard-catastrophic-rm/, 'the denial names the guard');
+  assert.equal(configWrite(p, shared, text('docs-session,}')).status, 0, 'a name outside PROTECTIVE stays a pass');
+  assert.equal(configWrite(p, shared, text('guard-secret-value,]')).status, 2, 'a ",]" inside the value, the same way');
+  assert.equal(configWrite(p, shared, '{ /* a */ "env": { "ALFRED_CODE_HOOKS_OFF": "guard-catastrophic-rm", }, }').status, 2, 'a real trailing comma outside a string is still dropped');
+  assert.equal(configWrite(p, shared, '{ "env": { "NOTE": "see https://example.test/a // not a comment" }, // c\n "x": 1 }').status, 0, 'a // inside a string stays text');
+});
+
 test('SYS-01: the root settings.local.json Claude Code reads for a sub-folder project is watched too', () => {
   const p = project('sys01-root');
   const pkg = path.join(p.root, 'packages', 'app');

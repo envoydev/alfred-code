@@ -18,6 +18,33 @@ export function stripJsonComments(s: string): string {
   return out;
 }
 
+// JSONC's comments and trailing commas removed OUTSIDE strings. Two string-aware passes, so a `//` or `/*` inside a
+// string (`"https://..."`) and a `,}` inside one stay text. A string ends at its closing quote or, unterminated, at
+// the line's end (JSON allows no raw newline in one), so a torn string swallows no later line. The result may still not
+// parse (a truncated file); the caller then reads the pairs.
+export function stripJsonc(text: string): string {
+  const stringEnd = (s: string, i: number): number => { let j = i + 1; while (j < s.length && s[j] !== '"' && s[j] !== '\n') j += s[j] === '\\' ? 2 : 1; return Math.min(j + 1, s.length); };
+  let bare = '';
+  for (let i = 0; i < text.length;) {
+    if (text[i] === '"') { const j = stringEnd(text, i); bare += text.slice(i, j); i = j; continue; }
+    if (text.startsWith('//', i)) { const j = text.indexOf('\n', i); i = j < 0 ? text.length : j; continue; } // the newline stays
+    if (text.startsWith('/*', i)) { const j = text.indexOf('*/', i + 2); bare += ' '; i = j < 0 ? text.length : j + 2; continue; }
+    bare += text[i++];
+  }
+  let out = '';
+  for (let i = 0; i < bare.length;) {
+    if (bare[i] === '"') { const j = stringEnd(bare, i); out += bare.slice(i, j); i = j; continue; }
+    // a comma whose next non-blank character closes an object or array is a trailing comma
+    if (bare[i] === ',') {
+      let j = i + 1;
+      while (j < bare.length && /\s/.test(bare[j] as string)) j++;
+      if (bare[j] === '}' || bare[j] === ']') { i++; continue; }
+    }
+    out += bare[i++];
+  }
+  return out;
+}
+
 // The text the call leaves. An edit is judged on the WHOLE file it leaves: a fragment can cut a setting in half
 // (`<TreatWarningsAsErrors>` -> `<TreatWarningsAsErrors Condition="false">` names no closing tag, so neither side read a
 // pair - audit 2026-10-08). An old_string the file does not hold falls back to the fragments (`applied: false`), the edit
