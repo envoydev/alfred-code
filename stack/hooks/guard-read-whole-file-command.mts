@@ -15,13 +15,14 @@ import os from 'node:os';
 import pathMod from 'node:path';
 import { ENTRY_FILE, blockCall, docsRootEnv, isVar } from './guard-read-whole-file-base.mts';
 import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
-import { CAP, announceRules, escapeRe, rangeCap } from './guard-read-whole-file-rules.mts';
-import type { CdMatch, SpanFile } from './guard-read-whole-file-types.mts';
+import { CAP, escapeRe, rangeCap } from './guard-read-whole-file-rules.mts';
+import type { SpanFile } from './guard-read-whole-file-types.mts';
 import { JudgeBudget, navHint, stripHeredocsOf, treeState } from './guard-read-whole-file-heredoc.mts';
-import { assignsOf, expandWith, globFiles, lineCountOf, namedFindOverCap, resolveLineCount, resolvedPath, sizeOf, smallFiles, smallLiteralLoop } from './guard-read-whole-file-size.mts';
+import { assignsOf, expandWith, globFiles, lineCountOf, namedFindOverCap, resolveLineCount, sizeOf, smallFiles } from './guard-read-whole-file-size.mts';
 import { lineHolding, quoteFilled, redirectedGroups, unquotedMatch, wholeFiles } from './guard-read-whole-file-verbs.mts';
-import { BIG_BYTES, GATED_EXT, LOAD_NAV, THRESHOLD } from './guard-read-whole-file-constants.mts';
-import { GC_BOUND, headTailSpan, segmentSpan, spanFiles } from './guard-read-whole-file-spans.mts';
+import { BIG_BYTES, GATED_EXT, LOAD_NAV, SWEEP_EXT_ANY, THRESHOLD } from './guard-read-whole-file-constants.mts';
+import { segmentSpan, spanFiles } from './guard-read-whole-file-spans.mts';
+import { announceWrites, blankQuoted, capSpansOf, countedFrom, gcFilesOf, sweepLoopOf } from './guard-read-whole-file-entry.mts';
 
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
@@ -118,12 +119,6 @@ const RENDERED_IMAGE = /\.(?:png|jpe?g|gif|webp)$/i;
 // Same extensions, unanchored - a sweep command names its files inside a glob or a loop body,
 // never as the string's own tail, so the anchored form above can never match a command line.
 const GATED_EXT_ANY = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|cs|go|razor|cshtml|xaml|html)\b/i;
-// The SWEEP branch adds `md`. A loop over every SKILL.md in an install is the single most measured
-// dump shape in the collection - 84.1KB from 35 files in one call, 120KB from 46 in another, and
-// the only thing that stopped either was the harness's own persisted-output cap. Markdown is not
-// symbol-navigable, so the single-file size check below deliberately still ignores it: one named
-// `.md` file is a fine read, thirty-five of them in a loop is not.
-const SWEEP_EXT_ANY = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|cs|go|razor|cshtml|xaml|html|md)\b/i;
 // The harness's own output files, read back by the model and never project code: tool results under
 // <config dir>/projects/<project>/<session>/tool-results/, and a session's background task output under
 // <tmp>/claude-<uid>/<project>/<session>/tasks/<id>.output.
@@ -199,16 +194,7 @@ if (guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.is
   // name the files whose conventions the session needs, and none of them reaches the checks below.
   // ... plus the write targets shell-writes.mts reads, an interpreter script's own writes among them (`p = '<file>'` then
   // `open(p, 'w')` in a `python3 - <<'EOF'` splice - audit 2026-10-10, session 5e550066: 14 such edits drew no notice).
-  try {
-    let extra: Array<[string, number]> = [];
-    let cds: CdMatch[] = [];
-    if (guardReadWholeFileState.shellWrites) {
-      const scan = guardReadWholeFileState.shellWrites.scanShell(String((guardReadWholeFileState.payload.tool_input || {}).command || ''), {});
-      extra = scan.targets.filter((t) => !t.unknown).map((t) => ([scan.expandVars(String(t.raw || '')), t.index] as [string, number])).filter(([t]) => t && !isVar(t));
-      cds = scan.cds || [];
-    }
-    announceRules(stripHeredocsOf(String((guardReadWholeFileState.payload.tool_input || {}).command || '')), extra, cds);
-  } catch { /* an injection never breaks the gate */ }
+  announceWrites();
   try {
   // A heredoc body is DATA, not shell: a plan or checklist that merely DESCRIBES a dangerous
   // command is inert text, and matching it blocks a document write for its own prose (reproduced).
@@ -261,45 +247,7 @@ if (guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.is
   // one audit), and a `done` inside one ends nothing. It is a sweep only when a `cat` in its body reads the
   // loop VARIABLE and a gated extension names what that variable walks - in the `in` list or in the operand
   // itself. Every other loop that happens to mention a `.js` (`node x.js`, a `*.jsonl` ledger) passes.
-  const blankQuoted = (text: string) => {
-    const chars = text.split('');
-    for (const [a, b] of guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.quotedSpans(text) : []) for (let i = a; i < b; i++) if (chars[i] !== '\n') chars[i] = ' ';
-    return chars.join('');
-  };
-  // Does the stage at `from` (quotes blanked) pipe straight into `wc`? Then the sweep prints a count, never the files
-  // (audit 2026-10-20 C28, 5e550092 / 5e550090: eight `... | xargs cat | wc -l`, `find -exec cat {} + | wc -l` and loop
-  // `$(cat $d*.cs | wc -l)` line counts denied as dumps). find's `\;` ends its -exec, not the stage.
-  const countedFrom = (masked: string, from: number) => {
-    for (let i = from; i < masked.length; i++) {
-      const ch = masked[i];
-      if (ch === '\\') { i++; continue; }
-      if (ch === '>' && masked[i - 1] === '2') { i += masked[i + 1] === '&' ? 2 : 0; continue; } // stderr goes elsewhere
-      if (ch === ';' || ch === '&' || ch === '\n' || ch === ')' || ch === '>' || ch === '<') return false;
-      if (ch === '|') return masked[i + 1] !== '|' && /^\s*wc\b/.test(masked.slice(i + 1, i + 40));
-    }
-    return false;
-  };
-  const loop = (() => {
-    const masked = blankQuoted(command);
-    const LOOP_RE = /\bfor\s+([A-Za-z_]\w*)\s+in\b((?:(?!\bdo\b)[\s\S])*?)\bdo\b((?:(?!\bdone\b)[\s\S])*)/dgi;
-    for (const m of masked.matchAll(LOOP_RE)) {
-      const [listFrom, listTo] = ((m.indices as RegExpIndicesArray)[2] as [number, number]);
-      const [bodyFrom, bodyTo] = ((m.indices as RegExpIndicesArray)[3] as [number, number]);
-      const list = command.slice(listFrom, listTo);
-      const body = masked.slice(bodyFrom, bodyTo);
-      for (const c of body.matchAll(/(?:^|[;&|({\n]|\bthen\b|\belse\b)\s*cat\b/g)) {
-        const from = bodyFrom + c.index + c[0].length;
-        const stop = masked.slice(from, bodyTo).search(/[;&|<>)\n]/);
-        const operand = command.slice(from, stop < 0 ? bodyTo : from + stop).trim();
-        // sized per file only when cat reads the variable itself (`cat "$f"`), never a path built on it (`${d}/SKILL.md`)
-        const bare = new RegExp(`^(?:-\\w+\\s+)*["']?\\$(?:\\{${m[1]}\\}|${m[1]}\\b)["']?$`).test(operand);
-        if (new RegExp(`\\$\\{?${m[1]}\\b`).test(operand) && (SWEEP_EXT_ANY.test(list) || SWEEP_EXT_ANY.test(operand))
-          && !(bare && smallLiteralLoop(list)) && !countedFrom(masked, from))
-          return { var: m[1], operand: operand.slice(0, 120) };
-      }
-    }
-    return null;
-  })();
+  const loop = sweepLoopOf(command);
   const sweepM = loop ? null : command.match(/\bfind\b[^\n]*?-exec\s+cat\b[^\n]*/i)?.[0]
     ?? lineHolding(command, /\|\s*xargs\s+(?:-\w+\s+)*cat\b/i);
   if (loop || sweepM) {
@@ -400,24 +348,7 @@ if (guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.is
     // and `git gc` name the word as an argument.
     const gcM = unquotedMatch(seg, hseg, /(?:^\s*|[|(&{"']\s*)(?:get-content|gc|type)\s+((?:(?:-\w+|"[^"]+"|'[^']+'|[^\s;&|<>]+)\s*)+)/i);
     const gcSpans: SpanFile[] = [];
-    if (gcM) {
-      const words = (gcM[1] as string).trim().match(/"[^"]+"|'[^']+'|\S+/g) || [];
-      // A count is a span like head -n / tail -n (B7-RG1): past THRESHOLD lines it is the dump its Bash twin is, and under
-      // it the span joins the range cap; a count that is no number stays a bound, as before.
-      const at = words.findIndex((w) => GC_BOUND.test(w));
-      const countWord = at < 0 ? '' : String(words[at + 1] || '').replace(/^["']|["']$/g, '');
-      const bound = at < 0 ? null : headTailSpan([/^-(?:tail|last)$/i.test((words[at] as string)) ? 'tail' : 'head', '-n', countWord]);
-      if (at < 0 || bound) {
-        for (let k = 0; k < words.length; k++) {
-          const w = (words[k] as string);
-          if (/^-(?:path|literalpath|lp|pspath)$/i.test(w)) continue;
-          if (GC_BOUND.test(w)) { k++; continue; }
-          if (/^-/.test(w)) { if (/^-(?:encoding|delimiter|readcount|filter|include|exclude|stream|credential)$/i.test(w)) k++; continue; }
-          const file = w.replace(/(?<!\))\)+$/, '').replace(/^["']|["']$/g, '');
-          if (bound) gcSpans.push({ f: file, printed: bound, range: bound.range }); else files.push(file);
-        }
-      }
-    }
+    gcFilesOf(gcM, files, gcSpans);
     files.push(...wholeFiles(seg, filled, hseg));
     // A substitution that lists files hands every one to the dump verb (`cat $(find src -name '*.ts')`).
     const subSweep = unquotedMatch(seg, hseg, SUBST_SWEEP);
@@ -492,14 +423,7 @@ if (guardReadWholeFileState.shellWrites ? guardReadWholeFileState.shellWrites.is
       );
     }
     }
-    for (const { f, range } of capSpans) {
-      const at = resolvedPath(f);
-      if (!at) continue;
-      const lc = lineCountOf(at);
-      if (lc <= THRESHOLD) continue;
-      const [a, b] = range(lc);
-      if (b >= a) rangeCap(at, f, lc, a, b);
-    }
+    capSpansOf(capSpans);
   }
   } catch (err) {
     if (!(err instanceof JudgeBudget)) throw err;

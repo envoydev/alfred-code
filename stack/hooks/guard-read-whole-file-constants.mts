@@ -3,6 +3,12 @@
 
 
 export const GATED_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|cs|go|razor|cshtml|xaml|html)$/i;
+// The SWEEP branch adds `md`. A loop over every SKILL.md in an install is the single most measured
+// dump shape in the collection - 84.1KB from 35 files in one call, 120KB from 46 in another, and
+// the only thing that stopped either was the harness's own persisted-output cap. Markdown is not
+// symbol-navigable, so the single-file size check deliberately still ignores it: one named
+// `.md` file is a fine read, thirty-five of them in a loop is not.
+export const SWEEP_EXT_ANY = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|cs|go|razor|cshtml|xaml|html|md)\b/i;
 // Small files are cheap to read whole. 200, not 100: measured across four real
 // sessions (315 blocks), ~71% of blocks hit 100-200-line files where the forced
 // navigation-server detour costs about what the whole-file read would - the guard only pays above 200.
