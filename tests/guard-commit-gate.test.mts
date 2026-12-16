@@ -14,6 +14,7 @@ import { REVIEW_ROW, foreignWords, isolateHookSuite, legacyBlock, reviewedTransc
 import { loadManifest } from '../scripts/install/manifest.mts';
 import { GIT_BUDGET_MS, gitTimedOut } from '../stack/hooks/guard-ungated-commit-command.mts';
 import { must } from '../scripts/test-assert.mts';
+import { realLong } from '../scripts/test-paths.mts';
 import { forty, runIn, scratchRepo } from './auto-run-fixture.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 // ownTmp: the suite and every hook it spawns make their temp dirs under one dir of their own, removed after the run.
@@ -1692,8 +1693,8 @@ test('H3: a commit-and-push whose PUSH-GATE answered: pick came before the first
 
 // P1 (file-splits): a `git push` ALONE has no commit in the command, so `ctx.commitMatch` is null. The same PUSH-GATE `answered:` pick that
 // came before the first review made `changedSince` read `commitSet`, which read `commitMatch.index` and threw a TypeError: the hook exited 1,
-// which does not block, and the push ran with no gate (the dispatcher turns the throw into exit 1 the same way). A push alone now measures the
-// whole tree, as an opaque commit does.
+// which does not block, and the push ran with no gate (through the dispatcher the throw became exit 0 and a non-blocking systemMessage, so the push
+// ran there too). A push alone now measures the whole tree, as an opaque commit does.
 function pushAlonePick(pickAfterReview: boolean) {
   const { dir, git } = pushRepo();
   fs.writeFileSync(path.join(dir, 'b.txt'), 'one\n'); git('add', '-A'); git('commit', '-qm', 'second');
@@ -1730,6 +1731,41 @@ test('P1: a push alone whose pick came after the review keeps its verdict', () =
   const { dir, tp } = pushAlonePick(true);
   const r = gateWith(dir, 'git push', { transcript_path: tp });
   assert.equal(r.status, 0, `the pick followed the review: ${r.stderr.slice(0, 300)}`);
+});
+
+// P1 round 1: an answered: pick before the first review is measured through `commitSet`, whose `git rev-parse --verify -q HEAD` throws on an unborn
+// HEAD and outside a repo. That throw ended the hook with exit 1, which does not block, so the publish ran ungated. The receipt is refused now.
+function unmeasuredPick(kind: 'orphan' | 'norepo') {
+  const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), `p1-${kind}-`)));
+  if (kind === 'orphan') { spawnSync('git', ['init', '-q', dir], { encoding: 'utf8' }); fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n'); }
+  const answer = { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Publish now?': 'Publish now (Recommended)' } } };
+  const review = { type: 'assistant', timestamp: '2026-10-10T09:25:41Z', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } };
+  const tp = writeTranscript(dir, 'unmeasured', [answer, review, resultRow('2026-10-10T09:28:00Z')]);
+  writeStateReceipt(dir, 'PUSH-GATE', pushReceipt('a'.repeat(40), { auth: 'answered: Publish now (Recommended)', spec: 'spec: 1 commit', probe: 'live-probe: NOT RUN - fixture' }));
+  return { dir, tp };
+}
+
+test('P1 round 1: a git push from an unborn HEAD with an answered-before-review pick is asked, never an exit 1', () => {
+  const { dir, tp } = unmeasuredPick('orphan');
+  const r = gateWith(dir, 'git push origin main', { transcript_path: tp });
+  assert.equal(r.status, 2, `an ask, not a crash: ${r.stderr.slice(0, 300)}`);
+  assert.doesNotMatch(r.stderr, /rev-parse|Command failed/);
+});
+
+test('P1 round 1: a forge merge from an unborn HEAD with an answered-before-review pick is asked, never an exit 1', () => {
+  const { dir, tp } = unmeasuredPick('orphan');
+  for (const command of ['gh pr merge 1 --merge', 'gh pr create --fill']) {
+    const r = gateWith(dir, command, { transcript_path: tp });
+    assert.equal(r.status, 2, `${command}: an ask, not a crash: ${r.stderr.slice(0, 300)}`);
+    assert.match(r.stderr, /could not be read here/);
+  }
+});
+
+test('P1 round 1: a forge merge outside any repo with an answered-before-review pick is asked, never an exit 1', () => {
+  const { dir, tp } = unmeasuredPick('norepo');
+  const r = gateWith(dir, 'gh pr merge 1 --merge -R o/r', { transcript_path: tp });
+  assert.equal(r.status, 2, `an ask, not a crash: ${r.stderr.slice(0, 300)}`);
+  assert.match(r.stderr, /could not be read here/);
 });
 
 test('2026-10-22 own reviewers: review-code and review-security are reviews the gate reads, the built-in is not, and the denial names ours', () => {

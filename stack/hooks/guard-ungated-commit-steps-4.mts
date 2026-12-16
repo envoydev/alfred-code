@@ -91,7 +91,18 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     // review). Judged only when the answer and a review are both in the transcript; a review before the answer passes.
     const at = answeredAt(ctx, answered);
     const reviews = transcriptScan(ctx).reviews.filter((t) => t > 0);
-    const changed = at && reviews.length && Math.min(...reviews) > at ? changedSince(ctx, at) : [];
+    let changed: string[] = [];
+    let unmeasured = false;
+    try { if (at && reviews.length && Math.min(...reviews) > at) changed = changedSince(ctx, at); } catch (e) {
+      // A timeout refuses the act through the caller. Any other failure - an unborn HEAD, no repo, a read past its buffer - leaves
+      // the receipt's pick unmeasured, and an unmeasured pick is no consent to the act: refuse it, never let the throw end the hook.
+      if (ctx.gitTimedOut(e)) throw e;
+      unmeasured = true;
+    }
+    if (unmeasured) {
+      r.problem = `the answered: ask (${answered.slice(0, 60)}) was answered before any review ran in this session, and the files changed since it could not be read here (no commit to measure from, or git failed) - ask again, naming what changed since the user's pick`;
+      return r;
+    }
     if (changed.length) {
       r.problem = `the answered: ask (${answered.slice(0, 60)}) was answered before any review ran in this session, and ${changed.slice(0, 3).join(', ')} changed after it - ask again, naming what changed since the user's pick`;
       return r;
