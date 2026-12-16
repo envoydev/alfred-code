@@ -151,7 +151,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   if (claimed) {
     let actual = 0;
     let opaque = '';
-    try { const cs = commitSet(ctx); actual = cs.count; opaque = cs.opaqueWord || ''; } catch { actual = 0; }
+    try { const cs = commitSet(ctx); actual = cs.count; opaque = cs.opaqueWord || ''; } catch (e) { if (ctx.gitTimedOut(e)) throw e; actual = 0; }
     if (actual && Number(claimed[1]) < actual) {
       // U26c: a path word built when the command runs (`${=G1}`, `$F`) cannot be read here, so the count is the whole tree
       const how = opaque ? ` - \`${opaque.slice(0, 60)}\` is built when the command runs, so the gate counts the whole uncommitted tree; name the paths literally`
@@ -192,7 +192,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     const secOver = /\bover\s+(\d+)\s*files?\b/i.exec(field('security') || '');
     if (secOver) {
       let actual = 0;
-      try { actual = commitSet(ctx).count; } catch { actual = 0; }
+      try { actual = commitSet(ctx).count; } catch (e) { if (ctx.gitTimedOut(e)) throw e; actual = 0; }
       if (actual && Number(secOver[1]) < actual) {
         r.problem = `security: covered ${secOver[1]} file(s) but this commit takes in ${actual} - the security half reads the FULL change set, untracked files included`;
         return r;

@@ -3,11 +3,14 @@
 import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import type { Call, CommitMatch, CommitSet, ReceiptOpts, Scope } from './guard-ungated-commit-types.mts';
 import { INDEX_MOVER, PUSH_SET_FLAG, PUSH_VALUE_OPT, TEST_FILE, commitArgs, proseOnly, specPaths } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { transcriptScan, timedCodeReviews } from './guard-ungated-commit-steps-2.mts';
 import { git, preExisting, pushTouchedProjects, ownPrefixes } from './guard-ungated-commit-steps-1.mts';
+
+const require = createRequire(import.meta.url);
 
 // The files the act takes in that changed after `at` - prose too, since the user's pick approved the whole diff - with
 // the receipt check's 2s slack. A commit takes in its own set (commitSet): a file gone from the tree whose index stages a
@@ -32,13 +35,34 @@ export function changedSince(ctx: UngatedCommitContext, at: number, publish = fa
   return out;
 }
 
-// The files of the local commits made after `at` that no remote-tracking ref holds - what a push sends that the pick never
-// saw. `--not --remotes`, never `@{u}`: a branch with no upstream still has a defined set (every commit no remote holds),
-// where `@{u}` fails there. The commit's own time (%ct, seconds) against the same 2s slack. A commit that lists no file (a
-// merge, an empty commit) is named by its short sha, since it brings in work the pick never saw. A git failure throws: a
-// timeout is the caller's refusal, and any other failure leaves the pick unmeasured, which the caller refuses too.
+// What a publish sends, as the `git log` positives: a git push's own sources (`wip.pushTargets`, the parse refuseWipPush already
+// runs - the checked-out branch for a bare push, each named branch or revision, every local branch for `--all` / `--mirror`), HEAD for a
+// push naming no branch (a tag or a delete) and for a forge act (a merge or a pull request, whose real head the receipt's own check reads).
+// A push the reader could not read, or one hidden in a substitution, sends every local branch. Without the wip helper the sources cannot be
+// read: that throws, and the caller refuses the receipt as unmeasured.
+function sentSources(ctx: UngatedCommitContext): { branches: boolean, revs: string[] } {
+  const pushes = ctx.calls.filter((c) => c.sub === 'push');
+  if (!ctx.publishMatch || !ctx.publishMatch.git) return { branches: false, revs: ['HEAD'] };
+  if (ctx.publishMatch.hidden || !pushes.length || pushes.some((c) => c.opaque)) return { branches: true, revs: ['HEAD'] };
+  const wip = require('./guard-ungated-commit-wip.mts') as typeof import('./guard-ungated-commit-wip.mts');
+  const revs: string[] = [];
+  for (const c of pushes) {
+    const found = wip.pushTargets(c.argv || [], '', null, []);
+    if (found.kind === 'all') return { branches: true, revs: ['HEAD'] };
+    for (const src of found.targets.length ? found.targets.map((t) => t.src) : ['HEAD']) if (!revs.includes(src)) revs.push(src);
+  }
+  return { branches: false, revs };
+}
+
+// The files of the local commits made after `at` that no remote-tracking ref holds - what a publish sends that the pick never saw.
+// `--not --remotes`, never `@{u}`: a branch with no upstream still has a defined set (every commit no remote holds), where `@{u}` fails.
+// The commit's own time (%ct, seconds) against the same 2s slack. A commit that lists no file (a merge, an empty commit) is named by its
+// short sha, since it brings in work the pick never saw. A git failure throws: a timeout is the caller's refusal, and any other failure
+// (a source that does not resolve included) leaves the pick unmeasured, which the caller refuses too.
 export function sentSince(ctx: UngatedCommitContext, at: number): string[] {
-  const text = execFileSync(...ctx.gitSafe(['-c', 'core.quotePath=false', 'log', '--format=%x01%ct %h', '--name-only', 'HEAD', '--not', '--remotes'], {
+  const { branches, revs } = sentSources(ctx);
+  const args = ['-c', 'core.quotePath=false', 'log', '--format=%x01%ct %h', '--name-only', ...(branches ? ['--branches'] : []), '--not', '--remotes', '--not', '--end-of-options', ...revs];
+  const text = execFileSync(...ctx.gitSafe(args, {
     cwd: ctx.gitTop || ctx.root, timeout: ctx.gitTimeout(), maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
   })).toString('utf8');
   const out: string[] = [];
@@ -308,8 +332,9 @@ export function measure(ctx: UngatedCommitContext, scope: Scope | null): CommitS
 // tree stands in when the command does not spell the set out (`unknown` above, `git $C`, a chained git call that
 // moves the index some other way - `git rm`, `git mv`, `git stash pop`, ...), and when named paths resolve to
 // nothing while the tree is dirty - a set the guard could not place, never an empty commit. An unborn HEAD throws, as
-// `git diff HEAD` always did: the answered: check of judgeReceipt refuses the receipt on it, and the two count checks
-// beside it read 0. A command with no commit in it measures the whole tree here, though no publish check asks it to.
+// `git diff HEAD` always did. Its callers each meet that throw their own way: judgeReceipt's answered: check refuses the receipt,
+// the count checks and the receipt-mtime check read nothing, batchProblem keeps the commits alone, and barSet fails open as before.
+// A command with no commit in it measures the whole tree here, though no publish check asks it to.
 export function commitSet(ctx: UngatedCommitContext) {
   if (ctx.commitSetCache) return ctx.commitSetCache;
   git(ctx, 'rev-parse --verify -q HEAD');

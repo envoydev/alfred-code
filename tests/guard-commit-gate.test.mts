@@ -1735,6 +1735,46 @@ test('P2: a commit-and-push still asks for a file changed after the pick, though
   assert.match(r.stderr, /was answered before any review ran in this session, and [abc]\.txt/);
 });
 
+// P2 round 1: a push sends its own sources, not HEAD. `main` (HEAD) holds one unpushed commit made BEFORE the pick; `feat` holds one made AFTER it.
+function branchPick() {
+  const { dir, git } = pushRepo();
+  const at = (date: string, ...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8', env: { ...process.env, GIT_COMMITTER_DATE: date } });
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'one\n'); git('add', '-A'); at('2026-10-09T00:00:00Z', 'commit', '-qm', 'old');
+  git('switch', '-qc', 'feat');
+  fs.writeFileSync(path.join(dir, 'f.txt'), 'fix\n'); git('add', '-A'); git('commit', '-qm', 'review fix after the pick');
+  git('switch', '-q', 'main');
+  const answer = { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Push the fix now?': 'Push now (Recommended)' } } };
+  const review = { type: 'assistant', timestamp: '2026-10-10T09:25:41Z', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } };
+  const tp = writeTranscript(dir, 'branch-pick', [answer, review, resultRow('2026-10-10T09:28:00Z')]);
+  writeStateReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir), { auth: 'answered: Push now (Recommended)', spec: 'spec: 1 commit', probe: 'live-probe: NOT RUN - fixture' }));
+  return { dir, tp };
+}
+
+test('P2 round 1: a push of a named branch other than HEAD asks for that branch\'s post-pick commit', () => {
+  const { dir, tp } = branchPick();
+  const r = gateWith(dir, 'git push origin feat', { transcript_path: tp });
+  assert.equal(r.status, 2, `the fix on feat ships with the push: ${r.stderr.slice(0, 300)}`);
+  assert.match(r.stderr, /was answered before any review ran in this session, and f\.txt changed after it/);
+});
+
+test('P2 round 1: git push --all asks for the post-pick commit of a branch that is not HEAD', () => {
+  const { dir, tp } = branchPick();
+  const r = gateWith(dir, 'git push --all origin', { transcript_path: tp });
+  assert.equal(r.status, 2, `the fix on feat ships with the push: ${r.stderr.slice(0, 300)}`);
+  assert.match(r.stderr, /and f\.txt changed after it/);
+});
+
+test('P2 round 1: a push of HEAD under another name still measures HEAD, and a push of a branch holding no post-pick commit passes', () => {
+  const { dir, tp } = branchPick();
+  // HEAD (main) holds only the pre-pick commit, so it passes whatever name it is sent under
+  assert.equal(gateWith(dir, 'git push origin HEAD:refs/heads/x', { transcript_path: tp }).status, 0, 'HEAD sends only the old commit');
+  assert.equal(gateWith(dir, 'git push origin main', { transcript_path: tp }).status, 0, 'main sends only the old commit - feat\'s fix is not on it');
+  spawnSync('git', ['-C', dir, 'switch', '-q', 'feat'], { encoding: 'utf8' });
+  const head = gateWith(dir, 'git push origin HEAD:refs/heads/x', { transcript_path: tp });
+  assert.equal(head.status, 2, `HEAD is feat now: ${head.stderr.slice(0, 300)}`);
+  assert.match(head.stderr, /and f\.txt changed after it/);
+});
+
 test('P2: a forge merge asks for a commit made after the pick that no remote holds', () => {
   const { dir, tp } = pushAlonePick(false, true);
   const r = gateWith(dir, 'gh pr merge 1 --merge', { transcript_path: tp });
