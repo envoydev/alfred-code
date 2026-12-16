@@ -3,7 +3,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import sharedRulesJson from '../meta/shared-rules.json' with { type: 'json' };
-import { groupAt } from '../scripts/test-assert.mts';
 import { askBlocks } from '../scripts/ask-blocks.mts';
 
 export const ROOT = path.join(import.meta.dirname, '..');

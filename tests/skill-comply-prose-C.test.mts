@@ -8,7 +8,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { expectOf, failing, jsonl, say, tool, user } from './skill-comply-fixture.mts';
 import * as sc from '../scripts/skill-comply.mts';
-import { groupAt } from '../scripts/test-assert.mts';
 import { askBlocks } from '../scripts/ask-blocks.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');

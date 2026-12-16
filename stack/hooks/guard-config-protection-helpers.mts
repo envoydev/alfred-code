@@ -6,18 +6,6 @@ export type ToolInput = Record<string, unknown>;
 export type Edit = { old_string?: unknown, new_string?: unknown, replace_all?: unknown };
 export type Resolver = (word: string | undefined) => string | null;
 
-// A JSONC comment ends where the text says, never inside a string: a `"https://..."` value is no `//` comment.
-export function stripJsonComments(s: string): string {
-  let out = '';
-  for (let i = 0, n = s.length; i < n;) {
-    if (s[i] === '"') { let j = i + 1; while (j < n && s[j] !== '"') j += s[j] === '\\' ? 2 : 1; out += s.slice(i, j + 1); i = j + 1; }
-    else if (s[i] === '/' && s[i + 1] === '/') { while (i < n && s[i] !== '\n') i += 1; }
-    else if (s[i] === '/' && s[i + 1] === '*') { const e = s.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; }
-    else { out += s[i]; i += 1; }
-  }
-  return out;
-}
-
 // JSONC's comments and trailing commas removed OUTSIDE strings. Two string-aware passes, so a `//` or `/*` inside a
 // string (`"https://..."`) and a `,}` inside one stay text. A string ends at its closing quote or, unterminated, at
 // the line's end (JSON allows no raw newline in one), so a torn string swallows no later line. The result may still not

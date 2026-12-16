@@ -7,7 +7,6 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as sc from '../scripts/skill-comply.mts';
-import { groupAt } from '../scripts/test-assert.mts';
 import { expectOf, failing, jsonl, say, tool, user, type TranscriptRow } from './skill-comply-fixture.mts';
 import { askBlocks } from '../scripts/ask-blocks.mts';
 

@@ -3,14 +3,12 @@
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import pathMod from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { guardSecretValueState } from './guard-secret-value-state.mts';
 import type { LedgerDetail, ParsedShell, Payload, ToolResponse, ValueSource } from './guard-secret-value-types.mts';
 import { ENTRY_FILE } from './guard-secret-value-base.mts';
 import { WITHHELD, WITHHELD_FAILED, appendRow, maskText, pathFragments, spentMs, valuesOf } from './guard-secret-value-collect.mts';
-import { otherPairs } from './guard-secret-value-pairs.mts';
 import { accountDir, candidatePaths, realOf } from './guard-secret-value-paths.mts';
 import { MASK_MIN, OUTPUT_MASK_MIN, dataRootRel, denyStores, secretChain, sensitiveChain, sensitiveFile } from './guard-secret-value-stores.mts';
 import { KEY_FILE, SECRET_KEY_RE, STORE_VALUE_MIN, baseOf, holdsCredential, isPlaceholder, isSampleValue } from './guard-secret-value-words.mts';

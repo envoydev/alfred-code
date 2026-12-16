@@ -1,10 +1,6 @@
 // guard-secret-value-steps-2.mts - the runs of main's three CLI read modes: --presence, --redacted and --redacted-env (Rule L of the file-splits plan, task H4).
 // Each function takes the context of one main call first; the parts hold no state of their own (the command file is imported afresh per run).
-import { createRequire } from 'node:module';
 import fs from 'node:fs';
-import os from 'node:os';
-import pathMod from 'node:path';
-import { StringDecoder } from 'node:string_decoder';
 import { guardSecretValueState } from './guard-secret-value-state.mts';
 import type { JsonObject, Lookup } from './guard-secret-value-types.mts';
 import { ENTRY_FILE } from './guard-secret-value-base.mts';
