@@ -8,7 +8,7 @@ import { CONSENT_QUOTE_CAP, FOREIGN_HINT, MAX_RECEIPT_AGE_MS, QUOTED, SHA_RE, WA
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, reviewsNotRun, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted } from './guard-ungated-commit-steps-2.mts';
 import { git, receiptRead, receiptWrite, quoteTyped, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
-import { changedSince, editedAfterReview, batchProblem, receiptOpts, sessionStartMs, commitScope, commitSet } from './guard-ungated-commit-steps-3.mts';
+import { changedSince, editedAfterReview, batchProblem, receiptOpts, sessionStartMs, commitScope, commitSet, commitSetOn, barBase } from './guard-ungated-commit-steps-3.mts';
 
 // One judge, two routes. The receipt written as its own file and the receipt written inside the
 // same command as the act are the SAME document, so they answer to the same contract - otherwise
@@ -119,7 +119,15 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     return r;
   }
   let realHead = '';
-  try { realHead = git(ctx, 'rev-parse HEAD'); } catch (e) { if (ctx.gitTimedOut(e)) throw e; realHead = ''; }
+  // While the repository holds no commit yet, the review ran against the empty tree (`barBase`), and `receipt.js` writes that id as head:.
+  let unborn = '';
+  try { realHead = git(ctx, 'rev-parse HEAD'); } catch (e) {
+    if (ctx.gitTimedOut(e)) throw e;
+    realHead = '';
+    try { const base = barBase(ctx); if (base !== 'HEAD') unborn = base; } catch (e2) { if (ctx.gitTimedOut(e2)) throw e2; unborn = ''; }
+  }
+  // what a commit takes in, measured against HEAD, or against the empty tree on an unborn HEAD
+  const takenIn = () => (unborn ? commitSetOn(ctx, unborn) : commitSet(ctx));
   // The sha is the first 7-40 hex WORD on the line, lower-cased: stripping every other character read `head: unknown`
   // as no sha at all (it passed), and `head: <sha> (main)` or an upper-case sha as a different one (audit 2026-10-08).
   const h = ((/\b[0-9a-f]{7,40}\b/i.exec(head) || [''])[0]).toLowerCase();
@@ -128,6 +136,10 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     return r;
   }
   const spec = field('spec');
+  if (unborn && !unborn.startsWith(h)) {
+    r.problem = `head: ${head} is not the empty tree (${unborn.slice(0, 12)}) this repo's first commit is measured against - the repository holds no commit yet, so write head: with scripts/receipt.js`;
+    return r;
+  }
   if (realHead && !realHead.startsWith(h) && !h.startsWith(realHead)) {
     // One receipt covers a reviewed BATCH (habits-commit-checkpoint: clear it 'after the LAST commit'): commit 1 moves
     // HEAD, and demanding head: == HEAD sent three sessions to sed-rewrite head: to a sha the review never ran against
@@ -151,7 +163,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   if (claimed) {
     let actual = 0;
     let opaque = '';
-    try { const cs = commitSet(ctx); actual = cs.count; opaque = cs.opaqueWord || ''; } catch (e) { if (ctx.gitTimedOut(e)) throw e; actual = 0; }
+    try { const cs = takenIn(); actual = cs.count; opaque = cs.opaqueWord || ''; } catch (e) { if (ctx.gitTimedOut(e)) throw e; actual = 0; }
     if (actual && Number(claimed[1]) < actual) {
       // U26c: a path word built when the command runs (`${=G1}`, `$F`) cannot be read here, so the count is the whole tree
       const how = opaque ? ` - \`${opaque.slice(0, 60)}\` is built when the command runs, so the gate counts the whole uncommitted tree; name the paths literally`
@@ -192,7 +204,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     const secOver = /\bover\s+(\d+)\s*files?\b/i.exec(field('security') || '');
     if (secOver) {
       let actual = 0;
-      try { actual = commitSet(ctx).count; } catch (e) { if (ctx.gitTimedOut(e)) throw e; actual = 0; }
+      try { actual = takenIn().count; } catch (e) { if (ctx.gitTimedOut(e)) throw e; actual = 0; }
       if (actual && Number(secOver[1]) < actual) {
         r.problem = `security: covered ${secOver[1]} file(s) but this commit takes in ${actual} - the security half reads the FULL change set, untracked files included`;
         return r;
@@ -204,7 +216,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     if (opts.receiptMtimeMs) {
       const later: string[] = [];
       try {
-        const set = commitSet(ctx);
+        const set = takenIn();
         for (const f of [...set.tracked.keys(), ...set.untracked]) {
           if (proseOnly([f])) continue;
           let m = 0;

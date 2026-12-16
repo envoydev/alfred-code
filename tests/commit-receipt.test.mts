@@ -60,6 +60,34 @@ test('a staged subset: spec counts the index, and the guard takes the receipt', 
   assert.equal(guard(dir, 'git commit -m x').status, 0, guard(dir, 'git commit -m x').stderr);
 });
 
+// Round 1 I-2: a first commit in a repository with no commit yet is reviewed against the empty tree, and the receipt names that tree as head:.
+test('an unborn repository: the receipt names the empty tree, the guard takes it, and it is refused once a commit exists', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'unborn-'));
+  const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
+  for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.writeFileSync(path.join(dir, f), forty());
+  git('add', '-A');
+  assert.equal(guard(dir, 'git commit -m feat').status, 2, 'with no receipt the large first commit is blocked');
+  const r = helper(dir, COMMIT);
+  assert.equal(r.status, 0, r.stderr);
+  const tree = spawnSync('git', ['-C', dir, 'hash-object', '-t', 'tree', '--stdin'], { encoding: 'utf8', input: '' }).stdout.trim();
+  const body = receiptOf(dir);
+  assert.match(body, new RegExp(`^head: ${tree}$`, 'm'), 'head: is the empty tree');
+  assert.match(body, /^spec: 3 files - a\.txt, b\.txt, c\.txt$/m);
+  assert.equal(guard(dir, 'git commit -m feat').status, 0, guard(dir, 'git commit -m feat').stderr);
+  assert.equal(helper(dir, ['push', '--verified', 'x', '--authorized', 'push it', '--probe', 'p']).status, 2, 'a push receipt still needs a commit');
+  // a receipt that claims fewer files than the first commit takes in is refused as any other is
+  const small = body.replace(/^spec: 3 files.*$/m, 'spec: 1 file - a.txt');
+  fs.writeFileSync(path.join(dir, '.alfred', 'state', 'approvals', 'COMMIT-GATE'), small);
+  assert.match(guard(dir, 'git commit -m feat').stderr, /claims 1 file\(s\) but this commit takes in 3/);
+  fs.writeFileSync(path.join(dir, '.alfred', 'state', 'approvals', 'COMMIT-GATE'), body);
+  git('commit', '-qm', 'feat');
+  for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.writeFileSync(path.join(dir, f), `${forty()}\nmore\n`);
+  const later = guard(dir, 'git commit -am next');
+  assert.equal(later.status, 2, 'the unborn receipt covers no later commit');
+  assert.match(later.stderr, /head: .* is not this repo's HEAD/);
+});
+
 test('nothing staged: the whole tree, untracked files included - the receipt itself and the docs root left out', () => {
   const { dir } = repo();
   for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.writeFileSync(path.join(dir, f), forty());

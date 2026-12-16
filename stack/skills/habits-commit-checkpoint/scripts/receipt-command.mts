@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // receipt.js - write the COMMIT-GATE / PUSH-GATE receipt the guard-ungated-commit hook reads, with every field git
-// can state filled from git: `head:` is the live HEAD, `spec:` counts and names the files the act takes in, and the
+// can state filled from git: `head:` is the live HEAD (the empty tree's id while the repository holds no commit yet), `spec:` counts and names the files the act takes in, and the
 // `format:` / `security:` lines carry that same count. Only the judgment lines come from the caller. Hand-written
 // receipts were refused 37 times in 3 weeks for those mechanical fields alone - a spec count off by the files the
 // commit takes in (12), a review claiming security with no security: line (16), a head: another commit had moved
@@ -141,9 +141,9 @@ function preExisting(ctx: Ctx, head: string): Set<string> {
 }
 
 // The files this commit takes in, repo-relative, as the guard's measure() reads them.
-function commitFiles(ctx: Ctx, args: Args, head: string): string[] {
+function commitFiles(ctx: Ctx, args: Args, from: { base: string, head: string }): string[] {
   const keep = (f: string) => f && !ctx.ownPrefixes.some((p) => f.startsWith(p));
-  const before = preExisting(ctx, head);
+  const before = preExisting(ctx, from.head);
   const set = new Set<string>();
   const diff = (base: string[], paths: string[]): void => { for (const f of lines(ctx.git(['diff', ...base, '--name-only', '-z', ...(paths.length ? ['--', ...paths] : [])]), '\0')) if (keep(f)) set.add(f); };
   const others = (paths: string[]): void => { for (const f of lines(ctx.git(['ls-files', '-z', '--full-name', '--others', '--exclude-standard', ...(paths.length ? ['--', ...paths] : [])]), '\0')) if (keep(f) && !before.has(f)) set.add(f); };
@@ -151,9 +151,9 @@ function commitFiles(ctx: Ctx, args: Args, head: string): string[] {
   const cwd = real(process.cwd());
   const paths = args.paths.map((p) => path.relative(ctx.top, path.resolve(cwd, p)).split(path.sep).join('/') || '.');
   diff(['--cached'], []);
-  if (args.tree || (!set.size && !args.all && !paths.length)) { diff(['HEAD'], []); others([]); }
-  else if (args.all) diff(['HEAD'], []);
-  else if (paths.length) { diff(['HEAD'], paths); others(paths); }
+  if (args.tree || (!set.size && !args.all && !paths.length)) { diff([from.base], []); others([]); }
+  else if (args.all) diff([from.base], []);
+  else if (paths.length) { diff([from.base], paths); others(paths); }
   return [...set].sort();
 }
 
@@ -198,7 +198,14 @@ function build(gate: string, args: Args, ctx: Ctx): { body: string; files: strin
   if (!lead(args.authorized) && !lead(args.answered)) missing.push('authorized (or answered)');
   if (missing.length) fail(`missing ${missing.map((k) => `--${k.split(' ')[0]}`).join(', ')} - the guard refuses a receipt without ${missing.length > 1 ? 'them' : 'it'}`);
   let head = '';
-  try { head = ctx.git(['rev-parse', 'HEAD']).trim(); } catch { fail('this repository has no commit yet - the receipt names the HEAD the review ran against'); }
+  // A first commit is reviewed against the empty tree, which the guard measures it against too; a push has no commit to name.
+  let unborn = false;
+  try { head = ctx.git(['rev-parse', 'HEAD']).trim(); } catch {
+    if (gate !== 'commit') fail('this repository has no commit yet - the receipt names the HEAD the review ran against');
+    try { head = execFileSync('git', ['hash-object', '-t', 'tree', '--stdin'], { cwd: ctx.top, input: '', encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }).trim(); } catch { head = ''; }
+    if (!head) fail('this repository has no commit yet and the empty tree could not be read - the receipt names the HEAD the review ran against');
+    unborn = true;
+  }
   // a verdict that brings its own ` - over <N> files` loses it: the line ends with the commit's own count, once
   const security = lead(args.security).replace(/\s*-\s*over\s+\d+\s+files?\s*$/i, '');
   if (/\bsecurity\b/i.test(lead(args.verified)) && !lead(args.carried) && (!security || /^(no findings?|none|n\/a|clean|ok|0 findings?)\.?$/i.test(security)))
@@ -208,7 +215,7 @@ function build(gate: string, args: Args, ctx: Ctx): { body: string; files: strin
   out.push(`head: ${head}`);
   let files: string[];
   if (gate === 'commit') {
-    files = commitFiles(ctx, args, head);
+    files = commitFiles(ctx, args, unborn ? { base: head, head: '' } : { base: 'HEAD', head });
     if (!files.length) fail('this commit takes in no file - stage the change, or name it with --paths, --all or --tree');
     out.push(`spec: ${files.length} file${files.length === 1 ? '' : 's'}${named(files)}`);
     out.push(`live-probe: ${lead(args.probe)}`);
