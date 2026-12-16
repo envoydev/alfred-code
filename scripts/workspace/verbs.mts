@@ -29,7 +29,7 @@ export function arg(name: string, fallback?: string): string | undefined
     const i = own.indexOf(name);
     return i >= 0 ? own[i + 1] : fallback;
 }
-export const args = (name: string) => own.flatMap((a, i) =>
+const args = (name: string) => own.flatMap((a, i) =>
 {
     const next = own[i + 1];
     return a === name && next !== undefined ? [next] : [];

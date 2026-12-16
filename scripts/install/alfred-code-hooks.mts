@@ -21,7 +21,7 @@ import { readJson } from './json-file.mts';
 import { hookName } from './manifest.mts';
 import { envMigrations } from './env-migrations.mts';
 import { envOf, hookDisabled, PROTECTIVE } from '../../stack/hooks/hook-prelude.mts';
-import type { ForgeCtx, Ctx, CopyOptions, ManagedRows } from './alfred-code-types.mts';
+import type { ForgeCtx, Ctx, ManagedRows } from './alfred-code-types.mts';
 import { HOOK_MODULES, HOOK_ENGINES, ROOTED_RULES, DOCS_ROOT_RULE, SHIPPED_DENY, memoryDenyShipped, browserDenyShipped, SECRET_DENY, RETIRED_DENY } from './alfred-code-lists.mts';
 import { pruneCopies, retiredKeep, copyRender, ruleHome, ruleClaim } from './alfred-code-copy.mts';
 import { copyLibraryOf, childAway, pruneAway } from './alfred-code-copy-2.mts';
@@ -142,7 +142,7 @@ export function installHooksAndRules(ctx: Ctx): void
         sourceDir: ctx.source.dir, rulesDir: ctx.rulesDir, ruleAt: (n) => ruleHome(ctx, n),
         rules: ruleNames,
         render,
-        stamped: stampLayer.readLibrary(ctx.stampFile) as CopyOptions['stamped'], claims: (kind, name) => kind !== 'rules' || ruleClaim(ctx)(name), log: ctx.log, note: ctx.note,
+        stamped: stampLayer.readLibrary(ctx.stampFile), claims: (kind, name) => kind !== 'rules' || ruleClaim(ctx)(name), log: ctx.log, note: ctx.note,
     });
     ctx.library.rules = rulesLibrary.rules;
     pruneAway(ctx, away);

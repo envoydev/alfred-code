@@ -289,6 +289,58 @@ test('a child gets each linked ancestor\'s docs root and stack store and an Edit
     assert.deepStrictEqual(stepAt(r.steps, 4).perms, {}, 'a project with no parent gets none');
 });
 
+// Final fix wave I2 and T15 r1 M3: `ancestorAccess` over a member tree built by hand, the member being a folder of its own with `.claude/skills`
+// and `.claude/agents` that git does not ignore (the temp dir sits in no repository, so the homes stay in `.claude`).
+function memberAccess(setup: (member: string) => void, env: Record<string, string> = {}): { work: string, member: string, dirs: string[], deny: string[] }
+{
+    const work = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'ws-member-')));
+    const member = path.join(work, 'root');
+    const child = path.join(work, 'root', 'api');
+    for (const d of [member, child, path.join(member, '.claude', 'skills'), path.join(member, '.claude', 'agents')]) fs.mkdirSync(d, { recursive: true });
+    setup(member);
+    const saved = { ...process.env };
+    Object.assign(process.env, env);
+    try
+    {
+        const access = wsLib.ancestorAccess({ projectRoot: child, env: acct(work) }, { ignores: [], members: [{ root: member, dataRoot: '.alfred', view: { ignores: [] } }] });
+        return { work, member, ...access };
+    }
+    finally { for (const k of Object.keys(env)) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k] as string; } }
+}
+
+const NOT_ROOT = typeof process.getuid === 'function' && process.getuid() === 0;
+
+test('a member folder the user cannot stat skips its own grant, never throws out of the workspace step', { skip: process.platform === 'win32' || NOT_ROOT }, () =>
+{
+    let locked = '';
+    try
+    {
+        const got = memberAccess((member) =>
+        {
+            locked = path.join(member, '.alfred', 'stack');
+            fs.mkdirSync(path.join(locked, 'skills'), { recursive: true });
+            fs.chmodSync(locked, 0o000);
+        });
+        fs.chmodSync(locked, 0o755);
+        for (const d of got.dirs) assert.ok(!d.startsWith(path.join(got.member, '.alfred', 'stack', 'skills')), `an unreadable kind folder is no grant: ${got.dirs}`);
+        fs.rmSync(got.work, { recursive: true, force: true });
+    }
+    finally { if (locked && fs.existsSync(locked)) fs.chmodSync(locked, 0o755); }
+});
+
+test('with git off the PATH the grant is the member\'s own .claude skills and agents folders and nothing wider', POSIX_ONLY, () =>
+{
+    const nogit = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-nogit-'));
+    const got = memberAccess(() => {}, { PATH: nogit });
+    const homes = [path.join(got.member, '.claude', 'skills'), path.join(got.member, '.claude', 'agents')];
+    for (const home of homes) assert.ok(got.dirs.includes(home), `${home} is granted: ${got.dirs}`);
+    const wider = got.dirs.filter((d) => !homes.includes(d) && !d.startsWith(path.join(got.member, '.alfred')));
+    assert.deepStrictEqual(wider, [], 'no folder outside the two homes and the docs root');
+    for (const d of got.dirs) assert.ok(d !== got.member && d !== path.join(got.member, '.claude') && d !== got.work, `${d} is wider than a kind folder`);
+    assert.ok(got.dirs.every((d) => got.deny.includes(denyFor(d))), 'each has its Edit deny');
+    fs.rmSync(got.work, { recursive: true, force: true }); fs.rmSync(nogit, { recursive: true, force: true });
+});
+
 test('ignore docs root drops the docs row and its deny, the memory deny stays; a moved docs root swaps its rows', POSIX_ONLY, () =>
 {
     const r = scenario([

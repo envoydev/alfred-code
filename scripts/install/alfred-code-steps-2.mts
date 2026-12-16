@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { compareVersions } from './source.mts';
+import { hookName } from './manifest.mts';
 import * as selection from './selection.mts';
 import * as plugins from './plugins-command.mts';
 import * as mcp from './mcp.mts';
@@ -354,7 +355,7 @@ export function layersAndStamp(ctx: InstallerContext): void
             skill: ctx.manifest.catalogs.skills.map((e) => e.split('|').pop() ?? ''),
             agent: ctx.manifest.agents.map((e) => e.replace(/\.md$/, '')),
             rule: ctx.manifest.rules.map((e) => e.replace(/\.md$/, '')),
-            hook: ctx.manifest.catalogs.hooks.map((e) => (e.split('::')[0] ?? '').replace(/\.js$/, '')),
+            hook: ctx.manifest.catalogs.hooks.map(hookName),
         },
     });
     runLayers(layerCtx);

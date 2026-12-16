@@ -18,8 +18,8 @@ import { pruneCopies, copyRender, retiredKeep, foreignSkill, keepEdited, unpicke
 import { listingRead, engineOn, blindStandDown, retiredBack } from './alfred-code-mcps.mts';
 import { runSelectionPlugins, releaseVersion } from './alfred-code-ledger.mts';
 
-/** Each call here copies one kind, and the callee reads only the folders of the lists it is given; `sourceDir` stays required there, so a call that omits it is cast. */
-export const copyLibraryOf = (options: Partial<CopyOptions>) => library.copyLibrary(options as CopyOptions);
+/** Each call here copies one kind, and the callee reads only the folders of the lists it is given; every call names its `sourceDir`. */
+export const copyLibraryOf = (options: CopyOptions) => library.copyLibrary(options);
 
 // The carry invariant, plugin route: a skill or seat the stamp (either line) records, still on disk at another hash and
 // not in what this run copied, keeps its recorded hash in the library lines - a kept core seat, a kept unpicked item, a
@@ -195,7 +195,7 @@ function copyKinds(ctx: Ctx, closure: ReturnType<typeof plugins.resolveStackPlug
         // switched off, and its absence is how. A seat file the project wrote under a stack seat's name, one no stamp
         // line records, is the project's own and stays - named once (`keepEdited`, `ownSeatKeep`).
         // The record of a copy is read from either stamp line, so a copy a copy-route run recorded counts as recorded here too.
-        const stamped = { ...stampLayer.readLibrary(ctx.stampFile), skills: ctx.records.skills, agents: ctx.records.agents } as unknown as CopyOptions['stamped'];
+        const stamped = { ...stampLayer.readLibrary(ctx.stampFile), skills: ctx.records.skills, agents: ctx.records.agents };
         const unpicked = (names: string[], picked: string[]) => names.filter((n: string) => !picked.includes(n));
         const skills = unpicked(ctx.manifest.skills.map((e) => e.split('|').pop() ?? ''), closure.extraSkills);
         const agents = unpicked(ctx.manifest.agents.map((f) => f.replace(/\.md$/, '')), closure.extraAgents);

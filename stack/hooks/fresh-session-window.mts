@@ -30,7 +30,7 @@ export function compactWindowSeeds(models: unknown, env: Env | null = {}): Recor
   }
   return out;
 }
-export const PAYBACK_DEFAULT = 30;
+const PAYBACK_DEFAULT = 30;
 // ALFRED_CODE_FRESH_SESSION_PAYBACK: a whole number from 0 to 1000; anything else is 30, and 0 lets no offer pay.
 export function paybackOf(env: Env = process.env): number {
   const raw = envOf(env, 'FRESH_SESSION_PAYBACK');

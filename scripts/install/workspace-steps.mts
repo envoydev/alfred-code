@@ -202,8 +202,9 @@ export function editDenyRule(p: string, platform: NodeJS.Platform = process.plat
 // so no folder holding this project, its docs root or its own memory is listed: the write guard alone keeps the rest
 // of such a folder (its memory branch). 2026-12-16: the folders a link of this project can point at in a member (stack
 // store, `.claude/skills`, `.claude/agents`: `memberFolders`) are the same pair, since a read through a link whose target
-// lies outside the allowed directories prompts (permissions docs, 'Symlinks'). They are the installer's own, so the child
-// reads them and never edits them. One is skipped where it is missing, is no folder, sits inside this project, or its
+// lies outside the allowed directories prompts (permissions docs, 'Symlinks'). They are the member's own folders - the store
+// the installer fills, and a git-visible `.claude/skills` or `.claude/agents` a person may hold too - so the child reads them and never
+// edits them. One is skipped where it is missing, a stat of it throws, is no folder, sits inside this project, or its
 // real place lies outside its member (a link out of the workspace is never granted): each of those fails closed, to the
 // prompt that was there before.
 export function ancestorAccess(ctx: Pick<Ctx, 'projectRoot' | 'env'>, w: { ignores?: Ignore[] | undefined, members?: Array<Pick<Member, 'root' | 'dataRoot'> & { view?: { ignores?: Ignore[] | undefined } | undefined }> | undefined }): { dirs: string[], deny: string[] }
@@ -245,13 +246,18 @@ function grantable(dir: string, memberRoot: string, project: string): boolean
 function memberFolders(memberRoot: string, project: string): string[]
 {
     const links = require('./links.mts') as typeof import('./links.mts');
-    const store = links.storeOf(memberRoot, '');
-    const out = grantable(store, memberRoot, project) ? [store] : [];
+    const out: string[] = [];
+    // Each folder's test is its own try: a stat the user cannot make (a mode, an ACL) skips that grant and nothing else.
+    try { const store = links.storeOf(memberRoot, ''); if (grantable(store, memberRoot, project)) out.push(store); } catch { /* not grantable */ }
     for (const kind of ['skills', 'agents'])
     {
-        const home = links.homeOf(memberRoot, kind, { write: false }).dir;
-        const key = realKey(home);
-        if (!out.some((d) => key === realKey(d) || key.startsWith(`${realKey(d).replace(/\/$/, '')}/`)) && grantable(home, memberRoot, project)) out.push(home);
+        try
+        {
+            const home = links.homeOf(memberRoot, kind, { write: false }).dir;
+            const key = realKey(home);
+            if (!out.some((d) => key === realKey(d) || key.startsWith(`${realKey(d).replace(/\/$/, '')}/`)) && grantable(home, memberRoot, project)) out.push(home);
+        }
+        catch { /* not grantable */ }
     }
     return out;
 }
