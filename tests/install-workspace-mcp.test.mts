@@ -308,9 +308,9 @@ function memberAccess(setup: (member: string) => void, env: Record<string, strin
     finally { for (const k of Object.keys(env)) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k] as string; } }
 }
 
-const NOT_ROOT = typeof process.getuid === 'function' && process.getuid() === 0;
+const IS_ROOT = typeof process.getuid === 'function' && process.getuid() === 0;
 
-test('a member folder the user cannot stat skips its own grant, never throws out of the workspace step', { skip: process.platform === 'win32' || NOT_ROOT }, () =>
+test('a member folder the user cannot stat skips its own grant, never throws out of the workspace step', { skip: process.platform === 'win32' || IS_ROOT }, () =>
 {
     let locked = '';
     try
