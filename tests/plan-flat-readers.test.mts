@@ -13,7 +13,7 @@ const AT_LEAST: Record<string, number> = {
     'stack/hooks/guard-fresh-session-start-hold.mts': 3,
     'stack/hooks/guard-fresh-session-start-mode.mts': 2,
     'stack/hooks/guard-fresh-session-start-ticks.mts': 1,
-    'stack/hooks/guard-unapproved-dispatch-command.mts': 1,
+    'stack/hooks/guard-unapproved-dispatch-steps.mts': 1,
     'stack/hooks/session-status.mts': 1,
     'stack/hooks/history-command.mts': 2,
     'stack/hooks/history-start.mts': 2,
