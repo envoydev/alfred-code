@@ -6,7 +6,7 @@ import { placement, formerCore, formerSeats, CORE } from '../plugin-placement.mt
 import type { PluginItems } from '../plugin-placement.mts';
 import { computeClosure } from '../stack-select-command.mts';
 import type { Graph } from '../stack-select-command.mts';
-import { loadManifest } from '../install/manifest.mts';
+import { hookName, loadManifest } from '../install/manifest.mts';
 import { hookDisabled } from '../../stack/hooks/hook-prelude.mts';
 import type { RouteFlags as Routes } from '../install/plugins-command.mts';
 import { BRAND } from '../install/brand.mts';
@@ -14,8 +14,6 @@ import { validItemName } from '../install/stamp-command.mts';
 import { LOCKED_HOOKS } from '../install/selection-constants.mts';
 
 export const REPO = path.resolve(import.meta.dirname, '..', '..');
-// A hook's name from its catalog row (`<file>::<event>...`).
-const hookName = (row: string): string => (row.split('::')[0] ?? '').replace(/\.js$/, '');
 
 export type Place = ReturnType<typeof placement>;
 export type Kind = 'skill' | 'agent' | 'rule' | 'hook';

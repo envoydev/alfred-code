@@ -127,6 +127,12 @@ export function stackNames(manifest: Manifest): StackNames
     };
 }
 
+// A hook's name from its catalog row (`<file>::<event>...`): the file name without its `.js`.
+export function hookName(row: string): string
+{
+    return (row.split('::')[0] ?? '').replace(/\.js$/, '');
+}
+
 // M3: a name ONLY the stack uses - its `alfred-` / `project-` prefixes, or a renamed item's old name - of a
 // kind `stackNames` read (`skills`, `agents`, `rules`). A catalog name like `typescript`, `npm` or
 // `markdown-docs` is a project's own as often as the stack's, so on its own it proves nothing: not an

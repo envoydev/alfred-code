@@ -18,6 +18,7 @@ import * as workspace from './workspace.mts';
 import * as childKeep from './child-keep.mts';
 import * as links from './links.mts';
 import { readJson } from './json-file.mts';
+import { hookName } from './manifest.mts';
 import { envMigrations } from './env-migrations.mts';
 import { envOf, hookDisabled, PROTECTIVE } from '../../stack/hooks/hook-prelude.mts';
 import type { ForgeCtx, Ctx, CopyOptions, ManagedRows } from './alfred-code-types.mts';
@@ -174,7 +175,6 @@ export function installHooksAndRules(ctx: Ctx): void
     // the core on, ALFRED_CODE_HOOKS_OFF is the complement of what the run wires and is written EVERY
     // run - a bare install wires every hook, so it writes an empty list over whatever was stored.
     const state = ctx.picked ? deriveState({ selectionText: [...ctx.picked].join('\n'), sourceDir: ctx.source.dir }) : null;
-    const hookName = (e: string) => (e.split('::')[0] ?? '').replace(/\.js$/, '');
     const wiredNames = ctx.routes.hooks ? null : [...new Set(ctx.lists.hooks.map(hookName))];
     const shippedHooks = [...new Set(ctx.manifest.catalogs.hooks.map(hookName))];
     const written0 = writable(state, { routes: ctx.routes, answered: ctx.answered, wired: wiredNames, shipped: shippedHooks });

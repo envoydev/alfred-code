@@ -100,7 +100,7 @@ export { EVAL_TYPES, EXPECT_DIR, X_TYPES, checkExpectation, listSkills, loadExpe
 export { SKIP_TYPES, compareArms, compareReps, grade, gradeRun, matches } from './skill-comply/graders.mts';
 export { runLive, stackEnvKeys } from './skill-comply/replay.mts';
 export { bashWrites, canonical, parseTranscript } from './skill-comply/transcript.mts';
-export type { Command, Comparison, Expectation, GradeResult, Mark, ParsedRun, StepResult, TraceEvent } from './skill-comply/types.mts';
+export type { Command, Comparison, Expectation, GradeResult, Grader, Mark, ParsedRun, StepResult, TraceEvent } from './skill-comply/types.mts';
 
 // The levels `--effort` takes: the CLI reference (https://code.claude.com/docs/en/cli-reference), read 2026-12-07;
 // `claude --help` prints the installed version's list.

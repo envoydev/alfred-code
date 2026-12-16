@@ -1643,7 +1643,7 @@ test('check: run.trace, run.model and x_backed are validated', () =>
 // no order, so tool_order's own after_optional passes it; without the flag, a missing after still fails.
 test('tool_order after_optional: no after event passes, an after with no before still fails', () =>
 {
-    const step = (extra: Record<string, unknown>): { skill: string; steps: { id: string; graders: object[] }[] } => ({ skill: 'x', steps: [{ id: 'listed', graders: [{ type: 'tool_order', name: 'list before create',
+    const step = (extra: Record<string, unknown>): { skill: string; steps: { id: string; graders: sc.Grader[] }[] } => ({ skill: 'x', steps: [{ id: 'listed', graders: [{ type: 'tool_order', name: 'list before create',
         before: { tool: 'Bash', input_match: 'git branch -a' }, after: { tool: 'Bash', input_match: 'git switch -c' }, ...extra }] }] });
     const run = (exp: ReturnType<typeof step>, rows: TranscriptRow[]): sc.StepResult => must(sc.grade(exp, jsonl([user('Fix it on a branch.'), ...rows])).steps[0]);
     const ask = [tool('Bash', { command: 'git branch -a' }), say('The branch names do not follow the entry - which wins?')];

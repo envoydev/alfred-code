@@ -1,5 +1,5 @@
 import { canonical, list, norm, parseTranscript, strings, TEXT } from './transcript.mts';
-import type { ArmGrades, CompareRow, Comparison, EventInput, GradeInput, GradeResult, Grader, GraderResult, Matcher, Outcome, ParsedRun, RepGrade, RepRow, Refs, RunInput, TraceEvent, Verdict } from './types.mts';
+import type { ArmGrades, CompareRow, Comparison, EventInput, GradeInput, GradeResult, GradedRun, Grader, GraderResult, Matcher, Outcome, RepGrade, RepRow, Refs, RunInput, Verdict } from './types.mts';
 
 export const SKIP_TYPES: Record<string, string> = { llm: 'needs a model judge - out of scope offline', baseline: 'needs a model judge - out of scope offline', file_exists: 'needs the run\'s created-files list, which a transcript does not carry' };
 
@@ -43,8 +43,8 @@ function label(raw: unknown, refs: Refs | undefined): string
     return `${m.tool || '*'}${pat !== undefined ? ` /${pat}/` : ''}`;
 }
 
-const firstIndex = (events: TraceEvent[], m: unknown, refs: Refs | undefined): number => events.findIndex((e) => matches(e, m, refs));
-function lastIndex(events: TraceEvent[], m: unknown, refs: Refs | undefined): number
+const firstIndex = (events: EventInput[], m: unknown, refs: Refs | undefined): number => events.findIndex((e) => matches(e, m, refs));
+function lastIndex(events: EventInput[], m: unknown, refs: Refs | undefined): number
 {
     for (let i = events.length - 1; i >= 0; i--)
     {
@@ -64,7 +64,7 @@ export function inlineMatcher(g: Grader): unknown
     return m;
 }
 
-function renderTrace(run: ParsedRun): string
+function renderTrace(run: GradedRun): string
 {
     return run.events.map((e) => (e.tool === TEXT ? `${TEXT} ${e.input.text}` : `${e.tool} ${e.inputText}`)).join('\n');
 }
@@ -72,7 +72,7 @@ function renderTrace(run: ParsedRun): string
 const pass = (ok: boolean, explanation: string): Outcome => ({ passed: ok, explanation });
 const skip = (explanation: string): Outcome => ({ skipped: true, explanation });
 
-function runGrader(g: Grader, run: ParsedRun, refs: Refs): Outcome
+function runGrader(g: Grader, run: GradedRun, refs: Refs): Outcome
 {
     const ev = run.events;
     switch (g.type)
@@ -179,12 +179,12 @@ export function grade(expect: GradeInput, transcriptText: string, opts: { level?
 // (conformance.mts); the level's prompt joins a copy of its users, never the run it was handed.
 export function gradeRun(expect: GradeInput, input: RunInput, { level }: { level?: string | undefined } = {}): GradeResult
 {
-    const parsed = input as ParsedRun;
+    const parsed: GradedRun = { ...input, users: input.users ?? [], lastMessage: input.lastMessage ?? '' };
     const run = level && expect.prompts && typeof expect.prompts[level] === 'string' ? { ...parsed, users: [...parsed.users, expect.prompts[level]] } : parsed;
     const refs = expect.matchers || {};
     const steps = expect.steps.map((s) =>
     {
-        const results: GraderResult[] = (s.graders as Grader[]).map((g): GraderResult =>
+        const results: GraderResult[] = (s.graders ?? []).map((g): GraderResult =>
         {
             let r: Outcome;
             try { r = runGrader(g, run, refs); }

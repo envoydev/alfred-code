@@ -3,7 +3,7 @@ import type { SpawnSyncOptionsWithStringEncoding } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { scrubbed, strayRoots, strayWrites } from '../hook-test-env.mts';
+import { scrubbed, strayRoots, strayWrites } from '../hook-env-scrub.mts';
 import { spawnCommand } from '../install/runtime.mts';
 import type { Account, Json, Layer, SurfaceOptions } from './inventory.mts';
 

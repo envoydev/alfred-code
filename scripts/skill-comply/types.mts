@@ -22,9 +22,11 @@ export type Expectation = {
     schema_version?: unknown; skill: string; sources?: string[]; prompts: Record<string, string>; run: RunSpec; matchers?: Refs; window?: string; steps: Step[];
 };
 // What `grade` and `gradeRun` take from outside this file: conformance.mts hands a claim's own steps and a window cut from a session.
-export interface GradeInput { skill?: unknown; matchers?: Record<string, unknown> | undefined; prompts?: Record<string, string> | undefined; run?: { trace?: string | undefined } | undefined; steps: { id: string; graders?: unknown[] | undefined }[] }
+export interface GradeInput { skill?: unknown; matchers?: Record<string, unknown> | undefined; prompts?: Record<string, string> | undefined; run?: { trace?: string | undefined } | undefined; steps: { id: string; graders?: Grader[] | undefined }[] }
 export interface EventInput { tool: string; input: Record<string, unknown>; inputText?: string | undefined; failed?: boolean | undefined; timedOut?: boolean | undefined; ts?: number | null | undefined }
 export interface RunInput { events: EventInput[]; marks: Mark[]; bad: number; users?: string[]; lastMessage?: string | undefined }
+// A run as the graders read it: the users and the last message are always there (`gradeRun` fills a window's missing ones).
+export interface GradedRun extends RunInput { users: string[]; lastMessage: string }
 export interface LoadedExpectation { file: string; dir: string; data: Expectation }
 export interface TraceEvent { tool: string; input: Record<string, unknown>; inputText: string; isError: boolean; failed: boolean; ts: number | null; timedOut?: boolean }
 export interface Mark { at: number; kind: string; text: string; compact?: boolean }

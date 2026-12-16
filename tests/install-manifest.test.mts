@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { loadManifest } from '../scripts/install/manifest.mts';
+import { hookName, loadManifest } from '../scripts/install/manifest.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 
@@ -64,4 +64,13 @@ test('manifest: a manifest with no retired block, or a partial one, prunes nothi
         assert.deepStrictEqual(r.agents, []);
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// S13-4: one hookName for the installer and derive-state - the file name of a catalog row, without its `.js`.
+test('hookName: the file of a `<file>::<matcher>::<event>` row without .js, and a bare name unchanged', () =>
+{
+    assert.strictEqual(hookName('guard-secret-value.js::Bash::PreToolUse'), 'guard-secret-value');
+    assert.strictEqual(hookName('docs.js'), 'docs');
+    assert.strictEqual(hookName('layout-memory'), 'layout-memory');
+    assert.strictEqual(hookName(''), '');
 });

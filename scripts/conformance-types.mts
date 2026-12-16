@@ -1,5 +1,5 @@
 // The shapes of a run, its windows, the claims and their results.
-import type { Mark } from './skill-comply.mts';
+import type { Grader, Mark } from './skill-comply.mts';
 import type { StateSource } from './conformance-shared.mts';
 
 export interface RunEvent { tool: string; input: { skill?: unknown; text?: string } & Record<string, unknown>; ts?: number | null }
@@ -15,7 +15,7 @@ export interface Opens
 export interface WindowSpec { opens?: 'session' | 'turn' | Opens | undefined; closes?: string }
 export interface Step
 {
-    id: string; type?: string; graders?: unknown[] | undefined; session?: false | { said?: string };
+    id: string; type?: string; graders?: Grader[] | undefined; session?: false | { said?: string };
     from_expect?: string; step?: string; source?: StateSource; match?: Conditions;
     before?: unknown; perEvent?: unknown; keeps?: number; tie?: { row: string; open: string; capture: string };
     [grader: string]: unknown;

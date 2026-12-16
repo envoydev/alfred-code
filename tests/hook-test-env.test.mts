@@ -7,7 +7,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { testGitEnv, verdictOf } from '../scripts/hook-test-env.mts';
+import { pathToFileURL } from 'node:url';
+import * as scrub from '../scripts/hook-env-scrub.mts';
+import { scrubbed, strayRoots, strayWrites, testGitEnv, verdictOf } from '../scripts/hook-test-env.mts';
 
 test('testGitEnv drops the caller repository and its config pins, and pins commit.gpgsign off', () =>
 {
@@ -40,4 +42,24 @@ test('verdictOf throws on an exit that is neither an answer nor a block, naming 
     assert.equal(verdictOf({ status: 2, stdout: '', stderr: 'blocked' }), 2);
     assert.equal(verdictOf({ status: null, stdout: '', stderr: '' }), 0, 'no exit code (an in-process result) is no crash');
     assert.equal(verdictOf({ stdout: JSON.stringify({ hookSpecificOutput: { permissionDecision: 'ask' } }) }), 'ask');
+});
+
+// S28-2: the env scrub and the stray-write checks sit in a module that loads no test runner, so scripts/session-surface
+// (a tool a person runs) can import them; hook-test-env.mts re-exports the same functions for the suites.
+test('hook-test-env re-exports the env scrub and the stray-write checks from hook-env-scrub', () =>
+{
+    assert.equal(scrubbed, scrub.scrubbed);
+    assert.equal(strayRoots, scrub.strayRoots);
+    assert.equal(strayWrites, scrub.strayWrites);
+    assert.deepEqual(scrub.scrubbed({ ALFRED_CODE_X: '1', CLAUDE_PROJECT_DIR: '/p', CLAUDE_CODE_ENTRYPOINT: 'cli', KEEP: 'y' }), { KEEP: 'y' });
+});
+
+test('session-surface and hook-env-scrub load without the node test runner; hook-test-env does load it', () =>
+{
+    const loaded = (file: string): number => Number(execFileSync(process.execPath, ['-e',
+        'import(process.argv[1]).then(() => console.log(process.moduleLoadList.filter((m) => /NativeModule (internal\\/)?test/.test(m)).length))',
+        pathToFileURL(path.join(import.meta.dirname, '..', 'scripts', file)).href], { encoding: 'utf8' }).trim());
+    assert.equal(loaded('hook-env-scrub.mts'), 0);
+    assert.equal(loaded(path.join('session-surface', 'hooks.mts')), 0);
+    assert.ok(loaded('hook-test-env.mts') > 0, 'the control: the suite helper does load the runner');
 });
