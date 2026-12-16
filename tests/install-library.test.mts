@@ -6,26 +6,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { ruleAt } from '../scripts/install/copy.mts';
-import * as libraryModule from '../scripts/install/library.mts';
+import { hashItem, hashBuffer, copyLibrary, renderSkillFile } from '../scripts/install/library.mts';
 import { check } from '../scripts/library-check-command.mts';
 import { POSIX_ONLY, seedRun, outAt, present, stepAt } from '../scripts/seed-sandbox.mts';
-
-// install/library.mts types copyLibrary narrower than these cases call it (each folder required where a case picks no item
-// of its kind, `stamped` taking only the string hashes it returns nullable): the members this file uses.
-interface Hashes { skills: Record<string, string>; agents: Record<string, string>; rules: Record<string, string> }
-interface CopyInput
-{
-    sourceDir: string; skillsDir?: string; agentsDir?: string; rulesDir?: string; skills?: string[]; agents?: string[]; rules?: string[];
-    stamped?: Hashes | null; claims?: (kind: string) => boolean; log?: (line: string) => unknown; note?: (note: string) => unknown;
-}
-interface LibraryApi
-{
-    hashItem(item: string, render?: (rel: string, text: string) => string): string | null;
-    hashBuffer(name: string, buf: Buffer): string;
-    copyLibrary(input: CopyInput): Hashes & { foreign: string[] };
-    renderSkillFile(rel: string, text: string): string;
-}
-const { hashItem, hashBuffer, copyLibrary, renderSkillFile } = libraryModule as unknown as LibraryApi;
 
 // Every fixture sits under one folder the suite removes, so a case that fails before its own cleanup leaves nothing behind.
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'install-library-'));

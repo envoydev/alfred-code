@@ -19,13 +19,15 @@ export type Report = { keep: (label: string, name: string) => void, update: (lab
 type PlanItem = { kind: 'skills' | 'agents' | 'rules', label: string, name: string, src: string, dst: string, file?: string };
 type CopyLibraryOptions = {
     sourceDir: string;
-    skillsDir: string;
-    agentsDir: string;
-    rulesDir: string;
+    // Each folder is read only when its kind has a pick, so a call that copies one kind passes that kind's folder alone.
+    skillsDir?: string | undefined;
+    agentsDir?: string | undefined;
+    rulesDir?: string | undefined;
     skills?: string[] | undefined;
     agents?: string[] | undefined;
     rules?: string[] | undefined;
-    stamped?: Record<string, Record<string, string> | undefined> | null | undefined;
+    // A hash per name for each kind: the result of an earlier copy (its `foreign` list besides) is a valid stamp.
+    stamped?: { skills?: Record<string, string | null> | undefined; agents?: Record<string, string | null> | undefined; rules?: Record<string, string | null> | undefined } | null | undefined;
     render?: Record<string, (text: string) => string> | undefined;
     claims?: ((kind: string, name: string) => boolean) | null | undefined;
     log?: ((line: string) => void) | undefined;
@@ -107,6 +109,13 @@ function renderTree(dir: string, render: Render)
     }
 }
 
+// The folder a picked kind copies into; a pick with no folder given is a caller's bug, named where it happens.
+function folderFor(kind: string, dir: string | undefined): string
+{
+    if (dir === undefined) throw new Error(`copyLibrary: a ${kind} pick needs its ${kind}Dir`);
+    return dir;
+}
+
 // An agent is a folder in the project, `<name>/<name>.md` (the source stays the flat `<name>.md`), so the project links it
 // like a skill; its hash is the folder's, which equals the flat file's.
 // Rules are a third kind, a single file: no plugin ever carries one (there is no plugin
@@ -120,12 +129,12 @@ function renderTree(dir: string, render: Render)
 // (`foreign` lists it for the stamp's picks), so the next run finds it unclaimed again. No `claims` is the old
 // behaviour: every copy is the stack's.
 export function copyLibrary({ sourceDir, skillsDir, agentsDir, rulesDir, skills = [], agents = [], rules = [], stamped = null, render = {}, claims = null,
-    log = () => {}, note = () => {}, ruleAt = (name) => path.join(rulesDir, `${name}.md`), report = null }: CopyLibraryOptions): { skills: Record<string, string | null>, agents: Record<string, string | null>, rules: Record<string, string | null>, foreign: string[] }
+    log = () => {}, note = () => {}, ruleAt = (name) => path.join(folderFor('rules', rulesDir), `${name}.md`), report = null }: CopyLibraryOptions): { skills: Record<string, string | null>, agents: Record<string, string | null>, rules: Record<string, string | null>, foreign: string[] }
 {
     const out: { skills: Record<string, string | null>, agents: Record<string, string | null>, rules: Record<string, string | null>, foreign: string[] } = { skills: {}, agents: {}, rules: {}, foreign: [] };
     const plan: PlanItem[] = [
-        ...skills.map((name) => ({ kind: ('skills' as const), label: 'skill', name, src: path.join(sourceDir, 'stack', 'skills', name), dst: path.join(skillsDir, name) })),
-        ...agents.map((name) => ({ kind: ('agents' as const), label: 'agent', name, src: path.join(sourceDir, 'stack', 'agents', `${name}.md`), dst: path.join(agentsDir, name), file: `${name}.md` })),
+        ...skills.map((name) => ({ kind: ('skills' as const), label: 'skill', name, src: path.join(sourceDir, 'stack', 'skills', name), dst: path.join(folderFor('skills', skillsDir), name) })),
+        ...agents.map((name) => ({ kind: ('agents' as const), label: 'agent', name, src: path.join(sourceDir, 'stack', 'agents', `${name}.md`), dst: path.join(folderFor('agents', agentsDir), name), file: `${name}.md` })),
         ...rules.map((name) => ({ kind: ('rules' as const), label: 'rule', name, src: path.join(sourceDir, 'stack', 'rules', `${name}.md`), dst: ruleAt(name) })),
     ];
     for (const item of plan)
@@ -138,7 +147,7 @@ export function copyLibrary({ sourceDir, skillsDir, agentsDir, rulesDir, skills 
         if (!want) { note(`${item.label} '${item.name}' not found in the stack source`); continue; }
         const have = hashItem(item.dst);
         if (have === want) { out[item.kind][item.name] = want; continue; }
-        const was = stamped && stamped[item.kind] ? (stamped[item.kind] as Record<string, string>)[item.name] : undefined;
+        const was = stamped && stamped[item.kind] ? (stamped[item.kind] as Record<string, string | null>)[item.name] : undefined;
         if (have && !was && claims && !claims(item.kind, item.name))
         {
             log(`  !! ${item.label} kept: ${item.name} - a project ${item.label} of that name the stamp does not record, so it is yours; the stack's ${item.name} is not installed here - rename or remove yours, then /alfred-code:configure adds it`);

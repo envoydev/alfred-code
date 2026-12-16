@@ -1,9 +1,7 @@
 import fs from 'fs';
 import path from 'path';
-import { createRequire } from 'node:module';
 import type { LeftOut } from '../recs-conditions/types.mts';
-
-const require = createRequire(import.meta.url);
+import { LOCKED_HOOKS } from '../install/selection-constants.mts';
 
 export type Layer = 'skills' | 'agents' | 'rules' | 'hooks' | 'mcps' | 'plugins';
 export type Category = 'skill' | 'agent' | 'rule' | 'hook' | 'mcp' | 'plugin';
@@ -241,7 +239,7 @@ export function categoryOf(closure: Partial<Closure>, name: string): string
 // The picks plus the always-on rules and skills, which ride every install whatever raw.json holds - the walk keeps
 // locked rows out of it, so a closure over raw alone reads what the baseline requires as unrequired (the 2026-10-28
 // fix run: a root install emitted without its baseline, and a FRESH table offered docs-as-code as a free pick).
-export const lockedHooks = (): string[] => (require('../install/selection.mts') as typeof import('../install/selection.mts')).LOCKED_HOOKS;   // lazy: selection.mts requires this file
+export const lockedHooks = (): string[] => LOCKED_HOOKS;
 export function withAlways(raw: Selection, always: Record<string, string[] | undefined> | null | undefined): Selection
 {
     const join = (k: string) => [...new Set([...(Array.isArray(raw[k]) ? raw[k] : []), ...(always && Array.isArray(always[k]) ? always[k] : [])])];

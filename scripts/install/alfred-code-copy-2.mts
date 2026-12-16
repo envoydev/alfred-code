@@ -18,7 +18,7 @@ import { pruneCopies, copyRender, retiredKeep, foreignSkill, keepEdited, unpicke
 import { listingRead, engineOn, blindStandDown, retiredBack } from './alfred-code-mcps.mts';
 import { runSelectionPlugins, releaseVersion } from './alfred-code-ledger.mts';
 
-/** copyLibrary types every folder as required; each call here copies one kind, and the callee reads only the folders of the lists it is given. */
+/** Each call here copies one kind, and the callee reads only the folders of the lists it is given; `sourceDir` stays required there, so a call that omits it is cast. */
 export const copyLibraryOf = (options: Partial<CopyOptions>) => library.copyLibrary(options as CopyOptions);
 
 // The carry invariant, plugin route: a skill or seat the stamp (either line) records, still on disk at another hash and

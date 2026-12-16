@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { createRequire } from 'node:module';
 import path from 'node:path';
 
 import { pluginsFor, readSelection, parseSelectionText, itemsOf } from '../selection-plugins-command.mts';
@@ -12,8 +11,7 @@ import { hookDisabled } from '../../stack/hooks/hook-prelude.mts';
 import type { RouteFlags as Routes } from '../install/plugins-command.mts';
 import { BRAND } from '../install/brand.mts';
 import { validItemName } from '../install/stamp-command.mts';
-
-const require = createRequire(import.meta.url);
+import { LOCKED_HOOKS } from '../install/selection-constants.mts';
 
 export const REPO = path.resolve(import.meta.dirname, '..', '..');
 // A hook's name from its catalog row (`<file>::<event>...`).
@@ -78,9 +76,8 @@ export function deriveState({ selection, selectionText, sourceDir = REPO, market
     // No hook line at all means every hook, exactly as the installer's copy filter reads it - a
     // selection that never reached the hooks layer answers nothing about hooks.
     const hooksAnswered = flat.hooks.size > 0;
-    // The locked hooks ride every answered selection (selection.applySelection), so they are never off. selection.mts
-    // imports this file, so LOCKED_HOOKS is loaded lazily, here and in readInstalled.
-    const held = (h: string) => flat.hooks.has(h) || (require('../install/selection.mts') as typeof import('../install/selection.mts')).LOCKED_HOOKS.includes(h);
+    // The locked hooks ride every answered selection (selection.applySelection), so they are never off.
+    const held = (h: string) => flat.hooks.has(h) || LOCKED_HOOKS.includes(h);
     const hooksOn = hooksAnswered ? shipped.filter(held) : shipped;
     const hooksOff = hooksAnswered ? shipped.filter((h) => !held(h)) : [];
 
@@ -157,7 +154,7 @@ export function readInstalled({ plugins = [], deny = [], hooksOff, routes = {}, 
         const on = shipped.filter((h) => !hookDisabled(h, env));
         // Every hook off is the walk's None, and reads back as it was written - no hook line at all
         // would mean 'every hook' to the next derivation. The locked hooks ride every selection, so they are no pick.
-        if (on.some((h) => !(require('../install/selection.mts') as typeof import('../install/selection.mts')).LOCKED_HOOKS.includes(h))) for (const h of on) lines.push(`hook ${h}`);
+        if (on.some((h) => !LOCKED_HOOKS.includes(h))) for (const h of on) lines.push(`hook ${h}`);
         else lines.push('hook none');
     }
     return lines;

@@ -6,6 +6,10 @@ import { computeClosure, findUnknownNames, dropUnknownNames, categoryOf } from '
 import type { Logger } from './plugins-command.mts';
 import type { Layer, Picks as Lists, Graph, GraphNode } from '../stack-select-command.mts';
 import type { FullLists, ClosureLayer } from './selection-types.mts';
+import { LOCKED_HOOKS } from './selection-constants.mts';
+
+// `selection.mts` and two siblings import it from here.
+export { LOCKED_HOOKS };
 
 export const nameOfSkill = (entry: unknown): string => String(entry).split('|').pop() as string;
 export const nameOfMcp = (entry: unknown): string => String(entry).split('|')[0] as string;
@@ -38,8 +42,6 @@ export function parseSelection(text: unknown): Set<string>
 
 // Keep only the entries the selection names. HOOKS are the special case: no `hook` line at all
 // means the file predates the hooks layer, and every hook stays.
-// Workspace stage 4c: the rule loader and the config guard ride every selection that names hooks - no pick leaves them out.
-export const LOCKED_HOOKS = ['rules-session', 'guard-config-protection'];
 export function applySelection(lists: Lists, picked: Set<string>): FullLists
 {
     const hasHooks = [...picked].some((l) => l.startsWith('hook '));
