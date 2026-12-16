@@ -12,23 +12,25 @@
 //   node guard-secret-value.js --redacted <file>            ->   the file, credential values masked
 //   node guard-secret-value.js --redacted-env               ->   the environment, the same way
 // exit 2 = block (stderr fed back); exit 0 = allow, or the masker's JSON answer on stdout.
-import { spawn, spawnSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs, { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import pathMod from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
 import { guardSecretValueState } from './guard-secret-value-state.mts';
-import type { JsonObject, LedgerDetail, Lookup, ParsedShell, Payload, Prelude, ShellEntry, ShortLink, ToolResponse, ValueSource } from './guard-secret-value-types.mts';
+import type { Payload, Prelude, ShellEntry, ShortLink } from './guard-secret-value-types.mts';
 import { ENTRY_FILE, docsRootEnv } from './guard-secret-value-base.mts';
-import { WITHHELD, WITHHELD_FAILED, appendRow, eventIs, maskText, msOr, pathFragments, spentMs, valuesOf } from './guard-secret-value-collect.mts';
-import { SECRET_SHAPE_G, maskFormatText, maskable, noteLine } from './guard-secret-value-mask.mts';
+import { eventIs, msOr } from './guard-secret-value-collect.mts';
 import { otherPairs } from './guard-secret-value-pairs.mts';
-import { accountDir, anchorDirs, candidatePaths, realOf, resolveFile } from './guard-secret-value-paths.mts';
+import { anchorDirs, candidatePaths, realOf, resolveFile } from './guard-secret-value-paths.mts';
 import { ENCODE_VERBS, FETCH_STEP_RE, FS_READ_TOOL, MASKER_FLOOR, atFloor, clientVersion, isCompare, isStoreName, namedBy, presenceHint, shellEntries, shortLivedRow, storeCarry, storeNameTests, storeRefusal, walkCredentialFile } from './guard-secret-value-scan.mts';
-import { MASK_MIN, OUTPUT_MASK_MIN, dataRootRel, denyStores, secretChain, sensitiveChain, sensitiveFile } from './guard-secret-value-stores.mts';
-import { HOME_CREDENTIALS, JSONISH_FILE, JSON_PAIR_RE, dotenvShaped, isKeyStore, jsonDoc, jsonPairs, jsonUnescape, readText, secretIn } from './guard-secret-value-text.mts';
-import { DOTENV_LINE, KEY_FILE, KEY_STORE, LEGACY_SECRETS_FILE, LINES, MAX_BYTES, PEM_PRIVATE, SECRET_KEY_RE, SECRET_SHAPE, STORE_VALUE_MIN, TEMPLATE_FILE, baseOf, embeddedCredential, holdsCredential, hostCredential, isLive, isPlaceholder, isSampleValue, maskEmbedded, storeValueMasked, unquote } from './guard-secret-value-words.mts';
+import { dataRootRel, sensitiveChain } from './guard-secret-value-stores.mts';
+import { HOME_CREDENTIALS, secretIn } from './guard-secret-value-text.mts';
+import { KEY_FILE, LEGACY_SECRETS_FILE, SECRET_SHAPE, TEMPLATE_FILE, baseOf, embeddedCredential, isLive, storeValueMasked } from './guard-secret-value-words.mts';
+import { postRun, withSensitiveRun } from './guard-secret-value-steps.mts';
+import { presenceRun, redactedEnvRun, redactedRun } from './guard-secret-value-steps-2.mts';
+import type { SecretValueContext } from './guard-secret-value-context.mts';
 export { credentialByName } from './guard-secret-value-text.mts';
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
@@ -94,6 +96,7 @@ guardSecretValueState.denyStoreList = undefined!;
 // evaluated, so the thin entry has set its module.exports first; runGuard (shell-guards-command.mts) imports this module afresh
 // per call and awaits `ran`.
 function main(): void {
+const ctx = {} as SecretValueContext;
 if (process.argv[2] === '--with-sensitive') {
   const rest = process.argv.slice(3);
   const words = rest[0] === '--' ? rest.slice(1) : rest;
@@ -101,39 +104,7 @@ if (process.argv[2] === '--with-sensitive') {
     process.stderr.write('usage: node guard-secret-value.js --with-sensitive -- "<command line>"\n');
     process.exit(2); // guard-ask: CLI usage
   }
-  const quote = (w: string) => (process.platform === 'win32' ? (/[\s"&|<>^]/.test(w) ? `"${w.replace(/"/g, '\\"')}"` : w) : (/^[\w@%+=:,./-]+$/.test(w) ? w : `'${w.replace(/'/g, `'\\''`)}'`));
-  const line = words.length === 1 ? (words[0] as string) : words.map(quote).join(' ');
-  // the workspace chain's values, nearest first (release 2, AC20) - a parent's value is masked like the project's own
-  const chain = sensitiveChain(process.cwd());
-  const values = chain.values;
-  if (!Object.keys(chain.files).length) process.stderr.write(`# with-sensitive: ${sensitiveFile()} not found - the command runs without it\n`);
-  const keys = Object.keys(values);
-  const masks = Object.entries(values).filter(([, v]) => v.length >= MASK_MIN).sort((a, b) => b[1].length - a[1].length);
-  const chainReader = secretChain();
-  const maskLine = chainReader ? chainReader.masker(values, MASK_MIN) : (s: string) => masks.reduce((acc, [k, v]) => acc.split(v).join(`<${k}>`), s);
-  const sources = Object.keys(chain.files).map((rel) => ([rel, keys.filter((k) => chain.from[k] === rel)] as [string, string[]])).filter(([, ks]) => ks.length);
-  if (sources.length === 1 && (sources[0] as [string, string[]])[0] === '.') process.stderr.write(`# with-sensitive: ${keys.length} value(s) from ${chain.files['.']} in the environment (${keys.join(', ')}), each shown as <KEY> in this output\n`);
-  else if (sources.length) {
-    const shown = (f: string) => pathMod.relative(realOf(process.cwd()), realOf(f)).split(pathMod.sep).join('/');
-    process.stderr.write(`# with-sensitive: ${keys.length} value(s) in the environment (${sources.map(([rel, ks]) => `${shown(chain.files[rel] as string)}: ${ks.join(', ')}`).join('; ')}), each shown as <KEY> in this output\n`);
-  }
-  const child = spawn(line, { shell: true, env: { ...process.env, ...values }, stdio: ['inherit', 'pipe', 'pipe'], windowsHide: true });
-  const pipe = (from: import('stream').Readable, to: NodeJS.WritableStream): () => void => {
-    const decoder = new StringDecoder('utf8');
-    let carry = '';
-    from.on('data', (chunk) => {
-      const text = carry + decoder.write(chunk);
-      const cut = text.lastIndexOf('\n');
-      carry = cut < 0 ? text : text.slice(cut + 1);
-      if (cut >= 0) to.write(maskLine(text.slice(0, cut + 1)));
-    });
-    return () => { const tail = carry + decoder.end(); if (tail) to.write(maskLine(tail)); };
-  };
-  const flushOut = pipe(child.stdout, process.stdout);
-  const flushErr = pipe(child.stderr, process.stderr);
-  child.on('error', (err) => { process.stderr.write(`# with-sensitive: could not start the command - ${err.message}\n`); process.exit(1); });
-  child.on('close', (code, signal) => { flushOut(); flushErr(); process.exitCode = signal ? 1 : (code ?? 0); });
-  for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, () => { try { child.kill(signal as NodeJS.Signals); } catch { /* gone */ } });
+  withSensitiveRun(ctx, words);
   return;
 }
 
@@ -141,94 +112,7 @@ if (process.argv[2] === '--with-sensitive') {
 // `node guard-secret-value.js --presence <file> [KEY ...]` - what the denials and the guided
 // commands name. Prints a length or `absent`, never a value; a missing file is reported, not thrown.
 if (process.argv[2] === '--presence') {
-  const fileArg = String(process.argv[3] || '');
-  const keys = process.argv.slice(4);
-  const file = guardSecretValueState.nativePath(fileArg.replace(/^~(?=\/|$)/, guardSecretValueState.HOME));
-  const out = [];
-  let text: string | null = null;
-  let store: number | null = null; // a binary key store's size: it has one name, `key store`, and never a text reading
-  try {
-    if (isKeyStore(file)) store = fs.statSync(file).size;
-    else text = readText(file);
-  } catch { out.push(`# ${fileArg}: not found`); }
-  if (store !== null) {
-    for (const k of keys.length ? keys : [KEY_STORE]) out.push(k === KEY_STORE && store > 0 ? `${k}=set (${store} bytes)` : `${k}=absent`);
-    process.stdout.write(out.join('\n') + '\n');
-    process.exit(0);
-  }
-  let entries: JsonObject = {};
-  let doc: JsonObject | null = null;
-  let listed: string[] | null = null; // the names a keyless listing shows, for a format whose pairs carry two spellings
-  // strict, else - a `.json` / `.jsonc` - the lenient read (SG1-F2)
-  const j = (text != null ? jsonDoc(text, file) : undefined) as JsonObject | null | undefined;
-  if (j !== undefined) {
-    doc = j && typeof j === 'object' ? j : null;
-    entries = (j && typeof j.env === 'object' && j.env) ? (j.env as JsonObject) : (j && typeof j === 'object' && !Array.isArray(j) ? j : {});
-  } else if (text != null) {
-    // SG1-F2: a `.json` / `.jsonc` no lenient read parses (a truncated file) answers by its `"key": "value"` pairs
-    if (JSONISH_FILE.test(String(file))) for (const [k, v] of jsonPairs(text)) if (!Object.prototype.hasOwnProperty.call(entries, k)) entries[k] = v;
-    const other = otherPairs(text, file);
-    if (other) {
-      // the first spelling wins: `default.aws_secret_access_key` before a later profile's bare key
-      for (const [k, v] of other.pairs) if (!Object.prototype.hasOwnProperty.call(entries, k)) entries[k] = v;
-      // a path, or a bare name no path ends in: `github.com.oauth_token`, never `oauth_token` beside it
-      listed = other.pairs.map(([k]) => k).filter((k, i, all) => all.indexOf(k) === i && (other.kind === 'netrc' ? /\./.test(k)
-        : other.kind === 'urls' ? k !== 'password' : /\./.test(k) || !all.some((x) => x.endsWith(`.${k}`))));
-    }
-    if (!other || dotenvShaped(text, file)) {
-      for (const line of text.split(LINES)) {
-        const m = line.match(DOTENV_LINE);
-        if (m && !Object.prototype.hasOwnProperty.call(entries, m[1] as string)) { entries[(m[1] as string)] = unquote(m[2] as string); if (listed && !listed.includes(m[1] as string)) listed.push(m[1] as string); }
-      }
-    }
-  }
-  // A KEY is looked up as written first (a settings.json's env block, a dotenv line, a top-level key), then as a
-  // path from the root of a JSON file: `.`, `:` (.NET configuration) or `__` (its environment spelling) between the
-  // parts, and a part may hold a dot itself (`Logging.LogLevel.Microsoft.Hosting.Lifetime`). Pilot 3 asked for
-  // `ConnectionStrings.Lending` and `Notices.Gateway.ServiceToken` and was told both were absent.
-  const own = (o: unknown, k: string) => o !== null && typeof o === 'object' && Object.prototype.hasOwnProperty.call(o, k);
-  const walk = (node: unknown, parts: string[]): Lookup => {
-    if (!parts.length) return { found: true, v: node };
-    for (let i = parts.length; i >= 1; i--) {
-      const key = parts.slice(0, i).join('.');
-      if (own(node, key)) { const r = walk((node as JsonObject)[key], parts.slice(i)); if (r.found) return r; }
-    }
-    return { found: false };
-  };
-  const lookup = (k: string): Lookup => (own(entries, k) ? { found: true, v: entries[k] } : doc ? walk(doc, k.split(/\.|:|__/)) : { found: false });
-  const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-  const describe = (k: string, r: Lookup) => {
-    const v = r.found ? r.v : undefined;
-    if (v === undefined) return `${k}=absent`;
-    // A key written with no value is not a missing key: both read `absent`, and a seat filed a finished handoff as open
-    // on it (audit 2026-10-10, session 5e550008).
-    if (v === null || (typeof v === 'string' && v.trim() === '')) return `${k}=empty (present, no value)`;
-    if (typeof v === 'string') return isLive(v) ? `${k}=set (${v.length} chars)` : isPlaceholder(v) ? `${k}=absent (placeholder ${v.trim()})` : `${k}=absent`;
-    if (Array.isArray(v)) return `${k}=set (array, ${plural(v.length, 'item')})`;
-    if (typeof v === 'object') return `${k}=set (object, ${plural(Object.keys(v).length, 'key')})`;
-    return `${k}=set (${String(v).length} chars)`;
-  };
-  // No KEY: a settings.json's env block, or a dotenv, as before; any other JSON lists every string leaf as a path.
-  const leaves = (node: JsonObject, prefix: string, acc: string[]): string[] => {
-    for (const [k, v] of Object.entries(node)) {
-      const p = prefix ? `${prefix}.${k}` : k;
-      if (typeof v === 'string') acc.push(p);
-      else if (v !== null && typeof v === 'object') leaves(v as JsonObject, p, acc);
-    }
-    return acc;
-  };
-  const names = keys.length ? keys
-    : doc && entries === doc ? leaves(doc, '', [])
-      : listed || Object.keys(entries).filter((k) => typeof entries[k] === 'string');
-  // A key NAME can hold a credential shape (`users.ghp_...`), and a lockfile has thousands of leaves (review M5):
-  // a printed name is masked, and the keyless listing stops at LEAF_CAP with a count.
-  const LEAF_CAP = 200;
-  const masked = (k: string) => k.replace(SECRET_SHAPE_G, (m) => `<credential-shaped, ${m.length} chars>`);
-  const shown = keys.length ? names : names.slice(0, LEAF_CAP);
-  for (const k of shown) { const line = describe(k, lookup(k)); out.push(masked(k) + line.slice(k.length)); }
-  if (shown.length < names.length) out.push(`# ${names.length - shown.length} more string leaves not listed - name a KEY to read one`);
-  process.stdout.write(out.length ? out.join('\n') + '\n' : '');
-  process.exit(0);
+  presenceRun(ctx);
 }
 // `node guard-secret-value.js --redacted <file>` - the value-free view a refusal names: the file with every credential value replaced by `<set (N chars)>` and the rest as written
 // (the hook wiring a session inspects in a settings.json, the non-secret keys of a dotenv), led by a
@@ -237,60 +121,7 @@ if (process.argv[2] === '--presence') {
 // `--note-to-stderr` is the form for a pipe (`--redacted <file> --note-to-stderr | grep KEY`): the note leaves the
 // pipe, so the filter reads only the masked file.
 if (process.argv[2] === '--redacted') {
-  const fileArg = String(process.argv[3] || '');
-  const filtered = process.argv[4] === '--note-to-stderr';
-  const file = guardSecretValueState.nativePath(fileArg.replace(/^~(?=\/|$)/, guardSecretValueState.HOME));
-  let text = null;
-  let out = '';
-  try {
-    const size = fs.statSync(file).size;
-    if (size > 0 && isKeyStore(file)) {
-      out = noteLine(`redacted view of ${file} - a binary key store, judged by its kind and never printed.` +
-        ` Presence: node "${ENTRY_FILE}" --presence "${file}".`) + `\n<binary key store, ${size} bytes>\n`;
-    } else if (size > MAX_BYTES) {
-      // past the cap no view is built: the guard judges such a file by its first MAX_BYTES (HK-07), and a credential
-      // past that head is a stated ceiling
-      out = `# ${fileArg}: larger than ${MAX_BYTES} bytes - no redacted view is built at this size. Presence of one key:`
-        + ` node "${ENTRY_FILE}" --presence "${file}" KEY; read the other lines with a Read window (offset / limit) or a`
-        + ` bounded grep that names no credential key.\n`;
-    } else text = readText(file);
-  } catch { out = `# ${fileArg}: not found\n`; }
-  if (text != null) {
-    let masked = 0;
-    const mask = (v: string) => { masked++; return `<set (${v.length} chars)>`; };
-    let body: string;
-    try {
-      const walk = (node: unknown, parent: string = ''): unknown => {
-        if (typeof node === 'string') return SECRET_SHAPE.test(node) || PEM_PRIVATE.test(node) ? mask(node) : maskEmbedded(node, mask);
-        if (Array.isArray(node)) return node.map((x) => walk(x, parent));
-        if (node && typeof node === 'object') {
-          const o: Record<string, unknown> = {};
-          for (const [k, v] of Object.entries(node)) o[k] = maskable(k, v) || (typeof v === 'string' && hostCredential(parent, k, v)) ? mask(v as string) : walk(v, k);
-          return o;
-        }
-        return node;
-      };
-      // strict, else - a `.json` / `.jsonc` - the lenient read, re-emitted without its comments (SG1-F2)
-      const doc = jsonDoc(text, file);
-      if (doc === undefined) throw new Error('no JSON document');
-      body = JSON.stringify(walk(doc), null, 2) + '\n';
-    } catch {
-      // SG1-F2: a `.json` / `.jsonc` no lenient read parses (a truncated file) - each `"key": "value"` pair's value masked
-      // in place as the walk above masks a leaf by its key; the format pass then masks shapes and embedded passwords
-      const pairsMasked = JSONISH_FILE.test(String(file))
-        ? text.replace(JSON_PAIR_RE, (all, head, k, raw) => (maskable(jsonUnescape(k), jsonUnescape(raw)) ? `${head}${mask(jsonUnescape(raw))}"` : all))
-        : text;
-      body = maskFormatText(pairsMasked, file, mask, () => { masked++; });
-    }
-    // The runnable presence command, absolute: the guard ships inside the plugin, and pilot 3's first presence call
-    // guessed `.claude/hooks/`, where only the docs and history engines are copied.
-    const note = noteLine(`redacted view of ${file} - ${masked} credential value(s) shown as <set (N chars)>, everything else as written` +
-      (filtered ? '; piped through the command\'s own filter, so line numbers count the view, not the file.' : '.') +
-      ` Presence of one key: node "${ENTRY_FILE}" --presence "${file}" KEY (A.B.C reads a nested key).`);
-    if (filtered) { process.stderr.write(note + '\n'); out = body; } else out = note + '\n' + body;
-  }
-  process.stdout.write(out);
-  process.exit(0);
+  redactedRun(ctx);
 }
 // `node guard-secret-value.js --redacted-env` - the environment for a model that needs its names: every
 // variable as env prints it, a credential-shaped NAME holding a credential (or any value of a known
@@ -299,19 +130,7 @@ if (process.argv[2] === '--redacted') {
 // `--note-to-stderr` is the filtered form (`--redacted-env --note-to-stderr | grep KEY`), as for a file.
 // `-0` keeps env's NUL separator (`env -0 | xargs -0 ...`, HK-05).
 if (process.argv[2] === '--redacted-env') {
-  const filtered = process.argv.slice(3).includes('--note-to-stderr');
-  const sep = process.argv.slice(3).includes('-0') ? '\0' : '\n';
-  const lines = [];
-  let masked = 0;
-  for (const k of Object.keys(process.env).sort()) {
-    const v = String(process.env[k]);
-    if (maskable(k, v)) { masked++; lines.push(`${k}=<set (${v.length} chars)>`); } else lines.push(`${k}=${maskEmbedded(v, (x) => { masked++; return `<set (${x.length} chars)>`; })}`);
-  }
-  const note = noteLine(`the environment with ${masked} credential value(s) shown as <set (N chars)>, everything else as env prints it`
-    + (filtered ? '; piped through the command\'s own filter.' : '.'));
-  if (filtered) process.stderr.write(note + '\n');
-  process.stdout.write((filtered ? '' : note + '\n') + lines.join(sep) + sep);
-  process.exit(0);
+  redactedEnvRun(ctx);
 }
 
 // Any other `--` mode is no mode (swap 1 ruling 8: the stream mode left with the rewrite that piped into it).
@@ -410,123 +229,19 @@ if (guardSecretValueState.payload.hook_event_name === 'SessionStart') {
 // `probe` rows. Tool, branch, key names and a file's BASENAME only - never a value. A repo never set up gets none
 // (R54), like a block. Best-effort - a lost row is a lost measurement, never a changed verdict. The payload's
 // `permission_mode` rides along (audit 2026-10-10 C09), with the actor, the call id and, on a Cursor payload, `host: 'cursor'`.
-let onCursor = false;
-try { onCursor = Boolean((require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).cursorHost(guardSecretValueState.payload)); } catch { /* no prelude: Claude Code */ }
-function ledgerRow(mode: string, detail: LedgerDetail) {
-  if (guardSecretValueState.unsetRepo) return;
-  if (typeof guardSecretValueState.payload.permission_mode === 'string' && guardSecretValueState.payload.permission_mode) detail = { ...detail, permissionMode: guardSecretValueState.payload.permission_mode };
-  appendRow(() => ({
-    ts: new Date().toISOString(), hook: pathMod.basename(ENTRY_FILE), event: guardSecretValueState.payload.hook_event_name || guardSecretValueState.payload.tool_name || '',
-    tool: guardSecretValueState.payload.tool_name || '', agent: guardSecretValueState.payload.agent_id || null, tool_use_id: guardSecretValueState.payload.tool_use_id || null,
-    mode, reason: `${mode}: ${detail.branch || detail.kind}`, detail, ...(onCursor ? { host: 'cursor' } : {}),
-  }));
-}
-const MASK_BUDGET_MS = msOr(global.MASK_BUDGET_MS, 5000);
-const MASK_SLOW_MS = msOr(global.MASK_SLOW_MS, 1000);
-const WELL_KNOWN: ReadonlyArray<{ at: string, rel: string, kind?: string }> = Object.freeze([
+ctx.onCursor = false;
+try { ctx.onCursor = Boolean((require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).cursorHost(guardSecretValueState.payload)); } catch { /* no prelude: Claude Code */ }
+ctx.MASK_BUDGET_MS = msOr(global.MASK_BUDGET_MS, 5000);
+ctx.MASK_SLOW_MS = msOr(global.MASK_SLOW_MS, 1000);
+ctx.WELL_KNOWN = Object.freeze([
   ...HOME_CREDENTIALS.map((rel) => ({ at: 'home', rel })),
   ...['settings.json', '.credentials.json'].map((rel) => ({ at: 'config', rel })),
   ...['.env*', '.mcp.json', '.claude/settings.json', '.claude/settings.local.json'].map((rel) => ({ at: 'project', rel })),
   { at: 'project', rel: `${dataRootRel()}/${LEGACY_SECRETS_FILE}`, kind: 'sensitive' },
 ]);
-// { values: Map<value, { key, source, file }>, files: the files read }. `every` is false for the observe-only
-// branches, where a named dotenv's PORT is no exposure.
-function collectValues(p: Payload, every: boolean = true): { values: Map<string, ValueSource>, files: string[] } {
-  const values: Map<string, ValueSource> = new Map();
-  const files: Set<string> = new Set();
-  const cwd = typeof p.cwd === 'string' && p.cwd ? p.cwd : process.cwd();
-  const project = process.env.CLAUDE_PROJECT_DIR || cwd;
-  const command = String((p.tool_input || {}).command || '');
-  const add = (key: string, value: string, source: string, file: string | null, all?: boolean, any: boolean = false) => {
-    // an every-value read (a named dotenv or config) keeps a value whatever it looks like; a store value under a
-    // credential-named key (A3) keeps 2 characters or more
-    if ((value.length < (any ? STORE_VALUE_MIN : OUTPUT_MASK_MIN)) || isPlaceholder(value) || (!all && isSampleValue(key, value))) return;
-    for (const v of new Set([value, JSON.stringify(value).slice(1, -1)])) if (!values.has(v)) values.set(v, { key, source, file: file ? baseOf(file) : null });
-  };
-  const take = (file: string, all: boolean, source: string) => {
-    let id;
-    try { if (spentMs() > MASK_BUDGET_MS || !fs.statSync(file).isFile()) return; id = `${realOf(file)}\n${all}`; } catch { return; }
-    if (files.has(id)) return;
-    files.add(id);
-    for (const { key, value, any } of valuesOf(file, { every: all })) add(key, value, source, file, all, any);
-  };
-  // 1. the files the command names, at the cwd, the project, each directory it names and each directory a cd leaves
-  const dirs: (string | null)[] = [cwd, project];
-  try { const P = guardSecretValueState.shellWrites.parseShell(command) as ParsedShell; dirs.push(...P.cds.map((c) => guardSecretValueState.shellWrites.anchorAt(P.cds, c.index + 1, cwd))); } catch { /* no parse: the cwd and the project */ }
-  const named = pathFragments(command).flatMap((f) => { try { return candidatePaths(f); } catch { return []; } });
-  const isDir = (d: string) => { try { return fs.statSync(d).isDirectory(); } catch { return false; } };
-  for (const n of named) for (const d of [cwd, project]) { const at = pathMod.resolve(d, n); if (dirs.length < 16 && isDir(at)) dirs.push(at); }
-  const present = (d: string | null): d is string => Boolean(d);
-  const dirList = [...new Set(dirs.filter(present))];
-  for (const n of named) for (const d of pathMod.isAbsolute(n) ? [''] : dirList) take(pathMod.resolve(d, n), every, 'named');
-  // 2. the well-known files, 3. the stores and the key file, 4. credential-named variables
-  const base: Record<string, string> = { home: guardSecretValueState.HOME, config: accountDir(), project };
-  for (const row of WELL_KNOWN) {
-    let rels = [row.rel];
-    if (row.rel === '.env*') { try { rels = fs.readdirSync(project).filter((n) => /^\.env/i.test(n)); } catch { rels = []; } }
-    if (base[row.at]) for (const rel of rels) take(pathMod.resolve(base[row.at] as string, rel), Boolean(row.kind), row.kind ? 'store' : 'well-known');
-  }
-  let stores: string[] = [];
-  try { stores = denyStores().map((s) => s.file); } catch { /* no chain reader */ }
-  for (const f of stores.concat([project, cwd].flatMap((d) => [d, pathMod.resolve(d, dataRootRel())]).concat(guardSecretValueState.HOME, accountDir()).filter(Boolean).map((d) => pathMod.join(d, KEY_FILE)))) take(f, true, 'store');
-  for (const [k, v] of Object.entries(process.env)) if (SECRET_KEY_RE.test(k) && holdsCredential(k, v)) add(k, v as string, 'env', null);
-  return { values, files: [...files] };
-}
-const posted = eventIs(guardSecretValueState.payload, 'PostToolUse');
-if (posted || eventIs(guardSecretValueState.payload, 'PostToolUseFailure')) {
-  const res = guardSecretValueState.payload.tool_response as ToolResponse;
-  const shaped = Boolean(res) && typeof res === 'object' && typeof res.stdout === 'string' && typeof res.stderr === 'string';
-  const uniq = (list: unknown[]) => [...new Set(list.filter(Boolean))];
-  let files = 0;
-  const done: () => never = () => { const ms = spentMs(); if (ms > MASK_SLOW_MS) ledgerRow('probe', { kind: 'mask-slow', ms, files }); process.exit(0); };
-  const observe = (text: string) => {
-    const got = collectValues(guardSecretValueState.payload, false);
-    files = got.files.length;
-    const { hits } = maskText(text, got.values);
-    if (hits.length) ledgerRow('probe', { kind: 'exposure', keys: uniq(hits.map((h) => h.key)).slice(0, 8), count: hits.length, files: uniq(hits.map((h) => h.file)) });
-    done();
-  };
-  if (onCursor) {
-    // the second tool name is taken here alone: the shell route's names are decision 17's
-    if (posted && /^(?:Bash|Shell)$/.test(guardSecretValueState.payload.tool_name as string)) observe(shaped ? `${res.stdout}\n${res.stderr}` : String(typeof res === 'string' ? res : guardSecretValueState.payload.tool_output || ''));
-    done();
-  }
-  if (guardSecretValueState.payload.tool_name !== 'Bash') done();
-  if (!posted) { if (typeof guardSecretValueState.payload.error === 'string') observe(guardSecretValueState.payload.error); done(); }
-  // The web-command guard's clipboard row rides this process: a row of its own would add a node start to every Bash call. What a
-  // clipboard reader printed is kept as a page, state only; PowerShell results never reach here, the known miss.
-  try { (require(pathMod.join(import.meta.dirname, 'guard-web-command-command.mts')) as typeof import('./guard-web-command-command.mts')).clipboardFromMasker(guardSecretValueState.payload as never); } catch { /* the web-command files are absent */ }
-  if (res && res.isImage === true) done();
-  if (!shaped) {
-    const type = res === null ? 'null' : Array.isArray(res) ? 'array' : typeof res;
-    ledgerRow('probe', { kind: 'mask-shape', type, keys: type === 'object' ? Object.keys(res).slice(0, 12) : [] });
-    done();
-  }
-  if (!res.stdout && !res.stderr) done();
-  const answer = (stdout: string, stderr: string) => process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', updatedToolOutput: { ...res, stdout, stderr } } }));
-  // A throw here would exit 1, and a failed PostToolUse hook leaves the result as it was - unmasked. It withholds the
-  // output instead, as the time budget does (audit 2026-11-19 B6-S1); the row names the error's class, never its text.
-  let got: ReturnType<typeof collectValues>;
-  let out: ReturnType<typeof maskText>;
-  let err: ReturnType<typeof maskText>;
-  try {
-    got = collectValues(guardSecretValueState.payload);
-    files = got.files.length;
-    if (spentMs() > MASK_BUDGET_MS) { ledgerRow('probe', { kind: 'mask-withheld' }); answer(WITHHELD, ''); done(); }
-    out = maskText(res.stdout, got.values);
-    err = maskText(res.stderr, got.values);
-  } catch (e) {
-    ledgerRow('probe', { kind: 'mask-error', error: String((e && (e as { name?: unknown }).name) || 'Error').slice(0, 40) });
-    answer(WITHHELD_FAILED, '');
-    done();
-  }
-  const count = out.count + err.count;
-  if (count) { // the masker answers only when it masked something
-    const hits = out.hits.concat(err.hits);
-    ledgerRow('mask', { branch: 'output', count, sources: uniq(hits.map((h) => h.source).concat(count > hits.length ? ['shape'] : [])), files: uniq(hits.map((h) => h.file)), ms: spentMs() });
-    answer(out.text, `${err.text}${err.text && !err.text.endsWith('\n') ? '\n' : ''}# credential guard: ${count} credential value(s) in this output shown as <set (N chars)>. Presence of one key: node "${ENTRY_FILE}" --presence <file> KEY\n`);
-  }
-  done();
+ctx.posted = eventIs(guardSecretValueState.payload, 'PostToolUse');
+if (ctx.posted || eventIs(guardSecretValueState.payload, 'PostToolUseFailure')) {
+  postRun(ctx);
 }
 
 const input = guardSecretValueState.payload.tool_input || {};
@@ -566,7 +281,7 @@ function shortLivedFetch(raw: string): ShortLink[] | null {
 // CORE MODE (ruling 3) - no masker covers this call: a Cursor payload (first, so no transcript is read: Cursor cannot
 // replace shell output), PowerShell (its output shape is unmeasured), Monitor (its output streams as notices), a
 // background Bash (its output is read later), a client under the floor or naming no version.
-const coreMode = (p: Payload) => onCursor || p.tool_name !== 'Bash' || (p.tool_input || {}).run_in_background === true || !atFloor(clientVersion(p));
+const coreMode = (p: Payload) => ctx.onCursor || p.tool_name !== 'Bash' || (p.tool_input || {}).run_in_background === true || !atFloor(clientVersion(p));
 if (isShellTool(guardSecretValueState.payload.tool_name)) {
   const raw = String(input.command || '');
   // A credential-shaped literal typed into a command is already in the transcript as the call's own

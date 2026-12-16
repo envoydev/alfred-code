@@ -22,7 +22,7 @@ const onEvent = (event: string, matcher: string | undefined, ...hooks: unknown[]
 // the prelude and its parts: a copied dispatcher loads the prelude beside it, and a missing part throws ERR_MODULE_NOT_FOUND
 const preludeFiles = fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((name) => /^hook-prelude(-[a-z]+)?\.mts$/.test(name));
 // the secret guard's command file and every part split out of it: a copy missing one fails to load
-const secretValueFiles = fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((name) => /^guard-secret-value-[a-z]+\.mts$/.test(name));
+const secretValueFiles = fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((name) => /^guard-secret-value-[a-z0-9-]+\.mts$/.test(name));
 // the shell dispatcher's command file and every part split out of it (names may carry a hyphen: shell-guards-runner-line.mts)
 const shellGuardsFiles = fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((name) => /^shell-guards-[a-z-]+\.mts$/.test(name));
 const bash = (command: string) => ({ tool_name: 'Bash', tool_input: { command } });
