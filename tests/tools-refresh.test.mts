@@ -8,22 +8,8 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import type { Inventory, InventoryEntry } from '../stack/skills/capture-preferences/scripts/tools-types.mts';
 
-interface ToolRow { readOnly: boolean | null; destructive: boolean | null; target: string | null }
-interface Entry
-{
-    name: string;
-    prefix: string;
-    scope: string;
-    plugin?: string;
-    type: string;
-    version: string | null;
-    registration: string;
-    listed: string;
-    why?: string;
-    tools: Record<string, ToolRow>;
-}
-interface Inventory { version: number; captured: string; servers: Record<string, Entry> }
 interface Adapters { types: { serena: { tools: string[] } } }
 interface Def { command?: string; args?: string[]; type?: string; url?: string; [key: string]: unknown }
 interface ListOpts { timeoutMs?: number; pluginRoot?: string }
@@ -273,7 +259,7 @@ test('the plugin listing is read once for every plugin entry', async () =>
     const s = sandbox();
     try
     {
-        const entry = (n: string): Entry => ({ name: n, prefix: `mcp__plugin_${n}_${n}__`, scope: 'plugin', plugin: n, type: `own:${n}`, version: null, registration: 'x', listed: 'exchange', tools: {} });
+        const entry = (n: string): InventoryEntry => ({ name: n, prefix: `mcp__plugin_${n}_${n}__`, scope: 'plugin', plugin: n, type: `own:${n}`, version: null, registration: 'x', listed: 'exchange', tools: {} });
         tools.writeInventory(s.root, { version: 1, captured: '2026-10-01', servers: Object.fromEntries(['a', 'b', 'c'].map((n) => [`mcp__plugin_${n}_${n}__`, entry(n)])) });
         let calls = 0;
         const listPlugins = async () => { calls++; await new Promise((r) => setTimeout(r, 20)); return { ok: false }; };

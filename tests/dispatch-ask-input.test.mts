@@ -11,7 +11,7 @@ import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
 import { putWorkspace } from './workspace-fixture.mts';
 import * as cap from '../stack/hooks/agent-cap.mts';
 
-isolateHookSuite();
+isolateHookSuite({ ownTmp: true });
 // Guard prompt classes (2026-12-03): the route blocks deny by default; this suite reads the ask mechanics, which guard level 'high' keeps (today's result).
 process.env.ALFRED_CODE_GUARD_LEVEL = 'high';
 

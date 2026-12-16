@@ -10,6 +10,7 @@ import path from 'node:path';
 import test from 'node:test';
 import * as sc from '../scripts/skill-comply.mts';
 import { must } from '../scripts/test-assert.mts';
+import { jsonl } from './skill-comply-fixture.mts';
 
 const SCRIPT = path.join(import.meta.dirname, '..', 'scripts', 'skill-comply.mts');
 
@@ -28,7 +29,6 @@ const say = (text: string): TranscriptRow => ({ type: 'assistant', message: { id
 const user = (text: string): TranscriptRow => ({ type: 'user', message: { role: 'user', content: text } });
 const exited = (row: CallRow, code = 1, out = ''): TranscriptRow => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: row.message.content[0].id, is_error: true, content: `Exit code ${code}\n${out}` }] } });
 const denied = (row: CallRow): TranscriptRow => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: row.message.content[0].id, is_error: true, content: 'blocked' }] } });
-const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 const cmdRow = (name: string): TranscriptRow => user(`<command-name>/${name}</command-name>\n<command-message>${name}</command-message>\n<command-args></command-args>`);
 const meta = (text: string): TranscriptRow => ({ type: 'user', isMeta: true, message: { role: 'user', content: text } });
 

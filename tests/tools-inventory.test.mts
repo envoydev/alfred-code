@@ -8,23 +8,9 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import type { Inventory, InventoryEntry, ToolMeta } from '../stack/skills/capture-preferences/scripts/tools-types.mts';
 import * as mcp from '../scripts/install/mcp.mts';
 
-interface ToolRow { readOnly: boolean | null; destructive: boolean | null; target: string | null }
-interface Entry
-{
-    name: string;
-    prefix: string;
-    scope: string;
-    plugin?: string;
-    type: string;
-    version: string | null;
-    registration: string;
-    listed: string;
-    why?: string;
-    tools: Record<string, ToolRow>;
-}
-interface Inventory { version: number; captured: string; servers: Record<string, Entry> }
 interface Adapters { types: { serena: { tools: string[] } } }
 interface Def { command?: string; args?: string[]; type?: string; url?: string; [key: string]: unknown }
 interface ListOpts { timeoutMs?: number; pluginRoot?: string }
@@ -174,7 +160,7 @@ test('classify reads a serena git source as the serena type, version unknown, an
         s.mcpJson({ serena: git });
         const spy = spyList({ ok: true, tools: adapters.types.serena.tools.map((name) => ({ name, readOnly: null, destructive: null, target: null })) });
         const { inventory } = await take(s, { list: spy.list });
-        const entry = inventory.servers['mcp__serena__'] as Entry; // mcp-fixture
+        const entry = inventory.servers['mcp__serena__'] as InventoryEntry; // mcp-fixture
         assert.strictEqual(entry.type, 'serena', 'an unpinned registration is typed and listed by the exchange, not the table');
         assert.strictEqual(entry.listed, 'exchange');
         assert.strictEqual(spy.calls.length, 1);
@@ -198,12 +184,12 @@ test('a known type at its pin is read from the table and never started', async (
         const spy = spyList({ ok: false, why: 'must not run' });
         const { inventory, lines } = await take(s, { list: spy.list });
         assert.strictEqual(spy.calls.length, 0);
-        const entry = inventory.servers['mcp__alfred-navigation__'] as Entry; // mcp-fixture
+        const entry = inventory.servers['mcp__alfred-navigation__'] as InventoryEntry; // mcp-fixture
         assert.strictEqual(entry.listed, 'table');
         assert.strictEqual(entry.type, 'serena');
         assert.strictEqual(entry.scope, 'project');
         assert.deepStrictEqual(Object.keys(entry.tools).sort(), adapters.types.serena.tools);
-        assert.strictEqual((entry.tools.rename_symbol as ToolRow).destructive, true, 'an edit tool is marked');
+        assert.strictEqual((entry.tools.rename_symbol as ToolMeta).destructive, true, 'an edit tool is marked');
         assert.ok(lines.includes(`tools: mcp__alfred-navigation__ - serena 2.1.0 - ${adapters.types.serena.tools.length} tools (table)`), lines.join('\n')); // mcp-fixture
         assert.strictEqual(inventory.version, 1);
         assert.strictEqual(inventory.captured, '2026-10-24');
@@ -222,7 +208,7 @@ test('an unknown server is listed and recorded with its hints', async () =>
         assert.strictEqual(spy.calls.length, 1);
         assert.deepStrictEqual((spy.calls[0] as Call).def, { command: 'node', args: ['idea.js'] });
         assert.strictEqual((spy.calls[0] as Call).opts.timeoutMs, 30000);
-        const entry = inventory.servers.mcp__jetbrains__ as Entry;
+        const entry = inventory.servers.mcp__jetbrains__ as InventoryEntry;
         assert.deepStrictEqual(entry.tools, { find_usages: { readOnly: true, destructive: null, target: 'symbolName' } });
         assert.strictEqual(entry.type, 'own:jetbrains');
         assert.strictEqual(entry.listed, 'exchange');
@@ -240,9 +226,9 @@ test('a label given, or kept from the last inventory, names an own server', asyn
         s.mcpJson({ idea: { command: 'node' } });
         const spy = spyList({ ok: true, tools: [{ name: 'find_usages', readOnly: true, destructive: null, target: null }] });
         let { inventory } = await take(s, { list: spy.list, labels: { mcp__idea__: 'own:jetbrains' } });
-        assert.strictEqual((inventory.servers.mcp__idea__ as Entry).type, 'own:jetbrains');
+        assert.strictEqual((inventory.servers.mcp__idea__ as InventoryEntry).type, 'own:jetbrains');
         ({ inventory } = await take(s, { list: spy.list, previous: inventory }));
-        assert.strictEqual((inventory.servers.mcp__idea__ as Entry).type, 'own:jetbrains');
+        assert.strictEqual((inventory.servers.mcp__idea__ as InventoryEntry).type, 'own:jetbrains');
     }
     finally { s.done(); }
 });
@@ -255,11 +241,11 @@ test('a failed list falls back to the session names, else is recorded failed', a
         s.mcpJson({ jira: { type: 'http', url: 'https://jira.example/mcp' }, slack: { command: 'slack-mcp' } });
         const spy = spyList({ ok: false, why: 'timed out at 30s' });
         const { inventory, lines } = await take(s, { list: spy.list, sessionTools: ['mcp__jira__search', 'mcp__jira__get_issue'] });
-        assert.strictEqual((inventory.servers.mcp__jira__ as Entry).listed, 'session');
-        assert.deepStrictEqual(Object.keys((inventory.servers.mcp__jira__ as Entry).tools), ['get_issue', 'search']);
-        assert.strictEqual((inventory.servers.mcp__slack__ as Entry).listed, 'failed');
-        assert.strictEqual((inventory.servers.mcp__slack__ as Entry).why, 'timed out at 30s');
-        assert.deepStrictEqual((inventory.servers.mcp__slack__ as Entry).tools, {});
+        assert.strictEqual((inventory.servers.mcp__jira__ as InventoryEntry).listed, 'session');
+        assert.deepStrictEqual(Object.keys((inventory.servers.mcp__jira__ as InventoryEntry).tools), ['get_issue', 'search']);
+        assert.strictEqual((inventory.servers.mcp__slack__ as InventoryEntry).listed, 'failed');
+        assert.strictEqual((inventory.servers.mcp__slack__ as InventoryEntry).why, 'timed out at 30s');
+        assert.deepStrictEqual((inventory.servers.mcp__slack__ as InventoryEntry).tools, {});
         assert.ok(lines.includes('tools: mcp__slack__ - own:slack - 0 tools (failed: timed out at 30s)'), lines.join('\n'));
     }
     finally { s.done(); }
@@ -271,7 +257,7 @@ test('servers only the session lists are recorded from its names', async () =>
     try
     {
         const { inventory } = await take(s, { list: spyList({ ok: false, why: 'x' }).list, sessionTools: ['mcp__claude_ai_Claude_Docs__batch', 'mcp__claude_ai_Claude_Docs__guide', 'Read', ''] });
-        const entry = inventory.servers.mcp__claude_ai_Claude_Docs__ as Entry;
+        const entry = inventory.servers.mcp__claude_ai_Claude_Docs__ as InventoryEntry;
         assert.strictEqual(entry.scope, 'session');
         assert.strictEqual(entry.type, 'own:claude_ai_claude_docs');
         assert.deepStrictEqual(Object.keys(entry.tools), ['batch', 'guide']);
@@ -306,13 +292,13 @@ test('a name at several scopes is taken where Claude Code takes it: local, then 
         const spy = spyList({ ok: true, tools: [] });
         let { inventory } = await take(s, { list: spy.list });
         assert.deepStrictEqual(spy.calls.map((c) => c.def.command), ['l']);
-        assert.strictEqual((inventory.servers.mcp__jira__ as Entry).scope, 'local');
+        assert.strictEqual((inventory.servers.mcp__jira__ as InventoryEntry).scope, 'local');
         s.account({ mcpServers: { jira: { command: 'u' } } });
         ({ inventory } = await take(s, { list: spy.list }));
-        assert.strictEqual((inventory.servers.mcp__jira__ as Entry).scope, 'project');
+        assert.strictEqual((inventory.servers.mcp__jira__ as InventoryEntry).scope, 'project');
         fs.rmSync(path.join(s.root, '.mcp.json'));
         ({ inventory } = await take(s, { list: spy.list }));
-        assert.strictEqual((inventory.servers.mcp__jira__ as Entry).scope, 'user');
+        assert.strictEqual((inventory.servers.mcp__jira__ as InventoryEntry).scope, 'user');
     }
     finally { s.done(); }
 });
@@ -335,8 +321,8 @@ test('enabled plugin servers are listed with the plugin prefix and CLAUDE_PLUGIN
         const spy = spyList({ ok: true, tools: [{ name: 'q', readOnly: true, destructive: null, target: null }] });
         const { inventory } = await take(s, { list: spy.list, listPlugins: async () => ({ ok: true, out: JSON.stringify(rows) }) });
         assert.deepStrictEqual(Object.keys(inventory.servers).sort(), [NAV, 'mcp__plugin_files_db__', 'mcp__plugin_jb_idea__']); // mcp-fixture
-        assert.strictEqual((inventory.servers[NAV] as Entry).listed, 'table');
-        assert.strictEqual((inventory.servers.mcp__plugin_jb_idea__ as Entry).plugin, 'jb'); // mcp-fixture
+        assert.strictEqual((inventory.servers[NAV] as InventoryEntry).listed, 'table');
+        assert.strictEqual((inventory.servers.mcp__plugin_jb_idea__ as InventoryEntry).plugin, 'jb'); // mcp-fixture
         const idea = spy.calls.find((c) => c.def.command === '${CLAUDE_PLUGIN_ROOT}/run') as Call;
         assert.strictEqual(idea.opts.pluginRoot, jb);
         assert.ok(spy.calls.some((c) => c.def.command === 'db-mcp'), 'a def the listing leaves out is read from the plugin\'s .mcp.json');
@@ -352,7 +338,7 @@ test('no CLI answer: the stack plugins come from enabledPlugins', async () =>
         s.write(path.join(s.root, '.claude', 'settings.json'), { enabledPlugins: { 'alfred-navigation@envoydev': true, 'alfred-memory@envoydev': false } });
         const { inventory, lines } = await take(s, { list: spyList({ ok: false, why: 'x' }).list, listPlugins: async () => ({ ok: false }) });
         assert.deepStrictEqual(Object.keys(inventory.servers), [NAV]);
-        assert.strictEqual((inventory.servers[NAV] as Entry).listed, 'table');
+        assert.strictEqual((inventory.servers[NAV] as InventoryEntry).listed, 'table');
         assert.ok(lines.includes('tools: the claude CLI did not answer - plugin servers taken from the settings\' enabledPlugins'));
     }
     finally { s.done(); }

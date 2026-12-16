@@ -20,7 +20,7 @@ const { loadManifest } = await import('../scripts/install/manifest.mts');
 const { LOCKED_HOOKS } = await import('../scripts/install/selection.mts');
 const { HOOK_MODULES, main } = await import('../scripts/install/alfred-code-command.mts');
 const { valueHash } = await import('../scripts/install/stamp-command.mts');
-const { seedRun, POSIX_ONLY, outAt, stepAt } = await import('../scripts/seed-sandbox.mts');
+const { seedRun, POSIX_ONLY, outAt, stepAt, layStubs } = await import('../scripts/seed-sandbox.mts');
 
 const ROOT = path.join(import.meta.dirname, '..');
 
@@ -1466,9 +1466,7 @@ function hooksRouteSandbox(prefix: string, selection = 'skill markdown-style\n')
     fs.mkdirSync(bin);
     const pluginsFile = path.join(work, 'plugins.json');
     fs.writeFileSync(pluginsFile, JSON.stringify([{ id: 'alfred-code@envoydev', version: '2.0.0', scope: 'project', enabled: true }]));
-    fs.writeFileSync(path.join(bin, 'claude'), ['#!/bin/sh', 'printf \'%s\\n\' "$*" >> "$CLAUDE_STUB_LOG"',
-        'if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then cat "$CLAUDE_STUB_PLUGINS"; fi', 'exit 0', ''].join('\n'), { mode: 0o755 });
-    for (const tool of ['uvx', 'npx', 'npm', 'curl']) fs.writeFileSync(path.join(bin, tool), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    layStubs(bin, false);
     const selFile = path.join(work, 'sel.txt');
     fs.writeFileSync(selFile, selection);
     const env = {

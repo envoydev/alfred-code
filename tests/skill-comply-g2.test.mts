@@ -3,6 +3,7 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import * as sc from '../scripts/skill-comply.mts';
+import { jsonl } from './skill-comply-fixture.mts';
 
 interface Block { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: string }
 interface TranscriptRow { type: string; parent_tool_use_id?: string; message: { id?: string; role: string; content: string | Block[] } }
@@ -22,7 +23,6 @@ const row = (calls: readonly Call[]): TranscriptRow => ({ type: 'assistant', mes
 const say = (text: string): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
 const denied = (r: TranscriptRow): TranscriptRow => ({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUseId(r), is_error: true, content: 'blocked' }] } });
 const result = (text: string): { type: string; result: string } => ({ type: 'result', result: text });
-const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 
 const P = '/work/project';
 const verdict = (name: string, rows: readonly object[], step: string): sc.StepResult['verdict'] =>

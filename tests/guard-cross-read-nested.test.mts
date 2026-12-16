@@ -8,9 +8,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolateHookSuite, scrubbed, verdictOf } from '../scripts/hook-test-env.mts';
+import { GUARD } from './cross-read-fixture.mts';
 isolateHookSuite({ ownTmp: true });
 
-const GUARD = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-cross-project-write.js');
 const STRIPPED = ['CLAUDE_CONFIG_DIR', 'CLAUDE_CODE_PROJECT_DIR_NAME', 'CLAUDE_PLUGIN_ROOT', 'CLAUDE_PLUGIN_OPTION_HOOK_PROFILE'];
 const SCRIPTS_MAX = 8;
 interface Fixture
