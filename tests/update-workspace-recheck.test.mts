@@ -3,11 +3,12 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import { askBlocks } from '../scripts/ask-blocks.mts';
 
 const REFERENCES = path.join(import.meta.dirname, '..', 'setup-plugin', 'references');
 const body = (name: string) => fs.readFileSync(path.join(REFERENCES, `${name}.md`), 'utf8');
 const flat = (text: string) => text.replace(/\s+/g, ' ');
-const askBlocks = (text: string): string[][] => [...text.matchAll(/^```ask\n([\s\S]*?)^```/gm)].map((m) => (m[1] as string).trim().split('\n'));
+const askLines = (text: string): string[][] => askBlocks(text).map((b) => b.body.trim().split('\n'));
 const labelsOf = (block: string[]) => block.slice(1).map((l) => (/^- '(.*)' - /.exec(l) || [])[1]);
 
 test('the re-check section names added.txt, its sources and the --only call', () =>
@@ -24,7 +25,7 @@ test('the re-check section names added.txt, its sources and the --only call', ()
 
 test('the re-check ask is a second fit-style template: three options, the Recommended one first', () =>
 {
-    const asks = askBlocks(body('update-workspace')).filter((b) => /inherits <k> new item\(s\) from this update/.test(b[0] as string));
+    const asks = askLines(body('update-workspace')).filter((b) => /inherits <k> new item\(s\) from this update/.test(b[0] as string));
     assert.strictEqual(asks.length, 1);
     const ask = asks[0] as string[];
     assert.match(ask[0] as string, /fit none of its stacks: .* Ignore those here\?$/);

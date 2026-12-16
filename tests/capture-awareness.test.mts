@@ -16,6 +16,7 @@ import { composeAwarenessRule } from '../stack/skills/capture-awareness/scripts/
 import { repo } from './docs-fixture.mts';
 import * as lintSkills from '../scripts/lint-skills.mts';
 import { groupAt } from '../scripts/test-assert.mts';
+import { askBlocks } from '../scripts/ask-blocks.mts';
 
 const { lintAskTemplates } = lintSkills;
 
@@ -25,7 +26,7 @@ const DIR = path.join(ROOT, 'stack', 'skills', SKILL);
 const read = (rel: string) => fs.readFileSync(path.join(DIR, rel), 'utf8');
 const squash = (s: string) => s.replace(/\s+/g, ' ');
 const body = () => read('SKILL.md');
-const asksOf = (text: string) => [...text.matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => groupAt(m));
+const asksOf = (text: string) => askBlocks(text).map((b) => b.body);
 const REFS = ['agents.md', 'architecture-doc-shapes.md', 'architecture-evidence.md', 'architecture-hazards.md', 'architecture-report-fields.md',
     'architecture-vocabulary-roles.md', 'architecture.md', 'project-code-style-doc-shape.md', 'project-code-style.md', 'project.md', 'related-projects.md'];
 const PARTS = ['project', 'related-projects', 'project-code-style', 'architecture', 'agents'];

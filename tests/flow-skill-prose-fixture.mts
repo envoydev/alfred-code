@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharedRulesJson from '../meta/shared-rules.json' with { type: 'json' };
 import { groupAt } from '../scripts/test-assert.mts';
+import { askBlocks } from '../scripts/ask-blocks.mts';
 
 export const ROOT = path.join(import.meta.dirname, '..');
 export const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -20,10 +21,7 @@ export const section = (text: string, title: string) => {
     return text.slice(at, next < 0 ? undefined : next);
 };
 interface Ask { question: string; options: string[] }
-export const asks = (text: unknown): Ask[] => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => {
-    const lines = groupAt(m).split('\n').map((l) => l.trim()).filter(Boolean);
-    return { question: groupAt(lines, 0), options: lines.filter((l) => /^- '/.test(l)).map((l) => groupAt(l.match(/^- '(.*)' - /) || l.match(/^- '(.*)'\s*$/))) };
-});
+export const asks = (text: unknown): Ask[] => askBlocks(String(text)).map((b) => ({ question: b.question, options: b.options.map((o) => o.label) }));
 interface SharedEntry { owner: { file: string }; sites: { file: string }[]; _note?: string }
 export const shared = (): Record<string, SharedEntry | undefined> => sharedRulesJson.rules;
 export const copiesOf = (entry: { owner: { file: string }; sites?: { file: string }[] }) => [entry.owner, ...(entry.sites || [])].map((c) => c.file);

@@ -5,6 +5,7 @@ import * as yaml from 'js-yaml';
 import path from 'path';
 import { type FsLike, type DirentLike, type FsDirLike, type AskFile, type HtmlRows, type SeatPin, ROOT, STACK_HTML, AGENTS_DIR, PLUGIN_MARKETPLACE_URLS, ASK_FLOW_TEMPLATES, SETUP_ASK_TEMPLATES, STOP_HOOK } from './constants.mts';
 import { errorMessage, isObject } from './checks-1.mts';
+import { askBlocks } from '../ask-blocks.mts';
 
 // Every command file a commands folder holds: the `.md` files at its top and ONE folder down (a sub-folder is one more
 // `:` segment of the typed name - `mode/scoring.md` is /alfred-code:mode:scoring), as sorted paths relative to `dir`
@@ -62,15 +63,12 @@ export function lintSetupAskPresence(files: AskFile[]): string[]
     for (const [rel, pinned] of Object.entries(SETUP_ASK_TEMPLATES))
     {
         const f = files.find((x) => x.file === rel);
-        const n = f ? [...f.text.matchAll(/^[ \t]*```ask[ \t]*$/gm)].length : 0;
+        const n = f ? askBlocks(f.text).length : 0;
         if (n !== pinned) findings.push(`${rel}: carries ${n} \`ask\` template(s), pinned at ${pinned} - `
             + (n < pinned ? 'a layer ask went back to prose (check 61)' : 'a new ask raises the pin in SETUP_ASK_TEMPLATES (check 61)'));
     }
     return findings;
 }
-// A label is the text between `- '` and the LAST quote before ` - `, so an apostrophe inside it ('Hold - don't commit')
-// stays in the label; an option with no why ends at its closing quote.
-const askLabel = (line: string): string => { const m = line.match(/^- '(.*)' - /) || line.match(/^- '(.*)'\s*$/); return m ? (m[1] ?? '') : ''; };
 export function hookOtherRe(file = STOP_HOOK, fsLike: FsLike = fs): RegExp | null
 {
     try
@@ -86,24 +84,20 @@ export function lintAskTemplates(files: AskFile[], otherRe: RegExp | null = hook
     if (!otherRe) findings.push(`stack/hooks/guard-stop-contract-command.mts: no one-line \`const OTHER_RE = /.../;\` for check 61 to read - the ask templates' type-into-Other check cannot run`);
     for (const { file, text } of files)
     {
-        // A template may sit indented inside a numbered step; its lines are read without that indent.
-        for (const m of String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm))
+        for (const block of askBlocks(String(text)))
         {
-            const lines = (m[1] ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
-            const question = lines[0] || '';
-            const options = lines.filter((l) => /^- '/.test(l));
+            const question = block.question;
+            const options = block.options;
             const where = `${file}: the ask '${question.slice(0, 60)}'`;
             if (!question || /^- '/.test(question)) findings.push(`${where} opens with no question line - the first line is the question`);
             if (options.length < 2) findings.push(`${where} has fewer than two options - an ask with one option is a statement`);
-            const marks = options.map((l, i) => (/\(Recommended\)$/.test(askLabel(l)) ? i : -1)).filter((i) => i >= 0);
+            const marks = options.map((o, i) => (o.recommended ? i : -1)).filter((i) => i >= 0);
             if (marks.length === 0) findings.push(`${where} has no option marked '(Recommended)' - mark exactly one, the move this stop's rule recommends`);
             else if (marks.length > 1) findings.push(`${where} has ${marks.length} options marked '(Recommended)' - exactly one carries the mark`);
             else if (marks[0] !== 0) findings.push(`${where}: the '(Recommended)' option is listed ${(marks[0] ?? 0) + 1}${['st', 'nd', 'rd'][marks[0] ?? 0] || 'th'} - list it first, where the approver's pick lands`);
             // the hook reads `${label} ${description}`; the template line carries both
-            for (const l of otherRe ? options : [])
+            for (const { label, why } of otherRe ? options : [])
             {
-                const label = askLabel(l);
-                const why = l.slice(`- '${label}'`.length).replace(/^\s*-\s*/, '');
                 if (otherRe?.test(`${label} ${why}`)) findings.push(`${where}: the option '${label}' tells the user to type into Other - a picked option returns only its label, so the stop contract denies the ask (guard-stop-contract-command.mts OTHER_RE); make it a label-only pick and ask for the detail in plain text after it`);
             }
         }
@@ -116,7 +110,7 @@ export function lintFlowAskPresence(texts: Record<string, string | undefined>): 
     const findings: string[] = [];
     for (const [d, pinned] of Object.entries(ASK_FLOW_TEMPLATES))
     {
-        const n = [...String(texts[d] || '').matchAll(/^[ \t]*```ask[ \t]*$/gm)].length;
+        const n = askBlocks(String(texts[d] || '')).length;
         if (n !== pinned) findings.push(`stack/skills/${d}/SKILL.md: carries ${n} \`ask\` template(s), pinned at ${pinned} - `
             + (n < pinned ? 'a stop went back to prose (check 61)' : 'a new stop raises the pin in ASK_FLOW_TEMPLATES (check 61)'));
     }

@@ -9,6 +9,7 @@ import path from 'node:path';
 import * as sc from '../scripts/skill-comply.mts';
 import { groupAt } from '../scripts/test-assert.mts';
 import { expectOf, failing, jsonl, say, tool, user, type TranscriptRow } from './skill-comply-fixture.mts';
+import { askBlocks } from '../scripts/ask-blocks.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -17,8 +18,7 @@ const body = (text: unknown): string => String(text).replace(/^---\n[\s\S]*?\n--
 const SKILL = 'stack/skills/task-solve/SKILL.md';
 const FULL_SPEC = 'stack/skills/task-solve/references/full-spec.md';
 // The ask blocks of a markdown text: each one's lines, trimmed.
-const asks = (text: unknown): string[][] => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)]
-    .map((m) => groupAt(m).split('\n').map((l) => l.trim()).filter(Boolean));
+const asks = (text: unknown): string[][] => askBlocks(String(text)).map((b) => b.body.split('\n').map((l) => l.trim()).filter(Boolean));
 
 const command = (args: string): TranscriptRow => user(`<command-name>/task-solve</command-name>\n<command-message>task-solve</command-message>\n<command-args>${args}</command-args>`);
 

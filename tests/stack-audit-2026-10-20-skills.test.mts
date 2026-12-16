@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
+import { askBlocks } from '../scripts/ask-blocks.mts';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.join(import.meta.dirname, '..');
@@ -224,7 +225,7 @@ test('row 13: the named prose stops are ask templates, each marking one option f
     for (const [rel, re] of Object.entries(want))
     {
         const text = read(`stack/skills/${rel}`);
-        const blocks = [...text.matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => m[1] ?? '');
+        const blocks = askBlocks(text).map((b) => b.body);
         assert.ok(blocks.some((b) => re.test(b)), `${rel}: the stop is a template`);
         assert.deepStrictEqual(lintAskTemplates([{ file: rel, text }]), [], rel);
     }

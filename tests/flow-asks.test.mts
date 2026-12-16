@@ -12,6 +12,7 @@ import test from 'node:test';
 import { isolateHookSuite, verdictResult } from '../scripts/hook-test-env.mts';
 import * as lintSkills from '../scripts/lint-skills.mts';
 import { groupAt } from '../scripts/test-assert.mts';
+import { askBlocks } from '../scripts/ask-blocks.mts';
 
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite();
@@ -31,10 +32,7 @@ const skillText = (name: string) => {
 };
 // Every `ask` block of a text, as { question, options: [label] }.
 interface Ask { question: string; options: string[] }
-const asks = (text: string): Ask[] => [...text.matchAll(/^[ \t]*```ask\n([\s\S]*?)^[ \t]*```/gm)].map((m) => {
-    const lines = groupAt(m).split('\n').map((l) => l.trim()).filter(Boolean);
-    return { question: groupAt(lines, 0), options: lines.filter((l) => /^- '/.test(l)).map((l) => groupAt(l.match(/^- '(.*)' - /) || l.match(/^- '(.*)'\s*$/))) };
-});
+const asks = (text: string): Ask[] => askBlocks(text).map((b) => ({ question: b.question, options: b.options.map((o) => o.label) }));
 const flat = (s: string) => s.replace(/\s+/g, ' ');
 
 // ---- A3: the review's live probe is bounded ------------------------------------------------------
