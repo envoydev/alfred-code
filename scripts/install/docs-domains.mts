@@ -43,7 +43,7 @@ const realGit = (projectRoot: string): Git & { inRepo: () => boolean } => ({
 export const outsideRepo = (projectRoot: string): boolean => !realGit(projectRoot).inRepo();
 
 // A domain whose watch.json says `"recomputed": true` (quality/: rewritten whole by its capture) casts no versioning
-// vote, as in docs-command.mts keptOutOfGit (the docs-watch-every-domain spec, AC13); a watch.json that does not parse votes.
+// vote, as in docs-repo.mts keptOutOfGit (the docs-watch-every-domain spec, AC13); a watch.json that does not parse votes.
 function recomputedDomain(dir: string): boolean
 {
     try { return JSON.parse(fs.readFileSync(path.join(dir, 'watch.json'), 'utf8')).recomputed === true; }

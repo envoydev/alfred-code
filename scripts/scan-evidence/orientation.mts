@@ -8,7 +8,7 @@ import { dotnetProjects, majorOf, readCapped, relPosix, walk } from './scan.mts'
 // and the entry points - printed as a PROVISIONAL orientation block, so a project with no architecture capture still
 // starts every session with a map, for the price of one script run instead of the capture's. Every row is read from
 // a manifest or from a file a manifest names that exists on disk; a convention nothing declares is never guessed.
-// The marker below is what the docs engine (stack/hooks/docs-command.mts, its PROVISIONAL pattern) keys on to treat the file as stale by definition.
+// The marker below is what the docs engine (stack/hooks/docs-base.mts, its PROVISIONAL pattern) keys on to treat the file as stale by definition.
 export const PROVISIONAL = 'provisional - replaced by the architecture capture';
 const ORIENTATION_CAP = 4096;
 

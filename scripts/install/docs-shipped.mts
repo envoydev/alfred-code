@@ -224,7 +224,7 @@ export function seedGitPreferences(projectRoot: string, file: string, log: Log):
 }
 
 // A branch's versions of a section sit at `.branches/<branch>/<domain>/<file key>/<id>.md`, with its base and conflict
-// marker under `.base/` and `.conflict/` the same way (docs-command.mts overlayParts): the folder pair moves whole, never over
+// marker under `.base/` and `.conflict/` the same way (docs-write.mts overlayParts): the folder pair moves whole, never over
 // one already there.
 export function moveOverlays(base: string, keys: Keys, domain: string, label: string, log: Log): string[]
 {

@@ -8,7 +8,7 @@ import { docsRoot } from './awareness-project.mts';
 
 // ---------------------------------------------------------------- --state: one line per part, for the chain ask
 
-// The map's home as the docs engine reads it (docs-command.mts mapDomain): architecture/ while only it holds the map or its block,
+// The map's home as the docs engine reads it (docs-repo.mts mapDomain): architecture/ while only it holds the map or its block,
 // else awareness/ - so a provisional ORIENTATION.md alone leaves the map absent at the old home.
 const MAP_HOMES: Record<MapHome, string[]> = { awareness: ['ARCHITECTURE-AWARENESS.md', 'ARCHITECTURE-ORIENTATION-AWARENESS.md'], architecture: ['ARCHITECTURE.md', 'ORIENTATION.md'] };
 function mapHome(docsDir: string): MapHome
