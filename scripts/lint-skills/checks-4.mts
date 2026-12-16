@@ -66,7 +66,7 @@ export function lintLegacyNames(files: TextFile[]): string[]
 // update emptied. A hook's skew-window read - the fallback of a layout.mts read, or a line that says legacy, pre-2.8.0
 // or before 2.8.0 - passes in code; markdown gets no such pass. The move map, the migration, the tests, the history,
 // the evidence, a dated report and the retired-text fixtures name the old homes on purpose.
-const OLD_LOCATION_EXEMPT = /^stack\/hooks\/layout(-plans)?\.mts$|^scripts\/install\/docs(-[a-z]+)?\.mts$|\.test\.(js|mts)$|^setup-plugin\/references\/update-history\.md$|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/fixtures\//;
+const OLD_LOCATION_EXEMPT = /^stack\/hooks\/layout(-plans)?\.mts$|^scripts\/install\/docs(-(preferences|architecture|domains|root))?\.mts$|\.test\.(js|mts)$|^setup-plugin\/references\/update-history\.md$|^docs\/.*-evidence\.md$|^docs\/[^/]*-\d{4}-\d{2}-\d{2}\.md$|^docs\/superpowers\/|^scripts\/fixtures\//;
 const OLD_LOCATIONS = (() =>
 {
     const moves = LAYOUT_MOVES.filter((m) => !m.removeIfEmpty);

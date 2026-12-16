@@ -1552,6 +1552,17 @@ test('check 65 flags <docs-path>/flow/APPROVAL in a skill and passes state/appro
     assert.deepStrictEqual(of('stack/skills/x/SKILL.md', 'writes <docs-path>/quality/COVERAGE-QUALITY.md and <docs-path>/quality/coverage-raw/\n'), [], 'the new home passes');
 });
 
+// Final fix wave M8: the exemption named every present and future scripts/install/docs-*.mts file; it names the four that hold the old homes now.
+test('check 65 exempts the four installer docs files that name the old homes and no other docs-*.mts', () => {
+    const text = "const d = path.resolve(root, docsRootEnv(), 'hook-blocks');\n";
+    for (const name of ['docs', 'docs-preferences', 'docs-architecture', 'docs-domains', 'docs-root']) {
+        assert.deepStrictEqual(lintOldLocations([{ file: `scripts/install/${name}.mts`, text }]), [], `${name}.mts is exempt`);
+    }
+    for (const name of ['docs-extra', 'docs-layout', 'docs-plans']) {
+        assert.strictEqual(lintOldLocations([{ file: `scripts/install/${name}.mts`, text }]).length, 1, `${name}.mts is judged`);
+    }
+});
+
 test('lint 65 flags the old map home with its renames', () => {
     const hit = lintOldLocations([{ file: 'stack/skills/x/SKILL.md', text: 'read `<docs-path>/architecture/ARCHITECTURE.md` first\n' }]);
     assert.deepStrictEqual(hit, ['stack/skills/x/SKILL.md:1 names the moved location <docs-path>/architecture - use <docs-path>/awareness (ARCHITECTURE.md -> ARCHITECTURE-AWARENESS.md, ORIENTATION.md -> ARCHITECTURE-ORIENTATION-AWARENESS.md, BRANCH-DELTA.md -> BRANCH-DELTA.md, references/ -> references/, history/ -> history/) (stack/hooks/layout.mts LAYOUT_MOVES)']);
