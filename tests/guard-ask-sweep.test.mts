@@ -12,7 +12,7 @@ import { HOOK_DIRS, isolateHookSuite, verdictOf, blockText } from '../scripts/ho
 isolateHookSuite({ ownTmp: true });
 
 const ROOT = path.join(import.meta.dirname, '..');
-// scripts/run-dir-gate writes the run-dir gate's verdict (setup-plugin/hooks/run-dir-gate.js hands it to emit), so it is swept too.
+// scripts/run-dir-gate writes the run-dir gate's verdict (setup-plugin/hooks/run-dir-gate.js hands it to emit) and scripts/layer-table the layer-table guard's, so both are swept too.
 const PRELUDE = 'hook-prelude.mts';
 // The prelude's parts (hook-prelude-<part>.mts) hold its verdict code and are the prelude as well.
 const isPrelude = (f: string): boolean => f === PRELUDE || /^hook-prelude-[a-z]+\.mts$/.test(f);

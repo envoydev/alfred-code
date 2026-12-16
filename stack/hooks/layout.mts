@@ -8,8 +8,8 @@
 // only when /alfred-code:update runs, so a hook WRITES the new path and READS the new path first, the old one second
 // (findState / findStats / planDirs), while an install that was never updated still holds the old one. LAYOUT_MOVES is
 // the move map the installer applies (scripts/install/docs.mts migrateLayout). Only Node's own modules are imported (fs,
-// path, os, crypto) plus ./workspace-file.mts, the workspace record's one reader - itself an engine: the engines copy
-// both beside themselves (HOOK_ENGINES) and load them with no prelude.
+// path, os) plus the sibling parts below, which reach ./workspace-file.mts, the workspace record's one reader - itself an engine: the engines copy
+// all of them beside themselves (HOOK_ENGINES) and load them with no prelude.
 // The code sits in the sibling parts layout-plans.mts, layout-chain.mts, layout-variables.mts, layout-memory.mts and layout-docs-memory.mts
 // (the 350-line cap), copied with it as engines too; this file keeps the state paths and settingFrom and re-exports every name.
 import fs, { type Dirent } from 'node:fs';
@@ -60,10 +60,10 @@ export function approvalStamps(root: string, env: Env = process.env): string[]
     }
     return out;
 }
-// ---- the workspace chain (workspace layering, release 2) -------------------------------------------------------------
-// The hook-side twin of scripts/install/workspace.mts chain(): the hooks cannot require the installer, so the same files
-// are read here with Node's own modules alone. tests/layout-workspace.test.mts holds the two equal on every tree, and
-// the reader below is a byte-for-byte copy of stack/mcp/data-root.mts's (data-path-setting in meta/shared-rules.json).
+// ---- one setting read from outside a session --------------------------------------------------------------------------
+// The workspace chain's hook-side twin of scripts/install/workspace.mts chain() lives in layout-chain.mts: the hooks cannot require the
+// installer, so the same files are read there with Node's own modules alone, and tests/layout-workspace.test.mts holds the two equal on
+// every tree. The reader below is a byte-for-byte copy of stack/mcp/data-root.mts's (data-path-setting in meta/shared-rules.json).
 
 // One ALFRED_CODE_<suffix> setting as a script outside a session sees it: the shell env, then this machine's file before
 // the shared one, then the account's.

@@ -1344,7 +1344,7 @@ test('an empty ref or one ending in a slash is refused rather than composed into
 // The compatibility proof itself: a bare id straight out of a shipped watch.json's sections array
 // (capture-awareness/references/architecture-doc-shapes.md's own example uses this shape, e.g.
 // 'modules#module-map') and the 'references/<topic>#<id>' spelling docs-session.js documents as an
-// equivalent way to write the same ref (the `normRef` comment in stack/hooks/docs-session-command.mts) - both must
+// equivalent way to write the same ref (the `normRef` comment in stack/hooks/docs-session-ledger.mts) - both must
 // resolve to the one
 // file that actually holds the section, architecture/references/patterns.md, not to a nonexistent
 // architecture/patterns.md.

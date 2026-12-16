@@ -116,6 +116,7 @@ const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PA
 const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
 ctx.docsRootEnv = docsRootEnv;
 entryRun2(ctx);
+// GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - the exit is outside the try, a caller's exit must not be swallowed.
 try { ctx.cursorOff = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).cursorStandDown(ctx.payload, ENTRY_FILE); } catch { /* no prelude: run */ }
 if (ctx.cursorOff) process.exit(0);
 

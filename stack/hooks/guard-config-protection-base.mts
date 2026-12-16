@@ -1,4 +1,4 @@
-// guard-config-protection-base.mts - the module bindings of guard-config-protection-command.mts: the helper modules it reads, each required once.
+// guard-config-protection-base.mts - the module bindings of guard-config-protection-command.mts and its parts (-landed, -switches): the helper modules they read, each required once.
 // Each value is the same on every load (the module it comes from is cached), so it lives here and not in the per-run state cell.
 import { createRequire } from 'node:module';
 import path from 'node:path';

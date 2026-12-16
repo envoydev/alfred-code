@@ -53,7 +53,7 @@ try {
   process.exit(0);
 }
 if (!ctx.payload || typeof ctx.payload !== 'object') process.exit(0); // a JSON scalar/null - nothing to judge
-// GATE 6 (hook-prelude.mts): a Cursor payload runs only the protective guards - outside the try, a caller's exit must not be swallowed.
+// GATE 6 (hook-prelude.mts) is judged in guard-stop-contract-command.mts, after this; the flag starts false.
 ctx.cursorOff = false;
 }
 

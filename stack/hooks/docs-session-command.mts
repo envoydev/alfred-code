@@ -191,7 +191,8 @@ docsSessionState.DOCS = null;
 // and 41 of them were the transcript's last row - nothing acted on them (deep hooks review 2026-10-16). So the ask is a
 // PreToolUse deny of the FIRST hand-back that owes one (the seat stays in its turn, answers, and sends the report again
 // with the docs line), and SubagentStop asks only a seat that stopped without a hand-back. PreToolUse fires on that tool:
-// 35 hook runs recorded in seat transcripts. Cursor has no such tool, so its seats keep the SubagentStop route.
+// 35 hook runs recorded in seat transcripts. Cursor has no such tool, so its seats keep the SubagentStop route. (The routes are
+// `handback` and `subagentStop` in docs-session-seats.mts.)
 const HANDBACK_TOOL = 'SubagentHandback';
 // The section refs a plan's `Oriented:` lines name that the engine resolves - `project-structure#inventory, PROJECT-CAPABILITIES#build,
 // PROJECT-CODE-PREFERENCES.md lines 30-99` gives the first two. The first 64KB of the plan is read, where its header sits.
@@ -199,11 +200,11 @@ docsSessionState.ORIENTED_LINE = /^[\s>*_-]*Oriented\**\s*:(.*)$/gim;
 // PF1 (spec 6, D12): a plan folder's status.json and scoring.json are written by their scripts only, and its approved
 // Markdown is frozen. By shape - <plans>/<id>/ holding <id>.md - so a workspace member's plan is held with no member
 // lookup, and for any actor. The JSON denial stands whatever the file holds (R31); the approval denial reads the status
-// and fails open on anything it cannot read. A folder with no Markdown is no plan (R32).
+// and fails open on anything it cannot read. A folder with no Markdown is no plan (R32). (The denial is in docs-session-writes.mts.)
 docsSessionState.planStatusMod = undefined!;
 // The warning block leads, the ask block follows - never merged into a single confusing one, and the
 // warning never borrows a command from its neighbour, because none of the lines it prints ever comes from
-// askLines. An ask can be discharged with one reply ('docs ok') and ends the turn as far as a reader can
+// askLines (docs-session-pretool.mts), which finishAsk in docs-session-finish.mts assembles. An ask can be discharged with one reply ('docs ok') and ends the turn as far as a reader can
 // tell; a warning can never be discharged at all. Printing it after that affordance would let a reader who
 // answers the ask stop reading before ever reaching it, so the undischargeable half comes first.
 // At Stop the reply to this block IS the session's last message - the one a print or SDK host reads, and the one a

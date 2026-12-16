@@ -136,7 +136,7 @@ export function syncSkillKeys(ctx: Ctx): { created: boolean }
         if (want[name] === childrenOnly.NAME_ONLY && Object.hasOwn(got.rows, row) && !Object.hasOwn(prior, row)) ctx.log(childrenOnly.trimLogLine(name));
     }
     const others = Object.fromEntries(Object.entries(prior).filter(([row]) => !KEY_PATH.test(row)));
-    // The ledger's own order (alfred-code-command.mts ledgerOf): the other rows, the keys, then the memory row last.
+    // The ledger's own order (alfred-code-ledger.mts ledgerOf): the other rows, the keys, then the memory row last.
     const { [LAST_ROW]: lastRow, ...beforeLast } = others;
     const local = { ...beforeLast, ...got.rows, ...(lastRow === undefined ? {} : { [LAST_ROW]: lastRow }) };
     const keysNow = (rows: Rows): string => Object.entries(rows).filter(([row]) => KEY_PATH.test(row)).map(([row, hash]) => `${row}=${hash}`).sort().join(',');

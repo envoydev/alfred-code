@@ -309,7 +309,7 @@ function toolsRefreshLines(projectRoot: string, log: Log, { spawn = spawnSync }:
 }
 
 // Whether a language server covers the project (lsp-coverage.mts, spec N2), checked on EVERY run - an inventory or not, a
-// docs root pending or not (alfred-code-command.mts runLayers calls it outside the docs block, final review M8) - by the snapshot's
+// docs root pending or not (alfred-code-layers.mts runLayers calls it outside the docs block, final review M8) - by the snapshot's
 // tools.js in its own process, so a huge tree costs the run at most its cap; the tool order reads the file.
 // It speaks only when the result changed, so a re-run is quiet.
 const TOOLS_LSP_MS = 30000;
@@ -422,7 +422,7 @@ const norm = (t: unknown): string => String(t).replace(/\r\n/g, '\n').trim();
 // composes, and an old folder holding nothing else goes. Then the inventory: the capabilities rule's body becomes
 // AGENTS-AWARENESS.md, since a capture never re-runs by itself. Last the rule, written by the capture's own script
 // (`--rule`), so an update and a capture write the same bytes; it removes each rule it supersedes only when that rule
-// still holds the capture's own text - one the user changed is named and kept.
+// still holds the capture's own text - one the user changed is named and kept. That migration is `migrateAwareness` in docs-architecture.mts; this file holds the folder's name.
 export const AWARENESS = 'awareness';
 
 const USER_DOC = 'USER-AWARENESS.md';

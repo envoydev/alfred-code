@@ -76,7 +76,7 @@ export function ensureDocsIgnore({ projectRoot, docsPath, mode, covered = false,
 
 // ONE DOCS ROOT - <data root>/docs (2.8.0, the user's ruling of 2026-10-20, D7). ALFRED_CODE_DOCS_PATH is retired: no run
 // writes it, and a run that finds it moves the stack's own docs from the root it names to <data root>/docs and then takes
-// it out of the settings (alfred-code-command.mts docsRootStep, settings.mts applyEnv 3b). Only the stack's entries move - a hand-set
+// it out of the settings (alfred-code-layers.mts docsRootStep, settings.mts applyEnv 3b). Only the stack's entries move - a hand-set
 // root may be a folder the project uses too (`docs/`), so its own files stay and are named. A clash (a file at both
 // places) moves nothing and keeps the key, so the hooks keep reading where the docs are until one side is cleared. With
 // no key the root to drain is the earlier data root's docs (a data-root change), or on a stamped install the old default

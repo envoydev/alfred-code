@@ -46,7 +46,7 @@ const MODE_COMMANDS: Record<string, string> = {
 };
 const GUARD = fileURLToPath(new URL('../stack/hooks/guard-secret-value.js', import.meta.url));
 
-// A settings file's `env` object as the loader reads it (layout.mts settingsEnv): a missing, garbage or env-less file is null, with no note.
+// A settings file's `env` object as the loader reads it (layout-variables.mts settingsEnv): a missing, garbage or env-less file is null, with no note.
 function settingsEnv(file: string): Record<string, unknown> | null
 {
     try

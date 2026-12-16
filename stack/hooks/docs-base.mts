@@ -62,15 +62,15 @@ export const mapNames = (domain: string): { map: string, block: string } => (dom
 // 'references' and 'history' are reserved and never a domain either: every domain owns a subfolder by
 // each name, so a domain sharing that name would make a bare ref's leading segment ambiguous between
 // the two.
-// Cached like the git-state probes below: parseRef calls this on every bare reference, and the docs root
-// does not gain a domain mid-process. resetDomains() below is the escape hatch a fixture needs when it
+// Cached like the git-state probes in docs-repo.mts: parseRef calls this on every bare reference, and the docs root
+// does not gain a domain mid-process. resetDomains() (docs-repo.mts) is the escape hatch a fixture needs when it
 // adds a domain after the module was already required.
 // 'memory' is Claude Code's own memory under docs mode (memory P3).
 export const RESERVED_DOMAIN_NAMES = new Set(['references', 'history', 'memory']);
 export const MAINLINE = ['develop', 'main', 'master', 'trunk'];
 export const MAX_SECTION_CHARS = 6000;
 // The architecture map's register of deliberate shortcuts, and the stamp line every doc the architecture capture writes
-// opens with (capture-awareness references/architecture-doc-shapes.md) - both read by lint below.
+// opens with (capture-awareness references/architecture-doc-shapes.md) - both read by lint.
 export const KNOWN_CEILINGS = 'known-ceilings';
 export const CAPTURE_STAMP = /^[\s>*_`]*Captured:\s*\S+@[0-9a-f]{4,}/m;
 // A domain whose sections cover no files by design: the user's preferences (/capture-preferences) do not drift with
@@ -155,7 +155,7 @@ const walkFiles = (dir: string): string[] => (fs.existsSync(dir) ? fs.readdirSyn
 export const VERSIONING_KEYS = ['ALFRED_CODE_DOCS_VERSIONING'];
 // How the docs are versioned is an install-time DECISION, not a guess: 'git' = committed docs, git versions them per
 // branch (no overlay, ever); 'local' = the overlay model. An absent or unrecognised value falls back to
-// keptOutOfGit() below.
+// keptOutOfGit() (docs-repo.mts).
 export const declaredVersioning = () => {
   for (const key of VERSIONING_KEYS) {
     const v = String(process.env[key] || '').trim().toLowerCase();
@@ -231,9 +231,9 @@ export const WATCH_ROOTS = ['src', 'tests'];
 // builds a fresh outer object, the watch/newModule entries inside it are the very same nested objects this
 // cache holds. Whatever any of them hand back IS the cached value, not a view of it, so a caller that
 // sorts, pushes or splices into it would corrupt every later read of this domain for the rest of the
-// process - including the notOwned refusal above. Frozen once here, at cache-write time rather than once
+// process - including the notOwned refusal (docs-watch.mts notOwnedOf). Frozen once here, at cache-write time rather than once
 // per read, so a mutation attempt throws instead of landing, without paying an allocation on every
-// domainFiles/notOwnedOf call the way a copy-per-read would - the cache above exists precisely to keep
+// domainFiles/notOwnedOf call the way a copy-per-read would - the cache (docs-watch.mts watchOf) exists precisely to keep
 // that call cheap. Generic over the shape rather than naming sourceRoots/watch/newModule/notOwned one by
 // one, so it keeps covering every field without needing a matching edit here when one is added.
 export const deepFreeze = <T,>(v: T): T => {
@@ -249,7 +249,7 @@ export const deepFreeze = <T,>(v: T): T => {
 // declared list extends, rather than a second hardcoded filename check beside it.
 // Narrower than the pre-domain skip this replaces: that one excluded any file literally named
 // ORIENTATION.md (the legacy name), in every domain and in references/ or history/ too. A bare glob only matches at a
-// domain's own root (see the glob semantics above findFile), so this now shields architecture's real
+// domain's own root (see globRe in this file), so this now shields architecture's real
 // BLOCK_FILE alone. Since the awareness move (2026-10-29) the block sits in awareness/ under its own name, beside two
 // files the stack writes once and never sections - the agents inventory and the user's own USER-AWARENESS.md; the
 // architecture default stays for an install not yet moved.

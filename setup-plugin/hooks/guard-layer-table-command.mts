@@ -18,8 +18,8 @@
 // ask's own message lands 444-539 ms into its PreToolUse hook, so an unpasted ask is held before the user sees it; the
 // PostToolUse void described next stays as the net for a row that comes late.
 // F4 (the 2026-10-28 workspace run, docs/workspace-layering-evidence.md 'Fix run'): the ask's OWN message - the pasted
-// text rows sharing message.id with the AskUserQuestion tool_use - reaches the transcript only after the PreToolUse hooks
-// finish, so a paste check there could never see the paste. It runs at PostToolUse, where the message is on disk, and a
+// text rows sharing message.id with the AskUserQuestion tool_use - had not reached the transcript when a PreToolUse check
+// first read it, so that check saw no paste. The check ran at PostToolUse, where the message is on disk, and a
 // failed check VOIDS the answer: `decision: block` plus `updatedToolOutput`, the tool_response with each answer replaced
 // by the void line. The stored result then carries the marker, which is how every reader below tells a denied ask from
 // an answered one. A void Claude Code did not apply leaves its `hook_blocking_error` row carrying the marker, so the

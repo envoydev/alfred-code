@@ -39,7 +39,7 @@ function editVariablesLedger(projectRoot: string, change: (rows: Record<string, 
 // before the installer moves them) gets `join-prune: settings` in its stamp, so the next settings pass prunes them there
 // (envPlan) - a 2.12 child that never answered a join keeps every value (the spec's Migration).
 // W1: every run that writes a joined child's `.variables` calls it too, with no `seeds`: a value equal to the chain's leaves.
-// The layers the loader reads after the own file and before the members (layout.mts ownLayers' order): the first holding a
+// The layers the loader reads after the own file and before the members (layout-variables.mts ownLayers' order): the first holding a
 // value would answer once the own line left. Each is a [name, env object] pair; read through the loader's own `valueIn`.
 function heldLayers(projectRoot: string, env: Env): [string, Record<string, unknown>][]
 {

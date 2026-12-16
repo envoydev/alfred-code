@@ -112,12 +112,12 @@ if (cursorOff) process.exit(0);
     }
     exit(code);
   }) as typeof process.exit;
-})(); // any case: `BIG.TS` read whole passed
+})();
 // The image formats the Read tool renders for the model (the vision page's supported formats), costed in visual tokens by
 // their pixel dimensions, not by their bytes.
 const RENDERED_IMAGE = /\.(?:png|jpe?g|gif|webp)$/i;
-// Same extensions, unanchored - a sweep command names its files inside a glob or a loop body,
-// never as the string's own tail, so the anchored form above can never match a command line.
+// Same extensions as GATED_EXT, unanchored - a sweep command names its files inside a glob or a loop body,
+// never as the string's own tail, so the anchored GATED_EXT (guard-read-whole-file-constants.mts) can never match a command line.
 const GATED_EXT_ANY = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|cs|go|razor|cshtml|xaml|html)\b/i;
 // The harness's own output files, read back by the model and never project code: tool results under
 // <config dir>/projects/<project>/<session>/tool-results/, and a session's background task output under

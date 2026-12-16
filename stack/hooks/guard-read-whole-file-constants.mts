@@ -2,6 +2,7 @@
 // Values only: nothing here reads the environment, a file or the clock.
 
 
+// Matched in any case: `BIG.TS` read whole is gated too.
 export const GATED_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|mts|cts|cs|go|razor|cshtml|xaml|html)$/i;
 // The SWEEP branch adds `md`. A loop over every SKILL.md in an install is the single most measured
 // dump shape in the collection - 84.1KB from 35 files in one call, 120KB from 46 in another, and

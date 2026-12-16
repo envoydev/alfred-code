@@ -196,9 +196,10 @@ function allFiles(ctx: DocsCtx): string[] {
   };
   walk(ctx.ROOT);
   return out;
-} // one diff per stamp: most sections of a file share it
+}
 export function outgrownFiles(ctx: DocsCtx, section: Section) {
   if (!section.stamp || !section.covers.length) return [];
+  // one diff per stamp: most sections of a file share it
   if (!ctx.DIFFS.has(section.stamp)) ctx.DIFFS.set(section.stamp, git(ctx, ['diff', '--name-only', `${section.stamp}...HEAD`]));
   const changed = (ctx.DIFFS.get(section.stamp) as string | null);
   if (changed === null) return [];

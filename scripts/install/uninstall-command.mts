@@ -205,7 +205,7 @@ export function removeScopedMcp({ mcpAt = {}, readAt, cli, log = () => {}, note 
 // F26 (the 2026-10-28 workspace run): a rule a capture generated is no ledger row - the user may have edited it - so it
 // outlived the uninstall and kept loading the docs it names. One that equals what its generator writes now goes; an
 // edited one, one the generator would no longer write, and one no generator here can rebuild stay, each named.
-// The one member of awareness-state.js this file calls.
+// The one member of awareness-state-command.mts (the entry awareness-state.js loads) this file calls.
 interface AwarenessState { composeAwarenessRule(options: { projectRoot: string; docs: string }): { text: string } }
 export function removeGeneratedRules({ claudeDir, projectRoot, sourceDir, docsPath, log }: { claudeDir: string; projectRoot: string; sourceDir: string; docsPath: string; log: Log }): void
 {

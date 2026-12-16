@@ -7,7 +7,7 @@ import type { Log } from './docs-types.mts';
 // THE USAGE AUDIT'S FOLDER took a plain name in 2.1.7 (`alfred-code-usage-report/` -> `usage-report/`, the user's
 // ruling of 2026-10-06) and left the docs root in 2.8.0 for the data root's `statistics/usage-report/` (machine-local,
 // the user's ruling of 2026-10-20) - so the 2.1.6 folder goes straight there; the 2.7.0 one is migrateLayout's. Run AFTER
-// the .gitignore step (alfred-code-command.mts ignoreStep), so the data root's file is current. An audit copies whole session
+// the .gitignore step (alfred-code-layers.mts ignoreStep), so the data root's file is current. An audit copies whole session
 // transcripts (code, file contents, possibly secrets) beside its reports: a folder holding a raw `.jsonl` moves only where
 // git keeps it out at the new path (no repository, or the data root's own file), else it stays and one `!!` line names
 // the fix. A session folder the new one already holds is never overwritten - it stays at the old name and is named.

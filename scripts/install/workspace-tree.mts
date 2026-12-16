@@ -235,7 +235,7 @@ export function holdsStaleSeed(member: { root: string }, value: unknown): boolea
     return rows[KEY] === stamp.valueHash(value) && !stamp.readAnsweredEnv(file).includes(KEY);
 }
 
-// Step 5 of the loader (layout.mts resolveVariables) alone: what the workspace chain hands this project, nearest member
+// Step 5 of the loader (layout-variables.mts resolveVariables) alone: what the workspace chain hands this project, nearest member
 // first, `ignore env K` lines stopping K from that member on; never a layout MEMBER_NEVER key. The docs versioning key is handed
 // on like any other (workspace versioning D1) - only `ignore env` stops it, and no prune removes it from a child (D3). A
 // stale seed in a member outside any git repository (holdsStaleSeed) hands nothing on; `stale`, an array, collects that
