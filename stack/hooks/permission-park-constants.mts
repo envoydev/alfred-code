@@ -102,7 +102,7 @@ export const NODE_TEST_FLAG = '--test';
 export const SHELL_BAD_CHARS = /[<>`$]/;
 // A null redirect and the exit-status word, each only as a whole token: the shell writes nothing to a file and expands no name for them.
 // The redirects must start at the text's start, after a space or after a digit fd, and end at its end, a space, `;`, `|`, `&&` or `)`;
-// `$?` must stand alone and end at the end, a space or a quote.
+// `$?` is blanked inside a double quote only, must follow a space there and end at a space or the closing quote.
 export const NULL_REDIRECT = /(^|\s|(?<=\d))(?:2>\/dev\/null|&>\/dev\/null|>\/dev\/null|2>&1)(?=$|\s|;|\||&&|\))/g;
 export const EXIT_STATUS = /(^|\s)\$\?(?=$|\s|["'])/g;
 export const PREFIX_ASSIGN = /(^|[;&|(\n]\s*)[A-Za-z_][A-Za-z0-9_]*=/;

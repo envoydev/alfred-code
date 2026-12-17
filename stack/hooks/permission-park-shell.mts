@@ -308,12 +308,13 @@ function callOf(w: CommandWord, text: string): Call | null
 
 // The text with each null redirect and each `$?` token replaced by spaces of its length, so the character test reads the rest.
 // A redirect inside a quote stays. The whole text stays where a quote or an escape does not pair up, since the reader cannot place
-// its tokens. `$?` is blanked inside a double quote too: it expands to a number there and writes nothing.
+// its tokens. `$?` is blanked inside a double quote only: there it is part of one word, and the word's shape does not decide the verdict.
 export function blankNullRedirects(text: string): string
 {
     if (/['"\\]/.test(text.replace(QUOTED_SPAN, ''))) return text;
     const spaces = (match: string, lead: string): string => lead + ' '.repeat(match.length - lead.length);
-    const status = text.replace(EXIT_STATUS, spaces);
+    // `$?` is blanked only inside a double quote, where it stays part of one word. An unquoted one is a word of its own (`0`, `1`): it keeps its `$` and parks.
+    const status = text.replace(QUOTED_SPAN, (span) => (span.startsWith('"') ? span.replace(EXIT_STATUS, spaces) : span));
     // Each quoted character, its marks and escapes included, reads as a letter: no token starts or ends beside one.
     const masked = status.replace(QUOTED_SPAN, (span) => 'x'.repeat(span.length));
     const units = status.split('');

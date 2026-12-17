@@ -16,12 +16,12 @@ import { WIP_BRANCH_RE } from '../stack/hooks/plan-status-wip.mts';
 import { credentialByName } from '../stack/hooks/guard-secret-value-command.mts';
 import { RUN_BOOK_NAMES as AWARENESS_RUN_BOOK_NAMES } from '../stack/skills/capture-awareness/scripts/awareness-constants.mts';
 import { realLong } from '../scripts/test-paths.mts';
-import { createRequire } from 'node:module';
 import { blankNullRedirects } from '../stack/hooks/permission-park-shell.mts';
 import { parkedHoldText } from '../stack/hooks/guard-stop-contract-steps-3.mts';
 import type { StopContractContext } from '../stack/hooks/guard-stop-contract-context.mts';
-const require = createRequire(import.meta.url);
 import type { ParkFacts, ParkVerdict } from '../stack/hooks/permission-park-types.mts';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
 
 const R = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'permission-park-')));
 const ACCOUNT = `${R}-account`;
@@ -616,13 +616,13 @@ test('W1.5: a null redirect is plain, a real one parks', () =>
 {
     const allowed = [
         'ls -l src 2>/dev/null', 'ls src >/dev/null', 'cat src/a.ts &>/dev/null', 'git log --oneline 2>&1 | head -3', 'ls src >/dev/null 2>&1', 'ls src 2>/dev/null | head -2',
-        'ls src $?', 'grep -n "exit $?" src/a.ts', 'ls src 2>/dev/null; ls docs',
+        'grep -n "exit $?" src/a.ts', 'ls src 2>/dev/null; ls docs',
     ];
     for (const command of allowed) assert.strictEqual(decide(shell(command)), 'allow', command);
     const parked = [
         'ls > out.txt', 'ls 2>/dev/null.txt', 'S=/p; ls $S', 'ls >/dev/nullx', 'ls > /dev/null; rm x', 'ls src 2>/dev/null>out.txt', 'cat x &>/dev/null; rm -rf y', "ls '2>/dev/null'",
         'ls 2>/dev/null >out.txt', 'ls 2>&1 >out.txt', 'ls >&out.txt', 'ls 2>&out.txt', 'ls 2>>/dev/null', 'ls >/dev/null<in.txt', 'cat <<< x 2>/dev/null', 'cat <(ls) 2>/dev/null',
-        'ls src $?x', 'ls src "$?"', 'ls src \\$?', 'ls src $(id) 2>/dev/null', 'ls src `id` 2>/dev/null', 'ls src 2>/dev/null $HOME', 'ls "src 2>/dev/null', 'ls src 2>&1x', 'ls src 3>&1', 'ls src 2>/dev/null&',
+        'ls src $?x', 'grep -e $? -r', 'grep -e $? -R', 'ls; $? ls', 'ls src $?', 'ls src $? 2>/dev/null', 'grep -n \'exit $?\' src/a.ts', 'ls src "$?"', 'ls src \\$?', 'ls src $(id) 2>/dev/null', 'ls src `id` 2>/dev/null', 'ls src 2>/dev/null $HOME', 'ls "src 2>/dev/null', 'ls src 2>&1x', 'ls src 3>&1', 'ls src 2>/dev/null&',
         'ls src 2>/dev/null\n> out.txt', 'ls src 2>/dev/null; echo "exit $?"',
     ];
     for (const command of parked) assert.strictEqual(decide(shell(command)), 'park', JSON.stringify(command));
