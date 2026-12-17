@@ -1,9 +1,11 @@
+import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import type { Compiled, Dict, ForgeResult, McpOptions, ToolAdapters } from './forge-types.mts';
 import { BRANCH, MERGE, METHODS, PIPELINE, RELEASE, WATCH, armedBy, baseLexicon, bestVerb, conceptOf, nounsIn, result, tokens, unknownOf } from './forge-vocab.mts';
 import { classifyApi } from './forge-api.mts';
+const require = createRequire(import.meta.url);
 
 
 // ---- the MCP route -------------------------------------------------------------------------------------------------
@@ -116,8 +118,9 @@ export function classifyMcp(c: Compiled, toolName: string, input: unknown, serve
 // ---- the forge MCP servers the configs launch -----------------------------------------------------------------------
 // Every MCP server outside the stack whose launch command, arguments or URL carries a forge server's mark (the lexicon's
 // hints.mcpLaunch), never its name: the project's .mcp.json, the account's user-scope servers and its entry for this
-// project (keyed by the path as the CLI spelled it). Read once per process: a Stop classifies every MCP call of its turn,
-// and ~/.claude.json runs to megabytes.
+// project (keyed by the path as the CLI spelled it), and the .mcp.json of each linked workspace member above the project:
+// Claude Code lists the servers of every folder above its cwd, so a child sees its root's (W4.7). Read once per process:
+// a Stop classifies every MCP call of its turn, and ~/.claude.json runs to megabytes.
 const serversRead = new Map<string, string[]>();
 const readJsonObject = (file: string): Dict | null => { try { const v: unknown = JSON.parse(fs.readFileSync(file, 'utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v as Dict : null; } catch { return null; } };
 export function forgeServersOf(root: string, env: NodeJS.ProcessEnv = process.env, marks: string[] | null = null): string[] {
@@ -129,7 +132,10 @@ export function forgeServersOf(root: string, env: NodeJS.ProcessEnv = process.en
   const account = readJsonObject(accountFile) || {};
   const projects = (account.projects && typeof account.projects === 'object' ? account.projects : {}) as Dict;
   const own = (projects[root] || projects[String(root).split(path.sep).join('/')] || {}) as Dict;
-  const sources = [(readJsonObject(path.join(root, '.mcp.json')) || {}).mcpServers, account.mcpServers, own.mcpServers];
+  // The chain is the layout engine's: the linked members above this project, nearest first. A chain that cannot be read adds none.
+  let members: string[] = [];
+  try { members = (require('./layout.mts') as typeof import('./layout.mts')).workspaceChain(root, { env }).members.map((m) => m.root); } catch { /* no layout, no chain */ }
+  const sources = [...[root, ...members].map((dir) => (readJsonObject(path.join(dir, '.mcp.json')) || {}).mcpServers), account.mcpServers, own.mcpServers];
   const wanted = (marks || (baseLexicon().hints || {}).mcpLaunch || []).map((m) => String(m).toLowerCase());
   const found = new Set<string>();
   for (const servers of sources) {
