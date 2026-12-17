@@ -1,8 +1,8 @@
 // guard-ungated-commit-types.mts - the module-level types of guard-ungated-commit-command.mts.
 // A part of that file: types only, erased when the code runs.
 export type BarSet = { top: string, tracked: Map<string, number>, untracked: string[], count?: number, own: CommitSet | null, head?: string, base?: string, amendOf?: string | null };
-/** The index read once: the count of staged paths that differ from HEAD, and each one's version (null: a staged removal). */
-export type StagedRead = { count: number, blobs: Map<string, Buffer | null> };
+/** The index read once: the count of staged paths that differ from HEAD, and each one's version (null: a staged removal). `unlisted`: the listing failed, so each path is read by itself. */
+export type StagedRead = { count: number, blobs: Map<string, Buffer | null>, unlisted?: boolean };
 export type Finding = { file: string, line: number, hit: string };
 export type Scope = { dryRun: boolean, amend: boolean, tracked: boolean, untracked: boolean, paths: string[], commitPaths: string[], mode: string, unknown: boolean, opaqueWord?: string, messageOnly?: boolean };
 export type CommitSet = { top: string, tracked: Map<string, number>, untracked: string[], count: number, opaqueWord?: string };

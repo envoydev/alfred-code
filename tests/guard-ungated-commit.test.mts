@@ -15,7 +15,7 @@ import * as P from '../stack/hooks/plan-status-command.mts';
 import * as layout from '../stack/hooks/layout.mts';
 import { commitArgvClean, headTarget, movesHead, moverNamesWip, previousBranchRef, pushTargets, repoFlagValue, wipOntoNonWip, wipPass, wipSubject } from '../stack/hooks/guard-ungated-commit-wip.mts';
 import type { WipFacts } from '../stack/hooks/guard-ungated-commit-wip-types.mts';
-import { budgetSpentBlock, stagedIndex } from '../stack/hooks/guard-ungated-commit-steps-3.mts';
+import { budgetSpent, budgetSpentBlock, stagedIndex } from '../stack/hooks/guard-ungated-commit-steps-3.mts';
 import { briefTargets, gitSafe, resolveTarget, reviewTargets } from '../stack/hooks/hook-prelude-review.mts';
 import { autoStamp, forty, runIn, scratchRepo, transcript } from './auto-run-fixture.mts';
 
@@ -503,22 +503,51 @@ test('W1.2: a staged path holding a newline is read per file, and its verdict eq
 
 test('W1.2: a staged path with a space, a newline and a non-ASCII letter, and a staged deletion, read as today', () =>
 {
-    const w = indexRepo({ files: 2, deleted: 0, edited: 0, extra: ['a b.js', 'caf\u00e9.js', 'x\ny.js', 'gone.js', 'blank.js', 'bin.js', 'same.js'] });
+    // Windows cannot create a file named with a newline: that name rides the POSIX-only case above
+    const newline = process.platform === 'win32' ? [] : ['x\ny.js'];
+    const w = indexRepo({ files: 2, deleted: 0, edited: 0, extra: ['a b.js', 'caf\u00e9.js', ...newline, 'gone.js', 'blank.js', 'bin.js', 'same.js'] });
     const put = (n: string, body: string | Buffer) => { fs.writeFileSync(path.join(w.dir, n), body); git(w.dir, 'add', '--', n); };
     put('a b.js', 'const spaced = 1;\n');
     put('caf\u00e9.js', 'const accent = 1;\n');
-    put('x\ny.js', 'const broken = 1;\n');
+    for (const n of newline) put(n, 'const broken = 1;\n');
     put('blank.js', '');
     put('bin.js', Buffer.from([0, 1, 2, 10, 13, 10, 255, 0]));
     git(w.dir, 'rm', '-q', '--', 'gone.js');
     put('f000.js', 'const crlf = 1;\r\n');
     const ctx = indexCtx(w.dir);
     const blobs = stagedIndex(ctx, w.dir);
-    for (const n of ['a b.js', 'caf\u00e9.js', 'x\ny.js', 'gone.js', 'blank.js', 'bin.js', 'same.js', 'f000.js', 'f001.js', 'missing.js'])
+    for (const n of ['a b.js', 'caf\u00e9.js', ...newline, 'gone.js', 'blank.js', 'bin.js', 'same.js', 'f000.js', 'f001.js', 'missing.js'])
         assert.deepStrictEqual(blobs.get(n) ?? null, perFile(w.dir, n), n);
     assert.strictEqual(blobs.get('gone.js'), null, 'a staged deletion maps to null');
     assert.ok(!blobs.has('same.js') && !blobs.has('f001.js'), 'a path the index leaves at HEAD is not in the map');
     assert.strictEqual(stagedIndex(ctx, w.dir), blobs, 'read once: the second call is the memo');
+});
+
+test('W1.2: a listing that fails (not a timeout) is never read as nothing staged - the verdict equals the per-file read', POSIX_ONLY, () =>
+{
+    // three staged edits: a reviewed text in the work tree, an unreviewed version in the index (the review's snapshot holds the tree text only)
+    const w = indexRepo({ files: 4, deleted: 0, edited: 0 });
+    const names = ['f000.js', 'f001.js', 'f002.js'];
+    const write = (text: string) => { for (const n of names) fs.writeFileSync(path.join(w.dir, n), `${text}\n${forty()}\n`); };
+    write('const reviewed = 1;');
+    runIn('guard-fresh-session-start.js', { hook_event_name: 'PreToolUse', session_id: w.session, cwd: w.dir, tool_name: 'Skill', tool_use_id: 'ta', tool_input: { skill: 'review-code' } },
+        { env: { ...process.env, CLAUDE_PROJECT_DIR: w.dir }, cwd: w.dir });
+    write('const unreviewed = 2;');
+    git(w.dir, 'add', '--', ...names);
+    write('const reviewed = 1;');
+    const ten = new Date(Date.now() - 10 * 60 * 1000);
+    for (const n of names) fs.utimesSync(path.join(w.dir, n), ten, ten);
+    const flow = path.join(w.dir, '.alfred', 'docs', 'flow', 'COMMIT-GATE');
+    fs.writeFileSync(flow, fs.readFileSync(flow, 'utf8').replace(/spec: .*/, 'spec: 3 files').replace(/over \d+ staged files/, 'over 3 staged files'));
+    const plain = indexGate(w);
+    assert.strictEqual(plain.status, 2, `with git answering, the staged version no review saw is refused: ${plain.stderr.slice(0, 200)}`);
+    assert.match(plain.stderr, /changed after the last review/);
+    // the listing exits non-zero at once; every other call answers
+    const shim = gitShim(w.dir, 'case " $* " in *" --name-only --no-renames "*) exit 3;; esac');
+    const failed = indexGate(w, { PATH: `${shim.bin}${path.delimiter}${process.env.PATH}` });
+    assert.strictEqual(failed.status, 2, `a failed listing is no 'nothing staged': ${failed.stderr.slice(0, 200)}`);
+    assert.match(failed.stderr, /changed after the last review/, 'the same verdict as the per-file read');
+    assert.ok(shimLines(shim.log).some((c) => /diff --cached --quiet/.test(c)), 'the per-file read ran');
 });
 
 test('W1.2: a timed-out batch read still refuses', POSIX_ONLY, () =>
@@ -555,6 +584,16 @@ test('W1.2: budgetSpentBlock names the count and says a retry will not pass', ()
     assert.match(text, /a retry will not pass/i);
     assert.match(text, /split the commit/i);
     assert.match(text, /deletions first/);
+});
+
+test('W1.2: budgetSpent speaks only for a memo whose batch finished', () =>
+{
+    const ctx = (memo?: Array<[string, { count: number, blobs: Map<string, Buffer | null>, unlisted?: boolean }]>) => ({ stagedMemo: memo && new Map(memo) }) as unknown as Parameters<typeof budgetSpent>[0];
+    const blobs = new Map<string, Buffer | null>();
+    assert.strictEqual(budgetSpent(ctx()), null, 'no staged read ran');
+    assert.strictEqual(budgetSpent(ctx([['t', { count: 0, blobs }]])), null, 'an empty listing ran no batch');
+    assert.strictEqual(budgetSpent(ctx([['t', { count: 0, blobs, unlisted: true }]])), null, 'a failed listing ran no batch');
+    assert.match(budgetSpent(ctx([['t', { count: 5, blobs }]]))?.text ?? '', /5 staged files/);
 });
 
 // W4.2 (field-fixes): a review started inside a joined member is pointed at paths written against the workspace root. The

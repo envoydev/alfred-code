@@ -137,7 +137,8 @@ export function stagedIndex(ctx: UngatedCommitContext, top: string): Map<string,
   const run = (args: string[], input?: string) => execFileSync(...ctx.gitSafe(args, { cwd: top, timeout: ctx.gitTimeout(), maxBuffer: 256 * 1024 * 1024, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'ignore'], ...(input === undefined ? {} : { input }) }));
   const blobs = new Map<string, Buffer | null>();
   let names: string[] = [];
-  try { names = run(['diff', '--cached', '--name-only', '--no-renames', '-z']).toString('utf8').split('\0').filter(Boolean); } catch (e) { if (ctx.gitTimedOut(e)) throw e; /* not a repo: nothing staged to read */ }
+  // A listing that failed without a timeout is no 'nothing staged': the memo is marked `unlisted` and stagedBlob reads each path by itself, as it did before.
+  try { names = run(['diff', '--cached', '--name-only', '--no-renames', '-z']).toString('utf8').split('\0').filter(Boolean); } catch (e) { if (ctx.gitTimedOut(e)) throw e; memo.set(top, { count: 0, blobs, unlisted: true }); return blobs; }
   const own = (rel: string): Buffer | null => { try { return run(['cat-file', 'blob', `:0:${rel}`]); } catch (e) { if (ctx.gitTimedOut(e)) throw e; return null; } };
   const lined = names.filter((n) => !/[\r\n]/.test(n));
   for (const rel of names) if (/[\r\n]/.test(rel)) blobs.set(rel, own(rel));
@@ -173,7 +174,17 @@ function batchBlobs(names: string[], out: Buffer): Map<string, Buffer | null> {
 
 // The version of `rel` the index stages when it differs from HEAD's, or null - none of its own, or a staged removal.
 function stagedBlob(ctx: UngatedCommitContext, top: string, rel: string): Buffer | null {
-  return stagedIndex(ctx, top).get(rel) ?? null;
+  const blobs = stagedIndex(ctx, top);
+  if (!(ctx.stagedMemo?.get(top)?.unlisted)) return blobs.get(rel) ?? null;
+  if (!blobs.has(rel)) blobs.set(rel, stagedBlobOwn(ctx, top, rel));
+  return blobs.get(rel) ?? null;
+}
+// The per-file read of one path, two calls: `diff --cached --quiet` says whether the index stages a version of its own, `cat-file blob` reads it.
+// Used only where the listing could not be read. A timeout throws to the retry refusal; any other failure reads as a removal, as it always did.
+function stagedBlobOwn(ctx: UngatedCommitContext, top: string, rel: string): Buffer | null {
+  const run = (args: string[]) => execFileSync(...ctx.gitSafe(args, { cwd: top, timeout: ctx.gitTimeout(), maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }));
+  try { run(['diff', '--cached', '--quiet', '--', `:(literal)${rel}`]); return null; } catch (e) { if (ctx.gitTimedOut(e)) throw e; /* the index stages a version */ }
+  try { return run(['cat-file', 'blob', `:0:${rel}`]); } catch (e) { if (ctx.gitTimedOut(e)) throw e; return null; }
 }
 
 // The refusal once the staged read finished and the budget ran out later: reading the index again repeats the same cost, so
@@ -182,7 +193,7 @@ export const budgetSpentBlock = (count: number): string =>
   `Blocked: git commit - the guard read ${count} staged files, and its git budget ran out before it finished judging them. A retry will not pass: the read costs the same each time. Split the commit into smaller ones, or commit the deletions first.`;
 // That refusal and its route for a timed-out call, or null where no staged read finished (the plain retry text stands).
 export function budgetSpent(ctx: UngatedCommitContext): { text: string, route: string } | null {
-  const done = [...(ctx.stagedMemo ? ctx.stagedMemo.values() : [])];
+  const done = [...(ctx.stagedMemo ? ctx.stagedMemo.values() : [])].filter((d) => !d.unlisted && d.count > 0);
   if (!done.length) return null;
   return { text: budgetSpentBlock(Math.max(...done.map((d) => d.count))), route: 'split the commit into smaller ones, or commit the deletions first' };
 }
