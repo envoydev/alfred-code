@@ -53,7 +53,7 @@ This task fits <the flow>: <what it adds for THIS task>. Start it, or proceed he
 - 'Proceed direct' - <what is given up: the sign-off, the parallel seats, the seam check>
 ```
 
-'Start' hands the user the command to type. 'Proceed direct', or a flow that is not installed,
+A pick of 'Start' is the user's consent: Read the flow's SKILL.md and run it in this chat, as `mode-auto-run` route 1 does. Give the typed command only where the user asks for a new chat. 'Proceed direct', or a flow that is not installed,
 leaves the route direct; a parallel-edit verdict then runs as batched calls or in order here.
 
 ## How it runs - decide before the mode

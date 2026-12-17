@@ -190,7 +190,8 @@ test('hooks #14: an ask with no options to name still goes through the tool - th
 {
     const text = injected('alfred-interaction');
     assert.ok(!text.includes('free-form prose only when no options can be named'), 'the prose carve-out the hook blocks');
-    assert.ok(text.includes('with no options to name, the tool still carries it - the likeliest answers as options, the rest via Other'));
+    assert.ok(text.includes('with no options to name, the tool still carries it - the likeliest answers as options. An approval ask follows the text it approves in the same reply.'));
+    assert.ok(text.includes('A step only the user can take (a manual-only command, `/clear`, an input only they hold) goes in the reply as a command, never as the marked option.'));
 });
 
 test('rules F4: background output is polled from one home, the quality gates', () =>
@@ -390,7 +391,8 @@ test('C29: update passes the running plugin root, runs the AGENTS.md check itsel
 // runs) was picked and handed back, a stop block and two messages later. 5e550037: a two-option ask marked neither.
 test('C26: a blocking ask marks one option (Recommended), lists it first, and labels the user\'s own action', () =>
 {
-    assert.match(injected('alfred-interaction'), /concrete options, the recommended one marked \(Recommended\) and listed first, and an option only the user can carry out \(a manual-only command, `\/clear`, an input only they hold\) names their action in its label/);
+    assert.match(injected('alfred-interaction'), /concrete options, the recommended one marked \(Recommended\) and listed first\. The question text carries the recommendation and its one reason/);
+    assert.match(injected('alfred-interaction'), /A step only the user can take \(a manual-only command, `\/clear`, an input only they hold\) goes in the reply as a command, never as the marked option/);
 });
 
 // 5e550040 / 5e550039: implementer seats made 85% and 96% of their source edits as shell writes, which the Write|Edit
@@ -621,7 +623,7 @@ test('A2c: the Recommended option follows the user, a wait is marked and kept, a
     const text = injected('alfred-interaction');
     for (const clause of [
         "Check a Recommended option against every rule the user stated this conversation and any unactioned request: an option against one is never marked, and a contradiction marks the safe option.",
-        "A push or a publish the user's prompt asked for is the Recommended option, not a hold.",
+        "A push or a publish the user's prompt asked for is the Recommended option, not a hold - unless the fresh review left a BLOCKER or MATERIAL open.",
         'While a wait runs, recommend the next work, never idling.',
         "An ask that must wait opens 'waits for you: <why>' and keeps its mark - only for a hard stop, a standing rule, privacy or another person's data or access (a client's or a customer's contact fields, a role that sees another user's records), money, deleting data on the user's machine that the user did not name and this run did not make (simulators, app data), or an act that cannot be undone.",
         "A claim that no tool could check this session is labelled '(low confidence - <why>)'.",
@@ -660,4 +662,25 @@ test('C13: when a typed instruction meets a standing project rule, ask once whic
     const t = injected('alfred-preferences').toLowerCase();
     // final review M1: the ask names a recommended side - the typed instruction's - unless the rule guards a hard stop
     assert.ok(t.includes("when a typed instruction meets a standing project rule, ask once which wins, the typed instruction's side marked (recommended) unless the rule guards a hard stop, security, privacy, money or an act that cannot be undone, then name the ruling back as a preference to save"));
+});
+
+// Field fixes W3.3, W3.1, W3.8, W3.5: the ask rules the guard enforces, a repeated shape named for capture, a picked flow run in place.
+test('W3.3: alfred-interaction carries no via-Other wording', () =>
+{
+    const text = injected('alfred-interaction');
+    assert.doesNotMatch(text, /via Other/);
+    assert.ok(text.includes('An approval ask follows the text it approves in the same reply.'));
+    assert.ok(text.includes('goes in the reply as a command, never as the marked option'));
+});
+
+test('W3.8: a repeated deliverable shape is named back for capture on its second ask', () =>
+{
+    assert.ok(injected('alfred-interaction').includes("kept as the session default and named back as `/capture-preferences <the shape>` on its second ask"));
+});
+
+test('W3.5: habits-execution-strategy runs a picked flow in place', () =>
+{
+    const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-execution-strategy', 'SKILL.md'), 'utf8');
+    assert.match(squash(skill), /A pick of 'Start' is the user's consent: Read the flow's SKILL\.md and run it in this chat, as `mode-auto-run` route 1 does\. Give the typed command only where the user asks for a new chat\./);
+    assert.doesNotMatch(skill, /'Start' hands the user the command to type/);
 });
