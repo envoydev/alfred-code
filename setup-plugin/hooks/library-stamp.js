@@ -86,6 +86,44 @@ function floorWarning(input)
     catch { return ''; }
 }
 
+// A member of a workspace is updated by the root that lists it, so the advice names that root (at most 5 levels up). It
+// is the folder's relative path, built here from `..` and never from the record's text. Any read failure keeps the plain advice.
+const PLAIN_ADVICE = ' - run /alfred-code:update to take the newer skills and agents';
+const ROOT_SEARCH_LEVELS = 5;
+const WORKSPACE_RECORD = path.join('.alfred', 'workspace.json');
+/** @param {string} project */
+function updateAdvice(project)
+{
+    try
+    {
+        let rootRel = '..';
+        let folder = path.resolve(project);
+        for (let level = 0; level < ROOT_SEARCH_LEVELS; level += 1)
+        {
+            const above = path.dirname(folder);
+            if (above === folder) break;
+            const member = path.relative(above, path.resolve(project)).split(path.sep).join('/');
+            if (fs.existsSync(path.join(above, '.claude', 'alfred-code.stamp')) && listsMember(above, member)) return ` - run /alfred-code:update in ${rootRel} - it updates its members`;
+            folder = above;
+            rootRel = `${rootRel}/..`;
+        }
+    }
+    catch { /* an unreadable folder: the plain advice */ }
+    return PLAIN_ADVICE;
+}
+
+// True when the folder's workspace record lists `member` (a path below it, `/` separated) among its children.
+/** @param {string} folder @param {string} member */
+function listsMember(folder, member)
+{
+    try
+    {
+        const record = JSON.parse(fs.readFileSync(path.join(folder, WORKSPACE_RECORD), 'utf8'));
+        return Array.isArray(record.children) && record.children.includes(member);
+    }
+    catch { return false; }
+}
+
 // The stale-copy and shadowed-skill line, or '' for silence.
 /** @param {{ cwd?: string }} input @param {string} root */
 function libraryWarning(input, root)
@@ -139,7 +177,7 @@ function libraryWarning(input, root)
     const parts = [];
     if (moved) parts.push(`this project's skills and seats are from ${lib.version}, and 2.1.0 moved every skill into the project, and every seat is now a library copy linked per pick, the core carries none (the stack is ${stack}) - until /alfred-code:update runs here the house skills the rules name are not installed and no seat is linked: run /alfred-code:update now`);
     // The seats' loss names the update once: its own line ends in the instruction, so the stale-copy line leaves its own off.
-    else if (older) parts.push(`this project's library copies are from ${lib.version}, the stack is ${stack}${seatsGone ? '' : ' - run /alfred-code:update to take the newer skills and agents'}`);
+    else if (older) parts.push(`this project's library copies are from ${lib.version}, the stack is ${stack}${seatsGone ? '' : updateAdvice(project)}`);
     if (seatsGone) parts.push(SEATS_GONE);
     if (shadowed.length) parts.push(`an account skill overrides this project's own copy of the same name (Claude Code runs personal over project): ${shadowed.join(', ')} - remove the account copy once every project has updated`);
     return `alfred-code: ${parts.join('; ')}.`;
