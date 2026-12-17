@@ -5,7 +5,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { redirectTarget } from '../scripts/layer-table/rows.mts';
+import { PRINTED, redirectTarget, redirectTargets } from '../scripts/layer-table/rows.mts';
 import { ANS, EMIT, HOOK, TMP, UNPASTED, ask, audit, call, denied, inProject, layerAsk, own, recompute, result, run, runPost, say, table, tbl, transcriptOf, typed, verdicted, voided, walked, type AskInput, type AskResponse, type Env, type Row } from './layer-table-gate-fixture.mts';
 
 // A void Claude Code did not apply (an output it judged off-schema) still leaves its `hook_blocking_error` row carrying
@@ -167,7 +167,6 @@ const PLACEHOLDER = '(Bash completed with no output)';
 const appliedAnswer = (q: string): AskResponse => ({ questions: oneAsk(q).questions, answers: { [q]: 'Yes (Recommended)' }, annotations: {} });
 const auditPrinted = (flag: string): Row => call('t1', 'Bash', { command: `node "$TMP/repo/scripts/stack-select.js" --${flag} --ignored-in x --installed i.json --recs r.json 2>/dev/null` });
 const redirected = (command: string): Row => call('t1', 'Bash', { command });
-const PRINTED_NOTE = 'the gate printed the table for the user';
 const validateAsk = 'Rules: 2 MISSING, 0 REDUNDANT - apply the reconcile?';
 
 test('B2 R2: an empty, unredirected --redundant output needs no table, so the AGENTS.md apply ask is not voided', () => {
@@ -209,15 +208,16 @@ test('W2.5: a redirected audit void names its file, with no printed block', () =
     ['node "$TMP/repo/scripts/stack-select.js" --redundant --installed i.json > "$TMP/audit.out"', '$TMP/audit.out'],
     ['node "$TMP/repo/scripts/stack-select.js" --missing --installed i.json >> "$TMP/audit.out" 2>&1', '$TMP/audit.out'],
     ['node "$TMP/repo/scripts/stack-select.js" --missing --installed i.json 2>&1 | tee -a "$TMP/audit.out"', '$TMP/audit.out'],
+    ['node "$TMP/repo/scripts/stack-select.js" --missing --installed i.json > "$TMP/my audit.out"', '$TMP/my audit.out'],
     ['node "$TMP/repo/scripts/stack-select.js" --redundant --installed i.json &> audit.out', 'audit.out'],
   ];
   for (const [cmd, file] of cmds) {
-    for (const body of ['', PLACEHOLDER, 'exit 0']) {
+    for (const body of cmd.includes('tee') ? ['', PLACEHOLDER] : ['', PLACEHOLDER, 'exit 0']) {
       const r = runPost([typed('/alfred-code:validate'), redirected(cmd), result('t1', body)], appliedAnswer(validateAsk), {}, oneAsk(validateAsk));
       assert.ok(voided(r), `${cmd} / ${JSON.stringify(body)}`);
       assert.ok(r.out.reason.includes(file), `names ${file}: ${r.out.reason}`);
       assert.match(r.out.reason, /fenced block/);
-      assert.ok(!r.out.reason.includes(PRINTED_NOTE), 'no printed block');
+      assert.ok(!r.out.reason.includes(PRINTED), 'no printed block');
       assert.ok(!r.out.reason.includes('exit 0') && !r.out.reason.includes(PLACEHOLDER), 'no exit-code or placeholder text in the reason');
     }
   }
@@ -229,7 +229,34 @@ test('W2.5: redirectTarget names the first stdout file word, null when there is 
   assert.strictEqual(redirectTarget('a 1> o.out'), 'o.out');
   assert.strictEqual(redirectTarget('a &> o.out'), 'o.out');
   assert.strictEqual(redirectTarget('a | tee -a o.out'), 'o.out');
-  for (const none of ['a', 'a 2>&1', 'a 2> err.txt', '', 'a >', 'a | tee']) assert.strictEqual(redirectTarget(none), null, none);
+  assert.deepStrictEqual(redirectTargets('a > "x y.out"\nb >> \'z.out\' | tee -a w.out > /dev/null > NUL'), ['x y.out', 'z.out', 'w.out']);
+  for (const none of ['a', 'a 2>&1', 'a 2> err.txt', '', 'a >', 'a | tee', 'a > /dev/null', 'a > NUL']) assert.strictEqual(redirectTarget(none), null, none);
+});
+
+test('W2.5: a battery of audits in one call names every file; the line asks for rows with a capital state word', () => {
+  const sel = 'node "$TMP/repo/scripts/stack-select.js"';
+  const battery = [`${sel} --redundant --installed i.json > "$TMP/redundant.out"`, `${sel} --missing --installed i.json > "$TMP/missing.out"`,
+    `${sel} --evidence-gaps --installed i.json > "$TMP/evidence.out"`, `${sel} --judgment j.json --installed i.json > "$TMP/judgment.out"`].join('\n');
+  const rows = [typed('/alfred-code:validate'), redirected(battery), result('t1', PLACEHOLDER)];
+  const r = runPost(rows, appliedAnswer(validateAsk), {}, oneAsk(validateAsk));
+  assert.ok(voided(r));
+  for (const f of ['redundant', 'missing', 'evidence', 'judgment']) assert.ok(r.out.reason.includes(`$TMP/${f}.out`), `names ${f}.out`);
+  assert.match(r.out.reason, /MISSING: <row>/);
+  const asked = [...rows, say('```\nMISSING: rule alfred-x - needed by baseline\nREDUNDANT: agent wpf-implementer - owned by wpf\n```')];
+  assert.strictEqual(runPost(asked, appliedAnswer(validateAsk), {}, oneAsk(validateAsk)).stdout, '', 'a paste written as the line asks passes');
+  const raw = [...rows, say('```\nmissing: rule alfred-x - needed by baseline\n```')];
+  assert.ok(voided(runPost(raw, appliedAnswer(validateAsk), {}, oneAsk(validateAsk))), 'the raw lowercase paste stays void');
+});
+
+test('W2.5: a tee that printed its table keeps the printed void; the null device is no file', () => {
+  const rows = 'redundant: agent wpf-implementer - owned by wpf, not detected';
+  const tee = redirected('node "$TMP/repo/scripts/stack-select.js" --redundant --installed i.json | tee "$TMP/r.out"');
+  const r = runPost([typed('/alfred-code:validate'), tee, result('t1', rows)], appliedAnswer(validateAsk), {}, oneAsk(validateAsk));
+  assert.ok(voided(r));
+  assert.ok(r.out.reason.includes(rows) && r.out.reason.includes(PRINTED), 'the table is printed as today');
+  const dev = redirected('node "$TMP/repo/scripts/stack-select.js" --redundant --installed i.json > /dev/null');
+  const d = runPost([typed('/alfred-code:validate'), dev, result('t1', rows)], appliedAnswer(validateAsk), {}, oneAsk(validateAsk));
+  assert.ok(!d.out || !d.out.reason.includes('/dev/null'), 'the null device is no file');
 });
 
 test('W2.5: a stdout audit still prints its table, and a 2>&1-only audit is no redirect', () => {

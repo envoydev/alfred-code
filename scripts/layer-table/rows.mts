@@ -59,20 +59,32 @@ export const NO_OUTPUT = /^(?:\(Bash completed with no output\))?$/;
 export const STDERR_ONLY = /(?:^|[\s;|&])2>\s*(?:&\d|[^\s;|&]+)|[\s;|&]\d?>&\d/g;
 export const STDOUT_TO_FILE = /(?:^|[\s;|&\d])>>?\s*[^\s&>|;]|&>|\btee\b\s+(?:-a\s+)?[^\s|;&-]/;
 export const redirectsStdout = (cmd: string) => STDOUT_TO_FILE.test(cmd.replace(STDERR_ONLY, ' '));
-// W2.5: the first file a stdout redirect (`>`, `>>`, `1>`, `&>`) or `tee [-a]` names, quotes dropped; null when none.
-const TARGET_RE = /(?:^|[\s;|&\d])>>?\s*["']?([^\s&>|;"']+)|\btee\b\s+(?:-a\s+)?["']?([^\s|;&"'-][^\s|;&"']*)/;
-export const redirectTarget = (cmd: string): string | null => {
-  const m = TARGET_RE.exec(cmd.replace(STDERR_ONLY, ' '));
-  return (m && (m[1] || m[2])) || null;
+// W2.5: each file a stdout redirect (`>`, `>>`, `1>`, `&>`) or `tee [-a]` names, in order, quotes dropped (a quoted path keeps
+// its spaces); the null device is no file.
+const TARGET_RE = /(?:^|[\s;|&\d])>>?\s*(?:"([^"]*)"|'([^']*)'|([^\s&>|;"']+))|\btee\b\s+(?:-a\s+)?(?:"([^"]*)"|'([^']*)'|([^\s|;&"'-][^\s|;&"']*))/g;
+const NULL_DEVICE = /^(?:\/dev\/null|nul)$/i;
+const targetsOf = (cmd: string) => [...cmd.replace(STDERR_ONLY, ' ').matchAll(TARGET_RE)]
+  .map((m) => ({ file: m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5] ?? m[6] ?? '', tee: m[4] !== undefined || m[5] !== undefined || m[6] !== undefined }))
+  .filter((t) => t.file && !NULL_DEVICE.test(t.file));
+export const redirectTargets = (cmd: string): string[] => targetsOf(cmd).map((t) => t.file);
+export const redirectTarget = (cmd: string): string | null => redirectTargets(cmd)[0] ?? null;
+// The files a REDIRECTED validate audit call sent its tables to, [] where the call prints them: no stdout file, a target that
+// cannot be read, or a `tee` that printed its table (its result then holds it) - the verdict stays as it was.
+export const auditFiles = (cmd: string, result: string): string[] => {
+  if (!AUDIT_RE.test(cmd) || !redirectsStdout(cmd)) return [];
+  const ts = targetsOf(cmd);
+  return ts.length && !(ts.every((t) => t.tee) && !NO_OUTPUT.test(result.trim())) ? ts.map((t) => t.file) : [];
 };
-// The file a REDIRECTED validate audit's table went to, or null where the call prints it (or the target cannot be read - the verdict stays as it was).
-export const auditFile = (cmd: string): string | null => (AUDIT_RE.test(cmd) && redirectsStdout(cmd) ? redirectTarget(cmd) : null);
-// The void line for a redirected audit: its result holds no table, so the line names the file the rows are in.
-export const fileVoidLine = (marker: string, name: string, file: string, silent: boolean) =>
-  `${marker}: the ${name} ran but its table went to ${file}, not into your message - ` +
+// The text the gate says where it printed the table for the user; the void line and the 'no second void' check share it.
+export const PRINTED = 'the gate printed the table for the user';
+// The void line for a redirected audit: its result holds no table, so the line names the files the rows are in. The rows come
+// back with their state word in capitals, which the audit proof reads (the files hold them lowercase).
+export const fileVoidLine = (marker: string, name: string, files: string[], silent: boolean) =>
+  `${marker}: the ${name} ran but its ${files.length > 1 ? 'tables went to' : 'table went to'} ${files.join(', ')}, not into your message - ` +
   (silent ? 'your message held no text at all, only thinking, which is never on screen - ' : '') +
   `the user answered without the rows on screen - this answer is void; send ONE message as reply text before the ask - ` +
-  `the step banner, the rows of ${file} byte-for-byte in a fenced block, then this same ask. Do not re-run the audit.`;
+  `the step banner, then each row of ${files.length > 1 ? 'those files' : files.join('')} in a fenced block with its state word in capitals ` +
+  `in front (\`MISSING: <row>\`, \`REDUNDANT: <row>\`), then this same ask. Do not re-run the audit.`;
 // Reports proven by their LAST line in the assistant text. `skip` is the flag that makes the same
 // script print no table; `empty` is the all-clear line, which init's install phase and validate pass over silently.
 export const NEVER = /(?!)/;
