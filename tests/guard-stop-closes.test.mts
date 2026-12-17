@@ -1286,6 +1286,10 @@ test('W2.1: a hand-off of a finished deliverable passes, a decision beside it st
     ['The release note is ready to post; the text is below. Send it whenever you like, or tell me which channel to use - your call.', 'a decision offer in the send line'],
     ['The note is ready to post; the text is below. Not pushed yet - next step is the push.', 'a hand-off beside another pending item'],
     ['The note is ready to post; the text is below. Still open: the docs update.', 'a hand-off beside an open item'],
+    ['The note is done and ready to post, but the fix is not pushed yet.', 'a pending item in the hand-off sentence'],
+    ['The note is ready to post and the tests are still failing.', 'a failing check in the hand-off sentence'],
+    ['The note is ready to post - the docs update is still open.', 'an open item after a dash'],
+    ['The note is ready to post (the release itself is not pushed yet).', 'a pending item in a parenthesis'],
     ['The note is ready to post - awaiting your approval first.', 'a hand-off that waits on the user'],
     ['The note is ready to post. Send it whenever you like. Push it when you approve.', 'a hand-off beside an approval'],
   ] as [string, string][]) assert.strictEqual(over(wrote, text).status, 2, why);

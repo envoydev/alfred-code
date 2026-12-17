@@ -376,16 +376,17 @@ export const DECISION_OFFER_RE = /\b(?:your call|up to you|over to you|say the w
 export const DELIVERABLE_HANDOFF_RE = /\b(?:copy (?:it |this |that )?below|ready to (?:send|post|paste)|paste (?:it|this|that) into|the (?:draft|text|reply|message|note) is below)\b/i;
 const HANDOFF_ACT_RE = /^\W*(?:then |and |now )?(?:send|post|paste|copy|share|forward) (?:it|this|that|them|the [\w-]+)\b/i;
 const HANDOFF_TIMING_RE = /\b(?:whenever|when|once) you(?:'re| are)? (?:ready|like|want|wish|please)\b/gi;
-// True when the close holds a hand-off and every other sentence of it is free of a pending item and a hand-back. A fenced
-// block is the deliverable itself, so it is read as no part of the close. A hand-off sentence may name its own pending next
-// step, never a hand-back (an approval or a decision asked of the user); a send line may name only its timing.
+// True when the close holds a hand-off and every other sentence of it is free of a pending item and a hand-back. A hand-off
+// sentence is read with its hand-off phrase and a leading 'next step:' label blanked: what is left may hold no pending item
+// and no hand-back (an approval or a decision asked of the user). A send line may name only its timing.
 export function onlyHandoffPending(closeTail: string) {
-  const sentences = closeTail.replace(/```[\s\S]*?(?:```|$)/g, '\n').split(/(?<=[.!?])\s+|\n+|;\s*/).filter((s) => s.trim());
+  const sentences = closeTail.split(/(?<=[.!?])\s+|\n+|;\s*/).filter((s) => s.trim());
   let handed = false;
   for (const raw of sentences) {
     if (DELIVERABLE_HANDOFF_RE.test(raw)) {
       handed = true;
-      if (handsBack(raw.replace(new RegExp(DELIVERABLE_HANDOFF_RE.source, 'gi'), ' '))) return false;
+      const rest = raw.replace(new RegExp(DELIVERABLE_HANDOFF_RE.source, 'gi'), ' ').replace(/^\W*next steps?\s*:/i, ' ');
+      if (PENDING_RE.test(rest) || handsBack(rest)) return false;
       continue;
     }
     const sentence = HANDOFF_ACT_RE.test(raw) ? raw.replace(HANDOFF_TIMING_RE, ' ') : raw;
