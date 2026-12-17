@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Suite for stack/hooks/guard-secret-value.js. Runs with `npm test` (node --test).
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -10,6 +10,7 @@ import url from 'node:url';
 import { askText, blockText, foreignWords, isolateHookSuite, legacyBlock, userPick, verdictOf } from '../scripts/hook-test-env.mts';
 import { maskText } from '../stack/hooks/guard-secret-value-collect.mts';
 import { grepWalkRefusal, walkCredentialFile } from '../stack/hooks/guard-secret-value-scan.mts';
+import { secretIn } from '../stack/hooks/guard-secret-value-text.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite({ ownTmp: true });   // its asks write relay records under the temp dir
 
@@ -2451,4 +2452,40 @@ test('W1.4: the dropped source kind changes nothing - a password name in code re
   const show = (text: string) => maskText(text, new Map()).text;
   assert.strictEqual(show('_password = password;'), '_password =<set (9 chars)>');
   assert.strictEqual(show('Password = new X('), 'Password = new X(');
+});
+
+// Fix round 1 (review of Task 3): the key-name exemption belongs to the output masker alone. The input guard's file judge
+// (`secretIn`, what a Read, a content Grep and a filesystem-server read ask) still reads `hotKey` and `issueIdOrKey` as
+// credential names - the Read tool has no masker, so a value it passes reaches the transcript.
+test('W1.4 fix: secretIn still flags a credential under hotKey and issueIdOrKey in a JSON file and a dotenv line', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'w14-'));
+  const shaped = 'ghp_' + 'a1B2c3D4e5'.repeat(4).slice(0, 36);
+  const live = 'Summer2024x';
+  const put = (name: string, body: string) => { const f = path.join(dir, name); fs.writeFileSync(f, body); return f; };
+  for (const key of ['hotKey', 'issueIdOrKey', 'ctrlKey']) {
+    assert.strictEqual(secretIn(put(`${key}-shape.json`, JSON.stringify({ [key]: shaped }))), key, `${key}: a shaped value in a JSON file`);
+    assert.strictEqual(secretIn(put(`${key}-live.json`, JSON.stringify({ [key]: live }))), key, `${key}: a live value in a JSON file`);
+    assert.strictEqual(secretIn(put(`${key}.env`, `${key}=${live}\n`)), key, `${key}: a dotenv line`);
+    assert.strictEqual(secretIn(put(`${key}-prefix.env`, `PORT=3000\n${key}=${shaped}\n`)), key, `${key}: a dotenv line after another`);
+  }
+  // the pair readers the file judge also calls: a truncated JSON, an INI file and a YAML file
+  for (const key of ['hotKey', 'issueIdOrKey']) {
+    for (const [value, label] of [[shaped, 'shaped'], [live, 'live']] as [string, string][]) {
+      assert.ok(secretIn(put(`${key}-${label}.trunc.json`, `{"a": 1, "${key}": "${value}"`)), `${key}: a ${label} value in a truncated JSON`);
+      assert.ok(secretIn(put(`${key}-${label}.ini`, `[s]\n${key}=${value}\n`)), `${key}: a ${label} value in an INI file`);
+      assert.ok(secretIn(put(`${key}-${label}.yaml`, `${key}: ${value}\n`)), `${key}: a ${label} value in a YAML file`);
+    }
+  }
+  assert.strictEqual(secretIn(put('apiKey.json', JSON.stringify({ apiKey: live }))), 'apiKey', 'the control name is flagged');
+});
+
+// Review minor 1: the per-file deadline check (before a file read), where the clock runs out after the first listing.
+test('W1.3: a deadline that passes after the first listing refuses before the first file is read', () => {
+  const tree = fs.mkdtempSync(path.join(TMP, 'walk-'));
+  fs.writeFileSync(path.join(tree, 'settings.json'), SECRET_JSON);
+  assert.strictEqual(walkCredentialFile(tree, { pattern: 'SENTRY' }, 500)?.kind, 'hit', 'with the real clock the file is judged');
+  const clock = [0, 0];
+  const now = mock.method(Date, 'now', () => (clock.shift() ?? 1000));
+  try { assert.deepStrictEqual(walkCredentialFile(tree, { pattern: 'SENTRY' }, 500), { kind: 'deadline' }); }
+  finally { now.mock.restore(); }
 });

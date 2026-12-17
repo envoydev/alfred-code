@@ -180,10 +180,7 @@ export const TEMPLATE_FILE = /\.(?:example|sample|template|dist)$/i;
 // (`PWD=/home` is the shell's working directory, never a password, and needs a lowercase letter before it here).
 const FILE_KEY_EXTRA = /(?:^|[._-])pass(?:phrase)?$|(?:^|[._-])(?:client|private)[-_]?key[-_]?data$|^requirepass$/i;
 const CAMEL_PASS = /[a-z0-9](?:Pass(?:phrase)?|PWD|Pwd)$/;
-// A ticket key (Jira's `issueIdOrKey`) and a keyboard key (`ctrlKey`, `HotKey`) name no credential. Case counts here: a bare
-// `OrKey` is not exempt (`secretOrKey` is a JWT signing secret), and `saltKey` or `snapshotKey` only END like `altKey` / `hotKey`.
-const TICKET_OR_KEYBOARD_KEY = /IdOrKey$|(?:^|[._-])(?:hot|ctrl|shift|alt|modifier)Key$|(?:Hot|Ctrl|Shift|Alt|Modifier)Key$/;
-export const credKey = (k: string) => !TICKET_OR_KEYBOARD_KEY.test(k) && (SECRET_KEY_RE.test(k) || FILE_KEY_EXTRA.test(k) || CAMEL_PASS.test(k));
+export const credKey = (k: string) => SECRET_KEY_RE.test(k) || FILE_KEY_EXTRA.test(k) || CAMEL_PASS.test(k);
 // A credential keyed by the HOST it opens, under a map whose own name says what it holds - composer's auth.json
 // (`github-oauth: { github.com: <token> }`, `gitlab-token`, `bearer`).
 const HOST_KEY = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?$/i;
@@ -247,6 +244,13 @@ export const URL_CRED = /^\s*[a-z][a-z0-9+.-]*:\/\/[^\s:/@]*:([^@\s/]+)@([^\s/:?
 const NETRC_FILE = /(?:^|[\\/])[._]netrc$/i;
 export const NPMRC_FILE = /(?:^|[\\/])\.npmrc$/i;
 export const NAMES_A_KEY = /(?:^|[._-])(?:signing|public|pub)[_-]?key$|publickeytoken$/i;
+// A ticket key (Jira's `issueIdOrKey`) and a keyboard key (`ctrlKey`, `HotKey`) name no credential - for the OUTPUT masker and the
+// pair readers beside NAMES_A_KEY, never for `credKey`: the input guard's file judge (a Read has no masker) still reads them
+// as credential names. Case counts: a bare `OrKey` is not exempt (`secretOrKey` is a JWT signing secret), and `saltKey` or
+// `snapshotKey` only END like `altKey` / `hotKey`. Accepted cost: `config.altKey` or `ApiAltKey` (an 'alternate key' that is
+// a real secondary credential) prints unmasked - the keyboard word cannot be told from it by name.
+const TICKET_OR_KEYBOARD_KEY = /IdOrKey$|(?:^|[._-])(?:hot|ctrl|shift|alt|modifier)Key$|(?:Hot|Ctrl|Shift|Alt|Modifier)Key$/;
+export const namesNoCredential = (k: string): boolean => NAMES_A_KEY.test(k) || TICKET_OR_KEYBOARD_KEY.test(k);
 export const KEY_STORE = 'key store';
 // The project's secret store has two names (item 3, 2026-10-25): `.secrets` from this release, `.sensitive-data` until
 // every install has moved (stack/mcp/data-root.mts, pinned as secret-file-names). `.sensitive-data` is the store by its

@@ -3,14 +3,14 @@
 import type { Masker } from './guard-secret-value-types.mts';
 import { CONF_SPACED, HCL_ATTR, HTPASSWD_LINE, PLAIN_ATTR, PPK_PRIVATE, SPACED_LINE, YAML_BLOCK, YAML_KEY, localName, otherPairs, pairCounts, pgpassSplit, xmlAttrPairs, xmlMaster, xmlText, yamlScalar } from './guard-secret-value-pairs.mts';
 import { dotenvShaped } from './guard-secret-value-text.mts';
-import { COMMENT_LINE, DOTENV_LINE, GPG_PRIVATE, LINES, NAMES_A_KEY, PEM_PRIVATE, SECRET_SHAPE, credKey, extOf, holdsCredential, isLive, maskEmbedded, unquote } from './guard-secret-value-words.mts';
+import { COMMENT_LINE, DOTENV_LINE, GPG_PRIVATE, LINES, PEM_PRIVATE, SECRET_SHAPE, credKey, extOf, holdsCredential, isLive, maskEmbedded, namesNoCredential, unquote } from './guard-secret-value-words.mts';
 // The first line of a redacted view: what it is. No receipt opens the value any more (swap 1) - the user opens the file.
 export const noteLine = (what: string) => `# credential guard: ${what} A value never enters the chat.`;
 export const SECRET_SHAPE_G = new RegExp(SECRET_SHAPE.source, 'g');
 // A value is masked when its KEY is credential-shaped and it holds a credential, or when the value
 // itself has a known credential SHAPE (or is a PEM private key) whatever the key - the cases the key test
 // cannot see. A password inside a larger value is masked in place by maskEmbedded instead.
-export const maskable = (k: string, v: unknown): boolean => typeof v === 'string' && ((credKey(k) && !NAMES_A_KEY.test(k) && holdsCredential(k, v)) || SECRET_SHAPE.test(v) || PEM_PRIVATE.test(v));
+export const maskable = (k: string, v: unknown): boolean => typeof v === 'string' && ((credKey(k) && !namesNoCredential(k) && holdsCredential(k, v)) || SECRET_SHAPE.test(v) || PEM_PRIVATE.test(v));
 // The redacted view of a text credential file that is not JSON: every line as written, a credential value masked
 // where it stands - the value of a pair the reader judged a credential (so a Secret's data, a `.pgpass` password and a
 // bundler host key are masked by the same judgement that flagged them), a credential-shaped key's value, a private
@@ -31,13 +31,13 @@ export function maskXmlLine(line: string, mask: Masker, creds: Set<string>, file
     const v = xmlText(txt.trim());
     return v && (creds.has(v) || maskable(localName(tag), v) || xmlMaster(file, localName(tag))) ? open + txt.replace(txt.trim(), mask(v)) + close : all;
   });
-  line = line.replace(XML_TAG, (tag, attrs) => (xmlAttrPairs(attrs).some(([k, v, attr]) => attr === 'value' && v && !NAMES_A_KEY.test(k) && maskable(k, v))
+  line = line.replace(XML_TAG, (tag, attrs) => (xmlAttrPairs(attrs).some(([k, v, attr]) => attr === 'value' && v && !namesNoCredential(k) && maskable(k, v))
     ? tag.replace(/(\svalue\s*=\s*)(["'])([^"']*)\2/i, (all, head, q, raw) => `${head}${q}${mask(xmlText(raw))}${q}`) : tag));
   line = line.replace(XML_ATTR_AT, (all, n, eq, q, raw) => {
     const name = localName(n);
     const v = xmlText(raw);
     if (/^connectionString$/i.test(name)) return `${n}${eq}${q}${maskEmbedded(v, mask)}${q}`;
-    if (v && (creds.has(v) || (!PLAIN_ATTR.test(name) && !NAMES_A_KEY.test(name) && maskable(name, v)))) return `${n}${eq}${q}${mask(v)}${q}`;
+    if (v && (creds.has(v) || (!PLAIN_ATTR.test(name) && !namesNoCredential(name) && maskable(name, v)))) return `${n}${eq}${q}${mask(v)}${q}`;
     return all;
   });
   // an element's text on a line of its own (`<password>` above it, `</password>` below)
@@ -50,7 +50,7 @@ export function maskFormatText(text: string, file: string, mask: Masker, count: 
   const other = otherPairs(text, file);
   const kind = other ? other.kind : null;
   // the values judged whole - by key, position or kind; a password INSIDE a value is masked in place by the passes below
-  const creds = new Set(other ? other.pairs.filter((p) => (p[2] ? pairCounts(p) : (credKey(p[0]) && !NAMES_A_KEY.test(p[0]) && holdsCredential(p[0], p[1])) || PEM_PRIVATE.test(String(p[1])))).map((p) => String(p[1])) : []);
+  const creds = new Set(other ? other.pairs.filter((p) => (p[2] ? pairCounts(p) : (credKey(p[0]) && !namesNoCredential(p[0]) && holdsCredential(p[0], p[1])) || PEM_PRIVATE.test(String(p[1])))).map((p) => String(p[1])) : []);
   const credValue = (k: string, v: string | null) => v !== '' && v !== null && (creds.has(v) || maskable(k, v));
   const dotenvToo = !kind || kind === 'ini' || kind === 'netrc' || kind === 'urls' || dotenvShaped(text, file);
   const lines = text.split(LINES);
