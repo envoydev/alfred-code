@@ -209,3 +209,10 @@ test('no coverage file, or one with a covering server, keeps LSP as today', () =
     }
     finally { s.done(); }
 });
+// W3.6 (2026-12-17): a shell grep over code is the grep rank, so a symbol, caller or type question takes a ranked
+// navigation tool first however the grep is reached.
+test('the navigation rule names a shell grep, git grep and rg over code as the grep rank', () =>
+{
+    const rule = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'rules', 'alfred-navigation.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.ok(rule.includes('A shell grep, git grep or rg over code is the grep rank: a symbol, caller or type question takes a ranked navigation tool first.'), 'the W3.6 sentence');
+});

@@ -14,8 +14,9 @@ description: House baseline - code navigation and reading. Always-on (no paths),
 
 ## Locating symbols
 
-- A job's tools are the ones the session-start tool order ranks for it, first rank first - for navigation the `LSP` tool when nothing else is registered and a language server covers the project's files (`workspaceSymbol` for a symbol, `findReferences` for its callers, `goToDefinition`, `documentSymbol` for a file's outline), then a scoped grep. The navigation tools and the documentation tools named across the stack are those ranks.
-- Symbols, callers and resolved types go through the navigation tools inline, never an `Explore` / `general-purpose` dispatch (the dispatch guard blocks a symbol brief). A scoped grep for a literal you already located is fine; a symbol question is not, because name-matches lie - a grep answer is reported as name-matched, not resolved.
+- A job's tools are the ones the session-start tool order ranks for it, first rank first - for navigation the `LSP` tool when nothing else is registered and a language server covers the project's files (`workspaceSymbol` for a symbol, `findReferences` for its callers, `goToDefinition`, `documentSymbol` for a file's outline), then a scoped grep. 'The navigation tools' and 'the documentation tools' name those ranks.
+- A shell grep, git grep or rg over code is the grep rank: a symbol, caller or type question takes a ranked navigation tool first.
+- Symbols, callers and resolved types go through the navigation tools inline, never an `Explore` / `general-purpose` dispatch. A scoped grep for a literal you already located is fine; a symbol question is not, because name-matches lie - a grep answer is reported as name-matched, not resolved.
 - Deferred tools are not held until loaded - naming them is not having them. Load a rank's tools with the `ToolSearch select:` line the tool order gives it, in one call; a seat whose tools grant them calls them directly.
 - A symbol the first rank cannot resolve (a large or SDK-heavy C# solution indexes slowly) takes the next rank, down to the scoped grep. A tool that reports no language server for the file is a run-level fact: say so once, take the next rank, never re-issue the call class this run, and hand the fact to the seats you dispatch next.
 - Edits go through Edit / Write, the tools the edit hooks watch; of a navigation server's own edit tools only a symbol rename or a safe delete is used.
@@ -25,7 +26,7 @@ description: House baseline - code navigation and reading. Always-on (no paths),
 
 ## Compact Instructions
 
-- When compacting, keep verbatim what the next turn would otherwise re-read - the files modified, the live plan file's path and step, the build and test commands with their last result, every open ask with its answer - and drop tool output and file contents (measured: 18-file re-reads after a compaction).
+- When compacting, keep verbatim what the next turn would otherwise re-read - the files modified, the live plan file's path and step, the build and test commands with their last result, every open ask with its answer - and drop tool output and file contents.
 
 ## Shell commands
 
