@@ -247,3 +247,30 @@ export function stale(ctx: DocsCtx): StaleRow[] {
   return [...secs.map((s) => ({ s, files: outgrownFiles(ctx, s), reason: 'covered-files-changed' })).filter((x) => x.files.length), ...coverlessOutgrown(ctx, secs)];
 }
 export const orientationState = (ctx: DocsCtx) => (!fs.existsSync(ctx.BLOCK_FILE) ? 'none' : PROVISIONAL.test(safeRead(ctx.BLOCK_FILE)) ? 'provisional' : 'captured');
+// W4.1: the joined members below `start`, each { root, rel } with `rel` from `start` - read from the workspace records, a
+// child counting only when its own chain points back (rule N1: workspaceChain lists `start` among its members, so a record
+// that does not point back, an ignored child or a missing stamp is no member). Nested members are walked, at most 8 deep.
+// No layout engine beside this one, the workspace switch at 0 or any failure reads as no member.
+export async function memberRoots(start: string): Promise<{ root: string, rel: string }[]> {
+  try {
+    const lay = await import('./layout.mts');
+    const chain = await import('./layout-chain.mts');
+    if (!lay.workspaceOn({ env: process.env, projectRoot: start })) return [];
+    const out: { root: string, rel: string }[] = [];
+    const seen = new Set([chain.pathKey(start)]);
+    const walk = (dir: string, depth: number): void => {
+      if (depth > 8) return;
+      for (const c of chain.wsRead(chain.wsDir(chain.wsReal(dir), process.env)).view.children) {
+        const child = path.resolve(dir, ...c.split('/'));
+        const id = chain.pathKey(child);
+        if (seen.has(id) || !fs.existsSync(child)) continue;
+        if (!chain.workspaceChain(child).members.some((m) => chain.pathKey(m.root) === chain.pathKey(dir))) continue;
+        seen.add(id);
+        out.push({ root: child, rel: path.relative(start, child).split(path.sep).join('/') });
+        walk(child, depth + 1);
+      }
+    };
+    walk(start, 0);
+    return out;
+  } catch { return []; }
+}

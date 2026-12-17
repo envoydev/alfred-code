@@ -6,7 +6,7 @@
 //                                   slot kept for the section written about the whole area
 //   toc <file>                      a doc file's sections (id, heading, size)
 //   show <file>#<id>... [--conflict [branch]]
-//   files                           the doc files
+//   files [--members]               the doc files; --members adds each joined member's, under a `<member rel>/` prefix
 //   set <file>#<id> [textfile] [--expect <hash>]
 //                                   write one section (stdin without a file): in place on mainline, under git
 //                                   versioning or without git; into this branch's overlay otherwise. --expect is
@@ -42,6 +42,7 @@ import { fileURLToPath } from 'node:url';
 import { BLOCK_BYTES, CAPTURE_STAMP, CEILING_ROW_CHARS, COVERLESS_DOMAINS, HEAD_SNIFF_CHARS, HOOK_FOOTER, KNOWN_CEILINGS, MAP_DOMAINS, MAP_KEYS, MAX_SECTION_CHARS, WRITE_PASS_MS, declaredVersioning, key, mapNames, messageOf, overlayClash, overlayOwner, overrideFiles, safe, slug } from './docs-base.mts';
 import type { AdrIndexResult } from './docs-base.mts';
 import { bindDocs } from './docs-bind.mts';
+import { memberRoots } from './docs-files.mts';
 import type { DocsCtx } from './docs-ctx.mts';
 // The code sits in the sibling parts docs-repo, docs-files, docs-versioning, docs-read, docs-write, docs-refs, docs-promote, docs-watch and docs-scan
 // beside docs-base and docs-sections (copied with this file as engines; the 350-line cap). Each load of this file builds its OWN state object (ctx,
@@ -57,7 +58,8 @@ export const { askRef, autoPromote, blobOf, blobsOf, branch, changedSince, delet
 const { STALE, adrIndex, adrNew, ceilings, conflictView, domainFiles, fileDomain, gitVersioned, hasGit, isHistory, isShallow, notOwnedOverride, overlayDir, overlayNames, promote, prune, relKey, seedIds, shown, stale, toc, tracked, unpromotable, verifyBlock } = bound;
 
 const ENTRY_FILE = fileURLToPath(new URL('./docs.js', import.meta.url));
-const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
+// A query-suffixed load (a session's member load, `files --members`) is never the entry, so it runs no command.
+const IS_MAIN = !import.meta.url.includes('?') && process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
 
 // The stack's setting ALFRED_CODE_<suffix>, '' read as unset. This engine ships alone (copied beside
@@ -263,6 +265,27 @@ function blockingStdio(streams: (NodeJS.WriteStream & { _handle?: { setBlocking?
         catch { /* a stream that cannot block keeps Node's default */ }
     }
 }
+// One line per doc file of this load's docs root: its key, where it sits and its size.
+export const fileLines = (): string[] => docFiles().map((f) => `${key(f)}  ${shown(f)} (${fs.statSync(f).size} chars, ${sections(f).length} sections${isHistory(f) ? ', history' : ''})`);
+// W4.1: each joined member's doc files under a `<member rel>/` prefix. The member's own engine load reads its docs root
+// (the same step docs-session takes for a call in a member), and the env it changed is put back.
+async function membersLines(): Promise<string[]> {
+  const out: string[] = [];
+  let lay: typeof import('./layout.mts');
+  try { lay = require('./layout.mts') as typeof import('./layout.mts'); } catch { return out; }
+  let n = 0;
+  for (const m of await memberRoots(ROOT)) {
+    const was = process.env.CLAUDE_PROJECT_DIR;
+    const undo = lay.enterMember(m.root);
+    try {
+      process.env.CLAUDE_PROJECT_DIR = m.root;
+      const engine = await import(import.meta.url + '?member=' + (++n)) as { fileLines: () => string[] };
+      out.push(...engine.fileLines().map((l) => l.replace(/^(\S+ {2})/, `$1${m.rel}/`)));
+    } catch { /* a member whose docs cannot be read is left out */ }
+    finally { undo(); if (was === undefined) delete process.env.CLAUDE_PROJECT_DIR; else process.env.CLAUDE_PROJECT_DIR = was; }
+  }
+  return out;
+}
 function main(): void {
   blockingStdio();
 
@@ -292,7 +315,10 @@ function main(): void {
       const hits = where(args);
       console.log(hits.length ? hits.map((s) => `${s.id} - ${s.heading} (${s.chars} chars)`).join('\n') : 'no section matches those paths');
     },
-    files: () => console.log(docFiles().map((f) => `${key(f)}  ${shown(f)} (${fs.statSync(f).size} chars, ${sections(f).length} sections${isHistory(f) ? ', history' : ''})`).join('\n')),
+    files: () => {
+      console.log(fileLines().join('\n'));
+      if (args.includes('--members')) void membersLines().then((lines) => { if (lines.length) console.log(lines.join('\n')); });
+    },
     stale: () => {
       const rows = stale();
       if (orientationState() === 'provisional') console.log(`${path.relative(DOCS_ROOT, BLOCK_FILE).split(path.sep).join('/')} - provisional: stale by definition until the architecture capture replaces it`);
@@ -433,7 +459,7 @@ function main(): void {
   const command = cmd !== undefined && Object.hasOwn(commands, cmd) ? commands[cmd] : undefined;
   if (command) command();
   else {
-    console.log('usage: docs.js where <path...> | toc <file> | show <file>#<id>... [--conflict [branch]] | files | set <file>#<id> [textfile] [--expect <hash>] | hash <file>#<id> | status | stale | promote <branch>|--merged | prune [branch] | lint [domain [--map | --no-map]] | ceilings [--prune] | seed-ids | watch <path...> [--dir <dir...>] | watch-merge <domain> [--seed \'<JSON object>\'] [--own <key>...] [--kinds <prefix>...] [--kind <exact>...] [--doc <DOC>] < entries.json | adr new \'<title>\' | adr index');
+    console.log('usage: docs.js where <path...> | toc <file> | show <file>#<id>... [--conflict [branch]] | files [--members] | set <file>#<id> [textfile] [--expect <hash>] | hash <file>#<id> | status | stale | promote <branch>|--merged | prune [branch] | lint [domain [--map | --no-map]] | ceilings [--prune] | seed-ids | watch <path...> [--dir <dir...>] | watch-merge <domain> [--seed \'<JSON object>\'] [--own <key>...] [--kinds <prefix>...] [--kind <exact>...] [--doc <DOC>] < entries.json | adr new \'<title>\' | adr index');
     process.exit(cmd ? 1 : 0);
   }
 }

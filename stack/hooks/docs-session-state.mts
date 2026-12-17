@@ -20,6 +20,7 @@ export type DocsSessionState = {
   swept: boolean;
   ENTRY: { claim: string, text: string } | null;
   WROTE: boolean;
+  HINT: string;
   startNote: string;
   isShellTool: (name: string | undefined) => boolean;
   shellReader: ShellReader | null;

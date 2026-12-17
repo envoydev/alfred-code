@@ -31,6 +31,7 @@ export type State = {
   snapshotTries?: number;
   deferred?: number;
   scopes?: ScopeCache;
+  memberHint?: boolean;
 };
 // One actor's state file, beside the session's.
 export type AgentState = {

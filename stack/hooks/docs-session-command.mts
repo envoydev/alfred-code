@@ -31,7 +31,7 @@ import { askPools, durableOf, garbageRecordLines, isRecomputedDomain, recordUntr
 import { handback, subagentStop } from './docs-session-seats.mts';
 import { blockRow, noWatch, planFolderWrite, stampAfterTimeoutWrite, unattendedRow } from './docs-session-writes.mts';
 import { seatHold, stampedPlanWrite } from './docs-session-hold.mts';
-import { preToolUse } from './docs-session-pretool.mts';
+import { memberDocsHint, preToolUse } from './docs-session-pretool.mts';
 import { captureSaw, changedWhileIdle, deadScopeRows, finishAsk, liveBackgroundWork, scopesMayBeDead } from './docs-session-finish.mts';
 export { docsRootEnv, toPosix, loadState, sweepOldState, saveState } from './docs-session-store.mts';
 export { stashMoves, pathsUnder, otherSessionWrites, asFileTool, runSpan, claimedBySpan } from './docs-session-record.mts';
@@ -91,6 +91,8 @@ docsSessionState.swept = false;
 // (EEXIST drops the piece; any other failure sends it), the text fitted to 5,000 with the path line by a lower block cap.
 docsSessionState.ENTRY = null;
 docsSessionState.WROTE = false;
+// W4.1: the advice line of a write at a workspace root, said at the end of the run when no denial went out.
+docsSessionState.HINT = '';
 // The untracked-at-start line rides the SessionStart block when there is one, and goes out alone when there is not.
 docsSessionState.startNote = '';
 // SHELL ROUTE: which tools carry a shell command (Bash, PowerShell, Monitor) is shell-writes.mts's one list,
@@ -155,6 +157,7 @@ async function main(): Promise<void> {
   if (docsSessionState.MEMBER && input.tool_name !== HANDBACK_TOOL && !docsOff('block')) docsSessionState.ENTRY = entryOf(input, root, docs);
   // before the domain gate: a first capture writes architecture/ before any domain exists
   if (event === 'PreToolUse' && seatHold(input, root, docs)) return;
+  if (event === 'PreToolUse') docsSessionState.HINT = memberDocsHint(input, root, docs);
   // A domain is any top-level folder under the docs root holding a watch.json (architecture counts even
   // without one - see docs.js's own domains()). A project whose docs are preferences/ and awareness/,
   // with no architecture/ at all, must still get the SessionStart block, the gate and the finish ask - so the
@@ -341,7 +344,7 @@ function stop(input: HookInput, root: string, docs: Docs, state: State) {
 // The run starts after module evaluation, so a later require of this file never meets a main still running. shell-guards
 // awaits `ran` when it runs this guard in-process.
 async function runMain(): Promise<void> {
-  try { await main(); entryTail(); if (docsSessionState.startNote) { const note = docsSessionState.startNote; docsSessionState.startNote = ''; emit('SessionStart', note); } slowRow(); }
+  try { await main(); entryTail(); if (docsSessionState.HINT && !docsSessionState.WROTE && !docsSessionState.ENTRY) emit('PreToolUse', docsSessionState.HINT); if (docsSessionState.startNote) { const note = docsSessionState.startNote; docsSessionState.startNote = ''; emit('SessionStart', note); } slowRow(); }
   catch (error) { process.stderr.write(`docs-session: ${(error as Error).message}\n`); }
 }
 export const ran: Promise<void> | undefined = IS_MAIN ? Promise.resolve().then(runMain) : undefined;

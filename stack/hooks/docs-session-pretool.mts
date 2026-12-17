@@ -1,11 +1,13 @@
 // docs-session-pretool.mts - the PreToolUse route: the first-change hold, the deferred snapshot and the ask and warn lines it hands over.
 // A part of docs-session-command.mts.
+import fs from 'node:fs';
 import path from 'path';
 import { docsSessionState } from './docs-session-state.mts';
+import { layout } from './docs-session-base.mts';
 import type { HookInput, PreferencesSession, Docs, State, ToolInput, Owner, AskRow, WarnRow } from './docs-session-types.mts';
 import { createRequire } from 'node:module';
 import { MAIN_ACTOR, READ, UNKNOWN_INTERPRETER_WRITE, UNKNOWN_SOURCE_WRITE } from './docs-session-constants.mts';
-import { docsOff, gateOf, loadAgent, saveState, toPosix, unWorktree } from './docs-session-store.mts';
+import { docsOff, gateOf, loadAgent, loadState, saveState, toPosix, unWorktree } from './docs-session-store.mts';
 import { claimed, log, planDirsOf, recordMoved, recordRun, recordWrite, stashMoves } from './docs-session-record.mts';
 import { durableDocFiles, durableOf, isRecomputedRef } from './docs-session-ledger.mts';
 import { blockWrite, isUnknown, pluginStateOnly, scratchOnly, toolPaths, unknownRoots, writeTargets } from './docs-session-seats.mts';
@@ -22,6 +24,73 @@ const DEFERRED_SNAPSHOT_TRIES = 2;
 // (toolPaths reads it), so its first change is held like an Edit's. The stack ships no server (2026-10-24): the tools are
 // matched by name under whatever server the user registered.
 const NAV_EDIT = /^mcp__.+__(?:rename_symbol|safe_delete_symbol)$/;
+// W4.1: the member a whole turn worked in. The transcript's tail is read back to the newest typed row, and every Read, Edit,
+// Write and NotebookEdit of that turn must name a file in ONE joined member (layout.memberOf, the same reader the member
+// holds use); a file under the docs root `ignoring` is the doc being written, not the work. Else null: two members, a file
+// of the root's own, no such call, no typed row in the tail, a transcript that cannot be read - a hint is never worth a guess.
+const TURN_TAIL_BYTES = 4 * 1024 * 1024;
+const TURN_TOOLS = /^(?:Read|Edit|MultiEdit|Write|NotebookEdit)$/;
+export function singleMemberTurn(input: HookInput, start: string, ignoring: string = ''): string | null {
+  try {
+    const file = input.transcript_path;
+    if (!layout || typeof layout.memberOf !== 'function' || typeof file !== 'string' || !file) return null;
+    const { typedRowText, rowOf } = require('./hook-prelude-transcript.mts') as typeof import('./hook-prelude-transcript.mts');
+    const fd = fs.openSync(file, 'r');
+    let text = '';
+    try {
+      const size = fs.fstatSync(fd).size;
+      const from = Math.max(0, size - TURN_TAIL_BYTES);
+      const buf = Buffer.alloc(size - from);
+      fs.readSync(fd, buf, 0, buf.length, from);
+      text = buf.toString('utf8');
+      if (from > 0) text = text.slice(text.indexOf('\n') + 1);
+    } finally { fs.closeSync(fd); }
+    const lines = text.split('\n').filter(Boolean);
+    const base = typeof input.cwd === 'string' && input.cwd ? path.resolve(start, input.cwd) : start;
+    const files = new Set<string>();
+    let typed = false;
+    for (let i = lines.length - 1; i >= 0 && !typed; i--) {
+      const row = rowOf(lines[i] as string);
+      if (!row) continue;
+      if (typedRowText(row)) { typed = true; break; }
+      const content = row.type === 'assistant' && row.message && Array.isArray(row.message.content) ? row.message.content : [];
+      for (const c of content) {
+        if (!c || c.type !== 'tool_use' || !TURN_TOOLS.test(String(c.name))) continue;
+        const given = (c.input || {}).file_path ?? (c.input || {}).notebook_path;
+        if (typeof given === 'string' && given) files.add(path.resolve(base, given));
+      }
+    }
+    if (!typed) return null;
+    const own = ignoring ? path.resolve(ignoring) : '';
+    const rels = [...files].filter((f) => !own || (f !== own && !f.startsWith(own + path.sep))).map((f) => { const m = layout!.memberOf(f, start); return m ? m.rel : null; });
+    const first = rels[0];
+    return first && rels.every((r) => r === first) ? first : null;
+  } catch { return null; }
+}
+// The hint of a write under the root's docs root, from a session at a workspace root (docsSessionState.HINT, said at the
+// end of the run). Once per session, through a mark in the session state. Advice only: any failure gives none.
+export function memberDocsHint(input: HookInput, root: string, docs: Docs): string {
+  try {
+    const name = input.tool_name || '';
+    if (input.hook_event_name !== 'PreToolUse' || input.agent_id || !input.session_id || docsSessionState.MEMBER || !layout) return '';
+    const base = typeof input.cwd === 'string' && input.cwd ? path.resolve(root, input.cwd) : root;
+    const given = /^(?:Edit|Write|MultiEdit|NotebookEdit)$/.test(name) ? [(input.tool_input || {}).file_path, (input.tool_input || {}).notebook_path].filter((p): p is string => typeof p === 'string' && !!p)
+      : docsSessionState.isShellTool(name) && typeof (input.tool_input || {}).command === 'string' ? writeTargets((input.tool_input as ToolInput).command as string).filter((w) => !isUnknown(w)) : [];
+    const docsRoot = path.resolve(docs.DOCS_ROOT);
+    if (!given.some((p) => { const abs = path.resolve(base, p.replace(/^['"]|['"]$/g, '')); return abs === docsRoot || abs.startsWith(docsRoot + path.sep); })) return '';
+    if (typeof layout.hasMembers !== 'function' || !layout.hasMembers(root) || docsOff('block')) return '';
+    const state = loadState(input.session_id);
+    if (state.memberHint) return '';
+    const rel = singleMemberTurn(input, root, docsRoot);
+    if (!rel) return '';
+    state.memberHint = true;
+    saveState(input.session_id, state);
+    const dir = path.resolve(root, ...rel.split('/'));
+    const there = `${rel}/${toPosix(path.relative(dir, layout.docsRootOf(dir)))}`;
+    log(root, input, { event: 'member-docs-hint', member: rel });
+    return `Docs hint: this turn's work sits in ${rel} only, so a doc for it goes under that member's docs root, ${there}/. A doc spanning members stays in this root.`;
+  } catch { return ''; }
+}
 export const deny = (input: HookInput, reason: string, route?: string) => {
   // The PATH line follows the reason's first SENTENCE (preferences-session.js withPathLine): that sentence is the prompt's
   // summary, so it must say what is held and name no path, while the line still comes before the member-relative paths it governs.
