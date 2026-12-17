@@ -706,11 +706,11 @@ test('W3.9: the markdown-docs rule is 170 chars shorter and keeps its pinned par
     assert.ok(md.includes('the FIRST action after this rule attaches is the `markdown-style` Skill call'), 'the first action');
     assert.match(md, /`docs-as-code`/);
     assert.match(md, /Name the skill you loaded, or say it was already in context/);
-    assert.match(md, /and one-line tweaks/);
+    assert.match(md, /or the edit is a one-line tweak/);
     assert.match(md, /superpowers plan/);
 });
 
 test('W3.9: the markdown-docs rule states the in-context skip its compaction clause refers to', () =>
 {
-    assert.match(injected('markdown-docs'), /skip it when already in context/);
+    assert.match(injected('markdown-docs'), /skip it when it is already in context or the edit is a one-line tweak/);
 });

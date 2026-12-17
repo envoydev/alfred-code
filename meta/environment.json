@@ -143,7 +143,7 @@
       "default": "3",
       "ask": false,
       "seed": false,
-      "what": "mode-output-scoring: in `level` mode (ALFRED_CODE_SCORING_END), the graded rounds in a row with no progress that stop the loop below the level, a whole number from 1 to 10 (anything else reads as 3). A round is progress when its score beats the best before it by 1 point or more, or it holds fewer open MATERIAL findings than any round before it. Never seeded. `/alfred-code:mode:scoring on 90 level 3` saves it in the checkout's mode file, which outranks this variable.",
+      "what": "mode-output-scoring: in `level` mode (ALFRED_CODE_SCORING_END), the graded rounds in a row with no progress that stop the loop below the level, a whole number from 1 to 10 (anything else reads as 3). A round is progress when it holds fewer open MATERIAL or BLOCKER findings than any round before it, or - only while the best score before it is under the level - its score beats that best by 1 point or more. Once the best score reaches the level, a higher score alone is no progress. Never seeded. `/alfred-code:mode:scoring on 90 level 3` saves it in the checkout's mode file, which outranks this variable.",
       "validate": {
         "type": "int",
         "min": 1,
