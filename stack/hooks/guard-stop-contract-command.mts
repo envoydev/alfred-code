@@ -50,7 +50,7 @@ import { readOnlyTurn, userQuestion, resumePickedThisTurn } from './guard-stop-c
 import { parkedState, parkedHoldText, endRunOnClose, redactShapes, blockDetail, breadcrumb, sealScorecard } from './guard-stop-contract-steps-3.mts';
 import { runStoppedNow } from './guard-stop-contract-steps-4.mts';
 import { endRunOnTypedStop, newestTypedPrompt } from './guard-stop-contract-steps-5.mts';
-import { solveTaskCycle } from './guard-stop-contract-steps-6.mts';
+import { flowState, solveStepSinceTyped, solveTaskCycle } from './guard-stop-contract-steps-6.mts';
 import { entryRun1, entryRun2, entryRun3, subRun1, entryRun4, stopRun1, stopRun2, stopRun3, stopRun4, stopRun5, stopRun6 } from './guard-stop-contract-stop-1.mts';
 import { stopRun7, stopRun8, stopRun9, stopRun10, stopRun11, stopRun12, stopRun13, entryRun5, askRun1, entryRun6, askRun2, askRun3 } from './guard-stop-contract-stop-2.mts';
 import { askRun4, askRun5, askRun6, askRun7, askRun8 } from './guard-stop-contract-stop-3.mts';
@@ -325,7 +325,7 @@ if (ctx.payload.hook_event_name === 'Stop') {
   // still out: a progress note over a running seat ('Chain A's fix delta is done ... Waiting on chain B') is no close,
   // and the fields belong to the close that comes after the notice (audit 2026-10-20 C02, 5e550086, 5e550096).
   if (!ctx.continuation && ctx.autoLive(ctx.payload) && (DONE_RE.test(ctx.closeDone) || /\b(?:built|verified|implemented|pushed|merged|shipped)\b/i.test(ctx.closeDone))
-    && !fieldsStamped(ctx.prose) && solveTaskCycle(ctx) && liveBackgroundWork(ctx) !== true && !runStoppedNow(ctx, ctx.payload) && !(typedQuestion(newestTypedPrompt(ctx)) && readOnlyTurn(ctx))) {
+    && !fieldsStamped(ctx.prose) && solveTaskCycle(ctx) && solveStepSinceTyped(flowState(ctx)) && liveBackgroundWork(ctx) !== true && !runStoppedNow(ctx, ctx.payload) && !(typedQuestion(newestTypedPrompt(ctx)) && readOnlyTurn(ctx))) {
     stopRun5(ctx);
     process.exit(2); // guard-ask: Stop hold
   }

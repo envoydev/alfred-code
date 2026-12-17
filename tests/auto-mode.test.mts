@@ -3068,6 +3068,78 @@ test('auto-mode Stop: a typed question after a solve-task close owes no fields, 
 });
 
 
+// W2.2 (field-fixes): the AUTO-waiver fields hold needs a solve-task step since the newest prompt the user typed. An open
+// cycle whose typed non-question prompt got a reply of reads alone owes no Result / Progress / Leftovers; one step
+// (a flow Skill call, a plan write, a seat dispatch) after that prompt keeps the hold.
+const w22Rows = (steps: Row[]): Row[] =>
+{
+    const typed = (c: unknown) => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: c } });
+    const call = (id: string, name: string, input: Row) => ({ type: 'assistant', entrypoint: 'cli', message: { id: `m-${id}`, role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
+    const result = (id: string) => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
+    return [typed('<command-name>/task-solve</command-name>'), call('w0', 'Skill', { skill: 'task-design' }), result('w0'),
+        typed('Rename the wiki page title.'), call('w1', 'Bash', { command: 'ls docs' }), result('w1'), ...steps];
+};
+const w22Stop = (sid: string, rowsIn: Row[], extra: Row = {}) =>
+{
+    const p = project();
+    const t = transcript(rowsIn);
+    autoStamp(p, sid);
+    const r = run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t,
+        last_assistant_message: 'The page title is renamed and verified.', background_tasks: [], ...extra }, { CLAUDE_PROJECT_DIR: p.root });
+    return { p, r };
+};
+test('auto-mode Stop: W2.2: an open cycle, a typed non-question prompt, a done reply with a Bash read and no step - passes', () =>
+{
+    const { p, r } = w22Stop('w22a', w22Rows([]));
+    assert.strictEqual(r.status, 0, `no step since the typed prompt, no fields owed: ${r.stderr}`);
+    assert.ok(!rows(p, 'w22a').some((x) => x.detail && x.detail.branch === 'auto-fields'), 'no auto-fields row');
+});
+
+test('auto-mode Stop: W2.2: the same with a flow step after the typed prompt - held', () =>
+{
+    const call = (id: string, name: string, input: Row) => ({ type: 'assistant', entrypoint: 'cli', message: { id: `m-${id}`, role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
+    const { p, r } = w22Stop('w22b', w22Rows([call('w2', 'Skill', { skill: 'task-verify-code' })]));
+    assert.strictEqual(r.status, 2, 'a step ran since the typed prompt: the fields are owed');
+    assert.ok(rows(p, 'w22b').some((x) => x.detail && x.detail.branch === 'auto-fields'), 'an auto-fields row');
+});
+
+test('auto-mode Stop: W2.2: a plan write or a seat dispatch after the typed prompt holds; the run\'s own first prompt with no step still holds', () =>
+{
+    const call = (id: string, name: string, input: Row) => ({ type: 'assistant', entrypoint: 'cli', message: { id: `m-${id}`, role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
+    const plan = w22Stop('w22c', w22Rows([call('w3', 'Edit', { file_path: path.join(TMP, '.alfred', 'docs', 'work', 'plans', 'x.md'), old_string: 'a', new_string: 'b' })]));
+    assert.strictEqual(plan.r.status, 2, 'a plan write counts as a step');
+    const seat = w22Stop('w22d', w22Rows([call('w4', 'Agent', { subagent_type: 'general-purpose', prompt: 'x' })]));
+    assert.strictEqual(seat.r.status, 2, 'a seat dispatch counts as a step');
+    // the prompt that started the run is no later prompt: the C02 case, with no step at all, keeps today's verdict
+    const typed = (c: unknown) => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: c } });
+    const first = w22Stop('w22e', [typed('<command-name>/task-solve</command-name>')]);
+    assert.strictEqual(first.r.status, 2, 'no typed prompt after the run started: today\'s verdict');
+});
+
+test('auto-mode Stop: W2.2: a v12 flow-state cache is read again whole, and the cache is rewritten as v13', () =>
+{
+    const p = project();
+    const t = transcript(w22Rows([]));
+    const logDir = fs.mkdtempSync(path.join(TMP, 'log-'));
+    autoStamp(p, 'w22f');
+    const stop = () => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'w22f', cwd: p.root, transcript_path: t,
+        last_assistant_message: 'The page title is renamed and verified.', background_tasks: [] }, { CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_HOOK_LOG_DIR: logDir });
+    assert.strictEqual(stop().status, 0, 'first read');
+    const cache = fs.readdirSync(logDir).filter((f) => f.startsWith('guard-stop-flow-'));
+    assert.strictEqual(cache.length, 1, 'one flow-state cache');
+    const file = path.join(logDir, cache[0] as string);
+    const kept = JSON.parse(fs.readFileSync(file, 'utf8'));
+    assert.strictEqual(kept.v, 13, 'the cache carries the new version');
+    // an older cache: v12, no typedAt, read up to the end of the file - the version check discards it
+    const { typedAt: _gone, ...old } = kept;
+    fs.writeFileSync(file, JSON.stringify({ ...old, v: 12 }));
+    assert.strictEqual(stop().status, 0, 'the v12 cache is read again whole: the same verdict, no throw');
+    assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).v, 13, 'and rewritten as v13');
+    fs.writeFileSync(file, '{ not json');
+    assert.strictEqual(stop().status, 0, 'a garbage cache is read again whole too');
+});
+
+
 // A command only the user can run, handed to them, is a wait the run cannot end itself: under a run marker it passes with an
 // auto-wait row, since the hold's 'put the ask' meets the user-step check's denial (review 2026-12-07).
 test('auto-mode Stop: a close handing the user a command for their own terminal passes under a run marker', () =>

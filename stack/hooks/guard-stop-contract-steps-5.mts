@@ -159,10 +159,12 @@ export function flowLine(ctx: StopContractContext, line: string, at: number, sta
   }
   const m = FLOW_MARK_RE.exec(line);
   // A marker quoted in a tool result (a `sed` over a test file, a transcript dump) is not a run.
-  if (m && (m[0].startsWith('<') ? isUser && !line.includes('"tool_result"') : isAssistant && line.includes('"tool_use"'))) {
+  const marked = m !== null && (m[0].startsWith('<') ? isUser && !line.includes('"tool_result"') : isAssistant && line.includes('"tool_use"'));
+  if (m && marked) {
     state.flow = true;
     state.flowAt = at;
     state.cross = /task-solve-cross/.test(m[0]);
+    state.typedAt = -1;   // the run began at the prompt before this mark, so no later typed prompt is on record (W2.2)
   }
   // A /mode-auto-run code change follows the installed solve flow by reading it (Claude Code refuses the model's own call of
   // a disable-model-invocation skill): the first Read of a task-solve SKILL.md after a typed /mode-auto-run row WITH a
@@ -178,7 +180,11 @@ export function flowLine(ctx: StopContractContext, line: string, at: number, sta
     state.flowAt = at;
     state.cross = false;
     state.autoCmd = false;
+    state.typedAt = -1;
   }
+  // W2.2: where the newest prompt the user typed sits, so a later close can tell whether a solve-task step ran since it. A Stop
+  // hook's feedback row and an interrupt note are no prompt. The run's own start prompt is reset above, never recorded here.
+  if (typedRow && !marked && typedPromptRow(ctx, line) && !/^\s*(?:Stop hook feedback:|\[Request interrupted by user)/.test(rowText(lineRow(line)))) state.typedAt = at;
   // The no-strategy probe's facts (audit 2026-10-11, session 5e550015): where the session first edited, the first two
   // files it edited, and where it first loaded habits-execution-strategy - read across the whole transcript once, like
   // the rest of this state (its 17.7MB of screenshots put the edits far past any tail).

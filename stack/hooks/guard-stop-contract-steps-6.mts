@@ -81,7 +81,7 @@ export function flowFieldNotes(ctx: StopContractContext, questions: Array<AskQ |
 }
 
 export function flowState(ctx: StopContractContext): FlowFacts {
-  const none: FlowFacts = { flow: false, completed: null, typedAfter: false, typedAfterAt: -1, flowAt: -1, cross: false, askAt: -1,
+  const none: FlowFacts = { flow: false, completed: null, typedAfter: false, typedAfterAt: -1, typedAt: -1, flowAt: -1, cross: false, askAt: -1,
     completedPlan: null, planAfter: false, editAfterAt: -1, editAfterFile: null, postCloseLogged: null,
     firstEditAt: -1, editFiles: [], strategyAt: -1, noStrategyLogged: false, approvedReadAt: -1, verifyPlanAt: -1,
     sizeSaid: null, sizeFloor: null, sizeRaisedAt: -1, bugSaid: null, reproPlanAt: -1, standardAt: -1, planAt: -1, editAt: -1,
@@ -91,15 +91,15 @@ export function flowState(ctx: StopContractContext): FlowFacts {
     const p = ctx.payload.transcript_path;
     if (!p) return none;
     const size = fs.statSync(p).size;
-    let state: FlowFacts & { v: number, upTo: number } = { v: 12, upTo: 0, ...none, editFiles: [], closedPlans: [], endTrack: {} };
+    let state: FlowFacts & { v: number, upTo: number } = { v: 13, upTo: 0, ...none, editFiles: [], closedPlans: [], endTrack: {} };
     try {
       const kept = JSON.parse(fs.readFileSync(flowStateFile(ctx), 'utf8'));
       // a shorter file is another transcript under the same name - read it whole; v4 added the no-strategy facts, v5 counts
       // only source edits and the approved plan read (audit 2026-10-20 C08), v6 the cycle's size and bug facts (C37), v7
       // the /mode-auto-run read mark, v8 that mark armed only by a request and disarmed by the next typed prompt (M1), v9
       // where a flow step's Skill call sits (the review of 2026-11-03), v10 the newest rejected ask and a closed plan's Repro,
-      // v11 the script's close, the closed plans and the plan last touched (PF1), v12 the one flow-end rule's track (card item 7)
-      if (kept && kept.v === 12 && kept.upTo > 0 && kept.upTo <= size) state = kept;
+      // v11 the script's close, the closed plans and the plan last touched (PF1), v12 the one flow-end rule's track (card item 7), v13 where the newest typed prompt sits (W2.2)
+      if (kept && kept.v === 13 && kept.upTo > 0 && kept.upTo <= size) state = kept;
     } catch { /* no state yet, or the old one-word format - read it all */ }
     const fd = fs.openSync(p, 'r');
     try {
@@ -135,6 +135,13 @@ export function solveTaskCycle(ctx: StopContractContext) {
   const flow = flowState(ctx);
   if (flow.flow && flow.flowEndedAt > flow.flowAt) return false;   // the one flow-end rule (card item 7)
   return flow.flow && !(flow.completed !== null && flow.typedAfter && !(flow.flowAt > flow.completed) && !(flow.stepAt > flow.typedAfterAt));
+}
+
+// A solve-task step - a flow Skill call, a plan write, a seat dispatch or a source edit of the cycle - ran since the newest prompt the user typed. The
+// auto-fields hold reads it: a typed prompt answered by reads alone leaves no fields owed (W2.2). typedAt is -1 where the
+// run's own start prompt is the newest typed one (flowLine resets it on the flow mark) or none shows: today's verdict, held.
+export function solveStepSinceTyped(flow: FlowFacts) {
+  return flow.typedAt < 0 || Math.max(flow.stepAt, flow.planWriteAt, flow.agentAt, flow.editAt) > flow.typedAt;
 }
 
 // Did a repository/remote state read run since the last typed user turn? The ask's scope has to be

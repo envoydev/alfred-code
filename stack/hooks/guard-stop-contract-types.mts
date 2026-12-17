@@ -57,7 +57,7 @@ export type Why = { text?: string };
 /** an AskUserQuestion payload as the hook reads it: each question and option checked where it is used */
 export type AskQ = { question?: unknown, header?: unknown, options?: Array<AskOption | null>, multiSelect?: unknown };
 /** what the solve-task flow reader keeps for a transcript (flowState): each field is a time (a byte offset) or a flag */
-export type FlowFacts = { flow: boolean, completed: number | null, typedAfter: boolean, typedAfterAt: number, flowAt: number, cross: boolean, askAt: number,
+export type FlowFacts = { flow: boolean, completed: number | null, typedAfter: boolean, typedAfterAt: number, typedAt: number, flowAt: number, cross: boolean, askAt: number,
   completedPlan: string | null, planAfter: boolean, editAfterAt: number, editAfterFile: string | null, postCloseLogged: number | null,
   firstEditAt: number, editFiles: string[], strategyAt: number, noStrategyLogged: boolean, approvedReadAt: number, verifyPlanAt: number,
   sizeSaid: { size: string, at: number } | null, sizeFloor: { size: string, at: number } | null, sizeRaisedAt: number, bugSaid: { yes: boolean, at: number } | null,
