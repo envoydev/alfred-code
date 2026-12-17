@@ -201,7 +201,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
       return r;
     }
     // The findings rule the receipt writer enforces: a count above 0 needs `answered:` equal to the commit label.
-    const fProblem = findingsProblem({ gate: 'COMMIT-GATE', findings: fnd, answered, waived: !!fndWaived, ledgerFile: receiptWrite(ctx, 'COMMIT-FINDINGS') });
+    const fProblem = findingsProblem({ gate: 'COMMIT-GATE', findings: fnd, answered, authorized: field('authorized') !== null, waived: !!fndWaived, ledgerFile: receiptWrite(ctx, 'COMMIT-FINDINGS') });
     if (fProblem) { r.problem = fProblem; return r; }
     // The security half covers what the commit takes in: a receipt claimed a review over the full 11-file diff while the
     // security diff read 4 (audit 2026-10-10, session 5e550038). `security: ... - over <N> files` is held to the set.
@@ -238,7 +238,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   if (opts && opts.gate === 'PUSH-GATE') {
     const fnd = field('findings');
     const fndQuote = quotedOf(fnd);
-    const fProblem = findingsProblem({ gate: 'PUSH-GATE', findings: fnd, answered, waived: !!fndQuote && WAIVER_WORDS.test(fndQuote), ledgerFile: receiptWrite(ctx, 'COMMIT-FINDINGS') });
+    const fProblem = findingsProblem({ gate: 'PUSH-GATE', findings: fnd, answered, authorized: field('authorized') !== null, waived: !!fndQuote && WAIVER_WORDS.test(fndQuote), ledgerFile: receiptWrite(ctx, 'COMMIT-FINDINGS') });
     if (fProblem) { r.problem = fProblem; return r; }
   }
   // The probe's SCOPE (push only - opts.touchedProjects is set only for PUSH-GATE): a receipt

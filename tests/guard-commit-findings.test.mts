@@ -148,3 +148,46 @@ test('push: a bad ledger row, an unreadable ledger and an unparseable findings l
   assert.equal(free.status, 2, 'an unparseable findings line');
   assert.match(free.stderr, /findings/);
 });
+
+test('push: the push review\'s own count above 0 needs the exact label even with no ledger', () => {
+  const { dir } = pushRepo();
+  assert.ok(!fs.existsSync(approvals(dir, 'COMMIT-FINDINGS')));
+  edit(dir, 'PUSH-GATE', (b) => b.replace('findings: none', 'findings: 2 MATERIAL'));
+  const typedOnly = guard(dir, 'git push');
+  assert.equal(typedOnly.status, 2, 'typed consent over a count of 2');
+  assert.match(typedOnly.stderr, new RegExp(PUSH_LABEL));
+  ledger(dir, '2026-12-17T10:00:00.000Z 0 0\n');
+  assert.equal(guard(dir, 'git push').status, 2, 'a zero-sum ledger owes the label too');
+  edit(dir, 'PUSH-GATE', (b) => b.replace(/^authorized: .*$/m, `answered: ${PUSH_LABEL}`));
+  const ok = guard(dir, 'git push');
+  assert.equal(ok.status, 0, ok.stderr);
+  edit(dir, 'PUSH-GATE', (b) => b.replace('findings: 2 MATERIAL', 'findings: 0 BLOCKER, 0 MATERIAL, 2 MINOR'));
+  assert.equal(guard(dir, 'git push').status, 0, 'a MINOR-only count owes no label');
+});
+
+test('a typed authorized: line beside the exact label is refused when a count is above 0, as the writer refuses --authorized', () => {
+  const c = commitRepo();
+  edit(c.dir, 'COMMIT-GATE', (b) => b.replace('findings: none', 'findings: 1 MATERIAL').replace(/^(authorized: .*)$/m, `$1\nanswered: ${COMMIT_LABEL}`));
+  const both = guard(c.dir, 'git commit -m x');
+  assert.equal(both.status, 2, 'commit: both lines');
+  assert.match(both.stderr, /authorized/);
+  edit(c.dir, 'COMMIT-GATE', (b) => b.replace(/^authorized: .*\n/m, ''));
+  assert.equal(guard(c.dir, 'git commit -m x').status, 0, 'the label alone passes');
+  const p = pushRepo();
+  edit(p.dir, 'PUSH-GATE', (b) => b.replace('findings: none', 'findings: 1 MATERIAL').replace(/^(authorized: .*)$/m, `$1\nanswered: ${PUSH_LABEL}`));
+  assert.equal(guard(p.dir, 'git push').status, 2, 'push: both lines');
+  const none = pushRepo();
+  edit(none.dir, 'PUSH-GATE', (b) => b.replace(/^(authorized: .*)$/m, `$1\nanswered: ${PUSH_LABEL}`));
+  assert.equal(guard(none.dir, 'git push').status, 0, 'findings none: both lines pass as before');
+});
+
+test('a label that does not match names the exact label it expects', () => {
+  const { dir } = commitRepo();
+  edit(dir, 'COMMIT-GATE', (b) => b.replace('findings: none', 'findings: 1 MATERIAL').replace(/^authorized: .*$/m, 'answered: Commit now'));
+  const wrong = guard(dir, 'git commit -m x');
+  assert.equal(wrong.status, 2);
+  assert.match(wrong.stderr, /answered: must be exactly 'Commit with the findings named'/);
+  assert.doesNotMatch(wrong.stderr, /typed authorized/);
+  edit(dir, 'COMMIT-GATE', (b) => b.replace(/^answered: .*$/m, `answered: "${COMMIT_LABEL}"`));
+  assert.equal(guard(dir, 'git commit -m x').status, 2, 'the match stays exact: quotes refuse');
+});

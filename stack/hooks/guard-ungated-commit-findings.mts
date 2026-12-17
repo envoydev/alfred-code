@@ -2,7 +2,8 @@
 // A part of guard-ungated-commit-command.mts. The writer is stack/skills/habits-commit-checkpoint/scripts/receipt-command.mts, and the
 // two must agree: a count above 0 passes only on `answered:` equal to the exact label of its gate (a typed `authorized:` never waives a
 // finding), and a push carries at least the open counts of the commits going out, which the writer keeps in the COMMIT-FINDINGS ledger
-// (one `<ISO time> <blocker> <material>` row per commit, summed on a push). Flat sibling file, since a hook copy carries named files only.
+// (one `<ISO time> <blocker> <material>` row per commit, summed on a push). Known limit: this guard reads the ledger and never writes it,
+// so a hand-written commit receipt leaves no row and a later push cannot see its count. Flat sibling file, since a hook copy carries named files only.
 import fs from 'node:fs';
 
 // The only consent that carries an open BLOCKER or MATERIAL, per gate - the writer's FINDINGS_LABEL.
@@ -55,6 +56,8 @@ export interface FindingsCheck {
   findings: string | null;
   // the receipt's `answered:` value, null when it has none
   answered: string | null;
+  // the receipt carries an `authorized:` line (the writer takes one consent line: --authorized or --answered)
+  authorized: boolean;
   // the user's quoted waiver stands in for the findings line (a commit only)
   waived: boolean;
   // where the COMMIT-FINDINGS ledger sits (the writer's path)
@@ -74,8 +77,13 @@ export function findingsProblem(c: FindingsCheck): string | null {
   if (!counts && open > 0) return `the receipt names no findings count, and the commits going out hold ${openOf(carried)} open (COMMIT-FINDINGS) - name at least those`;
   if (counts && (counts.blocker < carried.blocker || counts.material < carried.material))
     return `findings: ${openOf(counts)} is below the commits' open ${openOf(carried)} (COMMIT-FINDINGS) - name at least those`;
-  const owes = commit ? !!counts && counts.blocker + counts.material > 0 : open > 0;
-  if (owes && c.answered !== label)
-    return `${commit && counts ? openOf(counts) : openOf(carried)} open - a typed authorized: never waives a finding; put the findings ask and write the receipt with \`answered: ${label}\` (the user's pick of that option), exactly`;
+  const owes = (!!counts && counts.blocker + counts.material > 0) || open > 0;
+  if (!owes) return null;
+  const said = counts && counts.blocker + counts.material > 0 ? openOf(counts) : openOf(carried);
+  if (c.authorized)
+    return `${said} open - typed words (an authorized: line) never waive a finding; fix them, or put the findings ask and write the receipt with \`answered: ${label}\` alone`;
+  if (c.answered === null)
+    return `${said} open - a typed authorized: never waives a finding; put the findings ask and write the receipt with \`answered: ${label}\` (the user's pick of that option), exactly`;
+  if (c.answered !== label) return `${said} open - answered: must be exactly '${label}' (the user's pick of that option); any other consent is refused`;
   return null;
 }
