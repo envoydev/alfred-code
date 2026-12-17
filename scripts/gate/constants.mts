@@ -23,8 +23,9 @@ export const WIN_STAGE = Object.freeze({ folder: 'leg', legScript: 'gate-leg.mts
 export const TEST_FILE = /\.test\.(js|mts)$/;
 
 // How long one leg's process runs before the gate kills it. The win leg runs the whole suite alone in a VM after the
-// other legs, and took 36 minutes on a warm VM and over 45 after a fresh boot (2026-11-26).
-export const LEG_TIMEOUT_MS = Object.freeze({ mac: 45 * 60 * 1000, linux: 45 * 60 * 1000, win: 60 * 60 * 1000 });
+// other legs, and took 36 minutes on a warm VM and over 45 after a fresh boot (2026-11-26), then 57 minutes on a busy
+// host and past 60 the next morning (2026-12-17).
+export const LEG_TIMEOUT_MS = Object.freeze({ mac: 45 * 60 * 1000, linux: 45 * 60 * 1000, win: 90 * 60 * 1000 });
 
 // `2026-11-26T16:25:06` - the part of an ISO boot time up to the second.
 export const BOOT_SECOND_LENGTH = 19;

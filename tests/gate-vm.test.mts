@@ -186,9 +186,9 @@ test('a boot time read twice by the same VM counts as one boot when only its fra
     assert.match(await gate.downReason('vm', { result: null }, before, { ...up, boot: async () => '2026-11-26T16:31:40.1234567+02:00' }), /went down/, 'a later boot is a restart');
 });
 
-test('the win leg has 60 minutes, the other legs 45', () =>
+test('the win leg has 90 minutes, the other legs 45', () =>
 {
     const { LEG_TIMEOUT_MS } = require('../scripts/gate/constants.mts') as typeof import('../scripts/gate/constants.mts');
     const minutes = (leg: keyof typeof LEG_TIMEOUT_MS) => LEG_TIMEOUT_MS[leg] / 60000;
-    assert.deepStrictEqual({ mac: minutes('mac'), linux: minutes('linux'), win: minutes('win') }, { mac: 45, linux: 45, win: 60 });
+    assert.deepStrictEqual({ mac: minutes('mac'), linux: minutes('linux'), win: minutes('win') }, { mac: 45, linux: 45, win: 90 });
 });
