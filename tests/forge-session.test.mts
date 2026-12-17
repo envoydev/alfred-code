@@ -119,7 +119,7 @@ test('W4.7: the child own server and the root server are both listed, once each'
   assert.deepStrictEqual(profile(child, envFor(child)).mcp.sort(), ['gitlab', 'own', 'same']);
 });
 
-test('W4.7: a root that does not list the child, or holds no stamp, adds no server', () => {
+test('W4.7: a root that does not list the child (an unlinked ancestor, a known limit), or holds no stamp, adds no server', () => {
   for (const flags of [{ listed: false }, { stamp: false }]) {
     const { child } = workspace(FORGE_SERVER, flags);
     assert.deepStrictEqual(profile(child, envFor(child)).mcp, [], JSON.stringify(flags));

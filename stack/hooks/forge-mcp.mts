@@ -118,8 +118,9 @@ export function classifyMcp(c: Compiled, toolName: string, input: unknown, serve
 // ---- the forge MCP servers the configs launch -----------------------------------------------------------------------
 // Every MCP server outside the stack whose launch command, arguments or URL carries a forge server's mark (the lexicon's
 // hints.mcpLaunch), never its name: the project's .mcp.json, the account's user-scope servers and its entry for this
-// project (keyed by the path as the CLI spelled it), and the .mcp.json of each linked workspace member above the project:
-// Claude Code lists the servers of every folder above its cwd, so a child sees its root's (W4.7). Read once per process:
+// project (keyed by the path as the CLI spelled it), and the .mcp.json of each linked workspace member above the project,
+// so a child sees its root's (W4.7). Known limit: Claude Code lists the servers of every folder above its cwd, but this reads
+// only the linked members' files - the .mcp.json of an unlinked ancestor folder is not read. Read once per process:
 // a Stop classifies every MCP call of its turn, and ~/.claude.json runs to megabytes.
 const serversRead = new Map<string, string[]>();
 const readJsonObject = (file: string): Dict | null => { try { const v: unknown = JSON.parse(fs.readFileSync(file, 'utf8')); return v && typeof v === 'object' && !Array.isArray(v) ? v as Dict : null; } catch { return null; } };
