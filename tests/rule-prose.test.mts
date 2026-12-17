@@ -696,15 +696,20 @@ test('A command only the user can run is handed over once, and a seeming failure
 
 // 2026-12-17: the markdown rule's second paragraph is shorter; the carve-out, the first action,
 // the docs-as-code line, the receipt and the one-line skip stay. The M66 and shared-rules pins (the receipt, the
-// compaction clause, the attach reason) hold the paragraph to 200 chars saved, not the plan's 300.
-test('W3.9: the markdown-docs rule is 200 chars shorter and keeps its pinned parts', () =>
+// compaction clause, the attach reason) hold the paragraph to 170 chars saved (213 before the in-context skip came back), not the plan's 300.
+test('W3.9: the markdown-docs rule is 170 chars shorter and keeps its pinned parts', () =>
 {
     const md = injected('markdown-docs');
-    assert.ok(md.length <= 1555 - 200, `markdown-docs injects ${md.length} chars`);
+    assert.ok(md.length <= 1555 - 170, `markdown-docs injects ${md.length} chars`);
     assert.ok(md.includes('The generated docs root is NOT governed here'), 'the carve-out');
     assert.ok(md.includes('the FIRST action after this rule attaches is the `markdown-style` Skill call'), 'the first action');
     assert.match(md, /`docs-as-code`/);
     assert.match(md, /Name the skill you loaded, or say it was already in context/);
-    assert.match(md, /skip one-line tweaks/);
+    assert.match(md, /and one-line tweaks/);
     assert.match(md, /superpowers plan/);
+});
+
+test('W3.9: the markdown-docs rule states the in-context skip its compaction clause refers to', () =>
+{
+    assert.match(injected('markdown-docs'), /skip it when already in context/);
 });

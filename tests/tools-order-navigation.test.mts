@@ -216,3 +216,10 @@ test('the navigation rule names a shell grep, git grep and rg over code as the g
     const rule = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'rules', 'alfred-navigation.md'), 'utf8').replace(/\s+/g, ' ');
     assert.ok(rule.includes('A shell grep, git grep or rg over code is the grep rank: a symbol, caller or type question takes a ranked navigation tool first.'), 'the W3.6 sentence');
 });
+// W3.4 review (2026-12-17): the session-pick default never reaches the step-3 approval ask, and a reused reviewer pick is never 'skip'.
+test('step-mechanics: the approval ask is never defaulted and a reused reviewer pick is never skip', () =>
+{
+    const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'task-solve', 'references', 'step-mechanics.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.ok(text.includes('The step-3 approval ask is never defaulted: a reused build mode only moves its mark, and the user still answers.'), 'approval ask');
+    assert.ok(text.includes('a reused pick is never `skip`'), 'skip');
+});

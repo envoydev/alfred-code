@@ -11,7 +11,7 @@ two owners pulling one file in opposite directions is worse than either alone.
 
 Authoring or restructuring any other .md (README, ADR, runbook): the FIRST action after this rule attaches is the
 `markdown-style` Skill call, before the NEXT write lands (a path-scoped rule attaches ON the touch), with `docs-as-code`
-added for ADR, Mermaid or C4 work; skip one-line tweaks. Name the skill you loaded, or say it was already in context -
+added for ADR, Mermaid or C4 work; skip it when already in context, and one-line tweaks. Name the skill you loaded, or say it was already in context -
 the receipt is what makes the load happen. A compaction ends the already-in-context skip - a loaded skill outlives one
 only within a shared budget.
 
