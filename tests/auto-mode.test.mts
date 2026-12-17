@@ -3129,6 +3129,21 @@ test('auto-mode Stop: W2.2: a prose edit or a shell write after the typed prompt
     assert.strictEqual(w22Stop('w22i', w22Rows([call('w7', 'Read', { file_path: 'a.js' }), result('w7')])).r.status, 0, 'a Read is no work');
 });
 
+test('auto-mode Stop: W2.2: work, a not-done reply, a task notification, then reads and a done close - held; reads only then a notification - passes', () =>
+{
+    const typed = (c: unknown) => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: c } });
+    const call = (id: string, name: string, input: Row) => ({ type: 'assistant', entrypoint: 'cli', message: { id: `m-${id}`, role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
+    const result = (id: string) => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
+    const said = (id: string, text: string) => ({ type: 'assistant', entrypoint: 'cli', message: { id: `m-${id}`, role: 'assistant', content: [{ type: 'text', text }] } });
+    const notice = [typed('<task-notification>\n<status>completed</status>\n</task-notification>'), call('n1', 'Read', { file_path: 'a.js' }), result('n1')];
+    const prose = w22Stop('w22m', w22Rows([call('n0', 'Edit', { file_path: 'stack/rules/x.md', old_string: 'a', new_string: 'b' }), result('n0'), said('n0t', 'Waiting on the background run.'), ...notice]));
+    assert.strictEqual(prose.r.status, 2, 'a prose edit, then a notification turn of reads: the fields are owed');
+    const shell = w22Stop('w22n', w22Rows([call('n2', 'Bash', { command: "sed -i '' 's/a/b/' src/index.ts" }), result('n2'), said('n2t', 'Waiting on the background run.'), ...notice]));
+    assert.strictEqual(shell.r.status, 2, 'a shell write, then a notification turn of reads: the fields are owed');
+    const reads = w22Stop('w22o', w22Rows([call('n3', 'Read', { file_path: 'b.js' }), result('n3'), said('n3t', 'Waiting on the background run.'), ...notice]));
+    assert.strictEqual(reads.r.status, 0, 'reads only, then a notification: no fields owed');
+});
+
 test('auto-mode Stop: W2.2: a bash line, an interrupt note and a Stop-hook feedback row are no typed prompt - a step before them still holds', () =>
 {
     const typed = (c: unknown) => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: c } });
@@ -3166,6 +3181,8 @@ test('auto-mode Stop: W2.2: a v12 flow-state cache is read again whole, and the 
     delete noField.typedAt;
     fs.writeFileSync(file, JSON.stringify(noField));
     assert.strictEqual(stop().status, 2, 'no typedAt on record: the hold stays');
+    fs.writeFileSync(file, JSON.stringify({ ...noField, typedAt: 1e12 }));
+    assert.strictEqual(stop().status, 2, 'a typedAt past the end of the file: the hold stays');
     fs.writeFileSync(file, '{ not json');
     assert.strictEqual(stop().status, 0, 'a garbage cache is read again whole too');
 });

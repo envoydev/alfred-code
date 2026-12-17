@@ -12,6 +12,42 @@ import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { answersAsk, ledgerRow, seatLive, turnPrompt, readOnlyCommand } from './guard-stop-contract-steps-1.mts';
 const require = createRequire(import.meta.url);
 
+// Does one assistant row's content hold a call that is not a read? A read-only tool, a shell command that only reads and
+// (bounded) an ask pass; any other tool - or a shell command not proven read-only - is work.
+function rowWorks(ctx: StopContractContext, content: unknown[], bounded: boolean): boolean {
+  for (const b of content as Array<Block | null>) {
+    if (!b || b.type !== 'tool_use') continue;
+    const name = String(b.name || '');
+    if (READ_ONLY_TOOL_RE.test(name) || (bounded && name === 'AskUserQuestion')) continue;
+    if ((ctx.shellWrites ? ctx.shellWrites.isShellTool(name) : SHELL_TOOL_RE.test(name)) && name !== 'Monitor' && readOnlyCommand(ctx, (b.input || {}).command)) continue;
+    return true;
+  }
+  return false;
+}
+
+// Did a call that is not a read run after the typed prompt that flowState records at byte offset `typedAt`? Read from that
+// offset to the end, so a harness row between the prompt and the close (a task notice) cannot end the turn early, as
+// readOnlyTurn's walk does. On any doubt - no offset, one past the file, a row that does not parse, a span past the cap,
+// a throw - it says work ran, and the hold stays.
+const WORK_SPAN_MAX = 64 * 1024 * 1024;
+export function workSinceTyped(ctx: StopContractContext, typedAt: number): boolean {
+  try {
+    const p = ctx.payload.transcript_path;
+    if (!p || !(typedAt >= 0)) return true;
+    const size = fs.statSync(p).size;
+    if (typedAt >= size || size - typedAt > WORK_SPAN_MAX) return true;
+    const buf = Buffer.alloc(size - typedAt);
+    const fd = fs.openSync(p, 'r');
+    try { fs.readSync(fd, buf, 0, buf.length, typedAt); } finally { fs.closeSync(fd); }
+    for (const line of buf.toString('utf8').split('\n')) {
+      if (!line.trim()) continue;
+      const o = JSON.parse(line);
+      if (o && o.type === 'assistant' && Array.isArray(o.message?.content) && rowWorks(ctx, o.message.content, false)) return true;
+    }
+    return false;
+  } catch { return true; }
+}
+
 // `fromRow` (userQuestion's, rows back from the newest): only the calls after that row count, and an ask writes nothing.
 export function readOnlyTurn(ctx: StopContractContext, fromRow?: number): boolean {
   const bounded = typeof fromRow === 'number' && Number.isInteger(fromRow);
@@ -21,14 +57,7 @@ export function readOnlyTurn(ctx: StopContractContext, fromRow?: number): boolea
       if (!o || !o.message) return undefined;
       const c = o.message.content;
       if (o.type === 'assistant' && Array.isArray(c)) {
-        for (const b of c) {
-          if (!b || b.type !== 'tool_use') continue;
-          const name = String(b.name || '');
-          if (READ_ONLY_TOOL_RE.test(name) || (bounded && name === 'AskUserQuestion')) continue;
-          if ((ctx.shellWrites ? ctx.shellWrites.isShellTool(name) : SHELL_TOOL_RE.test(name)) && name !== 'Monitor' && readOnlyCommand(ctx, (b.input || {}).command)) continue;
-          return false;
-        }
-        return undefined;
+        return rowWorks(ctx, c, bounded) ? false : undefined;
       }
       if (o.type === 'user' && isTypedTurn(o) && !/^\s*Stop hook feedback:/.test(rowText(o))) return true;
       return undefined;
