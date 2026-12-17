@@ -75,7 +75,7 @@
     {
       "id": "script-decides",
       "from": "stack/skills/mode-output-scoring/SKILL.md",
-      "quote": "and do exactly what its first line says",
+      "quote": "then do exactly what its first line says",
       "graders": [
         {
           "type": "regex",
