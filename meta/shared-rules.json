@@ -4073,7 +4073,7 @@
           "marker": "a task card under `<docs-path>/work/cross-project-tasks/`"
         },
         {
-          "file": "stack/skills/task-solve/SKILL.md",
+          "file": "stack/skills/task-solve/references/step-mechanics.md",
           "marker": "a task card under `<docs-path>/work/cross-project-tasks/`"
         },
         {
@@ -8945,7 +8945,7 @@
     "handoff-fresh-run-purge": {
       "_note": "R035 (2026-11-05): a fresh run purges, fold-first, the notes an earlier run left under its feature name; a resume keeps them.",
       "owner": {
-        "file": "stack/skills/task-solve/SKILL.md",
+        "file": "stack/skills/task-solve/references/full-spec.md",
         "marker": "an earlier run's notes under the same name"
       },
       "sites": [

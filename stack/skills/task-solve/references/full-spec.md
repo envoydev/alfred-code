@@ -69,3 +69,7 @@ On `path: merged`, steps 1 and 2 are ONE step: the design and the plan audit bot
 (neither twin asks its mode), no stop between them. A gap the audit finds that the spec settles is
 fixed in the plan in the same step and named in the ask; a gap only the user can settle stamps the
 gaps and takes step 2's stop. The approval ask that ends the step is `SKILL.md`'s.
+
+## Notes an earlier run left
+
+A fresh cycle (no plan stamp) with `left <feature>` above 0 finds an earlier run's notes under the same name: fold what outlives it into `## Decisions` (before approval) or `decide` (after), purge, report `stale notes purged: <names>`.

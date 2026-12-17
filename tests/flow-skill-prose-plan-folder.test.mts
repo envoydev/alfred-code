@@ -21,9 +21,9 @@ const PF_CALLS = {
     'stack/skills/task-design/SKILL.md': ['sync'],
     'stack/skills/task-design/references/write-and-hand-off.md': ['sync'],
     'stack/skills/task-verify-plan/SKILL.md': ['gate', 'sync'],
-    'stack/skills/task-solve/SKILL.md': ['resume', 'show', 'gate', 'approve', 'conformance', 'complete', 'cursor', 'decide'],
+    'stack/skills/task-solve/SKILL.md': ['resume', 'gate', 'approve', 'conformance', 'complete', 'cursor'],
     'stack/skills/task-solve/references/step-mechanics.md': ['approve', 'decide', 'show'],
-    'stack/skills/task-solve/references/full-spec.md': ['sync', 'approve', 'start', 'done', 'complete'],
+    'stack/skills/task-solve/references/full-spec.md': ['sync', 'approve', 'start', 'done', 'complete', 'decide'],
     'stack/skills/task-implement/SKILL.md': ['start', 'done', 'block', 'fail', 'decide', 'cursor', 'redesign', 'deviate', 'add-task', 'approve'],
     'stack/skills/task-verify-code/SKILL.md': ['show'],
     'stack/skills/task-solve-cross/references/domain-trio-protocol.md': ['sync', 'approve', 'start', 'done', 'block', 'add-task', 'resume', 'show', 'conformance', 'complete'],
@@ -116,7 +116,7 @@ test('PF1: task-solve keeps its state in the plan folder, resumes through the sc
     assert.match(text, /2\. Only when `<docs-path>\/work\/plans\/<feature>\/` exists: `node \.claude\/hooks\/plan-status\.js resume --plan <that folder>`\. A new request has no folder yet - skip it, never guess an id\./);
     assert.match(text, /Each stop runs `cursor` before its ask\./);
     assert.strictEqual((text.match(/Each stop runs `cursor`/g) || []).length, 1, 'said once');
-    assert.match(text, /read from `show --full` - its `## Tasks` and `## Deviations` sections/);
+    assert.match(flat(read('stack/skills/task-solve/references/step-mechanics.md')), /read from `show --full` - its `## Tasks` and `## Deviations` sections/);
     assert.match(flat(read('stack/skills/task-solve/references/step-mechanics.md')), /paste its output under a `Build record` heading/, 'the conformance rules carry the build record (one home)');
     assert.doesNotMatch(text, /Stamp `(?:Approved|Completed|Conformance)/);
     assert.doesNotMatch(text.replace(/Flat plans \(until 4\.0\.0\)[^.]*\./, ''), /`Resume:` line is the one cursor|work\/plans\/<feature>\.md|work\/plans\/csv\.md/);

@@ -33,7 +33,7 @@ A NEW cycle after a finished one here offers the fresh-session hand-off
 in its first ask, after the in-session option. A cycle mid-build reads `Resume: step 4 BUILD - mode session - next task 2`.
 
 Invoked with no request and no plan to resume, the one reply is an ask for the task - nothing runs before its answer.
-A fresh cycle (no plan stamp) with `left <feature>` above 0 finds an earlier run's notes under the same name: fold what outlives it into `## Decisions` (before approval) or `decide` (after), purge, report `stale notes purged: <names>`.
+Notes an earlier run left: `references/full-spec.md`.
 
 ## The stop contract
 
@@ -217,7 +217,7 @@ line names: a POINTER for the user to type, never a call.
 
 6. **CLOSE** - the done gate
    (load `habits-done-gate` - each acceptance criterion, and each Verify or Done-when bullet of a
-   card the ask cited, demonstrated by a run this session, quoted). Record the close: `complete`, `suite:` the final gate's command and quoted result (`--with-open` if a task stays open). The evidence table and `Deviations:` are read from `show --full` - its `## Tasks` and `## Deviations` sections. Purge the notes - `node .claude/hooks/handoff.js purge <feature>` - then the purge count and the doc-drift close line (`references/step-mechanics.md`).
+   card the ask cited, demonstrated by a run this session, quoted). Record the close: `complete`, `suite:` the final gate's command and quoted result (`--with-open` if a task stays open). Purge the notes - `node .claude/hooks/handoff.js purge <feature>` - then the purge count and the doc-drift close line (`references/step-mechanics.md`).
    The close stop's `Result:` line carries the receipts - `Completed <date>, notes purged: <names|none>` -
    plus `Deviations: <each Decisions entry that departs from the Asked: words, one apiece | none>`,
    under AUTO the user's first sight of them.
@@ -257,11 +257,7 @@ line names: a POINTER for the user to type, never a call.
    - 'Hold - push later' - nothing leaves this machine
    ```
 
-   New scope arriving in-chat after `Completed:` is a NEW cycle in a NEW plan folder (a completed plan takes no further write
-   - it is a record, never appended to) - re-enter step 1, or state in one `ungated: <why>` line that the
-   work runs outside the cycle; never build it on a casual 'yes, add it'. A change a sibling repo must
-   follow is handed off as a FILE in THIS repo - a task card under `<docs-path>/work/cross-project-tasks/`
-   - and printed as a paste-ready block, by the step mechanics' hand-off rules.
+   New scope after `Completed:`: `references/step-mechanics.md`.
 
 ## Do not
 

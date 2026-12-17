@@ -95,11 +95,7 @@ The review-and-fix loop's five stages - structure, code quality, naming, logging
 
 **Reuse before recreation.** Before new code, stop at the first rung that holds: the app's own seam for the capability; the stdlib, runtime or framework already does it; an existing helper in this repo or an already-referenced package does it (search first - a second copy is a defect, consolidate to the existing seam); it is one line; only then the minimum code that works. Less code that still works - never the flimsier algorithm, never at the cost of validation at a trust boundary, error handling that prevents data loss, or secret handling.
 
-The seam rung: any capability the project wraps - such as the clock, the file system, logging, settings, a process or the network - goes through the abstraction the touched class or the project already routes it through; search them first.
-
-- A member the project's own interface lacks is added to it, its implementation and a test - never inlined as the raw call.
-- When that interface sits outside the task's files, stop and name the member as a contract change (a seat's `BLOCKED_CONTRACT_CHANGE`).
-- A framework seam the project chose, such as `ILogger<T>` or `TimeProvider`, is used through its members or an extension over it, never a new wrapper.
+The seam rung: any capability the project wraps - such as the clock, the file system, logging, settings, a process or the network - goes through the abstraction the touched class or the project already routes it through; search them first. Its interface rules: `references/build-bar.md`, 'Reuse'.
 
 **Callers first on a bug fix.** Before changing a function to fix a bug, list its callers (the navigation tools' references) and fix once where they all route through - a guard on only the reported path leaves every sibling caller broken, and one guard in the shared function is also the smaller diff.
 

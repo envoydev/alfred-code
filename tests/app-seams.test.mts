@@ -60,6 +60,13 @@ test('the rung stops on a seam outside the task', () =>
         const ladder = text.indexOf(RUNG);
         const rung = text.indexOf('The seam rung: any capability the project wraps', ladder);
         assert.ok(ladder >= 0 && rung > ladder, `${rel}: the seam rung follows the ladder sentence`);
+        if (rel === 'stack/skills/task-implement/SKILL.md')
+        {
+            assert.ok(text.indexOf("Its interface rules: `references/build-bar.md`, 'Reuse'.", rung) > rung, `${rel}: the seam rung points to the interface rules`);
+            const bar = read('stack/skills/task-implement/references/build-bar.md');
+            assert.ok(bar.indexOf('`BLOCKED_CONTRACT_CHANGE`', bar.indexOf('## Reuse - the interface rules')) > 0, `${rel}: an interface outside the task's files is a contract change`);
+            continue;
+        }
         assert.ok(text.indexOf('`BLOCKED_CONTRACT_CHANGE`', rung) > rung, `${rel}: an interface outside the task's files is a contract change`);
     }
 });

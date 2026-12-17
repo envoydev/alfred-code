@@ -72,9 +72,9 @@ Size <size> across <domains>. Run it <in this session | through the seats>: <the
 - **The fresh option follows the hook's verdict, not habit.** The smallest safe mode keeps the mark; past a chained-run trigger (a prior plan approval, APPROVAL stamp, or cycle/run ledger from THIS session is in context) or the install's fresh-session trigger for its context window (400,000 tokens on a window of 1M or more, 280,000 on one of 300k up to 1M, 180,000 on any other), every ask this skill fires carries the fresh-session option; `references/execution-modes.md` says when it takes the mark.
 - **Read the routing policy before you pick.** Dispatch is explicit-only house-wide; the modes (`single_chat`, `implementer_only`, `domain_trio`, `fanout_domain_trio`, `cross_domain_light`, `full_cross_domain`) with their flows and triggers, the seat pins, the `ALFRED_CODE_MAXIMUM_RUN_AGENTS` fan-out cap (default 5), the decision ladder and the escalation guardrails are `references/execution-modes.md` - Read it before you pick, then pick the smallest mode, and write `routing policy: read` into the ledger beside the mode answer. Read `references/model-routing.md` with it when the pick lands on a dispatching mode: task class and risk -> the seat and effort to dispatch, the frontmatter pins as the defaults, and when to escalate.
 
-**Honor a fresh-session answer.** When any ask's answer picks the fresh-session hand-off, the turn ends with the resume block - `/clear` in the project root, then `/task-solve-cross <its ledger>` ALONE in a fenced block, no step or task text in it - nothing else: no 'one more step', no new work in this chat. If the user keeps typing here afterwards, answer questions plainly, but route new WORK back to the hand-off once - then follow their explicit choice.
+**Honor a fresh-session answer.** When any ask's answer picks the fresh-session hand-off, the turn ends with the resume block - `/clear` in the project root, then `/task-solve-cross <its ledger>` ALONE in a fenced block, no step or task text in it - nothing else: no 'one more step', no new work in this chat.
 
-For any single-stack mode, Read `references/domain-trio-protocol.md` and drive that stack's seats from the main session per it - its plan gate, fan-out, bounded verify loop and status routing are that file, never re-improvised. A user hint that names the surface ('frontend only', 'just the API') pins the stack up front: scoping shrinks to the change-scope read that feeds the designer brief, and routing goes straight down the trio ladder. Escalate the moment the guardrails in `references/execution-modes.md` trip.
+For any single-stack mode, Read `references/domain-trio-protocol.md` and drive that stack's seats from the main session per it - its plan gate, fan-out, bounded verify loop and status routing are that file, never re-improvised. Escalate the moment the guardrails in `references/execution-modes.md` trip.
 
 ## Cross-domain orchestration - producer first
 
@@ -103,7 +103,7 @@ Full spec - designed and audited in one step (<the five audit verdicts>). Build 
 - 'Changes needed' - edit the plan, or I ask what to change
 ```
 
-Each dispatch brief stays lean and capability-wired: the seat's terseness discipline is `references/token-reduction.md`, and `references/capability-reuse.md` names the installed capability - house skill, documentation tools, navigation tools, handoff note - that removes a guess or a re-read.
+Brief shape: `references/token-reduction.md` and `references/capability-reuse.md`.
 
 ## Close-out - any mode
 
@@ -122,8 +122,6 @@ This run started <what is still up>. Tear it down - nothing later in this run ne
 - 'Tear it down (Recommended)' - stops only what this run started
 - 'Keep it up' - it stays running for you
 ```
-
-The close opens with a **pending sweep** - anything undecided or unlanded is named as its own line or ask option, never dropped at the session's end (what counts: `references/close-out.md`'s `pending:` field). A flagged-but-unfixed bug also goes into the ledger or task docs BEFORE any note purge, so the purge cannot destroy its only record.
 
 Before the close report, Read `references/close-out.md` and run it: the doc-drift triggers, the filing of every `where | limit | revisit when` row a seat reported into the architecture map's Known ceilings, and the close report's fixed shape - one block, no re-pasted plans or ledgers, `notes purged: <names|none>` among its required fields.
 

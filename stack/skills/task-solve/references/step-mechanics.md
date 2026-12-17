@@ -19,6 +19,7 @@ this cycle, not remembered from an earlier one.
 - Conformance - step 5
 - The step-6 notes purge
 - The sibling hand-off - step 6
+- New scope after Completed - step 6
 - Doc-drift surfaces - the step-6 close line
 - Failed work under auto-run - a build task still red after its repair route
 
@@ -159,7 +160,7 @@ every open finding is MINOR or outside that area. With nothing open, the stop is
 
 ## The step-6 notes purge
 
-**The purge is counted, not claimed.** At close, from the project root: `node .claude/hooks/handoff.js left <feature>` with the feature's slug - its first line counts what is left of the feature's handoff notes, each listed `note <name>` below it, read from the bus, so no recollection decides it; an unreadable store prints no number and exits 1. Above zero the close is not done - purge the rest, then count again.
+**The purge is counted, not claimed.** At close, from the project root: `node .claude/hooks/handoff.js left <feature>` with the feature's slug - its first line counts what is left of the feature's handoff notes, each listed `note <name>` below it, read from the bus, so no recollection decides it; an unreadable store prints no number and exits 1. Above zero the close is not done - purge the rest, then count again. The evidence table and `Deviations:` are read from `show --full` - its `## Tasks` and `## Deviations` sections.
 
 ## The sibling hand-off - step 6
 
@@ -170,6 +171,10 @@ over the endpoint files) - a route that does not exist leaves the bullet out. Th
 the card as the docs-root rule's hand-off block, ready to paste into the sibling's session, so nobody has to ask for it inline (measured:
 the 12th 'write it here as markdown' ask in one project, each a full-context turn). A reply drafted for
 another session waits for the commit / publish answer, so every id it quotes is final.
+
+## New scope after Completed - step 6
+
+New scope arriving in-chat after `Completed:` is a NEW cycle in a NEW plan folder (a completed plan takes no further write - it is a record, never appended to) - re-enter step 1, or state in one `ungated: <why>` line that the work runs outside the cycle; never build it on a casual 'yes, add it'. A change a sibling repo must follow is handed off as a FILE in THIS repo - a task card under `<docs-path>/work/cross-project-tasks/` - and printed as a paste-ready block, by the step mechanics' hand-off rules.
 
 ## Doc-drift surfaces - the step-6 close line
 

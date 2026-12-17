@@ -52,3 +52,9 @@ narrates what the line plainly does. An existing comment the edit made stale is 
 edit, and the public surface is documented as the comments rule and the codebase's own convention say. A deliberate
 simplification's ceiling and upgrade path stay in the closing report, never in a code comment -
 the why that stops a reader from 'fixing' the line is what goes at the line.
+
+## Reuse - the interface rules
+
+- A member the project's own interface lacks is added to it, its implementation and a test - never inlined as the raw call.
+- When that interface sits outside the task's files, stop and name the member as a contract change (a seat's `BLOCKED_CONTRACT_CHANGE`).
+- A framework seam the project chose, such as `ILogger<T>` or `TimeProvider`, is used through its members or an extension over it, never a new wrapper.
