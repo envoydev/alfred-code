@@ -43,7 +43,7 @@ export function recordWrite(root: string, input: HookInput, wrote: string[]) {
 // Stop ask's 'no actor claimed' bucket - how a script's output is asked about - counts only when the main session ran
 // such a command (the 2026-10-17 usage audit: a session that only read was asked about another session's uncommitted
 // diff, which no claim of that session named). A read is every step one of READ_STEP.
-const READ_STEP = /^(?:git\s+(?:-C\s+\S+\s+)?(?:status|diff|log|show|branch|rev-parse|ls-files|ls-tree|grep|blame|remote|fetch|describe|tag\s+(?:-l|--list|--contains|--points-at)|config\s+--get|check-ignore|merge-base|rev-list|shortlog|cat-file|for-each-ref|stash\s+list|worktree\s+list)\b|(?:ls|cat|head|tail|grep|egrep|fgrep|rg|wc|echo|printf|pwd|which|type|test|\[|\[\[|stat|file|uniq|cut|tr|date|jq|diff|cmp|du|df|tree|true|false|sleep|cd|pushd|popd|basename|dirname|realpath|readlink|whoami|uname|env|printenv)\b|sort\b(?![^|;&]*(?:\s-[a-zA-Z]*o\b|\s--output\b))|gh\b(?![^|;&]*(?:\b(?:checkout|clone|download|sync|install)\b|\s-o\b|\s--output\b))|sed\s+-n\b|awk\b(?![^|;&]*>)|find\b(?![^|;&]*(?:-delete|-exec|-ok))|node\s+\S*docs\.js\s+(?:show|status|stale|lint|find)\b)/;
+const READ_STEP = /^(?:git\s+(?:-C\s+\S+\s+)?(?:status|diff|log|show|branch|rev-parse|ls-files|ls-tree|grep|blame|remote|fetch|describe|tag\s+(?:-l|--list|--contains|--points-at)|config\s+--get|check-ignore|merge-base|rev-list|shortlog|cat-file|for-each-ref|stash\s+list|worktree\s+list)\b|(?:ls|cat|head|tail|grep|egrep|fgrep|rg|wc|echo|printf|pwd|which|type|test|\[|\[\[|stat|file|uniq|cut|tr|date|jq|diff|cmp|du|df|tree|true|false|sleep|cd|pushd|popd|basename|dirname|realpath|readlink|whoami|uname|env|printenv)\b|sort\b(?![^|;&]*(?:\s-[a-zA-Z]*o|\s--output\b))|gh\b(?![^|;&]*(?:\b(?:checkout|clone|download|sync|install)\b|\s-o\b|\s--output\b))|sed\s+-n\b|awk\b(?![^|;&]*>)|find\b(?![^|;&]*(?:-delete|-exec|-ok))|node\s+\S*docs\.js\s+(?:show|status|stale|lint|find)\b)/;
 // The longest a foreground call runs: Claude Code's default and cap, each raised by the variable that sets it when that is a
 // positive number (a larger limit than ours only lengthens the span, the safe way). A call past its timeout, or one the user
 // sends to the background with Ctrl+B, goes on after the span ends - the sticky `sawBackground` mark of the actor covers it.
@@ -78,11 +78,22 @@ export function addSpan(kept: RunSpan[], span: RunSpan): RunSpan[] {
   let drop = list.length - RUNS_KEPT;
   return drop > 0 ? list.filter((s) => s.until === null || drop-- <= 0) : list;
 }
-// Mark that this session's main actor had background work out: its spans no longer bound the claim (claimedBySpan).
-export function markBackground(session: string | undefined, key: string) {
+// What a Stop tells the actor's run record. (1) Background work out at the Stop marks the actor for good: its spans no longer
+// bound the claim (claimedBySpan). (2) A foreground span lasts at least to the Stop of the turn it ran in: a call that
+// reached its timeout, or that Ctrl+B sent to the background, keeps writing until the model waits on it and ends the turn.
+// Only spans opened since the previous Stop are lengthened; an earlier turn's span stays as it was. Ceiling, accepted: a
+// moved run still writing after its own turn's Stop, on a client whose Stop payload has no `background_tasks`, reads as
+// unclaimed. No transcript is read and no hook row is added for it.
+export function noteStop(session: string | undefined, key: string, stopAt: number, background: boolean) {
   const a = loadAgent(session, key);
-  if (a.sawBackground) return;
-  a.sawBackground = true;
+  const hasRuns = Array.isArray(a.runs) && a.runs.length > 0;
+  if (!hasRuns && !(background && !a.sawBackground)) return;
+  if (background) a.sawBackground = true;
+  if (hasRuns) {
+    const since = typeof a.turnEnd === 'number' && Number.isFinite(a.turnEnd) ? a.turnEnd : 0;
+    a.runs = (a.runs as RunSpan[]).map((s) => (isSpan(s) && s.until !== null && s.at >= since && s.until < stopAt ? { at: s.at, until: stopAt } : s));
+    a.turnEnd = stopAt;
+  }
   saveState(session, a, key);
 }
 // A step that runs another command through `env` is that command's: `env node gen.mjs` is a run, a bare `env` a read.

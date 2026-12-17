@@ -3982,7 +3982,7 @@ test('B2-S1: the manifest wires docs-session on the five filesystem-server write
 
 // ---- W2.3: the unclaimed bucket claims a change only inside one of this session's own run spans ----
 const mainStatePath = (s: string) => path.join(os.tmpdir(), `docs-session-${s}--main.session.json`);
-const readMain = (s: string) => JSON.parse(fs.readFileSync(mainStatePath(s), 'utf8')) as { ran?: number, runs?: { at: number, until: number | null }[], sawBackground?: boolean };
+const readMain = (s: string) => JSON.parse(fs.readFileSync(mainStatePath(s), 'utf8')) as { ran?: number, runs?: { at: number, until: number | null }[], sawBackground?: boolean, turnEnd?: number };
 const patchMain = (s: string, change: (v: Record<string, unknown>) => void) => { const v = JSON.parse(fs.readFileSync(mainStatePath(s), 'utf8')); change(v); fs.writeFileSync(mainStatePath(s), JSON.stringify(v)); };
 const askOf = (r: Repo, s: string) => { const out = r.hook(stopEv(s)).stdout; return out ? String(JSON.parse(out).reason) : ''; };
 const SPAN_REPO = () => repo({ files: { 'src/Api/Program.cs': 'app.Run();\n' }, docs: { 'references/patterns.md': PATTERNS, 'watch.json': WATCH() } });
@@ -4007,20 +4007,31 @@ test('W2.3: a session whose only Bash is /usr/bin/grep -rl x . gets no ask', () 
   } finally { r.rm(); }
 });
 
-test('W2.3: a change 60 s after a closed span is logged changed-unclaimed, not asked', () => {
+test('W2.3: a write 60 s past a foreground span in the same turn is asked; one after that turn\'s Stop is not claimed by the next', () => {
   const r = SPAN_REPO();
   try {
     const s = sid();
     r.hook({ hook_event_name: 'SessionStart', session_id: s });
     r.hook(pre('Bash', { command: 'npm run build', timeout: 5000 }, s));
     const span = must(must(readMain(s).runs)[0]);
-    const until = must(span.until);
-    assert.strictEqual(until - span.at, 5000 + 2000, 'a 5 s timeout plus 2 s of slack');
+    assert.strictEqual(must(span.until) - span.at, 5000 + 2000, 'a 5 s timeout plus 2 s of slack');
+    // the call ran 100 s ago and its span closed 93 s ago; the model waited on it, the write is 60+ s past the span's end
+    patchMain(s, (v) => { v.runs = [{ at: span.at - 100e3, until: span.at - 93e3 }]; });
     r.write('src/Api/Program.cs', 'app.UseOther();\napp.Run();\n');
-    const late = new Date(until + 60e3);
-    fs.utimesSync(path.join(r.root, 'src', 'Api', 'Program.cs'), late, late);
-    assert.strictEqual(askOf(r, s), '', 'the change lies 60 s past the only span');
-    assert.strictEqual(changedUnclaimed(r).length >= 1, true, 'logged changed-unclaimed');
+    assert.match(askOf(r, s), /you changed src\/Api\/Program\.cs/, 'the span lasts to the Stop of its turn');
+    // next turn: a Stop with no run, then a write after it - the span stopped at that Stop
+    const t = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: t });
+    r.hook(pre('Bash', { command: 'npm run build', timeout: 5000 }, t));
+    const spanT = must(must(readMain(t).runs)[0]);
+    patchMain(t, (v) => { v.runs = [{ at: spanT.at - 100e3, until: spanT.at - 93e3 }]; });
+    assert.strictEqual(askOf(r, t), '', 'turn one ends with nothing changed');
+    assert.ok(readMain(t).turnEnd, 'the Stop is recorded');
+    r.write('src/Api/Program.cs', 'app.UseOther2();\napp.Run();\n');
+    const later = new Date(Date.now() + 5e3);
+    fs.utimesSync(path.join(r.root, 'src', 'Api', 'Program.cs'), later, later);
+    assert.strictEqual(askOf(r, t), '', 'a write after the Stop of the turn the run ran in is no claim of that run');
+    assert.ok(changedUnclaimed(r).length >= 1, 'logged changed-unclaimed');
   } finally { r.rm(); }
 });
 
@@ -4164,9 +4175,9 @@ test('W2.3: a foreground span that ended, a Stop deferred for live background wo
     const t = sid();
     r.hook({ hook_event_name: 'SessionStart', session_id: t });
     r.hook(pre('Bash', { command: 'npm run generate', timeout: 5000 }, t));
-    patchMain(t, (v) => { v.runs = [{ at: Date.now() - 3600e3, until: Date.now() - 3500e3 }]; });
+    patchMain(t, (v) => { v.runs = [{ at: Date.now() - 3600e3, until: Date.now() - 3500e3 }]; v.turnEnd = Date.now() - 1800e3; });
     r.write('src/Api/Program.cs', 'app.UseGenerated2();\napp.Run();\n');
-    assert.strictEqual(askOf(r, t), '', 'with no background work seen, the closed span stands (the claim above is the flag\'s)');
+    assert.strictEqual(askOf(r, t), '', 'with no background work seen, a span of an earlier turn stays closed (the claim above is the flag\'s)');
     const u = sid();
     r.hook({ hook_event_name: 'SessionStart', session_id: u });
     r.hook(pre('Bash', { command: 'npm run watch', run_in_background: true }, u));
@@ -4180,7 +4191,7 @@ test('W2.3: a full-path or env-wrapped command that writes is a recorded run', (
     const s = sid();
     r.hook({ hook_event_name: 'SessionStart', session_id: s });
     const ranBy = (command: string) => { const t = sid(); r.hook(pre('Bash', { command }, t)); return fs.existsSync(mainStatePath(t)) && readMain(t).ran !== undefined; };
-    for (const command of ['/usr/bin/env node scripts/gen.mjs', 'env FOO=1 node scripts/gen.mjs', '/opt/homebrew/bin/gh pr checkout 12', 'gh pr checkout 12', '/usr/bin/sort -o out in', 'sort -ro out in', 'gh run download 5'])
+    for (const command of ['/usr/bin/env node scripts/gen.mjs', 'env FOO=1 node scripts/gen.mjs', '/opt/homebrew/bin/gh pr checkout 12', 'gh pr checkout 12', '/usr/bin/sort -o out in', 'sort -ro out in', 'sort -oout in', '/usr/bin/sort --output=out in', 'gh run download 5'])
       assert.strictEqual(ranBy(command), true, command);
     for (const command of ['/usr/bin/env', 'env', 'env FOO=1', 'env grep x .', '/usr/bin/sort in', 'gh pr view 12', 'gh pr list', '/usr/bin/env grep -rl x .'])
       assert.strictEqual(ranBy(command), false, command);

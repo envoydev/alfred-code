@@ -21,5 +21,3 @@ export const BACKGROUND_COMMAND = /\bStart-Job\b|-AsJob\b|(?:^|[^&>|\s])\s*&(?![
 export const SYSTEM_BIN = /^\/(?:usr\/(?:local\/)?|opt\/homebrew\/)?s?bin\//;
 // Claude Code's own limits for a shell call: the default and the cap come from these variables when they are set.
 export const RUN_TIMEOUT_ENV = { default: 'BASH_DEFAULT_TIMEOUT_MS', max: 'BASH_MAX_TIMEOUT_MS' } as const;
-// A read verb that still writes where it is told to (`sort -o out in`), or checks work out (`gh pr checkout`): no read.
-export const SORT_OUTPUT = /\s-[a-zA-Z]*o\b|\s--output\b/;

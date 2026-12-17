@@ -25,7 +25,7 @@ import type { Prelude, HookInput, ShellReader, PreferencesSession, Docs, State, 
 import { layout } from './docs-session-base.mts';
 import { ASK_SECTIONS, HOOK_BUDGET_MS, LEGACY_DOCS_ROOT, MAIN_ACTOR } from './docs-session-constants.mts';
 import { docsOff, loadAgent, loadState, phase, rearmMembers, saveState, tmpEntries, toPosix } from './docs-session-store.mts';
-import { asFileTool, claimedBySpan, emit, markBackground, entryOf, entryTail, log, otherActorWrites, otherSessionWrites, workspaceDocsLines } from './docs-session-record.mts';
+import { asFileTool, claimedBySpan, emit, noteStop, entryOf, entryTail, log, otherActorWrites, otherSessionWrites, workspaceDocsLines } from './docs-session-record.mts';
 import { sessionStart, slowRow, sweepStrandedRoot } from './docs-session-start.mts';
 import { askPools, durableOf, garbageRecordLines, isRecomputedDomain, recordUntracked, setAfter, subagentStart } from './docs-session-ledger.mts';
 import { handback, subagentStop } from './docs-session-seats.mts';
@@ -232,8 +232,9 @@ function stop(input: HookInput, root: string, docs: Docs, state: State) {
   // Once per session (state.asked); a continuation a SIBLING Stop hook caused is judged, since what it rewrote is this
   // session's change too (hook-prelude.mts, the Stop chain - audit 2026-10-08 S1).
   if (docsOff('ask')) return;
-  // Background work out at a Stop may be a run this session started, which writes on past its span (a call moved to the background): sticky, read by claimedBySpan.
-  if (liveBackgroundWork(input)) markBackground(input.session_id, MAIN_ACTOR);
+  // The Stop closes the turn's run spans and notes live background work (noteStop): both read by claimedBySpan.
+  const stopAt = Date.now();
+  noteStop(input.session_id, MAIN_ACTOR, stopAt, liveBackgroundWork(input));
   if (docsSessionState.stopHeld(input) || state.asked || !state.snapshot) return;
   if (typeof docs.askRef !== 'function') return;
   // Nothing watched and no dead Scope: to name, nothing to ask: the tree diff it would pay for (47-261ms, every turn)
@@ -272,7 +273,6 @@ function stop(input: HookInput, root: string, docs: Docs, state: State) {
     // ... and only when the change falls inside one of its own run spans (recordRun, W2.3): a file a sibling session or the
     // user changed outside every run of this session is no change of this session's. A file with no mtime (deleted) or one
     // that cannot be read, and a state with no span, keep the old claim.
-    const stopAt = Date.now();
     const inRun = (f: string): boolean => {
       if (!main.ran) return false;
       let mtime = NaN;
