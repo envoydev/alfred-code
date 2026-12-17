@@ -19,7 +19,7 @@ File every `where | limit | revisit when` row a seat reported this run before th
 
 ## The close report
 
-The close opens with a **pending sweep** - anything undecided or unlanded is named as its own line or ask option, never dropped at the session's end (what counts: `references/close-out.md`'s `pending:` field). A flagged-but-unfixed bug also goes into the ledger or task docs BEFORE any note purge, so the purge cannot destroy its only record.
+The close opens with a **pending sweep** - anything undecided or unlanded is named as its own line or ask option, never dropped at the session's end (what counts: the `pending:` field below). A flagged-but-unfixed bug also goes into the ledger or task docs BEFORE any note purge, so the purge cannot destroy its only record.
 
 One block, no re-pasted plans or ledgers:
 

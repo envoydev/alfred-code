@@ -82,7 +82,7 @@ test('C20 5e550139#5 5e550140#7 5e550008#8: a sibling hand-off is printed as one
     assert.match(flat(read('stack/rules/alfred-docs-root.md')), /prints ONE fenced block: `Open in: <its root, absolute>`, then `Task card: <this card's absolute path> - section '<heading>'`/);
     assert.match(mech(), /prints it beside the card as the docs-root rule's hand-off block, ready to paste into the sibling's session/);
     assert.match(flat(read('stack/skills/capture-awareness/references/related-projects.md')), /the report prints it too, as the docs-root rule's hand-off block: its absolute card path lets that session read the whole card/);
-    assert.match(mech(), /printed as a paste-ready block, by the step mechanics' hand-off rules/);
+    assert.match(mech(), /printed as a paste-ready block, by the sibling hand-off rules above/);
 });
 
 test('C20 5e550070#4: the related-projects doc says where a card addressed to this repo sits', () => {
@@ -137,6 +137,10 @@ test('C20 5e550053#6: the small row names its reviewer and its done gate', () =>
 
 test('C20 5e550024#5 5e550040#4 5e550042#6: new scope after Completed is a new plan file or an ungated: line, never appended', () => {
     assert.match(mech(), /New scope arriving in-chat after `Completed:` is a NEW cycle in a NEW plan folder \(a completed plan takes no further write - it is a record, never appended to\) - re-enter step 1, or state in one `ungated: <why>` line/);
+});
+
+test('C20 5e550024#5: the task-solve body tells every size to read the new-scope rule before acting on it', () => {
+    assert.match(skill('task-solve'), /New scope after `Completed:`: read `references\/step-mechanics\.md`, 'New scope after Completed', before you act on it\./);
 });
 
 test('C20 5e550067#5: a reply for another session is drafted after the commit / publish answer', () => {

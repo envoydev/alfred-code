@@ -257,7 +257,7 @@ line names: a POINTER for the user to type, never a call.
    - 'Hold - push later' - nothing leaves this machine
    ```
 
-   New scope after `Completed:`: `references/step-mechanics.md`.
+   New scope after `Completed:`: read `references/step-mechanics.md`, 'New scope after Completed', before you act on it.
 
 ## Do not
 

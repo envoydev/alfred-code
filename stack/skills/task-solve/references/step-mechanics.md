@@ -174,7 +174,7 @@ another session waits for the commit / publish answer, so every id it quotes is 
 
 ## New scope after Completed - step 6
 
-New scope arriving in-chat after `Completed:` is a NEW cycle in a NEW plan folder (a completed plan takes no further write - it is a record, never appended to) - re-enter step 1, or state in one `ungated: <why>` line that the work runs outside the cycle; never build it on a casual 'yes, add it'. A change a sibling repo must follow is handed off as a FILE in THIS repo - a task card under `<docs-path>/work/cross-project-tasks/` - and printed as a paste-ready block, by the step mechanics' hand-off rules.
+New scope arriving in-chat after `Completed:` is a NEW cycle in a NEW plan folder (a completed plan takes no further write - it is a record, never appended to) - re-enter step 1, or state in one `ungated: <why>` line that the work runs outside the cycle; never build it on a casual 'yes, add it'. A change a sibling repo must follow is handed off as a FILE in THIS repo - a task card under `<docs-path>/work/cross-project-tasks/` - and printed as a paste-ready block, by the sibling hand-off rules above.
 
 ## Doc-drift surfaces - the step-6 close line
 

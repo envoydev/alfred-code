@@ -1,6 +1,6 @@
 # Token-Reduction Policy - lean work and report terseness
 
-Each dispatch brief stays lean and capability-wired: the seat's terseness discipline is `references/token-reduction.md`, and `references/capability-reuse.md` names the installed capability - house skill, documentation tools, navigation tools, handoff note - that removes a guess or a re-read.
+Each dispatch brief stays lean and capability-wired: the seat's terseness discipline is in this file, and `references/capability-reuse.md` names the installed capability - house skill, documentation tools, navigation tools, handoff note - that removes a guess or a re-read.
 
 Token reduction is a policy, not ad-hoc instructions repeated in every agent. Two disciplines do different jobs: lean work cuts unnecessary work and code (the big lever); report terseness cuts output verbosity (a smaller, selective lever). Both are inline-only, and for the same reason. Report terseness was the Caveman plugin until measurement showed that plugin's SessionStart hook never fired inside a dispatched seat, so it saved nothing in a multi-subagent flow while adding its descriptions to every context. Lean work came from a third-party plugin until 2026-09-12, when an audit measured 0 invocations across 115 sessions, a SubagentStart injection of ~1,310 tokens per seat for a ladder 34 agent bodies already carry in full, and a standing contradiction with the house rule banning shortcut markers in code comments. Both plugins are dropped; the seat bodies are the only home of the disciplines, under the house terms below.
 

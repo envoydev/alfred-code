@@ -43,7 +43,7 @@ The fresh-session guard held the capture at <N>k; a fresh session restarts at <M
 - 'Continue here' - the same Skill call again
 ```
 
-Round 1 over a current assessment may take it as the work list, through the reuse ask in `references/loop-mechanics.md`, put before the findings capture; the end-of-loop reconcile still runs in full.
+Round 1 over a current assessment may take it as the work list, through the reuse ask in `references/loop-mechanics.md` (that section only), put before the findings capture; the end-of-loop reconcile still runs in full.
 
 The findings capture's output is this loop's work list: `<docs-path>/quality/ARCHITECTURE-ASSESSMENT.md`'s Must-fix weaknesses - each with a remediation and a tier, small / substantial / structural; counts are outputs, never targets - the tier being the routing key. The Worth-knowing and Deliberate-tradeoff buckets are left alone - do not 'fix' a conscious choice, and a Must-fix entry you decline this round goes on the in-run declined set (step 2) rather than being re-asked about again before this run ends.
 
