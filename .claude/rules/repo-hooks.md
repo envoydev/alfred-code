@@ -1920,7 +1920,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     session's timeout marker and a note that it is no answer - no approval, consent or pick, re-ask when the user is
     back; the next answered ask or typed prompt clears the marker.
     THE SCORING'S LINES (mode-output-scoring, spec 2026-10-24 5.2 / 5.12; the switch a command since 2026-11-12):
-    `/alfred-code:mode:scoring on|off [level] [level [stall] | rounds <n> | <n>]` (`modeFlags`) writes
+    `/alfred-code:mode:scoring on|off [level] [level [stall] | rounds <n> | <n>] [floor]` (`modeFlags`; the last word `floor` writes `ALFRED_CODE_SCORING_FLOOR=1`, any other on or off line writes `0`) writes
     the mode block's `ALFRED_CODE_SCORING` (and `_LEVEL`, 60 to 100, `_ROUNDS`, 1 to 10, `_END`, `rounds` or `level`, and `_STALL`, 1 to 10 - none of the last four is seeded; the tail after on|off is a level, then `level [stall]`, `round(s) <n>` or a bare number for rounds, and anything else, a number out of range included, changes nothing and says why; `scoringTail`), counts for its own prompt, and is answered with the
     context's first line - `[mode] alfred-code: scoring <level> rounds <r>` (or `<level> level <s>`; `off (<level> rounds <r> kept)` when off), `[mode] scoring could not be saved:
     <why> - nothing changed` or `[mode] scoring is not available here: <reason>`; while on, every typed prompt - and a compaction's start, which drops injected text -

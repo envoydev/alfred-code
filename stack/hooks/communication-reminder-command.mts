@@ -129,12 +129,14 @@ function scoringNow(prelude: ModesPrelude, flags: ModeFlags | null, root: string
       return { ...state, flag: null, said: `[mode] the stall is a whole number from ${SCORING_STALL.min} to ${SCORING_STALL.max}${order} - nothing changed` };
     }
     const end = flags.end === 'level' || flags.end === 'rounds' ? flags.end : null;
+    const floor = flag === 'on' && flags.floor === true;
     const modeSettings = require('./mode-settings.mts') as ModeSettings;
     const written = modeSettings.writeModes(root, { ALFRED_CODE_SCORING: flag === 'on' ? '1' : '0', ...(level ? { ALFRED_CODE_SCORING_LEVEL: String(level) } : {}), ...(rounds ? { ALFRED_CODE_SCORING_ROUNDS: String(rounds) } : {}),
-      ...(end ? { ALFRED_CODE_SCORING_END: end } : {}), ...(stall ? { ALFRED_CODE_SCORING_STALL: String(stall) } : {}) });
+      ...(end ? { ALFRED_CODE_SCORING_END: end } : {}), ...(stall ? { ALFRED_CODE_SCORING_STALL: String(stall) } : {}),
+      ALFRED_CODE_SCORING_FLOOR: floor ? '1' : '0' });   // the floor word sets it; any other on or off line clears it
     if (written.why) return { ...state, flag: null, said: `[mode] scoring could not be saved: ${modeSettings.WHY[written.why]} - nothing changed` };
     if (written.changed) ledgerRow({ mode: 'probe', kind: 'scoring-flag', reason: `probe: scoring ${flag} saved to the mode file`, detail: { state: flag, level, rounds, end, stall } });
-    return { ...state, on: flag === 'on', level: level || state.level, rounds: rounds || state.rounds, end: end || state.end, stall: stall || state.stall, flag, saved: modeSettings.said(written), source: 'env' };   // this prompt wrote the child's own value
+    return { ...state, on: flag === 'on', level: level || state.level, rounds: rounds || state.rounds, end: end || state.end, stall: stall || state.stall, floor, flag, saved: modeSettings.said(written), source: 'env' };   // this prompt wrote the child's own value
   } catch { return null; }
 }
 // The guard level for this prompt: the saved ALFRED_CODE_GUARD_LEVEL the loader gave, then the typed word saved to the mode

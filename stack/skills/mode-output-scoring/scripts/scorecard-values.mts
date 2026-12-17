@@ -33,7 +33,7 @@ export function parseArgs(argv: string[]): Args {
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === undefined) continue;
-    if (a === '--self' || a === '--auto') { out[a.slice(2)] = true; continue; }
+    if (a === '--self' || a === '--auto' || a === '--floor') { out[a.slice(2)] = true; continue; }
     if (a.startsWith('--')) { out[a.slice(2)] = i + 1 < argv.length ? argv[++i] : ''; continue; }
     out._.push(a);
   }
@@ -56,3 +56,6 @@ export function safeSession(id: unknown): string {
 }
 export const slash = (p: string): string => p.split(path.sep).join('/');
 export const unique = <T,>(items: T[]): T[] => [...new Set(items)];
+
+// The grader's spend (W3.7): --spend when it is a whole number written in digits, else null.
+export const spendOf = (value: unknown): string | null => (typeof value === 'string' && /^\d+$/.test(value) ? value.replace(/^0+(?=\d)/, '') : null);

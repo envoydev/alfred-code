@@ -82,6 +82,8 @@ export const scoringRounds = (env: Env = process.env): number => wholeIn(envOf(e
 // How the scoring loop ends (R2): `level` or, for anything else, `rounds`; and the rounds in a row with no progress that stop `level`.
 export const scoringEnd = (env: Env = process.env): 'rounds' | 'level' => (String(envOf(env, 'SCORING_END') ?? '').trim().toLowerCase() === 'level' ? 'level' : 'rounds');
 export const scoringStall = (env: Env = process.env): number => wholeIn(envOf(env, 'SCORING_STALL'), 1, 10, 3);
+// The opt-in floor: `1` only; unset, empty or any other value is no floor.
+export const scoringFloor = (env: Env = process.env): boolean => String(envOf(env, 'SCORING_FLOOR') ?? '').trim() === '1';
 // The csv read case-insensitively and trimmed; a name outside the three is reported back. Unset, empty (an empty value is
 // unset, as layout.mts valueIn reads it) or a list naming no valid output is the catalog default, plan files only (B1,
 // 2026-11-03): all three names grade every output.
@@ -116,7 +118,7 @@ export function scoringState(root: string, sessionId: unknown, env: Env = proces
     const state: ScoringState = { usable: false, on: false, level: 80, rounds: 3, end: 'rounds', stall: 3, outputs: [...SCORING_AUTOMATIC], ignored: [], source: 'env', copy: null };
     try
     {
-        Object.assign(state, { level: scoringLevel(env), rounds: scoringRounds(env), end: scoringEnd(env), stall: scoringStall(env), ...scoringOutputs(env) });
+        Object.assign(state, { level: scoringLevel(env), rounds: scoringRounds(env), end: scoringEnd(env), stall: scoringStall(env), floor: scoringFloor(env), ...scoringOutputs(env) });
         state.source = scoringSource(root, env);
         if (standDown('communication-reminder', env, []) || partOff('communication-reminder', 'scoring', env)
             || standDown('guard-stop-contract', env, []) || partOff('guard-stop-contract', 'scoring', env)) return state;

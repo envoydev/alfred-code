@@ -13,7 +13,7 @@ export interface Wired { event: string; matcher: string; command: string }
 export interface PluginRow { event: string; matcher: string }
 export interface Call { event?: unknown; tool?: unknown; session?: unknown }
 export interface ModeFlags { commands: string[]; family: boolean; run: string[]; request: string; autoRun: string | null; scoring: string | null; compact: string | null; guardLevel: string | null; mode: string | null;
-    extra: boolean; flagOnly: boolean; old: string[]; level: string | null; rounds: string | null; end: string | null; stall: string | null }
+    extra: boolean; flagOnly: boolean; old: string[]; level: string | null; rounds: string | null; end: string | null; stall: string | null; floor: boolean | null }
 export interface Stamp { file: string; text: string; first: string; session: string; mtimeMs: number }
 export interface FlowTrack { closed?: boolean; slash?: boolean }
 export interface ToolInput { file_path?: unknown; path?: unknown; command?: unknown; [key: string]: unknown }
@@ -24,7 +24,7 @@ export interface BlockRecord { decision?: unknown; reason?: unknown; cls?: unkno
 export interface BlockOutput { hookEventName: 'PreToolUse'; permissionDecision: 'ask' | 'deny'; permissionDecisionReason: string; additionalContext?: string; updatedInput?: Payload }
 export interface Verdict { decision: string; said: string; hookSpecificOutput: BlockOutput }
 export interface ToolResult { found: boolean; isError?: boolean; text?: string }
-export interface ScoringState { usable: boolean; on: boolean; level: number; rounds: number; end: 'rounds' | 'level'; stall: number; outputs: string[]; ignored: string[]; source: string; copy: string | null }
+export interface ScoringState { usable: boolean; on: boolean; level: number; rounds: number; end: 'rounds' | 'level'; stall: number; floor?: boolean; outputs: string[]; ignored: string[]; source: string; copy: string | null }
 export interface ScanBudget { limits: { bytes: number; depth: number; gitJudged: number }; take(n: unknown): boolean; over(): boolean; deep(depth: number): boolean; judge(): boolean; readonly why: string; readonly bytes: number }
 export interface SnapshotLimits { files: number; bytes: number; total: number; kept: number; prefix: string }
 export interface SnapshotOptions { env?: Env | undefined; now?: number | undefined; toolUseId?: string | null | undefined; targets?: readonly string[] | null | undefined; limits?: SnapshotLimits | undefined }
@@ -48,7 +48,7 @@ export const MODE_LIKE_RE = /^--(?:mode-[a-z][a-z0-9-]*|auto-mode|score-(?:on|of
 // What follows `on` or `off` in the scoring command (R7): an optional level (digits), then an optional end - `level` with an
 // optional stall, `round` or `rounds` with a number, or a bare number (rounds). The caller judges each range; null is no
 // reading, which makes the line `extra` and switches nothing.
-export interface ScoringTail { level: string | null; rounds: string | null; end: string | null; stall: string | null }
+export interface ScoringTail { level: string | null; rounds: string | null; end: string | null; stall: string | null; floor: boolean }
 export const WALK_TAIL_BYTES = 2 * 1024 * 1024;
 export const isPlainObject = (value: unknown): value is Payload => value !== null && typeof value === 'object' && !Array.isArray(value);
 // A session id as a file or folder name: a separator, a space or any other character outside [\w.-] becomes `_`, and a

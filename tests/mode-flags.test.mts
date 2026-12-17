@@ -14,7 +14,7 @@ interface ModeFlags
 {
     commands: string[]; family: boolean; run: string[]; request: string; autoRun: string | null; scoring: string | null;
     compact: string | null; guardLevel: string | null; mode: string | null; extra: boolean; flagOnly: boolean; old: string[];
-    level: string | null; rounds: string | null; end: string | null; stall: string | null;
+    level: string | null; rounds: string | null; end: string | null; stall: string | null; floor: boolean | null;
 }
 interface Prelude
 {
@@ -33,7 +33,7 @@ interface Prelude
 const require = createRequire(import.meta.url);
 const { modeFlags, autoRunRefusal, runMarkerFile, runMarkerSkill, writeRunMarker, otherSessionLive, FLOW_FAMILY_RE } = require('../stack/hooks/hook-prelude.mts') as Prelude;
 
-const EMPTY: ModeFlags = { commands: [], family: false, run: [], request: '', autoRun: null, scoring: null, compact: null, guardLevel: null, mode: null, extra: false, flagOnly: false, old: [], level: null, rounds: null, end: null, stall: null };
+const EMPTY: ModeFlags = { commands: [], family: false, run: [], request: '', autoRun: null, scoring: null, compact: null, guardLevel: null, mode: null, extra: false, flagOnly: false, old: [], level: null, rounds: null, end: null, stall: null, floor: null };
 
 // The 2.2.0 old prefix, built at run time: the rename sweep fails any tracked file that spells an old name.
 const OLD_FLOW = ['alfred', 'task-solve'].join('-');
@@ -156,6 +156,23 @@ const ROWS: [string, Partial<ModeFlags>][] = [
     ['/alfred-code:mode:guard-level loud', { mode: 'guard-level', guardLevel: null, extra: true }],
     ['/alfred-code:mode:guard-level low now', { mode: 'guard-level', guardLevel: null, extra: true }],
     [`${SCORING} low`, { mode: 'scoring', scoring: null, extra: true }],
+    // W3.2: a last word `floor` (any case) is taken off first and read as the floor; anywhere else it is extra
+    [`${SCORING} on 90 floor`, { scoring: 'on', level: '90', end: null, rounds: null, stall: null, floor: true, extra: false }],
+    [`${SCORING} on 90 FLOOR`, { scoring: 'on', level: '90', floor: true, extra: false }],
+    [`${SCORING} on 90`, { scoring: 'on', level: '90', floor: false, extra: false }],
+    [`${SCORING} on`, { scoring: 'on', level: null, floor: false, extra: false }],
+    [`${SCORING} off`, { scoring: 'off', floor: false, extra: false }],
+    [`${SCORING} on floor`, { scoring: 'on', level: null, rounds: null, end: null, floor: true, extra: false }],
+    [`${SCORING} on 90 level 3 floor`, { scoring: 'on', level: '90', end: 'level', stall: '3', floor: true, extra: false }],
+    [`${SCORING} on 90 rounds 4 floor`, { scoring: 'on', level: '90', end: 'rounds', rounds: '4', floor: true, extra: false }],
+    [`${SCORING} on 90 floor floor`, { scoring: null, floor: null, extra: true }],
+    [`${SCORING} off floor`, { scoring: null, floor: null, extra: true }],
+    [`${SCORING} off 90 floor`, { scoring: null, floor: null, extra: true }],
+    [`${SCORING} floor`, { scoring: null, floor: null, extra: true }],
+    [`${SCORING} on floor 90`, { scoring: null, floor: null, extra: true }],
+    [`${SCORING} on 90 floor 3`, { scoring: null, floor: null, extra: true }],
+    [`${AUTO} on floor`, { autoRun: null, floor: null, extra: true }],
+    [`${AUTO} on`, { autoRun: 'on', floor: null, extra: false }],
 ];
 
 test('modeFlags: a mode command line switches, a retired flag only lands in `old`, and nothing else is read', () => {

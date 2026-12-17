@@ -131,6 +131,16 @@ test('the scoring end and stall are mode keys: written as typed, removed on null
     M.writeModes(root, { [K('SCORING_END')]: null }, ENV);
     assert.deepStrictEqual(obj(root).env, { MY_KEY: 'keep' });
 });
+test('the scoring floor is a mode key: written as typed, removed on null, the user\'s own keys kept', () =>
+{
+    const root = P();
+    put(root, { env: { MY_KEY: 'keep' } });
+    assert.ok(layout.MODE_KEYS.includes(K('SCORING_FLOOR')));
+    M.writeModes(root, { [K('SCORING_FLOOR')]: '1' }, ENV);
+    assert.deepStrictEqual(obj(root).env, { MY_KEY: 'keep', [K('SCORING_FLOOR')]: '1' });
+    M.writeModes(root, { [K('SCORING_FLOOR')]: null }, ENV);
+    assert.deepStrictEqual(obj(root).env, { MY_KEY: 'keep' });
+});
 test('the table of 3.4', () =>
 {
     const root = P();

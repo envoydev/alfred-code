@@ -29,7 +29,7 @@ S="${CLAUDE_SKILL_DIR}/scripts/scorecard.js"
 node "$S" start --root "${CLAUDE_PROJECT_DIR}" --session "${CLAUDE_SESSION_ID}" --slug <slug> --output <output>
 ```
 
-Read the settings off the injected line and pass them to `start` and to every `next` (the `grade` call takes `--level` alone): `--level <n>` is the number after `scoring`; `--end rounds --rounds <r>` where it says `rounds <r>`; `--end level --stall <s>` where it says `level <s>`. The script defaults to rounds 3 where none is passed.
+Read the settings off the injected line and pass them to `start` and to every `next` (the `grade` call takes `--level` alone): `--level <n>` is the number after `scoring`; `--end rounds --rounds <r>` where it says `rounds <r>`; `--end level --stall <s>` where it says `level <s>`. The script defaults to rounds 3 where none is passed. A level the user states as a minimum ('90 is the minimum') is pointed at the `floor` word: `/alfred-code:mode:scoring on <level> floor`.
 
 Every later call passes the same `--root`, `--session` and `--slug`.
 
@@ -39,7 +39,7 @@ Every later call passes the same `--root`, `--session` and `--slug`.
 4. Write the draft with the Write tool to the printed `draft:` path - round 0 the original, each later round the revision.
 5. Dispatch ONE new output-scoring seat per grade, exactly as the roster spells it - never a fork, never resumed, never told an earlier score, a finding or that this is a revision, and a brief names no file of the plan folder but the draft. The brief names the `task.md` path, the `inputs.md` path, the rubric path, the draft path, the seat's return format, and as its last line `score-file: <the printed score-file path>`. The hand-back hook writes the score file with its seal; never write or edit one. In an interactive session the seat runs in the background: the turn that dispatches it ends with the one line `Scoring <output> - the grader is running` and releases nothing; the loop resumes at the completion notification, and a message the user types meanwhile is answered without releasing the output. A seat that returns in the foreground hands its report back in the same turn: go on to step 6.
 6. `node "$S" grade <score file> --output <output> --level <n>`, the level from the injected line. Exit 2 (malformed) or 3 (no seal, or a broken one) is a failed grade: the Fallback's retry.
-7. `node "$S" next --root ... --session ... --slug <slug> --level <n> --rounds <r>` (or `--end level --stall <s>`), plus `--auto` whenever auto-run is on - the line names auto-run, or an `auto-run: on` line is in context - and do exactly what its first line says:
+7. `node "$S" next --root ... --session ... --slug <slug> --level <n> --rounds <r>` (or `--end level --stall <s>`), plus `--auto` whenever auto-run is on - the line names auto-run, or an `auto-run: on` line is in context - plus `--floor` where the injected line ends `floor`, and `--spend <the grader's total tokens from the Agent result's usage line>`; then do exactly what its first line says:
    - `release <id>` - the pass below; where a `Fix before release:` line follows, step 8 first, ungraded;
    - `revise` - step 8, then `start` again (a new round), step 4 and step 5; a `From:` line under it names an earlier, higher-scoring draft and its findings - the revision starts from that draft and those findings, never the lower last one;
    - `fix <id>` - step 8 over the findings its `Fixable:` line names, then `start` (a new round), step 4 and step 5;

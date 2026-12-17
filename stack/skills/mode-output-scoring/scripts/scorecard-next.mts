@@ -3,8 +3,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Args, FixOutcome, GradedRound, Round } from './scorecard-types.mts';
 import { ID_RE, MIN_RISE, OUTPUTS, SELF_HELD } from './scorecard-constants.mts';
-import { fail, hasOwnKey, present } from './scorecard-values.mts';
-import { endOf, isFile, levelOf, readLog, roundsOf, rubricFrom, slugContext, stallOf } from './scorecard-effects.mts';
+import { fail, hasOwnKey, present, spendOf } from './scorecard-values.mts';
+import { endOf, floorOf, isFile, levelOf, readLog, roundsOf, rubricFrom, slugContext, stallOf } from './scorecard-effects.mts';
 import { bestOf, fixBeforeRelease, flatRun, hasGrade, newestAttempt, roundsIn, rubricNameOf, writeScoring } from './scorecard-rounds.mts';
 
 export function runNext(args: Args): number {
@@ -20,10 +20,14 @@ export function runNext(args: Args): number {
   // `level` mode (R2): no run cap, it stops on a pass or a stall; an output that runs once (inline-plan) is always `rounds` mode.
   const levelMode = OUTPUTS[outputName].runs !== 1 && endOf(args.end, process.env, ctx.root) === 'level';
   const stallAt = stallOf(args.stall, process.env, ctx.root);
+  const floor = floorOf(args.floor, process.env, ctx.root);
+  // the grader's spend (W3.7), shown on each Scored line when the call passes it as a whole number of tokens
+  const spend = spendOf(args.spend);
+  const spent = spend === null ? '' : ` - grader ${spend} tokens`;
   const runs = log.grades.length;
   const attemptOf = (id: string): number => (log.grades.find((g) => g.id === id) || { attempt: newestAttempt(log) }).attempt;
   const roundNamed = (id: string): Round | null => roundsIn(ctx, log, attemptOf(id), rubric, level).find((r) => r.id === id) || null;
-  const scored = (r: Round, mark?: string): string => `Scored: ${r.value}/100 (level ${level}) - ${mark ? `${mark} - ` : ''}${runs} run(s) - ${r.self ? 'SELF' : 'independent'} - ${log.output}`;
+  const scored = (r: Round, mark?: string): string => `Scored: ${r.value}/100 (level ${level}) - ${mark ? `${mark} - ` : ''}${runs} run(s) - ${r.self ? 'SELF' : 'independent'} - ${log.output}${spent}`;
   const openLine = (r: Round): string[] => (r.open.length ? [`Open: ${r.open.join('; ')}`] : []);
   const released = (r: Round): string[] => [scored(r, log.accepted ? 'accepted below the level' : ''), ...openLine(r)];
   // After a `fixing` mark (the user's ruling, 2026-10-25): the revision goes out only when it passes with fewer MATERIAL
@@ -47,7 +51,7 @@ export function runNext(args: Args): number {
   const withheld = (r: GradedRound, stopped = ''): string[] => [
     `Ceiling: ${r.ceiling}/100 (level ${level}) - ${r.selfHeld ? [SELF_HELD, ...r.needs].join('; ') : r.needs.length ? r.needs.join('; ') : stopped && (levelMode || r.ceiling > r.value) ? stopped : 'nothing closable left'}`,
     `Findings: ${r.blocked.length} BLOCKER, ${r.open.length} MATERIAL`,
-    `Scored: ${r.value}/100 (level ${level}) - NOT PASSED after ${runs} run(s) - withheld at ${r.draft}`,
+    `Scored: ${r.value}/100 (level ${level}) - NOT PASSED after ${runs} run(s) - withheld at ${r.draft}${spent}`,
   ];
   const out: string[] = [];
   let named: Round | null = null;
@@ -111,8 +115,11 @@ export function runNext(args: Args): number {
         const action = attempt === 1 ? 'ask-continue' : 'withhold-final';
         // the recommendation is the script's, never the model's (R19); under --auto the user is away, so it is always accept (R4):
         // the skill applies one ungraded fix pass over every finding, then releases marked
+        // the floor (W3.2) never recommends accept below the level: revise while the ceiling reaches it and the scores still move, then keep
+        const floorKeep = floor && !(action === 'ask-continue' && best.ceiling >= level && flatRun(graded) < stallAt);
         let choice: string;
-        if (args.auto) choice = 'accept';
+        if (floor) choice = floorKeep ? 'keep' : 'revise';
+        else if (args.auto) choice = 'accept';
         else if (action === 'withhold-final') choice = best.blocker ? 'keep' : 'accept';
         else if (best.needs.length && !best.selfHeld) choice = 'answer';
         else if (!best.blocker) choice = 'accept';
@@ -121,7 +128,7 @@ export function runNext(args: Args): number {
         if (log.newest !== mark) fs.appendFileSync(ctx.logFile, `${mark}\n`);
         const stopped = levelMode ? `the score did not improve for ${stallAt} rounds` : used >= cap ? 'the run cap is reached' : !gained ? `the last revision rose by under ${MIN_RISE}`
           : last.ceiling < level ? 'the ceiling is under the level' : `under ${MIN_RISE} points closable`;
-        out.push(`${action} ${best.id} recommend ${choice}`, ...withheld(best, stopped), ...(args.auto ? fixBeforeRelease(best, ['BLOCKER', 'MATERIAL', 'MINOR']) : []));
+        out.push(`${action} ${best.id} recommend ${choice}`, ...withheld(best, stopped), ...(floorKeep ? [`Floor: ${best.value}/100 is under the floor of ${level} - keep: the output is withheld, failed work`] : []), ...(args.auto && !floor ? fixBeforeRelease(best, ['BLOCKER', 'MATERIAL', 'MINOR']) : []));
       }
     }
   }

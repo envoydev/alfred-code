@@ -82,9 +82,9 @@ test('planPageOn: only 0 after a trim is off', () =>
     assert.strictEqual(layout.planPageOn({ ALFRED_CODE_PLAN_PAGE: 'false' }), true);
     assert.strictEqual(layout.planPageOn({ ALFRED_CODE_PLAN_PAGE: 'off' }), true);
 });
-test('MODE_KEYS: the eight, AUTO_RUN outside VARIABLE_KEYS, the other seven inside', () =>
+test('MODE_KEYS: the nine, AUTO_RUN outside VARIABLE_KEYS, the other eight inside', () =>
 {
-    assert.deepStrictEqual(layout.MODE_KEYS, [K('AUTO_RUN'), K('AUTO_COMPACT'), K('SCORING'), K('SCORING_LEVEL'), K('SCORING_ROUNDS'), K('SCORING_END'), K('SCORING_STALL'), K('GUARD_LEVEL')]);
+    assert.deepStrictEqual(layout.MODE_KEYS, [K('AUTO_RUN'), K('AUTO_COMPACT'), K('SCORING'), K('SCORING_LEVEL'), K('SCORING_ROUNDS'), K('SCORING_END'), K('SCORING_STALL'), K('SCORING_FLOOR'), K('GUARD_LEVEL')]);
     assert.ok(!layout.VARIABLE_KEYS.includes(K('AUTO_RUN')));
     for (const k of layout.MODE_KEYS.slice(1)) assert.ok(layout.VARIABLE_KEYS.includes(k), k);
 });
@@ -504,6 +504,7 @@ test('A10: every catalog row\'s reader resolves its default with no file, no set
         SCORING_ROUNDS: (e) => prelude.scoringRounds(e),
         SCORING_END: (e) => prelude.scoringEnd(e),
         SCORING_STALL: (e) => String(prelude.scoringStall(e)),
+        SCORING_FLOOR: (e) => String(prelude.scoringFloor(e)),
         HISTORY: (e) => history.historyCount(prelude.envOf(e, 'HISTORY')),
         CONTEXT_WINDOW_FOR_1M: (e) => freshAt(K('CONTEXT_WINDOW_FOR_1M'), e),
         CONTEXT_WINDOW_FOR_300K: (e) => freshAt(K('CONTEXT_WINDOW_FOR_300K'), e),

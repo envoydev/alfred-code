@@ -31,7 +31,7 @@ export function workspaceOn({ env = {}, projectRoot }: { env?: Env | undefined, 
 export const VARIABLE_KEYS = Object.freeze([
     'ALFRED_CODE_DOCS_VERSIONING', 'ALFRED_CODE_INSTRUMENT', 'ALFRED_CODE_CORRECTION_NUDGE', 'ALFRED_CODE_TURN_CHECK',
     'ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_OUTPUTS', 'ALFRED_CODE_SCORING_ROUNDS',
-    'ALFRED_CODE_SCORING_END', 'ALFRED_CODE_SCORING_STALL',
+    'ALFRED_CODE_SCORING_END', 'ALFRED_CODE_SCORING_STALL', 'ALFRED_CODE_SCORING_FLOOR',
     'ALFRED_CODE_HISTORY', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K',
     'ALFRED_CODE_CONTEXT_WINDOW_FOR_200K', 'ALFRED_CODE_CONTEXT_WINDOW_DEFAULT', 'ALFRED_CODE_AUTO_COMPACT',
     'ALFRED_CODE_MAXIMUM_RUN_AGENTS', 'ALFRED_CODE_MEMORY', 'ALFRED_CODE_FRESH_SESSION_AFTER_HOURS',
@@ -41,9 +41,9 @@ export const VARIABLE_KEYS = Object.freeze([
 const VARIABLE_SET = new Set(VARIABLE_KEYS);
 // The auto-run mode key, no variable (the loader never reads it) - the one home of its name in this file and in mode-settings.mts.
 export const AUTO_RUN_KEY = 'ALFRED_CODE_AUTO_RUN';
-// The eight keys the mode commands switch, kept in the mode file (modeFile).
+// The nine keys the mode commands switch, kept in the mode file (modeFile).
 export const MODE_KEYS = Object.freeze([AUTO_RUN_KEY, 'ALFRED_CODE_AUTO_COMPACT', 'ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_ROUNDS',
-    'ALFRED_CODE_SCORING_END', 'ALFRED_CODE_SCORING_STALL', 'ALFRED_CODE_GUARD_LEVEL']);
+    'ALFRED_CODE_SCORING_END', 'ALFRED_CODE_SCORING_STALL', 'ALFRED_CODE_SCORING_FLOOR', 'ALFRED_CODE_GUARD_LEVEL']);
 const MODE_SET = new Set(MODE_KEYS);
 // until 4.0.0: the four keys 3.11.0 renamed are read as their new key wherever that key has no value in the same file
 // (a tracked file a teammate has not updated yet); new key -> old key.

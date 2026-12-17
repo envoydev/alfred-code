@@ -168,3 +168,24 @@ test('SESSION_ID_RE: an id that can join a path - a UUID, never a separator or .
     assert.ok(SESSION_ID_RE.test('sess-12'));
     for (const bad of ['', '../x', 'a/b', 'a\\b', '.hidden', '-x', 'x'.repeat(129)]) assert.ok(!SESSION_ID_RE.test(bad), bad);
 });
+
+// W3.2: a last word `floor` of a scoring line is taken off before the level, rounds and end are read; anywhere else it makes the line extra.
+test('modeFlags reads the floor word of a scoring line', () => {
+    const { modeFlags } = prelude;
+    const read = (line: string) => { const f = modeFlags(`/alfred-code:mode:scoring ${line}`); return { scoring: f.scoring, level: f.level, rounds: f.rounds, end: f.end, stall: f.stall, floor: f.floor, extra: f.extra }; };
+    assert.deepStrictEqual(read('on 90 floor'), { scoring: 'on', level: '90', rounds: null, end: null, stall: null, floor: true, extra: false });
+    assert.deepStrictEqual(read('on 90 FLOOR'), { scoring: 'on', level: '90', rounds: null, end: null, stall: null, floor: true, extra: false });
+    assert.deepStrictEqual(read('on 90'), { scoring: 'on', level: '90', rounds: null, end: null, stall: null, floor: false, extra: false });
+    assert.deepStrictEqual(read('on floor'), { scoring: 'on', level: null, rounds: null, end: null, stall: null, floor: true, extra: false });
+    assert.deepStrictEqual(read('on 90 level 3 floor'), { scoring: 'on', level: '90', rounds: null, end: 'level', stall: '3', floor: true, extra: false });
+    assert.deepStrictEqual(read('on 90 rounds 4 floor'), { scoring: 'on', level: '90', rounds: '4', end: 'rounds', stall: null, floor: true, extra: false });
+    assert.strictEqual(read('on 90 floor floor').extra, true);
+    assert.strictEqual(read('off floor').extra, true);
+    assert.strictEqual(read('off floor').scoring, null);
+    assert.strictEqual(read('floor').extra, true);
+    assert.strictEqual(read('on floor 90').extra, true);
+    assert.strictEqual(read('on 90 floor 3').extra, true);
+    assert.strictEqual(read('off').floor, false);
+    assert.strictEqual(modeFlags('/alfred-code:mode:auto-run on').floor, null);
+    assert.strictEqual(modeFlags('/alfred-code:mode:auto-run on floor').extra, true);
+});

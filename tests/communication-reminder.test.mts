@@ -979,3 +979,20 @@ test('status: the scorer field names the end and the stall only in level mode, s
     typed('sc2', `${SCORING} on 90 rounds 4`);
     assert.deepStrictEqual(statusRead('sc2').scorer, { on: true, level: 90, rounds: 4 });
 });
+
+// W3.2: the scoring floor is a ninth mode key, written by the typed line's last word `floor` (1) and cleared by any other on or off line (0).
+test('v2 scoring on 90 floor: the floor is stored, the line and the next prompt name it, a plain on clears it', () => { seedSkillCopy();
+    const m = outOf('s1', '/alfred-code:mode:scoring on 90 floor');
+    assert.deepStrictEqual(pick(modeOf().env, ['ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_FLOOR']), { ALFRED_CODE_SCORING: '1', ALFRED_CODE_SCORING_LEVEL: '90', ALFRED_CODE_SCORING_FLOOR: '1' });
+    assert.match(lineOf(m), /^\[mode\] alfred-code: scoring 90 rounds 3 floor$/);
+    assert.match(outOf('s9', 'hello').hookSpecificOutput.additionalContext, / alfred-code: scoring 90 rounds 3 floor \(env\) - /);
+    outOf('s1', '/alfred-code:mode:scoring on 90');
+    assert.strictEqual(modeOf().env.ALFRED_CODE_SCORING_FLOOR, '0');
+    assert.match(lineOf(outOf('s1', '/alfred-code:mode:scoring on 90')), /^\[mode\] alfred-code: scoring 90 rounds 3$/);
+    outOf('s1', '/alfred-code:mode:scoring on 90 floor'); outOf('s1', '/alfred-code:mode:scoring off');
+    assert.strictEqual(modeOf().env.ALFRED_CODE_SCORING_FLOOR, '0', 'off clears it too'); });
+test('v2 scoring on floor saves the floor with the level it already has', () => { seedSkillCopy(); outOf('s1', '/alfred-code:mode:scoring on 75');
+    assert.match(lineOf(outOf('s1', '/alfred-code:mode:scoring on floor')), /^\[mode\] alfred-code: scoring 75 rounds 3 floor$/);
+    assert.deepStrictEqual(pick(modeOf().env, ['ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_FLOOR']), { ALFRED_CODE_SCORING_LEVEL: '75', ALFRED_CODE_SCORING_FLOOR: '1' }); });
+for (const text of ['scoring on 90 floor floor', 'scoring off floor', 'scoring on floor 90']) test(`v2 ${text} is extra: nothing written, no [mode] line from the scoring hook`, () => { const before = rawMode();
+    assert.strictEqual(lineOf(outOf('s1', `/alfred-code:mode:${text}`)), ''); assert.strictEqual(rawMode(), before); });

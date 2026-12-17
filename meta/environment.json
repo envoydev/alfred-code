@@ -151,6 +151,20 @@
       }
     },
     {
+      "key": "ALFRED_CODE_SCORING_FLOOR",
+      "default": "0",
+      "ask": false,
+      "seed": false,
+      "what": "mode-output-scoring: the opt-in floor. `1` makes the level a minimum: below it the loop revises while the ceiling reaches the level and the scores still move, then keeps the output withheld as failed work, and never recommends accepting it. Anything else, or unset, is no floor. Never seeded. `/alfred-code:mode:scoring on 90 floor` saves it in the checkout's mode file, which outranks this variable; any other `on` or `off` line clears it.",
+      "validate": {
+        "type": "enum",
+        "values": [
+          "0",
+          "1"
+        ]
+      }
+    },
+    {
       "key": "ALFRED_CODE_HISTORY",
       "default": "3",
       "former_defaults": [

@@ -80,7 +80,7 @@ test('the mode commands: user-typed only, on|off (a level word for guard-level),
         const body = text.slice(text.indexOf('\n---\n', 4) + 5);
         assert.match(fm, /^disable-model-invocation: true$/m, `${name}: only the user types it`);
         // mode commands v2 stage 3: scoring takes a level, then the rounds, after on|off
-        const hint = { scoring: /^argument-hint: on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\]$/m, 'guard-level': /^argument-hint: high\|medium\|low$/m }[name] || /^argument-hint: on\|off$/m;
+        const hint = { scoring: /^argument-hint: on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\] \[floor\]$/m, 'guard-level': /^argument-hint: high\|medium\|low$/m }[name] || /^argument-hint: on\|off$/m;
         assert.match(fm, hint, `${name}: the argument hint`);
         assert.match(fm, new RegExp(`^description: .*/alfred-code:mode:${name} ${typed}`, 'm'), `${name}: the description names the typed form`);
         assert.ok(body.split('\n').filter((l) => l.trim()).length <= 12, `${name}: a body of at most 12 lines`);
@@ -2185,8 +2185,8 @@ test('validate and configure: a failed or timed-out probe offers nothing, and IN
 });
 
 // variables.js set refuses a mode key and drops the whole call, so validate reports each `mode` row as a mode with its
-// command in step 8 (the view prints it), and where step 10 builds the one set call names the eight MODE keys and keeps each out of it (configure.md does the same).
-test('validate: the eight mode keys are reported as modes with their command and kept out of the variables.js set call', () => {
+// command in step 8 (the view prints it), and where step 10 builds the one set call names the nine MODE keys and keeps each out of it (configure.md does the same).
+test('validate: the nine mode keys are reported as modes with their command and kept out of the variables.js set call', () => {
     const body = cmdBody('validate');
     const step8 = flat((/## 8\. Environment[\s\S]*?\n## 9\./.exec(body) ?? [])[0] ?? '');
     const step10 = flat((/## 10\. Apply[\s\S]*?apply-plan\.js/.exec(body) ?? [])[0] ?? '');

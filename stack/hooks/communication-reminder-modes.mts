@@ -32,7 +32,7 @@ export function scoringFrom(root: string, on: boolean): string {
 // The scoring in the user's words (2026-12-13), the number after `scoring` being the level: `90 rounds 5`, or `90 level 3` in
 // `level` mode (its stall count). A prelude older than this hook gives no end, which reads as rounds. Every line that carries
 // it opens with the `alfred-code:` label, so it is never read as the claude-kit `kit status:` line.
-export const scoringWords = (s: Pick<ScoringState, 'level' | 'rounds'> & Partial<Pick<ScoringState, 'end' | 'stall'>>): string => (s.end === 'level' ? `${s.level} level ${s.stall ?? 3}` : `${s.level} rounds ${s.rounds}`);
+export const scoringWords = (s: Pick<ScoringState, 'level' | 'rounds'> & Partial<Pick<ScoringState, 'end' | 'stall' | 'floor'>>): string => `${s.end === 'level' ? `${s.level} level ${s.stall ?? 3}` : `${s.level} rounds ${s.rounds}`}${s.floor ? ' floor' : ''}`;
 export function scoringOnLine(prelude: ModesPrelude, s: ScoringState, auto: boolean): string {
   return `alfred-code: scoring ${scoringWords(s)} (${s.source}${auto ? ', auto-run' : ''}) - load mode-output-scoring before releasing a ${scoringPhrases(prelude, s.outputs)}; /alfred-code:mode:scoring off stops it`;
 }

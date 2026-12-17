@@ -25,10 +25,17 @@ const GUARD_LEVEL_WORDS = Object.freeze(['high', 'medium', 'low']);   // the one
 const COMMAND_TOKEN_RE = /^\/[A-Za-z0-9:_-]+$/;
 const COMMAND_GROUP_MAX = 6;
 export const commandSkill = (command: unknown): string => bareSkill(String(command).replace(/^\//, ''));
+// A last word `floor` (any case) is taken off first and read as the floor; the rest is read as before. Anywhere else it fails the parse.
 function scoringTail(words: string[]): ScoringTail | null
 {
+    const floor = words.length > 0 && words[words.length - 1]?.toLowerCase() === 'floor';
+    const tail = scoringLevels(floor ? words.slice(0, -1) : words);
+    return tail && { ...tail, floor };
+}
+function scoringLevels(words: string[]): Omit<ScoringTail, 'floor'> | null
+{
     const digits = (w: string | undefined): w is string => w !== undefined && /^\d+$/.test(w);
-    const tail: ScoringTail = { level: null, rounds: null, end: null, stall: null };
+    const tail: Omit<ScoringTail, 'floor'> = { level: null, rounds: null, end: null, stall: null };
     const [head, ...rest] = words;
     if (digits(head)) tail.level = head;
     else if (head !== undefined) rest.unshift(head);
@@ -44,7 +51,7 @@ function scoringTail(words: string[]): ScoringTail | null
 export function modeFlags(text: unknown): ModeFlags
 {
     const flags: ModeFlags = { commands: [], family: false, run: [], request: '', autoRun: null, scoring: null, compact: null, guardLevel: null, mode: null, extra: false, flagOnly: false,
-        old: [], level: null, rounds: null, end: null, stall: null };
+        old: [], level: null, rounds: null, end: null, stall: null, floor: null };
     if (typeof text !== 'string') return flags;
     const tagged = /<command-name>\s*\/?([^<\s]+)\s*<\/command-name>/.exec(text);
     const line = tagged ? `/${tagged[1]} ${(/<command-args>([\s\S]*?)(?:<\/command-args>|$)/.exec(text) || [])[1] || ''}` : text;
@@ -57,12 +64,12 @@ export function modeFlags(text: unknown): ModeFlags
         const modeName = mode[1] ?? '';
         // scoring alone takes more after on or off - a level, then an end (scoringTail); the caller judges each range
         const tail = /^scoring$/i.test(modeName) && tokens.length >= 3 ? scoringTail(tokens.slice(2).map((t) => t[0])) : null;
-        const { level = null, rounds = null, end = null, stall = null } = tail ?? {};
+        const { level = null, rounds = null, end = null, stall = null, floor = false } = tail ?? {};
         const word = tokens.length === 2 || tail ? wordAt(1).toLowerCase() : '';
         const isGuardLevel = /^guard-level$/i.test(modeName);
         const plain = isGuardLevel ? GUARD_LEVEL_WORDS.includes(word) : word === 'on' || word === 'off';
-        Object.assign(flags, { commands: [wordAt(0)], family: true, flagOnly: true, mode: modeName.toLowerCase(), extra: tokens.length > 1 && !plain });
-        if (!flags.extra && word) Object.assign(flags, { [MODE_FIELD[modeName.toLowerCase()] ?? '']: word, level, rounds, end, stall });
+        Object.assign(flags, { commands: [wordAt(0)], family: true, flagOnly: true, mode: modeName.toLowerCase(), extra: tokens.length > 1 && (!plain || (floor && word === 'off')) });
+        if (!flags.extra && word) Object.assign(flags, { [MODE_FIELD[modeName.toLowerCase()] ?? '']: word, level, rounds, end, stall, floor: /^scoring$/i.test(modeName) ? floor : null });
         return flags;
     }
     let i = 0;

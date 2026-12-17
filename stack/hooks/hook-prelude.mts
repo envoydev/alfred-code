@@ -99,7 +99,7 @@ export function compactCause(input?: Payload | null, env: Env = process.env, fla
 export { CORE_PLUGIN, PROTECTIVE, SCORING_SKILLS, MODE_LIKE_RE, safeSession } from './hook-prelude-constants.mts';
 export { yieldToCopiedTwin, useSession, writeTwinSnapshot, INSTALL_RECORDS, checkoutsOf, neverSetUp, canAsk, guardMode } from './hook-prelude-twin.mts';
 export { envOf, HOOK_PROFILES, hookProfile, profileOff, HOOK_RENAMED, hookDisabled, PART_SWITCHES, partOff } from './hook-prelude-gates.mts';
-export { switchOn, proseOf, skillCopyState, oursLoadable, SCORING_PHRASES, scoringLevel, scoringRounds, scoringEnd, scoringStall,
+export { switchOn, proseOf, skillCopyState, oursLoadable, SCORING_PHRASES, scoringLevel, scoringRounds, scoringEnd, scoringStall, scoringFloor,
     scoringOutputs, scoringHeldFile, scoringNotedFile, scoringState, STACK_RE, stackNamed, PLAN_READERS, producerMarks,
     sweepScoringFolders } from './hook-prelude-scoring.mts';
 export { IDLE_GAP_MS, SESSION_ID_RE, idleFloor, isIdleNotice, localOnlyRow, idleByTiming, unreadable, SHORT_LIVED_MAX_S,
