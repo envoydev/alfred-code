@@ -46,7 +46,7 @@ in the same step as the gate block, ahead of the ask. A plan whose cards own the
 it one card after another loses time and buys no quality. A fixed default is not a recommendation. Agents and serial-seats modes exist only where subagent dispatch is
 available; where it is not, the ask offers session only and says so.
 
-Where this session's chat already holds the user's answer to the same stop - design mode, reviewer, gate; the stop is its ask template's first line - the next run takes it as the default: state the pick in one line and go on. Ask again when the flow's size label (`Size: <trivial|spike|bounded|architectural>`) differs from the earlier run's, or the user's words name another choice. A pick you no longer see after a compaction is asked again. The step-3 approval ask is never defaulted: a reused build mode only moves its mark, and the user still answers.
+Where this session's chat already holds the user's answer to the same stop - design mode, reviewer; the stop is its ask template's first line - the next run takes it as the default: state the pick in one line and go on. Ask again when the flow's size label (`Size: <trivial|spike|bounded|architectural>`) differs from the earlier run's, or the user's words name another choice. A pick you no longer see after a compaction is asked again. The step-3 approval ask is never defaulted: a reused build mode never answers it, the mark stays the mode-fit verdict's, and the user still answers.
 
 ## The APPROVAL stamp - writing it, and its lifetime
 

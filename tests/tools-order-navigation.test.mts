@@ -220,6 +220,15 @@ test('the navigation rule names a shell grep, git grep and rg over code as the g
 test('step-mechanics: the approval ask is never defaulted and a reused reviewer pick is never skip', () =>
 {
     const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'task-solve', 'references', 'step-mechanics.md'), 'utf8').replace(/\s+/g, ' ');
-    assert.ok(text.includes('The step-3 approval ask is never defaulted: a reused build mode only moves its mark, and the user still answers.'), 'approval ask');
+    assert.ok(text.includes('The step-3 approval ask is never defaulted: a reused build mode never answers it, the mark stays the mode-fit verdict\'s, and the user still answers.'), 'approval ask');
     assert.ok(text.includes('a reused pick is never `skip`'), 'skip');
+    assert.ok(text.includes('the same stop - design mode, reviewer; the stop is'), 'the list names no gate');
+    assert.ok(!/design mode, reviewer, gate/.test(text), 'gate is not a defaulted stop');
+});
+test('design-mode: the session-pick default names no gate and never reaches the approval ask', () =>
+{
+    const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'task-design', 'references', 'design-mode.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.ok(text.includes('the same stop - design mode, reviewer; the stop is'), 'the list names no gate');
+    assert.ok(!/design mode, reviewer, gate/.test(text), 'gate is not a defaulted stop');
+    assert.ok(text.includes('The step-3 approval ask is never defaulted: an earlier pick never answers it, and the user still answers.'), 'approval ask');
 });
