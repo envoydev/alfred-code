@@ -9,6 +9,7 @@ import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, reviewsNotRun, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted } from './guard-ungated-commit-steps-2.mts';
 import { git, receiptRead, receiptWrite, quoteTyped, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 import { changedSince, editedAfterReview, batchProblem, receiptOpts, sessionStartMs, commitScope, commitSet, commitSetOn, barBase } from './guard-ungated-commit-steps-3.mts';
+import { findingsProblem } from './guard-ungated-commit-findings.mts';
 
 // One judge, two routes. The receipt written as its own file and the receipt written inside the
 // same command as the act are the SAME document, so they answer to the same contract - otherwise
@@ -199,6 +200,9 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
       r.problem = `${fnd && fnd.replace(/[-:\s]/g, '') ? `findings: ${fnd.slice(0, 60)} skips the review with no quoted waiver` : 'no findings: line'} - a commit receipt carries the review's Findings field, copied: \`findings: <a count by severity, or none>\` (the user's own waiver: \`findings: skipped - "<their words>"\`)`;
       return r;
     }
+    // The findings rule the receipt writer enforces: a count above 0 needs `answered:` equal to the commit label.
+    const fProblem = findingsProblem({ gate: 'COMMIT-GATE', findings: fnd, answered, waived: !!fndWaived, ledgerFile: receiptWrite(ctx, 'COMMIT-FINDINGS') });
+    if (fProblem) { r.problem = fProblem; return r; }
     // The security half covers what the commit takes in: a receipt claimed a review over the full 11-file diff while the
     // security diff read 4 (audit 2026-10-10, session 5e550038). `security: ... - over <N> files` is held to the set.
     const secOver = /\bover\s+(\d+)\s*files?\b/i.exec(field('security') || '');
@@ -229,6 +233,13 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
         return r;
       }
     }
+  }
+  // A push carries at least the commits' open findings (the COMMIT-FINDINGS ledger) and, when any are open, the push label.
+  if (opts && opts.gate === 'PUSH-GATE') {
+    const fnd = field('findings');
+    const fndQuote = quotedOf(fnd);
+    const fProblem = findingsProblem({ gate: 'PUSH-GATE', findings: fnd, answered, waived: !!fndQuote && WAIVER_WORDS.test(fndQuote), ledgerFile: receiptWrite(ctx, 'COMMIT-FINDINGS') });
+    if (fProblem) { r.problem = fProblem; return r; }
   }
   // The probe's SCOPE (push only - opts.touchedProjects is set only for PUSH-GATE): a receipt
   // naming one project's narrow run passed both gates once and CI broke right after the push.
