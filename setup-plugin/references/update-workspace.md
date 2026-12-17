@@ -263,11 +263,11 @@ own walk. The close reads `$TMP/cascade.txt` (`update-close.md`, step 7).
 ## Git hygiene of the updated children - after the cascade
 
 Only where the cascade ran (a hold call writes no `updated` row), after its `cascade: done` line. For each child whose
-`cascade: <rel>` line in `$TMP/cascade.txt` is `updated`, in cascade order: `node "$TMP/repo/scripts/git-hygiene.js" --root <rel>`.
+`cascade: <rel>` line in `$TMP/cascade.txt` is `updated`, in cascade order: `node "$TMP/repo/scripts/git-hygiene.js" --root "./<rel>"`.
 One call per child, every call in the same turn, so each output line is read against its own child:
 
 ```bash
-node "$TMP/repo/scripts/git-hygiene.js" --root <rel>
+node "$TMP/repo/scripts/git-hygiene.js" --root "./<rel>"
 ```
 
 A `git-hygiene: offer <root>/<TAB><why>` line is one question for that child. A child that is not `updated` gets no call.
@@ -281,6 +281,6 @@ Ignore <root>/ in git for <rel>? <why>.
 - 'Leave it' - nothing is written, the next update asks again
 ```
 
-The ask goes to the user: auto-run never answers it. An unattended run writes nothing and puts each child with an offer
-on the follow-ups card. Apply each answer with `node "$TMP/repo/scripts/git-hygiene.js" --apply gitignore --root <rel>`
+The ask goes to the user: auto-run never answers it. Where nobody can answer (`unattended: on` or no ask tool), take
+the Recommended option and log it, as the root's own hygiene ask does. Apply each answer with `node "$TMP/repo/scripts/git-hygiene.js" --apply gitignore --root "./<rel>"`
 (or `--apply exclude`) and report its `applied` / `current` line. A `none (...)` line is not reported.

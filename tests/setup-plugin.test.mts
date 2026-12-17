@@ -1927,10 +1927,10 @@ test('update-workspace.md asks each updated child\'s git hygiene after the casca
     const hygiene = text.indexOf('## Git hygiene of the updated children');
     assert.ok(at > -1 && hygiene > at, 'the hygiene step comes after the cascade');
     const step = flat(text.slice(hygiene));
-    assert.match(step, /For each child whose `cascade: <rel>` line in `\$TMP\/cascade\.txt` is `updated`, in cascade order: `node "\$TMP\/repo\/scripts\/git-hygiene\.js" --root <rel>`/);
+    assert.match(step, /For each child whose `cascade: <rel>` line in `\$TMP\/cascade\.txt` is `updated`, in cascade order: `node "\$TMP\/repo\/scripts\/git-hygiene\.js" --root "\.\/<rel>"`/);
     assert.match(step, /A `git-hygiene: offer <root>\/<TAB><why>` line is one question for that child\..*Four questions go in one AskUserQuestion call, and more children take more calls \(six offers: two calls, 4 then 2\)/);
-    assert.match(step, /The ask goes to the user: auto-run never answers it/);
-    assert.match(step, /--apply gitignore --root <rel>/);
+    assert.match(step, /The ask goes to the user: auto-run never answers it\. Where nobody can answer \(`unattended: on` or no ask tool\), take the Recommended option and log it/);
+    assert.match(step, /--apply gitignore --root "\.\/<rel>"/);
     assert.match(step, /\.git\/info\/exclude/);
     assert.ok(!/git-hygiene\.js" --root \./.test(text.slice(hygiene)), 'the step names a child, never this project (the close does that)');
     assert.ok(!/git-hygiene/.test(text.slice(0, at)), 'no hygiene call before the cascade');

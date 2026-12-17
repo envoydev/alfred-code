@@ -1,6 +1,8 @@
 // The run-dir gate reads a call that opens with `cd . && ` and/or the run dir's own tokens (`TMP=<dir>;`) as the literal call.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { approvesForms } from '../scripts/run-dir-gate/forms.mts';
 import { decide } from '../scripts/run-dir-gate/verdict.mts';
 import { D, MARKER, shippedCtx, winShipped, WIN_RUN, ctx, own, foreign } from './run-dir-gate-fixture.mts';
@@ -105,4 +107,19 @@ test('decide denies a run dir the marker does not name, whether the call spells 
     const allowed = `cd . && TMP=${D}; node "$TMP/repo/scripts/install/stamp.js" state .`;
     assert.deepEqual(decide({ ...base, command: allowed, dirs: [own] }), { decision: 'allow' });
     assert.deepEqual(decide({ ...base, command: `TMP=${D}; ${STAMP}; ${REMOVAL} "$TMP"`, dirs: [own] }), { decision: null });
+});
+
+// T16 review: the cascade's git hygiene calls name each updated child by its rel path, and a nested child's rel holds a slash
+// (`apps/web`). The walk spells `--root "./<rel>"`, a form the gate already passes, so no value kind is widened for it.
+test('the git hygiene calls of update-workspace.md pass the gate for a flat and a nested child, and for none outside the folder', () =>
+{
+    const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'setup-plugin', 'references', 'update-workspace.md'), 'utf8');
+    const section = text.slice(text.indexOf('## Git hygiene of the updated children'));
+    const calls = [...section.matchAll(/node "\$TMP\/repo\/scripts\/git-hygiene\.js" [^`\n]*?--root "\.\/<rel>"[^`\n]*/g)].map((m) => m[0]);
+    assert.ok(calls.some((call) => !call.includes('--apply')) && calls.some((call) => call.includes('--apply gitignore')), 'the check call and the apply call are both spelled so');
+    assert.ok(!/git-hygiene\.js" [^`\n]*--root <rel>/.test(section), 'no call spells the bare placeholder');
+    for (const rel of ['api', 'apps/web', 'a/b/c'])
+        for (const call of calls) assert.equal(approvesForms(literal(call.replace('<rel>', rel)), shippedCtx), true, `${rel}: ${call}`);
+    for (const rel of ['../x', '/etc', '~/x', '$HOME'])
+        for (const call of calls) assert.equal(approvesForms(literal(call.replace('<rel>', rel)), shippedCtx), false, `${rel}: ${call}`);
 });
