@@ -288,8 +288,43 @@ test('the core entry wires the library-stamp line at a startup, a clear and a re
     assert.strictEqual(start[0]?.matcher, 'startup|clear|resume|fork', 'its own group leads the event (loading audit 2026-10-21 G12; a fork, audit 2026-10-30 HK-24)');
     assert.strictEqual(start[0]?.hooks.length, 1, 'no stack hook shares its matcher');
     assert.match(line(start[0]?.hooks[0]), /setup-plugin\/hooks\/library-stamp\.js/);
-    assert.strictEqual(start[0]?.hooks[0]?.timeout, 10);
+    assert.strictEqual(start[0]?.hooks[0]?.timeout, 30);
     assert.ok(fs.existsSync(path.join(import.meta.dirname, '..', 'setup-plugin', 'hooks', 'library-stamp.js')));
+});
+
+test('W1.1: the plugin entry wires rules-session part 1 alone at SessionStart; the manifest still lists parts 2-5', () =>
+{
+    const rulesLines = (event: string): string[] => (coreEntry().hooks[event] || []).flatMap((g) => g.hooks.map((h) => line(h))).filter((l) => /rules-session\.js/.test(l));
+    const start = rulesLines('SessionStart');
+    assert.strictEqual(start.length, 1, start.join(' | '));
+    assert.match(start[0] ?? '', /rules-session\.js --part 1$/);
+    assert.ok(rulesLines('SubagentStart').every((l) => /--part 1$/.test(l)));
+    const manifest = (require('../scripts/install/manifest.mts') as typeof import('../scripts/install/manifest.mts')).loadManifest(path.join(import.meta.dirname, '..'));
+    const parts = (manifest.catalogs.hooks as Array<string | { file?: string; event?: string }>).map((r) => (typeof r === 'string' ? r : `${r.file ?? ''} ${r.event ?? ''}`)).filter((r) => /rules-session\.js/.test(r) && /--part [2-5]/.test(r));
+    assert.strictEqual(parts.length, 4, 'the copy route keeps the four Cursor-only rows');
+});
+
+test('W1.1: every SessionStart, SubagentStart, UserPromptSubmit and Stop row of the plugin entry takes 30, history-session Stop keeps 60', () =>
+{
+    const hooks = coreEntry().hooks;
+    const expected: Record<string, number> = { SessionStart: 9, SubagentStart: 5, UserPromptSubmit: 2, Stop: 3 };
+    for (const [event, count] of Object.entries(expected))
+    {
+        const rows = (hooks[event] || []).flatMap((g) => g.hooks);
+        assert.strictEqual(rows.length, count, `${event} rows`);
+        for (const h of rows) assert.strictEqual(h.timeout, event === 'Stop' && /history-session\.js/.test(line(h)) ? 60 : 30, `${event} ${line(h)}`);
+    }
+});
+
+test('W1.1: timeoutFor keeps a fail-closed row on its own bound', () =>
+{
+    const { timeoutFor } = require('../scripts/install/settings.mts') as typeof import('../scripts/install/settings.mts');
+    assert.strictEqual(timeoutFor('shell-guards.js', 'PreToolUse'), 110);
+    assert.strictEqual(timeoutFor('guard-ungated-commit.js', 'PreToolUse'), 30);
+    assert.strictEqual(timeoutFor('guard-secret-value.js', 'PostToolUse'), 10, 'the masker keeps its own row');
+    assert.strictEqual(timeoutFor('guard-secret-value.js', 'PreToolUse'), 10, 'a fail-closed row on an event outside the table keeps 10');
+    assert.strictEqual(timeoutFor('docs-session.js', 'SessionStart'), 30);
+    assert.strictEqual(timeoutFor('history-session.js', 'Stop'), 60);
 });
 
 // Review I3 / N3: the README's trust surface counts what the package holds - it said one hook while

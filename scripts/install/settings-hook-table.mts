@@ -12,7 +12,13 @@ export const foldDispatchers = (rows: HookSpecRow[], opts?: { listGuards?: boole
 // 26-52ms, the stop contract's Stop 181.8ms on a 19MB transcript, the shell dispatcher 58.7-209.9ms with a commit's git
 // reads), but a `command` hook with no timeout takes Claude Code's 600s default - so one stalled subprocess
 // freezes the session for ten minutes. 10s is ~50x the slowest single hook measured and still fails fast.
+// The start, prompt and Stop events get 30s (EVENT_TIMEOUTS below): three compactions lost 11-12 of 12 start hooks at
+// 10s when the machine was loaded - the nodes were killed before they ran - and 30s still ends a real hang.
 export const HOOK_TIMEOUT = 10;
+// The event-wide budget of the hooks that only add context or watch a turn. A row that fails closed (onFailureFor 'block')
+// is left out: its own bound is the one it already has, so a stalled gate never holds a call for longer. A per-file row
+// of HOOK_TIMEOUTS wins over this table.
+export const EVENT_TIMEOUTS: Readonly<Record<string, number>> = { SessionStart: 30, SubagentStart: 30, UserPromptSubmit: 30, Stop: 30 };
 // The ONE declared exception: check-turn-build.js runs a scoped tsc / dotnet build at Stop, which is
 // seconds of real work, not a 25ms spawn - and it keeps its checks inside 50s of this. Keyed by EVENT:
 // the same file's PostToolUse half only appends a path, and a stall there must die at 10s like any
@@ -24,7 +30,8 @@ export const HOOK_TIMEOUT = 10;
 // the gate never judged: it takes 30 s, and its own 8 s refusal inside it is unchanged.
 export const HOOK_TIMEOUTS = { 'check-turn-build.js': { Stop: 60 }, 'history-session.js': { Stop: 60 }, 'guard-ungated-commit.js': { PreToolUse: 30 }, [`${shellGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * shellGuards.GUARDS.length },
     [`${fileGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * fileGuards.GUARDS.length } };
-export const timeoutFor = (file: string, event: string): number => ((HOOK_TIMEOUTS as Record<string, Record<string, number> | undefined>)[file] || {})[event] || HOOK_TIMEOUT;
+export const timeoutFor = (file: string, event: string): number => ((HOOK_TIMEOUTS as Record<string, Record<string, number> | undefined>)[file] || {})[event]
+    || (onFailureFor(file, event) !== 'block' && EVENT_TIMEOUTS[event]) || HOOK_TIMEOUT;
 // A hook whose only work is a side effect runs with `async: true`: the call never waits on its node spawn, and an async
 // hook can neither block nor decide ('Async hooks can't block or control Claude's behavior', code.claude.com/docs/en/hooks,
 // 'Run hooks in the background'). Keyed by file and EVENT, `*` for every event: the tool-usage log (23.9ms on every tool

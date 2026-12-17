@@ -82,7 +82,7 @@ test('only the log-only hook runs async - the tool-usage log - so every guard ca
     assert.ok(asyncFor('instrument-tool-usage.js', 'PreToolUse') && !asyncFor('shell-guards.js', 'PreToolUse'));
 });
 
-test('the block is a valid plugin hooks object: node launcher, timeout 10 (60, 30 and the dispatcher sums for the declared exceptions), plugin-root paths', () => {
+test('the block is a valid plugin hooks object: node launcher, timeout 10 (30 for the start, prompt and Stop events; 60, 30 and the dispatcher sums for the declared exceptions), plugin-root paths', () => {
     for (const [event, blocks] of Object.entries(block))
     {
         assert.ok(Array.isArray(blocks) && blocks.length, `${event} must hold at least one block`);
@@ -97,7 +97,8 @@ test('the block is a valid plugin hooks object: node launcher, timeout 10 (60, 3
                 const expected = event === 'Stop' && /^(check-turn-build|history-session)\.js$/.test(script) ? 60
                     : event === 'PreToolUse' && script === 'guard-ungated-commit.js' ? 30   // the fail-closed MCP row (final review, 2026-12-09)
                     : script === 'shell-guards.js' ? 10 * dispatcher.GUARDS.length
-                    : script === 'file-guards.js' ? 10 * fileDispatcher.GUARDS.length : 10;
+                    : script === 'file-guards.js' ? 10 * fileDispatcher.GUARDS.length
+                    : ['SessionStart', 'SubagentStart', 'UserPromptSubmit', 'Stop'].includes(event) ? 30 : 10;   // W1.1: a loaded machine killed the start hooks at 10
                 assert.strictEqual(h.timeout, expected, `${event} wiring must carry timeout ${expected}: ${launchLine(h)}`);
                 // Exec form (2026-11-05, reversing 2.1.6 M3): no shell starts the hook, so Windows runs node alone, not Git
                 // Bash's launcher, bash and node - three processes a hook, and the bash windows the user saw on every call.

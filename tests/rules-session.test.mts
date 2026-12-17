@@ -32,14 +32,14 @@ interface WorkspaceOptions { apiIgnore?: string[]; libIgnore?: string[]; web?: b
 interface MemberOptions { ignored?: string[]; as?: Record<string, string>; rules?: Record<string, string>; unlinked?: string[]; elsewhere?: string[] }
 
 // Layered native rules, Task 3: one --part 1 row per start event, no PostToolUse row.
-test('rows: the plugin entry carries --part 1 for both start events, parts 2-5 for SessionStart only (Cursor), no PostToolUse row', () =>
+test('rows: the plugin entry carries --part 1 for both start events and no part 2-5 (Cursor-only, copy route), no PostToolUse row', () =>
 {
     const plugin: { entries: PluginEntry[] } = JSON.parse(fs.readFileSync(ENTRIES, 'utf8'));
     const core = plugin.entries.find((p) => p.name === 'alfred-code');
     assert.ok(core);
     const mine = (event: string) => (core.hooks[event] || []).flatMap((b) => b.hooks.map((h) => ({ matcher: b.matcher, args: h.args || [] })))
         .filter((r) => r.args[0] === '${CLAUDE_PLUGIN_ROOT}/stack/hooks/rules-session.js');
-    assert.deepStrictEqual(mine('SessionStart').map((r) => r.args.slice(1)), [1, 2, 3, 4, 5].map((k) => ['--part', String(k)]));
+    assert.deepStrictEqual(mine('SessionStart').map((r) => r.args.slice(1)), [['--part', '1']]);
     assert.deepStrictEqual(mine('SubagentStart').map((r) => r.args.slice(1)), [['--part', '1']]);
     assert.deepStrictEqual(mine('PostToolUse'), []);
 });
