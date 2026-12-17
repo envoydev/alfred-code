@@ -389,7 +389,7 @@ test('C29: update passes the running plugin root, runs the AGENTS.md check itsel
 
 // 5e550038: a recommended option the session could not carry out ('Open a new gated cycle' - a command only the user
 // runs) was picked and handed back, a stop block and two messages later. 5e550037: a two-option ask marked neither.
-test('C26: a blocking ask marks one option (Recommended), lists it first, and labels the user\'s own action', () =>
+test('C26: a blocking ask marks one option (Recommended), lists it first, and puts a user-only step in the reply, never as the marked option', () =>
 {
     assert.match(injected('alfred-interaction'), /concrete options, the recommended one marked \(Recommended\) and listed first\. The question text carries the recommendation and its one reason/);
     assert.match(injected('alfred-interaction'), /A step only the user can take \(a manual-only command, `\/clear`, an input only they hold\) goes in the reply as a command, never as the marked option/);
@@ -680,7 +680,14 @@ test('W3.8: a repeated deliverable shape is named back for capture on its second
 
 test('W3.5: habits-execution-strategy runs a picked flow in place', () =>
 {
-    const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-execution-strategy', 'SKILL.md'), 'utf8');
-    assert.match(squash(skill), /A pick of 'Start' is the user's consent: Read the flow's SKILL\.md and run it in this chat, as `mode-auto-run` route 1 does\. Give the typed command only where the user asks for a new chat\./);
+    const skill = squash(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-execution-strategy', 'SKILL.md'), 'utf8'));
+    assert.match(skill, /A pick of 'Start' is the user's consent: Read the flow's SKILL\.md .* and run it in this chat, as `mode-auto-run` route 1 does\./);
+    assert.match(skill, /A flow whose size row names another command \(a `cross` size\) stays the user's to type\./);
+    assert.match(skill, /Give the typed command also where the user asks for a new chat\./);
     assert.doesNotMatch(skill, /'Start' hands the user the command to type/);
+});
+
+test('A command only the user can run is handed over once, and a seeming failure is checked, not asked about', () =>
+{
+    assert.match(injected('alfred-interaction'), /Hand a user-only command over once; if it seems to fail, check the state yourself\./);
 });
