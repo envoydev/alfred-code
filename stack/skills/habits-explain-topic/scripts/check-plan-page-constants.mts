@@ -13,7 +13,10 @@ export const VOID_ELEMENTS: ReadonlySet<string> = new Set(['area', 'base', 'br',
 export const RAW_TEXT_ELEMENTS: ReadonlySet<string> = new Set(['script', 'style']);
 export const BLOCK_ELEMENTS: ReadonlySet<string> = new Set(['p', 'li', 'td', 'th', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'dt', 'dd', 'caption', 'figcaption', 'summary', 'blockquote', 'div', 'section', 'header']);
 export const HIDDEN_TEXT_ELEMENTS: ReadonlySet<string> = new Set(['head', 'style', 'pre', 'code', 'svg']);
-export const URL_ATTRIBUTES: readonly string[] = ['src', 'href', 'srcset', 'xlink:href'];
+// src and srcset load on any element; href and xlink:href load only on these (an <a href> is a link the reader may follow).
+export const URL_ATTRIBUTES: readonly string[] = ['src', 'srcset'];
+export const REFERENCE_ATTRIBUTES: readonly string[] = ['href', 'xlink:href'];
+export const REFERENCE_ELEMENTS: ReadonlySet<string> = new Set(['link', 'use', 'image']);
 
 export const LIMIT_WORDS = { step: 20, page: 25 } as const;
 export const FIRST_WORDS = 6;

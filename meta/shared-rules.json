@@ -7294,6 +7294,10 @@
           "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
         },
         {
+          "file": "stack/skills/habits-explain-topic/scripts/check-plan-page.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
           "file": "stack/skills/mode-output-scoring/scripts/scorecard.js",
           "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
         },
@@ -7304,6 +7308,19 @@
         {
           "file": "stack/skills/task-solve/scripts/spec-check.js",
           "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        }
+      ]
+    },
+    "outside-fences": {
+      "_note": "The fenced-block reader of a plan's Markdown: a fence opens on three or more backticks or tildes and closes on the same character. The plan-page check is a skill script and cannot reach the hooks folder, so it carries a copy of outsideFences from stack/hooks/plan-status-plan.mts.",
+      "owner": {
+        "file": "stack/hooks/plan-status-plan.mts",
+        "marker": "if (fence) { if (marker && marker[1]?.[0] === fence) fence = null; return false; }"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/habits-explain-topic/scripts/check-plan-page-plan.mts",
+          "marker": "if (fence) { if (marker && marker[1]?.[0] === fence) fence = null; return false; }"
         }
       ]
     },

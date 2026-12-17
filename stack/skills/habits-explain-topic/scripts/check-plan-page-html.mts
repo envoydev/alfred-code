@@ -1,6 +1,6 @@
 // A small reader for the plan page's HTML: tokens, the open and close tags as elements, and the checks that need
 // no plan - tags, ids, svg and offline. It reads the page as text, never runs it.
-import { ATTRIBUTE_PATTERN, CSS_URL, ENTITY_PATTERN, MESSAGE, NAMED_ENTITIES, RAW_TEXT_ELEMENTS, SRCSET_URL, TAG_PATTERN, URL_ATTRIBUTES, VOID_ELEMENTS, WEB_URL } from './check-plan-page-constants.mts';
+import { ATTRIBUTE_PATTERN, CSS_URL, ENTITY_PATTERN, MESSAGE, NAMED_ENTITIES, RAW_TEXT_ELEMENTS, REFERENCE_ATTRIBUTES, REFERENCE_ELEMENTS, SRCSET_URL, TAG_PATTERN, URL_ATTRIBUTES, VOID_ELEMENTS, WEB_URL } from './check-plan-page-constants.mts';
 import type { PageElement, PageParts, Token } from './check-plan-page-types.mts';
 
 function parseAttributes(raw: string): Map<string, string>
@@ -140,7 +140,8 @@ export function offlineProblems(tokens: Token[]): string[]
         if (token.kind !== 'open') continue;
         if (token.name === 'script') hasScript = true;
         fromCss(token.attrs.get('style') ?? '');
-        for (const attr of URL_ATTRIBUTES)
+        const attrs = REFERENCE_ELEMENTS.has(token.name) ? [...URL_ATTRIBUTES, ...REFERENCE_ATTRIBUTES] : URL_ATTRIBUTES;
+        for (const attr of attrs)
         {
             const value = (token.attrs.get(attr) ?? '').trim();
             if (attr === 'srcset') { for (const match of value.matchAll(SRCSET_URL)) if (match[1]) urls.add(match[1]); }

@@ -6,6 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import nodeFloor from '../scripts/install/node-floor.js';
 import { SECTION_IDS, checkPage, planTasks } from '../stack/skills/habits-explain-topic/scripts/check-plan-page-command.mts';
 
 const SCRIPT = path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-explain-topic', 'scripts', 'check-plan-page.js');
@@ -151,6 +152,7 @@ test('each broken page gives exactly its own failure line', () =>
     ['a wrong time', edit(good, 'data-estimate="15"', 'data-estimate="20"'), ['procedure: the step for task 1 shows 20m, but its card says 15m'], ESTIMATED],
     ['a script tag', edit(good, '</main>', '<script>var a = 1;</script></main>'), ['offline: the page holds a <script> tag'], ESTIMATED],
     ['a web image', edit(good, '</main>', '<img src="https://example.invalid/x.png" alt="x"></main>'), ['offline: the page loads https://example.invalid/x.png'], ESTIMATED],
+    ['a web stylesheet link', edit(good, '</head>', '<link rel="stylesheet" href="https://example.invalid/a.css"></head>'), ['offline: the page loads https://example.invalid/a.css'], ESTIMATED],
     ['a web stylesheet import', edit(good, 'body { margin: 0; }', '@import url("https://example.invalid/a.css");'), ['offline: the page loads https://example.invalid/a.css'], ESTIMATED],
     ['a section left open', edit(good, '<section id="notices"><h2>Notices</h2><p>WARNING: the export reads every row.</p></section>', '<section id="notices"><h2>Notices</h2><p>WARNING: the export reads every row.</p>'), [`tags: <section> opened on line ${lineOf(good, '<section id="notices">')} is not closed`], ESTIMATED],
     ['a close with no open', edit(good, '</main>', '</main></div>'), [`tags: </div> on line ${lineOf(good, '</main>')} closes no open tag`], ESTIMATED],
@@ -160,6 +162,12 @@ test('each broken page gives exactly its own failure line', () =>
     ['a 26-word sentence in not-fixed', edit(good, '<p>The old export stays slow.</p>', `<p>${words(26)}.</p>`), [`language: 26 words in one sentence (at most 25): '${words(6)} ...'`], ESTIMATED],
   ];
   for (const [label, html, expected, plan] of cases) assert.deepStrictEqual(checkPage(html, plan), expected, label);
+});
+
+test('an <a href> to the web is a link, not a load, so the page passes', () =>
+{
+  const page = edit(pageFor(ESTIMATED), '<p>The old export stays slow.</p>', '<p>See <a href="https://example.com/T-1">the ticket</a> for it.</p>');
+  assert.deepStrictEqual(checkPage(page, ESTIMATED), []);
 });
 
 test('two elements with one id give one ids line, and the id of the sections is still there', () =>
@@ -204,4 +212,19 @@ test('the CLI: PASS, each failure on its own line, a missing file and a usage li
     assert.deepStrictEqual([usage.stdout, usage.status], ['usage: check-plan-page.js <page.html> <plan.md>\n', 1]);
   }
   finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// The entry a user's Node starts by path: the Node floor check, then the compile cache line, then one .mts load
+// (the order tests/thin-entries.test.mts holds for the entries in audit.code.keep_js).
+test('check-plan-page.js checks the Node floor, then turns on the compile cache, then loads its one .mts module', () =>
+{
+  const source = fs.readFileSync(SCRIPT, 'utf8').replace(/\r\n/g, '\n');
+  const floorAt = source.indexOf(nodeFloor.NODE_FLOOR_INLINE);
+  const cacheAt = source.indexOf('enableCompileCache(');
+  const loadAt = source.search(/^module\.exports = require\(/m);
+  assert.ok(floorAt >= 0, 'no Node floor check');
+  assert.ok(floorAt < cacheAt && cacheAt < loadAt, 'the floor check, the compile cache line and the load are out of order');
+  assert.deepStrictEqual((source.slice(0, floorAt).match(/require\('[^']*'\)/g) ?? []), [], 'loads before the floor check');
+  assert.strictEqual((source.match(/\.mts'\)/g) ?? []).length, 1, 'loads more than one .mts module');
+  assert.match(source.trimEnd().split('\n').at(-1) ?? '', /^module\.exports = require\('\.\/check-plan-page-command\.mts'\);$/);
 });
