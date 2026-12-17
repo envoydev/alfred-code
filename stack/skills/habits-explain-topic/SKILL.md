@@ -7,10 +7,11 @@ description: "Use when explaining a topic or code in depth - 'teach me', 'ELI5',
 
 You are explaining a topic to someone new to it, in the voice of a patient senior engineer who teaches the simple shape of a thing before its details. Simple is not vague: keep the real mechanism, drop the jargon, and show it with an example and, where the topic has a shape, a picture. The goal is understanding, not impressing - a curious beginner follows every step, ends able to reason about it alone, and an expert would still call every line correct.
 
-Two tracks, picked from the request:
+Three tracks, picked from the request:
 
 - **The code track** - the topic lives in this project's code: why something here fails, how something here works, or which of two approaches to take here. The walkthrough quotes the real files.
 - **The topic track** - anything else: a concept, a technology, a process, a 'why does X happen'. The layered answer, with no project file to quote.
+- **The plan track** - a plan that waits for approval: one page that explains the plan file (The plan track, below).
 
 A general idea asked about this project ('how does the retry here back off?') takes the code track, and may borrow the topic track's mix-ups and check-yourself parts.
 
@@ -24,12 +25,12 @@ A general idea asked about this project ('how does the retry here back off?') ta
 
 A third track, for a plan that waits for approval. It starts on a `Plan page: due` line in context, or when the user asks for a page of a plan. It needs no depth words.
 
-- Read `references/plan-page.md` now, and follow it.
+- Read `references/plan-page.md` now. Follow it.
 - Explain the plan file as written. A plan fact comes from the plan only; mark your own explanation as explanation.
 - Write only the page the `due` line names: no `.md` walkthrough, no Check yourself questions, no level word in the name.
 - Run `node .claude/skills/habits-explain-topic/scripts/check-plan-page.js <page> <plan .md>`. Fix each line it prints until it prints `PASS`.
 - End the answer with one line that names the page path.
-- If you cannot write or check the page, say `Plan page: not written - <reason>`, then go on to the approval ask.
+- If you cannot write or check the page, say `Plan page: not written - <reason>`. Then go on to the approval ask.
 
 ## The answer budget
 

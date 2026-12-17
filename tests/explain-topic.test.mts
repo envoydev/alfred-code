@@ -250,3 +250,19 @@ test('diagram rules: the moved bullets live in the template reference', () => {
   for (const m of ["'Diagram rules'", '**Accessible**', '**Contrast**']) assert.ok(b.includes(m), m);
   assert.ok(!b.includes('labels at least 18px'), 'the body no longer holds the size rule');
 });
+
+test('plan-page reference: the skeleton style holds the diagram template\'s rules, .diagram-wrap to .arrowhead-fill', () => {
+  const rules = (t: string): string => {
+    const from = t.indexOf('  .diagram-wrap { overflow-x');
+    const to = t.indexOf('.arrowhead-fill', from);
+    assert.ok(from > -1 && to > -1, 'the rules are present');
+    return flat(t.slice(from, t.indexOf('\n', to)));
+  };
+  assert.strictEqual(rules(read(`${SKILL}/references/plan-page.md`)), rules(read(`${SKILL}/references/diagram-template.md`)));
+});
+
+test('plan-page reference: the three notice words each have a class, and NOTE avoids the SVG note class', () => {
+  const ref = read(`${SKILL}/references/plan-page.md`);
+  for (const c of ['.notice.warning', '.notice.caution', '.notice.info']) assert.ok(ref.includes(c), c);
+  assert.doesNotMatch(ref, /class="notice note"/);
+});

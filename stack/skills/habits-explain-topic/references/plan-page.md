@@ -31,11 +31,14 @@ How the plan track writes the HTML page that explains a plan before the user app
 
 ## Plan fact and explanation
 
-- A plan fact comes from the plan only. These are plan facts: a task, its files, its `acceptance:` line, its
-  `estimate:`, a decision, a thing the plan does not fix.
+- A plan fact comes from the plan only.
+- These are plan facts: a task, its files, its `acceptance:` line, its `estimate:`, a decision, a thing the plan does
+  not fix.
 - A fact the page needs and the plan lacks is a finding for the plan. Say it in the answer. Never write it on the page.
 - Explanation is your own words: the flow today, a sketch, a gloss, an example. Mark it as explanation.
-- An example opens with `Example (explanation, not part of the plan):`.
+- An example comes from the plan's `acceptance:` line or its tests where they give one. Show the input, what happens
+  and the result. Quote the plan line in a `class="plan"` quote. This example carries no explanation mark.
+- An example the page makes itself opens with `Example (explanation, not part of the plan):`.
 - A sketch's caption is `This is a sketch, not a screenshot.`
 - Quote a plan line word for word in `<q class="plan">` or `<blockquote class="plan">`. Do not reword it.
 
@@ -62,15 +65,22 @@ Write the sections in this order. Give each its id. Leave out a section that has
 - The header's `Status:` is 'Not approved. Nothing is built.' Add ' Not audited.' where the `Gated:` line says
   `skipped`, or where the plan is flat.
 - The header's `Updated:` is the time the page was written.
-- A step holds: `do` (what I do, one action in each sentence), `acceptance` (the card's `acceptance:` line, quoted),
-  `time` (the card's `estimate:`, only where the card has one), `files` and, where the step has behaviour, an example.
+- A step holds five parts:
+  - `do`: what I do, with one action in each sentence.
+  - `acceptance`: the card's `acceptance:` line, quoted.
+  - `time`: the card's `estimate:`, only where the card has one.
+  - `files`: the files the step changes.
+  - `example`: only where the step has behaviour.
 - `time` carries the card's number in `data-estimate="<minutes>"`, in minutes.
 - A step names its task in `data-task="<n>"`. The number is the task's own number in the plan.
 
 ## The language
 
-- Write to the ASD-STE100 rules: an instruction of 20 words or fewer, a description of 25 or fewer, the active voice,
-  one instruction in each sentence, one word for one meaning, common words.
+- Write to the ASD-STE100 rules. These are the rules:
+  - An instruction has 20 words or fewer. A description has 25 words or fewer.
+  - Use the active voice.
+  - Write one instruction in each sentence.
+  - Use one word for one meaning, and use common words.
 - Write each procedure step as a numbered step. Start each instruction with its verb.
 - WARNING, CAUTION and NOTE are the only words in capitals. Each starts its block.
 - Write in the user's language, as the skill's `## Language` says. Outside English the same rules apply in that
@@ -78,19 +88,24 @@ Write the sections in this order. Give each its id. Leave out a section that has
 
 ## Notices
 
-- WARNING: a risk to data, security or money.
-- CAUTION: a risk to the work or the machine.
-- NOTE: a fact that helps.
+- WARNING: a risk to data, security or money. Its class is `notice warning`.
+- CAUTION: a risk to the work or the machine. Its class is `notice caution`.
+- NOTE: a fact that helps. Its class is `notice info`. Do not use `note`: the diagram's text uses that class.
 - A notice has one or two sentences. State the risk, then what the plan does about it.
-- Put a notice in a boxed block before its step. A notice for the whole plan goes in `notices`.
-- The page never quotes a credential value - a key, a token, a password or a connection string - even where the plan or
-  the code shows one. Instead, a WARNING names the kind of credential and what the plan does with it.
+- Put a notice in a boxed block. A notice for a step goes first inside the step's `li`, before its `do` line.
+- A notice for the whole plan goes in `notices`.
+- The page never quotes a credential value: a key, a token, a password or a connection string.
+- This holds where the plan or the code shows one.
+- Instead, a WARNING names the kind of credential and what the plan does with it.
 
 ## The template
 
 Start from `page-template.md`'s frame: its `<head>` and its two `:root` palette blocks, copied byte for byte. Add the
 notice and procedure styles below. They use only the palette's variables. The page is one offline file: it holds no
 script and loads nothing.
+
+The diagram of `id="before-after"` is the `<figure>` of `diagram-template.md`. Its rules, `.diagram-wrap` to `.arrowhead-fill`,
+sit in the style below, copied from that file.
 
 ```html
 <!DOCTYPE html>
@@ -124,6 +139,7 @@ script and loads nothing.
   .notice { border: 2px solid var(--box-stroke); background: var(--box); border-radius: 10px; margin: 12px 0; padding: 8px 14px; }
   .notice.warning { border-color: var(--bad); background: var(--accent-bg); }
   .notice.caution { border-color: var(--accent); background: var(--accent-bg); }
+  .notice.info { border-color: var(--box-stroke); background: var(--box); }
   .notice p { margin: 0; }
   ol.procedure { padding-left: 0; list-style: none; counter-reset: step; }
   li.step { counter-increment: step; border: 1px solid var(--line); border-radius: 10px; margin: 0 0 12px; padding: 10px 14px; }
@@ -135,12 +151,14 @@ script and loads nothing.
   .diagram-wrap { overflow-x: auto; }
   .diagram-wrap svg { display: block; width: 100%; min-width: 640px; height: auto; }
   figure { margin: 0; }
-  figcaption { margin-top: 8px; color: var(--muted); }
+  figcaption { margin-top: 12px; color: var(--muted); }
   .box { fill: var(--box); stroke: var(--box-stroke); stroke-width: 2; }
   .box.highlight { fill: var(--accent-bg); stroke: var(--accent); stroke-width: 3; }
+  .num { fill: var(--box-stroke); font-size: 18px; font-weight: 700; }
   .label { fill: var(--text); font-size: 20px; font-weight: 600; }
   .note { fill: var(--muted); font-size: 16px; }
-  .arrow { stroke: var(--line); stroke-width: 3; fill: none; }
+  .arrow { stroke: var(--line); stroke-width: 3; fill: none; marker-end: url(#arrowhead); }
+  .arrowhead-fill { fill: var(--line); }
   details { margin: 12px 0; }
   summary { cursor: pointer; font-weight: 700; }
   dt { font-weight: 700; }
@@ -183,7 +201,7 @@ script and loads nothing.
 
 - Repeat the `li.step` block once for each task. Number `id="step-<n>"` and `data-task="<n>"` with the task's number.
 - Leave out the `time` line from a step whose card has no `estimate:`.
-- Put a notice's `div` before its step, inside the `ol`'s `li`, where the notice belongs to that step.
+- Put a notice for a step first inside that step's `li`, before its `do` line.
 - Draw each diagram and sketch by the rules in `diagram-template.md`, 'Diagram rules'.
 
 ## The checks
