@@ -1,0 +1,15 @@
+#!/usr/bin/env node
+// @ts-check
+'use strict';
+// check-plan-page.js - the entry a user's Node starts by path: it checks the Node floor, then loads check-plan-page-command.mts.
+{
+    const found = /^(\d+)\.(\d+)\.(\d+)/.exec(process.versions.node);
+    if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))
+    {
+        try { require('fs').writeSync(2, '!! alfred-code needs Node 26.13.1 or newer to load its TypeScript; this is Node ' + found[1] + '.' + found[2] + '.' + found[3] + '. Update Node, then start Claude Code or run the command again.\n'); } catch { /* no stderr to write to */ }
+        process.exit(1);
+    }
+}
+// Node's compile cache keeps the type-stripped, compiled TypeScript between runs: a hook run took 98 ms without it, 40 ms with it (2026-12-07).
+try { require('node:module').enableCompileCache(require('node:path').join(require('node:os').tmpdir(), 'alfred-v8-modules')); } catch { /* only a Node with no enableCompileCache throws here; a dir it cannot write returns status FAILED and the entry loads uncached */ }
+module.exports = require('./check-plan-page-command.mts');
