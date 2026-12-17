@@ -105,6 +105,33 @@ test('planTasks: three tasks from ESTIMATED, the fenced heading skipped', () =>
   assert.ok(LONG_ACCEPTANCE.split(/\s+/).length >= 30);
 });
 
+const WRAPPED = [
+  '### Task 1 - Wrap it',
+  '',
+  '- acceptance: `npm test` shows `fail 0`,',
+  '  and `npm run lint` exits 0 after the change',
+  '    with no new warning',
+  '- estimate: 5m',
+  '',
+].join('\n');
+const WRAPPED_QUOTE = '`npm test` shows `fail 0`, and `npm run lint` exits 0 after the change with no new warning';
+
+test('planTasks: an acceptance line that wraps onto indented lines reads whole, joined by one space', () =>
+{
+  const tasks = planTasks(WRAPPED);
+  assert.strictEqual(tasks[0]?.acceptance, WRAPPED_QUOTE);
+  assert.strictEqual(tasks[0]?.estimateMin, 5);
+  const stops = planTasks('### Task 1 - A\n\n- acceptance: first\n\n  not part\n- estimate: 5m\n');
+  assert.strictEqual(stops[0]?.acceptance, 'first', 'a blank line ends the acceptance');
+});
+
+test('a wrapped acceptance quoted whole passes; a quote cut after its first line fails', () =>
+{
+  assert.deepStrictEqual(checkPage(pageFor(WRAPPED), WRAPPED), []);
+  const cut = edit(pageFor(WRAPPED), quote(WRAPPED_QUOTE), quote('`npm test` shows `fail 0`,'));
+  assert.deepStrictEqual(checkPage(cut, WRAPPED), ['procedure: the step for task 1 does not quote its acceptance: line']);
+});
+
 test('planTasks: BARE has no estimates, and a card with no acceptance line reads null', () =>
 {
   assert.deepStrictEqual(planTasks(BARE).map((t) => t.estimateMin), [null, null]);
@@ -162,6 +189,23 @@ test('each broken page gives exactly its own failure line', () =>
     ['a 26-word sentence in not-fixed', edit(good, '<p>The old export stays slow.</p>', `<p>${words(26)}.</p>`), [`language: 26 words in one sentence (at most 25): '${words(6)} ...'`], ESTIMATED],
   ];
   for (const [label, html, expected, plan] of cases) assert.deepStrictEqual(checkPage(html, plan), expected, label);
+});
+
+test('a page with a script attribute, a javascript: URL or a protocol-relative URL fails offline', () =>
+{
+  const good = pageFor(ESTIMATED);
+  const cases: [string, string, string[]][] = [
+    ['an onload attribute', edit(good, '<body>', '<body onload="start()">'), ['offline: the page holds a script in the onload attribute of <body>']],
+    ['an onclick attribute in single quotes', edit(good, '<h1>Demo plan</h1>', "<h1 onclick='go()'>Demo plan</h1>"), ['offline: the page holds a script in the onclick attribute of <h1>']],
+    ['a javascript: href', edit(good, '</main>', '<a href="javascript:x()">go</a></main>'), ['offline: the page holds a javascript: URL in the href attribute of <a>']],
+    ['a javascript: URL after a space and in capitals', edit(good, '</main>', '<a href=" JavaScript:x()">go</a></main>'), ['offline: the page holds a javascript: URL in the href attribute of <a>']],
+    ['a protocol-relative image', edit(good, '</main>', '<img src="//cdn.example/a.png" alt="x"></main>'), ['offline: the page loads //cdn.example/a.png']],
+    ['a protocol-relative srcset', edit(good, '</main>', '<img srcset="/a.png 1x, //cdn.example/b.png 2x" alt="x"></main>'), ['offline: the page loads //cdn.example/b.png']],
+    ['a protocol-relative stylesheet url', edit(good, 'body { margin: 0; }', 'body { background: url(//cdn.example/a.png); }'), ['offline: the page loads //cdn.example/a.png']],
+  ];
+  for (const [label, html, expected] of cases) assert.deepStrictEqual(checkPage(html, ESTIMATED), expected, label);
+  const plain = edit(good, '</main>', '<a href="/docs/a.html">a</a><a href="#words">w</a><img src="data:image/png;base64,AAAA" alt="x"><p title="a one-line note">x</p></main>');
+  assert.deepStrictEqual(checkPage(plain, ESTIMATED), [], 'local links, a data URL and an attribute starting with on in its value pass');
 });
 
 test('an <a href> to the web is a link, not a load, so the page passes', () =>

@@ -130,7 +130,7 @@ test('no ask put: the waiver lines name the page', () =>
 {
     const mech = squash(read('stack/skills/task-solve/references/step-mechanics.md'));
     assert.ok(mech.includes('its `Result:` line carries `page: <the page path>`'));
-    assert.ok(mech.includes('The plan approval stop (step 3, or the merged-path ask), when it takes its recommended option without an ask,'), 'the waiver bullet names the stop');
+    assert.ok(mech.includes('The plan approval stop (step 3, or the merged-path ask) can take its recommended option without an ask. It still runs the plan page check first.'), 'the waiver bullet names the stop');
     assert.ok(squash(read('stack/skills/task-solve-cross/references/execution-modes.md')).includes('`plan_review: waived - page: <the page path>`'));
 });
 

@@ -1,6 +1,6 @@
 // A small reader for the plan page's HTML: tokens, the open and close tags as elements, and the checks that need
 // no plan - tags, ids, svg and offline. It reads the page as text, never runs it.
-import { ATTRIBUTE_PATTERN, CSS_URL, ENTITY_PATTERN, MESSAGE, NAMED_ENTITIES, RAW_TEXT_ELEMENTS, REFERENCE_ATTRIBUTES, REFERENCE_ELEMENTS, SRCSET_URL, TAG_PATTERN, URL_ATTRIBUTES, VOID_ELEMENTS, WEB_URL } from './check-plan-page-constants.mts';
+import { ATTRIBUTE_PATTERN, CSS_URL, ENTITY_PATTERN, EVENT_ATTRIBUTE, MESSAGE, NAMED_ENTITIES, RAW_TEXT_ELEMENTS, REFERENCE_ATTRIBUTES, REFERENCE_ELEMENTS, SCRIPT_URL, SRCSET_URL, TAG_PATTERN, URL_ATTRIBUTES, URL_INNER_JUNK, URL_LEADING_JUNK, VOID_ELEMENTS, WEB_URL } from './check-plan-page-constants.mts';
 import type { PageElement, PageParts, Token } from './check-plan-page-types.mts';
 
 function parseAttributes(raw: string): Map<string, string>
@@ -129,9 +129,11 @@ export function svgProblems(elements: PageElement[]): string[]
     return out;
 }
 
+// The offline check: no <script>, no on<event> attribute, no javascript: URL in any attribute, and no web URL that loads.
 export function offlineProblems(tokens: Token[]): string[]
 {
     const urls = new Set<string>();
+    const scripts = new Set<string>();
     let hasScript = false;
     const fromCss = (css: string): void => { for (const match of css.matchAll(CSS_URL)) { const url = match[1] ?? match[2]; if (url) urls.add(url); } };
     for (const token of tokens)
@@ -140,6 +142,12 @@ export function offlineProblems(tokens: Token[]): string[]
         if (token.kind !== 'open') continue;
         if (token.name === 'script') hasScript = true;
         fromCss(token.attrs.get('style') ?? '');
+        for (const [attr, raw] of token.attrs)
+        {
+            if (EVENT_ATTRIBUTE.test(attr)) scripts.add(`offline: the page holds a script in the ${attr} attribute of <${token.name}>`);
+            const value = decodeEntities(raw).replace(URL_INNER_JUNK, '').replace(URL_LEADING_JUNK, '');
+            if (SCRIPT_URL.test(value)) scripts.add(`offline: the page holds a javascript: URL in the ${attr} attribute of <${token.name}>`);
+        }
         const attrs = REFERENCE_ELEMENTS.has(token.name) ? [...URL_ATTRIBUTES, ...REFERENCE_ATTRIBUTES] : URL_ATTRIBUTES;
         for (const attr of attrs)
         {
@@ -148,5 +156,5 @@ export function offlineProblems(tokens: Token[]): string[]
             else if (WEB_URL.test(value)) urls.add(value);
         }
     }
-    return [...(hasScript ? [MESSAGE.script] : []), ...[...urls].map((url) => `offline: the page loads ${url}`)];
+    return [...(hasScript ? [MESSAGE.script] : []), ...scripts, ...[...urls].map((url) => `offline: the page loads ${url}`)];
 }

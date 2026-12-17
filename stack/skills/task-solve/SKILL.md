@@ -33,7 +33,7 @@ A NEW cycle after a finished one here offers the fresh-session hand-off
 in its first ask, after the in-session option. A cycle mid-build reads `Resume: step 4 BUILD - mode session - next task 2`.
 
 Invoked with no request and no plan to resume, the one reply is an ask for the task - nothing runs before its answer.
-Notes an earlier run left: `references/full-spec.md`.
+Notes an earlier run left: read `references/full-spec.md`.
 
 ## The stop contract
 

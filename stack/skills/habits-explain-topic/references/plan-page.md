@@ -35,7 +35,7 @@ How the plan track writes the HTML page that explains a plan before the user app
 - These are plan facts: a task, its files, its `acceptance:` line, its `estimate:`, a decision, a thing the plan does
   not fix.
 - A fact the page needs and the plan lacks is a finding for the plan. Say it in the answer. Never write it on the page.
-- Explanation is your own words: the flow today, a sketch, a gloss, an example. Mark it as explanation.
+- Explanation is your own words: the flow today, a sketch, a gloss, an example the page makes. Mark it as explanation.
 - An example comes from the plan's `acceptance:` line or its tests where they give one. Show the input, what happens
   and the result. Quote the plan line in a `class="plan"` quote. This example carries no explanation mark.
 - An example the page makes itself opens with `Example (explanation, not part of the plan):`.

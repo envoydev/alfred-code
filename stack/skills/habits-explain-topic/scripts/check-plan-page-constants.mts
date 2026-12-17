@@ -31,14 +31,22 @@ export const TASK_HEADING = /^### Task ([1-9]\d*) - (.+)$/;
 export const FENCE = /^(`{3,}|~{3,})/;
 export const SECTION_HEADING = /^#{1,3} /;
 export const ACCEPTANCE_LINE = /^\s*-\s*acceptance:\s*(.*)$/;
+// A line that continues the line above: it is indented and holds text, and its first word is no '- ' item mark.
+export const CONTINUATION_LINE = /^[ \t]+(?![-*+]\s)\S/;
 export const ESTIMATE_LINE = /^\s*-\s*estimate:\s*(\d+)\s*m\b/i;
 
 export const TAG_PATTERN = /<!--[\s\S]*?-->|<![^>]*>|<(\/?)([a-zA-Z][\w:-]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>/g;
 export const ATTRIBUTE_PATTERN = /([^\s=/"'<>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 export const ENTITY_PATTERN = /&(#x[0-9a-f]+|#\d+|amp|lt|gt|quot|apos|nbsp);/gi;
 export const NAMED_ENTITIES: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
-export const SRCSET_URL = /(?:^|[\s,])(https?:[^\s,]+)/gi;
-export const WEB_URL = /^https?:/i;
-export const CSS_URL = /url\(\s*['"]?(https?:[^'")\s]+)|@import\s+(?:url\(\s*)?['"]?(https?:[^'")\s;]+)/gi;
+// A web URL starts with http:, https: or '//' (a URL with no protocol takes the protocol of the page).
+export const SRCSET_URL = /(?:^|[\s,])((?:https?:)?\/\/[^\s,]+|https?:[^\s,]+)/gi;
+export const WEB_URL = /^(?:https?:|\/\/)/i;
+export const CSS_URL = /url\(\s*['"]?((?:https?:)?\/\/[^'")\s]+|https?:[^'")\s]+)|@import\s+(?:url\(\s*)?['"]?((?:https?:)?\/\/[^'")\s;]+|https?:[^'")\s;]+)/gi;
+export const EVENT_ATTRIBUTE = /^on[a-z]+$/;
+export const SCRIPT_URL = /^javascript:/i;
+// What a browser drops before it reads a URL: leading control characters and spaces, and tabs and line breaks inside.
+export const URL_LEADING_JUNK = /^[\u0000-\u0020]+/;
+export const URL_INNER_JUNK = /[\t\n\r]/g;
 export const SENTENCE_BREAK = /(?<=[.!?])\s+/;
 export const WORD_MARK = /[\p{L}\p{N}]/u;

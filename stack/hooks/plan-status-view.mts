@@ -168,7 +168,7 @@ export function verbPage(ctx: Ctx): Done
     const { md, page } = pageFiles(ctx, String(ctx.flags.plan));
     const where = fileRel(ctx.root, page);
     let pageAt: number | null = null;
-    try { pageAt = fs.statSync(page).mtimeMs; } catch { /* no page yet: due */ }
+    try { if (isFile(page)) pageAt = fs.statSync(page).mtimeMs; } catch { /* no page yet: due */ }
     if (pageAt !== null && pageAt >= fs.statSync(md).mtimeMs) return { code: 0, out: [`Plan page: current - ${where}`] };
     return { code: 0, out: [`Plan page: due - write ${where} with habits-explain-topic's plan track, then put the approval ask`] };
 }

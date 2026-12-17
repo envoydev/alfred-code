@@ -212,7 +212,8 @@ test('task-build-from-scratch: the architecture pick, the mode ask and each slic
     assert.match(text, /- '<architecture A> \(Recommended\)' - <its stack; the reason that decides it>/);
     assert.match(text, /ask ONE question before the first slice and hold the answer for the run \(an invocation that already names the mode is the answer\) - the mark on the mode the `habits-execution-strategy` verdict picks, listed first/);
     assert.ok(askWith(raw, 'In this session (Recommended)'), 'the mode ask is a template');
-    assert.match(text, /Each slice's designer plan goes through ONE ask before its first implementer, and the stamp below quotes the answer:/);
+    assert.match(text, /Each slice's designer plan goes through ONE ask before its first implementer\./);
+    assert.match(text, /The stamp below quotes the answer:/);
     assert.deepStrictEqual((askWith(raw, 'Approve and build (Recommended)') || {}).options, ['Approve and build (Recommended)', 'Changes needed']);
     assert.deepStrictEqual(registryFindings('mode-ask-at-start'), []);
 });

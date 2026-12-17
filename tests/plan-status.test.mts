@@ -1744,6 +1744,13 @@ test('page: a page as new as the plan or newer is current, an older one is due',
     assert.strictEqual(set(at, at - 1).out, PAGE_DUE(`${PLANS}/csv/csv.page.html`));
 });
 
+test('page: a directory named like the page is no page, so the plan is due', () =>
+{
+    const p = plan();
+    fs.mkdirSync(path.join(p.dir, 'csv.page.html'));
+    assert.strictEqual(call(p, ['page', '--plan', 'csv']).out, PAGE_DUE(`${PLANS}/csv/csv.page.html`));
+});
+
 test('page: a flat plan\'s page sits beside it, by path and by id', () =>
 {
     const root = tmp();
