@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import * as layout from './layout.mts';
 import type { Ctx, Flags, Handler, Result } from './plan-status-model.mts';
 import { verbSync } from './plan-status-mutate.mts';
-import { needPlan, verbCheck, verbList, verbResume, verbShow } from './plan-status-view.mts';
+import { needPlan, verbCheck, verbList, verbPage, verbResume, verbShow } from './plan-status-view.mts';
 import { verbAddTask, verbApprove, verbBlock, verbComplete, verbConformance, verbCursor, verbDecide, verbDeviate, verbDone, verbDrop, verbFail, verbGate, verbRedesign, verbReopen, verbStart } from './plan-status-verbs.mts';
 import { BOOL_FLAGS, LABEL_FLAGS, Refusal, STDIN_VERBS, TAKES, VALUE_FLAGS, VERBS, fold, parseStdin, resolvePlan, rootOf } from './plan-status-plan.mts';
 import { messageOf, stamp } from './plan-status-store.mts';
@@ -47,6 +47,7 @@ const HANDLERS: Record<string, Handler> = {
     resume: (ctx) => verbResume(needPlan(ctx), ctx),
     check: (ctx) => verbCheck(ctx),
     list: (ctx) => verbList(ctx),
+    page: (ctx) => verbPage(ctx),
 };
 
 function parseArgs(argv: string[]): { flags: Flags; rest: string[] }
@@ -122,7 +123,8 @@ export function run(argv: string[], { now = () => new Date(), stdin = '', cwd = 
         if (verb === 'check' && Boolean(flags.plan) === Boolean(flags.all)) throw new Refusal(2, 'check needs --plan <ref> or --all');
         for (const f of takes.need) if (flags[f] === undefined) throw new Refusal(2, `${verb} needs --${f} <${f === 'plan' ? 'ref' : 'id'}>`);
         const ctx: Ctx = { verb, flags, stdin: taken.stdin, cwd, env, at: stamp(now()), root: rootOf(cwd, env) };
-        if (flags.plan !== undefined)
+        // `page` resolves its own ref, since it reads a flat plan too (spec D2)
+        if (flags.plan !== undefined && verb !== 'page')
         {
             const plan = resolvePlan(flags.plan, { cwd, env });
             if (!plan.ok) throw new Refusal(2, plan.why);

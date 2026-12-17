@@ -18,7 +18,7 @@ const AT_LEAST: Record<string, number> = {
     'stack/hooks/history-command.mts': 2,
     'stack/hooks/history-start.mts': 2,
     'stack/hooks/layout-plans.mts': 1,
-    'stack/hooks/plan-status-view.mts': 1,
+    'stack/hooks/plan-status-view.mts': 2,
     'scripts/analyze-usage/constants.mts': 1,
 };
 const marked = (rel: string): string[] => fs.readFileSync(path.join(REPO, rel), 'utf8').split(/\r?\n/).filter((l) => l.includes(MARK));
