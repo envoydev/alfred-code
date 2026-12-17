@@ -11,7 +11,7 @@ import { appendRow } from './guard-secret-value-collect.mts';
 import { anchorDirs, candidatePaths, expandBraces, realOf, shellFiles } from './guard-secret-value-paths.mts';
 import { dataRootRel, isDataRootSecrets, sensitiveRoots, sensitiveStores } from './guard-secret-value-stores.mts';
 import { readText, secretIn } from './guard-secret-value-text.mts';
-import { KEY_FILE, LEGACY_SECRETS_FILE, MAX_BYTES, SECRETS_FILE, WALK_BYTES, WALK_ENTRIES, WALK_FILES, WALK_LAST, baseOf } from './guard-secret-value-words.mts';
+import { KEY_FILE, LEGACY_SECRETS_FILE, MAX_BYTES, SECRETS_FILE, WALK_BYTES, WALK_DEADLINE_MS, WALK_ENTRIES, WALK_FILES, WALK_LAST, baseOf } from './guard-secret-value-words.mts';
 const require = createRequire(import.meta.url);
 // The store's values reach a command through --with-sensitive, which alfred-security.md says the denial names; a key
 // file's never do (--with-sensitive reads the data-root store alone).
@@ -255,7 +255,27 @@ function grepRegex(pattern: unknown, tool: ToolInput): { test: (text: string) =>
   src = src.replace(/(^|[^\\])((?:\\\\)*)\\A/g, (all, a, b) => a + b + start).replace(/(^|[^\\])((?:\\\\)*)\\z/g, (all, a, b) => a + b + end);
   try { return new RegExp(src, flags); } catch { return { test: () => true }; }
 }
-export function walkCredentialFile(root: string, tool: ToolInput): string | null {
+export type WalkResult = { kind: 'hit'; file: string } | { kind: 'deadline' } | null;
+// A walk that runs out of time is a refusal with three routes - a deadline is never an allow. A hit keeps its own text.
+export function grepWalkRefusal(result: WalkResult): { text: string; route: string } | null {
+  if (!result) return null;
+  if (result.kind === 'deadline') {
+    return { text: 'Blocked: this content-mode Grep walks a tree too large to judge in time, so it is refused rather than passed unjudged.\n' +
+      'Narrow it: a narrower `path`, a positive `glob` on a smaller tree (`*.cs`), or `output_mode: "files_with_matches"` and then Read\n' +
+      'the file you need.\n',
+    route: 'narrow the search: a narrower `path`, a positive `glob`, or `output_mode: "files_with_matches"` then Read' };
+  }
+  const hit = result.file;
+  const route = `node "${ENTRY_FILE}" --redacted "${hit}" --note-to-stderr | grep -n '<pattern>'`;
+  return { text: `Blocked: Grep -> content over a directory reaches ${hit}, which holds a credential under \`${secretIn(hit)}\`, and the pattern matches a line of it.\n` +
+    `A content-mode Grep is refused on ANY line of a credential file - a narrower pattern that still matches a line of\n` +
+    `it is refused again, and a \`!\` glob is not read. Leave the file out with a positive \`glob\` (\`*.cs\`) or a narrower\n` +
+    `\`path\`, use \`output_mode: "count"\` or \`"files_with_matches"\`, or search the file's value-free view:\n` +
+    `  ${route}\n` + presenceHint(hit), route };
+}
+export function walkCredentialFile(root: string, tool: ToolInput, deadlineMs: number = WALK_DEADLINE_MS): WalkResult {
+  const started = Date.now();
+  const late = () => Date.now() - started >= deadlineMs;
   const re = grepRegex(tool.pattern, tool);
   const glob = typeof tool.glob === 'string' && tool.glob && !tool.glob.startsWith('!') ? tool.glob : '';
   const globRes = glob ? expandBraces(glob).map((g) => new RegExp('^' + g.replace(/[.+^$()|\\]/g, '\\$&').replace(/\*\*\//g, '(?:.*/)?').replace(/\*\*/g, '.*').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]') + '$')) : [];
@@ -268,6 +288,7 @@ export function walkCredentialFile(root: string, tool: ToolInput): string | null
   for (let q = 0; q < queue.length || later.length; q++) {
     if (q >= queue.length) { queue.push(...later.splice(0)); }
     const dir = queue[q] as string;
+    if (late()) return { kind: 'deadline' };
     let entries;
     try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
     entries.sort((x, y) => (x.name < y.name ? -1 : x.name > y.name ? 1 : 0));
@@ -285,9 +306,10 @@ export function walkCredentialFile(root: string, tool: ToolInput): string | null
       // a file past MAX_BYTES is searched and judged by its first MAX_BYTES, as secretIn judges it (HK-07)
       bytes += Math.min(size, MAX_BYTES);
       if (bytes > WALK_BYTES) return null;
+      if (late()) return { kind: 'deadline' };
       let text;
       try { text = size > MAX_BYTES ? readText(full, MAX_BYTES) : readText(full); } catch { continue; }
-      if (re.test(text) && secretIn(full)) return full;
+      if (re.test(text) && secretIn(full)) return { kind: 'hit', file: full };
     }
   }
   return null;

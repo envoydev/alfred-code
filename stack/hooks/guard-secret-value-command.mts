@@ -22,7 +22,7 @@ import type { Payload, Prelude, ShellEntry, ShortLink } from './guard-secret-val
 import { ENTRY_FILE, docsRootEnv } from './guard-secret-value-base.mts';
 import { eventIs, msOr } from './guard-secret-value-collect.mts';
 import { anchorDirs, candidatePaths, realOf, resolveFile } from './guard-secret-value-paths.mts';
-import { ENCODE_VERBS, FETCH_STEP_RE, FS_CARRY_TOOL, FS_EDIT_TOOL, FS_READ_TOOL, MASKER_FLOOR, RESOURCE_TOOL, atFloor, clientVersion, fsCarry, isCompare, isStoreName, namedBy, presenceHint, resourceFile, shellEntries, shortLivedRow, storeCarry, storeNameTests, storeRefusal, walkCredentialFile } from './guard-secret-value-scan.mts';
+import { ENCODE_VERBS, FETCH_STEP_RE, FS_CARRY_TOOL, FS_EDIT_TOOL, FS_READ_TOOL, MASKER_FLOOR, RESOURCE_TOOL, atFloor, clientVersion, fsCarry, isCompare, isStoreName, namedBy, presenceHint, resourceFile, shellEntries, shortLivedRow, storeCarry, storeNameTests, storeRefusal, walkCredentialFile, grepWalkRefusal } from './guard-secret-value-scan.mts';
 import { dataRootRel, sensitiveChain } from './guard-secret-value-stores.mts';
 import { HOME_CREDENTIALS, secretIn } from './guard-secret-value-text.mts';
 import { KEY_FILE, LEGACY_SECRETS_FILE, SECRET_SHAPE, TEMPLATE_FILE, baseOf, embeddedCredential, isLive, storeValueMasked } from './guard-secret-value-words.mts';
@@ -462,7 +462,7 @@ if (guardSecretValueState.payload.tool_name === 'Grep') {
     const target = String(input.path || '');
     // A NAMED file is judged by its own content. A directory target, or no path at all, is a tree walk: judged by what it
     // would PRINT - a credential file under it holding a line the pattern matches (walkCredentialFile). The walk is capped
-    // by files and bytes, never by time; past a cap it stays unjudged.
+    // by files and bytes (past a cap it stays unjudged) and by a deadline (past it the call is refused with its routes).
     const file = target ? resolveFile(target) : null;
     let dir = null;
     if (target && !file) {
@@ -481,16 +481,8 @@ if (guardSecretValueState.payload.tool_name === 'Grep') {
           `node "${ENTRY_FILE}" --redacted "${file}" --note-to-stderr | grep -n '<pattern>'`);
       }
     } else if (!target || dir) {
-      const hit = walkCredentialFile(dir || (typeof guardSecretValueState.payload.cwd === 'string' && guardSecretValueState.payload.cwd ? guardSecretValueState.payload.cwd : process.env.CLAUDE_PROJECT_DIR || process.cwd()), input);
-      if (hit) {
-        refuse('route', `Blocked: Grep -> content over a directory reaches ${hit}, which holds a credential under \`${secretIn(hit)}\`, and the pattern matches a line of it.\n` +
-          `A content-mode Grep is refused on ANY line of a credential file - a narrower pattern that still matches a line of\n` +
-          `it is refused again, and a \`!\` glob is not read. Leave the file out with a positive \`glob\` (\`*.cs\`) or a narrower\n` +
-          `\`path\`, use \`output_mode: "count"\` or \`"files_with_matches"\`, or search the file's value-free view:\n` +
-          `  node "${ENTRY_FILE}" --redacted "${hit}" --note-to-stderr | grep -n '<pattern>'\n` +
-          presenceHint(hit),
-          `node "${ENTRY_FILE}" --redacted "${hit}" --note-to-stderr | grep -n '<pattern>'`);
-      }
+      const walked = grepWalkRefusal(walkCredentialFile(dir || (typeof guardSecretValueState.payload.cwd === 'string' && guardSecretValueState.payload.cwd ? guardSecretValueState.payload.cwd : process.env.CLAUDE_PROJECT_DIR || process.cwd()), input));
+      if (walked) refuse('route', walked.text, walked.route);
     }
   }
 }

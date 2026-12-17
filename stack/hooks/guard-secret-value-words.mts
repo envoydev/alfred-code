@@ -46,7 +46,9 @@ export const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[
 // would cost every session for that one shape. The stated ceiling: a credential past the first
 // MAX_BYTES of a file printed whole (no window) is not seen.
 export const MAX_BYTES = 512 * 1024;
-// The Grep tool's tree walk ceilings (walkCredentialFile); past one a walk is unjudged.
+// The Grep tool's tree walk ceilings (walkCredentialFile); past a count ceiling a walk is unjudged (the kept residual).
+// Past the DEADLINE it is refused with its routes, never allowed: a slow tree is no reason to let a search print.
+export const WALK_DEADLINE_MS = 6000;
 export const WALK_FILES = 4000;
 export const WALK_BYTES = 32 * 1024 * 1024;
 export const WALK_ENTRIES = 100000;
@@ -178,7 +180,10 @@ export const TEMPLATE_FILE = /\.(?:example|sample|template|dist)$/i;
 // (`PWD=/home` is the shell's working directory, never a password, and needs a lowercase letter before it here).
 const FILE_KEY_EXTRA = /(?:^|[._-])pass(?:phrase)?$|(?:^|[._-])(?:client|private)[-_]?key[-_]?data$|^requirepass$/i;
 const CAMEL_PASS = /[a-z0-9](?:Pass(?:phrase)?|PWD|Pwd)$/;
-export const credKey = (k: string) => SECRET_KEY_RE.test(k) || FILE_KEY_EXTRA.test(k) || CAMEL_PASS.test(k);
+// A ticket key (Jira's `issueIdOrKey`) and a keyboard key (`ctrlKey`, `HotKey`) name no credential. Case counts here: a bare
+// `OrKey` is not exempt (`secretOrKey` is a JWT signing secret), and `saltKey` or `snapshotKey` only END like `altKey` / `hotKey`.
+const TICKET_OR_KEYBOARD_KEY = /IdOrKey$|(?:^|[._-])(?:hot|ctrl|shift|alt|modifier)Key$|(?:Hot|Ctrl|Shift|Alt|Modifier)Key$/;
+export const credKey = (k: string) => !TICKET_OR_KEYBOARD_KEY.test(k) && (SECRET_KEY_RE.test(k) || FILE_KEY_EXTRA.test(k) || CAMEL_PASS.test(k));
 // A credential keyed by the HOST it opens, under a map whose own name says what it holds - composer's auth.json
 // (`github-oauth: { github.com: <token> }`, `gitlab-token`, `bearer`).
 const HOST_KEY = /^[a-z0-9-]+(?:\.[a-z0-9-]+)+(?::\d+)?$/i;

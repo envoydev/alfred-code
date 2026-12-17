@@ -8,6 +8,8 @@ import os from 'node:os';
 import path from 'node:path';
 import url from 'node:url';
 import { askText, blockText, foreignWords, isolateHookSuite, legacyBlock, userPick, verdictOf } from '../scripts/hook-test-env.mts';
+import { maskText } from '../stack/hooks/guard-secret-value-collect.mts';
+import { grepWalkRefusal, walkCredentialFile } from '../stack/hooks/guard-secret-value-scan.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite({ ownTmp: true });   // its asks write relay records under the temp dir
 
@@ -2405,4 +2407,48 @@ test('guard-secret-value: a store value that is a bare origin prints whole, and 
     assert.ok(!got.includes('Fake99pw'), `the userinfo URL is still masked: ${got}`);
     assert.notStrictEqual(got, `auth at ${url} now\n`);
   }, 'SERVICE_AUTH=https://u:Fake99pw@host.example.com\n');
+});
+
+// W1.3: the Grep tool's tree walk has a deadline, and a walk that runs out refuses - it never allows.
+test('W1.3: a walk with a deadline of 0 returns deadline, and the refusal names the three routes - never an allow', () => {
+  const tree = fs.mkdtempSync(path.join(TMP, 'walk-'));
+  fs.mkdirSync(path.join(tree, 'sub'));
+  fs.writeFileSync(path.join(tree, 'sub', 'settings.json'), SECRET_JSON);
+  assert.deepStrictEqual(walkCredentialFile(tree, { pattern: 'x' }, 0), { kind: 'deadline' });
+  const refusal = grepWalkRefusal({ kind: 'deadline' });
+  assert.ok(refusal, 'a deadline is a refusal, never an allow');
+  for (const route of [/path/, /glob/, /files_with_matches/]) assert.match(refusal.text, route);
+  assert.ok(refusal.route.length > 0);
+});
+test('W1.3: a walk inside its deadline still finds a credential file, and a clean tree is null', () => {
+  const tree = fs.mkdtempSync(path.join(TMP, 'walk-'));
+  fs.writeFileSync(path.join(tree, 'settings.json'), SECRET_JSON);
+  const hit = walkCredentialFile(tree, { pattern: 'SENTRY' });
+  assert.deepStrictEqual(hit, { kind: 'hit', file: path.join(tree, 'settings.json') });
+  const hitRefusal = grepWalkRefusal(hit);
+  assert.ok(hitRefusal && hitRefusal.text.includes('holds a credential'), 'a hit keeps its own refusal');
+  const clean = fs.mkdtempSync(path.join(TMP, 'walk-'));
+  fs.writeFileSync(path.join(clean, 'a.txt'), 'nothing here\n');
+  assert.strictEqual(walkCredentialFile(clean, { pattern: 'nothing' }), null);
+  assert.strictEqual(grepWalkRefusal(null), null);
+});
+
+// W1.4: a ticket key and a keyboard key are no credential names; every other `...Key` name stays one.
+test('W1.4: a keyboard key and a ticket key print whole through the masker', () => {
+  const show = (text: string) => maskText(text, new Map()).text;
+  const ticket = ['A', 'B'].join('') + '-12';
+  for (const text of ['HotKey = hotKey;', 'ctrlKey: true', `{"issueIdOrKey": "${ticket}"}`, 'shiftKey = shiftKey;', 'altKey: false', 'modifierKey: "ctrl"'])
+    assert.strictEqual(show(text), text, `shown whole: ${text}`);
+});
+test('W1.4: a ticket key name holding a credential-shaped value, and every other key name, stay masked', () => {
+  const show = (text: string) => maskText(text, new Map()).text;
+  const token = 'ghp_' + 'a1B2c3D4e5'.repeat(4).slice(0, 36);
+  assert.ok(!show(`{"issueIdOrKey": "${token}"}`).includes(token), 'a token shape is masked under any name');
+  for (const text of ['Password = "Summer2024x";', '.env:3:DB_PASSWORD=Summer2024x', 'apiKey = abc123def456', "secretOrKey: 'my-signing-secret'", 'apiOrKey = abc123', 'monkeyKey = abc123def456', 'secretKey = abc123def456', 'privateKey = abc123def456', 'saltKey = abc123def456', 'snapshotKey = abc123def456'])
+    assert.notStrictEqual(show(text), text, `masked: ${text}`);
+});
+test('W1.4: the dropped source kind changes nothing - a password name in code reads as today', () => {
+  const show = (text: string) => maskText(text, new Map()).text;
+  assert.strictEqual(show('_password = password;'), '_password =<set (9 chars)>');
+  assert.strictEqual(show('Password = new X('), 'Password = new X(');
 });
