@@ -117,6 +117,7 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
   it.
 - **NESTED** - read only when step 2 had a `nested:` row: each `remove-nested:` line its removal printed, verbatim. A nested
   install the user kept is one follow-ups line: '`<rel>` holds an install inside this repository; the next update asks again'.
+- **LEGACY** - each `!! legacy install: <folder> - run /alfred-code:init there` line of `$TMP/plan.txt`, verbatim, and one follow-ups line for it: that folder holds an install an earlier release made, and nothing in it was changed. No such line: say nothing.
 - **WORKSPACE** - read only when `update-workspace.md` ran the cascade or its hold call, which write `$TMP/cascade.txt`: append
   `; cat "$TMP/cascade.txt"` to the hygiene call. A `cascade.txt` with no
   `cascade: done` line is a cascade still running: wait for its completion notice and read it again. One row per

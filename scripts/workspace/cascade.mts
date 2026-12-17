@@ -138,7 +138,9 @@ export function planVerb(out: Out)
         let rescanned = 0;
         if (has('--rescan'))
         {
-            for (const rel of ws.rescan(top, { env })) { out(`rescan: ${rel}`); rescanned += 1; }
+            const legacy: string[] = [];
+            for (const rel of ws.rescan(top, { env, legacy })) { out(`rescan: ${rel}`); rescanned += 1; }
+            for (const rel of legacy) out(`!! legacy install: ${field(rel)} - run /alfred-code:init there`);
         }
         for (const rel of aside.without([...new Set([...(has('--rescan') ? ws.nestedInstalls(top, { env }) : []), ...joinedNested])].sort())) { out(`nested: ${field(rel)}`); rescanned += 1; }
         if (entries.length >= 2 || rescanned) for (const l of renderPlanTable(entries)) out(l);

@@ -275,6 +275,16 @@ export function subtree(projectRoot: string, { env = process.env, maxDepth = 8, 
 
 export const RESCAN_SKIP = new Set(['.git', 'node_modules', '.claude']);
 
+// A folder an earlier release installed into: the stop-contract hook beside no current stamp, or a `.claude/*.stamp` that
+// is not the current one. Only a read says so - a `.claude` that cannot be listed is no legacy folder.
+const CURRENT_STOP_HOOK = path.join('.claude', 'hooks', 'guard-stop-contract.js');
+function legacyInstall(folder: string): boolean
+{
+    if (!isStamped(folder) && fs.existsSync(path.join(folder, CURRENT_STOP_HOOK))) return true;
+    try { return fs.readdirSync(path.join(folder, '.claude')).some((name) => name.endsWith('.stamp') && name !== brand.BRAND.stamp); }
+    catch { return false; }
+}
+
 // The stamped projects at or below `folder` (3.12, ignore-child's closing lines), relative to `root`: a stamped folder ends
 // the walk down its branch; RESCAN_SKIP, no link followed, depth `maxDepth`.
 export function stampedUnder(root: string, folder: string, { maxDepth = 5 }: { maxDepth?: number } = {}): string[]
@@ -302,7 +312,9 @@ export function stampedUnder(root: string, folder: string, { maxDepth = 5 }: { m
 // file, no role or `above` recorded (an answer already given, a stay and a leave included), and a workspace switch that
 // is not 0 - projects installed before their root, joined as children. A stamped folder ends the walk down that branch:
 // what is below it is that project's.
-export function rescan(projectRoot: string, { maxDepth = 5, env = process.env, log = printLine }: { maxDepth?: number, env?: Env, log?: Log } = {}): string[]
+// `legacy`, when given, is filled with the folders an earlier release left (`legacyInstall`): they are named, never joined
+// or changed, and the walk goes no deeper into them.
+export function rescan(projectRoot: string, { maxDepth = 5, env = process.env, log = printLine, legacy }: { maxDepth?: number, env?: Env, log?: Log, legacy?: string[] } = {}): string[]
 {
     const top = realOf(projectRoot);
     const dataRoot = dataRootMod.dataRootOf({ projectDir: top }).root.split('/')[0];
@@ -319,6 +331,11 @@ export function rescan(projectRoot: string, { maxDepth = 5, env = process.env, l
         {
             if (!d.isDirectory() || d.isSymbolicLink() || RESCAN_SKIP.has(d.name) || (dir === top && d.name === dataRoot)) continue;
             const child = path.join(dir, d.name);
+            if (legacyInstall(child))
+            {
+                legacy?.push(relPosix(top, child));
+                if (!isStamped(child)) continue;
+            }
             if (isStamped(child))
             {
                 // an install in a plain subfolder of this repository is no project of its own: nestedInstalls names it
@@ -333,6 +350,7 @@ export function rescan(projectRoot: string, { maxDepth = 5, env = process.env, l
         }
     };
     walk(top, 0);
+    legacy?.sort();
     return found.sort();
 }
 

@@ -2,7 +2,10 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { rescan } from '../scripts/install/workspace.mts';
 import { askBlocks } from '../scripts/ask-blocks.mts';
 
 const REFERENCES = path.join(import.meta.dirname, '..', 'setup-plugin', 'references');
@@ -71,4 +74,57 @@ test('the walk\'s bullet carries the conditions of both checks, and stays under 
 test('the close reports the ignores of a re-checked child too', () =>
 {
     assert.match(flat(body('update-close')), /report each project joined or re-checked by this update and the ignores applied to it, one line each/);
+});
+
+// T16 W4.4: a folder an earlier release left under the project is named, never changed. The old-name stamp is synthetic.
+const LEGACY_TOP = fs.mkdtempSync(path.join(os.tmpdir(), 'rescan-legacy-'));
+test.after(() => fs.rmSync(LEGACY_TOP, { recursive: true, force: true }));
+const put = (rel: string, body = ''): void => { const file = path.join(LEGACY_TOP, rel); fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, body); };
+const tree = (): string[] => fs.readdirSync(LEGACY_TOP, { recursive: true }).map(String).sort();
+
+test('rescan names a folder with the hook and no stamp, and one with another stamp, as legacy - and removes nothing', () =>
+{
+    put('.claude/alfred-code.stamp', 'sha: x\n');
+    put('hooked/.claude/hooks/guard-stop-contract.js', 'x');
+    put('renamed/.claude/old-name.stamp', 'sha: y\n');
+    put('plain/.claude/settings.json', '{}');
+    put('mixed/.claude/alfred-code.stamp', 'sha: z\n');
+    put('mixed/.claude/old-name.stamp', 'sha: z\n');
+    put('current/.claude/alfred-code.stamp', 'sha: z\n');
+    put('current/.claude/hooks/guard-stop-contract.js', 'x');
+    put('hooked/deeper/.claude/old-name.stamp', 'sha: y\n');
+    const before = tree();
+    const legacy: string[] = [];
+    const rows = rescan(LEGACY_TOP, { env: { ALFRED_CODE_WORKSPACE: '1' }, log: () => {}, legacy });
+    assert.deepStrictEqual(legacy, ['hooked', 'mixed', 'renamed'], 'sorted; a folder with the hook AND its own stamp is a current install; a legacy folder ends its branch');
+    assert.ok(!rows.includes('hooked') && !rows.includes('renamed'), 'a legacy folder is no join row');
+    assert.deepStrictEqual(tree(), before, 'nothing is removed or written');
+});
+
+test('rescan with no legacy list keeps its rows, and a folder it cannot read is not legacy', () =>
+{
+    assert.deepStrictEqual(rescan(LEGACY_TOP, { env: { ALFRED_CODE_WORKSPACE: '1' }, log: () => {} }).includes('hooked'), false);
+    const legacy: string[] = [];
+    fs.mkdirSync(path.join(LEGACY_TOP, 'bare', '.claude'), { recursive: true });
+    rescan(LEGACY_TOP, { env: { ALFRED_CODE_WORKSPACE: '1' }, log: () => {}, legacy });
+    assert.ok(!legacy.includes('bare'));
+});
+
+test('plan --rescan prints one `!! legacy install:` line per legacy folder', () =>
+{
+    const root = path.join(import.meta.dirname, '..');
+    const out = execFileSync(process.execPath, [path.join(root, 'scripts', 'workspace.js'), 'plan', '--root', '.', '--rescan', '--source', root], { cwd: LEGACY_TOP, encoding: 'utf8', env: { ...process.env, ALFRED_CODE_WORKSPACE: '1' } });
+    const lines = out.split('\n').filter((l) => l.startsWith('!! legacy install:'));
+    assert.deepStrictEqual(lines, [
+        '!! legacy install: hooked - run /alfred-code:init there',
+        '!! legacy install: mixed - run /alfred-code:init there',
+        '!! legacy install: renamed - run /alfred-code:init there',
+    ]);
+});
+
+test('the walk reads those lines, and the close names them', () =>
+{
+    assert.match(flat(body('update-walk')), /\^!! legacy install: '/, 'the plan grep keeps the lines in view');
+    const close = flat(body('update-close'));
+    assert.match(close, /each `!! legacy install: <folder> - run \/alfred-code:init there` line of `\$TMP\/plan\.txt`, verbatim/);
 });

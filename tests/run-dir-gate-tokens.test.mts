@@ -6,7 +6,7 @@ import { decide } from '../scripts/run-dir-gate/verdict.mts';
 import { D, MARKER, shippedCtx, winShipped, WIN_RUN, ctx, own, foreign } from './run-dir-gate-fixture.mts';
 
 const OTHER = '/t/alfred-code.Other1';
-const LIVE_TAIL = 'node "$TMP/repo/scripts/update-preflight.js" --snapshot "$TMP/repo" --root . ; node "$TMP/repo/scripts/install/release-notes.js" --root . ; node "$TMP/repo/scripts/workspace.js" plan --root . --rescan --source "$TMP/repo" > "$TMP/plan.txt" ; grep -E \'^workspace-plan: ([2-9]|[0-9]{2,}) |^gone: |^rescan: |^nested: \' "$TMP/plan.txt" && cat "$TMP/plan.txt" "$TMP/repo/setup-plugin/references/update-workspace.md"';
+const LIVE_TAIL = 'node "$TMP/repo/scripts/update-preflight.js" --snapshot "$TMP/repo" --root . ; node "$TMP/repo/scripts/install/release-notes.js" --root . ; node "$TMP/repo/scripts/workspace.js" plan --root . --rescan --source "$TMP/repo" > "$TMP/plan.txt" ; grep -E \'^workspace-plan: ([2-9]|[0-9]{2,}) |^gone: |^rescan: |^nested: |^!! legacy install: \' "$TMP/plan.txt" && cat "$TMP/plan.txt" "$TMP/repo/setup-plugin/references/update-workspace.md"';
 const literal = (tail: string): string => tail.replaceAll('$TMP', D);
 const STAMP = 'node "$TMP/repo/scripts/install/stamp.js" state .';
 const REMOVAL = 'r' + 'm -rf';
