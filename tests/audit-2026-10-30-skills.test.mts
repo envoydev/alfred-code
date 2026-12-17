@@ -375,6 +375,14 @@ test('SKC-16: explain-topic\'s closing checklist sits inside the re-attach windo
     inside('habits-explain-topic', 'line is in context, the FIRST action before releasing the answer');
 });
 
+test('SKC-16b: explain-topic\'s plan track sits inside the re-attach window', () =>
+{
+    inside('habits-explain-topic', 'Plan page: not written - <reason>');
+    inside('habits-explain-topic', 'scripts/check-plan-page.js <page> <plan .md>');
+    inside('habits-explain-topic', 'so a screen reader can describe it.');
+    inside('habits-explain-topic', '## Saving it');
+});
+
 test('SKC-18: the Mermaid color rule matches the vendor page - box takes a name, neither takes hex', () =>
 {
     const t = flat(skill('docs-as-code'));

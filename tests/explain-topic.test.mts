@@ -5,6 +5,7 @@ import assert from 'node:assert';
 import fs from 'fs';
 import path from 'path';
 import test from 'node:test';
+import { SECTION_IDS } from '../stack/skills/habits-explain-topic/scripts/check-plan-page-constants.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const SKILL = 'stack/skills/habits-explain-topic';
@@ -199,4 +200,53 @@ test('explain-topic: the budget is named exactly and the confidence labels match
   const rule = read('stack/rules/alfred-interaction.md');
   for (const label of ["'(high confidence)'", "'(medium confidence - <what is not verified>)'", "'(low confidence - <why>)'"])
     assert.ok(rule.includes(label) && accuracy.includes(label) && check.includes(label), `the rule, Accuracy and the last check share ${label}`);
+});
+
+// 2026-12-17, the plan-page build: a third track writes an HTML page that explains a plan waiting for approval.
+test('plan track: a short section names the reference, the check and the not-written line', () => {
+  const t = read(`${SKILL}/SKILL.md`);
+  const at = t.indexOf('## The plan track');
+  assert.ok(at > t.indexOf('## When to use') && at < t.indexOf('## The answer budget'), 'after When to use, before The answer budget');
+  const section = (t.slice(at + 3).split(/\n## /)[0] as string);
+  assert.ok(section.split('\n').filter((l) => l.trim() !== '').length <= 12, 'at most 12 non-blank lines');
+  const b = flat(section);
+  for (const part of ['`references/plan-page.md`', '`Plan page: due`', 'scripts/check-plan-page.js', '`Plan page: not written - <reason>`', 'no depth words'])
+    assert.ok(b.includes(part), part);
+});
+
+test('plan-page reference: the thirteen sections in order, the notices, the paths, the markers', () => {
+  const ref = read(`${SKILL}/references/plan-page.md`);
+  assert.strictEqual(SECTION_IDS.length, 13);
+  let from = ref.indexOf('## The template');
+  assert.ok(from > -1, 'a template section');
+  for (const id of SECTION_IDS) {
+    const at = ref.indexOf(`id="${id}"`, from);
+    assert.ok(at > -1, `id="${id}" in order`);
+    from = at;
+  }
+  const f = flat(ref);
+  for (const m of ['WARNING', 'CAUTION', 'NOTE', '<plan dir>/<id>.page.html', '<plans dir>/<id>.page.html', 'class="plan"',
+    'Example (explanation, not part of the plan)', 'This is a sketch, not a screenshot'])
+    assert.ok(f.includes(m), m);
+});
+
+test('plan-page reference: a credential value is never quoted, a WARNING names its kind', () => {
+  const f = flat(read(`${SKILL}/references/plan-page.md`));
+  assert.match(f, /never quotes a credential value/);
+  assert.match(f, /a WARNING names the kind of credential/);
+});
+
+test('plan-page reference: the template loads nothing and keeps the page palette', () => {
+  const ref = read(`${SKILL}/references/plan-page.md`);
+  assert.doesNotMatch(ref, /<script\b|<link\b|https?:\/\//);
+  assert.deepStrictEqual(paletteOf('plan-page.md'), paletteOf('page-template.md'));
+});
+
+test('diagram rules: the moved bullets live in the template reference', () => {
+  const tpl = flat(read(`${SKILL}/references/diagram-template.md`));
+  for (const m of ['## Diagram rules', '**One idea per diagram**', 'labels at least 18px', 'leave at least 20 units of padding inside the viewBox'])
+    assert.ok(tpl.includes(m), m);
+  const b = flat(read(`${SKILL}/SKILL.md`));
+  for (const m of ["'Diagram rules'", '**Accessible**', '**Contrast**']) assert.ok(b.includes(m), m);
+  assert.ok(!b.includes('labels at least 18px'), 'the body no longer holds the size rule');
 });

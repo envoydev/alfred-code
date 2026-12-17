@@ -20,6 +20,17 @@ A general idea asked about this project ('how does the retry here back off?') ta
 - Use ONLY where the user asked for depth ('teach me', 'ELI5', 'in detail', 'step by step', 'walk me through') or did not understand a topic explained to them (the second try, When it did not land), because a bare 'explain X', 'what is X' or 'how does this work' is capped like any other answer, and a request to FIX a failure is a fix, run on the root-cause habit.
 - Do NOT fire on quick lookups answerable in a sentence, on writing or editing code or documents, or on formal code review.
 
+## The plan track
+
+A third track, for a plan that waits for approval. It starts on a `Plan page: due` line in context, or when the user asks for a page of a plan. It needs no depth words.
+
+- Read `references/plan-page.md` now, and follow it.
+- Explain the plan file as written. A plan fact comes from the plan only; mark your own explanation as explanation.
+- Write only the page the `due` line names: no `.md` walkthrough, no Check yourself questions, no level word in the name.
+- Run `node .claude/skills/habits-explain-topic/scripts/check-plan-page.js <page> <plan .md>`. Fix each line it prints until it prints `PASS`.
+- End the answer with one line that names the page path.
+- If you cannot write or check the page, say `Plan page: not written - <reason>`, then go on to the approval ask.
+
 ## The answer budget
 
 This walkthrough is a depth-lifted answer: it is written at this length because the user's own words lifted the house answer budget. Where they did not - a bare 'explain X', 'what is X', 'how does this work' - answer inside the house budget - 900 characters of prose, and bullets count - and offer the walkthrough in one line instead. Where an entry of their personal preferences doc sets the budget, that entry holds in place of the 900 characters. The user's own words decide, not this file.
@@ -138,15 +149,9 @@ Make one when the topic has a shape the eye takes in faster than text - steps in
 
 Build it as one self-contained HTML file with inline SVG and plain CSS - no external script, font, image or CDN - so it opens offline and renders the same everywhere. Use Mermaid only when the user asks for it, and then say it needs a network connection to render. Start from `references/diagram-template.md`; the shape-to-diagram table and the cycle, timeline, comparison and before-and-after patterns are `references/diagram-patterns.md`.
 
-- **One idea per diagram**, with a title that says what it shows and a caption giving the one-sentence takeaway.
-- **Label things directly**, on or beside the shape; a legend only when colours carry meaning, and never colour alone - add a word, number or shape too.
-- **Match the text**: the diagram uses the explanation's step numbers and its words.
-- **Small**: about 3 to 9 labelled elements; more means split or group.
-- **Readable**: labels at least 18px and notes at least 15px in SVG units; about 20 characters per 240-wide box at 20px, a longer label split over two lines with `<tspan>`.
 - **Contrast**: text at least 4.5:1 against its fill, lines and shapes at least 3:1 against the page. The template's palette meets both in light and dark mode; a colour you change is measured again.
-- **Light and dark mode** through the template's CSS variables and `prefers-color-scheme`; **phones** through its scroll wrapper, so the diagram never shrinks below readable - and a long process runs top to bottom.
 - **Accessible**: keep `role="img"` with a filled `<title>` and `<desc>`, so a screen reader can describe it.
-- **Layout**: plan the coordinates on a grid first, leave at least 20 units of padding inside the viewBox, and point arrows the way of the flow or the cause.
+- **The other rules** - one idea, labels, text, size, modes, phones, layout: `references/diagram-template.md`, 'Diagram rules'.
 
 It goes into the run's page, `<docs root>/explanations/<topic-slug>.<level>.html` (Saving it, below).
 
