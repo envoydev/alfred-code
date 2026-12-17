@@ -259,3 +259,28 @@ with one `!!` line, and a `gone` child's line comes out of its parent. No answer
 When this project's own run printed `step(s) reported a failure above`, skip the cascade and say each child keeps its
 set until the next update. Never re-run a failed child by hand from here: `/alfred-code:update` in that folder is its
 own walk. The close reads `$TMP/cascade.txt` (`update-close.md`, step 7).
+
+## Git hygiene of the updated children - after the cascade
+
+Only where the cascade ran (a hold call writes no `updated` row), after its `cascade: done` line. For each child whose
+`cascade: <rel>` line in `$TMP/cascade.txt` is `updated`, in cascade order: `node "$TMP/repo/scripts/git-hygiene.js" --root <rel>`.
+One call per child, every call in the same turn, so each output line is read against its own child:
+
+```bash
+node "$TMP/repo/scripts/git-hygiene.js" --root <rel>
+```
+
+A `git-hygiene: offer <root>/<TAB><why>` line is one question for that child. A child that is not `updated` gets no call.
+Ask the offers in cascade order. Four questions go in one AskUserQuestion call, and more children take more calls (six
+offers: two calls, 4 then 2). Each question names the child:
+
+```ask
+Ignore <root>/ in git for <rel>? <why>.
+- 'The committed .gitignore (Recommended)' - one anchored line the team shares, so no clone lists it as untracked
+- '.git/info/exclude' - this clone only, no committed file touched
+- 'Leave it' - nothing is written, the next update asks again
+```
+
+The ask goes to the user: auto-run never answers it. An unattended run writes nothing and puts each child with an offer
+on the follow-ups card. Apply each answer with `node "$TMP/repo/scripts/git-hygiene.js" --apply gitignore --root <rel>`
+(or `--apply exclude`) and report its `applied` / `current` line. A `none (...)` line is not reported.

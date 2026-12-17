@@ -366,6 +366,9 @@
           "--root": [
             {
               "kind": "cwdPath"
+            },
+            {
+              "kind": "word"
             }
           ]
         },

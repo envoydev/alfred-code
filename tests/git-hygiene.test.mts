@@ -182,6 +182,20 @@ test('cli: one line, a usage error on an unknown or a missing home', () =>
     assert.throws(() => execFileSync(process.execPath, [path.join(import.meta.dirname, '..', 'scripts', 'git-hygiene.js'), '--root', root, '--apply'], { stdio: 'ignore' }), { status: 1 }, '--apply with no home after it');
 });
 
+// The update cascade asks each updated child's hygiene with `--root <child rel path>` from the project root (T16 W4.3).
+test('cli: --root takes a child folder as a path below the working directory and offers that child only', () =>
+{
+    const top = path.join(TMP, `casc-${n += 1}`);
+    for (const kid of ['api', 'web']) fs.mkdirSync(path.join(top, kid, '.alfred', 'docs'), { recursive: true });
+    for (const kid of ['api', 'web']) fs.writeFileSync(path.join(top, kid, '.alfred', 'docs', 'a.md'), 'x');
+    for (const kid of ['api', 'web']) { fs.mkdirSync(path.join(top, kid, '.claude'), { recursive: true }); git(path.join(top, kid), 'init', '-q'); }
+    fs.writeFileSync(path.join(top, 'api', '.claude', 'settings.json'), JSON.stringify({ env: { ALFRED_CODE_DOCS_VERSIONING: 'local' } }));
+    fs.writeFileSync(path.join(top, 'web', '.claude', 'settings.json'), JSON.stringify({ env: { ALFRED_CODE_DOCS_VERSIONING: 'git' } }));
+    const run = (rel: string): string => execFileSync(process.execPath, [path.join(import.meta.dirname, '..', 'scripts', 'git-hygiene.js'), '--root', rel], { cwd: top, encoding: 'utf8' });
+    assert.match(run('api'), /^git-hygiene: offer \.alfred\/\t/, 'the child with an untracked data root is offered');
+    assert.match(run('web'), /^git-hygiene: none \(/, 'the child with committed docs is not');
+});
+
 // Workspace source stage 1: at local scope the folder's own .gitignore hides the data root, so the exclude file's lines go.
 test('stage 1: drop removes this project\'s own comment and lines from the exclude file and nothing else', () =>
 {

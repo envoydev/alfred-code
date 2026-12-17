@@ -261,7 +261,8 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // 2026-11-19 (fix pass): +1, the one-item variant of the fit ask (two options, no Pick), so 4.
     // 2026-11-19: +1, the nested-install ask (remove it, or keep it), so 5.
     // +1: the re-check of children joined earlier, on the items this update added (the user's ruling of 2026-11-19).
-    'setup-plugin/references/update-workspace.md': 6,
+    // +1: the git hygiene ask of each updated child, after the cascade (field-fixes W4.3), so 7.
+    'setup-plugin/references/update-workspace.md': 7,
     'setup-plugin/references/update-close.md': 2,
     // +1: the one ask about the children no answer covers yet, read by every walk's include call (workspace child stacks, 2026-11-25).
     'setup-plugin/references/workspace-include.md': 1,
