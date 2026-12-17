@@ -65,7 +65,7 @@ import os from 'os';
 import path from 'path';
 import { layerTableState } from '../../scripts/layer-table/state.mts';
 import type { Payload, Prelude, Printed, Row, TableSpec, ToolInput, Voided, Walk } from '../../scripts/layer-table/types.mts';
-import { AUDIT_RE, INVENTORY_RE, LAST_LINE_REPORTS, MARKER, MAX_DENIALS, NO_OUTPUT, TABLE_RE, WALK_TAIL, WS_PLAN_HEADER, WS_PLAN_PROOF, WS_PLAN_RE, appendRow, bannerGap, blockingRecords, guidedRun, layersAsked, ownAskOnDisk, printedPath, probeRow, probeUnapplied, readRows, recorded, redirectsStdout, resultText, span, tableCall, tailHasTable, wasPrinted } from '../../scripts/layer-table/rows.mts';
+import { AUDIT_RE, auditFile, fileVoidLine, INVENTORY_RE, LAST_LINE_REPORTS, MARKER, MAX_DENIALS, NO_OUTPUT, TABLE_RE, WALK_TAIL, WS_PLAN_HEADER, WS_PLAN_PROOF, WS_PLAN_RE, appendRow, bannerGap, blockingRecords, guidedRun, layersAsked, ownAskOnDisk, printedPath, probeRow, probeUnapplied, readRows, recorded, redirectsStdout, resultText, span, tableCall, tailHasTable, wasPrinted } from '../../scripts/layer-table/rows.mts';
 import { AREA_ASK, EMIT_RE, INSTALL_RE, ORDER, answeredAsk, tableAlone, unrunLayer, voidedResponse, walkSpan } from '../../scripts/layer-table/walk.mts';
 layerTableState.ENTRY_FILE = fileURLToPath(new URL('./guard-layer-table.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(layerTableState.ENTRY_FILE);
@@ -235,6 +235,7 @@ function unpasted(rows: string[]): Printed | Voided | null {
   let stop = false;
   let output = '';    // the table's own output, printed for the user by a void
   let tableId = '';
+  let file: string | null = null;   // W2.5: where a redirected audit's table went
   let foreignAsk = false;
   for (let i = rows.length - 1; i >= 0 && !stop; i--) {
     let o: Row;
@@ -264,7 +265,11 @@ function unpasted(rows: string[]): Printed | Voided | null {
           && b.id in results && !(results[b.id] ?? '').includes(MARKER) && !layersAsked(b.input).length) foreignAsk = true;
       if (o.type === 'assistant' && b.type === 'tool_use' && !table && !errored.has(b.id)) {
         table = tableSpec(String((b.input && b.input.command) || ''), results[b.id] || '');
-        if (table) { output = tableAlone(results[b.id] || '', table); tableId = b.id; }
+        if (table) {
+          file = auditFile(String((b.input && b.input.command) || ''));
+          output = file ? '' : tableAlone(results[b.id] || '', table);
+          tableId = b.id;
+        }
       }
     }
   }
@@ -291,6 +296,7 @@ function unpasted(rows: string[]): Printed | Voided | null {
         : 'the user answered without it on screen') +
       ` - this answer is void; ${PRINTED}; send this same ask again, unchanged - do not re-run or paste the table.`,
   };
+  if (file) return { branch: `void ${table.name}`, line: fileVoidLine(MARKER, table.name, file, silent) };
   if (silent) return {
     branch: `void ${table.name}`,
     line: `${MARKER}: the ${table.name} ran but its output is not in your message - your message held no text at all, only ` +

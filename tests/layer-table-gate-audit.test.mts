@@ -5,6 +5,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { redirectTarget } from '../scripts/layer-table/rows.mts';
 import { ANS, EMIT, HOOK, TMP, UNPASTED, ask, audit, call, denied, inProject, layerAsk, own, recompute, result, run, runPost, say, table, tbl, transcriptOf, typed, verdicted, voided, walked, type AskInput, type AskResponse, type Env, type Row } from './layer-table-gate-fixture.mts';
 
 // A void Claude Code did not apply (an output it judged off-schema) still leaves its `hook_blocking_error` row carrying
@@ -166,6 +167,7 @@ const PLACEHOLDER = '(Bash completed with no output)';
 const appliedAnswer = (q: string): AskResponse => ({ questions: oneAsk(q).questions, answers: { [q]: 'Yes (Recommended)' }, annotations: {} });
 const auditPrinted = (flag: string): Row => call('t1', 'Bash', { command: `node "$TMP/repo/scripts/stack-select.js" --${flag} --ignored-in x --installed i.json --recs r.json 2>/dev/null` });
 const redirected = (command: string): Row => call('t1', 'Bash', { command });
+const PRINTED_NOTE = 'the gate printed the table for the user';
 const validateAsk = 'Rules: 2 MISSING, 0 REDUNDANT - apply the reconcile?';
 
 test('B2 R2: an empty, unredirected --redundant output needs no table, so the AGENTS.md apply ask is not voided', () => {
@@ -199,6 +201,45 @@ test('B2: a redirected audit reads back empty whatever it holds, so its count-on
   }
   const pasted = [...rows(cmds[0], PLACEHOLDER), say('```\n 1 | rule x | MISSING | needed by baseline\n```')];
   assert.strictEqual(runPost(pasted, appliedAnswer(validateAsk), {}, oneAsk(validateAsk)).stdout, '', 'the same with the table pasted passes');
+});
+
+// W2.5: a redirected audit has no table in its result, so the void names the file that holds it and prints no block.
+test('W2.5: a redirected audit void names its file, with no printed block', () => {
+  const cmds: Array<[string, string]> = [
+    ['node "$TMP/repo/scripts/stack-select.js" --redundant --installed i.json > "$TMP/audit.out"', '$TMP/audit.out'],
+    ['node "$TMP/repo/scripts/stack-select.js" --missing --installed i.json >> "$TMP/audit.out" 2>&1', '$TMP/audit.out'],
+    ['node "$TMP/repo/scripts/stack-select.js" --missing --installed i.json 2>&1 | tee -a "$TMP/audit.out"', '$TMP/audit.out'],
+    ['node "$TMP/repo/scripts/stack-select.js" --redundant --installed i.json &> audit.out', 'audit.out'],
+  ];
+  for (const [cmd, file] of cmds) {
+    for (const body of ['', PLACEHOLDER, 'exit 0']) {
+      const r = runPost([typed('/alfred-code:validate'), redirected(cmd), result('t1', body)], appliedAnswer(validateAsk), {}, oneAsk(validateAsk));
+      assert.ok(voided(r), `${cmd} / ${JSON.stringify(body)}`);
+      assert.ok(r.out.reason.includes(file), `names ${file}: ${r.out.reason}`);
+      assert.match(r.out.reason, /fenced block/);
+      assert.ok(!r.out.reason.includes(PRINTED_NOTE), 'no printed block');
+      assert.ok(!r.out.reason.includes('exit 0') && !r.out.reason.includes(PLACEHOLDER), 'no exit-code or placeholder text in the reason');
+    }
+  }
+});
+
+test('W2.5: redirectTarget names the first stdout file word, null when there is none', () => {
+  assert.strictEqual(redirectTarget('a --x > "$TMP/o.out" 2>&1'), '$TMP/o.out');
+  assert.strictEqual(redirectTarget('a 2>/dev/null >> o.out'), 'o.out');
+  assert.strictEqual(redirectTarget('a 1> o.out'), 'o.out');
+  assert.strictEqual(redirectTarget('a &> o.out'), 'o.out');
+  assert.strictEqual(redirectTarget('a | tee -a o.out'), 'o.out');
+  for (const none of ['a', 'a 2>&1', 'a 2> err.txt', '', 'a >', 'a | tee']) assert.strictEqual(redirectTarget(none), null, none);
+});
+
+test('W2.5: a stdout audit still prints its table, and a 2>&1-only audit is no redirect', () => {
+  const rows = 'redundant: agent wpf-implementer - owned by wpf, not detected';
+  const r = runPost([typed('/alfred-code:validate'), auditPrinted('redundant'), result('t1', rows)], appliedAnswer(validateAsk), {}, oneAsk(validateAsk));
+  assert.ok(voided(r));
+  assert.ok(r.out.reason.includes(rows), 'the table is printed');
+  const both = runPost([typed('/alfred-code:validate'), redirected('node "$TMP/repo/scripts/stack-select.js" --redundant --installed i.json 2>&1'), result('t1', rows)], appliedAnswer(validateAsk), {}, oneAsk(validateAsk));
+  assert.ok(voided(both));
+  assert.ok(both.out.reason.includes(rows), '2>&1 alone prints as today');
 });
 
 test('B2: stderr-only redirects do not make an audit a redirected one', () => {
