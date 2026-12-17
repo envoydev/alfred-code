@@ -199,6 +199,8 @@ export const ASK_FLOW_TEMPLATES: Record<string, number> = {
     'task-version-upgrade': 5,
     // stack audit 2026-10-20 agents #8: task-design's behaviour-change stop, task-verify-plan's keep-or-change and judgment-item asks.
     'task-design': 1, 'task-verify-plan': 2,
+    // field-fixes W3.1: the commit checkpoint's commit, publish and asked-push asks, plus its findings ask and the push's findings ask.
+    'habits-commit-checkpoint': 5,
 };
 export const ASK_FLOW_SKILLS = Object.keys(ASK_FLOW_TEMPLATES);
 // The init / configure walk's layer asks are templates too (2026-09-29: a walk with whole-layer verdicts only left every

@@ -65,3 +65,12 @@ test('a shipped ask template is never denied as a step only the user can do (A2b
     const denied = userStepDenial(...templates) ? templates.filter((template) => userStepDenial(template)).map((template) => `${template.where}: ${(template.question ?? '').slice(0, 60)}`) : [];
     assert.deepStrictEqual(denied, []);
 });
+
+test('the commit checkpoint\'s two findings asks are shipped, marked first, and pass the hook (W3.1)', () =>
+{
+    const mine = shippedTemplates().filter((template) => template.where.includes('habits-commit-checkpoint/SKILL.md') && /BLOCKER/.test(template.question ?? ''));
+    assert.deepStrictEqual(mine.map((template) => template.options.map((o) => o.label)), [
+        ['Fix now (Recommended)', 'Commit with the findings named'],
+        ['Hold the push (Recommended)', 'Push with the findings named']]);
+    assert.strictEqual(userStepDenial(...mine), false);
+});

@@ -132,7 +132,7 @@ test('A4: a flow skill whose last ask template is left unterminated goes red', (
 
 test('A4: the three flow skills each carry ask templates, and every one passes check 61', () => {
     // audit 2026-10-14 SKF-06: the three loops, task-implement and task-build-from-scratch joined - auto-mode answers only a marked ask
-    assert.deepStrictEqual([...ASK_FLOW_SKILLS].sort(), ['capture-awareness', 'capture-quality', 'habits-adjust-agents-md', 'issue-diagnoser', 'loop-architecture-quality', 'loop-code-quality',
+    assert.deepStrictEqual([...ASK_FLOW_SKILLS].sort(), ['capture-awareness', 'capture-quality', 'habits-adjust-agents-md', 'habits-commit-checkpoint', 'issue-diagnoser', 'loop-architecture-quality', 'loop-code-quality',
         'loop-test-coverage-quality', 'task-build-from-scratch', 'task-design', 'task-implement', 'task-solve', 'task-solve-cross', 'task-verify-plan', 'task-version-upgrade']);
     for (const name of ASK_FLOW_SKILLS) {
         const found = asks(skillText(name));
@@ -230,7 +230,7 @@ test('full spec: the solve flow states the checklist, runs the check script and 
     // usage audit 2026-11-03 U28: +1 task-solve (the step-5 findings stop); N04 2026-11-27: +1 task-solve (the asked-push twin); burn-down R127: +1 capture-quality (the unstamped stop)
     assert.deepStrictEqual(ASK_FLOW_TEMPLATES, { 'task-solve': 12, 'task-solve-cross': 5, 'issue-diagnoser': 5, 'habits-adjust-agents-md': 3,
         'loop-architecture-quality': 10, 'loop-code-quality': 10, 'loop-test-coverage-quality': 8, 'capture-quality': 8, 'capture-awareness': 3, 'task-implement': 11, 'task-build-from-scratch': 5,
-        'task-version-upgrade': 5, 'task-design': 1, 'task-verify-plan': 2 });
+        'task-version-upgrade': 5, 'task-design': 1, 'task-verify-plan': 2, 'habits-commit-checkpoint': 5 });
     for (const name of ['task-solve', 'task-solve-cross']) {
         const core = fs.readFileSync(path.join(SKILLS, name, 'SKILL.md'), 'utf8');
         // task-solve keeps the checklist in the reference its step names (prose A/B 2026-11-04, CAP-1), its body at its cap

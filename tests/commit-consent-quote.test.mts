@@ -54,7 +54,7 @@ function gateWith(rows: string[], quote: string, command = 'git push', timeout?:
   const tp = path.join(TMP, `t-${++n}.jsonl`);
   fs.writeFileSync(tp, `${[REVIEW_ROW, ...rows].join('\n')}\n`);
   const env = { ...process.env, CLAUDE_PROJECT_DIR: dir };
-  const h = spawnSync(process.execPath, [HELPER, 'push', '--verified', 'the change', '--authorized', quote, '--probe', 'NOT RUN - fixture'], { cwd: dir, encoding: 'utf8', env });
+  const h = spawnSync(process.execPath, [HELPER, 'push', '--verified', 'the change', '--authorized', quote, '--probe', 'NOT RUN - fixture', '--findings', 'none'], { cwd: dir, encoding: 'utf8', env });
   assert.equal(h.status, 0, h.stderr);
   return legacyBlock(spawnSync(process.execPath, [GUARD], {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: `quote-${n}`, tool_name: 'Bash', tool_input: { command }, cwd: dir, transcript_path: tp }),
