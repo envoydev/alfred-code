@@ -145,6 +145,15 @@ export function newestTypedPrompt(ctx: StopContractContext) {
   } catch { return ''; }
 }
 
+// True when the answer row of an AskUserQuestion carries a pick whose label starts 'Start /task-solve' (any plugin prefix, never -cross).
+function startPick(line: string): boolean {
+  try {
+    const c = JSON.parse(line).message.content;
+    return Array.isArray(c) && c.some((b: Block | null) => !!b && b.type === 'tool_result' && /^\s*Your questions have been answered:/.test(resultText(b))
+      && /"="Start\s+\/(?:[a-z0-9-]+:)?(?:alfred-)?task-solve(?![\w-])/.test(resultText(b)));
+  } catch { return false; }
+}
+
 export function flowLine(ctx: StopContractContext, line: string, at: number, state: FlowFacts): void {
   const FLOW_MARK_RE = /<command-name>\s*\/?(?:[a-z0-9-]+:)?(?:alfred-)?task-solve(?:-cross)?\s*<\/command-name>|"skill"\s*:\s*"[^"]*task-solve(?:-cross)?"/;
   const isUser = /"type"\s*:\s*"user"/.test(line);
@@ -172,7 +181,10 @@ export function flowLine(ctx: StopContractContext, line: string, at: number, sta
   // read - the re-read after a compaction keeps the cycle's start - and never without that row, so a session editing the
   // skill's source marks nothing.
   const typedRow = isUser && !line.includes('"tool_result"');
-  if (typedRow && /<command-name>\s*\/?(?:[a-z0-9-]+:)?(?:alfred-)?mode-auto-run\s*<\/command-name>/.test(line)) state.autoCmd = Boolean(ctx.modeFlagsOf(rowText(lineRow(line))).request);
+  // A 'Start /task-solve' pick on habits-execution-strategy's ask runs the flow in this chat by the same Read, so the answer arms
+  // it as a typed /mode-auto-run request does (the cross command stays the user's to type). A row that will not parse arms nothing.
+  if (isUser && !state.autoCmd && line.includes('have been answered') && startPick(line)) state.autoCmd = true;
+  else if (typedRow && /<command-name>\s*\/?(?:[a-z0-9-]+:)?(?:alfred-)?mode-auto-run\s*<\/command-name>/.test(line)) state.autoCmd = Boolean(ctx.modeFlagsOf(rowText(lineRow(line))).request);
   else if (state.autoCmd && typedRow && typedPromptRow(ctx, line)) state.autoCmd = false;
   else if (state.autoCmd && isAssistant && line.includes('"tool_use"') && /"name"\s*:\s*"Read"/.test(line)
     && /[\\/]+skills[\\/]+(?:alfred-)?task-solve[\\/]+SKILL\.md"/.test(line)) {

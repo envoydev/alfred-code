@@ -3,7 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert';
 import os from 'node:os';
 import path from 'node:path';
-import { runIn, transcript, assistantRow, ctxRows, logEnv, close, ctxOf, askIn, oneQ, type Row, type Result, type Question } from './guard-stop-fresh-fixture.mts';
+import fs from 'node:fs';
+import { TMP, runIn, transcript, assistantRow, ctxRows, logEnv, close, ctxOf, askIn, oneQ, type Row, type Result, type Question } from './guard-stop-fresh-fixture.mts';
 
 // Audit 2026-10-20 C37 (5e550010, 5e550125): a small close that never stated `Size:` escaped the review check, which keyed
 // on the close's own `Size: small`. The cycle's size is read from the transcript - the size stated earlier, else the
@@ -216,4 +217,43 @@ test('guard-stop-contract: the prose-ask denial quotes the session\'s own carry 
   assert.doesNotMatch(r.stderr, /~150k/, 'the hardcoded 150k told a 1M-window session the opposite of its real trigger');
   assert.match(r.stderr, /267k/, "the session's own measured carry");
   assert.match(r.stderr, /400k/, "... and the trigger this window actually uses");
+});
+
+// Final review of field-fixes (2026-12-17, Important 2): a 'Start' pick runs the flow in this chat by a Read of its SKILL.md, so
+// the run is checked as a solve-task run like a /mode-auto-run one. Only the pick opens it: a Read alone, another pick, the
+// cross command and a typed prompt after the pick leave today's verdict.
+test('guard-stop-contract: a Start pick then a read of the flow opens a solve-task run whose waived close owes its fields', () => {
+  const root = fs.mkdtempSync(path.join(TMP, 'start-'));
+  const flowDir = path.join(root, '.alfred', 'docs', 'flow');
+  fs.mkdirSync(flowDir, { recursive: true });
+  const typed = (text: string) => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'text', text }] } });
+  const waiver = typed('run it overnight, take every recommendation');
+  let k = 0;
+  const readOf = (file: string) => ({ type: 'assistant', entrypoint: 'cli', message: { id: `sr${++k}`, content: [{ type: 'tool_use', id: `sr${k}t`, name: 'Read', input: { file_path: file } }] } });
+  const SOLVE = '/p/.claude/skills/task-solve/SKILL.md';
+  const startAsk = (id: string, pick: string) => [
+    { type: 'assistant', entrypoint: 'cli', message: { id: `sa-${id}`, content: [{ type: 'tool_use', id, name: 'AskUserQuestion', input: { questions: [{ question: 'This task fits the flow. Start it, or proceed here directly?',
+      options: [{ label: pick, description: 'x' }, { label: 'Proceed direct', description: 'y' }] }] } }] } },
+    { type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id,
+      content: `Your questions have been answered: "This task fits the flow. Start it, or proceed here directly?"="${pick}". You can now continue with these answers in mind.` }] } }];
+  const heldOn = (name: string, rows: Row[], text = 'All seven cards are built and verified.') => {
+    const tp = transcript(name, rows);
+    fs.writeFileSync(path.join(flowDir, 'APPROVAL'), 'AUTO - "run it overnight, take every recommendation"\n');   // a stamp older than the transcript is another session's
+    return runIn('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: `start-${name}`, cwd: root, transcript_path: tp, last_assistant_message: text }, { env: logEnv({ CLAUDE_PROJECT_DIR: root }) }).status;
+  };
+  assert.equal(heldOn('start-control', [waiver, typed('<command-name>/mode-auto-run</command-name>\n<command-args>add x</command-args>'), readOf(SOLVE)]), 2, 'control: the typed /mode-auto-run route is held the same way');
+  assert.equal(heldOn('start-pick', [waiver, ...startAsk('s1', 'Start /task-solve (Recommended)'), readOf(SOLVE)]), 2, 'the pick then the read opens the run: a close with no fields is held');
+  assert.equal(heldOn('start-prefixed', [waiver, ...startAsk('s2', 'Start /alfred-code:task-solve (Recommended)'), readOf(SOLVE)]), 2, 'a plugin-prefixed command');
+  assert.equal(heldOn('start-win', [waiver, ...startAsk('s3', 'Start /task-solve (Recommended)'), readOf('C:\\p\\.claude\\skills\\task-solve\\SKILL.md')]), 2, 'a Windows path');
+  assert.equal(heldOn('start-fields', [waiver, ...startAsk('s4', 'Start /task-solve (Recommended)'), readOf(SOLVE)],
+    'All seven cards are built.\nResult: 7 cards - docs/plans/x.md\nProgress: 6 of 6 steps\nLeftovers: none'), 0, 'the fields clear it');
+  // today's verdict, kept
+  assert.equal(heldOn('start-none', [waiver, readOf(SOLVE)]), 0, 'a read of the flow with no pick opens nothing');
+  assert.equal(heldOn('start-direct', [waiver, ...startAsk('s5', 'Proceed direct (Recommended)'), readOf(SOLVE)]), 0, 'another pick opens nothing');
+  assert.equal(heldOn('start-cross', [waiver, ...startAsk('s6', 'Start /task-solve-cross (Recommended)'), readOf(SOLVE)]), 0, 'the cross command stays the user\'s to type');
+  assert.equal(heldOn('start-typed', [waiver, ...startAsk('s7', 'Start /task-solve (Recommended)'), typed('never mind, do it by hand'), readOf(SOLVE)]), 0, 'a typed prompt after the pick disarms it');
+  assert.equal(heldOn('start-other', [waiver, ...startAsk('s8', 'Start /task-solve (Recommended)'), readOf('/p/stack/skills/task-design/SKILL.md')]), 0, 'another skill read');
+  const quoted = { type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'qz',
+    content: 'assert.match(x, /Your questions have been answered: "Q"="Start /task-solve (Recommended)"/)' }] } };
+  assert.equal(heldOn('start-quoted', [waiver, quoted, readOf(SOLVE)]), 0, 'the words quoted in a tool result are no pick');
 });

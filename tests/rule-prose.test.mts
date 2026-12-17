@@ -681,8 +681,9 @@ test('W3.8: a repeated deliverable shape is named back for capture on its second
 test('W3.5: habits-execution-strategy runs a picked flow in place', () =>
 {
     const skill = squash(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-execution-strategy', 'SKILL.md'), 'utf8'));
-    assert.match(skill, /A pick of 'Start' is the user's consent: Read the flow's SKILL\.md .* and run it in this chat, as `mode-auto-run` route 1 does\./);
-    assert.match(skill, /A flow whose size row names another command \(a `cross` size\) stays the user's to type\./);
+    assert.match(skill, /A pick of 'Start' is the user's consent: Read the flow's SKILL\.md \(`skills\/<flow>\/SKILL\.md` under the account's config folder, else `\.claude\/skills\/<flow>\/SKILL\.md` in the project\) and run it in this chat, as `mode-auto-run` route 1 does\./);
+    assert.match(skill, /When the flow sizes the task `cross`, or the pick is `\/task-solve-cross`, that command stays the user's to type\./);
+    assert.doesNotMatch(skill, /A flow whose size row names another command/);
     assert.match(skill, /Give the typed command also where the user asks for a new chat\./);
     assert.doesNotMatch(skill, /'Start' hands the user the command to type/);
 });
