@@ -30,10 +30,11 @@
 // handed over, or read WHOLE by
 // the actor (a Read with no range, a `cat` of it, a `docs.js show` of each of its sections), is marked in the actor's own
 // record, <data root>/state/sessions/preferences-<session>-<actor>.json - the OS temp dir when that cannot be written,
-// and no hold at all (a one-line note instead) when neither can. A compaction or a /clear drops the docs from context,
-// so a SessionStart with the source `compact` or `clear` deletes that actor's marks (a seat's own compaction runs the
-// SessionStart hooks inside the seat, with its agent_id - only its record goes); a compaction keeps the run and a seat's
-// architecture hand-over, which go on.
+// and no hold at all (a one-line note instead) when neither can. A /clear starts a new conversation, so a SessionStart
+// with the source `clear` deletes that actor's marks. A compaction keeps them (since 31fc5c44e: the hold fires once per
+// session): it drops only a member record's push mark `entered` (`dropMembers`, so a member's entry pieces ride its next
+// call again), keeps the run and a seat's architecture hand-over, and adds a note naming the docs read before it (a seat's
+// own compaction runs the SessionStart hooks inside the seat, with its agent_id - only its record is touched).
 // PERSONAL-PREFERENCES.md - how the user wants the assistant to work (the user's ruling of 2026-10-21) - binds the MAIN
 // session's every turn, so it is PUSHED at every main SessionStart whatever the source (startup, resume, clear, compact,
 // fork - so it is back after each compaction), comments dropped and cut at PUSH_CAP with a Read line for the rest. A seat
