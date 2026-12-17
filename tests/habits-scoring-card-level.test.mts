@@ -170,3 +170,76 @@ test('level: start is refused while a stop is unanswered, and opens again after 
     assert.match(next('lv12', [...END, '--stall', '1'])[0] ?? '', /^withhold-final /);
     assert.strictEqual(lvStart('lv12').status, 2);
 });
+
+// W5.1: in `level` mode a score above the level is no progress. A stall counts a round under the level or one with a BLOCKER
+// or MATERIAL open; fewer open MATERIALs or a cleared BLOCKER moves it, a higher score only while the best is under the level.
+const LV90 = [...END, '--level', '90'];
+test('level: 90, 95, 100 with a MATERIAL open each round stalls after 2 rounds, never revises', () => {
+    graded('sp1', { total: 90, material: 'Rollback unnamed', startExtra: END });
+    assert.deepStrictEqual(next('sp1', [...LV90, '--stall', '2']), ['revise']);
+    graded('sp1', { total: 95, material: 'Rollback unnamed', startExtra: END });
+    assert.deepStrictEqual(next('sp1', [...LV90, '--stall', '2']), ['revise'], 'one round with no progress');
+    graded('sp1', { total: 100, material: 'Rollback unnamed', startExtra: END });
+    const out = next('sp1', [...LV90, '--stall', '2']);
+    assert.match(out[0] ?? '', /^ask-continue \w{8} recommend accept$/, out.join('\n'));
+    assert.ok(out.includes('Ceiling: 100/100 (level 90) - the score did not improve for 2 rounds'), out.join('\n'));
+    assert.ok(out.includes('Findings: 0 BLOCKER, 1 MATERIAL'), out.join('\n'));
+});
+test('level: 80 and 85 revise and a 92 with nothing open releases', () => {
+    for (const total of [80, 85]) {
+        graded('sp2', { total, startExtra: END });
+        assert.deepStrictEqual(next('sp2', [...LV90, '--stall', '1']), ['revise'], `after ${total}`);
+    }
+    const pass = graded('sp2', { total: 92, startExtra: END });
+    assert.deepStrictEqual(next('sp2', [...LV90, '--stall', '1']).slice(0, 2), [`release ${pass}`, 'Scored: 92/100 (level 90) - 3 run(s) - independent - designer-plan']);
+});
+test('level: a rise under the level is progress, a rise over it is not', () => {
+    graded('sp3', { total: 70, material: 'Rollback unnamed', startExtra: END });
+    graded('sp3', { total: 80, material: 'Rollback unnamed', startExtra: END });
+    assert.deepStrictEqual(next('sp3', [...LV90, '--stall', '1']), ['revise'], '70 to 80 at level 90');
+    graded('sp3', { total: 91, material: 'Rollback unnamed', startExtra: END });
+    assert.deepStrictEqual(next('sp3', [...LV90, '--stall', '1']), ['revise'], '80 to 91 crosses the level');
+    graded('sp3', { total: 93, material: 'Rollback unnamed', startExtra: END });
+    assert.match(next('sp3', [...LV90, '--stall', '1'])[0] ?? '', /^ask-continue /, '91 to 93 over the level');
+});
+test('level: fewer open MATERIALs over the level is progress; as many is not', () => {
+    graded('sp4', { total: 92, material: 'Rollback unnamed', findings: [finding('MATERIAL', 'M2', 'Owner unnamed')], startExtra: END });
+    graded('sp4', { total: 93, material: 'Rollback unnamed', startExtra: END });
+    assert.deepStrictEqual(next('sp4', [...LV90, '--stall', '1']), ['revise'], 'two MATERIALs down to one');
+    graded('sp4', { total: 94, material: 'Rollback unnamed', startExtra: END });
+    assert.match(next('sp4', [...LV90, '--stall', '1'])[0] ?? '', /^ask-continue /, 'one stays one');
+});
+test('level: a cleared BLOCKER is progress on a flat score', () => {
+    graded('sp5', { total: 50, blocker: true, material: 'Rollback unnamed', startExtra: END });
+    graded('sp5', { total: 50, material: 'Rollback unnamed', startExtra: END });
+    assert.deepStrictEqual(next('sp5', [...END, '--stall', '1']), ['revise'], 'the BLOCKER is gone');
+    graded('sp5', { total: 50, material: 'Rollback unnamed', startExtra: END });
+    assert.match(next('sp5', [...END, '--stall', '1'])[0] ?? '', /^ask-continue /, 'nothing cleared');
+});
+test('level: a round under the level with nothing open and a ceiling under the level adds to the stall, whatever it scored', () => {
+    graded('sp6', { total: 70, ceiling: 75, startExtra: END });
+    assert.deepStrictEqual(next('sp6', [...END, '--stall', '2']), ['revise'], 'one round');
+    graded('sp6', { total: 74, ceiling: 75, startExtra: END });
+    const out = next('sp6', [...END, '--stall', '2']);
+    assert.match(out[0] ?? '', /^ask-continue /, out.join('\n'));
+    graded('sp6b', { total: 70, ceiling: 85, startExtra: END });
+    graded('sp6b', { total: 74, ceiling: 85, startExtra: END });
+    assert.deepStrictEqual(next('sp6b', [...END, '--stall', '2']), ['revise'], 'a ceiling over the level still climbs');
+});
+test('level: rounds mode keeps its run cap and its lines', () => {
+    for (const total of [90, 95, 100]) graded('sp7', { total, material: 'Rollback unnamed' });
+    assert.match(next('sp7', ['--level', '90'])[0] ?? '', /^release /, 'a pass over the level releases in rounds mode');
+    for (const total of [60, 70]) graded('sp7b', { total });
+    assert.deepStrictEqual(next('sp7b'), ['revise']);
+});
+// The floor bounds `revise` with the same run, so a score above the level ends it too.
+test('floor in level mode: scores above the level with a MATERIAL open still end, and keep rather than revise forever', () => {
+    const args = [...LV90, '--floor', '--auto', '--stall', '2'];
+    graded('sp8', { total: 90, material: 'Rollback unnamed', startExtra: END });
+    graded('sp8', { total: 95, material: 'Rollback unnamed', startExtra: END });
+    assert.deepStrictEqual(next('sp8', args), ['revise'], 'one flat round');
+    graded('sp8', { total: 100, material: 'Rollback unnamed', startExtra: END });
+    const out = next('sp8', args);
+    assert.match(out[0] ?? '', /^ask-continue \w{8} recommend keep$/, out.join('\n'));
+    assert.ok(!out.some((l) => /recommend accept/.test(l)), out.join('\n'));
+});

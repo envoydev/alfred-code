@@ -105,7 +105,7 @@ export function runNext(args: Args): number {
       named = last;
       const before = graded.filter((r) => r.round < last.round).pop();
       const gained = !before || last.value - before.value >= MIN_RISE;
-      const stalled = levelMode && flatRun(graded) >= stallAt;
+      const stalled = levelMode && flatRun(graded, level) >= stallAt;
       const goOn = levelMode ? !stalled : used < cap && gained && last.ceiling >= level && last.ceiling >= last.value + MIN_RISE;
       if (goOn) {
         out.push('revise', ...from());
@@ -116,7 +116,7 @@ export function runNext(args: Args): number {
         // the recommendation is the script's, never the model's (R19); under --auto the user is away, so it is always accept (R4):
         // the skill applies one ungraded fix pass over every finding, then releases marked
         // the floor (W3.2) never recommends accept below the level: revise while the ceiling reaches it and the scores still move, then keep
-        const floorKeep = floor && !(action === 'ask-continue' && best.ceiling >= level && flatRun(graded) < stallAt);
+        const floorKeep = floor && !(action === 'ask-continue' && best.ceiling >= level && flatRun(graded, level) < stallAt);
         let choice: string;
         if (floor) choice = floorKeep ? 'keep' : 'revise';
         else if (args.auto) choice = 'accept';
