@@ -1,4 +1,5 @@
 // The shapes the workspace layer passes between its parts.
+import type fs from 'node:fs';
 import type { WorkspaceRecord, WorkspaceView } from '../../stack/hooks/workspace-file.mts';
 import type * as runtime from './runtime.mts';
 import type * as stamp from './stamp-command.mts';
@@ -17,7 +18,8 @@ export type AccountSettings = { state: 'ok', values: unknown[], data?: Record<st
 export type WorkspaceRead = { file: string, state: 'ok' | 'absent' | 'garbage', source: 'json' | 'both' | 'legacy' | null, singular: boolean, record: WorkspaceRecord, view: WorkspaceView, problems: string[], why?: undefined } | { file: null, state: 'unreadable', source: null, singular?: undefined, record: WorkspaceRecord, view: WorkspaceView, problems: string[], why?: string | undefined };
 export type SubtreeRow = { root: string, rel: string, depth: number, parentRel: string | null, state: 'ok' | 'gone' };
 export type RefreshOptions = { projectRoot: string, env?: Env, log?: Log, warnUnignored?: (child: string, file: string) => void, maxDepth?: number, retryMs?: number, release?: string, compare?: (a: string, b: string) => number, aside?: Set<string> };
-export type CheckLoadsOptions = { projectRoot: string, env?: Env, configDir?: string | undefined, claudeBin?: string, rt?: typeof runtime, now?: () => Date, managedFile?: string, platform?: NodeJS.Platform };
+export type CheckLoadsOptions = { projectRoot: string, env?: Env, configDir?: string | undefined, claudeBin?: string, rt?: typeof runtime, now?: () => Date, managedFile?: string, platform?: NodeJS.Platform, rmTree?: (dir: string, options: fs.RmOptions) => void };
+export type CheckLoadsResult = { state: string, misses: string[], why?: string, left?: string };
 export type NoticeOptions = { scope: string, dataRoot?: string, before: unknown, after: unknown, value: string, source: string, seed: string, ownLine?: string | undefined, ledgerRow?: unknown, answered?: boolean | undefined, chain?: string | undefined, said?: string[], exec?: Exec };
 export type WriteResult = { ok: true, view: WorkspaceView, wrote: boolean, changed: boolean, converted: boolean, why?: undefined } | { ok: false, why: string, view: WorkspaceView, wrote: false, changed: false, converted: false };
 export type WriteOptions = { dataRoot?: string | null | undefined, runRoot?: string | undefined, plural?: boolean, log?: Log, now?: () => number, sleep?: (ms: number) => unknown, retryMs?: number, staleMs?: number };

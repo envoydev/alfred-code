@@ -5,7 +5,7 @@ import path from 'node:path';
 import * as layout from '../../stack/hooks/layout.mts';
 import { readJson } from './json-file.mts';
 import * as runtime from './runtime.mts';
-import type { Env, CheckLoadsOptions } from './workspace-types.mts';
+import type { Env, CheckLoadsOptions, CheckLoadsResult } from './workspace-types.mts';
 import { readWorkspace, realOf, realKey, relPosix } from './workspace-record.mts';
 import { stampedAncestors, chainExcludes } from './workspace-excludes.mts';
 import { INSTRUCTION_IDS, accountPaths, accountValue, isObj } from './workspace-account.mts';
@@ -77,13 +77,17 @@ const pickEnv = (env: Env, name: string): string | undefined =>
     return key !== undefined ? env[key] : undefined;
 };
 
+const PROBE_REMOVE = Object.freeze({ recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+
 // One logged-out `claude -p hi` in the project: every loaded file an ancestor's excludes cover, and every ancestor seed
 // AGENTS.md the built-in plugin's debug line names, is a miss. Never inside a session - it costs one CLI start.
-export function checkLoads({ projectRoot, env = process.env, configDir, claudeBin = 'claude', rt = runtime, now = () => new Date(), managedFile = managedSettingsFile(), platform = process.platform }: CheckLoadsOptions = ({} as CheckLoadsOptions)): { state: string, misses: string[], why?: string }
+export function checkLoads({ projectRoot, env = process.env, configDir, claudeBin = 'claude', rt = runtime, now = () => new Date(), managedFile = managedSettingsFile(), platform = process.platform, rmTree = fs.rmSync }: CheckLoadsOptions = ({} as CheckLoadsOptions)): CheckLoadsResult
 {
     const root = realOf(projectRoot);
-    const finish = (result: { state: string, misses: string[], why?: string }) =>
+    let last: CheckLoadsResult | null = null;
+    const finish = (result: CheckLoadsResult) =>
     {
+        last = result;
         const file = readWorkspace(root, { env }).file;
         if (file)
         {
@@ -157,5 +161,10 @@ export function checkLoads({ projectRoot, env = process.env, configDir, claudeBi
         const misses = ([...new Set(loaded.map(missOf).filter(Boolean))] as string[]);
         return finish({ state: misses.length ? 'misses' : 'clean', misses });
     }
-    finally { fs.rmSync(tmp, { recursive: true, force: true }); }
+    finally
+    {
+        // Windows keeps a probe folder locked a moment after claude exits: retry, then keep the result and name the folder.
+        try { rmTree(tmp, PROBE_REMOVE); }
+        catch (error) { if (last) (last as CheckLoadsResult).left = `check-loads: probe folder left at ${tmp} - ${(error as NodeJS.ErrnoException).code ?? 'unknown'}`; }
+    }
 }

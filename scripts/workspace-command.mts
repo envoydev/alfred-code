@@ -128,6 +128,7 @@ function checkLoadsVerb(out: Out)
     else if (r.state === 'authenticated') out('!! check-loads: the probe authenticated');
     else if (r.state === 'misses') for (const m of r.misses) out(`!! check-loads: ${m} loaded twice - run /alfred-code:update`);
     else out(`!! check-loads: the probe failed - ${r.why}`);
+    if (r.left) out(`!! ${r.left}`);
 }
 
 // The stack's own files out of an install nested in the root's repository; the checks and the steps are install/nested.mts.
