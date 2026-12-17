@@ -126,7 +126,7 @@ export function runNext(args: Args): number {
         else choice = bought ? 'keep' : 'revise';
         const mark = `asked ${best.id} ${action}`;
         if (log.newest !== mark) fs.appendFileSync(ctx.logFile, `${mark}\n`);
-        const stopped = levelMode ? `the score did not improve for ${stallAt} rounds` : used >= cap ? 'the run cap is reached' : !gained ? `the last revision rose by under ${MIN_RISE}`
+        const stopped = levelMode ? `made no progress for ${stallAt} rounds` : used >= cap ? 'the run cap is reached' : !gained ? `the last revision rose by under ${MIN_RISE}`
           : last.ceiling < level ? 'the ceiling is under the level' : `under ${MIN_RISE} points closable`;
         out.push(`${action} ${best.id} recommend ${choice}`, ...withheld(best, stopped), ...(floorKeep ? [`Floor: ${best.value}/100 is under the floor of ${level} - keep: the output is withheld, failed work`] : []), ...(args.auto && !floor ? fixBeforeRelease(best, ['BLOCKER', 'MATERIAL', 'MINOR']) : []));
       }

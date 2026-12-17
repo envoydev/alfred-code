@@ -31,7 +31,7 @@ test('level: three flat rounds after the first stop it, two do not; the stop lin
     graded('lv3', { total: 70, startExtra: END });
     const out = next('lv3', [...END, '--stall', '3']);
     assert.match(out[0] ?? '', /^ask-continue \w{8} recommend accept$/);
-    assert.strictEqual(out[1], 'Ceiling: 100/100 (level 80) - the score did not improve for 3 rounds');
+    assert.strictEqual(out[1], 'Ceiling: 100/100 (level 80) - made no progress for 3 rounds');
     assert.ok(!out.some((l) => /run cap/.test(l)));
 });
 test('level: 86, 84, 86 at level 90 is flat - the second 86 is no new best', () => {
@@ -39,7 +39,7 @@ test('level: 86, 84, 86 at level 90 is flat - the second 86 is no new best', () 
     assert.strictEqual(next('lv4', [...END, '--level', '90', '--stall', '3'])[0], 'revise', 'two non-best rounds under a stall of 3');
     const stalled = next('lv4', [...END, '--level', '90', '--stall', '2']);
     assert.match(stalled[0] ?? '', /^ask-continue /);
-    assert.strictEqual(stalled[1], 'Ceiling: 100/100 (level 90) - the score did not improve for 2 rounds');
+    assert.strictEqual(stalled[1], 'Ceiling: 100/100 (level 90) - made no progress for 2 rounds');
 });
 test('level: a rise of 1 point is a new best, so it is no stall', () => {
     rounds('lv5', [70, 71, 72]);
@@ -64,7 +64,7 @@ test('level: --auto at a stall recommends accept and names the stall, every find
     rounds('lv6e', [70, 70, 70, 70], { blocker: true, material: 'Rollback unnamed', findings: [finding('MINOR', 'N1', 'Heading style')] });
     const out = next('lv6e', [...END, '--stall', '3', '--auto']);
     assert.match(out[0] ?? '', /^ask-continue \w{8} recommend accept$/);
-    assert.ok(out.some((l) => /the score did not improve for 3 rounds/.test(l)), out.join('\n'));
+    assert.ok(out.some((l) => /made no progress for 3 rounds/.test(l)), out.join('\n'));
     assert.ok(out.includes('Fix before release: BLOCKER Drops rows; MATERIAL Rollback unnamed; MINOR Heading style'), out.join('\n'));
 });
 test('level: a flat total with fewer MATERIALs is progress, with as many it is a stall', () => {
@@ -182,7 +182,7 @@ test('level: 90, 95, 100 with a MATERIAL open each round stalls after 2 rounds, 
     graded('sp1', { total: 100, material: 'Rollback unnamed', startExtra: END });
     const out = next('sp1', [...LV90, '--stall', '2']);
     assert.match(out[0] ?? '', /^ask-continue \w{8} recommend accept$/, out.join('\n'));
-    assert.ok(out.includes('Ceiling: 100/100 (level 90) - the score did not improve for 2 rounds'), out.join('\n'));
+    assert.ok(out.includes('Ceiling: 100/100 (level 90) - made no progress for 2 rounds'), out.join('\n'));
     assert.ok(out.includes('Findings: 0 BLOCKER, 1 MATERIAL'), out.join('\n'));
 });
 test('level: 80 and 85 revise and a 92 with nothing open releases', () => {
@@ -226,11 +226,19 @@ test('level: a round under the level with nothing open and a ceiling under the l
     graded('sp6b', { total: 74, ceiling: 85, startExtra: END });
     assert.deepStrictEqual(next('sp6b', [...END, '--stall', '2']), ['revise'], 'a ceiling over the level still climbs');
 });
-test('level: rounds mode keeps its run cap and its lines', () => {
-    for (const total of [90, 95, 100]) graded('sp7', { total, material: 'Rollback unnamed' });
-    assert.match(next('sp7', ['--level', '90'])[0] ?? '', /^release /, 'a pass over the level releases in rounds mode');
-    for (const total of [60, 70]) graded('sp7b', { total });
-    assert.deepStrictEqual(next('sp7b'), ['revise']);
+// Rounds mode meets `flatRun` only through the floor: the same progress rule bounds its revise, and its stop text stays as it was.
+test('floor in rounds mode: a cleared BLOCKER on a flat score still revises, a flat score with nothing cleared keeps', () => {
+    const args = ['--floor', '--stall', '1'];
+    graded('sp7', { total: 50, blocker: true, material: 'Rollback unnamed' });
+    graded('sp7', { total: 50, material: 'Rollback unnamed' });
+    const moved = next('sp7', args);
+    assert.match(moved[0] ?? '', /^ask-continue \w{8} recommend revise$/, moved.join('\n'));
+    assert.ok(moved.includes('Ceiling: 100/100 (level 80) - the last revision rose by under 5'), 'the rounds-mode stop text is unchanged');
+    graded('sp7b', { total: 50, material: 'Rollback unnamed' });
+    graded('sp7b', { total: 50, material: 'Rollback unnamed' });
+    assert.match(next('sp7b', args)[0] ?? '', /^ask-continue \w{8} recommend keep$/, 'nothing cleared');
+    for (const total of [60, 70]) graded('sp7c', { total });
+    assert.deepStrictEqual(next('sp7c'), ['revise'], 'rounds mode without the floor is as it was');
 });
 // The floor bounds `revise` with the same run, so a score above the level ends it too.
 test('floor in level mode: scores above the level with a MATERIAL open still end, and keep rather than revise forever', () => {
