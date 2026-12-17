@@ -128,11 +128,22 @@ test('the pin is registered', () =>
 
 test('no ask put: the waiver lines name the page', () =>
 {
-    assert.ok(squash(read('stack/skills/task-solve/references/step-mechanics.md')).includes('its `Result:` line carries `page: <the page path>`'));
+    const mech = squash(read('stack/skills/task-solve/references/step-mechanics.md'));
+    assert.ok(mech.includes('its `Result:` line carries `page: <the page path>`'));
+    assert.ok(mech.includes('The plan approval stop (step 3, or the merged-path ask), when it takes its recommended option without an ask,'), 'the waiver bullet names the stop');
     assert.ok(squash(read('stack/skills/task-solve-cross/references/execution-modes.md')).includes('`plan_review: waived - page: <the page path>`'));
 });
 
 test('two plans, two pages', () =>
 {
-    assert.ok(squash(read('stack/skills/task-solve-cross/references/cross-domain-run.md')).includes('run the plan page check once for each plan folder'));
+    const text = read('stack/skills/task-solve-cross/references/cross-domain-run.md');
+    const at = text.indexOf('run the `plan-status.js page` check once for each plan folder');
+    assert.ok(at > 0);
+    assert.ok(at < text.indexOf('## Example - one routed run'), 'the rule sits in the sequence, before the example');
+});
+
+test('no site holds the sentence as a paragraph of its own', () =>
+{
+    for (const [file] of ASK_SITES)
+        for (const line of read(file).split(/\r?\n/)) assert.notEqual(line.trim(), PIN, `${file}: the sentence stands alone`);
 });

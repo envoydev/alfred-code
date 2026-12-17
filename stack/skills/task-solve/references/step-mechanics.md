@@ -79,7 +79,7 @@ The waiver's stamp is written when the session's own decision lands.
   284.5k). An idle gap is the clock route's `ALFRED_CODE_FRESH_SESSION_AFTER_HOURS` (default `cache`: the prompt
   cache's own life - 5 min or 1 h, else 1 h; an explicit hour count overrides): the prompt that ends it is offered the
   fresh session by the hook, and the next ask lists it.
-- **The plan page under the waiver.** A stop that takes its recommended option without an ask still runs the plan page check first. Then its `Result:` line carries `page: <the page path>` where a page exists.
+- **The plan page under the waiver.** The plan approval stop (step 3, or the merged-path ask), when it takes its recommended option without an ask, still runs the plan page check first. Then its `Result:` line carries `page: <the page path>` where a page exists.
 
 ## Agents and serial-seats dispatch - step 4
 

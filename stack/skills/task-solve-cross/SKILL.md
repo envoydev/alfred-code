@@ -95,9 +95,7 @@ The plan passed the audit<; the contract is recorded at v1>. Approve it to build
 
 **Full spec on the single-chat path.** When the mode answer builds in this session, check the request the way the single-chat solve flow does before designing: a FULL spec names the surface (an endpoint, a component, a table or a file), the observable behaviour, and how it is verified (the tests or acceptance criteria). One that misses any item, spans more than one stack, or touches an auth, secret or payment path (access, visibility, ownership and personal data count) keeps every gate, and so does any doubt. This skill's own copy of the script decides, `task-solve-cross/scripts/spec-check.js` - run it by the lookup in `references/full-spec.md`. `path: gated` is final, `path: merged` you may raise to gated, never lower.
 
-Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists.
-
-On `path: merged` the design and the plan audit run as one step in this session, no stop between them, and end in ONE approval ask in place of the plan review stop (ledger: `plan_review: approved - "<their words>"`, as there):
+On `path: merged` the design and the plan audit run as one step in this session, no stop between them, and end in ONE approval ask in place of the plan review stop (ledger: `plan_review: approved - "<their words>"`, as there). Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists. Then put the ask:
 
 ```ask
 Full spec - designed and audited in one step (<the five audit verdicts>). Build it as planned in this session: <the one reason>.

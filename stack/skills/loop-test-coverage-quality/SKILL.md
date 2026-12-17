@@ -46,7 +46,7 @@ Confirm the green baseline (build + tests) first - round 1 also records the swee
 - **substantial** (a testability refactor, or 'no test infrastructure') - designer-led with approval. 'No test infrastructure' goes FIRST when it is on the list - nothing else is measurable until a harness exists: propose the runner the stack's house testing skill records as its default (absent one, the framework's own documented default, cited), and on approval wire the runner + coverage output and land the first tests. Each substantial item runs five acts in order:
   1. **Plan it** - turn the simplify-testing action into a plan; a refactor for testability is still a refactor.
   2. **Gate the plan** - `task-verify-plan`, an actual Skill invocation, recording its `Passes:` line.
-  3. **Get the user's approval before building** - Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists. Present the plan, then (plain-text options where the harness lacks the tool):
+  3. **Get the user's approval before building.** Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists. Present the plan, then (plain-text options where the harness lacks the tool):
 
      ```ask
      <plan id>, <N> tasks. Build it?
