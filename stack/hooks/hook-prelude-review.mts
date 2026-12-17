@@ -183,9 +183,35 @@ export function reviewTargets(name: unknown, args: unknown, base?: string): stri
         if (w === '--depth') { i++; continue; }
         if (!w || w.startsWith('-')) continue;
         named = true;
-        try { out.push(fs.realpathSync.native(path.resolve(base || process.cwd(), w))); } catch { /* a branch, a PR or no such path */ }
+        const found = resolveTarget(w, base || '');
+        if (found) out.push(found);
     }
     return named ? out : null;
+}
+// Where a target word names a real file or folder: from `base` first (the review's own cwd, which keeps winning), then from the
+// project root (`CLAUDE_PROJECT_DIR`), then from the git top level of `base` - the nearest folder up holding a `.git` entry, read
+// with no git spawn, so the commit gate's git budget is not spent. A review run inside a joined member is often pointed at a path
+// written against the workspace root. Its realpath, or null where none of the three holds such a path: a missing file never matches.
+export function resolveTarget(word: string, base: string): string | null
+{
+    const from = base || process.cwd();
+    const roots: Array<() => string> = [() => from, () => process.env.CLAUDE_PROJECT_DIR || '', () => gitTopOf(from)];
+    for (const root of roots)
+    {
+        const at = root();
+        if (!at) continue;
+        try { return fs.realpathSync.native(path.resolve(at, word)); } catch { /* not under this base */ }
+    }
+    return null;
+}
+// The nearest folder at or above `dir` holding a `.git` entry (a folder, or the file of a linked worktree or a submodule); '' where none.
+function gitTopOf(dir: string): string
+{
+    for (let at = path.resolve(dir), up = path.dirname(at); ; at = up, up = path.dirname(at))
+    {
+        if (fs.existsSync(path.join(at, '.git'))) return at;
+        if (up === at) return '';
+    }
 }
 // Whether a review pointed at `targets` covered the file at `abs` (a realpath).
 export function reviewCovers(targets: readonly string[] | null | undefined, abs: string): boolean
@@ -211,7 +237,8 @@ export function briefTargets(prompt: unknown, base?: string): string[] | null
     {
         const w = raw.replace(/^[`'"@*]+|[`'"*.,:!?]+$/g, '').replace(/:\d+(?:[-:]\d+)*$/, '');
         if (!w || !(/[\w*.-]\/[\w*.-]/.test(w) || /\/$/.test(w) || /^[\w.-]+\.[A-Za-z][A-Za-z0-9]{0,7}$/.test(w))) continue;
-        try { out.add(fs.realpathSync.native(path.resolve(base || process.cwd(), w))); } catch { /* names no path */ }
+        const found = resolveTarget(w, base || '');
+        if (found) out.add(found);
     }
     return [...out];
 }

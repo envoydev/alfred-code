@@ -310,3 +310,18 @@ test('member: a Cursor payload under a child prints nothing; a garbage member re
     }
     finally { p.rm(); }
 });
+
+test('W4.2: a pathless MCP call in a member gets the member\'s preferences', () =>
+{
+    const p = joined();
+    try
+    {
+        const member = path.join(fs.realpathSync.native(p.root), 'api');
+        const call = (cwd: string) => preferencesHook.ownerOf({ tool_name: 'mcp__x__y', tool_input: {}, cwd }, p.root);
+        assert.strictEqual(call(member)?.member?.rel, 'api', 'cwd in the member names the member');
+        assert.strictEqual(call(path.join(member, 'src'))?.member?.rel, 'api', 'a folder inside the member too');
+        assert.strictEqual(call(p.root)?.member, null, 'cwd at the root names no member');
+        assert.strictEqual(preferencesHook.ownerOf({ tool_name: 'Edit', tool_input: { file_path: path.join(member, 'src', 'x.ts') }, cwd: p.root }, p.root)?.member?.rel, 'api', 'a path still wins over the cwd');
+    }
+    finally { p.rm(); }
+});

@@ -1,7 +1,7 @@
 // guard-ungated-commit-context.mts - the locals of `main` that its lifted functions and runs read, as one type (Rule L of the file-splits plan).
 // A part of guard-ungated-commit-command.mts, whose `main` it was lifted out of (Rule L). It holds no state of its own: the context of one call carries it. What the hook is for: see the command file head.
 // `main` makes one object of this type per call; nothing here is a value.
-import type { AskMatch, BarSet, Call, CommitSet, ForgeAct, ForgeLib, GitSafe, Payload, PublishMatch, Scan, Scope, ShellWrites, GitRead, Parsed, ReviewSnapshot } from './guard-ungated-commit-types.mts';
+import type { AskMatch, BarSet, Call, CommitSet, ForgeAct, ForgeLib, GitSafe, Payload, PublishMatch, Scan, Scope, ShellWrites, GitRead, Parsed, ReviewSnapshot, StagedRead } from './guard-ungated-commit-types.mts';
 import type { readReceipt } from './guard-ungated-commit-steps-4.mts';
 
 export type UngatedCommitContext = {
@@ -51,6 +51,7 @@ export type UngatedCommitContext = {
   hiddenChars: { hiddenInLine: (text: unknown, lineNo: number, file: string, bomAllowed: (file: string) => boolean) => string[] } | null;
   scopeCache: Scope | undefined;
   commitSetCache: CommitSet | undefined;
+  stagedMemo?: Map<string, StagedRead> | undefined;
   barSetCache: BarSet | undefined;
   set: BarSet;
   files: number;

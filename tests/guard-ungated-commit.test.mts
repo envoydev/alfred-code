@@ -5,17 +5,19 @@
 // data only: session ids s-away, s-other; branches wip/demo-t1, wip/demo-t2.
 import test from 'node:test';
 import assert from 'node:assert';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { isolateHookSuite } from '../scripts/hook-test-env.mts';
+import { isolateHookSuite, userPick } from '../scripts/hook-test-env.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import * as P from '../stack/hooks/plan-status-command.mts';
 import * as layout from '../stack/hooks/layout.mts';
 import { commitArgvClean, headTarget, movesHead, moverNamesWip, previousBranchRef, pushTargets, repoFlagValue, wipOntoNonWip, wipPass, wipSubject } from '../stack/hooks/guard-ungated-commit-wip.mts';
 import type { WipFacts } from '../stack/hooks/guard-ungated-commit-wip-types.mts';
-import { autoStamp, runIn, scratchRepo, transcript } from './auto-run-fixture.mts';
+import { budgetSpentBlock, stagedIndex } from '../stack/hooks/guard-ungated-commit-steps-3.mts';
+import { briefTargets, gitSafe, resolveTarget, reviewTargets } from '../stack/hooks/hook-prelude-review.mts';
+import { autoStamp, forty, runIn, scratchRepo, transcript } from './auto-run-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });
 // Guard prompt classes (2026-12-03): this suite reads the refusals as exit 2, which guard level 'high' keeps.
@@ -374,4 +376,228 @@ test('wipOntoNonWip refuses a wip subject onto a non-wip destination only', () =
     assert.strictEqual(wipOntoNonWip([{ dst: 'develop', subjects: ['feat: wip: inside', ' wip: late', 'WIP: other case'] }]), null, 'only a subject opening wip: counts');
     assert.strictEqual(wipOntoNonWip([{ dst: 'develop', subjects: [] }]), null, 'an empty range');
     assert.deepStrictEqual(wipOntoNonWip([{ dst: 'wip/demo-t1', subjects: ['wip: a'] }, { dst: 'main', subjects: ['wip: b'] }, { dst: 'develop', subjects: ['wip: c'] }]), { dst: 'main', subject: 'wip: b' }, 'the first target that holds one');
+});
+
+// W1.2 (field-fixes): the commit gate reads the staged index once - one `diff --cached`, one `cat-file --batch` - however many
+// files the commit takes in. Synthetic repos only; a `git` shim first on PATH counts, delays or answers each call.
+const POSIX_ONLY = { skip: process.platform === 'win32' ? 'the shim is a sh script' : false };
+const REAL_GIT = process.platform === 'win32' ? '' : execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
+// A shim named `git` in its own folder: it appends each call's argv to `log`, then `body` may delay or refuse, then the real git runs.
+function gitShim(dir: string, body = ''): { bin: string, log: string, state: string }
+{
+    const bin = path.join(dir, 'shim');
+    const state = path.join(dir, 'shim-state');
+    const log = path.join(dir, 'shim.log');
+    fs.mkdirSync(bin, { recursive: true });
+    fs.mkdirSync(state, { recursive: true });
+    fs.writeFileSync(log, '');
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nprintf '%s\\n' "$*" | head -n 1 >> '${log}'\n${body}\nexec '${REAL_GIT}' "$@"\n`, { mode: 0o755 });
+    return { bin, log, state };
+}
+const shimLines = (log: string): string[] => fs.readFileSync(log, 'utf8').split('\n').filter(Boolean);
+const isBatch = '[ "$3" = cat-file ] && [ "$4" = --batch ]';
+
+interface IndexRepo { dir: string, transcript: string, session: string, count: number }
+// `files` tracked .js files, the first `deleted` removed and the next `edited` changed, all staged; a review recorded an hour ago, so
+// each edited file is late; a COMMIT-GATE receipt that names the review and the staged count. `answered`: the user's pick came
+// two hours ago, before the review, and the receipt rests on it - the gate then measures what changed since the pick.
+function indexRepo({ files = 600, deleted = 300, edited = 300, extra = [] as string[], answered = false, prefix = '', reviewArgs = '', reviewCwd = '', oldEdits = false } = {}): IndexRepo
+{
+    const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'index-repo-')));
+    repos.push(dir);
+    const g = (...a: string[]) => git(dir, ...a);
+    g('init', '-q');
+    g('config', 'user.email', 't@example.com');
+    g('config', 'user.name', 'test');
+    const names = [...Array.from({ length: files }, (_, i) => `${prefix}f${String(i).padStart(3, '0')}.js`), ...extra];
+    for (const n of names) { fs.mkdirSync(path.dirname(path.join(dir, n)), { recursive: true }); fs.writeFileSync(path.join(dir, n), `const v = '${n}';\n`); }
+    g('add', '-A');
+    g('commit', '-qm', 'seed');
+    if (deleted) g('rm', '-q', '--', ...names.slice(0, deleted));
+    for (const n of names.slice(deleted, deleted + edited)) fs.writeFileSync(path.join(dir, n), `const v = '${n}';\nconst w = 2;\n`);
+    if (edited) g('add', '--', ...names.slice(deleted, deleted + edited));
+    // `oldEdits`: the edits predate the review, so only a review that covers them can vouch for them
+    if (oldEdits) for (const n of names.slice(deleted, deleted + edited)) fs.utimesSync(path.join(dir, n), new Date(Date.now() - 3 * 60 * 60 * 1000), new Date(Date.now() - 3 * 60 * 60 * 1000));
+    const hour = new Date(Date.now() - 60 * 60 * 1000);
+    const session = 's-index';
+    const pick: Row = { type: 'user', timestamp: new Date(hour.getTime() - 60 * 60 * 1000).toISOString(), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the fix now?': 'Commit (Recommended)' } } };
+    const rows: Row[] = [
+        answered ? pick : { type: 'user', timestamp: '2000-01-01T00:00:00Z', message: { role: 'user', content: 'commit it' } },
+        { type: 'assistant', timestamp: hour.toISOString(), ...(reviewCwd ? { cwd: path.join(dir, reviewCwd) } : {}), message: { id: 'ma', content: [{ type: 'tool_use', id: 'ta', name: 'Skill', input: { skill: 'review-code', ...(reviewArgs ? { args: reviewArgs } : {}) } }] } },
+        { type: 'assistant', timestamp: new Date(hour.getTime() + 60000).toISOString(), message: { content: [{ type: 'text', text: 'Findings: none' }] } },
+    ];
+    const tp = path.join(dir, 'transcript.jsonl');
+    fs.writeFileSync(tp, rows.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    const count = deleted + edited;
+    const flow = path.join(dir, '.alfred', 'docs', 'flow');
+    fs.mkdirSync(flow, { recursive: true });
+    fs.writeFileSync(path.join(flow, 'COMMIT-GATE'), ['VERIFIED review-code over the change', answered ? 'answered: Commit (Recommended)' : 'authorized: "commit it"', `head: ${g('rev-parse', 'HEAD').stdout.trim()}`, `spec: ${count} files`,
+        'live-probe: NOT RUN - fixture', `format: npx prettier --check - clean over ${count} staged files`, 'findings: none'].join('\n') + '\n');
+    return { dir, transcript: tp, session, count };
+}
+const indexGate = (w: IndexRepo, env: Record<string, string> = {}, command = 'git commit -m x', cwd = w.dir) =>
+    runIn('guard-ungated-commit.js', { session_id: w.session, cwd, hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, transcript_path: w.transcript },
+        { env: { ...process.env, CLAUDE_PROJECT_DIR: w.dir, ...env }, cwd });
+// What the gate's index read answered before W1.2: one `diff --cached --quiet`, then one `cat-file blob` per file.
+function perFile(dir: string, rel: string): Buffer | null
+{
+    const run = (args: string[]) => spawnSync('git', ['-C', dir, ...args], { encoding: 'buffer' });
+    if (run(['diff', '--cached', '--quiet', '--', `:(literal)${rel}`]).status === 0) return null;
+    const r = run(['cat-file', 'blob', `:0:${rel}`]);
+    return r.status === 0 ? r.stdout : null;
+}
+const indexCtx = (dir: string) => ({ gitSafe, gitTimeout: () => 15000, gitTimedOut: () => false, dir }) as unknown as Parameters<typeof stagedIndex>[0];
+
+test('W1.2: 300 deletions and 300 edits after a review read the index once, however many files', POSIX_ONLY, () =>
+{
+    // The brief's ceiling was 10 calls, but the gate's own reads (top level, HEAD, the staged scan, the batch check) are 15 of
+    // the 17 before this change touches the index; the ceiling that holds is: the same calls as a 6-file change, two of them the index read.
+    const run = (w: IndexRepo) =>
+    {
+        const shim = gitShim(w.dir);
+        const r = indexGate(w, { PATH: `${shim.bin}${path.delimiter}${process.env.PATH}` });
+        return { r, calls: shimLines(shim.log) };
+    };
+    const small = run(indexRepo({ files: 8, deleted: 3, edited: 3 }));
+    const big = run(indexRepo());
+    for (const { r, calls } of [small, big])
+    {
+        assert.strictEqual(r.status, 2, r.stderr.slice(0, 300));
+        assert.match(r.stderr, /changed after the last review/, 'the late edits are the refusal, not a budget');
+        assert.doesNotMatch(r.stderr, /Run the same commit again|budget/);
+        assert.strictEqual(calls.filter((c) => /diff --cached --name-only/.test(c)).length, 1, `one index listing: ${calls.join(' | ')}`);
+        assert.strictEqual(calls.filter((c) => /cat-file --batch$/.test(c)).length, 1, 'one batch read');
+        assert.strictEqual(calls.filter((c) => /cat-file blob/.test(c)).length, 0, 'no per-file read');
+    }
+    assert.strictEqual(big.calls.length, small.calls.length, `the call count does not grow with the files: ${big.calls.length} against ${small.calls.length}`);
+    assert.ok(big.calls.length <= 20, `${big.calls.length} git calls`);
+});
+
+test('W1.2: a staged path holding a newline is read per file, and its verdict equals today', POSIX_ONLY, () =>
+{
+    // three reviewed edits (older than the review) lift the change past the trivial bar; only the newline path is late
+    const odd = 'a\nb.js';
+    const w = indexRepo({ files: 4, deleted: 0, edited: 0, extra: [odd] });
+    const old = new Date(Date.now() - 3 * 60 * 60 * 1000);
+    for (const n of ['f000.js', 'f001.js', 'f002.js'])
+    {
+        fs.writeFileSync(path.join(w.dir, n), `const v = 1;\n${forty()}\n`);
+        git(w.dir, 'add', '--', n);
+        fs.utimesSync(path.join(w.dir, n), old, old);
+    }
+    // the newline path is tracked, then edited and staged, then gone from the work tree: only the index holds its new version
+    fs.writeFileSync(path.join(w.dir, odd), 'const staged = 1;\n');
+    git(w.dir, 'add', '--', odd);
+    fs.rmSync(path.join(w.dir, odd));
+    const blobs = stagedIndex(indexCtx(w.dir), w.dir);
+    assert.ok(blobs.get(odd), 'the newline path holds its real blob, not a removal');
+    assert.deepStrictEqual(blobs.get(odd), perFile(w.dir, odd));
+    assert.strictEqual(blobs.get(odd)?.toString(), 'const staged = 1;\n');
+    const flow = path.join(w.dir, '.alfred', 'docs', 'flow', 'COMMIT-GATE');
+    fs.writeFileSync(flow, fs.readFileSync(flow, 'utf8').replace(/spec: .*/, 'spec: 4 files').replace(/over \d+ staged files/, 'over 4 staged files'));
+    const r = indexGate(w);
+    assert.strictEqual(r.status, 2, `a staged version no review saw is late, as the per-file read said: ${r.stderr.slice(0, 200)}`);
+    assert.match(r.stderr, /a\nb\.js changed after the last review/);
+    assert.doesNotMatch(r.stderr, /f00[012]\.js/, 'the reviewed edits are not named');
+});
+
+test('W1.2: a staged path with a space, a newline and a non-ASCII letter, and a staged deletion, read as today', () =>
+{
+    const w = indexRepo({ files: 2, deleted: 0, edited: 0, extra: ['a b.js', 'caf\u00e9.js', 'x\ny.js', 'gone.js', 'blank.js', 'bin.js', 'same.js'] });
+    const put = (n: string, body: string | Buffer) => { fs.writeFileSync(path.join(w.dir, n), body); git(w.dir, 'add', '--', n); };
+    put('a b.js', 'const spaced = 1;\n');
+    put('caf\u00e9.js', 'const accent = 1;\n');
+    put('x\ny.js', 'const broken = 1;\n');
+    put('blank.js', '');
+    put('bin.js', Buffer.from([0, 1, 2, 10, 13, 10, 255, 0]));
+    git(w.dir, 'rm', '-q', '--', 'gone.js');
+    put('f000.js', 'const crlf = 1;\r\n');
+    const ctx = indexCtx(w.dir);
+    const blobs = stagedIndex(ctx, w.dir);
+    for (const n of ['a b.js', 'caf\u00e9.js', 'x\ny.js', 'gone.js', 'blank.js', 'bin.js', 'same.js', 'f000.js', 'f001.js', 'missing.js'])
+        assert.deepStrictEqual(blobs.get(n) ?? null, perFile(w.dir, n), n);
+    assert.strictEqual(blobs.get('gone.js'), null, 'a staged deletion maps to null');
+    assert.ok(!blobs.has('same.js') && !blobs.has('f001.js'), 'a path the index leaves at HEAD is not in the map');
+    assert.strictEqual(stagedIndex(ctx, w.dir), blobs, 'read once: the second call is the memo');
+});
+
+test('W1.2: a timed-out batch read still refuses', POSIX_ONLY, () =>
+{
+    const w = indexRepo({ files: 8, deleted: 3, edited: 3 });
+    const shim = gitShim(w.dir, `if ${isBatch}; then exec sleep 30; fi`);
+    const r = indexGate(w, { PATH: `${shim.bin}${path.delimiter}${process.env.PATH}` });
+    assert.strictEqual(r.status, 2, `refused, never passed: ${r.stderr.slice(0, 200)}`);
+    assert.match(r.stderr, /git reads ran past their \d+s budget/);
+    assert.match(r.stderr, /Run the same commit again/, 'no batch finished: the plain retry text stands');
+});
+
+test('W1.2: a budget spent after the batch read refuses with the staged count, a retry will not pass, and no further git call', POSIX_ONLY, () =>
+{
+    // 600 staged deletions on a receipt that rests on a pick made before the review: the pick check reads the index (the first
+    // memo), finds nothing changed since, and the gate goes on to its later git calls - the first of them sleeps
+    const w = indexRepo({ files: 600, deleted: 600, edited: 0, answered: true });
+    // the batch answers, then the next call of any kind sleeps past the budget
+    const shim = gitShim(w.dir, `if [ -e '${path.join(w.dir, 'shim-state')}/batched' ]; then echo SLEEP >> '${path.join(w.dir, 'shim.log')}'; exec sleep 30; fi\nif ${isBatch}; then : > '${path.join(w.dir, 'shim-state')}/batched'; fi`);
+    const r = indexGate(w, { PATH: `${shim.bin}${path.delimiter}${process.env.PATH}` });
+    assert.strictEqual(r.status, 2, r.stderr.slice(0, 300));
+    assert.match(r.stderr, /600 staged files/);
+    assert.match(r.stderr, /a retry will not pass/i);
+    assert.doesNotMatch(r.stderr, /Run the same commit again/);
+    const calls = shimLines(shim.log);
+    assert.strictEqual(calls.at(-1), 'SLEEP', `the call that ran out of budget is the last: ${calls.slice(-3).join(' | ')}`);
+    assert.strictEqual(calls.filter((c) => c === 'SLEEP').length, 1, 'exactly one call after the batch');
+});
+
+test('W1.2: budgetSpentBlock names the count and says a retry will not pass', () =>
+{
+    const text = budgetSpentBlock(600);
+    assert.match(text, /600 staged files/);
+    assert.match(text, /a retry will not pass/i);
+    assert.match(text, /split the commit/i);
+    assert.match(text, /deletions first/);
+});
+
+// W4.2 (field-fixes): a review started inside a joined member is pointed at paths written against the workspace root. The
+// target word resolves from the review's cwd first, then the project root, then the git top level of the cwd.
+test('W4.2: a review target written against the workspace root counts while cwd is the member', () =>
+{
+    // three staged edits under api/src, older than the review: only a review that covers them vouches for them
+    const covered = indexRepo({ files: 3, deleted: 0, edited: 3, prefix: 'api/src/', reviewArgs: 'api/src', reviewCwd: 'api', oldEdits: true });
+    const member = path.join(covered.dir, 'api');
+    const ok = indexGate(covered, {}, 'git commit -m x', member);
+    assert.strictEqual(ok.status, 0, `the review of api/src from the member covers its files: ${ok.stderr.slice(0, 300)}`);
+    // a target that exists under none of the bases covers nothing
+    const none = indexRepo({ files: 3, deleted: 0, edited: 3, prefix: 'api/src/', reviewArgs: 'nowhere/src', reviewCwd: 'api', oldEdits: true });
+    const refusedRun = indexGate(none, {}, 'git commit -m x', path.join(none.dir, 'api'));
+    assert.strictEqual(refusedRun.status, 2);
+    assert.match(refusedRun.stderr, /in no review of the code/);
+});
+
+test('W4.2: resolveTarget tries the base, the project root, then the git top level of the base - a missing file never matches', () =>
+{
+    const root = realLong(fs.mkdtempSync(path.join(TMP, 'resolve-')));
+    fs.mkdirSync(path.join(root, '.git'));
+    fs.mkdirSync(path.join(root, 'api', 'src'), { recursive: true });
+    fs.mkdirSync(path.join(root, 'web'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'api', 'src', 'a.ts'), 'x\n');
+    fs.writeFileSync(path.join(root, 'web', 'w.ts'), 'x\n');
+    fs.writeFileSync(path.join(root, 'api', 'own.ts'), 'x\n');
+    fs.writeFileSync(path.join(root, 'own.ts'), 'root copy\n');
+    const member = path.join(root, 'api');
+    const saved = process.env.CLAUDE_PROJECT_DIR;
+    try
+    {
+        process.env.CLAUDE_PROJECT_DIR = root;
+        assert.strictEqual(resolveTarget('api/src/a.ts', member), path.join(root, 'api', 'src', 'a.ts'), 'the project root');
+        assert.strictEqual(resolveTarget('own.ts', member), path.join(root, 'api', 'own.ts'), 'a path under the base keeps winning');
+        assert.strictEqual(resolveTarget('nowhere/x.ts', member), null, 'under none of the bases');
+        assert.deepStrictEqual(reviewTargets('review-code', 'nowhere/x.ts', member), [], 'a review of a missing path covers nothing');
+        assert.deepStrictEqual(reviewTargets('review-code', 'web/w.ts', member), [path.join(root, 'web', 'w.ts')]);
+        assert.deepStrictEqual(briefTargets('look at web/w.ts and nowhere/x.ts', member), [path.join(root, 'web', 'w.ts')]);
+        delete process.env.CLAUDE_PROJECT_DIR;
+        assert.strictEqual(resolveTarget('web/w.ts', member), path.join(root, 'web', 'w.ts'), 'the git top level of the base, with no project root set');
+        assert.strictEqual(resolveTarget('web/w.ts', ''), null, 'an empty base is the process cwd, not a guess');
+        assert.strictEqual(resolveTarget('', member), member, 'an empty word is the base itself, as before');
+    }
+    finally { if (saved === undefined) delete process.env.CLAUDE_PROJECT_DIR; else process.env.CLAUDE_PROJECT_DIR = saved; }
 });

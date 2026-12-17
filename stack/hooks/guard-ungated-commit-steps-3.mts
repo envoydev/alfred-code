@@ -122,13 +122,69 @@ export function editedAfterReview(ctx: UngatedCommitContext) {
   });
 }
 
+// The index, read once per `top` (memoised on the context): every path whose staged version differs from HEAD's, mapped to
+// that version's bytes - or to null for a staged removal. A path not in the map has HEAD's blob. One `diff --cached` lists
+// the paths (NUL-separated, so no name is mis-split) and one `cat-file --batch` reads them, each `:0:<rel>` on its own line;
+// a path holding a newline or a carriage return cannot ride a line-fed batch, so it is read by its own `cat-file blob`, its
+// name in argv - never read as a removal. The batch's output is read by each `<oid> <type> <size>` header and its byte count,
+// never by lines; a `missing` answer is a staged removal. A git call the budget cut off answers nothing, and reading that
+// as 'no staged version' would pass a commit on the tree text alone: a timeout goes up to the retry refusal. Any other
+// failure of the batch falls back to the per-file read, so the verdict never rests on a read that did not happen.
+export function stagedIndex(ctx: UngatedCommitContext, top: string): Map<string, Buffer | null> {
+  const memo = (ctx.stagedMemo ||= new Map());
+  const held = memo.get(top);
+  if (held) return held.blobs;
+  const run = (args: string[], input?: string) => execFileSync(...ctx.gitSafe(args, { cwd: top, timeout: ctx.gitTimeout(), maxBuffer: 256 * 1024 * 1024, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'ignore'], ...(input === undefined ? {} : { input }) }));
+  const blobs = new Map<string, Buffer | null>();
+  let names: string[] = [];
+  try { names = run(['diff', '--cached', '--name-only', '--no-renames', '-z']).toString('utf8').split('\0').filter(Boolean); } catch (e) { if (ctx.gitTimedOut(e)) throw e; /* not a repo: nothing staged to read */ }
+  const own = (rel: string): Buffer | null => { try { return run(['cat-file', 'blob', `:0:${rel}`]); } catch (e) { if (ctx.gitTimedOut(e)) throw e; return null; } };
+  const lined = names.filter((n) => !/[\r\n]/.test(n));
+  for (const rel of names) if (/[\r\n]/.test(rel)) blobs.set(rel, own(rel));
+  if (lined.length) {
+    let batch: Map<string, Buffer | null> | null = null;
+    try { batch = batchBlobs(lined, run(['cat-file', '--batch'], lined.map((n) => `:0:${n}\n`).join(''))); } catch (e) { if (ctx.gitTimedOut(e)) throw e; /* an unreadable batch: each file by itself, below */ }
+    for (const rel of lined) blobs.set(rel, batch ? (batch.get(rel) ?? null) : own(rel));
+  }
+  memo.set(top, { count: names.length, blobs });
+  return blobs;
+}
+
+// `cat-file --batch`'s answer for `names`, in order: a blob's bytes, null for a `missing` object or one that is no blob (a
+// submodule's commit). A header or a count that does not fit throws, and the caller reads each file by itself.
+function batchBlobs(names: string[], out: Buffer): Map<string, Buffer | null> {
+  const got = new Map<string, Buffer | null>();
+  let at = 0;
+  for (const rel of names) {
+    const end = out.indexOf(0x0a, at);
+    if (end < 0) throw new Error('cat-file --batch: the answer ended early');
+    const head = out.toString('utf8', at, end);
+    at = end + 1;
+    if (head.endsWith(' missing')) { got.set(rel, null); continue; }
+    const m = /^[0-9a-f]{40,64} (\w+) (\d+)$/.exec(head);
+    if (!m) throw new Error('cat-file --batch: an unread header');
+    const size = Number(m[2]);
+    if (at + size > out.length) throw new Error('cat-file --batch: the answer ended early');
+    got.set(rel, m[1] === 'blob' ? out.subarray(at, at + size) : null);
+    at += size + 1;
+  }
+  return got;
+}
+
 // The version of `rel` the index stages when it differs from HEAD's, or null - none of its own, or a staged removal.
 function stagedBlob(ctx: UngatedCommitContext, top: string, rel: string): Buffer | null {
-  const run = (args: string[]) => execFileSync(...ctx.gitSafe(args, { cwd: top, timeout: ctx.gitTimeout(), maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }));
-  // A git call the budget cut off answers nothing, and reading that as 'no staged version' would pass a commit on the tree
-  // text alone: the timeout goes up to the retry refusal.
-  try { run(['diff', '--cached', '--quiet', '--', `:(literal)${rel}`]); return null; } catch (e) { if (ctx.gitTimedOut(e)) throw e; /* the index stages a version */ }
-  try { return run(['cat-file', 'blob', `:0:${rel}`]); } catch (e) { if (ctx.gitTimedOut(e)) throw e; return null; }
+  return stagedIndex(ctx, top).get(rel) ?? null;
+}
+
+// The refusal once the staged read finished and the budget ran out later: reading the index again repeats the same cost, so
+// the text says a retry will not pass. It reads no git.
+export const budgetSpentBlock = (count: number): string =>
+  `Blocked: git commit - the guard read ${count} staged files, and its git budget ran out before it finished judging them. A retry will not pass: the read costs the same each time. Split the commit into smaller ones, or commit the deletions first.`;
+// That refusal and its route for a timed-out call, or null where no staged read finished (the plain retry text stands).
+export function budgetSpent(ctx: UngatedCommitContext): { text: string, route: string } | null {
+  const done = [...(ctx.stagedMemo ? ctx.stagedMemo.values() : [])];
+  if (!done.length) return null;
+  return { text: budgetSpentBlock(Math.max(...done.map((d) => d.count))), route: 'split the commit into smaller ones, or commit the deletions first' };
 }
 
 // The versions of `rel` the commit may take in: the work tree's, and the index's as well when it stages one of its own -

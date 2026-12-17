@@ -30,7 +30,7 @@ import { HISTORY_MOVER, PUBLISH_VERB, prelude, pushDry, trivialConsent } from '.
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { COMMIT_HARM, runsFirst, publishVerb, receiptRead } from './guard-ungated-commit-steps-1.mts';
 import { transcriptScan } from './guard-ungated-commit-steps-2.mts';
-import { receiptOpts, sessionStartMs } from './guard-ungated-commit-steps-3.mts';
+import { budgetSpent, receiptOpts, sessionStartMs } from './guard-ungated-commit-steps-3.mts';
 import { judgeReceipt, readReceipt, recordTrivial } from './guard-ungated-commit-steps-4.mts';
 import { sameBlockSeen, stagedFindings } from './guard-ungated-commit-steps-5.mts';
 import { entryRun1, entryRun2, entryRun3, entryRun4, entryRun5, entryRun6, entryRun7, entryRun8, entryRun9 } from './guard-ungated-commit-runs-1.mts';
@@ -160,9 +160,11 @@ if (cursorOff) process.exit(0);
 // The one exit of a PreToolUse block (guards ask, D1): the prelude asks or denies; with no prelude, today's exit 2.
 // A commit or push whose git read its timeout cut off is refused with a retry that names the act (GIT_TIMEOUT_BLOCK,
 // gitTimeoutPublishBlock); any other failure returns.
-function refuseTimedOut(e: unknown, input: Payload, publishVerb?: string) {
+function refuseTimedOut(e: unknown, input: Payload, publishVerb?: string, ctx?: UngatedCommitContext) {
   if (!gitTimedOut(e)) return;
   if (publishVerb) blockCall(input, 'route', gitTimeoutPublishBlock(publishVerb), GIT_TIMEOUT_PUBLISH_ROUTE);
+  const spent = ctx && budgetSpent(ctx);
+  if (spent) blockCall(input, 'route', spent.text, spent.route);
   blockCall(input, 'route', GIT_TIMEOUT_BLOCK, GIT_TIMEOUT_ROUTE);
 }
 function blockCall(input: Payload, cls: string, text: string, route?: string) {
@@ -437,7 +439,7 @@ entryRun6(ctx);
     );
   }
 }
-try { if (carriesOwnReceipt('COMMIT-GATE', (ctx.commitMatch as CommitMatch).index)) process.exit(0); } catch (e) { refuseTimedOut(e, ctx.payload); throw e; }
+try { if (carriesOwnReceipt('COMMIT-GATE', (ctx.commitMatch as CommitMatch).index)) process.exit(0); } catch (e) { refuseTimedOut(e, ctx.payload, undefined, ctx); throw e; }
 entryRun7(ctx);
 // Trivial-diff exemption: total churn across this session's change - this commit plus what the session's
 // earlier trivial commits took in (barSet, above; the whole uncommitted tree when no session start can be read).
@@ -460,7 +462,7 @@ try {
     recordTrivial(ctx, ctx.set); process.exit(0);
   }
 } catch (e) {
-  refuseTimedOut(e, ctx.payload);
+  refuseTimedOut(e, ctx.payload, undefined, ctx);
   // Outside a repository there is nothing to measure or to gate. Inside one, a failed measure (an unborn HEAD is measured against
   // the empty tree, so only a failure of that too reaches here) refuses the commit as unmeasured - a first commit is normal work,
   // and a failure path that let it through would leave it ungated.
@@ -471,7 +473,7 @@ try {
     'run the checkpoint (habits-commit-checkpoint) and write the receipt with scripts/receipt.js commit');
 }
 try { ctx.c = readReceipt(ctx, 'COMMIT-GATE', sessionStartMs(ctx)); } catch (e) {
-  refuseTimedOut(e, ctx.payload);
+  refuseTimedOut(e, ctx.payload, undefined, ctx);
   throw e;
 }
 entryRun9(ctx);

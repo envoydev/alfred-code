@@ -3252,7 +3252,8 @@ test('git budget: a timeout reading the staged version refuses the commit, never
   writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
   const gate = (env: Env = {}) => gateWith(dir, 'git commit -m x', { transcript_path: early, session_id: 'sess-bt' }, env);
   assert.match(gate().stderr, /a\.js changed after the last review of the code covering it started/, 'with git answering, the staged version no review saw is refused');
-  const r = gate(slowCallGitBin('--cached --quiet'));
+  // the index is listed once (`diff --cached --name-only --no-renames -z`), where it was asked per file before W1.2
+  const r = gate(slowCallGitBin('--name-only --no-renames'));
   assert.equal(r.status, 2, r.stderr.slice(0, 300));
   assert.match(r.stderr, /Run the same commit again/, 'the budget spent on the index read is the retry refusal');
 });
