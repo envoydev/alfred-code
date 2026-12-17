@@ -6,7 +6,7 @@ import { blankHeredocs, commandWords, heredocsOf, type CommandWord } from './she
 import {
     COMMAND_MAX, FIND_BAD_FLAGS, GIT_READS, GLOB_CHARS, HELPERS, LINE_JOIN, NAME_PREFIX_OK, NODE_TEST_FLAG, NODE_TEST_NAME_FLAG,
     NODE_TEST_REPORTER_FLAG, OUTWARD_RE, PATHS_FLAG, PLAN_FLAG, PREFIX_ASSIGN, QUOTED_SPAN, READ_VERBS, RECEIPT_TAIL, DIFF_FLAGS, GREP_FLAGS, RG_FLAGS, SCRIPT_NAMES, SCRIPT_PREFIXES,
-    SHELL_BAD_CHARS, SKILLS_UNDER_ROOT, TEE_WORD,
+    SHELL_BAD_CHARS, SKILLS_UNDER_ROOT, TEE_WORD, EXIT_STATUS, NULL_REDIRECT,
 } from './permission-park-constants.mts';
 import { badGitFlag, wipName } from './permission-park-git.mts';
 import { below, FOLD_DEFAULT, partsOf, readTargetOk, within } from './permission-park-paths.mts';
@@ -306,10 +306,27 @@ function callOf(w: CommandWord, text: string): Call | null
     return { name: w.name, rawName: slice(w.cand.at), argv: w.argv, raw };
 }
 
+// The text with each null redirect and each `$?` token replaced by spaces of its length, so the character test reads the rest.
+// A redirect inside a quote stays. The whole text stays where a quote or an escape does not pair up, since the reader cannot place
+// its tokens. `$?` is blanked inside a double quote too: it expands to a number there and writes nothing.
+export function blankNullRedirects(text: string): string
+{
+    if (/['"\\]/.test(text.replace(QUOTED_SPAN, ''))) return text;
+    const spaces = (match: string, lead: string): string => lead + ' '.repeat(match.length - lead.length);
+    const status = text.replace(EXIT_STATUS, spaces);
+    // Each quoted character, its marks and escapes included, reads as a letter: no token starts or ends beside one.
+    const masked = status.replace(QUOTED_SPAN, (span) => 'x'.repeat(span.length));
+    const units = status.split('');
+    for (const m of masked.matchAll(NULL_REDIRECT))
+        for (let i = (m.index as number) + (m[1] as string).length; i < (m.index as number) + m[0].length; i++) units[i] = ' ';
+    return units.join('');
+}
+
 function judge(command: string, f: ParkFacts, fold: boolean): boolean
 {
     if (typeof command !== 'string' || !command.trim() || command.length > COMMAND_MAX || LINE_JOIN.test(command)) return false;
-    const text = blanked(command);
+    const blank = blanked(command);
+    const text = blank === null ? null : blankNullRedirects(blank);
     if (text === null || SHELL_BAD_CHARS.test(text) || PREFIX_ASSIGN.test(text) || TEE_WORD.test(text)) return false;
     if (!readTargetOk(path.resolve(f.cwd), f, fold)) return false;
     const words = commandWords(text);

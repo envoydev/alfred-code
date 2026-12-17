@@ -291,7 +291,9 @@ export function parkedHoldText(ctx: StopContractContext, input: Payload, text: u
   const { unnamed } = parkedState(ctx, input, text);
   if (!unnamed.length) return '';
   try { const mark = (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).parkedHeldFile(input); if (mark) fs.writeFileSync(mark, new Date().toISOString()); } catch { /* no mark: the held pass compares the text again */ }
-  return `${PARKED_LEAD}\n${unnamed.map((row) => `- ${listedAct(row)} (${row.guard || 'guard'})`).join('\n')}`;
+  // One line for each act and guard: a retry of one act parks it again under a new tool call, and the list kept both rows.
+  const lines = [...new Set(unnamed.map((row) => `- ${listedAct(row)} (${row.guard || 'guard'})`))];
+  return `${PARKED_LEAD}\n${lines.join('\n')}`;
 }
 
 // The held pass: this cycle's hold asked for the list (its mark stands), or the text names every act. A mark clears the rows that
