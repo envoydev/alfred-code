@@ -45,6 +45,7 @@ export type AgentState = {
   root?: string;
   ran?: number;
   runs?: RunSpan[];
+  sawBackground?: boolean;
   via?: string;
 };
 export type Hit = { kind: string, files: string[], sections: string[], domain: string };

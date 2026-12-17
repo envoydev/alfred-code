@@ -7,7 +7,7 @@ import path from 'path';
 import { docsSessionState } from './docs-session-state.mts';
 import type { HookInput, Docs, Layout, RunSpan, ShellReader, ToolInput } from './docs-session-types.mts';
 import { layout } from './docs-session-base.mts';
-import { BACKGROUND_COMMAND, READ, RUN_SLACK_MS, RUN_TIMEOUT_DEFAULT_MS, RUN_TIMEOUT_MAX_MS, RUNS_KEPT, SYSTEM_BIN } from './docs-session-constants.mts';
+import { BACKGROUND_COMMAND, READ, RUN_SLACK_MS, RUN_TIMEOUT_DEFAULT_MS, RUN_TIMEOUT_ENV, RUN_TIMEOUT_MAX_MS, RUNS_KEPT, SYSTEM_BIN } from './docs-session-constants.mts';
 import { actorKey, claimKey, docsOff, docsRootEnv, gitSafe, loadAgent, rootKey, saveState, statePath, tmpEntries, toPosix } from './docs-session-store.mts';
 import { durableOf } from './docs-session-ledger.mts';
 import { isUnknown } from './docs-session-seats.mts';
@@ -43,7 +43,11 @@ export function recordWrite(root: string, input: HookInput, wrote: string[]) {
 // Stop ask's 'no actor claimed' bucket - how a script's output is asked about - counts only when the main session ran
 // such a command (the 2026-10-17 usage audit: a session that only read was asked about another session's uncommitted
 // diff, which no claim of that session named). A read is every step one of READ_STEP.
-const READ_STEP = /^(?:git\s+(?:-C\s+\S+\s+)?(?:status|diff|log|show|branch|rev-parse|ls-files|ls-tree|grep|blame|remote|fetch|describe|tag\s+(?:-l|--list|--contains|--points-at)|config\s+--get|check-ignore|merge-base|rev-list|shortlog|cat-file|for-each-ref|stash\s+list|worktree\s+list)\b|(?:ls|cat|head|tail|grep|egrep|fgrep|rg|wc|echo|printf|pwd|which|type|test|\[|\[\[|stat|file|sort|uniq|cut|tr|date|jq|diff|cmp|du|df|tree|true|false|sleep|cd|pushd|popd|basename|dirname|realpath|readlink|whoami|uname|env|printenv|gh)\b|sed\s+-n\b|awk\b(?![^|;&]*>)|find\b(?![^|;&]*(?:-delete|-exec|-ok))|node\s+\S*docs\.js\s+(?:show|status|stale|lint|find)\b)/;
+const READ_STEP = /^(?:git\s+(?:-C\s+\S+\s+)?(?:status|diff|log|show|branch|rev-parse|ls-files|ls-tree|grep|blame|remote|fetch|describe|tag\s+(?:-l|--list|--contains|--points-at)|config\s+--get|check-ignore|merge-base|rev-list|shortlog|cat-file|for-each-ref|stash\s+list|worktree\s+list)\b|(?:ls|cat|head|tail|grep|egrep|fgrep|rg|wc|echo|printf|pwd|which|type|test|\[|\[\[|stat|file|uniq|cut|tr|date|jq|diff|cmp|du|df|tree|true|false|sleep|cd|pushd|popd|basename|dirname|realpath|readlink|whoami|uname|env|printenv)\b|sort\b(?![^|;&]*(?:\s-[a-zA-Z]*o\b|\s--output\b))|gh\b(?![^|;&]*(?:\b(?:checkout|clone|download|sync|install)\b|\s-o\b|\s--output\b))|sed\s+-n\b|awk\b(?![^|;&]*>)|find\b(?![^|;&]*(?:-delete|-exec|-ok))|node\s+\S*docs\.js\s+(?:show|status|stale|lint|find)\b)/;
+// The longest a foreground call runs: Claude Code's default and cap, each raised by the variable that sets it when that is a
+// positive number (a larger limit than ours only lengthens the span, the safe way). A call past its timeout, or one the user
+// sends to the background with Ctrl+B, goes on after the span ends - the sticky `sawBackground` mark of the actor covers it.
+const limit = (floor: number, name: string): number => { const v = Number(process.env[name]); return Number.isFinite(v) && v > 0 ? Math.max(floor, v) : floor; };
 // The span of one run: it starts when the call does and ends with the call's timeout (the default when the call names
 // none or an unusable one, the cap past it) plus a slack. A run that outlives its call - a background call, a Monitor, a
 // job - has no end (null): it lasts to the Stop.
@@ -52,28 +56,50 @@ export function runSpan(input: HookInput, now: number): RunSpan {
   const command = typeof args.command === 'string' ? args.command : '';
   if (args.run_in_background === true || input.tool_name === 'Monitor' || BACKGROUND_COMMAND.test(command)) return { at: now, until: null };
   const asked = args.timeout;
-  const timeout = typeof asked === 'number' && Number.isFinite(asked) && asked >= 0 ? Math.min(asked, RUN_TIMEOUT_MAX_MS) : RUN_TIMEOUT_DEFAULT_MS;
+  const timeout = typeof asked === 'number' && Number.isFinite(asked) && asked >= 0 ? Math.min(asked, limit(RUN_TIMEOUT_MAX_MS, RUN_TIMEOUT_ENV.max)) : limit(RUN_TIMEOUT_DEFAULT_MS, RUN_TIMEOUT_ENV.default);
   return { at: now, until: now + timeout + RUN_SLACK_MS };
 }
 const isSpan = (v: unknown): v is RunSpan => { const s = v as { at?: unknown, until?: unknown } | null; return typeof v === 'object' && s !== null && typeof s.at === 'number' && Number.isFinite(s.at) && (s.until === null || (typeof s.until === 'number' && Number.isFinite(s.until))); };
 // Whether a file's change falls inside a run of this session. State with no readable span (an older record, or one
-// that is garbage) and a mtime that cannot be read keep the old rule, `ran` alone: the doubt stays a claim.
-export function claimedBySpan(runs: RunSpan[] | undefined, ran: number | undefined, mtimeMs: number, stopAt: number): boolean {
+// that is garbage), a mtime that cannot be read and an actor that saw background work keep the old rule, `ran` alone:
+// the doubt stays a claim. Known miss, plan-inherent: a write that keeps an old mtime (`tar x`, `unzip`, `cp -p`,
+// `rsync -a`) falls before every span and reads as unclaimed. A span starts a slack early, for a coarse file clock.
+export function claimedBySpan(runs: RunSpan[] | undefined, ran: number | undefined, mtimeMs: number, stopAt: number, sawBackground = false): boolean {
   const spans = Array.isArray(runs) ? runs.filter(isSpan) : [];
-  if (!spans.length || !Number.isFinite(mtimeMs)) return Boolean(ran);
-  return spans.some((s) => s.at <= mtimeMs && mtimeMs <= (s.until ?? stopAt));
+  if (sawBackground || !spans.length || !Number.isFinite(mtimeMs)) return Boolean(ran);
+  return spans.some((s) => s.at - RUN_SLACK_MS <= mtimeMs && mtimeMs <= (s.until ?? stopAt));
 }
+// The run list after a new span: one open span stands for every later one (it reaches to the Stop), and past the cap the
+// oldest CLOSED spans go first - an open span is never dropped.
+export function addSpan(kept: RunSpan[], span: RunSpan): RunSpan[] {
+  const all = [...kept, span];
+  const firstOpen = all.findIndex((s) => s.until === null);
+  const list = all.filter((s, i) => s.until !== null || i === firstOpen);
+  let drop = list.length - RUNS_KEPT;
+  return drop > 0 ? list.filter((s) => s.until === null || drop-- <= 0) : list;
+}
+// Mark that this session's main actor had background work out: its spans no longer bound the claim (claimedBySpan).
+export function markBackground(session: string | undefined, key: string) {
+  const a = loadAgent(session, key);
+  if (a.sawBackground) return;
+  a.sawBackground = true;
+  saveState(session, a, key);
+}
+// A step that runs another command through `env` is that command's: `env node gen.mjs` is a run, a bare `env` a read.
+const unEnv = (x: string): string => { const m = /^env\b(?:\s+(?:-\S+|[A-Za-z_]\w*=\S*))*\s+(?![A-Za-z_]\w*=)(\S.*)$/.exec(x); return m && m[1] ? m[1] : x; };
 export function recordRun(input: HookInput, command: string | undefined) {
   if (docsOff('ask') || !command) return;
   const steps = String(command).split(/\|\||&&|[;|\n]/).map((x) => x.trim().replace(/^(?:[A-Za-z_]\w*=\S*\s+)+/, '').replace(SYSTEM_BIN, '')).filter(Boolean);
-  if (steps.every((x) => READ_STEP.test(x) && !/(?:^|\s)\d?>>?\s*(?!\/dev\/null|&)/.test(x))) return;
+  if (steps.every((x) => READ_STEP.test(unEnv(x)) && !/(?:^|\s)\d?>>?\s*(?!\/dev\/null|&)/.test(x))) return;
   const key = actorKey(input);
   const a = loadAgent(input.session_id, key);
   const now = Date.now();
   // A state an older release wrote holds `ran` and no span: the run it names stays open to the Stop, as it was claimed before.
   let kept: RunSpan[] = Array.isArray(a.runs) ? a.runs.filter(isSpan) : [];
   if (!kept.length && typeof a.ran === 'number' && a.ran > 0) kept = [{ at: a.ran, until: null }];
-  a.runs = [...kept, runSpan(input, now)].slice(-RUNS_KEPT);
+  const span = runSpan(input, now);
+  a.runs = addSpan(kept, span);
+  if (span.until === null) a.sawBackground = true;
   if (!a.ran) a.ran = now;
   saveState(input.session_id, a, key);
 }

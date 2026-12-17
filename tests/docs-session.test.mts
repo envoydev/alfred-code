@@ -3982,7 +3982,7 @@ test('B2-S1: the manifest wires docs-session on the five filesystem-server write
 
 // ---- W2.3: the unclaimed bucket claims a change only inside one of this session's own run spans ----
 const mainStatePath = (s: string) => path.join(os.tmpdir(), `docs-session-${s}--main.session.json`);
-const readMain = (s: string) => JSON.parse(fs.readFileSync(mainStatePath(s), 'utf8')) as { ran?: number, runs?: { at: number, until: number | null }[] };
+const readMain = (s: string) => JSON.parse(fs.readFileSync(mainStatePath(s), 'utf8')) as { ran?: number, runs?: { at: number, until: number | null }[], sawBackground?: boolean };
 const patchMain = (s: string, change: (v: Record<string, unknown>) => void) => { const v = JSON.parse(fs.readFileSync(mainStatePath(s), 'utf8')); change(v); fs.writeFileSync(mainStatePath(s), JSON.stringify(v)); };
 const askOf = (r: Repo, s: string) => { const out = r.hook(stopEv(s)).stdout; return out ? String(JSON.parse(out).reason) : ''; };
 const SPAN_REPO = () => repo({ files: { 'src/Api/Program.cs': 'app.Run();\n' }, docs: { 'references/patterns.md': PATTERNS, 'watch.json': WATCH() } });
@@ -4019,8 +4019,7 @@ test('W2.3: a change 60 s after a closed span is logged changed-unclaimed, not a
     r.write('src/Api/Program.cs', 'app.UseOther();\napp.Run();\n');
     const late = new Date(until + 60e3);
     fs.utimesSync(path.join(r.root, 'src', 'Api', 'Program.cs'), late, late);
-    patchMain(s, (v) => { v.runs = [{ at: span.at - 3600e3, until: until - 3600e3 }]; });
-    assert.strictEqual(askOf(r, s), '', 'the change lies past the only span');
+    assert.strictEqual(askOf(r, s), '', 'the change lies 60 s past the only span');
     assert.strictEqual(changedUnclaimed(r).length >= 1, true, 'logged changed-unclaimed');
   } finally { r.rm(); }
 });
@@ -4106,13 +4105,16 @@ test('W2.3: runSpan reads the timeout as a finite number from 0, capped at 600 s
   assert.strictEqual(runSpan({ tool_name: 'Monitor', tool_input: { command: 'tail x' } }, 1000).until, null);
   assert.strictEqual(runSpan({ tool_name: 'Bash', tool_input: { command: 'make 2>&1 | tee log && make &>/dev/null' } }, 1000).until, 1000 + 122000, 'a redirect with & is no background');
   // the claim: inside a span, on its edges, past it, an open one, old state, an unreadable mtime
-  const runs = [{ at: 100, until: 200 }, { at: 500, until: null }];
-  assert.strictEqual(claimedBySpan(runs, 1, 100, 900), true);
-  assert.strictEqual(claimedBySpan(runs, 1, 200, 900), true);
-  assert.strictEqual(claimedBySpan(runs, 1, 201, 900), false);
-  assert.strictEqual(claimedBySpan(runs, 1, 99, 900), false);
-  assert.strictEqual(claimedBySpan(runs, 1, 900, 900), true, 'an open span ends at the Stop');
-  assert.strictEqual(claimedBySpan(runs, 1, 901, 900), false);
+  const runs = [{ at: 10000, until: 20000 }, { at: 50000, until: null }];
+  assert.strictEqual(claimedBySpan(runs, 1, 10000, 90000), true);
+  assert.strictEqual(claimedBySpan(runs, 1, 20000, 90000), true);
+  assert.strictEqual(claimedBySpan(runs, 1, 20001, 90000), false);
+  assert.strictEqual(claimedBySpan(runs, 1, 8000, 90000), true, 'a start slack of 2 s, for a coarse file clock');
+  assert.strictEqual(claimedBySpan(runs, 1, 7999, 90000), false);
+  assert.strictEqual(claimedBySpan(runs, 1, 90000, 90000), true, 'an open span ends at the Stop');
+  assert.strictEqual(claimedBySpan(runs, 1, 90001, 90000), false);
+  assert.strictEqual(claimedBySpan(runs, 1, 90001, 90000, true), true, 'an actor that saw background work: the old rule');
+  assert.strictEqual(claimedBySpan(runs, undefined, 90001, 90000, true), false);
   assert.strictEqual(claimedBySpan(undefined, 5, 1, 900), true, 'old state: the old rule');
   assert.strictEqual(claimedBySpan(undefined, undefined, 1, 900), false);
   assert.strictEqual(claimedBySpan('x' as never, 5, 1, 900), true, 'garbage: the old rule');
@@ -4122,14 +4124,84 @@ test('W2.3: runSpan reads the timeout as a finite number from 0, capped at 600 s
   assert.strictEqual(claimedBySpan([{ at: 'a', until: 3 }, null, { at: 100 }] as never, 5, 150, 900), true, 'rows that are no span are dropped; none left is the old rule');
 });
 
-test('W2.3: the run list keeps the newest 50 spans', () => {
+test('W2.3: the run list keeps the newest 50 spans, and an open span is never dropped', () => {
   const r = SPAN_REPO();
   try {
     const s = sid();
     r.hook({ hook_event_name: 'SessionStart', session_id: s });
-    for (let i = 0; i < 52; i++) r.hook(pre('Bash', { command: `npm run step${i}` }, s));
+    // each run's timeout names it: run i ends i+1 s after it starts, plus the slack
+    for (let i = 0; i < 52; i++) r.hook(pre('Bash', { command: `npm run step${i}`, timeout: (i + 1) * 1000 }, s));
+    const length = (v: { at: number, until: number | null }) => must(v.until) - v.at;
     const runs = must(readMain(s).runs);
     assert.strictEqual(runs.length, 50);
-    assert.ok(must(runs[49]).at >= must(runs[0]).at);
+    assert.strictEqual(length(must(runs[0])), 3000 + 2000, 'the two oldest runs are gone');
+    assert.strictEqual(length(must(runs[49])), 52000 + 2000);
+    const t = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: t });
+    r.hook(pre('Bash', { command: 'npm run watch', run_in_background: true }, t));
+    for (let i = 0; i < 60; i++) r.hook(pre('Bash', { command: `npm run step${i}`, timeout: (i + 1) * 1000 }, t));
+    const kept = must(readMain(t).runs);
+    assert.strictEqual(kept.length, 50);
+    assert.strictEqual(kept.filter((v) => v.until === null).length, 1, 'the open span stays');
+    assert.strictEqual(length(must(kept[1])), 12000 + 2000, 'the oldest closed spans went first');
+    r.hook(pre('Bash', { command: 'npm run another-watch', run_in_background: true }, t));
+    assert.strictEqual(must(readMain(t).runs).filter((v) => v.until === null).length, 1, 'a later open span adds nothing: one reaches the Stop');
   } finally { r.rm(); }
+});
+
+test('W2.3: a foreground span that ended, a Stop deferred for live background work, then a later write: asked', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    r.hook(pre('Bash', { command: 'npm run generate', timeout: 5000 }, s));
+    patchMain(s, (v) => { v.runs = [{ at: Date.now() - 3600e3, until: Date.now() - 3500e3 }]; });
+    // the call was moved to the background at its timeout and still runs: this Stop sees it and holds nothing
+    assert.strictEqual(r.hook({ ...stopEv(s), background_tasks: [{ status: 'running' }] }).stdout, '', 'nothing changed yet');
+    assert.strictEqual(readMain(s).sawBackground, true, 'the actor is marked');
+    r.write('src/Api/Program.cs', 'app.UseGenerated();\napp.Run();\n');
+    assert.match(askOf(r, s), /you changed src\/Api\/Program\.cs/, 'a write past the span is still this session\'s run');
+    const t = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: t });
+    r.hook(pre('Bash', { command: 'npm run generate', timeout: 5000 }, t));
+    patchMain(t, (v) => { v.runs = [{ at: Date.now() - 3600e3, until: Date.now() - 3500e3 }]; });
+    r.write('src/Api/Program.cs', 'app.UseGenerated2();\napp.Run();\n');
+    assert.strictEqual(askOf(r, t), '', 'with no background work seen, the closed span stands (the claim above is the flag\'s)');
+    const u = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: u });
+    r.hook(pre('Bash', { command: 'npm run watch', run_in_background: true }, u));
+    assert.strictEqual(readMain(u).sawBackground, true, 'a recorded background run marks the actor too');
+  } finally { r.rm(); }
+});
+
+test('W2.3: a full-path or env-wrapped command that writes is a recorded run', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    const ranBy = (command: string) => { const t = sid(); r.hook(pre('Bash', { command }, t)); return fs.existsSync(mainStatePath(t)) && readMain(t).ran !== undefined; };
+    for (const command of ['/usr/bin/env node scripts/gen.mjs', 'env FOO=1 node scripts/gen.mjs', '/opt/homebrew/bin/gh pr checkout 12', 'gh pr checkout 12', '/usr/bin/sort -o out in', 'sort -ro out in', 'gh run download 5'])
+      assert.strictEqual(ranBy(command), true, command);
+    for (const command of ['/usr/bin/env', 'env', 'env FOO=1', 'env grep x .', '/usr/bin/sort in', 'gh pr view 12', 'gh pr list', '/usr/bin/env grep -rl x .'])
+      assert.strictEqual(ranBy(command), false, command);
+  } finally { r.rm(); }
+});
+
+test('W2.3: the timeout limits are raised by BASH_DEFAULT_TIMEOUT_MS and BASH_MAX_TIMEOUT_MS, never lowered', () => {
+  const { runSpan } = require('../stack/hooks/docs-session-command.mts') as typeof import('../stack/hooks/docs-session-command.mts');
+  const until = (timeout?: unknown) => must(runSpan({ tool_name: 'Bash', tool_input: { command: 'make', timeout } as never }, 0).until);
+  const saved = { d: process.env.BASH_DEFAULT_TIMEOUT_MS, m: process.env.BASH_MAX_TIMEOUT_MS };
+  try {
+    process.env.BASH_MAX_TIMEOUT_MS = '1800000'; process.env.BASH_DEFAULT_TIMEOUT_MS = '300000';
+    assert.strictEqual(until(1200000), 1200000 + 2000, 'a 20 min call under a 30 min cap');
+    assert.strictEqual(until(1e9), 1800000 + 2000);
+    assert.strictEqual(until(), 300000 + 2000);
+    process.env.BASH_MAX_TIMEOUT_MS = '1000'; process.env.BASH_DEFAULT_TIMEOUT_MS = '5';
+    assert.strictEqual(until(1e9), 600000 + 2000, 'a smaller value never lowers the limit');
+    assert.strictEqual(until(), 120000 + 2000);
+    for (const bad of ['abc', '-1', '0', '']) { process.env.BASH_MAX_TIMEOUT_MS = bad; process.env.BASH_DEFAULT_TIMEOUT_MS = bad; assert.strictEqual(until(1e9), 602000, `bad value ${bad}`); assert.strictEqual(until(), 122000, `bad value ${bad}`); }
+  } finally {
+    if (saved.d === undefined) delete process.env.BASH_DEFAULT_TIMEOUT_MS; else process.env.BASH_DEFAULT_TIMEOUT_MS = saved.d;
+    if (saved.m === undefined) delete process.env.BASH_MAX_TIMEOUT_MS; else process.env.BASH_MAX_TIMEOUT_MS = saved.m;
+  }
 });

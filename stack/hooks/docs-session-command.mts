@@ -25,7 +25,7 @@ import type { Prelude, HookInput, ShellReader, PreferencesSession, Docs, State, 
 import { layout } from './docs-session-base.mts';
 import { ASK_SECTIONS, HOOK_BUDGET_MS, LEGACY_DOCS_ROOT, MAIN_ACTOR } from './docs-session-constants.mts';
 import { docsOff, loadAgent, loadState, phase, rearmMembers, saveState, tmpEntries, toPosix } from './docs-session-store.mts';
-import { asFileTool, claimedBySpan, emit, entryOf, entryTail, log, otherActorWrites, otherSessionWrites, workspaceDocsLines } from './docs-session-record.mts';
+import { asFileTool, claimedBySpan, emit, markBackground, entryOf, entryTail, log, otherActorWrites, otherSessionWrites, workspaceDocsLines } from './docs-session-record.mts';
 import { sessionStart, slowRow, sweepStrandedRoot } from './docs-session-start.mts';
 import { askPools, durableOf, garbageRecordLines, isRecomputedDomain, recordUntracked, setAfter, subagentStart } from './docs-session-ledger.mts';
 import { handback, subagentStop } from './docs-session-seats.mts';
@@ -231,7 +231,10 @@ docsSessionState.deadFromWitnesses = null;
 function stop(input: HookInput, root: string, docs: Docs, state: State) {
   // Once per session (state.asked); a continuation a SIBLING Stop hook caused is judged, since what it rewrote is this
   // session's change too (hook-prelude.mts, the Stop chain - audit 2026-10-08 S1).
-  if (docsOff('ask') || docsSessionState.stopHeld(input) || state.asked || !state.snapshot) return;
+  if (docsOff('ask')) return;
+  // Background work out at a Stop may be a run this session started, which writes on past its span (a call moved to the background): sticky, read by claimedBySpan.
+  if (liveBackgroundWork(input)) markBackground(input.session_id, MAIN_ACTOR);
+  if (docsSessionState.stopHeld(input) || state.asked || !state.snapshot) return;
   if (typeof docs.askRef !== 'function') return;
   // Nothing watched and no dead Scope: to name, nothing to ask: the tree diff it would pay for (47-261ms, every turn)
   // can only end in no hit (audit 2026-10-08).
@@ -274,7 +277,7 @@ function stop(input: HookInput, root: string, docs: Docs, state: State) {
       if (!main.ran) return false;
       let mtime = NaN;
       try { mtime = fs.statSync(path.join(root, f)).mtimeMs; } catch { /* no mtime: claimedBySpan reads the old rule */ }
-      return claimedBySpan(main.runs, main.ran, mtime, stopAt);
+      return claimedBySpan(main.runs, main.ran, mtime, stopAt, main.sawBackground === true);
     };
     const free = changed.files.filter((f) => !mine.has(f) && unclaimed(f));
     const ranIn = new Set(free.filter(inRun));
