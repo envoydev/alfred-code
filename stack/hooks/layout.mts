@@ -97,7 +97,7 @@ export type { FlowMove, FolderMove, EmptyMove, LayoutMove } from './layout-plans
 export { dataRootOf, pathKey, ownWorkspace, workspaceChain } from './layout-chain.mts';
 export { workspaceOn, VARIABLE_KEYS, AUTO_RUN_KEY, MODE_KEYS, OLD_KEYS, MEMBER_NEVER, CHAIN_PRUNE_NEVER, DOTENV_LINE, unquote,
     COMMENT_LINE, readText, readDotenv, valueIn, mainCounterpart, variablesOf, hooksOffOf, inheritedModes, launchEnv,
-    applyVariables } from './layout-variables.mts';
+    applyVariables, planPageOn } from './layout-variables.mts';
 export { managedSettingsFile, MEMORY_NAME_MAX, memoryDirSetting, memoryDirsOf, unsafeLinkPath, unsafeLinkWalk, defaultMemoryDirs,
     localSettingsFile, modeFile, staleLocalMemory, staleLocalMemoryFiles, trustedMemoryDir, trustedAdditionalDirs, docsRootOf } from './layout-memory.mts';
 export { docsMemoryDir, DOCS_MEMORY_REFUSAL, docsMemoryRefusal, memoryRowHash, memoryRowMatches, memoryFiles, docsMemoryShare,

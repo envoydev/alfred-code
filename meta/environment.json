@@ -352,6 +352,20 @@
       }
     },
     {
+      "key": "ALFRED_CODE_PLAN_PAGE",
+      "default": "1",
+      "ask": false,
+      "seed": false,
+      "what": "Whether a stack flow writes an HTML page that explains a plan before it asks you to approve that plan. Only `0` turns it off; unset or any other value is on (the walks check for `0` or `1`). The page sits beside the plan file as `<id>.page.html` and costs one long answer and a minute or two before each approval. Never written into a project; set `0` in `.alfred/.variables`, a settings `env` or the launch environment.",
+      "validate": {
+        "type": "enum",
+        "values": [
+          "0",
+          "1"
+        ]
+      }
+    },
+    {
       "key": "ALFRED_CODE_AUTO_RUN",
       "default": "",
       "ask": false,

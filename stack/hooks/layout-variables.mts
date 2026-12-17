@@ -36,7 +36,7 @@ export const VARIABLE_KEYS = Object.freeze([
     'ALFRED_CODE_CONTEXT_WINDOW_FOR_200K', 'ALFRED_CODE_CONTEXT_WINDOW_DEFAULT', 'ALFRED_CODE_AUTO_COMPACT',
     'ALFRED_CODE_MAXIMUM_RUN_AGENTS', 'ALFRED_CODE_MEMORY', 'ALFRED_CODE_FRESH_SESSION_AFTER_HOURS',
     'ALFRED_CODE_FRESH_SESSION_PAYBACK', 'ALFRED_CODE_WORKSPACE', 'ALFRED_CODE_ROOT_SKILLS', 'ALFRED_CODE_GUARD_ASK',
-    'ALFRED_CODE_GUARD_LEVEL',
+    'ALFRED_CODE_GUARD_LEVEL', 'ALFRED_CODE_PLAN_PAGE',
 ]);
 const VARIABLE_SET = new Set(VARIABLE_KEYS);
 // The auto-run mode key, no variable (the loader never reads it) - the one home of its name in this file and in mode-settings.mts.
@@ -61,6 +61,8 @@ const HOOKS_OFF_KEY = 'ALFRED_CODE_HOOKS_OFF';
 export const SWITCH_KEY = 'ALFRED_CODE_WORKSPACE';
 // The switch's value as read: off only at `0`, unset included as on (D9).
 const switchValueOn = (value: unknown) => String(value) !== '0';
+// The plan page switch: off only at `0` after a trim (spec D1).
+export const planPageOn = (env: Record<string, string | undefined>): boolean => String(env.ALFRED_CODE_PLAN_PAGE ?? '').trim() !== '0';
 // The dotenv reader of the `.secrets` grammar (secret-chain.mts reads its stores through it; guard-sensitive-data.test.mts
 // holds the guard, data-root.mts and this to one fixture): optional `export`, quotes stripped, `#` / `;` comments.
 export const DOTENV_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;

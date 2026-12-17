@@ -71,6 +71,17 @@ test('modeFile: the root file for a project at its top, the top file for a child
     assert.strictEqual(layout.modeFile(child, { platform: 'win32' }), path.join(child, '.claude', 'settings.local.json'));
     assert.strictEqual(layout.modeFile(loose), path.join(loose, '.claude', 'settings.local.json'));
 });
+test('planPageOn: only 0 after a trim is off', () =>
+{
+    assert.strictEqual(layout.planPageOn({}), true);
+    assert.strictEqual(layout.planPageOn({ ALFRED_CODE_PLAN_PAGE: '' }), true);
+    assert.strictEqual(layout.planPageOn({ ALFRED_CODE_PLAN_PAGE: '1' }), true);
+    assert.strictEqual(layout.planPageOn({ ALFRED_CODE_PLAN_PAGE: '0' }), false);
+    assert.strictEqual(layout.planPageOn({ ALFRED_CODE_PLAN_PAGE: ' 0 ' }), false);
+    assert.strictEqual(layout.planPageOn({ ALFRED_CODE_PLAN_PAGE: '00' }), true);
+    assert.strictEqual(layout.planPageOn({ ALFRED_CODE_PLAN_PAGE: 'false' }), true);
+    assert.strictEqual(layout.planPageOn({ ALFRED_CODE_PLAN_PAGE: 'off' }), true);
+});
 test('MODE_KEYS: the eight, AUTO_RUN outside VARIABLE_KEYS, the other seven inside', () =>
 {
     assert.deepStrictEqual(layout.MODE_KEYS, [K('AUTO_RUN'), K('AUTO_COMPACT'), K('SCORING'), K('SCORING_LEVEL'), K('SCORING_ROUNDS'), K('SCORING_END'), K('SCORING_STALL'), K('GUARD_LEVEL')]);
@@ -509,6 +520,7 @@ test('A10: every catalog row\'s reader resolves its default with no file, no set
         ROOT_SKILLS: (e) => layout.variablesOf(empty, { env: e }).values.ALFRED_CODE_ROOT_SKILLS || 'own',
         GUARD_LEVEL: (e) => prelude.guardLevel(e),
         GUARD_ASK: (e) => prelude.canAsk({ hook_event_name: 'PreToolUse', tool_name: 'Bash' }, e),
+        PLAN_PAGE: (e) => layout.planPageOn(e),
     };
     // The user's ruling of 2026-10-21: an unset tier takes the DEFAULT trigger, never its own seed - so two tiers read
     // 180000 with nothing set while their seeds are 400000 and 280000. D5 seeds both everywhere, so only a vanished parent
