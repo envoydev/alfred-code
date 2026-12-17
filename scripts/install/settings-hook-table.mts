@@ -26,9 +26,11 @@ export const EVENT_TIMEOUTS: Readonly<Record<string, number>> = { SessionStart: 
 // The shell-guard dispatcher runs every shell guard in one process, so its budget is theirs summed:
 // each guard keeps the 10s it had as its own hook.
 // history-session's Stop carries the turn check (history-session-command.mts wiringRows), so it takes the check's 60s.
+// guard-stop-contract.js's PreToolUse rows (AskUserQuestion, SubagentHandback) take 20 s: a would-be blind-approval denial waits up to 4 s
+// (ASK_ROW_WAIT_MS) for the ask's message to reach the transcript, and a load that makes a start take 20-27 s would time out the 10 s row. Its Stop row stays on the event's 30 s.
 // The commit gate's own `^mcp__.*` row fails closed (BLOCK_ON_FAILURE), so a cold start that outlasts 10 s would refuse an MCP call
 // the gate never judged: it takes 30 s, and its own 8 s refusal inside it is unchanged.
-export const HOOK_TIMEOUTS = { 'check-turn-build.js': { Stop: 60 }, 'history-session.js': { Stop: 60 }, 'guard-ungated-commit.js': { PreToolUse: 30 }, [`${shellGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * shellGuards.GUARDS.length },
+export const HOOK_TIMEOUTS = { 'check-turn-build.js': { Stop: 60 }, 'history-session.js': { Stop: 60 }, 'guard-stop-contract.js': { PreToolUse: 20 }, 'guard-ungated-commit.js': { PreToolUse: 30 }, [`${shellGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * shellGuards.GUARDS.length },
     [`${fileGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * fileGuards.GUARDS.length } };
 export const timeoutFor = (file: string, event: string): number => ((HOOK_TIMEOUTS as Record<string, Record<string, number> | undefined>)[file] || {})[event]
     || (onFailureFor(file, event) !== 'block' && EVENT_TIMEOUTS[event]) || HOOK_TIMEOUT;

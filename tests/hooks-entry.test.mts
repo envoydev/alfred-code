@@ -96,6 +96,7 @@ test('the block is a valid plugin hooks object: node launcher, timeout 10 (30 fo
                 const script = scriptOf(h).split(' ')[0] ?? '';
                 const expected = event === 'Stop' && /^(check-turn-build|history-session)\.js$/.test(script) ? 60
                     : event === 'PreToolUse' && script === 'guard-ungated-commit.js' ? 30   // the fail-closed MCP row (final review, 2026-12-09)
+                    : event === 'PreToolUse' && script === 'guard-stop-contract.js' ? 20   // room for the 4 s blind-approval wait (ASK_ROW_WAIT_MS)
                     : script === 'shell-guards.js' ? 10 * dispatcher.GUARDS.length
                     : script === 'file-guards.js' ? 10 * fileDispatcher.GUARDS.length
                     : ['SessionStart', 'SubagentStart', 'UserPromptSubmit', 'Stop'].includes(event) ? 30 : 10;   // W1.1: a loaded machine killed the start hooks at 10

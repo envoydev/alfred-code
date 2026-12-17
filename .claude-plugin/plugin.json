@@ -50,7 +50,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-stop-contract.js"
             ],
-            "timeout": 10
+            "timeout": 20
           }
         ]
       },
@@ -232,7 +232,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-stop-contract.js"
             ],
-            "timeout": 10
+            "timeout": 20
           },
           {
             "type": "command",

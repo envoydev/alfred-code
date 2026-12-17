@@ -325,6 +325,8 @@ test('W1.1: timeoutFor keeps a fail-closed row on its own bound', () =>
     assert.strictEqual(timeoutFor('guard-secret-value.js', 'PreToolUse'), 10, 'a fail-closed row on an event outside the table keeps 10');
     assert.strictEqual(timeoutFor('docs-session.js', 'SessionStart'), 30);
     assert.strictEqual(timeoutFor('history-session.js', 'Stop'), 60);
+    assert.strictEqual(timeoutFor('guard-stop-contract.js', 'PreToolUse'), 20, 'room for the 4 s blind-approval wait (ASK_ROW_WAIT_MS) on the AskUserQuestion row');
+    assert.strictEqual(timeoutFor('guard-stop-contract.js', 'Stop'), 30, 'its Stop row stays on the event budget');
 });
 
 // Review I3 / N3: the README's trust surface counts what the package holds - it said one hook while
