@@ -487,17 +487,26 @@ export function stopRun6(ctx: StopContractContext, autoStamp: ReturnType<Prelude
   }
   const nth = countAutoContinue(ctx, autoStamp?.session, markerStat!.mtimeMs);
   if (nth >= AUTO_CONTINUE_CAP) {
-    if (nth === AUTO_CONTINUE_CAP) {
-      ledgerRow(ctx, { tool: '', mode: 'auto', kind: 'auto-continue-cap', detail: { count: nth, marker: autoMarker },
-        reason: `auto-run: the ${AUTO_CONTINUE_CAP}th Stop under this run marker passes - the run was sent back ${AUTO_CONTINUE_CAP - 1} times; the marker stands until the run's close or /alfred-code:mode:auto-run off` });
-    }
+    autoCapRow(ctx, nth, autoMarker);
     process.exit(0);
   }
   blockDetail(ctx, 'auto-continue', autoStamp?.first.slice(0, 120));
-  process.stderr.write(`auto-run is on and its run is not closed (${autoMarker} stands). This is a note to the model,\n`
+  process.stderr.write(autoContinueText(ctx, autoMarker));
+}
+
+// The cap's one row: the AUTO_CONTINUE_CAP-th Stop under a run marker passes with it, the later ones with none.
+export function autoCapRow(ctx: StopContractContext, nth: number, autoMarker: string | null): void {
+  if (nth !== AUTO_CONTINUE_CAP) return;
+  ledgerRow(ctx, { tool: '', mode: 'auto', kind: 'auto-continue-cap', detail: { count: nth, marker: autoMarker },
+    reason: `auto-run: the ${AUTO_CONTINUE_CAP}th Stop under this run marker passes - the run was sent back ${AUTO_CONTINUE_CAP - 1} times; the marker stands until the run's close or /alfred-code:mode:auto-run off` });
+}
+
+// The 'run not closed' text of stopRun6's hold; also the second half of the scoring hold's joint Stop (stop-3 scoringStopText).
+export function autoContinueText(ctx: StopContractContext, autoMarker: string | null): string {
+  return `auto-run is on and its run is not closed (${autoMarker} stands). This is a note to the model,\n`
     + 'not a question to the user: go on with the run\'s next step now, or close the run.\n'
     + 'While the user is away (no typed prompt in the last 10 minutes) take each stop\'s (Recommended) option; while they are at the terminal put each ask to them. If the run is finished,\n'
     + `print its close with its \`Done:\` and \`Left for you:\` lines (or \`Result:\` and \`Leftovers:\`) - the hook then removes ${autoMarker}, which ends this run; never delete it yourself and never ask the user to; ${(() => { try { return (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).autoLasts(process.env.CLAUDE_PROJECT_DIR || ctx.payload.cwd || ''); } catch { return 'auto-run stays on for the session until'; } })()}\n`
     + '/alfred-code:mode:auto-run off. If it waits on work this session started, end the turn with one line saying so; if the next\n'
-    + 'step needs the user - an ask that must wait (open it \'waits for you: <why>\' and mark the safe option), or an outward act (push, publish, post, send) they have not approved, whether its ask is open or was answered in words - put that ask once now (for a series, one ask covering the rest of it) and end the turn on it; never restate it in prose.');
+    + 'step needs the user - an ask that must wait (open it \'waits for you: <why>\' and mark the safe option), or an outward act (push, publish, post, send) they have not approved, whether its ask is open or was answered in words - put that ask once now (for a series, one ask covering the rest of it) and end the turn on it; never restate it in prose.';
 }

@@ -10,11 +10,35 @@ import { FRESH_RE } from './guard-stop-contract-runs.mts';
 import { ASK_ABOVE_RE } from './guard-stop-contract-closes.mts';
 import { insideGitWorkTree, isFreshHandoff, namesRemoteState } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
-import { ledgerRow, paysAt } from './guard-stop-contract-steps-1.mts';
+import { ledgerRow, paysAt, userCommandHandoff, liveBackgroundWork } from './guard-stop-contract-steps-1.mts';
 import { lastBlockCtx, pendAskFixed } from './guard-stop-contract-steps-4.mts';
 import { flowFieldNotes, freshStateReadThisTurn, typedTurnsBeforeThisReply } from './guard-stop-contract-steps-6.mts';
-import { lastAssistantMessage, secretExposure, secretInSession, askedExposure, rotateAskAnswered } from './guard-stop-contract-steps-3.mts';
-import { sessionClock, turnProseBeforeAsk } from './guard-stop-contract-steps-5.mts';
+import { lastAssistantMessage, secretExposure, secretInSession, askedExposure, rotateAskAnswered, closesRun, countAutoContinue } from './guard-stop-contract-steps-3.mts';
+import { sessionClock, turnProseBeforeAsk, newestTypedPrompt } from './guard-stop-contract-steps-5.mts';
+import { AUTO_CONTINUE_CAP, stopsRun } from './guard-stop-contract-credentials.mts';
+import { autoCapRow, autoContinueText } from './guard-stop-contract-stop-1.mts';
+
+// W2.6 (H-F13): a Stop that owes a grade under a live auto-run run was held twice - once for the grade, once for the open run -
+// two full-context turns for one close. The scoring exit writes this text: the grade's hold, then the run's own ask, as ONE hold
+// counted once against AUTO_CONTINUE_CAP. Each hold is kept whole: where the run's half would not hold (stopRun6's own passes - a
+// command only the user can run, work this session launched, the cap - a close that ends the run, a typed stop) or cannot be
+// computed (a throw), the grade alone goes out, as before. The count and the cap row are stopRun6's.
+export function scoringStopText(ctx: StopContractContext): string {
+  const hold = ctx.scoringHold;
+  try {
+    if (ctx.payload.agent_id) return hold;
+    const stamp = ctx.stampOf(ctx.payload);
+    if (!(stamp && stamp.live && stamp.session && /^AUTO\b/.test(stamp.first))) return hold;
+    const marker = ctx.runMarkerOf(ctx.payload);
+    if (!marker || !fs.existsSync(marker)) return hold;
+    const text = typeof ctx.payload.last_assistant_message === 'string' ? ctx.payload.last_assistant_message : '';
+    if (closesRun(ctx, text) || stopsRun(newestTypedPrompt(ctx))) return hold;
+    if (userCommandHandoff(ctx, text) || liveBackgroundWork(ctx) === true) return hold;
+    const nth = countAutoContinue(ctx, stamp.session, fs.statSync(marker).mtimeMs);
+    if (nth >= AUTO_CONTINUE_CAP) { autoCapRow(ctx, nth, marker); return hold; }
+    return `${hold}\n${autoContinueText(ctx, marker)}`;
+  } catch { return hold; }
+}
 
 export function askRun4(ctx: StopContractContext): void {
   const fixProse = (t: unknown) => (ctx.voice.length ? String(t).replace(new RegExp(`\\s*${ctx.DASH}\\s*`, 'g'), ' - ').replace(/["“”]/g, "'") : String(t));

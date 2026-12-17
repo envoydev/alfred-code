@@ -278,7 +278,7 @@ export function rotateAskAnswered(ctx: StopContractContext) {
 
 // A fenced span is payload (a quoted close template), and a solve-task stop prints its fields at every stop, so a
 // `Progress:` short of its total is a stop mid-run, never the close (review 2026-11-27, findings 1 and 3).
-function closesRun(ctx: StopContractContext, text: unknown) {
+export function closesRun(ctx: StopContractContext, text: unknown) {
   const t = String(text || '').replace(/(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g, ' ');
   const progress = progressOf(ctx, t);
   if (progress && progress.n < progress.m) return false;

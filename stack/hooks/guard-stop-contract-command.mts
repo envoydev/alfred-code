@@ -53,7 +53,7 @@ import { endRunOnTypedStop, newestTypedPrompt } from './guard-stop-contract-step
 import { flowState, solveStepSinceTyped, solveTaskCycle } from './guard-stop-contract-steps-6.mts';
 import { entryRun1, entryRun2, entryRun3, subRun1, entryRun4, stopRun1, stopRun2, stopRun3, stopRun4, stopRun5, stopRun6 } from './guard-stop-contract-stop-1.mts';
 import { stopRun7, stopRun8, stopRun9, stopRun10, stopRun11, stopRun12, stopRun13, entryRun5, askRun1, entryRun6, askRun2, askRun3 } from './guard-stop-contract-stop-2.mts';
-import { askRun4, askRun5, askRun6, askRun7, askRun8 } from './guard-stop-contract-stop-3.mts';
+import { askRun4, askRun5, askRun6, askRun7, askRun8, scoringStopText } from './guard-stop-contract-stop-3.mts';
 export { unrecordedAutoLines } from './guard-stop-contract-io.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./guard-stop-contract.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -279,7 +279,7 @@ if (ctx.payload.hook_event_name === 'Stop') {
   stopRun1(ctx);
   // the hold's exit stays outside the fail-open try: a runner whose exit throws (shell-guards-runner.mts runGuard) must not have it swallowed
   if (ctx.scoringHold) {
-    process.stderr.write(ctx.scoringHold);
+    process.stderr.write(scoringStopText(ctx));
     process.exit(2); // guard-ask: Stop hold
   }
   // The agent cap's one continuation: a dispatch the cap denied this prompt, and the count under the cap again - held
