@@ -17,7 +17,7 @@
 // --findings reads `none` or `<n> BLOCKER, <m> MATERIAL, <k> MINOR`; free text is refused. A BLOCKER or MATERIAL count above 0 is
 // written only on --answered with the exact label `Commit with the findings named` (commit) or `Push with the findings named`
 // (push); typed words (--authorized) never waive a finding. A commit with such a count appends `<ISO time> <blocker> <material>` to
-// COMMIT-FINDINGS beside the receipts; a push sums that ledger and refuses a --findings below the sum; `clear push` empties it.
+// COMMIT-FINDINGS beside the receipts; a push sums that ledger and refuses a --findings below the sum; `clear push` empties it once nothing is ahead of the upstream.
 // The commit set: the index, plus the changes under --paths (a `git add <paths>` or `git commit <paths>` the act runs),
 // or plus every tracked change with --all (`git commit -a`); with nothing staged and no flag, the whole tree. The
 // docs root, the data root's state/ (where the receipt lives, `<data root>/state/approvals/`) and statistics/, and what
@@ -204,7 +204,8 @@ export function parseFindings(v: string): { blocker: number; material: number } 
     if (w === 'blocker' || w === 'material') sum[w] += Number(n);
     return ' ';
   });
-  return seen && !/\d/.test(rest) ? sum : null;
+  // a severity word left over (a count in words or other digits) is a count this parse missed: refuse, never read it as 0
+  return seen && !/\d|BLOCKER|MATERIAL/i.test(rest) ? sum : null;
 }
 const openOf = (c: { blocker: number; material: number }): string => `${c.blocker} BLOCKER, ${c.material} MATERIAL`;
 
@@ -309,8 +310,13 @@ function main(): void {
     fs.rmSync(file, { force: true });
     // and the pre-2.8.0 flow/ one, which the guard reads once the new one is gone
     fs.rmSync(path.join(ctx.docsAbs, 'flow', clearing), { force: true });
-    // a push that lands also settles the commits' open counts it carried
-    if (which === 'push') { try { fs.rmSync(path.join(ctx.approvalsAbs, LEDGER), { force: true }); } catch (e) { fail(`${LEDGER} could not be emptied (${(e as NodeJS.ErrnoException).code ?? 'error'})`); } }
+    // a push that lands also settles the commits' open counts it carried: only where git says nothing is ahead of the upstream
+    // (a rejected push, no upstream or a git failure keeps the ledger)
+    if (which === 'push') {
+      let ahead = '';
+      try { ahead = ctx.git(['rev-list', '--count', '@{u}..HEAD']).trim(); } catch { /* no upstream or git failed: the ledger stays */ }
+      if (ahead === '0') { try { fs.rmSync(path.join(ctx.approvalsAbs, LEDGER), { force: true }); } catch (e) { fail(`${LEDGER} could not be emptied (${(e as NodeJS.ErrnoException).code ?? 'error'})`); } }
+    }
     process.stdout.write(`cleared ${path.relative(process.cwd(), file) || file}\n`);
     return;
   }

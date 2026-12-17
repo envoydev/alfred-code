@@ -288,7 +288,7 @@ test('W3.1 commit: zero counts, none and free text', () => {
   assert.equal(helper(dir, withFindings('None', ['--authorized', 'commit it'])).status, 0);
   assert.equal(helper(dir, withFindings('8 MINOR', ['--authorized', 'commit it'])).status, 0);
   fs.rmSync(approvals(dir, 'COMMIT-GATE'));
-  for (const text of ['looks fine', '2 CRITICAL', '2 CRITICAL, 1 MINOR', 'a BLOCKER is open', '0 BLOCKER, 0 MATERIAL, 4 files'])
+  for (const text of ['looks fine', '0 BLOCKER, 0 MATERIAL - one MATERIAL deferred', '0 BLOCKER, \u0661 MATERIAL', '2 CRITICAL', '2 CRITICAL, 1 MINOR', 'a BLOCKER is open', '0 BLOCKER, 0 MATERIAL, 4 files'])
     refused(helper(dir, withFindings(text, ['--authorized', 'commit it'])), dir, 'COMMIT-GATE', /--findings/, `free text '${text}'`);
 });
 
@@ -344,9 +344,14 @@ test('W3.1 push: the commits\' ledger sum reaches the push; clear push empties i
   refused(helper(dir, [...PUSH, '--authorized', 'push it', '--findings', 'none']), dir, 'PUSH-GATE', /1 MATERIAL/, 'the ledger sum is 1 MATERIAL');
   refused(helper(dir, [...PUSH, '--answered', PUSH_LABEL, '--findings', '0 BLOCKER, 0 MATERIAL']), dir, 'PUSH-GATE', /1 MATERIAL/, 'a lower count than the sum, even with the label');
   assert.equal(helper(dir, [...PUSH, '--answered', PUSH_LABEL, '--findings', '1 MATERIAL']).status, 0);
+  // a rejected push: the commits are still ahead, so the clear removes the receipt and keeps the ledger
   assert.equal(helper(dir, ['clear', 'push']).status, 0);
-  assert.ok(!fs.existsSync(approvals(dir, 'COMMIT-FINDINGS')), 'clear push empties the ledger');
-  assert.ok(!fs.existsSync(approvals(dir, 'PUSH-GATE')));
+  assert.ok(!fs.existsSync(approvals(dir, 'PUSH-GATE')), 'the receipt is cleared as before');
+  assert.match(fs.readFileSync(approvals(dir, 'COMMIT-FINDINGS'), 'utf8'), / 0 1\n$/, 'commits ahead: the ledger stays');
+  refused(helper(dir, [...PUSH, '--authorized', 'push it', '--findings', 'none']), dir, 'PUSH-GATE', /1 MATERIAL/, 'the kept ledger still holds the push');
+  git('push', '-q');
+  assert.equal(helper(dir, ['clear', 'push']).status, 0);
+  assert.ok(!fs.existsSync(approvals(dir, 'COMMIT-FINDINGS')), 'nothing ahead: clear push empties the ledger');
   assert.equal(helper(dir, [...PUSH, '--authorized', 'push it', '--findings', 'none']).status, 0, 'after the clear the push is clean');
   assert.equal(helper(dir, ['clear', 'commit']).status, 0);
   assert.equal(helper(dir, ['clear', 'push']).status, 0, 'clearing with no ledger is fine');
@@ -373,4 +378,12 @@ test('W3.1 push: a missing ledger reads as none; an unreadable or malformed one 
   refused(helper(dir, PUSH), dir, 'PUSH-GATE', /COMMIT-FINDINGS/, 'a ledger that cannot be read (a folder)');
   fs.rmSync(ledger, { recursive: true });
   assert.equal(helper(dir, PUSH).status, 0, 'absent again, none again');
+});
+
+test('W3.1 push: clear push keeps the ledger where git cannot say nothing is ahead (no upstream)', () => {
+  const { dir } = repo();
+  fs.writeFileSync(path.join(dir, 'b.txt'), forty());
+  assert.equal(helper(dir, withFindings('2 BLOCKER', ['--answered', COMMIT_LABEL])).status, 0);
+  assert.equal(helper(dir, ['clear', 'push']).status, 0, 'the clear itself still succeeds');
+  assert.match(fs.readFileSync(approvals(dir, 'COMMIT-FINDINGS'), 'utf8'), / 2 0\n$/, 'no upstream: the ledger stays');
 });
