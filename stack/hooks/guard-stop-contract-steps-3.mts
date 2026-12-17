@@ -93,8 +93,8 @@ function pointerSubject(ctx: StopContractContext, t: unknown): Subject | null {
 // pointer is the subject shown in the ask itself (U04, 5e550126: the comment line quoted whole was denied as unseen).
 // Known ceiling (U04, measured on 5e550146 and 5e550127): the transcript is written asynchronously and lags the message in
 // flight (code.claude.com/docs/en/hooks, transcript_path), so text the SAME message prints before its ask may not be on
-// disk here: a would-be denial waits up to ASK_ROW_WAIT_MS for the ask's own row and judges again (card item 10,
-// a field session: three denials of shown approvals); past that the denial says to re-send the ask unchanged, which the
+// disk here: a would-be denial waits up to ASK_ROW_WAIT_MS for the rows of the ask's own message and judges again at each
+// (card item 10, a field session: three denials of shown approvals; W2.4); past that the denial says to re-send the ask unchanged, which the
 // once-per-text marker passes.
 export function approvalOverNothingShown(ctx: StopContractContext, questions: Array<AskQuestion | null>) {
   const raw = questions.map((q: AskQuestion | null) => String((q && q.question) || '')).join('\n');
@@ -131,34 +131,53 @@ export function approvalOverNothingShown(ctx: StopContractContext, questions: Ar
     return !subject.noun || new RegExp(`\\b${stemOf(subject.noun)}`, 'i').test(shown) ? null : verdict;
   };
   const verdict = judge(shownSinceTyped(ctx));
-  // card item 10 (a field session): the message carrying this ask may not be on disk yet - wait for it, then judge again
-  return verdict && ownAskWritten(ctx) ? judge(shownSinceTyped(ctx)) : verdict;
+  // card item 10 (a field session), W2.4: the rows of the message carrying this ask may not be on disk yet - wait for them,
+  // and judge again at each new one
+  return verdict ? waitForOwnMessage(ctx, judge, verdict) : null;
 }
 
-// True once the message carrying this ask reaches the disk: a row holding the call's own tool_use id (every PreToolUse
-// payload carries one). False when it was there already, when the payload names none, or when it does not come inside
-// ASK_ROW_WAIT_MS.
-function ownAskWritten(ctx: StopContractContext) {
+// The rows of the ask's own message on disk, as a number that moves when one lands: those sharing the message id of the row
+// holding the call's tool_use id, else (that row not written yet) the file size. -1 where there is no id or no file.
+function ownMessageRows(ctx: StopContractContext): number {
   const p = ctx.payload.transcript_path;
-  if (!p) return false;
   const id = typeof ctx.payload.tool_use_id === 'string' && ctx.payload.tool_use_id ? JSON.stringify(ctx.payload.tool_use_id) : '';
-  const sizeOf = () => { try { return fs.statSync(p).size; } catch { return -1; } };
-  const holdsId = () => {
-    try {
-      const size = sizeOf();
-      const from = Math.max(0, size - 256 * 1024);
-      const buf = Buffer.alloc(size - from);
-      const fd = fs.openSync(p, 'r');
-      try { fs.readSync(fd, buf, 0, buf.length, from); } finally { fs.closeSync(fd); }
-      return buf.toString('utf8').includes(`"id":${id}`);
-    } catch { return false; }
-  };
-  if (!id || holdsId()) return false;   // none to wait for, or already on disk: the first judgement read it
+  if (!p || !id) return -1;
+  try {
+    const size = fs.statSync(p).size;
+    const from = Math.max(0, size - 256 * 1024);
+    const buf = Buffer.alloc(size - from);
+    const fd = fs.openSync(p, 'r');
+    try { fs.readSync(fd, buf, 0, buf.length, from); } finally { fs.closeSync(fd); }
+    const lines = buf.toString('utf8').split('\n');
+    const own = lines.find((l) => l.includes(`"id":${id}`));
+    let mid: unknown = null;
+    try { mid = own ? (JSON.parse(own) as { message?: { id?: unknown } })?.message?.id : null; } catch { /* a cut or garbage row: the size moves instead */ }
+    if (typeof mid !== 'string' || !mid) return own ? size : -2 - size;
+    const tag = `"id":${JSON.stringify(mid)}`;
+    return lines.filter((l) => l.includes(tag)).length;
+  } catch { return -1; }
+}
+
+// A would-be denial waits up to ASK_ROW_WAIT_MS for the rows of the ask's own message (the transcript lags the message in
+// flight), and judges again at each new one; the first pass ends the wait. Past the deadline, or where a wait or a read
+// fails, the first verdict stands - never a looser one. A payload with no tool_use id has no message to wait for.
+type BlindVerdict = { noun: string | null; shown: number; pointer: boolean };
+function waitForOwnMessage(ctx: StopContractContext, judge: (shown: string | null) => BlindVerdict | null, first: BlindVerdict): BlindVerdict | null {
+  let seen = ownMessageRows(ctx);
+  if (seen === -1) return first;
+  let verdict = first;
   for (const until = Date.now() + ASK_ROW_WAIT_MS; Date.now() < until;) {
-    try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ASK_ROW_STEP_MS); } catch { return false; }
-    if (holdsId()) return true;
+    try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ASK_ROW_STEP_MS); } catch { return verdict; }
+    const now = ownMessageRows(ctx);
+    if (now === -1 || now === seen) continue;
+    seen = now;
+    const shown = shownSinceTyped(ctx);
+    if (shown === null) continue; // a failed re-read decides nothing: the verdict stands
+    const next = judge(shown);
+    if (next === null) return null;
+    verdict = next;
   }
-  return false;
+  return verdict;
 }
 
 export function deferAnsweredThisTurn(ctx: StopContractContext) {

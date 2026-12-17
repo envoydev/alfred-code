@@ -145,8 +145,8 @@ export function approvalSubject(t: string): Subject | null {
   return null;
 }
 // How long a would-be blind-approval denial waits for the message in flight to reach the transcript (card item 10), and
-// how often it looks.
-export const ASK_ROW_WAIT_MS = 1500;
+// how often it looks (W2.4: 4 s, inside the 10 s PreToolUse row).
+export const ASK_ROW_WAIT_MS = 4000;
 export const ASK_ROW_STEP_MS = 100;
 // --- SubagentStop: a subagent that stops on a wait nobody will end ------------------------------
 // Field report (2026-09-19, win32, v2.1.268): a fork with a multi-step brief made 2 tool calls in 18s,
