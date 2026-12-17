@@ -370,6 +370,29 @@ export const TYPED_WH_RE = /^\W*(?:what|why|how|where|when|which|who)\b/i;
 export const TYPED_AUX_RE = /^\W*(?:is|are|do|does|did|have|has)\b/i;
 export const TYPED_REQUEST_RE = /^\W*(?:please\b|(?:can|could|would|will)\s+you\b|do\s+it\b)/i;
 export const DECISION_OFFER_RE = /\b(?:your call|up to you|over to you|say the word)\b/i;
+// A close that hands the user a finished deliverable to send, post or paste ('copy below', 'ready to send', 'paste it into
+// the thread') - field fixes W2.1. It is no pending decision: its clause may carry the next step ('Next step: paste it into
+// the thread') and a send or post line ('Send it whenever you like'), and nothing else may stay pending beside it.
+export const DELIVERABLE_HANDOFF_RE = /\b(?:copy (?:it |this |that )?below|ready to (?:send|post|paste)|paste (?:it|this|that) into|the (?:draft|text|reply|message|note) is below)\b/i;
+const HANDOFF_ACT_RE = /^\W*(?:then |and |now )?(?:send|post|paste|copy|share|forward) (?:it|this|that|them|the [\w-]+)\b/i;
+const HANDOFF_TIMING_RE = /\b(?:whenever|when|once) you(?:'re| are)? (?:ready|like|want|wish|please)\b/gi;
+// True when the close holds a hand-off and every other sentence of it is free of a pending item and a hand-back. A fenced
+// block is the deliverable itself, so it is read as no part of the close. A hand-off sentence may name its own pending next
+// step, never a hand-back (an approval or a decision asked of the user); a send line may name only its timing.
+export function onlyHandoffPending(closeTail: string) {
+  const sentences = closeTail.replace(/```[\s\S]*?(?:```|$)/g, '\n').split(/(?<=[.!?])\s+|\n+|;\s*/).filter((s) => s.trim());
+  let handed = false;
+  for (const raw of sentences) {
+    if (DELIVERABLE_HANDOFF_RE.test(raw)) {
+      handed = true;
+      if (handsBack(raw.replace(new RegExp(DELIVERABLE_HANDOFF_RE.source, 'gi'), ' '))) return false;
+      continue;
+    }
+    const sentence = HANDOFF_ACT_RE.test(raw) ? raw.replace(HANDOFF_TIMING_RE, ' ') : raw;
+    if (PENDING_RE.test(sentence) || handsBack(sentence)) return false;
+  }
+  return handed;
+}
 export function typedQuestion(prompt: unknown) {
   const text = String(prompt || '').trim();
   if (!text || TYPED_REQUEST_RE.test(text)) return false;

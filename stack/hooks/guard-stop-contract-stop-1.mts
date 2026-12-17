@@ -7,7 +7,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import type { AssistantRow, Block, Fresh, Prelude } from './guard-stop-contract-types.mts';
 import { AUTO_LINE_NOTE, unrecordedAutoLines } from './guard-stop-contract-io.mts';
-import { CLOCK_HOURS, DECISION_OFFER_RE, DIFF_HOLD_RE, DONE_RE, GATED_STEP_RE, PENDING_RE, QUOTED_OUTPUT_RE, STATUS_QUESTION_RE, USER_ONLY_RE, WAITER_RE, blankLines, closeProse, doneClaim, doneProse, handsBack, handsBackAhead, nothingPending, pendingProse, strategySkippedOverFiles, typedQuestion } from './guard-stop-contract-runs.mts';
+import { CLOCK_HOURS, DECISION_OFFER_RE, DELIVERABLE_HANDOFF_RE, DIFF_HOLD_RE, DONE_RE, GATED_STEP_RE, PENDING_RE, QUOTED_OUTPUT_RE, STATUS_QUESTION_RE, USER_ONLY_RE, WAITER_RE, blankLines, closeProse, doneClaim, doneProse, handsBack, handsBackAhead, nothingPending, onlyHandoffPending, pendingProse, strategySkippedOverFiles, typedQuestion } from './guard-stop-contract-runs.mts';
 import { DEFERRED_BY_YOU_LINE_RE, DEFERRED_BY_YOU_RE, NEUTRAL_LATIN_SHARE, RESUME_HANDOFF_RE, WAIT_CLAIM_RE, fencedPasteShown, latinShare, noTestRule, rationalization, subagentOwnTools, testsDeclared } from './guard-stop-contract-closes.mts';
 import { AUTO_CONTINUE_CAP, ROTATE_RE } from './guard-stop-contract-credentials.mts';
 import { missingFields } from './guard-stop-contract-patterns.mts';
@@ -352,6 +352,9 @@ export function stopRun2(ctx: StopContractContext): void {
     // ...and an answer to a request for information from a turn that changed nothing (audit 2026-10-11 SD10, 5e550009;
     // the read-only survey and the typed question of audit 2026-10-20 C03 ride it).
     ['answers-info-request', () => answersInfoRequest(ctx, ctx.closeTail)],
+    // ...and a close that hands the user a finished deliverable to send or post, with no decision offered and no other pending
+    // item beside it (field fixes W2.1: 'draft written - copy below').
+    ['deliverable-handoff', () => DELIVERABLE_HANDOFF_RE.test(ctx.closeTail) && !DECISION_OFFER_RE.test(ctx.closeTail) && onlyHandoffPending(ctx.closeTail)],
   ];
   const doneExempt = doneBase ? (DONE_EXEMPTIONS.find(([, fires]) => fires())?.[0] ?? null) : null;
   ctx.doneClose = doneBase && !doneExempt;

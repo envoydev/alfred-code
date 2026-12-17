@@ -1263,3 +1263,32 @@ test("B13: steps for the user that end on 'then tell me' are instructions, not a
   for (const closing of ['Tell me when you want me to push it.', 'Then tell me which one you want.', 'Then tell me if I should push.', 'Let me know when you would like it pushed.', 'Let me know when to push.'])
     assert.strictEqual(close(steps + closing).status, 2, `an ask-shaped close still holds: ${closing}`);
 });
+
+// W2.1 (field fixes): a close that hands over a finished deliverable to send, post or paste is no pending decision. The
+// hand-off passes only with no decision offer in it and no other pending item beside it; a decision put to the user holds.
+test('W2.1: a hand-off of a finished deliverable passes, a decision beside it still holds', () => {
+  const wrote = [typed('draft the reply'), call('d1', 'Write', { file_path: 'reply.md', content: 'x' }), result('d1', 'ok')];
+  const sid = `w21-${process.pid}`;
+  const handoff = 'The release note is ready to post; the text is below. Send it whenever you like.';
+  for (const [text, why] of [
+    [handoff, 'ready to post, then a send line with its timing'],
+    ['The draft is written and ready to send. Next step: paste it into the thread.', 'the next step is the hand-off itself'],
+    ['The reply is ready to send - copy below.\n\n```text\nThanks, I am waiting for your reply on the date.\n```', 'a fenced draft holds words that are no part of the close'],
+    ['The reply draft is written - copy below.\n\n```text\nHello, thanks for the note.\n```', 'no pending item at all'],
+    ['So the cache is per user - that is why the second run was fast.', 'a restated answer'],
+  ] as [string, string][]) assert.strictEqual(over(wrote, text).status, 0, why);
+  const r = run({ hook_event_name: 'Stop', session_id: sid, transcript_path: transcript([...wrote, say(`c${seq}`, handoff)]), last_assistant_message: handoff });
+  assert.strictEqual(r.status, 0);
+  assert.deepStrictEqual(blockRows(sid).filter((x) => x.kind === 'done-close-exempt').map((x) => [x.mode, x.exempt]), [['probe', 'deliverable-handoff']]);
+  for (const [text, why] of [
+    ['The fix is committed. Up to you whether we open the PR now.', 'a done close with a decision offer'],
+    ['Draft written - copy below. Your call on whether we also merge.', 'a hand-off with a decision offer'],
+    ['The release note is ready to post; the text is below. Send it whenever you like, or tell me which channel to use - your call.', 'a decision offer in the send line'],
+    ['The note is ready to post; the text is below. Not pushed yet - next step is the push.', 'a hand-off beside another pending item'],
+    ['The note is ready to post; the text is below. Still open: the docs update.', 'a hand-off beside an open item'],
+    ['The note is ready to post - awaiting your approval first.', 'a hand-off that waits on the user'],
+    ['The note is ready to post. Send it whenever you like. Push it when you approve.', 'a hand-off beside an approval'],
+  ] as [string, string][]) assert.strictEqual(over(wrote, text).status, 2, why);
+  assert.strictEqual(over(wrote, 'The note is ready to post; the text is below. Up to you if we push today.').status, 2, 'a decision offer after the hand-off');
+  assert.strictEqual(over(wrote, handoff, { hook_event_name: 'Stop' }).status, 0, 'rerun: same verdict');
+});
