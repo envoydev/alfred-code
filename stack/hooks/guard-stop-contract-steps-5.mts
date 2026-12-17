@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import type { Block, FlowFacts, Payload, Prelude } from './guard-stop-contract-types.mts';
 import { askQuestionsOf, readTail } from './guard-stop-contract-io.mts';
 import { ANY_ANSWER_RE, stopsRun } from './guard-stop-contract-credentials.mts';
-import { PROSE_FILE_RE, cycleSourceFile, isTypedTurn, lineRow, resultText, rowText } from './guard-stop-contract-patterns.mts';
+import { INTERRUPT_ROW_RE, LOCAL_ONLY_ROW_RE, PROSE_FILE_RE, cycleSourceFile, isTypedTurn, lineRow, resultText, rowText } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { declinedHookAsk, ledgerRow } from './guard-stop-contract-steps-1.mts';
 import { probeSourceFile, askFixedFile } from './guard-stop-contract-steps-4.mts';
@@ -183,8 +183,12 @@ export function flowLine(ctx: StopContractContext, line: string, at: number, sta
     state.typedAt = -1;
   }
   // W2.2: where the newest prompt the user typed sits, so a later close can tell whether a solve-task step ran since it. A Stop
-  // hook's feedback row and an interrupt note are no prompt. The run's own start prompt is reset above, never recorded here.
-  if (typedRow && !marked && typedPromptRow(ctx, line) && !/^\s*(?:Stop hook feedback:|\[Request interrupted by user)/.test(rowText(lineRow(line)))) state.typedAt = at;
+  // hook's feedback row, an interrupt note and a `!` line or local command's rows are no prompt. The run's own start prompt is
+  // reset above, never recorded here.
+  if (typedRow && !marked && typedPromptRow(ctx, line)) {
+    const text = rowText(lineRow(line));
+    if (!/^\s*Stop hook feedback:/.test(text) && !INTERRUPT_ROW_RE.test(text) && !LOCAL_ONLY_ROW_RE.test(text)) state.typedAt = at;
+  }
   // The no-strategy probe's facts (audit 2026-10-11, session 5e550015): where the session first edited, the first two
   // files it edited, and where it first loaded habits-execution-strategy - read across the whole transcript once, like
   // the rest of this state (its 17.7MB of screenshots put the edits far past any tail).

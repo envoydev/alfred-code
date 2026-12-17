@@ -39,6 +39,8 @@ export function rowText(o: Row | null | undefined): string {
 // request (hooks review 2026-10-16: 42 'more than one message' notes in two weeks, none over two typed messages; 25
 // still fired after the live-branch fix). Declared here, above the top-level branches that call it.
 export const INTERRUPT_ROW_RE = /^\s*\[Request interrupted by user/;
+// a `!` line's rows and a local command's output - the same test as hook-prelude-transcript.mts LOCAL_ONLY_RE (this hook loads without the prelude)
+export const LOCAL_ONLY_ROW_RE = /^\s*<(?:bash-input|bash-stdout|bash-stderr|local-command-stdout|local-command-stderr|local-command-caveat)>/;
 export const LOCAL_OUTPUT_RE = /^\s*<local-command-(?:stdout|stderr)>/;
 // the command's output row: a `system` row of subtype `local_command` (/reload-plugins), or a user row (/exit, /model)
 export const localOutput = (n: Row | null | undefined) => !!n && (n.subtype === 'local_command' || LOCAL_OUTPUT_RE.test(n.message ? rowText(n) : String(n.content || '')));

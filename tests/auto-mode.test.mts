@@ -3116,6 +3116,32 @@ test('auto-mode Stop: W2.2: a plan write or a seat dispatch after the typed prom
     assert.strictEqual(first.r.status, 2, 'no typed prompt after the run started: today\'s verdict');
 });
 
+test('auto-mode Stop: W2.2: a prose edit or a shell write after the typed prompt is work - the waived close is held', () =>
+{
+    const call = (id: string, name: string, input: Row) => ({ type: 'assistant', entrypoint: 'cli', message: { id: `m-${id}`, role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
+    const result = (id: string) => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
+    const prose = w22Stop('w22g', w22Rows([call('w5', 'Edit', { file_path: 'stack/rules/x.md', old_string: 'a', new_string: 'b' }), result('w5')]));
+    assert.strictEqual(prose.r.status, 2, 'a prose edit is work: the fields are owed');
+    assert.ok(rows(prose.p, 'w22g').some((x) => x.detail && x.detail.branch === 'auto-fields'), 'an auto-fields row');
+    const shell = w22Stop('w22h', w22Rows([call('w6', 'Bash', { command: "sed -i '' 's/a/b/' src/index.ts && git commit -am x" }), result('w6')]));
+    assert.strictEqual(shell.r.status, 2, 'a shell write is work: the fields are owed');
+    // control: reads alone after the typed prompt still pass (the W2.2 aim)
+    assert.strictEqual(w22Stop('w22i', w22Rows([call('w7', 'Read', { file_path: 'a.js' }), result('w7')])).r.status, 0, 'a Read is no work');
+});
+
+test('auto-mode Stop: W2.2: a bash line, an interrupt note and a Stop-hook feedback row are no typed prompt - a step before them still holds', () =>
+{
+    const typed = (c: unknown) => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: c } });
+    const call = (id: string, name: string, input: Row) => ({ type: 'assistant', entrypoint: 'cli', message: { id: `m-${id}`, role: 'assistant', content: [{ type: 'tool_use', id, name, input }] } });
+    const result = (id: string) => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
+    const step = [call('w8', 'Skill', { skill: 'task-verify-code' }), result('w8')];
+    const cases: Array<[string, string]> = [['w22j', '<bash-input>ls</bash-input>'], ['w22k', '[Request interrupted by user]'], ['w22l', 'Stop hook feedback:\nthree fields owed']];
+    for (const [sid, text] of cases) {
+        const { r } = w22Stop(sid, w22Rows([...step, typed(text)]));
+        assert.strictEqual(r.status, 2, `${text.slice(0, 20)}: the step ran since the real typed prompt`);
+    }
+});
+
 test('auto-mode Stop: W2.2: a v12 flow-state cache is read again whole, and the cache is rewritten as v13', () =>
 {
     const p = project();
@@ -3135,6 +3161,11 @@ test('auto-mode Stop: W2.2: a v12 flow-state cache is read again whole, and the 
     fs.writeFileSync(file, JSON.stringify({ ...old, v: 12 }));
     assert.strictEqual(stop().status, 0, 'the v12 cache is read again whole: the same verdict, no throw');
     assert.strictEqual(JSON.parse(fs.readFileSync(file, 'utf8')).v, 13, 'and rewritten as v13');
+    // a v13 cache that lost its typedAt holds (fail closed), whatever the transcript shows
+    const noField = JSON.parse(fs.readFileSync(file, 'utf8'));
+    delete noField.typedAt;
+    fs.writeFileSync(file, JSON.stringify(noField));
+    assert.strictEqual(stop().status, 2, 'no typedAt on record: the hold stays');
     fs.writeFileSync(file, '{ not json');
     assert.strictEqual(stop().status, 0, 'a garbage cache is read again whole too');
 });

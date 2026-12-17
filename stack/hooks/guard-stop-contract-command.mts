@@ -325,7 +325,7 @@ if (ctx.payload.hook_event_name === 'Stop') {
   // still out: a progress note over a running seat ('Chain A's fix delta is done ... Waiting on chain B') is no close,
   // and the fields belong to the close that comes after the notice (audit 2026-10-20 C02, 5e550086, 5e550096).
   if (!ctx.continuation && ctx.autoLive(ctx.payload) && (DONE_RE.test(ctx.closeDone) || /\b(?:built|verified|implemented|pushed|merged|shipped)\b/i.test(ctx.closeDone))
-    && !fieldsStamped(ctx.prose) && solveTaskCycle(ctx) && solveStepSinceTyped(flowState(ctx)) && liveBackgroundWork(ctx) !== true && !runStoppedNow(ctx, ctx.payload) && !(typedQuestion(newestTypedPrompt(ctx)) && readOnlyTurn(ctx))) {
+    && !fieldsStamped(ctx.prose) && solveTaskCycle(ctx) && (solveStepSinceTyped(flowState(ctx)) || !readOnlyTurn(ctx)) && liveBackgroundWork(ctx) !== true && !runStoppedNow(ctx, ctx.payload) && !(typedQuestion(newestTypedPrompt(ctx)) && readOnlyTurn(ctx))) {
     stopRun5(ctx);
     process.exit(2); // guard-ask: Stop hold
   }

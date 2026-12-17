@@ -138,10 +138,11 @@ export function solveTaskCycle(ctx: StopContractContext) {
 }
 
 // A solve-task step - a flow Skill call, a plan write, a seat dispatch or a source edit of the cycle - ran since the newest prompt the user typed. The
-// auto-fields hold reads it: a typed prompt answered by reads alone leaves no fields owed (W2.2). typedAt is -1 where the
-// run's own start prompt is the newest typed one (flowLine resets it on the flow mark) or none shows: today's verdict, held.
+// auto-fields hold reads it: a typed prompt answered by reads alone leaves no fields owed (W2.2). typedAt is -1 (or
+// missing from an old cache) where the run's own start prompt is the newest typed one (flowLine resets it on the flow mark) or none shows:
+// today's verdict, held. The hold's caller also keeps it for any turn that did work (readOnlyTurn): a prose edit or a shell write is no step here.
 export function solveStepSinceTyped(flow: FlowFacts) {
-  return flow.typedAt < 0 || Math.max(flow.stepAt, flow.planWriteAt, flow.agentAt, flow.editAt) > flow.typedAt;
+  return !(flow.typedAt >= 0) || Math.max(flow.stepAt, flow.planWriteAt, flow.agentAt, flow.editAt) > flow.typedAt;
 }
 
 // Did a repository/remote state read run since the last typed user turn? The ask's scope has to be
