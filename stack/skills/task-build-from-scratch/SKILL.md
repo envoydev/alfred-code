@@ -47,7 +47,7 @@ Build here or through the stack seats? <the verdict's reason>
 
 No dispatch or a scaffold too small to fan out is INLINE without asking.
 
-**DELEGATED** - for each vertical slice, dispatch that slice's stack seats directly from the main session (its designer, then implementer(s), then verifier - the domain-trio vertical, this skill's own `references/domain-trio-protocol.md`). Each slice's designer plan goes through ONE ask before its first implementer, and the stamp below quotes the answer:
+**DELEGATED** - for each vertical slice, dispatch that slice's stack seats directly from the main session (its designer, then implementer(s), then verifier - the domain-trio vertical, this skill's own `references/domain-trio-protocol.md`). Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists. Each slice's designer plan goes through ONE ask before its first implementer, and the stamp below quotes the answer:
 
 ```ask
 <slice> plan, <N> tasks. Build it?

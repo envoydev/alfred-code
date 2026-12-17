@@ -32,3 +32,5 @@ When frontend and backend live in different repositories, run one flow per repo 
 3. Run the aspnet vertical; brief the angular implementer(s) from the recorded interface and run the angular vertical (implementers -> verifier).
 4. Both domain verifiers sign off -> dispatch integration-reviewer, exactly as the roster spells it; it probes the seam (content type, empty-result shape, auth on the new route) and signs off.
 5. Commit - authorized by the integration gate, not the domain sign-offs - and close out the ledger.
+
+**Two plans, two pages.** With a producer plan and a consumer plan, run the plan page check once for each plan folder. The plan review question names each page.

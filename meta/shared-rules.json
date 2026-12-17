@@ -9228,6 +9228,59 @@
           "marker": "export function stripJsonc(text: string): string {\n  const stringEnd = (s: string, i: number): number => { let j = i + 1; while (j < s.length && s[j] !== '\"' && s[j] !== '\\n') j += s[j] === '\\\\' ? 2 : 1; return Math.min(j + 1, s.length); };\n  let bare = '';\n  for (let i = 0; i < text.length;) {\n    if (text[i] === '\"') { const j = stringEnd(text, i); bare += text.slice(i, j); i = j; continue; }\n    if (text.startsWith('//', i)) { const j = text.indexOf('\\n', i); i = j < 0 ? text.length : j; continue; } // the newline stays\n    if (text.startsWith('/*', i)) { const j = text.indexOf('*/', i + 2); bare += ' '; i = j < 0 ? text.length : j + 2; continue; }\n    bare += text[i++];\n  }\n  let out = '';\n  for (let i = 0; i < bare.length;) {\n    if (bare[i] === '\"') { const j = stringEnd(bare, i); out += bare.slice(i, j); i = j; continue; }\n    // a comma whose next non-blank character closes an object or array is a trailing comma\n    if (bare[i] === ',') {\n      let j = i + 1;\n      while (j < bare.length && /\\s/.test(bare[j] as string)) j++;\n      if (bare[j] === '}' || bare[j] === ']') { i++; continue; }\n    }\n    out += bare[i++];\n  }\n  return out;\n}"
         }
       ]
+    },
+    "plan-page-before-approval": {
+      "_note": "The plan page check before each plan approval (spec 2026-12-17-plan-page, D7): one sentence at each of the ten approval sites - nine ask blocks and the protocol's DESIGN stop in its five vendored copies, fourteen copies in twelve files (task-solve and task-solve-cross hold two). It lives in each home because each flow skill runs alone. Lint checks each copy against its own marker once per file; tests/plan-page-sites.test.mts holds each copy at its site. When you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/skills/task-solve/SKILL.md",
+        "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+      },
+      "sites": [
+        {
+          "file": "stack/skills/task-solve-cross/SKILL.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/task-build-from-scratch/SKILL.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/loop-architecture-quality/SKILL.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/loop-code-quality/SKILL.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/task-implement/SKILL.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/task-solve-cross/references/domain-trio-protocol.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/loop-architecture-quality/references/domain-trio-protocol.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/loop-code-quality/references/domain-trio-protocol.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/loop-test-coverage-quality/references/domain-trio-protocol.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/task-build-from-scratch/references/domain-trio-protocol.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        }
+      ]
     }
   }
 }

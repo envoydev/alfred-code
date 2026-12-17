@@ -56,7 +56,7 @@ Take the open weaknesses in leverage order (the assessment's top-few first) and 
 - **substantial** (a designer-led multi-task change) - five steps in order, none of them optional:
   1. **Decompose** - dispatch the domain solution-designer to turn the remediation into a decomposition.
   2. **Gate the plan** - `task-verify-plan`, an actual Skill invocation, recording its `Passes:` line.
-  3. **Get the user's approval on that plan before building** - never fan out against an unapproved plan. Present the plan, then:
+  3. **Get the user's approval on that plan before building** - never fan out against an unapproved plan. Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists. Present the plan, then:
 
      ```ask
      <plan id>, <N> tasks. Build it?

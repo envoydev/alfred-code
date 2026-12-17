@@ -37,7 +37,7 @@ The plan is the whole input. A long carried conversation is the dominant token c
    - 'Run the tasks inline' - no dispatch, no stamp
    ```
 5. **Stay the only orchestrator.** Keep the main session the only orchestrator, routing a red per the repair-agent rules, and ticking each task through the plan script as reports land - and each seat's gate is build + fast tests only, never a minutes-long run like integration replays or an E2E pass; the full suite stays with this session's finish step. Dispatch nothing you were not asked to.
-6. **No plan approval, one ask before task 1.** The approval is the calling flow's too - and a plan that is not approved when this skill is invoked on its own gets ONE approval ask before task 1 (plain-text options where the harness lacks the tool), its answer recorded through `approve` with `words:` the user's, verbatim:
+6. **No plan approval, one ask before task 1.** Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists. The approval is the calling flow's too - and a plan that is not approved when this skill is invoked on its own gets ONE approval ask before task 1 (plain-text options where the harness lacks the tool), its answer recorded through `approve` with `words:` the user's, verbatim:
 
    ```ask
    <plan> is not approved. Build it?

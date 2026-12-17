@@ -112,6 +112,8 @@ On `standard`, the same check decides this step - `references/full-spec.md` hold
 
 Its `path: gated` is final. Its `path: merged` you may raise to gated, never lower.
 
+Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists.
+
 On `path: merged`, steps 1 and 2 are ONE step, run by `references/full-spec.md`. Step 3's read and its `habits-execution-strategy` load come first (`mechanics: read` in `Result:`), then the audit's eight-field block printed as recorded through `gate` - never the bare verdict - then ONE approval ask in place of step 3's:
 
 ```ask
@@ -149,7 +151,7 @@ line names: a POINTER for the user to type, never a call.
    ask is this stop too ('Not yet' is the route-back).
 3. **APPROVE** - Read `references/step-mechanics.md` now - it holds this ask's mode-fit rule and steps 4-6; this stop's `Result:` line carries `mechanics: read` as the receipt. Then load
    `habits-execution-strategy` (the Skill tool); its `Execution:` line is the
-   mode-fit reason. Then present the gated plan; ONE question puts the gate, its
+   mode-fit reason. Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists. Then present the gated plan; ONE question puts the gate, its
    options each NAMING the mode:
 
    ```ask
