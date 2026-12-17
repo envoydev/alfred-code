@@ -77,14 +77,27 @@ export const auditFiles = (cmd: string, result: string): string[] => {
 };
 // The text the gate says where it printed the table for the user; the void line and the 'no second void' check share it.
 export const PRINTED = 'the gate printed the table for the user';
-// The void line for a redirected audit: its result holds no table, so the line names the files the rows are in. The rows come
-// back with their state word in capitals, which the audit proof reads (the files hold them lowercase).
-export const fileVoidLine = (marker: string, name: string, files: string[], silent: boolean) =>
+// The word that goes in front of each row an audit writes, so the paste carries a state word the audit proof accepts (its words:
+// REDUNDANT, MISSING, DISABLED, JUDGMENT-DROP, JUDGMENT-ADD). The files hold the rows lowercase. A `no-evidence:` row is advisory
+// and has no word; it stays as printed.
+const ROW_WORDS: Array<{ flag: RegExp; prefixes: string[]; word: string }> = [
+  { flag: /--redundant\b/, prefixes: ['redundant:'], word: 'REDUNDANT' },
+  { flag: /--missing\b/, prefixes: ['missing:'], word: 'MISSING' },
+  { flag: /--evidence-gaps\b/, prefixes: ['evidence-missing:'], word: 'MISSING' },
+  { flag: /--judgment\b/, prefixes: ['overlap:', 'dormant:'], word: 'JUDGMENT-DROP' },
+];
+export const rowWords = (cmd: string) => {
+  const hit = ROW_WORDS.filter((w) => w.flag.test(cmd));
+  return (hit.length ? hit : ROW_WORDS).map((w) => `${w.prefixes.map((p) => `\`${p}\``).join(' and ')} rows as \`${w.word}: <row>\``).join(', ');
+};
+// The void line for a redirected audit: its result holds no table, so the line names the files the rows are in and the word each
+// kind of row takes in the paste.
+export const fileVoidLine = (marker: string, name: string, files: string[], silent: boolean, cmd: string) =>
   `${marker}: the ${name} ran but its ${files.length > 1 ? 'tables went to' : 'table went to'} ${files.join(', ')}, not into your message - ` +
   (silent ? 'your message held no text at all, only thinking, which is never on screen - ' : '') +
   `the user answered without the rows on screen - this answer is void; send ONE message as reply text before the ask - ` +
   `the step banner, then each row of ${files.length > 1 ? 'those files' : files.join('')} in a fenced block with its state word in capitals ` +
-  `in front (\`MISSING: <row>\`, \`REDUNDANT: <row>\`), then this same ask. Do not re-run the audit.`;
+  `in front: ${rowWords(cmd)} (leave a \`no-evidence:\` row as it is), then this same ask. Do not re-run the audit.`;
 // Reports proven by their LAST line in the assistant text. `skip` is the flag that makes the same
 // script print no table; `empty` is the all-clear line, which init's install phase and validate pass over silently.
 export const NEVER = /(?!)/;

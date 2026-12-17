@@ -234,7 +234,8 @@ function unpasted(rows: string[]): Printed | Voided | null {
   let stop = false;
   let output = '';    // the table's own output, printed for the user by a void
   let tableId = '';
-  let files: string[] = [];   // W2.5: where a redirected audit's table went
+  let files: string[] = [];
+  let tableCmd = '';   // W2.5: where a redirected audit's table went
   let foreignAsk = false;
   for (let i = rows.length - 1; i >= 0 && !stop; i--) {
     let o: Row;
@@ -265,7 +266,8 @@ function unpasted(rows: string[]): Printed | Voided | null {
       if (o.type === 'assistant' && b.type === 'tool_use' && !table && !errored.has(b.id)) {
         table = tableSpec(String((b.input && b.input.command) || ''), results[b.id] || '');
         if (table) {
-          files = auditFiles(String((b.input && b.input.command) || ''), results[b.id] || '');
+          tableCmd = String((b.input && b.input.command) || '');
+          files = auditFiles(tableCmd, results[b.id] || '');
           output = files.length ? '' : tableAlone(results[b.id] || '', table);
           tableId = b.id;
         }
@@ -295,7 +297,7 @@ function unpasted(rows: string[]): Printed | Voided | null {
         : 'the user answered without it on screen') +
       ` - this answer is void; ${PRINTED}; send this same ask again, unchanged - do not re-run or paste the table.`,
   };
-  if (files.length) return { branch: `void ${table.name}`, line: fileVoidLine(MARKER, table.name, files, silent) };
+  if (files.length) return { branch: `void ${table.name}`, line: fileVoidLine(MARKER, table.name, files, silent, tableCmd) };
   if (silent) return {
     branch: `void ${table.name}`,
     line: `${MARKER}: the ${table.name} ran but its output is not in your message - your message held no text at all, only ` +

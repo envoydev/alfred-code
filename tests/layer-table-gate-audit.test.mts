@@ -248,6 +248,30 @@ test('W2.5: a battery of audits in one call names every file; the line asks for 
   assert.ok(voided(runPost(raw, appliedAnswer(validateAsk), {}, oneAsk(validateAsk))), 'the raw lowercase paste stays void');
 });
 
+// The word the line asks for, per audit, and a row pasted as the line asks. AUDIT_PROOF stays as it is, so each word is one it accepts.
+const SEL = 'node "$TMP/repo/scripts/stack-select.js"';
+const AUDITS: Array<{ flag: string; cmd: string; word: string; rows: string[]; raw: string[]; other: string }> = [
+  { flag: 'redundant', cmd: `${SEL} --redundant --installed i.json > "$TMP/redundant.out"`, word: 'REDUNDANT', rows: ['REDUNDANT: agent wpf-implementer - owned by wpf, not detected'], raw: ['redundant: agent wpf-implementer - owned by wpf, not detected'], other: 'JUDGMENT-DROP: <row>' },
+  { flag: 'missing', cmd: `${SEL} --missing --installed i.json > "$TMP/missing.out"`, word: 'MISSING', rows: ['MISSING: rule alfred-x - needed by baseline, not installed'], raw: ['missing: rule alfred-x - needed by baseline, not installed'], other: 'JUDGMENT-DROP: <row>' },
+  { flag: 'evidence-gaps', cmd: `${SEL} --evidence-gaps --installed i.json > "$TMP/evidence.out"`, word: 'MISSING', rows: ['MISSING: skill npm - package.json, not installed'], raw: ['evidence-missing: skill npm - package.json, not installed'], other: 'JUDGMENT-DROP: <row>' },
+  { flag: 'judgment', cmd: `${SEL} --judgment j.json --installed i.json > "$TMP/judgment.out"`, word: 'JUDGMENT-DROP', rows: ['JUDGMENT-DROP: overlap skill a, skill b', 'JUDGMENT-DROP: dormant skill c'], raw: ['overlap: skill a, skill b', 'dormant: skill c'], other: 'REDUNDANT: <row>' },
+];
+test('W2.5: for each audit alone and the whole battery, a paste written as the line asks passes; the raw paste stays void', () => {
+  const sets = [...AUDITS.map((a) => [a]), AUDITS];
+  for (const set of sets) {
+    const rows = [typed('/alfred-code:validate'), redirected(set.map((a) => a.cmd).join('\n')), result('t1', PLACEHOLDER)];
+    const r = runPost(rows, appliedAnswer(validateAsk), {}, oneAsk(validateAsk));
+    assert.ok(voided(r));
+    const label = set.map((a) => a.flag).join('+');
+    for (const a of set) assert.ok(r.out.reason.includes(`${a.word}: <row>`), `${label}: the line gives ${a.word} for ${a.flag}`);
+    if (set.length === 1) assert.ok(!r.out.reason.includes(set[0]?.other ?? ''), `${label}: no word of another audit`);
+    const pasted = [...rows, say('```\n' + set.flatMap((a) => a.rows).join('\n') + '\n```')];
+    assert.strictEqual(runPost(pasted, appliedAnswer(validateAsk), {}, oneAsk(validateAsk)).stdout, '', `${label}: pasted as the line asks`);
+    const raw = [...rows, say('```\n' + set.flatMap((a) => a.raw).join('\n') + '\n```')];
+    assert.ok(voided(runPost(raw, appliedAnswer(validateAsk), {}, oneAsk(validateAsk))), `${label}: the raw paste stays void`);
+  }
+});
+
 test('W2.5: a tee that printed its table keeps the printed void; the null device is no file', () => {
   const rows = 'redundant: agent wpf-implementer - owned by wpf, not detected';
   const tee = redirected('node "$TMP/repo/scripts/stack-select.js" --redundant --installed i.json | tee "$TMP/r.out"');
