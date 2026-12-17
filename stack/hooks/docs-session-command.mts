@@ -25,7 +25,7 @@ import type { Prelude, HookInput, ShellReader, PreferencesSession, Docs, State, 
 import { layout } from './docs-session-base.mts';
 import { ASK_SECTIONS, HOOK_BUDGET_MS, LEGACY_DOCS_ROOT, MAIN_ACTOR } from './docs-session-constants.mts';
 import { docsOff, loadAgent, loadState, phase, rearmMembers, saveState, tmpEntries, toPosix } from './docs-session-store.mts';
-import { asFileTool, emit, entryOf, entryTail, log, otherActorWrites, otherSessionWrites, workspaceDocsLines } from './docs-session-record.mts';
+import { asFileTool, claimedBySpan, emit, entryOf, entryTail, log, otherActorWrites, otherSessionWrites, workspaceDocsLines } from './docs-session-record.mts';
 import { sessionStart, slowRow, sweepStrandedRoot } from './docs-session-start.mts';
 import { askPools, durableOf, garbageRecordLines, isRecomputedDomain, recordUntracked, setAfter, subagentStart } from './docs-session-ledger.mts';
 import { handback, subagentStop } from './docs-session-seats.mts';
@@ -34,7 +34,7 @@ import { seatHold, stampedPlanWrite } from './docs-session-hold.mts';
 import { preToolUse } from './docs-session-pretool.mts';
 import { captureSaw, changedWhileIdle, deadScopeRows, finishAsk, liveBackgroundWork, scopesMayBeDead } from './docs-session-finish.mts';
 export { docsRootEnv, toPosix, loadState, sweepOldState, saveState } from './docs-session-store.mts';
-export { stashMoves, pathsUnder, otherSessionWrites, asFileTool } from './docs-session-record.mts';
+export { stashMoves, pathsUnder, otherSessionWrites, asFileTool, runSpan, claimedBySpan } from './docs-session-record.mts';
 export { sweepRecords, sectionRefs } from './docs-session-ledger.mts';
 export { writeTargets, unknownRoots } from './docs-session-seats.mts';
 export { consultedBy } from './docs-session-writes.mts';
@@ -266,9 +266,21 @@ function stop(input: HookInput, root: string, docs: Docs, state: State) {
     // an unclaimed change counts only when this session ran a command that may write (recordRun); in a session that only
     // read and edited through its tools, it is another writer's - logged, not asked
     const unclaimed = (f: string): boolean => !seats.has(f) && !others.has(f) && !moved.has(f);
-    const unrun = main.ran ? [] : changed.files.filter((f) => !mine.has(f) && unclaimed(f));
+    // ... and only when the change falls inside one of its own run spans (recordRun, W2.3): a file a sibling session or the
+    // user changed outside every run of this session is no change of this session's. A file with no mtime (deleted) or one
+    // that cannot be read, and a state with no span, keep the old claim.
+    const stopAt = Date.now();
+    const inRun = (f: string): boolean => {
+      if (!main.ran) return false;
+      let mtime = NaN;
+      try { mtime = fs.statSync(path.join(root, f)).mtimeMs; } catch { /* no mtime: claimedBySpan reads the old rule */ }
+      return claimedBySpan(main.runs, main.ran, mtime, stopAt);
+    };
+    const free = changed.files.filter((f) => !mine.has(f) && unclaimed(f));
+    const ranIn = new Set(free.filter(inRun));
+    const unrun = free.filter((f) => !ranIn.has(f));
     if (unrun.length) log(root, input, { event: 'changed-unclaimed', files: unrun.slice(0, 5) });
-    const claimed = changed.files.filter((f) => mine.has(f) || (unclaimed(f) && main.ran));
+    const claimed = changed.files.filter((f) => mine.has(f) || ranIn.has(f));
     // an unclaimed change made while the session sat idle is the user's own, outside this session: logged, not asked
     const outside = changedWhileIdle(root, claimed.filter((f) => !mine.has(f)), input.transcript_path);
     if (outside.size) log(root, input, { event: 'changed-outside-session', files: [...outside].slice(0, 5) });

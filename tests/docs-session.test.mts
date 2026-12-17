@@ -2099,6 +2099,9 @@ test('audit 2026-10-11 SD09: an unclaimed change made while the session sat idle
   try {
     const s = sid(); start(r, s);
     const now = Date.now();
+    // The forged mtimes below lie in the past, so the session's run is made an open span from before them (W2.3 claims a change only inside a run).
+    const mainFile = path.join(os.tmpdir(), `docs-session-${s}--main.session.json`);
+    fs.writeFileSync(mainFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(mainFile, 'utf8')), runs: [{ at: now - 6 * 3600e3, until: null }] }));
     fs.writeFileSync(tp, [row(now - 5 * 3600e3), row(now - 5 * 3600e3 + 60e3), row(now - 60e3)].join('\n') + '\n');
     r.write('src/Api/Program.cs', 'app.UseVersion(3);\napp.Run();\n');
     const inGap = new Date(now - 2 * 3600e3);
@@ -3975,4 +3978,158 @@ test('B2-S1: the manifest wires docs-session on the five filesystem-server write
   const re = new RegExp(must(rows[0]).matcher);
   for (const tool of ['rename_symbol', 'safe_delete_symbol', 'write_file', 'edit_file', 'move_file', 'append_file', 'copy_file']) assert.ok(re.test(`mcp__filesystem__${tool}`), tool);
   for (const tool of ['read_text_file', 'create_directory', 'replace_symbol_body', 'write_file_x']) assert.ok(!re.test(`mcp__filesystem__${tool}`), tool);
+});
+
+// ---- W2.3: the unclaimed bucket claims a change only inside one of this session's own run spans ----
+const mainStatePath = (s: string) => path.join(os.tmpdir(), `docs-session-${s}--main.session.json`);
+const readMain = (s: string) => JSON.parse(fs.readFileSync(mainStatePath(s), 'utf8')) as { ran?: number, runs?: { at: number, until: number | null }[] };
+const patchMain = (s: string, change: (v: Record<string, unknown>) => void) => { const v = JSON.parse(fs.readFileSync(mainStatePath(s), 'utf8')); change(v); fs.writeFileSync(mainStatePath(s), JSON.stringify(v)); };
+const askOf = (r: Repo, s: string) => { const out = r.hook(stopEv(s)).stdout; return out ? String(JSON.parse(out).reason) : ''; };
+const SPAN_REPO = () => repo({ files: { 'src/Api/Program.cs': 'app.Run();\n' }, docs: { 'references/patterns.md': PATTERNS, 'watch.json': WATCH() } });
+const changedUnclaimed = (r: Repo) => (fs.existsSync(`${r.root}/.alfred/statistics/docs-log.jsonl`) ? fs.readFileSync(`${r.root}/.alfred/statistics/docs-log.jsonl`, 'utf8') : '').split('\n').filter((l) => l.includes('"changed-unclaimed"'));
+
+test('W2.3: a session whose only Bash is /usr/bin/grep -rl x . gets no ask', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    r.hook(pre('Bash', { command: '/usr/bin/grep -rl x .' }, s));
+    r.hook(pre('Bash', { command: 'FOO=1 /bin/cat README.md | /usr/bin/head -3' }, s));
+    r.write('src/Api/Program.cs', 'app.UseOther();\napp.Run();\n');
+    assert.strictEqual(askOf(r, s), '', 'a read by its full path is a read');
+    assert.strictEqual(fs.existsSync(mainStatePath(s)) && readMain(s).ran !== undefined, false, 'no run is recorded');
+    const t = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: t });
+    r.hook(pre('Bash', { command: '/usr/bin/grep -rl x . > hits.txt' }, t));
+    assert.ok(readMain(t).ran, 'a redirect to a file stays a write-capable run');
+    r.hook(pre('Bash', { command: './grep -rl x .' }, t));
+    assert.ok((readMain(t).runs || []).length === 2, 'a relative ./grep is a script of the project, not the system read');
+  } finally { r.rm(); }
+});
+
+test('W2.3: a change 60 s after a closed span is logged changed-unclaimed, not asked', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    r.hook(pre('Bash', { command: 'npm run build', timeout: 5000 }, s));
+    const span = must(must(readMain(s).runs)[0]);
+    const until = must(span.until);
+    assert.strictEqual(until - span.at, 5000 + 2000, 'a 5 s timeout plus 2 s of slack');
+    r.write('src/Api/Program.cs', 'app.UseOther();\napp.Run();\n');
+    const late = new Date(until + 60e3);
+    fs.utimesSync(path.join(r.root, 'src', 'Api', 'Program.cs'), late, late);
+    patchMain(s, (v) => { v.runs = [{ at: span.at - 3600e3, until: until - 3600e3 }]; });
+    assert.strictEqual(askOf(r, s), '', 'the change lies past the only span');
+    assert.strictEqual(changedUnclaimed(r).length >= 1, true, 'logged changed-unclaimed');
+  } finally { r.rm(); }
+});
+
+test('W2.3: a change made by this session\'s own script during its span is still asked', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    r.hook(pre('Bash', { command: 'npm run generate', timeout: 30000 }, s));
+    r.write('src/Api/Program.cs', 'app.UseGenerated();\napp.Run();\n');
+    assert.match(askOf(r, s), /you changed src\/Api\/Program\.cs/);
+  } finally { r.rm(); }
+});
+
+test('W2.3: a change during a background run\'s open span is asked', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    r.hook(pre('Bash', { command: 'npm run watch-generate', run_in_background: true }, s));
+    assert.strictEqual(must(readMain(s).runs)[0]?.until, null, 'a background run has no end');
+    patchMain(s, (v) => { v.runs = [{ at: Date.now() - 600e3, until: null }]; });
+    r.write('src/Api/Program.cs', 'app.UseGenerated();\napp.Run();\n');
+    assert.match(askOf(r, s), /you changed src\/Api\/Program\.cs/, 'the open span lasts until the Stop');
+  } finally { r.rm(); }
+});
+
+test('W2.3: state holding only a.ran claims as today', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    r.hook(pre('Bash', { command: 'npm run generate' }, s));
+    patchMain(s, (v) => { delete v.runs; v.ran = Date.now() - 3600e3; });
+    r.write('src/Api/Program.cs', 'app.UseGenerated();\napp.Run();\n');
+    assert.match(askOf(r, s), /you changed src\/Api\/Program\.cs/, 'no runs: the old rule, ran alone claims');
+    const t = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: t });
+    r.hook(pre('Bash', { command: 'npm run generate' }, t));
+    patchMain(t, (v) => { v.runs = 'x'; v.ran = Date.now() - 3600e3; });
+    r.write('src/Api/Program.cs', 'app.UseGenerated2();\napp.Run();\n');
+    assert.match(askOf(r, t), /you changed src\/Api\/Program\.cs/, 'garbage runs read as none');
+  } finally { r.rm(); }
+});
+
+test('W2.3: a run on a state with only a.ran keeps the old claim open from that time', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    r.hook(pre('Bash', { command: 'npm run generate' }, s));
+    patchMain(s, (v) => { delete v.runs; v.ran = Date.now() - 3600e3; });
+    r.hook(pre('Bash', { command: 'npm run lint', timeout: 1000 }, s));
+    const runs = must(readMain(s).runs);
+    assert.deepStrictEqual(runs[0] && runs[0].until, null, 'the earlier run stays an open span');
+    assert.strictEqual(runs.length, 2);
+  } finally { r.rm(); }
+});
+
+test('W2.3: a doc deleted after a write-capable run is still asked', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    r.hook(pre('Bash', { command: 'npm run generate' }, s));
+    fs.rmSync(path.join(r.root, 'src', 'Api', 'Program.cs'));
+    assert.match(askOf(r, s), /you changed src\/Api\/Program\.cs/, 'a deleted file has no mtime: today\'s rule');
+  } finally { r.rm(); }
+});
+
+test('W2.3: runSpan reads the timeout as a finite number from 0, capped at 600 s, and opens for a background run', () => {
+  const { runSpan, claimedBySpan } = require('../stack/hooks/docs-session-command.mts') as typeof import('../stack/hooks/docs-session-command.mts');
+  const at = (timeout: unknown) => runSpan({ tool_name: 'Bash', tool_input: { command: 'make', timeout } as never }, 1000);
+  assert.strictEqual(at(undefined).until, 1000 + 120000 + 2000);
+  for (const bad of ['600000', -5, NaN, Infinity, null, {}]) assert.strictEqual(at(bad).until, 1000 + 120000 + 2000, String(bad));
+  assert.strictEqual(at(1e9).until, 1000 + 600000 + 2000);
+  assert.strictEqual(at(0).until, 1000 + 2000);
+  assert.strictEqual(at(5000).until, 1000 + 5000 + 2000);
+  for (const command of ['make &', 'nohup make >/dev/null 2>&1 &', 'Start-Job { make }', 'Invoke-Command -AsJob -ScriptBlock { make }'])
+    assert.strictEqual(runSpan({ tool_name: command.startsWith('Start') || command.startsWith('Invoke') ? 'PowerShell' : 'Bash', tool_input: { command } }, 1000).until, null, command);
+  assert.strictEqual(runSpan({ tool_name: 'Bash', tool_input: { command: 'make', run_in_background: true } }, 1000).until, null);
+  assert.strictEqual(runSpan({ tool_name: 'Monitor', tool_input: { command: 'tail x' } }, 1000).until, null);
+  assert.strictEqual(runSpan({ tool_name: 'Bash', tool_input: { command: 'make 2>&1 | tee log && make &>/dev/null' } }, 1000).until, 1000 + 122000, 'a redirect with & is no background');
+  // the claim: inside a span, on its edges, past it, an open one, old state, an unreadable mtime
+  const runs = [{ at: 100, until: 200 }, { at: 500, until: null }];
+  assert.strictEqual(claimedBySpan(runs, 1, 100, 900), true);
+  assert.strictEqual(claimedBySpan(runs, 1, 200, 900), true);
+  assert.strictEqual(claimedBySpan(runs, 1, 201, 900), false);
+  assert.strictEqual(claimedBySpan(runs, 1, 99, 900), false);
+  assert.strictEqual(claimedBySpan(runs, 1, 900, 900), true, 'an open span ends at the Stop');
+  assert.strictEqual(claimedBySpan(runs, 1, 901, 900), false);
+  assert.strictEqual(claimedBySpan(undefined, 5, 1, 900), true, 'old state: the old rule');
+  assert.strictEqual(claimedBySpan(undefined, undefined, 1, 900), false);
+  assert.strictEqual(claimedBySpan('x' as never, 5, 1, 900), true, 'garbage: the old rule');
+  assert.strictEqual(claimedBySpan([], 5, 1, 900), true, 'no span: the old rule');
+  assert.strictEqual(claimedBySpan(runs, 5, NaN, 900), true, 'no mtime: the old rule');
+  assert.strictEqual(claimedBySpan(runs, undefined, NaN, 900), false);
+  assert.strictEqual(claimedBySpan([{ at: 'a', until: 3 }, null, { at: 100 }] as never, 5, 150, 900), true, 'rows that are no span are dropped; none left is the old rule');
+});
+
+test('W2.3: the run list keeps the newest 50 spans', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    for (let i = 0; i < 52; i++) r.hook(pre('Bash', { command: `npm run step${i}` }, s));
+    const runs = must(readMain(s).runs);
+    assert.strictEqual(runs.length, 50);
+    assert.ok(must(runs[49]).at >= must(runs[0]).at);
+  } finally { r.rm(); }
 });

@@ -7,9 +7,11 @@ export type GitOptions = import('child_process').ExecFileSyncOptionsWithBufferEn
 // The switchable parts of this hook.
 export type Part = 'block' | 'gate' | 'ask';
 export type ToolEdit = { old_string?: string | undefined, new_string?: string | undefined, oldText?: string | undefined, newText?: string | undefined };
-export type ToolInput = { command?: string | undefined, file_path?: string | undefined, path?: string | undefined, relative_path?: string | undefined, notebook_path?: string | undefined, content?: string | undefined, old_string?: string | undefined, new_string?: string | undefined, edits?: ToolEdit[] | undefined, message?: string | undefined, source?: string | undefined, destination?: string | undefined, dryRun?: boolean | undefined };
+export type ToolInput = { command?: string | undefined, file_path?: string | undefined, path?: string | undefined, relative_path?: string | undefined, notebook_path?: string | undefined, content?: string | undefined, old_string?: string | undefined, new_string?: string | undefined, edits?: ToolEdit[] | undefined, message?: string | undefined, source?: string | undefined, destination?: string | undefined, dryRun?: boolean | undefined, run_in_background?: boolean | undefined, timeout?: unknown };
 export type HookInput = { session_id?: string | undefined, agent_id?: string | undefined, agent_type?: string | undefined, hook_event_name?: string | undefined, tool_name?: string | undefined, tool_input?: ToolInput | null | undefined, mcpTool?: string | undefined, cwd?: string | undefined, source?: string | undefined, transcript_path?: string | undefined, stop_hook_active?: boolean | undefined, last_assistant_message?: string | undefined, background_tasks?: ({ status?: unknown } | null)[] | undefined };
 export type Snapshot = NonNullable<ReturnType<Docs['snapshot']>>;
+// One write-capable shell run of an actor: when its call started, and when it ends (null: it outlives its call, so it lasts to the Stop).
+export type RunSpan = { at: number, until: number | null };
 // One actor's first-change record.
 export type Gate = { consults: string[], holds: number, candidates: boolean };
 export type SeatOut = { type: string, desc: string, agent?: string };
@@ -42,6 +44,7 @@ export type AgentState = {
   moved?: string[];
   root?: string;
   ran?: number;
+  runs?: RunSpan[];
   via?: string;
 };
 export type Hit = { kind: string, files: string[], sections: string[], domain: string };

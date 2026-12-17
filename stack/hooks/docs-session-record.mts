@@ -5,9 +5,9 @@ import { execFileSync } from 'node:child_process';
 import os from 'os';
 import path from 'path';
 import { docsSessionState } from './docs-session-state.mts';
-import type { HookInput, Docs, Layout, ShellReader, ToolInput } from './docs-session-types.mts';
+import type { HookInput, Docs, Layout, RunSpan, ShellReader, ToolInput } from './docs-session-types.mts';
 import { layout } from './docs-session-base.mts';
-import { READ } from './docs-session-constants.mts';
+import { BACKGROUND_COMMAND, READ, RUN_SLACK_MS, RUN_TIMEOUT_DEFAULT_MS, RUN_TIMEOUT_MAX_MS, RUNS_KEPT, SYSTEM_BIN } from './docs-session-constants.mts';
 import { actorKey, claimKey, docsOff, docsRootEnv, gitSafe, loadAgent, rootKey, saveState, statePath, tmpEntries, toPosix } from './docs-session-store.mts';
 import { durableOf } from './docs-session-ledger.mts';
 import { isUnknown } from './docs-session-seats.mts';
@@ -44,14 +44,37 @@ export function recordWrite(root: string, input: HookInput, wrote: string[]) {
 // such a command (the 2026-10-17 usage audit: a session that only read was asked about another session's uncommitted
 // diff, which no claim of that session named). A read is every step one of READ_STEP.
 const READ_STEP = /^(?:git\s+(?:-C\s+\S+\s+)?(?:status|diff|log|show|branch|rev-parse|ls-files|ls-tree|grep|blame|remote|fetch|describe|tag\s+(?:-l|--list|--contains|--points-at)|config\s+--get|check-ignore|merge-base|rev-list|shortlog|cat-file|for-each-ref|stash\s+list|worktree\s+list)\b|(?:ls|cat|head|tail|grep|egrep|fgrep|rg|wc|echo|printf|pwd|which|type|test|\[|\[\[|stat|file|sort|uniq|cut|tr|date|jq|diff|cmp|du|df|tree|true|false|sleep|cd|pushd|popd|basename|dirname|realpath|readlink|whoami|uname|env|printenv|gh)\b|sed\s+-n\b|awk\b(?![^|;&]*>)|find\b(?![^|;&]*(?:-delete|-exec|-ok))|node\s+\S*docs\.js\s+(?:show|status|stale|lint|find)\b)/;
+// The span of one run: it starts when the call does and ends with the call's timeout (the default when the call names
+// none or an unusable one, the cap past it) plus a slack. A run that outlives its call - a background call, a Monitor, a
+// job - has no end (null): it lasts to the Stop.
+export function runSpan(input: HookInput, now: number): RunSpan {
+  const args = input.tool_input || {};
+  const command = typeof args.command === 'string' ? args.command : '';
+  if (args.run_in_background === true || input.tool_name === 'Monitor' || BACKGROUND_COMMAND.test(command)) return { at: now, until: null };
+  const asked = args.timeout;
+  const timeout = typeof asked === 'number' && Number.isFinite(asked) && asked >= 0 ? Math.min(asked, RUN_TIMEOUT_MAX_MS) : RUN_TIMEOUT_DEFAULT_MS;
+  return { at: now, until: now + timeout + RUN_SLACK_MS };
+}
+const isSpan = (v: unknown): v is RunSpan => { const s = v as { at?: unknown, until?: unknown } | null; return typeof v === 'object' && s !== null && typeof s.at === 'number' && Number.isFinite(s.at) && (s.until === null || (typeof s.until === 'number' && Number.isFinite(s.until))); };
+// Whether a file's change falls inside a run of this session. State with no readable span (an older record, or one
+// that is garbage) and a mtime that cannot be read keep the old rule, `ran` alone: the doubt stays a claim.
+export function claimedBySpan(runs: RunSpan[] | undefined, ran: number | undefined, mtimeMs: number, stopAt: number): boolean {
+  const spans = Array.isArray(runs) ? runs.filter(isSpan) : [];
+  if (!spans.length || !Number.isFinite(mtimeMs)) return Boolean(ran);
+  return spans.some((s) => s.at <= mtimeMs && mtimeMs <= (s.until ?? stopAt));
+}
 export function recordRun(input: HookInput, command: string | undefined) {
   if (docsOff('ask') || !command) return;
-  const steps = String(command).split(/\|\||&&|[;|\n]/).map((x) => x.trim().replace(/^(?:[A-Za-z_]\w*=\S*\s+)+/, '')).filter(Boolean);
+  const steps = String(command).split(/\|\||&&|[;|\n]/).map((x) => x.trim().replace(/^(?:[A-Za-z_]\w*=\S*\s+)+/, '').replace(SYSTEM_BIN, '')).filter(Boolean);
   if (steps.every((x) => READ_STEP.test(x) && !/(?:^|\s)\d?>>?\s*(?!\/dev\/null|&)/.test(x))) return;
   const key = actorKey(input);
   const a = loadAgent(input.session_id, key);
-  if (a.ran) return;
-  a.ran = Date.now();
+  const now = Date.now();
+  // A state an older release wrote holds `ran` and no span: the run it names stays open to the Stop, as it was claimed before.
+  let kept: RunSpan[] = Array.isArray(a.runs) ? a.runs.filter(isSpan) : [];
+  if (!kept.length && typeof a.ran === 'number' && a.ran > 0) kept = [{ at: a.ran, until: null }];
+  a.runs = [...kept, runSpan(input, now)].slice(-RUNS_KEPT);
+  if (!a.ran) a.ran = now;
   saveState(input.session_id, a, key);
 }
 // The files a `git stash` in this command moves into or out of the working tree, read BEFORE it runs: a push takes the
