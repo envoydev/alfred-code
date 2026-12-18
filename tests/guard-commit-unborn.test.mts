@@ -192,3 +192,22 @@ test('item 4: changedSince throws when git fails for a reason other than an unbo
     gitSafe: (_argv: string[], opts: object) => [process.execPath, ['-e', 'process.exit(3)'], opts] } as unknown as UngatedCommitContext;
   assert.throws(() => changedSince(ctx, Date.now()));
 });
+
+// A git read inside the post-review edit check that fails without a timeout must refuse the commit. The stub fails the empty-tree read
+// once the receipt's own unborn-branch check has run (`symbolic-ref --short HEAD`, no -q), which is the last read before that check.
+test('item 4: a failed git read in the post-review edit check refuses the commit as unreadable, never exit 1', { skip: process.platform === 'win32' }, () => {
+  const { dir } = unbornWith3Files();
+  const tp = pickThenReview(dir);
+  writeAnsweredReceipt(dir);
+  const bin = fs.mkdtempSync(path.join(TMP, 'bin-'));
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  const seen = path.join(bin, 'seen');
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *' symbolic-ref --short HEAD') : > "${seen}";; esac\ncase "$*" in *hash-object*) [ -f "${seen}" ] && exit 128;; esac\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+  const r = legacyBlock(spawnSync(process.execPath, [GUARD], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'item4', tool_name: 'Bash', tool_input: { command: 'git commit -m feat' }, cwd: dir, transcript_path: tp }),
+    cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+  }));
+  assert.ok(fs.existsSync(seen), 'the stub saw the receipt check reach the unborn-branch read');
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /could not be read here/);
+});

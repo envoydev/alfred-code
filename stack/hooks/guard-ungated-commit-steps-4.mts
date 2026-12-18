@@ -329,7 +329,14 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   // And the review saw what is committed: a review early in a long session covered no file edited after it.
   if (opts && opts.gate === 'COMMIT-GATE' && !field('carried')) {
     const last = lastCodeReviewMs(ctx);
-    const late = last ? editedAfterReview(ctx) : [];
+    let late: ReturnType<typeof editedAfterReview> = [];
+    try { late = last ? editedAfterReview(ctx) : []; } catch (e) {
+      // A timeout refuses the act through the caller. Any other git failure leaves the files unmeasured against the review: refuse, never let the throw end the hook.
+      if (ctx.gitTimedOut(e)) throw e;
+      r.problem = 'the files changed since the last review could not be read here (no commit to measure from, or git failed) - run review-code again, then write a new receipt with scripts/receipt.js commit';
+      r.branch = 'review-unread';
+      return r;
+    }
     if (late.length) {
       const one = late.length === 1;
       const shown = late.slice(0, 5).map((f) => f.rel).join(', ') + (late.length > 5 ? `, and ${late.length - 5} more` : '');
