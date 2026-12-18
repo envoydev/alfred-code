@@ -43,7 +43,7 @@ function shippedTemplates(): AskTemplate[]
     const found: AskTemplate[] = [];
     for (const file of ['stack', 'setup-plugin'].flatMap((dir) => markdownFiles(path.join(ROOT, dir))))
         for (const block of askBlocks(fs.readFileSync(file, 'utf8')))
-            found.push({ where: path.relative(ROOT, file), question: block.question, options: block.options.map((o) => ({ label: o.label, description: o.why })) });
+            found.push({ where: path.relative(ROOT, file).split(path.sep).join('/'), question: block.question, options: block.options.map((o) => ({ label: o.label, description: o.why })) });
     return found;
 }
 function userStepDenial(...questions: AskTemplate[]): boolean
