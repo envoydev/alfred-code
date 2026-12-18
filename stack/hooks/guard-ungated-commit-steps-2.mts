@@ -337,8 +337,9 @@ export function answeredWaiver(ctx: UngatedCommitContext, line: string | null | 
   if (!WAIVER_WORDS.test(label)) return { problem: `the answered: waiver (${JSON.stringify(label).slice(0, 60)}) skips no review - its label names the skip ('Skip the review and commit')` };
   if (!answeredAt(ctx, label)) return { problem: `the answered: waiver (${JSON.stringify(label).slice(0, 60)}) matches no ask answered in this session${answerHint(ctx)}` };
   if (!answeredAt(ctx, label, true)) return { problem: 'the answered: waiver was picked by no person (a hook gave that answer) - a skipped review needs the user' };
-  let nobody = false;
-  try { nobody = prelude().unattended(ctx.payload); } catch { nobody = false; }
+  // fail closed: a throw, or a prelude with no unattendedStrict, reads as nobody present (a skipped review needs the user)
+  let nobody = true;
+  try { nobody = prelude().unattendedStrict(ctx.payload); } catch { nobody = true; }
   if (nobody) return { problem: 'the answered: waiver was given while auto-run is on or in print mode (auto-mode answers its own Recommended option) - a skipped review needs the user' };
   return { problem: null };
 }

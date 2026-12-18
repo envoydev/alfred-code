@@ -2879,6 +2879,40 @@ test('D25: a skip label a hook answered is no waiver; the user\'s is; the answer
   assert.match(refused.stderr, /picked by no person/);
 });
 
+// ---- item 5 (deferred limits): the unattended check in answeredWaiver reads a failure as nobody present ----
+// D25's runOlder as a top-level helper: runs a hook file from a copied hooks folder, same signature as runIn.
+const runOlderIn = (folder: string) => (hook: string, payload: Payload, opts: RunOpts): HookRun =>
+  legacyBlock(spawnSync(process.execPath, [path.join(folder, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));
+
+test('item 5: unattendedStrict reads a throw inside the check as nobody present; unattended keeps reading it as present', async () => {
+  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const broken = new Proxy({}, { get() { throw new Error('env read failed'); } }) as NodeJS.ProcessEnv;
+  assert.equal(host.unattended({}, broken), false);
+  assert.equal(host.unattendedStrict({}, broken), true);
+  assert.equal(host.unattendedStrict({}, {}), false, 'a clean read with nobody away is presence');
+});
+test('item 5: a user-picked answered: waiver is refused under a prelude without unattendedStrict, and passes with it', () => {
+  const { dir } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\nnext\n');
+  spawnSync('git', ['-C', dir, 'commit', '-qam', 'next'], { encoding: 'utf8' });
+  const SKIP = 'Skip the review and push';
+  const tpOf = (name: string, source: string, label = SKIP, q = 'Push without the review?') => writeTranscript(dir, name, [{ type: 'user', timestamp: '2026-11-13T10:00:00Z',
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'w1', content: 'answered' }] }, ...userPick(source), toolUseResult: { answers: { [q]: label } } }]);
+  const waive = (tp: string, run = runIn) => { writeReceipt(dir, 'PUSH-GATE', `WAIVED - answered: ${SKIP}\n`);
+    return run('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: 'git push' }, transcript_path: tp }, { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir }); };
+  assert.equal(waive(tpOf('i5-intact', 'user_temporary')).status, 0, 'intact prelude, user present: as today');
+  const older = fs.mkdtempSync(path.join(TMP, 'no-strict-'));
+  fs.cpSync(HOOKS, older, { recursive: true });
+  const file = path.join(older, 'hook-prelude.mts');
+  const text = fs.readFileSync(file, 'utf8');
+  const without = text.replace(/(export \{[^}]*?)\bunattendedStrict\b,?\s*([^}]*\} from)/, '$1$2');
+  assert.notEqual(without, text, 'the copy lost its unattendedStrict export');
+  fs.writeFileSync(file, without);
+  const r = waive(tpOf('i5-older', 'user_temporary'), runOlderIn(older));
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /the answered: waiver was given while auto-run is on or in print mode/);
+});
+
 // ---- review proof 3.12: what a receipt write proves - the pipe cases (A) and the kind cases (B) ----
 // A consuming project's commit was refused after its review: the receipt writer ran through `| tail -n 3`, which cut
 // the `wrote ... COMMIT-GATE` line, and an earlier receipt had closed every open review whatever it named. The receipt

@@ -134,18 +134,27 @@ export function printMode(input?: Payload | null, env: Env = process.env): boole
     }
     catch { return false; }
 }
+// The unattended read itself: it throws where a read fails, and each caller below says what a throw means.
+function presenceRead(input?: Payload | null, env?: Env): boolean
+{
+    const source = env || process.env;
+    if (String(source.ALFRED_CODE_UNATTENDED || '').trim() === '1') return true;
+    // Auto-run alone is no absence (card item 11, a field session: three Stops judged 'nobody at the terminal' 28 s to 74 s
+    // after the user typed): a live stamp reads as away only once the user's newest typed prompt is AWAY_AFTER_MS old.
+    if (autoStampLive(input, source)) return userAway(input);
+    return printMode(input, source);
+}
+// A failed read counts as someone present: every hook but the commit gate's answered: waiver keeps this default.
 export function unattended(input?: Payload | null, env?: Env): boolean
 {
-    try
-    {
-        const source = env || process.env;
-        if (String(source.ALFRED_CODE_UNATTENDED || '').trim() === '1') return true;
-        // Auto-run alone is no absence (card item 11, a field session: three Stops judged 'nobody at the terminal' 28 s to 74 s
-        // after the user typed): a live stamp reads as away only once the user's newest typed prompt is AWAY_AFTER_MS old.
-        if (autoStampLive(input, source)) return userAway(input);
-        return printMode(input, source);
-    }
+    try { return presenceRead(input, env); }
     catch { return false; }
+}
+// A failed read counts as nobody present: a skipped review needs the user, so the answered: waiver fails closed.
+export function unattendedStrict(input?: Payload | null, env?: Env): boolean
+{
+    try { return presenceRead(input, env); }
+    catch { return true; }
 }
 // GATE 6. The payload alone says the host: Cursor sends `cursor_version`, and its event names are camelCase
 // (`preToolUse`, `stop`) where Claude Code's are PascalCase. Anything else, junk included, is Claude.
