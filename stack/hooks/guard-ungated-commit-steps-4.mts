@@ -11,6 +11,25 @@ import { git, receiptRead, receiptWrite, quoteTyped, reviewsNamed } from './guar
 import { changedSince, editedAfterReview, batchProblem, receiptOpts, sessionStartMs, commitScope, commitSet, commitSetOn, barBase, emptyTree } from './guard-ungated-commit-steps-3.mts';
 import { findingsProblem } from './guard-ungated-commit-findings.mts';
 
+// A first-commit receipt names the branch it was written for (`unborn-branch:`), since `git checkout --orphan` brings the
+// empty-tree head: back on another branch. A receipt with no such line comes from an older writer: it holds only while the
+// repository has no ref with a commit. Each failed read refuses, naming the read; a timeout is the gate's refusal.
+const unbornGit = (ctx: UngatedCommitContext, args: string[]): string => execFileSync(...ctx.gitSafe(args, { cwd: ctx.root, timeout: ctx.gitTimeout(), stdio: ['ignore', 'pipe', 'ignore'] })).toString().trim();
+function unbornBranchProblem(ctx: UngatedCommitContext, named: string | null): string | null {
+  let now = '';
+  try { now = unbornGit(ctx, ['symbolic-ref', '--short', 'HEAD']); } catch (e) { if (ctx.gitTimedOut(e)) throw e; now = ''; }
+  if (!now) return 'the branch HEAD names could not be read (git symbolic-ref --short HEAD failed) - the first-commit receipt cannot be matched to it';
+  if (named !== null) {
+    return named.trim() === now ? null : `unborn-branch: ${named.trim()} is not the branch HEAD names now (${now}) - this receipt was written for another first commit; write it again with scripts/receipt.js`;
+  }
+  let refs = '';
+  try { refs = unbornGit(ctx, ['for-each-ref', '--count=1', 'refs/']); } catch (e) {
+    if (ctx.gitTimedOut(e)) throw e;
+    return 'the refs could not be read (git for-each-ref failed) - a receipt with no unborn-branch: line cannot be matched to this first commit';
+  }
+  return refs ? 'this receipt carries no unborn-branch: line and the repository already holds a commit - write the receipt again with scripts/receipt.js; if this refusal repeats, run /alfred-code:update to refresh the habits-commit-checkpoint skill' : null;
+}
+
 // One judge, two routes. The receipt written as its own file and the receipt written inside the
 // same command as the act are the SAME document, so they answer to the same contract - otherwise
 // the atomic shape (which this gate accepts by design) is a hole straight through every clause.
@@ -142,6 +161,10 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   if (unborn && !unborn.startsWith(h)) {
     r.problem = `head: ${head} is not the empty tree (${unborn.slice(0, 12)}) this repo's first commit is measured against - the repository holds no commit yet, so write head: with scripts/receipt.js`;
     return r;
+  }
+  if (unborn) {
+    const branchProblem = unbornBranchProblem(ctx, field('unborn-branch'));
+    if (branchProblem) { r.problem = branchProblem; return r; }
   }
   if (realHead && !realHead.startsWith(h) && !h.startsWith(realHead)) {
     // One receipt covers a reviewed BATCH (habits-commit-checkpoint: clear it 'after the LAST commit'): commit 1 moves

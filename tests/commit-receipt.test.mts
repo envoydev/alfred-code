@@ -88,6 +88,53 @@ test('an unborn repository: the receipt names the empty tree, the guard takes it
   assert.match(later.stderr, /head: .* is not this repo's HEAD/);
 });
 
+const branchOf = (dir: string) => spawnSync('git', ['-C', dir, 'symbolic-ref', '--short', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+const receiptFile = (dir: string) => path.join(dir, '.alfred', 'state', 'approvals', 'COMMIT-GATE');
+// A repository with no commit and three staged forty-line files, as the unborn test above builds it.
+function unbornRepo() {
+  const dir = fs.mkdtempSync(path.join(TMP, 'unborn-'));
+  const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
+  for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.writeFileSync(path.join(dir, f), forty());
+  git('add', '-A');
+  return { dir, git };
+}
+
+test('item 3: an unborn receipt names its branch; after git checkout --orphan it is refused, and one written on the orphan passes', () => {
+  const { dir, git } = unbornRepo();
+  assert.equal(helper(dir, COMMIT).status, 0);
+  const main = branchOf(dir);
+  assert.match(receiptOf(dir), new RegExp(`^unborn-branch: ${main}$`, 'm'));
+  assert.equal(guard(dir, 'git commit -m feat').status, 0);
+  git('commit', '-qm', 'feat'); git('checkout', '-q', '--orphan', 'other');
+  const reused = guard(dir, 'git commit -m again');
+  assert.equal(reused.status, 2);
+  assert.match(reused.stderr, new RegExp(`unborn-branch: ${main} is not the branch HEAD names now \\(other\\)`));
+  assert.equal(helper(dir, COMMIT).status, 0);
+  const again = guard(dir, 'git commit -m again');
+  assert.equal(again.status, 0, again.stderr);
+});
+test('item 3: an old-shape receipt passes in a fresh repository and is refused after an orphan checkout, naming /alfred-code:update', () => {
+  const { dir, git } = unbornRepo();
+  assert.equal(helper(dir, COMMIT).status, 0);
+  const old = receiptOf(dir).replace(/^unborn-branch: .*\n/m, '');
+  fs.writeFileSync(receiptFile(dir), old);
+  const fresh = guard(dir, 'git commit -m feat');
+  assert.equal(fresh.status, 0, fresh.stderr);
+  git('commit', '-qm', 'feat'); git('checkout', '-q', '--orphan', 'other');
+  fs.writeFileSync(receiptFile(dir), old);
+  const r = guard(dir, 'git commit -m again');
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /write the receipt again with scripts\/receipt\.js; if this refusal repeats, run \/alfred-code:update/);
+});
+test('item 3: a receipt with CRLF line ends names the same branch', () => {
+  const { dir } = unbornRepo();
+  assert.equal(helper(dir, COMMIT).status, 0);
+  fs.writeFileSync(receiptFile(dir), receiptOf(dir).replace(/\n/g, '\r\n'));
+  const r = guard(dir, 'git commit -m feat');
+  assert.equal(r.status, 0, r.stderr);
+});
+
 test('nothing staged: the whole tree, untracked files included - the receipt itself and the docs root left out', () => {
   const { dir } = repo();
   for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.writeFileSync(path.join(dir, f), forty());
