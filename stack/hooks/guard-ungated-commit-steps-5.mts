@@ -8,7 +8,7 @@ import type { CommitMatch, Finding } from './guard-ungated-commit-types.mts';
 import { SCAN_LIMIT, headerName, prelude } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { git } from './guard-ungated-commit-steps-1.mts';
-import { sessionStart, ledgerRows } from './guard-ungated-commit-steps-4.mts';
+import { sessionStart, ledgerRows, pinUnbornStart } from './guard-ungated-commit-steps-4.mts';
 import { lineFinding, commitScope, measure, commitSet, barBase, commitSetOn } from './guard-ungated-commit-steps-3.mts';
 const require = createRequire(import.meta.url);
 
@@ -28,8 +28,10 @@ export function barSet(ctx: UngatedCommitContext) {
   const base0 = barBase(ctx);
   if (base0 !== 'HEAD') {
     // No commit yet: nothing earlier in the session to count, so the commit's own set against the empty tree is the bar.
+    // The empty tree stays the row's base and the session's pinned start, so the slices that follow count from it.
     const first = commitSetOn(ctx, base0);
-    ctx.barSetCache = { top: first.top, tracked: new Map(first.tracked), untracked: first.untracked, own: first, head: '', base: '', amendOf: null };
+    ctx.barSetCache = { top: first.top, tracked: new Map(first.tracked), untracked: first.untracked, own: first, head: '', base: base0, amendOf: null };
+    pinUnbornStart(ctx, base0);
     return ctx.barSetCache;
   }
   const since = sessionStart(ctx);

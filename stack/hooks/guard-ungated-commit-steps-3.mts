@@ -434,6 +434,11 @@ export function barBase(ctx: UngatedCommitContext): string {
   try { git(ctx, 'rev-parse --verify -q HEAD'); return 'HEAD'; } catch (e) {
     if (ctx.gitTimedOut(e) || !ctx.gitTop) throw e;
   }
+  return emptyTree(ctx);
+}
+
+// The empty tree's id in this repository's object format (sha1 or sha256). Throws like `barBase`: the caller refuses the call as unmeasured.
+export function emptyTree(ctx: UngatedCommitContext): string {
   return execFileSync(...ctx.gitSafe(['hash-object', '-t', 'tree', '--stdin'], { cwd: ctx.root, input: '', timeout: ctx.gitTimeout(), stdio: ['pipe', 'pipe', 'ignore'] })).toString().trim();
 }
 

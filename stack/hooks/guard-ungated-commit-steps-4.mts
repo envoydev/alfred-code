@@ -4,11 +4,11 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import type { BarSet, CommitMatch, ReceiptOpts, Verdict } from './guard-ungated-commit-types.mts';
-import { CONSENT_QUOTE_CAP, FOREIGN_HINT, MAX_RECEIPT_AGE_MS, QUOTED, SHA_RE, WAIVER_WORDS, consentIn, foreignQuote, prelude, proseOnly, receiptRoute } from './guard-ungated-commit-receipts.mts';
+import { CONSENT_QUOTE_CAP, EMPTY_TREE_IDS, FOREIGN_HINT, MAX_RECEIPT_AGE_MS, QUOTED, SHA_RE, WAIVER_WORDS, consentIn, foreignQuote, prelude, proseOnly, receiptRoute } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, reviewsNotRun, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted } from './guard-ungated-commit-steps-2.mts';
 import { git, receiptRead, receiptWrite, quoteTyped, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
-import { changedSince, editedAfterReview, batchProblem, receiptOpts, sessionStartMs, commitScope, commitSet, commitSetOn, barBase } from './guard-ungated-commit-steps-3.mts';
+import { changedSince, editedAfterReview, batchProblem, receiptOpts, sessionStartMs, commitScope, commitSet, commitSetOn, barBase, emptyTree } from './guard-ungated-commit-steps-3.mts';
 import { findingsProblem } from './guard-ungated-commit-findings.mts';
 
 // One judge, two routes. The receipt written as its own file and the receipt written inside the
@@ -363,15 +363,41 @@ export function readReceipt(ctx: UngatedCommitContext, name: string, notBeforeMs
 // With no record (the history hook off) the ledger pins its own start - HEAD at the session's first judged commit, a
 // `{"start"}` row - so a staged one-liner beside unrelated work is still this commit alone (re-verify 3 R3-m9). With no
 // session in the payload, or a start that shares no history with HEAD, the bar is the whole tree, as it always was.
+// A session that began on an unborn HEAD has no start sha: its record holds `startSha: ''`, and the start is the empty tree
+// when no commit reachable from HEAD is older than the record's `startedAt` (a record with no usable `startedAt` keeps the
+// per-commit bar). With no record, the ledger pins the empty tree at the first judged commit (`pinUnbornStart`).
 export function sessionStart(ctx: UngatedCommitContext) {
   const sid = String(ctx.payload.session_id || '').replace(/[^\w.-]/g, '_');
   if (!sid) return null;
   let sha = '';
-  const record = ctx.layout ? ctx.layout.findState(ctx.projectDir || ctx.root, 'history', `${sid}.json`) : path.resolve(ctx.projectDir || ctx.root, ctx.docsRoot, 'history', `${sid}.json`);
-  try { sha = String(JSON.parse(fs.readFileSync(record, 'utf8')).startSha || ''); } catch { sha = pinnedStart(ctx); }
+  let startedAt = '';
+  let recorded = false;
+  try {
+    const rec = JSON.parse(fs.readFileSync(historyRecord(ctx), 'utf8'));
+    sha = String(rec.startSha || ''); startedAt = String(rec.startedAt || ''); recorded = true;
+  } catch { sha = pinnedStart(ctx); }
+  if (recorded && sha === '' && Number.isFinite(Date.parse(startedAt))) sha = unbornSessionStart(ctx, startedAt);
   if (!SHA_RE.test(sha)) return null;
+  if (EMPTY_TREE_IDS.has(sha)) return sha;
   try { git(ctx, `merge-base --is-ancestor ${sha} HEAD`); return sha; } catch { /* rewritten, or elsewhere */ }
   try { const base = git(ctx, `merge-base ${sha} HEAD`); return SHA_RE.test(base) ? base : null; } catch { return null; }
+}
+
+// The record history-session.js pins for this session; its pre-2.8.0 spelling where an older hook wrote it.
+export const historyRecord = (ctx: UngatedCommitContext): string => {
+  const sid = String(ctx.payload.session_id || '').replace(/[^\w.-]/g, '_');
+  return ctx.layout ? ctx.layout.findState(ctx.projectDir || ctx.root, 'history', `${sid}.json`) : path.resolve(ctx.projectDir || ctx.root, ctx.docsRoot, 'history', `${sid}.json`);
+};
+
+// The empty tree where the record's session began before every commit HEAD reaches, else '' (the per-commit bar). A read that
+// fails leaves '' - today's bar - and one that timed out re-throws, so the gate refuses the call.
+function unbornSessionStart(ctx: UngatedCommitContext, startedAt: string): string {
+  try {
+    const older = execFileSync(...ctx.gitSafe(['rev-list', '-1', `--before=${new Date(Date.parse(startedAt)).toISOString()}`, 'HEAD'], {
+      cwd: ctx.root, timeout: ctx.gitTimeout(), stdio: ['ignore', 'pipe', 'ignore'],
+    })).toString().trim();
+    return older ? '' : emptyTree(ctx);
+  } catch (e) { if (ctx.gitTimedOut(e)) throw e; return ''; }
 }
 
 const sessionId = (ctx: UngatedCommitContext) => String(ctx.payload.session_id || '').replace(/[^\w.-]/g, '_');
@@ -394,6 +420,25 @@ function pinnedStart(ctx: UngatedCommitContext) {
     sweepLedgers(ctx);
     return head;
   } catch { return ''; }
+}
+
+// Pins the empty tree as this session's start in the trivial ledger, for a session that begins on an unborn HEAD: its first
+// commit is measured against the empty tree, and the later ones count from it. Nothing is pinned with no session id, where the
+// history record already names a start, or where the ledger already holds one. A write failure only loosens the bar back to
+// the per-commit one, as `recordTrivial`'s does.
+export function pinUnbornStart(ctx: UngatedCommitContext, tree: string): void {
+  if (!sessionId(ctx)) return;
+  try { if (typeof JSON.parse(fs.readFileSync(historyRecord(ctx), 'utf8')).startSha === 'string') return; } catch { /* no usable record */ }
+  let text = '';
+  try { text = fs.readFileSync(trivialLedger(ctx), 'utf8'); } catch { /* no ledger yet */ }
+  for (const line of text.split('\n')) {
+    try { const row = JSON.parse(line); if (row && SHA_RE.test(String(row.start))) return; } catch { /* a torn row */ }
+  }
+  try {
+    fs.mkdirSync(path.dirname(trivialLedger(ctx)), { recursive: true });
+    fs.appendFileSync(trivialLedger(ctx), `${JSON.stringify({ start: tree })}\n`);
+    sweepLedgers(ctx);
+  } catch { /* an unwritable ledger only loosens the bar */ }
 }
 
 export function ledgerRows(ctx: UngatedCommitContext, head: string, since: string) {

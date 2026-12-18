@@ -330,6 +330,12 @@ export function harnessRow(text: string) { try { return prelude().harnessPrompt(
 export const INDEX_MOVER = new Set((['rm', 'mv', 'apply', 'am', 'stash', 'checkout', 'restore', 'reset', 'read-tree', 'update-index', 'merge', 'pull',
   'rebase', 'cherry-pick', 'revert'] as Array<string | null>));
 export const SHA_RE = /^[0-9a-f]{7,64}$/;
+// The empty tree's id in each object format (sha1, then sha256): what a session that began on an unborn HEAD measures from.
+// Source: `git hash-object -t tree --stdin </dev/null`, run in a repository of each format.
+export const EMPTY_TREE_IDS: ReadonlySet<string> = new Set([
+  '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
+  '6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321',
+]);
 // A name from a `+++ ` header: git ends a name holding a space with a TAB, and C-quotes one holding a
 // quote, a backslash or a control character (core.quotePath=false keeps every other byte as written).
 export function headerName(raw: string) {
