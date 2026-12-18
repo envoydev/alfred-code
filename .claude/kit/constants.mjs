@@ -266,7 +266,7 @@ export const FINDING_SEVERITY = Object.freeze({ blocker: 'BLOCKER', material: 'M
 // A graded round must rise by this many points over the one before, and this many points must be closable, for the loop to go on.
 export const MIN_ROUND_RISE = 5;
 export const MIN_CLOSABLE_POINTS = 5;
-// In level mode a round is progress when its total is this many points over the best total before it.
+// In level mode a round is progress when its total is this many points over the best total before it - while that best is under the pass score.
 export const MIN_NEW_BEST_GAIN = 1;
 export const SCORING_LINE_SEPARATOR = ' - ';
 export const SCORING_COUNT_LABEL = Object.freeze({ rounds: 'rounds', stall: 'stall' });

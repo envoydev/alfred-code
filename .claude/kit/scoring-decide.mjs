@@ -7,7 +7,9 @@
 //
 //   rounds mode: pass, pass-with-fixes, then stopped at the first of the rounds cap, a rise of under 5, a ceiling
 //     under the pass score, under 5 points closable - else revise.
-//   level mode: pass, then stopped once `scoringStall` graded rounds in a row brought no new best - else revise.
+//   level mode: pass, then stopped once `scoringStall` graded rounds in a row brought no progress - else revise. A round is
+//     progress when it holds fewer open BLOCKERs or MATERIALs than any round before it, or beats a best total that is under the
+//     pass score; a clean draft whose ceiling is under the pass score cannot get better, so it is never progress.
 //
 // The same file holds the pure parts of the script: the arguments and the scores file's text checked and turned into values.
 //
@@ -26,19 +28,31 @@ function bestRound(rounds)
     return rounds.reduce((best, round) => (round.total >= best.total ? round : best));
 }
 
-// The graded rounds in a row, counted back from the newest, that brought no new best (level mode). A round is progress when
-// its total is MIN_NEW_BEST_GAIN or more over the best total before it, or when it holds fewer open MATERIAL findings than
-// any round before it. The run's first round is never counted.
-function stallCount(rounds)
+const hasNothingOpen = (round) => openCount(round, FINDING_SEVERITY.blocker) === 0
+    && openCount(round, FINDING_SEVERITY.material) === 0;
+
+// A round that cannot get better: nothing open, a total under the pass score, and a ceiling under the pass score too.
+const isUnreachable = (round, { passScore, ceiling }) => hasNothingOpen(round) && round.total < passScore && ceiling < passScore;
+
+// The graded rounds in a row, counted back from the newest, that brought no progress (level mode). A round is progress when it
+// holds fewer open BLOCKERs, or fewer open MATERIALs, than any round before it, or when the best total before it is under
+// `passScore` and its total is MIN_NEW_BEST_GAIN or more over that best. While the newest round is unreachable, so is each
+// earlier one with the same state: the scores file keeps no ceiling per round, so the newest ceiling judges them all.
+// The run's first round is never counted.
+function stallCount(rounds, { passScore, ceiling })
 {
+    const judgeByCeiling = isUnreachable(rounds.at(-1), { passScore, ceiling });
     let count = 0;
     for (let index = rounds.length - 1; index >= 1; index--)
     {
+        const round = rounds[index];
+        if (judgeByCeiling && isUnreachable(round, { passScore, ceiling })) { count++; continue; }
         const earlier = rounds.slice(0, index);
-        const bestTotal = Math.max(...earlier.map((round) => round.total));
-        const fewestMaterials = Math.min(...earlier.map((round) => openCount(round, FINDING_SEVERITY.material)));
-        const isProgress = rounds[index].total >= bestTotal + MIN_NEW_BEST_GAIN
-            || openCount(rounds[index], FINDING_SEVERITY.material) < fewestMaterials;
+        const bestTotal = Math.max(...earlier.map((other) => other.total));
+        const fewest = (severity) => Math.min(...earlier.map((other) => openCount(other, severity)));
+        const isProgress = openCount(round, FINDING_SEVERITY.blocker) < fewest(FINDING_SEVERITY.blocker)
+            || openCount(round, FINDING_SEVERITY.material) < fewest(FINDING_SEVERITY.material)
+            || (bestTotal < passScore && round.total >= bestTotal + MIN_NEW_BEST_GAIN);
         if (isProgress) break;
         count++;
     }
@@ -63,14 +77,15 @@ function stopAction(rounds, autoRun)
 
 // `rounds`: the graded rounds of this run, oldest first, each { total, findings: [{ severity }] }. `settings`: { passScore,
 // scoringRounds, scoringEnd, scoringStall, autoRun } with numbers and a boolean. `ceiling` and `closable`: the points the
-// newest round could reach and could still close. `roundLimit`: a caller's own limit, `bought`: rounds the user added -
-// both rounds mode only. Returns { line, decision, reason, action, used, cap, stall }.
+// newest round could reach and could still close; level mode reads `ceiling` only, for its stall count. `roundLimit`: a
+// caller's own limit, `bought`: rounds the user added - both rounds mode only. Returns { line, decision, reason, action, used,
+// cap, stall }.
 export function decide({ rounds, settings, ceiling = Infinity, closable = Infinity, roundLimit = Infinity, bought = 0 })
 {
     const last = rounds.at(-1);
     const isLevel = settings.scoringEnd === SCORING_END.level;
     const cap = Math.min(settings.scoringRounds, roundLimit) + bought;
-    const stall = isLevel ? stallCount(rounds) : 0;
+    const stall = isLevel ? stallCount(rounds, { passScore: settings.passScore, ceiling }) : 0;
     const blockers = openCount(last, FINDING_SEVERITY.blocker);
     const materials = openCount(last, FINDING_SEVERITY.material);
     const isPass = last.total >= settings.passScore && blockers === 0;
