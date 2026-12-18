@@ -76,7 +76,7 @@ export function clean(t: unknown): string {
 let captureReader: CaptureReader | null | undefined;
 export function scopeOf(value: string): ((target: string) => boolean)[] {
   if (captureReader === undefined) {
-    try { captureReader = require(path.join(import.meta.dirname, '..', 'skills', 'capture-preferences', 'scripts', 'preferences.js')); } catch { captureReader = null; }
+    try { captureReader = require(path.join(import.meta.dirname, '..', 'skills', 'capture-preferences', 'scripts', 'preferences-command.mts')); } catch { captureReader = null; }
   }
   if (!captureReader || typeof captureReader.scopeOf !== 'function') return [];
   try { return captureReader.scopeOf(value).map((x) => x.test); } catch { return []; }

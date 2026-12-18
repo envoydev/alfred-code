@@ -82,7 +82,7 @@ test('only the log-only hook runs async - the tool-usage log - so every guard ca
     assert.ok(asyncFor('instrument-tool-usage.js', 'PreToolUse') && !asyncFor('shell-guards.js', 'PreToolUse'));
 });
 
-test('the block is a valid plugin hooks object: node launcher, timeout 10 (60, 30 and the dispatcher sums for the declared exceptions), plugin-root paths', () => {
+test('the block is a valid plugin hooks object: node launcher, timeout 10 (30 for the start, prompt and Stop events; 60, 30 and the dispatcher sums for the declared exceptions), plugin-root paths', () => {
     for (const [event, blocks] of Object.entries(block))
     {
         assert.ok(Array.isArray(blocks) && blocks.length, `${event} must hold at least one block`);
@@ -96,8 +96,10 @@ test('the block is a valid plugin hooks object: node launcher, timeout 10 (60, 3
                 const script = scriptOf(h).split(' ')[0] ?? '';
                 const expected = event === 'Stop' && /^(check-turn-build|history-session)\.js$/.test(script) ? 60
                     : event === 'PreToolUse' && script === 'guard-ungated-commit.js' ? 30   // the fail-closed MCP row (final review, 2026-12-09)
+                    : event === 'PreToolUse' && script === 'guard-stop-contract.js' ? 20   // room for the 4 s blind-approval wait (ASK_ROW_WAIT_MS)
                     : script === 'shell-guards.js' ? 10 * dispatcher.GUARDS.length
-                    : script === 'file-guards.js' ? 10 * fileDispatcher.GUARDS.length : 10;
+                    : script === 'file-guards.js' ? 10 * fileDispatcher.GUARDS.length
+                    : ['SessionStart', 'SubagentStart', 'UserPromptSubmit', 'Stop'].includes(event) ? 30 : 10;   // W1.1: a loaded machine killed the start hooks at 10
                 assert.strictEqual(h.timeout, expected, `${event} wiring must carry timeout ${expected}: ${launchLine(h)}`);
                 // Exec form (2026-11-05, reversing 2.1.6 M3): no shell starts the hook, so Windows runs node alone, not Git
                 // Bash's launcher, bash and node - three processes a hook, and the bash windows the user saw on every call.
@@ -248,7 +250,7 @@ test('the slash route is UserPromptExpansion, its matcher naming every orchestra
     // branch ends a session's own auto-mode or offers on a gap, and exits, so the slash offer never runs on an ordinary prompt.
     const submit = (block.UserPromptSubmit || []).filter((b) => b.hooks.some((h) => launchLine(h).includes(file)));
     assert.ok(submit.length <= 1, 'at most once on UserPromptSubmit');
-    assert.match(src, /if \(EVENT === 'UserPromptSubmit'\) \{\s*if \(!modePrompt\(\)\) idleGapOffer\(\);\s*process\.exit\(0\);\s*\}/, 'and that route is the mode prompt or the idle gap, then out');
+    assert.match(src, /if \((?:guardFreshSessionStartState\.)?EVENT === 'UserPromptSubmit'\) \{\s*if \(!modePrompt\(\)\) idleGapOffer\(\);\s*process\.exit\(0\);\s*\}/, 'and that route is the mode prompt or the idle gap, then out');
     const orchestrationSource = src.match(/^const ORCHESTRATION = \/(.+)\/;$/m)?.[1];
     assert.ok(orchestrationSource !== undefined, 'the hook declares ORCHESTRATION on its own line');
     const orchestration = new RegExp(orchestrationSource);
@@ -310,6 +312,8 @@ test('only the two dispatchers, the secret guard\'s read row, the MCP commit gat
     // audit 2026-10-30 HK-21: the file dispatcher carries it too; hooks audit 2026-11-19 B6-S3: so does the secret guard's own
     // filesystem-server read row, the same read the file dispatcher refuses on failure
     const secretRead = block.PreToolUse?.find((b) => b.hooks.some((h) => scriptOf(h) === 'guard-secret-value.js'));
+    // T4b: the secret guard's ReadMcpResourceTool row is its second block row - a resource read that cannot be judged is refused like a file-server read
+    const secretResource = block.PreToolUse?.find((b) => b.matcher === 'ReadMcpResourceTool' && b.hooks.some((h) => scriptOf(h) === 'guard-secret-value.js'));
     // the run-dir, layer-table and MCP commit gates (the user's pick, 2026-12-09): the commit gate's own `^mcp__.*` row
     const commitGate = block.PreToolUse?.find((b) => b.hooks.some((h) => scriptOf(h) === 'guard-ungated-commit.js'));
     // the web-command guard's screen row (the plan's ruling): a crash would let a terminal paste through; its record row stays open
@@ -317,18 +321,18 @@ test('only the two dispatchers, the secret guard\'s read row, the MCP commit gat
     const webMcpShell = webRows.find((b) => /PowerShell\|Shell/.test(b.matcher ?? ''));
     const webScreen = webRows.find((b) => b !== webMcpShell);
     assert.deepStrictEqual(flagged.sort(), [`PreToolUse ${dispatcher.MATCHER} block shell-guards.js`, `PreToolUse ${fileDispatcher.MATCHER} block file-guards.js`,
-        `PreToolUse ${secretRead?.matcher} block guard-secret-value.js`, `PreToolUse ${commitGate?.matcher} block guard-ungated-commit.js`,
+        `PreToolUse ${secretRead?.matcher} block guard-secret-value.js`, `PreToolUse ${secretResource?.matcher} block guard-secret-value.js`, `PreToolUse ${commitGate?.matcher} block guard-ungated-commit.js`,
         `PreToolUse ${webScreen?.matcher} block guard-web-command.js`, `PreToolUse ${webMcpShell?.matcher} block guard-web-command.js`].sort());
     const core = JSON.stringify(JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'plugin-entries.json'), 'utf8')));
-    // The generated entry carries it on eight rows: the two dispatchers, the secret guard's read row, the commit gate's MCP row, the
+    // The generated entry carries it on nine rows: the two dispatchers, the secret guard's read row and its ReadMcpResourceTool row, the commit gate's MCP row, the
     // web-command guard's screen row and MCP shell row, and the two Bash rows of the setup-plugin gates (run-dir-gate, guard-layer-table). The
     // layer-table's AskUserQuestion rows keep none.
-    assert.strictEqual((core.match(/"onFailure":"block"/g) || []).length, 8, 'the generated entry carries it on eight rows');
+    assert.strictEqual((core.match(/"onFailure":"block"/g) || []).length, 9, 'the generated entry carries it on nine rows');
     const entry = (JSON.parse(core) as { entries: { hooks: Record<string, { matcher?: string; hooks: { args?: string[]; onFailure?: string; timeout?: number }[] }[]> }[] }).entries[0];
     const blocking = Object.entries(entry?.hooks ?? {}).flatMap(([event, groups]) => groups.flatMap((g) => g.hooks.filter((h) => h.onFailure === 'block')
         .map((h) => `${event} ${g.matcher} ${(h.args ?? []).join(' ').replace(/^\$\{CLAUDE_PLUGIN_ROOT\}\/(stack|setup-plugin)\/hooks\//, '')}`)));
     assert.deepStrictEqual(blocking.sort(), [`PreToolUse ${dispatcher.MATCHER} shell-guards.js`, `PreToolUse ${fileDispatcher.MATCHER} file-guards.js`,
-        `PreToolUse ${secretRead?.matcher} guard-secret-value.js`, 'PreToolUse ^mcp__.* guard-ungated-commit.js', 'PreToolUse Bash guard-layer-table.js', 'PreToolUse Bash run-dir-gate.js',
+        `PreToolUse ${secretRead?.matcher} guard-secret-value.js`, `PreToolUse ${secretResource?.matcher} guard-secret-value.js`, 'PreToolUse ^mcp__.* guard-ungated-commit.js', 'PreToolUse Bash guard-layer-table.js', 'PreToolUse Bash run-dir-gate.js',
         `PreToolUse ${webScreen?.matcher} guard-web-command.js`, `PreToolUse ${webMcpShell?.matcher} guard-web-command.js`].sort());
     const askRows = (entry?.hooks.PreToolUse ?? []).filter((g) => g.matcher === 'AskUserQuestion').flatMap((g) => g.hooks);
     assert.ok(askRows.length > 0 && askRows.every((h) => h.onFailure === undefined), 'the layer-table AskUserQuestion rows keep the default');

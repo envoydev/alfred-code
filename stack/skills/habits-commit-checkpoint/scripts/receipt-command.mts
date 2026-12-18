@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // receipt.js - write the COMMIT-GATE / PUSH-GATE receipt the guard-ungated-commit hook reads, with every field git
-// can state filled from git: `head:` is the live HEAD, `spec:` counts and names the files the act takes in, and the
+// can state filled from git: `head:` is the live HEAD (the empty tree's id while the repository holds no commit yet), `spec:` counts and names the files the act takes in, and the
 // `format:` / `security:` lines carry that same count. Only the judgment lines come from the caller. Hand-written
 // receipts were refused 37 times in 3 weeks for those mechanical fields alone - a spec count off by the files the
 // commit takes in (12), a review claiming security with no security: line (16), a head: another commit had moved
@@ -11,9 +11,13 @@
 //        --probe "<what ran, or NOT RUN - reason>" --format "<format check command, or none>" --findings "<count or none>"
 //        [--security "<categories checked and verdicts>"] [--carried "<cycle id>, reviewed <date>"]
 //        [--paths <path>... | --all | --tree] [--dry-run]
-//   node receipt.js push --verified "<what is published>" (--authorized | --answered) --probe "<...>" [--scope "<...>"]
+//   node receipt.js push --verified "<what is published>" (--authorized | --answered) --probe "<...>" --findings "<count or none>" [--scope "<...>"]
 //   node receipt.js commit|push --waived "<the user's words skipping the review>"
 //   node receipt.js clear commit|push
+// --findings reads `none` or `<n> BLOCKER, <m> MATERIAL, <k> MINOR`; free text is refused. A BLOCKER or MATERIAL count above 0 is
+// written only on --answered with the exact label `Commit with the findings named` (commit) or `Push with the findings named`
+// (push); typed words (--authorized) never waive a finding. A commit with such a count appends `<ISO time> <blocker> <material>` to
+// COMMIT-FINDINGS beside the receipts; a push sums that ledger and refuses a --findings below the sum; `clear push` empties it once nothing is ahead of the upstream.
 // The commit set: the index, plus the changes under --paths (a `git add <paths>` or `git commit <paths>` the act runs),
 // or plus every tracked change with --all (`git commit -a`); with nothing staged and no flag, the whole tree. The
 // docs root, the data root's state/ (where the receipt lives, `<data root>/state/approvals/`) and statistics/, and what
@@ -28,6 +32,9 @@ const ENTRY_FILE = fileURLToPath(new URL('./receipt.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 
 const SHOWN = 8;
+// The only consent that carries an open BLOCKER or MATERIAL, per gate; the ledger of the commits' open counts sits beside the receipts.
+const FINDINGS_LABEL: Record<string, string> = { commit: 'Commit with the findings named', push: 'Push with the findings named' };
+const LEDGER = 'COMMIT-FINDINGS';
 const MANIFESTS = ['package.json', 'pom.xml', 'go.mod', 'Cargo.toml', 'pyproject.toml', 'build.gradle', 'build.gradle.kts'];
 
 // The flags of a call: the named ones the code reads, and any other `--name value` the parser keeps under its name.
@@ -141,9 +148,9 @@ function preExisting(ctx: Ctx, head: string): Set<string> {
 }
 
 // The files this commit takes in, repo-relative, as the guard's measure() reads them.
-function commitFiles(ctx: Ctx, args: Args, head: string): string[] {
+function commitFiles(ctx: Ctx, args: Args, from: { base: string, head: string }): string[] {
   const keep = (f: string) => f && !ctx.ownPrefixes.some((p) => f.startsWith(p));
-  const before = preExisting(ctx, head);
+  const before = preExisting(ctx, from.head);
   const set = new Set<string>();
   const diff = (base: string[], paths: string[]): void => { for (const f of lines(ctx.git(['diff', ...base, '--name-only', '-z', ...(paths.length ? ['--', ...paths] : [])]), '\0')) if (keep(f)) set.add(f); };
   const others = (paths: string[]): void => { for (const f of lines(ctx.git(['ls-files', '-z', '--full-name', '--others', '--exclude-standard', ...(paths.length ? ['--', ...paths] : [])]), '\0')) if (keep(f) && !before.has(f)) set.add(f); };
@@ -151,9 +158,9 @@ function commitFiles(ctx: Ctx, args: Args, head: string): string[] {
   const cwd = real(process.cwd());
   const paths = args.paths.map((p) => path.relative(ctx.top, path.resolve(cwd, p)).split(path.sep).join('/') || '.');
   diff(['--cached'], []);
-  if (args.tree || (!set.size && !args.all && !paths.length)) { diff(['HEAD'], []); others([]); }
-  else if (args.all) diff(['HEAD'], []);
-  else if (paths.length) { diff(['HEAD'], paths); others(paths); }
+  if (args.tree || (!set.size && !args.all && !paths.length)) { diff([from.base], []); others([]); }
+  else if (args.all) diff([from.base], []);
+  else if (paths.length) { diff([from.base], paths); others(paths); }
   return [...set].sort();
 }
 
@@ -184,6 +191,42 @@ function projectOf(ctx: Ctx, f: string): string | null {
   } catch { return null; }
 }
 
+// A findings value as counts: `none`, or each `<n> BLOCKER|MATERIAL|MINOR` read (case-insensitive, the number before the word).
+// Null (refused) for free text, and for a digit the severities do not explain (`2 CRITICAL` is not 0 open).
+export function parseFindings(v: string): { blocker: number; material: number } | null {
+  const text = String(v ?? '').trim();
+  if (/^none$/i.test(text)) return { blocker: 0, material: 0 };
+  const sum = { blocker: 0, material: 0 };
+  let seen = false;
+  const rest = text.replace(/(\d+)\s*(BLOCKER|MATERIAL|MINOR)S?\b/gi, (_all, n: string, word: string) => {
+    seen = true;
+    const w = word.toLowerCase();
+    if (w === 'blocker' || w === 'material') sum[w] += Number(n);
+    return ' ';
+  });
+  // a severity word left over (a count in words or other digits) is a count this parse missed: refuse, never read it as 0
+  return seen && !/\d|BLOCKER|MATERIAL/i.test(rest) ? sum : null;
+}
+const openOf = (c: { blocker: number; material: number }): string => `${c.blocker} BLOCKER, ${c.material} MATERIAL`;
+
+// The commits' open counts since the last push: one `<ISO time> <blocker> <material>` row each. Only a file that is truly
+// absent (ENOENT) reads as none; any other read error or a row that does not parse refuses, as a guard must.
+function ledgerSum(ctx: Ctx): { blocker: number; material: number } {
+  const file = path.join(ctx.approvalsAbs, LEDGER);
+  let text: string;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return { blocker: 0, material: 0 };
+    return fail(`${LEDGER} cannot be read (${(e as NodeJS.ErrnoException).code ?? 'error'}) - fix or remove ${file}; the push cannot know the open findings`);
+  }
+  const sum = { blocker: 0, material: 0 };
+  for (const row of lines(text)) {
+    const m = /^\S+ (\d+) (\d+)$/.exec(row);
+    if (!m) return fail(`${LEDGER} holds a row that does not read '<time> <blocker> <material>' - fix or remove ${file}; the push cannot know the open findings`);
+    sum.blocker += Number(m[1]); sum.material += Number(m[2]);
+  }
+  return sum;
+}
+
 const named = (files: string[]): string => (files.length ? ` - ${files.slice(0, SHOWN).join(', ')}${files.length > SHOWN ? `, and ${files.length - SHOWN} more` : ''}` : '');
 // The user's words in quotes the guard reads: double quotes, or curly ones when the words hold a double quote.
 const quote = (words: string): string => (words.includes('"') ? `“${words}”` : `"${words}"`);
@@ -194,11 +237,29 @@ function build(gate: string, args: Args, ctx: Ctx): { body: string; files: strin
     if (!lead(args.waived)) fail('--waived needs the user\'s own words that skip the review');
     return { body: `WAIVED - ${quote(lead(args.waived))}\n`, files: [] };
   }
-  const missing = ['verified', 'probe', ...(gate === 'commit' ? ['format', 'findings'] : [])].filter((k) => !lead(args[k]));
+  const missing = ['verified', 'probe', 'findings', ...(gate === 'commit' ? ['format'] : [])].filter((k) => !lead(args[k]));
   if (!lead(args.authorized) && !lead(args.answered)) missing.push('authorized (or answered)');
   if (missing.length) fail(`missing ${missing.map((k) => `--${k.split(' ')[0]}`).join(', ')} - the guard refuses a receipt without ${missing.length > 1 ? 'them' : 'it'}`);
+  const counts = parseFindings(lead(args.findings));
+  if (!counts) fail(`--findings ${JSON.stringify(lead(args.findings))} is free text - the review's Findings field is copied: 'none', or '<n> BLOCKER, <m> MATERIAL, <k> MINOR'`);
+  // A push carries the open counts of the commits going out (the ledger); a lower --findings than their sum is refused.
+  const carried = gate === 'push' ? ledgerSum(ctx) : { blocker: 0, material: 0 };
+  if (counts.blocker < carried.blocker || counts.material < carried.material)
+    fail(`--findings ${openOf(counts)} is below the commits' open ${openOf(carried)} (${LEDGER}) - name at least those`);
+  if (counts.blocker + counts.material > 0) {
+    const label = FINDINGS_LABEL[gate] ?? '';
+    if (lead(args.authorized)) fail(`${openOf(counts)} open - typed words (--authorized) never waive a finding; fix them, or put the findings ask and write the receipt with --answered '${label}'`);
+    if (args.answered !== label) fail(`${openOf(counts)} open - --answered must be exactly '${label}' (the user's pick of that option); any other consent is refused`);
+  }
   let head = '';
-  try { head = ctx.git(['rev-parse', 'HEAD']).trim(); } catch { fail('this repository has no commit yet - the receipt names the HEAD the review ran against'); }
+  // A first commit is reviewed against the empty tree, which the guard measures it against too; a push has no commit to name.
+  let unborn = false;
+  try { head = ctx.git(['rev-parse', 'HEAD']).trim(); } catch {
+    if (gate !== 'commit') fail('this repository has no commit yet - the receipt names the HEAD the review ran against');
+    try { head = execFileSync('git', ['hash-object', '-t', 'tree', '--stdin'], { cwd: ctx.top, input: '', encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }).trim(); } catch { head = ''; }
+    if (!head) fail('this repository has no commit yet and the empty tree could not be read - the receipt names the HEAD the review ran against');
+    unborn = true;
+  }
   // a verdict that brings its own ` - over <N> files` loses it: the line ends with the commit's own count, once
   const security = lead(args.security).replace(/\s*-\s*over\s+\d+\s+files?\s*$/i, '');
   if (/\bsecurity\b/i.test(lead(args.verified)) && !lead(args.carried) && (!security || /^(no findings?|none|n\/a|clean|ok|0 findings?)\.?$/i.test(security)))
@@ -208,7 +269,7 @@ function build(gate: string, args: Args, ctx: Ctx): { body: string; files: strin
   out.push(`head: ${head}`);
   let files: string[];
   if (gate === 'commit') {
-    files = commitFiles(ctx, args, head);
+    files = commitFiles(ctx, args, unborn ? { base: head, head: '' } : { base: 'HEAD', head });
     if (!files.length) fail('this commit takes in no file - stage the change, or name it with --paths, --all or --tree');
     out.push(`spec: ${files.length} file${files.length === 1 ? '' : 's'}${named(files)}`);
     out.push(`live-probe: ${lead(args.probe)}`);
@@ -221,6 +282,7 @@ function build(gate: string, args: Args, ctx: Ctx): { body: string; files: strin
     files = going.files;
     out.push(`spec: ${going.commits} commit${going.commits === 1 ? '' : 's'}, ${files.length} file${files.length === 1 ? '' : 's'} going out${named(files)}`);
     out.push(`live-probe: ${lead(args.probe)}`);
+    out.push(`findings: ${lead(args.findings)}`);
     const projects = [...new Set(files.map((f) => projectOf(ctx, f)).filter((p): p is string => Boolean(p)))];
     const scope = lead(args.scope);
     if (projects.length > 1 && !/\bNOT RUN\b/i.test(lead(args.probe))) {
@@ -248,6 +310,13 @@ function main(): void {
     fs.rmSync(file, { force: true });
     // and the pre-2.8.0 flow/ one, which the guard reads once the new one is gone
     fs.rmSync(path.join(ctx.docsAbs, 'flow', clearing), { force: true });
+    // a push that lands also settles the commits' open counts it carried: only where git says nothing is ahead of the upstream
+    // (a rejected push, no upstream or a git failure keeps the ledger)
+    if (which === 'push') {
+      let ahead = '';
+      try { ahead = ctx.git(['rev-list', '--count', '@{u}..HEAD']).trim(); } catch { /* no upstream or git failed: the ledger stays */ }
+      if (ahead === '0') { try { fs.rmSync(path.join(ctx.approvalsAbs, LEDGER), { force: true }); } catch (e) { fail(`${LEDGER} could not be emptied (${(e as NodeJS.ErrnoException).code ?? 'error'})`); } }
+    }
     process.stdout.write(`cleared ${path.relative(process.cwd(), file) || file}\n`);
     return;
   }
@@ -257,6 +326,14 @@ function main(): void {
   const { body } = build(verb, args, ctx);
   const file = path.join(ctx.approvalsAbs, writing);
   if (!args['dry-run']) {
+    // the ledger row first: a failed append refuses the receipt, so a commit never lands with its open count unrecorded
+    const open = verb === 'commit' && args.waived === undefined ? parseFindings(String(args.findings)) : null;
+    if (open && open.blocker + open.material > 0) {
+      try {
+        fs.mkdirSync(ctx.approvalsAbs, { recursive: true });
+        fs.appendFileSync(path.join(ctx.approvalsAbs, LEDGER), `${new Date().toISOString()} ${open.blocker} ${open.material}\n`);
+      } catch (e) { fail(`${LEDGER} could not be written (${(e as NodeJS.ErrnoException).code ?? 'error'}) - no receipt written`); }
+    }
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, body);
   }

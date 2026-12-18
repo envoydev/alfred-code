@@ -209,3 +209,26 @@ test('no coverage file, or one with a covering server, keeps LSP as today', () =
     }
     finally { s.done(); }
 });
+// W3.6 (2026-12-17): a shell grep over code is the grep rank, so a symbol, caller or type question takes a ranked
+// navigation tool first however the grep is reached.
+test('the navigation rule names a shell grep, git grep and rg over code as the grep rank', () =>
+{
+    const rule = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'rules', 'alfred-navigation.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.ok(rule.includes('A shell grep, git grep or rg over code is the grep rank: a symbol, caller or type question takes a ranked navigation tool first.'), 'the W3.6 sentence');
+});
+// W3.4 review (2026-12-17): the session-pick default never reaches the step-3 approval ask, and a reused reviewer pick is never 'skip'.
+test('step-mechanics: the approval ask is never defaulted and a reused reviewer pick is never skip', () =>
+{
+    const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'task-solve', 'references', 'step-mechanics.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.ok(text.includes('The step-3 approval ask is never defaulted: a reused build mode never answers it, the mark stays the mode-fit verdict\'s, and the user still answers.'), 'approval ask');
+    assert.ok(text.includes('a reused pick is never `skip`'), 'skip');
+    assert.ok(text.includes('the same stop - design mode, reviewer; the stop is'), 'the list names no gate');
+    assert.ok(!/design mode, reviewer, gate/.test(text), 'gate is not a defaulted stop');
+});
+test('design-mode: the session-pick default names no gate and never reaches the approval ask', () =>
+{
+    const text = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'task-design', 'references', 'design-mode.md'), 'utf8').replace(/\s+/g, ' ');
+    assert.ok(text.includes('the same stop - design mode, reviewer; the stop is'), 'the list names no gate');
+    assert.ok(!/design mode, reviewer, gate/.test(text), 'gate is not a defaulted stop');
+    assert.ok(text.includes('The step-3 approval ask is never defaulted: an earlier pick never answers it, and the user still answers.'), 'approval ask');
+});

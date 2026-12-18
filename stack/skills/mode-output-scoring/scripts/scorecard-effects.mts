@@ -57,6 +57,8 @@ const endWord = (value: unknown): 'rounds' | 'level' | null => { const s = Strin
 export const endOf = (value: unknown, env: NodeJS.ProcessEnv = process.env, root?: string): 'rounds' | 'level' => endWord(value) ?? endWord(setting('SCORING_END', env, root)) ?? 'rounds';
 // The rounds in a row with no new best that stop a `level` loop: --stall, else ALFRED_CODE_SCORING_STALL, else 3.
 export const stallOf = (value: unknown, env: NodeJS.ProcessEnv = process.env, root?: string): number => wholeIn(value, 1, 10, null) ?? wholeIn(setting('SCORING_STALL', env, root), 1, 10, 3);
+// The opt-in floor (W3.2): --floor, else ALFRED_CODE_SCORING_FLOOR=1. Unset, or any other value, is no floor.
+export const floorOf = (value: unknown, env: NodeJS.ProcessEnv = process.env, root?: string): boolean => value === true || setting('SCORING_FLOOR', env, root)?.trim() === '1';
 
 // The rubric of --rubric, else of the --output row beside this script.
 export function rubricFrom(args: { rubric?: string | undefined; output?: string | null | undefined }): Rubric {

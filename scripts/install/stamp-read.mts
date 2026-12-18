@@ -204,7 +204,7 @@ export function readDataLines(file: string | null)
 }
 
 // E-batch mcp-A6: `memory-lift: pending <file>` - the 2.10.1 lift of Claude's own memory switch-off could not read that
-// settings file, so a later run retries it there whatever the stamp's release (alfred-code-command.mts liftMemorySwitchOff). '' with no
+// settings file, so a later run retries it there whatever the stamp's release (alfred-code-mcps.mts liftMemorySwitchOff). '' with no
 // stamp, no line or a file name that is neither settings file.
 export const MEMORY_LIFT_FILES = ['settings.json', 'settings.local.json'];
 export function readMemoryLift(file: string | null)

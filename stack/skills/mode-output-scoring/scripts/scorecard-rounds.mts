@@ -79,14 +79,21 @@ export function fixBeforeRelease(r: Round, severities: string[]): string[] {
   const items = severities.flatMap((severity) => r.findings.filter((f) => f.disposition !== 'discarded' && f.severity === severity).map((f) => `${f.severity} ${f.title}`));
   return items.length ? [`Fix before release: ${items.join('; ')}`] : [];
 }
-// `level` mode's stall (R3): the length of the trailing run of graded rounds that made no progress. The first graded round is
-// progress; a later one is progress when it beats the best value before it by MIN_BEST or more, or holds fewer open MATERIALs
-// than the fewest any earlier round held.
-export function flatRun(graded: GradedRound[]): number {
+// `level` mode's stall (R3, W5.1): the length of the trailing run of graded rounds that made no progress. The first graded
+// round is progress. A later one is progress when it holds fewer open MATERIALs or fewer BLOCKERs than the fewest any earlier
+// round held, or - only while the best value before it is under the level - beats that best by MIN_BEST or more. Once the best
+// value reaches the level, a higher score alone is no progress (the user, 2026-12-17). A round with no BLOCKER and no MATERIAL
+// open, under the level, whose ceiling is under the level too cannot get better, so it never counts as progress.
+export function flatRun(graded: GradedRound[], level: number): number {
   let run = 0;
   graded.forEach((r, i) => {
     const before = graded.slice(0, i);
-    const progress = i === 0 || r.value - Math.max(...before.map((e) => e.value)) >= MIN_BEST || r.open.length < Math.min(...before.map((e) => e.open.length));
+    const unreachable = !r.blocker && r.open.length === 0 && r.value < level && r.ceiling < level;
+    const best = Math.max(...before.map((e) => e.value));
+    const progress = !unreachable && (i === 0
+      || (best < level && r.value - best >= MIN_BEST)
+      || r.open.length < Math.min(...before.map((e) => e.open.length))
+      || r.blocked.length < Math.min(...before.map((e) => e.blocked.length)));
     run = progress ? 0 : run + 1;
   });
   return run;

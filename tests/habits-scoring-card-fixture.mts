@@ -85,7 +85,7 @@ export function graded(slug: string, { total, ceiling = 100, blocker, material, 
     if (when) fs.utimesSync(s['score-file'], new Date(when), new Date(when));
     return s.id;
 }
-export const next = (slug: string, extra: string[] = []) => cli(['next', ...at(slug), '--level', '80', '--rounds', '3', '--rubric', R100_FILE, ...extra]).stdout.split('\n').filter(Boolean);
+export const next = (slug: string, extra: string[] = [], env: Record<string, string> = {}) => cli(['next', ...at(slug), '--level', '80', '--rounds', '3', '--rubric', R100_FILE, ...extra], env).stdout.split('\n').filter(Boolean);
 export const decide = (slug: string, choice: string) => cli(['decide', ...at(slug), '--choice', choice, '--rubric', R100_FILE, '--level', '80']);
 
 // --- scoring.json (PF1 D11): written by scorecard.js alone, into the plan folder, from the call that releases

@@ -6,7 +6,7 @@ export const SELF_HELD = "a SELF grade cannot pass: the draft waits for the user
 // A revise has to gain this much over the round before it, or the loop asks instead. Not the stall count of `level` mode
 // (ALFRED_CODE_SCORING_STALL, a number of rounds).
 export const MIN_RISE = 5;
-// In `level` mode a round is progress when it beats the best value before it by this much (the user's 1 point).
+// In `level` mode a round is progress when it beats the best value before it by this much (the user's 1 point), while the best is under the level.
 export const MIN_BEST = 1;
 export const SLUG_RE = /^[a-z0-9-]{1,64}$/;
 export const ID_RE = '[0-9a-f]{8}';

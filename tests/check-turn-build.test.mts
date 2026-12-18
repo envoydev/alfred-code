@@ -129,7 +129,7 @@ test('turn-build: its Stop row folds into history-session\'s wherever that row i
     walk(entries);
     const launch = (h: Launch) => [h.command, ...(h.args || [])].join(' ');
     assert.ok(!hooks.some((h) => /check-turn-build\.js/.test(launch(h))), 'the check has no process of its own');
-    assert.deepStrictEqual(hooks.filter((h) => /history-session\.js/.test(launch(h))).map((h) => h.timeout).sort(), [10, 60]);
+    assert.deepStrictEqual(hooks.filter((h) => /history-session\.js/.test(launch(h))).map((h) => h.timeout).sort(), [30, 60]);   // W1.1: the start row takes the event budget, the Stop row the check's minute
 });
 
 test('turn-build: off by default - no marker, and a Stop never spawns a check', { skip: !posix && 'stub binaries are shell scripts' }, () =>

@@ -1,5 +1,5 @@
 {
-  "kit": "claude-kit@51ba2de",
+  "kit": "claude-kit@a814a06",
   "files": {
     ".claude/agents/audit-editor.md": "f0534debec1297a47109feca99a10f6167b2031264f3909875a6111cf9a8e4fe",
     ".claude/agents/audit-planner.md": "00d15258bb15bf0e4ae02397cb2cf5669f8b891470b768aaaa4240045a0dc6a9",
@@ -37,8 +37,8 @@
     ".claude/skills/plugin-packaging/references/evals.md": "511e2b92f4d77f6b41dd228bab671b01c6aa3db4d94665c01a7437e0382e2b2e",
     ".claude/skills/plugin-packaging/references/manifest-and-marketplace.md": "bb95566e76cd5d6661011b9f3be7377e5f0f4a24bea90d09b977f1e5cb2ac522",
     ".claude/skills/plugin-packaging/references/security-and-governance.md": "1e060dfd86fb6ad6aae9e36529e7f817bbe81994c1cd6ac08b85e141d210fa9a",
-    ".claude/skills/project-structure/SKILL.md": "851a1eaabc99168e3a88c62243c5b431b8a0ddba87adc10fd89de2d90c09159e",
-    ".claude/skills/refining-plans/SKILL.md": "f7798f26b44879aa0b77261ea2c07903fbf16bd7cc7c1e9a19f78774a8eec5b0",
+    ".claude/skills/project-structure/SKILL.md": "1977e013fd82cafc064dbd9b0acb9b307d111d794de6f836f12ae3ad7c324651",
+    ".claude/skills/refining-plans/SKILL.md": "861db77b08c60948c701e47bac94ed4d18592a5243a26aa97d4a7243b163d9e9",
     ".claude/skills/refining-plans/references/reviewer-prompt.md": "24d7f43a615e87662c159941c6e7ee035cd8c849366ee32d295b4025bc013631",
     ".claude/skills/refining-plans/references/rubric.md": "8c6bf43913654af755c55363ac5614cb0c86a7168b7d4cebb0567f9902507b84",
     ".claude/skills/repo-audit-agent-md/SKILL.md": "972ebdaad1bd81f5dda775f257217a0debf4a8569d9ad2d2c5552987a047aeed",

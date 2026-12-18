@@ -295,7 +295,7 @@ export function moveEntry(from: string, to: string, { file = false }: { file?: b
 
 // ------------------------------------------------------------------ the project's sensitive data
 
-// The dotenv reading is the twin of guard-secret-value-command.mts (DOTENV_LINE, unquote - the hooks ship apart from this folder on
+// The dotenv reading is the twin of guard-secret-value-words.mts (DOTENV_LINE, unquote - the hooks ship apart from this folder on
 // the copy route); a test holds the two to the same fixture.
 const SENSITIVE_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;
 // Notepad's 'Unicode' is UTF-16 LE with a BOM; anything else reads as UTF-8, its BOM dropped.

@@ -1,0 +1,330 @@
+// layout-variables.mts - the stack's variables (workspace roles and variables, D3 / D4): the key tables, the dotenv and settings readers,
+// the loader and applyVariables. Part of the layout engine, copied beside layout.mts (HOOK_ENGINES); layout.mts re-exports every name.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { dirKey, gitTopOf, holdsRecord, projectRootOf, worktreeMain } from './layout-plans.mts';
+import type { Env } from './layout-plans.mts';
+import { dataRootOf, isPlainObject, pathKey, workspaceChain } from './layout-chain.mts';
+import { modeFile } from './layout-memory.mts';
+
+interface InheritedMode { value: string; from: string; file: string }
+interface Dotenv { values: Record<string, string>; bad: number[] }
+// The switch, ALFRED_CODE_WORKSPACE: on by default since 3.0.0, off only at `0` - a launch `0` freezes it, else the
+// loader's steps 2 to 4 (settings.local.json, the project's .variables, the settings env over the launch env), so a file
+// `0` beats a launch `1`; never a member's file.
+// install/workspace.mts workspaceOn calls this one.
+export function workspaceOn({ env = {}, projectRoot }: { env?: Env | undefined, projectRoot: string }): boolean
+{
+    if (String(env.ALFRED_CODE_WORKSPACE) === '0') return false;
+    return switchValueOn(ownLayers(projectRoot, env).values[SWITCH_KEY]);
+}
+// ---- the stack's variables (workspace roles and variables, D3 / D4) --------------------------------------------------
+// `<data root>/.variables` holds the stack's ALFRED_CODE_* values, one KEY=value per line, read in ONE nearest-wins order:
+// a launch `0` of the switch, the project's settings.local.json (a machine-local value kept from 2.x), the project's own
+// file, the process env, then each linked member's file while the switch is on. applyVariables sets each winner on the
+// process env once, so every envOf copy reads it unchanged.
+
+// The catalog keys a `.variables` line may set: meta/environment.json's rows but the hook switch-offs (D7: they stay in
+// the settings Claude Code protects). Inline because meta/ never ships into a project; layout-variables.test.mts holds
+// it to the catalog.
+export const VARIABLE_KEYS = Object.freeze([
+    'ALFRED_CODE_DOCS_VERSIONING', 'ALFRED_CODE_INSTRUMENT', 'ALFRED_CODE_CORRECTION_NUDGE', 'ALFRED_CODE_TURN_CHECK',
+    'ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_OUTPUTS', 'ALFRED_CODE_SCORING_ROUNDS',
+    'ALFRED_CODE_SCORING_END', 'ALFRED_CODE_SCORING_STALL', 'ALFRED_CODE_SCORING_FLOOR',
+    'ALFRED_CODE_HISTORY', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K',
+    'ALFRED_CODE_CONTEXT_WINDOW_FOR_200K', 'ALFRED_CODE_CONTEXT_WINDOW_DEFAULT', 'ALFRED_CODE_AUTO_COMPACT',
+    'ALFRED_CODE_MAXIMUM_RUN_AGENTS', 'ALFRED_CODE_MEMORY', 'ALFRED_CODE_FRESH_SESSION_AFTER_HOURS',
+    'ALFRED_CODE_FRESH_SESSION_PAYBACK', 'ALFRED_CODE_WORKSPACE', 'ALFRED_CODE_ROOT_SKILLS', 'ALFRED_CODE_GUARD_ASK',
+    'ALFRED_CODE_GUARD_LEVEL', 'ALFRED_CODE_PLAN_PAGE',
+]);
+const VARIABLE_SET = new Set(VARIABLE_KEYS);
+// The auto-run mode key, no variable (the loader never reads it) - the one home of its name in this file and in mode-settings.mts.
+export const AUTO_RUN_KEY = 'ALFRED_CODE_AUTO_RUN';
+// The nine keys the mode commands switch, kept in the mode file (modeFile).
+export const MODE_KEYS = Object.freeze([AUTO_RUN_KEY, 'ALFRED_CODE_AUTO_COMPACT', 'ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_ROUNDS',
+    'ALFRED_CODE_SCORING_END', 'ALFRED_CODE_SCORING_STALL', 'ALFRED_CODE_SCORING_FLOOR', 'ALFRED_CODE_GUARD_LEVEL']);
+const MODE_SET = new Set(MODE_KEYS);
+// until 4.0.0: the four keys 3.11.0 renamed are read as their new key wherever that key has no value in the same file
+// (a tracked file a teammate has not updated yet); new key -> old key.
+export const OLD_KEYS: Readonly<Record<string, string>> = Object.freeze({
+    ALFRED_CODE_SCORING: 'ALFRED_CODE_SCORER', ALFRED_CODE_SCORING_LEVEL: 'ALFRED_CODE_SCORER_LEVEL',
+    ALFRED_CODE_SCORING_OUTPUTS: 'ALFRED_CODE_SCORER_OUTPUTS', ALFRED_CODE_SCORING_ROUNDS: 'ALFRED_CODE_SCORER_ROUNDS',
+});
+// Never taken from a member: the chain cannot decide the switch that gates it. The docs mode left this set when a child
+// began to inherit it from its workspace root (workspace versioning, D1).
+export const MEMBER_NEVER = new Set(['ALFRED_CODE_WORKSPACE']);
+// Read through the chain like any key, yet no join or W1 prune removes a child's own value of it (D3): the value decides
+// whether the child's docs files are tracked, so only an `ignore env` line may take the inheritance away.
+export const CHAIN_PRUNE_NEVER = new Set(['ALFRED_CODE_DOCS_VERSIONING']);
+const HOOKS_OFF_KEY = 'ALFRED_CODE_HOOKS_OFF';
+export const SWITCH_KEY = 'ALFRED_CODE_WORKSPACE';
+// The switch's value as read: off only at `0`, unset included as on (D9).
+const switchValueOn = (value: unknown) => String(value) !== '0';
+// The plan page switch: off only at `0` after a trim (spec D1).
+export const planPageOn = (env: Record<string, string | undefined>): boolean => String(env.ALFRED_CODE_PLAN_PAGE ?? '').trim() !== '0';
+// The dotenv reader of the `.secrets` grammar (secret-chain.mts reads its stores through it; guard-sensitive-data.test.mts
+// holds the guard, data-root.mts and this to one fixture): optional `export`, quotes stripped, `#` / `;` comments.
+export const DOTENV_LINE = /^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;
+export const unquote = (v: string): string => v.trim().replace(/^(["'])(.*)\1$/, '$2');
+const DOTENV_LINES = /\r?\n/;
+export const COMMENT_LINE = /^\s*(?:[#;]|$)/;
+const swap16 = (buf: Buffer) => Buffer.from(buf.subarray(0, buf.length - (buf.length % 2))).swap16();
+// A file is text in the encoding its writer chose: a BOM decides it; without one, NUL bytes on every other position of
+// the first 64 bytes and none on the rest decide UTF-16.
+export function readText(file: string): string
+{
+    const buf = fs.readFileSync(file);
+    if (buf[0] === 0xff && buf[1] === 0xfe) return buf.subarray(2).toString('utf16le');
+    if (buf[0] === 0xfe && buf[1] === 0xff) return swap16(buf.subarray(2)).toString('utf16le');
+    const head = buf.subarray(0, 64);
+    if (head.length >= 4)
+    {
+        let even = 0;
+        let odd = 0;
+        for (let i = 0; i < head.length; i++) if (head[i] === 0) { if (i % 2) odd++; else even++; }
+        const half = head.length >> 1;
+        if (even === 0 && odd >= half * 0.9) return buf.toString('utf16le');
+        if (odd === 0 && even >= half * 0.9) return swap16(buf).toString('utf16le');
+    }
+    return buf.toString('utf8').replace(/^\uFEFF/, '');
+}
+// { values, bad } of one dotenv file - `bad` the line numbers that are no KEY=value line; null for no file, a folder or
+// a file that cannot be read.
+export function readDotenv(file: string): Dotenv | null
+{
+    let text = '';
+    try
+    {
+        const stat = fs.statSync(file, { throwIfNoEntry: false });
+        if (!stat || !stat.isFile()) return null;
+        text = readText(file);
+    }
+    catch { return null; }
+    const values: Record<string, string> = {};
+    const bad: number[] = [];
+    text.split(DOTENV_LINES).forEach((line, i) =>
+    {
+        if (COMMENT_LINE.test(line)) return;
+        const m = line.match(DOTENV_LINE);
+        if (m) values[(m[1] as string)] = unquote((m[2] as string));
+        else bad.push(i + 1);
+    });
+    return { values, bad };
+}
+// A settings file's `env` object, or null when it is absent, unparseable or holds none.
+function settingsEnv(file: string): Record<string, unknown> | null
+{
+    try
+    {
+        if (!fs.statSync(file, { throwIfNoEntry: false })) return null;
+        // A Windows editor's BOM is no reason to drop the file's values (Claude Code reads it).
+        const data: unknown = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+        return isPlainObject(data) && isPlainObject(data.env) ? data.env : null;
+    }
+    catch { return null; }
+}
+// A set value as envOf reads one: '' (and null) is unset; anything else as text.
+// One lookup per key: on process.env each read is a getenv.
+export const valueIn = (from: Record<string, unknown> | null | undefined, key: string): string | undefined =>
+{
+    const value = from && Object.hasOwn(from, key) ? from[key] : undefined;
+    if ((value === '' || value === null || value === undefined) && OLD_KEYS[key]) return valueIn(from, OLD_KEYS[key]);
+    return value === '' || value === null || value === undefined ? undefined : String(value);
+};
+export const csvOf = (v: unknown): string[] => String(v ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+// Keys whose value is a credential - the SAME string as meta/environment.json `secret_key_pattern` (lint check 31 holds
+// the copies equal): a file holding one is a credential file to the secret guard, so its note points to the store.
+const SECRET_KEY_SOURCE = '(TOKEN|SECRET|KEY|PASSWORD|PASSWD|DSN|CREDENTIAL|AUTH)$';
+const SECRET_KEY_RE = new RegExp(SECRET_KEY_SOURCE, 'i');
+// What one `.variables` file says beyond its values: each line that is no pair, each key named like a credential (with
+// the `.secrets` beside it), and each other ALFRED_CODE_ key the loader never reads from a file (D7). Never a value.
+function fileNotes(read: Dotenv | null, label: string, secrets: string): string[]
+{
+    if (!read) return [];
+    const notes = read.bad.map((n) => `!! variables: ${label} line ${n} is not a KEY=value line - not read`);
+    for (const key of Object.keys(read.values))
+    {
+        if (VARIABLE_SET.has(key) || Object.values(OLD_KEYS).includes(key)) continue;
+        if (SECRET_KEY_RE.test(key)) { notes.push(`!! variables: ${key} in ${label} looks like a credential - keep it in ${secrets}`); continue; }
+        if (!/^ALFRED_CODE_[A-Za-z0-9_]+$/.test(key)) continue;
+        notes.push(key === HOOKS_OFF_KEY
+            ? `!! variables: ${HOOKS_OFF_KEY} in ${label} is not read - it lives in .claude/settings.local.json`
+            : `!! variables: ${key} in ${label} is not read - only the stack's variables are; a guard switch stays in .claude/settings.json`);
+    }
+    return notes;
+}
+// The main worktree's counterpart of a folder in a linked worktree, or null - the store's fallback (secret-chain.mts).
+export function mainCounterpart(checkout: string): string | null
+{
+    try
+    {
+        const top = gitTopOf(checkout);
+        const main = top && worktreeMain(top);
+        return main ? path.join(main, path.relative(top, checkout)) : null;
+    }
+    catch { return null; }
+}
+// The project's own file: the checkout's, else the main worktree's (a gitignored file a new worktree lacks).
+function ownVariables(checkout: string, env: Env, mainOf: () => string | null, checkoutData: string | undefined)
+{
+    const fileAt = (place: string, data: string = dataRootOf(place, { env })) => path.join(place, ...data.split('/'), '.variables');
+    const file = fileAt(checkout, checkoutData);
+    const read = readDotenv(file);
+    if (read) return { file, read, place: checkout };
+    const main = mainOf();
+    if (main && dirKey(main) !== dirKey(checkout))
+    {
+        const other = fileAt(main);
+        const otherRead = readDotenv(other);
+        if (otherRead) return { file: other, read: otherRead, place: main };
+    }
+    return { file, read: null, place: checkout };
+}
+// Steps 1 to 4 for every key - the project alone, what the switch is read from. Step 4 outside a session reads what a
+// session lays over its launch env: the project's settings.json, then the account's (in a hook the two agree).
+// `layers` 'files' reads the project's own three files alone, 'team' its two shared ones (see variablesOf). `dataRoot` is
+// the checkout's folder when the installer side names one (variablesOf); a hook never does.
+function ownLayers(projectRoot: string, env: Env, layers: string = 'all', dataRoot: string | undefined = '.alfred', launchRoot: string = projectRoot)
+{
+    const checkout = path.resolve(projectRoot);
+    // The folder the session started in: Claude Code reads its mode file (a sub-folder's own file on Windows).
+    const modeRoot = path.resolve(launchRoot);
+    const claude = path.join(checkout, '.claude');
+    const all = layers === 'all';
+    const local = layers === 'team' ? null : settingsEnv(path.join(claude, 'settings.local.json'));
+    // A same-repository child reads the modes from the file Claude Code keeps at the top (modeFile), over its own.
+    const modeAt = layers === 'team' ? null : modeFile(modeRoot);
+    const mode = modeAt && pathKey(modeAt) !== pathKey(path.join(claude, 'settings.local.json')) ? settingsEnv(modeAt) : null;
+    const shared = settingsEnv(path.join(claude, 'settings.json'));
+    const account = all ? settingsEnv(path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json')) : null;
+    let main: string | null | undefined;
+    const mainOf = () => (main === undefined ? (main = mainCounterpart(checkout)) : main);
+    const own = ownVariables(checkout, env, mainOf, dataRoot);
+    const values: Record<string, string> = {};
+    const from: Record<string, string> = {};
+    const notes = fileNotes(own.read, own.place === checkout ? '.variables' : '.variables of the main worktree', `${dataRoot}/.secrets`);
+    for (const key of VARIABLE_KEYS)
+    {
+        if (all && key === SWITCH_KEY && String(env[key]) === '0') { values[key] = '0'; from[key] = 'env'; continue; }
+        let value = valueIn(MODE_SET.has(key) ? mode : null, key) ?? valueIn(local, key);
+        if (value !== undefined)
+        {
+            values[key] = value;
+            from[key] = 'settings.local.json';
+            notes.push(`variables: ${key} set in .claude/settings.local.json (it overrides .variables here)`);
+            continue;
+        }
+        value = own.read ? valueIn(own.read.values, key) : undefined;
+        if (value !== undefined) { values[key] = value; from[key] = 'own'; continue; }
+        value = valueIn(shared, key) ?? valueIn(account, key) ?? (all ? valueIn(env, key) : undefined);
+        if (value !== undefined) { values[key] = value; from[key] = 'env'; }
+    }
+    return { checkout, modeRoot, main: mainOf, dataRoot, local, shared, values, from, notes };
+}
+// The whole read: every key's winner, where it came from, the notes, and the merged HOOKS_OFF csv (D4): the project's
+// entries (settings.local.json over settings.json, R99) plus each member's `<hook>:<part>` entries - a member's
+// whole-hook entry never reaches a child (release 1) - up to an `ignore env ALFRED_CODE_HOOKS_OFF`.
+function resolveVariables(projectRoot: string, env: Env, which: string = 'all', dataRoot: string | undefined = undefined, launchRoot: string = projectRoot)
+{
+    const layers = ownLayers(projectRoot, env, which, dataRoot, launchRoot);
+    const { values, from, notes } = layers;
+    const hooksOffAt = (local: Record<string, unknown> | null, shared: Record<string, unknown> | null) => csvOf(local && Object.hasOwn(local, HOOKS_OFF_KEY) ? local[HOOKS_OFF_KEY] : (shared || {})[HOOKS_OFF_KEY]);
+    const hooksOff = hooksOffAt(layers.local, layers.shared);
+    const modeFrom: Set<string> = new Set();
+    const inherited: Record<string, InheritedMode> = {};
+    if (which === 'all' && switchValueOn(values[SWITCH_KEY]))
+    {
+        const project = layers.main() || layers.checkout;
+        const chain = workspaceChain(project, { env, startData: project === layers.checkout ? layers.dataRoot : undefined });
+        const skip = new Set(chain.ignores.filter((i) => i.category === 'env').map((i) => i.name));
+        // The launch folder's own mode file wins first (a sub-folder's on Windows), then the owning project's own file, as at its root.
+        const ownAutoRunUnset = valueIn(settingsEnv(modeFile(layers.modeRoot)), AUTO_RUN_KEY) === undefined
+            && valueIn(layers.local, AUTO_RUN_KEY) === undefined;
+        for (const member of chain.members)
+        {
+            const file = path.join(member.root, ...member.dataRoot.split('/'), '.variables');
+            const read = readDotenv(file);
+            notes.push(...fileNotes(read, `.variables of ${member.rel}`, `${member.rel}/${member.dataRoot}/.secrets`));
+            // A member's mode file (the local file Claude Code reads there) is read once, ahead of its .variables, for the
+            // mode keys - only when the member owns it. One inside a repository above it (or a linked worktree) reads that
+            // other file, which the member holding it hands on instead.
+            const modeAt = modeFile(member.root);
+            const ownsModeFile = pathKey(path.dirname(modeAt)) === pathKey(path.join(member.root, '.claude'));
+            const memberModes = ownsModeFile ? settingsEnv(modeAt) : null;
+            for (const key of VARIABLE_KEYS)
+            {
+                if (values[key] !== undefined || MEMBER_NEVER.has(key) || skip.has(key)) continue;
+                const fromMode = MODE_SET.has(key) ? valueIn(memberModes, key) : undefined;
+                const value = fromMode ?? (read ? valueIn(read.values, key) : undefined);
+                if (value === undefined) continue;
+                values[key] = value;
+                from[key] = member.rel;
+                if (fromMode !== undefined) { modeFrom.add(key); inherited[key] = { value, from: member.rel, file: modeAt }; }
+            }
+            // AUTO_RUN sits in no VARIABLE_KEYS row, so it is recorded for the standing-run reader and never set.
+            if (ownAutoRunUnset && inherited[AUTO_RUN_KEY] === undefined && !skip.has(AUTO_RUN_KEY))
+            {
+                const value = valueIn(memberModes, AUTO_RUN_KEY);
+                if (value !== undefined) inherited[AUTO_RUN_KEY] = { value, from: member.rel, file: modeAt };
+            }
+            if (!skip.has(HOOKS_OFF_KEY))
+            {
+                const claude = path.join(member.root, '.claude');
+                hooksOff.push(...hooksOffAt(settingsEnv(path.join(claude, 'settings.local.json')), settingsEnv(path.join(claude, 'settings.json'))).filter((e) => e.includes(':')));
+            }
+            for (const i of member.ignores) if (i.category === 'env') skip.add(i.name);
+        }
+    }
+    return { values, from, notes, hooksOff: [...new Set(hooksOff)].join(','), modeFrom, inherited, root: layers.checkout };
+}
+// `layers`: 'all' (the D4 order, what a hook reads), 'files' (the project's settings.local.json, .variables and
+// settings.json - no account file, process env or member: a session's env carries settings.local.json's values, so a
+// script deciding what a file holds reads the files) or 'team' (the two files a teammate shares, no settings.local.json).
+// `dataRoot`: the checkout's data folder in place of .alfred - the installer side's way to read an older install's
+// unmoved folder through this loader (stack/mcp/data-root.mts dataRootOf names it). A hook never passes it.
+export function variablesOf(projectRoot: string, { env = process.env, layers = 'all', dataRoot }: { env?: Env | undefined, layers?: string | undefined, dataRoot?: string | undefined } = {})
+{
+    const { values, from, notes, modeFrom } = resolveVariables(projectRoot, env, layers, dataRoot);
+    return { values, from, notes, modeFrom };
+}
+export const hooksOffOf = (projectRoot: string, { env = process.env }: { env?: Env | undefined } = {}): string => resolveVariables(projectRoot, env).hooksOff;
+// Each winner set on `env` once per env object (a second call returns []); the HOOKS_OFF csv becomes the union of what
+// `env` holds (a launch or account switch-off) and the merge - an entry is only ever added. Returns the keys set.
+const APPLIED = new WeakSet();
+// The launch value of each key applyVariables wrote over, per env object: `launchEnv(env)` hands the env as launched
+// (W1: a run's own layer is what it was started with, never the project's winner the prelude wrote into it).
+const LAUNCH: WeakMap<object, Record<string, string | undefined>> = new WeakMap();
+// What each env object took from a workspace member's mode file, with the root it was resolved for (D1): { root, modes }.
+const INHERITED: WeakMap<object, { root: string | null, modes: Record<string, InheritedMode> }> = new WeakMap();
+const NO_INHERITED: { root: string | null, modes: Record<string, InheritedMode> } = Object.freeze({ root: null, modes: Object.freeze({}) });
+export const inheritedModes = (env: Env = process.env) => INHERITED.get(env) || NO_INHERITED;
+export const launchEnv = (env: Env = process.env) =>
+{
+    const out = { ...env };
+    for (const [key, value] of Object.entries(LAUNCH.get(env) || {})) if (value === undefined) delete out[key]; else out[key] = value;
+    return out;
+};
+// The project that owns a folder: the nearest folder at or above it holding the install record, up to the git top; the
+// folder itself where none does. A session in `<child>/src` is the child's session, so it reads the child's chain.
+function owningProject(start: string): string
+{
+    const from = path.resolve(start);
+    const { checkout } = projectRootOf(from);
+    return holdsRecord(checkout) ? checkout : from;
+}
+export function applyVariables(projectRoot: string, env: Env = process.env): string[]
+{
+    if (APPLIED.has(env)) return [];
+    APPLIED.add(env);
+    const { values, hooksOff, inherited, root } = resolveVariables(owningProject(projectRoot), env, 'all', undefined, projectRoot);
+    INHERITED.set(env, { root, modes: inherited });
+    const set: string[] = [];
+    const launch: Record<string, string | undefined> = {};
+    LAUNCH.set(env, launch);
+    for (const [key, value] of Object.entries(values)) if (env[key] !== value) { launch[key] = env[key]; env[key] = value; set.push(key); }
+    const held = csvOf(env[HOOKS_OFF_KEY]);
+    const union = [...new Set([...held, ...csvOf(hooksOff)])];
+    if (union.length > held.length) { env[HOOKS_OFF_KEY] = union.join(','); set.push(HOOKS_OFF_KEY); }
+    return set;
+}

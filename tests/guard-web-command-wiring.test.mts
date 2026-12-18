@@ -45,18 +45,20 @@ test('the screen row fails closed on both routes, the record row stays fail-open
 
 test("the clipboard row rides the secret masker's PostToolUse process", () =>
 {
-    const masker = read('stack/hooks/guard-secret-value-command.mts');
-    assert.match(masker, /try \{ \(require\(pathMod\.join\(import\.meta\.dirname, 'guard-web-command-command\.mts'\)\) as typeof import\('\.\/guard-web-command-command\.mts'\)\)\.clipboardFromMasker\(payload as never\); \} catch/, 'a require inside a try');
+    const masker = read('stack/hooks/guard-secret-value-steps.mts'); // the masker's run moved here with its clipboard line (Rule L, task H4)
+    assert.match(masker, /try \{ \(require\(pathMod\.join\(import\.meta\.dirname, 'guard-web-command-command\.mts'\)\) as typeof import\('\.\/guard-web-command-command\.mts'\)\)\.clipboardFromMasker\((?:\w+\.)?payload as never\); \} catch/, 'a require inside a try');
     assert.match(manifest.hooks.find((row) => row.file === 'guard-secret-value.js' && row.matcher === '@PostToolUse:Bash')?.note ?? '', /clipboard row rides this process/);
 });
 
 test('the four PROTECTIVE places agree', () =>
 {
-    const fallback = /catch \{ return \[([^\]]*)\]; \}/.exec(read('stack/hooks/guard-config-protection-command.mts'))?.[1] ?? '';
+    // the list sits in the switches part since the cut
+    const fallback = /catch \{ return \[([^\]]*)\]; \}/.exec(read('stack/hooks/guard-config-protection-switches.mts'))?.[1] ?? '';
     assert.ok(fallback.includes(`'${GUARD}'`), 'the config guard names it in its fallback list');
     assert.ok(PRELUDE_PROTECTIVE.has(GUARD) && shell.PROTECTIVE.has(GUARD), 'the prelude and the dispatcher hold it');
     assert.deepStrictEqual([...shell.PROTECTIVE].sort(), shell.GUARDS.filter((name: string) => PRELUDE_PROTECTIVE.has(name)).sort());
-    for (const file of ['stack/hooks/hook-prelude.mts', '.claude/rules/repo-hooks.md']) assert.doesNotMatch(read(file), /three protective/i, file);
+    const preludeFiles = fs.readdirSync(path.join(ROOT, 'stack/hooks')).filter((name) => /^hook-prelude(-[a-z]+)?\.mts$/.test(name)).map((name) => `stack/hooks/${name}`);
+    for (const file of [...preludeFiles, '.claude/rules/repo-hooks.md']) assert.doesNotMatch(read(file), /three protective/i, file);
 });
 
 test('the dispatcher join', () =>

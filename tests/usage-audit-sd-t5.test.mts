@@ -7,6 +7,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { askBlocks } from '../scripts/ask-blocks.mts';
 
 interface Ask { question: string; options: string[] }
 
@@ -16,10 +17,7 @@ const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 const flat = (s: unknown) => String(s).replace(/\s+/g, ' ');
 const skill = (name: string) => flat(read(`stack/skills/${name}/SKILL.md`));
 // Every `ask` block of a text, as { question, options: [label] }.
-const asks = (text: unknown): Ask[] => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => {
-    const lines = (m[1] as string).split('\n').map((l) => l.trim()).filter(Boolean);
-    return { question: lines[0] as string, options: lines.filter((l) => /^- '/.test(l)).map((l) => ((l.match(/^- '(.*)' - /) || l.match(/^- '(.*)'\s*$/)) as RegExpMatchArray)[1] as string) };
-});
+const asks = (text: unknown): Ask[] => askBlocks(String(text)).map((b) => ({ question: b.question, options: b.options.map((o) => o.label) }));
 
 // ---- SD04: the AGENTS.md improve pass -------------------------------------------------------------------------------
 test('SD04 5e550052#3 5e550050#8 5e550049#5: check rows alone still get the ask, with a keep option; the diffs ride the ask; the outline compare is a script row', () => {

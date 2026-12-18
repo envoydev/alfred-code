@@ -186,7 +186,7 @@ export function coreEntry(options: BuildOptions = {}): CoreEntry
             // as a SessionStart source; audit 2026-10-30 HK-24) - and not at a compaction, which would show the user the line again.
             SessionStart: [{
                 matcher: 'startup|clear|resume|fork',
-                hooks: [{ type: 'command', ...launch('setup-plugin/hooks/library-stamp.js'), timeout: 10 }],
+                hooks: [{ type: 'command', ...launch('setup-plugin/hooks/library-stamp.js'), timeout: timeoutFor('library-stamp.js', 'SessionStart') }],
             }],
         }, hooksBlock(options.wirings || parseHookWirings(options.sourceDir))),
     };
@@ -246,6 +246,9 @@ export function serialize(entries: CoreEntry[]): string
 // and the Phase 1 and Phase 2 spikes measured that an inline block gives each entry its own hooks,
 // fired once, for all six event types the stack uses.
 
+// The rules-session rows for Cursor's start parts 2 to 5: the plugin entry leaves them out, the copy route keeps them.
+export const CURSOR_ONLY_PARTS = /^rules-session\.js --part [2-5]$/;
+
 export function parseHookWirings(sourceDir?: string): Wiring[]
 {
     const { catalogs } = loadManifest(sourceDir || REPO);
@@ -272,6 +275,9 @@ export function parseHookWirings(sourceDir?: string): Wiring[]
         }
         const args = String(rawArgs || '').trim();
         if (args) wiring.args = args.split(/\s+/);
+        // The Cursor-only rule parts stay in the copy route's rows: a Claude Code start exits at once on them, and each
+        // wasted node spawn counts against the start budget (the plugin loads its rules natively).
+        if (CURSOR_ONLY_PARTS.test(`${wiring.file} ${args}`)) continue;
         out.push(wiring);
     }
     if (!out.length) throw new Error('build-marketplace: the manifest hooks[] parsed to nothing');

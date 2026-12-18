@@ -22,20 +22,29 @@ const SLOTS: Record<string, { cls: number; route: number } | null> = { blockCall
 const EXPECTED: Record<string, { route: number; critical: number; routine: number }> = {
   'stack/hooks/guard-catastrophic-rm-command.mts': { route: 2, critical: 2, routine: 0 },
   'stack/hooks/guard-config-protection-command.mts': { route: 0, critical: 4, routine: 1 },
-  'stack/hooks/guard-cross-project-write-command.mts': { route: 3, critical: 5, routine: 1 },
+  // The cross-project guard's block sites follow its parts: the exit and the read half's ask in reads, the plugin, memory, record and seat blocks in plugin.
+  'stack/hooks/guard-cross-project-write-command.mts': { route: 2, critical: 1, routine: 0 },
+  'stack/hooks/guard-cross-project-write-plugin.mts': { route: 1, critical: 4, routine: 0 },
+  'stack/hooks/guard-cross-project-write-reads.mts': { route: 0, critical: 0, routine: 1 },
   'stack/hooks/guard-data-class-command.mts': { route: 0, critical: 2, routine: 0 },
-  'stack/hooks/guard-fresh-session-start-command.mts': { route: 8, critical: 0, routine: 0 },
+  'stack/hooks/guard-fresh-session-start-command.mts': { route: 3, critical: 0, routine: 0 },
+  'stack/hooks/guard-fresh-session-start-flow.mts': { route: 1, critical: 0, routine: 0 },
+  'stack/hooks/guard-fresh-session-start-hold.mts': { route: 4, critical: 0, routine: 0 },
   'stack/hooks/guard-protected-force-push-command.mts': { route: 0, critical: 1, routine: 0 },
-  'stack/hooks/guard-read-whole-file-command.mts': { route: 12, critical: 0, routine: 0 },
-  'stack/hooks/guard-secret-value-command.mts': { route: 9, critical: 1, routine: 0 },
+  'stack/hooks/guard-read-whole-file-command.mts': { route: 11, critical: 0, routine: 0 },
+  'stack/hooks/guard-read-whole-file-rules.mts': { route: 1, critical: 0, routine: 0 },
+  'stack/hooks/guard-secret-value-command.mts': { route: 11, critical: 1, routine: 0 },
   'stack/hooks/guard-stop-contract-command.mts': { route: 3, critical: 0, routine: 0 },
   'stack/hooks/guard-unapproved-dispatch-command.mts': { route: 7, critical: 0, routine: 0 },
-  'stack/hooks/guard-ungated-commit-command.mts': { route: 12, critical: 2, routine: 0 },
+  'stack/hooks/guard-ungated-commit-command.mts': { route: 14, critical: 2, routine: 0 },   // the fourteenth: the budget-spent refusal of a timed-out staged read (field-fixes W1.2)
   // The one route site is the screen row's deny of typed text that is a critical command or a stored line.
   'stack/hooks/guard-web-command-command.mts': { route: 1, critical: 1, routine: 0 },
   'stack/hooks/guard-web-command.js': { route: 0, critical: 1, routine: 0 },
-  // The one critical site is a protective guard that gave no answer (its entry missing, a throw): an ask, never a pass.
-  'stack/hooks/shell-guards-command.mts': { route: 4, critical: 1, routine: 0 },
+  // The dispatcher's block sites moved to its parts with the file-splits cut: the command holds none. The one critical site (merge) is a protective guard that gave no answer (its entry missing, a throw): an ask, never a pass.
+  'stack/hooks/shell-guards-command.mts': { route: 0, critical: 0, routine: 0 },
+  'stack/hooks/shell-guards-merge.mts': { route: 0, critical: 1, routine: 0 },
+  'stack/hooks/shell-guards-checks.mts': { route: 3, critical: 0, routine: 0 },
+  'stack/hooks/shell-guards-runner-line.mts': { route: 1, critical: 0, routine: 0 },
   // The ask of a protective entry whose command file did not load, and of the file dispatcher whose runtime did not.
   'stack/hooks/guard-catastrophic-rm.js': { route: 0, critical: 1, routine: 0 },
   'stack/hooks/guard-secret-value.js': { route: 0, critical: 1, routine: 0 },
@@ -43,7 +52,7 @@ const EXPECTED: Record<string, { route: number; critical: number; routine: numbe
   'stack/hooks/shell-guards.js': { route: 0, critical: 1, routine: 0 },
   'stack/hooks/file-guards.js': { route: 0, critical: 1, routine: 0 },
   'stack/hooks/file-guards-command.mts': { route: 0, critical: 1, routine: 0 },
-  'stack/hooks/docs-session-command.mts': { route: 1, critical: 0, routine: 0 },
+  'stack/hooks/docs-session-seats.mts': { route: 1, critical: 0, routine: 0 },
   'stack/hooks/preferences-session-command.mts': { route: 1, critical: 0, routine: 0 },
   'setup-plugin/hooks/guard-layer-table-command.mts': { route: 5, critical: 0, routine: 0 },
   'scripts/run-dir-gate/effects.mts': { route: 1, critical: 0, routine: 0 },

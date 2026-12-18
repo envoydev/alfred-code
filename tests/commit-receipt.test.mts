@@ -60,6 +60,34 @@ test('a staged subset: spec counts the index, and the guard takes the receipt', 
   assert.equal(guard(dir, 'git commit -m x').status, 0, guard(dir, 'git commit -m x').stderr);
 });
 
+// Round 1 I-2: a first commit in a repository with no commit yet is reviewed against the empty tree, and the receipt names that tree as head:.
+test('an unborn repository: the receipt names the empty tree, the guard takes it, and it is refused once a commit exists', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'unborn-'));
+  const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  git('init', '-q'); git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
+  for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.writeFileSync(path.join(dir, f), forty());
+  git('add', '-A');
+  assert.equal(guard(dir, 'git commit -m feat').status, 2, 'with no receipt the large first commit is blocked');
+  const r = helper(dir, COMMIT);
+  assert.equal(r.status, 0, r.stderr);
+  const tree = spawnSync('git', ['-C', dir, 'hash-object', '-t', 'tree', '--stdin'], { encoding: 'utf8', input: '' }).stdout.trim();
+  const body = receiptOf(dir);
+  assert.match(body, new RegExp(`^head: ${tree}$`, 'm'), 'head: is the empty tree');
+  assert.match(body, /^spec: 3 files - a\.txt, b\.txt, c\.txt$/m);
+  assert.equal(guard(dir, 'git commit -m feat').status, 0, guard(dir, 'git commit -m feat').stderr);
+  assert.equal(helper(dir, ['push', '--verified', 'x', '--authorized', 'push it', '--probe', 'p', '--findings', 'none']).status, 2, 'a push receipt still needs a commit');
+  // a receipt that claims fewer files than the first commit takes in is refused as any other is
+  const small = body.replace(/^spec: 3 files.*$/m, 'spec: 1 file - a.txt');
+  fs.writeFileSync(path.join(dir, '.alfred', 'state', 'approvals', 'COMMIT-GATE'), small);
+  assert.match(guard(dir, 'git commit -m feat').stderr, /claims 1 file\(s\) but this commit takes in 3/);
+  fs.writeFileSync(path.join(dir, '.alfred', 'state', 'approvals', 'COMMIT-GATE'), body);
+  git('commit', '-qm', 'feat');
+  for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.writeFileSync(path.join(dir, f), `${forty()}\nmore\n`);
+  const later = guard(dir, 'git commit -am next');
+  assert.equal(later.status, 2, 'the unborn receipt covers no later commit');
+  assert.match(later.stderr, /head: .* is not this repo's HEAD/);
+});
+
 test('nothing staged: the whole tree, untracked files included - the receipt itself and the docs root left out', () => {
   const { dir } = repo();
   for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.writeFileSync(path.join(dir, f), forty());
@@ -208,7 +236,7 @@ test('push: commits and files going out, and scope required only past one projec
     fs.writeFileSync(path.join(dir, p), forty());
   }
   git('add', '-A'); git('commit', '-qm', 'two projects');
-  const PUSH = ['push', '--verified', 'the release', '--authorized', 'push it', '--probe', 'nx affected -t test 40/40'];
+  const PUSH = ['push', '--verified', 'the release', '--authorized', 'push it', '--probe', 'nx affected -t test 40/40', '--findings', 'none'];
   const r = helper(dir, PUSH);
   assert.equal(r.status, 2); assert.match(r.stderr, /touches (api, web|web, api) - --scope/);
   assert.match(helper(dir, [...PUSH, '--scope', 'web']).stderr, /misses api/);
@@ -219,4 +247,143 @@ test('push: commits and files going out, and scope required only past one projec
   assert.match(body, /^scope: workspace$/m);
   assert.doesNotMatch(body, /^format:/m, 'a push receipt carries no format line');
   assert.equal(guard(dir, 'git push').status, 0, guard(dir, 'git push').stderr);
+});
+
+// W3.1 (field-fixes T11): an open BLOCKER or MATERIAL stops the checkpoint; ordinary consent never waives a finding, and the
+// commits' open counts reach the push through the COMMIT-FINDINGS ledger. Every refusal is exit 2 with nothing written.
+const COMMIT_LABEL = 'Commit with the findings named';
+const PUSH_LABEL = 'Push with the findings named';
+const withFindings = (findings: string, consent: string[]): string[] => [
+  'commit', '--verified', 'the parser change', ...consent, '--probe', 'npm test 12/12', '--format', 'npx prettier --check', '--findings', findings];
+const approvals = (dir: string, name: string): string => path.join(dir, '.alfred', 'state', 'approvals', name);
+const refused = (r: { status: number | null; stderr: string }, dir: string, name: string, pattern: RegExp, why: string): void => {
+  assert.equal(r.status, 2, `${why}: ${r.stderr}`);
+  assert.match(r.stderr, pattern, why);
+  assert.ok(!fs.existsSync(approvals(dir, name)), `${why}: nothing written`);
+};
+
+test('W3.1 commit: a MATERIAL or BLOCKER count needs the exact findings label; any other consent is refused', () => {
+  const { dir } = repo();
+  fs.writeFileSync(path.join(dir, 'a.txt'), forty());
+  refused(helper(dir, withFindings('3 MATERIAL', ['--answered', 'Commit now'])), dir, 'COMMIT-GATE', /3 MATERIAL/, 'ordinary answered pick');
+  refused(helper(dir, withFindings('3 MATERIAL', ['--authorized', 'commit it'])), dir, 'COMMIT-GATE', /--authorized/, 'typed words');
+  refused(helper(dir, withFindings('1 BLOCKER, 0 MATERIAL, 2 MINOR', ['--authorized', 'commit it', '--answered', COMMIT_LABEL])), dir, 'COMMIT-GATE', /--authorized/, 'typed words beside the label');
+  refused(helper(dir, withFindings('1 BLOCKER', ['--answered', `${COMMIT_LABEL} `])), dir, 'COMMIT-GATE', /exact/, 'a label with a stray space');
+  refused(helper(dir, withFindings('2 blocker', ['--answered', 'Push with the findings named'])), dir, 'COMMIT-GATE', /2 BLOCKER/, 'the push label on a commit');
+  const ok = helper(dir, withFindings('3 MATERIAL', ['--answered', COMMIT_LABEL]));
+  assert.equal(ok.status, 0, ok.stderr);
+  const body = receiptOf(dir);
+  assert.match(body, /^answered: Commit with the findings named$/m);
+  assert.match(body, /^findings: 3 MATERIAL$/m);
+});
+
+test('W3.1 commit: zero counts, none and free text', () => {
+  const { dir } = repo();
+  fs.writeFileSync(path.join(dir, 'a.txt'), forty());
+  const clean = helper(dir, withFindings('0 BLOCKER, 0 MATERIAL, 8 MINOR', ['--authorized', 'commit it']));
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.match(receiptOf(dir), /^findings: 0 BLOCKER, 0 MATERIAL, 8 MINOR$/m);
+  assert.ok(!fs.existsSync(approvals(dir, 'COMMIT-FINDINGS')), 'no open count, no ledger line');
+  fs.rmSync(approvals(dir, 'COMMIT-GATE'));
+  assert.equal(helper(dir, withFindings('None', ['--authorized', 'commit it'])).status, 0);
+  assert.equal(helper(dir, withFindings('8 MINOR', ['--authorized', 'commit it'])).status, 0);
+  fs.rmSync(approvals(dir, 'COMMIT-GATE'));
+  for (const text of ['looks fine', '0 BLOCKER, 0 MATERIAL - one MATERIAL deferred', '0 BLOCKER, \u0661 MATERIAL', '2 CRITICAL', '2 CRITICAL, 1 MINOR', 'a BLOCKER is open', '0 BLOCKER, 0 MATERIAL, 4 files'])
+    refused(helper(dir, withFindings(text, ['--authorized', 'commit it'])), dir, 'COMMIT-GATE', /--findings/, `free text '${text}'`);
+});
+
+test('W3.1 commit: a refused or dry-run receipt leaves no ledger line; a written one appends one', () => {
+  const { dir } = repo();
+  fs.writeFileSync(path.join(dir, 'a.txt'), forty());
+  refused(helper(dir, withFindings('1 MATERIAL', ['--answered', 'Commit now'])), dir, 'COMMIT-GATE', /MATERIAL/, 'refused');
+  assert.ok(!fs.existsSync(approvals(dir, 'COMMIT-FINDINGS')), 'a refusal appends nothing');
+  assert.equal(helper(dir, [...withFindings('1 MATERIAL', ['--answered', COMMIT_LABEL]), '--dry-run']).status, 0);
+  assert.ok(!fs.existsSync(approvals(dir, 'COMMIT-FINDINGS')), 'a dry run appends nothing');
+  assert.equal(helper(dir, withFindings('1 MATERIAL, 3 MINOR', ['--answered', COMMIT_LABEL])).status, 0);
+  assert.equal(helper(dir, withFindings('2 BLOCKER, 1 MATERIAL', ['--answered', COMMIT_LABEL])).status, 0);
+  const rows = fs.readFileSync(approvals(dir, 'COMMIT-FINDINGS'), 'utf8').trim().split('\n');
+  assert.equal(rows.length, 2);
+  assert.match(rows[0] ?? '', /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z 0 1$/);
+  assert.match(rows[1] ?? '', /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d+Z 2 1$/);
+});
+
+test('W3.1 push: --findings is required, free text is refused, and a count needs the exact push label', () => {
+  const { dir, git } = repo({ remote: true });
+  fs.writeFileSync(path.join(dir, 'b.txt'), forty());
+  git('add', '-A'); git('commit', '-qm', 'one');
+  const PUSH = ['push', '--verified', 'the release', '--probe', 'npm test 12/12'];
+  refused(helper(dir, [...PUSH, '--authorized', 'push it']), dir, 'PUSH-GATE', /missing --findings/, 'no --findings');
+  refused(helper(dir, [...PUSH, '--authorized', 'push it', '--findings', 'looks fine']), dir, 'PUSH-GATE', /--findings/, 'free text');
+  refused(helper(dir, [...PUSH, '--authorized', 'push it', '--findings', '1 BLOCKER']), dir, 'PUSH-GATE', /1 BLOCKER/, 'typed words over a BLOCKER');
+  refused(helper(dir, [...PUSH, '--answered', 'Publish', '--findings', '2 MATERIAL']), dir, 'PUSH-GATE', /2 MATERIAL/, 'ordinary pick over a MATERIAL');
+  refused(helper(dir, [...PUSH, '--answered', COMMIT_LABEL, '--findings', '2 MATERIAL']), dir, 'PUSH-GATE', /exact/, 'the commit label on a push');
+  assert.equal(helper(dir, [...PUSH, '--authorized', 'push it', '--findings', 'none']).status, 0);
+  assert.match(receiptOf(dir, 'PUSH-GATE'), /^findings: none$/m);
+  assert.equal(guard(dir, 'git push').status, 0, guard(dir, 'git push').stderr);
+  const named = helper(dir, [...PUSH, '--answered', PUSH_LABEL, '--findings', '1 MATERIAL']);
+  assert.equal(named.status, 0, named.stderr);
+  const body = receiptOf(dir, 'PUSH-GATE');
+  assert.match(body, /^answered: Push with the findings named$/m);
+  assert.match(body, /^findings: 1 MATERIAL$/m);
+  assert.equal(guard(dir, 'git push').status, 0, 'the push guard takes a PUSH-GATE that carries a findings: line');
+  // --waived is unchanged: the user's own words skip the review, no --findings needed
+  assert.equal(helper(dir, ['push', '--waived', 'skip the review, just push']).status, 0);
+  assert.equal(receiptOf(dir, 'PUSH-GATE'), 'WAIVED - "skip the review, just push"\n');
+});
+
+test('W3.1 push: the commits\' ledger sum reaches the push; clear push empties it', () => {
+  const { dir, git } = repo({ remote: true });
+  const PUSH = ['push', '--verified', 'the release', '--probe', 'npm test 12/12'];
+  fs.writeFileSync(path.join(dir, 'b.txt'), forty());
+  assert.equal(helper(dir, withFindings('1 MATERIAL', ['--answered', COMMIT_LABEL])).status, 0);
+  git('add', '-A'); git('commit', '-qm', 'one');
+  fs.writeFileSync(path.join(dir, 'c.txt'), forty());
+  assert.equal(helper(dir, withFindings('none', ['--authorized', 'commit it'])).status, 0);
+  git('add', '-A'); git('commit', '-qm', 'two');
+  fs.rmSync(approvals(dir, 'PUSH-GATE'), { force: true });
+  refused(helper(dir, [...PUSH, '--authorized', 'push it', '--findings', 'none']), dir, 'PUSH-GATE', /1 MATERIAL/, 'the ledger sum is 1 MATERIAL');
+  refused(helper(dir, [...PUSH, '--answered', PUSH_LABEL, '--findings', '0 BLOCKER, 0 MATERIAL']), dir, 'PUSH-GATE', /1 MATERIAL/, 'a lower count than the sum, even with the label');
+  assert.equal(helper(dir, [...PUSH, '--answered', PUSH_LABEL, '--findings', '1 MATERIAL']).status, 0);
+  // a rejected push: the commits are still ahead, so the clear removes the receipt and keeps the ledger
+  assert.equal(helper(dir, ['clear', 'push']).status, 0);
+  assert.ok(!fs.existsSync(approvals(dir, 'PUSH-GATE')), 'the receipt is cleared as before');
+  assert.match(fs.readFileSync(approvals(dir, 'COMMIT-FINDINGS'), 'utf8'), / 0 1\n$/, 'commits ahead: the ledger stays');
+  refused(helper(dir, [...PUSH, '--authorized', 'push it', '--findings', 'none']), dir, 'PUSH-GATE', /1 MATERIAL/, 'the kept ledger still holds the push');
+  git('push', '-q');
+  assert.equal(helper(dir, ['clear', 'push']).status, 0);
+  assert.ok(!fs.existsSync(approvals(dir, 'COMMIT-FINDINGS')), 'nothing ahead: clear push empties the ledger');
+  assert.equal(helper(dir, [...PUSH, '--authorized', 'push it', '--findings', 'none']).status, 0, 'after the clear the push is clean');
+  assert.equal(helper(dir, ['clear', 'commit']).status, 0);
+  assert.equal(helper(dir, ['clear', 'push']).status, 0, 'clearing with no ledger is fine');
+});
+
+test('W3.1 push: a missing ledger reads as none; an unreadable or malformed one refuses', () => {
+  const { dir, git } = repo({ remote: true });
+  const PUSH = ['push', '--verified', 'the release', '--probe', 'npm test 12/12', '--authorized', 'push it', '--findings', 'none'];
+  fs.writeFileSync(path.join(dir, 'b.txt'), forty());
+  git('add', '-A'); git('commit', '-qm', 'one');
+  assert.equal(helper(dir, PUSH).status, 0, 'no COMMIT-FINDINGS at all');
+  const ledger = approvals(dir, 'COMMIT-FINDINGS');
+  fs.rmSync(approvals(dir, 'PUSH-GATE'));
+  fs.writeFileSync(ledger, '');
+  assert.equal(helper(dir, PUSH).status, 0, 'an empty ledger holds no open count');
+  fs.rmSync(approvals(dir, 'PUSH-GATE'));
+  for (const bad of ['garbage\n', '2026-12-17T10:00:00.000Z one two\n', '2026-12-17T10:00:00.000Z 0 0 extra\n'])
+  {
+    fs.writeFileSync(ledger, bad);
+    refused(helper(dir, PUSH), dir, 'PUSH-GATE', /COMMIT-FINDINGS/, `malformed ledger ${JSON.stringify(bad)}`);
+  }
+  fs.rmSync(ledger);
+  fs.mkdirSync(ledger);
+  refused(helper(dir, PUSH), dir, 'PUSH-GATE', /COMMIT-FINDINGS/, 'a ledger that cannot be read (a folder)');
+  fs.rmSync(ledger, { recursive: true });
+  assert.equal(helper(dir, PUSH).status, 0, 'absent again, none again');
+});
+
+test('W3.1 push: clear push keeps the ledger where git cannot say nothing is ahead (no upstream)', () => {
+  const { dir } = repo();
+  fs.writeFileSync(path.join(dir, 'b.txt'), forty());
+  assert.equal(helper(dir, withFindings('2 BLOCKER', ['--answered', COMMIT_LABEL])).status, 0);
+  assert.equal(helper(dir, ['clear', 'push']).status, 0, 'the clear itself still succeeds');
+  assert.match(fs.readFileSync(approvals(dir, 'COMMIT-FINDINGS'), 'utf8'), / 2 0\n$/, 'no upstream: the ledger stays');
 });

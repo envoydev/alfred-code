@@ -113,8 +113,14 @@ test('the win leg runs no more test workers than the VM has CPUs less one, as no
     assert.strictEqual(guestWorkers(11, 6), 5, 'win alone on a 12-core Mac: 11 workers on 6 vCPUs ran 6 hook-budget tests red');
     assert.strictEqual(guestWorkers(3, 6), 3, 'three legs: the host share is already lower');
     assert.strictEqual(guestWorkers(11, 1), 1, 'never under one');
-    // @ts-expect-error - guestWorkers types its CPU count as number; a VM that reports none is what this case pins
     assert.strictEqual(guestWorkers(11, undefined), 11, 'an unreadable CPU count keeps the host share');
+});
+
+test('H1: guestWorkers reads a missing guest CPU count as the host share', () =>
+{
+    const { guestWorkers } = require('../scripts/gate/workers.mts') as typeof import('../scripts/gate/workers.mts');
+    assert.strictEqual(guestWorkers(5, undefined), 5);
+    assert.strictEqual(guestWorkers(5, 4), 3);
 });
 
 // 2026-11-26: with all three legs running, the win leg hit its 45-minute limit; alone it takes 36 minutes.
@@ -180,9 +186,9 @@ test('a boot time read twice by the same VM counts as one boot when only its fra
     assert.match(await gate.downReason('vm', { result: null }, before, { ...up, boot: async () => '2026-11-26T16:31:40.1234567+02:00' }), /went down/, 'a later boot is a restart');
 });
 
-test('the win leg has 60 minutes, the other legs 45', () =>
+test('the win leg has 90 minutes, the other legs 45', () =>
 {
     const { LEG_TIMEOUT_MS } = require('../scripts/gate/constants.mts') as typeof import('../scripts/gate/constants.mts');
     const minutes = (leg: keyof typeof LEG_TIMEOUT_MS) => LEG_TIMEOUT_MS[leg] / 60000;
-    assert.deepStrictEqual({ mac: minutes('mac'), linux: minutes('linux'), win: minutes('win') }, { mac: 45, linux: 45, win: 60 });
+    assert.deepStrictEqual({ mac: minutes('mac'), linux: minutes('linux'), win: minutes('win') }, { mac: 45, linux: 45, win: 90 });
 });

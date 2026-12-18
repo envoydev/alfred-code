@@ -41,7 +41,7 @@ install owes (only the releases between its stamp and the snapshot, from `setup-
 a snapshot without the script prints an error: go on):
 
 ```bash
-node "$TMP/repo/scripts/update-preflight.js" --snapshot "$TMP/repo" --root . ; node "$TMP/repo/scripts/install/release-notes.js" --root . ; node "$TMP/repo/scripts/workspace.js" plan --root . --rescan --source "$TMP/repo" > "$TMP/plan.txt" ; grep -E '^workspace-plan: ([2-9]|[0-9]{2,}) |^set-aside: |^gone: |^rescan: |^nested: ' "$TMP/plan.txt" && cat "$TMP/plan.txt" "$TMP/repo/setup-plugin/references/update-workspace.md"
+node "$TMP/repo/scripts/update-preflight.js" --snapshot "$TMP/repo" --root . ; node "$TMP/repo/scripts/install/release-notes.js" --root . ; node "$TMP/repo/scripts/workspace.js" plan --root . --rescan --source "$TMP/repo" > "$TMP/plan.txt" ; grep -E '^workspace-plan: ([2-9]|[0-9]{2,}) |^set-aside: |^gone: |^rescan: |^nested: |^!! legacy install: ' "$TMP/plan.txt" && cat "$TMP/plan.txt" "$TMP/repo/setup-plugin/references/update-workspace.md"
 ```
 
 (The last two read the workspace: with children below, their rows and `update-workspace.md`,
@@ -53,7 +53,7 @@ after step 2's AskUserQuestion answers are applied - this project's own `role --
 over `settings.json`. A fork install passes `--repo <owner/name>`; a
 non-default stamp or settings path passes `--stamp` / `--settings`.) This is the WHOLE pre-install read - never
 hand-write a second probe for anything it already prints, and never open `meta/migrations.json` yourself: the script
-evaluates its declarative `detect` rules. A printed release-notes section is reported in step 7 beside the installer lines it explains.
+evaluates its declarative `detect` rules. A release-notes section it prints is reported in step 7.
 
 It prints, in order:
 

@@ -51,6 +51,7 @@ the form of a closed set are the `javascript` skill's 'Named values' (the `types
 - The outside world - `fs`, `child_process`, `process`, stdin and stdout, the clock, git - is touched only in `effects.mts`. Logic files are pure.
 - Shared code lives in `scripts/core/` and `stack/hooks/core/`, in the same four kinds, and moves there when a second feature needs it.
 - A hook is a thin `.js` entry in `stack/hooks/` that the manifest names. The copy route copies named files only, so a copied entry's code is flat sibling files `stack/hooks/<name>-*.mts` named in the copy list; a folder (`stack/hooks/<name>/`, `stack/hooks/core/`) holds code only a plugin-root entry loads. That folder's own rule is `.claude/rules/repo-hooks.md`.
+- A probe in `meta/probes/` is one self-contained `.mts` file run by hand on a Claude Code release: its stand-in API, child environment and hook scripts live in the file so it travels alone, and its flag parsing, legs and exit code are named functions under one top-level call.
 - Tests: `tests/<name>.test.mts` at the top level of `tests/`. `npm test` runs `scripts/**/*.test.js`, `scripts/**/*.test.mts` and `tests/**/*.test.mts`.
 - At most 350 lines of code a file, blank lines and comments not counted (the javascript skill).
 - Code written before this layout follows the shape too: the code audit splits and moves it.

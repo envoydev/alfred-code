@@ -274,7 +274,7 @@ test('layerHolding names the first layer between .variables and the members that
 // so its importers and its own calls all see it.
 const docsStandIn = (file: string, appended: string): string =>
 {
-    fs.writeFileSync(file, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/docs.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`);
+    fs.writeFileSync(file, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/docs-domains.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`);
     return `--import ${pathToFileURL(file).href}`;
 };
 
@@ -283,12 +283,14 @@ const docsStandIn = (file: string, appended: string): string =>
 test('an install reads the docs versioning seed rule once, through the ranked advice', POSIX_ONLY, () =>
 {
     const log = path.join(TMP, 'seed-spy.log');
-    const preload = docsStandIn(path.join(TMP, 'seed-spy.mjs'), `\n;{ const real = docsVersioningSeed; docsVersioningSeed = (...args) => { process.getBuiltinModule('node:fs').appendFileSync(${JSON.stringify(log)}, 'x'); return real(...args); }; }\n`);
+    const loaded = path.join(TMP, 'seed-spy.loaded');
+    const preload = docsStandIn(path.join(TMP, 'seed-spy.mjs'), `\n;{ process.getBuiltinModule('node:fs').writeFileSync(${JSON.stringify(loaded)}, 'x'); const real = docsVersioningSeed; docsVersioningSeed = (...args) => { process.getBuiltinModule('node:fs').appendFileSync(${JSON.stringify(log)}, 'x'); return real(...args); }; }\n`);
     const { steps } = seedRun(['install'], 'skill javascript\n', {
         env: { NODE_OPTIONS: preload },
         each: (repo) => fs.readFileSync(path.join(repo, '.alfred', '.variables'), 'utf8'),
     });
     assert.match(stepAt(steps, 0), /^ALFRED_CODE_DOCS_VERSIONING=git$/m, 'the seed still lands');
+    assert.ok(fs.existsSync(loaded), 'the spy was appended to the module it counts - a stand-in that stops matching would pass the zero below');
     assert.strictEqual(fs.existsSync(log) ? fs.readFileSync(log, 'utf8').length : 0, 0, 'no second read of the seed rule');
 });
 

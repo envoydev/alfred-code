@@ -16,7 +16,12 @@ import { WIP_BRANCH_RE } from '../stack/hooks/plan-status-wip.mts';
 import { credentialByName } from '../stack/hooks/guard-secret-value-command.mts';
 import { RUN_BOOK_NAMES as AWARENESS_RUN_BOOK_NAMES } from '../stack/skills/capture-awareness/scripts/awareness-constants.mts';
 import { realLong } from '../scripts/test-paths.mts';
+import { blankNullRedirects } from '../stack/hooks/permission-park-shell.mts';
+import { parkedHoldText } from '../stack/hooks/guard-stop-contract-steps-3.mts';
+import type { StopContractContext } from '../stack/hooks/guard-stop-contract-context.mts';
 import type { ParkFacts, ParkVerdict } from '../stack/hooks/permission-park-types.mts';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
 
 const R = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'permission-park-')));
 const ACCOUNT = `${R}-account`;
@@ -605,4 +610,53 @@ test('fix r3-9 - an interpreter is its name and a version, nothing longer', () =
         assert.strictEqual(runBookCommands(block(command)).length, 1, command);
     for (const command of ['php -r x', 'nodejs -e x', 'python3.12 -c x', 'python2.7 -c x', 'node18 -e x', 'perl5.30 -e x', 'python -c x', 'pypy3 -c x', 'ruby -e x', 'tsx -e x', 'ts-node -e x', 'Rscript -e x', 'bun -e x'])
         assert.deepStrictEqual(runBookCommands(block(command)), [], command);
+});
+
+test('W1.5: a null redirect is plain, a real one parks', () =>
+{
+    const allowed = [
+        'ls -l src 2>/dev/null', 'ls src >/dev/null', 'cat src/a.ts &>/dev/null', 'git log --oneline 2>&1 | head -3', 'ls src >/dev/null 2>&1', 'ls src 2>/dev/null | head -2',
+        'grep -n "exit $?" src/a.ts', 'ls src 2>/dev/null; ls docs',
+    ];
+    for (const command of allowed) assert.strictEqual(decide(shell(command)), 'allow', command);
+    const parked = [
+        'ls > out.txt', 'ls 2>/dev/null.txt', 'S=/p; ls $S', 'ls >/dev/nullx', 'ls > /dev/null; rm x', 'ls src 2>/dev/null>out.txt', 'cat x &>/dev/null; rm -rf y', "ls '2>/dev/null'",
+        'ls 2>/dev/null >out.txt', 'ls 2>&1 >out.txt', 'ls >&out.txt', 'ls 2>&out.txt', 'ls 2>>/dev/null', 'ls >/dev/null<in.txt', 'cat <<< x 2>/dev/null', 'cat <(ls) 2>/dev/null',
+        'ls src $?x', 'grep -e $? -r', 'grep -e $? -R', 'ls; $? ls', 'ls src $?', 'ls src $? 2>/dev/null', 'grep -n \'exit $?\' src/a.ts', 'ls src "$?"', 'ls src \\$?', 'ls src $(id) 2>/dev/null', 'ls src `id` 2>/dev/null', 'ls src 2>/dev/null $HOME', 'ls "src 2>/dev/null', 'ls src 2>&1x', 'ls src 3>&1', 'ls src 2>/dev/null&',
+        'ls src 2>/dev/null\n> out.txt', 'ls src 2>/dev/null; echo "exit $?"',
+    ];
+    for (const command of parked) assert.strictEqual(decide(shell(command)), 'park', JSON.stringify(command));
+    assert.strictEqual(blankNullRedirects('ls 2>/dev/null; x'), `ls ${' '.repeat('2>/dev/null'.length)}; x`, 'the token becomes spaces of its length');
+    assert.strictEqual(blankNullRedirects("echo '2>/dev/null'"), "echo '2>/dev/null'", 'a quoted token stays');
+    assert.strictEqual(blankNullRedirects("ls '2>/dev/null 2>&1"), "ls '2>/dev/null 2>&1", 'an unbalanced quote leaves the text as it is');
+});
+
+test('W1.5: a duplicate park prints once', () =>
+{
+    const root = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'park-dup-')));
+    const saved = { project: process.env.CLAUDE_PROJECT_DIR, config: process.env.CLAUDE_CONFIG_DIR };
+    process.env.CLAUDE_PROJECT_DIR = root;
+    process.env.CLAUDE_CONFIG_DIR = path.join(root, 'acct');
+    try
+    {
+        const prelude = require('../stack/hooks/hook-prelude.mts') as { parkAct: (input: object, act: object, env: NodeJS.ProcessEnv) => unknown; parkedRows: (input: object) => object[] };
+        const input = (id: string, command: string) => ({ session_id: 'dup-1', cwd: root, tool_name: 'Bash', tool_use_id: id, tool_input: { command } });
+        const park = (id: string, command: string, guard: string) => prelude.parkAct(input(id, command), { guard, cls: 'routine', reason: 'x' }, process.env);
+        park('t1', 'cp a ~/x', 'guard-cross-project-write');
+        park('t2', 'cp a ~/x', 'guard-cross-project-write');
+        park('t3', 'cp b ~/y', 'guard-cross-project-write');
+        park('t4', 'cp a ~/x', 'guard-secret-value');
+        const rows = prelude.parkedRows(input('t5', 'x'));
+        assert.strictEqual(rows.length, 4, 'the list holds a row for each park, the trace of the duplicate');
+        const ctx = { runMarkerOf: () => null, stampOf: () => null } as unknown as StopContractContext;
+        const text = parkedHoldText(ctx, input('t5', 'x'), 'done');
+        const listed = text.split('\n').filter((line) => line.startsWith('- '));
+        assert.deepStrictEqual(listed, ['- cp a ~/x (guard-cross-project-write)', '- cp b ~/y (guard-cross-project-write)', '- cp a ~/x (guard-secret-value)']);
+    }
+    finally
+    {
+        if (saved.project === undefined) delete process.env.CLAUDE_PROJECT_DIR; else process.env.CLAUDE_PROJECT_DIR = saved.project;
+        if (saved.config === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = saved.config;
+        fs.rmSync(root, { recursive: true, force: true });
+    }
 });

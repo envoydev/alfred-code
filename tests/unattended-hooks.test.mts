@@ -123,7 +123,11 @@ test('unattended: a live AUTO waiver of this session is nobody at the terminal (
     const t = { interactive: file([waiver, ...convo('cli')]) };
     const env = { CLAUDE_PROJECT_DIR: root };
     // the session began before its AUTO stamp was written (a stamp older than the transcript is another session's)
-    const cycle = file([waiver, { type: 'user', entrypoint: 'cli', message: { role: 'user', content: '<command-name>/task-solve</command-name>' } }, ...convo('cli')]);
+    const flowStart = { type: 'user', entrypoint: 'cli', message: { role: 'user', content: '<command-name>/task-solve</command-name>' } };
+    // W2.2: a typed prompt answered by reads alone owes no fields; a solve-task step (a flow Skill call) since that prompt does
+    const stepRow = { type: 'assistant', entrypoint: 'cli', message: { id: `m${++n}`, role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_step', name: 'Skill', input: { skill: 'task-implement' } }], usage: { cache_read_input_tokens: 10 } } };
+    const readsOnly = file([waiver, flowStart, ...convo('cli')]);
+    const cycle = file([waiver, flowStart, ...convo('cli'), stepRow]);
     assert.strictEqual(unattended({ transcript_path: t.interactive }, env), false, 'no stamp - a person');
     fs.writeFileSync(path.join(flow, 'APPROVAL'), 'APPROVED - "go"\n');
     assert.strictEqual(unattended({ transcript_path: t.interactive }, env), false, 'an APPROVED stamp keeps the asks');
@@ -153,6 +157,7 @@ test('unattended: a live AUTO waiver of this session is nobody at the terminal (
     // 5e550025: under AUTO a solve-task run asks nothing, so its close is where the three fields are held
     const closeOn = (text: string, extra: object = {}) => run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: `auto-f${++n}`, cwd: root, transcript_path: cycle, last_assistant_message: text, ...extra }, { CLAUDE_PROJECT_DIR: root }).status;
     assert.strictEqual(closeOn('All seven cards are built and verified.'), 2, 'a waived close with no fields is held once');
+    assert.strictEqual(closeOn('All seven cards are built and verified.', { transcript_path: readsOnly }), 0, 'a typed prompt answered by reads alone owes no fields (W2.2)');
     assert.strictEqual(closeOn('All seven cards are built.\nResult: 7 cards - docs/plans/x.md\nProgress: 6 of 6 steps\nLeftovers: card 7 item 3'), 0, 'the fields clear it');
     assert.strictEqual(closeOn('All seven cards are built and verified.', { stop_hook_active: true }), 0, 'a continuation is not judged again');
     assert.strictEqual(run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'auto-plain', cwd: root, transcript_path: t.interactive, last_assistant_message: 'All built.' }, { CLAUDE_PROJECT_DIR: root }).status, 0,

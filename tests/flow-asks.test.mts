@@ -12,6 +12,7 @@ import test from 'node:test';
 import { isolateHookSuite, verdictResult } from '../scripts/hook-test-env.mts';
 import * as lintSkills from '../scripts/lint-skills.mts';
 import { groupAt } from '../scripts/test-assert.mts';
+import { askBlocks } from '../scripts/ask-blocks.mts';
 
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite();
@@ -31,10 +32,7 @@ const skillText = (name: string) => {
 };
 // Every `ask` block of a text, as { question, options: [label] }.
 interface Ask { question: string; options: string[] }
-const asks = (text: string): Ask[] => [...text.matchAll(/^[ \t]*```ask\n([\s\S]*?)^[ \t]*```/gm)].map((m) => {
-    const lines = groupAt(m).split('\n').map((l) => l.trim()).filter(Boolean);
-    return { question: groupAt(lines, 0), options: lines.filter((l) => /^- '/.test(l)).map((l) => groupAt(l.match(/^- '(.*)' - /) || l.match(/^- '(.*)'\s*$/))) };
-});
+const asks = (text: string): Ask[] => askBlocks(text).map((b) => ({ question: b.question, options: b.options.map((o) => o.label) }));
 const flat = (s: string) => s.replace(/\s+/g, ' ');
 
 // ---- A3: the review's live probe is bounded ------------------------------------------------------
@@ -120,9 +118,21 @@ test('A4: check 61 counts each flow skill\'s templates in SKILL.md itself, so re
     assert.match(lintFlowAskPresence({ ...texts, 'task-solve': undefined }).join('\n'), /task-solve\/SKILL\.md/, 'a missing SKILL.md is red');
 });
 
+// Final fix wave T12/T13 M2: the counter counts closed fences only, so a pinned SKILL.md whose last template lost its closing line reads one short.
+test('A4: a flow skill whose last ask template is left unterminated goes red', () => {
+    const name = 'task-solve-cross';
+    const original = fs.readFileSync(path.join(SKILLS, name, 'SKILL.md'), 'utf8');
+    const lastFence = original.lastIndexOf('```ask');
+    const close = original.indexOf('```', lastFence + 6);
+    assert.ok(lastFence >= 0 && close > lastFence, 'the last template has a closing fence');
+    const open = original.slice(0, close) + original.slice(close + 3);
+    assert.deepStrictEqual(lintFlowAskPresence({ [name]: original }).filter((f) => f.includes(`${name}/SKILL.md`)), [], 'closed, it passes');
+    assert.match(lintFlowAskPresence({ [name]: open }).join('\n'), new RegExp(`${name}/SKILL\\.md: carries \\d+ \`ask\` template`), 'unterminated, it is one short');
+});
+
 test('A4: the three flow skills each carry ask templates, and every one passes check 61', () => {
     // audit 2026-10-14 SKF-06: the three loops, task-implement and task-build-from-scratch joined - auto-mode answers only a marked ask
-    assert.deepStrictEqual([...ASK_FLOW_SKILLS].sort(), ['capture-awareness', 'capture-quality', 'habits-adjust-agents-md', 'issue-diagnoser', 'loop-architecture-quality', 'loop-code-quality',
+    assert.deepStrictEqual([...ASK_FLOW_SKILLS].sort(), ['capture-awareness', 'capture-quality', 'habits-adjust-agents-md', 'habits-commit-checkpoint', 'issue-diagnoser', 'loop-architecture-quality', 'loop-code-quality',
         'loop-test-coverage-quality', 'task-build-from-scratch', 'task-design', 'task-implement', 'task-solve', 'task-solve-cross', 'task-verify-plan', 'task-version-upgrade']);
     for (const name of ASK_FLOW_SKILLS) {
         const found = asks(skillText(name));
@@ -220,7 +230,7 @@ test('full spec: the solve flow states the checklist, runs the check script and 
     // usage audit 2026-11-03 U28: +1 task-solve (the step-5 findings stop); N04 2026-11-27: +1 task-solve (the asked-push twin); burn-down R127: +1 capture-quality (the unstamped stop)
     assert.deepStrictEqual(ASK_FLOW_TEMPLATES, { 'task-solve': 12, 'task-solve-cross': 5, 'issue-diagnoser': 5, 'habits-adjust-agents-md': 3,
         'loop-architecture-quality': 10, 'loop-code-quality': 10, 'loop-test-coverage-quality': 8, 'capture-quality': 8, 'capture-awareness': 3, 'task-implement': 11, 'task-build-from-scratch': 5,
-        'task-version-upgrade': 5, 'task-design': 1, 'task-verify-plan': 2 });
+        'task-version-upgrade': 5, 'task-design': 1, 'task-verify-plan': 2, 'habits-commit-checkpoint': 5 });
     for (const name of ['task-solve', 'task-solve-cross']) {
         const core = fs.readFileSync(path.join(SKILLS, name, 'SKILL.md'), 'utf8');
         // task-solve keeps the checklist in the reference its step names (prose A/B 2026-11-04, CAP-1), its body at its cap

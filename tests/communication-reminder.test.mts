@@ -666,7 +666,7 @@ test('ON line: with the start hook switched off a typed on claims no auto-run, s
 test('ON line: a prelude older than autoRunFor (a copy-route skew) still lists auto-run and carries its line', async () => {
     const real = path.dirname(HOOK);
     const dir = fs.mkdtempSync(path.join(TMP, 'old-prelude-'));
-    ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(HOOK, path.join(dir, 'communication-reminder.js'));
+    ((from, to) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) for (const name of fs.readdirSync(path.dirname(code)).filter((n) => /^communication-reminder-.+\.mts$/.test(n))) fs.copyFileSync(path.join(path.dirname(code), name), path.join(path.dirname(to), name)); })(HOOK, path.join(dir, 'communication-reminder.js'));
     for (const name of ['layout.mts', 'agent-cap.mts', 'session-status.mts']) {
         fs.writeFileSync(path.join(dir, name), `export * from ${JSON.stringify(pathToFileURL(path.join(real, name)).href)};\n`);
         assert.ok(Object.keys(await import(pathToFileURL(path.join(dir, name)).href)).length > 0, `the ${name} stand-in loads`);
@@ -927,6 +927,17 @@ for (const n of ['0', '11', '99999999999999999999']) test(`end grammar: on 90 le
     const before = rawMode();
     assert.strictEqual(lineOf(outOf('n4', `${SCORING} on 90 level ${n}`)), STALL_LINE); assert.strictEqual(rawMode(), before);
 });
+test('end grammar: on level 90 (a stall over 10, no level typed) names the order on <level> level <stall> and writes nothing', () => {
+    outOf('n4b', `${SCORING} on 90 level 3`);
+    const before = rawMode();
+    const order = '[mode] the stall is a whole number from 1 to 10 - to set the level, type on <level> level <stall> - nothing changed';
+    assert.strictEqual(lineOf(outOf('n4b', `${SCORING} on level 90`)), order); assert.strictEqual(rawMode(), before);
+    assert.strictEqual(lineOf(outOf('n4b', `${SCORING} on 90 level 11`)), STALL_LINE, 'a level typed: the plain stall line');
+    assert.strictEqual(lineOf(outOf('n4b', `${SCORING} on level 0`)), STALL_LINE, 'a stall under 1 is no level mix-up');
+    assert.strictEqual(lineOf(outOf('n4b', `${SCORING} on level 30`)), STALL_LINE, 'a number under 60 is no level');
+    assert.strictEqual(lineOf(outOf('n4b', `${SCORING} off level 90`)), STALL_LINE, 'an off takes no level');
+    assert.strictEqual(rawMode(), before);
+});
 test('end grammar: a rounds value out of range, and a level out of range, still change nothing', () => {
     outOf('n5', `${SCORING} on 90 level 3`);
     const before = rawMode();
@@ -968,3 +979,20 @@ test('status: the scorer field names the end and the stall only in level mode, s
     typed('sc2', `${SCORING} on 90 rounds 4`);
     assert.deepStrictEqual(statusRead('sc2').scorer, { on: true, level: 90, rounds: 4 });
 });
+
+// W3.2: the scoring floor is a ninth mode key, written by the typed line's last word `floor` (1) and cleared by any other on or off line (0).
+test('v2 scoring on 90 floor: the floor is stored, the line and the next prompt name it, a plain on clears it', () => { seedSkillCopy();
+    const m = outOf('s1', '/alfred-code:mode:scoring on 90 floor');
+    assert.deepStrictEqual(pick(modeOf().env, ['ALFRED_CODE_SCORING', 'ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_FLOOR']), { ALFRED_CODE_SCORING: '1', ALFRED_CODE_SCORING_LEVEL: '90', ALFRED_CODE_SCORING_FLOOR: '1' });
+    assert.match(lineOf(m), /^\[mode\] alfred-code: scoring 90 rounds 3 floor$/);
+    assert.match(outOf('s9', 'hello').hookSpecificOutput.additionalContext, / alfred-code: scoring 90 rounds 3 floor \(env\) - /);
+    outOf('s1', '/alfred-code:mode:scoring on 90');
+    assert.strictEqual(modeOf().env.ALFRED_CODE_SCORING_FLOOR, '0');
+    assert.match(lineOf(outOf('s1', '/alfred-code:mode:scoring on 90')), /^\[mode\] alfred-code: scoring 90 rounds 3$/);
+    outOf('s1', '/alfred-code:mode:scoring on 90 floor'); outOf('s1', '/alfred-code:mode:scoring off');
+    assert.strictEqual(modeOf().env.ALFRED_CODE_SCORING_FLOOR, '0', 'off clears it too'); });
+test('v2 scoring on floor saves the floor with the level it already has', () => { seedSkillCopy(); outOf('s1', '/alfred-code:mode:scoring on 75');
+    assert.match(lineOf(outOf('s1', '/alfred-code:mode:scoring on floor')), /^\[mode\] alfred-code: scoring 75 rounds 3 floor$/);
+    assert.deepStrictEqual(pick(modeOf().env, ['ALFRED_CODE_SCORING_LEVEL', 'ALFRED_CODE_SCORING_FLOOR']), { ALFRED_CODE_SCORING_LEVEL: '75', ALFRED_CODE_SCORING_FLOOR: '1' }); });
+for (const text of ['scoring on 90 floor floor', 'scoring off floor', 'scoring on floor 90']) test(`v2 ${text} is extra: nothing written, no [mode] line from the scoring hook`, () => { const before = rawMode();
+    assert.strictEqual(lineOf(outOf('s1', `/alfred-code:mode:${text}`)), ''); assert.strictEqual(rawMode(), before); });

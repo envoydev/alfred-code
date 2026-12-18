@@ -8,6 +8,7 @@ import test from 'node:test';
 import * as lintSkills from '../scripts/lint-skills.mts';
 import { ROOT, read, flat, skill, copiesOf } from './flow-skill-prose-fixture.mts';
 import { groupAt } from '../scripts/test-assert.mts';
+import { askBlocks } from '../scripts/ask-blocks.mts';
 
 const { lintSharedRules, lintAskTemplates } = lintSkills;
 
@@ -55,11 +56,7 @@ test('trio protocol: two failed fix rounds end in ONE marked ask, never a bare e
 const LOOPS = ['loop-architecture-quality', 'loop-code-quality', 'loop-test-coverage-quality'];
 const BLOCKED_RETRY = "is the gate working, not a fault - on 'continue', re-issue the same Skill call: the answered offer lets it through until the context grows 1.5x past it";
 // The ask templates a skill carries (lint check 61's shape): the question line, then each option's label in order.
-const asksIn = (text: unknown) => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) =>
-{
-    const lines = groupAt(m).split('\n').map((l) => l.trim()).filter(Boolean);
-    return { question: groupAt(lines, 0), options: lines.filter((l) => /^- '/.test(l)).map((l) => l.replace(/^- '(.*)' - .*$/, '$1')) };
-});
+const asksIn = (text: unknown) => askBlocks(String(text)).map((b) => ({ question: b.question, options: b.options.map((o) => o.label) }));
 const askWith = (text: string, first: string) => asksIn(text).find((a) => a.options[0] === first);
 
 // C5, D5, MATERIAL loop-architecture-quality:27 / loop-code-quality:33: guard-fresh-session-start re-arms on 1.5x growth
@@ -215,7 +212,8 @@ test('task-build-from-scratch: the architecture pick, the mode ask and each slic
     assert.match(text, /- '<architecture A> \(Recommended\)' - <its stack; the reason that decides it>/);
     assert.match(text, /ask ONE question before the first slice and hold the answer for the run \(an invocation that already names the mode is the answer\) - the mark on the mode the `habits-execution-strategy` verdict picks, listed first/);
     assert.ok(askWith(raw, 'In this session (Recommended)'), 'the mode ask is a template');
-    assert.match(text, /Each slice's designer plan goes through ONE ask before its first implementer, and the stamp below quotes the answer:/);
+    assert.match(text, /Each slice's designer plan goes through ONE ask before its first implementer\./);
+    assert.match(text, /The stamp below quotes the answer:/);
     assert.deepStrictEqual((askWith(raw, 'Approve and build (Recommended)') || {}).options, ['Approve and build (Recommended)', 'Changes needed']);
     assert.deepStrictEqual(registryFindings('mode-ask-at-start'), []);
 });
@@ -410,10 +408,6 @@ const flowFiles = () => FLOW_SKILLS.flatMap((n) => {
     return ['SKILL.md', ...refs].filter((f) => f.endsWith('.md')).map((f) => `stack/skills/${n}/${f}`);
 });
 const description = (name: string) => (skill(name).match(/^description:\s*"(.*)"\s*$/m) || [])[1] || '';
-const askBlocks = (text: string) => [...text.matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => {
-    const lines = groupAt(m).split('\n').map((l) => l.trim()).filter(Boolean);
-    return { question: groupAt(lines, 0), options: lines.slice(1).map((l) => (/^- '(.*)' - /.exec(l) || [])[1]).filter((label): label is string => Boolean(label)) };
-});
 
 // SKF-05: 042640ca moved the cursor and handoff notes to alfred-memory; five lines still sent them to the navigation server.
 test('SKF-05: no flow skill hands off, purges or deletes a note on the navigation server', () => {
@@ -449,7 +443,7 @@ test('2026-10-17: a customer-side bug opens with its symptom reproduced; a backg
 // SKF-11: both closes left a large uncommitted diff with no commit decision, while every sibling flow asks one.
 test('SKF-11: the greenfield and upgrade closes put the commit through a marked ask', () => {
     for (const n of ['task-build-from-scratch', 'task-version-upgrade']) {
-        const commit = askBlocks(skill(n)).find((a) => a.options.some((o) => /^Commit now/.test(o)));
+        const commit = asksIn(skill(n)).find((a) => a.options.some((o) => /^Commit now/.test(o)));
         assert.ok(commit, `${n}: a commit ask template`);
         assert.deepStrictEqual(commit.options, ['Commit now (Recommended)', 'Hold - review the diff first'], n);
         assert.match(flat(skill(n)), /runs `habits-commit-checkpoint` in full/, n);

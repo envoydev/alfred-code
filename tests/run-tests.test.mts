@@ -8,15 +8,16 @@ import { spawnSync } from 'node:child_process';
 const made: string[] = [];
 test.after(() => { for (const dir of made) fs.rmSync(dir, { recursive: true, force: true }); });
 
-// A repo stand-in: the runner, the ledger helpers it requires (hook-test-env.mts) and the prelude copied in, four passing test files under scripts/ (one
+// A repo stand-in: the runner, the ledger helpers it requires (hook-test-env.mts, which imports hook-env-scrub.mts), gate/constants.mts (its TEST_FILE) and the prelude copied in, four passing test files under scripts/ (one
 // nested), and a failing one outside it, as a plan's repo copy under docs/ holds one.
 function fixture({ tests = ['a', 'b', 'c', 'nested/d'], mtsTests = [] }: { tests?: string[]; mtsTests?: string[] } = {}): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'run-tests-'));
   made.push(root);
   fs.mkdirSync(path.join(root, 'scripts'));
   fs.mkdirSync(path.join(root, 'stack', 'hooks'), { recursive: true });
-  for (const file of ['run-tests.mts', 'hook-test-env.mts']) fs.copyFileSync(path.join(import.meta.dirname, '..', 'scripts', file), path.join(root, 'scripts', file));
-  for (const file of ['hook-prelude.mts', 'layout.mts', 'workspace-file.mts', 'session-status-constants.mts']) fs.copyFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', file), path.join(root, 'stack', 'hooks', file));
+  fs.mkdirSync(path.join(root, 'scripts', 'gate'));
+  for (const file of ['run-tests.mts', 'hook-test-env.mts', 'hook-env-scrub.mts', 'gate/constants.mts']) fs.copyFileSync(path.join(import.meta.dirname, '..', 'scripts', file), path.join(root, 'scripts', file));
+  for (const file of [...fs.readdirSync(path.join(import.meta.dirname, '..', 'stack', 'hooks')).filter((name) => name.startsWith('hook-prelude')), 'layout.mts', 'workspace-file.mts', ...fs.readdirSync(path.join(import.meta.dirname, '..', 'stack', 'hooks')).filter((name) => /^(layout|workspace-file)-.+\.mts$/.test(name)), 'session-status-constants.mts']) fs.copyFileSync(path.join(import.meta.dirname, '..', 'stack', 'hooks', file), path.join(root, 'stack', 'hooks', file));
   for (const name of tests) {
     const file = path.join(root, 'scripts', `${name}.test.js`);
     fs.mkdirSync(path.dirname(file), { recursive: true });

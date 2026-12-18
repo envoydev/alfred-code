@@ -212,7 +212,7 @@ test('windowsHide: every process start in a hook, setup-plugin or installer file
             if (end < 0) { offending.push(`${where} (call not closed)`); continue; }
             const call = src.slice(open, end);
             const before = src.split('\n').slice(Math.max(0, line - 5), line).join('\n');
-            const viaGitSafe = /^\(\s*\.\.\.(?:require\([^)]*\)\.)?gitSafe\(/.test(call) || (/^\(\s*\.\.\.\w+\s*\)$/.test(call) && /gitSafe\(/.test(before) && /windowsHide/.test(before));
+            const viaGitSafe = /^\(\s*\.\.\.(?:require\([^)]*\)\.|ctx\.)?gitSafe\(/.test(call) || (/^\(\s*\.\.\.\w+\s*\)$/.test(call) && /gitSafe\(/.test(before) && /windowsHide/.test(before));
             // a plan from commandPlan, which sets it (secrets-run.js's copy is held equal to runtime.mts's by secrets-run.test.mts)
             const viaPlan = /^\(\s*plan\.cmd,\s*plan\.args,\s*plan\.opts\s*\)$/.test(call);
             if (!/\bwindowsHide\b/.test(call) && !viaGitSafe && !viaPlan) offending.push(where);

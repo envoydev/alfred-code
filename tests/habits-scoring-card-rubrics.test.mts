@@ -106,6 +106,17 @@ test('SKILL.md passes --auto to next whenever auto-run is on, with no away test'
     assert.ok(!body.includes('plus `--auto` only while'), 'the away rule is gone');
 });
 
+// W3.2: the floor is a minimum, so no auto-run path of the skill may accept below the level (review round 1).
+test('SKILL.md: under the floor the auto stop revises or keeps, never accepts, and --floor and --spend are passed with care', () => {
+    const body = squash(split(read('stack/skills/mode-output-scoring/SKILL.md')).body);
+    assert.ok(body.includes('without the floor `next` recommends `accept` at every stop'), 'the accept recipe is scoped to no floor');
+    assert.ok(body.includes('With the floor, `next` recommends `revise` or `keep` instead and prints no `Fix before release:` line: run `decide --choice <that word>`, then `next`; a `keep` is failed work, named in the reply.'), 'the floor recipe');
+    assert.ok(body.includes('under auto-run the run accepts it, marked, after one fix pass - with the floor it revises, then keeps it withheld'), 'the intro exempts the floor');
+    assert.ok(body.includes('a `keep` at the floor is no skip'), 'a floor keep is no skip sign');
+    assert.ok(body.includes('plus `--floor` where the injected line names `floor`'), 'the injected line names floor, it does not end with it');
+    assert.ok(body.includes('when the result carries one; else leave `--spend` out'), 'no guessed spend');
+    assert.ok(read('stack/skills/mode-output-scoring/scripts/scorecard-command.mts').includes('[--stall <n>] [--auto] [--floor] [--spend <tokens>]'), 'the next usage names both flags');
+});
 test('SKILL.md: the injected line carries the settings the run passes on, and no offer-fix ask remains', () => {
     const body = squash(split(read('stack/skills/mode-output-scoring/SKILL.md')).body);
     for (const flag of ['`--level <n>`', '`--end rounds --rounds <r>`', '`--end level --stall <s>`']) assert.ok(body.includes(flag), flag);

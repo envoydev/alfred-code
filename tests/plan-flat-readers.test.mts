@@ -8,14 +8,17 @@ import path from 'node:path';
 const REPO = path.join(import.meta.dirname, '..');
 const MARK = 'PF1 flat plan - until 4.0.0';
 const AT_LEAST: Record<string, number> = {
-    'stack/hooks/docs-session-command.mts': 1,
-    'stack/hooks/guard-stop-contract-command.mts': 2,
-    'stack/hooks/guard-fresh-session-start-command.mts': 3,
-    'stack/hooks/guard-unapproved-dispatch-command.mts': 1,
+    'stack/hooks/docs-session-hold.mts': 1,
+    'stack/hooks/guard-stop-contract-steps-5.mts': 2,
+    'stack/hooks/guard-fresh-session-start-hold.mts': 3,
+    'stack/hooks/guard-fresh-session-start-mode.mts': 2,
+    'stack/hooks/guard-fresh-session-start-ticks.mts': 1,
+    'stack/hooks/guard-unapproved-dispatch-steps.mts': 1,
     'stack/hooks/session-status.mts': 1,
-    'stack/hooks/history-command.mts': 3,
-    'stack/hooks/layout.mts': 1,
-    'stack/hooks/plan-status-view.mts': 1,
+    'stack/hooks/history-command.mts': 2,
+    'stack/hooks/history-start.mts': 2,
+    'stack/hooks/layout-plans.mts': 1,
+    'stack/hooks/plan-status-view.mts': 2,
     'scripts/analyze-usage/constants.mts': 1,
 };
 const marked = (rel: string): string[] => fs.readFileSync(path.join(REPO, rel), 'utf8').split(/\r?\n/).filter((l) => l.includes(MARK));

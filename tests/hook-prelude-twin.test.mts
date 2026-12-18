@@ -19,6 +19,14 @@ const dispatcher = await import('../stack/hooks/shell-guards-command.mts');
 const { hookCommand, timeoutFor } = await import('../scripts/install/settings.mts');
 const copied = (file: string, args = '') => ({ type: 'command', command: `"$CLAUDE_PROJECT_DIR/.claude/hooks/${file}"${args ? ` ${args}` : ''}`, timeout: 10 });
 const onEvent = (event: string, matcher: string | undefined, ...hooks: unknown[]) => ({ hooks: { [event]: [{ ...(matcher === undefined ? {} : { matcher }), hooks }] } });
+// the prelude and its parts: a copied dispatcher loads the prelude beside it, and a missing part throws ERR_MODULE_NOT_FOUND
+const preludeFiles = fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((name) => /^hook-prelude(-[a-z]+)?\.mts$/.test(name));
+// the secret guard's command file and every part split out of it: a copy missing one fails to load
+const secretValueFiles = fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((name) => /^guard-secret-value-[a-z0-9-]+\.mts$/.test(name));
+// the shell dispatcher's command file and every part split out of it (names may carry a hyphen: shell-guards-runner-line.mts)
+const shellGuardsFiles = fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((name) => /^shell-guards-[a-z-]+\.mts$/.test(name));
+// A guard's entry and every part split out of it, as the copy route copies them: a copy missing one fails to load, and the dispatcher answers 'could not finish its check'.
+const guardFiles = (name: string) => fs.readdirSync(new URL('../stack/hooks/', import.meta.url)).filter((file) => file === `${name}.js` || new RegExp(`^${name}-[a-z0-9-]+\\.mts$`).test(file));
 const bash = (command: string) => ({ tool_name: 'Bash', tool_input: { command } });
 const DOTENV = 'API_KEY=sk-live-abcdef1234567890abcdef12\n';
 // The manifest rows of `file` the copy route wires on its own events (@Event) and on every MCP server (^mcp__), as <file>::<matcher>.
@@ -26,7 +34,7 @@ type ManifestHook = { file: string; matcher: string };
 function ownRows(file: string): string[]
 {
     const manifest: { hooks: ManifestHook[] } = JSON.parse(fs.readFileSync(new URL('../meta/stack-manifest.json', import.meta.url), 'utf8'));
-    return manifest.hooks.filter((h) => h.file === file && /^(?:@|\^mcp__)/.test(h.matcher)).map((h) => `${file}::${h.matcher}`);
+    return manifest.hooks.filter((h) => h.file === file && /^(?:@|\^mcp__|ReadMcpResourceTool$)/.test(h.matcher)).map((h) => `${file}::${h.matcher}`);
 }
 
 test('HK-02 replay: a dangling shell-guards twin under matcher Nothing no longer stands the plugin dispatcher down', () => {
@@ -94,8 +102,8 @@ function copyRouteSettings(specs: string[])
 
 test('HK-02 legitimate twin: the copy route\'s own wiring and files still stand the plugin copy down (no double run)', () => {
     const wired = copyRouteSettings(['shell-guards.js::Bash|PowerShell|Monitor', 'file-guards.js::Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob', ...ownRows('guard-secret-value.js')]);
-    const p = twinProject({ settings: wired, files: ['shell-guards.js', 'shell-guards-command.mts', 'file-guards.js', 'guard-secret-value.js', 'guard-secret-value-command.mts', 'guard-catastrophic-rm.js', 'guard-catastrophic-rm-command.mts', 'guard-catastrophic-rm-types.mts', 'guard-catastrophic-rm-base.mts', 'guard-catastrophic-rm-target.mts', 'guard-catastrophic-rm-runtime.mts', 'guard-catastrophic-rm-loss.mts',
-        'guard-protected-force-push-command.mts', 'guard-protected-force-push-types.mts', 'guard-protected-force-push-refs.mts', 'guard-protected-force-push-git.mts', 'guard-protected-force-push-head.mts', 'guard-protected-force-push-judge.mts', 'hook-prelude.mts', 'shell-writes.mts'] });
+    const p = twinProject({ settings: wired, files: ['shell-guards.js', ...shellGuardsFiles, 'file-guards.js', 'guard-secret-value.js', ...secretValueFiles, ...guardFiles('guard-catastrophic-rm'), ...guardFiles('guard-protected-force-push'), ...guardFiles('guard-web-command'), 
+        ...preludeFiles, 'shell-writes.mts', 'shell-writes-state.mts', 'shell-writes-constants.mts', 'shell-writes-lex.mts', 'shell-writes-quote.mts', 'shell-writes-walk.mts', 'shell-writes-words.mts', 'shell-writes-rules.mts', 'shell-writes-verbs.mts', 'shell-writes-interp.mts', 'shell-writes-carried.mts', 'shell-writes-scripts.mts', 'shell-writes-make.mts', 'shell-writes-vars.mts', 'shell-writes-alias.mts', 'shell-writes-git.mts', 'shell-writes-carried-context.mts', 'shell-writes-carried-steps.mts', 'shell-writes-carried-steps-2.mts', 'shell-writes-carried-of.mts'] });
     try
     {
         assert.strictEqual(yieldToCopiedTwin('shell-guards', p.env), true, 'the shell dispatcher yields to its copy');
@@ -108,6 +116,9 @@ test('HK-02 legitimate twin: the copy route\'s own wiring and files still stand 
             input: JSON.stringify({ session_id: 's', cwd: p.repo, hook_event_name: 'PreToolUse', ...bash('rm -rf ~') }), cwd: p.repo,
             env: { PATH: process.env.PATH, HOME: p.home, CLAUDE_PROJECT_DIR: p.repo, CLAUDE_CONFIG_DIR: path.join(p.home, '.claude') }, encoding: 'utf8' }));
         assert.strictEqual(copy.status, 2, `the copy itself blocks: ${copy.stderr}`);
+        // a copy whose prelude part is missing also exits 2, through the dispatcher's own 'could not finish' fallback: no block by the gates
+        assert.doesNotMatch(copy.stderr, /could not finish its check/, 'the copy loaded its dispatcher, its prelude, its parts and every protective guard');
+        assert.match(copy.stderr, /recursively deletes/, 'the copy\'s rm guard judged the call');
         // the same wiring in settings.local.json (a local-scope copy install)
         fs.writeFileSync(path.join(p.repo, '.claude', 'settings.local.json'), JSON.stringify(wired));
         fs.writeFileSync(path.join(p.repo, '.claude', 'settings.json'), '{}');
@@ -253,7 +264,7 @@ test('HK-02: a guard the plugin dispatcher runs in-process yields only to a twin
     for (const settings of [onEvent('PreToolUse', 'Nothing', copied('guard-catastrophic-rm.js'), copied('guard-secret-value.js')),
         onEvent('SessionStart', undefined, copied('guard-catastrophic-rm.js'), copied('guard-secret-value.js'))])
     {
-        const p = twinProject({ settings, files: ['guard-catastrophic-rm.js', 'guard-secret-value.js', 'guard-secret-value-command.mts'] });
+        const p = twinProject({ settings, files: ['guard-catastrophic-rm.js', 'guard-secret-value.js', ...secretValueFiles] });
         try
         {
             assert.strictEqual(dispatch(p, 'shell-guards.js', bash('rm -rf ~'), ['guard-catastrophic-rm']).status, 2, JSON.stringify(settings));
@@ -266,7 +277,7 @@ test('HK-02: a guard the plugin dispatcher runs in-process yields only to a twin
 });
 
 test('HK-02: standDown carries the narrowed twin rule, and a copied hook still never yields', () => {
-    const p = twinProject({ settings: onEvent('PreToolUse', 'Nothing', copied('guard-secret-value.js')), files: ['guard-secret-value.js', 'guard-secret-value-command.mts'] });
+    const p = twinProject({ settings: onEvent('PreToolUse', 'Nothing', copied('guard-secret-value.js')), files: ['guard-secret-value.js', ...secretValueFiles] });
     try
     {
         assert.strictEqual(standDown('guard-secret-value', p.env, ['node', 'x.js']), false, 'a protective guard never stands down for a twin that does not cover it');

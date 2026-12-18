@@ -9,6 +9,7 @@ import { pathToFileURL } from 'node:url';
 import { isolateHookSuite, foreignWords } from '../scripts/hook-test-env.mts';
 import { repo, section, HOOKS, type Repo } from './docs-fixture.mts';
 import { must } from '../scripts/test-assert.mts';
+import { putWorkspace } from './workspace-fixture.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite();
 type Engine = typeof import('../stack/hooks/docs-command.mts');
@@ -1344,7 +1345,7 @@ test('an empty ref or one ending in a slash is refused rather than composed into
 // The compatibility proof itself: a bare id straight out of a shipped watch.json's sections array
 // (capture-awareness/references/architecture-doc-shapes.md's own example uses this shape, e.g.
 // 'modules#module-map') and the 'references/<topic>#<id>' spelling docs-session.js documents as an
-// equivalent way to write the same ref (the `normRef` comment in stack/hooks/docs-session-command.mts) - both must
+// equivalent way to write the same ref (the `normRef` comment in stack/hooks/docs-session-ledger.mts) - both must
 // resolve to the one
 // file that actually holds the section, architecture/references/patterns.md, not to a nonexistent
 // architecture/patterns.md.
@@ -1367,7 +1368,7 @@ test('a real watch.json sections entry and the references/ spelling both resolve
   } finally { r.rm(); }
 });
 
-// Fix round 2 (task-3-fix-review.md, finding 1): stack/hooks/docs-session-command.mts (normRef) names three spellings that
+// Fix round 2 (task-3-fix-review.md, finding 1): stack/hooks/docs-session-ledger.mts (normRef) names three spellings that
 // resolve to the same section - 'patterns#orders', 'references/patterns#orders' and
 // 'patterns.md#orders'. findFile used to carry its own explicit basename tier that stripped '.md';
 // parseRef's merged search compares a fileKey against relKey/key, both already extension-stripped, so
@@ -1996,7 +1997,7 @@ test('the notOwned refusal reaches the bare spelling too, not only the domain-qu
 // 'NOTES.md' became the candidate 'NOTES.md.md', which never matches the declared 'NOTES.md'. The bare
 // spelling ('NOTES#notes') and the domain-qualified spelling ('architecture/NOTES.md#notes', which
 // never reaches notOwnedMatch at all) both worked; only bare-plus-'.md' fell through - and that is the
-// spelling stack/hooks/docs-session-command.mts (normRef) names as equivalent to the other two.
+// spelling stack/hooks/docs-session-ledger.mts (normRef) names as equivalent to the other two.
 test('the notOwned refusal reaches the bare-plus-.md spelling too, not only bare and domain-qualified', () => {
   const r = repo({ docs: { 'NOTES.md': '## Notes\n<!-- id: notes -->\nEditorial notes.\n' } });
   try {
@@ -2962,4 +2963,34 @@ test('a docs-log row written from a session carries its id', () => {
     assert.deepStrictEqual(rows.map((o) => [o.event, o.session]), [['doc-set', 'sess-1'], ['doc-set', undefined]]);
     assert.ok(!Object.hasOwn(rows[1], 'session'), 'no session, no key');
   } finally { r.rm(); }
+});
+
+// W4.1: `files --members` lists each joined member's docs under a `<member rel>/` prefix; plain `files` stays the root's own.
+function withMember(point = '..') {
+  const r = repo({ docsPath: '.alfred/docs', files: { 'src/a.ts': 'a\n' }, docs: { 'references/patterns.md': PATTERNS } });
+  r.write('.claude/alfred-code.stamp', 'sha: x\n');
+  r.write('member-a/.claude/alfred-code.stamp', 'sha: x\n');
+  r.write('member-a/.alfred/docs/architecture/references/member-notes.md', section('m-sec', 'src/**', 'Member rule.'));
+  putWorkspace(path.join(r.root, 'member-a'), { parent: point });
+  putWorkspace(r.root, { children: ['member-a'] });
+  return r;
+}
+test('files --members lists a joined member\'s docs under its prefix; plain files is unchanged', () => {
+  const r = withMember();
+  try {
+    const plain = r.cli(['files']).stdout;
+    assert.doesNotMatch(plain, /member-notes/);
+    const all = r.cli(['files', '--members']);
+    assert.strictEqual(all.status, 0, all.stderr);
+    assert.ok(all.stdout.startsWith(plain.trimEnd()), 'the root\'s own lines come first, unchanged');
+    assert.match(all.stdout, /member-a\/.*member-notes\.md \(\d+ chars, 1 sections\)/);
+    assert.strictEqual(all.stdout.trim().split('\n').length, 2, 'one root line and one member line - the member\'s own load prints nothing');
+    assert.doesNotMatch(all.stdout, /^member-notes {2}\.alfred/m, 'no unprefixed member line');
+  } finally { r.rm(); }
+});
+test('files --members: a child record that does not point back is no member, and with no workspace it lists the root alone', () => {
+  const r = withMember('../elsewhere');
+  try { assert.doesNotMatch(r.cli(['files', '--members']).stdout, /member-notes/); } finally { r.rm(); }
+  const solo = repo({ files: { 'src/a.ts': 'a\n' }, docs: { 'references/patterns.md': PATTERNS } });
+  try { assert.strictEqual(solo.cli(['files', '--members']).stdout, solo.cli(['files']).stdout); } finally { solo.rm(); }
 });

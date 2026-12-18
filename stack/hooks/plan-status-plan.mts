@@ -11,7 +11,7 @@ export type ParsedCards = ReturnType<typeof parseCards>;
 export const VERBS = {
     write: ['sync', 'gate', 'approve', 'redesign', 'start', 'done', 'block', 'fail', 'reopen', 'add-task', 'drop', 'cursor',
         'decide', 'deviate', 'conformance', 'complete'],
-    read: ['resume', 'show', 'list', 'check'],
+    read: ['resume', 'show', 'list', 'check', 'page'],
 };
 export const TASK_VERBS = ['start', 'done', 'block', 'fail', 'reopen', 'add-task', 'drop'];
 export const STDIN_VERBS = ['gate', 'approve', 'redesign', 'done', 'block', 'fail', 'reopen', 'add-task', 'drop', 'cursor', 'decide',
@@ -49,6 +49,7 @@ export const TAKES: Record<string, { flags: string[]; need: string[] }> = {
     show: { flags: ['plan', 'full'], need: ['plan'] },
     list: { flags: [], need: [] },
     check: { flags: ['plan', 'all'], need: [] },
+    page: { flags: ['plan'], need: ['plan'] },
 };
 export const LOCK_RETRY_MS = 20;
 export const LOCK_WAIT_MS = 1500;
@@ -68,6 +69,13 @@ export function relOf(root: string, dir: string): string
 {
     const rel = path.relative(root, dir);
     return `${slashed(!rel || rel.startsWith('..') || path.isAbsolute(rel) ? dir : rel)}/`;
+}
+
+// A file's path as a project-relative `/` form (no trailing slash); the absolute path where the file sits outside the root.
+export function fileRel(root: string, file: string): string
+{
+    const rel = path.relative(root, file);
+    return slashed(!rel || rel.startsWith('..') || path.isAbsolute(rel) ? file : rel);
 }
 
 // A plan ref - a bare id, the folder, its Markdown, either slash - to the plan folder. The folder need not exist.

@@ -11,7 +11,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { cleanExport } from '../scripts/clean-export.mts';
-import { POSIX_ONLY, scrubStackEnv } from '../scripts/seed-sandbox.mts';
+import { POSIX_ONLY, scrubStackEnv, layStubs } from '../scripts/seed-sandbox.mts';
 import { realLong } from '../scripts/test-paths.mts';
 
 const require = createRequire(import.meta.url);
@@ -34,8 +34,6 @@ const ROOT_SELECTION = 'skill javascript\nagent code-quality-analyzer\nrule alfr
 const CHILD_SELECTION = 'skill javascript\nskill typescript\nagent code-quality-analyzer\nrule alfred-security\nrule javascript-conventions\n';
 const TRACKED_SELECTION = 'skill javascript\nagent code-quality-analyzer\nrule alfred-security\nrule javascript-conventions\n';
 const PLUGIN_LIST = JSON.stringify([{ id: CORE, enabled: true, scope: 'user' }]);
-const CLAUDE_STUB = '#!/bin/sh\nprintf \'%s\\n\' "$*" >> "$CLAUDE_STUB_LOG"\nif [ "$1" = "plugin" ] && [ "$2" = "list" ]; then cat "$CLAUDE_STUB_PLUGINS"; exit 0; fi\nexit 0\n';
-const FAILING_TOOLS = ['uvx', 'npx', 'npm', 'curl'];
 const RULE_PARTS = [1, 2, 3, 4, 5];
 const SECURITY_HEADING = /^## alfred-security /m;
 const LOADED_NATIVELY_LINE = /^loaded natively:/m;
@@ -62,8 +60,7 @@ function buildEnv(): void
     fs.mkdirSync(bin);
     fs.mkdirSync(path.join(work, 'acct'));
     put(path.join(work, 'plugins.json'), PLUGIN_LIST);
-    fs.writeFileSync(path.join(bin, 'claude'), CLAUDE_STUB, { mode: 0o755 });
-    for (const tool of FAILING_TOOLS) fs.writeFileSync(path.join(bin, tool), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    layStubs(bin, false);
     Object.assign(env, process.env, {
         HOME: work, CLAUDE_CONFIG_DIR: path.join(work, 'acct'), PATH: bin + path.delimiter + process.env.PATH,
         CLAUDE_STUB_LOG: path.join(work, 'claude-calls.log'), CLAUDE_STUB_PLUGINS: path.join(work, 'plugins.json'),

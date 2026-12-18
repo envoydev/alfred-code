@@ -14,6 +14,7 @@ import { POSIX_ONLY, seedRun } from '../scripts/seed-sandbox.mts';
 import * as stackSelect from '../scripts/stack-select-command.mts';
 import { invalidReason, type EnvRow } from '../scripts/variables-env.mts';
 import { configureView, validateView } from '../scripts/variables-env-view.mts';
+import { askBlocks } from '../scripts/ask-blocks.mts';
 
 isolateHookSuite({ ownTmp: true });
 const { foreignEntries } = plugins;
@@ -79,7 +80,7 @@ test('the mode commands: user-typed only, on|off (a level word for guard-level),
         const body = text.slice(text.indexOf('\n---\n', 4) + 5);
         assert.match(fm, /^disable-model-invocation: true$/m, `${name}: only the user types it`);
         // mode commands v2 stage 3: scoring takes a level, then the rounds, after on|off
-        const hint = { scoring: /^argument-hint: on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\]$/m, 'guard-level': /^argument-hint: high\|medium\|low$/m }[name] || /^argument-hint: on\|off$/m;
+        const hint = { scoring: /^argument-hint: on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\] \[floor\]$/m, 'guard-level': /^argument-hint: high\|medium\|low$/m }[name] || /^argument-hint: on\|off$/m;
         assert.match(fm, hint, `${name}: the argument hint`);
         assert.match(fm, new RegExp(`^description: .*/alfred-code:mode:${name} ${typed}`, 'm'), `${name}: the description names the typed form`);
         assert.ok(body.split('\n').filter((l) => l.trim()).length <= 12, `${name}: a body of at most 12 lines`);
@@ -227,7 +228,7 @@ test('init install phase: no memory level, the bootstrap prerequisites deferred,
 test('the walk: no MCP layer, no server ask, no server flag', () => {
     const walk = walkBody();
     assert.ok(!walk.includes('\n## MCPs\n'), 'no MCPs section');
-    for (const b of askBlocks(walk))
+    for (const b of askLines(walk))
     {
         assert.ok(b[0] !== undefined, 'an ask block carries its question');
         assert.doesNotMatch(b[0], /browser|Playwright|mobile-control|windows-control|macos-control|memory level/i, b[0]);
@@ -711,7 +712,7 @@ test('an unstamped legacy install routes to update from every gate; init asks on
     assert.match(router, /Legacy unstamped -> `\/alfred-code:update`, whatever the ask/);
     const init = flat(cmdBody('init'));
     assert.match(init, /`legacy-unstamped` \([^)]*\) -> ONE AskUserQuestion/);
-    const ask = askBlocks(cmdBody('init')).find((b) => /never wrote a stamp/.test(b[0] ?? ''));
+    const ask = askLines(cmdBody('init')).find((b) => /never wrote a stamp/.test(b[0] ?? ''));
     assert.ok(ask, 'the legacy ask is a template');
     assert.deepStrictEqual(ask.filter((l) => /^- '/.test(l)).map((l) => /^- '([^']*)'/.exec(l)?.[1]), ['Update this install (Recommended)', 'Fresh install anyway']);
     assert.match(init, /'Update this install' -> name `\/alfred-code:update` for the USER to type and end the turn/);
@@ -1366,8 +1367,7 @@ test('N9: update.md states the claude-hud status-line line prints on every run, 
 // ---- layer asks: every walk layer offers pickable options, never only whole-layer verdicts --------
 const { lintAskTemplates, setupAskFiles } = lintSkills;
 const SETUP_ASK_TEMPLATES: Record<string, number> = lintSkills.SETUP_ASK_TEMPLATES;
-const askBlocks = (text: string): string[][] => [...text.matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)]
-    .map((m) => (m[1] ?? '').split('\n').map((l) => l.trim()).filter(Boolean));
+const askLines = (text: string): string[][] => askBlocks(text).map((b) => b.body.split('\n').map((l) => l.trim()).filter(Boolean));
 const sectionOf = (text: string, heading: string) =>
 {
     const at = text.indexOf(`\n## ${heading}\n`);
@@ -1397,7 +1397,7 @@ test('lint check 61 reads setup-plugin: a template with no recommended option is
 test('every layer ask in walk.md offers 2-4 options with the recommended one first', () =>
 {
     const walk = fs.readFileSync(path.join(PLUGIN_DIR, 'references', 'walk.md'), 'utf8');
-    const blocks = askBlocks(walk);
+    const blocks = askLines(walk);
     assert.strictEqual(blocks.length, SETUP_ASK_TEMPLATES['setup-plugin/references/walk.md'], 'the walk.md template count is pinned');
     for (const b of blocks)
     {
@@ -1407,7 +1407,7 @@ test('every layer ask in walk.md offers 2-4 options with the recommended one fir
         assert.strictEqual(opts.filter((l) => /\(Recommended\)'/.test(l)).length, 1);
     }
     for (const layer of ['Rules', 'Agents', 'Skills', 'Hooks', 'Plugins'])
-        assert.ok(askBlocks(sectionOf(walk, layer)).length >= 1, `the ${layer} layer carries its own ask template`);
+        assert.ok(askLines(sectionOf(walk, layer)).length >= 1, `the ${layer} layer carries its own ask template`);
     assert.match(walk, /one AskUserQuestion call of up to 4 multi-select questions/i, 'the Pick follow-up is one call of up to 4 questions');
 });
 
@@ -1455,7 +1455,7 @@ test('no body asks for a data folder or passes one', () =>
         'references/update-walk.md', 'references/update-slow-path.md'])
     {
         const text = fs.readFileSync(path.join(PLUGIN_DIR, rel), 'utf8');
-        assert.deepStrictEqual(askBlocks(text).filter((b) => /keep this project's data/i.test(b[0] ?? '')), [], `${rel} asks where the data goes`);
+        assert.deepStrictEqual(askLines(text).filter((b) => /keep this project's data/i.test(b[0] ?? '')), [], `${rel} asks where the data goes`);
         assert.doesNotMatch(text, /--data-path|--data-move/, `${rel} passes a retired flag`);
         assert.doesNotMatch(text, /data-move:/, `${rel} reads a line the preflight no longer prints`);
     }
@@ -1465,8 +1465,8 @@ test('init\'s install phase and configure name option asks, not typed numbers, f
 {
     const setup = installBody();
     const configure = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'configure.md'), 'utf8');
-    assert.strictEqual(askBlocks(setup).length, SETUP_ASK_TEMPLATES['setup-plugin/references/init-install.md']);
-    assert.strictEqual(askBlocks(cmdBody('init')).length, SETUP_ASK_TEMPLATES['setup-plugin/commands/init.md']);
+    assert.strictEqual(askLines(setup).length, SETUP_ASK_TEMPLATES['setup-plugin/references/init-install.md']);
+    assert.strictEqual(askLines(cmdBody('init')).length, SETUP_ASK_TEMPLATES['setup-plugin/commands/init.md']);
     assert.doesNotMatch(setup, /Recommended \/ All \/ None, or typed numbers/);
     assert.doesNotMatch(configure, /an ADD round and a DROP round/);
     assert.match(configure, /walk\.md's DELTA/);
@@ -1520,15 +1520,15 @@ test('update step 6: the own-file re-spell goes through the preflight plan and o
     assert.doesNotMatch(flat(six), /leave the names to it/, 'the installer does not re-spell the project\'s own file');
     assert.match(six, /update-preflight\.js" --respell --root \./);
     assert.match(flat(six), /the same call with `--apply` writes those lines alone/);
-    const ask = askBlocks(six);
+    const ask = askLines(six);
     assert.strictEqual(ask.length, 1, 'one ask template for the re-spell');
     assert.match((ask[0] ?? []).filter((l) => /^- '/.test(l))[0] ?? '', /^- 'Re-spell them \(Recommended\)'/);
     assert.match(flat(six), /`agents-md: compare <clean\|N additions> - check <N rows>`/);
     assert.match(flat(body.slice(body.indexOf('## 7. Post-check'))), /step 6's `agents-md:` receipt/);
     const pinned = ['commands/update.md', 'references/update-walk.md', 'references/update-close.md']
         .reduce((n: number, rel: string) => n + Number(SETUP_ASK_TEMPLATES[`setup-plugin/${rel}`]), 0);
-    assert.strictEqual(askBlocks(body).length, pinned, 'update\'s asks are pinned across the router and its two references');
-    assert.strictEqual(askBlocks(cmdBody('update')).length, 0, 'a gate-refused run carries no ask template');
+    assert.strictEqual(askLines(body).length, pinned, 'update\'s asks are pinned across the router and its two references');
+    assert.strictEqual(askLines(cmdBody('update')).length, 0, 'a gate-refused run carries no ask template');
 });
 
 // ------------------------------------------------------------------ audit 2026-10-11 SD06 / SD10 (validate)
@@ -1546,11 +1546,11 @@ test('validate: an item the user deferred through this run\'s ask closes on a De
 test('validate: the AGENTS.md check rows get one ask template, Leave them recommended and first (5e550050)', () =>
 {
     const body = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'validate.md'), 'utf8');
-    const ask = askBlocks(body).filter((b) => /^Review the AGENTS\.md check rows/.test(b[0] ?? ''));
+    const ask = askLines(body).filter((b) => /^Review the AGENTS\.md check rows/.test(b[0] ?? ''));
     assert.strictEqual(ask.length, 1, 'one template for the check rows');
     assert.match((ask[0] ?? []).filter((l) => /^- '/.test(l))[0] ?? '', /^- 'Leave them \(Recommended\)'/);
     assert.doesNotMatch(flat(body), /NO option marked recommended/);
-    assert.strictEqual(askBlocks(body).length, SETUP_ASK_TEMPLATES['setup-plugin/commands/validate.md'], 'validate.md\'s asks are pinned');
+    assert.strictEqual(askLines(body).length, SETUP_ASK_TEMPLATES['setup-plugin/commands/validate.md'], 'validate.md\'s asks are pinned');
 });
 
 // Git for Windows ships no jq (SUMMARY premise check): every JSON read a setup text runs is `node -e`.
@@ -1576,7 +1576,7 @@ test('configure step 1: the inventory comes from the preflight, the close is one
     const one = body.slice(body.indexOf('## 1. Install status'), body.indexOf('## 2. Choose the areas'));
     assert.match(one, /node "\$TMP\/repo\/scripts\/update-preflight\.js" --inventory "\$TMP\/installed\.json"/);
     assert.doesNotMatch(one, /Show the inventory grouped by category, with counts/, 'no hand table');
-    const asks = askBlocks(one);
+    const asks = askLines(one);
     assert.strictEqual(asks.length, 2, 'one template per case');
     for (const a of asks) assert.match(a[0] ?? '', /^Adjust the installed selection\?/, 'the question the layer-table gate keys on');
     assert.match((asks[0] ?? []).filter((l) => /^- '/.test(l))[0] ?? '', /^- 'Adjust the selection \(Recommended\)'/);
@@ -1585,7 +1585,7 @@ test('configure step 1: the inventory comes from the preflight, the close is one
     const gate = layerTableGate();
     assert.match(gate, /const STEP1_ASK = \/\^\\s\*Adjust the installed selection\\\?\/i;/, 'the gate keys on the same question');
     assert.match(flat(body), /walk\.md` AT step 3, never earlier/);
-    assert.strictEqual(askBlocks(body).length, SETUP_ASK_TEMPLATES['setup-plugin/commands/configure.md'], 'configure.md\'s asks are pinned');
+    assert.strictEqual(askLines(body).length, SETUP_ASK_TEMPLATES['setup-plugin/commands/configure.md'], 'configure.md\'s asks are pinned');
 });
 
 // Audit 2026-10-11 (SD01, session 5e550021): configure step 10's settings read went through `jq` (absent on Git for
@@ -1740,7 +1740,7 @@ test('C15: the re-spell diff is printed as reply text before its ask, and the as
     const six = body.slice(body.indexOf('## 6. Reconcile'), body.indexOf('## 7. Post-check'));
     const show = six.indexOf('**Show the diff as reply TEXT**');
     assert.ok(show > six.indexOf('**Print the plan:**') && show < six.indexOf('```ask'), 'print, show, then ask');
-    const ask = askBlocks(six)[0];
+    const ask = askLines(six)[0];
     assert.ok(ask, 'the re-spell carries an ask template');
     assert.ok(ask[0] !== undefined, 'the ask template carries its question');
     assert.doesNotMatch(ask[0], /above/, 'the question points at no diff above');
@@ -1836,7 +1836,7 @@ test('update-workspace.md is cat only behind a workspace line', () =>
     const walk = flat(refBody('update-walk'));
     const cats = walk.match(/[^;]*cat "\$TMP\/plan\.txt" "\$TMP\/repo\/setup-plugin\/references\/update-workspace\.md"/g) || [];
     assert.strictEqual(cats.length, 1, 'one read of update-workspace.md, in step 2\'s call');
-    assert.match(cats[0], /^ grep -E '\^workspace-plan: \(\[2-9\]\|\[0-9\]\{2,\}\) \|\^set-aside: \|\^gone: \|\^rescan: \|\^nested: ' "\$TMP\/plan\.txt" && cat /, 'only behind a second project, a set-aside row, a gone child, a rescan row or a nested row');
+    assert.match(cats[0], /^ grep -E '\^workspace-plan: \(\[2-9\]\|\[0-9\]\{2,\}\) \|\^set-aside: \|\^gone: \|\^rescan: \|\^nested: \|\^!! legacy install: ' "\$TMP\/plan\.txt" && cat /, 'only behind a second project, a set-aside row, a gone child, a rescan row, a nested row or a legacy folder');
     assert.match(walk, /node "\$TMP\/repo\/scripts\/workspace\.js" plan --root \. --rescan --source "\$TMP\/repo" > "\$TMP\/plan\.txt" ;/);
 });
 
@@ -1891,7 +1891,7 @@ test('update offers to remove an install nested in the same repository: one ask 
 {
     const workspace = refBody('update-workspace');
     const flatWorkspace = flat(workspace);
-    const asks = askBlocks(workspace).filter((b) => /holds an install of its own inside this repository/.test(b[0] ?? ''));
+    const asks = askLines(workspace).filter((b) => /holds an install of its own inside this repository/.test(b[0] ?? ''));
     assert.strictEqual(asks.length, 1, 'one nested-install ask template');
     assert.deepStrictEqual((asks[0] ?? []).slice(1).map((l) => (/^- '(.*)' - /.exec(l) || [])[1]), ['Remove the nested install (Recommended)', 'Keep it']);
     assert.match(flatWorkspace, /## Installs nested in this repository - on `nested:` rows/);
@@ -1917,6 +1917,23 @@ test('the plan and the cascade calls carry the 10-minute budget, and a cascade t
     assert.match(cascade, /A cascade that outruns it comes back BACKGROUNDED and keeps running: never start it again \(two cascades would update the same children at once\)\. Wait for its completion notice, then go on/);
     const close = flat(refBody('update-close'));
     assert.match(close, /A `cascade\.txt` with no `cascade: done` line is a cascade still running: wait for its completion notice and read it again/);
+});
+
+// T16 W4.3: after the cascade, each updated child's git hygiene is asked, four questions to an AskUserQuestion call.
+test('update-workspace.md asks each updated child\'s git hygiene after the cascade, four questions a call', () =>
+{
+    const text = refBody('update-workspace');
+    const at = text.indexOf('## The cascade - after this project\'s own installer run');
+    const hygiene = text.indexOf('## Git hygiene of the updated children');
+    assert.ok(at > -1 && hygiene > at, 'the hygiene step comes after the cascade');
+    const step = flat(text.slice(hygiene));
+    assert.match(step, /For each child whose `cascade: <rel>` line in `\$TMP\/cascade\.txt` is `updated`, in cascade order: `node "\$TMP\/repo\/scripts\/git-hygiene\.js" --root "\.\/<rel>"`/);
+    assert.match(step, /A `git-hygiene: offer <root>\/<TAB><why>` line is one question for that child\..*Four questions go in one AskUserQuestion call, and more children take more calls \(six offers: two calls, 4 then 2\)/);
+    assert.match(step, /The ask goes to the user: auto-run never answers it\. Where nobody can answer \(`unattended: on` or no ask tool\), take the Recommended option and log it/);
+    assert.match(step, /--apply gitignore --root "\.\/<rel>"/);
+    assert.match(step, /\.git\/info\/exclude/);
+    assert.ok(!/git-hygiene\.js" --root \./.test(text.slice(hygiene)), 'the step names a child, never this project (the close does that)');
+    assert.ok(!/git-hygiene/.test(text.slice(0, at)), 'no hygiene call before the cascade');
 });
 
 test('validate and configure never offer a seed:false row', () =>
@@ -2003,7 +2020,7 @@ test('update rescans every time, joins each found project with no ask and asks o
     assert.match(flatCascade, /Whenever nobody answers this ask - `unattended: on` or no ask tool - take 'Keep everything inherited', never 'Ignore the <k> suggested': an unanswered run never drops what a project may own/);
     assert.match(flatCascade, /The cascade runs when the plan names a child or a `rescan:` row joined/);
     // the fit ask: three labels, the Recommended one first, one per joined child with a `redundant:` line
-    const fitAsks = askBlocks(cascade).filter((b) => /joined this workspace as a child/.test(b[0] ?? ''));
+    const fitAsks = askLines(cascade).filter((b) => /joined this workspace as a child/.test(b[0] ?? ''));
     const labelsOf = (b: string[]) => b.slice(1).map((l) => (/^- '(.*)' - /.exec(l) || [])[1]);
     assert.strictEqual(fitAsks.length, 2, 'the fit ask for k >= 2 and its one-item variant');
     assert.deepStrictEqual(labelsOf(fitAsks[0] ?? []), ['Ignore the <k> suggested (Recommended)', 'Keep everything inherited', 'Pick']);
@@ -2059,7 +2076,7 @@ test('init reads init-role.md before screen A and its template marks the first o
     assert.ok(read > detect && read < install.indexOf('**Screen A'), 'init-role.md is read in the same call, before screen A');
     assert.doesNotMatch(install, /workspace\.js" parent --root/, 'the silent parent check is gone');
     const role = refBody('init-role');
-    const blocks = askBlocks(role);
+    const blocks = askLines(role);
     assert.strictEqual(blocks.length, SETUP_ASK_TEMPLATES['setup-plugin/references/init-role.md']);
     assert.strictEqual(blocks.length, 1);
     assert.match((blocks[0] ?? [])[1] ?? '', /\(Recommended\)/);
@@ -2073,7 +2090,7 @@ test('init reads init-role.md before screen A and its template marks the first o
 test('configure\'s Role templates list Keep (Recommended) first', () =>
 {
     const body = cmdBody('configure');
-    const blocks = askBlocks(body).filter((b) => /^This project's workspace role/.test(b[0] ?? ''));
+    const blocks = askLines(body).filter((b) => /^This project's workspace role/.test(b[0] ?? ''));
     assert.strictEqual(blocks.length, 3, 'one template per role: standalone, root, child');
     for (const b of blocks) assert.match(b[1] ?? '', /^- 'Keep \(Recommended\)' - /, b[0]);
     const labels = blocks.map((b) => b.slice(1).map((l) => /^- '([^']*)'/.exec(l)?.[1]));
@@ -2083,7 +2100,7 @@ test('configure\'s Role templates list Keep (Recommended) first', () =>
         ['Keep (Recommended)', 'Leave and become standalone', 'Leave and become a root'],
     ], 'the labels are the ones workspace.js role prints');
     assert.match(body, /workspace\.js" role --root \. --answer/);
-    assert.strictEqual(askBlocks(body).length, SETUP_ASK_TEMPLATES['setup-plugin/commands/configure.md']);
+    assert.strictEqual(askLines(body).length, SETUP_ASK_TEMPLATES['setup-plugin/commands/configure.md']);
 });
 
 test('no body hand-merges a settings env: init and configure set the stack\'s values through variables.js set', () =>
@@ -2185,8 +2202,8 @@ test('validate and configure: a failed or timed-out probe offers nothing, and IN
 });
 
 // variables.js set refuses a mode key and drops the whole call, so validate reports each `mode` row as a mode with its
-// command in step 8 (the view prints it), and where step 10 builds the one set call names the eight MODE keys and keeps each out of it (configure.md does the same).
-test('validate: the eight mode keys are reported as modes with their command and kept out of the variables.js set call', () => {
+// command in step 8 (the view prints it), and where step 10 builds the one set call names the nine MODE keys and keeps each out of it (configure.md does the same).
+test('validate: the nine mode keys are reported as modes with their command and kept out of the variables.js set call', () => {
     const body = cmdBody('validate');
     const step8 = flat((/## 8\. Environment[\s\S]*?\n## 9\./.exec(body) ?? [])[0] ?? '');
     const step10 = flat((/## 10\. Apply[\s\S]*?apply-plan\.js/.exec(body) ?? [])[0] ?? '');
@@ -2251,7 +2268,7 @@ test('configure: the agents-route ask is a template per current route, each mark
     const configure = cmdBody('configure');
     assert.strictEqual(firstOption(configure, 'Where your agents come from'), 'Keep them linked (Recommended)', 'the plugin-route variant');
     assert.ok(configure.includes("- 'Keep them as files in .claude/agents (Recommended)' - "), 'the copy-route variant');
-    const variants = askBlocks(configure).filter((b) => (b[0] ?? '').startsWith('Where your agents come from'));
+    const variants = askLines(configure).filter((b) => (b[0] ?? '').startsWith('Where your agents come from'));
     assert.strictEqual(variants.length, 2, 'one template per route');
     for (const b of variants)
     {
@@ -2312,7 +2329,7 @@ test('the four walks run the one include call, ahead of what reads the children'
 test('workspace-include.md: the one ask, the unattended and !! cases, the scans and the keep call', () =>
 {
     const ref = refBody('workspace-include');
-    const asks = askBlocks(ref);
+    const asks = askLines(ref);
     assert.strictEqual(asks.length, 1, 'one ask template');
     const opts = (asks[0] ?? []).filter((l) => /^- '/.test(l));
     assert.strictEqual(opts.length, 3);

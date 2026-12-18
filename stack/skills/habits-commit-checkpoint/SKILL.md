@@ -29,7 +29,15 @@ On any non-trivial diff, before committing or presenting, in order:
    a real invocation THIS session: a receipt claiming 'task-verify-code inline' or 'review-code inline' with no Skill
    call in the transcript is a replay from memory, not the gate. It must be FRESH, like the format
    check: a review that started before a file's last edit never saw it, so a fix made after the
-   review gets `review-code` over the fixed files before the receipt.
+   review gets `review-code` over the fixed files before the receipt. An open BLOCKER or MATERIAL in the review stops
+   here: put the findings ask. Commit and push words do not waive a finding.
+
+   ```ask
+   The review left <n> BLOCKER / <m> MATERIAL open. Fix them before the commit?
+   - 'Fix now (Recommended)' - fix, then run review-code on the fix delta; the receipt takes that review's Findings line
+   - 'Commit with the findings named' - the receipt records the answer and the open findings
+   ```
+
 3. **Security review** when the diff touches auth, crypto, secrets, payment or data-access paths
    (`alfred-security.md` owns the trigger) - the security half below.
 4. **Done gate.** Satisfy the Definition-of-done gate.
@@ -136,14 +144,15 @@ node "$R" commit --verified '<what was reviewed>' --authorized '<the user words,
 `--answered '<label>'` replaces `--authorized` for a picked option, `--security '<each category and
 its verdict>'` adds that line, `--carried` the carried line, and `--all` stands for `git commit -a`;
 with nothing staged and no `--paths` it counts the whole tree minus what was untracked at session
-start. `push` writes the PUSH-GATE receipt (`--scope` when the push spans projects), `--waived '<the
-user words>'` the waiver line alone, and `clear commit` removes the receipt. A receipt the guard would
+start. `push` writes the PUSH-GATE receipt (`--scope` when the push spans projects, `--findings` always), `--waived '<the
+user words>'` the waiver line alone, and `clear commit` removes the receipt. `--findings` is `none` or the review's counts; free text is refused.
+A BLOCKER or MATERIAL count above 0 is written only with `--answered 'Commit with the findings named'`
+and adds a `COMMIT-FINDINGS` row the push sums. A receipt the guard would
 refuse for a missing line is refused here first: exit 2, nothing written.
 
 Write the receipt as its OWN tool call, before the call that runs `git commit` - one written inside
 the same compound command is unauditable in the ledger. The shipped hook still ACCEPTS the atomic
 write+commit shape (blocking it would reject the receipt discipline itself), so only this rule binds.
-Own-call receipt, then the commit, then clear it.
 
 The `guard-ungated-commit` hook blocks a non-trivial `git commit` without a fresh receipt. It
 judges 'trivial' mechanically - at most 2 files and 15 changed lines across the session's change - this
@@ -163,10 +172,11 @@ card under `<docs-path>/work/cross-project-tasks/`, printed as the docs-root rul
 
 The same ceremony: a `git push` and a change-request merge - `gh pr merge`, `glab mr merge`, an MCP merge tool, any route - leave this machine,
 and so does opening a change request from a CLI (`gh pr create`, `glab mr create`) where it would push the branch, so they carry their own
-receipt, `<data root>/state/approvals/PUSH-GATE`, in the SAME five-line shape - `VERIFIED <what is being
+receipt, `<data root>/state/approvals/PUSH-GATE`, in the SAME six-line shape - `VERIFIED <what is being
 published, one phrase>`, `authorized: "<the user's words asking for THIS publish, verbatim>"`,
-`head:`, `spec: <the commit set going out>` and `live-probe:` - or `WAIVED - "<their words>"`; no
-`format:` or `findings:` line, since each commit going out carried its own. Its `spec:` names what
+`head:`, `spec: <the commit set going out>` and `live-probe:`, then `findings:` - or `WAIVED - "<their words>"`; no
+`format:` line, since each commit going out carried its own. A push takes at least the `COMMIT-FINDINGS` sum, and a count above 0
+needs `--answered 'Push with the findings named'`. Its `spec:` names what
 LEAVES the machine, so it is required and never counted against the working tree. When the probe
 actually ran something and the commit set touches more than one identifiable project, the receipt adds
 an extra line - `scope: <workspace, or the project list the probe ran>`, never just the project that
@@ -196,9 +206,17 @@ receipt minted before the merge still reads the pre-merge tip, a different tree 
    - 'Hold - push later' - nothing leaves the machine and no receipt is written
    ```
 
+   With open findings (the ledger sum or the review's count above 0) put this ask in place of either:
+
+   ```ask
+   The commits going out carry <n> BLOCKER / <m> MATERIAL the review left open. Push them?
+   - 'Hold the push (Recommended)' - fix first; the push waits
+   - 'Push with the findings named' - the push receipt records the answer and the open findings
+   ```
+
 2. Write the receipt as its own call.
 3. Publish, read `git status -sb` back into the close (the branch level with its upstream), then
-   clear the receipt.
+   clear the receipt (`clear push` empties `COMMIT-FINDINGS` once nothing is ahead of the upstream).
 4. **Watch CI once** - a pipeline watch, through whichever tool the session's `Forge:` line names. Where the
    repo runs CI on the pushed ref, arm ONE watch on the pushed sha: a blocking watch as a background task when the
    tool has one - GitHub `gh run list --commit <sha> --limit 1 --json databaseId,status`, then

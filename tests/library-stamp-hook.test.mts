@@ -45,7 +45,7 @@ function fx({ stampVersion = '1.3.0', stackVersion = '1.3.0', noStamp = false, s
         fs.copyFileSync(path.join(REPO, f), path.join(plugin, f));
     }
     fs.mkdirSync(path.join(plugin, 'stack', 'hooks'), { recursive: true });
-    fs.copyFileSync(path.join(REPO, 'stack', 'hooks', 'hook-prelude.mts'), path.join(plugin, 'stack', 'hooks', 'hook-prelude.mts'));
+    for (const file of fs.readdirSync(path.join(REPO, 'stack', 'hooks')).filter((name) => name.startsWith('hook-prelude'))) fs.copyFileSync(path.join(REPO, 'stack', 'hooks', file), path.join(plugin, 'stack', 'hooks', file));
     fs.mkdirSync(path.join(plugin, 'setup-plugin', '.claude-plugin'), { recursive: true });
     fs.writeFileSync(path.join(plugin, 'setup-plugin', '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'alfred-code', version: stackVersion }));
     const project = path.join(root, 'proj');
@@ -80,6 +80,48 @@ test('an older library stamp warns once, to the user and the model', () =>
     assert.match(out.systemMessage, /library copies are from 1\.3\.0, the stack is 1\.4\.0 - run \/alfred-code:update/);
     assert.equal(out.hookSpecificOutput.hookEventName, 'SessionStart');
     assert.match(out.hookSpecificOutput.additionalContext, /alfred-code:update/);
+});
+
+// T16 W4.5: a member's update comes from the root that lists it, so the line names that root.
+const stampRootOf = (f: Fixture, record: string | null, stamped = true): string =>
+{
+    const top = path.dirname(f.project);
+    if (stamped) fs.mkdirSync(path.join(top, '.claude'), { recursive: true });
+    if (stamped) fs.writeFileSync(path.join(top, '.claude', 'alfred-code.stamp'), stampOf('1.4.0'));
+    if (record !== null) { fs.mkdirSync(path.join(top, '.alfred'), { recursive: true }); fs.writeFileSync(path.join(top, '.alfred', 'workspace.json'), record); }
+    return top;
+};
+
+test('a member under a stamped root that lists it is told to update at that root', () =>
+{
+    const f = fx({ stampVersion: '1.3.0', stackVersion: '1.4.0' });
+    stampRootOf(f, JSON.stringify({ role: 'root', children: ['proj'] }));
+    const out = JSON.parse(runHook(f));
+    assert.match(out.systemMessage, /library copies are from 1\.3\.0, the stack is 1\.4\.0 - run \/alfred-code:update in \.\. - it updates its members\./);
+});
+
+test('a root that does not list the project, has no stamp or holds an unreadable record keeps today\'s text', () =>
+{
+    const TODAY = /the stack is 1\.4\.0 - run \/alfred-code:update to take the newer skills and agents\./;
+    const other = fx({ stampVersion: '1.3.0', stackVersion: '1.4.0' });
+    stampRootOf(other, JSON.stringify({ role: 'root', children: ['elsewhere'] }));
+    assert.match(JSON.parse(runHook(other)).systemMessage, TODAY, 'listed no member of this name');
+    const unstamped = fx({ stampVersion: '1.3.0', stackVersion: '1.4.0' });
+    stampRootOf(unstamped, JSON.stringify({ role: 'root', children: ['proj'] }), false);
+    assert.match(JSON.parse(runHook(unstamped)).systemMessage, TODAY, 'a folder with a record and no stamp is no root');
+    for (const garbage of ['{ not json', '', JSON.stringify({ children: 'proj' }), JSON.stringify({ children: [7, null] })])
+    {
+        const f = fx({ stampVersion: '1.3.0', stackVersion: '1.4.0' });
+        stampRootOf(f, garbage);
+        assert.match(JSON.parse(runHook(f)).systemMessage, TODAY, `record ${JSON.stringify(garbage)}`);
+    }
+});
+
+test('a current stamp stays silent beside a root that lists it', () =>
+{
+    const f = fx({ stampVersion: '1.4.0', stackVersion: '1.4.0' });
+    stampRootOf(f, JSON.stringify({ children: ['proj'] }));
+    assert.equal(runHook(f), '');
 });
 
 test('an equal or newer stamp is silent', () =>

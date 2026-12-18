@@ -35,6 +35,19 @@ test('SYS-01: a write adding a protective guard to the off-list, or setting disa
   assert.equal(configWrite(p, shared, settings({ disableAllHooks: false })).status, 0, 'disableAllHooks false keeps every hook');
 });
 
+test('B74-S2: a commented settings text whose HOOKS_OFF value ends ",}" still names the protective guard', () => {
+  const p = project('b74s2').write([typed('tidy the settings')]);
+  const shared = path.join(p.root, '.claude', 'settings.json');
+  const text = (csv: string): string => `{ // a comment\n "env": { "ALFRED_CODE_HOOKS_OFF": "${csv}" } }`;
+  const off = configWrite(p, shared, text('guard-catastrophic-rm,}'));
+  assert.equal(off.status, 2, `a comment, then a ',}' inside the value\n${off.stderr}`);
+  assert.match(off.stderr, /guard-catastrophic-rm/, 'the denial names the guard');
+  assert.equal(configWrite(p, shared, text('docs-session,}')).status, 0, 'a name outside PROTECTIVE stays a pass');
+  assert.equal(configWrite(p, shared, text('guard-secret-value,]')).status, 2, 'a ",]" inside the value, the same way');
+  assert.equal(configWrite(p, shared, '{ /* a */ "env": { "ALFRED_CODE_HOOKS_OFF": "guard-catastrophic-rm", }, }').status, 2, 'a real trailing comma outside a string is still dropped');
+  assert.equal(configWrite(p, shared, '{ "env": { "NOTE": "see https://example.test/a // not a comment" }, // c\n "x": 1 }').status, 0, 'a // inside a string stays text');
+});
+
 test('SYS-01: the root settings.local.json Claude Code reads for a sub-folder project is watched too', () => {
   const p = project('sys01-root');
   const pkg = path.join(p.root, 'packages', 'app');
@@ -106,6 +119,59 @@ test('SYS-01: a filesystem server write is judged too, a dry run is not', () => 
   assert.equal(fsTool('edit_file', { path: f, dryRun: true, edits: [{ oldText: '"docs-session"', newText: '"guard-secret-value"' }] }).status, 0, 'a dry run writes nothing');
   const src = p.file('incoming.json', settings({ disableAllHooks: true }));
   assert.equal(fsTool('move_file', { source: src, destination: path.join(p.root, '.claude', 'settings.local.json') }).status, 2, 'move_file onto a settings file');
+});
+
+test('batch 74: append_file and copy_file are judged on the text they leave, a plain file passes', () => {
+  const p = project('b74-fs').write([typed('go')]);
+  const fsTool = (verb: string, input: Row) => hookX(p, 'guard-config-protection.js', { tool_name: `mcp__files__${verb}`, tool_input: input }); // mcp-fixture
+  const local = path.join(p.root, '.claude', 'settings.local.json');
+  const incoming = p.file('incoming.json', settings({ disableAllHooks: true }));
+  // copy_file onto an absent settings file: the one place the copy route is open (the server refuses an existing destination)
+  const copied = fsTool('copy_file', { source: incoming, destination: local }); // mcp-fixture
+  assert.equal(copied.status, 2, `copy_file of crafted settings onto an absent settings.local.json\n${copied.stderr}`);
+  assert.match(copied.stderr, /settings\.local\.json/, 'the reason names the settings file');
+  // append_file is judged on the WHOLE resulting text: the guard name is split across the file / content boundary, so
+  // neither half alone names it (the content alone does not parse either)
+  const shared = p.file('.claude/settings.json', '{"env": {"ALFRED_CODE_HOOKS_OFF": "docs-session,guard-catastrophic-');
+  assert.equal(fsTool('append_file', { path: shared, content: 'rm"}}' }).status, 2, 'an append that completes a protective guard name into the off-list'); // mcp-fixture
+  assert.equal(fsTool('append_file', { path: shared, content: 'rm' }).status, 2, 'a bare tail (the text still names the guard as a word)'); // mcp-fixture
+  const open = p.file('.claude/settings.json', '{"env": {"ALFRED_CODE_HOOKS_OFF": "docs-session,');
+  assert.equal(fsTool('append_file', { path: open, content: 'guard-ungated-commit"}}' }).status, 0, 'a name outside the protective set'); // mcp-fixture
+  // the converse: the fragment alone names a guard, the whole text parses with no off-list
+  const note = p.file('.claude/settings.json', '{"note": "');
+  assert.equal(fsTool('append_file', { path: note, content: 'guard-catastrophic-rm"}' }).status, 0, 'a harmless append whose content alone names a guard'); // mcp-fixture
+  const absent = path.join(p.root, '.claude', 'settings.local.json');
+  assert.equal(fsTool('append_file', { path: absent, content: JSON.stringify({ disableAllHooks: true }) }).status, 2, 'an append that creates a settings file switching every hook off'); // mcp-fixture
+  const plain = p.file('notes.md', 'a\n');
+  assert.equal(fsTool('append_file', { path: plain, content: 'x' }).status, 0, 'a plain file'); // mcp-fixture
+  assert.equal(fsTool('copy_file', { source: incoming, destination: path.join(p.root, 'notes', 'copy.json') }).status, 0, 'a copy to a plain path'); // mcp-fixture
+  const held = p.file('.claude/settings.json', offList('docs-session'));
+  assert.equal(fsTool('copy_file', { source: held, destination: path.join(p.root, 'backup', 'settings.json') }).status, 0, 'a copy OUT of a settings file removes nothing'); // mcp-fixture
+  // a copy reads its source: a copy out of the rule store asks nothing, a write into it still asks
+  const ws = p.file('.alfred/workspace.json', '{}');
+  const out = fsTool('copy_file', { source: ws, destination: path.join(p.root, 'notes', 'ws.json') }); // mcp-fixture
+  assert.equal(out.status, 0, `a copy out of the rule store\n${out.stderr}`);
+  assert.equal(fsTool('copy_file', { source: incoming, destination: ws }).status, 2, 'a copy INTO the rule store asks'); // mcp-fixture
+  assert.equal(fsTool('append_file', { path: ws, content: ' ' }).status, 2, 'an append to the rule store asks'); // mcp-fixture
+});
+
+// Fix round 1 (review C1): the text an append leaves is the file's current text plus `content`. A file that EXISTS but cannot
+// be read has current text this hook does not know, so judging `content` alone would pass the split-name switch-off - it asks.
+test('batch 74 fix round 1: an append to a settings file the guard cannot read asks, never judges the content alone', (t) => {
+  if (process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0)) { t.skip('no mode bits here, or root reads any file'); return; }
+  const p = project('b74-unread').write([typed('go')]);
+  const fsTool = (verb: string, input: Row) => hookX(p, 'guard-config-protection.js', { tool_name: `mcp__files__${verb}`, tool_input: input }); // mcp-fixture
+  const shared = p.file('.claude/settings.local.json', '{"env": {"ALFRED_CODE_HOOKS_OFF": "docs-session,guard-catastrophic-');
+  fs.chmodSync(shared, 0o200);
+  try {
+    const r = fsTool('append_file', { path: shared, content: 'rm"}}' }); // mcp-fixture
+    assert.equal(r.status, 2, `a split-name append onto a write-only settings file\n${r.stderr}`);
+    assert.match(r.stderr, /this hook cannot read/, 'the reason says the current text is unread');
+    assert.match(r.stderr, /settings\.local\.json/, 'and names the file');
+    assert.equal(fsTool('append_file', { path: shared, content: 'x' }).status, 2, 'any append to it asks: the text it leaves is unknown');
+    assert.equal(fsTool('append_file', { path: p.file('notes.md', 'a\n'), content: 'x' }).status, 0, 'a plain file is no settings file');
+  } finally { fs.chmodSync(shared, 0o600); }
+  assert.equal(fsTool('append_file', { path: shared, content: 'rm"}}' }).status, 2, 'readable again: the whole text is judged, as before');
 });
 
 test('SYS-01: the ask holds under every stand-down - the csv naming this guard, minimal, the old switch, a repo never set up, a Cursor payload', () => {

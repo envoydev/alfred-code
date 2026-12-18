@@ -131,3 +131,58 @@ test('next after an old fixing line: the revision goes out only when it passes w
     const u = graded('g5', { total: 95, unsealed: true }); assert.strictEqual(next('g5')[0], `incomplete ${u}`);
     graded('g5', { total: 91, retryOf: u }); assert.strictEqual(next('g5')[0], `release ${u}`);       // the retry grades the same revision
 });
+
+// W3.2: the opt-in scoring floor - `--floor` or ALFRED_CODE_SCORING_FLOOR=1. Below the level it never recommends accept: revise
+// while the ceiling reaches the level and the scores still move, then keep.
+test('floor: revise while the ceiling reaches the level, keep after; the output is named as withheld', () => {
+    for (const t of [50, 52, 53]) graded('fl1', { total: t });
+    assert.match(next('fl1', ['--floor'])[0] ?? '', /^ask-continue \w{8} recommend revise$/);
+    for (const t of [50, 52, 53]) graded('fl2', { total: t, ceiling: 70 });
+    const out = next('fl2', ['--floor']);
+    assert.match(out[0] ?? '', /^ask-continue \w{8} recommend keep$/);
+    assert.ok(out.some((l) => /^Floor: /.test(l)), out.join('\n'));
+    assert.match(decide('fl2', 'keep').stdout, /^final /);
+    for (const t of [50, 52, 53]) graded('fl3', { total: t, ceiling: 70 });
+    assert.match(next('fl3', [], { ALFRED_CODE_SCORING_FLOOR: '1' })[0] ?? '', /recommend keep$/, 'the setting reads like the argument');
+});
+test('floor --auto: revise to the stall, then keep - never accept below the level', () => {
+    for (const t of [50, 52, 53]) graded('fl4', { total: t });
+    assert.match(next('fl4', ['--floor', '--auto', '--stall', '1'])[0] ?? '', /recommend revise$/);
+    assert.strictEqual(decide('fl4', 'revise').status, 0);
+    graded('fl4', { total: 53 });
+    const out = next('fl4', ['--floor', '--auto', '--stall', '1']);
+    assert.match(out[0] ?? '', /recommend keep$/, out.join('\n'));
+    assert.ok(!out.some((l) => /recommend accept/.test(l) || l.startsWith('Fix before release')), out.join('\n'));
+    for (const t of [50, 52, 53]) graded('fl5', { total: t, ceiling: 70 });
+    assert.match(next('fl5', ['--floor', '--auto'])[0] ?? '', /recommend keep$/);
+});
+test('floor: a pass still releases, and attempt 2 recommends keep', () => {
+    const id = graded('fl6', { total: 90 });
+    assert.deepStrictEqual(next('fl6', ['--floor']).slice(0, 2), [`release ${id}`, 'Scored: 90/100 (level 80) - 1 run(s) - independent - designer-plan']);
+    for (const t of [50, 52, 53]) graded('fl7', { total: t, ceiling: 78 });
+    next('fl7', ['--floor']);
+    fs.writeFileSync(answers('fl7'), 'x\n');
+    for (const t of [50, 52, 53]) graded('fl7', { total: t, ceiling: 78 });
+    assert.match(next('fl7', ['--floor'])[0] ?? '', /^withhold-final \w{8} recommend keep$/);
+});
+// The floor is opt-in: with it unset - or set to anything but 1 - every output stays as it was.
+test('floor unset: the same verdicts and lines as before, whatever the setting holds besides 1', () => {
+    for (const t of [50, 52, 53]) graded('fl8', { total: t });
+    const plain = next('fl8');
+    assert.match(plain[0] ?? '', /recommend accept$/);
+    for (const v of ['', '0', 'yes', 'true', '2']) assert.deepStrictEqual(next('fl8', [], { ALFRED_CODE_SCORING_FLOOR: v }), plain, `floor=${v}`);
+    assert.ok(!plain.some((l) => /^Floor: |grader/.test(l)));
+    assert.match(next('fl8', ['--auto'])[0] ?? '', /recommend accept$/);
+});
+// W3.7: --spend puts the grader's tokens on the Scored line; a value that is no whole number in digits prints the line as today.
+test('--spend: grader tokens on the Scored line, nothing for an absent, garbage or negative value', () => {
+    const id = graded('sp1', { total: 90 });
+    const base = `Scored: 90/100 (level 80) - 1 run(s) - independent - designer-plan`;
+    assert.strictEqual(next('sp1', ['--spend', '102137'])[1], `${base} - grader 102137 tokens`);
+    assert.strictEqual(next('sp1', ['--spend', '0'])[1], `${base} - grader 0 tokens`);
+    for (const bad of ['abc', '-1', '1.5', '', '1e3']) assert.strictEqual(next('sp1', ['--spend', bad])[1], base, `spend ${bad}`);
+    assert.strictEqual(next('sp1')[1], base);
+    assert.match(next('sp1')[0] ?? '', new RegExp(id));
+    for (const t of [50, 52, 53]) graded('sp2', { total: t, ceiling: 70 });
+    assert.ok(next('sp2', ['--spend', '77'])[3]?.endsWith(' - grader 77 tokens'), 'the withheld Scored line carries it too');
+});

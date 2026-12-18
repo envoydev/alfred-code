@@ -1,16 +1,24 @@
 #!/usr/bin/env node
 // Suite for stack/hooks/guard-secret-value.js. Runs with `npm test` (node --test).
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import url from 'node:url';
 import { askText, blockText, foreignWords, isolateHookSuite, legacyBlock, userPick, verdictOf } from '../scripts/hook-test-env.mts';
+import { maskText } from '../stack/hooks/guard-secret-value-collect.mts';
+import { grepWalkRefusal, walkCredentialFile } from '../stack/hooks/guard-secret-value-scan.mts';
+import { secretIn } from '../stack/hooks/guard-secret-value-text.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite({ ownTmp: true });   // its asks write relay records under the temp dir
 
 const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-secret-value.js');
+// The guard's source files: the thin entry plus the command and every part split out of it (a negative read must reach all of them).
+const secretGuardFiles = (): string[] => ['guard-secret-value.js', ...fs.readdirSync(path.dirname(HOOK)).filter((f) => /^guard-secret-value-[a-z0-9-]+\.mts$/.test(f)).sort()];
+test('final fix wave I3: the negative source reads reach a part named with a digit', () => assert.ok(secretGuardFiles().includes('guard-secret-value-steps-2.mts')));
+const secretGuardText = (): string => secretGuardFiles().map((f) => fs.readFileSync(path.join(path.dirname(HOOK), f), 'utf8')).join('\n');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'guard-secret-'));
 // Every guard appends a block row under `<root>/<data root>/statistics/hook-blocks/`, and the root falls back
 // to the process cwd - pin a scratch root so this suite never writes into the repo's own ledger.
@@ -773,7 +781,7 @@ test('audit 2026-10-08: a Grep pattern JavaScript reads differently, and a crede
 
 test('guard-secret-value: no denial suggests jq, which Git Bash on Windows does not ship', () => {
   const f = fixtures();
-  assert.doesNotMatch(fs.readFileSync(HOOK, 'utf8'), /`jq '\.\.\. \| length'`/, 'the length suggestion is gone');
+  assert.doesNotMatch(secretGuardText(), /`jq '\.\.\. \| length'`/, 'the length suggestion is gone');
   const r = run({ tool_name: 'Bash', tool_input: { command: `cat ${f.secret} | xargs touch` }, session_id: 'suite' });
   assert.equal(r.status, 2);
   assert.doesNotMatch(r.stderr.split(f.dir).join(''), /\bjq\b/);
@@ -978,6 +986,131 @@ test('HK-26: a filesystem server read of a credential file is refused, a clean o
   const re = new RegExp(row.matcher);
   for (const tool of [...names, many]) assert.ok(re.test(tool), tool);
   for (const tool of ['mcp__filesystem__list_directory', 'mcp__filesystem__read_text_file_x', 'read_text_file']) assert.ok(!re.test(tool), tool); // mcp-fixture
+});
+
+// Batch 74 (audit 2026-12-04): a filesystem server's copy_file and move_file carry a file to a path the chat can read, as
+// the shell `cp` and `mv` do (the store check, ruling 6). The source is judged by the same per-operand test the shell
+// route applies - never a rendered command, which would pass where shell-writes.mts is missing.
+test('batch 74: a filesystem server copy_file or move_file of the store or a key file is refused', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'b74-'));
+  fs.mkdirSync(path.join(dir, '.alfred'));
+  const store = path.join(dir, '.alfred', '.secrets');
+  fs.writeFileSync(store, 'DB_HOST=db.internal\n');
+  const keyFile = path.join(dir, '.mcps-secrets');
+  fs.writeFileSync(keyFile, `API_TOKEN=${FAKE_TOKEN}\n`);
+  const plain = path.join(dir, 'plain.txt');
+  fs.writeFileSync(plain, 'hello\n');
+  const call = (tool: string, input: Payload) => run({ tool_name: tool, tool_input: input, cwd: dir, session_id: 'fs' }, { CLAUDE_PROJECT_DIR: dir });
+  for (const verb of ['copy_file', 'move_file']) {
+    const tool = `mcp__filesystem__${verb}`; // mcp-fixture
+    const dest = path.join(dir, 'notes', 'plain.txt');
+    const stored = call(tool, { source: store, destination: dest });
+    assert.strictEqual(stored.status, 2, `${verb} of the store`);
+    assert.match(stored.stderr, /sensitive data/, `${verb}: the shell cp's store reason`);
+    const keyed = call(tool, { source: keyFile, destination: dest });
+    assert.strictEqual(keyed.status, 2, `${verb} of a key file`);
+    assert.match(keyed.stderr, /copies or moves a key file/, `${verb}: the shell cp's key file reason`);
+    assert.strictEqual(call(tool, { source: '.alfred/.secrets', destination: dest }).status, 2, `${verb}: a relative source`);
+    assert.strictEqual(call(tool, { source: dir, destination: path.join(os.tmpdir(), 'b74-out') }).status, 2, `${verb}: a folder that holds the store`);
+    assert.strictEqual(call(tool, { source: plain, destination: dest }).status, 0, `${verb}: a plain file passes`);
+    assert.strictEqual(call(tool, { destination: dest }).status, 0, `${verb}: no source, nothing to judge`);
+    assert.strictEqual(call(tool, { source: 7, destination: dest }).status, 0, `${verb}: a source that is no string`);
+  }
+  const link = path.join(dir, 'looks-plain.txt');
+  try { fs.symlinkSync(store, link); assert.strictEqual(call('mcp__filesystem__copy_file', { source: link, destination: path.join(dir, 'x') }).status, 2, 'a link to the store, by its real path'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'EPERM') throw e; } // mcp-fixture
+  assert.strictEqual(call('mcp__filesystem__write_file', { path: store, content: 'x' }).status, 0, 'a write is not this guard\'s'); // mcp-fixture
+});
+
+test('batch 74: the manifest wires the secret guard on copy_file and move_file', () => {
+  const row = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8')).hooks
+    .find((h: { file: string; matcher: string }) => h.file === 'guard-secret-value.js' && /read_text_file/.test(h.matcher));
+  assert.ok(row, 'a manifest row');
+  const re = new RegExp(row.matcher);
+  for (const tool of ['copy_file', 'move_file', 'read_text_file']) assert.ok(re.test(`mcp__filesystem__${tool}`), tool); // mcp-fixture
+  assert.ok(!re.test('mcp__filesystem__write_file'), 'write_file stays out'); // mcp-fixture
+});
+
+// T4b (the Task 4 review's O1 and O2): edit_file returns store lines in a failed edit's error and a dryRun's diff, and
+// ReadMcpResourceTool reads any file through a server's file:// resource template. Each takes the read judgement.
+test('T4b: edit_file of the store or a key file is refused, a dryRun included, and a plain file passes', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 't4b-'));
+  fs.mkdirSync(path.join(dir, '.alfred'));
+  const store = path.join(dir, '.alfred', '.secrets');
+  fs.writeFileSync(store, 'DB_HOST=db.internal\n');
+  const keyFile = path.join(dir, '.mcps-secrets');
+  fs.writeFileSync(keyFile, `API_TOKEN=${FAKE_TOKEN}\n`);
+  const plain = path.join(dir, 'plain file.txt');
+  fs.writeFileSync(plain, 'hello\n');
+  const call = (tool: string, input: Payload) => run({ tool_name: tool, tool_input: input, cwd: dir, session_id: 't4b' }, { CLAUDE_PROJECT_DIR: dir });
+  const edit = 'mcp__filesystem__edit_file'; // mcp-fixture
+  const edits = [{ oldText: 'no such line', newText: 'y' }];
+  const missed = call(edit, { path: store, edits });
+  assert.strictEqual(missed.status, 2, 'a non-matching edit of the store');
+  assert.match(missed.stderr, /Blocked: edit_file of .*\.secrets, which holds a credential/);
+  assert.strictEqual(call(edit, { path: store, edits, dryRun: true }).status, 2, 'a dryRun of the store');
+  assert.strictEqual(call(edit, { path: keyFile, edits, dryRun: true }).status, 2, 'a dryRun of a key file');
+  assert.strictEqual(call(edit, { path: '.alfred/.secrets', edits }).status, 2, 'a relative path');
+  assert.strictEqual(call('mcp__plugin_fs_fs__edit_file', { path: store, edits }).status, 2, 'under another registration'); // mcp-fixture
+  assert.strictEqual(call(edit, { path: plain, edits }).status, 0, 'a plain file');
+  assert.strictEqual(call(edit, { edits }).status, 0, 'no path, nothing to judge');
+  assert.strictEqual(call('mcp__filesystem__edit_file_x', { path: store, edits }).status, 0, 'a tool of another name'); // mcp-fixture
+});
+
+test('T4b: a file:// resource read of the store is refused, a plain file and another scheme pass, a bad file: uri is refused', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 't4b-'));
+  fs.mkdirSync(path.join(dir, '.alfred'));
+  const store = path.join(dir, '.alfred', '.secrets');
+  fs.writeFileSync(store, 'DB_HOST=db.internal\n');
+  const keyFile = path.join(dir, '.mcps-secrets');
+  fs.writeFileSync(keyFile, `API_TOKEN=${FAKE_TOKEN}\n`);
+  const plain = path.join(dir, 'plain file.txt');
+  fs.writeFileSync(plain, 'hello\n');
+  const call = (tool: string, input: Payload) => run({ tool_name: tool, tool_input: input, cwd: dir, session_id: 't4b' }, { CLAUDE_PROJECT_DIR: dir });
+  const resource = 'ReadMcpResourceTool';
+  const asUri = (p: string) => url.pathToFileURL(p).href;
+  const read = (uri: unknown) => call(resource, { server: 'files', uri });
+  const refused = read(asUri(store));
+  assert.strictEqual(refused.status, 2, 'a file: uri of the store');
+  assert.match(refused.stderr, /Blocked: ReadMcpResourceTool of .*\.secrets, which holds a credential/);
+  assert.strictEqual(read(asUri(keyFile)).status, 2, 'a file: uri of a key file');
+  assert.strictEqual(read(asUri(store).replace('/.alfred/', '/%2Ealfred/').replace('/.secrets', '/%2Esecrets')).status, 2, 'a percent-encoded segment naming the store');
+  assert.strictEqual(read(asUri(store).replace('file:', 'FILE:')).status, 2, 'the scheme in capitals');
+  assert.strictEqual(read(`  ${asUri(store)}`).status, 2, 'a leading space');
+  assert.strictEqual(read(asUri(plain)).status, 0, 'a file: uri of a plain file');
+  assert.strictEqual(read('server://x').status, 0, 'a resource of another scheme');
+  assert.strictEqual(read('https://example.test/.secrets').status, 0, 'an https resource');
+  assert.strictEqual(read(undefined).status, 0, 'no uri');
+  for (const bad of ['file://[', 'file:///%zz', 'file://remote-host/x', ' FILE://[::1']) {
+    const r = read(bad);
+    assert.strictEqual(r.status, 2, `a file: uri that names no path: ${bad}`);
+    assert.match(r.stderr, /names no absolute local path/, `${bad}: its own reason`);
+    assert.doesNotMatch(r.stderr, /sensitive data/, `${bad}: it names no store`);
+  }
+});
+
+// Fix round 1, C1: Node's fileURLToPath throws on a host off Windows only, and on Windows turns `file://.alfred/.secrets` into the UNC
+// path `\\.alfred\.secrets`, which no stat finds. The host check is the guard's own, so this holds on every platform.
+test('T4b: resourceFile refuses a file: uri with a host other than localhost, on every platform', async () => {
+  const { resourceFile } = await import('../stack/hooks/guard-secret-value-scan.mts');
+  for (const bad of ['file://.alfred/.secrets', 'file://./.alfred/.secrets', 'file://README.md', 'file://remote-host/x', 'file://[::1]/x', 'FILE://host/.alfred/.secrets', 'file://user@host/x'])
+    assert.strictEqual(resourceFile(bad), null, bad);
+  // a drive-letter path: fileURLToPath takes it on both platforms ('/C:/x' off Windows, 'C:\\x' on it), a POSIX path only off Windows
+  for (const [uri, why] of [['file:///C:/x', 'an empty host names the path'], ['file://localhost/C:/x', 'localhost names the path'], ['file://LocalHost/C:/x', 'localhost in capitals']] as const)
+    assert.strictEqual(typeof resourceFile(uri), 'string', why);
+  assert.strictEqual(resourceFile('server://x'), undefined, 'another scheme');
+  assert.strictEqual(resourceFile('file://['), null, 'a uri that does not parse');
+});
+
+test('T4b: the manifest wires the secret guard on edit_file and on ReadMcpResourceTool', () => {
+  const rows = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8')).hooks
+    .filter((h: { file: string }) => h.file === 'guard-secret-value.js') as { matcher: string }[];
+  const fsRow = rows.find((h) => /read_text_file/.test(h.matcher));
+  assert.ok(fsRow, 'the filesystem row');
+  const re = new RegExp(fsRow.matcher);
+  assert.ok(re.test('mcp__filesystem__edit_file'), 'edit_file wired'); // mcp-fixture
+  assert.ok(!re.test('mcp__filesystem__edit_file_x') && !re.test('mcp__filesystem__write_file'), 'anchored, write_file stays out'); // mcp-fixture
+  const resourceRow = rows.find((h) => h.matcher === 'ReadMcpResourceTool');
+  assert.ok(resourceRow, 'a ReadMcpResourceTool row');
 });
 
 // O2 (inventory A): read_media_file reads a file by path like read_file.
@@ -1909,7 +2042,9 @@ test('swap 1 ask: a SECRET-READ-ALLOW receipt opens nothing', () => {
   assert.strictEqual(fileCall('mcp__filesystem__read_text_file', { path: kube }, { payload: live }).word, 'deny', 'a filesystem server read'); // mcp-fixture
   assert.strictEqual(fileCall('Bash', { command: `echo ${GH}` }, { payload: live }).word, 'ask', 'a credential literal in a command');
   assert.strictEqual(fileCall('Grep', { pattern: GH, path: fileOf('.env.example') }, { payload: live }).word, 'deny', 'a credential literal in a Grep pattern');
-  for (const f of ['guard-secret-value.js', 'guard-stop-contract-command.mts'])
+  // the stop contract's command file and every part split out of it, and the secret guard's
+  const stopParts = fs.readdirSync(HOOKS_DIR).filter((f) => /^guard-stop-contract-.+\.mts$/.test(f)).sort();
+  for (const f of [...secretGuardFiles(), ...stopParts])
     assert.ok(!fs.readFileSync(path.join(HOOKS_DIR, f), 'utf8').includes(receiptName), `${f} names no receipt`);
 });
 
@@ -2273,4 +2408,84 @@ test('guard-secret-value: a store value that is a bare origin prints whole, and 
     assert.ok(!got.includes('Fake99pw'), `the userinfo URL is still masked: ${got}`);
     assert.notStrictEqual(got, `auth at ${url} now\n`);
   }, 'SERVICE_AUTH=https://u:Fake99pw@host.example.com\n');
+});
+
+// W1.3: the Grep tool's tree walk has a deadline, and a walk that runs out refuses - it never allows.
+test('W1.3: a walk with a deadline of 0 returns deadline, and the refusal names the three routes - never an allow', () => {
+  const tree = fs.mkdtempSync(path.join(TMP, 'walk-'));
+  fs.mkdirSync(path.join(tree, 'sub'));
+  fs.writeFileSync(path.join(tree, 'sub', 'settings.json'), SECRET_JSON);
+  assert.deepStrictEqual(walkCredentialFile(tree, { pattern: 'x' }, 0), { kind: 'deadline' });
+  const refusal = grepWalkRefusal({ kind: 'deadline' });
+  assert.ok(refusal, 'a deadline is a refusal, never an allow');
+  for (const route of [/path/, /glob/, /files_with_matches/]) assert.match(refusal.text, route);
+  assert.ok(refusal.route.length > 0);
+});
+test('W1.3: a walk inside its deadline still finds a credential file, and a clean tree is null', () => {
+  const tree = fs.mkdtempSync(path.join(TMP, 'walk-'));
+  fs.writeFileSync(path.join(tree, 'settings.json'), SECRET_JSON);
+  const hit = walkCredentialFile(tree, { pattern: 'SENTRY' });
+  assert.deepStrictEqual(hit, { kind: 'hit', file: path.join(tree, 'settings.json') });
+  const hitRefusal = grepWalkRefusal(hit);
+  assert.ok(hitRefusal && hitRefusal.text.includes('holds a credential'), 'a hit keeps its own refusal');
+  const clean = fs.mkdtempSync(path.join(TMP, 'walk-'));
+  fs.writeFileSync(path.join(clean, 'a.txt'), 'nothing here\n');
+  assert.strictEqual(walkCredentialFile(clean, { pattern: 'nothing' }), null);
+  assert.strictEqual(grepWalkRefusal(null), null);
+});
+
+// W1.4: a ticket key and a keyboard key are no credential names; every other `...Key` name stays one.
+test('W1.4: a keyboard key and a ticket key print whole through the masker', () => {
+  const show = (text: string) => maskText(text, new Map()).text;
+  const ticket = ['A', 'B'].join('') + '-12';
+  for (const text of ['HotKey = hotKey;', 'ctrlKey: true', `{"issueIdOrKey": "${ticket}"}`, 'shiftKey = shiftKey;', 'altKey: false', 'modifierKey: "ctrl"'])
+    assert.strictEqual(show(text), text, `shown whole: ${text}`);
+});
+test('W1.4: a ticket key name holding a credential-shaped value, and every other key name, stay masked', () => {
+  const show = (text: string) => maskText(text, new Map()).text;
+  const token = 'ghp_' + 'a1B2c3D4e5'.repeat(4).slice(0, 36);
+  assert.ok(!show(`{"issueIdOrKey": "${token}"}`).includes(token), 'a token shape is masked under any name');
+  for (const text of ['Password = "Summer2024x";', '.env:3:DB_PASSWORD=Summer2024x', 'apiKey = abc123def456', "secretOrKey: 'my-signing-secret'", 'apiOrKey = abc123', 'monkeyKey = abc123def456', 'secretKey = abc123def456', 'privateKey = abc123def456', 'saltKey = abc123def456', 'snapshotKey = abc123def456'])
+    assert.notStrictEqual(show(text), text, `masked: ${text}`);
+});
+test('W1.4: the dropped source kind changes nothing - a password name in code reads as today', () => {
+  const show = (text: string) => maskText(text, new Map()).text;
+  assert.strictEqual(show('_password = password;'), '_password =<set (9 chars)>');
+  assert.strictEqual(show('Password = new X('), 'Password = new X(');
+});
+
+// Fix round 1 (review of Task 3): the key-name exemption belongs to the output masker alone. The input guard's file judge
+// (`secretIn`, what a Read, a content Grep and a filesystem-server read ask) still reads `hotKey` and `issueIdOrKey` as
+// credential names - the Read tool has no masker, so a value it passes reaches the transcript.
+test('W1.4 fix: secretIn still flags a credential under hotKey and issueIdOrKey in a JSON file and a dotenv line', () => {
+  const dir = fs.mkdtempSync(path.join(TMP, 'w14-'));
+  const shaped = 'ghp_' + 'a1B2c3D4e5'.repeat(4).slice(0, 36);
+  const live = 'Summer2024x';
+  const put = (name: string, body: string) => { const f = path.join(dir, name); fs.writeFileSync(f, body); return f; };
+  for (const key of ['hotKey', 'issueIdOrKey', 'ctrlKey']) {
+    assert.strictEqual(secretIn(put(`${key}-shape.json`, JSON.stringify({ [key]: shaped }))), key, `${key}: a shaped value in a JSON file`);
+    assert.strictEqual(secretIn(put(`${key}-live.json`, JSON.stringify({ [key]: live }))), key, `${key}: a live value in a JSON file`);
+    assert.strictEqual(secretIn(put(`${key}.env`, `${key}=${live}\n`)), key, `${key}: a dotenv line`);
+    assert.strictEqual(secretIn(put(`${key}-prefix.env`, `PORT=3000\n${key}=${shaped}\n`)), key, `${key}: a dotenv line after another`);
+  }
+  // the pair readers the file judge also calls: a truncated JSON, an INI file and a YAML file
+  for (const key of ['hotKey', 'issueIdOrKey']) {
+    for (const [value, label] of [[shaped, 'shaped'], [live, 'live']] as [string, string][]) {
+      assert.ok(secretIn(put(`${key}-${label}.trunc.json`, `{"a": 1, "${key}": "${value}"`)), `${key}: a ${label} value in a truncated JSON`);
+      assert.ok(secretIn(put(`${key}-${label}.ini`, `[s]\n${key}=${value}\n`)), `${key}: a ${label} value in an INI file`);
+      assert.ok(secretIn(put(`${key}-${label}.yaml`, `${key}: ${value}\n`)), `${key}: a ${label} value in a YAML file`);
+    }
+  }
+  assert.strictEqual(secretIn(put('apiKey.json', JSON.stringify({ apiKey: live }))), 'apiKey', 'the control name is flagged');
+});
+
+// Review minor 1: the per-file deadline check (before a file read), where the clock runs out after the first listing.
+test('W1.3: a deadline that passes after the first listing refuses before the first file is read', () => {
+  const tree = fs.mkdtempSync(path.join(TMP, 'walk-'));
+  fs.writeFileSync(path.join(tree, 'settings.json'), SECRET_JSON);
+  assert.strictEqual(walkCredentialFile(tree, { pattern: 'SENTRY' }, 500)?.kind, 'hit', 'with the real clock the file is judged');
+  const clock = [0, 0];
+  const now = mock.method(Date, 'now', () => (clock.shift() ?? 1000));
+  try { assert.deepStrictEqual(walkCredentialFile(tree, { pattern: 'SENTRY' }, 500), { kind: 'deadline' }); }
+  finally { now.mock.restore(); }
 });

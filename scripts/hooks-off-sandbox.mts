@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { BY_STACK_KEY, HOOKS_OFF_KEY } from './install/hooks-off-constants.mts';
-import { loadManifest } from './install/manifest.mts';
+import { hookName, loadManifest } from './install/manifest.mts';
 import { run, sandbox } from './default-selection-sandbox.mts';
 
 export const OFF_KEY = HOOKS_OFF_KEY;
@@ -41,7 +41,7 @@ export const keyAt = (file: string, key: string = OFF_KEY): string | undefined =
 export const hasKey = (file: string, key: string): boolean => Object.hasOwn((readJson(file) || {}).env || {}, key);
 
 // The bare names of the hooks the release ships.
-export const shippedHooks = (): string[] => loadManifest(ROOT).catalogs.hooks.map((entry) => (entry.split('::')[0] ?? '').replace(/\.js$/, ''));
+export const shippedHooks = (): string[] => loadManifest(ROOT).catalogs.hooks.map(hookName);
 
 // `base` plus one `hook <name>` line for each shipped hook not in `leaveOut`.
 export const selectionWiring = (base: string, leaveOut: string[]): string =>

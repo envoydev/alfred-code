@@ -155,7 +155,8 @@ test('file-guards: the protective secret guard is answered at once, and a guard 
 // the secret block too - the M2 shape again. Both dispatchers RUN the protective guards first; the answer keeps the
 // manifest order for its messages.
 test('both dispatchers run every protective guard before any other, the rest in manifest order', () => {
-  for (const [name, table, order, protective] of [['shell-guards', shell.GUARDS, shell.RUN_ORDER, shell.PROTECTIVE], ['file-guards', fg.NAMES, fg.RUN_ORDER, fg.PROTECTIVE]]) {
+  const dispatchers: [string, readonly string[], readonly string[], ReadonlySet<string>][] = [['shell-guards', shell.GUARDS, shell.RUN_ORDER, shell.PROTECTIVE], ['file-guards', fg.NAMES, fg.RUN_ORDER, fg.PROTECTIVE]];
+  for (const [name, table, order, protective] of dispatchers) {
     assert.deepStrictEqual([...order].sort(), [...table].sort(), `${name}: the run order holds every guard once`);
     const firstOther = order.findIndex((g: string) => !protective.has(g));
     assert.ok(order.slice(firstOther).every((g: string) => !protective.has(g)), `${name}: no protective guard runs after another guard: ${order.join(', ')}`);

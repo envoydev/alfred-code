@@ -181,6 +181,8 @@ export function entryPieces(ctx: Context, base: Context, input: HookInput, files
 }
 
 // Stage 6: a call's one joined member, a git write's folder before its targets, paths as the member holds them; null on a throw.
+// A call that names no path, git folder or shell target (a pathless MCP call) belongs to the member its cwd is in: `memberOf` reads a
+// file's folder, so the cwd is handed over as a name inside it, as a git folder is.
 export function ownerOf(input: HookInput, start: string): { member: Member | null, file: string, targets: string[], git: boolean } | null {
   try {
     const t = input.tool_input || {};
@@ -193,7 +195,7 @@ export function ownerOf(input: HookInput, start: string): { member: Member | nul
     const git = !!command && gitWrites(command, cwd, at);
     const targets = command ? shellTargets(command, cwd) : [];
     const tries = raw ? [path.resolve(cwd, raw)] : typeof t.relative_path === 'string' && t.relative_path ? [path.resolve(start, t.relative_path)]
-      : git && at.dir ? [path.join(at.dir, 'git-call')] : targets;
+      : git && at.dir ? [path.join(at.dir, 'git-call')] : targets.length ? targets : [path.join(cwd, 'call')];
     const found = tries.map((f: string): [string, Member | null] => [f, lay.memberOf(f, start)]).find(([, m]) => m);
     if (!found) return { member: null, file: '', targets, git };
     return { member: found[1], file: held(found[0]), targets: targets.map(held), git };

@@ -3,7 +3,7 @@ import path from 'node:path';
 import * as layout from './layout.mts';
 import { RESUME_MAX_CHARS } from './plan-status-model.mts';
 import type { Ctx, Done, PlanRef, Status, Task } from './plan-status-model.mts';
-import { CARD_RE, Refusal, VERBS, counts, fold, outsideFences, relOf, resumeText, tasksLine } from './plan-status-plan.mts';
+import { CARD_RE, Refusal, VERBS, counts, fileRel, fold, outsideFences, relOf, resumeText, tasksLine } from './plan-status-plan.mts';
 import { readStatus, validate } from './plan-status-store.mts';
 import { NOT_SCHEMA } from './plan-status-mutate.mts';
 import { approvedLine, minutesBetween } from './plan-status-verbs.mts';
@@ -132,6 +132,45 @@ export function verbResume(plan: PlanRef, ctx: Ctx): Done
     }
     out.push(...header, ...cardLines(), ...cardNote);
     return { code: 0, out };
+}
+
+// ---- page: is the plan's explanation page due (the switch, then two mtimes; no lock, no write) ----
+
+const isFile = (file: string): boolean => { try { return fs.statSync(file).isFile(); } catch { return false; } };
+const notPlan = (ref: string): Refusal => new Refusal(2, `page - not a plan: '${ref}' - a plan is <plans>/<id>/<id>.md or <plans>/<id>.md`);
+
+// The plan Markdown and the page beside it, from a ref: a bare id, a path to the folder or to either Markdown file.
+function pageFiles(ctx: Ctx, ref: string): { md: string; page: string }
+{
+    const text = ref.replace(/\\/g, '/');
+    const plansDir = layout.planDirs(ctx.root, ctx.env)[0] ?? '';
+    if (!text.includes('/'))
+    {
+        if (/\.md$/i.test(text)) throw new Refusal(2, 'page - a plan id carries no .md');
+        if (!layout.planFolderId(text)) throw notPlan(ref);
+        const folderMd = path.join(plansDir, text, `${text}.md`);
+        if (isFile(folderMd)) return { md: folderMd, page: path.join(plansDir, text, `${text}.page.html`) };
+        // PF1 flat plan - until 4.0.0: a single-file plan's page sits beside it
+        const flatMd = path.join(plansDir, `${text}.md`);
+        if (isFile(flatMd)) return { md: flatMd, page: path.join(plansDir, `${text}.page.html`) };
+        throw notPlan(ref);
+    }
+    const found = layout.planOf(path.resolve(ctx.cwd, text));
+    if (!found) throw notPlan(ref);
+    if (!isFile(found.md)) throw new Refusal(2, `page - no plan file at ${fileRel(ctx.root, found.md)}`);
+    const base = found.shape === 'folder' ? found.dir : path.dirname(found.md);
+    return { md: found.md, page: path.join(base, `${found.id}.page.html`) };
+}
+
+export function verbPage(ctx: Ctx): Done
+{
+    if (!layout.planPageOn(ctx.env)) return { code: 0, out: ['Plan page: off (ALFRED_CODE_PLAN_PAGE=0)'] };
+    const { md, page } = pageFiles(ctx, String(ctx.flags.plan));
+    const where = fileRel(ctx.root, page);
+    let pageAt: number | null = null;
+    try { if (isFile(page)) pageAt = fs.statSync(page).mtimeMs; } catch { /* no page yet: due */ }
+    if (pageAt !== null && pageAt >= fs.statSync(md).mtimeMs) return { code: 0, out: [`Plan page: current - ${where}`] };
+    return { code: 0, out: [`Plan page: due - write ${where} with habits-explain-topic's plan track, then put the approval ask`] };
 }
 
 // ---- parseCall: a plan-status call in a shell command's text (the hooks' one reader of the call) ----

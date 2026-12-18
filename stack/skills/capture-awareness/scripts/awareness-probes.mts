@@ -143,8 +143,9 @@ export function crossCheckPlugins(rows: PluginRow[], settings: Map<string, Plugi
     for (const [name, s] of settings)
     {
         if (!s.on || !s.own || out.some((p) => p.name === name)) continue;
-        out.push({ name, state: `enabled in .claude/${s.file} - no CLI row for this path`, installPath: null, servers: null });
-        flags.push(`${name}: .claude/${s.file} enables it, and \`claude plugin list\` has no row for this path - installed for another project only, or not at all`);
+        const where = s.file.startsWith('managed-settings') ? s.file : `.claude/${s.file}`;
+        out.push({ name, state: `enabled in ${where} - no CLI row for this path`, installPath: null, servers: null });
+        flags.push(`${name}: ${where} enables it, and \`claude plugin list\` has no row for this path - installed for another project only, or not at all`);
     }
     return { rows: out.sort((a, b) => a.name.localeCompare(b.name)), flags };
 }

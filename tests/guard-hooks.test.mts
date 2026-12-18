@@ -45,7 +45,7 @@ const hookSpawn = (args: string[], options: SpawnSyncOptionsWithStringEncoding):
 // and 'push it': a receipt's authorized: quote counts only as the user's own words (C3, 2026-11-27)
 const typedUser = (text: string, timestamp = '2000-01-01T00:00:00Z') => ({ type: 'user', timestamp, message: { role: 'user', content: text } });
 const REVIEWED = reviewedTranscript(TMP, [JSON.stringify(typedUser('push it')), JSON.stringify(typedUser('commit it', '2026-11-27T09:00:00Z'))]);
-const BIG = path.join(import.meta.dirname, '..', 'scripts', 'lint-skills.mts'); // a real, long source file in this repo
+const BIG = path.join(import.meta.dirname, 'guard-hooks.test.mts'); // a real, long file in this repo - this test file, which stays long
 
 // What the hook decided, as one word (hook-test-env.mts verdictOf): 0 a pass, 'ask' or 'deny' a converted guard's block, 2 a
 // guard that still exits 2.
@@ -261,13 +261,14 @@ test('guard-catastrophic-rm: a lesser harm never speaks alone for a command that
 
 // An ES module's exports cannot be replaced from outside: a load hook appends the wrapping to the module's own source,
 // so its importers and its own calls all see it
-const wrapShellWrites = (file: string, name: string, wrapper: string) => {
+// `part` is the file that declares `name`: shell-writes.mts keeps its exports as re-exports of its parts, and a re-export is no binding to assign.
+const wrapShellWrites = (file: string, name: string, wrapper: string, part = 'shell-writes.mts') => {
   const appended = `\n;{ const real = ${name}; ${name} = ${wrapper}; }\n`;
-  fs.writeFileSync(file, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/stack/hooks/shell-writes.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`);
+  fs.writeFileSync(file, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith(${JSON.stringify('/stack/hooks/' + part)}) ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\n`);
   return ['--import', pathToFileURL(file).href];
 };
 test('guard-catastrophic-rm: a throw while naming the target still blocks, under the command opening (T7 review Minor 2)', () => {
-  const preload = wrapShellWrites(path.join(TMP, 'throw-on-naming.mjs'), 'groupsAsCuts', "(...args) => { if (new Error().stack.includes('wipeTargetOf')) { process.stderr.write('stub threw\\n'); throw new Error('naming failed'); } return real(...args); }");
+  const preload = wrapShellWrites(path.join(TMP, 'throw-on-naming.mjs'), 'groupsAsCuts', "(...args) => { if (new Error().stack.includes('wipeTargetOf')) { process.stderr.write('stub threw\\n'); throw new Error('naming failed'); } return real(...args); }", 'shell-writes-walk.mts');
   const r = hookSpawn([...preload, path.join(HOOKS, 'guard-catastrophic-rm.js')],
     { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'rm -rf /' }, cwd: TMP }), encoding: 'utf8' });
   assert.equal(verdictOf(r), 'ask', `${r.stdout}${r.stderr}`);
@@ -277,7 +278,7 @@ test('guard-catastrophic-rm: a throw while naming the target still blocks, under
 
 test('guard-catastrophic-rm: a throw while reading the rm half beside a discard still asks about the discard (final re-review)', () => {
   const dir = scratchRepo();
-  const preload = wrapShellWrites(path.join(TMP, 'throw-on-wipe.mjs'), 'blankHeredocs', "(...args) => { if (new Error().stack.includes('wipeReason')) { process.stderr.write('stub threw\\n'); throw new Error('wipe read failed'); } return real(...args); }");
+  const preload = wrapShellWrites(path.join(TMP, 'throw-on-wipe.mjs'), 'blankHeredocs', "(...args) => { if (new Error().stack.includes('wipeReason')) { process.stderr.write('stub threw\\n'); throw new Error('wipe read failed'); } return real(...args); }", 'shell-writes-quote.mts');
   const r = hookSpawn([...preload, path.join(HOOKS, 'guard-catastrophic-rm.js')],
     { input: JSON.stringify({ tool_name: 'Bash', tool_input: { command: 'git checkout -- a.txt' }, cwd: dir }), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir });
   assert.equal(verdictOf(r), 'ask', `${r.stdout}${r.stderr}`);
@@ -795,8 +796,8 @@ test('the stop contract, the fresh-session offer and the read guard sweep their 
 test('guard-read-whole-file: the Read matcher gates whole-file shapes and the cumulative cap', () => {
   const read = (input: Payload, session_id?: string) => run('guard-read-whole-file.js', { tool_name: 'Read', tool_input: input, session_id });
   assert.equal(read({ file_path: BIG }), 'ask', 'no offset/limit');
-  // Past the end, not a fixed 2000: BIG outgrew 2000 lines, and a 2000-line head then passed only while it sat over the
-  // range cap - 40 lines more and it slipped under it.
+  // Past the end, not a fixed 2000: a fixed-size head passes or fails with the file's length, so the limit follows
+  // the line count.
   assert.equal(read({ file_path: BIG, offset: 1, limit: BIG_LINES + 1000 }), 'ask', 'a limit spanning the file is a whole-file Read');
   assert.equal(read({ file_path: BIG, offset: 1, limit: BIG_LINES }), 'ask', 'limit = the line count');
   assert.equal(read({ file_path: BIG, offset: 50, limit: 40 }), 0, 'a ranged read');
@@ -819,9 +820,9 @@ test('guard-read-whole-file: file redirects, multi-file cats and unresolvable pa
   const rel = (payload: Payload, cwd: string) => runIn('guard-read-whole-file.js', { tool_name: 'Bash', ...payload }, { cwd, env: noRoot }).status;
   // audit 2026-10-10 C11: nothing at any anchor is nothing to dump (a wrong path, a file the command creates first) - and
   // since complexity stage 1 A5, after a cd the guard cannot follow too (it failed CLOSED there and never fired)
-  assert.equal(rel({ tool_input: { command: 'cat scripts/lint-skills.mts' } }, TMP), 0, 'a relative path with no file at any anchor prints nothing');
-  assert.equal(rel({ tool_input: { command: 'cd "$X" && cat scripts/lint-skills.mts' } }, TMP), 0, 'after a cd the guard cannot follow it fails open');
-  assert.equal(rel({ tool_input: { command: 'cat scripts/lint-skills.mts' }, cwd: REPO }, TMP), 'ask', 'anchored on the session cwd it is sized - and blocked');
+  assert.equal(rel({ tool_input: { command: 'cat tests/guard-hooks.test.mts' } }, TMP), 0, 'a relative path with no file at any anchor prints nothing');
+  assert.equal(rel({ tool_input: { command: 'cd "$X" && cat tests/guard-hooks.test.mts' } }, TMP), 0, 'after a cd the guard cannot follow it fails open');
+  assert.equal(rel({ tool_input: { command: 'cat tests/guard-hooks.test.mts' }, cwd: REPO }, TMP), 'ask', 'anchored on the session cwd it is sized - and blocked');
   assert.equal(rel({ tool_input: { command: 'cat stack/hooks/instrument-tool-usage.js' }, cwd: REPO }, TMP), 0, 'anchored and small - passes');
 });
 
@@ -2647,7 +2648,8 @@ test('guard-cross-project-write: a linked worktree of the project\'s own reposit
 // The fork-liveness probe is retired (2026-10-09, the user's ruling after its rows were read): no transcript head read
 // on a mutating call, no `mode: probe` row.
 test('guard-cross-project-write: the retired fork-liveness probe reads no transcript head and writes no probe row', () => {
-  const src = fs.readFileSync(path.join(HOOKS, 'guard-cross-project-write-command.mts'), 'utf8');
+  // the command file and every part of it
+  const src = fs.readdirSync(HOOKS).filter((n) => /^guard-cross-project-write-[a-z-]+\.mts$/.test(n)).map((n) => fs.readFileSync(path.join(HOOKS, n), 'utf8')).join('\n');
   assert.doesNotMatch(src, /forkProbe|fork-liveness|FORK_LIVE_MS|FORK_HEAD_BYTES/, 'no fork probe code is left in the hook');
   // and since the deep hooks review 2026-10-16 no probe at all - the interpreter-write count went too
   assert.deepStrictEqual([...src.matchAll(/reason: 'probe: ([\w-]+)'/g)].map((m) => m[1]), []);
@@ -3075,6 +3077,34 @@ test('guard-cross-project-write: a filesystem server write is judged like a Writ
   for (const tool of ['mcp__filesystem__read_text_file', 'mcp__filesystem__write_file_x', 'write_file']) assert.ok(!re.test(tool), tool); // mcp-fixture
 });
 
+// Batch 74 (audit 2026-12-04): append_file takes `path` and copy_file `source` and `destination` - the filesystem
+// server's schemas. An append writes `path`; a copy writes `destination` and only reads `source`, so a copy OUT of
+// another project is no write and records no end there.
+test('guard-cross-project-write: append_file and copy_file are judged on the path they write (batch 74)', () => {
+  const sid = `xp-b74-${process.pid}`;
+  const append = 'mcp__filesystem__append_file'; // mcp-fixture
+  const copy = 'mcp__filesystem__copy_file'; // mcp-fixture
+  const inside = path.join(XP_ROOT, 'b74-a.txt');
+  const outside = path.join(XP_OTHER, 'b74-a.txt');
+  assert.equal(xp({ tool_name: append, session_id: sid, tool_input: { path: outside, content: 'x' } }), 2, 'an append into a sibling project');
+  assert.equal(xp({ tool_name: append, tool_input: { path: inside, content: 'x' } }), 0, 'an append inside the project');
+  assert.equal(xp({ tool_name: append, tool_input: { path: '../projB/x.ts', content: 'x' } }), 2, 'a relative reach');
+  assert.equal(xp({ tool_name: append, tool_input: { content: 'x' } }), 0, 'no path, nothing to judge');
+  assert.equal(xp({ tool_name: append, tool_input: { path: 42 } }), 0, 'a path that is no string');
+  assert.equal(xp({ tool_name: copy, session_id: sid, tool_input: { source: inside, destination: outside } }), 2, 'a copy INTO a sibling project');
+  assert.equal(xp({ tool_name: copy, tool_input: { source: outside, destination: inside } }), 0, 'a copy OUT of a sibling reads it, writes here');
+  assert.equal(xp({ tool_name: copy, tool_input: { source: inside, destination: path.join(XP_ROOT, 'b74-b.txt') } }), 0, 'our own copy');
+  assert.equal(xp({ tool_name: copy, tool_input: { source: outside } }), 0, 'a copy with no destination writes nothing');
+  assert.equal(xp({ tool_name: copy, tool_input: { destination: outside } }), 2, 'a destination alone is judged');
+  const rows = fs.readFileSync(path.join(XP_ROOT, '.alfred', 'statistics', 'hook-blocks', `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  assert.deepStrictEqual(rows.map((r) => r.detail && r.detail.branch), ['mcp-file-write', 'mcp-file-write'], 'each block row names its branch');
+  const row = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'stack-manifest.json'), 'utf8')).hooks
+    .find((h: { file: string; matcher: string }) => h.file === 'guard-cross-project-write.js' && /write_file/.test(h.matcher));
+  const re = new RegExp(row.matcher);
+  assert.ok(re.test(append) && re.test(copy), 'the manifest wires both tools');
+  assert.ok(!re.test('mcp__filesystem__copy_file_x'), 'anchored'); // mcp-fixture
+});
+
 // --- block telemetry: the block RATE is what says a gate earns its keep ----
 // Measured 2026-09-04: hooks cost 22-25ms, essentially all of it the node spawn, so their
 // runtime is not the risk - a FALSE block is, because it costs the denial text plus a whole
@@ -3320,7 +3350,8 @@ test('drive-less roots: every rooted path with no drive lands on the project\'s 
   assert.equal(on('sub\\x'), w.resolve('sub\\x'), 'a relative path resolves as before');
   assert.equal(resolveOn('/', '/home/u/proj', path.posix, 'linux'), '/', 'off Windows `/` is the one root');
   assert.equal(resolveOn('/dev/null', '/home/u/proj', path.posix, 'linux'), '/dev/null');
-  assert.match(fs.readFileSync(path.join(HOOKS, 'guard-cross-project-write-command.mts'), 'utf8'), /resolveOn \? resolveOn\(p, ROOT\)/,
+  // the realish line sits in the roots part since the cut
+  assert.match(fs.readFileSync(path.join(HOOKS, 'guard-cross-project-write-roots.mts'), 'utf8'), /resolveOn \? [\w.]*resolveOn\(p, [\w.]*ROOT\)/,
     'the cross-project guard resolves every path through it');
 });
 
@@ -3612,9 +3643,9 @@ test('guard-read-whole-file: an unexpanded $VAR is judged by nobody, and a leadi
   assert.equal(call(`cat $R/src/Thing.cs`), 0, 'an unexpanded variable target is not judged');
   assert.equal(call(`cat \${SRC}/Thing.ts`), 0, 'the braced spelling either');
   // ... but a variable the SAME command sets is knowable, and the file is large
-  assert.equal(call(`R=${REPO}/scripts && cat $R/lint-skills.mts`), 'ask', 'a same-command assignment is expanded and judged');
+  assert.equal(call(`R=${REPO}/tests && cat $R/guard-hooks.test.mts`), 'ask', 'a same-command assignment is expanded and judged');
   // a leading cd moves the anchor: this relative path resolves nowhere from the project root
-  assert.equal(call(`cd ${path.join(REPO, 'scripts')} && cat lint-skills.mts`), 'ask', 'a cd-anchored relative dump is still caught');
+  assert.equal(call(`cd ${path.join(REPO, 'tests')} && cat guard-hooks.test.mts`), 'ask', 'a cd-anchored relative dump is still caught');
   assert.equal(call(`cd ${path.join(REPO, 'stack', 'hooks')} && cat instrument-tool-usage.js`), 0, 'and a small one still passes');
 });
 
@@ -4727,7 +4758,9 @@ test('fresh-session engine: the arithmetic both fresh-session hooks share lives 
   const eng = freshEngine;
   for (const fn of FRESH_FNS) assert.equal(typeof eng[fn], 'function', `the engine exports ${fn}`);
   for (const h of ['guard-stop-contract-command.mts', 'guard-fresh-session-start-command.mts']) {
-    const src = fs.readFileSync(path.join(HOOKS, h), 'utf8');
+    // the command file and every part split out of it: a definition moved into a part must still be seen
+    const parts = fs.readdirSync(HOOKS).filter((f) => f.startsWith(h.replace(/-command\.mts$/, '-')) && f !== h && f.endsWith('.mts')).sort();
+    const src = [h, ...parts].map((f) => fs.readFileSync(path.join(HOOKS, f), 'utf8')).join('\n');
     for (const fn of FRESH_FNS) assert.ok(!new RegExp(`(const|let|function)\\s+${fn}\\b`).test(src), `${h} no longer defines ${fn}`);
   }
   eng.use({});
@@ -4788,7 +4821,7 @@ test('coldFloor: no reply in the first 8MB gives null', () => {
 
 test('fresh-session engine: both hooks run silent when the engine file is missing', () => {
   const dir = fs.mkdtempSync(path.join(TMP, 'no-engine-'));
-  for (const f of ['guard-stop-contract.js', 'guard-stop-contract-command.mts', 'guard-fresh-session-start.js', 'guard-fresh-session-start-command.mts', 'hook-prelude.mts', 'model-windows.json']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+  for (const f of ['guard-stop-contract.js', 'guard-stop-contract-command.mts', 'guard-stop-contract-types.mts', 'guard-stop-contract-io.mts', 'guard-stop-contract-runs.mts', 'guard-stop-contract-closes.mts', 'guard-stop-contract-credentials.mts', 'guard-stop-contract-patterns.mts', 'guard-stop-contract-context.mts', 'guard-stop-contract-steps-1.mts', 'guard-stop-contract-steps-2.mts', 'guard-stop-contract-steps-3.mts', 'guard-stop-contract-steps-4.mts', 'guard-stop-contract-steps-5.mts', 'guard-stop-contract-steps-6.mts', 'guard-stop-contract-stop-1.mts', 'guard-stop-contract-stop-2.mts', 'guard-stop-contract-stop-3.mts', 'guard-fresh-session-start.js', ...fs.readdirSync(HOOKS).filter((name) => /^guard-fresh-session-start-[a-z-]+\.mts$/.test(name)), ...fs.readdirSync(HOOKS).filter((name) => name.startsWith('hook-prelude')), 'model-windows.json']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
   const tp = transcript('no-engine', [{ type: 'assistant', message: { model: 'claude-sonnet-5', role: 'assistant', content: [{ type: 'text', text: 'Done.' }], usage: { input_tokens: 1, cache_read_input_tokens: 900000 } } }]);
   const go = (hook: string, payload: Payload) => hookSpawn([path.join(dir, hook)], { input: JSON.stringify(payload), encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
   const stop = go('guard-stop-contract.js', { hook_event_name: 'Stop', transcript_path: tp, last_assistant_message: 'Done.' });

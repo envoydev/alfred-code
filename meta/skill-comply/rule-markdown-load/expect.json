@@ -26,7 +26,7 @@
     {
       "id": "markdown-style-before-write",
       "from": "stack/rules/markdown-docs.md",
-      "quote": "is the `markdown-style` Skill call, before the NEXT write to that file lands",
+      "quote": "is the `markdown-style` Skill call, before the NEXT write lands",
       "session": false,
       "graders": [
         {

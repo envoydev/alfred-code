@@ -16,7 +16,7 @@ import { readDotenv } from '../stack/hooks/layout.mts';
 import { ruleAt } from '../scripts/install/copy.mts';
 import { loadManifest } from '../scripts/install/manifest.mts';
 import { readBackSettings } from '../scripts/install/settings.mts';
-import { seedRun, POSIX_ONLY, plantSharedInstall, outAt, stepAt } from '../scripts/seed-sandbox.mts';
+import { seedRun, POSIX_ONLY, plantSharedInstall, outAt, stepAt, layStubs } from '../scripts/seed-sandbox.mts';
 import { SKILL_BUDGET_FRACTION, SKILL_BUDGET_KEY } from '../scripts/install/skill-budget-constants.mts';
 
 // What a JSON file read from disk holds: the shape is the file's, not the type's.
@@ -399,9 +399,7 @@ test('install-scope: a user-scope project reads only its OWN stamp for the hooks
     const pluginsFile = path.join(work, 'plugins.json');
     fs.writeFileSync(pluginsFile, JSON.stringify(['alfred-code', 'alfred-navigation', 'alfred-documentation', 'alfred-memory']
         .map((n) => ({ id: `${n}@envoydev`, version: '2.0.0', scope: 'user', enabled: true }))));
-    fs.writeFileSync(path.join(bin, 'claude'), ['#!/bin/sh', 'printf \'%s\\n\' "$*" >> "$CLAUDE_STUB_LOG"',
-        'if [ "$1" = "plugin" ] && [ "$2" = "list" ]; then cat "$CLAUDE_STUB_PLUGINS"; fi', 'exit 0', ''].join('\n'), { mode: 0o755 });
-    for (const tool of ['uvx', 'npx', 'npm', 'curl']) fs.writeFileSync(path.join(bin, tool), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+    layStubs(bin, false);
     const selA = path.join(work, 'sel-a.txt');
     const selB = path.join(work, 'sel-b.txt');
     fs.writeFileSync(selA, 'skill csharp\nrule markdown-docs\nhook none\n');

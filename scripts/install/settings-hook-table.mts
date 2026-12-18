@@ -12,7 +12,13 @@ export const foldDispatchers = (rows: HookSpecRow[], opts?: { listGuards?: boole
 // 26-52ms, the stop contract's Stop 181.8ms on a 19MB transcript, the shell dispatcher 58.7-209.9ms with a commit's git
 // reads), but a `command` hook with no timeout takes Claude Code's 600s default - so one stalled subprocess
 // freezes the session for ten minutes. 10s is ~50x the slowest single hook measured and still fails fast.
+// The start, prompt and Stop events get 30s (EVENT_TIMEOUTS below): three compactions lost 11-12 of 12 start hooks at
+// 10s when the machine was loaded - the nodes were killed before they ran - and 30s still ends a real hang.
 export const HOOK_TIMEOUT = 10;
+// The event-wide budget of the hooks that only add context or watch a turn. A row that fails closed (onFailureFor 'block')
+// is left out: its own bound is the one it already has, so a stalled gate never holds a call for longer. A per-file row
+// of HOOK_TIMEOUTS wins over this table.
+export const EVENT_TIMEOUTS: Readonly<Record<string, number>> = { SessionStart: 30, SubagentStart: 30, UserPromptSubmit: 30, Stop: 30 };
 // The ONE declared exception: check-turn-build.js runs a scoped tsc / dotnet build at Stop, which is
 // seconds of real work, not a 25ms spawn - and it keeps its checks inside 50s of this. Keyed by EVENT:
 // the same file's PostToolUse half only appends a path, and a stall there must die at 10s like any
@@ -20,11 +26,14 @@ export const HOOK_TIMEOUT = 10;
 // The shell-guard dispatcher runs every shell guard in one process, so its budget is theirs summed:
 // each guard keeps the 10s it had as its own hook.
 // history-session's Stop carries the turn check (history-session-command.mts wiringRows), so it takes the check's 60s.
+// guard-stop-contract.js's PreToolUse rows (AskUserQuestion, SubagentHandback) take 20 s: a would-be blind-approval denial waits up to 4 s
+// (ASK_ROW_WAIT_MS) for the ask's message to reach the transcript, and a load that makes a start take 20-27 s would time out the 10 s row. Its Stop row stays on the event's 30 s.
 // The commit gate's own `^mcp__.*` row fails closed (BLOCK_ON_FAILURE), so a cold start that outlasts 10 s would refuse an MCP call
 // the gate never judged: it takes 30 s, and its own 8 s refusal inside it is unchanged.
-export const HOOK_TIMEOUTS = { 'check-turn-build.js': { Stop: 60 }, 'history-session.js': { Stop: 60 }, 'guard-ungated-commit.js': { PreToolUse: 30 }, [`${shellGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * shellGuards.GUARDS.length },
+export const HOOK_TIMEOUTS = { 'check-turn-build.js': { Stop: 60 }, 'history-session.js': { Stop: 60 }, 'guard-stop-contract.js': { PreToolUse: 20 }, 'guard-ungated-commit.js': { PreToolUse: 30 }, [`${shellGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * shellGuards.GUARDS.length },
     [`${fileGuards.SELF}.js`]: { PreToolUse: HOOK_TIMEOUT * fileGuards.GUARDS.length } };
-export const timeoutFor = (file: string, event: string): number => ((HOOK_TIMEOUTS as Record<string, Record<string, number> | undefined>)[file] || {})[event] || HOOK_TIMEOUT;
+export const timeoutFor = (file: string, event: string): number => ((HOOK_TIMEOUTS as Record<string, Record<string, number> | undefined>)[file] || {})[event]
+    || (onFailureFor(file, event) !== 'block' && EVENT_TIMEOUTS[event]) || HOOK_TIMEOUT;
 // A hook whose only work is a side effect runs with `async: true`: the call never waits on its node spawn, and an async
 // hook can neither block nor decide ('Async hooks can't block or control Claude's behavior', code.claude.com/docs/en/hooks,
 // 'Run hooks in the background'). Keyed by file and EVENT, `*` for every event: the tool-usage log (23.9ms on every tool
@@ -42,7 +51,9 @@ export const asyncFor = (file: string, event: string): boolean => { const on = A
 // takes the key off the copy route's entry) or `claude plugin disable` on the plugin route. An older Claude Code drops the
 // key: its hook entry is a non-strict zod object (2.1.100 and 2.1.294 bundles read 2026-10-14), so nothing is rejected.
 // The secret guard's own PreToolUse row - a filesystem server's read of a file (audit 2026-10-30 HK-26) - is the same
-// read the file dispatcher refuses on failure, so it fails closed too (hooks audit 2026-11-19 B6-S3). So does the commit
+// read the file dispatcher refuses on failure, so it fails closed too (hooks audit 2026-11-19 B6-S3), and so does its `ReadMcpResourceTool`
+// row (T4b: a `file:` resource template reads any file) - the cost there is that every server's resource read blocks on a broken install, not
+// only a file's. So does the commit
 // gate's own `^mcp__.*` row (the user's pick, 2026-12-09): a forge server's merge or push that the gate could not judge
 // would pass otherwise; its shell half already rides the dispatcher. So does the web-command guard's PreToolUse screen row: a
 // crash or a timeout would let a terminal paste through (its shell row rides the dispatcher; its record row is PostToolUse and

@@ -48,7 +48,7 @@ export const prefixRow = (kind: string, prefix: string, cls: StoreClass): StoreR
         const { dir, names } = stateEntries(ctx, kind);
         if (!names.length && root === undefined && !items.length) return { items };
         // The untracked pointer names its untracked-at-start record, which is keyed by HEAD and holds no sid
-        // (docs-session-command.mts, where the pointer is written and read): the record comes with it, its basename only, from the same folder.
+        // (docs-session-ledger.mts, where the pointer is written and read): the record comes with it, its basename only, from the same folder.
         if (prefix === 'untracked-')
         {
             const pointer = path.join(dir, `untracked-session-${ctx.sid}`);

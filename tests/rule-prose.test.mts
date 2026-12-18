@@ -190,7 +190,8 @@ test('hooks #14: an ask with no options to name still goes through the tool - th
 {
     const text = injected('alfred-interaction');
     assert.ok(!text.includes('free-form prose only when no options can be named'), 'the prose carve-out the hook blocks');
-    assert.ok(text.includes('with no options to name, the tool still carries it - the likeliest answers as options, the rest via Other'));
+    assert.ok(text.includes('with no options to name, the tool still carries it - the likeliest answers as options. An approval ask follows the text it approves in the same reply.'));
+    assert.ok(text.includes('A step only the user can take (a manual-only command, `/clear`, an input only they hold) goes in the reply as a command, never as the marked option.'));
 });
 
 test('rules F4: background output is polled from one home, the quality gates', () =>
@@ -388,9 +389,10 @@ test('C29: update passes the running plugin root, runs the AGENTS.md check itsel
 
 // 5e550038: a recommended option the session could not carry out ('Open a new gated cycle' - a command only the user
 // runs) was picked and handed back, a stop block and two messages later. 5e550037: a two-option ask marked neither.
-test('C26: a blocking ask marks one option (Recommended), lists it first, and labels the user\'s own action', () =>
+test('C26: a blocking ask marks one option (Recommended), lists it first, and puts a user-only step in the reply, never as the marked option', () =>
 {
-    assert.match(injected('alfred-interaction'), /concrete options, the recommended one marked \(Recommended\) and listed first, and an option only the user can carry out \(a manual-only command, `\/clear`, an input only they hold\) names their action in its label/);
+    assert.match(injected('alfred-interaction'), /concrete options, the recommended one marked \(Recommended\) and listed first\. The question text carries the recommendation and its one reason/);
+    assert.match(injected('alfred-interaction'), /A step only the user can take \(a manual-only command, `\/clear`, an input only they hold\) goes in the reply as a command, never as the marked option/);
 });
 
 // 5e550040 / 5e550039: implementer seats made 85% and 96% of their source edits as shell writes, which the Write|Edit
@@ -500,7 +502,7 @@ test('RU09: the navigation rule leaves the docs route to the session-start block
     assert.ok(nav.includes('- No docs block at session start: say so once and navigate from code.'), nav);
     assert.ok(!nav.includes('means no capture ran'), nav);
     assert.ok(!nav.includes('docs.js where'), 'the where / show route is the hook\'s block');
-    assert.match(read('stack/hooks/docs-session-command.mts'), /names the sections covering a file; .*show <file>#<id>.* prints one/, 'the hook still carries the route');
+    assert.match(fs.readdirSync(path.join(ROOT, 'stack', 'hooks')).filter((name) => /^docs-session-.+\.mts$/.test(name)).map((name) => read(`stack/hooks/${name}`)).join('\n'), /names the sections covering a file; .*show <file>#<id>.* prints one/, 'the hook still carries the route');
 });
 
 // SKC02: the user's ruling 2026-10-13 (76d40e53) - a commit ask naming anything still owed marks 'Show the diff first';
@@ -532,7 +534,10 @@ test('RU03: the credentials section keeps its constraints and leaves the ask, th
         'Each rotation option names its site, action and command itself'])
         assert.ok(sec.includes(kept), `the constraint '${kept}' stays`);
     assert.ok(squash(rule('alfred-security')).includes('`guard-secret-value.js` covers those by content'), 'the coverage line is a maintainer note');
-    const guard = read('stack/hooks/guard-secret-value-command.mts');
+    // the command file and every part split out of it (a negative read must reach the parts too)
+    const guardFiles = fs.readdirSync(path.join(ROOT, 'stack/hooks')).filter((f) => /^guard-secret-value-[a-z0-9-]+\.mts$/.test(f));
+    assert.ok(guardFiles.includes('guard-secret-value-steps-2.mts'), 'a part named with a digit is read too');
+    const guard = guardFiles.map((f) => read(`stack/hooks/${f}`)).join('\n');
     assert.ok(guard.includes('in this transcript permanently') && !guard.includes('SECRET-READ-ALLOW'), 'the Read ask says what allowing costs, and no receipt is named (swap 1)');
     const stop = read('stack/hooks/guard-stop-contract-command.mts');
     assert.ok(stop.includes('This ask comes once') && stop.includes('guard-stop-contract:rotate in ALFRED_CODE_HOOKS_OFF turns it off'), 'the rotate ask names its switch');
@@ -618,7 +623,7 @@ test('A2c: the Recommended option follows the user, a wait is marked and kept, a
     const text = injected('alfred-interaction');
     for (const clause of [
         "Check a Recommended option against every rule the user stated this conversation and any unactioned request: an option against one is never marked, and a contradiction marks the safe option.",
-        "A push or a publish the user's prompt asked for is the Recommended option, not a hold.",
+        "A push or a publish the user's prompt asked for is the Recommended option, not a hold - unless the fresh review left a BLOCKER or MATERIAL open.",
         'While a wait runs, recommend the next work, never idling.',
         "An ask that must wait opens 'waits for you: <why>' and keeps its mark - only for a hard stop, a standing rule, privacy or another person's data or access (a client's or a customer's contact fields, a role that sees another user's records), money, deleting data on the user's machine that the user did not name and this run did not make (simulators, app data), or an act that cannot be undone.",
         "A claim that no tool could check this session is labelled '(low confidence - <why>)'.",
@@ -657,4 +662,55 @@ test('C13: when a typed instruction meets a standing project rule, ask once whic
     const t = injected('alfred-preferences').toLowerCase();
     // final review M1: the ask names a recommended side - the typed instruction's - unless the rule guards a hard stop
     assert.ok(t.includes("when a typed instruction meets a standing project rule, ask once which wins, the typed instruction's side marked (recommended) unless the rule guards a hard stop, security, privacy, money or an act that cannot be undone, then name the ruling back as a preference to save"));
+});
+
+// Field fixes W3.3, W3.1, W3.8, W3.5: the ask rules the guard enforces, a repeated shape named for capture, a picked flow run in place.
+test('W3.3: alfred-interaction carries no via-Other wording', () =>
+{
+    const text = injected('alfred-interaction');
+    assert.doesNotMatch(text, /via Other/);
+    assert.ok(text.includes('An approval ask follows the text it approves in the same reply.'));
+    assert.ok(text.includes('goes in the reply as a command, never as the marked option'));
+});
+
+test('W3.8: a repeated deliverable shape is named back for capture on its second ask', () =>
+{
+    assert.ok(injected('alfred-interaction').includes("kept as the session default and named back as `/capture-preferences <the shape>` on its second ask"));
+});
+
+test('W3.5: habits-execution-strategy runs a picked flow in place', () =>
+{
+    const skill = squash(fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-execution-strategy', 'SKILL.md'), 'utf8'));
+    assert.match(skill, /A pick of 'Start' is the user's consent: Read the flow's SKILL\.md \(`skills\/<flow>\/SKILL\.md` under the account's config folder, else `\.claude\/skills\/<flow>\/SKILL\.md` in the project\) and run it in this chat, as `mode-auto-run` route 1 does\./);
+    assert.match(skill, /When the flow sizes the task `cross`, or the pick is `\/task-solve-cross`, that command stays the user's to type\./);
+    assert.doesNotMatch(skill, /A flow whose size row names another command/);
+    assert.match(skill, /Give the typed command also where the user asks for a new chat\./);
+    assert.doesNotMatch(skill, /'Start' hands the user the command to type/);
+});
+
+test('A command only the user can run is handed over once, and a seeming failure is checked, not asked about', () =>
+{
+    assert.match(injected('alfred-interaction'), /Hand a user-only command over once; if it seems to fail, check the state yourself\./);
+});
+
+// ------------------------------------------------------------------ field-fixes W3.9
+
+// 2026-12-17: the markdown rule's second paragraph is shorter; the carve-out, the first action,
+// the docs-as-code line, the receipt and the one-line skip stay. The M66 and shared-rules pins (the receipt, the
+// compaction clause, the attach reason) hold the paragraph to 170 chars saved (213 before the in-context skip came back), not the plan's 300.
+test('W3.9: the markdown-docs rule is 170 chars shorter and keeps its pinned parts', () =>
+{
+    const md = injected('markdown-docs');
+    assert.ok(md.length <= 1555 - 170, `markdown-docs injects ${md.length} chars`);
+    assert.ok(md.includes('The generated docs root is NOT governed here'), 'the carve-out');
+    assert.ok(md.includes('the FIRST action after this rule attaches is the `markdown-style` Skill call'), 'the first action');
+    assert.match(md, /`docs-as-code`/);
+    assert.match(md, /Name the skill you loaded, or say it was already in context/);
+    assert.match(md, /or the edit is a one-line tweak/);
+    assert.match(md, /superpowers plan/);
+});
+
+test('W3.9: the markdown-docs rule states the in-context skip its compaction clause refers to', () =>
+{
+    assert.match(injected('markdown-docs'), /skip it when it is already in context or the edit is a one-line tweak/);
 });

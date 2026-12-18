@@ -42,9 +42,10 @@ const posted = (command: string, stdout: string) => ({ hook_event_name: 'PostToo
 
 test('B6-S1: a throw in the masker withholds the output and writes one mask-error row', () => {
   const dir = project();
-  // a String#split that throws on the output alone: the masker splits what it masks into lines
+  // a String#split that throws on the output alone: the masker splits what it masks into lines. MASK_SLOW_MS is out of
+  // reach, so a slow machine's mask-slow row does not join the one row this test counts (a Windows VM, 2026-12-17)
   const pre = path.join(TMP, 'split-throws.js');
-  fs.writeFileSync(pre, `const split = String.prototype.split;\nString.prototype.split = function (...a) { if (this.includes('${MARK}')) throw new RangeError('replay'); return split.apply(this, a); };\n`);
+  fs.writeFileSync(pre, `global.MASK_SLOW_MS = 1e9;\nconst split = String.prototype.split;\nString.prototype.split = function (...a) { if (this.includes('${MARK}')) throw new RangeError('replay'); return split.apply(this, a); };\n`);
   const r = call(dir, posted('cat .env', `${MARK}\nAPI_TOKEN=${TOKEN}\n`), pre);
   assert.strictEqual(r.status, 0, r.stderr.slice(0, 200));
   const out = JSON.parse(r.stdout).hookSpecificOutput.updatedToolOutput;

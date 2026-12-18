@@ -43,7 +43,7 @@ The fresh-session guard held the capture at <N>k; a fresh session restarts at <M
 - 'Continue here' - the same Skill call again
 ```
 
-The exception: round 1 of a run whose assessment's `As of:` sha is HEAD, on a clean tree, with no decision record newer than the assessment, may take it as the work list - through the reuse ask in `references/loop-mechanics.md` (that section only), put before the findings capture or any of its references is read; the end-of-loop reconcile still runs in full.
+Round 1 over a current assessment may take it as the work list, through the reuse ask in `references/loop-mechanics.md` (that section only), put before the findings capture; the end-of-loop reconcile still runs in full.
 
 The findings capture's output is this loop's work list: `<docs-path>/quality/ARCHITECTURE-ASSESSMENT.md`'s Must-fix weaknesses - each with a remediation and a tier, small / substantial / structural; counts are outputs, never targets - the tier being the routing key. The Worth-knowing and Deliberate-tradeoff buckets are left alone - do not 'fix' a conscious choice, and a Must-fix entry you decline this round goes on the in-run declined set (step 2) rather than being re-asked about again before this run ends.
 
@@ -56,7 +56,7 @@ Take the open weaknesses in leverage order (the assessment's top-few first) and 
 - **substantial** (a designer-led multi-task change) - five steps in order, none of them optional:
   1. **Decompose** - dispatch the domain solution-designer to turn the remediation into a decomposition.
   2. **Gate the plan** - `task-verify-plan`, an actual Skill invocation, recording its `Passes:` line.
-  3. **Get the user's approval on that plan before building** - never fan out against an unapproved plan. Present the plan, then:
+  3. **Get the user's approval on that plan before building** - never fan out against an unapproved plan. Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists. Present the plan, then:
 
      ```ask
      <plan id>, <N> tasks. Build it?

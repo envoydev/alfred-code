@@ -143,11 +143,25 @@
       "default": "3",
       "ask": false,
       "seed": false,
-      "what": "mode-output-scoring: in `level` mode (ALFRED_CODE_SCORING_END), the graded rounds in a row with no progress that stop the loop below the level, a whole number from 1 to 10 (anything else reads as 3). A round is progress when its score beats the best before it by 1 point or more, or it holds fewer open MATERIAL findings than any round before it. Never seeded. `/alfred-code:mode:scoring on 90 level 3` saves it in the checkout's mode file, which outranks this variable.",
+      "what": "mode-output-scoring: in `level` mode (ALFRED_CODE_SCORING_END), the graded rounds in a row with no progress that stop the loop below the level, a whole number from 1 to 10 (anything else reads as 3). A round is progress when it holds fewer open MATERIAL or BLOCKER findings than any round before it, or - only while the best score before it is under the level - its score beats that best by 1 point or more. Once the best score reaches the level, a higher score alone is no progress. Never seeded. `/alfred-code:mode:scoring on 90 level 3` saves it in the checkout's mode file, which outranks this variable.",
       "validate": {
         "type": "int",
         "min": 1,
         "max": 10
+      }
+    },
+    {
+      "key": "ALFRED_CODE_SCORING_FLOOR",
+      "default": "0",
+      "ask": false,
+      "seed": false,
+      "what": "mode-output-scoring: the opt-in floor. `1` makes the level a minimum: below it the loop revises while the ceiling reaches the level and the scores still move, then keeps the output withheld as failed work, and never recommends accepting it. Anything else, or unset, is no floor. Never seeded. `/alfred-code:mode:scoring on 90 floor` saves it in the checkout's mode file, which outranks this variable; any other `on` or `off` line clears it.",
+      "validate": {
+        "type": "enum",
+        "values": [
+          "0",
+          "1"
+        ]
       }
     },
     {
@@ -343,6 +357,20 @@
       "ask": false,
       "seed": false,
       "what": "Whether a guard that stops a tool call asks you first. Only `0` counts; unset or any other value (the walks check for `0` or `1`) is the default - Claude Code's permission prompt shows the guard's reason - Yes runs the call, No refuses it and Claude stops until you write. `0`: every such block is a plain deny with the guard's full reason. Where nobody can answer - `dontAsk`, `bypassPermissions`, print mode, `ALFRED_CODE_UNATTENDED=1`, Cursor - a block is a deny whatever this says. Never written into a project; set `0` in the launch environment, a settings `env` or `.variables`.",
+      "validate": {
+        "type": "enum",
+        "values": [
+          "0",
+          "1"
+        ]
+      }
+    },
+    {
+      "key": "ALFRED_CODE_PLAN_PAGE",
+      "default": "1",
+      "ask": false,
+      "seed": false,
+      "what": "Whether a stack flow writes an HTML page that explains a plan before it asks you to approve that plan. Only `0` turns it off; unset or any other value is on (the walks check for `0` or `1`). The page sits beside the plan file as `<id>.page.html` and costs one long answer and a minute or two before each approval. Never written into a project; set `0` in `.alfred/.variables`, a settings `env` or the launch environment.",
       "validate": {
         "type": "enum",
         "values": [

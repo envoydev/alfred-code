@@ -7,6 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { realLong } from '../scripts/test-paths.mts';
+import * as judges from '../stack/hooks/guard-data-class-command.mts';
+import { readHead as replayReadHead } from '../scripts/guard-data-class-replay/effects.mts';
 
 interface ToolRow { type: string; cwd: string; message: { content: { type: string; id: string; name: string; input: Record<string, unknown> }[] } }
 interface Report { transcripts: number; reads: number; asks: Record<string, number>; queries: Record<string, number>; denies: number; judgedWithRepo: number; judgedShapeOnly: number; unjudged: number; noText: number; unreadable: number }
@@ -187,4 +189,15 @@ test('replay keeps --sample-limit evenly spaced samples of each kind, each line 
     `ask\tRead\tdump-size\t.csv ${CSV_BYTES} bytes`,
     '',
   ]);
+});
+
+test('S21-3: the replay reads a file head as the guard does', () => {
+  const dir = tempDir('replay-head-');
+  const file = path.join(dir, 'big.csv');
+  fs.writeFileSync(file, 'a,b\n'.repeat(Math.ceil((judges.HEAD_BYTES * 2) / 4)));
+  assert.ok(fs.statSync(file).size > judges.HEAD_BYTES, 'the file is larger than one head');
+  const head = judges.readHead(file, judges.HEAD_BYTES);
+  assert.equal(typeof head, 'string');
+  assert.equal(replayReadHead(file), head);
+  assert.equal(replayReadHead(path.join(dir, 'missing.csv')), judges.readHead(path.join(dir, 'missing.csv'), judges.HEAD_BYTES), 'an unreadable file reads as undefined on both');
 });

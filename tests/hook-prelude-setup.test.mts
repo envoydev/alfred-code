@@ -228,7 +228,7 @@ test('every non-protective hook file carries the cursorStandDown call, so a new 
         const src = ((p: string) => [p, p.replace(/\.js$/, '-command.mts')].filter((q, i) => i === 0 || (q !== p && fs.existsSync(q))).map((q) => fs.readFileSync(q, 'utf8')).join('\n'))(path.join(import.meta.dirname, '..', f));
         const name = path.basename(f, '.js');
         if (name === 'shell-guards' || name === 'file-guards') continue;   // a dispatcher runs each guard's own gates in-process
-        const has = /cursorStandDown\(\w+, (?:__filename|ENTRY_FILE)\)/.test(src);
+        const has = /cursorStandDown\([\w.]+, (?:__filename|[\w.]*ENTRY_FILE)\)/.test(src);
         assert.strictEqual(has, !PROTECTIVE_SET.has(name), `${f}: cursorStandDown ${has ? 'present' : 'missing'}`);
         assert.ok(/standDown\('/.test(src), `${f}: runs the prelude's standDown gate`);
     }

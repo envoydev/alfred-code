@@ -12,7 +12,7 @@
 // stays spawned. guard-hooks.test.mts stays spawned too: its 23 stop-contract runs in-process saved 5.6s of 112.5s, and
 // its other hooks run in-process stalled the suite past ten minutes.
 //
-// `inProcess` goes through shell-guards-command.mts `runGuard` - the runner production already uses for the ten shell guards:
+// `inProcess` goes through shell-guards-runner.mts `runGuard` - the runner production already uses for the ten shell guards:
 // the hook's source compiled as the main module, the payload on fd 0, process.exit ending it where it stands, stdout and
 // stderr captured, argv and env put back. Here each call also gets the cwd and env a spawn would have had and a fresh copy of
 // every stack hook module, so no module-level state (a memo, a cache) carries from one call to the next. A hook that

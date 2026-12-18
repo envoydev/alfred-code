@@ -80,7 +80,7 @@ test("'commit it but do not push' lets the commit through, and its push consent 
     const tp = path.join(TMP, `t-${++n}.jsonl`);
     fs.writeFileSync(tp, `${REVIEW_ROW}\n${typed(quote)}\n`);
     const env = { ...process.env, CLAUDE_PROJECT_DIR: dir };
-    const h = spawnSync(process.execPath, [HELPER, 'push', '--verified', 'the change', '--authorized', quote, '--probe', 'NOT RUN - fixture'], { cwd: dir, encoding: 'utf8', env });
+    const h = spawnSync(process.execPath, [HELPER, 'push', '--verified', 'the change', '--authorized', quote, '--probe', 'NOT RUN - fixture', '--findings', 'none'], { cwd: dir, encoding: 'utf8', env });
     assert.equal(h.status, 0, h.stderr);
     return legacyBlock(spawnSync(process.execPath, [GUARD], {
       input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: `consent-push-${n}`, tool_name: 'Bash', tool_input: { command: 'git push' }, cwd: dir, transcript_path: tp }),

@@ -206,7 +206,7 @@ export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPa
     if (offWithTiers(env, migrations, log, label, { stackWrote, absentOk: (key) => !present(key) && !(held && key in held), labelOf: seedAt })) changed = true;
     if (retireAndReseed(env, migrations, log, label, undefined, stackWrote, seedAt)) changed = true;
 
-    // 3b. THE DOCS ROOT (alfred-code-command.mts docsRootStep): ALFRED_CODE_DOCS_PATH is retired in 2.8.0 - the docs root is
+    // 3b. THE DOCS ROOT (alfred-code-layers.mts docsRootStep): ALFRED_CODE_DOCS_PATH is retired in 2.8.0 - the docs root is
     // <data root>/docs. A key the docs step cleared (the docs moved, or nothing was left to move) goes from this file and
     // the overlay; a clash keeps it (`keep`, which the ledger pass honours too).
     if (docsPath && docsPath.remove)

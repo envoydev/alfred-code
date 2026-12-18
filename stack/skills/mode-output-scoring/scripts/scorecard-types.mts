@@ -37,6 +37,8 @@ export interface Args
     rounds?: string;
     end?: string;
     stall?: string;
+    floor?: boolean;
+    spend?: string;
     choice?: string;
     'regrade-of'?: string;
     'retry-of'?: string;

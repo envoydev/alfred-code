@@ -1,0 +1,356 @@
+// guard-ungated-commit-receipts.mts - the consent, review-proof and receipt patterns, the commit-argument readers and the pure helpers beside them.
+// A part of guard-ungated-commit-command.mts: each name was a const or function of its main that used no local of main, moved here whole. It loads once beside it.
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import type { ActSlices, Call, Cmd, Prelude, RedirTarget, Scan, TurnView } from './guard-ungated-commit-types.mts';
+const require = createRequire(import.meta.url);
+// A push's dry run, only when git certainly reads its words as one (forge.mts pushDryRun: `-on` is a push option, an
+// abbreviation or a shell expansion reads as a real push); without forge.mts every push is gated.
+export const pushDry = (argv: string[]) => { try { return (require('./forge.mts') as typeof import('./forge.mts')).pushDryRun(argv); } catch { return false; } };
+export const pushPlain = (argv: string[]) => { try { return (require('./forge.mts') as typeof import('./forge.mts')).pushPlain(argv); } catch { return false; } };
+export const LOOP_WORDS = new Set(['for', 'while', 'until', 'select', 'coproc']);
+// B7 (session audit 2026-11-27): a substitution whose whole body is one git read - `$(git diff --name-only)`, `$(git ls-files)`,
+// `$(git status --porcelain)` - only prints text for the command around it, so it is no hidden publish. A plain test of the
+// body, never a shell reader: it starts with `git` and a read subcommand, and holds no separator, redirect, nesting or
+// `--output`, so `$(git log; git push)` and `$(git diff | xargs git push)` stay gated.
+export const GIT_READ_SUBSTITUTION = /^git\s+(?:log|show|rev-parse|describe|diff|status|ls-files|branch\s+--show-current|config\s+--get)(?=\s|$)[^;&|<>`\n()]*$/;
+export const GIT_OUTPUT_OPTION = /(?:^|\s)--output(?:[=\s]|$)/;
+export const gitReadSubstitution = (text: unknown) => {
+  const body = String(text).trim();
+  return GIT_READ_SUBSTITUTION.test(body) && !GIT_OUTPUT_OPTION.test(body);
+};
+// The git subcommands that only read - no ref, config or index write - so a command made only of them may run before a push
+// the gate lets out ungated (audit 2026-10-08: `git status && git push` on a level branch moves nothing): a literal call
+// with no prefix, no call-level setting or other checkout, no `--output` and no redirect but a dup or /dev/null.
+export const GIT_READS = new Set((['status', 'log', 'diff', 'show', 'rev-parse', 'ls-files', 'describe', 'shortlog', 'rev-list', 'cat-file', 'show-ref', 'for-each-ref', 'blame'] as Array<string | null | undefined>));
+export const plainCall = (x: Call) => !x.opaque && !x.xargs && !x.dirs.length && !x.config.length && !x.configEnv.length && !x.gitDir && !x.workTree;
+export const targetText = (t: RedirTarget | null | undefined) => (t && t.src ? t.src.slice(t.s, t.e) : '');
+export const MERGE_TEXT_TOOLS = new Set(['cat', 'echo', 'printf']);
+export const MERGE_PIPE_TOOLS = new Set(['tail', 'head', 'cat', 'grep', 'wc']);
+// A text tool or filter beside a merge writes nothing only when every redirect it carries reads, duplicates a stream or
+// goes to /dev/null: `cat x > .git/HEAD` in its words or after it in its pipe moves the branch gh reads (the eighth
+// review's retry).
+export const writesNothing = (k: Cmd) => (k.redirs || []).every((r) => (/^[<>]&$/.test(r.op) ? /^(\d+|-)$/.test(targetText(r.target))
+  : r.op === '<' || r.op === '<<' || r.op === '<<-' || r.op === '<<<' || targetText(r.target) === '/dev/null'));
+// `git commit`'s own argv: the options whose value is the next word (short letters, long names -
+// a long one may be cut to a unique prefix, as git's parser allows), the flags this scan reads, and
+// the paths it names, with or without `--`. `-u` and `-S` take an attached value only.
+export const COMMIT_VALUE_SHORT = 'mFCct';
+export const COMMIT_VALUE_LONG = ['message', 'file', 'author', 'date', 'cleanup', 'fixup', 'squash', 'template', 'reuse-message', 'reedit-message', 'trailer', 'pathspec-from-file'];
+export const COMMIT_FLAGS = ['all', 'only', 'include', 'dry-run', 'interactive', 'amend'];
+export function commitArgs(args: string[]) {
+  const known = [...COMMIT_VALUE_LONG, ...COMMIT_FLAGS];
+  const flags: Set<string> = new Set();
+  const paths: string[] = [];
+  let rest = false;
+  for (let i = 0; i < args.length; i++) {
+    const a = args[i] ?? '';
+    if (rest) { paths.push(a); continue; }
+    if (a === '--') { rest = true; continue; }
+    if (a.startsWith('--')) {
+      const eq = a.indexOf('=');
+      const typed = eq < 0 ? a.slice(2) : a.slice(2, eq);
+      const hits = known.filter((n) => n.startsWith(typed));
+      const name = known.includes(typed) ? typed : (typed && hits.length === 1 ? hits[0] ?? typed : typed);
+      flags.add(`--${name}`);
+      if (eq < 0 && COMMIT_VALUE_LONG.includes(name)) i++;
+      continue;
+    }
+    if (a.length > 1 && a.startsWith('-')) {
+      for (let k = 1; k < a.length; k++) {
+        flags.add(`-${a[k]}`);
+        if (COMMIT_VALUE_SHORT.includes((a[k] as string))) { if (k === a.length - 1) i++; break; }
+        if ('uS'.includes((a[k] as string))) break;
+      }
+      continue;
+    }
+    paths.push(a);
+  }
+  return { flags, paths };
+}
+// A git server's own commit tool (`git_commit {repo_path, message}`) commits the index of the repo it names, and it passed
+// with nothing judged while the shell's `git commit` asked (hooks audit 2026-11-29 B10-RG1): it is judged as a plain
+// `git commit` run in that repo. One naming no repo is left to forge.mts, which asks about it as a forge call it cannot read.
+export const MCP_COMMIT_TOOL = /^mcp__.+__git_commit$/;
+export const MCP_REPO_KEYS = Object.freeze(['repo_path', 'repoPath', 'path']);
+export function mcpCommitCall(input: Record<string, unknown> | null | undefined) {
+  const named = input && typeof input === 'object' ? MCP_REPO_KEYS.map((key) => input[key]).find((dir) => typeof dir === 'string' && dir.trim()) : null;
+  return named ? { at: 0, stop: 0, sub: 'commit', argv: [], dirs: [named], config: [], configEnv: [], gitDir: null, workTree: null, opaque: false, xargs: false } : null;
+}
+// The verb a publish block names (B7): a fixed word for the act, picked by what made it a publish.
+export const PUBLISH_VERB = Object.freeze({
+  push: 'git push', unreadGit: 'a git call that may push', openRequest: 'open a change request', other: 'publish',
+  merge: 'merge', branch: 'branch write', release: 'release',
+});
+export const HISTORY_MOVER = new Set((['commit', 'merge', 'cherry-pick', 'am', 'rebase', 'revert', 'pull', 'reset'] as Array<string | null>));
+export const MANIFESTS = ['package.json', 'pom.xml', 'go.mod', 'Cargo.toml', 'pyproject.toml', 'build.gradle', 'build.gradle.kts'];
+export const MAX_RECEIPT_AGE_MS = 2 * 60 * 60 * 1000; // 2h - the gate runs right before the act; re-stamping is one Write
+// The RECEIPT CONTRACT. Every clause here was bought with a receipt that passed the gate and
+// recorded nothing: `authorized: "what time is it?"` exit 0, `authorized: ""` exit 0 - the only
+// discriminator the first version applied was the presence of a quote character.
+//   auth   - the quoted span must be non-empty AND carry a consent verb. A question, a filename or
+//            an empty pair of quotes is not somebody asking for this commit.
+//   label  - a span CHARACTER-IDENTICAL to an option label in this transcript is the MODEL's own
+//            words, not the user's (measured: `authorized: "Commit now (Recommended)"`, marker and
+//            all, prescribed by a skill while the denial text demanded 'their words, verbatim').
+//            Consent given by picking an option has its own spelling: `answered: <label>`.
+//   head   - the review covered a TREE. Without the sha, a receipt written before three more edits
+//            landed still reads as this diff's review.
+//   spec   - and it covered a SET of files: one measured receipt asserted a review of a 17-file diff
+//            in which 9 files had been read.
+//   probe  - a VERIFIED line that names a review must carry its live-probe result: one receipt
+//            asserted a passing review with no build/test output and no probe at all. Spelled
+//            case-insensitively with an optional hyphen or space - `live probe = ...` is conformant.
+//   scope  - and a PUSH whose probe ran something must say what it covered: `workspace` (or the
+//            project list it ran). One project's narrow test run passed both gates once, CI broke
+//            right after the push, and 6.4M tokens of triage followed. Required only when the
+//            commit set going out touches more than one identifiable project - a docs-only or
+//            single-project push names nothing extra.
+//   security- a VERIFIED line that claims a security review must carry a `security:` line naming
+//            the categories checked (auth, secrets, injection, data-access, ...) - the honesty rule
+//            alfred-security.md sets. Twice measured: a receipt read 'inline security review (0
+//            findings)' with zero category text anywhere in the turn.
+//   carried- a stamp minted from a carried resume block says so, or the freshness check is
+//            silently satisfied by a re-mint of a 9h30m-old answer.
+// A PENDING draft placeholder matches the bare prefix, so the prefix alone is never the test
+// (measured: a PENDING draft sat gate-passing for ~2 minutes).
+export const CONSENT_VERB = /\b(commit|commits|committing|push|pushes|pushing|land|lands|landing|ship|ships|shipping|merge|merges|merging|publish|publishes|publishing|release|releases|releasing|go ahead|do it|approve[ds]?|yes)\b/i;
+// A WAIVED quote names the review it skips (audit 2026-10-08): skip / waive, without or no review / check / tests, 'just
+// <act>', 'anyway', 'as is'.
+export const WAIVER_WORDS = /\b(?:skip|skips|skipping|skipped|waive[sd]?|waiving|anyway|regardless|as[\s-]is|without\s+(?:the\s+|a\s+|any\s+)?(?:review|check|verification|verify|tests?|testing|probe)|no\s+(?:review|check|verification|tests?|probe)|(?:don'?t|do\s+not|no\s+need\s+to)\s+(?:review|check|verify|test)|just\s+(?:commit|push|merge|ship|land|publish|release|do\s+it|go))\b/i;
+// Opening a pull request asks for the publish under it (2.1.6 H3): the checkpoint skill fires on 'open the PR', and the
+// user's own words were refused as consent. The verb and the PR noun count only together - a bare 'PR' or 'look at the
+// PR' asks for nothing - and only as an ask (review m1 / m2): the verb opens, creates, raises or submits the PR ('make'
+// and 'file' edit one), 'up' may follow it and one word may sit before the noun ('open up a draft PR'), no question or
+// negation leads it ('did you', 'never'), and the noun is not followed by what is ABOUT the PR (its description,
+// template, comment, review, title, body, link or page) or by 'in the browser'.
+export const CONSENT_PR = /(?<!\b(?:did|didn't|do|does|don't|never|not|no)\s+(?:you\s+|we\s+|i\s+)?)\b(?:open|opens|opening|create|creates|creating|raise|raises|raising|submit|submits|submitting)(?:\s+up)?\s+(?:(?:a|an|the)\s+)?(?:[\w-]+\s+)?(?:PR|pull[\s-]?request)s?\b(?!\s+(?:description|template|comment|review|title|body|link|page)s?\b|\s+in\s+(?:the\s+)?browser\b)/i;
+// A quote is read to its OWN closing mark: an apostrophe inside double quotes ("let's open a PR", "don't push") is text,
+// not the end (review re-verify N3). Consent is then read per CLAUSE and per GATE (re-verify 2 R2-M3: a deferral
+// anywhere refused 'commit now, push later', a clause ran across ' - ' and 'but', and 'push is not needed', 'stop
+// committing', 'why did you push?' and 'hold the commit' read as consent):
+//   - a clause ends at . ! ? ; , :, a spaced dash, or 'but / then';
+//   - positive idioms are blanked first ('don't forget to', 'no need to', 'no problem', 'never mind');
+//   - a consent verb is refused by a negation before it in its clause, 'stop / hold / wait with' right before it, a
+//     negation right after it ('is not needed'), a deferral in its own clause ('later', 'tomorrow', 'after I'), a next
+//     clause that only answers no ('open a PR? not yet'), or the user keeping the act ('I will push it myself');
+//   - a verb after an article or a possessive is a noun ('the commit message') unless an act verb leads it ('do the
+//     commit'), a noun followed by a state is a statement ('commit is broken'), a why / who / 'did you' clause asks
+//     nothing;
+//   - a bare answer word closing the verb's clause refuses it ('commit yes, push no' - re-verify 3 R3-M1);
+//   - a publish conditioned on CI ('push after CI', 'when CI is green') consents to nothing now: CI runs on the push;
+//   - a refused verb of the gate's OWN class refuses that gate ('commit it, don't push' opens the commit, not the
+//     push);
+//   - each gate consents on its OWN act (re-verify 3 R3-M1: 'commit it' in a PUSH-GATE receipt published): the
+//     COMMIT-GATE on any act verb left standing (a push takes the commit with it), the PUSH-GATE on a publish verb or
+//     a PR opened, and a generic yes ('go ahead', 'yes') counts for a gate only when the quote names no act
+//     of the other class ('go ahead and commit' consents to no push);
+//   - a quote past 1,000 characters is no answer (R3-m10), and each clause is found by a binary search over the
+//     sorted clause bounds, so the reader stays linear in the quote;
+//   - ENGLISH ONLY (deep hooks review 2026-10-16, the user's ruling): a quote holding any letter outside ASCII is no
+//     consent - the Ukrainian lists it replaced read 'committed it, don't push' and 'I committed the changes, check them'
+//     (written in Ukrainian) as consent. The denial says to ask instead: a picked option is `answered: <label>`,
+//     whatever language the user answered in.
+export const QUOTED = /"([^"\n]*)"|“([^”\n]*)”|'([^'\n]*)'|‘([^’\n]*)’/;
+export const CLAUSE_END = /[.!?;,:]|\s[-\u2013\u2014]\s|\s(?:but|then)\s/gi;
+export const POSITIVE_IDIOM = /\b(?:don'?t forget(?: to)?|no (?:need|problem|issues?|worries|rush)(?: to \w+)?|never mind|not sure [^,.;]*? but|(?:i )?don'?t mind)\b/gi;
+export const NEGATION_BEFORE = /\b(?:not|no|never|don'?t|doesn'?t|didn'?t|won'?t|shouldn'?t|can'?t|cannot|without)\b/i;
+export const STOP_BEFORE = /\b(?:stop|quit|hold off(?: on)?|hold|wait with|wait on)\s+(?:(?:the|with the)\s+)?$/i;
+export const BARE_NO_AFTER = /^[^\p{L}\p{N}]*(?:no|nope)[^\p{L}\p{N}]*$/iu;
+export const NEGATION_AFTER = /^[^\p{L}\p{N}]*(?:[\p{L}'-]+\s+){0,2}?(?:is(?:n'?t| not)|are(?:n'?t| not)|was(?:n'?t| not)|not (?:needed|necessary|required|now|yet|today)|would be a mistake)(?!\p{L})/iu;
+export const STATEMENT_AFTER = /^\s+(?:is|was|are|were|has been|looks|seems)\s+(?!(?:fine|ok|okay|good|allowed|approved|welcome|alright|all right|safe)\b)/i;
+export const DEFERRAL_CLAUSE = /\b(?:not yet|not now|later|hold off|tomorrow|after (?:i|you|we)\b|once (?:i|you)\b|when i\b|(?:waits?|waiting|awaits?|awaiting)\s+(?:for\s+)?(?:your|my|the user'?s?)\s+(?:word|go|ok|okay|approval|say|answer|green light))/i;
+// A wait on CI defers a push, a publish, a release or a ship, but not a MERGE: 'merge it once CI is green' is the ordinary
+// way to ask for the merge CI gates (2.1.6 re-verify 4 R4-m1).
+export const CI_DEFERRAL = /\b(?:after|once|when|until|till|as soon as) (?:the )?(?:ci|checks?|pipeline)\b/i;
+export const MERGE_VERB = /^merge/i;
+// A wait on a review, an approval, a sign-off, QA or testing defers a publish verb too, a merge included ('We land the PR after review').
+export const REVIEW_DEFERRAL = /\bafter (?:the )?(?:review|approval|sign-?off|QA|testing)\b/i;
+export const USER_KEEPS = /\bmyself\b/i;
+export const NOUN_BEFORE = /\b(?:the|a|an|this|that|my|your|its|our|last|first|previous|next)\s+$/i;
+// U26b (usage audit 2026-11-03): 'commit' leading a noun ('commit messages', 'at commit description') is the noun, never the act -
+// a 'not' earlier in its clause refused 'Commit now but edit commit messages not to have ... at commit description'.
+export const NOUN_AFTER = /^\s+(?:messages?|descriptions?|titles?|subjects?|bod(?:y|ies)|hash(?:es)?|histor(?:y|ies)|logs?|ids?|shas?|summar(?:y|ies)|texts?|lines?|lists?|graph|range|author)\b/i;
+export const ACT_BEFORE = /\b(?:do|make|create|go ahead with|proceed with|run|finish|approve)\s+(?:the|a|an|this|that|your)\s+$/i;
+export const WHY_CLAUSE = /^\s*(?:why|who|did you|have you|what)\b/i;
+export const ANSWERED_NO = /^[^\p{L}\p{N}]*(?:no|nope|not yet|not now|later)[^\p{L}\p{N}]*$/iu;
+export const CLASS_COMMIT = /^(?:commit|land)/i;
+export const CLASS_PUSH = /^(?:push|publish|release|ship|merge|land)|\bPR\b|pull|^(?:open|create|raise|submit)/i;
+// L2-05: a 'land' whose object is a PR, MR, pull request or branch publishes, so it is a push-class verb and its deferral ('land the PR later') refuses the push only.
+export const LAND_VERB = /^land/i;
+export const LAND_PUBLISH_OBJECT = /^\s+(?:(?:the|a|an|this|that|my|our|your)\s+)?(?:[\w-]+\s+)?(?:PRs?|MRs?|pull[\s-]?requests?|merge[\s-]?requests?|branch(?:es)?)\b/i;
+export const isOwnAct = (gate: string | undefined, word: string, after: string) => (gate === 'PUSH-GATE'
+  ? CLASS_PUSH.test(word)
+  : CLASS_COMMIT.test(word) && !(LAND_VERB.test(word) && LAND_PUBLISH_OBJECT.test(after)));
+export const GENERIC_CONSENT = /^(?:go ahead|do it|approve[ds]?|yes)/i;
+export const CONSENT_QUOTE_CAP = 1000;
+export const LINE_BREAKS = /\s*[\r\n]+\s*/g;
+// A typed turn is judged one sentence at a time, so the cap above bounds a sentence and not a long message (N01, 2026-11-27).
+export const SENTENCE_END = /[.!?\n]+/;
+// The match key of a quote and of a typed turn (C3): curly quotes straight, the ellipsis sign as three dots, every non-word
+// character a space. A quote cut at '...' is held when each part is, in order, whole words of one typed turn.
+export const CURLY_APOSTROPHE = /[\u2018\u2019\u201B]/g;
+export const CURLY_QUOTE = /[\u201C\u201D]/g;
+export const ELLIPSIS_SIGN = /\u2026/g;
+export const ELLIPSIS_GAP = /\.{3,}/;
+export const NON_WORD = /[^\p{L}\p{N}]+/gu;
+export const straightText = (text: unknown) => normQuote(text).replace(CURLY_APOSTROPHE, "'").replace(CURLY_QUOTE, '"').replace(ELLIPSIS_SIGN, '...');
+export const matchKey = (text: unknown) => straightText(text).replace(NON_WORD, ' ').trim();
+// The first bound past `i` in the sorted bounds, by binary search.
+export function boundAfter(bounds: number[], i: number) {
+  let lo = 0;
+  let hi = bounds.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if ((bounds[mid] as number) <= i) lo = mid + 1; else hi = mid; }
+  return lo;
+}
+// A quote holding any letter outside ASCII: the lists cannot read it, so it is no consent (the header, ENGLISH ONLY).
+export const foreignQuote = (text: unknown) => /[^\x00-\x7f]/.test(String(text).replace(/[^\p{L}]/gu, ''));
+export const FOREIGN_HINT = ' - the gate reads a quote in English only; ask with AskUserQuestion (English labels) and write the picked option as `answered: <the chosen label>`';
+// The sorted clause bounds of a text, the clause around an index, and the slices of one act verb match - shared by consentIn and the
+// quote reader, so one negation test reads both.
+export function clauseBoundsOf(clean: string): number[] {
+  const bounds = [0];
+  for (const b of clean.matchAll(CLAUSE_END)) bounds.push((b.index as number) + b[0].length);
+  bounds.push(clean.length + 1);
+  return bounds;
+}
+export function actSlices(clean: string, bounds: number[], m: RegExpExecArray): ActSlices {
+  const k = boundAfter(bounds, m.index);
+  const a = bounds[k - 1] || 0;
+  const z = Math.min(k < bounds.length ? (bounds[k] as number) : clean.length, clean.length);
+  return { z, clause: clean.slice(a, z), before: clean.slice(a, m.index), after: clean.slice(m.index + m[0].length, z) };
+}
+// Is this match no act: the verb used as a noun ('the push', 'commit messages') or in a question about the past ('why did you push').
+export function actIsNoun({ clause, before, after }: ActSlices, m: RegExpExecArray) {
+  if ((NOUN_BEFORE.test(before) && !ACT_BEFORE.test(before)) || WHY_CLAUSE.test(clause)) return true;
+  return /^commit$/i.test(m[0].trim()) && NOUN_AFTER.test(after);
+}
+// Is this act verb match refused: a negation, a stop, a deferral, the user keeping the act, or a bare 'no' answer after it.
+export function actNegated(clean: string, bounds: number[], m: RegExpExecArray, slices: ActSlices) {
+  const { z, clause, before, after } = slices;
+  const nk = boundAfter(bounds, z);
+  const nextEnd = nk < bounds.length ? bounds[nk] : undefined;
+  const answeredNo = nextEnd !== undefined && ANSWERED_NO.test(clean.slice(z, nextEnd));
+  return answeredNo || NEGATION_BEFORE.test(before) || STOP_BEFORE.test(before) || NEGATION_AFTER.test(after)
+    || BARE_NO_AFTER.test(after) || DEFERRAL_CLAUSE.test(clause) || (CI_DEFERRAL.test(clause) && !MERGE_VERB.test(m[0].trim())) || (REVIEW_DEFERRAL.test(clause) && CLASS_PUSH.test(m[0].trim())) || USER_KEEPS.test(clause);
+}
+export function consentIn(text: string, gate: string | undefined, detail?: { refused?: boolean } | null | undefined) {
+  if (text.length > CONSENT_QUOTE_CAP || foreignQuote(text)) return false;
+  const clean = text.replace(POSITIVE_IDIOM, (m) => ' '.repeat(m.length));
+  const bounds = clauseBoundsOf(clean);
+  let ownHit = false;
+  let otherHit = false;
+  let genericHit = false;
+  for (const re of [CONSENT_VERB, CONSENT_PR]) {
+    for (const m of clean.matchAll(new RegExp(re.source, `${re.flags.replace('g', '')}g`))) {
+      const slices = actSlices(clean, bounds, m);
+      const { after } = slices;
+      if (actIsNoun(slices, m)) continue;
+      const negated = actNegated(clean, bounds, m, slices);
+      const word = m[0].trim();
+      if (negated && isOwnAct(gate, word, after)) { if (detail) detail.refused = true; return false; }
+      if (negated || STATEMENT_AFTER.test(after)) continue;
+      if (GENERIC_CONSENT.test(word)) genericHit = true;
+      else if (gate !== 'PUSH-GATE' || CLASS_PUSH.test(word)) ownHit = true;
+      else otherHit = true;
+    }
+  }
+  return ownHit || (genericHit && !otherHit);
+}
+export const TRANSCRIPT_SCAN_MAX = 64 * 1024 * 1024;
+export const NEVER = /(?!)/;
+export const normQuote = (t: unknown) => String(t).replace(/\s*\(recommended\)\s*$/i, '').replace(/\s+/g, ' ').trim().toLowerCase();
+// The trivial-diff exit skips the verify receipt only, never the user's word (N01, 2026-11-27: a one-line commit went through
+// with none). Consent is read from the LATEST typed turn alone - a sentence the commit reading takes - or from a picked
+// option label it takes that landed after that turn (the controller's ruling: an old 'commit it' never covers a later change).
+// The raw text is split at sentence ends, since normQuote joins the lines of a message into one.
+export function trivialConsent(scan: Scan) {
+  const last = scan.typedRaw[scan.typedRaw.length - 1];
+  if (last) {
+    // a sentence that refuses the commit ('do not commit yet') takes the whole turn's consent: a later 'commit it' in it is a plan, not the word
+    const refusal: { refused?: boolean } = {};
+    let said = false;
+    for (const part of last.text.split(SENTENCE_END)) {
+      const sentence = normQuote(part);
+      if (sentence && consentIn(sentence, 'COMMIT-GATE', refusal)) said = true;
+    }
+    if (said && !refusal.refused) return true;
+  }
+  const since = last ? (last.ts || Infinity) : -1;   // a typed turn with no time is the newest: no earlier answer counts
+  return scan.answers.some((a) => a.ts > since && a.labels.some((label) => consentIn(label, 'COMMIT-GATE')));
+}
+// The part's key words with any run of non-word characters between them, whole words only: the key holds letters and digits.
+export const partPlace = (part: string) => new RegExp(`(?<![\\p{L}\\p{N}])${part.split(' ').join('[^\\p{L}\\p{N}]+')}(?![\\p{L}\\p{N}])`, 'giu');
+// A line break ends a sentence here, since the clause reader would otherwise run two lines into one.
+export const turnView = (text: unknown, gate: string | undefined): TurnView => ({ raw: straightText(String(text).replace(LINE_BREAKS, '. ')), gate, clean: null, bounds: null });
+export const REVIEW_NAMED_RE = /(?<![\w-])[\w-]*?(?:verify-(?:code|plan)|quality-loop|coverage-loop|loop-(?:quality|code-quality|architecture-quality|test-coverage(?:-quality)?)|review-(?:code|security))(?![\w-])/gi;   // older copy: the coverage loop's first name
+// The receipt writer as a result line (8889292a), said once for every refusal that names it.
+export const receiptRoute = (n: number) => (n > 1
+  ? 'write the receipt with the checkpoint\'s receipt.js in its own call after the reviews, its output shown and no seat they sent still running: that call\'s `wrote` line is their result line; then commit in the next call'
+  : 'write the receipt with the checkpoint\'s receipt.js in its own call after the review, its output shown and no seat it sent still running: that call\'s `wrote` line is its result line; then commit in the next call');
+// The files this commit takes in that changed after the newest review COVERING each started, or that no review covered
+// - a version no review saw (2026-10-22, a side agent's note; the user's ruling 'After the last edit'; a review pointed at
+// paths covers those alone, the ruling 'Match path targets'), each as { rel, at }. The 2s slack is the receipt check's.
+// A file gone from the tree whose index still stages a version of its own is late whatever the times say: that version is
+// committed and its time is unknown (a staged removal commits no content and is skipped). A file a review's snapshot saw
+// with the content it holds now passes whatever its time says: a stash and pop or a branch round-trip moved the time,
+// not the code (a third side note; the user's ruling 'Snapshot at review' - hook-prelude.mts snapshotReview).
+// B15 (session audit 2026-11-27): prose is a closed list. An edit to prose files only after the review, or after the receipt,
+// leaves the review standing - a README or a changelog holds no code to review. Prose is a file with a prose extension, a
+// CHANGELOG file with no extension or a prose one (`scripts/changelog.js` is code), and a file under `docs/` whose extension is
+// not code (a page in html, css, vue or sql is). A code or test file still voids it,
+// and so does a dependency or build list that only looks like text (`requirements*.txt`, `constraints*.txt`, `CMakeLists.txt`).
+export const PROSE_EXTENSIONS = Object.freeze(['.md', '.mdx', '.txt', '.rst', '.adoc']);
+export const DOCS_CODE_EXTENSIONS = Object.freeze(['.js', '.cjs', '.mjs', '.ts', '.tsx', '.jsx', '.py', '.rb', '.go', '.rs', '.java', '.cs', '.sh', '.ps1', '.json', '.yml', '.yaml', '.toml', '.html', '.css', '.vue', '.sql']);
+export const CODE_SHAPED_TEXT = /^(?:requirements|constraints)[^/]*\.txt$|^CMakeLists\.txt$/i;
+export const CHANGELOG_NAME = /^CHANGELOG/i;
+export const proseFile = (file: unknown) => {
+  const rel = String(file).replace(/\\/g, '/');
+  const name = path.posix.basename(rel);
+  const extension = path.posix.extname(name).toLowerCase();
+  if (CODE_SHAPED_TEXT.test(name)) return false;
+  if (CHANGELOG_NAME.test(name)) return extension === '' || PROSE_EXTENSIONS.includes(extension);
+  if (rel.startsWith('docs/')) return !DOCS_CODE_EXTENSIONS.includes(extension);
+  return PROSE_EXTENSIONS.includes(extension);
+};
+export const proseOnly = (files: string[]) => files.every(proseFile);
+// The paths a spec: line names (`spec: 2 files - src/a.cs, src/b.cs`), as written: a word carrying a `/` or a file
+// extension. A count-only spec (`spec: 3 files - the fixtures`) names none.
+export function specPaths(spec: unknown) {
+  return String(spec || '').split(/[\s,;()]+/).map((w) => w.replace(/^[`'"]+|[`'".:]+$/g, ''))
+    .filter((w) => w && !/^\d+$/.test(w) && (/[\w*-]\/[\w*.-]|\/$/.test(w) || /^[\w.*-]+\.[A-Za-z][A-Za-z0-9]{0,7}$/.test(w)));
+}
+export const PUSH_SET_FLAG = /^--(?:all|branches|tags|mirror|follow-tags)$/;
+export const PUSH_VALUE_OPT = new Set(['-o', '--push-option', '--repo', '--receive-pack', '--exec']);
+export const SCAN_LIMIT = 2 * 1024 * 1024;
+export const TEST_FILE = /(^|\/)(__tests__|e2e|cypress)\/|\.(spec|test|cy|e2e)\.[cm]?[jt]sx?$/;
+export function prelude(): Prelude { return (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts') as unknown as Prelude); }
+// A prompt the harness wrote (hook-prelude.mts harnessPrompt); an install without the prelude judges by the gate's own openers alone.
+export function harnessRow(text: string) { try { return prelude().harnessPrompt(text) === true; } catch { return false; } }
+export const INDEX_MOVER = new Set((['rm', 'mv', 'apply', 'am', 'stash', 'checkout', 'restore', 'reset', 'read-tree', 'update-index', 'merge', 'pull',
+  'rebase', 'cherry-pick', 'revert'] as Array<string | null>));
+export const SHA_RE = /^[0-9a-f]{7,64}$/;
+// A name from a `+++ ` header: git ends a name holding a space with a TAB, and C-quotes one holding a
+// quote, a backslash or a control character (core.quotePath=false keeps every other byte as written).
+export function headerName(raw: string) {
+  let s = raw.replace(/\t$/, '');
+  if (s.length > 1 && s.startsWith('"') && s.endsWith('"')) {
+    const ESC: Record<string, number> = { a: 7, b: 8, t: 9, n: 10, v: 11, f: 12, r: 13 };
+    const bytes: number[] = [];
+    const body = s.slice(1, -1);
+    for (let i = 0; i < body.length; i++) {
+      if (body[i] !== '\\') {
+        const ch = String.fromCodePoint((body.codePointAt(i) as number));
+        i += ch.length - 1;
+        bytes.push(...Buffer.from(ch));
+        continue;
+      }
+      const octal = /^[0-7]{3}/.exec(body.slice(i + 1));
+      if (octal) { bytes.push(parseInt(octal[0], 8)); i += 3; continue; }
+      const c = body[++i] ?? '';
+      bytes.push(ESC[c] ?? c.charCodeAt(0));
+    }
+    s = Buffer.from(bytes).toString('utf8');
+  }
+  return s.replace(/^b\//, '');
+}

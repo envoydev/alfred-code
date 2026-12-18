@@ -1,6 +1,6 @@
 {
   "name": "alfred-code",
-  "version": "3.26.0",
+  "version": "3.27.0",
   "description": "The Claude Code stack, guided: init installs it from scratch into a project and, typed again after the restart, bootstraps it once (tools, status line, captures, AGENTS.md), update refreshes an existing install and prunes what upstream removed, configure adjusts the selection (add or drop), validate reconciles an install to the project - prunes what its framework does not use and adds what the detected stacks are missing - all drive a dependency-complete selection with a prerequisite check; status shows the install read-only, per-area tables; uninstall removes what the install ledger says the stack wrote, and nothing of the user's.",
   "author": {
     "name": "envoydev",
@@ -50,7 +50,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-stop-contract.js"
             ],
-            "timeout": 10
+            "timeout": 20
           }
         ]
       },
@@ -107,7 +107,21 @@
         ]
       },
       {
-        "matcher": "^mcp__.+__(read_file|read_text_file|read_multiple_files|read_media_file)$",
+        "matcher": "^mcp__.+__(read_file|read_text_file|read_multiple_files|read_media_file|copy_file|move_file|edit_file)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node",
+            "args": [
+              "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-secret-value.js"
+            ],
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      },
+      {
+        "matcher": "ReadMcpResourceTool",
         "hooks": [
           {
             "type": "command",
@@ -218,7 +232,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-stop-contract.js"
             ],
-            "timeout": 10
+            "timeout": 20
           },
           {
             "type": "command",
@@ -265,7 +279,7 @@
         ]
       },
       {
-        "matcher": "^mcp__.+__(write_file|edit_file|move_file)$",
+        "matcher": "^mcp__.+__(write_file|edit_file|move_file|append_file|copy_file)$",
         "hooks": [
           {
             "type": "command",
@@ -278,7 +292,7 @@
         ]
       },
       {
-        "matcher": "^mcp__.+__(write_file|edit_file|move_file|create_directory)$",
+        "matcher": "^mcp__.+__(write_file|edit_file|move_file|create_directory|append_file|copy_file)$",
         "hooks": [
           {
             "type": "command",
@@ -291,7 +305,7 @@
         ]
       },
       {
-        "matcher": "^mcp__.+__(rename_symbol|safe_delete_symbol|write_file|edit_file|move_file)$",
+        "matcher": "^mcp__.+__(rename_symbol|safe_delete_symbol|write_file|edit_file|move_file|append_file|copy_file)$",
         "hooks": [
           {
             "type": "command",
@@ -440,7 +454,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/setup-plugin/hooks/library-stamp.js"
             ],
-            "timeout": 10
+            "timeout": 30
           }
         ]
       },
@@ -452,7 +466,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-secret-value.js"
             ],
-            "timeout": 10
+            "timeout": 30
           },
           {
             "type": "command",
@@ -460,7 +474,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-fresh-session-start.js"
             ],
-            "timeout": 10
+            "timeout": 30
           },
           {
             "type": "command",
@@ -468,7 +482,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/docs-session.js"
             ],
-            "timeout": 10
+            "timeout": 30
           },
           {
             "type": "command",
@@ -476,7 +490,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/preferences-session.js"
             ],
-            "timeout": 10
+            "timeout": 30
           },
           {
             "type": "command",
@@ -486,47 +500,7 @@
               "--part",
               "1"
             ],
-            "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "node",
-            "args": [
-              "${CLAUDE_PLUGIN_ROOT}/stack/hooks/rules-session.js",
-              "--part",
-              "2"
-            ],
-            "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "node",
-            "args": [
-              "${CLAUDE_PLUGIN_ROOT}/stack/hooks/rules-session.js",
-              "--part",
-              "3"
-            ],
-            "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "node",
-            "args": [
-              "${CLAUDE_PLUGIN_ROOT}/stack/hooks/rules-session.js",
-              "--part",
-              "4"
-            ],
-            "timeout": 10
-          },
-          {
-            "type": "command",
-            "command": "node",
-            "args": [
-              "${CLAUDE_PLUGIN_ROOT}/stack/hooks/rules-session.js",
-              "--part",
-              "5"
-            ],
-            "timeout": 10
+            "timeout": 30
           },
           {
             "type": "command",
@@ -534,7 +508,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/history-session.js"
             ],
-            "timeout": 10
+            "timeout": 30
           },
           {
             "type": "command",
@@ -542,7 +516,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/forge-session.js"
             ],
-            "timeout": 10
+            "timeout": 30
           }
         ]
       },
@@ -555,7 +529,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/communication-reminder.js"
             ],
-            "timeout": 10
+            "timeout": 30
           }
         ]
       }
@@ -584,7 +558,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-unapproved-dispatch.js"
             ],
-            "timeout": 10
+            "timeout": 30
           },
           {
             "type": "command",
@@ -592,7 +566,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/docs-session.js"
             ],
-            "timeout": 10
+            "timeout": 30
           },
           {
             "type": "command",
@@ -600,7 +574,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/preferences-session.js"
             ],
-            "timeout": 10
+            "timeout": 30
           },
           {
             "type": "command",
@@ -610,7 +584,7 @@
               "--part",
               "1"
             ],
-            "timeout": 10
+            "timeout": 30
           },
           {
             "type": "command",
@@ -618,7 +592,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/forge-session.js"
             ],
-            "timeout": 10
+            "timeout": 30
           }
         ]
       }
@@ -662,7 +636,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-stop-contract.js"
             ],
-            "timeout": 10
+            "timeout": 30
           },
           {
             "type": "command",
@@ -670,7 +644,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/docs-session.js"
             ],
-            "timeout": 10
+            "timeout": 30
           },
           {
             "type": "command",
@@ -734,7 +708,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/guard-fresh-session-start.js"
             ],
-            "timeout": 10
+            "timeout": 30
           },
           {
             "type": "command",
@@ -742,7 +716,7 @@
             "args": [
               "${CLAUDE_PLUGIN_ROOT}/stack/hooks/communication-reminder.js"
             ],
-            "timeout": 10
+            "timeout": 30
           }
         ]
       }

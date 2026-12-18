@@ -172,9 +172,10 @@ test('a status object from an older engine still produces the start block', () =
     const engine = fs.readFileSync(path.join(HOOKS, 'docs-command.mts'), 'utf8');
     assert.match(engine, /\n {4}stranded,\n/, 'the field this skew drops');
     fs.writeFileSync(path.join(dir, 'docs-command.mts'), engine.replace(/\n {4}stranded,\n/, '\n'));
+    for (const part of fs.readdirSync(HOOKS).filter((name) => /^docs-(?!session|command)[a-z]+\.mts$/.test(name))) fs.copyFileSync(path.join(HOOKS, part), path.join(dir, part));
     fs.copyFileSync(path.join(HOOKS, 'docs.js'), path.join(dir, 'docs.js'));
     fs.copyFileSync(path.join(HOOKS, 'docs-session.js'), path.join(dir, 'docs-session.js'));
-    fs.copyFileSync(path.join(HOOKS, 'docs-session-command.mts'), path.join(dir, 'docs-session-command.mts'));
+    for (const part of fs.readdirSync(HOOKS).filter((name) => /^docs-session-.+\.mts$/.test(name))) fs.copyFileSync(path.join(HOOKS, part), path.join(dir, part));
     const out = spawnSync(process.execPath, [path.join(dir, 'docs-session.js')], {
       cwd: r.root, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid() }), encoding: 'utf8',
       env: { ...process.env, CLAUDE_CONFIG_DIR: emptyAccount(), CLAUDE_PROJECT_DIR: r.root, ALFRED_CODE_DOCS_PATH: '.claude/docs', ALFRED_CODE_DOCS_VERSIONING: 'git' },
@@ -245,7 +246,7 @@ test('the engine missing from beside the hook: exit 0, no output, no stderr', ()
   const lone = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-lone-'));
   try {
     fs.copyFileSync(path.join(HOOKS, 'docs-session.js'), path.join(lone, 'docs-session.js'));
-    fs.copyFileSync(path.join(HOOKS, 'docs-session-command.mts'), path.join(lone, 'docs-session-command.mts'));
+    for (const part of fs.readdirSync(HOOKS).filter((name) => /^docs-session-.+\.mts$/.test(name))) fs.copyFileSync(path.join(HOOKS, part), path.join(lone, part));
     const out = spawnSync(process.execPath, [path.join(lone, 'docs-session.js')], {
       cwd: r.root, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid() }), encoding: 'utf8',
       env: { ...process.env, CLAUDE_CONFIG_DIR: emptyAccount(), CLAUDE_PROJECT_DIR: r.root },
@@ -264,7 +265,7 @@ test('a syntax error in a PRESENT engine surfaces on stderr, never swallowed as 
   const lone = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-broken-'));
   try {
     fs.copyFileSync(path.join(HOOKS, 'docs-session.js'), path.join(lone, 'docs-session.js'));
-    fs.copyFileSync(path.join(HOOKS, 'docs-session-command.mts'), path.join(lone, 'docs-session-command.mts'));
+    for (const part of fs.readdirSync(HOOKS).filter((name) => /^docs-session-.+\.mts$/.test(name))) fs.copyFileSync(path.join(HOOKS, part), path.join(lone, part));
     fs.writeFileSync(path.join(lone, 'docs-command.mts'), 'const x = ;\n');
     const out = spawnSync(process.execPath, [path.join(lone, 'docs-session.js')], {
       cwd: r.root, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid() }), encoding: 'utf8',
@@ -273,6 +274,40 @@ test('a syntax error in a PRESENT engine surfaces on stderr, never swallowed as 
     assert.strictEqual(out.stdout, '');
     assert.match(out.stderr, /^docs-session: /, 'a genuine load failure must reach the outer wrapper, not be swallowed');
     assert.doesNotMatch(out.stderr, /Cannot find module/, 'this is a syntax error, never a missing-module one');
+  } finally { r.rm(); fs.rmSync(lone, { recursive: true, force: true }); }
+});
+
+// Final fix wave M1: Node's message names the IMPORTER too ('Cannot find module <x> imported from <dir>/docs-command.mts'), so a match on
+// the whole message read any module a docs part imports as a missing engine file and exited silently.
+test('a module a PRESENT engine part imports that is missing surfaces on stderr, only a missing docs engine file exits silently', () => {
+  const r = repo({ docs: { 'references/patterns.md': PATTERNS } });
+  const lone = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-import-'));
+  try {
+    fs.copyFileSync(path.join(HOOKS, 'docs-session.js'), path.join(lone, 'docs-session.js'));
+    for (const part of fs.readdirSync(HOOKS).filter((name) => /^docs-session-.+\.mts$/.test(name))) fs.copyFileSync(path.join(HOOKS, part), path.join(lone, part));
+    fs.writeFileSync(path.join(lone, 'docs-command.mts'), "import './not-an-engine-part.mts';\n");
+    const out = spawnSync(process.execPath, [path.join(lone, 'docs-session.js')], {
+      cwd: r.root, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid() }), encoding: 'utf8',
+      env: { ...process.env, CLAUDE_CONFIG_DIR: emptyAccount(), CLAUDE_PROJECT_DIR: r.root },
+    });
+    assert.strictEqual(out.stdout, '');
+    assert.match(out.stderr, /^docs-session: /, 'a missing module that is no docs engine file reaches the outer wrapper');
+  } finally { r.rm(); fs.rmSync(lone, { recursive: true, force: true }); }
+});
+
+test('a missing docs engine file exits silently in a folder whose path holds an apostrophe', () => {
+  const r = repo({ docs: { 'references/patterns.md': PATTERNS } });
+  const lone = fs.mkdtempSync(path.join(os.tmpdir(), "docs-O'Brien-"));
+  try {
+    fs.copyFileSync(path.join(HOOKS, 'docs-session.js'), path.join(lone, 'docs-session.js'));
+    for (const part of fs.readdirSync(HOOKS).filter((name) => /^docs-session-.+\.mts$/.test(name))) fs.copyFileSync(path.join(HOOKS, part), path.join(lone, part));
+    const out = spawnSync(process.execPath, [path.join(lone, 'docs-session.js')], {
+      cwd: r.root, input: JSON.stringify({ hook_event_name: 'SessionStart', session_id: sid() }), encoding: 'utf8',
+      env: { ...process.env, CLAUDE_CONFIG_DIR: emptyAccount(), CLAUDE_PROJECT_DIR: r.root },
+    });
+    assert.strictEqual(out.status, 0, out.stderr);
+    assert.strictEqual(out.stdout, '');
+    assert.strictEqual(out.stderr, '', 'docs-command.mts is absent from the copy, and the apostrophe in its path ends no match');
   } finally { r.rm(); fs.rmSync(lone, { recursive: true, force: true }); }
 });
 
@@ -2064,6 +2099,9 @@ test('audit 2026-10-11 SD09: an unclaimed change made while the session sat idle
   try {
     const s = sid(); start(r, s);
     const now = Date.now();
+    // The forged mtimes below lie in the past, so the session's run is made an open span from before them (W2.3 claims a change only inside a run).
+    const mainFile = path.join(os.tmpdir(), `docs-session-${s}--main.session.json`);
+    fs.writeFileSync(mainFile, JSON.stringify({ ...JSON.parse(fs.readFileSync(mainFile, 'utf8')), runs: [{ at: now - 6 * 3600e3, until: null }] }));
     fs.writeFileSync(tp, [row(now - 5 * 3600e3), row(now - 5 * 3600e3 + 60e3), row(now - 60e3)].join('\n') + '\n');
     r.write('src/Api/Program.cs', 'app.UseVersion(3);\napp.Run();\n');
     const inGap = new Date(now - 2 * 3600e3);
@@ -2490,7 +2528,7 @@ test('the ORIENTATION push follows mapDomain', () => {
 // is cut at six names with a count and the status command. Run against a stub engine holding nine of each.
 test('the SessionStart lists are cut at six names with a count', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ds-cap-'));
-  for (const f of ['docs-session.js', 'docs-session-command.mts', 'hook-prelude.mts']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+  for (const f of ['docs-session.js', ...fs.readdirSync(HOOKS).filter((name) => /^docs-session-.+\.mts$/.test(name) || name.startsWith('hook-prelude'))]) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
   const nine = (p: string) => Array.from({ length: 9 }, (_, i) => `${p}${i + 1}`);
   fs.writeFileSync(path.join(dir, 'docs-command.mts'), `import { join } from 'node:path';
 const nine = ${nine.toString()};
@@ -3865,6 +3903,8 @@ test('B2-S1: a filesystem server\'s write_file, edit_file and move_file are held
       assert.match(write.stdout, /patterns#orders covers src\/Api\/Orders\/Refund\.cs - here it is/);
       assert.ok(denied(r.hook(pre(`mcp__${server}__edit_file`, { path: 'src/Api/Orders/Refund.cs', edits: [{ oldText: 'x', newText: 'y' }] }, sid()))), `${server}: edit_file is held`);
       assert.ok(denied(r.hook(pre(`mcp__${server}__move_file`, { source: 'src/Api/Orders/Refund.cs', destination: "src/Api/Orders/It's.cs" }, sid()))), `${server}: move_file is held`);
+      assert.ok(denied(r.hook(pre(`mcp__${server}__append_file`, { path: 'src/Api/Orders/Refund.cs', content: 'y\n' }, sid()))), `${server}: append_file is held (batch 74)`);
+      assert.ok(denied(r.hook(pre(`mcp__${server}__copy_file`, { source: 'src/Api/Orders/Refund.cs', destination: 'src/Api/Orders/Copy.cs' }, sid()))), `${server}: copy_file is held (batch 74)`);
     }
     assert.ok(!blocked(r.hook(pre('mcp__filesystem__edit_file', { path: 'src/Api/Orders/Refund.cs', edits: [{ oldText: 'x', newText: 'y' }], dryRun: true }, sid()))), 'a dry run writes nothing');
     assert.ok(!blocked(r.hook(pre('mcp__filesystem__read_text_file', { path: 'src/Api/Orders/Refund.cs' }, sid()))), 'a read is never held');
@@ -3892,7 +3932,7 @@ test('B2-S1: a plan folder\'s status.json and an approved plan are refused on th
   } finally { r.rm(); }
 });
 
-test('B2-S1: asFileTool reads the three write tools as the tool each stands for, and leaves every other payload alone', () => {
+test('B2-S1: asFileTool reads the three original write tools as the tool each stands for, and leaves every other payload alone', () => {
   const { asFileTool } = require('../stack/hooks/docs-session-command.mts') as typeof import('../stack/hooks/docs-session-command.mts');
   const at = (tool: string, input: Payload) => asFileTool({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input });
   assert.deepStrictEqual(at('mcp__fs__write_file', { path: 'a.ts', content: 'x' }).tool_input, { file_path: 'a.ts', content: 'x' });
@@ -3905,10 +3945,274 @@ test('B2-S1: asFileTool reads the three write tools as the tool each stands for,
   }
 });
 
-test('B2-S1: the manifest wires docs-session on the three filesystem-server write tools beside the two navigation edits', () => {
+test('batch 74: asFileTool reads append_file as an edit or a write, copy_file as a cp', () => {
+  const { asFileTool } = require('../stack/hooks/docs-session-command.mts') as typeof import('../stack/hooks/docs-session-command.mts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'b74-as-'));
+  try {
+    const file = path.join(dir, 'a.txt');
+    fs.writeFileSync(file, 'a\n');
+    const at = (tool: string, input: Payload, extra: Payload = {}) => asFileTool({ hook_event_name: 'PreToolUse', tool_name: tool, tool_input: input, ...extra });
+    const appended = at('mcp__fs__append_file', { path: file, content: 'b' }); // mcp-fixture
+    assert.strictEqual(appended.tool_name, 'MultiEdit');
+    assert.deepStrictEqual(appended.tool_input, { file_path: file, edits: [{ old_string: 'a\n', new_string: 'a\nb' }] });
+    assert.strictEqual(appended.mcpTool, 'mcp__fs__append_file'); // mcp-fixture
+    const absent = path.join(dir, 'absent.txt');
+    const created = at('mcp__fs__append_file', { path: absent, content: 'b' }); // mcp-fixture
+    assert.strictEqual(created.tool_name, 'Write');
+    assert.deepStrictEqual(created.tool_input, { file_path: absent, content: 'b' });
+    assert.strictEqual(at('mcp__fs__append_file', { path: dir, content: 'b' }).tool_name, 'Write', 'a folder does not read: a write'); // mcp-fixture
+    const relative = at('mcp__fs__append_file', { path: 'a.txt', content: 'c' }, { cwd: dir }); // mcp-fixture
+    assert.strictEqual(relative.tool_name, 'MultiEdit', 'a relative path is read against the payload cwd');
+    assert.deepStrictEqual(relative.tool_input, { file_path: 'a.txt', edits: [{ old_string: 'a\n', new_string: 'a\nc' }] });
+    assert.strictEqual(must(at('mcp__fs__copy_file', { source: "it's.ts", destination: 'b.ts' }).tool_input).command, "cp -- 'it'\\''s.ts' 'b.ts'"); // mcp-fixture
+    for (const [tool, input] of [['mcp__fs__copy_file', { source: 'a.ts' }], ['mcp__fs__copy_file', { source: 'a.ts', destination: 5 }], ['mcp__fs__append_file', { content: 'x' }], ['mcp__fs__append_file', { path: 5, content: 'x' }], ['mcp__fs__append_file', { path: file }]] as [string, Payload][]) { // mcp-fixture
+      const payload = { tool_name: tool, tool_input: input };
+      assert.strictEqual(asFileTool(payload), payload, `${tool} ${JSON.stringify(input)}`);
+    }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('B2-S1: the manifest wires docs-session on the five filesystem-server write tools beside the two navigation edits', () => {
   const rows = stackManifest.hooks.filter((row) => row.file === 'docs-session.js' && row.matcher.startsWith('^mcp__'));
   assert.strictEqual(rows.length, 1);
   const re = new RegExp(must(rows[0]).matcher);
-  for (const tool of ['rename_symbol', 'safe_delete_symbol', 'write_file', 'edit_file', 'move_file']) assert.ok(re.test(`mcp__filesystem__${tool}`), tool);
+  for (const tool of ['rename_symbol', 'safe_delete_symbol', 'write_file', 'edit_file', 'move_file', 'append_file', 'copy_file']) assert.ok(re.test(`mcp__filesystem__${tool}`), tool);
   for (const tool of ['read_text_file', 'create_directory', 'replace_symbol_body', 'write_file_x']) assert.ok(!re.test(`mcp__filesystem__${tool}`), tool);
+});
+
+// ---- W2.3: the unclaimed bucket claims a change only inside one of this session's own run spans ----
+const mainStatePath = (s: string) => path.join(os.tmpdir(), `docs-session-${s}--main.session.json`);
+const readMain = (s: string) => JSON.parse(fs.readFileSync(mainStatePath(s), 'utf8')) as { ran?: number, runs?: { at: number, until: number | null }[], sawBackground?: boolean, turnEnd?: number };
+const patchMain = (s: string, change: (v: Record<string, unknown>) => void) => { const v = JSON.parse(fs.readFileSync(mainStatePath(s), 'utf8')); change(v); fs.writeFileSync(mainStatePath(s), JSON.stringify(v)); };
+const askOf = (r: Repo, s: string) => { const out = r.hook(stopEv(s)).stdout; return out ? String(JSON.parse(out).reason) : ''; };
+const SPAN_REPO = () => repo({ files: { 'src/Api/Program.cs': 'app.Run();\n' }, docs: { 'references/patterns.md': PATTERNS, 'watch.json': WATCH() } });
+const changedUnclaimed = (r: Repo) => (fs.existsSync(`${r.root}/.alfred/statistics/docs-log.jsonl`) ? fs.readFileSync(`${r.root}/.alfred/statistics/docs-log.jsonl`, 'utf8') : '').split('\n').filter((l) => l.includes('"changed-unclaimed"'));
+
+test('W2.3: a session whose only Bash is /usr/bin/grep -rl x . gets no ask', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    r.hook(pre('Bash', { command: '/usr/bin/grep -rl x .' }, s));
+    r.hook(pre('Bash', { command: 'FOO=1 /bin/cat README.md | /usr/bin/head -3' }, s));
+    r.write('src/Api/Program.cs', 'app.UseOther();\napp.Run();\n');
+    assert.strictEqual(askOf(r, s), '', 'a read by its full path is a read');
+    assert.strictEqual(fs.existsSync(mainStatePath(s)) && readMain(s).ran !== undefined, false, 'no run is recorded');
+    const t = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: t });
+    r.hook(pre('Bash', { command: '/usr/bin/grep -rl x . > hits.txt' }, t));
+    assert.ok(readMain(t).ran, 'a redirect to a file stays a write-capable run');
+    r.hook(pre('Bash', { command: './grep -rl x .' }, t));
+    assert.ok((readMain(t).runs || []).length === 2, 'a relative ./grep is a script of the project, not the system read');
+  } finally { r.rm(); }
+});
+
+test('W2.3: a write 60 s past a foreground span in the same turn is asked; one after that turn\'s Stop is not claimed by the next', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    r.hook(pre('Bash', { command: 'npm run build', timeout: 5000 }, s));
+    const span = must(must(readMain(s).runs)[0]);
+    assert.strictEqual(must(span.until) - span.at, 5000 + 2000, 'a 5 s timeout plus 2 s of slack');
+    // the call ran 100 s ago and its span closed 93 s ago; the model waited on it, the write is 60+ s past the span's end
+    patchMain(s, (v) => { v.runs = [{ at: span.at - 100e3, until: span.at - 93e3 }]; });
+    r.write('src/Api/Program.cs', 'app.UseOther();\napp.Run();\n');
+    assert.match(askOf(r, s), /you changed src\/Api\/Program\.cs/, 'the span lasts to the Stop of its turn');
+    // next turn: a Stop with no run, then a write after it - the span stopped at that Stop
+    const t = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: t });
+    r.hook(pre('Bash', { command: 'npm run build', timeout: 5000 }, t));
+    const spanT = must(must(readMain(t).runs)[0]);
+    patchMain(t, (v) => { v.runs = [{ at: spanT.at - 100e3, until: spanT.at - 93e3 }]; });
+    assert.strictEqual(askOf(r, t), '', 'turn one ends with nothing changed');
+    assert.ok(readMain(t).turnEnd, 'the Stop is recorded');
+    r.write('src/Api/Program.cs', 'app.UseOther2();\napp.Run();\n');
+    const later = new Date(Date.now() + 5e3);
+    fs.utimesSync(path.join(r.root, 'src', 'Api', 'Program.cs'), later, later);
+    assert.strictEqual(askOf(r, t), '', 'a write after the Stop of the turn the run ran in is no claim of that run');
+    assert.ok(changedUnclaimed(r).length >= 1, 'logged changed-unclaimed');
+  } finally { r.rm(); }
+});
+
+test('W2.3: a change made by this session\'s own script during its span is still asked', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    r.hook(pre('Bash', { command: 'npm run generate', timeout: 30000 }, s));
+    r.write('src/Api/Program.cs', 'app.UseGenerated();\napp.Run();\n');
+    assert.match(askOf(r, s), /you changed src\/Api\/Program\.cs/);
+  } finally { r.rm(); }
+});
+
+test('W2.3: a change during a background run\'s open span is asked', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    r.hook(pre('Bash', { command: 'npm run watch-generate', run_in_background: true }, s));
+    assert.strictEqual(must(readMain(s).runs)[0]?.until, null, 'a background run has no end');
+    patchMain(s, (v) => { v.runs = [{ at: Date.now() - 600e3, until: null }]; });
+    r.write('src/Api/Program.cs', 'app.UseGenerated();\napp.Run();\n');
+    assert.match(askOf(r, s), /you changed src\/Api\/Program\.cs/, 'the open span lasts until the Stop');
+  } finally { r.rm(); }
+});
+
+test('W2.3: state holding only a.ran claims as today', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    r.hook(pre('Bash', { command: 'npm run generate' }, s));
+    patchMain(s, (v) => { delete v.runs; v.ran = Date.now() - 3600e3; });
+    r.write('src/Api/Program.cs', 'app.UseGenerated();\napp.Run();\n');
+    assert.match(askOf(r, s), /you changed src\/Api\/Program\.cs/, 'no runs: the old rule, ran alone claims');
+    const t = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: t });
+    r.hook(pre('Bash', { command: 'npm run generate' }, t));
+    patchMain(t, (v) => { v.runs = 'x'; v.ran = Date.now() - 3600e3; });
+    r.write('src/Api/Program.cs', 'app.UseGenerated2();\napp.Run();\n');
+    assert.match(askOf(r, t), /you changed src\/Api\/Program\.cs/, 'garbage runs read as none');
+  } finally { r.rm(); }
+});
+
+test('W2.3: a run on a state with only a.ran keeps the old claim open from that time', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    r.hook(pre('Bash', { command: 'npm run generate' }, s));
+    patchMain(s, (v) => { delete v.runs; v.ran = Date.now() - 3600e3; });
+    r.hook(pre('Bash', { command: 'npm run lint', timeout: 1000 }, s));
+    const runs = must(readMain(s).runs);
+    assert.deepStrictEqual(runs[0] && runs[0].until, null, 'the earlier run stays an open span');
+    assert.strictEqual(runs.length, 2);
+  } finally { r.rm(); }
+});
+
+test('W2.3: a doc deleted after a write-capable run is still asked', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    r.hook(pre('Bash', { command: 'npm run generate' }, s));
+    fs.rmSync(path.join(r.root, 'src', 'Api', 'Program.cs'));
+    assert.match(askOf(r, s), /you changed src\/Api\/Program\.cs/, 'a deleted file has no mtime: today\'s rule');
+  } finally { r.rm(); }
+});
+
+test('W2.3: runSpan reads the timeout as a finite number from 0, capped at 600 s, and opens for a background run', () => {
+  const { runSpan, claimedBySpan } = require('../stack/hooks/docs-session-command.mts') as typeof import('../stack/hooks/docs-session-command.mts');
+  const at = (timeout: unknown) => runSpan({ tool_name: 'Bash', tool_input: { command: 'make', timeout } as never }, 1000);
+  assert.strictEqual(at(undefined).until, 1000 + 120000 + 2000);
+  for (const bad of ['600000', -5, NaN, Infinity, null, {}]) assert.strictEqual(at(bad).until, 1000 + 120000 + 2000, String(bad));
+  assert.strictEqual(at(1e9).until, 1000 + 600000 + 2000);
+  assert.strictEqual(at(0).until, 1000 + 2000);
+  assert.strictEqual(at(5000).until, 1000 + 5000 + 2000);
+  for (const command of ['make &', 'nohup make >/dev/null 2>&1 &', 'Start-Job { make }', 'Invoke-Command -AsJob -ScriptBlock { make }'])
+    assert.strictEqual(runSpan({ tool_name: command.startsWith('Start') || command.startsWith('Invoke') ? 'PowerShell' : 'Bash', tool_input: { command } }, 1000).until, null, command);
+  assert.strictEqual(runSpan({ tool_name: 'Bash', tool_input: { command: 'make', run_in_background: true } }, 1000).until, null);
+  assert.strictEqual(runSpan({ tool_name: 'Monitor', tool_input: { command: 'tail x' } }, 1000).until, null);
+  assert.strictEqual(runSpan({ tool_name: 'Bash', tool_input: { command: 'make 2>&1 | tee log && make &>/dev/null' } }, 1000).until, 1000 + 122000, 'a redirect with & is no background');
+  // the claim: inside a span, on its edges, past it, an open one, old state, an unreadable mtime
+  const runs = [{ at: 10000, until: 20000 }, { at: 50000, until: null }];
+  assert.strictEqual(claimedBySpan(runs, 1, 10000, 90000), true);
+  assert.strictEqual(claimedBySpan(runs, 1, 20000, 90000), true);
+  assert.strictEqual(claimedBySpan(runs, 1, 20001, 90000), false);
+  assert.strictEqual(claimedBySpan(runs, 1, 8000, 90000), true, 'a start slack of 2 s, for a coarse file clock');
+  assert.strictEqual(claimedBySpan(runs, 1, 7999, 90000), false);
+  assert.strictEqual(claimedBySpan(runs, 1, 90000, 90000), true, 'an open span ends at the Stop');
+  assert.strictEqual(claimedBySpan(runs, 1, 90001, 90000), false);
+  assert.strictEqual(claimedBySpan(runs, 1, 90001, 90000, true), true, 'an actor that saw background work: the old rule');
+  assert.strictEqual(claimedBySpan(runs, undefined, 90001, 90000, true), false);
+  assert.strictEqual(claimedBySpan(undefined, 5, 1, 900), true, 'old state: the old rule');
+  assert.strictEqual(claimedBySpan(undefined, undefined, 1, 900), false);
+  assert.strictEqual(claimedBySpan('x' as never, 5, 1, 900), true, 'garbage: the old rule');
+  assert.strictEqual(claimedBySpan([], 5, 1, 900), true, 'no span: the old rule');
+  assert.strictEqual(claimedBySpan(runs, 5, NaN, 900), true, 'no mtime: the old rule');
+  assert.strictEqual(claimedBySpan(runs, undefined, NaN, 900), false);
+  assert.strictEqual(claimedBySpan([{ at: 'a', until: 3 }, null, { at: 100 }] as never, 5, 150, 900), true, 'rows that are no span are dropped; none left is the old rule');
+});
+
+test('W2.3: the run list keeps the newest 50 spans, and an open span is never dropped', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    // each run's timeout names it: run i ends i+1 s after it starts, plus the slack
+    for (let i = 0; i < 52; i++) r.hook(pre('Bash', { command: `npm run step${i}`, timeout: (i + 1) * 1000 }, s));
+    const length = (v: { at: number, until: number | null }) => must(v.until) - v.at;
+    const runs = must(readMain(s).runs);
+    assert.strictEqual(runs.length, 50);
+    assert.strictEqual(length(must(runs[0])), 3000 + 2000, 'the two oldest runs are gone');
+    assert.strictEqual(length(must(runs[49])), 52000 + 2000);
+    const t = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: t });
+    r.hook(pre('Bash', { command: 'npm run watch', run_in_background: true }, t));
+    for (let i = 0; i < 60; i++) r.hook(pre('Bash', { command: `npm run step${i}`, timeout: (i + 1) * 1000 }, t));
+    const kept = must(readMain(t).runs);
+    assert.strictEqual(kept.length, 50);
+    assert.strictEqual(kept.filter((v) => v.until === null).length, 1, 'the open span stays');
+    assert.strictEqual(length(must(kept[1])), 12000 + 2000, 'the oldest closed spans went first');
+    r.hook(pre('Bash', { command: 'npm run another-watch', run_in_background: true }, t));
+    assert.strictEqual(must(readMain(t).runs).filter((v) => v.until === null).length, 1, 'a later open span adds nothing: one reaches the Stop');
+  } finally { r.rm(); }
+});
+
+test('W2.3: a foreground span that ended, a Stop deferred for live background work, then a later write: asked', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    r.hook(pre('Bash', { command: 'npm run generate', timeout: 5000 }, s));
+    patchMain(s, (v) => { v.runs = [{ at: Date.now() - 3600e3, until: Date.now() - 3500e3 }]; });
+    // the call was moved to the background at its timeout and still runs: this Stop sees it and holds nothing
+    assert.strictEqual(r.hook({ ...stopEv(s), background_tasks: [{ status: 'running' }] }).stdout, '', 'nothing changed yet');
+    assert.strictEqual(readMain(s).sawBackground, true, 'the actor is marked');
+    r.write('src/Api/Program.cs', 'app.UseGenerated();\napp.Run();\n');
+    assert.match(askOf(r, s), /you changed src\/Api\/Program\.cs/, 'a write past the span is still this session\'s run');
+    const t = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: t });
+    r.hook(pre('Bash', { command: 'npm run generate', timeout: 5000 }, t));
+    patchMain(t, (v) => { v.runs = [{ at: Date.now() - 3600e3, until: Date.now() - 3500e3 }]; v.turnEnd = Date.now() - 1800e3; });
+    r.write('src/Api/Program.cs', 'app.UseGenerated2();\napp.Run();\n');
+    assert.strictEqual(askOf(r, t), '', 'with no background work seen, a span of an earlier turn stays closed (the claim above is the flag\'s)');
+    const u = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: u });
+    r.hook(pre('Bash', { command: 'npm run watch', run_in_background: true }, u));
+    assert.strictEqual(readMain(u).sawBackground, true, 'a recorded background run marks the actor too');
+  } finally { r.rm(); }
+});
+
+test('W2.3: a full-path or env-wrapped command that writes is a recorded run', () => {
+  const r = SPAN_REPO();
+  try {
+    const s = sid();
+    r.hook({ hook_event_name: 'SessionStart', session_id: s });
+    const ranBy = (command: string) => { const t = sid(); r.hook(pre('Bash', { command }, t)); return fs.existsSync(mainStatePath(t)) && readMain(t).ran !== undefined; };
+    for (const command of ['/usr/bin/env node scripts/gen.mjs', 'env FOO=1 node scripts/gen.mjs', '/opt/homebrew/bin/gh pr checkout 12', 'gh pr checkout 12', '/usr/bin/sort -o out in', 'sort -ro out in', 'sort -oout in', '/usr/bin/sort --output=out in', 'gh run download 5'])
+      assert.strictEqual(ranBy(command), true, command);
+    for (const command of ['/usr/bin/env', 'env', 'env FOO=1', 'env grep x .', '/usr/bin/sort in', 'gh pr view 12', 'gh pr list', '/usr/bin/env grep -rl x .'])
+      assert.strictEqual(ranBy(command), false, command);
+  } finally { r.rm(); }
+});
+
+test('W2.3: the timeout limits are raised by BASH_DEFAULT_TIMEOUT_MS and BASH_MAX_TIMEOUT_MS, never lowered', () => {
+  const { runSpan } = require('../stack/hooks/docs-session-command.mts') as typeof import('../stack/hooks/docs-session-command.mts');
+  const until = (timeout?: unknown) => must(runSpan({ tool_name: 'Bash', tool_input: { command: 'make', timeout } as never }, 0).until);
+  const saved = { d: process.env.BASH_DEFAULT_TIMEOUT_MS, m: process.env.BASH_MAX_TIMEOUT_MS };
+  try {
+    process.env.BASH_MAX_TIMEOUT_MS = '1800000'; process.env.BASH_DEFAULT_TIMEOUT_MS = '300000';
+    assert.strictEqual(until(1200000), 1200000 + 2000, 'a 20 min call under a 30 min cap');
+    assert.strictEqual(until(1e9), 1800000 + 2000);
+    assert.strictEqual(until(), 300000 + 2000);
+    process.env.BASH_MAX_TIMEOUT_MS = '1000'; process.env.BASH_DEFAULT_TIMEOUT_MS = '5';
+    assert.strictEqual(until(1e9), 600000 + 2000, 'a smaller value never lowers the limit');
+    assert.strictEqual(until(), 120000 + 2000);
+    for (const bad of ['abc', '-1', '0', '']) { process.env.BASH_MAX_TIMEOUT_MS = bad; process.env.BASH_DEFAULT_TIMEOUT_MS = bad; assert.strictEqual(until(1e9), 602000, `bad value ${bad}`); assert.strictEqual(until(), 122000, `bad value ${bad}`); }
+  } finally {
+    if (saved.d === undefined) delete process.env.BASH_DEFAULT_TIMEOUT_MS; else process.env.BASH_DEFAULT_TIMEOUT_MS = saved.d;
+    if (saved.m === undefined) delete process.env.BASH_MAX_TIMEOUT_MS; else process.env.BASH_MAX_TIMEOUT_MS = saved.m;
+  }
 });

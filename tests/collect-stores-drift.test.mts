@@ -258,13 +258,13 @@ function scan(roots: string[]): string[]
 // Prefixes built away from the helpers: each must still appear in its writer and have a row.
 const PINNED: Record<string, string> = {
     'COMPACT-STATE-': 'guard-fresh-session-start-command.mts',
-    'AUTO-TAKEN-': 'guard-fresh-session-start-command.mts',
-    'AUTO-SAID-': 'guard-fresh-session-start-command.mts',
+    'AUTO-TAKEN-': 'guard-fresh-session-start-mode.mts',
+    'AUTO-SAID-': 'guard-fresh-session-start-mode.mts',
     'turn-check-': 'check-turn-build-command.mts',
     'AGENT-CAP-': 'agent-cap.mts',
-    'review-snapshot-': 'hook-prelude.mts',
-    'untracked-': 'docs-session-command.mts',
-    'untracked-at-start-': 'docs-session-command.mts',
+    'review-snapshot-': 'hook-prelude-review.mts',
+    'untracked-': 'docs-session-ledger.mts',
+    'untracked-at-start-': 'docs-session-ledger.mts',
     'preferences-': 'preferences-session-command.mts',
 };
 function pinned(prefix: string, hooksDir: string = path.join(REPO, 'stack', 'hooks'))

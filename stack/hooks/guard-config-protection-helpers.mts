@@ -6,14 +6,29 @@ export type ToolInput = Record<string, unknown>;
 export type Edit = { old_string?: unknown, new_string?: unknown, replace_all?: unknown };
 export type Resolver = (word: string | undefined) => string | null;
 
-// A JSONC comment ends where the text says, never inside a string: a `"https://..."` value is no `//` comment.
-export function stripJsonComments(s: string): string {
+// JSONC's comments and trailing commas removed OUTSIDE strings. Two string-aware passes, so a `//` or `/*` inside a
+// string (`"https://..."`) and a `,}` inside one stay text. A string ends at its closing quote or, unterminated, at
+// the line's end (JSON allows no raw newline in one), so a torn string swallows no later line. The result may still not
+// parse (a truncated file); the caller then reads the pairs.
+export function stripJsonc(text: string): string {
+  const stringEnd = (s: string, i: number): number => { let j = i + 1; while (j < s.length && s[j] !== '"' && s[j] !== '\n') j += s[j] === '\\' ? 2 : 1; return Math.min(j + 1, s.length); };
+  let bare = '';
+  for (let i = 0; i < text.length;) {
+    if (text[i] === '"') { const j = stringEnd(text, i); bare += text.slice(i, j); i = j; continue; }
+    if (text.startsWith('//', i)) { const j = text.indexOf('\n', i); i = j < 0 ? text.length : j; continue; } // the newline stays
+    if (text.startsWith('/*', i)) { const j = text.indexOf('*/', i + 2); bare += ' '; i = j < 0 ? text.length : j + 2; continue; }
+    bare += text[i++];
+  }
   let out = '';
-  for (let i = 0, n = s.length; i < n;) {
-    if (s[i] === '"') { let j = i + 1; while (j < n && s[j] !== '"') j += s[j] === '\\' ? 2 : 1; out += s.slice(i, j + 1); i = j + 1; }
-    else if (s[i] === '/' && s[i + 1] === '/') { while (i < n && s[i] !== '\n') i += 1; }
-    else if (s[i] === '/' && s[i + 1] === '*') { const e = s.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; }
-    else { out += s[i]; i += 1; }
+  for (let i = 0; i < bare.length;) {
+    if (bare[i] === '"') { const j = stringEnd(bare, i); out += bare.slice(i, j); i = j; continue; }
+    // a comma whose next non-blank character closes an object or array is a trailing comma
+    if (bare[i] === ',') {
+      let j = i + 1;
+      while (j < bare.length && /\s/.test(bare[j] as string)) j++;
+      if (bare[j] === '}' || bare[j] === ']') { i++; continue; }
+    }
+    out += bare[i++];
   }
   return out;
 }

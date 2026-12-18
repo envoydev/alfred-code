@@ -26,7 +26,7 @@ const ENV = (() =>
 const withRunner = (dir: string): void =>
 {
     fs.mkdirSync(path.join(dir, '.claude', 'hooks'), { recursive: true });
-    for (const f of ['secrets-run.js', 'secret-chain.mts', 'layout.mts', 'workspace-file.mts']) ((from: string, to: string) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(path.join(HOOKS, f), path.join(dir, '.claude', 'hooks', f));
+    for (const f of ['secrets-run.js', 'secret-chain.mts', 'layout.mts', 'workspace-file.mts', ...fs.readdirSync(HOOKS).filter((name) => /^(layout|workspace-file)-.+\.mts$/.test(name))]) ((from: string, to: string) => { fs.copyFileSync(from, to); const code = from.replace(/\.js$/, '-command.mts'); if (code !== from && fs.existsSync(code)) fs.copyFileSync(code, path.join(path.dirname(to), path.basename(code))); })(path.join(HOOKS, f), path.join(dir, '.claude', 'hooks', f));
 };
 const tree = (spec: Record<string, SecretFolder>): ((rel?: string) => string) => secretTree(TMP, spec, withRunner);
 const VALUES = { kid: 'kid-a1', rootA: 'root-a', rootB: 'root-b' };

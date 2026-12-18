@@ -1,0 +1,47 @@
+// guard-config-protection-types.mts - the shapes guard-config-protection-command.mts, its state cell and its parts share.
+import type { ToolInput } from './guard-config-protection-helpers.mts';
+export type Payload = { cwd?: string, session_id?: unknown, agent_id?: unknown, tool_use_id?: unknown, hook_event_name?: string, tool_name?: string, tool_input?: ToolInput, cursor_version?: unknown };
+export type WatchedFile = { abs: string, shown: string };
+export type Watched = { files: Map<string, string>, dropIns: string | null };
+export type State = { off: Set<string>, all: boolean, twins: Set<string>, core: boolean, coreOn: Set<string> | undefined, coreOff?: Set<string>, autoRun: boolean };
+export type SettingsState = State & { coreOn: Set<string>, coreOff: Set<string> };
+export type Hit = WatchedFile & { added: string[], twins: string[], all: boolean, core?: boolean, autoRun?: boolean, twinFile?: string, unread?: string, removed?: boolean, cli?: boolean };
+export type Landing = { w: string, kind: string, from?: string | null, deep?: boolean, src?: string | null, text?: string | null };
+export type LandingContext = { how?: string, carried?: (src: string) => State | null };
+export type ArchiveEntry = { type: string, read: () => string | null };
+export type PluginAct = { verb: string, id: string, scope: string, at: number };
+export type ScanTarget = { verb?: string, raw?: string, index: number, argv?: string[], what?: string };
+export type Scan = { cds: unknown, targets: ScanTarget[], expandVars: (text: string, at: number) => string };
+export type CopyPlan = { sources: string[], dest: string | null, intoDir: boolean, fileDest: boolean, recursive: boolean, parents: boolean, symbolic: boolean };
+export type ExtractPlan = { mode?: string, archive: string | null, strip: number, renamed?: boolean, absolute?: boolean, junk?: boolean, extracts?: boolean };
+export interface Shell
+{
+  heredocsOf: (command: string) => Array<{ bodyStart: number, bodyEnd: number }>;
+  quotedSpans: (text: string) => Array<[number, number]>;
+  blankHeredocs: (text: string) => string;
+  blankComments: (text: string) => string;
+  unquote: (text: string) => string;
+  isVar: (text: string) => boolean;
+  anchorAt: (cds: unknown, index: number, root: string, norm: (text: string) => string) => string | null;
+  scanShell: (command: string, options: { cwd: string, landing: boolean }) => Scan;
+  carriedScripts: (command: string, options: { cwd: string }) => Array<{ text: string }>;
+  shellWords: (text: string) => string[];
+  commandIndex: (words: string[]) => number;
+  PS_COPY: Set<string>;
+  copyPlan: (verb: string, argv: string[]) => CopyPlan;
+  psCopyPlan: (verb: string, words: string[]) => CopyPlan;
+  tarPlan: (argv: string[]) => ExtractPlan;
+  unzipPlan: (argv: string[]) => ExtractPlan;
+  isShellTool: (toolName: unknown) => boolean;
+}
+export interface Prelude
+{
+  envOf: (env: Record<string, string | undefined>, suffix: string) => string | undefined;
+  standDown: (hook: string) => boolean;
+  neverSetUp: () => boolean;
+  verdictFields: () => object;
+  askOrBlock: (input: Payload, text: string, options: { guard: string, cls: string, route?: unknown }) => unknown;
+  blockExitCode: (input: Payload, verdict: unknown) => number;
+  PROTECTIVE: Set<string>;
+  HOOK_RENAMED: Record<string, string>;
+}

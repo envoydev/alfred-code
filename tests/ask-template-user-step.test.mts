@@ -9,6 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { isolateHookSuite, verdictResult } from '../scripts/hook-test-env.mts';
+import { askBlocks } from '../scripts/ask-blocks.mts';
 
 interface AskOption { label: string; description: string }
 interface AskTemplate { where: string; question: string | undefined; options: AskOption[] }
@@ -27,8 +28,6 @@ process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
 process.chdir(TMP);
 
 const USER_STEP_DENIAL = /name the step in the reply and end the turn, or go on with other work/;
-const ASK_FENCE = /^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm;
-const askLabel = (line: string): string => { const m = line.match(/^- '(.*)' - /) || line.match(/^- '(.*)'\s*$/); return m ? m[1] ?? '' : ''; };
 
 function markdownFiles(dir: string): string[]
 {
@@ -43,16 +42,8 @@ function shippedTemplates(): AskTemplate[]
 {
     const found: AskTemplate[] = [];
     for (const file of ['stack', 'setup-plugin'].flatMap((dir) => markdownFiles(path.join(ROOT, dir))))
-        for (const match of fs.readFileSync(file, 'utf8').matchAll(ASK_FENCE))
-        {
-            const lines = (match[1] ?? '').split('\n').map((line) => line.trim()).filter(Boolean);
-            const options = lines.filter((line) => /^- '/.test(line)).map((line) =>
-            {
-                const label = askLabel(line);
-                return { label, description: line.slice(`- '${label}'`.length).replace(/^\s*-\s*/, '') };
-            });
-            found.push({ where: path.relative(ROOT, file), question: lines[0], options });
-        }
+        for (const block of askBlocks(fs.readFileSync(file, 'utf8')))
+            found.push({ where: path.relative(ROOT, file).split(path.sep).join('/'), question: block.question, options: block.options.map((o) => ({ label: o.label, description: o.why })) });
     return found;
 }
 function userStepDenial(...questions: AskTemplate[]): boolean
@@ -73,4 +64,13 @@ test('a shipped ask template is never denied as a step only the user can do (A2b
     // one call judges them all (the hook stops at the first hit); only a hit sends each template through alone, to name it
     const denied = userStepDenial(...templates) ? templates.filter((template) => userStepDenial(template)).map((template) => `${template.where}: ${(template.question ?? '').slice(0, 60)}`) : [];
     assert.deepStrictEqual(denied, []);
+});
+
+test('the commit checkpoint\'s two findings asks are shipped, marked first, and pass the hook (W3.1)', () =>
+{
+    const mine = shippedTemplates().filter((template) => template.where.includes('habits-commit-checkpoint/SKILL.md') && /BLOCKER/.test(template.question ?? ''));
+    assert.deepStrictEqual(mine.map((template) => template.options.map((o) => o.label)), [
+        ['Fix now (Recommended)', 'Commit with the findings named'],
+        ['Hold the push (Recommended)', 'Push with the findings named']]);
+    assert.strictEqual(userStepDenial(...mine), false);
 });

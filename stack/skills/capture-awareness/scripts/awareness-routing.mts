@@ -1,4 +1,5 @@
 // awareness-routing.mts - the MCP routing map and its rows, and the plugin servers they name.
+import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import type { ClaudeProbe, PluginRow, PluginSetting, RoutingEntry, RoutingMap, ServerRef, SettingsFile, Slots } from './awareness-types.mts';
@@ -100,28 +101,57 @@ export function routingRowsFor(servers: ServerRef[], map: RoutingMap, slots?: Sl
 }
 
 // `enabledPlugins` of the project's own settings, the local file winning a key both name: the rows settingsPluginState
-// took from one of the project's two files.
-function settingsPlugins(projectRoot: string): Map<string, boolean>
+// took from one of the project's two files, each with the value of the file that won (the managed files win over them).
+export function settingsPlugins(projectRoot: string, env: NodeJS.ProcessEnv = process.env, managedFile: string = managedSettingsFile(process.platform, env)): Map<string, boolean>
 {
-    return new Map([...settingsPluginState(projectRoot)].filter(([, s]) => s.own).map(([id, s]): [string, boolean] => [id, s.on]));
+    return new Map([...settingsPluginState(projectRoot, env, managedFile)].filter(([, s]) => s.own).map(([id, s]): [string, boolean] => [id, s.on]));
 }
 
-// `enabledPlugins` as the settings resolve it for this project - the account file, then the project's settings.json, then
-// its settings.local.json, the later winning - each value with the file that set it; `own` marks the project's two.
-export function settingsPluginState(projectRoot: string, env: NodeJS.ProcessEnv = process.env): Map<string, PluginSetting>
+// The managed settings file per OS (code.claude.com/docs/en/managed-settings, 'Deploy a managed settings file'), the same
+// paths capture-preferences' tools-registrations.mts gives: a copied skill cannot import across skills (managed-settings-file in meta/shared-rules.json pins the copies).
+export function managedSettingsFile(platform: string = process.platform, env: NodeJS.ProcessEnv = process.env): string
+{
+    if (platform === 'darwin') return '/Library/Application Support/ClaudeCode/managed-settings.json';
+    if (platform === 'win32') return path.win32.join(env.ProgramFiles || 'C:\\Program Files', 'ClaudeCode', 'managed-settings.json');
+    return '/etc/claude-code/managed-settings.json';
+}
+// The settings files that count for this project, in the order Claude Code gives them precedence
+// (code.claude.com/docs/en/settings, 'Settings precedence'): the account file, the project's settings.json, its
+// settings.local.json, then the managed policy - managed-settings.json first and its managed-settings.d drop-ins after it in
+// name order. `managedFile` stands in for the OS path, for a test (settings-file-order in meta/shared-rules.json pins the copies).
+function settingsFiles(projectRoot: string, env: NodeJS.ProcessEnv, managedFile: string): string[]
+{
+    const account = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');
+    const dropDir = path.join(path.dirname(managedFile), 'managed-settings.d');
+    let drops: string[] = [];
+    try { drops = fs.readdirSync(dropDir).filter((n) => n.endsWith('.json') && !n.startsWith('.')).sort().map((n) => path.join(dropDir, n)); } catch { /* none */ }
+    return [account, path.join(projectRoot, '.claude', 'settings.json'), path.join(projectRoot, '.claude', 'settings.local.json'), managedFile, ...drops];
+}
+
+// `enabledPlugins` as the settings resolve it for this project - the account file, the project's settings.json and
+// settings.local.json, then the managed file and its drop-ins, the later winning - each value with the file that set it.
+// `own` marks a plugin the project's two files name, sticky: a managed row replaces its value and file, never the mark.
+export function settingsPluginState(projectRoot: string, env: NodeJS.ProcessEnv = process.env, managedFile: string = managedSettingsFile(process.platform, env)): Map<string, PluginSetting>
 {
     const state = new Map<string, PluginSetting>();
-    const account = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');
-    const files: [string, string, boolean][] = [[account, 'account settings.json', false],
-        [path.join(projectRoot, '.claude', 'settings.json'), 'settings.json', true],
-        [path.join(projectRoot, '.claude', 'settings.local.json'), 'settings.local.json', true]];
-    for (const [file, label, own] of files)
+    const projectDir = path.join(projectRoot, '.claude');
+    for (const file of settingsFiles(projectRoot, env, managedFile))
     {
+        const inProject = path.dirname(file) === projectDir;
+        const label = inProject ? path.basename(file)
+            : file === managedFile ? 'managed-settings.json'
+            : path.basename(path.dirname(file)) === 'managed-settings.d' ? `managed-settings.d/${path.basename(file)}`
+            : 'account settings.json';
         let settings: SettingsFile | null = null;
-        try { settings = JSON.parse(readText(file) || 'null'); }
+        try { settings = JSON.parse((readText(file) || 'null').replace(/^\uFEFF/, '')); }
         catch { settings = null; }
         const map: unknown = settings && typeof settings === 'object' ? settings.enabledPlugins : null;
-        if (map && typeof map === 'object' && !Array.isArray(map)) for (const [id, on] of Object.entries(map)) state.set(String(id).split('@')[0] as string, { on: on === true, file: label, own });
+        if (map && typeof map === 'object' && !Array.isArray(map))
+            for (const [id, on] of Object.entries(map))
+            {
+                const key = String(id).split('@')[0] as string;
+                state.set(key, { on: on === true, file: label, own: (state.get(key)?.own ?? false) || inProject });
+            }
     }
     return state;
 }

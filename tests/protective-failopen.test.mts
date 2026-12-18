@@ -5,7 +5,7 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
-import { decisionOf, hooksWithout, project, reasonOf, runHook, shellCall, SESSION } from './guard-web-command-fixture.mts';
+import { decisionOf, HOOKS, hooksWithout, project, reasonOf, runHook, shellCall, SESSION } from './guard-web-command-fixture.mts';
 
 const PROTECTIVE = ['guard-protected-force-push', 'guard-catastrophic-rm', 'guard-secret-value', 'guard-web-command'];
 const THROWS = "throw new Error('the guard failed');\n";
@@ -87,6 +87,23 @@ test('the shell dispatcher entry asks when its command file did not load', () =>
     {
         const ran = runHook(path.join(hooks, 'shell-guards.js'), shellCall('ls -la', dir), dir);
         assert.strictEqual(decisionOf(ran), 'ask', ran.stderr);
+    }
+});
+
+// The dispatcher's code is split into parts (file-splits plan, task A10): a copy that lost or broke any one of them must ask like one that lost the
+// command file, never let the call through. The types part holds no code that runs (its imports are erased), so it is the one part left out.
+test('the shell dispatcher entry asks when one of its parts did not load', () =>
+{
+    const dir = project();
+    const parts = fs.readdirSync(HOOKS).filter((name) => /^shell-guards-[a-z-]+\.mts$/.test(name) && name !== 'shell-guards-types.mts');
+    assert.ok(parts.length >= 7, `the dispatcher's parts are found: ${parts.join(', ')}`);
+    for (const part of parts)
+    {
+        for (const hooks of [hooksWithout(part), hooksBroken(part, 'export const broken = ;\n')])
+        {
+            const ran = runHook(path.join(hooks, 'shell-guards.js'), shellCall('git push --force origin main', dir), dir);
+            assert.strictEqual(decisionOf(ran), 'ask', `${part}: ${ran.stderr}`);
+        }
     }
 });
 

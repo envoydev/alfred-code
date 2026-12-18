@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { isolateHookSuite, legacyBlock } from '../scripts/hook-test-env.mts';
+import { askBlocks } from '../scripts/ask-blocks.mts';
 
 isolateHookSuite({ ownTmp: true });
 
@@ -128,11 +129,7 @@ test('no skill or seat text runs a bare jq', () =>
 // ------------------------------------------------------------------ SD15 - task-solve's close and size
 
 // The `ask` blocks of a text, as { question, options: [label] }.
-const asksOf = (text: unknown): { question: string; options: string[] }[] => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) =>
-{
-    const lines = (m[1] as string).split('\n').map((l) => l.trim()).filter(Boolean);
-    return { question: lines[0] ?? '', options: lines.slice(1).map((l) => (/^- '(.*)'(?: - |$)/.exec(l) || [])[1]).filter((label): label is string => Boolean(label)) };
-});
+const asksOf = (text: unknown): { question: string; options: string[] }[] => askBlocks(String(text)).map((b) => ({ question: b.question, options: b.options.map((o) => o.label) }));
 
 // 5e550020#9: the close ask left the unpushed commit out; the user typed 'commit both and push them' in Other.
 test('5e550020#9: an unpushed commit is its own close question, Hold first and recommended', () =>

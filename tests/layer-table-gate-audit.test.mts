@@ -5,6 +5,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { PRINTED, redirectTarget, redirectTargets } from '../scripts/layer-table/rows.mts';
 import { ANS, EMIT, HOOK, TMP, UNPASTED, ask, audit, call, denied, inProject, layerAsk, own, recompute, result, run, runPost, say, table, tbl, transcriptOf, typed, verdicted, voided, walked, type AskInput, type AskResponse, type Env, type Row } from './layer-table-gate-fixture.mts';
 
 // A void Claude Code did not apply (an output it judged off-schema) still leaves its `hook_blocking_error` row carrying
@@ -199,6 +200,97 @@ test('B2: a redirected audit reads back empty whatever it holds, so its count-on
   }
   const pasted = [...rows(cmds[0], PLACEHOLDER), say('```\n 1 | rule x | MISSING | needed by baseline\n```')];
   assert.strictEqual(runPost(pasted, appliedAnswer(validateAsk), {}, oneAsk(validateAsk)).stdout, '', 'the same with the table pasted passes');
+});
+
+// W2.5: a redirected audit has no table in its result, so the void names the file that holds it and prints no block.
+test('W2.5: a redirected audit void names its file, with no printed block', () => {
+  const cmds: Array<[string, string]> = [
+    ['node "$TMP/repo/scripts/stack-select.js" --redundant --installed i.json > "$TMP/audit.out"', '$TMP/audit.out'],
+    ['node "$TMP/repo/scripts/stack-select.js" --missing --installed i.json >> "$TMP/audit.out" 2>&1', '$TMP/audit.out'],
+    ['node "$TMP/repo/scripts/stack-select.js" --missing --installed i.json 2>&1 | tee -a "$TMP/audit.out"', '$TMP/audit.out'],
+    ['node "$TMP/repo/scripts/stack-select.js" --missing --installed i.json > "$TMP/my audit.out"', '$TMP/my audit.out'],
+    ['node "$TMP/repo/scripts/stack-select.js" --redundant --installed i.json &> audit.out', 'audit.out'],
+  ];
+  for (const [cmd, file] of cmds) {
+    for (const body of cmd.includes('tee') ? ['', PLACEHOLDER] : ['', PLACEHOLDER, 'exit 0']) {
+      const r = runPost([typed('/alfred-code:validate'), redirected(cmd), result('t1', body)], appliedAnswer(validateAsk), {}, oneAsk(validateAsk));
+      assert.ok(voided(r), `${cmd} / ${JSON.stringify(body)}`);
+      assert.ok(r.out.reason.includes(file), `names ${file}: ${r.out.reason}`);
+      assert.match(r.out.reason, /fenced block/);
+      assert.ok(!r.out.reason.includes(PRINTED), 'no printed block');
+      assert.ok(!r.out.reason.includes('exit 0') && !r.out.reason.includes(PLACEHOLDER), 'no exit-code or placeholder text in the reason');
+    }
+  }
+});
+
+test('W2.5: redirectTarget names the first stdout file word, null when there is none', () => {
+  assert.strictEqual(redirectTarget('a --x > "$TMP/o.out" 2>&1'), '$TMP/o.out');
+  assert.strictEqual(redirectTarget('a 2>/dev/null >> o.out'), 'o.out');
+  assert.strictEqual(redirectTarget('a 1> o.out'), 'o.out');
+  assert.strictEqual(redirectTarget('a &> o.out'), 'o.out');
+  assert.strictEqual(redirectTarget('a | tee -a o.out'), 'o.out');
+  assert.deepStrictEqual(redirectTargets('a > "x y.out"\nb >> \'z.out\' | tee -a w.out > /dev/null > NUL'), ['x y.out', 'z.out', 'w.out']);
+  for (const none of ['a', 'a 2>&1', 'a 2> err.txt', '', 'a >', 'a | tee', 'a > /dev/null', 'a > NUL']) assert.strictEqual(redirectTarget(none), null, none);
+});
+
+test('W2.5: a battery of audits in one call names every file; the line asks for rows with a capital state word', () => {
+  const sel = 'node "$TMP/repo/scripts/stack-select.js"';
+  const battery = [`${sel} --redundant --installed i.json > "$TMP/redundant.out"`, `${sel} --missing --installed i.json > "$TMP/missing.out"`,
+    `${sel} --evidence-gaps --installed i.json > "$TMP/evidence.out"`, `${sel} --judgment j.json --installed i.json > "$TMP/judgment.out"`].join('\n');
+  const rows = [typed('/alfred-code:validate'), redirected(battery), result('t1', PLACEHOLDER)];
+  const r = runPost(rows, appliedAnswer(validateAsk), {}, oneAsk(validateAsk));
+  assert.ok(voided(r));
+  for (const f of ['redundant', 'missing', 'evidence', 'judgment']) assert.ok(r.out.reason.includes(`$TMP/${f}.out`), `names ${f}.out`);
+  assert.match(r.out.reason, /MISSING: <row>/);
+  const asked = [...rows, say('```\nMISSING: rule alfred-x - needed by baseline\nREDUNDANT: agent wpf-implementer - owned by wpf\n```')];
+  assert.strictEqual(runPost(asked, appliedAnswer(validateAsk), {}, oneAsk(validateAsk)).stdout, '', 'a paste written as the line asks passes');
+  const raw = [...rows, say('```\nmissing: rule alfred-x - needed by baseline\n```')];
+  assert.ok(voided(runPost(raw, appliedAnswer(validateAsk), {}, oneAsk(validateAsk))), 'the raw lowercase paste stays void');
+});
+
+// The word the line asks for, per audit, and a row pasted as the line asks. AUDIT_PROOF stays as it is, so each word is one it accepts.
+const SEL = 'node "$TMP/repo/scripts/stack-select.js"';
+const AUDITS: Array<{ flag: string; cmd: string; word: string; rows: string[]; raw: string[]; other: string }> = [
+  { flag: 'redundant', cmd: `${SEL} --redundant --installed i.json > "$TMP/redundant.out"`, word: 'REDUNDANT', rows: ['REDUNDANT: agent wpf-implementer - owned by wpf, not detected'], raw: ['redundant: agent wpf-implementer - owned by wpf, not detected'], other: 'JUDGMENT-DROP: <row>' },
+  { flag: 'missing', cmd: `${SEL} --missing --installed i.json > "$TMP/missing.out"`, word: 'MISSING', rows: ['MISSING: rule alfred-x - needed by baseline, not installed'], raw: ['missing: rule alfred-x - needed by baseline, not installed'], other: 'JUDGMENT-DROP: <row>' },
+  { flag: 'evidence-gaps', cmd: `${SEL} --evidence-gaps --installed i.json > "$TMP/evidence.out"`, word: 'MISSING', rows: ['MISSING: skill npm - package.json, not installed'], raw: ['evidence-missing: skill npm - package.json, not installed'], other: 'JUDGMENT-DROP: <row>' },
+  { flag: 'judgment', cmd: `${SEL} --judgment j.json --installed i.json > "$TMP/judgment.out"`, word: 'JUDGMENT-DROP', rows: ['JUDGMENT-DROP: overlap skill a, skill b', 'JUDGMENT-DROP: dormant skill c'], raw: ['overlap: skill a, skill b', 'dormant: skill c'], other: 'REDUNDANT: <row>' },
+];
+test('W2.5: for each audit alone and the whole battery, a paste written as the line asks passes; the raw paste stays void', () => {
+  const sets = [...AUDITS.map((a) => [a]), AUDITS];
+  for (const set of sets) {
+    const rows = [typed('/alfred-code:validate'), redirected(set.map((a) => a.cmd).join('\n')), result('t1', PLACEHOLDER)];
+    const r = runPost(rows, appliedAnswer(validateAsk), {}, oneAsk(validateAsk));
+    assert.ok(voided(r));
+    const label = set.map((a) => a.flag).join('+');
+    for (const a of set) assert.ok(r.out.reason.includes(`${a.word}: <row>`), `${label}: the line gives ${a.word} for ${a.flag}`);
+    if (set.length === 1) assert.ok(!r.out.reason.includes(set[0]?.other ?? ''), `${label}: no word of another audit`);
+    const pasted = [...rows, say('```\n' + set.flatMap((a) => a.rows).join('\n') + '\n```')];
+    assert.strictEqual(runPost(pasted, appliedAnswer(validateAsk), {}, oneAsk(validateAsk)).stdout, '', `${label}: pasted as the line asks`);
+    const raw = [...rows, say('```\n' + set.flatMap((a) => a.raw).join('\n') + '\n```')];
+    assert.ok(voided(runPost(raw, appliedAnswer(validateAsk), {}, oneAsk(validateAsk))), `${label}: the raw paste stays void`);
+  }
+});
+
+test('W2.5: a tee that printed its table keeps the printed void; the null device is no file', () => {
+  const rows = 'redundant: agent wpf-implementer - owned by wpf, not detected';
+  const tee = redirected('node "$TMP/repo/scripts/stack-select.js" --redundant --installed i.json | tee "$TMP/r.out"');
+  const r = runPost([typed('/alfred-code:validate'), tee, result('t1', rows)], appliedAnswer(validateAsk), {}, oneAsk(validateAsk));
+  assert.ok(voided(r));
+  assert.ok(r.out.reason.includes(rows) && r.out.reason.includes(PRINTED), 'the table is printed as today');
+  const dev = redirected('node "$TMP/repo/scripts/stack-select.js" --redundant --installed i.json > /dev/null');
+  const d = runPost([typed('/alfred-code:validate'), dev, result('t1', rows)], appliedAnswer(validateAsk), {}, oneAsk(validateAsk));
+  assert.ok(!d.out || !d.out.reason.includes('/dev/null'), 'the null device is no file');
+});
+
+test('W2.5: a stdout audit still prints its table, and a 2>&1-only audit is no redirect', () => {
+  const rows = 'redundant: agent wpf-implementer - owned by wpf, not detected';
+  const r = runPost([typed('/alfred-code:validate'), auditPrinted('redundant'), result('t1', rows)], appliedAnswer(validateAsk), {}, oneAsk(validateAsk));
+  assert.ok(voided(r));
+  assert.ok(r.out.reason.includes(rows), 'the table is printed');
+  const both = runPost([typed('/alfred-code:validate'), redirected('node "$TMP/repo/scripts/stack-select.js" --redundant --installed i.json 2>&1'), result('t1', rows)], appliedAnswer(validateAsk), {}, oneAsk(validateAsk));
+  assert.ok(voided(both));
+  assert.ok(both.out.reason.includes(rows), '2>&1 alone prints as today');
 });
 
 test('B2: stderr-only redirects do not make an audit a redirected one', () => {

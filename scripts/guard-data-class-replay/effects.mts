@@ -55,18 +55,9 @@ function isTracked(file: string): boolean {
   return git(judges.trackedArgv(file), path.dirname(file), GIT_OK_STATUSES.tracked).kind === GIT_KIND.ok;
 }
 
-function readHead(file: string): string | undefined {
-  let fd: number | undefined;
-  try {
-    fd = fs.openSync(file, 'r');
-    const buffer = Buffer.alloc(judges.HEAD_BYTES);
-    const count = fs.readSync(fd, buffer, 0, buffer.length, 0);
-    return buffer.subarray(0, count).toString('utf8');
-  } catch {
-    return undefined;
-  } finally {
-    if (fd !== undefined) fs.closeSync(fd);
-  }
+// The guard's own read, at the guard's head size: one reading of a file head, never a second copy (S21-3).
+export function readHead(file: string): string | undefined {
+  return judges.readHead(file, judges.HEAD_BYTES);
 }
 
 function judgeRead(file: string): { branch: string; ext: string; bytes: number } | null {

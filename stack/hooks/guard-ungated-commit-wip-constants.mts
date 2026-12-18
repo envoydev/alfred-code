@@ -37,6 +37,8 @@ export const REPO_FLAG_RE = /^--repo(?:=|$)/;
 export const REPO_FLAG = '--repo';
 export const REPO_FLAG_EQUALS = '--repo=';
 export const PUSH_VALUE_FLAGS = ['-o', '--push-option', '--repo', '--receive-pack', '--exec'];
+// `-o<value>`: the short value flag with its value stuck on, whose letters are no flags (`-odraft` is not a delete).
+export const PUSH_VALUE_CLUSTER = /^-o.+/;
 // The forms a ref word takes: `refs/heads/<name>`, `refs/remotes/<remote>/<name>`, a revision suffix (`~2`, `^`), a tag ref.
 export const HEADS_PREFIX = 'refs/heads/';
 export const REMOTES_PREFIX_RE = /^refs\/remotes\/[^/]+\//;

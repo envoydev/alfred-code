@@ -1,0 +1,20 @@
+// shell-guards-types.mts - the shapes of shell-guards-command.mts and its parts: a guard's result, a verdict, the payload and the hook output a guard prints.
+// Types only; nothing here runs.
+
+
+export interface Verdict { decision: string; cls?: string | undefined; route: string }
+export interface GuardResult { guard: string; code: number; stdout: string; stderr: string; missing?: boolean; swallowed?: boolean; error?: unknown; verdict?: Verdict | null }
+export interface OwnChecks { stdin: Buffer; results: GuardResult[] }
+export interface Payload { tool_name?: string; tool_input?: Record<string, unknown> | null; cwd?: string; session_id?: string; hook_event_name?: string; agent_id?: string; agent_type?: string; tool_use_id?: string; permission_mode?: string; cursor_version?: string; [key: string]: unknown }
+export interface WiringRow { file?: unknown; matcher?: unknown; args?: unknown }
+export interface LedgerFields { mode?: string; kind?: string; reason?: string; agent?: string | null; tool_use_id?: string | null; detail?: Record<string, unknown> }
+export interface SeatWrite { what: string; matched: string }
+export type ShellWrites = typeof import('./shell-writes.mts');
+export type GitRead = NonNullable<ReturnType<ShellWrites['gitText']>>;
+export interface Word { name: string; argv: string[] }
+export interface Hso { permissionDecision?: string | undefined; permissionDecisionReason?: string | undefined; additionalContext?: string | undefined; updatedInput?: Record<string, unknown> | undefined; hookEventName?: string | undefined }
+export interface HookJson { hookSpecificOutput?: Hso; systemMessage?: string; decision?: string; reason?: string }
+export interface Context { text: string; asked: boolean }
+export interface Combined { code: number; stdout: string; stderr: string }
+export interface VerdictRecord { decision?: string; cls?: string; route?: unknown }
+export type Prelude = typeof import('./hook-prelude.mts');

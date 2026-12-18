@@ -7,6 +7,10 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { toolsLib } from '../stack/hooks/preferences-session-base.mts';
+import { scopeOf } from '../stack/hooks/preferences-session-docs.mts';
+import { deadScopeRows } from '../stack/hooks/docs-session-finish.mts';
+import { docsSessionState } from '../stack/hooks/docs-session-state.mts';
 import { GIT, HOOKS, PERSONAL, PERSONAL_PREFS, PREFS, PROJECT, bash, denied, edit, hookAsync, out, pre, project, pushed, reason, sid, start2, type HookRun, type Payload, partsOf } from './preferences-session-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });
@@ -118,7 +122,7 @@ test('PF-4: with no seed beside the hook (a copy route without the skill), only 
     {
         const dir = path.join(p.root, '.claude', 'hooks');
         fs.mkdirSync(dir, { recursive: true });
-        for (const f of ['preferences-session.js', 'preferences-session-command.mts', ...partsOf('preferences-session'), 'layout.mts', 'workspace-file.mts', 'shell-writes.mts', 'hook-prelude.mts']) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
+        for (const f of ['preferences-session.js', 'preferences-session-command.mts', ...partsOf('preferences-session'), 'layout.mts', 'workspace-file.mts', ...fs.readdirSync(HOOKS).filter((name) => /^(layout|workspace-file)-.+\.mts$/.test(name)), 'shell-writes.mts', ...partsOf('shell-writes'), ...fs.readdirSync(HOOKS).filter((name) => name.startsWith('hook-prelude'))]) fs.copyFileSync(path.join(HOOKS, f), path.join(dir, f));
         const text = reason(p.hook(bash('git commit -m x', sid()), {}, path.join(dir, 'preferences-session.js')));
         const othersAt = text.indexOf('The other entries');
         assert.ok(othersAt > text.indexOf('Do NOT commit or push'), text);
@@ -176,6 +180,25 @@ test('B2-X1: a filesystem server\'s write_file, edit_file and move_file take the
         }
         assert.ok(!denied(p.hook(pre('mcp__filesystem__edit_file', { path: 'src/app.ts', edits: [], dryRun: true }, sid()))), 'a dry run writes nothing');
         assert.ok(!denied(p.hook(pre('mcp__filesystem__read_text_file', { path: 'src/app.ts' }, sid()))), 'a read is no edit');
+    }
+    finally { p.rm(); }
+});
+
+// batch 74 (audit 2026-12-04): append_file writes its `path`; copy_file writes its `destination` and only reads its source.
+test('batch 74: append_file takes the first-edit hold on its path, copy_file on its destination only', () =>
+{
+    const p = project();
+    try
+    {
+        const appended = p.hook(pre('mcp__filesystem__append_file', { path: 'src/app.ts', content: 'x' }, sid())); // mcp-fixture
+        assert.ok(denied(appended), 'append_file is held');
+        assert.match(reason(appended), /src\/app\.ts/, 'the hold names the appended path');
+        const copied = p.hook(pre('mcp__filesystem__copy_file', { source: 'src/app.ts', destination: 'src/copy.ts' }, sid())); // mcp-fixture
+        assert.ok(denied(copied), 'copy_file is held');
+        assert.match(reason(copied), /src\/copy\.ts/, 'the hold names the destination');
+        assert.doesNotMatch(reason(copied), /src\/app\.ts/, 'a copy reads its source: holding it would be a false edit hold');
+        assert.ok(!denied(p.hook(pre('mcp__filesystem__copy_file', { source: 'src/app.ts' }, sid()))), 'a copy with no destination writes nothing'); // mcp-fixture
+        assert.ok(!denied(p.hook(pre('mcp__filesystem__append_file', { content: 'x' }, sid()))), 'an append with no path writes nothing'); // mcp-fixture
     }
     finally { p.rm(); }
 });
@@ -252,4 +275,22 @@ test('PF-10: a session started in a subfolder finds the project\'s docs', () =>
         assert.ok(!fs.existsSync(path.join(sub, '.alfred')), 'nothing is written under the subfolder');
     }
     finally { p.rm(); }
+});
+
+// S85-2 (audit 2026-12-04): three of the four product sites load a capture-preferences module inside try/catch, so a target that
+// does not load turns into a silent null. This test reads the loaded result, so a wrong target is red here and nowhere else.
+test('S85-2: the hook-side readers load their capture-preferences modules', () =>
+{
+    const lib = toolsLib();
+    assert.ok(lib, 'the tools module loads');
+    for (const name of ['toolsLine', 'suggestOnce', 'markSuggested', 'pluginAgentFile', 'wantsSuggest', 'memoryMode', 'jobOrder', 'memoryStartLine'] as const)
+        assert.strictEqual(typeof lib[name], 'function', `toolsLib().${name} is a function the hook calls`);
+    const parts = scopeOf('src/**');
+    assert.strictEqual(parts.length, 1, 'a null reader returns no matcher');
+    assert.ok(parts[0]?.('src/a.ts'), 'the matcher reads the glob');
+    deadScopeRows.load();
+    const reader = docsSessionState.prefsReader;
+    assert.ok(reader, 'the docs gate loads its reader');
+    assert.strictEqual(typeof reader.deadScopes, 'function');
+    assert.strictEqual(typeof reader.scopeOf, 'function');
 });

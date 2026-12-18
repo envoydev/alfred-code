@@ -5,7 +5,7 @@ description: "Use when an 'alfred-code: scoring' line is in context and a plan, 
 
 # Output scoring - grade before release
 
-A drafted output is graded by a fresh, read-only output-scoring seat that never saw the conversation, against the rubric of its kind, and released only when `scripts/scorecard.js` says it passed. The script does every sum, every verdict and every next move; the model writes the draft and TASK, dispatches the grader and does what the script prints. The level is a target, not a wall: when the draft cannot reach it, the user decides - and under auto-run the run accepts it, marked, after one fix pass.
+A drafted output is graded by a fresh, read-only output-scoring seat that never saw the conversation, against the rubric of its kind, and released only when `scripts/scorecard.js` says it passed. The script does every sum, every verdict and every next move; the model writes the draft and TASK, dispatches the grader and does what the script prints. The level is a target, not a wall: when the draft cannot reach it, the user decides - and under auto-run the run accepts it, marked, after one fix pass - with the floor it revises, then keeps it withheld.
 
 ## When to use
 
@@ -29,7 +29,7 @@ S="${CLAUDE_SKILL_DIR}/scripts/scorecard.js"
 node "$S" start --root "${CLAUDE_PROJECT_DIR}" --session "${CLAUDE_SESSION_ID}" --slug <slug> --output <output>
 ```
 
-Read the settings off the injected line and pass them to `start` and to every `next` (the `grade` call takes `--level` alone): `--level <n>` is the number after `scoring`; `--end rounds --rounds <r>` where it says `rounds <r>`; `--end level --stall <s>` where it says `level <s>`. The script defaults to rounds 3 where none is passed.
+Read the settings off the injected line and pass them to `start` and to every `next` (the `grade` call takes `--level` alone): `--level <n>` is the number after `scoring`; `--end rounds --rounds <r>` where it says `rounds <r>`; `--end level --stall <s>` where it says `level <s>`. The script defaults to rounds 3 where none is passed. A level the user states as a minimum ('90 is the minimum') is pointed at the `floor` word: `/alfred-code:mode:scoring on <level> floor`.
 
 Every later call passes the same `--root`, `--session` and `--slug`.
 
@@ -39,7 +39,7 @@ Every later call passes the same `--root`, `--session` and `--slug`.
 4. Write the draft with the Write tool to the printed `draft:` path - round 0 the original, each later round the revision.
 5. Dispatch ONE new output-scoring seat per grade, exactly as the roster spells it - never a fork, never resumed, never told an earlier score, a finding or that this is a revision, and a brief names no file of the plan folder but the draft. The brief names the `task.md` path, the `inputs.md` path, the rubric path, the draft path, the seat's return format, and as its last line `score-file: <the printed score-file path>`. The hand-back hook writes the score file with its seal; never write or edit one. In an interactive session the seat runs in the background: the turn that dispatches it ends with the one line `Scoring <output> - the grader is running` and releases nothing; the loop resumes at the completion notification, and a message the user types meanwhile is answered without releasing the output. A seat that returns in the foreground hands its report back in the same turn: go on to step 6.
 6. `node "$S" grade <score file> --output <output> --level <n>`, the level from the injected line. Exit 2 (malformed) or 3 (no seal, or a broken one) is a failed grade: the Fallback's retry.
-7. `node "$S" next --root ... --session ... --slug <slug> --level <n> --rounds <r>` (or `--end level --stall <s>`), plus `--auto` whenever auto-run is on - the line names auto-run, or an `auto-run: on` line is in context - and do exactly what its first line says:
+7. `node "$S" next --root ... --session ... --slug <slug> --level <n> --rounds <r>` (or `--end level --stall <s>`), plus `--auto` whenever auto-run is on - the line names auto-run, or an `auto-run: on` line is in context - plus `--floor` where the injected line names `floor`, and `--spend <the grader's total tokens from the Agent result's usage line>` when the result carries one; else leave `--spend` out, never guess one; then do exactly what its first line says:
    - `release <id>` - the pass below; where a `Fix before release:` line follows, step 8 first, ungraded;
    - `revise` - step 8, then `start` again (a new round), step 4 and step 5; a `From:` line under it names an earlier, higher-scoring draft and its findings - the revision starts from that draft and those findings, never the lower last one;
    - `fix <id>` - step 8 over the findings its `Fixable:` line names, then `start` (a new round), step 4 and step 5;
@@ -63,7 +63,7 @@ The outputs, their producers, rubrics, runs and docs are the table in `reference
 
 ## Release and withhold
 
-- `release`: the output goes where it goes today - the plan file to its path, the verdict into the findings file and the reply, the plan or the answer into the reply - followed by the `Scored:` line `next` printed and, when it printed one, the `Open:` line. After a fix, what goes out is the draft at the path its `Fix:` line names, and that line follows the others. A SELF grade never passes, so it never reaches `release` on its own: the user's accept releases it, and under auto-run `next` recommends `accept`, which releases it marked SELF.
+- `release`: the output goes where it goes today - the plan file to its path, the verdict into the findings file and the reply, the plan or the answer into the reply - followed by the `Scored:` line `next` printed and, when it printed one, the `Open:` line. After a fix, what goes out is the draft at the path its `Fix:` line names, and that line follows the others. A SELF grade never passes, so it never reaches `release` on its own: the user's accept releases it, and under auto-run, without the floor, `next` recommends `accept`, which releases it marked SELF.
 - A `Fix before release:` line under `release` (a pass with MATERIAL or MINOR findings) lists them as `<severity> <title>`. Apply one UNGRADED fix pass to the draft before it goes out - step 8's dispositions, no new `start`, no new grade - and the reply's `Open:` line becomes `Fixed after the last grade: <the findings, each fixed or rejected with its evidence>`. Nothing is asked.
 - `ask-continue` / `withhold-final`: nothing is released or acted on - the plan file is not written to its real path, the work does not start, a flow does not route on the report, a pick's or an upgrade's ask is not put. The reply holds the `Scored: ... NOT PASSED ...` line `next` printed, then ONE AskUserQuestion call of at most 4 questions (plain-text options where the harness lacks the tool): the continue question first, then the open BLOCKERs, then the MATERIALs in rank order, one question each. Findings past the fourth are listed in the reply one line each with their fix, and go into `answers.md` as `recommended fix applied` unless the user's Other text says otherwise.
 
@@ -79,7 +79,7 @@ The <output> scored <S>/100 (level <n>); the next revision can reach at most <ce
 
 - The option `next`'s `recommend` word names is the one marked `(Recommended)` and listed first; never pick it yourself.
 - 'Answer the open decisions' is left out in attempt 2 and under auto-run. On `withhold-final` the one question offers 'Accept it at <S>, marked' and 'Keep it withheld' only.
-- Under auto-run (`--auto` on `next`) no question is put: `next` recommends `accept` at every stop, a BLOCKER open or a SELF grade included, and prints a `Fix before release:` line with every finding of the best round under its withheld lines. Apply the ungraded fix pass to the best draft, run `decide --choice accept`, then `next`: the release is marked `accepted below the level` (SELF where the grade was). The reply's `Open:` line reads `Open: none`, followed by `Fixed after the last grade: <each finding - fixed | rejected: the evidence>`; never copy the graded `Open:` line of an accepted release. A finding with no honest fix (every path is a guess): run `decide --choice keep` instead, the output stays withheld, and the reply names it as failed work.
+- Under auto-run (`--auto` on `next`) no question is put: without the floor `next` recommends `accept` at every stop, a BLOCKER open or a SELF grade included, and prints a `Fix before release:` line with every finding of the best round under its withheld lines. Apply the ungraded fix pass to the best draft, run `decide --choice accept`, then `next`: the release is marked `accepted below the level` (SELF where the grade was). The reply's `Open:` line reads `Open: none`, followed by `Fixed after the last grade: <each finding - fixed | rejected: the evidence>`; never copy the graded `Open:` line of an accepted release. A finding with no honest fix (every path is a guess): run `decide --choice keep` instead, the output stays withheld, and the reply names it as failed work. With the floor, `next` recommends `revise` or `keep` instead and prints no `Fix before release:` line: run `decide --choice <that word>`, then `next`; a `keep` is failed work, named in the reply.
 
 Each finding question, BLOCKERs first, at most three:
 
@@ -112,4 +112,4 @@ A pass is released at once; there is no offer and no ask (it was one until 2026-
 - A score file the author wrote with no `self:` line, or a total in the reply the script did not print.
 - A revise after `next` printed an ask, or an option marked `(Recommended)` that `next` did not name.
 - A plan file written or an output sent while `next` printed a `Fix before release:` line the draft never took, or a reply whose `Open:` line still lists findings that were fixed.
-- A `--auto` stop that put a question, kept the draft withheld on a BLOCKER or a SELF grade with an honest fix, or accepted one whose finding had no honest fix.
+- A `--auto` stop that put a question, kept the draft withheld on a BLOCKER or a SELF grade with an honest fix (a `keep` at the floor is no skip), or accepted one whose finding had no honest fix.

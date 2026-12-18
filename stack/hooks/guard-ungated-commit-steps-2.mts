@@ -1,0 +1,397 @@
+// guard-ungated-commit-steps-2.mts - the nested functions of `main`, lifted to module scope; each takes the call's context first.
+// A part of guard-ungated-commit-command.mts, whose `main` it was lifted out of (Rule L). It holds no state of its own: the context of one call carries it. What the hook is for: see the command file head.
+import fs from 'node:fs';
+import type { Answer, PendingReceipt, Proof, ReceiptCall, ScanCall } from './guard-ungated-commit-types.mts';
+import { TRANSCRIPT_SCAN_MAX, WAIVER_WORDS, harnessRow, normQuote, prelude } from './guard-ungated-commit-receipts.mts';
+import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
+import { receiptRead, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
+
+export function transcriptScan(ctx: UngatedCommitContext) {
+  if (ctx._scan) return ctx._scan;
+  // ran: the bare name of every skill run - the model's Skill call or the user's typed slash command; reviews: when each
+  // review started (ms); reviewSeat: a verifier or reviewer seat reported; codeReviews: when each review of the CODE
+  // started (the plan review left out) and what it covered (null: the whole change); answers: each AskUserQuestion
+  // answer, its labels and when it landed; done: the tool_use ids of the review calls that counted; typedDone: when each
+  // typed review that counted started.
+  ctx._scan = { ran: new Set(), labels: new Set(), typed: [], typedRaw: [], reviews: [], reviewSeat: false, codeReviews: [], answers: [], refused: new Set(),
+    done: new Set(), typedDone: [], unprovenFindings: [], unprovenAt: [] };
+  const tp = ctx.payload.transcript_path;
+  if (!tp) return ctx._scan;
+  // A Skill or seat call counts once the scan is done, and only when its result was no error: a call another hook
+  // refused, or a skill that does not exist, still leaves its tool_use row (a fifth side note, 2026-10-22: the
+  // fresh-session gate refused review-code late in a session, and that call passed for the review). A review SEAT counts
+  // only once it reported (a seventh side note; the user's ruling 'Seats must finish', 2026-10-22): a foreground seat's
+  // result row is its report; a background one's is a launch notice (`toolUseResult.status: async_launched`), so it
+  // counts at its `<task-notification>` naming its `<tool-use-id>` with `<status>completed</status>`. A review SKILL, the
+  // model's call or the user's typed command, counts once its result line followed it (the user's 'Fix ALL left gaps',
+  // 2026-10-22: a Skill review counted once it launched) - hook-prelude.mts REVIEW_PROOF, in the model's own text or in the
+  // report of a seat dispatched after the call (review-code and review-security hand a large change to one).
+  const calls: ScanCall[] = [];
+  const proofs: Proof[] = [];
+  const seatIds = new Set();
+  const seatDone = new Set();
+  const agentAt = new Map();
+  // when each Agent / Task call reported: a foreground result that is neither an error nor a launch notice, or a
+  // background seat's completed notification
+  const agentDoneAt = new Map();
+  // A text block is one proof however many result lines it holds: a report's `**Findings:**` header and its closing
+  // `Findings:` line are one review's (2026-11-04: counting every line let one report close two reviews).
+  const proofsIn = (text: string, at: number, after = 0) => {
+    for (const [kind, re] of Object.entries(ctx.REVIEW_PROOF)) if (re.test(text)) proofs.push({ at, kind, after });
+  };
+  const textOf = (c: unknown) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (p && typeof p.text === 'string' ? p.text : '')).join('\n') : '');
+  // The checkpoint's receipt writer is a result line too (2026-11-04, the commit-path A/B's smoke: in 4 of 4 runs the
+  // reviews' reports stayed in thinking, stored empty, and no Findings line reached the transcript whatever the refusal
+  // said). The call counts when it runs `node <receipt.js> commit` with a `--findings` value and no `--dry-run` - the
+  // script named by its path, or by a variable the same command set to that path (`R=".../receipt.js"` then
+  // `node "$R" commit`, the shape every smoke run used). The write is proven by the writer's own `wrote ...COMMIT-GATE`
+  // line, or by the COMMIT-GATE file's time inside the call's window - its call row minus 2s to its result row plus 2s (a
+  // pipe or a redirect cut the line from 22 of 118 measured calls; 3.12, D3). It closes each open review whose result
+  // line is Findings (never a loop's Outcome) that it speaks for - the two reviews of the code always, the security
+  // review when the command names it or carries --security, the plan review when the command names it (D2) - unless a
+  // seat sent after that review had not reported before the call. An echo, another script, or a call with neither proof
+  // is no receipt.
+  const RECEIPT_RUN = /(?:^|[;&|(\n])[ \t]*(?:[A-Za-z_]\w*=(?:"[^"\n]*"|'[^'\n]*'|[^\s;&|]*)[ \t]+)*(?:[^\s;&|"']*[\\/])?node(?:\.exe)?(?:[ \t]+-[^\s;&|]*)*[ \t]+("[^"\n]*"|'[^'\n]*'|[^\s;&|"']+)(?:[ \t]|\\\r?\n)+commit(?=[\s;&|]|$)/g;
+  const receiptCommit = (cmd: unknown) => {
+    if (typeof cmd !== 'string' || !/(?:^|\s)--findings(?:=|\s+)\S/.test(cmd) || /(?:^|\s)--dry-run\b/.test(cmd)) return false;
+    for (const m of cmd.matchAll(RECEIPT_RUN)) {
+      const script = (m[1] as string).replace(/^(["'])(.*)\1$/, '$2');
+      if (/(?:^|[\\/])receipt\.js$/.test(script)) return true;
+      const v = /^\$(?:\{(\w+)\}|(\w+))$/.exec(script);
+      const name = v && (v[1] || v[2]);
+      if (name && new RegExp(`(?:^|[\\s;&|(])\\$?${name}[ \\t]*=[ \\t]*(["']?)[^\\n;"']*receipt\\.js\\1(?=[\\s;&|]|$)`).test(cmd)) return true;
+    }
+    return false;
+  };
+  const receiptPending: Map<string, PendingReceipt> = new Map();
+  const receiptCalls: ReceiptCall[] = [];
+  const receipts: Array<{ at: number, receipt: boolean, speaks: Set<string> }> = [];
+  let rowNo = 0;
+  let fd;
+  try {
+    const size = fs.statSync(tp).size;
+    fd = fs.openSync(tp, 'r');
+    let pos = Math.max(0, size - TRANSCRIPT_SCAN_MAX);
+    let carry = pos > 0 ? null : '';
+    const CHUNK = 4 * 1024 * 1024;
+    const buf = Buffer.alloc(CHUNK);
+    const tsOf = (row: { timestamp?: string } | null | undefined) => { const t = Date.parse(((row && row.timestamp) as string)); return Number.isFinite(t) ? t : 0; };
+    const onLine = (line: string) => {
+      // each row's place in the transcript, a block's place inside its row
+      const at = ++rowNo * 1000;
+      if (line.length < 1024 * 1024 && (/"name"\s*:\s*"(?:Skill|Agent|Task)"/.test(line) || line.includes('"answers"')
+        || (/"type"\s*:\s*"assistant"/.test(line) && /Findings|Outcome|receipt\.js/.test(line)))) {
+        let row = null;
+        try { row = JSON.parse(line); } catch { row = null; }
+        const c = row && row.message && row.message.content;
+        if (row && row.type === 'assistant' && Array.isArray(c)) {
+          c.forEach((b, i) => {
+            if (!b) return;
+            if (b.type === 'text' && typeof b.text === 'string') proofsIn(b.text, at + i);
+            if (b.type !== 'tool_use' || !b.input) return;
+            if ((b.name === 'Bash' || b.name === 'PowerShell') && b.id && receiptCommit(b.input.command)) receiptPending.set(String(b.id), { at: at + i, ts: tsOf(row), cmd: String(b.input.command) });
+            if (/^(?:Agent|Task)$/.test(b.name) && b.id) agentAt.set(String(b.id), at + i);
+            const named = b.name === 'Skill' ? String(b.input.skill || b.input.command || '') : /^(?:Agent|Task)$/.test(b.name) ? String(b.input.subagent_type || '') : '';
+            if (!named) return;
+            const ts = tsOf(row);
+            const base = row.cwd || ctx.projectDir || ctx.root;
+            const seat = b.name !== 'Skill' && ctx.REVIEW_SEAT.test(named);
+            const review = b.name === 'Skill' && ctx.REVIEW_SKILL.test(named.trim()) ? ctx.reviewKind(named) : null;
+            if (seat && b.id) seatIds.add(String(b.id));
+            calls.push({ id: b.id ? String(b.id) : '', at: at + i, seat, review, ts, apply: () => {
+              if (b.name === 'Skill') ctx._scan.ran.add(ctx.bareSkill(named));
+              if (seat) { ctx._scan.reviews.push(ts); ctx._scan.reviewSeat = true; ctx._scan.codeReviews.push({ ts, targets: ctx.briefTargets(b.input.prompt, base) }); }
+              if (review) ctx._scan.reviews.push(ts);
+              if (review && review !== 'verify-plan') ctx._scan.codeReviews.push({ ts, targets: ctx.reviewTargets(named, b.input.args, base), args: String(b.input.args || ''), base });
+            } });
+          });
+        }
+        const answers = row && row.toolUseResult && row.toolUseResult.answers;
+        if (answers && typeof answers === 'object') {
+          const labels = [];
+          for (const a of Object.values(answers)) for (const one of [a, ...String(a).split(/,\s*/)]) if (normQuote(one)) labels.push(normQuote(one));
+          if (labels.length) ctx._scan.answers.push({ ts: tsOf(row), labels, text: Object.values(answers).map(String).join(', '),
+            user: (() => { try { return prelude().byUser(row) === true; } catch { return false; } })() });   // D25: who gave it
+        }
+      }
+      // a seat's own result: a review seat's report, unless it is a background seat's launch notice (a report past 1MB
+      // is no notice), and any seat's report may carry a Skill review's result line
+      if (agentAt.size && line.includes('"tool_result"')) {
+        for (const id of new Set([...line.matchAll(/"tool_use_id"\s*:\s*"([^"]+)"/g)].map((m) => (m[1] as string)))) {
+          const sentAt = agentAt.get(id);
+          if (sentAt === undefined) continue;
+          if (line.length >= 1024 * 1024) { if (seatIds.has(id)) seatDone.add(id); if (!agentDoneAt.has(id)) agentDoneAt.set(id, at); continue; }
+          let row = null;
+          try { row = JSON.parse(line); } catch { row = null; }
+          const c = row && row.message && row.message.content;
+          const own = Array.isArray(c) && c.find((x) => x && x.type === 'tool_result' && String(x.tool_use_id) === id);
+          if (!own || own.is_error === true) continue;
+          const text = textOf(own.content);
+          if ((row.toolUseResult && row.toolUseResult.status === 'async_launched') || /^\s*Async agent launched/.test(text)) continue;
+          if (seatIds.has(id)) seatDone.add(id);
+          if (!agentDoneAt.has(id)) agentDoneAt.set(id, at);
+          proofsIn(text, at, sentAt);
+        }
+      }
+      // the receipt writer's own result: it wrote the commit receipt
+      if (receiptPending.size && line.includes('"tool_result"') && line.length < 1024 * 1024) {
+        for (const id of new Set([...line.matchAll(/"tool_use_id"\s*:\s*"([^"]+)"/g)].map((m) => (m[1] as string)))) {
+          const call = receiptPending.get(id);
+          if (call === undefined) continue;
+          let row = null;
+          try { row = JSON.parse(line); } catch { row = null; }
+          const c = row && row.message && row.message.content;
+          const own = Array.isArray(c) && c.find((x) => x && x.type === 'tool_result' && String(x.tool_use_id) === id);
+          if (!own || own.is_error === true) continue;
+          // the call's own result that is no error decides: the wrote line, else the file's time (below)
+          receiptPending.delete(id);
+          receiptCalls.push({ ...call, endTs: tsOf(row), wrote: /^\s*wrote\s[^\n]*COMMIT-GATE/m.test(textOf(own.content)) });
+        }
+      }
+      // a background seat's completion, and the report it carries
+      if (agentAt.size && line.includes('<task-notification>')) {
+        let text = line;
+        if (line.length < 1024 * 1024) {
+          try { const row = JSON.parse(line); text = textOf(row && row.message && row.message.content) || line; } catch { text = line; }
+        }
+        for (const [block] of text.matchAll(/<task-notification>[\s\S]*?(?:<\/task-notification>|$)/g)) {
+          const id = (/<tool-use-id>([^<]+)<\/tool-use-id>/.exec(block) || [])[1];
+          if (!id || !agentAt.has(id) || (/<status>([a-z_]+)<\/status>/.exec(block) || [])[1] !== 'completed') continue;
+          if (seatIds.has(id)) seatDone.add(id);
+          if (!agentDoneAt.has(id)) agentDoneAt.set(id, at);
+          if (text !== line) proofsIn(block, at, agentAt.get(id));
+        }
+      }
+      // a call's error result: the call never ran (an error result is short; a longer row is a seat's report)
+      if (line.includes('"tool_result"') && /"is_error"\s*:\s*true/.test(line) && line.length < 1024 * 1024) {
+        let row = null;
+        try { row = JSON.parse(line); } catch { row = null; }
+        const c = row && row.message && row.message.content;
+        if (Array.isArray(c)) for (const b of c) if (b && b.type === 'tool_result' && b.is_error === true && b.tool_use_id) ctx._scan.refused.add(String(b.tool_use_id));
+      }
+      if (line.includes('"label"')) {
+        for (const m of line.matchAll(/"label"\s*:\s*"((?:[^"\\]|\\.)*)"/g)) {
+          let lbl;
+          try { lbl = JSON.parse(`"${m[1]}"`); } catch { lbl = m[1]; }
+          ctx._scan.labels.add(normQuote(lbl));
+        }
+      }
+      // A message the user typed while the model worked is a `queued_command` attachment, not a user row (final review I2): a
+      // human-origin one is a typed turn, so its 'commit it' gives consent and its 'wait, do not commit' takes it back. A task
+      // notice or any other origin is the harness's. Same transcript file; discard-consent.mts reads these rows too.
+      if (line.includes('"queued_command"') && line.length < 256 * 1024) {
+        let row;
+        try { row = JSON.parse(line); } catch { row = null; }
+        const att = row && row.type === 'attachment' && row.attachment;
+        if (att && att.type === 'queued_command' && att.origin && att.origin.kind === 'human') {
+          const text = textOf(att.prompt);
+          if (text.trim() && !harnessRow(text)) {
+            ctx._scan.typed.push(normQuote(text));
+            ctx._scan.typedRaw.push({ text, ts: tsOf(row) });
+          }
+        }
+      }
+      // A turn the user TYPED: a user row whose content is text, never a tool_result (an ask's answer is the
+      // harness's row) and never a meta row (a skill body, a command expansion).
+      if (/"type"\s*:\s*"user"/.test(line) && !line.includes('"tool_result"') && line.length < 256 * 1024) {
+        let row;
+        try { row = JSON.parse(line); } catch { return; }
+        if (!row || row.type !== 'user' || row.isMeta || row.isCompactSummary) return;   // a compaction summary quotes old words: never a typed turn
+        const text = textOf(row.message && row.message.content);
+        // A slash command the user typed opens with its tags and is a typed turn whose words are its `<command-args>` (empty with
+        // none): a later command, `/model opus` included, ends an earlier 'commit it' (N01, one extra ask on the safe side).
+        // Any other row is a typed turn unless the harness wrote it: the gate's own openers joined with the prelude's
+        // `harnessPrompt` (a side agent's note, a peer message), and only a row that OPENS with the tags is a command.
+        if (/^\s*<(?:command-message|command-name)>/.test(text) && !harnessRow(text)) {
+          const args = ((/<command-args>([\s\S]*?)<\/command-args>/.exec(text) || [])[1] || '').trim();
+          if (args) ctx._scan.typed.push(normQuote(args));
+          ctx._scan.typedRaw.push({ text: args, ts: tsOf(row) });
+        } else if (!/^\s*<(?:command-name|local-command|bash-|task-notification)/.test(text) && !harnessRow(text) && !/^\s*Stop hook feedback:/.test(text) && text) {   // a sibling hook's Stop hold is the harness's row (final review I1)
+          ctx._scan.typed.push(normQuote(text));
+          ctx._scan.typedRaw.push({ text, ts: tsOf(row) });
+        }
+        // a review the user TYPED as a slash command is a review run too, once its result line followed it
+        const typedSkill = /<command-name>\/?([\w:-]+)<\/command-name>/.exec(text);
+        if (typedSkill && ctx.REVIEW_SKILL.test((typedSkill[1] as string))) {
+          const name = typedSkill[1];
+          const ts = tsOf(row);
+          const review = ctx.reviewKind(name);
+          const typedArgs = (/<command-args>([\s\S]*?)<\/command-args>/.exec(text) || [])[1];
+          const base = row.cwd || ctx.projectDir || ctx.root;
+          calls.push({ id: '', at, seat: false, review, ts, apply: () => {
+            ctx._scan.ran.add(ctx.bareSkill(name));
+            ctx._scan.reviews.push(ts);
+            ctx._scan.typedDone.push(ts);
+            if (review !== 'verify-plan') ctx._scan.codeReviews.push({ ts, targets: ctx.reviewTargets(name, typedArgs, base), args: String(typedArgs || ''), base });
+          } });
+        } else if (typedSkill) ctx._scan.ran.add(ctx.bareSkill(typedSkill[1]));
+      }
+    };
+    while (pos < size) {
+      const n = fs.readSync(fd, buf, 0, Math.min(CHUNK, size - pos), pos);
+      if (n <= 0) break;
+      pos += n;
+      const text = buf.toString('utf8', 0, n);
+      const lines = text.split('\n');
+      // the first line of a cut-in read is a torn row - dropped
+      if (carry === null) { lines.shift(); carry = ''; }
+      lines[0] = carry + lines[0];
+      carry = (lines.pop() as string);
+      for (const l of lines) onLine(l);
+    }
+    if (carry) onLine(carry);
+  } catch { /* unreadable: nothing more collected */ }
+  try { if (fd !== undefined) fs.closeSync(fd); } catch { /* closed */ }
+  // D3: a write whose wrote line a pipe or a redirect cut is proven by the COMMIT-GATE file's time inside the call's
+  // window - its call row minus 2s to its result row plus 2s, both rows timed. Read once, only when some call needs it.
+  const RECEIPT_WINDOW_MS = 2000;
+  let gateMs = 0;
+  if (receiptCalls.some((k) => !k.wrote)) { try { gateMs = fs.statSync(receiptRead(ctx, 'COMMIT-GATE')).mtimeMs; } catch { gateMs = 0; } }
+  // D2: the review kinds a receipt speaks for - the two reviews of the code always (they stand for each other), the
+  // security review when the command names it or carries --security, the plan review when the command names it.
+  const SECURITY_FLAG = /(?:^|\s)--security(?:=|\s+)\S/;
+  const speaksFor = (cmd: string) => {
+    const named = reviewsNamed(ctx, cmd);
+    const out = new Set(['verify-code', 'review-code']);
+    if (named.includes('review-security') || SECURITY_FLAG.test(cmd)) out.add('review-security');
+    if (named.includes('verify-plan')) out.add('verify-plan');
+    return out;
+  };
+  for (const k of receiptCalls) {
+    const inWindow = gateMs > 0 && k.ts > 0 && k.endTs > 0 && gateMs >= k.ts - RECEIPT_WINDOW_MS && gateMs <= k.endTs + RECEIPT_WINDOW_MS;
+    if (k.wrote || inWindow) receipts.push({ at: k.at, receipt: true, speaks: speaksFor(k.cmd) });
+  }
+  // Each result line closes the NEWEST open review when it is that review's kind, and nothing otherwise: a review left
+  // unfinished stays open under a later one, and a loop's verifier reporting Findings closes no review-code before it.
+  // A seat's report closes only a review started before the seat was sent. A review a receipt followed but did not speak
+  // for stays open and keeps only its start time, for the consent order (D2).
+  const reviewCalls = calls.filter((k) => k.review && !(k.id && ctx._scan.refused.has(k.id)));
+  const open: ScanCall[] = [];
+  const proven = new Set();
+  const events: Array<{ at: number, call?: ScanCall, proof?: Proof, receipt?: boolean, speaks?: Set<string> }> = [...reviewCalls.map((k) => ({ at: k.at, call: k })), ...proofs.map((p) => ({ at: p.at, proof: p })), ...receipts].sort((a, b) => a.at - b.at);
+  // a seat sent after the review, never refused, that had not reported before the receipt call: the review was unfinished
+  const seatRunning = (from: number, to: number) => [...agentAt].some(([id, sent]) => sent > from && sent < to && !ctx._scan.refused.has(id)
+    && !(agentDoneAt.has(id) && agentDoneAt.get(id) < to));
+  for (const e of events) {
+    if (e.call) { open.push(e.call); continue; }
+    if (e.receipt) {
+      for (let j = open.length - 1; j >= 0; j--) {
+        if (ctx.reviewProof((open[j] as ScanCall).review) !== 'findings' || seatRunning((open[j] as ScanCall).at, e.at)) continue;
+        if ((e.speaks as Set<string | null>).has((open[j] as ScanCall).review)) proven.add(open.splice(j, 1)[0]);
+        else (open[j] as ScanCall).seen = true;
+      }
+      continue;
+    }
+    const top = open[open.length - 1];
+    if (top && ctx.reviewProof(top.review) === (e.proof as Proof).kind && (!(e.proof as Proof).after || (e.proof as Proof).after > top.at)) proven.add(open.pop());
+  }
+  for (const k of calls) {
+    if (k.id && ctx._scan.refused.has(k.id)) continue;
+    if (k.seat && !seatDone.has(k.id)) continue;   // a seat still running, or one whose result is not on record
+    if (k.review && !proven.has(k)) continue;      // a review skill with no result line yet
+    if (k.id) ctx._scan.done.add(k.id);
+    k.apply();
+  }
+  // O9 (burn-down 2026-11-04): the Findings reviews run but never proven, by kind - a WAIVED refusal names none through a
+  // VERIFIED line, so it names these and the receipt route instead of only the waiver words.
+  // D2: a review a counted receipt followed without speaking for it stays open, and keeps only its start time - for the
+  // consent order, never for what ran, what counted or what the code reviews covered.
+  for (const k of open) if (k.seen && k.ts > 0) ctx._scan.reviews.push(k.ts);
+  const unproven = open.filter((k) => ctx.reviewProof(k.review) === 'findings' && k.review !== 'verify-plan');
+  ctx._scan.unprovenFindings = [...new Set(unproven.map((k) => k.review))];
+  ctx._scan.unprovenAt = unproven.filter((k) => k.ts > 0).map((k) => ({ review: String(k.review), ts: k.ts }));
+  return ctx._scan;
+}
+
+// Is this exact string one of the assistant's own AskUserQuestion option labels? Compared with the
+// `(Recommended)` marker STRIPPED, because the harness stores the marked label as the user's answer
+// (correction 3) - so the marker's presence proves nothing either way. A quote the user TYPED in a turn of
+// their own is their words even when a label spells it too (audit 2026-10-10, session 5e550008: the user typed
+// 'commit and push' after an ask had offered 'Commit and push', and the receipt quoting it was refused).
+export function isOwnOptionLabel(ctx: UngatedCommitContext, span: unknown) {
+  const want = normQuote(span);
+  if (!want) return false;
+  const s = transcriptScan(ctx);
+  if (!s.labels.has(want)) return false;
+  return !s.typed.some((t) => t.includes(want));
+}
+
+// The session's latest ask answer, for a denial that names what the receipt should carry: a receipt quoted the user's
+// typo ('commit and oush to develop') while the picked option sat in the transcript (audit 2026-10-10, session 5e550064).
+export function answerHint(ctx: UngatedCommitContext) {
+  const a = transcriptScan(ctx).answers;
+  if (!a.length) return '';
+  const last = (a[a.length - 1] as Answer).text.replace(/\s+/g, ' ').trim().slice(0, 80);
+  return ` - this session's latest ask was answered "${last}"; a picked option is written \`answered: ${last}\``;
+}
+
+// A waiver given by picking an option (deep hooks review 2026-10-16: with a non-English quote no consent, a user who answers
+// in another language waives through a click): `WAIVED - answered: <label>`, `format: skipped - answered: <label>`. Null when
+// the line names no answered: label; else { problem } - empty when the label skips the review in WAIVER_WORDS, an ask
+// THIS session answered carries it, and someone is at the terminal (under auto-mode the Recommended option answers itself,
+// and a skipped review is never the run's own call).
+export function answeredWaiver(ctx: UngatedCommitContext, line: string | null | undefined): { problem: string | null } | null {
+  const m = /\banswered:\s*(.+)$/i.exec(String(line || ''));
+  if (!m) return null;
+  const label = (m[1] as string).trim();
+  if (!WAIVER_WORDS.test(label)) return { problem: `the answered: waiver (${JSON.stringify(label).slice(0, 60)}) skips no review - its label names the skip ('Skip the review and commit')` };
+  if (!answeredAt(ctx, label)) return { problem: `the answered: waiver (${JSON.stringify(label).slice(0, 60)}) matches no ask answered in this session${answerHint(ctx)}` };
+  if (!answeredAt(ctx, label, true)) return { problem: 'the answered: waiver was picked by no person (a hook gave that answer) - a skipped review needs the user' };
+  let nobody = false;
+  try { nobody = prelude().unattended(ctx.payload); } catch { nobody = false; }
+  if (nobody) return { problem: 'the answered: waiver was given while auto-run is on or in print mode (auto-mode answers its own Recommended option) - a skipped review needs the user' };
+  return { problem: null };
+}
+
+// When the latest answer carrying `label` landed - with `own`, only an answer a person gave - or 0 when none carries it.
+export function answeredAt(ctx: UngatedCommitContext, label: unknown, own?: boolean): number {
+  const want = normQuote(String(label).replace(/^option\s+\d+\s*/i, '').replace(/["'\u201c\u2018\u201d\u2019]/g, ''));
+  let at = 0;
+  for (const a of transcriptScan(ctx).answers) if (a.ts > at && a.labels.includes(want) && (!own || a.user)) at = a.ts;
+  return at;
+}
+
+export function reviewsNotRun(ctx: UngatedCommitContext, line: unknown) {
+  const named = reviewsNamed(ctx, line);
+  if (!named.length) return [];
+  const ran = new Set([...transcriptScan(ctx).ran].map(ctx.reviewKind));
+  return named.filter((n) => !ran.has(n));
+}
+
+// Did ANY review of the code run in this session: a review skill (the model's call or the user's typed command - a plan
+// review reads no code, so verify-plan alone is none) or a verifier / reviewer seat.
+export function codeReviewRan(ctx: UngatedCommitContext) {
+  const s = transcriptScan(ctx);
+  if (s.reviewSeat) return true;
+  return [...s.ran].some((n) => { const k = ctx.reviewKind(n); return k !== 'verify-plan' && reviewsNamed(ctx, k).length > 0; });
+}
+
+// The reviews of the code this session ran that carry a time, each with what it covered (null: the whole change).
+export function timedCodeReviews(ctx: UngatedCommitContext) {
+  return transcriptScan(ctx).codeReviews.filter((r) => r.ts > 0);
+}
+
+// When the newest review of the code in this session started (ms) - 0 when none carries a time, which judges nothing.
+export function lastCodeReviewMs(ctx: UngatedCommitContext) {
+  const times = timedCodeReviews(ctx).map((r) => r.ts);
+  return times.length ? Math.max(...times) : 0;
+}
+
+// A review of the code started after `at` that did not count, with why: it was pointed at words that name no path from its
+// cwd (it covers none of the change), or it ended with no `Findings:` line. Without this the refusal names only the older
+// review's time, and the same review is run again to the same end. One sentence for each such review, or ''.
+export function laterReviewsNotCounted(ctx: UngatedCommitContext, at: number, hhmm: (t: number) => string): string {
+  const scan = transcriptScan(ctx);
+  const out: string[] = [];
+  for (const r of scan.codeReviews) {
+    if (r.ts <= at || r.args === undefined || !r.args.trim() || !r.targets || r.targets.length) continue;
+    out.push(`the review at ${hhmm(r.ts)} was pointed at ${JSON.stringify(r.args.trim().slice(0, 80))}, which names no path from ${r.base || ctx.root}, so it covers none of these files - name the files or a folder`);
+  }
+  for (const u of scan.unprovenAt) {
+    if (u.ts <= at) continue;
+    out.push(`the ${u.review} at ${hhmm(u.ts)} reached no \`Findings:\` line, so it did not count - print its report with that line as text`);
+  }
+  // Capped as the late-file list is: the first three, then a count.
+  const shown = out.slice(0, 3).join('; ') + (out.length > 3 ? `; and ${out.length - 3} more` : '');
+  return out.length ? `. Also: ${shown}` : '';
+}

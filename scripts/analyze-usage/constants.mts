@@ -1,6 +1,7 @@
 // the named values, patterns and closed sets of the analyzer.
 
 import path from 'node:path';
+import { PEM_PRIVATE, SECRET_SHAPE } from '../credential-shapes.mts';
 import type { CheckKind, LedgerKind } from './types.mts';
 
 export const ACTIVITY_ROW_TYPES = new Set<string | undefined>(['user', 'assistant', 'system', 'attachment']);
@@ -25,10 +26,10 @@ export const FLOW_SKILL_RE = /^(?:task-(?:solve|solve-cross|build-from-scratch|v
 // The report prints what a call ASKED FOR - the Bash command, a Grep pattern, a query - and a
 // pattern that was a live token therefore reached the report, and through it the bundle written
 // under the project's docs path (measured: one Grep pattern, one token). The shapes are the ones
-// guard-secret-value.js judges by (kept identical), plus `glpat-`: the value is never printed,
+// guard-secret-value.js judges by, read from scripts/credential-shapes.mts: the value is never printed,
 // only its length, so a masked row still says a credential was in the argument.
-export const SECRET_SHAPE_G = /(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/g;
-export const PEM_PRIVATE_G = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/g;
+export const SECRET_SHAPE_G = new RegExp(SECRET_SHAPE.source, 'g');
+export const PEM_PRIVATE_G = new RegExp(PEM_PRIVATE.source, 'g');
 // The answer budget as alfred-interaction states it (shared-rules.json `answer-budget`): at most 900 chars of prose, code,
 // tables and command output exempt - proseOf strips them, as the rule counts. No hook enforces it, so this count is
 // its one observable; the 1,800 count stays beside it for comparison with reports from before 2026-10-20.

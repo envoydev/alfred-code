@@ -4,6 +4,7 @@ paths:
   - "stack/mcp/data-root.mts"
   - "scripts/install/data-root*"
   - "scripts/install/docs.mts"
+  - "scripts/install/docs-*"
   - "tests/data-root*"
 ---
 
@@ -26,7 +27,7 @@ The stores and what each holds, where the docs root and the data root live, and 
     names them for a stated preference (`/capture-preferences`).
   - The seats' HANDOFF bus (`stack/hooks/handoff.js`, an engine copied beside `docs.js`) - one note per
     `<feature>/<contract_version>/<seat>[/<task>]`, in `<data root>/state/handoff/<feature>.jsonl` of the MAIN checkout
-    (`layout.mts projectRootOf`, so a linked worktree's seat writes where the next reads), read by exact name, purged at
+    (`layout-plans.mts projectRootOf`, so a linked worktree's seat writes where the next reads), read by exact name, purged at
     the run's close, never committed - the EPHEMERAL bus, never a place for what should outlast the run.
   - The session HISTORY (`<data root>/state/history/`, `history-session.js`) - machine-local and never shared: what
     each session did and what the user ruled, script-written, read back at the next start on the same branch - a
@@ -83,7 +84,7 @@ The stores and what each holds, where the docs root and the data root live, and 
 - **One data root for the project's data, always `.alfred`** (2.1.0, the user's decision of 2026-09-29; fixed by the
   user's ruling of 2026-11-11, so no settings file names a path) - `.alfred` at the project root, beside `.claude/`.
   A RUNTIME reader (a hook, a copied engine, a skill script, a repo tool) answers `.alfred` and reads no settings
-  file; the env reader `layout.mts dataRoot`, pinned as `data-root-reader` at 20 homes, keeps only an ABSOLUTE
+  file; the env reader `layout-plans.mts dataRoot`, pinned as `data-root-reader` at 20 homes, keeps only an ABSOLUTE
   `ALFRED_CODE_DATA_PATH` (a test harness's scratch) and reads every relative value as `.alfred`. The INSTALLER
   SIDE (the installer, `update-preflight.js`, `scripts/workspace.js`, `install/variables.mts`, `init-plan.js`,
   `git-hygiene.js`, `stamp-docs-root.js`) asks the ONE reader `data-root.mts dataRootOf({ projectDir, stampFile })`:
@@ -115,7 +116,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   doc the install seeds casts no vote either - `docs.docsVersioningSeed`), and the file re-includes itself so it is
   committed and a teammate's clone has it - except at `local` scope with nothing under it committed (workspace stage 1,
   2026-11-12), where the text is `/*` alone, the run also writes `.claude/.gitignore` holding `*` (`agent-folders/constants.mts
-  CLAUDE_IGNORE`, `agent-folders/effects.js apply`: never over a file of the user's, never where git tracks a file
+  CLAUDE_IGNORE`, `agent-folders/effects.mts apply`: never over a file of the user's, never where git tracks a file
   under `.claude`, ledgered as the `managed-files` row `.gitignore`, taken back at another scope and by uninstall) and
   the stack's own line leaves `.git/info/exclude` (`git-hygiene.js rewriteOwnLine`, `drop`). WORKSPACE VERSIONING
   (D1-D7, `scripts/install/versioning/`, `agent-folders/`): `ALFRED_CODE_DOCS_VERSIONING` is read through the workspace
@@ -127,7 +128,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   answer that differs from the chain (never a non-firm one: R-T6-1, only a CHOSEN value chains, so a project outside any
   git repository gets no seed of the key and an existing stack seed there leaves); the one remover removes a stack seed
   at its ledger hash that is off the new stamp line `answered-env:` (`--docs-versioning`, `variables.js set`, a carry),
-  and a typed value stays. Under versioning `local` the same pass (`agent-folders/effects.js`, run twice: early and
+  and a typed value stays. Under versioning `local` the same pass (`agent-folders/effects.mts`, run twice: early and
   after `ignoreStep`) writes `.claude/.gitignore` = `CLAUDE_VERSIONING_IGNORE` and `.cursor/.gitignore` =
   `CURSOR_VERSIONING_IGNORE` (`*` under a head line; `.cursor` at every scope) inside a git repository only, and takes
   each back at `git`. A file of the project's own stays, and a folder git tracks files in gets one `!!` line (stamp
@@ -155,7 +156,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   act with no way to approve it and switch the stateful hooks off silently; an absolute `ALFRED_CODE_DATA_PATH` is the
   sanctioned way to put state elsewhere, and a hand-made link is the same intent. What a link may NOT do is let a
   scheduled sweep list and delete outside the project: `sweepStale`, `sweepScoringFolders` and docs-session
-  `sweepRecords` stand down on a folder inside the project that resolves outside it (`hook-prelude.mts leavesProject`).
+  `sweepRecords` stand down on a folder inside the project that resolves outside it (`hook-prelude-stop.mts leavesProject`).
   The status file alone refuses the link (`session-status.mts linkedState`): another program reads it, so a refusal
   costs only the mod's view.
 - **The library skills and copy-route seats live in `<data root>/stack`** (workspace stage 3, 2026-11-12), beside the
@@ -175,7 +176,7 @@ The stores and what each holds, where the docs root and the data root live, and 
   `stack/hooks/workspace-file.mts`, an engine copied beside `layout.mts` (`readRecord` -> `state` ok | absent | garbage).
   The 2.11-3.9 line file `<data root>/workspace` (`parent ..`, `child api`; `parent none` reads as standalone) is read
   until the support floor - alone, or beside the JSON as a union - and the installer's next write of the record
-  converts it (`install/workspace.mts writeWorkspace`, through `workspace.lock` beside it), naming each older-release
+  converts it (`install/workspace-record.mts writeWorkspace`, through `workspace.lock` beside it), naming each older-release
   member that still reads the old file. A garbage `workspace.json` is never written over: the installer refuses, and
   the session start says it once (`docs-session.js`). Both files move into `.alfred` with the
   rest of an older folder (`fixed-root.mts`). The hooks read a member's record under `<member>/.alfred` alone; the

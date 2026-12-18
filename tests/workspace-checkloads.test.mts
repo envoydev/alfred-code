@@ -23,12 +23,14 @@ interface CheckLoadsOptions
     managedFile: string;
     now?: () => Date;
     platform?: NodeJS.Platform;
+    rmTree?: (dir: string, options: fs.RmOptions) => void;
 }
 interface LoadsCheck
 {
     state: string;
     misses: string[];
     why?: string;
+    left?: string;
 }
 const checkLoads = ws.checkLoads as (options: CheckLoadsOptions) => LoadsCheck;
 
@@ -301,4 +303,32 @@ test('a project with no installed folder above it, or no claude, is not probed',
     const got = checkLoads({ projectRoot: s.child, env: { PATH: '/nowhere', CLAUDE_CONFIG_DIR: s.configDir }, configDir: s.configDir, claudeBin: path.join(s.top, 'no-claude'), managedFile: s.managedFile });
     assert.strictEqual(got.state, 'error', JSON.stringify(got));
     assert.strictEqual(s.record().state, 'error');
+});
+
+// T16 W4.6: a probe folder Windows keeps locked (EPERM) is a notice beside the result, never the result's loss.
+test('a probe folder that cannot be removed keeps the result and names the folder left behind', () =>
+{
+    const s = setup();
+    const calls: { dir: string; options: fs.RmOptions }[] = [];
+    const rmTree = (dir: string, options: fs.RmOptions): void =>
+    {
+        calls.push({ dir, options });
+        throw Object.assign(new Error('EPERM: operation not permitted, rmdir'), { code: 'EPERM' });
+    };
+    const r = checkLoads({ projectRoot: s.child, env: { PATH: process.env.PATH, HOME: path.join(s.top, 'caller-home'), CLAUDE_CONFIG_DIR: s.configDir, TMPDIR: process.env.TMPDIR }, configDir: s.configDir, claudeBin: s.bin, managedFile: s.managedFile, platform: 'linux', rmTree });
+    assert.strictEqual(r.state, 'clean', 'the result survives the failed removal');
+    assert.deepStrictEqual(r.misses, []);
+    assert.strictEqual(calls.length, 1);
+    assert.deepStrictEqual(calls[0]?.options, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+    assert.strictEqual(r.left, `check-loads: probe folder left at ${calls[0]?.dir} - EPERM`);
+    fs.rmSync(String(calls[0]?.dir), { recursive: true, force: true });
+});
+
+test('a probe folder that is removed leaves no notice, and a skipped run makes none', () =>
+{
+    const s = setup();
+    const r = s.check();
+    assert.strictEqual(r.state, 'clean');
+    assert.strictEqual(r.left, undefined);
+    assert.strictEqual(checkLoads({ projectRoot: s.top, env: {}, configDir: s.configDir, claudeBin: s.bin, managedFile: s.managedFile }).left, undefined);
 });

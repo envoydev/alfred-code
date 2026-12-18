@@ -121,10 +121,16 @@ export function stackNames(manifest: Manifest): StackNames
         skills: new Set([...manifest.catalogs.skills.map((e) => e.split('|').pop() ?? ''), ...Object.keys(manifest.renamed.skills), ...manifest.retired.skills]),
         agents: new Set([...bare((rows.agents || []).map((r) => r.file), /\.md$/), ...Object.keys(manifest.renamed.agents), ...bare(manifest.retired.agents, /\.md$/)]),
         rules: new Set([...bare((rows.rules || []).map((r) => r.file), /\.md$/), ...bare(manifest.retired.rules, /\.md$/)]),
-        hooks: new Set([...manifest.catalogs.hooks.map((e) => (e.split('::')[0] ?? '').replace(/\.js$/, '')), ...bare(manifest.retired.hooks, /\.js$/)]),
+        hooks: new Set([...manifest.catalogs.hooks.map(hookName), ...bare(manifest.retired.hooks, /\.js$/)]),
         renamedSkills: manifest.renamed.skills,
         renamedAgents: manifest.renamed.agents,
     };
+}
+
+// A hook's name from its catalog row (`<file>::<event>...`): the file name without its `.js`.
+export function hookName(row: string): string
+{
+    return (row.split('::')[0] ?? '').replace(/\.js$/, '');
 }
 
 // M3: a name ONLY the stack uses - its `alfred-` / `project-` prefixes, or a renamed item's old name - of a

@@ -188,7 +188,9 @@ test('settings-writer: every wiring carries the timeout, because the default is 
     const { data } = write(file, { hookSpecs: [HOOK('a.js', 'Bash'), HOOK('b.js', '@Stop')] });
     const all = (Object.values(data.hooks).flat() as HookGroup[]).flatMap((e) => e.hooks);
     assert.ok(all.length >= 2);
-    for (const h of all) assert.strictEqual(h.timeout, HOOK_TIMEOUT, 'a bare wiring would freeze a session for ten minutes');
+    const [tool, stop] = [all.find((h) => /a\.js/.test(h.command)), all.find((h) => /b\.js/.test(h.command))];
+    assert.strictEqual(tool?.timeout, HOOK_TIMEOUT, 'a bare wiring would freeze a session for ten minutes');
+    assert.strictEqual(stop?.timeout, 30, 'a Stop row takes the event budget (W1.1)');
 });
 
 test('settings-writer: the 60s exception is the build check\'s Stop wiring alone, not its PostToolUse append', () =>
@@ -207,7 +209,7 @@ test('settings-writer: the build check folds into history-session\'s Stop wiring
     const stop = both.hooks.Stop.flatMap((e: HookGroup) => e.hooks);
     assert.deepStrictEqual(stop.map((h: HookCmd) => h.command), ['"$CLAUDE_PROJECT_DIR/.claude/hooks/history-session.js"'], 'one Stop process');
     assert.strictEqual(stop[0].timeout, 60, 'the check it carries gets its minute');
-    assert.strictEqual(both.hooks.SessionStart.flatMap((e: HookGroup) => e.hooks)[0].timeout, HOOK_TIMEOUT, 'history\'s start keeps 10');
+    assert.strictEqual(both.hooks.SessionStart.flatMap((e: HookGroup) => e.hooks)[0].timeout, 30, 'history\'s start takes the event budget (W1.1)');
     const alone = write(settingsFile({}), { hookSpecs: [HOOK('check-turn-build.js', '@Stop')] }).data;
     assert.deepStrictEqual(alone.hooks.Stop.flatMap((e: HookGroup) => e.hooks).map((h: HookCmd) => [h.command, h.timeout]), [['"$CLAUDE_PROJECT_DIR/.claude/hooks/check-turn-build.js"', 60]]);
 });

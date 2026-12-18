@@ -6,6 +6,7 @@ The starting file for a topic's diagram: one page, inline SVG, no external file 
 
 - [The file](#the-file) - the page to copy
 - [Adapting it](#adapting-it) - adding a step, the highlighted box, the palette, what it does not draw
+- [Diagram rules](#diagram-rules) - one idea, labels, size, modes, layout
 
 ## The file
 
@@ -113,3 +114,17 @@ The starting file for a topic's diagram: one page, inline SVG, no external file 
   dark mode (the skill's tests measure it); a colour you change is measured again.
 - The template is a straight left-to-right flow: a graph with many crossing links is split into two diagrams rather
   than drawn by hand.
+
+## Diagram rules
+
+- **One idea per diagram**, with a title that says what it shows and a caption giving the one-sentence takeaway.
+- **Label things directly**, on or beside the shape; a legend only when colours carry meaning, and never colour alone -
+  add a word, number or shape too.
+- **Match the text**: the diagram uses the explanation's step numbers and its words.
+- **Small**: about 3 to 9 labelled elements; more means split or group.
+- **Readable**: labels at least 18px and notes at least 15px in SVG units; about 20 characters per 240-wide box at 20px,
+  a longer label split over two lines with `<tspan>`.
+- **Light and dark mode** through the template's CSS variables and `prefers-color-scheme`; **phones** through its scroll
+  wrapper, so the diagram never shrinks below readable - and a long process runs top to bottom.
+- **Layout**: plan the coordinates on a grid first, leave at least 20 units of padding inside the viewBox, and point
+  arrows the way of the flow or the cause.

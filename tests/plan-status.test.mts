@@ -1714,3 +1714,99 @@ test('waited: a refused fail --waited marks nothing and writes nothing', () =>
     untouched(p, () => refused(call(p, ['fail', '--plan', 'csv', '--task', '1', '--waited'], 'why: x\n'), 2, /task 1 is not in_progress or blocked/));
     assert.strictEqual(task(p, '1').waited, false);
 });
+
+// ---- page: is the plan's explanation page due (read-only) ----
+
+const PLANS = '.alfred/docs/work/plans';
+const PAGE_DUE = (page: string): string => `Plan page: due - write ${page} with habits-explain-topic's plan track, then put the approval ask\n`;
+const PAGE_OFF = 'Plan page: off (ALFRED_CODE_PLAN_PAGE=0)\n';
+const NOT_PLAN = (ref: string): RegExp => new RegExp(`^plan-status: page - not a plan: '${ref}' - a plan is <plans>/<id>/<id>\\.md or <plans>/<id>\\.md\\n$`);
+// Every path under a root with its mtime, sorted: two listings equal means nothing was written or touched.
+const listing = (root: string): string[] => fs.readdirSync(root, { recursive: true, encoding: 'utf8' }).sort()
+    .map((f) => `${f} ${fs.statSync(path.join(root, f)).mtimeMs}`);
+const setTimes = (file: string, at: number): void => fs.utimesSync(file, at, at);
+
+test('page: a folder plan with no page is due, and names the page in its folder', () =>
+{
+    const r = call(plan(), ['page', '--plan', 'csv']);
+    assert.deepStrictEqual([r.code, r.err, r.out], [0, '', PAGE_DUE(`${PLANS}/csv/csv.page.html`)]);
+});
+
+test('page: a page as new as the plan or newer is current, an older one is due', () =>
+{
+    const p = plan();
+    const page = path.join(p.dir, 'csv.page.html');
+    fs.writeFileSync(page, '<html></html>');
+    const at = 1_800_000_000;
+    const set = (planAt: number, pageAt: number): Result => { setTimes(mdOf(p), planAt); setTimes(page, pageAt); return call(p, ['page', '--plan', 'csv']); };
+    assert.strictEqual(set(at, at).out, `Plan page: current - ${PLANS}/csv/csv.page.html\n`);
+    assert.strictEqual(set(at, at + 1).out, `Plan page: current - ${PLANS}/csv/csv.page.html\n`);
+    assert.strictEqual(set(at, at - 1).out, PAGE_DUE(`${PLANS}/csv/csv.page.html`));
+});
+
+test('page: a directory named like the page is no page, so the plan is due', () =>
+{
+    const p = plan();
+    fs.mkdirSync(path.join(p.dir, 'csv.page.html'));
+    assert.strictEqual(call(p, ['page', '--plan', 'csv']).out, PAGE_DUE(`${PLANS}/csv/csv.page.html`));
+});
+
+test('page: a flat plan\'s page sits beside it, by path and by id', () =>
+{
+    const root = tmp();
+    fs.mkdirSync(path.join(root, PLANS), { recursive: true });
+    fs.writeFileSync(path.join(root, PLANS, 'old-export.md'), markdown());
+    const p: Plan = { root, id: 'old-export', dir: path.join(root, PLANS), file: '', rel: `${PLANS}/` };
+    for (const ref of [`${PLANS}/old-export.md`, 'old-export'])
+        assert.strictEqual(call(p, ['page', '--plan', ref]).out, PAGE_DUE(`${PLANS}/old-export.page.html`), ref);
+});
+
+test('page: a bare id takes the folder plan where both shapes exist', () =>
+{
+    const p = plan();
+    fs.writeFileSync(path.join(p.root, PLANS, 'csv.md'), markdown());
+    assert.strictEqual(call(p, ['page', '--plan', 'csv']).out, PAGE_DUE(`${PLANS}/csv/csv.page.html`));
+});
+
+test('page: the switch', () =>
+{
+    const p = plan();
+    for (const v of ['0', ' 0 ']) assert.deepStrictEqual([call(p, ['page', '--plan', 'csv'], '', T0, { ALFRED_CODE_PLAN_PAGE: v })].map((r) => [r.code, r.out, r.err])[0], [0, PAGE_OFF, '']);
+    for (const v of ['1', '', 'banana']) assert.strictEqual(call(p, ['page', '--plan', 'csv'], '', T0, { ALFRED_CODE_PLAN_PAGE: v }).out, PAGE_DUE(`${PLANS}/csv/csv.page.html`), v);
+    assert.strictEqual(call(p, ['page', '--plan', 'csv']).out, PAGE_DUE(`${PLANS}/csv/csv.page.html`), 'unset');
+    // off is decided first: a bad ref reads no file
+    assert.deepStrictEqual([call(p, ['page', '--plan', 'src/csv'], '', T0, { ALFRED_CODE_PLAN_PAGE: '0' })].map((r) => [r.code, r.out, r.err])[0], [0, PAGE_OFF, '']);
+});
+
+test('page: refusals exit 2 with one line', () =>
+{
+    const p = plan();
+    fs.mkdirSync(path.join(p.root, PLANS, 'draft'));
+    refused(call(p, ['page', '--plan', 'src/csv']), 2, NOT_PLAN('src/csv'));
+    refused(call(p, ['page', '--plan', 'nothing-here']), 2, NOT_PLAN('nothing-here'));
+    refused(call(p, ['page', '--plan', 'csv.md']), 2, /^plan-status: page - a plan id carries no \.md\n$/);
+    refused(call(p, ['page', '--plan', `${PLANS}/draft`]), 2, /^plan-status: page - no plan file at \.alfred\/docs\/work\/plans\/draft\/draft\.md\n$/);
+    refused(call(p, ['page']), 2, /^plan-status: page needs --plan <ref>\n$/);
+    refused(call(p, ['page', '--plan', 'csv', '--full']), 2, /^plan-status: page takes no --full\n$/);
+});
+
+test('page: writes nothing', () =>
+{
+    const p = plan();
+    fs.mkdirSync(path.join(p.root, PLANS, 'draft'));
+    fs.writeFileSync(path.join(p.root, PLANS, 'flat.md'), markdown());
+    const before = listing(p.root);
+    for (const argv of [['page', '--plan', 'csv'], ['page', '--plan', 'flat'], ['page', '--plan', 'src/csv'], ['page', '--plan', 'csv.md'], ['page', '--plan', `${PLANS}/draft`], ['page'], ['page', '--plan', 'csv', '--full']])
+        call(p, argv);
+    call(p, ['page', '--plan', 'csv'], '', T0, { ALFRED_CODE_PLAN_PAGE: '0' });
+    assert.deepStrictEqual(listing(p.root), before);
+    assert.ok(!fs.existsSync(p.file), 'no status.json');
+});
+
+test('page: the CLI reads the switch from .variables', () =>
+{
+    const p = plan();
+    fs.writeFileSync(path.join(p.root, '.alfred', '.variables'), 'ALFRED_CODE_PLAN_PAGE=0\n');
+    const r = spawnSync(process.execPath, [ENGINE, 'page', '--plan', 'csv'], { cwd: p.root, encoding: 'utf8', env: { ...scrubbed(process.env), CLAUDE_PROJECT_DIR: p.root } });
+    assert.deepStrictEqual([r.status, r.stdout, r.stderr], [0, PAGE_OFF, '']);
+});

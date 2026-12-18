@@ -14,6 +14,7 @@ import { REVIEW_ROW, foreignWords, isolateHookSuite, legacyBlock, reviewedTransc
 import { loadManifest } from '../scripts/install/manifest.mts';
 import { GIT_BUDGET_MS, gitTimedOut } from '../stack/hooks/guard-ungated-commit-command.mts';
 import { must } from '../scripts/test-assert.mts';
+import { realLong } from '../scripts/test-paths.mts';
 import { forty, runIn, scratchRepo } from './auto-run-fixture.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 // ownTmp: the suite and every hook it spawns make their temp dirs under one dir of their own, removed after the run.
@@ -1669,6 +1670,269 @@ test('audit 2026-10-10 C17: an answered: ask that came before every review is no
   assert.match(unreviewed.stderr, /names no review and no review ran in this session/);
 });
 
+// H3 (file-splits): the publish block of a commit-and-push reads the commit caches early, through the PUSH-GATE receipt's answered: pick. Before the
+// lift, that read hit a `let` not yet run (a ReferenceError, exit 1, the command went on); now the caches are fields of the call's context, so the
+// read works and the pick that came before every review gets its ask. A push alone is not pinned here.
+test('H3: a commit-and-push whose PUSH-GATE answered: pick came before the first review asks, where it once crashed and passed', () => {
+  const { dir, git } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'one\n'); git('add', '-A'); git('commit', '-qm', 'second');
+  for (const f of ['a', 'b', 'c']) fs.writeFileSync(path.join(dir, `${f}.txt`), forty());
+  const head = headOf(dir);
+  const answer = { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Push the fix now?': 'Push now (Recommended)' } } };
+  const review = { type: 'assistant', timestamp: '2026-10-10T09:25:41Z', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } };
+  // the transcript first: a receipt written before the session began is absent
+  const tp = writeTranscript(dir, 'pick-before-review', [answer, review, resultRow('2026-10-10T09:28:00Z')]);
+  writeStateReceipt(dir, 'PUSH-GATE', pushReceipt(head, { auth: 'answered: Push now (Recommended)', spec: 'spec: 1 commit', probe: 'live-probe: NOT RUN - fixture' }));
+  writeStateReceipt(dir, 'COMMIT-GATE', commitReceipt(head, { auth: 'authorized: "commit and push"' }));
+  const r = gateWith(dir, 'git commit -am x && git push', { transcript_path: tp });
+  // legacyBlock turns the guard's ask into the exit 2 and stderr text the rest of this file reads; a crash would be exit 1 with a ReferenceError
+  assert.equal(r.status, 2, `an ask, not a crash: ${r.stderr.slice(0, 300)}`);
+  assert.doesNotMatch(r.stderr, /ReferenceError/);
+  assert.match(r.stderr, /was answered before any review ran in this session/);
+});
+
+// P1 (file-splits): a `git push` ALONE has no commit in the command, so `ctx.commitMatch` is null. The same PUSH-GATE `answered:` pick that
+// came before the first review made `changedSince` read `commitSet`, which read `commitMatch.index` and threw a TypeError: the hook exited 1,
+// which does not block, and the push ran with no gate (through the dispatcher the throw became exit 0 and a non-blocking systemMessage, so the push
+// ran there too). P2: what a push sends is the local commits no remote holds, so a push alone judges those, never the uncommitted tree.
+// `commitAfterPick` dates the fixture's unpushed commit after the pick (2026-10-10), else before it; the three files are dirty, fresh, either way.
+function pushAlonePick(pickAfterReview: boolean, commitAfterPick = false) {
+  const { dir, git } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'one\n'); git('add', '-A');
+  spawnSync('git', ['-C', dir, 'commit', '-qm', 'second'], { encoding: 'utf8', env: { ...process.env, ...(commitAfterPick ? {} : { GIT_COMMITTER_DATE: '2026-10-09T00:00:00Z' }) } });
+  for (const f of ['a', 'b', 'c']) fs.writeFileSync(path.join(dir, `${f}.txt`), forty());
+  const head = headOf(dir);
+  const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Push the fix now?': 'Push now (Recommended)' } } });
+  const review = (ts: string) => ({ type: 'assistant', timestamp: ts, message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } });
+  const rows = pickAfterReview
+    ? [review('2026-10-10T09:17:02Z'), resultRow('2026-10-10T09:18:00Z'), answer('2026-10-10T09:25:41Z')]
+    : [answer('2026-10-10T09:17:02Z'), review('2026-10-10T09:25:41Z'), resultRow('2026-10-10T09:28:00Z')];
+  const tp = writeTranscript(dir, pickAfterReview ? 'push-alone-pick-after' : 'push-alone-pick-before', rows);
+  writeStateReceipt(dir, 'PUSH-GATE', pushReceipt(head, { auth: 'answered: Push now (Recommended)', spec: 'spec: 1 commit', probe: 'live-probe: NOT RUN - fixture' }));
+  return { dir, tp };
+}
+
+test('P2: a push alone asks when a commit made after an answered-before-review pick is not on any remote, naming that commit\'s file', () => {
+  const { dir, tp } = pushAlonePick(false, true);
+  const r = gateWith(dir, 'git push', { transcript_path: tp });
+  assert.equal(r.status, 2, `an ask, not a crash (exit 1 ran the push ungated): ${r.stderr.slice(0, 300)}`);
+  assert.doesNotMatch(r.stderr, /TypeError/);
+  assert.match(r.stderr, /was answered before any review ran in this session, and b\.txt changed after it/, 'the commit\'s file, not the dirty a.txt or c.txt');
+});
+
+test('P2: a push alone is not asked for an uncommitted file touched after the pick - the push does not send it', () => {
+  const { dir, tp } = pushAlonePick(false);
+  fs.writeFileSync(path.join(dir, 'scratch.txt'), 'new\n');
+  const r = gateWith(dir, 'git push', { transcript_path: tp });
+  assert.equal(r.status, 0, `the only unpushed commit is older than the pick: ${r.stderr.slice(0, 300)}`);
+});
+
+test('P2: a commit-and-push still asks for a file changed after the pick, though no unpushed commit is newer than it', () => {
+  const { dir, tp } = pushAlonePick(false);
+  writeStateReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { auth: 'authorized: "commit and push"' }));
+  const r = gateWith(dir, 'git commit -am x && git push', { transcript_path: tp });
+  assert.equal(r.status, 2, `the commit takes the dirty files in: ${r.stderr.slice(0, 300)}`);
+  assert.match(r.stderr, /was answered before any review ran in this session, and [abc]\.txt/);
+});
+
+// P2 round 1: a push sends its own sources, not HEAD. `main` (HEAD) holds one unpushed commit made BEFORE the pick; `feat` holds one made AFTER it.
+function branchPick() {
+  const { dir, git } = pushRepo();
+  const at = (date: string, ...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8', env: { ...process.env, GIT_COMMITTER_DATE: date } });
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'one\n'); git('add', '-A'); at('2026-10-09T00:00:00Z', 'commit', '-qm', 'old');
+  git('switch', '-qc', 'feat');
+  fs.writeFileSync(path.join(dir, 'f.txt'), 'fix\n'); git('add', '-A'); git('commit', '-qm', 'review fix after the pick');
+  git('switch', '-q', 'main');
+  const answer = { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Push the fix now?': 'Push now (Recommended)' } } };
+  const review = { type: 'assistant', timestamp: '2026-10-10T09:25:41Z', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } };
+  const tp = writeTranscript(dir, 'branch-pick', [answer, review, resultRow('2026-10-10T09:28:00Z')]);
+  writeStateReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir), { auth: 'answered: Push now (Recommended)', spec: 'spec: 1 commit', probe: 'live-probe: NOT RUN - fixture' }));
+  return { dir, tp };
+}
+
+test('P2 round 1: a push of a named branch other than HEAD asks for that branch\'s post-pick commit', () => {
+  const { dir, tp } = branchPick();
+  const r = gateWith(dir, 'git push origin feat', { transcript_path: tp });
+  assert.equal(r.status, 2, `the fix on feat ships with the push: ${r.stderr.slice(0, 300)}`);
+  assert.match(r.stderr, /was answered before any review ran in this session, and f\.txt changed after it/);
+});
+
+test('P2 round 1: git push --all asks for the post-pick commit of a branch that is not HEAD', () => {
+  const { dir, tp } = branchPick();
+  const r = gateWith(dir, 'git push --all origin', { transcript_path: tp });
+  assert.equal(r.status, 2, `the fix on feat ships with the push: ${r.stderr.slice(0, 300)}`);
+  assert.match(r.stderr, /and f\.txt changed after it/);
+});
+
+test('P2 round 1: a push of HEAD under another name still measures HEAD, and a push of a branch holding no post-pick commit passes', () => {
+  const { dir, tp } = branchPick();
+  // HEAD (main) holds only the pre-pick commit, so it passes whatever name it is sent under
+  assert.equal(gateWith(dir, 'git push origin HEAD:refs/heads/x', { transcript_path: tp }).status, 0, 'HEAD sends only the old commit');
+  assert.equal(gateWith(dir, 'git push origin main', { transcript_path: tp }).status, 0, 'main sends only the old commit - feat\'s fix is not on it');
+  spawnSync('git', ['-C', dir, 'switch', '-q', 'feat'], { encoding: 'utf8' });
+  const head = gateWith(dir, 'git push origin HEAD:refs/heads/x', { transcript_path: tp });
+  assert.equal(head.status, 2, `HEAD is feat now: ${head.stderr.slice(0, 300)}`);
+  assert.match(head.stderr, /and f\.txt changed after it/);
+});
+
+test('P2 round 2: a pushed branch named like a top-level file is read as a revision, not refused as ambiguous', () => {
+  const { dir, tp } = branchPick();
+  fs.writeFileSync(path.join(dir, 'main'), 'a file named like the branch\n');
+  const r = gateWith(dir, 'git push origin main', { transcript_path: tp });
+  assert.equal(r.status, 0, `main holds only the pre-pick commit: ${r.stderr.slice(0, 300)}`);
+});
+
+test('P2 round 2: a push of a tag whose commit was made after the pick asks, by name, by refs/tags/ and by --tags', () => {
+  const { dir, tp } = branchPick();
+  spawnSync('git', ['-C', dir, 'tag', 'v1', 'feat'], { encoding: 'utf8' });
+  for (const command of ['git push origin v1', 'git push origin refs/tags/v1', 'git push --tags', 'git push --tags origin']) {
+    const r = gateWith(dir, command, { transcript_path: tp });
+    assert.equal(r.status, 2, `${command}: the fix under the tag ships with the push: ${r.stderr.slice(0, 300)}`);
+    assert.match(r.stderr, /and f\.txt changed after it/, command);
+  }
+  assert.equal(gateWith(dir, 'git push origin main', { transcript_path: tp }).status, 0, 'a push of main sends no tag');
+});
+
+test('P2 round 3: a push whose destination is a tag measures its source', () => {
+  const { dir, tp } = branchPick();
+  spawnSync('git', ['-C', dir, 'tag', 'v1', 'feat'], { encoding: 'utf8' });
+  for (const command of ['git push origin v1:refs/tags/v1', 'git push origin feat:refs/tags/x', 'git push origin +feat:refs/tags/x']) {
+    const r = gateWith(dir, command, { transcript_path: tp });
+    assert.equal(r.status, 2, `${command}: the fix under the tag ships with the push: ${r.stderr.slice(0, 300)}`);
+    assert.match(r.stderr, /and f\.txt changed after it/, command);
+  }
+  assert.equal(gateWith(dir, 'git push origin :refs/tags/x', { transcript_path: tp }).status, 0, 'a colon with no source deletes: it sends no commit');
+});
+
+// Final fix wave I1: a push option's value read as the delete flag skipped the tag's measure.
+test('final fix wave I1: a push option whose value holds a d is no delete, so the tag is still measured', () => {
+  const { dir, tp } = branchPick();
+  spawnSync('git', ['-C', dir, 'tag', 'v1', 'feat'], { encoding: 'utf8' });
+  for (const command of ['git push -o -d origin refs/tags/v1', 'git push -odraft origin v1:refs/tags/v1', 'git push --push-option=ci -o ci.skip origin refs/tags/v1']) {
+    const r = gateWith(dir, command, { transcript_path: tp });
+    assert.equal(r.status, 2, `${command}: the fix under the tag ships with the push: ${r.stderr.slice(0, 300)}`);
+    assert.match(r.stderr, /and f\.txt changed after it/, command);
+  }
+  for (const command of ['git push origin feat', 'git push -o -d origin feat', 'git push -odraft origin feat', 'git push -o ci.skip origin feat']) {
+    const r = gateWith(dir, command, { transcript_path: tp });
+    assert.equal(r.status, 2, `round 1 I-1, ${command}: a branch push gets the plain push's verdict: ${r.stderr.slice(0, 300)}`);
+  }
+  assert.equal(gateWith(dir, 'git push -o ci.skip origin -d refs/tags/v1', { transcript_path: tp }).status, 0, 'a real delete after an option still sends no commit');
+  assert.equal(gateWith(dir, 'git push origin -- refs/tags/v1 -d', { transcript_path: tp }).status, 2, 'a word after -- is no flag');
+});
+
+test('P2 round 3: deleting a tag sends no commit, whether the tag is local or not', () => {
+  const { dir, tp } = branchPick();
+  const gone = gateWith(dir, 'git push origin --delete refs/tags/v1', { transcript_path: tp });
+  assert.equal(gone.status, 0, `no local tag: nothing to read, nothing sent: ${gone.stderr.slice(0, 300)}`);
+  spawnSync('git', ['-C', dir, 'tag', 'v1', 'feat'], { encoding: 'utf8' });
+  for (const command of ['git push origin --delete refs/tags/v1', 'git push origin -d refs/tags/v1']) {
+    const r = gateWith(dir, command, { transcript_path: tp });
+    assert.equal(r.status, 0, `${command}: a delete sends no commit: ${r.stderr.slice(0, 300)}`);
+  }
+});
+
+test('P2: a forge merge asks for a commit made after the pick that no remote holds', () => {
+  const { dir, tp } = pushAlonePick(false, true);
+  const r = gateWith(dir, 'gh pr merge 1 --merge', { transcript_path: tp });
+  assert.equal(r.status, 2, r.stderr.slice(0, 300));
+  assert.match(r.stderr, /was answered before any review ran in this session, and b\.txt changed after it/);
+});
+
+test('P1: a push alone whose pick came after the review keeps its verdict', () => {
+  const { dir, tp } = pushAlonePick(true);
+  const r = gateWith(dir, 'git push', { transcript_path: tp });
+  assert.equal(r.status, 0, `the pick followed the review: ${r.stderr.slice(0, 300)}`);
+});
+
+// P1 round 1: an answered: pick before the first review is measured through `commitSet`, whose `git rev-parse --verify -q HEAD` throws on an unborn
+// HEAD and outside a repo. That throw ended the hook with exit 1, which does not block, so the publish ran ungated. The receipt is refused now.
+function unmeasuredPick(kind: 'orphan' | 'norepo') {
+  const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), `p1-${kind}-`)));
+  if (kind === 'orphan') { spawnSync('git', ['init', '-q', dir], { encoding: 'utf8' }); fs.writeFileSync(path.join(dir, 'a.txt'), 'one\n'); }
+  const answer = { type: 'user', timestamp: '2026-10-10T09:17:02Z', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Publish now?': 'Publish now (Recommended)' } } };
+  const review = { type: 'assistant', timestamp: '2026-10-10T09:25:41Z', message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } };
+  const tp = writeTranscript(dir, 'unmeasured', [answer, review, resultRow('2026-10-10T09:28:00Z')]);
+  writeStateReceipt(dir, 'PUSH-GATE', pushReceipt('a'.repeat(40), { auth: 'answered: Publish now (Recommended)', spec: 'spec: 1 commit', probe: 'live-probe: NOT RUN - fixture' }));
+  return { dir, tp };
+}
+
+// refuseWipPush ends this one before the receipt is judged (its unread-range refusal), so it pins only 'no exit 1'; it guards the day that helper file is absent.
+test('P1 round 1: a git push from an unborn HEAD is refused by the wip push check first, and never exits 1', () => {
+  const { dir, tp } = unmeasuredPick('orphan');
+  const r = gateWith(dir, 'git push origin main', { transcript_path: tp });
+  assert.equal(r.status, 2, `an ask, not a crash: ${r.stderr.slice(0, 300)}`);
+  assert.doesNotMatch(r.stderr, /rev-parse|Command failed/);
+});
+
+test('P1 round 1: a forge merge from an unborn HEAD with an answered-before-review pick is asked, never an exit 1', () => {
+  const { dir, tp } = unmeasuredPick('orphan');
+  for (const command of ['gh pr merge 1 --merge', 'gh pr create --fill']) {
+    const r = gateWith(dir, command, { transcript_path: tp });
+    assert.equal(r.status, 2, `${command}: an ask, not a crash: ${r.stderr.slice(0, 300)}`);
+    assert.match(r.stderr, /could not be read here/);
+  }
+});
+
+test('P1 round 1: a forge merge outside any repo with an answered-before-review pick is asked, never an exit 1', () => {
+  const { dir, tp } = unmeasuredPick('norepo');
+  const r = gateWith(dir, 'gh pr merge 1 --merge -R o/r', { transcript_path: tp });
+  assert.equal(r.status, 2, `an ask, not a crash: ${r.stderr.slice(0, 300)}`);
+  assert.match(r.stderr, /could not be read here/);
+});
+
+// Final fix wave C1: a repository with no commit yet let its first commit through ungated, since `barSet`'s HEAD read threw and its catch exited 0.
+// The staged change is measured against the empty tree now, and judged as every other commit is.
+function unbornRepo(fileCount: number, lines: () => string) {
+  const dir = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'unborn-')));
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  git('init', '-q');
+  git('config', 'user.email', 't@example.com');
+  git('config', 'user.name', 'test');
+  for (const f of ['a', 'b', 'c'].slice(0, fileCount)) fs.writeFileSync(path.join(dir, `${f}.txt`), lines());
+  return { dir, git };
+}
+
+test('final fix wave C1: a first commit of a feature in a repository with no commit is judged like one over a seed', () => {
+  const { dir, git } = unbornRepo(3, forty);
+  git('add', '-A');
+  const staged = gateFull(dir, 'git commit -m feat');
+  assert.equal(staged.status, 2, `the unborn first commit is gated: ${staged.stderr.slice(0, 300)}`);
+  assert.match(staged.stderr, /without the pre-commit gate receipt/);
+  const seeded = scratchRepo();
+  spawnSync('git', ['-C', seeded, 'add', '-A'], { encoding: 'utf8' });
+  const over = gateFull(seeded, 'git commit -m feat');
+  assert.equal(over.status, staged.status, 'the same verdict the seeded repo gets');
+  assert.equal(blockText(staged).split('\n')[0]!.replace(/\d+/g, 'N'), blockText(over).split('\n')[0]!.replace(/\d+/g, 'N'), 'with the same first line');
+  const chained = gateFull(dir, 'git add -A && git commit -m feat');
+  assert.equal(chained.status, 2, `a chained add and commit: ${chained.stderr.slice(0, 300)}`);
+});
+
+test('final fix wave C1: a tiny first commit gets the verdict a tiny commit over a seed gets, and a commit outside any repository passes', () => {
+  const { dir, git } = unbornRepo(1, () => 'one\n');
+  git('add', '-A');
+  assert.equal(gateIn(dir, 'git commit -m typo'), 0, 'a one-line first commit with the user\'s word passes as a trivial one');
+  const seeded = unbornRepo(1, () => 'seed\n');
+  seeded.git('add', '-A'); seeded.git('commit', '-qm', 'seed');
+  fs.writeFileSync(path.join(seeded.dir, 'a.txt'), 'seed\ntwo\n');
+  assert.equal(gateIn(seeded.dir, 'git commit -am typo'), 0, 'control: the same over a seed');
+  const none = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'norepo-')));
+  assert.equal(gateIn(none, 'git commit -m x'), 0, 'outside any repository there is nothing to measure');
+});
+
+test('round 1 O-1: a first commit that names its paths is scanned for what it adds, as the plain one is', () => {
+  const { dir, git } = unbornRepo(1, () => `const a = '${TOKEN}';\n`);
+  git('add', '-A');
+  const plain = gateFull(dir, 'git commit -m typo');
+  assert.match(plain.stderr, SCAN_BLOCK, 'control: the plain first commit is scanned');
+  for (const c of ['git commit -m typo a.txt', 'git commit -m typo --only a.txt', 'git commit -m typo --include a.txt']) {
+    const r = gateFull(dir, c);
+    assert.equal(r.status, 2, `${c}: ${r.stderr.slice(0, 300)}`);
+    assert.match(r.stderr, SCAN_BLOCK, c);
+    assert.match(r.stderr, /a\.txt:1 - a credential-shaped literal/, c);
+  }
+});
+
 test('2026-10-22 own reviewers: review-code and review-security are reviews the gate reads, the built-in is not, and the denial names ours', () => {
   const dir = scratchRepo();
   const answer = (ts: string) => ({ type: 'user', timestamp: ts, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the fix now?': 'Commit (Recommended)' } } });
@@ -1949,13 +2213,15 @@ test('review 2026-10-23: a prelude without the review words refuses what needs a
   const hooks = fs.mkdtempSync(path.join(os.tmpdir(), 'old-prelude-'));
   for (const f of fs.readdirSync(HOOKS)) if ((f.endsWith('.js') || f.endsWith('.mts'))) fs.copyFileSync(path.join(HOOKS, f), path.join(hooks, f));
   const words = ['bareSkill', 'reviewKind', 'REVIEW_SKILL', 'REVIEW_SEAT', 'codeReviewCall', 'reviewTargets', 'reviewCovers', 'briefTargets', 'REVIEW_PROOF', 'reviewProof', 'REVIEW_SNAPSHOT', 'snapshotReview', 'readReviewSnapshots', 'heldByReview'];
-  // an ES module's exports cannot be deleted after load: the copy declares each word without exporting it
+  // an ES module's exports cannot be deleted after load: the copy declares each word without exporting it - or, where the word moved
+  // to a part file, drops it from the `export { ... } from` list of hook-prelude.mts
   const preludeFile = path.join(hooks, 'hook-prelude.mts');
   let preludeText = fs.readFileSync(preludeFile, 'utf8');
   for (const k of words) {
-    const exported = new RegExp(`^export (?=(?:async )?(?:function|const|let) ${k}\\b)`, 'm');
-    assert.match(preludeText, exported, `the copy exports ${k}`);
-    preludeText = preludeText.replace(exported, '');
+    const declared = new RegExp(`^export (?=(?:async )?(?:function|const|let) ${k}\\b)`, 'm');
+    const listed = new RegExp(`(export \\{[^}]*?)\\b${k}\\b,?\\s*([^}]*\\} from)`);
+    assert.ok(declared.test(preludeText) || listed.test(preludeText), `the copy exports ${k}`);
+    preludeText = declared.test(preludeText) ? preludeText.replace(declared, '') : preludeText.replace(listed, '$1$2');
   }
   fs.writeFileSync(preludeFile, preludeText);
   const gate = (): HookRun => legacyBlock(spawnSync(process.execPath, [path.join(hooks, 'guard-ungated-commit.js')], {
@@ -2603,7 +2869,8 @@ test('D25: a skip label a hook answered is no waiver; the user\'s is; the answer
   fs.cpSync(HOOKS, older, { recursive: true });
   const preludeCopy = path.join(older, 'hook-prelude.mts');
   const current = fs.readFileSync(preludeCopy, 'utf8');
-  const withoutByUser = current.replace(/^export (?=(?:async )?(?:function|const|let) byUser\b)/m, '');
+  // byUser moved to a part file: the copy drops it from the `export { ... } from` list of hook-prelude.mts
+  const withoutByUser = current.replace(/(export \{[^}]*?)\bbyUser\b,?\s*([^}]*\} from)/, '$1$2');
   assert.notEqual(withoutByUser, current, 'the copy lost its byUser export');
   fs.writeFileSync(preludeCopy, withoutByUser);
   const runOlder = (hook: string, payload: Payload, opts: RunOpts): HookRun => legacyBlock(spawnSync(process.execPath, [path.join(older, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));
@@ -2985,7 +3252,8 @@ test('git budget: a timeout reading the staged version refuses the commit, never
   writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
   const gate = (env: Env = {}) => gateWith(dir, 'git commit -m x', { transcript_path: early, session_id: 'sess-bt' }, env);
   assert.match(gate().stderr, /a\.js changed after the last review of the code covering it started/, 'with git answering, the staged version no review saw is refused');
-  const r = gate(slowCallGitBin('--cached --quiet'));
+  // the index is listed once (`diff --cached --name-only --no-renames -z`), where it was asked per file before W1.2
+  const r = gate(slowCallGitBin('--name-only --no-renames'));
   assert.equal(r.status, 2, r.stderr.slice(0, 300));
   assert.match(r.stderr, /Run the same commit again/, 'the budget spent on the index read is the retry refusal');
 });

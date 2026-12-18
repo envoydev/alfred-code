@@ -21,6 +21,8 @@ The producer designer's interface is recorded in the ledger before any consumer 
 
 The plan gate (the in-session `task-verify-plan` audit, five passes recorded by name) and the plan review stop (the user reads the gated plan and the recorded contract before any implementer spends anything) run between the producer designer's return and the first implementer dispatch - both are the skill body's, not this file's, and neither is skipped because the protocol here is long. Consumer implementers are briefed from the recorded interface, never from the producer plan's prose; a seat that finds the interface does not fit its side stops and emits BLOCKED_CONTRACT_CHANGE per `references/contract-protocol.md` - pause only the affected lanes, revise with the producer designer, record v2, re-brief, verify against v2 only.
 
+**Two plans, two pages.** With a producer plan and a consumer plan, run the `plan-status.js page` check once for each plan folder. The plan review question names each page.
+
 When frontend and backend live in different repositories, run one flow per repo joined by the same recorded interface and the same final gate - `references/repo-separation.md`.
 
 ## Example - one routed run

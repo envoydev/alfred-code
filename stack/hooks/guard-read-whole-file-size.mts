@@ -1,0 +1,152 @@
+// guard-read-whole-file-size.mts - the line and byte counts of guard-read-whole-file-command.mts: a path sized by its anchors, a glob, a loop and a find by what each names.
+// A part of that command: it keeps no per-run state, reads the cell where it needs the run, and does no work at load.
+import fs from 'node:fs';
+import pathMod from 'node:path';
+import { guardReadWholeFileState } from './guard-read-whole-file-state.mts';
+import { isVar } from './guard-read-whole-file-base.mts';
+import { BIG_BYTES, GATED_EXT, THRESHOLD } from './guard-read-whole-file-constants.mts';
+import { shellWordsOf } from './guard-read-whole-file-rules.mts';
+
+export const lineCountOf = (p: string): number => {
+  // Lines, not newline-split pieces: a final newline ends the last line, it does not start another -
+  // counted as one, a 200-line file sat one over the threshold it is on.
+  try { const t = fs.readFileSync(p, 'utf8'); return t ? t.replace(/\n$/, '').split('\n').length : 0; } catch { return 0; }
+};
+// A `VAR=value` set in the SAME command is knowable - expand those before giving up on a target.
+export const assignsOf = (cmd: unknown): Map<string, string> => {
+  const m: Map<string, string> = new Map();
+  for (const a of String(cmd).matchAll(/(?:^|&&|\|\||;|\n|\s)([A-Za-z_]\w*)=("[^"]*"|'[^']*'|[^\s;&|]+)/g))
+    m.set((a[1] as string), (a[2] as string).replace(/^["']|["']$/g, ''));
+  return m;
+};
+export const expandWith = (assigns: Map<string, string>, s: unknown): string => String(s).replace(/\$\{([A-Za-z_]\w*)\}|\$([A-Za-z_]\w*)/g,
+  (m, br, bare) => (assigns.has(br || bare) ? (assigns.get(br || bare) as string) : m));
+// The byte size of a possibly-relative path, anchored like the line count; 0 when it is no regular file.
+export const sizeOf = (raw: string): number => {
+  if (guardReadWholeFileState.VIRTUAL.has(raw)) return (guardReadWholeFileState.VIRTUAL.get(raw) as { lc: number, bytes: number }).bytes;
+  const p = guardReadWholeFileState.nativePath(raw);
+  for (const abs of pathMod.isAbsolute(p) ? [p] : guardReadWholeFileState.anchorDirs.map((d) => pathMod.join(d, p))) {
+    try { const st = fs.statSync(abs); return st.isFile() ? st.size : 0; } catch { /* next anchor */ }
+  }
+  return 0;
+};
+export const resolveLineCount = (raw: string): { lc: number, resolved: boolean } => {
+  if (guardReadWholeFileState.VIRTUAL.has(raw)) return { lc: (guardReadWholeFileState.VIRTUAL.get(raw) as { lc: number, bytes: number }).lc, resolved: true };
+  const p = guardReadWholeFileState.nativePath(raw);
+  if (pathMod.isAbsolute(p)) return { lc: lineCountOf(p), resolved: true };
+  for (const d of guardReadWholeFileState.anchorDirs) {
+    const abs = pathMod.join(d, p);
+    if (fs.existsSync(abs)) return { lc: lineCountOf(abs), resolved: true };
+  }
+  return { lc: 0, resolved: false };
+};
+// The path a possibly-relative target names on disk, anchored the same way, or null when nothing is there.
+export const resolvedPath = (raw: string): string | null => {
+  const p = guardReadWholeFileState.nativePath(raw);
+  for (const abs of pathMod.isAbsolute(p) ? [p] : guardReadWholeFileState.anchorDirs.map((d) => pathMod.join(d, p))) if (fs.existsSync(abs)) return abs;
+  return null;
+};
+// The first file a `find <start ...> -name|-iname <literal>` names that is too big to print whole, sized like a `cat` of it
+// (audit 2026-10-20 H7: `find src -name big.ts -exec cat {} \;` printed a 900-line file unsized): a gated extension past
+// THRESHOLD lines, any other past BIG_BYTES. The start points are the words after `find` up to its first expression word,
+// anchored like any target; the walk skips `.git` and `node_modules` and stops judging past NAMED_FIND_CAP entries.
+const NAMED_FIND_CAP = 20000;
+export function namedFindOverCap(text: string, name: string, folded: boolean): { file: string, why: string } | null {
+  const words = text.replace(/^[\s\S]*?\bfind\b/, '').trim().split(/\s+/);
+  const starts: string[] = [];
+  for (const w of words) {
+    if (/^[-(!\\|;&]/.test(w)) { if (/^-[HLP]$/.test(w)) continue; break; }
+    starts.push(w.replace(/^["']|["']$/g, ''));
+  }
+  const want = folded ? name.toLowerCase() : name;
+  let seen = 0;
+  for (const start of starts.length ? starts : ['.']) {
+    if (isVar(start)) continue;
+    const root = resolvedPath(start);
+    if (!root) continue;
+    const stack = [root];
+    while (stack.length) {
+      const dir = (stack.pop() as string);
+      let entries: import('fs').Dirent[] = [];
+      try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { continue; }
+      for (const e of entries) {
+        if (++seen > NAMED_FIND_CAP) return null;
+        const p = pathMod.join(dir, e.name);
+        if (e.isDirectory()) { if (e.name !== '.git' && e.name !== 'node_modules') stack.push(p); continue; }
+        if ((folded ? e.name.toLowerCase() : e.name) !== want) continue;
+        let size = 0;
+        try { size = fs.statSync(p).size; } catch { continue; }
+        if (GATED_EXT.test(p)) {
+          const lc = size > 8 * 1024 * 1024 ? Infinity : lineCountOf(p);
+          if (lc > THRESHOLD) return { file: p, why: `${lc === Infinity ? 'over 8MB' : `${lc} lines`}, past the ${THRESHOLD}-line cap` };
+        } else if (size > BIG_BYTES) return { file: p, why: `${size} bytes, past the ${BIG_BYTES}-byte cap` };
+      }
+    }
+  }
+  return null;
+}
+// The files a glob names, expanded one path segment at a time the way the shell does (a dotfile only for a segment
+// opening with a dot), from the first anchor holding its literal head. Null when it cannot be sized: `**`, a bracket
+// class the regex cannot take, a head no anchor holds, or past GLOB_SIZE_CAP entries read (audit 2026-10-20 C28: `WindowsServices/*/Program.cs`,
+// a glob in a folder name, was denied as a sweep over two small entry points).
+const GLOB_SIZE_CAP = 2000;
+export function globFiles(p: string): string[] | null {
+  if (p.includes('**')) return null;
+  const parts = p.split('/');
+  const first = parts.findIndex((s) => /[*?[]/.test(s));
+  if (first < 0) return null;
+  const head = parts.slice(0, first).join('/');
+  const root = pathMod.isAbsolute(p) ? (head || '/') : guardReadWholeFileState.anchorDirs.map((d) => pathMod.join(d, head)).find((d) => fs.existsSync(d));
+  if (!root) return null;
+  let level = [root];
+  let read = 0;
+  for (let k = first; k < parts.length; k++) {
+    const seg = parts[k];
+    if (!seg) continue;
+    const next: string[] = [];
+    if (!/[*?[]/.test(seg)) { for (const d of level) { const q = pathMod.join(d, seg); if (fs.existsSync(q)) next.push(q); } level = next; continue; }
+    let re;
+    try { re = new RegExp(`^${seg.replace(/[.+^${}()|\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]').replace(/\[!/g, '[^')}$`); } catch { return null; }
+    for (const d of level) {
+      let names: string[] = [];
+      try { names = fs.readdirSync(d); } catch { continue; }
+      read += names.length;
+      if (read > GLOB_SIZE_CAP) return null;
+      for (const n of names) if (re.test(n) && (seg.startsWith('.') || !n.startsWith('.'))) next.push(pathMod.join(d, n));
+    }
+    level = next;
+  }
+  return level;
+}
+// Do these files together print no more than one cat the size gate lets through (THRESHOLD lines, BIG_BYTES bytes)?
+export function smallFiles(files: string[]): boolean {
+  let lines = 0; let bytes = 0;
+  for (const f of files) {
+    let st;
+    try { st = fs.statSync(f); } catch { continue; }
+    if (!st.isFile()) continue;
+    bytes += st.size;
+    lines += lineCountOf(f);
+    if (lines > THRESHOLD || bytes > BIG_BYTES) return false;
+  }
+  return true;
+}
+// A loop's `in` list the guard can size: literal paths, and globs `globFiles` expands (no `**`; a glob in a folder name
+// too since audit 2026-10-20 C28), with no substitution or variable. True when every file it names together prints no more than one cat the size gate
+// lets through - at most THRESHOLD lines and BIG_BYTES bytes in all - so the loop is no sweep: a loop over four small
+// files, and one over two named task cards, were denied and the next calls cat the same files whole (audit
+// 2026-10-10, sessions 5e550033 and 5e550042).
+export function smallLiteralLoop(list: string): boolean {
+  if (/[$`(<]/.test(list)) return false;
+  const words = shellWordsOf(list.replace(/[;\s]+$/, "")).filter(Boolean);
+  if (!words.length) return false;
+  const files: string[] = [];
+  for (const w of words) {
+    const p = guardReadWholeFileState.nativePath(w);
+    if (!/[*?[]/.test(p)) { const at = resolvedPath(p); if (at) files.push(at); else if (guardReadWholeFileState.unfollowedCd) return false; continue; }
+    const matched = globFiles(p);
+    if (!matched) return false; // a glob the guard cannot expand cannot be sized
+    files.push(...matched);
+  }
+  return smallFiles(files);
+}

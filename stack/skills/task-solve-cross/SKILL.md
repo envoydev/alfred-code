@@ -72,9 +72,9 @@ Size <size> across <domains>. Run it <in this session | through the seats>: <the
 - **The fresh option follows the hook's verdict, not habit.** The smallest safe mode keeps the mark; past a chained-run trigger (a prior plan approval, APPROVAL stamp, or cycle/run ledger from THIS session is in context) or the install's fresh-session trigger for its context window (400,000 tokens on a window of 1M or more, 280,000 on one of 300k up to 1M, 180,000 on any other), every ask this skill fires carries the fresh-session option; `references/execution-modes.md` says when it takes the mark.
 - **Read the routing policy before you pick.** Dispatch is explicit-only house-wide; the modes (`single_chat`, `implementer_only`, `domain_trio`, `fanout_domain_trio`, `cross_domain_light`, `full_cross_domain`) with their flows and triggers, the seat pins, the `ALFRED_CODE_MAXIMUM_RUN_AGENTS` fan-out cap (default 5), the decision ladder and the escalation guardrails are `references/execution-modes.md` - Read it before you pick, then pick the smallest mode, and write `routing policy: read` into the ledger beside the mode answer. Read `references/model-routing.md` with it when the pick lands on a dispatching mode: task class and risk -> the seat and effort to dispatch, the frontmatter pins as the defaults, and when to escalate.
 
-**Honor a fresh-session answer.** When any ask's answer picks the fresh-session hand-off, the turn ends with the resume block - `/clear` in the project root, then `/task-solve-cross <its ledger>` ALONE in a fenced block, no step or task text in it - nothing else: no 'one more step', no new work in this chat. If the user keeps typing here afterwards, answer questions plainly, but route new WORK back to the hand-off once - then follow their explicit choice.
+**Honor a fresh-session answer.** When any ask's answer picks the fresh-session hand-off, the turn ends with the resume block - `/clear` in the project root, then `/task-solve-cross <its ledger>` ALONE in a fenced block, no step or task text in it - nothing else: no 'one more step', no new work in this chat.
 
-For any single-stack mode, Read `references/domain-trio-protocol.md` and drive that stack's seats from the main session per it - its plan gate, fan-out, bounded verify loop and status routing are that file, never re-improvised. A user hint that names the surface ('frontend only', 'just the API') pins the stack up front: scoping shrinks to the change-scope read that feeds the designer brief, and routing goes straight down the trio ladder. Escalate the moment the guardrails in `references/execution-modes.md` trip.
+For any single-stack mode, Read `references/domain-trio-protocol.md` and drive that stack's seats from the main session per it - its plan gate, fan-out, bounded verify loop and status routing are that file, never re-improvised. Escalate the moment the guardrails in `references/execution-modes.md` trip.
 
 ## Cross-domain orchestration - producer first
 
@@ -84,7 +84,7 @@ When the mode is cross_domain_light or full_cross_domain, Read `references/cross
 
 **Gate every plan before it fans out.** For fan-out and cross-domain modes, audit each returned designer plan by INVOKING `task-verify-plan` (the Skill tool - never its passes replayed from memory) and running its five passes in-session - traps named for its stack, scope matches the requirement, every named thing exists, edges and safety covered, minimal - before dispatching a single implementer. Record the audit in the ledger as verify-plan's own line, `Passes: risk <v> | scope <v> | existence <v> | edges <v> | soundness <v>` - an audit entry that cannot list the five passes is an audit that did not run. A failed pass goes back to the designer as a scoped re-brief, never silently patched by you. Skip it below fan-out (single_chat / implementer_only) - there the audit can cost more than the build it protects.
 
-**Plan review stop - the user reads the plan before anything builds.** Once the plan passes the audit (and, cross-domain, the contract is recorded), present the gated plan - tasks, contracts, risks, and the seam interface where one exists - and put the review through AskUserQuestion (plain-text options where the harness lacks the tool), then END THE TURN (an auto-run answer is the go, same turn):
+**Plan review stop - the user reads the plan before anything builds.** Once the plan passes the audit (and, cross-domain, the contract is recorded), the page comes next. Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists. Then present the gated plan - tasks, contracts, risks, and the seam interface where one exists - and put the review through AskUserQuestion (plain-text options where the harness lacks the tool), then END THE TURN (an auto-run answer is the go, same turn):
 
 ```ask
 The plan passed the audit<; the contract is recorded at v1>. Approve it to build.
@@ -95,7 +95,7 @@ The plan passed the audit<; the contract is recorded at v1>. Approve it to build
 
 **Full spec on the single-chat path.** When the mode answer builds in this session, check the request the way the single-chat solve flow does before designing: a FULL spec names the surface (an endpoint, a component, a table or a file), the observable behaviour, and how it is verified (the tests or acceptance criteria). One that misses any item, spans more than one stack, or touches an auth, secret or payment path (access, visibility, ownership and personal data count) keeps every gate, and so does any doubt. This skill's own copy of the script decides, `task-solve-cross/scripts/spec-check.js` - run it by the lookup in `references/full-spec.md`. `path: gated` is final, `path: merged` you may raise to gated, never lower.
 
-On `path: merged` the design and the plan audit run as one step in this session, no stop between them, and end in ONE approval ask in place of the plan review stop (ledger: `plan_review: approved - "<their words>"`, as there):
+On `path: merged` the design and the plan audit run as one step in this session, no stop between them, and end in ONE approval ask in place of the plan review stop (ledger: `plan_review: approved - "<their words>"`, as there). Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists. Then put the ask:
 
 ```ask
 Full spec - designed and audited in one step (<the five audit verdicts>). Build it as planned in this session: <the one reason>.
@@ -103,7 +103,7 @@ Full spec - designed and audited in one step (<the five audit verdicts>). Build 
 - 'Changes needed' - edit the plan, or I ask what to change
 ```
 
-Each dispatch brief stays lean and capability-wired: the seat's terseness discipline is `references/token-reduction.md`, and `references/capability-reuse.md` names the installed capability - house skill, documentation tools, navigation tools, handoff note - that removes a guess or a re-read.
+Brief shape: `references/token-reduction.md` and `references/capability-reuse.md`.
 
 ## Close-out - any mode
 
@@ -122,8 +122,6 @@ This run started <what is still up>. Tear it down - nothing later in this run ne
 - 'Tear it down (Recommended)' - stops only what this run started
 - 'Keep it up' - it stays running for you
 ```
-
-The close opens with a **pending sweep** - anything undecided or unlanded is named as its own line or ask option, never dropped at the session's end (what counts: `references/close-out.md`'s `pending:` field). A flagged-but-unfixed bug also goes into the ledger or task docs BEFORE any note purge, so the purge cannot destroy its only record.
 
 Before the close report, Read `references/close-out.md` and run it: the doc-drift triggers, the filing of every `where | limit | revisit when` row a seat reported into the architecture map's Known ceilings, and the close report's fixed shape - one block, no re-pasted plans or ledgers, `notes purged: <names|none>` among its required fields.
 

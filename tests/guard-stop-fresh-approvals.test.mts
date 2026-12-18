@@ -33,6 +33,39 @@ test('guard-stop-contract: an approval whose own message shows it is not denied 
   const bare = await late('lag-bare', [{ type: 'assistant', message: { id: 'm2', content: [{ type: 'tool_use', id: 'tu-ask1', name: 'AskUserQuestion', input: { questions: plan } }] } }]);
   assert.equal(bare.status, 'ask', 'a message that shows nothing is still sent back');
 });
+// W2.4 (field-fixes): the wait is 4 s, and each new row of the ask's own message is judged again.
+const w24 = (name: string, start: Row[], timed: Array<[number, Row[]]>) => new Promise<Result & { ms: number }>((resolve) => {
+  const typed = { type: 'user', message: { role: 'user', content: 'upgrade the framework' } };
+  const tp = transcript(name, [typed, ...start]);
+  const plan = [{ question: 'The staged plan is ready: 6 implementation stages. Execute it stage by stage?', options: [{ label: 'Execute (Recommended)', description: 'stage 1 first' }, { label: 'Hold', description: 'not now' }] }];
+  const t0 = Date.now();
+  const c = spawn(process.execPath, [path.join(HOOKS, 'guard-stop-contract.js')], { env: logEnv() });
+  let err = '';
+  let out = '';
+  c.stderr.on('data', (d) => { err += d; });
+  c.stdout.on('data', (d) => { out += d; });
+  c.on('close', (status) => resolve({ ...asResult({ status, stdout: out, stderr: err }), ms: Date.now() - t0 }));
+  c.stdin.end(JSON.stringify({ tool_name: 'AskUserQuestion', hook_event_name: 'PreToolUse', transcript_path: tp, tool_use_id: 'tu-w24', tool_input: { questions: plan } }));
+  for (const [at, rows] of timed) setTimeout(() => fs.appendFileSync(tp, rows.map((r) => JSON.stringify(r)).join('\n') + '\n'), at);
+});
+const w24Stages = Array.from({ length: 6 }, (_, i) => `${i + 1}. Stage ${i + 1}: bump the packages of layer ${i + 1}, build, run its tests, rollback point tagged.`).join('\n');
+const w24Text = { type: 'assistant', message: { id: 'w24m', content: [{ type: 'text', text: `The staged plan:\n${w24Stages}` }] } };
+const w24Ask = { type: 'assistant', message: { id: 'w24m', content: [{ type: 'tool_use', id: 'tu-w24', name: 'AskUserQuestion', input: { questions: [] } }] } };
+test('W2.4: a text row of the same message appended 2.5 s after the hook starts is approved', async () => {
+  const late = await w24('w24-late', [], [[2500, [w24Text]], [2600, [w24Ask]]]);
+  assert.equal(late.status, 0, `the text row of the ask's own message, 2.5 s late, is shown: ${late.stderr}`);
+  assert.ok(late.ms >= 2400 && late.ms < 4000, `it ends at the row, not at the deadline: ${late.ms} ms`);
+  const after = await w24('w24-after', [w24Ask], [[2500, [w24Text]]]);
+  assert.equal(after.status, 0, `a text row of the message whose ask row is already on disk: ${after.stderr}`);
+});
+test('W2.4: no text row is still denied', async () => {
+  const bare = await w24('w24-bare', [], [[600, [w24Ask]]]);
+  assert.equal(bare.status, 'ask', 'the ask row lands and nothing is shown');
+  assert.ok(bare.ms >= 3800 && bare.ms < 5000, `it waits 4 s at most, with a 1 s margin: ${bare.ms} ms`);
+  const none = await w24('w24-none', [w24Ask], []);
+  assert.equal(none.status, 'ask', 'no row at all');
+  assert.ok(none.ms < 5000, `${none.ms} ms`);
+});
 // Audit 2026-10-11, session 5e550009: 'The staged plan is ready ... Execute it stage by stage?' with no text block since the
 // prompt, and 'Post this simplified comment ... as shown' after the user's edit request - both approved unseen.
 test('guard-stop-contract: an approval ask over nothing the chat showed since the typed turn is sent back once', () => {

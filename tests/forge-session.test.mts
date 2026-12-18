@@ -89,6 +89,93 @@ test('mcp found by launch', () => {
   assert.deepStrictEqual(profile(dir, env).mcp.sort(), ['My Odd.Server-1', 'ado', 'alfred-navigation', 'hub', 'work']);
 });
 
+// W4.7: Claude Code lists the .mcp.json servers of every folder above the cwd, so a child of a workspace sees its root's
+// forge server - and the forge line names it. A root the child's record does not name, or holds no stamp, adds nothing.
+function workspace(rootServers: Record<string, unknown> | null, { listed = true, stamp = true } = {}): { root: string, child: string } {
+  const root = fs.mkdtempSync(path.join(TMP, 'ws-'));
+  const child = path.join(root, 'api');
+  fs.mkdirSync(path.join(child, '.alfred'), { recursive: true });
+  fs.mkdirSync(path.join(root, '.alfred'), { recursive: true });
+  spawnSync('git', ['init', '-q', child]);
+  spawnSync('git', ['-C', child, 'remote', 'add', 'origin', 'git@gitlab.com:g/r.git']);
+  fs.writeFileSync(path.join(child, '.alfred', 'workspace.json'), JSON.stringify({ parent: '..' }));
+  fs.writeFileSync(path.join(root, '.alfred', 'workspace.json'), JSON.stringify({ children: listed ? ['api'] : [] }));
+  if (stamp) { fs.mkdirSync(path.join(root, '.claude'), { recursive: true }); fs.writeFileSync(path.join(root, '.claude', 'alfred-code.stamp'), '{}'); }
+  if (rootServers) fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: rootServers }));
+  return { root, child };
+}
+const FORGE_SERVER = { gitlab: { command: 'node', args: ['-e', '0', 'mcp-gitlab'] } };
+
+test('W4.7: a child of a workspace lists the forge server its root names', () => {
+  const { child } = workspace(FORGE_SERVER);
+  const p = profile(child, envFor(child));
+  assert.deepStrictEqual(p.mcp, ['gitlab']);
+  assert.match(profileLine(p), /forge MCP servers: gitlab\.$/);
+});
+
+test('W4.7: the child own server and the root server are both listed, once each', () => {
+  const { child } = workspace({ ...FORGE_SERVER, same: { command: 'npx', args: ['@zereight/mcp-gitlab'] } });
+  fs.writeFileSync(path.join(child, '.mcp.json'), JSON.stringify({ mcpServers: { same: { command: 'npx', args: ['@zereight/mcp-gitlab'] }, own: { command: 'glab', args: ['mcp'] } } }));
+  assert.deepStrictEqual(profile(child, envFor(child)).mcp.sort(), ['gitlab', 'own', 'same']);
+});
+
+test('a root that does not list the child, or holds no stamp, still gives its server: every ancestor folder is read', () => {
+  for (const flags of [{ listed: false }, { stamp: false }]) {
+    const { child } = workspace(FORGE_SERVER, flags);
+    assert.deepStrictEqual(profile(child, envFor(child)).mcp, ['gitlab'], JSON.stringify(flags));
+  }
+});
+
+// The ancestor walk: every folder above the cwd up to the filesystem root, each read once, names and launch words only.
+test('an unlinked grandparent and parent both give a forge line, once each', () => {
+  const top = fs.mkdtempSync(path.join(TMP, 'anc-'));
+  const mid = path.join(top, 'mid');
+  const dir = path.join(mid, 'proj');
+  fs.mkdirSync(dir, { recursive: true });
+  spawnSync('git', ['init', '-q', dir]);
+  spawnSync('git', ['-C', dir, 'remote', 'add', 'origin', 'git@gitlab.com:g/r.git']);
+  fs.writeFileSync(path.join(top, '.mcp.json'), JSON.stringify({ mcpServers: { far: { command: 'glab', args: ['mcp'] }, same: { url: 'https://api.githubcopilot.com/mcp/' } } }));
+  fs.writeFileSync(path.join(mid, '.mcp.json'), JSON.stringify({ mcpServers: { near: { command: 'npx', args: ['@zereight/mcp-gitlab'] }, same: { url: 'https://api.githubcopilot.com/mcp/' }, other: { command: 'npx', args: ['unrelated'] } } }));
+  const p = profile(dir, envFor(dir));
+  assert.deepStrictEqual(p.mcp.sort(), ['far', 'near', 'same']);
+  assert.match(profileLine(p), /forge MCP servers: far, near, same\.$/);
+});
+
+// The values below are plain marker words: the test needs a string no output may carry, not a credential shape.
+test('an ancestor env or headers value is never printed', () => {
+  const root = fs.mkdtempSync(path.join(TMP, 'sec-'));
+  const dir = path.join(root, 'proj');
+  fs.mkdirSync(dir, { recursive: true });
+  spawnSync('git', ['init', '-q', dir]);
+  fs.writeFileSync(path.join(root, '.mcp.json'), JSON.stringify({ mcpServers: {
+    gl: { command: 'npx', args: ['@zereight/mcp-gitlab'], env: { SOME_SETTING: 'marker-env-value-one' } },
+    hub: { url: 'https://api.githubcopilot.com/mcp/', headers: { 'X-Setting': 'marker-header-value-two' } },
+  } }));
+  const p = profile(dir, envFor(dir));
+  assert.deepStrictEqual(p.mcp.sort(), ['gl', 'hub']);
+  assert.doesNotMatch(JSON.stringify(p) + profileLine(p), /marker-env-value|marker-header-value/);
+});
+
+test('a garbage, empty or unreadable ancestor .mcp.json is skipped and the walk goes on', () => {
+  const top = fs.mkdtempSync(path.join(TMP, 'skip-'));
+  const a = path.join(top, 'a');
+  const b = path.join(a, 'b');
+  const dir = path.join(b, 'proj');
+  fs.mkdirSync(dir, { recursive: true });
+  spawnSync('git', ['init', '-q', dir]);
+  fs.writeFileSync(path.join(top, '.mcp.json'), JSON.stringify({ mcpServers: { top: { command: 'glab', args: ['mcp'] } } }));
+  fs.writeFileSync(path.join(a, '.mcp.json'), '{not json');
+  fs.mkdirSync(path.join(b, '.mcp.json')); // a folder where the file should be: the read fails, never throws
+  fs.writeFileSync(path.join(dir, '.mcp.json'), '[]');
+  assert.deepStrictEqual(profile(dir, envFor(dir)).mcp, ['top']);
+});
+
+test('W4.7: a garbage root .mcp.json adds no server and no throw', () => {
+  const { root, child } = workspace(null);
+  fs.writeFileSync(path.join(root, '.mcp.json'), '{not json');
+  assert.deepStrictEqual(profile(child, envFor(child)).mcp, []);
+});
+
 test('a CLI on PATH is listed', () => {
   const dir = repo('git@gitlab.com:g/r.git');
   const env = envFor(dir);

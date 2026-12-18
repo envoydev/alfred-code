@@ -1556,3 +1556,9 @@ subagent's critical act is denied, not asked. The guard follows the guard level 
 
 To turn it off, add `guard-web-command` to `ALFRED_CODE_HOOKS_OFF`. It is protective, so the config guard asks you before
 that write. Nothing to do beyond the update.
+
+## after 3.26.0 - a page that explains each plan before you approve it
+
+Before a flow asks you to approve a plan, Claude writes one HTML page that explains the plan: what changes, the steps, how each step is tested, and examples. The page sits beside the plan file as `<id>.page.html` and opens offline. Claude writes it again when the plan changes. To turn it off, set `ALFRED_CODE_PLAN_PAGE=0` in `.alfred/.variables`, a settings `env` or the launch environment.
+
+Nothing to do in an installed project beyond the update. Report the page and how to turn it off.

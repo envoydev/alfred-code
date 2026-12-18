@@ -117,29 +117,36 @@ test('stop chain: workSince reopens the cycle only after a tool call made since 
 
 // 2026-10-09: the sweep listed the whole temp dir on every hook call - 78ms of a 136ms Stop over a 52,840-entry temp
 // dir. A stamp beside the state gates the pass to once a day per dir and prefix, across processes.
-test('sweepStale lists the dir at most once a day per prefix across processes - a stamp gates it', async () =>
+test('sweepStale lists the dir at most once a day per prefix across processes - a stamp gates it', () =>
 {
-    const fresh = async (): Promise<Prelude> => import(`${pathToFileURL(PRELUDE).href}?fresh=${++preludeLoads}`);
+    // A new process: the memo of swept dirs lives in the part file hook-prelude-stop.mts, which a query import of the prelude does not reload.
+    const sweepInNewProcess = (dir: string, prefix: string, options: { now: number }): number =>
+    {
+        const script = `process.stdout.write(String(require(${JSON.stringify(PRELUDE)}).sweepStale(${JSON.stringify(dir)}, ${JSON.stringify(prefix)}, ${JSON.stringify(options)})))`;
+        const r = spawnSync(process.execPath, ['-e', script], { encoding: 'utf8', env: process.env });
+        assert.strictEqual(r.status, 0, r.stderr);
+        return Number(r.stdout);
+    };
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'prelude-stamp-'));
     try
     {
-        const { STALE_MS, SWEEP_EVERY_MS, sweepStamp } = await fresh();
+        const { STALE_MS, SWEEP_EVERY_MS, sweepStamp } = prelude;
         const now = Date.now();
         const plant = (name: string) => { const f = path.join(dir, name); fs.writeFileSync(f, 'x'); const t = new Date(now - STALE_MS * 2); fs.utimesSync(f, t, t); return f; };
         const first = plant('guard-y-one');
-        assert.strictEqual((await fresh()).sweepStale(dir, 'guard-y-', { now }), 1, 'no stamp yet: the first process sweeps');
+        assert.strictEqual(sweepInNewProcess(dir, 'guard-y-', { now }), 1, 'no stamp yet: the first process sweeps');
         const stamp = sweepStamp(dir, 'guard-y-');
         assert.ok(fs.existsSync(stamp) && !path.basename(stamp).startsWith('guard-y-'), 'the stamp is written, outside the prefix it sweeps');
         assert.ok(!fs.existsSync(first));
         const second = plant('guard-y-two');
-        assert.strictEqual((await fresh()).sweepStale(dir, 'guard-y-', { now: now + SWEEP_EVERY_MS - 60000 }), 0, 'a new process within the day pays one stat');
+        assert.strictEqual(sweepInNewProcess(dir, 'guard-y-', { now: now + SWEEP_EVERY_MS - 60000 }), 0, 'a new process within the day pays one stat');
         assert.ok(fs.existsSync(second), '... and lists nothing');
-        assert.strictEqual((await fresh()).sweepStale(dir, 'guard-z-', { now }), 0, 'another prefix keeps its own stamp (nothing of its own here)');
+        assert.strictEqual(sweepInNewProcess(dir, 'guard-z-', { now }), 0, 'another prefix keeps its own stamp (nothing of its own here)');
         assert.ok(fs.existsSync(sweepStamp(dir, 'guard-z-')));
-        assert.strictEqual((await fresh()).sweepStale(dir, 'guard-y-', { now: now + SWEEP_EVERY_MS }), 1, 'a day on, the next process sweeps again');
+        assert.strictEqual(sweepInNewProcess(dir, 'guard-y-', { now: now + SWEEP_EVERY_MS }), 1, 'a day on, the next process sweeps again');
         assert.ok(!fs.existsSync(second));
     }
-    finally { fs.rmSync(dir, { recursive: true, force: true }); await fresh(); }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 // Audit 2026-10-08 S9: the hooks' per-session state was never pruned.
@@ -301,7 +308,12 @@ test('blockingStdio: every entry that writes and calls process.exit makes stdio 
         || rel === 'scripts/seed-sandbox.mts' || rel === 'stack/hooks/hook-prelude.mts'
         // its entry, analyze-usage-command.mts, makes stdio blocking before it calls run(); update-preflight-command.mts
         // does the same before its flags are read through update-preflight-io.mts
-        || rel === 'scripts/analyze-usage/run.mts' || rel === 'scripts/update-preflight-io.mts' || isTestFixture(rel, fs.readFileSync(path.join(ROOT, rel), 'utf8'));
+        // the two Stop parts that write and exit run inside guard-stop-contract-command.mts, which loads the prelude before it calls them; the other parts (steps-1..6, stop-1) write or exit nowhere past that load, so none needs the exemption
+        || rel === 'scripts/analyze-usage/run.mts' || rel === 'scripts/update-preflight-io.mts' || /^stack\/hooks\/guard-stop-contract-stop-[23]\.mts$/.test(rel)
+        // the parts of the secret guard's main run inside guard-secret-value-command.mts, which loads the prelude before it calls any of them
+        || /^stack\/hooks\/guard-secret-value-steps(?:-2)?\.mts$/.test(rel)
+        // the entry steps of the fresh-session start guard run inside guard-fresh-session-start-command.mts, which loads the prelude at load time before it calls any of them
+        || rel === 'stack/hooks/guard-fresh-session-start-entry.mts' || isTestFixture(rel, fs.readFileSync(path.join(ROOT, rel), 'utf8'));
     const files: string[] = [];
     const walk = (dir: string): void =>
     {

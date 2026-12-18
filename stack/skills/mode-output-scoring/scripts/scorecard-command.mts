@@ -10,7 +10,7 @@
 //   node scorecard.js start [--root <dir>] --session <id> --slug <slug> --output <name> [--target <path>]
 //        [--regrade-of <id> | --retry-of <id>] [--end rounds|level] [--rounds <n>]
 //   node scorecard.js grade <score file> (--output <name> | --rubric <file>) [--level <n>] [--self]
-//   node scorecard.js next [--root <dir>] --session <id> --slug <slug> [--level <n>] [--rounds <n>] [--end rounds|level] [--stall <n>] [--auto]
+//   node scorecard.js next [--root <dir>] --session <id> --slug <slug> [--level <n>] [--rounds <n>] [--end rounds|level] [--stall <n>] [--auto] [--floor] [--spend <tokens>]
 //   node scorecard.js decide [--root <dir>] --session <id> --slug <slug> --choice accept|revise|answer|keep
 //        [--rubric <file>] [--level <n>]
 // A designer-plan run whose --target is a plan folder's <id>.md gets <plan folder>/scoring.json from next and decide
@@ -23,6 +23,8 @@
 // --end is `rounds` (stop at the run cap) or `level` (grade until the output passes: the level or more with no BLOCKER and no
 // MATERIAL open, or --stall graded rounds in a row, 1..10, with no progress); else ALFRED_CODE_SCORING_END / _STALL, else
 // `rounds` and 3. An output that runs once (inline-plan) is always `rounds`.
+// --floor (else ALFRED_CODE_SCORING_FLOOR=1) makes the level a minimum: below it `next` recommends revise while the ceiling reaches the level and
+// the scores still move, then keep, never accept. --spend <tokens> (digits only) adds ` - grader <n> tokens` to the Scored line.
 // A score file opens with the seal the hand-back hook wrote (`seal: sha256 <hex>` over the rest of the file), or
 // `self: <reason>` for a self grade.
 // Exit 0 = pass (grade) or done, 1 = fail (grade), 2 = malformed or refused (a missing, doubled or unknown row, no

@@ -256,11 +256,11 @@ test('the architecture part names where its orientation block and watch entries 
     assert.match(shapes, /### The orientation block Written to `<docs-path>\/awareness\/ARCHITECTURE-ORIENTATION-AWARENESS\.md` - the only path the docs hook pushes/);
     assert.match(shapes, /### watch\.json The map's entries live in the awareness domain's one `<docs-path>\/awareness\/watch\.json`/);
     // The paths the skill names are the ones the engine reads: the awareness domain, the legacy home only while it alone holds the map.
-    const engine = read('stack/hooks/docs-command.mts');
+    const engine = ['docs-command.mts', ...fs.readdirSync(path.join(ROOT, 'stack', 'hooks')).filter((name) => /^docs-(?!session|command)[a-z]+\.mts$/.test(name))].map((name) => read(`stack/hooks/${name}`)).join('\n');
     assert.match(engine, /const DOCS = path\.join\(DOCS_ROOT, mapDomain\(\)\);/);
     assert.match(engine, /return holds\('architecture'\) && !holds\('awareness'\) \? 'architecture' : 'awareness';/);
     assert.match(engine, /const BLOCK_FILE = path\.join\(DOCS, mapNames\(mapDomain\(\)\)\.block\);/);
-    assert.match(engine, /path\.join\(domainDir\(domain\), 'watch\.json'\)/);
+    assert.match(engine, /path\.join\(domainDir\(ctx, domain\), 'watch\.json'\)/);
 });
 
 // ---- item 4 (2026-10-25): the card carries recorded weaknesses, task-design orients on awareness ------------------

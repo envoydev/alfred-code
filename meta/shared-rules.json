@@ -134,7 +134,7 @@
           "marker": "envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`"
         },
         {
-          "file": "stack/hooks/docs-session-command.mts",
+          "file": "stack/hooks/docs-session-store.mts",
           "marker": "envOf(process.env, 'DOCS_PATH') || '.alfred/docs'"
         }
       ]
@@ -4073,7 +4073,7 @@
           "marker": "a task card under `<docs-path>/work/cross-project-tasks/`"
         },
         {
-          "file": "stack/skills/task-solve/SKILL.md",
+          "file": "stack/skills/task-solve/references/step-mechanics.md",
           "marker": "a task card under `<docs-path>/work/cross-project-tasks/`"
         },
         {
@@ -4223,11 +4223,11 @@
       },
       "sites": [
         {
-          "file": "stack/hooks/guard-read-whole-file-command.mts",
+          "file": "stack/hooks/guard-read-whole-file-base.mts",
           "marker": "const isVar = (s: string): boolean => /\\$\\{?[A-Za-z_]/.test(s);"
         },
         {
-          "file": "stack/hooks/shell-writes.mts",
+          "file": "stack/hooks/shell-writes-words.mts",
           "marker": "const CD_VERB = 'set-location|push-location|chdir|pushd|cd|sl';"
         },
         {
@@ -5724,7 +5724,7 @@
       ]
     },
     "push-gate-receipt": {
-      "_note": "The publish half of the commit ceremony: <data root>/state/approvals/PUSH-GATE, the SAME five-line shape as COMMIT-GATE (VERIFIED/WAIVED, authorized:, head:, spec:, live-probe:), written as its own call before a git push or a change-request merge and cleared after. the git preferences seed names it (its locked checkpoint entry; alfred-git.md before 2026-10-21), habits-commit-checkpoint owns the protocol, guard-ungated-commit enforces it - a field added to one half drifts from the others without this pin (its twin commit-gate-receipt was registered, this one was not).",
+      "_note": "The publish half of the commit ceremony: <data root>/state/approvals/PUSH-GATE, the SAME six-line shape as COMMIT-GATE (VERIFIED/WAIVED, authorized:, head:, spec:, live-probe:, findings:), written as its own call before a git push or a change-request merge and cleared after. the git preferences seed names it (its locked checkpoint entry; alfred-git.md before 2026-10-21), habits-commit-checkpoint owns the protocol, guard-ungated-commit enforces it - a field added to one half drifts from the others without this pin (its twin commit-gate-receipt was registered, this one was not).",
       "owner": {
         "file": "stack/skills/capture-preferences/references/git-seed.md",
         "marker": "same-shaped `<data root>/state/approvals/PUSH-GATE` receipt"
@@ -5732,7 +5732,7 @@
       "sites": [
         {
           "file": "stack/skills/habits-commit-checkpoint/SKILL.md",
-          "marker": "their own receipt, `<data root>/state/approvals/PUSH-GATE`, in the SAME five-line shape"
+          "marker": "their own receipt, `<data root>/state/approvals/PUSH-GATE`, in the SAME six-line shape"
         },
         {
           "file": "stack/hooks/guard-ungated-commit-command.mts",
@@ -6351,7 +6351,7 @@
       },
       "sites": [
         {
-          "file": "stack/hooks/guard-read-whole-file-command.mts",
+          "file": "stack/hooks/guard-read-whole-file-constants.mts",
           "marker": "naming them is not having them"
         }
       ]
@@ -6490,7 +6490,7 @@
     "credential-literal-shapes": {
       "_note": "guard-secret-value.js judges a credential by these shapes; scripts/audit-install.js scans an install's own config files for the same ones. The hook is copied into projects and cannot require repo tooling, so scripts/credential-shapes.mts holds a copy - a shape added to the hook and not the copy is a credential the install audit silently misses. The stop contract copies it to redact what it logs, hook-prelude.js to mask a parked act (redactShapes), memory.js to redact what the session start injects, and instrument-tool-usage.js to mask its detail hints.",
       "owner": {
-        "file": "stack/hooks/guard-secret-value-command.mts",
+        "file": "stack/hooks/guard-secret-value-words.mts",
         "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
       },
       "sites": [
@@ -6503,7 +6503,7 @@
           "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
-          "file": "stack/hooks/history-command.mts",
+          "file": "stack/hooks/history-base.mts",
           "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
@@ -6515,7 +6515,7 @@
           "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         },
         {
-          "file": "stack/hooks/hook-prelude.mts",
+          "file": "stack/hooks/hook-prelude-host.mts",
           "marker": "const SECRET_SHAPE = /\\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,}\\.[A-Za-z0-9_-]{10,})/;"
         }
       ]
@@ -6523,7 +6523,7 @@
     "credential-literal-pem": {
       "_note": "guard-secret-value.js judges a credential by these shapes; scripts/audit-install.js scans an install's own config files for the same ones. The hook is copied into projects and cannot require repo tooling, so scripts/credential-shapes.mts holds a copy - a shape added to the hook and not the copy is a credential the install audit silently misses.",
       "owner": {
-        "file": "stack/hooks/guard-secret-value-command.mts",
+        "file": "stack/hooks/guard-secret-value-words.mts",
         "marker": "const PEM_PRIVATE = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/;"
       },
       "sites": [
@@ -6540,7 +6540,7 @@
     "env-reader": {
       "_note": "hook-prelude.js's envOf(env, suffix) reads the stack's ALFRED_CODE_* setting and is the ONE implementation every ordinary hook requires; the three engines (docs.js, memory.js, history.js) and data-root.mts (read by the installer and plugin-root scripts) ship without the prelude beside them on at least one route, so each carries its own byte-identical inline copy instead of a require. A change to the reader is five edits, not one.",
       "owner": {
-        "file": "stack/hooks/hook-prelude.mts",
+        "file": "stack/hooks/hook-prelude-gates.mts",
         "marker": "function envOf(env: Record<string, unknown>, suffix: string): unknown\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
       },
       "sites": [
@@ -6549,7 +6549,7 @@
           "marker": "function envOf(env: Record<string, string | undefined>, suffix: string): string | undefined\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/hooks/history-command.mts",
+          "file": "stack/hooks/history-base.mts",
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
@@ -6557,7 +6557,7 @@
           "marker": "function envOf(env: NodeJS.ProcessEnv, suffix: string): string | undefined\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
-          "file": "stack/hooks/layout.mts",
+          "file": "stack/hooks/layout-plans.mts",
           "marker": "function envOf(env: Record<string, string | undefined>, suffix: string): string | undefined\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
         },
         {
@@ -6575,18 +6575,22 @@
         {
           "file": "stack/skills/mode-output-scoring/scripts/scorecard-effects.mts",
           "marker": "function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n}"
+        },
+        {
+          "file": "stack/skills/capture-quality/scripts/quality-state-command.mts",
+          "marker": "const envOf: (env: Record<string, string | undefined>, suffix: string) => string | undefined = function envOf(env, suffix)\n{\n    const value = env[`ALFRED_CODE_${suffix}`];\n    return value === '' ? undefined : value;\n};"
         }
       ]
     },
     "install-records": {
       "_note": "What marks a folder as set up (review 2.1.6 re-verify 3 S3): hook-prelude's 'set up' gate and layout.js projectRootOf - the one project-root resolver the secret guard and the handoff bus read (memory.js held it until 2.10.1 retired it) - look for the same install records, inside the same bound (re-verify 4 T1): the folder up to its git top level and a linked worktree's main checkout, never an ancestor above that top level. layout.js is copied into .claude/hooks on every route without the prelude beside it, so it carries its own copy of the list; a record added to one is added to both.",
       "owner": {
-        "file": "stack/hooks/hook-prelude.mts",
+        "file": "stack/hooks/hook-prelude-twin.mts",
         "marker": "const INSTALL_RECORDS = [['alfred-code.stamp'], ['hooks', 'docs.js']];"
       },
       "sites": [
         {
-          "file": "stack/hooks/layout.mts",
+          "file": "stack/hooks/layout-plans.mts",
           "marker": "const INSTALL_RECORDS = [['alfred-code.stamp'], ['hooks', 'docs.js']];"
         }
       ]
@@ -6857,9 +6861,9 @@
       ]
     },
     "glob-to-regex": {
-      "_note": "The docs engine's glob to regex ('**' crosses segments, a bare '*' stops at one). docs-command.mts ships alone beside the engine copy and preferences-session-paths.mts ships with the plugin, so neither can import the other.",
+      "_note": "The docs engine's glob to regex ('**' crosses segments, a bare '*' stops at one). the docs engine (docs-command.mts and its parts, globRe in docs-base.mts) ships alone beside the engine copy and preferences-session-paths.mts ships with the plugin, so neither can import the other.",
       "owner": {
-        "file": "stack/hooks/docs-command.mts",
+        "file": "stack/hooks/docs-base.mts",
         "marker": "const globRe = (g: string) => new RegExp(`^${g.split('**').map((part) => part.replace(/[.+^${}()|[\\]\\\\]/g, '\\\\$&').replace(/\\*/g, '[^/]*')).join('.*')}$`);"
       },
       "sites": [
@@ -6872,12 +6876,12 @@
     "legacy-docs-root": {
       "_note": "The docs root a release before 2.0.0 read with no key. The installer moves a stranded root from it, and the docs-session hook, which ships alone, reads it to name the files left there.",
       "owner": {
-        "file": "scripts/install/docs.mts",
+        "file": "scripts/install/docs-root.mts",
         "marker": "const LEGACY_DOCS_ROOT = '.claude/docs';"
       },
       "sites": [
         {
-          "file": "stack/hooks/docs-session-command.mts",
+          "file": "stack/hooks/docs-session-constants.mts",
           "marker": "const LEGACY_DOCS_ROOT = '.claude/docs';"
         }
       ]
@@ -6885,7 +6889,7 @@
     "correction-turn-test": {
       "_note": "The single-turn correction test - a short typed turn that follows an answer of any length and carries a correction marker. communication-reminder.js writes its correction probe row on it, and analyze-usage.js counts the corrections-saved row with it, so the probe rate and the saved share are measured over the SAME turns. The hook reads stdin on load, so the analyzer cannot require it - which is why the analyzer carries a verbatim copy.",
       "owner": {
-        "file": "stack/hooks/communication-reminder-command.mts",
+        "file": "stack/hooks/communication-reminder-turns.mts",
         "marker": "const CORRECTION_STRONG_RE = /^\\W*(?:no|nope|nah|wrong|incorrect|not (?:that|this|what|quite|like that|right|correct)|undo|revert|roll ?back)\\b|(?:^|[.,;:!?]\\s*|\\b(?:but|and|please|pls|so|then|also|just)\\s+)(?:do not|don'?t|dont|never|stop \\w+ing)\\b|\\byou (?:did not|didn'?t|didnt|have not|haven'?t|havent|should not|shouldn'?t|forgot|missed|ignored|broke|skipped|removed|deleted|dropped|lost|said|told)\\b|(?<!\\b(?:explain|describe|tell me|show me|clarify|walk me through)\\b[^.!?\\n]{0,40})\\bwhy (?:did |do |are |have |haven'?t |didn'?t |would |were )?you\\b(?! (?:cannot|can'?t|can not|couldn'?t)\\b)|\\bi (?:said|asked|told you|meant|wanted|did not ask|didn'?t ask|never asked|already (?:said|told|asked))\\b|\\b(?:still|again) (?:there|broken|fail\\w*|wrong|the same|red|happen\\w*|error\\w*|doesn'?t|does not|isn'?t|is not|not)\\b|\\bsame (?:error|issue|problem|bug)\\b|\\b(?:that'?s|that is|this is|it'?s|it is) (?:wrong|incorrect|not (?:right|correct|what|how|it))\\b|\\bnot what i\\b|\\bi (?:do not|don'?t|dont|did not|didn'?t) (?:want|need|like)\\b|(?<!\\b(?:because|cause|coz|cuz)\\b[^.,!?\\n]{0,40})(?:\\b(?:does not|doesn'?t|did not|didn'?t) (?:fit|work|help|make sense)\\b|\\bnot working\\b)|\\b(?:too (?:long|much text|verbose|many words|complicated|complex)|a lot of text|less text|shorter|simpler|more concise)\\b/i;\nconst CORRECTION_WEAK_RE = /^\\W*but\\b|^\\W*(?:ok(?:ay)?|yes|yeah|fine|sure|good|right)\\b\\W*but\\b|^\\W*stop\\b|\\binstead\\b|(?<!\\b(?:what|which|how|whether|where|when|who|why)\\b[^.,;:!?\\n]{0,60})\\b(?:it|this|that|they|these|those|there) should(?:n'?t| not| have| be| stay| use| go)\\b/i;\nfunction correctionMarker(text: unknown): string | null {\n  const turn = String(text || '').replace(/[‘’]/g, \"'\").trim();\n  const found = turn.match(CORRECTION_STRONG_RE) || (!turn.includes('?') && turn.match(CORRECTION_WEAK_RE));\n  return found ? found[0].trim().slice(0, 40) : null;\n}\n// --- end correction-turn test"
       },
       "sites": [
@@ -6957,7 +6961,7 @@
       ]
     },
     "seat-dispatch-spelling": {
-      "_note": "A plugin seat resolves only as `<plugin>:<seat>` (plugin-migration spike S1 run 4: the bare name returns 'Agent type not found'), and 2.1.0 ships all 44 seats in the core plugin, while the full copy route still resolves the bare name. So every body that dispatches a named seat - or one built from the `<stack>-implementer` pattern - dispatches it as the roster spells it. Owned by the trio protocol; restated at each dispatch instruction because a flow that never reads the protocol still dispatches (scripts/seat-dispatch-spelling.test.mts fails a new dispatch site without it).",
+      "_note": "A seat is dispatched as the roster spells it: 2.1.0 spelled every seat `alfred-code:<seat>` while the core plugin carried them, and the seats are bare library copies since they left the core - so a body never hard-codes either spelling. Owned by the trio protocol; restated at each dispatch instruction because a flow that never reads the protocol still dispatches (scripts/seat-dispatch-spelling.test.mts fails a new dispatch site without it).",
       "owner": {
         "file": "stack/skills/task-solve-cross/references/domain-trio-protocol.md",
         "marker": "exactly as the roster spells it"
@@ -7290,6 +7294,10 @@
           "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
         },
         {
+          "file": "stack/skills/habits-explain-topic/scripts/check-plan-page.js",
+          "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        },
+        {
           "file": "stack/skills/mode-output-scoring/scripts/scorecard.js",
           "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
         },
@@ -7300,6 +7308,19 @@
         {
           "file": "stack/skills/task-solve/scripts/spec-check.js",
           "marker": "if (found && !(Number(found[1]) > 26 || (found[1] === '26' && (Number(found[2]) > 13 || (found[2] === '13' && Number(found[3]) >= 1)))))"
+        }
+      ]
+    },
+    "outside-fences": {
+      "_note": "The fenced-block reader of a plan's Markdown: a fence opens on three or more backticks or tildes and closes on the same character. The plan-page check is a skill script and cannot reach the hooks folder, so it carries a copy of outsideFences from stack/hooks/plan-status-plan.mts.",
+      "owner": {
+        "file": "stack/hooks/plan-status-plan.mts",
+        "marker": "if (fence) { if (marker && marker[1]?.[0] === fence) fence = null; return false; }"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/habits-explain-topic/scripts/check-plan-page-plan.mts",
+          "marker": "if (fence) { if (marker && marker[1]?.[0] === fence) fence = null; return false; }"
         }
       ]
     },
@@ -8037,7 +8058,7 @@
     "data-root-reader": {
       "_note": "The data root, always .alfred (an absolute ALFRED_CODE_DATA_PATH is a harness's scratch and is kept) - one reading in the hooks' layout.js and every script that writes under it without the hooks beside it (2.8.0 layout; the fixed root, 2026-11-11).",
       "owner": {
-        "file": "stack/hooks/layout.mts",
+        "file": "stack/hooks/layout-plans.mts",
         "marker": "const dataRoot = (env: Env = process.env): string => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
       },
       "sites": [
@@ -8054,8 +8075,8 @@
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "setup-plugin/hooks/guard-layer-table-command.mts",
-          "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
+          "file": "scripts/layer-table/rows.mts",
+          "marker": "const dataRoot = (env = process.env) => { const raw = String(layerTableState.envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
           "file": "stack/skills/mode-output-scoring/scripts/scorecard-effects.mts",
@@ -8074,28 +8095,28 @@
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/hooks/guard-config-protection-command.mts",
-          "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
+          "file": "stack/hooks/guard-config-protection-base.mts",
+          "marker": "const dataRoot = (env = process.env) => { const raw = String(guardConfigProtectionState.envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
           "file": "stack/hooks/guard-cross-project-write-command.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/hooks/guard-fresh-session-start-command.mts",
-          "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
+          "file": "stack/hooks/guard-fresh-session-start-base.mts",
+          "marker": "const dataRoot = (env = process.env) => { const raw = String(guardFreshSessionStartState.envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
           "file": "stack/hooks/guard-protected-force-push-command.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/hooks/guard-read-whole-file-command.mts",
-          "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
+          "file": "stack/hooks/guard-read-whole-file-base.mts",
+          "marker": "const dataRoot = (env = process.env) => { const raw = String(guardReadWholeFileState.envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/hooks/guard-secret-value-command.mts",
-          "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
+          "file": "stack/hooks/guard-secret-value-base.mts",
+          "marker": "const dataRoot = (env = process.env) => { const raw = String(guardSecretValueState.envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
           "file": "stack/hooks/guard-stop-contract-command.mts",
@@ -8110,11 +8131,15 @@
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
-          "file": "stack/hooks/history-command.mts",
+          "file": "stack/hooks/history-base.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         },
         {
           "file": "stack/hooks/instrument-tool-usage-command.mts",
+          "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
+        },
+        {
+          "file": "stack/skills/capture-quality/scripts/quality-state-command.mts",
           "marker": "const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\\\/g, '/'); return /^(?:\\/|[A-Za-z]:\\/)/.test(raw) ? raw.replace(/\\/+$/, '') || '.alfred' : '.alfred'; };"
         }
       ]
@@ -8505,12 +8530,12 @@
     "prose-of": {
       "_note": "proseOf - the prose of a message with its code blocks, tables, quotes, inline spans and link targets dropped. The prelude's copy serves the scoring (the stack reader and the flags); communication-reminder.js keeps its own because it runs fail-open without the prelude and its answer budget calls it (R32 of the mode-output-scoring plan). The marker is the whole body, so a change to either copy fails lint until the other matches.",
       "owner": {
-        "file": "stack/hooks/hook-prelude.mts",
+        "file": "stack/hooks/hook-prelude-scoring.mts",
         "marker": ".replace(/```[\\s\\S]*?```/g, '')\n.replace(/^\\s*\\|.*$/gm, '')\n.replace(/^\\s*>.*$/gm, '')\n.replace(/`[^`\\n]*`/g, '')\n.replace(/\\]\\([^)\\s]*\\)/g, ']')\n.replace(/\\s+/g, ' ')\n.trim();"
       },
       "sites": [
         {
-          "file": "stack/hooks/communication-reminder-command.mts",
+          "file": "stack/hooks/communication-reminder-turns.mts",
           "marker": ".replace(/```[\\s\\S]*?```/g, '')\n.replace(/^\\s*\\|.*$/gm, '')\n.replace(/^\\s*>.*$/gm, '')\n.replace(/`[^`\\n]*`/g, '')\n.replace(/\\]\\([^)\\s]*\\)/g, ']')\n.replace(/\\s+/g, ' ')\n.trim();"
         }
       ]
@@ -8564,7 +8589,7 @@
       },
       "sites": [
         {
-          "file": "stack/hooks/guard-secret-value-command.mts",
+          "file": "stack/hooks/guard-secret-value-words.mts",
           "marker": "const SECRET_FILES = Object.freeze(['.secrets', '.sensitive-data']);"
         },
         {
@@ -8920,7 +8945,7 @@
     "handoff-fresh-run-purge": {
       "_note": "R035 (2026-11-05): a fresh run purges, fold-first, the notes an earlier run left under its feature name; a resume keeps them.",
       "owner": {
-        "file": "stack/skills/task-solve/SKILL.md",
+        "file": "stack/skills/task-solve/references/full-spec.md",
         "marker": "an earlier run's notes under the same name"
       },
       "sites": [
@@ -8937,7 +8962,7 @@
     "listing-key": {
       "_note": "The plugin listing's own compare: a projectPath keyed for `claude plugin list --json` - a drive-letter path case-folded, any other path its real path with its case kept, as the CLI keeps it (Task 5's probe, Claude Code 2.1.322). The installer's reader and awareness-state.js, which ships without the installer; path-key.test.mts runs one table through both.",
       "owner": {
-        "file": "scripts/install/plugins-command.mts",
+        "file": "scripts/install/plugins-routes.mts",
         "marker": "// listing-key: a drive-letter path case-folded, any other path its real path with its case kept - the plugin listing's own compare (bug 5 of the complexity audit, Task 5's probe)."
       },
       "sites": [
@@ -8991,6 +9016,269 @@
         {
           "file": "setup-plugin/commands/mode/scoring.md",
           "marker": "A line starting `[mode]` is in this turn's context: say that line to the user, word for word, and stop. - No such line (the hooks are off, or this host runs none): say in one line that"
+        }
+      ]
+    },
+    "settled-status": {
+      "_note": "Audit 2026-12-04 B69-S2 / S72-1: the status words that say a background task is over - completed, done, failed, killed, stopped, cancelled, error, finished - read by the agent cap, the stop contract and the docs gate's live-background check. Three homes because the stop guard loads agent-cap.mts inside a try, so its copy must stand alone, and the docs gate (docs-session-finish.mts) names neither agent-cap nor the stop contract. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/agent-cap.mts",
+        "marker": "export const SETTLED_STATUS = /^(?:completed?|done|failed|killed|stopped|cancell?ed|error|finished)$/i;"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/guard-stop-contract-runs.mts",
+          "marker": "export const SETTLED_STATUS = /^(?:completed?|done|failed|killed|stopped|cancell?ed|error|finished)$/i;"
+        },
+        {
+          "file": "stack/hooks/docs-session-finish.mts",
+          "marker": "const SETTLED_STATUS = /^(?:completed?|done|failed|killed|stopped|cancell?ed|error|finished)$/i;"
+        }
+      ]
+    },
+    "read-stdin-bounded": {
+      "_note": "Audit 2026-12-04 S72-4 / 80:3: the SessionStart/Stop hooks read stdin through a promise that settles once on end, error or a 2 s timeout, so a stdin that never closes cannot hold the hook past its budget. Two homes because forge-session and history-session ship as separate hook files and neither loads the other. The copies differ only in the generic on the promise. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/forge-session-command.mts",
+        "marker": "function readStdinBounded(timeoutMs: number): Promise<string> { return new Promise((resolve) => { let data = ''; let settled = false; const finish = (value: string): void => { if (settled) return; settled = true; clearTimeout(timer); try { process.stdin.pause(); process.stdin.removeAllListeners(); } catch {} resolve(value); }; const timer = setTimeout(() => finish(data), timeoutMs); try { process.stdin.setEncoding('utf8'); process.stdin.on('data', (chunk) => { data += chunk; }); process.stdin.on('end', () => finish(data)); process.stdin.on('error', () => finish(data)); process.stdin.resume(); } catch { finish(''); } }); }"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/history-session-command.mts",
+          "marker": "function readStdinBounded(timeoutMs: number): Promise<string> { return new Promise<string>((resolve) => { let data = ''; let settled = false; const finish = (value: string): void => { if (settled) return; settled = true; clearTimeout(timer); try { process.stdin.pause(); process.stdin.removeAllListeners(); } catch {} resolve(value); }; const timer = setTimeout(() => finish(data), timeoutMs); try { process.stdin.setEncoding('utf8'); process.stdin.on('data', (chunk) => { data += chunk; }); process.stdin.on('end', () => finish(data)); process.stdin.on('error', () => finish(data)); process.stdin.resume(); } catch { finish(''); } }); }"
+        }
+      ]
+    },
+    "deepest-existing-folder": {
+      "_note": "Audit 2026-12-04 B74-S1: a path that may not exist yet is resolved through its deepest existing folder with the rest re-attached, so a symlinked or 8.3-short parent reads the same as a root that resolved long. Three homes because the config guard's helpers, the preferences hook and layout-plans.mts (loaded by every hook as layout.mts) ship apart. layout-plans.mts realpathOrSelf resolves the full path first, as the others do, then climbs the same way; its one extra step is a non-native realpath attempt before the climb, so its marker is its whole function. The cross-project guard's climb (guard-cross-project-write-roots.mts realish) reads a cache first and writes its state cell, so it differs for a reason and is not a site. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/guard-config-protection-helpers.mts",
+        "marker": "export const real = (p: string): string => { const abs = path.resolve(p); const rest: string[] = []; for (let dir = abs; ;) { try { return path.join(fs.realpathSync.native(dir), ...rest); } catch { /* keep climbing */ } const up = path.dirname(dir); if (up === dir) return abs; rest.unshift(path.basename(dir)); dir = up; } };"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/preferences-session-paths.mts",
+          "marker": "export function real(p: string): string { let cur = path.resolve(p); const rest = []; for (;;) { try { return path.join(fs.realpathSync.native(cur), ...rest); } catch { /* not there yet: one folder up */ } const up = path.dirname(cur); if (up === cur) return path.resolve(p); rest.unshift(path.basename(cur)); cur = up; } }"
+        },
+        {
+          "file": "stack/hooks/layout-plans.mts",
+          "marker": "export function realpathOrSelf(p: string): string { try { return fs.realpathSync.native(p); } catch { /* not there */ } try { return fs.realpathSync(p); } catch { /* not there */ } // Not created yet: its deepest existing folder resolved natively, the rest re-attached (an 8.3 parent kept short // while its project resolved long - 2.1.7, the windows-2025 job). const abs = path.resolve(p); const rest: string[] = []; for (let dir = abs; ;) { const up = path.dirname(dir); if (up === dir) return abs; rest.unshift(path.basename(dir)); dir = up; try { return path.join(fs.realpathSync.native(dir), ...rest); } catch { /* keep climbing */ } } }"
+        }
+      ]
+    },
+    "transcript-birth": {
+      "_note": "Audit 2026-12-04 B79-S1: a session's start time is the transcript's birth time, and a birth time equal to its ctime is the file system's fallback and counts as unknown (0). Three homes: the approval stamp reader in the prelude, the dispatch guard (which loads the prelude inside a try) and the commit guard. Each marker is that copy's own statement. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/hook-prelude-approval.mts",
+        "marker": "const born = t.birthtimeMs && t.birthtimeMs !== t.ctimeMs ? t.birthtimeMs : 0;"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/guard-unapproved-dispatch-steps.mts",
+          "marker": "sessionStartMs = st.birthtimeMs && st.birthtimeMs !== st.ctimeMs ? st.birthtimeMs : 0;"
+        },
+        {
+          "file": "stack/hooks/guard-ungated-commit-steps-3.mts",
+          "marker": "return st.birthtimeMs && st.birthtimeMs !== st.ctimeMs ? st.birthtimeMs : 0;"
+        }
+      ]
+    },
+    "approval-stamp-age": {
+      "_note": "Audit 2026-12-04 B79-S2: an auto-run stamp counts for 8 hours and no longer. Two homes: the prelude's autoStampLive and the dispatch guard's own stamp read, which loads the prelude inside a try and so keeps its own constant. The names differ; the value is the rule. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/hook-prelude-approval.mts",
+        "marker": "const AUTO_STAMP_MAX_MS = 8 * 60 * 60 * 1000;"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/guard-unapproved-dispatch-steps.mts",
+          "marker": "const MAX_STAMP_AGE_MS = 8 * 60 * 60 * 1000;"
+        }
+      ]
+    },
+    "mask-min": {
+      "_note": "Audit 2026-12-04 S77-2: the shortest value a run's masker shows as <KEY> is 4 characters (PORT=80 would mask every 80). Three homes because the secret guard's --with-sensitive run, secrets-run.js and secret-chain.js's masker ship apart. The third marker is the masker's signature line, whose `min = 4` default is the value. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/guard-secret-value-stores.mts",
+        "marker": "export const MASK_MIN = 4;"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/secrets-run-command.mts",
+          "marker": "const MASK_MIN = 4;"
+        },
+        {
+          "file": "stack/hooks/secret-chain.mts",
+          "marker": "export function masker(values: Record<string, unknown> | null | undefined, min = 4): (text: unknown) => string"
+        }
+      ]
+    },
+    "untracked-at-start-record": {
+      "_note": "Audit 2026-12-04 S87-2: the record of what was untracked when a session began is named untracked-at-start-<HEAD sha>, the sha 7 to 64 hex characters, else 'unborn'. Four homes: the owner marker pins the name the docs hook builds when it looks the record up in recordUntracked (docs-session-ledger.mts), not the write; the commit guard and the two task-solve spec-check scripts build the same name, and the scripts ship in skill folders and load no hook file. The receipt script builds the name in another form and is not a site. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/docs-session-ledger.mts",
+        "marker": "file = find(`untracked-at-start-${/^[0-9a-f]{7,64}$/.test(head) ? head : 'unborn'}`);"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/guard-ungated-commit-steps-1.mts",
+          "marker": "const name = `untracked-at-start-${/^[0-9a-f]{7,64}$/.test(head) ? head : 'unborn'}`;"
+        },
+        {
+          "file": "stack/skills/task-solve/scripts/spec-check-command.mts",
+          "marker": "const record = `untracked-at-start-${/^[0-9a-f]{7,64}$/.test(head) ? head : 'unborn'}`;"
+        },
+        {
+          "file": "stack/skills/task-solve-cross/scripts/spec-check-command.mts",
+          "marker": "const record = `untracked-at-start-${/^[0-9a-f]{7,64}$/.test(head) ? head : 'unborn'}`;"
+        }
+      ]
+    },
+    "prelude-whole-in": {
+      "_note": "Audit 2026-12-04 SP86-2: a whole number in min..max, else the fallback - the runtime parse of the scoring level, rounds and stall. Two homes because the mode-output-scoring script ships in a skill folder and loads no hook file. The signatures differ (a number against a generic T), so each marker is its own declaration. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/hook-prelude-scoring.mts",
+        "marker": "function wholeIn(value: unknown, min: number, max: number, otherwise: number): number { const s = String(value === undefined || value === null ? '' : value).trim(); if (!/^\\d+$/.test(s)) return otherwise; const n = Number(s); return n >= min && n <= max ? n : otherwise; }"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/mode-output-scoring/scripts/scorecard-values.mts",
+          "marker": "export function wholeIn<T>(value: unknown, min: number, max: number, otherwise: T): number | T { const s = String(value === undefined || value === null ? '' : value).trim(); if (!/^\\d+$/.test(s)) return otherwise; const n = Number(s); return n >= min && n <= max ? n : otherwise; }"
+        }
+      ]
+    },
+    "prelude-safe-session": {
+      "_note": "Audit 2026-12-04 SP86-2: a session id as a folder or file name - every character outside [\\w.-] becomes an underscore and a whole . or .. becomes one - so no id names a path outside the scoring folder (R31). Two homes because the mode-output-scoring script ships in a skill folder and loads no hook file. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/hooks/hook-prelude-constants.mts",
+        "marker": "export function safeSession(id: unknown): string { const s = String(id === undefined || id === null ? '' : id).replace(/[^\\w.-]/g, '_'); return /^\\.*$/.test(s) ? '_' : s; }"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/mode-output-scoring/scripts/scorecard-values.mts",
+          "marker": "export function safeSession(id: unknown): string { const s = String(id === undefined || id === null ? '' : id).replace(/[^\\w.-]/g, '_'); return /^\\.*$/.test(s) ? '_' : s; }"
+        }
+      ]
+    },
+    "skill-hook-engine": {
+      "_note": "Audit 2026-12-04 SP86-1: a skill script finds a hook engine in the plugin's hooks folder beside the skills, else in the project's .claude/hooks (a script reached through a link runs from the store, where no engine sits). Two homes because capture-preferences and mode-output-scoring ship apart and load no shared file. The copies differ in shape and each keeps its own text: hookEngine requires every existing copy and returns null, the scorecard finds layout.mts only, takes the first existing copy and throws when none; a missing engine ends the same in both (the loader stays null and the caller degrades: the tools script reads paths alone and returns no docs state, the scorecard reads the plain env and reports the plan engine as not found), and no caller uses the second copy hookEngine loads. preferences-docs.mts and the scorecard's planEngine hold the same lookup inline and are not sites. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/skills/capture-preferences/scripts/tools-base.mts",
+        "marker": "export const hookEngine = <T extends object>(name: string, root: string): T | null => [path.join(import.meta.dirname, '..', '..', '..', 'hooks'), path.join(root, '.claude', 'hooks')].map((d) => path.join(d, name)).filter((f) => fs.existsSync(f)).map((f) => require(f))[0] || null;"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/mode-output-scoring/scripts/scorecard-effects.mts",
+          "marker": "const layoutFile = [path.join(import.meta.dirname, '..', '..', '..', 'hooks'), path.join(process.env.CLAUDE_PROJECT_DIR || process.cwd(), '.claude', 'hooks')].map((d) => path.join(d, 'layout.mts')).find((f) => fs.existsSync(f));"
+        }
+      ]
+    },
+    "managed-settings-file": {
+      "_note": "The managed settings file per OS (code.claude.com/docs/en/managed-settings), read by capture-preferences' tools-registrations.mts and capture-awareness' awareness-routing.mts - each skill ships apart, and a copied skill cannot import across skills or from the hooks folder - and by the hooks' layout-memory.mts. S85-4 (audit 2026-12-04): the awareness plugin reader had no managed file at all. Lint checks each copy against its own marker; when you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/skills/capture-preferences/scripts/tools-registrations.mts",
+        "marker": "export function managedSettingsFile(platform: string = process.platform, env: Env = process.env): string\n{\n    if (platform === 'darwin') return '/Library/Application Support/ClaudeCode/managed-settings.json';\n    if (platform === 'win32') return path.win32.join(env.ProgramFiles || 'C:\\\\Program Files', 'ClaudeCode', 'managed-settings.json');\n    return '/etc/claude-code/managed-settings.json';\n}"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/capture-awareness/scripts/awareness-routing.mts",
+          "marker": "export function managedSettingsFile(platform: string = process.platform, env: NodeJS.ProcessEnv = process.env): string\n{\n    if (platform === 'darwin') return '/Library/Application Support/ClaudeCode/managed-settings.json';\n    if (platform === 'win32') return path.win32.join(env.ProgramFiles || 'C:\\\\Program Files', 'ClaudeCode', 'managed-settings.json');\n    return '/etc/claude-code/managed-settings.json';\n}"
+        },
+        {
+          "file": "stack/hooks/layout-memory.mts",
+          "marker": "export function managedSettingsFile(platform: string = process.platform, env: Env = process.env): string\n{\n    if (platform === 'darwin') return '/Library/Application Support/ClaudeCode/managed-settings.json';\n    if (platform === 'win32') return path.win32.join(env.ProgramFiles || 'C:\\\\Program Files', 'ClaudeCode', 'managed-settings.json');\n    return '/etc/claude-code/managed-settings.json';\n}"
+        }
+      ]
+    },
+    "settings-file-order": {
+      "_note": "The settings files that count for a project, in Claude Code's precedence order (code.claude.com/docs/en/settings): the account file, the project's settings.json and settings.local.json, then the managed file and its managed-settings.d drop-ins in name order. capture-preferences' tools-registrations.mts reads enabledPlugins and disabledMcpjsonServers from it, capture-awareness' awareness-routing.mts reads enabledPlugins from its own copy - two skills that ship apart. S85-4 (audit 2026-12-04). Lint checks each copy against its own marker; when you change one copy, change the other and its marker too.",
+      "owner": {
+        "file": "stack/skills/capture-preferences/scripts/tools-registrations.mts",
+        "marker": "function settingsFiles(projectRoot: string, env: Env, managedFile: string): string[]\n{\n    const account = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');\n    const dropDir = path.join(path.dirname(managedFile), 'managed-settings.d');\n    let drops: string[] = [];\n    try { drops = fs.readdirSync(dropDir).filter((n) => n.endsWith('.json') && !n.startsWith('.')).sort().map((n) => path.join(dropDir, n)); } catch { /* none */ }\n    return [account, path.join(projectRoot, '.claude', 'settings.json'), path.join(projectRoot, '.claude', 'settings.local.json'), managedFile, ...drops];\n}"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/capture-awareness/scripts/awareness-routing.mts",
+          "marker": "function settingsFiles(projectRoot: string, env: NodeJS.ProcessEnv, managedFile: string): string[]\n{\n    const account = path.join(env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), '.claude'), 'settings.json');\n    const dropDir = path.join(path.dirname(managedFile), 'managed-settings.d');\n    let drops: string[] = [];\n    try { drops = fs.readdirSync(dropDir).filter((n) => n.endsWith('.json') && !n.startsWith('.')).sort().map((n) => path.join(dropDir, n)); } catch { /* none */ }\n    return [account, path.join(projectRoot, '.claude', 'settings.json'), path.join(projectRoot, '.claude', 'settings.local.json'), managedFile, ...drops];\n}"
+        }
+      ]
+    },
+    "awareness-docs-root": {
+      "_note": "The docs root a capture script reads: a leftover ALFRED_CODE_DOCS_PATH first (the environment, then settings.local.json over settings.json), else <data root>/docs. capture-awareness' docsRoot returns { value, from } and capture-preferences' docsRoot a string, so the two shapes differ and each skill ships apart with no import across. capture-quality's docsRoot is not pinned: its data root keeps an absolute ALFRED_CODE_DATA_PATH (data-root-reader), the other two keep a fixed .alfred. S85-4 (audit 2026-12-04). The owner's marker holds `setting()`, the settings order, with `dataRoot` and `docsRoot`, so a change to the order passes no lint unseen. Lint checks each copy against its own marker; when you change one copy, change the other and its marker too.",
+      "owner": {
+        "file": "stack/skills/capture-preferences/scripts/preferences-docs.mts",
+        "marker": "function setting(projectRoot: string, key: string): string | undefined\n{\n    if (process.env[key]) return process.env[key];\n    for (const file of ['settings.local.json', 'settings.json'])\n    {\n        try\n        {\n            const env = (JSON.parse(readText(path.join(projectRoot, '.claude', file)) || '{}') || {}).env || {};\n            if (env[key]) return env[key];\n        }\n        catch { /* a malformed settings file is the next one's case, not a failure */ }\n    }\n    return undefined;\n}\n// The data root is always `.alfred` under the project root, as the hooks' layout.mts has it.\nexport const dataRoot = (_projectRoot?: string): string => '.alfred';\nexport const docsRoot = (projectRoot: string): string => setting(projectRoot, 'ALFRED_CODE_DOCS_PATH') || `${dataRoot(projectRoot)}/docs`;"
+      },
+      "sites": [
+        {
+          "file": "stack/skills/capture-awareness/scripts/awareness-project.mts",
+          "marker": "export function docsRoot(projectRoot: string): { value: string; from: string }\n{\n    for (const key of DOCS_PATH_KEYS)\n    {\n        if (process.env[key]) return { value: process.env[key], from: `${key} in the environment` };\n    }\n    // A local-scope install writes the key into settings.local.json, which is read over settings.json (R99).\n    for (const file of ['settings.local.json', 'settings.json'])\n    {\n        try\n        {\n            const env: Record<string, string> = (JSON.parse(readText(path.join(projectRoot, '.claude', file)) || '{}') || {}).env || {};\n            for (const key of DOCS_PATH_KEYS)\n            {\n                if (env[key]) return { value: env[key], from: `${key} in .claude/${file} env` };\n            }\n        }\n        catch { /* a malformed settings file is the next one's case, not a failure */ }\n    }\n    return { value: `${dataRoot(projectRoot)}/docs`, from: 'the data root\\'s docs/' };\n}"
+        }
+      ]
+    },
+    "jsonc-strip": {
+      "_note": "Audit 2026-12-04 B74-S2: JSONC's comments and trailing commas removed outside strings only, so a ',}' inside a string value stays text. Two homes because the secret guard keeps loading its helpers inside a try with a fallback and the config guard ships apart; neither imports the other. The config guard's switch-off reader (offState) once stripped commas with a regex that was not string-aware, so a settings text with a comment and a value ending ',}' read a guard name as 'guard-catastrophic-rm}' and passed. The site's marker is its own text: it differs from the owner only by the export keyword. Lint checks each copy against its own marker; when you change one copy, change the other and its marker too.",
+      "owner": {
+        "file": "stack/hooks/guard-secret-value-text.mts",
+        "marker": "function stripJsonc(text: string): string {\n  const stringEnd = (s: string, i: number): number => { let j = i + 1; while (j < s.length && s[j] !== '\"' && s[j] !== '\\n') j += s[j] === '\\\\' ? 2 : 1; return Math.min(j + 1, s.length); };\n  let bare = '';\n  for (let i = 0; i < text.length;) {\n    if (text[i] === '\"') { const j = stringEnd(text, i); bare += text.slice(i, j); i = j; continue; }\n    if (text.startsWith('//', i)) { const j = text.indexOf('\\n', i); i = j < 0 ? text.length : j; continue; } // the newline stays\n    if (text.startsWith('/*', i)) { const j = text.indexOf('*/', i + 2); bare += ' '; i = j < 0 ? text.length : j + 2; continue; }\n    bare += text[i++];\n  }\n  let out = '';\n  for (let i = 0; i < bare.length;) {\n    if (bare[i] === '\"') { const j = stringEnd(bare, i); out += bare.slice(i, j); i = j; continue; }\n    // a comma whose next non-blank character closes an object or array is a trailing comma\n    if (bare[i] === ',') {\n      let j = i + 1;\n      while (j < bare.length && /\\s/.test(bare[j] as string)) j++;\n      if (bare[j] === '}' || bare[j] === ']') { i++; continue; }\n    }\n    out += bare[i++];\n  }\n  return out;\n}"
+      },
+      "sites": [
+        {
+          "file": "stack/hooks/guard-config-protection-helpers.mts",
+          "marker": "export function stripJsonc(text: string): string {\n  const stringEnd = (s: string, i: number): number => { let j = i + 1; while (j < s.length && s[j] !== '\"' && s[j] !== '\\n') j += s[j] === '\\\\' ? 2 : 1; return Math.min(j + 1, s.length); };\n  let bare = '';\n  for (let i = 0; i < text.length;) {\n    if (text[i] === '\"') { const j = stringEnd(text, i); bare += text.slice(i, j); i = j; continue; }\n    if (text.startsWith('//', i)) { const j = text.indexOf('\\n', i); i = j < 0 ? text.length : j; continue; } // the newline stays\n    if (text.startsWith('/*', i)) { const j = text.indexOf('*/', i + 2); bare += ' '; i = j < 0 ? text.length : j + 2; continue; }\n    bare += text[i++];\n  }\n  let out = '';\n  for (let i = 0; i < bare.length;) {\n    if (bare[i] === '\"') { const j = stringEnd(bare, i); out += bare.slice(i, j); i = j; continue; }\n    // a comma whose next non-blank character closes an object or array is a trailing comma\n    if (bare[i] === ',') {\n      let j = i + 1;\n      while (j < bare.length && /\\s/.test(bare[j] as string)) j++;\n      if (bare[j] === '}' || bare[j] === ']') { i++; continue; }\n    }\n    out += bare[i++];\n  }\n  return out;\n}"
+        }
+      ]
+    },
+    "plan-page-before-approval": {
+      "_note": "The plan page check before each plan approval (spec 2026-12-17-plan-page, D7): one sentence at each of the ten approval sites - nine ask blocks and the protocol's DESIGN stop in its five vendored copies, fourteen copies in twelve files (task-solve and task-solve-cross hold two). It lives in each home because each flow skill runs alone. Lint checks each copy against its own marker once per file; tests/plan-page-sites.test.mts holds each copy at its site. When you change one copy, change the others and their markers too.",
+      "owner": {
+        "file": "stack/skills/task-solve/SKILL.md",
+        "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+      },
+      "sites": [
+        {
+          "file": "stack/skills/task-solve-cross/SKILL.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/task-build-from-scratch/SKILL.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/loop-architecture-quality/SKILL.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/loop-code-quality/SKILL.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/loop-test-coverage-quality/SKILL.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/task-implement/SKILL.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/task-solve-cross/references/domain-trio-protocol.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/loop-architecture-quality/references/domain-trio-protocol.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/loop-code-quality/references/domain-trio-protocol.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/loop-test-coverage-quality/references/domain-trio-protocol.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
+        },
+        {
+          "file": "stack/skills/task-build-from-scratch/references/domain-trio-protocol.md",
+          "marker": "Before the ask, run `node .claude/hooks/plan-status.js page --plan <the plan>`. On `due`, load `habits-explain-topic` and write the page by its plan track. On `current` or `off`, write nothing. On any other exit, say `Plan page: not written - <its line>` and go on. Name the page path in the question when a page exists."
         }
       ]
     }

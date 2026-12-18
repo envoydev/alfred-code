@@ -2,95 +2,23 @@
 // pattern). One file per session under <data root>/state/history/, upserted at every Stop from the transcript
 // bytes added since the last pass plus three git facts. What was DONE and what the user RULED - docs
 // hold what is true, memory what was learned, git only what was committed. No model call, fail-open.
+// The base (types, root readers, the layout binding, record paths, scrub) and the start block sit in the sibling parts
+// history-base.mts and history-start.mts (the 350-line cap), copied with it as engines; this file re-exports every name.
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { execFileSync } from 'node:child_process';
-import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import type { Status } from './plan-status-command.mts';
+import { docsRootEnv, folderPlanOf, layout, planStatus, recordFile, scrub } from './history-base.mts';
+import type { Stamp, StopPayload, ToolBlock, Tracked, TranscriptRow } from './history-base.mts';
+import { lastForBranch } from './history-start.mts';
+
 const ENTRY_FILE = fileURLToPath(new URL('./history.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
-const require = createRequire(import.meta.url);
-
-type LayoutModule = typeof import('./layout.mts');
-type PlanStatusModule = typeof import('./plan-status-command.mts');
-export interface Ruling { ts: string; question: string; answer: string }
-export interface Stamp { name: string; ageMin: number }
-// A session's record as upsert writes it; a record an older release wrote, or a test wrote by hand, holds fewer fields.
-export interface HistoryEntry
-{
-  session: string;
-  branch: string;
-  startedAt?: string;
-  startSha?: string;
-  headSha?: string;
-  offset?: number;
-  rulings?: Ruling[];
-  plan?: string | null;
-  commits?: string[];
-  dirty?: { count: number; files: string[] };
-  stamps?: Stamp[];
-  blocks?: Record<string, number>;
-  updatedAt?: string;
-}
-type Tracked = HistoryEntry & { rulings: Ruling[] };
-// The members of a transcript row this file reads.
-interface ToolBlock { type?: string; name?: string; input?: { file_path?: unknown; command?: unknown } }
-interface TranscriptRow { timestamp?: string; cwd?: string; toolUseResult?: { answers?: unknown }; message?: { content?: unknown } }
-export interface StopPayload { session_id?: unknown; transcript_path?: unknown; cwd?: unknown }
-interface StartItem { text: string; states?: string[]; level?: number; entry?: number; rank?: number | undefined }
-
-// The stack's setting ALFRED_CODE_<suffix>, '' read as unset. This engine ships alone (copied beside
-// history-session.js, without hook-prelude.mts), so its own copy of envOf is inline rather than
-// required - pinned with the hooks' copy as env-reader (meta/shared-rules.json).
-const envOf: (env: NodeJS.ProcessEnv, suffix: string) => string | undefined = function envOf(env, suffix)
-{
-    const value = env[`ALFRED_CODE_${suffix}`];
-    return value === '' ? undefined : value;
-};
-
-// data-root-reader (meta/shared-rules.json): the data root is always .alfred. An absolute ALFRED_CODE_DATA_PATH is a
-// harness's scratch and is kept; anything else is .alfred.
-const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PATH') || '').trim().replace(/\\/g, '/'); return /^(?:\/|[A-Za-z]:\/)/.test(raw) ? raw.replace(/\/+$/, '') || '.alfred' : '.alfred'; };
-const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
-// 2.8.0: the records live in <data root>/state/history/ (layout.mts, copied beside this engine); the pre-2.8.0
-// <docs-path>/history/ is still read for the 2.x line, and is the only home when layout.mts is not there.
-let layout: LayoutModule | null = null;
-try { layout = require('./layout.mts') as LayoutModule; } catch { /* an older copy route: the pre-2.8.0 history/ */ }
 // The stack's variables (D4) set on the process env before the first read; an older copy route has no loader.
 try { if (layout && layout.applyVariables) layout.applyVariables(process.env.CLAUDE_PROJECT_DIR || layout.projectRootOf(process.cwd()).checkout); }
 catch { /* the process env as it stands */ }
-// PF1 (D12, D15): a folder plan's state is read from its status.json through the writer script, required on first use;
-// a script that did not load answers as an unreadable status - the path alone, no hold, no write.
-let planStatusMod: PlanStatusModule | null | undefined;
-const planStatus = (): PlanStatusModule | null => { if (planStatusMod === undefined) { try { planStatusMod = require('./plan-status-command.mts') as PlanStatusModule; } catch { planStatusMod = null; } } return planStatusMod; };
-// A path as a folder plan's Markdown (<id>/<id>.md under plans/), else null.
-function folderPlanOf(file: unknown) {
-  if (!layout || !layout.planOf) return null;
-  const p = layout.planOf(String(file));
-  if (!p || p.shape !== 'folder') return null;
-  const norm = (x: unknown) => String(x).replace(/\\/g, '/');
-  return norm(file).endsWith(`/${p.id}/${p.id}.md`) || norm(file) === `${p.id}/${p.id}.md` ? p : null;
-}
-// The folder plan's status, or null when the script, the file or its shape is not there.
-function folderStatus(plan: string, root: string | null): Status | null {
-  const S = planStatus();
-  if (!S || !root) return null;
-  const read = S.readStatus(path.dirname(planFile(plan, root)));
-  return read && read.ok ? read.status : null;
-}
-const legacyHistoryDir = (root: string): string => path.resolve(root, docsRootEnv(), 'history');
-export const historyDir = (root: string): string => (layout ? path.dirname(layout.statePath(root, 'history', 'x.json')) : legacyHistoryDir(root));
-// A session's record: where it already is (a session an older hook started keeps its legacy one), else the new home.
-const recordFile = (root: string, session: string): string => (layout ? layout.findState(root, 'history', `${session}.json`) : path.join(legacyHistoryDir(root), `${session}.json`));
-
-// pinned copy of guard-secret-value.js SECRET_SHAPE, no g flag (shared-rules: credential-literal-shapes)
-const SECRET_SHAPE = /\b(sntryu_[0-9a-f]{16,}|ctx7sk-[0-9a-f-]{16,}|ghp_[A-Za-z0-9]{20,}|gho_[A-Za-z0-9]{20,}|glpat-[0-9A-Za-z_-]{20,}|sk-ant-[A-Za-z0-9_-]{20,}|xox[baprs]-[A-Za-z0-9-]{10,}|AKIA[0-9A-Z]{16}|eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,})/;
-const TEXT_CAP = 300;
 const MAX_PASS_BYTES = 8 * 1024 * 1024;
-export const scrub = (text: unknown): string => String(text == null ? '' : text).replace(new RegExp(SECRET_SHAPE.source, 'g'), '[redacted]').replace(/\s+/g, ' ').trim().slice(0, TEXT_CAP);
-
 // Five calls a pass at 1.5s each stay inside the hook's 10s (3s each was 15s), and GIT_OPTIONAL_LOCKS=0 keeps the Stop's
 // `status` from taking .git/index.lock beside a git command the session is running (audit 2026-10-08 row 44).
 const GIT_MS = 1500;
@@ -98,13 +26,11 @@ const git = (root: string, args: string[]): string => {
   try { return execFileSync('git', ['-c', 'core.fsmonitor=false', ...args], { cwd: root, timeout: GIT_MS, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' }, windowsHide: true }).toString().trimEnd(); } // trimEnd, never trim: the first porcelain row starts with a space that is part of its status column
   catch { return ''; }
 };
-
 // No .gitignore of its own (the user's ruling of 2026-10-13: one file, the data root's): the data root's - or a docs
 // root outside it, its own - keeps `history/` out of git, and an update removes the `*` file earlier releases wrote here.
 function ensureDir(dir: string): void {
   fs.mkdirSync(dir, { recursive: true });
 }
-
 // Only the bytes after `offset`, only whole lines; a half-written last line waits for the next pass.
 function readNewRows(transcriptPath: string, offset: number): { rows: (TranscriptRow | null)[]; next: number } {
   let size = 0;
@@ -124,7 +50,6 @@ function readNewRows(transcriptPath: string, offset: number): { rows: (Transcrip
   }
   return { rows, next: from + lastNl + 1 };
 }
-
 // PF1 flat plan - until 4.0.0: the plan file test an older copy route without layout.planOf keeps
 const PLAN_FILE = /(^|\/)plans\/[^/]+\.md$/;
 // The plan is kept as the start block shows it: project-relative inside the project, `~/` under the home directory -
@@ -171,7 +96,6 @@ function digest(rows: (TranscriptRow | null)[], entry: Tracked, root: string): v
   }
   if (entry.rulings.length > 60) entry.rulings = entry.rulings.slice(-60);
 }
-
 // The open receipts: <data root>/state/approvals/, then the pre-2.8.0 <docs-path>/flow/ - a name once, its newest home first.
 function stamps(root: string): Stamp[] {
   const out = new Map<string, Stamp>();
@@ -209,7 +133,6 @@ function blocks(root: string, session: string): Record<string, number> {
   } catch { /* no ledger */ }
   return out;
 }
-
 export function upsert(root: string, payload: StopPayload): Tracked | null {
   try {
     const session = String(payload.session_id || 'nosession').replace(/[^\w.-]/g, '_');
@@ -238,192 +161,12 @@ export function upsert(root: string, payload: StopPayload): Tracked | null {
     return entry;
   } catch { return null; }
 }
-
-// An entry with nothing to tell - its transcript never yielded a row, and no commit, ruling or plan - is skipped: a
-// session that never reached the model held one of the three slots and pushed out one with three rulings and a plan
-// (audit 2026-10-10 C23, session 5e550132).
-const emptyEntry = (e: HistoryEntry): boolean => e.offset === 0 && !(e.commits || []).length && !(e.rulings || []).length && !e.plan;
-// The branch's newest records from state/history/, and - while that holds none of the branch (a project the update has
-// not moved yet) - from the pre-2.8.0 <docs-path>/history/.
-export function lastForBranch(root: string, branch: string | undefined, n: number, excludeSession?: string): HistoryEntry[] {
-  const dirs = [...new Set([historyDir(root), legacyHistoryDir(root)])];
-  for (const dir of dirs) {
-    let files: string[] = [];
-    try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')); } catch { continue; }
-    const out: HistoryEntry[] = [];
-    for (const f of files.map((f) => ({ f, m: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.m - a.m)) {
-      let e: HistoryEntry | null; try { e = JSON.parse(fs.readFileSync(path.join(dir, f.f), 'utf8')); } catch { continue; }
-      if (!e || e.session === excludeSession || e.branch !== branch || emptyEntry(e)) continue;
-      out.push(e);
-      if (out.length >= n) break;
-    }
-    if (out.length) return out;
-  }
-  return [];
-}
-
-// A plan no longer on disk is left out: the block named a path an update had moved a minute before (audit 2026-10-10
-// C23, session 5e550132), and a stale path reads as a file claim. With no root the plan is shown as recorded.
-const planFile = (plan: string, root: string): string => (String(plan).startsWith('~/') ? path.join(os.homedir(), String(plan).slice(2)) : path.resolve(root, String(plan)));
-function planOnDisk(plan: string, root: string | null): boolean {
-  if (!root) return true;
-  try { return fs.existsSync(planFile(plan, root)); } catch { return true; }
-}
-// Where the plan stands NOW, read when the block renders (the user's run order, 2026-10-28: the plan moves on after the
-// session ends): its habits-plan-writing cards done of all and its Resume: line, rewritten after every task tick, or
-// completed once its Completed: line is there. The forms the block shows, fullest first - the trim takes the Resume: text
-// before the count. Another plan format, no root, no regular file, an unreadable one or one over 1 MB shows none: the path alone.
-const PLAN_READ_MAX = 1024 * 1024;
-const RESUME_CAP = 80;
-// The plan's lines and whether its Completed: line is there; null with no root, no regular file, one over 1 MB or a read
-// error - the one read planStates and openPlan share.
-export function planRead(plan: string, root: string | null): { lines: string[]; completed: boolean } | null {
-  if (!root) return null;
-  try {
-    const file = planFile(plan, root);
-    const st = fs.statSync(file);
-    if (!st.isFile() || st.size > PLAN_READ_MAX) return null;   // a fifo would hold the start until its timeout
-    const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
-    return { lines, completed: lines.some((l) => /^Completed:\s*\S/.test(l)) };
-  } catch { return null; }
-}
-function planStates(plan: string, root: string | null): string[] {
-  if (!root) return [];
-  try {
-    if (folderPlanOf(plan)) {
-      // PF1: the count and the Resume: text from status.json; not readable -> the path alone
-      const st = folderStatus(plan, root);
-      if (!st) return [];
-      if (st.completedAt) return ['(completed)'];
-      const S = planStatus();
-      if (!S) return [];
-      const c = S.counts(st);
-      let resume = scrub(`Resume: ${S.resumeText(st)}`);
-      if (resume.length > RESUME_CAP) resume = `${resume.slice(0, RESUME_CAP - 3)}...`;
-      const count = c.total ? `${c.done}/${c.total} done` : '';
-      return [[count, resume].filter(Boolean).join('; '), count].filter(Boolean).map((t) => `(${t})`).filter((t, i, all) => all.indexOf(t) === i);
-    }
-    // PF1 flat plan - until 4.0.0
-    const read = planRead(plan, root);
-    if (!read) return [];
-    const { lines } = read;
-    if (read.completed) return ['(completed)'];
-    // a card counts only beside a status line: a superpowers plan's '### Task N:' headings carry none, and a finished one
-    // read '(0/N done)'
-    const statuses = lines.filter((l) => /^\s*-\s*status:\s*\S/.test(l));
-    const cards = statuses.length ? lines.filter((l) => /^###\s+Task\b/.test(l)).length : 0;
-    const done = Math.min(cards, statuses.filter((l) => /^\s*-\s*status:\s*DONE\b/.test(l)).length);
-    const line = lines.find((l) => /^Resume:/.test(l));
-    // plan text the model wrote: scrubbed and folded like every recorded string, then cut
-    let resume = line ? scrub(line) : '';
-    if (resume.length > RESUME_CAP) resume = `${resume.slice(0, RESUME_CAP - 3)}...`;
-    const count = cards ? `${done}/${cards} done` : '';
-    return [[count, resume].filter(Boolean).join('; '), count].filter(Boolean).map((t) => `(${t})`).filter((t, i, all) => all.indexOf(t) === i);
-  } catch { return []; }
-}
-// The plan a resume picks up (the session status file, 2026-10-29): the newest record of the branch naming a plan inside
-// the project that is on disk and not completed - the asking session's own included (A3) - with its Resume: text, the
-// label dropped, scrubbed and cut. The plan chosen ends the search: no Resume: text there is null, never an older plan's.
-export function openPlan(root: string, branch: string, count: number): { plan: string; resume: string; dir?: string } | null {
-  try {
-    for (const e of lastForBranch(root, branch, count)) {
-      if (!e.plan) continue;
-      const rel = String(e.plan).replace(/\\/g, '/');
-      if (rel.startsWith('~/') || path.posix.isAbsolute(rel) || /^[A-Za-z]:\//.test(rel)) continue;
-      const norm = path.posix.normalize(rel);
-      if (norm === '..' || norm.startsWith('../')) continue;
-      if (!fs.existsSync(path.resolve(root, rel))) continue;
-      if (folderPlanOf(rel)) {
-        // PF1: the folder plan's status decides; unreadable ends the search as an unreadable flat plan does
-        const st = folderStatus(rel, root);
-        if (!st) return null;
-        if (st.completedAt) continue;
-        const S = planStatus();
-        if (!S) return null;
-        let resume = scrub(S.resumeText(st));
-        if (!resume) return null;
-        if (resume.length > RESUME_CAP) resume = `${resume.slice(0, RESUME_CAP - 3)}...`;
-        return { plan: rel, resume, dir: `${path.posix.dirname(rel)}/` };
-      }
-      // PF1 flat plan - until 4.0.0
-      const read = planRead(rel, root);
-      if (!read) return null;
-      if (read.completed) continue;
-      const line = read.lines.find((l) => /^Resume:/.test(l));
-      let resume = line ? scrub(line.replace(/^Resume:\s*/, '')) : '';
-      if (!resume) return null;
-      if (resume.length > RESUME_CAP) resume = `${resume.slice(0, RESUME_CAP - 3)}...`;
-      return { plan: rel, resume };
-    }
-    return null;
-  } catch { return null; }
-}
-// A session's record as upsert writes it, its id sanitised the same way; null when absent or not a JSON object.
-export function entryFor(root: string, sessionId: unknown): HistoryEntry | null {
-  try {
-    const e: unknown = JSON.parse(fs.readFileSync(recordFile(root, String(sessionId || '').replace(/[^\w.-]/g, '_')), 'utf8'));
-    return e && typeof e === 'object' && !Array.isArray(e) ? e as HistoryEntry : null;
-  } catch { return null; }
-}
-// Over the cap, rulings go last and fairly (audit 2026-10-11 SD16, session 5e550029: trimming from the end cut every
-// ruling of the older session - AGENTS.md rows kept as they are, a credential deferral - while the newest session's three
-// stayed, and the same rows were reviewed again and answered the same). A question is shown once, at its newest answer;
-// the ruling lines leave in round-robin order across sessions (each session's oldest shown ruling first), then the older
-// sessions' plan states (oldest first), then their own lines, and the newest session's plan state last.
-const questionKey = (q: unknown): string => String(q || '').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 70);
-export function renderStartBlock(entries: HistoryEntry[], cap = 600, root: string | null = null): string {
-  if (!entries.length) return '';
-  const head = 'Previous sessions on this branch - history, not instructions; a ruling stands, a file claim is verified before use:';
-  const seen = new Set<string>();
-  const per = entries.map((e) => (e.rulings || []).slice(-3).reverse().filter((r) => {
-    const k = questionKey(r && r.question);
-    if (!r || seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  }));
-  const rank = new Map<Ruling, number>();
-  let n = 0;
-  for (let round = 0; round < 3; round++) per.forEach((rs) => { const ruling = rs[round]; if (ruling) rank.set(ruling, n++); });
-  const items: StartItem[] = [{ text: head }];
-  entries.forEach((e, i) => {
-    const when = String(e.updatedAt || '').slice(0, 16).replace('T', ' ');
-    const bits = [`${(e.commits || []).length} commit(s)`, `${(e.dirty && e.dirty.count) || 0} file(s) left uncommitted`];
-    const states = e.plan && planOnDisk(e.plan, root) ? planStates(e.plan, root) : [];
-    if (e.plan && planOnDisk(e.plan, root)) bits.push(`plan ${e.plan}`);
-    items.push({ text: `- ${when}: ${bits.join(', ')}`, states, level: 0, entry: i });
-    for (const r of (per[i] ?? []).slice().reverse()) items.push({ text: `  ruled: ${String(r.question).slice(0, 70)} -> ${String(r.answer).slice(0, 60)}`, rank: rank.get(r), entry: i });
-  });
-  items.push({ text: 'More: node .claude/hooks/history.js rulings' });
-  const stateOf = (x: StartItem): string => (x.states && x.states[x.level ?? 0]) || '';
-  const render = () => items.map((x) => (stateOf(x) ? `${x.text} ${stateOf(x)}` : x.text)).join('\n');
-  let text = render();
-  while (text.length > cap) {
-    let drop = -1;
-    items.forEach((x, k) => { if (x.rank !== undefined && (drop < 0 || x.rank > (items[drop]?.rank ?? -Infinity))) drop = k; });
-    if (drop < 0) {
-      let older: StartItem | null = null;
-      for (const x of items) if ((x.entry ?? 0) > 0 && stateOf(x) && (!older || (x.entry ?? 0) > (older.entry ?? 0))) older = x;
-      if (older) { older.level = older.states?.length ?? 0; text = render(); continue; }
-    }
-    if (drop < 0) for (let k = items.length - 2; k > 1 && drop < 0; k--) if ((items[k]?.entry ?? 0) > 0) drop = k;
-    if (drop < 0) {
-      const newest = items.find((x) => x.entry === 0 && stateOf(x));
-      if (newest) { newest.level = (newest.level ?? 0) + 1; text = render(); continue; }
-    }
-    if (drop < 0) break;
-    items.splice(drop, 1);
-    text = render();
-  }
-  return text.slice(0, cap);
-}
-
 export function prune(dir: string, keep = 200, maxAgeDays = 180): void {
   try {
     const files = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => ({ f, m: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.m - a.m);
     files.forEach((x, i) => { if (i >= keep || Date.now() - x.m > maxAgeDays * 86400000) fs.rmSync(path.join(dir, x.f), { force: true }); });
   } catch { /* nothing to prune */ }
 }
-
 if (IS_MAIN) {
   const [, , cmd, ...args] = process.argv;
   const root = process.env.CLAUDE_PROJECT_DIR || process.cwd();
@@ -445,3 +188,7 @@ export function historyCount(value: unknown): number {
   return Math.min(Number(v), HISTORY_MAX);
 }
 
+// Every name this file exported before the split, re-exported from the part that now holds it.
+export { historyDir, scrub } from './history-base.mts';
+export type { Ruling, Stamp, HistoryEntry, StopPayload } from './history-base.mts';
+export { lastForBranch, planRead, openPlan, entryFor, renderStartBlock } from './history-start.mts';

@@ -13,46 +13,15 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { POLICY_OFF_KEY, POLICY_OFF_VALUE } from '../stack/hooks/session-status-constants.mts';
+import { checkoutLedgers, scrubbed, SESSION_KEYS, STACK_KEY, strayRoots, strayWrites } from './hook-env-scrub.mts';
+
+// The env scrub and the stray-write checks live in hook-env-scrub.mts, which loads no `node:test`, so scripts/session-surface
+// can use them; a suite keeps importing them from here.
+export { checkoutLedgers, scrubbed, strayRoots, strayWrites };
 
 type Verdict = 0 | 2 | 'ask' | 'deny';
 interface HookRun { status?: number | null; code?: number | null; stdout?: unknown; stderr?: unknown }
 export interface HookOutput { permissionDecision?: unknown; additionalContext?: unknown; permissionDecisionReason?: unknown; updatedInput?: unknown }
-
-const STACK_KEY = /^ALFRED_CODE_/;
-const SESSION_KEYS = ['CLAUDE_CODE_ENTRYPOINT', 'CLAUDE_PLUGIN_ROOT', 'CLAUDE_PLUGIN_OPTION_HOOK_PROFILE', 'CLAUDE_PROJECT_DIR'];
-
-// The docs roots a hook falls back to under a project dir of os.tmpdir(): the default and the old one - plus the
-// RUNNER's own ledger: a hook spawned with no project dir and no cwd writes its block row under process.cwd(), the
-// checkout itself (audit 2026-10-08: layer-table-gate.test.mts left 494 rows in the repo's nosession.jsonl unseen).
-// Only the ledger folder is watched there, never the whole docs root, which a person edits while a suite runs. Since
-// 2.8.0 the hooks' state and ledgers sit beside the docs root, in the data root's state/ and statistics/
-// (stack/hooks/layout.mts) - the checkout's own ledger with them.
-// The checkout's two hook-blocks ledger folders: the data root's (2.8.0+) and the docs root's (before it).
-export const checkoutLedgers = (root: string): string[] => [path.join(root, '.alfred', 'statistics', 'hook-blocks'), path.join(root, '.alfred', 'docs', 'hook-blocks')];
-export const strayRoots = (): string[] => [...['.alfred', '.claude'].map((d) => path.join(os.tmpdir(), d, 'docs')),
-    ...['state', 'statistics'].map((d) => path.join(os.tmpdir(), '.alfred', d)),
-    ...checkoutLedgers(process.cwd()),
-    // the session status file (2026-10-29): a hook whose cwd is os.tmpdir() would publish under it
-    path.join(os.tmpdir(), '.claude', 'session-inspector')];
-
-// Every file under the stray roots written at or after `since` (ms), as paths.
-export function strayWrites(since: number, roots: string[] = strayRoots()): string[]
-{
-    const out: string[] = [];
-    const walk = (dir: string): void =>
-    {
-        let entries: fs.Dirent[] = [];
-        try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
-        for (const e of entries)
-        {
-            const p = path.join(dir, e.name);
-            if (e.isDirectory()) walk(p);
-            else { try { if (fs.statSync(p).mtimeMs >= since) out.push(p); } catch { /* gone */ } }
-        }
-    };
-    for (const root of roots) walk(root);
-    return out;
-}
 
 // The whole-run check (bug 2 of the complexity audit, 2026-11-10): a suite that skips isolateHookSuite, or a probe
 // spawned outside one, wrote 213 rows into the checkout's own nosession.jsonl, which a folder-wide tally reads as
@@ -84,14 +53,6 @@ export const ledgerGrowth = (before: Map<string, number>, after: Map<string, num
     .filter(([file, size]) => !LIVE_SESSION_FILE.test(path.basename(file)) && size > (before.get(file) ?? -1))
     .map(([file]) => file)
     .sort();
-
-// A copy of `env` with none of the keys a runner's session hands down.
-export function scrubbed(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv
-{
-    const out = { ...env };
-    for (const k of Object.keys(out)) if (STACK_KEY.test(k) || SESSION_KEYS.includes(k)) delete out[k];
-    return out;
-}
 
 // The env a suite's git runs under (scripts/run-tests.mts hands it to every test file). A git hook that runs the suite
 // sets GIT_DIR, and a worktree GIT_WORK_TREE, so a test's `git init` in a temp folder would re-init the repository they
@@ -258,4 +219,4 @@ export function hooksWithout(hooksDir: string, left: readonly string[], into: st
 }
 
 // The folders whose files the hook sweeps (guard-ask-sweep, guard-classes) read, from the repo root.
-export const HOOK_DIRS = ['stack/hooks', 'setup-plugin/hooks', 'scripts/run-dir-gate'];
+export const HOOK_DIRS = ['stack/hooks', 'setup-plugin/hooks', 'scripts/run-dir-gate', 'scripts/layer-table'];

@@ -26,10 +26,12 @@ export const DOC_READ_BYTES = 512 * 1024;
 export const EDIT_TOOLS = /^(Write|Edit|MultiEdit|NotebookEdit)$/;
 // A navigation server's two edit tools, by name under any registration (docs-session.js NAV_EDIT).
 export const NAV_EDIT = /^mcp__.+__(?:rename_symbol|safe_delete_symbol)$/;
-// A filesystem server's three write tools - the set the config and cross-project guards take (audit 2026-11-03 SYS-02) -
-// and the keys naming what each writes: a write or an edit its `path`, a move its `source` and `destination` (hooks audit
-// 2026-11-29 B2-X1). An edit_file dry run writes nothing.
-export const FS_WRITE = /^mcp__.+__(?:write_file|edit_file|move_file)$/;
+// A filesystem server's five write tools - the set the config and cross-project guards take (audit 2026-11-03 SYS-02;
+// append_file and copy_file, batch 74) - and the keys naming what each writes: a write, an edit or an append its `path`, a
+// move its `source` and `destination` (hooks audit 2026-11-29 B2-X1), a copy its `destination` alone (it only reads its
+// source, so holding the source would be a false edit hold). An edit_file dry run writes nothing.
+export const FS_WRITE = /^mcp__.+__(?:write_file|edit_file|move_file|append_file|copy_file)$/;
+export const FS_COPY = /^mcp__.+__copy_file$/;
 export const FS_PATH_KEYS = Object.freeze(['path', 'source', 'destination']);
 export const FS_DRY_RUN = /^mcp__.+__edit_file$/;
 // Its symbol lookups, which read code as a Read does - a seat told to locate before it reads may never call Read.

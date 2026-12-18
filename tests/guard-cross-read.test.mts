@@ -251,7 +251,8 @@ test('cross-read.mts ships with the copied hooks, and a guard beside no copy of 
 test('cross-read.mts CD_VERBS holds the same verbs as shell-writes.mts CD_VERB', () => {
   const hooks = path.join(import.meta.dirname, '..', 'stack', 'hooks');
   const crossSrc = fs.readFileSync(path.join(hooks, 'cross-read.mts'), 'utf8');
-  const writesSrc = fs.readFileSync(path.join(hooks, 'shell-writes.mts'), 'utf8');
+  // the module and every part of it: CD_VERB sits in shell-writes-words.mts
+  const writesSrc = [...fs.readdirSync(hooks).filter((f) => f === 'shell-writes.mts' || /^shell-writes-.+\.mts$/.test(f))].sort().map((f) => fs.readFileSync(path.join(hooks, f), 'utf8')).join('\n');
   const copy = /const CD_VERBS = new Set\(\[([^\]]+)\]\)/.exec(crossSrc)?.[1];
   const home = /const CD_VERB = '([^']+)'/.exec(writesSrc)?.[1];
   assert.ok(copy && home, 'both lists are found in the source');

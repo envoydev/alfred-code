@@ -60,7 +60,7 @@ export async function legWin(ctx: Context): Promise<LegRun>
     fs.copyFileSync(ctx.bundle, path.join(hostDir, 'repo.bundle'));
     copyLeg(hostDir);
     // SYSTEM's own temp dir is the Windows one nothing cleans: the run's temp sits in its work dir
-    const concurrency = guestWorkers(ctx.winWorkers, info.Hardware?.cpu?.cpus as number);
+    const concurrency = guestWorkers(ctx.winWorkers, info.Hardware?.cpu?.cpus);
     writeLegFiles(hostDir, 'win', { ...ctx.legCfg, concurrency, bundle: `${leg}\\${WIN_STAGE.bundle}`, work, tempDir: true });
     // one gate per machine, so a run dir already there is a dead run's (the VM went down under it) - only inside gate\
     const stage = stageScript({ sweep: sweepGlob, guestDir, leg });

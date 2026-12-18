@@ -158,14 +158,14 @@ function stamp(root: string): void
     stampDir(path.join(root, '.claude'), copy.resolveDocsRoot(root));
 }
 
-// The rule an ABSENT ALFRED_CODE_DOCS_VERSIONING is seeded by - the same rule as both installer seeds and docs-command.mts
+// The rule an ABSENT ALFRED_CODE_DOCS_VERSIONING is seeded by - the same rule as both installer seeds and docs-repo.mts
 // keptOutOfGit(), and a table-driven test runs all four over the same repos: 'local' only when the docs are kept OUT
 // of git - no domain is tracked AND either (a) a domain exists or (b) git ignores the docs root - and 'git' otherwise,
 // a fresh project whose docs root is not ignored included. A tracked domain wins over an ignored root. `docs` is the
 // docs path relative to `root`, forward slashes; the ignore probe asks `<docs>/` so a directory-only pattern matches a
 // root that does not exist yet. Every DOMAIN is probed, never architecture/ alone: a watch.json is what makes a folder
 // a domain (architecture/ is grandfathered in without one), so a project documented only in preferences/, decisions/ or
-// awareness/ is an ordinary shape. Same rule as docs-command.mts domains(), reserved names and all; a folder with no watch.json is
+// awareness/ is an ordinary shape. Same rule as docs-repo.mts domains(), reserved names and all; a folder with no watch.json is
 // no domain and no vote, and a domain whose watch.json says `"recomputed": true` (quality/) is a domain with no vote.
 function probeVersioning(root: string, docs: string): string
 {

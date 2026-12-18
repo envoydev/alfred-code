@@ -10,6 +10,7 @@ import test from 'node:test';
 import { repo } from './docs-fixture.mts';
 import { lintAskTemplates } from '../scripts/lint-skills.mts';
 import { groupAt } from '../scripts/test-assert.mts';
+import { askBlocks } from '../scripts/ask-blocks.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -73,8 +74,8 @@ test('audit 2026-10-08: the three model-invocable captures gate an unrequested r
         const gate = flat.indexOf('Run gate');
         assert.ok(gate > -1 && gate < flat.indexOf(before), `${name}: the run gate sits before ${before}`);
         assert.match(flat, /No answer, no run\./, `${name}: no answer means no run`);
-        const block = text.match(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/m);
-        assert.ok(block && groupAt(block).includes(doc), `${name}: the gate is an ask template naming ${doc}`);
+        const block = askBlocks(text)[0];
+        assert.ok(block && block.body.includes(doc), `${name}: the gate is an ask template naming ${doc}`);
         assert.deepStrictEqual(lintAskTemplates([{ file: name, text }]), [], `${name}: lint 61 holds`);
         // The coverage doc shape was folded into its part's step 5 (audit 2026-10-30 SKC-05).
         const shape = name === 'test-coverage-quality' ? part(name) : part(`${name}-doc-shape`);
@@ -93,7 +94,7 @@ test('stack audit 2026-10-20: a first coverage capture asks before it measures',
     const gate = flat.indexOf('Run gate on a FIRST capture no calling flow started.');
     assert.ok(gate > -1 && gate < flat.indexOf('### 3. MEASURE'), 'the first-capture gate sits before MEASURE');
     assert.match(flat, /in the SAME AskUserQuestion call as the first capture's other asks \(the % bar, the analysis mode\)/);
-    const asks = [...text.matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)].map((m) => groupAt(m));
+    const asks = askBlocks(text).map((b) => b.body);
     const first = asks.find((a) => /No COVERAGE-QUALITY\.md yet\. Measure every surface now\?/.test(a));
     assert.ok(first, 'the first-capture gate is a template');
     assert.match(first, /^\s*- 'Measure now \(Recommended\)'/m);
@@ -138,7 +139,7 @@ test('audit 2026-10-08: the usage audit quotes the fresh-session seeds the env c
     assert.ok(line.includes(`\`ALFRED_CODE_CONTEXT_WINDOW_FOR_1M\` (${seed('ALFRED_CODE_CONTEXT_WINDOW_FOR_1M')} seeded)`), 'the 1M trigger');
     assert.ok(line.includes(`\`ALFRED_CODE_CONTEXT_WINDOW_FOR_300K\` (${seed('ALFRED_CODE_CONTEXT_WINDOW_FOR_300K')})`), 'the 300K trigger');
     assert.ok(line.includes(`\`ALFRED_CODE_CONTEXT_WINDOW_FOR_200K\` (${seed('ALFRED_CODE_CONTEXT_WINDOW_FOR_200K')}; a trigger at or above the window clamps to 90% of it)`), 'the 200K trigger and its clamp');
-    assert.match(read('stack/hooks/fresh-session.mts'), /at >= window\)\s*\{?\s*at = Math\.floor\(window \* 0\.9\)/, 'the clamp the line names is the hook\'s');
+    assert.match(read('stack/hooks/fresh-session-settle.mts'), /at >= window\)\s*\{?\s*at = Math\.floor\(window \* 0\.9\)/, 'the clamp the line names is the hook\'s');
     // the privacy invariant sits where compaction never cuts it - before the run, not after ~18k chars
     const skill = read('stack/skills/capture-usage-report/SKILL.md');
     assert.ok(skill.indexOf('## Privacy rule') > -1 && skill.indexOf('## Privacy rule') < skill.indexOf('## The run'), 'privacy rule before the run');

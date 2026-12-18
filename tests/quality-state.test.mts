@@ -157,3 +157,18 @@ test('a require of the entry runs no command: no state lines', () =>
     const out = execFileSync(process.execPath, ['-e', `require(${JSON.stringify(SCRIPT)}); console.log('loaded');`], { cwd: repo(), env: ENV, encoding: 'utf8' });
     assert.strictEqual(out, 'loaded\n');
 });
+
+test('SP86-3: an absolute ALFRED_CODE_DATA_PATH is the data root the quality state reads', () =>
+{
+    const root = repo();
+    const head = git(root, 'rev-parse', 'HEAD');
+    const scratch = path.join(TMP, `data-${seq++}`);
+    put(scratch, 'docs/quality/CODE-ASSESSMENT.md', asOf(head));
+    const run = (extra: Record<string, string>): string[] => execFileSync(process.execPath, [SCRIPT], { cwd: root, env: { ...ENV, ...extra }, encoding: 'utf8' }).trimEnd().split('\n');
+    assert.strictEqual(run({ ALFRED_CODE_DATA_PATH: scratch })[1], `code-quality: current main@${head.slice(0, 7)}`, 'the doc under the absolute data root is read');
+    assert.strictEqual(run({})[1], 'code-quality: absent', 'with the variable unset the doc under .alfred/docs is the only one read');
+    put(root, '.alfred/docs/quality/CODE-ASSESSMENT.md', asOf(head));
+    assert.strictEqual(run({})[1], `code-quality: current main@${head.slice(0, 7)}`, 'unset reads <project>/.alfred/docs');
+    assert.strictEqual(run({ ALFRED_CODE_DATA_PATH: 'relative-data' })[1], `code-quality: current main@${head.slice(0, 7)}`, 'a relative value keeps .alfred');
+    assert.strictEqual(run({ ALFRED_CODE_DATA_PATH: '' })[1], `code-quality: current main@${head.slice(0, 7)}`, 'an empty value is unset');
+});

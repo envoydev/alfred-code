@@ -6,6 +6,7 @@ paths:
   - "setup-plugin/**"
   - "stack/skills/habits-adjust-agents-md/**"
   - "scripts/run-dir-gate/**"
+  - "scripts/layer-table/**"
   - "scripts/protocol-blocks*"
   - "scripts/walk-commands*"
   - "tests/install*"
@@ -136,9 +137,9 @@ The one installer route, the plugin commands, the delivery surfaces and the snap
     namespaced, skills list bare) - do not convert either back.
   - Table before question: `hooks/guard-layer-table.js` voids, at PostToolUse `AskUserQuestion`, the answer to an ask
     (up to 3 times per table since the last answered ask; fails open, and on a `tool_response` with no answers object) whose decision table was run but never pasted - a `stack-select.js
-    --table` catalog, the `plugin-settings.js` report or validate's install audit. F4, 2026-10-28: the ask's own message
-    reaches the transcript only after the PreToolUse hooks finish, so a PreToolUse paste check never saw the paste
-    (`docs/workspace-layering-evidence.md`, 'Fix run'); the void is `decision: block` plus `updatedToolOutput`, each answer
+    --table` catalog, the `plugin-settings.js` report or validate's install audit. Since card item 8 (2026-11-23) the paste check runs first at PreToolUse, where the ask's own message lands
+    444-539 ms into the hook on Claude Code 2.1.330, so an unpasted ask is held before the user sees it; the PostToolUse void stays
+    as the net for a row that comes late (`docs/workspace-layering-evidence.md`, 'Fix run'); the void is `decision: block` plus `updatedToolOutput`, each answer
     replaced by the denial line, so the stored result carries the marker every reader counts, a void Claude Code did not
     apply is read from its `hook_blocking_error` row and writes one `void-not-applied` probe row, and
     `guard-layer-table:void` in `ALFRED_CODE_HOOKS_OFF` switches it off. F27, the same run: Sonnet answered six voids with
@@ -159,7 +160,7 @@ The one installer route, the plugin commands, the delivery surfaces and the snap
     ran before a later table, `--emit` or `install`; configure skips areas by design, so only the first check, and a configure typed with a change after its name ('add angular-material skill only', `typedChange`) is not held by it at all: the typed words are the layer's answer (2026-12-08) - until it falls back to step 2's area ask, and across a compaction too, read from the typed row before the summary (`changeBefore`). Each has
     its own valve of three; any other node call leaves before the prelude loads. Step 6.5 (2026-10-21): both walk checks
     read the span back to the newest typed init / configure command (a 2MB tail; past it nothing is judged) - a typed
-    reply is the user's answer where it stands, a harness prompt (`hook-prelude.mts harnessPrompt`, a `! ` shell row) is
+    reply is the user's answer where it stands, a harness prompt (`hook-prelude-transcript.mts harnessPrompt`, a `! ` shell row) is
     neither, another typed slash command ends the walk, a compaction summary restarts it only when it names it, and an ask
     the idle timeout closed is no answer; one typed reply had switched the gate off for every later layer. Known ceilings (audit 2026-10-21 H7): a walk run through the
     PowerShell tool is not judged on this path, and neither is a step the `if: Bash(node *)` rule never matches - a node
@@ -222,7 +223,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   U+2028 and U+2029 nobody types into a variable value; and the habits A/B grader's matchers (`skill-comply`) each need
   a new matcher in the grader, not shipped code.
 - **The mode block (mode commands v2 stage 3, 3.11.0; before it the auto-compact window per model of 2026-10-14).**
-  The eight mode keys (`layout.MODE_KEYS`: `ALFRED_CODE_AUTO_RUN`, `_AUTO_COMPACT`, `_SCORING`, `_SCORING_LEVEL`, `_SCORING_ROUNDS`, `_SCORING_END`, `_SCORING_STALL`, `_GUARD_LEVEL`) in the
+  The nine mode keys (`layout.MODE_KEYS`: `ALFRED_CODE_AUTO_RUN`, `_AUTO_COMPACT`, `_SCORING`, `_SCORING_LEVEL`, `_SCORING_ROUNDS`, `_SCORING_END`, `_SCORING_STALL`, `_SCORING_FLOOR`, `_GUARD_LEVEL`) in the
   env of the checkout's own settings file (`layout.modeFile`: `<root>/.claude/settings.local.json`; a same-repository
   child and a worktree resolve to the top's) are the user's typed modes, and ONE writer holds them, `stack/hooks/
   mode-settings.mts writeModes(root, updates, env)`, which also writes Claude Code's `autoCompactEnabled` and
@@ -233,7 +234,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   still at the stack's own ledger hash taking its reseed row), and seeds no mode key into a local file with no
   `.variables`; after the pass one `refresh` call runs `writeModes` - `--auto-compact on` writes `1`, `off` removes the
   key, else a team's `1` (`.variables`, a chain member's included) is copied once into a file without the key; a
-  refused flag (`ctx.compactHeld`) copies nothing - and uninstall's `remove` takes the eight keys out (an emptied file
+  refused flag (`ctx.compactHeld`) copies nothing - and uninstall's `remove` takes the nine keys out (an emptied file
   goes). `ALFRED_CODE_AUTO_COMPACT` is never seeded since 3.11.0 (`seed: false`, its `flag` the installer's own), and
   the `auto-compact-seed-retired` migration takes a seeded `0` out of `settings.json` and `.variables`. The settings
   pass writes no window any more: rows an earlier release ledgered (`managed-settings: <file>:modelSettings.<id>.
@@ -258,7 +259,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   release's rows out, where the ledger or the exact shipped shape vouches for them, and gives the file back its bytes
   (`repo-mcp.md`). Every JSON file the installer parses
   that a person may edit (`.mcp.json`, `settings*.json`, the account's `.claude.json`) goes through ONE reader,
-  `stack/hooks/json-file.mts` since 3.11.0 (the hooks read the mode file through it; `install/json-file.mts` re-exports it) (`parseJson` / `readJson`; the scripts that read the same files - `stack-select.js`, `plugin-settings.js`,
+  `stack/hooks/json-file.mts` since 3.11.0 (the hooks read the mode file through it; `install/json-file.mts` re-exports it) (`parseJson` / `readJson`; the scripts that read the same files - `plugin-settings.js`,
   `analyze-usage.js`, `library-check.js`, `audit-install.js`, `hud-statusline.js`, `agents-md-check.js` - use it too, and all run from
   the whole tree, so it ships beside them): a leading BOM is stripped, and anything else wrong - a BOM plus
   garbage included - still throws, so it is still unreadable. Every installer WRITE of such a file goes back through the
@@ -281,7 +282,7 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   `workspace: role-ask <case> <rel>` for the walk to ask. The record is `<data root>/workspace.json`, read
   through `stack/hooks/workspace-file.mts` (`repo-memory-data.md`) - `parent` here and a `children` entry in the parent;
   a parent counts only while its `children` entry points back (hop
-  rule N1, `install/workspace.mts chain`), and the walk stops at depth 8. The installer touches it at TWO points:
+  rule N1, `install/workspace-tree.mts chain`), and the walk stops at depth 8. The installer touches it at TWO points:
   `workspace.prepare` before the run reads its own set (the parent's lines from `--parent-plan`, or from the parent's own
   `update --installed-only --print-plan`; any doubt - a failed or blind read-back, a plan from another folder - leaves
   `parentLines` null, so nothing inherited is added or dropped) with `envPlan` (`ctx.childEnv`) telling the settings
@@ -296,7 +297,12 @@ All surfaces come from ONE source snapshot per run, so an install is a single re
   `stamp.settingsLine`, a failed stamp write puts the settings file back, `--print-plan` never reaches it - and the
   stamp's `own-picks:` / `own-env:` lines that tell a child's own from what it inherits; in a linked
   child it syncs `permissions.additionalDirectories` to the ancestor docs roots (none past an `ignore docs root` here or
-  in a nearer member) and `permissions.deny` to an `Edit(//<path>/**)` row over each of them and over every member's
+  in a nearer member) and to each member's stack store `<data root>/stack` and its `.claude/skills` and `.claude/agents` folders where git shows them, which are the homes a link points at (`memberFolders`; 2026-12-16: the child's
+  skill, agent and rule folders are links into a member's store, and a read through a link whose target is outside the
+  allowed directories prompts; the store row is kept past an `ignore docs root`, and skipped where the folder is missing,
+  sits in the project itself, or really lies outside its member - nothing outside the chain is granted) and
+  `permissions.deny` to an `Edit(//<path>/**)` row over each of them (the store too, so the child reads it and never edits
+  it through a link) and over every member's
   memory folder that is not the child's own (`ancestorAccess`, `editDenyRule`, `//c/...` on Windows; release 3 - such a
   deny matches the requested path or the file it resolves to, and on macOS and Linux one written through a symlinked
   folder matches its real location too from Claude Code 2.1.268: the permissions docs, 'Symlinks', G4); then

@@ -8,6 +8,7 @@ import test from 'node:test';
 import * as layoutLib from '../stack/hooks/layout.mts';
 import * as stampLib from '../scripts/install/stamp-command.mts';
 import * as wsLib from '../scripts/install/workspace.mts';
+import { realLong } from '../scripts/test-paths.mts';
 import { POSIX_ONLY, outAt, present, stepAt, treeHash } from '../scripts/seed-sandbox.mts';
 import { acct, at, cli, edit, excludesOf, join, json, ledgerRowsOf, lineOf, readOr, scenario, setEnv, stampOf, update, type JsonFile, type Permissions, type Step } from './install-workspace-fixture.mts';
 
@@ -222,6 +223,10 @@ const permsOf = (work: string, rel: string): Permissions =>
 };
 const denyFor = (p: string) => wsLib.editDenyRule(p, process.platform);
 const docsOf = (work: string, rel: string) => layoutLib.docsRootOf(fs.realpathSync(at(work, rel)), { env: acct(work) });
+// The member's stack store is the third folder a child gets beside the docs root and the memory folder.
+const storeOf = (work: string, rel: string) => path.join(realLong(at(work, rel)), '.alfred', 'stack');
+// ...and the git-visible `.claude/skills` the children's skills link from.
+const homeOf = (work: string, rel: string) => path.join(realLong(at(work, rel)), '.claude', 'skills');
 const memOf = (work: string, rel: string) => layoutLib.memoryDirsOf(fs.realpathSync(at(work, rel)), { env: acct(work), home: work });
 
 test('editDenyRule writes the POSIX form the permissions docs give, //c/ on win32', () =>
@@ -262,10 +267,10 @@ test('ancestorAccess never denies a folder holding the child\'s own memory, its 
     assert.ok(!whole.covers(path.join(at(whole.work, 'api'), 'src', 'a.ts')), `an absolute folder above the child: ${whole.access.deny}`);
 });
 
-test('a child gets each linked ancestor\'s docs root and an Edit deny row for it and its memory folder, ledgered per member; the excludes stay beside them; a second run changes nothing', POSIX_ONLY, () =>
+test('a child gets each linked ancestor\'s docs root and stack store and an Edit deny row for each and for its memory folder, ledgered per member; the excludes stay beside them; a second run changes nothing', POSIX_ONLY, () =>
 {
     const read = (work: string) => ({ perms: permsOf(work, 'api'), excludes: excludesOf(work, 'api').length, dirs: ledgerRowsOf(work, 'api', 'permissions.additionalDirectories').length,
-        deny: ledgerRowsOf(work, 'api', 'permissions.deny').length, ex: ledgerRowsOf(work, 'api', 'claudeMdExcludes').length, docs: docsOf(work, '.'), mem: memOf(work, '.'), hash: treeHash(at(work, 'api')) });
+        deny: ledgerRowsOf(work, 'api', 'permissions.deny').length, ex: ledgerRowsOf(work, 'api', 'claudeMdExcludes').length, docs: docsOf(work, '.'), store: storeOf(work, '.'), home: homeOf(work, '.'), mem: memOf(work, '.'), hash: treeHash(at(work, 'api')) });
     const r = scenario([
         { at: '.', after: (work: string) => join(work, 'api') },
         { at: 'api', after: read },
@@ -274,14 +279,66 @@ test('a child gets each linked ancestor\'s docs root and an Edit deny row for it
         { at: 'web', after: (work: string) => ({ perms: permsOf(work, 'web') }) },
     ]);
     const got = stepAt(r.steps, 1);
-    assert.deepStrictEqual(got.perms.additionalDirectories, [got.docs], outAt(r.outs, 1));
+    assert.deepStrictEqual([...present(got.perms.additionalDirectories, 'the additional directories')].sort(), [got.docs, got.store, got.home].sort(), outAt(r.outs, 1));
     assert.strictEqual(got.mem.length, 1);
-    assert.deepStrictEqual([...present(got.perms.deny, 'the deny list')].sort(), [denyFor(got.docs), denyFor(present(got.mem[0], 'the memory folder'))].sort());
-    assert.deepStrictEqual([got.dirs, got.deny], [1, 2], 'one ledger row per member');
+    assert.deepStrictEqual([...present(got.perms.deny, 'the deny list')].sort(), [denyFor(got.docs), denyFor(got.store), denyFor(got.home), denyFor(present(got.mem[0], 'the memory folder'))].sort());
+    assert.deepStrictEqual([got.dirs, got.deny], [3, 4], 'one ledger row per member and folder');
     assert.ok(got.excludes > 0 && got.ex === got.excludes, 'the claudeMdExcludes rows survive beside them');
     assert.deepStrictEqual(stepAt(r.steps, 2).perms, got.perms, 'the update keeps them');
     assert.strictEqual(stepAt(r.steps, 3).hash, stepAt(r.steps, 2).hash, 'a second update changes nothing');
     assert.deepStrictEqual(stepAt(r.steps, 4).perms, {}, 'a project with no parent gets none');
+});
+
+// Final fix wave I2 and T15 r1 M3: `ancestorAccess` over a member tree built by hand, the member being a folder of its own with `.claude/skills`
+// and `.claude/agents` that git does not ignore (the temp dir sits in no repository, so the homes stay in `.claude`).
+function memberAccess(setup: (member: string) => void, env: Record<string, string> = {}): { work: string, member: string, dirs: string[], deny: string[] }
+{
+    const work = realLong(fs.mkdtempSync(path.join(os.tmpdir(), 'ws-member-')));
+    const member = path.join(work, 'root');
+    const child = path.join(work, 'root', 'api');
+    for (const d of [member, child, path.join(member, '.claude', 'skills'), path.join(member, '.claude', 'agents')]) fs.mkdirSync(d, { recursive: true });
+    setup(member);
+    const saved = { ...process.env };
+    Object.assign(process.env, env);
+    try
+    {
+        const access = wsLib.ancestorAccess({ projectRoot: child, env: acct(work) }, { ignores: [], members: [{ root: member, dataRoot: '.alfred', view: { ignores: [] } }] });
+        return { work, member, ...access };
+    }
+    finally { for (const k of Object.keys(env)) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k] as string; } }
+}
+
+const IS_ROOT = typeof process.getuid === 'function' && process.getuid() === 0;
+
+test('a member folder the user cannot stat skips its own grant, never throws out of the workspace step', { skip: process.platform === 'win32' || IS_ROOT }, () =>
+{
+    let locked = '';
+    try
+    {
+        const got = memberAccess((member) =>
+        {
+            locked = path.join(member, '.alfred', 'stack');
+            fs.mkdirSync(path.join(locked, 'skills'), { recursive: true });
+            fs.chmodSync(locked, 0o000);
+        });
+        fs.chmodSync(locked, 0o755);
+        for (const d of got.dirs) assert.ok(!d.startsWith(path.join(got.member, '.alfred', 'stack', 'skills')), `an unreadable kind folder is no grant: ${got.dirs}`);
+        fs.rmSync(got.work, { recursive: true, force: true });
+    }
+    finally { if (locked && fs.existsSync(locked)) fs.chmodSync(locked, 0o755); }
+});
+
+test('with git off the PATH the grant is the member\'s own .claude skills and agents folders and nothing wider', POSIX_ONLY, () =>
+{
+    const nogit = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-nogit-'));
+    const got = memberAccess(() => {}, { PATH: nogit });
+    const homes = [path.join(got.member, '.claude', 'skills'), path.join(got.member, '.claude', 'agents')];
+    for (const home of homes) assert.ok(got.dirs.includes(home), `${home} is granted: ${got.dirs}`);
+    const wider = got.dirs.filter((d) => !homes.includes(d) && !d.startsWith(path.join(got.member, '.alfred')));
+    assert.deepStrictEqual(wider, [], 'no folder outside the two homes and the docs root');
+    for (const d of got.dirs) assert.ok(d !== got.member && d !== path.join(got.member, '.claude') && d !== got.work, `${d} is wider than a kind folder`);
+    assert.ok(got.dirs.every((d) => got.deny.includes(denyFor(d))), 'each has its Edit deny');
+    fs.rmSync(got.work, { recursive: true, force: true }); fs.rmSync(nogit, { recursive: true, force: true });
 });
 
 test('ignore docs root drops the docs row and its deny, the memory deny stays; a moved docs root swaps its rows', POSIX_ONLY, () =>
@@ -290,17 +347,17 @@ test('ignore docs root drops the docs row and its deny, the memory deny stays; a
         { at: '.', after: (work: string) => join(work, 'api') },
         { at: 'api' },
         // a leftover key the root's own update would retire: set where only the child's run reads it
-        update('api', { before: (work: string) => setEnv(work, '.', 'settings.local.json', { ALFRED_CODE_DOCS_PATH: 'moved/docs' }), after: (work: string) => ({ perms: permsOf(work, 'api'), docs: docsOf(work, '.'), mem: memOf(work, '.') }) }),
+        update('api', { before: (work: string) => setEnv(work, '.', 'settings.local.json', { ALFRED_CODE_DOCS_PATH: 'moved/docs' }), after: (work: string) => ({ perms: permsOf(work, 'api'), docs: docsOf(work, '.'), store: storeOf(work, '.'), home: homeOf(work, '.'), mem: memOf(work, '.') }) }),
         update('api', { before: (work: string) => edit(work, 'api', (m) => wsLib.addIgnore(m, 'docs', 'root')), after: (work: string) => ({ perms: permsOf(work, 'api'), mem: memOf(work, '.'), dirs: ledgerRowsOf(work, 'api', 'permissions.additionalDirectories') }) }),
     ]);
     const moved = stepAt(r.steps, 2);
     assert.ok(moved.docs.endsWith(path.join('moved', 'docs')));
-    assert.deepStrictEqual(moved.perms.additionalDirectories, [moved.docs], outAt(r.outs, 2));
+    assert.deepStrictEqual([...present(moved.perms.additionalDirectories, 'the additional directories')].sort(), [moved.docs, moved.store, moved.home].sort(), outAt(r.outs, 2));
     assert.ok(present(moved.perms.deny, 'the deny list').includes(denyFor(moved.docs)) && !present(moved.perms.deny, 'the deny list').some((d) => d.includes('/.alfred/docs')), 'the old row is removed, the new one written');
     const ignored = stepAt(r.steps, 3);
-    assert.strictEqual(ignored.perms.additionalDirectories, undefined, outAt(r.outs, 3));
-    assert.deepStrictEqual(ignored.perms.deny, [denyFor(present(ignored.mem[0], 'the memory folder'))]);
-    assert.deepStrictEqual(ignored.dirs, []);
+    assert.deepStrictEqual([...present(ignored.perms.additionalDirectories, 'the additional directories')].sort(), [moved.store, moved.home].sort(), outAt(r.outs, 3));
+    assert.deepStrictEqual([...present(ignored.perms.deny, 'the deny list')].sort(), [denyFor(moved.store), denyFor(moved.home), denyFor(present(ignored.mem[0], 'the memory folder'))].sort());
+    assert.strictEqual(ignored.dirs.length, 2, 'the store and home rows stay, the docs row is gone');
 });
 
 test('a user\'s own additionalDirectories entry and deny rule are never claimed and survive install, update and uninstall; uninstall removes the stack\'s rows; the kill switch keeps them', POSIX_ONLY, () =>
@@ -320,7 +377,7 @@ test('a user\'s own additionalDirectories entry and deny rule are never claimed 
     ]);
     const inst = stepAt(r.steps, 1).perms;
     assert.ok(present(inst.additionalDirectories, 'the additional directories').includes('/mine') && present(inst.deny, 'the deny list').includes('Edit(//x/**)'), outAt(r.outs, 1));
-    assert.strictEqual(stepAt(r.steps, 1).deny, 1, 'the user\'s copy of the docs deny is not claimed - only the memory deny is the stack\'s');
+    assert.strictEqual(stepAt(r.steps, 1).deny, 3, 'the user\'s copy of the docs deny is not claimed - the store, home and memory denies are the stack\'s');
     assert.deepStrictEqual(stepAt(r.steps, 2).perms, inst, 'frozen: the rows stay');
     const after = stepAt(r.steps, 3).perms;
     assert.deepStrictEqual(after.additionalDirectories, ['/mine'], outAt(r.outs, 3));
@@ -331,7 +388,7 @@ test('a memory folder equal to the child\'s own gets no deny row', POSIX_ONLY, (
 {
     const r = scenario([
         { at: '.', before: (work: string) => { fs.mkdirSync(path.join(work, 'acct'), { recursive: true }); fs.writeFileSync(path.join(work, 'acct', 'settings.json'), JSON.stringify({ autoMemoryDirectory: '~/shared-mem' })); }, after: (work: string) => join(work, 'api') },
-        { at: 'api', after: (work: string) => ({ perms: permsOf(work, 'api'), docs: docsOf(work, '.') }) },
+        { at: 'api', after: (work: string) => ({ perms: permsOf(work, 'api'), docs: docsOf(work, '.'), store: storeOf(work, '.'), home: homeOf(work, '.') }) },
     ]);
-    assert.deepStrictEqual(stepAt(r.steps, 1).perms.deny, [denyFor(stepAt(r.steps, 1).docs)], outAt(r.outs, 1));
+    assert.deepStrictEqual([...present(stepAt(r.steps, 1).perms.deny, 'the deny list')].sort(), [denyFor(stepAt(r.steps, 1).docs), denyFor(stepAt(r.steps, 1).store), denyFor(stepAt(r.steps, 1).home)].sort(), outAt(r.outs, 1));
 });

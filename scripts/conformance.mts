@@ -193,7 +193,7 @@ function normalizeStep(s: Step, matchers: Record<string, unknown>, bad: Bad): St
   }
   if (s.type === undefined || (!sc.EVAL_TYPES.has(s.type) && !sc.X_TYPES.has(s.type) && !Object.hasOwn(sc.SKIP_TYPES, s.type))) bad(`step ${s.id}: unknown step type '${s.type}'`);
   const { id, ...grader } = s;
-  return { id, graders: [grader] };
+  return { id, graders: [{ ...grader, type: String(s.type) }] };
 }
 
 // meta/conformance.json's claims, each checked and its steps resolved; throws naming the claim on the first fault.
@@ -266,7 +266,7 @@ export function gradeClaims(bundle: Bundle, claims: GradedClaim[]): ClaimResult[
       ? seats.filter((s) => new RegExp(seat).test(String(s.agentType || ''))).map((s) => ({ label: `seat ${s.agentType}`, run: s.run }))
       : [{ label: 'main', run: main }];
     // a claim built by hand (not through loadClaims) may carry its graders as bare steps
-    const plain = c.steps.filter((s) => s.type !== 'x_state').map((s) => (Array.isArray(s.graders) ? s : (({ id, ...g }: Step) => ({ id, graders: [g] }))(s)));
+    const plain = c.steps.filter((s) => s.type !== 'x_state').map((s) => (Array.isArray(s.graders) ? s : (({ id, ...g }: Step) => ({ id, graders: [{ ...g, type: String(g.type) }] }))(s)));
     const out: ClaimResult = { id: c.id, area: c.area, applied: 0, held: 0, violated: 0, notVisible: 0, partial: 0, missing: '', locators: [] };
     const need = new Set<StateSource>();
     for (const { label, run } of runs) for (const w of windowsFor(run, c.window, c.matchers)) {

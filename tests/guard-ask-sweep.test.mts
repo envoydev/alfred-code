@@ -12,8 +12,10 @@ import { HOOK_DIRS, isolateHookSuite, verdictOf, blockText } from '../scripts/ho
 isolateHookSuite({ ownTmp: true });
 
 const ROOT = path.join(import.meta.dirname, '..');
-// scripts/run-dir-gate writes the run-dir gate's verdict (setup-plugin/hooks/run-dir-gate.js hands it to emit), so it is swept too.
+// scripts/run-dir-gate writes the run-dir gate's verdict (setup-plugin/hooks/run-dir-gate.js hands it to emit) and scripts/layer-table the layer-table guard's, so both are swept too.
 const PRELUDE = 'hook-prelude.mts';
+// The prelude's parts (hook-prelude-<part>.mts) hold its verdict code and are the prelude as well.
+const isPrelude = (f: string): boolean => f === PRELUDE || /^hook-prelude-[a-z]+\.mts$/.test(f);
 // The deny forms read: a PreToolUse deny verdict, an exit 2 (literal, DENY_EXIT or a `{ code: 2 }` result) and a top-level
 // `decision: 'block'`, which Claude Code still reads as a deny on PreToolUse.
 const DENY_RE = /permissionDecision:\s*['"]deny['"]|process\.exit\(\s*(?:2|DENY_EXIT)\s*\)|\bcode:\s*2\b|['"]?\bdecision['"]?\s*:\s*['"]block['"]/;
@@ -52,10 +54,11 @@ const MARKER = Object.freeze({
 // The marker count each file carries today, by marker. A site added to a Stop branch or a CLI usage exit changes one on purpose.
 const EXPECTED_MARKERS = Object.freeze({
   'stack/hooks/guard-stop-contract-command.mts': { [MARKER.stop]: 12, [MARKER.fallback]: 1, [MARKER.blockCall]: 1 },
-  'stack/hooks/shell-guards-command.mts': { [MARKER.combine]: 1, [MARKER.fallback]: 1 },
+  'stack/hooks/shell-guards-merge.mts': { [MARKER.combine]: 1, [MARKER.fallback]: 1 },
   'stack/hooks/guard-secret-value-command.mts': { [MARKER.cli]: 2, [MARKER.blockCall]: 1 },
   'stack/hooks/secrets-run-command.mts': { [MARKER.cli]: 1 },
-  'stack/hooks/docs-session-command.mts': { [MARKER.fallback]: 1, [MARKER.stop]: 2 },
+  'stack/hooks/docs-session-command.mts': { [MARKER.stop]: 1 },
+  'stack/hooks/docs-session-seats.mts': { [MARKER.fallback]: 1, [MARKER.stop]: 1 },
   'stack/hooks/preferences-session-command.mts': { [MARKER.fallback]: 1 },
   'setup-plugin/hooks/guard-layer-table-command.mts': { [MARKER.fallback]: 1, [MARKER.blockCall]: 1, [MARKER.postToolUse]: 1 },
   // the Stop block of the turn build check, and the usage exits of the handoff CLI
@@ -64,10 +67,10 @@ const EXPECTED_MARKERS = Object.freeze({
   // each guard's own blockCall: its exit is the code the prelude chose, 2 only where the prelude is missing
   'stack/hooks/guard-catastrophic-rm-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-config-protection-command.mts': { [MARKER.blockCall]: 1 },
-  'stack/hooks/guard-cross-project-write-command.mts': { [MARKER.blockCall]: 1 },
-  'stack/hooks/guard-fresh-session-start-command.mts': { [MARKER.blockCall]: 1 },
+  'stack/hooks/guard-cross-project-write-reads.mts': { [MARKER.blockCall]: 1 }, // the guard's own blockCall moved to the read part with the cut
+  'stack/hooks/guard-fresh-session-start-block.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-protected-force-push-command.mts': { [MARKER.blockCall]: 1 },
-  'stack/hooks/guard-read-whole-file-command.mts': { [MARKER.blockCall]: 1 },
+  'stack/hooks/guard-read-whole-file-base.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-unapproved-dispatch-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-ungated-commit-command.mts': { [MARKER.blockCall]: 1 },
   'stack/hooks/guard-web-command-command.mts': { [MARKER.blockCall]: 1 },
@@ -88,10 +91,13 @@ const BLOCKING_HOOKS = [
   'shell-guards', 'preferences-session', 'guard-catastrophic-rm', 'guard-protected-force-push', 'guard-read-whole-file',
   'guard-secret-value', 'guard-config-protection', 'guard-cross-project-write', 'guard-data-class', 'guard-ungated-commit',
   'guard-fresh-session-start', 'guard-unapproved-dispatch', 'guard-stop-contract', 'docs-session', 'guard-web-command',
-].map((name) => `stack/hooks/${name}.js`).concat('setup-plugin/hooks/guard-layer-table.js', 'scripts/run-dir-gate/effects.mts').map((f) => [f.replace(/\.js$/, '-command.mts'), f.replace(/\.js$/, '.mts'), f].find((n) => fs.existsSync(path.join(ROOT, n))) ?? f);
+].map((name) => `stack/hooks/${name}.js`).concat('setup-plugin/hooks/guard-layer-table.js', 'scripts/run-dir-gate/effects.mts').map((f) => [f.replace(/\.js$/, '-command.mts'), f.replace(/\.js$/, '.mts'), f].find((n) => fs.existsSync(path.join(ROOT, n))) ?? f)
+  // docs-session's block (blockWrite) moved to its seats part with the file-splits cut, so the table names that part; the read guard's blockCall
+  // moved to its base part and the dispatcher's blockResult to its merge part.
+  .map((f) => ({ 'stack/hooks/docs-session-command.mts': 'stack/hooks/docs-session-seats.mts', 'stack/hooks/guard-read-whole-file-command.mts': 'stack/hooks/guard-read-whole-file-base.mts', 'stack/hooks/shell-guards-command.mts': 'stack/hooks/shell-guards-merge.mts' })[f] ?? f);
 
 const hookFiles = (): string[] => HOOK_DIRS.flatMap((dir) => fs.readdirSync(path.join(ROOT, dir))
-  .filter((f) => /\.(js|mts)$/.test(f) && f !== PRELUDE).map((f) => `${dir}/${f}`));
+  .filter((f) => /\.(js|mts)$/.test(f) && !isPrelude(f)).map((f) => `${dir}/${f}`));
 const linesOf = (rel: string): string[] => fs.readFileSync(path.join(ROOT, rel), 'utf8').split('\n');
 const markerIn = (line: string): string | undefined => Object.values(MARKER).find((m) => line.includes(m));
 // Every unmarked deny site of one file: a marker on the site's own line or the line before it clears it.

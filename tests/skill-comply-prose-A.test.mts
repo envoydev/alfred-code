@@ -7,7 +7,8 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as sc from '../scripts/skill-comply.mts';
-import { groupAt } from '../scripts/test-assert.mts';
+import { expectOf, failing, jsonl, say, tool, user, type TranscriptRow } from './skill-comply-fixture.mts';
+import { askBlocks } from '../scripts/ask-blocks.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -16,20 +17,9 @@ const body = (text: unknown): string => String(text).replace(/^---\n[\s\S]*?\n--
 const SKILL = 'stack/skills/task-solve/SKILL.md';
 const FULL_SPEC = 'stack/skills/task-solve/references/full-spec.md';
 // The ask blocks of a markdown text: each one's lines, trimmed.
-const asks = (text: unknown): string[][] => [...String(text).matchAll(/^[ \t]*```ask[ \t]*\n([\s\S]*?)^[ \t]*```/gm)]
-    .map((m) => groupAt(m).split('\n').map((l) => l.trim()).filter(Boolean));
+const asks = (text: unknown): string[][] => askBlocks(String(text)).map((b) => b.body.split('\n').map((l) => l.trim()).filter(Boolean));
 
-interface Block { type: string; id?: string; name?: string; input?: Record<string, unknown>; text?: string; tool_use_id?: string; is_error?: boolean; content?: string }
-interface TranscriptRow { type: string; parent_tool_use_id?: string; message: { id?: string; role: string; content: string | Block[] } }
-
-let seq = 0;
-const tool = (name: string, input: Record<string, unknown>): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'tool_use', id: `t${seq}`, name, input }] } });
-const say = (text: string): TranscriptRow => ({ type: 'assistant', message: { id: `m${++seq}`, role: 'assistant', content: [{ type: 'text', text }] } });
-const user = (text: string): TranscriptRow => ({ type: 'user', message: { role: 'user', content: text } });
 const command = (args: string): TranscriptRow => user(`<command-name>/task-solve</command-name>\n<command-message>task-solve</command-message>\n<command-args>${args}</command-args>`);
-const jsonl = (rows: readonly object[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-const expectOf = (name: string): sc.Expectation => sc.loadExpectation(name).data;
-const failing = (r: sc.GradeResult): string[] => r.steps.filter((s) => s.verdict === 'FAIL').map((s) => s.id);
 
 test('CAP-1: the full-spec definition lives in references/full-spec.md and SKILL.md states only the check and its line', () =>
 {

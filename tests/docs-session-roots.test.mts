@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { repo, section } from './docs-fixture.mts';
+import { putWorkspace } from './workspace-fixture.mts';
 
 isolateHookSuite({ ownTmp: true });
 const require = createRequire(import.meta.url);
@@ -34,4 +36,53 @@ test('a write another session recorded from a folder above this checkout is that
     fs.rmSync(claimFile, { force: true });
     fs.rmSync(workspace, { recursive: true, force: true });
   }
+});
+
+// W4.1: in a workspace root a doc whose work sits in one joined member goes under that member's docs root. The hook says so,
+// once, on the first write under the root's docs root - a hint, never a block.
+let sidN = 0;
+const hintCtx = (out: { stdout: string }): string => { try { return String(JSON.parse(out.stdout).hookSpecificOutput.additionalContext || ''); } catch { return ''; } };
+function workspaceRoot() {
+  const r = repo({ docsPath: '.alfred/docs', files: { 'src/a.ts': 'a\n', 'member-a/src/a.ts': 'a\n', 'member-b/src/b.ts': 'b\n' }, docs: { 'references/patterns.md': section('root-sec', 'src/**', 'Root rule.') } });
+  r.write('.claude/alfred-code.stamp', 'sha: x\n');
+  for (const m of ['member-a', 'member-b']) { r.write(`${m}/.claude/alfred-code.stamp`, 'sha: x\n'); putWorkspace(path.join(r.root, m), { parent: '..' }); }
+  putWorkspace(r.root, { children: ['member-a', 'member-b'] });
+  const cfg = fs.mkdtempSync(path.join(os.tmpdir(), 'docs-roots-cfg-'));
+  const row = (o: object) => `${JSON.stringify(o)}\n`;
+  const typed = row({ type: 'user', timestamp: new Date().toISOString(), message: { role: 'user', content: 'plan the member work' } });
+  const tool = (name: string, file: string, n: number) => row({ type: 'assistant', message: { role: 'assistant', content: [{ type: 'tool_use', id: `t${n}`, name, input: { file_path: path.join(r.root, file) } }] } })
+    + row({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `t${n}`, content: 'ok' }] } });
+  const transcript = (...calls: [string, string][]) => { const f = path.join(cfg, `t${++sidN}.jsonl`); fs.writeFileSync(f, `${row({ type: 'user', timestamp: '2020-01-01T00:00:00Z', message: { role: 'user', content: 'older turn' } })}${tool('Read', 'member-b/src/b.ts', 90)}${typed}${calls.map(([n, f2], i) => tool(n, f2, i)).join('')}`); return f; };
+  const write = (sid: string, file: string, transcript_path: string, extra: object = {}) => r.hook({ hook_event_name: 'PreToolUse', session_id: sid, tool_name: 'Write', tool_input: { file_path: path.join(r.root, file) }, transcript_path, cwd: r.root, ...extra }, { CLAUDE_CONFIG_DIR: cfg });
+  return { ...r, transcript, write, rm: () => { r.rm(); fs.rmSync(cfg, { recursive: true, force: true }); } };
+}
+const PLAN = '.alfred/docs/work/plans/x.md';
+test('a root write of a doc whose turn sat in one member gets one hint naming that member\'s docs root, once per session', () => {
+  const w = workspaceRoot();
+  try {
+    const t = w.transcript(['Read', 'member-a/src/a.ts'], ['Edit', 'member-a/src/a.ts']);
+    const sid = `docs-roots-${process.pid}-${++sidN}`;
+    const first = w.write(sid, PLAN, t);
+    assert.match(hintCtx(first), /docs root, member-a\/\.alfred\/docs\/\./, first.stdout + first.stderr);
+    assert.doesNotMatch(first.stdout, /"decision"|"permissionDecision"/, 'a hint, never a block');
+    assert.strictEqual(hintCtx(w.write(sid, '.alfred/docs/work/plans/y.md', t)), '', 'the second write gets none');
+    assert.strictEqual(hintCtx(w.write(`${sid}-other`, 'src/a.ts', t)), '', 'a write outside the docs root gets none');
+  } finally { w.rm(); }
+});
+test('no hint when the turn touched two members, a root file, nothing, or the transcript cannot be read', () => {
+  const w = workspaceRoot();
+  try {
+    const cases: [string, string | undefined][] = [
+      ['two members', w.transcript(['Read', 'member-a/src/a.ts'], ['Edit', 'member-b/src/b.ts'])],
+      ['a root file', w.transcript(['Read', 'member-a/src/a.ts'], ['Edit', 'src/a.ts'])],
+      ['no read or edit', w.transcript()],
+      ['no transcript file', path.join(os.tmpdir(), 'docs-roots-missing.jsonl')],
+      ['no transcript path', undefined],
+    ];
+    for (const [name, t] of cases) {
+      const out = w.write(`docs-roots-${process.pid}-${++sidN}`, PLAN, t as string);
+      assert.strictEqual(hintCtx(out), '', `${name}: ${out.stdout}`);
+      assert.strictEqual(out.status, 0, name);
+    }
+  } finally { w.rm(); }
 });

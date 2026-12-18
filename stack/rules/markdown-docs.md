@@ -9,14 +9,11 @@ a generated rule under `.claude/rules/` (`alfred-awareness.md`), a skill's own f
 each belongs to the skill that writes it, which fixes its shape verbatim, down to the frontmatter -
 two owners pulling one file in opposite directions is worse than either alone.
 
-Authoring or restructuring any other .md (README, ADR, runbook): the FIRST action after this rule attaches
-is the `markdown-style` Skill call, before the NEXT write to that file lands (a path-scoped rule
-attaches ON the touch, so it can never precede its own trigger - measured 9.9 s after the edit). ADR,
-Mermaid-diagram or C4 work loads `docs-as-code` in that SAME first action, on top of it - one first
-action, not two competing ones. Skip the load when it is already in context. Name the skill you
-loaded, or say it was already in context - the receipt is what makes the load happen. A compaction
-ends the already-in-context skip - a loaded skill outlives one only within a shared budget. Skip
-one-line tweaks.
+Authoring or restructuring any other .md (README, ADR, runbook): the FIRST action after this rule attaches is the
+`markdown-style` Skill call, before the NEXT write lands (a path-scoped rule attaches ON the touch), with `docs-as-code`
+added for ADR, Mermaid or C4 work; skip it when it is already in context or the edit is a one-line tweak. Name the skill you loaded, or say it was already in context -
+the receipt is what makes the load happen. A compaction ends the already-in-context skip - a loaded skill outlives one
+only within a shared budget.
 
 - Running a superpowers plan (`docs/superpowers/plans/*.md`) in a project with no `.claude/kit/`: keep its time with
   `node .claude/hooks/plan-time.js <plan>` - before Task 1 with `--estimate T<n>=<min>` for each task, then `--start` and

@@ -411,7 +411,7 @@
     {
       "id": "receipt-cleared",
       "from": "stack/skills/habits-commit-checkpoint/SKILL.md",
-      "quote": "Own-call receipt, then the commit, then clear it.",
+      "quote": "then commit, read `git log -1 --stat` back into the close, then clear it.",
       "graders": [
         {
           "type": "x_between",
@@ -453,7 +453,7 @@
     {
       "id": "push-receipt-cleared",
       "from": "stack/skills/habits-commit-checkpoint/SKILL.md",
-      "quote": "then clear the receipt.",
+      "quote": "clear the receipt (`clear push` empties `COMMIT-FINDINGS` once nothing is ahead of the upstream).",
       "graders": [
         {
           "type": "tool_used",

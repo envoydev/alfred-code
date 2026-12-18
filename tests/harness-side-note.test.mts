@@ -190,7 +190,7 @@ function pushWith(userRow: string) {
   const tp = path.join(TMP, `t-${++n}.jsonl`);
   fs.writeFileSync(tp, `${REVIEW_ROW}\n${labelRow}\n${userRow}\n`);
   const env = { ...process.env, CLAUDE_PROJECT_DIR: dir };
-  const h = spawnSync(process.execPath, [HELPER, 'push', '--verified', 'the change', '--authorized', QUOTE, '--probe', 'NOT RUN - fixture'], { cwd: dir, encoding: 'utf8', env });
+  const h = spawnSync(process.execPath, [HELPER, 'push', '--verified', 'the change', '--findings', 'none', '--authorized', QUOTE, '--probe', 'NOT RUN - fixture'], { cwd: dir, encoding: 'utf8', env });
   assert.equal(h.status, 0, h.stderr);
   return blockResult(spawnSync(process.execPath, [GUARD], {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: `side-push-${n}`, tool_name: 'Bash', tool_input: { command: 'git push' }, cwd: dir, transcript_path: tp }),

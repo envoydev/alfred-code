@@ -94,7 +94,8 @@ test('the parsers are linear: no nested quantifier left in a regex shell-writes.
   // star height over each regex LITERAL: a quantified group holding an unbounded quantifier is the shape that
   // backtracks (GIT_OPTS, CMD_POS). The literals come from a small tokenizer that skips comments and strings, so a slash
   // in prose or in '/' is never read as one; character classes and escapes are skipped inside each.
-  const src = fs.readFileSync(path.join(HOOKS, 'shell-writes.mts'), 'utf8');
+  // the module and every part of it: the regexes moved with the code that uses them
+  const src = [...fs.readdirSync(HOOKS).filter((f) => f === 'shell-writes.mts' || /^shell-writes-.+\.mts$/.test(f))].sort().map((f) => fs.readFileSync(path.join(HOOKS, f), 'utf8')).join('\n');
   const literals = regexLiterals(src);
   assert.ok(literals.length > 40, `the tokenizer found the file's regexes (${literals.length})`);
   const nested = literals.filter((re) => starHeight(re) > 1).map((re) => re.slice(0, 80));
