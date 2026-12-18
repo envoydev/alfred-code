@@ -13,7 +13,7 @@ import { isolateHookSuite, userPick } from '../scripts/hook-test-env.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import * as P from '../stack/hooks/plan-status-command.mts';
 import * as layout from '../stack/hooks/layout.mts';
-import { commitArgvClean, headTarget, movesHead, moverNamesWip, previousBranchRef, pushTargets, repoFlagValue, wipOntoNonWip, wipPass, wipSubject } from '../stack/hooks/guard-ungated-commit-wip.mts';
+import { commitArgvClean, headTarget, movesHead, moverNamesWip, previousBranchRef, pushTargets, readShortCluster, repoFlagValue, wipOntoNonWip, wipPass, wipSubject } from '../stack/hooks/guard-ungated-commit-wip.mts';
 import type { WipFacts } from '../stack/hooks/guard-ungated-commit-wip-types.mts';
 import { budgetSpent, budgetSpentBlock, stagedIndex } from '../stack/hooks/guard-ungated-commit-steps-3.mts';
 import { briefTargets, gitSafe, resolveTarget, reviewTargets } from '../stack/hooks/hook-prelude-review.mts';
@@ -280,6 +280,28 @@ test('wipSubject: the first line of the first -m value', () =>
 });
 
 // ---- the push check's pure parts: which branches a push sends, which words name a wip branch, which range holds a wip commit ----
+test('item 2: readShortCluster reads a single-dash word letter by letter', () =>
+{
+    const cases: [string, { deletes: boolean, takesNext: boolean }][] = [
+        ['-fodraft', { deletes: false, takesNext: false }], ['-fo', { deletes: false, takesNext: true }],
+        ['-o', { deletes: false, takesNext: true }], ['-odraft', { deletes: false, takesNext: false }],
+        ['-dodraft', { deletes: true, takesNext: false }], ['-fod', { deletes: false, takesNext: false }],
+        ['-fd', { deletes: true, takesNext: false }], ['-ud', { deletes: true, takesNext: false }], ['-fu', { deletes: false, takesNext: false }],
+    ];
+    for (const [w, want] of cases) assert.deepStrictEqual(readShortCluster(w), want, w);
+});
+
+test('item 2: a push option cluster names its branch, and a d before o still deletes', () =>
+{
+    const t = (argv: string[]) => pushTargets(argv, 'main', null, ['origin']);
+    const wipX = { kind: 'refs', targets: [{ src: 'wip/x', dst: 'wip/x' }] };
+    for (const argv of [['-fodraft', 'origin', 'wip/x'], ['-fo', 'draft', 'origin', 'wip/x'], ['-odraft', 'origin', 'wip/x'], ['-o', 'draft', 'origin', 'wip/x']])
+        assert.deepStrictEqual(t(argv), wipX, argv.join(' '));
+    for (const argv of [['-fd', 'origin', 'wip/x'], ['-ud', 'origin', 'wip/x'], ['-dodraft', 'origin', 'wip/x'], ['--delete', 'origin', 'wip/x']])
+        assert.deepStrictEqual(t(argv), { kind: 'refs', targets: [] }, argv.join(' '));
+    assert.deepStrictEqual(t(['origin', 'main', '-o']), { kind: 'refs', targets: [{ src: 'main', dst: 'main' }] }, '-o last with no value');
+});
+
 test('pushTargets reads the branches a push sends', () =>
 {
     const refs = (argv: string[], branch = 'develop', upstream: string | null = 'develop') => pushTargets(argv, branch, upstream);
