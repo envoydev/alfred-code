@@ -153,7 +153,6 @@ refuse for a missing line is refused here first: exit 2, nothing written.
 Write the receipt as its OWN tool call, before the call that runs `git commit` - one written inside
 the same compound command is unauditable in the ledger. The shipped hook still ACCEPTS the atomic
 write+commit shape (blocking it would reject the receipt discipline itself), so only this rule binds.
-Own-call receipt, then the commit, then clear it.
 
 The `guard-ungated-commit` hook blocks a non-trivial `git commit` without a fresh receipt. It
 judges 'trivial' mechanically - at most 2 files and 15 changed lines across the session's change - this
