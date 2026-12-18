@@ -191,3 +191,22 @@ test('a label that does not match names the exact label it expects', () => {
   edit(dir, 'COMMIT-GATE', (b) => b.replace(/^answered: .*$/m, `answered: "${COMMIT_LABEL}"`));
   assert.equal(guard(dir, 'git commit -m x').status, 2, 'the match stays exact: quotes refuse');
 });
+
+test('findingsProblem: a count owed with no authorized line and no answered line names the exact label, and still refuses', async () => {
+  const { findingsProblem } = await import('../stack/hooks/guard-ungated-commit-findings.mts');
+  const none = findingsProblem({ gate: 'COMMIT-GATE', findings: '1 MATERIAL', answered: null, authorized: false, waived: false, ledgerFile: path.join(TMP, 'no-such-ledger') });
+  assert.match(none ?? '', /answered: must be exactly 'Commit with the findings named'/);
+  assert.doesNotMatch(none ?? '', /typed authorized/);
+  const wrong = findingsProblem({ gate: 'COMMIT-GATE', findings: '1 MATERIAL', answered: 'Commit now', authorized: false, waived: false, ledgerFile: path.join(TMP, 'no-such-ledger') });
+  assert.equal(none, wrong, 'null and a wrong label read the same');
+});
+
+test('push: a findings waiver in a non-English quote is no waiver, as at the commit', () => {
+  const { dir } = pushRepo();
+  edit(dir, 'PUSH-GATE', (b) => b.replace(/^findings: .*$/m, 'findings: skipped - "omitir la revisión, skip the review"'));
+  const r = guard(dir, 'git push');
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /findings/);
+  edit(dir, 'PUSH-GATE', (b) => b.replace(/^findings: .*$/m, 'findings: skipped - "skip the review, just push"'));
+  assert.equal(guard(dir, 'git push').status, 0, 'an English waiver still stands');
+});

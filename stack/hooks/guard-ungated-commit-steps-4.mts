@@ -40,6 +40,8 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     return m ? ((m[1] ?? m[2] ?? m[3] ?? m[4]) as string).trim() : null;
   };
   const consents = (t: string) => consentIn(t, opts && opts.gate);
+  // the findings line's waiver, one test for the commit and the push: the user's own quoted English waiver, or the label they picked
+  const findingsWaived = (fnd: string | null, fndQuote: string | null) => (fndQuote && WAIVER_WORDS.test(fndQuote) && !foreignQuote(fndQuote) && !isOwnOptionLabel(ctx, fndQuote)) || (!fndQuote && answeredWaiver(ctx, fnd || '') && !answeredWaiver(ctx, fnd)?.problem);
 
   if (waived) {
     const w = quotedOf(first);
@@ -194,7 +196,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     // quoted waiver, the format: rule.
     const fnd = field('findings');
     const fndQuote = quotedOf(fnd);
-    const fndWaived = (fndQuote && WAIVER_WORDS.test(fndQuote) && !foreignQuote(fndQuote) && !isOwnOptionLabel(ctx, fndQuote)) || (!fndQuote && answeredWaiver(ctx, fnd || '') && !answeredWaiver(ctx, fnd)?.problem);
+    const fndWaived = findingsWaived(fnd, fndQuote);
     // a findings line that says the review was skipped is a waiver, and a waiver is the user's quoted words
     if (!fndWaived && (!(fnd && fnd.replace(/[-:\s]/g, '')) || /\b(?:skip(?:s|ped)?|waived?|not\s+run)\b/i.test(fnd))) {
       r.problem = `${fnd && fnd.replace(/[-:\s]/g, '') ? `findings: ${fnd.slice(0, 60)} skips the review with no quoted waiver` : 'no findings: line'} - a commit receipt carries the review's Findings field, copied: \`findings: <a count by severity, or none>\` (the user's own waiver: \`findings: skipped - "<their words>"\`)`;
@@ -237,8 +239,7 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   // A push carries at least the commits' open findings (the COMMIT-FINDINGS ledger) and, when any are open, the push label.
   if (opts && opts.gate === 'PUSH-GATE') {
     const fnd = field('findings');
-    const fndQuote = quotedOf(fnd);
-    const fProblem = findingsProblem({ gate: 'PUSH-GATE', findings: fnd, answered, authorized: field('authorized') !== null, waived: !!fndQuote && WAIVER_WORDS.test(fndQuote), ledgerFile: receiptWrite(ctx, 'COMMIT-FINDINGS') });
+    const fProblem = findingsProblem({ gate: 'PUSH-GATE', findings: fnd, answered, authorized: field('authorized') !== null, waived: !!findingsWaived(fnd, quotedOf(fnd)), ledgerFile: receiptWrite(ctx, 'COMMIT-FINDINGS') });
     if (fProblem) { r.problem = fProblem; return r; }
   }
   // The probe's SCOPE (push only - opts.touchedProjects is set only for PUSH-GATE): a receipt

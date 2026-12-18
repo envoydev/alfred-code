@@ -82,8 +82,6 @@ export function findingsProblem(c: FindingsCheck): string | null {
   const said = counts && counts.blocker + counts.material > 0 ? openOf(counts) : openOf(carried);
   if (c.authorized)
     return `${said} open - typed words (an authorized: line) never waive a finding; fix them, or put the findings ask and write the receipt with \`answered: ${label}\` alone`;
-  if (c.answered === null)
-    return `${said} open - a typed authorized: never waives a finding; put the findings ask and write the receipt with \`answered: ${label}\` (the user's pick of that option), exactly`;
   if (c.answered !== label) return `${said} open - answered: must be exactly '${label}' (the user's pick of that option); any other consent is refused`;
   return null;
 }
