@@ -8,10 +8,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { isolateHookSuite, legacyBlock } from '../scripts/hook-test-env.mts';
+import { isolateHookSuite, legacyBlock, userPick } from '../scripts/hook-test-env.mts';
 import { realLong } from '../scripts/test-paths.mts';
 import * as layout from '../stack/hooks/layout.mts';
 import * as receipts from '../stack/hooks/guard-ungated-commit-receipts.mts';
+import { changedSince } from '../stack/hooks/guard-ungated-commit-steps-3.mts';
+import type { UngatedCommitContext } from '../stack/hooks/guard-ungated-commit-context.mts';
 isolateHookSuite();
 
 const GUARD = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-ungated-commit.js');
@@ -128,4 +130,65 @@ test('item 1: both empty-tree ids are known to the gate', () => {
   assert.ok(ids?.has(EMPTY_SHA1));
   assert.ok(ids?.has(EMPTY_SHA256));
   assert.equal(ids?.size, 2);
+});
+
+// Item 4 (2026-12-18): an answered: pick before the review is measured against the files the commit takes in, and on an unborn
+// HEAD that set is read off the empty tree, as the trivial bar reads it. The receipt comes from the real writer.
+const HELPER = path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-commit-checkpoint', 'scripts', 'receipt.js');
+const PICK = 'Commit now (Recommended)';
+// Whole-second time ahead of now, so the receipt stamped after the transcript is newer than every row in it.
+const T = Math.ceil(Date.now() / 1000) * 1000 + 30000;
+const forty = () => Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n');
+
+function unbornWith3Files(): { dir: string } {
+  const dir = unborn();
+  for (const f of ['a.txt', 'b.txt', 'c.txt']) fs.writeFileSync(path.join(dir, f), forty());
+  git(dir, 'add', '-A');
+  return { dir };
+}
+// The transcript is written before the receipt: a receipt older than the session reads as absent.
+function pickThenReview(dir: string): string {
+  const at = (ms: number) => new Date(ms).toISOString();
+  const rows = [
+    { type: 'user', timestamp: at(T), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the change?': PICK } } },
+    { type: 'assistant', timestamp: at(T + 10000), message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } },
+    { type: 'assistant', timestamp: at(T + 15000), message: { content: [{ type: 'text', text: 'Findings: none' }] } },
+  ];
+  const tp = path.join(dir, 'item4.jsonl');
+  fs.writeFileSync(tp, `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`);
+  return tp;
+}
+function writeAnsweredReceipt(dir: string): void {
+  const r = spawnSync(process.execPath, [HELPER, 'commit', '--verified', 'task-verify-code over the change', '--answered', PICK, '--probe', 'npm test 12/12', '--format', 'npx prettier --check', '--findings', 'none'],
+    { cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
+  assert.equal(r.status, 0, r.stderr);
+}
+function gateWithTranscript(dir: string, command: string, transcript: string) {
+  return legacyBlock(spawnSync(process.execPath, [GUARD], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'item4', tool_name: 'Bash', tool_input: { command }, cwd: dir, transcript_path: transcript }),
+    cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir },
+  }));
+}
+
+test('item 4: an answered: pick before the review on an unborn HEAD, nothing changed after it, passes', () => {
+  const { dir } = unbornWith3Files();
+  const tp = pickThenReview(dir);
+  writeAnsweredReceipt(dir);
+  const r = gateWithTranscript(dir, 'git commit -m feat', tp);
+  assert.equal(r.status, 0, r.stderr);
+});
+test('item 4: the same with a.txt changed after the pick is refused, naming a.txt', () => {
+  const { dir } = unbornWith3Files();
+  const tp = pickThenReview(dir);
+  writeAnsweredReceipt(dir);
+  fs.utimesSync(path.join(dir, 'a.txt'), (T + 5000) / 1000, (T + 5000) / 1000);
+  const r = gateWithTranscript(dir, 'git commit -m feat', tp);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /a\.txt changed after it - ask again/);
+});
+test('item 4: changedSince throws when git fails for a reason other than an unborn HEAD', () => {
+  const plain = fs.mkdtempSync(path.join(TMP, 'norepo-'));
+  const ctx = { commitMatch: { index: 0 }, calls: [], root: plain, gitTop: plain, gitTimeout: () => 1000, gitTimedOut: () => false,
+    gitSafe: (_argv: string[], opts: object) => [process.execPath, ['-e', 'process.exit(3)'], opts] } as unknown as UngatedCommitContext;
+  assert.throws(() => changedSince(ctx, Date.now()));
 });

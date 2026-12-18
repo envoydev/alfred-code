@@ -19,7 +19,7 @@ const require = createRequire(import.meta.url);
 export function changedSince(ctx: UngatedCommitContext, at: number, publish = false): string[] {
   const out: string[] = [];
   if (ctx.commitMatch) {
-    const set = commitSet(ctx);
+    const set = commitSetFromBar(ctx);
     let top = set.top;
     try { top = fs.realpathSync.native(set.top); } catch { /* the path as git gave it */ }
     for (const rel of [...set.tracked.keys(), ...set.untracked]) {
@@ -94,7 +94,7 @@ export function sentSince(ctx: UngatedCommitContext, at: number): string[] {
 }
 
 export function editedAfterReview(ctx: UngatedCommitContext) {
-  const set = commitSet(ctx);
+  const set = commitSetFromBar(ctx);
   let top = set.top;
   try { top = fs.realpathSync.native(set.top); } catch { /* the path as git gave it */ }
   const reviews = timedCodeReviews(ctx);
@@ -418,13 +418,20 @@ export function measure(ctx: UngatedCommitContext, scope: Scope | null, base = '
 // nothing while the tree is dirty - a set the guard could not place, never an empty commit. An unborn HEAD throws, as
 // `git diff HEAD` always did. Its callers each meet that throw their own way: judgeReceipt's answered: check refuses the receipt,
 // the count checks and the receipt-mtime check read nothing, batchProblem keeps the commits alone, and barSet measures the first commit against the empty tree (`barBase`);
-// editedAfterReview and changedSince read the same set, and the throw reaches their callers.
+// editedAfterReview and changedSince read it through `commitSetFromBar`, which measures an unborn HEAD against the empty tree, so only another git failure reaches their callers.
 // A command with no commit in it measures the whole tree here, though no publish check asks it to.
 export function commitSet(ctx: UngatedCommitContext) {
   if (ctx.commitSetCache) return ctx.commitSetCache;
   git(ctx, 'rev-parse --verify -q HEAD');
   ctx.commitSetCache = commitSetOn(ctx, 'HEAD');
   return ctx.commitSetCache;
+}
+
+// `commitSet` where HEAD exists, and the set read off the empty tree while the repository holds no commit, as the bar reads it. Any other
+// git failure (a timeout included) throws as `barBase` does, so the caller leaves the call unmeasured and refuses it.
+export function commitSetFromBar(ctx: UngatedCommitContext): CommitSet {
+  const base = barBase(ctx);
+  return base === 'HEAD' ? commitSet(ctx) : commitSetOn(ctx, base);
 }
 
 // What the commit bar measures against: HEAD, or - while the repository holds no commit yet - the empty tree, so a first
