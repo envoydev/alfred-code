@@ -425,7 +425,7 @@
                 "ref": "commit"
               },
               {
-                "text_not_match": "\\bgit commit\\b[\\s\\S]*receipt\\.js[^;&|\\n]*\\bclear\\s+commit\\b"
+                "text_not_match": "\\bgit commit\\b[\\s\\S]*\\bclear\\s+commit\\b"
               }
             ]
           },
@@ -474,7 +474,7 @@
                 "ref": "git_push"
               },
               {
-                "text_not_match": "\\bgit push\\b[\\s\\S]*receipt\\.js[^;&|\\n]*\\bclear\\s+push\\b"
+                "text_not_match": "\\bgit push\\b[\\s\\S]*\\bclear\\s+push\\b"
               }
             ]
           },
