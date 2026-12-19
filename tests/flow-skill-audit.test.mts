@@ -613,7 +613,10 @@ test('D1.4: mode-auto-run and task-solve name no presence test for asks', () =>
 test('D7: task-solve keeps a request\'s numbers, names a fallback and checks a close claim', () =>
 {
     const text = flat(skill('task-solve'));
-    assert.ok(text.includes("Copy each number, period, count or list in the request verbatim into the plan's task line; an open point the run notes is asked, or under auto-run settled from the request's own words and named in the next reply - never guessed."));
-    assert.ok(text.includes("A fallback from what the request asked ('if possible', a source that lacks it) is named in the next reply, in one line."));
+    assert.ok(text.includes("Copy each number, period, count or list in the request verbatim into the plan's task line; an open point in the request is asked, or under auto-run settled from the request's own words and named in the next reply - never guessed."));
+    // the fallback is named where it is taken, in step 4 BUILD, never only at the close
+    const build = text.slice(text.indexOf('4. **BUILD**'), text.indexOf('5. **CONFORMANCE**'));
+    assert.ok(build.includes("A fallback from what the request asked ('if possible', a source that lacks it) is named in the next reply, in one line."), 'the fallback sentence sits in step 4');
+    assert.ok(!text.slice(text.indexOf('6. **CLOSE**')).includes('A fallback from what the request asked'), 'and not in step 6');
     assert.ok(text.includes('A close that states a result checks it against the table or output it shows; a claim the table contradicts is not written.'));
 });
