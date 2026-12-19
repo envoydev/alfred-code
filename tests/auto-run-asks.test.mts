@@ -447,6 +447,24 @@ test('a confirm word under a question that names a commit, landing, push or PR i
     });
 });
 
+// Fix round 3: a confirm word with another word in the label ('Yes please') still reads the question.
+test('a confirm word plus another word under a commit, push or PR question is parked; under a local question it is answered', () =>
+{
+    const parked: Array<[string, string]> = [['Push the branch?', 'Yes please (Recommended)'], ['Push?', 'Yes please'], ['Open a PR for this?', 'Yes please']];
+    parked.forEach(([question, label], i) =>
+    {
+        const sid = `d4-${i}`;
+        const p = live(sid);
+        const r = send(p, sid, [q(question, [label, 'No'])], typedAgo());
+        assert.strictEqual(decision(r), 'deny', `${question} ${label}: ${r.stdout}`);
+        assert.ok(reason(r).startsWith(PARK_LEAD), reason(r));
+        assert.strictEqual(kinds(p, sid, 'auto-ask-parked').length, 1, question);
+    });
+    const p = live('d4l');
+    assert.deepStrictEqual(answers(send(p, 'd4l', [q('Continue with the refactor?', ['Yes please (Recommended)', 'No'])], typedAgo())),
+        { 'Continue with the refactor?': 'Yes please (Recommended)' });
+});
+
 test('a hold that refuses the commit is answered; a hold that goes on to commit is parked', () =>
 {
     for (const label of ['Don\'t commit (Recommended)', 'Do not commit yet (Recommended)', 'Hold - commit later (Recommended)', 'Hold - publish when rooms are empty (Recommended)'])

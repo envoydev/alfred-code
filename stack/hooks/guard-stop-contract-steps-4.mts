@@ -362,6 +362,8 @@ export const commitGateReader = (): typeof import('./guard-ungated-commit-receip
 
 export const COMMIT_CONSENT_WHY = 'a commit or push consent - it needs the user\'s own word';
 const GENERIC_WORDS_RE = /\b(?:go ahead|do it|approve[ds]?|yes)\b/gi;
+// The same words without the g flag: `.test` on a g regex keeps lastIndex between calls.
+const HAS_GENERIC_WORD_RE = new RegExp(GENERIC_WORDS_RE.source, 'i');
 
 // A label that is a commit, push, merge, publish, release, ship or land consent: the commit gate's own reader with the generic words blanked,
 // since consentIn reads 'approve', 'yes', 'do it' and 'go ahead' as consent and a plan approval or a plain confirm would park on them.
@@ -375,7 +377,7 @@ export function commitConsentPick(question: string, label: string): boolean {
   const plain = label.replace(MARK_TAIL_RE, '');
   const rest = holdRest(label);
   if (rest !== null) return commitConsentLabel(plain) && commitConsentLabel(rest);
-  return commitConsentLabel(actsOnQuestion(label) ? `${question} ${plain}` : plain);
+  return commitConsentLabel(actsOnQuestion(label) || HAS_GENERIC_WORD_RE.test(plain) ? `${question} ${plain}` : plain);
 }
 
 // `why` is an optional out object: when the ask is not answered, `why.text` says why and `why.route` where it goes - park (the act waits
