@@ -22,6 +22,8 @@ name: test
 # macOS and Windows split the test files in two (node --test --test-shard): a whole suite took
 # 12-13 minutes there against Ubuntu's 5.5 (2.4.0), spent spawning a node process and real git per
 # hook-test case. The halves measured 1,068 / 1,140 s of Windows test time and 784 / 594 s on macOS.
+# Ubuntu splits too since 2026-12-20: its whole suite took 30.5 minutes on 2026-12-18 (run 50322318481) and passed the
+# 40-minute limit with tests still passing on 2026-12-20 (run 50552401010).
 
 on:
   push:
@@ -39,7 +41,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: ubuntu-24.04, shard: 1/1 }
+          - { os: ubuntu-24.04, shard: 1/2 }
+          - { os: ubuntu-24.04, shard: 2/2 }
           - { os: macos-26, shard: 1/2 }
           - { os: macos-26, shard: 2/2 }
           - { os: windows-2025, shard: 1/2 }
