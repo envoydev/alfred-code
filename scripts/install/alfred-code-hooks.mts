@@ -107,7 +107,7 @@ export function installHooksAndRules(ctx: Ctx): void
         stampLayer.markHooksRoute(stampLayer.stampPath({ projectRoot: ctx.projectRoot }), 'plugin');
     // On the plugin route a copied hook is dead weight once unwired, so its file goes too; what a
     // release retired goes on either route, file and wiring together.
-    pruneCopies(ctx, path.join(ctx.claudeDir, 'hooks'), ctx.manifest.retired.hooks, 'hook', 'retired upstream', { keep: retiredKeep(ctx, 'hook', path.join(ctx.claudeDir, 'hooks')) });
+    pruneCopies(ctx, path.join(ctx.claudeDir, 'hooks'), ctx.manifest.retired.hooks, 'hook', 'retired upstream', { keepTrackedOwn: true, keep: retiredKeep(ctx, 'hook', path.join(ctx.claudeDir, 'hooks')) });
     if (ctx.routes.hooks) pruneCopies(ctx, path.join(ctx.claudeDir, 'hooks'), catalogHooks.concat(HOOK_MODULES), 'hook', 'now carried by a plugin');
 
     // On the plugin route only HOOK_ENGINES is copied; the hooks themselves ride their plugin.
@@ -155,7 +155,7 @@ export function installHooksAndRules(ctx: Ctx): void
     // After the new copies landed: a throw before this point leaves the old rules loading, never none.
     // An old install's retired copies sit in .claude/rules whether or not this run moved the rest (workspace stage 4c).
     for (const dir of new Set([ctx.rulesDir, path.join(ctx.claudeDir, 'rules')]))
-        pruneCopies(ctx, dir, ctx.manifest.retired.rules, 'rule', 'retired upstream', { keep: retiredKeep(ctx, 'rule', dir) });
+        pruneCopies(ctx, dir, ctx.manifest.retired.rules, 'rule', 'retired upstream', { keepTrackedOwn: true, keep: retiredKeep(ctx, 'rule', dir) });
     // A copy this run did not write may still hold the placeholder: stampDocsRoot substitutes it IN
     // PLACE, after copyLibrary already hashed it - re-hash the one file it touches, or `drift` fires
     // on every check from here on.

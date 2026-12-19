@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { hashItem } from '../scripts/install/library.mts';
 import { seedRun, POSIX_ONLY, skipWithout, releaseExport, treeHash, outAt, stepAt } from '../scripts/seed-sandbox.mts';
 
@@ -250,6 +251,33 @@ test('--move-aside moves a kept retired copy', POSIX_ONLY, () =>
     assert.match(out, new RegExp(`moved aside: skill ${RETIRED_SKILL} -> \\.alfred/backup/[\\d-]+/skill/${RETIRED_SKILL}\\n`), out);
     assert.match(out, new RegExp(`moved aside: hook ${RETIRED_HOOK} -> \\.alfred/backup/[\\d-]+/hook/${RETIRED_HOOK}\\n`), out);
     assert.doesNotMatch(out, /kept: (frontend|monitor-session)/, 'nothing is kept once it is moved');
+});
+
+// Deferred minor (prompt-closable, task 4): a retired hook or rule that git tracks is the project's own commit. The prune kept it with the
+// `!! ... the stamp does not record it` line, so the close counted it in `retired-kept:` and offered a move, and the move then said 'not
+// your own copy now' - an offer that did nothing. A tracked copy is now kept the way a tracked skill or seat is: named, never offered.
+test('a retired hook or rule git tracks is kept without the move-aside offer line, an untracked one still gets it', POSIX_ONLY, () =>
+{
+    const { outs, result } = seedRun(['install', 'update'], BASE, {
+        args: [scopeArgs('project'), scopeArgs('project', ['--installed-only'])],
+        each: (repo, i) =>
+        {
+            if (i !== 0) return null;
+            layRetired(repo);
+            const added = spawnSync('git', ['add', '-f', '--', `.claude/hooks/${RETIRED_HOOK}`, `.claude/rules/${RETIRED_RULE}`], { cwd: repo, encoding: 'utf8' });
+            assert.equal(added.status, 0, added.stderr);
+            return null;
+        },
+        inspect: (repo) => ({ hook: read(claude(repo, 'hooks', RETIRED_HOOK)), rule: read(claude(repo, 'rules', RETIRED_RULE)), skill: read(claude(repo, 'skills', RETIRED_SKILL, 'SKILL.md')) }),
+    });
+    const out = outAt(outs, 1);
+    assert.equal(result.hook, OWN_HOOK, 'the tracked hook stays');
+    assert.equal(result.rule, OWN_RULE, 'the tracked rule stays');
+    assert.doesNotMatch(out, new RegExp(`!! hook kept: ${RETIRED_HOOK} - retired upstream, but the stamp does not record it`), `a tracked hook is no move-aside offer\n${out}`);
+    assert.doesNotMatch(out, new RegExp(`!! rule kept: ${RETIRED_RULE} - retired upstream, but the stamp does not record it`), `a tracked rule is no move-aside offer\n${out}`);
+    assert.match(out, new RegExp(`hook kept \\(retired upstream, tracked in git\\): ${RETIRED_HOOK}`), out);
+    assert.match(out, new RegExp(`rule kept \\(retired upstream, tracked in git\\): ${RETIRED_RULE}`), out);
+    assert.match(out, new RegExp(`!! skill kept: ${RETIRED_SKILL} - retired upstream, but the stamp does not record it`), 'an untracked copy keeps the offer line');
 });
 
 test('a retired copy the stamp records is pruned as today, never moved', POSIX_ONLY, () =>

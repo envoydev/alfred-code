@@ -75,7 +75,7 @@ const renamedAs = (ctx: Ctx, label: string, key: string, name: string): string |
 // Remove each named copy the stack itself shipped. A file no list names is the project's own and is
 // never touched. One line per file (D5.3): a file a release renamed that goes says `renamed: <kind> <old> -> <new>` in place of
 // its `pruned` line, unless a line for the rename is out already; a file that stays says its `kept` line alone.
-export function pruneCopies(ctx: Ctx, dir: string, names: string[], label: string, why: string, { keepTracked = false, keep = null }: { keepTracked?: boolean, keep?: ((name: string) => Kept) | null } = {}): void
+export function pruneCopies(ctx: Ctx, dir: string, names: string[], label: string, why: string, { keepTracked = false, keepTrackedOwn = false, keep = null }: { keepTracked?: boolean, keepTrackedOwn?: boolean, keep?: ((name: string) => Kept) | null } = {}): void
 {
     const said = ctx.renaming?.said;
     for (const name of names)
@@ -94,6 +94,14 @@ export function pruneCopies(ctx: Ctx, dir: string, names: string[], label: strin
             continue;
         }
         const kept = keep && keep(name);
+        // `keepTrackedOwn`: a copy no record vouches for that git also tracks is the project's own commit - kept and named like a tracked skill,
+        // not flagged as a copy the move-aside offer could take (that step leaves a tracked copy, so the offer did nothing).
+        if (keepTrackedOwn && kept === UNRECORDED_RETIRED && gitTracks(ctx, target))
+        {
+            ctx.report.keep(label, name);
+            ctx.log(`  ${label} kept (${why}, tracked in git): ${name}`);
+            continue;
+        }
         if (kept) ctx.report.keep(label, name);
         if (kept && typeof kept === 'object') { if (kept.say && !(ctx.keptSaid && ctx.keptSaid.has(kept.say))) ctx.log(kept.say); continue; }
         if (typeof kept === 'string') { ctx.log(`  !! ${label} kept: ${name} - ${why}, but ${kept}`); continue; }
