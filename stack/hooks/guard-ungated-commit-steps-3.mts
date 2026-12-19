@@ -139,7 +139,7 @@ export function stagedIndex(ctx: UngatedCommitContext, top: string): Map<string,
   let names: string[] = [];
   // A listing that failed without a timeout is no 'nothing staged': the memo is marked `unlisted` and stagedBlob reads each path by itself, as it did before.
   try { names = run(['diff', '--cached', '--name-only', '--no-renames', '-z']).toString('utf8').split('\0').filter(Boolean); } catch (e) { if (ctx.gitTimedOut(e)) throw e; memo.set(top, { count: 0, blobs, unlisted: true }); return blobs; }
-  const own = (rel: string): Buffer | null => { try { return run(['cat-file', 'blob', `:0:${rel}`]); } catch (e) { if (ctx.gitTimedOut(e)) throw e; return null; } };
+  const own = (rel: string): Buffer | null => { try { return run(['cat-file', 'blob', `:0:${rel}`]); } catch (e) { if (ctx.gitTimedOut(e)) throw e; return removedOrThrow(run, rel, e); } };
   const lined = names.filter((n) => !/[\r\n]/.test(n));
   for (const rel of names) if (/[\r\n]/.test(rel)) blobs.set(rel, own(rel));
   if (lined.length) {
@@ -184,7 +184,15 @@ function stagedBlob(ctx: UngatedCommitContext, top: string, rel: string): Buffer
 function stagedBlobOwn(ctx: UngatedCommitContext, top: string, rel: string): Buffer | null {
   const run = (args: string[]) => execFileSync(...ctx.gitSafe(args, { cwd: top, timeout: ctx.gitTimeout(), maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }));
   try { run(['diff', '--cached', '--quiet', '--', `:(literal)${rel}`]); return null; } catch (e) { if (ctx.gitTimedOut(e)) throw e; /* the index stages a version */ }
-  try { return run(['cat-file', 'blob', `:0:${rel}`]); } catch (e) { if (ctx.gitTimedOut(e)) throw e; return null; }
+  try { return run(['cat-file', 'blob', `:0:${rel}`]); } catch (e) { if (ctx.gitTimedOut(e)) throw e; return removedOrThrow(run, rel, e); }
+}
+// A `cat-file blob` that failed without a timeout is a staged removal only where the index holds no entry for the path. An entry it holds and
+// git could not read is no removal: reading it as one dropped the staged version from the review check, so a file whose tree text a
+// review saw passed with an unreviewed version staged. That throws (the caller refuses the call as unmeasured); a listing that fails
+// throws too.
+function removedOrThrow(run: (args: string[]) => Buffer, rel: string, failed: unknown): null {
+  if (run(['ls-files', '--stage', '-z', '--', `:(literal)${rel}`]).length) throw failed;
+  return null;
 }
 
 // The refusal once the staged read finished and the budget ran out later: reading the index again repeats the same cost, so

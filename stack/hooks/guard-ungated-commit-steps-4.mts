@@ -404,7 +404,9 @@ export function sessionStart(ctx: UngatedCommitContext) {
   let recorded = false;
   try {
     const rec = JSON.parse(fs.readFileSync(historyRecord(ctx), 'utf8'));
-    sha = String(rec.startSha || ''); startedAt = String(rec.startedAt || ''); recorded = true;
+    // A start that is no string (a number, null, an object) is no record, as `pinUnbornStart` reads it: the ledger's own start stands.
+    if (typeof rec.startSha !== 'string') throw new Error('the record holds no start sha');
+    sha = rec.startSha; startedAt = String(rec.startedAt || ''); recorded = true;
   } catch { sha = pinnedStart(ctx); }
   if (recorded && sha === '' && Number.isFinite(Date.parse(startedAt))) sha = unbornSessionStart(ctx, startedAt);
   if (!SHA_RE.test(sha)) return null;

@@ -190,7 +190,7 @@ test('item 4: changedSince throws when git fails for a reason other than an unbo
   const plain = fs.mkdtempSync(path.join(TMP, 'norepo-'));
   const ctx = { commitMatch: { index: 0 }, calls: [], root: plain, gitTop: plain, gitTimeout: () => 1000, gitTimedOut: () => false,
     gitSafe: (_argv: string[], opts: object) => [process.execPath, ['-e', 'process.exit(3)'], opts] } as unknown as UngatedCommitContext;
-  assert.throws(() => changedSince(ctx, Date.now()));
+  assert.throws(() => changedSince(ctx, Date.now()), { status: 3 });
 });
 
 // A git read inside the post-review edit check that fails without a timeout must refuse the commit. The stub fails the empty-tree read
@@ -210,4 +210,192 @@ test('item 4: a failed git read in the post-review edit check refuses the commit
   assert.ok(fs.existsSync(seen), 'the stub saw the receipt check reach the unborn-branch read');
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stderr, /could not be read here/);
+});
+
+// Deferred Part A ids of the last build (T2-m1, T2-m3, T3-m1, T3-m4, T4-m1, T4-m2, T4-m4): the gate's git-failure paths, pinned. A stub
+// `git` first on the PATH either kills itself on the call it names (a signal and no status: the gate's timeout, at once, with the
+// budget unspent) or exits 128 on it (any other failure). A POSIX stub, so Windows skips them.
+const POSIX = { skip: process.platform === 'win32' && 'a POSIX stub git' };
+const REAL_GIT = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+// A stub that acts on the call whose argv holds `words`, in that order.
+function stubGit(words: string, how: 'kill' | 'fail'): Record<string, string> {
+  const bin = fs.mkdtempSync(path.join(TMP, 'stub-'));
+  const act = how === 'kill' ? 'kill -9 $$' : 'exit 128';
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" ${words} "*) ${act};; esac\nexec "${REAL_GIT}" "$@"\n`, { mode: 0o755 });
+  return { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+}
+function gateEnv(dir: string, sid: string, transcript: string, env: Record<string, string>, command = 'git commit -m slice') {
+  return legacyBlock(spawnSync(process.execPath, [GUARD], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: sid, tool_name: 'Bash', tool_input: { command }, cwd: dir, transcript_path: transcript }),
+    cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, ...env },
+  }));
+}
+const RETRY = /Run the same commit again/;
+const ledgerStarts = (dir: string, sid: string): string[] => fs.readFileSync(layout.statePath(dir, 'sessions', `trivial-${sid}`), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.start).map((r) => r.start);
+
+test('T2-m1: a record whose startSha is no string reads as no record, in both readers', () => {
+  const bare = unborn();
+  const bareExits = run(bare, 'm1a', [5, 5, 6]);
+  const bareStarts = ledgerStarts(bare, 'm1a');
+  const dir = unborn();
+  record(dir, 'm1b', { startSha: 5, startedAt: BEFORE() });
+  assert.deepStrictEqual(run(dir, 'm1b', [5, 5, 6]), bareExits, 'the same verdicts as no record');
+  assert.deepStrictEqual(bareExits, [0, 0, 2]);
+  assert.deepStrictEqual(ledgerStarts(dir, 'm1b'), bareStarts, 'the same ledger start row as no record');
+  assert.deepStrictEqual(bareStarts, [EMPTY_SHA1]);
+});
+
+test('T2-m3: a rev-list timeout refuses the commit; another rev-list failure keeps the per-commit bar', POSIX, () => {
+  // the root commit is slice 1 (no env); the unborn-start record then makes slices 2 and 3 read `rev-list` for the start
+  const sliceEnv = (dir: string, sid: string, n: number, env: Record<string, string>) => {
+    const file = path.join(dir, 'a.txt');
+    const have = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).length : 0;
+    fs.appendFileSync(file, Array.from({ length: n }, (_, k) => `line ${have + k}\n`).join(''));
+    git(dir, 'add', 'a.txt');
+    const r = gateEnv(dir, sid, TYPED, env);
+    if (r.status === 0) assert.equal(git(dir, 'commit', '-qm', 'slice').status, 0);
+    return Number(r.status);
+  };
+  const timed = withRecord('m3a');
+  assert.equal(slice(timed, 'm3a', 5), 0);
+  const cut = stubGit('rev-list', 'kill');
+  const r = (() => { fs.appendFileSync(path.join(timed, 'a.txt'), 'x\n'); git(timed, 'add', 'a.txt'); return gateEnv(timed, 'm3a', TYPED, cut); })();
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, RETRY, 'a rev-list the budget cut off is the gate\'s retry refusal');
+  const failed = withRecord('m3b');
+  assert.equal(slice(failed, 'm3b', 5), 0);
+  const bad = stubGit('rev-list', 'fail');
+  assert.deepStrictEqual([sliceEnv(failed, 'm3b', 5, bad), sliceEnv(failed, 'm3b', 6, bad)], [0, 0], 'a rev-list that fails otherwise keeps the per-commit bar');
+  const clean = withRecord('m3c');
+  assert.deepStrictEqual(run(clean, 'm3c', [5, 5, 6]), [0, 0, 2], 'with git answering the cumulative bar refuses the third');
+});
+
+// An unborn repository holding three staged files named `names`, and an answered: receipt for them. Returns the dir and its transcript.
+function unbornAnswered(): { dir: string, tp: string } {
+  const { dir } = unbornWith3Files();
+  const tp = pickThenReview(dir);
+  writeAnsweredReceipt(dir);
+  return { dir, tp };
+}
+const receiptFile = (dir: string) => layout.statePath(dir, 'approvals', 'COMMIT-GATE');
+
+test('T3-m1: a symbolic-ref --short HEAD timeout refuses the commit; another failure names the problem', POSIX, () => {
+  const { dir, tp } = unbornAnswered();
+  assert.equal(gateEnv(dir, 'item4', tp, {}, 'git commit -m feat').status, 0, 'with git answering the commit passes');
+  const cut = gateEnv(dir, 'item4', tp, stubGit('symbolic-ref --short HEAD', 'kill'), 'git commit -m feat');
+  assert.equal(cut.status, 2, cut.stderr);
+  assert.match(cut.stderr, RETRY);
+  const bad = gateEnv(dir, 'item4', tp, stubGit('symbolic-ref --short HEAD', 'fail'), 'git commit -m feat');
+  assert.equal(bad.status, 2, bad.stderr);
+  assert.match(bad.stderr, /the branch HEAD names could not be read \(git symbolic-ref --short HEAD failed\)/);
+});
+
+test('T3-m1: a for-each-ref timeout refuses the commit; another failure names the problem', POSIX, () => {
+  const { dir, tp } = unbornAnswered();
+  // an older writer's receipt: no unborn-branch: line, so the refs are read instead
+  const file = receiptFile(dir);
+  fs.writeFileSync(file, fs.readFileSync(file, 'utf8').split('\n').filter((l) => !/^unborn-branch:/.test(l)).join('\n'));
+  assert.equal(gateEnv(dir, 'item4', tp, {}, 'git commit -m feat').status, 0, 'with git answering, no ref holds a commit and the commit passes');
+  const cut = gateEnv(dir, 'item4', tp, stubGit('for-each-ref', 'kill'), 'git commit -m feat');
+  assert.equal(cut.status, 2, cut.stderr);
+  assert.match(cut.stderr, RETRY);
+  const bad = gateEnv(dir, 'item4', tp, stubGit('for-each-ref', 'fail'), 'git commit -m feat');
+  assert.equal(bad.status, 2, bad.stderr);
+  assert.match(bad.stderr, /the refs could not be read \(git for-each-ref failed\)/);
+});
+
+// A transcript with the user's 'commit it' and one review of the code, times given in minutes before now; the files' mtimes are set by the caller.
+const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+function reviewedTranscript(dir: string, name: string, reviewMin: number): string {
+  const rows = [
+    { type: 'user', timestamp: ago(reviewMin + 2), message: { role: 'user', content: 'commit it' } },
+    { type: 'assistant', timestamp: ago(reviewMin), message: { content: [{ type: 'tool_use', id: 's1', name: 'Skill', input: { skill: 'task-verify-code' } }] } },
+    { type: 'assistant', timestamp: ago(reviewMin - 0.5), message: { content: [{ type: 'text', text: 'Findings: none' }] } },
+  ];
+  const tp = path.join(dir, `${name}.jsonl`);
+  fs.writeFileSync(tp, `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`);
+  return tp;
+}
+function writeTypedReceipt(dir: string, verified = 'task-verify-code over the change'): void {
+  const r = spawnSync(process.execPath, [HELPER, 'commit', '--verified', verified, '--authorized', 'commit it', '--probe', 'npm test 12/12', '--format', 'npx prettier --check', '--findings', 'none'],
+    { cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
+  assert.equal(r.status, 0, r.stderr);
+}
+const touch = (file: string, minAgo: number) => { const t = (Date.now() - minAgo * 60_000) / 1000; fs.utimesSync(file, t, t); };
+
+test('T3-m4: a barBase non-timeout throw on an unborn HEAD still refuses an over-count commit', POSIX, () => {
+  const { dir } = unbornWith3Files();
+  const tp = reviewedTranscript(dir, 'm4', 10);
+  for (const f of ['a.txt', 'b.txt', 'c.txt']) touch(path.join(dir, f), 30);
+  writeTypedReceipt(dir); // spec: 3 files
+  fs.writeFileSync(path.join(dir, 'd.txt'), forty()); touch(path.join(dir, 'd.txt'), 30);
+  git(dir, 'add', 'd.txt');
+  const plain = gateEnv(dir, 'm4', tp, {}, 'git commit -m feat');
+  assert.equal(plain.status, 2, plain.stderr);
+  assert.match(plain.stderr, /claims 3 file\(s\) but this commit takes in 4/, 'with git answering, the count is what refuses');
+  const bad = gateEnv(dir, 'm4', tp, stubGit('hash-object', 'fail'), 'git commit -m feat');
+  assert.equal(bad.status, 2, bad.stderr);
+  assert.match(bad.stderr, /could not be measured here/, 'the unmeasured first commit is gated, never let through');
+});
+
+test('T4-m2: editedAfterReview refuses a file changed after the review on an unborn HEAD', () => {
+  const dir = unborn();
+  for (const f of ['a.js', 'b.js', 'c.js']) fs.writeFileSync(path.join(dir, f), forty());
+  git(dir, 'add', '-A');
+  const tp = reviewedTranscript(dir, 'm2', 10);
+  for (const f of ['b.js', 'c.js']) touch(path.join(dir, f), 20);
+  touch(path.join(dir, 'a.js'), 20);
+  writeTypedReceipt(dir);
+  assert.equal(gateEnv(dir, 'm2', tp, {}, 'git commit -m feat').status, 0, 'every file older than the review: the commit passes');
+  touch(path.join(dir, 'a.js'), 5);
+  const r = gateEnv(dir, 'm2', tp, {}, 'git commit -m feat');
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /a\.js changed after the last review of the code covering it started/);
+  assert.doesNotMatch(r.stderr, /b\.js|c\.js/);
+});
+
+test('T4-m4: a swallowed git failure in versionsCommitted or stagedBlob does not pass a file changed after the review', POSIX, () => {
+  const dir = seededAt('2026-01-01T00:00:00Z');
+  const a = path.join(dir, 'a.js');
+  const reviewed = `${forty()}\n`;
+  fs.writeFileSync(a, 'seed\n'); git(dir, 'add', 'a.js');
+  spawnSync('git', ['-C', dir, 'commit', '-qm', 'one'], { env: { ...process.env } });
+  fs.writeFileSync(a, reviewed); // 40 lines over HEAD: past the trivial bar, so the receipt is judged
+  const sid = 'm4b';
+  const rows = [
+    { type: 'user', timestamp: ago(62), message: { role: 'user', content: 'commit it' } },
+    { type: 'assistant', timestamp: ago(60), message: { content: [{ type: 'tool_use', id: 'r0', name: 'Skill', input: { skill: 'review-code' } }] } },
+    { type: 'assistant', timestamp: ago(59), message: { content: [{ type: 'text', text: 'Findings: none' }] } },
+  ];
+  const tp = path.join(dir, 'm4b.jsonl');
+  fs.writeFileSync(tp, `${rows.map((r) => JSON.stringify(r)).join('\n')}\n`);
+  // the review starts: its snapshot holds the work tree's bytes
+  const start = spawnSync(process.execPath, [path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-fresh-session-start.js')], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: sid, cwd: dir, tool_name: 'Skill', tool_use_id: 'r0', tool_input: { skill: 'review-code' } }),
+    cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir },
+  });
+  assert.equal(start.status, 0, start.stderr);
+  // then an unreviewed version is staged and the reviewed text put back in the tree
+  fs.writeFileSync(a, `${reviewed}unreviewed edit\n`); git(dir, 'add', 'a.js');
+  fs.writeFileSync(a, reviewed); touch(a, 10);
+  writeTypedReceipt(dir, 'review-code over the change');
+  const gate = (env: Record<string, string> = {}) => gateEnv(dir, sid, tp, env, 'git commit -m feat');
+  const plain = gate();
+  assert.equal(plain.status, 2, plain.stderr);
+  assert.match(plain.stderr, /a\.js changed after the last review of the code covering it started/, 'with git answering, the staged version no review saw is refused');
+  const bad = gate(stubGit('cat-file', 'fail'));
+  assert.equal(bad.status, 2, `a failed staged read let the commit through: ${bad.stderr}`);
+  assert.match(bad.stderr, /could not be read here/, 'the refusal names the unread files');
+});
+
+test('T4-m4: a staged removal still reads as a removal when cat-file fails', POSIX, () => {
+  const dir = seededAt('2026-01-01T00:00:00Z');
+  fs.writeFileSync(path.join(dir, 'gone.js'), forty()); git(dir, 'add', 'gone.js');
+  spawnSync('git', ['-C', dir, 'commit', '-qm', 'two'], { env: { ...process.env } });
+  git(dir, 'rm', '-q', 'gone.js');
+  const tp = reviewedTranscript(dir, 'm4c', 10);
+  writeTypedReceipt(dir);
+  assert.equal(gateEnv(dir, 'm4c', tp, {}, 'git commit -m feat').status, 0, 'with git answering, a staged removal commits under its receipt');
+  const bad = gateEnv(dir, 'm4c', tp, stubGit('cat-file', 'fail'), 'git commit -m feat');
+  assert.equal(bad.status, 0, bad.stderr);
 });
