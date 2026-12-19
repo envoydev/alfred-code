@@ -1,7 +1,7 @@
 // The host and the person at the terminal: idle notices, short-lived links, print mode, unattended, Cursor, and the guard ask and level.
 // A part of hook-prelude.mts.
 
-import { isPlainObject } from './hook-prelude-constants.mts';
+import { fileMissing, isPlainObject } from './hook-prelude-constants.mts';
 import type { Env, LinkToken, Payload, Row } from './hook-prelude-constants.mts';
 import { envOf } from './hook-prelude-gates.mts';
 import { LOCAL_ONLY_RE, transcriptField, userAway } from './hook-prelude-transcript.mts';
@@ -122,7 +122,8 @@ export function withoutShortLived(text: unknown, now = Date.now()): string
 // Print mode: CLAUDE_CODE_ENTRYPOINT is the CLI's own answer (review A, M8) - 2.1.283 sets it to sdk-cli in print mode,
 // rewriting an inherited cli, and keeps an SDK launch's own value: one read, no torn row, and right for a resumed
 // session before its first new row. Set to anything, it decides; unset, the transcript's last `entrypoint` does.
-export function printMode(input?: Payload | null, env: Env = process.env): boolean
+// With `strict`, a failed read that is no missing file throws instead of reading 'not print mode'.
+export function printMode(input?: Payload | null, env: Env = process.env, strict = false): boolean
 {
     try
     {
@@ -132,17 +133,17 @@ export function printMode(input?: Payload | null, env: Env = process.env): boole
         const file = input && typeof input === 'object' && typeof input.transcript_path === 'string' ? input.transcript_path : '';
         return file !== '' && transcriptField(file, 'entrypoint') === 'sdk-cli';
     }
-    catch { return false; }
+    catch (error) { if (strict && !fileMissing(error)) throw error; return false; }
 }
 // The unattended read itself: it throws where a read fails, and each caller below says what a throw means.
-function presenceRead(input?: Payload | null, env?: Env): boolean
+function presenceRead(input?: Payload | null, env?: Env, strict = false): boolean
 {
     const source = env || process.env;
     if (String(source.ALFRED_CODE_UNATTENDED || '').trim() === '1') return true;
     // Auto-run alone is no absence (card item 11, a field session: three Stops judged 'nobody at the terminal' 28 s to 74 s
     // after the user typed): a live stamp reads as away only once the user's newest typed prompt is AWAY_AFTER_MS old.
-    if (autoStampLive(input, source)) return userAway(input);
-    return printMode(input, source);
+    if (autoStampLive(input, source, strict)) return userAway(input);
+    return printMode(input, source, strict);
 }
 // A failed read counts as someone present: every hook but the commit gate's answered: waiver keeps this default.
 export function unattended(input?: Payload | null, env?: Env): boolean
@@ -153,7 +154,7 @@ export function unattended(input?: Payload | null, env?: Env): boolean
 // A failed read counts as nobody present: a skipped review needs the user, so the answered: waiver fails closed.
 export function unattendedStrict(input?: Payload | null, env?: Env): boolean
 {
-    try { return presenceRead(input, env); }
+    try { return presenceRead(input, env, true); }
     catch { return true; }
 }
 // GATE 6. The payload alone says the host: Cursor sends `cursor_version`, and its event names are camelCase

@@ -2913,6 +2913,48 @@ test('item 5: a user-picked answered: waiver is refused under a prelude without 
   assert.match(r.stderr, /the answered: waiver was given while auto-run is on or in print mode/);
 });
 
+// A failed read inside the check - not a missing file - reads as nobody present for the picked waiver (item 5, fix round 1).
+const cannotChmod = process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0);
+test('item 5: a stamp that exists but cannot be read refuses the picked waiver; unattended keeps reading it as no stamp', { skip: cannotChmod }, async () => {
+  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const { dir } = pushRepo();
+  const stamp = path.join(dir, '.alfred', 'state', 'approvals', 'APPROVAL');
+  fs.mkdirSync(path.dirname(stamp), { recursive: true });
+  fs.writeFileSync(stamp, 'AUTO - "keep going"\nsession: s1\n');
+  fs.chmodSync(stamp, 0o000);
+  try {
+    const payload = { cwd: dir, session_id: 's1' };
+    const env = { CLAUDE_PROJECT_DIR: dir } as NodeJS.ProcessEnv;
+    assert.equal(host.unattended(payload, env), false, 'a stamp it cannot read is no stamp, as today');
+    assert.equal(host.unattendedStrict(payload, env), true, 'the strict read throws on EACCES and reads nobody present');
+    assert.equal(host.unattendedStrict(payload, { CLAUDE_PROJECT_DIR: path.join(dir, 'no-such-folder') } as NodeJS.ProcessEnv), false, 'a missing stamp stays absent');
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\nnext\n');
+    spawnSync('git', ['-C', dir, 'commit', '-qam', 'next'], { encoding: 'utf8' });
+    const SKIP = 'Skip the review and push';
+    const tp = writeTranscript(dir, 'i5-stamp', [{ type: 'user', timestamp: '2026-11-13T10:00:00Z',
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'w1', content: 'answered' }] }, ...userPick('user_temporary'), toolUseResult: { answers: { 'Push without the review?': SKIP } } }]);
+    writeReceipt(dir, 'PUSH-GATE', `WAIVED - answered: ${SKIP}\n`);
+    const r = runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: 'git push' }, transcript_path: tp, session_id: 's1' }, { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir });
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /the answered: waiver was given while auto-run is on or in print mode/);
+  } finally { fs.chmodSync(stamp, 0o600); }
+});
+test('item 5: a transcript that exists but cannot be opened is a throw for the strict read and print mode for no one else', { skip: cannotChmod }, async () => {
+  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const tp = path.join(fs.mkdtempSync(path.join(TMP, 'i5-tp-')), 't.jsonl');
+  fs.writeFileSync(tp, JSON.stringify({ type: 'user', entrypoint: 'sdk-cli' }) + '\n');
+  const env = { CLAUDE_PROJECT_DIR: path.dirname(tp) } as NodeJS.ProcessEnv;   // CLAUDE_CODE_ENTRYPOINT unset: the transcript decides
+  assert.equal(host.unattendedStrict({ transcript_path: tp }, env), true, 'readable: print mode');
+  fs.chmodSync(tp, 0o000);
+  try {
+    assert.equal(host.printMode({ transcript_path: tp }, env), false, 'plain printMode keeps its old answer');
+    assert.equal(host.unattended({ transcript_path: tp }, env), false, 'plain unattended keeps its old answer');
+    assert.throws(() => host.printMode({ transcript_path: tp }, env, true), /EACCES/);
+    assert.equal(host.unattendedStrict({ transcript_path: tp }, env), true, 'the strict read reads a failed open as nobody present');
+    assert.equal(host.unattendedStrict({ transcript_path: path.join(path.dirname(tp), 'gone.jsonl') }, env), false, 'a missing transcript stays absent');
+  } finally { fs.chmodSync(tp, 0o600); }
+});
+
 // ---- review proof 3.12: what a receipt write proves - the pipe cases (A) and the kind cases (B) ----
 // A consuming project's commit was refused after its review: the receipt writer ran through `| tail -n 3`, which cut
 // the `wrote ... COMMIT-GATE` line, and an earlier receipt had closed every open review whatever it named. The receipt

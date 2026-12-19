@@ -339,7 +339,7 @@ export function answeredWaiver(ctx: UngatedCommitContext, line: string | null | 
   if (!answeredAt(ctx, label, true)) return { problem: 'the answered: waiver was picked by no person (a hook gave that answer) - a skipped review needs the user' };
   // fail closed: a throw, or a prelude with no unattendedStrict, reads as nobody present (a skipped review needs the user)
   let nobody = true;
-  try { nobody = prelude().unattendedStrict(ctx.payload); } catch { nobody = true; }
+  try { nobody = prelude().unattendedStrict?.(ctx.payload) ?? true; } catch { nobody = true; }
   if (nobody) return { problem: 'the answered: waiver was given while auto-run is on or in print mode (auto-mode answers its own Recommended option) - a skipped review needs the user' };
   return { problem: null };
 }

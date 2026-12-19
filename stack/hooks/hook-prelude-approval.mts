@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { fileMissing } from './hook-prelude-constants.mts';
 import type { ApprovalStamp, Env, ModeFlags, Payload, Row, Stamp } from './hook-prelude-constants.mts';
 import { layout } from './hook-prelude-layout.mts';
 import { envOf } from './hook-prelude-gates.mts';
@@ -42,7 +43,8 @@ export const autoLasts = (root: string): string => (root && autoRunStanding(root
 // The approval stamp's state for this payload: its path, first line, named session and whether it is live. null when absent.
 // With `planId`, that plan's own stamp (<data root>/state/approvals/<plan id>/APPROVAL, layout.mts approvalPath); without
 // it, the root one - auto-mode's, and a pre-2.8.0 skill copy's.
-export function approvalStamp(input?: Payload | null, env?: Env, planId?: string): ApprovalStamp | null
+// With `strict`, a read that fails for any reason but a missing file throws, so a caller that must fail closed sees it.
+export function approvalStamp(input?: Payload | null, env?: Env, planId?: string, strict = false): ApprovalStamp | null
 {
     try
     {
@@ -90,11 +92,11 @@ export function approvalStamp(input?: Payload | null, env?: Env, planId?: string
         const verified = !live || planId || !/^AUTO\b/.test(first) ? true : autoStampVerified({ file, text, first, session, mtimeMs: stamp.mtimeMs }, payload);
         return { file, first, session, skill, live: live && verified, mtimeMs: stamp.mtimeMs };
     }
-    catch { return null; }
+    catch (error) { if (strict && !fileMissing(error)) throw error; return null; }
 }
-export function autoStampLive(input?: Payload | null, env?: Env): boolean
+export function autoStampLive(input?: Payload | null, env?: Env, strict = false): boolean
 {
-    const stamp = approvalStamp(input, env);
+    const stamp = approvalStamp(input, env, undefined, strict);
     return Boolean(stamp && stamp.live && /^AUTO\b/.test(stamp.first));
 }
 // 'on' / 'off' when a typed line switches auto-run (the one parser), else null.

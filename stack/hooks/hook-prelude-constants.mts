@@ -51,6 +51,8 @@ export const MODE_LIKE_RE = /^--(?:mode-[a-z][a-z0-9-]*|auto-mode|score-(?:on|of
 export interface ScoringTail { level: string | null; rounds: string | null; end: string | null; stall: string | null; floor: boolean }
 export const WALK_TAIL_BYTES = 2 * 1024 * 1024;
 export const isPlainObject = (value: unknown): value is Payload => value !== null && typeof value === 'object' && !Array.isArray(value);
+// A read that failed because the file is not there - the one failure a strict presence read still counts as absent.
+export const fileMissing = (error: unknown): boolean => isPlainObject(error) && (error as { code?: unknown }).code === 'ENOENT';
 // A session id as a file or folder name: a separator, a space or any other character outside [\w.-] becomes `_`, and a
 // whole `.` or `..` is `_`, so no id names a path outside the scoring's folder (R31).
 export function safeSession(id: unknown): string
