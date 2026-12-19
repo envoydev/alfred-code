@@ -53,7 +53,8 @@ export type Edit = { at: number, rel: string, file: string, make?: boolean | und
 export type Run = { at: number, kind: string };
 export type StrategyFacts = { noStrategyLogged?: unknown, editFiles?: unknown, strategyAt: number, firstEditAt: number, approvedReadAt: number };
 export type AskOption = { label?: unknown, description?: unknown };
-export type Why = { text?: string };
+/** why an auto-run ask is not answered: the reason text, and the route (park: the act waits for the user; decide: the run takes the pick itself) */
+export type Why = { text?: string, route?: 'park' | 'decide' };
 /** an AskUserQuestion payload as the hook reads it: each question and option checked where it is used */
 export type AskQ = { question?: unknown, header?: unknown, options?: Array<AskOption | null>, multiSelect?: unknown };
 /** what the solve-task flow reader keeps for a transcript (flowState): each field is a time (a byte offset) or a flag */

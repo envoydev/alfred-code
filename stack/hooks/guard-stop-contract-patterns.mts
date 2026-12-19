@@ -146,6 +146,28 @@ export function classifierDeniedThisTurn(transcriptPath: string | undefined, own
     return false;
   } catch { return false; }
 }
+// THE WORK-CYCLE SCOPE OF THE AUTO-RUN LOOP GUARD (2026-12-19, D1.5): the id of the newest main-chain assistant tool_use block that is no
+// AskUserQuestion, read back from the transcript tail as classifierDeniedThisTurn reads it. An identical ask with no other tool call
+// between is a repeat; once work ran, the same ask belongs to a later cycle and is judged fresh. '' for no block, no path or a throw.
+export function lastWorkCallId(transcriptPath: string | undefined): string {
+  try {
+    if (!transcriptPath) return '';
+    const lines = readTail(transcriptPath, CLASSIFIER_TAIL_BYTES).text.split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const rawLine = lines[i] ?? '';
+      if (!rawLine.trim()) continue;
+      let row;
+      try { row = JSON.parse(rawLine); } catch { continue; }
+      if (!row || row.type !== 'assistant' || row.isSidechain || !row.message) continue;
+      const blocks: Block[] = Array.isArray(row.message.content) ? row.message.content : [];
+      for (let b = blocks.length - 1; b >= 0; b--) {
+        const block = blocks[b];
+        if (block && block.type === 'tool_use' && block.name !== 'AskUserQuestion') return String(block.id || '');
+      }
+    }
+    return '';
+  } catch { return ''; }
+}
 // THE MARKED WAIT (session audit 2026-11-27, B8): an ask that must wait for the user opens its question 'waits for you: <why>'
 // and still marks one safe option '(Recommended)', so the user sees a default. Auto-run never answers it. It replaces the old
 // unmarked escape ('no option is recommended: <why>'), which showed the user no pick. Only an opener with a reason counts: the
@@ -267,6 +289,12 @@ export const CONFIRM_WORDS = new Set(['yes', 'go', 'ahead', 'do', 'it', 'proceed
 export const WORD_RE = /[a-z']+/g;
 export const WAIT_WHY_MAX = 160;
 export const WAIT_LEAD_RE = /^\s*waits for you:\s*/i;
+// A 'waits for you:' ask the run answers is a spec, design or plan approval only (2026-12-19, D1.2): its one Recommended label opens
+// 'Approve' or 'Build as planned', and the question or the label names a spec, a design or a plan. 'Approve - delete X' names none.
+export const APPROVE_LABEL_RE = /^(?:Approve|Build as planned)\b/;
+export const APPROVE_OBJECT_RE = /\b(?:spec(?:s|ification)?|design|plan)\b/i;
+// A decide ask has the run take the act itself, so a question or option that names a deletion or an overwrite parks instead (the decide gate).
+export const DECIDE_HOLD_RE = /\b(?:delete|deletes|deleting|remove|removes|removing|erase|wipe|discard|overwrite|overwrites|replace the user's|drop (?:the )?(?:table|database|data)|reset --hard|rm -rf?|force)\b/i;
 export function bareConfirm(label: unknown)
 {
     const words = String(label || '').replace(MARK_TAIL_RE, '').toLowerCase().match(WORD_RE) || [];

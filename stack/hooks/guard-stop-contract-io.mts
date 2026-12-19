@@ -10,13 +10,15 @@ export const codeOf = (err: unknown): unknown => (typeof err === 'object' && err
 export const AUTO_LINE_RE = /^[ \t]*(?:[-*+][ \t]+)?\**auto\**[ \t]*:[^\n]*->/gim;
 export const AUTO_LINE_FENCE_RE = /(`{3,}|~{3,})[\s\S]*?(?:\1|$)/g;
 export const AUTO_LINE_NOTE = 'The close lists an `auto:` answer that the hook ledger does not hold: no auto-run answer is on record for this - say what really happened.';
-// True when the reply's `auto:` lines outnumber the answers the auto-answer rows hold (rows are ledger rows, any kind).
+// True when the reply's `auto:` lines outnumber the answers the auto-answer rows hold (rows are ledger rows, any kind). An auto-ask-decided row
+// holds one entry per question the run was told to decide itself (D1.1), so its `auto:` lines are on record too.
 export function unrecordedAutoLines(reply: unknown, rows: unknown): boolean {
   const lines = (String(reply || '').replace(AUTO_LINE_FENCE_RE, '\n').match(AUTO_LINE_RE) || []).length;
   if (!lines) return false;
   const recorded = (Array.isArray(rows) ? rows : []).reduce((sum, row) => {
     const answers = row && row.kind === 'auto-answer' && row.detail && row.detail.answers;
-    return sum + (answers && typeof answers === 'object' ? Object.keys(answers).length : 0);
+    const decided = row && row.kind === 'auto-ask-decided' && row.detail && Array.isArray(row.detail.questions) ? row.detail.questions.length : 0;
+    return sum + (answers && typeof answers === 'object' ? Object.keys(answers).length : 0) + decided;
   }, 0);
   return lines > recorded;
 }

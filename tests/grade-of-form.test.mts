@@ -51,7 +51,7 @@ const run = (payload: Record<string, unknown>, env: Record<string, string>) => v
 const q = (question: string) => ({ question, header: 'H', multiSelect: false, options: [{ label: 'Build it (Recommended)', description: 'd' }, { label: 'Revise', description: 'd' }] });
 const rows = (p: Project, sid: string): LedgerRow[] => { try { return fs.readFileSync(path.join(p.blocks, `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
 
-// Runs one ask and returns what the ledger shows: the grade waits, every wait, and the auto-answers.
+// Runs one ask and returns what the ledger shows: the grade decides, every wait (D1: a parked or a decided ask), and the auto-answers.
 function gradeAsk(question: string)
 {
     const p = project();
@@ -60,8 +60,8 @@ function gradeAsk(question: string)
     run({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions: [q(question)] }, session_id: sid, cwd: p.root, transcript_path: transcript() },
         { CLAUDE_PROJECT_DIR: p.root });
     const all = rows(p, sid);
-    return { grade: all.filter((x) => x.kind === 'auto-ask-waits' && /grade under its pass level/.test(x.reason)),
-        waits: all.filter((x) => x.kind === 'auto-ask-waits'), answers: all.filter((x) => x.kind === 'auto-answer') };
+    return { grade: all.filter((x) => x.kind === 'auto-ask-decided' && /grade under its pass level/.test(x.reason)),
+        waits: all.filter((x) => x.kind === 'auto-ask-parked' || x.kind === 'auto-ask-decided'), answers: all.filter((x) => x.kind === 'auto-answer') };
 }
 const waitsOnGrade = (question: string): boolean => { const r = gradeAsk(question); return r.grade.length === 1 && r.waits.length === 1 && r.answers.length === 0; };
 const answered = (question: string): boolean => { const r = gradeAsk(question); return r.grade.length === 0 && r.answers.length === 1; };
