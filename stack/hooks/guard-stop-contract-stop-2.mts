@@ -129,8 +129,12 @@ export function stopRun11(ctx: StopContractContext, answeredReadOnly: boolean, o
   }
 }
 
-export function stopRun12(ctx: StopContractContext): void {
+const DONE_AUTO_TEXT = 'Auto-run is on: decide the next action and do it in this turn. An act that waits for the user (a commit or push their rules reserve, an outward act) goes under \'Left for you\' in the close - never into an ask.';
+
+// Under auto-run (`autoOn`) the hold says decide and do: an ask would only be answered or parked by the ask route (D1.3).
+export function stopRun12(ctx: StopContractContext, autoOn: boolean): void {
   blockDetail(ctx, 'done-close', `${(ctx.closeDone.match(DONE_RE) || [])[0]} + ${(ctx.closeTail.match(PENDING_RE) || [])[0] || handBackText(ctx.closeTail)}`);
+  if (autoOn) { process.stderr.write(DONE_AUTO_TEXT); return; }
   process.stderr.write(
     'This turn reports the step done and leaves the next action pending, stated as a fact\n' +
     'rather than asked. Measured across four projects: that close draws a literal "are you\n' +

@@ -380,7 +380,7 @@ if (ctx.payload.hook_event_name === 'Stop') {
   }
   stopRun11(ctx, answeredReadOnly, openQuestion);
   if (ctx.doneClose && !proseAsk(ctx, ctx.tail)) {
-    stopRun12(ctx);
+    stopRun12(ctx, !!(autoStamp && autoStamp.live && autoStamp.session && /^AUTO\b/.test(autoStamp.first)) && !runStoppedNow(ctx, ctx.payload) && !ctx.pluginWalk(ctx.payload));
     process.exit(2); // guard-ask: Stop hold
   }
   stopRun13(ctx);

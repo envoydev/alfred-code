@@ -479,3 +479,31 @@ test('a hold that refuses the commit is answered; a hold that goes on to commit 
         assertParked(p, sid, send(p, sid, [q('Next?', [label, 'Stop'])], typedAgo()), COMMIT_WHY);
     }
 });
+
+// D1.3: the done-close hold (stopRun12) under a live stamp says decide and do; without one it keeps its ask text. The user typed a minute
+// ago, so the stamp does not read as away (an away user's close is logged, not held). Synthetic reply.
+const DONE_REPLY = 'Step 3 is done. The next step is the docs pass.';
+const DONE_AUTO = 'Auto-run is on: decide the next action and do it in this turn. An act that waits for the user (a commit or push their rules reserve, an outward act) goes under \'Left for you\' in the close - never into an ask.';
+function stopWith(p: Project, sid: string, t: string): { stderr: string; status: number | null }
+{
+    return spawnSync(process.execPath, [HOOK], { encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t, last_assistant_message: DONE_REPLY }),
+        env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: p.logDir, CLAUDE_PROJECT_DIR: p.root } });
+}
+
+test('stopRun12 under auto-run says decide and do', () =>
+{
+    const p = live('s12a');
+    const r = stopWith(p, 's12a', typedAgo());
+    assert.strictEqual(r.status, 2, r.stderr);
+    assert.strictEqual(r.stderr.trim(), DONE_AUTO);
+    assert.ok(rowsOf(p, 's12a').some((x) => /done-close/.test(JSON.stringify(x))), 'the block row is still written');
+});
+
+test('stopRun12 without auto-run keeps its text', () =>
+{
+    const p = project();
+    const r = stopWith(p, 's12b', typedAgo());
+    assert.strictEqual(r.status, 2, r.stderr);
+    assert.ok(r.stderr.includes('through ONE AskUserQuestion call'), r.stderr);
+    assert.ok(!r.stderr.includes('Auto-run is on'), r.stderr);
+});
