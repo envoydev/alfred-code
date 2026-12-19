@@ -7,7 +7,7 @@ import type { BarSet, CommitMatch, ReceiptOpts, Verdict } from './guard-ungated-
 import { CONSENT_QUOTE_CAP, EMPTY_TREE_IDS, FOREIGN_HINT, MAX_RECEIPT_AGE_MS, QUOTED, SHA_RE, WAIVER_WORDS, consentIn, foreignQuote, prelude, proseOnly, receiptRoute } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, reviewsNotRun, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted } from './guard-ungated-commit-steps-2.mts';
-import { git, receiptRead, receiptWrite, quoteTyped, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
+import { git, layoutOf, receiptRead, receiptWrite, quoteTyped, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
 import { changedSince, editedAfterReview, batchProblem, receiptOpts, sessionStartMs, commitScope, commitSet, commitSetOn, barBase, emptyTree } from './guard-ungated-commit-steps-3.mts';
 import { findingsProblem } from './guard-ungated-commit-findings.mts';
 
@@ -413,10 +413,10 @@ export function sessionStart(ctx: UngatedCommitContext) {
   try { const base = git(ctx, `merge-base ${sha} HEAD`); return SHA_RE.test(base) ? base : null; } catch { return null; }
 }
 
-// The record history-session.js pins for this session; its pre-2.8.0 spelling where an older hook wrote it.
+// The record history-session.js pins for this session; findState takes its pre-2.8.0 spelling where an older hook wrote it.
 export const historyRecord = (ctx: UngatedCommitContext): string => {
   const sid = String(ctx.payload.session_id || '').replace(/[^\w.-]/g, '_');
-  return ctx.layout ? ctx.layout.findState(ctx.projectDir || ctx.root, 'history', `${sid}.json`) : path.resolve(ctx.projectDir || ctx.root, ctx.docsRoot, 'history', `${sid}.json`);
+  return layoutOf(ctx).findState(ctx.projectDir || ctx.root, 'history', `${sid}.json`);
 };
 
 // The empty tree where the record's session began before every commit HEAD reaches, else '' (the per-commit bar). A read that
@@ -433,8 +433,7 @@ function unbornSessionStart(ctx: UngatedCommitContext, startedAt: string): strin
 const sessionId = (ctx: UngatedCommitContext) => String(ctx.payload.session_id || '').replace(/[^\w.-]/g, '_');
 
 // A session an older hook started keeps its pre-2.8.0 ledger; a new one starts in state/sessions/.
-const trivialLedger = (ctx: UngatedCommitContext) => (ctx.layout ? ctx.layout.findState(ctx.projectDir || ctx.root, 'sessions', `trivial-${sessionId(ctx)}`)
-  : path.resolve(ctx.projectDir || ctx.root, ctx.docsRoot, 'flow', `trivial-${sessionId(ctx)}`));
+const trivialLedger = (ctx: UngatedCommitContext) => layoutOf(ctx).findState(ctx.projectDir || ctx.root, 'sessions', `trivial-${sessionId(ctx)}`);
 
 // The start the ledger pinned for itself, pinned now when it has none.
 function pinnedStart(ctx: UngatedCommitContext) {

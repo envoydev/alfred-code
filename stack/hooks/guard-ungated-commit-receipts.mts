@@ -330,6 +330,9 @@ export function harnessRow(text: string) { try { return prelude().harnessPrompt(
 export const INDEX_MOVER = new Set((['rm', 'mv', 'apply', 'am', 'stash', 'checkout', 'restore', 'reset', 'read-tree', 'update-index', 'merge', 'pull',
   'rebase', 'cherry-pick', 'revert'] as Array<string | null>));
 export const SHA_RE = /^[0-9a-f]{7,64}$/;
+// The refusal for a copy of the gate with no layout.mts beside it (a broken install: every route ships the module), and its route.
+export const LAYOUT_MISSING_TEXT = "Blocked: the commit gate's layout module is missing beside it - run /alfred-code:update";
+export const LAYOUT_MISSING_ROUTE = 'run /alfred-code:update';
 // The empty tree's id in each object format (sha1, then sha256): what a session that began on an unborn HEAD measures from.
 // Source: `git hash-object -t tree --stdin </dev/null`, run in a repository of each format.
 export const EMPTY_TREE_IDS: ReadonlySet<string> = new Set([
