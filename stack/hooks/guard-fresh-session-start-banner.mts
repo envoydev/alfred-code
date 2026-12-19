@@ -68,8 +68,8 @@ export function modeBanner(autoOn: boolean) {
       : `at Claude Code's own point in ${room}`;
   const name = `/${guardFreshSessionStartState.skill.replace(/^alfred-code:/, '')}`;
   const mode = autoOn
-    ? `**Auto-run: ON** for ${name} - every question takes its (Recommended) option without waiting for you while you are away (no typed prompt in the last 10 minutes), and waits for you while you are here; one with no `
-      + 'recommended option, or whose recommendation acts outward (push, merge, deploy, publish, a PR, a billed run), still waits. A message you type mid-run is input to the run; '
+    ? `**Auto-run: ON** for ${name} - every question takes its (Recommended) option without waiting for you; one with no single `
+      + 'recommended option is the run\'s own pick, logged as auto:, and one whose recommendation acts outward (push, merge, deploy, publish, a PR, a billed run) is parked and listed at the close. A message you type mid-run is input to the run; '
       + `${lasts()} you type \`/alfred-code:mode:auto-run off\`.`
     : `**Auto-run: OFF** for ${name} - each question waits for your answer.`
       + (guardFreshSessionStartState.autoRefused ? ` (auto-run did NOT start: ${guardFreshSessionStartState.autoRefused}.)` : '');

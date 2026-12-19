@@ -585,8 +585,26 @@ test('the blocked-task ask keeps its mark and gains the wip option', () => {
     assert.strictEqual(blocked.options[1], 'Keep it apart and go on', 'second, unmarked');
     const text = flat(skill('task-solve'));
     assert.ok(text.includes("- 'Keep it apart and go on' - its work goes to a wip/ branch with a note, and the run builds the tasks that do not need it"));
-    assert.ok(text.includes('Auto-run, away: no ask (`## Failed work under auto-run`).'));
+    assert.ok(text.includes('Auto-run: no ask (`## Failed work under auto-run`).'));
     // the lines the wip trim had dropped are back (final review M4)
     for (const piece of ['resumes at its cursor, never a passed step', 'EVERY stop, step-done ones too.', 'an omitted line is not.', '(it ticks tasks via the script)', 'waits for the user\'s pick (`GIT-PREFERENCES.md`):'])
         assert.ok(text.includes(piece), `the body keeps: ${piece}`);
+});
+
+// D1.4 (kg-findings, 2026-12-19): under auto-run an ask is answered, parked or decided whether or not the user is at the terminal, so no skill
+// text carries a presence test for asks.
+test('D1.4: mode-auto-run and task-solve name no presence test for asks', () =>
+{
+    const mode = flat(skill('mode-auto-run'));
+    assert.ok(!mode.includes('no typed prompt in the last 10 minutes'), 'mode-auto-run: no 10-minute presence test');
+    assert.ok(!mode.includes('While they are at the terminal an ask waits for them'), 'mode-auto-run: no wait while they are here');
+    const description = /^description:\s*"?(.*?)"?\s*$/m.exec(read('stack/skills/mode-auto-run/SKILL.md'))?.[1] ?? '';
+    assert.ok(description.length > 0 && !description.includes('while the user is away'), `mode-auto-run description: ${description}`);
+    assert.ok(mode.includes("a question opening 'waits for you:' is parked"), 'the waits-for-you ask is parked');
+    assert.ok(!flat(skill('task-solve')).includes('Auto-run, away:'), 'task-solve: no away-only no-ask line');
+    assert.ok(!flat(read('stack/skills/task-solve/references/step-mechanics.md')).includes('with the user away'), 'step-mechanics: no away-only line');
+    const quality = flat(read('stack/skills/capture-quality/SKILL.md'));
+    // the no-hook Modes paragraph (a shared rule) keeps its own wording; the chain's contract bullet is what changes
+    assert.ok(!quality.includes('while they are at the terminal it waits for them'), 'capture-quality: no wait while they are here');
+    assert.ok(quality.includes('each question takes its Recommended option; one that waits for the user is parked and listed in the close.'), 'capture-quality: the new bullet');
 });

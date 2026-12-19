@@ -119,7 +119,7 @@ land: recorded directly in session mode, folded in from each seat's `decisions:`
 its report lands in agents or serial mode. A mid-build how-to-build question is a protocol violation.
 Build-time stops are for what the BUILD cannot decide - scope beyond the plan, a decision the plan
 left open that the code now forces, an EXTERNAL blocker (a dependency down, a credential missing, a
-locked file), and a task still red after its repair route (the resolver seats, then one scoped re-dispatch): each is the blocked-task ask - except under auto-run with the user away, when the run puts no blocked-task ask and acts by cause: 'Failed work under auto-run' below. A tool the environment blocks is not yet a blocker: `task-implement`'s in-session route
+locked file), and a task still red after its repair route (the resolver seats, then one scoped re-dispatch): each is the blocked-task ask - except under auto-run, when the run puts no blocked-task ask and acts by cause: 'Failed work under auto-run' below. A tool the environment blocks is not yet a blocker: `task-implement`'s in-session route
 comes first. A return with no closing status line - a seat stopped at its `maxTurns` (Claude Code marks the output partial from 2.1.246) or killed mid-task - is never DONE and never resumed as-is, since a resume hands a runaway a fresh budget: re-dispatch it ONCE with a scoped resume brief (its handoff note and partial diff name what landed); a second status-less return from that task goes to the user as BLOCKED.
 
 ## Background runs - the one start line
@@ -201,7 +201,7 @@ Never edit `status.json`, `scoring.json` or an approved plan: the script is the 
 
 ## Failed work under auto-run
 
-Under auto-run with the user away, a re-scope changes the approved plan, and the hook answers any ask with its
+Under auto-run, a re-scope changes the approved plan, and the hook answers any ask with its
 Recommended option, which is the re-scope. So the run puts no blocked-task ask (`SKILL.md`, step 4) and acts by cause:
 
 - A task blocked by something outside the run (a credential, a service, a decision only the user can make) is marked blocked with its need:

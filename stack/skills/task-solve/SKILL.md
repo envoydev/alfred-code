@@ -182,7 +182,7 @@ line names: a POINTER for the user to type, never a call.
    - 'Wait for the blocker to clear' - stop until you say go
    ```
 
-   Auto-run, away: no ask (`## Failed work under auto-run`).
+   Auto-run: no ask (`## Failed work under auto-run`).
 
    The harness compacting the context mid-build is a stop too (under AUTO, one line, then continue):
 

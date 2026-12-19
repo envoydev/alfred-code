@@ -305,11 +305,11 @@ test('mode texts: the Stop hold stderr and the auto-input note name the run mark
     const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'mode-auto-run', 'SKILL.md'), 'utf8');
     assert.match(skill.replace(/\s+/g, ' '), /A guard's security ask - a credential shown, work discarded, a write outside the project, a protective guard switched off - is never auto-run's to allow/,
         'the skill says it too');
-    assert.match(skill.replace(/\s+/g, ' '), /is answered with it while the user is away \(no typed prompt in the last 10 minutes\).*While they are at the terminal an ask waits for them\./,
-        'the skill answers an ask only while the user is away');
+    assert.match(skill.replace(/\s+/g, ' '), /Every ask that marks one \(Recommended\) option is answered with it; a question opening 'waits for you:' is parked - left undone and listed under Left for you; a pick with no single mark is the run's own, logged as `auto:`/,
+        'the skill answers a marked ask and parks a waits-for-you one, whether or not the user is here');
     const quality = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-quality', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
-    assert.match(quality, /each question takes its Recommended option while the user is away \(no typed prompt in the last 10 minutes\); while they are at the terminal it waits for them\./,
-        'capture-quality takes the Recommended option only while the user is away');
+    assert.match(quality, /each question takes its Recommended option; one that waits for the user is parked and listed in the close\./,
+        'capture-quality takes the Recommended option, whether or not the user is here');
     fs.rmSync(marker(p, 'x1'));
     assert.doesNotMatch(contextOf(sub(p, 'x1', 'another remark', t)), /auto-run stays ON/, 'no run open, no note');
 });
@@ -345,7 +345,7 @@ test('mode banner: auto-mode ON says every ask takes its Recommended option and 
     assert.match(said, /While the user is away \(no typed prompt in the last 10 minutes\) nobody answers until the run ends; while they are at the terminal an ask waits for them\. \(1\) While the user is away every stop takes its \(Recommended\) option/, 'the contract says the answers hold while the user is away');
     assert.strictEqual(said.split(BANNER_HEAD).length, 2, 'the banner once');
     assert.deepStrictEqual(bannerOf(on), [
-        '**Auto-run: ON** for /loop-code-quality - every question takes its (Recommended) option without waiting for you while you are away (no typed prompt in the last 10 minutes), and waits for you while you are here; one with no recommended option, or whose recommendation acts outward (push, merge, deploy, publish, a PR, a billed run), still waits. A message you type mid-run is input to the run; auto-run stays on, new sessions included, until you type `/alfred-code:mode:auto-run off`.',
+        '**Auto-run: ON** for /loop-code-quality - every question takes its (Recommended) option without waiting for you; one with no single recommended option is the run\'s own pick, logged as auto:, and one whose recommendation acts outward (push, merge, deploy, publish, a PR, a billed run) is parked and listed at the close. A message you type mid-run is input to the run; auto-run stays on, new sessions included, until you type `/alfred-code:mode:auto-run off`.',
         // v2: the command's save seeds the model's window (ALFRED_CODE_AUTO_COMPACT=1 with it), so the banner names it
         '**Context:** no fresh-session hand-off - the session auto-compacts as it nears its 400k auto-compact window (of 1M, claude-opus-5-5 - Claude Code reads it when claude launches, so one saved during this launch applies from the next) and the run goes on from the summary and its state files.',
     ]);
@@ -2448,7 +2448,7 @@ const AUTO_CMD = '/alfred-code:mode:auto-run';
 const COMPACT_CMD = '/alfred-code:mode:auto-compact';
 const modeLine = (p: Project, sid: string, line: string, t: string, env: Env = {}) => contextOf(run('guard-fresh-session-start.js',
     { hook_event_name: 'UserPromptSubmit', session_id: sid, cwd: p.root, transcript_path: t, prompt: line }, { CLAUDE_PROJECT_DIR: p.root, ...env }));
-const AUTO_ON_LINE = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option while you are away (no typed prompt in the last 10 minutes). auto-compact is ON with it';
+const AUTO_ON_LINE = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option, and an act that waits for you is parked and listed at the close. auto-compact is ON with it';
 const autoOn = (p: Project, sid: string, t: string, env?: Env) => { const said = modeLine(p, sid, `${AUTO_CMD} on`, t, env); assert.ok(said.startsWith(AUTO_ON_LINE), said); };   // a window note may follow
 const TYPE_ALONE = '[mode] type the command alone on its line, then on or off';
 const compactSwitch = (p: Project, sid: string) => path.join(p.root, '.alfred', 'state', 'sessions', `AUTO-COMPACT-${sid}`);

@@ -37,7 +37,7 @@ export function writeAutoStamp({ root, sid, skill: name, words, current }: { roo
 }
 // A mode command's `[mode]` line after its save to the mode file (mode commands v2, spec 3.3), which the command file
 // tells the model to say. A mode stays on for the checkout, new sessions included, until its off.
-const AUTO_ON = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option while you are away (no typed prompt in the last 10 minutes).'
+const AUTO_ON = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option, and an act that waits for you is parked and listed at the close.'
   + ' auto-compact is ON with it';
 // The one plain word typed after a mode command, as typed: 'om' in `auto-run om`, in the tagged form's args too. A line
 // with a second token, a digit or a flag after the command has none, and keeps the TYPE_ALONE line.
