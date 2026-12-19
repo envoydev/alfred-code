@@ -238,11 +238,42 @@ test('cli: a hook prelude that cannot load still prints the one unreadable line 
     transcript(g, reply(SMALL, usage(0, 190000, 0)));
     const copy = path.join(g.dir, 'copy');
     const root = path.join(import.meta.dirname, '..');
-    for (const rel of ['scripts/context-gate.js', 'scripts/context-gate', 'scripts/walk-answers', 'scripts/install', 'stack/hooks', 'meta'])
+    for (const rel of ['scripts/context-gate.js', 'scripts/context-gate', 'scripts/install', 'stack/hooks', 'meta'])
         if (fs.existsSync(path.join(root, rel))) fs.cpSync(path.join(root, rel), path.join(copy, rel), { recursive: true });
     fs.rmSync(path.join(copy, 'stack', 'hooks', 'hook-prelude.mts'));
     const env = { PATH: process.env.PATH ?? '', HOME: g.home, USERPROFILE: g.home, CLAUDE_CONFIG_DIR: g.config, CLAUDE_CODE_SESSION_ID: SID, ...SEEDS };
     const r = spawnSync(process.execPath, [path.join(copy, 'scripts', 'context-gate.js'), '--walk', 'configure'], { cwd: g.project, env, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stdout, 'context: unreadable - skip\n');
+});
+
+// A copy of the gate's files without one path: the gate still prints its one line and exits 0.
+function runWithout(missing: string, g: Gate): { status: number | null, stdout: string, stderr: string }
+{
+    const copy = path.join(g.dir, `copy-${path.basename(missing)}`);
+    const root = path.join(import.meta.dirname, '..');
+    for (const rel of ['scripts/context-gate.js', 'scripts/context-gate', 'scripts/walk-answers', 'scripts/install', 'stack/hooks', 'meta'])
+        if (fs.existsSync(path.join(root, rel))) fs.cpSync(path.join(root, rel), path.join(copy, rel), { recursive: true });
+    fs.rmSync(path.join(copy, missing), { recursive: true });
+    const env = { PATH: process.env.PATH ?? '', HOME: g.home, USERPROFILE: g.home, CLAUDE_CONFIG_DIR: g.config, CLAUDE_CODE_SESSION_ID: SID, ...SEEDS };
+    const r = spawnSync(process.execPath, [path.join(copy, 'scripts', 'context-gate.js'), '--walk', 'configure'], { cwd: g.project, env, encoding: 'utf8' });
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+
+test('cli: a missing walk-answers folder costs only the run-here answer - the gate still prints its one line and exits 0', () =>
+{
+    const g = gate();
+    transcript(g, reply(SMALL, usage(0, 190000, 0)));
+    const r = runWithout('scripts/walk-answers', g);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stdout, 'context: 190k, trigger 180k - ask\n');
+});
+
+test('cli: a missing layout module prints the one unreadable line and exits 0', () =>
+{
+    const g = gate();
+    transcript(g, reply(SMALL, usage(0, 190000, 0)));
+    const r = runWithout('stack/hooks/layout.mts', g);
     assert.strictEqual(r.status, 0, r.stderr);
     assert.strictEqual(r.stdout, 'context: unreadable - skip\n');
 });

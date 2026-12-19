@@ -6,14 +6,15 @@ import os from 'node:os';
 import path from 'node:path';
 import { SESSION_ENV, TRANSCRIPT_EXT, USAGE_TAIL, WIDE_TAIL } from './constants.mts';
 import { contextSum, validSessionId } from './measure.mts';
-import { readAnswers } from '../walk-answers/store.mts';
 import type { GateFacts, Walk } from './types.mts';
 
 const require = createRequire(import.meta.url);
 const HOOKS = path.join(import.meta.dirname, '..', '..', 'stack', 'hooks');
+const WALK_ANSWERS = path.join(import.meta.dirname, '..', 'walk-answers');
 type Layout = typeof import('../../stack/hooks/layout.mts');
 type Fresh = typeof import('../../stack/hooks/fresh-session.mts');
 type Env = Record<string, string | undefined>;
+type Answers = typeof import('../walk-answers/store.mts');
 
 // The last `tail` bytes of a file as text, and whether the file holds more before them.
 function readTail(file: string, tail: number): { text: string, more: boolean }
@@ -48,11 +49,12 @@ function lastUsage(file: string, fresh: Fresh): ReturnType<Fresh['usageFromTail'
     return usage || !short.more ? usage : fresh.usageFromTail(readTail(file, WIDE_TAIL).text);
 }
 
-// Whether the session's id is on the walk-answers 'Run here' list. A store that cannot be read reads as no.
+// Whether the session's id is on the walk-answers 'Run here' list. A store that cannot be read, or a module that cannot be
+// loaded (it is loaded here, like the hook modules, so the gate's one-line fallback holds), reads as no.
 function ranHereOf(sid: string | null, root: string, env: Env): boolean
 {
     if (sid === null) return false;
-    try { return readAnswers(root, env).runHere.includes(sid); }
+    try { return (require(path.join(WALK_ANSWERS, 'store.mts')) as Answers).readAnswers(root, env).runHere.includes(sid); }
     catch { return false; }
 }
 
