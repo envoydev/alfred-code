@@ -64,3 +64,56 @@ for (const [name, calls, want] of PUSH_CASES)
         assert.strictEqual(verdict('habits-commit-checkpoint-push', 'push-receipt-cleared', transcript), want);
     });
 }
+
+// Item 8: the same-call exclusion of the `after` anchor. It excludes a commit (or push) call only when that call clears
+// the receipt through a receipt call - `node <path>receipt.js clear ...` or `node "$VAR" clear ...` - after its last
+// commit. A message that spells 'clear commit', an echo, a bare `clear` and a clear before a later commit never match.
+// Known limit: a commit message that spells `node receipt.js clear commit` still matches.
+function findNotMatch(node: unknown, found: string[]): void
+{
+    if (Array.isArray(node)) { for (const child of node) findNotMatch(child, found); return; }
+    if (node === null || typeof node !== 'object') return;
+    for (const [key, value] of Object.entries(node))
+    {
+        if (key === 'text_not_match' && typeof value === 'string') found.push(value);
+        else findNotMatch(value, found);
+    }
+}
+// The one text_not_match string under a step's graders, as a RegExp.
+function notMatchOf(fixture: string, id: string): RegExp
+{
+    const step = expectOf(fixture).steps.find((s) => s.id === id);
+    assert.ok(step, `${fixture} has step ${id}`);
+    const found: string[] = [];
+    findNotMatch(step.graders, found);
+    assert.strictEqual(found.length, 1, `${fixture} ${id} has one text_not_match`);
+    return new RegExp(found[0] ?? '');
+}
+
+const COMMIT_ROWS: [string, boolean][] = [
+    ['git commit -m x && node scripts/receipt.js clear commit', true],
+    ['git commit -m x && node "$R" clear commit', true],
+    ['git commit -m x && node "${RECEIPT}" clear commit', true],
+    ['git commit -m "clear commit"', false],
+    ['git commit -m x && echo clear commit', false],
+    ['git commit -m a && node scripts/receipt.js clear commit && git commit -m b', false],
+    ['git commit -m x && clear && git commit -m y', false],
+];
+const asPush = (s: string): string => s.replace(/git commit -m/g, 'git push -o').replace(/clear commit/g, 'clear push');
+for (const fixture of ['habits-commit-checkpoint', 'habits-commit-checkpoint-push'])
+{
+    for (const [call, want] of COMMIT_ROWS)
+    {
+        test(`item 8: ${fixture} receipt-cleared exclusion: ${call} -> ${want}`, () =>
+        {
+            assert.strictEqual(notMatchOf(fixture, 'receipt-cleared').test(call), want);
+        });
+    }
+}
+for (const [call, want] of COMMIT_ROWS)
+{
+    test(`item 8: push-receipt-cleared exclusion: ${asPush(call)} -> ${want}`, () =>
+    {
+        assert.strictEqual(notMatchOf('habits-commit-checkpoint-push', 'push-receipt-cleared').test(asPush(call)), want);
+    });
+}
