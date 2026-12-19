@@ -312,3 +312,19 @@ test('a link to a member\'s memory removed earlier in a command still meets the 
   assert.ok(verdictOf(r) !== 0, shown(r));
   assert.ok(textOf(r).replace(/\s+/g, ' ').includes('a workspace member\'s memory is read-only from a project below it'), textOf(r));
 });
+
+// item 10 (win32 only): a store behind a junction. The write is judged at the store's real path, not at the junction's own path.
+test('item 10: a write through a junction into a denied store is judged at the store\'s real path', { skip: process.platform !== 'win32' && 'win32 only' }, () => {
+  const store = path.join(TMP, 'outside', '.alfred', 'stack', 'skills', 's');
+  fs.mkdirSync(store, { recursive: true });
+  const child = project();
+  writeDeny(child, editDenyRule(path.join(TMP, 'outside', '.alfred', 'stack'), 'win32'));
+  fs.mkdirSync(path.join(child, '.claude', 'skills'), { recursive: true });
+  fs.symlinkSync(store, path.join(child, '.claude', 'skills', 's'), 'junction');
+  const through = path.join(child, '.claude', 'skills', 's', 'SKILL.md');
+  for (const payload of [fsTool('write_file', { path: through, content: 'x' }), bash(`cp x "${through.replace(/\\/g, '/')}"`)]) {
+    const r = runGuard(child, payload);
+    assert.strictEqual(verdictOf(r), 'ask', `${payload.tool_name}: ${shown(r)}`);
+    assert.match(textOf(r), /keeps from Claude's edit tools/, payload.tool_name);
+  }
+});
