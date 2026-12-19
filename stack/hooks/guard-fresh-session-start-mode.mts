@@ -103,15 +103,16 @@ function modeCommand(pre: Prelude, flags: ModeFlags, root: string, stamp: Approv
   }
   ledgerRow({ mode: 'auto', kind: 'compact-flag', reason: `auto-compact ${flags.compact}` });
   const allOff = ['FOR_1M', 'FOR_300K', 'FOR_200K', 'DEFAULT'].every((k: string) => envIs(`CONTEXT_WINDOW_${k}`) === '0');
+  const windowNote = flags.window ? '. The window is not set here: Claude Code reads autoCompactWindow from your account settings (~/.claude/settings.json).' : '';   // D3
   if (flags.compact === 'off') return '[mode] auto-compact is OFF: fresh-session asks are back. From the next session Claude Code no longer compacts'
     + ` by itself here - /compact still works${allOff ? ' - the fresh-session offer is off here too, so nothing else relieves a full context' : ''}`
-    + ms.said((r as WriteResult));
+    + ms.said((r as WriteResult)) + windowNote;
   // Claude Code reads the window when claude launches: a /clear in the same process kept the old one (usage audit
   // 2026-11-19, 5e550105: the mode was saved 21 s before its /clear, and the session compacted at 967.6k of 1M).
   const id = (() => { try { return guardFreshSessionStartState.fresh.sessionModelId(); } catch { return null; } })();   // no engine: its own point
   const windowOf = id ? (r as WriteResult).windows[id] : undefined;
   return `[mode] auto-compact is ON: no fresh-session ask is made. From the next launch of claude - a /clear keeps the window this launch read - Claude Code compacts at ${
-    windowOf ? `${Math.round(windowOf / 1000)}k on ${id}` : 'its own point'}${ms.said((r as WriteResult))}`;
+    windowOf ? `${Math.round(windowOf / 1000)}k on ${id}` : 'its own point'}${ms.said((r as WriteResult))}${windowNote}`;
 }
 export function modePrompt() {
   const sid = String(guardFreshSessionStartState.payload.session_id || '');

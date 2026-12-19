@@ -2556,6 +2556,25 @@ test('mode command: auto-compact on and off write the mode file, never a session
     assert.ok(!fs.existsSync(compactSwitch(p, 'c1')) && !fs.existsSync(p.gate), 'no session file, no auto-run stamp');
 });
 
+test('D3: on 400k turns auto-compact on and names the window\'s home', () =>
+{
+    const p = project();
+    const t = bareTranscript();
+    const home = ' The window is not set here: Claude Code reads autoCompactWindow from your account settings (~/.claude/settings.json).';
+    const on = modeLine(p, 'w1', `${COMPACT_CMD} on 400k`, t);
+    assert.match(on, /^\[mode\] auto-compact is ON: /);
+    assert.ok(on.endsWith(home), on);
+    assert.strictEqual(modeOf(p).env.ALFRED_CODE_AUTO_COMPACT, '1');
+    const off = modeLine(p, 'w1', `${COMPACT_CMD} off 400k`, t);
+    assert.match(off, /^\[mode\] auto-compact is OFF: /);
+    assert.ok(off.endsWith(home), off);
+    assert.strictEqual(modeOf(p).env.ALFRED_CODE_AUTO_COMPACT, '0');
+    assert.ok(!modeLine(p, 'w1', `${COMPACT_CMD} on`, t).includes('is not set here'), 'no size word, no note');
+    const before = rawMode(p);
+    assert.strictEqual(modeLine(p, 'w2', `${COMPACT_CMD} on banana`, t), TYPE_ALONE);
+    assert.strictEqual(rawMode(p), before, 'a bad size word writes nothing');
+});
+
 test('mode command: auto-compact off writes 0 over the launch variable; under auto-run it stays on and says why', () =>
 {
     const p = project();

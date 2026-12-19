@@ -14,7 +14,7 @@ interface ModeFlags
 {
     commands: string[]; family: boolean; run: string[]; request: string; autoRun: string | null; scoring: string | null;
     compact: string | null; guardLevel: string | null; mode: string | null; extra: boolean; flagOnly: boolean; old: string[];
-    level: string | null; rounds: string | null; end: string | null; stall: string | null; floor: boolean | null;
+    level: string | null; rounds: string | null; end: string | null; stall: string | null; floor: boolean | null; window: string | null;
 }
 interface Prelude
 {
@@ -33,7 +33,7 @@ interface Prelude
 const require = createRequire(import.meta.url);
 const { modeFlags, autoRunRefusal, runMarkerFile, runMarkerSkill, writeRunMarker, otherSessionLive, FLOW_FAMILY_RE } = require('../stack/hooks/hook-prelude.mts') as Prelude;
 
-const EMPTY: ModeFlags = { commands: [], family: false, run: [], request: '', autoRun: null, scoring: null, compact: null, guardLevel: null, mode: null, extra: false, flagOnly: false, old: [], level: null, rounds: null, end: null, stall: null, floor: null };
+const EMPTY: ModeFlags = { commands: [], family: false, run: [], request: '', autoRun: null, scoring: null, compact: null, guardLevel: null, mode: null, extra: false, flagOnly: false, old: [], level: null, rounds: null, end: null, stall: null, floor: null, window: null };
 
 // The 2.2.0 old prefix, built at run time: the rename sweep fails any tracked file that spells an old name.
 const OLD_FLOW = ['alfred', 'task-solve'].join('-');
@@ -90,7 +90,7 @@ const ROWS: [string, Partial<ModeFlags>][] = [
     [`${COMPACT} off 90 3`, { compact: null, level: null, rounds: null, extra: true }],
     ['<command-name>/alfred-code:mode:scoring</command-name>\n<command-args>on 90 3</command-args>', { scoring: 'on', level: '90', rounds: '3', extra: false }],
     [`${AUTO} on 75`, { autoRun: null, level: null, extra: true }],
-    [`${COMPACT} off 75`, { compact: null, level: null, extra: true }],
+    [`${COMPACT} off 75`, { compact: 'off', level: null, window: '75', extra: false }],   // D3: digits alone are a size word
     ['<command-name>/alfred-code:mode:scoring</command-name>\n<command-args>on 75</command-args>', { scoring: 'on', level: '75', extra: false }],
     // the end slot (R7): after on or off, an optional level, then `level [stall]`, `round(s) <n>` or a bare number (rounds)
     [`${SCORING} on 90 level 3`, { scoring: 'on', level: '90', end: 'level', stall: '3', rounds: null, extra: false }],
@@ -171,6 +171,19 @@ const ROWS: [string, Partial<ModeFlags>][] = [
     [`${SCORING} floor`, { scoring: null, floor: null, extra: true }],
     [`${SCORING} on floor 90`, { scoring: null, floor: null, extra: true }],
     [`${SCORING} on 90 floor 3`, { scoring: null, floor: null, extra: true }],
+    // D3: auto-compact alone takes a window size word after on or off - digits with an optional k or m, any case
+    [`${COMPACT} on 400k`, { mode: 'auto-compact', compact: 'on', window: '400k', extra: false }],
+    [`${COMPACT} on 400K`, { compact: 'on', window: '400K', extra: false }],
+    [`${COMPACT} on 1m`, { compact: 'on', window: '1m', extra: false }],
+    [`${COMPACT} on 400000`, { compact: 'on', window: '400000', extra: false }],
+    [`${COMPACT} off 400k`, { compact: 'off', window: '400k', extra: false }],
+    [`${COMPACT} on`, { compact: 'on', window: null, extra: false }],
+    [`${COMPACT} on 400kb`, { compact: null, window: null, extra: true }],
+    [`${COMPACT} on banana`, { compact: null, window: null, extra: true }],
+    [`${COMPACT} on 4 00k`, { compact: null, window: null, extra: true }],
+    [`${AUTO} on 400k`, { autoRun: null, window: null, extra: true }],
+    [`${SCORING} on 400k`, { scoring: null, window: null, extra: true }],
+    ['<command-name>/alfred-code:mode:auto-compact</command-name>\n<command-args>on 400k</command-args>', { compact: 'on', window: '400k', extra: false }],
     [`${AUTO} on floor`, { autoRun: null, floor: null, extra: true }],
     [`${AUTO} on`, { autoRun: 'on', floor: null, extra: false }],
 ];

@@ -1,6 +1,6 @@
 ---
 description: "Stop the fresh-session ask so the context compacts instead, until off, new sessions included - /alfred-code:mode:auto-compact on|off, typed alone on its line."
-argument-hint: on|off
+argument-hint: on|off [window]
 disable-model-invocation: true
 ---
 

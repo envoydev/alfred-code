@@ -13,7 +13,7 @@ export interface Wired { event: string; matcher: string; command: string }
 export interface PluginRow { event: string; matcher: string }
 export interface Call { event?: unknown; tool?: unknown; session?: unknown }
 export interface ModeFlags { commands: string[]; family: boolean; run: string[]; request: string; autoRun: string | null; scoring: string | null; compact: string | null; guardLevel: string | null; mode: string | null;
-    extra: boolean; flagOnly: boolean; old: string[]; level: string | null; rounds: string | null; end: string | null; stall: string | null; floor: boolean | null }
+    extra: boolean; flagOnly: boolean; old: string[]; level: string | null; rounds: string | null; end: string | null; stall: string | null; floor: boolean | null; window: string | null }
 export interface Stamp { file: string; text: string; first: string; session: string; mtimeMs: number }
 export interface FlowTrack { closed?: boolean; slash?: boolean }
 export interface ToolInput { file_path?: unknown; path?: unknown; command?: unknown; [key: string]: unknown }
