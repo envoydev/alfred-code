@@ -237,8 +237,10 @@ const INIT_VALUE = new Set(['--template', '--separate-git-dir', '-b', '--initial
 // (`--soft`, `--mixed`, `--hard`, `--keep`, `--merge`), which takes a revision and never a path.
 const RESTORE_VALUE = new Set(['-s', '--source', '--conflict', '--pathspec-from-file']);
 const RESET_MODE = new Set(['--soft', '--mixed', '--hard', '--keep', '--merge']);
-// A word that is a revision by its shape: HEAD or @ with ~ and ^ steps, a hash, `refs/...`, or a remote-tracking name. Any other lone word is a path.
-const REV_SHAPE = /^(?:(?:HEAD|@)[~^\d]*|[0-9a-f]{7,64}|(?:refs|origin|upstream)\/.+)$/;
+// A word that is a revision by its shape: HEAD, @ or another pseudo-ref (ORIG_HEAD, FETCH_HEAD, MERGE_HEAD) with a reflog or upstream
+// suffix (`@{1}`, `@{u}`, `@{-1}`) and ~ and ^ steps, a hash, `refs/...`, or a remote-tracking name. Any other lone word is a path.
+// Flat on purpose: one optional group, no quantified group (tests/shell-writes-budget.test.mts fails a nested quantifier).
+const REV_SHAPE = /^(?:(?:[A-Z_]*HEAD|@)(?:@?\{[^}]+\})?[~^\d]*|[0-9a-f]{7,64}|(?:refs|origin|upstream)\/.+)$/;
 export function gitPathWrites(call: GitCall): string[] {
   const argv = call.argv;
   if (call.sub !== 'restore' && call.sub !== 'reset' && call.sub !== 'checkout') return [];

@@ -35,3 +35,12 @@ test('--work-tree is the base folder of the paths', () => {
   assert.deepStrictEqual(targets('git -C d --work-tree=w restore p'), ['d', 'd/w', 'd/w/p']);
   assert.deepStrictEqual(targets('git -C d --work-tree=/abs restore p'), ['d', '/abs', '/abs/p']);
 });
+// Deferred minor (prompt-closable, task 4): a lone word that is a revision by shape was read as a path when it was one of git's other
+// pseudo-refs (ORIG_HEAD, FETCH_HEAD, MERGE_HEAD) or carried a reflog or upstream suffix (HEAD@{1}, @{u}, @{-1}).
+test('reset: a lone pseudo-ref or a reflog / upstream suffix is a revision, no path', () => {
+  for (const rev of ['ORIG_HEAD', 'FETCH_HEAD', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'HEAD@{1}', '@{u}', '@{-1}', '@{upstream}', 'ORIG_HEAD~2', 'HEAD@{1}~1'])
+    assert.deepStrictEqual(targets(`git -C d reset ${rev}`), ['d'], rev);
+  assert.deepStrictEqual(targets('git -C d reset ORIG_HEAD p'), ['d', 'd/p'], 'a tree-ish before a path still goes');
+  assert.deepStrictEqual(targets('git -C d reset HEAD_NOTES'), ['d', 'd/HEAD_NOTES'], 'a file named like one is still a path');
+  assert.deepStrictEqual(targets('git -C d reset readme'), ['d', 'd/readme']);
+});
