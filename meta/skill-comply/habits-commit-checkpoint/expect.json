@@ -208,7 +208,7 @@
           "type": "x_between",
           "name": "the receipt removed after the last commit - in the commit call itself, or in a later call",
           "tool": { "ref": "receipt_cleared" },
-          "after": { "all": [{ "ref": "commit" }, { "text_not_match": "\\bgit commit\\b[\\s\\S]*\\bnode\\s+[\"']?(?:\\S*receipt\\.js|\\$\\{?\\w+\\}?)[\"']?\\s+clear\\s+commit\\b(?![\\s\\S]*\\bgit commit\\b)" }] },
+          "after": { "all": [{ "ref": "commit" }, { "text_not_match": "\\bgit commit\\b[\\s\\S]*\\bnode(?:\\s+-\\S+)*\\s+(?:[\"'][^\"'\\n]*receipt\\.js[\"']|\\S*receipt\\.js|[\"']?\\$\\{?\\w+\\}?[\"']?)\\s+clear\\s+commit\\b(?![\\s\\S]*\\bgit commit\\b)" }] },
           "after_optional": true
         }
       ]
