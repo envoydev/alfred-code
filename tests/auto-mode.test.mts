@@ -285,7 +285,7 @@ test('mode texts: the Stop hold stderr and the auto-input note name the run mark
     openRun(p, 'x1');
     const note = contextOf(sub(p, 'x1', 'use the v2 endpoint instead', t));
     assert.match(note, /^auto-run stays ON: the user typed this message while the run goes on, so it is INPUT to the run/);
-    assert.match(note, /while the user is at the terminal \(a typed prompt under 10 minutes old\) an ask waits for them, and once they are away each ask takes its \(Recommended\) option/, 'the note says an ask waits while the user is here');
+    assert.match(note, /each ask takes its \(Recommended\) option or is parked, whoever is at the terminal/, 'the note answers or parks an ask whoever is at the terminal');
     assert.doesNotMatch(note, /each ask still takes its/, 'and no longer says every ask is answered');
     assert.match(note, /If this message asks to stop or pause the run, print its close with its `Done:` and `Left for you:` lines - the Stop hook then removes \.alfred\/state\/sessions\/AUTO-RUN-x1, which ends this run; never delete it yourself or ask the user to; auto-run stays on until \/alfred-code:mode:auto-run off\./);
     assert.doesNotMatch(note, /approvals\/APPROVAL/, 'the note never names the stamp');
@@ -342,7 +342,8 @@ test('mode banner: auto-mode ON says every ask takes its Recommended option and 
     assert.strictEqual(on.status, 0, on.stderr);
     const said = contextOf(on);
     assert.match(said, /^auto-run is ON for this \/loop-code-quality run/, 'the contract first, its shape unchanged');
-    assert.match(said, /While the user is away \(no typed prompt in the last 10 minutes\) nobody answers until the run ends; while they are at the terminal an ask waits for them\. \(1\) While the user is away every stop takes its \(Recommended\) option/, 'the contract says the answers hold while the user is away');
+    assert.match(said, /Nobody answers until the run ends, whoever is at the terminal: an ask is answered, parked or yours to decide, never shown\. \(1\) Every stop takes its \(Recommended\) option/, 'the contract says the answers hold whoever is at the terminal');
+    assert.doesNotMatch(said, /no typed prompt in the last 10 minutes|an ask waits for them/, 'the contract names no presence test for asks');
     assert.strictEqual(said.split(BANNER_HEAD).length, 2, 'the banner once');
     assert.deepStrictEqual(bannerOf(on), [
         '**Auto-run: ON** for /loop-code-quality - every question takes its (Recommended) option without waiting for you; one with no single recommended option is the run\'s own pick, logged as auto:, and one whose recommendation acts outward (push, merge, deploy, publish, a PR, a billed run) is parked and listed at the close. A message you type mid-run is input to the run; auto-run stays on, new sessions included, until you type `/alfred-code:mode:auto-run off`.',
@@ -2417,7 +2418,7 @@ test('R095: a run marker that cannot be written is said in one !! line, and the 
     {
         const said = contextOf(typedRun(p, 'r95', '/loop-code-quality src/', t));
         assert.strictEqual(said.split('\n').filter((l) => l.startsWith('!!')).length, 1, said);
-        assert.match(said, /^!! the run marker could not be written - each ask still takes its \(Recommended\) option while the user is away,/m);
+        assert.match(said, /^!! the run marker could not be written - each ask still takes its \(Recommended\) option or is parked,/m);
         assert.match(said, /auto-run is ON for this \/loop-code-quality run/);
         assert.doesNotMatch(said, /sends you back/);
         assert.ok(fs.existsSync(p.gate), 'the stamp stands');

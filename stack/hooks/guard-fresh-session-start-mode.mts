@@ -160,7 +160,7 @@ export function modePrompt() {
       const rel = relToRoot(root, markerFile);
       ledgerRow({ mode: 'auto', kind: 'auto-input', reason: 'auto-run kept: a prompt typed mid-run is input to the run' });
       lines.push('auto-run stays ON: the user typed this message while the run goes on, so it is INPUT to the run - answer '
-        + 'or apply it, then carry on with the run\'s next step; while the user is at the terminal (a typed prompt under 10 minutes old) an ask waits for them, and once they are away each ask takes its (Recommended) option. If this message '
+        + 'or apply it, then carry on with the run\'s next step; each ask takes its (Recommended) option or is parked, whoever is at the terminal. If this message '
         + `asks to stop or pause the run, print its close with its \`Done:\` and \`Left for you:\` lines - the Stop hook then removes ${rel}, which ends this run; never delete it yourself or ask the user to; auto-run stays on until /alfred-code:mode:auto-run off.`);
     }
   }
