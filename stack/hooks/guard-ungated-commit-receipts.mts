@@ -277,7 +277,8 @@ export function trivialConsent(scan: Scan) {
     if (said && !refusal.refused) return true;
   }
   const since = last ? (last.ts || Infinity) : -1;   // a typed turn with no time is the newest: no earlier answer counts
-  return scan.answers.some((a) => a.ts > since && a.labels.some((label) => consentIn(label, 'COMMIT-GATE')));
+  // only a person's answer is their word: a hook's own answer (auto-run's pick) is nobody's consent, as quoteTyped and answeredWaiver already read it (a.user: byUser)
+  return scan.answers.some((a) => a.user && a.ts > since && a.labels.some((label) => consentIn(label, 'COMMIT-GATE')));
 }
 // The part's key words with any run of non-word characters between them, whole words only: the key holds letters and digits.
 export const partPlace = (part: string) => new RegExp(`(?<![\\p{L}\\p{N}])${part.split(' ').join('[^\\p{L}\\p{N}]+')}(?![\\p{L}\\p{N}])`, 'giu');

@@ -414,3 +414,50 @@ test('a decide ask holding a commit option parks unless the typed prompt gave th
     const multi = live('c6m');
     assertParked(multi, 'c6m', send(multi, 'c6m', [q('Which next?', ['Commit the fix (Recommended)', 'Run the tests'], true)], typedAgo()), COMMIT_WHY);
 });
+
+// Fix round 2: a plain confirm names no commit, so it is answered; a refusal that leaves a commit word is no consent; a hold that commits is.
+test('a plain confirm under a local question is answered, not parked as a commit consent', () =>
+{
+    const cases: Array<[string, string]> = [['Continue with the refactor?', 'Yes (Recommended)'], ['Continue with the refactor?', 'Go ahead (Recommended)'],
+        ['Run the migration script locally?', 'Do it (Recommended)']];
+    cases.forEach(([question, label], i) =>
+    {
+        const sid = `d1-${i}`;
+        const p = live(sid);
+        assert.deepStrictEqual(answers(send(p, sid, [q(question, [label, 'No'])], typedAgo())), { [question]: label }, `${question} ${label}`);
+    });
+    const unmarked = live('d1u');
+    const r = send(unmarked, 'd1u', [q('Continue with the refactor?', ['Yes', 'No'])], typedAgo());
+    assert.strictEqual(reason(r), DECIDE, r.stdout);
+    assert.strictEqual(kinds(unmarked, 'd1u', 'auto-ask-decided').length, 1);
+});
+
+test('a confirm word under a question that names a commit, landing, push or PR is parked', () =>
+{
+    const cases: Array<[string, string]> = [['Ready to land it on develop?', 'Yes (Recommended)'], ['Push the branch?', 'Yes (Recommended)'], ['Should I open a PR?', 'Yes (Recommended)'],
+        ['Commit the deletions?', 'Sure (Recommended)']];
+    cases.forEach(([question, label], i) =>
+    {
+        const sid = `d2-${i}`;
+        const p = live(sid);
+        const r = send(p, sid, [q(question, [label, 'No'])], typedAgo());
+        assert.strictEqual(decision(r), 'deny', `${question} ${label}: ${r.stdout}`);
+        assert.ok(reason(r).startsWith(PARK_LEAD), reason(r));
+        assert.strictEqual(kinds(p, sid, 'auto-ask-parked').length, 1, question);
+    });
+});
+
+test('a hold that refuses the commit is answered; a hold that goes on to commit is parked', () =>
+{
+    for (const label of ['Don\'t commit (Recommended)', 'Do not commit yet (Recommended)', 'Hold - commit later (Recommended)', 'Hold - publish when rooms are empty (Recommended)'])
+    {
+        const p = live('d3');
+        assert.deepStrictEqual(answers(send(p, 'd3', [q('Next?', [label, 'Go on'])], typedAgo())), { 'Next?': label }, label);
+    }
+    for (const label of ['Skip the tests, commit now (Recommended)', 'Skip the review and commit (Recommended)'])
+    {
+        const sid = `d3p-${label.length}`;
+        const p = live(sid);
+        assertParked(p, sid, send(p, sid, [q('Next?', [label, 'Stop'])], typedAgo()), COMMIT_WHY);
+    }
+});

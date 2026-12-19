@@ -363,19 +363,19 @@ export const commitGateReader = (): typeof import('./guard-ungated-commit-receip
 export const COMMIT_CONSENT_WHY = 'a commit or push consent - it needs the user\'s own word';
 const GENERIC_WORDS_RE = /\b(?:go ahead|do it|approve[ds]?|yes)\b/gi;
 
-// A label that is a commit, push, merge, publish, release, ship or land consent: the commit gate's own reader. The generic words ('approve',
-// 'yes', 'do it', 'go ahead') are blanked by default, since consentIn reads them as consent and a plan approval would park on them.
-export const commitConsentLabel = (label: string, blankGeneric = true): boolean =>
-  commitGateReader().consentIn(blankGeneric ? label.replace(GENERIC_WORDS_RE, (m) => ' '.repeat(m.length)) : label, 'COMMIT-GATE');
+// A label that is a commit, push, merge, publish, release, ship or land consent: the commit gate's own reader with the generic words blanked,
+// since consentIn reads 'approve', 'yes', 'do it' and 'go ahead' as consent and a plan approval or a plain confirm would park on them.
+export const commitConsentLabel = (label: string): boolean =>
+  commitGateReader().consentIn(label.replace(GENERIC_WORDS_RE, (m) => ' '.repeat(m.length)), 'COMMIT-GATE');
 
-// The commit consent of one picked label, whatever its lead (D1.5). A confirm-word label ('Yes', 'Go ahead', 'Do it', 'Approve') names no act
-// of its own, so the question is read with it, as outwardAsk reads it. A hold label ('Skip the tests, commit now') is read in what its held
-// clauses leave, never skipped. The generic words count as consent unless the ask names a spec, a design or a plan: an approval of a draft.
+// The commit consent of one picked label, whatever its lead (D1.5). A confirm-word label ('Yes', 'Go ahead', 'Do it', 'Approve') names no act of
+// its own, so the question is read with it, as outwardAsk reads it: only a commit word in the question makes it a consent. A hold-lead label is
+// read in what its held clauses leave, and only where the label as written is no refusal either ('Don't commit' leaves 'commit' but refuses it).
 export function commitConsentPick(question: string, label: string): boolean {
   const plain = label.replace(MARK_TAIL_RE, '');
   const rest = holdRest(label);
-  const text = rest === null && actsOnQuestion(label) ? `${question} ${plain}` : (rest ?? plain);
-  return commitConsentLabel(text, APPROVE_OBJECT_RE.test(`${question} ${label}`));
+  if (rest !== null) return commitConsentLabel(plain) && commitConsentLabel(rest);
+  return commitConsentLabel(actsOnQuestion(label) ? `${question} ${plain}` : plain);
 }
 
 // `why` is an optional out object: when the ask is not answered, `why.text` says why and `why.route` where it goes - park (the act waits
