@@ -190,7 +190,7 @@ test('hooks #14: an ask with no options to name still goes through the tool - th
 {
     const text = injected('alfred-interaction');
     assert.ok(!text.includes('free-form prose only when no options can be named'), 'the prose carve-out the hook blocks');
-    assert.ok(text.includes('with no options to name, the tool still carries it - the likeliest answers as options. An approval ask follows the text it approves in the same reply.'));
+    assert.ok(text.includes('with no options to name, offer the likeliest answers. An approval ask follows the text it approves in the same reply.'));
     assert.ok(text.includes('A step only the user can take (a manual-only command, `/clear`, an input only they hold) goes in the reply as a command, never as the marked option.'));
 });
 
@@ -548,7 +548,7 @@ test('RU03: the credentials section keeps its constraints and leaves the ask, th
 // attached, three times. The rule: a question at an open ask is answered in prose and the turn ends.
 test('alfred-interaction: a question at an open ask is answered and the turn ends', () =>
 {
-    assert.ok(injected('alfred-interaction').includes(squash('When the user meets an open ask with a question - typed into Other, or given with a rejection, or typed after one - answer it in prose and end the turn: no AskUserQuestion that turn and no offer, the decision stays open, and its ask comes back when their next message picks, approves or says go on. A clarifying question back is fine; an offer to change something waits for that ask.')));
+    assert.ok(injected('alfred-interaction').includes(squash('When the user meets an open ask with a question - typed into Other, or given with a rejection, or typed after one - answer it in prose and end the turn: no AskUserQuestion that turn and no offer, the decision stays open, and its ask comes back when their next message picks, approves or says go on. A clarifying question back is fine.')));
 });
 
 // Workspace stage 4c: the canary is native, so check 33 counts it, and it quotes the loader's own block lines.
@@ -713,4 +713,13 @@ test('W3.9: the markdown-docs rule is 170 chars shorter and keeps its pinned par
 test('W3.9: the markdown-docs rule states the in-context skip its compaction clause refers to', () =>
 {
     assert.match(injected('markdown-docs'), /skip it when it is already in context or the edit is a one-line tweak/);
+});
+
+// D1.4 (kg-findings, 2026-12-19): under auto-run a waiting act is parked and an approval is never a wait.
+test('D1.4: under auto-run a waiting act is parked and an approval is never a wait', () =>
+{
+    const text = injected('alfred-interaction');
+    assert.ok(text.includes('Under auto-run such an ask is not put: the act is parked and listed under Left for you.'));
+    assert.ok(text.includes('A spec, design or plan approval is never written as waits for you under auto-run: auto-run approves it.'));
+    assert.ok(text.includes('`Approve` or `Build as planned`'), 'the markers bullet names the approval labels');
 });
