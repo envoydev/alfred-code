@@ -452,6 +452,12 @@ if (ctx.payload.tool_name === 'AskUserQuestion') {
       // would leave with one option, or any reason with no mechanical fix, still denies once below.
       if (ctx.fixesInPlace) {
         askRun5(ctx, notes);
+      } else if (ctx.blindAgain && ctx.blind) {
+        // D5.6: the re-send over a diff the chat still has not shown - the blind reason alone, its in-flight note kept
+        askRun6(ctx);
+        blockCall(ctx.payload, 'route', `Blocked: this AskUserQuestion carries ${ctx.reasons.join('; ')}, and this is its re-send.${ctx.autoAskWaits ? ' This ask waits for the user. Their answer is their own: never report it as an auto-run pick.' : ''}`
+          + ` The user answers on what the chat SHOWS: put ${ctx.blind.noun ? `the ${ctx.blind.noun}` : 'what the ask names'} in your reply text first (the stages, the draft as it will be posted, the edit made), then re-send this same ask unchanged. If your reply already shows it (this hook reads a transcript that can lag the message in flight) or it sits in a file the user has open, re-send the ask unchanged now - a third send goes out.\n`,
+          'show what the ask names in your reply text, then re-send the AskUserQuestion');
       } else if (ctx.first && (ctx.mechanical || ctx.typeIntoOther || ctx.unmarked || ctx.misMarked || ctx.newCycle || ctx.blind || ctx.noReview)) {
         askRun6(ctx);
         blockCall(ctx.payload, 'route', `Blocked: this AskUserQuestion carries ${ctx.reasons.join('; ')}.${ctx.autoAskWaits ? ' This ask waits for the user. Their answer is their own: never report it as an auto-run pick.' : ''}`

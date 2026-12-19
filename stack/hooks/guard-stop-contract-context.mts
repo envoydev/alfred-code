@@ -88,6 +88,7 @@ export type StopContractContext = {
   resend: (AskQ | null)[];
   notPay: string;
   first: boolean;
+  blindAgain: boolean;
   mechanical: number | boolean | { ctx: number; floor: number | null; };
   fixesInPlace: boolean | 0;
   reasons: string[];

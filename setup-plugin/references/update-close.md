@@ -32,6 +32,7 @@ The re-spell is three numbered actions, in this order, never merged:
 2. **Show the diff as reply TEXT** - its `respell:` / `-` / `+` lines verbatim in a fenced block in your own message,
    not left inside the tool result: the user sees a Bash result collapsed, and three re-spells were approved with the
    diff only there (audit 2026-10-20 C15, 5e550128 and 5e550109). The ask goes out only after this message.
+   The stop contract denies the ask when the chat has not shown the diff, and denies its re-send once more: print the diff first, never re-send a blind ask.
 3. **Ask once:**
 
 ```ask

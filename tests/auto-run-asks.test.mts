@@ -535,3 +535,17 @@ test('stopRun13 without auto-run keeps its ask text', () =>
     assert.ok(r.stderr.includes('Re-emit the pending decision as ONE AskUserQuestion call'), r.stderr);
     assert.ok(!r.stderr.includes('Auto-run is on'), r.stderr);
 });
+
+test('D5.6: under auto-run the blind-approval check never runs', () =>
+{
+    const p = live('d56');
+    const ask = [q('Apply the AGENTS.md diff above?', ['Apply it (Recommended)', 'Skip'])];
+    const t = typedAgo();
+    for (let i = 0; i < 2; i += 1)
+    {
+        const r = send(p, 'd56', ask, t);
+        assert.ok(!/has not shown since the user's last message/.test(r.stdout + r.stderr), `send ${i + 1}: no blind route (${r.stdout})`);
+    }
+    const first = send(live('d56b'), 'd56b', ask, t);
+    assert.strictEqual(decision(first), 'allow', first.stdout);
+});
