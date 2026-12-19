@@ -503,12 +503,11 @@ export function ledgerRows(ctx: UngatedCommitContext, head: string, since: strin
     byKey.set(JSON.stringify([row.head, amendOf, Object.keys(row.files).sort()]), row);
   }
   if (!byKey.size) return [];
-  let still;
-  try {
-    still = new Set(execFileSync(...ctx.gitSafe(['-c', 'core.quotePath=false', 'diff', '--name-only', '-z', since, 'HEAD'], {
-      cwd: ctx.root, timeout: ctx.gitTimeout(), maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
-    })).toString('utf8').split('\0').filter(Boolean));
-  } catch (e) { if (ctx.gitTimedOut(e)) throw e; /* a read that timed out refuses the commit; any other failure leaves the rows out */ return []; }
+  // No catch: a timeout refuses the act through the caller's retry text, and any other git failure refuses it as unmeasured.
+  // Leaving the rows out on a failure would measure the bar from this commit alone, looser than the ledger says.
+  const still = new Set(execFileSync(...ctx.gitSafe(['-c', 'core.quotePath=false', 'diff', '--name-only', '-z', since, 'HEAD'], {
+    cwd: ctx.root, timeout: ctx.gitTimeout(), maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
+  })).toString('utf8').split('\0').filter(Boolean));
   return [...byKey.values()].filter((row) => Object.keys(row.files).some((f) => still.has(f)));
 }
 

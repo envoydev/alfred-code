@@ -495,3 +495,42 @@ test('final wave F1: a timeout in the measuring read still refuses through the r
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stderr, RETRY);
 });
+
+// Deferred minor (prompt-closable, task 2): the trivial-ledger reader read a git failure that is not a timeout as 'no earlier rows' and
+// returned [], so the cumulative bar fell back to the one commit's own set - looser than the ledger says. It now refuses like the other measuring reads.
+const LEDGER_READ = '--name-only -z'; // the reader's own call: `diff --name-only -z <start> HEAD` (the staged-blob read spells `--no-renames` between the two)
+// Appends n lines to a.txt and stages them: the next slice of the session.
+function stageSlice(dir: string, n: number): void {
+  const file = path.join(dir, 'a.txt');
+  const have = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).length : 0;
+  fs.appendFileSync(file, Array.from({ length: n }, (_, k) => `line ${have + k}\n`).join(''));
+  git(dir, 'add', 'a.txt');
+}
+function ledgerReadSetup(sid: string): string {
+  const dir = withRecord(sid);
+  assert.deepStrictEqual(run(dir, sid, [5, 5]), [0, 0], 'two slices under the bar, each recorded as a trivial row');
+  stageSlice(dir, 6); // the third slice: 16 lines in all, past the bar of 15
+  return dir;
+}
+
+test('prompt-closable T2: a failed trivial-ledger read refuses the commit instead of leaving the earlier rows out', POSIX, () => {
+  const dir = ledgerReadSetup('t2a');
+  const probe = stubGitTraced(LEDGER_READ, 0); // never fails: the trace says how often the reader runs
+  const plain = gateEnv(dir, 't2a', TYPED, probe.env);
+  assert.equal(plain.status, 2, plain.stderr);
+  assert.match(plain.stderr, /does not hold|without the pre-commit gate receipt/,'with git answering, the earlier rows put the third slice past the bar');
+  assert.equal(callsWith(probe.trace, LEDGER_READ), 1, 'the reader runs once for the commit: call 1 is its read');
+  const stub = stubGitTraced(LEDGER_READ, 1);
+  const r = gateEnv(dir, 't2a', TYPED, stub.env);
+  assert.ok(callsWith(stub.trace, LEDGER_READ) >= 1, 'the stub reached the reader call it fails');
+  assert.equal(r.status, 2, `a failed ledger read loosened the bar and let the commit through: ${r.stderr}`);
+  assert.match(r.stderr, GIT_FAILED);
+  assert.match(r.stderr, /Blocked: git commit/);
+});
+
+test('prompt-closable T2: a timeout in the trivial-ledger read still refuses through the retry text', POSIX, () => {
+  const dir = ledgerReadSetup('t2b');
+  const r = gateEnv(dir, 't2b', TYPED, stubGit(LEDGER_READ, 'kill'));
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, RETRY);
+});
