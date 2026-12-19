@@ -61,11 +61,21 @@ function record(dir: string, sid: string, body: unknown): void {
   fs.writeFileSync(file, JSON.stringify(body));
 }
 
+// The gate's git reads share one 8 s budget counted from its start (GIT_BUDGET_MS), and a read past it is refused with the
+// retry text - the right answer on a busy machine, as in the full suite. A person runs the same commit again, so a call that
+// expects a healthy git does the same, 3 tries in all. A real refusal carries other text and is never retried. Never wrap
+// a call with a stub env: those cases test the retry refusal itself.
+function untilNotRetry<T extends { status: number | null, stderr: string }>(call: () => T): T {
+  let r = call();
+  for (let tries = 1; tries < 3 && r.status === 2 && RETRY.test(r.stderr); tries++) r = call();
+  return r;
+}
+
 function gate(dir: string, sid: string) {
-  return legacyBlock(spawnSync(process.execPath, [GUARD], {
+  return untilNotRetry(() => legacyBlock(spawnSync(process.execPath, [GUARD], {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: sid, tool_name: 'Bash', tool_input: { command: 'git commit -m slice' }, cwd: dir, transcript_path: TYPED }),
     cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir },
-  }));
+  })));
 }
 
 // Appends n lines to a.txt, stages, asks the gate, and commits for real when it passes. Returns the gate's exit.
@@ -288,7 +298,7 @@ const receiptFile = (dir: string) => layout.statePath(dir, 'approvals', 'COMMIT-
 
 test('T3-m1: a symbolic-ref --short HEAD timeout refuses the commit; another failure names the problem', POSIX, () => {
   const { dir, tp } = unbornAnswered();
-  assert.equal(gateEnv(dir, 'item4', tp, {}, 'git commit -m feat').status, 0, 'with git answering the commit passes');
+  assert.equal(untilNotRetry(() => gateEnv(dir, 'item4', tp, {}, 'git commit -m feat')).status, 0, 'with git answering the commit passes');
   const cut = gateEnv(dir, 'item4', tp, stubGit('symbolic-ref --short HEAD', 'kill'), 'git commit -m feat');
   assert.equal(cut.status, 2, cut.stderr);
   assert.match(cut.stderr, RETRY);
@@ -302,7 +312,7 @@ test('T3-m1: a for-each-ref timeout refuses the commit; another failure names th
   // an older writer's receipt: no unborn-branch: line, so the refs are read instead
   const file = receiptFile(dir);
   fs.writeFileSync(file, fs.readFileSync(file, 'utf8').split('\n').filter((l) => !/^unborn-branch:/.test(l)).join('\n'));
-  assert.equal(gateEnv(dir, 'item4', tp, {}, 'git commit -m feat').status, 0, 'with git answering, no ref holds a commit and the commit passes');
+  assert.equal(untilNotRetry(() => gateEnv(dir, 'item4', tp, {}, 'git commit -m feat')).status, 0, 'with git answering, no ref holds a commit and the commit passes');
   const cut = gateEnv(dir, 'item4', tp, stubGit('for-each-ref', 'kill'), 'git commit -m feat');
   assert.equal(cut.status, 2, cut.stderr);
   assert.match(cut.stderr, RETRY);
