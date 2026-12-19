@@ -146,7 +146,12 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   try { realHead = git(ctx, 'rev-parse HEAD'); } catch (e) {
     if (ctx.gitTimedOut(e)) throw e;
     realHead = '';
-    try { const base = barBase(ctx); if (base !== 'HEAD') unborn = base; } catch (e2) { if (ctx.gitTimedOut(e2)) throw e2; unborn = ''; }
+    // A failure other than a timeout leaves the first commit unmeasured: refuse it, never read it as a born HEAD (the head, branch and count checks below would be skipped).
+    try { const base = barBase(ctx); if (base !== 'HEAD') unborn = base; } catch (e2) {
+      if (ctx.gitTimedOut(e2)) throw e2;
+      r.problem = 'the empty tree this first commit is measured against could not be read here (git failed) - the receipt cannot be matched to this commit; run the commit again, and if this refusal repeats, check that git runs in this repository';
+      return r;
+    }
   }
   // what a commit takes in, measured against HEAD, or against the empty tree on an unborn HEAD
   const takenIn = () => (unborn ? commitSetOn(ctx, unborn) : commitSet(ctx));

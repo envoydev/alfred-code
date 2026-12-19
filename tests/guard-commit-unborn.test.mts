@@ -224,6 +224,13 @@ function stubGit(words: string, how: 'kill' | 'fail'): Record<string, string> {
   fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" ${words} "*) ${act};; esac\nexec "${REAL_GIT}" "$@"\n`, { mode: 0o755 });
   return { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
 }
+// A stub that exits 128 on the Nth call whose argv holds `words` only (a counter file beside it), every other call answering.
+function stubGitNth(words: string, nth: number): Record<string, string> {
+  const bin = fs.mkdtempSync(path.join(TMP, 'stub-'));
+  const count = path.join(bin, 'count');
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" ${words} "*) n=$(cat "${count}" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "${count}"; [ $n -eq ${nth} ] && exit 128;; esac\nexec "${REAL_GIT}" "$@"\n`, { mode: 0o755 });
+  return { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+}
 function gateEnv(dir: string, sid: string, transcript: string, env: Record<string, string>, command = 'git commit -m slice') {
   return legacyBlock(spawnSync(process.execPath, [GUARD], {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: sid, tool_name: 'Bash', tool_input: { command }, cwd: dir, transcript_path: transcript }),
@@ -336,6 +343,10 @@ test('T3-m4: a barBase non-timeout throw on an unborn HEAD still refuses an over
   const bad = gateEnv(dir, 'm4', tp, stubGit('hash-object', 'fail'), 'git commit -m feat');
   assert.equal(bad.status, 2, bad.stderr);
   assert.match(bad.stderr, /could not be measured here/, 'the unmeasured first commit is gated, never let through');
+  // the bar's own read (call 1) and the edit check's (call 3) answer; only the receipt judge's read of the empty tree (call 2) fails
+  const judge = gateEnv(dir, 'm4', tp, stubGitNth('hash-object', 2), 'git commit -m feat');
+  assert.equal(judge.status, 2, `a failed empty-tree read in the receipt judge let the over-count commit through: ${judge.stderr}`);
+  assert.match(judge.stderr, /the empty tree this first commit is measured against could not be read here/);
 });
 
 test('T4-m2: editedAfterReview refuses a file changed after the review on an unborn HEAD', () => {
