@@ -22,7 +22,7 @@ export type SettingsData = { env?: Record<string, unknown> | undefined, [key: st
 export type LocalSettings = { file: string, data: SettingsData, text: string | null };
 type LocalWithEnv = { file: string, data: { env: Record<string, unknown>, [key: string]: unknown }, text: string | null };
 export type CatalogRow = { key: string, default?: unknown };
-export type IgnoreVerdict = { ignored: boolean, source?: string | undefined, line?: number | undefined, own?: boolean | undefined };
+export type IgnoreVerdict = { ignored: boolean, source?: string | undefined, line?: number | undefined, own?: boolean | undefined, unknown?: boolean | undefined, reason?: string | undefined };
 export type Updates = Record<string, string | null>;
 export type WriteOptions = { order?: readonly string[] | undefined, now?: (() => number) | undefined, sleep?: ((ms: number) => unknown) | undefined, retryMs?: number | undefined, staleMs?: number | undefined, rename?: ((from: string, to: string) => void) | undefined };
 
@@ -143,11 +143,26 @@ export function tracked(file: string): boolean
     catch { return false; }
 }
 
+// A `check-ignore` that exited with neither 0 (ignored) nor 1 (not ignored) did not answer. Outside a repository that is the
+// documented 'not ignored'; anywhere else - git missing, a timeout, `fatal: ... beyond a symbolic link` - the verdict is
+// UNKNOWN, which a caller that writes on 'not ignored' must refuse. The repository is asked of git itself (exit 128 from
+// `rev-parse` is 'no repository'), never read from the message, which is localised.
+const NO_REPOSITORY_EXIT = 128;
+function notIgnoredOrUnknown(git: (args: string[]) => ReturnType<typeof rt.spawnCommand>, asked: ReturnType<typeof rt.spawnCommand>): IgnoreVerdict
+{
+    if (git(['rev-parse', '--git-dir']).status === NO_REPOSITORY_EXIT) return { ignored: false };
+    const why = asked.status === null
+        ? (asked.signal ? `git was stopped by ${asked.signal}` : `git did not run${(asked.error as NodeJS.ErrnoException | undefined)?.code ? ` (${(asked.error as NodeJS.ErrnoException).code})` : ''}`)
+        : `git exited ${asked.status}`;
+    return { ignored: false, unknown: true, reason: why };
+}
 // D6's verdict on `<dataRoot>/.variables`: `git check-ignore -q` decides (exit 0: ignored) - `-v` exits 0 on a negated
 // match too, so it only names the rule: { ignored: false } | { ignored: true, source?, line?, own? }. `own` says the rule
 // is the data root's own .gitignore AND the stack's text (its head), which the install re-includes `.variables` in - a
 // file the user wrote there is kept as it is (docs.ensureDataIgnore), so it is not - or an agent folder's `.gitignore`
-// holding one of the stack's texts byte for byte (agent-folders: a docs root kept under `.claude` is no rule of the project's). No git, or no repository: not ignored.
+// holding one of the stack's texts byte for byte (agent-folders: a docs root kept under `.claude` is no rule of the project's). No repository: not ignored. A check git
+// could not answer (git missing, a timeout, a fatal error) reads `ignored: false` too, with `unknown: true` and a `reason`
+// - a caller that WRITES on 'not ignored' must refuse it.
 // `rel` (3.12): another path under the root - the docs root's, read when an install leaves local scope.
 export function ignoreVerdict(projectRoot: string, dataRoot: string, rel: string | null = null): IgnoreVerdict
 {
@@ -155,7 +170,9 @@ export function ignoreVerdict(projectRoot: string, dataRoot: string, rel: string
     rel ??= `${root}/${FILE}`;
     const git = (args: string[]) => rt.spawnCommand('git', ['-c', 'core.fsmonitor=false', ...args],
         { cwd: projectRoot, encoding: 'utf8', timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
-    if (git(['check-ignore', '-q', '--', rel]).status !== 0) return { ignored: false };
+    const asked = git(['check-ignore', '-q', '--', rel]);
+    if (asked.status === 1) return { ignored: false };
+    if (asked.status !== 0) return notIgnoredOrUnknown(git, asked);
     const m = /^(.*?):(\d+):/.exec(String(git(['check-ignore', '-v', '--', rel]).stdout || ''));
     if (!m) return { ignored: true };
     // -v names a .gitignore from the repository's top, never the cwd.

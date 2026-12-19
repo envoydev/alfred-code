@@ -31,7 +31,13 @@ export function gateDocsVersioning(args: DocsVersioningArgs): number | null
     const scope = args.scope || readStampScope(stampFiles({ projectRoot }).read) || undefined;
     const docsRoot = resolveDocsRoot(projectRoot, scope);
     const dataRoot = rootOf(projectRoot);
-    if (!ignoreVerdict(projectRoot, dataRoot, `${docsRoot}/`).ignored) return null;
+    const verdict = ignoreVerdict(projectRoot, dataRoot, `${docsRoot}/`);
+    if (verdict.unknown)
+    {
+        console.error(`git versioning needs the docs tracked, and git could not tell whether ${docsRoot} is ignored (${verdict.reason}). Nothing was written.`);
+        return EXIT_DOCS_IGNORED;
+    }
+    if (!verdict.ignored) return null;
     if (!args.trackDocs)
     {
         console.error(`git versioning needs the docs tracked, and git ignores ${docsRoot}. Pick: track only the docs folder (un-ignore ${docsRoot}), keep local versioning, or set git anyway (the docs stay unversioned).`);
@@ -40,7 +46,11 @@ export function gateDocsVersioning(args: DocsVersioningArgs): number | null
     const got = trackDocsOnly({ projectRoot, docsRoot, dataRoot, scope });
     if (got.result === 'cannot')
     {
-        console.error(`git ignores ${docsRoot} by ${got.source ? `${got.source}:${got.line}` : 'a git rule'}, which this call cannot edit - change that rule, then set again. Nothing was written.`);
+        const left = got.unrestored?.length ? `These files were written and could not be put back: ${got.unrestored.join(', ')}.` : 'Nothing was written.';
+        const why = got.reason
+            ? `git could not tell whether ${docsRoot} is ignored (${got.reason}).`
+            : `git ignores ${docsRoot} by ${got.source ? `${got.source}:${got.line}` : 'a git rule'}, which this call cannot edit - change that rule, then set again.`;
+        console.error(`${why} ${left}`);
         return EXIT_DOCS_IGNORED;
     }
     console.log(`docs: ${docsRoot} is tracked now (${got.result === 'stack' ? "the stack's own data-root .gitignore" : 'the project .gitignore'} changed); the rest of ${dataRoot} stays ignored`);

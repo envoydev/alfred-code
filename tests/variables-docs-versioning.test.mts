@@ -34,6 +34,8 @@ const set = (dir: string, ...args: string[]) =>
     return { status: got.status, out: `${got.stdout}${got.stderr}` };
 };
 const ignored = (dir: string, rel: string): boolean => spawnSync('git', ['check-ignore', '-q', '--', rel], { cwd: dir }).status === 0;
+// A rule with no leading slash matches the folder at every depth, so it stays and the top folder alone is re-included.
+const UNANCHORED_EDIT = '.alfred/\n!/.alfred/\n/.alfred/*\n!/.alfred/docs/\n';
 const vars = (dir: string) => read(path.join(dir, '.alfred', '.variables'));
 // git ignores `.variables` under a root `.alfred/` rule, so a set lands in settings.local.json (D6): read either home.
 const valueOf = (dir: string): string | undefined =>
@@ -83,13 +85,13 @@ test('--track-docs leaves the rest of the data root ignored', (t) =>
     const dir = repo(t, { rootIgnore: '.alfred/\n', dataIgnore: shape('git') });
     const got = set(dir, '--track-docs', `${KEY}=git`);
     assert.strictEqual(got.status, 0, got.out);
-    assert.strictEqual(read(path.join(dir, '.gitignore')), '.alfred/*\n!.alfred/docs/\n');
+    assert.strictEqual(read(path.join(dir, '.gitignore')), UNANCHORED_EDIT);
     assert.strictEqual(ignored(dir, '.alfred/docs/a.md'), false);
     assert.strictEqual(ignored(dir, '.alfred/state/x'), true);
     assert.match(vars(dir) ?? '', new RegExp(`^${KEY}=git$`, 'm'));
     const again = set(dir, '--track-docs', `${KEY}=git`);
     assert.strictEqual(again.status, 0, again.out);
-    assert.strictEqual(read(path.join(dir, '.gitignore')), '.alfred/*\n!.alfred/docs/\n', 'a re-run changes nothing');
+    assert.strictEqual(read(path.join(dir, '.gitignore')), UNANCHORED_EDIT, 'a re-run changes nothing');
 });
 
 test('--track-docs keeps the user\'s other rules and a leading slash', (t) =>
@@ -108,7 +110,7 @@ test('--track-docs over a local-shape data-root file un-ignores the docs', (t) =
     const got = set(dir, '--track-docs', `${KEY}=git`);
     assert.strictEqual(got.status, 0, got.out);
     const root = read(path.join(dir, '.gitignore')) ?? '';
-    assert.ok(root.split('\n').includes('.alfred/*') && root.split('\n').includes('!.alfred/docs/'), root);
+    assert.strictEqual(root, UNANCHORED_EDIT);
     assert.strictEqual(read(path.join(dir, '.alfred', '.gitignore')), shape('git'));
     assert.ok((read(path.join(dir, '.alfred', '.gitignore')) ?? '').includes('!/.variables\n'), 'the re-include an install wrote stays');
     assert.strictEqual(ignored(dir, '.alfred/docs/a.md'), false);
@@ -197,4 +199,81 @@ test('both flags together are a bad call', (t) =>
 {
     const dir = repo(t, { rootIgnore: '.alfred/\n' });
     assert.strictEqual(set(dir, '--anyway', '--track-docs', `${KEY}=git`).status, 2);
+});
+
+test('--track-docs leaves a nested data root of the same name ignored', (t) =>
+{
+    const dir = repo(t, { rootIgnore: '.alfred/\n', dataIgnore: shape('git') });
+    assert.strictEqual(ignored(dir, 'pkg/.alfred/state/x'), true);
+    const got = set(dir, '--track-docs', `${KEY}=git`);
+    assert.strictEqual(got.status, 0, got.out);
+    assert.strictEqual(ignored(dir, '.alfred/docs/a.md'), false);
+    assert.strictEqual(ignored(dir, '.alfred/state/x'), true);
+    assert.strictEqual(ignored(dir, 'pkg/.alfred/state/x'), true, 'another folder of that name stays out');
+    assert.strictEqual(ignored(dir, 'pkg/.alfred/docs/a.md'), true, 'and so do its docs');
+});
+
+// A git first on PATH that answers each check-ignore the way `answer` says and runs every other call as the real git.
+function gitStub(t: TestContext, dir: string, answer: string): string
+{
+    const bin = path.join(dir, 'stub-bin');
+    fs.mkdirSync(bin, { recursive: true });
+    const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" check-ignore "*) ${answer};; esac\nexec "${real}" "$@"\n`, { mode: 0o755 });
+    return bin;
+}
+const setWith = (dir: string, bin: string, ...args: string[]) =>
+{
+    const got = spawnSync(process.execPath, [CLI, 'set', '--root', dir, ...args], { encoding: 'utf8', env: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, HOME: dir, CLAUDE_CONFIG_DIR: path.join(dir, 'acct') } });
+    return { status: got.status, out: `${got.stdout}${got.stderr}` };
+};
+
+test('a git that cannot answer is no verdict: the call refuses and writes nothing', (t) =>
+{
+    const dir = repo(t, { rootIgnore: '.alfred/\n', dataIgnore: shape('git') });
+    const before = vars(dir);
+    const bin = gitStub(t, dir, "echo 'fatal: stub' >&2; exit 128");
+    for (const flags of [[], ['--track-docs']])
+    {
+        const got = setWith(dir, bin, ...flags, `${KEY}=git`);
+        assert.strictEqual(got.status, 3, got.out);
+        assert.match(got.out, /git could not tell whether \.alfred\/docs is ignored \(git exited 128\)\. Nothing was written\./);
+        assert.strictEqual(vars(dir), before);
+        assert.strictEqual(read(path.join(dir, '.gitignore')), '.alfred/\n');
+    }
+    assert.strictEqual(setWith(dir, bin, '--anyway', `${KEY}=git`).status, 0, '--anyway sets as before');
+});
+
+test('a git that is stopped by a signal reads as unknown too', (t) =>
+{
+    const dir = repo(t, { rootIgnore: '.alfred/\n', dataIgnore: shape('git') });
+    const got = setWith(dir, gitStub(t, dir, 'kill -9 $$'), `${KEY}=git`);
+    assert.strictEqual(got.status, 3, got.out);
+    assert.match(got.out, /git could not tell whether .*\(git was stopped by SIGKILL\)/);
+});
+
+test('a git that fails after the rewrite restores the files and refuses', (t) =>
+{
+    const dir = repo(t, { rootIgnore: '.alfred/\n', dataIgnore: shape('local') });
+    const before = vars(dir);
+    const bin = gitStub(t, dir, `grep -q '^!/.alfred/docs/' .gitignore && { echo 'fatal: stub' >&2; exit 128; }`);
+    const got = setWith(dir, bin, '--track-docs', `${KEY}=git`);
+    assert.strictEqual(got.status, 3, got.out);
+    assert.match(got.out, /git could not tell/);
+    assert.strictEqual(read(path.join(dir, '.gitignore')), '.alfred/\n');
+    assert.strictEqual(read(path.join(dir, '.alfred', '.gitignore')), shape('local'));
+    assert.strictEqual(vars(dir), before);
+});
+
+test('a file that cannot be put back is named, never reported as unwritten', (t) =>
+{
+    if (process.getuid?.() === 0) return t.skip('root writes through a read-only file');
+    const dir = repo(t, { rootIgnore: '.alfred/\n', dataIgnore: shape('local') });
+    const bin = gitStub(t, dir, `grep -q '^!/.alfred/docs/' .gitignore && { chmod a-w .gitignore; echo 'fatal: stub' >&2; exit 128; }`);
+    const got = setWith(dir, bin, '--track-docs', `${KEY}=git`);
+    assert.strictEqual(got.status, 3, got.out);
+    assert.match(got.out, /These files were written and could not be put back: \.gitignore\./);
+    assert.doesNotMatch(got.out, /Nothing was written/);
+    assert.strictEqual(read(path.join(dir, '.alfred', '.gitignore')), shape('local'), 'the file that could be restored was');
+    fs.chmodSync(path.join(dir, '.gitignore'), 0o644);
 });
