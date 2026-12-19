@@ -567,6 +567,12 @@ const PARKED_APPROVALS: Array<[string, string, string]> = [
     ['Approve the plan? Commit it now.', 'nine', COMMIT_WHY],
     ['Approved? Then I commit the plan.', 'ten', COMMIT_WHY],
     ['See plan.md?id=1 then commit it now?', 'eleven', COMMIT_WHY],
+    ['Approve the plan? Shall I commit it too?', 'twelve', COMMIT_WHY],
+    ['Approve the plan? Should I commit it after?', 'thirteen', COMMIT_WHY],
+    ['Approve the plan? OK, then I commit it.', 'fourteen', COMMIT_WHY],
+    ['Approve the plan? It is ready - commit it now.', 'fifteen', COMMIT_WHY],
+    ['Approve the plan? Please commit it.', 'sixteen', COMMIT_WHY],
+    ['Approve the plan? Also commit it now.', 'seventeen', COMMIT_WHY],
 ];
 test('D1.2: an approval whose question names a push, a commit or a PR is parked', () =>
 {
@@ -581,11 +587,12 @@ test('D1.2: an approval whose question names a push, a commit or a PR is parked'
 test('D1.2: a doubled-mark approval under a commit question is parked', () =>
 {
     const other = 'Approve - build in a fresh session (Recommended)';
-    for (const [question, id] of [['Ready? Commit the plan.', 'a'], ['Approve the plan? Commit it now.', 'b']])
+    const asks: Array<[string, string]> = [['Ready? Commit the plan.', 'a'], ['Approve the plan? Commit it now.', 'b']];
+    for (const [question, id] of asks)
     {
         const sid = `d12d-${id}`;
         const p = live(sid);
-        assertParked(p, sid, send(p, sid, [q(question ?? '', [APPROVE, other])], typedAgo()), COMMIT_WHY);
+        assertParked(p, sid, send(p, sid, [q(question, [APPROVE, other])], typedAgo()), COMMIT_WHY);
     }
 });
 
