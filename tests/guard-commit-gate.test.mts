@@ -2981,6 +2981,68 @@ test('item 5: a transcript that exists but cannot be opened is a throw for the s
   } finally { fs.chmodSync(tp, 0o600); }
 });
 
+// Task 13 (T6-m2): a throw inside userAway, which presenceRead reaches only once a live stamp is found. A directory as the
+// transcript does not reach it - userAway's own reads catch their failures - so the throw is armed on the payload's
+// `transcript_path` getter: it counts every read, and throws from the first read userAway itself makes.
+test('a throw inside userAway reads as present for unattended and absent for unattendedStrict', async () => {
+  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const transcript = await import('../stack/hooks/hook-prelude-transcript.mts');
+  const { dir } = pushRepo();
+  const stamp = path.join(dir, '.alfred', 'state', 'approvals', 'APPROVAL');
+  fs.mkdirSync(path.dirname(stamp), { recursive: true });
+  fs.writeFileSync(stamp, 'AUTO - "keep going"\nsession: s1\n');
+  const asDir = fs.mkdtempSync(path.join(TMP, 't13-tp-dir-'));   // a transcript path that is a directory
+  const env = { CLAUDE_PROJECT_DIR: dir } as NodeJS.ProcessEnv;
+  const probe = (throwFrom: number) => {
+    const state = { reads: 0, thrownIn: '' };
+    const payload = { cwd: dir, session_id: 's1', get transcript_path() { if (++state.reads >= throwFrom) { const e = new Error('armed throw'); state.thrownIn = String(e.stack); throw e; } return asDir; } };
+    return { state, payload };
+  };
+  // reads userAway makes alone, and reads the whole presence check makes with nothing armed
+  const alone = probe(Infinity);
+  assert.equal(transcript.userAway(alone.payload), true, 'a directory reads as no typed row: away');
+  const whole = probe(Infinity);
+  assert.equal(host.unattendedStrict(whole.payload, env), true, 'nothing armed: a live stamp and nobody typing is away');
+  const armedAt = whole.state.reads - alone.state.reads + 1;   // the first read that belongs to userAway
+  assert.ok(armedAt > 1, 'the stamp read comes first');
+  assert.throws(() => transcript.userAway(probe(1).payload), /armed throw/, 'the branch under test: userAway itself throws');
+  const loose = probe(armedAt);
+  assert.equal(host.unattended(loose.payload, env), false, 'the loose read treats the throw as someone present');
+  assert.ok(loose.state.reads >= armedAt, 'the loose read reached userAway');
+  const strict = probe(armedAt);
+  assert.equal(host.unattendedStrict(strict.payload, env), true, 'the strict read treats the throw as nobody present');
+  assert.ok(strict.state.reads >= armedAt, 'the strict read reached userAway');
+  assert.match(strict.state.thrownIn, /at userAway /, 'the throw came from inside userAway, by its stack');
+  assert.match(loose.state.thrownIn, /at userAway /, 'and so did the loose read\'s');
+});
+
+// Task 13 (T6-m3): the standing auto-run (the mode file's own ALFRED_CODE_AUTO_RUN=1) is read through mode-settings.mts. A copy of
+// the hooks with that module unloadable cannot tell whether auto-run stands, and a picked waiver is a skipped review that needs the
+// user: the strict presence read must not take 'no standing run' from the failure.
+test('a mode-settings throw on the strict path never waives the review', async () => {
+  const { dir } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\nnext\n');
+  spawnSync('git', ['-C', dir, 'commit', '-qam', 'next'], { encoding: 'utf8' });
+  fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_AUTO_RUN: '1' } }));
+  const SKIP = 'Skip the review and push';
+  const tp = writeTranscript(dir, 't13-m3', [{ type: 'user', timestamp: '2026-11-13T10:00:00Z',
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'w1', content: 'answered' }] }, ...userPick('user_temporary'), toolUseResult: { answers: { 'Push without the review?': SKIP } } }]);
+  const waive = (run = runIn) => { writeReceipt(dir, 'PUSH-GATE', `WAIVED - answered: ${SKIP}\n`);
+    return run('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: 'git push' }, transcript_path: tp, session_id: 's-t13' }, { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir }); };
+  const intact = fs.mkdtempSync(path.join(TMP, 't13-intact-'));
+  fs.cpSync(HOOKS, intact, { recursive: true });
+  const control = waive(runOlderIn(intact));
+  assert.equal(control.status, 2, `control: with the standing auto-run read, the picked waiver is refused\n${control.stderr}`);
+  assert.match(control.stderr, /the answered: waiver was given while auto-run is on or in print mode/);
+  const broken = fs.mkdtempSync(path.join(TMP, 't13-broken-'));
+  fs.cpSync(HOOKS, broken, { recursive: true });
+  fs.rmSync(path.join(broken, 'mode-settings.mts'));
+  const r = waive(runOlderIn(broken));
+  assert.equal(r.status, 2, `the picked waiver must not pass with mode-settings.mts unloadable\n${r.stderr}`);
+  assert.match(r.stderr, /the answered: waiver was given while auto-run is on or in print mode/, 'refused by the presence check, not by another branch');
+});
+
 // ---- review proof 3.12: what a receipt write proves - the pipe cases (A) and the kind cases (B) ----
 // A consuming project's commit was refused after its review: the receipt writer ran through `| tail -n 3`, which cut
 // the `wrote ... COMMIT-GATE` line, and an earlier receipt had closed every open review whatever it named. The receipt

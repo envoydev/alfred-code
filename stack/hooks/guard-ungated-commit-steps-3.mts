@@ -41,7 +41,7 @@ export function changedSince(ctx: UngatedCommitContext, at: number, publish = fa
 // `pushTargets` drops a `refs/tags/` source, so those are read from the same `pushPositionals` words; `--tags` and `--mirror` add every
 // tag. A push the reader could not read, or one hidden in a substitution, sends every local branch and tag. Without the wip helper the
 // sources cannot be read: that throws, and the caller refuses the receipt as unmeasured.
-function sentSources(ctx: UngatedCommitContext): { branches: boolean, tags: boolean, revs: string[] } {
+export function sentSources(ctx: UngatedCommitContext): { branches: boolean, tags: boolean, revs: string[] } {
   const pushes = ctx.calls.filter((c) => c.sub === 'push');
   if (!ctx.publishMatch || !ctx.publishMatch.git) return { branches: false, tags: false, revs: ['HEAD'] };
   if (ctx.publishMatch.hidden || !pushes.length || pushes.some((c) => c.opaque)) return { branches: true, tags: true, revs: ['HEAD'] };

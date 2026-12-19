@@ -352,7 +352,9 @@ function refuseWipPush(): void {
 }
 // A copy of the gate with no layout.mts beside it is a broken install: it cannot find a receipt, a ledger or a history record, so
 // each act it judges is refused with the fix. Called before the first receiptRead, receiptWrite, historyRecord or
-// trivialLedger, since their throw is uncaught and exits 1, which lets the act through.
+// trivialLedger, since their throw is uncaught and exits 1, which lets the act through. It runs ahead of the scratch-commit exit
+// (entryRun7: a detached HEAD under the temp dir, in a checkout other than the project's), so on a broken install a scratch
+// commit is refused too - the gate cannot tell a scratch run from a real checkout without the layout, and says to update.
 function refuseNoLayout(): void {
   if (ctx.layout) return;
   global.BLOCK_DETAIL = { branch: 'layout-missing' };

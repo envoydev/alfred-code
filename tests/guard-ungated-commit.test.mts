@@ -15,7 +15,8 @@ import * as P from '../stack/hooks/plan-status-command.mts';
 import * as layout from '../stack/hooks/layout.mts';
 import { commitArgvClean, headTarget, movesHead, moverNamesWip, previousBranchRef, pushTargets, readShortCluster, repoFlagValue, wipOntoNonWip, wipPass, wipSubject } from '../stack/hooks/guard-ungated-commit-wip.mts';
 import type { WipFacts } from '../stack/hooks/guard-ungated-commit-wip-types.mts';
-import { budgetSpent, budgetSpentBlock, stagedIndex } from '../stack/hooks/guard-ungated-commit-steps-3.mts';
+import { budgetSpent, budgetSpentBlock, sentSources, stagedIndex } from '../stack/hooks/guard-ungated-commit-steps-3.mts';
+import type { UngatedCommitContext } from '../stack/hooks/guard-ungated-commit-context.mts';
 import { briefTargets, gitSafe, resolveTarget, reviewTargets } from '../stack/hooks/hook-prelude-review.mts';
 import { autoStamp, forty, runIn, scratchRepo, transcript } from './auto-run-fixture.mts';
 
@@ -300,6 +301,31 @@ test('item 2: a push option cluster names its branch, and a d before o still del
     for (const argv of [['-fd', 'origin', 'wip/x'], ['-ud', 'origin', 'wip/x'], ['-dodraft', 'origin', 'wip/x'], ['--delete', 'origin', 'wip/x']])
         assert.deepStrictEqual(t(argv), { kind: 'refs', targets: [] }, argv.join(' '));
     assert.deepStrictEqual(t(['origin', 'main', '-o']), { kind: 'refs', targets: [{ src: 'main', dst: 'main' }] }, '-o last with no value');
+});
+
+// Task 13 (T5-m2): a cluster whose `o` comes before `d` carries the rest of the word as the push option's value, so `-od` is
+// `-o d` - the same reading `-fod` already has above - and deletes nothing; a `d` before any `o` deletes whatever letters
+// surround it (`-4d`). A delete sends no commit, so no target is named for it, and a tag source is a rev for the receipt's log.
+test('item 2: -od is a push option and no delete; -4d deletes; a delete names no target', () =>
+{
+    assert.deepStrictEqual(readShortCluster('-od'), { deletes: false, takesNext: false });
+    assert.deepStrictEqual(readShortCluster('-4d'), { deletes: true, takesNext: false });
+    assert.deepStrictEqual(pushTargets(['-od', 'origin', 'main'], 'feature', null, ['origin']), { kind: 'refs', targets: [{ src: 'main', dst: 'main' }] }, '-od origin main pushes main');
+    assert.deepStrictEqual(pushTargets(['-4d', 'origin', 'x'], 'feature', null, ['origin']), { kind: 'refs', targets: [] }, '-4d origin x deletes x');
+    assert.deepStrictEqual(pushTargets(['-dod', 'origin', 'x'], 'feature', null, ['origin']), { kind: 'refs', targets: [] }, 'a d before o still deletes');
+});
+
+// What a publish sends, as the receipt's `git log` positives. The context holds only what sentSources reads.
+const sent = (argv: string[], extra: Record<string, unknown> = {}) => sentSources({ publishMatch: { git: true, hidden: false }, calls: [{ sub: 'push', argv, opaque: false }], ...extra } as unknown as UngatedCommitContext);
+test('item 2: sentSources reads a tag source after -fo <value>, a delete and an unreadable push', () =>
+{
+    // `-fo draft` takes `draft` as the option's value, so `origin` is the remote and the tag is the one source; `tags` means EVERY tag
+    assert.deepStrictEqual(sent(['-fo', 'draft', 'origin', 'refs/tags/x']), { branches: false, tags: false, revs: ['refs/tags/x'] });
+    assert.deepStrictEqual(sent(['-fodraft', 'origin', 'refs/tags/x']), { branches: false, tags: false, revs: ['refs/tags/x'] }, 'the value attached to the cluster');
+    assert.deepStrictEqual(sent(['-f', '--tags', 'origin']), { branches: false, tags: true, revs: ['HEAD'] }, 'control: --tags sends every tag');
+    assert.deepStrictEqual(sent(['-4d', 'origin', 'x']), { branches: false, tags: false, revs: ['HEAD'] }, 'a delete sends no commit');
+    assert.deepStrictEqual(sent(['-fo', 'draft', 'origin', 'feature:refs/tags/x']), { branches: false, tags: false, revs: ['feature'] }, 'a source sent to a tag');
+    assert.deepStrictEqual(sentSources({ publishMatch: { git: true, hidden: true }, calls: [] } as unknown as UngatedCommitContext), { branches: true, tags: true, revs: ['HEAD'] }, 'a hidden push sends everything');
 });
 
 test('pushTargets reads the branches a push sends', () =>

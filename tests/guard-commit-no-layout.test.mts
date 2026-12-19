@@ -100,3 +100,53 @@ test('item 6: with layout.mts missing, acts the gate does not judge pass as toda
   assert.equal(runCopy(aheadRepo(), 'git push --dry-run origin main').status, 0, 'a push dry run is never gated');
   assert.equal(runCopy(dir, 'git commit --dry-run -m x').status, 0, 'a commit dry run is never gated');
 });
+
+// Task 13 (T7-m1): the two acts that reach the gate by another door than a Bash `git commit` - a git server's `git_commit` (judged as a
+// commit in the repo it names) and a forge merge - meet the same refusal.
+function runCopyTool(dir: string, tool_name: string, tool_input: Record<string, unknown>, extra: Record<string, unknown> = {}) {
+  return legacyBlock(spawnSync(process.execPath, [GUARD], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'nl', tool_name, tool_input, cwd: dir, transcript_path: TYPED, ...extra }),
+    cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, NL_RUN: String(++n) } }));
+}
+const blockRows = (dir: string) => {
+  const folder = path.join(dir, '.alfred', 'docs', 'hook-blocks');
+  return fs.existsSync(folder) ? fs.readdirSync(folder).flatMap((f) => fs.readFileSync(path.join(folder, f), 'utf8').split('\n').filter(Boolean).map((row) => JSON.parse(row))) : [];
+};
+
+test('with layout.mts missing, an MCP git_commit and gh pr merge are refused with the update route', () => {
+  const dir = repoWith('trivial');
+  const commit = runCopyTool(dir, 'mcp__git__git_commit', { repo_path: dir, message: 'x' });
+  assert.equal(commit.status, 2, String(commit.stderr));
+  assert.match(String(commit.stderr), REFUSAL, 'the MCP commit');
+  const mergeDir = aheadRepo();
+  const merge = runCopy(mergeDir, 'gh pr merge 1 --merge');
+  assert.equal(merge.status, 2, String(merge.stderr));
+  assert.match(String(merge.stderr), REFUSAL, 'the forge merge');
+  // the branch that refused each is the layout one, not a receipt or a stage read that happens to fail too
+  assert.ok(blockRows(dir).some((r) => r.detail?.branch === 'layout-missing'), 'the MCP commit wrote the layout-missing block row');
+  assert.ok(blockRows(mergeDir).some((r) => r.detail?.branch === 'layout-missing'), 'the merge wrote the layout-missing block row');
+  assert.equal(runCopyTool(dir, 'mcp__git__git_add', { repo_path: dir, files: ['a.txt'] }).status, 0, 'control: an add commits nothing and passes');
+});
+
+// Task 13 (T7-m2): a commit in a scratch place - a checkout other than the project's own, on a detached HEAD, under the temp dir -
+// needs no receipt while the install is whole (entryRun7 exits 0 there; the staged scan has already run). With no layout.mts the gate
+// refuses every commit it judges before that exit (refuseNoLayout, ahead of entryRun6/7/8), so a scratch commit is refused too: the
+// gate cannot read its receipts or ledgers, and a broken install is not told apart from a scratch run.
+test('with layout.mts missing, a scratch commit (temp dir, detached HEAD) is refused too', () => {
+  const project = repoWith('trivial');
+  const scratch = repoWith('feature');
+  git(scratch, 'commit', '-qm', 'second');
+  fs.writeFileSync(path.join(scratch, 'b.txt'), 'more\n');
+  git(scratch, 'add', '-A');
+  git(scratch, 'checkout', '-q', '--detach');
+  assert.equal(git(scratch, 'symbolic-ref', '-q', 'HEAD').status, 1, 'the scratch repo sits on a detached HEAD');
+  const from = (guard: string) => legacyBlock(spawnSync(process.execPath, [guard], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'nl', tool_name: 'Bash', tool_input: { command: 'git commit -m x' }, cwd: scratch, transcript_path: TYPED }),
+    cwd: scratch, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: project, NL_RUN: String(++n) } }));
+  const whole = from(path.join(HOOKS, 'guard-ungated-commit.js'));
+  assert.equal(whole.status, 0, `control: with the layout beside it the scratch commit passes\n${String(whole.stderr)}`);
+  const r = from(GUARD);
+  assert.equal(r.status, 2, String(r.stderr));
+  assert.match(String(r.stderr), REFUSAL);
+  assert.ok(blockRows(project).concat(blockRows(scratch)).some((row) => row.detail?.branch === 'layout-missing'), 'refused by the layout branch');
+});
