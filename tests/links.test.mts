@@ -69,7 +69,8 @@ test('links: gitState reads a timed-out git call as unknown, at each of its thre
 {
     // A tracked file in an ignored .claude/ (repo()'s default '.claude/\n'): its true answer is 'visible'. Git 2.56 answers
     // check-ignore with 1 for a folder that holds a tracked file, so the second call is stubbed to the 0 that an ignored
-    // folder gets, and the third call, ls-files, runs for real: a failed ls-files must not read as 'ignored'.
+    // folder gets. A failed ls-files must not read as 'ignored': each case below stubs the call that fails, and the last
+    // case lets ls-files run for real against the tracked file.
     const tracked = repo();
     fs.mkdirSync(path.join(tracked, '.claude', 'skills', 'own'), { recursive: true });
     fs.writeFileSync(path.join(tracked, '.claude', 'skills', 'own', 'SKILL.md'), 'x');
@@ -89,10 +90,31 @@ test('links: gitState reads a timed-out git call as unknown, at each of its thre
         assert.strictEqual(n, failAt, `call ${failAt}: the stub was reached`);
         assert.ok(seen.every((t) => t === 5000), `call ${failAt}: ${seen.join(',')}`);
     }
-    // A killed git with no error object (a null status alone) reads the same way.
-    let m = 0;
-    const killed: Runtime = { spawnCommand: (bin, argv, opts) => (++m === 3 ? { status: null, stdout: '' } : m === 2 ? { status: 0, stdout: '' } : rt.spawnCommand(bin, argv, opts)) };
-    assert.strictEqual(links.gitState(path.join(tracked, '.claude', 'skills'), { rt: killed }), 'unknown', 'a null status');
+    const skills = path.join(tracked, '.claude', 'skills');
+    // A killed git with no error object (a null status alone) reads the same way, at the first and the third call.
+    for (const nullAt of [1, 3])
+    {
+        let m = 0;
+        const killed: Runtime = { spawnCommand: (bin, argv, opts) => (++m === nullAt ? { status: null, stdout: '' } : m === 2 ? { status: 0, stdout: '' } : rt.spawnCommand(bin, argv, opts)) };
+        assert.strictEqual(links.gitState(skills, { rt: killed }), 'unknown', `a null status at call ${nullAt}`);
+    }
+    // An ls-files that exits non-zero with empty stdout (128) is a failed read, not an empty answer: never 'ignored'.
+    let k = 0;
+    const failedLs: Runtime = { spawnCommand: (bin, argv, opts) => (++k === 3 ? { status: 128, stdout: '' } : k === 2 ? { status: 0, stdout: '' } : rt.spawnCommand(bin, argv, opts)) };
+    assert.strictEqual(links.gitState(skills, { rt: failedLs }), 'unknown', 'ls-files exit 128');
+    assert.strictEqual(k, 3, 'ls-files was reached');
+    // The first call at 128 is a plain folder outside a repository: 'none', as before.
+    assert.strictEqual(links.gitState(path.join(fresh(), '.claude', 'skills'), { rt }), 'none');
+    // ls-files runs for real on a folder that holds a tracked file (check-ignore stubbed to 0): 'visible'.
+    let r = 0;
+    const realLs: Runtime = { spawnCommand: (bin, argv, opts) => (++r === 2 ? { status: 0, stdout: '' } : rt.spawnCommand(bin, argv, opts)) };
+    assert.strictEqual(links.gitState(skills, { rt: realLs }), 'visible', 'ls-files ran for real');
+    assert.strictEqual(r, 3, 'ls-files was reached');
+    // And an empty ls-files answer with status 0 is still 'ignored'.
+    const empty = repo();
+    let e = 0;
+    const emptyLs: Runtime = { spawnCommand: (bin, argv, opts) => (++e === 2 ? { status: 0, stdout: '' } : rt.spawnCommand(bin, argv, opts)) };
+    assert.strictEqual(links.gitState(path.join(empty, '.claude', 'skills'), { rt: emptyLs }), 'ignored', 'nothing tracked');
 });
 
 test('links: homeOf - the store where the kind is linkable, .claude where git sees it; write false needs the folder', () =>

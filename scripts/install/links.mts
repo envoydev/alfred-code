@@ -64,7 +64,7 @@ function pruneDanglingLinks({ projectRoot, kind, listed, log, report }: { projec
 }
 const copyItem = (from: string, to: string) => { fs.rmSync(to, { recursive: true, force: true }); fs.cpSync(from, to, { recursive: true }); };
 // `none` outside a repository, else git's own word; a tracked file inside makes the folder `visible` (a link would replace
-// a committed path); `unknown` when git cannot be run, fails or is killed by its timeout (an `error` or a null status).
+// a committed path); `unknown` when git cannot be run, fails, exits non-zero at ls-files, or is killed by its timeout (an `error` or a null status).
 export function gitState(dir: string, { rt = runtime }: { rt?: Runtime | undefined } = {}): string
 {
     let at = path.resolve(dir);
@@ -78,7 +78,7 @@ export function gitState(dir: string, { rt = runtime }: { rt?: Runtime | undefin
     if (failed(ignored)) return 'unknown';
     if (ignored.status !== 0) return ignored.status === 1 ? 'visible' : 'unknown';
     const tracked = run(['ls-files', '--', dir]);
-    if (failed(tracked)) return 'unknown';
+    if (failed(tracked) || tracked.status !== 0) return 'unknown';
     return String(tracked.stdout || '').trim() ? 'visible' : 'ignored';
 }
 // Where a project's items of a kind live; a plan run (`write` false) reads the store only once it exists (ruling 5).
