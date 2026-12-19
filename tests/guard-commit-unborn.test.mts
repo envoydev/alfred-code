@@ -410,3 +410,88 @@ test('T4-m4: a staged removal still reads as a removal when cat-file fails', POS
   const bad = gateEnv(dir, 'm4c', tp, stubGit('cat-file', 'fail'), 'git commit -m feat');
   assert.equal(bad.status, 0, bad.stderr);
 });
+
+// Final fix wave (kg-findings, finding 1): the commit gate's count checks and its receipt-time check used to read a git failure that is
+// not a timeout as 'nothing to measure' and skip themselves. A stub `git` that logs each call to `trace` and exits 128 on the Nth call
+// whose argv holds `words` fails ONLY the measuring read, so the guards before it answer as with a healthy git.
+function stubGitTraced(words: string, nth: number): { env: Record<string, string>, trace: string } {
+  const bin = fs.mkdtempSync(path.join(TMP, 'stub-'));
+  const count = path.join(bin, 'count');
+  const trace = path.join(bin, 'trace');
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\necho "$*" >> "${trace}"\ncase " $* " in *" ${words} "*) n=$(cat "${count}" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "${count}"; [ $n -eq ${nth} ] && exit 128;; esac\nexec "${REAL_GIT}" "$@"\n`, { mode: 0o755 });
+  return { env: { PATH: `${bin}${path.delimiter}${process.env.PATH}` }, trace };
+}
+const MEASURE = '--numstat -z'; // the call `measure` makes for the files a commit takes in (`diff --cached --numstat -z`); the bar's own read spells `-z` first
+// An unborn repository with a.txt, b.txt and c.txt (prose, which the receipt-time check skips) and d.js staged (4 files), a reviewed transcript and a typed receipt; `edit` rewrites the receipt before the gate reads it.
+function overCountSetup(name: string, extra: string[], edit: (text: string) => string): { dir: string, tp: string } {
+  const { dir } = unbornWith3Files();
+  const tp = reviewedTranscript(dir, name, 10);
+  for (const f of ['a.txt', 'b.txt', 'c.txt']) touch(path.join(dir, f), 30);
+  fs.writeFileSync(path.join(dir, 'd.js'), forty()); touch(path.join(dir, 'd.js'), 30);
+  git(dir, 'add', 'd.js');
+  const r = spawnSync(process.execPath, [HELPER, 'commit', '--verified', 'task-verify-code over the change', '--authorized', 'commit it', '--probe', 'npm test 12/12', '--format', 'npx prettier --check', '--findings', 'none', ...extra],
+    { cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir } });
+  assert.equal(r.status, 0, r.stderr);
+  const file = receiptFile(dir);
+  fs.writeFileSync(file, edit(fs.readFileSync(file, 'utf8')));
+  return { dir, tp };
+}
+// How many calls with `words` a healthy run makes, from the trace of a run that fails none.
+const callsWith = (trace: string, words: string) => fs.readFileSync(trace, 'utf8').split('\n').filter((l) => ` ${l} `.includes(` ${words} `)).length;
+const GIT_FAILED = /could not be measured here - git failed/;
+
+test('final wave F1: a spec: count under what the commit takes in is refused when the measuring git read fails without a timeout', POSIX, () => {
+  const { dir, tp } = overCountSetup('f1a', [], (t) => t.replace(/^spec: \d+ files?/m, 'spec: 3 files'));
+  const probe = stubGitTraced(MEASURE, 0); // never fails: the trace says which call is which
+  const plain = gateEnv(dir, 'f1a', tp, probe.env, 'git commit -m feat');
+  assert.equal(plain.status, 2, plain.stderr);
+  assert.match(plain.stderr, /claims 3 file\(s\) but this commit takes in 4/, 'with git answering, the count refuses');
+  assert.equal(callsWith(probe.trace, MEASURE), 2, 'a refused healthy run reads the files twice: the bar, then the spec: count it refuses at - so call 2 is that site');
+  const stub = stubGitTraced(MEASURE, 2);
+  const r = gateEnv(dir, 'f1a', tp, stub.env, 'git commit -m feat');
+  assert.ok(callsWith(stub.trace, MEASURE) >= 2, 'the stub reached call 2, the one it fails');
+  assert.equal(r.status, 2, `a failed measuring read let the over-count commit through: ${r.stderr}`);
+  assert.match(r.stderr, GIT_FAILED);
+  assert.match(r.stderr, /spec: count/);
+});
+
+test('final wave F1: a security: over <N> files count under what the commit takes in is refused when the measuring git read fails without a timeout', POSIX, () => {
+  const { dir, tp } = overCountSetup('f1b', ['--security', 'auth ok, secrets ok, injection ok, data-access n/a'], (t) => t.replace(/over \d+ files?/, 'over 3 files'));
+  const probe = stubGitTraced(MEASURE, 0);
+  const plain = gateEnv(dir, 'f1b', tp, probe.env, 'git commit -m feat');
+  assert.equal(plain.status, 2, plain.stderr);
+  assert.match(plain.stderr, /security: covered 3 file\(s\) but this commit takes in 4/, 'with git answering, the security count refuses');
+  assert.equal(callsWith(probe.trace, MEASURE), 3, 'a refused healthy run reads the files three times: the bar, the spec: count, then the security count it refuses at - so call 3 is that site');
+  const stub = stubGitTraced(MEASURE, 3);
+  const r = gateEnv(dir, 'f1b', tp, stub.env, 'git commit -m feat');
+  assert.ok(callsWith(stub.trace, MEASURE) >= 3, 'the stub reached call 3, the one it fails');
+  assert.equal(r.status, 2, `a failed measuring read let the under-counted security half through: ${r.stderr}`);
+  assert.match(r.stderr, GIT_FAILED);
+  assert.match(r.stderr, /security: count/);
+});
+
+test('final wave F1: the receipt-time check refuses when the measuring git read fails without a timeout, under a carried review', POSIX, () => {
+  const { dir, tp } = overCountSetup('f1c', ['--carried', 'cycle-1, reviewed 2026-12-01'], (t) => t);
+  touch(path.join(dir, 'd.js'), -10); // d.js is edited 10 minutes AFTER the receipt was written
+  const probe = stubGitTraced(MEASURE, 0);
+  const plain = gateEnv(dir, 'f1c', tp, probe.env, 'git commit -m feat');
+  assert.equal(plain.status, 2, plain.stderr);
+  assert.match(plain.stderr, /d\.js changed after this receipt was written/, 'with git answering, the later edit refuses');
+  assert.equal(callsWith(probe.trace, MEASURE), 3, 'a refused healthy run reads the files three times: the bar, the spec: count, then the receipt-time check it refuses at - so call 3 is that site');
+  const stub = stubGitTraced(MEASURE, 3);
+  const r = gateEnv(dir, 'f1c', tp, stub.env, 'git commit -m feat');
+  assert.ok(callsWith(stub.trace, MEASURE) >= 3, 'the stub reached call 3, the one it fails');
+  assert.equal(r.status, 2, `a failed measuring read skipped the receipt-time check: ${r.stderr}`);
+  assert.match(r.stderr, GIT_FAILED);
+  assert.match(r.stderr, /receipt/);
+});
+
+test('final wave F1: a timeout in the measuring read still refuses through the retry text, not the named problem', POSIX, () => {
+  const { dir, tp } = overCountSetup('f1d', [], (t) => t.replace(/^spec: \d+ files?/m, 'spec: 3 files'));
+  const bin = fs.mkdtempSync(path.join(TMP, 'stub-'));
+  const count = path.join(bin, 'count');
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" ${MEASURE} "*) n=$(cat "${count}" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "${count}"; [ $n -eq 2 ] && kill -9 $$;; esac\nexec "${REAL_GIT}" "$@"\n`, { mode: 0o755 });
+  const r = gateEnv(dir, 'f1d', tp, { PATH: `${bin}${path.delimiter}${process.env.PATH}` }, 'git commit -m feat');
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, RETRY);
+});

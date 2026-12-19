@@ -425,7 +425,7 @@ export function measure(ctx: UngatedCommitContext, scope: Scope | null, base = '
 // moves the index some other way - `git rm`, `git mv`, `git stash pop`, ...), and when named paths resolve to
 // nothing while the tree is dirty - a set the guard could not place, never an empty commit. An unborn HEAD throws, as
 // `git diff HEAD` always did. Its callers each meet that throw their own way: judgeReceipt's answered: check refuses the receipt,
-// the count checks and the receipt-mtime check read nothing, batchProblem keeps the commits alone, and barSet measures the first commit against the empty tree (`barBase`);
+// the count checks and the receipt-mtime check refuse the act as unmeasured, batchProblem keeps the commits alone, and barSet measures the first commit against the empty tree (`barBase`);
 // editedAfterReview and changedSince read it through `commitSetFromBar`, which measures an unborn HEAD against the empty tree, so only another git failure reaches their callers.
 // A command with no commit in it measures the whole tree here, though no publish check asks it to.
 export function commitSet(ctx: UngatedCommitContext) {

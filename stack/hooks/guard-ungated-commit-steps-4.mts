@@ -194,7 +194,12 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   if (claimed) {
     let actual = 0;
     let opaque = '';
-    try { const cs = takenIn(); actual = cs.count; opaque = cs.opaqueWord || ''; } catch (e) { if (ctx.gitTimedOut(e)) throw e; actual = 0; }
+    try { const cs = takenIn(); actual = cs.count; opaque = cs.opaqueWord || ''; } catch (e) {
+      // A timeout refuses the act through the caller. Any other failure (a buffer past its cap, a missing object, exit 128) leaves the count unmeasured: refuse, never skip the over-count check.
+      if (ctx.gitTimedOut(e)) throw e;
+      r.problem = 'the files this commit takes in could not be measured here - git failed, so the spec: count cannot be held to them; run the commit again, and if this refusal repeats, check that git runs in this repository';
+      return r;
+    }
     if (actual && Number(claimed[1]) < actual) {
       // U26c: a path word built when the command runs (`${=G1}`, `$F`) cannot be read here, so the count is the whole tree
       const how = opaque ? ` - \`${opaque.slice(0, 60)}\` is built when the command runs, so the gate counts the whole uncommitted tree; name the paths literally`
@@ -238,7 +243,11 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     const secOver = /\bover\s+(\d+)\s*files?\b/i.exec(field('security') || '');
     if (secOver) {
       let actual = 0;
-      try { actual = takenIn().count; } catch (e) { if (ctx.gitTimedOut(e)) throw e; actual = 0; }
+      try { actual = takenIn().count; } catch (e) {
+        if (ctx.gitTimedOut(e)) throw e;
+        r.problem = 'the files this commit takes in could not be measured here - git failed, so the security: count cannot be held to them; run the commit again, and if this refusal repeats, check that git runs in this repository';
+        return r;
+      }
       if (actual && Number(secOver[1]) < actual) {
         r.problem = `security: covered ${secOver[1]} file(s) but this commit takes in ${actual} - the security half reads the FULL change set, untracked files included`;
         return r;
@@ -257,7 +266,11 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
           try { m = fs.statSync(path.resolve(set.top || ctx.gitTop || ctx.root, f)).mtimeMs; } catch { continue; }
           if (m > opts.receiptMtimeMs + 2000) later.push(f);
         }
-      } catch (e) { if (ctx.gitTimedOut(e)) throw e; /* unreadable: nothing judged */ }
+      } catch (e) {
+        if (ctx.gitTimedOut(e)) throw e;
+        r.problem = 'the files this commit takes in could not be measured here - git failed, so the receipt time cannot be held against them; run the commit again, and if this refusal repeats, check that git runs in this repository';
+        return r;
+      }
       if (later.length) {
         r.problem = `${later.slice(0, 3).join(', ')}${later.length > 3 ? ` and ${later.length - 3} more` : ''} changed after this receipt was written - the review never saw that version; review the delta again (the same reviewer) and rewrite the receipt`;
         return r;
