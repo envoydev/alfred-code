@@ -1031,8 +1031,9 @@ test('auto-mode Stop: the run is sent back until its close deletes the run marke
     const held = stop('r1');
     assert.strictEqual(held.status, 2, 'a turn ending between steps is sent back');
     assert.match(held.stderr, /auto-run is on and its run is not closed/);
-    assert.match(held.stderr, /While the user is away \(no typed prompt in the last 10 minutes\) take each stop's \(Recommended\) option; while they are at the terminal put each ask to them\./,
-        'the hold note takes the Recommended option only while the user is away');
+    assert.match(held.stderr, /Take each stop's \(Recommended\) option and decide what you can yourself; an act that needs the user's word is left undone and listed under 'Left for you', never put as an ask\./,
+        'the hold note takes the Recommended option and parks the rest, whether or not the user is here');
+    assert.doesNotMatch(held.stderr, /put each ask to them|put that ask once now|waits for you\./, 'the hold note orders no ask');
     assert.doesNotMatch(held.stderr, /now, taking each stop's/, 'no unconditional pick is left in the hold note');
     assert.match(held.stderr, /the hook then removes \S*AUTO-RUN-r1, which ends this run/);
     // the continuation with no tool call since: the run can only wait or ask - it ends its turn
@@ -2961,7 +2962,7 @@ test('auto-run contract: one ask covers a listed series of outward acts', () =>
     assert.ok(said.includes('never push, merge, deploy or send anything out, unless the user\'s own pick in this run approved that exact act (the series rule in (1))'), 'clause (3) names the pick');
 });
 
-test('auto-continue hold names an unapproved outward act and puts its ask once', () =>
+test('auto-continue hold names an unapproved outward act and leaves it for the close', () =>
 {
     const p = project();
     const t = transcript();
@@ -2970,7 +2971,7 @@ test('auto-continue hold names an unapproved outward act and puts its ask once',
     const held = run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'sr2', cwd: p.root, transcript_path: t,
         last_assistant_message: 'Stage 2 of 4 is done; stage 3 starts next.' }, { CLAUDE_PROJECT_DIR: p.root });
     assert.strictEqual(held.status, 2);
-    assert.ok(folded(held.stderr).includes('an outward act (push, publish, post, send) they have not approved, whether its ask is open or was answered in words - put that ask once now (for a series, one ask covering the rest of it) and end the turn on it; never restate it in prose.'), held.stderr);
+    assert.ok(folded(held.stderr).includes('an outward act (push, publish, post, send) they have not approved, whether its ask is open or was answered in words - leave it undone and list it under \'Left for you\' in the close (for a series, one line covering the rest of it), go on with the steps that do not depend on it, and never restate it in prose.'), held.stderr);
 });
 
 test('mode-auto-run skill and the mode command carry the series rule', () =>

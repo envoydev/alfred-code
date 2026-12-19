@@ -341,6 +341,8 @@ if (ctx.payload.hook_event_name === 'Stop') {
   // per run marker, and the AUTO_CONTINUE_CAP-th Stop passes with one `auto-continue-cap` row (audit 2026-10-14 HK05, the
   // user's ruling: 50); a new marker counts from 0 again.
   const autoStamp = ctx.payload.agent_id ? null : ctx.stampOf(ctx.payload);
+  // a live auto-run stamp for this session, no typed stop and no plugin walk: the holds then say decide or park, never ask (D1.3)
+  const autoHolds = (): boolean => !!(autoStamp && autoStamp.live && autoStamp.session && /^AUTO\b/.test(autoStamp.first)) && !runStoppedNow(ctx, ctx.payload) && !ctx.pluginWalk(ctx.payload);
   const autoMarker = autoStamp && autoStamp.live && autoStamp.session && /^AUTO\b/.test(autoStamp.first) ? ctx.runMarkerOf(ctx.payload) : null;
   let markerStat = null;
   try { markerStat = autoMarker ? fs.statSync(autoMarker) : null; } catch { markerStat = null; }
@@ -380,10 +382,10 @@ if (ctx.payload.hook_event_name === 'Stop') {
   }
   stopRun11(ctx, answeredReadOnly, openQuestion);
   if (ctx.doneClose && !proseAsk(ctx, ctx.tail)) {
-    stopRun12(ctx, !!(autoStamp && autoStamp.live && autoStamp.session && /^AUTO\b/.test(autoStamp.first)) && !runStoppedNow(ctx, ctx.payload) && !ctx.pluginWalk(ctx.payload));
+    stopRun12(ctx, autoHolds());
     process.exit(2); // guard-ask: Stop hold
   }
-  stopRun13(ctx);
+  stopRun13(ctx, autoHolds());
   process.exit(2); // guard-ask: Stop hold
 }
 

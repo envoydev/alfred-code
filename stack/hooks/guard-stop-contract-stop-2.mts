@@ -155,13 +155,17 @@ export function stopRun12(ctx: StopContractContext, autoOn: boolean): void {
   );
 }
 
-export function stopRun13(ctx: StopContractContext): void {
+const PROSE_AUTO_TEXT = 'Auto-run is on: this turn ends on a question. Decide it and go on with the work, or leave the act that needs the user\'s word undone and list it under \'Left for you\' in the close - never put it as an ask.';
+
+// Under auto-run (`autoOn`) the hold says decide or park: an ask would only be answered or parked by the ask route (D1.3).
+export function stopRun13(ctx: StopContractContext, autoOn: boolean): void {
   if (askRefusedThisTurn(ctx)) {
     ledgerRow(ctx, { tool: '', mode: 'probe', kind: 'prose-after-refused-ask', reason: 'probe: two asks this turn refused by a hook, then a prose question - logged, not held' });
     process.exit(0);
   }
   blockDetail(ctx, proseAsk(ctx, ctx.tail) ? 'prose-ask' : 'ends-on-question',
     proseAskMatch(ctx.tail) || ctx.tail.trim().slice(-80));
+  if (autoOn) { process.stderr.write(PROSE_AUTO_TEXT); return; }
   // The fresh-session cue used to be the literal '~150k tokens per message' - a number that is only
   // this session's trigger on a 200k window. On a 1M one the real trigger is 400,000, so two re-asks
   // measured at 267k and 352k were told to add an option the mechanism did not want (and correctly

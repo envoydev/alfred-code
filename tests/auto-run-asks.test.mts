@@ -507,3 +507,31 @@ test('stopRun12 without auto-run keeps its text', () =>
     assert.ok(r.stderr.includes('through ONE AskUserQuestion call'), r.stderr);
     assert.ok(!r.stderr.includes('Auto-run is on'), r.stderr);
 });
+
+// D1.3 (the prose twin of stopRun12): a turn that ends on a decision-shaped question in prose is told to decide or park under a live stamp, never
+// to re-emit it as an ask; without a stamp the hold keeps its ask text. Synthetic reply.
+const PROSE_REPLY = 'Two layouts fit the table: a flat one or a nested one. Which layout do you prefer?';
+const PROSE_AUTO = 'Auto-run is on: this turn ends on a question. Decide it and go on with the work, or leave the act that needs the user\'s word undone and list it under \'Left for you\' in the close - never put it as an ask.';
+function stopProse(p: Project, sid: string, t: string): { stderr: string; status: number | null }
+{
+    return spawnSync(process.execPath, [HOOK], { encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'Stop', session_id: sid, cwd: p.root, transcript_path: t, last_assistant_message: PROSE_REPLY }),
+        env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: p.logDir, CLAUDE_PROJECT_DIR: p.root } });
+}
+
+test('stopRun13 under auto-run says decide or park, never re-ask', () =>
+{
+    const p = live('s13a');
+    const r = stopProse(p, 's13a', typedAgo());
+    assert.strictEqual(r.status, 2, r.stderr);
+    assert.strictEqual(r.stderr.trim(), PROSE_AUTO);
+    assert.ok(rowsOf(p, 's13a').some((x) => /prose-ask|ends-on-question/.test(JSON.stringify(x))), 'the block row is still written');
+});
+
+test('stopRun13 without auto-run keeps its ask text', () =>
+{
+    const p = project();
+    const r = stopProse(p, 's13b', typedAgo());
+    assert.strictEqual(r.status, 2, r.stderr);
+    assert.ok(r.stderr.includes('Re-emit the pending decision as ONE AskUserQuestion call'), r.stderr);
+    assert.ok(!r.stderr.includes('Auto-run is on'), r.stderr);
+});
