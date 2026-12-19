@@ -9,6 +9,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { foreignWords, isolateHookSuite } from '../scripts/hook-test-env.mts';
 import { autoStamp, nextId, transcript as fixtureTranscript } from './auto-run-fixture.mts';
+import { approvalClause } from '../stack/hooks/guard-stop-contract-patterns.mts';
 
 isolateHookSuite();
 
@@ -583,15 +584,32 @@ const PARKED_APPROVALS: Array<[string, string, string]> = [
     ['Approve the plan? It is ready \u2014 commit it now.', 'twentyfive', COMMIT_WHY],
     ['Approve the plan? It is ready (commit it now).', 'twentysix', COMMIT_WHY],
     ['Approve the plan? The agent will commit it.', 'twentyseven', COMMIT_WHY],
+    // fix round 4: the tail is cut only when it holds letters, digits, spaces, commas, apostrophes and sentence ends, and its act word is a
+    // third-person, passive or plural-noun form - any other character or form keeps the whole question
+    ['Approve the plan? It is ready -- commit it now.', 'twentyeight', COMMIT_WHY],
+    ['Approve the plan? It is ready but commit it now.', 'twentynine', COMMIT_WHY],
+    ['Approve the plan? It is ready / commit it now.', 'thirty', COMMIT_WHY],
+    ['Approve the plan? It is ready [commit it now].', 'thirtyone', COMMIT_WHY],
+    ['Approve the plan? It is ready -commit it now.', 'thirtytwo', COMMIT_WHY],
+    ['Approve the plan? The agent should commit it.', 'thirtythree', COMMIT_WHY],
+    ['Approve the plan? The run is going to commit it.', 'thirtyfour', COMMIT_WHY],
+    ['Approve the plan? It is ready to commit now.', 'thirtyfive', COMMIT_WHY],
+    ['Approve the plan? It is ready but you commit it now.', 'thirtysix', COMMIT_WHY],
+    ['Approve the plan? It is ready and commit it now.', 'thirtyseven', COMMIT_WHY],
+    ['Approve the plan? It is ready then commit it.', 'thirtyeight', COMMIT_WHY],
+    ['Approve the plan? It is ready \u2013 commit it now.', 'thirtynine', COMMIT_WHY],
 ];
 test('D1.2: an approval whose question names a push, a commit or a PR is parked', () =>
 {
+    const notParked: string[] = [];
     for (const [question, id, why] of PARKED_APPROVALS)
     {
         const sid = `d12p-${id}`;
         const p = live(sid);
-        assertParked(p, sid, send(p, sid, [q(question, [APPROVE, 'Not yet'])], typedAgo()), why);
+        try { assertParked(p, sid, send(p, sid, [q(question, [APPROVE, 'Not yet'])], typedAgo()), why); }
+        catch { notParked.push(question); }
     }
+    assert.deepStrictEqual(notParked, []);
 });
 
 test('D1.2: a doubled-mark approval under a commit question is parked', () =>
@@ -614,6 +632,7 @@ test('D1.2: an approval whose commit word comes only after its approve clause is
         ['The plan scored 60/100 (level 90). Build it?', 'c', [{ label: APPROVE, description: 'build the plan as written' }, { label: 'Revise first', description: 'removes the weak tasks and grades again' }]],
         ['Approve the spec? Its tasks commit one by one.', 'd', [{ label: APPROVE, description: 'd' }, { label: 'Not yet', description: 'd' }]],
         ['Is the design right? Each step is committed when it passes.', 'e', [{ label: 'Approve the design (Recommended)', description: 'd' }, { label: 'Not yet', description: 'd' }]],
+        ['Approve the plan? The run commits it now.', 'f', [{ label: APPROVE, description: 'd' }, { label: 'Not yet', description: 'd' }]],
     ];
     const notAnswered: string[] = [];
     for (const [question, id, options] of cases)
@@ -639,4 +658,14 @@ test('D1.2: what stays parked beside a plan approval - a bare commit question, a
     assertParked(push, 'd12h', send(push, 'd12h', [q('Approve the plan?', ['Approve and push (Recommended)', 'Not yet'])], typedAgo()), OUTWARD_WHY);
     const wait = live('d12i');
     assertParked(wait, 'd12i', send(wait, 'd12i', [q('waits for you: approve the plan and commit it?', [APPROVE, 'Not yet'])], typedAgo()), COMMIT_WHY);
+});
+
+test('D1.2: a tail of 20,000 spaces after the approve clause is read in linear time', () =>
+{
+    const question = `Approve the plan?${' '.repeat(20000)}It commits each task.`;
+    const started = performance.now();
+    const cut = approvalClause(question);
+    const ms = performance.now() - started;
+    assert.strictEqual(cut, 'Approve the plan?');
+    assert.ok(ms < 100, `approvalClause took ${ms.toFixed(1)} ms`);
 });

@@ -298,16 +298,23 @@ export const APPROVE_WORD_RE = /\bapprov(?:e|es|ed|al)\b/i;
 export const isPlanApproval = (question: string, label: string): boolean => APPROVE_LABEL_RE.test(label) && APPROVE_OBJECT_RE.test(`${question} ${label}`);
 // The commit words a question holds AFTER its own approve ask ('Approve the plan? It commits each task.') describe the plan, not the act asked, so the
 // consent read takes the question up to its first '?' - but only when the clause that ends there (its last sentence, cut at ',', ';', ':' and ' - ')
-// itself holds a plan word or an approve word, and EVERY clause after it that holds a commit, push, merge or land stem passes all three tests of an
-// allow-list (it fails closed): it opens with a third-person subject, holds no first-person pronoun and holds no 'will', 'shall' or ''ll'. So
-// 'Shall I commit it too?', 'Please commit it.', 'Committing it now.', 'It is ready and I commit it now.' and 'The agent will commit it.' keep the whole
-// question, and 'Ready? Commit the plan.' and 'Plan done. OK? Commit it now.' cut nothing. A '?' inside a path or URL ('plan.md?id=1') ends no clause.
+// itself holds a plan word or an approve word, and the tail after the '?' passes a strict allow-list that fails closed (fix round 4):
+// - the tail holds only letters, digits, spaces, commas, apostrophes and sentence ends; any other character (a dash, a slash, a bracket, a colon,
+//   a quote) keeps the whole question;
+// - each tail clause (split at sentence ends, ',', ' and ', ' so ', ' then ', ' but ') that holds a commit, push, merge or land stem opens with It,
+//   Its, Each, Every, The, This or These, holds no I, we, me, us, my, our, you or your, and holds the act word only as 'commits' / 'pushes' /
+//   'merges' / 'lands', a passive ('is committed', 'gets pushed', 'was then merged') or after a plural noun ('Its tasks commit').
+// So 'Commit it now.', 'It is ready to commit now.', 'The agent should commit it.' and 'It is ready -- commit it now.' keep the whole question, and
+// 'Ready? Commit the plan.' cuts nothing. A '?' inside a path or URL ('plan.md?id=1') ends no clause. Every regex here is linear in the tail.
 export const QUESTION_MARK_END_RE = /\?(?=\s|$)/;
-export const TAIL_CLAUSE_SPLIT_RE = /\s+-\s+|[,;:()\u2014\u2013]|\s+(?:and|so|then)\s+/i;
+export const TAIL_OTHER_CHAR_RE = /[^A-Za-z0-9 \t\r\n,'.!?]/;
+export const TAIL_CLAUSE_SPLIT_RE = /,|\s(?:and|so|then|but)\s/i;
 export const TAIL_ACT_WORD_RE = /\b(?:commit|push|merg|land)\w*/i;
 export const TAIL_SUBJECT_OPEN_RE = /^\s*(?:it|its|each|every|the|this|these)\b/i;
-export const TAIL_FIRST_PERSON_RE = /\b(?:I|we|me|us|my|our)\b/i;
-export const TAIL_MODAL_RE = /\b(?:will|shall)\b|'ll\b/i;
+export const TAIL_PERSON_RE = /\b(?:I|we|me|us|my|our|you|your)\b/i;
+export const TAIL_ACT_FORM_RE = /\b(?:commits|pushes|merges|lands)\b|\b(?:is|are|was|were|be|been|get|gets|got)\s+(?:\w+\s+)?(?:committed|pushed|merged|landed)\b|\b\w+s\s+(?:commit|push|merge|land)\b/gi;
+const describes = (clause: string): boolean => !TAIL_ACT_WORD_RE.test(clause)
+    || (TAIL_SUBJECT_OPEN_RE.test(clause) && !TAIL_PERSON_RE.test(clause) && !TAIL_ACT_WORD_RE.test(clause.replace(TAIL_ACT_FORM_RE, ' ')));
 export function approvalClause(question: string): string
 {
     const mark = QUESTION_MARK_END_RE.exec(question);
@@ -317,9 +324,9 @@ export function approvalClause(question: string): string
     const lastSentence = upToMark.split(SENTENCE_SPLIT_RE).pop() ?? '';
     const lastClause = lastSentence.split(AUTO_CLAUSE_SPLIT_RE).pop() ?? '';
     if (!APPROVE_OBJECT_RE.test(lastClause) && !APPROVE_WORD_RE.test(lastClause)) return question;
-    const tailClauses = question.slice(end).split(SENTENCE_SPLIT_RE).flatMap((sentence) => sentence.split(TAIL_CLAUSE_SPLIT_RE));
-    const describes = (clause: string): boolean => !TAIL_ACT_WORD_RE.test(clause)
-        || (TAIL_SUBJECT_OPEN_RE.test(clause) && !TAIL_FIRST_PERSON_RE.test(clause) && !TAIL_MODAL_RE.test(clause));
+    const tail = question.slice(end);
+    if (TAIL_OTHER_CHAR_RE.test(tail)) return question;
+    const tailClauses = tail.split(SENTENCE_SPLIT_RE).flatMap((sentence) => sentence.split(TAIL_CLAUSE_SPLIT_RE));
     return tailClauses.every(describes) ? upToMark : question;
 }
 // A decide ask has the run take the act itself, so a question or option that names a deletion or an overwrite parks instead (the decide gate).
