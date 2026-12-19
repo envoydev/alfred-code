@@ -12,6 +12,7 @@ import * as library from '../scripts/install/library.mts';
 import { GENERATED_RULES, RULE_EXCLUDE } from '../scripts/install/selection.mts';
 import { seedRun, POSIX_ONLY, outAt } from '../scripts/seed-sandbox.mts';
 import { SHIPPED, SEL, UPDATE, GENERATED, NOW, body, rulesOf, stampOf, snap, makeOld } from './install-rules-rename-fixture.mts';
+import { hashItem, write, skill } from './install-renames-fixture.mts';
 
 test('a fresh install writes only alfred-* rule names, in the tree and in the stamp', POSIX_ONLY, () =>
 {
@@ -44,10 +45,10 @@ for (const scope of ['project', 'user', 'local'])
         assert.strictEqual(r.files['baseline-project-notes.md'], 'my own project rule\n', "the user's own baseline-project- file was moved or touched");
         assert.strictEqual(r.files['project-code-style.md'], body('code-style'));
         assert.ok(!/not found in the stack source|drift|unlisted/.test(out), `noise from the update: ${out}`);
-        assert.ok(/rule pruned \(retired upstream\): baseline-git\.md/.test(out), `no prune line: ${out}`);
+        assert.ok(/renamed: rule baseline-git -> alfred-preferences/.test(out) && !/rule pruned.*baseline-git\.md/.test(out), `no renamed line in place of the prune line: ${out}`);
         assert.ok(!('baseline-memory.md' in r.files) && !('alfred-memory.md' in r.files), 'a memory rule survived');
         assert.ok(!('baseline-memory' in r.stamp) && !('alfred-memory' in r.stamp), 'the stamp still names a memory rule');
-        assert.ok(/rule pruned \(retired upstream\): baseline-memory\.md/.test(out), `no memory prune line: ${out}`);
+        assert.ok(/renamed: rule baseline-memory -> alfred-memory/.test(out) && !/rule pruned.*baseline-memory\.md/.test(out), `no memory renamed line in place of the prune line: ${out}`);
         assert.ok(/alfred-project-awareness\.md/.test(out), `no move line: ${out}`);
     });
 }
@@ -111,7 +112,7 @@ for (const [label, unstamp] of [['a garbled library-rules line', (t: string) => 
         for (const n of [...SHIPPED.filter((x) => x !== 'security'), 'memory']) assert.ok(!(`baseline-${n}.md` in r.files), `baseline-${n}.md survived: ${outs[1]}`);
         assert.strictEqual(r.files['baseline-security.md'], '# My own security notes\n', 'a copy that opens otherwise is the project\'s');
         assert.match(outAt(outs, 1), /!! rule kept: baseline-security\.md.*yours/, 'the kept copy is named');
-        assert.match(outAt(outs, 1), /rule pruned \(retired upstream\): baseline-git\.md/, outs[1]);
+        assert.match(outAt(outs, 1), /renamed: rule baseline-git -> alfred-preferences/, outs[1]);
         assert.strictEqual(r.files['baseline-mine.md'], 'my own rule\n', 'a retired-looking name with no successor is never touched');
         assert.strictEqual(r.files['alfred-project-awareness.md'], body('run-book'));
     });
@@ -168,4 +169,63 @@ test('the generated set is named, never a prefix: no shipped rule takes a genera
         assert.ok(!RULE_EXCLUDE.test(f.replace(/\.md$/, '')), `${f} is a shipped rule under a generated name`);
     for (const n of [...Object.values(NOW), 'project-code-style', ...GENERATED.map((g) => `alfred-project-${g}`)]) assert.ok(RULE_EXCLUDE.test(n), n);
     for (const n of ['alfred-memory', 'alfred-project-notes', 'alfred-navigation']) assert.ok(!RULE_EXCLUDE.test(n), `${n} is not generated`);
+});
+
+// D5.3: one log line per file. A rename the read-back meets first is owed, the prune says it in place of its `pruned` line, and
+// a file the prune keeps gets its `kept` line alone. A pick with no old file on disk gets its one line from the flush.
+const linesOf = (out: string, re: RegExp): string[] => out.split('\n').filter((l) => re.test(l));
+const LISTING = JSON.stringify(['alfred-code', 'serena', 'context7', 'memory'].map((n) => ({ id: `${n}@envoydev`, version: '2.0.0', scope: 'project', enabled: true })));
+
+test('an install over a 3.26-shaped tree logs each renamed or kept file once', POSIX_ONLY, () =>
+{
+    const { outs } = seedRun(['install', 'update'], SEL, {
+        args: [[], UPDATE()],
+        each: (repo, i) =>
+        {
+            if (i !== 0) return;
+            makeOld(repo);
+            // A hook copy under a retired name that is renamed, one that is only retired, both the user's: the stamp records neither.
+            write(repo, '.claude/hooks/guard-answer.js', '// my own hook\n');
+            write(repo, '.claude/hooks/monitor-session.js', '// my other hook\n');
+        },
+    });
+    const out = outAt(outs, 1);
+    for (const [old, now] of [['baseline-interaction', 'alfred-interaction'], ['baseline-security', 'alfred-security'], ['baseline-git', 'alfred-preferences']] as const)
+    {
+        assert.strictEqual(linesOf(out, new RegExp(`renamed: rule ${old} -> ${now}$`)).length, 1, `${old}: one renamed line\n${out}`);
+        assert.strictEqual(linesOf(out, new RegExp(`rule pruned.*: ${old}\\.md`)).length, 0, `${old}: no pruned line beside it\n${out}`);
+    }
+    assert.strictEqual(linesOf(out, /hook kept: guard-answer\.js/).length, 1, `the kept renamed hook: one line\n${out}`);
+    assert.strictEqual(linesOf(out, /renamed: hook guard-answer\b/).length, 0, `a kept hook is no rename\n${out}`);
+    assert.strictEqual(linesOf(out, /hook kept: monitor-session\.js/).length, 1, `the kept retired hook: one line\n${out}`);
+});
+
+test('a renamed skill pick with its old copy on disk logs one renamed line and no pruned line', POSIX_ONLY, () =>
+{
+    const old = 'project-stack-usage-analyzer'; // legacy: an older install's name
+    const { result: r, outs } = seedRun('update', 'skill markdown-style\n', {
+        plugins: LISTING, args: ['--installed-only'],
+        prepare: (repo) =>
+        {
+            write(repo, '.claude/rules/alfred-interaction.md');
+            write(repo, `.claude/skills/${old}/SKILL.md`, skill(old));
+            write(repo, '.claude/alfred-code.stamp', `version: 1.3.0\nsha: 0000000\npicked-skills: ${old},markdown-style@alfred-code\nlibrary-skills: ${old}=${hashItem(path.join(repo, `.claude/skills/${old}`))}\n`);
+        },
+        inspect: (repo) => fs.existsSync(path.join(repo, '.claude', 'skills', old)),
+    });
+    assert.strictEqual(r, false, 'the old copy is gone');
+    const out = outAt(outs, 0);
+    assert.strictEqual(linesOf(out, new RegExp(`renamed: skill ${old} -> capture-usage-report$`)).length, 1, out);
+    assert.strictEqual(linesOf(out, new RegExp(`skill pruned.*: ${old}$`)).length, 0, `no pruned line for ${old}\n${out}`);
+});
+
+test('a renamed pick with no old file logs one renamed line', POSIX_ONLY, () =>
+{
+    const old = 'project-solve-task'; // legacy: an older install's name
+    const stamp = `version: 1.3.0\nsha: 0000000\npicked-skills: markdown-style@alfred-code,${old}@alfred-code\n`;
+    const prepare = (repo: string) => { write(repo, '.claude/rules/alfred-interaction.md'); write(repo, '.claude/alfred-code.stamp', stamp); };
+    const fromStamp = seedRun('update', 'skill markdown-style\n', { plugins: LISTING, args: ['--installed-only'], prepare });
+    assert.strictEqual(linesOf(outAt(fromStamp.outs, 0), new RegExp(`renamed: skill ${old} -> task-solve$`)).length, 1, 'the stamp pick: one line');
+    const onAdd = seedRun('update', 'skill markdown-style\n', { plugins: LISTING, args: ['--installed-only', '--add', `skill ${old}`], prepare: (repo) => { prepare(repo); write(repo, '.claude/alfred-code.stamp', 'version: 1.3.0\nsha: 0000000\npicked-skills: markdown-style@alfred-code\n'); } });
+    assert.strictEqual(linesOf(outAt(onAdd.outs, 0), new RegExp(`renamed: skill ${old} -> task-solve$`)).length, 1, 'the --add line: one line');
 });

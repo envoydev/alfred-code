@@ -356,7 +356,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
                 // A member's own pick held here is never the root's - a fresh walk too, for an add its last stamp write lost.
                 held: [...((ctx.stampFile && stampLayer.readMemberPicks(ctx.stampFile)) || []), ...(ctx.wsPrep.on && !ctx.wsPrep.parent ? workspace.memberPicks(ctx.projectRoot, { seatsRoute: stampLayer.readSeatsRoute(ctx.stampFile) || 'library' }).lines
                     .filter((l) => !(((lastPicked as Record<string, string[] | undefined> | null) || {})[`${l.split(' ')[0]}s`] || []).some((e: string) => e.split('@')[0] === l.split(' ')[1])) : [])],
-                always: ctx.always, marketplace: ctx.market, said: ctx.renaming.said, scope: ctx.cliScope, isOn: engineOn({ configDir: ctx.configDir, claudeDir: ctx.claudeDir }), log: (m: string) => log(ctx, m),
+                always: ctx.always, marketplace: ctx.market, said: ctx.renaming.said, owed: ctx.renaming.owed, scope: ctx.cliScope, isOn: engineOn({ configDir: ctx.configDir, claudeDir: ctx.claudeDir }), log: (m: string) => log(ctx, m),
                 sharedOnlyDeny: (ctx.leavingLocal && ctx.args.printPlan ? 'local' : ctx.args.scope) === 'local' ? settings.sharedOnlyDeny(ctx.claudeDir) : [],
                 inertSeats: [...ctx.manifest.agents, ...ctx.manifest.retired.agents].map((f) => f.replace(/\.md$/, '')).concat(Object.keys((ctx.manifest.renamed || {}).agents || {})),
             });
@@ -421,6 +421,8 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
 
         if (ctx.args.printPlan)
         {
+            // A plan run prunes nothing, so each rename a read-back met is said here (D5.3).
+            selection.flushOwed({ owed: ctx.renaming.owed, said: ctx.renaming.said, log: (m: string) => log(ctx, m) });
             for (const line of selection.renderPlan(ctx.lists)) plain(ctx, line);
             plain(ctx, `plan answered: hooks=${ctx.answered.hooks ? 'yes' : 'no'} agents=${ctx.answered.agents ? 'yes' : 'no'}`);
             const seatsSwitch = plugins.seatsSwitch({ inWorkspace, sharedKey: plugins.sharedSkillsKeyAt({ claudeDir: ctx.claudeDir, scope: ctx.args.scope }), localUnusable: settings.localUnusable(path.join(ctx.claudeDir, 'settings.local.json')) });

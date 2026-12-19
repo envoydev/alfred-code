@@ -140,6 +140,7 @@ export type ReadBackOptions = {
     always?: Record<string, string[] | undefined> | undefined;
     marketplace?: string | undefined;
     said?: Set<string> | undefined;
+    owed?: Map<string, string> | undefined;
     sharedOnlyDeny?: string[] | undefined;
     inertSeats?: readonly (string | null)[] | undefined;
     scope?: string | undefined;
@@ -154,12 +155,12 @@ export type ReadBackOptions = {
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
 
 export function readBack({ claudeDir, skillsDir, agentsDir, foreignSkill = () => false, keptUnpicked = () => false, listing = [], stackListing, settings, routes = {}, manifest, sourceDir,
-    stampHooks = [], lastHooksRoute = null, stampPicked, always = {}, marketplace = BRAND.marketplace, said = new Set(), sharedOnlyDeny = [], inertSeats = [],
+    stampHooks = [], lastHooksRoute = null, stampPicked, always = {}, marketplace = BRAND.marketplace, said = new Set(), owed, sharedOnlyDeny = [], inertSeats = [],
     scope, isOn = () => undefined, seatsRoute = null, ledgerSeats = [], held = [], linked = [], log = () => {} }: ReadBackOptions): ReadBack
 {
     const shipped = [...new Set(manifest.catalogs.hooks.map(nameOfFile))];
     // A copy an older release wrote under a name this one renamed is the renamed item (`renamed` below).
-    const renaming = { renamed: manifest.renamed, log, said };
+    const renaming = { renamed: manifest.renamed, log, said, ...(owed ? { owed } : {}) };
     // A hook a release renamed (manifest `renamed.hooks`) reads under its new name wherever an older install names it -
     // a copied file (deriveFromDisk below), the stamp's shipped list and an ALFRED_CODE_HOOKS_OFF value - so a hook the
     // user switched off stays off under its new name, and one they kept is no new hook to adopt.

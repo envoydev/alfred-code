@@ -2,10 +2,12 @@
 // data root only on a `--move-aside` yes. Nothing is deleted, and nothing the flag does not name is touched.
 import fs from 'node:fs';
 import path from 'node:path';
-import { copyRender, flatSeatRecords, ownSeatFile } from './alfred-code-copy.mts';
+import { copyRender, flatSeatRecords, gitTracks, ownSeatFile, retiredKeep, UNRECORDED_RETIRED } from './alfred-code-copy.mts';
+import * as links from './links.mts';
+import type { Ctx } from './alfred-code-types.mts';
 import { log, note } from './alfred-code-steps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
-import { BACKUP_FOLDER, FLAT_SEAT_SUFFIX, OWN_COPY_KINDS, SAY } from './move-aside-constants.mts';
+import { ASIDE_KIND, BACKUP_FOLDER, FLAT_SEAT_SUFFIX, OWN_COPY_KINDS, SAY } from './move-aside-constants.mts';
 import { backupLeaf, dayOf, parseAside } from './move-aside-names.mts';
 import type { AsideItem, OwnFind } from './move-aside-types.mts';
 import { hashItem } from './library.mts';
@@ -74,6 +76,45 @@ function findOwn(ctx: InstallerContext): OwnFind[]
 /** The user's own copies of a catalog skill or seat that the installer keeps as they are: each one a plain run skips. */
 export const ownCopies = (ctx: InstallerContext): AsideItem[] => findOwn(ctx).map((f) => f.item);
 
+// The retired prune's own test, run from the installer's context: `retiredKeep` reads the layers' field names for the ledger, the source and the skill test.
+const layerView = (ctx: InstallerContext): Ctx => ({ ...ctx, ledger: ctx.priorLedger, source: ctx.resolved, skillTest: ctx.skillCheck }) as unknown as Ctx;
+
+/** Each copy under a retired name that the retired prune keeps as the project's own: it exists, git does not track it and no record of the stamp vouches for it. */
+function findRetired(ctx: InstallerContext): OwnFind[]
+{
+    const view = layerView(ctx);
+    const { retired } = ctx.manifest;
+    const where: [AsideItem['kind'], string[], string[]][] = [
+        [ASIDE_KIND.skill, retired.skills, [ctx.skillsDir]],
+        [ASIDE_KIND.agent, retired.agents, [ctx.agentsDir]],
+        [ASIDE_KIND.rule, retired.rules, [...new Set([ctx.rulesDir, path.join(ctx.claudeDir, 'rules')])]],
+        [ASIDE_KIND.hook, retired.hooks, [path.join(ctx.claudeDir, 'hooks')]],
+    ];
+    const found: OwnFind[] = [];
+    for (const [kind, names, dirs] of where)
+    {
+        for (const dir of dirs)
+        {
+            // A folder this run cannot judge is not known to be the project's: it counts as no kept copy, so nothing moves.
+            try
+            {
+                const keep = retiredKeep(view, kind, dir);
+                for (const name of names)
+                {
+                    const at = kind === ASIDE_KIND.agent ? links.agentAt(dir, name) : path.join(dir, name);
+                    if (lstat(at) !== null && !gitTracks(view, at) && keep(name) === UNRECORDED_RETIRED) found.push({ item: { kind, name }, at });
+                }
+            }
+            catch { /* left alone */ }
+        }
+    }
+    return found;
+}
+
+/** The copies under a retired name that a plain run keeps as the project's own, for the close's offer to move them aside. */
+export const retiredKept = (ctx: InstallerContext): AsideItem[] =>
+    findRetired(ctx).map((f) => f.item).filter((item, i, all) => all.findIndex((o) => o.kind === item.kind && o.name === item.name) === i);
+
 // A run takes over only what it installs: a flag for a name nothing picked would move the user's copy and put nothing in its place.
 const installsThisRun = (ctx: InstallerContext, { kind, name }: AsideItem): boolean =>
     (kind === 'skill' ? ctx.lists.skills.map((e) => e.split('|').pop()) : ctx.lists.agents.map((f) => f.replace(/\.md$/, ''))).includes(name);
@@ -91,9 +132,9 @@ function relocate(from: string, to: string): void
 }
 
 /**
- * Moves each `wanted` item (`<kind> <name>`) that is an own copy right now, and that this run installs, to
- * `<data root>/backup/<date>/<kind>/<name>` (`-2`, `-3` where taken). Anything else is named and left.
- * Returns the items it moved.
+ * Moves each `wanted` item (`<kind> <name>`) to `<data root>/backup/<date>/<kind>/<name>` (`-2`, `-3` where taken). It is
+ * either an own copy right now that this run installs, or a retired copy the stamp does not record (`retiredKept`, which
+ * nothing replaces, so this run need not install it). Anything else is named and left. Returns the items it moved.
  */
 export function moveAside(ctx: InstallerContext, wanted: string[]): AsideItem[]
 {
@@ -101,26 +142,38 @@ export function moveAside(ctx: InstallerContext, wanted: string[]): AsideItem[]
     const items = parsed.filter((item, i) => parsed.findIndex((o) => o.kind === item.kind && o.name === item.name) === i);
     if (items.length === 0) return [];
     const own = findOwn(ctx);
+    const retired = findRetired(ctx);
     const day = path.join(ctx.projectRoot, ...ctx.dataInfo.root.split('/'), BACKUP_FOLDER, dayOf(new Date()));
     const moved: AsideItem[] = [];
     for (const item of items)
     {
-        const hit = own.find((f) => f.item.kind === item.kind && f.item.name === item.name);
-        if (!hit) { log(ctx, SAY.notOwn(item.kind, item.name)); continue; }
-        if (!installsThisRun(ctx, item)) { log(ctx, SAY.notInstalled(item.kind, item.name)); continue; }
+        const same = (f: OwnFind): boolean => f.item.kind === item.kind && f.item.name === item.name;
+        const ownHit = own.find(same);
+        const hits = ownHit ? [ownHit] : retired.filter(same);
+        if (hits.length === 0) { log(ctx, SAY.notOwn(item.kind, item.name)); continue; }
+        if (ownHit && !installsThisRun(ctx, item)) { log(ctx, SAY.notInstalled(item.kind, item.name)); continue; }
         const into = path.join(day, item.kind);
-        const leaf = backupLeaf(item.name, realFile(hit.at) ? FLAT_SEAT_SUFFIX : '', (l) => lstat(path.join(into, l)) !== null);
-        try
+        let movedAny = false;
+        for (const hit of hits)
         {
-            fs.mkdirSync(into, { recursive: true });
-            relocate(hit.at, path.join(into, leaf));
+            // A file keeps its extension in the backup, so it reads as the file it was; a folder has none.
+            const base = path.basename(hit.at);
+            const ext = realFile(hit.at) ? path.extname(base) : '';
+            const leaf = backupLeaf(base.slice(0, base.length - ext.length), ext, (l) => lstat(path.join(into, l)) !== null);
+            try
+            {
+                fs.mkdirSync(into, { recursive: true });
+                relocate(hit.at, path.join(into, leaf));
+            }
+            catch (err)
+            {
+                note(ctx, SAY.failed(item.kind, item.name, (err as NodeJS.ErrnoException).code || (err as Error).message));
+                continue;
+            }
+            log(ctx, SAY.moved(item.kind, item.name, asRel(ctx, path.join(into, leaf))));
+            movedAny = true;
         }
-        catch (err)
-        {
-            note(ctx, SAY.failed(item.kind, item.name, (err as NodeJS.ErrnoException).code || (err as Error).message));
-            continue;
-        }
-        log(ctx, SAY.moved(item.kind, item.name, asRel(ctx, path.join(into, leaf))));
+        if (!movedAny) continue;
         ctx.report.unkeep(item.kind, item.name);
         moved.push(item);
     }

@@ -67,6 +67,8 @@ export function runLayers(ctx: Ctx): void
     variablesStep(ctx);
     dropOldScoringState(ctx);
     installHooksAndRules(ctx);
+    // D5.3: each rename a read-back met whose old file no prune said is said here, once; a pick with no old file on disk gets its line now.
+    if (ctx.renaming) selection.flushOwed({ owed: ctx.renaming.owed, said: ctx.renaming.said, log: ctx.log });
     // Mode commands v2: one writeModes call refreshes Claude Code's own two keys from the mode block the settings pass left.
     if (!ctx.args.printPlan) modes.refresh({ projectRoot: ctx.projectRoot, configDir: ctx.configDir, dataRoot: ctx.dataInfo.root,
         autoCompact: ctx.args.autoCompact, held: ctx.compactHeld, log: ctx.log });

@@ -48,7 +48,7 @@ export type InstallerContext = {
     always: ReturnType<typeof readJson>;
     answered: { hooks: boolean; agents: boolean; };
     formerSaid: Set<string>;
-    renaming: { renamed: Manifest['renamed'], log: Log, said: Set<string> };
+    renaming: { renamed: Manifest['renamed'], log: Log, said: Set<string>, owed: Map<string, string> };
     wsPrep: ReturnType<typeof workspace.prepare>;
     agentRecord: Ctx['agentRecord'];
     homes: Homes;

@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import { hashItem } from '../scripts/install/library.mts';
 import { seedRun, POSIX_ONLY, skipWithout, releaseExport, treeHash, outAt, stepAt } from '../scripts/seed-sandbox.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -206,4 +207,71 @@ test('fresh install: own copies laid before any stamp are kept, then a second ru
     assert.equal(result.bakSkill, OWN_SKILL);
     assert.equal(result.bakSeat, OWN_SEAT);
     assert.ok(result.skill !== OWN_SKILL && /csharp/.test(result.skill ?? ''), 'the stack\'s skill is in place');
+});
+
+// D5.4: a copy under a retired name that the stamp does not record is kept as the project's own, and the flag takes it too. Its
+// item is not in the run's lists - nothing replaces it - so the run installs nothing under that name and the move still holds.
+const RETIRED_SKILL = 'frontend';
+const RETIRED_HOOK = 'monitor-session.js';
+const RETIRED_RULE = 'baseline-agents-skills.md';
+const OWN_HOOK = '// the project\'s own hook\n';
+const OWN_RULE = 'the project\'s own rule\n';
+const layRetired = (repo: string): void =>
+{
+    fs.mkdirSync(claude(repo, 'skills', RETIRED_SKILL), { recursive: true });
+    fs.writeFileSync(claude(repo, 'skills', RETIRED_SKILL, 'SKILL.md'), OWN_SKILL);
+    fs.mkdirSync(claude(repo, 'hooks'), { recursive: true });
+    fs.writeFileSync(claude(repo, 'hooks', RETIRED_HOOK), OWN_HOOK);
+    fs.mkdirSync(claude(repo, 'rules'), { recursive: true });
+    fs.writeFileSync(claude(repo, 'rules', RETIRED_RULE), OWN_RULE);
+};
+
+test('--move-aside moves a kept retired copy', POSIX_ONLY, () =>
+{
+    const flags = ['--move-aside', `skill ${RETIRED_SKILL}`, '--move-aside', `hook ${RETIRED_HOOK}`, '--move-aside', `rule ${RETIRED_RULE}`];
+    const { outs, result } = seedRun(['install', 'update', 'update'], BASE, {
+        args: [scopeArgs('project'), scopeArgs('project', ['--installed-only']), scopeArgs('project', ['--installed-only', ...flags])],
+        each: (repo, i) => { if (i === 0) layRetired(repo); return i === 1 ? { skill: read(claude(repo, 'skills', RETIRED_SKILL, 'SKILL.md')), hook: read(claude(repo, 'hooks', RETIRED_HOOK)) } : null; },
+        inspect: (repo) => ({
+            skill: lstat(claude(repo, 'skills', RETIRED_SKILL)), hook: lstat(claude(repo, 'hooks', RETIRED_HOOK)), rule: lstat(claude(repo, 'rules', RETIRED_RULE)),
+            bakSkill: read(underBackup(repo, 'skill', RETIRED_SKILL, 'SKILL.md')), bakHook: read(underBackup(repo, 'hook', RETIRED_HOOK)), bakRule: read(underBackup(repo, 'rule', RETIRED_RULE)),
+        }),
+    });
+    const first = outAt(outs, 1);
+    assert.match(first, new RegExp(`!! skill kept: ${RETIRED_SKILL} - retired upstream, but the stamp does not record it`), `the plain run keeps and names it\n${first}`);
+    assert.match(first, new RegExp(`!! hook kept: ${RETIRED_HOOK} - retired upstream, but the stamp does not record it`));
+    const out = outAt(outs, 2);
+    assert.equal(result.bakSkill, OWN_SKILL, 'the skill bytes are in the backup');
+    assert.equal(result.bakHook, OWN_HOOK, 'the hook bytes are in the backup');
+    assert.equal(result.bakRule, OWN_RULE, 'the rule bytes are in the backup');
+    assert.equal(result.skill, null, 'the retired skill is gone from .claude');
+    assert.equal(result.hook, null);
+    assert.equal(result.rule, null);
+    assert.match(out, new RegExp(`moved aside: skill ${RETIRED_SKILL} -> \\.alfred/backup/[\\d-]+/skill/${RETIRED_SKILL}\\n`), out);
+    assert.match(out, new RegExp(`moved aside: hook ${RETIRED_HOOK} -> \\.alfred/backup/[\\d-]+/hook/${RETIRED_HOOK}\\n`), out);
+    assert.doesNotMatch(out, /kept: (frontend|monitor-session)/, 'nothing is kept once it is moved');
+});
+
+test('a retired copy the stamp records is pruned as today, never moved', POSIX_ONLY, () =>
+{
+    const { outs, result } = seedRun(['install', 'update'], BASE, {
+        args: [scopeArgs('project'), scopeArgs('project', ['--installed-only', '--move-aside', `skill ${RETIRED_SKILL}`])],
+        each: (repo, i) =>
+        {
+            if (i !== 0) return null;
+            layRetired(repo);
+            const stamp = claude(repo, 'alfred-code.stamp');
+            // The stamp's library-skills line, with the retired copy recorded at its hash: the stack wrote it.
+            const row = `${RETIRED_SKILL}=${hashItem(claude(repo, 'skills', RETIRED_SKILL))}`;
+            const text = fs.readFileSync(stamp, 'utf8');
+            fs.writeFileSync(stamp, /^library-skills: /m.test(text) ? text.replace(/^library-skills: (.*)$/m, (_l, rest: string) => `library-skills: ${rest ? `${rest},` : ''}${row}`) : `${text.replace(/\n*$/, '\n')}library-skills: ${row}\n`);
+            return null;
+        },
+        inspect: (repo) => ({ skill: lstat(claude(repo, 'skills', RETIRED_SKILL)), backups: backups(repo) }),
+    });
+    const out = outAt(outs, 1);
+    assert.match(out, new RegExp(`skill pruned \\(retired upstream\\): ${RETIRED_SKILL}`), out);
+    assert.equal(result.skill, null, 'the recorded copy is pruned');
+    assert.deepEqual(result.backups, [], 'nothing is moved aside');
+    assert.match(out, new RegExp(`move-aside: skill ${RETIRED_SKILL} - not your own copy now, left as it is`));
 });

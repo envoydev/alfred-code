@@ -41,13 +41,26 @@ export function dropFormerPicks({ lines = [], listing = [], lastVersion = '', co
 // per run, whichever of those places names it first.
 const RENAMED_KIND: { skill: 'skills'; agent: 'agents'; rule: 'rules'; mcp: 'mcps'; hook: 'hooks' } = { skill: 'skills', agent: 'agents', rule: 'rules', mcp: 'mcps', hook: 'hooks' };
 export type ItemWord = keyof typeof RENAMED_KIND;
-export function renamedTo({ renamed, kind, name, log = () => {}, said = new Set() }: { renamed?: Renamed | null | undefined; kind: ItemWord; name: string; log?: Logger | undefined; said?: Set<string> | undefined }): string
+export function renamedTo({ renamed, kind, name, log = () => {}, said = new Set(), owed }: { renamed?: Renamed | null | undefined; kind: ItemWord; name: string; log?: Logger | undefined; said?: Set<string> | undefined; owed?: Map<string, string> | undefined }): string
 {
     const to = ((renamed && renamed[RENAMED_KIND[kind]]) || {})[name];
     // A hook renamed to a PART (B-m6) keeps its name: a part is no item a selection line can carry.
     if (!to || (kind === 'hook' && String(to).includes(':'))) return name;
+    // An owed rename is the prune's or the flush's to say, once per file (D5.3); `said` is theirs to read, so it is not touched here.
+    if (owed) { owed.set(`${kind} ${name}`, to); return to; }
     if (!said.has(`${kind} ${name}`)) { said.add(`${kind} ${name}`); log(`renamed: ${kind} ${name} -> ${to}`); }
     return to;
+}
+
+/** The `renamed:` line of each owed rename no prune has said, then marks it said. A rename whose file the prune removed or kept is said already. */
+export function flushOwed({ owed, said, log }: { owed: Map<string, string>; said: Set<string>; log: Logger }): void
+{
+    for (const [key, to] of owed)
+    {
+        if (said.has(key)) continue;
+        said.add(key);
+        log(`renamed: ${key} -> ${to}`);
+    }
 }
 
 export function renameLines(lines: string[] = [], opts: RenameOptions = {}): string[]
@@ -82,7 +95,7 @@ export function renameDeny(settings: Settings, opts: DenyOptions = {}): Settings
     {
         const seat = stackSeat(entry);
         const held = untouched.has(entry);
-        const to = seat ? renamedTo({ ...opts, kind: 'agent', name: seat, ...(held ? { log: () => {}, said: new Set() } : {}) }) : seat;
+        const to = seat ? renamedTo({ ...opts, kind: 'agent', name: seat, ...(held ? { log: () => {}, said: new Set(), owed: undefined } : {}) }) : seat;
         if (held && to !== seat) (opts.log || (() => {}))(`installed-only: settings.json still names ${entry} - read as ${to}; a local-scope run never writes that file, a project-scope update re-spells it`);
         return to && to !== seat ? String(entry).replace(new RegExp(`:${seat}\\)$`), `:${to})`) : entry;
     });

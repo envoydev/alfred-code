@@ -1030,7 +1030,7 @@ test('update: new items come from the preflight\'s new: lines and a yes becomes 
     assert.match(body, /--installed-only \[--add "<category> <name>"\]\.\.\./);
     assert.ok(!/FYI `added` items/.test(body), 'the FYI-only adoption is gone');
     // Audit 2026-10-20 C15: the pruning path is the slow path's, read only on a non-empty prune list.
-    assert.match(flat(body), /\*\*NON-EMPTY\*\* -> read `update-slow-path\.md` and run its step 4/);
+    assert.match(flat(body), /\*\*Otherwise\*\* -> read `update-slow-path\.md` and run its step 4/);
     const slow = refBody('update-slow-path');
     const step4 = slow.slice(slow.indexOf('## 4. Pruning path'), slow.indexOf('## 5. Prune'));
     assert.match(step4, /run the installer exactly as in step 3 - its `--add` already carries every `renamed`/);
@@ -2603,4 +2603,25 @@ test('validate asks the second question for MISSING (yours) rows, passes --move-
     assert.match(text, /[Aa] row the installer log names `kept` is said kept, never 'taken over'/);
     assert.match(text, /The close names the `backup:` line/);
     assert.match(text, /'Keep mine' adds nothing for those rows/, 'a Keep mine answer drops the add of those rows');
+});
+
+// D5.5: a no-stamp compare knows no delta, and a close with anything owed does not say that nothing is pending.
+test('update-walk: an unknown delta never takes the fast path', () =>
+{
+    const walk = flat(refBody('update-walk'));
+    assert.match(walk, /Prune list EMPTY and step 2's `changed:` line is not `unknown`\*\* -> step 3, the fast path\. \*\*Otherwise\*\* -> read `update-slow-path\.md` and run its step 4/, 'route 2');
+    assert.match(walk, /`changed: unknown`[^.]*never the fast path/, 'the no-stamp text says so');
+    assert.doesNotMatch(walk, /prints `no-stamp` \(the fast path\)/, 'no-stamp is no longer the fast path');
+});
+
+test('update-close: an owed line closes through the ask, and retired copies are offered a move aside', () =>
+{
+    const close = flat(refBody('update-close'));
+    assert.match(close, /An `owed:` above 0 lists each `warn:` line under 'Owed', drops the verbatim 'Nothing is pending \.\.\.' line below and closes through the ask/, 'owed above 0');
+    assert.match(close, /print it only when the card carries nothing OWED and step 3's `owed:` line reads 0/, 'the close line is conditional on owed 0');
+    assert.match(close, /Only on a `retired-kept:` line above 0, the ask carries/, 'the retired ask is conditional');
+    assert.match(close, /'Move the retired copies aside \(Recommended\)' - each moves to <data root>\/backup\/<date>\/<kind>\/<name>; nothing is deleted/);
+    assert.match(close, /'Keep them' - they stay as your own files, never refreshed/);
+    assert.match(close, /--installed-only --move-aside '<kind> <name>'/, 'the yes runs the installer with the flag');
+    assert.match(close, /`\/alfred-code:validate` suggestion row reads `in a new session \(\/clear first\)` after an update in the same chat/, 'the validate row');
 });

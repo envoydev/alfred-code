@@ -59,14 +59,34 @@ export function gitIgnores(ctx: Ctx, target: string): boolean
     return r.status === 0;
 }
 
+// The word of a file a prune meets, as a rename names it: `rule baseline-git` for `baseline-git.md`, `hook guard-answer` for `guard-answer.js`.
+const renameKey = (label: string, name: string): string => `${label} ${name.replace(/\.(md|js)$/, '')}`;
+
+// The new name of a file a release renamed: the one a read-back owes, else the manifest's own row (a hook renamed to a part is no rename).
+const renamedAs = (ctx: Ctx, label: string, key: string, name: string): string | null =>
+{
+    const owed = ctx.renaming?.owed.get(key);
+    if (owed) return owed;
+    const bare = key.slice(label.length + 1);
+    const to = selection.renamedTo({ renamed: ctx.manifest.renamed, kind: label as selection.ItemWord, name: bare });
+    return to !== bare ? to : null;
+};
+
 // Remove each named copy the stack itself shipped. A file no list names is the project's own and is
-// never touched.
+// never touched. One line per file (D5.3): a file a release renamed that goes says `renamed: <kind> <old> -> <new>` in place of
+// its `pruned` line, unless a line for the rename is out already; a file that stays says its `kept` line alone.
 export function pruneCopies(ctx: Ctx, dir: string, names: string[], label: string, why: string, { keepTracked = false, keep = null }: { keepTracked?: boolean, keep?: ((name: string) => Kept) | null } = {}): void
 {
+    const said = ctx.renaming?.said;
     for (const name of names)
     {
         const target = label === 'agent' ? links.agentAt(dir, name) : path.join(dir, name);
         if (!fs.existsSync(target)) continue;
+        const key = renameKey(label, name);
+        const to = said ? renamedAs(ctx, label, key, name) : null;
+        // The rename's one line is this file's, whether it goes or stays: a kept file says its own line, a removed one says the rename.
+        const alreadySaid = to !== null && said!.has(key);
+        if (to !== null) said!.add(key);
         if (keepTracked && gitTracks(ctx, target))
         {
             ctx.report.keep(label, name);
@@ -84,7 +104,7 @@ export function pruneCopies(ctx: Ctx, dir: string, names: string[], label: strin
         }
         fs.rmSync(target, { recursive: true, force: true });
         ctx.report.remove(label, name);
-        ctx.log(`  ${label} pruned (${why}): ${name}`);
+        ctx.log(to !== null && !alreadySaid ? `renamed: ${key} -> ${to}` : `  ${label} pruned (${why}): ${name}`);
     }
 }
 
@@ -267,9 +287,12 @@ export function retiredKeep(ctx: Ctx, kind: 'skill' | 'agent' | 'rule' | 'hook',
         const claimed = kind === 'skill' ? skillClaim(ctx)(name)
             : kind === 'agent' ? picked.agents.some((e) => e.split('@')[0] === bare(name)) || stackOwnName(names, 'agents', bare(name))
                 : renamedRuleClaim(ctx, dir, bare(name), lib.rules || {});
-        return claimed ? false : 'the stamp does not record it, so it is yours - remove it by hand if it is the stack\'s';
+        return claimed ? false : UNRECORDED_RETIRED;
     };
 }
+
+// The reason `retiredKeep` gives for a retired copy no record vouches for; the move-aside step finds its items by it, and the log says it as `retired upstream, but <this>`.
+export const UNRECORDED_RETIRED = 'the stamp does not record it, so it is yours - remove it by hand if it is the stack\'s';
 
 // M3: a skill folder already in `.claude/skills` the stack may treat as its own copy (`claims`) - the stamp
 // records it (a library hash, or a pick), only the stack uses the name (manifest.mts stackOwnName), or its

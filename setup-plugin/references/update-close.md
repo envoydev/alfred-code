@@ -147,7 +147,20 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
 - **VALIDATE** - step 2's `validate: yes` (the version delta spans more than one release) or
   `policy-rev: stale ...` (the installed usage-policy rule's stamped revision is behind the shipped
   skill's, or carries none) each add a `/alfred-code:validate` suggestion-card row with that reason. Both absent adds
-  nothing. Update prunes only what upstream deleted; what this project stopped needing is validate's pass.
+  nothing. Update prunes only what upstream deleted; what this project stopped needing is validate's pass. The
+  `/alfred-code:validate` suggestion row reads `in a new session (/clear first)` after an update in the same chat, since
+  validate reads the install this run just changed.
+- **OWED** - the `--log` call's `owed: <n>` and `retired-kept: <n> - <kind> <name>, ...` lines. An `owed:` above 0 lists each `warn:` line under 'Owed',
+  drops the verbatim 'Nothing is pending ...' line below and closes through the ask. Only on a `retired-kept:` line above 0, the ask carries:
+
+  ```ask
+  <n> retired copies stay as yours (the retired-kept line) - move them aside?
+  - 'Move the retired copies aside (Recommended)' - each moves to <data root>/backup/<date>/<kind>/<name>; nothing is deleted
+  - 'Keep them' - they stay as your own files, never refreshed
+  ```
+
+  On the yes, run `node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only --move-aside '<kind> <name>'...`
+  with one `--move-aside` per `retired-kept:` name, before step 8, and paste its `moved aside:` and `backup:` lines. Unattended, take 'Keep them'.
 
 The run rewrote `alfred-code.stamp` - the next update or configure diffs from here. Name `/capture-awareness` (when
 installed) as the USER's next step when step 2's `changed-here:` line shows `skills=` or `agents=` above 0 - gated on
@@ -171,7 +184,7 @@ them - and read that narrowly: **it forbids an ask about the FOLLOW-UPS, nothing
 as the LAST line of the message - nothing after it:
 'Nothing is pending on this run - these are yours to run when you choose.' The stop-contract
 guard reads that sentence as a finished close; without it a 'done + next step' card is blocked as a stall.
-The line is CONDITIONAL: print it only when the card carries nothing OWED. A still-required user action - revoke the old token, fill in a credential, run a rotation - IS pending, so name it and put the close through the ask instead.
+The line is CONDITIONAL: print it only when the card carries nothing OWED and step 3's `owed:` line reads 0. A still-required user action - revoke the old token, fill in a credential, run a rotation - IS pending, so name it and put the close through the ask instead.
 
 ## 8. Clean up the temp dir - ALWAYS
 

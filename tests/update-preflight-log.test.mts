@@ -187,3 +187,29 @@ test('a FIRED migration carries everything the caller acts on, so the catalog is
     assert.doesNotMatch(out, /quiet-one|did not fire/, 'an entry that did not fire costs nothing at all');
     assert.doesNotMatch(out, /xxxx/, 'and the maintainer comment never reaches the caller');
 });
+
+// D5.4: a retired copy the stamp does not record is kept as the project's own, and each `!!` line is owed to the user.
+test('--log mode: retired-kept names each kept retired copy and owed counts every !! line', () => {
+    const dir = tempDir('preflight-log-');
+    const log = path.join(dir, 'install.log');
+    const reason = 'retired upstream, but the stamp does not record it, so it is yours - remove it by hand if it is the stack\'s';
+    fs.writeFileSync(log, [
+        `==>   !! hook kept: a.js - ${reason}`,
+        `==>   !! skill kept: b - ${reason}`,
+        '==>   !! rule kept: c.md - retired upstream, but edited since the stack wrote it, so it is yours - merge what you need, then remove it by hand',
+        '  installed/refreshed this run - skills=1, plugins=0, mcps=0, hooks=0, agents=0, rules=0',
+    ].join('\n'));
+    const { out } = run(['--log', log]);
+    assert.match(out, /^retired-kept: 2 - hook a\.js, skill b$/m, out);
+    assert.match(out, /^owed: 3$/m, out);
+    assert.ok(out.indexOf('pruned:') < out.indexOf('retired-kept:') && out.indexOf('retired-kept:') < out.indexOf('owed:'), 'after pruned:, in this order');
+});
+
+test('--log mode: a clean log has retired-kept none and owed 0', () => {
+    const dir = tempDir('preflight-log-');
+    const log = path.join(dir, 'install.log');
+    fs.writeFileSync(log, '  installed/refreshed this run - skills=1, plugins=0, mcps=0, hooks=0, agents=0, rules=0');
+    const { out } = run(['--log', log]);
+    assert.match(out, /^retired-kept: none$/m, out);
+    assert.match(out, /^owed: 0$/m, out);
+});
