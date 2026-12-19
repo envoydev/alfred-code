@@ -3,6 +3,8 @@ export type Payload = { tool_name?: string | undefined, tool_input?: Record<stri
 export type ReadHit = { tool: string | undefined, path: string, search: boolean };
 export type MemberMemory = { dir: string, root: string };
 export type MemoryDirs = { members: MemberMemory[], own: string[] };
+// One `Edit(...)` deny rule as a folder: the rule text, the folder it names (through realish) and the settings file that holds it.
+export type DenyRoot = { rule: string, dir: string, file: string };
 export type CrossRead = typeof import('./cross-read.mts');
 export type Prelude = typeof import('./hook-prelude.mts');
 export type ReadHitList = [ReadHit, ...ReadHit[]];

@@ -53,7 +53,7 @@ import { guardCrossProjectWriteState } from './guard-cross-project-write-state.m
 import type { Prelude } from './guard-cross-project-write-types.mts';
 import { HOME, INTERPRETER_VALUE_OPTIONS, expandTilde, nearestRepoRoot, recordKind, sqliteTarget } from './guard-cross-project-write-helpers.mts';
 import { allowed, judgeRemoval, memoryBlock, otherProjectName, pluginBlock, pluginTree, recordAt, recordBlock, seatRefusal, staleLocalBlock } from './guard-cross-project-write-plugin.mts';
-import { INTERPRETER_PATH_WHAT, INTERPRETER_VERB, SQLITE_VERB, SQLITE_WRITE_WHAT, argvOf, askRead, blockCall, interpreterFamily, interpreterPaths, readAsked, readHalfOff, readHitsOf, shellReadHits, toolOwnedPath } from './guard-cross-project-write-reads.mts';
+import { INTERPRETER_PATH_WHAT, INTERPRETER_VERB, SQLITE_VERB, SQLITE_WRITE_WHAT, argvOf, askRead, blockCall, denyRoots, denyScope, interpreterFamily, interpreterPaths, readAsked, readHalfOff, readHitsOf, shellReadHits, toolOwnedPath } from './guard-cross-project-write-reads.mts';
 import { inside, memberMemory, realish, workspaceTop } from './guard-cross-project-write-roots.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-cross-project-write.js', import.meta.url));
@@ -348,6 +348,8 @@ guardCrossProjectWriteState.memoryKeyList = undefined;
 // folder opens nothing, as a plugin root that holds it does not, and neither does one that holds an account dir's `projects/`
 // (the account folder itself): other projects' transcripts and memory stay behind their own ask.
 guardCrossProjectWriteState.grantedDirList = undefined;
+// The `Edit(...)` deny rules and the granted folders of the project's settings files, read once and only for a write past the project (denyAsk).
+guardCrossProjectWriteState.denyRead = undefined;
 if (crossRead && guardCrossProjectWriteState.tool !== undefined && crossRead.READ_TOOLS.has(guardCrossProjectWriteState.tool)) {
   if (readHalfOff()) process.exit(0);
   const hits = readHitsOf();
@@ -385,6 +387,7 @@ if (FS_WRITE_TOOL.test(String(guardCrossProjectWriteState.tool || ''))) {
     const abs = resolveTarget(expandTilde(p));
     if (!guardCrossProjectWriteState.PLUGIN_ONLY && recordAt(abs, kind)) recordBlock(what, p);
     if (kind === 'remove') judgeRemoval(abs, what, p);
+    denyAsk(abs, what);
     if (!allowed(abs)) block(what, p, abs);
   }
   process.exit(0);
@@ -414,6 +417,31 @@ guardCrossProjectWriteState.anchorAt = (index: number) => guardCrossProjectWrite
 if (!readHalfOff()) {
   try { const found = shellReadHits(); if (found.length) guardCrossProjectWriteState.readHits = found; } catch { /* the read half fails open */ }
 }
+// ITEM 9: a shell or filesystem-server write into a folder an `Edit(...)` deny rule names ASKS. The rule stops only Claude's edit
+// tools, and under acceptEdits a shell `cp` or `mv` runs unasked; the guard lets a joined child write in the workspace by design.
+// The Write / Edit tools' route has no call here: the spec (item 9) leaves it to Claude Code's own deny rule, which refuses those tools.
+// An ask through blockCall, never a block: the user may mean the write. The target is judged by its real path, so a link or a
+// junction on the way lands in the store it points at; a write whose real path is in the project reads no file; a member's memory
+// is the guard's own refusal (block -> memoryBlock). A settings file that cannot be parsed asks only for a write into a workspace
+// member's folder or a granted folder (denyScope), never under an allow root; a missing, empty or whitespace-only one asks nothing.
+function denyAsk(abs: string, what: string): void {
+  if (guardCrossProjectWriteState.PLUGIN_ONLY) return;
+  const t = realish(abs);
+  if (inside(t, guardCrossProjectWriteState.ROOT) || memberMemory(t)) return;
+  guardCrossProjectWriteState.denyRead ??= denyRoots(guardCrossProjectWriteState.ROOT, CONFIG_DIR);
+  const { roots, granted, unreadable } = guardCrossProjectWriteState.denyRead;
+  const hit = roots.find((r) => inside(t, r.dir));
+  if (hit) {
+    global.BLOCK_DETAIL = { branch: 'deny-rule' };
+    blockCall(guardCrossProjectWriteState.payload, 'critical',
+      `Asking: ${what} writes into ${hit.dir}, which ${hit.rule} in ${hit.file} keeps from Claude's edit tools; a shell copy or move is not stopped by that rule - approve only if you meant this write.`);
+  }
+  if (unreadable !== null && denyScope(t, granted)) {
+    global.BLOCK_DETAIL = { branch: 'deny-unreadable' };
+    blockCall(guardCrossProjectWriteState.payload, 'critical',
+      `Asking: ${what} writes into ${t}, and ${unreadable} could not be read (its JSON does not parse), so its Edit deny rules are unchecked - fix the file, or approve only if you meant this write.`);
+  }
+}
 // Judge one path token found at `index` in the command: only a token that can land out of tree
 // is resolved at all - an explicitly out-of-tree spelling (absolute, ~-rooted, reaching up with
 // `..`), or any relative path once a `cd` has moved the anchor. A bare relative path with the
@@ -432,6 +460,10 @@ function judge(rawIn: string, index: number, what: string, verb?: string) {
   if (!explicit && base === guardCrossProjectWriteState.ROOT) {
     // this project's own file - unless a transcript sits in the project, or the project in the config dir's records
     if (!guardCrossProjectWriteState.PLUGIN_ONLY && RECORDS_NEAR_ROOT && recordAt(resolveTarget(guardCrossProjectWriteState.nativePath(raw), guardCrossProjectWriteState.ROOT), recordKind(what, verb))) recordBlock(what, raw);
+    // ...but a link of the project's own can lead into a member's store or memory: judged by its real path (a plain file in the project reads no file).
+    const target = resolveTarget(guardCrossProjectWriteState.nativePath(raw), guardCrossProjectWriteState.ROOT);
+    denyAsk(target, what);
+    if (!guardCrossProjectWriteState.PLUGIN_ONLY && memberMemory(realish(target))) block(what, raw, target);
     return;
   }
   const expanded = guardCrossProjectWriteState.nativePath(expandTilde(raw));
@@ -457,6 +489,7 @@ function judge(rawIn: string, index: number, what: string, verb?: string) {
   // chain of cd steps most of its time on Windows (2.1.7).
   if (!guardCrossProjectWriteState.PLUGIN_ONLY && recordAt(abs, recordKind(what, verb))) recordBlock(what, explicit ? raw : abs);
   if (recordKind(what, verb) === 'remove') judgeRemoval(abs, what, explicit ? raw : abs);
+  denyAsk(abs, what);
   if (allowed(abs)) return;
   // ...unless the glob can reach a member's memory (R072), which block() names.
   if (/[*?\[]/.test(otherProjectName(abs)) && !memberMemory(realish(abs))) return;

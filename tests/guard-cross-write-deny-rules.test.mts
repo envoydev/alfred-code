@@ -1,0 +1,227 @@
+// guard-cross-write-deny-rules.test.mts - item 9 of the deferred-limits plan: a shell copy or move, and a filesystem-server write,
+// into a folder an `Edit(...)` deny rule names ASKS (the deny rule stops only Claude's edit tools; under acceptEdits `cp` and `mv`
+// run unasked). The Write / Edit route is left to Claude Code's own deny, so it is pinned as unchanged here.
+// The workspace is built once from this tree (a root and a joined child, so the child's .claude/settings.local.json holds the
+// installer's own deny rows) and every case runs the guard inside that one sandbox; each `test` below reads its own outcome.
+import assert from 'node:assert';
+import fs from 'node:fs';
+import path from 'node:path';
+import test from 'node:test';
+import { spawnSync, type SpawnSyncReturns } from 'node:child_process';
+import { GUARD, git } from './cross-read-fixture.mts';
+import { acct, at, join, scenario } from './install-workspace-fixture.mts';
+import { askText, blockText, isolateHookSuite, scrubbed, verdictOf } from '../scripts/hook-test-env.mts';
+import { POSIX_ONLY } from '../scripts/seed-sandbox.mts';
+import { realLong } from '../scripts/test-paths.mts';
+import { editDenyRule } from '../scripts/install/workspace-steps.mts';
+import * as layoutLib from '../stack/hooks/layout.mts';
+
+// The suite's own temp root - TMPDIR, TEMP and TMP for the suite and every guard it spawns, removed after the run - by its long real name.
+const TMP = realLong(isolateHookSuite({ ownTmp: true }).tmp);
+
+// A bare project for a case that needs no workspace (item 10): a git repository whose .claude/settings.local.json holds no rule.
+function project(): string {
+  const dir = realLong(fs.mkdtempSync(path.join(TMP, 'proj-')));
+  git(dir, 'init', '-q');
+  fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.claude', 'settings.local.json'), '{}\n');
+  return dir;
+}
+
+// Appends one deny row to <dir>/.claude/settings.local.json and keeps what the file holds (in a joined child, the installer's
+// own rows). A missing file starts empty; a file that does not parse throws, so a case never overwrites its own garbage.
+function writeDeny(dir: string, rule: string): void {
+  const file = path.join(dir, '.claude', 'settings.local.json');
+  const data: { permissions?: { deny?: string[] } } = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+  data.permissions = { ...data.permissions, deny: [...(data.permissions?.deny ?? []), rule] };
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
+}
+
+// Runs GUARD as <dir>'s hook: cwd and CLAUDE_PROJECT_DIR the project, session 'dr', and an account folder under TMP, so no real
+// ~/.claude/settings.json is read. A workspace case passes `acct(work)` (the fixture's account folder and ALFRED_CODE_WORKSPACE) as env.
+function runGuard(dir: string, payload: Record<string, unknown>, env: Record<string, string> = {}): SpawnSyncReturns<string> {
+  return spawnSync(process.execPath, [GUARD], {
+    cwd: dir, encoding: 'utf8',
+    env: { ...scrubbed(), CLAUDE_PROJECT_DIR: dir, CLAUDE_CONFIG_DIR: path.join(TMP, 'acct'), ...env },
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', cwd: dir, session_id: 'dr', ...payload }),
+  });
+}
+
+const UID = typeof process.getuid === 'function' ? process.getuid() : null;
+const RULE_SHAPE = /Edit\(/;
+const LOCAL = '.claude/settings.local.json';
+
+interface Ctx { work: string, root: string, child: string, env: Record<string, string> }
+interface Outcome { run?: SpawnSyncReturns<string>, error?: unknown }
+interface Case { name: string, posix?: boolean, darwin?: boolean, run: (c: Ctx) => SpawnSyncReturns<string> }
+
+const bash = (command: string) => ({ tool_name: 'Bash', tool_input: { command } });
+const fsTool = (tool: string, input: Record<string, unknown>) => ({ tool_name: `mcp__fs__${tool}`, tool_input: input });
+const shown = (r: SpawnSyncReturns<string>) => `stdout: ${r.stdout} stderr: ${r.stderr}`;
+const guardAt = (c: Ctx, payload: Record<string, unknown>) => runGuard(c.child, payload, c.env);
+const localFile = (c: Ctx) => path.join(c.child, LOCAL);
+
+// Runs `fn` with <file> holding `text` (null removes it), then puts the file back exactly as it was.
+function withFile<T>(file: string, text: string | null, fn: () => T): T {
+  const before = fs.existsSync(file) ? fs.readFileSync(file) : null;
+  try {
+    if (text === null) fs.rmSync(file, { force: true });
+    else { fs.mkdirSync(path.dirname(file), { recursive: true }); fs.writeFileSync(file, text); }
+    return fn();
+  } finally {
+    if (before === null) fs.rmSync(file, { force: true });
+    else fs.writeFileSync(file, before);
+  }
+}
+const jsonOf = (file: string): Record<string, unknown> => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {});
+const memoryOf = (c: Ctx): string => layoutLib.memoryDirsOf(c.root, { env: c.env })[0] as string;
+
+const CASES: Case[] = [
+  { name: 'cp into the root\'s .claude/skills/<s>/', run: (c) => guardAt(c, bash(`cp x ${c.root}/.claude/skills/s/SKILL.md`)) },
+  { name: 'mv into the same folder', run: (c) => guardAt(c, bash(`mv x ${c.root}/.claude/skills/s/SKILL.md`)) },
+  { name: 'cp to the root\'s own source folder', run: (c) => guardAt(c, bash(`cp x ${c.root}/src/x.txt`)) },
+  { name: 'target at the store root', run: (c) => guardAt(c, bash(`cp -r d ${c.root}/.alfred/stack`)) },
+  { name: 'one folder in', run: (c) => guardAt(c, bash(`cp x ${c.root}/.alfred/stack/skills/x`)) },
+  { name: 'a sibling outside', run: (c) => guardAt(c, bash(`cp x ${c.root}/.alfred/stack-other/x`)) },
+  { name: 'the user\'s own deny row', run: (c) => withFile(localFile(c), fs.readFileSync(localFile(c), 'utf8'), () => {
+    writeDeny(c.child, editDenyRule(path.join(c.root, 'private')));
+    return guardAt(c, bash(`cp x ${c.root}/private/x`));
+  }) },
+  { name: 'filesystem-server write into the store', run: (c) => guardAt(c, fsTool('write_file', { path: `${c.root}/.claude/skills/s/SKILL.md`, content: 'x' })) },
+  { name: 'filesystem-server move into the store', run: (c) => guardAt(c, fsTool('move_file', { source: `${c.child}/x`, destination: `${c.root}/.claude/skills/s/SKILL.md` })) },
+  { name: 'Write tool into the store', run: (c) => guardAt(c, { tool_name: 'Write', tool_input: { file_path: `${c.root}/.claude/skills/s/SKILL.md`, content: 'x' } }) },
+  { name: 'garbage, a write into a member root', run: (c) => withFile(localFile(c), 'not json', () => guardAt(c, bash(`cp x ${c.root}/src/x.txt`))) },
+  { name: 'garbage, a scratchpad write', posix: true, run: (c) => withFile(localFile(c), 'not json', () => guardAt(c, bash(`cp x /tmp/claude-${UID}/xw/dr/x.txt`))) },
+  { name: 'garbage, a write into a granted folder', run: (c) => {
+    const settings = path.join(c.child, '.claude', 'settings.json');
+    const granted = { ...jsonOf(settings), permissions: { additionalDirectories: [path.join(TMP, 'granted')] } };
+    return withFile(settings, `${JSON.stringify(granted)}\n`, () => withFile(localFile(c), 'not json', () => guardAt(c, bash(`cp x ${TMP}/granted/x`))));
+  } },
+  { name: 'garbage, write inside the child', run: (c) => withFile(localFile(c), 'not json', () => guardAt(c, bash('cp x sub/y.txt'))) },
+  { name: 'relative write through the child\'s own link', posix: true, run: (c) => {
+    fs.mkdirSync(path.join(c.root, '.claude', 'skills', 'ln'), { recursive: true });
+    fs.mkdirSync(path.join(c.child, '.claude', 'skills'), { recursive: true });
+    fs.symlinkSync(path.join(c.root, '.claude', 'skills', 'ln'), path.join(c.child, '.claude', 'skills', 'ln'), 'dir');
+    return guardAt(c, bash('cp x .claude/skills/ln/SKILL.md'));
+  } },
+  { name: 'relative write to a plain file in the child', run: (c) => {
+    fs.mkdirSync(path.join(c.child, '.claude', 'skills', 'own'), { recursive: true });
+    return guardAt(c, bash('cp x .claude/skills/own/SKILL.md'));
+  } },
+  { name: 'a write into a member\'s memory, absolute', run: (c) => guardAt(c, bash(`cp x ${memoryOf(c)}/note.md`)) },
+  { name: 'a write into a member\'s memory, relative through a link', posix: true, run: (c) => {
+    fs.mkdirSync(memoryOf(c), { recursive: true });
+    fs.symlinkSync(memoryOf(c), path.join(c.child, 'mem'), 'dir');
+    return guardAt(c, bash('cp x mem/note.md'));
+  } },
+  { name: 'empty file', run: (c) => withFile(localFile(c), '', () => guardAt(c, bash(`cp x ${c.root}/src/x.txt`))) },
+  { name: 'whitespace-only file', run: (c) => withFile(localFile(c), '  \n', () => guardAt(c, bash(`cp x ${c.root}/src/x.txt`))) },
+  { name: 'missing file', run: (c) => withFile(localFile(c), null, () => guardAt(c, bash(`cp x ${c.root}/.claude/skills/s/SKILL.md`))) },
+  { name: 'missing file, the rule in the project settings.json', run: (c) => {
+    const rule = editDenyRule(path.join(c.root, '.claude', 'skills'));
+    return withFile(localFile(c), null, () => withFile(path.join(c.child, '.claude', 'settings.json'), JSON.stringify({ permissions: { deny: [rule] } }), () => guardAt(c, bash(`cp x ${c.root}/.claude/skills/s/SKILL.md`))));
+  } },
+  { name: 'missing file, the rule in the account settings.json', run: (c) => {
+    const rule = editDenyRule(path.join(c.root, '.claude', 'skills'));
+    return withFile(localFile(c), null, () => withFile(path.join(c.env.CLAUDE_CONFIG_DIR as string, 'settings.json'), JSON.stringify({ permissions: { deny: [rule] } }), () => guardAt(c, bash(`cp x ${c.root}/.claude/skills/s/SKILL.md`))));
+  } },
+];
+
+let cache: Map<string, Outcome> | undefined;
+// The sandbox is built once, and the cases of the table run inside it.
+function outcomes(): Map<string, Outcome> {
+  if (cache) return cache;
+  const got = new Map<string, Outcome>();
+  scenario([
+    { at: '.', after: (work: string) => join(work, 'api') },
+    { at: 'api', after: (work: string) => {
+      const home = path.join(work, 'home');
+      fs.mkdirSync(home, { recursive: true });
+      const c: Ctx = { work, root: realLong(at(work, '.')), child: realLong(at(work, 'api')), env: { ...acct(work), HOME: home, USERPROFILE: home } };
+      for (const k of CASES) {
+        if (k.posix && process.platform === 'win32') continue;
+        try { got.set(k.name, { run: k.run(c) }); } catch (error) { got.set(k.name, { error }); }
+      }
+      return null;
+    } },
+  ]);
+  cache = got;
+  return got;
+}
+function outcomeOf(name: string): SpawnSyncReturns<string> {
+  const o = outcomes().get(name);
+  if (!o) throw new Error(`no outcome for '${name}'`);
+  if (o.error) throw o.error;
+  return o.run as SpawnSyncReturns<string>;
+}
+const textOf = (r: SpawnSyncReturns<string>) => `${askText(r)}\n${blockText(r)}`;
+function asks(name: string, ...mentions: Array<string | RegExp>): void {
+  const r = outcomeOf(name);
+  assert.strictEqual(verdictOf(r), 'ask', shown(r));
+  const text = textOf(r);
+  for (const m of mentions) assert.ok(typeof m === 'string' ? text.includes(m) : m.test(text), `${m} missing from: ${text}`);
+}
+function passes(name: string): void {
+  const r = outcomeOf(name);
+  assert.strictEqual(r.status, 0, shown(r));
+  assert.strictEqual(r.stdout, '', shown(r));
+}
+
+test('cp into the root\'s store asks, naming the deny rule and the store', POSIX_ONLY, () => asks('cp into the root\'s .claude/skills/<s>/', RULE_SHAPE, '.claude/skills', 'keeps from Claude\'s edit tools'));
+test('mv into the root\'s store asks, naming the rule', POSIX_ONLY, () => asks('mv into the same folder', RULE_SHAPE, 'keeps from Claude\'s edit tools'));
+test('cp to the root\'s own source folder passes as today', POSIX_ONLY, () => passes('cp to the root\'s own source folder'));
+test('a target at the store root asks', POSIX_ONLY, () => asks('target at the store root', RULE_SHAPE));
+test('a target one folder in asks', POSIX_ONLY, () => asks('one folder in', RULE_SHAPE));
+test('a sibling of the store passes as today', POSIX_ONLY, () => passes('a sibling outside'));
+test('the user\'s own deny row asks too, naming that rule', POSIX_ONLY, () => asks('the user\'s own deny row', RULE_SHAPE, '/private/**'));
+test('a filesystem-server write into the store asks, naming the rule', POSIX_ONLY, () => asks('filesystem-server write into the store', RULE_SHAPE, 'keeps from Claude\'s edit tools'));
+test('a filesystem-server move into the store asks', POSIX_ONLY, () => asks('filesystem-server move into the store', RULE_SHAPE));
+test('the Write tool into the store is left to Claude Code\'s own deny: exit 0, no output', POSIX_ONLY, () => passes('Write tool into the store'));
+test('a garbage settings file: a write into a member root asks, naming the file', POSIX_ONLY, () => asks('garbage, a write into a member root', LOCAL, 'could not be read'));
+test('a garbage settings file: a scratchpad write passes as today', POSIX_ONLY, () => passes('garbage, a scratchpad write'));
+test('a garbage settings file: a write into a granted folder asks, naming the file', POSIX_ONLY, () => asks('garbage, a write into a granted folder', LOCAL, 'could not be read'));
+test('a garbage settings file: a write inside the child passes', POSIX_ONLY, () => passes('garbage, write inside the child'));
+test('a relative write through the child\'s own link into the store asks (Review Focus 6)', POSIX_ONLY, () => asks('relative write through the child\'s own link', RULE_SHAPE, '.claude/skills'));
+test('a relative write to a plain file in the child passes', POSIX_ONLY, () => passes('relative write to a plain file in the child'));
+test('a write into a member\'s memory keeps the memory refusal, absolute and through a link (Review Focus 7)', POSIX_ONLY, () => {
+  for (const name of ['a write into a member\'s memory, absolute', 'a write into a member\'s memory, relative through a link']) {
+    const r = outcomeOf(name);
+    assert.ok(verdictOf(r) !== 0, `${name}: ${shown(r)}`);
+    const text = textOf(r).replace(/\s+/g, ' ');
+    assert.ok(text.includes('a workspace member\'s memory is read-only from a project below it'), `${name}: ${text}`);
+    assert.ok(!text.includes('keeps from Claude\'s edit tools'), `${name}: ${text}`);
+  }
+});
+test('an empty or whitespace-only settings file adds no rule and asks nothing (Review Focus 1)', POSIX_ONLY, () => { passes('empty file'); passes('whitespace-only file'); });
+test('a missing settings file adds no rule', POSIX_ONLY, () => passes('missing file'));
+test('a missing local file still reads the project settings.json rules', POSIX_ONLY, () => asks('missing file, the rule in the project settings.json', RULE_SHAPE));
+test('a missing local file still reads the account settings.json rules', POSIX_ONLY, () => asks('missing file, the rule in the account settings.json', RULE_SHAPE));
+
+// darwin: /tmp is a link to /private/tmp, and the installer writes a rule's path as given, unresolved. The rule names the /tmp
+// spelling; the target is written by its real path. A second sandbox, made under /tmp itself.
+test('darwin: a rule naming the unresolved /tmp path still asks for a cp by the real path', { skip: process.platform !== 'darwin' && 'darwin only' }, () => {
+  const tmpdir = process.env.TMPDIR;
+  process.env.TMPDIR = '/tmp';
+  let result: SpawnSyncReturns<string> | undefined;
+  try {
+    scenario([
+      { at: '.', after: (work: string) => join(work, 'api') },
+      { at: 'api', after: (work: string) => {
+        assert.ok(work.startsWith('/tmp/'), `the sandbox is not under /tmp: ${work}`);
+        const home = path.join(work, 'home');
+        fs.mkdirSync(home, { recursive: true });
+        const child = path.join(at(work, 'api'));
+        const settings = path.join(child, LOCAL);
+        // only the unresolved rule: the installer's own rows may name the resolved path and would ask on their own
+        fs.writeFileSync(settings, `${JSON.stringify({ permissions: { deny: [editDenyRule(path.join(at(work, '.'), '.claude', 'skills'))] } })}\n`);
+        const root = realLong(at(work, '.'));
+        result = runGuard(realLong(child), bash(`cp x ${root}/.claude/skills/s/SKILL.md`), { ...acct(work), HOME: home, USERPROFILE: home });
+        return null;
+      } },
+    ]);
+  } finally { if (tmpdir === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = tmpdir; }
+  const r = result as SpawnSyncReturns<string>;
+  assert.strictEqual(verdictOf(r), 'ask', shown(r));
+  assert.ok(textOf(r).includes('keeps from Claude\'s edit tools'), textOf(r));
+});

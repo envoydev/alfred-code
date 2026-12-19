@@ -7,7 +7,7 @@ import { crossRead, crossReader, fold, hasReadHits, layout, layoutReader, resolv
 import { expandTilde, HOME, INTERPRETER_SHELL_FAMILY } from './guard-cross-project-write-helpers.mts';
 import { inside, memFold, ownMemory, realish, sameRepoWorktree, sessionScratchAllowed, trustedMemoryFolder, workspaceTop } from './guard-cross-project-write-roots.mts';
 import { guardCrossProjectWriteState } from './guard-cross-project-write-state.mts';
-import type { Payload, Prelude, ReadHit, ReadHitList } from './guard-cross-project-write-types.mts';
+import type { DenyRoot, Payload, Prelude, ReadHit, ReadHitList } from './guard-cross-project-write-types.mts';
 const require = createRequire(import.meta.url);
 
 type ShellCmd = import('./shell-writes.mts').Cmd;
@@ -103,6 +103,63 @@ function grantedDirs(): string[] {
       guardCrossProjectWriteState.grantedDirList = layout.trustedAdditionalDirs(guardCrossProjectWriteState.ROOT).map(realish).filter((d) => !inside(guardCrossProjectWriteState.HOME_REAL, d) && !guardCrossProjectWriteState.CONFIG_DIRS.some((c) => inside(path.join(c, 'projects'), d)));
   } catch { /* fail closed: nothing opened */ }
   return guardCrossProjectWriteState.grantedDirList;
+}
+// ITEM 9 - the folders an `Edit(...)` deny rule names, read from the three files Claude Code reads for them: the project's
+// settings.local.json and settings.json, and the account's settings.json. The rule stops only Claude's edit tools, so a shell
+// copy or move there needs its own ask (the command module's `denyAsk`). The rule's one shape is the installer's
+// (`workspace-steps.mts editDenyRule`): `Edit(/<posix path>/**)`, written `Edit(//<path>/**)` for an absolute one, and on
+// Windows `/c/...` for `C:/...`. Each file is parsed with `parseJson` (a BOM stripped, garbage thrown) and never `readJson`, whose
+// `{}` on garbage would read a broken file as 'no rule' and fail open. A file that is missing, empty or only whitespace holds no
+// rule and is no failure; any other read or parse failure names the file in `unreadable` (the first one).
+const DENY_EDIT_RULE = /^Edit\((\/\/?[^)]*?)\/\*\*\)$/;
+const WINDOWS_DRIVE_POSIX = /^\/([A-Za-z])(\/.*)?$/;
+const ABSOLUTE_RULE_PREFIX = '//';
+const HOME_ENTRY = /^~([\\/]|$)/;
+// The folder a rule path names, through realish: the guard compares real paths, and the installer writes a rule's path as given.
+function denyRuleDir(ruleText: string): string {
+  let posix = ruleText.startsWith(ABSOLUTE_RULE_PREFIX) ? ruleText.slice(1) : ruleText;
+  if (process.platform === 'win32') posix = posix.replace(WINDOWS_DRIVE_POSIX, (_all, drive: string, rest: string | undefined) => `${drive.toUpperCase()}:${rest ?? '/'}`);
+  return realish(guardCrossProjectWriteState.nativePath(posix));
+}
+export function denyRoots(projectDir: string, accountDir: string | null): { roots: DenyRoot[], granted: string[], unreadable: string | null } {
+  const roots: DenyRoot[] = [];
+  const granted: string[] = [];
+  let unreadable: string | null = null;
+  const files = [path.join(projectDir, '.claude', 'settings.local.json'), path.join(projectDir, '.claude', 'settings.json'), ...(accountDir ? [path.join(accountDir, 'settings.json')] : [])];
+  for (const file of files) {
+    let text: string;
+    try { text = fs.readFileSync(file, 'utf8'); }
+    catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ENOENT') unreadable ??= file; continue; }
+    if (!text.trim()) continue;
+    let data: unknown;
+    try { data = (require('./json-file.mts') as typeof import('./json-file.mts')).parseJson(text); }
+    catch { unreadable ??= file; continue; }
+    const permissions = data && typeof data === 'object' ? (data as { permissions?: unknown }).permissions : undefined;
+    if (!permissions || typeof permissions !== 'object') continue;
+    const { deny, additionalDirectories } = permissions as { deny?: unknown, additionalDirectories?: unknown };
+    if (Array.isArray(deny)) {
+      for (const rule of deny) {
+        const named = typeof rule === 'string' ? DENY_EDIT_RULE.exec(rule.trim()) : null;
+        if (named) roots.push({ rule: (rule as string).trim(), dir: denyRuleDir(named[1] as string), file });
+      }
+    }
+    if (Array.isArray(additionalDirectories)) {
+      // as layout-memory.mts trustedAdditionalDirs reads an entry: `~` is the home folder, else relative to the project
+      for (const entry of additionalDirectories) {
+        const value = typeof entry === 'string' ? entry.trim() : '';
+        if (value) granted.push(realish(HOME_ENTRY.test(value) ? path.join(HOME, value.slice(1)) : path.resolve(projectDir, value)));
+      }
+    }
+  }
+  return { roots, granted, unreadable };
+}
+// Whether a write to `t` lies where an unreadable settings file must make the guard ask: inside a workspace member's folder other
+// than this project's, or a granted `permissions.additionalDirectories` folder - and under none of the guard's own allow roots
+// (the session scratchpad, the OS temp dirs, Claude's memory folder), which pass as before.
+export function denyScope(t: string, granted: readonly string[]): boolean {
+  if (inside(t, guardCrossProjectWriteState.ROOT)) return false;
+  if (guardCrossProjectWriteState.effectiveAllow.some((d) => inside(t, d)) || sessionScratchAllowed(t) || ownMemory(t)) return false;
+  return workspaceRoots().some((r) => fold(r) !== fold(guardCrossProjectWriteState.ROOT) && inside(t, r)) || granted.some((g) => inside(t, g));
 }
 function foreignProjectFolder(t: string, account: string): boolean {
   const [first, key] = path.relative(account, t).split(path.sep);
