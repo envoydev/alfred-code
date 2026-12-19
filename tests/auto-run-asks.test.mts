@@ -340,3 +340,77 @@ test('a throw in the route keeps the ask with the user', () =>
     assert.strictEqual(kinds(p, 'r23', 'auto-ask-waits').length, 1);
     assert.strictEqual(kinds(p, 'r23', 'auto-ask-decided').length, 0);
 });
+
+// Fix round 1 (task review): D1.5 holds 'whatever its lead'. The commit gate reads an answered label as consent, so a confirm word that
+// the question gives its act to, and a hold-lead label whose rest is a commit, are consents the hook must not answer.
+const COMMIT_WHY = 'a commit or push consent - it needs the user\'s own word';
+test('a confirm-word commit pick is parked, and covered after a typed commit word', () =>
+{
+    ['Yes', 'Go ahead', 'Approve', 'Do it'].forEach((word, i) =>
+    {
+        const ask = [q('Commit the one-line fix?', [`${word} (Recommended)`, 'No'])];
+        const p = live(`c1-${i}`);
+        assertParked(p, `c1-${i}`, send(p, `c1-${i}`, ask, typedAgo()), COMMIT_WHY);
+        const covered = live(`c1c-${i}`);
+        const r = send(covered, `c1c-${i}`, ask, typedAgo([typedRow('commit it')]));
+        assert.strictEqual(reason(r), COVERED, word);
+        assert.strictEqual(kinds(covered, `c1c-${i}`, 'auto-ask-covered').length, 1, word);
+    });
+});
+
+test('a hold-lead label whose rest is a commit is parked; a pure hold is still answered', () =>
+{
+    const p = live('c2');
+    assertParked(p, 'c2', send(p, 'c2', [q('Next?', ['Skip the tests, commit now (Recommended)', 'Stop'])], typedAgo()), COMMIT_WHY);
+    for (const label of ['Hold - commit later (Recommended)', 'Hold - publish when rooms are empty (Recommended)'])
+    {
+        const held = live('c2h');
+        assert.deepStrictEqual(answers(send(held, 'c2h', [q('Next?', [label, 'Go on'])], typedAgo())), { 'Next?': label }, label);
+    }
+});
+
+test('a confirm word under a question that names a plan is an approval, not a commit consent', () =>
+{
+    const p = live('c3');
+    const r = send(p, 'c3', [q('Plan ready. Build it?', ['Yes (Recommended)', 'No'])], typedAgo());
+    assert.deepStrictEqual(answers(r), { 'Plan ready. Build it?': 'Yes (Recommended)' }, r.stdout);
+});
+
+test('a decide ask whose question alone names an outward act parks', () =>
+{
+    const cases: Array<[string, Question]> = [
+        ['publish, unmarked', q('Which package do I publish to npm?', ['core', 'cli'])],
+        ['push, unmarked', q('Which branch should I push to origin?', ['develop', 'feature-x'])],
+        ['push, multi-select', q('Which branch should I push to origin?', ['develop (Recommended)', 'feature-x'], true)],
+        ['post, unmarked', q('Which channel do I post the summary to?', ['team', 'leads'])],
+    ];
+    cases.forEach(([name, question], i) =>
+    {
+        const sid = `c4-${i}`;
+        const p = live(sid);
+        assertParked(p, sid, send(p, sid, [question], typedAgo()), /\(an outward pick\)/);
+        assert.ok(name);
+    });
+});
+
+test('a waits-for-you plan approval graded under its pass is answered as an approval, never parked', () =>
+{
+    const p = live('c5');
+    const question = 'waits for you: the plan scored 60/100 (level 90). Build it?';
+    const r = send(p, 'c5', [q(question, ['Approve - build in this session (Recommended)', 'Not yet'])], typedAgo());
+    assert.deepStrictEqual(answers(r), { [question]: 'Approve - build in this session (Recommended)' }, r.stdout);
+    assert.strictEqual(kinds(p, 'c5', 'auto-ask-parked').length, 0);
+});
+
+test('a decide ask holding a commit option parks unless the typed prompt gave the word', () =>
+{
+    const ask = [q('Next?', ['Commit the fix', 'Run the tests'])];
+    const p = live('c6');
+    assertParked(p, 'c6', send(p, 'c6', ask, typedAgo()), COMMIT_WHY);
+    const covered = live('c6c');
+    const r = send(covered, 'c6c', ask, typedAgo([typedRow('commit it')]));
+    assert.strictEqual(reason(r), DECIDE, r.stdout);
+    assert.strictEqual(kinds(covered, 'c6c', 'auto-ask-decided').length, 1);
+    const multi = live('c6m');
+    assertParked(multi, 'c6m', send(multi, 'c6m', [q('Which next?', ['Commit the fix (Recommended)', 'Run the tests'], true)], typedAgo()), COMMIT_WHY);
+});
