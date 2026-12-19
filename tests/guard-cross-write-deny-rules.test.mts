@@ -180,6 +180,25 @@ const CASES: Case[] = [
   { name: 'git -C root restore of a store path, the rule file missing', run: (c) => withFile(localFile(c), null, () => guardAt(c, bash(`git -C ${c.root} restore .claude/skills/s/SKILL.md`))) },
   { name: 'git -C root restore of a store path, garbage settings', run: (c) => withFile(localFile(c), 'not json', () => guardAt(c, bash(`git -C ${c.root} restore .claude/skills/s/SKILL.md`))) },
   { name: 'git -C root log of a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} log -- .claude/skills/s/SKILL.md`)) },
+  // Fix round 1: a pathspec that covers a store, a --work-tree base, and the no -C forms (a cd, an absolute path, a ../ path).
+  { name: 'git -C root restore . covers the store', run: (c) => guardAt(c, bash(`git -C ${c.root} restore .`)) },
+  { name: 'git -C root restore .claude covers the store', run: (c) => guardAt(c, bash(`git -C ${c.root} restore .claude`)) },
+  { name: 'git -C root checkout -- . covers the store', run: (c) => guardAt(c, bash(`git -C ${c.root} checkout -- .`)) },
+  { name: 'git -C root reset -- . covers the store', run: (c) => guardAt(c, bash(`git -C ${c.root} reset -- .`)) },
+  { name: 'git -C root restore src has no store under it', run: (c) => guardAt(c, bash(`git -C ${c.root} restore src`)) },
+  { name: 'git -C the child restore . stays inside the workspace', run: (c) => guardAt(c, bash(`git -C ${c.child} restore .`)) },
+  { name: 'git --work-tree restore of a store path', run: (c) => guardAt(c, bash(`git --git-dir=${c.root}/.git --work-tree=${c.root} restore .claude/skills/s/SKILL.md`)) },
+  { name: 'git --work-tree of a folder above the store, a relative path', run: (c) => guardAt(c, bash(`git --work-tree=${c.root}/.claude restore skills/s/SKILL.md`)) },
+  { name: 'git -C with a relative --work-tree resolves it against the -C folder', run: (c) => guardAt(c, bash(`git -C ${c.root} --work-tree=.claude restore skills/s/SKILL.md`)) },
+  { name: 'git --work-tree restore of a source path', run: (c) => guardAt(c, bash(`git --git-dir=${c.root}/.git --work-tree=${c.root} restore src/x.txt`)) },
+  { name: 'cd root then git restore of a store path', run: (c) => guardAt(c, bash(`cd ${c.root} && git restore .claude/skills/s/SKILL.md`)) },
+  { name: 'cd root then git restore src', run: (c) => guardAt(c, bash(`cd ${c.root} && git restore src/x.txt`)) },
+  { name: 'git restore of an absolute store path', run: (c) => guardAt(c, bash(`git restore ${c.root}/.claude/skills/s/SKILL.md`)) },
+  { name: 'git restore of a ../ store path', run: (c) => guardAt(c, bash('git restore ../.claude/skills/s/SKILL.md')) },
+  // Shapes still left to the user's own deny: pinned as passing so a later change to them is a decision.
+  { name: 'deferred: checkout of a store path with no --', run: (c) => guardAt(c, bash(`git -C ${c.root} checkout .claude/skills/s/SKILL.md`)) },
+  { name: 'deferred: restore fed by --pathspec-from-file', run: (c) => guardAt(c, bash(`git -C ${c.root} restore --pathspec-from-file=list.txt`)) },
+  { name: 'deferred: git rm of a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} rm .claude/skills/s/SKILL.md`)) },
   { name: 'granted ~ folder in the account settings, an unreadable project file', run: (c) => {
     const account = path.join(c.env.CLAUDE_CONFIG_DIR as string, 'settings.json');
     return withFile(account, JSON.stringify({ permissions: { additionalDirectories: ['~'] } }), () => withFile(localFile(c), 'not json', () => guardAt(c, bash(`cp x ${c.env.HOME}/elsewhere/x`))));
@@ -277,6 +296,24 @@ test('git writes inside the workspace ask nothing', POSIX_ONLY, () => { passes('
 test('git -C <root> restore of a store path asks nothing where the deny rule is absent', POSIX_ONLY, () => passes('git -C root restore of a store path, the rule file missing'));
 test('git -C <root> restore of a store path with garbage settings keeps the present ask, naming the file', POSIX_ONLY, () => asks('git -C root restore of a store path, garbage settings', LOCAL, 'could not be read'));
 test('a git read of a store path asks nothing', POSIX_ONLY, () => passes('git -C root log of a store path'));
+
+// Fix round 1: a pathspec that covers the store asks, a --work-tree is the base of its paths, and the no -C forms are judged where they run.
+test('a pathspec at or above the store asks: restore ., restore .claude, checkout -- ., reset -- .', POSIX_ONLY, () => {
+  for (const name of ['git -C root restore . covers the store', 'git -C root restore .claude covers the store', 'git -C root checkout -- . covers the store', 'git -C root reset -- . covers the store']) asks(name, RULE_SHAPE);
+});
+test('a pathspec with no store under it asks nothing, and neither does . inside the child', POSIX_ONLY, () => { passes('git -C root restore src has no store under it'); passes('git -C the child restore . stays inside the workspace'); });
+test('--work-tree is the base of the paths: it asks for a store path and resolves a relative value against -C', POSIX_ONLY, () => {
+  for (const name of ['git --work-tree restore of a store path', 'git --work-tree of a folder above the store, a relative path', 'git -C with a relative --work-tree resolves it against the -C folder']) asks(name, RULE_SHAPE);
+  passes('git --work-tree restore of a source path');
+});
+test('a git restore with no -C asks for a store path after a cd, as an absolute path and as a ../ path', POSIX_ONLY, () => {
+  for (const name of ['cd root then git restore of a store path', 'git restore of an absolute store path', 'git restore of a ../ store path']) asks(name, RULE_SHAPE);
+  passes('cd root then git restore src');
+});
+test('deferred shapes pass as today: checkout with no --, --pathspec-from-file, git rm', POSIX_ONLY, () => {
+  // checkout <path> with no -- cannot be told from a branch switch; --pathspec-from-file names its paths in a file; git rm is not a restore (the user's word named three verbs)
+  for (const name of ['deferred: checkout of a store path with no --', 'deferred: restore fed by --pathspec-from-file', 'deferred: git rm of a store path']) passes(name);
+});
 
 // darwin: /tmp is a link to /private/tmp, and the installer writes a rule's path as given, unresolved. The rule names the /tmp
 // spelling; the target is written by its real path. A second sandbox, made under /tmp itself.

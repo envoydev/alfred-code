@@ -232,22 +232,32 @@ const CLONE_VALUE = new Set(['-b', '--branch', '-o', '--origin', '--depth', '--r
   '--separate-git-dir', '-u', '--upload-pack', '-j', '--jobs', '--filter', '--shallow-since', '--shallow-exclude', '--bundle-uri', '--server-option', '--ref-format']);
 const INIT_VALUE = new Set(['--template', '--separate-git-dir', '-b', '--initial-branch', '--object-format', '--ref-format']);
 // The paths a git call WRITES by name: `restore <paths>`, `checkout -- <paths>` and `reset [<tree-ish>] [--] <paths>`, as the call's own words
-// spell them (the caller joins them to the `-C` folder). `checkout` with no `--` is a branch switch or a path - a bare word cannot be told
-// apart - so it names none, and so does a pathspec with magic (`:(top)x`, `:!x`) or one fed from a file: those are not read here.
+// spell them (the caller joins them to the `-C` folder or the work tree). Left unread, so the call names none: `checkout` with no `--` (a branch
+// switch or a path - a bare word cannot be told apart), a pathspec with magic (`:(top)x`, `:!x`) or one fed from a file, and a reset mode
+// (`--soft`, `--mixed`, `--hard`, `--keep`, `--merge`), which takes a revision and never a path.
 const RESTORE_VALUE = new Set(['-s', '--source', '--conflict', '--pathspec-from-file']);
+const RESET_MODE = new Set(['--soft', '--mixed', '--hard', '--keep', '--merge']);
+// A word that is a revision by its shape: HEAD or @ with ~ and ^ steps, a hash, `refs/...`, or a remote-tracking name. Any other lone word is a path.
+const REV_SHAPE = /^(?:(?:HEAD|@)[~^\d]*|[0-9a-f]{7,64}|(?:refs|origin|upstream)\/.+)$/;
 export function gitPathWrites(call: GitCall): string[] {
   const argv = call.argv;
   if (call.sub !== 'restore' && call.sub !== 'reset' && call.sub !== 'checkout') return [];
   if (argv.some((a) => a === '--pathspec-from-file' || a.startsWith('--pathspec-from-file='))) return [];
   const cut = argv.indexOf('--');
   const after = cut >= 0 ? argv.slice(cut + 1) : [];
-  const before: string[] = [];
+  let before: string[] = [];
   if (call.sub !== 'checkout') {
     for (let i = 0; i < (cut >= 0 ? cut : argv.length); i++) {
       const a = argv[i] as string;
       if (call.sub === 'restore' && RESTORE_VALUE.has(a)) { i++; continue; }
       if (!a.startsWith('-')) before.push(a);
     }
+  }
+  if (call.sub === 'reset') {
+    if (argv.some((a) => RESET_MODE.has(a))) return [];
+    // with a `--`, the words before it are the tree-ish; with none, the first of two or more words is, and a lone word only when it has a revision's shape
+    if (cut >= 0) before = [];
+    else if (before.length > 1 || (before.length === 1 && REV_SHAPE.test(before[0] as string))) before = before.slice(1);
   }
   return [...before, ...after].filter((w) => w && !w.startsWith(':'));
 }

@@ -193,13 +193,25 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
     const v = PS_REMOVE.has(lower) ? 'rm' : c.word.slice(c.word.lastIndexOf('/') + 1);
     for (const t of psTargets(c.argv)) push(t, 'a PowerShell write', v);
   } else if (name === 'git') {
-    // `git -C <dir> <mutating subcommand>` is a write to that dir even with no path argument
+    // `git -C <dir> <mutating subcommand>` is a write to that dir even with no path argument; a `--work-tree` is the checkout it writes
+    // (resolved against -C, as git does) and the base of the paths below. A path target `covers` what lies under it: `restore .`
+    // writes every folder below the dir (the cross-project guard's deny-rule ask reads the flag).
     const call = gitCallOf(cmd, c);
-    if (call.dirs.length && call.sub && gitMutates(call.sub, call.argv)) {
-      const dir = call.dirs.reduce<string | null>((acc, d) => (acc === null || path.isAbsolute(d) || isVar(d) ? d : path.join(acc, d)), null);
-      push(dir as string, 'a git write in another checkout', 'git');
-      // the paths a restore, a `checkout --` or a reset names are written too, each beside its -C folder: a store path under a folder that is no store itself
-      if (!isVar(dir as string)) for (const spec of gitPathWrites(call)) push(path.isAbsolute(spec) || isVar(spec) ? spec : path.join(dir as string, spec), 'a git write in another checkout', 'git');
+    if (call.sub && gitMutates(call.sub, call.argv)) {
+      const dir = call.dirs.length ? call.dirs.reduce<string | null>((acc, d) => (acc === null || path.isAbsolute(d) || isVar(d) ? d : path.join(acc, d)), null) : null;
+      if (dir !== null) push(dir, 'a git write in another checkout', 'git');
+      let base = dir;
+      if (call.workTree) {
+        base = base === null || path.isAbsolute(call.workTree) || isVar(call.workTree) ? call.workTree : path.join(base, call.workTree);
+        push(base, 'a git write in another checkout', 'git');
+      }
+      // the paths a restore, a `checkout --` or a reset names are written too, each beside its base folder; with none they are plain targets, judged where the shell stands
+      if (base === null || !isVar(base)) {
+        for (const spec of gitPathWrites(call)) {
+          const raw = base === null || path.isAbsolute(spec) || isVar(spec) ? spec : path.join(base, spec);
+          out.push({ raw, index, what: 'a git write in another checkout', verb: 'git', argv: c.argv, covers: true });
+        }
+      }
     }
     for (const t of gitDestinations(call)) push(t, 'a git write in another checkout', 'git');
   } else {

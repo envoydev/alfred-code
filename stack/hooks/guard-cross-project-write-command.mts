@@ -423,15 +423,16 @@ if (!readHalfOff()) {
 // The Write / Edit tools' route has no call here: the spec (item 9) leaves it to Claude Code's own deny rule, which refuses those tools.
 // An ask through blockCall, never a block: the user may mean the write. The target is judged by its real path, so a link or a
 // junction on the way lands in the store it points at; a write whose real path is in the project reads no file; a member's memory
-// is the guard's own refusal (block -> memoryBlock). A settings file that cannot be parsed asks only for a write into a workspace
+// is the guard's own refusal (block -> memoryBlock). A git path target `covers` its subtree: one at or above a rule's folder asks too. A settings file that cannot be parsed asks only for a write into a workspace
 // member's folder or a granted folder (denyScope), never under an allow root; a missing, empty or whitespace-only one asks nothing.
-function denyAsk(abs: string, what: string): void {
+function denyAsk(abs: string, what: string, covers = false): void {
   if (guardCrossProjectWriteState.PLUGIN_ONLY) return;
   const t = realish(abs);
   if (inside(t, guardCrossProjectWriteState.ROOT) || memberMemory(t)) return;
   guardCrossProjectWriteState.denyRead ??= denyRoots(guardCrossProjectWriteState.ROOT, CONFIG_DIR);
   const { roots, granted, unreadable } = guardCrossProjectWriteState.denyRead;
-  const hit = roots.find((r) => inside(t, r.dir));
+  // `covers`: a git path (`restore .`) writes everything under it, so a folder it holds that a rule names is written too
+  const hit = roots.find((r) => inside(t, r.dir) || (covers && inside(r.dir, t)));
   if (hit) {
     global.BLOCK_DETAIL = { branch: 'deny-rule' };
     blockCall(guardCrossProjectWriteState.payload, 'critical',
@@ -463,10 +464,10 @@ function seedLinkAt(abs: string): void {
   guardCrossProjectWriteState.linkHere.set(abs, at);
   guardCrossProjectWriteState.linkHere.set(at, at);
 }
-function judge(rawIn: string, index: number, what: string, verb?: string, argv?: string[]) {
-  try { judgeTarget(rawIn, index, what, verb, argv); } finally { guardCrossProjectWriteState.linkHere.clear(); }
+function judge(rawIn: string, index: number, what: string, verb?: string, argv?: string[], covers = false) {
+  try { judgeTarget(rawIn, index, what, verb, argv, covers); } finally { guardCrossProjectWriteState.linkHere.clear(); }
 }
-function judgeTarget(rawIn: string, index: number, what: string, verb?: string, argv?: string[]) {
+function judgeTarget(rawIn: string, index: number, what: string, verb?: string, argv?: string[], covers = false) {
   const raw = guardCrossProjectWriteState.scan.expandVars(rawIn, index);
   if (guardCrossProjectWriteState.isVar(raw)) return; // an unexpanded variable - cannot judge, don't guess
   const base = guardCrossProjectWriteState.anchorAt(index);
@@ -483,7 +484,7 @@ function judgeTarget(rawIn: string, index: number, what: string, verb?: string, 
     // ...but a link of the project's own can lead into a member's store or memory: judged by its real path (a plain file in the project reads no file).
     const target = resolveTarget(guardCrossProjectWriteState.nativePath(raw), guardCrossProjectWriteState.ROOT);
     if (linkOnly(verb, argv) && !TRAILING_SLASH.test(raw)) seedLinkAt(target);
-    denyAsk(target, what);
+    denyAsk(target, what, covers);
     if (!guardCrossProjectWriteState.PLUGIN_ONLY && memberMemory(realish(target))) block(what, raw, target);
     return;
   }
@@ -502,7 +503,7 @@ function judgeTarget(rawIn: string, index: number, what: string, verb?: string, 
   // chain of cd steps most of its time on Windows (2.1.7).
   if (!guardCrossProjectWriteState.PLUGIN_ONLY && recordAt(abs, recordKind(what, verb))) recordBlock(what, explicit ? raw : abs);
   if (recordKind(what, verb) === 'remove') judgeRemoval(abs, what, explicit ? raw : abs);
-  denyAsk(abs, what);
+  denyAsk(abs, what, covers);
   if (allowed(abs)) return;
   // ...unless the glob can reach a member's memory (R072), which block() names.
   if (/[*?\[]/.test(otherProjectName(abs)) && !memberMemory(realish(abs))) return;
@@ -546,7 +547,7 @@ function judgeDatabaseAndInterpreterCalls() {
 // that resolves inside the project - the overwhelming majority, relative paths included - never
 // reaches the check, so the false-positive surface is limited to commands genuinely writing out
 // of tree. The interpreter-script writes come last, as a literal path only.
-for (const t of guardCrossProjectWriteState.scan.targets) judge(t.raw, t.index, t.what, t.verb, t.argv);
+for (const t of guardCrossProjectWriteState.scan.targets) judge(t.raw, t.index, t.what, t.verb, t.argv, t.covers);
 
 // A bare `git <mutating>` after a `cd` out of tree writes THAT checkout - the same event as
 // `git -C <dir>`, spelled the way a session actually spells it (reproduced: passed).
