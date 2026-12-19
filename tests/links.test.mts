@@ -65,6 +65,36 @@ test('links: the four git states of a folder', () =>
     assert.strictEqual(links.gitState(path.join(ignored, '.claude', 'skills'), { rt }), 'visible');
 });
 
+test('links: gitState reads a timed-out git call as unknown, at each of its three calls, and passes its timeout to each', () =>
+{
+    // A tracked file in an ignored .claude/ (repo()'s default '.claude/\n'): its true answer is 'visible'. Git 2.56 answers
+    // check-ignore with 1 for a folder that holds a tracked file, so the second call is stubbed to the 0 that an ignored
+    // folder gets, and the third call, ls-files, runs for real: a failed ls-files must not read as 'ignored'.
+    const tracked = repo();
+    fs.mkdirSync(path.join(tracked, '.claude', 'skills', 'own'), { recursive: true });
+    fs.writeFileSync(path.join(tracked, '.claude', 'skills', 'own', 'SKILL.md'), 'x');
+    git(tracked, 'add', '-f', '.claude/skills/own/SKILL.md');
+    assert.strictEqual(links.gitState(path.join(tracked, '.claude', 'skills'), { rt }), 'visible', 'the real runtime reads the tracked folder as visible');
+    for (const failAt of [1, 2, 3])
+    {
+        const seen: (number | undefined)[] = [];
+        let n = 0;
+        const timing: Runtime = { spawnCommand: (bin, argv, opts) =>
+        {
+            seen.push(opts.timeout);
+            if (++n === failAt) return { status: null, stdout: '', error: Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }) };
+            return n === 2 ? { status: 0, stdout: '' } : rt.spawnCommand(bin, argv, opts);
+        } };
+        assert.strictEqual(links.gitState(path.join(tracked, '.claude', 'skills'), { rt: timing }), 'unknown', `call ${failAt}`);
+        assert.strictEqual(n, failAt, `call ${failAt}: the stub was reached`);
+        assert.ok(seen.every((t) => t === 5000), `call ${failAt}: ${seen.join(',')}`);
+    }
+    // A killed git with no error object (a null status alone) reads the same way.
+    let m = 0;
+    const killed: Runtime = { spawnCommand: (bin, argv, opts) => (++m === 3 ? { status: null, stdout: '' } : m === 2 ? { status: 0, stdout: '' } : rt.spawnCommand(bin, argv, opts)) };
+    assert.strictEqual(links.gitState(path.join(tracked, '.claude', 'skills'), { rt: killed }), 'unknown', 'a null status');
+});
+
 test('links: homeOf - the store where the kind is linkable, .claude where git sees it; write false needs the folder', () =>
 {
     const p = repo();
