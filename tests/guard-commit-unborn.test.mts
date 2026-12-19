@@ -534,3 +534,81 @@ test('prompt-closable T2: a timeout in the trivial-ledger read still refuses thr
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stderr, RETRY);
 });
+
+// Deferred minors (prompt-closable, task 4, batch 1): the session-start reads. `sessionStart` read `merge-base` and `pinnedStart` read
+// `rev-parse HEAD` with a bare catch, so a timeout there returned no start and the bar was measured without the session's earlier
+// trivial commits - a looser bar. A timeout now refuses the commit with the retry text, a merge-base that failed otherwise is refused
+// as unmeasured, and a merge-base that ran and found no common history (exit 1) keeps today's verdict.
+// A born repository whose session record pins a start that is no ancestor of HEAD, so the gate must read `merge-base <start> HEAD`.
+// `kind`: 'side' - a commit beside HEAD that shares the seed with it; 'orphan' - a root commit that shares nothing with HEAD.
+function rewrittenStart(sid: string, kind: 'side' | 'orphan'): string {
+  const dir = seededAt(BEFORE());
+  const tree = git(dir, 'rev-parse', 'HEAD^{tree}').stdout.trim();
+  const parent = kind === 'side' ? ['-p', git(dir, 'rev-parse', 'HEAD').stdout.trim()] : [];
+  const start = git(dir, 'commit-tree', tree, ...parent, '-m', 'elsewhere').stdout.trim();
+  record(dir, sid, { startSha: start, startedAt: BEFORE() });
+  return dir;
+}
+// A stub that acts on a `merge-base` call: `ancestor` picks the `--is-ancestor` one or the plain one. `how`: kill (a timeout) or exit 128.
+function stubMergeBase(ancestor: boolean, how: 'kill' | 'fail'): Record<string, string> {
+  const bin = fs.mkdtempSync(path.join(TMP, 'stub-'));
+  const act = how === 'kill' ? 'kill -9 $$' : 'exit 128';
+  const hit = ancestor ? '*" merge-base --is-ancestor "*' : '*" merge-base "*';
+  const skip = ancestor ? '' : ' case " $* " in *" --is-ancestor "*) exec "' + REAL_GIT + '" "$@";; esac;';
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in ${hit})${skip} ${act};; esac\nexec "${REAL_GIT}" "$@"\n`, { mode: 0o755 });
+  return { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+}
+function sliceWith(dir: string, sid: string, n: number, env: Record<string, string>): number {
+  const file = path.join(dir, 'a.txt');
+  const have = fs.existsSync(file) ? fs.readFileSync(file, 'utf8').split('\n').filter(Boolean).length : 0;
+  fs.appendFileSync(file, Array.from({ length: n }, (_, k) => `line ${have + k}\n`).join(''));
+  git(dir, 'add', 'a.txt');
+  const r = gateEnv(dir, sid, TYPED, env);
+  if (r.status === 0) assert.equal(git(dir, 'commit', '-qm', 'slice').status, 0);
+  return Number(r.status);
+}
+
+test('prompt-closable T4 B1: with git answering, a rewritten start is read from merge-base and the third slice is refused', POSIX, () => {
+  const dir = rewrittenStart('b1a', 'side');
+  assert.deepStrictEqual([5, 5, 6].map((n) => sliceWith(dir, 'b1a', n, {})), [0, 0, 2]);
+});
+
+test('prompt-closable T4 B1: a timeout in the merge-base read of the session start refuses with the retry text', POSIX, () => {
+  const dir = rewrittenStart('b1b', 'side');
+  assert.equal(sliceWith(dir, 'b1b', 5, {}), 0);
+  fs.appendFileSync(path.join(dir, 'a.txt'), 'x\n'); git(dir, 'add', 'a.txt');
+  const r = gateEnv(dir, 'b1b', TYPED, stubMergeBase(false, 'kill'));
+  assert.equal(r.status, 2, `a timed-out merge-base left the bar loose: ${r.stderr}`);
+  assert.match(r.stderr, RETRY);
+});
+
+test('prompt-closable T4 B1: a timeout in the is-ancestor read of the session start refuses with the retry text', POSIX, () => {
+  const dir = rewrittenStart('b1c', 'side');
+  assert.equal(sliceWith(dir, 'b1c', 5, {}), 0);
+  fs.appendFileSync(path.join(dir, 'a.txt'), 'x\n'); git(dir, 'add', 'a.txt');
+  const r = gateEnv(dir, 'b1c', TYPED, stubMergeBase(true, 'kill'));
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, RETRY);
+});
+
+test('prompt-closable T4 B1: a merge-base that fails without a timeout is refused as unmeasured', POSIX, () => {
+  const dir = rewrittenStart('b1d', 'side');
+  assert.equal(sliceWith(dir, 'b1d', 5, {}), 0);
+  fs.appendFileSync(path.join(dir, 'a.txt'), 'x\n'); git(dir, 'add', 'a.txt');
+  const r = gateEnv(dir, 'b1d', TYPED, stubMergeBase(false, 'fail'));
+  assert.equal(r.status, 2, `a failed merge-base left the bar loose: ${r.stderr}`);
+  assert.match(r.stderr, GIT_FAILED);
+});
+
+test('prompt-closable T4 B1: a start that shares no history with HEAD (merge-base exit 1) keeps today\'s verdict, no refusal', POSIX, () => {
+  const dir = rewrittenStart('b1e', 'orphan');
+  assert.deepStrictEqual([5, 5, 6].map((n) => sliceWith(dir, 'b1e', n, {})), [0, 0, 0], 'no common history: the per-commit bar, as before');
+});
+
+test('prompt-closable T4 B1: a timeout in the rev-parse that pins the ledger start refuses with the retry text', POSIX, () => {
+  const dir = seededAt(BEFORE()); // no history record: the ledger pins HEAD at the first judged commit
+  fs.appendFileSync(path.join(dir, 'a.txt'), 'x\n'); git(dir, 'add', 'a.txt');
+  const r = gateEnv(dir, 'b1f', TYPED, stubGit('rev-parse HEAD', 'kill'));
+  assert.equal(r.status, 2, `a timed-out pin read let the commit through: ${r.stderr}`);
+  assert.match(r.stderr, RETRY);
+});

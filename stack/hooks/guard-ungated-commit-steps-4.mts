@@ -429,8 +429,15 @@ export function sessionStart(ctx: UngatedCommitContext) {
   if (recorded && sha === '' && Number.isFinite(Date.parse(startedAt))) sha = unbornSessionStart(ctx, startedAt);
   if (!SHA_RE.test(sha)) return null;
   if (EMPTY_TREE_IDS.has(sha)) return sha;
-  try { git(ctx, `merge-base --is-ancestor ${sha} HEAD`); return sha; } catch { /* rewritten, or elsewhere */ }
-  try { const base = git(ctx, `merge-base ${sha} HEAD`); return SHA_RE.test(base) ? base : null; } catch { return null; }
+  // A timeout in either read re-throws, so the gate refuses the commit with its retry text: no start would measure the bar without
+  // the session's earlier trivial commits, a looser bar. The is-ancestor read otherwise only picks the path - the merge-base read
+  // after it decides - so its other failures fall through. A merge-base that ran and found no common history exits 1: no start, the
+  // whole-tree bar as before. Any other merge-base failure re-throws too, and the caller refuses the commit as unmeasured.
+  try { git(ctx, `merge-base --is-ancestor ${sha} HEAD`); return sha; } catch (e) { if (ctx.gitTimedOut(e)) throw e; /* rewritten, or elsewhere */ }
+  try { const base = git(ctx, `merge-base ${sha} HEAD`); return SHA_RE.test(base) ? base : null; } catch (e) {
+    if (e instanceof Error && 'status' in e && e.status === 1 && !ctx.gitTimedOut(e)) return null;
+    throw e;
+  }
 }
 
 // The record history-session.js pins for this session; findState takes its pre-2.8.0 spelling where an older hook wrote it.
@@ -462,8 +469,9 @@ function pinnedStart(ctx: UngatedCommitContext) {
   for (const line of text.split('\n')) {
     try { const row = JSON.parse(line); if (row && SHA_RE.test(String(row.start))) return row.start; } catch { /* a torn row */ }
   }
+  let head = '';
+  try { head = git(ctx, 'rev-parse HEAD'); } catch (e) { if (ctx.gitTimedOut(e)) throw e; return ''; } // a timeout refuses the commit; another failure keeps the whole-tree bar
   try {
-    const head = git(ctx, 'rev-parse HEAD');
     fs.mkdirSync(path.dirname(trivialLedger(ctx)), { recursive: true });
     fs.appendFileSync(trivialLedger(ctx), `${JSON.stringify({ start: head })}\n`);
     sweepLedgers(ctx);
