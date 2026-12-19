@@ -573,6 +573,16 @@ const PARKED_APPROVALS: Array<[string, string, string]> = [
     ['Approve the plan? It is ready - commit it now.', 'fifteen', COMMIT_WHY],
     ['Approve the plan? Please commit it.', 'sixteen', COMMIT_WHY],
     ['Approve the plan? Also commit it now.', 'seventeen', COMMIT_WHY],
+    ['Approve the plan? Committing it now.', 'eighteen', COMMIT_WHY],
+    ['Approve the plan? I am committing it now.', 'nineteen', COMMIT_WHY],
+    ['Approve the plan? Merging it now.', 'twenty', OUTWARD_WHY],
+    ['Approve the plan? It is ready and I commit it now.', 'twentyone', COMMIT_WHY],
+    ['Approve the plan? The next step is that I commit it.', 'twentytwo', COMMIT_WHY],
+    ['Approve the plan? This done I commit it.', 'twentythree', COMMIT_WHY],
+    ['Approve the plan? It is ready so commit it.', 'twentyfour', COMMIT_WHY],
+    ['Approve the plan? It is ready \u2014 commit it now.', 'twentyfive', COMMIT_WHY],
+    ['Approve the plan? It is ready (commit it now).', 'twentysix', COMMIT_WHY],
+    ['Approve the plan? The agent will commit it.', 'twentyseven', COMMIT_WHY],
 ];
 test('D1.2: an approval whose question names a push, a commit or a PR is parked', () =>
 {
