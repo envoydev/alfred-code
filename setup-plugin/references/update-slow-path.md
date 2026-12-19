@@ -7,7 +7,7 @@ stays in those two.
 
 ## 4. Pruning path - confirm once, then refresh + prune
 
-An empty prune list reaches this step on `changed: unknown` alone (no stamp, so no delta to count). With nothing to prune there is nothing to confirm: say the file delta is unknown, skip the ask and go on as on 'proceed' below, then continue as step 3 does after its installer call - its `--log` call, the fit check and the cascade - and then step 6.
+An empty prune list reaches this step on `changed: unknown` alone (no stamp, so no delta to count). With nothing to prune there is nothing to confirm: say the file delta is unknown, skip the ask and go on as on 'proceed' below, then continue as step 3 does after its installer call - the post-install read (the log passthrough and its one grep), its `--log` call, the fit check and the cascade, and the copy route's `installed-only: adopting hook` lines - and then step 6.
 
 The installer reads the install back itself (`--installed-only`), so the ask below needs only the compare.
 

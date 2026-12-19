@@ -2633,6 +2633,6 @@ test('update-slow-path: an unknown delta with nothing to prune skips the ask and
     const slow = refBody('update-slow-path');
     const step4 = flat(slow.slice(slow.indexOf('## 4. Pruning path'), slow.indexOf('## 5. Prune')));
     assert.match(step4, /skip the ask and go on as on 'proceed'/, 'the joins and the installer call come from the proceed text');
-    assert.match(step4, /continue as step 3 does after its installer call - its `--log` call, the fit check and the cascade - and then step 6/, 'the --log step is named');
+    assert.match(step4, /continue as step 3 does after its installer call - the post-install read \(the log passthrough and its one grep\), its `--log` call, the fit check and the cascade, and the copy route's `installed-only: adopting hook` lines - and then step 6/, 'the post-install read and the --log step are named');
     assert.doesNotMatch(step4, /close from step 6/, 'the old route skipped the --log call');
 });
