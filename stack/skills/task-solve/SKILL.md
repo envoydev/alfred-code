@@ -7,9 +7,7 @@ argument-hint: "<the task, feature or bug>"
 
 # Solve Task - the gated single-chat vertical
 
-One task/feature/bug, six steps, the user holds each gate. The twin
-skills do the work; this one owns chain, stops, modes, cursor.
-Evidence: `references/evidence.md`, an audit appendix, not a run-time load.
+One task/feature/bug, six steps, the user holds each gate.
 
 ## When to use
 
@@ -30,7 +28,7 @@ Evidence: `references/evidence.md`, an audit appendix, not a run-time load.
 A cycle mid-flight resumes at its cursor, never a passed step. A resume paste that lands in a chat still holding the earlier cycle's conversation (no
 `/clear` between) is answered with one line - `/clear first, then paste it again` - and nothing else.
 A NEW cycle after a finished one here offers the fresh-session hand-off
-in its first ask, after the in-session option. A cycle mid-build reads `Resume: step 4 BUILD - mode session - next task 2`.
+in its first ask, after the in-session option.
 
 Invoked with no request and no plan to resume, the one reply is an ask for the task - nothing runs before its answer.
 Notes an earlier run left: read `references/full-spec.md`.
@@ -130,7 +128,7 @@ Each step that names a skill INVOKES it via the Skill tool, again on every new c
 line names: a POINTER for the user to type, never a call.
 
 1. **DESIGN** - run `task-design`, with `habits-clarify` loaded first, once the `Size:` and `Spec:` lines
-   are printed. It writes and syncs `<feature>.md`, design rules settled IN it. *Stop* -
+   are printed. It writes and syncs `<feature>.md`, design rules settled IN it. Copy each number, period, count or list in the request verbatim into the plan's task line; an open point the run notes is asked, or under auto-run settled from the request's own words and named in the next reply - never guessed. *Stop* -
    none on a full spec (above).
 2. **GATE** - run `task-verify-plan` over the plan in the mode step 1 ran - no mode ask. It
    records its eight-field block through `gate`: `Gated: passed`; `passed - <N> fixes applied` for the
@@ -169,8 +167,7 @@ line names: a POINTER for the user to type, never a call.
    - *session*: run `task-implement` (it ticks tasks via the script).
    - *serial seats* (`approve --mode serial`): the agents dispatch, ONE seat at a time; the session edits nothing meanwhile.
    - *agents*: fan the task cards out to the matching `<stack>-implementer` seats, each dispatched exactly as the roster spells it, by the
-     step mechanics' dispatch rules - the approval stamp first, the contract version and the card's
-     docs anchors in every brief, no isolation, no `model:` override.
+     step mechanics' dispatch rules.
    Every mode builds to the step mechanics' bar and build-time stop list. State what blocks
    and what is done, then ONE ask - never 'retry the same command' or 'you run it':
 
@@ -220,7 +217,7 @@ line names: a POINTER for the user to type, never a call.
    card the ask cited, demonstrated by a run this session, quoted). Record the close: `complete`, `suite:` the final gate's command and quoted result (`--with-open` if a task stays open). Purge the notes - `node .claude/hooks/handoff.js purge <feature>` - then the purge count and the doc-drift close line (`references/step-mechanics.md`).
    The close stop's `Result:` line carries the receipts - `Completed <date>, notes purged: <names|none>` -
    plus `Deviations: <each Decisions entry that departs from the Asked: words, one apiece | none>`,
-   under AUTO the user's first sight of them.
+   under AUTO the user's first sight of them. A fallback from what the request asked ('if possible', a source that lacks it) is named in the next reply, in one line. A close that states a result checks it against the table or output it shows; a claim the table contradicts is not written.
    *Stop* - the close-out decisions: anything PENDING (an uncommitted diff, an unpushed commit, a
    deferred item, a cross-repo follow-up) goes into the ask; only a cycle with nothing pending ends on
    the report alone. An uncommitted diff waits for the user's pick (`GIT-PREFERENCES.md`):
@@ -265,6 +262,6 @@ line names: a POINTER for the user to type, never a call.
   APPROVE stamp records the user's decision, not yours; an answer that names no build mode
   approves nothing.
 - Never dispatch a seat the user did not choose at a stop - dispatch is explicit-only house-wide.
-- Never keep cycle state only in chat: what the status file lacks does not exist.
 
 Flat plans (until 4.0.0) are stamped in the file.
+

@@ -608,3 +608,12 @@ test('D1.4: mode-auto-run and task-solve name no presence test for asks', () =>
     assert.ok(!quality.includes('while they are at the terminal it waits for them'), 'capture-quality: no wait while they are here');
     assert.ok(quality.includes('each question takes its Recommended option; one that waits for the user is parked and listed in the close.'), 'capture-quality: the new bullet');
 });
+
+// D7 (kg-findings, 2026-12-19): a request's own numbers reach the plan, a fallback is named, and a close claim is checked against its table.
+test('D7: task-solve keeps a request\'s numbers, names a fallback and checks a close claim', () =>
+{
+    const text = flat(skill('task-solve'));
+    assert.ok(text.includes("Copy each number, period, count or list in the request verbatim into the plan's task line; an open point the run notes is asked, or under auto-run settled from the request's own words and named in the next reply - never guessed."));
+    assert.ok(text.includes("A fallback from what the request asked ('if possible', a source that lacks it) is named in the next reply, in one line."));
+    assert.ok(text.includes('A close that states a result checks it against the table or output it shows; a claim the table contradicts is not written.'));
+});
