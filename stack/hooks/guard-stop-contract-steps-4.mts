@@ -8,7 +8,7 @@ import type { AskOption, Edit, MessageRow, Payload, Prelude, Row, Run, ShellStep
 import { readTail } from './guard-stop-contract-io.mts';
 import { DISPATCH_TOOL_RE, DONE_GATE_SKILL_RE, EDIT_TOOL_RE, GIT_OWN_RE, MAKES_WHAT_RE, NAV_EDIT_RE, NG_RED_RE, NOT_A_RUN_CMD_RE, NO_CONTENT_VERB_RE, RED_SUMMARY_RE, RUN_OUTPUT_RE, RUN_WRAPPER_RE, SHELL_TOOL_RE, SKIPPED_RE, SKIP_MARKER_RE, buildTestKind, buildTestRun, ignoredEdits, stripWrappers } from './guard-stop-contract-runs.mts';
 import { stopsRun } from './guard-stop-contract-credentials.mts';
-import { APPROVE_LABEL_RE, APPROVE_OBJECT_RE, DECIDE_HOLD_RE, AUTO_CLAUSE_SPLIT_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_ACT_RE, AUTO_FRESH_RE, AUTO_HOLD_OPEN_RE, AUTO_NEXT_ACT_RE, AUTO_PICK_SCOPE_RE, AUTO_SERIES_RE, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_ACT_RE, AUTO_UPLOADS_LOCAL_RE, AUTO_UPLOADS_MORE_RE, HOLD_ALONE_RE, MARK_TAIL_RE, PROSE_FILE_RE, WAIT_LEAD_RE, WAIT_WHY_MAX, actsOnQuestion, autoBilled, cutAtDeferral, gradeUnderPass, isTypedTurn, mtimeOf, rowText, waitsForUser } from './guard-stop-contract-patterns.mts';
+import { DECIDE_HOLD_RE, AUTO_CLAUSE_SPLIT_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_ACT_RE, AUTO_FRESH_RE, AUTO_HOLD_OPEN_RE, AUTO_NEXT_ACT_RE, AUTO_PICK_SCOPE_RE, AUTO_SERIES_RE, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_ACT_RE, AUTO_UPLOADS_LOCAL_RE, AUTO_UPLOADS_MORE_RE, HOLD_ALONE_RE, MARK_TAIL_RE, PROSE_FILE_RE, WAIT_LEAD_RE, WAIT_WHY_MAX, actsOnQuestion, approvalClause, autoBilled, cutAtDeferral, gradeUnderPass, isPlanApproval, isTypedTurn, mtimeOf, rowText, waitsForUser } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { walkBack } from './guard-stop-contract-steps-2.mts';
 import { ledgerRow } from './guard-stop-contract-steps-1.mts';
@@ -325,12 +325,13 @@ function holdLabel(ctx: StopContractContext, label: unknown)
     return rest !== null && !ctx.AUTO_OUTWARD_RE.test(rest) && !AUTO_FORWARD_ACT_RE.test(rest);
 }
 
-function outwardAsk(ctx: StopContractContext, question: string, own: string, pickLabel: unknown = '')
+// `readQuestion` is true for a plan approval pick (D1.2): its label ('Approve - build it') names no act, but its question can ('Approve the plan and push to origin?').
+function outwardAsk(ctx: StopContractContext, question: string, own: string, pickLabel: unknown = '', readQuestion = false)
 {
     const keyed = (text: string) => text.replace(AUTO_TICKET_KEY_RE, 'ticket');
     const plain = keyed(`${question} ${own}`);
     // a series ask for N outward writes names them in the question, whatever its label says (final review 2026-11-18)
-    if (ctx.AUTO_OUTWARD_RE.test(actsOnQuestion(pickLabel) ? plain : keyed(own)) || AUTO_SERIES_RE.test(question)) return true;
+    if (ctx.AUTO_OUTWARD_RE.test(readQuestion || actsOnQuestion(pickLabel) ? plain : keyed(own)) || AUTO_SERIES_RE.test(question)) return true;
     return /\buploads\b/i.test(plain) && (!AUTO_UPLOADS_LOCAL_RE.test(String(pickLabel)) || AUTO_UPLOADS_ACT_RE.test(plain)
         || AUTO_UPLOADS_MORE_RE.test(String(pickLabel)));
 }
@@ -373,8 +374,10 @@ export const commitConsentLabel = (label: string): boolean =>
 // The commit consent of one picked label, whatever its lead (D1.5). A confirm-word label ('Yes', 'Go ahead', 'Do it', 'Approve') names no act of
 // its own, so the question is read with it, as outwardAsk reads it: only a commit word in the question makes it a consent. A hold-lead label is
 // read in what its held clauses leave, and only where the label as written is no refusal either ('Don't commit' leaves 'commit' but refuses it).
-export function commitConsentPick(question: string, label: string): boolean {
+export function commitConsentPick(rawQuestion: string, label: string): boolean {
   const plain = label.replace(MARK_TAIL_RE, '');
+  // a plan, spec or design approval (D1.2) is read on its own ask: the commit words a question holds after its '?' describe the plan, not the act asked
+  const question = isPlanApproval(rawQuestion, plain) ? approvalClause(rawQuestion) : rawQuestion;
   const rest = holdRest(label);
   if (rest !== null) return commitConsentLabel(plain) && commitConsentLabel(rest);
   return commitConsentLabel(actsOnQuestion(label) || HAS_GENERIC_WORD_RE.test(plain) ? `${question} ${plain}` : plain);
@@ -390,20 +393,19 @@ export function autoAnswers(ctx: StopContractContext, questions: unknown, why: W
   for (const q of questions) {
     if (!q || typeof q.question !== 'string' || !Array.isArray(q.options)) return park('a question the hook cannot read');
     const marked = q.options.filter((o: AskOption | null) => o && typeof o.label === 'string' && /\(Recommended\)/i.test(o.label));
+    // a plan, spec or design approval is never parked for its wording (D1.2): auto-run approves a draft under its pass level too (plan-approval.md), so its grade,
+    // a hold word in another option and a commit word after its own ask are no hold here. It is judged first; its pick still meets the outward (the whole question
+    // is read), billed and unreadable checks below.
+    const approves = !q.multiSelect && marked.length === 1 && isPlanApproval(q.question, marked[0].label);
     // a question that waits for the user never falls to decide: only a spec, design or plan approval is answered
-    if (waitsForUser(q.question)) {
-      const approves = !q.multiSelect && marked.length === 1 && APPROVE_LABEL_RE.test(marked[0].label) && APPROVE_OBJECT_RE.test(`${q.question} ${marked[0].label}`);
-      if (!approves) return park(`waits for you: ${q.question.replace(WAIT_LEAD_RE, '').trim()}`.slice(0, WAIT_WHY_MAX));
-      // a plan approval is never parked (D1.2): auto-run approves a draft under its pass level too (plan-approval.md), so its grade is no hold here
-    } else {
-      // a set, a grade under its pass level and a missing or doubled mark have no one pick: the run decides, once the gate finds nothing held
-      const unpicked = q.multiSelect ? 'a multi-select question' : gradeUnderPass(q.question) ? 'a grade under its pass level' : marked.length !== 1 ? 'no single Recommended option' : '';
-      if (unpicked) {
-        const held = decideGate(ctx, q, covers);
-        if (held) return park(held);
-        decided ||= unpicked;
-        continue;
-      }
+    if (!approves && waitsForUser(q.question)) return park(`waits for you: ${q.question.replace(WAIT_LEAD_RE, '').trim()}`.slice(0, WAIT_WHY_MAX));
+    // a set, a grade under its pass level and a missing or doubled mark have no one pick: the run decides, once the gate finds nothing held
+    const unpicked = approves ? '' : q.multiSelect ? 'a multi-select question' : gradeUnderPass(q.question) ? 'a grade under its pass level' : marked.length !== 1 ? 'no single Recommended option' : '';
+    if (unpicked) {
+      const held = decideGate(ctx, q, covers);
+      if (held) return park(held);
+      decided ||= unpicked;
+      continue;
     }
     // The fresh-session hand-off is never taken: nobody is there to paste its resume block (task-solve's AUTO rule). An ask that
     // recommends it past a trigger gets the next option in the template's order, the smallest safe mode.
@@ -418,7 +420,7 @@ export function autoAnswers(ctx: StopContractContext, questions: unknown, why: W
     }
     const holds = holdLabel(ctx, pick.label) && !AUTO_FORWARD_ACT_RE.test(withoutHeldClauses(ctx, pick.description));
     const own = `${pick.label} ${withoutHeldClauses(ctx, pick.description)}`.replace(AUTO_PICK_SCOPE_RE, ' ');
-    if (!holds && outwardAsk(ctx, q.question, own, pick.label)) return park('an outward pick');
+    if (!holds && outwardAsk(ctx, q.question, own, pick.label, approves)) return park('an outward pick');
     if (autoBilled(q.question, pick)) return park('a billed run');
     // an ask the English list cannot read waits for the user: a miss could push or post for them, a wait costs one click
     if (ctx.unreadable(`${q.question} ${pick.label}`)) return park('an ask the English list cannot read');

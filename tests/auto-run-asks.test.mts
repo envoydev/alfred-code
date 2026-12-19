@@ -549,3 +549,68 @@ test('D5.6: under auto-run the blind-approval check never runs', () =>
     const first = send(live('d56b'), 'd56b', ask, t);
     assert.strictEqual(decision(first), 'allow', first.stdout);
 });
+
+// D1.2, redone (kg-findings re-review): under auto-run a plan, spec or design approval is answered even where its question names a commit after
+// the approve clause. A commit, push, PR or publish consent always parks, whatever its label opens with.
+const APPROVE = 'Approve - build in this session (Recommended)';
+const ANY_PARK = /^Not asked - auto-run is on and this act waits for the user \((?:an outward pick|a commit or push consent - it needs the user's own word)\)/;
+const PARKED_APPROVALS: Array<[string, string]> = [
+    ['Ready? Push the plan branch to origin.', 'one'],
+    ['Plan done. OK? Commit it now.', 'two'],
+    ['Approve the plan? Then I push the branch and open the PR.', 'three'],
+    ['Approve the plan? It pushes each task to origin.', 'four'],
+    ['The plan scored 60/100 (level 90). Build it? Each task is pushed.', 'five'],
+    ['Approve the plan and push to origin?', 'six'],
+    ['Plan approved - push now?', 'seven'],
+];
+test('D1.2: an approval whose question names a push, a commit or a PR is parked', () =>
+{
+    for (const [question, id] of PARKED_APPROVALS)
+    {
+        const sid = `d12p-${id}`;
+        const p = live(sid);
+        assertParked(p, sid, send(p, sid, [q(question, [APPROVE, 'Not yet'])], typedAgo()), ANY_PARK);
+    }
+});
+
+test('D1.2: a doubled-mark approval under a commit question is parked', () =>
+{
+    const p = live('d12d');
+    const question = 'Ready? Commit the plan.';
+    assertParked(p, 'd12d', send(p, 'd12d', [q(question, [APPROVE, 'Approve - build in a fresh session (Recommended)'])], typedAgo()), ANY_PARK);
+});
+
+test('D1.2: an approval whose commit word comes only after its approve clause is answered', () =>
+{
+    const cases: Array<[string, string, Question['options']]> = [
+        ['waits for you: approve the plan? Each task is committed as it lands.', 'a', [{ label: APPROVE, description: 'd' }, { label: 'Not yet', description: 'd' }]],
+        ['Approve the plan? It commits each task.', 'b', [{ label: APPROVE, description: 'd' }, { label: 'Not yet', description: 'd' }]],
+        ['The plan scored 60/100 (level 90). Build it?', 'c', [{ label: APPROVE, description: 'build the plan as written' }, { label: 'Revise first', description: 'removes the weak tasks and grades again' }]],
+        ['Approve the spec? Its tasks commit one by one.', 'd', [{ label: APPROVE, description: 'd' }, { label: 'Not yet', description: 'd' }]],
+        ['Is the design right? Each step is committed when it passes.', 'e', [{ label: 'Approve the design (Recommended)', description: 'd' }, { label: 'Not yet', description: 'd' }]],
+    ];
+    const notAnswered: string[] = [];
+    for (const [question, id, options] of cases)
+    {
+        const sid = `d12a-${id}`;
+        const p = live(sid);
+        const ask: Question = { question, header: 'H', multiSelect: false, options };
+        const r = send(p, sid, [ask], typedAgo());
+        if (answers(r)?.[question] !== options[0]?.label || kinds(p, sid, 'auto-ask-parked').length > 0) notAnswered.push(question);
+    }
+    assert.deepStrictEqual(notAnswered, []);
+});
+
+test('D1.2: what stays parked beside a plan approval - a bare commit question, a deletion decide ask, Approve and push', () =>
+{
+    const commit = live('d12e');
+    assertParked(commit, 'd12e', send(commit, 'd12e', [q('Commit the change now?', ['Approve (Recommended)', 'Not yet'])], typedAgo()), COMMIT_WHY);
+    const wipe = live('d12f');
+    assertParked(wipe, 'd12f', send(wipe, 'd12f', [q('Which next?', ['Clean up (Recommended)', 'Keep'], true, 'removes the old folders')], typedAgo()), 'a deletion or an overwrite');
+    const yes = live('d12g');
+    assertParked(yes, 'd12g', send(yes, 'd12g', [q('Commit the fix?', ['Yes please (Recommended)', 'Not yet'])], typedAgo()), COMMIT_WHY);
+    const push = live('d12h');
+    assertParked(push, 'd12h', send(push, 'd12h', [q('Approve the plan?', ['Approve and push (Recommended)', 'Not yet'])], typedAgo()), ANY_PARK);
+    const wait = live('d12i');
+    assertParked(wait, 'd12i', send(wait, 'd12i', [q('waits for you: approve the plan and commit it?', [APPROVE, 'Not yet'])], typedAgo()), ANY_PARK);
+});

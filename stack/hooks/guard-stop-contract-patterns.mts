@@ -293,6 +293,21 @@ export const WAIT_LEAD_RE = /^\s*waits for you:\s*/i;
 // 'Approve' or 'Build as planned', and the question or the label names a spec, a design or a plan. 'Approve - delete X' names none.
 export const APPROVE_LABEL_RE = /^(?:Approve|Build as planned)\b/;
 export const APPROVE_OBJECT_RE = /\b(?:spec(?:s|ification)?|design|plan)\b/i;
+export const APPROVE_WORD_RE = /\bapprov(?:e|es|ed|al)\b/i;
+// A plan approval is answered before the decide branch and the commit-consent read (D1.2): the pick passes both tests above.
+export const isPlanApproval = (question: string, label: string): boolean => APPROVE_LABEL_RE.test(label) && APPROVE_OBJECT_RE.test(`${question} ${label}`);
+// The commit words a question holds AFTER its own approve ask ('Approve the plan? It commits each task.') describe the plan, not the act asked, so the
+// consent read takes the question up to its first '?' - but only when the clause that ends there (its last sentence, cut at ',', ';', ':' and ' - ')
+// itself holds a plan word or an approve word. 'Ready? Commit the plan.' and 'Plan done. OK? Commit it now.' cut nothing: their '?' ends no approve ask.
+export function approvalClause(question: string): string
+{
+    const end = question.indexOf('?');
+    if (end < 0) return question;
+    const upToMark = question.slice(0, end + 1);
+    const lastSentence = upToMark.split(SENTENCE_SPLIT_RE).pop() ?? '';
+    const lastClause = lastSentence.split(AUTO_CLAUSE_SPLIT_RE).pop() ?? '';
+    return APPROVE_OBJECT_RE.test(lastClause) || APPROVE_WORD_RE.test(lastClause) ? upToMark : question;
+}
 // A decide ask has the run take the act itself, so a question or option that names a deletion or an overwrite parks instead (the decide gate).
 export const DECIDE_HOLD_RE = /\b(?:delete|deletes|deleting|remove|removes|removing|erase|wipe|discard|overwrite|overwrites|replace the user's|drop (?:the )?(?:table|database|data)|reset --hard|rm -rf?|force)\b/i;
 export function bareConfirm(label: unknown)
