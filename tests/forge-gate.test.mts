@@ -156,6 +156,43 @@ test('a merge of the reviewed head passes', () => {
   assert.strictEqual(r.status, 0, r.stderr);
 });
 
+// The same repository in the 64-hex object format (bare remote and clone), or null where this git cannot make one.
+function pushRepo256(): PushRepo | null {
+  const base = fs.mkdtempSync(path.join(TMP, 'push256-'));
+  const remote = path.join(base, 'remote.git');
+  const dir = path.join(base, 'repo');
+  fs.mkdirSync(dir);
+  if (spawnSync('git', ['init', '-q', '--bare', '--object-format=sha256', remote], { encoding: 'utf8' }).status !== 0) return null;
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  git('init', '-q', '--object-format=sha256', '-b', 'main');
+  git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
+  git('remote', 'add', 'origin', remote);
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\n');
+  git('add', '-A'); git('commit', '-qm', 'seed'); git('push', '-q', '-u', 'origin', 'main');
+  return { dir, git, remote };
+}
+const sha256Skip = (): string | false => { const d = fs.mkdtempSync(path.join(TMP, 'probe-')); return spawnSync('git', ['init', '-q', '--object-format=sha256', d]).status === 0 ? false : 'git lacks --object-format=sha256'; };
+
+test('a 64-hex receipt head reaches the unseen-head check: a merge of a change the review never saw is denied, the reviewed one passes', { skip: sha256Skip() }, () => {
+  const repo = pushRepo256();
+  assert.ok(repo, 'a sha256 repository');
+  const { dir, git } = repo;
+  const reviewed = headOf(dir);
+  assert.match(reviewed, /^[0-9a-f]{64}$/, 'the repository is in the 64-hex format');
+  pushHead(git, reviewed, 'refs/pull/5/head');
+  receipt(dir, reviewed);
+  const ok = run(dir, bash('gh pr merge 5 --squash'));
+  assert.strictEqual(ok.status, 0, ok.stderr);
+  fs.writeFileSync(path.join(dir, 'b.txt'), 'later\n');
+  git('add', '-A'); git('commit', '-qm', 'unreviewed');
+  pushHead(git, headOf(dir), 'refs/pull/7/head');
+  git('reset', '-q', '--hard', reviewed);
+  receipt(dir, reviewed);   // one receipt covers one publish: the merge above used the first
+  const r = run(dir, bash('gh pr merge 7 --squash'));
+  assert.strictEqual(r.status, 2, r.stderr);
+  assert.match(r.stderr, /never saw/);
+});
+
 test('a merge whose head carries commits the review never saw is denied', () => {
   const { dir, git } = pushRepo();
   const reviewed = headOf(dir);

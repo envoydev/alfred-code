@@ -395,7 +395,7 @@ if (ctx.publishMatch) {
   for (const { m, at, shown: mergeAct } of ctx.merges) {
     let text = ctx.command.slice(0, at);
     try { text += `\n${fs.readFileSync(receiptRead(ctx, 'PUSH-GATE'), 'utf8')}`; } catch { /* no file: the atomic receipt alone */ }
-    const receiptHead = (/^\s*head:[^\n]*?\b([0-9a-f]{7,40})\b/im.exec(text) || [])[1];
+    const receiptHead = (/^\s*head:[^\n]*?\b([0-9a-f]{7,64})\b/im.exec(text) || [])[1];
     if (!receiptHead) continue; // a waiver reviewed nothing to compare
     // R015's reviews (2026-11-05): the merge is judged on the repository and its remote as they stand BEFORE the command
     // runs, so only a merge nothing runs ahead of is judged - six reviews broke every reading of what runs first (a push's
