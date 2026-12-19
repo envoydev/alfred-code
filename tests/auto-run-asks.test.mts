@@ -553,31 +553,40 @@ test('D5.6: under auto-run the blind-approval check never runs', () =>
 // D1.2, redone (kg-findings re-review): under auto-run a plan, spec or design approval is answered even where its question names a commit after
 // the approve clause. A commit, push, PR or publish consent always parks, whatever its label opens with.
 const APPROVE = 'Approve - build in this session (Recommended)';
-const ANY_PARK = /^Not asked - auto-run is on and this act waits for the user \((?:an outward pick|a commit or push consent - it needs the user's own word)\)/;
-const PARKED_APPROVALS: Array<[string, string]> = [
-    ['Ready? Push the plan branch to origin.', 'one'],
-    ['Plan done. OK? Commit it now.', 'two'],
-    ['Approve the plan? Then I push the branch and open the PR.', 'three'],
-    ['Approve the plan? It pushes each task to origin.', 'four'],
-    ['The plan scored 60/100 (level 90). Build it? Each task is pushed.', 'five'],
-    ['Approve the plan and push to origin?', 'six'],
-    ['Plan approved - push now?', 'seven'],
+const OUTWARD_WHY = 'an outward pick';
+// each parked shape is pinned to its own reason: an outward act, or a commit consent
+const PARKED_APPROVALS: Array<[string, string, string]> = [
+    ['Ready? Push the plan branch to origin.', 'one', OUTWARD_WHY],
+    ['Plan done. OK? Commit it now.', 'two', COMMIT_WHY],
+    ['Approve the plan? Then I push the branch and open the PR.', 'three', OUTWARD_WHY],
+    ['Approve the plan? It pushes each task to origin.', 'four', OUTWARD_WHY],
+    ['The plan scored 60/100 (level 90). Build it? Each task is pushed.', 'five', OUTWARD_WHY],
+    ['Approve the plan and push to origin?', 'six', OUTWARD_WHY],
+    ['Plan approved - push now?', 'seven', OUTWARD_WHY],
+    ['Plan ready? Commit it now.', 'eight', COMMIT_WHY],
+    ['Approve the plan? Commit it now.', 'nine', COMMIT_WHY],
+    ['Approved? Then I commit the plan.', 'ten', COMMIT_WHY],
+    ['See plan.md?id=1 then commit it now?', 'eleven', COMMIT_WHY],
 ];
 test('D1.2: an approval whose question names a push, a commit or a PR is parked', () =>
 {
-    for (const [question, id] of PARKED_APPROVALS)
+    for (const [question, id, why] of PARKED_APPROVALS)
     {
         const sid = `d12p-${id}`;
         const p = live(sid);
-        assertParked(p, sid, send(p, sid, [q(question, [APPROVE, 'Not yet'])], typedAgo()), ANY_PARK);
+        assertParked(p, sid, send(p, sid, [q(question, [APPROVE, 'Not yet'])], typedAgo()), why);
     }
 });
 
 test('D1.2: a doubled-mark approval under a commit question is parked', () =>
 {
-    const p = live('d12d');
-    const question = 'Ready? Commit the plan.';
-    assertParked(p, 'd12d', send(p, 'd12d', [q(question, [APPROVE, 'Approve - build in a fresh session (Recommended)'])], typedAgo()), ANY_PARK);
+    const other = 'Approve - build in a fresh session (Recommended)';
+    for (const [question, id] of [['Ready? Commit the plan.', 'a'], ['Approve the plan? Commit it now.', 'b']])
+    {
+        const sid = `d12d-${id}`;
+        const p = live(sid);
+        assertParked(p, sid, send(p, sid, [q(question ?? '', [APPROVE, other])], typedAgo()), COMMIT_WHY);
+    }
 });
 
 test('D1.2: an approval whose commit word comes only after its approve clause is answered', () =>
@@ -610,7 +619,7 @@ test('D1.2: what stays parked beside a plan approval - a bare commit question, a
     const yes = live('d12g');
     assertParked(yes, 'd12g', send(yes, 'd12g', [q('Commit the fix?', ['Yes please (Recommended)', 'Not yet'])], typedAgo()), COMMIT_WHY);
     const push = live('d12h');
-    assertParked(push, 'd12h', send(push, 'd12h', [q('Approve the plan?', ['Approve and push (Recommended)', 'Not yet'])], typedAgo()), ANY_PARK);
+    assertParked(push, 'd12h', send(push, 'd12h', [q('Approve the plan?', ['Approve and push (Recommended)', 'Not yet'])], typedAgo()), OUTWARD_WHY);
     const wait = live('d12i');
-    assertParked(wait, 'd12i', send(wait, 'd12i', [q('waits for you: approve the plan and commit it?', [APPROVE, 'Not yet'])], typedAgo()), ANY_PARK);
+    assertParked(wait, 'd12i', send(wait, 'd12i', [q('waits for you: approve the plan and commit it?', [APPROVE, 'Not yet'])], typedAgo()), COMMIT_WHY);
 });
