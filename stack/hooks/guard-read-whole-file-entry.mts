@@ -34,7 +34,10 @@ export function blankQuoted(text: string) {
 // A `(` opens a nesting level and its `)` closes it (D2, 2026-12-19: `cat $(grep ...) | wc -l` is a count): a `|` inside
 // one is that substitution's own pipe, never this stage's, so `cat $f $(echo | wc -l)` stays a sweep. A `)` with no open
 // level, a `;`, `&`, newline, `<` or `>` at any level and an unclosed level still end the stage as no count.
+// With no shell-writes.mts the quotes are not blanked, so a quoted `(`, `)` or `|` could hide a stage that is no counter:
+// no shape gets the exemption then (the stricter side).
 export function countedFrom(masked: string, from: number) {
+  if (!guardReadWholeFileState.shellWrites) return false;
   let depth = 0;
   for (let i = from; i < masked.length; i++) {
     const ch = masked[i];
