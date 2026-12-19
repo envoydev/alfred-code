@@ -163,6 +163,23 @@ const CASES: Case[] = [
     ['false && rm abs; mv x abs', (c: Ctx) => `false && rm ${c.child}/lnk; mv x ${c.child}/lnk`],
   ] as Array<[string, (c: Ctx) => string]>).map(([name, command]): Case => ({ name: `chain: ${name}`, posix: true, run: (c) => { ensureLink(c, 'lnk', storeSkills(c)); return guardAt(c, bash(command(c))); } })),
   { name: 'chain: false && rm mem; cp x mem/', posix: true, run: (c) => { fs.mkdirSync(memoryOf(c), { recursive: true }); ensureLink(c, 'mem', memoryOf(c)); return guardAt(c, bash('false && rm mem; cp x mem/')); } },
+  // The git write into a store (the widening of 2026-12-19): `git -C <dir> restore|checkout --|reset <paths>` writes the paths it names, so each path is judged beside its -C folder.
+  { name: 'git -C root restore of a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} restore .claude/skills/s/SKILL.md`)) },
+  { name: 'git -C root checkout -- of a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} checkout -- .claude/skills/s/SKILL.md`)) },
+  { name: 'git -C root reset -- of a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} reset -- .claude/skills/s/SKILL.md`)) },
+  { name: 'git -C root reset HEAD of a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} reset HEAD .claude/skills/s/SKILL.md`)) },
+  { name: 'git -C root restore --source of a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} restore --source HEAD~1 -- .claude/skills/s/SKILL.md`)) },
+  { name: 'git -C a folder above the store, a relative store path', run: (c) => guardAt(c, bash(`git -C ${c.root}/.claude restore skills/s/SKILL.md`)) },
+  { name: 'git -C the store itself, restore', run: (c) => guardAt(c, bash(`git -C ${c.root}/.claude/skills/s restore SKILL.md`)) },
+  { name: 'git -C root restore of a source path', run: (c) => guardAt(c, bash(`git -C ${c.root} restore src/x.txt`)) },
+  { name: 'git -C root restore of a store-named sibling', run: (c) => guardAt(c, bash(`git -C ${c.root} restore .alfred/stack-other/x`)) },
+  { name: 'git -C root restore with the store path only a pathspec magic', run: (c) => guardAt(c, bash(`git -C ${c.root} restore ':(top).claude/skills/s/SKILL.md'`)) },
+  { name: 'git -C the child restore of its own file', run: (c) => guardAt(c, bash(`git -C ${c.child} restore .claude/skills/own/SKILL.md`)) },
+  { name: 'git -C . restore inside the child', run: (c) => guardAt(c, bash('git -C . restore sub/y.txt')) },
+  { name: 'git restore inside the child', run: (c) => guardAt(c, bash('git restore sub/y.txt')) },
+  { name: 'git -C root restore of a store path, the rule file missing', run: (c) => withFile(localFile(c), null, () => guardAt(c, bash(`git -C ${c.root} restore .claude/skills/s/SKILL.md`))) },
+  { name: 'git -C root restore of a store path, garbage settings', run: (c) => withFile(localFile(c), 'not json', () => guardAt(c, bash(`git -C ${c.root} restore .claude/skills/s/SKILL.md`))) },
+  { name: 'git -C root log of a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} log -- .claude/skills/s/SKILL.md`)) },
   { name: 'granted ~ folder in the account settings, an unreadable project file', run: (c) => {
     const account = path.join(c.env.CLAUDE_CONFIG_DIR as string, 'settings.json');
     return withFile(account, JSON.stringify({ permissions: { additionalDirectories: ['~'] } }), () => withFile(localFile(c), 'not json', () => guardAt(c, bash(`cp x ${c.env.HOME}/elsewhere/x`))));
@@ -244,6 +261,22 @@ test('an empty or whitespace-only settings file adds no rule and asks nothing (R
 test('a missing settings file adds no rule', POSIX_ONLY, () => passes('missing file'));
 test('a missing local file still reads the project settings.json rules', POSIX_ONLY, () => asks('missing file, the rule in the project settings.json', RULE_SHAPE));
 test('a missing local file still reads the account settings.json rules', POSIX_ONLY, () => asks('missing file, the rule in the account settings.json', RULE_SHAPE));
+
+// The git write into a store: the three shapes ask like cp and mv; the same commands inside the workspace and the reads ask nothing.
+test('git -C <root> restore of a store path asks, naming the rule', POSIX_ONLY, () => asks('git -C root restore of a store path', RULE_SHAPE, 'keeps from Claude\'s edit tools'));
+test('git -C <root> checkout -- of a store path asks', POSIX_ONLY, () => asks('git -C root checkout -- of a store path', RULE_SHAPE));
+test('git -C <root> reset -- of a store path asks', POSIX_ONLY, () => asks('git -C root reset -- of a store path', RULE_SHAPE));
+test('git -C <root> reset HEAD of a store path asks', POSIX_ONLY, () => asks('git -C root reset HEAD of a store path', RULE_SHAPE));
+test('git -C <root> restore --source <rev> -- of a store path asks', POSIX_ONLY, () => asks('git -C root restore --source of a store path', RULE_SHAPE));
+test('git -C a folder above the store with a relative store path asks', POSIX_ONLY, () => asks('git -C a folder above the store, a relative store path', RULE_SHAPE));
+test('git -C the store itself asks', POSIX_ONLY, () => asks('git -C the store itself, restore', RULE_SHAPE));
+test('git -C <root> restore of a source path passes as today', POSIX_ONLY, () => passes('git -C root restore of a source path'));
+test('git -C <root> restore of a sibling of the store passes as today', POSIX_ONLY, () => passes('git -C root restore of a store-named sibling'));
+test('a pathspec with magic is not read: it passes as today (deferred)', POSIX_ONLY, () => passes('git -C root restore with the store path only a pathspec magic'));
+test('git writes inside the workspace ask nothing', POSIX_ONLY, () => { passes('git -C the child restore of its own file'); passes('git -C . restore inside the child'); passes('git restore inside the child'); });
+test('git -C <root> restore of a store path asks nothing where the deny rule is absent', POSIX_ONLY, () => passes('git -C root restore of a store path, the rule file missing'));
+test('git -C <root> restore of a store path with garbage settings keeps the present ask, naming the file', POSIX_ONLY, () => asks('git -C root restore of a store path, garbage settings', LOCAL, 'could not be read'));
+test('a git read of a store path asks nothing', POSIX_ONLY, () => passes('git -C root log of a store path'));
 
 // darwin: /tmp is a link to /private/tmp, and the installer writes a rule's path as given, unresolved. The rule names the /tmp
 // spelling; the target is written by its real path. A second sandbox, made under /tmp itself.

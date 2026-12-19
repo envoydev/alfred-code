@@ -5,7 +5,7 @@ import type { Cmd, CommandWord, GitCall, Parsed, PsRow, Redir, WritesOpts, Write
 import { blankComments, blankHeredocs, isVar, joinContinuations, SED_SCRIPT, SED_SCRIPT_ARG } from './shell-writes-quote.mts';
 import { FOLDS_CASE, parseShell, type Tok } from './shell-writes-walk.mts';
 import type { Cand } from './shell-writes-words.mts';
-import { extractsHere, gitDestinations, verbDestinations } from './shell-writes-verbs.mts';
+import { extractsHere, gitDestinations, gitPathWrites, verbDestinations } from './shell-writes-verbs.mts';
 
 // ---- the write rules ---------------------------------------------------------------------------------------------
 // Only WRITE-shaped commands are considered, and only the paths they actually write to. Read-shaped commands (cat,
@@ -198,6 +198,8 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
     if (call.dirs.length && call.sub && gitMutates(call.sub, call.argv)) {
       const dir = call.dirs.reduce<string | null>((acc, d) => (acc === null || path.isAbsolute(d) || isVar(d) ? d : path.join(acc, d)), null);
       push(dir as string, 'a git write in another checkout', 'git');
+      // the paths a restore, a `checkout --` or a reset names are written too, each beside its -C folder: a store path under a folder that is no store itself
+      if (!isVar(dir as string)) for (const spec of gitPathWrites(call)) push(path.isAbsolute(spec) || isVar(spec) ? spec : path.join(dir as string, spec), 'a git write in another checkout', 'git');
     }
     for (const t of gitDestinations(call)) push(t, 'a git write in another checkout', 'git');
   } else {
