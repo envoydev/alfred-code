@@ -957,7 +957,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     `format: <the formatter check run> - clean over <N> staged files` (or a quoted user waiver on that line; audit
     2026-10-10 C18), and `findings: <the review's Findings field>` (a 'skipped' one only with the user's quoted
     waiver); a `security: ... - over <N> files` count below what the commit takes in refuses, and so does a staged
-    file changed more than 2s after the receipt was written (the review never saw it). An `answered:` ask answered
+    file changed more than 2s after the receipt was written (the review never saw it). On an unborn HEAD the writer adds an `unborn-branch: <branch>` line, and the guard passes the receipt only while HEAD names that branch, so a first-commit receipt cannot be reused after `git checkout --orphan`; a receipt with no such line (an older writer) passes only while no ref holds a commit, else the refusal names `/alfred-code:update`, and a failed git read refuses. An `answered:` ask answered
     before every review the transcript shows (a verify Skill call - `review-code` and `review-security` count, the
     built-in reviews no longer since 2026-10-22 - a typed verify command, a verifier or reviewer seat) is no consent to the reviewed commit, and a refused consent quote names the session's latest ask answer.
     A VERIFIED line that names a review (`task-verify-code`, a quality loop, `review-code`, `review-security`) needs a
@@ -989,7 +989,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     the user's ruling 'Snapshot at review', 2026-10-22. The review words (`bareSkill`, `reviewKind`, `REVIEW_SKILL`,
     `REVIEW_SEAT`, `codeReviewCall`) moved to the prelude for both hooks; the commit guard loads them inside a try, and
     without them (a prelude older than the hook) it sees no review - every check that needs one refuses, a carried review
-    or the user's waiver still passes - where an unguarded load threw and the dispatcher passed every commit (2026-10-23).
+    or the user's waiver still passes - where an unguarded load threw and the dispatcher passed every commit (2026-10-23). A gate with no `layout.mts` beside it is a broken install: it refuses every act it judges, a trivial commit included, and says to run `/alfred-code:update` (`LAYOUT_MISSING_TEXT`); it reads no `flow/` or `history/` fallback.
     SPACING IS A CHANGE in every format. A fourth side note and the user's ruling 'Exact for those types', 2026-10-22,
     took Python, YAML and a Makefile out of both spacing exemptions (a line moved out of an `if`, a YAML key one level
     up); the user's 'Fix ALL left gaps' the same day removed both everywhere, since spacing inside a string and `rm -rf /
@@ -1059,7 +1059,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     consent), and the denial says to ask instead. A waiver can be a picked option too - `WAIVED - answered: <label>`,
     `format:` / `findings: skipped - answered: <label>` (`answeredWaiver`) - when the label skips the review in the waiver
     words, an ask THIS session answered carries it, and the run is not unattended (auto-mode answers its own Recommended
-    option, and a skipped review is never the run's call).
+    option, and a skipped review is never the run's call). That presence read is `unattendedStrict`: a failed stamp or transcript read counts as nobody present and refuses a picked waiver, where `unattended` reads the same failure as someone present.
     An unknown receipt line is never refused. A verify-skill VERIFIED line needs a Skill run in THIS session, read from the
     whole transcript (newest 64MB) - a 256KB tail refused three sessions whose review sat further back.
     The act a denial echoes is capped at 200 characters with a URL credential masked, and the publish denial names `habits-commit-checkpoint`.
@@ -1100,8 +1100,10 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     N1, re-verify 2 R2-M4). So one small commit stays exempt and a split change gates at the
     slice that crosses it. The session is gated by the start sha history-session.js pins in
     `<data root>/state/history/<session>.json` at the first SessionStart (kept across a resume or compaction): a new session
-    begins a new change, and with no record the bar is the whole tree; a start the session rewrote (amended, rebased) is
-    read from where it meets HEAD. The git calls are read by shell-writes.mts's walker (`gitCalls`, in `shell-writes-rules.mts`), as are the
+    begins a new change, and with no record the bar is the whole tree - except a session that began on an unborn HEAD, which
+    pins the empty-tree start (a record with `startSha: ''` and no commit HEAD reaches is older than its `startedAt`, or with no
+    record the ledger's `start` row at the first judged commit), so the slices of a first change count together; a start the session rewrote (amended, rebased) is
+    read from where it meets HEAD. Known limit: a `git checkout --orphan` after a session began on a born HEAD leaves the pinned start sharing no history with HEAD, so the cumulative bar starts over there. The git calls are read by shell-writes.mts's walker (`gitCalls`, in `shell-writes-rules.mts`), as are the
     git aliases and carried scripts (`expandGitAliases`, `carriedScripts`, above): each alias is expanded in place and each carried script, its own aliases expanded, joins
     the command after a newline; an alias still standing after 5 steps, a lookup git cannot answer, an xargs-fed
     subcommand, or text past the scan budget that names git gates the call as a commit, unread, and as a push (any
@@ -1587,7 +1589,7 @@ The twenty-one hooks folded into the core plugin: gates, guards, engines and wha
     path; the switch off, a parent whose record does not point back, a record that cannot be read and a top that
     holds the home folder each leave the project as the boundary; the memory folder of a member ABOVE the project stays
     shut, R8 - a sibling's in-tree `autoMemoryDirectory` is not read and is inside the boundary). The grant is the
-    parent's `children` entry, so a stale one (a folder removed and cloned again under the same name) grants writes. Past the boundary the main session gets the ask.
+    parent's `children` entry, so a stale one (a folder removed and cloned again under the same name) grants writes. Past the boundary the main session gets the ask. A shell `cp` / `mv` or a filesystem-server write into a folder an `Edit(...)` deny rule names (the project's two settings files and the account's) also asks, never blocks (`denyAsk`, block branch `deny-rule`): the rule stops only Claude's edit tools, and `acceptEdits` runs the shell copy unasked. A settings file that cannot be parsed asks only for a write into a member's or a granted folder (`deny-unreadable`).
     A SUBAGENT (the payload's `agent_id`) is refused there with no ask (`seatRefusal`: stop the change, report what must
     change and where): no prompt is put and nothing a user typed or wrote opens anything
     for it, in the plugins tree too; `ALFRED_CODE_ALLOW_WRITE_OUTSIDE`, session scratch and the account dirs stay open
