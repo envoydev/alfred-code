@@ -482,7 +482,7 @@ test('links: a project whose kind git sees gets no link, one line, and no entry;
     assert.deepStrictEqual(sync(fresh(), { want: want(['a']), prior, rt: noGit }).record, prior);
     assert.ok(log.includes("  skills stay as copies in .claude/skills: git does not ignore that folder here - the store needs the local scope, or an ignore line for it and 'git rm -r --cached .claude/skills'"), log.join('\n'));
     const u = sync(fresh(), { want: want(['a']), rt: noGit });
-    assert.ok(u.log.includes('  skills stay as copies in .claude/skills: git could not be run'), u.log.join('\n'));
+    assert.ok(u.log.includes('  skills stay as copies in .claude/skills: git could not read the repository here'), u.log.join('\n'));
 });
 
 test('links: a path with a space and a non-ASCII letter', () =>

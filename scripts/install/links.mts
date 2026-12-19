@@ -159,7 +159,7 @@ export function syncLinks({ projectRoot, members = [], want = [], prior = [], ke
         const home = homeOf(projectRoot, kind, { rt });
         if (!home.store)
         {
-            if (want.some((w) => w.kind === kind)) log(`  ${kind} stay as copies in .claude/${kind}: ${home.state === 'unknown' ? 'git could not be run' : lstat(path.join(projectRoot, '.claude'))?.isSymbolicLink() ? `.claude is a link into a folder whose git sees ${kind} - an ignore line for it there lets the store be used` : `git does not ignore that folder here - the store needs the local scope, or an ignore line for it and 'git rm -r --cached .claude/${kind}'`}`);
+            if (want.some((w) => w.kind === kind)) log(`  ${kind} stay as copies in .claude/${kind}: ${home.state === 'unknown' ? 'git could not read the repository here' : lstat(path.join(projectRoot, '.claude'))?.isSymbolicLink() ? `.claude is a link into a folder whose git sees ${kind} - an ignore line for it there lets the store be used` : `git does not ignore that folder here - the store needs the local scope, or an ignore line for it and 'git rm -r --cached .claude/${kind}'`}`);
             // visible (a scope move): each listed link becomes a real copy of its target - moved out of this project's store, else copied - and no entry stays; git not run keeps them
             for (const e of mine) { const at = path.join(projectRoot, '.claude', e.path), t = real(at); if (home.state !== 'visible') out.push(e); else if (e.kind !== 'copy' && drop(at, e) && t) { try { if (!t.startsWith(`${real(storeOf(projectRoot, kind))}${path.sep}`)) throw new Error('not ours'); fs.renameSync(t, at); } catch { fs.cpSync(t, at, { recursive: true }); } log(`link replaced by a copy: .claude/${e.path}`); } }
             continue;
