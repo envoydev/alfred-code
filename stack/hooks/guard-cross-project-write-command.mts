@@ -439,14 +439,28 @@ function denyAsk(abs: string, what: string): void {
   if (unreadable !== null && denyScope(t, granted)) {
     global.BLOCK_DETAIL = { branch: 'deny-unreadable' };
     blockCall(guardCrossProjectWriteState.payload, 'critical',
-      `Asking: ${what} writes into ${t}, and ${unreadable} could not be read (its JSON does not parse), so its Edit deny rules are unchecked - fix the file, or approve only if you meant this write.`);
+      `Asking: ${what} writes into ${t}, and ${unreadable} could not be read or parsed, so its Edit deny rules are unchecked - fix the file, or approve only if you meant this write.`);
   }
 }
 // Judge one path token found at `index` in the command: only a token that can land out of tree
 // is resolved at all - an explicitly out-of-tree spelling (absolute, ~-rooted, reaching up with
 // `..`), or any relative path once a `cd` has moved the anchor. A bare relative path with the
 // anchor still at the project root is this project's own file - the case that must never block.
-function judge(rawIn: string, index: number, what: string, verb?: string) {
+// A command that only REMOVES or REPLACES a link (rm, unlink, `ln -n`/`-h`/`-T` onto a link, which replaces the link itself) touches
+// the link, never what it points at. A plain `ln` onto a link writes through it, so it keeps the target's real path.
+const TRAILING_SLASH = /[\\/]\.?$/;
+const LN_NO_DEREFERENCE = /^(?:-[A-Za-z]*[nhT][A-Za-z]*|--no-dereference|--no-target-directory)$/;
+const linkOnly = (verb: string | undefined, argv: string[] | undefined): boolean => verb === 'rm' || verb === 'unlink' || (verb === 'ln' && (argv ?? []).some((word) => LN_NO_DEREFERENCE.test(word)));
+// The link is judged where it LIVES: its folder resolved, its own name kept, seeded into realish's cache so the verdict and a denial's names read the same path.
+function seedLinkAt(abs: string): void {
+  let link = false;
+  try { link = fs.lstatSync(abs).isSymbolicLink(); } catch { link = false; }
+  if (!link) return;
+  const at = path.join(realish(path.dirname(abs)), path.basename(abs));
+  guardCrossProjectWriteState.realishSeen.set(abs, at);
+  guardCrossProjectWriteState.realishSeen.set(at, at);
+}
+function judge(rawIn: string, index: number, what: string, verb?: string, argv?: string[]) {
   const raw = guardCrossProjectWriteState.scan.expandVars(rawIn, index);
   if (guardCrossProjectWriteState.isVar(raw)) return; // an unexpanded variable - cannot judge, don't guess
   const base = guardCrossProjectWriteState.anchorAt(index);
@@ -462,6 +476,7 @@ function judge(rawIn: string, index: number, what: string, verb?: string) {
     if (!guardCrossProjectWriteState.PLUGIN_ONLY && RECORDS_NEAR_ROOT && recordAt(resolveTarget(guardCrossProjectWriteState.nativePath(raw), guardCrossProjectWriteState.ROOT), recordKind(what, verb))) recordBlock(what, raw);
     // ...but a link of the project's own can lead into a member's store or memory: judged by its real path (a plain file in the project reads no file).
     const target = resolveTarget(guardCrossProjectWriteState.nativePath(raw), guardCrossProjectWriteState.ROOT);
+    if (linkOnly(verb, argv) && !TRAILING_SLASH.test(raw)) seedLinkAt(target);
     denyAsk(target, what);
     if (!guardCrossProjectWriteState.PLUGIN_ONLY && memberMemory(realish(target))) block(what, raw, target);
     return;
@@ -473,15 +488,7 @@ function judge(rawIn: string, index: number, what: string, verb?: string) {
   // of the session's own scratch link to a sibling repo was blocked as a write into that repo, and the denial offered to
   // open the sibling). The link is judged where it LIVES - its folder resolved, its own name kept - unless a trailing
   // slash makes the shell follow it. Seeded into realish's cache, so the verdict and a denial's names read the same path.
-  if (verb === 'rm' && !/[\\/]\.?$/.test(raw)) {
-    let link = false;
-    try { link = fs.lstatSync(abs).isSymbolicLink(); } catch { link = false; }
-    if (link) {
-      const at = path.join(realish(path.dirname(abs)), path.basename(abs));
-      guardCrossProjectWriteState.realishSeen.set(abs, at);
-      guardCrossProjectWriteState.realishSeen.set(at, at);
-    }
-  }
+  if (linkOnly(verb, argv) && !TRAILING_SLASH.test(raw)) seedLinkAt(abs);
   // A target whose own leading segment is a GLOB names no project, and the denial then built its
   // remedy out of the fabricated name - 'finish YOUR side against the current behaviour of `*`'.
   // Nothing can be handed off to a repo that cannot be named, so this passes rather than blocks. Asked only of a write
@@ -533,7 +540,7 @@ function judgeDatabaseAndInterpreterCalls() {
 // that resolves inside the project - the overwhelming majority, relative paths included - never
 // reaches the check, so the false-positive surface is limited to commands genuinely writing out
 // of tree. The interpreter-script writes come last, as a literal path only.
-for (const t of guardCrossProjectWriteState.scan.targets) judge(t.raw, t.index, t.what, t.verb);
+for (const t of guardCrossProjectWriteState.scan.targets) judge(t.raw, t.index, t.what, t.verb, t.argv);
 
 // A bare `git <mutating>` after a `cd` out of tree writes THAT checkout - the same event as
 // `git -C <dir>`, spelled the way a session actually spells it (reproduced: passed).

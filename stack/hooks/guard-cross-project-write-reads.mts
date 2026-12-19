@@ -95,12 +95,14 @@ function trustedReadMemory(t: string): boolean {
   if (dir === null || !inside(dir, guardCrossProjectWriteState.HOME_REAL) || fold(dir) === fold(guardCrossProjectWriteState.HOME_REAL)) return false;
   try { return !workspaceRoots().some((r) => inside(r, dir)) && inside(t, dir); } catch { return false; }
 }
+// A granted folder that holds the home folder, or an account dir's `projects/`, opens nothing (and asks about nothing: denyRoots uses it too).
+const grantOpens = (d: string): boolean => !inside(guardCrossProjectWriteState.HOME_REAL, d) && !guardCrossProjectWriteState.CONFIG_DIRS.some((c) => inside(path.join(c, 'projects'), d));
 function grantedDirs(): string[] {
   if (guardCrossProjectWriteState.grantedDirList) return guardCrossProjectWriteState.grantedDirList;
   guardCrossProjectWriteState.grantedDirList = [];
   try {
     if (layout && typeof layout.trustedAdditionalDirs === 'function')
-      guardCrossProjectWriteState.grantedDirList = layout.trustedAdditionalDirs(guardCrossProjectWriteState.ROOT).map(realish).filter((d) => !inside(guardCrossProjectWriteState.HOME_REAL, d) && !guardCrossProjectWriteState.CONFIG_DIRS.some((c) => inside(path.join(c, 'projects'), d)));
+      guardCrossProjectWriteState.grantedDirList = layout.trustedAdditionalDirs(guardCrossProjectWriteState.ROOT).map(realish).filter(grantOpens);
   } catch { /* fail closed: nothing opened */ }
   return guardCrossProjectWriteState.grantedDirList;
 }
@@ -111,7 +113,8 @@ function grantedDirs(): string[] {
 // Windows `/c/...` for `C:/...`. Each file is parsed with `parseJson` (a BOM stripped, garbage thrown) and never `readJson`, whose
 // `{}` on garbage would read a broken file as 'no rule' and fail open. A file that is missing, empty or only whitespace holds no
 // rule and is no failure; any other read or parse failure names the file in `unreadable` (the first one).
-const DENY_EDIT_RULE = /^Edit\((\/\/?[^)]*?)\/\*\*\)$/;
+// Lazy up to the final `/**)`: the installer writes a path as given, and a folder name may hold a `)`.
+const DENY_EDIT_RULE = /^Edit\((\/\/?.*?)\/\*\*\)$/;
 const WINDOWS_DRIVE_POSIX = /^\/([A-Za-z])(\/.*)?$/;
 const ABSOLUTE_RULE_PREFIX = '//';
 const HOME_ENTRY = /^~([\\/]|$)/;
@@ -147,7 +150,8 @@ export function denyRoots(projectDir: string, accountDir: string | null): { root
       // as layout-memory.mts trustedAdditionalDirs reads an entry: `~` is the home folder, else relative to the project
       for (const entry of additionalDirectories) {
         const value = typeof entry === 'string' ? entry.trim() : '';
-        if (value) granted.push(realish(HOME_ENTRY.test(value) ? path.join(HOME, value.slice(1)) : path.resolve(projectDir, value)));
+        const dir = value ? realish(HOME_ENTRY.test(value) ? path.join(HOME, value.slice(1)) : path.resolve(projectDir, value)) : null;
+        if (dir !== null && grantOpens(dir)) granted.push(dir);
       }
     }
   }

@@ -76,6 +76,11 @@ function withFile<T>(file: string, text: string | null, fn: () => T): T {
 }
 const jsonOf = (file: string): Record<string, unknown> => (fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {});
 const memoryOf = (c: Ctx): string => layoutLib.memoryDirsOf(c.root, { env: c.env })[0] as string;
+const storeSkills = (c: Ctx): string => { const dir = path.join(c.root, '.alfred', 'stack', 'skills'); fs.mkdirSync(dir, { recursive: true }); return dir; };
+function ensureLink(c: Ctx, name: string, target: string): void {
+  const link = path.join(c.child, name);
+  if (!fs.existsSync(link)) fs.symlinkSync(target, link, 'dir');
+}
 
 const CASES: Case[] = [
   { name: 'cp into the root\'s .claude/skills/<s>/', run: (c) => guardAt(c, bash(`cp x ${c.root}/.claude/skills/s/SKILL.md`)) },
@@ -125,6 +130,20 @@ const CASES: Case[] = [
   { name: 'missing file, the rule in the account settings.json', run: (c) => {
     const rule = editDenyRule(path.join(c.root, '.claude', 'skills'));
     return withFile(localFile(c), null, () => withFile(path.join(c.env.CLAUDE_CONFIG_DIR as string, 'settings.json'), JSON.stringify({ permissions: { deny: [rule] } }), () => guardAt(c, bash(`cp x ${c.root}/.claude/skills/s/SKILL.md`))));
+  } },
+  // A link of the child's own into a store or a member's memory: a command that only removes or replaces the LINK touches the link, not what it points at.
+  { name: 'rm of a link into the store', posix: true, run: (c) => { ensureLink(c, 'lnk', storeSkills(c)); return guardAt(c, bash('rm lnk')); } },
+  { name: 'rm -f of a link into the store', posix: true, run: (c) => { ensureLink(c, 'lnk', storeSkills(c)); return guardAt(c, bash('rm -f lnk')); } },
+  { name: 'unlink of a link into the store', posix: true, run: (c) => { ensureLink(c, 'lnk', storeSkills(c)); return guardAt(c, bash('unlink lnk')); } },
+  { name: 'ln -sfn replacing a link into the store', posix: true, run: (c) => { ensureLink(c, 'lnk', storeSkills(c)); return guardAt(c, bash(`ln -sfn ${storeSkills(c)} lnk`)); } },
+  { name: 'ln -sf (no -n) through a link into the store', posix: true, run: (c) => { ensureLink(c, 'lnk', storeSkills(c)); return guardAt(c, bash(`ln -sf x lnk`)); } },
+  { name: 'cp through the same link', posix: true, run: (c) => { ensureLink(c, 'lnk', storeSkills(c)); return guardAt(c, bash('cp x lnk/SKILL.md')); } },
+  { name: 'rm of a link with a trailing slash follows it', posix: true, run: (c) => { ensureLink(c, 'lnk', storeSkills(c)); return guardAt(c, bash('rm -r lnk/')); } },
+  { name: 'rm of a link to a member\'s memory', posix: true, run: (c) => { fs.mkdirSync(memoryOf(c), { recursive: true }); ensureLink(c, 'mem', memoryOf(c)); return guardAt(c, bash('rm mem')); } },
+  { name: 'unlink by the absolute spelling of a link into the store', posix: true, run: (c) => { ensureLink(c, 'lnk', storeSkills(c)); return guardAt(c, bash(`unlink ${c.child}/lnk`)); } },
+  { name: 'granted ~ folder in the account settings, an unreadable project file', run: (c) => {
+    const account = path.join(c.env.CLAUDE_CONFIG_DIR as string, 'settings.json');
+    return withFile(account, JSON.stringify({ permissions: { additionalDirectories: ['~'] } }), () => withFile(localFile(c), 'not json', () => guardAt(c, bash(`cp x ${c.env.HOME}/elsewhere/x`))));
   } },
 ];
 
@@ -217,6 +236,50 @@ test('darwin: a rule naming the unresolved /tmp path still asks for a cp by the 
         fs.writeFileSync(settings, `${JSON.stringify({ permissions: { deny: [editDenyRule(path.join(at(work, '.'), '.claude', 'skills'))] } })}\n`);
         const root = realLong(at(work, '.'));
         result = runGuard(realLong(child), bash(`cp x ${root}/.claude/skills/s/SKILL.md`), { ...acct(work), HOME: home, USERPROFILE: home });
+        return null;
+      } },
+    ]);
+  } finally { if (tmpdir === undefined) delete process.env.TMPDIR; else process.env.TMPDIR = tmpdir; }
+  const r = result as SpawnSyncReturns<string>;
+  assert.strictEqual(verdictOf(r), 'ask', shown(r));
+  assert.ok(textOf(r).includes('keeps from Claude\'s edit tools'), textOf(r));
+});
+
+test('rm, rm -f and unlink of a child link into a store pass unasked (the link is judged where it lives)', POSIX_ONLY, () => {
+  passes('rm of a link into the store'); passes('rm -f of a link into the store'); passes('unlink of a link into the store');
+  passes('unlink by the absolute spelling of a link into the store');
+});
+test('ln -sfn that replaces a child link into a store passes unasked; ln -sf with no -n, which writes through the link, still asks', POSIX_ONLY, () => {
+  passes('ln -sfn replacing a link into the store');
+  asks('ln -sf (no -n) through a link into the store', RULE_SHAPE);
+});
+test('cp through the same link, and rm of it with a trailing slash, still ask', POSIX_ONLY, () => {
+  asks('cp through the same link', RULE_SHAPE);
+  asks('rm of a link with a trailing slash follows it', RULE_SHAPE);
+});
+test('rm of a child link into a member\'s memory is no memory refusal', POSIX_ONLY, () => passes('rm of a link to a member\'s memory'));
+test('an unreadable project file plus a ~ grant in the account settings asks no deny-rule question for a write under HOME', POSIX_ONLY, () => {
+  const r = outcomeOf('granted ~ folder in the account settings, an unreadable project file');
+  assert.ok(!textOf(r).includes('could not be read'), textOf(r));
+});
+
+// A workspace whose root path holds a ')': the installer writes the rule's path as given, parentheses included.
+test('a rule whose path holds a parenthesis still asks for a cp into the store', POSIX_ONLY, () => {
+  const tmpdir = process.env.TMPDIR;
+  const parent = path.join(TMP, 'dir (x)');
+  fs.mkdirSync(parent, { recursive: true });
+  process.env.TMPDIR = parent;
+  let result: SpawnSyncReturns<string> | undefined;
+  try {
+    scenario([
+      { at: '.', after: (work: string) => join(work, 'api') },
+      { at: 'api', after: (work: string) => {
+        assert.ok(work.includes('(x)'), `the sandbox path holds no parenthesis: ${work}`);
+        const home = path.join(work, 'home');
+        fs.mkdirSync(home, { recursive: true });
+        const root = realLong(at(work, '.'));
+        fs.mkdirSync(path.join(root, '.alfred', 'stack', 'skills'), { recursive: true });
+        result = runGuard(realLong(at(work, 'api')), bash(`cp x '${root}/.alfred/stack/skills/x'`), { ...acct(work), HOME: home, USERPROFILE: home });
         return null;
       } },
     ]);
