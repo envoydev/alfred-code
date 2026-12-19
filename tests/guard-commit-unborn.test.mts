@@ -147,7 +147,9 @@ test('item 1: both empty-tree ids are known to the gate', () => {
 const HELPER = path.join(import.meta.dirname, '..', 'stack', 'skills', 'habits-commit-checkpoint', 'scripts', 'receipt.js');
 const PICK = 'Commit now (Recommended)';
 // Whole-second time ahead of now, so the receipt stamped after the transcript is newer than every row in it.
-const T = Math.ceil(Date.now() / 1000) * 1000 + 30000;
+// The pick's time, 30 s ahead of the test's own start - never of the module's load: a slow runner spends that margin on
+// the tests before, and files written after the pick then all read as changed after it (Windows CI, 2026-12-20).
+const pickTime = () => Math.ceil(Date.now() / 1000) * 1000 + 30000;
 const forty = () => Array.from({ length: 40 }, (_, i) => `line ${i}`).join('\n');
 
 function unbornWith3Files(): { dir: string } {
@@ -157,7 +159,7 @@ function unbornWith3Files(): { dir: string } {
   return { dir };
 }
 // The transcript is written before the receipt: a receipt older than the session reads as absent.
-function pickThenReview(dir: string): string {
+function pickThenReview(dir: string, T = pickTime()): string {
   const at = (ms: number) => new Date(ms).toISOString();
   const rows = [
     { type: 'user', timestamp: at(T), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'Your questions have been answered' }] }, ...userPick(), toolUseResult: { answers: { 'Commit the change?': PICK } } },
@@ -189,7 +191,8 @@ test('item 4: an answered: pick before the review on an unborn HEAD, nothing cha
 });
 test('item 4: the same with a.txt changed after the pick is refused, naming a.txt', () => {
   const { dir } = unbornWith3Files();
-  const tp = pickThenReview(dir);
+  const T = pickTime();
+  const tp = pickThenReview(dir, T);
   writeAnsweredReceipt(dir);
   fs.utimesSync(path.join(dir, 'a.txt'), (T + 5000) / 1000, (T + 5000) / 1000);
   const r = gateWithTranscript(dir, 'git commit -m feat', tp);
