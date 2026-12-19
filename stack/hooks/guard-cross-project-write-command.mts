@@ -185,6 +185,7 @@ try { ({ resolveOn: guardCrossProjectWriteState.resolveOn, nativePath: guardCros
 // of CPU on Windows, where each of those calls is slow (2.1.7, the windows-2025 job). Nothing on disk changes while
 // the hook judges a command that has not run.
 guardCrossProjectWriteState.realishSeen = new Map();
+guardCrossProjectWriteState.linkHere = new Map(); // a link-only target's own place, for that target's judgement alone
 guardCrossProjectWriteState.realExisting = new Map(); // a folder -> its real path, or null when it does not exist
 guardCrossProjectWriteState.ROOT = real(root);
 
@@ -451,16 +452,21 @@ function denyAsk(abs: string, what: string): void {
 const TRAILING_SLASH = /[\\/]\.?$/;
 const LN_NO_DEREFERENCE = /^(?:-[A-Za-z]*[nhT][A-Za-z]*|--no-dereference|--no-target-directory)$/;
 const linkOnly = (verb: string | undefined, argv: string[] | undefined): boolean => verb === 'rm' || verb === 'unlink' || (verb === 'ln' && (argv ?? []).some((word) => LN_NO_DEREFERENCE.test(word)));
-// The link is judged where it LIVES: its folder resolved, its own name kept, seeded into realish's cache so the verdict and a denial's names read the same path.
+// The link is judged where it LIVES: its folder resolved, its own name kept. The place goes to `linkHere`, which realish reads first and
+// `judge` empties after each target - never into the shared cache, so a later write through the same link in the command is judged by
+// its real path (`ln -sfn <store> lnk && cp x lnk/`, `false && rm lnk; cp x lnk/`).
 function seedLinkAt(abs: string): void {
   let link = false;
   try { link = fs.lstatSync(abs).isSymbolicLink(); } catch { link = false; }
   if (!link) return;
   const at = path.join(realish(path.dirname(abs)), path.basename(abs));
-  guardCrossProjectWriteState.realishSeen.set(abs, at);
-  guardCrossProjectWriteState.realishSeen.set(at, at);
+  guardCrossProjectWriteState.linkHere.set(abs, at);
+  guardCrossProjectWriteState.linkHere.set(at, at);
 }
 function judge(rawIn: string, index: number, what: string, verb?: string, argv?: string[]) {
+  try { judgeTarget(rawIn, index, what, verb, argv); } finally { guardCrossProjectWriteState.linkHere.clear(); }
+}
+function judgeTarget(rawIn: string, index: number, what: string, verb?: string, argv?: string[]) {
   const raw = guardCrossProjectWriteState.scan.expandVars(rawIn, index);
   if (guardCrossProjectWriteState.isVar(raw)) return; // an unexpanded variable - cannot judge, don't guess
   const base = guardCrossProjectWriteState.anchorAt(index);

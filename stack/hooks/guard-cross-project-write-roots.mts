@@ -11,6 +11,9 @@ import type { MemberMemory, MemoryDirs } from './guard-cross-project-write-types
 // that does not exist has no children, so `cd pkg9 && cp a b9` costs one existsSync, never one per level.
 export function realish(p: string): string {
   const key = String(p);
+  // The place of a link that ONE target only removes or replaces (command.mts seedLinkAt): read first, held for that target alone, never cached.
+  const here = guardCrossProjectWriteState.linkHere.get(key);
+  if (here !== undefined) return here;
   if (guardCrossProjectWriteState.realishSeen.has(key)) return (guardCrossProjectWriteState.realishSeen.get(key) as string);
   // `/` from a C: project is C:\, whatever drive this hook process started on (shell-writes.mts resolveOn)
   const abs = guardCrossProjectWriteState.resolveOn ? guardCrossProjectWriteState.resolveOn(p, guardCrossProjectWriteState.ROOT) : path.resolve(guardCrossProjectWriteState.nativePath(p));

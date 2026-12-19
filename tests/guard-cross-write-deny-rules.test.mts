@@ -141,6 +141,18 @@ const CASES: Case[] = [
   { name: 'rm of a link with a trailing slash follows it', posix: true, run: (c) => { ensureLink(c, 'lnk', storeSkills(c)); return guardAt(c, bash('rm -r lnk/')); } },
   { name: 'rm of a link to a member\'s memory', posix: true, run: (c) => { fs.mkdirSync(memoryOf(c), { recursive: true }); ensureLink(c, 'mem', memoryOf(c)); return guardAt(c, bash('rm mem')); } },
   { name: 'unlink by the absolute spelling of a link into the store', posix: true, run: (c) => { ensureLink(c, 'lnk', storeSkills(c)); return guardAt(c, bash(`unlink ${c.child}/lnk`)); } },
+  // A link-only target (rm, unlink, ln -sfn) is judged where the link lives for THAT target only; a later write through the same link in the command is judged by its real path.
+  ...([
+    ['sfn then cp x lnk/', (c: Ctx) => `ln -sfn ${storeSkills(c)} lnk && cp x lnk/`],
+    ['sfn then cp x lnk', (c: Ctx) => `ln -sfn ${storeSkills(c)} lnk && cp x lnk`],
+    ['false && rm lnk; cp x lnk/', () => 'false && rm lnk; cp x lnk/'],
+    ['false && unlink lnk; mv x lnk', () => 'false && unlink lnk; mv x lnk'],
+    ['false && unlink abs; cp x abs', (c: Ctx) => `false && unlink ${c.child}/lnk; cp x ${c.child}/lnk`],
+    ['sfn abs then cp x abs', (c: Ctx) => `ln -sfn ${storeSkills(c)} ${c.child}/lnk && cp x ${c.child}/lnk`],
+    ['false && rm abs; cp x abs', (c: Ctx) => `false && rm ${c.child}/lnk; cp x ${c.child}/lnk`],
+    ['false && rm abs; mv x abs', (c: Ctx) => `false && rm ${c.child}/lnk; mv x ${c.child}/lnk`],
+  ] as Array<[string, (c: Ctx) => string]>).map(([name, command]): Case => ({ name: `chain: ${name}`, posix: true, run: (c) => { ensureLink(c, 'lnk', storeSkills(c)); return guardAt(c, bash(command(c))); } })),
+  { name: 'chain: false && rm mem; cp x mem/', posix: true, run: (c) => { fs.mkdirSync(memoryOf(c), { recursive: true }); ensureLink(c, 'mem', memoryOf(c)); return guardAt(c, bash('false && rm mem; cp x mem/')); } },
   { name: 'granted ~ folder in the account settings, an unreadable project file', run: (c) => {
     const account = path.join(c.env.CLAUDE_CONFIG_DIR as string, 'settings.json');
     return withFile(account, JSON.stringify({ permissions: { additionalDirectories: ['~'] } }), () => withFile(localFile(c), 'not json', () => guardAt(c, bash(`cp x ${c.env.HOME}/elsewhere/x`))));
@@ -287,4 +299,16 @@ test('a rule whose path holds a parenthesis still asks for a cp into the store',
   const r = result as SpawnSyncReturns<string>;
   assert.strictEqual(verdictOf(r), 'ask', shown(r));
   assert.ok(textOf(r).includes('keeps from Claude\'s edit tools'), textOf(r));
+});
+
+test('a link-only target earlier in a command never lends its location to a later write through the same link', POSIX_ONLY, () => {
+  const names = ['sfn then cp x lnk/', 'sfn then cp x lnk', 'false && rm lnk; cp x lnk/', 'false && unlink lnk; mv x lnk', 'false && unlink abs; cp x abs', 'sfn abs then cp x abs', 'false && rm abs; cp x abs', 'false && rm abs; mv x abs'];
+  const missed = names.filter((name) => verdictOf(outcomeOf(`chain: ${name}`)) !== 'ask');
+  assert.deepStrictEqual(missed, [], 'these chains passed unasked');
+  for (const name of names) asks(`chain: ${name}`, RULE_SHAPE, 'keeps from Claude\'s edit tools');
+});
+test('a link to a member\'s memory removed earlier in a command still meets the memory refusal for a later write through it', POSIX_ONLY, () => {
+  const r = outcomeOf('chain: false && rm mem; cp x mem/');
+  assert.ok(verdictOf(r) !== 0, shown(r));
+  assert.ok(textOf(r).replace(/\s+/g, ' ').includes('a workspace member\'s memory is read-only from a project below it'), textOf(r));
 });

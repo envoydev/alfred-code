@@ -11,6 +11,7 @@ export type GuardCrossProjectWriteState = {
   nativePath: (p: unknown) => string;
   resolveOn: ((p: unknown, anchor?: string | null) => string) | null;
   realishSeen: Map<string, string>;
+  linkHere: Map<string, string>;
   realExisting: Map<string, string | null>;
   ROOT: string;
   effectiveAllow: string[];
