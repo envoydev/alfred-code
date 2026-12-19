@@ -13,7 +13,10 @@ export const RECONCILE_LAYERS = ['rules', 'agents', 'skills', 'hooks', 'mcps', '
 export const CATEGORY_LAYER = { rule: 'rules', agent: 'agents', skill: 'skills', hook: 'hooks', mcp: 'mcps', plugin: 'plugins' } as const;
 export const LAYER_CATEGORY = { rules: 'rule', agents: 'agent', skills: 'skill', hooks: 'hook', mcps: 'mcp', plugins: 'plugin' } as const;
 
-export const STATE = { redundant: 'REDUNDANT', missing: 'MISSING', disabled: 'DISABLED' } as const;
+export const STATE = { redundant: 'REDUNDANT', missing: 'MISSING', disabled: 'DISABLED', yours: 'MISSING (yours)' } as const;
+
+/** The layers whose MISSING rows can be a user's own copy of the same name, and the `own_copies` kind each reads. */
+export const OWN_COPY_KIND = { agents: 'agent', skills: 'skill' } as const;
 
 export const AUDIT_LINE = /^(redundant|missing|evidence-missing|no-evidence): (\w+) (\S+) - (.*)$/;
 export const NOT_INSTALLED_TAIL = /, not installed$/;

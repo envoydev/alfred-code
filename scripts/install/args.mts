@@ -11,6 +11,8 @@
 // versioning from the absent-only seed. Collapsing that into a default here would silently overwrite a project's own
 // answer on every update.
 
+import { ASIDE_LINE } from './move-aside-constants.mts';
+
 interface EnumSpec { values: string[]; text: string }
 
 export const ENUMS = {
@@ -50,6 +52,7 @@ export interface ParsedArgs extends Record<StringFlag, string>, Record<BooleanFl
     action: string;
     add: string[];
     drop: string[];
+    moveAside: string[];
     scopeOf: Record<string, string>;
     ignored: string[];
     notes: string[];
@@ -109,7 +112,7 @@ const SCOPE_OF = /^([a-z0-9-]+)=(global|user|project|local)$/;
 const ALIASES = new Map([['--github-cli', '--forge-cli']]);
 const NOTED_ALIASES = new Set(['--github-cli']);
 
-export const FLAG_LIST = '--scope, --docs-versioning, --docs-root-move, --docs-root-leave, --auto-compact, --memory, --memory-copy, --instructions-at, --instructions-file, --instructions-seed, --seats-route, --forge-cli, --keep-pins, --selection, --all, --installed-only, --add, --drop, --scope-of, --print-plan, --plan-out, --parent-plan, --skills-only, --source';
+export const FLAG_LIST = '--scope, --docs-versioning, --docs-root-move, --docs-root-leave, --auto-compact, --memory, --memory-copy, --instructions-at, --instructions-file, --instructions-seed, --seats-route, --forge-cli, --keep-pins, --selection, --all, --installed-only, --add, --drop, --scope-of, --move-aside, --print-plan, --plan-out, --parent-plan, --skills-only, --source';
 
 // One selection line, the shape the walks write: `<category> <name>`.
 const ADD_LINE = /^(skill|agent|rule|hook|mcp|plugin) [A-Za-z0-9._-]+$/;
@@ -130,7 +133,7 @@ export function parseArgs(argv: string[]): ParsedArgs
         docsVersioning: '', docsRootMove: '', docsRootLeaveRaw: '', autoCompact: '', memory: '', instructionsAt: '', instructionsFile: '', instructionsSeed: '', seatsRoute: '',
         selection: '', source: '', planOut: '', parentPlan: '',
         forgeCli: false, keepPins: false, installedOnly: false, printPlan: false, skillsOnly: false, memoryCopy: false, all: false,
-        add: [], drop: [], scopeOf: {}, ignored: [], notes: [], docsRootLeave: [],
+        add: [], drop: [], moveAside: [], scopeOf: {}, ignored: [], notes: [], docsRootLeave: [],
     };
 
     const given = new Set<string>();
@@ -166,6 +169,15 @@ export function parseArgs(argv: string[]): ParsedArgs
             const value = eq > -1 && name !== arg ? arg.slice(eq + 1) : argv[++i];
             if (!value || !ADD_LINE.test(value.trim())) fail(`${name} takes '<skill|agent|rule|hook|mcp|plugin> <name>' (got '${value || ''}')`);
             out[name.slice(2) as 'add' | 'drop'].push(value.trim());
+            continue;
+        }
+
+        // Repeatable: each --move-aside is one own copy the user said yes to take over - it moves to the backup, nothing is deleted.
+        if (name === '--move-aside')
+        {
+            const value = eq > -1 && name !== arg ? arg.slice(eq + 1) : argv[++i];
+            if (!value || !ASIDE_LINE.test(value.trim())) fail(`--move-aside takes '<skill|agent|rule|hook> <name>' (got '${value || ''}')`);
+            out.moveAside.push(value.trim());
             continue;
         }
 

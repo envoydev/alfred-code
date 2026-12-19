@@ -1,9 +1,9 @@
 // Validate's per-layer reconcile table: the audit outputs of step 2 in, the table the walk pastes out. Pure - no file, no process.
 import {
     AUDIT_LINE, CATEGORY_LAYER, CLAUDE_HUD, CLAUDE_HUD_ADVISORY, DISABLED_REASON, HEADER_CELLS, HOOK_FILE_EXTENSION, LAYER_CATEGORY, MIGRATION_FIELD, MIGRATION_HEAD,
-    MIGRATION_PATH, MIGRATION_PATH_LAYER, NOT_INSTALLED_TAIL, STATE, TRUNCATION_NOTE, UNWIRE_MATCHER_SUFFIX,
+    MIGRATION_PATH, MIGRATION_PATH_LAYER, NOT_INSTALLED_TAIL, OWN_COPY_KIND, STATE, TRUNCATION_NOTE, UNWIRE_MATCHER_SUFFIX,
 } from './reconcile-constants.mts';
-import type { AuditLine, MigrationEntry, ReconcileInput, ReconcileLayer, ReconcileRow } from './reconcile-types.mts';
+import type { AuditLine, MigrationEntry, ReconcileInput, ReconcileLayer, ReconcileRow, RowState } from './reconcile-types.mts';
 
 const linesOf = (text: string): string[] => text.split(/\r?\n/);
 const isLayerCategory = (word: string): word is keyof typeof CATEGORY_LAYER => Object.hasOwn(CATEGORY_LAYER, word);
@@ -58,6 +58,25 @@ export function disabledNames(installed: unknown): string[]
     return list.map((e: unknown) => (typeof e === 'object' && e !== null && 'name' in e ? (e as { name: unknown }).name : e)).filter((n) => n !== null && n !== undefined && n !== '').map(String);
 }
 
+/** The names of one layer's kind in the read-back's `own_copies` (`{ kind, name }` rows); a layer that cannot hold an own copy has none. */
+export function ownCopyNames(installed: unknown, layer: ReconcileLayer): string[]
+{
+    if (!Object.hasOwn(OWN_COPY_KIND, layer)) return [];
+    const kind = OWN_COPY_KIND[layer as keyof typeof OWN_COPY_KIND];
+    const list = typeof installed === 'object' && installed !== null && 'own_copies' in installed ? (installed as { own_copies: unknown }).own_copies : [];
+    if (!Array.isArray(list)) return [];
+    return list.flatMap((e: unknown): string[] =>
+    {
+        if (typeof e !== 'object' || e === null) return [];
+        const { kind: rowKind, name } = e as { kind?: unknown; name?: unknown };
+        return rowKind === kind && typeof name === 'string' && name !== '' ? [name] : [];
+    });
+}
+
+/** A MISSING row of the agents or skills layer whose name the user's own copy holds reads `MISSING (yours)`; any other stays MISSING. */
+const mineOrMissing = (layer: ReconcileLayer, name: string, input: ReconcileInput): RowState =>
+    (Object.hasOwn(OWN_COPY_KIND, layer) && input.ownCopies.includes(name) ? STATE.yours : STATE.missing);
+
 /** The rows of one layer in the body's order: REDUNDANT (the tool's, then the migrations), MISSING (the closure's, then the evidence's), DISABLED. */
 function rowsOf(layer: ReconcileLayer, input: ReconcileInput): { rows: ReconcileRow[]; notes: string[] }
 {
@@ -73,10 +92,10 @@ function rowsOf(layer: ReconcileLayer, input: ReconcileInput): { rows: Reconcile
     {
         // claude-hud is an optional pick: never a row to add, at most the advisory under the table.
         if (layer === 'plugins' && parsed.name === CLAUDE_HUD) { notes.push(CLAUDE_HUD_ADVISORY); continue; }
-        rows.push({ name: parsed.name, state: STATE.missing, reason: parsed.reason.replace(NOT_INSTALLED_TAIL, '') });
+        rows.push({ name: parsed.name, state: mineOrMissing(layer, parsed.name, input), reason: parsed.reason.replace(NOT_INSTALLED_TAIL, '') });
     }
     for (const { parsed } of auditLines(input.evidence, layer).filter((l) => l.kind === 'evidence-missing'))
-        if (!rows.some((r) => r.name === parsed.name && r.state === STATE.missing)) rows.push({ name: parsed.name, state: STATE.missing, reason: parsed.reason.replace(NOT_INSTALLED_TAIL, '') });
+        if (!rows.some((r) => r.name === parsed.name && (r.state === STATE.missing || r.state === STATE.yours))) rows.push({ name: parsed.name, state: mineOrMissing(layer, parsed.name, input), reason: parsed.reason.replace(NOT_INSTALLED_TAIL, '') });
     if (layer === 'plugins') for (const name of input.disabled) rows.push({ name, state: STATE.disabled, reason: DISABLED_REASON });
     return { rows, notes: [...auditLines(input.evidence, layer).filter((l) => l.kind === 'no-evidence').map((l) => l.line), ...notes] };
 }
@@ -94,6 +113,6 @@ export function buildReconcile(layer: ReconcileLayer, input: ReconcileInput): st
     const line = (r: [string, string, string, string]): string => `${r[0].padStart(w0)} | ${r[1].padEnd(w1)} | ${r[2].padEnd(w2)} | ${r[3]}`;
     const rule = `${'-'.repeat(w0)}-+-${'-'.repeat(w1)}-+-${'-'.repeat(w2)}-+-${'-'.repeat(wReason)}`;
     const count = (state: string): number => rows.filter((r) => r.state === state).length;
-    const counts = `counts: ${count(STATE.missing)} MISSING, ${count(STATE.redundant)} REDUNDANT${layer === 'plugins' ? `, ${count(STATE.disabled)} DISABLED` : ''}`;
+    const counts = `counts: ${count(STATE.missing)} MISSING, ${count(STATE.redundant)} REDUNDANT${layer === 'plugins' ? `, ${count(STATE.disabled)} DISABLED` : ''}${count(STATE.yours) > 0 ? `, ${count(STATE.yours)} yours` : ''}`;
     return [line(header), rule, ...cells.map(line), rule, ...notes, counts, `total: ${rows.length} ${layer} - ${TRUNCATION_NOTE}`].join('\n') + '\n';
 }

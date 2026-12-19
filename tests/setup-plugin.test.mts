@@ -2584,3 +2584,23 @@ test('a narrower-scope or managed row is named, never switched, in both walks', 
         assert.match(text, /A narrower-scope (or managed )?row is named, never switched/, `${body}.md says a narrower row is never switched`);
     }
 });
+
+// D5.2: a user's own copy of a stack name is taken over only on a yes. Validate's layer ask carries a second question
+// for the MISSING (yours) rows, and the apply call passes one --move-aside per yes row.
+test('validate asks the second question for MISSING (yours) rows, passes --move-aside per yes row and restates kept rows', () => {
+    const body = cmdBody('validate');
+    const text = flat(body);
+    assert.match(text, /When the `counts:` line shows `yours`, the same AskUserQuestion call carries a second question/);
+    const ask = /```ask\n(<k> of these adds are your own copies[^\n]*)\n((?:- [^\n]*\n)+)```/.exec(body.replace(/^ +/gm, ''));
+    assert.ok(ask, 'the second question is an ask block');
+    const options = (ask?.[2] ?? '').trim().split('\n');
+    assert.strictEqual(options.length, 2);
+    assert.match(options[0] ?? '', /^- 'Move mine aside and link the maintained ones \(Recommended\)' - /, 'the recommended option is first');
+    assert.match(options[1] ?? '', /^- 'Keep mine' - /);
+    assert.match(ask?.[1] ?? '', /MISSING \(yours\) rows\) - move them aside and link the maintained ones\?$/);
+    assert.match(text, /`--move-aside '<kind> <name>'` each/, 'each yes row goes to the apply call');
+    assert.match(text, /\[--move-aside '<kind> <name>'\]\.\.\./, 'the apply form names the flag');
+    assert.match(text, /[Aa] row the installer log names `kept` is said kept, never 'taken over'/);
+    assert.match(text, /The close names the `backup:` line/);
+    assert.match(text, /'Keep mine' adds nothing for those rows/, 'a Keep mine answer drops the add of those rows');
+});

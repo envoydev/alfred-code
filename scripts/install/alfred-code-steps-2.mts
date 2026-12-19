@@ -46,6 +46,7 @@ import { warnUnignoredLocal } from './alfred-code-hooks.mts';
 import { ledgerOf, pinFiles, pruneDroppedCopies, releaseVersion, stampPickLists, summarise } from './alfred-code-ledger.mts';
 import { close, copied, flatHere, KINDS, lineOfLink, log, note, plain, readMarkets, stillHeld, storeList, takeDefault, unmarked, unseen } from './alfred-code-steps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
+import { moveAside } from './move-aside.mts';
 
 // the six lists, the selection answers, the workspace and link homes, the rules store and the default-selection inputs.
 export function listsStep(ctx: InstallerContext): void
@@ -278,6 +279,9 @@ export function layersAndStamp(ctx: InstallerContext): void
     {
         links.migrateFlatAgents({ projectRoot: ctx.projectRoot, home: ctx.homes.agents, hashes: ctx.flatSeats.hashes, names: ctx.lists.agents.map((f) => f.replace(/\.md$/, '')), isStacks: (name, file) => file === flatHere(ctx, name), log: (m: string) => log(ctx, m), said: ctx.said, report: ctx.report });
     }
+
+    // D5.2: an own copy the user said yes to take over goes to the backup before any layer reads the folder, so the run installs the stack's.
+    moveAside(ctx, ctx.args.moveAside);
 
     // --- the run ---------------------------------------------------------------
     // What a release retired from the MCP catalog and this run still prunes: the first update past

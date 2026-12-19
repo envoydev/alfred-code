@@ -562,6 +562,11 @@
           "--memory-copy": [
             true
           ],
+          "--move-aside": [
+            {
+              "kind": "phrase"
+            }
+          ],
           "--plan-out": [
             {
               "kind": "runDir",

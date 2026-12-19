@@ -50,6 +50,7 @@ import type { InstallerContext } from './alfred-code-context.mts';
 import { denyOf, effective, lineOfLink, log, note, plain, readMarkets, readRaw, takeDefault } from './alfred-code-steps.mts';
 import { leavingLocalReseed } from './alfred-code-steps.mts';
 import { dropAndClosure, layersAndStamp, listsStep } from './alfred-code-steps-2.mts';
+import { ownCopies } from './move-aside.mts';
 export { SECRET_DENY, SHIPPED_DENY, HOOK_ENGINES, HOOK_MODULES } from './alfred-code-lists.mts';
 export { forgeCliStep } from './alfred-code-hooks.mts';
 export { releaseVersion, runSelectionPlugins } from './alfred-code-ledger.mts';
@@ -433,7 +434,7 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
                 // What a child's read-back checks before it trusts this set (workspace.js readPlan): which folder it is
                 // from, whether its listing was seen, the failures so far, and a settings file read as {} without a word.
                 // `before`, the set this run read back, is what workspace.js plan diffs the projection against.
-                Object.assign(inv, { root: workspace.realKey(ctx.projectRoot), blind: !ctx.hasClaude || ctx.readBlind, failures: ctx.failures, unreadable: settings.unreadableSettings(ctx.claudeDir), before: ctx.installedBefore });
+                Object.assign(inv, { root: workspace.realKey(ctx.projectRoot), blind: !ctx.hasClaude || ctx.readBlind, failures: ctx.failures, unreadable: settings.unreadableSettings(ctx.claudeDir), before: ctx.installedBefore, own_copies: ownCopies(ctx) });
                 fs.writeFileSync(ctx.args.planOut, JSON.stringify(inv, null, 2) + '\n');
             }
             return 0;

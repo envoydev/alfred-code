@@ -243,7 +243,7 @@ layer, announce its banner and run the SAME shape:
 node "$TMP/repo/scripts/stack-select.js" --reconcile <layer> --reconcile-redundant "$TMP/redundant.out" --reconcile-missing "$TMP/missing.out" --reconcile-evidence "$TMP/evidence.out" --reconcile-migrations "$TMP/preflight.out" --reconcile-installed "$TMP/installed.json"
 ```
 
-   It numbers this layer's actionable rows - REDUNDANT (installed, remove?), the fired `migration:` rows, MISSING (not installed, add?; the `evidence-missing:` signal is the reason) and, on the plugins layer, DISABLED - each with its reason. Under the table come this layer's `no-evidence:` lines as PLAIN TEXT - no row numbers, no consent. A line carrying `held by <cat> <name>` is NOT your-call: the kept closure requires it, so present it as locked-by-holder info - its real drop path is dropping the holder via the sibling configure, never a promise this walk can keep. The walk itself never acts on an advisory - step 9 revisits each one with code corroboration and may propose the drop there. The `counts:` line gives the `<n>` and `<m>` of the ask below. A layer with no row prints `<layer>: nothing to reconcile`, any advisory lines and `total: 0`: give its banner the one line `nothing to reconcile` (the ladder's form), skip the consent ask below, and move straight on - do not invent rows.
+   It numbers this layer's actionable rows - REDUNDANT (installed, remove?), the fired `migration:` rows, MISSING (not installed, add?; the `evidence-missing:` signal is the reason) and, on the plugins layer, DISABLED - each with its reason. Under the table come this layer's `no-evidence:` lines as PLAIN TEXT - no row numbers, no consent. A line carrying `held by <cat> <name>` is NOT your-call: the kept closure requires it, so present it as locked-by-holder info - its real drop path is dropping the holder via the sibling configure, never a promise this walk can keep. The walk itself never acts on an advisory - step 9 revisits each one with code corroboration and may propose the drop there. The `counts:` line gives the `<n>` and `<m>` of the ask below. A MISSING agents or skills row whose name is one of the user's own copies (the read-back's `own_copies`) reads `MISSING (yours)` and counts apart (`, <k> yours`): the installer keeps that copy and installs the stack's one only on the second question below. A layer with no row prints `<layer>: nothing to reconcile`, any advisory lines and `total: 0`: give its banner the one line `nothing to reconcile` (the ladder's form), skip the consent ask below, and move straight on - do not invent rows.
 
 2. **One consent round through AskUserQuestion** - four options (the tool's cap); a typed answer (`add 2 3`,
    `remove 1`) picks rows by number:
@@ -258,6 +258,16 @@ node "$TMP/repo/scripts/stack-select.js" --reconcile <layer> --reconcile-redunda
  Never bulk-act without an explicit choice; a REDUNDANT removal the user
    declines is simply kept. Restate the outcome in one line and carry this layer's accepted adds +
    removes forward.
+
+   `<n>` counts the plain MISSING rows: a `MISSING (yours)` row is never added by this question, whatever the answer. When the `counts:` line shows `yours`, the same AskUserQuestion call carries a second question (the tool caps a question at 4 options, and the layer ask already has 4); with no other row in the layer it carries that question alone:
+
+   ```ask
+   <k> of these adds are your own copies of the same name (the MISSING (yours) rows) - move them aside and link the maintained ones?
+   - 'Move mine aside and link the maintained ones (Recommended)' - each copy moves to <data root>/backup/<date>/<kind>/<name>, nothing is deleted, and the stack's copy is linked
+   - 'Keep mine' - your copies stay and the stack's are not installed; the next run lists them again
+   ```
+
+   On the first option each yours row joins this layer's accepted adds and goes to the apply call as `--move-aside '<kind> <name>'` each (`<kind>` is `agent` or `skill`). 'Keep mine' adds nothing for those rows. A typed answer (`move 2`) picks yours rows by number the same way.
 
 ## 3-7 per-layer notes
 
@@ -445,11 +455,12 @@ It closes the selection, writes `$TMP/selection.txt` beside `final.json`, and pr
   closure re-requires but no accepted add names - report it as staying off) and `keep-parked plugin <name>` (a parked
   plugin the read-back would enable - a `--drop` whenever the installer runs, no reason on its own to run it). Otherwise
   run the printed `run:` line from the snapshot with `2>&1 | tee "$TMP/install.log"` after it, the form
-  `node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only [--add '<line>']... [--drop '<line>']... --keep-pins 2>&1 | tee "$TMP/install.log"`. Never `--selection` on this seed:
+  `node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only [--add '<line>']... [--drop '<line>']... --keep-pins [--move-aside '<kind> <name>']... 2>&1 | tee "$TMP/install.log"`, where each `--move-aside` is a yes row of the second question and sits beside its `--add` (`apply-plan.js` does not print it; add it to the `run:` line). Never `--selection` on this seed:
   that route neither removes nor disables what the reconcile dropped, and it stamps every carried item as a pick. `--keep-pins`
   stays on it: a reconcile never resets a deliberate local model/effort pin, and resetting one is configure's ask. On
   `ALFRED_CODE_SEED=shell` the frozen twin no longer runs: print `the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer` and stop.
   Show the prereq report first; never install past a blocker.
+- **Own copies**: after the run, read the `moved aside:`, `move-aside:` and `backup:` lines of `$TMP/install.log`. A row the installer log names `kept` is said kept, never 'taken over' (a `move-aside:` line says why: it was not an own copy any more, or the run did not install it). A moved copy is said moved, with its backup path, whatever an earlier `kept` line of the same run said. The close names the `backup:` line, which carries the command that removes that folder; nothing is deleted by this walk.
 - **Removes**: on the Node seed the `--drop` lines ARE the removal, applied by that run. Report them from the lines `apply-plan report` prints in step 11, as printed: `skill <name> stays loaded` is carried, never removed; `--drop
   <line> not applied` is kept, with the reason. One removal the installer never makes, its command shown first:
   `claude plugin uninstall <name> --scope <the scope step 1 recorded for it>`. The removal ask that proposed it

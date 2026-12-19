@@ -236,7 +236,7 @@ export function projectSeat(ctx: Ctx, file: string): boolean
 
 // The project's own seat file: no record on either stamp line (on a stamp that holds a ledger, or one whose core carried the
 // seats - then no stack copy of a seat was ever on disk) and text other than the stack's render.
-function ownSeatFile({ records, agentsDir, sourceDir, render, coreSeats = false }: { records: Records, agentsDir: string, sourceDir: string, render?: ((text: string) => string) | null, coreSeats?: boolean }, file: string): boolean
+export function ownSeatFile({ records, agentsDir, sourceDir, render, coreSeats = false }: { records: Records, agentsDir: string, sourceDir: string, render?: ((text: string) => string) | null, coreSeats?: boolean }, file: string): boolean
 {
     const name = file.replace(/\.md$/, '');
     if (!(records.ledgerHeld || coreSeats) || recordOf(records, 'agent', name) !== null) return false;

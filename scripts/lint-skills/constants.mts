@@ -280,7 +280,8 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // validate's AGENTS.md check ask, 'Leave them' recommended and first (audit 2026-10-11, session 5e550050). +2: step 2's
     // detection confirm and its dispute follow-up, which was asked in plain text (audit 2026-10-21 commands T2-08).
     // +3: the layer and environment consent rounds and the install audit's high-row ask (T2-12).
-    'setup-plugin/commands/validate.md': 6,
+    // +1: the layer round's second question for a user's own copies, 'Move mine aside' recommended and first (D5.2, 2026-12-19).
+    'setup-plugin/commands/validate.md': 7,
 };
 // An option that tells the user to TYPE INTO OTHER returns only its label, so the text never arrives - the stop contract
 // denies such an ask on its first send (guard-stop-contract-command.mts OTHER_RE). The templates taught exactly that ('say what
