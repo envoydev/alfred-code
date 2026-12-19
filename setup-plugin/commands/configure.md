@@ -121,7 +121,7 @@ comparable banner by banner; the content varies, the skeleton never does.
 - **The context gate.** This run needs no conversation context, so a loaded session is worth leaving. Run the state call with the gate behind it, in one Bash call: `; node "$TMP/repo/scripts/context-gate.js" --walk configure`. After the state word it prints one `context:` line. Read the line only on `installed` / `initialised`.
   - On `ask`, put the ask through AskUserQuestion, quoting the line's figure: run in a fresh session (Recommended), or run here. A turn where the fresh-session hook already injected that ask gets the ask whatever the line says.
   - On `skip`, start step 1 with no word about it.
-  - Every answer names its next action. Fresh session: remove `$TMP` as the 'Clean up' section says, give the paste-ready one-liner and end the turn. Run here: start step 1 now. Not now: remove `$TMP`, say what is owed and end the turn. If a redirect displaces the ask, re-offer it once.
+  - Every answer names its next action. Fresh session: remove `$TMP` as the 'Clean up' section says, give the paste-ready one-liner and end the turn. Run here: run `node "$TMP/repo/scripts/walk-answers.js" record --root . --run-here`, then start step 1 now - the gate then skips for this session. Not now: remove `$TMP`, say what is owed and end the turn. If a redirect displaces the ask, re-offer it once.
 
 - **Which joined children this run includes** - one call, before the inventory call below, so the ask (if any) comes before
   the inventory table is printed:

@@ -1211,6 +1211,65 @@
         ]
       }
     },
+    "scripts/walk-answers.js": {
+      "check": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--found": [
+            {
+              "kind": "runDir",
+              "suffix": "found.json"
+            }
+          ],
+          "--root": [
+            {
+              "kind": "cwdPath"
+            }
+          ],
+          "--rows": [
+            {
+              "kind": "runDir",
+              "suffix": "agents-md.out"
+            }
+          ]
+        },
+        "required": [
+          "--root"
+        ]
+      },
+      "record": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--found": [
+            {
+              "kind": "runDir",
+              "suffix": "found.json"
+            }
+          ],
+          "--root": [
+            {
+              "kind": "cwdPath"
+            }
+          ],
+          "--rows": [
+            {
+              "kind": "runDir",
+              "suffix": "agents-md.out"
+            }
+          ],
+          "--run-here": [
+            true
+          ]
+        },
+        "required": [
+          "--root"
+        ]
+      }
+    },
     "scripts/workspace.js": {
       "account-instructions": {
         "positionals": [

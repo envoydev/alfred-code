@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { SESSION_ENV, TRANSCRIPT_EXT, USAGE_TAIL, WIDE_TAIL } from './constants.mts';
 import { contextSum, validSessionId } from './measure.mts';
+import { readAnswers } from '../walk-answers/store.mts';
 import type { GateFacts, Walk } from './types.mts';
 
 const require = createRequire(import.meta.url);
@@ -47,24 +48,35 @@ function lastUsage(file: string, fresh: Fresh): ReturnType<Fresh['usageFromTail'
     return usage || !short.more ? usage : fresh.usageFromTail(readTail(file, WIDE_TAIL).text);
 }
 
+// Whether the session's id is on the walk-answers 'Run here' list. A store that cannot be read reads as no.
+function ranHereOf(sid: string | null, root: string, env: Env): boolean
+{
+    if (sid === null) return false;
+    try { return readAnswers(root, env).runHere.includes(sid); }
+    catch { return false; }
+}
+
 // Everything the line depends on. The variables are applied before the engine loads, since it reads its tier,
 // `ALFRED_CODE_AUTO_COMPACT` and the triggers from `process.env` at load.
 export function gather(walk: Walk, env: Env, cwd: string): GateFacts
 {
     const layout = require(path.join(HOOKS, 'layout.mts')) as Layout;
-    layout.applyVariables(env.CLAUDE_PROJECT_DIR || layout.projectRootOf(cwd).checkout);
+    const projectRoot = env.CLAUDE_PROJECT_DIR || layout.projectRootOf(cwd).checkout;
+    layout.applyVariables(projectRoot);
     const fresh = require(path.join(HOOKS, 'fresh-session.mts')) as Fresh;
     const sid = validSessionId(env[SESSION_ENV]);
+    const ranHere = ranHereOf(sid, projectRoot, env);
     const transcript = sid === null ? null : findTranscript(sid, cwd, env, layout);
     fresh.use({ transcript_path: transcript ?? '', cwd, session_id: sid ?? '' });
     const why = fresh.ctxThresholdWhy();
     const off = fresh.COMPACT_INSTEAD || why.at === null;
-    if (off || transcript === null) return { walk, off, transcript: false, sum: null, at: why.at, triggerText: '', priorWalk: false };
+    if (off || transcript === null) return { walk, off, transcript: false, sum: null, at: why.at, triggerText: '', priorWalk: false, ranHere };
     const usage = lastUsage(transcript, fresh);
     return {
         walk, off, transcript: true, at: why.at, triggerText: fresh.triggerText(why),
         sum: usage ? contextSum(usage) : null,
         priorWalk: walk === 'validate' && fresh.priorWalkFromTail(readTail(transcript, WIDE_TAIL).text),
+        ranHere,
     };
 }
 

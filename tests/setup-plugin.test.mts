@@ -1553,6 +1553,25 @@ test('validate: the AGENTS.md check rows get one ask template, Leave them recomm
     assert.strictEqual(askLines(body).length, SETUP_ASK_TEMPLATES['setup-plugin/commands/validate.md'], 'validate.md\'s asks are pinned');
 });
 
+// D5.1: the walks keep the answers the user gave - a confirmed stack set, the check rows left, a 'Run here' answer.
+test('validate and configure keep the user\'s answers through walk-answers.js', () =>
+{
+    const validate = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'validate.md'), 'utf8');
+    const configure = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'configure.md'), 'utf8');
+    const flatValidate = flat(validate);
+    assert.ok(validate.includes('- \'Leave them (Recommended)\' - these rows are not asked again; a changed row is'), 'the Leave them option line');
+    const check = flatValidate.indexOf('walk-answers.js" check --root . --found "$TMP/found.json"');
+    assert.ok(check > flatValidate.indexOf('scan-evidence.js" --root .'), 'the stacks check follows the scan');
+    assert.ok(check < flatValidate.indexOf('Detected stacks: <the detected set, or none>. Treat every other stack as absent?'), 'and comes before the stacks ask');
+    assert.ok(flatValidate.includes('Detected stacks: <set> - as you confirmed on <date>.'), 'the confirmed line');
+    assert.ok(flatValidate.includes('walk-answers.js" record --root . --found "$TMP/found.json"'), 'a correct detection is recorded');
+    assert.ok(flatValidate.includes('<n> rows you left before are not asked again'), 'the check-rows count line');
+    assert.ok(flatValidate.includes('walk-answers.js" check --root . --rows "$TMP/agents-md.out"') && flatValidate.includes('walk-answers.js" record --root . --rows "$TMP/agents-md.out"'), 'the rows are checked and recorded');
+    assert.ok(flatValidate.includes('<!-- agents-md-check: keep -->'), 'the keep marker stays');
+    for (const [name, text] of [['validate.md', validate], ['configure.md', configure]] satisfies [string, string][])
+        assert.ok(flat(text).includes('walk-answers.js" record --root . --run-here'), `${name} records a 'Run here' answer`);
+});
+
 // Git for Windows ships no jq (SUMMARY premise check): every JSON read a setup text runs is `node -e`.
 test('setup texts read JSON with node -e, never jq', () =>
 {
