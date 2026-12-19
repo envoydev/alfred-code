@@ -21,6 +21,8 @@ export type Home = { dir: string, store: boolean, state: string };
 export const KINDS = ['skills', 'agents'] as const;
 // How long one git call of `gitState` may run before it is killed and the folder reads `unknown` (the docs engine's GIT_TIMEOUT_MS).
 export const GIT_STATE_TIMEOUT_MS = 5000;
+// The name git keeps at a repository's top: a folder, or a file in a worktree or a submodule.
+const GIT_ENTRY = '.git';
 // Whether an agent folder is a junction on Windows, like a skill. On since 2026-11-24: a headless claude -p in the VM listed and
 // dispatched an agent through a junction (docs/layered-native-rules-evidence.md, check 1).
 export const AGENT_JUNCTION_ON_WIN32 = true;
@@ -63,8 +65,19 @@ function pruneDanglingLinks({ projectRoot, kind, listed, log, report }: { projec
     }
 }
 const copyItem = (from: string, to: string) => { fs.rmSync(to, { recursive: true, force: true }); fs.cpSync(from, to, { recursive: true }); };
+// Whether a `.git` entry (file or folder) sits at `dir` or any parent: a plain existence check, so a repo git refuses to read
+// (dubious ownership, exit 128) is told from a folder under no repository.
+function underGitEntry(dir: string): boolean
+{
+    for (let at = dir; ; at = path.dirname(at))
+    {
+        if (fs.existsSync(path.join(at, GIT_ENTRY))) return true;
+        if (path.dirname(at) === at) return false;
+    }
+}
 // `none` outside a repository, else git's own word; a tracked file inside makes the folder `visible` (a link would replace
-// a committed path); `unknown` when git cannot be run, fails, exits non-zero at ls-files, or is killed by its timeout (an `error` or a null status).
+// a committed path); `unknown` when git cannot be run, fails, exits non-zero at ls-files, or is killed by its timeout (an `error` or a null status),
+// and when `rev-parse` exits non-zero under a `.git` entry (a repo git refuses to read).
 export function gitState(dir: string, { rt = runtime }: { rt?: Runtime | undefined } = {}): string
 {
     let at = path.resolve(dir);
@@ -73,7 +86,8 @@ export function gitState(dir: string, { rt = runtime }: { rt?: Runtime | undefin
     const failed = (r: ReturnType<typeof run>) => Boolean(r.error) || r.status === null;
     const inside = run(['rev-parse', '--is-inside-work-tree']);
     if (failed(inside)) return 'unknown';
-    if (inside.status !== 0 || String(inside.stdout).trim() !== 'true') return 'none';
+    if (inside.status !== 0) return underGitEntry(at) ? 'unknown' : 'none';
+    if (String(inside.stdout).trim() !== 'true') return 'none';
     const ignored = run(['check-ignore', '-q', '--', dir]);
     if (failed(ignored)) return 'unknown';
     if (ignored.status !== 0) return ignored.status === 1 ? 'visible' : 'unknown';

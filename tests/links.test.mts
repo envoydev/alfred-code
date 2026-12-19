@@ -65,6 +65,33 @@ test('links: the four git states of a folder', () =>
     assert.strictEqual(links.gitState(path.join(ignored, '.claude', 'skills'), { rt }), 'visible');
 });
 
+test('links: gitState reads a repo git refuses (rev-parse exit 128 under a .git) as unknown, and a folder under no .git as none', () =>
+{
+    const refused: Runtime = { spawnCommand: (_bin, argv) => ({ status: argv[0] === 'rev-parse' ? 128 : 0, stdout: '', error: undefined }) as ReturnType<Runtime['spawnCommand']> };
+    const withGitDir = fresh();
+    fs.mkdirSync(path.join(withGitDir, '.git'));
+    const deep = path.join(withGitDir, 'sub', 'deeper');
+    fs.mkdirSync(deep, { recursive: true });
+    assert.strictEqual(links.gitState(path.join(deep, '.claude', 'skills'), { rt: refused }), 'unknown', 'a .git folder in a parent');
+    const withGitFile = fresh();
+    fs.writeFileSync(path.join(withGitFile, '.git'), 'gitdir: ../elsewhere\n');
+    assert.strictEqual(links.gitState(path.join(withGitFile, '.claude', 'skills'), { rt: refused }), 'unknown', 'a .git file (worktree or submodule) at the folder');
+    // No .git anywhere above: the same exit 128 is no repository, so the store route stays open.
+    const plain = fresh();
+    assert.strictEqual(links.gitState(path.join(plain, '.claude', 'skills'), { rt: refused }), 'none', 'a stubbed exit 128 with no .git above');
+    assert.strictEqual(links.gitState(path.join(plain, '.claude', 'skills'), { rt }), 'none', 'the real exit 128 outside a repository');
+});
+
+test('links: gitState reads a real repo git refuses for dubious ownership as unknown', (t) =>
+{
+    const owned = repo();
+    const refusing: Runtime = { spawnCommand: (bin, argv, opts) => runtime.spawnCommand(bin, argv, { ...opts, env: { ...gitEnv, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } }) };
+    const probe = runtime.spawnCommand('git', ['rev-parse', '--is-inside-work-tree'], { cwd: owned, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { ...gitEnv, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } });
+    if (probe.status !== 128) { t.skip('this git does not honour GIT_TEST_ASSUME_DIFFERENT_OWNER'); return; }
+    assert.strictEqual(links.gitState(path.join(owned, '.claude', 'skills'), { rt: refusing }), 'unknown');
+    assert.strictEqual(links.gitState(path.join(owned, '.claude', 'skills'), { rt }), 'ignored', 'the same repo without the refusal is read as before');
+});
+
 test('links: gitState reads a timed-out git call as unknown, at each of its three calls, and passes its timeout to each', () =>
 {
     // A tracked file in an ignored .claude/ (repo()'s default '.claude/\n'): its true answer is 'visible'. Git 2.56 answers
