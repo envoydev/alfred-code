@@ -150,9 +150,9 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   }
   // what a commit takes in, measured against HEAD, or against the empty tree on an unborn HEAD
   const takenIn = () => (unborn ? commitSetOn(ctx, unborn) : commitSet(ctx));
-  // The sha is the first 7-40 hex WORD on the line, lower-cased: stripping every other character read `head: unknown`
+  // The sha is the first 7-64 hex WORD (40 in sha1, 64 in sha256) on the line, lower-cased: stripping every other character read `head: unknown`
   // as no sha at all (it passed), and `head: <sha> (main)` or an upper-case sha as a different one (audit 2026-10-08).
-  const h = ((/\b[0-9a-f]{7,40}\b/i.exec(head) || [''])[0]).toLowerCase();
+  const h = ((/\b[0-9a-f]{7,64}\b/i.exec(head) || [''])[0]).toLowerCase();
   if (!h) {
     r.problem = `head: ${head.slice(0, 40)} names no commit sha - write the output of git rev-parse HEAD`;
     return r;

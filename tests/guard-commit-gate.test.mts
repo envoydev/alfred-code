@@ -64,6 +64,8 @@ function pushRepo() {
   git('add', '-A'); git('commit', '-qm', 'seed'); git('branch', '-M', 'main'); git('push', '-q', '-u', 'origin', 'main');
   return { dir, git };
 }
+// Whether this git cannot make a 64-hex repository (the skip reason), else false.
+const sha256ScratchSkip = (): string | false => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sha256-probe-')); const ok = spawnSync('git', ['init', '-q', '--object-format=sha256', d]).status === 0; fs.rmSync(d, { recursive: true, force: true }); return ok ? false : 'git lacks --object-format=sha256'; };
 // The commit receipt's formatter line (audit 2026-10-10 C18): every COMMIT-GATE fixture carries it.
 const FMT_LINE = 'format: npx prettier --check - clean over 3 staged files';
 const FMT = `${FMT_LINE}\nfindings: none`;
@@ -462,6 +464,30 @@ test('audit 2026-10-08: a first push names the projects its commits touch, with 
   assert.match(r.stderr, /auth.*consumer|consumer.*auth/, 'names both projects');
   writeReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir), { scope: 'scope: workspace' }));
   assert.equal(gateIn(dir, 'git push -u origin two-projects'), 0, 'a workspace scope covers it');
+});
+
+// A repository in the 64-hex object format, dirty the way scratchRepo is; null where this git cannot make one.
+function sha256ScratchRepo(): string | null {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-sha256-'));
+  if (spawnSync('git', ['init', '-q', '--object-format=sha256', dir], { encoding: 'utf8' }).status !== 0) return null;
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\n');
+  git('add', '-A'); git('commit', '-qm', 'seed');
+  for (const f of ['a', 'b', 'c']) fs.writeFileSync(path.join(dir, `${f}.txt`), forty());
+  return dir;
+}
+
+test('a receipt in a sha256 repository names its 64-hex head, and the head is read whole', { skip: sha256ScratchSkip() }, () => {
+  const dir = must(sha256ScratchRepo());
+  const head = headOf(dir);
+  assert.match(head, /^[0-9a-f]{64}$/, 'the repository is in the 64-hex format');
+  const receipt = (h: string) => writeReceipt(dir, 'COMMIT-GATE', ['VERIFIED the checkpoint', 'authorized: "commit it"', `head: ${h}`, 'spec: 3 files', 'live-probe: NOT RUN - fixture', FMT].join('\n') + '\n');
+  receipt(head);
+  const r = gateFull(dir, 'git commit -am x');
+  assert.equal(r.status, 0, `a 64-hex head is a sha - ${r.stderr.slice(0, 200)}`);
+  receipt('unknown');
+  assert.equal(gateIn(dir, 'git commit -am x'), 2, 'a head that names no sha is still refused');
 });
 
 test('audit 2026-10-08: head: is the first sha word on its line, and a header: line is not it', () => {
