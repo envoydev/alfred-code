@@ -143,14 +143,24 @@ export function tracked(file: string): boolean
     catch { return false; }
 }
 
-// A `check-ignore` that exited with neither 0 (ignored) nor 1 (not ignored) did not answer. Outside a repository that is the
-// documented 'not ignored'; anywhere else - git missing, a timeout, `fatal: ... beyond a symbolic link` - the verdict is
-// UNKNOWN, which a caller that writes on 'not ignored' must refuse. The repository is asked of git itself (exit 128 from
-// `rev-parse` is 'no repository'), never read from the message, which is localised.
-const NO_REPOSITORY_EXIT = 128;
-function notIgnoredOrUnknown(git: (args: string[]) => ReturnType<typeof rt.spawnCommand>, asked: ReturnType<typeof rt.spawnCommand>): IgnoreVerdict
+// A `check-ignore` that exited with neither 0 (ignored) nor 1 (not ignored) did not answer. With no `.git` entry (a file or a
+// folder) at the project or above it there is no repository, which is the documented 'not ignored'. Anywhere a `.git` entry
+// exists the verdict is UNKNOWN - git missing, a timeout, `fatal: ... beyond a symbolic link`, a repository git refuses
+// (dubious ownership) or a broken gitfile - and a caller that writes on 'not ignored' must refuse it. The tree is walked, never
+// asked of git: git exits 128 for 'no repository' and for a repository it refuses alike, and its ownership check stays on.
+const GIT_ENTRY = '.git';
+const isEntry = (file: string): boolean => { try { fs.lstatSync(file); return true; } catch { return false; } };
+function hasGitEntry(from: string): boolean
 {
-    if (git(['rev-parse', '--git-dir']).status === NO_REPOSITORY_EXIT) return { ignored: false };
+    for (let dir = path.resolve(from); ; dir = path.dirname(dir))
+    {
+        if (isEntry(path.join(dir, GIT_ENTRY))) return true;
+        if (path.dirname(dir) === dir) return false;
+    }
+}
+function notIgnoredOrUnknown(projectRoot: string, asked: ReturnType<typeof rt.spawnCommand>): IgnoreVerdict
+{
+    if (!hasGitEntry(projectRoot)) return { ignored: false };
     const why = asked.status === null
         ? (asked.signal ? `git was stopped by ${asked.signal}` : `git did not run${(asked.error as NodeJS.ErrnoException | undefined)?.code ? ` (${(asked.error as NodeJS.ErrnoException).code})` : ''}`)
         : `git exited ${asked.status}`;
@@ -172,7 +182,7 @@ export function ignoreVerdict(projectRoot: string, dataRoot: string, rel: string
         { cwd: projectRoot, encoding: 'utf8', timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
     const asked = git(['check-ignore', '-q', '--', rel]);
     if (asked.status === 1) return { ignored: false };
-    if (asked.status !== 0) return notIgnoredOrUnknown(git, asked);
+    if (asked.status !== 0) return notIgnoredOrUnknown(projectRoot, asked);
     const m = /^(.*?):(\d+):/.exec(String(git(['check-ignore', '-v', '--', rel]).stdout || ''));
     if (!m) return { ignored: true };
     // -v names a .gitignore from the repository's top, never the cwd.

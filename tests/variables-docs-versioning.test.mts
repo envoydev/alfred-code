@@ -277,3 +277,36 @@ test('a file that cannot be put back is named, never reported as unwritten', (t)
     assert.strictEqual(read(path.join(dir, '.alfred', '.gitignore')), shape('local'), 'the file that could be restored was');
     fs.chmodSync(path.join(dir, '.gitignore'), 0o644);
 });
+
+test('a repository git refuses (dubious ownership) is no verdict: the call refuses and writes nothing', (t) =>
+{
+    const dir = repo(t, { rootIgnore: '.alfred/\n', dataIgnore: shape('git') });
+    const before = vars(dir);
+    const got = spawnSync(process.execPath, [CLI, 'set', '--root', dir, `${KEY}=git`], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: dir, CLAUDE_CONFIG_DIR: path.join(dir, 'acct'), GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } });
+    assert.strictEqual(got.status, 3, `${got.stdout}${got.stderr}`);
+    assert.match(got.stderr, /git could not tell whether \.alfred\/docs is ignored \(git exited 128\)\. Nothing was written\./);
+    assert.strictEqual(vars(dir), before);
+    assert.strictEqual(read(path.join(dir, '.gitignore')), '.alfred/\n');
+});
+
+test('a broken gitfile is no verdict: the call refuses and writes nothing', (t) =>
+{
+    const dir = repo(t, { rootIgnore: '.alfred/\n', dataIgnore: shape('git') });
+    fs.rmSync(path.join(dir, '.git'), { recursive: true, force: true });
+    fs.writeFileSync(path.join(dir, '.git'), 'gitdir: /nonexistent/gitdir\n');
+    const before = vars(dir);
+    const got = set(dir, '--track-docs', `${KEY}=git`);
+    assert.strictEqual(got.status, 3, got.out);
+    assert.match(got.out, /git could not tell whether \.alfred\/docs is ignored/);
+    assert.strictEqual(vars(dir), before);
+    assert.strictEqual(read(path.join(dir, '.gitignore')), '.alfred/\n');
+});
+
+test('no .git anywhere up the tree: git cannot ignore anything, so the call sets as before', (t) =>
+{
+    const dir = repo(t);
+    fs.rmSync(path.join(dir, '.git'), { recursive: true, force: true });
+    const got = set(dir, `${KEY}=git`);
+    assert.strictEqual(got.status, 0, got.out);
+    assert.match(vars(dir) ?? '', new RegExp(`^${KEY}=git$`, 'm'));
+});
