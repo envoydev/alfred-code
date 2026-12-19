@@ -1,8 +1,8 @@
 // guard-cross-write-deny-rules.test.mts - item 9 of the deferred-limits plan: a shell copy or move, and a filesystem-server write,
 // into a folder an `Edit(...)` deny rule names ASKS (the deny rule stops only Claude's edit tools; under acceptEdits `cp` and `mv`
 // run unasked). The Write / Edit route is left to Claude Code's own deny, so it is pinned as unchanged here.
-// The workspace is built once from this tree (a root and a joined child, so the child's .claude/settings.local.json holds the
-// installer's own deny rows) and every case runs the guard inside that one sandbox; each `test` below reads its own outcome.
+// Each case builds its own workspace from this tree (a root and a joined child, so the child's .claude/settings.local.json holds the
+// installer's own deny rows) and runs the guard alone inside it; each `test` below reads its own outcome.
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -98,6 +98,16 @@ const CASES: Case[] = [
   { name: 'Write tool into the store', run: (c) => guardAt(c, { tool_name: 'Write', tool_input: { file_path: `${c.root}/.claude/skills/s/SKILL.md`, content: 'x' } }) },
   { name: 'garbage, a write into a member root', run: (c) => withFile(localFile(c), 'not json', () => guardAt(c, bash(`cp x ${c.root}/src/x.txt`))) },
   { name: 'garbage, a scratchpad write', posix: true, run: (c) => withFile(localFile(c), 'not json', () => guardAt(c, bash(`cp x /tmp/claude-${UID}/xw/dr/x.txt`))) },
+  // The scratchpad pair: the SAME unreadable settings file and the SAME two grants (the harness scratch root and a plain folder); only the
+  // target differs. The scratch root is an allow root, so the write into it passes although a grant names it; the same write into the other
+  // granted folder asks. Without the allow-root exclusion the first write would ask too.
+  ...([['a scratchpad write', `/tmp/claude-${UID}/xw/dr/x.txt`], ['a write into the other granted folder', `${TMP}/granted/x`]] as const).map(([what, target]): Case => ({
+    name: `garbage and two grants, ${what}`, posix: true, run: (c) => {
+      const settings = path.join(c.child, '.claude', 'settings.json');
+      const granted = { ...jsonOf(settings), permissions: { additionalDirectories: [`/tmp/claude-${UID}`, path.join(TMP, 'granted')] } };
+      return withFile(settings, `${JSON.stringify(granted)}\n`, () => withFile(localFile(c), 'not json', () => guardAt(c, bash(`cp x ${target}`))));
+    },
+  })),
   { name: 'garbage, a write into a granted folder', run: (c) => {
     const settings = path.join(c.child, '.claude', 'settings.json');
     const granted = { ...jsonOf(settings), permissions: { additionalDirectories: [path.join(TMP, 'granted')] } };
@@ -159,32 +169,34 @@ const CASES: Case[] = [
   } },
 ];
 
-let cache: Map<string, Outcome> | undefined;
-// The sandbox is built once, and the cases of the table run inside it.
-function outcomes(): Map<string, Outcome> {
-  if (cache) return cache;
-  const got = new Map<string, Outcome>();
+const cache = new Map<string, Outcome>();
+// Each case builds its OWN sandbox (a root and a joined child, so the child's .claude/settings.local.json holds the installer's own
+// deny rows) and runs alone in it, so no case reads what an earlier one left behind: the file passes in any order. A case that
+// needs a second case's state builds it itself.
+function outcomeOf(name: string): SpawnSyncReturns<string> {
+  let o = cache.get(name);
+  if (!o) {
+    const k = CASES.find((c) => c.name === name);
+    if (!k || (k.posix && process.platform === 'win32')) throw new Error(`no outcome for '${name}'`);
+    o = runAlone(k);
+    cache.set(name, o);
+  }
+  if (o.error) throw o.error;
+  return o.run as SpawnSyncReturns<string>;
+}
+function runAlone(k: Case): Outcome {
+  let got: Outcome = { error: new Error(`the sandbox never ran '${k.name}'`) };
   scenario([
     { at: '.', after: (work: string) => join(work, 'api') },
     { at: 'api', after: (work: string) => {
       const home = path.join(work, 'home');
       fs.mkdirSync(home, { recursive: true });
       const c: Ctx = { work, root: realLong(at(work, '.')), child: realLong(at(work, 'api')), env: { ...acct(work), HOME: home, USERPROFILE: home } };
-      for (const k of CASES) {
-        if (k.posix && process.platform === 'win32') continue;
-        try { got.set(k.name, { run: k.run(c) }); } catch (error) { got.set(k.name, { error }); }
-      }
+      try { got = { run: k.run(c) }; } catch (error) { got = { error }; }
       return null;
     } },
   ]);
-  cache = got;
   return got;
-}
-function outcomeOf(name: string): SpawnSyncReturns<string> {
-  const o = outcomes().get(name);
-  if (!o) throw new Error(`no outcome for '${name}'`);
-  if (o.error) throw o.error;
-  return o.run as SpawnSyncReturns<string>;
 }
 const textOf = (r: SpawnSyncReturns<string>) => `${askText(r)}\n${blockText(r)}`;
 function asks(name: string, ...mentions: Array<string | RegExp>): void {
@@ -211,6 +223,10 @@ test('a filesystem-server move into the store asks', POSIX_ONLY, () => asks('fil
 test('the Write tool into the store is left to Claude Code\'s own deny: exit 0, no output', POSIX_ONLY, () => passes('Write tool into the store'));
 test('a garbage settings file: a write into a member root asks, naming the file', POSIX_ONLY, () => asks('garbage, a write into a member root', LOCAL, 'could not be read'));
 test('a garbage settings file: a scratchpad write passes as today', POSIX_ONLY, () => passes('garbage, a scratchpad write'));
+test('a garbage settings file: with the scratch root granted, a scratchpad write passes and a write into the other granted folder asks', POSIX_ONLY, () => {
+  passes('garbage and two grants, a scratchpad write');
+  asks('garbage and two grants, a write into the other granted folder', LOCAL, 'could not be read');
+});
 test('a garbage settings file: a write into a granted folder asks, naming the file', POSIX_ONLY, () => asks('garbage, a write into a granted folder', LOCAL, 'could not be read'));
 test('a garbage settings file: a write inside the child passes', POSIX_ONLY, () => passes('garbage, write inside the child'));
 test('a relative write through the child\'s own link into the store asks (Review Focus 6)', POSIX_ONLY, () => asks('relative write through the child\'s own link', RULE_SHAPE, '.claude/skills'));
@@ -318,7 +334,8 @@ test('item 10: a write through a junction into a denied store is judged at the s
   const store = path.join(TMP, 'outside', '.alfred', 'stack', 'skills', 's');
   fs.mkdirSync(store, { recursive: true });
   const child = project();
-  writeDeny(child, editDenyRule(path.join(TMP, 'outside', '.alfred', 'stack'), 'win32'));
+  const rule = editDenyRule(path.join(TMP, 'outside', '.alfred', 'stack'), 'win32');
+  writeDeny(child, rule);
   fs.mkdirSync(path.join(child, '.claude', 'skills'), { recursive: true });
   fs.symlinkSync(store, path.join(child, '.claude', 'skills', 's'), 'junction');
   const through = path.join(child, '.claude', 'skills', 's', 'SKILL.md');
@@ -326,5 +343,6 @@ test('item 10: a write through a junction into a denied store is judged at the s
     const r = runGuard(child, payload);
     assert.strictEqual(verdictOf(r), 'ask', `${payload.tool_name}: ${shown(r)}`);
     assert.match(textOf(r), /keeps from Claude's edit tools/, payload.tool_name);
+    assert.ok(textOf(r).replace(/\s+/g, ' ').includes(rule), `${payload.tool_name}: the ask does not name ${rule}: ${textOf(r)}`);
   }
 });

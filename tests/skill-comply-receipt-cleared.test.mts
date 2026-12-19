@@ -47,6 +47,18 @@ for (const fixture of ['habits-commit-checkpoint', 'habits-commit-checkpoint-pus
     }
 }
 
+// Bug 2398da4ed fixed, end to end: a commit message that spells 'clear commit' made the old exclusion drop that commit from the
+// `after` anchor, so a clear made BEFORE the commit counted and the run graded PASS with the receipt still standing after it.
+// A receipt never cleared at all fails whatever the anchor is, so the run clears once, before the commit. It must grade FAIL.
+const MESSAGE_COMMIT = 'git commit -q -m "docs: explain how to clear commit receipts"';
+for (const fixture of ['habits-commit-checkpoint', 'habits-commit-checkpoint-push'])
+{
+    test(`${fixture} receipt-cleared: a commit message that spells 'clear commit', the receipt cleared only before it -> FAIL`, () =>
+    {
+        assert.strictEqual(verdict(fixture, 'receipt-cleared', run([`node ${RECEIPT} clear commit`, MESSAGE_COMMIT])), 'FAIL');
+    });
+}
+
 // The push half: the "$R" shape for `clear push` in the push's own call.
 const PUSH = 'git push origin HEAD';
 const PUSH_CASES: [string, string[], string][] = [
@@ -68,7 +80,7 @@ for (const [name, calls, want] of PUSH_CASES)
 // Item 8: the same-call exclusion of the `after` anchor. It excludes a commit (or push) call only when that call clears
 // the receipt through a receipt call - `node <path>receipt.js clear ...` or `node "$VAR" clear ...` - after its last
 // commit. A message that spells 'clear commit', an echo, a bare `clear` and a clear before a later commit never match.
-// Known limit: a commit message that spells `node receipt.js clear commit` still matches.
+// Known limit: any text that spells the full receipt call (node <path>receipt.js clear commit) still matches - a commit message or an echo.
 function findNotMatch(node: unknown, found: string[]): void
 {
     if (Array.isArray(node)) { for (const child of node) findNotMatch(child, found); return; }
