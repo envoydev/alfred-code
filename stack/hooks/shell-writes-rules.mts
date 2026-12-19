@@ -205,12 +205,11 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
         base = base === null || path.isAbsolute(call.workTree) || isVar(call.workTree) ? call.workTree : path.join(base, call.workTree);
         push(base, 'a git write in another checkout', 'git');
       }
-      // the paths a restore, a `checkout --` or a reset names are written too, each beside its base folder; with none they are plain targets, judged where the shell stands
-      if (base === null || !isVar(base)) {
-        for (const spec of gitPathWrites(call)) {
-          const raw = base === null || path.isAbsolute(spec) || isVar(spec) ? spec : path.join(base, spec);
-          out.push({ raw, index, what: 'a git write in another checkout', verb: 'git', argv: c.argv, covers: true });
-        }
+      // the paths a restore or a `checkout --` names are written too, each beside its base folder; a variable base is joined as the -C push above
+      // joins it (judgeTarget expands an assigned one and leaves an unassigned one unjudged); with no base they are plain targets, judged where the shell stands
+      for (const spec of gitPathWrites(call)) {
+        const raw = base === null || path.isAbsolute(spec) || isVar(spec) ? spec : path.join(base, spec);
+        out.push({ raw, index, what: 'a git write in another checkout', verb: 'git', argv: c.argv, covers: true });
       }
     }
     for (const t of gitDestinations(call)) push(t, 'a git write in another checkout', 'git');

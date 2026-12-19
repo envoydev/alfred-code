@@ -231,35 +231,30 @@ function patchDestinations(argv: string[]): string[] {
 const CLONE_VALUE = new Set(['-b', '--branch', '-o', '--origin', '--depth', '--reference', '--reference-if-able', '-c', '--config', '--template',
   '--separate-git-dir', '-u', '--upload-pack', '-j', '--jobs', '--filter', '--shallow-since', '--shallow-exclude', '--bundle-uri', '--server-option', '--ref-format']);
 const INIT_VALUE = new Set(['--template', '--separate-git-dir', '-b', '--initial-branch', '--object-format', '--ref-format']);
-// The paths a git call WRITES by name: `restore <paths>`, `checkout -- <paths>` and `reset [<tree-ish>] [--] <paths>`, as the call's own words
-// spell them (the caller joins them to the `-C` folder or the work tree). Left unread, so the call names none: `checkout` with no `--` (a branch
-// switch or a path - a bare word cannot be told apart), a pathspec with magic (`:(top)x`, `:!x`) or one fed from a file, and a reset mode
-// (`--soft`, `--mixed`, `--hard`, `--keep`, `--merge`), which takes a revision and never a path.
+// The paths a git call WRITES by name: `restore <paths>` and `checkout -- <paths>`, as the call's own words spell them (the caller joins them to the
+// `-C` folder or the work tree). Left unread, so the call names none: `checkout` with no `--` (a branch switch or a path - a bare word cannot be
+// told apart), a pathspec with magic (`:(top)x`, `:!x`) or one fed from a file, a `reset` of any form and a `restore --staged` with no
+// `--worktree`. The last two write the index only and change no file (the user's ruling, final fix wave): counting them held the docs-session
+// stop on `git reset HEAD src/a.cs` and asked the rule-store question on `git reset HEAD <rule>`.
 const RESTORE_VALUE = new Set(['-s', '--source', '--conflict', '--pathspec-from-file']);
-const RESET_MODE = new Set(['--soft', '--mixed', '--hard', '--keep', '--merge']);
-// A word that is a revision by its shape: HEAD, @ or another pseudo-ref (ORIG_HEAD, FETCH_HEAD, MERGE_HEAD) with a reflog or upstream
-// suffix (`@{1}`, `@{u}`, `@{-1}`) and ~ and ^ steps, a hash, `refs/...`, or a remote-tracking name. Any other lone word is a path.
-// Flat on purpose: one optional group, no quantified group (tests/shell-writes-budget.test.mts fails a nested quantifier).
-const REV_SHAPE = /^(?:(?:[A-Z_]*HEAD(?:@\{[^}]+\})?|@(?:\{[^}]+\})?)[~^\d]*|[0-9a-f]{7,64}|(?:refs|origin|upstream)\/.+)$/;
 export function gitPathWrites(call: GitCall): string[] {
   const argv = call.argv;
-  if (call.sub !== 'restore' && call.sub !== 'reset' && call.sub !== 'checkout') return [];
+  if (call.sub !== 'restore' && call.sub !== 'checkout') return [];
   if (argv.some((a) => a === '--pathspec-from-file' || a.startsWith('--pathspec-from-file='))) return [];
   const cut = argv.indexOf('--');
+  const flags = cut >= 0 ? argv.slice(0, cut) : argv;
   const after = cut >= 0 ? argv.slice(cut + 1) : [];
-  let before: string[] = [];
-  if (call.sub !== 'checkout') {
-    for (let i = 0; i < (cut >= 0 ? cut : argv.length); i++) {
-      const a = argv[i] as string;
-      if (call.sub === 'restore' && RESTORE_VALUE.has(a)) { i++; continue; }
+  const before: string[] = [];
+  if (call.sub === 'restore') {
+    // the index only: -S / --staged with no -W / --worktree (a short flag may sit in a cluster, `-SW`)
+    const staged = flags.some((a) => a === '--staged' || /^-[A-Za-z]*S[A-Za-z]*$/.test(a));
+    const tree = flags.some((a) => a === '--worktree' || /^-[A-Za-z]*W[A-Za-z]*$/.test(a));
+    if (staged && !tree) return [];
+    for (let i = 0; i < flags.length; i++) {
+      const a = flags[i] as string;
+      if (RESTORE_VALUE.has(a)) { i++; continue; }
       if (!a.startsWith('-')) before.push(a);
     }
-  }
-  if (call.sub === 'reset') {
-    if (argv.some((a) => RESET_MODE.has(a))) return [];
-    // with a `--`, the words before it are the tree-ish; with none, the first of two or more words is, and a lone word only when it has a revision's shape
-    if (cut >= 0) before = [];
-    else if (before.length > 1 || (before.length === 1 && REV_SHAPE.test(before[0] as string))) before = before.slice(1);
   }
   return [...before, ...after].filter((w) => w && !w.startsWith(':'));
 }

@@ -6,23 +6,18 @@ import { shell } from './shell-writes-fixture.mts';
 
 const targets = (command: string) => shell.scanShell(command, {}).targets.filter((t) => t.verb === 'git').map((t) => t.raw.replace(/\\/g, '/'));
 
-test('reset: a tree-ish before the paths is no path', () => {
-  assert.deepStrictEqual(targets('git -C d reset HEAD p'), ['d', 'd/p']);
-  assert.deepStrictEqual(targets('git -C d reset HEAD~2 -- p q'), ['d', 'd/p', 'd/q']);
-  assert.deepStrictEqual(targets('git -C d reset -- p'), ['d', 'd/p']);
-  assert.deepStrictEqual(targets('git -C d reset 1234abc p'), ['d', 'd/p']);
+// The ruling of the final fix wave: `git reset` (any form) and `git restore --staged` with no --worktree write the index only, so they name no file.
+// Counting them made the docs-session hold fire on `git reset HEAD src/a.cs` and the config guard's rule-store ask on `git reset HEAD <rule>`.
+test('reset names no path, whatever its words are', () => {
+  for (const call of ['reset HEAD p', 'reset HEAD~2 -- p q', 'reset -- p', 'reset 1234abc p', 'reset src/x.ts', 'reset x', 'reset --soft HEAD~1', 'reset --hard origin/main', 'reset --mixed HEAD^',
+    'reset HEAD', 'reset ORIG_HEAD', 'reset HEAD@{1}', 'reset HEAD{1}', 'reset origin/main', 'reset -- .'])
+    assert.deepStrictEqual(targets(`git -C d ${call}`), ['d'], call);
+  assert.deepStrictEqual(targets('git reset HEAD src/a.cs'), [], 'a bare reset with a path');
 });
-test('reset: a mode with a revision names no path', () => {
-  assert.deepStrictEqual(targets('git -C d reset --soft HEAD~1'), ['d']);
-  assert.deepStrictEqual(targets('git -C d reset --hard origin/main'), ['d']);
-  assert.deepStrictEqual(targets('git -C d reset --mixed HEAD^'), ['d']);
-});
-test('reset: a lone word that is a revision is no path, a lone word that is a file is', () => {
-  assert.deepStrictEqual(targets('git -C d reset HEAD'), ['d']);
-  assert.deepStrictEqual(targets('git -C d reset HEAD~3'), ['d']);
-  assert.deepStrictEqual(targets('git -C d reset origin/main'), ['d']);
-  assert.deepStrictEqual(targets('git -C d reset src/x.ts'), ['d', 'd/src/x.ts']);
-  assert.deepStrictEqual(targets('git -C d reset x'), ['d', 'd/x']);
+test('restore --staged alone names no path; --worktree or -W brings them back', () => {
+  for (const call of ['restore --staged p', 'restore -S p', 'restore -S -- p', 'restore --staged --source HEAD~1 p']) assert.deepStrictEqual(targets(`git -C d ${call}`), ['d'], call);
+  for (const call of ['restore --staged --worktree p', 'restore -SW p', 'restore -S -W p', 'restore --worktree --staged p', 'restore p']) assert.deepStrictEqual(targets(`git -C d ${call}`), ['d', 'd/p'], call);
+  assert.deepStrictEqual(targets('git restore --staged src/a.cs'), []);
 });
 test('restore: --source and its value are no path; a bare call with no -C names its paths plain', () => {
   assert.deepStrictEqual(targets('git -C d restore --source HEAD~1 -- p'), ['d', 'd/p']);
@@ -35,17 +30,7 @@ test('--work-tree is the base folder of the paths', () => {
   assert.deepStrictEqual(targets('git -C d --work-tree=w restore p'), ['d', 'd/w', 'd/w/p']);
   assert.deepStrictEqual(targets('git -C d --work-tree=/abs restore p'), ['d', '/abs', '/abs/p']);
 });
-// Deferred minor (prompt-closable, task 4): a lone word that is a revision by shape was read as a path when it was one of git's other
-// pseudo-refs (ORIG_HEAD, FETCH_HEAD, MERGE_HEAD) or carried a reflog or upstream suffix (HEAD@{1}, @{u}, @{-1}).
-test('reset: a lone pseudo-ref or a reflog / upstream suffix is a revision, no path', () => {
-  for (const rev of ['ORIG_HEAD', 'FETCH_HEAD', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'HEAD@{1}', '@{u}', '@{-1}', '@{upstream}', 'ORIG_HEAD~2', 'HEAD@{1}~1'])
-    assert.deepStrictEqual(targets(`git -C d reset ${rev}`), ['d'], rev);
-  assert.deepStrictEqual(targets('git -C d reset ORIG_HEAD p'), ['d', 'd/p'], 'a tree-ish before a path still goes');
-  assert.deepStrictEqual(targets('git -C d reset HEAD_NOTES'), ['d', 'd/HEAD_NOTES'], 'a file named like one is still a path');
-  assert.deepStrictEqual(targets('git -C d reset readme'), ['d', 'd/readme']);
-});
-// Fix round 1 (task 4 review, M2): `HEAD{1}` is no git syntax - the reflog suffix needs its `@`.
-test('reset: HEAD{1} with no @ is a path, not a revision', () => {
-  assert.deepStrictEqual(targets('git -C d reset HEAD{1}'), ['d', 'd/HEAD{1}']);
-  assert.deepStrictEqual(targets('git -C d reset {u}'), ['d', 'd/{u}']);
+test('a variable base is joined like any other', () => {
+  assert.deepStrictEqual(targets('git -C $R restore p'), ['$R', '$R/p']);
+  assert.deepStrictEqual(targets('git --work-tree=$W restore p'), ['$W', '$W/p']);
 });

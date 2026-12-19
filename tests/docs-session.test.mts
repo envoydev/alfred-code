@@ -576,6 +576,8 @@ test('writeTargets: the paths a shell command writes, from real runs', () => {
     ['git apply fix.patch', [U]],
     ['git checkout -- src/Api/Orders/OrderRefunds.cs', ['src/Api/Orders/OrderRefunds.cs']],
     ['git restore src/A.cs', ['src/A.cs']],
+    // the index only: no file changes (the final fix wave's ruling), so no source write
+    ['git reset HEAD src/a.cs', []],
     ['cd src && echo x > A.cs', ['A.cs']],
     // an interpreter's own write is a write (guards:F6 - the local parser saw neither, so the seat was never credited)
     ['node -e "require(\'fs\').writeFileSync(\'src/a.ts\', \'x\')"', ['src/a.ts']],

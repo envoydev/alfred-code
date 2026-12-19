@@ -199,6 +199,22 @@ const CASES: Case[] = [
   { name: 'deferred: checkout of a store path with no --', run: (c) => guardAt(c, bash(`git -C ${c.root} checkout .claude/skills/s/SKILL.md`)) },
   { name: 'deferred: restore fed by --pathspec-from-file', run: (c) => guardAt(c, bash(`git -C ${c.root} restore --pathspec-from-file=list.txt`)) },
   { name: 'deferred: git rm of a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} rm .claude/skills/s/SKILL.md`)) },
+  // Final fix wave: a variable base, and the index-only forms (a reset, a restore --staged) that write no file.
+  { name: 'a variable -C base', run: (c) => guardAt(c, bash(`R=${c.root}; git -C $R restore .claude/skills/s/SKILL.md`)) },
+  { name: 'a quoted variable -C base', run: (c) => guardAt(c, bash(`R=${c.root}; git -C "$R" restore .claude/skills/s/SKILL.md`)) },
+  { name: 'a variable --work-tree base', run: (c) => guardAt(c, bash(`W=${c.root}; git --work-tree=$W restore .claude/skills/s/SKILL.md`)) },
+  { name: 'an unassigned variable -C base', run: (c) => guardAt(c, bash('git -C $UNSET_BASE restore .claude/skills/s/SKILL.md')) },
+  { name: 'a variable base, a source path', run: (c) => guardAt(c, bash(`R=${c.root}; git -C $R restore src/x.txt`)) },
+  { name: 'git -C root reset -- of a store path writes the index only', run: (c) => guardAt(c, bash(`git -C ${c.root} reset -- .claude/skills/s/SKILL.md`)) },
+  { name: 'git -C root reset HEAD of a store path writes the index only', run: (c) => guardAt(c, bash(`git -C ${c.root} reset HEAD .claude/skills/s/SKILL.md`)) },
+  { name: 'git -C root reset -- . writes the index only', run: (c) => guardAt(c, bash(`git -C ${c.root} reset -- .`)) },
+  { name: 'git -C root restore --staged of a store path writes the index only', run: (c) => guardAt(c, bash(`git -C ${c.root} restore --staged .claude/skills/s/SKILL.md`)) },
+  { name: 'git -C root restore -S of a store path writes the index only', run: (c) => guardAt(c, bash(`git -C ${c.root} restore -S -- .claude/skills/s/SKILL.md`)) },
+  { name: 'git -C root restore --staged --worktree of a store path writes the tree too', run: (c) => guardAt(c, bash(`git -C ${c.root} restore --staged --worktree .claude/skills/s/SKILL.md`)) },
+  { name: 'git -C root restore -SW of a store path writes the tree too', run: (c) => guardAt(c, bash(`git -C ${c.root} restore -SW .claude/skills/s/SKILL.md`)) },
+  { name: 'deferred: an unquoted glob pathspec', run: (c) => guardAt(c, bash(`git -C ${c.root} restore .claude/sk*`)) },
+  { name: 'deferred: xargs git restore', run: (c) => guardAt(c, bash(`echo .claude/skills/s/SKILL.md | xargs git -C ${c.root} restore --`)) },
+  { name: 'deferred: git stash push of a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} stash push -- .claude/skills/s/SKILL.md`)) },
   { name: 'granted ~ folder in the account settings, an unreadable project file', run: (c) => {
     const account = path.join(c.env.CLAUDE_CONFIG_DIR as string, 'settings.json');
     return withFile(account, JSON.stringify({ permissions: { additionalDirectories: ['~'] } }), () => withFile(localFile(c), 'not json', () => guardAt(c, bash(`cp x ${c.env.HOME}/elsewhere/x`))));
@@ -284,8 +300,6 @@ test('a missing local file still reads the account settings.json rules', POSIX_O
 // The git write into a store: the three shapes ask like cp and mv; the same commands inside the workspace and the reads ask nothing.
 test('git -C <root> restore of a store path asks, naming the rule', POSIX_ONLY, () => asks('git -C root restore of a store path', RULE_SHAPE, 'keeps from Claude\'s edit tools'));
 test('git -C <root> checkout -- of a store path asks', POSIX_ONLY, () => asks('git -C root checkout -- of a store path', RULE_SHAPE));
-test('git -C <root> reset -- of a store path asks', POSIX_ONLY, () => asks('git -C root reset -- of a store path', RULE_SHAPE));
-test('git -C <root> reset HEAD of a store path asks', POSIX_ONLY, () => asks('git -C root reset HEAD of a store path', RULE_SHAPE));
 test('git -C <root> restore --source <rev> -- of a store path asks', POSIX_ONLY, () => asks('git -C root restore --source of a store path', RULE_SHAPE));
 test('git -C a folder above the store with a relative store path asks', POSIX_ONLY, () => asks('git -C a folder above the store, a relative store path', RULE_SHAPE));
 test('git -C the store itself asks', POSIX_ONLY, () => asks('git -C the store itself, restore', RULE_SHAPE));
@@ -298,8 +312,8 @@ test('git -C <root> restore of a store path with garbage settings keeps the pres
 test('a git read of a store path asks nothing', POSIX_ONLY, () => passes('git -C root log of a store path'));
 
 // Fix round 1: a pathspec that covers the store asks, a --work-tree is the base of its paths, and the no -C forms are judged where they run.
-test('a pathspec at or above the store asks: restore ., restore .claude, checkout -- ., reset -- .', POSIX_ONLY, () => {
-  for (const name of ['git -C root restore . covers the store', 'git -C root restore .claude covers the store', 'git -C root checkout -- . covers the store', 'git -C root reset -- . covers the store']) asks(name, RULE_SHAPE);
+test('a pathspec at or above the store asks: restore ., restore .claude, checkout -- .', POSIX_ONLY, () => {
+  for (const name of ['git -C root restore . covers the store', 'git -C root restore .claude covers the store', 'git -C root checkout -- . covers the store']) asks(name, RULE_SHAPE);
 });
 test('a pathspec with no store under it asks nothing, and neither does . inside the child', POSIX_ONLY, () => { passes('git -C root restore src has no store under it'); passes('git -C the child restore . stays inside the workspace'); });
 test('--work-tree is the base of the paths: it asks for a store path and resolves a relative value against -C', POSIX_ONLY, () => {
@@ -310,10 +324,24 @@ test('a git restore with no -C asks for a store path after a cd, as an absolute 
   for (const name of ['cd root then git restore of a store path', 'git restore of an absolute store path', 'git restore of a ../ store path']) asks(name, RULE_SHAPE);
   passes('cd root then git restore src');
 });
+test('deferred shapes pass as today: a glob pathspec, xargs git restore, git stash push', POSIX_ONLY, () => {
+  // an unquoted glob is the shell's to expand and no word here names the store; xargs takes its paths from the input; stash push saves and reverts the paths (not a restore)
+  for (const name of ['deferred: an unquoted glob pathspec', 'deferred: xargs git restore', 'deferred: git stash push of a store path']) passes(name);
+});
 test('deferred shapes pass as today: checkout with no --, --pathspec-from-file, git rm', POSIX_ONLY, () => {
   // checkout <path> with no -- cannot be told from a branch switch; --pathspec-from-file names its paths in a file; git rm is not a restore (the user's word named three verbs)
   for (const name of ['deferred: checkout of a store path with no --', 'deferred: restore fed by --pathspec-from-file', 'deferred: git rm of a store path']) passes(name);
 });
+
+// Final fix wave: a variable base is expanded like any other path; an unassigned one is left unjudged, as before.
+test('a variable -C or --work-tree base asks for a store path, quoted or not', POSIX_ONLY, () => { for (const name of ['a variable -C base', 'a quoted variable -C base', 'a variable --work-tree base']) asks(name, RULE_SHAPE); });
+test('an unassigned variable base is not judged, and a variable base with a source path passes', POSIX_ONLY, () => { passes('an unassigned variable -C base'); passes('a variable base, a source path'); });
+// A reset, and a restore with --staged and no --worktree, write the index only: no file changes, so no deny-rule ask (the user's ruling, final fix wave).
+test('a reset and a restore --staged write the index only: they ask nothing', POSIX_ONLY, () => {
+  for (const name of ['git -C root reset -- of a store path writes the index only', 'git -C root reset HEAD of a store path writes the index only', 'git -C root reset -- . writes the index only',
+    'git -C root restore --staged of a store path writes the index only', 'git -C root restore -S of a store path writes the index only']) passes(name);
+});
+test('a restore with --staged and --worktree (or -SW) writes the tree and asks', POSIX_ONLY, () => { for (const name of ['git -C root restore --staged --worktree of a store path writes the tree too', 'git -C root restore -SW of a store path writes the tree too']) asks(name, RULE_SHAPE); });
 
 // darwin: /tmp is a link to /private/tmp, and the installer writes a rule's path as given, unresolved. The rule names the /tmp
 // spelling; the target is written by its real path. A second sandbox, made under /tmp itself.

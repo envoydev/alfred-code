@@ -332,6 +332,13 @@ test('4c store: the shell routes - a redirect, sed, tee, cp, mv, rm, a folder re
   for (const cmd of [`cat ${RULE}`, `grep -n a ${RULE}`, 'rm -r .alfred', 'echo x > .alfred/docs/x.md']) quiet(configShell(p, cmd), cmd);
 });
 
+test('4c store: git writes of a store rule - a restore asks, a reset and a restore --staged write the index only and pass', () => {
+  const p = project('store-git').write([typed('go')]);
+  p.file(RULE, '# x\n');
+  asks(rawShell(p, `git restore ${RULE}`), 'git restore', RULE);
+  for (const cmd of [`git reset HEAD ${RULE}`, `git reset -- ${RULE}`, `git restore --staged ${RULE}`]) quiet(configShell(p, cmd), cmd);
+});
+
 test('4c store: a filesystem server write and move ask; every stand-down still asks; Cursor gets exit 2', () => {
   const p = project('store-gates').write([typed('go')]);
   const f = path.join(p.root, RULE);

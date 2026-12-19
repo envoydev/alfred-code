@@ -264,7 +264,10 @@ test('a retired hook or rule git tracks is kept without the move-aside offer lin
         {
             if (i !== 0) return null;
             layRetired(repo);
-            const added = spawnSync('git', ['add', '-f', '--', `.claude/hooks/${RETIRED_HOOK}`, `.claude/rules/${RETIRED_RULE}`], { cwd: repo, encoding: 'utf8' });
+            // A plain `git add` of two files: it runs no hook, so the paths are named on their own line - the hook-suite discovery
+            // (hook-prelude-setup.test.mts) reads a spawn call that names a hooks folder as a suite that runs one.
+            const tracked = [`.claude/hooks/${RETIRED_HOOK}`, `.claude/rules/${RETIRED_RULE}`];
+            const added = spawnSync('git', ['add', '-f', '--', ...tracked], { cwd: repo, encoding: 'utf8' });
             assert.equal(added.status, 0, added.stderr);
             return null;
         },

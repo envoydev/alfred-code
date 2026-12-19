@@ -303,7 +303,7 @@ export const isPlanApproval = (question: string, label: string): boolean => APPR
 //   a quote) keeps the whole question;
 // - each tail clause (split at sentence ends, ',', ' and ', ' so ', ' then ', ' but ') that holds a commit, push, merge or land stem opens with It,
 //   Its, Each, Every, The, This or These, holds no I, we, me, us, my, our, you or your, and holds the act word only as 'commits' / 'pushes' /
-//   'merges' / 'lands', a passive ('is committed', 'gets pushed', 'was then merged') or after a plural noun ('Its tasks commit').
+//   'merges' / 'lands', a passive ('is committed', 'gets pushed', 'was then merged') or after a word ending in s ('Its tasks commit').
 // So 'Commit it now.', 'It is ready to commit now.', 'The agent should commit it.' and 'It is ready -- commit it now.' keep the whole question, and
 // 'Ready? Commit the plan.' cuts nothing. A '?' inside a path or URL ('plan.md?id=1') ends no clause. Every regex here is linear in the tail.
 export const QUESTION_MARK_END_RE = /\?(?=\s|$)/;
