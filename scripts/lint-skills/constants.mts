@@ -243,7 +243,8 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // -2: step 8's data-root asks, the move and the keep-or-change one (the fixed root, 2026-11-11).
     // +2: step 8's agents-route ask, one template per current route (the agents route switch, 2026-11-18).
     // +1: step 8's children-included change ask (workspace child stacks, 2026-11-25).
-    'setup-plugin/commands/configure.md': 16,
+    // +1: step 9's git-versioning-over-ignored-docs ask, on the exit-3 line of variables.js set (kg-findings D9, 2026-12-19).
+    'setup-plugin/commands/configure.md': 17,
     // audit 2026-10-11: update's three asks plus step 6's re-spell of the project's own AGENTS.md (session 5e550051).
     // Audit 2026-10-20 C15: update.md is a router, so a gate-refused run carries none of them - the data-root and
     // instruction-file asks ride the walk (steps 1-3), the re-spell and git-hygiene asks the close (steps 6-8).

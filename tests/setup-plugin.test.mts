@@ -2636,3 +2636,19 @@ test('update-slow-path: an unknown delta with nothing to prune skips the ask and
     assert.match(step4, /continue as step 3 does after its installer call - the post-install read \(the log passthrough and its one grep\), its `--log` call, the fit check and the cascade, and the copy route's `installed-only: adopting hook` lines - and then step 6/, 'the post-install read and the --log step are named');
     assert.doesNotMatch(step4, /close from step 6/, 'the old route skipped the --log call');
 });
+
+// D9: configure's step 9 puts one ask on the exit-3 line of `variables.js set` (git versioning over ignored docs).
+test('configure step 9 asks once what to do when git ignores the docs, one option per flag', () =>
+{
+    const body = cmdBody('configure');
+    const ask = askLines(body).find((b) => /^git versioning needs the docs tracked/.test(b[0] ?? ''));
+    assert.ok(ask, 'configure carries the docs-ignored ask');
+    const opts = ask.filter((l) => /^- '/.test(l));
+    assert.strictEqual(opts.length, 3);
+    assert.match(opts[0] ?? '', /^- 'Track only the docs folder \(Recommended\)'/);
+    assert.match(opts[1] ?? '', /^- 'Keep local versioning'/);
+    assert.match(opts[2] ?? '', /^- 'Set git anyway'/);
+    const text = flat(body);
+    for (const flag of ['--track-docs', '--anyway']) assert.ok(text.includes(flag), `the walk maps an answer to ${flag}`);
+    assert.match(text, /exits 3/, 'the ask is tied to the exit-3 line');
+});

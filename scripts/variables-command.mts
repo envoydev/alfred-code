@@ -2,12 +2,13 @@
 // The stack's variables from the command line (workspace roles and variables, D5): the walks set values through this
 // in place of a hand merge into settings, and show what each key reads as.
 //
-//   node scripts/variables.js set --root <dir> [--scope project|user|local] KEY=value ...   (KEY= removes the key)
+//   node scripts/variables.js set --root <dir> [--scope project|user|local] [--track-docs | --anyway] KEY=value ...   (KEY= removes the key)
 //   node scripts/variables.js show --root <dir>
 //   node scripts/variables.js recommend --root <dir> [--scope project|user|local] [--child]   (the docs-versioning answer)
 //   node scripts/variables.js env --root <dir> --catalog <environment.json> --migrations <migrations.json> [--for validate|configure]   (each catalog row's state; --for prints a walk's rows)
 //
-// set exits 1 when a pair is refused (the key is named, never the value), 2 on a bad call.
+// set exits 1 when a pair is refused (the key is named, never the value), 2 on a bad call, 3 when git docs versioning
+// meets docs git ignores and no way out was picked (--track-docs un-ignores the docs folder alone, --anyway sets as before).
 import { existsSync, realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -20,6 +21,7 @@ import { configureView, validateView } from './variables-env-view.mts';
 import { VIEWS, type View } from './variables-env-view-constants.mts';
 import { KEY as DOCS_VERSIONING_KEY } from './install/versioning/constants.mts';
 import { normaliseValue, chainAnswers } from './install/versioning/rank.mts';
+import { gateDocsVersioning } from './variables-docs-versioning.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -55,7 +57,7 @@ const ENTRY_FILE = fileURLToPath(new URL('./variables.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 
 const USAGE = [
-    'usage: node scripts/variables.js set --root <dir> [--scope project|user|local] KEY=value ...',
+    'usage: node scripts/variables.js set --root <dir> [--scope project|user|local] [--track-docs | --anyway] KEY=value ...',
     '       node scripts/variables.js show --root <dir>',
     '       node scripts/variables.js recommend --root <dir> [--scope project|user|local] [--child]',
     '       node scripts/variables.js env --root <dir> --catalog <environment.json> --migrations <migrations.json> [--for validate|configure]',
@@ -69,6 +71,8 @@ interface Args
     scope: string;
     pairs: string[];
     child: boolean;
+    trackDocs: boolean;
+    anyway: boolean;
     catalog: string;
     migrations: string;
     view: View | '';
@@ -78,7 +82,7 @@ export function parse(argv: string[]): Args | null
 {
     const [cmd, ...rest] = argv;
     if (cmd === undefined || !['set', 'show', 'recommend', 'env'].includes(cmd)) return null;
-    const out: Args = { cmd, root: process.cwd(), scope: '', pairs: [], child: false, catalog: '', migrations: '', view: '' };
+    const out: Args = { cmd, root: process.cwd(), scope: '', pairs: [], child: false, trackDocs: false, anyway: false, catalog: '', migrations: '', view: '' };
     for (let i = 0; i < rest.length; i++)
     {
         const word = rest[i] as string;
@@ -95,9 +99,12 @@ export function parse(argv: string[]): Args | null
         }
         else if (cmd === 'set' && /^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) out.pairs.push(word);
         else if (cmd === 'recommend' && word === '--child') out.child = true;
+        else if (cmd === 'set' && word === '--track-docs') out.trackDocs = true;
+        else if (cmd === 'set' && word === '--anyway') out.anyway = true;
         else return null;
     }
     if (cmd === 'env' && (!out.catalog || !out.migrations)) return null;
+    if (out.trackDocs && out.anyway) return null;
     return cmd === 'set' && !out.pairs.length ? null : out;
 }
 
@@ -157,6 +164,8 @@ export function main(env: NodeJS.ProcessEnv = process.env): number
     const modes = args.pairs.map((p) => p.slice(0, p.indexOf('='))).filter((k) => layout.MODE_KEYS.includes(k));
     for (const key of modes) console.error(`${key} is a mode - type /alfred-code:mode:${MODES[key]}`);
     if (modes.length) return 1;
+    const gated = gateDocsVersioning(args);
+    if (gated !== null) return gated;
     const got = variables.set(args.root, args.pairs, { scope: args.scope || undefined, env });
     recordAnswer(args, got);
     return got.refused.length ? 1 : 0;

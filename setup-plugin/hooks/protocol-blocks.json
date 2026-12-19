@@ -1181,6 +1181,9 @@
           ]
         ],
         "flags": {
+          "--anyway": [
+            true
+          ],
           "--root": [
             {
               "kind": "cwdPath"
@@ -1190,6 +1193,9 @@
             {
               "kind": "word"
             }
+          ],
+          "--track-docs": [
+            true
           ]
         },
         "required": [
