@@ -569,6 +569,20 @@ test('audit 2026-10-20 C28: a glob is sized by what it expands to, and a sweep p
   no('cat src/**/*.cs', 'a recursive glob cannot be sized');
 });
 
+test('D2: a counted loop over a command substitution passes; an inner pipe is no counter', () => {
+  const dir = capDir();
+  fs.mkdirSync(path.join(dir, 'Req'));
+  fs.writeFileSync(path.join(dir, 'Req', 'ReorderCategoriesBig.cs'), linesOf(450));
+  const ok = (c: string, why?: string) => assert.equal(shellAt(dir, c, sid()).status, 0, why || c);
+  const no = (c: string, why?: string) => assert.equal(shellAt(dir, c, sid()).status, 2, why || c);
+  ok('for i in A B; do echo $i; cat $(grep -rl "$i" . --include=*.cs) | wc -l; done', 'a pipe after the substitution counts');
+  no('for i in A B; do echo $i; cat $(grep -rl "$i" . --include=*.cs); done', 'no counter at all');
+  no('for i in A B; do cat $(grep -rl "$i" . --include=*.cs) | head; done', 'head is no counter');
+  ok('for d in Req/; do echo "$d" $(cat $d*.cs | wc -l); done', 'a loop counting its files (C28)');
+  no('for f in *.cs; do cat $f $(x | wc -l; done', 'an unbalanced substitution');
+  no('for f in *.cs; do cat $f $(echo | wc -l); done', 'a pipe inside the substitution is no counter');
+});
+
 test('audit 2026-10-10 C11: a file the working tree adds completes past the cap; a changed one names its diff', () => {
   const dir = capDir();
   const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
