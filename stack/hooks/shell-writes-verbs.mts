@@ -240,7 +240,7 @@ const RESET_MODE = new Set(['--soft', '--mixed', '--hard', '--keep', '--merge'])
 // A word that is a revision by its shape: HEAD, @ or another pseudo-ref (ORIG_HEAD, FETCH_HEAD, MERGE_HEAD) with a reflog or upstream
 // suffix (`@{1}`, `@{u}`, `@{-1}`) and ~ and ^ steps, a hash, `refs/...`, or a remote-tracking name. Any other lone word is a path.
 // Flat on purpose: one optional group, no quantified group (tests/shell-writes-budget.test.mts fails a nested quantifier).
-const REV_SHAPE = /^(?:(?:[A-Z_]*HEAD|@)(?:@?\{[^}]+\})?[~^\d]*|[0-9a-f]{7,64}|(?:refs|origin|upstream)\/.+)$/;
+const REV_SHAPE = /^(?:(?:[A-Z_]*HEAD(?:@\{[^}]+\})?|@(?:\{[^}]+\})?)[~^\d]*|[0-9a-f]{7,64}|(?:refs|origin|upstream)\/.+)$/;
 export function gitPathWrites(call: GitCall): string[] {
   const argv = call.argv;
   if (call.sub !== 'restore' && call.sub !== 'reset' && call.sub !== 'checkout') return [];

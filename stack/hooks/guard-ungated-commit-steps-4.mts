@@ -433,7 +433,13 @@ export function sessionStart(ctx: UngatedCommitContext) {
   // the session's earlier trivial commits, a looser bar. The is-ancestor read otherwise only picks the path - the merge-base read
   // after it decides - so its other failures fall through. A merge-base that ran and found no common history exits 1: no start, the
   // whole-tree bar as before. Any other merge-base failure re-throws too, and the caller refuses the commit as unmeasured.
-  try { git(ctx, `merge-base --is-ancestor ${sha} HEAD`); return sha; } catch (e) { if (ctx.gitTimedOut(e)) throw e; /* rewritten, or elsewhere */ }
+  // An is-ancestor read that exits 128 names a start this repo does not hold (the record is pinned from the project's HEAD, the commit runs
+  // in a nested clone, a submodule or a workspace sibling): no start, the per-commit bar, as before.
+  try { git(ctx, `merge-base --is-ancestor ${sha} HEAD`); return sha; } catch (e) {
+    if (ctx.gitTimedOut(e)) throw e;
+    if (e instanceof Error && 'status' in e && e.status === 128) return null;
+    /* rewritten, or elsewhere */
+  }
   try { const base = git(ctx, `merge-base ${sha} HEAD`); return SHA_RE.test(base) ? base : null; } catch (e) {
     if (e instanceof Error && 'status' in e && e.status === 1 && !ctx.gitTimedOut(e)) return null;
     throw e;

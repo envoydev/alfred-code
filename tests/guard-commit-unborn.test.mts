@@ -612,3 +612,43 @@ test('prompt-closable T4 B1: a timeout in the rev-parse that pins the ledger sta
   assert.equal(r.status, 2, `a timed-out pin read let the commit through: ${r.stderr}`);
   assert.match(r.stderr, RETRY);
 });
+
+// Fix round 1 (task 4 review, I1): the history record pins the start from CLAUDE_PROJECT_DIR's HEAD, but the gate runs git in the commit's own
+// top. In a nested clone, a submodule or a workspace sibling that sha is no object there: `merge-base --is-ancestor` exits 128 ('Not a valid
+// commit name'). That is no failure of git, only a start this repo does not hold, so it reads as no start (the per-commit bar), as before B1.
+// A timeout in the same read still refuses.
+function nestedCommit(sid: string): { outer: string, nested: string } {
+  const outer = seededAt(BEFORE());
+  const elsewhere = seededAt(BEFORE());
+  record(outer, sid, { startSha: git(elsewhere, 'rev-parse', 'HEAD').stdout.trim(), startedAt: BEFORE() });
+  const nested = path.join(outer, 'nested');
+  fs.mkdirSync(nested);
+  git(nested, 'init', '-q');
+  git(nested, 'config', 'user.email', 't@example.com');
+  git(nested, 'config', 'user.name', 'test');
+  fs.writeFileSync(path.join(nested, 'seed.txt'), 'seed\n');
+  git(nested, 'add', 'seed.txt');
+  assert.equal(git(nested, 'commit', '-qm', 'seed').status, 0);
+  fs.appendFileSync(path.join(nested, 'seed.txt'), 'one\n');
+  git(nested, 'add', 'seed.txt');
+  return { outer, nested };
+}
+function gateNested(outer: string, nested: string, sid: string, env: Record<string, string> = {}) {
+  return legacyBlock(spawnSync(process.execPath, [GUARD], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: sid, tool_name: 'Bash', tool_input: { command: 'git commit -m slice' }, cwd: nested, transcript_path: TYPED }),
+    cwd: nested, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: outer, ...env },
+  }));
+}
+
+test('prompt-closable T4 fix1: a start sha the commit\'s own repo does not hold (a nested repo) keeps the per-commit bar and passes', POSIX, () => {
+  const { outer, nested } = nestedCommit('f1a');
+  const r = gateNested(outer, nested, 'f1a');
+  assert.equal(r.status, 0, `a nested repo's small commit was refused: ${r.stderr}`);
+});
+
+test('prompt-closable T4 fix1: a timeout in the is-ancestor read of a nested repo still refuses with the retry text', POSIX, () => {
+  const { outer, nested } = nestedCommit('f1b');
+  const r = gateNested(outer, nested, 'f1b', stubMergeBase(true, 'kill'));
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, RETRY);
+});

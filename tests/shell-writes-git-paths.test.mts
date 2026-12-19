@@ -44,3 +44,8 @@ test('reset: a lone pseudo-ref or a reflog / upstream suffix is a revision, no p
   assert.deepStrictEqual(targets('git -C d reset HEAD_NOTES'), ['d', 'd/HEAD_NOTES'], 'a file named like one is still a path');
   assert.deepStrictEqual(targets('git -C d reset readme'), ['d', 'd/readme']);
 });
+// Fix round 1 (task 4 review, M2): `HEAD{1}` is no git syntax - the reflog suffix needs its `@`.
+test('reset: HEAD{1} with no @ is a path, not a revision', () => {
+  assert.deepStrictEqual(targets('git -C d reset HEAD{1}'), ['d', 'd/HEAD{1}']);
+  assert.deepStrictEqual(targets('git -C d reset {u}'), ['d', 'd/{u}']);
+});
