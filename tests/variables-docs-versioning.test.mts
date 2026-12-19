@@ -230,6 +230,7 @@ const setWith = (dir: string, bin: string, ...args: string[]) =>
 
 test('a git that cannot answer is no verdict: the call refuses and writes nothing', (t) =>
 {
+    if (process.platform === 'win32') return t.skip('the case writes its own sh stub, which Windows cannot start');
     const dir = repo(t, { rootIgnore: '.alfred/\n', dataIgnore: shape('git') });
     const before = vars(dir);
     const bin = gitStub(t, dir, "echo 'fatal: stub' >&2; exit 128");
@@ -246,6 +247,7 @@ test('a git that cannot answer is no verdict: the call refuses and writes nothin
 
 test('a git that is stopped by a signal reads as unknown too', (t) =>
 {
+    if (process.platform === 'win32') return t.skip('the case writes its own sh stub, which Windows cannot start');
     const dir = repo(t, { rootIgnore: '.alfred/\n', dataIgnore: shape('git') });
     const got = setWith(dir, gitStub(t, dir, 'kill -9 $$'), `${KEY}=git`);
     assert.strictEqual(got.status, 3, got.out);
@@ -254,6 +256,7 @@ test('a git that is stopped by a signal reads as unknown too', (t) =>
 
 test('a git that fails after the rewrite restores the files and refuses', (t) =>
 {
+    if (process.platform === 'win32') return t.skip('the case writes its own sh stub, which Windows cannot start');
     const dir = repo(t, { rootIgnore: '.alfred/\n', dataIgnore: shape('local') });
     const before = vars(dir);
     const bin = gitStub(t, dir, `grep -q '^!/.alfred/docs/' .gitignore && { echo 'fatal: stub' >&2; exit 128; }`);
@@ -267,6 +270,7 @@ test('a git that fails after the rewrite restores the files and refuses', (t) =>
 
 test('a file that cannot be put back is named, never reported as unwritten', (t) =>
 {
+    if (process.platform === 'win32') return t.skip('the case writes its own sh stub, which Windows cannot start');
     if (process.getuid?.() === 0) return t.skip('root writes through a read-only file');
     const dir = repo(t, { rootIgnore: '.alfred/\n', dataIgnore: shape('local') });
     const bin = gitStub(t, dir, `grep -q '^!/.alfred/docs/' .gitignore && { chmod a-w .gitignore; echo 'fatal: stub' >&2; exit 128; }`);
@@ -280,6 +284,7 @@ test('a file that cannot be put back is named, never reported as unwritten', (t)
 
 test('a repository git refuses (dubious ownership) is no verdict: the call refuses and writes nothing', (t) =>
 {
+    if (process.platform === 'win32') return t.skip('Git for Windows ignores GIT_TEST_ASSUME_DIFFERENT_OWNER (CI windows-2025, 2026-12-20)');
     const dir = repo(t, { rootIgnore: '.alfred/\n', dataIgnore: shape('git') });
     const before = vars(dir);
     const got = spawnSync(process.execPath, [CLI, 'set', '--root', dir, `${KEY}=git`], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: dir, CLAUDE_CONFIG_DIR: path.join(dir, 'acct'), GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } });
@@ -313,6 +318,7 @@ test('no .git anywhere up the tree: git cannot ignore anything, so the call sets
 
 test('a root that is a link into a repository git refuses is no verdict either', (t) =>
 {
+    if (process.platform === 'win32') return t.skip('Git for Windows ignores GIT_TEST_ASSUME_DIFFERENT_OWNER (CI windows-2025, 2026-12-20)');
     const dir = repo(t, { rootIgnore: '.alfred/\n' });
     const sub = path.join(dir, 'sub');
     fs.mkdirSync(path.join(sub, '.alfred'), { recursive: true });
@@ -322,8 +328,7 @@ test('a root that is a link into a repository git refuses is no verdict either',
     const outside = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ac-d9-link-')));
     t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
     const link = path.join(outside, 'link');
-    try { fs.symlinkSync(sub, link, 'dir'); }
-    catch (err) { if (process.platform === 'win32') return t.skip('creating a symlink needs a privilege on Windows'); throw err; }
+    fs.symlinkSync(sub, link, 'dir');
     const before = fs.readFileSync(path.join(sub, '.claude', 'alfred-code.stamp'), 'utf8');
     const got = spawnSync(process.execPath, [CLI, 'set', '--root', link, `${KEY}=git`], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: outside, CLAUDE_CONFIG_DIR: path.join(outside, 'acct'), GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } });
     assert.strictEqual(got.status, 3, `${got.stdout}${got.stderr}`);
