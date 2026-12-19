@@ -356,9 +356,11 @@ test('variables.js set records the answer', POSIX_ONLY, () =>
     {
         const file = stampAt(childAt(work));
         stampLib.markLine(file, 'answered-env', 'ALFRED_CODE_HISTORY');
-        cli(work, `${KEY}=git`);
+        // This test is about the answer record in the stamp, not the D9 gate: the child's docs root is git-ignored here, so the
+        // set takes the gate's 'set git anyway' route (the gate itself is tested in variables-docs-versioning).
+        cli(work, '--anyway', `${KEY}=git`);
         const recorded = stampLib.readAnsweredEnv(file);
-        cli(work, `${KEY}=git`);
+        cli(work, '--anyway', `${KEY}=git`);
         const again = stampLib.readAnsweredEnv(file);
         cli(work, 'ALFRED_CODE_HISTORY=5');
         const other = stampLib.readAnsweredEnv(file);

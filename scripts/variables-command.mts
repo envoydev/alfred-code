@@ -21,7 +21,6 @@ import { configureView, validateView } from './variables-env-view.mts';
 import { VIEWS, type View } from './variables-env-view-constants.mts';
 import { KEY as DOCS_VERSIONING_KEY } from './install/versioning/constants.mts';
 import { normaliseValue, chainAnswers } from './install/versioning/rank.mts';
-import { gateDocsVersioning } from './variables-docs-versioning.mts';
 
 const require = createRequire(import.meta.url);
 
@@ -164,7 +163,9 @@ export function main(env: NodeJS.ProcessEnv = process.env): number
     const modes = args.pairs.map((p) => p.slice(0, p.indexOf('='))).filter((k) => layout.MODE_KEYS.includes(k));
     for (const key of modes) console.error(`${key} is a mode - type /alfred-code:mode:${MODES[key]}`);
     if (modes.length) return 1;
-    const gated = gateDocsVersioning(args);
+    // Loaded here, never at the top: the gate's imports pull in hook-prelude, which applies the variable chain to process.env at load,
+    // and `show` must read the launch env as it was before that (a static import made every inherited value read as `env`).
+    const gated = (require('./variables-docs-versioning.mts') as typeof import('./variables-docs-versioning.mts')).gateDocsVersioning(args);
     if (gated !== null) return gated;
     const got = variables.set(args.root, args.pairs, { scope: args.scope || undefined, env });
     recordAnswer(args, got);

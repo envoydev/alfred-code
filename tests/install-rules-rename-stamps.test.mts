@@ -11,6 +11,9 @@ import { textOf, SHIPPED, SEL, UPDATE, body, rulesOf, oldShape, stampOf, stampRu
 
 const { hashItem } = library;
 
+// Where each shipped old rule went (the fixture's SHIPPED_OLD names); the update logs `renamed: rule <old> -> <new>` for it.
+const SUCCESSOR: Record<string, string> = { 'baseline-git': 'alfred-preferences', 'baseline-memory': 'alfred-memory', 'baseline-quality-gates': 'alfred-quality-gates' };
+
 function make220(repo: string, { edit = [], crlf = [], unrecord = [] }: { edit?: string[]; crlf?: string[]; unrecord?: string[] } = {})
 {
     oldShape(repo);
@@ -49,7 +52,9 @@ for (const scope of ['project', 'user', 'local'])
         for (const name of Object.keys(SHIPPED_OLD))
         {
             assert.ok(!(`${name}.md` in r.files), `${name}.md survived: ${outs[1]}`);
-            assert.match(outAt(outs, 1), new RegExp(`rule pruned \\(retired upstream\\): ${name}\\.md`));
+            // D5.3: a renamed file logs one `renamed:` line and never a `pruned` line beside it.
+            assert.match(outAt(outs, 1), new RegExp(`renamed: rule ${name} -> ${SUCCESSOR[name]}$`, 'm'));
+            assert.doesNotMatch(outAt(outs, 1), new RegExp(`rule pruned.*: ${name}\\.md`));
         }
         for (const n of SHIPPED) assert.ok(`alfred-${n}.md` in r.files && `alfred-${n}` in r.stamp, `alfred-${n} lost`);
         assert.deepStrictEqual(Object.keys(r.stamp).filter((f) => /^baseline-/.test(f)), []);
@@ -96,8 +101,10 @@ test('a 2.8.0-shaped stamp records alfred-git: the git copy and a leftover shipp
     assert.ok(!('alfred-git.md' in r.files), `the recorded git copy survived: ${outs[1]}`);
     assert.ok(!('baseline-git.md' in r.files), `the shipped baseline-git survived: ${outs[1]}`);
     assert.ok('alfred-preferences.md' in r.files && 'alfred-preferences' in r.stamp && !('alfred-git' in r.stamp), 'the successor is written and recorded');
-    assert.match(outAt(outs, 1), /rule pruned \(retired upstream\): alfred-git\.md/);
-    assert.match(outAt(outs, 1), /rule pruned \(retired upstream\): baseline-git\.md/);
+    // D5.3: both old files are renamed to the preferences rule, each said once by its `renamed:` line, never by a `pruned` one.
+    assert.match(outAt(outs, 1), /^==> renamed: rule alfred-git -> alfred-preferences$/m);
+    assert.match(outAt(outs, 1), /^==> renamed: rule baseline-git -> alfred-preferences$/m);
+    assert.doesNotMatch(outAt(outs, 1), /rule pruned.*: (alfred|baseline)-git\.md/);
 });
 
 test('a stamp that records rules but not the old copy\'s successor: the copy stays, named', POSIX_ONLY, () =>
