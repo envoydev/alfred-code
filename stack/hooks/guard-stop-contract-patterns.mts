@@ -293,14 +293,6 @@ export const WAIT_LEAD_RE = /^\s*waits for you:\s*/i;
 // 'Approve' or 'Build as planned', and the question or the label names a spec, a design or a plan. 'Approve - delete X' names none.
 export const APPROVE_LABEL_RE = /^(?:Approve|Build as planned)\b/;
 export const APPROVE_OBJECT_RE = /\b(?:spec(?:s|ification)?|design|plan)\b/i;
-// A plan approval is never parked (D1.2; final fix wave): the pick that passes both tests above is answered before the commit-consent read and the grade and decide branch.
-// Its question carries commit words only AFTER its own ask ('Approve the plan? It commits each task.'), so the consent read takes the question up to its first '?'.
-export const isPlanApproval = (question: string, label: string): boolean => APPROVE_LABEL_RE.test(label) && APPROVE_OBJECT_RE.test(`${question} ${label}`);
-export function approvalClause(question: string): string
-{
-    const end = question.indexOf('?');
-    return end < 0 ? question : question.slice(0, end + 1);
-}
 // A decide ask has the run take the act itself, so a question or option that names a deletion or an overwrite parks instead (the decide gate).
 export const DECIDE_HOLD_RE = /\b(?:delete|deletes|deleting|remove|removes|removing|erase|wipe|discard|overwrite|overwrites|replace the user's|drop (?:the )?(?:table|database|data)|reset --hard|rm -rf?|force)\b/i;
 export function bareConfirm(label: unknown)
