@@ -310,3 +310,24 @@ test('no .git anywhere up the tree: git cannot ignore anything, so the call sets
     assert.strictEqual(got.status, 0, got.out);
     assert.match(vars(dir) ?? '', new RegExp(`^${KEY}=git$`, 'm'));
 });
+
+test('a root that is a link into a repository git refuses is no verdict either', (t) =>
+{
+    const dir = repo(t, { rootIgnore: '.alfred/\n' });
+    const sub = path.join(dir, 'sub');
+    fs.mkdirSync(path.join(sub, '.alfred'), { recursive: true });
+    fs.mkdirSync(path.join(sub, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(sub, '.claude', 'alfred-code.stamp'), 'sha: x\nscope: project\n');
+    // The link lives in a folder of its own outside the repository, so no `.git` sits above the link path.
+    const outside = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'ac-d9-link-')));
+    t.after(() => fs.rmSync(outside, { recursive: true, force: true }));
+    const link = path.join(outside, 'link');
+    try { fs.symlinkSync(sub, link, 'dir'); }
+    catch (err) { if (process.platform === 'win32') return t.skip('creating a symlink needs a privilege on Windows'); throw err; }
+    const before = fs.readFileSync(path.join(sub, '.claude', 'alfred-code.stamp'), 'utf8');
+    const got = spawnSync(process.execPath, [CLI, 'set', '--root', link, `${KEY}=git`], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: outside, CLAUDE_CONFIG_DIR: path.join(outside, 'acct'), GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } });
+    assert.strictEqual(got.status, 3, `${got.stdout}${got.stderr}`);
+    assert.match(got.stderr, /git could not tell whether/);
+    assert.strictEqual(fs.existsSync(path.join(sub, '.alfred', '.variables')), false, 'nothing is written');
+    assert.strictEqual(fs.readFileSync(path.join(sub, '.claude', 'alfred-code.stamp'), 'utf8'), before, 'the stamp is unchanged');
+});

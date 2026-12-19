@@ -148,15 +148,26 @@ export function tracked(file: string): boolean
 // exists the verdict is UNKNOWN - git missing, a timeout, `fatal: ... beyond a symbolic link`, a repository git refuses
 // (dubious ownership) or a broken gitfile - and a caller that writes on 'not ignored' must refuse it. The tree is walked, never
 // asked of git: git exits 128 for 'no repository' and for a repository it refuses alike, and its ownership check stays on.
+// A path that is a link is walked as the link and as its target.
 const GIT_ENTRY = '.git';
 const isEntry = (file: string): boolean => { try { fs.lstatSync(file); return true; } catch { return false; } };
-function hasGitEntry(from: string): boolean
+function entryAtOrAbove(start: string): boolean
 {
-    for (let dir = path.resolve(from); ; dir = path.dirname(dir))
+    for (let dir = start; ; dir = path.dirname(dir))
     {
         if (isEntry(path.join(dir, GIT_ENTRY))) return true;
         if (path.dirname(dir) === dir) return false;
     }
+}
+// Git runs in the project folder and finds its repository from the REAL path, so a root that is a link is walked both ways:
+// a `.git` on either path means a repository.
+function hasGitEntry(from: string): boolean
+{
+    const given = path.resolve(from);
+    if (entryAtOrAbove(given)) return true;
+    let real = given;
+    try { real = fs.realpathSync.native(given); } catch { return false; }
+    return real !== given && entryAtOrAbove(real);
 }
 function notIgnoredOrUnknown(projectRoot: string, asked: ReturnType<typeof rt.spawnCommand>): IgnoreVerdict
 {
