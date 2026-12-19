@@ -126,7 +126,7 @@ test('M39 the handoff notes keep the one grammar and are read by exact tags', ()
     const solve = read('stack/skills/task-solve/SKILL.md');
     assert.doesNotMatch(solve, /named `<feature>\/cycle`/);
     assert.match(solve, /\(`<feature>\/<contract_version>\/<seat>\/<task>`\), never a second cursor/);
-    assert.match(solve, /Resume: step 4 BUILD - mode session - next task 2/);
+    assert.match(solve, /`status\.json` every stamp, tick and the resume note - the one cursor \(step, modes, next task\)/);
     assert.match(read('stack/skills/loop-code-quality/references/delegated-mode.md'), /named `<feature>\/<contract_version>\/<seat>\/<task>`/);
 });
 

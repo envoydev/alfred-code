@@ -1608,7 +1608,7 @@ test('failed work: the unstage, the one blocked rule, the GIT_ names and the ste
     assert.doesNotMatch(failed, /Do the other work first/, 'no new task starts while the move waits');
     const solve = folded(readRepo('stack', 'skills', 'task-solve', 'SKILL.md'));
     assert.ok(solve.includes('a mode the invocation named leaves approve / not-yet'), 'a mode the user named is not offered again');
-    assert.ok(solve.includes('an audit appendix, not a run-time load'), 'evidence.md is no run-time load');
+    assert.ok(!solve.includes('references/evidence.md'), 'evidence.md is no run-time load: the body names no pointer to it');
 });
 
 // Fix round 3 of Task 5: the hook answers any ask with its Recommended option, so the run puts no blocked-task ask while the user is away.

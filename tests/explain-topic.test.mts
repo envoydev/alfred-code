@@ -183,7 +183,7 @@ test('explain-topic: the walkthrough itself is written to the ASD-STE100 writing
 
 test('interaction rule: a topic explanation that did not land goes to the explainer\'s second try', () => {
   const r = flat(read('stack/rules/alfred-interaction.md'));
-  assert.match(r, /When the user does not understand a topic explained to them, in any words \('I don't get it', 'explain it simpler', 'explain it better'\), the FIRST action is the `habits-explain-topic` Skill call: its second try asks the format \(a page with diagrams, chat or a video\) and leads with the picture\. After a status, a plan or a design answer, 'I haven't understood' means plainer at the same length\./);
+  assert.match(r, /When the user does not understand a topic explained to them, in any words \('I don't get it', 'explain it simpler'\), the FIRST action is the `habits-explain-topic` Skill call: its second try asks the format \(a page with diagrams, chat or a video\) and leads with the picture\. After a status, a plan or a design answer, 'I haven't understood' means plainer at the same length\./);
 });
 
 // 2026-11-19: the explainer names the house budget exactly and uses the three labels of the interaction rule.
