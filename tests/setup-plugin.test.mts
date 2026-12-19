@@ -2625,3 +2625,14 @@ test('update-close: an owed line closes through the ask, and retired copies are 
     assert.match(close, /--installed-only --move-aside '<kind> <name>'/, 'the yes runs the installer with the flag');
     assert.match(close, /`\/alfred-code:validate` suggestion row reads `in a new session \(\/clear first\)` after an update in the same chat/, 'the validate row');
 });
+
+// An empty prune list with an unknown delta skips only the ask: the joins, the installer call, step 3's `--log` call (the close's
+// `owed:`, `retired-kept:`, `restart:` and `renamed:` lines), the fit check and the cascade all still run.
+test('update-slow-path: an unknown delta with nothing to prune skips the ask and keeps step 3\'s post-install steps', () =>
+{
+    const slow = refBody('update-slow-path');
+    const step4 = flat(slow.slice(slow.indexOf('## 4. Pruning path'), slow.indexOf('## 5. Prune')));
+    assert.match(step4, /skip the ask and go on as on 'proceed'/, 'the joins and the installer call come from the proceed text');
+    assert.match(step4, /continue as step 3 does after its installer call - its `--log` call, the fit check and the cascade - and then step 6/, 'the --log step is named');
+    assert.doesNotMatch(step4, /close from step 6/, 'the old route skipped the --log call');
+});
