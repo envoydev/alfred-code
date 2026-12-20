@@ -553,6 +553,9 @@ function judgeDatabaseAndInterpreterCalls() {
         // nothing, wherever the plugin lives; a hook file passed as an ARGUMENT is still judged
         const ownScript = word === paths.script && inside(realish(abs), HOOKS_DIR);
         const what = `a ${cand.name} ${INTERPRETER_PATH_WHAT}`;
+        // The own script skips the deny-rule ask on purpose: it is the plugin's runner, it writes nothing, and a project that denies Edit on its installed
+        // hooks folder would otherwise be asked for every run of it (CI Windows leg, 2026-11-28, asked for the same call). A path ARGUMENT into that folder,
+        // and a script of any other denied folder, still ask - pinned in guard-cross-write-deny-rules.test.mts.
         // a path in a folder an `Edit(...)` deny rule names asks first, before the allowed-path skip, as a `cp` there does (the rule stops only Claude's edit tools)
         if (!ownScript) denyAsk(abs, what);
         if (allowed(abs) || toolOwnedPath(abs) || readAsked(word, index)) continue;

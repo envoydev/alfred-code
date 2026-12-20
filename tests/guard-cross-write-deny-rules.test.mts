@@ -48,6 +48,8 @@ function runGuard(dir: string, payload: Record<string, unknown>, env: Record<str
   });
 }
 
+// The folder the guard under test runs from: its own hooks folder, as the guard reads it.
+const OWN_HOOKS = realLong(path.dirname(GUARD));
 const UID = typeof process.getuid === 'function' ? process.getuid() : null;
 const RULE_SHAPE = /Edit\(/;
 const LOCAL = '.claude/settings.local.json';
@@ -104,6 +106,23 @@ const CASES: Case[] = [
   // an interpreter's path argument is judged only where the path exists, so each case plants its file
   { name: 'an interpreter path argument into the store', run: (c) => { fs.mkdirSync(`${c.root}/.claude/skills/s`, { recursive: true }); fs.writeFileSync(`${c.root}/.claude/skills/s/x`, ''); return guardAt(c, bash(`python3 s.py ${c.root}/.claude/skills/s/x`)); } },
   { name: 'an interpreter path argument beside the store', run: (c) => { fs.mkdirSync(`${c.root}/src`, { recursive: true }); fs.writeFileSync(`${c.root}/src/x.txt`, ''); return guardAt(c, bash(`python3 s.py ${c.root}/src/x.txt`)); } },
+  // NEW-5: the script an interpreter runs from the guards' own folder (the sensitive-data runner) is no write and passes where a rule names that folder -
+  // a project that denies Edit on its installed hooks folder must not be asked for each run of the plugin's own runner. A path ARGUMENT into the folder,
+  // and a script of any other denied folder, ask.
+  { name: 'the script from the guards\' own folder, a rule naming that folder', run: (c) => withFile(localFile(c), fs.readFileSync(localFile(c), 'utf8'), () => {
+    writeDeny(c.child, editDenyRule(OWN_HOOKS));
+    return guardAt(c, bash(`node ${OWN_HOOKS}/guard-cross-project-write.js`));
+  }) },
+  { name: 'a path argument into the guards\' own folder, a rule naming that folder', run: (c) => withFile(localFile(c), fs.readFileSync(localFile(c), 'utf8'), () => {
+    writeDeny(c.child, editDenyRule(OWN_HOOKS));
+    return guardAt(c, bash(`node ${OWN_HOOKS}/guard-cross-project-write.js ${OWN_HOOKS}/layout.mts`));
+  }) },
+  { name: 'the script of another folder, a rule naming that folder', run: (c) => withFile(localFile(c), fs.readFileSync(localFile(c), 'utf8'), () => {
+    fs.mkdirSync(path.join(c.root, 'private'), { recursive: true });
+    fs.writeFileSync(path.join(c.root, 'private', 's.js'), '');
+    writeDeny(c.child, editDenyRule(path.join(c.root, 'private')));
+    return guardAt(c, bash(`node ${c.root}/private/s.js`));
+  }) },
   // A rule naming a link's own path, read while that link is seeded as the place of one target: the cache must hold the folder the rule means, not the link's place.
   { name: 'rm of a link a rule names by its own path', posix: true, run: (c) => withFile(localFile(c), fs.readFileSync(localFile(c), 'utf8'), () => {
     fs.mkdirSync(path.join(c.root, 'private'), { recursive: true });
@@ -449,6 +468,14 @@ test('a workspace chain that throws after one member keeps the members read so f
 test('an interpreter path argument into a denied folder asks, naming the rule; one beside it passes', POSIX_ONLY, () => {
   asks('an interpreter path argument into the store', RULE_SHAPE, 'keeps from Claude\'s edit tools');
   passes('an interpreter path argument beside the store');
+});
+
+// NEW-5: the plugin's own runner passes where a deny rule names the hooks folder (the CI Windows leg of 2026-11-28 asked for it once: running the plugin's own scripts writes
+// nothing); a path argument into that folder and a script of any other denied folder ask, naming the rule.
+test('an interpreter script from the guards\' own folder passes under a deny rule for that folder; an argument into it and another folder\'s script ask', POSIX_ONLY, () => {
+  passes('the script from the guards\' own folder, a rule naming that folder');
+  asks('a path argument into the guards\' own folder, a rule naming that folder', RULE_SHAPE, 'keeps from Claude\'s edit tools');
+  asks('the script of another folder, a rule naming that folder', RULE_SHAPE, 'keeps from Claude\'s edit tools');
 });
 
 test('rm of a link that a rule names by its own path passes: the rule means the folder the link leads to, the link is judged where it lives', POSIX_ONLY, () => passes('rm of a link a rule names by its own path'));
