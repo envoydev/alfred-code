@@ -425,7 +425,7 @@
                 "ref": "commit"
               },
               {
-                "text_not_match": "\\bgit commit\\b[\\s\\S]*\\bnode(?:\\s+-\\S+)*\\s+(?:[\"'][^\"'\\n]*receipt\\.js[\"']|\\S*receipt\\.js|[\"']?\\$\\{?\\w+\\}?[\"']?)\\s+clear\\s+commit\\b(?![\\s\\S]*\\bgit commit\\b)"
+                "text_not_match": "\\bgit commit\\b[\\s\\S]*\\bnode(?:(?:\\s|\\\\\\n)+(?:(?:--require|-r|--import|--loader)(?:=\\S+|(?:\\s|\\\\\\n)+\\S+)|-\\S+))*(?:\\s|\\\\\\n)+(?:[\"'][^\"'\\n]*receipt\\.js[\"']|\\S*receipt\\.js|[\"']?\\$\\{?\\w+\\}?[\"']?)(?:\\s|\\\\\\n)+clear(?:\\s|\\\\\\n)+commit\\b(?![\\s\\S]*\\bgit commit\\b)"
               }
             ]
           },
@@ -474,7 +474,7 @@
                 "ref": "git_push"
               },
               {
-                "text_not_match": "\\bgit push\\b[\\s\\S]*\\bnode(?:\\s+-\\S+)*\\s+(?:[\"'][^\"'\\n]*receipt\\.js[\"']|\\S*receipt\\.js|[\"']?\\$\\{?\\w+\\}?[\"']?)\\s+clear\\s+push\\b(?![\\s\\S]*\\bgit push\\b)"
+                "text_not_match": "\\bgit push\\b[\\s\\S]*\\bnode(?:(?:\\s|\\\\\\n)+(?:(?:--require|-r|--import|--loader)(?:=\\S+|(?:\\s|\\\\\\n)+\\S+)|-\\S+))*(?:\\s|\\\\\\n)+(?:[\"'][^\"'\\n]*receipt\\.js[\"']|\\S*receipt\\.js|[\"']?\\$\\{?\\w+\\}?[\"']?)(?:\\s|\\\\\\n)+clear(?:\\s|\\\\\\n)+push\\b(?![\\s\\S]*\\bgit push\\b)"
               }
             ]
           },
