@@ -155,5 +155,5 @@ test('commands T2-13: the stack-marker list has one home, read by init and valid
         assert.doesNotMatch(t, /^- `\*\.csproj` \/ `\*\.sln` -> \.NET/m, `${rel} still copies the list`);
         assert.match(t, /references\/stack-detection\.md/, `${rel} reads the list`);
     }
-    assert.match(read('setup-plugin/commands/init.md'), /init-install\.md` and `\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/stack-detection\.md` in ONE Bash `cat`/);
+    assert.match(read('setup-plugin/commands/init.md'), /init-install\.md` and `\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/stack-detection\.md`(?: and `\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/agents-ask\.md`)? in ONE Bash `cat`/);
 });
