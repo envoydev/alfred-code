@@ -275,6 +275,24 @@ export function interpreterPaths(argv: string[], cwd: string, valueOptions: Set<
   }
   return paths;
 }
+// The words of an interpreter call that spell a path out of the project's own folder - absolute, `~`-rooted or reaching up with `..` - whether or
+// not the path exists yet: a script creates its output, so the deny-rule ask judges the new file too (interpreterPaths keeps only existing ones).
+// A value option of the interpreter (`-c`, `-e`: code) and its code are no path, as there.
+export function interpreterDenyWords(argv: string[], valueOptions: Set<string> = new Set()): string[] {
+  const spelled = (word: string) => /^(?:~(?:[\\/]|$)|[\\/]|[A-Za-z]:[\\/])/.test(word) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(word);
+  const words: string[] = [];
+  for (let at = 0; at < argv.length; at++) {
+    const word = (argv[at] as string);
+    if (word.startsWith('-')) {
+      const split = word.match(/^(--[^=\s]+)=(.+)$/s);
+      if (split && !valueOptions.has((split[1] as string))) { if (spelled((split[2] as string))) words.push((split[2] as string)); }
+      else if (valueOptions.has(word)) at++;
+      continue;
+    }
+    if (word && spelled(word)) words.push(word);
+  }
+  return words;
+}
 export const interpreterFamily = (name: string) => (Object.keys(INTERPRETER_FAMILY) as (keyof typeof INTERPRETER_FAMILY)[]).find((family) => INTERPRETER_FAMILY[family].test(name)) || INTERPRETER_SHELL_FAMILY;
 export function toolOwnedPath(abs: string): boolean {
   const t = realish(abs);

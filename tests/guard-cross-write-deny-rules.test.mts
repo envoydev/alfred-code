@@ -106,6 +106,12 @@ const CASES: Case[] = [
   // an interpreter's path argument is judged only where the path exists, so each case plants its file
   { name: 'an interpreter path argument into the store', run: (c) => { fs.mkdirSync(`${c.root}/.claude/skills/s`, { recursive: true }); fs.writeFileSync(`${c.root}/.claude/skills/s/x`, ''); return guardAt(c, bash(`python3 s.py ${c.root}/.claude/skills/s/x`)); } },
   { name: 'an interpreter path argument beside the store', run: (c) => { fs.mkdirSync(`${c.root}/src`, { recursive: true }); fs.writeFileSync(`${c.root}/src/x.txt`, ''); return guardAt(c, bash(`python3 s.py ${c.root}/src/x.txt`)); } },
+  // an absolute or `..` word that lands under a rule's folder asks whether or not the path exists: a script creates its output, so the new file is the common shape
+  { name: 'an interpreter path argument naming a new file in the store', run: (c) => guardAt(c, bash(`python3 gen.py ${c.root}/.claude/skills/s/NEW.md`)) },
+  { name: 'an interpreter path argument naming a new file in the store, spelled with ..', run: (c) => guardAt(c, bash(`python3 gen.py ${c.root}/src/../.claude/skills/s/NEW.md`)) },
+  { name: 'an interpreter value flag naming a new file in the store', run: (c) => guardAt(c, bash(`python3 gen.py --out=${c.root}/.claude/skills/s/NEW.md`)) },
+  { name: 'an interpreter path argument naming a new file beside the store', run: (c) => guardAt(c, bash(`python3 gen.py ${c.root}/src/NEW.txt`)) },
+  { name: 'an interpreter code string naming the store', run: (c) => guardAt(c, bash(`python3 -c "print('${c.root}/.claude/skills/s/NEW.md')"`)) },
   // NEW-5: the script an interpreter runs from the guards' own folder (the sensitive-data runner) is no write and passes where a rule names that folder -
   // a project that denies Edit on its installed hooks folder must not be asked for each run of the plugin's own runner. A path ARGUMENT into the folder,
   // and a script of any other denied folder, ask.
@@ -468,6 +474,16 @@ test('a workspace chain that throws after one member keeps the members read so f
 test('an interpreter path argument into a denied folder asks, naming the rule; one beside it passes', POSIX_ONLY, () => {
   asks('an interpreter path argument into the store', RULE_SHAPE, 'keeps from Claude\'s edit tools');
   passes('an interpreter path argument beside the store');
+});
+
+// The deny ask also judges an absolute, ~-rooted or `..` word that lands under a rule's folder when the path does not exist yet (a script creates its output);
+// a word outside every rule, and the code a value option holds, pass.
+test('an interpreter path argument naming a NEW file in a denied folder asks, however it is spelled; one beside it and a code string pass', POSIX_ONLY, () => {
+  asks('an interpreter path argument naming a new file in the store', RULE_SHAPE, 'keeps from Claude\'s edit tools');
+  asks('an interpreter path argument naming a new file in the store, spelled with ..', RULE_SHAPE, 'keeps from Claude\'s edit tools');
+  asks('an interpreter value flag naming a new file in the store', RULE_SHAPE, 'keeps from Claude\'s edit tools');
+  passes('an interpreter path argument naming a new file beside the store');
+  passes('an interpreter code string naming the store');
 });
 
 // NEW-5: the plugin's own runner passes where a deny rule names the hooks folder (the CI Windows leg of 2026-11-28 asked for it once: running the plugin's own scripts writes

@@ -53,7 +53,7 @@ import { guardCrossProjectWriteState } from './guard-cross-project-write-state.m
 import type { Prelude } from './guard-cross-project-write-types.mts';
 import { HOME, INTERPRETER_VALUE_OPTIONS, expandTilde, nearestRepoRoot, recordKind, sqliteTarget } from './guard-cross-project-write-helpers.mts';
 import { allowed, judgeRemoval, memoryBlock, otherProjectName, pluginBlock, pluginTree, recordAt, recordBlock, seatRefusal, staleLocalBlock } from './guard-cross-project-write-plugin.mts';
-import { INTERPRETER_PATH_WHAT, INTERPRETER_VERB, SQLITE_VERB, SQLITE_WRITE_WHAT, argvOf, askRead, blockCall, denyRoots, denyScope, interpreterFamily, interpreterPaths, readAsked, readHalfOff, readHitsOf, shellReadHits, toolOwnedPath, workspaceRoots } from './guard-cross-project-write-reads.mts';
+import { INTERPRETER_PATH_WHAT, INTERPRETER_VERB, SQLITE_VERB, SQLITE_WRITE_WHAT, argvOf, askRead, blockCall, denyRoots, denyScope, interpreterDenyWords, interpreterFamily, interpreterPaths, readAsked, readHalfOff, readHitsOf, shellReadHits, toolOwnedPath, workspaceRoots } from './guard-cross-project-write-reads.mts';
 import { inside, memberMemory, memoryOf, realish, workspaceTop } from './guard-cross-project-write-roots.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-cross-project-write.js', import.meta.url));
@@ -547,6 +547,12 @@ function judgeDatabaseAndInterpreterCalls() {
       const base = guardCrossProjectWriteState.anchorAt(index);
       if (!base) continue;
       const paths = interpreterPaths(argv, base, INTERPRETER_VALUE_OPTIONS[interpreterFamily(cand.name)]);
+      // the deny-rule ask also judges a word that spells a path out of the project whether or not it exists (a script creates its output); the loop below keeps the existing ones
+      const valueOptions = INTERPRETER_VALUE_OPTIONS[interpreterFamily(cand.name)];
+      for (const word of interpreterDenyWords(argv, valueOptions)) {
+        if (paths.includes(word) || word === paths.script) continue;
+        denyAsk(resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base), `a ${cand.name} ${INTERPRETER_PATH_WHAT}`);
+      }
       for (const word of paths) {
         const abs = resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base);
         // the script the interpreter runs from the guards' own folder (the sensitive-data runner) runs plugin code and writes
