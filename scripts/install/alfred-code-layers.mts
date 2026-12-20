@@ -66,6 +66,13 @@ function modesStep(ctx: Ctx): void
     setTold([...told, TUNING_LEFT]);
 }
 
+// An unedited `.claude/CLAUDE.md` seed: the file still holds what the ledger's CLAUDE.md row recorded (moveSeededClaudeMd's own test).
+function isSeededClaudeMd(ctx: Ctx): boolean
+{
+    const row = (ctx.ledger && ctx.ledger.files && ctx.ledger.files['CLAUDE.md']) || '';
+    return row !== '' && library.hashItem(path.join(ctx.projectRoot, '.claude', 'CLAUDE.md')) === row;
+}
+
 // The shell's own order. Every step depends on what the one before it left on disk.
 export function runLayers(ctx: Ctx): void
 {
@@ -162,7 +169,7 @@ export function runLayers(ctx: Ctx): void
     if (args.instructionsFile)
     {
         const renamed = seeds.renameInstructionFiles({
-            projectRoot: ctx.projectRoot, kind: args.instructionsFile, keepClaude: !ctx.agents.claude,
+            projectRoot: ctx.projectRoot, kind: args.instructionsFile, keepClaude: !ctx.agents.claude, seedClaude: isSeededClaudeMd(ctx),
             tracked: (at) => gitTracks(ctx, at), ignoreFiles: excludeFileOf(ctx), parts: instructionParts(ctx),
             gitMv: (from, to) => ctx.rt.execCommand('git', ['mv', '--', from, to], { cwd: path.dirname(from), stdio: 'ignore' }),
             log: ctx.log, note: ctx.note,

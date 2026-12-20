@@ -29,7 +29,7 @@ interface Seeds
     refreshSeededAgentsMd(options: SeedOptions & { file?: string }): boolean;
     moveSeededClaudeMd(options: { projectRoot: string; sourceDir: string; ledgerHash?: string; hash: (file: string) => string; tracked?: Tracked; gitMv?: GitMove | null; log?: Log; note?: Log }): string;
     placeInstructionFiles(options: { projectRoot: string; at?: string; tracked?: Tracked; gitMv?: GitMove | null; ignored?: Tracked; log?: Log; note?: Log }): string[];
-    renameInstructionFiles(options: { projectRoot: string; kind?: string; keepClaude?: boolean; tracked?: Tracked; gitMv?: GitMove | null; ignoreFiles?: string[]; parts?: string[]; log?: Log; note?: Log }): string[];
+    renameInstructionFiles(options: { projectRoot: string; kind?: string; keepClaude?: boolean; seedClaude?: boolean; tracked?: Tracked; gitMv?: GitMove | null; ignoreFiles?: string[]; parts?: string[]; log?: Log; note?: Log }): string[];
     seedRowAfterRename(held: string | null, file: string): string | null;
     instructionsLine(projectRoot: string): string;
     instructionsFileLine(projectRoot: string, answer?: string, claudeServed?: boolean): string;
@@ -629,6 +629,30 @@ test('renameInstructionFiles: keepClaude renames nothing on an agents answer and
     assert.deepStrictEqual(seeds.renameInstructionFiles({ projectRoot: dir({ 'CLAUDE.md': 'x' }), kind: 'claude', keepClaude: true }), [], 'a claude answer is no keepClaude case');
     const moved = seeds.renameInstructionFiles({ projectRoot: dir({ 'CLAUDE.md': 'x' }), kind: 'agents' });
     assert.deepStrictEqual(moved, ['CLAUDE.md -> AGENTS.md'], 'without keepClaude the rename still happens');
+    // A part's own CLAUDE.md is the project's too: one line, the file untouched.
+    const part = dir({ 'web/CLAUDE.md': 'x' });
+    const partLogs: string[] = [];
+    assert.deepStrictEqual(seeds.renameInstructionFiles({ projectRoot: part, kind: 'agents', keepClaude: true, parts: ['web/CLAUDE.md'], log: (m: string) => partLogs.push(m) }), []);
+    assert.strictEqual(partLogs.filter((m) => /CLAUDE\.md stays/.test(m)).length, 1, partLogs.join(' | '));
+    assert.strictEqual(fs.readFileSync(path.join(part, 'web', 'CLAUDE.md'), 'utf8'), 'x');
+    assert.ok(!fs.existsSync(path.join(part, 'web', 'AGENTS.md')));
+});
+
+test('renameInstructionFiles: keepClaude with an unedited seed moves only .claude/CLAUDE.md and leaves the others named', () =>
+{
+    const root = dir({ 'CLAUDE.md': '# team\n', '.claude/CLAUDE.md': '# seed\n', 'web/CLAUDE.md': 'x' });
+    const logs: string[] = [];
+    const moved = seeds.renameInstructionFiles({ projectRoot: root, kind: 'agents', keepClaude: true, seedClaude: true, parts: ['web/CLAUDE.md'], log: (m: string) => logs.push(m) });
+    assert.deepStrictEqual(moved, ['.claude/CLAUDE.md -> .claude/AGENTS.md']);
+    assert.strictEqual(fs.readFileSync(path.join(root, '.claude', 'AGENTS.md'), 'utf8'), '# seed\n');
+    assert.strictEqual(fs.readFileSync(path.join(root, 'CLAUDE.md'), 'utf8'), '# team\n');
+    assert.ok(fs.existsSync(path.join(root, 'web', 'CLAUDE.md')) && !fs.existsSync(path.join(root, 'web', 'AGENTS.md')));
+    assert.strictEqual(logs.filter((m) => /CLAUDE\.md stays/.test(m)).length, 1, logs.join(' | '));
+    // With the seed alone there is nothing to name.
+    const alone = dir({ '.claude/CLAUDE.md': '# seed\n' });
+    const quiet: string[] = [];
+    assert.deepStrictEqual(seeds.renameInstructionFiles({ projectRoot: alone, kind: 'agents', keepClaude: true, seedClaude: true, log: (m: string) => quiet.push(m) }), ['.claude/CLAUDE.md -> .claude/AGENTS.md']);
+    assert.deepStrictEqual(quiet.filter((m) => /stays/.test(m)), []);
 });
 
 test('install: --agents cursor --instructions-file agents keeps a CLAUDE.md and says Cursor does not read it', () =>
@@ -639,6 +663,7 @@ test('install: --agents cursor --instructions-file agents keeps a CLAUDE.md and 
         inspect: (repo: string) => ({ claude: read(path.join(repo, 'CLAUDE.md')), agents: fs.existsSync(path.join(repo, 'AGENTS.md')),
             stamp: read(path.join(repo, '.claude', 'alfred-code.stamp')) }) });
     assert.strictEqual(r.result.claude, '# team\n');
+    assert.strictEqual(r.result.agents, false, 'no AGENTS.md is made beside the kept CLAUDE.md');
     assert.match(r.out, /instructions-file: CLAUDE\.md stays - Cursor reads AGENTS\.md, not CLAUDE\.md; rename it to AGENTS\.md if Cursor should read it/);
     assert.match(r.result.stamp, /^instructions-file: agents$/m);
 });

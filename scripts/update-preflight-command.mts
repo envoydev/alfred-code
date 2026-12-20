@@ -33,7 +33,7 @@
 //                                           it and the ledger does not record it - holding the stack's docs: it moves
 //                                           only on update's ask, `--docs-root-move move|keep`; a project install only)
 //   instructions-file: <agents|claude> files=<none|agents|claude|both> answer=<agents|claude|none> local=<yes|no>
-//            update=<ask-rename|ask|ask-local|record-claude|none>
+//            update=<ask-rename|ask|ask-local|record-claude|agents-only|none>
 //                                           (the instruction file's name: the install's, the files', the stamp's
 //                                           answer, a CLAUDE.local.md, and what the update does - seeds.mts
 //                                           instructionsFileLine; a project install only)
@@ -263,7 +263,7 @@ function runLogMode(logFile: string): void
 // The docs-move ask plans against that folder, where the docs sit now, and names `.alfred/docs`, where the run lands them.
 const dataRootNow = (root: string, stampFile?: string) => dataRootOf({ projectDir: path.resolve(root), stampFile }).root;
 // The agents gate of the name line, read as the installer reads it (`agents:` line below): never from an exported ALFRED_CODE_AGENTS.
-const claudeServed = (root: string, stampFile?: string): boolean => claudeServedAt(path.resolve(root), { configDir: process.env.CLAUDE_CONFIG_DIR, dataRoot: dataRootNow(root, stampFile) });
+const claudeServed = (root: string, stampFile?: string): boolean => claudeServedAt(path.resolve(root), { configDir: stampLib.accountDir(process.env), dataRoot: dataRootNow(root, stampFile) });
 
 function docsMoveLine({ root, claudeDir, stampFile }: { root: string; claudeDir: string; stampFile: string }): string
 {
@@ -283,7 +283,7 @@ function docsMoveLine({ root, claudeDir, stampFile }: { root: string; claudeDir:
 /** The `agents:` line of the full read: the saved value, or whether the guided ask has been put to this project (the stamp's `agents-asked` mark). */
 function agentsLines({ root, stampFile }: { root: string; stampFile: string }): string
 {
-    const read = readAgents(path.resolve(root), { configDir: process.env.CLAUDE_CONFIG_DIR, dataRoot: dataRootNow(root, stampFile) });
+    const read = readAgents(path.resolve(root), { configDir: stampLib.accountDir(process.env), dataRoot: dataRootNow(root, stampFile) });
     if (read.saved && read.error === '') return `agents: ${read.value} (saved)`;
     const line = `agents: absent, ${stampLib.readToldTracked(stampFile).includes(AGENTS_ASKED) ? 'asked' : 'not asked'}`;
     return read.error === '' ? line : `${line}\n!! ${read.error}`;

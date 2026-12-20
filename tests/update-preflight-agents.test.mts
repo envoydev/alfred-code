@@ -44,6 +44,7 @@ test('preflight: the agents line sits before env-keys, once', () =>
 {
     const out = preflight({ variables: 'cursor', told: [] });
     assert.strictEqual(out.split('\n').filter((l) => l.startsWith('agents:')).length, 1, out);
+    assert.ok(out.indexOf('\nenv-keys: ') > -1, 'the env-keys line is there, so the order below compares two real positions');
     assert.ok(out.indexOf('\nagents: ') < out.indexOf('\nenv-keys: '), out);
 });
 
@@ -105,4 +106,20 @@ test('claudeServedAt: the saved value decides, an exported one does not, and a r
         assert.strictEqual(claudeServedAt(undefined as unknown as string), true, 'a throwing read serves Claude Code');
     }
     finally { if (before === undefined) delete process.env.ALFRED_CODE_AGENTS; else process.env.ALFRED_CODE_AGENTS = before; }
+});
+
+// With CLAUDE_CONFIG_DIR unset the account folder is the installer's own rule (stamp-install.mts accountDir): HOME, else USERPROFILE.
+test('preflight: with CLAUDE_CONFIG_DIR unset the agents read takes HOME\'s .claude', () =>
+{
+    const s = scaffold({ settings: { env: {} } });
+    const home = path.join(path.dirname(s.install), 'home');
+    const other = path.join(path.dirname(s.install), 'profile');
+    fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+    fs.mkdirSync(path.join(other, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ env: { ALFRED_CODE_AGENTS: 'cursor' } }));
+    fs.writeFileSync(path.join(other, '.claude', 'settings.json'), JSON.stringify({ env: { ALFRED_CODE_AGENTS: 'claude' } }));
+    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: other };
+    delete env.CLAUDE_CONFIG_DIR;
+    for (const k of Object.keys(env)) if (k.startsWith('ALFRED_CODE_')) delete env[k];
+    assert.match(run(['--snapshot', s.snap, '--root', s.install, '--fixture', s.fixtureFile], env).out, /^agents: cursor \(saved\)$/m);
 });

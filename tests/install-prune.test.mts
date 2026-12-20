@@ -225,6 +225,44 @@ test('name answer: a 2.1.6 .claude/CLAUDE.md seed renamed on an agents answer st
     assert.strictEqual(rowOf(after.ledger, 'CLAUDE.md'), '', 'and the old row is gone');
 });
 
+test('name answer: with Claude Code left out an unedited 2.1.6 .claude/CLAUDE.md seed still moves to .claude/AGENTS.md and an edited one stays', () =>
+{
+    for (const edited of [false, true])
+    {
+        const { steps, out } = (() =>
+        {
+            const r = seedRun<null, [string, RenamedSeed]>(['install', 'update'], SELECTION, {
+                args: [[], ['--installed-only', '--agents', 'cursor', '--instructions-file', 'agents']],
+                each: (repo, i) =>
+                {
+                    const at = (name: string) => path.join(repo, '.claude', name);
+                    if (i === 0)
+                    {
+                        fs.renameSync(at('AGENTS.md'), at('CLAUDE.md'));
+                        stampRow(repo, 'AGENTS.md', `CLAUDE.md=${hashItem(at('CLAUDE.md'))}`);
+                        if (edited) fs.appendFileSync(at('CLAUDE.md'), '\nthe team\'s own line\n');
+                        return ledgerOf(repo);
+                    }
+                    return { ledger: ledgerOf(repo), agents: fs.existsSync(at('AGENTS.md')), claude: fs.existsSync(at('CLAUDE.md')), hash: hashItem(at('AGENTS.md')) };
+                },
+            });
+            return { steps: r.steps, out: r.outs[1] ?? '' };
+        })();
+        const after = steps[1];
+        if (edited)
+        {
+            assert.ok(after.claude && !after.agents, 'an edited copy stays where it is');
+            assert.match(out, /instructions-file: CLAUDE\.md stays - Cursor reads AGENTS\.md/);
+        }
+        else
+        {
+            assert.ok(after.agents && !after.claude, 'the unedited seed is renamed to .claude/AGENTS.md');
+            assert.strictEqual(rowOf(after.ledger, 'AGENTS.md'), after.hash, `the seed's row follows it: ${after.ledger}`);
+            assert.strictEqual(rowOf(after.ledger, 'CLAUDE.md'), '', 'and the old row is gone');
+        }
+    }
+});
+
 test('name answer: a seed the answer could not rename keeps its row where it sits - the project\'s root file is never read as it', () =>
 {
     const { steps } = seedRun<null, [{ ledger: string; seed: string | null }, UpdatedSeed, { seedThere: boolean; own: string | null }]>(['install', 'update', 'uninstall'], SELECTION, {
