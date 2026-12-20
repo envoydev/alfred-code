@@ -53,8 +53,8 @@ import { guardCrossProjectWriteState } from './guard-cross-project-write-state.m
 import type { Prelude } from './guard-cross-project-write-types.mts';
 import { HOME, INTERPRETER_VALUE_OPTIONS, expandTilde, nearestRepoRoot, recordKind, sqliteTarget } from './guard-cross-project-write-helpers.mts';
 import { allowed, judgeRemoval, memoryBlock, otherProjectName, pluginBlock, pluginTree, recordAt, recordBlock, seatRefusal, staleLocalBlock } from './guard-cross-project-write-plugin.mts';
-import { INTERPRETER_PATH_WHAT, INTERPRETER_VERB, SQLITE_VERB, SQLITE_WRITE_WHAT, argvOf, askRead, blockCall, denyRoots, denyScope, interpreterFamily, interpreterPaths, readAsked, readHalfOff, readHitsOf, shellReadHits, toolOwnedPath } from './guard-cross-project-write-reads.mts';
-import { inside, memberMemory, realish, workspaceTop } from './guard-cross-project-write-roots.mts';
+import { INTERPRETER_PATH_WHAT, INTERPRETER_VERB, SQLITE_VERB, SQLITE_WRITE_WHAT, argvOf, askRead, blockCall, denyRoots, denyScope, interpreterFamily, interpreterPaths, readAsked, readHalfOff, readHitsOf, shellReadHits, toolOwnedPath, workspaceRoots } from './guard-cross-project-write-reads.mts';
+import { inside, memberMemory, memoryOf, realish, workspaceTop } from './guard-cross-project-write-roots.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-cross-project-write.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -418,6 +418,15 @@ guardCrossProjectWriteState.anchorAt = (index: number) => guardCrossProjectWrite
 if (!readHalfOff()) {
   try { const found = shellReadHits(); if (found.length) guardCrossProjectWriteState.readHits = found; } catch { /* the read half fails open */ }
 }
+// The deny-rule match folds case on darwin too: its default volume folds case, and realish fixes the case only of a folder that exists, so a rule's
+// absent folder spelled in another case would pass. Used for this ask alone - more asks, never fewer; the allow checks keep base.mts's win32-only fold.
+// Function declarations: the filesystem-server route above calls denyAsk while this module loads.
+function foldedForAsk(p: string): string { return process.platform === 'win32' || process.platform === 'darwin' ? String(p).toLowerCase() : String(p); }
+function insideFolded(target: string, dir: string): boolean {
+  const t = foldedForAsk(realish(target));
+  const d = foldedForAsk(dir);
+  return t === d || t.startsWith(d.endsWith(path.sep) ? d : d + path.sep);
+}
 // ITEM 9: a shell or filesystem-server write into a folder an `Edit(...)` deny rule names ASKS. The rule stops only Claude's edit
 // tools, and under acceptEdits a shell `cp` or `mv` runs unasked; the guard lets a joined child write in the workspace by design.
 // The Write / Edit tools' route has no call here: the spec (item 9) leaves it to Claude Code's own deny rule, which refuses those tools.
@@ -432,7 +441,7 @@ function denyAsk(abs: string, what: string, covers = false): void {
   guardCrossProjectWriteState.denyRead ??= denyRoots(guardCrossProjectWriteState.ROOT, CONFIG_DIR);
   const { roots, granted, unreadable } = guardCrossProjectWriteState.denyRead;
   // `covers`: a git path (`restore .`) writes everything under it, so a folder it holds that a rule names is written too
-  const hit = roots.find((r) => inside(t, r.dir) || (covers && inside(r.dir, t)));
+  const hit = roots.find((r) => insideFolded(t, r.dir) || (covers && insideFolded(r.dir, t)));
   if (hit) {
     global.BLOCK_DETAIL = { branch: 'deny-rule' };
     blockCall(guardCrossProjectWriteState.payload, 'critical',
@@ -460,6 +469,12 @@ function seedLinkAt(abs: string): void {
   let link = false;
   try { link = fs.lstatSync(abs).isSymbolicLink(); } catch { link = false; }
   if (!link) return;
+  // Fill the run-wide values first: each is cached for the whole command and reads paths through realish, so one read while the place is seeded
+  // would keep this link's own place (a rule naming the link by its path would then mean the link, and miss a later write into the folder it leads to).
+  if (!guardCrossProjectWriteState.PLUGIN_ONLY) {
+    guardCrossProjectWriteState.denyRead ??= denyRoots(guardCrossProjectWriteState.ROOT, CONFIG_DIR);
+    workspaceRoots(); memoryOf(); workspaceTop();
+  }
   const at = path.join(realish(path.dirname(abs)), path.basename(abs));
   guardCrossProjectWriteState.linkHere.set(abs, at);
   guardCrossProjectWriteState.linkHere.set(at, at);
@@ -534,11 +549,15 @@ function judgeDatabaseAndInterpreterCalls() {
       const paths = interpreterPaths(argv, base, INTERPRETER_VALUE_OPTIONS[interpreterFamily(cand.name)]);
       for (const word of paths) {
         const abs = resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base);
-        if (allowed(abs) || toolOwnedPath(abs) || readAsked(word, index)) continue;
         // the script the interpreter runs from the guards' own folder (the sensitive-data runner) runs plugin code and writes
         // nothing, wherever the plugin lives; a hook file passed as an ARGUMENT is still judged
-        if (word === paths.script && inside(realish(abs), HOOKS_DIR)) continue;
-        judge(word, index, `a ${cand.name} ${INTERPRETER_PATH_WHAT}`, cand.name);
+        const ownScript = word === paths.script && inside(realish(abs), HOOKS_DIR);
+        const what = `a ${cand.name} ${INTERPRETER_PATH_WHAT}`;
+        // a path in a folder an `Edit(...)` deny rule names asks first, before the allowed-path skip, as a `cp` there does (the rule stops only Claude's edit tools)
+        if (!ownScript) denyAsk(abs, what);
+        if (allowed(abs) || toolOwnedPath(abs) || readAsked(word, index)) continue;
+        if (ownScript) continue;
+        judge(word, index, what, cand.name);
       }
     }
   }

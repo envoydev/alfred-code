@@ -93,6 +93,30 @@ const CASES: Case[] = [
     writeDeny(c.child, editDenyRule(path.join(c.root, 'private')));
     return guardAt(c, bash(`cp x ${c.root}/private/x`));
   }) },
+  { name: 'darwin: the user\'s deny row, an absent folder spelled in another case', darwin: true, run: (c) => withFile(localFile(c), fs.readFileSync(localFile(c), 'utf8'), () => {
+    writeDeny(c.child, editDenyRule(path.join(c.root, 'private')));
+    return guardAt(c, bash(`cp x ${c.root}/PRIVATE/x`));
+  }) },
+  { name: 'a single-slash rule reads as an absolute folder', run: (c) => withFile(localFile(c), fs.readFileSync(localFile(c), 'utf8'), () => {
+    writeDeny(c.child, `Edit(${c.root}/private/**)`);
+    return guardAt(c, bash(`cp x ${c.root}/private/x`));
+  }) },
+  // an interpreter's path argument is judged only where the path exists, so each case plants its file
+  { name: 'an interpreter path argument into the store', run: (c) => { fs.mkdirSync(`${c.root}/.claude/skills/s`, { recursive: true }); fs.writeFileSync(`${c.root}/.claude/skills/s/x`, ''); return guardAt(c, bash(`python3 s.py ${c.root}/.claude/skills/s/x`)); } },
+  { name: 'an interpreter path argument beside the store', run: (c) => { fs.mkdirSync(`${c.root}/src`, { recursive: true }); fs.writeFileSync(`${c.root}/src/x.txt`, ''); return guardAt(c, bash(`python3 s.py ${c.root}/src/x.txt`)); } },
+  // A rule naming a link's own path, read while that link is seeded as the place of one target: the cache must hold the folder the rule means, not the link's place.
+  { name: 'rm of a link a rule names by its own path', posix: true, run: (c) => withFile(localFile(c), fs.readFileSync(localFile(c), 'utf8'), () => {
+    fs.mkdirSync(path.join(c.root, 'private'), { recursive: true });
+    fs.symlinkSync(path.join(c.root, 'private'), path.join(c.root, 'lnk2'), 'dir');
+    writeDeny(c.child, editDenyRule(path.join(c.root, 'lnk2')));
+    return guardAt(c, bash(`rm ${c.root}/lnk2`));
+  }) },
+  { name: 'rm of a link, then a cp into the folder a rule names by that link', posix: true, run: (c) => withFile(localFile(c), fs.readFileSync(localFile(c), 'utf8'), () => {
+    fs.mkdirSync(path.join(c.root, 'private'), { recursive: true });
+    fs.symlinkSync(path.join(c.root, 'private'), path.join(c.root, 'lnk2'), 'dir');
+    writeDeny(c.child, editDenyRule(path.join(c.root, 'lnk2')));
+    return guardAt(c, bash(`rm ${c.root}/lnk2; cp x ${c.root}/private/y`));
+  }) },
   { name: 'filesystem-server write into the store', run: (c) => guardAt(c, fsTool('write_file', { path: `${c.root}/.claude/skills/s/SKILL.md`, content: 'x' })) },
   { name: 'filesystem-server move into the store', run: (c) => guardAt(c, fsTool('move_file', { source: `${c.child}/x`, destination: `${c.root}/.claude/skills/s/SKILL.md` })) },
   { name: 'Write tool into the store', run: (c) => guardAt(c, { tool_name: 'Write', tool_input: { file_path: `${c.root}/.claude/skills/s/SKILL.md`, content: 'x' } }) },
@@ -205,6 +229,7 @@ const CASES: Case[] = [
   { name: 'a variable --work-tree base', run: (c) => guardAt(c, bash(`W=${c.root}; git --work-tree=$W restore .claude/skills/s/SKILL.md`)) },
   { name: 'an unassigned variable -C base', run: (c) => guardAt(c, bash('git -C $UNSET_BASE restore .claude/skills/s/SKILL.md')) },
   { name: 'a variable base, a source path', run: (c) => guardAt(c, bash(`R=${c.root}; git -C $R restore src/x.txt`)) },
+  { name: 'a variable base plus ..', run: (c) => guardAt(c, bash(`R=${c.root}/api; git -C $R restore ../.claude/skills/s/SKILL.md`)) },
   { name: 'git -C root reset -- of a store path writes the index only', run: (c) => guardAt(c, bash(`git -C ${c.root} reset -- .claude/skills/s/SKILL.md`)) },
   { name: 'git -C root reset HEAD of a store path writes the index only', run: (c) => guardAt(c, bash(`git -C ${c.root} reset HEAD .claude/skills/s/SKILL.md`)) },
   { name: 'git -C root reset -- . writes the index only', run: (c) => guardAt(c, bash(`git -C ${c.root} reset -- .`)) },
@@ -214,6 +239,11 @@ const CASES: Case[] = [
   { name: 'git -C root restore -SW of a store path writes the tree too', run: (c) => guardAt(c, bash(`git -C ${c.root} restore -SW .claude/skills/s/SKILL.md`)) },
   { name: 'deferred: an unquoted glob pathspec', run: (c) => guardAt(c, bash(`git -C ${c.root} restore .claude/sk*`)) },
   { name: 'deferred: xargs git restore', run: (c) => guardAt(c, bash(`echo .claude/skills/s/SKILL.md | xargs git -C ${c.root} restore --`)) },
+  { name: 'deferred: git mv of a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} mv .claude/skills/s/SKILL.md .claude/skills/s/OLD.md`)) },
+  { name: 'deferred: git clean of a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} clean -f .claude/skills/s`)) },
+  { name: 'deferred: git apply into a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} apply --directory=.claude/skills/s x.patch`)) },
+  { name: 'deferred: a GIT_WORK_TREE= prefix is no base', run: (c) => guardAt(c, bash(`GIT_WORK_TREE=${c.root} git restore .claude/skills/s/SKILL.md`)) },
+  { name: 'deferred: git reset --hard writes the tree but names no path', run: (c) => guardAt(c, bash(`git -C ${c.root} reset --hard`)) },
   { name: 'deferred: git stash push of a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} stash push -- .claude/skills/s/SKILL.md`)) },
   { name: 'granted ~ folder in the account settings, an unreadable project file', run: (c) => {
     const account = path.join(c.env.CLAUDE_CONFIG_DIR as string, 'settings.json');
@@ -328,6 +358,12 @@ test('deferred shapes pass as today: a glob pathspec, xargs git restore, git sta
   // an unquoted glob is the shell's to expand and no word here names the store; xargs takes its paths from the input; stash push saves and reverts the paths (not a restore)
   for (const name of ['deferred: an unquoted glob pathspec', 'deferred: xargs git restore', 'deferred: git stash push of a store path']) passes(name);
 });
+// The other path-writing verbs name no path to the reader (mv, clean, apply), a GIT_WORK_TREE= assignment before the call is no base, and a reset --hard / --keep /
+// --merge rewrites the tree with no path to name: each passes as today, pinned so a later change to one is a decision.
+test('deferred shapes pass as today: git mv, clean, apply, a GIT_WORK_TREE= prefix, reset --hard', POSIX_ONLY, () => {
+  for (const name of ['deferred: git mv of a store path', 'deferred: git clean of a store path', 'deferred: git apply into a store path', 'deferred: a GIT_WORK_TREE= prefix is no base',
+    'deferred: git reset --hard writes the tree but names no path']) passes(name);
+});
 test('deferred shapes pass as today: checkout with no --, --pathspec-from-file, git rm', POSIX_ONLY, () => {
   // checkout <path> with no -- cannot be told from a branch switch; --pathspec-from-file names its paths in a file; git rm is not a restore (the user's word named three verbs)
   for (const name of ['deferred: checkout of a store path with no --', 'deferred: restore fed by --pathspec-from-file', 'deferred: git rm of a store path']) passes(name);
@@ -335,6 +371,8 @@ test('deferred shapes pass as today: checkout with no --, --pathspec-from-file, 
 
 // Final fix wave: a variable base is expanded like any other path; an unassigned one is left unjudged, as before.
 test('a variable -C or --work-tree base asks for a store path, quoted or not', POSIX_ONLY, () => { for (const name of ['a variable -C base', 'a quoted variable -C base', 'a variable --work-tree base']) asks(name, RULE_SHAPE); });
+// A `..` in a path that follows a variable base is kept as written: the guard normalises it after the variable is expanded.
+test('a variable base plus .. out of it asks for a store path', POSIX_ONLY, () => asks('a variable base plus ..', RULE_SHAPE));
 test('an unassigned variable base is not judged, and a variable base with a source path passes', POSIX_ONLY, () => { passes('an unassigned variable -C base'); passes('a variable base, a source path'); });
 // A reset, and a restore with --staged and no --worktree, write the index only: no file changes, so no deny-rule ask (the user's ruling, final fix wave).
 test('a reset and a restore --staged write the index only: they ask nothing', POSIX_ONLY, () => {
@@ -370,6 +408,51 @@ test('darwin: a rule naming the unresolved /tmp path still asks for a cp by the 
   assert.strictEqual(verdictOf(r), 'ask', shown(r));
   assert.ok(textOf(r).includes('keeps from Claude\'s edit tools'), textOf(r));
 });
+
+// The default macOS volume folds case, so a rule's folder written in another case is the same folder. An absent folder is never case-fixed by realish; the ask folds case for itself
+// on darwin (more asks, never fewer; the allow checks keep their own fold).
+test('darwin: a deny rule\'s folder spelled in another case still asks, where the folder is absent', { skip: process.platform !== 'darwin' && 'darwin only' }, () => asks('darwin: the user\'s deny row, an absent folder spelled in another case', RULE_SHAPE));
+
+// Claude Code reads a single-slash rule as project-relative; the guard reads it as absolute on purpose (spec item 9): an extra ask, never a missed one. The installer writes `Edit(//...)` only.
+test('a single-slash Edit rule is read as an absolute folder, so a write there asks', POSIX_ONLY, () => asks('a single-slash rule reads as an absolute folder', RULE_SHAPE, '/private/**'));
+
+// The workspace chain is read member by member. A read that throws after some members were read keeps those members, so a write into one of them keeps the
+// unreadable-settings ask; before, the catch kept the project alone. Run in this process: a throw cannot be made in a spawned guard from outside.
+test('a workspace chain that throws after one member keeps the members read so far', POSIX_ONLY, async () => {
+  const work = realLong(fs.mkdtempSync(path.join(TMP, 'chain-')));
+  const { layout: seedLayout, join: seedJoin } = await import('./install-workspace-fixture.mts');
+  seedLayout(work);
+  seedJoin(work, 'api');
+  fs.mkdirSync(path.join(at(work), '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(at(work), '.claude', 'alfred-code.stamp'), 'stamp\n'); // a parent counts only where an Alfred install is
+  for (const name of ['aok', 'zboom']) { fs.mkdirSync(at(work, name), { recursive: true }); git(at(work, name), 'init', '-q'); seedJoin(work, name); }
+  const reads = await import('../stack/hooks/guard-cross-project-write-reads.mts');
+  const { guardCrossProjectWriteState: state } = await import('../stack/hooks/guard-cross-project-write-state.mts');
+  const saved = { ...state };
+  const env = process.env.ALFRED_CODE_WORKSPACE;
+  const exists = fs.existsSync;
+  process.env.ALFRED_CODE_WORKSPACE = '1';
+  Object.assign(state, { ROOT: realLong(at(work, 'api')), workspaceRootList: undefined, realishSeen: new Map(), realExisting: new Map(), linkHere: new Map(), resolveOn: null, nativePath: (p: unknown) => String(p) });
+  fs.existsSync = ((p: fs.PathLike) => { if (String(p).endsWith(`${path.sep}zboom`)) throw new Error('the third member cannot be read'); return exists(p); }) as typeof fs.existsSync;
+  try {
+    const roots = reads.workspaceRoots();
+    assert.deepStrictEqual(roots, [state.ROOT, realLong(at(work, '.')), realLong(at(work, 'aok'))], roots.join(' | '));
+  } finally {
+    fs.existsSync = exists;
+    if (env === undefined) delete process.env.ALFRED_CODE_WORKSPACE; else process.env.ALFRED_CODE_WORKSPACE = env;
+    Object.assign(state, saved);
+  }
+});
+
+// An interpreter's path argument is judged as a write (the existing ask); a path in a folder an Edit deny rule names asks with that rule's text, as a `cp` there does,
+// even where the workspace would allow the path.
+test('an interpreter path argument into a denied folder asks, naming the rule; one beside it passes', POSIX_ONLY, () => {
+  asks('an interpreter path argument into the store', RULE_SHAPE, 'keeps from Claude\'s edit tools');
+  passes('an interpreter path argument beside the store');
+});
+
+test('rm of a link that a rule names by its own path passes: the rule means the folder the link leads to, the link is judged where it lives', POSIX_ONLY, () => passes('rm of a link a rule names by its own path'));
+test('a rule that names a link by its own path still asks for a later cp into the folder the link leads to, in the same command', POSIX_ONLY, () => asks('rm of a link, then a cp into the folder a rule names by that link', RULE_SHAPE, '/ws/private, which'));
 
 test('rm, rm -f and unlink of a child link into a store pass unasked (the link is judged where it lives)', POSIX_ONLY, () => {
   passes('rm of a link into the store'); passes('rm -f of a link into the store'); passes('unlink of a link into the store');

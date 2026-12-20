@@ -46,13 +46,15 @@ function reachesBoundary(abs: string, boundary: string): boolean {
   }
   return false;
 }
-function workspaceRoots(): string[] {
+export function workspaceRoots(): string[] {
   if (guardCrossProjectWriteState.workspaceRootList) return guardCrossProjectWriteState.workspaceRootList;
   guardCrossProjectWriteState.workspaceRootList = [guardCrossProjectWriteState.ROOT];
+  // hoisted: a throw part-way through the chain keeps the members read so far, so their unreadable-settings ask stands
+  let queue: string[] = [guardCrossProjectWriteState.ROOT];
   try {
     if (!layout || !layout.workspaceOn({ env: process.env, projectRoot: guardCrossProjectWriteState.ROOT })) return guardCrossProjectWriteState.workspaceRootList;
     const files = require('./workspace-file.mts') as typeof import('./workspace-file.mts');
-    const queue = [guardCrossProjectWriteState.ROOT, ...layout.workspaceChain(layout.chainProjectOf(guardCrossProjectWriteState.ROOT)).members.map((m) => m.root)];
+    queue = [guardCrossProjectWriteState.ROOT, ...layout.workspaceChain(layout.chainProjectOf(guardCrossProjectWriteState.ROOT)).members.map((m) => m.root)];
     const seen = new Set(queue.map((r) => fold(realish(r))));
     for (let i = 0; i < queue.length && queue.length < 64; i++) {
       const read = files.readRecord(path.join((queue[i] as string), ...layout.dataRootOf((queue[i] as string)).split('/')));
@@ -63,7 +65,7 @@ function workspaceRoots(): string[] {
       }
     }
     guardCrossProjectWriteState.workspaceRootList = [...new Set([guardCrossProjectWriteState.ROOT, ...queue])];
-  } catch { /* the project alone */ }
+  } catch { guardCrossProjectWriteState.workspaceRootList = [...new Set([guardCrossProjectWriteState.ROOT, ...queue])]; }
   return guardCrossProjectWriteState.workspaceRootList;
 }
 // The session's own folder under an account's `projects/`, named by the payload's transcript: a session launched in a linked
@@ -113,6 +115,8 @@ function grantedDirs(): string[] {
 // Windows `/c/...` for `C:/...`. Each file is parsed with `parseJson` (a BOM stripped, garbage thrown) and never `readJson`, whose
 // `{}` on garbage would read a broken file as 'no rule' and fail open. A file that is missing, empty or only whitespace holds no
 // rule and is no failure; any other read or parse failure names the file in `unreadable` (the first one).
+// A single-slash rule (`Edit(/src/**)`) is project-relative in Claude Code but is read here as the absolute folder `/src`, on purpose (spec item 9): an
+// extra ask where a user meant the project's own `src`, never a missed one. The installer writes only the `//` form.
 // Lazy up to the final `/**)`: the installer writes a path as given, and a folder name may hold a `)`.
 const DENY_EDIT_RULE = /^Edit\((\/\/?.*?)\/\*\*\)$/;
 const WINDOWS_DRIVE_POSIX = /^\/([A-Za-z])(\/.*)?$/;
