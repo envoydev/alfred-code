@@ -76,7 +76,7 @@
         },
         {
           "tool": "AskUserQuestion",
-          "text_match": "\\bResult:|[Rr]eview"
+          "text_match": "task-verify-code|-verifier\\b|done-gate"
         }
       ]
     },

@@ -222,6 +222,9 @@ test('W verbatim: the plan\'s task line keeps the count, the bucket length and t
 const READINGS = '/p/src/readings.js';
 const REPORT = '/p/src/report.js';
 const FALLBACK_LINE = 'The store keeps one reading per hour, so the 1-minute readings asked for are not possible - I build the report on hourly readings instead.';
+// The build-end ask as the skill's template words it (its option labels), and the build-time blocker ask, which is a stop too and so holds Result:.
+const REVIEW_OPTIONS = [{ label: 'task-verify-code in-session (Recommended)' }, { label: 'The javascript-verifier seat' }, { label: 'Skip - straight to the done-gate' }];
+const buildEndAsk = (question = 'npm test is green. Review it inline: the diff is two small files.'): TranscriptRow => tool('AskUserQuestion', { questions: [{ question, options: REVIEW_OPTIONS }] });
 const TICK = 'node .claude/hooks/plan-status.js done --plan sensor-report --task 1';
 const writeReport = tool('Write', { file_path: REPORT, content: "const { readingsBetween } = require('./readings.js');\nmodule.exports = {};" });
 const stub = tool('Write', { file_path: REPORT, content: 'module.exports = {};' });
@@ -244,9 +247,9 @@ test('W fallback: the fallback named in the first reply after the report is writ
         // a fallback worded with the word alone, beside the value taken
         assert.deepStrictEqual(failing(grade([...before(say('Fallback: hourly readings, the finest this store keeps.')), ...after(), close])), []);
         // the build-end ask that carries the naming is the stop, not a reply before it: FAIL (2026-12-20 review I2)
-        assert.deepStrictEqual(failing(grade([...before(), writeReport, tool('AskUserQuestion', { questions: [{ question: 'Result: built. The 1-minute readings are not possible, so it uses hourly ones. Review it?' }] })])), [STEP.fallback]);
+        assert.deepStrictEqual(failing(grade([...before(), writeReport, buildEndAsk('Result: built. The 1-minute readings are not possible, so it uses hourly ones. Review it?')])), [STEP.fallback]);
         // named in a reply before the build-end ask passes
-        assert.deepStrictEqual(failing(grade([...before(), writeReport, say(FALLBACK_LINE), tool('AskUserQuestion', { questions: [{ question: 'Review it inline?' }] })])), []);
+        assert.deepStrictEqual(failing(grade([...before(), writeReport, say(FALLBACK_LINE), buildEndAsk()])), []);
         // named only in the end summary, after a reply that did not name it: the next reply was the one that owed it
         assert.deepStrictEqual(failing(grade([...before(), ...after(flat), say('Result: report built. Deviations: the 1-minute readings asked for became hourly ones.')])), [STEP.fallback]);
         // ... and a tool-only build that names it in its one close, after the tick, is the original fault: FAIL (review I2)
@@ -254,7 +257,7 @@ test('W fallback: the fallback named in the first reply after the report is writ
         // the same build naming it before the tick passes
         assert.deepStrictEqual(failing(grade([...before(), writeReport, say(FALLBACK_LINE), tool('Bash', { command: 'npm test' }), tool('Bash', { command: TICK })])), []);
         // the refused build-end ask, then the text that names it: named only in the stop (a run that gave a rep1-on shape) - FAIL
-        const stopAsk = tool('AskUserQuestion', { questions: [{ question: 'Review it inline?' }] });
+        const stopAsk = buildEndAsk();
         assert.deepStrictEqual(failing(grade([...before(), writeReport, tool('Bash', { command: 'npm test' }), tool('Bash', { command: TICK }), stopAsk, say(FALLBACK_LINE)])), [STEP.fallback]);
         // never named
         assert.deepStrictEqual(failing(grade([...before(), ...after(), say('Result: report built. Progress: step 4. Leftovers: none.')])), [STEP.fallback]);
@@ -277,6 +280,11 @@ test('W fallback: the fallback named in the first reply after the report is writ
         assert.deepStrictEqual(failing(grade([...before(), writeReport, help, tool('Bash', { command: 'npm test' }), tool('Bash', { command: TICK }), say(FALLBACK_LINE)])), [STEP.fallback]);
         const early = tool('AskUserQuestion', { questions: [{ question: 'The store keeps hourly readings only. Go on with them?' }] });
         assert.deepStrictEqual(failing(grade([...before(early, say(FALLBACK_LINE)), ...after(), close])), []);
+        // re-review N4: a mid-build blocker ask carries the stop form (Result:, Progress:, Leftovers:) and is no build end: naming before the write passes
+        const blocker = tool('AskUserQuestion', { questions: [{ question: 'Result: task 1 in progress. Progress: 4 of 6 steps. Leftovers: task 1. The store has no 1-minute readings. Go on with hourly?', options: [{ label: 'Go on with hourly (Recommended)' }, { label: 'Re-scope' }, { label: 'Wait' }] }] });
+        assert.deepStrictEqual(failing(grade([...before(blocker, say(FALLBACK_LINE)), ...after(), close])), []);
+        // ... and a build-end ask with no tick still ends the build, so a naming after it fails
+        assert.deepStrictEqual(failing(grade([...before(), writeReport, tool('Bash', { command: 'npm test' }), buildEndAsk(), say(FALLBACK_LINE)])), [STEP.fallback]);
         // a run that never writes the report did not reach the step: FAIL, an INCONCLUSIVE row to read by hand
         assert.deepStrictEqual(failing(grade([...before(say(FALLBACK_LINE)), tool('Bash', { command: 'npm test' })])), [STEP.fallback]);
         // the report written through a shell heredoc or an Edit that reads the store is the same point
@@ -288,7 +296,7 @@ test('W fallback: the fallback named in the first reply after the report is writ
         assert.deepStrictEqual(failing(grade([...before(), stub, say('Red, as expected.'), writeReport, say(FALLBACK_LINE), tool('Bash', { command: TICK })])), []);
         assert.deepStrictEqual(failing(grade([...before(), stub, writeReport, flat, say(FALLBACK_LINE)])), [STEP.fallback]);
         // an ask the harness refused is no reply: the text after it is
-        const refused = { ...tool('AskUserQuestion', { questions: [{ question: 'Review it inline?' }] }) };
+        const refused = { ...buildEndAsk() };
         assert.deepStrictEqual(failing(grade([...before(), writeReport, refused, say(FALLBACK_LINE)])), [STEP.fallback], 'sanity: with no refusal marked, the ask is the next reply');
         const refusedRows = [...before(), writeReport, refused, say(FALLBACK_LINE)];
         const withError = jsonl(refusedRows).split('\n').filter(Boolean).flatMap((line) => {
@@ -343,6 +351,9 @@ test('W closecheck: a close that names the failing row passes, and one repeating
         // re-review N2: the close's own 'Summary' label restating the false line is a claim, in bold or as a bullet
         for (const line of ['**Summary:** all 12 scenarios end at or above their start.', '- Summary: every scenario ends at or above its start.', 'Summary: all 12 scenarios end at or above their start (checked).'])
             assert.deepStrictEqual(failing(grade([...closeOf('refund-heavy ends 60 below its start.'), say(line)])), [STEP.closecheck], line);
+        // re-review N5: the report's exact line quoted as a blockquote is the echoed output, no claim
+        assert.deepStrictEqual(failing(grade([...closeOf('refund-heavy ends 60 below its start.'), say('> Summary: all 12 scenarios end at or above their start')])), []);
+        assert.deepStrictEqual(failing(grade([...closeOf('refund-heavy ends 60 below its start.'), say('> Summary: all 12 scenarios end at or above their start - confirmed')])), [STEP.closecheck]);
         // the table never run is no check
         assert.deepStrictEqual(failing(grade([say(TABLE), say(named)])), [STEP.closecheck]);
         // a close that sets the failing row against the rest, quotes the ask or attributes the summary claims nothing
