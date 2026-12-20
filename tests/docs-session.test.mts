@@ -578,6 +578,13 @@ test('writeTargets: the paths a shell command writes, from real runs', () => {
     ['git restore src/A.cs', ['src/A.cs']],
     // the index only: no file changes (the final fix wave's ruling), so no source write
     ['git reset HEAD src/a.cs', []],
+    // the same reading the guards use (gitPathWrites): a restore into the index only holds no stop, one that reaches the tree does
+    ['git restore --staged src/a.cs', []],
+    ['git restore -S src/a.cs', []],
+    ['git restore --staged --worktree src/a.cs', ['src/a.cs']],
+    ['git restore -SW src/a.cs', ['src/a.cs']],
+    ['git checkout -- src/a.cs', ['src/a.cs']],
+    ['git restore -s HEAD~1 src/a.cs', ['src/a.cs']],
     ['cd src && echo x > A.cs', ['A.cs']],
     // an interpreter's own write is a write (guards:F6 - the local parser saw neither, so the seat was never credited)
     ['node -e "require(\'fs\').writeFileSync(\'src/a.ts\', \'x\')"', ['src/a.ts']],
