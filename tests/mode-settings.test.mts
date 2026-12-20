@@ -153,6 +153,45 @@ test('the table of 3.4', () =>
     M.writeModes(root, { [K('AUTO_COMPACT')]: null }, ENV);
     assert.deepStrictEqual(obj(root), {});
 });
+test('writeModes: with Claude Code left out the mode keys are written and Claude Code\'s two keys are not', () =>
+{
+    const root = P();
+    setVars(root, 'ALFRED_CODE_AGENTS=cursor\n');
+    const r = M.writeModes(root, { [K('AUTO_RUN')]: '1', [K('AUTO_COMPACT')]: '1' }, ENV);
+    assert.deepStrictEqual({ changed: r.changed, why: r.why, windows: r.windows }, { changed: true, why: '', windows: {} });
+    assert.deepStrictEqual(obj(root), { env: { [K('AUTO_RUN')]: '1', [K('AUTO_COMPACT')]: '1' } });
+});
+test('writeModes: Claude Code left out leaves the tuning an earlier run wrote as it is, on a 0 and on a removal', () =>
+{
+    const root = P();
+    M.writeModes(root, { [K('AUTO_COMPACT')]: '1' }, ENV);
+    const tuned = obj(root);
+    assert.strictEqual(tuned.autoCompactEnabled, true);
+    setVars(root, 'ALFRED_CODE_AGENTS=cursor\n');
+    M.writeModes(root, { [K('AUTO_COMPACT')]: '0' }, ENV);
+    assert.deepStrictEqual({ ...obj(root), env: {} }, { ...tuned, env: {} });
+    assert.strictEqual(obj(root).env[K('AUTO_COMPACT')], '0');
+    M.writeModes(root, { [K('AUTO_COMPACT')]: null }, ENV);
+    assert.strictEqual(obj(root).autoCompactEnabled, true);
+    assert.deepStrictEqual(obj(root).modelSettings, tuned.modelSettings);
+});
+test('claudeServed: claude and both serve, cursor alone does not; absent, empty and malformed read as both; the env value counts', () =>
+{
+    const cases: [string | null, boolean][] = [[null, true], ['', true], ['claude', true], ['claude,cursor', true], ['cursor', false],
+        ['Cursor', true], ['cursor,claude', true], ['claude,', true], ['banana', true]];
+    for (const [value, served] of cases)
+    {
+        const root = P();
+        if (value !== null) setVars(root, `ALFRED_CODE_AGENTS=${value}\n`);
+        assert.strictEqual(M.claudeServed(root, ENV), served, String(value));
+    }
+    assert.strictEqual(M.claudeServed(P(), { ...ENV, ALFRED_CODE_AGENTS: 'cursor' }), false);
+});
+test('claudeServed: a reader that throws reads as served', () =>
+{
+    const bad = new Proxy({ ...ENV }, { get(target, key): unknown { if (key === 'ALFRED_CODE_AGENTS') throw new Error('boom'); return Reflect.get(target, key); } });
+    assert.strictEqual(M.claudeServed(P(), bad), true);
+});
 test('a 0 nobody typed switches nothing: no update, a scoring update and an auto-run off all leave both keys alone', () =>
 {
     const root = P();

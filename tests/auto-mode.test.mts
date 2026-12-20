@@ -2556,6 +2556,19 @@ test('mode command: auto-compact on and off write the mode file, never a session
     assert.ok(!fs.existsSync(compactSwitch(p, 'c1')) && !fs.existsSync(p.gate), 'no session file, no auto-run stamp');
 });
 
+test('mode command: auto-compact with Claude Code left out says one line and writes nothing', () =>
+{
+    const p = project();
+    const t = bareTranscript();
+    fs.writeFileSync(path.join(p.root, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=cursor\n');
+    const COMPACT_NOT_SERVED = '[mode] auto-compact: Claude Code is not served here (ALFRED_CODE_AGENTS) - nothing written; /alfred-code:configure adds Claude Code';
+    assert.strictEqual(modeLine(p, 'n1', `${COMPACT_CMD} on`, t), COMPACT_NOT_SERVED);
+    assert.strictEqual(modeLine(p, 'n1', `${COMPACT_CMD} off`, t), COMPACT_NOT_SERVED);
+    assert.ok(!fs.existsSync(path.join(p.root, '.claude', 'settings.local.json')), 'nothing written');
+    assert.deepStrictEqual(rows(p, 'n1').filter((r) => r.kind === 'compact-flag'), []);
+    assert.match(modeLine(p, 'n1', COMPACT_CMD, t), /^\[mode\] auto-compact is (ON|OFF)/, 'the bare command still reports the state');
+    assert.ok(!fs.existsSync(path.join(p.root, '.claude', 'settings.local.json')));
+});
 test('D3: on 400k turns auto-compact on and names the window\'s home', () =>
 {
     const p = project();

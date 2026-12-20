@@ -65,6 +65,7 @@ function modeCommand(pre: Prelude, flags: ModeFlags, root: string, stamp: Approv
   // required on use, never imported at the top: an update that runs this hook before mode-settings.mts lands (as with
   // fresh-session.mts above) still answers every other route
   const ms = require('./mode-settings.mts') as typeof import('./mode-settings.mts');
+  if (flags.mode === 'auto-compact' && flags.compact && !ms.claudeServed(root, process.env)) return ms.COMPACT_NOT_SERVED;   // Claude Code's own keys: nothing written
   const [input, held, envIs] = [{ ...guardFreshSessionStartState.payload, cwd: root }, ms.autoRunHeld(root), (k: string) => String(pre.envOf(process.env, k) ?? '').trim()];
   const inherited = flags.mode === 'auto-run' && !held ? ms.autoRunInherited(root, process.env) : null;   // D2: read before the write below, which it never sees
   const refusal = flags.autoRun === 'on' ? pre.autoRunRefusal(input, undefined, flags) : '';   // a seat: the prompt never gets here

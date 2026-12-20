@@ -81,6 +81,13 @@ function compactStep(data: Settings, file: string, updates: Updates, env: Env, o
     if (seeds[id]) out.windows[id] = seeds[id];
   }
 }
+// Claude Code is served unless ALFRED_CODE_AGENTS names Cursor alone. The reader is canonical-only: an absent, empty or malformed
+// value reads both. A read that throws serves Claude Code too, so the hook keeps today's behaviour rather than failing.
+export function claudeServed(root: string, env: Env = process.env): boolean
+{
+    try { return layout.agentsOf(root, { env }).claude; } catch { return true; }
+}
+export const COMPACT_NOT_SERVED = `[mode] auto-compact: ${layout.CLAUDE_NOT_SERVED} - nothing written; /alfred-code:configure adds Claude Code`;
 // The one writer: `updates` maps MODE_KEYS to a value, or null to remove it; a `why` means nothing was written.
 export function writeModes(root: string, updates: Updates = {}, env: Env = process.env): WriteResult {
   const refuse = (why: string): WriteResult => ({ changed: false, why, windows: {}, replaced: [], left: [], unignored: false });
@@ -99,7 +106,7 @@ export function writeModes(root: string, updates: Updates = {}, env: Env = proce
     else if (Object.hasOwn(block, key)) emptied = delete block[key] && !Object.keys(block).length;
   if (Object.keys(block).length) data.env = block;
   else if (emptied) delete data.env;
-  compactStep(data, file, updates, (data.env || {})[COMPACT] === '1' ? tierEnv(root, file, env) : env, out, had);
+  if (claudeServed(root, env)) compactStep(data, file, updates, (data.env || {})[COMPACT] === '1' ? tierEnv(root, file, env) : env, out, had);
   const next = stringifyLike(data, formatOf(text ?? ''));
   if (next === text || (text === null && !Object.keys(data).length)) return out;
   const target = (() => { try { return fs.realpathSync.native(file); } catch { return file; } })();   // a link keeps its target
