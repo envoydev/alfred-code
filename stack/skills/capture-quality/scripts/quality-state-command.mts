@@ -62,7 +62,7 @@ function gitOf(projectRoot: string): (args: string[]) => { status: number | null
 // The stamp's branch, sha and +dirty from its first line under the label, markup around it allowed.
 function stampOf(text: string, label: string): { branch: string; sha: string; dirty: boolean } | null
 {
-    const re = new RegExp(`^[ \\t>*_\`]*${label}:[ \\t*_\`]*([^\\s@\`*,]+)@([0-9a-f]{4,40})(\\+dirty)?[^\\n]*`, 'm');
+    const re = new RegExp(`^[ \\t>*_\`]*${label}:[ \\t*_\`]*([^\\s@\`*,]+)@([0-9a-f]{4,64})\\b(\\+dirty)?[^\\n]*`, 'm');
     const m = re.exec(String(text).replace(/\r\n/g, '\n'));
     return m ? { branch: m[1] ?? '', sha: m[2] ?? '', dirty: Boolean(m[3]) || m[0].includes('+dirty') } : null;
 }

@@ -116,6 +116,23 @@ test('+dirty after the date on the stamp line is uncommitted changes, LF and CRL
     assert.strictEqual(lines(root)[1], `code-quality: current main@${head.slice(0, 7)}`);
 });
 
+// DL-T12-m3: a sha256 repository's stamp is 64 hex characters; the reader takes it whole, not the first 40 of it.
+test('a 64-hex capture stamp is read whole', () =>
+{
+    const root = path.join(TMP, `r256-${seq++}`);
+    fs.mkdirSync(root, { recursive: true });
+    git(root, 'init', '-q', '-b', 'main', '--object-format=sha256');
+    git(root, 'config', 'user.email', 'x@example.invalid');
+    git(root, 'config', 'user.name', 'x');
+    put(root, 'src/a.js', 'a\n');
+    git(root, 'add', '-A');
+    git(root, 'commit', '-qm', 'code');
+    const head = git(root, 'rev-parse', 'HEAD');
+    assert.strictEqual(head.length, 64);
+    put(root, CODE, `# Assessment\n\nAs of: main@${head}, 2026-10-29\n\nbody\n`);
+    assert.strictEqual(lines(root)[1], `code-quality: current main@${head.slice(0, 7)}`, 'the whole sha names HEAD: current, not a truncated sha off the branch');
+});
+
 test('a detached HEAD is computed against HEAD', () =>
 {
     const root = repo();

@@ -30,7 +30,7 @@ function stateParts(docsDir: string): [string, string[], MapHome?][]
 // The top stamp's branch and sha, markup around it allowed (capture-quality's quality-state-command.mts reads it the same way).
 function capturedStamp(text: unknown): string | null
 {
-    const m = /^[ \t>*_`]*Captured:[ \t*_`]*([^\s@`*,]+)@([0-9a-f]{4,40})/m.exec(String(text).replace(/\r\n/g, '\n'));
+    const m = /^[ \t>*_`]*Captured:[ \t*_`]*([^\s@`*,]+)@([0-9a-f]{4,64})\b/m.exec(String(text).replace(/\r\n/g, '\n'));
     return m ? `${m[1]}@${(m[2] as string).slice(0, 7)}` : null;
 }
 // The engine's drift signal, one `docs.js stale` run: each row's file key counted. null when the engine is absent or

@@ -82,7 +82,7 @@ export const WRITE_PASS_MS = 2 * 3600 * 1000;
 export const SHOW_CHARS = 14000;
 export const BLOCK_BYTES = 4096;
 export const ID = /<!--\s*id:\s*([\w.-]+)\s*-->/i;
-export const STAMP = /<!--\s*captured:\s*([0-9a-f]{7,40})(?:\s+with:\s*([^>]*?))?\s*-->/i;
+export const STAMP = /<!--\s*captured:\s*([0-9a-f]{7,64})(?:\s+with:\s*([^>]*?))?\s*-->/i;
 export const COVERS = /<!--\s*covers:\s*([^>]*?)\s*-->/i;
 export const HISTORY = /<!--\s*orient:\s*history\s*-->/i;
 // The first-look scan (scan-evidence.js --orientation) writes the orientation block with this marker before any capture

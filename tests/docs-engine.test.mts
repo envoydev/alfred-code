@@ -10,6 +10,7 @@ import { isolateHookSuite, foreignWords } from '../scripts/hook-test-env.mts';
 import { repo, section, HOOKS, type Repo } from './docs-fixture.mts';
 import { must } from '../scripts/test-assert.mts';
 import { putWorkspace } from './workspace-fixture.mts';
+import { STAMP } from '../stack/hooks/docs-base.mts';
 // 2.1.5 M5: no inherited stack env, entrypoint or project dir, and the suite fails on a write under os.tmpdir()'s docs root.
 isolateHookSuite();
 type Engine = typeof import('../stack/hooks/docs-command.mts');
@@ -2993,4 +2994,15 @@ test('files --members: a child record that does not point back is no member, and
   try { assert.doesNotMatch(r.cli(['files', '--members']).stdout, /member-notes/); } finally { r.rm(); }
   const solo = repo({ files: { 'src/a.ts': 'a\n' }, docs: { 'references/patterns.md': PATTERNS } });
   try { assert.strictEqual(solo.cli(['files', '--members']).stdout, solo.cli(['files']).stdout); } finally { solo.rm(); }
+});
+
+// DL-T12-m3: a sha256 repository's section stamp is 64 hex characters. The stamp pattern took 40 at most and failed the whole match, so the
+// section read as unstamped and `outgrownFiles` returned [] (no covered file ever read as changed).
+test('a 64-hex capture stamp is read whole', () => {
+  const full = 'a1b2c3d4'.repeat(8);
+  const m = STAMP.exec(`<!-- captured: ${full} with: src/a.cs@1234567 -->`);
+  assert.strictEqual(m?.[1], full);
+  assert.strictEqual(m?.[2], 'src/a.cs@1234567');
+  assert.strictEqual(STAMP.exec(`<!-- captured: ${full.slice(0, 40)} -->`)?.[1], full.slice(0, 40), 'a sha1 stamp reads as before');
+  assert.strictEqual(STAMP.exec(`<!-- captured: ${full.slice(0, 6)} -->`), null, 'under seven is no stamp');
 });
