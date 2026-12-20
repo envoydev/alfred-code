@@ -276,10 +276,11 @@ function splitOutsideMessages(text: string): string[]
     return parts;
 }
 
-// The bodies of the command substitutions in a command - `$( ... )` and backticks, inside double quotes or outside any - each a script of its own with its own `cd`.
-// A single-quoted `$(`, an escaped one and a `$((` arithmetic opening run nothing and give none. Nesting is read by the parentheses; a nested body is found again
-// when its parent body is judged.
-function substitutionBodies(text: string): string[]
+// The bodies of the command substitutions in a command - `$( ... )`, `<( ... )`, `>( ... )` and backticks, inside double quotes or outside any - each a script of
+// its own with its own `cd`. A single-quoted opening, an escaped one, a `$((` arithmetic opening and a `<(` inside double quotes run nothing and give none. A body
+// ends at its own closing parenthesis: one inside quotes or inside a nested substitution does not end it. The scan moves past a body once it has it, so a nested
+// body is found when its parent is judged and the work stays linear in the depth. In PowerShell a backtick is an escape, never a substitution (`$( )` still is one).
+function substitutionBodies(text: string, powershell: boolean): string[]
 {
     const bodies: string[] = [];
     let single = false;
@@ -291,36 +292,65 @@ function substitutionBodies(text: string): string[]
         if (c === "'" && !double) { single = !single; continue; }
         if (c === '"' && !single) { double = !double; continue; }
         if (single) continue;
-        if (c === '$' && text[i + 1] === '(' && text[i + 2] !== '(')
+        const open = c === '$' ? text[i + 1] === '(' && text[i + 2] !== '(' : !double && !powershell && (c === '<' || c === '>') && text[i + 1] === '(';
+        if (open)
         {
-            let depth = 1;
-            let j = i + 2;
-            for (; j < text.length && depth > 0; j++)
-            {
-                if (text[j] === '\\') { j++; continue; }
-                if (text[j] === '(') depth++;
-                else if (text[j] === ')') depth--;
-            }
-            bodies.push(text.slice(i + 2, depth === 0 ? j - 1 : j));
+            const end = bodyEnd(text, i + 2, powershell);
+            bodies.push(text.slice(i + 2, end));
+            i = end;
             continue;
         }
-        if (c === '`')
+        if (c === '`' && !powershell)
         {
-            let j = i + 1;
-            for (; j < text.length && text[j] !== '`'; j++) if (text[j] === '\\') j++;
-            bodies.push(text.slice(i + 1, j));
-            i = j;
+            const end = backtickEnd(text, i + 1);
+            bodies.push(text.slice(i + 1, end));
+            i = end;
         }
     }
     return bodies;
 }
+const backtickEnd = (text: string, from: number): number =>
+{
+    let j = from;
+    for (; j < text.length && text[j] !== '`'; j++) if (text[j] === '\\') j++;
+    return Math.min(j, text.length);
+};
+// The index of the parenthesis that closes a body opened before `from` (the text length for an unclosed one), reading its quotes and its nested groups.
+function bodyEnd(text: string, from: number, powershell: boolean): number
+{
+    let depth = 0;
+    for (let j = from; j < text.length; j++)
+    {
+        const c = text[j];
+        if (c === '\\') { j++; continue; }
+        if (c === "'") { const close = text.indexOf("'", j + 1); if (close < 0) return text.length; j = close; continue; }
+        if (c === '"') { j = quoteEnd(text, j + 1, powershell); continue; }
+        if (c === '`' && !powershell) { j = backtickEnd(text, j + 1); continue; }
+        if (c === '(') depth++;
+        else if (c === ')') { if (depth === 0) return j; depth--; }
+    }
+    return text.length;
+}
+// The index of the double quote that closes a string opened before `from`; a substitution inside it has its own quotes and parentheses.
+function quoteEnd(text: string, from: number, powershell: boolean): number
+{
+    for (let j = from; j < text.length; j++)
+    {
+        const c = text[j];
+        if (c === '\\') { j++; continue; }
+        if (c === '"') return j;
+        if (c === '$' && text[j + 1] === '(') { j = bodyEnd(text, j + 2, powershell); continue; }
+        if (c === '`' && !powershell) j = backtickEnd(text, j + 1);
+    }
+    return text.length;
+}
 
 // True if any segment is a recursive rm naming a catastrophic target, or naming
 // several top-level system dirs at once - or a find or a piped listing that deletes the same.
-export function isCatastrophicRm(command: string): boolean
+export function isCatastrophicRm(command: string, powershell: boolean = false): boolean
 {
     // a command substitution is a script of its own, judged with its own `cd`, whether or not a quote holds it
-    if (/\$\(|`/.test(command) && substitutionBodies(command).some((body) => isCatastrophicRm(body))) return true;
+    if (/\$\(|[<>]\(|`/.test(command) && substitutionBodies(command, powershell).some((body) => isCatastrophicRm(body, powershell))) return true;
     // Split a compound command (`a && rm -rf / ; b`) into segments so each delete is inspected on its own;
     // the separators are kept (odd indexes) so a pipe can hand its listing to the remove after it.
     // Best-effort: subshell/expansion forms fall through to allow.
@@ -335,7 +365,7 @@ export function isCatastrophicRm(command: string): boolean
         {
             const at = args.findIndex((a) => /^\/\/?[ck]$/i.test(a));
             if (at < 0) continue;
-            if (isCatastrophicRm(args.slice(at + 1).join(' ').replace(/^"([\s\S]*)"$/, '$1'))) return true;
+            if (isCatastrophicRm(args.slice(at + 1).join(' ').replace(/^"([\s\S]*)"$/, '$1'), powershell)) return true;
             continue;
         }
         // cmd's own `rd` / `rmdir` / `del` / `erase` take `/s` for the whole tree and `/q` for no prompt - switches, never

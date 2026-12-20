@@ -265,7 +265,7 @@ function main()
     const wipeReason = (): { detail: { branch: string } | undefined, text: string } | null =>
     {
         setAnchors(payload);
-        const segmentWipe = isCatastrophicRm(reader().blankHeredocs(powershell ? rawCommand.replace(/\\/g, '/') : read.command));
+        const segmentWipe = isCatastrophicRm(reader().blankHeredocs(powershell ? rawCommand.replace(/\\/g, '/') : read.command), powershell);
         // the parsed operands (HK-08..HK-10; never a PowerShell text, whose words the segment test reads) and a runtime's delete (HK-11)
         const parsed = !segmentWipe && !powershell && parsedWipe(read);
         const runtime = !segmentWipe && !parsed && runtimeWipe(rawCommand, powershell ? null : read, payload, powershell);

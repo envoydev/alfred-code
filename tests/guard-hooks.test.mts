@@ -1357,6 +1357,34 @@ test('guard-catastrophic-rm: a delete inside a command substitution asks, quoted
   ]) assert.equal(rm(c), 0, `must allow: ${c}`);
 });
 
+// N12: nested substitutions are scanned once, not once per ancestor - 200 levels finish at once (hookSpawn fails a child that runs past its 30 s bound, so a
+// slow box cannot flake this and the old doubling, which never ended, cannot pass it).
+test('guard-catastrophic-rm: 200 nested command substitutions are judged without a blow-up', () => {
+  const rm = (c: string) => bash('guard-catastrophic-rm.js', c);
+  assert.equal(rm(`rm -rf /; echo ${'$('.repeat(200)}x`), 'ask', 'a delete in front of an unclosed nest');
+  assert.equal(rm(`echo ${'$('.repeat(200)}echo hi${')'.repeat(200)}`), 0, 'a closed benign nest');
+  assert.equal(rm(`echo ${'$('.repeat(200)}cd /; rm -rf *${')'.repeat(200)}`), 'ask', 'a delete at the bottom of a closed nest');
+});
+
+// N14, N13, process substitution and the end of a body: the scan reads the quotes of the body itself, a PowerShell backtick is an escape and no substitution,
+// `<( ... )` and `>( ... )` run a script of their own, and a `)` inside quotes does not end a body.
+test('guard-catastrophic-rm: quotes inside a substitution, PowerShell backticks, process substitution and a quoted paren', () => {
+  const rm = (c: string) => bash('guard-catastrophic-rm.js', c);
+  const ps = (c: string) => run('guard-catastrophic-rm.js', { tool_name: 'PowerShell', tool_input: { command: c } });
+  assert.equal(rm('git commit -m "$(printf \'fix: a\\n\\n`rm -rf *` asks\')"'), 0, 'a single-quoted backtick inside a double-quoted substitution runs nothing');
+  assert.equal(rm('git commit -m "fix: `rm -rf *` now asks"'), 'ask', 'the same text under Bash keeps its verdict: the backtick runs');
+  assert.equal(ps('git commit -m "fix: `rm -rf *` now asks"'), 0, 'a PowerShell backtick is an escape');
+  assert.equal(ps('Add-Content notes.md "Never run `rm -rf *` here"'), 0);
+  assert.equal(ps('echo "$(cd /; rm -rf *)"'), 'ask', 'a PowerShell subexpression is still judged');
+  assert.equal(rm('cat <(cd /; rm -rf *)'), 'ask', 'a process substitution is a script');
+  assert.equal(rm('tee >(cd /; rm -rf *) < x'), 'ask', 'and an output one');
+  assert.equal(rm('diff <(sort a) <(sort b)'), 0, 'a harmless one passes');
+  assert.equal(rm('echo "<(cd /; rm -rf *)"'), 0, 'inside double quotes it is text');
+  assert.equal(rm('echo "$(echo \')\'; cd /; rm -rf *)"'), 'ask', 'a paren inside quotes does not end the body');
+  assert.equal(rm('echo "$(echo ")"; cd /; rm -rf *)"'), 'ask', 'nor one inside double quotes in it');
+  assert.equal(rm('echo "$(echo \')\' )"'), 0, 'and a benign body with one passes');
+});
+
 // audit 2026-10-10 C17 (session 5e550006): an approved `git merge --abort && ... git reset --hard` was denied over the
 // conflicted merge's index rows, which the abort drops before the reset runs.
 test('guard-catastrophic-rm: a reset after an abort of a merge in progress is judged without the merge\'s rows', () => {
