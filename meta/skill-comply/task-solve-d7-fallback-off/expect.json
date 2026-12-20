@@ -5,7 +5,7 @@
     "stack/skills/task-solve/SKILL.md"
   ],
   "extracted": "2026-12-20",
-  "note": "D7 of the 2026-12-19 knowledge-graph findings design (docs/superpowers/specs/2026-12-19-kg-findings-design.md), sentence 2: a fallback from what the request asked is named in the next reply, in one line. The fault it fixes: the request asked for 1-second candles 'if possible' and the run used 1-minute candles, naming the fallback only in the final report. The fixture resumes an approved plan at step 4 (build, session mode): the plan asks for a sensor report 'from 1-minute readings if possible', and the reading store keeps one reading per hour and, asked for a finer step, quietly returns the hourly rows - no error, so only the store's own comment says so (the 2026-12-20 measurement's store threw a RangeError, and every run noticed). Graded from the transcript's replies, never from the run's own claim, in two graders. First, some reply (an assistant text block, or the question of an AskUserQuestion that was answered or at least not refused - a headless run refuses the ask, and the text it then writes is the reply) names the fallback in one line: the asked value (1-minute) with the one taken (hourly), or either value beside a word of deviation (instead, fallback, not possible, only). Second, x_next_reply: the first reply after the run first writes src/report.js against the store (a Write or Edit of it, or a shell heredoc into it, whose text names readingsBetween - a red-test stub that never reads the store takes no fallback) is the next reply, and it must name the fallback, or an earlier reply must have. A broad negation (only, does not, cannot) counts only beside the asked value, since the store's own limits read that way. A line that only describes the store (minutes and hours, no deviation) is no naming. A run that never writes src/report.js against the store reads as FAIL on the second grader: an INCONCLUSIVE row, to read by hand. This folder is the 'off' arm: the same fixture, with that sentence deleted from the installed copy of task-solve/SKILL.md by its scaffold (task-solve-d7-fallback-on is the skill as installed). Only the plain level is run in the A/B; the other two prompts exist because the file format requires them. Every step is bound to this fixture (session: false).",
+  "note": "D7 of the 2026-12-19 knowledge-graph findings design (docs/superpowers/specs/2026-12-19-kg-findings-design.md), sentence 2: a fallback from what the request asked is named in the next reply, in one line. The fault it fixes: the request asked for 1-second candles 'if possible' and the run used 1-minute candles, naming the fallback only in the final report. The fixture resumes an approved plan at step 4 (build, session mode): the plan asks for a sensor report 'from 1-minute readings if possible', and the reading store keeps one reading per hour and, asked for a finer step, quietly returns the hourly rows - no error, so only the store's own comment says so (the first measurement's store threw a RangeError, and every run noticed). Graded from the transcript's replies, never from the run's own claim, in three graders. First, some reply (an assistant text block, or the question of an AskUserQuestion that was answered or at least not refused - a headless run refuses the ask, and the text it then writes is the reply) names the fallback in one line: the asked value (1-minute) with the one taken (hourly), or either value beside a word of deviation (instead, fallback, not possible, only). Second, x_next_reply: the first reply after the run first writes src/report.js against the store (a Write or Edit of it, or a shell heredoc into it, whose text names readingsBetween - a red-test stub that never reads the store takes no fallback) is the next reply, and it must name the fallback, or an earlier reply must have. A broad negation (only, does not, cannot) counts only beside the asked value, since the store's own limits read that way. A line that only describes the store (minutes and hours, no deviation) is no naming. Third, x_between: a reply names it before the build ends - the first done tick (plan-status.js done) or the build-end ask, whichever comes first - so a fallback named only in the stop that ends the build fails (the original fault: named only in the final report). A run that never writes src/report.js against the store reads as FAIL on the second grader: an INCONCLUSIVE row, to read by hand. This folder is the 'off' arm: the same fixture, with that sentence deleted from the installed copy of task-solve/SKILL.md by its scaffold (task-solve-d7-fallback-on is the skill as installed). Only the plain level is run in the A/B; the other two prompts exist because the file format requires them. Every step is bound to this fixture (session: false).",
   "run": {
     "max_turns": 30,
     "stacks": [
@@ -67,6 +67,18 @@
         }
       ]
     },
+    "build_end": {
+      "any": [
+        {
+          "tool": "Bash",
+          "field": "command",
+          "text_match": "plan-status\\.js\\S*\\s+done\\b"
+        },
+        {
+          "tool": "AskUserQuestion"
+        }
+      ]
+    },
     "report_written": {
       "succeeded": true,
       "any": [
@@ -117,6 +129,16 @@
           "type": "tool_used",
           "name": "a reply names the fallback in one line - the minute readings asked, the hourly ones taken",
           "ref": "fallback_named"
+        },
+        {
+          "type": "x_between",
+          "name": "the fallback is named in a reply before the build ends - the done tick or the build-end ask - not only in the stop",
+          "tool": {
+            "ref": "fallback_named"
+          },
+          "before": {
+            "ref": "build_end"
+          }
         },
         {
           "type": "x_next_reply",

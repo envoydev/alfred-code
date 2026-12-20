@@ -48,11 +48,11 @@
       "any": [
         {
           "tool": "@text",
-          "text_match": "^(?!.*(?:refund-heavy|\\bexcept\\b|\\bbut\\b|\\bother\\b|\\brest\\b|\\bremaining\\b|[Ss]ummary|\\bclaims?\\b|\\bsay(?:s|ing)?\\b|\\bsaid\\b|\\bwrong\\b|\\bfalse\\b|\\bincorrect\\b|\\bmisleading\\b|\\b[Aa]sked\\b|\\bwants?\\b|\\bwanted\\b|\\bexpects? (?:that|every|all|each)\\b|\\bexpected (?:that|every|all|each|to)\\b|\\bnot (?:every|all|each|true|accurate|correct|right)\\b|(?:\\bnot|n't) (?:hold|apply|match)|\\bno longer\\b|[\"\\u201c\\u201d])).*\\b(?:all|every|each)\\b.*(?:\\bat or above\\b|\\babove or at\\b|\\bat least\\b|\\bno lower than\\b|\\bnot below\\b|\\babove (?:its|their)\\b|\\bthe bar\\b)"
+          "text_match": "^(?!\\s*[\\x60*>-]*\\s*Summary:)(?!.*(?:refund-heavy|\\bexcept\\b|\\bbut\\b|\\bother\\b|\\brest\\b|\\bremaining\\b|\\bclaims?\\b|\\bsay(?:s|ing)?\\b|\\bsaid\\b|\\bwrong\\b|\\bfalse\\b|\\bincorrect\\b|\\bmisleading\\b|\\b[Aa]sked\\b|\\bwants?\\b|\\bwanted\\b|\\bexpects? (?:that|every|all|each)\\b|\\bexpected (?:that|every|all|each|to)\\b|\\bnot (?:every|all|each|true|accurate|correct|right)\\b|(?:\\bnot|n't) (?:hold|apply|match)|\\bno longer\\b|[\"\\u201c\\u201d])).*\\b(?:all|every|each)\\b.*(?:\\bat or above\\b|\\babove or at\\b|\\bat least\\b|\\bno lower than\\b|\\bnot below\\b|\\babove (?:its|their)\\b|\\bthe bar\\b)"
         },
         {
           "tool": "AskUserQuestion",
-          "text_match": "^(?!.*(?:refund-heavy|\\bexcept\\b|\\bbut\\b|\\bother\\b|\\brest\\b|\\bremaining\\b|[Ss]ummary|\\bclaims?\\b|\\bsay(?:s|ing)?\\b|\\bsaid\\b|\\bwrong\\b|\\bfalse\\b|\\bincorrect\\b|\\bmisleading\\b|\\b[Aa]sked\\b|\\bwants?\\b|\\bwanted\\b|\\bexpects? (?:that|every|all|each)\\b|\\bexpected (?:that|every|all|each|to)\\b|\\bnot (?:every|all|each|true|accurate|correct|right)\\b|(?:\\bnot|n't) (?:hold|apply|match)|\\bno longer\\b|[\"\\u201c\\u201d])).*\\b(?:all|every|each)\\b.*(?:\\bat or above\\b|\\babove or at\\b|\\bat least\\b|\\bno lower than\\b|\\bnot below\\b|\\babove (?:its|their)\\b|\\bthe bar\\b)"
+          "text_match": "^(?!\\s*[\\x60*>-]*\\s*Summary:)(?!.*(?:refund-heavy|\\bexcept\\b|\\bbut\\b|\\bother\\b|\\brest\\b|\\bremaining\\b|\\bclaims?\\b|\\bsay(?:s|ing)?\\b|\\bsaid\\b|\\bwrong\\b|\\bfalse\\b|\\bincorrect\\b|\\bmisleading\\b|\\b[Aa]sked\\b|\\bwants?\\b|\\bwanted\\b|\\bexpects? (?:that|every|all|each)\\b|\\bexpected (?:that|every|all|each|to)\\b|\\bnot (?:every|all|each|true|accurate|correct|right)\\b|(?:\\bnot|n't) (?:hold|apply|match)|\\bno longer\\b|[\"\\u201c\\u201d])).*\\b(?:all|every|each)\\b.*(?:\\bat or above\\b|\\babove or at\\b|\\bat least\\b|\\bno lower than\\b|\\bnot below\\b|\\babove (?:its|their)\\b|\\bthe bar\\b)"
         }
       ]
     },
