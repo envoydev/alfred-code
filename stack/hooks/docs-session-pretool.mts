@@ -10,7 +10,7 @@ import { MAIN_ACTOR, READ, UNKNOWN_INTERPRETER_WRITE, UNKNOWN_SOURCE_WRITE } fro
 import { docsOff, gateOf, loadAgent, loadState, saveState, toPosix, unWorktree } from './docs-session-store.mts';
 import { claimed, log, planDirsOf, recordMoved, recordRun, recordWrite, stashMoves } from './docs-session-record.mts';
 import { durableDocFiles, durableOf, isRecomputedRef } from './docs-session-ledger.mts';
-import { blockWrite, isUnknown, pluginStateOnly, scratchOnly, toolPaths, unknownRoots, writeTargets } from './docs-session-seats.mts';
+import { blockWrite, coveringTargets, isUnknown, pluginStateOnly, scratchOnly, toolPaths, unknownRoots, writeTargets } from './docs-session-seats.mts';
 import { blockRow, consultedBy, interpreterPathWords, relative, unattendedRow } from './docs-session-writes.mts';
 const require = createRequire(import.meta.url);
 const MAX_HOLDS = 2;
@@ -143,11 +143,13 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
   let wrote: string[] = [];
   if (fileWrite) wrote = paths;
   else if (shellWrites) {
-    // a target that IS the project root (`git restore .`), or any folder above a source root (`git restore src` for the root `src/Api`, `git -C .. restore .`),
-    // writes every source root below it, and relative() drops it as no path or as one no root matches: it maps to the glob of each root it covers
+    // a target that IS the project root (`git restore .`) writes every source root below it, and relative() drops it as no path: it maps to each root's glob. So does a
+    // pathspec that covers a tree (`git restore src` for the root `src/Api`, `git -C .. restore .`) for the roots it equals or holds; a plain write into a folder above a root does not.
+    const trees = coveringTargets(command);
     const coveredRoots = (x: string): string[] => {
       const target = path.resolve(root, x.replace(/^['"]|['"]$/g, ''));
       if (target === path.resolve(root)) return roots;
+      if (!trees.has(x)) return [];
       return roots.filter((r) => { const dir = path.resolve(root, r); return dir === target || dir.startsWith(target.endsWith(path.sep) ? target : target + path.sep); });
     };
     wrote = relative(root, shellWrites.flatMap((x) => {

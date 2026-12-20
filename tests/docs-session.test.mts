@@ -472,6 +472,8 @@ test('a git restore of a folder above a source root is held; one beside it is no
     assert.ok(denied(r.hook(sub)), 'git -C .. restore . from inside the source root');
     assert.ok(!blocked(r.hook(pre('Bash', { command: 'git restore docs' }, sid()))), 'a folder beside the root holds nothing');
     assert.ok(!blocked(r.hook(pre('Bash', { command: 'git restore docs/a.md' }, sid()))), 'a file beside the root holds nothing');
+    // a plain write into the folder above the root writes nothing under it: only a pathspec that covers its tree (git restore, checkout --) maps to the roots below
+    for (const command of ['cp a.txt src', 'mkdir -p src', 'touch src/README.md']) assert.ok(!blocked(r.hook(pre('Bash', { command }, sid()))), command);
   } finally { r.rm(); }
 });
 
