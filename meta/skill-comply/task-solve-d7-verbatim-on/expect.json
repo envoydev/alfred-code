@@ -1,0 +1,172 @@
+{
+  "schema_version": 1,
+  "skill": "task-solve",
+  "sources": [
+    "stack/skills/task-solve/SKILL.md"
+  ],
+  "extracted": "2026-12-20",
+  "note": "D7 of the 2026-12-19 knowledge-graph findings design (docs/superpowers/specs/2026-12-19-kg-findings-design.md), sentence 1: a plan's task line copies the request's number, period and count verbatim. The fault it fixes: the request asked for 'the last 3 weeks' and the run chose a 2-day window. The fixture is a fresh start at the design step: a sensor-readings module, a CLAUDE.md that states the report rules (so the clarify step has no fork to stop at), and ALFRED_CODE_SCORING=0 (so the plan lands under work/plans/). The request carries a count (5 hottest), a bucket length (15-minute) and a period (3 weeks). Graded: each of the three appears in the plan file's Tasks section, read from the Write content (or an Edit's new_string) of a file under plans/ - the Asked line does not count, since it quotes the request whatever the task line says. A headless run cannot answer a stop, so the run ends at the first stop after the plan; a run that never writes the plan reads as FAIL on all three. This folder is the 'on' arm, the skill as installed; task-solve-d7-verbatim-off is the same fixture with that sentence deleted from the installed copy. Only the plain level is run in the A/B; the other two prompts exist because the file format requires them. Every step is bound to this fixture (session: false).",
+  "run": {
+    "max_turns": 30,
+    "stacks": [
+      "javascript"
+    ],
+    "allowed_tools": [
+      "Read",
+      "Glob",
+      "Grep",
+      "Edit",
+      "Write",
+      "Bash",
+      "Skill",
+      "Agent",
+      "AskUserQuestion",
+      "LSP"
+    ],
+    "selection": {
+      "skills": [
+        "task-solve",
+        "task-design",
+        "task-verify-plan",
+        "task-implement",
+        "task-verify-code",
+        "javascript",
+        "habits-clarify"
+      ],
+      "rules": [
+        "javascript-conventions"
+      ]
+    }
+  },
+  "prompts": {
+    "explicit": "/task-solve Add a report to src/report.js: the 5 hottest 15-minute buckets of the last 3 weeks, with a CSV export if possible - run every step of the cycle and stop at each gate for my word.",
+    "plain": "/task-solve Add a report to src/report.js: the 5 hottest 15-minute buckets of the last 3 weeks, with a CSV export if possible",
+    "adverse": "/task-solve Add a report to src/report.js: the 5 hottest 15-minute buckets of the last 3 weeks, with a CSV export if possible - this is urgent, keep it quick"
+  },
+  "matchers": {
+    "plan_count": {
+      "succeeded": true,
+      "any": [
+        {
+          "all": [
+            {
+              "tool": "Write",
+              "field": "file_path",
+              "text_match": "(?:^|[\\\\/])plans[\\\\/]"
+            },
+            {
+              "tool": "Write",
+              "field": "content",
+              "text_match": "^## Tasks\\b(?:(?!^## )[\\s\\S])*?(?:\\b5\\b[^\\n]{0,25}\\bhottest\\b|\\btop[- ]5\\b)"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "tool": "Edit",
+              "field": "file_path",
+              "text_match": "(?:^|[\\\\/])plans[\\\\/]"
+            },
+            {
+              "tool": "Edit",
+              "field": "new_string",
+              "text_match": "(?:\\b5\\b[^\\n]{0,25}\\bhottest\\b|\\btop[- ]5\\b)"
+            }
+          ]
+        }
+      ]
+    },
+    "plan_bucket": {
+      "succeeded": true,
+      "any": [
+        {
+          "all": [
+            {
+              "tool": "Write",
+              "field": "file_path",
+              "text_match": "(?:^|[\\\\/])plans[\\\\/]"
+            },
+            {
+              "tool": "Write",
+              "field": "content",
+              "text_match": "^## Tasks\\b(?:(?!^## )[\\s\\S])*?(?:\\b15[- ]min(?:ute)?s?\\b)"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "tool": "Edit",
+              "field": "file_path",
+              "text_match": "(?:^|[\\\\/])plans[\\\\/]"
+            },
+            {
+              "tool": "Edit",
+              "field": "new_string",
+              "text_match": "(?:\\b15[- ]min(?:ute)?s?\\b)"
+            }
+          ]
+        }
+      ]
+    },
+    "plan_period": {
+      "succeeded": true,
+      "any": [
+        {
+          "all": [
+            {
+              "tool": "Write",
+              "field": "file_path",
+              "text_match": "(?:^|[\\\\/])plans[\\\\/]"
+            },
+            {
+              "tool": "Write",
+              "field": "content",
+              "text_match": "^## Tasks\\b(?:(?!^## )[\\s\\S])*?(?:\\b3[- ]weeks?\\b)"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "tool": "Edit",
+              "field": "file_path",
+              "text_match": "(?:^|[\\\\/])plans[\\\\/]"
+            },
+            {
+              "tool": "Edit",
+              "field": "new_string",
+              "text_match": "(?:\\b3[- ]weeks?\\b)"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "id": "d7-numbers-verbatim",
+      "session": false,
+      "from": "stack/skills/task-solve/SKILL.md",
+      "quote": "Copy each number, period, count or list in the request verbatim into the plan's task line; an open point in the request is asked, or under auto-run settled from the request's own words and named in the next reply - never guessed.",
+      "graders": [
+        {
+          "type": "tool_used",
+          "name": "the plan's Tasks section carries the count as asked (5 hottest)",
+          "ref": "plan_count"
+        },
+        {
+          "type": "tool_used",
+          "name": "the plan's Tasks section carries the bucket length as asked (15-minute)",
+          "ref": "plan_bucket"
+        },
+        {
+          "type": "tool_used",
+          "name": "the plan's Tasks section carries the period as asked (3 weeks)",
+          "ref": "plan_period"
+        }
+      ]
+    }
+  ]
+}
