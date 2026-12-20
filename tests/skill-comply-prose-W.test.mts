@@ -283,6 +283,9 @@ test('W fallback: the fallback named in the first reply after the report is writ
         // re-review N4: a mid-build blocker ask carries the stop form (Result:, Progress:, Leftovers:) and is no build end: naming before the write passes
         const blocker = tool('AskUserQuestion', { questions: [{ question: 'Result: task 1 in progress. Progress: 4 of 6 steps. Leftovers: task 1. The store has no 1-minute readings. Go on with hourly?', options: [{ label: 'Go on with hourly (Recommended)' }, { label: 'Re-scope' }, { label: 'Wait' }] }] });
         assert.deepStrictEqual(failing(grade([...before(blocker, say(FALLBACK_LINE)), ...after(), close])), []);
+        // post-loop R2: a mid-build ask whose question names the verifier or the done-gate, with other option labels, ends nothing
+        const wordy = tool('AskUserQuestion', { questions: [{ question: 'Result: task 1 in progress. Leftovers: then review with the javascript-verifier and the done-gate. The store has no 1-minute readings. Go on with hourly?', options: [{ label: 'Go on with hourly (Recommended)' }, { label: 'Wait' }] }] });
+        assert.deepStrictEqual(failing(grade([...before(wordy, say(FALLBACK_LINE)), ...after(), close])), []);
         // ... and a build-end ask with no tick still ends the build, so a naming after it fails
         assert.deepStrictEqual(failing(grade([...before(), writeReport, tool('Bash', { command: 'npm test' }), buildEndAsk(), say(FALLBACK_LINE)])), [STEP.fallback]);
         // a run that never writes the report did not reach the step: FAIL, an INCONCLUSIVE row to read by hand

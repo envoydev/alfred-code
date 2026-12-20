@@ -63,8 +63,8 @@ function checkMatcher(spec: unknown, refs: Refs, where: string, problems: string
     if (m.succeeded !== undefined && typeof m.succeeded !== 'boolean') problems.push(`${where}: 'succeeded' must be true or false`);
     if (m.answered !== undefined && m.answered !== true) problems.push(`${where}: 'answered' takes only true`);
     if (m.input_match !== undefined) compiles(m.input_match, '', where, problems);
-    for (const p of [...list(m.text_match), ...list(m.text_not_match)]) compiles(p, 'm', where, problems);
-    const keys = ['tool', 'input_match', 'field', 'text_match', 'text_not_match', 'any', 'all'];
+    for (const p of [...list(m.text_match), ...list(m.text_not_match), ...list(m.labels_match as string | string[] | undefined)]) compiles(p, 'm', where, problems);
+    const keys = ['tool', 'input_match', 'field', 'text_match', 'text_not_match', 'labels_match', 'any', 'all'];
     if (!keys.some((k) => m[k] !== undefined)) problems.push(`${where}: an empty matcher matches every event`);
 }
 

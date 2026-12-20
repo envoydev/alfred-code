@@ -33,7 +33,8 @@
 //   matcher   'Tool' | {tool?, input_match?, field?, text_match?, text_not_match?} | {any: [...]}
 //             | {all: [...]} | {ref: '<name in the file's matchers>'}. `text_match` runs over the
 //             input's RAW string values (or one `field`), with the m flag; a string or a list, all
-//             must match. No `tool` matches any event. `succeeded: true` (beside any of them) skips
+//             must match. `labels_match` (a string or a list, the m flag) runs over an AskUserQuestion's OPTION LABELS alone, read
+//             from `questions` as an array or a JSON string - not the question, header or descriptions. No `tool` matches any event. `succeeded: true` (beside any of them) skips
 //             a call that FAILED - a rejected Edit, a hook or permission deny, a blocked or invalid
 //             call changed nothing and ran nothing. A shell command that ran and exited non-zero did
 //             not fail: Claude Code marks it is_error ('Exit code 1'), but a red test run is a run.

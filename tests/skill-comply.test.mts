@@ -1599,6 +1599,19 @@ test('x_next_reply: the first reply after the step must name it, or an earlier r
     assert.match(explanation(run([say('swapped'), tool('Bash', { command: 'npm test' })])), /never called - the run did not reach the step/);
 });
 
+test('labels_match: a matcher reads an ask\'s option labels alone, from an array or a JSON string', () =>
+{
+    const exp = { skill: 'x', steps: [{ id: 'asked', graders: [{ type: 'tool_used', name: 'the template ask', tool: 'AskUserQuestion', labels_match: 'done-gate' }] }] };
+    const run = (rows: TranscriptRow[]): sc.StepResult => must(sc.grade(exp, jsonl([user('Go.'), ...rows])).steps[0]);
+    const ask = (question: string, labels: string[], asString = false): CallRow => tool('AskUserQuestion', { questions: asString ? JSON.stringify([{ question, options: labels.map((label) => ({ label })) }]) : [{ question, options: labels.map((label) => ({ label })) }] });
+    assert.strictEqual(run([ask('Review it?', ['In session', 'Skip - straight to the done-gate'])]).verdict, 'PASS', 'a label holds it');
+    assert.strictEqual(run([ask('Review it?', ['In session', 'Skip - straight to the done-gate'], true)]).verdict, 'PASS', 'a stringified questions value is read too');
+    assert.strictEqual(run([ask('Then the done-gate - go on?', ['Go on', 'Wait'])]).verdict, 'FAIL', 'the question text is no label');
+    assert.strictEqual(run([ask('Then the done-gate - go on?', ['Go on', 'Wait'], true)]).verdict, 'FAIL');
+    assert.strictEqual(run([tool('AskUserQuestion', { questions: 'not json' })]).verdict, 'FAIL', 'an unreadable value has no label');
+    assert.strictEqual(run([tool('Bash', { command: 'done-gate' })]).verdict, 'FAIL', 'a call that is no ask has none');
+});
+
 test('check: x_next_reply needs after, reply and names, each a valid matcher', () =>
 {
     const dir = tmp('skill-comply-');

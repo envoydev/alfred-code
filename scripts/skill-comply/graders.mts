@@ -17,6 +17,20 @@ function resolve(spec: unknown, refs: Refs | undefined): Matcher
     return m;
 }
 
+// The option labels of an AskUserQuestion call, from `questions` as an array or as the JSON string a stream-json run carries.
+function askLabels(input: Record<string, unknown>): string[]
+{
+    let q: unknown = input.questions;
+    if (typeof q === 'string')
+    {
+        try { q = JSON.parse(q); }
+        catch { return []; }
+    }
+    if (!Array.isArray(q)) return [];
+    return q.flatMap((x: unknown) => ((x as { options?: unknown })?.options instanceof Array ? ((x as { options: unknown[] }).options) : []))
+        .map((o) => (typeof o === 'string' ? o : typeof (o as { label?: unknown })?.label === 'string' ? (o as { label: string }).label : '')).filter(Boolean);
+}
+
 export function matches(ev: EventInput, raw: unknown, refs?: Refs): boolean
 {
     const m = resolve(raw, refs);
@@ -29,6 +43,11 @@ export function matches(ev: EventInput, raw: unknown, refs?: Refs): boolean
     const text = strings(m.field !== undefined ? ev.input[m.field] : ev.input).join('\n');
     for (const p of list(m.text_match)) if (!new RegExp(p, 'm').test(text)) return false;
     for (const p of list(m.text_not_match)) if (new RegExp(p, 'm').test(text)) return false;
+    if (m.labels_match !== undefined)
+    {
+        const labels = askLabels(ev.input).join('\n');
+        for (const p of list(m.labels_match as string | string[])) if (!new RegExp(p, 'm').test(labels)) return false;
+    }
     return true;
 }
 
@@ -60,7 +79,7 @@ export function inlineMatcher(g: Grader): unknown
 {
     if (g.match !== undefined) return g.match;
     const m: Matcher = {};
-    for (const k of ['tool', 'input_match', 'field', 'text_match', 'text_not_match', 'any', 'all', 'ref', 'succeeded', 'answered']) if (g[k] !== undefined) m[k] = g[k];
+    for (const k of ['tool', 'input_match', 'field', 'text_match', 'text_not_match', 'labels_match', 'any', 'all', 'ref', 'succeeded', 'answered']) if (g[k] !== undefined) m[k] = g[k];
     return m;
 }
 
