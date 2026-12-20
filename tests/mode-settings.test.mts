@@ -176,7 +176,7 @@ test('writeModes: Claude Code left out leaves the tuning an earlier run wrote as
     assert.ok(!('modelSettings' in obj(root)));
     assert.ok(!(K('AUTO_COMPACT') in (obj(root).env || {})));
 });
-test('claudeServed: claude and both serve, cursor alone does not; absent, empty and malformed read as both; the env value counts', () =>
+test('claudeServed: claude and both serve, cursor alone does not; absent, empty and malformed read as both; an exported value is no saved choice', () =>
 {
     const cases: [string | null, boolean][] = [[null, true], ['', true], ['claude', true], ['claude,cursor', true], ['cursor', false],
         ['Cursor', true], ['cursor,claude', true], ['claude,', true], ['banana', true]];
@@ -186,12 +186,28 @@ test('claudeServed: claude and both serve, cursor alone does not; absent, empty 
         if (value !== null) setVars(root, `ALFRED_CODE_AGENTS=${value}\n`);
         assert.strictEqual(M.claudeServed(root, ENV), served, String(value));
     }
-    assert.strictEqual(M.claudeServed(P(), { ...ENV, ALFRED_CODE_AGENTS: 'cursor' }), false);
+    assert.strictEqual(M.claudeServed(P(), { ...ENV, ALFRED_CODE_AGENTS: 'cursor' }), true, 'AT-F-1: an exported cursor with nothing saved serves');
+    const saved = P();
+    setVars(saved, 'ALFRED_CODE_AGENTS=cursor\n');
+    assert.strictEqual(M.claudeServed(saved, { ...ENV, ALFRED_CODE_AGENTS: 'claude' }), false, 'a saved cursor holds over an exported claude');
 });
 test('claudeServed: a reader that throws reads as served', () =>
 {
-    const bad = new Proxy({ ...ENV }, { get(target, key): unknown { if (key === 'ALFRED_CODE_AGENTS') throw new Error('boom'); return Reflect.get(target, key); } });
-    assert.strictEqual(M.claudeServed(P(), bad), true);
+    assert.strictEqual(M.claudeServed(undefined as unknown as string, ENV), true);
+    assert.strictEqual(layout.claudeServed(undefined as unknown as string, {}), true);
+});
+test('writeModes with Cursor alone names why the compact rows were not written (AT-T7-4)', () =>
+{
+    const root = P();
+    setVars(root, 'ALFRED_CODE_AGENTS=cursor\n');
+    const r = M.writeModes(root, { [K('AUTO_COMPACT')]: '1' }, ENV);
+    assert.deepStrictEqual(r.left, [layout.CLAUDE_NOT_SERVED]);
+    assert.match(M.said(r), / - Claude Code is not served here \(ALFRED_CODE_AGENTS\)/);
+    assert.deepStrictEqual(obj(root), { env: { [K('AUTO_COMPACT')]: '1' } });
+    const other = M.writeModes(root, { [K('SCORING')]: '1' }, ENV);
+    assert.deepStrictEqual(other.left, [], 'no compact update pending, nothing to name');
+    const served = P();
+    assert.deepStrictEqual(M.writeModes(served, { [K('AUTO_COMPACT')]: '1' }, ENV).left, [], 'a served project says nothing');
 });
 test('a 0 nobody typed switches nothing: no update, a scoring update and an auto-run off all leave both keys alone', () =>
 {

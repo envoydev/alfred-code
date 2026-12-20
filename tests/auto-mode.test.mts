@@ -2566,8 +2566,17 @@ test('mode command: auto-compact with Claude Code left out says one line and wri
     assert.strictEqual(modeLine(p, 'n1', `${COMPACT_CMD} off`, t), COMPACT_NOT_SERVED);
     assert.ok(!fs.existsSync(path.join(p.root, '.claude', 'settings.local.json')), 'nothing written');
     assert.deepStrictEqual(rows(p, 'n1').filter((r) => r.kind === 'compact-flag'), []);
-    assert.match(modeLine(p, 'n1', COMPACT_CMD, t), /^\[mode\] auto-compact is (ON|OFF)/, 'the bare command still reports the state');
+    assert.match(modeLine(p, 'n1', COMPACT_CMD, t), /^\[mode\] auto-compact is OFF/, 'the bare command still reports the state - the project has no mode file');
     assert.ok(!fs.existsSync(path.join(p.root, '.claude', 'settings.local.json')));
+});
+test('auto-compact on with ALFRED_CODE_AGENTS=cursor exported and nothing saved writes the tuning', () =>
+{
+    const p = project();
+    const t = bareTranscript();
+    assert.match(modeLine(p, 'x1', `${COMPACT_CMD} on`, t, { ALFRED_CODE_AGENTS: 'cursor' }), /^\[mode\] auto-compact is ON/);
+    const data = modeOf(p);
+    assert.strictEqual(data.env.ALFRED_CODE_AUTO_COMPACT, '1');
+    assert.strictEqual(data.autoCompactEnabled, true, 'an exported value is no saved choice');
 });
 test('D3: on 400k turns auto-compact on and names the window\'s home', () =>
 {

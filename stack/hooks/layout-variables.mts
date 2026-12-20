@@ -67,6 +67,13 @@ export function agentsOf(projectRoot: string, { env = process.env, dataRoot, lay
     const { values, from } = variablesOf(projectRoot, { env, layers, dataRoot });
     return { ...parseAgents(values[AGENTS_KEY]), from: from[AGENTS_KEY] ?? '' };
 }
+// Whether Claude Code is served, read from the saved layers and the account folder `configDir` names - never from the launch env's
+// own ALFRED_CODE_AGENTS, so an exported shell value is no saved choice. A read that throws serves Claude Code, as before. The one
+// gate for the mode hook (mode-settings.mts) and the installer's scripts (scripts/install/agents-read.mts claudeServedAt).
+export function claudeServed(projectRoot: string, { configDir, dataRoot }: { configDir?: string | undefined, dataRoot?: string | undefined } = {}): boolean
+{
+    try { return agentsOf(projectRoot, { env: configDir ? { CLAUDE_CONFIG_DIR: configDir } : {}, dataRoot }).claude; } catch { return true; }
+}
 export function agentsLine(read: AgentsRead): string
 {
     if (read.error !== '') return `agents: invalid - ${read.error}; read as ${AGENTS_DEFAULT} until fixed`;

@@ -4,7 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { agentsLine, agentsOf } from '../../stack/hooks/layout-variables.mts';
+import { agentsLine, agentsOf, claudeServed } from '../../stack/hooks/layout-variables.mts';
 import { dataRootOf } from '../../stack/mcp/data-root.mts';
 import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
 
@@ -32,7 +32,7 @@ export function agentsDataRoot(projectRoot: string): string
  */
 export function claudeServedAt(projectRoot: string, o: { dataRoot?: string | undefined; configDir?: string | undefined } = {}): boolean
 {
-    try { return readAgents(projectRoot, o).claude; } catch { return true; }
+    return claudeServed(projectRoot, o);
 }
 
 /**

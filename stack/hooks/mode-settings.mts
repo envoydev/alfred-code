@@ -81,12 +81,10 @@ function compactStep(data: Settings, file: string, updates: Updates, env: Env, o
     if (seeds[id]) out.windows[id] = seeds[id];
   }
 }
-// Claude Code is served unless ALFRED_CODE_AGENTS names Cursor alone. The reader is canonical-only: an absent, empty or malformed
-// value reads both. A read that throws serves Claude Code too, so the hook keeps today's behaviour rather than failing.
-export function claudeServed(root: string, env: Env = process.env): boolean
-{
-    try { return layout.agentsOf(root, { env }).claude; } catch { return true; }
-}
+// Claude Code is served unless the SAVED ALFRED_CODE_AGENTS names Cursor alone: an exported shell value is no saved choice, so only
+// the account folder comes from the env (layout.claudeServed, the installer's own gate). An absent, empty or malformed value reads
+// both; a read that throws serves Claude Code too, so the hook keeps today's behaviour rather than failing.
+export const claudeServed = (root: string, env: Env = process.env): boolean => layout.claudeServed(root, { configDir: env.CLAUDE_CONFIG_DIR });
 export const COMPACT_NOT_SERVED = `[mode] auto-compact: ${layout.CLAUDE_NOT_SERVED} - nothing written; /alfred-code:configure adds Claude Code`;
 // The one writer: `updates` maps MODE_KEYS to a value, or null to remove it; a `why` means nothing was written.
 export function writeModes(root: string, updates: Updates = {}, env: Env = process.env): WriteResult {
@@ -106,8 +104,11 @@ export function writeModes(root: string, updates: Updates = {}, env: Env = proce
     else if (Object.hasOwn(block, key)) emptied = delete block[key] && !Object.keys(block).length;
   if (Object.keys(block).length) data.env = block;
   else if (emptied) delete data.env;
-  // only the write waits on Claude Code being served: a removal (uninstall) takes the tuning out whatever the value reads
-  if (updates[COMPACT] === null || claudeServed(root, env)) compactStep(data, file, updates, (data.env || {})[COMPACT] === '1' ? tierEnv(root, file, env) : env, out, had);
+  // only the write waits on Claude Code being served: a removal (uninstall) takes the tuning out whatever the value reads, and the
+  // reader is asked only where compactStep has work (a 0 typed, or the key reading 1). A skipped compact update is named.
+  const compactWork = updates[COMPACT] === '0' || (data.env || {})[COMPACT] === '1';
+  if (updates[COMPACT] === null || (compactWork && claudeServed(root, env))) compactStep(data, file, updates, (data.env || {})[COMPACT] === '1' ? tierEnv(root, file, env) : env, out, had);
+  else if (compactWork && typeof updates[COMPACT] === 'string') out.left.push(layout.CLAUDE_NOT_SERVED);
   const next = stringifyLike(data, formatOf(text ?? ''));
   if (next === text || (text === null && !Object.keys(data).length)) return out;
   const target = (() => { try { return fs.realpathSync.native(file); } catch { return file; } })();   // a link keeps its target
