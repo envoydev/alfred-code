@@ -136,7 +136,9 @@ function reportOf(rows: EnvRow[]): string[][]
     const out: string[][] = [];
     for (const r of rows)
     {
-        if (r.notServed) out.push([r.key, `${r.notServed}${REPORT_TEXT.notServed}`]);
+        // An old name that is a mode key keeps what the installer does with it, beside the reason no question is asked.
+        const oldName = r.state === 'renamed-from' && modeOf(r.detail) ? `${REPORT_TEXT.oldNameHead}${r.old?.key ?? ''}${REPORT_TEXT.oldNameMode}${usageOf(modeOf(r.detail))}` : '';
+        if (r.notServed) out.push([r.key, `${r.notServed}${REPORT_TEXT.notServed}${oldName ? `; ${oldName}` : ''}`]);
         else if (r.state === 'mode') out.push([r.key, `${REPORT_TEXT.mode}${shown(r.value)}${REPORT_TEXT.type}${usageOf(r.detail)}, ${MODE_WRITE_NOTE}`]);
         else if (r.state === 'secret') out.push([r.key, r.value]);
         else if (r.state === 'renamed-from' && modeOf(r.detail))

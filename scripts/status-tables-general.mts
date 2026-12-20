@@ -57,9 +57,11 @@ function readPlans(ctx: Ctx): PlansRead
 }
 
 // The agents the project serves, read as the installer reads it (`readAgents`: the workspace chain, the account's settings.json), so this line cannot drift from an install or an update.
-function agentsRow(ctx: Ctx): string
+export function agentsRow(ctx: Ctx): string
 {
-    return agentsLine(readAgents(ctx.root, { configDir: ctx.env.CLAUDE_CONFIG_DIR, dataRoot: agentsDataRoot(ctx.root) }));
+    // A read that throws says so on its own line, so one bad file cannot take the rest of the block down.
+    try { return agentsLine(readAgents(ctx.root, { configDir: ctx.env.CLAUDE_CONFIG_DIR, dataRoot: agentsDataRoot(ctx.root) })); }
+    catch (err) { return `agents: unavailable - ${firstLine(err instanceof Error ? err.message : String(err))}`; }
 }
 
 // The table of eight rows, then the `agents:` line, then the lines pasted under it.

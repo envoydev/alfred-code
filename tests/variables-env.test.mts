@@ -428,7 +428,8 @@ test('env --for validate: the auto-compact row is unchanged where Claude Code is
 });
 
 // The agents rows: the catalog's own row, its enum check, and the stale `.cursor/.gitignore` note of validate.
-const AGENTS_ROW = { key: 'ALFRED_CODE_AGENTS', default: '', seed: false, what: 'which agents this project serves', validate: { type: 'enum', values: ['claude', 'cursor', 'claude,cursor'] } };
+// Read from the catalog at load, so a change to the shipped row (its enum, its flags) reaches these cases.
+const AGENTS_ROW = ((JSON.parse(fs.readFileSync(path.join(import.meta.dirname, '..', 'meta', 'environment.json'), 'utf8')) as { env: { key: string }[] }).env.find((r) => r.key === 'ALFRED_CODE_AGENTS')) as { key: string };
 const STACK_CURSOR_IGNORE = '# alfred-code: versioning local - nothing under .cursor is committed from this project\n*\n';
 const STALE_NOTE = "!! agents: .cursor/.gitignore is the stack's and Cursor is not served here (ALFRED_CODE_AGENTS) - /alfred-code:update removes it";
 function withAgents(variables: string[], cursorIgnore: string | null): Project

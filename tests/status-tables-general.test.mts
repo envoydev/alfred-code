@@ -9,6 +9,8 @@ import { parseSelection, renderAreas } from '../scripts/status-tables-command.mt
 import { generalLines, generalRows } from '../scripts/status-tables-general-rows.mts';
 import type { GeneralInput, PlansRead, WorkspaceRead } from '../scripts/status-tables-general-types.mts';
 import type { Runner } from '../scripts/variables-env.mts';
+import { agentsRow } from '../scripts/status-tables-general.mts';
+import type { Ctx } from '../scripts/status-tables-context.mts';
 
 const REPO = path.join(import.meta.dirname, '..');
 const STAMP = 'source: https://example.test/repo\nsha: 0123456789abcdef0123456789abcdef01234567\nversion: 3.25.0\nscope: project\ninitialised: 2026-09-24T10:00:00Z\n';
@@ -201,6 +203,14 @@ test('general fix 3: a failed workspace children call shows in the role row', ()
     assert.ok(out.includes('| workspace | child of .. (ws), gone: unavailable - failed - workspace: no tree - own 2, ignored 1 - load check clean 2026-10-25 |'), out);
     const slow: Runner = (argv, o) => (argv.some((a) => a.endsWith('workspace.js')) && argv.includes('children') ? { status: null, stdout: '', stderr: '' } : p.run(argv, o));
     assert.ok(renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: slow, env: acct(p) }).includes('child of .. (ws), gone: unavailable - timed out - own'));
+});
+
+test('general: an agents read that throws prints agents: unavailable and one line', () =>
+{
+    const p = project();
+    const boom = { root: p.root, env: { get CLAUDE_CONFIG_DIR(): string { throw new Error('the account folder is unreadable'); } } } as unknown as Ctx;
+    assert.strictEqual(agentsRow(boom), 'agents: unavailable - the account folder is unreadable');
+    assert.strictEqual(agentsRow({ root: p.root, env: { CLAUDE_CONFIG_DIR: path.join(p.root, 'acct') } } as unknown as Ctx), 'agents: claude,cursor (default - both)', 'a read that works is as before');
 });
 
 test('general: the agents line under the table', () =>

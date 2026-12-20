@@ -5,7 +5,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import { spawnRunner, type EnvRow } from '../scripts/variables-env.mts';
+import { ASKED_BY_AGENTS_ROW, spawnRunner, type EnvRow } from '../scripts/variables-env.mts';
+import { CLAUDE_NOT_SERVED } from '../stack/hooks/layout-variables.mts';
 import { configureView, validateView } from '../scripts/variables-env-view.mts';
 
 const row = (key: string, state: EnvRow['state'], o: Partial<EnvRow> = {}): EnvRow =>
@@ -205,6 +206,23 @@ test('configure view: an old name is an ask that moves the value; with a mode it
     assert.strictEqual(cells(out, 'ALFRED_CODE_HISTORY')[4], 'keep (recommended); change - the new value via Other', 'no answer the body never gave');
     assert.match(out, /ALFRED_CODE_SCORING\s+\| old name ALFRED_CODE_SCORER - the installer moves it on its next run; type \/alfred-code:mode:scoring on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\]/);
     assert.match(out, /^asks: 1 in 1 calls/m);
+});
+
+test('configure view: a notServed row is no ask and is reported under no question: with its reason', () =>
+{
+    const out = configureView(view([row('ALFRED_CODE_AUTO_COMPACT', 'ok', { value: '1', notServed: CLAUDE_NOT_SERVED }), row('ALFRED_CODE_AGENTS', 'ok', { value: 'cursor', notServed: ASKED_BY_AGENTS_ROW }), row('ALFRED_CODE_HISTORY', 'ok', { value: '3' })]));
+    assert.match(out, /^asks: 1 in 1 calls/m, 'only the served row asks');
+    assert.ok(!cells(out, 'ALFRED_CODE_AUTO_COMPACT').includes('keep (recommended); change - the new value via Other'));
+    assert.match(out, /^no question:$/m);
+    assert.match(out, /ALFRED_CODE_AUTO_COMPACT\s+\| Claude Code is not served here \(ALFRED_CODE_AGENTS\) - no question asked/);
+    assert.match(out, /ALFRED_CODE_AGENTS\s+\| asked by the agents row - no question asked/);
+});
+
+test('configure view: a renamed-from mode row that is not served keeps its old-name text', () =>
+{
+    const out = configureView(view([row('ALFRED_CODE_AUTO_COMPACT', 'renamed-from', { detail: 'ALFRED_CODE_OLD_COMPACT; mode /alfred-code:mode:auto-compact', value: '1', notServed: CLAUDE_NOT_SERVED, old: { key: 'ALFRED_CODE_OLD_COMPACT', value: '0', source: 'own' } })]));
+    assert.match(out, /Claude Code is not served here \(ALFRED_CODE_AGENTS\) - no question asked; old name ALFRED_CODE_OLD_COMPACT - the installer moves it on its next run; type \/alfred-code:mode:auto-compact on\|off/);
+    assert.match(out, /^asks: 0 in 0 calls/m);
 });
 
 test('configure view: each key\'s what is in the ask column and the notes close the output', () =>
