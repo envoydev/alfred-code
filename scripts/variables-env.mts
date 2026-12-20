@@ -11,6 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as layout from '../stack/hooks/layout.mts';
+import { claudeServed } from '../stack/hooks/mode-settings.mts';
 import * as variables from './install/variables.mts';
 import { BY_STACK_KEY } from './install/hooks-off-constants.mts';
 
@@ -29,7 +30,7 @@ export const spawnRunner: Runner = (argv, opts) =>
 export type EnvState = 'ok' | 'introduced' | 'probed' | 'workspace' | 'no-seed' | 'invalid' | 'renamed-from' | 'retired' | 'leftover' | 'mode' | 'group-off' | 'secret' | 'other';
 // `old` rides a renamed-from row: the old spelling with the value and source it is held at (presence only for a credential-shaped one),
 // which `status` lists as its own row. `extra` marks a key the catalog does not list. `fix` is the catalog's default and `groupOff` its off value, for the views.
-export interface EnvRow { key: string; state: EnvState; detail: string; value: string; source: string; ridesWith: string; what: string; old?: { key: string; value: string; source: string }; extra?: true; fix?: string; groupOff?: string }
+export interface EnvRow { key: string; state: EnvState; detail: string; value: string; source: string; ridesWith: string; what: string; notServed?: string; old?: { key: string; value: string; source: string }; extra?: true; fix?: string; groupOff?: string }
 
 interface Validate { type?: string; values?: string[]; min?: number; max?: number; off?: string; follow?: string }
 interface CatalogRow { key: string; default?: unknown; renamed_from?: string; seed?: boolean; group_off?: string; asked_with?: string; secret?: boolean; what?: string; validate?: Validate }
@@ -210,6 +211,9 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
         }
         return make('introduced');
     });
+
+    // Claude Code's own tuning: with Claude Code left out of ALFRED_CODE_AGENTS the configure walk asks no auto-compact question; the view reads the reason.
+    if (!claudeServed(root, env)) for (const row of out) if (MODE_COMMANDS[row.key] === 'auto-compact') row.notServed = layout.CLAUDE_NOT_SERVED;
 
     // The keys the catalog does not list (the installer's own hooks-off record is no row): a migration's retired key, a leftover path key, a credential-shaped key, or someone else's.
     const known = new Set<string>([...byKey.keys(), ...rows.flatMap((r) => (r.renamed_from ? [r.renamed_from] : [])), ...layout.VARIABLE_KEYS, ...Object.values(layout.OLD_KEYS), BY_STACK_KEY]);

@@ -55,7 +55,7 @@ export const NOW_NOTE = {
 } as const;
 /** The text of a row that is reported with no question. */
 export const REPORT_TEXT = {
-    mode: 'mode ', type: ' - type ', oldNameHead: 'old name ', oldNameMode: ' - the installer moves it on its next run; type ', probeTail: ' - nothing offered',
+    mode: 'mode ', type: ' - type ', oldNameHead: 'old name ', oldNameMode: ' - the installer moves it on its next run; type ', probeTail: ' - nothing offered', notServed: ' - no question asked',
 } as const;
 export const SECRET_LINE = 'secret: ';
 export const SECRET_JOIN = ' - ';

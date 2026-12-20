@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { envRows, formatEnv, invalidReason, spawnRunner, type EnvRow, type Runner } from '../scripts/variables-env.mts';
+import { configureView, validateView } from '../scripts/variables-env-view.mts';
 import { realLong, samePath } from '../scripts/test-paths.mts';
 import { putWorkspace } from './workspace-fixture.mts';
 
@@ -371,4 +372,48 @@ test('env: a row carries the catalog default as fix and its off value as groupOf
     const got = read(project(FULL));
     assert.deepStrictEqual([rowOf(got, 'ALFRED_CODE_HISTORY').fix, rowOf(got, 'ALFRED_CODE_HISTORY').groupOff], ['3', undefined]);
     assert.deepStrictEqual([rowOf(got, 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M').fix, rowOf(got, 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M').groupOff], ['400000', '0']);
+});
+
+// The catalog above has no auto-compact row; the next tests add the real one's shape (a mode key riding with the 1M row).
+const COMPACT_ROW = { key: 'ALFRED_CODE_AUTO_COMPACT', default: '', seed: false, asked_with: 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M', what: 'what a long session does at the trigger', validate: { type: 'enum', values: ['0', '1'] } };
+function withCompact(variables: string[]): Project
+{
+    const p = project(variables);
+    fs.writeFileSync(p.catalog, JSON.stringify({ ...CATALOG, env: [...CATALOG.env, COMPACT_ROW] }));
+    return p;
+}
+const NOT_SERVED = 'Claude Code is not served here (ALFRED_CODE_AGENTS)';
+
+test('env --for configure: no auto-compact ask where Claude Code is not served', () =>
+{   // .variables ALFRED_CODE_AGENTS=cursor -> no ask row names ALFRED_CODE_AUTO_COMPACT; the no-question block
+    // has a row for it naming 'Claude Code is not served here (ALFRED_CODE_AGENTS)'
+    const p = withCompact([...FULL, 'ALFRED_CODE_AGENTS=cursor']);
+    const out = configureView(read(p));
+    const [asks, quiet] = out.split('no question:');
+    assert.ok(quiet, 'the no-question block is printed');
+    assert.doesNotMatch(asks as string, /ALFRED_CODE_AUTO_COMPACT/, 'no ask row names the key');
+    assert.match(quiet, new RegExp(`ALFRED_CODE_AUTO_COMPACT\\s+\\| ${NOT_SERVED.replace(/[()]/g, '\\$&')}`));
+    // the same view through the CLI, which the walk runs
+    const got = spawnRunner([path.join(import.meta.dirname, '..', 'scripts', 'variables.js'), 'env', '--root', p.root, '--catalog', p.catalog, '--migrations', p.migrations, '--for', 'configure'],
+        { timeoutMs: 30000 });
+    assert.strictEqual(got.status, 0, got.stderr);
+    assert.match(got.stdout.split('no question:')[1] ?? '', /ALFRED_CODE_AUTO_COMPACT.*Claude Code is not served here/);
+});
+
+test('env --for configure: with Claude Code served the auto-compact row reads as before, for claude and for both', () =>
+{
+    for (const agents of [[], ['ALFRED_CODE_AGENTS=claude'], ['ALFRED_CODE_AGENTS=claude,cursor']])
+    {
+        const out = configureView(read(withCompact([...FULL, ...agents])));
+        assert.doesNotMatch(out, /not served/, agents.join());
+        assert.match(out, /ALFRED_CODE_AUTO_COMPACT\s+\| mode unset - type \/alfred-code:mode:auto-compact on\|off, alone on its line; nothing is written/, agents.join());
+    }
+});
+
+test('env --for validate: the auto-compact row is unchanged where Claude Code is not served', () =>
+{
+    const cursor = validateView(read(withCompact([...FULL, 'ALFRED_CODE_AGENTS=cursor'])));
+    const both = validateView(read(withCompact([...FULL])));
+    assert.strictEqual(cursor, both);
+    assert.doesNotMatch(cursor, /not served/);
 });

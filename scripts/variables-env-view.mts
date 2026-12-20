@@ -82,7 +82,7 @@ interface Ask { owner: EnvRow; members: EnvRow[] }
 function asksOf(rows: EnvRow[]): Ask[]
 {
     const byKey = new Map(rows.map((r) => [r.key, r]));
-    const askable = (r: EnvRow): boolean => (ASKABLE_STATES as readonly string[]).includes(r.state) && !isProbeFailure(r) && !modeOf(r.detail);
+    const askable = (r: EnvRow): boolean => !r.notServed && (ASKABLE_STATES as readonly string[]).includes(r.state) && !isProbeFailure(r) && !modeOf(r.detail);
     const rides = (r: EnvRow): boolean => r.ridesWith !== NONE && byKey.has(r.ridesWith) && r.state !== 'mode';
     const out: Ask[] = [];
     for (const row of rows)
@@ -136,7 +136,8 @@ function reportOf(rows: EnvRow[]): string[][]
     const out: string[][] = [];
     for (const r of rows)
     {
-        if (r.state === 'mode') out.push([r.key, `${REPORT_TEXT.mode}${shown(r.value)}${REPORT_TEXT.type}${usageOf(r.detail)}, ${MODE_WRITE_NOTE}`]);
+        if (r.notServed) out.push([r.key, `${r.notServed}${REPORT_TEXT.notServed}`]);
+        else if (r.state === 'mode') out.push([r.key, `${REPORT_TEXT.mode}${shown(r.value)}${REPORT_TEXT.type}${usageOf(r.detail)}, ${MODE_WRITE_NOTE}`]);
         else if (r.state === 'secret') out.push([r.key, r.value]);
         else if (r.state === 'renamed-from' && modeOf(r.detail))
             out.push([r.key, `${REPORT_TEXT.oldNameHead}${r.old?.key ?? ''}${REPORT_TEXT.oldNameMode}${usageOf(modeOf(r.detail))}`]);
