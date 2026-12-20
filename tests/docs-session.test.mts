@@ -491,6 +491,11 @@ test('git rm, git mv, Move-Item and Rename-Item of a source root or the folder a
     for (const command of ['Move-Item src src2', 'Move-Item -Path src -Destination src2', 'Rename-Item src src2', 'mi src x', 'Move-Item -Destination x -Path src/Api'])
       assert.ok(denied(r.hook(pre('PowerShell', { command }, sid()))), command);
     for (const command of ['git rm --cached -r src', 'git mv docs/a.md src', 'git rm docs/a.md', 'git mv -n src src2']) assert.ok(!blocked(r.hook(pre('Bash', { command }, sid()))), command);
+    // a comma list is an array of paths: each is a source (NEW-9)
+    for (const command of ['Move-Item -Path docs/a.md,src -Destination x', 'Move-Item -Path docs/a.md,src/Api/Orders/Refund.cs -Destination x', 'Remove-Item -Path docs/a.md,src -Recurse', 'Remove-Item docs/a.md,src/Api -Recurse', 'ri docs/a.md,src -r', 'mi docs/a.md,src x'])
+      assert.ok(denied(r.hook(pre('PowerShell', { command }, sid()))), command);
+    for (const command of ['Move-Item -Path docs/a.md,docs/b.md -Destination src', 'Remove-Item -Path docs/a.md,docs/b.md', 'Remove-Item docs/a.md,docs/b.md -Recurse'])
+      assert.ok(!blocked(r.hook(pre('PowerShell', { command }, sid()))), command);
     for (const command of ['Move-Item docs/a.md src', 'Move-Item -Path docs/a.md -Destination src', 'Rename-Item docs/a.md b.md']) assert.ok(!blocked(r.hook(pre('PowerShell', { command }, sid()))), command);
   } finally { r.rm(); }
 });

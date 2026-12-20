@@ -44,15 +44,17 @@ export const PS_VALUE_PARAMS = new Set(['value', 'encoding', 'itemtype', 'type',
 // The paths one PowerShell write names: every -Path-like value and every positional argument.
 function psTargets(words: string[]): string[] {
   const out: string[] = [];
+  // a comma list (`-Path a,b`) is an array of paths: each member is a target, and the word whole stays one too (a quoted name may hold a comma)
+  const add = (v: string) => { out.push(v); if (v.includes(',')) out.push(...v.split(',').filter(Boolean)); };
   for (let i = 0; i < words.length; i += 1) {
     const w = words[i];
     if (!w) continue;
-    if (!w.startsWith('-')) { out.push(w); continue; }
+    if (!w.startsWith('-')) { add(w); continue; }
     const colon = w.indexOf(':');
     const name = (colon === -1 ? w.slice(1) : w.slice(1, colon)).toLowerCase();
     const inline = colon === -1 ? null : w.slice(colon + 1);
     if (PS_PATH_PARAMS.has(name)) {
-      if (inline !== null) { if (inline) out.push(inline); } else if (i + 1 < words.length) { out.push(words[i + 1] as string); i += 1; }
+      if (inline !== null) { if (inline) add(inline); } else if (i + 1 < words.length) { add(words[i + 1] as string); i += 1; }
     } else if (PS_VALUE_PARAMS.has(name) && inline === null) {
       i += 1; // the parameter's value is data
     }
@@ -62,7 +64,7 @@ function psTargets(words: string[]): string[] {
 }
 // Move-Item and Rename-Item take their SOURCE away as `mv` does: the -Path-like value, else the first positional word (a destination or a new name is no source).
 const PS_MOVE = new Set(['move-item', 'mi', 'move', 'rename-item', 'rni', 'ren']);
-function psSource(words: string[]): string | undefined {
+function psSource(words: string[]): string | undefined {  // the word as written; the caller splits a comma list
   let first: string | undefined;
   for (let i = 0; i < words.length; i += 1) {
     const w = words[i] as string;
@@ -216,8 +218,8 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
     // the source of a move takes its whole tree away, as a git path or an `rm` does
     if (PS_MOVE.has(lower)) {
       const src = psSource(c.argv);
-      const hit = src === undefined ? undefined : out.slice(first).find((t) => t.raw === src);
-      if (hit) hit.covers = true;
+      const sources = src === undefined ? [] : [src, ...(src.includes(',') ? src.split(',') : [])];
+      for (const t of out.slice(first)) if (sources.includes(t.raw)) t.covers = true;
     }
   } else if (name === 'git') {
     // `git -C <dir> <mutating subcommand>` is a write to that dir even with no path argument; a `--work-tree` is the checkout it writes
