@@ -284,6 +284,21 @@ test('Claude Code left out (ALFRED_CODE_AGENTS=cursor): the hud skips with the s
     assert.strictEqual(planHud({ configDir: dir, platform: 'darwin', runtime: NODE }).item.state, 'missing');
 });
 
+// The data folder is the one the project's stamp names (an older install's moved root), as status and the library check read it - not the default `.alfred`.
+test('Claude Code gate: a saved ALFRED_CODE_AGENTS=cursor in the data root the stamp names skips the hud, and a note reads from there too', () =>
+{
+    const dir = account();
+    const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
+    fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.claude', 'alfred-code.stamp'), 'sha: abc\ndata-root: var/data\n');
+    fs.mkdirSync(path.join(root, 'var', 'data'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'var', 'data', '.variables'), 'ALFRED_CODE_AGENTS=cursor\n');
+    const plan = planHud({ configDir: dir, project: root, platform: 'darwin', runtime: NODE });
+    assert.deepStrictEqual(plan.item, { state: 'skip', detail: 'Claude Code is not served here (ALFRED_CODE_AGENTS)' });
+    fs.writeFileSync(path.join(root, 'var', 'data', '.variables'), 'ALFRED_CODE_AGENTS=Cursor\n');
+    assert.match(applyHud(planHud({ configDir: dir, project: root, platform: 'darwin', runtime: NODE })).lines[0] ?? '', /^!! agents: invalid - /);
+});
+
 // An exported ALFRED_CODE_AGENTS is no saved choice: the gate reads as the installer does (account folder and files), so the launch env cannot split them.
 test('Claude Code gate: an exported ALFRED_CODE_AGENTS=cursor with nothing saved still plans the write', () =>
 {

@@ -11,7 +11,7 @@ import { below, parts, readJsonFile, isRecord, hudInstall, expected, classify, c
 import { nodeOnPath, gitBash } from './hud-statusline-platform.mts';
 import { CATALOG, OWN_LAUNCHER_SHAS, LAUNCHER } from './hud-statusline-constants.mts';
 import { CLAUDE_NOT_SERVED } from '../stack/hooks/layout.mts';
-import { agentsNoteAt, claudeServedAt } from './install/agents-read.mts';
+import { agentsDataRoot, agentsNoteAt, claudeServedAt } from './install/agents-read.mts';
 
 // claude-hud's own setup route for the newest cached version: from 0.15.0 its one `hud` skill ('/hud replaces
 // /claude-hud:setup and /claude-hud:configure', CHANGELOG 0.15.0), which as a plugin skill answers to /claude-hud:hud
@@ -49,8 +49,8 @@ function runtimeCheck({ runtime, newest, runtimeVersion }: { runtime: string; ne
     };
 }
 
-// The choice as the installer reads it: only the account folder comes from the env, never an exported ALFRED_CODE_AGENTS.
-const claudeServed = (project: string, env: Env): boolean => claudeServedAt(project, { configDir: env.CLAUDE_CONFIG_DIR });
+// The choice as the installer reads it: only the account folder comes from the env, never an exported ALFRED_CODE_AGENTS; the data folder is the one the stamp names.
+const claudeServed = (project: string, env: Env): boolean => claudeServedAt(project, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot: agentsDataRoot(project) });
 
 export function resolveConfigDir({ flag, env = process.env }: { flag?: string | undefined; env?: Env }): string
 {
@@ -90,7 +90,7 @@ export function planHud({ configDir, project, platform = process.platform, env =
     const account = readDoc(accountFile);
     // A project that leaves Claude Code out gets no status line (the agent-targets gate); a read that throws serves it, as today.
     // The skipped plan reads as a claude-hud that is not installed, so applyHud prints its one skip line and writes nothing.
-    const said = project === undefined ? '' : agentsNoteAt(project, { configDir: env.CLAUDE_CONFIG_DIR });
+    const said = project === undefined ? '' : agentsNoteAt(project, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot: agentsDataRoot(project) });
     const agentsNote = said ? { agentsNote: said } : {};
     if (project !== undefined && !claudeServed(project, env))
     {

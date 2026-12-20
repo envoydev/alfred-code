@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 import * as brand from './brand.mts';
 import * as jsonFile from './json-file.mts';
 import { CLAUDE_NOT_SERVED } from '../../stack/hooks/layout.mts';
-import { agentsNoteAt, claudeServedAt } from './agents-read.mts';
+import { agentsDataRoot, agentsNoteAt, claudeServedAt } from './agents-read.mts';
 import type * as workspaceModule from './workspace.mts';
 
 const require = createRequire(import.meta.url);
@@ -139,7 +139,7 @@ export function autoUpdateState({ projectRoot = process.cwd(), env = process.env
     const notAsked = (why: string): NotAsked => ({ state: 'not-asked', why });
     // Claude Code's plugin system is the only reader of this flag: with Claude Code left out nothing is asked or written.
     // The choice is read as the installer reads it (an exported ALFRED_CODE_AGENTS is no saved value); an unreadable one serves Claude Code, as today.
-    if (!claudeServedAt(projectRoot, { configDir: env.CLAUDE_CONFIG_DIR })) return notAsked(CLAUDE_NOT_SERVED);
+    if (!claudeServedAt(projectRoot, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot: agentsDataRoot(projectRoot) })) return notAsked(CLAUDE_NOT_SERVED);
     const { layers, user, userFile, knownFile } = layersOf({ projectRoot, env, managedFile });
     const off = (source: Json) => OFF_ENV.find((k) => isSet(source[k]));
     // Claude Code's own switches, never a stack key: the launch env, then each settings file's `env` block.
@@ -193,7 +193,7 @@ export function autoUpdateState({ projectRoot = process.cwd(), env = process.env
 }
 
 // The line the CLI says first when the saved ALFRED_CODE_AGENTS is malformed: the gate reads it as both agents and the run goes on.
-export const agentsNote = ({ projectRoot = process.cwd(), env = process.env }: StateOptions = {}): string => agentsNoteAt(projectRoot, { configDir: env.CLAUDE_CONFIG_DIR });
+export const agentsNote = ({ projectRoot = process.cwd(), env = process.env }: StateOptions = {}): string => agentsNoteAt(projectRoot, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot: agentsDataRoot(projectRoot) });
 
 export function stateLine(s: AutoUpdateState): string
 {
