@@ -284,6 +284,15 @@ test('Claude Code left out (ALFRED_CODE_AGENTS=cursor): the hud skips with the s
     assert.strictEqual(planHud({ configDir: dir, platform: 'darwin', runtime: NODE }).item.state, 'missing');
 });
 
+// An exported ALFRED_CODE_AGENTS is no saved choice: the gate reads as the installer does (account folder and files), so the launch env cannot split them.
+test('Claude Code gate: an exported ALFRED_CODE_AGENTS=cursor with nothing saved still plans the write', () =>
+{
+    const dir = account();
+    const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
+    const env = { ...process.env, ALFRED_CODE_AGENTS: 'cursor' };
+    assert.strictEqual(planHud({ configDir: dir, project: root, platform: 'darwin', runtime: NODE, env }).item.state, 'missing');
+});
+
 test('the compact keys merge add-only: a user\'s expanded layout is kept and reported', () =>
 {
     const dir = account({ config: { lineLayout: 'expanded', display: { showCost: false } } });

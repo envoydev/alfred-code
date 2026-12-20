@@ -76,6 +76,12 @@ test('Claude Code left out (ALFRED_CODE_AGENTS=cursor): not asked with the share
     }
 });
 
+test('Claude Code gate: an exported ALFRED_CODE_AGENTS=cursor with nothing saved still asks', () =>
+{
+    const w = world({ known: KNOWN(), user: { theme: 'dark' } });
+    assert.strictEqual(au.autoUpdateState(opts(w, { ALFRED_CODE_AGENTS: 'cursor' })).state, 'ask');
+});
+
 test('registered with no choice anywhere: ask; a yes adds the entry with the known source verbatim, and a re-run writes nothing', () =>
 {
     const w = world({ known: KNOWN(), user: { theme: 'dark', enabledPlugins: { 'alfred-code@envoydev': true } } });

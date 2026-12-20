@@ -9,5 +9,14 @@ import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
 export const AGENTS_ASKED = 'agents-asked';
 
 /** The saved value as the run reads it: all layers, the account folder named by `configDir` (the reader's own default, `~/.claude`, when it is unset). */
-export const readAgents = (projectRoot: string, o: { dataRoot: string; configDir?: string | undefined }): AgentsRead =>
+export const readAgents = (projectRoot: string, o: { dataRoot?: string | undefined; configDir?: string | undefined }): AgentsRead =>
     agentsOf(projectRoot, { env: o.configDir ? { CLAUDE_CONFIG_DIR: o.configDir } : {}, dataRoot: o.dataRoot });
+
+/**
+ * Whether Claude Code is served, read the way the installer reads it - the account folder and the files, never the launch env's own
+ * ALFRED_CODE_AGENTS, so a script's gate cannot split from the install's. A read that throws serves Claude Code, as today.
+ */
+export function claudeServedAt(projectRoot: string, o: { dataRoot?: string | undefined; configDir?: string | undefined } = {}): boolean
+{
+    try { return readAgents(projectRoot, o).claude; } catch { return true; }
+}

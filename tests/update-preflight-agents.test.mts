@@ -6,6 +6,7 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { putWorkspace } from './workspace-fixture.mts';
 import { run, scaffold } from './update-preflight-fixture.mts';
+import { claudeServedAt } from '../scripts/install/agents-read.mts';
 
 // `preflight({ variables, told })` lays a stamped project - `variables` the ALFRED_CODE_AGENTS value or null, `told` the
 // stamp's told-tracked entries - runs --snapshot with no stack env, and returns stdout.
@@ -77,4 +78,31 @@ test('preflight: a workspace child reads the root\'s value, and the account sett
     assert.match(inherited({ at: 'root', value: 'cursor' }), /^agents: cursor \(saved\)$/m);
     assert.match(inherited({ at: 'root', value: 'vscode' }), /^agents: absent, not asked\n!! ALFRED_CODE_AGENTS is 'vscode'/m);
     assert.match(inherited({ at: 'account', value: 'cursor' }), /^agents: cursor \(saved\)$/m);
+});
+
+// The name line's `update=agents-only` gate reads as the installer does: an exported value with nothing saved leaves the ask.
+test('preflight: an exported ALFRED_CODE_AGENTS=cursor with nothing saved leaves the name ask (update=ask, not agents-only)', () =>
+{
+    const s = scaffold({ settings: { env: {} }, stamp: 'sha: aaa111\nversion: 0.2.60\n' });
+    fs.writeFileSync(path.join(s.install, 'CLAUDE.md'), '# team\n');
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: path.join(s.install, 'no-account'), ALFRED_CODE_AGENTS: 'cursor' };
+    for (const out of [run(['--snapshot', s.snap, '--root', s.install, '--fixture', s.fixtureFile], env).out, run(['--offers', '--root', s.install], env).out])
+        assert.doesNotMatch(out, /update=agents-only/, out);
+});
+
+test('claudeServedAt: the saved value decides, an exported one does not, and a read that throws serves Claude Code', () =>
+{
+    const s = scaffold({ settings: { env: {} }, stamp: 'sha: aaa111\nversion: 0.2.60\n' });
+    const account = path.join(s.install, 'no-account');
+    const before = process.env.ALFRED_CODE_AGENTS;
+    process.env.ALFRED_CODE_AGENTS = 'cursor';
+    try
+    {
+        assert.strictEqual(claudeServedAt(s.install, { configDir: account }), true, 'an exported value is no saved choice');
+        fs.mkdirSync(path.join(s.install, '.alfred'), { recursive: true });
+        fs.writeFileSync(path.join(s.install, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=cursor\n');
+        assert.strictEqual(claudeServedAt(s.install, { configDir: account }), false);
+        assert.strictEqual(claudeServedAt(undefined as unknown as string), true, 'a throwing read serves Claude Code');
+    }
+    finally { if (before === undefined) delete process.env.ALFRED_CODE_AGENTS; else process.env.ALFRED_CODE_AGENTS = before; }
 });

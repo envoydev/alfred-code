@@ -100,7 +100,6 @@ import { stampFile as stampIn } from './install/brand.mts';
 // Ahead of every module below: the prelude applies the project's variables to process.env as it loads.
 import { blockingStdio } from '../stack/hooks/hook-prelude.mts';
 import { variablesOf } from '../stack/hooks/layout.mts';
-import { claudeServed } from '../stack/hooks/mode-settings.mts';
 import { DATA_ROOT_DEFAULT, dataRootOf } from '../stack/mcp/data-root.mts';
 import { isUnattended } from './init-plan-command.mts';
 import * as docsLib from './install/docs.mts';
@@ -110,7 +109,7 @@ import * as selection from './install/selection.mts';
 import * as settingsLib from './install/settings.mts';
 import { versionTag } from './install/source.mts';
 import * as stampLib from './install/stamp-command.mts';
-import { AGENTS_ASKED, readAgents } from './install/agents-read.mts';
+import { AGENTS_ASKED, claudeServedAt, readAgents } from './install/agents-read.mts';
 import * as ws from './install/workspace.mts';
 import type { Migration, Settings, Renamed, Inventory } from './update-preflight-types.mts';
 import { arg, readJson } from './update-preflight-io.mts';
@@ -263,6 +262,8 @@ function runLogMode(logFile: string): void
 // The data root this run reads, through the one reader: `.alfred`, or an older install's folder until the update moves it.
 // The docs-move ask plans against that folder, where the docs sit now, and names `.alfred/docs`, where the run lands them.
 const dataRootNow = (root: string, stampFile?: string) => dataRootOf({ projectDir: path.resolve(root), stampFile }).root;
+// The agents gate of the name line, read as the installer reads it (`agents:` line below): never from an exported ALFRED_CODE_AGENTS.
+const claudeServed = (root: string, stampFile?: string): boolean => claudeServedAt(path.resolve(root), { configDir: process.env.CLAUDE_CONFIG_DIR, dataRoot: dataRootNow(root, stampFile) });
 
 function docsMoveLine({ root, claudeDir, stampFile }: { root: string; claudeDir: string; stampFile: string }): string
 {
@@ -345,7 +346,7 @@ export function instructionsFacts(root: string, stampArg?: string): string[]
 {
     const { accountDir, stampFile } = installPaths(root, stampArg);
     if (accountDir) return [];
-    return [seeds.instructionsLine(path.resolve(root)), seeds.instructionsFileLine(path.resolve(root), stampLib.readInstructionsAnswer(stampFile), claudeServed(path.resolve(root)))];
+    return [seeds.instructionsLine(path.resolve(root)), seeds.instructionsFileLine(path.resolve(root), stampLib.readInstructionsAnswer(stampFile), claudeServed(root, stampFile))];
 }
 
 function main(): void
@@ -379,7 +380,7 @@ function main(): void
     {
         if (accountDir) return;
         console.log(docsMoveLine({ root, claudeDir, stampFile }));
-        console.log(seeds.instructionsFileLine(path.resolve(root), stampLib.readInstructionsAnswer(stampFile), claudeServed(path.resolve(root))));
+        console.log(seeds.instructionsFileLine(path.resolve(root), stampLib.readInstructionsAnswer(stampFile), claudeServed(root, stampFile)));
         const both = ws.instructionsBothLine(ws.instructionsBothState({ projectRoot: path.resolve(root), env: process.env, ...ws.accountPaths(process.env) }));
         if (both) console.log(both);
         const ask = fs.existsSync(stampFile) ? ws.roleAsk(path.resolve(root), { env: process.env, when: 'update' }) : null;
@@ -459,7 +460,7 @@ function main(): void
     if (!accountDir)
     {
         console.log(docsMoveLine({ root, claudeDir, stampFile }));
-        console.log(seeds.instructionsFileLine(path.resolve(root), stampLib.readInstructionsAnswer(stampFile), claudeServed(path.resolve(root))));
+        console.log(seeds.instructionsFileLine(path.resolve(root), stampLib.readInstructionsAnswer(stampFile), claudeServed(root, stampFile)));
         // D5 (workspace layering): a joined child with a CLAUDE.md on its path, asked once per account.
         const both = ws.instructionsBothLine(ws.instructionsBothState({ projectRoot: path.resolve(root), env: process.env, ...ws.accountPaths(process.env) }));
         if (both) console.log(both);

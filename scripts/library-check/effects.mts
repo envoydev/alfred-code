@@ -13,7 +13,7 @@ import * as selection from '../install/selection.mts';
 import { loadManifest } from '../install/manifest.mts';
 import * as jsonFile from '../install/json-file.mts';
 import { stampFile } from '../install/brand.mts';
-import { agentsOf } from '../../stack/hooks/layout-variables.mts';
+import { claudeServedAt } from '../install/agents-read.mts';
 import { layoutRows } from './layout-rows.mts';
 import type { DenyFact, ExcludeFacts, LayoutRow, LinkFacts, RuleFacts } from './layout-rows.mts';
 import { KIND, FILE, EXCLUDES_KEY, MARKDOWN_EXTENSION } from './constants.mts';
@@ -188,8 +188,8 @@ export function layoutOf({ project, source, own, stamp, env }: LayoutInput): Lay
     const recorded = stampLib.readLinks(own);
     const roots = chainRoots(project);
     const common = { project, own, library: stamp, picks, recorded };
-    // The saved choice as the installer reads it (a bad value reads as both), from the same minimal env.
-    const claudeServed = agentsOf(project, { env }).claude;
+    // The saved choice as the installer reads it (a bad value reads as both; a read that throws serves Claude Code).
+    const claudeServed = claudeServedAt(project, { configDir: env.CLAUDE_CONFIG_DIR });
     return layoutRows({
         rules: ruleFacts({ ...common, roots, switchedOn, claudeServed }),
         links: { skills: linkFacts({ ...common, kind: KIND.skills }, 'skill'), agents: linkFacts({ ...common, kind: KIND.agents }, 'agent') },

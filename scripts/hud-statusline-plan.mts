@@ -10,7 +10,8 @@ import type { CachedVersion, RuntimeMiss, Env, JsonObject, PlannedTarget, PlanOp
 import { below, parts, readJsonFile, isRecord, hudInstall, expected, classify, catalogEntry } from './hud-statusline-classify.mts';
 import { nodeOnPath, gitBash } from './hud-statusline-platform.mts';
 import { CATALOG, OWN_LAUNCHER_SHAS, LAUNCHER } from './hud-statusline-constants.mts';
-import { agentsOf, CLAUDE_NOT_SERVED } from '../stack/hooks/layout.mts';
+import { CLAUDE_NOT_SERVED } from '../stack/hooks/layout.mts';
+import { claudeServedAt } from './install/agents-read.mts';
 
 // claude-hud's own setup route for the newest cached version: from 0.15.0 its one `hud` skill ('/hud replaces
 // /claude-hud:setup and /claude-hud:configure', CHANGELOG 0.15.0), which as a plugin skill answers to /claude-hud:hud
@@ -48,10 +49,8 @@ function runtimeCheck({ runtime, newest, runtimeVersion }: { runtime: string; ne
     };
 }
 
-function claudeServed(project: string, env: Env): boolean
-{
-    try { return agentsOf(project, { env }).claude; } catch { return true; }
-}
+// The choice as the installer reads it: only the account folder comes from the env, never an exported ALFRED_CODE_AGENTS.
+const claudeServed = (project: string, env: Env): boolean => claudeServedAt(project, { configDir: env.CLAUDE_CONFIG_DIR });
 
 export function resolveConfigDir({ flag, env = process.env }: { flag?: string | undefined; env?: Env }): string
 {
