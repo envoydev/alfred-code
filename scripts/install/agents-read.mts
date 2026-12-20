@@ -2,15 +2,29 @@
 // imports, so the installer step and the update preflight call ONE read with the same arguments: the chain (a workspace root,
 // the account's settings.json) and the files, as the run serves them.
 
+import fs from 'node:fs';
+import path from 'node:path';
 import { agentsOf } from '../../stack/hooks/layout-variables.mts';
+import { dataRootOf } from '../../stack/mcp/data-root.mts';
 import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
 
-/** The stamp's `told-tracked` entry for a team value that held against a differing `--agents`. */
+/** The stamp's `told-tracked` entry for a team value that held against any `--agents`, equal or differing. */
 export const AGENTS_ASKED = 'agents-asked';
 
 /** The saved value as the run reads it: all layers, the account folder named by `configDir` (the reader's own default, `~/.claude`, when it is unset). */
 export const readAgents = (projectRoot: string, o: { dataRoot?: string | undefined; configDir?: string | undefined }): AgentsRead =>
     agentsOf(projectRoot, { env: o.configDir ? { CLAUDE_CONFIG_DIR: o.configDir } : {}, dataRoot: o.dataRoot });
+
+/**
+ * The data folder the agents read looks in: `.alfred`, or the root the project's stamp names (an older install's folder until
+ * an update moves it) - the same reader the status block and the update preflight use, so `variables.js agents`, the
+ * configure view and the status line cannot read different `.variables` files.
+ */
+export function agentsDataRoot(projectRoot: string): string
+{
+    const stamp = path.join(projectRoot, '.claude', 'alfred-code.stamp');
+    return dataRootOf({ projectDir: projectRoot, stampFile: fs.existsSync(stamp) ? stamp : undefined }).root;
+}
 
 /**
  * Whether Claude Code is served, read the way the installer reads it - the account folder and the files, never the launch env's own

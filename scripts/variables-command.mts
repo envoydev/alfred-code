@@ -8,7 +8,8 @@
 //   node scripts/variables.js agents --root <dir>   (the saved agents choice as the installer reads it, then whether a .cursor folder is there)
 //   node scripts/variables.js env --root <dir> --catalog <environment.json> --migrations <migrations.json> [--for validate|configure]   (each catalog row's state; --for prints a walk's rows)
 //
-// set exits 1 when a pair is refused (the key is named, never the value), 2 on a bad call, 3 when git docs versioning
+// set exits 1 when a pair is refused (the key is named, never the value - a bad ALFRED_CODE_AGENTS shows as layout-variables.mts shownAgents
+// gives it: letters, commas and spaces up to 40 characters quoted, any other value by its length), 2 on a bad call, 3 when git docs versioning
 // meets docs git ignores and no way out was picked (--track-docs un-ignores the docs folder alone, --anyway sets as before).
 import { existsSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -16,7 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as layoutLib from '../stack/hooks/layout.mts';
 import { AGENTS_KEY, agentsLine, parseAgents } from '../stack/hooks/layout-variables.mts';
-import { readAgents } from './install/agents-read.mts';
+import { agentsDataRoot, readAgents } from './install/agents-read.mts';
 import * as variablesLib from './install/variables.mts';
 import * as stamp from './install/stamp-command.mts';
 import { envRows, formatEnv } from './variables-env.mts';
@@ -142,7 +143,7 @@ export function main(env: NodeJS.ProcessEnv = process.env): number
     if (args.cmd === 'agents')
     {
         // Read-only: the one read the installer makes (`readAgents`), so a walk shows what an install or an update will read.
-        console.log(agentsLine(readAgents(args.root, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot: variables.rootOf(args.root) })));
+        console.log(agentsLine(readAgents(args.root, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot: agentsDataRoot(args.root) })));
         console.log(`cursor-folder: ${isDirectory(path.join(args.root, '.cursor')) ? 'yes' : 'no'}`);
         return 0;
     }

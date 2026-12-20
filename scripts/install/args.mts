@@ -11,7 +11,7 @@
 // versioning from the absent-only seed. Collapsing that into a default here would silently overwrite a project's own
 // answer on every update.
 
-import { parseAgents } from '../../stack/hooks/layout.mts';
+import { parseAgents, shownAgents } from '../../stack/hooks/layout.mts';
 import { ASIDE_LINE } from './move-aside-constants.mts';
 
 interface EnumSpec { values: string[]; text: string }
@@ -255,7 +255,7 @@ export function parseArgs(argv: string[]): ParsedArgs
     {
         if (out.action === 'uninstall') fail('--agents is install\'s and update\'s answer - uninstall removes what the stamp records whatever the value');
         const read = parseAgents(out.agents);
-        if (read.error !== '' || !read.saved) fail(`--agents takes claude, cursor or claude,cursor (got '${out.agents}')`);
+        if (read.error !== '' || !read.saved) fail(`--agents takes claude, cursor or claude,cursor (got ${shownAgents(out.agents)})`);
     }
     if (out.memoryCopy && !out.memory) fail('--memory-copy goes with --memory - it copies the old memory files into the place that answer picks');
     // The entries update's docs-root ask named as the team's own (docs.docsMovePlan `leave`): top-level names, a folder's

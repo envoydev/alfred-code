@@ -8,7 +8,7 @@ import { AGENTS_DEFAULT, AGENTS_KEY, parseAgents, CLAUDE_NOT_SERVED } from '../.
 import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
 import { readAgents } from './agents-read.mts';
-import { plain } from './alfred-code-steps.mts';
+import { log, plain } from './alfred-code-steps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
 import type { ParsedArgs } from './args.mts';
 
@@ -18,8 +18,15 @@ export const TUNING_LEFT = 'tuning-left:claude';
 
 export const choiceLine = (c: AgentsChoice): string => `agents: ${c.value} (${c.source})`;
 
-// The place a saved value was read from, as a reader of the refusal can open it ('own' is the project's .variables).
-const placeOf = (read: AgentsRead, dataRoot: string): string => (read.from === 'own' ? `${dataRoot}/.variables` : read.from);
+// The place a saved value was read from, as a reader of the refusal can open it ('own' is the project's .variables; 'env' is a
+// layer of settings.json files, since the installer's read holds no launch env; the other names are a workspace member's).
+const placeOf = (read: AgentsRead, dataRoot: string): string =>
+{
+    if (read.from === 'own') return `${dataRoot}/.variables`;
+    if (read.from === 'env') return '.claude/settings.json or the account settings.json (env)';
+    if (read.from === 'settings.local.json') return '.claude/settings.local.json';
+    return read.from;
+};
 const inPlace = (read: AgentsRead, dataRoot: string): string => (read.from === '' ? '' : ` (in ${placeOf(read, dataRoot)})`);
 
 /**
@@ -42,13 +49,13 @@ export function chooseAgents(o: { flag: string; saved: AgentsRead; scope: string
 {
     const flag = o.flag ? parseAgents(o.flag) : null;
     const lines: string[] = [];
-    // A flag the team's file holds is never written: a differing one is said, an equal one needs no line (the team's value already serves,
+    // A flag the team's file holds, equal or differing, is never written: a differing one is said, an equal one needs no line (the team's value already serves,
     // and a copy in settings.local.json would pin this developer to it). Both leave the mark, so the guided update does not ask again.
     const dropped = Boolean(flag) && o.scope === 'local' && o.tracked;
     if (dropped && (o.team.error !== '' || flag!.value !== o.team.value))
     {
-        const reads = o.team.error !== '' ? o.team.error : o.team.saved ? o.team.value : `nothing (read as ${AGENTS_DEFAULT})`;
-        lines.push(`  !! variables: ${AGENTS_KEY} - .variables is tracked here and the chain reads ${reads}; change it with the team (no .variables.local yet)`);
+        const reads = o.team.error !== '' ? `holds an invalid value (${o.team.error})` : `reads ${o.team.saved ? o.team.value : `nothing (read as ${AGENTS_DEFAULT})`}`;
+        lines.push(`  !! variables: ${AGENTS_KEY} - .variables is tracked here and the chain ${reads}; change it with the team (no .variables.local yet)`);
     }
     const read = flag && !dropped ? flag : o.saved;
     const source: AgentsChoice['source'] = flag && !dropped ? '--agents' : o.saved.saved ? 'saved' : 'default - both';
@@ -66,7 +73,7 @@ export function agentsStep(ctx: InstallerContext): void
     // run serves - the whole chain's (a workspace root, settings.local.json), as the layers' variables step reads it.
     const held = ctx.args.scope === 'local' && ctx.args.agents !== '' && fs.existsSync(file) && variables.heldByGit(file);
     const { choice, lines } = chooseAgents({ flag: ctx.args.agents, saved, scope: ctx.args.scope, tracked: held, team: saved });
-    for (const line of lines) plain(ctx, line);
+    for (const line of lines) log(ctx, line);
     ctx.agents = choice;
     // The mark: a team value held against a differing flag, so the guided update does not ask the project again.
     ctx.agentsAsked = choice.dropped;
@@ -76,7 +83,7 @@ export function agentsStep(ctx: InstallerContext): void
     if (!choice.claude && ctx.args.autoCompact)
     {
         plain(ctx, `auto-compact: ${CLAUDE_NOT_SERVED} - --auto-compact not applied`);
-        ctx.args.autoCompact = undefined as unknown as string;
+        ctx.args.autoCompact = '';
         ctx.compactHeld = true;
     }
     plain(ctx, choiceLine(choice));

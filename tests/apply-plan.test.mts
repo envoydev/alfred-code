@@ -152,7 +152,7 @@ test('plan: each answer flag reaches the argv', () =>
 
 test('plan: each flag alone is a change that runs the installer', () =>
 {
-    for (const over of [{ scopeOf: ['x=global'] }, { docsVersioning: 'git' }, { instructionsFile: 'claude' }, { instructionsAt: 'root' }, { memory: 'docs' }, { seatsRoute: 'copy' }, { agents: 'cursor' }] as Partial<Answers>[])
+    for (const over of [{ scopeOf: ['x=global'] }, { docsVersioning: 'git' }, { instructionsFile: 'claude' }, { instructionsAt: 'root' }, { memory: 'docs' }, { seatsRoute: 'copy' }] as Partial<Answers>[])
         assert.ok(run(setup(['a'], ['a']), over)[0]?.startsWith('run: '), JSON.stringify(over));
 });
 
@@ -165,8 +165,15 @@ test('plan: --agents makes the run and rides the run line', () =>
 
 test('plan: a bad --agents list is refused with the installer\'s text, one line, nothing printed', () =>
 {
-    for (const bad of ['Cursor', 'claude, cursor', 'cursor,claude', 'claude,', 'claude,claude', '', 'x; rm -rf ~'])
-        assert.throws(() => run(setup(['a'], ['a']), { agents: bad }), new RegExp(`^Error: --agents takes claude, cursor or claude,cursor \\(got '${bad.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'\\)$`), bad);
+    // A value of letters, commas and spaces up to 40 characters is quoted; any other shows by its length, so no free text is echoed.
+    const shown = (bad: string): string => (/^[A-Za-z, ]{0,40}$/.test(bad) ? `'${bad}'` : `(${bad.length} chars)`);
+    for (const bad of ['Cursor', 'claude, cursor', 'cursor,claude', 'claude,', 'claude,claude', '', 'x; rm -rf ~', 'claude\ncursor'])
+    {
+        const s = setup(['a'], ['a']);
+        assert.throws(() => run(s, { agents: bad }), (err: Error) => err.message === `--agents takes claude, cursor or claude,cursor (got ${shown(bad)})` && !err.message.includes('\n'), JSON.stringify(bad));
+        assert.ok(!fs.existsSync(s.opts.deltaOut), `${JSON.stringify(bad)}: the refusal came before the delta file was written`);
+    }
+    assert.throws(() => run(setup(['a'], ['a']), { agents: 'x; rm -rf ~' }), /\(got \(11 chars\)\)$/);
 });
 
 test('plan: kept-for-child removes that --drop', () =>

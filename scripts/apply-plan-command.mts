@@ -18,7 +18,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { parseAgents } from '../stack/hooks/layout.mts';
+import { parseAgents, shownAgents } from '../stack/hooks/layout.mts';
 import { delta } from './derive-state-command.mts';
 import { instructionsFacts } from './update-preflight-command.mts';
 import { applyAccepted, parseAccepted } from './apply-plan/final.mts';
@@ -89,7 +89,7 @@ export function plan(opts: PlanOptions): { lines: string[] }
     if (answers.agents !== undefined)
     {
         const read = parseAgents(answers.agents);
-        if (read.error !== '' || !read.saved) throw new Error(`--agents takes claude, cursor or claude,cursor (got '${answers.agents}')`);
+        if (read.error !== '' || !read.saved) throw new Error(`--agents takes claude, cursor or claude,cursor (got ${shownAgents(answers.agents)})`);
     }
     const installed = readJson('installed', opts.installed) as Parameters<typeof delta>[0]['installed'];
     const picked = readJson('picked', opts.picked) as Parameters<typeof delta>[0]['picked'];

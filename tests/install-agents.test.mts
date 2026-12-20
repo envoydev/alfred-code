@@ -5,6 +5,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { POSIX_ONLY, seedRun, treeHash } from '../scripts/seed-sandbox.mts';
+import type { SeedRunOptions } from '../scripts/seed-sandbox.mts';
 import { parseAgents } from '../stack/hooks/layout-variables.mts';
 import { chooseAgents } from '../scripts/install/agents-step.mts';
 
@@ -20,8 +21,9 @@ const stampLine = (repo: string, key: string): string =>
 };
 interface Seen { vars: string; answered: string; told: string; local: string }
 const seen = (repo: string): Seen => ({ vars: vars(repo), answered: stampLine(repo, 'answered-env'), told: stampLine(repo, 'told-tracked'), local: readOr(path.join(repo, '.claude', 'settings.local.json')) });
-const run = <R = Seen,>(steps: string[], opts: Record<string, unknown> = {}) =>
-    seedRun<R, Seen>(steps, SEL, { inspect: seen, each: seen, ...opts } as unknown as Parameters<typeof seedRun<R, Seen>>[2]);
+// `inspect` reads a Seen unless a case passes its own reader (then R is what it returns).
+const run = <R = Seen,>(steps: string[], opts: SeedRunOptions<R, Seen> = {}) =>
+    seedRun<R, Seen>(steps, SEL, { inspect: seen as unknown as (repo: string) => R, each: seen, ...opts });
 // A `prepare` that writes .alfred/.variables with ALFRED_CODE_AGENTS=<value>; `tracked` also commits it in the project's repo.
 const plant = (repo: string, value: string): void =>
 {
@@ -109,7 +111,7 @@ test('agents: a garbage --agents is refused and writes nothing', POSIX_ONLY, () 
 test('agents: local scope with a tracked .variables drops a differing --agents and writes the mark', POSIX_ONLY, () =>
 {
     const r = run(['install'], { prepare: tracked('claude'), args: ['--scope', 'local', '--agents', 'cursor'] });
-    assert.match(r.out, /^ {2}!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads claude; change it with the team \(no \.variables\.local yet\)$/m);
+    assert.match(r.out, /^==> {3}!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads claude; change it with the team \(no \.variables\.local yet\)$/m);
     assert.match(r.result.vars, /^ALFRED_CODE_AGENTS=claude$/m);
     assert.match(r.out, /^agents: claude \(saved\)$/m);
     assert.match(r.result.told, /\bagents-asked\b/);
@@ -124,7 +126,7 @@ test('agents: a garbage team value at local scope is named by its error in the d
 {
     const r = run(['install'], { prepare: tracked('vscode'), args: ['--scope', 'local', '--agents', 'cursor'] });
     assert.match(r.result.told, /\bagents-asked\b/);
-    assert.match(r.out + r.err, /!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads ALFRED_CODE_AGENTS is 'vscode' - it takes claude, cursor or claude,cursor; change it with the team/);
+    assert.match(r.out + r.err, /!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and the chain holds an invalid value \(ALFRED_CODE_AGENTS is 'vscode' - it takes claude, cursor or claude,cursor\); change it with the team/);
     assert.doesNotMatch(r.out + r.err, /the chain reads claude,cursor/);
 });
 test('agents: the same value at local scope with a tracked .variables writes nothing - no line, no per-developer pin - and the mark', POSIX_ONLY, () =>
@@ -153,10 +155,27 @@ const settingsLocal = (value: string) => (repo: string): void =>
     fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
     fs.writeFileSync(path.join(repo, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_AGENTS: value } }));
 };
+test('agents: a garbage value in .claude/settings.json is refused naming that file', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { failOk: true, prepare: (repo: string) =>
+    {
+        fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
+        fs.writeFileSync(path.join(repo, '.claude', 'settings.json'), JSON.stringify({ env: { ALFRED_CODE_AGENTS: 'vscode' } }));
+    } });
+    assert.strictEqual(r.code, 1);
+    assert.match(r.err, /ALFRED_CODE_AGENTS is 'vscode' .* \(in \.claude\/settings\.json or the account settings\.json \(env\)\);/);
+    assert.doesNotMatch(r.err, /\(in env\)/);
+});
+test('agents: a garbage value in settings.local.json is refused naming .claude/settings.local.json', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { failOk: true, prepare: settingsLocal('vscode') });
+    assert.strictEqual(r.code, 1);
+    assert.match(r.err, /ALFRED_CODE_AGENTS is 'vscode' .* \(in \.claude\/settings\.local\.json\);/);
+});
 test('agents: a git that cannot answer holds the tracked .variables as the team\'s - the flag is dropped, the file unchanged', POSIX_ONLY, () =>
 {
     const r = run(['install'], { prepare: tracked('claude'), args: ['--scope', 'local', '--agents', 'cursor'], tools: { git: GIT_UNSURE } });
-    assert.match(r.out, /^ {2}!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads claude; change it with the team/m);
+    assert.match(r.out, /^==> {3}!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads claude; change it with the team/m);
     assert.match(r.result.vars, /^ALFRED_CODE_AGENTS=claude$/m);
     assert.doesNotMatch(r.result.vars, /cursor/);
     assert.match(r.result.told, /\bagents-asked\b/);
@@ -178,7 +197,7 @@ test('agents: a tracked .variables with no key keeps a chain value - the same fl
 test('agents: a tracked .variables with no key and a differing chain value names the chain value in the drop line', POSIX_ONLY, () =>
 {
     const r = run(['install'], { prepare: (repo: string) => { tracked('claude')(repo); settingsLocal('claude')(repo); fs.writeFileSync(path.join(repo, '.alfred', '.variables'), '# team\n'); }, args: ['--scope', 'local', '--agents', 'cursor'] });
-    assert.match(r.out, /^ {2}!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads claude; change it with the team/m);
+    assert.match(r.out, /^==> {3}!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads claude; change it with the team/m);
     assert.match(r.out, /^agents: claude \(saved\)$/m);
     assert.match(r.result.told, /\bagents-asked\b/);
 });
@@ -193,7 +212,7 @@ const TABLE: [string, string, boolean, string, string, string, boolean, string |
     ['cursor', '',        true,  'local',   'claude,cursor', 'default - both', true,  'the chain reads nothing (read as claude,cursor)'],
     ['cursor', 'claude',  false, 'local',   'cursor',        '--agents',       false, null],
     ['cursor', 'claude',  true,  'project', 'cursor',        '--agents',       false, null],
-    ['cursor', 'vscode',  true,  'local',   'claude,cursor', 'saved',          true,  "the chain reads ALFRED_CODE_AGENTS is 'vscode' - it takes claude, cursor or claude,cursor"],
+    ['cursor', 'vscode',  true,  'local',   'claude,cursor', 'saved',          true,  "the chain holds an invalid value (ALFRED_CODE_AGENTS is 'vscode' - it takes claude, cursor or claude,cursor)"],
     ['',       'vscode',  true,  'local',   'claude,cursor', 'saved',          false, null],
 ];
 test('chooseAgents: the table', () =>

@@ -20,7 +20,7 @@ import * as rt from './install/runtime.mts';  // R105: every external command th
 type EnvOverrides = Record<string, string | undefined>;
 // A step's flags: a list, or a function of (repo, work) for flags built from an earlier step.
 type StepArgs = string[] | ((repo: string, work: string) => string[]);
-interface SeedRunOptions<Result, Step>
+export interface SeedRunOptions<Result, Step>
 {
     plugins?: string;
     env?: EnvOverrides | EnvOverrides[];

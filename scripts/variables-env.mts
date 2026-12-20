@@ -12,7 +12,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as layout from '../stack/hooks/layout.mts';
 import { AGENTS_KEY, CURSOR_NOT_SERVED } from '../stack/hooks/layout-variables.mts';
-import { readAgents } from './install/agents-read.mts';
+import { agentsDataRoot, readAgents } from './install/agents-read.mts';
 import { FOLDER, IGNORE_FILE } from './install/agent-folders/constants.mts';
 import { isStackText } from './install/agent-folders/plan.mts';
 import * as variables from './install/variables.mts';
@@ -220,7 +220,7 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
 
     // Claude Code's own tuning: with Claude Code left out of ALFRED_CODE_AGENTS the configure walk asks no auto-compact question; the view reads the reason.
     // One read of the choice, the installer's (`readAgents`); a malformed value reads as both here and shows as the catalog's INVALID row.
-    const agents = readAgents(root, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot: variables.rootOf(root) });
+    const agents = readAgents(root, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot: agentsDataRoot(root) });
     if (!agents.claude) for (const row of out) if (MODE_COMMANDS[row.key] === 'auto-compact') row.notServed = layout.CLAUDE_NOT_SERVED;
     // The agents choice has its own ask row in the configure walk (the installer writes the answer), so the catalog row asks nothing.
     for (const row of out) if (row.key === AGENTS_KEY) row.notServed = ASKED_BY_AGENTS_ROW;

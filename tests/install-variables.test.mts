@@ -202,6 +202,11 @@ test('set ALFRED_CODE_AGENTS takes the canonical values only: a malformed one ex
         assert.match(run.stdout + run.stderr, /ALFRED_CODE_AGENTS is '.*' - it takes claude, cursor or claude,cursor/, bad);
         assert.strictEqual(read(varsOf(root)), 'ALFRED_CODE_HISTORY=5\n', `${bad}: nothing written, the other pair included`);
     }
+    // A value with other characters shows by its length, the same form as the installer's flag.
+    const odd = cli(['set', '--root', root, 'ALFRED_CODE_AGENTS=abc123'], env);
+    assert.strictEqual(odd.status, 1);
+    assert.match(odd.stdout + odd.stderr, /ALFRED_CODE_AGENTS is \(6 chars\) - it takes claude, cursor or claude,cursor/);
+    assert.ok(!(odd.stdout + odd.stderr).includes('abc123'), 'the value is not echoed');
     for (const good of ['claude', 'cursor', 'claude,cursor'])
     {
         const run = cli(['set', '--root', root, `ALFRED_CODE_AGENTS=${good}`], env);
@@ -209,6 +214,18 @@ test('set ALFRED_CODE_AGENTS takes the canonical values only: a malformed one ex
         assert.match(read(varsOf(root)) as string, new RegExp(`^ALFRED_CODE_AGENTS=${good}$`, 'm'));
     }
     assert.strictEqual(cli(['set', '--root', root, 'ALFRED_CODE_AGENTS='], env).status, 0, 'an empty value removes the key');
+});
+
+test('agents: a stamp naming another data root reads that root\'s .variables, as status does', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    fs.writeFileSync(path.join(root, '.claude', 'alfred-code.stamp'), 'sha: x\nscope: project\ndata-root: var/data\n');
+    put(path.join(root, 'var', 'data', '.variables'), 'ALFRED_CODE_AGENTS=cursor\n');
+    put(varsOf(root), 'ALFRED_CODE_AGENTS=claude\n');
+    const shown = cli(['agents', '--root', root], env);
+    assert.strictEqual(shown.status, 0, shown.stdout + shown.stderr);
+    assert.match(shown.stdout, /^agents: cursor \(saved\)$/m, 'the older root the stamp names, not .alfred');
 });
 
 test('a credential-shaped value is refused, the key named, the value in no output or file (AC17)', (t) =>

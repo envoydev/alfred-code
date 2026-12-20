@@ -462,6 +462,9 @@ test('install-args: a bad --agents list is refused in one line', () =>
 {
     for (const bad of ['claude,claude', 'Cursor', 'cursor,claude', 'claude, cursor', 'claude,', ' ', 'both'])
         fails(['install', '--agents', bad], new RegExp(`--agents takes claude, cursor or claude,cursor \\(got '${bad}'\\)`));
+    // A value with other characters shows by its length, never quoted: one line, the value in no output.
+    fails(['install', '--agents', 'claude\ncursor'], /^--agents takes claude, cursor or claude,cursor \(got \(13 chars\)\)$/);
+    fails(['install', '--agents', 'x; rm -rf ~'], /^--agents takes claude, cursor or claude,cursor \(got \(11 chars\)\)$/);
     fails(['install', '--agents='], /--agents needs a value/);
     fails(['uninstall', '--agents', 'cursor'], /--agents is install's and update's answer/);
 });
