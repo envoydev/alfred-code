@@ -327,7 +327,8 @@ export function installPlugins(ctx: Ctx): void
     // A-I4: said once, after the plugin pass on either action. Marked `!!`, like every line a user acts on.
     const hudLine = () =>
     {
-        if (plugins.hudStatusLineMissing({ plugins: set, listing, settingsFiles: [path.join(ctx.configDir, 'settings.json'), ...['settings.json', 'settings.local.json'].map((f) => path.join(ctx.projectRoot, '.claude', f))] }))
+        // init sets the status line for Claude Code alone, so a Cursor-only run has nothing to point it at
+        if (ctx.agents.claude && plugins.hudStatusLineMissing({ plugins: set, listing, settingsFiles: [path.join(ctx.configDir, 'settings.json'), ...['settings.json', 'settings.local.json'].map((f) => path.join(ctx.projectRoot, '.claude', f))] }))
             ctx.log('  !! claude-hud has no status line yet - run /alfred-code:init to set it up');
     };
     // The plugins a release cut (meta/retired-plugins.json) go the same way, each by its full spec and

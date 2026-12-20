@@ -1950,6 +1950,17 @@ test('seed install: claude-hud with no status line in the account settings names
     assert.doesNotMatch(run(null, JSON.stringify([{ id: 'claude-hud@claude-hud', version: '0.8.0', scope: 'user', enabled: false }])), LINE);
 });
 
+// The agents choice: a Cursor-only run serves no Claude Code status line, so it must not say init will set one up
+// (init skips it there). Claude only and both still say it.
+test('seed install: the claude-hud status line line is said where Claude Code is served and not on a Cursor-only run', POSIX_ONLY, () =>
+{
+    const LINE = /claude-hud has no status line yet/g;
+    const run = (agents: string) => seedRun('install', HUD_SELECTION, { args: ['--agents', agents] }).out;
+    assert.strictEqual((run('claude').match(LINE) || []).length, 1, 'claude');
+    assert.strictEqual((run('claude,cursor').match(LINE) || []).length, 1, 'both');
+    assert.doesNotMatch(run('cursor'), LINE);
+});
+
 // --- 2.2.0: each optional item at the scope the user chose (--scope-of) ------------------------------------------
 // The user's rulings of 2026-10-06: an optional item (engine, desktop server, LSP, claude-hud) goes where the user
 // chose, this project by default; an existing install is KEPT where it is on update, and only an explicit choice
