@@ -1383,6 +1383,10 @@ test('guard-catastrophic-rm: quotes inside a substitution, PowerShell backticks,
   assert.equal(rm('echo "$(echo \')\'; cd /; rm -rf *)"'), 'ask', 'a paren inside quotes does not end the body');
   assert.equal(rm('echo "$(echo ")"; cd /; rm -rf *)"'), 'ask', 'nor one inside double quotes in it');
   assert.equal(rm('echo "$(echo \')\' )"'), 0, 'and a benign body with one passes');
+  // R1: a quote that never closes inside a body (an apostrophe in a comment, an ANSI-C `$'it\\'s'`) must not end the body at the end of the text and hide a later substitution
+  assert.equal(rm('v="$(git log -1 # don\'t\n)"; y="$(cd /; rm -rf *)"'), 'ask', 'an apostrophe in a comment of one body, a delete in the next');
+  assert.equal(rm('echo "$(echo $\'it\\\'s\')"; echo "$(cd /; rm -rf *)"'), 'ask', 'an ANSI-C string in one body, a delete in the next');
+  assert.equal(rm('v="$(git log -1 # don\'t\n)"; y="$(git log -2)"'), 0, 'and the same bodies with no delete pass');
 });
 
 // audit 2026-10-10 C17 (session 5e550006): an approved `git merge --abort && ... git reset --hard` was denied over the

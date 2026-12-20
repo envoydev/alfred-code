@@ -279,7 +279,7 @@ function splitOutsideMessages(text: string): string[]
 // The bodies of the command substitutions in a command - `$( ... )`, `<( ... )`, `>( ... )` and backticks, inside double quotes or outside any - each a script of
 // its own with its own `cd`. A single-quoted opening, an escaped one, a `$((` arithmetic opening and a `<(` inside double quotes run nothing and give none. A body
 // ends at its own closing parenthesis: one inside quotes or inside a nested substitution does not end it. The scan moves past a body once it has it, so a nested
-// body is found when its parent is judged and the work stays linear in the depth. In PowerShell a backtick is an escape, never a substitution (`$( )` still is one).
+// body is found when its parent is judged, so the work is linear per level and quadratic in the nesting depth (the dispatcher's 256-level limit bounds it). In PowerShell a backtick is an escape, never a substitution (`$( )` still is one).
 function substitutionBodies(text: string, powershell: boolean): string[]
 {
     const bodies: string[] = [];
@@ -323,7 +323,7 @@ function bodyEnd(text: string, from: number, powershell: boolean): number
     {
         const c = text[j];
         if (c === '\\') { j++; continue; }
-        if (c === "'") { const close = text.indexOf("'", j + 1); if (close < 0) return text.length; j = close; continue; }
+        if (c === "'") { const close = text.indexOf("'", j + 1); if (close < 0) continue; j = close; continue; } // a quote that never closes (an apostrophe in a comment, `$'it\'s'`) is a plain character
         if (c === '"') { j = quoteEnd(text, j + 1, powershell); continue; }
         if (c === '`' && !powershell) { j = backtickEnd(text, j + 1); continue; }
         if (c === '(') depth++;
