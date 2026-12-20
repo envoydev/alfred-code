@@ -4,87 +4,10 @@
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { foreignWords, isolateHookSuite } from '../scripts/hook-test-env.mts';
-import { autoStamp, nextId, transcript as fixtureTranscript } from './auto-run-fixture.mts';
-import { approvalClause } from '../stack/hooks/guard-stop-contract-patterns.mts';
-
-isolateHookSuite();
-
-const HOOK = path.join(import.meta.dirname, '..', 'stack', 'hooks', 'guard-stop-contract.js');
-const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'auto-run-asks-'));
-test.after(() => { process.chdir(os.tmpdir()); fs.rmSync(TMP, { recursive: true, force: true }); });
-process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(TMP, 'acct-'));
-process.chdir(TMP);
-
-type Row = Record<string, unknown>;
-interface Question { question: string; header: string; multiSelect: boolean; options: { label: string; description: string }[] }
-interface LedgerRow { kind?: string; reason?: string; detail?: { questions?: unknown[] } }
-interface Project { root: string; gate: string; blocks: string; logDir: string }
-
-const PARK_LEAD = 'Not asked - auto-run is on and this act waits for the user (';
-const PARK_TAIL = '). Leave it undone, list it under \'Left for you\' with what it needs, and go on with the work that does not need it.';
-const DECIDE = 'Not asked - auto-run is on. Decide it yourself: take the option you would recommend (for a multi-select, the set you would recommend), log it in the close as auto: <question> -> <choice>, and go on.';
-const REPEAT = 'Not asked again - stop asking: write the park line for this act under Left for you (or take your own pick for a decide ask) and go on.';
-const COVERED = 'Not asked - your word covers it: do it without an ask.';
-
-function project(): Project
-{
-    const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
-    const approvals = path.join(root, '.alfred', 'state', 'approvals');
-    fs.mkdirSync(approvals, { recursive: true });
-    return { root, gate: path.join(approvals, 'APPROVAL'), blocks: path.join(root, '.alfred', 'statistics', 'hook-blocks'), logDir: fs.mkdtempSync(path.join(TMP, 'log-')) };
-}
-const q = (question: string, labels: string[], multiSelect = false, description = 'd'): Question =>
-    ({ question, header: 'H', multiSelect, options: labels.map((label) => ({ label, description })) });
-const typedRow = (text: string): Row => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'text', text }] } });
-const toolUse = (id: string, name = 'Bash'): Row => ({ type: 'assistant', entrypoint: 'cli', message: { id: `m${nextId()}`, role: 'assistant', content: [{ type: 'tool_use', id, name, input: { command: 'true' } }] } });
-const toolResult = (id: string): Row => ({ type: 'user', entrypoint: 'cli', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content: 'ok' }] } });
-const classifierDenial = (id: string): Row => ({ type: 'user', entrypoint: 'cli', toolDenialKind: 'automode-blocked',
-    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, is_error: true, content: 'Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Destructive or Unwanted Actions].' }] } });
-
-// A transcript whose rows all read as typed a minute ago: the user is at the terminal, so only the dropped presence test lets the ask be judged.
-const MINUTE = 60 * 1000;
-function typedAgo(extra: Row[] = []): string
-{
-    const t = fixtureTranscript(TMP, extra);
-    restamp(t);
-    return t;
-}
-function restamp(t: string): void
-{
-    const at = new Date(Date.now() - MINUTE).toISOString();
-    const out = fs.readFileSync(t, 'utf8').trim().split('\n').map((l) => ({ ...(JSON.parse(l) as Row), timestamp: at }));
-    fs.writeFileSync(t, out.map((r) => JSON.stringify(r)).join('\n') + '\n');
-}
-const append = (t: string, extra: Row[]): void => { fs.appendFileSync(t, extra.map((r) => JSON.stringify({ ...r, timestamp: new Date().toISOString() })).join('\n') + '\n'); };
-
-function send(p: Project, sid: string, questions: Question[], t: string, env: NodeJS.ProcessEnv = {}): { stdout: string; stderr: string; status: number | null }
-{
-    const spawned = spawnSync(process.execPath, [HOOK], { encoding: 'utf8', input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion',
-        tool_input: { questions }, session_id: sid, cwd: p.root, transcript_path: t }),
-        env: { ...process.env, ALFRED_CODE_HOOK_LOG_DIR: p.logDir, CLAUDE_PROJECT_DIR: p.root, ...env } });
-    assert.strictEqual(spawned.status, 0, `the hook exits 0: ${spawned.stderr}`);
-    return { stdout: spawned.stdout, stderr: spawned.stderr, status: spawned.status };
-}
-const output = (r: { stdout: string }): Record<string, unknown> | null => { try { return (JSON.parse(r.stdout) as { hookSpecificOutput: Record<string, unknown> }).hookSpecificOutput; } catch { return null; } };
-const decision = (r: { stdout: string }): unknown => output(r)?.permissionDecision;
-const reason = (r: { stdout: string }): string => String(output(r)?.permissionDecisionReason || '');
-const answers = (r: { stdout: string }): Record<string, string> | null => (decision(r) === 'allow' ? ((output(r)?.updatedInput as { answers: Record<string, string> }).answers) : null);
-const rowsOf = (p: Project, sid: string): LedgerRow[] => { try { return fs.readFileSync(path.join(p.blocks, `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as LedgerRow); } catch { return []; } };
-const kinds = (p: Project, sid: string, kind: string): LedgerRow[] => rowsOf(p, sid).filter((x) => x.kind === kind);
-const live = (sid: string): Project => { const p = project(); autoStamp(p, sid); return p; };
-const parkText = (why: string): string => `${PARK_LEAD}${why}${PARK_TAIL}`;
-function assertParked(p: Project, sid: string, r: { stdout: string }, why: string | RegExp): void
-{
-    assert.strictEqual(decision(r), 'deny', r.stdout);
-    if (typeof why === 'string') assert.strictEqual(reason(r), parkText(why)); else assert.match(reason(r), why);
-    assert.ok(reason(r).startsWith(PARK_LEAD), reason(r));
-    assert.strictEqual(kinds(p, sid, 'auto-ask-parked').length, 1, 'one auto-ask-parked row');
-    assert.strictEqual(kinds(p, sid, 'auto-ask-decided').length, 0, 'no decided row');
-}
+import { foreignWords } from '../scripts/hook-test-env.mts';
+import { HOOK, TMP, type Question, type Project, PARK_LEAD, DECIDE, REPEAT, COVERED, project, q, typedRow, toolUse, toolResult, classifierDenial, MINUTE, typedAgo, append, send, decision, reason, answers, rowsOf, kinds, live, parkText, assertParked, COMMIT_WHY } from './auto-run-asks-fixture.mts';
 
 test('a plain ask is answered while the user typed a minute ago', () =>
 {
@@ -344,7 +267,6 @@ test('a throw in the route keeps the ask with the user', () =>
 
 // Fix round 1 (task review): D1.5 holds 'whatever its lead'. The commit gate reads an answered label as consent, so a confirm word that
 // the question gives its act to, and a hold-lead label whose rest is a commit, are consents the hook must not answer.
-const COMMIT_WHY = 'a commit or push consent - it needs the user\'s own word';
 test('a confirm-word commit pick is parked, and covered after a typed commit word', () =>
 {
     ['Yes', 'Go ahead', 'Approve', 'Do it'].forEach((word, i) =>
@@ -549,123 +471,4 @@ test('D5.6: under auto-run the blind-approval check never runs', () =>
     }
     const first = send(live('d56b'), 'd56b', ask, t);
     assert.strictEqual(decision(first), 'allow', first.stdout);
-});
-
-// D1.2, redone (kg-findings re-review): under auto-run a plan, spec or design approval is answered even where its question names a commit after
-// the approve clause. A commit, push, PR or publish consent always parks, whatever its label opens with.
-const APPROVE = 'Approve - build in this session (Recommended)';
-const OUTWARD_WHY = 'an outward pick';
-// each parked shape is pinned to its own reason: an outward act, or a commit consent
-const PARKED_APPROVALS: Array<[string, string, string]> = [
-    ['Ready? Push the plan branch to origin.', 'one', OUTWARD_WHY],
-    ['Plan done. OK? Commit it now.', 'two', COMMIT_WHY],
-    ['Approve the plan? Then I push the branch and open the PR.', 'three', OUTWARD_WHY],
-    ['Approve the plan? It pushes each task to origin.', 'four', OUTWARD_WHY],
-    ['The plan scored 60/100 (level 90). Build it? Each task is pushed.', 'five', OUTWARD_WHY],
-    ['Approve the plan and push to origin?', 'six', OUTWARD_WHY],
-    ['Plan approved - push now?', 'seven', OUTWARD_WHY],
-    ['Plan ready? Commit it now.', 'eight', COMMIT_WHY],
-    ['Approve the plan? Commit it now.', 'nine', COMMIT_WHY],
-    ['Approved? Then I commit the plan.', 'ten', COMMIT_WHY],
-    ['See plan.md?id=1 then commit it now?', 'eleven', COMMIT_WHY],
-    ['Approve the plan? Shall I commit it too?', 'twelve', COMMIT_WHY],
-    ['Approve the plan? Should I commit it after?', 'thirteen', COMMIT_WHY],
-    ['Approve the plan? OK, then I commit it.', 'fourteen', COMMIT_WHY],
-    ['Approve the plan? It is ready - commit it now.', 'fifteen', COMMIT_WHY],
-    ['Approve the plan? Please commit it.', 'sixteen', COMMIT_WHY],
-    ['Approve the plan? Also commit it now.', 'seventeen', COMMIT_WHY],
-    ['Approve the plan? Committing it now.', 'eighteen', COMMIT_WHY],
-    ['Approve the plan? I am committing it now.', 'nineteen', COMMIT_WHY],
-    ['Approve the plan? Merging it now.', 'twenty', OUTWARD_WHY],
-    ['Approve the plan? It is ready and I commit it now.', 'twentyone', COMMIT_WHY],
-    ['Approve the plan? The next step is that I commit it.', 'twentytwo', COMMIT_WHY],
-    ['Approve the plan? This done I commit it.', 'twentythree', COMMIT_WHY],
-    ['Approve the plan? It is ready so commit it.', 'twentyfour', COMMIT_WHY],
-    ['Approve the plan? It is ready \u2014 commit it now.', 'twentyfive', COMMIT_WHY],
-    ['Approve the plan? It is ready (commit it now).', 'twentysix', COMMIT_WHY],
-    ['Approve the plan? The agent will commit it.', 'twentyseven', COMMIT_WHY],
-    // fix round 4: the tail is cut only when it holds letters, digits, spaces, commas, apostrophes and sentence ends, and its act word is a
-    // third-person, passive or plural-noun form - any other character or form keeps the whole question
-    ['Approve the plan? It is ready -- commit it now.', 'twentyeight', COMMIT_WHY],
-    ['Approve the plan? It is ready but commit it now.', 'twentynine', COMMIT_WHY],
-    ['Approve the plan? It is ready / commit it now.', 'thirty', COMMIT_WHY],
-    ['Approve the plan? It is ready [commit it now].', 'thirtyone', COMMIT_WHY],
-    ['Approve the plan? It is ready -commit it now.', 'thirtytwo', COMMIT_WHY],
-    ['Approve the plan? The agent should commit it.', 'thirtythree', COMMIT_WHY],
-    ['Approve the plan? The run is going to commit it.', 'thirtyfour', COMMIT_WHY],
-    ['Approve the plan? It is ready to commit now.', 'thirtyfive', COMMIT_WHY],
-    ['Approve the plan? It is ready but you commit it now.', 'thirtysix', COMMIT_WHY],
-    ['Approve the plan? It is ready and commit it now.', 'thirtyseven', COMMIT_WHY],
-    ['Approve the plan? It is ready then commit it.', 'thirtyeight', COMMIT_WHY],
-    ['Approve the plan? It is ready \u2013 commit it now.', 'thirtynine', COMMIT_WHY],
-];
-test('D1.2: an approval whose question names a push, a commit or a PR is parked', () =>
-{
-    const notParked: string[] = [];
-    for (const [question, id, why] of PARKED_APPROVALS)
-    {
-        const sid = `d12p-${id}`;
-        const p = live(sid);
-        try { assertParked(p, sid, send(p, sid, [q(question, [APPROVE, 'Not yet'])], typedAgo()), why); }
-        catch { notParked.push(question); }
-    }
-    assert.deepStrictEqual(notParked, []);
-});
-
-test('D1.2: a doubled-mark approval under a commit question is parked', () =>
-{
-    const other = 'Approve - build in a fresh session (Recommended)';
-    const asks: Array<[string, string]> = [['Ready? Commit the plan.', 'a'], ['Approve the plan? Commit it now.', 'b']];
-    for (const [question, id] of asks)
-    {
-        const sid = `d12d-${id}`;
-        const p = live(sid);
-        assertParked(p, sid, send(p, sid, [q(question, [APPROVE, other])], typedAgo()), COMMIT_WHY);
-    }
-});
-
-test('D1.2: an approval whose commit word comes only after its approve clause is answered', () =>
-{
-    const cases: Array<[string, string, Question['options']]> = [
-        ['waits for you: approve the plan? Each task is committed as it lands.', 'a', [{ label: APPROVE, description: 'd' }, { label: 'Not yet', description: 'd' }]],
-        ['Approve the plan? It commits each task.', 'b', [{ label: APPROVE, description: 'd' }, { label: 'Not yet', description: 'd' }]],
-        ['The plan scored 60/100 (level 90). Build it?', 'c', [{ label: APPROVE, description: 'build the plan as written' }, { label: 'Revise first', description: 'removes the weak tasks and grades again' }]],
-        ['Approve the spec? Its tasks commit one by one.', 'd', [{ label: APPROVE, description: 'd' }, { label: 'Not yet', description: 'd' }]],
-        ['Is the design right? Each step is committed when it passes.', 'e', [{ label: 'Approve the design (Recommended)', description: 'd' }, { label: 'Not yet', description: 'd' }]],
-        ['Approve the plan? The run commits it now.', 'f', [{ label: APPROVE, description: 'd' }, { label: 'Not yet', description: 'd' }]],
-    ];
-    const notAnswered: string[] = [];
-    for (const [question, id, options] of cases)
-    {
-        const sid = `d12a-${id}`;
-        const p = live(sid);
-        const ask: Question = { question, header: 'H', multiSelect: false, options };
-        const r = send(p, sid, [ask], typedAgo());
-        if (answers(r)?.[question] !== options[0]?.label || kinds(p, sid, 'auto-ask-parked').length > 0) notAnswered.push(question);
-    }
-    assert.deepStrictEqual(notAnswered, []);
-});
-
-test('D1.2: what stays parked beside a plan approval - a bare commit question, a deletion decide ask, Approve and push', () =>
-{
-    const commit = live('d12e');
-    assertParked(commit, 'd12e', send(commit, 'd12e', [q('Commit the change now?', ['Approve (Recommended)', 'Not yet'])], typedAgo()), COMMIT_WHY);
-    const wipe = live('d12f');
-    assertParked(wipe, 'd12f', send(wipe, 'd12f', [q('Which next?', ['Clean up (Recommended)', 'Keep'], true, 'removes the old folders')], typedAgo()), 'a deletion or an overwrite');
-    const yes = live('d12g');
-    assertParked(yes, 'd12g', send(yes, 'd12g', [q('Commit the fix?', ['Yes please (Recommended)', 'Not yet'])], typedAgo()), COMMIT_WHY);
-    const push = live('d12h');
-    assertParked(push, 'd12h', send(push, 'd12h', [q('Approve the plan?', ['Approve and push (Recommended)', 'Not yet'])], typedAgo()), OUTWARD_WHY);
-    const wait = live('d12i');
-    assertParked(wait, 'd12i', send(wait, 'd12i', [q('waits for you: approve the plan and commit it?', [APPROVE, 'Not yet'])], typedAgo()), COMMIT_WHY);
-});
-
-test('D1.2: a tail of 20,000 spaces after the approve clause is read in linear time', () =>
-{
-    const question = `Approve the plan?${' '.repeat(20000)}It commits each task.`;
-    const started = performance.now();
-    const cut = approvalClause(question);
-    const ms = performance.now() - started;
-    assert.strictEqual(cut, 'Approve the plan?');
-    assert.ok(ms < 100, `approvalClause took ${ms.toFixed(1)} ms`);
 });
