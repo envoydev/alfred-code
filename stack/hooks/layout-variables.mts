@@ -221,7 +221,6 @@ function ownVariables(checkout: string, env: Env, mainOf: () => string | null, c
     }
     return { file, read: null, place: checkout };
 }
-// Steps 1 to 4 for every key - the project alone, what the switch is read from. Step 4 outside a session reads what a
 // The account folder, the installer's own rule (scripts/install/stamp-install.mts accountDir): CLAUDE_CONFIG_DIR, else HOME, else USERPROFILE,
 // else the OS home - never `os.homedir()` first, which reads USERPROFILE on Windows and the passwd entry with HOME unset. A reader handed only
 // the folder's name (agents-read.mts) or an empty env takes HOME from the process, so every reader and the install read ONE settings.json.
@@ -230,6 +229,7 @@ function accountFolder(env: Env): string
 {
     return env.CLAUDE_CONFIG_DIR || path.join(env.HOME || env.USERPROFILE || process.env.HOME || process.env.USERPROFILE || os.homedir(), '.claude');
 }
+// Steps 1 to 4 for every key - the project alone, what the switch is read from. Step 4 outside a session reads what a
 // session lays over its launch env: the project's settings.json, then the account's (in a hook the two agree).
 // `layers` 'files' reads the project's own three files alone, 'team' its two shared ones (see variablesOf). `dataRoot` is
 // the checkout's folder when the installer side names one (variablesOf); a hook never does.
