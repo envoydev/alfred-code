@@ -11,6 +11,7 @@
 // versioning from the absent-only seed. Collapsing that into a default here would silently overwrite a project's own
 // answer on every update.
 
+import { parseAgents } from '../../stack/hooks/layout.mts';
 import { ASIDE_LINE } from './move-aside-constants.mts';
 
 interface EnumSpec { values: string[]; text: string }
@@ -45,7 +46,7 @@ export const ENUMS = {
 } satisfies Record<string, EnumSpec>;
 
 type EnumKey = keyof typeof ENUMS;
-type StringFlag = EnumKey | 'docsRootLeaveRaw' | 'selection' | 'source' | 'planOut' | 'parentPlan';
+type StringFlag = EnumKey | 'agents' | 'docsRootLeaveRaw' | 'selection' | 'source' | 'planOut' | 'parentPlan';
 type BooleanFlag = 'forgeCli' | 'keepPins' | 'installedOnly' | 'printPlan' | 'skillsOnly' | 'memoryCopy' | 'all';
 export interface ParsedArgs extends Record<StringFlag, string>, Record<BooleanFlag, boolean>
 {
@@ -64,6 +65,7 @@ const VALUED = new Map<string, StringFlag>([
     ['--docs-versioning', 'docsVersioning'],
     ['--docs-root-move', 'docsRootMove'], ['--docs-root-leave', 'docsRootLeaveRaw'], ['--auto-compact', 'autoCompact'], ['--memory', 'memory'],
     ['--instructions-at', 'instructionsAt'], ['--instructions-file', 'instructionsFile'], ['--instructions-seed', 'instructionsSeed'], ['--seats-route', 'seatsRoute'],
+    ['--agents', 'agents'],
     ['--selection', 'selection'], ['--source', 'source'], ['--plan-out', 'planOut'], ['--parent-plan', 'parentPlan'],
 ]);
 
@@ -112,7 +114,7 @@ const SCOPE_OF = /^([a-z0-9-]+)=(global|user|project|local)$/;
 const ALIASES = new Map([['--github-cli', '--forge-cli']]);
 const NOTED_ALIASES = new Set(['--github-cli']);
 
-export const FLAG_LIST = '--scope, --docs-versioning, --docs-root-move, --docs-root-leave, --auto-compact, --memory, --memory-copy, --instructions-at, --instructions-file, --instructions-seed, --seats-route, --forge-cli, --keep-pins, --selection, --all, --installed-only, --add, --drop, --scope-of, --move-aside, --print-plan, --plan-out, --parent-plan, --skills-only, --source';
+export const FLAG_LIST = '--scope, --docs-versioning, --docs-root-move, --docs-root-leave, --auto-compact, --memory, --memory-copy, --instructions-at, --instructions-file, --instructions-seed, --seats-route, --agents, --forge-cli, --keep-pins, --selection, --all, --installed-only, --add, --drop, --scope-of, --move-aside, --print-plan, --plan-out, --parent-plan, --skills-only, --source';
 
 // One selection line, the shape the walks write: `<category> <name>`.
 const ADD_LINE = /^(skill|agent|rule|hook|mcp|plugin) [A-Za-z0-9._-]+$/;
@@ -130,7 +132,7 @@ export function parseArgs(argv: string[]): ParsedArgs
 {
     const out: ParsedArgs = {
         action: '', scope: '',
-        docsVersioning: '', docsRootMove: '', docsRootLeaveRaw: '', autoCompact: '', memory: '', instructionsAt: '', instructionsFile: '', instructionsSeed: '', seatsRoute: '',
+        docsVersioning: '', docsRootMove: '', docsRootLeaveRaw: '', autoCompact: '', memory: '', instructionsAt: '', instructionsFile: '', instructionsSeed: '', seatsRoute: '', agents: '',
         selection: '', source: '', planOut: '', parentPlan: '',
         forgeCli: false, keepPins: false, installedOnly: false, printPlan: false, skillsOnly: false, memoryCopy: false, all: false,
         add: [], drop: [], moveAside: [], scopeOf: {}, ignored: [], notes: [], docsRootLeave: [],
@@ -246,6 +248,15 @@ export function parseArgs(argv: string[]): ParsedArgs
 
     for (const [key, { values, text }] of Object.entries(ENUMS))
         if (!values.includes(out[key as EnumKey])) fail(`${text} (got '${out[key as EnumKey]}')`);
+    // The agents the project's stack serves (ALFRED_CODE_AGENTS): exactly claude, cursor or claude,cursor, kept as given - a
+    // case change, a space, a repeat or a different order is malformed, like a saved value (stack/hooks/layout-variables.mts
+    // is the one reader). Not in ENUMS: the loop above checks lower-cased values, and `agents` is never lower-cased.
+    if (out.agents)
+    {
+        if (out.action === 'uninstall') fail('--agents is install\'s and update\'s answer - uninstall removes what the stamp records whatever the value');
+        const read = parseAgents(out.agents);
+        if (read.error !== '' || !read.saved) fail(`--agents takes claude, cursor or claude,cursor (got '${out.agents}')`);
+    }
     if (out.memoryCopy && !out.memory) fail('--memory-copy goes with --memory - it copies the old memory files into the place that answer picks');
     // The entries update's docs-root ask named as the team's own (docs.docsMovePlan `leave`): top-level names, a folder's
     // trailing slash dropped, left where they are while the rest move - so only beside a move.

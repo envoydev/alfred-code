@@ -57,6 +57,7 @@ test('install-args: both spellings of every valued flag mean the same thing', ()
         ['--docs-versioning', 'local', 'docsVersioning'],
         ['--selection', '/tmp/sel.txt', 'selection'],
         ['--source', '/tmp/src', 'source'],
+        ['--agents', 'claude,cursor', 'agents'],
     ];
     for (const [flag, value, key] of cases)
     {
@@ -70,7 +71,7 @@ test('install-args: both spellings of every valued flag mean the same thing', ()
 test('install-args: a valued flag given LAST with no value is refused, not read as empty', () =>
 {
     for (const flag of ['--scope',
-        '--docs-versioning', '--selection', '--source'])
+        '--docs-versioning', '--selection', '--source', '--agents'])
         fails(['install', flag], new RegExp(`${flag}.*needs a value`));
 });
 
@@ -447,6 +448,22 @@ test('install-args: --seats-route is plugin or copy, lower-cased, anything else 
     assert.ok(FLAG_LIST.includes('--seats-route'));
     fails(['update', '--seats-route', 'sideways'], /--seats-route must be 'plugin' or 'copy'/);
     fails(['update', '--seats-route'], /--seats-route.*needs a value/);
+});
+
+test('install-args: --agents takes both flag spellings and the three values exactly', () =>
+{
+    assert.strictEqual(ok(['install', '--agents', 'cursor']).agents, 'cursor');
+    assert.strictEqual(ok(['update', '--agents=claude,cursor']).agents, 'claude,cursor');
+    assert.strictEqual(ok(['install']).agents, '');
+    assert.ok(FLAG_LIST.includes('--agents'));
+});
+
+test('install-args: a bad --agents list is refused in one line', () =>
+{
+    for (const bad of ['claude,claude', 'Cursor', 'cursor,claude', 'claude, cursor', 'claude,', ' ', 'both'])
+        fails(['install', '--agents', bad], new RegExp(`--agents takes claude, cursor or claude,cursor \\(got '${bad}'\\)`));
+    fails(['install', '--agents='], /--agents needs a value/);
+    fails(['uninstall', '--agents', 'cursor'], /--agents is install's and update's answer/);
 });
 
 test('install-args: --memory takes default, docs or custom, lower-cased', () =>
