@@ -46,8 +46,8 @@ export function chooseAgents(o: { flag: string; saved: AgentsRead; scope: string
     const dropped = Boolean(flag) && o.scope === 'local' && o.tracked && (o.team.error !== '' || flag!.value !== o.team.value);
     if (dropped)
     {
-        const holds = o.team.error !== '' ? o.team.error : o.team.saved ? o.team.value : `nothing (read as ${AGENTS_DEFAULT})`;
-        lines.push(`  !! variables: ${AGENTS_KEY} - .variables is tracked here and holds ${holds}; change it with the team (no .variables.local yet)`);
+        const reads = o.team.error !== '' ? o.team.error : o.team.saved ? o.team.value : `nothing (read as ${AGENTS_DEFAULT})`;
+        lines.push(`  !! variables: ${AGENTS_KEY} - .variables is tracked here and the chain reads ${reads}; change it with the team (no .variables.local yet)`);
     }
     const read = flag && !dropped ? flag : o.saved;
     const source: AgentsChoice['source'] = flag && !dropped ? '--agents' : o.saved.saved ? 'saved' : 'default - both';

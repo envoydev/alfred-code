@@ -109,7 +109,7 @@ test('agents: a garbage --agents is refused and writes nothing', POSIX_ONLY, () 
 test('agents: local scope with a tracked .variables drops a differing --agents and writes the mark', POSIX_ONLY, () =>
 {
     const r = run(['install'], { prepare: tracked('claude'), args: ['--scope', 'local', '--agents', 'cursor'] });
-    assert.match(r.out, /^ {2}!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and holds claude; change it with the team \(no \.variables\.local yet\)$/m);
+    assert.match(r.out, /^ {2}!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads claude; change it with the team \(no \.variables\.local yet\)$/m);
     assert.match(r.result.vars, /^ALFRED_CODE_AGENTS=claude$/m);
     assert.match(r.out, /^agents: claude \(saved\)$/m);
     assert.match(r.result.told, /\bagents-asked\b/);
@@ -118,8 +118,8 @@ test('agents: a garbage team value at local scope is named by its error in the d
 {
     const r = run(['install'], { prepare: tracked('vscode'), args: ['--scope', 'local', '--agents', 'cursor'] });
     assert.match(r.result.told, /\bagents-asked\b/);
-    assert.match(r.out + r.err, /!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and holds ALFRED_CODE_AGENTS is 'vscode' - it takes claude, cursor or claude,cursor; change it with the team/);
-    assert.doesNotMatch(r.out + r.err, /holds claude,cursor/);
+    assert.match(r.out + r.err, /!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads ALFRED_CODE_AGENTS is 'vscode' - it takes claude, cursor or claude,cursor; change it with the team/);
+    assert.doesNotMatch(r.out + r.err, /the chain reads claude,cursor/);
 });
 test('agents: the same value at local scope with a tracked .variables passes and writes no mark', POSIX_ONLY, () =>
 {
@@ -136,7 +136,7 @@ test('agents: --auto-compact with Claude Code left out is not applied', POSIX_ON
 });
 // A `git` first on the run's PATH that cannot answer `ls-files --error-unmatch` (exit 128, as for a repository it refuses) and
 // passes every other call to the real one.
-const GIT_REAL = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+const GIT_REAL = process.platform === 'win32' ? '' : execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim();
 const GIT_UNSURE = `case "$*" in *--error-unmatch*) exit 128;; esac\nexec ${GIT_REAL} "$@"`;
 const settingsLocal = (value: string) => (repo: string): void =>
 {
@@ -146,7 +146,7 @@ const settingsLocal = (value: string) => (repo: string): void =>
 test('agents: a git that cannot answer holds the tracked .variables as the team\'s - the flag is dropped, the file unchanged', POSIX_ONLY, () =>
 {
     const r = run(['install'], { prepare: tracked('claude'), args: ['--scope', 'local', '--agents', 'cursor'], tools: { git: GIT_UNSURE } });
-    assert.match(r.out, /^ {2}!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and holds claude; change it with the team/m);
+    assert.match(r.out, /^ {2}!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads claude; change it with the team/m);
     assert.match(r.result.vars, /^ALFRED_CODE_AGENTS=claude$/m);
     assert.doesNotMatch(r.result.vars, /cursor/);
     assert.match(r.result.told, /\bagents-asked\b/);
@@ -168,7 +168,7 @@ test('agents: a tracked .variables with no key keeps a chain value - the same fl
 test('agents: a tracked .variables with no key and a differing chain value names the chain value in the drop line', POSIX_ONLY, () =>
 {
     const r = run(['install'], { prepare: (repo: string) => { tracked('claude')(repo); settingsLocal('claude')(repo); fs.writeFileSync(path.join(repo, '.alfred', '.variables'), '# team\n'); }, args: ['--scope', 'local', '--agents', 'cursor'] });
-    assert.match(r.out, /^ {2}!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and holds claude; change it with the team/m);
+    assert.match(r.out, /^ {2}!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads claude; change it with the team/m);
     assert.match(r.out, /^agents: claude \(saved\)$/m);
     assert.match(r.result.told, /\bagents-asked\b/);
 });
@@ -178,11 +178,11 @@ const TABLE: [string, string, boolean, string, string, string, boolean, string |
     ['',       'cursor',  true,  'local',   'cursor',        'saved',          false, null],
     ['',       '',        true,  'local',   'claude,cursor', 'default - both', false, null],
     ['cursor', 'cursor',  true,  'local',   'cursor',        '--agents',       false, null],
-    ['cursor', 'claude',  true,  'local',   'claude',        'saved',          true,  'holds claude'],
-    ['cursor', '',        true,  'local',   'claude,cursor', 'default - both', true,  'holds nothing (read as claude,cursor)'],
+    ['cursor', 'claude',  true,  'local',   'claude',        'saved',          true,  'the chain reads claude'],
+    ['cursor', '',        true,  'local',   'claude,cursor', 'default - both', true,  'the chain reads nothing (read as claude,cursor)'],
     ['cursor', 'claude',  false, 'local',   'cursor',        '--agents',       false, null],
     ['cursor', 'claude',  true,  'project', 'cursor',        '--agents',       false, null],
-    ['cursor', 'vscode',  true,  'local',   'claude,cursor', 'saved',          true,  "holds ALFRED_CODE_AGENTS is 'vscode' - it takes claude, cursor or claude,cursor"],
+    ['cursor', 'vscode',  true,  'local',   'claude,cursor', 'saved',          true,  "the chain reads ALFRED_CODE_AGENTS is 'vscode' - it takes claude, cursor or claude,cursor"],
     ['',       'vscode',  true,  'local',   'claude,cursor', 'saved',          false, null],
 ];
 test('chooseAgents: the table', () =>
