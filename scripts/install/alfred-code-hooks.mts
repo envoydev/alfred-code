@@ -64,7 +64,7 @@ function writeNativeRules(ctx: Ctx): void
     const { view } = workspace.readWorkspace(ctx.projectRoot, { dataRoot: ctx.dataInfo.root });
     const done = nativeRules.syncNative({ projectRoot: ctx.projectRoot, rulesDir: ctx.rulesDir, child: ctx.child, listedRules: ctx.lists.rules.map(bare),
         heldRules: ctx.held ? childKeep.memberOnlyRules(ctx.held.rules, ctx.held.keptRules) : [], library: ctx.library, shippedRules: ctx.manifest.rules.map(bare), hasChildren: view.children.length > 0,
-        generated: [...selection.GENERATED_FILES, CANARY_RULE], log: ctx.log });
+        generated: [...selection.GENERATED_FILES, CANARY_RULE], serve: ctx.agents.claude, log: ctx.log });
     // writeNative names a file it keeps; one it never writes (a member's pick at a root, a rule a chain root holds) is named here.
     const heldHere = new Set([...ctx.lists.rules.map(bare), ...(ctx.held ? ctx.held.rules : [])]);
     for (const name of ctx.heldTwice.filter((n) => heldHere.has(n) && !done.names.includes(n)))

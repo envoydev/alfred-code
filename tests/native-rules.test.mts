@@ -7,6 +7,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { MARKER, CHILD_WINS_LINE } from '../scripts/install/native-rules-constants.mts';
 import * as nativeImport from '../scripts/install/native-rules.mts';
+import { seedRun, POSIX_ONLY, outAt, stepAt } from '../scripts/seed-sandbox.mts';
+import { RULE_SEL } from './install-store-fixture.mts';
 
 // The members of ./install/native-rules.mts this file uses, typed by hand: the module is plain JavaScript whose inferred
 // types do not hold in a test that feeds it hostile and partial input.
@@ -21,6 +23,7 @@ interface NativeRules
     pruneNative(options: { projectRoot: string; keep: string[]; childName: string | null; shipped: string[]; sourceOf: SourceOf; log: (line: string) => void }): PruneResult;
     nativeNames(options: { projectRoot: string; library: { rules: Record<string, string> }; ownPicks: string[]; memberPicks: string[]; chainRoots: string[]; child?: boolean }): string[];
     ensureChildWins(options: { projectRoot: string; hasChildren: boolean }): boolean;
+    syncNative(options: { projectRoot: string; rulesDir: string; child: null; listedRules: string[]; heldRules: string[]; library: { rules: Record<string, string> }; shippedRules: string[]; hasChildren: boolean; serve?: boolean; log: (line: string) => void }): { written: string[]; updated: string[]; kept: string[]; removed: string[]; names: string[] };
 }
 const native = nativeImport as NativeRules;
 
@@ -254,4 +257,63 @@ test('the capture\'s rule writer adds the child-wins line when a child is listed
     put(rulesAt(root, 'alfred-awareness.md'), alone);
     assert.strictEqual(native.ensureChildWins({ projectRoot: root, hasChildren: true }), true);
     assert.strictEqual(fs.readFileSync(rulesAt(root, 'alfred-awareness.md'), 'utf8'), withKid, 'the installer adds the line where the writer would');
+});
+
+// A project whose store holds alfred-a.md and alfred-b.md, with .claude/rules/alfred-a.md a marked native copy and mine.md the user's.
+function syncFixture(): { root: string; opts: (log: (line: string) => void) => Parameters<NativeRules['syncNative']>[0] }
+{
+    const root = project();
+    store(root, { 'alfred-a': 'Rule A.\n', 'alfred-b': 'Rule B.\n' });
+    put(rulesAt(root, 'alfred-a.md'), native.withMarker('Rule A.\n'));
+    put(rulesAt(root, 'mine.md'), 'Mine.\n');
+    const opts = (log: (line: string) => void) => ({ projectRoot: root, rulesDir: path.join(root, '.alfred', 'stack', 'rules'), child: null, listedRules: ['alfred-a', 'alfred-b'], heldRules: [],
+        library: { rules: { 'alfred-a': 'x', 'alfred-b': 'x' } }, shippedRules: ['alfred-a', 'alfred-b'], hasChildren: false, log });
+    return { root, opts };
+}
+
+test('syncNative: serve false writes no native copy and removes the marked ones', () =>
+{
+    const { root, opts } = syncFixture(); const lines: string[] = [];
+    const done = native.syncNative({ ...opts((l) => lines.push(l)), serve: false });
+    assert.ok(!fs.existsSync(rulesAt(root, 'alfred-a.md')));
+    assert.ok(!fs.existsSync(rulesAt(root, 'alfred-b.md')));
+    assert.ok(fs.existsSync(rulesAt(root, 'mine.md')));
+    assert.deepStrictEqual(done.removed, ['alfred-a']);
+    assert.deepStrictEqual(done.written, []);
+    assert.ok(lines.some((l) => l.includes('Claude Code is not served here (ALFRED_CODE_AGENTS)')), lines.join('\n'));
+});
+
+test('syncNative: serve true after false writes them again, and an absent serve reads true', () =>
+{
+    const { root, opts } = syncFixture();
+    native.syncNative({ ...opts(() => {}), serve: false });
+    const done = native.syncNative({ ...opts(() => {}), serve: true });
+    assert.deepStrictEqual([...done.written].sort(), ['alfred-a', 'alfred-b']);
+    assert.ok(native.hasMarker(fs.readFileSync(rulesAt(root, 'alfred-a.md'), 'utf8')));
+    const again = syncFixture();
+    assert.deepStrictEqual([...native.syncNative(again.opts(() => {})).written].sort(), ['alfred-b'], 'no serve flag: as before, the missing copy is written');
+});
+
+test('syncNative: serve false removes the marked copies even where the store was not made', () =>
+{
+    const { root, opts } = syncFixture();
+    const done = native.syncNative({ ...opts(() => {}), rulesDir: path.join(root, '.claude', 'rules'), serve: false });
+    assert.deepStrictEqual(done.removed, ['alfred-a']);
+    assert.ok(fs.existsSync(rulesAt(root, 'mine.md')));
+});
+
+// Agent targets, Task 8: the whole run. A left-out Claude Code takes the marked copies out, keeps the store and the user's file, and adding it back writes them again.
+const markedIn = (repo: string): string[] => fs.readdirSync(path.join(repo, '.claude', 'rules')).filter((f) => f.endsWith('.md') && native.hasMarker(fs.readFileSync(path.join(repo, '.claude', 'rules', f), 'utf8'))).sort();
+test('a whole run: Claude Code left out removes the marked rule copies, keeps the store and the user\'s rule; adding it back writes them', POSIX_ONLY, () =>
+{
+    const r = seedRun(['install', 'update', 'update'], RULE_SEL, {
+        args: [['--scope', 'project'], ['--scope', 'project', '--installed-only', '--agents', 'cursor'], ['--scope', 'project', '--installed-only', '--agents', 'claude,cursor']],
+        each: (repo: string, i: number) => { if (i === 0) put(rulesAt(repo, 'mine.md'), 'Mine.\n'); return { marked: markedIn(repo), mine: fs.existsSync(rulesAt(repo, 'mine.md')), store: fs.readdirSync(path.join(repo, '.alfred', 'stack', 'rules')).length }; },
+    });
+    const steps = r.steps as { marked: string[]; mine: boolean; store: number }[];
+    assert.ok(stepAt(steps, 0).marked.length > 0, 'the first run writes native copies');
+    assert.deepStrictEqual(stepAt(steps, 1).marked, []);
+    assert.ok(stepAt(steps, 1).mine && stepAt(steps, 1).store > 0);
+    assert.match(outAt(r.outs, 1), /rule removed: \.claude\/rules\/.+ - Claude Code is not served here \(ALFRED_CODE_AGENTS\)/);
+    assert.deepStrictEqual(stepAt(steps, 2).marked, stepAt(steps, 0).marked);
 });
