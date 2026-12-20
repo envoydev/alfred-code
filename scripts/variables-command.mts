@@ -5,15 +5,18 @@
 //   node scripts/variables.js set --root <dir> [--scope project|user|local] [--track-docs | --anyway] KEY=value ...   (KEY= removes the key)
 //   node scripts/variables.js show --root <dir>
 //   node scripts/variables.js recommend --root <dir> [--scope project|user|local] [--child]   (the docs-versioning answer)
+//   node scripts/variables.js agents --root <dir>   (the saved agents choice as the installer reads it, then whether a .cursor folder is there)
 //   node scripts/variables.js env --root <dir> --catalog <environment.json> --migrations <migrations.json> [--for validate|configure]   (each catalog row's state; --for prints a walk's rows)
 //
 // set exits 1 when a pair is refused (the key is named, never the value), 2 on a bad call, 3 when git docs versioning
 // meets docs git ignores and no way out was picked (--track-docs un-ignores the docs folder alone, --anyway sets as before).
-import { existsSync, realpathSync } from 'node:fs';
+import { existsSync, realpathSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as layoutLib from '../stack/hooks/layout.mts';
+import { agentsLine } from '../stack/hooks/layout-variables.mts';
+import { readAgents } from './install/agents-read.mts';
 import * as variablesLib from './install/variables.mts';
 import * as stamp from './install/stamp-command.mts';
 import { envRows, formatEnv } from './variables-env.mts';
@@ -59,9 +62,11 @@ const USAGE = [
     'usage: node scripts/variables.js set --root <dir> [--scope project|user|local] [--track-docs | --anyway] KEY=value ...',
     '       node scripts/variables.js show --root <dir>',
     '       node scripts/variables.js recommend --root <dir> [--scope project|user|local] [--child]',
+    '       node scripts/variables.js agents --root <dir>',
     '       node scripts/variables.js env --root <dir> --catalog <environment.json> --migrations <migrations.json> [--for validate|configure]',
 ].join('\n');
 const SCOPES = ['project', 'user', 'local'];
+const isDirectory = (place: string): boolean => { try { return statSync(place).isDirectory(); } catch { return false; } };
 
 interface Args
 {
@@ -80,7 +85,7 @@ interface Args
 export function parse(argv: string[]): Args | null
 {
     const [cmd, ...rest] = argv;
-    if (cmd === undefined || !['set', 'show', 'recommend', 'env'].includes(cmd)) return null;
+    if (cmd === undefined || !['set', 'show', 'recommend', 'agents', 'env'].includes(cmd)) return null;
     const out: Args = { cmd, root: process.cwd(), scope: '', pairs: [], child: false, trackDocs: false, anyway: false, catalog: '', migrations: '', view: '' };
     for (let i = 0; i < rest.length; i++)
     {
@@ -93,7 +98,7 @@ export function parse(argv: string[]): Args | null
             else if (word === '--catalog') out.catalog = path.resolve(value);
             else if (word === '--migrations') out.migrations = path.resolve(value);
             else if (word === '--for') { const view = VIEWS.find((v) => v === value); if (!view) return null; out.view = view; }
-            else if (cmd !== 'env' && SCOPES.includes(value)) out.scope = value;
+            else if ((cmd === 'set' || cmd === 'recommend') && SCOPES.includes(value)) out.scope = value;
             else return null;
         }
         else if (cmd === 'set' && /^[A-Za-z_][A-Za-z0-9_]*=/.test(word)) out.pairs.push(word);
@@ -132,6 +137,13 @@ export function main(env: NodeJS.ProcessEnv = process.env): number
         const advice = (require('./install/docs.mts') as DocsApi).docsVersioningAdvice({ projectRoot: args.root, docsPath, scope, child: args.child });
         const inherited = args.child ? inheritedVersioning(args.root, advice, env) : undefined;
         console.log(inherited ? `docs-versioning: from root ${inherited}` : `docs-versioning: recommend ${advice.value} - ${advice.reason}`);
+        return 0;
+    }
+    if (args.cmd === 'agents')
+    {
+        // Read-only: the one read the installer makes (`readAgents`), so a walk shows what an install or an update will read.
+        console.log(agentsLine(readAgents(args.root, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot: variables.rootOf(args.root) })));
+        console.log(`cursor-folder: ${isDirectory(path.join(args.root, '.cursor')) ? 'yes' : 'no'}`);
         return 0;
     }
     if (args.cmd === 'env')

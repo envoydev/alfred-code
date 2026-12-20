@@ -11,7 +11,10 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as layout from '../stack/hooks/layout.mts';
-import { claudeServed } from '../stack/hooks/mode-settings.mts';
+import { CURSOR_NOT_SERVED } from '../stack/hooks/layout-variables.mts';
+import { readAgents } from './install/agents-read.mts';
+import { FOLDER, IGNORE_FILE } from './install/agent-folders/constants.mts';
+import { isStackText } from './install/agent-folders/plan.mts';
 import * as variables from './install/variables.mts';
 import { BY_STACK_KEY } from './install/hooks-off-constants.mts';
 
@@ -45,6 +48,7 @@ const MODE_COMMANDS: Record<string, string> = {
     ALFRED_CODE_SCORING_LEVEL: 'scoring', ALFRED_CODE_SCORING_ROUNDS: 'scoring', ALFRED_CODE_SCORING_END: 'scoring', ALFRED_CODE_SCORING_STALL: 'scoring', ALFRED_CODE_SCORING_FLOOR: 'scoring',
     ALFRED_CODE_GUARD_LEVEL: 'guard-level',
 };
+const STALE_CURSOR_NOTE = `!! agents: ${FOLDER.cursor}/${IGNORE_FILE} is the stack's and ${CURSOR_NOT_SERVED} - /alfred-code:update removes it`;
 const GUARD = fileURLToPath(new URL('../stack/hooks/guard-secret-value.js', import.meta.url));
 
 // A settings file's `env` object as the loader reads it (layout-variables.mts settingsEnv): a missing, garbage or env-less file is null, with no note.
@@ -63,6 +67,7 @@ interface Layer { label: string; file: string; values: Record<string, unknown> }
 const holds = (layer: Layer, key: string): boolean => Object.hasOwn(layer.values, key);
 const text = (value: unknown): string => (value === null || value === undefined ? '' : String(value));
 
+const readText = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 const readJson = (file: string): Record<string, unknown> => JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
 
 // The first sentence of a catalog `what`, whole, on one line. An abbreviation (`e.g.`, `i.e.`) ends no sentence.
@@ -213,7 +218,11 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
     });
 
     // Claude Code's own tuning: with Claude Code left out of ALFRED_CODE_AGENTS the configure walk asks no auto-compact question; the view reads the reason.
-    if (!claudeServed(root, env)) for (const row of out) if (MODE_COMMANDS[row.key] === 'auto-compact') row.notServed = layout.CLAUDE_NOT_SERVED;
+    // One read of the choice, the installer's (`readAgents`); a malformed value reads as both here and shows as the catalog's INVALID row.
+    const agents = readAgents(root, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot: variables.rootOf(root) });
+    if (!agents.claude) for (const row of out) if (MODE_COMMANDS[row.key] === 'auto-compact') row.notServed = layout.CLAUDE_NOT_SERVED;
+    // Cursor left out and a `.cursor/.gitignore` that is the stack's text byte for byte: an earlier run made it, and the update takes it away.
+    if (!agents.cursor && isStackText(readText(path.join(root, FOLDER.cursor, IGNORE_FILE)))) notes.push(STALE_CURSOR_NOTE);
 
     // The keys the catalog does not list (the installer's own hooks-off record is no row): a migration's retired key, a leftover path key, a credential-shaped key, or someone else's.
     const known = new Set<string>([...byKey.keys(), ...rows.flatMap((r) => (r.renamed_from ? [r.renamed_from] : [])), ...layout.VARIABLE_KEYS, ...Object.values(layout.OLD_KEYS), BY_STACK_KEY]);

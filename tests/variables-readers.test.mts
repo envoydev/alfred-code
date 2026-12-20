@@ -225,3 +225,31 @@ test('recommend --child keeps the firm local of a local-scope child over a git r
     }
     finally { fs.rmSync(at.top, { recursive: true, force: true }); }
 });
+
+// `variables.js agents`: the saved choice as the installer reads it, and whether a `.cursor` folder is there - read-only, for the walks.
+test('variables.js agents: the value and the cursor-folder fact', () =>
+{
+    const top = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'variables-agents-')));
+    try
+    {
+        const root = path.join(top, 'repo');
+        fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
+        const agents = (extra: string[] = []): string => execFileSync('node', [path.join(ROOT, 'scripts', 'variables.js'), 'agents', '--root', root, ...extra],
+            { encoding: 'utf8', env: { ...process.env, CLAUDE_CONFIG_DIR: path.join(top, 'acct'), ALFRED_CODE_AGENTS: '' } });
+        assert.strictEqual(agents(), 'agents: claude,cursor (default - both)\ncursor-folder: no\n');
+        fs.mkdirSync(path.join(root, '.alfred'));
+        fs.writeFileSync(path.join(root, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=cursor\n');
+        fs.mkdirSync(path.join(root, '.cursor'));
+        assert.strictEqual(agents(), 'agents: cursor (saved)\ncursor-folder: yes\n');
+        fs.writeFileSync(path.join(root, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=claude, cursor\n');
+        assert.match(agents(), /^agents: invalid - ALFRED_CODE_AGENTS is 'claude, cursor' - it takes claude, cursor or claude,cursor; read as claude,cursor until fixed\ncursor-folder: yes\n$/);
+        fs.rmSync(path.join(root, '.cursor'), { recursive: true });
+        fs.writeFileSync(path.join(root, '.cursor'), 'a file, no folder');
+        assert.match(agents(), /cursor-folder: no\n$/, 'a .cursor that is a file is no folder');
+        fs.writeFileSync(path.join(root, '.alfred', '.variables'), '');
+        assert.throws(() => agents(['--scope', 'local']), /usage/, 'agents takes --root alone');
+        const writes = fs.readdirSync(path.join(root, '.alfred'));
+        assert.deepStrictEqual(writes, ['.variables'], 'read-only: nothing new written');
+    }
+    finally { fs.rmSync(top, { recursive: true, force: true }); }
+});

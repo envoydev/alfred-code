@@ -2,10 +2,13 @@
 // env, the workspace and plan-status children - and the table and pasted lines the rows file builds from them. Nothing here writes a file.
 import fs from 'node:fs';
 import path from 'node:path';
+import { agentsLine } from '../stack/hooks/layout-variables.mts';
+import { dataRootOf } from '../stack/mcp/data-root.mts';
+import { readAgents } from './install/agents-read.mts';
 import { GENERAL_HEAD, GONE_CHILD, PLAN_CHECK_PROBLEM, PROBLEMS_EXIT } from './status-tables-general-constants.mts';
 import { generalLines, generalRows } from './status-tables-general-rows.mts';
 import type { PlansRead, PluginRead, WorkspaceRead } from './status-tables-general-types.mts';
-import { Unavailable, stackView, stampText, table, type Ctx } from './status-tables-context.mts';
+import { Unavailable, stackView, stampFileOf, stampText, table, type Ctx } from './status-tables-context.mts';
 
 const lines = (text: string): string[] => text.split(/\r?\n/);
 const firstLine = (text: string): string => text.trim().split(/\r?\n/)[0] ?? '';
@@ -54,10 +57,17 @@ function readPlans(ctx: Ctx): PlansRead
     return { state: 'ok', list: lines(list.out).filter((l) => l.trim() !== ''), problems };
 }
 
-// The table of eight rows, then the lines pasted under it.
+// The agents the project serves, read as the installer reads it (`readAgents`: the workspace chain, the account's settings.json), so this line cannot drift from an install or an update.
+function agentsRow(ctx: Ctx): string
+{
+    const dataRoot = dataRootOf({ projectDir: ctx.root, stampFile: stampFileOf(ctx.root) ?? undefined }).root;
+    return agentsLine(readAgents(ctx.root, { configDir: ctx.env.CLAUDE_CONFIG_DIR, dataRoot }));
+}
+
+// The table of eight rows, then the `agents:` line, then the lines pasted under it.
 export function general(ctx: Ctx): string[]
 {
     const input = { stamp: stampText(ctx.root), plugin: readPlugin(ctx), env: stackView(ctx.root), workspace: readWorkspace(ctx), plans: readPlans(ctx) };
-    const under = generalLines(input);
-    return [...table(GENERAL_HEAD, generalRows(input)), ...(under.length ? ['', ...under] : [])];
+    const under = [agentsRow(ctx), ...generalLines(input)];
+    return [...table(GENERAL_HEAD, generalRows(input)), '', ...under];
 }

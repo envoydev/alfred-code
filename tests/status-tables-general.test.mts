@@ -136,11 +136,11 @@ function project(opts: { engine?: boolean; stamp?: string | null } = {}): { root
 test('general: one call prints the table first, with no banner, then the lines under it', () =>
 {
     const p = project();
-    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: {} });
+    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: { CLAUDE_CONFIG_DIR: path.join(p.root, 'acct') } });
     assert.strictEqual(out, [
         '| item | value |', '|---|---|', '| stack version (stamp) | 3.25.0 @ 0123456 |', '| running plugin | 3.25.0 - `alfred-code@envoydev`, enabled at project scope |', '| scope | project |',
         '| data root | .alfred |', '| docs root | .alfred/docs |', '| initialised | 2026-09-24 |', '| workspace | child of .. (ws), 1 gone - own 2, ignored 1 - load check clean 2026-10-25 |',
-        '| plans | p1 - not approved - 0 of 1 done - next task 1 (docs/p1) |', '', 'docs: ../docs', 'plan-status: list ok', 'p1 - not approved - 0 of 1 done - next task 1 (docs/p1)', '!! p1: status.json unreadable',
+        '| plans | p1 - not approved - 0 of 1 done - next task 1 (docs/p1) |', '', 'agents: claude,cursor (default - both)', 'docs: ../docs', 'plan-status: list ok', 'p1 - not approved - 0 of 1 done - next task 1 (docs/p1)', '!! p1: status.json unreadable',
     ].join('\n'));
     assert.strictEqual(p.calls.filter((c) => c.startsWith('workspace.js status')).length, 1, 'the workspace status child ran once');
 });
@@ -199,4 +199,25 @@ test('general fix 3: a failed workspace children call shows in the role row', ()
     assert.ok(out.includes('| workspace | child of .. (ws), gone: unavailable - failed - workspace: no tree - own 2, ignored 1 - load check clean 2026-10-25 |'), out);
     const slow: Runner = (argv, o) => (argv.some((a) => a.endsWith('workspace.js')) && argv.includes('children') ? { status: null, stdout: '', stderr: '' } : p.run(argv, o));
     assert.ok(renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: slow, env: {} }).includes('child of .. (ws), gone: unavailable - timed out - own'));
+});
+
+test('general: the agents line under the table', () =>
+{
+    const at = (value: string | null): string[] =>
+    {
+        const p = project();
+        if (value !== null)
+        {
+            fs.mkdirSync(path.join(p.root, '.alfred'), { recursive: true });
+            fs.writeFileSync(path.join(p.root, '.alfred', '.variables'), `ALFRED_CODE_AGENTS=${value}\n`);
+        }
+        return renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: { CLAUDE_CONFIG_DIR: path.join(p.root, 'acct') } }).split('\n');
+    };
+    const first = (lines: string[]): string => lines[lines.indexOf('') + 1] as string;
+    assert.strictEqual(first(at(null)), 'agents: claude,cursor (default - both)');
+    assert.strictEqual(first(at('cursor')), 'agents: cursor (saved)');
+    assert.strictEqual(first(at('claude')), 'agents: claude (saved)');
+    assert.strictEqual(first(at('claude,cursor')), 'agents: claude,cursor (saved)');
+    assert.strictEqual(first(at('Cursor')), "agents: invalid - ALFRED_CODE_AGENTS is 'Cursor' - it takes claude, cursor or claude,cursor; read as claude,cursor until fixed");
+    assert.strictEqual(at('cursor').filter((l) => l.startsWith('agents: ')).length, 1, 'one line, never repeated');
 });

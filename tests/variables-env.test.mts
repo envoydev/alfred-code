@@ -417,3 +417,48 @@ test('env --for validate: the auto-compact row is unchanged where Claude Code is
     assert.strictEqual(cursor, both);
     assert.doesNotMatch(cursor, /not served/);
 });
+
+// The agents rows: the catalog's own row, its enum check, and the stale `.cursor/.gitignore` note of validate.
+const AGENTS_ROW = { key: 'ALFRED_CODE_AGENTS', default: '', seed: false, what: 'which agents this project serves', validate: { type: 'enum', values: ['claude', 'cursor', 'claude,cursor'] } };
+const STACK_CURSOR_IGNORE = '# alfred-code: versioning local - nothing under .cursor is committed from this project\n*\n';
+const STALE_NOTE = "!! agents: .cursor/.gitignore is the stack's and Cursor is not served here (ALFRED_CODE_AGENTS) - /alfred-code:update removes it";
+function withAgents(variables: string[], cursorIgnore: string | null): Project
+{
+    const p = project(variables);
+    fs.writeFileSync(p.catalog, JSON.stringify({ ...CATALOG, env: [...CATALOG.env, AGENTS_ROW] }));
+    if (cursorIgnore !== null)
+    {
+        fs.mkdirSync(path.join(p.root, '.cursor'), { recursive: true });
+        fs.writeFileSync(path.join(p.root, '.cursor', '.gitignore'), cursorIgnore);
+    }
+    return p;
+}
+
+test('env --for validate: a stack .cursor/.gitignore with Cursor left out is one finding', () =>
+{
+    const out = validateView(read(withAgents([...FULL, 'ALFRED_CODE_AGENTS=claude'], STACK_CURSOR_IGNORE)));
+    assert.strictEqual(out.split('\n').filter((l) => l === STALE_NOTE).length, 1, out);
+    // the same through the CLI, which the walk runs
+    const p = withAgents([...FULL, 'ALFRED_CODE_AGENTS=claude'], STACK_CURSOR_IGNORE);
+    const got = spawnRunner([path.join(import.meta.dirname, '..', 'scripts', 'variables.js'), 'env', '--root', p.root, '--catalog', p.catalog, '--migrations', p.migrations, '--for', 'validate'], { timeoutMs: 30000 });
+    assert.strictEqual(got.status, 0, got.stderr);
+    assert.ok(got.stdout.split('\n').includes(STALE_NOTE), got.stdout);
+});
+
+test('env --for validate: no stale-cursor finding where Cursor is served, the file is the user\'s, or the value is malformed', () =>
+{
+    for (const agents of [[], ['ALFRED_CODE_AGENTS=cursor'], ['ALFRED_CODE_AGENTS=claude,cursor'], ['ALFRED_CODE_AGENTS=Claude']])
+        assert.doesNotMatch(validateView(read(withAgents([...FULL, ...agents], STACK_CURSOR_IGNORE))), /!! agents:/, agents.join());
+    assert.doesNotMatch(validateView(read(withAgents([...FULL, 'ALFRED_CODE_AGENTS=claude'], '# mine\n'))), /!! agents:/, 'the user\'s own file is no finding');
+    assert.doesNotMatch(validateView(read(withAgents([...FULL, 'ALFRED_CODE_AGENTS=claude'], null))), /!! agents:/, 'no file, no finding');
+    assert.doesNotMatch(validateView(read(withAgents([...FULL], STACK_CURSOR_IGNORE))), /!! agents:/, 'no value reads both');
+});
+
+test('env --for validate: a garbage ALFRED_CODE_AGENTS is an INVALID row', () =>
+{
+    const got = read(withAgents([...FULL, 'ALFRED_CODE_AGENTS=Cursor'], null));
+    assert.deepStrictEqual([rowOf(got, 'ALFRED_CODE_AGENTS').state, rowOf(got, 'ALFRED_CODE_AGENTS').detail], ['invalid', 'expected claude, cursor or claude,cursor']);
+    assert.match(validateView(got), /ALFRED_CODE_AGENTS\s+\| INVALID\s+\| Cursor/);
+    const ok = read(withAgents([...FULL, 'ALFRED_CODE_AGENTS=claude,cursor'], null));
+    assert.strictEqual(rowOf(ok, 'ALFRED_CODE_AGENTS').state, 'ok');
+});
