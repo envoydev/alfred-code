@@ -272,7 +272,7 @@ const CASES: Case[] = [
   // Shapes still left to the user's own deny: pinned as passing so a later change to them is a decision.
   { name: 'deferred: checkout of a store path with no --', run: (c) => guardAt(c, bash(`git -C ${c.root} checkout .claude/skills/s/SKILL.md`)) },
   { name: 'deferred: restore fed by --pathspec-from-file', run: (c) => guardAt(c, bash(`git -C ${c.root} restore --pathspec-from-file=list.txt`)) },
-  { name: 'deferred: git rm of a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} rm .claude/skills/s/SKILL.md`)) },
+  { name: 'git rm of a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} rm .claude/skills/s/SKILL.md`)) },
   // Final fix wave: a variable base, and the index-only forms (a reset, a restore --staged) that write no file.
   { name: 'a variable -C base', run: (c) => guardAt(c, bash(`R=${c.root}; git -C $R restore .claude/skills/s/SKILL.md`)) },
   { name: 'a quoted variable -C base', run: (c) => guardAt(c, bash(`R=${c.root}; git -C "$R" restore .claude/skills/s/SKILL.md`)) },
@@ -289,7 +289,7 @@ const CASES: Case[] = [
   { name: 'git -C root restore -SW of a store path writes the tree too', run: (c) => guardAt(c, bash(`git -C ${c.root} restore -SW .claude/skills/s/SKILL.md`)) },
   { name: 'deferred: an unquoted glob pathspec', run: (c) => guardAt(c, bash(`git -C ${c.root} restore .claude/sk*`)) },
   { name: 'deferred: xargs git restore', run: (c) => guardAt(c, bash(`echo .claude/skills/s/SKILL.md | xargs git -C ${c.root} restore --`)) },
-  { name: 'deferred: git mv of a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} mv .claude/skills/s/SKILL.md .claude/skills/s/OLD.md`)) },
+  { name: 'git mv of a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} mv .claude/skills/s/SKILL.md .claude/skills/s/OLD.md`)) },
   { name: 'deferred: git clean of a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} clean -f .claude/skills/s`)) },
   { name: 'deferred: git apply into a store path', run: (c) => guardAt(c, bash(`git -C ${c.root} apply --directory=.claude/skills/s x.patch`)) },
   { name: 'deferred: a GIT_WORK_TREE= prefix is no base', run: (c) => guardAt(c, bash(`GIT_WORK_TREE=${c.root} git restore .claude/skills/s/SKILL.md`)) },
@@ -408,15 +408,19 @@ test('deferred shapes pass as today: a glob pathspec, xargs git restore, git sta
   // an unquoted glob is the shell's to expand and no word here names the store; xargs takes its paths from the input; stash push saves and reverts the paths (not a restore)
   for (const name of ['deferred: an unquoted glob pathspec', 'deferred: xargs git restore', 'deferred: git stash push of a store path']) passes(name);
 });
-// The other path-writing verbs name no path to the reader (mv, clean, apply), a GIT_WORK_TREE= assignment before the call is no base, and a reset --hard / --keep /
+// `git rm` and the sources of `git mv` name their paths to the reader (post-loop pass NEW-7), so a store path there asks as a restore does.
+test('git rm and git mv of a store path ask, naming the rule', POSIX_ONLY, () => {
+  for (const name of ['git rm of a store path', 'git mv of a store path']) asks(name, RULE_SHAPE, 'keeps from Claude\'s edit tools');
+});
+// The other path-writing verbs name no path to the reader (clean, apply), a GIT_WORK_TREE= assignment before the call is no base, and a reset --hard / --keep /
 // --merge rewrites the tree with no path to name: each passes as today, pinned so a later change to one is a decision.
-test('deferred shapes pass as today: git mv, clean, apply, a GIT_WORK_TREE= prefix, reset --hard', POSIX_ONLY, () => {
-  for (const name of ['deferred: git mv of a store path', 'deferred: git clean of a store path', 'deferred: git apply into a store path', 'deferred: a GIT_WORK_TREE= prefix is no base',
+test('deferred shapes pass as today: clean, apply, a GIT_WORK_TREE= prefix, reset --hard', POSIX_ONLY, () => {
+  for (const name of ['deferred: git clean of a store path', 'deferred: git apply into a store path', 'deferred: a GIT_WORK_TREE= prefix is no base',
     'deferred: git reset --hard writes the tree but names no path']) passes(name);
 });
-test('deferred shapes pass as today: checkout with no --, --pathspec-from-file, git rm', POSIX_ONLY, () => {
-  // checkout <path> with no -- cannot be told from a branch switch; --pathspec-from-file names its paths in a file; git rm is not a restore (the user's word named three verbs)
-  for (const name of ['deferred: checkout of a store path with no --', 'deferred: restore fed by --pathspec-from-file', 'deferred: git rm of a store path']) passes(name);
+test('deferred shapes pass as today: checkout with no --, --pathspec-from-file', POSIX_ONLY, () => {
+  // checkout <path> with no -- cannot be told from a branch switch; --pathspec-from-file names its paths in a file
+  for (const name of ['deferred: checkout of a store path with no --', 'deferred: restore fed by --pathspec-from-file']) passes(name);
 });
 
 // Final fix wave: a variable base is expanded like any other path; an unassigned one is left unjudged, as before.

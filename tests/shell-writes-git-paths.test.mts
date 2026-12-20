@@ -71,3 +71,19 @@ test('a cd then a bare restore is a write to the read-only judges', async () => 
   assert.strictEqual(ticks.writesNothing(`cd ${TMP} && git status`), true);
   assert.strictEqual(steps.readOnlyCommand({ shellWrites: shell } as never, `cd ${TMP} && git status`), true);
 });
+// `git rm` deletes the paths it names from the tree and the index; `git mv` takes every source but the last word away. Both name their paths, so the
+// docs-session stop and the cross-project guard judge them as they judge a restore. `rm --cached` and a dry run touch no file.
+test('git rm names its paths, git mv its sources', () => {
+  assert.deepStrictEqual(targets('git rm -r src'), ['src']);
+  assert.deepStrictEqual(targets('git rm src/a.cs src/b.cs'), ['src/a.cs', 'src/b.cs']);
+  assert.deepStrictEqual(targets('git rm -rf -- src'), ['src']);
+  assert.deepStrictEqual(targets('git -C d rm -r p'), ['d', 'd/p']);
+  assert.deepStrictEqual(targets('git mv src src2'), ['src']);
+  assert.deepStrictEqual(targets('git mv src/Api src/Api2'), ['src/Api']);
+  assert.deepStrictEqual(targets('git mv a.cs b.cs dir/'), ['a.cs', 'b.cs']);
+  assert.deepStrictEqual(targets('git -C d mv p q'), ['d', 'd/p']);
+  assert.deepStrictEqual(targets('git mv -f -- a b'), ['a']);
+  for (const call of ['rm --cached -r src', 'rm -r --cached src', 'rm -n src', 'rm --dry-run src', 'rm --pathspec-from-file=list', 'mv -n a b', 'mv --dry-run a b', 'mv a']) assert.deepStrictEqual(targets(`git ${call}`), [], call);
+  const covered = shell.scanShell('git mv src src2', {}).targets.filter((t) => t.verb === 'git');
+  assert.ok(covered.every((t) => t.covers === true), 'a path of git rm or git mv covers its tree, as a restore pathspec does');
+});

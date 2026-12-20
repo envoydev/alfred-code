@@ -231,7 +231,7 @@ function patchDestinations(argv: string[]): string[] {
 const CLONE_VALUE = new Set(['-b', '--branch', '-o', '--origin', '--depth', '--reference', '--reference-if-able', '-c', '--config', '--template',
   '--separate-git-dir', '-u', '--upload-pack', '-j', '--jobs', '--filter', '--shallow-since', '--shallow-exclude', '--bundle-uri', '--server-option', '--ref-format']);
 const INIT_VALUE = new Set(['--template', '--separate-git-dir', '-b', '--initial-branch', '--object-format', '--ref-format']);
-// The paths a git call WRITES by name: `restore <paths>` and `checkout -- <paths>`, as the call's own words spell them (the caller joins them to the
+// The paths a git call WRITES by name: `restore <paths>`, `checkout -- <paths>`, `rm <paths>` and the sources of `mv`, as the call's own words spell them (the caller joins them to the
 // `-C` folder or the work tree). Left unread, so the call names none: `checkout` with no `--` (a branch switch or a path - a bare word cannot be
 // told apart), a pathspec with magic (`:(top)x`, `:!x`) or one fed from a file, a `reset` of any form and a `restore --staged` with no
 // `--worktree`. A reset with paths, `--soft` or `--mixed` and that restore write the index only and change no file (the user's ruling, final fix
@@ -241,6 +241,15 @@ const INIT_VALUE = new Set(['--template', '--separate-git-dir', '-b', '--initial
 const RESTORE_VALUE = new Set(['--source', '--conflict', '--pathspec-from-file']);
 export function gitPathWrites(call: GitCall): string[] {
   const argv = call.argv;
+  // `rm` deletes the pathspecs it names (none with --cached, which leaves the files, nor a dry run, nor a list read from a file); `mv` takes every word but its last
+  // away (the last is the destination, or the folder the others go into), and a dry run moves nothing
+  if (call.sub === 'rm' || call.sub === 'mv') {
+    if (argv.some((a) => a === '--cached' || a === '--dry-run' || a === '--pathspec-from-file' || a.startsWith('--pathspec-from-file=') || /^-[A-Za-z]*n[A-Za-z]*$/.test(a))) return [];
+    const cutAt = argv.indexOf('--');
+    const words = [...(cutAt >= 0 ? argv.slice(0, cutAt) : argv).filter((a) => !a.startsWith('-')), ...(cutAt >= 0 ? argv.slice(cutAt + 1) : [])].filter(Boolean);
+    if (call.sub === 'mv') return words.length >= 2 ? words.slice(0, -1) : [];
+    return words.filter((w) => !w.startsWith(':'));
+  }
   if (call.sub !== 'restore' && call.sub !== 'checkout') return [];
   if (argv.some((a) => a === '--pathspec-from-file' || a.startsWith('--pathspec-from-file='))) return [];
   const cut = argv.indexOf('--');
