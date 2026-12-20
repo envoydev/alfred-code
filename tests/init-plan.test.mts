@@ -112,7 +112,6 @@ test('init-plan: with Claude Code left out the hud line skips and auto-update is
     fs.mkdirSync(path.join(cached, 'dist'), { recursive: true });
     fs.writeFileSync(path.join(cached, 'dist', 'index.js'), '');
     fs.writeFileSync(path.join(acct, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'claude-hud@claude-hud': [{ scope: 'user', installPath: cached, version: '0.8.0' }] } }));
-    fs.mkdirSync(path.join(acct, 'plugins'), { recursive: true });
     fs.writeFileSync(path.join(acct, 'plugins', 'known_marketplaces.json'), JSON.stringify({ envoydev: { source: { source: 'github', repo: 'envoydev/plugins-marketplaces' } } }));
     const env = E({ CLAUDE_CONFIG_DIR: acct });
     const HUD = /^machine: claude-hud status line \+ compact layout /;

@@ -20,7 +20,8 @@ export type HudInstall = { ok: false; why: string } | { ok: true; scope: 'user' 
 export interface RuntimeMiss { line: string; note: string }
 interface StatusLinePlan extends Classified { command: string; launcher: Launcher | null }
 interface PlanItem { state: string; detail: string | null; note?: string }
-export interface HudPlan
+// What every plan holds, a skipped one included.
+export interface HudPlanBase
 {
     configDir: string;
     platform: Platform;
@@ -30,6 +31,11 @@ export interface HudPlan
     account: boolean;
     changes: number;
     install: HudInstall;
+    // Said first when the saved ALFRED_CODE_AGENTS is malformed: the plan reads it as both agents.
+    agentsNote?: string;
+}
+export interface HudPlan extends HudPlanBase
+{
     error?: string;
     statusLine: StatusLinePlan;
     entry: CatalogEntry;

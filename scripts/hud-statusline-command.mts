@@ -63,6 +63,12 @@ const require = createRequire(import.meta.url);
 // `run` is this run's backup state (plugin-settings-command.mts backupOnce): `now` and `copy` for tests.
 export function applyHud(plan: HudPlan, run: BackupRun = {}): { code: number; lines: string[] }
 {
+    const done = applyPlanned(plan, run);
+    return plan.agentsNote ? { ...done, lines: [plan.agentsNote, ...done.lines] } : done;
+}
+
+function applyPlanned(plan: HudPlan, run: BackupRun): { code: number; lines: string[] }
+{
     if (!plan.install.ok) return { code: 0, lines: [`hud: skipped - ${plan.install.why}`] };
     if (plan.error) return { code: 1, lines: [`hud: blocked - ${plan.error} - nothing written; fix it and run this again`] };
     const lines = [];

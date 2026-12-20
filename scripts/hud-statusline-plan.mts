@@ -6,12 +6,12 @@ import { createHash } from 'node:crypto';
 import { spawnCommand } from './install/runtime.mts';
 import { accountDir } from './install/stamp-command.mts';
 import { planFor, readDoc } from './plugin-settings-command.mts';
-import type { CachedVersion, RuntimeMiss, Env, JsonObject, PlannedTarget, PlanOptions, HudPlan } from './hud-statusline-types.mts';
+import type { CachedVersion, RuntimeMiss, Env, JsonObject, PlannedTarget, PlanOptions, HudPlan, HudPlanBase } from './hud-statusline-types.mts';
 import { below, parts, readJsonFile, isRecord, hudInstall, expected, classify, catalogEntry } from './hud-statusline-classify.mts';
 import { nodeOnPath, gitBash } from './hud-statusline-platform.mts';
 import { CATALOG, OWN_LAUNCHER_SHAS, LAUNCHER } from './hud-statusline-constants.mts';
 import { CLAUDE_NOT_SERVED } from '../stack/hooks/layout.mts';
-import { claudeServedAt } from './install/agents-read.mts';
+import { agentsNoteAt, claudeServedAt } from './install/agents-read.mts';
 
 // claude-hud's own setup route for the newest cached version: from 0.15.0 its one `hud` skill ('/hud replaces
 // /claude-hud:setup and /claude-hud:configure', CHANGELOG 0.15.0), which as a plugin skill answers to /claude-hud:hud
@@ -90,14 +90,21 @@ export function planHud({ configDir, project, platform = process.platform, env =
     const account = readDoc(accountFile);
     // A project that leaves Claude Code out gets no status line (the agent-targets gate); a read that throws serves it, as today.
     // The skipped plan reads as a claude-hud that is not installed, so applyHud prints its one skip line and writes nothing.
+    const said = project === undefined ? '' : agentsNoteAt(project, { configDir: env.CLAUDE_CONFIG_DIR });
+    const agentsNote = said ? { agentsNote: said } : {};
     if (project !== undefined && !claudeServed(project, env))
-        return { configDir, platform, settingsFile: accountFile, settings: account, where: 'account', account: true, changes: 0, install: { ok: false, why: CLAUDE_NOT_SERVED }, item: { state: 'skip', detail: CLAUDE_NOT_SERVED } } as HudPlan;
+    {
+        const skipped: HudPlanBase = { configDir, platform, settingsFile: accountFile, settings: account, where: 'account', account: true, changes: 0, install: { ok: false, why: CLAUDE_NOT_SERVED } };
+        // The fields past the base are read only after `install.ok`, which a skipped plan fails: applyHud returns its one skip line first.
+        return { ...skipped, item: { state: 'skip', detail: CLAUDE_NOT_SERVED } } as HudPlan;
+    }
     const install = hudInstall(configDir, account.doc, project, env);
     const own = install.ok && install.scope === 'project' && project !== undefined;
     const settingsFile = own ? path.join(project, '.claude', 'settings.local.json') : accountFile;
     const settings = own ? readDoc(settingsFile) : account;
     // The fields after `install` are set as the checks below pass: a skipped or blocked plan returns before them.
-    const plan = { configDir, platform, settingsFile, settings, where: own ? 'project (.claude/settings.local.json)' : 'account', account: !own, changes: 0, install } as HudPlan;
+    const base: HudPlanBase = { configDir, platform, settingsFile, settings, where: own ? 'project (.claude/settings.local.json)' : 'account', account: !own, changes: 0, install, ...agentsNote };
+    const plan = base as HudPlan;
     if (!install.ok) return { ...plan, item: { state: 'skip', detail: install.why } };
     if (settings.bad)
     {

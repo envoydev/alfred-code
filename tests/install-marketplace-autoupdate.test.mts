@@ -82,6 +82,23 @@ test('Claude Code gate: an exported ALFRED_CODE_AGENTS=cursor with nothing saved
     assert.strictEqual(au.autoUpdateState(opts(w, { ALFRED_CODE_AGENTS: 'cursor' })).state, 'ask');
 });
 
+test('Claude Code gate: a malformed saved ALFRED_CODE_AGENTS asks as both and names the value', () =>
+{
+    const w = world({ known: KNOWN(), user: { theme: 'dark' } });
+    fs.mkdirSync(path.join(w.root, '.alfred'), { recursive: true });
+    const variables = path.join(w.root, '.alfred', '.variables');
+    fs.writeFileSync(variables, 'ALFRED_CODE_AGENTS=Cursor\n');
+    assert.strictEqual(au.autoUpdateState(opts(w)).state, 'ask', 'read as both');
+    const note = "!! agents: invalid - ALFRED_CODE_AGENTS is 'Cursor' - it takes claude, cursor or claude,cursor; read as claude,cursor until fixed";
+    assert.strictEqual(au.agentsNote(opts(w)), note);
+    const run = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...args, '--root', w.root, '--managed-file', w.managedFile], { env: { ...process.env, ...w.env }, encoding: 'utf8' });
+    assert.strictEqual(run().stdout, `${note}\nauto-update: ask envoydev\n`);
+    assert.strictEqual(run('--apply').stdout.split('\n')[0], note);
+    fs.writeFileSync(variables, 'ALFRED_CODE_AGENTS=claude\n');
+    assert.strictEqual(au.agentsNote(opts(w)), '');
+    assert.match(run().stdout, /^auto-update: on for envoydev \(/, 'a readable value adds no line');
+});
+
 test('registered with no choice anywhere: ask; a yes adds the entry with the known source verbatim, and a re-run writes nothing', () =>
 {
     const w = world({ known: KNOWN(), user: { theme: 'dark', enabledPlugins: { 'alfred-code@envoydev': true } } });

@@ -293,6 +293,24 @@ test('Claude Code gate: an exported ALFRED_CODE_AGENTS=cursor with nothing saved
     assert.strictEqual(planHud({ configDir: dir, project: root, platform: 'darwin', runtime: NODE, env }).item.state, 'missing');
 });
 
+// A saved value the reader refuses reads as both, so the hud is still planned - and the run says which value it could not read.
+test('Claude Code gate: a malformed saved ALFRED_CODE_AGENTS writes as both and names the value', () =>
+{
+    const dir = account();
+    const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
+    fs.mkdirSync(path.join(root, '.alfred'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=Cursor\n');
+    const plan = planHud({ configDir: dir, project: root, platform: 'darwin', runtime: NODE });
+    assert.strictEqual(plan.item.state, 'missing', 'planned as both');
+    const res = applyHud(plan);
+    assert.strictEqual(res.lines[0], "!! agents: invalid - ALFRED_CODE_AGENTS is 'Cursor' - it takes claude, cursor or claude,cursor; read as claude,cursor until fixed");
+    assert.ok(res.lines.some((l) => l.startsWith('hud: statusLine written')), res.lines.join('\n'));
+    fs.writeFileSync(path.join(root, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=cursor,claude\n');
+    assert.match(applyHud(planHud({ configDir: account(), project: root, platform: 'darwin', runtime: NODE })).lines[0] ?? '', /^!! agents: invalid - /);
+    fs.writeFileSync(path.join(root, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=claude\n');
+    assert.doesNotMatch(applyHud(planHud({ configDir: account(), project: root, platform: 'darwin', runtime: NODE })).lines.join('\n'), /!! agents/);
+});
+
 test('the compact keys merge add-only: a user\'s expanded layout is kept and reported', () =>
 {
     const dir = account({ config: { lineLayout: 'expanded', display: { showCost: false } } });

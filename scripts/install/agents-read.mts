@@ -4,7 +4,7 @@
 
 import fs from 'node:fs';
 import path from 'node:path';
-import { agentsOf } from '../../stack/hooks/layout-variables.mts';
+import { agentsLine, agentsOf } from '../../stack/hooks/layout-variables.mts';
 import { dataRootOf } from '../../stack/mcp/data-root.mts';
 import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
 
@@ -33,4 +33,18 @@ export function agentsDataRoot(projectRoot: string): string
 export function claudeServedAt(projectRoot: string, o: { dataRoot?: string | undefined; configDir?: string | undefined } = {}): boolean
 {
     try { return readAgents(projectRoot, o).claude; } catch { return true; }
+}
+
+/**
+ * The line a script says when the saved choice is malformed - the installer reads it as both agents, and so does a script's gate, so
+ * the run goes on as both and names the value to fix. '' for a readable choice and for a read that throws.
+ */
+export function agentsNoteAt(projectRoot: string, o: { dataRoot?: string | undefined; configDir?: string | undefined } = {}): string
+{
+    try
+    {
+        const read = readAgents(projectRoot, o);
+        return read.error === '' ? '' : `!! ${agentsLine(read)}`;
+    }
+    catch { return ''; }
 }

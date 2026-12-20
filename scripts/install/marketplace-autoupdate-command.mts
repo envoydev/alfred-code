@@ -28,7 +28,7 @@ import { fileURLToPath } from 'node:url';
 import * as brand from './brand.mts';
 import * as jsonFile from './json-file.mts';
 import { CLAUDE_NOT_SERVED } from '../../stack/hooks/layout.mts';
-import { claudeServedAt } from './agents-read.mts';
+import { agentsNoteAt, claudeServedAt } from './agents-read.mts';
 import type * as workspaceModule from './workspace.mts';
 
 const require = createRequire(import.meta.url);
@@ -192,6 +192,9 @@ export function autoUpdateState({ projectRoot = process.cwd(), env = process.env
     return { ...base, state: 'ask', writable: true };
 }
 
+// The line the CLI says first when the saved ALFRED_CODE_AGENTS is malformed: the gate reads it as both agents and the run goes on.
+export const agentsNote = ({ projectRoot = process.cwd(), env = process.env }: StateOptions = {}): string => agentsNoteAt(projectRoot, { configDir: env.CLAUDE_CONFIG_DIR });
+
 export function stateLine(s: AutoUpdateState): string
 {
     if (s.state === 'ask') return `auto-update: ask ${s.key}`;
@@ -249,6 +252,8 @@ if (IS_MAIN)
     if (modes.length > 1) { console.error('marketplace-autoupdate: takes one of --check, --apply or --decline'); process.exit(2); }
     const projectRoot = path.resolve(flag('--root') || process.cwd());
     const opts = { projectRoot, env: process.env, managedFile: flag('--managed-file') };
+    const note = agentsNote(opts);
+    if (note) console.log(note);
     if (!modes.length || modes[0] === '--check') console.log(stateLine(autoUpdateState(opts)));
     else console.log(applyAutoUpdate({ ...opts, value: modes[0] === '--apply' }).line);
 }
