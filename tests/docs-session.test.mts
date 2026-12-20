@@ -591,7 +591,8 @@ test('writeTargets: the paths a shell command writes, from real runs', () => {
     ['git restore --pathspec-from-file list.txt', []],
     ["git restore ':(top)src/a.cs'", []],
     // the path joins the -C folder once, never beside its bare spelling
-    ['git -C sub restore src/a.cs', ['sub', 'sub/src/a.cs']],
+    // the -C join is native: `sub\src\a.cs` on Windows
+    ['git -C sub restore src/a.cs', ['sub', path.join('sub', 'src/a.cs')]],
     ['cd src && echo x > A.cs', ['A.cs']],
     // an interpreter's own write is a write (guards:F6 - the local parser saw neither, so the seat was never credited)
     ['node -e "require(\'fs\').writeFileSync(\'src/a.ts\', \'x\')"', ['src/a.ts']],
