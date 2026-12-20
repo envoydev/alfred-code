@@ -2556,9 +2556,15 @@ test('2026-10-22 review proof: a review pointed at paths covers those paths alon
     seatNone: [...review(60, 'review-code', 'a.js'), ...seat(5, 'review the parser change')],
     seatRange: [...review(60, 'review-code', 'a.js'), ...seat(5, 'review `git diff main..HEAD`')],
   })) tps[k] = writeTranscript(dir, `pt-${k}`, rows);
+  // The gate's own timeout refusal is retried twice, as a person would: a slow runner spends the 8 s git budget on some of these
+  // twenty calls (CI windows-2025, 2026-12-20, 25 s for the test), and the verdict under test is the one git answers.
   const gate = (k: string, session?: string) => {
-    writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
-    return gateWith(dir, 'git commit -am x', { transcript_path: tps[k], ...(session ? { session_id: session } : {}) });
+    for (let i = 0; ; i++) {
+      writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
+      const r = gateWith(dir, 'git commit -am x', { transcript_path: tps[k], ...(session ? { session_id: session } : {}) });
+      if (i < 2 && r.status === 2 && /ran past their \d+s budget/.test(r.stderr)) continue;
+      return r;
+    }
   };
   const refuses = (k: string, re: RegExp, why: string) => { const r = gate(k); assert.equal(r.status, 2, why); assert.match(r.stderr, re, why); return r; };
   refuses('early', /a\.js, lib\/x\.js changed after the last review of the code covering them started/, 'an edit after the whole-change review');
