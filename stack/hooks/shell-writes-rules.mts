@@ -60,6 +60,23 @@ function psTargets(words: string[]): string[] {
   }
   return out;
 }
+// Move-Item and Rename-Item take their SOURCE away as `mv` does: the -Path-like value, else the first positional word (a destination or a new name is no source).
+const PS_MOVE = new Set(['move-item', 'mi', 'move', 'rename-item', 'rni', 'ren']);
+function psSource(words: string[]): string | undefined {
+  let first: string | undefined;
+  for (let i = 0; i < words.length; i += 1) {
+    const w = words[i] as string;
+    if (!w) continue;
+    if (!w.startsWith('-')) { first ??= w; continue; }
+    const colon = w.indexOf(':');
+    const name = (colon === -1 ? w.slice(1) : w.slice(1, colon)).toLowerCase();
+    const inline = colon === -1 ? null : w.slice(colon + 1);
+    if (name === 'path' || name === 'literalpath' || name === 'lp' || name === 'pspath') return (inline !== null ? inline : words[i + 1]) || first;
+    if (PS_PATH_PARAMS.has(name)) { if (inline === null) i += 1; }
+    else if (PS_VALUE_PARAMS.has(name) && inline === null) i += 1;
+  }
+  return first;
+}
 // PowerShell's own twins of `tee`, `curl -o`, `unzip -d` and tar's created archive (hooks audit 2026-11-29
 // B14-RG1: each passed every guard while its Bash twin was judged). Per cmdlet: `out`, the parameters and aliases
 // naming what it writes; `values`, its other parameters that take a value; `at`, the position the written path
@@ -194,7 +211,14 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
     if (opts.landing && !outs.length && row.extracts) push('.', 'an extract into the working folder');
   } else if (PS_WRITE.has(lower)) {
     const v = PS_REMOVE.has(lower) ? 'rm' : c.word.slice(c.word.lastIndexOf('/') + 1);
+    const first = out.length;
     for (const t of psTargets(c.argv)) push(t, 'a PowerShell write', v);
+    // the source of a move takes its whole tree away, as a git path or an `rm` does
+    if (PS_MOVE.has(lower)) {
+      const src = psSource(c.argv);
+      const hit = src === undefined ? undefined : out.slice(first).find((t) => t.raw === src);
+      if (hit) hit.covers = true;
+    }
   } else if (name === 'git') {
     // `git -C <dir> <mutating subcommand>` is a write to that dir even with no path argument; a `--work-tree` is the checkout it writes
     // (resolved against -C, as git does) and the base of the paths below. A path target `covers` what lies under it: `restore .`

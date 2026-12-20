@@ -146,8 +146,11 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
     // a target that IS the project root (`git restore .`) writes every source root below it, and relative() drops it as no path: it maps to each root's glob. So does a
     // pathspec that covers a tree (`git restore src` for the root `src/Api`, `git -C .. restore .`) for the roots it equals or holds; a plain write into a folder above a root does not.
     const trees = coveringTargets(command);
+    // a shell target is spelled from where the shell stands: the payload's cwd, else the root. A joined member's targets are the owner's, already placed from the root.
+    const from = !docsSessionState.MEMBER && typeof input.cwd === 'string' && input.cwd ? path.resolve(input.cwd) : root;
+    const placed = (x: string): string => path.resolve(from, x.replace(/^['"]|['"]$/g, ''));
     const coveredRoots = (x: string): string[] => {
-      const target = path.resolve(root, x.replace(/^['"]|['"]$/g, ''));
+      const target = placed(x);
       if (target === path.resolve(root)) return roots;
       if (!trees.has(x)) return [];
       return roots.filter((r) => { const dir = path.resolve(root, r); return dir === target || dir.startsWith(target.endsWith(path.sep) ? target : target + path.sep); });
@@ -156,7 +159,7 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
       if (x === UNKNOWN_SOURCE_WRITE) return [`${roots[0]}/*`];
       if (x === UNKNOWN_INTERPRETER_WRITE) return unknownRoots(command, roots).map((r) => `${r}/*`);
       const covered = coveredRoots(x);
-      return covered.length ? covered.map((r) => `${r}/*`) : [x];
+      return covered.length ? covered.map((r) => `${r}/*`) : [placed(x)];
     }));
   }
   // A PreToolUse write is INTENT. It is banked at each exit below that lets the call PROCEED and never on the deny,

@@ -482,6 +482,35 @@ test('a git restore of a folder above a source root is held; one beside it is no
   } finally { r.rm(); }
 });
 
+// `git rm` and `git mv` write under a source root as `rm` and `mv` do, and so do PowerShell's Move-Item and Rename-Item: each names its source.
+test('git rm, git mv, Move-Item and Rename-Item of a source root or the folder above it are held; their destinations and an index-only rm are not', () => {
+  const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'x\n', 'docs/a.md': 'x\n' }, docs: { 'references/patterns.md': section('orders', 'src/Api/Orders/**', 'Orders rule.'), 'watch.json': JSON.stringify({ sourceRoots: ['src/Api'] }) } });
+  try {
+    for (const command of ['git mv src/Api src/Api2', 'git mv src src2', 'git rm -r src', 'git rm -r src/Api', 'git rm src/Api/Orders/Refund.cs', 'git mv src/Api/Orders/Refund.cs src/Api/Orders/R2.cs'])
+      assert.ok(denied(r.hook(pre('Bash', { command }, sid()))), command);
+    for (const command of ['Move-Item src src2', 'Move-Item -Path src -Destination src2', 'Rename-Item src src2', 'mi src x', 'Move-Item -Destination x -Path src/Api'])
+      assert.ok(denied(r.hook(pre('PowerShell', { command }, sid()))), command);
+    for (const command of ['git rm --cached -r src', 'git mv docs/a.md src', 'git rm docs/a.md', 'git mv -n src src2']) assert.ok(!blocked(r.hook(pre('Bash', { command }, sid()))), command);
+    for (const command of ['Move-Item docs/a.md src', 'Move-Item -Path docs/a.md -Destination src', 'Rename-Item docs/a.md b.md']) assert.ok(!blocked(r.hook(pre('PowerShell', { command }, sid()))), command);
+  } finally { r.rm(); }
+});
+
+// A shell target is read from the payload's cwd, where the shell stands, not from the project root (the root when the payload names none).
+test('a shell write is resolved against the payload cwd', () => {
+  const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'x\n', 'docs/a.md': 'x\n' }, docs: { 'references/patterns.md': section('orders', 'src/Api/Orders/**', 'Orders rule.'), 'watch.json': JSON.stringify({ sourceRoots: ['src/Api'] }) } });
+  const at = (command: string, dir: string | null) => (dir === null ? pre('Bash', { command }, sid()) : { ...pre('Bash', { command }, sid()), cwd: `${r.root}/${dir}` });
+  try {
+    assert.ok(denied(r.hook(at('rm Orders/Refund.cs', 'src/Api'))), 'a relative file under the source root, from inside it');
+    assert.ok(denied(r.hook(at('rm -r ../Api', 'src/Api/Orders'))), 'a folder spelled upward from a sub-folder');
+    assert.ok(denied(r.hook(at('rm -r ../src', 'docs'))), 'the source folder spelled from a folder beside it');
+    assert.ok(denied(r.hook(at('rm -r ..', 'src/Api'))), 'the folder above the source root, from inside it');
+    assert.ok(!blocked(r.hook(at('rm Orders/Refund.cs', null))), 'the same words from the root name no source file');
+    assert.ok(!blocked(r.hook(at('rm a.md', 'docs'))), 'a file beside the root, from its folder');
+    assert.ok(!blocked(r.hook(at('echo x > a.md', 'docs'))), 'a redirect beside the root, from its folder');
+    assert.ok(denied(r.hook(at('echo x > Orders/New.cs', 'src/Api'))), 'a redirect into the source root, from inside it');
+  } finally { r.rm(); }
+});
+
 // The manifest wires this hook on `Bash|PowerShell|Monitor` beside its file tools (Glob left 2026-10-16).
 // Judging only `Bash` left the gate open on every Windows session and earned a doc read no consult credit.
 test('PowerShell is the same shell route as Bash: its writes are held and its doc reads count', () => {
