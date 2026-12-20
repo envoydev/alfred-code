@@ -36,14 +36,16 @@ export function malformedRefusal(o: { projectRoot: string; dataRoot: string; con
 /**
  * The run's choice from the flag and the saved value. At `local` scope a `.variables` git tracks is the team's: a flag that
  * differs from its value is dropped, the team's value holds, and the line says so (the same rule and words as the layers'
- * variables step). `team` is the value the run would serve without the flag (the chain's read); an absent key is both agents and a malformed one always differs.
+ * variables step); one equal to it is dropped without a line. `team` is the value the run would serve without the flag (the chain's read); an absent key is both agents and a malformed one always differs.
  */
 export function chooseAgents(o: { flag: string; saved: AgentsRead; scope: string; tracked: boolean; team: AgentsRead }): { choice: AgentsChoice; lines: string[] }
 {
     const flag = o.flag ? parseAgents(o.flag) : null;
     const lines: string[] = [];
-    const dropped = Boolean(flag) && o.scope === 'local' && o.tracked && (o.team.error !== '' || flag!.value !== o.team.value);
-    if (dropped)
+    // A flag the team's file holds is never written: a differing one is said, an equal one needs no line (the team's value already serves,
+    // and a copy in settings.local.json would pin this developer to it). Both leave the mark, so the guided update does not ask again.
+    const dropped = Boolean(flag) && o.scope === 'local' && o.tracked;
+    if (dropped && (o.team.error !== '' || flag!.value !== o.team.value))
     {
         const reads = o.team.error !== '' ? o.team.error : o.team.saved ? o.team.value : `nothing (read as ${AGENTS_DEFAULT})`;
         lines.push(`  !! variables: ${AGENTS_KEY} - .variables is tracked here and the chain reads ${reads}; change it with the team (no .variables.local yet)`);

@@ -114,6 +114,12 @@ test('agents: local scope with a tracked .variables drops a differing --agents a
     assert.match(r.out, /^agents: claude \(saved\)$/m);
     assert.match(r.result.told, /\bagents-asked\b/);
 });
+test('agents: a later flagless update keeps the agents-asked mark, and so does the one after it', POSIX_ONLY, () =>
+{
+    const r = run(['install', 'update', 'update'], { prepare: tracked('claude'), args: [['--scope', 'local', '--agents', 'cursor'], ['--scope', 'local', '--installed-only'], ['--scope', 'local', '--installed-only']] });
+    for (const [i, step] of r.steps.entries()) assert.match(step.told, /\bagents-asked\b/, `step ${i}: ${step.told}`);
+    assert.doesNotMatch(r.steps[2]!.vars, /cursor/, 'the team file stays as it was');
+});
 test('agents: a garbage team value at local scope is named by its error in the drop line', POSIX_ONLY, () =>
 {
     const r = run(['install'], { prepare: tracked('vscode'), args: ['--scope', 'local', '--agents', 'cursor'] });
@@ -121,11 +127,15 @@ test('agents: a garbage team value at local scope is named by its error in the d
     assert.match(r.out + r.err, /!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and the chain reads ALFRED_CODE_AGENTS is 'vscode' - it takes claude, cursor or claude,cursor; change it with the team/);
     assert.doesNotMatch(r.out + r.err, /the chain reads claude,cursor/);
 });
-test('agents: the same value at local scope with a tracked .variables passes and writes no mark', POSIX_ONLY, () =>
+test('agents: the same value at local scope with a tracked .variables writes nothing - no line, no per-developer pin - and the mark', POSIX_ONLY, () =>
 {
     const r = run(['install'], { prepare: tracked('cursor'), args: ['--scope', 'local', '--agents', 'cursor'] });
     assert.doesNotMatch(r.out, /!! variables: ALFRED_CODE_AGENTS/);
-    assert.doesNotMatch(r.result.told, /agents-asked/);
+    assert.match(r.out, /^agents: cursor \(saved\)$/m);
+    assert.doesNotMatch(r.result.local, /ALFRED_CODE_AGENTS/, 'the settings.local.json layer holds no pin');
+    assert.match(r.result.vars, /^ALFRED_CODE_AGENTS=cursor$/m, 'the team file is as it was');
+    assert.doesNotMatch(r.result.answered, /ALFRED_CODE_AGENTS/, 'no answered-env entry for a write that did not happen');
+    assert.match(r.result.told, /\bagents-asked\b/);
 });
 test('agents: --auto-compact with Claude Code left out is not applied', POSIX_ONLY, () =>
 {
@@ -158,12 +168,12 @@ test('variables: a git that cannot answer holds the tracked .variables as the te
     assert.match(r.out, /!! variables: ALFRED_CODE_AUTO_COMPACT - \.variables is tracked here/);
     assert.match(r.result.vars, /^ALFRED_CODE_AUTO_COMPACT=1$/m);
 });
-test('agents: a tracked .variables with no key keeps a chain value - the same flag is no drop and writes no mark', POSIX_ONLY, () =>
+test('agents: a tracked .variables with no key keeps a chain value - the same flag writes nothing and leaves the mark, with no line', POSIX_ONLY, () =>
 {
     const r = run(['install'], { prepare: (repo: string) => { tracked('claude')(repo); settingsLocal('cursor')(repo); fs.writeFileSync(path.join(repo, '.alfred', '.variables'), '# team\n'); }, args: ['--scope', 'local', '--agents', 'cursor'] });
     assert.doesNotMatch(r.out, /!! variables: ALFRED_CODE_AGENTS/);
-    assert.doesNotMatch(r.result.told, /agents-asked/);
-    assert.match(r.out, /^agents: cursor \(--agents\)$/m);
+    assert.match(r.result.told, /\bagents-asked\b/);
+    assert.match(r.out, /^agents: cursor \(saved\)$/m);
 });
 test('agents: a tracked .variables with no key and a differing chain value names the chain value in the drop line', POSIX_ONLY, () =>
 {
@@ -177,7 +187,8 @@ test('agents: a tracked .variables with no key and a differing chain value names
 const TABLE: [string, string, boolean, string, string, string, boolean, string | null][] = [
     ['',       'cursor',  true,  'local',   'cursor',        'saved',          false, null],
     ['',       '',        true,  'local',   'claude,cursor', 'default - both', false, null],
-    ['cursor', 'cursor',  true,  'local',   'cursor',        '--agents',       false, null],
+    ['cursor', 'cursor',  true,  'local',   'cursor',        'saved',          true,  null],
+    ['claude,cursor', '', true,  'local',   'claude,cursor', 'default - both', true,  null],
     ['cursor', 'claude',  true,  'local',   'claude',        'saved',          true,  'the chain reads claude'],
     ['cursor', '',        true,  'local',   'claude,cursor', 'default - both', true,  'the chain reads nothing (read as claude,cursor)'],
     ['cursor', 'claude',  false, 'local',   'cursor',        '--agents',       false, null],
