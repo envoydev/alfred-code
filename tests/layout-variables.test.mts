@@ -115,6 +115,55 @@ test('VARIABLE_KEYS equals the catalog minus the hook switch-offs and the auto-r
     assert.deepStrictEqual([...layout.VARIABLE_KEYS].sort(), catalog.sort());
 });
 
+const pick = (r: layout.AgentsRead) => ({ value: r.value, claude: r.claude, cursor: r.cursor, saved: r.saved, error: r.error });
+
+test('agents: parseAgents reads, normalises and refuses', () =>
+{
+    assert.deepStrictEqual(pick(layout.parseAgents(undefined)), { value: 'claude,cursor', claude: true, cursor: true, saved: false, error: '' });
+    assert.deepStrictEqual(pick(layout.parseAgents('  ')), { value: 'claude,cursor', claude: true, cursor: true, saved: false, error: '' });
+    assert.deepStrictEqual(pick(layout.parseAgents('cursor')), { value: 'cursor', claude: false, cursor: true, saved: true, error: '' });
+    assert.deepStrictEqual(pick(layout.parseAgents('claude')), { value: 'claude', claude: true, cursor: false, saved: true, error: '' });
+    assert.strictEqual(layout.parseAgents('claude,cursor').value, 'claude,cursor');
+    // canonical only: case, spaces and order are malformed, like an unknown word
+    for (const bad of ['Cursor', 'claude, cursor', ' claude', 'cursor,claude', 'claude,', 'claude,claude', 'vscode', ',', 'claude;cursor'])
+    {
+        const r = layout.parseAgents(bad);
+        assert.match(r.error, /ALFRED_CODE_AGENTS/); assert.match(r.error, /claude, cursor or claude,cursor/);
+        assert.strictEqual(r.value, 'claude,cursor'); assert.ok(r.claude && r.cursor && r.saved);
+    }
+});
+
+test('agents: an error shows a short plain value, and a long or odd one by its length only', () =>
+{
+    assert.match(layout.parseAgents('vscode').error, /'vscode'/);
+    const long = layout.parseAgents('x'.repeat(41)).error;
+    assert.match(long, /\(41 chars\)/); assert.ok(!long.includes('xxx'));
+    assert.strictEqual(layout.parseAgents('x'.repeat(40)).error.includes('x'.repeat(40)), true, 'at 40 characters it is shown');
+    const odd = layout.parseAgents('claude;sk-12345').error;
+    assert.match(odd, /\(15 chars\)/); assert.ok(!odd.includes('sk-12345'));
+});
+
+test('agents: agentsOf reads .variables, a quoted value, and a child through its chain', () =>
+{
+    const at = three({ ws: { vars: `${layout.AGENTS_KEY}="cursor"\n` } });
+    const root = layout.agentsOf(at('ws'), { env: { ...ON } });
+    assert.deepStrictEqual([root.value, root.saved, root.from], ['cursor', true, 'own']);
+    const child = layout.agentsOf(at('ws/api'), { env: { ...ON } });
+    assert.deepStrictEqual([child.value, child.claude, child.cursor, child.saved], ['cursor', false, true, true]);
+    assert.ok(child.from !== '' && child.from !== 'own', 'from names the root the child read it from');
+    const none = layout.agentsOf(three()('ws/api'), { env: { ...ON } });
+    assert.deepStrictEqual([none.value, none.saved, none.from], ['claude,cursor', false, '']);
+    const bad = layout.agentsOf(three({ ws: { vars: `${layout.AGENTS_KEY}=Cursor\n` } })('ws'), { env: { ...ON } });
+    assert.match(bad.error, /ALFRED_CODE_AGENTS/);
+});
+
+test('agents: agentsLine says the source', () =>
+{
+    assert.strictEqual(layout.agentsLine(layout.parseAgents('cursor')), 'agents: cursor (saved)');
+    assert.strictEqual(layout.agentsLine(layout.parseAgents('')), 'agents: claude,cursor (default - both)');
+    assert.match(layout.agentsLine(layout.parseAgents('x')), /^agents: invalid - .*; read as claude,cursor until fixed$/);
+});
+
 test('the order: step 2 over 3 over 4 over 5', () =>
 {
     const at = three({ ws: { vars: `${K('SCORING_LEVEL')}=64\n` }, api: { vars: `${K('SCORING_LEVEL')}=62\n`, local: { env: { [K('SCORING_LEVEL')]: '61' } } } });
@@ -522,6 +571,7 @@ test('A10: every catalog row\'s reader resolves its default with no file, no set
         GUARD_LEVEL: (e) => prelude.guardLevel(e),
         GUARD_ASK: (e) => prelude.canAsk({ hook_event_name: 'PreToolUse', tool_name: 'Bash' }, e),
         PLAN_PAGE: (e) => layout.planPageOn(e),
+        AGENTS: (e) => layout.agentsOf(empty, { env: e }).value,
     };
     // The user's ruling of 2026-10-21: an unset tier takes the DEFAULT trigger, never its own seed - so two tiers read
     // 180000 with nothing set while their seeds are 400000 and 280000. D5 seeds both everywhere, so only a vanished parent

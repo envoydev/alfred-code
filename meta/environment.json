@@ -291,6 +291,22 @@
       }
     },
     {
+      "key": "ALFRED_CODE_AGENTS",
+      "default": "",
+      "ask": false,
+      "seed": false,
+      "flag": "--agents",
+      "what": "which agents this project serves: `claude`, `cursor` or `claude,cursor`, in that spelling and order, no spaces. Absent or empty reads `claude,cursor` (both, today's behaviour); any other text is malformed and the installer refuses it, naming the three values. Set by the guided commands' one ask and `--agents <list>` on `alfred-code.js install|update`, which wins over the saved value. A choice that leaves Cursor out skips the `.cursor` folder and its `.gitignore`; one that leaves Claude Code out skips Claude Code's own tuning (the compaction keys, the native rule copies, the status line). Cursor-only still installs the `.claude` files, since Cursor reads them.",
+      "validate": {
+        "type": "enum",
+        "values": [
+          "claude",
+          "cursor",
+          "claude,cursor"
+        ]
+      }
+    },
+    {
       "key": "ALFRED_CODE_FRESH_SESSION_AFTER_HOURS",
       "default": "cache",
       "ask": false,

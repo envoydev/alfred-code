@@ -36,9 +36,40 @@ export const VARIABLE_KEYS = Object.freeze([
     'ALFRED_CODE_CONTEXT_WINDOW_FOR_200K', 'ALFRED_CODE_CONTEXT_WINDOW_DEFAULT', 'ALFRED_CODE_AUTO_COMPACT',
     'ALFRED_CODE_MAXIMUM_RUN_AGENTS', 'ALFRED_CODE_MEMORY', 'ALFRED_CODE_FRESH_SESSION_AFTER_HOURS',
     'ALFRED_CODE_FRESH_SESSION_PAYBACK', 'ALFRED_CODE_WORKSPACE', 'ALFRED_CODE_ROOT_SKILLS', 'ALFRED_CODE_GUARD_ASK',
-    'ALFRED_CODE_GUARD_LEVEL', 'ALFRED_CODE_PLAN_PAGE',
+    'ALFRED_CODE_GUARD_LEVEL', 'ALFRED_CODE_PLAN_PAGE', 'ALFRED_CODE_AGENTS',
 ]);
 const VARIABLE_SET = new Set(VARIABLE_KEYS);
+// ---- the agents the stack serves (agent targets) ---------------------------------------------------------------------
+// ALFRED_CODE_AGENTS: `claude`, `cursor` or `claude,cursor` - canonical spellings only, so the catalog enum, this reader, the
+// installer's flag and validate agree. Absent or empty reads both. The one reader for the installer, the mode hook and the scripts.
+export const AGENTS_KEY = 'ALFRED_CODE_AGENTS';
+export const AGENTS_DEFAULT = 'claude,cursor';
+export const CLAUDE_NOT_SERVED = 'Claude Code is not served here (ALFRED_CODE_AGENTS)';
+export const CURSOR_NOT_SERVED = 'Cursor is not served here (ALFRED_CODE_AGENTS)';
+const AGENTS_VALUES = Object.freeze(['claude', 'cursor', AGENTS_DEFAULT]);
+const AGENTS_SHOWN = /^[A-Za-z, ]{0,40}$/;
+// `error` is '' when the value reads; on an error the read is the default both, `saved` true (a value is there, it is wrong).
+export interface AgentsRead { value: string; claude: boolean; cursor: boolean; saved: boolean; error: string; from: string }
+const agentsRead = (value: string, saved: boolean, error: string, from: string): AgentsRead =>
+    ({ value, claude: value.includes('claude'), cursor: value.includes('cursor'), saved, error, from });
+export function parseAgents(raw: string | undefined): AgentsRead
+{
+    if (raw === undefined || raw.trim() === '') return agentsRead(AGENTS_DEFAULT, false, '', '');
+    if (AGENTS_VALUES.includes(raw)) return agentsRead(raw, true, '', '');
+    // The model reads the error, so a value that is long or holds other characters shows by its length, never quoted.
+    const shown = AGENTS_SHOWN.test(raw) ? `'${raw}'` : `(${raw.length} chars)`;
+    return agentsRead(AGENTS_DEFAULT, true, `${AGENTS_KEY} must be claude, cursor or claude,cursor - got ${shown}`, '');
+}
+export function agentsOf(projectRoot: string, { env = process.env, dataRoot, layers }: { env?: Env | undefined, dataRoot?: string | undefined, layers?: string | undefined } = {}): AgentsRead
+{
+    const { values, from } = variablesOf(projectRoot, { env, layers, dataRoot });
+    return { ...parseAgents(values[AGENTS_KEY]), from: from[AGENTS_KEY] ?? '' };
+}
+export function agentsLine(read: AgentsRead): string
+{
+    if (read.error !== '') return `agents: invalid - ${read.error}; read as ${AGENTS_DEFAULT} until fixed`;
+    return read.saved ? `agents: ${read.value} (saved)` : `agents: ${AGENTS_DEFAULT} (default - both)`;
+}
 // The auto-run mode key, no variable (the loader never reads it) - the one home of its name in this file and in mode-settings.mts.
 export const AUTO_RUN_KEY = 'ALFRED_CODE_AUTO_RUN';
 // The nine keys the mode commands switch, kept in the mode file (modeFile).
