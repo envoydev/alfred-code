@@ -234,8 +234,10 @@ const INIT_VALUE = new Set(['--template', '--separate-git-dir', '-b', '--initial
 // The paths a git call WRITES by name: `restore <paths>` and `checkout -- <paths>`, as the call's own words spell them (the caller joins them to the
 // `-C` folder or the work tree). Left unread, so the call names none: `checkout` with no `--` (a branch switch or a path - a bare word cannot be
 // told apart), a pathspec with magic (`:(top)x`, `:!x`) or one fed from a file, a `reset` of any form and a `restore --staged` with no
-// `--worktree`. The last two write the index only and change no file (the user's ruling, final fix wave): counting them held the docs-session
-// stop on `git reset HEAD src/a.cs` and asked the rule-store question on `git reset HEAD <rule>`.
+// `--worktree`. A reset with paths, `--soft` or `--mixed` and that restore write the index only and change no file (the user's ruling, final fix
+// wave): counting them held the docs-session stop on `git reset HEAD src/a.cs` and asked the rule-store question on `git reset HEAD <rule>`.
+// `reset --hard`, `--keep` and `--merge` rewrite the tree but name no path, so they pass unread too; so does a `GIT_WORK_TREE=` assignment before
+// the call (no base).
 const RESTORE_VALUE = new Set(['--source', '--conflict', '--pathspec-from-file']);
 export function gitPathWrites(call: GitCall): string[] {
   const argv = call.argv;
@@ -250,7 +252,8 @@ export function gitPathWrites(call: GitCall): string[] {
     // `-s` takes the revision: what follows it in a cluster is its value (`-sRELEASE`), never flags, and a cluster that ends on it (`-Ss`) takes the next word
     const own = (a: string): string => { const m = /^-([A-Za-z]+)$/.exec(a); const l = m ? (m[1] as string) : ''; const at = l.indexOf('s'); return at < 0 ? l : l.slice(0, at); };
     const staged = flags.some((a) => a === '--staged' || own(a).includes('S'));
-    const tree = flags.some((a) => a === '--worktree' || own(a).includes('W'));
+    // git takes an unambiguous abbreviation of a long option, and `--w` is only --worktree here: any `--w...` prefix of it counts
+    const tree = flags.some((a) => (a.length >= 3 && '--worktree'.startsWith(a)) || own(a).includes('W'));
     if (staged && !tree) return [];
     for (let i = 0; i < flags.length; i++) {
       const a = flags[i] as string;

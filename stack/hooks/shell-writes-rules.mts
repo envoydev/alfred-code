@@ -11,6 +11,9 @@ import { extractsHere, gitDestinations, gitPathWrites, verbDestinations } from '
 // Only WRITE-shaped commands are considered, and only the paths they actually write to. Read-shaped commands (cat,
 // grep, ls, find, git log/diff/show) are not listed at all. Each rule reads the words of its own command, found as a
 // command word (so `tee` or `install` as a grep pattern or a folder name is no write, 2.1.6 review m1).
+// A relative path joined to its base folder. A variable base is joined as written, never through path.join: that would resolve a `..` against
+// the variable's NAME (`$R` + `../.claude/x` gives `.claude/x`), and the guards expand the variable first and normalise after.
+const joinBase = (base: string, rel: string): string => (isVar(base) ? `${base}/${rel}` : path.join(base, rel));
 const GIT_READ_STASH = new Set<string | undefined>(['list', 'show']);
 // Does a git subcommand with these arguments change the checkout? `stash list` / `stash show` and the listing forms of
 // `tag` (bare, -l, -n) are reads - flagging them as writes blocked honest investigation of the other repo.
@@ -198,17 +201,17 @@ export function writesOf(cmd: Cmd, c: Cand, out: WriteTarget[], opts: WritesOpts
     // writes every folder below the dir (the cross-project guard's deny-rule ask reads the flag).
     const call = gitCallOf(cmd, c);
     if (call.sub && gitMutates(call.sub, call.argv)) {
-      const dir = call.dirs.length ? call.dirs.reduce<string | null>((acc, d) => (acc === null || path.isAbsolute(d) || isVar(d) ? d : path.join(acc, d)), null) : null;
+      const dir = call.dirs.length ? call.dirs.reduce<string | null>((acc, d) => (acc === null || path.isAbsolute(d) || isVar(d) ? d : joinBase(acc, d)), null) : null;
       if (dir !== null) push(dir, 'a git write in another checkout', 'git');
       let base = dir;
       if (call.workTree) {
-        base = base === null || path.isAbsolute(call.workTree) || isVar(call.workTree) ? call.workTree : path.join(base, call.workTree);
+        base = base === null || path.isAbsolute(call.workTree) || isVar(call.workTree) ? call.workTree : joinBase(base, call.workTree);
         push(base, 'a git write in another checkout', 'git');
       }
       // the paths a restore or a `checkout --` names are written too, each beside its base folder; a variable base is joined as the -C push above
       // joins it (judgeTarget expands an assigned one and leaves an unassigned one unjudged); with no base they are plain targets, judged where the shell stands
       for (const spec of gitPathWrites(call)) {
-        const raw = base === null || path.isAbsolute(spec) || isVar(spec) ? spec : path.join(base, spec);
+        const raw = base === null || path.isAbsolute(spec) || isVar(spec) ? spec : joinBase(base, spec);
         out.push({ raw, index, what: 'a git write in another checkout', verb: 'git', argv: c.argv, covers: true });
       }
     }

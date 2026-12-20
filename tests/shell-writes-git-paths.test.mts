@@ -2,7 +2,7 @@
 // docs-session and the done gate read the same targets). A reset's tree-ish is a revision, never a path.
 import assert from 'node:assert';
 import test from 'node:test';
-import { shell } from './shell-writes-fixture.mts';
+import { shell, TMP } from './shell-writes-fixture.mts';
 
 const targets = (command: string) => shell.scanShell(command, {}).targets.filter((t) => t.verb === 'git').map((t) => t.raw.replace(/\\/g, '/'));
 
@@ -51,4 +51,23 @@ test('--work-tree is the base folder of the paths', () => {
 test('a variable base is joined like any other', () => {
   assert.deepStrictEqual(targets('git -C $R restore p'), ['$R', '$R/p']);
   assert.deepStrictEqual(targets('git --work-tree=$W restore p'), ['$W', '$W/p']);
+});
+// git takes an unambiguous abbreviation of a long option, and `--w` is only --worktree: it brings the tree back as `--worktree` does.
+test('an abbreviated --worktree writes the tree', () => {
+  for (const flag of ['--w', '--wo', '--wor', '--worktre', '--worktree']) assert.deepStrictEqual(targets(`git restore --staged ${flag} p`), ['p'], flag);
+  assert.deepStrictEqual(targets('git restore --staged --wor p q'), ['p', 'q']);
+  assert.deepStrictEqual(targets('git restore --staged p'), []);
+  // a word that only starts alike is no abbreviation
+  assert.deepStrictEqual(targets('git restore --staged --wx p'), []);
+});
+// `cd <root> && git restore src/a.cs` gives a plain target (no -C, so judged where the shell stands); the two read-only judges read it as a write.
+test('a cd then a bare restore is a write to the read-only judges', async () => {
+  const ticks = await import('../stack/hooks/guard-fresh-session-start-ticks.mts');
+  const steps = await import('../stack/hooks/guard-stop-contract-steps-1.mts');
+  const command = `cd ${TMP} && git restore src/a.cs`;
+  assert.deepStrictEqual(targets(command), ['src/a.cs']);
+  assert.strictEqual(ticks.writesNothing(command), false);
+  assert.strictEqual(steps.readOnlyCommand({ shellWrites: shell } as never, command), false);
+  assert.strictEqual(ticks.writesNothing(`cd ${TMP} && git status`), true);
+  assert.strictEqual(steps.readOnlyCommand({ shellWrites: shell } as never, `cd ${TMP} && git status`), true);
 });
