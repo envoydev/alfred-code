@@ -437,9 +437,12 @@ export function commitSet(ctx: UngatedCommitContext) {
 
 // `commitSet` where HEAD exists, and the set read off the empty tree while the repository holds no commit, as the bar reads it. Any other
 // git failure (a timeout included) throws as `barBase` does, so the caller leaves the call unmeasured and refuses it.
+// The set off the empty tree is kept on the call's context in `commitSetBarCache`, apart from `commitSetCache` (a HEAD-based set must not
+// read an empty-tree answer), so `editedAfterReview` and `changedSince` measure it once.
 export function commitSetFromBar(ctx: UngatedCommitContext): CommitSet {
+  if (ctx.commitSetBarCache) return ctx.commitSetBarCache;
   const base = barBase(ctx);
-  return base === 'HEAD' ? commitSet(ctx) : commitSetOn(ctx, base);
+  return base === 'HEAD' ? commitSet(ctx) : (ctx.commitSetBarCache = commitSetOn(ctx, base));
 }
 
 // What the commit bar measures against: HEAD, or - while the repository holds no commit yet - the empty tree, so a first

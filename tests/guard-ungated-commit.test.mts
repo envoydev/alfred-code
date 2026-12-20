@@ -315,6 +315,19 @@ test('item 2: -od is a push option and no delete; -4d deletes; a delete names no
     assert.deepStrictEqual(pushTargets(['-dod', 'origin', 'x'], 'feature', null, ['origin']), { kind: 'refs', targets: [] }, 'a d before o still deletes');
 });
 
+// DL-T5-m1: `-o` takes the next word as its value even when that word is `--`, so a flag after it is still a flag and `--` ends no options.
+test('item 2: -o takes -- as its value, so a later --all and --repo still count', () =>
+{
+    assert.deepStrictEqual(pushTargets(['-o', '--', '--all', 'origin'], 'main', null, ['origin']), { kind: 'all' }, '-o -- --all reads kind all');
+    assert.deepStrictEqual(pushTargets(['-fo', '--', '--mirror', 'origin'], 'main', null, ['origin']), { kind: 'all' }, 'a cluster ending in o takes the next word too');
+    assert.deepStrictEqual(pushTargets(['--push-option', '--', '--all', 'origin'], 'main', null, ['origin']), { kind: 'all' }, 'the long form');
+    assert.strictEqual(repoFlagValue(['-o', '--', '--repo', 'r', 'origin']), 'r', '-o -- --repo r still names the repo');
+    // controls: a real `--` still ends the options, and `-odraft` carries its value in the word
+    assert.deepStrictEqual(pushTargets(['origin', '--', '--all'], 'main', null, ['origin']), { kind: 'refs', targets: [{ src: '--all', dst: '--all' }] }, 'a real -- ends the flags: --all after it is a refspec');
+    assert.deepStrictEqual(pushTargets(['-odraft', '--', '--all'], 'main', null, ['origin']), { kind: 'refs', targets: [{ src: 'HEAD', dst: 'main' }] }, '-odraft takes no next word, so -- is the end and --all the remote');
+    assert.strictEqual(repoFlagValue(['--', '--repo', 'r']), null);
+});
+
 // What a publish sends, as the receipt's `git log` positives. The context holds only what sentSources reads.
 const sent = (argv: string[], extra: Record<string, unknown> = {}) => sentSources({ publishMatch: { git: true, hidden: false }, calls: [{ sub: 'push', argv, opaque: false }], ...extra } as unknown as UngatedCommitContext);
 test('item 2: sentSources reads a tag source after -fo <value>, a delete and an unreadable push', () =>

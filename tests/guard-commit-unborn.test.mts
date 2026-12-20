@@ -12,7 +12,7 @@ import { isolateHookSuite, legacyBlock, userPick } from '../scripts/hook-test-en
 import { realLong } from '../scripts/test-paths.mts';
 import * as layout from '../stack/hooks/layout.mts';
 import * as receipts from '../stack/hooks/guard-ungated-commit-receipts.mts';
-import { changedSince } from '../stack/hooks/guard-ungated-commit-steps-3.mts';
+import { changedSince, editedAfterReview } from '../stack/hooks/guard-ungated-commit-steps-3.mts';
 import type { UngatedCommitContext } from '../stack/hooks/guard-ungated-commit-context.mts';
 isolateHookSuite();
 
@@ -122,12 +122,12 @@ test('item 1: garbage JSON in the record reads as no record - the third is refus
   fs.writeFileSync(layout.statePath(dir, 'history', 's5.json'), 'not json');
   assert.deepStrictEqual(run(dir, 's5', [5, 5, 6]), [0, 0, 2]);
 });
-test('item 1: a startedAt that does not parse keeps the per-commit bar', () => {
+test('item 1: a startedAt that does not parse keeps the whole-tree bar', () => {
   const dir = unborn();
   record(dir, 's6', { startSha: '', startedAt: 'yesterday-ish' });
   assert.deepStrictEqual(run(dir, 's6', [5, 5, 6]), [0, 0, 0]);
 });
-test('item 1: a startedAt after the root commit (a timed-out start in an old repository) keeps the per-commit bar', () => {
+test('item 1: a startedAt after the root commit (a timed-out start in an old repository) keeps the whole-tree bar', () => {
   const dir = seededAt(ROOT_DATE);
   record(dir, 's7', { startSha: '', startedAt: BEFORE() });
   assert.deepStrictEqual(run(dir, 's7', [5, 5, 6]), [0, 0, 0]);
@@ -206,23 +206,33 @@ test('item 4: changedSince throws when git fails for a reason other than an unbo
   assert.throws(() => changedSince(ctx, Date.now()), { status: 3 });
 });
 
-// A git read inside the post-review edit check that fails without a timeout must refuse the commit. The stub fails the empty-tree read
-// once the receipt's own unborn-branch check has run (`symbolic-ref --short HEAD`, no -q), which is the last read before that check.
+// A git read inside the post-review edit check that fails without a timeout must refuse the commit. The receipt carries `authorized:`, so
+// the edit check is the first reader of the empty-tree set (an `answered:` pick reads it first in `changedSince`, and the call's cache
+// serves the edit check after it). The stub fails the empty-tree read once the receipt's own unborn-branch check has run
+// (`symbolic-ref --short HEAD`, no -q), which is the last read before that check.
 test('item 4: a failed git read in the post-review edit check refuses the commit as unreadable, never exit 1', { skip: process.platform === 'win32' }, () => {
   const { dir } = unbornWith3Files();
-  const tp = pickThenReview(dir);
-  writeAnsweredReceipt(dir);
+  const tp = reviewedTranscript(dir, 'item4-edit', 10);
+  for (const f of ['a.txt', 'b.txt', 'c.txt']) touch(path.join(dir, f), 30);
+  writeTypedReceipt(dir);
   const bin = fs.mkdtempSync(path.join(TMP, 'bin-'));
   const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
   const seen = path.join(bin, 'seen');
   fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase "$*" in *' symbolic-ref --short HEAD') : > "${seen}";; esac\ncase "$*" in *hash-object*) [ -f "${seen}" ] && exit 128;; esac\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
-  const r = legacyBlock(spawnSync(process.execPath, [GUARD], {
-    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'item4', tool_name: 'Bash', tool_input: { command: 'git commit -m feat' }, cwd: dir, transcript_path: tp }),
-    cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
-  }));
+  const plain = gateEnv(dir, 'item4', tp, {}, 'git commit -m feat');
+  assert.equal(plain.status, 0, `the same commit with git answering passes: ${plain.stderr}`);
+  const r = gateEnv(dir, 'item4', tp, { PATH: `${bin}${path.delimiter}${process.env.PATH}` }, 'git commit -m feat');
   assert.ok(fs.existsSync(seen), 'the stub saw the receipt check reach the unborn-branch read');
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stderr, /could not be read here/);
+});
+// The same read with no shell stub, so every OS runs it: the empty-tree read answers 128 and editedAfterReview throws it to its caller,
+// which refuses the commit (judgeReceipt's catch, held by the POSIX case above). Never an empty list, which would read as 'nothing changed'.
+test('item 4: a failed empty-tree read in the post-review edit check refuses, on every OS', () => {
+  const plain = fs.mkdtempSync(path.join(TMP, 'norepo-'));
+  const ctx = { commitMatch: { index: 0 }, calls: [], root: plain, gitTop: plain, gitTimeout: () => 1000, gitTimedOut: () => false,
+    gitSafe: (_argv: string[], opts: object) => [process.execPath, ['-e', 'process.exit(128)'], opts] } as unknown as UngatedCommitContext;
+  assert.throws(() => editedAfterReview(ctx), { status: 128 });
 });
 
 // Deferred Part A ids of the last build (T2-m1, T2-m3, T3-m1, T3-m4, T4-m1, T4-m2, T4-m4): the gate's git-failure paths, pinned. A stub
@@ -234,19 +244,21 @@ const REAL_GIT = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' })
 // `/bin/sh -c git ...`; macOS's sh execs git in its own place, but Linux's dash forks it, so a stub that kills only itself leaves dash
 // to exit 137 - a failure, not a cut (CI ubuntu-24.04, 2026-12-20). So the stub kills a shell parent too, never any other parent.
 const KILL = 'case "$(ps -o comm= -p $PPID)" in *sh) kill -9 $PPID;; esac; kill -9 $$';
+// One shim: `caseBody` is the shell the stub runs first, then it hands every call that was not stopped to the real git. Returns the PATH
+// env that puts the shim ahead of git.
+function stubScript(caseBody: string): Record<string, string> {
+  const bin = fs.mkdtempSync(path.join(TMP, 'stub-'));
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n${caseBody}\nexec "${REAL_GIT}" "$@"\n`, { mode: 0o755 });
+  return { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+}
 // A stub that acts on the call whose argv holds `words`, in that order.
 function stubGit(words: string, how: 'kill' | 'fail'): Record<string, string> {
-  const bin = fs.mkdtempSync(path.join(TMP, 'stub-'));
-  const act = how === 'kill' ? KILL : 'exit 128';
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" ${words} "*) ${act};; esac\nexec "${REAL_GIT}" "$@"\n`, { mode: 0o755 });
-  return { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+  return stubScript(`case " $* " in *" ${words} "*) ${how === 'kill' ? KILL : 'exit 128'};; esac`);
 }
 // A stub that exits 128 on the Nth call whose argv holds `words` only (a counter file beside it), every other call answering.
 function stubGitNth(words: string, nth: number): Record<string, string> {
-  const bin = fs.mkdtempSync(path.join(TMP, 'stub-'));
-  const count = path.join(bin, 'count');
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" ${words} "*) n=$(cat "${count}" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "${count}"; [ $n -eq ${nth} ] && exit 128;; esac\nexec "${REAL_GIT}" "$@"\n`, { mode: 0o755 });
-  return { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+  const count = path.join(fs.mkdtempSync(path.join(TMP, 'count-')), 'count');
+  return stubScript(`case " $* " in *" ${words} "*) n=$(cat "${count}" 2>/dev/null || echo 0); n=$((n + 1)); echo $n > "${count}"; [ $n -eq ${nth} ] && exit 128;; esac`);
 }
 function gateEnv(dir: string, sid: string, transcript: string, env: Record<string, string>, command = 'git commit -m slice') {
   return legacyBlock(spawnSync(process.execPath, [GUARD], {
@@ -269,7 +281,7 @@ test('T2-m1: a record whose startSha is no string reads as no record, in both re
   assert.deepStrictEqual(bareStarts, [EMPTY_SHA1]);
 });
 
-test('T2-m3: a rev-list timeout refuses the commit; another rev-list failure keeps the per-commit bar', POSIX, () => {
+test('T2-m3: a rev-list timeout refuses the commit; another rev-list failure keeps the whole-tree bar', POSIX, () => {
   // the root commit is slice 1 (no env); the unborn-start record then makes slices 2 and 3 read `rev-list` for the start
   const sliceEnv = (dir: string, sid: string, n: number, env: Record<string, string>) => {
     const file = path.join(dir, 'a.txt');
@@ -289,7 +301,7 @@ test('T2-m3: a rev-list timeout refuses the commit; another rev-list failure kee
   const failed = withRecord('m3b');
   assert.equal(slice(failed, 'm3b', 5), 0);
   const bad = stubGit('rev-list', 'fail');
-  assert.deepStrictEqual([sliceEnv(failed, 'm3b', 5, bad), sliceEnv(failed, 'm3b', 6, bad)], [0, 0], 'a rev-list that fails otherwise keeps the per-commit bar');
+  assert.deepStrictEqual([sliceEnv(failed, 'm3b', 5, bad), sliceEnv(failed, 'm3b', 6, bad)], [0, 0], 'a rev-list that fails otherwise keeps the whole-tree bar');
   const clean = withRecord('m3c');
   assert.deepStrictEqual(run(clean, 'm3c', [5, 5, 6]), [0, 0, 2], 'with git answering the cumulative bar refuses the third');
 });
@@ -535,7 +547,7 @@ test('prompt-closable T2: a failed trivial-ledger read refuses the commit instea
   const probe = stubGitTraced(LEDGER_READ, 0); // never fails: the trace says how often the reader runs
   const plain = gateEnv(dir, 't2a', TYPED, probe.env);
   assert.equal(plain.status, 2, plain.stderr);
-  assert.match(plain.stderr, /does not hold|without the pre-commit gate receipt/,'with git answering, the earlier rows put the third slice past the bar');
+  assert.match(plain.stderr, /does not hold|without the pre-commit gate receipt/, 'with git answering, the earlier rows put the third slice past the bar');
   assert.equal(callsWith(probe.trace, LEDGER_READ), 1, 'the reader runs once for the commit: call 1 is its read');
   const stub = stubGitTraced(LEDGER_READ, 1);
   const r = gateEnv(dir, 't2a', TYPED, stub.env);
@@ -568,12 +580,10 @@ function rewrittenStart(sid: string, kind: 'side' | 'orphan'): string {
 }
 // A stub that acts on a `merge-base` call: `ancestor` picks the `--is-ancestor` one or the plain one. `how`: kill (a timeout) or exit 128.
 function stubMergeBase(ancestor: boolean, how: 'kill' | 'fail'): Record<string, string> {
-  const bin = fs.mkdtempSync(path.join(TMP, 'stub-'));
   const act = how === 'kill' ? KILL : 'exit 128';
   const hit = ancestor ? '*" merge-base --is-ancestor "*' : '*" merge-base "*';
-  const skip = ancestor ? '' : ' case " $* " in *" --is-ancestor "*) exec "' + REAL_GIT + '" "$@";; esac;';
-  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in ${hit})${skip} ${act};; esac\nexec "${REAL_GIT}" "$@"\n`, { mode: 0o755 });
-  return { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
+  const skip = ancestor ? '' : ` case " $* " in *" --is-ancestor "*) exec "${REAL_GIT}" "$@";; esac;`;
+  return stubScript(`case " $* " in ${hit})${skip} ${act};; esac`);
 }
 function sliceWith(dir: string, sid: string, n: number, env: Record<string, string>): number {
   const file = path.join(dir, 'a.txt');
@@ -619,7 +629,7 @@ test('prompt-closable T4 B1: a merge-base that fails without a timeout is refuse
 
 test('prompt-closable T4 B1: a start that shares no history with HEAD (merge-base exit 1) keeps today\'s verdict, no refusal', POSIX, () => {
   const dir = rewrittenStart('b1e', 'orphan');
-  assert.deepStrictEqual([5, 5, 6].map((n) => sliceWith(dir, 'b1e', n, {})), [0, 0, 0], 'no common history: the per-commit bar, as before');
+  assert.deepStrictEqual([5, 5, 6].map((n) => sliceWith(dir, 'b1e', n, {})), [0, 0, 0], 'no common history: the whole-tree bar, as before');
 });
 
 test('prompt-closable T4 B1: a timeout in the rev-parse that pins the ledger start refuses with the retry text', POSIX, () => {
@@ -632,7 +642,7 @@ test('prompt-closable T4 B1: a timeout in the rev-parse that pins the ledger sta
 
 // Fix round 1 (task 4 review, I1): the history record pins the start from CLAUDE_PROJECT_DIR's HEAD, but the gate runs git in the commit's own
 // top. In a nested clone, a submodule or a workspace sibling that sha is no object there: `merge-base --is-ancestor` exits 128 ('Not a valid
-// commit name'). That is no failure of git, only a start this repo does not hold, so it reads as no start (the per-commit bar), as before B1.
+// commit name'). That is no failure of git, only a start this repo does not hold, so it reads as no start (the whole-tree bar), as before B1.
 // A timeout in the same read still refuses.
 function nestedCommit(sid: string): { outer: string, nested: string } {
   const outer = seededAt(BEFORE());
@@ -657,10 +667,20 @@ function gateNested(outer: string, nested: string, sid: string, env: Record<stri
   }));
 }
 
-test('prompt-closable T4 fix1: a start sha the commit\'s own repo does not hold (a nested repo) keeps the per-commit bar and passes', POSIX, () => {
+test('prompt-closable T4 fix1: a start sha the commit\'s own repo does not hold (a nested repo) keeps the whole-tree bar - [5, 5, 6] slices each pass', POSIX, () => {
   const { outer, nested } = nestedCommit('f1a');
-  const r = gateNested(outer, nested, 'f1a');
-  assert.equal(r.status, 0, `a nested repo's small commit was refused: ${r.stderr}`);
+  const first = gateNested(outer, nested, 'f1a');
+  assert.equal(first.status, 0, `a nested repo's small commit was refused: ${first.stderr}`);
+  assert.equal(git(nested, 'commit', '-qm', 'one').status, 0);
+  // no start, so no cumulative count applies: each slice is measured alone, and the third (6 lines) is no more than the bar allows alone
+  const exits = [5, 5, 6].map((n) => {
+    fs.appendFileSync(path.join(nested, 'seed.txt'), Array.from({ length: n }, (_, k) => `line ${k}\n`).join(''));
+    git(nested, 'add', 'seed.txt');
+    const r = gateNested(outer, nested, 'f1a');
+    if (r.status === 0) assert.equal(git(nested, 'commit', '-qm', 'slice').status, 0);
+    return r.status;
+  });
+  assert.deepStrictEqual(exits, [0, 0, 0], 'no start: no earlier slice counts');
 });
 
 test('prompt-closable T4 fix1: a timeout in the is-ancestor read of a nested repo still refuses with the retry text', POSIX, () => {
@@ -668,4 +688,44 @@ test('prompt-closable T4 fix1: a timeout in the is-ancestor read of a nested rep
   const r = gateNested(outer, nested, 'f1b', stubMergeBase(true, 'kill'));
   assert.equal(r.status, 2, r.stderr);
   assert.match(r.stderr, RETRY);
+});
+
+// PC-M3: an is-ancestor read that exits 128 is told apart by one more read, `rev-parse --verify --quiet <sha>^{commit}`: exit 1 means the
+// repository holds no such object (a nested repo, a sibling) and keeps the whole-tree bar; any other failure - a corrupt object here - leaves
+// the start unmeasured, and the commit is refused as such. No stub: the object is real and its file is overwritten.
+test('PC-M3: a corrupt repo refuses, an absent start keeps the bar', () => {
+  const dir = seededAt(BEFORE());
+  const tree = git(dir, 'rev-parse', 'HEAD^{tree}').stdout.trim();
+  const start = git(dir, 'commit-tree', tree, '-p', git(dir, 'rev-parse', 'HEAD').stdout.trim(), '-m', 'side').stdout.trim();
+  record(dir, 'm3a', { startSha: start, startedAt: BEFORE() });
+  const object = path.join(dir, '.git', 'objects', start.slice(0, 2), start.slice(2));
+  fs.chmodSync(object, 0o644);
+  fs.writeFileSync(object, 'not a zlib stream');
+  fs.appendFileSync(path.join(dir, 'a.txt'), 'x\n');
+  git(dir, 'add', 'a.txt');
+  const corrupt = gate(dir, 'm3a');
+  assert.equal(corrupt.status, 2, `a corrupt start object left the bar loose: ${corrupt.stderr}`);
+  assert.match(corrupt.stderr, GIT_FAILED);
+  const { outer, nested } = nestedCommit('m3b');
+  const absent = gateNested(outer, nested, 'm3b');
+  assert.equal(absent.status, 0, `an absent start object refused a nested repo's small commit: ${absent.stderr}`);
+});
+
+// DL-T4-m3: the empty-tree set is measured once for the call. The stub logs each git call; the passing item 4 case makes 5 `diff --cached
+// --numstat -z` reads without the cache (the answered: check, the post-review edit check, the count and bar reads) and 4 with it.
+test('item 4: an unborn answered: commit measures the empty-tree set once', { skip: process.platform === 'win32' }, () => {
+  const { dir } = unbornWith3Files();
+  const tp = pickThenReview(dir);
+  writeAnsweredReceipt(dir);
+  const bin = fs.mkdtempSync(path.join(TMP, 'bin-'));
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  const trace = path.join(bin, 'trace');
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\necho "$*" >> "${trace}"\nexec "${realGit}" "$@"\n`, { mode: 0o755 });
+  const r = legacyBlock(spawnSync(process.execPath, [GUARD], {
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 'item4', tool_name: 'Bash', tool_input: { command: 'git commit -m feat' }, cwd: dir, transcript_path: tp }),
+    cwd: dir, encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: dir, PATH: `${bin}${path.delimiter}${process.env.PATH}` },
+  }));
+  assert.equal(r.status, 0, r.stderr);
+  const sets = fs.readFileSync(trace, 'utf8').split('\n').filter((l) => l.endsWith('diff --cached --numstat -z'));
+  assert.equal(sets.length, 4, sets.join('\n'));
 });

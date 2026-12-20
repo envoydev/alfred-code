@@ -2987,6 +2987,28 @@ test('item 5: a transcript that exists but cannot be opened is a throw for the s
   } finally { fs.chmodSync(tp, 0o600); }
 });
 
+// The same two failed reads with no chmod, so root and Windows run them: a directory where the file should be fails the read with EISDIR (DL-T6-m4).
+// A directory at the stamp path is no stamp file (approvalStamp tests isFile before it opens anything), so it stays absent for the strict read too: a
+// stamp that cannot be opened needs a file the process may not read, which only the chmod case above builds.
+test('item 5: a stamp path that is a directory reads as no stamp, for the plain and the strict read', async () => {
+  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const { dir } = pushRepo();
+  fs.mkdirSync(path.join(dir, '.alfred', 'state', 'approvals', 'APPROVAL'), { recursive: true });
+  const payload = { cwd: dir, session_id: 's1' };
+  const env = { CLAUDE_PROJECT_DIR: dir } as NodeJS.ProcessEnv;
+  assert.equal(host.unattended(payload, env), false, 'no stamp: someone is present');
+  assert.equal(host.unattendedStrict(payload, env), false, 'no stamp: the strict read has nothing to fail on');
+});
+test('item 5: a transcript path that is a directory is a throw for the strict read and print mode for no one else', async () => {
+  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const asDir = fs.mkdtempSync(path.join(TMP, 'i5-tp-dir-'));
+  const env = { CLAUDE_PROJECT_DIR: asDir } as NodeJS.ProcessEnv;   // CLAUDE_CODE_ENTRYPOINT unset: the transcript decides
+  assert.equal(host.printMode({ transcript_path: asDir }, env), false, 'plain printMode keeps its old answer');
+  assert.equal(host.unattended({ transcript_path: asDir }, env), false, 'plain unattended keeps its old answer');
+  assert.throws(() => host.printMode({ transcript_path: asDir }, env, true), /EISDIR/);
+  assert.equal(host.unattendedStrict({ transcript_path: asDir }, env), true, 'the strict read reads a failed open as nobody present');
+});
+
 // Task 13 (T6-m2): a throw inside userAway, which presenceRead reaches only once a live stamp is found. A directory as the
 // transcript does not reach it - userAway's own reads catch their failures - so the throw is armed on the payload's
 // `transcript_path` getter: it counts every read, and throws from the first read userAway itself makes.

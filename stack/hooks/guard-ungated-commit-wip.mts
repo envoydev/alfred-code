@@ -98,10 +98,24 @@ export function pushDeletes(argv: string[]): boolean
     return false;
 }
 
+// Where a push's own flags end: the index of the first `--` that is no option's value (the next word of a value flag, or of a short `-o` cluster, is its value even
+// when it reads `--`), else the word count. `pushDeletes` walks the same way.
+export function optionsEnd(argv: string[]): number
+{
+    for (let i = 0; i < argv.length; i++)
+    {
+        const a = String(argv[i]);
+        if (a === END_OF_OPTIONS) return i;
+        if (PUSH_VALUE_FLAGS.includes(a)) { i++; continue; }
+        if (SHORT_CLUSTER_RE.test(a) && readShortCluster(a).takesNext) i++;
+    }
+    return argv.length;
+}
+
 // The value of a push's `--repo` flag (`--repo=<r>` or `--repo <r>`), or null.
 export function repoFlagValue(argv: string[]): string | null
 {
-    const flags = argv.slice(0, argv.indexOf(END_OF_OPTIONS) < 0 ? argv.length : argv.indexOf(END_OF_OPTIONS));
+    const flags = argv.slice(0, optionsEnd(argv));
     for (let i = 0; i < flags.length; i++)
     {
         const a = String(flags[i]);
@@ -114,7 +128,7 @@ export function repoFlagValue(argv: string[]): string | null
 // The branches a push sends, read from its own words. A tag, a delete and a detached HEAD with no destination send no branch.
 export function pushTargets(argv: string[], branch: string, upstream: string | null, remotes: readonly string[] = []): PushTargets
 {
-    const flags = argv.slice(0, argv.indexOf(END_OF_OPTIONS) < 0 ? argv.length : argv.indexOf(END_OF_OPTIONS));
+    const flags = argv.slice(0, optionsEnd(argv));
     if (flags.some((a) => PUSH_ALL_FLAG.test(a))) return { kind: 'all' };
     if (pushDeletes(argv)) return { kind: 'refs', targets: [] };
     // `--repo` names the remote, but a positional <repository> wins over it: the first word is the remote when it names a configured one, else every word is a refspec.

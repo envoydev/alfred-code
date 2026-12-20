@@ -8,7 +8,7 @@ import type { CommitMatch, Finding } from './guard-ungated-commit-types.mts';
 import { SCAN_LIMIT, headerName, prelude } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { git } from './guard-ungated-commit-steps-1.mts';
-import { sessionStart, ledgerRows, pinUnbornStart } from './guard-ungated-commit-steps-4.mts';
+import { sessionStart, ledgerRows, pinUnbornStart } from './guard-ungated-commit-start.mts';
 import { lineFinding, commitScope, measure, commitSet, barBase, commitSetOn } from './guard-ungated-commit-steps-3.mts';
 const require = createRequire(import.meta.url);
 

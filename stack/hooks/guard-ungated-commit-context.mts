@@ -51,6 +51,7 @@ export type UngatedCommitContext = {
   hiddenChars: { hiddenInLine: (text: unknown, lineNo: number, file: string, bomAllowed: (file: string) => boolean) => string[] } | null;
   scopeCache: Scope | undefined;
   commitSetCache: CommitSet | undefined;
+  commitSetBarCache: CommitSet | undefined;
   stagedMemo?: Map<string, StagedRead> | undefined;
   barSetCache: BarSet | undefined;
   set: BarSet;

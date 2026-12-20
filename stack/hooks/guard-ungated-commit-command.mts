@@ -26,7 +26,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AskMatch, CommitMatch, GitSafe, Payload, Prelude, WriteFn } from './guard-ungated-commit-types.mts';
-import { HISTORY_MOVER, LAYOUT_MISSING_ROUTE, LAYOUT_MISSING_TEXT, PUBLISH_VERB, prelude, pushDry, trivialConsent } from './guard-ungated-commit-receipts.mts';
+import { HISTORY_MOVER, LAYOUT_MISSING_BRANCH, LAYOUT_MISSING_ROUTE, LAYOUT_MISSING_TEXT, PUBLISH_VERB, prelude, pushDry, trivialConsent } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { COMMIT_HARM, runsFirst, publishVerb, receiptRead } from './guard-ungated-commit-steps-1.mts';
 import { transcriptScan } from './guard-ungated-commit-steps-2.mts';
@@ -355,9 +355,11 @@ function refuseWipPush(): void {
 // trivialLedger, since their throw is uncaught and exits 1, which lets the act through. It runs ahead of the scratch-commit exit
 // (entryRun7: a detached HEAD under the temp dir, in a checkout other than the project's), so on a broken install a scratch
 // commit is refused too - the gate cannot tell a scratch run from a real checkout without the layout, and says to update.
+// Order on a publish: the wip refusal (`refuseWipPush`) runs before this one, so a push that is both a wip push onto a non-wip branch and
+// judged by a broken install is refused with the wip reason first; both refuse, and the update route follows on the next try.
 function refuseNoLayout(): void {
   if (ctx.layout) return;
-  global.BLOCK_DETAIL = { branch: 'layout-missing' };
+  global.BLOCK_DETAIL = { branch: LAYOUT_MISSING_BRANCH };
   blockCall(ctx.payload, 'route', LAYOUT_MISSING_TEXT, LAYOUT_MISSING_ROUTE);
 }
 if (ctx.publishMatch) {
