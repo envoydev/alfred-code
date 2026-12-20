@@ -18,6 +18,7 @@ import { existsSync, realpathSync } from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { parseAgents } from '../stack/hooks/layout.mts';
 import { delta } from './derive-state-command.mts';
 import { instructionsFacts } from './update-preflight-command.mts';
 import { applyAccepted, parseAccepted } from './apply-plan/final.mts';
@@ -33,7 +34,7 @@ const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && 
 export interface Answers
 {
     keepPins: boolean; scopeOf: string[]; docsVersioning?: string; instructionsFile?: string; instructionsAt?: string;
-    memory?: string; memoryCopy: boolean; seatsRoute?: string; keptForChild: string[]; otherChanges: number;
+    memory?: string; memoryCopy: boolean; seatsRoute?: string; agents?: string; keptForChild: string[]; otherChanges: number;
 }
 export interface CheckOptions { repo: string; selection: string; hooksAnswered: boolean; graph?: string; detected?: Detected; grouped?: boolean }
 export interface ReportOptions { log: string; delta: string; for: 'configure' | 'validate' }
@@ -84,6 +85,12 @@ function instructionsDiffer(root: string | undefined, answers: Answers): { name:
 export function plan(opts: PlanOptions): { lines: string[] }
 {
     const { answers } = opts;
+    // The installer's own test of the list (args.mts), so a bad one is refused here and no free text reaches the run line.
+    if (answers.agents !== undefined)
+    {
+        const read = parseAgents(answers.agents);
+        if (read.error !== '' || !read.saved) throw new Error(`--agents takes claude, cursor or claude,cursor (got '${answers.agents}')`);
+    }
     const installed = readJson('installed', opts.installed) as Parameters<typeof delta>[0]['installed'];
     const picked = readJson('picked', opts.picked) as Parameters<typeof delta>[0]['picked'];
     const got = delta({ installed, selectionText: fs.readFileSync(opts.selectionTxt, 'utf8'), picked });
@@ -97,7 +104,7 @@ export function plan(opts: PlanOptions): { lines: string[] }
     const instructions = instructionsDiffer(opts.root, answers);
     // Only what changes the install makes the run: --keep-pins, --memory-copy alone and --kept-for-child never do.
     const runs = changes.length > 0 || answers.scopeOf.length > 0 || answers.docsVersioning !== undefined || instructions.name || instructions.place
-        || answers.memory !== undefined || answers.seatsRoute !== undefined || answers.otherChanges > 0;
+        || answers.memory !== undefined || answers.seatsRoute !== undefined || answers.agents !== undefined || answers.otherChanges > 0;
     if (!runs) return { lines: ['nothing to apply', ...kept] };
     const argv = ['node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo"', `--scope ${bare(opts.scope)}`, '--installed-only',
         ...got.add.map((l) => `--add ${quoteForBash(l)}`), ...drops.map((l) => `--drop ${quoteForBash(l)}`),
@@ -106,7 +113,8 @@ export function plan(opts: PlanOptions): { lines: string[] }
         ...(instructions.name ? [`--instructions-file ${bare(answers.instructionsFile as string)}`] : []),
         ...(instructions.place ? [`--instructions-at ${bare(answers.instructionsAt as string)}`] : []),
         ...(answers.memory !== undefined ? [`--memory ${bare(answers.memory)}`, ...(answers.memoryCopy ? ['--memory-copy'] : [])] : []),
-        ...(answers.seatsRoute !== undefined ? [`--seats-route ${bare(answers.seatsRoute)}`] : [])];
+        ...(answers.seatsRoute !== undefined ? [`--seats-route ${bare(answers.seatsRoute)}`] : []),
+        ...(answers.agents !== undefined ? [`--agents ${bare(answers.agents)}`] : [])];
     return { lines: [`run: ${argv.join(' ')}`, ...kept] };
 }
 
@@ -163,7 +171,7 @@ export function report(opts: ReportOptions): string[]
 const USAGE = `usage: node scripts/apply-plan.js check --repo <snapshot> --selection <raw.json|final.json> [--hooks-answered] [--graph <file>] [--grouped]
        node scripts/apply-plan.js plan --repo <snapshot> --installed <installed.json> --selection <selection.txt> --picked <final.json> --scope <scope> --delta-out <file>
             [--root <project>] [--keep-pins] [--scope-of <item>=<scope>]... [--docs-versioning <v>] [--instructions-file <v>] [--instructions-at <v>]
-            [--memory <v> [--memory-copy]] [--seats-route <v>] [--kept-for-child '<line>']... [--other-changes <n>]
+            [--memory <v> [--memory-copy]] [--seats-route <v>] [--agents <list>] [--kept-for-child '<line>']... [--other-changes <n>]
        node scripts/apply-plan.js report --for configure|validate --log <install.log> --delta <delta.out>
        node scripts/apply-plan.js final --installed <installed.json> --accepted <accepted.txt> --out <final.json>`;
 
@@ -173,7 +181,7 @@ const CHECK_FLAGS = { value: ['--repo', '--selection', '--graph'], bool: ['--hoo
 const REPORT_FLAGS = { value: ['--for', '--log', '--delta'], bool: [] as string[] };
 const FINAL_FLAGS = { value: ['--installed', '--accepted', '--out'], bool: [] as string[] };
 const PLAN_FLAGS = { value: ['--repo', '--installed', '--selection', '--picked', '--scope', '--delta-out', '--root', '--scope-of', '--docs-versioning', '--instructions-file', '--instructions-at',
-    '--memory', '--seats-route', '--kept-for-child', '--other-changes'], bool: ['--keep-pins', '--memory-copy'] };
+    '--memory', '--seats-route', '--agents', '--kept-for-child', '--other-changes'], bool: ['--keep-pins', '--memory-copy'] };
 
 /** The flags of one call as a `Parsed`, or the usage text when the call is malformed. */
 export function parseArgs(argv: string[]): Parsed | string
@@ -216,7 +224,7 @@ export function parseArgs(argv: string[]): Parsed | string
     const others = one('--other-changes');
     if (others !== undefined && !/^\d+$/.test(others)) return USAGE;
     const answers: Answers = { keepPins: bools.has('--keep-pins'), scopeOf: many('--scope-of'), ...opt('docsVersioning', '--docs-versioning'), ...opt('instructionsFile', '--instructions-file'),
-        ...opt('instructionsAt', '--instructions-at'), ...opt('memory', '--memory'), memoryCopy: bools.has('--memory-copy'), ...opt('seatsRoute', '--seats-route'),
+        ...opt('instructionsAt', '--instructions-at'), ...opt('memory', '--memory'), memoryCopy: bools.has('--memory-copy'), ...opt('seatsRoute', '--seats-route'), ...opt('agents', '--agents'),
         keptForChild: many('--kept-for-child'), otherChanges: others === undefined ? 0 : Number(others) };
     return { mode: 'plan', repo: one('--repo') as string, installed: one('--installed') as string, selectionTxt: one('--selection') as string, picked: one('--picked') as string,
         scope: one('--scope') as string, deltaOut: one('--delta-out') as string, ...opt('root', '--root'), answers };

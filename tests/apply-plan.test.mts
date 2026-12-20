@@ -141,17 +141,32 @@ test('plan: each answer flag reaches the argv', () =>
         [{ memory: 'docs' }, '--memory docs'],
         [{ memory: 'custom', memoryCopy: true }, '--memory custom --memory-copy'],
         [{ seatsRoute: 'copy' }, '--seats-route copy'],
+        [{ agents: 'cursor' }, '--agents cursor'],
+        [{ agents: 'claude,cursor' }, '--agents claude,cursor'],
     ];
     for (const [over, flags] of cases) assert.deepStrictEqual(run(base(), over), [`${RUN_HEAD} --add 'skill b' ${flags}`], flags);
     // All together, in the template's order.
-    const all = run(base(), { keepPins: true, scopeOf: ['x=global'], docsVersioning: 'git', instructionsFile: 'agents', instructionsAt: 'claude', memory: 'default', seatsRoute: 'plugin' });
-    assert.deepStrictEqual(all, [`${RUN_HEAD} --add 'skill b' --keep-pins --scope-of x=global --docs-versioning git --instructions-file agents --instructions-at claude --memory default --seats-route plugin`]);
+    const all = run(base(), { keepPins: true, scopeOf: ['x=global'], docsVersioning: 'git', instructionsFile: 'agents', instructionsAt: 'claude', memory: 'default', seatsRoute: 'plugin', agents: 'claude' });
+    assert.deepStrictEqual(all, [`${RUN_HEAD} --add 'skill b' --keep-pins --scope-of x=global --docs-versioning git --instructions-file agents --instructions-at claude --memory default --seats-route plugin --agents claude`]);
 });
 
 test('plan: each flag alone is a change that runs the installer', () =>
 {
-    for (const over of [{ scopeOf: ['x=global'] }, { docsVersioning: 'git' }, { instructionsFile: 'claude' }, { instructionsAt: 'root' }, { memory: 'docs' }, { seatsRoute: 'copy' }] as Partial<Answers>[])
+    for (const over of [{ scopeOf: ['x=global'] }, { docsVersioning: 'git' }, { instructionsFile: 'claude' }, { instructionsAt: 'root' }, { memory: 'docs' }, { seatsRoute: 'copy' }, { agents: 'cursor' }] as Partial<Answers>[])
         assert.ok(run(setup(['a'], ['a']), over)[0]?.startsWith('run: '), JSON.stringify(over));
+});
+
+test('plan: --agents makes the run and rides the run line', () =>
+{
+    // With no other change the run still happens, and the flag follows --seats-route on the line.
+    assert.deepStrictEqual(run(setup(['a'], ['a']), { agents: 'cursor' }), [`${RUN_HEAD} --agents cursor`]);
+    assert.deepStrictEqual(run(setup(['a'], ['a']), { seatsRoute: 'copy', agents: 'claude,cursor' }), [`${RUN_HEAD} --seats-route copy --agents claude,cursor`]);
+});
+
+test('plan: a bad --agents list is refused with the installer\'s text, one line, nothing printed', () =>
+{
+    for (const bad of ['Cursor', 'claude, cursor', 'cursor,claude', 'claude,', 'claude,claude', '', 'x; rm -rf ~'])
+        assert.throws(() => run(setup(['a'], ['a']), { agents: bad }), new RegExp(`^Error: --agents takes claude, cursor or claude,cursor \\(got '${bad.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}'\\)$`), bad);
 });
 
 test('plan: kept-for-child removes that --drop', () =>
@@ -259,10 +274,10 @@ test('plan: a scope-of item with a shell character is quoted, a plain one is not
 test('parseArgs: the flags of check and plan, and a usage error for anything else', () =>
 {
     const got = parseArgs(['plan', '--repo', 'r', '--installed', 'i', '--selection', 's', '--picked', 'p', '--scope', 'project', '--delta-out', 'd', '--keep-pins', '--scope-of', 'a=global', '--scope-of', 'b=local',
-        '--kept-for-child', 'drop skill q', '--other-changes', '2', '--memory', 'docs', '--memory-copy', '--root', 'ro']);
+        '--kept-for-child', 'drop skill q', '--other-changes', '2', '--memory', 'docs', '--memory-copy', '--agents', 'cursor', '--root', 'ro']);
     assert.ok(typeof got !== 'string' && got.mode === 'plan');
     if (typeof got === 'string' || got.mode !== 'plan') return;
-    assert.deepStrictEqual(got.answers, answers({ keepPins: true, scopeOf: ['a=global', 'b=local'], keptForChild: ['drop skill q'], otherChanges: 2, memory: 'docs', memoryCopy: true }));
+    assert.deepStrictEqual(got.answers, answers({ keepPins: true, scopeOf: ['a=global', 'b=local'], keptForChild: ['drop skill q'], otherChanges: 2, memory: 'docs', memoryCopy: true, agents: 'cursor' }));
     assert.strictEqual(got.root, 'ro');
     for (const bad of [[], ['nope'], ['check'], ['check', '--repo', 'r', '--selection'], ['check', '--repo', 'r', '--selection', 's', '--bogus'], ['plan', '--repo', 'r'],
         ['plan', '--repo', 'r', '--installed', 'i', '--selection', 's', '--picked', 'p', '--scope', 'project', '--delta-out', 'd', '--other-changes', 'x']])
