@@ -58,7 +58,7 @@ export function parseAgents(raw: string | undefined): AgentsRead
     if (AGENTS_VALUES.includes(raw)) return agentsRead(raw, true, '', '');
     // The model reads the error, so a value that is long or holds other characters shows by its length, never quoted.
     const shown = AGENTS_SHOWN.test(raw) ? `'${raw}'` : `(${raw.length} chars)`;
-    return agentsRead(AGENTS_DEFAULT, true, `${AGENTS_KEY} must be claude, cursor or claude,cursor - got ${shown}`, '');
+    return agentsRead(AGENTS_DEFAULT, true, `${AGENTS_KEY} is ${shown} - it takes claude, cursor or claude,cursor`, '');
 }
 export function agentsOf(projectRoot: string, { env = process.env, dataRoot, layers }: { env?: Env | undefined, dataRoot?: string | undefined, layers?: string | undefined } = {}): AgentsRead
 {

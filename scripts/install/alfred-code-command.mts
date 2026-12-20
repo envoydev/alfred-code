@@ -51,7 +51,7 @@ import { denyOf, effective, lineOfLink, log, note, plain, readMarkets, readRaw, 
 import { leavingLocalReseed } from './alfred-code-steps.mts';
 import { dropAndClosure, layersAndStamp, listsStep } from './alfred-code-steps-2.mts';
 import { ownCopies } from './move-aside.mts';
-import { agentsStep } from './agents-step.mts';
+import { agentsStep, malformedRefusal } from './agents-step.mts';
 export { SECRET_DENY, SHIPPED_DENY, HOOK_ENGINES, HOOK_MODULES } from './alfred-code-lists.mts';
 export { forgeCliStep } from './alfred-code-hooks.mts';
 export { releaseVersion, runSelectionPlugins } from './alfred-code-ledger.mts';
@@ -164,6 +164,10 @@ export function main(argv: string[], env: Env = process.env, io: MainIo = { out:
         recorded: dataStamp ? stampLayer.readDataLines(dataStamp) : { root: '', pending: [], secrets: null },
     };
     for (const r of ctx.dataInfo.refused) log(ctx, `data root: ALFRED_CODE_DATA_PATH '${r.raw}' in ${r.file} refused (${r.why}) - not read; remove the value`);
+    // A saved ALFRED_CODE_AGENTS the reader cannot take stops the run here, before its first write (the account-file recovery
+    // and the core plugin refresh below); --agents writes over it, and a read-only run reads both agents (agentsStep).
+    const agentsRefusal = malformedRefusal({ projectRoot: ctx.projectRoot, dataRoot: ctx.dataInfo.root, configDir: ctx.configDir, args: ctx.args });
+    if (agentsRefusal) { err(`${agentsRefusal}\n`); return 1; }
     // F1 (matrix 2.1.5 7e): the claude CLI replaces an account file it cannot parse (a 0-byte one too) at its first plugin
     // or mcp call and keeps the old one under backups/ in its config folder (measured on 2.1.284; `--version` leaves it
     // alone). Read here, before this run's own first call - uninstall reads it for the registrations an earlier release's

@@ -76,5 +76,7 @@ export type InstallerContext = {
     /** The run's choice of agents (agents-step.mts) and whether its mark is owed to the stamp. */
     agents: AgentsChoice;
     agentsAsked: boolean;
+    /** Set when --auto-compact is held back (agents-step.mts, or the layers' variables step): the mode file is left as it is. */
+    compactHeld?: boolean | undefined;
     answeredEnv?: string[] | undefined;
 };

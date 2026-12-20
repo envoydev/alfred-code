@@ -47,6 +47,7 @@ import { ledgerOf, pinFiles, pruneDroppedCopies, releaseVersion, stampPickLists,
 import { close, copied, flatHere, KINDS, lineOfLink, log, note, plain, readMarkets, stillHeld, storeList, takeDefault, unmarked, unseen } from './alfred-code-steps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
 import { moveAside } from './move-aside.mts';
+import { AGENTS_ASKED } from './agents-step.mts';
 
 // the six lists, the selection answers, the workspace and link homes, the rules store and the default-selection inputs.
 export function listsStep(ctx: InstallerContext): void
@@ -313,7 +314,7 @@ export function layersAndStamp(ctx: InstallerContext): void
         : walked.filter((n) => versionDue.includes(n) || stillHeld(ctx, recordedAt, atScope, n));
     // The fields the steps fill in (library, held, versioning, respelledSeeds) are set before the step that reads them; the one cast is here.
     const ctxInit: Omit<Ctx, 'library' | 'held' | 'versioning' | 'respelledSeeds'> = {
-        args: ctx.args, env: ctx.env, cliEnv: ctx.cliEnv, log: (m: string) => log(ctx, m), note: (m: string) => note(ctx, m), plain: (m: string) => plain(ctx, m), cli: ctx.cli, rt: ctx.rt, source: ctx.resolved, manifest: ctx.manifest, lists: ctx.lists, routes: ctx.routes,
+        args: ctx.args, compactHeld: ctx.compactHeld, env: ctx.env, cliEnv: ctx.cliEnv, log: (m: string) => log(ctx, m), note: (m: string) => note(ctx, m), plain: (m: string) => plain(ctx, m), cli: ctx.cli, rt: ctx.rt, source: ctx.resolved, manifest: ctx.manifest, lists: ctx.lists, routes: ctx.routes,
         projectRoot: ctx.projectRoot, claudeDir: ctx.claudeDir, skillsDir: ctx.skillsDir, agentsDir: ctx.agentsDir, rulesDir: ctx.rulesDir, homes: ctx.homes, child: ctx.child, configDir: ctx.configDir, mcpFile: ctx.mcpFile, home: ctx.home, stampFile: ctx.stampFile,
         hasClaude: ctx.hasClaude, claudeBroken: ctx.claudeBroken, picked: ctx.picked, defaultPicked: ctx.defaultText !== null, answered: ctx.answered, dropEntries: ctx.dropEntries, cliScope: ctx.cliScope, refreshed: ctx.refreshed, routeKeyWrite: ctx.routeKeyWrite,
         market: ctx.market, marketSeen: ctx.marketSeen, readMarkets: () => readMarkets(ctx), retiredMcpsDue, leavingLocal: ctx.leavingLocal, docsReseed: ctx.docsReseed, ledger: ctx.priorLedger, legacyUnstamped: ctx.legacyUnstamped,
@@ -402,7 +403,7 @@ export function layersAndStamp(ctx: InstallerContext): void
         memoryLift: layerCtx.memoryLift === undefined ? stampLayer.readMemoryLift(ctx.stampFile) : layerCtx.memoryLift,
         untrackTold: Array.isArray(layerCtx.untrackTold) ? layerCtx.untrackTold : stampLayer.readUntrackTold(ctx.stampFile), links: linkRecord, memberPicks: layerCtx.held ? layerCtx.held.lines : [], keptOnly: layerCtx.held ? layerCtx.held.keepOnly : [],
         answeredEnv: Array.isArray(layerCtx.answeredEnv) ? layerCtx.answeredEnv : stampLayer.readAnsweredEnv(ctx.stampFile),
-        toldTracked: layerCtx.agentRecord.toldTracked,
+        toldTracked: ctx.agentsAsked ? [...new Set([...layerCtx.agentRecord.toldTracked, AGENTS_ASKED])].sort() : layerCtx.agentRecord.toldTracked,
         createdDirs: layerCtx.agentRecord.createdDirs,
     });
     // W1: after the stamp, which this run writes whole from its own ledger - a row dropped before it would come back.

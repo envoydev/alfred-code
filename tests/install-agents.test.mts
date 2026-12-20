@@ -3,7 +3,10 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
-import { POSIX_ONLY, seedRun } from '../scripts/seed-sandbox.mts';
+import { execFileSync } from 'node:child_process';
+import { POSIX_ONLY, seedRun, treeHash } from '../scripts/seed-sandbox.mts';
+import { parseAgents } from '../stack/hooks/layout-variables.mts';
+import { chooseAgents } from '../scripts/install/agents-step.mts';
 
 const SEL = 'rule markdown-docs\n';
 const readOr = (file: string): string => { try { return fs.readFileSync(file, 'utf8'); } catch { return ''; } };
@@ -15,10 +18,24 @@ const stampLine = (repo: string, key: string): string =>
     const line = readOr(path.join(repo, '.claude', 'alfred-code.stamp')).split('\n').find((l) => l.startsWith(`${key}:`));
     return line ? line.slice(key.length + 1).trim() : '';
 };
-interface Seen { vars: string; answered: string; told: string }
-const seen = (repo: string): Seen => ({ vars: vars(repo), answered: stampLine(repo, 'answered-env'), told: stampLine(repo, 'told-tracked') });
-const run = (steps: string[], opts: { args?: string[] | string[][] } = {}) =>
-    seedRun<Seen, Seen>(steps, SEL, { inspect: seen, each: seen, ...opts } as Parameters<typeof seedRun<Seen, Seen>>[2]);
+interface Seen { vars: string; answered: string; told: string; local: string }
+const seen = (repo: string): Seen => ({ vars: vars(repo), answered: stampLine(repo, 'answered-env'), told: stampLine(repo, 'told-tracked'), local: readOr(path.join(repo, '.claude', 'settings.local.json')) });
+const run = <R = Seen,>(steps: string[], opts: Record<string, unknown> = {}) =>
+    seedRun<R, Seen>(steps, SEL, { inspect: seen, each: seen, ...opts } as unknown as Parameters<typeof seedRun<R, Seen>>[2]);
+// A `prepare` that writes .alfred/.variables with ALFRED_CODE_AGENTS=<value>; `tracked` also commits it in the project's repo.
+const plant = (repo: string, value: string): void =>
+{
+    fs.mkdirSync(path.join(repo, '.alfred'), { recursive: true });
+    fs.writeFileSync(path.join(repo, '.alfred', '.variables'), `ALFRED_CODE_AGENTS=${value}\n`);
+};
+const planted = (value: string) => (repo: string): void => plant(repo, value);
+const tracked = (value: string) => (repo: string): void =>
+{
+    plant(repo, value);
+    const git = (...a: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-C', repo, ...a], { stdio: 'ignore' });
+    git('add', '-f', '.alfred/.variables');
+    git('commit', '-qm', 'team values');
+};
 
 test('agents: a flagless install saves nothing and names the default', POSIX_ONLY, () =>
 {
@@ -50,4 +67,93 @@ test('agents: --agents=claude,cursor over a saved cursor writes claude,cursor', 
     const r = run(['install', 'update'], { args: [['--agents', 'cursor'], ['--installed-only', '--agents=claude,cursor']] });
     assert.match(r.steps[1]!.vars, /^ALFRED_CODE_AGENTS=claude,cursor$/m);
     assert.match(r.outs[1]!, /ALFRED_CODE_AGENTS 'cursor' -> 'claude,cursor' \(--agents\)/);
+});
+
+test('agents: a flagless update keeps ALFRED_CODE_AGENTS in the answered-env', POSIX_ONLY, () =>
+{
+    const r = run(['install', 'update'], { args: [['--agents', 'cursor'], ['--installed-only']] });
+    assert.match(r.steps[0]!.answered, /\bALFRED_CODE_AGENTS\b/);
+    assert.match(r.steps[1]!.answered, /\bALFRED_CODE_AGENTS\b/);
+});
+
+test('agents: a garbage saved value is refused before any write', POSIX_ONLY, () =>
+{
+    let before = '';
+    const r = run<string>(['install'], { failOk: true, prepare: (repo: string) => { planted('vscode')(repo); before = treeHash(repo); }, inspect: (repo: string) => treeHash(repo) });
+    assert.strictEqual(r.code, 1);
+    assert.strictEqual(r.err.trim().split('\n').filter((l) => /ALFRED_CODE_AGENTS/.test(l)).length, 1);
+    assert.match(r.err, /ALFRED_CODE_AGENTS .*claude, cursor or claude,cursor/);
+    assert.strictEqual(r.result, before);
+});
+test('agents: a garbage saved value does not stop --print-plan', POSIX_ONLY, () =>
+{
+    // The value is planted between the two runs: an install over it would be refused.
+    const r = run(['install', 'update'], { args: [[], (repo: string) => { plant(repo, 'vscode'); return ['--installed-only', '--print-plan']; }] });
+    assert.deepStrictEqual(r.codes, [0, 0]);
+    assert.match(r.out, /!! ALFRED_CODE_AGENTS .*read as claude,cursor/);
+});
+test('agents: --agents writes over a garbage saved value', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { prepare: planted('vscode'), args: ['--agents', 'cursor'] });
+    assert.strictEqual(r.code, 0);
+    assert.match(r.result.vars, /^ALFRED_CODE_AGENTS=cursor$/m);
+});
+test('agents: a garbage --agents is refused and writes nothing', POSIX_ONLY, () =>
+{
+    let before = '';
+    const r = run<string>(['install'], { failOk: true, args: ['--agents', 'vscode'], prepare: (repo: string) => { before = treeHash(repo); }, inspect: (repo: string) => treeHash(repo) });
+    assert.strictEqual(r.code, 1);
+    assert.match(r.err, /--agents takes claude, cursor or claude,cursor \(got 'vscode'\)/);
+    assert.strictEqual(r.result, before);
+});
+test('agents: local scope with a tracked .variables drops a differing --agents and writes the mark', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { prepare: tracked('claude'), args: ['--scope', 'local', '--agents', 'cursor'] });
+    assert.match(r.out, /^ {2}!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and holds claude; change it with the team \(no \.variables\.local yet\)$/m);
+    assert.match(r.result.vars, /^ALFRED_CODE_AGENTS=claude$/m);
+    assert.match(r.out, /^agents: claude \(saved\)$/m);
+    assert.match(r.result.told, /\bagents-asked\b/);
+});
+test('agents: a garbage team value at local scope is named by its error in the drop line', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { prepare: tracked('vscode'), args: ['--scope', 'local', '--agents', 'cursor'] });
+    assert.match(r.result.told, /\bagents-asked\b/);
+    assert.match(r.out + r.err, /!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and holds ALFRED_CODE_AGENTS is 'vscode' - it takes claude, cursor or claude,cursor; change it with the team/);
+    assert.doesNotMatch(r.out + r.err, /holds claude,cursor/);
+});
+test('agents: the same value at local scope with a tracked .variables passes and writes no mark', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { prepare: tracked('cursor'), args: ['--scope', 'local', '--agents', 'cursor'] });
+    assert.doesNotMatch(r.out, /!! variables: ALFRED_CODE_AGENTS/);
+    assert.doesNotMatch(r.result.told, /agents-asked/);
+});
+test('agents: --auto-compact with Claude Code left out is not applied', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { args: ['--agents', 'cursor', '--auto-compact', 'on'] });
+    assert.strictEqual(r.code, 0);
+    assert.match(r.out, /^auto-compact: Claude Code is not served here \(ALFRED_CODE_AGENTS\) - --auto-compact not applied$/m);
+    assert.doesNotMatch(r.result.vars + r.result.local, /ALFRED_CODE_AUTO_COMPACT|autoCompactEnabled/);
+});
+// chooseAgents: [flag, team, tracked, scope] -> [value, source, dropped, line?]. `team` is the tracked file's read
+// (parseAgents of its value); `saved` equals `team` in every row.
+const TABLE: [string, string, boolean, string, string, string, boolean, string | null][] = [
+    ['',       'cursor',  true,  'local',   'cursor',        'saved',          false, null],
+    ['',       '',        true,  'local',   'claude,cursor', 'default - both', false, null],
+    ['cursor', 'cursor',  true,  'local',   'cursor',        '--agents',       false, null],
+    ['cursor', 'claude',  true,  'local',   'claude',        'saved',          true,  'holds claude'],
+    ['cursor', '',        true,  'local',   'claude,cursor', 'default - both', true,  'holds nothing (read as claude,cursor)'],
+    ['cursor', 'claude',  false, 'local',   'cursor',        '--agents',       false, null],
+    ['cursor', 'claude',  true,  'project', 'cursor',        '--agents',       false, null],
+    ['cursor', 'vscode',  true,  'local',   'claude,cursor', 'saved',          true,  "holds ALFRED_CODE_AGENTS is 'vscode' - it takes claude, cursor or claude,cursor"],
+    ['',       'vscode',  true,  'local',   'claude,cursor', 'saved',          false, null],
+];
+test('chooseAgents: the table', () =>
+{
+    for (const [flag, team, isTracked, scope, value, source, dropped, line] of TABLE)
+    {
+        const read = parseAgents(team || undefined);
+        const { choice, lines } = chooseAgents({ flag, saved: read, scope, tracked: isTracked, team: read });
+        assert.deepStrictEqual([choice.value, choice.source, choice.dropped], [value, source, dropped], JSON.stringify([flag, team, isTracked, scope]));
+        if (line) assert.ok(lines.some((l) => l.includes(line)), line); else assert.deepStrictEqual(lines.filter((l) => l.includes('!! variables')), []);
+    }
 });
