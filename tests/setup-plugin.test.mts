@@ -2658,9 +2658,11 @@ test('agents ask: init reads agents-ask.md in the install-phase cat and passes -
 {
     assert.match(cmdBody('init'), /init-install\.md`.*stack-detection\.md`.*agents-ask\.md` in ONE Bash `cat`/s);
     const install = refBody('init-install');
-    assert.match(install, /alfred-code\.js" install [^`]*\[--agents claude\|cursor\|claude,cursor\]/);
+    assert.match(install, /alfred-code\.js" install [^`]*(?<!\[)--agents claude\|cursor\|claude,cursor(?!\])/);
     assert.ok(Buffer.byteLength(install) <= 30491);
     assert.match(install, /agents-ask\.md/, 'the install phase names the ask file');
+    assert.match(install, /'Compact and go on' \(without Claude Code: not offered, no flag - `agents-ask\.md`\) passes/, 'one reading of the Cursor-only trigger question');
+    assert.doesNotMatch(install, /Skipped without Claude Code/);
     assert.ok(install.indexOf('agents-ask.md') < install.indexOf('**Screen A'), 'the agents ask comes before screen A');
     assert.strictEqual(SETUP_ASK_TEMPLATES['setup-plugin/references/agents-ask.md'], 1);
 });
@@ -2682,6 +2684,7 @@ test('agents ask: agents-ask.md holds the one multi-select template and the rule
     assert.match(flat, /asked once more.*--agents claude,cursor/);
     assert.match(flat, /--agents claude\|cursor\|claude,cursor/);
     assert.match(flat, /--instructions-file agents/);
-    assert.match(flat, /ALFRED_CODE_AUTO_COMPACT/);
+    assert.doesNotMatch(flat, /ALFRED_CODE_AUTO_COMPACT/, 'no such question exists: the trigger group is one question');
+    assert.match(flat, /still asks the fresh-session trigger question, but without its 'Compact and go on' option.*no `--auto-compact` with any answer/);
     assert.match(flat, /UNATTENDED/);
 });
