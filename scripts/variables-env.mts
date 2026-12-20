@@ -14,7 +14,7 @@ import * as layout from '../stack/hooks/layout.mts';
 import { AGENTS_KEY, CURSOR_NOT_SERVED } from '../stack/hooks/layout-variables.mts';
 import { agentsDataRoot, readAgents } from './install/agents-read.mts';
 import { FOLDER, IGNORE_FILE } from './install/agent-folders/constants.mts';
-import { isStackText } from './install/agent-folders/plan.mts';
+import { isStackTextIn } from './install/agent-folders/plan.mts';
 import * as variables from './install/variables.mts';
 import { BY_STACK_KEY } from './install/hooks-off-constants.mts';
 
@@ -225,7 +225,7 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
     // The agents choice has its own ask row in the configure walk (the installer writes the answer), so the catalog row asks nothing.
     for (const row of out) if (row.key === AGENTS_KEY) row.notServed = ASKED_BY_AGENTS_ROW;
     // Cursor left out and a `.cursor/.gitignore` that is the stack's text byte for byte: an earlier run made it, and the update takes it away.
-    if (!agents.cursor && isStackText(readText(path.join(root, FOLDER.cursor, IGNORE_FILE)))) notes.push(STALE_CURSOR_NOTE);
+    if (!agents.cursor && isStackTextIn(FOLDER.cursor, readText(path.join(root, FOLDER.cursor, IGNORE_FILE)))) notes.push(STALE_CURSOR_NOTE);
 
     // The keys the catalog does not list (the installer's own hooks-off record is no row): a migration's retired key, a leftover path key, a credential-shaped key, or someone else's.
     const known = new Set<string>([...byKey.keys(), ...rows.flatMap((r) => (r.renamed_from ? [r.renamed_from] : [])), ...layout.VARIABLE_KEYS, ...Object.values(layout.OLD_KEYS), BY_STACK_KEY]);

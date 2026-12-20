@@ -28,7 +28,7 @@ import { hashItem } from './library.mts';
 import { locateSeed } from './seeds.mts';
 import { entryHash } from './stamp-command.mts';
 import { FOLDER, FOLDERS, IGNORE_FILE } from './agent-folders/constants.mts';
-import { folderDir, isStackText } from './agent-folders/plan.mts';
+import { folderDir, isStackTextIn } from './agent-folders/plan.mts';
 import { OUTSIDE_WHY } from './nested-constants.mts';
 
 type Log = (line: string) => void;
@@ -286,7 +286,7 @@ export function removeAgentFolders({ projectRoot, claudeDir, created = [], log =
         const file = path.join(dir, IGNORE_FILE);
         let have = null;
         try { have = fs.readFileSync(file, 'utf8'); } catch { /* none */ }
-        if (isStackText(have))
+        if (isStackTextIn(folder, have))
         {
             // A folder that cannot be written keeps the file with one `!!` line, as the install's removeText does.
             try

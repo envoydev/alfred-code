@@ -12,7 +12,7 @@ export const isStackText = (text: unknown): boolean => typeof text === 'string' 
 const FOLDER_TEXTS: Readonly<Record<string, readonly string[]>> = Object.freeze({
     [FOLDER.claude]: [CLAUDE_IGNORE, CLAUDE_VERSIONING_IGNORE], [FOLDER.cursor]: [CURSOR_VERSIONING_IGNORE],
 });
-const isStackTextIn = (folder: string, text: unknown): boolean => typeof text === 'string' && (FOLDER_TEXTS[folder] ?? STACK_TEXTS).includes(text);
+export const isStackTextIn = (folder: string, text: unknown): boolean => typeof text === 'string' && (FOLDER_TEXTS[folder] ?? STACK_TEXTS).includes(text);
 
 // The directory that holds `folder`'s `.gitignore`: the run's own `.claude` directory, else that folder under the project root.
 export const folderDir = (projectRoot: string, claudeDir: string, folder: string): string => (folder === FOLDER.claude ? claudeDir : path.join(projectRoot, folder));

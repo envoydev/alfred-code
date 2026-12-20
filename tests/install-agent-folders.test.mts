@@ -445,6 +445,78 @@ test('apply: dropping Cursor over a .cursor symlink (ENOTDIR) names the error, n
     assert.doesNotMatch(said, /holds files of yours/);
     assert.deepStrictEqual(off.createdDirs, ['.cursor'], 'the folder stays recorded');
     assert.ok(fs.lstatSync(path.join(root, '.cursor')).isSymbolicLink(), 'the link is as it was');
+    // The next run finds no file to take and the link no folder of the stack's: the record goes, quietly.
+    const next = run(root, { cursor: false, created: off.createdDirs });
+    assert.deepStrictEqual(next.createdDirs, []);
+    assert.deepStrictEqual(next.lines.filter((l) => l.includes('.cursor')), []);
+});
+
+// A recorded .cursor whose .gitignore is already gone (a removal that failed on the run that took the file, or a hand delete) is
+// tried again: the stamp made the folder, so an empty one goes whatever its file.
+test('apply: a recorded empty .cursor with no .gitignore is removed on the next run and leaves the record', () =>
+{
+    for (const over of [{ versioning: 'git' }, { cursor: false }])
+    {
+        const root = project();
+        fs.mkdirSync(path.join(root, '.cursor'));
+        const off = run(root, { ...over, created: ['.cursor'] });
+        assert.strictEqual(fs.existsSync(path.join(root, '.cursor')), false, JSON.stringify(over));
+        assert.deepStrictEqual(off.createdDirs, [], JSON.stringify(over));
+        assert.match(off.lines.join('\n'), /\.cursor removed - the stack made it and it is empty/);
+    }
+});
+test('apply: a recorded .cursor that is gone leaves the record; one holding files stays recorded and quiet', () =>
+{
+    const gone = project();
+    assert.deepStrictEqual(run(gone, { versioning: 'git', created: ['.cursor'] }).createdDirs, []);
+    const full = project();
+    put(full, '.cursor/mine.json', '{}\n');
+    for (const over of [{ versioning: 'git' }, { cursor: false }])
+    {
+        const got = run(full, { ...over, created: ['.cursor'] });
+        assert.deepStrictEqual(got.createdDirs, ['.cursor']);
+        assert.deepStrictEqual(got.lines.filter((l) => l.includes('.cursor')), [], 'a folder with your files is no news on a retry');
+    }
+    assert.strictEqual(read(full, '.cursor', 'mine.json'), '{}\n');
+});
+test('apply: a recorded .cursor is kept where the versioning is unread or Cursor wants it', () =>
+{
+    const unread = project();
+    fs.mkdirSync(path.join(unread, '.cursor'));
+    assert.deepStrictEqual(run(unread, { versioning: null, created: ['.cursor'] }).createdDirs, ['.cursor']);
+    assert.ok(fs.existsSync(path.join(unread, '.cursor')));
+});
+test('apply: a recorded .cursor that became a link is no longer the stack\'s: the record goes, the link stays, nothing is said', () =>
+{
+    const root = project();
+    fs.mkdirSync(path.join(root, 'elsewhere'));
+    fs.symlinkSync(path.join(root, 'elsewhere'), path.join(root, '.cursor'));
+    const got = run(root, { cursor: false, created: ['.cursor'] });
+    assert.deepStrictEqual(got.createdDirs, []);
+    assert.deepStrictEqual(got.lines.filter((l) => l.includes('.cursor')), []);
+    assert.ok(fs.lstatSync(path.join(root, '.cursor')).isSymbolicLink());
+});
+
+// Uninstall judges each folder's text against that folder's own stack text: a .claude text found in .cursor is the project's.
+test('uninstall: the stack text of .claude, found in .cursor, survives, the real .cursor text and folder go', () =>
+{
+    const { removeAgentFolders } = require('../scripts/install/uninstall-command.mts') as typeof import('../scripts/install/uninstall-command.mts');
+    const foreign = project();
+    put(foreign, '.claude/.gitignore', CLAUDE_VERSIONING_IGNORE);
+    put(foreign, '.cursor/.gitignore', CLAUDE_VERSIONING_IGNORE);
+    removeAgentFolders({ projectRoot: foreign, claudeDir: path.join(foreign, '.claude'), created: ['.cursor'] });
+    assert.strictEqual(read(foreign, '.claude', '.gitignore'), null, 'the real .claude text goes');
+    assert.strictEqual(read(foreign, '.cursor', '.gitignore'), CLAUDE_VERSIONING_IGNORE, 'a .claude text in .cursor is yours');
+    const own = project();
+    put(own, '.cursor/.gitignore', CURSOR_VERSIONING_IGNORE);
+    const lines: string[] = [];
+    removeAgentFolders({ projectRoot: own, claudeDir: path.join(own, '.claude'), created: ['.cursor'], log: (l) => lines.push(l) });
+    assert.strictEqual(fs.existsSync(path.join(own, '.cursor')), false, 'the real text and the folder go');
+    assert.match(lines.join('\n'), /\.cursor\/\.gitignore removed/);
+    const reverse = project();
+    put(reverse, '.claude/.gitignore', CURSOR_VERSIONING_IGNORE);
+    removeAgentFolders({ projectRoot: reverse, claudeDir: path.join(reverse, '.claude'), created: [] });
+    assert.strictEqual(read(reverse, '.claude', '.gitignore'), CURSOR_VERSIONING_IGNORE, 'a .cursor text in .claude is yours');
 });
 
 test('apply: adding Cursor back writes the file and records the folder again', () =>

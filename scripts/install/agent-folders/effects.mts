@@ -65,6 +65,24 @@ function removeText({ folder, file, have, cursor, log }: TextRemove): boolean
     return true;
 }
 
+// A folder the stamp made, whose file is already gone and which this run wants no text in: the removal that failed on an earlier run
+// (or a hand delete of the file) left nothing for the plan to act on, so the empty folder is tried once more. Whether the record goes:
+// true for a folder that is gone, no longer a folder (a link or file is the project's) or removed; false while it holds files or cannot be removed.
+function retryRecordedDir({ dir, folder, log }: { dir: string; folder: string; log: (line: string) => void }): boolean
+{
+    let at: fs.Stats | undefined;
+    try { at = fs.lstatSync(dir); } catch (err) { return err instanceof Error && 'code' in err && typeof err.code === 'string' && ABSENT_CODES.includes(err.code); }
+    if (!at.isDirectory()) return true;
+    try { fs.rmdirSync(dir); log(`  ${folder} removed - the stack made it and it is empty`); return true; }
+    catch (err)
+    {
+        const code = err instanceof Error && 'code' in err ? err.code : undefined;
+        if (code === 'ENOTEMPTY' || code === 'EEXIST') return false;
+        log(`  !! ${folder} could not be removed (${errReason(err)}) - the next run tries again`);
+        return false;
+    }
+}
+
 // `told` and `created` are the stamp's `told-tracked:` and `created-dirs:` records; each result is the FULL record: what
 // was handed in plus what this call added, less a folder it removed; `failed` names the folders whose read, write or removal
 // failed, and `failedWant` the text each of them wanted (null: its file should go). `second` marks the pass after the
@@ -121,6 +139,9 @@ export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], creat
                 }
             }
         }
+        else if (plan.action === ACTION.keep && folder === FOLDER.cursor && have === null && createdNow.has(folder) && versioning !== null && versioning !== undefined
+            && wantedText({ folder, scope, versioning, cursor }) === null && retryRecordedDir({ dir, folder, log }))
+            createdNow.delete(folder);
         if (second && changed && folder === FOLDER.claude)
             log(`  ${linkHomesLine(folder, plan.action, have !== null)}`);
     }
