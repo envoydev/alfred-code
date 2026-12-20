@@ -95,6 +95,29 @@ test('native-rule-unpicked: a marked file of a rule this level no longer picks f
     assert.equal(r.code, 1);
 });
 
+// Agent targets, Task 8: with Claude Code left out the installer writes no native copy, so the check must not ask for one.
+const saveAgents = (repo: string, value: string): void => { fs.mkdirSync(at(repo, '.alfred'), { recursive: true }); fs.writeFileSync(at(repo, '.alfred', '.variables'), `ALFRED_CODE_AGENTS=${value}\n`); };
+test('native-rule-missing: with ALFRED_CODE_AGENTS=cursor a picked rule with no native file is no finding', POSIX_ONLY, () =>
+{
+    const r = broken((repo) => { for (const f of fs.readdirSync(at(repo, '.claude', 'rules'))) fs.rmSync(at(repo, '.claude', 'rules', f)); saveAgents(repo, 'cursor'); });
+    assert.doesNotMatch(r.out, /native-rule-missing/, r.out);
+    assert.deepEqual(rowsOf(r.out), [], r.out);
+});
+test('native-rule-missing: with the key absent, or malformed, a missing native copy is still a finding', POSIX_ONLY, () =>
+{
+    for (const value of [null, 'Cursor'])
+    {
+        const r = broken((repo) => { fs.rmSync(at(repo, '.claude', 'rules', 'alfred-security.md')); if (value) saveAgents(repo, value); });
+        assert.match(r.out, /^native-rule-missing: \.claude\/rules\/alfred-security\.md - /m, `${value}: ${r.out}`);
+    }
+});
+test('native-rule-unpicked: with ALFRED_CODE_AGENTS=cursor a marked copy left from an earlier run is one finding update clears', POSIX_ONLY, () =>
+{
+    const r = broken((repo) => saveAgents(repo, 'cursor'));
+    assert.match(r.out, /^native-rule-unpicked: \.claude\/rules\/alfred-security\.md - .*update/m, r.out);
+    assert.doesNotMatch(r.out, /native-rule-missing/, r.out);
+});
+
 test('link-missing: a picked skill with no link fails; a recorded copy stands where a link cannot be made', POSIX_ONLY, () =>
 {
     const r = broken((repo) => fs.unlinkSync(at(repo, '.claude', 'skills', 'markdown-style')));

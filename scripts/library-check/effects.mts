@@ -13,6 +13,7 @@ import * as selection from '../install/selection.mts';
 import { loadManifest } from '../install/manifest.mts';
 import * as jsonFile from '../install/json-file.mts';
 import { stampFile } from '../install/brand.mts';
+import { agentsOf } from '../../stack/hooks/layout-variables.mts';
 import { layoutRows } from './layout-rows.mts';
 import type { DenyFact, ExcludeFacts, LayoutRow, LinkFacts, RuleFacts } from './layout-rows.mts';
 import { KIND, FILE, EXCLUDES_KEY, MARKDOWN_EXTENSION } from './constants.mts';
@@ -85,11 +86,12 @@ function chainRoots(project: string): string[]
 
 // A child is a project under a joined chain; with the workspace switched off, one still holding links into a chain stands in for it
 // (alfred-code.js reads it the same way).
-function ruleFacts({ project, library, picks, recorded, roots, switchedOn }: { project: string; library: Library; picks: Picks; recorded: RecordedLink[]; roots: string[]; switchedOn: boolean }): RuleFacts | null
+function ruleFacts({ project, library, picks, recorded, roots, switchedOn, claudeServed }: { project: string; library: Library; picks: Picks; recorded: RecordedLink[]; roots: string[]; switchedOn: boolean; claudeServed: boolean }): RuleFacts | null
 {
     if (!isDir(links.storeOf(project, 'rules'))) return null;
     const child = roots.length > 0 || (!switchedOn && links.inherited(project, recorded).length > 0);
-    const picked = nativeRules.nativeNames({ projectRoot: project, library, ownPicks: picks.own, memberPicks: picks.member, chainRoots: roots, child });
+    // With Claude Code left out the installer writes no native copy (and removes the marked ones), so no rule is picked here: a missing copy is no finding, a marked one left over is.
+    const picked = claudeServed ? nativeRules.nativeNames({ projectRoot: project, library, ownPicks: picks.own, memberPicks: picks.member, chainRoots: roots, child }) : [];
     const stores = [project, ...roots].map((root) => links.storeOf(root, 'rules'));
     const hasText = picked.filter((name) => stores.some((dir) => fs.existsSync(path.join(dir, `${name}.md`))));
     const rulesDir = path.join(project, '.claude', 'rules');
@@ -186,8 +188,10 @@ export function layoutOf({ project, source, own, stamp, env }: LayoutInput): Lay
     const recorded = stampLib.readLinks(own);
     const roots = chainRoots(project);
     const common = { project, own, library: stamp, picks, recorded };
+    // The saved choice as the installer reads it (a bad value reads as both), from the same minimal env.
+    const claudeServed = agentsOf(project, { env }).claude;
     return layoutRows({
-        rules: ruleFacts({ ...common, roots, switchedOn }),
+        rules: ruleFacts({ ...common, roots, switchedOn, claudeServed }),
         links: { skills: linkFacts({ ...common, kind: KIND.skills }, 'skill'), agents: linkFacts({ ...common, kind: KIND.agents }, 'agent') },
         denies: denyFacts({ project, source, library: stamp, own }),
         excludes: excludeFacts({ project, own, env, switchedOn }),
