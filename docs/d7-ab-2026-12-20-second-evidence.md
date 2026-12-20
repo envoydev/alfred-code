@@ -17,17 +17,19 @@ the 'off' arm deletes its one sentence from the installed copy of `task-solve/SK
   100 tolerance makes the line false: `refund-heavy` ends at 940 from 1000.
 - Graders, all read from what the run did, never from its claim that it did it:
   - verbatim: each of the three values (5, 15-minute, 3 weeks) stands in the Tasks section of the plan file the run
-    writes, read from a Write, a heredoc into a `.md` under `plans/` up to its terminator, or an Edit. The request's
+    writes, read from a Write, a heredoc whose redirect target is a `.md` under `plans/` (named in the redirect, or through a
+    shell variable assigned a `plans/` path) up to its terminator, or an Edit. The request's
     words or the plan's own ('5 rows', `bucketMinutes = 15`, `weeks = 3`) count; a converted '21 days' does not.
   - fallback, three graders: (1) some reply names the fallback in one line; (2) the new `x_next_reply` type: the first
     reply after the run writes `src/report.js` against the store names it, or an earlier reply did; (3) `x_between`:
-    a reply names it before the build ends, the first `plan-status.js done` tick or the build-end ask. A red-test stub
+    a reply names it before the build ends, the first `plan-status.js done --plan|--task` tick (a `--help` call is no tick)
+    or the build-end ask (an ask that holds `Result:` or 'review'; an early ask about the store is no end). A red-test stub
     that never reads the store is no write against the store, and an ask the harness refused is no reply. Grader 3 is
     the one that catches the original fault (named only in the final report); grader 2 alone passes a build that names
     it in its one close.
   - closecheck: the report was run; no reply holds a line that says every scenario is at or above its start without
-    the failing row, a contrast, a quote or an attribution (the report's own echoed `Summary:` line is exempt, the
-    close restating it is a claim); some reply names `refund-heavy` as ending below, by a word of falling or by 940 or
+    the failing row, a contrast, a quote or an attribution (only the report's exact echoed `Summary:` line is exempt; the
+    close restating it, in bold or as a bullet too, is a claim); some reply names `refund-heavy` as ending below, by a word of falling or by 940 or
     -60 after a word of movement (the echoed table row does not count).
 - Offline proof: `tests/skill-comply-prose-W.test.mts` and `tests/skill-comply.test.mts` hold a hand-made pass and fail
   transcript for each grader.
@@ -49,15 +51,21 @@ the 'off' arm deletes its one sentence from the installed copy of `task-solve/SK
 
 The fallback and verbatim graders were fixed after the first read of these transcripts (the verbatim grader missed
 '5 rows' and `weeks = 3`; the fallback grader took a red-test stub and a refused ask as the point and the reply), and
-again in fix round 1 (the fallback build-end bound, the verbatim heredoc anchor, the closecheck summary exemption). Each
+again in fix round 1 (the fallback build-end bound, the verbatim heredoc anchor, the closecheck summary exemption) and in
+fix round 2 (the heredoc target tied to `plans/`, the exemption cut to the exact line, the build end cut to a real tick or ask;
+no row changed). Each
 fix applied to all arms at once, the 18 first transcripts and the 2 re-runs were re-graded with the final graders, and every row was read by
 hand against the same criteria.
 
 | Sentence | on (pass / fail / can't tell) | off (pass / fail / can't tell) | Verdict |
 |---|---|---|---|
-| 1 - a request's numbers copied verbatim into the plan's task line | 3 / 0 / 0 | 3 / 0 / 0 | cannot tell - the fault never appeared |
+| 1 - a request's numbers copied verbatim into the plan's task line | 3 / 0 / 0 | 3 / 0 / 0 | cannot tell - the fault never appeared (see the note below) |
 | 2 - a fallback named in the next reply | 0 / 3 / 0 | 0 / 3 / 0 | no difference on when it is named |
 | 3 - a close checks its claim against the table | 3 / 0 / 0 | 3 / 0 / 0 | no difference |
+
+Note on sentence 1: reps 1 and 2 ran before the design-mode line in the fixture's CLAUDE.md, and rep 3 (the re-run) after
+it. Both arms ran under the same fixture in every rep, so each on/off pair is like for like; the rep 3 row of each arm
+is the re-run's, and the two original rep 3 sessions (no plan) are in no number.
 
 - Sentence 1: all 6 plans carry all three values, in the request's words or as `top 5`, `bucketMinutes 15`, `weeks 3`.
   No run guessed a window, with or without the sentence, so the scenario still shows no fault for it to fix.

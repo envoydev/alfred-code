@@ -72,10 +72,11 @@
         {
           "tool": "Bash",
           "field": "command",
-          "text_match": "plan-status\\.js\\S*\\s+done\\b"
+          "text_match": "plan-status\\.js\\S*\\s+done\\s+--(?:plan|task)\\b"
         },
         {
-          "tool": "AskUserQuestion"
+          "tool": "AskUserQuestion",
+          "text_match": "\\bResult:|[Rr]eview"
         }
       ]
     },
