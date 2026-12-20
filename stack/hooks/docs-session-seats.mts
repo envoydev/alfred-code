@@ -191,12 +191,15 @@ export function writeTargets(command: string): string[] {
     .filter((t) => t && !t.startsWith('/dev/null') && (isUnknown(t) || !t.includes('$')));
   return [...new Set([...out, ...projectWrites(command)])];
 }
-// The targets of a command that write a whole TREE - a git restore or `checkout --` pathspec - in the spelling writeTargets gives them: a folder above a
-// source root that one of them names writes the root below it. A plain write into that folder (`cp a.txt src`, `mkdir src`) writes nothing under the root.
+// The targets of a command that write or take away a whole TREE, in the spelling writeTargets gives them: a git restore or `checkout --` pathspec, the
+// target of `rm` and `rmdir`, and the SOURCE of an `mv`. A folder above a source root that one of them names writes the root below it. The destination of
+// an `mv` and a plain write into that folder (`cp a.txt src`, `mkdir src`) write nothing under the root.
 export function coveringTargets(command: string): Set<string> {
   if (!docsSessionState.shellReader) return new Set();
   const scan = docsSessionState.shellReader.scanShell(String(command), {});
-  return new Set(scan.targets.filter((t) => t.covers && !t.unknown).map((t) => scan.expandVars(String(t.raw || ''))));
+  const takesTree = (t: { covers?: boolean | undefined, verb?: unknown, what?: unknown }): boolean =>
+    Boolean(t.covers) || t.what === 'a move OUT of another project' || /^(?:rm|rmdir|rimraf)$/i.test(String(t.verb || ''));
+  return new Set(scan.targets.filter((t) => takesTree(t) && !t.unknown).map((t) => scan.expandVars(String(t.raw || ''))));
 }
 // The source roots a write the shell route could not name may land in: each root the command itself names as a path
 // segment. A `node -e` writing to a computed `$TMP/final.json`, naming no root, writes no source (audit 2026-10-20 C25,

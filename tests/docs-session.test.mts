@@ -472,6 +472,11 @@ test('a git restore of a folder above a source root is held; one beside it is no
     assert.ok(denied(r.hook(sub)), 'git -C .. restore . from inside the source root');
     assert.ok(!blocked(r.hook(pre('Bash', { command: 'git restore docs' }, sid()))), 'a folder beside the root holds nothing');
     assert.ok(!blocked(r.hook(pre('Bash', { command: 'git restore docs/a.md' }, sid()))), 'a file beside the root holds nothing');
+    // a delete or a move of the folder above a root takes the root with it: the target of rm and rmdir and the source of mv are held, their destinations are not
+    for (const command of ['rm -r src', 'rm -rf src', 'rmdir src', 'mv src src2']) assert.ok(denied(r.hook(pre('Bash', { command }, sid()))), command);
+    assert.ok(denied(r.hook({ ...pre('Bash', { command: 'rm -r ..' }, sid()), cwd: `${r.root}/src/Api` })), 'rm -r .. from inside the source root');
+    assert.ok(!blocked(r.hook(pre('Bash', { command: 'mv docs/a.md src' }, sid()))), 'a move INTO the folder above a root writes nothing under it');
+    assert.ok(!blocked(r.hook(pre('Bash', { command: 'rm docs/a.md' }, sid()))), 'a delete beside the root holds nothing');
     // a plain write into the folder above the root writes nothing under it: only a pathspec that covers its tree (git restore, checkout --) maps to the roots below
     for (const command of ['cp a.txt src', 'mkdir -p src', 'touch src/README.md']) assert.ok(!blocked(r.hook(pre('Bash', { command }, sid()))), command);
   } finally { r.rm(); }
