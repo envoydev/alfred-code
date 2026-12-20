@@ -64,7 +64,7 @@ A `policy-rev: stale` row takes no answer through the answers file: running `/ca
 
 The Recommended answer per ask: `docs-move: offer` -> `--docs-root-move move`;
 `instructions-file:` -> the name template `instructions-place.md` names for its `update=` verdict, its Recommended value
-as `--instructions-file agents|claude` (`update=ask-local` passes none); `workspace: role-ask` -> the first `ask:` line of
+as `--instructions-file agents|claude` (`update=ask-local` passes none; a child under a root whose agents answer this run left Claude Code out takes `--instructions-file agents` unasked, as `update=agents-only`); `workspace: role-ask` -> the first `ask:` line of
 `node "$TMP/repo/scripts/workspace.js" role --root <rel> --when update`, its answer run now as `node
 "$TMP/repo/scripts/workspace.js" role --root <rel> --answer <answer>`, never through the answers file. A child's
 `instructions-both: ask` is the walk's one account question: ask it once and pass every such project as its own

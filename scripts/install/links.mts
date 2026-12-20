@@ -91,6 +91,8 @@ export function gitState(dir: string, { rt = runtime }: { rt?: Runtime | undefin
     const ignored = run(['check-ignore', '-q', '--', dir]);
     if (failed(ignored)) return 'unknown';
     if (ignored.status !== 0) return ignored.status === 1 ? 'visible' : 'unknown';
+    // Kept as a net for git versions where check-ignore answers 0 on a folder that holds a tracked file (a current git answers 1, so the
+    // test in tests/links.test.mts stubs check-ignore to 0 to reach this call): the folder is visible while git tracks anything in it.
     const tracked = run(['ls-files', '--', dir]);
     if (failed(tracked) || tracked.status !== 0) return 'unknown';
     return String(tracked.stdout || '').trim() ? 'visible' : 'ignored';

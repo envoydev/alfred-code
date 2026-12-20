@@ -2661,7 +2661,7 @@ test('agents ask: init reads agents-ask.md in the install-phase cat and passes -
     assert.match(install, /alfred-code\.js" install [^`]*(?<!\[)--agents claude\|cursor\|claude,cursor(?!\])/);
     assert.ok(Buffer.byteLength(install) <= 30491);
     assert.match(install, /agents-ask\.md/, 'the install phase names the ask file');
-    assert.match(install, /'Compact and go on' \(without Claude Code: not offered, no flag - `agents-ask\.md`\) passes/, 'one reading of the Cursor-only trigger question');
+    assert.match(install, /'Compact and go on' passes `--auto-compact on` to the installer and every other answer `--auto-compact off` \(without Claude Code: no such option, no flag - `agents-ask\.md`\), never/, 'one reading of the Cursor-only trigger question, the flags first');
     assert.doesNotMatch(install, /Skipped without Claude Code/);
     assert.ok(install.indexOf('agents-ask.md') < install.indexOf('**Screen A'), 'the agents ask comes before screen A');
     assert.strictEqual(SETUP_ASK_TEMPLATES['setup-plugin/references/agents-ask.md'], 1);
@@ -2687,6 +2687,7 @@ test('agents ask: agents-ask.md holds the one multi-select template and the rule
     assert.doesNotMatch(flat, /ALFRED_CODE_AUTO_COMPACT/, 'no such question exists: the trigger group is one question');
     assert.match(flat, /still asks the fresh-session trigger question, but without its 'Compact and go on' option.*no `--auto-compact` with any answer/);
     assert.match(flat, /UNATTENDED/);
+    assert.match(flat, /end the question text with 'saved now: <value> - pick it to keep it'; the Recommended mark is the stack's default, never an override of the saved value/, 'a saved value is named and kept by picking it');
 });
 
 // agent targets (2026-12-20): update asks once, configure gets a row, the instruction file's name follows the answer.
@@ -2704,6 +2705,16 @@ test('agents ask: update asks only on absent, not asked, before the name verdict
     assert.ok(walk.indexOf('**The agents - ONE ask') < walk.indexOf("**The instruction file's name"), 'the agents ask comes before the name verdict is read');
     assert.match(flat, /update=agents-only/);
     assert.match(flat, /--instructions-file agents/);
+    assert.match(flat, /ask its template in its own AskUserQuestion call, ahead of the shared call; its 'On update' section holds the rest/);
+    const ask = refBody('agents-ask').replace(/\s*\n\s*/g, ' ');
+    assert.match(ask, /## On update .*Unattended, it asks nothing and writes no mark\. An answer that leaves Claude Code out acts as `update=agents-only`/);
+    assert.match(flat, /say the `docs root: moved` line and that `git mv <to>\/<entry> <from>\/<entry>` command in the close/);
+});
+
+test('update-workspace: a child under a root answered Cursor is not asked the name', () =>
+{
+    const flat = refBody('update-workspace').replace(/\s*\n\s*/g, ' ');
+    assert.match(flat, /a child under a root whose agents answer this run left Claude Code out takes `--instructions-file agents` unasked, as `update=agents-only`/);
 });
 
 test('agents ask: update-close reports the agents line and the team-value drop', () =>

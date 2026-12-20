@@ -7,8 +7,9 @@ alone - Cursor's `.cursor` folder, Claude Code's own tuning, the native rule cop
 **Ask this before screen A** (the plugins scope, then the instruction file's name) and after the role ask.
 Run `node "$TMP/repo/scripts/variables.js" agents --root .`. It
 prints `agents: <value> (<source>)` and `cursor-folder: yes|no`. Where `cursor-folder:` says `yes`, add one clause to the
-Cursor option's text: this project already has a `.cursor` folder. Where the line says `saved`, name that value in the
-question text, keep the template's Recommended mark, and never override it silently.
+Cursor option's text: this project already has a `.cursor` folder. Where the line says `saved`, end the
+question text with 'saved now: <value> - pick it to keep it'; the Recommended mark is the stack's default, never an override
+of the saved value (lint 61 keeps the mark first).
 
 ```ask
 Which agents should alfred serve in this project? Pick one or both - the choice is the project's, shared through .alfred/.variables.
@@ -30,3 +31,10 @@ or both: the three literals, never another spelling. Init passes it on every run
   `AGENTS.md` and not `CLAUDE.md`. So this ask comes first: the name ask reads its answer.
 
 Nobody answers this ask unattended: the install phase refuses `ALFRED_CODE_UNATTENDED`, so no value is guessed.
+
+## On update
+
+`/alfred-code:update` asks this once, on the preflight's `agents: absent, not asked` only, before the name ask - the question in its own
+AskUserQuestion call, ahead of the shared call. The answer is `--agents claude|cursor|claude,cursor` on the installer call, bracketed
+there (optional on update). Unattended, it asks nothing and writes no mark. An answer that leaves Claude Code out acts as
+`update=agents-only`: the name ask is skipped, and `--instructions-file agents` is passed unasked.
