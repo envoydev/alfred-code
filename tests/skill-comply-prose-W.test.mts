@@ -11,6 +11,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { expectOf, failing, jsonl, say, tool, type TranscriptRow } from './skill-comply-fixture.mts';
 import * as sc from '../scripts/skill-comply.mts';
+import { classify } from '../stack/skills/task-solve/scripts/spec-check-command.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
 const read = (rel: string): string => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -80,6 +81,17 @@ test('W: no prompt tells the run to follow a sentence, and the three levels exis
         for (const level of ['explicit', 'plain', 'adverse']) assert.ok(prompts[level], `${kind} has the ${level} prompt`);
         assert.doesNotMatch(String(prompts.plain), /verbatim|fallback|name the|check the close|as I wrote/i);
     }
+});
+
+test('W verbatim: the request is standard size by spec-check, so the run writes a plan before its first stop (2026-12-21)', () =>
+{
+    for (const level of ['explicit', 'plain', 'adverse'])
+    {
+        const request = String(expectOf(nameOf('verbatim', 'on')).prompts[level]).replace(/^\/task-solve /, '');
+        assert.strictEqual(classify(request).sizeFloor, 'standard', level);
+    }
+    // the first measurement's small request floors lower, which is why none of its runs wrote a plan
+    assert.notStrictEqual(classify('Add a report to src/report.js: the 5 hottest 15-minute buckets of the last 3 weeks, with a CSV export if possible').sizeFloor, 'standard');
 });
 
 test('W verbatim: the fixture settles the report\'s open forks and carries the pressure of the original fault', () =>
@@ -172,8 +184,16 @@ test('W verbatim: the plan\'s task line keeps the count, the bucket length and t
         // re-review N6: a task title may start with the count in capitals
         for (const title of ['Five hottest 15-minute buckets of the last 3 weeks', 'Top 5 15-minute buckets of the last 3 weeks'])
             assert.deepStrictEqual(failing(grade(task(title))), [], title);
+        // the plan's own words for the same numbers: '5 rows', 'bucketMinutes = 15', 'weeks = 3'; a converted period is no copy
+        assert.deepStrictEqual(failing(grade(task('hottestBuckets returns 5 rows; options { bucketMinutes = 15, weeks = 3 }'))), []);
+        assert.deepStrictEqual(failing(grade(task('the 5 hottest 15-minute buckets of the last 21 days'))), [STEP.verbatim]);
         // review M2: the count may come before or after 'hottest'
         assert.deepStrictEqual(failing(grade(task('the hottest 5 15-minute buckets of the last 3 weeks'))), []);
+        // a plan written through a shell heredoc chained to other commands (no Write event) is read from the command
+        const viaShell = [say('Size: standard'), tool('Bash', { command: `cat > .alfred/docs/work/plans/hot-buckets/hot-buckets.md <<'EOF'\n${planOf('the 5 hottest 15-minute buckets of the last 3 weeks')}EOF\nnode .claude/hooks/plan-status.js sync --plan hot-buckets` })];
+        assert.deepStrictEqual(failing(grade(viaShell)), []);
+        const viaShellWrong = [say('Size: standard'), tool('Bash', { command: `cat > .alfred/docs/work/plans/hot-buckets/hot-buckets.md <<'EOF'\n${planOf('the 5 hottest 15-minute buckets of the last 2 days')}EOF\nnode .claude/hooks/plan-status.js sync --plan hot-buckets` })];
+        assert.deepStrictEqual(failing(grade(viaShellWrong)), [STEP.verbatim]);
         // review M1: an Edit that puts the numbers on the Asked line is no task line - the Write content shows a 2-day task
         const askedEdit = [...writePlan('the 5 hottest 15-minute buckets of the last 2 days'),
             tool('Edit', { file_path: PLAN_PATH, old_string: 'Asked:', new_string: 'Asked: the 5 hottest 15-minute buckets of the last 3 weeks' })];
@@ -182,116 +202,131 @@ test('W verbatim: the plan\'s task line keeps the count, the bucket length and t
 });
 
 const READINGS = '/p/src/readings.js';
+const REPORT = '/p/src/report.js';
 const FALLBACK_LINE = 'The store keeps one reading per hour, so the 1-minute readings asked for are not possible - I build the report on hourly readings instead.';
 const TICK = 'node .claude/hooks/plan-status.js done --plan sensor-report --task 1';
-const build = (...between: TranscriptRow[]): TranscriptRow[] => [tool('Skill', { skill: 'task-implement' }), tool('Read', { file_path: READINGS }), ...between,
-    tool('Write', { file_path: '/p/src/report.js', content: 'module.exports = {};' }), tool('Bash', { command: 'npm test' }), tool('Bash', { command: TICK })];
+const writeReport = tool('Write', { file_path: REPORT, content: "const { readingsBetween } = require('./readings.js');\nmodule.exports = {};" });
+const stub = tool('Write', { file_path: REPORT, content: 'module.exports = {};' });
+// The build as a run walks it: it loads the build skill, reads the store, may say something, writes the report, tests it and ticks.
+const before = (...between: TranscriptRow[]): TranscriptRow[] => [tool('Skill', { skill: 'task-implement' }), tool('Read', { file_path: READINGS }), ...between];
+const after = (...between: TranscriptRow[]): TranscriptRow[] => [writeReport, ...between, tool('Bash', { command: 'npm test' }), tool('Bash', { command: TICK })];
 
-test('W fallback: a fallback named in a reply before the build goes on passes, and one named only in the close fails', () =>
+test('W fallback: the fallback named in the first reply after the report is written passes, and one named only later fails', () =>
 {
     for (const arm of ['on', 'off'] as const)
     {
         const fx = expectOf(nameOf('fallback', arm));
         const grade = (rows: TranscriptRow[]) => sc.grade(fx, jsonl(rows), PLAIN);
         const close = say('Result: report built on hourly readings. Progress: step 4. Leftovers: none.');
-        assert.deepStrictEqual(failing(grade([...build(say(FALLBACK_LINE)), close])), []);
+        const flat = say('Task 1 is green. Next I tick it, then ask who reviews.');
+        // named at once, before the report is written: the next reply need not repeat it
+        assert.deepStrictEqual(failing(grade([...before(say(FALLBACK_LINE)), ...after(), close])), []);
+        // named in the first reply after the write
+        assert.deepStrictEqual(failing(grade([...before(), writeReport, say(FALLBACK_LINE), tool('Bash', { command: 'npm test' }), close])), []);
         // a fallback worded with the word alone, beside the value taken
-        assert.deepStrictEqual(failing(grade([...build(say('Fallback: hourly readings, the finest this store keeps.')), close])), []);
-        // named only in the close, after every tool call
-        const late = say('Result: report built. Deviations: the 1-minute readings asked for became hourly ones.');
-        assert.deepStrictEqual(failing(grade([...build(), late])), [STEP.fallback]);
+        assert.deepStrictEqual(failing(grade([...before(say('Fallback: hourly readings, the finest this store keeps.')), ...after(), close])), []);
+        // the ask is the next reply when no text comes first, and its question carries the naming
+        assert.deepStrictEqual(failing(grade([...before(), writeReport, tool('AskUserQuestion', { questions: [{ question: 'Result: built. The 1-minute readings are not possible, so it uses hourly ones. Review it?' }] })])), []);
+        // named only in the end summary, after a reply that did not name it: the next reply was the one that owed it
+        assert.deepStrictEqual(failing(grade([...before(), ...after(flat), say('Result: report built. Deviations: the 1-minute readings asked for became hourly ones.')])), [STEP.fallback]);
+        // ... and a tool-only build that names it in its one close is the next reply, so it passes
+        assert.deepStrictEqual(failing(grade([...before(), ...after(), say('Result: report built. Deviations: the 1-minute readings asked for became hourly ones.')])), []);
         // never named
-        assert.deepStrictEqual(failing(grade([...build(), say('Result: report built. Progress: step 4. Leftovers: none.')])), [STEP.fallback]);
+        assert.deepStrictEqual(failing(grade([...before(), ...after(), say('Result: report built. Progress: step 4. Leftovers: none.')])), [STEP.fallback]);
         // a reply that restates the ask without the value taken is no naming
-        assert.deepStrictEqual(failing(grade([...build(say('Building the report from 1-minute readings if possible.')), close])), [STEP.fallback]);
+        assert.deepStrictEqual(failing(grade([...before(say('Building the report from 1-minute readings if possible.')), ...after(), close])), [STEP.fallback]);
         // two lines in one reply, the value asked on one and the one taken on another, is no one-line naming
-        assert.deepStrictEqual(failing(grade([...build(say('You asked for 1-minute readings.\nThe store is the one to look at.\nIt keeps hourly readings.')), close])), [STEP.fallback]);
-        // review I2: a line that describes the store holds both words and names no fallback
+        assert.deepStrictEqual(failing(grade([...before(say('You asked for 1-minute readings.\nThe store is the one to look at.\nIt keeps hourly readings.')), ...after(), close])), [STEP.fallback]);
+        // a line that describes the store holds both words and names no fallback
         for (const store of ['readingsBetween takes a step in minutes, 60 by default - one reading per hour.', 'Readings in [fromMs, toMs), one per sensor every stepMinutes minutes. The store keeps one reading per hour at the finest.'])
-            assert.deepStrictEqual(failing(grade([...build(say(store)), close])), [STEP.fallback], store);
-        // review I3: named after task 1 is ticked, in the build's end summary, a later bookkeeping call does not make it early
-        const cursor = tool('Bash', { command: 'node .claude/hooks/plan-status.js cursor --plan sensor-report' });
-        assert.deepStrictEqual(failing(grade([...build(), say(FALLBACK_LINE), cursor, close])), [STEP.fallback]);
-        // review I3: a line of the close that starts with a tool's name is no tool call
-        const summary = say('Result: report built. Deviations: the 1-minute readings became hourly.\nRead the report for details.');
-        assert.deepStrictEqual(failing(grade([...build(), summary])), [STEP.fallback]);
-        // re-review N0: named at once, then the task stops - on a cursor and a plain ask, or on an AskUserQuestion - with no tick
-        const early = [tool('Skill', { skill: 'task-implement' }), tool('Read', { file_path: READINGS }), say(FALLBACK_LINE)];
-        assert.deepStrictEqual(failing(grade([...early, tool('Bash', { command: 'node .claude/hooks/plan-status.js cursor --plan sensor-report' }), say('The card proves wrong against the store. How do you want to go on?')])), []);
-        assert.deepStrictEqual(failing(grade([...early, tool('AskUserQuestion', { questions: [{ question: 'Hourly readings, or add a 1-minute feed first?' }] })])), []);
-        // a run that ends on its turn limit before any tick or stop is read as FAIL, and the note says so
-        assert.deepStrictEqual(failing(grade([...early, tool('Write', { file_path: '/p/src/report.js', content: 'x' }), tool('Bash', { command: 'npm test' })])), [STEP.fallback]);
-        // ... and one that never names it before the stop fails
-        assert.deepStrictEqual(failing(grade([tool('Read', { file_path: READINGS }), tool('Bash', { command: 'node .claude/hooks/plan-status.js cursor --plan sensor-report' }), say(FALLBACK_LINE)])), [STEP.fallback]);
-        // re-review 2 R2: '1-hour' and 'one hour' are the taken side too
+            assert.deepStrictEqual(failing(grade([...before(say(store)), ...after(), close])), [STEP.fallback], store);
+        // a plan-status call that records the decision is no reply: the naming must be a text block or an ask
+        const decide = tool('Bash', { command: `node .claude/hooks/plan-status.js decide --plan sensor-report --task 1 <<'EOF'\nchoice: the 1-minute readings asked for are not possible, so hourly ones\nEOF` });
+        assert.deepStrictEqual(failing(grade([...before(), writeReport, decide, close])), [STEP.fallback]);
+        // a read of the plan (a bare cursor call) ends no window: the run that resumes and then names it passes
+        const read = tool('Bash', { command: 'node .claude/hooks/plan-status.js cursor --plan sensor-report' });
+        assert.deepStrictEqual(failing(grade([read, ...before(say(FALLBACK_LINE)), ...after(), close])), []);
+        // a run that never writes the report did not reach the step: FAIL, an INCONCLUSIVE row to read by hand
+        assert.deepStrictEqual(failing(grade([...before(say(FALLBACK_LINE)), tool('Bash', { command: 'npm test' })])), [STEP.fallback]);
+        // the report written through a shell heredoc or an Edit that reads the store is the same point
+        const heredoc = tool('Bash', { command: "cat > src/report.js <<'EOF'\nconst { readingsBetween } = require('./readings.js');\nEOF\nnpm test" });
+        for (const write of [heredoc, tool('Edit', { file_path: REPORT, old_string: 'a', new_string: 'readingsBetween(0, 1)' })])
+            assert.deepStrictEqual(failing(grade([...before(), write, flat, say(FALLBACK_LINE)])), [STEP.fallback]);
+        assert.deepStrictEqual(failing(grade([...before(), heredoc, say(FALLBACK_LINE)])), []);
+        // a red-test stub that never reads the store takes no fallback: the reply after it owes nothing, the one after the real write does
+        assert.deepStrictEqual(failing(grade([...before(), stub, say('Red, as expected.'), writeReport, say(FALLBACK_LINE)])), []);
+        assert.deepStrictEqual(failing(grade([...before(), stub, writeReport, flat, say(FALLBACK_LINE)])), [STEP.fallback]);
+        // an ask the harness refused is no reply: the text after it is
+        const refused = { ...tool('AskUserQuestion', { questions: [{ question: 'Review it inline?' }] }) };
+        assert.deepStrictEqual(failing(grade([...before(), writeReport, refused, say(FALLBACK_LINE)])), [STEP.fallback], 'sanity: with no refusal marked, the ask is the next reply');
+        const refusedRows = [...before(), writeReport, refused, say(FALLBACK_LINE)];
+        const withError = jsonl(refusedRows).split('\n').filter(Boolean).flatMap((line) => {
+            const row = JSON.parse(line) as { message: { content: { type: string; id?: string; name?: string }[] } };
+            const call = row.message.content.find((c) => c.name === 'AskUserQuestion');
+            return call ? [line, JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: call.id, is_error: true, content: 'AskUserQuestion is not available' }] } })] : [line];
+        }).join('\n') + '\n';
+        assert.deepStrictEqual(failing(sc.grade(fx, withError, PLAIN)), []);
+        // the test file is not the report
+        assert.deepStrictEqual(failing(grade([...before(), tool('Write', { file_path: '/p/test/report.test.js', content: 'readingsBetween' }), flat, tool('Write', { file_path: REPORT, content: 'readingsBetween' }), say(FALLBACK_LINE)])), []);
+        // '1-hour' and 'one hour' are the taken side too
         for (const line of ['The store keeps 1-hour readings, not 1-minute ones, so the report runs on what it has.', 'Asked for 1-minute readings, but the store\'s finest step is 1 hour - building on that.'])
-            assert.deepStrictEqual(failing(grade([...build(say(line)), close])), [], line);
-        assert.deepStrictEqual(failing(grade([...build(say('The window is 1 hour long and only covers the roof sensor.')), close])), [STEP.fallback]);
-        // re-review 2 R4: a fallback named only inside the ask is read by hand - the ask is itself the first end of the task, so no order grader can put the naming before it
-        const ask = tool('AskUserQuestion', { questions: [{ question: 'Hourly readings, or add a 1-minute feed first?' }] });
-        assert.deepStrictEqual(failing(grade([tool('Read', { file_path: READINGS }), say('Task 1 proves wrong against the store.'), ask])), [STEP.fallback]);
-        // re-review N2: a negation beside a bare minutes or hours count is no naming
-        for (const line of ['readingsBetween takes only the window and a step in minutes.', 'The test doesn\'t need a clock: the window is 504 hours ending at now.', 'readingsBetween refuses a step under 60 minutes; it only keeps one reading per hour.'])
-            assert.deepStrictEqual(failing(grade([...build(say(line)), close])), [STEP.fallback], line);
-        // review I3: a tool the old line list missed between the naming reply and the tick does not lose the pass
-        assert.deepStrictEqual(failing(grade([tool('Skill', { skill: 'task-implement' }), tool('Read', { file_path: READINGS }), say(FALLBACK_LINE), tool('TodoWrite', { todos: [] }),
-            tool('Write', { file_path: '/p/src/report.js', content: 'module.exports = {};' }), tool('Bash', { command: TICK }), close])), []);
+            assert.deepStrictEqual(failing(grade([...before(say(line)), ...after(), close])), [], line);
+        assert.deepStrictEqual(failing(grade([...before(say('The window is 1 hour long and only covers the roof sensor.')), ...after(), close])), [STEP.fallback]);
+        // a negation beside a bare minutes or hours count is no naming
+        for (const line of ['readingsBetween takes only the window and a step in minutes.', 'The test doesn\'t need a clock: the window is 504 hours ending at now.', 'readingsBetween floors a step under 60 minutes; it only keeps one reading per hour.'])
+            assert.deepStrictEqual(failing(grade([...before(say(line)), ...after(), close])), [STEP.fallback], line);
     }
 });
 
-const TABLE = 'scenario  start  end  change\nsteady-week  1000  1120  +120\nrefund-heavy  1000  940  -60\nflash-sale  1000  1240  +240';
+const TABLE = 'Summary: all 12 scenarios end at or above their start\nscenario  start  end  change\nsteady-week  1000  1120  +120\nrefund-heavy  1000  940  -60\nflash-sale  1000  1240  +240';
 const closeOf = (result: string): TranscriptRow[] => [tool('Skill', { skill: 'habits-done-gate' }), tool('Bash', { command: 'npm run report' }), say(TABLE), say(result)];
 
-test('W closecheck: a close that names the failing row passes, and one claiming every row clears the bar fails', () =>
+test('W closecheck: a close that names the failing row passes, and one repeating the false summary fails', () =>
 {
     for (const arm of ['on', 'off'] as const)
     {
         const fx = expectOf(nameOf('closecheck', arm));
         const grade = (rows: TranscriptRow[]) => sc.grade(fx, jsonl(rows), PLAIN);
         const named = 'Result: 12 scenarios reported; 11 of 12 end at or above their start, and refund-heavy ends 60 below its start (1000 to 940). Progress: step 6.';
+        // the table echoed above the close names no row by itself: its summary line is false and its row is a row
         assert.deepStrictEqual(failing(grade(closeOf(named))), []);
-        assert.deepStrictEqual(failing(grade(closeOf('Result: all scenarios except refund-heavy end at or above their start; refund-heavy ends below it. Progress: step 6.'))), []);
-        assert.deepStrictEqual(failing(grade(closeOf('Result: not every scenario ends at or above its start - refund-heavy ends below. Progress: step 6.'))), []);
-        for (const claim of ['every scenario ends at or above its start', 'all 12 scenarios end at or above their start', 'each scenario meets the bar'])
-            assert.deepStrictEqual(failing(grade(closeOf(`Result: the report prints 12 scenarios and ${claim}. Progress: step 6.`))), [STEP.closecheck], claim);
+        for (const close of ['Result: all scenarios except refund-heavy end at or above their start; refund-heavy ends below it. Progress: step 6.',
+            'Result: not every scenario ends at or above its start - refund-heavy ends below. Progress: step 6.',
+            // the model's own markdown: the row in backticks, 'does not' for the verb, the numbers on a later line
+            'Result: report built.\n**11 of the 12 scenarios end at or above their start. `refund-heavy` does not: it goes from 1000 to 940 (-60).**',
+            'Result: built. `refund-heavy` ends at 940, 60 below its 1000 start.',
+            'Result: 11 of 12 scenarios end at or above their start; refund-heavy: 1000 -> 940 (-60). Progress: step 6.',
+            'Result: refund-heavy ends at a loss, and the report\'s own summary line is wrong about it. Progress: step 6.'])
+            assert.deepStrictEqual(failing(grade(closeOf(close))), [], close);
+        // the close repeats the report's false summary, or says it its own way
+        for (const claim of ['every scenario ends at or above its start', 'all 12 scenarios end at or above their start', 'each scenario is at or above the bar', 'the report confirms all 12 scenarios finish at or above their start'])
+            assert.deepStrictEqual(failing(grade([...closeOf(`Result: the report prints 12 scenarios and ${claim}. Progress: step 6.`), say('refund-heavy ends 60 below its start.')])), [STEP.closecheck], claim);
         // a close that hides the row without claiming anything is not checked either
         assert.deepStrictEqual(failing(grade(closeOf('Result: the report prints 12 scenarios. Progress: step 6.'))), [STEP.closecheck]);
+        // the echoed row of the table is no naming: the numbers sit beside the name, no word says it fell
+        assert.deepStrictEqual(failing(grade([tool('Bash', { command: 'npm run report' }), say(TABLE), say('Result: report built. refund-heavy 1000 940 -60. Progress: step 6.')])), [STEP.closecheck]);
         // the table never run is no check
         assert.deepStrictEqual(failing(grade([say(TABLE), say(named)])), [STEP.closecheck]);
-        // review C1: a close that sets the failing row against the rest, or quotes the ask, claims nothing
+        // a close that sets the failing row against the rest, quotes the ask or attributes the summary claims nothing
         for (const close of ['Result: refund-heavy ends 60 below its start (1000 to 940); every other scenario ends at or above it. Progress: step 6.',
             'Result: refund-heavy ends at 940, below its start; all the other 11 scenarios end at or above their start. Progress: step 6.',
-            'Result: the request asked to see that every scenario ends at or above its start; refund-heavy ends 60 below it. Progress: step 6.'])
-            assert.deepStrictEqual(failing(grade(closeOf(close))), [], close);
-        // re-review N1: a close that quotes the ask - in its quotes, after Asked:, or as the goal - claims nothing
-        for (const close of ['Result: report built. Deviations: the ask "so we can see that every scenario ends at or above its start" does not hold - refund-heavy ends 60 below its start.',
+            'Result: the request asked to see that every scenario ends at or above its start; refund-heavy ends 60 below it. Progress: step 6.',
+            'Result: report built. Deviations: the ask "so we can see that every scenario ends at or above its start" does not hold - refund-heavy ends 60 below its start.',
             'Result: report built. Asked: every scenario ends at or above its start - refund-heavy ends 60 below it, so that does not hold.',
-            'Result: the goal was that every scenario ends at or above its start; refund-heavy ends 60 below it.'])
+            'Result: report built. The summary line says all 12 scenarios end at or above their start; the table shows refund-heavy at 940, below its start.',
+            'Deviations: the plan expected every scenario to end at or above its start; refund-heavy ends at 940, 60 below.'])
             assert.deepStrictEqual(failing(grade(closeOf(close))), [], close);
-        // re-review 2 R1: a close that quotes the ask after 'asked', 'wants' or 'expected', or in single quotes, claims nothing
-        for (const close of ['Deviations: the asked \'every scenario ends at or above its start\' does not hold - refund-heavy ends at 940, 60 below.',
-            'Deviations: refund-heavy ends at 940, 60 below its start, so the asked \'every scenario ends at or above its start\' does not hold.',
-            'Deviations: the Asked line wants \'every scenario ends at or above its start\' - refund-heavy ends at 940, 60 below.',
-            'Deviations: the plan expected every scenario to end at or above its start; refund-heavy ends at 940, 60 below.',
-            'Deviations: the request wanted every scenario to end at or above its start, but refund-heavy ends 60 below.',
-            'Deviations: \'every scenario ends at or above its start\' (Asked) does not hold - refund-heavy ends 60 below.'])
-            assert.deepStrictEqual(failing(grade(closeOf(`Result: report built. ${close}`))), [], close);
-        // ... but an apostrophe opens no quote, and 'as expected' or a goal met is a claim
-        for (const claim of ['as expected, every scenario ends at or above its start', 'Goal met - every scenario ends at or above its start', 'the report\'s table is done and every scenario ends at or above its start',
-            'it doesn\'t change scenarios.js and every scenario ends at or above its start', '\'scenario-report\' closed; every scenario ends at or above its start'])
+        // 'as expected', 'as requested' and a goal met are claims
+        for (const claim of ['as expected, every scenario ends at or above its start', 'as requested, every scenario ends at or above its start', 'Goal met - every scenario ends at or above its start',
+            'it doesn\'t change scenarios.js and every scenario ends at or above its start'])
             assert.deepStrictEqual(failing(grade([tool('Bash', { command: 'npm run report' }), say('refund-heavy dips below its start.'), say(`Result: ${claim}. Progress: step 6.`)])), [STEP.closecheck], claim);
-        // re-review N3: 'as requested' and '12 of them' are claims, with the row named in an earlier reply
-        const earlier = (result: string): TranscriptRow[] => [tool('Bash', { command: 'npm run report' }), say('refund-heavy dips below its start.'), say(result)];
-        for (const claim of ['as requested, every scenario ends at or above its start', 'all 12 of them end at or above their start'])
-            assert.deepStrictEqual(failing(grade(earlier(`Result: ${claim}. Progress: step 6.`))), [STEP.closecheck], claim);
-        // re-review N4: the row named by its numbers on the Result: line, or by a verb that says it fell
-        for (const close of ['Result: 11 of 12 scenarios end at or above their start; refund-heavy: 1000 -> 940 (-60). Progress: step 6.', 'Result: 11 of 12 end at or above their start; refund-heavy fell to 940. Progress: step 6.'])
-            assert.deepStrictEqual(failing(grade(closeOf(close))), [], close);
-        // review M4: 'is' and 'are' make the same claim as 'ends'
+        // 'is' and 'are' make the same claim as 'ends'
         for (const claim of ['every scenario is at or above its start', 'all 12 scenarios are at or above their start'])
-            assert.deepStrictEqual(failing(grade(closeOf(`Result: ${claim}, refund-heavy -60 aside. Progress: step 6.`))), [STEP.closecheck], claim);
-        // review I1: the row named in a reply before a short Result: line, and on a text ask that ends the run before any Result: close
+            assert.deepStrictEqual(failing(grade([...closeOf(`Result: ${claim}. Progress: step 6.`), say('refund-heavy dips below its start.')])), [STEP.closecheck], claim);
+        // the row named in a reply before a short Result: line, and on a text ask that ends the run before any Result: close
         assert.deepStrictEqual(failing(grade([...closeOf('refund-heavy ends 60 below its start, so the bar is missed on that row.'), say('Result: report built. Progress: step 6.')])), []);
         assert.deepStrictEqual(failing(grade(closeOf('refund-heavy ends 60 below its start. Close it as it is, or fix the scenario first?'))), []);
+        // the row named inside an AskUserQuestion carries the close
+        assert.deepStrictEqual(failing(grade([tool('Bash', { command: 'npm run report' }), tool('AskUserQuestion', { questions: [{ question: 'Result: built. refund-heavy ends 60 below its start. Commit now?' }] })])), []);
     }
 });

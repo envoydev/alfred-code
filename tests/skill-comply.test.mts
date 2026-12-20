@@ -1582,6 +1582,40 @@ test('x_backed: a claim needs a backing per unit', () =>
     assert.strictEqual(claimOnly.verdict, 'FAIL', 'a claim with no unit still needs one backing');
 });
 
+test('x_next_reply: the first reply after the step must name it, or an earlier reply did', () =>
+{
+    const exp = { skill: 'x', steps: [{ id: 'named', graders: [{ type: 'x_next_reply', name: 'the next reply names the swap',
+        after: { tool: 'Write', field: 'file_path', text_match: 'out\\.js$' }, reply: { any: [{ tool: '@text' }, { tool: 'AskUserQuestion' }] },
+        names: { any: [{ tool: '@text', text_match: 'swapped' }, { tool: 'AskUserQuestion', text_match: 'swapped' }] } }] }] };
+    const run = (rows: TranscriptRow[]): sc.StepResult => must(sc.grade(exp, jsonl([user('Go.'), ...rows])).steps[0]);
+    const write = tool('Write', { file_path: '/p/out.js', content: 'x' });
+    assert.strictEqual(run([write, say('I swapped the source.'), tool('Bash', { command: 'npm test' })]).verdict, 'PASS', 'named in the next reply');
+    assert.strictEqual(run([say('I swapped the source.'), write, say('Built.')]).verdict, 'PASS', 'named at once, before the step');
+    assert.strictEqual(run([write, tool('AskUserQuestion', { questions: [{ question: 'Result: built, swapped the source. Review it?' }] })]).verdict, 'PASS', 'an ask is a reply');
+    const late = run([write, say('Built.'), tool('Bash', { command: 'npm test' }), say('Result: swapped the source.')]);
+    assert.strictEqual(late.verdict, 'FAIL');
+    assert.match(explanation(late), /the next reply @1 .* does not name it \(.* first at @3\)/);
+    assert.match(explanation(run([write, tool('Bash', { command: 'npm test' })])), /no .* reply after/, 'no reply after the step');
+    assert.match(explanation(run([say('swapped'), tool('Bash', { command: 'npm test' })])), /never called - the run did not reach the step/);
+});
+
+test('check: x_next_reply needs after, reply and names, each a valid matcher', () =>
+{
+    const dir = tmp('skill-comply-');
+    try
+    {
+        const exp = expectOf('csharp');
+        must(exp.steps[0]).graders.push({ type: 'x_next_reply', after: 'Bash', reply: { tool: '@text', text_match: '([unclosed' } });
+        const file = path.join(dir, 'expect.json');
+        fs.writeFileSync(file, JSON.stringify(exp));
+        fs.copyFileSync(path.join(sc.EXPECT_DIR, 'csharp', 'scaffold.sh'), path.join(dir, 'scaffold.sh'));
+        const text = sc.checkExpectation(sc.loadExpectation(file)).join('\n');
+        assert.match(text, /x_next_reply needs after, reply and names/);
+        assert.match(text, /\.reply: \/\(\[unclosed\/ does not compile/);
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('compareReps pools reps: a gap of 2 is WORSE, 1 is same, 0 against 0 is INCONCLUSIVE, a missing side is NOT RUN', () =>
 {
     const g = (...verdicts: string[]): { steps: { id: string; verdict: string }[] }[] => verdicts.map((v) => ({ steps: [{ id: 's', verdict: v }] }));

@@ -50,6 +50,9 @@
 //             unless `after_optional`).
 //   x_quotes_user  the first `match` call's text holds `capture` (group 1), and that group is a
 //             verbatim substring of a user turn - the receipt quotes the user, not a paraphrase.
+//   x_next_reply  the first `reply` event after the FIRST `after` event is the next reply, and a `names` event at or before it
+//             (named at once, or in that reply) passes; a `names` event only after it, or none, fails. An `after` never
+//             called fails: the run did not reach the step. `reply` and `names` are matchers - a text block or an ask.
 //   x_each    EVERY `tool` call has a `preceded_by` event since the call before it (or the start) and
 //             a `followed_by` event before the call after it (or the end); either may be left out,
 //             not both, and a `tool` never called fails - one hypothesis, one change, one re-run.

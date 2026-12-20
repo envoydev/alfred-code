@@ -115,6 +115,19 @@ function runGrader(g: Grader, run: GradedRun, refs: Refs): Outcome
                 ? pass(true, `${label(g.tool, refs)}@${hit} lies ${window}`)
                 : pass(false, `no ${label(g.tool, refs)} ${window} (called at ${at.length ? at.map((i) => `@${i}`).join(', ') : 'nowhere'})`);
         }
+        case 'x_next_reply':
+        {
+            // The first `after` event is the point a step is taken; the first `reply` event past it is the reply that must
+            // name it. A `names` event at or before that reply passes (named at once, or in that reply). A later one is late.
+            const a = firstIndex(ev, g.after, refs);
+            if (a === -1) return pass(false, `'after' ${label(g.after, refs)} never called - the run did not reach the step`);
+            const next = ev.findIndex((e, i) => i > a && matches(e, g.reply, refs));
+            if (next === -1) return pass(false, `no ${label(g.reply, refs)} reply after ${label(g.after, refs)}@${a}`);
+            const named = ev.findIndex((e, i) => i <= next && matches(e, g.names, refs));
+            return named !== -1
+                ? pass(true, `${label(g.names, refs)}@${named} is at or before the next reply @${next} (after @${a})`)
+                : pass(false, `the next reply @${next} after ${label(g.after, refs)}@${a} does not name it (${label(g.names, refs)} ${firstIndex(ev, g.names, refs) === -1 ? 'never appears' : `first at @${firstIndex(ev, g.names, refs)}`})`);
+        }
         case 'x_each':
         {
             const at = ev.map((e, i) => (!e.failed && matches(e, g.tool, refs) ? i : -1)).filter((i) => i !== -1);

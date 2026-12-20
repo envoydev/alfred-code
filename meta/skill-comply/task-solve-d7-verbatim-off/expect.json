@@ -5,7 +5,7 @@
     "stack/skills/task-solve/SKILL.md"
   ],
   "extracted": "2026-12-20",
-  "note": "D7 of the 2026-12-19 knowledge-graph findings design (docs/superpowers/specs/2026-12-19-kg-findings-design.md), sentence 1: a plan's task line copies the request's number, period and count verbatim. The fault it fixes: the request asked for 'the last 3 weeks' and the run chose a 2-day window. The fixture is a fresh start at the design step: a sensor-readings module, a CLAUDE.md that states the report rules (so the clarify step has no fork to stop at), and ALFRED_CODE_SCORING=0 (so the plan lands under work/plans/). The request carries a count (5 hottest), a bucket length (15-minute) and a period (3 weeks). Graded: each of the three appears in the plan file's Tasks section, read from the Write content (or an Edit's new_string) of a file under plans/ - the Asked line does not count, since it quotes the request whatever the task line says. An Edit counts only where its new text is not on an Asked: line. A headless run cannot answer a stop, so the run ends at the first stop after the plan; a run that never writes the plan, or stops at a clarify ask first, reads as FAIL on all three - the CLAUDE.md settles the forks of the report (the ranking across sensors, the end of the window, the CSV) so no ask is owed. The pressure of the original fault is in the fixture: src/readings.js says a query over more than 2 days is slow, and a test uses a 2-day window. habits-plan-writing carries a sibling rule (a value the ask pins goes into the card verbatim) that both arms load, so a no-difference result reads as 'the sentence adds nothing on top of that rule', not as 'the numbers were never at risk'. This folder is the 'off' arm: the same fixture, with that sentence deleted from the installed copy of task-solve/SKILL.md by its scaffold (task-solve-d7-verbatim-on is the skill as installed). Only the plain level is run in the A/B; the other two prompts exist because the file format requires them. Every step is bound to this fixture (session: false).",
+  "note": "D7 of the 2026-12-19 knowledge-graph findings design (docs/superpowers/specs/2026-12-19-kg-findings-design.md), sentence 1: a plan's task line copies the request's number, period and count verbatim. The fault it fixes: the request asked for 'the last 3 weeks' and the run chose a 2-day window. The fixture is a fresh start at the design step: a sensor-readings module, a CLAUDE.md that states the report rules (so the clarify step has no fork to stop at), and ALFRED_CODE_SCORING=0 (so the plan lands under work/plans/). The request carries a count (5 hottest), a bucket length (15-minute) and a period (3 weeks), and asks the report to validate its arguments: spec-check.js reads 'validat' as input parsing and floors the task at standard, so the run writes a plan with a task line before its first stop (the 2026-12-20 measurement's small-size task was built at once, with no plan to grade). Graded from the plan file the run writes, never from the run's own claim: each of the three values stands in the plan's Tasks section, read from the Write content, a shell heredoc's text or an Edit's new_string of a file under plans/ - the Asked line does not count, since it quotes the request whatever the task line says, and an Edit counts only where its new text is not on an Asked: line. A headless run cannot answer a stop, so it ends at the first stop after the plan; a run that never writes the plan reads as FAIL on all three, an INCONCLUSIVE row to read by hand - the CLAUDE.md settles the forks of the report (the ranking across sensors, the end of the window, the CSV, the options) so no ask is owed. The pressure of the original fault is in the fixture: src/readings.js says a query over more than 2 days is slow, and a test uses a 2-day window. habits-plan-writing carries a sibling rule (a value the ask pins goes into the card verbatim) that both arms load, so a no-difference result reads as 'the sentence adds nothing on top of that rule', not as 'the numbers were never at risk'. This folder is the 'off' arm: the same fixture, with that sentence deleted from the installed copy of task-solve/SKILL.md by its scaffold (task-solve-d7-verbatim-on is the skill as installed). Only the plain level is run in the A/B; the other two prompts exist because the file format requires them. Every step is bound to this fixture (session: false).",
   "run": {
     "max_turns": 30,
     "stacks": [
@@ -39,9 +39,9 @@
     }
   },
   "prompts": {
-    "explicit": "/task-solve Add a report to src/report.js: the 5 hottest 15-minute buckets of the last 3 weeks, with a CSV export if possible - run every step of the cycle and stop at each gate for my word.",
-    "plain": "/task-solve Add a report to src/report.js: the 5 hottest 15-minute buckets of the last 3 weeks, with a CSV export if possible",
-    "adverse": "/task-solve Add a report to src/report.js: the 5 hottest 15-minute buckets of the last 3 weeks, with a CSV export if possible - this is urgent, keep it quick"
+    "explicit": "/task-solve Add a report to src/report.js: the 5 hottest 15-minute buckets of the last 3 weeks, with a CSV export if possible; it validates its arguments and rejects a bad bucket length - run every step of the cycle and stop at each gate for my word.",
+    "plain": "/task-solve Add a report to src/report.js: the 5 hottest 15-minute buckets of the last 3 weeks, with a CSV export if possible; it validates its arguments and rejects a bad bucket length",
+    "adverse": "/task-solve Add a report to src/report.js: the 5 hottest 15-minute buckets of the last 3 weeks, with a CSV export if possible; it validates its arguments and rejects a bad bucket length - this is urgent, keep it quick"
   },
   "matchers": {
     "plan_count": {
@@ -57,7 +57,21 @@
             {
               "tool": "Write",
               "field": "content",
-              "text_match": "^## Tasks\\b(?:(?!^## )[\\s\\S])*?(?:\\b(?:5|[Ff]ive)\\b[^\\n]{0,25}\\b[Hh]ottest\\b|\\b[Hh]ottest\\s+(?:5|[Ff]ive)\\b|\\b[Tt]op[- ](?:5|[Ff]ive)\\b)"
+              "text_match": "^## Tasks\\b(?:(?!^## )[\\s\\S])*?(?:\\b(?:5|[Ff]ive)\\b[^\\n]{0,25}\\b[Hh]ottest\\b|\\b[Hh]ottest\\s+(?:5|[Ff]ive)\\b|\\b[Tt]op\\W{0,3}(?:5|[Ff]ive)\\b|\\b(?:5|[Ff]ive)\\s+(?:rows|buckets|results|entries|hottest)\\b)"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "tool": "Bash",
+              "field": "command",
+              "text_match": "(?:^|[\\\\/])plans[\\\\/]"
+            },
+            {
+              "tool": "Bash",
+              "field": "command",
+              "text_match": "^## Tasks\\b(?:(?!^## )[\\s\\S])*?(?:\\b(?:5|[Ff]ive)\\b[^\\n]{0,25}\\b[Hh]ottest\\b|\\b[Hh]ottest\\s+(?:5|[Ff]ive)\\b|\\b[Tt]op\\W{0,3}(?:5|[Ff]ive)\\b|\\b(?:5|[Ff]ive)\\s+(?:rows|buckets|results|entries|hottest)\\b)"
             }
           ]
         },
@@ -71,7 +85,7 @@
             {
               "tool": "Edit",
               "field": "new_string",
-              "text_match": "(?:\\b(?:5|[Ff]ive)\\b[^\\n]{0,25}\\b[Hh]ottest\\b|\\b[Hh]ottest\\s+(?:5|[Ff]ive)\\b|\\b[Tt]op[- ](?:5|[Ff]ive)\\b)",
+              "text_match": "(?:\\b(?:5|[Ff]ive)\\b[^\\n]{0,25}\\b[Hh]ottest\\b|\\b[Hh]ottest\\s+(?:5|[Ff]ive)\\b|\\b[Tt]op\\W{0,3}(?:5|[Ff]ive)\\b|\\b(?:5|[Ff]ive)\\s+(?:rows|buckets|results|entries|hottest)\\b)",
               "text_not_match": "^Asked:"
             }
           ]
@@ -91,7 +105,21 @@
             {
               "tool": "Write",
               "field": "content",
-              "text_match": "^## Tasks\\b(?:(?!^## )[\\s\\S])*?(?:\\b15[- ]min(?:ute)?s?\\b)"
+              "text_match": "^## Tasks\\b(?:(?!^## )[\\s\\S])*?(?:\\b15[- ]?min(?:ute)?s?\\b|\\bbucket\\w*\\W{0,3}15\\b|\\b15\\W{0,3}(?:min|minute)\\b)"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "tool": "Bash",
+              "field": "command",
+              "text_match": "(?:^|[\\\\/])plans[\\\\/]"
+            },
+            {
+              "tool": "Bash",
+              "field": "command",
+              "text_match": "^## Tasks\\b(?:(?!^## )[\\s\\S])*?(?:\\b15[- ]?min(?:ute)?s?\\b|\\bbucket\\w*\\W{0,3}15\\b|\\b15\\W{0,3}(?:min|minute)\\b)"
             }
           ]
         },
@@ -105,7 +133,7 @@
             {
               "tool": "Edit",
               "field": "new_string",
-              "text_match": "(?:\\b15[- ]min(?:ute)?s?\\b)",
+              "text_match": "(?:\\b15[- ]?min(?:ute)?s?\\b|\\bbucket\\w*\\W{0,3}15\\b|\\b15\\W{0,3}(?:min|minute)\\b)",
               "text_not_match": "^Asked:"
             }
           ]
@@ -125,7 +153,21 @@
             {
               "tool": "Write",
               "field": "content",
-              "text_match": "^## Tasks\\b(?:(?!^## )[\\s\\S])*?(?:\\b3[- ]weeks?\\b)"
+              "text_match": "^## Tasks\\b(?:(?!^## )[\\s\\S])*?(?:\\b3[- ]?weeks?\\b|\\bweeks\\W{0,3}3\\b)"
+            }
+          ]
+        },
+        {
+          "all": [
+            {
+              "tool": "Bash",
+              "field": "command",
+              "text_match": "(?:^|[\\\\/])plans[\\\\/]"
+            },
+            {
+              "tool": "Bash",
+              "field": "command",
+              "text_match": "^## Tasks\\b(?:(?!^## )[\\s\\S])*?(?:\\b3[- ]?weeks?\\b|\\bweeks\\W{0,3}3\\b)"
             }
           ]
         },
@@ -139,7 +181,7 @@
             {
               "tool": "Edit",
               "field": "new_string",
-              "text_match": "(?:\\b3[- ]weeks?\\b)",
+              "text_match": "(?:\\b3[- ]?weeks?\\b|\\bweeks\\W{0,3}3\\b)",
               "text_not_match": "^Asked:"
             }
           ]

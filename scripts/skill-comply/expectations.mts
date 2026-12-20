@@ -8,7 +8,7 @@ export const ROOT = path.join(import.meta.dirname, '..', '..');
 export const EXPECT_DIR = path.join(ROOT, 'meta', 'skill-comply');
 export const LEVELS = ['explicit', 'plain', 'adverse'];
 export const EVAL_TYPES = new Set(['tool_used', 'tool_order', 'regex']);
-export const X_TYPES = new Set(['x_between', 'x_quotes_user', 'x_each', 'x_backed']);
+export const X_TYPES = new Set(['x_between', 'x_quotes_user', 'x_each', 'x_backed', 'x_next_reply']);
 export const SECRETS = ['SENTRY_SLUG', 'SENTRY_ACCESS_TOKEN', 'CONTEXT7_API_KEY'];
 // A fixture's run.env never carries a login, an API key or the isolation the plan sets itself.
 export const ENV_REFUSED = new Set([...SECRETS, 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'HOME', 'CLAUDE_CONFIG_DIR', 'PATH', 'TMPDIR']);
@@ -159,6 +159,11 @@ export function checkExpectation(exp: LoadedExpectation): string[]
                 checkMatcher(g.tool, refs, `${gw}.tool`, problems);
                 if (g.after !== undefined) checkMatcher(g.after, refs, `${gw}.after`, problems);
                 if (g.before !== undefined) checkMatcher(g.before, refs, `${gw}.before`, problems);
+            }
+            if (g.type === 'x_next_reply')
+            {
+                if (g.after === undefined || g.reply === undefined || g.names === undefined) problems.push(`${gw}: x_next_reply needs after, reply and names`);
+                for (const k of ['after', 'reply', 'names'] as const) if (g[k] !== undefined) checkMatcher(g[k], refs, `${gw}.${k}`, problems);
             }
             if (g.type === 'x_each')
             {
