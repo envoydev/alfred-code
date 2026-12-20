@@ -551,7 +551,7 @@ function judgeDatabaseAndInterpreterCalls() {
       // (`cd "$UNSET"`) only an absolute or ~-rooted word is judged, as a `cp` there is. The first word is the script: the plugin's own runner skips the ask, as below.
       // after `-m <module>` the word is an argument of the module, never the script
       const scriptWord = interpreterPaths(argv, base || guardCrossProjectWriteState.ROOT, valueOptions, () => false).script;
-      const moduleAt = argv.indexOf('-m');
+      const moduleAt = argv.findIndex((a) => a === '-m' || /^-m\w/.test(a));
       const script = scriptWord !== undefined && moduleAt >= 0 && moduleAt < argv.indexOf(scriptWord) ? undefined : scriptWord;
       for (const word of interpreterDenyWords(argv, valueOptions)) {
         const tilded = expandTilde(word);

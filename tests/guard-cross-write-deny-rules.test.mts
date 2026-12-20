@@ -140,6 +140,10 @@ const CASES: Case[] = [
     writeDeny(c.child, editDenyRule(OWN_HOOKS));
     return guardAt(c, bash(`python3 -m tool ${OWN_HOOKS}/layout.mts`));
   }) },
+  { name: 'an attached module option with an existing hook file as its argument, a rule naming that folder', run: (c) => withFile(localFile(c), fs.readFileSync(localFile(c), 'utf8'), () => {
+    writeDeny(c.child, editDenyRule(OWN_HOOKS));
+    return guardAt(c, bash(`python3 -mtool ${OWN_HOOKS}/layout.mts`));
+  }) },
   { name: 'a new script in the guards\' own folder, a rule naming that folder', run: (c) => withFile(localFile(c), fs.readFileSync(localFile(c), 'utf8'), () => {
     writeDeny(c.child, editDenyRule(OWN_HOOKS));
     return guardAt(c, bash(`node ${OWN_HOOKS}/NEW-script.js`));
@@ -526,6 +530,7 @@ test('an interpreter script from the guards\' own folder passes under a deny rul
   // N7: only an existing file run as the script is the runner; a module's argument and a script that does not exist are judged
   asks('a module run with a new file in the guards\' own folder as its argument, a rule naming that folder', RULE_SHAPE, 'keeps from Claude\'s edit tools');
   asks('a module run with an existing hook file as its argument, a rule naming that folder', RULE_SHAPE, 'keeps from Claude\'s edit tools');
+  asks('an attached module option with an existing hook file as its argument, a rule naming that folder', RULE_SHAPE, 'keeps from Claude\'s edit tools');
   asks('a new script in the guards\' own folder, a rule naming that folder', RULE_SHAPE, 'keeps from Claude\'s edit tools');
 });
 
