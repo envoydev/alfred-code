@@ -112,7 +112,13 @@ export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], creat
             if (changed && plan.dir)
             {
                 try { fs.rmdirSync(dir); createdNow.delete(folder); log(`  ${folder} removed - the stack made it and it is empty`); }
-                catch { if (cursor === false) log(`  ${keptLine(folder)}`); /* the project's files are in it */ }
+                catch (err)
+                {
+                    // A folder with files in it is the project's: kept (named once Cursor is left out). Any other error leaves it recorded for the next run.
+                    const code = err instanceof Error && 'code' in err ? err.code : undefined;
+                    if (code === 'ENOTEMPTY' || code === 'EEXIST') { if (cursor === false) log(`  ${keptLine(folder)}`); }
+                    else log(`  !! ${folder} could not be removed (${errReason(err)}) - the next run tries again`);
+                }
             }
         }
         if (second && changed && folder === FOLDER.claude)

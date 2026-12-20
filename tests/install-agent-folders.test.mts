@@ -83,6 +83,10 @@ const PLAN_TABLE: [string, Partial<FolderFacts>, Record<string, unknown>][] = [
     ['Cursor left out: a user file already named is kept silently', { folder: '.cursor', cursor: false, have: 'mine\n', told: ['own:.cursor:not-served'] }, { action: 'keep' }],
     ['Cursor left out: a user file is not named where the stack would have written nothing', { folder: '.cursor', cursor: false, versioning: 'git', have: 'mine\n' }, { action: 'keep' }],
     ['Cursor left out: .claude is unchanged', { folder: '.claude', scope: 'local', cursor: false }, { action: 'write', text: CLAUDE_IGNORE }],
+    ['Cursor left out: the stack text of .claude, found in .cursor, is kept and named', { folder: '.cursor', cursor: false, have: CLAUDE_VERSIONING_IGNORE, created: ['.cursor'] }, { action: 'tell', line: notServedNotice('.cursor'), entry: 'own:.cursor:not-served' }],
+    ['the stack text of .claude, found in .cursor, is the project\'s own: kept and named once, never removed', { folder: '.cursor', versioning: 'git', have: CLAUDE_VERSIONING_IGNORE }, { action: 'keep' }],
+    ['the stack text of .claude, found in .cursor, under versioning local is named as the project\'s own', { folder: '.cursor', have: CLAUDE_IGNORE }, { action: 'tell', line: ownNotice('.cursor', CURSOR_VERSIONING_IGNORE), entry: 'own:.cursor' }],
+    ['a .cursor stack text in .claude is the project\'s own too', { versioning: 'git', have: CURSOR_VERSIONING_IGNORE }, { action: 'keep' }],
     ['Cursor served (true) writes as before', { folder: '.cursor', cursor: true }, { action: 'write', text: CURSOR_VERSIONING_IGNORE }],
 ];
 for (const [name, input, expected] of PLAN_TABLE)
@@ -427,6 +431,20 @@ test('apply: a .cursor that is a file is left and the run does not throw', () =>
     assert.strictEqual(read(root, '.cursor'), 'a file\n');
     assert.deepStrictEqual(off.lines.filter((l) => l.includes('.cursor')), []);
     assert.deepStrictEqual(off.failed, []);
+});
+
+test('apply: dropping Cursor over a .cursor symlink (ENOTDIR) names the error, not files of yours', () =>
+{
+    const root = project();
+    const target = path.join(root, 'elsewhere');
+    put(root, 'elsewhere/.gitignore', CURSOR_VERSIONING_IGNORE);
+    fs.symlinkSync(target, path.join(root, '.cursor'));
+    const off = run(root, { cursor: false, created: ['.cursor'] });
+    const said = off.lines.join('\n');
+    assert.match(said, /!! \.cursor could not be removed \(ENOTDIR\) - the next run tries again/);
+    assert.doesNotMatch(said, /holds files of yours/);
+    assert.deepStrictEqual(off.createdDirs, ['.cursor'], 'the folder stays recorded');
+    assert.ok(fs.lstatSync(path.join(root, '.cursor')).isSymbolicLink(), 'the link is as it was');
 });
 
 test('apply: adding Cursor back writes the file and records the folder again', () =>
