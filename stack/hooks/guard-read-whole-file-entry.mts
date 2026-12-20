@@ -31,13 +31,25 @@ export function blankQuoted(text: string) {
 // Does the stage at `from` (quotes blanked) pipe straight into `wc`? Then the sweep prints a count, never the files
 // (audit 2026-10-20 C28, 5e550092 / 5e550090: eight `... | xargs cat | wc -l`, `find -exec cat {} + | wc -l` and loop
 // `$(cat $d*.cs | wc -l)` line counts denied as dumps). find's `\;` ends its -exec, not the stage.
+// A `(` opens a nesting level and its `)` closes it (D2, 2026-12-19: `cat $(grep ...) | wc -l` is a count): a `|` inside
+// one is that substitution's own pipe, never this stage's, so `cat $f $(echo | wc -l)` stays a sweep. A `)` with no open
+// level, a `;`, `&`, newline, `<` or `>` at any level and an unclosed level still end the stage as no count.
+// With no shell-writes.mts the quotes are not blanked, so a quoted `(`, `)` or `|` could hide a stage that is no counter:
+// no shape gets the exemption then (the stricter side).
 export function countedFrom(masked: string, from: number) {
+  if (!guardReadWholeFileState.shellWrites) return false;
+  let depth = 0;
   for (let i = from; i < masked.length; i++) {
     const ch = masked[i];
     if (ch === '\\') { i++; continue; }
     if (ch === '>' && masked[i - 1] === '2') { i += masked[i + 1] === '&' ? 2 : 0; continue; } // stderr goes elsewhere
-    if (ch === ';' || ch === '&' || ch === '\n' || ch === ')' || ch === '>' || ch === '<') return false;
-    if (ch === '|') return masked[i + 1] !== '|' && /^\s*wc\b/.test(masked.slice(i + 1, i + 40));
+    if (ch === '(') { depth++; continue; }
+    if (ch === ')') { if (depth === 0) return false; depth--; continue; }
+    if (ch === ';' || ch === '&' || ch === '\n' || ch === '>' || ch === '<') return false;
+    if (ch === '|') {
+      if (depth > 0) { if (masked[i + 1] === '|') i++; continue; }
+      return masked[i + 1] !== '|' && /^\s*wc\b/.test(masked.slice(i + 1, i + 40));
+    }
   }
   return false;
 }

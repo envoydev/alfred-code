@@ -4,6 +4,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { fileMissing } from './hook-prelude-constants.mts';
 import type { ApprovalStamp, Env, ModeFlags, Payload, Row, Stamp } from './hook-prelude-constants.mts';
 import { layout } from './hook-prelude-layout.mts';
 import { envOf } from './hook-prelude-gates.mts';
@@ -29,20 +30,30 @@ const SESSION_STAMP_MAX_MS = 7 * 24 * 60 * 60 * 1000;
 // The standing auto-run (spec 3.5): the mode file's own ALFRED_CODE_AUTO_RUN=1, honoured where git vouches the file is this
 // machine's alone; memoised per process and root, and a copy without the helper honours nothing.
 const standingAt = new Map<string, boolean>();
-// The own file's 1, or a workspace member's (mode inheritance D2: a joined child that holds no value of its own).
+// The own file's 1, or a workspace member's (mode inheritance D2: a joined child that holds no value of its own). It throws where
+// the helper cannot be loaded or read; autoRunStanding says what a throw means to each caller.
 const heldHere = (root: string): boolean =>
 {
-    try { const modes = require('./mode-settings.mts') as typeof import('./mode-settings.mts'); return modes.autoRunHeld(root) === 'own' || (modes.autoRunInherited(root) || {}).held === 'own'; }
-    catch { return false; }
+    const modes = require('./mode-settings.mts') as typeof import('./mode-settings.mts');
+    return modes.autoRunHeld(root) === 'own' || (modes.autoRunInherited(root) || {}).held === 'own';
 };
-export const autoRunStanding = (root: string): boolean | undefined => { if (!standingAt.has(root)) standingAt.set(root, heldHere(root)); return standingAt.get(root); };
+// A failed read is no memo, so a strict caller after a loose one still sees the failure. Loose, it reads 'not standing' (a copy
+// without the helper honours nothing); `strict` rethrows, since a caller that waives a review for the user's absence must not
+// take 'no standing auto-run' from a failure (task 13, T6-m3).
+export const autoRunStanding = (root: string, strict = false): boolean | undefined =>
+{
+    if (standingAt.has(root)) return standingAt.get(root);
+    try { const held = heldHere(root); standingAt.set(root, held); return held; }
+    catch (error) { if (strict) throw error; return false; }
+};
 // How long auto-run lasts, for the banner, the run contract and the Stop hold: the standing variable carries into new
 // sessions, a /mode-auto-run <request> stamp lasts its session (stage 3's final review, finding 7).
 export const autoLasts = (root: string): string => (root && autoRunStanding(root) ? 'auto-run stays on, new sessions included, until' : 'auto-run stays on for the session until');
 // The approval stamp's state for this payload: its path, first line, named session and whether it is live. null when absent.
 // With `planId`, that plan's own stamp (<data root>/state/approvals/<plan id>/APPROVAL, layout.mts approvalPath); without
 // it, the root one - auto-mode's, and a pre-2.8.0 skill copy's.
-export function approvalStamp(input?: Payload | null, env?: Env, planId?: string): ApprovalStamp | null
+// With `strict`, a read that fails for any reason but a missing file throws, so a caller that must fail closed sees it.
+export function approvalStamp(input?: Payload | null, env?: Env, planId?: string, strict = false): ApprovalStamp | null
 {
     try
     {
@@ -50,7 +61,7 @@ export function approvalStamp(input?: Payload | null, env?: Env, planId?: string
         const payload = input && typeof input === 'object' ? input : {};
         const root = source.CLAUDE_PROJECT_DIR || (typeof payload.cwd === 'string' ? payload.cwd : '');
         if (!root) return null;
-        if (!planId && payload.session_id && autoRunStanding(root))   // every named session, no stamp file read
+        if (!planId && payload.session_id && autoRunStanding(root, strict))   // every named session, no stamp file read
             return { file: layout ? layout.findState(root, 'approvals', 'APPROVAL', source) : '', first: 'AUTO - "ALFRED_CODE_AUTO_RUN=1"',
                 session: String(payload.session_id), skill: '', live: true, mtimeMs: Date.now() };
         if (planId && !layout) return null;
@@ -90,11 +101,11 @@ export function approvalStamp(input?: Payload | null, env?: Env, planId?: string
         const verified = !live || planId || !/^AUTO\b/.test(first) ? true : autoStampVerified({ file, text, first, session, mtimeMs: stamp.mtimeMs }, payload);
         return { file, first, session, skill, live: live && verified, mtimeMs: stamp.mtimeMs };
     }
-    catch { return null; }
+    catch (error) { if (strict && !fileMissing(error)) throw error; return null; }
 }
-export function autoStampLive(input?: Payload | null, env?: Env): boolean
+export function autoStampLive(input?: Payload | null, env?: Env, strict = false): boolean
 {
-    const stamp = approvalStamp(input, env);
+    const stamp = approvalStamp(input, env, undefined, strict);
     return Boolean(stamp && stamp.live && /^AUTO\b/.test(stamp.first));
 }
 // 'on' / 'off' when a typed line switches auto-run (the one parser), else null.

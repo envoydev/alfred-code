@@ -58,7 +58,7 @@ function autoTranscript(): string
 const ledger = (p: { blocks: string }, sid: string): LedgerRow[] => { try { return fs.readFileSync(path.join(p.blocks, `${sid}.jsonl`), 'utf8').trim().split('\n').map((l) => JSON.parse(l)); } catch { return []; } };
 const opt = (label: string, description = 'd'): Option => ({ label, description });
 
-// One AskUserQuestion under a live auto-run stamp of its own session. Returns the ledger's waits and answers and the raw output.
+// One AskUserQuestion under a live auto-run stamp of its own session. Returns the ledger's waits (D1: a parked or a decided ask) and answers and the raw output.
 function ask(question: string, options: Option[], env: Env = {})
 {
     const p = project();
@@ -69,7 +69,7 @@ function ask(question: string, options: Option[], env: Env = {})
     const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify(input), encoding: 'utf8',
         env: { ...process.env, CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'log-')), ...env } });
     const rows = ledger(p, sid);
-    return { waits: rows.filter((x) => x.kind === 'auto-ask-waits'), answers: rows.filter((x) => x.kind === 'auto-answer'), out: `${r.stdout}\n${r.stderr}`, status: r.status };
+    return { waits: rows.filter((x) => x.kind === 'auto-ask-parked' || x.kind === 'auto-ask-decided'), answers: rows.filter((x) => x.kind === 'auto-answer'), out: `${r.stdout}\n${r.stderr}`, status: r.status };
 }
 const PICK = [opt('Build it (Recommended)'), opt('Revise')];
 const SLOW_PATH_BOUND_MS = 2500;
@@ -131,11 +131,10 @@ test('X-1: "Let me know if it happens again." passes as "Tell me if it happens a
     assert.ok(holds('Done: the lint run is clean.\n\nLet me know if I should push it.'), 'if I should');
 });
 
-test('L2-11: a waited ask that also fails the mark check says the answer is the user\'s', () =>
+test('L2-11: a waited ask that also fails the mark check is parked, not decided', () =>
 {
     const r = ask('waits for you: pick the region', [opt('Skip it'), opt('West (Recommended)')]);
-    assert.match(r.out, /marked '\(Recommended\)'|exactly one option marked/i, 'the mark check denied it');
-    assert.match(r.out, /This ask waits for the user/);
+    assert.match(r.out, /Not asked - auto-run is on and this act waits for the user \(waits for you: pick the region\)/, 'the ask is parked (D1), never handed back by the mark check');
 });
 
 test('L2-29: a Stop held for another reason still carries the note for an unrecorded auto line', () =>

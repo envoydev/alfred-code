@@ -585,8 +585,38 @@ test('the blocked-task ask keeps its mark and gains the wip option', () => {
     assert.strictEqual(blocked.options[1], 'Keep it apart and go on', 'second, unmarked');
     const text = flat(skill('task-solve'));
     assert.ok(text.includes("- 'Keep it apart and go on' - its work goes to a wip/ branch with a note, and the run builds the tasks that do not need it"));
-    assert.ok(text.includes('Auto-run, away: no ask (`## Failed work under auto-run`).'));
+    assert.ok(text.includes('Auto-run: no ask (`## Failed work under auto-run`).'));
     // the lines the wip trim had dropped are back (final review M4)
     for (const piece of ['resumes at its cursor, never a passed step', 'EVERY stop, step-done ones too.', 'an omitted line is not.', '(it ticks tasks via the script)', 'waits for the user\'s pick (`GIT-PREFERENCES.md`):'])
         assert.ok(text.includes(piece), `the body keeps: ${piece}`);
+});
+
+// D1.4 (kg-findings, 2026-12-19): under auto-run an ask is answered, parked or decided whether or not the user is at the terminal, so no skill
+// text carries a presence test for asks.
+test('D1.4: mode-auto-run and task-solve name no presence test for asks', () =>
+{
+    const mode = flat(skill('mode-auto-run'));
+    assert.ok(!mode.includes('no typed prompt in the last 10 minutes'), 'mode-auto-run: no 10-minute presence test');
+    assert.ok(!mode.includes('While they are at the terminal an ask waits for them'), 'mode-auto-run: no wait while they are here');
+    const description = /^description:\s*"?(.*?)"?\s*$/m.exec(read('stack/skills/mode-auto-run/SKILL.md'))?.[1] ?? '';
+    assert.ok(description.length > 0 && !description.includes('while the user is away'), `mode-auto-run description: ${description}`);
+    assert.ok(mode.includes("a question opening 'waits for you:' is parked"), 'the waits-for-you ask is parked');
+    assert.ok(!flat(skill('task-solve')).includes('Auto-run, away:'), 'task-solve: no away-only no-ask line');
+    assert.ok(!flat(read('stack/skills/task-solve/references/step-mechanics.md')).includes('with the user away'), 'step-mechanics: no away-only line');
+    const quality = flat(read('stack/skills/capture-quality/SKILL.md'));
+    // the no-hook Modes paragraph (a shared rule) keeps its own wording; the chain's contract bullet is what changes
+    assert.ok(!quality.includes('while they are at the terminal it waits for them'), 'capture-quality: no wait while they are here');
+    assert.ok(quality.includes('each question takes its Recommended option; one that waits for the user is parked and listed in the close.'), 'capture-quality: the new bullet');
+});
+
+// D7 (kg-findings, 2026-12-19): a request's own numbers reach the plan, a fallback is named, and a close claim is checked against its table.
+test('D7: task-solve keeps a request\'s numbers, names a fallback and checks a close claim', () =>
+{
+    const text = flat(skill('task-solve'));
+    assert.ok(text.includes("Copy each number, period, count or list in the request verbatim into the plan's task line; an open point in the request is asked, or under auto-run settled from the request's own words and named in the next reply - never guessed."));
+    // the fallback is named where it is taken, in step 4 BUILD, never only at the close
+    const build = text.slice(text.indexOf('4. **BUILD**'), text.indexOf('5. **CONFORMANCE**'));
+    assert.ok(build.includes("A fallback from what the request asked ('if possible', a source that lacks it) is named in the next reply, in one line."), 'the fallback sentence sits in step 4');
+    assert.ok(!text.slice(text.indexOf('6. **CLOSE**')).includes('A fallback from what the request asked'), 'and not in step 6');
+    assert.ok(text.includes('A close that states a result checks it against the table or output it shows; a claim the table contradicts is not written.'));
 });

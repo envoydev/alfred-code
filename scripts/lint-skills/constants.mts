@@ -243,7 +243,8 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // -2: step 8's data-root asks, the move and the keep-or-change one (the fixed root, 2026-11-11).
     // +2: step 8's agents-route ask, one template per current route (the agents route switch, 2026-11-18).
     // +1: step 8's children-included change ask (workspace child stacks, 2026-11-25).
-    'setup-plugin/commands/configure.md': 16,
+    // +1: step 9's git-versioning-over-ignored-docs ask, on the exit-3 line of variables.js set (kg-findings D9, 2026-12-19).
+    'setup-plugin/commands/configure.md': 17,
     // audit 2026-10-11: update's three asks plus step 6's re-spell of the project's own AGENTS.md (session 5e550051).
     // Audit 2026-10-20 C15: update.md is a router, so a gate-refused run carries none of them - the data-root and
     // instruction-file asks ride the walk (steps 1-3), the re-spell and git-hygiene asks the close (steps 6-8).
@@ -263,7 +264,7 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // +1: the re-check of children joined earlier, on the items this update added (the user's ruling of 2026-11-19).
     // +1: the git hygiene ask of each updated child, after the cascade (field-fixes W4.3), so 7.
     'setup-plugin/references/update-workspace.md': 7,
-    'setup-plugin/references/update-close.md': 2,
+    'setup-plugin/references/update-close.md': 3,
     // +1: the one ask about the children no answer covers yet, read by every walk's include call (workspace child stacks, 2026-11-25).
     'setup-plugin/references/workspace-include.md': 1,
     // audit 2026-10-21 commands T2-12: the prune confirm and the guard-hook adoption ask; uninstall's confirm; status's
@@ -280,7 +281,8 @@ export const SETUP_ASK_TEMPLATES: Record<string, number> = {
     // validate's AGENTS.md check ask, 'Leave them' recommended and first (audit 2026-10-11, session 5e550050). +2: step 2's
     // detection confirm and its dispute follow-up, which was asked in plain text (audit 2026-10-21 commands T2-08).
     // +3: the layer and environment consent rounds and the install audit's high-row ask (T2-12).
-    'setup-plugin/commands/validate.md': 6,
+    // +1: the layer round's second question for a user's own copies, 'Move mine aside' recommended and first (D5.2, 2026-12-19).
+    'setup-plugin/commands/validate.md': 7,
 };
 // An option that tells the user to TYPE INTO OTHER returns only its label, so the text never arrives - the stop contract
 // denies such an ask on its first send (guard-stop-contract-command.mts OTHER_RE). The templates taught exactly that ('say what

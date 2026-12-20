@@ -277,7 +277,8 @@ export function trivialConsent(scan: Scan) {
     if (said && !refusal.refused) return true;
   }
   const since = last ? (last.ts || Infinity) : -1;   // a typed turn with no time is the newest: no earlier answer counts
-  return scan.answers.some((a) => a.ts > since && a.labels.some((label) => consentIn(label, 'COMMIT-GATE')));
+  // only a person's answer is their word: a hook's own answer (auto-run's pick) is nobody's consent, as quoteTyped and answeredWaiver already read it (a.user: byUser)
+  return scan.answers.some((a) => a.user && a.ts > since && a.labels.some((label) => consentIn(label, 'COMMIT-GATE')));
 }
 // The part's key words with any run of non-word characters between them, whole words only: the key holds letters and digits.
 export const partPlace = (part: string) => new RegExp(`(?<![\\p{L}\\p{N}])${part.split(' ').join('[^\\p{L}\\p{N}]+')}(?![\\p{L}\\p{N}])`, 'giu');
@@ -330,6 +331,15 @@ export function harnessRow(text: string) { try { return prelude().harnessPrompt(
 export const INDEX_MOVER = new Set((['rm', 'mv', 'apply', 'am', 'stash', 'checkout', 'restore', 'reset', 'read-tree', 'update-index', 'merge', 'pull',
   'rebase', 'cherry-pick', 'revert'] as Array<string | null>));
 export const SHA_RE = /^[0-9a-f]{7,64}$/;
+// The refusal for a copy of the gate with no layout.mts beside it (a broken install: every route ships the module), and its route.
+export const LAYOUT_MISSING_TEXT = "Blocked: the commit gate's layout module is missing beside it - run /alfred-code:update";
+export const LAYOUT_MISSING_ROUTE = 'run /alfred-code:update';
+// The empty tree's id in each object format (sha1, then sha256): what a session that began on an unborn HEAD measures from.
+// Source: `git hash-object -t tree --stdin </dev/null`, run in a repository of each format.
+export const EMPTY_TREE_IDS: ReadonlySet<string> = new Set([
+  '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
+  '6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321',
+]);
 // A name from a `+++ ` header: git ends a name holding a space with a TAB, and C-quotes one holding a
 // quote, a backslash or a control character (core.quotePath=false keeps every other byte as written).
 export function headerName(raw: string) {

@@ -46,6 +46,7 @@ import { warnUnignoredLocal } from './alfred-code-hooks.mts';
 import { ledgerOf, pinFiles, pruneDroppedCopies, releaseVersion, stampPickLists, summarise } from './alfred-code-ledger.mts';
 import { close, copied, flatHere, KINDS, lineOfLink, log, note, plain, readMarkets, stillHeld, storeList, takeDefault, unmarked, unseen } from './alfred-code-steps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
+import { moveAside } from './move-aside.mts';
 
 // the six lists, the selection answers, the workspace and link homes, the rules store and the default-selection inputs.
 export function listsStep(ctx: InstallerContext): void
@@ -77,7 +78,8 @@ export function listsStep(ctx: InstallerContext): void
     // Task 22: a skill or seat a release renamed is read under its new name wherever an older
     // install or a caller names it the old way - the stamp's picks, a disk copy, a seat deny (in
     // readBack) and these selection lines - with one line per rename per run.
-    ctx.renaming = { renamed: ctx.manifest.renamed, log: (m: string) => log(ctx, m), said: new Set<string>() };
+    // `owed`: a rename is recorded where it is met and said once - by the prune of its old file, else by the flush after the layers.
+    ctx.renaming = { renamed: ctx.manifest.renamed, log: (m: string) => log(ctx, m), said: new Set<string>(), owed: new Map<string, string>() };
     ctx.args.add = selection.renameLines(selection.dropFormerPicks({ lines: ctx.args.add, log: (m: string) => log(ctx, m), said: ctx.formerSaid }), ctx.renaming);
     ctx.args.drop = selection.renameLines(ctx.args.drop, ctx.renaming);
     // workspace.json (2026-11-10): the run's own old record converts before the workspace pass reads it, whatever the
@@ -279,6 +281,9 @@ export function layersAndStamp(ctx: InstallerContext): void
         links.migrateFlatAgents({ projectRoot: ctx.projectRoot, home: ctx.homes.agents, hashes: ctx.flatSeats.hashes, names: ctx.lists.agents.map((f) => f.replace(/\.md$/, '')), isStacks: (name, file) => file === flatHere(ctx, name), log: (m: string) => log(ctx, m), said: ctx.said, report: ctx.report });
     }
 
+    // D5.2: an own copy the user said yes to take over goes to the backup before any layer reads the folder, so the run installs the stack's.
+    moveAside(ctx, ctx.args.moveAside);
+
     // --- the run ---------------------------------------------------------------
     // What a release retired from the MCP catalog and this run still prunes: the first update past
     // a retirement only (mcp.dueRetired) - after it, the name is the user's add-back registration.
@@ -312,7 +317,7 @@ export function layersAndStamp(ctx: InstallerContext): void
         projectRoot: ctx.projectRoot, claudeDir: ctx.claudeDir, skillsDir: ctx.skillsDir, agentsDir: ctx.agentsDir, rulesDir: ctx.rulesDir, homes: ctx.homes, child: ctx.child, configDir: ctx.configDir, mcpFile: ctx.mcpFile, home: ctx.home, stampFile: ctx.stampFile,
         hasClaude: ctx.hasClaude, claudeBroken: ctx.claudeBroken, picked: ctx.picked, defaultPicked: ctx.defaultText !== null, answered: ctx.answered, dropEntries: ctx.dropEntries, cliScope: ctx.cliScope, refreshed: ctx.refreshed, routeKeyWrite: ctx.routeKeyWrite,
         market: ctx.market, marketSeen: ctx.marketSeen, readMarkets: () => readMarkets(ctx), retiredMcpsDue, leavingLocal: ctx.leavingLocal, docsReseed: ctx.docsReseed, ledger: ctx.priorLedger, legacyUnstamped: ctx.legacyUnstamped,
-        dataInfo: ctx.dataInfo, heldTwice: ctx.heldTwice, report: ctx.report, said: ctx.said, agentRecord: ctx.agentRecord,
+        dataInfo: ctx.dataInfo, heldTwice: ctx.heldTwice, report: ctx.report, said: ctx.said, agentRecord: ctx.agentRecord, renaming: ctx.renaming,
         // The MCP plugin and server names the renames left behind (manifest `renamed.mcps`), and the ones this run prunes.
         legacyMcps: mcp.renamedFrom(ctx.manifest.renamed.mcps), legacyMcpsDue: legacyDue,
         // What this run took out of the servers an earlier release shipped, said once at the end of the retire step.

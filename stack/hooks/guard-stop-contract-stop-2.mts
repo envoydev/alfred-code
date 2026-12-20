@@ -1,16 +1,21 @@
 // guard-stop-contract-stop-2.mts - runs of consecutive statements of `main`, lifted to functions; each takes the call's context first.
 // A part of guard-stop-contract-command.mts, whose `main` it was lifted out of (Rule L); it loads once beside it. What the hook is for: see the command file's head.
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import type { AskOption, ToolInput, Why } from './guard-stop-contract-types.mts';
-import { askQuestionsOf } from './guard-stop-contract-io.mts';
+import type { Scan } from './guard-ungated-commit-types.mts';
+import { askQuestionsOf, codeOf } from './guard-stop-contract-io.mts';
 import { DONE_RE, FRESH_RE, PENDING_RE, handBackText, proseAskMatch } from './guard-stop-contract-runs.mts';
 import { ASK_ABOVE_RE, RESUME_ABOVE_RE, USER_RUN_WAIT_RE, fencedPasteShown } from './guard-stop-contract-closes.mts';
-import { AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, smallCloseOwesReview, userStepAsk } from './guard-stop-contract-patterns.mts';
+import { AUTO_ACT_SERIES, AUTO_ACT_WORD, AUTO_FILING_RE, AUTO_HELD_TAIL, AUTO_SECRET_WORD, AUTO_SERIES_ACTS, AUTO_TARGET, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_VERB, classifierDeniedThisTurn, isFreshHandoff, lastWorkCallId, smallCloseOwesReview, userStepAsk } from './guard-stop-contract-patterns.mts';
 import type { AskQ } from './guard-stop-contract-types.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { ledgerRow, paysAt, proseAsk, liveBackgroundWork } from './guard-stop-contract-steps-1.mts';
 import { lastAssistantMessage, shownSinceTyped, approvalOverNothingShown, redactShapes, blockDetail, breadcrumb } from './guard-stop-contract-steps-3.mts';
 import { userQuestion, askJustAnswered, askRefusedThisTurn, freshAskAnsweredThisTurn } from './guard-stop-contract-steps-2.mts';
-import { lastBlockCtx, recordBlockCtx, typedStopSinceStamp, stampCutoffMs, autoAnswers } from './guard-stop-contract-steps-4.mts';
+import { lastBlockCtx, recordBlockCtx, typedStopSinceStamp, stampCutoffMs, autoAnswers, commitConsentPick, commitGateReader, COMMIT_CONSENT_WHY } from './guard-stop-contract-steps-4.mts';
 import { postCycleReoffer, markCycleOffered, flowFieldNotes, flowState } from './guard-stop-contract-steps-6.mts';
 import { settleAskFixed, turnProseBeforeAsk, newestTypedPrompt } from './guard-stop-contract-steps-5.mts';
 
@@ -124,8 +129,12 @@ export function stopRun11(ctx: StopContractContext, answeredReadOnly: boolean, o
   }
 }
 
-export function stopRun12(ctx: StopContractContext): void {
+const DONE_AUTO_TEXT = 'Auto-run is on: decide the next action and do it in this turn. An act that waits for the user (a commit or push their rules reserve, an outward act) goes under \'Left for you\' in the close - never into an ask.';
+
+// Under auto-run (`autoOn`) the hold says decide and do: an ask would only be answered or parked by the ask route (D1.3).
+export function stopRun12(ctx: StopContractContext, autoOn: boolean): void {
   blockDetail(ctx, 'done-close', `${(ctx.closeDone.match(DONE_RE) || [])[0]} + ${(ctx.closeTail.match(PENDING_RE) || [])[0] || handBackText(ctx.closeTail)}`);
+  if (autoOn) { process.stderr.write(DONE_AUTO_TEXT); return; }
   process.stderr.write(
     'This turn reports the step done and leaves the next action pending, stated as a fact\n' +
     'rather than asked. Measured across four projects: that close draws a literal "are you\n' +
@@ -146,13 +155,17 @@ export function stopRun12(ctx: StopContractContext): void {
   );
 }
 
-export function stopRun13(ctx: StopContractContext): void {
+const PROSE_AUTO_TEXT = 'Auto-run is on: this turn ends on a question. Decide it and go on with the work, or leave the act that needs the user\'s word undone and list it under \'Left for you\' in the close - never put it as an ask.';
+
+// Under auto-run (`autoOn`) the hold says decide or park: an ask would only be answered or parked by the ask route (D1.3).
+export function stopRun13(ctx: StopContractContext, autoOn: boolean): void {
   if (askRefusedThisTurn(ctx)) {
     ledgerRow(ctx, { tool: '', mode: 'probe', kind: 'prose-after-refused-ask', reason: 'probe: two asks this turn refused by a hook, then a prose question - logged, not held' });
     process.exit(0);
   }
   blockDetail(ctx, proseAsk(ctx, ctx.tail) ? 'prose-ask' : 'ends-on-question',
     proseAskMatch(ctx.tail) || ctx.tail.trim().slice(-80));
+  if (autoOn) { process.stderr.write(PROSE_AUTO_TEXT); return; }
   // The fresh-session cue used to be the literal '~150k tokens per message' - a number that is only
   // this session's trigger on a 200k window. On a 1M one the real trigger is 400,000, so two re-asks
   // measured at 267k and 352k were told to add an option the mechanism did not want (and correctly
@@ -246,12 +259,9 @@ const walkHere = autoStampHere ? ctx.pluginWalk(ctx.payload) : '';
 // A typed stop since the stamp ends the answers too (A2d): the user is back, and the next ask goes to them.
 const runStopped = autoStampHere && !walkHere && typedStopSinceStamp(ctx, stampCutoffMs(ctx, askStamp, ctx.payload));
 ctx.autoRun = autoStampHere && !walkHere && !runStopped;
-// Auto-run answers an ask only while the user is away (the user's pick, 2026-12-09): a typed prompt under AWAY_AFTER_MS old
-// means the user is at the terminal, so the ask waits for them. A print-mode run (`claude -p`) has nobody to answer, and
-// under a live stamp `unattended` reads the fresh prompt as presence first, so print mode is read beside it. This gates the
-// answering call alone - every other read of autoRun keeps its meaning. With no prelude both are `() => false`, so nothing
-// is answered: the safe side.
-ctx.autoAnswer = ctx.autoRun && (ctx.unattended(ctx.payload) || ctx.printMode(ctx.payload));
+// Under auto-run an ask is answered, parked or left to the run whoever is at the terminal (the user's field ruling, 2026-12-19, D1): it replaced
+// the 2026-12-09 away-only reading. Asks only - every guard keeps its own `awayNow()` test.
+ctx.autoAnswer = ctx.autoRun;
 if (runStopped) ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-ask-stopped', reason: 'auto-run answers no ask after the user typed a stop - it goes to the user until the next run starts' });
 if (walkHere) ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-walk-asks', reason: `auto-run answers no ask inside a plugin's ${walkHere} walk - it goes to the user` });
 }
@@ -269,16 +279,64 @@ export function askRun1(ctx: StopContractContext): void {
   } catch { ctx.userStepHit = null; }
 }
 
+const PARK_TEXT = (why: string): string => `Not asked - auto-run is on and this act waits for the user (${why}). Leave it undone, list it under 'Left for you' with what it needs, and go on with the work that does not need it.`;
+const DECIDE_TEXT = 'Not asked - auto-run is on. Decide it yourself: take the option you would recommend (for a multi-select, the set you would recommend), log it in the close as auto: <question> -> <choice>, and go on.';
+const REPEAT_TEXT = 'Not asked again - stop asking: write the park line for this act under Left for you (or take your own pick for a decide ask) and go on.';
+const COVERED_TEXT = 'Not asked - your word covers it: do it without an ask.';
+
+// The commit gate reads the newest typed turn alone, so the hook agrees with it: the user's own word to commit covers the ask.
+function typedCovers(ctx: StopContractContext): boolean {
+  return commitGateReader().trivialConsent({ typedRaw: [{ text: newestTypedPrompt(ctx), ts: Infinity }], answers: [] } as unknown as Scan);
+}
+
+// The loop guard of one denied ask: an exclusive marker per (session, ask, newest typed prompt, work cycle). True where the marker is new; false
+// where it exists - the same ask again with no work between. The key is built here, never from ctx.askText, which askRun2 sets after this runs.
+function spendAutoDeny(ctx: StopContractContext, input: ToolInput): boolean {
+  const key = crypto.createHash('sha1').update(`${JSON.stringify(input.questions ?? null)}\n${newestTypedPrompt(ctx)}\n${lastWorkCallId(ctx.payload.transcript_path)}`).digest('hex').slice(0, 16);
+  const name = `guard-stop-autodeny-${String(ctx.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}-${key}`;
+  try { fs.writeFileSync(path.join(ctx.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir(), name), '', { flag: 'wx' }); return true; } catch (e) { if (codeOf(e) === 'EEXIST') return false; }
+  try { fs.writeFileSync(path.join(os.tmpdir(), name), '', { flag: 'wx' }); return true; } catch (e) { if (codeOf(e) === 'EEXIST') return false; throw e; }
+}
+
+// a wait or park the tracker-filing clause caused names it, so its false holds can be counted from the ledger (usage audit 2026-11-19)
+function trackerFilingAsk(input: ToolInput): boolean {
+  return (Array.isArray(input.questions) ? input.questions : []).some((q) => q && Array.isArray(q.options) && q.options.some((o: AskOption | null) =>
+    o && /\(Recommended\)/i.test(String(o.label || '')) && AUTO_FILING_RE.test(`${q.question} ${o.label} ${o.description || ''}`.replace(AUTO_TICKET_KEY_RE, 'ticket'))));
+}
+
+// The route of an ask that auto-run does not answer: a deny that names it, written to stdout, never an ask the user sees (D1). Exits 0 on the deny.
+function denyAutoAsk(ctx: StopContractContext, input: ToolInput, kind: string, text: string, why: string): void {
+  const questions = (Array.isArray(input.questions) ? input.questions : []).map((q) => redactShapes(ctx, String(q && q.question || '')));
+  const first = spendAutoDeny(ctx, input);
+  const row = first ? kind : 'auto-ask-repeat';
+  ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: row, reason: `auto-mode: ${row.replace('auto-ask-', '')} - ${redactShapes(ctx, why)}`,
+    ...(row === 'auto-ask-decided' || trackerFilingAsk(input) ? { detail: { ...(row === 'auto-ask-decided' ? { questions } : {}), ...(trackerFilingAsk(input) ? { clause: 'tracker-filing' } : {}) } } : {}) });
+  const reason = first ? text : REPEAT_TEXT;
+  // guard-ask: auto-run deny, the ask is answered or denied and never shown
+  process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } }));
+  process.exit(0);
+}
+
 export function entryRun6(ctx: StopContractContext): void {
 ctx.autoAskWaits = false;   // set where an auto-run ask waits for the user: the notes block below tells the model the answer is theirs
 if (ctx.autoRun) {
   const input = ctx.payload.tool_input || {};
   const waited: Why = {};
   const denied = classifierDeniedThisTurn(ctx.payload.transcript_path, ctx.payload.tool_use_id);
-  if (denied) waited.text = 'an ask after the auto-mode classifier denied a call - the denial is the user\'s to settle';
-  if (!denied && !ctx.autoAnswer) waited.text = 'you are at the terminal (a typed prompt under 10 minutes old)';
-  const answers = denied || !ctx.autoAnswer ? null : autoAnswers(ctx, input.questions, waited);
-  if (answers) {
+  if (denied) { waited.text = 'an ask after the auto-mode classifier denied a call - the denial is the user\'s to settle'; waited.route = 'park'; }
+  const answers = denied ? null : autoAnswers(ctx, input.questions, waited, () => typedCovers(ctx));
+  // A throw in the route keeps the ask with the user: it is never answered or denied on a half-read verdict (the catch below).
+  let routed = false;
+  try {
+    if (answers) {
+      const consents = Object.entries(answers).some(([question, label]) => commitConsentPick(question, label));
+      if (consents && typedCovers(ctx)) denyAutoAsk(ctx, input, 'auto-ask-covered', COVERED_TEXT, 'the user\'s typed word covers it');
+      else if (consents) denyAutoAsk(ctx, input, 'auto-ask-parked', PARK_TEXT(COMMIT_CONSENT_WHY), COMMIT_CONSENT_WHY);
+    } else if (waited.route === 'decide') denyAutoAsk(ctx, input, 'auto-ask-decided', DECIDE_TEXT, waited.text || 'no reason recorded');
+    else denyAutoAsk(ctx, input, 'auto-ask-parked', PARK_TEXT(waited.text || 'no reason recorded'), waited.text || 'no reason recorded');
+    routed = true;
+  } catch { routed = false; }
+  if (answers && routed) {
     const picked = Object.entries(answers).map(([q, a]) => `'${q}' -> '${a}'`).join('; ');
     // The flow stop-field check runs BEFORE this return (audit 2026-10-20 C04): a waived stop still prints its fields.
     let fieldNotes: string[] = [];
@@ -300,9 +358,7 @@ if (ctx.autoRun) {
     } }));
     process.exit(0);
   }
-  // a wait the tracker-filing clause caused names it, so its false holds can be counted from the ledger (usage audit 2026-11-19)
-  const filing = (Array.isArray(input.questions) ? input.questions : []).some((q) => q && Array.isArray(q.options) && q.options.some((o: AskOption | null) =>
-    o && /\(Recommended\)/i.test(String(o.label || '')) && AUTO_FILING_RE.test(`${q.question} ${o.label} ${o.description || ''}`.replace(AUTO_TICKET_KEY_RE, 'ticket'))));
+  const filing = trackerFilingAsk(input);
   ledgerRow(ctx, { tool: 'AskUserQuestion', mode: 'auto', kind: 'auto-ask-waits', reason: `auto-mode: the ask waits for the user - ${redactShapes(ctx, waited.text || 'no reason recorded')}`,
     ...(filing ? { detail: { clause: 'tracker-filing' } } : {}) });
   ctx.autoAskWaits = true;

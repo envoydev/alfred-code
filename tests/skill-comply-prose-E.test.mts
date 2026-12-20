@@ -19,7 +19,7 @@ test('U35: three bullets - the background run\'s finish, the literal example fir
     const lines = read(RULE).split('\n');
     const at = (start: string): number => lines.findIndex((l) => l.startsWith(start));
     const redirect = at('- Mid-task redirect: acknowledge it');
-    assert.strictEqual(lines[redirect + 1], '- A turn that ends while a background run works names it and when it should finish, from its pace or its last run - every such turn, not only its start line.');
+    assert.strictEqual(lines[redirect + 1], '- A turn that ends while a background run works names it and when it should finish, from its pace or its last run, in every such turn.');
     assert.strictEqual(lines[redirect + 2], '- Asked for a literal example (a command, a line, a snippet), lead with it; a caveat follows in one line.');
     const reread = at('- Re-read state carried from an earlier turn or session');
     assert.strictEqual(lines[reread + 1], '- Never ask for a permission the user\'s words in this conversation already gave - act on it; an ask names only what is still open. A check run after their word does not reopen it.');

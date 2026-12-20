@@ -16,6 +16,8 @@ export interface ReconcileInput
     migrations: string;
     /** The names in the read-back's `plugins_disabled`. */
     disabled: readonly string[];
+    /** The names of this layer's kind in the read-back's `own_copies`: a MISSING agents or skills row of one reads `MISSING (yours)`. */
+    ownCopies: readonly string[];
 }
 
 export interface ReconcileRow { name: string; state: RowState; reason: string }

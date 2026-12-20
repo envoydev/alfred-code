@@ -13,6 +13,8 @@ export interface GateFacts
     at: number | null;
     triggerText: string;
     priorWalk: boolean;
+    // The session's id is on the walk-answers 'Run here' list: the user answered that ask in this session.
+    ranHere: boolean;
 }
 
 export interface UsageCounts

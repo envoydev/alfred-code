@@ -35,7 +35,7 @@ every OS.
 **The context gate.** This run needs no conversation context, so a loaded session is worth leaving. Run the state call with the gate behind it, in one Bash call: `; node "$TMP/repo/scripts/context-gate.js" --walk validate`. After the state word it prints one `context:` line. Read the line only on `installed` / `initialised`.
 - On `ask`, put the ask through AskUserQuestion, quoting the line's figure (the line `context: earlier guided walk - ask` has none: say that an earlier guided walk ran in this chat): run in a fresh session (Recommended), or run here. A turn where the fresh-session hook already injected that ask gets the ask whatever the line says.
 - On `skip`, start step 1 with no word about it.
-- Every answer names its next action. Fresh session: remove `$TMP` as the 'Clean up' section says, give the paste-ready one-liner and end the turn. Run here: start step 1 now. Not now: remove `$TMP`, say what is owed and end the turn. If a redirect displaces the ask, re-offer it once.
+- Every answer names its next action. Fresh session: remove `$TMP` as the 'Clean up' section says, give the paste-ready one-liner and end the turn. Run here: run `node "$TMP/repo/scripts/walk-answers.js" record --root . --run-here`, then start step 1 now - the gate then skips for this session. Not now: remove `$TMP`, say what is owed and end the turn. If a redirect displaces the ask, re-offer it once.
 
 **Every ask in this run goes through the AskUserQuestion tool** - concrete options, the recommended one
 marked, free text via Other; a prose question or a bare stop-and-wait is invalid. A plain-text option list is
@@ -145,7 +145,13 @@ The install phase's step-3 artifact scan, run first and once: its `stacks:` line
 cat "$TMP/repo/setup-plugin/references/stack-detection.md" ; node "$TMP/repo/scripts/scan-evidence.js" --root . --catalog "$TMP/repo/meta/evidence.json" --judgment "$TMP/repo/meta/judgment.json" --children "<csv|none>" --out "$TMP/found.json"
 ```
 
-Report the detected set AND, for every stack you will treat as ABSENT, the exact signal you looked
+Then check the set against the one the user confirmed before:
+
+```bash
+node "$TMP/repo/scripts/walk-answers.js" check --root . --found "$TMP/found.json"
+```
+
+On `stacks: confirmed <date> - <set>` say `Detected stacks: <set> - as you confirmed on <date>.` and skip the ask below - go on to the walk. On `stacks: ask - <set>` go on here: Report the detected set AND, for every stack you will treat as ABSENT, the exact signal you looked
 for and did not find (`wpf -> *.csproj <UseWPF>: none`). **This is the veto point** - a
 mis-detection (a WPF app on a non-standard SDK, SQL in an odd path) is corrected HERE, before the
 walk removes anything on it. Detecting nothing is valid; confirm through AskUserQuestion, and put the CONSEQUENCE in each option's
@@ -157,6 +163,8 @@ Detected stacks: <the detected set, or none>. Treat every other stack as absent?
 - 'Detection correct (Recommended)' - every detected stack keeps its artifacts; only the absent stacks' artifacts are offered for removal
 - 'Dispute' - the next ask names the stack the scan missed; it is treated as present and nothing of it is proposed
 ```
+
+On 'Detection correct' run `node "$TMP/repo/scripts/walk-answers.js" record --root . --found "$TMP/found.json"`, so the next run does not ask again while the set stays the same. 'Dispute' records nothing.
 
 A 'Dispute' asks which stack, never in plain text:
 
@@ -235,7 +243,7 @@ layer, announce its banner and run the SAME shape:
 node "$TMP/repo/scripts/stack-select.js" --reconcile <layer> --reconcile-redundant "$TMP/redundant.out" --reconcile-missing "$TMP/missing.out" --reconcile-evidence "$TMP/evidence.out" --reconcile-migrations "$TMP/preflight.out" --reconcile-installed "$TMP/installed.json"
 ```
 
-   It numbers this layer's actionable rows - REDUNDANT (installed, remove?), the fired `migration:` rows, MISSING (not installed, add?; the `evidence-missing:` signal is the reason) and, on the plugins layer, DISABLED - each with its reason. Under the table come this layer's `no-evidence:` lines as PLAIN TEXT - no row numbers, no consent. A line carrying `held by <cat> <name>` is NOT your-call: the kept closure requires it, so present it as locked-by-holder info - its real drop path is dropping the holder via the sibling configure, never a promise this walk can keep. The walk itself never acts on an advisory - step 9 revisits each one with code corroboration and may propose the drop there. The `counts:` line gives the `<n>` and `<m>` of the ask below. A layer with no row prints `<layer>: nothing to reconcile`, any advisory lines and `total: 0`: give its banner the one line `nothing to reconcile` (the ladder's form), skip the consent ask below, and move straight on - do not invent rows.
+   It numbers this layer's actionable rows - REDUNDANT (installed, remove?), the fired `migration:` rows, MISSING (not installed, add?; the `evidence-missing:` signal is the reason) and, on the plugins layer, DISABLED - each with its reason. Under the table come this layer's `no-evidence:` lines as PLAIN TEXT - no row numbers, no consent. A line carrying `held by <cat> <name>` is NOT your-call: the kept closure requires it, so present it as locked-by-holder info - its real drop path is dropping the holder via the sibling configure, never a promise this walk can keep. The walk itself never acts on an advisory - step 9 revisits each one with code corroboration and may propose the drop there. The `counts:` line gives the `<n>` and `<m>` of the ask below. A MISSING agents or skills row whose name is one of the user's own copies (the read-back's `own_copies`) reads `MISSING (yours)` and counts apart (`, <k> yours`): the installer keeps that copy and installs the stack's one only on the second question below. A layer with no row prints `<layer>: nothing to reconcile`, any advisory lines and `total: 0`: give its banner the one line `nothing to reconcile` (the ladder's form), skip the consent ask below, and move straight on - do not invent rows.
 
 2. **One consent round through AskUserQuestion** - four options (the tool's cap); a typed answer (`add 2 3`,
    `remove 1`) picks rows by number:
@@ -250,6 +258,16 @@ node "$TMP/repo/scripts/stack-select.js" --reconcile <layer> --reconcile-redunda
  Never bulk-act without an explicit choice; a REDUNDANT removal the user
    declines is simply kept. Restate the outcome in one line and carry this layer's accepted adds +
    removes forward.
+
+   `<n>` counts the plain MISSING rows: a `MISSING (yours)` row is never added by this question, whatever the answer. When the `counts:` line shows `yours`, the same AskUserQuestion call carries a second question (the tool caps a question at 4 options, and the layer ask already has 4); with no other row in the layer it carries that question alone:
+
+   ```ask
+   <k> of these adds are your own copies of the same name (the MISSING (yours) rows) - move them aside and link the maintained ones?
+   - 'Move mine aside and link the maintained ones (Recommended)' - each copy moves to <data root>/backup/<date>/<kind>/<name>, nothing is deleted, and the stack's copy is linked
+   - 'Keep mine' - your copies stay and the stack's are not installed; the next run lists them again
+   ```
+
+   On the first option each yours row joins this layer's accepted adds and goes to the apply call as `--move-aside '<kind> <name>'` each (`<kind>` is `agent` or `skill`). 'Keep mine' adds nothing for those rows. A typed answer (`move 2`) picks yours rows by number the same way.
 
 ## 3-7 per-layer notes
 
@@ -437,11 +455,12 @@ It closes the selection, writes `$TMP/selection.txt` beside `final.json`, and pr
   closure re-requires but no accepted add names - report it as staying off) and `keep-parked plugin <name>` (a parked
   plugin the read-back would enable - a `--drop` whenever the installer runs, no reason on its own to run it). Otherwise
   run the printed `run:` line from the snapshot with `2>&1 | tee "$TMP/install.log"` after it, the form
-  `node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only [--add '<line>']... [--drop '<line>']... --keep-pins 2>&1 | tee "$TMP/install.log"`. Never `--selection` on this seed:
+  `node "$TMP/repo/scripts/install/alfred-code.js" update --source "$TMP/repo" --scope <scope> --installed-only [--add '<line>']... [--drop '<line>']... --keep-pins [--move-aside '<kind> <name>']... 2>&1 | tee "$TMP/install.log"`, where each `--move-aside` is a yes row of the second question and sits beside its `--add` (`apply-plan.js` does not print it; add it to the `run:` line). Never `--selection` on this seed:
   that route neither removes nor disables what the reconcile dropped, and it stamps every carried item as a pick. `--keep-pins`
   stays on it: a reconcile never resets a deliberate local model/effort pin, and resetting one is configure's ask. On
   `ALFRED_CODE_SEED=shell` the frozen twin no longer runs: print `the shell installers were removed in 2.0.0 - unset ALFRED_CODE_SEED to use the Node installer` and stop.
   Show the prereq report first; never install past a blocker.
+- **Own copies**: after the run, read the `moved aside:`, `move-aside:` and `backup:` lines of `$TMP/install.log`. A row the installer log names `kept` is said kept, never 'taken over' (a `move-aside:` line says why: it was not an own copy any more, or the run did not install it). A moved copy is said moved, with its backup path, whatever an earlier `kept` line of the same run said. The close names the `backup:` line, which carries the command that removes that folder; nothing is deleted by this walk.
 - **Removes**: on the Node seed the `--drop` lines ARE the removal, applied by that run. Report them from the lines `apply-plan report` prints in step 11, as printed: `skill <name> stays loaded` is carried, never removed; `--drop
   <line> not applied` is kept, with the reason. One removal the installer never makes, its command shown first:
   `claude plugin uninstall <name> --scope <the scope step 1 recorded for it>`. The removal ask that proposed it
@@ -579,25 +598,28 @@ Then hold the project's instruction files (AGENTS.md, and a CLAUDE.md the projec
 touches, since those files are the project's own:
 
 ```bash
-node "$TMP/repo/scripts/agents-md-check.js" --root .
+node "$TMP/repo/scripts/agents-md-check.js" --root . > "$TMP/agents-md.out" 2>&1 ; node "$TMP/repo/scripts/walk-answers.js" check --root . --rows "$TMP/agents-md.out"
 ```
 
-Paste the output byte-for-byte in the same fenced block (`agents-md-check: clean (...)` or `no
-AGENTS.md or CLAUDE.md in this project` is the whole paste). Each row is `<file>:<line> <kind>: ...` - a named path
+Paste the output byte-for-byte in the same fenced block, in place of the raw rows: the rows you did not leave before, then
+`left-before: <n>`. Where `<n>` is above 0, add the line `<n> rows you left before are not asked again` under the paste
+(`agents-md-check: clean (...)` or `no AGENTS.md or CLAUDE.md in this project` is the whole paste, with no such line).
+Each row is `<file>:<line> <kind>: ...` - a named path
 that is gone, a command whose program is not on PATH, a placeholder or TODO left, a line still
 carrying the template's authoring text, the stack's old rules list (`stack-rules`), or a CLAUDE.md that keeps an AGENTS.md
-from loading (`shadowed`, the import it needs named in the row). Rows get ONE ask, leaving them marked and first - the check is
+from loading (`shadowed`, the import it needs named in the row). Rows listed on the paste get ONE ask - none listed, no ask - leaving them marked and first - the check is
 heuristic, a row can be correct text it could not resolve (a folder under a prefixed name, a program a
 script installs), and the approver takes the first option:
 
 ```ask
 Review the AGENTS.md check rows listed in this reply?
-- 'Leave them (Recommended)' - nothing is written; a row comes back on the next run until its line carries the keep marker
+- 'Leave them (Recommended)' - these rows are not asked again; a changed row is listed again
 - 'Review them with /habits-adjust-agents-md' - its improve mode shows every change before writing, and a row you keep gets the keep marker
 ```
 
-Never edit an instruction file from this command; a `command` row on a program only another OS runs is the
-user's call, not a fix. A left row comes back on the next run; a line the user keeps for good carries
+On 'Leave them' run `node "$TMP/repo/scripts/walk-answers.js" record --root . --rows "$TMP/agents-md.out"`: each row is kept in the
+walk-answers record and is not listed again, unless its text changes (a moved line is the same row). Never edit an instruction file from this command; a `command` row on a program only another OS runs is the
+user's call, not a fix. A line the user keeps for good, on every machine, carries
 `<!-- agents-md-check: keep -->` at its end (the skill's improve mode writes it on the user's word), and
 the check raises no row on it again.
 

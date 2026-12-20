@@ -9,6 +9,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { priorWalkFromTail, usageFromTail } from '../stack/hooks/fresh-session.mts';
 import { realLong } from '../scripts/test-paths.mts';
+import { LINE_RAN_HERE } from '../scripts/context-gate/constants.mts';
+import { gateLine } from '../scripts/context-gate/measure.mts';
+import type { GateFacts } from '../scripts/context-gate/types.mts';
 import { encodeProject } from './collect-fixture.mts';
 
 const SCRIPT = path.join(import.meta.dirname, '..', 'scripts', 'context-gate.js');
@@ -244,6 +247,37 @@ test('cli: a hook prelude that cannot load still prints the one unreadable line 
     assert.strictEqual(r.stdout, 'context: unreadable - skip\n');
 });
 
+// A copy of the gate's files without one path: the gate still prints its one line and exits 0.
+function runWithout(missing: string, g: Gate): { status: number | null, stdout: string, stderr: string }
+{
+    const copy = path.join(g.dir, `copy-${path.basename(missing)}`);
+    const root = path.join(import.meta.dirname, '..');
+    for (const rel of ['scripts/context-gate.js', 'scripts/context-gate', 'scripts/walk-answers', 'scripts/install', 'stack/hooks', 'meta'])
+        if (fs.existsSync(path.join(root, rel))) fs.cpSync(path.join(root, rel), path.join(copy, rel), { recursive: true });
+    fs.rmSync(path.join(copy, missing), { recursive: true });
+    const env = { PATH: process.env.PATH ?? '', HOME: g.home, USERPROFILE: g.home, CLAUDE_CONFIG_DIR: g.config, CLAUDE_CODE_SESSION_ID: SID, ...SEEDS };
+    const r = spawnSync(process.execPath, [path.join(copy, 'scripts', 'context-gate.js'), '--walk', 'configure'], { cwd: g.project, env, encoding: 'utf8' });
+    return { status: r.status, stdout: r.stdout, stderr: r.stderr };
+}
+
+test('cli: a missing walk-answers folder costs only the run-here answer - the gate still prints its one line and exits 0', () =>
+{
+    const g = gate();
+    transcript(g, reply(SMALL, usage(0, 190000, 0)));
+    const r = runWithout('scripts/walk-answers', g);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stdout, 'context: 190k, trigger 180k - ask\n');
+});
+
+test('cli: a missing layout module prints the one unreadable line and exits 0', () =>
+{
+    const g = gate();
+    transcript(g, reply(SMALL, usage(0, 190000, 0)));
+    const r = runWithout('stack/hooks/layout.mts', g);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.stdout, 'context: unreadable - skip\n');
+});
+
 test('cli: a bad or missing --walk prints usage and exits 2', () =>
 {
     for (const args of [[], ['--walk'], ['--walk', 'update']])
@@ -253,4 +287,32 @@ test('cli: a bad or missing --walk prints usage and exits 2', () =>
         assert.match(r.stderr, /usage: node scripts\/context-gate\.js --walk configure\|validate/);
         assert.strictEqual(r.stdout, '');
     }
+});
+
+const PAST: GateFacts = { walk: 'configure', off: false, transcript: true, sum: 300000, at: 180000, triggerText: '180k', priorWalk: false, ranHere: false };
+
+test('a session on the run-here list skips: gateLine answers the run-here line right after off', () =>
+{
+    assert.match(gateLine(PAST), /- ask$/);
+    assert.strictEqual(gateLine({ ...PAST, ranHere: true }), LINE_RAN_HERE);
+    assert.strictEqual(LINE_RAN_HERE, 'context: run here, as you chose this session - skip');
+    assert.strictEqual(gateLine({ ...PAST, ranHere: true, walk: 'validate', priorWalk: true }), LINE_RAN_HERE, 'an earlier walk does not ask again');
+    assert.strictEqual(gateLine({ ...PAST, ranHere: true, transcript: false }), LINE_RAN_HERE, 'an unreadable transcript does not hide the answer');
+    assert.strictEqual(gateLine({ ...PAST, ranHere: true, off: true }), 'context: off - skip', 'off comes first');
+});
+
+test('cli: gather reads CLAUDE_CODE_SESSION_ID against the walk-answers store', () =>
+{
+    const g = gate();
+    transcript(g, reply(SMALL, usage(10, 190000, 5000)));
+    assert.strictEqual(run(g, 'configure'), 'context: 195k, trigger 180k - ask');
+    const store = path.join(g.project, '.alfred', 'state', 'walk-answers.json');
+    fs.mkdirSync(path.dirname(store), { recursive: true });
+    fs.writeFileSync(store, JSON.stringify({ stacks: null, leftRows: [], runHere: ['ffffffff-1111-4222-8333-444455556666'] }));
+    assert.strictEqual(run(g, 'configure'), 'context: 195k, trigger 180k - ask', 'another session\'s id is not this one');
+    fs.writeFileSync(store, JSON.stringify({ stacks: null, leftRows: [], runHere: [SID] }));
+    assert.strictEqual(run(g, 'configure'), LINE_RAN_HERE);
+    assert.strictEqual(run(g, 'validate'), LINE_RAN_HERE);
+    fs.writeFileSync(store, '{ garbage');
+    assert.strictEqual(run(g, 'configure'), 'context: 195k, trigger 180k - ask', 'a garbage store reads as empty');
 });

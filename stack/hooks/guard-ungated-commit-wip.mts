@@ -4,8 +4,8 @@
 // fact that fails it. Pure: the gate gathers the facts, this file only judges them.
 import { WIP_BRANCH_RE } from './plan-status-wip.mts';
 import {
-    ADD_PATH_BAD, ADD_SUB, BRANCH_CREATE_FLAG, CURRENT_FOLDER, DIRECT_VERB_RE, END_OF_OPTIONS, GIT_ENV_RE, GIT_WORD, HEAD_REF, HEAD_SWITCHERS, HEAD_WORDS, HEADS_PREFIX, MESSAGE_FLAG, PREVIOUS_BRANCH, PREVIOUS_BRANCH_AS_REF, PREVIOUS_BRANCH_REF, PUSH_ALL_FLAG, PUSH_DELETE_FLAG, PUSH_VALUE_CLUSTER, PUSH_VALUE_FLAGS, REPO_FLAG_RE,
-    REMOTES_PREFIX_RE, REPO_FLAG, REPO_FLAG_EQUALS, REVISION_SUFFIX_RE, SUBJECT_SHOWN_MAX, TAGS_PREFIX, WIP_SUBJECT_PREFIX,
+    ADD_PATH_BAD, ADD_SUB, BRANCH_CREATE_FLAG, CURRENT_FOLDER, DIRECT_VERB_RE, END_OF_OPTIONS, GIT_ENV_RE, GIT_WORD, HEAD_REF, HEAD_SWITCHERS, HEAD_WORDS, HEADS_PREFIX, MESSAGE_FLAG, PREVIOUS_BRANCH, PREVIOUS_BRANCH_AS_REF, PREVIOUS_BRANCH_REF, PUSH_ALL_FLAG, PUSH_DELETE_LONG, PUSH_VALUE_FLAGS, REPO_FLAG_RE,
+    REMOTES_PREFIX_RE, REPO_FLAG, REPO_FLAG_EQUALS, REVISION_SUFFIX_RE, SHORT_CLUSTER_RE, SHORT_DELETE_LETTER, SHORT_VALUE_LETTER, SUBJECT_SHOWN_MAX, TAGS_PREFIX, WIP_SUBJECT_PREFIX,
 } from './guard-ungated-commit-wip-constants.mts';
 import type { PushRef, PushTargets, WipCall, WipFacts, WipHit, WipTarget } from './guard-ungated-commit-wip-types.mts';
 
@@ -65,12 +65,26 @@ export function pushPositionals(argv: string[]): string[]
         const a = String(argv[i]);
         if (a === END_OF_OPTIONS) { words.push(...argv.slice(i + 1).map(String)); break; }
         if (PUSH_VALUE_FLAGS.includes(a)) { i++; continue; }
+        if (SHORT_CLUSTER_RE.test(a)) { if (readShortCluster(a).takesNext) i++; continue; }
         if (!a.startsWith('-')) words.push(a);
     }
     return words;
 }
 
-// Whether a push's own flags delete: a delete flag among the words that are not an option's value (the next word of a value flag, the rest of `-o<value>`) and before `--`.
+// A single-dash push word read letter by letter: `o` ends the cluster and takes the rest of the word as its value (`-fodraft`), or the next word where it is last (`-fo draft`); `d` before it deletes; any other letter is a flag with no value.
+export function readShortCluster(word: string): { deletes: boolean, takesNext: boolean }
+{
+    let deletes = false;
+    for (let i = 1; i < word.length; i++)
+    {
+        const letter = word.charAt(i);
+        if (letter === SHORT_VALUE_LETTER) return { deletes, takesNext: i === word.length - 1 };
+        if (letter === SHORT_DELETE_LETTER) deletes = true;
+    }
+    return { deletes, takesNext: false };
+}
+
+// Whether a push's own flags delete: a delete flag among the words that are not an option's value (the next word of a value flag, the value of a short `-o` cluster) and before `--`.
 export function pushDeletes(argv: string[]): boolean
 {
     for (let i = 0; i < argv.length; i++)
@@ -78,8 +92,8 @@ export function pushDeletes(argv: string[]): boolean
         const a = String(argv[i]);
         if (a === END_OF_OPTIONS) break;
         if (PUSH_VALUE_FLAGS.includes(a)) { i++; continue; }
-        if (PUSH_VALUE_CLUSTER.test(a)) continue;
-        if (PUSH_DELETE_FLAG.test(a)) return true;
+        if (a === PUSH_DELETE_LONG) return true;
+        if (SHORT_CLUSTER_RE.test(a)) { const c = readShortCluster(a); if (c.deletes) return true; if (c.takesNext) i++; }
     }
     return false;
 }

@@ -31,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { communicationReminderState } from './communication-reminder-state.mts';
 import type { AgentCap, AskedCalls, Layout, ModeFlags, ModeSettings, ModesPrelude, ModesText, Prelude, ScoringView } from './communication-reminder-types.mts';
 import { PATH_IN_ANSWER_RE, SAVE_LINE, STREAK_SHORT, STREAK_TURNS, correctionMarker, correctionStreak, correctionTurn, repeatsLastPrompt, typedAnswers } from './communication-reminder-turns.mts';
+import { settingsParseNotes } from './communication-reminder-settings.mts';
 import { AUTO_LINE, SCORING_LEVEL, SCORING_ROUNDS, SCORING_STALL, SCORING_UNUSABLE, autoRunNow, compactAt, inheritedAutoFrom, inheritedAutoLine, scoringFrom, scoringOnLine, scoringWords, walkLine } from './communication-reminder-modes.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./communication-reminder.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
@@ -301,10 +302,12 @@ function main(): void {
     const modes = modesText(communicationReminderState.payload.prompt);
     // The reason of each guard ask the user said No to: Claude Code drops the ask's own context on a No (asked-calls.mts).
     const refused = (() => { try { const calls = require('./asked-calls.mts') as AskedCalls; return calls.refusalNote(calls.refusedCalls(communicationReminderState.payload)); } catch { return ''; } })();
+    // A settings file that stopped parsing mid-session, named once per change (communication-reminder-settings.mts).
+    const settingsNotice = (): string => { try { const notes = settingsParseNotes(projectRoot()); return notes.length ? `${notes.join('\n')}\n` : ''; } catch { return ''; } };
     // The ON line is a systemMessage beside the context: the user sees it, the model reads the context lines (spec section 3).
     process.stdout.write(JSON.stringify({
       ...(modes.message ? { systemMessage: modes.message } : {}),
-      hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: (modes.line ? `${modes.line}\n` : '') + BUDGET_TEXT + replyNote() + extra + repeat + nudge + refused + modes.context + rulesSummary() },
+      hookSpecificOutput: { hookEventName: 'UserPromptSubmit', additionalContext: settingsNotice() + (modes.line ? `${modes.line}\n` : '') + BUDGET_TEXT + replyNote() + extra + repeat + nudge + refused + modes.context + rulesSummary() },
     }));
     // The session status file (session-status.mts): this prompt's autoRun and scoring, under history-session's own gates.
     // The stand-down runs as the write's gate, only once the compare says a write is due (R137).

@@ -144,7 +144,7 @@ Either way the report names every file written with its line count.
    and a line the project wrote is never extended - an addition goes on a line of its own.
 4. Show every change before writing: per file, a `diff` block and one line saying why it helps a
    future session - in the reply, and again as the `preview` of each option that writes (the
-   AskUserQuestion option field, single-select only), so the ask cannot go out without its diffs. Then
+   AskUserQuestion option field, single-select only), so the ask cannot go out without its diffs. Print the diffs in reply text BEFORE the ask: a blind ask and its re-send are both denied. Then
    ONE AskUserQuestion:
 
    ```ask

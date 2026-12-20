@@ -327,6 +327,20 @@ test('args: --drop mirrors --add - repeatable, <category> <name>, only with --in
     assert.throws(() => parseArgs(['update', '--installed-only', '--drop', 'x']), /--drop takes/);
 });
 
+test('args: --move-aside is repeatable, takes <agent|skill|rule|hook> <name>, in both spellings', () =>
+{
+    const got = parseArgs(['update', '--installed-only', '--move-aside', 'skill csharp', '--move-aside=agent security-auditor', '--move-aside', 'rule sql-conventions', '--move-aside', 'hook guard-x']);
+    assert.deepStrictEqual(got.moveAside, ['skill csharp', 'agent security-auditor', 'rule sql-conventions', 'hook guard-x']);
+    assert.deepStrictEqual(parseArgs(['update']).moveAside, []);
+    assert.deepStrictEqual(parseArgs(['install', '--move-aside', 'skill csharp']).moveAside, ['skill csharp'], 'no --installed-only is needed');
+    assert.throws(() => parseArgs(['update', '--move-aside', 'mcp x']), /--move-aside takes/);
+    assert.throws(() => parseArgs(['update', '--move-aside', 'plugin x']), /--move-aside takes/);
+    assert.throws(() => parseArgs(['update', '--move-aside', 'csharp']), /--move-aside takes/);
+    assert.throws(() => parseArgs(['update', '--move-aside']), /--move-aside takes/);
+    assert.throws(() => parseArgs(['update', '--move-aside=']), /--move-aside takes/);
+    assert.throws(() => parseArgs(['update', '--move-aside', 'skill ../x']), /--move-aside takes/);
+});
+
 test('args: --plan-out takes a file and belongs to --print-plan', () =>
 {
     assert.strictEqual(parseArgs(['update', '--installed-only', '--print-plan', '--plan-out', 'inv.json']).planOut, 'inv.json');

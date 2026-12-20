@@ -3,11 +3,12 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { createRequire } from 'node:module';
 import type { AskOption, Edit, MessageRow, Payload, Prelude, Row, Run, ShellStep, Why } from './guard-stop-contract-types.mts';
 import { readTail } from './guard-stop-contract-io.mts';
 import { DISPATCH_TOOL_RE, DONE_GATE_SKILL_RE, EDIT_TOOL_RE, GIT_OWN_RE, MAKES_WHAT_RE, NAV_EDIT_RE, NG_RED_RE, NOT_A_RUN_CMD_RE, NO_CONTENT_VERB_RE, RED_SUMMARY_RE, RUN_OUTPUT_RE, RUN_WRAPPER_RE, SHELL_TOOL_RE, SKIPPED_RE, SKIP_MARKER_RE, buildTestKind, buildTestRun, ignoredEdits, stripWrappers } from './guard-stop-contract-runs.mts';
 import { stopsRun } from './guard-stop-contract-credentials.mts';
-import { AUTO_CLAUSE_SPLIT_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_ACT_RE, AUTO_FRESH_RE, AUTO_HOLD_OPEN_RE, AUTO_NEXT_ACT_RE, AUTO_PICK_SCOPE_RE, AUTO_SERIES_RE, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_ACT_RE, AUTO_UPLOADS_LOCAL_RE, AUTO_UPLOADS_MORE_RE, HOLD_ALONE_RE, MARK_TAIL_RE, PROSE_FILE_RE, WAIT_LEAD_RE, WAIT_WHY_MAX, actsOnQuestion, autoBilled, cutAtDeferral, gradeUnderPass, isTypedTurn, mtimeOf, rowText, waitsForUser } from './guard-stop-contract-patterns.mts';
+import { DECIDE_HOLD_RE, AUTO_CLAUSE_SPLIT_RE, AUTO_DEFERRAL_RE, AUTO_FORWARD_ACT_RE, AUTO_FRESH_RE, AUTO_HOLD_OPEN_RE, AUTO_NEXT_ACT_RE, AUTO_PICK_SCOPE_RE, AUTO_SERIES_RE, AUTO_TICKET_KEY_RE, AUTO_UPLOADS_ACT_RE, AUTO_UPLOADS_LOCAL_RE, AUTO_UPLOADS_MORE_RE, HOLD_ALONE_RE, MARK_TAIL_RE, PROSE_FILE_RE, WAIT_LEAD_RE, WAIT_WHY_MAX, actsOnQuestion, approvalClause, autoBilled, cutAtDeferral, gradeUnderPass, isPlanApproval, isTypedTurn, mtimeOf, rowText, waitsForUser } from './guard-stop-contract-patterns.mts';
 import type { StopContractContext } from './guard-stop-contract-context.mts';
 import { walkBack } from './guard-stop-contract-steps-2.mts';
 import { ledgerRow } from './guard-stop-contract-steps-1.mts';
@@ -305,54 +306,127 @@ export function runStoppedNow(ctx: StopContractContext, input: Payload) {
 
 const withoutHeldClauses = (ctx: StopContractContext, description: unknown) => String(description || '').replace(ctx.AUTO_HELD_CLAUSE_RE, ' ');
 
-function holdLabel(ctx: StopContractContext, label: unknown)
+// What a hold label leaves once its held clauses are cut (null where the label opens with no hold word): the text a pick is judged on.
+function holdRest(label: unknown): string | null
 {
     const plain = String(label || '').replace(MARK_TAIL_RE, '');
-    if (!AUTO_HOLD_OPEN_RE.test(plain)) return false;
+    if (!AUTO_HOLD_OPEN_RE.test(plain)) return null;
     const [first, ...later] = plain.split(AUTO_CLAUSE_SPLIT_RE);
     const heldBy = cutAtDeferral((first ?? '').replace(AUTO_HOLD_OPEN_RE, ' '));
     const holdAlone = HOLD_ALONE_RE.test(heldBy.trim());
     const kept = later.filter((clause) => !(holdAlone && !AUTO_NEXT_ACT_RE.test(clause) && AUTO_DEFERRAL_RE.test(clause)))
         .map((clause) => (AUTO_NEXT_ACT_RE.test(clause) ? clause : cutAtDeferral(clause)));
-    const rest = [heldBy, ...kept].join(', ');
-    return !ctx.AUTO_OUTWARD_RE.test(rest) && !AUTO_FORWARD_ACT_RE.test(rest);
+    return [heldBy, ...kept].join(', ');
 }
 
-function outwardAsk(ctx: StopContractContext, question: string, own: string, pickLabel: unknown = '')
+function holdLabel(ctx: StopContractContext, label: unknown)
+{
+    const rest = holdRest(label);
+    return rest !== null && !ctx.AUTO_OUTWARD_RE.test(rest) && !AUTO_FORWARD_ACT_RE.test(rest);
+}
+
+// `readQuestion` is true for a plan approval pick (D1.2): its label ('Approve - build it') names no act, but its question can ('Approve the plan and push to origin?').
+function outwardAsk(ctx: StopContractContext, question: string, own: string, pickLabel: unknown = '', readQuestion = false)
 {
     const keyed = (text: string) => text.replace(AUTO_TICKET_KEY_RE, 'ticket');
     const plain = keyed(`${question} ${own}`);
     // a series ask for N outward writes names them in the question, whatever its label says (final review 2026-11-18)
-    if (ctx.AUTO_OUTWARD_RE.test(actsOnQuestion(pickLabel) ? plain : keyed(own)) || AUTO_SERIES_RE.test(question)) return true;
+    if (ctx.AUTO_OUTWARD_RE.test(readQuestion || actsOnQuestion(pickLabel) ? plain : keyed(own)) || AUTO_SERIES_RE.test(question)) return true;
     return /\buploads\b/i.test(plain) && (!AUTO_UPLOADS_LOCAL_RE.test(String(pickLabel)) || AUTO_UPLOADS_ACT_RE.test(plain)
         || AUTO_UPLOADS_MORE_RE.test(String(pickLabel)));
 }
 
-// `why` is an optional out object: when the ask waits, `why.text` says why, for the wait's ledger row (B14 Risks).
-export function autoAnswers(ctx: StopContractContext, questions: unknown, why: Why = {}): Record<string, string> | null {
-  if (!Array.isArray(questions) || !questions.length) return null;
+// THE DECIDE GATE (2026-12-19, D1.1): a decide ask has the run take the act itself, so before a question gets route decide the question and
+// EVERY option are read as the pick is - an outward act, a billed run, text the English list cannot read, a deletion or an overwrite
+// (DECIDE_HOLD_RE). Returns the park text of the first hit, or '' when the ask may be decided.
+function decideGate(ctx: StopContractContext, q: { question: string, options: Array<AskOption | null> }, covers: () => boolean): string {
+  const options = q.options.filter((o): o is AskOption & { label: string } => !!o && typeof o.label === 'string');
+  // a decide makes no pick, so the question itself is the act it names: read it as a bare confirm's question is read ('Which package do I publish to npm?')
+  if (outwardAsk(ctx, q.question, '', 'Yes')) return 'an outward pick';
+  for (const o of options) {
+    const holds = holdLabel(ctx, o.label) && !AUTO_FORWARD_ACT_RE.test(withoutHeldClauses(ctx, o.description));
+    const own = `${o.label} ${withoutHeldClauses(ctx, o.description)}`.replace(AUTO_PICK_SCOPE_RE, ' ');
+    if (!holds && outwardAsk(ctx, q.question, own, o.label)) return 'an outward pick';
+  }
+  if (options.some((o) => autoBilled(q.question, o))) return 'a billed run';
+  if (ctx.unreadable(`${q.question} ${options.map((o) => o.label).join(' ')}`)) return 'an ask the English list cannot read';
+  if (DECIDE_HOLD_RE.test(`${q.question} ${options.map((o) => `${o.label} ${String(o.description || '')}`).join(' ')}`)) return 'a deletion or an overwrite';
+  // an option that is a commit or push consent is the user's word to give: the run takes it only where their typed prompt already gave it
+  try { if (options.some((o) => commitConsentPick(q.question, o.label)) && !covers()) return COMMIT_CONSENT_WHY; } catch { return COMMIT_CONSENT_WHY; }   // an unread consent parks: the safe side
+  return '';
+}
+
+// The commit gate's consent reader, loaded where it is used: a copy with guard-ungated-commit-receipts.mts missing then throws inside the ask's
+// route, which keeps the ask with the user, and every other path of this hook runs as before (a missing helper never blocks).
+const requireHere = createRequire(import.meta.url);
+export const commitGateReader = (): typeof import('./guard-ungated-commit-receipts.mts') => requireHere('./guard-ungated-commit-receipts.mts');
+
+export const COMMIT_CONSENT_WHY = 'a commit or push consent - it needs the user\'s own word';
+const GENERIC_WORDS_RE = /\b(?:go ahead|do it|approve[ds]?|yes)\b/gi;
+// The same words without the g flag: `.test` on a g regex keeps lastIndex between calls.
+const HAS_GENERIC_WORD_RE = new RegExp(GENERIC_WORDS_RE.source, 'i');
+
+// A label that is a commit, push, merge, publish, release, ship or land consent: the commit gate's own reader with the generic words blanked,
+// since consentIn reads 'approve', 'yes', 'do it' and 'go ahead' as consent and a plan approval or a plain confirm would park on them.
+export const commitConsentLabel = (label: string): boolean =>
+  commitGateReader().consentIn(label.replace(GENERIC_WORDS_RE, (m) => ' '.repeat(m.length)), 'COMMIT-GATE');
+
+// The commit consent of one picked label, whatever its lead (D1.5). A confirm-word label ('Yes', 'Go ahead', 'Do it', 'Approve') names no act of
+// its own, so the question is read with it, as outwardAsk reads it: only a commit word in the question makes it a consent. A hold-lead label is
+// read in what its held clauses leave, and only where the label as written is no refusal either ('Don't commit' leaves 'commit' but refuses it).
+export function commitConsentPick(rawQuestion: string, label: string): boolean {
+  const plain = label.replace(MARK_TAIL_RE, '');
+  // a plan, spec or design approval (D1.2) is read on its own ask: the commit words a question holds after its '?' describe the plan, not the act asked
+  const question = isPlanApproval(rawQuestion, plain) ? approvalClause(rawQuestion) : rawQuestion;
+  const rest = holdRest(label);
+  if (rest !== null) return commitConsentLabel(plain) && commitConsentLabel(rest);
+  return commitConsentLabel(actsOnQuestion(label) || HAS_GENERIC_WORD_RE.test(plain) ? `${question} ${plain}` : plain);
+}
+
+// `why` is an optional out object: when the ask is not answered, `why.text` says why and `why.route` where it goes - park (the act waits
+// for the user) or decide (the run takes the pick itself); a null with no route reads as park (D1.1, the route table).
+export function autoAnswers(ctx: StopContractContext, questions: unknown, why: Why = {}, covers: () => boolean = () => false): Record<string, string> | null {
+  const park = (text: string): null => { why.text = text; why.route = 'park'; return null; };
+  if (!Array.isArray(questions) || !questions.length) return park('a question the hook cannot read');
   const answers: Record<string, string> = {};
+  let decided = '';
   for (const q of questions) {
-    if (!q || typeof q.question !== 'string' || !Array.isArray(q.options)) { why.text = 'a question the hook cannot read'; return null; }
-    // a multi-select ask takes a set, never the one Recommended option: it waits for the user
-    if (q.multiSelect) { why.text = 'a multi-select question'; return null; }
-    if (waitsForUser(q.question)) { why.text = `waits for you: ${q.question.replace(WAIT_LEAD_RE, '').trim()}`.slice(0, WAIT_WHY_MAX); return null; }
-    if (gradeUnderPass(q.question)) { why.text = 'a grade under its pass level'; return null; }
+    if (!q || typeof q.question !== 'string' || !Array.isArray(q.options)) return park('a question the hook cannot read');
     const marked = q.options.filter((o: AskOption | null) => o && typeof o.label === 'string' && /\(Recommended\)/i.test(o.label));
-    if (marked.length !== 1) { why.text = 'no single Recommended option'; return null; }
-    // The fresh-session hand-off is never taken: nobody is there to paste its resume block (task-solve's AUTO rule). An
-    // ask that recommends it past a trigger gets the next option in the template's order, the smallest safe mode.
+    // a plan, spec or design approval is never parked for its wording (D1.2): auto-run approves a draft under its pass level too (plan-approval.md), so its grade,
+    // a hold word in another option and a commit word after its own ask are no hold here. It is judged first; its pick still meets the outward (the whole question
+    // is read), billed and unreadable checks below.
+    const approves = !q.multiSelect && marked.length === 1 && isPlanApproval(q.question, marked[0].label);
+    // a question that waits for the user never falls to decide: only a spec, design or plan approval is answered
+    if (!approves && waitsForUser(q.question)) return park(`waits for you: ${q.question.replace(WAIT_LEAD_RE, '').trim()}`.slice(0, WAIT_WHY_MAX));
+    // a set, a grade under its pass level and a missing or doubled mark have no one pick: the run decides, once the gate finds nothing held
+    const unpicked = approves ? '' : q.multiSelect ? 'a multi-select question' : gradeUnderPass(q.question) ? 'a grade under its pass level' : marked.length !== 1 ? 'no single Recommended option' : '';
+    if (unpicked) {
+      const held = decideGate(ctx, q, covers);
+      if (held) return park(held);
+      decided ||= unpicked;
+      continue;
+    }
+    // The fresh-session hand-off is never taken: nobody is there to paste its resume block (task-solve's AUTO rule). An ask that
+    // recommends it past a trigger gets the next option in the template's order, the smallest safe mode.
     const pick = AUTO_FRESH_RE.test(marked[0].label)
       ? q.options.find((o: AskOption | null) => o && typeof o.label === 'string' && o !== marked[0] && !AUTO_FRESH_RE.test(o.label)) : marked[0];
-    if (!pick) { why.text = 'no option left after the fresh-session hand-off'; return null; }
+    if (!pick) {
+      if (waitsForUser(q.question)) return park('no option left after the fresh-session hand-off');
+      const held = decideGate(ctx, q, covers);
+      if (held) return park(held);
+      decided ||= 'no option left after the fresh-session hand-off';
+      continue;
+    }
     const holds = holdLabel(ctx, pick.label) && !AUTO_FORWARD_ACT_RE.test(withoutHeldClauses(ctx, pick.description));
     const own = `${pick.label} ${withoutHeldClauses(ctx, pick.description)}`.replace(AUTO_PICK_SCOPE_RE, ' ');
-    if (!holds && outwardAsk(ctx, q.question, own, pick.label)) { why.text = 'an outward pick'; return null; }
-    if (autoBilled(q.question, pick)) { why.text = 'a billed run'; return null; }
+    if (!holds && outwardAsk(ctx, q.question, own, pick.label, approves)) return park('an outward pick');
+    if (autoBilled(q.question, pick)) return park('a billed run');
     // an ask the English list cannot read waits for the user: a miss could push or post for them, a wait costs one click
-    if (ctx.unreadable(`${q.question} ${pick.label}`)) { why.text = 'an ask the English list cannot read'; return null; }
+    if (ctx.unreadable(`${q.question} ${pick.label}`)) return park('an ask the English list cannot read');
     answers[q.question] = pick.label;
   }
+  if (decided) { why.text = decided; why.route = 'decide'; return null; }
   return answers;
 }
 

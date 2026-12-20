@@ -53,7 +53,7 @@ import { guardCrossProjectWriteState } from './guard-cross-project-write-state.m
 import type { Prelude } from './guard-cross-project-write-types.mts';
 import { HOME, INTERPRETER_VALUE_OPTIONS, expandTilde, nearestRepoRoot, recordKind, sqliteTarget } from './guard-cross-project-write-helpers.mts';
 import { allowed, judgeRemoval, memoryBlock, otherProjectName, pluginBlock, pluginTree, recordAt, recordBlock, seatRefusal, staleLocalBlock } from './guard-cross-project-write-plugin.mts';
-import { INTERPRETER_PATH_WHAT, INTERPRETER_VERB, SQLITE_VERB, SQLITE_WRITE_WHAT, argvOf, askRead, blockCall, interpreterFamily, interpreterPaths, readAsked, readHalfOff, readHitsOf, shellReadHits, toolOwnedPath } from './guard-cross-project-write-reads.mts';
+import { INTERPRETER_PATH_WHAT, INTERPRETER_VERB, SQLITE_VERB, SQLITE_WRITE_WHAT, argvOf, askRead, blockCall, denyRoots, denyScope, interpreterFamily, interpreterPaths, readAsked, readHalfOff, readHitsOf, shellReadHits, toolOwnedPath } from './guard-cross-project-write-reads.mts';
 import { inside, memberMemory, realish, workspaceTop } from './guard-cross-project-write-roots.mts';
 
 const ENTRY_FILE = fileURLToPath(new URL('./guard-cross-project-write.js', import.meta.url));
@@ -185,6 +185,7 @@ try { ({ resolveOn: guardCrossProjectWriteState.resolveOn, nativePath: guardCros
 // of CPU on Windows, where each of those calls is slow (2.1.7, the windows-2025 job). Nothing on disk changes while
 // the hook judges a command that has not run.
 guardCrossProjectWriteState.realishSeen = new Map();
+guardCrossProjectWriteState.linkHere = new Map(); // a link-only target's own place, for that target's judgement alone
 guardCrossProjectWriteState.realExisting = new Map(); // a folder -> its real path, or null when it does not exist
 guardCrossProjectWriteState.ROOT = real(root);
 
@@ -348,6 +349,8 @@ guardCrossProjectWriteState.memoryKeyList = undefined;
 // folder opens nothing, as a plugin root that holds it does not, and neither does one that holds an account dir's `projects/`
 // (the account folder itself): other projects' transcripts and memory stay behind their own ask.
 guardCrossProjectWriteState.grantedDirList = undefined;
+// The `Edit(...)` deny rules and the granted folders of the project's settings files, read once and only for a write past the project (denyAsk).
+guardCrossProjectWriteState.denyRead = undefined;
 if (crossRead && guardCrossProjectWriteState.tool !== undefined && crossRead.READ_TOOLS.has(guardCrossProjectWriteState.tool)) {
   if (readHalfOff()) process.exit(0);
   const hits = readHitsOf();
@@ -385,6 +388,7 @@ if (FS_WRITE_TOOL.test(String(guardCrossProjectWriteState.tool || ''))) {
     const abs = resolveTarget(expandTilde(p));
     if (!guardCrossProjectWriteState.PLUGIN_ONLY && recordAt(abs, kind)) recordBlock(what, p);
     if (kind === 'remove') judgeRemoval(abs, what, p);
+    denyAsk(abs, what);
     if (!allowed(abs)) block(what, p, abs);
   }
   process.exit(0);
@@ -414,11 +418,56 @@ guardCrossProjectWriteState.anchorAt = (index: number) => guardCrossProjectWrite
 if (!readHalfOff()) {
   try { const found = shellReadHits(); if (found.length) guardCrossProjectWriteState.readHits = found; } catch { /* the read half fails open */ }
 }
+// ITEM 9: a shell or filesystem-server write into a folder an `Edit(...)` deny rule names ASKS. The rule stops only Claude's edit
+// tools, and under acceptEdits a shell `cp` or `mv` runs unasked; the guard lets a joined child write in the workspace by design.
+// The Write / Edit tools' route has no call here: the spec (item 9) leaves it to Claude Code's own deny rule, which refuses those tools.
+// An ask through blockCall, never a block: the user may mean the write. The target is judged by its real path, so a link or a
+// junction on the way lands in the store it points at; a write whose real path is in the project reads no file; a member's memory
+// is the guard's own refusal (block -> memoryBlock). A git path target `covers` its subtree: one at or above a rule's folder asks too. A settings file that cannot be parsed asks only for a write into a workspace
+// member's folder or a granted folder (denyScope), never under an allow root; a missing, empty or whitespace-only one asks nothing.
+function denyAsk(abs: string, what: string, covers = false): void {
+  if (guardCrossProjectWriteState.PLUGIN_ONLY) return;
+  const t = realish(abs);
+  if (inside(t, guardCrossProjectWriteState.ROOT) || memberMemory(t)) return;
+  guardCrossProjectWriteState.denyRead ??= denyRoots(guardCrossProjectWriteState.ROOT, CONFIG_DIR);
+  const { roots, granted, unreadable } = guardCrossProjectWriteState.denyRead;
+  // `covers`: a git path (`restore .`) writes everything under it, so a folder it holds that a rule names is written too
+  const hit = roots.find((r) => inside(t, r.dir) || (covers && inside(r.dir, t)));
+  if (hit) {
+    global.BLOCK_DETAIL = { branch: 'deny-rule' };
+    blockCall(guardCrossProjectWriteState.payload, 'critical',
+      `Asking: ${what} writes into ${hit.dir}, which ${hit.rule} in ${hit.file} keeps from Claude's edit tools; a shell copy or move is not stopped by that rule - approve only if you meant this write.`);
+  }
+  if (unreadable !== null && denyScope(t, granted)) {
+    global.BLOCK_DETAIL = { branch: 'deny-unreadable' };
+    blockCall(guardCrossProjectWriteState.payload, 'critical',
+      `Asking: ${what} writes into ${t}, and ${unreadable} could not be read or parsed, so its Edit deny rules are unchecked - fix the file, or approve only if you meant this write.`);
+  }
+}
 // Judge one path token found at `index` in the command: only a token that can land out of tree
 // is resolved at all - an explicitly out-of-tree spelling (absolute, ~-rooted, reaching up with
 // `..`), or any relative path once a `cd` has moved the anchor. A bare relative path with the
 // anchor still at the project root is this project's own file - the case that must never block.
-function judge(rawIn: string, index: number, what: string, verb?: string) {
+// A command that only REMOVES or REPLACES a link (rm, unlink, `ln -n`/`-h`/`-T` onto a link, which replaces the link itself) touches
+// the link, never what it points at. A plain `ln` onto a link writes through it, so it keeps the target's real path.
+const TRAILING_SLASH = /[\\/]\.?$/;
+const LN_NO_DEREFERENCE = /^(?:-[A-Za-z]*[nhT][A-Za-z]*|--no-dereference|--no-target-directory)$/;
+const linkOnly = (verb: string | undefined, argv: string[] | undefined): boolean => verb === 'rm' || verb === 'unlink' || (verb === 'ln' && (argv ?? []).some((word) => LN_NO_DEREFERENCE.test(word)));
+// The link is judged where it LIVES: its folder resolved, its own name kept. The place goes to `linkHere`, which realish reads first and
+// `judge` empties after each target - never into the shared cache, so a later write through the same link in the command is judged by
+// its real path (`ln -sfn <store> lnk && cp x lnk/`, `false && rm lnk; cp x lnk/`).
+function seedLinkAt(abs: string): void {
+  let link = false;
+  try { link = fs.lstatSync(abs).isSymbolicLink(); } catch { link = false; }
+  if (!link) return;
+  const at = path.join(realish(path.dirname(abs)), path.basename(abs));
+  guardCrossProjectWriteState.linkHere.set(abs, at);
+  guardCrossProjectWriteState.linkHere.set(at, at);
+}
+function judge(rawIn: string, index: number, what: string, verb?: string, argv?: string[], covers = false) {
+  try { judgeTarget(rawIn, index, what, verb, argv, covers); } finally { guardCrossProjectWriteState.linkHere.clear(); }
+}
+function judgeTarget(rawIn: string, index: number, what: string, verb?: string, argv?: string[], covers = false) {
   const raw = guardCrossProjectWriteState.scan.expandVars(rawIn, index);
   if (guardCrossProjectWriteState.isVar(raw)) return; // an unexpanded variable - cannot judge, don't guess
   const base = guardCrossProjectWriteState.anchorAt(index);
@@ -432,6 +481,11 @@ function judge(rawIn: string, index: number, what: string, verb?: string) {
   if (!explicit && base === guardCrossProjectWriteState.ROOT) {
     // this project's own file - unless a transcript sits in the project, or the project in the config dir's records
     if (!guardCrossProjectWriteState.PLUGIN_ONLY && RECORDS_NEAR_ROOT && recordAt(resolveTarget(guardCrossProjectWriteState.nativePath(raw), guardCrossProjectWriteState.ROOT), recordKind(what, verb))) recordBlock(what, raw);
+    // ...but a link of the project's own can lead into a member's store or memory: judged by its real path (a plain file in the project reads no file).
+    const target = resolveTarget(guardCrossProjectWriteState.nativePath(raw), guardCrossProjectWriteState.ROOT);
+    if (linkOnly(verb, argv) && !TRAILING_SLASH.test(raw)) seedLinkAt(target);
+    denyAsk(target, what, covers);
+    if (!guardCrossProjectWriteState.PLUGIN_ONLY && memberMemory(realish(target))) block(what, raw, target);
     return;
   }
   const expanded = guardCrossProjectWriteState.nativePath(expandTilde(raw));
@@ -441,15 +495,7 @@ function judge(rawIn: string, index: number, what: string, verb?: string) {
   // of the session's own scratch link to a sibling repo was blocked as a write into that repo, and the denial offered to
   // open the sibling). The link is judged where it LIVES - its folder resolved, its own name kept - unless a trailing
   // slash makes the shell follow it. Seeded into realish's cache, so the verdict and a denial's names read the same path.
-  if (verb === 'rm' && !/[\\/]\.?$/.test(raw)) {
-    let link = false;
-    try { link = fs.lstatSync(abs).isSymbolicLink(); } catch { link = false; }
-    if (link) {
-      const at = path.join(realish(path.dirname(abs)), path.basename(abs));
-      guardCrossProjectWriteState.realishSeen.set(abs, at);
-      guardCrossProjectWriteState.realishSeen.set(at, at);
-    }
-  }
+  if (linkOnly(verb, argv) && !TRAILING_SLASH.test(raw)) seedLinkAt(abs);
   // A target whose own leading segment is a GLOB names no project, and the denial then built its
   // remedy out of the fabricated name - 'finish YOUR side against the current behaviour of `*`'.
   // Nothing can be handed off to a repo that cannot be named, so this passes rather than blocks. Asked only of a write
@@ -457,6 +503,7 @@ function judge(rawIn: string, index: number, what: string, verb?: string) {
   // chain of cd steps most of its time on Windows (2.1.7).
   if (!guardCrossProjectWriteState.PLUGIN_ONLY && recordAt(abs, recordKind(what, verb))) recordBlock(what, explicit ? raw : abs);
   if (recordKind(what, verb) === 'remove') judgeRemoval(abs, what, explicit ? raw : abs);
+  denyAsk(abs, what, covers);
   if (allowed(abs)) return;
   // ...unless the glob can reach a member's memory (R072), which block() names.
   if (/[*?\[]/.test(otherProjectName(abs)) && !memberMemory(realish(abs))) return;
@@ -500,7 +547,7 @@ function judgeDatabaseAndInterpreterCalls() {
 // that resolves inside the project - the overwhelming majority, relative paths included - never
 // reaches the check, so the false-positive surface is limited to commands genuinely writing out
 // of tree. The interpreter-script writes come last, as a literal path only.
-for (const t of guardCrossProjectWriteState.scan.targets) judge(t.raw, t.index, t.what, t.verb);
+for (const t of guardCrossProjectWriteState.scan.targets) judge(t.raw, t.index, t.what, t.verb, t.argv, t.covers);
 
 // A bare `git <mutating>` after a `cd` out of tree writes THAT checkout - the same event as
 // `git -C <dir>`, spelled the way a session actually spells it (reproduced: passed).

@@ -341,6 +341,8 @@ if (ctx.payload.hook_event_name === 'Stop') {
   // per run marker, and the AUTO_CONTINUE_CAP-th Stop passes with one `auto-continue-cap` row (audit 2026-10-14 HK05, the
   // user's ruling: 50); a new marker counts from 0 again.
   const autoStamp = ctx.payload.agent_id ? null : ctx.stampOf(ctx.payload);
+  // a live auto-run stamp for this session, no typed stop and no plugin walk: the holds then say decide or park, never ask (D1.3)
+  const autoHolds = (): boolean => !!(autoStamp && autoStamp.live && autoStamp.session && /^AUTO\b/.test(autoStamp.first)) && !runStoppedNow(ctx, ctx.payload) && !ctx.pluginWalk(ctx.payload);
   const autoMarker = autoStamp && autoStamp.live && autoStamp.session && /^AUTO\b/.test(autoStamp.first) ? ctx.runMarkerOf(ctx.payload) : null;
   let markerStat = null;
   try { markerStat = autoMarker ? fs.statSync(autoMarker) : null; } catch { markerStat = null; }
@@ -380,10 +382,10 @@ if (ctx.payload.hook_event_name === 'Stop') {
   }
   stopRun11(ctx, answeredReadOnly, openQuestion);
   if (ctx.doneClose && !proseAsk(ctx, ctx.tail)) {
-    stopRun12(ctx);
+    stopRun12(ctx, autoHolds());
     process.exit(2); // guard-ask: Stop hold
   }
-  stopRun13(ctx);
+  stopRun13(ctx, autoHolds());
   process.exit(2); // guard-ask: Stop hold
 }
 
@@ -450,6 +452,12 @@ if (ctx.payload.tool_name === 'AskUserQuestion') {
       // would leave with one option, or any reason with no mechanical fix, still denies once below.
       if (ctx.fixesInPlace) {
         askRun5(ctx, notes);
+      } else if (ctx.blindAgain && ctx.blind) {
+        // D5.6: the re-send over a diff the chat still has not shown - the blind reason alone, its in-flight note kept
+        askRun6(ctx);
+        blockCall(ctx.payload, 'route', `Blocked: this AskUserQuestion carries ${ctx.reasons.join('; ')}, and this is its re-send.${ctx.autoAskWaits ? ' This ask waits for the user. Their answer is their own: never report it as an auto-run pick.' : ''}`
+          + ` The user answers on what the chat SHOWS: put ${ctx.blind.noun ? `the ${ctx.blind.noun}` : 'what the ask names'} in your reply text first (the stages, the draft as it will be posted, the edit made), then re-send this same ask unchanged. If your reply already shows it (this hook reads a transcript that can lag the message in flight) or it sits in a file the user has open, re-send the ask unchanged now - a third send goes out.\n`,
+          'show what the ask names in your reply text, then re-send the AskUserQuestion');
       } else if (ctx.first && (ctx.mechanical || ctx.typeIntoOther || ctx.unmarked || ctx.misMarked || ctx.newCycle || ctx.blind || ctx.noReview)) {
         askRun6(ctx);
         blockCall(ctx.payload, 'route', `Blocked: this AskUserQuestion carries ${ctx.reasons.join('; ')}.${ctx.autoAskWaits ? ' This ask waits for the user. Their answer is their own: never report it as an auto-run pick.' : ''}`

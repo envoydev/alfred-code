@@ -101,6 +101,17 @@ export function askRun4(ctx: StopContractContext): void {
   ctx.mechanical = ctx.voice.length || ctx.numbers || ctx.compactFresh || ctx.pointsAbove2 || ctx.dropHandoff;
   ctx.fixesInPlace = ctx.mechanical && !ctx.tooFew && !(ctx.typeIntoOther || ctx.unmarked || ctx.misMarked || ctx.newCycle || ctx.blind || ctx.noReview);
   if (!ctx.fixesInPlace) spend();
+  // D5.6: the blind verdict counts twice. The re-send of an approval ask over a diff the chat still has not shown is denied once
+  // more (an exclusive second marker per ask text), then passes - never a loop. A marker that cannot be written denies nothing.
+  ctx.blindAgain = false;
+  if (!ctx.first && ctx.blind) {
+    const again = `${ctx.envOf(process.env, 'HOOK_LOG_DIR') || os.tmpdir()}/guard-stop-askblind2-${String(ctx.payload.session_id || 'nosession').replace(/[^\w.-]/g, '_')}-${key}.denied`;
+    try { fs.writeFileSync(again, '', { flag: 'wx' }); ctx.blindAgain = true; } catch (e) {
+      if (codeOf(e) !== 'EEXIST') {
+        try { fs.writeFileSync(path.join(os.tmpdir(), path.basename(again)), '', { flag: 'wx' }); ctx.blindAgain = true; } catch { /* spent or unwritable: the ask goes out */ }
+      }
+    }
+  }
 }
 
 export function askRun5(ctx: StopContractContext, notes: any[]): void {
@@ -115,6 +126,13 @@ export function askRun5(ctx: StopContractContext, notes: any[]): void {
 }
 
 export function askRun6(ctx: StopContractContext): void {
+  if (ctx.blindAgain && ctx.blind) {
+    // D5.6: the re-send is denied for the blind reason alone
+    ctx.reasons = [`${ctx.blind.pointer ? 'a pointer at' : 'an approval of'} ${ctx.blind.noun ? `the ${ctx.blind.noun}` : 'something'} ${ctx.blind.pointer ? 'above that ' : ''}the chat has not shown since the user's last message`];
+    global.BLOCK_DETAIL = { branch: 'ask-voice', blind: true, blindAgain: true };
+    ctx.denied = true;
+    return;
+  }
   ctx.reasons = [...ctx.voice];
   if (ctx.compactFresh) ctx.reasons.push(`a fresh-session option, while this session compacts instead (${ctx.COMPACT_WHY})`);
   if (ctx.noReview) ctx.reasons.push(ctx.noReview.from === 'text' ? 'a small solve-task close whose `Result:` line has no `review:` field'

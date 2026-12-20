@@ -109,7 +109,7 @@ import * as ws from './install/workspace.mts';
 import type { Migration, Settings, Renamed, Inventory } from './update-preflight-types.mts';
 import { arg, readJson } from './update-preflight-io.mts';
 import { policyRevLine, newItemLines } from './update-preflight-new.mts';
-import { changedClasses, TRUNCATED_LINE_RE, NOT_COUNTED_CHANGED_LINE, changedHere, spansMultipleReleases } from './update-preflight-changes.mts';
+import { changedClasses, TRUNCATED_LINE_RE, NOT_COUNTED_CHANGED_LINE, UNKNOWN_CHANGED_LINE, COMPARE_NO_STAMP_EXIT, changedHere, spansMultipleReleases } from './update-preflight-changes.mts';
 
 
 // The thin entry a user's Node starts by path: the command runs only when it is the process's entry, never on an import.
@@ -197,6 +197,18 @@ const SESSION_CHANGED = [
 // step-7 grep nor this mode carried a prune line). One `renamed:` and one `pruned:` row, pasted verbatim.
 const RENAMED_LINE = /(?:^|\s)renamed: (skill|agent|rule|hook|mcp|plugin) (\S+) -> (\S+)/;
 const PRUNED_LINE = /(?:^|\s)(skill|agent|rule|hook|mcp|plugin) pruned(?: \([^)]*\))?(?: \[[a-z]+\])?: (\S+)/;
+// A retired copy the stamp does not record, kept as the project's own: the installer's `!! <kind> kept: <name> - retired upstream, but the stamp does not record it ...` line (alfred-code-copy.mts UNRECORDED_RETIRED).
+const RETIRED_KEPT_LINE = /!! (skill|agent|rule|hook) kept: (\S+) - retired upstream, but the stamp does not record it/;
+function retiredKeptLine(text: string): string
+{
+    const names = new Set<string>();
+    for (const line of text.split('\n'))
+    {
+        const m = RETIRED_KEPT_LINE.exec(line);
+        if (m) names.add(`${m[1]} ${m[2]}`);
+    }
+    return names.size ? `retired-kept: ${names.size} - ${[...names].join(', ')}` : 'retired-kept: none';
+}
 function tallyLine(label: string, text: string, re: RegExp, named: boolean): string
 {
     const byKind = new Map();
@@ -223,6 +235,9 @@ function runLogMode(logFile: string): void
     for (const l of warnLines) console.log(`warn: ${l.trim()}`);
     console.log(tallyLine('renamed', text, RENAMED_LINE, false));
     console.log(tallyLine('pruned', text, PRUNED_LINE, true));
+    console.log(retiredKeptLine(text));
+    // Every `!!` line is a thing the user still has to act on: the close says so and does not call the run finished.
+    console.log(`owed: ${warnLines.length}`);
     const changed = SESSION_CHANGED.some((re) => re.test(text));
     const given = String(arg('--running') || '').trim();
     const running = !given || given === '?' ? '' : /^v?\d+\.\d+\.\d+/.test(given) ? `v${given.replace(/^v/, '')}` : versionTag(given);
@@ -388,7 +403,7 @@ function main(): void
         ledgerEnv: path.resolve(routeDir) === path.resolve(claudeDir) ? ledgerEnvOf(stampFile) : null,
     });
     // A compare cut at the cap lists part of the release, so a count read from it would claim the rest is zero.
-    console.log(lines.some((line) => TRUNCATED_LINE_RE.test(line)) ? NOT_COUNTED_CHANGED_LINE
+    console.log(res.status === COMPARE_NO_STAMP_EXIT ? UNKNOWN_CHANGED_LINE : lines.some((line) => TRUNCATED_LINE_RE.test(line)) ? NOT_COUNTED_CHANGED_LINE
         : `changed: skills=${c.skills} agents=${c.agents} rules=${c.rules} hooks=${c.hooks} template=${c.template ? 'yes' : 'no'}`);
     console.log(changedHere(lines, { claudeDir, stampFile, settings: layered || settings, routes }));
     console.log(`validate: ${spansMultipleReleases(lines.find(l => l.startsWith('version: '))) ? 'yes' : 'no'}`);

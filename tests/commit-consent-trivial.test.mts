@@ -55,6 +55,15 @@ test("'commit it' at the end of a 2,000-char message lets it through", () => {
 });
 test("'do not commit yet' alone meets the commit ask", () => { meetsAsk([typed('do not commit yet')]); });
 test("an answered 'Commit now (Recommended)' lets it through", () => { passes([picked('Commit now (Recommended)')]); });
+// Fix round 2 (task 1 of the kg-findings plan): an answer a hook gave (auto-run's own pick, `source: hook`) is nobody's word. Only a person's pick
+// is consent, as quoteTyped and answeredWaiver already read it; a row with no source (an older client) reads as no person, the closed side.
+const pickedBy = (label: string, source: string | null, at = '10:01:00') => JSON.stringify({ type: 'user', timestamp: `2026-11-27T${at}Z`, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'u1', content: 'answered' }] }, ...userPick(source), toolUseResult: { answers: { 'Commit the change?': label } } });
+test("an answered 'Yes (Recommended)' given by a hook is no consent; the same pick by a person is", () => {
+  meetsAsk([pickedBy('Yes (Recommended)', 'hook')]);
+  meetsAsk([pickedBy('Commit now (Recommended)', 'hook')]);
+  passes([pickedBy('Yes (Recommended)', 'user_temporary')]);
+});
+test('an answer row naming no source is no person\'s word (the fail direction is closed)', () => { meetsAsk([pickedBy('Yes (Recommended)', null)]); });
 test("an answered 'Leave the change uncommitted' meets the commit ask", () => { meetsAsk([picked('Leave the change uncommitted')]); });
 test("an answered 'Fix all, one more round' meets the commit ask", () => { meetsAsk([picked('Fix all, one more round')]); });
 // a repo one commit ahead of its remote: a `git push` has something to publish

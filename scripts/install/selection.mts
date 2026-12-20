@@ -26,7 +26,7 @@
 export { GENERATED_RULES, GENERATED_FILES, RULE_EXCLUDE, HOOK_EXCLUDE } from './selection-constants.mts';
 export { CATEGORY, parseSelection, LOCKED_HOOKS, applySelection, renderPlan, addLines, closeLines, closeSelection, dropLines } from './selection-lines.mts';
 export { deriveFromDisk, hasInstall, adoptHooks, adoptAlways, readBack } from './selection-readback.mts';
-export { FORMER_PLUGINS, dropFormerPicks, renamedTo, renameLines, renamePicked, renameDeny } from './selection-renames.mts';
+export { FORMER_PLUGINS, dropFormerPicks, renamedTo, flushOwed, renameLines, renamePicked, renameDeny } from './selection-renames.mts';
 export { awarenessDocs, instructionFiles, generatedRules, moveGeneratedRules, respellDocsRoot, respellOwnPlan, foreignRefFiles, respellOwnApply, respellRenamed, respellRosterSeats } from './selection-respell.mts';
 export { planInventory, itemScopes, leftOut, droppedEntries, lockedLines } from './selection-inventory.mts';
 export type { PluginRow, FullLists, ClosureLayer, Manifest, StackNames, Dirent, Picked, Renamed, RenameOptions, DenyOptions, Settings, PlanRow, ReadBack } from './selection-types.mts';

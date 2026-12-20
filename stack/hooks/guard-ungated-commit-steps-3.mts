@@ -19,7 +19,7 @@ const require = createRequire(import.meta.url);
 export function changedSince(ctx: UngatedCommitContext, at: number, publish = false): string[] {
   const out: string[] = [];
   if (ctx.commitMatch) {
-    const set = commitSet(ctx);
+    const set = commitSetFromBar(ctx);
     let top = set.top;
     try { top = fs.realpathSync.native(set.top); } catch { /* the path as git gave it */ }
     for (const rel of [...set.tracked.keys(), ...set.untracked]) {
@@ -41,7 +41,7 @@ export function changedSince(ctx: UngatedCommitContext, at: number, publish = fa
 // `pushTargets` drops a `refs/tags/` source, so those are read from the same `pushPositionals` words; `--tags` and `--mirror` add every
 // tag. A push the reader could not read, or one hidden in a substitution, sends every local branch and tag. Without the wip helper the
 // sources cannot be read: that throws, and the caller refuses the receipt as unmeasured.
-function sentSources(ctx: UngatedCommitContext): { branches: boolean, tags: boolean, revs: string[] } {
+export function sentSources(ctx: UngatedCommitContext): { branches: boolean, tags: boolean, revs: string[] } {
   const pushes = ctx.calls.filter((c) => c.sub === 'push');
   if (!ctx.publishMatch || !ctx.publishMatch.git) return { branches: false, tags: false, revs: ['HEAD'] };
   if (ctx.publishMatch.hidden || !pushes.length || pushes.some((c) => c.opaque)) return { branches: true, tags: true, revs: ['HEAD'] };
@@ -94,7 +94,7 @@ export function sentSince(ctx: UngatedCommitContext, at: number): string[] {
 }
 
 export function editedAfterReview(ctx: UngatedCommitContext) {
-  const set = commitSet(ctx);
+  const set = commitSetFromBar(ctx);
   let top = set.top;
   try { top = fs.realpathSync.native(set.top); } catch { /* the path as git gave it */ }
   const reviews = timedCodeReviews(ctx);
@@ -139,7 +139,7 @@ export function stagedIndex(ctx: UngatedCommitContext, top: string): Map<string,
   let names: string[] = [];
   // A listing that failed without a timeout is no 'nothing staged': the memo is marked `unlisted` and stagedBlob reads each path by itself, as it did before.
   try { names = run(['diff', '--cached', '--name-only', '--no-renames', '-z']).toString('utf8').split('\0').filter(Boolean); } catch (e) { if (ctx.gitTimedOut(e)) throw e; memo.set(top, { count: 0, blobs, unlisted: true }); return blobs; }
-  const own = (rel: string): Buffer | null => { try { return run(['cat-file', 'blob', `:0:${rel}`]); } catch (e) { if (ctx.gitTimedOut(e)) throw e; return null; } };
+  const own = (rel: string): Buffer | null => { try { return run(['cat-file', 'blob', `:0:${rel}`]); } catch (e) { if (ctx.gitTimedOut(e)) throw e; return removedOrThrow(run, rel, e); } };
   const lined = names.filter((n) => !/[\r\n]/.test(n));
   for (const rel of names) if (/[\r\n]/.test(rel)) blobs.set(rel, own(rel));
   if (lined.length) {
@@ -184,7 +184,15 @@ function stagedBlob(ctx: UngatedCommitContext, top: string, rel: string): Buffer
 function stagedBlobOwn(ctx: UngatedCommitContext, top: string, rel: string): Buffer | null {
   const run = (args: string[]) => execFileSync(...ctx.gitSafe(args, { cwd: top, timeout: ctx.gitTimeout(), maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }));
   try { run(['diff', '--cached', '--quiet', '--', `:(literal)${rel}`]); return null; } catch (e) { if (ctx.gitTimedOut(e)) throw e; /* the index stages a version */ }
-  try { return run(['cat-file', 'blob', `:0:${rel}`]); } catch (e) { if (ctx.gitTimedOut(e)) throw e; return null; }
+  try { return run(['cat-file', 'blob', `:0:${rel}`]); } catch (e) { if (ctx.gitTimedOut(e)) throw e; return removedOrThrow(run, rel, e); }
+}
+// A `cat-file blob` that failed without a timeout is a staged removal only where the index holds no entry for the path. An entry it holds and
+// git could not read is no removal: reading it as one dropped the staged version from the review check, so a file whose tree text a
+// review saw passed with an unreviewed version staged. That throws (the caller refuses the call as unmeasured); a listing that fails
+// throws too.
+function removedOrThrow(run: (args: string[]) => Buffer, rel: string, failed: unknown): null {
+  if (run(['ls-files', '--stage', '-z', '--', `:(literal)${rel}`]).length) throw failed;
+  return null;
 }
 
 // The refusal once the staged read finished and the budget ran out later: reading the index again repeats the same cost, so
@@ -417,14 +425,21 @@ export function measure(ctx: UngatedCommitContext, scope: Scope | null, base = '
 // moves the index some other way - `git rm`, `git mv`, `git stash pop`, ...), and when named paths resolve to
 // nothing while the tree is dirty - a set the guard could not place, never an empty commit. An unborn HEAD throws, as
 // `git diff HEAD` always did. Its callers each meet that throw their own way: judgeReceipt's answered: check refuses the receipt,
-// the count checks and the receipt-mtime check read nothing, batchProblem keeps the commits alone, and barSet measures the first commit against the empty tree (`barBase`);
-// editedAfterReview and changedSince read the same set, and the throw reaches their callers.
+// the count checks and the receipt-mtime check refuse the act as unmeasured, batchProblem keeps the commits alone, and barSet measures the first commit against the empty tree (`barBase`);
+// editedAfterReview and changedSince read it through `commitSetFromBar`, which measures an unborn HEAD against the empty tree, so only another git failure reaches their callers.
 // A command with no commit in it measures the whole tree here, though no publish check asks it to.
 export function commitSet(ctx: UngatedCommitContext) {
   if (ctx.commitSetCache) return ctx.commitSetCache;
   git(ctx, 'rev-parse --verify -q HEAD');
   ctx.commitSetCache = commitSetOn(ctx, 'HEAD');
   return ctx.commitSetCache;
+}
+
+// `commitSet` where HEAD exists, and the set read off the empty tree while the repository holds no commit, as the bar reads it. Any other
+// git failure (a timeout included) throws as `barBase` does, so the caller leaves the call unmeasured and refuses it.
+export function commitSetFromBar(ctx: UngatedCommitContext): CommitSet {
+  const base = barBase(ctx);
+  return base === 'HEAD' ? commitSet(ctx) : commitSetOn(ctx, base);
 }
 
 // What the commit bar measures against: HEAD, or - while the repository holds no commit yet - the empty tree, so a first
@@ -434,6 +449,11 @@ export function barBase(ctx: UngatedCommitContext): string {
   try { git(ctx, 'rev-parse --verify -q HEAD'); return 'HEAD'; } catch (e) {
     if (ctx.gitTimedOut(e) || !ctx.gitTop) throw e;
   }
+  return emptyTree(ctx);
+}
+
+// The empty tree's id in this repository's object format (sha1 or sha256). Throws like `barBase`: the caller refuses the call as unmeasured.
+export function emptyTree(ctx: UngatedCommitContext): string {
   return execFileSync(...ctx.gitSafe(['hash-object', '-t', 'tree', '--stdin'], { cwd: ctx.root, input: '', timeout: ctx.gitTimeout(), stdio: ['pipe', 'pipe', 'ignore'] })).toString().trim();
 }
 

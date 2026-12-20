@@ -4,12 +4,31 @@ import fs from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import type { BarSet, CommitMatch, ReceiptOpts, Verdict } from './guard-ungated-commit-types.mts';
-import { CONSENT_QUOTE_CAP, FOREIGN_HINT, MAX_RECEIPT_AGE_MS, QUOTED, SHA_RE, WAIVER_WORDS, consentIn, foreignQuote, prelude, proseOnly, receiptRoute } from './guard-ungated-commit-receipts.mts';
+import { CONSENT_QUOTE_CAP, EMPTY_TREE_IDS, FOREIGN_HINT, MAX_RECEIPT_AGE_MS, QUOTED, SHA_RE, WAIVER_WORDS, consentIn, foreignQuote, prelude, proseOnly, receiptRoute } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { transcriptScan, isOwnOptionLabel, answerHint, answeredWaiver, answeredAt, reviewsNotRun, codeReviewRan, lastCodeReviewMs, laterReviewsNotCounted } from './guard-ungated-commit-steps-2.mts';
-import { git, receiptRead, receiptWrite, quoteTyped, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
-import { changedSince, editedAfterReview, batchProblem, receiptOpts, sessionStartMs, commitScope, commitSet, commitSetOn, barBase } from './guard-ungated-commit-steps-3.mts';
+import { git, layoutOf, receiptRead, receiptWrite, quoteTyped, reviewsNamed } from './guard-ungated-commit-steps-1.mts';
+import { changedSince, editedAfterReview, batchProblem, receiptOpts, sessionStartMs, commitScope, commitSet, commitSetOn, barBase, emptyTree } from './guard-ungated-commit-steps-3.mts';
 import { findingsProblem } from './guard-ungated-commit-findings.mts';
+
+// A first-commit receipt names the branch it was written for (`unborn-branch:`), since `git checkout --orphan` brings the
+// empty-tree head: back on another branch. A receipt with no such line comes from an older writer: it holds only while the
+// repository has no ref with a commit. Each failed read refuses, naming the read; a timeout is the gate's refusal.
+const unbornGit = (ctx: UngatedCommitContext, args: string[]): string => execFileSync(...ctx.gitSafe(args, { cwd: ctx.root, timeout: ctx.gitTimeout(), stdio: ['ignore', 'pipe', 'ignore'] })).toString().trim();
+function unbornBranchProblem(ctx: UngatedCommitContext, named: string | null): string | null {
+  let now = '';
+  try { now = unbornGit(ctx, ['symbolic-ref', '--short', 'HEAD']); } catch (e) { if (ctx.gitTimedOut(e)) throw e; now = ''; }
+  if (!now) return 'the branch HEAD names could not be read (git symbolic-ref --short HEAD failed) - the first-commit receipt cannot be matched to it';
+  if (named !== null) {
+    return named.trim() === now ? null : `unborn-branch: ${named.trim()} is not the branch HEAD names now (${now}) - this receipt was written for another first commit; write it again with scripts/receipt.js`;
+  }
+  let refs = '';
+  try { refs = unbornGit(ctx, ['for-each-ref', '--count=1', 'refs/']); } catch (e) {
+    if (ctx.gitTimedOut(e)) throw e;
+    return 'the refs could not be read (git for-each-ref failed) - a receipt with no unborn-branch: line cannot be matched to this first commit';
+  }
+  return refs ? 'this receipt carries no unborn-branch: line and the repository already holds a commit - write the receipt again with scripts/receipt.js; if this refusal repeats, run /alfred-code:update to refresh the habits-commit-checkpoint skill' : null;
+}
 
 // One judge, two routes. The receipt written as its own file and the receipt written inside the
 // same command as the act are the SAME document, so they answer to the same contract - otherwise
@@ -127,13 +146,18 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   try { realHead = git(ctx, 'rev-parse HEAD'); } catch (e) {
     if (ctx.gitTimedOut(e)) throw e;
     realHead = '';
-    try { const base = barBase(ctx); if (base !== 'HEAD') unborn = base; } catch (e2) { if (ctx.gitTimedOut(e2)) throw e2; unborn = ''; }
+    // A failure other than a timeout leaves the first commit unmeasured: refuse it, never read it as a born HEAD (the head, branch and count checks below would be skipped).
+    try { const base = barBase(ctx); if (base !== 'HEAD') unborn = base; } catch (e2) {
+      if (ctx.gitTimedOut(e2)) throw e2;
+      r.problem = 'the empty tree this first commit is measured against could not be read here (git failed) - the receipt cannot be matched to this commit; run the commit again, and if this refusal repeats, check that git runs in this repository';
+      return r;
+    }
   }
   // what a commit takes in, measured against HEAD, or against the empty tree on an unborn HEAD
   const takenIn = () => (unborn ? commitSetOn(ctx, unborn) : commitSet(ctx));
-  // The sha is the first 7-40 hex WORD on the line, lower-cased: stripping every other character read `head: unknown`
+  // The sha is the first 7-64 hex WORD (40 in sha1, 64 in sha256) on the line, lower-cased: stripping every other character read `head: unknown`
   // as no sha at all (it passed), and `head: <sha> (main)` or an upper-case sha as a different one (audit 2026-10-08).
-  const h = ((/\b[0-9a-f]{7,40}\b/i.exec(head) || [''])[0]).toLowerCase();
+  const h = ((/\b[0-9a-f]{7,64}\b/i.exec(head) || [''])[0]).toLowerCase();
   if (!h) {
     r.problem = `head: ${head.slice(0, 40)} names no commit sha - write the output of git rev-parse HEAD`;
     return r;
@@ -142,6 +166,10 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   if (unborn && !unborn.startsWith(h)) {
     r.problem = `head: ${head} is not the empty tree (${unborn.slice(0, 12)}) this repo's first commit is measured against - the repository holds no commit yet, so write head: with scripts/receipt.js`;
     return r;
+  }
+  if (unborn) {
+    const branchProblem = unbornBranchProblem(ctx, field('unborn-branch'));
+    if (branchProblem) { r.problem = branchProblem; return r; }
   }
   if (realHead && !realHead.startsWith(h) && !h.startsWith(realHead)) {
     // One receipt covers a reviewed BATCH (habits-commit-checkpoint: clear it 'after the LAST commit'): commit 1 moves
@@ -166,7 +194,12 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   if (claimed) {
     let actual = 0;
     let opaque = '';
-    try { const cs = takenIn(); actual = cs.count; opaque = cs.opaqueWord || ''; } catch (e) { if (ctx.gitTimedOut(e)) throw e; actual = 0; }
+    try { const cs = takenIn(); actual = cs.count; opaque = cs.opaqueWord || ''; } catch (e) {
+      // A timeout refuses the act through the caller. Any other failure (a buffer past its cap, a missing object, exit 128) leaves the count unmeasured: refuse, never skip the over-count check.
+      if (ctx.gitTimedOut(e)) throw e;
+      r.problem = 'the files this commit takes in could not be measured here - git failed, so the spec: count cannot be held to them; run the commit again, and if this refusal repeats, check that git runs in this repository';
+      return r;
+    }
     if (actual && Number(claimed[1]) < actual) {
       // U26c: a path word built when the command runs (`${=G1}`, `$F`) cannot be read here, so the count is the whole tree
       const how = opaque ? ` - \`${opaque.slice(0, 60)}\` is built when the command runs, so the gate counts the whole uncommitted tree; name the paths literally`
@@ -210,7 +243,11 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
     const secOver = /\bover\s+(\d+)\s*files?\b/i.exec(field('security') || '');
     if (secOver) {
       let actual = 0;
-      try { actual = takenIn().count; } catch (e) { if (ctx.gitTimedOut(e)) throw e; actual = 0; }
+      try { actual = takenIn().count; } catch (e) {
+        if (ctx.gitTimedOut(e)) throw e;
+        r.problem = 'the files this commit takes in could not be measured here - git failed, so the security: count cannot be held to them; run the commit again, and if this refusal repeats, check that git runs in this repository';
+        return r;
+      }
       if (actual && Number(secOver[1]) < actual) {
         r.problem = `security: covered ${secOver[1]} file(s) but this commit takes in ${actual} - the security half reads the FULL change set, untracked files included`;
         return r;
@@ -229,7 +266,11 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
           try { m = fs.statSync(path.resolve(set.top || ctx.gitTop || ctx.root, f)).mtimeMs; } catch { continue; }
           if (m > opts.receiptMtimeMs + 2000) later.push(f);
         }
-      } catch (e) { if (ctx.gitTimedOut(e)) throw e; /* unreadable: nothing judged */ }
+      } catch (e) {
+        if (ctx.gitTimedOut(e)) throw e;
+        r.problem = 'the files this commit takes in could not be measured here - git failed, so the receipt time cannot be held against them; run the commit again, and if this refusal repeats, check that git runs in this repository';
+        return r;
+      }
       if (later.length) {
         r.problem = `${later.slice(0, 3).join(', ')}${later.length > 3 ? ` and ${later.length - 3} more` : ''} changed after this receipt was written - the review never saw that version; review the delta again (the same reviewer) and rewrite the receipt`;
         return r;
@@ -306,7 +347,14 @@ export function judgeReceipt(ctx: UngatedCommitContext, body: unknown, opts?: Re
   // And the review saw what is committed: a review early in a long session covered no file edited after it.
   if (opts && opts.gate === 'COMMIT-GATE' && !field('carried')) {
     const last = lastCodeReviewMs(ctx);
-    const late = last ? editedAfterReview(ctx) : [];
+    let late: ReturnType<typeof editedAfterReview> = [];
+    try { late = last ? editedAfterReview(ctx) : []; } catch (e) {
+      // A timeout refuses the act through the caller. Any other git failure leaves the files unmeasured against the review: refuse, never let the throw end the hook.
+      if (ctx.gitTimedOut(e)) throw e;
+      r.problem = 'the files changed since the last review could not be read here (no commit to measure from, or git failed) - run review-code again, then write a new receipt with scripts/receipt.js commit';
+      r.branch = 'review-unread';
+      return r;
+    }
     if (late.length) {
       const one = late.length === 1;
       const shown = late.slice(0, 5).map((f) => f.rel).join(', ') + (late.length > 5 ? `, and ${late.length - 5} more` : '');
@@ -363,22 +411,62 @@ export function readReceipt(ctx: UngatedCommitContext, name: string, notBeforeMs
 // With no record (the history hook off) the ledger pins its own start - HEAD at the session's first judged commit, a
 // `{"start"}` row - so a staged one-liner beside unrelated work is still this commit alone (re-verify 3 R3-m9). With no
 // session in the payload, or a start that shares no history with HEAD, the bar is the whole tree, as it always was.
+// A session that began on an unborn HEAD has no start sha: its record holds `startSha: ''`, and the start is the empty tree
+// when no commit reachable from HEAD is older than the record's `startedAt` (a record with no usable `startedAt` keeps the
+// per-commit bar). With no record, the ledger pins the empty tree at the first judged commit (`pinUnbornStart`).
 export function sessionStart(ctx: UngatedCommitContext) {
   const sid = String(ctx.payload.session_id || '').replace(/[^\w.-]/g, '_');
   if (!sid) return null;
   let sha = '';
-  const record = ctx.layout ? ctx.layout.findState(ctx.projectDir || ctx.root, 'history', `${sid}.json`) : path.resolve(ctx.projectDir || ctx.root, ctx.docsRoot, 'history', `${sid}.json`);
-  try { sha = String(JSON.parse(fs.readFileSync(record, 'utf8')).startSha || ''); } catch { sha = pinnedStart(ctx); }
+  let startedAt = '';
+  let recorded = false;
+  try {
+    const rec = JSON.parse(fs.readFileSync(historyRecord(ctx), 'utf8'));
+    // A start that is no string (a number, null, an object) is no record, as `pinUnbornStart` reads it: the ledger's own start stands.
+    if (typeof rec.startSha !== 'string') throw new Error('the record holds no start sha');
+    sha = rec.startSha; startedAt = String(rec.startedAt || ''); recorded = true;
+  } catch { sha = pinnedStart(ctx); }
+  if (recorded && sha === '' && Number.isFinite(Date.parse(startedAt))) sha = unbornSessionStart(ctx, startedAt);
   if (!SHA_RE.test(sha)) return null;
-  try { git(ctx, `merge-base --is-ancestor ${sha} HEAD`); return sha; } catch { /* rewritten, or elsewhere */ }
-  try { const base = git(ctx, `merge-base ${sha} HEAD`); return SHA_RE.test(base) ? base : null; } catch { return null; }
+  if (EMPTY_TREE_IDS.has(sha)) return sha;
+  // A timeout in either read re-throws, so the gate refuses the commit with its retry text: no start would measure the bar without
+  // the session's earlier trivial commits, a looser bar. The is-ancestor read otherwise only picks the path - the merge-base read
+  // after it decides - so its other failures fall through. A merge-base that ran and found no common history exits 1: no start, the
+  // whole-tree bar as before. Any other merge-base failure re-throws too, and the caller refuses the commit as unmeasured.
+  // An is-ancestor read that exits 128 names a start this repo does not hold (the record is pinned from the project's HEAD, the commit runs
+  // in a nested clone, a submodule or a workspace sibling): no start, the per-commit bar, as before.
+  try { git(ctx, `merge-base --is-ancestor ${sha} HEAD`); return sha; } catch (e) {
+    if (ctx.gitTimedOut(e)) throw e;
+    if (e instanceof Error && 'status' in e && e.status === 128) return null;
+    /* rewritten, or elsewhere */
+  }
+  try { const base = git(ctx, `merge-base ${sha} HEAD`); return SHA_RE.test(base) ? base : null; } catch (e) {
+    if (e instanceof Error && 'status' in e && e.status === 1 && !ctx.gitTimedOut(e)) return null;
+    throw e;
+  }
+}
+
+// The record history-session.js pins for this session; findState takes its pre-2.8.0 spelling where an older hook wrote it.
+export const historyRecord = (ctx: UngatedCommitContext): string => {
+  const sid = String(ctx.payload.session_id || '').replace(/[^\w.-]/g, '_');
+  return layoutOf(ctx).findState(ctx.projectDir || ctx.root, 'history', `${sid}.json`);
+};
+
+// The empty tree where the record's session began before every commit HEAD reaches, else '' (the per-commit bar). A read that
+// fails leaves '' - today's bar - and one that timed out re-throws, so the gate refuses the call.
+function unbornSessionStart(ctx: UngatedCommitContext, startedAt: string): string {
+  try {
+    const older = execFileSync(...ctx.gitSafe(['rev-list', '-1', `--before=${new Date(Date.parse(startedAt)).toISOString()}`, 'HEAD'], {
+      cwd: ctx.root, timeout: ctx.gitTimeout(), stdio: ['ignore', 'pipe', 'ignore'],
+    })).toString().trim();
+    return older ? '' : emptyTree(ctx);
+  } catch (e) { if (ctx.gitTimedOut(e)) throw e; return ''; }
 }
 
 const sessionId = (ctx: UngatedCommitContext) => String(ctx.payload.session_id || '').replace(/[^\w.-]/g, '_');
 
 // A session an older hook started keeps its pre-2.8.0 ledger; a new one starts in state/sessions/.
-const trivialLedger = (ctx: UngatedCommitContext) => (ctx.layout ? ctx.layout.findState(ctx.projectDir || ctx.root, 'sessions', `trivial-${sessionId(ctx)}`)
-  : path.resolve(ctx.projectDir || ctx.root, ctx.docsRoot, 'flow', `trivial-${sessionId(ctx)}`));
+const trivialLedger = (ctx: UngatedCommitContext) => layoutOf(ctx).findState(ctx.projectDir || ctx.root, 'sessions', `trivial-${sessionId(ctx)}`);
 
 // The start the ledger pinned for itself, pinned now when it has none.
 function pinnedStart(ctx: UngatedCommitContext) {
@@ -387,13 +475,33 @@ function pinnedStart(ctx: UngatedCommitContext) {
   for (const line of text.split('\n')) {
     try { const row = JSON.parse(line); if (row && SHA_RE.test(String(row.start))) return row.start; } catch { /* a torn row */ }
   }
+  let head = '';
+  try { head = git(ctx, 'rev-parse HEAD'); } catch (e) { if (ctx.gitTimedOut(e)) throw e; return ''; } // a timeout refuses the commit; another failure keeps the whole-tree bar
   try {
-    const head = git(ctx, 'rev-parse HEAD');
     fs.mkdirSync(path.dirname(trivialLedger(ctx)), { recursive: true });
     fs.appendFileSync(trivialLedger(ctx), `${JSON.stringify({ start: head })}\n`);
     sweepLedgers(ctx);
     return head;
   } catch { return ''; }
+}
+
+// Pins the empty tree as this session's start in the trivial ledger, for a session that begins on an unborn HEAD: its first
+// commit is measured against the empty tree, and the later ones count from it. Nothing is pinned with no session id, where the
+// history record already names a start, or where the ledger already holds one. A write failure only loosens the bar back to
+// the per-commit one, as `recordTrivial`'s does.
+export function pinUnbornStart(ctx: UngatedCommitContext, tree: string): void {
+  if (!sessionId(ctx)) return;
+  try { if (typeof JSON.parse(fs.readFileSync(historyRecord(ctx), 'utf8')).startSha === 'string') return; } catch { /* no usable record */ }
+  let text = '';
+  try { text = fs.readFileSync(trivialLedger(ctx), 'utf8'); } catch { /* no ledger yet */ }
+  for (const line of text.split('\n')) {
+    try { const row = JSON.parse(line); if (row && SHA_RE.test(String(row.start))) return; } catch { /* a torn row */ }
+  }
+  try {
+    fs.mkdirSync(path.dirname(trivialLedger(ctx)), { recursive: true });
+    fs.appendFileSync(trivialLedger(ctx), `${JSON.stringify({ start: tree })}\n`);
+    sweepLedgers(ctx);
+  } catch { /* an unwritable ledger only loosens the bar */ }
 }
 
 export function ledgerRows(ctx: UngatedCommitContext, head: string, since: string) {
@@ -409,12 +517,11 @@ export function ledgerRows(ctx: UngatedCommitContext, head: string, since: strin
     byKey.set(JSON.stringify([row.head, amendOf, Object.keys(row.files).sort()]), row);
   }
   if (!byKey.size) return [];
-  let still;
-  try {
-    still = new Set(execFileSync(...ctx.gitSafe(['-c', 'core.quotePath=false', 'diff', '--name-only', '-z', since, 'HEAD'], {
-      cwd: ctx.root, timeout: ctx.gitTimeout(), maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
-    })).toString('utf8').split('\0').filter(Boolean));
-  } catch (e) { if (ctx.gitTimedOut(e)) throw e; /* a read that timed out refuses the commit; any other failure leaves the rows out */ return []; }
+  // No catch: a timeout refuses the act through the caller's retry text, and any other git failure refuses it as unmeasured.
+  // Leaving the rows out on a failure would measure the bar from this commit alone, looser than the ledger says.
+  const still = new Set(execFileSync(...ctx.gitSafe(['-c', 'core.quotePath=false', 'diff', '--name-only', '-z', since, 'HEAD'], {
+    cwd: ctx.root, timeout: ctx.gitTimeout(), maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'],
+  })).toString('utf8').split('\0').filter(Boolean));
   return [...byKey.values()].filter((row) => Object.keys(row.files).some((f) => still.has(f)));
 }
 

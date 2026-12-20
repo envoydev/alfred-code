@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import { execFileSync, execSync } from 'node:child_process';
 import path from 'node:path';
 import type { Call, Cmd, ForgeAct, Heredoc, PublishMatch, Scan, TurnView, Word } from './guard-ungated-commit-types.mts';
-import { ELLIPSIS_GAP, GENERIC_CONSENT, GIT_READS, LOOP_WORDS, MANIFESTS, MERGE_PIPE_TOOLS, MERGE_TEXT_TOOLS, POSITIVE_IDIOM, PUBLISH_VERB, REVIEW_NAMED_RE, STOP_BEFORE, actIsNoun, actNegated, actSlices, clauseBoundsOf, gitReadSubstitution, isOwnAct, matchKey, partPlace, plainCall, prelude, pushPlain, straightText, targetText, turnView, writesNothing } from './guard-ungated-commit-receipts.mts';
+import { ELLIPSIS_GAP, GENERIC_CONSENT, GIT_READS, LAYOUT_MISSING_TEXT, LOOP_WORDS, MANIFESTS, MERGE_PIPE_TOOLS, MERGE_TEXT_TOOLS, POSITIVE_IDIOM, PUBLISH_VERB, REVIEW_NAMED_RE, STOP_BEFORE, actIsNoun, actNegated, actSlices, clauseBoundsOf, gitReadSubstitution, isOwnAct, matchKey, partPlace, plainCall, prelude, pushPlain, straightText, targetText, turnView, writesNothing } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 
 export const COMMIT_HARM = (ctx: UngatedCommitContext, c: string): { why: string, advice: string } | null =>
@@ -304,12 +304,19 @@ export function pushTouchedProjects(ctx: UngatedCommitContext) {
   return [...out];
 }
 
-// 2.8.0: every receipt lives in <data root>/state/approvals/ (layout.mts); the pre-2.8.0 flow/ one a 2.7.0 skill copy writes
-// is still read for the 2.x line, and is the only path when layout.mts is not beside this file. A read takes the new file,
-// else the old one; a denial says to write the new one.
-export const receiptRead = (ctx: UngatedCommitContext, name: string) => (ctx.layout ? ctx.layout.findState(ctx.root, 'approvals', name) : path.resolve(ctx.root, ctx.docsRoot, 'flow', name));
+// The layout module, or a throw: a null layout is a broken install, which the command refuses (refuseNoLayout) before any
+// path below is asked for, so this throw is never the first to run.
+export const layoutOf = (ctx: UngatedCommitContext): typeof import('./layout.mts') => {
+  if (!ctx.layout) throw new Error(LAYOUT_MISSING_TEXT);
+  return ctx.layout;
+};
 
-export const receiptWrite = (ctx: UngatedCommitContext, name: string) => (ctx.layout ? ctx.layout.statePath(ctx.root, 'approvals', name) : path.resolve(ctx.root, ctx.docsRoot, 'flow', name));
+// 2.8.0: every receipt lives in <data root>/state/approvals/ (layout.mts); the pre-2.8.0 flow/ one a 2.7.0 skill copy writes
+// is still read for the 2.x line (preExistingRecord, carriesOwnReceipt), but a missing layout.mts is refused, not served from
+// flow/. A read takes the new file, else the old one; a denial says to write the new one.
+export const receiptRead = (ctx: UngatedCommitContext, name: string) => layoutOf(ctx).findState(ctx.root, 'approvals', name);
+
+export const receiptWrite = (ctx: UngatedCommitContext, name: string) => layoutOf(ctx).statePath(ctx.root, 'approvals', name);
 
 // What an act never commits, as prefixes relative to the repo top `top` (each only when inside it): the docs root, and from
 // 2.8.0 the data root's state/ and statistics/ - the receipt is written into state/approvals/ moments before the act, and

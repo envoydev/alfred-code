@@ -32,6 +32,8 @@ export function createReport()
     };
     return {
         add, update: again(EVENT.updated, [EVENT.removed, EVENT.added]), remove: feed(EVENT.removed), keep: feed(EVENT.kept),
+        // An own copy the run moved aside is no longer kept as the user's: the stack's copy took its place.
+        unkeep: (kind: string, name: unknown): void => { events[EVENT.kept].delete(itemName(kind, name)); },
         names,
         // True when the run added, updated or removed an item a session loads at its start (a rule or an agent).
         changedSessionItems: (): boolean => [EVENT.added, EVENT.updated, EVENT.removed].some((event) => [...events[event]].some((item) => SESSION_KINDS.includes(item.split(' ')[0] ?? ''))),

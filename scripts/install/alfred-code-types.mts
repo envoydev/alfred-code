@@ -83,7 +83,7 @@ export type Ctx = {
     ownPicks?: string[] | null | undefined, variablesFile?: string | null | undefined, variablesHeld?: Record<string, string> | null | undefined, memoryLift?: string | undefined,
     untrackTold?: string[] | undefined, versioning: Versioning, answeredEnv?: string[] | undefined, canary?: string | null | undefined, childEnv?: ReturnType<typeof workspace.envPlan> | undefined,
     compactHeld?: boolean | undefined, dataIgnoreOk?: boolean | undefined, docsPath?: { keep: true } | { remove: true, why: string } | null | undefined, docsRoot?: string | undefined,
-    docsRootPending?: boolean | undefined, docsVersioningCarry?: string | null | undefined, docsVersioningMode?: string | null | undefined, keptSaid?: Set<string> | undefined,
+    docsRootPending?: boolean | undefined, docsVersioningCarry?: string | null | undefined, docsVersioningMode?: string | null | undefined, keptSaid?: Set<string> | undefined, renaming?: { renamed: Manifest['renamed'], log: Log, said: Set<string>, owed: Map<string, string> } | undefined,
     localBad?: string | undefined, managedSettings?: ReturnType<typeof settings.writeSettings>['managed'] | null | undefined, mcpIdentities?: ReturnType<typeof mcp.stackIdentities> | undefined,
     pluginsAfter?: Listing | undefined, readPlugins?: (() => Listing) | undefined, respelledSeeds: Set<string>, rewrittenRows?: Set<string> | undefined,
     ruleOpenings?: ReturnType<typeof ruleOpenings.pastOpenings> | undefined, seedFile?: string | undefined, stackAgentsMd?: boolean | undefined, stackEntries?: string[] | undefined,

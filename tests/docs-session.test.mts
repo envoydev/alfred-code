@@ -576,6 +576,23 @@ test('writeTargets: the paths a shell command writes, from real runs', () => {
     ['git apply fix.patch', [U]],
     ['git checkout -- src/Api/Orders/OrderRefunds.cs', ['src/Api/Orders/OrderRefunds.cs']],
     ['git restore src/A.cs', ['src/A.cs']],
+    // the index only: no file changes (the final fix wave's ruling), so no source write
+    ['git reset HEAD src/a.cs', []],
+    // the same reading the guards use (gitPathWrites): a restore into the index only holds no stop, one that reaches the tree does
+    ['git restore --staged src/a.cs', []],
+    ['git restore -S src/a.cs', []],
+    ['git restore --staged --worktree src/a.cs', ['src/a.cs']],
+    ['git restore -SW src/a.cs', ['src/a.cs']],
+    ['git checkout -- src/a.cs', ['src/a.cs']],
+    ['git restore -s HEAD~1 src/a.cs', ['src/a.cs']],
+    ['git restore -sRELEASE src/a.cs', ['src/a.cs']],
+    // a pathspec read from a file or written with magic names no file, as the guards read it
+    ['git restore --pathspec-from-file=list.txt', []],
+    ['git restore --pathspec-from-file list.txt', []],
+    ["git restore ':(top)src/a.cs'", []],
+    // the path joins the -C folder once, never beside its bare spelling
+    // the -C join is native: `sub\src\a.cs` on Windows
+    ['git -C sub restore src/a.cs', ['sub', path.join('sub', 'src/a.cs')]],
     ['cd src && echo x > A.cs', ['A.cs']],
     // an interpreter's own write is a write (guards:F6 - the local parser saw neither, so the seat was never credited)
     ['node -e "require(\'fs\').writeFileSync(\'src/a.ts\', \'x\')"', ['src/a.ts']],

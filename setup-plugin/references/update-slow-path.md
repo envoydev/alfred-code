@@ -2,10 +2,12 @@
 
 `update-walk.md` holds the fast path every run takes (steps 1-3) and `update-close.md` steps 6-8; this file is read -
 in ONE Bash `cat` - only when one of its cases applies: a non-empty prune list (steps 4 and 5), a `--docs-versioning`
-value in the user's own invocation, or a `guard-*` hook still absent after a copy-route run. Each section says when it applies; the rest of the run
+value in the user's own invocation, an unknown delta (`changed: unknown`), or a `guard-*` hook still absent after a copy-route run. Each section says when it applies; the rest of the run
 stays in those two.
 
 ## 4. Pruning path - confirm once, then refresh + prune
+
+An empty prune list reaches this step on `changed: unknown` alone (no stamp, so no delta to count). With nothing to prune there is nothing to confirm: say the file delta is unknown, skip the ask and go on as on 'proceed' below, then continue as step 3 does after its installer call - the post-install read (the log passthrough and its one grep), its `--log` call, the fit check and the cascade, and the copy route's `installed-only: adopting hook` lines - and then step 6.
 
 The installer reads the install back itself (`--installed-only`), so the ask below needs only the compare.
 

@@ -23,7 +23,7 @@ const EXPECTED: Record<string, { route: number; critical: number; routine: numbe
   'stack/hooks/guard-catastrophic-rm-command.mts': { route: 2, critical: 2, routine: 0 },
   'stack/hooks/guard-config-protection-command.mts': { route: 0, critical: 4, routine: 1 },
   // The cross-project guard's block sites follow its parts: the exit and the read half's ask in reads, the plugin, memory, record and seat blocks in plugin.
-  'stack/hooks/guard-cross-project-write-command.mts': { route: 2, critical: 1, routine: 0 },
+  'stack/hooks/guard-cross-project-write-command.mts': { route: 2, critical: 3, routine: 0 },
   'stack/hooks/guard-cross-project-write-plugin.mts': { route: 1, critical: 4, routine: 0 },
   'stack/hooks/guard-cross-project-write-reads.mts': { route: 0, critical: 0, routine: 1 },
   'stack/hooks/guard-data-class-command.mts': { route: 0, critical: 2, routine: 0 },
@@ -34,9 +34,9 @@ const EXPECTED: Record<string, { route: number; critical: number; routine: numbe
   'stack/hooks/guard-read-whole-file-command.mts': { route: 11, critical: 0, routine: 0 },
   'stack/hooks/guard-read-whole-file-rules.mts': { route: 1, critical: 0, routine: 0 },
   'stack/hooks/guard-secret-value-command.mts': { route: 11, critical: 1, routine: 0 },
-  'stack/hooks/guard-stop-contract-command.mts': { route: 3, critical: 0, routine: 0 },
+  'stack/hooks/guard-stop-contract-command.mts': { route: 4, critical: 0, routine: 0 },   // the fourth: the re-sent approval over an unshown diff, a second blind-ask deny that names its route (kg-findings D5.6, 4d0dc9407)
   'stack/hooks/guard-unapproved-dispatch-command.mts': { route: 7, critical: 0, routine: 0 },
-  'stack/hooks/guard-ungated-commit-command.mts': { route: 14, critical: 2, routine: 0 },   // the fourteenth: the budget-spent refusal of a timed-out staged read (field-fixes W1.2)
+  'stack/hooks/guard-ungated-commit-command.mts': { route: 15, critical: 2, routine: 0 },   // the fourteenth: the budget-spent refusal of a timed-out staged read (field-fixes W1.2); the fifteenth: refuseNoLayout, a copy of the gate with no layout.mts
   // The one route site is the screen row's deny of typed text that is a critical command or a stored line.
   'stack/hooks/guard-web-command-command.mts': { route: 1, critical: 1, routine: 0 },
   'stack/hooks/guard-web-command.js': { route: 0, critical: 1, routine: 0 },

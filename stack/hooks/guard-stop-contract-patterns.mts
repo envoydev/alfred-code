@@ -146,6 +146,28 @@ export function classifierDeniedThisTurn(transcriptPath: string | undefined, own
     return false;
   } catch { return false; }
 }
+// THE WORK-CYCLE SCOPE OF THE AUTO-RUN LOOP GUARD (2026-12-19, D1.5): the id of the newest main-chain assistant tool_use block that is no
+// AskUserQuestion, read back from the transcript tail as classifierDeniedThisTurn reads it. An identical ask with no other tool call
+// between is a repeat; once work ran, the same ask belongs to a later cycle and is judged fresh. '' for no block, no path or a throw.
+export function lastWorkCallId(transcriptPath: string | undefined): string {
+  try {
+    if (!transcriptPath) return '';
+    const lines = readTail(transcriptPath, CLASSIFIER_TAIL_BYTES).text.split('\n');
+    for (let i = lines.length - 1; i >= 0; i--) {
+      const rawLine = lines[i] ?? '';
+      if (!rawLine.trim()) continue;
+      let row;
+      try { row = JSON.parse(rawLine); } catch { continue; }
+      if (!row || row.type !== 'assistant' || row.isSidechain || !row.message) continue;
+      const blocks: Block[] = Array.isArray(row.message.content) ? row.message.content : [];
+      for (let b = blocks.length - 1; b >= 0; b--) {
+        const block = blocks[b];
+        if (block && block.type === 'tool_use' && block.name !== 'AskUserQuestion') return String(block.id || '');
+      }
+    }
+    return '';
+  } catch { return ''; }
+}
 // THE MARKED WAIT (session audit 2026-11-27, B8): an ask that must wait for the user opens its question 'waits for you: <why>'
 // and still marks one safe option '(Recommended)', so the user sees a default. Auto-run never answers it. It replaces the old
 // unmarked escape ('no option is recommended: <why>'), which showed the user no pick. Only an opener with a reason counts: the
@@ -267,6 +289,48 @@ export const CONFIRM_WORDS = new Set(['yes', 'go', 'ahead', 'do', 'it', 'proceed
 export const WORD_RE = /[a-z']+/g;
 export const WAIT_WHY_MAX = 160;
 export const WAIT_LEAD_RE = /^\s*waits for you:\s*/i;
+// A 'waits for you:' ask the run answers is a spec, design or plan approval only (2026-12-19, D1.2): its one Recommended label opens
+// 'Approve' or 'Build as planned', and the question or the label names a spec, a design or a plan. 'Approve - delete X' names none.
+export const APPROVE_LABEL_RE = /^(?:Approve|Build as planned)\b/;
+export const APPROVE_OBJECT_RE = /\b(?:spec(?:s|ification)?|design|plan)\b/i;
+export const APPROVE_WORD_RE = /\bapprov(?:e|es|ed|al)\b/i;
+// A plan approval is answered before the decide branch and the commit-consent read (D1.2): the pick passes both tests above.
+export const isPlanApproval = (question: string, label: string): boolean => APPROVE_LABEL_RE.test(label) && APPROVE_OBJECT_RE.test(`${question} ${label}`);
+// The commit words a question holds AFTER its own approve ask ('Approve the plan? It commits each task.') describe the plan, not the act asked, so the
+// consent read takes the question up to its first '?' - but only when the clause that ends there (its last sentence, cut at ',', ';', ':' and ' - ')
+// itself holds a plan word or an approve word, and the tail after the '?' passes a strict allow-list that fails closed (fix round 4):
+// - the tail holds only letters, digits, spaces, commas, apostrophes and sentence ends; any other character (a dash, a slash, a bracket, a colon,
+//   a quote) keeps the whole question;
+// - each tail clause (split at sentence ends, ',', ' and ', ' so ', ' then ', ' but ') that holds a commit, push, merge or land stem opens with It,
+//   Its, Each, Every, The, This or These, holds no I, we, me, us, my, our, you or your, and holds the act word only as 'commits' / 'pushes' /
+//   'merges' / 'lands', a passive ('is committed', 'gets pushed', 'was then merged') or after a word ending in s ('Its tasks commit').
+// So 'Commit it now.', 'It is ready to commit now.', 'The agent should commit it.' and 'It is ready -- commit it now.' keep the whole question, and
+// 'Ready? Commit the plan.' cuts nothing. A '?' inside a path or URL ('plan.md?id=1') ends no clause. Every regex here is linear in the tail.
+export const QUESTION_MARK_END_RE = /\?(?=\s|$)/;
+export const TAIL_OTHER_CHAR_RE = /[^A-Za-z0-9 \t\r\n,'.!?]/;
+export const TAIL_CLAUSE_SPLIT_RE = /,|\s(?:and|so|then|but)\s/i;
+export const TAIL_ACT_WORD_RE = /\b(?:commit|push|merg|land)\w*/i;
+export const TAIL_SUBJECT_OPEN_RE = /^\s*(?:it|its|each|every|the|this|these)\b/i;
+export const TAIL_PERSON_RE = /\b(?:I|we|me|us|my|our|you|your)\b/i;
+export const TAIL_ACT_FORM_RE = /\b(?:commits|pushes|merges|lands)\b|\b(?:is|are|was|were|be|been|get|gets|got)\s+(?:\w+\s+)?(?:committed|pushed|merged|landed)\b|\b\w+s\s+(?:commit|push|merge|land)\b/gi;
+const describes = (clause: string): boolean => !TAIL_ACT_WORD_RE.test(clause)
+    || (TAIL_SUBJECT_OPEN_RE.test(clause) && !TAIL_PERSON_RE.test(clause) && !TAIL_ACT_WORD_RE.test(clause.replace(TAIL_ACT_FORM_RE, ' ')));
+export function approvalClause(question: string): string
+{
+    const mark = QUESTION_MARK_END_RE.exec(question);
+    if (!mark) return question;
+    const end = mark.index + 1;
+    const upToMark = question.slice(0, end);
+    const lastSentence = upToMark.split(SENTENCE_SPLIT_RE).pop() ?? '';
+    const lastClause = lastSentence.split(AUTO_CLAUSE_SPLIT_RE).pop() ?? '';
+    if (!APPROVE_OBJECT_RE.test(lastClause) && !APPROVE_WORD_RE.test(lastClause)) return question;
+    const tail = question.slice(end);
+    if (TAIL_OTHER_CHAR_RE.test(tail)) return question;
+    const tailClauses = tail.split(SENTENCE_SPLIT_RE).flatMap((sentence) => sentence.split(TAIL_CLAUSE_SPLIT_RE));
+    return tailClauses.every(describes) ? upToMark : question;
+}
+// A decide ask has the run take the act itself, so a question or option that names a deletion or an overwrite parks instead (the decide gate).
+export const DECIDE_HOLD_RE = /\b(?:delete|deletes|deleting|remove|removes|removing|erase|wipe|discard|overwrite|overwrites|replace the user's|drop (?:the )?(?:table|database|data)|reset --hard|rm -rf?|force)\b/i;
 export function bareConfirm(label: unknown)
 {
     const words = String(label || '').replace(MARK_TAIL_RE, '').toLowerCase().match(WORD_RE) || [];

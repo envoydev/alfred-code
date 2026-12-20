@@ -184,3 +184,20 @@ test('--log mode: the installer\'s renamed and pruned lines are counted, the pru
     assert.match(quiet, /^renamed: none$/m);
     assert.match(quiet, /^pruned: none$/m);
 });
+
+// D5.5: a compare that cannot run for want of a stamp (exit 2) knows no delta. The close must not print zero counts as if it did,
+// and the walk takes no fast path on it.
+test('no-stamp prints changed: unknown', () => {
+    const { snap, install, fixtureFile } = scaffold({ stamp: null });
+    const { out, code } = run(['--snapshot', snap, '--root', install, '--fixture', fixtureFile]);
+    assert.strictEqual(code, 2, 'the compare exits 2 with no stamp');
+    assert.match(out, /^changed: unknown$/m, out);
+    assert.doesNotMatch(out, /^changed: skills=/m, 'no zero counts beside unknown');
+});
+
+test('a stamped compare still prints its counts', () => {
+    const { snap, install, fixtureFile } = scaffold();
+    const { out } = run(['--snapshot', snap, '--root', install, '--fixture', fixtureFile]);
+    assert.match(out, /^changed: skills=2 /m, out);
+    assert.doesNotMatch(out, /^changed: unknown$/m);
+});

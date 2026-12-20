@@ -42,6 +42,9 @@ export function changedClasses(compareLines: string[])
 export const TRUNCATED_LINE_RE = /^TRUNCATED\b/;
 const NOT_COUNTED_LINE = 'changed-here: not counted (the compare stops at 300 files)';
 export const NOT_COUNTED_CHANGED_LINE = 'changed: not counted (the compare stops at 300 files)';
+// A compare with no stamp to start from (exit 2) knows no delta: the walk takes no fast path on it, and the close claims no counts.
+export const UNKNOWN_CHANGED_LINE = 'changed: unknown';
+export const COMPARE_NO_STAMP_EXIT = 2;
 // A hook's code on the plugin route: its thin `.js` entry and the `.mts` modules beside it. A `<hook>-command.mts` is
 // switched off with its hook, so HOOKS_OFF is read for the hook's name.
 const HOOK_CODE_RE = /\.(js|mts)$/;

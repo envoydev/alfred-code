@@ -78,7 +78,8 @@ test('guard-stop-contract: an approval ask over nothing the chat showed since th
   assert.equal(r.status, 'ask', 'the measured case: no text since the prompt');
   assert.match(r.stderr, /an approval of the plan the chat has not shown since the user's last message/);
   assert.match(r.stderr, /put the plan in your reply text first/);
-  assert.equal(askIn(tp, plan, env).status, 0, 're-sent unchanged, it passes - never a loop');
+  assert.equal(askIn(tp, plan, env).status, 'ask', 'D5.6: the re-send is judged once more');
+  assert.equal(askIn(tp, plan, env).status, 0, 'a third send passes - never a loop');
   const stages = Array.from({ length: 6 }, (_, i) => `${i + 1}. Stage ${i + 1}: bump the packages of layer ${i + 1}, build, run its tests, rollback point tagged.`).join('\n');
   assert.equal(askIn(transcript('shown-plan', [typed('upgrade the framework'), toolRow('s1'), assistantRow('s2', `The staged plan:\n${stages}`)]), plan).status, 0,
     'the stages shown in the reply text first');
@@ -90,6 +91,31 @@ test('guard-stop-contract: an approval ask over nothing the chat showed since th
   assert.equal(askIn(transcript('shown-post', [typed('make it shorter and drop the second paragraph'), assistantRow('p2', draft)]), post).status, 0, 'the draft shown first');
   assert.equal(askIn(transcript('blind-other', [typed('what next?'), toolRow('o1')]), oneQ).status, 0, 'an ask that approves nothing');
   assert.equal(askIn(transcript('blind-untyped', [toolRow('u1')]), plan).status, 0, 'no typed turn to read back to: never a denial');
+});
+// D5.6: the verdict counts twice - a model that re-sends an approval ask over an unshown diff gets the blind route once more.
+test('D5.6: a re-sent blind ask is denied once more when nothing was shown', () => {
+  const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
+  const toolRow = (id: string) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `tu-${id}`, name: 'Read', input: { file_path: 'a.md' } }] } });
+  const diffAsk = [{ question: 'Approve the AGENTS.md diff above?', options: [{ label: 'Approve (Recommended)', description: 'write it' }, { label: 'Skip', description: 'write nothing' }] }];
+  const tp = transcript('d56-blind', [typed('update the notes file'), toolRow('d1'), toolRow('d2')]);
+  const env = logEnv();
+  const one = askIn(tp, diffAsk, env);
+  const two = askIn(tp, diffAsk, env);
+  assert.equal(one.status, 'ask', 'first send denied');
+  assert.equal(two.status, 'ask', 'second send denied once more');
+  for (const r of [one, two]) assert.match(r.stderr, /the chat has not shown since the user's last message/, 'the blind route, each time');
+  assert.doesNotMatch(two.stderr, /without exactly one option marked|dashes/, 'the blind reason alone');
+  assert.match(two.stderr, /can lag the message in flight/, 'the in-flight note stays');
+  assert.equal(askIn(tp, diffAsk, env).status, 0, 'a third identical send passes');
+});
+test('D5.6: a re-send after the diff is shown passes', () => {
+  const typed = (text: string) => ({ type: 'user', message: { role: 'user', content: text } });
+  const toolRow = (id: string) => ({ type: 'assistant', message: { id, content: [{ type: 'tool_use', id: `tu-${id}`, name: 'Read', input: { file_path: 'a.md' } }] } });
+  const diffAsk = [{ question: 'Approve the AGENTS.md diff above?', options: [{ label: 'Approve (Recommended)', description: 'write it' }, { label: 'Skip', description: 'write nothing' }] }];
+  const env = logEnv();
+  assert.equal(askIn(transcript('d56-shown', [typed('update the notes file'), toolRow('e1')]), diffAsk, env).status, 'ask', 'blind at first');
+  const diff = `The diff, as it will be written:\n\n\`\`\`diff\n- Run the old suite.\n+ Run npm test before each push, and read its result.\n+ Keep each commit small and named for its change.\n\`\`\`\n${'x'.repeat(40)}`;
+  assert.equal(askIn(transcript('d56-shown', [typed('update the notes file'), toolRow('e1'), assistantRow('e2', diff)]), diffAsk, env).status, 0, 'the diff shown, the re-send passes');
 });
 // Audit 2026-10-11, session 5e550007: a small solve-task run closed and handed off a product change with no verifier load
 // and no review anywhere in its text (task-solve SKILL.md: 'a small close's `Result:` carries `review: <reviewer> - <its verdict>`').
@@ -183,7 +209,8 @@ test('guard-stop-contract (U04): the blind-approval noun is the verb\'s own obje
   const lag = over('above-lag', [toolRow('c1')], above, env);
   assert.equal(lag.status, 'ask', 'the hook cannot see the message in flight');
   assert.match(lag.stderr, /can lag the message in flight[\s\S]*re-send the ask unchanged now/, 'the denial names the lag and the re-send');
-  assert.equal(over('above-lag', [toolRow('c1')], above, env).status, 0, 're-sent unchanged, it passes - once per ask text');
+  assert.equal(over('above-lag', [toolRow('c1')], above, env).status, 'ask', 'D5.6: the re-send is judged once more');
+  assert.equal(over('above-lag', [toolRow('c1')], above, env).status, 0, 'a third send passes - twice per ask text');
   assert.equal(over('above-lag-ondisk', [toolRow('c2'), assistantRow('c3', drafts)], above).status, 0, 'the same ask with the text on disk passes');
 
   // shape 4: 'send it' inside a clause about something else is no approval; one addressed to the user still is

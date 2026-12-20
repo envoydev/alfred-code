@@ -313,6 +313,105 @@ export function ensureDataIgnore({ projectRoot, root, docsPath, mode, scope, lin
     return have === null ? 'written' : 'replaced';
 }
 
+// D9: git docs versioning over docs that git ignores. Un-ignores the docs folder ALONE, by the one rule that holds it:
+// the project's `<data root>/` line becomes `<data root>/*` and `!<data root>/<docs folder>/` (git cannot re-include a
+// path whose parent folder is excluded); a line that matches the folder at every depth stays and gains `!/<data root>/`,
+// `/<data root>/*` and `!/<data root>/<docs folder>/` after it. The stack's own data-root file is the installer's (ensureDataIgnore) and is
+// rewritten to the git shape after either outcome. 'stack' = the stack's own file held the rule; 'written' = a project
+// rule line was rewritten; 'cannot' = a rule this call may not edit still ignores the docs, and every file the call
+// wrote has its old bytes back (`unrestored` names a file that could not be put back). The verdict is read from git before
+// and after, never assumed: a git that cannot answer (`reason`) is 'cannot' too.
+export interface TrackDocsResult
+{
+    result: 'stack' | 'written' | 'cannot';
+    source?: string | undefined;
+    line?: number | undefined;
+    reason?: string | undefined;
+    unrestored?: string[] | undefined;
+}
+export function trackDocsOnly({ projectRoot, docsRoot, dataRoot, scope }: { projectRoot: string, docsRoot: string, dataRoot: string, scope?: string | undefined }): TrackDocsResult
+{
+    const { ignoreVerdict } = require('./variables.mts') as typeof import('./variables.mts');
+    const docsRel = `${normRoot(docsRoot)}/`;
+    const dataFile = path.join(projectRoot, ...normRoot(dataRoot).split('/'), '.gitignore');
+    const before = ignoreVerdict(projectRoot, dataRoot, docsRel);
+    if (before.unknown) return { result: 'cannot', reason: before.reason };
+    if (!before.ignored) return { result: 'stack' };
+    const saved = new Map<string, Buffer | null>();
+    const remember = (file: string): void => { if (!saved.has(file)) { try { saved.set(file, fs.readFileSync(file)); } catch { saved.set(file, null); } } };
+    // The files that could not be put back, project-relative: the caller says so, never 'nothing was written'.
+    const restore = (): string[] =>
+    {
+        const failed: string[] = [];
+        for (const [file, bytes] of saved)
+        {
+            try { if (bytes === null) fs.rmSync(file, { force: true }); else fs.writeFileSync(file, bytes); }
+            catch { failed.push(path.relative(projectRoot, file).split(path.sep).join('/')); }
+        }
+        return failed;
+    };
+    const cannot = (): TrackDocsResult =>
+    {
+        const held = ignoreVerdict(projectRoot, dataRoot, docsRel);
+        const unrestored = restore();
+        return { result: 'cannot', source: held.source ?? before.source, line: held.line ?? before.line, reason: held.unknown ? held.reason : undefined, ...(unrestored.length ? { unrestored } : {}) };
+    };
+    let result: 'stack' | 'written' = 'stack';
+    if (!before.own)
+    {
+        const edit = projectRuleEdit({ projectRoot, dataRoot, docsRoot, source: before.source, line: before.line });
+        if (!edit) return { result: 'cannot', source: before.source, line: before.line };
+        remember(edit.file);
+        fs.writeFileSync(edit.file, edit.text);
+        result = 'written';
+    }
+    remember(dataFile);
+    let present = '';
+    try { present = fs.readFileSync(dataFile, 'utf8'); } catch { present = ''; }
+    try
+    {
+        ensureDataIgnore({ projectRoot, root: dataRoot, docsPath: docsRoot, mode: 'git',
+            scope: scope || (/^!\/\.variables$/m.test(present) ? 'project' : undefined), linkedChild: /\/\.branches\/\r?$/m.test(present) });
+    }
+    catch { return cannot(); }
+    const after = ignoreVerdict(projectRoot, dataRoot, docsRel);
+    if (after.ignored || after.unknown) return cannot();
+    return { result };
+}
+
+// The root rule's file with its `<data root>/` line made a contents rule plus the docs re-include, or null where the rule
+// is not that line, its file is no `.gitignore` of this repository, or the line cannot be read. A gitignore line reads
+// relative to its own file's folder, so the data root is named from there.
+function projectRuleEdit({ projectRoot, dataRoot, docsRoot, source, line }: { projectRoot: string, dataRoot: string, docsRoot: string, source?: string | undefined, line?: number | undefined }): { file: string, text: string } | null
+{
+    if (!source || !line) return null;
+    const top = String(rt.spawnCommand('git', ['-c', 'core.fsmonitor=false', 'rev-parse', '--show-toplevel'], { cwd: projectRoot, encoding: 'utf8', timeout: 5000 }).stdout || '').trim();
+    if (!top) return null;
+    const real = (p: string): string => { try { return fs.realpathSync.native(p); } catch { return path.resolve(p); } };
+    const file = path.resolve(top, source);
+    if (path.basename(file) !== '.gitignore' || path.relative(real(top), real(path.dirname(file))).startsWith('..')) return null;
+    const inside = docsInsideRoot({ root: dataRoot, docsPath: docsRoot });
+    if (!inside) return null;
+    const held = path.relative(real(path.dirname(file)), real(path.join(projectRoot, ...normRoot(dataRoot).split('/')))).split(path.sep).join('/');
+    if (!held || held.startsWith('..')) return null;
+    let text: string;
+    try { text = fs.readFileSync(file, 'utf8'); } catch { return null; }
+    const lines = text.split('\n');
+    const raw = lines[line - 1];
+    if (raw === undefined) return null;
+    const eol = raw.endsWith('\r') ? '\r' : '';
+    const core = raw.slice(0, raw.length - eol.length).trimEnd();
+    const lead = core.startsWith('/') ? '/' : '';
+    if (core !== `${lead}${held}` && core !== `${lead}${held}/`) return null;
+    const docsDir = inside.split('/')[0];
+    // A rule with no leading slash and no inner slash matches the folder at every depth: it stays, and the top one alone is
+    // re-included, emptied to its contents and given the docs back - `pkg/<data root>/` is another project's and stays ignored.
+    const anywhere = !lead && !held.includes('/');
+    if (anywhere) lines.splice(line, 0, `!/${held}/${eol}`, `/${held}/*${eol}`, `!/${held}/${docsDir}/${eol}`);
+    else lines.splice(line - 1, 1, `${lead}${held}/*${eol}`, `!${lead}${held}/${docsDir}/${eol}`);
+    return { file, text: lines.join('\n') };
+}
+
 // THE NESTED .gitignore FILES an earlier release wrote, once one file carries their rules (the user's ruling of
 // 2026-10-13: one .gitignore, the data root's). Each goes only while it holds exactly the stack's text and a stack
 // file covers it: `docsCovered` - the docs rules are in the data root's file or the docs root's own stack file;

@@ -1458,8 +1458,8 @@ test('stack-select: the hooks layer shows both hooks locked', () =>
 // D3 lift, Task 3: `--reconcile <layer>` builds validate's per-layer table from the audit outputs, as the body built it by hand.
 const RECONCILE_STACK_SELECT = path.join(import.meta.dirname, '..', 'scripts', 'stack-select.js');
 const RECONCILE_FOOTER = (n: number, layer: string): string => `total: ${n} ${layer} - if fewer rows are visible above, the render was truncated: re-paste it verbatim`;
-const reconcileOf = (layer: string, parts: { redundant?: string; missing?: string; evidence?: string; migrations?: string; disabled?: string[] }): string =>
-    reconcileModule.buildReconcile(layer as import('../scripts/stack-select-command.mts').Layer, { redundant: '', missing: '', evidence: '', migrations: '', disabled: [], ...parts });
+const reconcileOf = (layer: string, parts: { redundant?: string; missing?: string; evidence?: string; migrations?: string; disabled?: string[]; ownCopies?: string[] }): string =>
+    reconcileModule.buildReconcile(layer as import('../scripts/stack-select-command.mts').Layer, { redundant: '', missing: '', evidence: '', migrations: '', disabled: [], ownCopies: [], ...parts });
 
 test('reconcile: a layer with rows in all three files - redundant, missing, evidence-missing - numbered in the body order', () =>
 {
@@ -1559,6 +1559,41 @@ test('reconcile: the plugins layer adds DISABLED rows from plugins_disabled and 
     assert.ok(!reconcileOf('skills', { disabled: ['security-kit'] }).includes('security-kit'));
 });
 
+test('reconcile: a MISSING row of a user\'s own copy reads MISSING (yours), and the counts line says how many', () =>
+{
+    const missing = 'missing: skill alpha-skill - needed by baseline, not installed\nmissing: skill beta-skill - needed by baseline, not installed\nmissing: skill csharp - needed by dotnet, not installed\n';
+    const out = reconcileOf('skills', { missing, ownCopies: ['csharp'] });
+    assert.match(out, /1 \| alpha-skill \| MISSING\s+\| needed by baseline/);
+    assert.match(out, /3 \| csharp\s+\| MISSING \(yours\) \| needed by dotnet/);
+    assert.ok(out.includes('counts: 2 MISSING, 0 REDUNDANT, 1 yours\n'), out);
+    assert.ok(out.includes('total: 3 skills'), out);
+    const none = reconcileOf('skills', { missing, ownCopies: [] });
+    assert.ok(none.includes('counts: 3 MISSING, 0 REDUNDANT\n'), 'no own copy: the counts line is as it was');
+    assert.ok(!none.includes('yours'), none);
+});
+
+test('reconcile: only a MISSING agents or skills row takes yours - a rule, a redundant row and an evidence row of another layer do not', () =>
+{
+    const rule = reconcileOf('rules', { missing: 'missing: rule csharp - needed by dotnet, not installed\n', ownCopies: ['csharp'] });
+    assert.ok(!rule.includes('yours'), rule);
+    const redundant = reconcileOf('skills', { redundant: 'redundant: skill csharp - owned by wpf, not detected\n', ownCopies: ['csharp'] });
+    assert.match(redundant, /\| REDUNDANT \|/);
+    assert.ok(!redundant.includes('yours'), redundant);
+    const agent = reconcileOf('agents', { evidence: 'evidence-missing: agent security-auditor - the scan found a signal, not installed\n', ownCopies: ['security-auditor'] });
+    assert.match(agent, /\| MISSING \(yours\) \|/);
+    assert.ok(agent.includes('counts: 0 MISSING, 0 REDUNDANT, 1 yours\n'), agent);
+});
+
+test('reconcile: ownCopyNames reads the names of one kind out of own_copies and nothing else', () =>
+{
+    const installed = { own_copies: [{ kind: 'skill', name: 'csharp' }, { kind: 'agent', name: 'security-auditor' }, { kind: 'agent', name: 7 }, null, 'x'] };
+    assert.deepStrictEqual(reconcileModule.ownCopyNames(installed, 'skills'), ['csharp']);
+    assert.deepStrictEqual(reconcileModule.ownCopyNames(installed, 'agents'), ['security-auditor']);
+    assert.deepStrictEqual(reconcileModule.ownCopyNames(installed, 'rules'), []);
+    assert.deepStrictEqual(reconcileModule.ownCopyNames({ plugins: [] }, 'skills'), []);
+    assert.deepStrictEqual(reconcileModule.ownCopyNames(null, 'skills'), []);
+});
+
 test('reconcile: disabledNames reads strings and {name} objects out of plugins_disabled and nothing else', () =>
 {
     assert.deepStrictEqual(reconcileModule.disabledNames({ plugins_disabled: ['a', { name: 'b', scope: 'project' }, null, 7] }), ['a', 'b', '7']);
@@ -1575,7 +1610,7 @@ test('stack-select.js --reconcile: the CLI reads the five files and prints the t
         '--reconcile-missing', file('missing.out', 'missing: rule aspnet-style - needed by aspnet, not installed\n'),
         '--reconcile-evidence', file('evidence.out', ''),
         '--reconcile-migrations', file('preflight.out', 'migrations: none detected\n'),
-        '--reconcile-installed', file('installed.json', JSON.stringify({ plugins: [], plugins_disabled: ['x'] })),
+        '--reconcile-installed', file('installed.json', JSON.stringify({ plugins: [], plugins_disabled: ['x'], own_copies: [{ kind: 'rule', name: 'aspnet-style' }] })),
     ];
     const run = (args: string[]) => spawnSync(process.execPath, [RECONCILE_STACK_SELECT, ...args], { encoding: 'utf8' });
     const ok = run(['--reconcile', 'rules', ...flags]);

@@ -1,6 +1,8 @@
 // A waited ask under auto-run (the second-pass session audit, C4 and N03): the user's answer to a waited ask came back as a
 // tool result, and a run logged it as an `auto:` pick. The wait branch of the stop contract now tells the model, in the one
 // JSON object the hook writes, that the answer is the user's own. Every case drives the hook's real entry by payload.
+// Since D1 (2026-12-19) an ask under auto-run is answered or denied, so the wait branch is reached only where the route throws: these
+// cases make that throw real - the loop-guard marker cannot be written anywhere (a regular file stands for the hook log dir and the temp dir).
 import test from 'node:test';
 import { isolateHookSuite, verdictResult } from '../scripts/hook-test-env.mts';
 import assert from 'node:assert';
@@ -45,9 +47,11 @@ function transcript()
     return file;
 }
 const autoStamp = (p: Project, sid: string) => fs.writeFileSync(p.gate, `AUTO - "/alfred-code:mode:auto-run on"\nsession: ${sid}\nskill: alfred-code:mode:auto-run\ntranscript-size: 0\n`);
-const ask = (p: Project, sid: string, questions: Question[]) => verdictResult(spawnSync(process.execPath, [path.join(HOOKS, 'guard-stop-contract.js')], {
+const ask = (p: Project, sid: string, questions: Question[], env: NodeJS.ProcessEnv = {}) => verdictResult(spawnSync(process.execPath, [path.join(HOOKS, 'guard-stop-contract.js')], {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', tool_input: { questions }, session_id: sid, cwd: p.root, transcript_path: transcript() }),
-    encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'log-')) } }));
+    encoding: 'utf8', env: { ...process.env, CLAUDE_PROJECT_DIR: p.root, ALFRED_CODE_HOOK_LOG_DIR: fs.mkdtempSync(path.join(TMP, 'log-')), ...env } }));
+// A regular file where the hook log dir and the temp dir should be: the route's marker cannot be written, so the ask waits for the user.
+const unwritable = (): NodeJS.ProcessEnv => { const file = path.join(TMP, `no-dir-${++counter}`); fs.writeFileSync(file, 'x'); return { ALFRED_CODE_HOOK_LOG_DIR: file, TMPDIR: file, TEMP: file, TMP: file }; };
 const q = (question: string, labels: string[]): Question => ({ question, header: 'H', multiSelect: false, options: labels.map((label) => ({ label, description: 'd' })) });
 const out = (r: { stdout?: unknown }) => JSON.parse(String(r.stdout)).hookSpecificOutput;
 
@@ -55,7 +59,7 @@ test('a waited ask under auto-run tells the model the answer is the user\'s, not
 {
     const p = project();
     autoStamp(p, 'w1');
-    const r = ask(p, 'w1', [q('Commit is done. Next?', ['Push to origin (Recommended)', 'Stop here'])]);
+    const r = ask(p, 'w1', [q('Commit is done. Next?', ['Push to origin (Recommended)', 'Stop here'])], unwritable());
     assert.strictEqual(r.status, 0, String(r.stderr));
     const o = out(r);
     assert.ok(o.additionalContext.includes(LINE), `the line rides additionalContext: ${r.stdout}`);
@@ -76,7 +80,7 @@ test('a waited ask with an ask fix still carries its updatedInput and the line, 
 {
     const p = project();
     autoStamp(p, 'w3');
-    const r = ask(p, 'w3', [q('Commit is done. Push the "name" branch?', ['Push to origin (Recommended)', 'Stop here'])]);
+    const r = ask(p, 'w3', [q('Commit is done. Push the "name" branch?', ['Push to origin (Recommended)', 'Stop here'])], unwritable());
     assert.strictEqual(r.status, 0, String(r.stderr));
     const o = out(r);
     assert.ok(o.updatedInput && o.updatedInput.questions[0].question === 'Commit is done. Push the \'name\' branch?', `the fixed ask rides updatedInput: ${r.stdout}`);

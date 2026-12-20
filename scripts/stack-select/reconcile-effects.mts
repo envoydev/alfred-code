@@ -1,7 +1,7 @@
 // `stack-select.js --reconcile <layer>`: reads the five files, prints the layer's table, and answers with the exit code.
 import fs from 'node:fs';
 import { RECONCILE_FILE_FLAGS, RECONCILE_FLAG, RECONCILE_LAYERS } from './reconcile-constants.mts';
-import { buildReconcile, disabledNames } from './reconcile.mts';
+import { buildReconcile, disabledNames, ownCopyNames } from './reconcile.mts';
 import type { ReconcileLayer } from './reconcile-types.mts';
 
 const EXIT_USAGE = 2;
@@ -24,6 +24,6 @@ export function runReconcile(argv: string[]): number
     let installed: unknown;
     try { installed = JSON.parse(texts.installed); }
     catch { console.error(`stack-select: ${RECONCILE_FILE_FLAGS.installed} ${value(RECONCILE_FILE_FLAGS.installed)} is not JSON`); return EXIT_USAGE; }
-    process.stdout.write(buildReconcile(layer, { redundant: texts.redundant, missing: texts.missing, evidence: texts.evidence, migrations: texts.migrations, disabled: disabledNames(installed) }));
+    process.stdout.write(buildReconcile(layer, { redundant: texts.redundant, missing: texts.missing, evidence: texts.evidence, migrations: texts.migrations, disabled: disabledNames(installed), ownCopies: ownCopyNames(installed, layer) }));
     return 0;
 }

@@ -80,7 +80,7 @@ test('the mode commands: user-typed only, on|off (a level word for guard-level),
         const body = text.slice(text.indexOf('\n---\n', 4) + 5);
         assert.match(fm, /^disable-model-invocation: true$/m, `${name}: only the user types it`);
         // mode commands v2 stage 3: scoring takes a level, then the rounds, after on|off
-        const hint = { scoring: /^argument-hint: on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\] \[floor\]$/m, 'guard-level': /^argument-hint: high\|medium\|low$/m }[name] || /^argument-hint: on\|off$/m;
+        const hint = { scoring: /^argument-hint: on\|off \[level\] \[level \[stall\] \| rounds <n> \| <n>\] \[floor\]$/m, 'guard-level': /^argument-hint: high\|medium\|low$/m, 'auto-compact': /^argument-hint: on\|off \[window\]$/m }[name] || /^argument-hint: on\|off$/m;
         assert.match(fm, hint, `${name}: the argument hint`);
         assert.match(fm, new RegExp(`^description: .*/alfred-code:mode:${name} ${typed}`, 'm'), `${name}: the description names the typed form`);
         assert.ok(body.split('\n').filter((l) => l.trim()).length <= 12, `${name}: a body of at most 12 lines`);
@@ -1030,7 +1030,7 @@ test('update: new items come from the preflight\'s new: lines and a yes becomes 
     assert.match(body, /--installed-only \[--add "<category> <name>"\]\.\.\./);
     assert.ok(!/FYI `added` items/.test(body), 'the FYI-only adoption is gone');
     // Audit 2026-10-20 C15: the pruning path is the slow path's, read only on a non-empty prune list.
-    assert.match(flat(body), /\*\*NON-EMPTY\*\* -> read `update-slow-path\.md` and run its step 4/);
+    assert.match(flat(body), /\*\*Otherwise\*\* -> read `update-slow-path\.md` and run its step 4/);
     const slow = refBody('update-slow-path');
     const step4 = slow.slice(slow.indexOf('## 4. Pruning path'), slow.indexOf('## 5. Prune'));
     assert.match(step4, /run the installer exactly as in step 3 - its `--add` already carries every `renamed`/);
@@ -1551,6 +1551,25 @@ test('validate: the AGENTS.md check rows get one ask template, Leave them recomm
     assert.match((ask[0] ?? []).filter((l) => /^- '/.test(l))[0] ?? '', /^- 'Leave them \(Recommended\)'/);
     assert.doesNotMatch(flat(body), /NO option marked recommended/);
     assert.strictEqual(askLines(body).length, SETUP_ASK_TEMPLATES['setup-plugin/commands/validate.md'], 'validate.md\'s asks are pinned');
+});
+
+// D5.1: the walks keep the answers the user gave - a confirmed stack set, the check rows left, a 'Run here' answer.
+test('validate and configure keep the user\'s answers through walk-answers.js', () =>
+{
+    const validate = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'validate.md'), 'utf8');
+    const configure = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', 'configure.md'), 'utf8');
+    const flatValidate = flat(validate);
+    assert.ok(validate.includes('- \'Leave them (Recommended)\' - these rows are not asked again; a changed row is'), 'the Leave them option line');
+    const check = flatValidate.indexOf('walk-answers.js" check --root . --found "$TMP/found.json"');
+    assert.ok(check > flatValidate.indexOf('scan-evidence.js" --root .'), 'the stacks check follows the scan');
+    assert.ok(check < flatValidate.indexOf('Detected stacks: <the detected set, or none>. Treat every other stack as absent?'), 'and comes before the stacks ask');
+    assert.ok(flatValidate.includes('Detected stacks: <set> - as you confirmed on <date>.'), 'the confirmed line');
+    assert.ok(flatValidate.includes('walk-answers.js" record --root . --found "$TMP/found.json"'), 'a correct detection is recorded');
+    assert.ok(flatValidate.includes('<n> rows you left before are not asked again'), 'the check-rows count line');
+    assert.ok(flatValidate.includes('walk-answers.js" check --root . --rows "$TMP/agents-md.out"') && flatValidate.includes('walk-answers.js" record --root . --rows "$TMP/agents-md.out"'), 'the rows are checked and recorded');
+    assert.ok(flatValidate.includes('<!-- agents-md-check: keep -->'), 'the keep marker stays');
+    for (const [name, text] of [['validate.md', validate], ['configure.md', configure]] satisfies [string, string][])
+        assert.ok(flat(text).includes('walk-answers.js" record --root . --run-here'), `${name} records a 'Run here' answer`);
 });
 
 // Git for Windows ships no jq (SUMMARY premise check): every JSON read a setup text runs is `node -e`.
@@ -2564,4 +2583,72 @@ test('a narrower-scope or managed row is named, never switched, in both walks', 
         const text = fs.readFileSync(path.join(PLUGIN_DIR, 'commands', `${body}.md`), 'utf8').replace(/\s*\n\s*/g, ' ');
         assert.match(text, /A narrower-scope (or managed )?row is named, never switched/, `${body}.md says a narrower row is never switched`);
     }
+});
+
+// D5.2: a user's own copy of a stack name is taken over only on a yes. Validate's layer ask carries a second question
+// for the MISSING (yours) rows, and the apply call passes one --move-aside per yes row.
+test('validate asks the second question for MISSING (yours) rows, passes --move-aside per yes row and restates kept rows', () => {
+    const body = cmdBody('validate');
+    const text = flat(body);
+    assert.match(text, /When the `counts:` line shows `yours`, the same AskUserQuestion call carries a second question/);
+    const ask = /```ask\n(<k> of these adds are your own copies[^\n]*)\n((?:- [^\n]*\n)+)```/.exec(body.replace(/^ +/gm, ''));
+    assert.ok(ask, 'the second question is an ask block');
+    const options = (ask?.[2] ?? '').trim().split('\n');
+    assert.strictEqual(options.length, 2);
+    assert.match(options[0] ?? '', /^- 'Move mine aside and link the maintained ones \(Recommended\)' - /, 'the recommended option is first');
+    assert.match(options[1] ?? '', /^- 'Keep mine' - /);
+    assert.match(ask?.[1] ?? '', /MISSING \(yours\) rows\) - move them aside and link the maintained ones\?$/);
+    assert.match(text, /`--move-aside '<kind> <name>'` each/, 'each yes row goes to the apply call');
+    assert.match(text, /\[--move-aside '<kind> <name>'\]\.\.\./, 'the apply form names the flag');
+    assert.match(text, /[Aa] row the installer log names `kept` is said kept, never 'taken over'/);
+    assert.match(text, /The close names the `backup:` line/);
+    assert.match(text, /'Keep mine' adds nothing for those rows/, 'a Keep mine answer drops the add of those rows');
+});
+
+// D5.5: a no-stamp compare knows no delta, and a close with anything owed does not say that nothing is pending.
+test('update-walk: an unknown delta never takes the fast path', () =>
+{
+    const walk = flat(refBody('update-walk'));
+    assert.match(walk, /Prune list EMPTY and step 2's `changed:` line is not `unknown`\*\* -> step 3, the fast path\. \*\*Otherwise\*\* -> read `update-slow-path\.md` and run its step 4/, 'route 2');
+    assert.match(walk, /`changed: unknown`[^.]*never the fast path/, 'the no-stamp text says so');
+    assert.doesNotMatch(walk, /prints `no-stamp` \(the fast path\)/, 'no-stamp is no longer the fast path');
+});
+
+test('update-close: an owed line closes through the ask, and retired copies are offered a move aside', () =>
+{
+    const close = flat(refBody('update-close'));
+    assert.match(close, /An `owed:` above 0 lists each `warn:` line under 'Owed', drops the verbatim 'Nothing is pending \.\.\.' line below and closes through the ask/, 'owed above 0');
+    assert.match(close, /print it only when the card carries nothing OWED and step 3's `owed:` line reads 0/, 'the close line is conditional on owed 0');
+    assert.match(close, /Only on a `retired-kept:` line above 0, the ask carries/, 'the retired ask is conditional');
+    assert.match(close, /'Move the retired copies aside \(Recommended\)' - each moves to <data root>\/backup\/<date>\/<kind>\/<name>; nothing is deleted/);
+    assert.match(close, /'Keep them' - they stay as your own files, never refreshed/);
+    assert.match(close, /--installed-only --move-aside '<kind> <name>'/, 'the yes runs the installer with the flag');
+    assert.match(close, /`\/alfred-code:validate` suggestion row reads `in a new session \(\/clear first\)` after an update in the same chat/, 'the validate row');
+});
+
+// An empty prune list with an unknown delta skips only the ask: the joins, the installer call, step 3's `--log` call (the close's
+// `owed:`, `retired-kept:`, `restart:` and `renamed:` lines), the fit check and the cascade all still run.
+test('update-slow-path: an unknown delta with nothing to prune skips the ask and keeps step 3\'s post-install steps', () =>
+{
+    const slow = refBody('update-slow-path');
+    const step4 = flat(slow.slice(slow.indexOf('## 4. Pruning path'), slow.indexOf('## 5. Prune')));
+    assert.match(step4, /skip the ask and go on as on 'proceed'/, 'the joins and the installer call come from the proceed text');
+    assert.match(step4, /continue as step 3 does after its installer call - the post-install read \(the log passthrough and its one grep\), its `--log` call, the fit check and the cascade, and the copy route's `installed-only: adopting hook` lines - and then step 6/, 'the post-install read and the --log step are named');
+    assert.doesNotMatch(step4, /close from step 6/, 'the old route skipped the --log call');
+});
+
+// D9: configure's step 9 puts one ask on the exit-3 line of `variables.js set` (git versioning over ignored docs).
+test('configure step 9 asks once what to do when git ignores the docs, one option per flag', () =>
+{
+    const body = cmdBody('configure');
+    const ask = askLines(body).find((b) => /^git versioning needs the docs tracked/.test(b[0] ?? ''));
+    assert.ok(ask, 'configure carries the docs-ignored ask');
+    const opts = ask.filter((l) => /^- '/.test(l));
+    assert.strictEqual(opts.length, 3);
+    assert.match(opts[0] ?? '', /^- 'Track only the docs folder \(Recommended\)'/);
+    assert.match(opts[1] ?? '', /^- 'Keep local versioning'/);
+    assert.match(opts[2] ?? '', /^- 'Set git anyway'/);
+    const text = flat(body);
+    for (const flag of ['--track-docs', '--anyway']) assert.ok(text.includes(flag), `the walk maps an answer to ${flag}`);
+    assert.match(text, /exits 3/, 'the ask is tied to the exit-3 line');
 });

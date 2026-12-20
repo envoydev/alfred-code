@@ -13,7 +13,7 @@ export interface Wired { event: string; matcher: string; command: string }
 export interface PluginRow { event: string; matcher: string }
 export interface Call { event?: unknown; tool?: unknown; session?: unknown }
 export interface ModeFlags { commands: string[]; family: boolean; run: string[]; request: string; autoRun: string | null; scoring: string | null; compact: string | null; guardLevel: string | null; mode: string | null;
-    extra: boolean; flagOnly: boolean; old: string[]; level: string | null; rounds: string | null; end: string | null; stall: string | null; floor: boolean | null }
+    extra: boolean; flagOnly: boolean; old: string[]; level: string | null; rounds: string | null; end: string | null; stall: string | null; floor: boolean | null; window: string | null }
 export interface Stamp { file: string; text: string; first: string; session: string; mtimeMs: number }
 export interface FlowTrack { closed?: boolean; slash?: boolean }
 export interface ToolInput { file_path?: unknown; path?: unknown; command?: unknown; [key: string]: unknown }
@@ -51,6 +51,8 @@ export const MODE_LIKE_RE = /^--(?:mode-[a-z][a-z0-9-]*|auto-mode|score-(?:on|of
 export interface ScoringTail { level: string | null; rounds: string | null; end: string | null; stall: string | null; floor: boolean }
 export const WALK_TAIL_BYTES = 2 * 1024 * 1024;
 export const isPlainObject = (value: unknown): value is Payload => value !== null && typeof value === 'object' && !Array.isArray(value);
+// A read that failed because the file is not there - the one failure a strict presence read still counts as absent.
+export const fileMissing = (error: unknown): boolean => isPlainObject(error) && (error as { code?: unknown }).code === 'ENOENT';
 // A session id as a file or folder name: a separator, a space or any other character outside [\w.-] becomes `_`, and a
 // whole `.` or `..` is `_`, so no id names a path outside the scoring's folder (R31).
 export function safeSession(id: unknown): string

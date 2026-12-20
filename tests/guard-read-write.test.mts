@@ -569,6 +569,37 @@ test('audit 2026-10-20 C28: a glob is sized by what it expands to, and a sweep p
   no('cat src/**/*.cs', 'a recursive glob cannot be sized');
 });
 
+test('D2: a counted loop over a command substitution passes; an inner pipe is no counter', () => {
+  const dir = capDir();
+  fs.mkdirSync(path.join(dir, 'Req'));
+  fs.writeFileSync(path.join(dir, 'Req', 'ReorderCategoriesBig.cs'), linesOf(450));
+  const ok = (c: string, why?: string) => assert.equal(shellAt(dir, c, sid()).status, 0, why || c);
+  const no = (c: string, why?: string) => assert.equal(shellAt(dir, c, sid()).status, 2, why || c);
+  ok('for i in A B; do echo $i; cat $(grep -rl "$i" . --include=*.cs) | wc -l; done', 'a pipe after the substitution counts');
+  no('for i in A B; do echo $i; cat $(grep -rl "$i" . --include=*.cs); done', 'no counter at all');
+  no('for i in A B; do cat $(grep -rl "$i" . --include=*.cs) | head; done', 'head is no counter');
+  ok('for d in Req/; do echo "$d" $(cat $d*.cs | wc -l); done', 'a loop counting its files (C28)');
+  no('for f in *.cs; do cat $f $(x | wc -l; done', 'an unbalanced substitution');
+  no('for f in *.cs; do cat $f $(echo | wc -l); done', 'a pipe inside the substitution is no counter');
+});
+
+// D2 fix round 1: with no shell-writes.mts beside the hook nothing blanks a quoted span, so a quoted paren pair or a quoted
+// pipe could hide a pipe that is not the counter. No shape gets the count exemption there.
+test('D2: with no shell-writes.mts beside the hook no loop gets the count exemption', () => {
+  const dir = capDir();
+  const bare = path.join(dir, 'bare'); fs.mkdirSync(bare);
+  fs.copyFileSync(READ, path.join(bare, 'guard-read-whole-file.js'));
+  for (const n of READ_FILES) fs.copyFileSync(path.join(HOOKS, n), path.join(bare, n));
+  fs.writeFileSync(path.join(dir, 'Big.cs'), linesOf(450));
+  const at = (hook: string, command: string) => run(hook, { tool_name: 'Bash', tool_input: { command }, session_id: sid(), cwd: dir }, { cwd: dir }).status;
+  const noHelper = path.join(bare, 'guard-read-whole-file.js');
+  assert.equal(at(noHelper, 'for f in *.cs; do cat $f "(" | tee /dev/stderr ")" | wc -l; done'), 2, 'a quoted paren hides a tee stage');
+  assert.equal(at(noHelper, "for f in *.cs; do cat $f '(' | tee /dev/stderr ')' | wc -l; done"), 2, 'the single-quoted form');
+  assert.equal(at(noHelper, 'for f in *.cs; do cat $f "| wc"; done'), 2, 'a quoted pipe is no counter');
+  assert.equal(at(READ, 'for f in *.cs; do cat $f "(" | tee /dev/stderr ")" | wc -l; done'), 2, 'with the helper the quoted parens are blanked and tee is no counter');
+  assert.equal(at(READ, 'for i in A B; do echo $i; cat $(grep -rl "$i" . --include=*.cs) | wc -l; done'), 0, 'with the helper the field loop still passes');
+});
+
 test('audit 2026-10-10 C11: a file the working tree adds completes past the cap; a changed one names its diff', () => {
   const dir = capDir();
   const git = (...a: string[]) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });

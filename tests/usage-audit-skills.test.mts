@@ -172,7 +172,6 @@ test('C21 5e550037#8 5e550047#3 + C03 5e550047#4: agents-mode seats dispatch wit
     assert.match(m, /\*\*No `model:` override\.\*\* The seat's frontmatter pin is its model/);
     assert.match(m, /sets the ORDER of the dispatches, never the seat type or its model/);
     assert.match(m, /\*\*The card's docs anchors ride the brief\*\*/);
-    assert.match(skill('task-solve'), /the approval stamp first, the contract version and the card's docs anchors in every brief, no isolation, no `model:` override/);
 });
 
 test('C21 5e550118#2 5e550039#16: task-design offers a read fan-out at its mode ask and names its seats\' model', () => {

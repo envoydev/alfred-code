@@ -121,7 +121,7 @@ comparable banner by banner; the content varies, the skeleton never does.
 - **The context gate.** This run needs no conversation context, so a loaded session is worth leaving. Run the state call with the gate behind it, in one Bash call: `; node "$TMP/repo/scripts/context-gate.js" --walk configure`. After the state word it prints one `context:` line. Read the line only on `installed` / `initialised`.
   - On `ask`, put the ask through AskUserQuestion, quoting the line's figure: run in a fresh session (Recommended), or run here. A turn where the fresh-session hook already injected that ask gets the ask whatever the line says.
   - On `skip`, start step 1 with no word about it.
-  - Every answer names its next action. Fresh session: remove `$TMP` as the 'Clean up' section says, give the paste-ready one-liner and end the turn. Run here: start step 1 now. Not now: remove `$TMP`, say what is owed and end the turn. If a redirect displaces the ask, re-offer it once.
+  - Every answer names its next action. Fresh session: remove `$TMP` as the 'Clean up' section says, give the paste-ready one-liner and end the turn. Run here: run `node "$TMP/repo/scripts/walk-answers.js" record --root . --run-here`, then start step 1 now - the gate then skips for this session. Not now: remove `$TMP`, say what is owed and end the turn. If a redirect displaces the ask, re-offer it once.
 
 - **Which joined children this run includes** - one call, before the inventory call below, so the ask (if any) comes before
   the inventory table is printed:
@@ -313,6 +313,21 @@ writes each where it takes effect and prints the file; a refused key is named wi
 write time rather than trusting a probe a few turns stale, and report its printed line. A typed override (Other)
 for that same row is a deliberate decision like any other row's and goes through `variables.js set` as-is. Area
 skipped, or nothing changed: one narration line, nothing written.
+
+**Git versioning over ignored docs.** A `set` that carries `ALFRED_CODE_DOCS_VERSIONING=git` while git ignores the docs root
+prints one line, writes nothing - none of the call's keys - and exits 3. Show that line, then ONE AskUserQuestion:
+
+```ask
+git versioning needs the docs tracked, and git ignores <docs root>. Which way?
+- 'Track only the docs folder (Recommended)' - un-ignores <docs root> alone; the rest of the data root stays out of git
+- 'Keep local versioning' - nothing changes in git; the docs stay machine-local
+- 'Set git anyway' - the setting says git; the docs stay unversioned until you un-ignore them
+```
+
+The answers run the same `set` again, its keys and the docs-versioning pair as before. 'Track only the docs folder' runs
+`node "$TMP/repo/scripts/variables.js" set --root . --scope <scope> <KEY>=<value> ... --track-docs`, and 'Set git anyway' runs
+`node "$TMP/repo/scripts/variables.js" set --root . --scope <scope> <KEY>=<value> ... --anyway`. 'Keep local versioning'
+changes the pair to `ALFRED_CODE_DOCS_VERSIONING=local` and adds no flag. A `--track-docs` call that exits 3 again names the rule it cannot edit - tell the user that rule and that nothing was written.
 
 **Memory and navigation** ride this area. First `node "$TMP/repo/stack/skills/capture-preferences/scripts/tools.js" modes --project .` - paste its lines in ONE fenced block - then ONE AskUserQuestion with the questions this step puts (three with the agents ask below), each carrying its current line:
 

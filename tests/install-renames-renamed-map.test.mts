@@ -82,6 +82,20 @@ test('renameLines: an old skill or seat line reads under its new name, one line 
     assert.deepStrictEqual(selection.renameLines(['rule project-solve-task', 'mcp project-solve-task'], opts), ['rule project-solve-task', 'mcp project-solve-task']);
     assert.deepStrictEqual(selection.renameLines(['mcp serena', 'skill serena'], opts), ['mcp alfred-navigation', 'skill serena']);
 });
+test('renamedTo with an owed map records and does not log', () =>
+{
+    const logs: string[] = [];
+    const said = new Set<string>();
+    const owed = new Map<string, string>();
+    const log = (m: string): void => { logs.push(m); };
+    const to = selection.renamedTo({ renamed: RENAMED, kind: 'skill', name: 'project-solve-task', log, said, owed });
+    assert.strictEqual(to, 'task-solve');
+    assert.deepStrictEqual(logs, [], 'nothing is logged at once');
+    assert.deepStrictEqual([...owed], [['skill project-solve-task', 'task-solve']]);
+    assert.strictEqual(said.size, 0, 'said is the flush\'s to read, so it is not touched');
+    assert.strictEqual(selection.renamedTo({ renamed: RENAMED, kind: 'skill', name: 'my-own-skill', log, said, owed }), 'my-own-skill');
+    assert.strictEqual(owed.size, 1, 'a name no release renamed is owed nothing');
+});
 test('renamePicked: a stamp pick keeps its home and takes the new name; no picks stays null', () =>
 {
     const opts = { renamed: RENAMED, log: () => {}, said: new Set<string>() };

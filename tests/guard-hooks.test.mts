@@ -2521,6 +2521,9 @@ test('guard-cross-project-write: the shell routes around the file tools the same
   // destination is local - a destination-only rule waves this through.
   assert.equal(xpBash(`mv ${path.join(XP_OTHER, 'a.txt')} ./b.txt`), 2, 'moving a file OUT of the other project');
   assert.equal(xpBash('mv src/a.ts src/b.ts'), 0, 'but our own rename is ordinary work');
+  // `-sdocs` is --source=docs with its value attached, not a bare `-s` taking the path after it: the restore still writes into the other repo
+  assert.equal(xpBash('git restore -sdocs ../projB/a.cs'), 2, 'a restore whose attached -s value ends in s');
+  assert.equal(xpBash('git restore -s docs ../projB/a.cs'), 2, 'and the spaced -s');
 });
 
 test("guard-cross-project-write: a read outside the home folder's project area stays open", () => {

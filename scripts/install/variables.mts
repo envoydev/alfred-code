@@ -22,7 +22,7 @@ export type SettingsData = { env?: Record<string, unknown> | undefined, [key: st
 export type LocalSettings = { file: string, data: SettingsData, text: string | null };
 type LocalWithEnv = { file: string, data: { env: Record<string, unknown>, [key: string]: unknown }, text: string | null };
 export type CatalogRow = { key: string, default?: unknown };
-export type IgnoreVerdict = { ignored: boolean, source?: string | undefined, line?: number | undefined, own?: boolean | undefined };
+export type IgnoreVerdict = { ignored: boolean, source?: string | undefined, line?: number | undefined, own?: boolean | undefined, unknown?: boolean | undefined, reason?: string | undefined };
 export type Updates = Record<string, string | null>;
 export type WriteOptions = { order?: readonly string[] | undefined, now?: (() => number) | undefined, sleep?: ((ms: number) => unknown) | undefined, retryMs?: number | undefined, staleMs?: number | undefined, rename?: ((from: string, to: string) => void) | undefined };
 
@@ -143,11 +143,47 @@ export function tracked(file: string): boolean
     catch { return false; }
 }
 
+// A `check-ignore` that exited with neither 0 (ignored) nor 1 (not ignored) did not answer. With no `.git` entry (a file or a
+// folder) at the project or above it there is no repository, which is the documented 'not ignored'. Anywhere a `.git` entry
+// exists the verdict is UNKNOWN - git missing, a timeout, `fatal: ... beyond a symbolic link`, a repository git refuses
+// (dubious ownership) or a broken gitfile - and a caller that writes on 'not ignored' must refuse it. The tree is walked, never
+// asked of git: git exits 128 for 'no repository' and for a repository it refuses alike, and its ownership check stays on.
+// A path that is a link is walked as the link and as its target.
+const GIT_ENTRY = '.git';
+const isEntry = (file: string): boolean => { try { fs.lstatSync(file); return true; } catch { return false; } };
+function entryAtOrAbove(start: string): boolean
+{
+    for (let dir = start; ; dir = path.dirname(dir))
+    {
+        if (isEntry(path.join(dir, GIT_ENTRY))) return true;
+        if (path.dirname(dir) === dir) return false;
+    }
+}
+// Git runs in the project folder and finds its repository from the REAL path, so a root that is a link is walked both ways:
+// a `.git` on either path means a repository.
+function hasGitEntry(from: string): boolean
+{
+    const given = path.resolve(from);
+    if (entryAtOrAbove(given)) return true;
+    let real = given;
+    try { real = fs.realpathSync.native(given); } catch { return false; }
+    return real !== given && entryAtOrAbove(real);
+}
+function notIgnoredOrUnknown(projectRoot: string, asked: ReturnType<typeof rt.spawnCommand>): IgnoreVerdict
+{
+    if (!hasGitEntry(projectRoot)) return { ignored: false };
+    const why = asked.status === null
+        ? (asked.signal ? `git was stopped by ${asked.signal}` : `git did not run${(asked.error as NodeJS.ErrnoException | undefined)?.code ? ` (${(asked.error as NodeJS.ErrnoException).code})` : ''}`)
+        : `git exited ${asked.status}`;
+    return { ignored: false, unknown: true, reason: why };
+}
 // D6's verdict on `<dataRoot>/.variables`: `git check-ignore -q` decides (exit 0: ignored) - `-v` exits 0 on a negated
 // match too, so it only names the rule: { ignored: false } | { ignored: true, source?, line?, own? }. `own` says the rule
 // is the data root's own .gitignore AND the stack's text (its head), which the install re-includes `.variables` in - a
 // file the user wrote there is kept as it is (docs.ensureDataIgnore), so it is not - or an agent folder's `.gitignore`
-// holding one of the stack's texts byte for byte (agent-folders: a docs root kept under `.claude` is no rule of the project's). No git, or no repository: not ignored.
+// holding one of the stack's texts byte for byte (agent-folders: a docs root kept under `.claude` is no rule of the project's). No repository: not ignored. A check git
+// could not answer (git missing, a timeout, a fatal error) reads `ignored: false` too, with `unknown: true` and a `reason`
+// - a caller that WRITES on 'not ignored' must refuse it.
 // `rel` (3.12): another path under the root - the docs root's, read when an install leaves local scope.
 export function ignoreVerdict(projectRoot: string, dataRoot: string, rel: string | null = null): IgnoreVerdict
 {
@@ -155,7 +191,9 @@ export function ignoreVerdict(projectRoot: string, dataRoot: string, rel: string
     rel ??= `${root}/${FILE}`;
     const git = (args: string[]) => rt.spawnCommand('git', ['-c', 'core.fsmonitor=false', ...args],
         { cwd: projectRoot, encoding: 'utf8', timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } });
-    if (git(['check-ignore', '-q', '--', rel]).status !== 0) return { ignored: false };
+    const asked = git(['check-ignore', '-q', '--', rel]);
+    if (asked.status === 1) return { ignored: false };
+    if (asked.status !== 0) return notIgnoredOrUnknown(projectRoot, asked);
     const m = /^(.*?):(\d+):/.exec(String(git(['check-ignore', '-v', '--', rel]).stdout || ''));
     if (!m) return { ignored: true };
     // -v names a .gitignore from the repository's top, never the cwd.

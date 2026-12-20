@@ -26,7 +26,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { AskMatch, CommitMatch, GitSafe, Payload, Prelude, WriteFn } from './guard-ungated-commit-types.mts';
-import { HISTORY_MOVER, PUBLISH_VERB, prelude, pushDry, trivialConsent } from './guard-ungated-commit-receipts.mts';
+import { HISTORY_MOVER, LAYOUT_MISSING_ROUTE, LAYOUT_MISSING_TEXT, PUBLISH_VERB, prelude, pushDry, trivialConsent } from './guard-ungated-commit-receipts.mts';
 import type { UngatedCommitContext } from './guard-ungated-commit-context.mts';
 import { COMMIT_HARM, runsFirst, publishVerb, receiptRead } from './guard-ungated-commit-steps-1.mts';
 import { transcriptScan } from './guard-ungated-commit-steps-2.mts';
@@ -79,9 +79,10 @@ const dataRoot = (env = process.env) => { const raw = String(envOf(env, 'DATA_PA
 const docsRootEnv = () => envOf(process.env, 'DOCS_PATH') || `${dataRoot()}/docs`;
 ctx.docsRootEnv = docsRootEnv;
 // 2.8.0 layout (layout.mts, copied beside this hook): receipts in <data root>/state/approvals/, session scratch in
-// state/sessions/, the session records in state/history/; null on an older copy route, which keeps the pre-2.8.0 paths.
+// state/sessions/, the session records in state/history/; null where the module is missing - a broken install, since every
+// route ships it - and refuseNoLayout then refuses each act the gate judges, with the update route.
 ctx.layout = null;
-try { ctx.layout = require('./layout.mts') as typeof import('./layout.mts'); } catch { /* an older copy route: the pre-2.8.0 flow/ */ }
+try { ctx.layout = require('./layout.mts') as typeof import('./layout.mts'); } catch { /* missing: refuseNoLayout refuses the judged acts */ }
 // Every git this guard runs: fsmonitor off, no optional locks (hook-prelude.mts gitSafe, audit 2026-10-20 H2) - the same two
 // inline when the prelude is absent, since a protective read must not skip git or run a repository's own program.
 ctx.gitSafe = ((() => { try { return (require('./hook-prelude.mts') as typeof import('./hook-prelude.mts')).gitSafe; } catch { return (argv, opts = {}) => ['git', ['-c', 'core.fsmonitor=false', ...argv], { ...opts, env: { ...(opts.env || process.env), GIT_OPTIONAL_LOCKS: '0' } }]; } }) as () => GitSafe)();
@@ -349,6 +350,16 @@ function refuseWipPush(): void {
     }
   }
 }
+// A copy of the gate with no layout.mts beside it is a broken install: it cannot find a receipt, a ledger or a history record, so
+// each act it judges is refused with the fix. Called before the first receiptRead, receiptWrite, historyRecord or
+// trivialLedger, since their throw is uncaught and exits 1, which lets the act through. It runs ahead of the scratch-commit exit
+// (entryRun7: a detached HEAD under the temp dir, in a checkout other than the project's), so on a broken install a scratch
+// commit is refused too - the gate cannot tell a scratch run from a real checkout without the layout, and says to update.
+function refuseNoLayout(): void {
+  if (ctx.layout) return;
+  global.BLOCK_DETAIL = { branch: 'layout-missing' };
+  blockCall(ctx.payload, 'route', LAYOUT_MISSING_TEXT, LAYOUT_MISSING_ROUTE);
+}
 if (ctx.publishMatch) {
   // The denial names the VERB that made the act a publish, never a slice of the command (B7, session audit 2026-11-27): a
   // slice carried a substitution's text and, once, a credential in a remote URL.
@@ -356,6 +367,8 @@ if (ctx.publishMatch) {
   const isGitPush = ctx.publishMatch.git;
   if (isGitPush && !ctx.publishMatch.hidden) refuseWipPush();
   entryRun4(ctx, isGitPush, act);
+  // After entryRun4 sets ctx.gated: a push dry run or one with nothing ahead is not gated and passes as before.
+  if (ctx.gated) refuseNoLayout();
   // A git read the budget cut off refuses the push with a retry: an uncaught throw here exits 1, and the push runs.
   try { if (ctx.gated && !carriesOwnReceipt('PUSH-GATE', ctx.publishMatch.index)) ctx.pushReceiptRead = readReceipt(ctx, 'PUSH-GATE', sessionStartMs(ctx)); } catch (e) { refuseTimedOut(e, ctx.payload, ctx.shown); throw e; }
   if (ctx.pushReceiptRead) {
@@ -384,7 +397,7 @@ if (ctx.publishMatch) {
   for (const { m, at, shown: mergeAct } of ctx.merges) {
     let text = ctx.command.slice(0, at);
     try { text += `\n${fs.readFileSync(receiptRead(ctx, 'PUSH-GATE'), 'utf8')}`; } catch { /* no file: the atomic receipt alone */ }
-    const receiptHead = (/^\s*head:[^\n]*?\b([0-9a-f]{7,40})\b/im.exec(text) || [])[1];
+    const receiptHead = (/^\s*head:[^\n]*?\b([0-9a-f]{7,64})\b/im.exec(text) || [])[1];
     if (!receiptHead) continue; // a waiver reviewed nothing to compare
     // R015's reviews (2026-11-05): the merge is judged on the repository and its remote as they stand BEFORE the command
     // runs, so only a merge nothing runs ahead of is judged - six reviews broke every reading of what runs first (a push's
@@ -407,6 +420,8 @@ if (ctx.publishMatch) {
 
 // --- the COMMIT gate ----------------------------------------------------------------------
 if (!ctx.commitMatch) { if (ctx.askMatch) forgeAsk(ctx.askMatch); process.exit(0); }
+// A commit dry run has no commitMatch and left above; every commit that gets here is judged.
+refuseNoLayout();
 
 // --- staged-diff scan: facts a verifier misses and a formatter never sees ------------------------
 // Conflict markers, a debugger, a focused test, a credential-shaped literal and a hidden character
@@ -464,11 +479,11 @@ try {
 } catch (e) {
   refuseTimedOut(e, ctx.payload, undefined, ctx);
   // Outside a repository there is nothing to measure or to gate. Inside one, a failed measure (an unborn HEAD is measured against
-  // the empty tree, so only a failure of that too reaches here) refuses the commit as unmeasured - a first commit is normal work,
+  // the empty tree, so only a failure of that too reaches here; the trivial ledger's own git read rethrows a failure to here as well) refuses the commit as unmeasured - a first commit is normal work,
   // and a failure path that let it through would leave it ungated.
   if (!ctx.gitTop) process.exit(0);
   blockCall(ctx.payload, 'route',
-    'Blocked: git commit - the change this commit takes in could not be measured here (git failed reading the staged change), so it is gated as a large one.\n' +
+    'Blocked: git commit - the change this commit takes in could not be measured here - git failed (reading the staged change or the session\'s earlier trivial commits), so it is gated as a large one.\n' +
       'Write the gate receipt for it (run the checkpoint, habits-commit-checkpoint, then scripts/receipt.js commit), or ask the user to run the commit themselves.',
     'run the checkpoint (habits-commit-checkpoint) and write the receipt with scripts/receipt.js commit');
 }

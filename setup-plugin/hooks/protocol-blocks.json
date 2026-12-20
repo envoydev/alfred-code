@@ -562,6 +562,11 @@
           "--memory-copy": [
             true
           ],
+          "--move-aside": [
+            {
+              "kind": "phrase"
+            }
+          ],
           "--plan-out": [
             {
               "kind": "runDir",
@@ -1176,6 +1181,9 @@
           ]
         ],
         "flags": {
+          "--anyway": [
+            true
+          ],
           "--root": [
             {
               "kind": "cwdPath"
@@ -1185,6 +1193,9 @@
             {
               "kind": "word"
             }
+          ],
+          "--track-docs": [
+            true
           ]
         },
         "required": [
@@ -1204,6 +1215,65 @@
             {
               "kind": "word"
             }
+          ]
+        },
+        "required": [
+          "--root"
+        ]
+      }
+    },
+    "scripts/walk-answers.js": {
+      "check": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--found": [
+            {
+              "kind": "runDir",
+              "suffix": "found.json"
+            }
+          ],
+          "--root": [
+            {
+              "kind": "cwdPath"
+            }
+          ],
+          "--rows": [
+            {
+              "kind": "runDir",
+              "suffix": "agents-md.out"
+            }
+          ]
+        },
+        "required": [
+          "--root"
+        ]
+      },
+      "record": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--found": [
+            {
+              "kind": "runDir",
+              "suffix": "found.json"
+            }
+          ],
+          "--root": [
+            {
+              "kind": "cwdPath"
+            }
+          ],
+          "--rows": [
+            {
+              "kind": "runDir",
+              "suffix": "agents-md.out"
+            }
+          ],
+          "--run-here": [
+            true
           ]
         },
         "required": [

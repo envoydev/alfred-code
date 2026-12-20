@@ -64,6 +64,8 @@ function pushRepo() {
   git('add', '-A'); git('commit', '-qm', 'seed'); git('branch', '-M', 'main'); git('push', '-q', '-u', 'origin', 'main');
   return { dir, git };
 }
+// Whether this git cannot make a 64-hex repository (the skip reason), else false.
+const sha256ScratchSkip = (): string | false => { const d = fs.mkdtempSync(path.join(os.tmpdir(), 'sha256-probe-')); const ok = spawnSync('git', ['init', '-q', '--object-format=sha256', d]).status === 0; fs.rmSync(d, { recursive: true, force: true }); return ok ? false : 'git lacks --object-format=sha256'; };
 // The commit receipt's formatter line (audit 2026-10-10 C18): every COMMIT-GATE fixture carries it.
 const FMT_LINE = 'format: npx prettier --check - clean over 3 staged files';
 const FMT = `${FMT_LINE}\nfindings: none`;
@@ -462,6 +464,30 @@ test('audit 2026-10-08: a first push names the projects its commits touch, with 
   assert.match(r.stderr, /auth.*consumer|consumer.*auth/, 'names both projects');
   writeReceipt(dir, 'PUSH-GATE', pushReceipt(headOf(dir), { scope: 'scope: workspace' }));
   assert.equal(gateIn(dir, 'git push -u origin two-projects'), 0, 'a workspace scope covers it');
+});
+
+// A repository in the 64-hex object format, dirty the way scratchRepo is; null where this git cannot make one.
+function sha256ScratchRepo(): string | null {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gate-sha256-'));
+  if (spawnSync('git', ['init', '-q', '--object-format=sha256', dir], { encoding: 'utf8' }).status !== 0) return null;
+  const git: Git = (...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
+  git('config', 'user.email', 't@example.com'); git('config', 'user.name', 'test');
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\n');
+  git('add', '-A'); git('commit', '-qm', 'seed');
+  for (const f of ['a', 'b', 'c']) fs.writeFileSync(path.join(dir, `${f}.txt`), forty());
+  return dir;
+}
+
+test('a receipt in a sha256 repository names its 64-hex head, and the head is read whole', { skip: sha256ScratchSkip() }, () => {
+  const dir = must(sha256ScratchRepo());
+  const head = headOf(dir);
+  assert.match(head, /^[0-9a-f]{64}$/, 'the repository is in the 64-hex format');
+  const receipt = (h: string) => writeReceipt(dir, 'COMMIT-GATE', ['VERIFIED the checkpoint', 'authorized: "commit it"', `head: ${h}`, 'spec: 3 files', 'live-probe: NOT RUN - fixture', FMT].join('\n') + '\n');
+  receipt(head);
+  const r = gateFull(dir, 'git commit -am x');
+  assert.equal(r.status, 0, `a 64-hex head is a sha - ${r.stderr.slice(0, 200)}`);
+  receipt('unknown');
+  assert.equal(gateIn(dir, 'git commit -am x'), 2, 'a head that names no sha is still refused');
 });
 
 test('audit 2026-10-08: head: is the first sha word on its line, and a header: line is not it', () => {
@@ -2530,9 +2556,15 @@ test('2026-10-22 review proof: a review pointed at paths covers those paths alon
     seatNone: [...review(60, 'review-code', 'a.js'), ...seat(5, 'review the parser change')],
     seatRange: [...review(60, 'review-code', 'a.js'), ...seat(5, 'review `git diff main..HEAD`')],
   })) tps[k] = writeTranscript(dir, `pt-${k}`, rows);
+  // The gate's own timeout refusal is retried twice, as a person would: a slow runner spends the 8 s git budget on some of these
+  // twenty calls (CI windows-2025, 2026-12-20, 25 s for the test), and the verdict under test is the one git answers.
   const gate = (k: string, session?: string) => {
-    writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
-    return gateWith(dir, 'git commit -am x', { transcript_path: tps[k], ...(session ? { session_id: session } : {}) });
+    for (let i = 0; ; i++) {
+      writeReceipt(dir, 'COMMIT-GATE', commitReceipt(headOf(dir), { first: 'VERIFIED review-code inline' }));
+      const r = gateWith(dir, 'git commit -am x', { transcript_path: tps[k], ...(session ? { session_id: session } : {}) });
+      if (i < 2 && r.status === 2 && /ran past their \d+s budget/.test(r.stderr)) continue;
+      return r;
+    }
   };
   const refuses = (k: string, re: RegExp, why: string) => { const r = gate(k); assert.equal(r.status, 2, why); assert.match(r.stderr, re, why); return r; };
   refuses('early', /a\.js, lib\/x\.js changed after the last review of the code covering them started/, 'an edit after the whole-change review');
@@ -2877,6 +2909,144 @@ test('D25: a skip label a hook answered is no waiver; the user\'s is; the answer
   const refused = waive(tpOf('d25-older', 'user_temporary'), runOlder);
   assert.equal(refused.status, 2, 'a prelude with no byUser: the skip is refused');
   assert.match(refused.stderr, /picked by no person/);
+});
+
+// ---- item 5 (deferred limits): the unattended check in answeredWaiver reads a failure as nobody present ----
+// D25's runOlder as a top-level helper: runs a hook file from a copied hooks folder, same signature as runIn.
+const runOlderIn = (folder: string) => (hook: string, payload: Payload, opts: RunOpts): HookRun =>
+  legacyBlock(spawnSync(process.execPath, [path.join(folder, hook)], { input: JSON.stringify(payload), encoding: 'utf8', ...opts }));
+
+test('item 5: unattendedStrict reads a throw inside the check as nobody present; unattended keeps reading it as present', async () => {
+  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const broken = new Proxy({}, { get() { throw new Error('env read failed'); } }) as NodeJS.ProcessEnv;
+  assert.equal(host.unattended({}, broken), false);
+  assert.equal(host.unattendedStrict({}, broken), true);
+  assert.equal(host.unattendedStrict({}, {}), false, 'a clean read with nobody away is presence');
+});
+test('item 5: a user-picked answered: waiver is refused under a prelude without unattendedStrict, and passes with it', () => {
+  const { dir } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\nnext\n');
+  spawnSync('git', ['-C', dir, 'commit', '-qam', 'next'], { encoding: 'utf8' });
+  const SKIP = 'Skip the review and push';
+  const tpOf = (name: string, source: string, label = SKIP, q = 'Push without the review?') => writeTranscript(dir, name, [{ type: 'user', timestamp: '2026-11-13T10:00:00Z',
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'w1', content: 'answered' }] }, ...userPick(source), toolUseResult: { answers: { [q]: label } } }]);
+  const waive = (tp: string, run = runIn) => { writeReceipt(dir, 'PUSH-GATE', `WAIVED - answered: ${SKIP}\n`);
+    return run('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: 'git push' }, transcript_path: tp }, { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir }); };
+  assert.equal(waive(tpOf('i5-intact', 'user_temporary')).status, 0, 'intact prelude, user present: as today');
+  const older = fs.mkdtempSync(path.join(TMP, 'no-strict-'));
+  fs.cpSync(HOOKS, older, { recursive: true });
+  const file = path.join(older, 'hook-prelude.mts');
+  const text = fs.readFileSync(file, 'utf8');
+  const without = text.replace(/(export \{[^}]*?)\bunattendedStrict\b,?\s*([^}]*\} from)/, '$1$2');
+  assert.notEqual(without, text, 'the copy lost its unattendedStrict export');
+  fs.writeFileSync(file, without);
+  const r = waive(tpOf('i5-older', 'user_temporary'), runOlderIn(older));
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /the answered: waiver was given while auto-run is on or in print mode/);
+});
+
+// A failed read inside the check - not a missing file - reads as nobody present for the picked waiver (item 5, fix round 1).
+const cannotChmod = process.platform === 'win32' || (typeof process.getuid === 'function' && process.getuid() === 0);
+test('item 5: a stamp that exists but cannot be read refuses the picked waiver; unattended keeps reading it as no stamp', { skip: cannotChmod }, async () => {
+  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const { dir } = pushRepo();
+  const stamp = path.join(dir, '.alfred', 'state', 'approvals', 'APPROVAL');
+  fs.mkdirSync(path.dirname(stamp), { recursive: true });
+  fs.writeFileSync(stamp, 'AUTO - "keep going"\nsession: s1\n');
+  fs.chmodSync(stamp, 0o000);
+  try {
+    const payload = { cwd: dir, session_id: 's1' };
+    const env = { CLAUDE_PROJECT_DIR: dir } as NodeJS.ProcessEnv;
+    assert.equal(host.unattended(payload, env), false, 'a stamp it cannot read is no stamp, as today');
+    assert.equal(host.unattendedStrict(payload, env), true, 'the strict read throws on EACCES and reads nobody present');
+    assert.equal(host.unattendedStrict(payload, { CLAUDE_PROJECT_DIR: path.join(dir, 'no-such-folder') } as NodeJS.ProcessEnv), false, 'a missing stamp stays absent');
+    fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\nnext\n');
+    spawnSync('git', ['-C', dir, 'commit', '-qam', 'next'], { encoding: 'utf8' });
+    const SKIP = 'Skip the review and push';
+    const tp = writeTranscript(dir, 'i5-stamp', [{ type: 'user', timestamp: '2026-11-13T10:00:00Z',
+      message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'w1', content: 'answered' }] }, ...userPick('user_temporary'), toolUseResult: { answers: { 'Push without the review?': SKIP } } }]);
+    writeReceipt(dir, 'PUSH-GATE', `WAIVED - answered: ${SKIP}\n`);
+    const r = runIn('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: 'git push' }, transcript_path: tp, session_id: 's1' }, { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir });
+    assert.equal(r.status, 2);
+    assert.match(r.stderr, /the answered: waiver was given while auto-run is on or in print mode/);
+  } finally { fs.chmodSync(stamp, 0o600); }
+});
+test('item 5: a transcript that exists but cannot be opened is a throw for the strict read and print mode for no one else', { skip: cannotChmod }, async () => {
+  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const tp = path.join(fs.mkdtempSync(path.join(TMP, 'i5-tp-')), 't.jsonl');
+  fs.writeFileSync(tp, JSON.stringify({ type: 'user', entrypoint: 'sdk-cli' }) + '\n');
+  const env = { CLAUDE_PROJECT_DIR: path.dirname(tp) } as NodeJS.ProcessEnv;   // CLAUDE_CODE_ENTRYPOINT unset: the transcript decides
+  assert.equal(host.unattendedStrict({ transcript_path: tp }, env), true, 'readable: print mode');
+  fs.chmodSync(tp, 0o000);
+  try {
+    assert.equal(host.printMode({ transcript_path: tp }, env), false, 'plain printMode keeps its old answer');
+    assert.equal(host.unattended({ transcript_path: tp }, env), false, 'plain unattended keeps its old answer');
+    assert.throws(() => host.printMode({ transcript_path: tp }, env, true), /EACCES/);
+    assert.equal(host.unattendedStrict({ transcript_path: tp }, env), true, 'the strict read reads a failed open as nobody present');
+    assert.equal(host.unattendedStrict({ transcript_path: path.join(path.dirname(tp), 'gone.jsonl') }, env), false, 'a missing transcript stays absent');
+  } finally { fs.chmodSync(tp, 0o600); }
+});
+
+// Task 13 (T6-m2): a throw inside userAway, which presenceRead reaches only once a live stamp is found. A directory as the
+// transcript does not reach it - userAway's own reads catch their failures - so the throw is armed on the payload's
+// `transcript_path` getter: it counts every read, and throws from the first read userAway itself makes.
+test('a throw inside userAway reads as present for unattended and absent for unattendedStrict', async () => {
+  const host = await import('../stack/hooks/hook-prelude-host.mts');
+  const transcript = await import('../stack/hooks/hook-prelude-transcript.mts');
+  const { dir } = pushRepo();
+  const stamp = path.join(dir, '.alfred', 'state', 'approvals', 'APPROVAL');
+  fs.mkdirSync(path.dirname(stamp), { recursive: true });
+  fs.writeFileSync(stamp, 'AUTO - "keep going"\nsession: s1\n');
+  const asDir = fs.mkdtempSync(path.join(TMP, 't13-tp-dir-'));   // a transcript path that is a directory
+  const env = { CLAUDE_PROJECT_DIR: dir } as NodeJS.ProcessEnv;
+  const probe = (throwFrom: number) => {
+    const state = { reads: 0, thrownIn: '' };
+    const payload = { cwd: dir, session_id: 's1', get transcript_path() { if (++state.reads >= throwFrom) { const e = new Error('armed throw'); state.thrownIn = String(e.stack); throw e; } return asDir; } };
+    return { state, payload };
+  };
+  // reads userAway makes alone, and reads the whole presence check makes with nothing armed
+  const alone = probe(Infinity);
+  assert.equal(transcript.userAway(alone.payload), true, 'a directory reads as no typed row: away');
+  const whole = probe(Infinity);
+  assert.equal(host.unattendedStrict(whole.payload, env), true, 'nothing armed: a live stamp and nobody typing is away');
+  const armedAt = whole.state.reads - alone.state.reads + 1;   // the first read that belongs to userAway
+  assert.ok(armedAt > 1, 'the stamp read comes first');
+  assert.throws(() => transcript.userAway(probe(1).payload), /armed throw/, 'the branch under test: userAway itself throws');
+  const loose = probe(armedAt);
+  assert.equal(host.unattended(loose.payload, env), false, 'the loose read treats the throw as someone present');
+  assert.ok(loose.state.reads >= armedAt, 'the loose read reached userAway');
+  const strict = probe(armedAt);
+  assert.equal(host.unattendedStrict(strict.payload, env), true, 'the strict read treats the throw as nobody present');
+  assert.ok(strict.state.reads >= armedAt, 'the strict read reached userAway');
+  assert.match(strict.state.thrownIn, /at userAway /, 'the throw came from inside userAway, by its stack');
+  assert.match(loose.state.thrownIn, /at userAway /, 'and so did the loose read\'s');
+});
+
+// Task 13 (T6-m3): the standing auto-run (the mode file's own ALFRED_CODE_AUTO_RUN=1) is read through mode-settings.mts. A copy of
+// the hooks with that module unloadable cannot tell whether auto-run stands, and a picked waiver is a skipped review that needs the
+// user: the strict presence read must not take 'no standing run' from the failure.
+test('a mode-settings throw on the strict path never waives the review', async () => {
+  const { dir } = pushRepo();
+  fs.writeFileSync(path.join(dir, 'a.txt'), 'seed\nnext\n');
+  spawnSync('git', ['-C', dir, 'commit', '-qam', 'next'], { encoding: 'utf8' });
+  fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
+  fs.writeFileSync(path.join(dir, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_AUTO_RUN: '1' } }));
+  const SKIP = 'Skip the review and push';
+  const tp = writeTranscript(dir, 't13-m3', [{ type: 'user', timestamp: '2026-11-13T10:00:00Z',
+    message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'w1', content: 'answered' }] }, ...userPick('user_temporary'), toolUseResult: { answers: { 'Push without the review?': SKIP } } }]);
+  const waive = (run = runIn) => { writeReceipt(dir, 'PUSH-GATE', `WAIVED - answered: ${SKIP}\n`);
+    return run('guard-ungated-commit.js', { tool_name: 'Bash', tool_input: { command: 'git push' }, transcript_path: tp, session_id: 's-t13' }, { env: { ...process.env, CLAUDE_PROJECT_DIR: dir }, cwd: dir }); };
+  const intact = fs.mkdtempSync(path.join(TMP, 't13-intact-'));
+  fs.cpSync(HOOKS, intact, { recursive: true });
+  const control = waive(runOlderIn(intact));
+  assert.equal(control.status, 2, `control: with the standing auto-run read, the picked waiver is refused\n${control.stderr}`);
+  assert.match(control.stderr, /the answered: waiver was given while auto-run is on or in print mode/);
+  const broken = fs.mkdtempSync(path.join(TMP, 't13-broken-'));
+  fs.cpSync(HOOKS, broken, { recursive: true });
+  fs.rmSync(path.join(broken, 'mode-settings.mts'));
+  const r = waive(runOlderIn(broken));
+  assert.equal(r.status, 2, `the picked waiver must not pass with mode-settings.mts unloadable\n${r.stderr}`);
+  assert.match(r.stderr, /the answered: waiver was given while auto-run is on or in print mode/, 'refused by the presence check, not by another branch');
 });
 
 // ---- review proof 3.12: what a receipt write proves - the pipe cases (A) and the kind cases (B) ----

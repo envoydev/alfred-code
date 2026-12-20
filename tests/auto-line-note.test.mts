@@ -144,6 +144,7 @@ test('unrecordedAutoLines counts lines against answers, not rows (the exported c
     assert.strictEqual(unrecordedAutoLines('auto: a -> b\nAuto: c -> d', [row({ x: '1', y: '2' })]), false);
     assert.strictEqual(unrecordedAutoLines('auto: a -> b\nAuto: c -> d', [row({ x: '1' })]), true);
     assert.strictEqual(unrecordedAutoLines('auto: a -> b', [{ kind: 'auto-ask-waits' }]), true);
+    assert.strictEqual(unrecordedAutoLines('auto: a -> b', [{ kind: 'auto-ask-decided', detail: { questions: ['a'] } }]), false);
     assert.strictEqual(unrecordedAutoLines('```\nauto: a -> b\n```', []), false);
     assert.strictEqual(unrecordedAutoLines('no such line', []), false);
 });

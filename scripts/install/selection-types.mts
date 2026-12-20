@@ -17,7 +17,8 @@ export type Dirent = import('node:fs').Dirent;
 export type Picked = Record<string, string[] | undefined>;
 /** The manifest's old -> new maps. */
 export type Renamed = { skills?: Record<string, string> | undefined; agents?: Record<string, string> | undefined; rules?: Record<string, string> | undefined; mcps?: Record<string, string> | undefined; hooks?: Record<string, string> | undefined; topics?: Record<string, string> | undefined };
-export type RenameOptions = { renamed?: Renamed | null | undefined; log?: Logger | undefined; said?: Set<string> | undefined };
+// `owed`: a caller that prunes the old file afterwards hands a map, so a rename is recorded and not logged - the prune or the flush says it once.
+export type RenameOptions = { renamed?: Renamed | null | undefined; log?: Logger | undefined; said?: Set<string> | undefined; owed?: Map<string, string> | undefined };
 export type DenyOptions = RenameOptions & { sharedOnly?: string[] | undefined };
 export type Settings = { permissions?: { deny?: unknown } | undefined; env?: unknown; hooks?: unknown; [key: string]: unknown };
 /** One line a re-spelling would change. */

@@ -32,7 +32,7 @@ export interface AnchorFrame { end: number; cwd: string | null; pushed: Pushed |
 export interface AnchorState { cwd: string | null; pushed: Pushed | null; frames: AnchorFrame | null }
 export type NormFn = (target: string) => string;
 export interface Anchor { (index: number): string | null; tooLong: number }
-export interface WriteTarget { raw: string; index: number; what: string; verb: string; argv?: string[]; unknown?: boolean }
+export interface WriteTarget { raw: string; index: number; what: string; verb: string; argv?: string[]; unknown?: boolean; covers?: boolean }
 export interface WritesOpts { landing?: boolean | undefined }
 export interface PsRow { out: string[]; values: string[]; at: number; before: string[]; what: string; extracts?: boolean }
 export interface GitCall { at: number; cmd: Cmd; cand: Cand; end: number | undefined; stop: number; sub: string | null; subAt: number; subRaw: string; subEnd: number; opaque: boolean; argv: string[]; args: Tok[]; dirs: string[]; config: string[]; configEnv: string[]; gitDir: string | null; workTree: string | null; via: string | null; xargs: boolean }

@@ -285,7 +285,7 @@ test('mode texts: the Stop hold stderr and the auto-input note name the run mark
     openRun(p, 'x1');
     const note = contextOf(sub(p, 'x1', 'use the v2 endpoint instead', t));
     assert.match(note, /^auto-run stays ON: the user typed this message while the run goes on, so it is INPUT to the run/);
-    assert.match(note, /while the user is at the terminal \(a typed prompt under 10 minutes old\) an ask waits for them, and once they are away each ask takes its \(Recommended\) option/, 'the note says an ask waits while the user is here');
+    assert.match(note, /each ask takes its \(Recommended\) option or is parked, whoever is at the terminal/, 'the note answers or parks an ask whoever is at the terminal');
     assert.doesNotMatch(note, /each ask still takes its/, 'and no longer says every ask is answered');
     assert.match(note, /If this message asks to stop or pause the run, print its close with its `Done:` and `Left for you:` lines - the Stop hook then removes \.alfred\/state\/sessions\/AUTO-RUN-x1, which ends this run; never delete it yourself or ask the user to; auto-run stays on until \/alfred-code:mode:auto-run off\./);
     assert.doesNotMatch(note, /approvals\/APPROVAL/, 'the note never names the stamp');
@@ -305,11 +305,11 @@ test('mode texts: the Stop hold stderr and the auto-input note name the run mark
     const skill = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'mode-auto-run', 'SKILL.md'), 'utf8');
     assert.match(skill.replace(/\s+/g, ' '), /A guard's security ask - a credential shown, work discarded, a write outside the project, a protective guard switched off - is never auto-run's to allow/,
         'the skill says it too');
-    assert.match(skill.replace(/\s+/g, ' '), /is answered with it while the user is away \(no typed prompt in the last 10 minutes\).*While they are at the terminal an ask waits for them\./,
-        'the skill answers an ask only while the user is away');
+    assert.match(skill.replace(/\s+/g, ' '), /Every ask that marks one \(Recommended\) option is answered with it; a question opening 'waits for you:' is parked - left undone and listed under Left for you; a pick with no single mark is the run's own, logged as `auto:`/,
+        'the skill answers a marked ask and parks a waits-for-you one, whether or not the user is here');
     const quality = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'skills', 'capture-quality', 'SKILL.md'), 'utf8').replace(/\s+/g, ' ');
-    assert.match(quality, /each question takes its Recommended option while the user is away \(no typed prompt in the last 10 minutes\); while they are at the terminal it waits for them\./,
-        'capture-quality takes the Recommended option only while the user is away');
+    assert.match(quality, /each question takes its Recommended option; one that waits for the user is parked and listed in the close\./,
+        'capture-quality takes the Recommended option, whether or not the user is here');
     fs.rmSync(marker(p, 'x1'));
     assert.doesNotMatch(contextOf(sub(p, 'x1', 'another remark', t)), /auto-run stays ON/, 'no run open, no note');
 });
@@ -342,10 +342,11 @@ test('mode banner: auto-mode ON says every ask takes its Recommended option and 
     assert.strictEqual(on.status, 0, on.stderr);
     const said = contextOf(on);
     assert.match(said, /^auto-run is ON for this \/loop-code-quality run/, 'the contract first, its shape unchanged');
-    assert.match(said, /While the user is away \(no typed prompt in the last 10 minutes\) nobody answers until the run ends; while they are at the terminal an ask waits for them\. \(1\) While the user is away every stop takes its \(Recommended\) option/, 'the contract says the answers hold while the user is away');
+    assert.match(said, /Nobody answers until the run ends, whoever is at the terminal: an ask is answered, parked or yours to decide, never shown\. \(1\) Every stop takes its \(Recommended\) option/, 'the contract says the answers hold whoever is at the terminal');
+    assert.doesNotMatch(said, /no typed prompt in the last 10 minutes|an ask waits for them/, 'the contract names no presence test for asks');
     assert.strictEqual(said.split(BANNER_HEAD).length, 2, 'the banner once');
     assert.deepStrictEqual(bannerOf(on), [
-        '**Auto-run: ON** for /loop-code-quality - every question takes its (Recommended) option without waiting for you while you are away (no typed prompt in the last 10 minutes), and waits for you while you are here; one with no recommended option, or whose recommendation acts outward (push, merge, deploy, publish, a PR, a billed run), still waits. A message you type mid-run is input to the run; auto-run stays on, new sessions included, until you type `/alfred-code:mode:auto-run off`.',
+        '**Auto-run: ON** for /loop-code-quality - every question takes its (Recommended) option without waiting for you; one with no single recommended option is the run\'s own pick, logged as auto:, and one whose recommendation acts outward (push, merge, deploy, publish, a PR, a billed run) is parked and listed at the close. A message you type mid-run is input to the run; auto-run stays on, new sessions included, until you type `/alfred-code:mode:auto-run off`.',
         // v2: the command's save seeds the model's window (ALFRED_CODE_AUTO_COMPACT=1 with it), so the banner names it
         '**Context:** no fresh-session hand-off - the session auto-compacts as it nears its 400k auto-compact window (of 1M, claude-opus-5-5 - Claude Code reads it when claude launches, so one saved during this launch applies from the next) and the run goes on from the summary and its state files.',
     ]);
@@ -528,9 +529,9 @@ test('auto-mode asks: an ask after a classifier denial in the same turn waits fo
     const one = [q('Apply this plan?', ['Apply (Recommended)', 'Change something', 'Cancel'])];
     const denied = transcript([bashCall('tool-denied'), classifierDenial()]);
     const r = ask(p, 'c1', one, { transcript_path: denied });
-    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(r.status, 'deny', r.stderr);   // D1: an ask is answered or denied under auto-run, never shown
     assert.strictEqual(answered(r), null, 'the ask after the denial waits');
-    assert.ok(rows(p, 'c1').some((x) => x.kind === 'auto-ask-waits' && /classifier/.test(String(x.reason))), 'the wait names the denial');
+    assert.ok(rows(p, 'c1').some((x) => x.kind === 'auto-ask-parked' && /classifier/.test(String(x.reason))), 'the wait names the denial');
     const plainError = transcript([bashCall('e1'), { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'e1', is_error: true, content: 'Exit code 1' }] } }]);
     assert.ok(answered(ask(p, 'c1', one, { transcript_path: plainError })), 'an ordinary failed call does not hold the ask');
     const quotedInError = transcript([bashCall('t1'), { type: 'user', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', is_error: true,
@@ -560,12 +561,13 @@ test('auto-mode asks: every question marking one Recommended option is answered 
     // waits: a question with no Recommended option, or two
     assert.strictEqual(answered(ask(p, 'a1', [two[0], q('Which name?', ['alpha', 'beta'])])), null, 'one unmarked question holds the whole ask');
     assert.strictEqual(answered(ask(p, 'a1', [q('Pick', ['A (Recommended)', 'B (Recommended)'])])), null, 'two marked is no recommendation');
-    assert.ok(rows(p, 'a1').some((x) => x.kind === 'auto-ask-waits'), 'and the wait is logged');
+    assert.ok(rows(p, 'a1').some((x) => x.kind === 'auto-ask-decided'), 'and the decide is logged');
     // auto-mode commits but never ships
     for (const outward of [q('Commit is done. Next?', ['Push to origin (Recommended)', 'Stop here']), q('Ready to merge into main?', ['Yes (Recommended)', 'No']),
         q('Next?', ['Deploy the staging build (Recommended)', 'Wait'])])
         assert.strictEqual(answered(ask(p, 'a1', [outward])), null, `waits: ${outward.question}`);
-    assert.deepStrictEqual(answered(ask(p, 'a1', [q('Commit the fix?', ['Commit now (Recommended)', 'Leave it staged'])])), { 'Commit the fix?': 'Commit now (Recommended)' }, 'a commit is answered');
+    // D1.5: a commit consent is the user's own word - parked unless they typed it (tests/auto-run-asks.test.mts holds the covered case)
+    assert.strictEqual(answered(ask(p, 'a1', [q('Commit the fix?', ['Commit now (Recommended)', 'Leave it staged'])])), null, 'a commit is parked, not answered');
     // the fresh-session hand-off is never taken: the next option in the template's order is
     assert.deepStrictEqual(answered(ask(p, 'a1', [q('Size large. Run it where?', ['Resume in a fresh session (Recommended)', 'Run in this session', 'Dispatch the agent seats'])])),
         { 'Size large. Run it where?': 'Run in this session' });
@@ -608,8 +610,6 @@ test('auto-mode asks: a holding pick, a negated act and a photo rotation are ans
         // B14 (2026-11-27): a hold whose act sits inside a deferral - when, once, after, until - does nothing outward either
         ['Next?', 'Hold, push after CI passes (Recommended)'], ['Next?', 'Hold the push until CI is green (Recommended)'],
         ['Publish 7 commits to the live desk?', 'Hold - publish when rooms 1-3 are empty (Recommended)'],
-        ['Commit 3 local commits on develop (no push)?', 'Commit now (Recommended)'],
-        ['Commit 6 files on develop?', 'Commit now (Recommended)', 'Stage the 6 paths and commit them; nothing is pushed'],
         ['A token leaked last week. Rotate the photo thumbnails?', 'Skip it (Recommended)'],
         ['A memory failure while the server rotates, shrinks or saves a photo is never marked. Fix?', 'Fix it in this run (Recommended)'],
         // 2026-11-27: 'uploads' as the files, not the act
@@ -622,6 +622,15 @@ test('auto-mode asks: a holding pick, a negated act and a photo rotation are ans
         assert.ok(firstOption !== undefined);
         if (description) firstOption.description = description;
         assert.deepStrictEqual(answered(ask(p, 'hold1', [one])), { [question]: label }, `answered: ${question} ${label}`);
+    }
+    // D1.5: a commit pick is a consent the user's own word gives, so these park however local they are (tests/auto-run-asks.test.mts)
+    for (const [question, label, description] of [['Commit 3 local commits on develop (no push)?', 'Commit now (Recommended)', 'd'],
+        ['Commit 6 files on develop?', 'Commit now (Recommended)', 'Stage the 6 paths and commit them; nothing is pushed']] as const)
+    {
+        const one = q(question, [label, 'Publish now']);
+        assert.ok(one.options[0] !== undefined);
+        one.options[0].description = description;
+        assert.strictEqual(answered(ask(p, 'hold1', [one])), null, `parked: ${question}`);
     }
     const pushAfter = { question: 'The suite was red from 2 timeouts. How to go on?', header: 'H', multiSelect: false,
         options: [{ label: 'Stop the emulator, re-run the full suite (Recommended)', description: 'the develop push follows only on green' }, { label: 'Hold all pushes', description: 'd' }] };
@@ -697,10 +706,10 @@ test('auto-mode asks: a series ask for outward writes waits for the user; the lo
         ['Three writes, one kind. Go?', 'Edit the 3 tickets as listed (Recommended)'],
         ['Seven outward acts to list. Go?', 'Run the series as listed (Recommended)']] as const)
         assert.strictEqual(answered(ask(p, 'ser1', [q(question, [label, 'Not now'])])), null, `waits: ${question} ${label}`);
-    const rowsBefore = rows(p, 'ser1').filter((x) => x.kind === 'auto-ask-waits').length;
+    const rowsBefore = rows(p, 'ser1').filter((x) => x.kind === 'auto-ask-parked').length;
     assert.ok(rowsBefore >= 6, 'each wait is logged');
     for (const [question, label] of [['Fix the issue now?', 'Fix it (Recommended)'], ['Drop the unused import?', 'Drop it (Recommended)'],
-        ['Dead code found.', 'Remove the dead code (Recommended)'], ['Commit the fix?', 'Commit now (Recommended)'],
+        ['Dead code found.', 'Remove the dead code (Recommended)'],
         ['Variable unused. Rename it?', 'Rename $value to $count (Recommended)'],
         ['Plan ready: 4 steps in 2 files, too small to pay for seats. Approve it?', 'Approve - build in this session (Recommended)'],
         ['This chat sends about 226k tokens with every message. Go on?', 'Run in this session (Recommended)']] as const)
@@ -716,12 +725,14 @@ const LOCAL_ASKS = [['Next?', 'Add a comment to the function'], ['Next?', 'Rewri
     ['Next?', 'Create the docs page for the hook'], ['Next?', 'Edit the page in docs/'], ['Next?', 'Update the HTML page'],
     ['Next?', 'Update the man page'], ['Next?', 'Create the page component'], ['Next?', 'Update the page object tests'],
     ['Next?', 'Edit the landing page markup'], ['Next?', 'Create the GitHub-pages workflow file'], ['Next?', 'Update the issue file in the ledger'],
-    ['Next?', 'Update the 3 pages of the spec'], ['Next?', 'Edit the post-install script'], ['Next?', 'Commit locally - no outward acts'],
-    ['Next?', 'Edit post-1 and post-2 in the changelog'], ['Next?', 'Commit locally, not outward acts'], ['Next?', 'Commit locally without outward acts'],
+    ['Next?', 'Update the 3 pages of the spec'], ['Next?', 'Edit the post-install script'],
+    ['Next?', 'Edit post-1 and post-2 in the changelog'],
     // usage audit 2026-11-19: the tracker-filing clause needs a tracker beside the story or task, and 'file' as a verb
     ['Next?', 'Edit the file the tasks read from'], ['Next?', 'Raise the limit for parallel tasks'], ['Next?', 'Submit task 3 to the implementer seat'],
     ['Next?', 'Update the file the GitHub workflow runs'], ['Next?', 'Create the Storybook story'], ['Next?', 'Open the task list'],
     ['Next?', 'File the stories into the plan']] as const;
+// 'Commit locally' is no outward act, and D1.5 parks it all the same: a commit consent needs the user's own word.
+const COMMIT_ASKS = [['Next?', 'Commit locally - no outward acts'], ['Next?', 'Commit locally, not outward acts'], ['Next?', 'Commit locally without outward acts']] as const;
 const OUTWARD_ASKS = [['Next?', 'Comment on all 4 tickets'], ['Next?', 'Add the 5 comments to PROJ-1..PROJ-5 as listed'],
     ['Next?', 'Update the 3 Confluence pages as listed'], ['Create the 3 Confluence pages as outward acts?', 'Create the 3 pages'],
     ['Next?', 'Edit the 3 tickets as listed'], ['Next?', 'Publish the 5 cards as listed - outward acts'], ['Next?', 'Edit the 3 posts'],
@@ -738,6 +749,8 @@ test('auto-mode asks: a local comment or docs ask runs on, and an ask aimed at a
         assert.ok(answered(ask(p, 'loc1', [q(question, [`${label} (Recommended)`, 'Not now'])])), `answered, a local act: ${question} ${label}`);
     for (const [question, label] of OUTWARD_ASKS)
         assert.strictEqual(answered(ask(p, 'loc1', [q(question, [`${label} (Recommended)`, 'Not now'])])), null, `waits: ${question} ${label}`);
+    for (const [question, label] of COMMIT_ASKS)
+        assert.strictEqual(answered(ask(p, 'loc1', [q(question, [`${label} (Recommended)`, 'Not now'])])), null, `parked, a commit consent: ${question} ${label}`);
 });
 
 // 2026-10-16, the user's bug report: an auto-mode task-solve approval reached the user. 'too small to pay for seats' read
@@ -787,7 +800,7 @@ test('auto-mode asks: the pay-for-seats idiom and the fresh-session cost line ar
         { type: 'assistant', entrypoint: 'cli', message: { id: `m${nextId()}`, model: 'claude-opus-5-5', role: 'assistant', content: [{ type: 'text', text: 'ok' }], usage: { cache_read_input_tokens: 362000 } } }]);
     const outward = q('Result: design done. Ship it?', ['Push the branch (Recommended)', 'Stop']);
     const waits = ask(p, 'pay1', [outward], { transcript_path: cycle() });
-    assert.strictEqual(waits.status, 0, `auto-mode: an outward ask waits for the user, never sent back for a fresh option: ${waits.stderr}`);
+    assert.strictEqual(waits.status, 'deny', `auto-mode: an outward ask is parked, never sent back for a fresh option: ${waits.stderr}`);
     assert.strictEqual(answered(waits), null);
     assert.doesNotMatch(contextOf(waits), /fresh session/i, 'nor noted with one');
     fs.rmSync(p.gate);
@@ -813,12 +826,12 @@ test('auto-mode asks: the upgrade hard stop waits when its question opens waits 
     const waits = q('waits for you: a hard stop. Stage 3 stays red after its resolver pass. How do we go on?', labels);
     const r = ask(p, 'u1', [waits]);
     assert.strictEqual(answered(r), null, 'a marked ask that opens waits for you is not answered');
-    assert.strictEqual(r.status, 0, `the mark check lets it through: ${r.stderr}`);
+    assert.strictEqual(r.status, 'deny', `the ask is parked, never shown: ${r.stderr}`);
     assert.doesNotMatch(r.stderr, /Blocked/);
-    assert.ok(rows(p, 'u1').some((x) => x.kind === 'auto-ask-waits'), 'the wait is logged');
+    assert.ok(rows(p, 'u1').some((x) => x.kind === 'auto-ask-parked'), 'the park is logged');
     const bare = ask(p, 'u1', [q('Stage 3 stays red after its resolver pass. How do we go on?', labels.map((l) => l.replace(' (Recommended)', '')))]);
-    assert.strictEqual(bare.status, 'ask', 'unmarked with no reason is handed back by the mark check');
-    assert.match(bare.stderr, /without exactly one option marked '\(Recommended\)'/);
+    assert.strictEqual(bare.status, 'deny', 'unmarked with no reason is left to the run under auto-run (D1.1), not handed back by the mark check');
+    assert.match(bare.stderr, /^Not asked - auto-run is on\. Decide it yourself/);
 });
 
 test('auto-mode asks: a waits for you ask with one marked pick waits under auto-run, whatever else the ask says', () =>
@@ -835,7 +848,7 @@ test('auto-mode asks: a waits for you ask with one marked pick waits under auto-
     // S12: the browser-history ask in the new form waits and shows a pick
     const history = ask(p, 'wf1', [q('waits for you: other people\'s data. Read the browser history for the right tab?', ['Skip it (Recommended)', 'Read it'])]);
     assert.strictEqual(answered(history), null);
-    assert.strictEqual(history.status, 0, history.stderr);
+    assert.strictEqual(history.status, 'deny', history.stderr);
     // a reason is part of the form: the bare prefix and a mid-question mention are no wait mark
     assert.deepStrictEqual(answered(ask(p, 'wf1', [q('Plan ready. This waits for you: build it?', ['Build (Recommended)', 'Stop'])])), { 'Plan ready. This waits for you: build it?': 'Build (Recommended)' }, 'only an opener counts');
     assert.deepStrictEqual(answered(ask(p, 'wf1', [q('waits for you:', ['Build (Recommended)', 'Stop'])])), { 'waits for you:': 'Build (Recommended)' }, 'no reason, no wait');
@@ -857,8 +870,10 @@ test('auto-mode asks: an ordinary pick is answered under a question that names a
     const p = project();
     autoStamp(p, 'b14a');
     const question = 'a tab cap publish leaves the rooms on the old package. How do we go on?';
-    for (const label of ['Add it to the plan (Recommended)', 'Commit now (Recommended)', 'Run the tests (Recommended)'])
+    for (const label of ['Add it to the plan (Recommended)', 'Run the tests (Recommended)'])
         assert.deepStrictEqual(answered(ask(p, 'b14a', [q(question, [label, 'Not now'])])), { [question]: label }, label);
+    // D1.5: 'Commit now' is a commit consent, which the user's own typed word gives - parked here, covered where they typed it
+    assert.strictEqual(answered(ask(p, 'b14a', [q(question, ['Commit now (Recommended)', 'Not now'])])), null, 'a commit pick is parked');
 });
 
 test('auto-mode asks: an outward pick, or a bare confirm of an outward question, still waits (B14)', () =>
@@ -916,7 +931,7 @@ test('auto-mode asks: the T12 inline-plan ask with Accept it at 60 still waits u
     const question = 'The inline-plan scored 60/100 (level 90) after 2 rounds. How should it go on?';
     const r = ask(p, 'b10t12', [q(question, ['Accept it at 60 (Recommended)', 'Revise once more', 'Keep it withheld'])]);
     assert.strictEqual(answered(r), null);
-    assert.ok(rows(p, 'b10t12').some((x) => x.kind === 'auto-ask-waits' && /grade under its pass level/.test(String(x.reason))), 'the wait names why');
+    assert.ok(rows(p, 'b10t12').some((x) => x.kind === 'auto-ask-decided' && /grade under its pass level/.test(String(x.reason))), 'the decide names why');
 });
 
 // B14 Risks row: an ask that waits names why in its ledger row, so a 'waits for you:' overuse can be counted.
@@ -928,9 +943,10 @@ test('auto-mode asks: the wait row names why, and a waits for you ask carries it
     ask(p, 'why1', [q('Ready. Next?', ['Push now (Recommended)', 'Hold'])]);
     ask(p, 'why1', [q('The plan scored 60/100 (level 90). Next?', ['Accept (Recommended)', 'Revise'])]);
     ask(p, 'why1', [q('Which name?', ['alpha', 'beta'])]);
-    const waits = rows(p, 'why1').filter((x) => x.kind === 'auto-ask-waits');
+    const waits = rows(p, 'why1').filter((x) => x.kind === 'auto-ask-parked' || x.kind === 'auto-ask-decided');
     assert.strictEqual(waits.length, 4);
-    assert.match(waits[0]?.reason ?? '', /the ask waits for the user - waits for you: other people's data\. Read the browser history\?$/);
+    assert.deepStrictEqual(waits.map((x) => x.kind), ['auto-ask-parked', 'auto-ask-parked', 'auto-ask-decided', 'auto-ask-decided']);
+    assert.match(waits[0]?.reason ?? '', /parked - waits for you: other people's data\. Read the browser history\?$/);
     assert.match(waits[1]?.reason ?? '', /outward/);
     assert.match(waits[2]?.reason ?? '', /grade under its pass level/);
     assert.match(waits[3]?.reason ?? '', /no single Recommended option/);
@@ -975,14 +991,14 @@ test('auto-mode asks: a pick in the model\'s voice, or a step word in an unmarke
     const p = project();
     autoStamp(p, 'us4');
     const pass = (label: string, question = 'How do we go on?') => assert.deepStrictEqual(answered(ask(p, 'us4', [q(question, [label, 'Something else'])])), { [question]: label }, label);
-    pass('Commit now (Recommended)');
+    pass('Run the tests (Recommended)');
     // an outward pick passes this check and then waits for the user, as before
     const outward = ask(p, 'us4', [q('How do we go on?', ['Push after the tests (Recommended)', 'Hold'])]);
-    assert.strictEqual(outward.status, 0, outward.stderr);
+    assert.strictEqual(outward.status, 'deny', outward.stderr);
     assert.strictEqual(answered(outward), null, 'a push pick still waits');
     // opens with a verb, so it passes this check; its push then waits for the user, as an outward pick does
     const verbFirst = ask(p, 'us4', [q('How do we go on?', ["Run the tests, then I'll push (Recommended)", 'Hold'])]);
-    assert.strictEqual(verbFirst.status, 0, verbFirst.stderr);
+    assert.strictEqual(verbFirst.status, 'deny', verbFirst.stderr);
     pass('Add it to the plan (Recommended)');
     pass('Run the tests (Recommended)');
     // only the marked label is judged: a user-step label that is not the pick is a plain option
@@ -998,7 +1014,7 @@ test('auto-mode asks: a pick in the model\'s voice, or a step word in an unmarke
     pass('You get the short form (Recommended)');
     pass('Index the files (Recommended)');
     // a pick on a multi-select question carries no single mark to judge
-    assert.strictEqual(ask(p, 'us4', [q('Which files?', ['I run a.js', 'b.js'], true)]).status, 0, 'multi-select');
+    assert.strictEqual(ask(p, 'us4', [q('Which files?', ['I run a.js', 'b.js'], true)]).status, 'deny', 'multi-select');
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -1016,8 +1032,9 @@ test('auto-mode Stop: the run is sent back until its close deletes the run marke
     const held = stop('r1');
     assert.strictEqual(held.status, 2, 'a turn ending between steps is sent back');
     assert.match(held.stderr, /auto-run is on and its run is not closed/);
-    assert.match(held.stderr, /While the user is away \(no typed prompt in the last 10 minutes\) take each stop's \(Recommended\) option; while they are at the terminal put each ask to them\./,
-        'the hold note takes the Recommended option only while the user is away');
+    assert.match(held.stderr, /Take each stop's \(Recommended\) option and decide what you can yourself; an act that needs the user's word is left undone and listed under 'Left for you', never put as an ask\./,
+        'the hold note takes the Recommended option and parks the rest, whether or not the user is here');
+    assert.doesNotMatch(held.stderr, /put each ask to them|put that ask once now|waits for you\./, 'the hold note orders no ask');
     assert.doesNotMatch(held.stderr, /now, taking each stop's/, 'no unconditional pick is left in the hold note');
     assert.match(held.stderr, /the hook then removes \S*AUTO-RUN-r1, which ends this run/);
     // the continuation with no tool call since: the run can only wait or ask - it ends its turn
@@ -1130,9 +1147,9 @@ test('auto-mode asks: a wait the tracker-filing clause causes names it in its ro
     const p = project();
     autoStamp(p, 'tf1');
     assert.strictEqual(answered(ask(p, 'tf1', [q('File this Task in Jira on the board? Title and description map 1:1.', ['File it (Recommended)', 'Not now'])])), null);
-    assert.ok(rows(p, 'tf1').some((r) => r.kind === 'auto-ask-waits' && r.detail && r.detail.clause === 'tracker-filing'), 'the filing wait names its clause');
+    assert.ok(rows(p, 'tf1').some((r) => r.kind === 'auto-ask-parked' && r.detail && r.detail.clause === 'tracker-filing'), 'the filing park names its clause');
     assert.strictEqual(answered(ask(p, 'tf1', [q('Next?', ['Open the PR (Recommended)', 'Not now'])])), null);
-    assert.strictEqual(rows(p, 'tf1').filter((r) => r.kind === 'auto-ask-waits' && r.detail && r.detail.clause).length, 1, 'a PR wait names no clause');
+    assert.strictEqual(rows(p, 'tf1').filter((r) => r.kind === 'auto-ask-parked' && r.detail && r.detail.clause).length, 1, 'a PR park names no clause');
 });
 
 // Audit 2026-10-20 C04 (5e550086, 5e550096, 5e550012, 5e550097): an auto-answered stop returned before the FLOW STOP
@@ -1591,7 +1608,7 @@ test('failed work: the unstage, the one blocked rule, the GIT_ names and the ste
     assert.doesNotMatch(failed, /Do the other work first/, 'no new task starts while the move waits');
     const solve = folded(readRepo('stack', 'skills', 'task-solve', 'SKILL.md'));
     assert.ok(solve.includes('a mode the invocation named leaves approve / not-yet'), 'a mode the user named is not offered again');
-    assert.ok(solve.includes('an audit appendix, not a run-time load'), 'evidence.md is no run-time load');
+    assert.ok(!solve.includes('references/evidence.md'), 'evidence.md is no run-time load: the body names no pointer to it');
 });
 
 // Fix round 3 of Task 5: the hook answers any ask with its Recommended option, so the run puts no blocked-task ask while the user is away.
@@ -1873,7 +1890,7 @@ test('scoring asks: a designer-plan graded under its level waits, one at the lev
     const under = 'The designer-plan scored 62/100 (level 90); the next revision can reach at most 78. How should it go on?';
     const r = ask(p, 'd1', [q(under, ['Keep it at 62 (Recommended)', 'Revise once more'])]);
     assert.strictEqual(answered(r), null);
-    assert.ok(rows(p, 'd1').some((x) => x.kind === 'auto-ask-waits' && /a grade under its pass level/.test(String(x.reason))), 'the wait names why');
+    assert.ok(rows(p, 'd1').some((x) => x.kind === 'auto-ask-decided' && /a grade under its pass level/.test(String(x.reason))), 'the decide names why');
     const over = 'The designer-plan scored 95/100 (level 90). How should it go on?';
     assert.deepStrictEqual(answered(ask(p, 'd1', [q(over, ['Build it (Recommended)', 'Revise'])])), { [over]: 'Build it (Recommended)' });
 });
@@ -1886,7 +1903,7 @@ test('scoring asks: a bare designer-plan grade under the default level waits, on
     autoStamp(p, 'd2');
     const under = 'The designer-plan 62/100. How should it go on?';
     assert.strictEqual(answered(ask(p, 'd2', [q(under, ['Keep it (Recommended)', 'Revise once more'])])), null);
-    assert.ok(rows(p, 'd2').some((x) => x.kind === 'auto-ask-waits' && /a grade under its pass level/.test(String(x.reason))), 'the wait names why');
+    assert.ok(rows(p, 'd2').some((x) => x.kind === 'auto-ask-decided' && /a grade under its pass level/.test(String(x.reason))), 'the decide names why');
     const over = 'The designer-plan 95/100. How should it go on?';
     assert.deepStrictEqual(answered(ask(p, 'd2', [q(over, ['Build it (Recommended)', 'Revise'])])), { [over]: 'Build it (Recommended)' });
     const count = 'The review covers 25/100 services. How should it go on?';
@@ -1900,7 +1917,7 @@ test('auto-mode asks: a multi-select question with a Recommended option waits fo
     autoStamp(p, 'm1');
     const question = 'Which sections?';
     assert.strictEqual(answered(ask(p, 'm1', [q(question, ['A (Recommended)', 'B', 'C', 'D'], true)])), null);
-    assert.ok(rows(p, 'm1').some((x) => x.kind === 'auto-ask-waits' && /a multi-select question/.test(String(x.reason))), 'the wait names why');
+    assert.ok(rows(p, 'm1').some((x) => x.kind === 'auto-ask-decided' && /a multi-select question/.test(String(x.reason))), 'the decide names why');
     assert.deepStrictEqual(answered(ask(p, 'm1', [q(question, ['A (Recommended)', 'B', 'C', 'D'])])), { [question]: 'A (Recommended)' }, 'control: single-select');
 });
 
@@ -1915,7 +1932,7 @@ const typedAgo = (ms: number, extra: Row[] = []): string =>
     fs.writeFileSync(t, out.map((r) => JSON.stringify(r)).join('\n') + '\n');
     return t;
 };
-test('auto-mode asks: a user who typed under 10 minutes ago gets the ask, a user away gets the answer (task 9)', () =>
+test('auto-mode asks: a user who typed under 10 minutes ago and a user away both get the answer (D1, 2026-12-19)', () =>
 {
     const p = project();
     autoStamp(p, 'pr1');
@@ -1923,10 +1940,8 @@ test('auto-mode asks: a user who typed under 10 minutes ago gets the ask, a user
     const one = [q(question, ['Approve and build (Recommended)', 'Changes needed'])];
     const present = ask(p, 'pr1', one, { transcript_path: typedAgo(3 * 60 * 1000) });
     assert.strictEqual(present.status, 0, present.stderr);
-    assert.strictEqual(answered(present), null, 'typed 3 min ago: the ask reaches the user');
-    assert.ok(rows(p, 'pr1').some((x) => x.kind === 'auto-ask-waits' && /you are at the terminal \(a typed prompt under 10 minutes old\)/.test(String(x.reason))), 'the wait names why');
-    assert.ok(!rows(p, 'pr1').some((x) => x.kind === 'auto-answer'), 'no answer row');
-    assert.match(contextOf(present), /This ask waits for the user/, 'the note tells the model the answer is theirs');
+    assert.deepStrictEqual(answered(present), { [question]: 'Approve and build (Recommended)' }, 'typed 3 min ago: answered - the presence test is dropped for asks');
+    assert.ok(!rows(p, 'pr1').some((x) => x.kind === 'auto-ask-waits'), 'no wait row');
     assert.deepStrictEqual(answered(ask(p, 'pr1', one, { transcript_path: typedAgo(11 * 60 * 1000) })), { [question]: 'Approve and build (Recommended)' }, 'typed 11 min ago: answered');
     assert.deepStrictEqual(answered(ask(p, 'pr1', one, { transcript_path: path.join(TMP, 'no-such-transcript.jsonl') })), { [question]: 'Approve and build (Recommended)' }, 'no typed row: answered');
 });
@@ -1984,10 +1999,10 @@ test('auto-mode asks: a print-mode run under a live stamp is answered though its
     assert.deepStrictEqual(answered(r), { [question]: 'Approve and build (Recommended)' }, 'claude -p: nobody can answer, so the ask is answered');
     const interactive = run('guard-stop-contract.js', { hook_event_name: 'PreToolUse', tool_name: 'AskUserQuestion', session_id: 'pm1', cwd: p.root, transcript_path: typedAgo(5 * 1000),
         tool_input: { questions: [q(question, ['Approve and build (Recommended)', 'Changes needed'])] } }, { CLAUDE_PROJECT_DIR: p.root, CLAUDE_CODE_ENTRYPOINT: 'cli' });
-    assert.strictEqual(answered(interactive), null, 'control: the same fresh prompt in an interactive session waits');
+    assert.deepStrictEqual(answered(interactive), { [question]: 'Approve and build (Recommended)' }, 'the same fresh prompt in an interactive session is answered too');
 });
 
-test('auto-mode asks: a live stamp and a present user still take no fresh-session offer (task 9)', () =>
+test('auto-mode asks: a live stamp and a present user take no fresh-session offer and get the answer (task 9, D1)', () =>
 {
     const p = project();
     autoStamp(p, 'fr1');
@@ -2000,8 +2015,8 @@ test('auto-mode asks: a live stamp and a present user still take no fresh-sessio
     const next = [q('Result: design done. Start the build?', ['Start the build (Recommended)', 'Stop'])];
     const r = ask(p, 'fr1', next, { transcript_path: cycle(3 * 60 * 1000) });
     assert.strictEqual(r.status, 0, `no fresh-option deny while the stamp is live: ${r.stderr}`);
-    assert.strictEqual(answered(r), null, 'and the ask waits for the user who is here');
-    assert.deepStrictEqual(answered(ask(p, 'fr1', next, { transcript_path: cycle(11 * 60 * 1000) })), { 'Result: design done. Start the build?': 'Start the build (Recommended)' }, 'the same ask is answered once the user is away');
+    assert.deepStrictEqual(answered(r), { 'Result: design done. Start the build?': 'Start the build (Recommended)' }, 'and the ask is answered whoever is here');
+    assert.deepStrictEqual(answered(ask(p, 'fr1', next, { transcript_path: cycle(11 * 60 * 1000) })), { 'Result: design done. Start the build?': 'Start the build (Recommended)' }, 'the same ask is answered once the user is away too');
     fs.rmSync(p.gate);
     assert.strictEqual(ask(p, 'fr2', next, { transcript_path: cycle(3 * 60 * 1000) }).status, 'ask', 'control: with no stamp the new cycle\'s ask is sent back');
 });
@@ -2403,7 +2418,7 @@ test('R095: a run marker that cannot be written is said in one !! line, and the 
     {
         const said = contextOf(typedRun(p, 'r95', '/loop-code-quality src/', t));
         assert.strictEqual(said.split('\n').filter((l) => l.startsWith('!!')).length, 1, said);
-        assert.match(said, /^!! the run marker could not be written - each ask still takes its \(Recommended\) option while the user is away,/m);
+        assert.match(said, /^!! the run marker could not be written - each ask still takes its \(Recommended\) option or is parked,/m);
         assert.match(said, /auto-run is ON for this \/loop-code-quality run/);
         assert.doesNotMatch(said, /sends you back/);
         assert.ok(fs.existsSync(p.gate), 'the stamp stands');
@@ -2435,7 +2450,7 @@ const AUTO_CMD = '/alfred-code:mode:auto-run';
 const COMPACT_CMD = '/alfred-code:mode:auto-compact';
 const modeLine = (p: Project, sid: string, line: string, t: string, env: Env = {}) => contextOf(run('guard-fresh-session-start.js',
     { hook_event_name: 'UserPromptSubmit', session_id: sid, cwd: p.root, transcript_path: t, prompt: line }, { CLAUDE_PROJECT_DIR: p.root, ...env }));
-const AUTO_ON_LINE = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option while you are away (no typed prompt in the last 10 minutes). auto-compact is ON with it';
+const AUTO_ON_LINE = '[mode] auto-run is ON until /alfred-code:mode:auto-run off, new sessions included: each ask takes its (Recommended) option, and an act that waits for you is parked and listed at the close. auto-compact is ON with it';
 const autoOn = (p: Project, sid: string, t: string, env?: Env) => { const said = modeLine(p, sid, `${AUTO_CMD} on`, t, env); assert.ok(said.startsWith(AUTO_ON_LINE), said); };   // a window note may follow
 const TYPE_ALONE = '[mode] type the command alone on its line, then on or off';
 const compactSwitch = (p: Project, sid: string) => path.join(p.root, '.alfred', 'state', 'sessions', `AUTO-COMPACT-${sid}`);
@@ -2539,6 +2554,25 @@ test('mode command: auto-compact on and off write the mode file, never a session
     assert.strictEqual(modeOf(p).env.ALFRED_CODE_AUTO_COMPACT, '0');
     assert.deepStrictEqual(rows(p, 'c1').filter((r) => r.kind === 'compact-flag').map((r) => r.reason), ['auto-compact on', 'auto-compact off']);
     assert.ok(!fs.existsSync(compactSwitch(p, 'c1')) && !fs.existsSync(p.gate), 'no session file, no auto-run stamp');
+});
+
+test('D3: on 400k turns auto-compact on and names the window\'s home', () =>
+{
+    const p = project();
+    const t = bareTranscript();
+    const home = ' The window is not set here: Claude Code reads autoCompactWindow from your account settings (~/.claude/settings.json).';
+    const on = modeLine(p, 'w1', `${COMPACT_CMD} on 400k`, t);
+    assert.match(on, /^\[mode\] auto-compact is ON: /);
+    assert.ok(on.endsWith(home), on);
+    assert.strictEqual(modeOf(p).env.ALFRED_CODE_AUTO_COMPACT, '1');
+    const off = modeLine(p, 'w1', `${COMPACT_CMD} off 400k`, t);
+    assert.match(off, /^\[mode\] auto-compact is OFF: /);
+    assert.ok(off.endsWith(home), off);
+    assert.strictEqual(modeOf(p).env.ALFRED_CODE_AUTO_COMPACT, '0');
+    assert.ok(!modeLine(p, 'w1', `${COMPACT_CMD} on`, t).includes('is not set here'), 'no size word, no note');
+    const before = rawMode(p);
+    assert.strictEqual(modeLine(p, 'w2', `${COMPACT_CMD} on banana`, t), TYPE_ALONE);
+    assert.strictEqual(rawMode(p), before, 'a bad size word writes nothing');
 });
 
 test('mode command: auto-compact off writes 0 over the launch variable; under auto-run it stays on and says why', () =>
@@ -2948,7 +2982,7 @@ test('auto-run contract: one ask covers a listed series of outward acts', () =>
     assert.ok(said.includes('never push, merge, deploy or send anything out, unless the user\'s own pick in this run approved that exact act (the series rule in (1))'), 'clause (3) names the pick');
 });
 
-test('auto-continue hold names an unapproved outward act and puts its ask once', () =>
+test('auto-continue hold names an unapproved outward act and leaves it for the close', () =>
 {
     const p = project();
     const t = transcript();
@@ -2957,7 +2991,7 @@ test('auto-continue hold names an unapproved outward act and puts its ask once',
     const held = run('guard-stop-contract.js', { hook_event_name: 'Stop', session_id: 'sr2', cwd: p.root, transcript_path: t,
         last_assistant_message: 'Stage 2 of 4 is done; stage 3 starts next.' }, { CLAUDE_PROJECT_DIR: p.root });
     assert.strictEqual(held.status, 2);
-    assert.ok(folded(held.stderr).includes('an outward act (push, publish, post, send) they have not approved, whether its ask is open or was answered in words - put that ask once now (for a series, one ask covering the rest of it) and end the turn on it; never restate it in prose.'), held.stderr);
+    assert.ok(folded(held.stderr).includes('an outward act (push, publish, post, send) they have not approved, whether its ask is open or was answered in words - leave it undone and list it under \'Left for you\' in the close (for a series, one line covering the rest of it), go on with the steps that do not depend on it, and never restate it in prose.'), held.stderr);
 });
 
 test('mode-auto-run skill and the mode command carry the series rule', () =>

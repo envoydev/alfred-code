@@ -254,11 +254,15 @@ function build(gate: string, args: Args, ctx: Ctx): { body: string; files: strin
   let head = '';
   // A first commit is reviewed against the empty tree, which the guard measures it against too; a push has no commit to name.
   let unborn = false;
+  let unbornBranch = '';
   try { head = ctx.git(['rev-parse', 'HEAD']).trim(); } catch {
     if (gate !== 'commit') fail('this repository has no commit yet - the receipt names the HEAD the review ran against');
     try { head = execFileSync('git', ['hash-object', '-t', 'tree', '--stdin'], { cwd: ctx.top, input: '', encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }).trim(); } catch { head = ''; }
     if (!head) fail('this repository has no commit yet and the empty tree could not be read - the receipt names the HEAD the review ran against');
     unborn = true;
+    // The branch the first commit lands on: an orphan checkout leaves the empty-tree head: true again on another branch, so the guard matches this name.
+    try { unbornBranch = ctx.git(['symbolic-ref', '--short', 'HEAD']).trim(); } catch { unbornBranch = ''; }
+    if (!unbornBranch) fail('this repository has no commit yet and git symbolic-ref --short HEAD could not be read - the receipt names the branch of the first commit');
   }
   // a verdict that brings its own ` - over <N> files` loses it: the line ends with the commit's own count, once
   const security = lead(args.security).replace(/\s*-\s*over\s+\d+\s+files?\s*$/i, '');
@@ -267,6 +271,7 @@ function build(gate: string, args: Args, ctx: Ctx): { body: string; files: strin
   const out = [`VERIFIED ${lead(args.verified)}`];
   out.push(lead(args.authorized) ? `authorized: ${quote(lead(args.authorized))}` : `answered: ${lead(args.answered)}`);
   out.push(`head: ${head}`);
+  if (unborn) out.push(`unborn-branch: ${unbornBranch}`);
   let files: string[];
   if (gate === 'commit') {
     files = commitFiles(ctx, args, unborn ? { base: head, head: '' } : { base: 'HEAD', head });

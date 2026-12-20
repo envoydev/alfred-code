@@ -12,13 +12,17 @@ export type Stats = import('node:fs').Stats;
 export type Log = (line: string) => void;
 type ReportFn = (label: string, name: string) => void;
 export type Report = { add: ReportFn, update: ReportFn, remove: ReportFn, keep: ReportFn };
-export type Runtime = { spawnCommand: (bin: string, argv: readonly string[], opts: { cwd: string, encoding: BufferEncoding, stdio: ('ignore' | 'pipe')[] }) => { status: number | null, stdout: string | Buffer, error?: Error | undefined } };
+export type Runtime = { spawnCommand: (bin: string, argv: readonly string[], opts: { cwd: string, encoding: BufferEncoding, stdio: ('ignore' | 'pipe')[], timeout?: number }) => { status: number | null, stdout: string | Buffer, error?: Error | undefined } };
 export type LinkRow = { path: string, kind: string, hash: string };
 export type Want = { kind: string, name: string };
 export type Member = { root: string };
 type StoreHome = { dir: string, store: boolean };
 export type Home = { dir: string, store: boolean, state: string };
 export const KINDS = ['skills', 'agents'] as const;
+// How long one git call of `gitState` may run before it is killed and the folder reads `unknown` (the docs engine's GIT_TIMEOUT_MS).
+export const GIT_STATE_TIMEOUT_MS = 5000;
+// The name git keeps at a repository's top: a folder, or a file in a worktree or a submodule.
+const GIT_ENTRY = '.git';
 // Whether an agent folder is a junction on Windows, like a skill. On since 2026-11-24: a headless claude -p in the VM listed and
 // dispatched an agent through a junction (docs/layered-native-rules-evidence.md, check 1).
 export const AGENT_JUNCTION_ON_WIN32 = true;
@@ -61,19 +65,35 @@ function pruneDanglingLinks({ projectRoot, kind, listed, log, report }: { projec
     }
 }
 const copyItem = (from: string, to: string) => { fs.rmSync(to, { recursive: true, force: true }); fs.cpSync(from, to, { recursive: true }); };
+// Whether a `.git` entry (file or folder) sits at `dir` or any parent: a plain existence check, so a repo git refuses to read
+// (dubious ownership, exit 128) is told from a folder under no repository.
+function underGitEntry(dir: string): boolean
+{
+    for (let at = dir; ; at = path.dirname(at))
+    {
+        if (fs.existsSync(path.join(at, GIT_ENTRY))) return true;
+        if (path.dirname(at) === at) return false;
+    }
+}
 // `none` outside a repository, else git's own word; a tracked file inside makes the folder `visible` (a link would replace
-// a committed path); `unknown` when git cannot be run.
+// a committed path); `unknown` when git cannot be run, fails, exits non-zero at ls-files, or is killed by its timeout (an `error` or a null status),
+// and when `rev-parse` exits non-zero under a `.git` entry (a repo git refuses to read).
 export function gitState(dir: string, { rt = runtime }: { rt?: Runtime | undefined } = {}): string
 {
     let at = path.resolve(dir);
     while (!fs.existsSync(at) && path.dirname(at) !== at) at = path.dirname(at);
-    const run = (args: string[]) => rt.spawnCommand('git', args, { cwd: at, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    const run = (args: string[]) => rt.spawnCommand('git', args, { cwd: at, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: GIT_STATE_TIMEOUT_MS });
+    const failed = (r: ReturnType<typeof run>) => Boolean(r.error) || r.status === null;
     const inside = run(['rev-parse', '--is-inside-work-tree']);
-    if (inside.error) return 'unknown';
-    if (inside.status !== 0 || String(inside.stdout).trim() !== 'true') return 'none';
+    if (failed(inside)) return 'unknown';
+    if (inside.status !== 0) return underGitEntry(at) ? 'unknown' : 'none';
+    if (String(inside.stdout).trim() !== 'true') return 'none';
     const ignored = run(['check-ignore', '-q', '--', dir]);
+    if (failed(ignored)) return 'unknown';
     if (ignored.status !== 0) return ignored.status === 1 ? 'visible' : 'unknown';
-    return String(run(['ls-files', '--', dir]).stdout || '').trim() ? 'visible' : 'ignored';
+    const tracked = run(['ls-files', '--', dir]);
+    if (failed(tracked) || tracked.status !== 0) return 'unknown';
+    return String(tracked.stdout || '').trim() ? 'visible' : 'ignored';
 }
 // Where a project's items of a kind live; a plan run (`write` false) reads the store only once it exists (ruling 5).
 export function homeOf(projectRoot: string, kind: string, { rt, write = true }: { rt?: Runtime | undefined, write?: boolean } = {}): Home
@@ -139,7 +159,7 @@ export function syncLinks({ projectRoot, members = [], want = [], prior = [], ke
         const home = homeOf(projectRoot, kind, { rt });
         if (!home.store)
         {
-            if (want.some((w) => w.kind === kind)) log(`  ${kind} stay as copies in .claude/${kind}: ${home.state === 'unknown' ? 'git could not be run' : lstat(path.join(projectRoot, '.claude'))?.isSymbolicLink() ? `.claude is a link into a folder whose git sees ${kind} - an ignore line for it there lets the store be used` : `git does not ignore that folder here - the store needs the local scope, or an ignore line for it and 'git rm -r --cached .claude/${kind}'`}`);
+            if (want.some((w) => w.kind === kind)) log(`  ${kind} stay as copies in .claude/${kind}: ${home.state === 'unknown' ? 'git could not read the repository here' : lstat(path.join(projectRoot, '.claude'))?.isSymbolicLink() ? `.claude is a link into a folder whose git sees ${kind} - an ignore line for it there lets the store be used` : `git does not ignore that folder here - the store needs the local scope, or an ignore line for it and 'git rm -r --cached .claude/${kind}'`}`);
             // visible (a scope move): each listed link becomes a real copy of its target - moved out of this project's store, else copied - and no entry stays; git not run keeps them
             for (const e of mine) { const at = path.join(projectRoot, '.claude', e.path), t = real(at); if (home.state !== 'visible') out.push(e); else if (e.kind !== 'copy' && drop(at, e) && t) { try { if (!t.startsWith(`${real(storeOf(projectRoot, kind))}${path.sep}`)) throw new Error('not ours'); fs.renameSync(t, at); } catch { fs.cpSync(t, at, { recursive: true }); } log(`link replaced by a copy: .claude/${e.path}`); } }
             continue;

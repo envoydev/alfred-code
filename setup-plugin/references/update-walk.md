@@ -16,14 +16,14 @@ newest` plugin line is a normal run, never a reason to stop. The installer's `--
 the hooks read (`alfred-code.stamp`, a copied `hooks/docs.js`) in this
 repo, its git top level or a worktree's main checkout - never from `.claude/skills` or
 `.claude/agents`, which a plugin-route install may not have. `not-installed` -> stop and route to
-the sibling `/alfred-code:init` command. `worktree-of-installed <main>` -> print exactly 'This is a git worktree of <main>, which holds the install - run /alfred-code:update from there' and stop - a worktree shares that checkout's install, and nothing is written into this tree, or into that one from here; the installer refuses that tree too. `legacy-unstamped` is a legacy copy-route install that never wrote a
+the sibling `/alfred-code:init` command. `worktree-of-installed <main>` -> print exactly 'This is a git worktree of <main>, which holds the install - run /alfred-code:update from there' and stop - a worktree shares that checkout's install, nothing is written into this tree or that one from here, and the installer refuses this tree too. `legacy-unstamped` is a legacy copy-route install that never wrote a
 stamp (no install record, but two of the stack's own signatures in `.claude/`) -> go on:
-this command is its route - step 2's preflight prints `no-stamp` (the fast path) and offers its data move like
+this command is its route - step 2's preflight prints `no-stamp`, `changed: unknown` (never the fast path), and offers its data move like
 any older install's, and the installer logs `no stamp: an unstamped legacy install`, reads the picks off disk
 (each old name under its new one; a project's own skill is never one, never overwritten, and named), prunes
 the old copies and writes the stamp. `installed` / `initialised` -> go on. Every scope - project,
-user or local - keeps the stamp, the library copies and the settings in the project's `.claude/`,
-so there is one mode. The user names items to add or drop -> that is the sibling
+user or local - keeps the stamp, the library copies and the settings in the project's `.claude/`.
+The user names items to add or drop -> that is the sibling
 `/alfred-code:configure` command, not this one. One installer on every OS (step 3).
 
 ## 2. Compute the delta since the stamp - ONE call
@@ -34,7 +34,7 @@ First, which joined children this run includes, so the `plan` below reads the an
 node "$TMP/repo/scripts/workspace.js" include --root . > "$TMP/include.txt" 2>&1 ; grep -E '^(included|set-aside|unasked|below|unattended|!!)' "$TMP/include.txt" && cat "$TMP/include.txt" "$TMP/repo/setup-plugin/references/workspace-include.md"
 ```
 
-Nothing printed: go on. Otherwise follow `workspace-include.md`, printed with it.
+Nothing printed: go on. Else follow `workspace-include.md`, printed with it.
 
 Everything this step needs comes back from one call in the snapshot - the preflight, then the release notes THIS
 install owes (only the releases between its stamp and the snapshot, from `setup-plugin/references/update-history.md`;
@@ -99,13 +99,13 @@ overwritten by the new key's default), and prints one line each - step 7 reports
 every copy the release retired or renamed ITSELF, on either path and whatever step 4's answer, so a compare `removed`
 line or a `new:` row carrying `old-on-disk` is reported at step 7 from the `--log` call's `pruned:` line, never offered
 as a choice.
-Then route, as numbered actions:
+Then route:
 
-1. **Name the compare signal**, if one applied, in your narration now - `no-stamp` (exit 2 - no baseline, refreshing
+1. **Name the compare signal**, if one applied, in your narration - `no-stamp` (exit 2 - no baseline, refreshing
    unaffected), `compare-unreachable` (exit 3 - same), or a `TRUNCATED` line (third after the version and base lines:
    the compare caps at 300 files, so the file list may be incomplete). Step 7 repeats it as its COMPARE line, and a
    `TRUNCATED` one routes the reconcile to `/alfred-code:configure` there.
-2. **Prune list EMPTY** -> step 3, the fast path. **NON-EMPTY** -> read `update-slow-path.md` and run its step 4.
+2. **Prune list EMPTY and step 2's `changed:` line is not `unknown`** -> step 3, the fast path. **Otherwise** -> read `update-slow-path.md` and run its step 4.
 
 **New items - ONE ask, and only when a `new:` line says `offer`.** Put every offer through one
 AskUserQuestion before the installer runs, each named with its entry or 'copied', the entries its
