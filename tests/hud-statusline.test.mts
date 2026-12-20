@@ -263,6 +263,27 @@ test('claude-hud absent or switched off: one skip line, nothing written', () =>
     }
 });
 
+test('Claude Code left out (ALFRED_CODE_AGENTS=cursor): the hud skips with the shared wording and nothing is written, through the plan and the CLI', () =>
+{
+    const dir = account();
+    const root = fs.mkdtempSync(path.join(TMP, 'proj-'));
+    fs.mkdirSync(path.join(root, '.alfred'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=cursor\n');
+    const plan = planHud({ configDir: dir, project: root, platform: 'darwin', runtime: NODE });
+    assert.deepStrictEqual(plan.item, { state: 'skip', detail: 'Claude Code is not served here (ALFRED_CODE_AGENTS)' });
+    assert.strictEqual(plan.changes, 0);
+    assert.deepStrictEqual(applyHud(plan).lines, ['hud: skipped - Claude Code is not served here (ALFRED_CODE_AGENTS)']);
+    const r = spawnSync(process.execPath, [SCRIPT, '--config-dir', dir, '--project', root], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: path.join(TMP, 'home') } });
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /^hud: skipped - Claude Code is not served here/);
+    assert.ok(!fs.existsSync(path.join(dir, 'settings.json')), 'no statusLine written');
+    assert.ok(!fs.existsSync(path.join(dir, 'plugins', 'claude-hud', 'config.json')));
+    // Both agents, and no project at all, plan the write as before.
+    fs.writeFileSync(path.join(root, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=claude,cursor\n');
+    assert.strictEqual(planHud({ configDir: dir, project: root, platform: 'darwin', runtime: NODE }).item.state, 'missing');
+    assert.strictEqual(planHud({ configDir: dir, platform: 'darwin', runtime: NODE }).item.state, 'missing');
+});
+
 test('the compact keys merge add-only: a user\'s expanded layout is kept and reported', () =>
 {
     const dir = account({ config: { lineLayout: 'expanded', display: { showCost: false } } });

@@ -27,6 +27,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as brand from './brand.mts';
 import * as jsonFile from './json-file.mts';
+import { agentsOf, CLAUDE_NOT_SERVED } from '../../stack/hooks/layout.mts';
 import type * as workspaceModule from './workspace.mts';
 
 const require = createRequire(import.meta.url);
@@ -135,6 +136,11 @@ function coreInstalls({ registryFile, projectRoot, registered }: { registryFile:
 export function autoUpdateState({ projectRoot = process.cwd(), env = process.env, managedFile }: StateOptions = {}): AutoUpdateState
 {
     const notAsked = (why: string): NotAsked => ({ state: 'not-asked', why });
+    // Claude Code's plugin system is the only reader of this flag: with Claude Code left out nothing is asked or written.
+    // An unreadable choice serves Claude Code, as today.
+    let served = true;
+    try { served = agentsOf(projectRoot, { env }).claude; } catch { /* serve it */ }
+    if (!served) return notAsked(CLAUDE_NOT_SERVED);
     const { layers, user, userFile, knownFile } = layersOf({ projectRoot, env, managedFile });
     const off = (source: Json) => OFF_ENV.find((k) => isSet(source[k]));
     // Claude Code's own switches, never a stack key: the launch env, then each settings file's `env` block.

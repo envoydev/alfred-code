@@ -56,6 +56,26 @@ test('not registered: no marketplace of the stack on this account - not asked', 
     assert.strictEqual(au.autoUpdateState(opts(missing)).state, 'not-asked', 'no known_marketplaces.json at all');
 });
 
+test('Claude Code left out (ALFRED_CODE_AGENTS=cursor): not asked with the shared wording; the write is refused too; claude or both asks as before', () =>
+{
+    const w = world({ known: KNOWN(), user: { theme: 'dark' } });
+    fs.mkdirSync(path.join(w.root, '.alfred'), { recursive: true });
+    const variables = path.join(w.root, '.alfred', '.variables');
+    fs.writeFileSync(variables, 'ALFRED_CODE_AGENTS=cursor\n');
+    const s = au.autoUpdateState(opts(w));
+    assert.deepStrictEqual(s, { state: 'not-asked', why: 'Claude Code is not served here (ALFRED_CODE_AGENTS)' });
+    assert.strictEqual(au.stateLine(s), 'auto-update: not asked - Claude Code is not served here (ALFRED_CODE_AGENTS)');
+    const before = read(w.userFile);
+    const applied = au.applyAutoUpdate({ ...opts(w), value: true });
+    assert.strictEqual(applied.written, false);
+    assert.strictEqual(read(w.userFile), before, 'the account file is untouched');
+    for (const served of ['claude', 'claude,cursor', ''])
+    {
+        fs.writeFileSync(variables, `ALFRED_CODE_AGENTS=${served}\n`);
+        assert.strictEqual(au.autoUpdateState(opts(w)).state, 'ask', `asked for '${served}'`);
+    }
+});
+
 test('registered with no choice anywhere: ask; a yes adds the entry with the known source verbatim, and a re-run writes nothing', () =>
 {
     const w = world({ known: KNOWN(), user: { theme: 'dark', enabledPlugins: { 'alfred-code@envoydev': true } } });

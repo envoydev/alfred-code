@@ -105,6 +105,34 @@ test('machine: the claude-hud item - skip without it, missing with its one comma
     assert.strictEqual(hudLine(), 'machine: claude-hud status line + compact layout - skip: claude-hud is switched off in this account');
 });
 
+test('init-plan: with Claude Code left out the hud line skips and auto-update is not asked; Cursor served too reads as today', () =>
+{
+    const acct = path.join(TMP, `agents-acct-${seq++}`);
+    const cached = path.join(acct, 'plugins', 'cache', 'claude-hud', 'claude-hud', '0.8.0');
+    fs.mkdirSync(path.join(cached, 'dist'), { recursive: true });
+    fs.writeFileSync(path.join(cached, 'dist', 'index.js'), '');
+    fs.writeFileSync(path.join(acct, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'claude-hud@claude-hud': [{ scope: 'user', installPath: cached, version: '0.8.0' }] } }));
+    fs.mkdirSync(path.join(acct, 'plugins'), { recursive: true });
+    fs.writeFileSync(path.join(acct, 'plugins', 'known_marketplaces.json'), JSON.stringify({ envoydev: { source: { source: 'github', repo: 'envoydev/plugins-marketplaces' } } }));
+    const env = E({ CLAUDE_CONFIG_DIR: acct });
+    const HUD = /^machine: claude-hud status line \+ compact layout /;
+    const lines = (value: string | null) =>
+    {
+        const root = project();
+        if (value !== null) { fs.mkdirSync(path.join(root, '.alfred'), { recursive: true }); fs.writeFileSync(path.join(root, '.alfred', '.variables'), `ALFRED_CODE_AGENTS=${value}\n`); }
+        return render(plan({ inv: INV(), root, env, probe: NONE }));
+    };
+    const cursorOnly = lines('cursor');
+    assert.strictEqual(lineOf(cursorOnly, HUD), 'machine: claude-hud status line + compact layout - skip: Claude Code is not served here (ALFRED_CODE_AGENTS)');
+    assert.strictEqual(lineOf(cursorOnly, /^auto-update: /), 'auto-update: not asked - Claude Code is not served here (ALFRED_CODE_AGENTS)');
+    for (const served of ['claude', 'claude,cursor', null, 'Cursor'])
+    {
+        const read = lines(served);
+        assert.match(lineOf(read, HUD), /- missing: node /, `the hud line is offered for ${served}`);
+        assert.strictEqual(lineOf(read, /^auto-update: /), 'auto-update: ask envoydev', `auto-update is asked for ${served}`);
+    }
+});
+
 // 2.2.0: claude-hud installed for this project alone (a project- or local-scope row naming it, no user-scope row) takes
 // its status line in the project's settings.local.json - the command names this machine's node - never the account's,
 // which every other project reads. A row of ANOTHER project serves nothing here.

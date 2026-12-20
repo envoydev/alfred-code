@@ -10,6 +10,7 @@ import type { CachedVersion, RuntimeMiss, Env, JsonObject, PlannedTarget, PlanOp
 import { below, parts, readJsonFile, isRecord, hudInstall, expected, classify, catalogEntry } from './hud-statusline-classify.mts';
 import { nodeOnPath, gitBash } from './hud-statusline-platform.mts';
 import { CATALOG, OWN_LAUNCHER_SHAS, LAUNCHER } from './hud-statusline-constants.mts';
+import { agentsOf, CLAUDE_NOT_SERVED } from '../stack/hooks/layout.mts';
 
 // claude-hud's own setup route for the newest cached version: from 0.15.0 its one `hud` skill ('/hud replaces
 // /claude-hud:setup and /claude-hud:configure', CHANGELOG 0.15.0), which as a plugin skill answers to /claude-hud:hud
@@ -45,6 +46,11 @@ function runtimeCheck({ runtime, newest, runtimeVersion }: { runtime: string; ne
         line: `hud: runtime too old - ${runtime} is node ${version}; ${who} needs node ${range} (its package.json engines), so its status line prints an upgrade line instead of the HUD - put a newer node first on PATH and run this again${setupRoute(newest) === '/claude-hud:hud' ? ', or let /claude-hud:hud point the line at one' : ''}`,
         note: `node ${version} is under ${who}'s ${range}`,
     };
+}
+
+function claudeServed(project: string, env: Env): boolean
+{
+    try { return agentsOf(project, { env }).claude; } catch { return true; }
 }
 
 export function resolveConfigDir({ flag, env = process.env }: { flag?: string | undefined; env?: Env }): string
@@ -83,6 +89,10 @@ export function planHud({ configDir, project, platform = process.platform, env =
 {
     const accountFile = path.join(configDir, 'settings.json');
     const account = readDoc(accountFile);
+    // A project that leaves Claude Code out gets no status line (the agent-targets gate); a read that throws serves it, as today.
+    // The skipped plan reads as a claude-hud that is not installed, so applyHud prints its one skip line and writes nothing.
+    if (project !== undefined && !claudeServed(project, env))
+        return { configDir, platform, settingsFile: accountFile, settings: account, where: 'account', account: true, changes: 0, install: { ok: false, why: CLAUDE_NOT_SERVED }, item: { state: 'skip', detail: CLAUDE_NOT_SERVED } } as HudPlan;
     const install = hudInstall(configDir, account.doc, project, env);
     const own = install.ok && install.scope === 'project' && project !== undefined;
     const settingsFile = own ? path.join(project, '.claude', 'settings.local.json') : accountFile;
