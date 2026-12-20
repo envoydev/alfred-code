@@ -454,6 +454,15 @@ test('shell reads are never held; shell writes are', () => {
   } finally { r.rm(); }
 });
 
+// A restore or checkout of the project root writes every source root below it: the stop holds it, as it holds an unnamed source write.
+test('a git restore or checkout of the project root is held', () => {
+  const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'x\n' }, docs: { 'references/patterns.md': PATTERNS } });
+  try {
+    for (const command of ['git restore .', 'git checkout -- .', 'git restore ./', 'git restore --worktree .']) assert.ok(denied(r.hook(pre('Bash', { command }, sid()))), command);
+    assert.ok(!blocked(r.hook(pre('Bash', { command: 'git restore --staged .' }, sid()))), 'an index-only restore writes no file');
+  } finally { r.rm(); }
+});
+
 // The manifest wires this hook on `Bash|PowerShell|Monitor` beside its file tools (Glob left 2026-10-16).
 // Judging only `Bash` left the gate open on every Windows session and earned a doc read no consult credit.
 test('PowerShell is the same shell route as Bash: its writes are held and its doc reads count', () => {

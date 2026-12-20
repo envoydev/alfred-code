@@ -143,8 +143,10 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
   let wrote: string[] = [];
   if (fileWrite) wrote = paths;
   else if (shellWrites) {
+    // a target that IS the project root (`git restore .`) writes every source root below it, and relative() drops it as no path: it maps to each root's glob
+    const atRoot = (x: string): boolean => path.resolve(root, x.replace(/^['"]|['"]$/g, '')) === path.resolve(root);
     wrote = relative(root, shellWrites.flatMap((x) => (x === UNKNOWN_SOURCE_WRITE ? [`${roots[0]}/*`]
-      : x === UNKNOWN_INTERPRETER_WRITE ? unknownRoots(command, roots).map((r) => `${r}/*`) : [x])));
+      : x === UNKNOWN_INTERPRETER_WRITE ? unknownRoots(command, roots).map((r) => `${r}/*`) : atRoot(x) ? roots.map((r) => `${r}/*`) : [x])));
   }
   // A PreToolUse write is INTENT. It is banked at each exit below that lets the call PROCEED and never on the deny,
   // so a write this hook holds is not credited to the seat that tried it. Banked before the source-root filter,
