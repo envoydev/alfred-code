@@ -508,6 +508,14 @@ test('a shell write is resolved against the payload cwd', () => {
     assert.ok(!blocked(r.hook(at('rm a.md', 'docs'))), 'a file beside the root, from its folder');
     assert.ok(!blocked(r.hook(at('echo x > a.md', 'docs'))), 'a redirect beside the root, from its folder');
     assert.ok(denied(r.hook(at('echo x > Orders/New.cs', 'src/Api'))), 'a redirect into the source root, from inside it');
+    // a cd in the command moves the place the target is read from (N10): back out of the source root no hold, into it a hold, whatever the payload cwd says
+    assert.ok(!blocked(r.hook(at('cd ../.. && rm -r docs', 'src/Api'))), 'a cd out of the source root, then a delete beside it');
+    assert.ok(!blocked(r.hook(at(`cd ${r.root} && git mv docs/a.md docs/b.md`, 'src/Api'))), 'a cd to the root, then a git mv of a doc');
+    assert.ok(!blocked(r.hook(at(`cd ${r.root} && rm Orders/Refund.cs`, 'src/Api'))), 'a cd to the root: the same words name no source file there');
+    assert.ok(denied(r.hook(at('cd src/Api && rm Orders/Refund.cs', null))), 'a cd into the source root, then a delete there');
+    assert.ok(denied(r.hook(at('cd Orders && rm Refund.cs', 'src/Api'))), 'a cd below the source root, then a delete there');
+    assert.ok(denied(r.hook(at(`cd ${r.root}/src/Api && git rm Orders/Refund.cs`, 'docs'))), 'an absolute cd into the source root from a folder beside it');
+    assert.ok(denied(r.hook(at('cd "$UNSET_DIR" && rm Orders/Refund.cs', 'src/Api'))), 'an unknown cd target falls back to the payload cwd');
   } finally { r.rm(); }
 });
 

@@ -10,7 +10,7 @@ import { MAIN_ACTOR, READ, UNKNOWN_INTERPRETER_WRITE, UNKNOWN_SOURCE_WRITE } fro
 import { docsOff, gateOf, loadAgent, loadState, saveState, toPosix, unWorktree } from './docs-session-store.mts';
 import { claimed, log, planDirsOf, recordMoved, recordRun, recordWrite, stashMoves } from './docs-session-record.mts';
 import { durableDocFiles, durableOf, isRecomputedRef } from './docs-session-ledger.mts';
-import { blockWrite, coveringTargets, isUnknown, pluginStateOnly, scratchOnly, toolPaths, unknownRoots, writeTargets } from './docs-session-seats.mts';
+import { anchoredTargets, blockWrite, coveringTargets, isUnknown, pluginStateOnly, scratchOnly, toolPaths, unknownRoots, writeTargets } from './docs-session-seats.mts';
 import { blockRow, consultedBy, interpreterPathWords, relative, unattendedRow } from './docs-session-writes.mts';
 const require = createRequire(import.meta.url);
 const MAX_HOLDS = 2;
@@ -148,18 +148,26 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
     const trees = coveringTargets(command);
     // a shell target is spelled from where the shell stands: the payload's cwd, else the root. A joined member's targets are the owner's, already placed from the root.
     const from = !docsSessionState.MEMBER && typeof input.cwd === 'string' && input.cwd ? path.resolve(input.cwd) : root;
-    const placed = (x: string): string => path.resolve(from, x.replace(/^['"]|['"]$/g, ''));
+    // ...moved by a `cd` in the command before the target (the scan's own anchor, as the cross-project guard places its targets); with none, or one it cannot follow, `from`
+    const anchors = docsSessionState.MEMBER ? new Map<string, string[]>() : anchoredTargets(command, from);
+    const placedAll = (x: string): string[] => {
+      const bare = x.replace(/^['"]|['"]$/g, '');
+      return (anchors.get(x) ?? [from]).map((dir) => path.resolve(dir, bare));
+    };
     const coveredRoots = (x: string): string[] => {
-      const target = placed(x);
-      if (target === path.resolve(root)) return roots;
-      if (!trees.has(x)) return [];
-      return roots.filter((r) => { const dir = path.resolve(root, r); return dir === target || dir.startsWith(target.endsWith(path.sep) ? target : target + path.sep); });
+      const found = new Set<string>();
+      for (const target of placedAll(x)) {
+        if (target === path.resolve(root)) return roots;
+        if (!trees.has(x)) continue;
+        for (const r of roots) { const dir = path.resolve(root, r); if (dir === target || dir.startsWith(target.endsWith(path.sep) ? target : target + path.sep)) found.add(r); }
+      }
+      return [...found];
     };
     wrote = relative(root, shellWrites.flatMap((x) => {
       if (x === UNKNOWN_SOURCE_WRITE) return [`${roots[0]}/*`];
       if (x === UNKNOWN_INTERPRETER_WRITE) return unknownRoots(command, roots).map((r) => `${r}/*`);
       const covered = coveredRoots(x);
-      return covered.length ? covered.map((r) => `${r}/*`) : [placed(x)];
+      return covered.length ? covered.map((r) => `${r}/*`) : placedAll(x);
     }));
   }
   // A PreToolUse write is INTENT. It is banked at each exit below that lets the call PROCEED and never on the deny,

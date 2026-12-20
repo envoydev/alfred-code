@@ -201,6 +201,24 @@ export function coveringTargets(command: string): Set<string> {
     Boolean(t.covers) || t.what === 'a move OUT of another project' || /^(?:rm|rmdir|rimraf)$/i.test(String(t.verb || ''));
   return new Set(scan.targets.filter((t) => takesTree(t) && !t.unknown).map((t) => scan.expandVars(String(t.raw || ''))));
 }
+// Where each target is read from: the folder the shell stands in at the target's own place in the command (a `cd` before it moves it), from `cwd`. Keyed by the
+// spelling writeTargets gives; one spelling can stand at two places, so each holds a list. A target whose `cd` cannot be followed (an unset variable) has no entry.
+export function anchoredTargets(command: string, cwd: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  if (!docsSessionState.shellReader) return out;
+  const reader = docsSessionState.shellReader;
+  const scan = reader.scanShell(String(command), {});
+  for (const t of scan.targets) {
+    if (t.unknown) continue;
+    const dir = reader.anchorAt(scan.cds, t.index, cwd);
+    if (!dir) continue;
+    const key = scan.expandVars(String(t.raw || ''));
+    const list = out.get(key) ?? [];
+    list.push(dir);
+    out.set(key, list);
+  }
+  return out;
+}
 // The source roots a write the shell route could not name may land in: each root the command itself names as a path
 // segment. A `node -e` writing to a computed `$TMP/final.json`, naming no root, writes no source (audit 2026-10-20 C25,
 // 5e550004: held twice as 'Before changing src/*', five messages to clear). A root that is the project itself ('.', '')
