@@ -4,6 +4,7 @@
 // reads the files the run left.
 import assert from 'node:assert';
 import fs from 'node:fs';
+import os from 'node:os';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import test from 'node:test';
@@ -400,3 +401,57 @@ test('uninstall takes both keys out and keeps the user\'s own', POSIX_ONLY, () =
     assert.strictEqual((after.env || {}).MY_KEY, 'a');
 });
 const pick = (o: Record<string, string>, keys: string[]): Record<string, string> => Object.fromEntries(keys.filter((k) => Object.hasOwn(o, k)).map((k) => [k, o[k] as string]));
+
+// Agent targets, Task 6: with Claude Code left out the refresh writes nothing, and the tuning an earlier run wrote is named once.
+const stampLine = (repo: string, key: string): string => ledgerText(repo).split('\n').find((l) => l.startsWith(`${key}:`)) || '';
+// A project root whose settings.local.json holds `data`; the folder is the test's own tmp and goes with the process.
+const withLocal = (data: unknown): string =>
+{
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'tuning-left-'));
+    putLocal(repo, data);
+    return repo;
+};
+test('modes: with Claude Code left out the refresh writes nothing and names the tuning once', POSIX_ONLY, () =>
+{
+    const r = seedRun(['install', 'update', 'update'], SEL, {
+        plugins: PLUGINS, args: [scopeArgs('project', ['--auto-compact', 'on']), scopeArgs('project', ['--installed-only', '--agents', 'cursor']), scopeArgs('project', ['--installed-only'])],
+        prepare: ignoreLocal, each: (repo) => ({ local: readOr(localFile(repo)) || '', told: stampLine(repo, 'told-tracked') }),
+    });
+    const steps = r.steps as { local: string; told: string }[];
+    assert.strictEqual(JSON.parse(stepAt(steps, 0).local).autoCompactEnabled, true);
+    assert.strictEqual(stepAt(steps, 1).local, stepAt(steps, 0).local, 'byte-identical');
+    assert.match(nth(r.outs, 1), /^ {2}modes: Claude Code is not served here \(ALFRED_CODE_AGENTS\) - autoCompactEnabled and \d+ autoCompactWindow rows in \.claude\/settings\.local\.json stay as they are/m);
+    assert.match(stepAt(steps, 1).told, /\btuning-left:claude\b/);
+    assert.doesNotMatch(nth(r.outs, 2), /modes: Claude Code is not served/);
+    assert.match(stepAt(steps, 2).told, /\btuning-left:claude\b/, 'the entry persists');
+    assert.strictEqual(stepAt(steps, 2).local, stepAt(steps, 0).local);
+});
+test('modes: adding Claude Code back refreshes as today and drops the told entry', POSIX_ONLY, () =>
+{
+    const r = seedRun(['install', 'update', 'update'], SEL, {
+        plugins: PLUGINS, args: [scopeArgs('project', ['--auto-compact', 'on']), scopeArgs('project', ['--installed-only', '--agents', 'cursor']), scopeArgs('project', ['--installed-only', '--agents', 'claude,cursor'])],
+        prepare: ignoreLocal, each: (repo) => ({ told: stampLine(repo, 'told-tracked') }),
+    });
+    const steps = r.steps as { told: string }[];
+    assert.match(stepAt(steps, 1).told, /tuning-left:claude/);
+    assert.doesNotMatch(stepAt(steps, 2).told, /tuning-left:claude/);
+});
+test('modes: with Claude Code left out and no tuning keys there is nothing to name', POSIX_ONLY, () =>
+{
+    const r = seedRun(['install', 'update'], SEL, {
+        plugins: PLUGINS, args: [scopeArgs('project', ['--agents', 'cursor']), scopeArgs('project', ['--installed-only'])],
+        prepare: ignoreLocal, each: (repo) => ({ told: stampLine(repo, 'told-tracked') }),
+    });
+    for (const out of r.outs) assert.doesNotMatch(out, /modes: Claude Code is not served/);
+    assert.doesNotMatch((stepAt(r.steps as { told: string }[], 1)).told, /tuning-left/);
+});
+test('tuningLeftLine: none, enabled only, windows only, both', () =>
+{
+    const { tuningLeftLine } = require('../scripts/install/modes.mts') as typeof import('../scripts/install/modes.mts');
+    assert.strictEqual(tuningLeftLine(withLocal({})), null);
+    assert.strictEqual(tuningLeftLine(withLocal({ env: { MY_KEY: 'a' }, modelSettings: { a: { other: 1 } } })), null);
+    assert.match(String(tuningLeftLine(withLocal({ autoCompactEnabled: true }))), / - autoCompactEnabled in /);
+    assert.match(String(tuningLeftLine(withLocal({ modelSettings: { a: { autoCompactWindow: 1 }, b: { autoCompactWindow: 2 } } }))), / - 2 autoCompactWindow rows in /);
+    assert.match(String(tuningLeftLine(withLocal({ autoCompactEnabled: false, modelSettings: { a: { autoCompactWindow: 1 } } }))), / - autoCompactEnabled and 1 autoCompactWindow rows in /);
+    assert.strictEqual(tuningLeftLine(path.join(os.tmpdir(), 'no-such-project-for-tuning-left')), null);
+});

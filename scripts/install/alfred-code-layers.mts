@@ -20,6 +20,7 @@ import * as memoryDir from './memory-dir.mts';
 import { effectiveVersioning, ownVersioningLine } from './versioning/effects.mts';
 import { normaliseValue } from './versioning/rank.mts';
 import * as agentFolders from './agent-folders/effects.mts';
+import { TUNING_LEFT } from './agents-step.mts';
 import { KEY as DOCS_VERSIONING_KEY, staleSeedNotice } from './versioning/constants.mts';
 import { readJson } from './json-file.mts';
 import { BRAND } from './brand.mts';
@@ -43,6 +44,25 @@ function excludeFileOf(ctx: Ctx): string[]
         return rel ? [path.resolve(ctx.projectRoot, rel)] : [];
     }
     catch { return []; }
+}
+
+// Claude Code's own tuning (the modes refresh) is written only where Claude Code is served. Left out, the keys an earlier run
+// wrote stay as they are and are named once, through the `tuning-left:claude` told-tracked entry; served again, the entry goes.
+function modesStep(ctx: Ctx): void
+{
+    const told = ctx.agentRecord.toldTracked;
+    const setTold = (next: string[]): void => { ctx.agentRecord = { ...ctx.agentRecord, toldTracked: [...new Set(next)].sort() }; };
+    if (ctx.agents.claude)
+    {
+        if (told.includes(TUNING_LEFT)) setTold(told.filter((entry) => entry !== TUNING_LEFT));
+        modes.refresh({ projectRoot: ctx.projectRoot, configDir: ctx.configDir, dataRoot: ctx.dataInfo.root, autoCompact: ctx.args.autoCompact, held: ctx.compactHeld, log: ctx.log });
+        return;
+    }
+    const line = modes.tuningLeftLine(ctx.projectRoot);
+    if (line === null) { if (told.includes(TUNING_LEFT)) setTold(told.filter((entry) => entry !== TUNING_LEFT)); return; }
+    if (told.includes(TUNING_LEFT)) return;
+    ctx.plain(`  ${line}`);
+    setTold([...told, TUNING_LEFT]);
 }
 
 // The shell's own order. Every step depends on what the one before it left on disk.
@@ -70,8 +90,7 @@ export function runLayers(ctx: Ctx): void
     // D5.3: each rename a read-back met whose old file no prune said is said here, once; a pick with no old file on disk gets its line now.
     if (ctx.renaming) selection.flushOwed({ owed: ctx.renaming.owed, said: ctx.renaming.said, log: ctx.log });
     // Mode commands v2: one writeModes call refreshes Claude Code's own two keys from the mode block the settings pass left.
-    if (!ctx.args.printPlan) modes.refresh({ projectRoot: ctx.projectRoot, configDir: ctx.configDir, dataRoot: ctx.dataInfo.root,
-        autoCompact: ctx.args.autoCompact, held: ctx.compactHeld, log: ctx.log });
+    if (!ctx.args.printPlan) modesStep(ctx);
     if (workspace.workspaceStep(ctx as unknown as CtxFor<typeof workspace.workspaceStep>).created) warnUnignoredLocal(ctx.projectRoot, path.join(ctx.claudeDir, 'settings.local.json'), ctx);
     // Each project an older release would now misread, the records this run converted being workspace.json.
     for (const line of workspace.olderProjectLines({ conversions: workspace.takeConversions(), release: releaseVersion(ctx.source.dir), compare: compareVersions, env: ctx.env })) ctx.log(`  ${line}`);

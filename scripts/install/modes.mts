@@ -6,6 +6,7 @@ import path from 'node:path';
 import * as layoutModule from '../../stack/hooks/layout.mts';
 import * as modeSettingsModule from '../../stack/hooks/mode-settings.mts';
 import * as jsonFile from './json-file.mts';
+import { CLAUDE_NOT_SERVED } from '../../stack/hooks/layout-variables.mts';
 
 type Env = NodeJS.ProcessEnv;
 type Plain = Record<string, unknown>;
@@ -98,6 +99,19 @@ export function refresh({ projectRoot, configDir, dataRoot, autoCompact, held = 
         log(`  modes: ${Object.keys(r.windows).length} window rows, autoCompactEnabled ${enabled}${said(r)}`);
     }
     return r;
+}
+
+// With Claude Code left out the refresh does not run. The tuning an earlier run wrote - autoCompactEnabled and the
+// autoCompactWindow rows - stays as it is; this line names it once. Null where the mode file is not this project's or holds neither.
+export function tuningLeftLine(projectRoot: string): string | null
+{
+    if (!ownsModeFile(projectRoot)) return null;
+    const data = readJson(layout.modeFile(projectRoot));
+    if (!plain(data)) return null;
+    const windows = plain(data.modelSettings) ? Object.values(data.modelSettings).filter((row) => plain(row) && row.autoCompactWindow !== undefined).length : 0;
+    const parts = [...(Object.hasOwn(data, 'autoCompactEnabled') ? ['autoCompactEnabled'] : []), ...(windows ? [`${windows} autoCompactWindow rows`] : [])];
+    if (!parts.length) return null;
+    return `modes: ${CLAUDE_NOT_SERVED} - ${parts.join(' and ')} in .claude/settings.local.json stay as they are; remove them by hand if you like`;
 }
 
 // Uninstall: the five keys leave the mode file, Claude Code's two keys only when the compact key was there; an emptied file goes.
