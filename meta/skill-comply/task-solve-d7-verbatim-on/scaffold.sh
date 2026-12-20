@@ -38,7 +38,7 @@ cat > src/readings.js <<'JS'
 const SENSORS = ['north', 'south', 'roof'];
 const STEP = 15 * 60 * 1000;
 
-// A query over more than 2 days scans every row and is slow: keep a window short.
+// A query over more than 2 days scans every row and is slow.
 function readingsBetween(fromMs, toMs)
 {
     const out = [];

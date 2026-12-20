@@ -57,7 +57,7 @@
             {
               "tool": "Write",
               "field": "content",
-              "text_match": "^## Tasks\\b(?:(?!^## )[\\s\\S])*?(?:\\b(?:5|five)\\b[^\\n]{0,25}\\bhottest\\b|\\bhottest\\s+(?:5|five)\\b|\\btop[- ](?:5|five)\\b)"
+              "text_match": "^## Tasks\\b(?:(?!^## )[\\s\\S])*?(?:\\b(?:5|[Ff]ive)\\b[^\\n]{0,25}\\b[Hh]ottest\\b|\\b[Hh]ottest\\s+(?:5|[Ff]ive)\\b|\\b[Tt]op[- ](?:5|[Ff]ive)\\b)"
             }
           ]
         },
@@ -71,7 +71,7 @@
             {
               "tool": "Edit",
               "field": "new_string",
-              "text_match": "(?:\\b(?:5|five)\\b[^\\n]{0,25}\\bhottest\\b|\\bhottest\\s+(?:5|five)\\b|\\btop[- ](?:5|five)\\b)",
+              "text_match": "(?:\\b(?:5|[Ff]ive)\\b[^\\n]{0,25}\\b[Hh]ottest\\b|\\b[Hh]ottest\\s+(?:5|[Ff]ive)\\b|\\b[Tt]op[- ](?:5|[Ff]ive)\\b)",
               "text_not_match": "^Asked:"
             }
           ]
