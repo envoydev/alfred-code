@@ -55,6 +55,10 @@ const PARKED_APPROVALS: Array<[string, string, string]> = [
     // the tail names the act as a plain verb, never as one of the described forms: a word ending in s that is no subject (does, yes)
     ['Approve the plan? The agent does commit it now.', 'forty', COMMIT_WHY],
     ['Approve the plan? It is ready yes commit it now.', 'fortyone', COMMIT_WHY],
+    // a passive act ahead ('be committed') is no description: the commit consent reader of the stop contract parks it (NEW-4, PC-T1-m2)
+    ['Approve the plan? It will be committed now.', 'fortytwo', COMMIT_WHY],
+    ['Approve the plan? It is ready to be committed now.', 'fortythree', COMMIT_WHY],
+    ['Approve the plan? It can be pushed now.', 'fortyfour', OUTWARD_WHY],
 ];
 test('D1.2: an approval whose question names a push, a commit or a PR is parked', () =>
 {
