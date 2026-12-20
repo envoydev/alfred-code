@@ -549,12 +549,16 @@ function judgeDatabaseAndInterpreterCalls() {
       const paths = base ? interpreterPaths(argv, base, valueOptions) : Object.assign([] as string[], { script: undefined as string | undefined });
       // The deny-rule ask also judges every word whether or not its path exists (a script creates its output); the loop below keeps the existing ones. With no anchor
       // (`cd "$UNSET"`) only an absolute or ~-rooted word is judged, as a `cp` there is. The first word is the script: the plugin's own runner skips the ask, as below.
-      const script = interpreterPaths(argv, base || guardCrossProjectWriteState.ROOT, valueOptions, () => false).script;
+      // after `-m <module>` the word is an argument of the module, never the script
+      const scriptWord = interpreterPaths(argv, base || guardCrossProjectWriteState.ROOT, valueOptions, () => false).script;
+      const moduleAt = argv.indexOf('-m');
+      const script = scriptWord !== undefined && moduleAt >= 0 && moduleAt < argv.indexOf(scriptWord) ? undefined : scriptWord;
       for (const word of interpreterDenyWords(argv, valueOptions)) {
         const tilded = expandTilde(word);
         if (paths.includes(word) || (!base && !path.isAbsolute(tilded))) continue;
         const abs = resolveTarget(guardCrossProjectWriteState.nativePath(tilded), base || guardCrossProjectWriteState.ROOT);
-        if (word === script && inside(realish(abs), HOOKS_DIR)) continue;
+        // the plugin's own runner is an EXISTING file of the guards' folder: a new file there is no runner, whatever its place in the call
+        if (word === script && inside(realish(abs), HOOKS_DIR) && fs.existsSync(abs)) continue;
         denyAsk(abs, `a ${cand.name} ${INTERPRETER_PATH_WHAT}`);
       }
       if (!base) continue;
@@ -562,7 +566,7 @@ function judgeDatabaseAndInterpreterCalls() {
         const abs = resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base);
         // the script the interpreter runs from the guards' own folder (the sensitive-data runner) runs plugin code and writes
         // nothing, wherever the plugin lives; a hook file passed as an ARGUMENT is still judged
-        const ownScript = word === paths.script && inside(realish(abs), HOOKS_DIR);
+        const ownScript = word === script && inside(realish(abs), HOOKS_DIR);
         const what = `a ${cand.name} ${INTERPRETER_PATH_WHAT}`;
         // The own script skips the deny-rule ask on purpose: it is the plugin's runner, it writes nothing, and a project that denies Edit on its installed
         // hooks folder would otherwise be asked for every run of it (CI Windows leg, 2026-11-28, asked for the same call). A path ARGUMENT into that folder,

@@ -131,6 +131,19 @@ const CASES: Case[] = [
     writeDeny(c.child, editDenyRule(OWN_HOOKS));
     return guardAt(c, bash(`node ${OWN_HOOKS}/guard-cross-project-write.js ${OWN_HOOKS}/layout.mts`));
   }) },
+  // N7: the word after `-m <module>` is an argument, not the script: a NEW file in the hooks folder there asks, and so does an existing hook file
+  { name: 'a module run with a new file in the guards\' own folder as its argument, a rule naming that folder', run: (c) => withFile(localFile(c), fs.readFileSync(localFile(c), 'utf8'), () => {
+    writeDeny(c.child, editDenyRule(OWN_HOOKS));
+    return guardAt(c, bash(`python3 -m tool ${OWN_HOOKS}/NEW.md`));
+  }) },
+  { name: 'a module run with an existing hook file as its argument, a rule naming that folder', run: (c) => withFile(localFile(c), fs.readFileSync(localFile(c), 'utf8'), () => {
+    writeDeny(c.child, editDenyRule(OWN_HOOKS));
+    return guardAt(c, bash(`python3 -m tool ${OWN_HOOKS}/layout.mts`));
+  }) },
+  { name: 'a new script in the guards\' own folder, a rule naming that folder', run: (c) => withFile(localFile(c), fs.readFileSync(localFile(c), 'utf8'), () => {
+    writeDeny(c.child, editDenyRule(OWN_HOOKS));
+    return guardAt(c, bash(`node ${OWN_HOOKS}/NEW-script.js`));
+  }) },
   { name: 'the script of another folder, a rule naming that folder', run: (c) => withFile(localFile(c), fs.readFileSync(localFile(c), 'utf8'), () => {
     fs.mkdirSync(path.join(c.root, 'private'), { recursive: true });
     fs.writeFileSync(path.join(c.root, 'private', 's.js'), '');
@@ -510,6 +523,10 @@ test('an interpreter script from the guards\' own folder passes under a deny rul
   passes('the script from the guards\' own folder, a rule naming that folder');
   asks('a path argument into the guards\' own folder, a rule naming that folder', RULE_SHAPE, 'keeps from Claude\'s edit tools');
   asks('the script of another folder, a rule naming that folder', RULE_SHAPE, 'keeps from Claude\'s edit tools');
+  // N7: only an existing file run as the script is the runner; a module's argument and a script that does not exist are judged
+  asks('a module run with a new file in the guards\' own folder as its argument, a rule naming that folder', RULE_SHAPE, 'keeps from Claude\'s edit tools');
+  asks('a module run with an existing hook file as its argument, a rule naming that folder', RULE_SHAPE, 'keeps from Claude\'s edit tools');
+  asks('a new script in the guards\' own folder, a rule naming that folder', RULE_SHAPE, 'keeps from Claude\'s edit tools');
 });
 
 test('rm of a link that a rule names by its own path passes: the rule means the folder the link leads to, the link is judged where it lives', POSIX_ONLY, () => passes('rm of a link a rule names by its own path'));
