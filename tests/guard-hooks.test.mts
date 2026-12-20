@@ -1343,6 +1343,20 @@ test('guard-catastrophic-rm: a commit message holding a separator and delete tex
   ]) assert.equal(rm(c), 'ask', `must still block: ${c}`);
 });
 
+// NEW-8: the body of a `$( ... )` or a backtick substitution is a script of its own - quoted or not - with its own `cd`: the split at its `;` left the delete as
+// text that ended in `)"`, which no rule read. A single-quoted string and a plain double-quoted one holding the same words run nothing.
+test('guard-catastrophic-rm: a delete inside a command substitution asks, quoted or not; the same words as plain text pass', () => {
+  const rm = (c: string) => bash('guard-catastrophic-rm.js', c);
+  for (const c of [
+    'echo "$(cd /; rm -rf *)"', 'echo $(cd /; rm -rf *)', 'echo "`cd /; rm -rf *`"', 'echo `cd /; rm -rf *`', 'x="$(cd /; rm -rf *)"', 'echo "a $(echo b; rm -rf *)"',
+    'echo "$(echo $(cd /; rm -rf *))"', 'git commit -m "x $(cd /; rm -rf *)"', 'echo "$(cd ~; rm -rf .)"', 'echo "$(cd /; rm -rf /usr /lib)"', 'echo "$(cd .. ; rm -rf *)"',
+  ]) assert.equal(rm(c), 'ask', `must block: ${c}`);
+  for (const c of [
+    "echo '$(cd /; rm -rf *)'", 'echo "cd / rm -rf *"', 'echo "$(cd /tmp; rm -rf build)"', 'echo "$(echo a; echo b)"', 'git commit -m "x $(git rev-parse HEAD)"',
+    'echo "cost is $(( 1 + 2 ))"', "echo 'a `cd /; rm -rf *` b'", 'echo "\\$(cd /; rm -rf *)"',
+  ]) assert.equal(rm(c), 0, `must allow: ${c}`);
+});
+
 // audit 2026-10-10 C17 (session 5e550006): an approved `git merge --abort && ... git reset --hard` was denied over the
 // conflicted merge's index rows, which the abort drops before the reset runs.
 test('guard-catastrophic-rm: a reset after an abort of a merge in progress is judged without the merge\'s rows', () => {

@@ -276,10 +276,51 @@ function splitOutsideMessages(text: string): string[]
     return parts;
 }
 
+// The bodies of the command substitutions in a command - `$( ... )` and backticks, inside double quotes or outside any - each a script of its own with its own `cd`.
+// A single-quoted `$(`, an escaped one and a `$((` arithmetic opening run nothing and give none. Nesting is read by the parentheses; a nested body is found again
+// when its parent body is judged.
+function substitutionBodies(text: string): string[]
+{
+    const bodies: string[] = [];
+    let single = false;
+    let double = false;
+    for (let i = 0; i < text.length; i++)
+    {
+        const c = text[i];
+        if (c === '\\' && !single) { i++; continue; }
+        if (c === "'" && !double) { single = !single; continue; }
+        if (c === '"' && !single) { double = !double; continue; }
+        if (single) continue;
+        if (c === '$' && text[i + 1] === '(' && text[i + 2] !== '(')
+        {
+            let depth = 1;
+            let j = i + 2;
+            for (; j < text.length && depth > 0; j++)
+            {
+                if (text[j] === '\\') { j++; continue; }
+                if (text[j] === '(') depth++;
+                else if (text[j] === ')') depth--;
+            }
+            bodies.push(text.slice(i + 2, depth === 0 ? j - 1 : j));
+            continue;
+        }
+        if (c === '`')
+        {
+            let j = i + 1;
+            for (; j < text.length && text[j] !== '`'; j++) if (text[j] === '\\') j++;
+            bodies.push(text.slice(i + 1, j));
+            i = j;
+        }
+    }
+    return bodies;
+}
+
 // True if any segment is a recursive rm naming a catastrophic target, or naming
 // several top-level system dirs at once - or a find or a piped listing that deletes the same.
 export function isCatastrophicRm(command: string): boolean
 {
+    // a command substitution is a script of its own, judged with its own `cd`, whether or not a quote holds it
+    if (/\$\(|`/.test(command) && substitutionBodies(command).some((body) => isCatastrophicRm(body))) return true;
     // Split a compound command (`a && rm -rf / ; b`) into segments so each delete is inspected on its own;
     // the separators are kept (odd indexes) so a pipe can hand its listing to the remove after it.
     // Best-effort: subshell/expansion forms fall through to allow.
