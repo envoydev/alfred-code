@@ -37,7 +37,7 @@ export function malformedRefusal(o: { projectRoot: string; dataRoot: string; con
 /**
  * The run's choice from the flag and the saved value. At `local` scope a `.variables` git tracks is the team's: a flag that
  * differs from its value is dropped, the team's value holds, and the line says so (the same rule and words as the layers'
- * variables step). `team` is the tracked file's own read; an absent key is both agents and a malformed one always differs.
+ * variables step). `team` is the value the run would serve without the flag (the chain's read); an absent key is both agents and a malformed one always differs.
  */
 export function chooseAgents(o: { flag: string; saved: AgentsRead; scope: string; tracked: boolean; team: AgentsRead }): { choice: AgentsChoice; lines: string[] }
 {
@@ -61,9 +61,10 @@ export function agentsStep(ctx: InstallerContext): void
     if (saved.error !== '' && ctx.args.printPlan && !ctx.args.agents)
         plain(ctx, `  !! ${saved.error}${inPlace(saved, ctx.dataInfo.root)} - read as ${AGENTS_DEFAULT}; fix it before the next update`);
     const file = variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: ctx.dataInfo.root });
-    const held = ctx.args.scope === 'local' && ctx.args.agents !== '' && fs.existsSync(file) && variables.tracked(file);
-    const team = held ? parseAgents(variables.read(file).values[AGENTS_KEY]) : saved;
-    const { choice, lines } = chooseAgents({ flag: ctx.args.agents, saved, scope: ctx.args.scope, tracked: held, team });
+    // The team's file is held when git tracks it or does not say it does not (variables.heldByGit); the value it holds is what the
+    // run serves - the whole chain's (a workspace root, settings.local.json), as the layers' variables step reads it.
+    const held = ctx.args.scope === 'local' && ctx.args.agents !== '' && fs.existsSync(file) && variables.heldByGit(file);
+    const { choice, lines } = chooseAgents({ flag: ctx.args.agents, saved, scope: ctx.args.scope, tracked: held, team: saved });
     for (const line of lines) plain(ctx, line);
     ctx.agents = choice;
     // The mark: a team value held against a differing flag, so the guided update does not ask the project again.

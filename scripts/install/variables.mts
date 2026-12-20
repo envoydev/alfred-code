@@ -132,16 +132,28 @@ export function write(file: string, updates: Updates, { order = layout.VARIABLE_
     }
 }
 
-// git tracks the file (a teammate's project-scope install committed it). No git, or no repository: not tracked.
-export function tracked(file: string): boolean
+// What git says of the file: 'tracked' (a teammate's project-scope install committed it), 'untracked' (git answered 1, or there
+// is no repository at or above the file), or 'unknown' - git did not answer in a repository (missing, a timeout, exit 128 for
+// a repository it refuses such as dubious ownership), the same split `ignoreVerdict` makes for its own verdict.
+export type TrackedState = 'tracked' | 'untracked' | 'unknown';
+export function trackedState(file: string): TrackedState
 {
+    let status: number | null = null;
     try
     {
-        return rt.spawnCommand('git', ['-c', 'core.fsmonitor=false', 'ls-files', '--error-unmatch', '--', path.basename(file)],
-            { cwd: path.dirname(file), stdio: 'ignore', timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).status === 0;
+        status = rt.spawnCommand('git', ['-c', 'core.fsmonitor=false', 'ls-files', '--error-unmatch', '--', path.basename(file)],
+            { cwd: path.dirname(file), stdio: 'ignore', timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).status;
     }
-    catch { return false; }
+    catch { status = null; }
+    if (status === 0) return 'tracked';
+    if (status === 1) return 'untracked';
+    return hasGitEntry(path.dirname(file)) ? 'unknown' : 'untracked';
 }
+// git tracks the file. No git, or no repository: not tracked. An unanswered question reads as not tracked here - a caller that
+// WRITES on 'not tracked' uses `heldByGit` instead.
+export const tracked = (file: string): boolean => trackedState(file) === 'tracked';
+// The file is the team's, or git did not say it is not: a caller that would write over a shared file must refuse on this.
+export const heldByGit = (file: string): boolean => trackedState(file) !== 'untracked';
 
 // A `check-ignore` that exited with neither 0 (ignored) nor 1 (not ignored) did not answer. With no `.git` entry (a file or a
 // folder) at the project or above it there is no repository, which is the documented 'not ignored'. Anywhere a `.git` entry

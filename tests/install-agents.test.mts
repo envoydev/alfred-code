@@ -134,6 +134,44 @@ test('agents: --auto-compact with Claude Code left out is not applied', POSIX_ON
     assert.match(r.out, /^auto-compact: Claude Code is not served here \(ALFRED_CODE_AGENTS\) - --auto-compact not applied$/m);
     assert.doesNotMatch(r.result.vars + r.result.local, /ALFRED_CODE_AUTO_COMPACT|autoCompactEnabled/);
 });
+// A `git` first on the run's PATH that cannot answer `ls-files --error-unmatch` (exit 128, as for a repository it refuses) and
+// passes every other call to the real one.
+const GIT_REAL = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+const GIT_UNSURE = `case "$*" in *--error-unmatch*) exit 128;; esac\nexec ${GIT_REAL} "$@"`;
+const settingsLocal = (value: string) => (repo: string): void =>
+{
+    fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(repo, '.claude', 'settings.local.json'), JSON.stringify({ env: { ALFRED_CODE_AGENTS: value } }));
+};
+test('agents: a git that cannot answer holds the tracked .variables as the team\'s - the flag is dropped, the file unchanged', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { prepare: tracked('claude'), args: ['--scope', 'local', '--agents', 'cursor'], tools: { git: GIT_UNSURE } });
+    assert.match(r.out, /^ {2}!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and holds claude; change it with the team/m);
+    assert.match(r.result.vars, /^ALFRED_CODE_AGENTS=claude$/m);
+    assert.doesNotMatch(r.result.vars, /cursor/);
+    assert.match(r.result.told, /\bagents-asked\b/);
+});
+test('variables: a git that cannot answer holds the tracked .variables as the team\'s for the layers\' flag check too', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { prepare: (repo: string) => { tracked('claude')(repo); fs.appendFileSync(path.join(repo, '.alfred', '.variables'), 'ALFRED_CODE_AUTO_COMPACT=1\n'); execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-C', repo, 'commit', '-qam', 'compact'], { stdio: 'ignore' }); },
+        args: ['--scope', 'local', '--auto-compact', 'off'], tools: { git: GIT_UNSURE } });
+    assert.match(r.out, /!! variables: ALFRED_CODE_AUTO_COMPACT - \.variables is tracked here/);
+    assert.match(r.result.vars, /^ALFRED_CODE_AUTO_COMPACT=1$/m);
+});
+test('agents: a tracked .variables with no key keeps a chain value - the same flag is no drop and writes no mark', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { prepare: (repo: string) => { tracked('claude')(repo); settingsLocal('cursor')(repo); fs.writeFileSync(path.join(repo, '.alfred', '.variables'), '# team\n'); }, args: ['--scope', 'local', '--agents', 'cursor'] });
+    assert.doesNotMatch(r.out, /!! variables: ALFRED_CODE_AGENTS/);
+    assert.doesNotMatch(r.result.told, /agents-asked/);
+    assert.match(r.out, /^agents: cursor \(--agents\)$/m);
+});
+test('agents: a tracked .variables with no key and a differing chain value names the chain value in the drop line', POSIX_ONLY, () =>
+{
+    const r = run(['install'], { prepare: (repo: string) => { tracked('claude')(repo); settingsLocal('claude')(repo); fs.writeFileSync(path.join(repo, '.alfred', '.variables'), '# team\n'); }, args: ['--scope', 'local', '--agents', 'cursor'] });
+    assert.match(r.out, /^ {2}!! variables: ALFRED_CODE_AGENTS - \.variables is tracked here and holds claude; change it with the team/m);
+    assert.match(r.out, /^agents: claude \(saved\)$/m);
+    assert.match(r.result.told, /\bagents-asked\b/);
+});
 // chooseAgents: [flag, team, tracked, scope] -> [value, source, dropped, line?]. `team` is the tracked file's read
 // (parseAgents of its value); `saved` equals `team` in every row.
 const TABLE: [string, string, boolean, string, string, string, boolean, string | null][] = [

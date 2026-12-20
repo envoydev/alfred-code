@@ -315,7 +315,8 @@ function variablesStep(ctx: Ctx): void
     const file = variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: root });
     if (ctx.args.scope === 'local')
     {
-        if (!fs.existsSync(file) || !variables.tracked(file)) { ctx.variablesFile = file; return; }
+        // A git that does not answer holds the file as the team's: a write over it is never made on a guess.
+        if (!fs.existsSync(file) || !variables.heldByGit(file)) { ctx.variablesFile = file; return; }
         const held = variables.read(file).values;
         ctx.variablesHeld = held;
         const now = layout.variablesOf(ctx.projectRoot, { env: { CLAUDE_CONFIG_DIR: ctx.configDir }, dataRoot: root }).values;
