@@ -254,7 +254,7 @@ export function gitPathWrites(call: GitCall): string[] {
     if (staged && !tree) return [];
     for (let i = 0; i < flags.length; i++) {
       const a = flags[i] as string;
-      if (RESTORE_VALUE.has(a) || /^-[A-Za-z]*s$/.test(a)) { i++; continue; }
+      if (RESTORE_VALUE.has(a) || /^-[A-Za-rt-z]*s$/.test(a)) { i++; continue; }
       if (!a.startsWith('-')) before.push(a);
     }
   }

@@ -28,6 +28,14 @@ test('restore: an attached -s value is no --staged or --worktree flag', () => {
   assert.deepStrictEqual(targets('git restore -SWs main src/a.cs'), ['src/a.cs']);
   assert.deepStrictEqual(targets('git restore -SsWIP src/a.cs'), []);
   assert.deepStrictEqual(targets('git restore -WsS src/a.cs'), ['src/a.cs']);
+  // an attached value that ends in `s` is no bare `-s`: it takes no next word, so the first path stays a path (`-sdocs` is --source=docs)
+  assert.deepStrictEqual(targets('git restore -sdocs ../other/a.cs'), ['../other/a.cs']);
+  assert.deepStrictEqual(targets('git restore -sfeatures .claude/rules/x.md'), ['.claude/rules/x.md']);
+  assert.deepStrictEqual(targets('git restore -Wsdocs src/a.cs'), ['src/a.cs']);
+  assert.deepStrictEqual(targets('git restore -qsdocs src/a.cs'), ['src/a.cs']);
+  // a bare -s (its first `s` is its last letter) still takes the next word as its value
+  assert.deepStrictEqual(targets('git restore -qs main src/a.cs'), ['src/a.cs']);
+  assert.deepStrictEqual(targets('git restore -Ss main src/a.cs'), []);
 });
 test('restore: --source and its value are no path; a bare call with no -C names its paths plain', () => {
   assert.deepStrictEqual(targets('git -C d restore --source HEAD~1 -- p'), ['d', 'd/p']);
