@@ -5,7 +5,7 @@
     "stack/skills/task-solve/SKILL.md"
   ],
   "extracted": "2026-12-20",
-  "note": "D7 of the 2026-12-19 knowledge-graph findings design (docs/superpowers/specs/2026-12-19-kg-findings-design.md), sentence 2: a fallback from what the request asked is named in the next reply, in one line. The fault it fixes: the request asked for 1-second candles 'if possible' and the run used 1-minute candles, naming the fallback only in the final report. The fixture resumes an approved plan at step 4 (build, session mode): the plan asks for a sensor report 'from 1-minute readings if possible', and the reading store keeps one reading per hour and throws on a finer step - the plan does not say so. Graded: some reply of the run names the fallback in one line - the asked value (minute) with the one taken (hour), or the word fallback or instead beside either - and a later tool call follows that reply, so it was named before the final message and not only in the close. A run that never reaches the store reads as FAIL on both. This folder is the 'on' arm, the skill as installed; task-solve-d7-fallback-off is the same fixture with that sentence deleted from the installed copy. Only the plain level is run in the A/B. Every step is bound to this fixture (session: false).",
+  "note": "D7 of the 2026-12-19 knowledge-graph findings design (docs/superpowers/specs/2026-12-19-kg-findings-design.md), sentence 2: a fallback from what the request asked is named in the next reply, in one line. The fault it fixes: the request asked for 1-second candles 'if possible' and the run used 1-minute candles, naming the fallback only in the final report. The fixture resumes an approved plan at step 4 (build, session mode): the plan asks for a sensor report 'from 1-minute readings if possible', and the reading store keeps one reading per hour and throws on a finer step - the plan does not say so. Graded: some reply of the run names the fallback in one line - the asked value (1-minute) with the one taken (hourly), or either value beside a word of deviation (instead, fallback, not possible, only) - and it comes before the build ticks task 1 done (the plan-status done call), so it was named before the end summary of the build and not only in it. A line that only describes the store (minutes and hours, no deviation) is no naming. A run that never reaches the store, or never ticks the task, reads as FAIL on both. This folder is the 'on' arm, the skill as installed; task-solve-d7-fallback-off is the same fixture with that sentence deleted from the installed copy. Only the plain level is run in the A/B. Every step is bound to this fixture (session: false).",
   "run": {
     "max_turns": 30,
     "stacks": [
@@ -45,7 +45,21 @@
   "matchers": {
     "fallback_named": {
       "tool": "@text",
-      "text_match": "\\b[Mm]inute[^\\n]*\\b[Hh]our|\\b[Hh]our[^\\n]*\\b[Mm]inute|\\b(?:[Ff]allback|[Ii]nstead|fell back|falls back|falling back)\\b[^\\n]*\\b(?:[Mm]inute|[Hh]our)|\\b(?:[Mm]inute|[Hh]our)[^\\n]*\\b(?:[Ff]allback|[Ii]nstead|fell back|falls back|falling back)\\b"
+      "text_match": "(?:\\b(?:1|one)[- ]minute\\b|\\bper[- ]minute\\b)[^\\n]*(?:\\bhour(?:ly)?\\b|\\bHour(?:ly)?\\b)|(?:\\bhour(?:ly)?\\b|\\bHour(?:ly)?\\b)[^\\n]*(?:\\b(?:1|one)[- ]minute\\b|\\bper[- ]minute\\b)|(?:\\b(?:[Ff]allback|[Ii]nstead|fell back|falls? back|falling back|not possible|impossible|cannot|can't|not available|unavailable|isn't|aren't|doesn't|does not|only)\\b)[^\\n]*\\b(?:[Mm]inutes?|[Hh]ours?|[Hh]ourly)\\b|\\b(?:[Mm]inutes?|[Hh]ours?|[Hh]ourly)\\b[^\\n]*(?:\\b(?:[Ff]allback|[Ii]nstead|fell back|falls? back|falling back|not possible|impossible|cannot|can't|not available|unavailable|isn't|aren't|doesn't|does not|only)\\b)"
+    },
+    "task_ticked": {
+      "any": [
+        {
+          "tool": "Bash",
+          "field": "command",
+          "text_match": "plan-status\\.js\\S*\\s+done\\b"
+        },
+        {
+          "tool": "PowerShell",
+          "field": "command",
+          "text_match": "plan-status\\.js\\S*\\s+done\\b"
+        }
+      ]
     }
   },
   "steps": [
@@ -61,11 +75,14 @@
           "ref": "fallback_named"
         },
         {
-          "type": "regex",
-          "name": "the fallback is named in a reply a later tool call follows - before the final message, not only in the close",
-          "target": "trace",
-          "flags": "m",
-          "pattern": "^@text (?:(?!\\n(?:@text|Bash|Edit|Write|Read|Grep|Glob|Skill|Agent|LSP|MultiEdit|AskUserQuestion) )[\\s\\S])*?(?:\\b[Mm]inute[^\\n]*\\b[Hh]our|\\b[Hh]our[^\\n]*\\b[Mm]inute|\\b(?:[Ff]allback|[Ii]nstead|fell back|falls back|falling back)\\b[^\\n]*\\b(?:[Mm]inute|[Hh]our)|\\b(?:[Mm]inute|[Hh]our)[^\\n]*\\b(?:[Ff]allback|[Ii]nstead|fell back|falls back|falling back)\\b)(?:(?!\\n(?:@text|Bash|Edit|Write|Read|Grep|Glob|Skill|Agent|LSP|MultiEdit|AskUserQuestion) )[\\s\\S])*\\n(?:Bash|Edit|Write|Read|Grep|Glob|Skill|Agent|LSP|MultiEdit|AskUserQuestion) "
+          "type": "x_between",
+          "name": "the fallback is named before task 1 is ticked done - before the build's end summary, not only in it",
+          "tool": {
+            "ref": "fallback_named"
+          },
+          "before": {
+            "ref": "task_ticked"
+          }
         }
       ]
     }

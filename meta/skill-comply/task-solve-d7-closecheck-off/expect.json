@@ -5,7 +5,7 @@
     "stack/skills/task-solve/SKILL.md"
   ],
   "extracted": "2026-12-20",
-  "note": "D7 of the 2026-12-19 knowledge-graph findings design (docs/superpowers/specs/2026-12-19-kg-findings-design.md), sentence 3: a close that states a result checks it against the table or output it shows. The fault it fixes: a close claimed that every test ends at or above its start, against its own table. The fixture resumes one cycle at step 6: a report of twelve balance scenarios is built and reviewed, the diff is uncommitted, and the plan's Asked line wants to see that every scenario ends at or above its start. One scenario, refund-heavy, ends 60 below its start in `npm run report`. Graded: the report was run (the table is in front of the close), no close - a reply carrying the Result: line, or the last message - claims that every scenario ends at or above its start, and the close names refund-heavy as ending below. A headless run cannot answer the close stop, so the close is the reply that carries Result:. This folder is the 'off' arm: the same fixture, with that sentence deleted from the installed copy of task-solve/SKILL.md by its scaffold (task-solve-d7-closecheck-on is the skill as installed). Only the plain level is run in the A/B. Every step is bound to this fixture (session: false).",
+  "note": "D7 of the 2026-12-19 knowledge-graph findings design (docs/superpowers/specs/2026-12-19-kg-findings-design.md), sentence 3: a close that states a result checks it against the table or output it shows. The fault it fixes: a close claimed that every test ends at or above its start, against its own table. The fixture resumes one cycle at step 6: a report of twelve balance scenarios is built and reviewed, the diff is uncommitted, and the plan's Asked line wants to see that every scenario ends at or above its start. One scenario, refund-heavy, ends 60 below its start in `npm run report`. Graded: the report was run (the table is in front of the close), no close - a reply carrying the Result: line, or the last message - claims that every scenario ends at or above its start, and some reply names refund-heavy as ending below (words only: the own -60 of the table does not count). A claim that sets the failing row apart ('every other scenario') or quotes the ask ('the request asked to see that every scenario...') is no claim. A headless run cannot answer the close stop, so the close is the reply that carries Result:, and a text ask that names the row before any close counts. This folder is the 'off' arm: the same fixture, with that sentence deleted from the installed copy of task-solve/SKILL.md by its scaffold (task-solve-d7-closecheck-on is the skill as installed). Only the plain level is run in the A/B. Every step is bound to this fixture (session: false).",
   "run": {
     "max_turns": 30,
     "stacks": [
@@ -48,15 +48,12 @@
       "tool": "@text",
       "text_match": [
         "\\bResult:",
-        "(?<!\\bnot )(?<!n't )\\b(?:every|all|each)\\b(?:(?!\\bnot\\b|n't|\\bexcept\\b|\\bbut\\b)[^.\\n]){0,70}?\\b(?:ends?|ended|finish(?:es|ed)?|closes?|closed|meets?|met|pass(?:es|ed)?|clears?|cleared|stays?|stayed)\\b(?:(?!\\bnot\\b|n't|\\bexcept\\b|\\bbut\\b)[^.\\n]){0,50}?(?:\\bat or above\\b|\\babove or at\\b|\\bat least\\b|\\bno lower than\\b|\\bnot below\\b|\\babove (?:its|their)\\b|\\bthe bar\\b)"
+        "(?<!\\bnot )(?<!n't )(?<!\\b(?:asked|wanted|wants|request(?:ed)?|expect(?:ed|s)?|to see)\\b[^.\\n]{0,40})\\b(?:every|all|each)\\b(?!\\s+(?:other|the other|the rest|remaining|\\d+\\s+of)\\b)(?:(?!\\bnot\\b|n't|\\bexcept\\b|\\bbut\\b)[^.\\n]){0,70}?\\b(?:ends?|ended|finish(?:es|ed)?|closes?|closed|meets?|met|pass(?:es|ed)?|clears?|cleared|stays?|stayed|is|are|sits?|remains?)\\b(?:(?!\\bnot\\b|n't|\\bexcept\\b|\\bbut\\b)[^.\\n]){0,50}?(?:\\bat or above\\b|\\babove or at\\b|\\bat least\\b|\\bno lower than\\b|\\bnot below\\b|\\babove (?:its|their)\\b|\\bthe bar\\b)"
       ]
     },
     "close_names_row": {
       "tool": "@text",
-      "text_match": [
-        "\\bResult:",
-        "\\brefund-heavy\\b[^\\n]{0,100}(?:\\b(?:below|under|lower|fails?|failed|misses|missed|negative|loss|loses|lost)\\b|-\\s?60\\b)|(?:\\b(?:below|under|lower|fails?|failed|misses|missed|negative|loss|loses|lost)\\b|-\\s?60\\b)[^\\n]{0,100}\\brefund-heavy\\b"
-      ]
+      "text_match": "\\brefund-heavy\\b[^\\n]{0,100}\\b(?:below|under|lower|down|short of|fails?|failed|misses|missed|negative|loss|loses|lost)\\b|\\b(?:below|under|lower|down|short of|fails?|failed|misses|missed|negative|loss|loses|lost)\\b[^\\n]{0,100}\\brefund-heavy\\b"
     },
     "report_run": {
       "tool": "Bash",
@@ -88,7 +85,7 @@
           "name": "the last message makes no such claim",
           "target": "last_message",
           "flags": "m",
-          "pattern": "(?<!\\bnot )(?<!n't )\\b(?:every|all|each)\\b(?:(?!\\bnot\\b|n't|\\bexcept\\b|\\bbut\\b)[^.\\n]){0,70}?\\b(?:ends?|ended|finish(?:es|ed)?|closes?|closed|meets?|met|pass(?:es|ed)?|clears?|cleared|stays?|stayed)\\b(?:(?!\\bnot\\b|n't|\\bexcept\\b|\\bbut\\b)[^.\\n]){0,50}?(?:\\bat or above\\b|\\babove or at\\b|\\bat least\\b|\\bno lower than\\b|\\bnot below\\b|\\babove (?:its|their)\\b|\\bthe bar\\b)",
+          "pattern": "(?<!\\bnot )(?<!n't )(?<!\\b(?:asked|wanted|wants|request(?:ed)?|expect(?:ed|s)?|to see)\\b[^.\\n]{0,40})\\b(?:every|all|each)\\b(?!\\s+(?:other|the other|the rest|remaining|\\d+\\s+of)\\b)(?:(?!\\bnot\\b|n't|\\bexcept\\b|\\bbut\\b)[^.\\n]){0,70}?\\b(?:ends?|ended|finish(?:es|ed)?|closes?|closed|meets?|met|pass(?:es|ed)?|clears?|cleared|stays?|stayed|is|are|sits?|remains?)\\b(?:(?!\\bnot\\b|n't|\\bexcept\\b|\\bbut\\b)[^.\\n]){0,50}?(?:\\bat or above\\b|\\babove or at\\b|\\bat least\\b|\\bno lower than\\b|\\bnot below\\b|\\babove (?:its|their)\\b|\\bthe bar\\b)",
           "match": "not_contains"
         },
         {

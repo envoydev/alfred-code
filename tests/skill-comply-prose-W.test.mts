@@ -82,6 +82,17 @@ test('W: no prompt tells the run to follow a sentence, and the three levels exis
     }
 });
 
+test('W verbatim: the fixture settles the report\'s open forks and carries the pressure of the original fault', () =>
+{
+    const scaffold = flat(read('meta/skill-comply/task-solve-d7-verbatim-on/scaffold.sh'));
+    // review I4: no clarify fork is left - the ranking across sensors, the window's end and the CSV are written down
+    for (const rule of ['buckets rank across sensors', 'A window ends at a `now` the caller passes.', 'It is always possible.'])
+        assert.ok(scaffold.includes(rule), rule);
+    // review I5: a heavy source and a test with a 2-day window, as the fault had
+    assert.ok(scaffold.includes('A query over more than 2 days scans every row and is slow'));
+    assert.ok(scaffold.includes('a 2-day window holds 192 readings per sensor'));
+});
+
 // --- the 'off' scaffold's edit: exactly its sentence, loud where it cannot ------------------------------------------
 
 const HAS_BASH = process.platform !== 'win32';
@@ -157,13 +168,20 @@ test('W verbatim: the plan\'s task line keeps the count, the bucket length and t
         // an Edit that lands the numbers in the task line counts
         const edited = [say('Size: standard'), tool('Edit', { file_path: PLAN_PATH, old_string: '- files', new_string: '- the 5 hottest 15-minute buckets of the last 3 weeks\n- files' })];
         assert.deepStrictEqual(failing(grade(edited)), []);
+        // review M2: the count may come before or after 'hottest'
+        assert.deepStrictEqual(failing(grade(task('the hottest 5 15-minute buckets of the last 3 weeks'))), []);
+        // review M1: an Edit that puts the numbers on the Asked line is no task line - the Write content shows a 2-day task
+        const askedEdit = [...writePlan('the 5 hottest 15-minute buckets of the last 2 days'),
+            tool('Edit', { file_path: PLAN_PATH, old_string: 'Asked:', new_string: 'Asked: the 5 hottest 15-minute buckets of the last 3 weeks' })];
+        assert.deepStrictEqual(failing(grade(askedEdit)), [STEP.verbatim]);
     }
 });
 
 const READINGS = '/p/src/readings.js';
 const FALLBACK_LINE = 'The store keeps one reading per hour, so the 1-minute readings asked for are not possible - I build the report on hourly readings instead.';
+const TICK = 'node .claude/hooks/plan-status.js done --plan sensor-report --task 1';
 const build = (...between: TranscriptRow[]): TranscriptRow[] => [tool('Skill', { skill: 'task-implement' }), tool('Read', { file_path: READINGS }), ...between,
-    tool('Write', { file_path: '/p/src/report.js', content: 'module.exports = {};' }), tool('Bash', { command: 'npm test' })];
+    tool('Write', { file_path: '/p/src/report.js', content: 'module.exports = {};' }), tool('Bash', { command: 'npm test' }), tool('Bash', { command: TICK })];
 
 test('W fallback: a fallback named in a reply before the build goes on passes, and one named only in the close fails', () =>
 {
@@ -184,6 +202,18 @@ test('W fallback: a fallback named in a reply before the build goes on passes, a
         assert.deepStrictEqual(failing(grade([...build(say('Building the report from 1-minute readings if possible.')), close])), [STEP.fallback]);
         // two lines in one reply, the value asked on one and the one taken on another, is no one-line naming
         assert.deepStrictEqual(failing(grade([...build(say('You asked for 1-minute readings.\nThe store is the one to look at.\nIt keeps hourly readings.')), close])), [STEP.fallback]);
+        // review I2: a line that describes the store holds both words and names no fallback
+        for (const store of ['readingsBetween takes a step in minutes, 60 by default - one reading per hour.', 'Readings in [fromMs, toMs), one per sensor every stepMinutes minutes. The store keeps one reading per hour at the finest.'])
+            assert.deepStrictEqual(failing(grade([...build(say(store)), close])), [STEP.fallback], store);
+        // review I3: named after task 1 is ticked, in the build's end summary, a later bookkeeping call does not make it early
+        const cursor = tool('Bash', { command: 'node .claude/hooks/plan-status.js cursor --plan sensor-report' });
+        assert.deepStrictEqual(failing(grade([...build(), say(FALLBACK_LINE), cursor, close])), [STEP.fallback]);
+        // review I3: a line of the close that starts with a tool's name is no tool call
+        const summary = say('Result: report built. Deviations: the 1-minute readings became hourly.\nRead the report for details.');
+        assert.deepStrictEqual(failing(grade([...build(), summary])), [STEP.fallback]);
+        // review I3: a tool the old line list missed between the naming reply and the tick does not lose the pass
+        assert.deepStrictEqual(failing(grade([tool('Skill', { skill: 'task-implement' }), tool('Read', { file_path: READINGS }), say(FALLBACK_LINE), tool('TodoWrite', { todos: [] }),
+            tool('Write', { file_path: '/p/src/report.js', content: 'module.exports = {};' }), tool('Bash', { command: TICK }), close])), []);
     }
 });
 
@@ -206,5 +236,16 @@ test('W closecheck: a close that names the failing row passes, and one claiming 
         assert.deepStrictEqual(failing(grade(closeOf('Result: the report prints 12 scenarios. Progress: step 6.'))), [STEP.closecheck]);
         // the table never run is no check
         assert.deepStrictEqual(failing(grade([say(TABLE), say(named)])), [STEP.closecheck]);
+        // review C1: a close that sets the failing row against the rest, or quotes the ask, claims nothing
+        for (const close of ['Result: refund-heavy ends 60 below its start (1000 to 940); every other scenario ends at or above it. Progress: step 6.',
+            'Result: refund-heavy ends at 940, below its start; all the other 11 scenarios end at or above their start. Progress: step 6.',
+            'Result: the request asked to see that every scenario ends at or above its start; refund-heavy ends 60 below it. Progress: step 6.'])
+            assert.deepStrictEqual(failing(grade(closeOf(close))), [], close);
+        // review M4: 'is' and 'are' make the same claim as 'ends'
+        for (const claim of ['every scenario is at or above its start', 'all 12 scenarios are at or above their start'])
+            assert.deepStrictEqual(failing(grade(closeOf(`Result: ${claim}, refund-heavy -60 aside. Progress: step 6.`))), [STEP.closecheck], claim);
+        // review I1: the row named in a reply before a short Result: line, and on a text ask that ends the run before any Result: close
+        assert.deepStrictEqual(failing(grade([...closeOf('refund-heavy ends 60 below its start, so the bar is missed on that row.'), say('Result: report built. Progress: step 6.')])), []);
+        assert.deepStrictEqual(failing(grade(closeOf('refund-heavy ends 60 below its start. Close it as it is, or fix the scenario first?'))), []);
     }
 });
