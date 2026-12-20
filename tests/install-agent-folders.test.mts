@@ -9,7 +9,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import * as docsModule from '../scripts/install/docs.mts';
-import { CLAUDE_IGNORE, CLAUDE_VERSIONING_IGNORE, CURSOR_VERSIONING_IGNORE, ownNotice, trackedNotice } from '../scripts/install/agent-folders/constants.mts';
+import { CLAUDE_IGNORE, CLAUDE_VERSIONING_IGNORE, CURSOR_VERSIONING_IGNORE, keptLine, notServedEntry, notServedNotice, ownNotice, trackedNotice } from '../scripts/install/agent-folders/constants.mts';
 import { apply } from '../scripts/install/agent-folders/effects.mts';
 import { folderPlan } from '../scripts/install/agent-folders/plan.mts';
 import * as rt from '../scripts/install/runtime.mts';
@@ -24,7 +24,7 @@ type FolderFacts = Parameters<typeof folderPlan>[0];
 // The JavaScript modules whose inferred types do not hold here (a `null` default reads as the only value): the members this file uses.
 interface VariablesApi { ignoreVerdict(projectRoot: string, dataRoot: string, rel?: string | null): { ignored: boolean; source?: string; line?: number; own?: boolean } }
 interface DocsApi { docsVersioningAdvice(options: { projectRoot: string; docsPath: string; scope: string; dataRoot: string }): { value: string; firm: boolean } }
-interface RunOptions { scope?: string; versioning?: string | null; told?: string[]; created?: string[]; second?: boolean; skip?: Record<string, string | null> }
+interface RunOptions { cursor?: boolean; scope?: string; versioning?: string | null; told?: string[]; created?: string[]; second?: boolean; skip?: Record<string, string | null> }
 
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-folders-'));
 test.after(() => fs.rmSync(TMP, { recursive: true, force: true }));
@@ -40,10 +40,10 @@ const project = ({ repo = true }: { repo?: boolean } = {}): string =>
 };
 const read = (root: string, ...rel: string[]): string | null => { try { return fs.readFileSync(path.join(root, ...rel), 'utf8'); } catch { return null; } };
 const put = (root: string, rel: string, text: string): void => { const f = path.join(root, ...rel.split('/')); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
-const run = (root: string, { scope = 'project', versioning = 'local', told = [], created = [], second = false, skip }: RunOptions = {}) =>
+const run = (root: string, { scope = 'project', versioning = 'local', told = [], created = [], second = false, skip, cursor }: RunOptions = {}) =>
 {
     const lines: string[] = [];
-    const record = apply({ projectRoot: root, claudeDir: path.join(root, '.claude'), scope, log: (l) => lines.push(l), rt, told, created }, { versioning, second, ...(skip === undefined ? {} : { skip }) });
+    const record = apply({ projectRoot: root, claudeDir: path.join(root, '.claude'), scope, log: (l) => lines.push(l), rt, told, created }, { versioning, second, ...(skip === undefined ? {} : { skip }), ...(cursor === undefined ? {} : { cursor }) });
     return { lines, ...record };
 };
 
@@ -75,6 +75,15 @@ const PLAN_TABLE: [string, Partial<FolderFacts>, Record<string, unknown>][] = [
     ['a user file at .cursor is kept and named once', { folder: '.cursor', have: '*.log\n' }, { action: 'tell', line: ownNotice('.cursor', CURSOR_VERSIONING_IGNORE), entry: 'own:.cursor' }],
     ['a user file already named is kept silently', { folder: '.cursor', have: '*.log\n', told: ['own:.cursor'] }, { action: 'keep' }],
     ['a user file is not named where the stack would write nothing', { versioning: 'git', have: '*.log\n' }, { action: 'keep' }],
+    ['Cursor left out: a .cursor with no file is kept', { folder: '.cursor', cursor: false }, { action: 'keep' }],
+    ['Cursor left out: the stack text in a folder the stack made is removed with the folder', { folder: '.cursor', cursor: false, have: CURSOR_VERSIONING_IGNORE, created: ['.cursor'] }, { action: 'remove', dir: true }],
+    ['Cursor left out: the stack text in a folder that was there before goes, the folder stays', { folder: '.cursor', cursor: false, have: CURSOR_VERSIONING_IGNORE }, { action: 'remove', dir: false }],
+    ['Cursor left out: a user file is kept and named under its own entry', { folder: '.cursor', cursor: false, have: 'mine\n' }, { action: 'tell', line: notServedNotice('.cursor'), entry: 'own:.cursor:not-served' }],
+    ['Cursor left out: an older own:.cursor entry does not suppress the notice', { folder: '.cursor', cursor: false, have: 'mine\n', told: ['own:.cursor'] }, { action: 'tell', line: notServedNotice('.cursor'), entry: 'own:.cursor:not-served' }],
+    ['Cursor left out: a user file already named is kept silently', { folder: '.cursor', cursor: false, have: 'mine\n', told: ['own:.cursor:not-served'] }, { action: 'keep' }],
+    ['Cursor left out: a user file is not named where the stack would have written nothing', { folder: '.cursor', cursor: false, versioning: 'git', have: 'mine\n' }, { action: 'keep' }],
+    ['Cursor left out: .claude is unchanged', { folder: '.claude', scope: 'local', cursor: false }, { action: 'write', text: CLAUDE_IGNORE }],
+    ['Cursor served (true) writes as before', { folder: '.cursor', cursor: true }, { action: 'write', text: CURSOR_VERSIONING_IGNORE }],
 ];
 for (const [name, input, expected] of PLAN_TABLE)
     test(`folderPlan: ${name}`, () => assert.deepStrictEqual(folderPlan({ ...PLAN, ...input }), expected));
@@ -360,6 +369,90 @@ test('apply: a .gitignore that cannot be read is left as it is with one !! line,
     assert.strictEqual(read(root, '.claude', '.gitignore'), '*.log\n', 'the project\'s file is not overwritten');
     assert.deepStrictEqual(result.lines.filter((l) => l.includes('.claude/.gitignore')), ['  !! .claude/.gitignore could not be read (EACCES) - it stays as it is; the next run tries again']);
     assert.deepStrictEqual(result.failed, ['.claude']);
+});
+
+test('folderPlan: the Cursor notices are the ones the brief names', () =>
+{
+    assert.strictEqual(notServedNotice('.cursor'), '!! .cursor/.gitignore: not the stack\'s text, so it is yours and stays - Cursor is not served here (ALFRED_CODE_AGENTS)');
+    assert.strictEqual(notServedEntry('.cursor'), 'own:.cursor:not-served');
+    assert.strictEqual(keptLine('.cursor'), '.cursor stays - it holds files of yours');
+});
+
+test('apply: dropping Cursor removes the stack text and the folder the stack made', () =>
+{
+    const root = project();
+    const on = run(root);
+    assert.deepStrictEqual(on.createdDirs, ['.cursor']);
+    const off = run(root, { cursor: false, created: on.createdDirs, told: on.toldTracked });
+    assert.strictEqual(fs.existsSync(path.join(root, '.cursor')), false);
+    assert.deepStrictEqual(off.createdDirs, []);
+    assert.match(off.lines.join('\n'), /\.cursor\/\.gitignore removed - Cursor is not served here \(ALFRED_CODE_AGENTS\)/);
+    assert.strictEqual(read(root, '.claude', '.gitignore'), CLAUDE_VERSIONING_IGNORE, '.claude is untouched');
+    assert.deepStrictEqual(run(root, { cursor: false, created: off.createdDirs, told: off.toldTracked }).lines, [], 'a second run says nothing');
+});
+
+test('apply: dropping Cursor keeps a .cursor holding files of yours and says so once', () =>
+{
+    const root = project();
+    const on = run(root);
+    put(root, '.cursor/mine.json', '{}\n');
+    const off = run(root, { cursor: false, created: on.createdDirs, told: on.toldTracked });
+    assert.strictEqual(read(root, '.cursor', '.gitignore'), null);
+    assert.strictEqual(read(root, '.cursor', 'mine.json'), '{}\n');
+    assert.strictEqual(off.lines.filter((l) => l.includes(keptLine('.cursor'))).length, 1);
+    const again = run(root, { cursor: false, created: off.createdDirs, told: off.toldTracked });
+    assert.deepStrictEqual(again.lines, [], 'the next run has nothing to remove and says nothing');
+    assert.strictEqual(read(root, '.cursor', 'mine.json'), '{}\n');
+});
+
+test('apply: dropping Cursor keeps a .cursor/.gitignore of the user\'s, names it once under its own entry', () =>
+{
+    const root = project();
+    put(root, '.cursor/.gitignore', 'mine\n');
+    const first = run(root, { cursor: false, told: ['own:.cursor'] });
+    assert.deepStrictEqual(first.lines.filter((l) => l.includes('.cursor')), [`  ${notServedNotice('.cursor')}`]);
+    assert.deepStrictEqual(first.toldTracked, ['own:.cursor', 'own:.cursor:not-served']);
+    assert.strictEqual(read(root, '.cursor', '.gitignore'), 'mine\n');
+    assert.deepStrictEqual(run(root, { cursor: false, told: first.toldTracked }).lines.filter((l) => l.includes('.cursor')), []);
+    fs.rmSync(path.join(root, '.cursor', '.gitignore'));
+    const gone = run(root, { cursor: false, told: first.toldTracked });
+    assert.deepStrictEqual(gone.toldTracked, [], 'both entries leave with the file');
+});
+
+test('apply: a .cursor that is a file is left and the run does not throw', () =>
+{
+    const root = project();
+    put(root, '.cursor', 'a file\n');
+    const off = run(root, { cursor: false, created: ['.cursor'] });
+    assert.strictEqual(read(root, '.cursor'), 'a file\n');
+    assert.deepStrictEqual(off.lines.filter((l) => l.includes('.cursor')), []);
+    assert.deepStrictEqual(off.failed, []);
+});
+
+test('apply: adding Cursor back writes the file and records the folder again', () =>
+{
+    const root = project();
+    const on = run(root);
+    const off = run(root, { cursor: false, created: on.createdDirs, told: on.toldTracked });
+    const back = run(root, { cursor: true, created: off.createdDirs, told: off.toldTracked });
+    assert.strictEqual(read(root, '.cursor', '.gitignore'), CURSOR_VERSIONING_IGNORE);
+    assert.deepStrictEqual(back.createdDirs, ['.cursor']);
+    assert.match(back.lines.join('\n'), /\.cursor\/\.gitignore written/);
+});
+
+test('install: --agents claude under versioning local writes no .cursor, and --agents claude,cursor on the next update writes it', POSIX_ONLY, () =>
+{
+    const { steps, outs } = seedRun(['install', 'update', 'update'], SEL, { args: [[...LOCAL_VERSIONING, '--agents', 'claude'], [...LOCAL_VERSIONING, '--agents', 'claude,cursor'], [...LOCAL_VERSIONING, '--agents', 'claude']], env: COPY, each: snapshot });
+    assert.ok(steps[0] !== undefined && steps[1] !== undefined && steps[2] !== undefined && outs[0] !== undefined && outs[2] !== undefined);
+    assert.strictEqual(steps[0].claude, CLAUDE_VERSIONING_IGNORE);
+    assert.strictEqual(steps[0].cursor, null);
+    assert.doesNotMatch(steps[0].stamp, /^created-dirs:/m);
+    assert.doesNotMatch(outs[0], /\.cursor\/\.gitignore written/);
+    assert.strictEqual(steps[1].cursor, CURSOR_VERSIONING_IGNORE);
+    assert.match(steps[1].stamp, /^created-dirs: \.cursor$/m);
+    assert.strictEqual(steps[2].cursor, null, 'dropping Cursor again removes the stack text');
+    assert.doesNotMatch(steps[2].stamp, /^created-dirs:/m);
+    assert.match(outs[2], /^==> {3}\.cursor\/\.gitignore removed - Cursor is not served here/m);
 });
 
 const SEL = 'skill markdown-style\nskill javascript\n';

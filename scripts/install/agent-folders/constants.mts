@@ -1,4 +1,6 @@
 // The agent-folder pass (workspace versioning, D4 / D8): which folders it keeps out of git and the texts it writes there.
+import { CURSOR_NOT_SERVED } from '../../../stack/hooks/layout-variables.mts';
+
 // `.claude/.gitignore` of a local install (the installer's `agent-folders/effects.mts apply`): the whole folder stays out of git, this file too.
 export const CLAUDE_IGNORE = '# alfred-code: a local install - nothing under .claude is committed from this checkout\n*\n';
 // The same file, and a `.cursor` twin, for a project whose docs versioning is `local` (the workspace-versioning plan, D5): nothing under the folder is committed from this project.
@@ -27,3 +29,10 @@ export const trackedNotice = (folder: string, text: string): string => `!! ${fol
 // The `told-tracked:` entry for a `.gitignore` of the project's own that blocks the stack's text: said once.
 export const ownEntry = (folder: string): string => `own:${folder}`;
 export const ownNotice = (folder: string, text: string): string => `!! ${folder}/.gitignore: not the stack's text, so it is yours and stays - ${causeOf(text)} does not hide ${folder} until its rule is in that file`;
+
+// Cursor left out of the project's agents (ALFRED_CODE_AGENTS): a `.cursor/.gitignore` of the project's own is named under its
+// own `told-tracked:` entry, so an older `own:.cursor` cannot suppress the line.
+export const notServedEntry = (folder: string): string => `${ownEntry(folder)}:not-served`;
+export const notServedNotice = (folder: string): string => `!! ${folder}/.gitignore: not the stack's text, so it is yours and stays - ${CURSOR_NOT_SERVED}`;
+// A recorded `.cursor` the stack could not take because it holds the project's files: said when the stack's file leaves.
+export const keptLine = (folder: string): string => `${folder} stays - it holds files of yours`;

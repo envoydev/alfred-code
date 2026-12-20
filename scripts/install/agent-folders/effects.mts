@@ -2,7 +2,7 @@
 // `.claude` and `.cursor` it asks plan.folderPlan what to do, does it, and hands back the two stamp records it keeps.
 import fs from 'node:fs';
 import path from 'node:path';
-import { FOLDER, FOLDERS, IGNORE_FILE, ACTION, ABSENT_CODES, ownEntry } from './constants.mts';
+import { FOLDER, FOLDERS, IGNORE_FILE, ACTION, ABSENT_CODES, ownEntry, notServedEntry, keptLine } from './constants.mts';
 import { linkHomesLine, removedWhy, writtenWhy } from './notices.mts';
 import { folderPlan, folderDir, wantedText, ownEntryGone } from './plan.mts';
 import type { ApplyContext, ApplyOptions, ApplyResult, FileRead, Runtime, TextRemove, TextWrite } from './types.mts';
@@ -53,7 +53,7 @@ function writeText({ folder, dir, file, have, text, log }: TextWrite): { wrote: 
 }
 
 // The stack's file leaves; a folder that cannot be written keeps it, with one `!!` line and no change to the records.
-function removeText({ folder, file, have, log }: TextRemove): boolean
+function removeText({ folder, file, have, cursor, log }: TextRemove): boolean
 {
     try { fs.rmSync(file, { force: true }); }
     catch (err)
@@ -61,7 +61,7 @@ function removeText({ folder, file, have, log }: TextRemove): boolean
         log(`  !! ${folder}/${IGNORE_FILE} could not be removed (${errReason(err)}) - the next run tries again`);
         return false;
     }
-    log(`  ${folder}/${IGNORE_FILE} removed - ${removedWhy(folder, have)}`);
+    log(`  ${folder}/${IGNORE_FILE} removed - ${removedWhy(folder, have, cursor)}`);
     return true;
 }
 
@@ -71,7 +71,7 @@ function removeText({ folder, file, have, log }: TextRemove): boolean
 // ignore step: a change to `.claude` there moves the link homes, which happens at the next run. `skip` (the first pass's
 // `failedWant`) leaves a folder alone while this pass wants the same text, so a failure is said once per run; a changed
 // wanted text is tried again.
-export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], created = [] }: ApplyContext, { versioning, second = false, skip = {} }: ApplyOptions): ApplyResult
+export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], created = [] }: ApplyContext, { versioning, second = false, skip = {}, cursor }: ApplyOptions): ApplyResult
 {
     const toldNow = new Set(told);
     const createdNow = new Set(created);
@@ -80,7 +80,7 @@ export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], creat
     const inRepo = insideRepo(projectRoot, rt);
     for (const folder of FOLDERS)
     {
-        if (Object.hasOwn(skip, folder) && skip[folder] === wantedText({ folder, scope, versioning })) continue;
+        if (Object.hasOwn(skip, folder) && skip[folder] === wantedText({ folder, scope, versioning, cursor })) continue;
         const dir = folderDir(projectRoot, claudeDir, folder);
         const file = path.join(dir, IGNORE_FILE);
         const read = readText(file);
@@ -88,13 +88,13 @@ export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], creat
         {
             log(`  !! ${folder}/${IGNORE_FILE} could not be read (${read.reason}) - it stays as it is; the next run tries again`);
             failed.push(folder);
-            failedWant[folder] = wantedText({ folder, scope, versioning });
+            failedWant[folder] = wantedText({ folder, scope, versioning, cursor });
             continue;
         }
         const have = read.text;
-        if (ownEntryGone(folder, have)) toldNow.delete(ownEntry(folder));
-        const tracked = inRepo && have === null && wantedText({ folder, scope, versioning }) !== null && tracksFiles(projectRoot, folder, rt);
-        const plan = folderPlan({ folder, scope, versioning, have, tracked, inRepo, told: [...toldNow], created: [...createdNow] });
+        if (ownEntryGone(folder, have)) { toldNow.delete(ownEntry(folder)); toldNow.delete(notServedEntry(folder)); }
+        const tracked = inRepo && have === null && wantedText({ folder, scope, versioning, cursor }) !== null && tracksFiles(projectRoot, folder, rt);
+        const plan = folderPlan({ folder, scope, versioning, cursor, have, tracked, inRepo, told: [...toldNow], created: [...createdNow] });
         let changed = false;
         if (plan.action === ACTION.tell) { log(`  ${plan.line}`); toldNow.add(plan.entry); }
         else if (plan.action === ACTION.write)
@@ -107,9 +107,13 @@ export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], creat
         }
         else if (plan.action === ACTION.remove)
         {
-            changed = removeText({ folder, file, have, log });
+            changed = removeText({ folder, file, have, cursor, log });
             if (!changed) { failed.push(folder); failedWant[folder] = null; }
-            if (changed && plan.dir) try { fs.rmdirSync(dir); createdNow.delete(folder); log(`  ${folder} removed - the stack made it and it is empty`); } catch { /* the project's files are in it */ }
+            if (changed && plan.dir)
+            {
+                try { fs.rmdirSync(dir); createdNow.delete(folder); log(`  ${folder} removed - the stack made it and it is empty`); }
+                catch { if (cursor === false) log(`  ${keptLine(folder)}`); /* the project's files are in it */ }
+            }
         }
         if (second && changed && folder === FOLDER.claude)
             log(`  ${linkHomesLine(folder, plan.action, have !== null)}`);
