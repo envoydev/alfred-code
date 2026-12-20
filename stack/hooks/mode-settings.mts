@@ -106,7 +106,8 @@ export function writeModes(root: string, updates: Updates = {}, env: Env = proce
     else if (Object.hasOwn(block, key)) emptied = delete block[key] && !Object.keys(block).length;
   if (Object.keys(block).length) data.env = block;
   else if (emptied) delete data.env;
-  if (claudeServed(root, env)) compactStep(data, file, updates, (data.env || {})[COMPACT] === '1' ? tierEnv(root, file, env) : env, out, had);
+  // only the write waits on Claude Code being served: a removal (uninstall) takes the tuning out whatever the value reads
+  if (updates[COMPACT] === null || claudeServed(root, env)) compactStep(data, file, updates, (data.env || {})[COMPACT] === '1' ? tierEnv(root, file, env) : env, out, had);
   const next = stringifyLike(data, formatOf(text ?? ''));
   if (next === text || (text === null && !Object.keys(data).length)) return out;
   const target = (() => { try { return fs.realpathSync.native(file); } catch { return file; } })();   // a link keeps its target

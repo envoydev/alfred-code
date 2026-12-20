@@ -161,7 +161,7 @@ test('writeModes: with Claude Code left out the mode keys are written and Claude
     assert.deepStrictEqual({ changed: r.changed, why: r.why, windows: r.windows }, { changed: true, why: '', windows: {} });
     assert.deepStrictEqual(obj(root), { env: { [K('AUTO_RUN')]: '1', [K('AUTO_COMPACT')]: '1' } });
 });
-test('writeModes: Claude Code left out leaves the tuning an earlier run wrote as it is, on a 0 and on a removal', () =>
+test('writeModes: Claude Code left out leaves the tuning an earlier run wrote as it is on a 0, and a removal still takes it out', () =>
 {
     const root = P();
     M.writeModes(root, { [K('AUTO_COMPACT')]: '1' }, ENV);
@@ -172,8 +172,9 @@ test('writeModes: Claude Code left out leaves the tuning an earlier run wrote as
     assert.deepStrictEqual({ ...obj(root), env: {} }, { ...tuned, env: {} });
     assert.strictEqual(obj(root).env[K('AUTO_COMPACT')], '0');
     M.writeModes(root, { [K('AUTO_COMPACT')]: null }, ENV);
-    assert.strictEqual(obj(root).autoCompactEnabled, true);
-    assert.deepStrictEqual(obj(root).modelSettings, tuned.modelSettings);
+    assert.ok(!('autoCompactEnabled' in obj(root)));
+    assert.ok(!('modelSettings' in obj(root)));
+    assert.ok(!(K('AUTO_COMPACT') in (obj(root).env || {})));
 });
 test('claudeServed: claude and both serve, cursor alone does not; absent, empty and malformed read as both; the env value counts', () =>
 {
