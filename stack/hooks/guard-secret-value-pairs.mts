@@ -1,7 +1,7 @@
 // guard-secret-value-pairs.mts - the pair readers of each credential file format (ini, netrc, pgpass, yaml, xml, hcl, dotenv ...) and the table that picks one.
 // Moved out of guard-secret-value-command.mts unchanged (file-splits plan, task A8); its functions include otherPairs, pairHoldsCredential and pairCounts.
 import type { OtherPairs, Pair, PairReader } from './guard-secret-value-types.mts';
-import { COMMENT_LINE, DOTENV_LINE, HCL_BLOCK, INI_LINE, INI_SECTION, LINES, NAMES_A_KEY, PEM_PRIVATE, URL_CRED, baseOf, credKey, embeddedCredential, extOf, holdsCredential, isLive, kindByContent, kindByName, maskEmbedded, unquote } from './guard-secret-value-words.mts';
+import { COMMENT_LINE, DOTENV_LINE, HCL_BLOCK, INI_LINE, INI_SECTION, LINES, PEM_PRIVATE, URL_CRED, baseOf, credKey, embeddedCredential, extOf, holdsCredential, isLive, kindByContent, kindByName, maskEmbedded, namesNoCredential, unquote } from './guard-secret-value-words.mts';
 export const CONF_SPACED = /^\s*([A-Za-z_][\w.-]*)\s+("[^"]*"|[^\s;]+);?\s*$/;
 const iniPairs: PairReader = (lines, meaningful, text, file) => {
   const out: Pair[] = [];
@@ -82,7 +82,7 @@ export const yamlScalar = (raw: unknown): string | null => {
 };
 const BUNDLER_HOST = /^BUNDLE_(?!BUILD__|MIRROR__)\S*__\S+$/;
 // a list's items are credentials when the list is named for them, singular or plural (`tokens:`, `api_keys:`)
-const listOfCredentials = (name: string) => [name, name.replace(/s$/i, '')].some((n) => credKey(n) && !NAMES_A_KEY.test(n));
+const listOfCredentials = (name: string) => [name, name.replace(/s$/i, '')].some((n) => credKey(n) && !namesNoCredential(n));
 function yamlPairs(lines: string[], meaningful: string[], text: string, file: string): Pair[] {
   const out: Array<[string, string | null, string | undefined, number]> = [];
   const stack: Array<[number, string]> = [];
@@ -229,5 +229,5 @@ export function otherPairs(text: string, file: string): OtherPairs | null {
   const kind = kindByName(file) || kindByContent(text, meaningful, file);
   return kind ? { kind, pairs: (READERS[kind] as PairReader)(lines, meaningful, text, file) } : null;
 }
-export const pairHoldsCredential = (k: string, v: unknown): boolean => (credKey(k) && !NAMES_A_KEY.test(k) && holdsCredential(k, v)) || embeddedCredential(v) || PEM_PRIVATE.test(String(v));
+export const pairHoldsCredential = (k: string, v: unknown): boolean => (credKey(k) && !namesNoCredential(k) && holdsCredential(k, v)) || embeddedCredential(v) || PEM_PRIVATE.test(String(v));
 export const pairCounts = ([k, v, mode]: Pair) => (mode === 'always' ? isLive(v) : mode === 'pos' ? holdsCredential('password', v) : pairHoldsCredential(k, v));
