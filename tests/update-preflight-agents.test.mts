@@ -6,7 +6,8 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { putWorkspace } from './workspace-fixture.mts';
 import { run, scaffold } from './update-preflight-fixture.mts';
-import { claudeServedAt } from '../scripts/install/agents-read.mts';
+import { agentsNoteAt, claudeServedAt, readAgents } from '../scripts/install/agents-read.mts';
+import { claudeServed } from '../stack/hooks/layout-variables.mts';
 
 // `preflight({ variables, told })` lays a stamped project - `variables` the ALFRED_CODE_AGENTS value or null, `told` the
 // stamp's told-tracked entries - runs --snapshot with no stack env, and returns stdout.
@@ -108,18 +109,53 @@ test('claudeServedAt: the saved value decides, an exported one does not, and a r
     finally { if (before === undefined) delete process.env.ALFRED_CODE_AGENTS; else process.env.ALFRED_CODE_AGENTS = before; }
 });
 
-// With CLAUDE_CONFIG_DIR unset the account folder is the installer's own rule (stamp-install.mts accountDir): HOME, else USERPROFILE.
-test('preflight: with CLAUDE_CONFIG_DIR unset the agents read takes HOME\'s .claude', () =>
+// With CLAUDE_CONFIG_DIR and HOME unset the account folder is the installer's own rule (stamp-install.mts accountDir): USERPROFILE.
+// HOME is unset so `os.homedir()` (the passwd entry on macOS and Linux, USERPROFILE on Windows) differs from the rule on every OS: with HOME set it already read HOME on POSIX and the case passed before the fix.
+test('preflight: with CLAUDE_CONFIG_DIR and HOME unset the agents read takes USERPROFILE\'s .claude', () =>
 {
     const s = scaffold({ settings: { env: {} } });
-    const home = path.join(path.dirname(s.install), 'home');
-    const other = path.join(path.dirname(s.install), 'profile');
-    fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
-    fs.mkdirSync(path.join(other, '.claude'), { recursive: true });
-    fs.writeFileSync(path.join(home, '.claude', 'settings.json'), JSON.stringify({ env: { ALFRED_CODE_AGENTS: 'cursor' } }));
-    fs.writeFileSync(path.join(other, '.claude', 'settings.json'), JSON.stringify({ env: { ALFRED_CODE_AGENTS: 'claude' } }));
-    const env: NodeJS.ProcessEnv = { ...process.env, HOME: home, USERPROFILE: other };
+    const profile = path.join(path.dirname(s.install), 'profile');
+    fs.mkdirSync(path.join(profile, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(profile, '.claude', 'settings.json'), JSON.stringify({ env: { ALFRED_CODE_AGENTS: 'cursor' } }));
+    const env: NodeJS.ProcessEnv = { ...process.env, USERPROFILE: profile };
     delete env.CLAUDE_CONFIG_DIR;
+    delete env.HOME;
     for (const k of Object.keys(env)) if (k.startsWith('ALFRED_CODE_')) delete env[k];
     assert.match(run(['--snapshot', s.snap, '--root', s.install, '--fixture', s.fixtureFile], env).out, /^agents: cursor \(saved\)$/m);
+});
+
+// The agents readers other than the preflight (status, variables.js agents, the hud, the marketplace gate, the library check, the mode hook) pass the
+// account folder as CLAUDE_CONFIG_DIR or nothing. With nothing they read the installer's own rule (stamp-install.mts accountDir): HOME, else USERPROFILE -
+// the one settings.json the preflight reads. HOME is unset in the first case and apart from USERPROFILE in the second, so `os.homedir()` (the passwd entry,
+// or USERPROFILE on Windows) is another folder than the rule on every OS.
+test('agents readers: with no configDir they read the account folder the preflight reads (HOME, else USERPROFILE)', () =>
+{
+    const s = scaffold({ settings: { env: {} }, stamp: 'sha: aaa111\nversion: 0.2.60\n' });
+    const base = path.dirname(s.install);
+    const write = (dir: string, value: string): void =>
+    {
+        fs.mkdirSync(path.join(dir, '.claude'), { recursive: true });
+        fs.writeFileSync(path.join(dir, '.claude', 'settings.json'), JSON.stringify({ env: { ALFRED_CODE_AGENTS: value } }));
+    };
+    const home = path.join(base, 'acct-home');
+    const profile = path.join(base, 'acct-profile');
+    write(home, 'cursor');
+    write(profile, 'claude');
+    const keep = { HOME: process.env.HOME, USERPROFILE: process.env.USERPROFILE, CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR };
+    const set = (name: keyof typeof keep, value: string | undefined): void => { if (value === undefined) delete process.env[name]; else process.env[name] = value; };
+    try
+    {
+        delete process.env.CLAUDE_CONFIG_DIR;
+        const reads = (): { value: string; served: boolean; hookServed: boolean; note: string } =>
+            ({ value: readAgents(s.install, {}).value, served: claudeServedAt(s.install), hookServed: claudeServed(s.install), note: agentsNoteAt(s.install) });
+        // HOME set: it wins over USERPROFILE
+        set('HOME', home); set('USERPROFILE', profile);
+        assert.deepStrictEqual(reads(), { value: 'cursor', served: false, hookServed: false, note: '' }, 'HOME and USERPROFILE apart: HOME');
+        // HOME unset: USERPROFILE
+        set('HOME', undefined); set('USERPROFILE', home);
+        assert.deepStrictEqual(reads(), { value: 'cursor', served: false, hookServed: false, note: '' }, 'HOME unset: USERPROFILE');
+        // a named configDir still wins
+        assert.strictEqual(readAgents(s.install, { configDir: path.join(profile, '.claude') }).value, 'claude');
+    }
+    finally { for (const name of Object.keys(keep) as (keyof typeof keep)[]) set(name, keep[name]); }
 });

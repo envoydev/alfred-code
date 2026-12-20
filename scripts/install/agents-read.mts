@@ -11,7 +11,7 @@ import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
 /** The stamp's `told-tracked` entry for a team value that held against any `--agents`, equal or differing. */
 export const AGENTS_ASKED = 'agents-asked';
 
-/** The saved value as the run reads it: all layers, the account folder named by `configDir` (the reader's own default, `~/.claude`, when it is unset). */
+/** The saved value as the run reads it: all layers, the account folder named by `configDir`, or the installer's own rule when it is unset (HOME, else USERPROFILE: stamp-install.mts `accountDir`, as layout-variables.mts reads it). */
 export const readAgents = (projectRoot: string, o: { dataRoot?: string | undefined; configDir?: string | undefined }): AgentsRead =>
     agentsOf(projectRoot, { env: o.configDir ? { CLAUDE_CONFIG_DIR: o.configDir } : {}, dataRoot: o.dataRoot });
 
