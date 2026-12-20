@@ -38,7 +38,7 @@
 //                                           answer, a CLAUDE.local.md, and what the update does - seeds.mts
 //                                           instructionsFileLine; a project install only)
 //   agents: <claude|cursor|claude,cursor> (saved) | absent, not asked | absent, asked
-//            (the ALFRED_CODE_AGENTS value as the shared reader parses it; `asked` once the stamp's told-tracked lists
+//            (the ALFRED_CODE_AGENTS value as the installer reads it - the workspace chain and the account settings.json too; `asked` once the stamp's told-tracked lists
 //            `agents-asked`; a malformed value reads `absent` and a `!! <error>` line follows - the ask's answer repairs
 //            it; update asks only on `absent, not asked`; a project install only)
 //   env-keys: <comma-separated key names>   (or 'env-keys: none')
@@ -99,7 +99,7 @@ import { fileURLToPath } from 'node:url';
 import { stampFile as stampIn } from './install/brand.mts';
 // Ahead of every module below: the prelude applies the project's variables to process.env as it loads.
 import { blockingStdio } from '../stack/hooks/hook-prelude.mts';
-import { agentsOf, variablesOf } from '../stack/hooks/layout.mts';
+import { variablesOf } from '../stack/hooks/layout.mts';
 import { claudeServed } from '../stack/hooks/mode-settings.mts';
 import { DATA_ROOT_DEFAULT, dataRootOf } from '../stack/mcp/data-root.mts';
 import { isUnattended } from './init-plan-command.mts';
@@ -110,7 +110,7 @@ import * as selection from './install/selection.mts';
 import * as settingsLib from './install/settings.mts';
 import { versionTag } from './install/source.mts';
 import * as stampLib from './install/stamp-command.mts';
-import { AGENTS_ASKED } from './install/agents-step.mts';
+import { AGENTS_ASKED, readAgents } from './install/agents-read.mts';
 import * as ws from './install/workspace.mts';
 import type { Migration, Settings, Renamed, Inventory } from './update-preflight-types.mts';
 import { arg, readJson } from './update-preflight-io.mts';
@@ -282,7 +282,7 @@ function docsMoveLine({ root, claudeDir, stampFile }: { root: string; claudeDir:
 /** The `agents:` line of the full read: the saved value, or whether the guided ask has been put to this project (the stamp's `agents-asked` mark). */
 function agentsLines({ root, stampFile }: { root: string; stampFile: string }): string
 {
-    const read = agentsOf(path.resolve(root), { env: {}, layers: 'files', dataRoot: dataRootNow(root, stampFile) });
+    const read = readAgents(path.resolve(root), { configDir: process.env.CLAUDE_CONFIG_DIR, dataRoot: dataRootNow(root, stampFile) });
     if (read.saved && read.error === '') return `agents: ${read.value} (saved)`;
     const line = `agents: absent, ${stampLib.readToldTracked(stampFile).includes(AGENTS_ASKED) ? 'asked' : 'not asked'}`;
     return read.error === '' ? line : `${line}\n!! ${read.error}`;

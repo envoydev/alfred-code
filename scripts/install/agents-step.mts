@@ -4,16 +4,15 @@
 
 import fs from 'node:fs';
 import * as stampLayer from './stamp-command.mts';
-import { AGENTS_DEFAULT, AGENTS_KEY, agentsOf, parseAgents, CLAUDE_NOT_SERVED } from '../../stack/hooks/layout-variables.mts';
+import { AGENTS_DEFAULT, AGENTS_KEY, parseAgents, CLAUDE_NOT_SERVED } from '../../stack/hooks/layout-variables.mts';
 import type { AgentsRead } from '../../stack/hooks/layout-variables.mts';
 import * as variables from './variables.mts';
+import { readAgents } from './agents-read.mts';
 import { plain } from './alfred-code-steps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
 import type { ParsedArgs } from './args.mts';
 
 export interface AgentsChoice { value: string; claude: boolean; cursor: boolean; source: 'saved' | '--agents' | 'default - both'; dropped: boolean }
-/** The stamp's `told-tracked` entry for a team value that held against a differing `--agents`. */
-export const AGENTS_ASKED = 'agents-asked';
 /** The stamp's `told-tracked` entry for the line that says the tuning keys of a Claude Code left out stay. */
 export const TUNING_LEFT = 'tuning-left:claude';
 
@@ -30,7 +29,7 @@ const inPlace = (read: AgentsRead, dataRoot: string): string => (read.from === '
 export function malformedRefusal(o: { projectRoot: string; dataRoot: string; configDir: string; args: Pick<ParsedArgs, 'action' | 'printPlan' | 'agents'> }): string
 {
     if (o.args.action === 'uninstall' || o.args.printPlan || o.args.agents) return '';
-    const read = agentsOf(o.projectRoot, { env: { CLAUDE_CONFIG_DIR: o.configDir }, dataRoot: o.dataRoot });
+    const read = readAgents(o.projectRoot, { configDir: o.configDir, dataRoot: o.dataRoot });
     return read.error === '' ? '' : `error: ${read.error}${inPlace(read, o.dataRoot)}; fix that line or pass --agents claude|cursor|claude,cursor`;
 }
 
@@ -56,7 +55,7 @@ export function chooseAgents(o: { flag: string; saved: AgentsRead; scope: string
 
 export function agentsStep(ctx: InstallerContext): void
 {
-    const saved = agentsOf(ctx.projectRoot, { env: { CLAUDE_CONFIG_DIR: ctx.configDir }, dataRoot: ctx.dataInfo.root });
+    const saved = readAgents(ctx.projectRoot, { configDir: ctx.configDir, dataRoot: ctx.dataInfo.root });
     // A malformed saved value stops a writing run before it starts (malformedRefusal); a read-only run reads both agents and says so.
     if (saved.error !== '' && ctx.args.printPlan && !ctx.args.agents)
         plain(ctx, `  !! ${saved.error}${inPlace(saved, ctx.dataInfo.root)} - read as ${AGENTS_DEFAULT}; fix it before the next update`);

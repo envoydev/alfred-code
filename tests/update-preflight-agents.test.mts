@@ -3,6 +3,8 @@ import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { putWorkspace } from './workspace-fixture.mts';
 import { run, scaffold } from './update-preflight-fixture.mts';
 
 // `preflight({ variables, told })` lays a stamped project - `variables` the ALFRED_CODE_AGENTS value or null, `told` the
@@ -42,4 +44,37 @@ test('preflight: the agents line sits before env-keys, once', () =>
     const out = preflight({ variables: 'cursor', told: [] });
     assert.strictEqual(out.split('\n').filter((l) => l.startsWith('agents:')).length, 1, out);
     assert.ok(out.indexOf('\nagents: ') < out.indexOf('\nenv-keys: '), out);
+});
+
+// A workspace child reads the root's value through the chain, and the account's settings.json env too - the installer's own read
+// (install/agents-read.mts), so the preflight never asks a project the installer would serve from an inherited value.
+function inherited({ at, value }: { at: 'root' | 'account'; value: string }): string
+{
+    const s = scaffold({ settings: { env: {} } });
+    const root = path.dirname(s.install);
+    fs.mkdirSync(path.join(root, '.claude'), { recursive: true });
+    fs.writeFileSync(path.join(root, '.claude', 'alfred-code.stamp'), 'sha: aaa111\nversion: 0.2.60\n');
+    execFileSync('git', ['init', '-q', s.install]);
+    putWorkspace(root, { children: ['project'] });
+    putWorkspace(s.install, { parent: '..' });
+    const account = path.join(root, 'acct');
+    if (at === 'root')
+    {
+        fs.mkdirSync(path.join(root, '.alfred'), { recursive: true });
+        fs.writeFileSync(path.join(root, '.alfred', '.variables'), `ALFRED_CODE_AGENTS=${value}\n`);
+    }
+    else
+    {
+        fs.mkdirSync(account, { recursive: true });
+        fs.writeFileSync(path.join(account, 'settings.json'), JSON.stringify({ env: { ALFRED_CODE_AGENTS: value } }));
+    }
+    const env: NodeJS.ProcessEnv = { ...process.env, CLAUDE_CONFIG_DIR: account, ALFRED_CODE_WORKSPACE: '1' };
+    for (const k of Object.keys(env)) if (k.startsWith('ALFRED_CODE_') && k !== 'ALFRED_CODE_WORKSPACE') delete env[k];
+    return run(['--snapshot', s.snap, '--root', s.install, '--fixture', s.fixtureFile], env).out;
+}
+test('preflight: a workspace child reads the root\'s value, and the account settings value, as the installer does', () =>
+{
+    assert.match(inherited({ at: 'root', value: 'cursor' }), /^agents: cursor \(saved\)$/m);
+    assert.match(inherited({ at: 'root', value: 'vscode' }), /^agents: absent, not asked\n!! ALFRED_CODE_AGENTS is 'vscode'/m);
+    assert.match(inherited({ at: 'account', value: 'cursor' }), /^agents: cursor \(saved\)$/m);
 });

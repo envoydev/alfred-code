@@ -47,7 +47,7 @@ import { ledgerOf, pinFiles, pruneDroppedCopies, releaseVersion, stampPickLists,
 import { close, copied, flatHere, KINDS, lineOfLink, log, note, plain, readMarkets, stillHeld, storeList, takeDefault, unmarked, unseen } from './alfred-code-steps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
 import { moveAside } from './move-aside.mts';
-import { AGENTS_ASKED } from './agents-step.mts';
+import { AGENTS_ASKED } from './agents-read.mts';
 
 // the six lists, the selection answers, the workspace and link homes, the rules store and the default-selection inputs.
 export function listsStep(ctx: InstallerContext): void
