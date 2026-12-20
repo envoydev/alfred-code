@@ -545,14 +545,19 @@ function judgeDatabaseAndInterpreterCalls() {
         continue;
       }
       const base = guardCrossProjectWriteState.anchorAt(index);
-      if (!base) continue;
-      const paths = interpreterPaths(argv, base, INTERPRETER_VALUE_OPTIONS[interpreterFamily(cand.name)]);
-      // the deny-rule ask also judges a word that spells a path out of the project whether or not it exists (a script creates its output); the loop below keeps the existing ones
       const valueOptions = INTERPRETER_VALUE_OPTIONS[interpreterFamily(cand.name)];
+      const paths = base ? interpreterPaths(argv, base, valueOptions) : Object.assign([] as string[], { script: undefined as string | undefined });
+      // The deny-rule ask also judges every word whether or not its path exists (a script creates its output); the loop below keeps the existing ones. With no anchor
+      // (`cd "$UNSET"`) only an absolute or ~-rooted word is judged, as a `cp` there is. The first word is the script: the plugin's own runner skips the ask, as below.
+      const script = interpreterPaths(argv, base || guardCrossProjectWriteState.ROOT, valueOptions, () => false).script;
       for (const word of interpreterDenyWords(argv, valueOptions)) {
-        if (paths.includes(word) || word === paths.script) continue;
-        denyAsk(resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base), `a ${cand.name} ${INTERPRETER_PATH_WHAT}`);
+        const tilded = expandTilde(word);
+        if (paths.includes(word) || (!base && !path.isAbsolute(tilded))) continue;
+        const abs = resolveTarget(guardCrossProjectWriteState.nativePath(tilded), base || guardCrossProjectWriteState.ROOT);
+        if (word === script && inside(realish(abs), HOOKS_DIR)) continue;
+        denyAsk(abs, `a ${cand.name} ${INTERPRETER_PATH_WHAT}`);
       }
+      if (!base) continue;
       for (const word of paths) {
         const abs = resolveTarget(guardCrossProjectWriteState.nativePath(expandTilde(word)), base);
         // the script the interpreter runs from the guards' own folder (the sensitive-data runner) runs plugin code and writes

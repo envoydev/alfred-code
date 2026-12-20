@@ -275,21 +275,23 @@ export function interpreterPaths(argv: string[], cwd: string, valueOptions: Set<
   }
   return paths;
 }
-// The words of an interpreter call that spell a path out of the project's own folder - absolute, `~`-rooted or reaching up with `..` - whether or
-// not the path exists yet: a script creates its output, so the deny-rule ask judges the new file too (interpreterPaths keeps only existing ones).
-// A value option of the interpreter (`-c`, `-e`: code) and its code are no path, as there.
+// The words of an interpreter call the deny-rule ask judges, whether or not the path exists yet: a script creates its output, so a new file
+// is the common shape. Every non-option word counts (denyAsk drops what lies inside the project, a project link followed, and asks only under
+// a rule's folder, so a relative word after a `cd` out of the project is judged too), and so does the value of `--flag=value` and of an
+// attached short flag (`-o<path>`). A value option of the interpreter (`-c`, `-e`: code) and its code are no path, as in interpreterPaths.
 export function interpreterDenyWords(argv: string[], valueOptions: Set<string> = new Set()): string[] {
-  const spelled = (word: string) => /^(?:~(?:[\\/]|$)|[\\/]|[A-Za-z]:[\\/])/.test(word) || /(?:^|[\\/])\.\.(?:[\\/]|$)/.test(word);
   const words: string[] = [];
   for (let at = 0; at < argv.length; at++) {
     const word = (argv[at] as string);
     if (word.startsWith('-')) {
       const split = word.match(/^(--[^=\s]+)=(.+)$/s);
-      if (split && !valueOptions.has((split[1] as string))) { if (spelled((split[2] as string))) words.push((split[2] as string)); }
+      if (split && !valueOptions.has((split[1] as string))) words.push((split[2] as string));
       else if (valueOptions.has(word)) at++;
+      // `-o<path>`: one dash, one letter, then the value; an attached value of a code option (`-c<code>`) is code
+      else if (/^-[^-]/.test(word) && word.length > 2 && !valueOptions.has(word.slice(0, 2)) && /[\\/]/.test(word.slice(2))) words.push(word.slice(2));
       continue;
     }
-    if (word && spelled(word)) words.push(word);
+    if (word) words.push(word);
   }
   return words;
 }

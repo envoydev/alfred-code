@@ -112,6 +112,14 @@ const CASES: Case[] = [
   { name: 'an interpreter value flag naming a new file in the store', run: (c) => guardAt(c, bash(`python3 gen.py --out=${c.root}/.claude/skills/s/NEW.md`)) },
   { name: 'an interpreter path argument naming a new file beside the store', run: (c) => guardAt(c, bash(`python3 gen.py ${c.root}/src/NEW.txt`)) },
   { name: 'an interpreter code string naming the store', run: (c) => guardAt(c, bash(`python3 -c "print('${c.root}/.claude/skills/s/NEW.md')"`)) },
+  // post-loop: a relative word after a cd out of the project or through a project link, the first word after -m, an attached -o<path>, and an unknown anchor
+  { name: 'an interpreter relative new file after a cd to the workspace root', run: (c) => guardAt(c, bash(`cd ${c.root} && python3 gen.py .claude/skills/s/NEW.md`)) },
+  { name: 'an interpreter relative new file through a project link into the store', posix: true, run: (c) => { ensureLink(c, 'lnk', storeSkills(c)); return guardAt(c, bash('python3 gen.py lnk/NEW.md')); } },
+  { name: 'an interpreter module run with a new file in the store as its argument', run: (c) => guardAt(c, bash(`python3 -m tool ${c.root}/.claude/skills/s/NEW.md`)) },
+  { name: 'an interpreter attached short value naming a new file in the store', run: (c) => guardAt(c, bash(`python3 gen.py -o${c.root}/.claude/skills/s/NEW.md`)) },
+  { name: 'an interpreter new file in the store after a cd to an unassigned variable', run: (c) => guardAt(c, bash(`cd "$UNSET_DIR" && python3 gen.py ${c.root}/.claude/skills/s/NEW.md`)) },
+  { name: 'an interpreter relative new file beside the store after a cd to the workspace root', run: (c) => guardAt(c, bash(`cd ${c.root} && python3 gen.py src/NEW.txt`)) },
+  { name: 'an interpreter attached code string naming the store', run: (c) => guardAt(c, bash(`python3 -c'print("${c.root}/.claude/skills/s/NEW.md")'`)) },
   // NEW-5: the script an interpreter runs from the guards' own folder (the sensitive-data runner) is no write and passes where a rule names that folder -
   // a project that denies Edit on its installed hooks folder must not be asked for each run of the plugin's own runner. A path ARGUMENT into the folder,
   // and a script of any other denied folder, ask.
@@ -484,6 +492,16 @@ test('an interpreter path argument naming a NEW file in a denied folder asks, ho
   asks('an interpreter value flag naming a new file in the store', RULE_SHAPE, 'keeps from Claude\'s edit tools');
   passes('an interpreter path argument naming a new file beside the store');
   passes('an interpreter code string naming the store');
+});
+
+// Post-loop pass (N1, N2, N5, N6): the deny ask judges every non-option word of an interpreter call, so a relative word that a cd or a project link moves under a rule's folder asks;
+// the first word after `-m <module>` is a target, not the script; an attached `-o<path>` is read; and an unknown anchor still judges an absolute word, as cp does.
+test('an interpreter new file in a denied folder asks however the call reaches it: after a cd, through a link, after -m, attached to -o, with an unknown anchor', POSIX_ONLY, () => {
+  for (const name of ['an interpreter relative new file after a cd to the workspace root', 'an interpreter relative new file through a project link into the store',
+    'an interpreter module run with a new file in the store as its argument', 'an interpreter attached short value naming a new file in the store',
+    'an interpreter new file in the store after a cd to an unassigned variable']) asks(name, RULE_SHAPE, 'keeps from Claude\'s edit tools');
+  passes('an interpreter relative new file beside the store after a cd to the workspace root');
+  passes('an interpreter attached code string naming the store');
 });
 
 // NEW-5: the plugin's own runner passes where a deny rule names the hooks folder (the CI Windows leg of 2026-11-28 asked for it once: running the plugin's own scripts writes
