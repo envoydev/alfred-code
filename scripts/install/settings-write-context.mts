@@ -35,6 +35,7 @@ export type SettingsWriteContext = {
     inheritedEnv: WriteOptions['inheritedEnv'];
     overlay: Env | null;
     memory: WriteOptions['memory'];
+    agents: WriteOptions['agents'];
     changed: boolean;
     memOwned: boolean;
 };

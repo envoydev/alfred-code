@@ -177,8 +177,8 @@ function applyHooksOffMerge(env: Env, beneath: Env, { rows, hashOf, ...rest }: H
 // `seeds` (a joined child, workspace.mts envPlan): the keys a seed may fill - the workspace hands a child the rest (D4 step
 // 5), and a decision this run took (a flag, the hooks walk's answer) is written whatever it says. `seedLabel` names the
 // file a seed is said to land in (writeSettings moves the stack's variables into .variables).
-export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPath, autoCompact = null, memory = null, hooksOff, hooksAnswered, hooksOffInputs = null, renamedHooks = {},
-    inherited, overlay, log, label = 'settings.json', overlayLabel = 'settings.local.json', stackWrote = null, seeds = null, seedLabel = null, chain = null }: { catalog: CatalogRow[], migrations: Migrations, docsVersioning?: Decision | null | undefined, docsPath?: DocsPathStep | null | undefined, autoCompact?: Decision | null | undefined, memory?: Decision | null | undefined, hooksOff?: string[] | undefined, hooksAnswered?: boolean | undefined, hooksOffInputs?: HooksOffMergeInputs | null | undefined, renamedHooks?: Record<string, string> | undefined, inherited?: Env | null | undefined, overlay?: Env | null | undefined, log: Log, label?: string | undefined, overlayLabel?: string | undefined, stackWrote?: ((label: string, key: string, value: unknown) => boolean) | null | undefined, seeds?: ((key: string) => boolean) | null | undefined, seedLabel?: ((key: string) => string) | null | undefined, chain?: Chain | null | undefined }): boolean
+export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPath, autoCompact = null, memory = null, agents = null, hooksOff, hooksAnswered, hooksOffInputs = null, renamedHooks = {},
+    inherited, overlay, log, label = 'settings.json', overlayLabel = 'settings.local.json', stackWrote = null, seeds = null, seedLabel = null, chain = null }: { catalog: CatalogRow[], migrations: Migrations, docsVersioning?: Decision | null | undefined, docsPath?: DocsPathStep | null | undefined, autoCompact?: Decision | null | undefined, memory?: Decision | null | undefined, agents?: Decision | null | undefined, hooksOff?: string[] | undefined, hooksAnswered?: boolean | undefined, hooksOffInputs?: HooksOffMergeInputs | null | undefined, renamedHooks?: Record<string, string> | undefined, inherited?: Env | null | undefined, overlay?: Env | null | undefined, log: Log, label?: string | undefined, overlayLabel?: string | undefined, stackWrote?: ((label: string, key: string, value: unknown) => boolean) | null | undefined, seeds?: ((key: string) => boolean) | null | undefined, seedLabel?: ((key: string) => string) | null | undefined, chain?: Chain | null | undefined }): boolean
 {
     // Where a seed is said to land: a moved key goes to .variables (writeSettings' split), the rest to this file.
     const seedAt = (key: string): string => (seedLabel ? seedLabel(key) : label);
@@ -260,6 +260,17 @@ export function applyEnv(env: Env, { catalog, migrations, docsVersioning, docsPa
         if (old !== memory.value) { into.ALFRED_CODE_MEMORY = memory.value; if (mine) changed = true; }
         log(`  ${lab} env: ALFRED_CODE_MEMORY ${old === undefined ? 'absent' : `'${old}'`} -> '${memory.value}'`
             + ` (--memory${old === memory.value ? ', unchanged' : ''})`);
+    }
+
+    // 3f. WHICH AGENTS (`--agents claude|cursor|claude,cursor`, the guided commands' answer), written over a value already there like
+    // 3e; the catalog row seeds nothing, so without the flag an absent key stays absent and reads both.
+    if (agents && agents.value && !fromChain('ALFRED_CODE_AGENTS', 'agents', agents.value))
+    {
+        const { into, lab, mine } = at('ALFRED_CODE_AGENTS');
+        const old = into.ALFRED_CODE_AGENTS;
+        if (old !== agents.value) { into.ALFRED_CODE_AGENTS = agents.value; if (mine) changed = true; }
+        log(`  ${lab} env: ALFRED_CODE_AGENTS ${old === undefined ? 'absent' : `'${old}'`} -> '${agents.value}'`
+            + ` (--agents${old === agents.value ? ', unchanged' : ''})`);
     }
 
     // 4. SEEDS - absent-only, from the catalog, which is the one list. `seeds` narrows them: a joined child seeds only what

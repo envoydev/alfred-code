@@ -227,6 +227,8 @@ export function installHooksAndRules(ctx: Ctx): void
         autoCompact: ctx.args.autoCompact ? { value: ctx.args.autoCompact === 'on' ? '1' : '0' } : null,
         // `--memory default|custom`: init's and configure's answer to 'which memory?' (settings.mts applyEnv 3e).
         memory: ctx.args.memory ? { value: ctx.args.memory } : null,
+        // `--agents <list>`: which agents alfred serves (settings.mts applyEnv 3f).
+        agents: ctx.args.agents ? { value: ctx.args.agents } : null,
         docsVersioning: {
             value: ctx.args.docsVersioning || ctx.docsVersioningCarry || ctx.docsReseed || '',
             why: ctx.args.docsVersioning ? '--docs-versioning' : ctx.docsVersioningCarry ? 'the old root was kept out of git'

@@ -6,6 +6,7 @@ import type * as workspace from './workspace.mts';
 import type { readJson } from './json-file.mts';
 import type { Args, Cli, Ctx, DataInfo, droppedByDrop, Effective, Env, Homes, Ledger, LinkRow, Lists, Log, MainIo, Manifest, PickLists, Records, Resolved, Routes, Rt, SkillTest } from './alfred-code-types.mts';
 import type { flatSeatRecords } from './alfred-code-copy.mts';
+import type { AgentsChoice } from './agents-step.mts';
 
 export type InstallerContext = {
     env: Env;
@@ -72,4 +73,8 @@ export type InstallerContext = {
     defaultEvidence: string[];
     defaultSurface: boolean;
     keptByDefault: boolean;
+    /** The run's choice of agents (agents-step.mts) and whether its mark is owed to the stamp. */
+    agents: AgentsChoice;
+    agentsAsked: boolean;
+    answeredEnv?: string[] | undefined;
 };

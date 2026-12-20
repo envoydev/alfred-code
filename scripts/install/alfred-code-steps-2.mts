@@ -340,6 +340,8 @@ export function layersAndStamp(ctx: InstallerContext): void
         instructionsKind: ctx.args.instructionsFile || stampLayer.readInstructionsFile(ctx.stampFile),
         // Workspace layering: prepare's answer, this run's own --add lines, and whether its read-back was blind.
         workspace: ctx.wsPrep, userAdds: ctx.userAdds, workspaceBlind: ctx.readBlind, installedBefore: ctx.installedBefore,
+        // The run's choice of agents, and the answered keys it already holds (agents-step.mts).
+        agents: ctx.agents, ...(ctx.answeredEnv ? { answeredEnv: ctx.answeredEnv } : {}),
     };
     const layerCtx = ctxInit as Ctx;
     // The store's rename (item 3), after the context: the retired copies this same update prunes are judged by its own prune test.

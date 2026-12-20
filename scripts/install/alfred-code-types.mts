@@ -20,6 +20,7 @@ import type * as links from './links.mts';
 import type { effectiveVersioning } from './versioning/effects.mts';
 import type * as agentFolders from './agent-folders/effects.mts';
 import type * as runtime from './runtime.mts';
+import type { AgentsChoice } from './agents-step.mts';
 
 export type Log = (line: string) => void;
 export type Env = NodeJS.ProcessEnv;
@@ -87,6 +88,7 @@ export type Ctx = {
     localBad?: string | undefined, managedSettings?: ReturnType<typeof settings.writeSettings>['managed'] | null | undefined, mcpIdentities?: ReturnType<typeof mcp.stackIdentities> | undefined,
     pluginsAfter?: Listing | undefined, readPlugins?: (() => Listing) | undefined, respelledSeeds: Set<string>, rewrittenRows?: Set<string> | undefined,
     ruleOpenings?: ReturnType<typeof ruleOpenings.pastOpenings> | undefined, seedFile?: string | undefined, stackAgentsMd?: boolean | undefined, stackEntries?: string[] | undefined,
+    agents: AgentsChoice,
     variablesMoved?: number | undefined, memoryDirRow?: string | null | undefined, workspaceMcp?: { local: Record<string, string> } | null | undefined, workspaceRows?: Record<string, string> | undefined,
 };
 export type MainIo = { out: (s: string) => unknown, err: (s: string) => unknown, nodeVersion?: string | undefined, cwd?: string | undefined, runtime?: Rt | undefined };

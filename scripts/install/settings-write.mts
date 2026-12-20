@@ -33,7 +33,7 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
         variablesFile = null, keepOwn = false, routeKey = null, note = () => {}, report = null,
     } = opts;
     ({ denySpecs: ctx.denySpecs = [], mcpOff: ctx.mcpOff = [], dropEmptyApprovals: ctx.dropEmptyApprovals = false, catalog: ctx.catalog = [], migrations: ctx.migrations = {},
-        docsVersioning: ctx.docsVersioning, memory: ctx.memory = null, inheritedEnv: ctx.inheritedEnv = null, ledger: ctx.ledger = {},
+        docsVersioning: ctx.docsVersioning, memory: ctx.memory = null, agents: ctx.agents = null, inheritedEnv: ctx.inheritedEnv = null, ledger: ctx.ledger = {},
         childEnv: ctx.childEnv = null, carried: ctx.carried = {}, log: ctx.log = () => {} } = opts);
     // R10: the last run's ledger (null - no stamp, or one from before it: the fallback) and the hook
     // wirings the RELEASE writes, whatever this run's selection wires.
@@ -194,7 +194,7 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     // A mode is never seeded into the file it is typed in: with no .variables to take a seed, the mode keys get none here.
     const childSeeds: ((key: string) => boolean) | null = ctx.childEnv ? (key) => childSeedsOf(ctx, key) : null;
     const noModeSeed = ctx.label === 'settings.local.json' && !ctx.vars;
-    if (applyEnv((ctx.data.env ??= {}), { catalog: ctx.catalog, migrations: ctx.migrations, docsVersioning: ctx.docsVersioning, docsPath, autoCompact, memory: ctx.memory, hooksOff, hooksAnswered, hooksOffInputs: hooksOffInputs ? { ...hooksOffInputs, hashOf: valueHash } : null,
+    if (applyEnv((ctx.data.env ??= {}), { catalog: ctx.catalog, migrations: ctx.migrations, docsVersioning: ctx.docsVersioning, docsPath, autoCompact, memory: ctx.memory, agents: ctx.agents, hooksOff, hooksAnswered, hooksOffInputs: hooksOffInputs ? { ...hooksOffInputs, hashOf: valueHash } : null,
         renamedHooks: (renamed && renamed.hooks) || {}, inherited: ctx.inheritedEnv, overlay: ctx.overlay, log: ctx.log, label: ctx.label, overlayLabel: ctx.label, stackWrote: (fileLabel: string, key: string, value: unknown) => stackWrote(ctx, fileLabel, key, value),
         seeds: childSeeds || noModeSeed ? (key) => (!childSeeds || childSeeds(key)) && !(noModeSeed && MODE_KEYS.includes(key)) : null, seedLabel: ctx.vars ? (key) => (ctx.MOVED.has(key) || Object.hasOwn(fileValues, key) ? '.variables' : ctx.label) : null,
         chain: ctx.childEnv && ctx.childEnv.linked ? { values: ctx.memberEnv, ignored: ctx.childEnv.ignored || [] } : null }) && !ctx.vars) ctx.changed = true;
@@ -209,7 +209,7 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     ctx.overrides = new Set();
     if (ctx.vars && ctx.overlay)
     {
-        const decided: [string, Decision | null | undefined][] = [['ALFRED_CODE_AUTO_COMPACT', autoCompact], ['ALFRED_CODE_MEMORY', ctx.memory], ['ALFRED_CODE_DOCS_VERSIONING', ctx.docsVersioning]];
+        const decided: [string, Decision | null | undefined][] = [['ALFRED_CODE_AUTO_COMPACT', autoCompact], ['ALFRED_CODE_MEMORY', ctx.memory], ['ALFRED_CODE_AGENTS', ctx.agents], ['ALFRED_CODE_DOCS_VERSIONING', ctx.docsVersioning]];
         for (const [key, flag] of decided)
             if (flag && flag.value && Object.hasOwn(ctx.overlay, key)) overridden(ctx, key);
     }

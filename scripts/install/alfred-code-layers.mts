@@ -225,7 +225,7 @@ function versioningStep(ctx: Ctx): void
 {
     const { projectRoot, args } = ctx;
     // D3b: an answer this run is given - the flag, a carried `local` - is recorded, so no remover takes it for a seed.
-    if (args.docsVersioning || ctx.docsVersioningCarry) ctx.answeredEnv = [...new Set([...stampLayer.readAnsweredEnv(ctx.stampFile), DOCS_VERSIONING_KEY])];
+    if (args.docsVersioning || ctx.docsVersioningCarry) ctx.answeredEnv = [...new Set([...(Array.isArray(ctx.answeredEnv) ? ctx.answeredEnv : stampLayer.readAnsweredEnv(ctx.stampFile)), DOCS_VERSIONING_KEY])];
     try
     {
         ctx.versioning = effectiveVersioning({
