@@ -230,10 +230,14 @@ test('item 4: a failed git read in the post-review edit check refuses the commit
 // budget unspent) or exits 128 on it (any other failure). A POSIX stub, so Windows skips them.
 const POSIX = { skip: process.platform === 'win32' && 'a POSIX stub git' };
 const REAL_GIT = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+// A cut-off call, as a timeout leaves it: the process the guard started dies by a signal. A guard read through execSync starts
+// `/bin/sh -c git ...`; macOS's sh execs git in its own place, but Linux's dash forks it, so a stub that kills only itself leaves dash
+// to exit 137 - a failure, not a cut (CI ubuntu-24.04, 2026-12-20). So the stub kills a shell parent too, never any other parent.
+const KILL = 'case "$(ps -o comm= -p $PPID)" in *sh) kill -9 $PPID;; esac; kill -9 $$';
 // A stub that acts on the call whose argv holds `words`, in that order.
 function stubGit(words: string, how: 'kill' | 'fail'): Record<string, string> {
   const bin = fs.mkdtempSync(path.join(TMP, 'stub-'));
-  const act = how === 'kill' ? 'kill -9 $$' : 'exit 128';
+  const act = how === 'kill' ? KILL : 'exit 128';
   fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" ${words} "*) ${act};; esac\nexec "${REAL_GIT}" "$@"\n`, { mode: 0o755 });
   return { PATH: `${bin}${path.delimiter}${process.env.PATH}` };
 }
@@ -565,7 +569,7 @@ function rewrittenStart(sid: string, kind: 'side' | 'orphan'): string {
 // A stub that acts on a `merge-base` call: `ancestor` picks the `--is-ancestor` one or the plain one. `how`: kill (a timeout) or exit 128.
 function stubMergeBase(ancestor: boolean, how: 'kill' | 'fail'): Record<string, string> {
   const bin = fs.mkdtempSync(path.join(TMP, 'stub-'));
-  const act = how === 'kill' ? 'kill -9 $$' : 'exit 128';
+  const act = how === 'kill' ? KILL : 'exit 128';
   const hit = ancestor ? '*" merge-base --is-ancestor "*' : '*" merge-base "*';
   const skip = ancestor ? '' : ' case " $* " in *" --is-ancestor "*) exec "' + REAL_GIT + '" "$@";; esac;';
   fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\ncase " $* " in ${hit})${skip} ${act};; esac\nexec "${REAL_GIT}" "$@"\n`, { mode: 0o755 });

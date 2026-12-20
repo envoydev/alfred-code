@@ -287,7 +287,8 @@ test('a repository git refuses (dubious ownership) is no verdict: the call refus
     if (process.platform === 'win32') return t.skip('Git for Windows ignores GIT_TEST_ASSUME_DIFFERENT_OWNER (CI windows-2025, 2026-12-20)');
     const dir = repo(t, { rootIgnore: '.alfred/\n', dataIgnore: shape('git') });
     const before = vars(dir);
-    const got = spawnSync(process.execPath, [CLI, 'set', '--root', dir, `${KEY}=git`], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: dir, CLAUDE_CONFIG_DIR: path.join(dir, 'acct'), GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } });
+    // No system config: a CI runner image trusts every directory there (safe.directory = *, ubuntu-24.04), so git would not refuse.
+    const got = spawnSync(process.execPath, [CLI, 'set', '--root', dir, `${KEY}=git`], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: dir, CLAUDE_CONFIG_DIR: path.join(dir, 'acct'), GIT_CONFIG_NOSYSTEM: '1', GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } });
     assert.strictEqual(got.status, 3, `${got.stdout}${got.stderr}`);
     assert.match(got.stderr, /git could not tell whether \.alfred\/docs is ignored \(git exited 128\)\. Nothing was written\./);
     assert.strictEqual(vars(dir), before);
@@ -330,7 +331,7 @@ test('a root that is a link into a repository git refuses is no verdict either',
     const link = path.join(outside, 'link');
     fs.symlinkSync(sub, link, 'dir');
     const before = fs.readFileSync(path.join(sub, '.claude', 'alfred-code.stamp'), 'utf8');
-    const got = spawnSync(process.execPath, [CLI, 'set', '--root', link, `${KEY}=git`], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: outside, CLAUDE_CONFIG_DIR: path.join(outside, 'acct'), GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } });
+    const got = spawnSync(process.execPath, [CLI, 'set', '--root', link, `${KEY}=git`], { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: outside, CLAUDE_CONFIG_DIR: path.join(outside, 'acct'), GIT_CONFIG_NOSYSTEM: '1', GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' } });
     assert.strictEqual(got.status, 3, `${got.stdout}${got.stderr}`);
     assert.match(got.stderr, /git could not tell whether/);
     assert.strictEqual(fs.existsSync(path.join(sub, '.alfred', '.variables')), false, 'nothing is written');
