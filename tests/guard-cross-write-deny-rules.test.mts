@@ -144,6 +144,10 @@ const CASES: Case[] = [
     writeDeny(c.child, editDenyRule(OWN_HOOKS));
     return guardAt(c, bash(`python3 -mtool ${OWN_HOOKS}/layout.mts`));
   }) },
+  { name: 'a perl module option before the script from the guards\' own folder, a rule naming that folder', run: (c) => withFile(localFile(c), fs.readFileSync(localFile(c), 'utf8'), () => {
+    writeDeny(c.child, editDenyRule(OWN_HOOKS));
+    return guardAt(c, bash(`perl -mstrict ${OWN_HOOKS}/layout.mts`));
+  }) },
   { name: 'a new script in the guards\' own folder, a rule naming that folder', run: (c) => withFile(localFile(c), fs.readFileSync(localFile(c), 'utf8'), () => {
     writeDeny(c.child, editDenyRule(OWN_HOOKS));
     return guardAt(c, bash(`node ${OWN_HOOKS}/NEW-script.js`));
@@ -529,6 +533,8 @@ test('an interpreter new file in a denied folder asks however the call reaches i
 // nothing); a path argument into that folder and a script of any other denied folder ask, naming the rule.
 test('an interpreter script from the guards\' own folder passes under a deny rule for that folder; an argument into it and another folder\'s script ask', POSIX_ONLY, () => {
   passes('the script from the guards\' own folder, a rule naming that folder');
+  // N11: perl's -m<name> loads a module and the script still follows it; only python's -m<name> runs a module
+  passes('a perl module option before the script from the guards\' own folder, a rule naming that folder');
   asks('a path argument into the guards\' own folder, a rule naming that folder', RULE_SHAPE, 'keeps from Claude\'s edit tools');
   asks('the script of another folder, a rule naming that folder', RULE_SHAPE, 'keeps from Claude\'s edit tools');
   // N7: only an existing file run as the script is the runner; a module's argument and a script that does not exist are judged
