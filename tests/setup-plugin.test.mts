@@ -182,7 +182,7 @@ test('init is one command with two phases: the router reads the state and loads 
     const f = flat(init);
     assert.match(f, /`not-installed` -> the INSTALL phase/);
     assert.match(f, /`installed` or `initialised` -> the BOOTSTRAP phase - unless the install phase ran in THIS session: then stop, name the restart/);
-    assert.match(f, /INSTALL -> read `\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/init-install\.md` and `\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/stack-detection\.md` in ONE Bash `cat`/);
+    assert.match(f, /INSTALL -> read `\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/init-install\.md` and `\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/stack-detection\.md` and `\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/agents-ask\.md` in ONE Bash `cat`/);
     assert.match(f, /BOOTSTRAP -> the same for `\$\{CLAUDE_PLUGIN_ROOT\}\/setup-plugin\/references\/init-bootstrap\.md`/);
     assert.match(f, /Read only the file of the phase this run is/);
     assert.ok(!/references\/init-(install|bootstrap)\.md/.test(installBody() + bootstrapBody()), 'neither phase reads the other');
@@ -2651,4 +2651,37 @@ test('configure step 9 asks once what to do when git ignores the docs, one optio
     const text = flat(body);
     for (const flag of ['--track-docs', '--anyway']) assert.ok(text.includes(flag), `the walk maps an answer to ${flag}`);
     assert.match(text, /exits 3/, 'the ask is tied to the exit-3 line');
+});
+
+// agent targets (2026-12-20): init's install phase asks which agents alfred serves, before the instruction-file name ask.
+test('agents ask: init reads agents-ask.md in the install-phase cat and passes --agents on the install call', () =>
+{
+    assert.match(cmdBody('init'), /init-install\.md`.*stack-detection\.md`.*agents-ask\.md` in ONE Bash `cat`/s);
+    const install = refBody('init-install');
+    assert.match(install, /alfred-code\.js" install [^`]*\[--agents claude\|cursor\|claude,cursor\]/);
+    assert.ok(Buffer.byteLength(install) <= 30491);
+    assert.match(install, /agents-ask\.md/, 'the install phase names the ask file');
+    assert.ok(install.indexOf('agents-ask.md') < install.indexOf('**Screen A'), 'the agents ask comes before screen A');
+    assert.strictEqual(SETUP_ASK_TEMPLATES['setup-plugin/references/agents-ask.md'], 1);
+});
+
+test('agents ask: agents-ask.md holds the one multi-select template and the rules around its answer', () =>
+{
+    const text = refBody('agents-ask');
+    assert.match(text, /multiSelect: true/);
+    const asks = askLines(text);
+    assert.strictEqual(asks.length, 1);
+    const [question, ...options] = asks[0] ?? [];
+    assert.match(question ?? '', /^Which agents should alfred serve in this project\? Pick one or both - the choice is the project's, shared through \.alfred\/\.variables\.$/);
+    assert.strictEqual(options.length, 2, 'two options, no both option');
+    assert.match(options[0] ?? '', /^- 'Claude Code \(Recommended\)' - the plugin, hooks and copies, and Claude Code's own tuning; Cursor reads the same \.claude files$/);
+    assert.match(options[1] ?? '', /^- 'Cursor' - the \.cursor folder and its \.gitignore under local docs versioning; pick it too where this project has a \.cursor folder$/);
+    const flat = text.replace(/\s*\n\s*/g, ' ');
+    assert.match(flat, /variables\.js" agents --root \./);
+    assert.match(flat, /cursor-folder:/);
+    assert.match(flat, /asked once more.*--agents claude,cursor/);
+    assert.match(flat, /--agents claude\|cursor\|claude,cursor/);
+    assert.match(flat, /--instructions-file agents/);
+    assert.match(flat, /ALFRED_CODE_AUTO_COMPACT/);
+    assert.match(flat, /UNATTENDED/);
 });

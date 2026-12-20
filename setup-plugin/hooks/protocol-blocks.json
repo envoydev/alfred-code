@@ -411,6 +411,20 @@
           []
         ],
         "flags": {
+          "--agents": [
+            {
+              "kind": "literal",
+              "value": "claude"
+            },
+            {
+              "kind": "literal",
+              "value": "claude,cursor"
+            },
+            {
+              "kind": "literal",
+              "value": "cursor"
+            }
+          ],
           "--auto-compact": [
             {
               "kind": "literal",
@@ -1108,6 +1122,21 @@
       }
     },
     "scripts/variables.js": {
+      "agents": {
+        "positionals": [
+          []
+        ],
+        "flags": {
+          "--root": [
+            {
+              "kind": "cwdPath"
+            }
+          ]
+        },
+        "required": [
+          "--root"
+        ]
+      },
       "env": {
         "positionals": [
           []
