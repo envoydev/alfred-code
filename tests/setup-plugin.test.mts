@@ -2688,3 +2688,50 @@ test('agents ask: agents-ask.md holds the one multi-select template and the rule
     assert.match(flat, /still asks the fresh-session trigger question, but without its 'Compact and go on' option.*no `--auto-compact` with any answer/);
     assert.match(flat, /UNATTENDED/);
 });
+
+// agent targets (2026-12-20): update asks once, configure gets a row, the instruction file's name follows the answer.
+test('agents ask: update asks only on absent, not asked, before the name verdict, and carries --agents in brackets', () =>
+{
+    const walk = refBody('update-walk');
+    const flat = walk.replace(/\s*\n\s*/g, ' ');
+    assert.match(walk, /^- `agents: <claude\|cursor\|claude,cursor> \(saved\)`/m, 'the preflight bullet names the line');
+    assert.match(flat, /agents: absent, not asked/);
+    assert.match(flat, /agents: absent, asked/);
+    assert.match(walk, /cat "\$TMP\/repo\/setup-plugin\/references\/agents-ask\.md"/);
+    assert.match(walk, /alfred-code\.js" update [^`]*\[--agents claude\|cursor\|claude,cursor\]/);
+    assert.doesNotMatch(walk, /alfred-code\.js" update [^`]*(?<!\[)--agents/, 'optional on update: brackets, so update mode never requires it');
+    assert.match(flat, /Unattended[^.]*asks nothing/i);
+    assert.ok(walk.indexOf('**The agents - ONE ask') < walk.indexOf("**The instruction file's name"), 'the agents ask comes before the name verdict is read');
+    assert.match(flat, /update=agents-only/);
+    assert.match(flat, /--instructions-file agents/);
+});
+
+test('agents ask: update-close reports the agents line and the team-value drop', () =>
+{
+    const flat = refBody('update-close').replace(/\s*\n\s*/g, ' ');
+    assert.match(flat, /`agents:` line verbatim/);
+    assert.match(flat, /`!! variables: ALFRED_CODE_AGENTS`/);
+});
+
+test('agents ask: configure shows the value, asks the template and carries --agents through apply-plan and the run line', () =>
+{
+    const configure = cmdBody('configure');
+    const flat = configure.replace(/\s*\n\s*/g, ' ');
+    assert.match(configure, /node "\$TMP\/repo\/scripts\/variables\.js" agents --root \./);
+    assert.match(configure, /cat "\$TMP\/repo\/setup-plugin\/references\/agents-ask\.md"/);
+    assert.match(configure, /apply-plan\.js" plan [^`]*\[--agents claude\|cursor\|claude,cursor\]/);
+    assert.match(configure, /alfred-code\.js" update [^`]*\[--agents claude\|cursor\|claude,cursor\]/);
+    assert.doesNotMatch(configure, /(?<!\[)--agents claude\|cursor/, 'optional on every configure call');
+    assert.match(flat, /configure adds Claude Code|adds Claude Code back/);
+    assert.match(flat, /`no question:` row[^.]*auto-compact[^.]*Claude Code is not served/);
+    for (const m of configure.matchAll(/--print-plan[^\n]*/g)) assert.doesNotMatch(m[0], /--agents/, 'the inventory calls stay prompt-free');
+});
+
+test('agents ask: instructions-place names update=agents-only and the Cursor-only answer', () =>
+{
+    const flat = refBody('instructions-place').replace(/\s*\n\s*/g, ' ');
+    assert.match(flat, /update=agents-only/);
+    assert.match(flat, /--instructions-file agents/);
+    assert.match(flat, /Claude Code left out/);
+    assert.match(flat, /Cursor does not read/);
+});

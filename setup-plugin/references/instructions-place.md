@@ -10,7 +10,7 @@ only while no CLAUDE.md or CLAUDE.local.md sits beside or above it), so both are
 prints the two lines these asks read (configure's step 1 already printed them; update's full read prints the first):
 
 - `instructions-file: <agents|claude> files=<none|agents|claude|both> answer=<agents|claude|none> local=<yes|no>
-  update=<ask-rename|ask|ask-local|record-claude|none>` - the name the install works with (AGENTS.md until a name was answered),
+  update=<ask-rename|ask|ask-local|record-claude|agents-only|none>` - the name the install works with (AGENTS.md until a name was answered),
   the names the files at the root and in `.claude/` carry, the answer the stamp keeps (`none` on an install from 2.9.0
   or earlier, never asked), whether a CLAUDE.local.md sits at the root or in `.claude/`, and what an update does;
 - `instructions: none` or `claude` / `root` / `split` followed by each file found.
@@ -19,6 +19,8 @@ Ask the template for each case, the name first, both in ONE call - never an impr
 
 ## The name
 
+**`update=agents-only`, or an agents answer in this run that left Claude Code out: no name ask.** Cursor reads `AGENTS.md` and not `CLAUDE.md`, so the walk skips the ask and passes `--instructions-file agents`. A `CLAUDE.md` the project already keeps stays as it is; say in one line that Cursor does not read it. Init asks its agents question before this name ask (`agents-ask.md`), so Claude Code left out skips it there too.
+
 **`local=yes` with `files=none` or `files=claude` and `answer=none`: no name ask.** A CLAUDE.local.md keeps every
 AGENTS.md unread - Claude Code reads one only while no CLAUDE.md or CLAUDE.local.md sits beside or above it - so the
 answer is CLAUDE.md: pass `--instructions-file claude` and say why in one line. Under `answer=agents` the answer is never
@@ -26,7 +28,7 @@ written over unasked: `files=claude` there asks the CLAUDE.local.md template bel
 
 **`/alfred-code:update` reads the line's `update=` verdict, never the cases below on its own:** `ask-rename` asks the
 first template here, `ask` the one for the line's `files=`, `ask-local` the CLAUDE.local.md template, `record-claude` is
-the rule above (passed unasked), and `none` asks nothing. The place is configure's alone.
+the rule above (passed unasked), `agents-only` asks nothing (below), and `none` asks nothing. The place is configure's alone.
 
 `update=ask-rename` - update only: an install from 2.9.0 or earlier whose one CLAUDE.md is `.claude/CLAUDE.md` (the
 user's rulings of 2026-10-22 keep the nudge 2.9.0's update gave it; a root CLAUDE.md is the team's own file, which no

@@ -115,6 +115,20 @@
           []
         ],
         "flags": {
+          "--agents": [
+            {
+              "kind": "literal",
+              "value": "claude"
+            },
+            {
+              "kind": "literal",
+              "value": "claude,cursor"
+            },
+            {
+              "kind": "literal",
+              "value": "cursor"
+            }
+          ],
           "--delta-out": [
             {
               "kind": "runDir",
@@ -503,6 +517,20 @@
           "--add": [
             {
               "kind": "phrase"
+            }
+          ],
+          "--agents": [
+            {
+              "kind": "literal",
+              "value": "claude"
+            },
+            {
+              "kind": "literal",
+              "value": "claude,cursor"
+            },
+            {
+              "kind": "literal",
+              "value": "cursor"
             }
           ],
           "--docs-root-leave": [

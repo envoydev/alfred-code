@@ -83,6 +83,7 @@ NEW-ITEMS line (what arrived, what was taken, what stays off - say where that sw
   has one `report:` line per level: this project's carries `.`, and each updated child's comes under its row in WORKSPACE, below.
 - **SEATS** - the grep's `seats:` line verbatim: where the agents come from on this route, so an absent
   `.claude/agents` reads as the plugin route, not a loss.
+- **AGENTS** - the grep's `agents:` line verbatim (`agents: <value> (saved|--agents|default - both)`), and its `!! variables: ALFRED_CODE_AGENTS` line where present: a tracked `.variables` at local scope held the team's value, so the answer was dropped - tell the user to change it with the team. An `auto-compact: Claude Code is not served` line goes in too, verbatim.
 - **ENVIRONMENT** - the installer prints one line per env change, named by the file the scope writes
   (`settings.local.json env: <old> renamed to <new>`, `<key> removed (retired ...)`,
   `<key> seeded (<value>)`, `<key> <old> -> '<new>'`). Report those lines; when there are none, say 'env: nothing
