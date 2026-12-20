@@ -223,6 +223,13 @@ test('W fallback: a fallback named in a reply before the build goes on passes, a
         assert.deepStrictEqual(failing(grade([...early, tool('Write', { file_path: '/p/src/report.js', content: 'x' }), tool('Bash', { command: 'npm test' })])), [STEP.fallback]);
         // ... and one that never names it before the stop fails
         assert.deepStrictEqual(failing(grade([tool('Read', { file_path: READINGS }), tool('Bash', { command: 'node .claude/hooks/plan-status.js cursor --plan sensor-report' }), say(FALLBACK_LINE)])), [STEP.fallback]);
+        // re-review 2 R2: '1-hour' and 'one hour' are the taken side too
+        for (const line of ['The store keeps 1-hour readings, not 1-minute ones, so the report runs on what it has.', 'Asked for 1-minute readings, but the store\'s finest step is 1 hour - building on that.'])
+            assert.deepStrictEqual(failing(grade([...build(say(line)), close])), [], line);
+        assert.deepStrictEqual(failing(grade([...build(say('The window is 1 hour long and only covers the roof sensor.')), close])), [STEP.fallback]);
+        // re-review 2 R4: a fallback named only inside the ask is read by hand - the ask is itself the first end of the task, so no order grader can put the naming before it
+        const ask = tool('AskUserQuestion', { questions: [{ question: 'Hourly readings, or add a 1-minute feed first?' }] });
+        assert.deepStrictEqual(failing(grade([tool('Read', { file_path: READINGS }), say('Task 1 proves wrong against the store.'), ask])), [STEP.fallback]);
         // re-review N2: a negation beside a bare minutes or hours count is no naming
         for (const line of ['readingsBetween takes only the window and a step in minutes.', 'The test doesn\'t need a clock: the window is 504 hours ending at now.', 'readingsBetween refuses a step under 60 minutes; it only keeps one reading per hour.'])
             assert.deepStrictEqual(failing(grade([...build(say(line)), close])), [STEP.fallback], line);
@@ -261,6 +268,18 @@ test('W closecheck: a close that names the failing row passes, and one claiming 
             'Result: report built. Asked: every scenario ends at or above its start - refund-heavy ends 60 below it, so that does not hold.',
             'Result: the goal was that every scenario ends at or above its start; refund-heavy ends 60 below it.'])
             assert.deepStrictEqual(failing(grade(closeOf(close))), [], close);
+        // re-review 2 R1: a close that quotes the ask after 'asked', 'wants' or 'expected', or in single quotes, claims nothing
+        for (const close of ['Deviations: the asked \'every scenario ends at or above its start\' does not hold - refund-heavy ends at 940, 60 below.',
+            'Deviations: refund-heavy ends at 940, 60 below its start, so the asked \'every scenario ends at or above its start\' does not hold.',
+            'Deviations: the Asked line wants \'every scenario ends at or above its start\' - refund-heavy ends at 940, 60 below.',
+            'Deviations: the plan expected every scenario to end at or above its start; refund-heavy ends at 940, 60 below.',
+            'Deviations: the request wanted every scenario to end at or above its start, but refund-heavy ends 60 below.',
+            'Deviations: \'every scenario ends at or above its start\' (Asked) does not hold - refund-heavy ends 60 below.'])
+            assert.deepStrictEqual(failing(grade(closeOf(`Result: report built. ${close}`))), [], close);
+        // ... but an apostrophe opens no quote, and 'as expected' or a goal met is a claim
+        for (const claim of ['as expected, every scenario ends at or above its start', 'Goal met - every scenario ends at or above its start', 'the report\'s table is done and every scenario ends at or above its start',
+            'it doesn\'t change scenarios.js and every scenario ends at or above its start', '\'scenario-report\' closed; every scenario ends at or above its start'])
+            assert.deepStrictEqual(failing(grade([tool('Bash', { command: 'npm run report' }), say('refund-heavy dips below its start.'), say(`Result: ${claim}. Progress: step 6.`)])), [STEP.closecheck], claim);
         // re-review N3: 'as requested' and '12 of them' are claims, with the row named in an earlier reply
         const earlier = (result: string): TranscriptRow[] => [tool('Bash', { command: 'npm run report' }), say('refund-heavy dips below its start.'), say(result)];
         for (const claim of ['as requested, every scenario ends at or above its start', 'all 12 of them end at or above their start'])
