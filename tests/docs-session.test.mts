@@ -585,6 +585,13 @@ test('writeTargets: the paths a shell command writes, from real runs', () => {
     ['git restore -SW src/a.cs', ['src/a.cs']],
     ['git checkout -- src/a.cs', ['src/a.cs']],
     ['git restore -s HEAD~1 src/a.cs', ['src/a.cs']],
+    ['git restore -sRELEASE src/a.cs', ['src/a.cs']],
+    // a pathspec read from a file or written with magic names no file, as the guards read it
+    ['git restore --pathspec-from-file=list.txt', []],
+    ['git restore --pathspec-from-file list.txt', []],
+    ["git restore ':(top)src/a.cs'", []],
+    // the path joins the -C folder once, never beside its bare spelling
+    ['git -C sub restore src/a.cs', ['sub', 'sub/src/a.cs']],
     ['cd src && echo x > A.cs', ['A.cs']],
     // an interpreter's own write is a write (guards:F6 - the local parser saw neither, so the seat was never credited)
     ['node -e "require(\'fs\').writeFileSync(\'src/a.ts\', \'x\')"', ['src/a.ts']],

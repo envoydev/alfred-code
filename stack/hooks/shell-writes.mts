@@ -37,7 +37,7 @@ export { heredocsOf, heredocBody, heredocVerbatim, heredocSubstitutions, blankHe
 export { WRAPPERS, RUN_TOOLS, parseShell, groupsAsCuts } from './shell-writes-walk.mts';
 export { commandIndex, anchorAt } from './shell-writes-words.mts';
 export { gitMutates, gitCalls, commandWords } from './shell-writes-rules.mts';
-export { tarPlan, unzipPlan, copyPlan, PS_COPY, psCopyPlan, gitPathWrites } from './shell-writes-verbs.mts';
+export { tarPlan, unzipPlan, copyPlan, PS_COPY, psCopyPlan } from './shell-writes-verbs.mts';
 export { UNKNOWN_WRITE, codeStrings, runtimeScripts, PRINT_VERBS, printedFiles } from './shell-writes-interp.mts';
 export { newRun } from './shell-writes-carried.mts';
 export { shellVars } from './shell-writes-vars.mts';

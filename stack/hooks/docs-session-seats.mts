@@ -149,8 +149,9 @@ export function toolPaths(input: HookInput, root: string): string[] {
 }
 // The paths a shell command WRITES, not every path it mentions: shell-writes.mts's own reading (redirects, tee, in-place
 // sed/perl, cp/mv, rm/mkdir/touch, an interpreter's script), so this hook and the guards never disagree on what a write is,
-// plus the writers only a source project cares about (a migration, a scaffold, a patch, dd); a git `restore` or `checkout --` is read by
-// `gitPathWrites`, the guards' own reader, so a `restore --staged` (the index only) holds no stop. `grep -n X src/... 2>/dev/null`
+// plus the writers only a source project cares about (a migration, a scaffold, a patch, dd). A git `restore` or `checkout --` comes
+// through that same reading (`gitPathWrites`, joined to `-C`), so a `restore --staged` (the index only) holds no stop, and its unnamed
+// cases (a pathspec from a file or with magic, a `checkout` with no `--`) count no write, as the guards read them. `grep -n X src/... 2>/dev/null`
 // writes nothing, and neither does `dotnet test tests/Api > run.log`. A write whose target cannot be named counts as a
 // write under the first source root.
 function projectWrites(command: string): string[] {
@@ -159,7 +160,6 @@ function projectWrites(command: string): string[] {
   if (!docsSessionState.shellReader) return out;
   for (const g of docsSessionState.shellReader.gitCalls(command)) {
     if (g.sub === 'apply') out.push(UNKNOWN_SOURCE_WRITE);
-    else out.push(...docsSessionState.shellReader.gitPathWrites(g));
   }
   for (const w of docsSessionState.shellReader.commandWords(command)) {
     if (w.name === 'dotnet' && w.argv[0] === 'new') out.push(flagged(w.argv, '-o', '--output'));

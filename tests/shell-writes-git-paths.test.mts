@@ -19,6 +19,16 @@ test('restore --staged alone names no path; --worktree or -W brings them back', 
   for (const call of ['restore --staged --worktree p', 'restore -SW p', 'restore -S -W p', 'restore --worktree --staged p', 'restore p']) assert.deepStrictEqual(targets(`git -C d ${call}`), ['d', 'd/p'], call);
   assert.deepStrictEqual(targets('git restore --staged src/a.cs'), []);
 });
+// `-s<rev>` is the source with its value attached: its letters are a revision, never the -S / -W flags (`-sRELEASE` read as `--staged` let a rule-store restore pass).
+test('restore: an attached -s value is no --staged or --worktree flag', () => {
+  assert.deepStrictEqual(targets('git restore -sRELEASE .claude/rules/x.md'), ['.claude/rules/x.md']);
+  assert.deepStrictEqual(targets('git restore -sHEAD~1 src/a.cs'), ['src/a.cs']);
+  assert.deepStrictEqual(targets('git restore --source=RELEASE src/a.cs'), ['src/a.cs']);
+  assert.deepStrictEqual(targets('git restore -Ss main src/a.cs'), []);
+  assert.deepStrictEqual(targets('git restore -SWs main src/a.cs'), ['src/a.cs']);
+  assert.deepStrictEqual(targets('git restore -SsWIP src/a.cs'), []);
+  assert.deepStrictEqual(targets('git restore -WsS src/a.cs'), ['src/a.cs']);
+});
 test('restore: --source and its value are no path; a bare call with no -C names its paths plain', () => {
   assert.deepStrictEqual(targets('git -C d restore --source HEAD~1 -- p'), ['d', 'd/p']);
   assert.deepStrictEqual(targets('git restore a b'), ['a', 'b']);

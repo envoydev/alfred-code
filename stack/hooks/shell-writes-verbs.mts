@@ -236,7 +236,7 @@ const INIT_VALUE = new Set(['--template', '--separate-git-dir', '-b', '--initial
 // told apart), a pathspec with magic (`:(top)x`, `:!x`) or one fed from a file, a `reset` of any form and a `restore --staged` with no
 // `--worktree`. The last two write the index only and change no file (the user's ruling, final fix wave): counting them held the docs-session
 // stop on `git reset HEAD src/a.cs` and asked the rule-store question on `git reset HEAD <rule>`.
-const RESTORE_VALUE = new Set(['-s', '--source', '--conflict', '--pathspec-from-file']);
+const RESTORE_VALUE = new Set(['--source', '--conflict', '--pathspec-from-file']);
 export function gitPathWrites(call: GitCall): string[] {
   const argv = call.argv;
   if (call.sub !== 'restore' && call.sub !== 'checkout') return [];
@@ -247,12 +247,14 @@ export function gitPathWrites(call: GitCall): string[] {
   const before: string[] = [];
   if (call.sub === 'restore') {
     // the index only: -S / --staged with no -W / --worktree (a short flag may sit in a cluster, `-SW`)
-    const staged = flags.some((a) => a === '--staged' || /^-[A-Za-z]*S[A-Za-z]*$/.test(a));
-    const tree = flags.some((a) => a === '--worktree' || /^-[A-Za-z]*W[A-Za-z]*$/.test(a));
+    // `-s` takes the revision: what follows it in a cluster is its value (`-sRELEASE`), never flags, and a cluster that ends on it (`-Ss`) takes the next word
+    const own = (a: string): string => { const m = /^-([A-Za-z]+)$/.exec(a); const l = m ? (m[1] as string) : ''; const at = l.indexOf('s'); return at < 0 ? l : l.slice(0, at); };
+    const staged = flags.some((a) => a === '--staged' || own(a).includes('S'));
+    const tree = flags.some((a) => a === '--worktree' || own(a).includes('W'));
     if (staged && !tree) return [];
     for (let i = 0; i < flags.length; i++) {
       const a = flags[i] as string;
-      if (RESTORE_VALUE.has(a)) { i++; continue; }
+      if (RESTORE_VALUE.has(a) || /^-[A-Za-z]*s$/.test(a)) { i++; continue; }
       if (!a.startsWith('-')) before.push(a);
     }
   }
