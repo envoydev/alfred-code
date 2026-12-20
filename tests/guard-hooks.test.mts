@@ -1326,6 +1326,23 @@ test('guard-catastrophic-rm: git destroys a working tree too, and prose about it
   assert.equal(rm('echo "careful" && git clean -fdx'), 'ask', 'but a real one after a prose mention still blocks');
 });
 
+// NEW-6: a separator inside a commit message is text, so a message that spells a delete after one is no delete. Every other quoted script still splits at its
+// separators (a wrapper runs it), so nothing that parked before passes now.
+test('guard-catastrophic-rm: a commit message holding a separator and delete text passes; each wrapper, substitution and heredoc delete still asks', () => {
+  const rm = (c: string) => bash('guard-catastrophic-rm.js', c);
+  const DEL = 'rm -rf /';
+  for (const c of [
+    `git commit -m "fix: a; ${DEL} is held"`, `git commit -m "fix: a\n${DEL} is held"`, `git commit -am "a | ${DEL}"`, `git commit -m "a" -m "b; ${DEL}"`,
+    `git -C . commit --message="x; ${DEL}"`, `git commit -m"x && ${DEL}"`, `git tag -m "v1; ${DEL}" v1`,
+  ]) assert.equal(rm(c), 0, `a message is text: ${c}`);
+  for (const c of [
+    `bash -c "cd .. && rm -rf *"`, `bash -c "x && ${DEL}"`, `sh -c '${DEL}'`, `sh -c 'x; ${DEL}'`, `eval "cd /; ${DEL}"`, `eval '${DEL}'`,
+    `echo "$(${DEL})"`, `git commit -m "x$(${DEL})"`, `echo "x; ${DEL}" | sh`, `bash <<'EOF'\n${DEL}\nEOF`, `bash <<EOF\ncd /; ${DEL}\nEOF`, `bash <<< "x; ${DEL}"`,
+    `ssh host "cd /; ${DEL}"`, `docker exec c sh -c "x; ${DEL}"`, `su -c "x; ${DEL}" root`, `watch "x; ${DEL}"`, `flock /tmp/l -c "x; ${DEL}"`,
+    `echo "a;b" && ${DEL}`, `git commit -m "x" && ${DEL}`, `git commit -m "x"; ${DEL}`, `git commit -m "x" -S"; ${DEL}"`, `git commit -m "x" --template="a; ${DEL}"`,
+  ]) assert.equal(rm(c), 'ask', `must still block: ${c}`);
+});
+
 // audit 2026-10-10 C17 (session 5e550006): an approved `git merge --abort && ... git reset --hard` was denied over the
 // conflicted merge's index rows, which the abort drops before the reset runs.
 test('guard-catastrophic-rm: a reset after an abort of a merge in progress is judged without the merge\'s rows', () => {

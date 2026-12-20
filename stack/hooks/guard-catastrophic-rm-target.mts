@@ -248,6 +248,34 @@ function findWipes(args: string[]): boolean
 // A PowerShell listing piped into a remove: `Get-ChildItem <target> | Remove-Item -Recurse`.
 const LISTERS = new Set(['get-childitem', 'gci', 'ls', 'dir', 'get-item', 'gi']);
 
+// A commit message is data: git never runs it. The text before a quoted span ends in a `git commit`-like call's message flag (`-m`, `-am`, `--message=`),
+// so the span is that message. A span of any other command is shell for this guard - a script a wrapper runs (`ssh host "cd /; rm -rf /"`, `docker exec c sh -c
+// "..."`, `su -c`, `powershell -Command`) keeps being split at its separators, as it always was.
+const MESSAGE_SPAN_PREFIX = /^\s*(?:[A-Za-z_]\w*=\S*\s+)*(?:\S*\/)?git\s+(?:-C\s+\S+\s+)*(?:commit|tag|merge|revert|cherry-pick|notes\s+(?:add|append))\b[\s\S]*?\s(?:-[A-Za-z]*m\s*|--message(?:=|\s+))$/;
+// Split at the shell's separators (`;`, `|`, `&`, `&&`, `||`, a newline), kept at the odd indexes, except the ones inside a commit message: a message saying
+// `a; rm -rf ..` is text, not a second command. Every other separator splits, quoted or not.
+function splitOutsideMessages(text: string): string[]
+{
+    const spans = reader().quotedSpans(text);
+    const spanAt = (i: number): [number, number] | undefined => spans.find(([from, to]) => from < i && i < to);
+    const isMessage = new Map<number, boolean>();
+    const parts: string[] = [];
+    let last = 0;
+    for (const m of text.matchAll(/[;|&]{1,2}|\n/g))
+    {
+        const span = spanAt(m.index);
+        if (span)
+        {
+            if (!isMessage.has(span[0])) isMessage.set(span[0], MESSAGE_SPAN_PREFIX.test(text.slice(last, span[0])));
+            if (isMessage.get(span[0])) continue;
+        }
+        parts.push(text.slice(last, m.index), m[0]);
+        last = m.index + m[0].length;
+    }
+    parts.push(text.slice(last));
+    return parts;
+}
+
 // True if any segment is a recursive rm naming a catastrophic target, or naming
 // several top-level system dirs at once - or a find or a piped listing that deletes the same.
 export function isCatastrophicRm(command: string): boolean
@@ -255,7 +283,7 @@ export function isCatastrophicRm(command: string): boolean
     // Split a compound command (`a && rm -rf / ; b`) into segments so each delete is inspected on its own;
     // the separators are kept (odd indexes) so a pipe can hand its listing to the remove after it.
     // Best-effort: subshell/expansion forms fall through to allow.
-    const parts = reader().groupsAsCuts(command).split(/([;|&]{1,2}|\n)/); // a subshell or group's parens are cuts
+    const parts = splitOutsideMessages(reader().groupsAsCuts(command)); // a subshell or group's parens are cuts
     for (let k = 0; k < parts.length; k += 2)
     {
         let { cmd, args } = commandOf(parts[k] as string);
