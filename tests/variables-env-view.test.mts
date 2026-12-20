@@ -242,7 +242,14 @@ test('the CLI prints each view, and a bad --for value is a usage error', () =>
         const migrations = path.join(dir, 'migrations.json');
         fs.writeFileSync(migrations, JSON.stringify({ migrations: [] }));
         const entry = path.join(import.meta.dirname, '..', 'scripts', 'variables.js');
-        const call = (view: string) => spawnRunner([entry, 'env', '--root', root, '--catalog', catalog, '--migrations', migrations, '--for', view], { timeoutMs: 30000 });
+        // CLAUDE_CONFIG_DIR into the throwaway folder for the spawn: the developer's real ~/.claude/settings.json decides nothing.
+        const call = (view: string) =>
+        {
+            const before = process.env.CLAUDE_CONFIG_DIR;
+            process.env.CLAUDE_CONFIG_DIR = path.join(dir, 'acct');
+            try { return spawnRunner([entry, 'env', '--root', root, '--catalog', catalog, '--migrations', migrations, '--for', view], { timeoutMs: 30000 }); }
+            finally { if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = before; }
+        };
         const validate = call('validate');
         assert.strictEqual(validate.status, 0, validate.stderr);
         assert.deepStrictEqual(cells(validate.stdout, 'ALFRED_CODE_HISTORY').slice(2), ['INVALID', '99', 'ALFRED_CODE_HISTORY=3', 'expected a whole number from 0 to 10']);

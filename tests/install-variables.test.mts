@@ -190,6 +190,27 @@ test('set refuses a mode key: exit 1, the command named, nothing written - anoth
     }
 });
 
+test('set ALFRED_CODE_AGENTS takes the canonical values only: a malformed one exits 1 with the reader\'s words, nothing written', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    put(varsOf(root), 'ALFRED_CODE_HISTORY=5\n');
+    for (const bad of ['claude, cursor', 'vscode', 'Cursor', 'cursor,claude'])
+    {
+        const run = cli(['set', '--root', root, 'ALFRED_CODE_HISTORY=4', `ALFRED_CODE_AGENTS=${bad}`], env);
+        assert.strictEqual(run.status, 1, `${bad}: ${run.stdout}${run.stderr}`);
+        assert.match(run.stdout + run.stderr, /ALFRED_CODE_AGENTS is '.*' - it takes claude, cursor or claude,cursor/, bad);
+        assert.strictEqual(read(varsOf(root)), 'ALFRED_CODE_HISTORY=5\n', `${bad}: nothing written, the other pair included`);
+    }
+    for (const good of ['claude', 'cursor', 'claude,cursor'])
+    {
+        const run = cli(['set', '--root', root, `ALFRED_CODE_AGENTS=${good}`], env);
+        assert.strictEqual(run.status, 0, `${good}: ${run.stdout}${run.stderr}`);
+        assert.match(read(varsOf(root)) as string, new RegExp(`^ALFRED_CODE_AGENTS=${good}$`, 'm'));
+    }
+    assert.strictEqual(cli(['set', '--root', root, 'ALFRED_CODE_AGENTS='], env).status, 0, 'an empty value removes the key');
+});
+
 test('a credential-shaped value is refused, the key named, the value in no output or file (AC17)', (t) =>
 {
     const { dir, env } = sandbox(t);

@@ -15,7 +15,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as layoutLib from '../stack/hooks/layout.mts';
-import { agentsLine } from '../stack/hooks/layout-variables.mts';
+import { AGENTS_KEY, agentsLine, parseAgents } from '../stack/hooks/layout-variables.mts';
 import { readAgents } from './install/agents-read.mts';
 import * as variablesLib from './install/variables.mts';
 import * as stamp from './install/stamp-command.mts';
@@ -175,6 +175,12 @@ export function main(env: NodeJS.ProcessEnv = process.env): number
     const modes = args.pairs.map((p) => p.slice(0, p.indexOf('='))).filter((k) => layout.MODE_KEYS.includes(k));
     for (const key of modes) console.error(`${key} is a mode - type /alfred-code:mode:${MODES[key]}`);
     if (modes.length) return 1;
+    // The agents choice takes the reader's own three spellings, so no later installer call meets a value it refuses; a value of nothing removes the key.
+    for (const pair of args.pairs.filter((p) => p.startsWith(`${AGENTS_KEY}=`)))
+    {
+        const { error } = parseAgents(pair.slice(AGENTS_KEY.length + 1));
+        if (error) { console.error(error); return 1; }
+    }
     // Loaded here, never at the top: the gate's imports pull in hook-prelude, which applies the variable chain to process.env at load,
     // and `show` must read the launch env as it was before that (a static import made every inherited value read as `env`).
     const gated = (require('./variables-docs-versioning.mts') as typeof import('./variables-docs-versioning.mts')).gateDocsVersioning(args);

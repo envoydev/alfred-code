@@ -111,6 +111,8 @@ test('general: --areas takes general beside the digits, anywhere in the list', (
 });
 
 // A throwaway project with an install stamp, and a Runner that answers the plugin CLI and the three children the general area reads.
+// The account folder inside the throwaway project: the agents line reads its settings.json, never the developer's real ~/.claude/settings.json.
+const acct = (p: { root: string }): NodeJS.ProcessEnv => ({ CLAUDE_CONFIG_DIR: path.join(p.root, 'acct') });
 function project(opts: { engine?: boolean; stamp?: string | null } = {}): { root: string; run: Runner; calls: string[] }
 {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'status-general-'));
@@ -148,7 +150,7 @@ test('general: one call prints the table first, with no banner, then the lines u
 test('general: it prints before the numbered areas, whatever its place in the list', () =>
 {
     const p = project();
-    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [6], general: true, run: p.run, env: {} });
+    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [6], general: true, run: p.run, env: acct(p) });
     assert.ok(out.startsWith('| item | value |'), out);
     assert.ok(out.includes('\n\n[area 6 - environment]\n\n'), out);
 });
@@ -156,7 +158,7 @@ test('general: it prints before the numbered areas, whatever its place in the li
 test('general: a project with no plan engine, and one with no stamp', () =>
 {
     const p = project({ engine: false, stamp: null });
-    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: {} });
+    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: acct(p) });
     assert.ok(out.includes('| plans | engine not installed - /alfred-code:update copies it |'), out);
     assert.ok(out.includes('| stack version (stamp) | no stamp - source never resolved at install time |'), out);
     assert.ok(!p.calls.some((c) => c.startsWith('plan-status.js')), 'no engine, no call');
@@ -166,7 +168,7 @@ test('general: a failed workspace child and a missing CLI keep the other rows', 
 {
     const p = project();
     const run: Runner = (argv, o) => (argv[0] === 'claude' ? { status: 1, stdout: '', stderr: 'claude: command not found' } : argv.some((a) => a.endsWith('workspace.js')) ? { status: 1, stdout: '', stderr: 'workspace: no record\nmore' } : p.run(argv, o));
-    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run, env: {} });
+    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run, env: acct(p) });
     assert.ok(out.includes('| running plugin | claude CLI unavailable |'), out);
     assert.ok(out.includes('| workspace | unavailable - failed - workspace: no record |'), out);
     assert.ok(out.includes('| plans | p1 - not approved'), out);
@@ -184,21 +186,21 @@ test('general fix 2: a check --all that fails with no problem line makes the pla
 {
     const p = project();
     const run: Runner = (argv, o) => (argv.some((a) => a.endsWith('plan-status.js')) && argv.includes('--all') ? { status: 1, stdout: '', stderr: 'plan-status: broke\nmore' } : p.run(argv, o));
-    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run, env: {} });
+    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run, env: acct(p) });
     assert.ok(out.includes('| plans | unavailable - failed - plan-status: broke |'), out);
     const silent: Runner = (argv, o) => (argv.some((a) => a.endsWith('plan-status.js')) && argv.includes('--all') ? { status: 2, stdout: '', stderr: '' } : p.run(argv, o));
-    assert.ok(renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: silent, env: {} }).includes('| plans | unavailable - failed - exit 2 |'));
-    assert.ok(renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: {} }).includes('| plans | p1 - not approved'), 'exit 3 with a problem line still reads');
+    assert.ok(renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: silent, env: acct(p) }).includes('| plans | unavailable - failed - exit 2 |'));
+    assert.ok(renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: acct(p) }).includes('| plans | p1 - not approved'), 'exit 3 with a problem line still reads');
 });
 
 test('general fix 3: a failed workspace children call shows in the role row', () =>
 {
     const p = project();
     const bad: Runner = (argv, o) => (argv.some((a) => a.endsWith('workspace.js')) && argv.includes('children') ? { status: 1, stdout: '', stderr: 'workspace: no tree\nmore' } : p.run(argv, o));
-    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: bad, env: {} });
+    const out = renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: bad, env: acct(p) });
     assert.ok(out.includes('| workspace | child of .. (ws), gone: unavailable - failed - workspace: no tree - own 2, ignored 1 - load check clean 2026-10-25 |'), out);
     const slow: Runner = (argv, o) => (argv.some((a) => a.endsWith('workspace.js')) && argv.includes('children') ? { status: null, stdout: '', stderr: '' } : p.run(argv, o));
-    assert.ok(renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: slow, env: {} }).includes('child of .. (ws), gone: unavailable - timed out - own'));
+    assert.ok(renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: slow, env: acct(p) }).includes('child of .. (ws), gone: unavailable - timed out - own'));
 });
 
 test('general: the agents line under the table', () =>
@@ -211,7 +213,7 @@ test('general: the agents line under the table', () =>
             fs.mkdirSync(path.join(p.root, '.alfred'), { recursive: true });
             fs.writeFileSync(path.join(p.root, '.alfred', '.variables'), `ALFRED_CODE_AGENTS=${value}\n`);
         }
-        return renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: { CLAUDE_CONFIG_DIR: path.join(p.root, 'acct') } }).split('\n');
+        return renderAreas({ root: p.root, pluginRoot: REPO, areas: [], general: true, run: p.run, env: acct(p) }).split('\n');
     };
     const first = (lines: string[]): string => lines[lines.indexOf('') + 1] as string;
     assert.strictEqual(first(at(null)), 'agents: claude,cursor (default - both)');

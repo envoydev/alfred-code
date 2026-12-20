@@ -58,6 +58,15 @@ function project(variables: string[] | null, local: Record<string, unknown> | st
 }
 
 const noRun: Runner = () => ({ status: 1, stdout: '', stderr: 'no child expected' });
+// The CLI children read the account's settings.json by CLAUDE_CONFIG_DIR: point it into the project's own folder for the spawn,
+// so the developer's real ~/.claude/settings.json (an ALFRED_CODE_AGENTS or a switch in it) never decides a result.
+function spawnVariables(p: Project, argv: string[], opts: { timeoutMs: number }): ReturnType<typeof spawnRunner>
+{
+    const before = process.env.CLAUDE_CONFIG_DIR;
+    process.env.CLAUDE_CONFIG_DIR = p.env.CLAUDE_CONFIG_DIR as string;
+    try { return spawnRunner([path.join(import.meta.dirname, '..', 'scripts', 'variables.js'), ...argv], opts); }
+    finally { if (before === undefined) delete process.env.CLAUDE_CONFIG_DIR; else process.env.CLAUDE_CONFIG_DIR = before; }
+}
 const read = (p: Project, run: Runner = noRun): { rows: EnvRow[]; notes: string[] } => envRows({ root: p.root, catalog: p.catalog, migrations: p.migrations, env: p.env, run });
 const rowOf = (got: { rows: EnvRow[] }, key: string): EnvRow => got.rows.find((r) => r.key === key) as EnvRow;
 const FULL = ['ALFRED_CODE_DOCS_VERSIONING=git', 'ALFRED_CODE_INSTRUMENT=0', 'ALFRED_CODE_SCORING=1', 'ALFRED_CODE_SCORING_LEVEL=80', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M=400000',
@@ -358,11 +367,11 @@ test('env: the CLI prints the rows for a project and exits 0', () =>
 {
     const p = project(FULL);
     const out = path.join(p.dir, 'out.txt');
-    const got = spawnRunner([path.join(import.meta.dirname, '..', 'scripts', 'variables.js'), 'env', '--root', p.root, '--catalog', p.catalog, '--migrations', p.migrations], { timeoutMs: 30000 });
+    const got = spawnVariables(p, ['env', '--root', p.root, '--catalog', p.catalog, '--migrations', p.migrations], { timeoutMs: 30000 });
     assert.strictEqual(got.status, 0, got.stderr);
     fs.writeFileSync(out, got.stdout);
     assert.match(got.stdout, /^ALFRED_CODE_DOCS_VERSIONING\tok\tgit\town\t-\thow the docs are versioned$/m);
-    const bad = spawnRunner([path.join(import.meta.dirname, '..', 'scripts', 'variables.js'), 'env', '--root', p.root], { timeoutMs: 30000 });
+    const bad = spawnVariables(p, ['env', '--root', p.root], { timeoutMs: 30000 });
     assert.strictEqual(bad.status, 2, 'a call without --catalog is a usage error');
     assert.match(bad.stderr, /variables.js env --root/);
 });
@@ -394,7 +403,7 @@ test('env --for configure: no auto-compact ask where Claude Code is not served',
     assert.doesNotMatch(asks as string, /ALFRED_CODE_AUTO_COMPACT/, 'no ask row names the key');
     assert.match(quiet, new RegExp(`ALFRED_CODE_AUTO_COMPACT\\s+\\| ${NOT_SERVED.replace(/[()]/g, '\\$&')}`));
     // the same view through the CLI, which the walk runs
-    const got = spawnRunner([path.join(import.meta.dirname, '..', 'scripts', 'variables.js'), 'env', '--root', p.root, '--catalog', p.catalog, '--migrations', p.migrations, '--for', 'configure'],
+    const got = spawnVariables(p, ['env', '--root', p.root, '--catalog', p.catalog, '--migrations', p.migrations, '--for', 'configure'],
         { timeoutMs: 30000 });
     assert.strictEqual(got.status, 0, got.stderr);
     assert.match(got.stdout.split('no question:')[1] ?? '', /ALFRED_CODE_AUTO_COMPACT.*Claude Code is not served here/);
@@ -440,7 +449,7 @@ test('env --for validate: a stack .cursor/.gitignore with Cursor left out is one
     assert.strictEqual(out.split('\n').filter((l) => l === STALE_NOTE).length, 1, out);
     // the same through the CLI, which the walk runs
     const p = withAgents([...FULL, 'ALFRED_CODE_AGENTS=claude'], STACK_CURSOR_IGNORE);
-    const got = spawnRunner([path.join(import.meta.dirname, '..', 'scripts', 'variables.js'), 'env', '--root', p.root, '--catalog', p.catalog, '--migrations', p.migrations, '--for', 'validate'], { timeoutMs: 30000 });
+    const got = spawnVariables(p, ['env', '--root', p.root, '--catalog', p.catalog, '--migrations', p.migrations, '--for', 'validate'], { timeoutMs: 30000 });
     assert.strictEqual(got.status, 0, got.stderr);
     assert.ok(got.stdout.split('\n').includes(STALE_NOTE), got.stdout);
 });
@@ -461,4 +470,22 @@ test('env --for validate: a garbage ALFRED_CODE_AGENTS is an INVALID row', () =>
     assert.match(validateView(got), /ALFRED_CODE_AGENTS\s+\| INVALID\s+\| Cursor/);
     const ok = read(withAgents([...FULL, 'ALFRED_CODE_AGENTS=claude,cursor'], null));
     assert.strictEqual(rowOf(ok, 'ALFRED_CODE_AGENTS').state, 'ok');
+});
+
+test('env --for configure: ALFRED_CODE_AGENTS is no ask row - the agents row owns it - and shows with no question', () =>
+{
+    for (const value of ['cursor', 'claude,cursor'])
+    {
+        const p = withAgents([...FULL, `ALFRED_CODE_AGENTS=${value}`], null);
+        const [asks, quiet] = configureView(read(p)).split('no question:');
+        assert.doesNotMatch(asks as string, /ALFRED_CODE_AGENTS/, `${value}: no ask row names the key`);
+        assert.match(quiet ?? '', /ALFRED_CODE_AGENTS\s+\| asked by the agents row/, value);
+    }
+    // the same through the CLI, which the walk runs
+    const p = withAgents([...FULL, 'ALFRED_CODE_AGENTS=cursor'], null);
+    const got = spawnVariables(p, ['env', '--root', p.root, '--catalog', p.catalog, '--migrations', p.migrations, '--for', 'configure'], { timeoutMs: 30000 });
+    assert.strictEqual(got.status, 0, got.stderr);
+    assert.doesNotMatch(got.stdout.split('no question:')[0] ?? '', /ALFRED_CODE_AGENTS/);
+    // validate still shows the row as the catalog's own
+    assert.strictEqual(rowOf(read(p), 'ALFRED_CODE_AGENTS').state, 'ok');
 });

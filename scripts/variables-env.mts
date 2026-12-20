@@ -11,7 +11,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as layout from '../stack/hooks/layout.mts';
-import { CURSOR_NOT_SERVED } from '../stack/hooks/layout-variables.mts';
+import { AGENTS_KEY, CURSOR_NOT_SERVED } from '../stack/hooks/layout-variables.mts';
 import { readAgents } from './install/agents-read.mts';
 import { FOLDER, IGNORE_FILE } from './install/agent-folders/constants.mts';
 import { isStackText } from './install/agent-folders/plan.mts';
@@ -43,6 +43,7 @@ type Env = NodeJS.ProcessEnv;
 const PROBE_MS = 20_000;
 const VERSIONING_KEY = 'ALFRED_CODE_DOCS_VERSIONING';
 const LEFTOVER_KEYS = ['ALFRED_CODE_DOCS_PATH', 'ALFRED_CODE_DATA_PATH'];
+const ASKED_BY_AGENTS_ROW = 'asked by the agents row';
 const MODE_COMMANDS: Record<string, string> = {
     ALFRED_CODE_AUTO_RUN: 'auto-run', ALFRED_CODE_AUTO_COMPACT: 'auto-compact', ALFRED_CODE_SCORING: 'scoring',
     ALFRED_CODE_SCORING_LEVEL: 'scoring', ALFRED_CODE_SCORING_ROUNDS: 'scoring', ALFRED_CODE_SCORING_END: 'scoring', ALFRED_CODE_SCORING_STALL: 'scoring', ALFRED_CODE_SCORING_FLOOR: 'scoring',
@@ -221,6 +222,8 @@ export function envRows(opts: { root: string; catalog: string; migrations: strin
     // One read of the choice, the installer's (`readAgents`); a malformed value reads as both here and shows as the catalog's INVALID row.
     const agents = readAgents(root, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot: variables.rootOf(root) });
     if (!agents.claude) for (const row of out) if (MODE_COMMANDS[row.key] === 'auto-compact') row.notServed = layout.CLAUDE_NOT_SERVED;
+    // The agents choice has its own ask row in the configure walk (the installer writes the answer), so the catalog row asks nothing.
+    for (const row of out) if (row.key === AGENTS_KEY) row.notServed = ASKED_BY_AGENTS_ROW;
     // Cursor left out and a `.cursor/.gitignore` that is the stack's text byte for byte: an earlier run made it, and the update takes it away.
     if (!agents.cursor && isStackText(readText(path.join(root, FOLDER.cursor, IGNORE_FILE)))) notes.push(STALE_CURSOR_NOTE);
 

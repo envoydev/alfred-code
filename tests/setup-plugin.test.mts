@@ -2724,6 +2724,8 @@ test('agents ask: configure shows the value, asks the template and carries --age
     assert.doesNotMatch(configure, /(?<!\[)--agents claude\|cursor/, 'optional on every configure call');
     assert.match(flat, /configure adds Claude Code|adds Claude Code back/);
     assert.match(flat, /`no question:` row[^.]*auto-compact[^.]*Claude Code is not served/);
+    assert.match(flat, /keeping a saved value passes nothing; keeping the default[^.]*`default - both`[^.]*passes `--agents claude,cursor`[^.]*saved/, 'a keep on an absent value is an answer: it is saved');
+    assert.match(flat, /`ALFRED_CODE_AGENTS` is listed under `no question:`/, 'the catalog row asks nothing');
     for (const m of configure.matchAll(/--print-plan[^\n]*/g)) assert.doesNotMatch(m[0], /--agents/, 'the inventory calls stay prompt-free');
 });
 
