@@ -143,10 +143,19 @@ export function preToolUse(input: HookInput, root: string, docs: Docs, state: St
   let wrote: string[] = [];
   if (fileWrite) wrote = paths;
   else if (shellWrites) {
-    // a target that IS the project root (`git restore .`) writes every source root below it, and relative() drops it as no path: it maps to each root's glob
-    const atRoot = (x: string): boolean => path.resolve(root, x.replace(/^['"]|['"]$/g, '')) === path.resolve(root);
-    wrote = relative(root, shellWrites.flatMap((x) => (x === UNKNOWN_SOURCE_WRITE ? [`${roots[0]}/*`]
-      : x === UNKNOWN_INTERPRETER_WRITE ? unknownRoots(command, roots).map((r) => `${r}/*`) : atRoot(x) ? roots.map((r) => `${r}/*`) : [x])));
+    // a target that IS the project root (`git restore .`), or any folder above a source root (`git restore src` for the root `src/Api`, `git -C .. restore .`),
+    // writes every source root below it, and relative() drops it as no path or as one no root matches: it maps to the glob of each root it covers
+    const coveredRoots = (x: string): string[] => {
+      const target = path.resolve(root, x.replace(/^['"]|['"]$/g, ''));
+      if (target === path.resolve(root)) return roots;
+      return roots.filter((r) => { const dir = path.resolve(root, r); return dir === target || dir.startsWith(target.endsWith(path.sep) ? target : target + path.sep); });
+    };
+    wrote = relative(root, shellWrites.flatMap((x) => {
+      if (x === UNKNOWN_SOURCE_WRITE) return [`${roots[0]}/*`];
+      if (x === UNKNOWN_INTERPRETER_WRITE) return unknownRoots(command, roots).map((r) => `${r}/*`);
+      const covered = coveredRoots(x);
+      return covered.length ? covered.map((r) => `${r}/*`) : [x];
+    }));
   }
   // A PreToolUse write is INTENT. It is banked at each exit below that lets the call PROCEED and never on the deny,
   // so a write this hook holds is not credited to the seat that tried it. Banked before the source-root filter,

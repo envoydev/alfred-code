@@ -463,6 +463,18 @@ test('a git restore or checkout of the project root is held', () => {
   } finally { r.rm(); }
 });
 
+// A target that covers a source root from ABOVE (the root is `src/Api`; `git restore src` or `git -C .. restore .` writes it) holds the stop too.
+test('a git restore of a folder above a source root is held; one beside it is not', () => {
+  const r = repo({ files: { 'src/Api/Orders/Refund.cs': 'x\n', 'docs/a.md': 'x\n' }, docs: { 'references/patterns.md': section('orders', 'src/Api/Orders/**', 'Orders rule.'), 'watch.json': JSON.stringify({ sourceRoots: ['src/Api'] }) } });
+  try {
+    for (const command of ['git restore src', 'git restore src/', 'git checkout -- src']) assert.ok(denied(r.hook(pre('Bash', { command }, sid()))), command);
+    const sub = { ...pre('Bash', { command: 'git -C .. restore .' }, sid()), cwd: `${r.root}/src/Api` };
+    assert.ok(denied(r.hook(sub)), 'git -C .. restore . from inside the source root');
+    assert.ok(!blocked(r.hook(pre('Bash', { command: 'git restore docs' }, sid()))), 'a folder beside the root holds nothing');
+    assert.ok(!blocked(r.hook(pre('Bash', { command: 'git restore docs/a.md' }, sid()))), 'a file beside the root holds nothing');
+  } finally { r.rm(); }
+});
+
 // The manifest wires this hook on `Bash|PowerShell|Monitor` beside its file tools (Glob left 2026-10-16).
 // Judging only `Bash` left the gate open on every Windows session and earned a doc read no consult credit.
 test('PowerShell is the same shell route as Bash: its writes are held and its doc reads count', () => {
