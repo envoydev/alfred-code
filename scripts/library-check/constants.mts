@@ -29,6 +29,7 @@ export const WHY = Object.freeze({
     nativeMissing: 'a picked rule with no native file - Claude Code does not load it; /alfred-code:update writes it',
     nativeUnmarked: 'a file of yours stands in for the stack\'s rule of this name - kept, and the stack\'s text does not load here',
     nativeUnpicked: 'a native file of a rule this project no longer picks; /alfred-code:update removes it',
+    nativeUnserved: 'a native file of a rule, and Claude Code is not served here (ALFRED_CODE_AGENTS); /alfred-code:update removes it',
     linkMissing: 'a picked item with no link or recorded copy in .claude; /alfred-code:update links it',
     linkDangling: 'a link into the store whose target is gone; /alfred-code:update removes it',
     linkUnpicked: 'a link the stamp records, into the store, for an item this project does not pick; /alfred-code:update removes it',

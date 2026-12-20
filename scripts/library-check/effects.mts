@@ -13,7 +13,7 @@ import * as selection from '../install/selection.mts';
 import { loadManifest } from '../install/manifest.mts';
 import * as jsonFile from '../install/json-file.mts';
 import { stampFile } from '../install/brand.mts';
-import { claudeServedAt } from '../install/agents-read.mts';
+import { agentsDataRoot, claudeServedAt } from '../install/agents-read.mts';
 import { layoutRows } from './layout-rows.mts';
 import type { DenyFact, ExcludeFacts, LayoutRow, LinkFacts, RuleFacts } from './layout-rows.mts';
 import { KIND, FILE, EXCLUDES_KEY, MARKDOWN_EXTENSION } from './constants.mts';
@@ -101,7 +101,7 @@ function ruleFacts({ project, library, picks, recorded, roots, switchedOn, claud
         const at = path.join(rulesDir, entry.name);
         onDisk[bare(entry.name)] = lstatOf(at)?.isFile() && nativeRules.hasMarker(readText(at)) ? 'marked' : 'unmarked';
     }
-    return { picked, hasText, onDisk, exempt: [...selection.GENERATED_FILES, CANARY_RULE] };
+    return { picked, hasText, onDisk, exempt: [...selection.GENERATED_FILES, CANARY_RULE], claudeServed };
 }
 
 // One linked kind: what is expected on disk, what is picked, and what is there.
@@ -189,7 +189,7 @@ export function layoutOf({ project, source, own, stamp, env }: LayoutInput): Lay
     const roots = chainRoots(project);
     const common = { project, own, library: stamp, picks, recorded };
     // The saved choice as the installer reads it (a bad value reads as both; a read that throws serves Claude Code).
-    const claudeServed = claudeServedAt(project, { configDir: env.CLAUDE_CONFIG_DIR });
+    const claudeServed = claudeServedAt(project, { configDir: env.CLAUDE_CONFIG_DIR, dataRoot: agentsDataRoot(project) });
     return layoutRows({
         rules: ruleFacts({ ...common, roots, switchedOn, claudeServed }),
         links: { skills: linkFacts({ ...common, kind: KIND.skills }, 'skill'), agents: linkFacts({ ...common, kind: KIND.agents }, 'agent') },

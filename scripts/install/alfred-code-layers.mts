@@ -52,14 +52,15 @@ function modesStep(ctx: Ctx): void
 {
     const told = ctx.agentRecord.toldTracked;
     const setTold = (next: string[]): void => { ctx.agentRecord = { ...ctx.agentRecord, toldTracked: [...new Set(next)].sort() }; };
+    const dropTold = (): void => { if (told.includes(TUNING_LEFT)) setTold(told.filter((entry) => entry !== TUNING_LEFT)); };
     if (ctx.agents.claude)
     {
-        if (told.includes(TUNING_LEFT)) setTold(told.filter((entry) => entry !== TUNING_LEFT));
+        dropTold();
         modes.refresh({ projectRoot: ctx.projectRoot, configDir: ctx.configDir, dataRoot: ctx.dataInfo.root, autoCompact: ctx.args.autoCompact, held: ctx.compactHeld, log: ctx.log });
         return;
     }
     const line = modes.tuningLeftLine(ctx.projectRoot);
-    if (line === null) { if (told.includes(TUNING_LEFT)) setTold(told.filter((entry) => entry !== TUNING_LEFT)); return; }
+    if (line === null) { dropTold(); return; }
     if (told.includes(TUNING_LEFT)) return;
     ctx.plain(`  ${line}`);
     setTold([...told, TUNING_LEFT]);

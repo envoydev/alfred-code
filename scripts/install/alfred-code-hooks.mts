@@ -67,11 +67,12 @@ function writeNativeRules(ctx: Ctx): void
         generated: [...selection.GENERATED_FILES, CANARY_RULE], serve: ctx.agents.claude, log: ctx.log });
     // writeNative names a file it keeps; one it never writes (a member's pick at a root, a rule a chain root holds) is named here.
     const heldHere = new Set([...ctx.lists.rules.map(bare), ...(ctx.held ? ctx.held.rules : [])]);
-    for (const name of ctx.heldTwice.filter((n) => heldHere.has(n) && !done.names.includes(n)))
-        ctx.log(`  !! rule ${name} is held in .claude/rules too: yours is kept and loads first`);
+    // Left out of the agents, Claude Code loads no second copy: the unmarked file is the user's only, and the prune already counted it kept.
+    const twice = ctx.agents.claude ? ctx.heldTwice.filter((n) => heldHere.has(n) && !done.names.includes(n)) : [];
+    for (const name of twice) ctx.log(`  !! rule ${name} is held in .claude/rules too: yours is kept and loads first`);
     const outcomes: ['add' | 'update' | 'remove' | 'keep', string[]][] = [['add', done.written], ['update', done.updated], ['remove', done.removed], ['keep', done.kept]];
     for (const [event, list] of outcomes) for (const name of list) ctx.report[event]('rule', name);
-    for (const name of ctx.heldTwice.filter((n) => heldHere.has(n) && !done.names.includes(n))) ctx.report.keep('rule', name);
+    for (const name of twice) ctx.report.keep('rule', name);
     if (done.written.length || done.updated.length || done.removed.length)
         ctx.log(`native rules: .claude/rules - written ${done.written.length}, updated ${done.updated.length}, removed ${done.removed.length}`);
 }

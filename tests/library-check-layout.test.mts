@@ -115,7 +115,36 @@ test('native-rule-unpicked: with ALFRED_CODE_AGENTS=cursor a marked copy left fr
 {
     const r = broken((repo) => saveAgents(repo, 'cursor'));
     assert.match(r.out, /^native-rule-unpicked: \.claude\/rules\/alfred-security\.md - .*update/m, r.out);
+    assert.match(r.out, /^native-rule-unpicked: \.claude\/rules\/alfred-security\.md - a native file of a rule, and Claude Code is not served here \(ALFRED_CODE_AGENTS\); \/alfred-code:update removes it$/m, r.out);
     assert.doesNotMatch(r.out, /native-rule-missing/, r.out);
+});
+test('native-rule-unpicked: a marked file of a rule no longer picked keeps the unpicked reason while Claude Code is served', POSIX_ONLY, () =>
+{
+    const r = broken((repo) => fs.writeFileSync(at(repo, '.claude', 'rules', 'alfred-ghost.md'), nativeRules.withMarker('# ghost\n')));
+    assert.match(r.out, /^native-rule-unpicked: \.claude\/rules\/alfred-ghost\.md - a native file of a rule this project no longer picks/m, r.out);
+});
+test('native-rule-missing: a cursor value in an unmoved data folder reads as the installer reads it', POSIX_ONLY, () =>
+{
+    // The stamp names an older data folder (var/data) that holds the saved choice: the installer reads it there, so no native copy is wanted.
+    const r = broken((repo) =>
+    {
+        fs.mkdirSync(at(repo, 'var', 'data'), { recursive: true });
+        fs.writeFileSync(at(repo, 'var', 'data', '.variables'), 'ALFRED_CODE_AGENTS=cursor\n');
+        fs.appendFileSync(stampOf(repo), 'data-root: var/data\n');
+        for (const f of fs.readdirSync(at(repo, '.claude', 'rules'))) fs.rmSync(at(repo, '.claude', 'rules', f));
+    });
+    assert.doesNotMatch(r.out, /native-rule-missing/, r.out);
+    assert.deepEqual(rowsOf(r.out), [], r.out);
+});
+test('native-rule-unpicked: a cursor value in an unmoved data folder makes the marked copies one finding each', POSIX_ONLY, () =>
+{
+    const r = broken((repo) =>
+    {
+        fs.mkdirSync(at(repo, 'var', 'data'), { recursive: true });
+        fs.writeFileSync(at(repo, 'var', 'data', '.variables'), 'ALFRED_CODE_AGENTS=cursor\n');
+        fs.appendFileSync(stampOf(repo), 'data-root: var/data\n');
+    });
+    assert.match(r.out, /^native-rule-unpicked: \.claude\/rules\/alfred-security\.md - /m, r.out);
 });
 
 test('link-missing: a picked skill with no link fails; a recorded copy stands where a link cannot be made', POSIX_ONLY, () =>

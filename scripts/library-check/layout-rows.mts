@@ -14,6 +14,8 @@ export interface RuleFacts
     hasText: string[];
     onDisk: Record<string, 'marked' | 'unmarked'>;
     exempt: string[];
+    // False where ALFRED_CODE_AGENTS leaves Claude Code out: a marked file is then left over from an earlier run, not an unpicked rule.
+    claudeServed?: boolean;
 }
 export interface LinkEntry
 {
@@ -65,7 +67,7 @@ function ruleRows(rules: RuleFacts | null): LayoutRow[]
         else if (state === 'unmarked' && !exempt.has(name)) rows.push(row(ROW.nativeUnmarked, rulePath(name), WHY.nativeUnmarked));
     }
     for (const [name, state] of Object.entries(rules.onDisk))
-        if (state === 'marked' && !picked.has(name)) rows.push(row(ROW.nativeUnpicked, rulePath(name), WHY.nativeUnpicked));
+        if (state === 'marked' && !picked.has(name)) rows.push(row(ROW.nativeUnpicked, rulePath(name), rules.claudeServed === false ? WHY.nativeUnserved : WHY.nativeUnpicked));
     return rows;
 }
 

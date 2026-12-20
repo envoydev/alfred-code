@@ -404,10 +404,14 @@ const pick = (o: Record<string, string>, keys: string[]): Record<string, string>
 
 // Agent targets, Task 6: with Claude Code left out the refresh writes nothing, and the tuning an earlier run wrote is named once.
 const stampLine = (repo: string, key: string): string => ledgerText(repo).split('\n').find((l) => l.startsWith(`${key}:`)) || '';
-// A project root whose settings.local.json holds `data`; the folder is the test's own tmp and goes with the process.
+// A project root whose settings.local.json holds `data`. `git init` makes the folder its own repository, so the mode file
+// resolves to the folder itself whatever TMPDIR is (ownsModeFile true). Each folder is recorded and removed by the case's `t.after`.
+const made: string[] = [];
 const withLocal = (data: unknown): string =>
 {
     const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'tuning-left-'));
+    made.push(repo);
+    rt.execCommand('git', ['init', '-q', repo]);
     putLocal(repo, data);
     return repo;
 };
@@ -429,12 +433,24 @@ test('modes: with Claude Code left out the refresh writes nothing and names the 
 test('modes: adding Claude Code back refreshes as today and drops the told entry', POSIX_ONLY, () =>
 {
     const r = seedRun(['install', 'update', 'update'], SEL, {
-        plugins: PLUGINS, args: [scopeArgs('project', ['--auto-compact', 'on']), scopeArgs('project', ['--installed-only', '--agents', 'cursor']), scopeArgs('project', ['--installed-only', '--agents', 'claude,cursor'])],
-        prepare: ignoreLocal, each: (repo) => ({ told: stampLine(repo, 'told-tracked') }),
+        plugins: PLUGINS, args: [scopeArgs('project', ['--auto-compact', 'on']), scopeArgs('project', ['--installed-only', '--agents', 'cursor']),
+            // Before the third run one window row is taken out of the file, so the refresh has a row to write back.
+            (repo: string) =>
+            {
+                const data = local(repo);
+                const rows = Object.keys(data.modelSettings || {});
+                delete (data.modelSettings as Record<string, unknown>)[rows[0] as string];
+                putLocal(repo, data);
+                return scopeArgs('project', ['--installed-only', '--agents', 'claude,cursor']);
+            }],
+        prepare: ignoreLocal, each: (repo) => ({ told: stampLine(repo, 'told-tracked'), rows: Object.keys(local(repo).modelSettings || {}).length }),
     });
-    const steps = r.steps as { told: string }[];
+    const steps = r.steps as { told: string; rows: number }[];
     assert.match(stepAt(steps, 1).told, /tuning-left:claude/);
     assert.doesNotMatch(stepAt(steps, 2).told, /tuning-left:claude/);
+    assert.ok(stepAt(steps, 0).rows > 0, 'the first run wrote window rows');
+    assert.strictEqual(stepAt(steps, 2).rows, stepAt(steps, 0).rows, 'the refresh wrote the removed row back');
+    assert.match(nth(r.outs, 2), new RegExp(`^==> {3}modes: ${stepAt(steps, 0).rows} window rows, autoCompactEnabled`, 'm'));
 });
 test('modes: with Claude Code left out and no tuning keys there is nothing to name', POSIX_ONLY, () =>
 {
@@ -445,9 +461,11 @@ test('modes: with Claude Code left out and no tuning keys there is nothing to na
     for (const out of r.outs) assert.doesNotMatch(out, /modes: Claude Code is not served/);
     assert.doesNotMatch((stepAt(r.steps as { told: string }[], 1)).told, /tuning-left/);
 });
-test('tuningLeftLine: none, enabled only, windows only, both', () =>
+test('tuningLeftLine: none, enabled only, windows only, both', (t) =>
 {
-    const { tuningLeftLine } = require('../scripts/install/modes.mts') as typeof import('../scripts/install/modes.mts');
+    t.after(() => { for (const repo of made.splice(0)) fs.rmSync(repo, { recursive: true, force: true }); });
+    const { tuningLeftLine, ownsModeFile } = require('../scripts/install/modes.mts') as typeof import('../scripts/install/modes.mts');
+    assert.ok(ownsModeFile(withLocal({})), 'the folder is its own repository, so the mode file is its own whatever TMPDIR is');
     assert.strictEqual(tuningLeftLine(withLocal({})), null);
     assert.strictEqual(tuningLeftLine(withLocal({ env: { MY_KEY: 'a' }, modelSettings: { a: { other: 1 } } })), null);
     assert.match(String(tuningLeftLine(withLocal({ autoCompactEnabled: true }))), / - autoCompactEnabled in /);

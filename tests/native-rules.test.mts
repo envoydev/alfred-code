@@ -23,7 +23,7 @@ interface NativeRules
     pruneNative(options: { projectRoot: string; keep: string[]; childName: string | null; shipped: string[]; sourceOf: SourceOf; log: (line: string) => void }): PruneResult;
     nativeNames(options: { projectRoot: string; library: { rules: Record<string, string> }; ownPicks: string[]; memberPicks: string[]; chainRoots: string[]; child?: boolean }): string[];
     ensureChildWins(options: { projectRoot: string; hasChildren: boolean }): boolean;
-    syncNative(options: { projectRoot: string; rulesDir: string; child: null; listedRules: string[]; heldRules: string[]; library: { rules: Record<string, string> }; shippedRules: string[]; hasChildren: boolean; serve?: boolean; log: (line: string) => void }): { written: string[]; updated: string[]; kept: string[]; removed: string[]; names: string[] };
+    syncNative(options: { projectRoot: string; rulesDir: string; child: null | { holders: string[]; parentLines: string[] }; listedRules: string[]; heldRules: string[]; library: { rules: Record<string, string> }; shippedRules: string[]; hasChildren: boolean; serve?: boolean; log: (line: string) => void }): { written: string[]; updated: string[]; kept: string[]; removed: string[]; names: string[] };
 }
 const native = nativeImport as NativeRules;
 
@@ -277,7 +277,7 @@ test('syncNative: serve false writes no native copy and removes the marked ones'
     const done = native.syncNative({ ...opts((l) => lines.push(l)), serve: false });
     assert.ok(!fs.existsSync(rulesAt(root, 'alfred-a.md')));
     assert.ok(!fs.existsSync(rulesAt(root, 'alfred-b.md')));
-    assert.ok(fs.existsSync(rulesAt(root, 'mine.md')));
+    assert.strictEqual(fs.readFileSync(rulesAt(root, 'mine.md'), 'utf8'), 'Mine.\n', 'the user\'s rule is untouched');
     assert.deepStrictEqual(done.removed, ['alfred-a']);
     assert.deepStrictEqual(done.written, []);
     assert.ok(lines.some((l) => l.includes('Claude Code is not served here (ALFRED_CODE_AGENTS)')), lines.join('\n'));
@@ -299,7 +299,26 @@ test('syncNative: serve false removes the marked copies even where the store was
     const { root, opts } = syncFixture();
     const done = native.syncNative({ ...opts(() => {}), rulesDir: path.join(root, '.claude', 'rules'), serve: false });
     assert.deepStrictEqual(done.removed, ['alfred-a']);
-    assert.ok(fs.existsSync(rulesAt(root, 'mine.md')));
+    assert.strictEqual(fs.readFileSync(rulesAt(root, 'mine.md'), 'utf8'), 'Mine.\n', 'the user\'s rule is untouched');
+});
+
+test('syncNative: serve false in a child removes <child>.<rule>.md at the stack text and keeps and names one at other text', () =>
+{
+    const root = project();
+    const sourceOf = store(root, { 'alfred-a': 'Rule A.\n', 'alfred-b': 'Rule B.\n' });
+    assert.ok(sourceOf('alfred-a'));
+    const child = path.join(root, 'api');
+    fs.mkdirSync(path.join(child, '.claude', 'rules'), { recursive: true });
+    put(rulesAt(child, 'api.alfred-a.md'), 'Rule A.\n');
+    put(rulesAt(child, 'api.alfred-b.md'), 'what the user wrote\n');
+    const lines: string[] = [];
+    const done = native.syncNative({ projectRoot: child, rulesDir: path.join(child, '.alfred', 'stack', 'rules'), child: { holders: [root], parentLines: [] }, listedRules: ['alfred-a', 'alfred-b'], heldRules: [],
+        library: { rules: { 'alfred-a': 'x', 'alfred-b': 'x' } }, shippedRules: ['alfred-a', 'alfred-b'], hasChildren: false, serve: false, log: (l) => lines.push(l) });
+    assert.deepStrictEqual(done.removed, ['api.alfred-a']);
+    assert.deepStrictEqual(done.kept, ['api.alfred-b']);
+    assert.ok(!fs.existsSync(rulesAt(child, 'api.alfred-a.md')));
+    assert.strictEqual(fs.readFileSync(rulesAt(child, 'api.alfred-b.md'), 'utf8'), 'what the user wrote\n');
+    assert.match(lines.join('\n'), /rule kept, yours: \.claude\/rules\/api\.alfred-b\.md/);
 });
 
 // Agent targets, Task 8: the whole run. A left-out Claude Code takes the marked copies out, keeps the store and the user's file, and adding it back writes them again.
@@ -308,7 +327,7 @@ test('a whole run: Claude Code left out removes the marked rule copies, keeps th
 {
     const r = seedRun(['install', 'update', 'update'], RULE_SEL, {
         args: [['--scope', 'project'], ['--scope', 'project', '--installed-only', '--agents', 'cursor'], ['--scope', 'project', '--installed-only', '--agents', 'claude,cursor']],
-        each: (repo: string, i: number) => { if (i === 0) put(rulesAt(repo, 'mine.md'), 'Mine.\n'); return { marked: markedIn(repo), mine: fs.existsSync(rulesAt(repo, 'mine.md')), store: fs.readdirSync(path.join(repo, '.alfred', 'stack', 'rules')).length }; },
+        each: (repo: string, i: number) => { if (i === 0) put(rulesAt(repo, 'mine.md'), 'Mine.\n'); return { marked: markedIn(repo), mine: fs.readFileSync(rulesAt(repo, 'mine.md'), 'utf8') === 'Mine.\n', store: fs.readdirSync(path.join(repo, '.alfred', 'stack', 'rules')).length }; },
     });
     const steps = r.steps as { marked: string[]; mine: boolean; store: number }[];
     assert.ok(stepAt(steps, 0).marked.length > 0, 'the first run writes native copies');
@@ -316,4 +335,23 @@ test('a whole run: Claude Code left out removes the marked rule copies, keeps th
     assert.ok(stepAt(steps, 1).mine && stepAt(steps, 1).store > 0);
     assert.match(outAt(r.outs, 1), /rule removed: \.claude\/rules\/.+ - Claude Code is not served here \(ALFRED_CODE_AGENTS\)/);
     assert.deepStrictEqual(stepAt(steps, 2).marked, stepAt(steps, 0).marked);
+});
+
+// A rule held twice - an edited, unmarked copy in .claude/rules beside the store's - is named by writeNative while Claude Code is served. With it left
+// out nothing writes a native copy, so the file is the user's only: reported once as kept, with no held-twice line (nothing loads it as a second copy).
+test('a whole run: Claude Code left out with a held-twice rule reports it once and prints no held line', POSIX_ONLY, () =>
+{
+    const edited: string[] = [];
+    const r = seedRun(['install', 'update', 'update'], RULE_SEL, {
+        args: [['--scope', 'project'],
+            (repo: string) => { const name = markedIn(repo)[0] as string; edited.push(name); put(rulesAt(repo, name), 'edited by the user\n'); return ['--scope', 'project', '--installed-only']; },
+            ['--scope', 'project', '--installed-only', '--agents', 'cursor']],
+        each: (repo: string, i: number) => (i === 2 ? fs.readFileSync(rulesAt(repo, edited[0] as string), 'utf8') : ''),
+    });
+    const name = (edited[0] as string).replace(/\.md$/, '');
+    assert.match(outAt(r.outs, 1), new RegExp(`!! rule kept, yours: \\.claude/rules/${name}\\.md`), 'served: writeNative names the file');
+    assert.doesNotMatch(outAt(r.outs, 2), /is held in \.claude\/rules too/);
+    const report = outAt(r.outs, 2).split('\n').find((l) => l.startsWith('==> report:')) || '';
+    assert.strictEqual(report.split(`rule ${name}`).length - 1, 1, report);
+    assert.strictEqual(stepAt(r.steps, 2), 'edited by the user\n', 'the user\'s file stays as it was');
 });
