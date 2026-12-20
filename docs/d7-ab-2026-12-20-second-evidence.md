@@ -2,7 +2,7 @@
 
 The first measurement of the day (`docs/d7-ab-2026-12-20-evidence.md`) could not tell the three sentences apart: its
 scenarios gave them no fault to fix. This run changes the scenarios and the graders as that file recommended, and
-leaves the skill text alone. The scenarios are `meta/skill-comply/task-solve-d7-{verbatim,fallback,closecheck}-{on,off}`;
+leaves the skill text alone. Scenarios: `meta/skill-comply/task-solve-d7-{verbatim,fallback,closecheck}-{on,off}`;
 the 'off' arm deletes its one sentence from the installed copy of `task-solve/SKILL.md`.
 
 ## What changed since the first measurement
