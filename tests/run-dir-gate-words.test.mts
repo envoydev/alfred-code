@@ -24,7 +24,7 @@ test('a `word` or a word of a `phrase` that starts with a drive letter and a col
     for (const form of forms((script: string) => `node "${D}/repo/${script}"`, D)) assert.equal(approvesForms(form, shippedCtx), false, JSON.stringify(form));
     const good = [
         `${atWin('scripts/stack-select.js')} --selection "${WIN_RUN}\\raw.json" --dependents skill:name`,
-        `${atWin('scripts/install/alfred-code.js')} install --source "${WIN_RUN}\\repo" --scope local --selection "${WIN_RUN}\\selection.txt" --scope-of lsp=global`,
+        `${atWin('scripts/install/alfred-code.js')} install --source "${WIN_RUN}\\repo" --scope local --selection "${WIN_RUN}\\selection.txt" --scope-of lsp=global --agents claude,cursor`,
         `${atWin('scripts/workspace.js')} ignore --root . --add 'skills name'`,
     ];
     for (const form of good) assert.equal(approvesForms(form, winShipped), true, form);
