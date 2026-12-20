@@ -96,6 +96,7 @@ import { stampFile as stampIn } from './install/brand.mts';
 // Ahead of every module below: the prelude applies the project's variables to process.env as it loads.
 import { blockingStdio } from '../stack/hooks/hook-prelude.mts';
 import { variablesOf } from '../stack/hooks/layout.mts';
+import { claudeServed } from '../stack/hooks/mode-settings.mts';
 import { DATA_ROOT_DEFAULT, dataRootOf } from '../stack/mcp/data-root.mts';
 import { isUnattended } from './init-plan-command.mts';
 import * as docsLib from './install/docs.mts';
@@ -330,7 +331,7 @@ export function instructionsFacts(root: string, stampArg?: string): string[]
 {
     const { accountDir, stampFile } = installPaths(root, stampArg);
     if (accountDir) return [];
-    return [seeds.instructionsLine(path.resolve(root)), seeds.instructionsFileLine(path.resolve(root), stampLib.readInstructionsAnswer(stampFile))];
+    return [seeds.instructionsLine(path.resolve(root)), seeds.instructionsFileLine(path.resolve(root), stampLib.readInstructionsAnswer(stampFile), claudeServed(path.resolve(root)))];
 }
 
 function main(): void
@@ -364,7 +365,7 @@ function main(): void
     {
         if (accountDir) return;
         console.log(docsMoveLine({ root, claudeDir, stampFile }));
-        console.log(seeds.instructionsFileLine(path.resolve(root), stampLib.readInstructionsAnswer(stampFile)));
+        console.log(seeds.instructionsFileLine(path.resolve(root), stampLib.readInstructionsAnswer(stampFile), claudeServed(path.resolve(root))));
         const both = ws.instructionsBothLine(ws.instructionsBothState({ projectRoot: path.resolve(root), env: process.env, ...ws.accountPaths(process.env) }));
         if (both) console.log(both);
         const ask = fs.existsSync(stampFile) ? ws.roleAsk(path.resolve(root), { env: process.env, when: 'update' }) : null;
@@ -444,7 +445,7 @@ function main(): void
     if (!accountDir)
     {
         console.log(docsMoveLine({ root, claudeDir, stampFile }));
-        console.log(seeds.instructionsFileLine(path.resolve(root), stampLib.readInstructionsAnswer(stampFile)));
+        console.log(seeds.instructionsFileLine(path.resolve(root), stampLib.readInstructionsAnswer(stampFile), claudeServed(path.resolve(root))));
         // D5 (workspace layering): a joined child with a CLAUDE.md on its path, asked once per account.
         const both = ws.instructionsBothLine(ws.instructionsBothState({ projectRoot: path.resolve(root), env: process.env, ...ws.accountPaths(process.env) }));
         if (both) console.log(both);

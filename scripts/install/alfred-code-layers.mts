@@ -161,7 +161,7 @@ export function runLayers(ctx: Ctx): void
     if (args.instructionsFile)
     {
         const renamed = seeds.renameInstructionFiles({
-            projectRoot: ctx.projectRoot, kind: args.instructionsFile,
+            projectRoot: ctx.projectRoot, kind: args.instructionsFile, keepClaude: !ctx.agents.claude,
             tracked: (at) => gitTracks(ctx, at), ignoreFiles: excludeFileOf(ctx), parts: instructionParts(ctx),
             gitMv: (from, to) => ctx.rt.execCommand('git', ['mv', '--', from, to], { cwd: path.dirname(from), stdio: 'ignore' }),
             log: ctx.log, note: ctx.note,

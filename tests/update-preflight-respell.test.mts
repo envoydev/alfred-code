@@ -164,6 +164,18 @@ test('the name line: the full read and --offers both print it from the stamp\'s 
     assert.doesNotMatch(offers, /^agents-md:/m);
 });
 
+test('the name line: Claude Code left out of ALFRED_CODE_AGENTS reads update=agents-only in the full read and --offers; both agents keep the ask', () => {
+    const { snap, install, fixtureFile } = scaffold({ stamp: 'sha: aaa111\nversion: 0.2.60\n' });
+    fs.writeFileSync(path.join(install, 'CLAUDE.md'), '# team\n');
+    const lines = () => [run(['--snapshot', snap, '--root', install, '--fixture', fixtureFile]).out, run(['--offers', '--root', install]).out];
+    for (const out of lines()) assert.match(out, /^instructions-file: agents files=claude answer=none local=no update=ask$/m, out);
+    fs.mkdirSync(path.join(install, '.alfred'), { recursive: true });
+    fs.writeFileSync(path.join(install, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=cursor\n');
+    for (const out of lines()) assert.match(out, /^instructions-file: agents files=claude answer=none local=no update=agents-only$/m, out);
+    fs.writeFileSync(path.join(install, '.alfred', '.variables'), 'ALFRED_CODE_AGENTS=claude,cursor\n');
+    for (const out of lines()) assert.match(out, /update=ask$/m, out);
+});
+
 // D5 (workspace layering): an update in a joined child with a CLAUDE.md above it asks the account question.
 test('update-preflight prints instructions-both: ask in a child', () =>
 {

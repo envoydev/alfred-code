@@ -247,11 +247,20 @@ export function placeInstructionFiles({ projectRoot, at = '', tracked = () => fa
 // AGENTS.md at all while a CLAUDE.md sits in the working directory or above it (code.claude.com/docs/en/memory, 'When
 // Claude Code reads AGENTS.md'), so a part file left under the old name would stop loading with nothing said.
 // CLAUDE.local.md is Claude Code's personal file and never renamed. Returns the renames made, `<from> -> <to>` each.
-export function renameInstructionFiles({ projectRoot, kind = '', tracked = () => false, gitMv = null, ignoreFiles = [], parts = [], log = () => {}, note = () => {} }: { projectRoot: string, kind?: string, tracked?: (file: string) => boolean, gitMv?: GitMove | null, ignoreFiles?: string[], parts?: string[], log?: Log, note?: Log }): string[]
+export function renameInstructionFiles({ projectRoot, kind = '', keepClaude = false, tracked = () => false, gitMv = null, ignoreFiles = [], parts = [], log = () => {}, note = () => {} }: { projectRoot: string, kind?: string, keepClaude?: boolean, tracked?: (file: string) => boolean, gitMv?: GitMove | null, ignoreFiles?: string[], parts?: string[], log?: Log, note?: Log }): string[]
 {
     if (!INSTRUCTION_NAMES[kind]) return [];
     const to = INSTRUCTION_NAMES[kind];
     const from = to === 'AGENTS.md' ? 'CLAUDE.md' : 'AGENTS.md';
+    // Claude Code left out of ALFRED_CODE_AGENTS: the name answer is `agents`, since Cursor reads AGENTS.md and not CLAUDE.md.
+    // A CLAUDE.md the project keeps is its own file - nothing is renamed, and one line says what Cursor does with it.
+    if (keepClaude && to === 'AGENTS.md')
+    {
+        const kept = ['CLAUDE.md', '.claude/CLAUDE.md', ...parts.filter((rel) => rel.endsWith('/CLAUDE.md'))];
+        if (kept.some((rel) => fs.existsSync(path.join(projectRoot, ...rel.split('/')))))
+            log('instructions-file: CLAUDE.md stays - Cursor reads AGENTS.md, not CLAUDE.md; rename it to AGENTS.md if Cursor should read it');
+        return [];
+    }
     const moved = [];
     const own = ['', '.claude/'].map((dir) => `${dir}${from}`);
     // A root or .claude/ file already carrying the answered name makes the answer a Keep (or files=both, where neither is
@@ -311,8 +320,10 @@ export function seedRowAfterRename(held: string, file: string): string
 //   ask-local     - the same files under an `agents` answer: the update asks with that reason - keep CLAUDE.md
 //                   (recommended), or keep the answer and rename nothing - and never writes over the answer unasked
 //                   (review 2026-10-23, finding 5)
+//   agents-only   - Claude Code is left out of ALFRED_CODE_AGENTS (`claudeServed` false): no ask, the walk passes
+//                   `--instructions-file agents` and a CLAUDE.md the project keeps stays as it is
 //   none          - nothing to name, or the answer the files already carry
-export function instructionsFileLine(projectRoot: string, answer: string = ''): string
+export function instructionsFileLine(projectRoot: string, answer: string = '', claudeServed: boolean = true): string
 {
     const at = (rel: string) => fs.existsSync(path.join(projectRoot, ...rel.split('/')));
     const has = (name: string) => ['', '.claude/'].some((dir) => at(`${dir}${name}`));
@@ -323,7 +334,8 @@ export function instructionsFileLine(projectRoot: string, answer: string = ''): 
     const local = has('CLAUDE.local.md');
     // 2.9.0's update only ever renamed .claude/CLAUDE.md: a root CLAUDE.md is the team's own file, so it gets the plain
     // ask, Keep first, and an unattended update leaves it be.
-    const update = files === 'none' ? 'none'
+    const update = !claudeServed ? 'agents-only'
+        : files === 'none' ? 'none'
         : local && files === 'claude' && !said ? 'record-claude'
             : local && files === 'claude' && said === 'agents' ? 'ask-local'
             : !said && files === 'claude' && !at('CLAUDE.md') ? 'ask-rename'
