@@ -37,6 +37,10 @@
 //                                           (the instruction file's name: the install's, the files', the stamp's
 //                                           answer, a CLAUDE.local.md, and what the update does - seeds.mts
 //                                           instructionsFileLine; a project install only)
+//   agents: <claude|cursor|claude,cursor> (saved) | absent, not asked | absent, asked
+//            (the ALFRED_CODE_AGENTS value as the shared reader parses it; `asked` once the stamp's told-tracked lists
+//            `agents-asked`; a malformed value reads `absent` and a `!! <error>` line follows - the ask's answer repairs
+//            it; update asks only on `absent, not asked`; a project install only)
 //   env-keys: <comma-separated key names>   (or 'env-keys: none')
 //   workspace: role-ask <case> <rel>        (the tree around the project changed since its role was answered: never,
 //                                           above, rejoin, parent-gone or between - install/workspace.mts roleAsk, whose
@@ -95,7 +99,7 @@ import { fileURLToPath } from 'node:url';
 import { stampFile as stampIn } from './install/brand.mts';
 // Ahead of every module below: the prelude applies the project's variables to process.env as it loads.
 import { blockingStdio } from '../stack/hooks/hook-prelude.mts';
-import { variablesOf } from '../stack/hooks/layout.mts';
+import { agentsOf, variablesOf } from '../stack/hooks/layout.mts';
 import { claudeServed } from '../stack/hooks/mode-settings.mts';
 import { DATA_ROOT_DEFAULT, dataRootOf } from '../stack/mcp/data-root.mts';
 import { isUnattended } from './init-plan-command.mts';
@@ -106,6 +110,7 @@ import * as selection from './install/selection.mts';
 import * as settingsLib from './install/settings.mts';
 import { versionTag } from './install/source.mts';
 import * as stampLib from './install/stamp-command.mts';
+import { AGENTS_ASKED } from './install/agents-step.mts';
 import * as ws from './install/workspace.mts';
 import type { Migration, Settings, Renamed, Inventory } from './update-preflight-types.mts';
 import { arg, readJson } from './update-preflight-io.mts';
@@ -272,6 +277,15 @@ function docsMoveLine({ root, claudeDir, stampFile }: { root: string; claudeDir:
     if (p.state === 'move') return 'docs-move: none (the stack\'s own root - it moves unasked)';
     if (p.state === 'clash') return `docs-move: none (${p.why} - the update names the clash)`;
     return `docs-move: none (${p.state === 'none' && !p.keys.length ? 'no leftover ALFRED_CODE_DOCS_PATH' : p.why})`;
+}
+
+/** The `agents:` line of the full read: the saved value, or whether the guided ask has been put to this project (the stamp's `agents-asked` mark). */
+function agentsLines({ root, stampFile }: { root: string; stampFile: string }): string
+{
+    const read = agentsOf(path.resolve(root), { env: {}, layers: 'files', dataRoot: dataRootNow(root, stampFile) });
+    if (read.saved && read.error === '') return `agents: ${read.value} (saved)`;
+    const line = `agents: absent, ${stampLib.readToldTracked(stampFile).includes(AGENTS_ASKED) ? 'asked' : 'not asked'}`;
+    return read.error === '' ? line : `${line}\n!! ${read.error}`;
 }
 
 function runRespellMode(): void
@@ -451,6 +465,7 @@ function main(): void
         if (both) console.log(both);
         const ask = fs.existsSync(stampFile) ? ws.roleAsk(path.resolve(root), { env: process.env, when: 'update' }) : null;
         if (ask) console.log(`workspace: role-ask ${ask.case} ${ask.rel}`);
+        console.log(agentsLines({ root, stampFile }));
     }
 
     const keys = settings && settings.env ? Object.keys(settings.env).sort() : [];
