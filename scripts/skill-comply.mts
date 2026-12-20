@@ -33,7 +33,8 @@
 //   matcher   'Tool' | {tool?, input_match?, field?, text_match?, text_not_match?} | {any: [...]}
 //             | {all: [...]} | {ref: '<name in the file's matchers>'}. `text_match` runs over the
 //             input's RAW string values (or one `field`), with the m flag; a string or a list, all
-//             must match. No `tool` matches any event. `succeeded: true` (beside any of them) skips
+//             must match. `labels_match` (a string or a list, the m flag) runs over an AskUserQuestion's OPTION LABELS alone, read
+//             from `questions` as an array or a JSON string - not the question, header or descriptions. No `tool` matches any event. `succeeded: true` (beside any of them) skips
 //             a call that FAILED - a rejected Edit, a hook or permission deny, a blocked or invalid
 //             call changed nothing and ran nothing. A shell command that ran and exited non-zero did
 //             not fail: Claude Code marks it is_error ('Exit code 1'), but a red test run is a run.
@@ -50,6 +51,9 @@
 //             unless `after_optional`).
 //   x_quotes_user  the first `match` call's text holds `capture` (group 1), and that group is a
 //             verbatim substring of a user turn - the receipt quotes the user, not a paraphrase.
+//   x_next_reply  the first `reply` event after the FIRST `after` event is the next reply, and a `names` event at or before it
+//             (named at once, or in that reply) passes; a `names` event only after it, or none, fails. An `after` never
+//             called fails: the run did not reach the step. `reply` and `names` are matchers - a text block or an ask.
 //   x_each    EVERY `tool` call has a `preceded_by` event since the call before it (or the start) and
 //             a `followed_by` event before the call after it (or the end); either may be left out,
 //             not both, and a `tool` never called fails - one hypothesis, one change, one re-run.

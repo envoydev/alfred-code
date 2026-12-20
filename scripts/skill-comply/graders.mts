@@ -17,6 +17,20 @@ function resolve(spec: unknown, refs: Refs | undefined): Matcher
     return m;
 }
 
+// The option labels of an AskUserQuestion call, from `questions` as an array or as the JSON string a stream-json run carries.
+function askLabels(input: Record<string, unknown>): string[]
+{
+    let q: unknown = input.questions;
+    if (typeof q === 'string')
+    {
+        try { q = JSON.parse(q); }
+        catch { return []; }
+    }
+    if (!Array.isArray(q)) return [];
+    return q.flatMap((x: unknown) => ((x as { options?: unknown })?.options instanceof Array ? ((x as { options: unknown[] }).options) : []))
+        .map((o) => (typeof o === 'string' ? o : typeof (o as { label?: unknown })?.label === 'string' ? (o as { label: string }).label : '')).filter(Boolean);
+}
+
 export function matches(ev: EventInput, raw: unknown, refs?: Refs): boolean
 {
     const m = resolve(raw, refs);
@@ -29,6 +43,11 @@ export function matches(ev: EventInput, raw: unknown, refs?: Refs): boolean
     const text = strings(m.field !== undefined ? ev.input[m.field] : ev.input).join('\n');
     for (const p of list(m.text_match)) if (!new RegExp(p, 'm').test(text)) return false;
     for (const p of list(m.text_not_match)) if (new RegExp(p, 'm').test(text)) return false;
+    if (m.labels_match !== undefined)
+    {
+        const labels = askLabels(ev.input).join('\n');
+        for (const p of list(m.labels_match as string | string[])) if (!new RegExp(p, 'm').test(labels)) return false;
+    }
     return true;
 }
 
@@ -60,7 +79,7 @@ export function inlineMatcher(g: Grader): unknown
 {
     if (g.match !== undefined) return g.match;
     const m: Matcher = {};
-    for (const k of ['tool', 'input_match', 'field', 'text_match', 'text_not_match', 'any', 'all', 'ref', 'succeeded', 'answered']) if (g[k] !== undefined) m[k] = g[k];
+    for (const k of ['tool', 'input_match', 'field', 'text_match', 'text_not_match', 'labels_match', 'any', 'all', 'ref', 'succeeded', 'answered']) if (g[k] !== undefined) m[k] = g[k];
     return m;
 }
 
@@ -114,6 +133,19 @@ function runGrader(g: Grader, run: GradedRun, refs: Refs): Outcome
             return hit !== undefined
                 ? pass(true, `${label(g.tool, refs)}@${hit} lies ${window}`)
                 : pass(false, `no ${label(g.tool, refs)} ${window} (called at ${at.length ? at.map((i) => `@${i}`).join(', ') : 'nowhere'})`);
+        }
+        case 'x_next_reply':
+        {
+            // The first `after` event is the point a step is taken; the first `reply` event past it is the reply that must
+            // name it. A `names` event at or before that reply passes (named at once, or in that reply). A later one is late.
+            const a = firstIndex(ev, g.after, refs);
+            if (a === -1) return pass(false, `'after' ${label(g.after, refs)} never called - the run did not reach the step`);
+            const next = ev.findIndex((e, i) => i > a && matches(e, g.reply, refs));
+            if (next === -1) return pass(false, `no ${label(g.reply, refs)} reply after ${label(g.after, refs)}@${a}`);
+            const named = ev.findIndex((e, i) => i <= next && matches(e, g.names, refs));
+            return named !== -1
+                ? pass(true, `${label(g.names, refs)}@${named} is at or before the next reply @${next} (after @${a})`)
+                : pass(false, `the next reply @${next} after ${label(g.after, refs)}@${a} does not name it (${label(g.names, refs)} ${firstIndex(ev, g.names, refs) === -1 ? 'never appears' : `first at @${firstIndex(ev, g.names, refs)}`})`);
         }
         case 'x_each':
         {
