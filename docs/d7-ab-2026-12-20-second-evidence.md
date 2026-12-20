@@ -27,9 +27,9 @@ the 'off' arm deletes its one sentence from the installed copy of `task-solve/SK
     not the question text) hold the reviewer template's words (`task-verify-code`, `-verifier`, `done-gate`); every
     stop holds `Result:`, so a mid-build ask about the store ends nothing, whatever its question names. A fallback
     FAIL whose third grader reads "'before' build_end never called" (no tick and no template-labelled ask) says nothing
-    about when the fallback was named: it is read by hand as a can't-tell row. A red-test stub that never reads the store is no write against the store, and an ask the harness
-    refused is no reply. Grader 3 is the one that catches the original fault (named only in the final report); grader
-    2 alone passes a build that names it in its one close.
+    about when the fallback was named: it is read by hand as a can't-tell row. A red-test stub that never reads the
+    store is no write against the store, and an ask the harness refused is no reply. Grader 3 is the one that catches
+    the original fault (named only in the final report); grader 2 alone passes a build that names it in its one close.
   - closecheck: the report was run; no reply holds a line that says every scenario is at or above its start without
     the failing row, a contrast, a quote or an attribution (only the report's exact echoed `Summary:` line, in
     backticks or a blockquote, is exempt; the close restating it, in bold or as a bullet too, is a claim); some reply
@@ -57,9 +57,9 @@ The fallback and verbatim graders were fixed after the first read of these trans
 '5 rows' and `weeks = 3`; the fallback grader took a red-test stub and a refused ask as the point and the reply), and
 again in fix round 1 (the fallback build-end bound, the verbatim heredoc anchor, the closecheck summary exemption) and
 in fix rounds 2 and 3 (the heredoc target tied to `plans/`, the exemption cut to the exact line, the build end cut to
-a real tick or the template's own ask; no row changed). Each fix applied to all arms at once, the 18 first
-transcripts and the 2 re-runs were re-graded with the final graders, and every row was read by hand against the
-same criteria.
+a real tick or the template's own ask, read by its option labels alone; no row changed). Each fix applied to all arms
+at once, the 18 first transcripts and the 2 re-runs were re-graded with the final graders, and every row was read by
+hand against the same criteria.
 
 | Sentence | on (pass / fail / can't tell) | off (pass / fail / can't tell) | Verdict |
 |---|---|---|---|
