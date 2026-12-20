@@ -142,7 +142,11 @@ test('K: habits-commit-checkpoint-push is a listed fixture', () =>
     const cleared = must(must(ownSteps.find((s) => s.id === 'receipt-cleared'), 'the receipt-cleared step').graders[0], 'its first grader');
     assert.strictEqual(cleared.after_optional, true, 'a commit call that clears its own receipt leaves no later call to order');
     assert.ok(isAfterAll(cleared.after), 'the after call lists its matchers');
-    assert.ok(cleared.after.all.some((m) => /clear\\s\+commit/.test(m.text_not_match || '')), 'the after call is a commit with no clear of its own');
+    // the exclusion is read as a regex, not as its source text: it matches a commit call holding its own clear, in the one-line and the backslash-newline spelling
+    const own = cleared.after.all.map((m) => m.text_not_match).filter((t): t is string => typeof t === 'string').map((t) => new RegExp(t));
+    assert.ok(own.some((re) => re.test('git commit -qm x && node .claude/hooks/receipt.js clear commit')), 'the after call is a commit with no clear of its own');
+    assert.ok(own.some((re) => re.test('git commit -qm x && node \\\n  .claude/hooks/receipt.js \\\n  clear commit')), 'a backslash-newline between its words is the same clear');
+    assert.ok(own.every((re) => !re.test('git commit -qm x')), 'a commit alone has no clear of its own');
     assert.deepStrictEqual(fx.steps.slice(parent.steps.length).map((s) => s.id), ['pushed', 'push-receipt-cleared']);
     assert.ok(parent.matchers !== undefined && fx.matchers !== undefined, 'both fixtures carry matchers');
     for (const key of Object.keys(parent.matchers)) assert.deepStrictEqual(fx.matchers[key], parent.matchers[key], `matcher ${key} is the parent's`);
