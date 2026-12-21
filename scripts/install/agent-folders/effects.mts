@@ -156,8 +156,12 @@ export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], creat
             }
         }
         else if (plan.action === ACTION.keep && folder === FOLDER.cursor && have === null && createdNow.has(folder) && versioning !== null && versioning !== undefined
-            && wantedText({ folder, scope, versioning, cursor }) === null && retryRecordedDir({ dir, folder, log }))
-            createdNow.delete(folder);
+            && wantedText({ folder, scope, versioning, cursor }) === null)
+        {
+            // A link reads as no file (`have` is null), so the removal arm is out of reach: name the link here, once, where the stack's record is about to drop.
+            if (linked !== null && !second) log(`  ${linked} is a link - left alone; nothing is written or removed through it`);
+            if (retryRecordedDir({ dir, folder, log })) createdNow.delete(folder);
+        }
         if (second && changed && folder === FOLDER.claude)
             log(`  ${linkHomesLine(folder, plan.action, have !== null)}`);
     }

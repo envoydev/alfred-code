@@ -487,7 +487,7 @@ test('apply: a .cursor that is a file is left and the run does not throw', () =>
     assert.deepStrictEqual(off.failed, []);
 });
 
-test('apply: dropping Cursor over a .cursor symlink leaves the link and the file behind it, and says nothing of yours', () =>
+test('apply: dropping Cursor over a .cursor symlink leaves the link and the file behind it, and names the link once', () =>
 {
     const root = project();
     const target = path.join(root, 'elsewhere');
@@ -496,13 +496,26 @@ test('apply: dropping Cursor over a .cursor symlink leaves the link and the file
     const off = run(root, { cursor: false, created: ['.cursor'] });
     const said = off.lines.join('\n');
     assert.doesNotMatch(said, /!! \.cursor|holds files of yours/);
+    assert.deepStrictEqual(off.lines.filter((l) => l.includes('.cursor is a link - left alone')).length, 1, said);
     assert.strictEqual(read(root, 'elsewhere', '.gitignore'), CURSOR_VERSIONING_IGNORE, 'the file behind the link is not removed');
     assert.ok(fs.lstatSync(path.join(root, '.cursor')).isSymbolicLink(), 'the link is as it was');
     // A link is no folder of the stack's: the record goes, quietly, and a next run finds nothing to do.
     assert.deepStrictEqual(off.createdDirs, []);
     const next = run(root, { cursor: false, created: off.createdDirs });
     assert.deepStrictEqual(next.createdDirs, []);
-    assert.deepStrictEqual(next.lines.filter((l) => l.includes('.cursor')), []);
+    assert.deepStrictEqual(next.lines.filter((l) => l.includes('.cursor')), [], 'the record is gone, so the next run is quiet');
+});
+test('apply: dropping Cursor over a linked .cursor/.gitignore names the link and keeps the file behind it', { skip: process.platform === 'win32' }, () =>
+{
+    const root = project();
+    fs.mkdirSync(path.join(root, '.cursor'));
+    put(root, 'elsewhere/theirs', CURSOR_VERSIONING_IGNORE);
+    fs.symlinkSync(path.join(root, 'elsewhere', 'theirs'), path.join(root, '.cursor', '.gitignore'));
+    const off = run(root, { cursor: false, created: ['.cursor'] });
+    const said = off.lines.filter((l) => l.includes('.cursor/.gitignore is a link - left alone'));
+    assert.strictEqual(said.length, 1, off.lines.join('\n'));
+    assert.strictEqual(read(root, 'elsewhere', 'theirs'), CURSOR_VERSIONING_IGNORE);
+    assert.ok(fs.lstatSync(path.join(root, '.cursor', '.gitignore')).isSymbolicLink());
 });
 
 // A recorded .cursor whose .gitignore is already gone (a removal that failed on the run that took the file, or a hand delete) is
@@ -540,14 +553,14 @@ test('apply: a recorded .cursor is kept where the versioning is unread or Cursor
     assert.deepStrictEqual(run(unread, { versioning: null, created: ['.cursor'] }).createdDirs, ['.cursor']);
     assert.ok(fs.existsSync(path.join(unread, '.cursor')));
 });
-test('apply: a recorded .cursor that became a link is no longer the stack\'s: the record goes, the link stays, nothing is said', () =>
+test('apply: a recorded .cursor that became a link is no longer the stack\'s: the record goes, the link stays, the link is named once', () =>
 {
     const root = project();
     fs.mkdirSync(path.join(root, 'elsewhere'));
     fs.symlinkSync(path.join(root, 'elsewhere'), path.join(root, '.cursor'));
     const got = run(root, { cursor: false, created: ['.cursor'] });
     assert.deepStrictEqual(got.createdDirs, []);
-    assert.deepStrictEqual(got.lines.filter((l) => l.includes('.cursor')), []);
+    assert.deepStrictEqual(got.lines.filter((l) => l.includes('.cursor')), [`  .cursor is a link - left alone; nothing is written or removed through it`]);
     assert.ok(fs.lstatSync(path.join(root, '.cursor')).isSymbolicLink());
 });
 
