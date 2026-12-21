@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
-import { layout, prelude, reader } from './guard-config-protection-base.mts';
+import { layout, prelude, reader, shell } from './guard-config-protection-base.mts';
 import { appliedChange, type Edit, foldCase, HOOKS_OFF_SUFFIX, offListText, real, stripJsonc, type ToolInput } from './guard-config-protection-helpers.mts';
 import { guardConfigProtectionState } from './guard-config-protection-state.mts';
 import type { Hit, Payload, Prelude, Scan, SettingsState, State, Watched, WatchedFile } from './guard-config-protection-types.mts';
@@ -55,6 +55,7 @@ export const shownAs = (file: string): string => { const r = real(file); const i
 export const accountDir = () => process.env.CLAUDE_CONFIG_DIR || (guardConfigProtectionState.HOME_DIR ? path.join(guardConfigProtectionState.HOME_DIR, '.claude') : '');
 // The names of the files settingsAt watches (judgeSwitch reads them too).
 export const WATCHED_NAMES = { settings: 'settings.json', local: 'settings.local.json', managed: 'managed-settings.json', dropIns: 'managed-settings.d' } as const;
+export const CLAUDE_DIR = '.claude';
 export const VARIABLES_NAME = layout?.VARIABLES_FILE ?? ''; // no layout engine, no variables file watched
 // The outside allow list: the key of variables.json and the settings env variable that extends it, as the layout engine spells them.
 export const ALLOW_KEY = layout?.ALLOW_OUTSIDE_KEY || 'AllowWriteOutside';
@@ -70,8 +71,8 @@ export function settingsAt(abs: string): WatchedFile | null {
     guardConfigProtectionState.watched = { files: new Map(), listFiles: new Set(), dropIns: null };
     const add = (file: string | null | undefined) => { if (file) (guardConfigProtectionState.watched as Watched).files.set(foldCase(real(file)), shownAs(file)); };
     const addVariables = (file: string | null) => { if (file) { add(file); (guardConfigProtectionState.watched as Watched).listFiles.add(foldCase(real(file))); } };
-    add(path.join(guardConfigProtectionState.ROOT, '.claude', WATCHED_NAMES.settings));
-    add(path.join(guardConfigProtectionState.ROOT, '.claude', WATCHED_NAMES.local));
+    add(path.join(guardConfigProtectionState.ROOT, CLAUDE_DIR, WATCHED_NAMES.settings));
+    add(path.join(guardConfigProtectionState.ROOT, CLAUDE_DIR, WATCHED_NAMES.local));
     try { add(layout && layout.localSettingsFile(guardConfigProtectionState.ROOT)); } catch { /* no repository */ }
     // The files the reader reads, from the one layout function that names them (a session in a sub-folder reads its owning project's file). A list that comes back empty
     // (the function failed) falls back to the session folder's own file, so a failure never leaves the list unwatched.
@@ -292,16 +293,22 @@ export function watchList(): Array<{ w: string, kind: string }> {
 // ---- A JUDGE THAT THROWS (fail closed) ------------------------------------------------------------------------------------------
 // Every name a judge above keys on, built from that judge's own constant: the off-list key (its bare suffix too), each protective guard as
 // namedState reads it, disableAllHooks, enabledPlugins, the core's key named false, the auto-run key, a copied twin's hook path,
-// `claude plugin disable|uninstall|remove`, the names of the files settingsAt watches, and the outside allow list's key, variable and file.
+// `claude plugin(s) disable|uninstall|remove`, the names of the files settingsAt watches and of the folders they sit in (`.claude`, the data root's folder: a
+// copy, extract, move or removal of a folder lands or drops the files in it), every guard a copied twin can stand down, and the outside allow list's key, variable and file.
 const escaped = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const wordOf = (name: string): RegExp => new RegExp(`(?<![\\w-])${escaped(name)}(?![\\w-])`, 'i');
+// The data root's folder name, as the layout engine spells it (an absolute data path gives its last segment); none where the engine is absent.
+const DATA_FOLDER = (() => { try { return layout ? path.posix.basename(layout.dataRootOf().replace(/\\/g, '/')) : ''; } catch { return ''; } })();
+const ALLOW_NAMES: readonly RegExp[] = [ALLOW_NAMED, ...(VARIABLES_NAME ? [new RegExp(escaped(VARIABLES_NAME), 'i')] : []), ...(DATA_FOLDER ? [wordOf(DATA_FOLDER)] : [])];
 export const SWITCH_NAMES: readonly RegExp[] = [
   new RegExp(HOOKS_OFF_SUFFIX, 'i'),
-  ...PROTECTIVE_GUARDS.map((n) => new RegExp(`(?<![\\w-])${escaped(n)}(?:\\.js)?(?![\\w-])`, 'i')),
+  ...TWIN_GUARDED.map(wordOf),
   new RegExp(DISABLE_ALL_KEY), new RegExp(ENABLED_PLUGINS_KEY), new RegExp(CORE_FALSE_RE.source, 'i'), new RegExp(AUTO_RUN_KEY),
   new RegExp(TWIN_RE.source, 'i'),
-  new RegExp(`\\bplugin\\W+(?:${[...PLUGIN_OFF_VERBS].join('|')})\\b`, 'i'),
+  new RegExp(`\\bplugins?\\W+(?:${[...PLUGIN_OFF_VERBS].join('|')})\\b`, 'i'),
   ...Object.values(WATCHED_NAMES).map((n) => new RegExp(`(?<![\\w-])${escaped(n)}`, 'i')),
-  ALLOW_NAMED, ...(VARIABLES_NAME ? [new RegExp(escaped(VARIABLES_NAME), 'i')] : []),
+  wordOf(CLAUDE_DIR),
+  ...ALLOW_NAMES,
 ];
 // Every string a tool input holds, keys included, as the text the judges' own patterns read.
 const stringsOf = (value: unknown, out: string[] = []): string[] => {
@@ -309,12 +316,12 @@ const stringsOf = (value: unknown, out: string[] = []): string[] => {
   else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) { out.push(k); stringsOf(v, out); }
   return out;
 };
-// The watched file a tool input names, as its shown spelling, or null.
-function namedFile(ti: Record<string, unknown>): string | null {
-  for (const field of ['file_path', 'notebook_path', 'path', 'destination']) {
+// The watched file a tool input names, by its real path (so a link to one counts), or null.
+function namedFile(ti: Record<string, unknown>): WatchedFile | null {
+  for (const field of ['file_path', 'notebook_path', 'path', 'source', 'destination']) {
     const target = ti[field];
     if (typeof target !== 'string' || !target) continue;
-    try { const file = settingsAt(resolveIn(target)); if (file) return file.shown; } catch { /* the state is not set */ }
+    try { const file = settingsAt(resolveIn(target)); if (file) return file; } catch { /* the state is not set */ }
   }
   return null;
 }
@@ -326,8 +333,12 @@ export function judgeSwitch(payload: Payload, judge: () => Hit | null): Hit | nu
   const unread = (shown: string, named: string): Hit => ({ abs: shown, shown, added: [], twins: [], all: false, unread: `a call this hook could not judge, which names ${named}` });
   try {
     const input = payload.tool_input && typeof payload.tool_input === 'object' ? payload.tool_input as Record<string, unknown> : {};
-    const text = stringsOf(input).join('\n');
-    const found = SWITCH_NAMES.map((re) => re.exec(text)).find((m) => m !== null);
-    return found ? unread(namedFile(input) || found[0], found[0]) : null;
+    // The text as written, and for a shell tool as the shell reads it: the quotes of `sett''ings.json` and `"dis"able` are gone there.
+    const texts = [stringsOf(input).join('\n')];
+    if (shell && shell.isShellTool(payload.tool_name) && typeof input.command === 'string') texts.push(reader().shellWords(input.command).join(' '));
+    const file = namedFile(input);
+    const found = SWITCH_NAMES.map((re) => texts.map((text) => re.exec(text)).find((m) => m !== null)).find((m) => m);
+    if (file) return unread(file.shown, file.shown);
+    return found ? unread(found[0], found[0]) : null;
   } catch { return unread('the call', 'text this hook could not read'); }
 }
