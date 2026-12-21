@@ -99,15 +99,96 @@ export function dotenvOfText(text: string): Dotenv
     });
     return { values, bad };
 }
-// The position of a JSON.parse failure: V8's own '(line N column M)', else its 'position N' counted in the text, else 1:1.
+// The 1-based line and column of an offset in text.
+function posOf(text: string, offset: number): VariablesPos
+{
+    const before = text.slice(0, offset).split(/\r\n|\r|\n/);
+    return { line: before.length, column: (before[before.length - 1] as string).length + 1 };
+}
+const JSON_NUMBER = /-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/y;
+// The offset of the first syntax error in JSON text, or null for valid text. V8's 'Unexpected token' and 'Unexpected end' messages carry no
+// position, so jsonPosition finds it here. Never throws: a text nested past the stack (the one thing that can) answers null.
+function firstJsonError(text: string): number | null
+{
+    const n = text.length;
+    let i = 0;
+    const space = (): void => { while (i < n && (text[i] === ' ' || text[i] === '\t' || text[i] === '\n' || text[i] === '\r')) i++; };
+    // Each reader answers whether it read what it should; on a failure `i` is the offset of the error.
+    const string = (): boolean =>
+    {
+        i++;
+        while (i < n)
+        {
+            const code = text.charCodeAt(i);
+            if (code === 34) { i++; return true; }
+            if (code < 32) return false;
+            if (code !== 92) { i++; continue; }
+            const next = text[i + 1];
+            if (next === 'u')
+            {
+                for (let k = 2; k < 6; k++) if (!/[0-9a-fA-F]/.test(text[i + k] ?? '')) { i += k; return false; }
+                i += 6;
+            }
+            else if (next !== undefined && '"\\/bfnrt'.includes(next)) i += 2;
+            else { i++; return false; }
+        }
+        return false;
+    };
+    const value = (): boolean =>
+    {
+        const first = text[i];
+        if (first === '"') return string();
+        if (first === '{' || first === '[')
+        {
+            const close = first === '{' ? '}' : ']';
+            i++;
+            space();
+            if (text[i] === close) { i++; return true; }
+            for (;;)
+            {
+                space();
+                if (first === '{')
+                {
+                    if (text[i] !== '"' || !string()) return false;
+                    space();
+                    if (text[i] !== ':') return false;
+                    i++;
+                    space();
+                }
+                if (!value()) return false;
+                space();
+                if (text[i] === ',') { i++; continue; }
+                if (text[i] !== close) return false;
+                i++;
+                return true;
+            }
+        }
+        for (const word of ['true', 'false', 'null']) if (text.startsWith(word, i)) { i += word.length; return true; }
+        JSON_NUMBER.lastIndex = i;
+        const number = JSON_NUMBER.exec(text);
+        if (!number) return false;
+        i += number[0].length;
+        return true;
+    };
+    try
+    {
+        space();
+        if (!value()) return i;
+        space();
+        return i < n ? i : null;
+    }
+    catch { return null; }
+}
+// The position of a JSON.parse failure: V8's own '(line N column M)', else its 'position N' counted in the text, else the first error the text
+// holds (V8 names no position for an unexpected token or the end of the text), else 1:1.
 export function jsonPosition(text: string, message: string): VariablesPos
 {
     const at = message.match(/\(line (\d+) column (\d+)\)/);
     if (at) return { line: Number(at[1]), column: Number(at[2]) };
     const pos = message.match(/position (\d+)/);
-    if (!pos) return { line: 1, column: 1 };
-    const before = text.slice(0, Number(pos[1])).split(/\r\n|\r|\n/);
-    return { line: before.length, column: (before[before.length - 1] as string).length + 1 };
+    if (pos) return posOf(text, Number(pos[1]));
+    const found = firstJsonError(text);
+    return found === null ? { line: 1, column: 1 } : posOf(text, found);
 }
 // The text of a variables.json as an object: empty or whitespace-only text is no values (a user cleared the file); text that is not
 // a JSON object is malformed at the parse error's line and column (a non-object root at 1:1).

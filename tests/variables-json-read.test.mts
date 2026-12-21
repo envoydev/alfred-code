@@ -130,6 +130,25 @@ test('jsonPosition reads V8\'s line and column, else counts to its position, els
     assert.deepStrictEqual(variablesPart.jsonPosition('abc', 'something else'), { line: 1, column: 1 });
 });
 
+// Task 19 matrix M9: V8's 'Unexpected token' and 'Unexpected end' messages carry no position, so the reader finds the first error itself.
+// The real parser's own message is what the file got, so the cases run JSON.parse and name where the reader puts the error.
+test('a parse error whose message has no position is located by the reader, never put at 1:1', () =>
+{
+    const at = (text: string) => layout.parseVariablesJson(text).malformed;
+    assert.deepStrictEqual(at('{ "Agents": [ "claude", }'), { line: 1, column: 25 }, 'a stray comma in an array');
+    assert.deepStrictEqual(at('{\n  "a": 1,\n  "b": [1,\n}'), { line: 4, column: 1 }, 'a bracket closed with a brace, on line 4');
+    assert.deepStrictEqual(at('{"a":'), { line: 1, column: 6 }, 'the end of the text');
+    assert.deepStrictEqual(at('{\r\n"a": 1\r\n"b": 2}'), { line: 3, column: 1 }, 'a missing comma, CRLF line ends');
+    assert.deepStrictEqual(at('{"a": tru}'), { line: 1, column: 7 }, 'a broken literal');
+    assert.deepStrictEqual(at('{"a": 01}'), { line: 1, column: 8 }, 'a number with a leading zero');
+    assert.deepStrictEqual(at('{"a": "x\ty"}'), { line: 1, column: 9 }, 'a raw tab in a string');
+    assert.deepStrictEqual(at('{"a": 1} x'), { line: 1, column: 10 }, 'text after the object');
+    assert.deepStrictEqual(at('[1, 2]'), { line: 1, column: 1 }, 'a non-object root');
+    assert.strictEqual(at('{"a": [1, {"b": "\\u00e9\\n"}], "c": -1.5e3}'), null, 'valid text is no error');
+    assert.deepStrictEqual(at('{ "a": 1,\n}'), { line: 2, column: 1 }, 'a position V8 gives is kept');
+    assert.doesNotThrow(() => at(`{"a": ${'['.repeat(400000)}`), 'a text nested past the stack never throws out of the reader');
+});
+
 test('an old .variables reads through the dotenv reader', () =>
 {
     const dir = dataDir({ '.variables': `${K('SCORING_ROUNDS')}=5\nnot a pair\n` });
