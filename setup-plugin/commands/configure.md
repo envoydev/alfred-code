@@ -290,7 +290,7 @@ walk.md's Plugins layer, the plugin-settings ask included - applied at step 11a.
 ## 8. Environment - the stack env values (when picked)
 
 The values come from the snapshot's `$TMP/repo/meta/environment.json` - the ONE list of what this release owns, each kept in the project's `<data root>/variables.json`, under its PascalCase key (`DocsVersioning` for `ALFRED_CODE_DOCS_VERSIONING`; `ALFRED_CODE_HOOKS_OFF` stays in the `env` of `.claude/settings.local.json`, the stack's settings file at every scope; a key
-that file also holds is read from, and written back to, it, since it applies over `variables.json`). Run ONE call, paste its output as it is, and ask what it prints - never assume a default:
+that file also holds under its env name is read from, and written back to, it, since it applies over `variables.json`). Run ONE call, paste its output as it is, and ask what it prints - never assume a default:
 
 ```bash
 node "$TMP/repo/scripts/variables.js" env --root . --catalog "$TMP/repo/meta/environment.json" --migrations "$TMP/repo/meta/migrations.json" --for configure

@@ -2763,8 +2763,9 @@ test('the walk names variables.json, never .variables', () =>
         const lines = fs.readFileSync(path.join(PLUGIN_DIR, rel), 'utf8').split('\n');
         lines.forEach((line, index) =>
         {
-            if (line.includes('.variables.bak') || line.includes('the old variables file (.variables)')) return;
-            assert.ok(!pattern.test(line), `${rel}:${index + 1} names .variables: ${line.slice(0, 120)}`);
+            // The exempt phrases are cut out first, so a stray name on the same line still fails.
+            const rest = line.replaceAll('the old variables file (.variables)', '').replaceAll('.variables.bak', '');
+            assert.ok(!pattern.test(rest), `${rel}:${index + 1} names .variables: ${line.slice(0, 120)}`);
         });
     }
     for (const rel of ['references/agents-ask.md', 'references/init-install.md', 'commands/configure.md'])

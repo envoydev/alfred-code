@@ -230,7 +230,7 @@ mode stays on until its `off` command or the session ends; each prompt shows `Mo
 The 2.x `--auto-mode` flag and the `--mode-auto-run-on` family of 3.0 to 3.10 are gone - each prints a pointer to the
 commands.
 
-The defaults live in `.alfred/.variables`. Set them once at the root in `/alfred-code:configure` (Environment area);
+The defaults live in `.alfred/variables.json`. Set them once at the root in `/alfred-code:configure` (Environment area);
 the children read them through the workspace unless they set their own:
 
 | Key | Default | Means |
@@ -253,7 +253,7 @@ call: `ALFRED_CODE_UNATTENDED=1 claude -p "/alfred-code:update" --permission-mod
 
 In each project: `/alfred-code:status` (version, plugin health, the values and where each came from, a child's
 `docs:` and `memory:` lines from the root), `claude mcp list` (only the servers you chose), and `/plugin` (one mod
-active). Then commit `.claude/` and `.alfred/.variables`; at `local` scope `.variables` stays out of git by design.
+active). Then commit `.claude/` and `.alfred/variables.json`; at `local` scope `variables.json` stays out of git by design.
 
 ## Updating in place instead
 

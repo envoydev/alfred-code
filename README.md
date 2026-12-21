@@ -179,7 +179,7 @@ you set one by hand:
 
 | File | What goes there | In git? |
 | --- | --- | --- |
-| `.alfred/.variables` | the stack's values, one `KEY=value` per line - e.g. `ALFRED_CODE_INSTRUMENT=1` (record tool use), `ALFRED_CODE_DOCS_VERSIONING=git` (commit the docs), `ALFRED_CODE_WORKSPACE=0` (no workspace) | at `project` scope |
+| `.alfred/variables.json` | the stack's values, one key per value, in PascalCase - e.g. `"Instrument": "1"` (record tool use), `"DocsVersioning": "git"` (commit the docs), `"Workspace": "0"` (no workspace); a list key is an array | at `project` scope |
 | `.claude/settings.local.json`, its `env` | `ALFRED_CODE_HOOKS_OFF` (guards switched off), `ALFRED_CODE_ALLOW_WRITE_OUTSIDE` (trees a write may reach), and the mode keys the [mode commands](#modes) write | never |
 | `.alfred/agents.json` | a seat's model for this project: `{ "claude": { "agents": { "aspnet-verifier": { "model": "opus" } } } }` - `sonnet`, `opus`, `haiku` or `fable` | your choice - the installer never writes it |
 | `.alfred/workspace.json` | in a project below a workspace root, what it should not take from the root: `{ "ignore": { "rules": ["csharp-conventions"] } }` | at `project` scope |
@@ -231,7 +231,7 @@ A folder of several projects can share one install's skills, rules, hooks and se
 - In a project below, install with `--scope local` (or `user`): `--scope project` writes the core into the child's committed `.claude/settings.json`.
 - Unattended, init runs only its second (bootstrap) phase: install in an interactive session and restart first, then run `ALFRED_CODE_UNATTENDED=1 claude -p "/alfred-code:init" --permission-mode auto` - print mode without a permission mode refuses every Bash call.
 - Before a project joins, its first session can ask 'allow external imports?' for the root's awareness rule. 'No' is safe: after the join that rule is excluded there.
-- A joined project keeps only its own values in `.alfred/.variables`; the rest it reads from the root. A skill or seat it picks is kept once, in the root's `.alfred/stack/`.
+- A joined project keeps only its own values in `.alfred/variables.json`; the rest it reads from the root. A skill or seat it picks is kept once, in the root's `.alfred/stack/`.
 - A session may write anywhere in the workspace without asking; past it, the main session asks and a subagent is refused.
 - A session started at the root gets a project's own rules and docs the first time it touches a file there, and its start names each project's instructions and rule files.
 - To keep a project below the root out of the workspace, mark it ignored in `/alfred-code:configure` (the workspace role): it keeps what it had and stands alone.
@@ -285,11 +285,11 @@ Or run `/alfred-code:configure` and it writes the key for you.
 <summary><strong>Project, local or user scope?</strong></summary>
 
 - **local** (the default) - the plugin is enabled for you alone, and `git status` shows nothing of the stack's.
-- **project** - the plugin is enabled for everyone who clones the project, and `.alfred/.variables` and the copies are tracked in git.
+- **project** - the plugin is enabled for everyone who clones the project, and `.alfred/variables.json` and the copies are tracked in git.
 - **user** - the plugins are enabled for your whole account. The copies and the stamp still live in the project.
 
 The stack writes its settings to `.claude/settings.local.json`, which never leaves your machine. A teammate who clones
-the project gets the plugin (at project scope), the tracked `.variables` and the copies under `.claude/`, and none of
+the project gets the plugin (at project scope), the tracked `variables.json` and the copies under `.claude/`, and none of
 the stack's settings - no deny rows, no hook switches. Their first `/alfred-code:update` writes the
 deny rows and the seeded keys into their own local file. Where the hooks ride the plugin (the
 default), the hooks your team switched off (`ALFRED_CODE_HOOKS_OFF`) are recorded in no tracked file, so they run for
