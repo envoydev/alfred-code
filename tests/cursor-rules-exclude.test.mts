@@ -47,6 +47,23 @@ test('exclude: want [a, b] adds two pairs and git status hides the files', () =>
     assert.strictEqual(git(root, 'status', '--porcelain', '-uall').includes('.cursor'), false);
 });
 
+// Review M5: a linked worktree shares the main checkout's exclude file, so its run neither takes the main's pairs out nor adds its own.
+test('exclude: a linked worktree reads and writes none of the shared exclude file', () =>
+{
+    const root = make();
+    git(root, 'commit', '-q', '--allow-empty', '-m', 'x');
+    sync(root, ['a', 'b']);
+    const before = readExclude(root);
+    const wt = path.join(TMP, `wt-${seq++}`);
+    git(root, 'worktree', 'add', '-q', wt);
+    const real = fs.realpathSync.native(wt);
+    assert.deepStrictEqual(sync(real, []), []);
+    assert.deepStrictEqual(sync(real, ['c']), []);
+    assert.strictEqual(readExclude(root), before);
+    assert.strictEqual(ownExcludes({ projectRoot: real, rt }), null);
+    assert.deepStrictEqual(ownExcludes({ projectRoot: root, rt }), ['a', 'b']);
+});
+
 test('exclude: a second sync with the same want changes nothing', () =>
 {
     const root = make();

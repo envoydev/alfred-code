@@ -82,6 +82,7 @@ export const GIT_ARGS = {
     inside: ['rev-parse', '--is-inside-work-tree'],
     exclude: ['rev-parse', '--git-path', 'info/exclude'],
     prefix: ['rev-parse', '--show-prefix'],
+    dirs: ['rev-parse', '--git-dir', '--git-common-dir'],
 } as const;
 // A character that cannot sit in one exclude line.
 export const CONTROL_CHARACTER = /[\u0000-\u001f\u007f]/;

@@ -40,6 +40,12 @@ function locate(projectRoot: string, rt: Runtime): Located
     const inside = ask(rt, root, GIT_ARGS.inside, { timeout: GIT_TIMEOUT_MS });
     if (!inside.ok) return inside.answered ? { skip: true } : { fail: inside.why };
     if (inside.out.trim() !== 'true') return { skip: true };
+    // A linked worktree shares the main checkout's exclude file, whose pairs the main's run owns: skip, as for no repository.
+    const dirs = ask(rt, root, GIT_ARGS.dirs, { timeout: GIT_TIMEOUT_MS });
+    if (!dirs.ok) return { fail: dirs.why };
+    const [gitDir, commonDir] = dirs.out.split(/\r?\n/);
+    if (!gitDir || !commonDir) return { fail: 'git gave no repository folder' };
+    if (path.resolve(root, gitDir) !== path.resolve(root, commonDir)) return { skip: true };
     const exclude = ask(rt, root, GIT_ARGS.exclude, { timeout: GIT_TIMEOUT_MS });
     if (!exclude.ok) return { fail: exclude.why };
     const prefix = ask(rt, root, GIT_ARGS.prefix, { timeout: GIT_TIMEOUT_MS });
