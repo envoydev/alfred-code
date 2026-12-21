@@ -1621,6 +1621,17 @@ test('check 74: each exemption holds only in its home file and full line shape',
     assert.deepStrictEqual(of('scripts/install/x.mts', "const bak = '.variables.bak';\n"), [], 'the backup name passes anywhere');
 });
 
+test('check 74: a backup name on a line does not hide the old name beside it or one derived from it', () => {
+    const of = (text: string) => lintOldVariablesName([{ file: 'scripts/install/x.mts', text }]).length;
+    assert.strictEqual(of("path.join(d,'.variables'); path.join(d,'.variables.bak')\n"), 1, 'the old name beside a backup name');
+    assert.strictEqual(of("path.join(d,'.variables.bak'); path.join(d,'.variables')\n"), 1, 'the same, backup first');
+    assert.strictEqual(of("'.variables.bak'.slice(0,-4)\n"), 1, 'the old name cut out of the backup name');
+    assert.strictEqual(of('`${d}/.variables.bak`.replace(/\\.bak$/, \'\')\n'), 1, 'a replace on the backup name');
+    assert.strictEqual(of("path.join(d,'.variables.bak.1')\n"), 0, 'a numbered backup alone');
+    assert.strictEqual(of("const bak = path.join(d, '.variables.bak'); if (fs.existsSync(bak)) fs.copyFileSync(bak, out);\n"), 0, 'a backup-only line');
+    assert.strictEqual(of("// the update keeps .variables.bak and .variables.bak.1 beside the file\n"), 0, 'a backup-only comment');
+});
+
 test('check 74: checks-4.mts holds no exemption - its own source lints clean and any stray name there is judged', () => {
     const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts/lint-skills/checks-4.mts'), 'utf8');
     assert.deepStrictEqual(lintOldVariablesName([{ file: 'scripts/lint-skills/checks-4.mts', text: src }]), [], 'no line of the check spells the old name');

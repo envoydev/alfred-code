@@ -104,7 +104,9 @@ export function lintOldLocations(files: TextFile[]): string[]
 // and OLD_VARIABLES_LEDGER (layout-variables.mts re-exports them), and a string, template, regex or comment elsewhere
 // in code that spells the old name sends a reader to a file the update renamed. Each exemption holds for one file and one
 // full line shape: the two definitions in layout-variables-json.mts and the ledger label stamp-ledger.mts defines itself
-// (the session hooks load it standalone). A line naming the backup passes anywhere. A test is out of scope; the docs
+// (the session hooks load it standalone). The backup name, with its optional number, is stripped from a line before it is
+// matched, so a line that names only the backup passes anywhere, a stray name beside it fails, and so does a backup
+// name cut back to the old one (a slice, replace or split on it). A test is out of scope; the docs
 // twin is check 74b. This file spells the old name in no line, so it needs no exemption of its own and a stray name here
 // is judged like any other. The regexes are built from DOT_OLD, assembled from parts the way check 57 does for the 1.x
 // name (OLD, check 57 above): the technique only keeps this file's own lines clean, it is no way past the check.
@@ -114,7 +116,8 @@ const OLD_VARIABLES_EXEMPT: Readonly<Record<string, RegExp>> = {
     'stack/hooks/layout-variables-json.mts': new RegExp(`^export const OLD_VARIABLES_(?:FILE|LEDGER) = '${DOT_OLD}';$`),
     'scripts/install/stamp-ledger.mts': new RegExp(`^const OLD_VARIABLES_LEDGER = '${DOT_OLD}';$`),
 };
-const OLD_VARIABLES_BACKUP = new RegExp(`${DOT_OLD}\\.bak`);
+const OLD_VARIABLES_BACKUP = new RegExp(`${DOT_OLD}\\.bak(?:\\.\\d+)?(?!\\w)`, 'g');
+const OLD_VARIABLES_BACKUP_CUT = new RegExp(`${DOT_OLD}\\.bak(?:\\.\\d+)?['"\`)\\]]{0,3}\\.(?:slice|substring|substr|replace|replaceAll|split)\\(`);
 // One file the check does not read at all, by exact path. stack/hooks/secret-chain.mts line 19 still names the old
 // file, and the house rule is that no run opens, reads or edits a secret file, so the user rewords that line. When
 // they have, drop this entry and the Set (and its test).
@@ -129,7 +132,8 @@ export function lintOldVariablesName(files: TextFile[]): string[]
         String(text).split('\n').forEach((line, i) =>
         {
             if (!OLD_VARIABLES_NAME.test(line)) return;
-            if (OLD_VARIABLES_BACKUP.test(line) || exempt?.test(line.replace(/\r$/, ''))) return;
+            if (exempt?.test(line.replace(/\r$/, ''))) return;
+            if (!OLD_VARIABLES_NAME.test(line.replace(OLD_VARIABLES_BACKUP, ' ')) && !OLD_VARIABLES_BACKUP_CUT.test(line)) return;
             out.push(`${file}:${i + 1} names the old variables file - use VARIABLES_FILE / OLD_VARIABLES_FILE from layout-variables.mts (check 74)`);
         });
     }
