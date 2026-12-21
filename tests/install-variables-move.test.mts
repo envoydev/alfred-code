@@ -962,3 +962,21 @@ for (const scope of ['local', 'project'])
         assert.match(itemAt(outs, 1), /not valid JSON \(line \d+, column \d+\)/);
     });
 }
+
+// Task 19 fix round 3: the lines that name variables.json are held until the write is known, and a write that happened prints them where they always stood -
+// the seeded rows first, the hook switch-off row last (as before the hold, 3.28.0 and the commit before it).
+for (const scope of ['project', 'local'])
+{
+    test(`a fresh install at ${scope} scope prints its env lines in the order they always had`, POSIX_ONLY, () =>
+    {
+        const { out } = seedRun('install', SEL, { plugins: PLUGINS, args: ['--scope', scope] });
+        const lines = out.split('\n').filter((l) => / env: /.test(l)).map((l) => l.replace(/^==> +/, '').trim());
+        const seeded = ['ALFRED_CODE_INSTRUMENT seeded (0)', 'ALFRED_CODE_CORRECTION_NUDGE seeded (log)', 'ALFRED_CODE_TURN_CHECK seeded (0)', 'ALFRED_CODE_SCORING seeded (1)',
+            'ALFRED_CODE_SCORING_LEVEL seeded (80)', 'ALFRED_CODE_SCORING_OUTPUTS seeded (designer-plan)', 'ALFRED_CODE_SCORING_ROUNDS seeded (3)', 'ALFRED_CODE_HISTORY seeded (3)',
+            'ALFRED_CODE_CONTEXT_WINDOW_FOR_1M seeded (400000)', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_300K seeded (280000)', 'ALFRED_CODE_CONTEXT_WINDOW_FOR_200K seeded (180000)',
+            'ALFRED_CODE_CONTEXT_WINDOW_DEFAULT seeded (180000)', 'ALFRED_CODE_MAXIMUM_RUN_AGENTS seeded (5)', 'ALFRED_CODE_MEMORY seeded (default)',
+            'ALFRED_CODE_FRESH_SESSION_AFTER_HOURS seeded (cache)', `ALFRED_CODE_DOCS_VERSIONING seeded (${scope === 'local' ? 'local' : 'git'})`].map((l) => `variables.json env: ${l}`);
+        assert.deepStrictEqual(lines.slice(0, -1), seeded, lines.join('\n'));
+        assert.strictEqual(lines[lines.length - 1], 'settings.local.json env: ALFRED_CODE_HOOKS_OFF seeded (empty - every hook runs)');
+    });
+}

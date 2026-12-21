@@ -194,12 +194,14 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     // A mode is never seeded into the file it is typed in: with no variables.json to take a seed, the mode keys get none here.
     const childSeeds: ((key: string) => boolean) | null = ctx.childEnv ? (key) => childSeedsOf(ctx, key) : null;
     const noModeSeed = ctx.label === 'settings.local.json' && !ctx.vars;
-    // The lines naming variables.json (a key seeded, renamed or moved into it) are held until the write is known: a write that did not happen draws none.
-    const heldLines: string[] = [];
+    // Every line from here to the move is held, in order, and printed after the move: the lines naming variables.json (a key seeded, renamed or moved into it) are
+    // dropped when the write did not happen, and every other line keeps the place it always had.
+    const realLog = ctx.log;
+    const heldOut: Array<[string, boolean]> = [];
     const varsLine = ctx.vars && variablesFile ? `  ${path.basename(variablesFile)} env:` : null;
-    const envLog: Log = varsLine ? (line: string) => { if (line.startsWith(varsLine)) heldLines.push(line); else ctx.log(line); } : ctx.log;
+    if (varsLine) ctx.log = (line: string) => { heldOut.push([line, line.startsWith(varsLine)]); };
     if (applyEnv((ctx.data.env ??= {}), { catalog: ctx.catalog, migrations: ctx.migrations, docsVersioning: ctx.docsVersioning, docsPath, autoCompact, memory: ctx.memory, agents: ctx.agents, hooksOff, hooksAnswered, hooksOffInputs: hooksOffInputs ? { ...hooksOffInputs, hashOf: valueHash } : null,
-        renamedHooks: (renamed && renamed.hooks) || {}, inherited: ctx.inheritedEnv, overlay: ctx.overlay, log: envLog, label: ctx.label, overlayLabel: ctx.label, stackWrote: (fileLabel: string, key: string, value: unknown) => stackWrote(ctx, fileLabel, key, value),
+        renamedHooks: (renamed && renamed.hooks) || {}, inherited: ctx.inheritedEnv, overlay: ctx.overlay, log: ctx.log, label: ctx.label, overlayLabel: ctx.label, stackWrote: (fileLabel: string, key: string, value: unknown) => stackWrote(ctx, fileLabel, key, value),
         seeds: childSeeds || noModeSeed ? (key) => (!childSeeds || childSeeds(key)) && !(noModeSeed && MODE_KEYS.includes(key)) : null, seedLabel: ctx.vars ? (key) => (ctx.MOVED.has(key) || Object.hasOwn(fileValues, key) ? path.basename(variablesFile!) : ctx.label) : null,
         chain: ctx.childEnv && ctx.childEnv.linked ? { values: ctx.memberEnv, ignored: ctx.childEnv.ignored || [] } : null }) && !ctx.vars) ctx.changed = true;
     // The seats route (`--seats-route`): written into this file's env, never removed, and ledgered by `writtenNow` below.
@@ -256,7 +258,8 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     const outcome = { unwritten: false };
     const moved = ctx.vars && variablesFile ? moveVariables({ vars: ctx.vars, file: variablesFile, env: ctx.data.env, fileValues, MOVED: ctx.MOVED, catalog: ctx.catalog, managedEnv, label: ctx.label, log: ctx.log,
         heldKeys, wait: keepOwn, refuseTracked: !keepOwn, outcome }) : [];
-    if (!outcome.unwritten) for (const line of heldLines) ctx.log(line);
+    ctx.log = realLog;
+    for (const [line, named] of heldOut) if (!named || !outcome.unwritten) realLog(line);
     // The override goes back as it was typed, in its place, with no ledger row; a key the env pass renamed goes last.
     const envNow = ctx.data.env ?? {};
     const placed = own && settingsEnvBefore !== null ? Object.keys(JSON.parse(settingsEnvBefore)).filter((k) => k in own || k in envNow) : [];
