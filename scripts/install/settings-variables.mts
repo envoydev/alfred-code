@@ -37,19 +37,21 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
     if (done.why && outcome) outcome.unwritten = true;
     // A malformed variables.json is never written over: one sentence says what is wrong with it and where, never 'not writable'.
     const at = done.why === 'malformed' ? vars.read(wrote).malformed : null;
-    const malformed = `  !! variables: ${rel} is not valid JSON${at ? ` (line ${at.line}, column ${at.column})` : ''} - fix it; nothing was changed.`;
-    const unwritable = (rest: string): string => (done.why === 'malformed' ? malformed : `  !! variables: ${rel} ${done.why === 'locked' ? 'is locked by another run' : 'is not writable'} - ${rest}`);
+    const malformed = (rest: string): string => `  !! variables: ${rel} is not valid JSON${at ? ` (line ${at.line}, column ${at.column})` : ''} - fix it; the file is left as it is${rest ? ` and ${rest}` : ''}.`;
+    const unwritable = (rest: string): string => `  !! variables: ${rel} ${done.why === 'locked' ? 'is locked by another run' : 'is not writable'} - ${rest}`;
     // R098 (burn-down 2026-11-04): a lock another run holds passes; only the keys this file already held stay in it, and the
     // rest wait for the next run - keeping every key had seeded all of them into the settings file. A file that cannot be
     // written keeps every key here, its one home - unless the run `wait`s (the local file at project and user scope, Ruling 12).
-    if (done.why === 'locked' || (wait && done.why))
+    // A malformed file always waits, at every scope: a default kept in settings.local.json would outrank the user's value in the file once it is fixed.
+    if (done.why === 'locked' || done.why === 'malformed' || (wait && done.why))
     {
         const waiting = Object.keys(want).filter((key) => !heldKeys.has(key));
         for (const key of waiting) { delete env[key]; if (managedEnv[label]) delete managedEnv[label][key]; }
         const kept = Object.keys(want).filter((key) => heldKeys.has(key));
+        const keptText = kept.length ? `${kept.join(', ')} stay in ${label}` : '';
         if (done.why === 'held-elsewhere') log(heldElsewhereLine(rel));
-        else log(unwritable(`nothing moved; ${kept.length
-            ? `${kept.join(', ')} stay in ${label}, ` : ''}${waiting.length} key(s) wait for the next update - run it again`));
+        else if (done.why === 'malformed') log(malformed([keptText, waiting.length ? `${waiting.length} key(s) wait for the next update` : ''].filter(Boolean).join(' and ')));
+        else log(unwritable(`nothing moved; ${kept.length ? `${keptText}, ` : ''}${waiting.length} key(s) wait for the next update - run it again`));
         return [];
     }
     if (done.why === 'tracked')

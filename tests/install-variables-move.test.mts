@@ -899,8 +899,8 @@ for (const scope of ['project', 'local'])
         const out = itemAt(outs, 1);
         assert.strictEqual(itemAt(codes, 1), 0);
         assert.strictEqual(itemAt(steps, 1).text, bad, 'variables.json is byte for byte what the user wrote');
-        assert.match(out, /^ *(==> +)?!! variables: \.alfred\/variables\.json is not valid JSON \(line 1, column 25\) - fix it; nothing was changed\.$/m, out);
-        assert.doesNotMatch(out, /variables\.json is not writable|nothing was written|nothing moved/, out);
+        assert.match(out, /^ *(==> +)?!! variables: \.alfred\/variables\.json is not valid JSON \(line 1, column 25\) - fix it; the file is left as it is and \d+ key\(s\) wait for the next update\.$/m, out);
+        assert.doesNotMatch(out, /variables\.json is not writable|nothing was written|nothing moved|nothing was changed/, out);
         assert.doesNotMatch(out, /variables\.json env:/, `no seeded or moved line for a file that was not written:\n${out}`);
         assert.match(itemAt(steps, 1).stamp, /^action: update$/m, 'the other layers are written');
     });
@@ -925,3 +925,40 @@ test('an unwritable variables.json draws one line and no seeded line', { skip: p
     assert.doesNotMatch(out, /variables\.json env:/, `no seeded or moved line for a file that was not written:\n${out}`);
     assert.ok(itemAt(steps, 1).text.includes('"History"'), 'the file is the one the install wrote');
 });
+
+// Task 19 fix round 3. A variables.json the user broke by hand and then fixed must come back exactly as it was: the update over the broken file writes nothing, keeps no
+// stack default in settings.local.json (which outranks the own file, so the next update would move it over the user's value), and keeps the stamp's variables.json rows.
+const stampRowsOf = (stamp: string, key: string): string[] => (stamp.split('\n').find((l) => l.startsWith(`${key}: `)) ?? '').slice(key.length + 2).split(',').filter(Boolean);
+for (const scope of ['local', 'project'])
+{
+    test(`a variables.json broken by hand, then fixed, keeps the user's value and the stamp's rows at ${scope} scope`, POSIX_ONLY, () =>
+    {
+        let good = '';
+        const { steps, outs } = seedRun(['install', 'update', 'update'], SEL, {
+            plugins: PLUGINS, args: [['--scope', scope], ['--scope', scope, '--installed-only'], ['--scope', scope, '--installed-only']],
+            each: (repo, i) =>
+            {
+                const file = path.join(repo, '.alfred', 'variables.json');
+                if (i === 0)
+                {
+                    const data = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+                    data.History = '9';
+                    good = `${JSON.stringify(data, null, 2)}\n`;
+                    fs.writeFileSync(file, good.replace('"History": "9"', '"History": "9",,'));
+                }
+                if (i === 1) fs.writeFileSync(file, good);
+                const local = json(path.join(repo, '.claude', 'settings.local.json')) as SettingsFile | null;
+                return { vars: fs.readFileSync(file, 'utf8'), env: local?.env ?? {}, rows: stampRowsOf(fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8'), 'managed-env').sort() };
+            },
+        });
+        const [fresh, broken, fixed] = steps as { vars: string, env: Record<string, string>, rows: string[] }[];
+        assert.ok(fresh!.rows.filter((r) => r.startsWith('variables.json:')).length > 5, 'the install ledgers its rows under variables.json');
+        assert.deepStrictEqual(Object.keys(broken!.env).filter((k) => k !== 'ALFRED_CODE_HOOKS_OFF'), [], `no stack default is kept in settings.local.json while variables.json is broken: ${JSON.stringify(broken!.env)}`);
+        assert.deepStrictEqual(broken!.rows, fresh!.rows, 'the stamp keeps its variables.json rows while the file cannot be read');
+        // The user's own History=9 is no stack seed any more (its row held the seed's hash), so the run after the fix lets that one row go, as it would with no break at all.
+        assert.deepStrictEqual(fixed!.rows, fresh!.rows.filter((r) => !r.startsWith('variables.json:ALFRED_CODE_HISTORY=')), 'and after the fix every row but the user\'s own value stays');
+        assert.strictEqual((JSON.parse(fixed!.vars) as Record<string, string>).History, '9', `the user's History survives: ${itemAt(outs, 2)}`);
+        assert.deepStrictEqual(Object.keys(fixed!.env).filter((k) => k !== 'ALFRED_CODE_HOOKS_OFF'), [], 'and no default shadows it');
+        assert.match(itemAt(outs, 1), /not valid JSON \(line \d+, column \d+\)/);
+    });
+}
