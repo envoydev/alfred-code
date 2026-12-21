@@ -102,6 +102,7 @@
       "default": "designer-plan",
       "renamed_from": "ALFRED_CODE_SCORER_OUTPUTS",
       "ask": false,
+      "list": true,
       "what": "mode-output-scoring: a csv of the automatic outputs to grade - `designer-plan`, `root-cause`, `inline-plan`. `designer-plan` (the seed) grades plan files only, the output the scoring measurably improved; unset, empty or a list naming none of the three reads as the seed - list all three names to grade every output; a name outside them is ignored with one ledger row. The outputs graded only through a typed stack (an explainer answer, a ticket, an upgrade plan, a pick, a custom output) take no part in this list.",
       "validate": {
         "type": "csv",
@@ -294,6 +295,7 @@
       "key": "ALFRED_CODE_AGENTS",
       "default": "",
       "ask": false,
+      "list": true,
       "seed": false,
       "flag": "--agents",
       "what": "which agents this project serves: `claude`, `cursor` or `claude,cursor`, in that spelling and order, no spaces. Absent or empty reads `claude,cursor` (both, today's behaviour); any other text is malformed and the installer refuses it, naming the three values. Set by the guided commands' one ask and `--agents <list>` on `alfred-code.js install|update`, which wins over the saved value. A choice that leaves Cursor out skips the `.cursor` folder and its `.gitignore`; one that leaves Claude Code out skips Claude Code's own tuning (the compaction keys, the native rule copies, the status line). Cursor-only still installs the `.claude` files, since Cursor reads them.",

@@ -15,7 +15,7 @@ import { putWorkspace } from './workspace-fixture.mts';
 
 const require = createRequire(import.meta.url);
 isolateHookSuite();
-type CatalogRow = { key: string, default?: unknown };
+type CatalogRow = { key: string, default?: unknown, list?: boolean };
 
 const ROOT = path.join(import.meta.dirname, '..');
 const HOOKS = path.join(ROOT, 'stack', 'hooks');
@@ -113,6 +113,27 @@ test('VARIABLE_KEYS equals the catalog minus the hook switch-offs and the auto-r
 {
     const catalog = (JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')) as { env: CatalogRow[] }).env.map((r) => r.key).filter((k) => k !== K('HOOKS_OFF') && k !== K('AUTO_RUN'));
     assert.deepStrictEqual([...layout.VARIABLE_KEYS].sort(), catalog.sort());
+});
+
+const environment = JSON.parse(fs.readFileSync(new URL('../meta/environment.json', import.meta.url), 'utf8')) as { env: CatalogRow[] };
+test('VARIABLE_JSON_NAMES maps every catalog key by the rule', () =>
+{
+    assert.deepStrictEqual(Object.keys(layout.VARIABLE_JSON_NAMES).sort(), [...layout.VARIABLE_KEYS].sort());
+    for (const key of layout.VARIABLE_KEYS) assert.strictEqual(layout.VARIABLE_JSON_NAMES[key], layout.jsonNameOf(key), key);
+    assert.strictEqual(layout.jsonNameOf('ALFRED_CODE_CONTEXT_WINDOW_FOR_1M'), 'ContextWindowFor1M');
+    assert.strictEqual(layout.jsonNameOf('ALFRED_CODE_CONTEXT_WINDOW_FOR_300K'), 'ContextWindowFor300K');
+    assert.strictEqual(layout.jsonNameOf('ALFRED_CODE_MAXIMUM_RUN_AGENTS'), 'MaximumRunAgents');
+    assert.strictEqual(layout.VARIABLE_JSON_NAMES.ALFRED_CODE_AGENTS, 'Agents');
+    assert.strictEqual(layout.VARIABLE_JSON_NAMES.ALFRED_CODE_PLAN_PAGE, 'PlanPage');
+    assert.strictEqual(Object.keys(layout.VARIABLE_JSON_NAMES).length, 27);
+    assert.ok(Object.isFrozen(layout.VARIABLE_JSON_NAMES));
+    assert.strictEqual(layout.envNameOf('ScoringRounds'), 'ALFRED_CODE_SCORING_ROUNDS');
+    assert.strictEqual(layout.envNameOf('scoringRounds'), undefined);
+});
+test('LIST_KEYS equals the catalog rows marked list', () =>
+{
+    assert.deepStrictEqual([...layout.LIST_KEYS].sort(), environment.env.filter((r) => r.list === true).map((r) => r.key).sort());
+    assert.deepStrictEqual([...layout.LIST_KEYS], ['ALFRED_CODE_AGENTS', 'ALFRED_CODE_SCORING_OUTPUTS']);
 });
 
 const pick = (r: layout.AgentsRead) => ({ value: r.value, claude: r.claude, cursor: r.cursor, saved: r.saved, error: r.error });

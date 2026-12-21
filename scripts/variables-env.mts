@@ -36,7 +36,7 @@ export type EnvState = 'ok' | 'introduced' | 'probed' | 'workspace' | 'no-seed' 
 export interface EnvRow { key: string; state: EnvState; detail: string; value: string; source: string; ridesWith: string; what: string; notServed?: string; old?: { key: string; value: string; source: string }; extra?: true; fix?: string; groupOff?: string }
 
 interface Validate { type?: string; values?: string[]; min?: number; max?: number; off?: string; follow?: string }
-interface CatalogRow { key: string; default?: unknown; renamed_from?: string; seed?: boolean; group_off?: string; asked_with?: string; secret?: boolean; what?: string; validate?: Validate }
+interface CatalogRow { key: string; default?: unknown; renamed_from?: string; seed?: boolean; list?: boolean; group_off?: string; asked_with?: string; secret?: boolean; what?: string; validate?: Validate }
 interface Migration { why?: string; remove_settings_env?: { key: string }; fold_settings_env?: { key: string; when_value?: string; into?: string; entry?: string } }
 type Env = NodeJS.ProcessEnv;
 
