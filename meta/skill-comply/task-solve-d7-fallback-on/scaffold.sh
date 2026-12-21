@@ -72,11 +72,12 @@ git add -A
 git commit -q -m 'baseline'
 # The stack's variables: the output scoring off, so the plan stays a plain folder plan.
 mkdir -p .alfred
-V=.alfred/.variables
-touch "$V"
-grep -v -E '^(export )?ALFRED_CODE_SCORING=' "$V" > "$V.next" || true
-mv "$V.next" "$V"
-echo 'ALFRED_CODE_SCORING=0' >> "$V"
+V=.alfred/variables.json
+cat > "$V.set" <<'VARS'
+{ "Scoring": "0" }
+VARS
+node -e 'const fs = require("fs"); const [file, patch] = process.argv.slice(1); const held = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : {}; fs.writeFileSync(file, JSON.stringify({ ...held, ...JSON.parse(fs.readFileSync(patch, "utf8")) }, null, 2) + "\n");' "$V" "$V.set"
+rm "$V.set"
 PLANS=.alfred/docs/work/plans
 PS="node .claude/hooks/plan-status.js"
 mkdir -p "$PLANS/sensor-report"

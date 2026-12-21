@@ -16,7 +16,7 @@ import { lintRealpathPins } from './pins.mts';
 import { errorMessage, localSkillDirs, lintSharedRules } from './checks-1.mts';
 import { lintWorkflows, workflowFiles, lintReferencePointers, lintSkillHeadings, checkSkillScriptMarkers, lintSeatRowsServerFree, lintReferenceContents } from './checks-2.mts';
 import { setupAskFiles, lintSetupAskPresence, lintAskTemplates, lintFlowAskPresence, lintPageScripts, lintHtmlSeatPins } from './checks-3.mts';
-import { lintRetiredNames, stackTextFiles, lintLegacyNames, lintOldLocations, lintOldVariablesName, lintSuperpowersCites, lintRetiredQuality, lintUmbrellaTopics, repoTextFiles } from './checks-4.mts';
+import { lintRetiredNames, stackTextFiles, lintLegacyNames, lintOldLocations, lintOldVariablesName, lintOldVariablesDocs, lintSuperpowersCites, lintRetiredQuality, lintUmbrellaTopics, repoTextFiles } from './checks-4.mts';
 import { flag } from './findings.mts';
 import type { LintContext } from './context.mts';
 
@@ -262,6 +262,8 @@ export function tailChecks(): void
     for (const finding of lintOldLocations(repoTextFiles())) flag(finding);
     // 74. No code or comment under stack/, scripts/ or setup-plugin/hooks/ names the old variables file.
     for (const finding of lintOldVariablesName(repoTextFiles())) flag(finding);
+    // 74b. No tracked doc, JSON, HTML or shell file names it either, outside the Records.
+    for (const finding of lintOldVariablesDocs(repoTextFiles())) flag(finding);
     // 70. No tracked text names a retired quality name.
     for (const finding of lintRetiredQuality(repoTextFiles())) flag(finding);
     // 70b. Each umbrella's parts have one home.

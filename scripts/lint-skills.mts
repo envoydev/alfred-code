@@ -82,7 +82,7 @@ export { nonNativeRealpathCalls, realpathPinsFor, lintRealpathPins } from './lin
 export { readStackManifest, manifestSkillMap, manifestFileList, localSkillDirs, manifestFlatSet, lintEvidenceCatalog, lintJudgmentCatalog, lintCapabilityClaims, capabilityClaimFiles, voiceSweep, lintOrchestrationRoster, lintPluginSettings, lintSharedRules } from './lint-skills/checks-1.mts';
 export { optionalSkills, seedClosures, optionalAgents, hostStacks, absentSkillsFor, absentAgentsFor, lintWorkflows, lintAgentDescription, lintAgentShape, lintAgentTurnCap, SKILL_DESC_LIMIT, lintSkillDescription, lintReferencePointers, lintAgentTools, lintSkillHeadings, checkSkillScriptMarkers, lintAgentServerFree, lintSeatRowsServerFree, lintReferenceContents } from './lint-skills/checks-2.mts';
 export { commandFiles, setupAskFiles, lintSetupAskPresence, hookOtherRe, lintAskTemplates, lintFlowAskPresence, lintPluginComponents, lintInvocationFlags, lintPageScripts, lintHtmlSeatPins } from './lint-skills/checks-3.mts';
-export { lintRetiredNames, stackTextFiles, lintLegacyNames, lintOldLocations, lintOldVariablesName, lintSuperpowersCites, lintRetiredQuality, lintUmbrellaTopics, repoTextFiles } from './lint-skills/checks-4.mts';
+export { lintRetiredNames, stackTextFiles, lintLegacyNames, lintOldLocations, lintOldVariablesName, lintOldVariablesDocs, lintSuperpowersCites, lintRetiredQuality, lintUmbrellaTopics, repoTextFiles } from './lint-skills/checks-4.mts';
 
 const require = createRequire(import.meta.url);
 // --- CRLF normalization, once, at the boundary --------------------------------------------------

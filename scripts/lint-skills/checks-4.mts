@@ -107,7 +107,7 @@ export function lintOldLocations(files: TextFile[]): string[]
 // (the session hooks load it standalone). A line naming the backup passes anywhere. A test is out of scope; the docs
 // twin is check 74b. This file spells the old name in no line, so it needs no exemption of its own and a stray name here
 // is judged like any other. The regexes are built from DOT_OLD, assembled from parts the way check 57 does for the 1.x
-// name (OLD below): the technique only keeps this file's own lines clean, it is no way past the check.
+// name (OLD, check 57 above): the technique only keeps this file's own lines clean, it is no way past the check.
 const DOT_OLD = '\\.' + 'variables';
 const OLD_VARIABLES_NAME = new RegExp(`(^|[^\\w.])${DOT_OLD}\\b`);
 const OLD_VARIABLES_EXEMPT: Readonly<Record<string, RegExp>> = {
@@ -131,6 +131,48 @@ export function lintOldVariablesName(files: TextFile[]): string[]
             if (!OLD_VARIABLES_NAME.test(line)) return;
             if (OLD_VARIABLES_BACKUP.test(line) || exempt?.test(line.replace(/\r$/, ''))) return;
             out.push(`${file}:${i + 1} names the old variables file - use VARIABLES_FILE / OLD_VARIABLES_FILE from layout-variables.mts (check 74)`);
+        });
+    }
+    return out;
+}
+// 74b. The docs twin of check 74: a tracked .md, .json, .html or .sh file that names the old variables file sends a
+// reader to a file the update renamed. The same name pattern, built from DOT_OLD. Out of scope: tests/, the machine-local
+// docs/superpowers/ folder and the two old-state fixture folders (an old install's stub and the frozen command bodies,
+// which the goldens cite by line number). Records name the old file on purpose and pass: docs/*-evidence.md,
+// docs/workspace-layering-matrix.md, and in the update history every line before the 3.29.0 heading plus that entry's
+// own lines, up to the next heading. Two shapes are stripped from a line before it is matched, so a stray name on the
+// same line still fails: the phrase a walk uses where the update converts the file, and the backup name with its
+// optional number.
+const OLD_VARIABLES_DOCS_SCOPE = /\.(?:md|json|html|sh)$/;
+const OLD_VARIABLES_DOCS_OUT = /^(?:tests|docs\/superpowers)\/|^scripts\/fixtures\/command-scripts\/(?:older-install|bodies)\//;
+const OLD_VARIABLES_DOCS_RECORD = /^docs\/(?:[^/]*-evidence|workspace-layering-matrix)\.md$/;
+const OLD_VARIABLES_PHRASE = new RegExp(`the old variables file \\(${DOT_OLD}\\)`, 'g');
+const OLD_VARIABLES_BACKUP_NAME = new RegExp(`${DOT_OLD}\\.bak(?:\\.\\d+)?(?!\\w)`, 'g');
+const UPDATE_HISTORY = 'setup-plugin/references/update-history.md';
+const UPDATE_HISTORY_ENTRY = "## after 3.28.0 - the stack's variables move to variables.json";
+export function lintOldVariablesDocs(files: TextFile[]): string[]
+{
+    const out: string[] = [];
+    for (const { file, text } of files)
+    {
+        if (!OLD_VARIABLES_DOCS_SCOPE.test(file) || OLD_VARIABLES_DOCS_OUT.test(file) || OLD_VARIABLES_DOCS_RECORD.test(file)) continue;
+        const lines = String(text).split('\n');
+        // the history: a line is a Record up to the end of the 3.29.0 entry; with no such heading nothing is exempt
+        let exemptTo = 0;
+        if (file === UPDATE_HISTORY)
+        {
+            const at = lines.findIndex((l) => l.replace(/\r$/, '') === UPDATE_HISTORY_ENTRY);
+            if (at >= 0)
+            {
+                const next = lines.findIndex((l, i) => i > at && /^## /.test(l));
+                exemptTo = next < 0 ? lines.length : next;
+            }
+        }
+        lines.forEach((line, i) =>
+        {
+            if (i < exemptTo) return;
+            const bare = line.replace(OLD_VARIABLES_PHRASE, ' ').replace(OLD_VARIABLES_BACKUP_NAME, ' ');
+            if (OLD_VARIABLES_NAME.test(bare)) out.push(`${file}:${i + 1} names the old variables file - use variables.json (check 74b)`);
         });
     }
     return out;

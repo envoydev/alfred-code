@@ -39,6 +39,7 @@ import {
     lintNoPluginBin,
     lintOldLocations,
     lintOldVariablesName,
+    lintOldVariablesDocs,
     lintOptionalCites,
     lintPageScripts,
     lintPluginCites,
@@ -1644,6 +1645,56 @@ test('check 74: the live tree is clean', () => {
 test('check 74: .mjs and .cjs files are in scope', () => {
     for (const ext of ['mjs', 'cjs'])
         assert.strictEqual(lintOldVariablesName([{ file: `scripts/x.${ext}`, text: "const f = '.variables';\n" }]).length, 1, ext);
+});
+
+test('check 74b: a doc naming .variables fails; the records and the history entry pass', () => {
+    const of = (file: string, text: string) => lintOldVariablesDocs([{ file, text }]);
+    const heading = "## after 3.28.0 - the stack's variables move to variables.json";
+    const history = 'setup-plugin/references/update-history.md';
+    assert.strictEqual(of('README.md', 'The file is `.alfred/.variables`.\n').length, 1, 'a README line');
+    assert.match(of('README.md', 'ok\nThe file is .variables.\n')[0] ?? '', /^README\.md:2 /, 'the finding names the line');
+    for (const file of ['docs/x.html', 'meta/x.json', 'scripts/x.sh', 'stack/skills/x/SKILL.md', '.claude/rules/x.md'])
+        assert.strictEqual(of(file, 'reads .variables\n').length, 1, file);
+    assert.deepStrictEqual(of('docs/x-evidence.md', 'reads .variables\n'), [], 'an evidence file is a Record');
+    assert.deepStrictEqual(of('docs/workspace-layering-matrix.md', 'reads .variables\n'), [], 'the layering matrix is a Record');
+    assert.strictEqual(of('docs/x-evidence.txt', 'reads .variables\n').length, 0, 'a .txt is out of scope');
+    assert.strictEqual(of('docs/notes.md', 'reads .variables\n').length, 1, 'any other doc is judged');
+    assert.strictEqual(of('xdocs/x-evidence.md', 'reads .variables\n').length, 1, 'the evidence pattern is anchored under docs/');
+    assert.deepStrictEqual(of('docs/superpowers/specs/x.md', 'reads .variables\n'), [], 'superpowers files are machine-local');
+    assert.deepStrictEqual(of('tests/x.md', 'reads .variables\n'), [], 'tests are out of scope');
+    assert.deepStrictEqual(of('scripts/fixtures/command-scripts/older-install/stub.json', '".variables"\n'), [], 'an old-state fixture');
+    assert.deepStrictEqual(of('scripts/fixtures/command-scripts/bodies/x.sh', 'cat .variables\n'), [], 'a frozen body is a Record');
+    assert.strictEqual(of('scripts/fixtures/command-scripts/other/x.sh', 'cat .variables\n').length, 1, 'only the two named fixture folders pass');
+    assert.deepStrictEqual(of('docs/x.md', 'see ctx.cache.variables and my.variables\n'), [], 'a member access is no file name');
+    assert.strictEqual(of('docs/x.md', '(.variables) and "[.variables]"\n').length, 1, 'one finding per line');
+    assert.strictEqual(of('docs/x.md', 'the .variablesfile\n').length, 0, 'word boundary');
+    // the history: every line before the 3.29.0 heading is a Record, and the entry's own lines pass
+    assert.deepStrictEqual(of(history, `## in 3.0.0\nvalues move to .variables\n\n${heading}\n\nThe old variables file (.variables) goes; mv .variables.bak .variables\n`), []);
+    assert.strictEqual(of(history, `## in 3.0.0\nok\n\n${heading}\n\nfine\n\n## after 3.29.0 - later\nreads .variables\n`).length, 1, 'a later entry is judged');
+    assert.match(of(history, `${heading}\nx\n\n## after 3.29.0 - later\nok\nreads .variables\n`)[0] ?? '', /:6 /, 'the finding sits on the later line');
+    assert.strictEqual(of(history, 'values move to .variables\n').length, 1, 'with no 3.29.0 heading nothing is exempt');
+    assert.strictEqual(of('setup-plugin/references/other.md', `${heading}\nreads .variables\n`).length, 1, 'the history exemption holds for that file only');
+});
+
+test('check 74b: the exempt phrase and the backup name are stripped, a stray name on the same line still fails', () => {
+    const of = (text: string) => lintOldVariablesDocs([{ file: 'setup-plugin/references/init-install.md', text }]).length;
+    assert.strictEqual(of('the old variables file (.variables) holds the values\n'), 0, 'the Task 16 phrase');
+    assert.strictEqual(of('the old variables file (.variables) and also .variables\n'), 1, 'a stray name beside the phrase');
+    assert.strictEqual(of('the old variables file (.variables) the old variables file (.variables)\n'), 0, 'the phrase twice');
+    assert.strictEqual(of('the old variables file .variables\n'), 1, 'a near copy of the phrase is judged');
+    assert.strictEqual(of('The Old Variables File (.variables)\n'), 1, 'the phrase is exact');
+    assert.strictEqual(of('mv .variables.bak back\n'), 0, 'the backup');
+    assert.strictEqual(of('mv .variables.bak.2 back\n'), 0, 'the numbered backup');
+    assert.strictEqual(of('mv .variables.bak.12 .variables\n'), 1, 'a stray name beside a numbered backup');
+    assert.strictEqual(of('mv .variables.bak .variables\n'), 1, 'a stray name beside the backup');
+    assert.strictEqual(of('a.variables.bak.variables\n'), 1, 'stripping leaves a boundary, so a name after the backup is judged');
+    assert.strictEqual(of('.variables.bakx\n'), 1, 'a longer name is no backup');
+    assert.strictEqual(of('.variables.backup\n'), 1, 'a longer name is no backup');
+});
+
+test('check 74b: the live tree is clean', () => {
+    assert.deepStrictEqual(lintOldVariablesDocs(repoTextFiles()), []);
+    assert.deepStrictEqual(lintOldVariablesName(repoTextFiles()), []);
 });
 
 test('check 65: the live tree is clean', () => {

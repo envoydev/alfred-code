@@ -118,7 +118,7 @@ What each meta file owns and what the repo-level scripts (lint, usage analysis, 
   inventory block and one advisory row per project, a project's probe lines from its own ledger folders, and a
   `left out:` line for an ignored, gone or elsewhere-joined child; `--scope` prints just those lines for the skill and
   status, and a named file or folder is read whole as before. The collector's `context.json` lists a key a member's
-  `.variables` answers with that member's `rel` as its `from`.
+  `variables.json` answers with that member's `rel` as its `from`.
   `scripts/agents-md-check.js` - a project's AGENTS.md (and CLAUDE.md) files against the tree they describe, read-only
   and no model call. `scripts/profile-fixture.mts` - one throwaway project per tech profile (a `stacks` key or `bare`), installed
   from this tree on an isolated account dir: the export is registered as the stack's marketplace BEFORE the installer runs, or the
