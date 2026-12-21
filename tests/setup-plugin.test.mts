@@ -2677,7 +2677,7 @@ test('agents ask: agents-ask.md holds the one multi-select template and the rule
     assert.match(question ?? '', /^Which agents should alfred serve in this project\? Pick one or both - the choice is the project's, shared through \.alfred\/variables\.json\.$/);
     assert.strictEqual(options.length, 2, 'two options, no both option');
     assert.match(options[0] ?? '', /^- 'Claude Code \(Recommended\)' - the plugin, hooks and copies, and Claude Code's own tuning; Cursor reads the same \.claude files$/);
-    assert.match(options[1] ?? '', /^- 'Cursor' - the \.cursor folder and its \.gitignore under local docs versioning; pick it too where this project has a \.cursor folder$/);
+    assert.match(options[1] ?? '', /^- 'Cursor' - the \.cursor folder, its rule files, and its \.gitignore under local docs versioning; pick it too where this project has a \.cursor folder$/);
     const flat = text.replace(/\s*\n\s*/g, ' ');
     assert.match(flat, /variables\.js" agents --root \./);
     assert.match(flat, /cursor-folder:/);
