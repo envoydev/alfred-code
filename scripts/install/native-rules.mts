@@ -4,7 +4,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import * as links from './links.mts';
-import { MARKER, CHILD_WINS_LINE, RULES_DIR_PARTS, AWARENESS_FILE, FRONTMATTER_FENCE, RULE_PICK, LOG, REMOVED_WHY } from './native-rules-constants.mts';
+import { MARKER, CHILD_WINS_LINE, RULES_DIR_PARTS, AWARENESS_FILE, RULE_PICK, LOG, REMOVED_WHY } from './native-rules-constants.mts';
+import { bodyStart, hasMarker } from '../../stack/hooks/rules-session-read.mts';
 
 export type Stats = import('node:fs').Stats;
 export type Log = (line: string) => void;
@@ -15,18 +16,6 @@ const rulesDirOf = (projectRoot: string) => path.join(projectRoot, ...RULES_DIR_
 const lstatOf = (file: string): Stats | null => fs.lstatSync(file, { throwIfNoEntry: false }) || null;
 const readText = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 const eolOf = (text: string) => (text.includes('\r\n') ? '\r\n' : '\n');
-
-// Where the text after the frontmatter starts (0 with none): the index just past the closing fence line and its line end.
-function bodyStart(text: string): number
-{
-    const eol = eolOf(text);
-    if (!text.startsWith(`${FRONTMATTER_FENCE}${eol}`)) return 0;
-    const close = text.indexOf(`${eol}${FRONTMATTER_FENCE}`, FRONTMATTER_FENCE.length);
-    if (close === -1) return 0;
-    const afterFence = close + eol.length + FRONTMATTER_FENCE.length;
-    if (afterFence === text.length) return -1;   // the fence ends the text: the body starts after a line end the text lacks
-    return text.startsWith(eol, afterFence) ? afterFence + eol.length : 0;
-}
 
 // `line` as the first line after the frontmatter, in the text's own line ending; the text as it is when it is there already.
 function withLineAfterFrontmatter(text: string, line: string): string
@@ -39,15 +28,6 @@ function withLineAfterFrontmatter(text: string, line: string): string
 }
 
 export const withMarker = (text: string) => withLineAfterFrontmatter(text, MARKER);
-
-export function hasMarker(text: unknown): boolean
-{
-    if (typeof text !== 'string') return false;
-    const start = bodyStart(text);
-    if (start === -1) return false;
-    const eol = eolOf(text);
-    return text.startsWith(`${MARKER}${eol}`, start) || text.slice(start) === MARKER;
-}
 
 // The rule names an ordinary pick list holds: `rule/<name>` (the card's spelling) and `rule <name>` (stamp.js readOwnPicks).
 const ruleNamesOf = (picks: string[] | null | undefined) => (picks || []).map((p) => RULE_PICK.exec(p)).filter(Boolean).map((m) => ((m as RegExpExecArray)[1] as string));
@@ -186,4 +166,4 @@ export function syncNative({ projectRoot, rulesDir, child, listedRules, heldRule
     return { ...wrote, removed: pruned.removed, kept: [...wrote.kept, ...pruned.kept, ...own], names };
 }
 
-export { MARKER, CHILD_WINS_LINE };
+export { MARKER, CHILD_WINS_LINE, hasMarker };
