@@ -91,25 +91,84 @@ test('apply: .gitignore gets one anchored line with its comment, kept EOL, and a
 
 // Workspace roles and variables, D6: at project and user scope git tracks `<root>/.variables`, so the root's line is the
 // pair `/<root>/*` and `!/<root>/.variables`; an earlier line of this script's own becomes the pair, a user's line never.
-test('apply at project scope writes /.alfred/* and !/.alfred/.variables, so the variables are tracked and the rest ignored', () =>
+test('apply at project scope writes /.alfred/* and the variables re-includes, so the variables are tracked and the rest ignored', () =>
 {
-    const root = repo({ env: { ALFRED_CODE_DOCS_VERSIONING: 'local' }, files: { '.gitignore': 'node_modules\n', '.alfred/.gitignore': '/*\n!/.gitignore\n!/.variables\n!/docs/\n', '.claude/alfred-code.stamp': 'scope: project\n' } });
+    const files = { '.gitignore': 'node_modules\n', '.alfred/.gitignore': '/*\n!/.gitignore\n!/variables.json\n!/.variables\n!/docs/\n', '.claude/alfred-code.stamp': 'scope: project\n' };
+    // An unconverted install: .variables stands, so both lines are written.
+    const root = repo({ env: { ALFRED_CODE_DOCS_VERSIONING: 'local' }, files: { ...files, '.alfred/.variables': 'ALFRED_CODE_HISTORY=4\n' } });
     const r = applyIgnore({ projectRoot: root, home: 'gitignore' });
-    assert.deepStrictEqual([r.state, r.lines], ['applied', ['/.alfred/*', '!/.alfred/.variables']]);
-    assert.strictEqual(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), `node_modules\n${OWN_COMMENT}\n/.alfred/*\n!/.alfred/.variables\n`);
+    assert.deepStrictEqual([r.state, r.lines], ['applied', ['/.alfred/*', '!/.alfred/.variables', '!/.alfred/variables.json']]);
+    assert.strictEqual(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), `node_modules\n${OWN_COMMENT}\n/.alfred/*\n!/.alfred/.variables\n!/.alfred/variables.json\n`);
     assert.ok(ignored(root, '.alfred/serena/x'));
-    assert.ok(!ignored(root, '.alfred/.variables'));
+    assert.ok(!ignored(root, '.alfred/.variables') && !ignored(root, '.alfred/variables.json'));
+    // A project with no .variables: the new name alone.
+    const fresh = repo({ env: { ALFRED_CODE_DOCS_VERSIONING: 'local' }, files });
+    const f = applyIgnore({ projectRoot: fresh, home: 'gitignore' });
+    assert.deepStrictEqual([f.state, f.lines], ['applied', ['/.alfred/*', '!/.alfred/variables.json']]);
+    assert.ok(!ignored(fresh, '.alfred/variables.json'));
 });
 
 test('rewriteOwnLine turns this script\'s own /.alfred/ line into the pair, keeps the EOL, and leaves a user\'s line alone', () =>
 {
-    const own = repo({ files: { '.gitignore': `a\r\n${OWN_COMMENT}\r\n/.alfred/\r\n` } });
+    const own = repo({ files: { '.gitignore': `a\r\n${OWN_COMMENT}\r\n/.alfred/\r\n`, '.alfred/.variables': 'K=v\n' } });
     assert.deepStrictEqual(rewriteOwnLine({ projectRoot: own, root: '.alfred' }), [path.join(own, '.gitignore')]);
-    assert.strictEqual(fs.readFileSync(path.join(own, '.gitignore'), 'utf8'), `a\r\n${OWN_COMMENT}\r\n/.alfred/*\r\n!/.alfred/.variables\r\n`);
+    assert.strictEqual(fs.readFileSync(path.join(own, '.gitignore'), 'utf8'), `a\r\n${OWN_COMMENT}\r\n/.alfred/*\r\n!/.alfred/.variables\r\n!/.alfred/variables.json\r\n`);
+    const none = repo({ files: { '.gitignore': `${OWN_COMMENT}\n/.alfred/\n` } });
+    rewriteOwnLine({ projectRoot: none, root: '.alfred' });
+    assert.strictEqual(fs.readFileSync(path.join(none, '.gitignore'), 'utf8'), `${OWN_COMMENT}\n/.alfred/*\n!/.alfred/variables.json\n`, 'no .variables: the new name alone');
     assert.deepStrictEqual(rewriteOwnLine({ projectRoot: own, root: '.alfred' }), [], 'a re-run rewrites nothing');
     const mine = repo({ files: { '.gitignore': 'a\n/.alfred/\n' } });
     assert.deepStrictEqual(rewriteOwnLine({ projectRoot: mine, root: '.alfred' }), []);
     assert.strictEqual(fs.readFileSync(path.join(mine, '.gitignore'), 'utf8'), 'a\n/.alfred/\n');
+});
+
+// Task 6: an own pair written before variables.json gains its re-include; the old one leaves once .variables is gone.
+test('an own pair gains !/<root>/variables.json after !/<root>/.variables, and git then tracks variables.json', () =>
+{
+    const root = repo({ files: { '.gitignore': `a\n${OWN_COMMENT}\n/.alfred/*\n!/.alfred/.variables\nb\n`, '.alfred/.variables': 'K=v\n', '.alfred/variables.json': '{}\n' } });
+    assert.ok(ignored(root, '.alfred/variables.json'), 'the old pair hides variables.json');
+    assert.deepStrictEqual(rewriteOwnLine({ projectRoot: root, root: '.alfred' }), [path.join(root, '.gitignore')]);
+    assert.strictEqual(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), `a\n${OWN_COMMENT}\n/.alfred/*\n!/.alfred/.variables\n!/.alfred/variables.json\nb\n`);
+    assert.ok(!ignored(root, '.alfred/variables.json'));
+    assert.deepStrictEqual(rewriteOwnLine({ projectRoot: root, root: '.alfred' }), [], 'a re-run rewrites nothing');
+});
+
+test('a user\'s own pair is left as written', () =>
+{
+    const text = 'a\n/.alfred/*\n!/.alfred/.variables\n';
+    const root = repo({ files: { '.gitignore': text, '.alfred/.variables': 'K=v\n' } });
+    assert.deepStrictEqual(rewriteOwnLine({ projectRoot: root, root: '.alfred' }), []);
+    assert.strictEqual(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), text);
+});
+
+test('the old re-include leaves an own block once .variables is gone; a second run changes nothing; a user\'s own line stays', () =>
+{
+    const block = `${OWN_COMMENT}\n/.alfred/*\n!/.alfred/.variables\n!/.alfred/variables.json\n`;
+    const root = repo({ files: { '.gitignore': `a\n${block}`, '.alfred/variables.json': '{}\n' } });
+    assert.deepStrictEqual(rewriteOwnLine({ projectRoot: root, root: '.alfred' }), [path.join(root, '.gitignore')]);
+    assert.strictEqual(fs.readFileSync(path.join(root, '.gitignore'), 'utf8'), `a\n${OWN_COMMENT}\n/.alfred/*\n!/.alfred/variables.json\n`);
+    assert.deepStrictEqual(rewriteOwnLine({ projectRoot: root, root: '.alfred' }), [], 'a second run changes nothing');
+    // The same block while .variables stands is kept whole.
+    const kept = repo({ files: { '.gitignore': block, '.alfred/.variables': 'K=v\n' } });
+    assert.deepStrictEqual(rewriteOwnLine({ projectRoot: kept, root: '.alfred' }), []);
+    // A 3-line block with the old line only (a pair from before) and no .variables left: the new name takes its place.
+    const pair = repo({ files: { '.gitignore': `${OWN_COMMENT}\n/.alfred/*\n!/.alfred/.variables\n` } });
+    rewriteOwnLine({ projectRoot: pair, root: '.alfred' });
+    assert.strictEqual(fs.readFileSync(path.join(pair, '.gitignore'), 'utf8'), `${OWN_COMMENT}\n/.alfred/*\n!/.alfred/variables.json\n`);
+    // A user's own re-include, with no stack comment above its block, stays.
+    const mine = repo({ files: { '.gitignore': `/.alfred/*\n!/.alfred/.variables\n!/.alfred/variables.json\n` } });
+    assert.deepStrictEqual(rewriteOwnLine({ projectRoot: mine, root: '.alfred' }), []);
+    assert.strictEqual(fs.readFileSync(path.join(mine, '.gitignore'), 'utf8'), `/.alfred/*\n!/.alfred/.variables\n!/.alfred/variables.json\n`);
+});
+
+test('drop removes the 3- and the 4-line own block with its comment', () =>
+{
+    const root = repo({ files: { '.gitignore': 'x\n' } });
+    const exclude = path.join(root, '.git', 'info', 'exclude');
+    fs.mkdirSync(path.dirname(exclude), { recursive: true });
+    fs.writeFileSync(exclude, `keep\n${OWN_COMMENT}\n/.alfred/*\n!/.alfred/variables.json\n${OWN_COMMENT}\n/web/.alfred/*\n!/web/.alfred/.variables\n!/web/.alfred/variables.json\nlast\n`);
+    assert.strictEqual(rewriteOwnLine({ projectRoot: root, root: '.alfred', drop: true }).length, 1);
+    assert.strictEqual(fs.readFileSync(exclude, 'utf8'), `keep\n${OWN_COMMENT}\n/web/.alfred/*\n!/web/.alfred/.variables\n!/web/.alfred/variables.json\nlast\n`);
 });
 
 test('apply: the exclude file names the root from the top level, and no committed file is touched', () =>

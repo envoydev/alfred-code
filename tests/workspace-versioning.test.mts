@@ -425,7 +425,7 @@ test('local scope names the seed and removes nothing', POSIX_ONLY, () =>
 
 const TRACKED_HEAD = (value: string | null) => `# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local; the docs under it are too (ALFRED_CODE_DOCS_VERSIONING=${value})\n/*\n!/.gitignore\n`;
 const CHAINED_LINE = 'docs versioning local comes from the workspace and changed .alfred/.gitignore, which git tracks - teammates without the workspace read git; set ALFRED_CODE_DOCS_VERSIONING here to share it';
-const PULLED_LINE = 'docs versioning git in .variables came from another machine and outranks the workspace\'s local - remove the line to inherit, or keep it to share git';
+const PULLED_LINE = 'docs versioning git in .variables came from another machine and outranks the workspace\'s local - remove the entry to inherit, or keep it to share git';
 
 // A child whose `.alfred/.gitignore` holds `before` and is tracked (or not) by git.
 const trackedChild = ({ tracked = true, before = TRACKED_HEAD('git') } = {}) =>

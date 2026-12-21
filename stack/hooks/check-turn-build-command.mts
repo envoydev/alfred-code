@@ -58,7 +58,7 @@ interface StopPayload
 type PreludeModule = typeof import('./hook-prelude.mts');
 type Prelude = Pick<PreludeModule, 'envOf' | 'markStopHeld' | 'standDown' | 'cursorStandDown'>
   & Partial<Pick<PreludeModule, 'stopHeldThisCycle' | 'switchOn' | 'yieldToCopiedTwin' | 'sweepStale'>>;
-type Layout = Pick<typeof import('./layout.mts'), 'statePath' | 'findState' | 'statsPath'>;
+type Layout = Pick<typeof import('./layout.mts'), 'statePath' | 'findState' | 'statsPath' | 'dataRootOf' | 'variablesName'>;
 
 export const MAX_LINES = 20;
 const BUDGET_MS = 50000;
@@ -203,6 +203,15 @@ export function sessionStartMs(transcript: string): number
 // history-session is not wired. Its gates are its own, so history switched off leaves the check alone and the reverse.
 // Returns { code, stderr }: 2 blocks the stop with the text; 0 passes. Never throws, never exits.
 const PASS: StopResult = Object.freeze({ code: 0, stderr: '' });
+// The hint's switch, spelled for the file the project's values are in: variables.json's PascalCase key, or the env key of the
+// old dotenv file an unconverted project still holds. A layout.mts without the name reader (an older copy route) reads as variables.json.
+function switchOff(root: string, layout: Layout | null): string
+{
+  let name = 'variables.json';
+  try { if (layout && typeof layout.variablesName === 'function' && typeof layout.dataRootOf === 'function') name = layout.variablesName(path.join(root, ...layout.dataRootOf(root).split('/'))); }
+  catch { /* the file name is only wording: variables.json */ }
+  return name === 'variables.json' ? '"TurnCheck": "0" in the data root\'s variables.json' : `ALFRED_CODE_TURN_CHECK=0 in the data root's ${name}`;
+}
 export function stopCheck(rawPayload: unknown): StopResult
 {
   // STACK HOOK GATES - they live in hook-prelude.mts, whose header lists them, never inlined in
@@ -309,7 +318,7 @@ export function stopCheck(rawPayload: unknown): StopResult
     stderr: `This turn changed source files and the build check for them fails - ${commands.join('; ')}.\n` +
       `The first ${errors.length} error line(s):\n${errors.join('\n')}\n` +
       'Fix them, or say plainly why they stand, before ending the turn. The check runs once per turn;\n' +
-      '"TurnCheck": "0" in the data root\'s variables.json switches it off.\n',
+      `${switchOff(root, layout)} switches it off.\n`,
   };
 }
 

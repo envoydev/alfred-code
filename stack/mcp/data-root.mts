@@ -15,7 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readJson } from '../../scripts/install/json-file.mts';
-import { variablesOf } from '../hooks/layout.mts';
+import { variablesOf, VARIABLES_FILE, OLD_VARIABLES_FILE } from '../hooks/layout.mts';
 
 /** The error a failed fs call throws: it carries a `code`. */
 const errnoOf = (err: unknown): NodeJS.ErrnoException => (err as NodeJS.ErrnoException);
@@ -89,7 +89,7 @@ export function checkDataPath(raw: unknown): { ok: true, value: string, why?: un
 // THE FIXED ROOT (2026-11-11): the data root is always `.alfred`. What follows finds a folder an EARLIER release left
 // elsewhere, so the installer can move it (scripts/install/fixed-root.mts) - until the support floor takes both out.
 // The top-level entries the stack owns in a data root, by name; anything else in such a folder is the project's own.
-export const ROOT_ENTRIES = Object.freeze(['docs', '.variables', 'workspace.json', 'workspace', 'state', 'statistics', ...SECRET_FILES]);
+export const ROOT_ENTRIES = Object.freeze(['docs', VARIABLES_FILE, OLD_VARIABLES_FILE, '.variables.bak', 'workspace.json', 'workspace', 'state', 'statistics', ...SECRET_FILES]);
 // The names in `dir` the stack owns: ROOT_ENTRIES, plus a `.gitignore` carrying the stack's header. [] for no folder.
 export function stackEntries(dir: string): string[]
 {
@@ -208,13 +208,14 @@ export function docsInsideRoot({ root, docsPath }: { root: string, docsPath: str
     return rel && !rel.startsWith('..') && !path.posix.isAbsolute(rel) ? rel : '';
 }
 // `scope` project or user re-includes the stack's variables (workspace roles and variables, D6): those scopes share their
-// settings, so the team shares `.variables` too. A local install, and the hooks' own write (no scope), keep it out.
+// settings, so the team shares the variables file too - the names in `reinclude` (default variables.json; a caller adds the old
+// dotenv name while one stands in the root). A local install, and the hooks' own write (no scope), keep it out.
 // A local install whose folder holds nothing committed re-includes nothing, the file itself neither: git lists no `.alfred/`.
 // `linkedChild` (a child project of a workspace that shares its docs) adds the branch overlays' folder to the git shape: they are this machine's.
-export function dataIgnoreText({ root, docsPath, mode, scope, linkedChild = false }: { root: string, docsPath: string, mode: string, scope?: string | undefined, linkedChild?: boolean }): string
+export function dataIgnoreText({ root, docsPath, mode, scope, linkedChild = false, reinclude = [VARIABLES_FILE] }: { root: string, docsPath: string, mode: string, scope?: string | undefined, linkedChild?: boolean, reinclude?: readonly string[] }): string
 {
     const rel = docsInsideRoot({ root, docsPath });
-    const kept = `!/.gitignore\n${scope === 'project' || scope === 'user' ? '!/.variables\n' : ''}`;
+    const kept = `!/.gitignore\n${scope === 'project' || scope === 'user' ? reinclude.map((name) => `!/${name}\n`).join('') : ''}`;
     const whole = scope === 'local' ? '' : kept;
     if (!rel) return `${DATA_IGNORE_HEAD}\n*\n${whole}`;
     if (mode === 'local') return `${DATA_IGNORE_HEAD}; the docs under it are too (ALFRED_CODE_DOCS_VERSIONING=local)\n/*\n${whole}`;

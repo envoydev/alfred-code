@@ -5,11 +5,13 @@ import path from 'node:path';
 import { parseJson } from './json-file.mts';
 import * as rt from './runtime.mts';  // R105: every external command through the one Windows-safe spawn
 import { DATA_IGNORE_HEAD, dataIgnoreText, docsInsideRoot } from '../../stack/mcp/data-root.mts';
-import { LAYOUT_MOVES } from '../../stack/hooks/layout.mts';
+import { LAYOUT_MOVES, VARIABLES_FILE, OLD_VARIABLES_FILE } from '../../stack/hooks/layout.mts';
 import type { Log, EnvValues, DocsKey, DocsMovePlan } from './docs-types.mts';
 import { USAGE_REPORT_OLD, OS_LITTER } from './docs-plans.mts';
 import { DOCS_IGNORE, DOCS_IGNORE_FORMER, filesUnder } from './docs-layout.mts';
 import { DOCS_MIGRATIONS } from './docs-domains.mts';
+
+const isFileAt = (file: string): boolean => { try { return fs.statSync(file).isFile(); } catch { return false; } };
 
 // Call-time requires, as in docs.mts (an import cycle).
 const require = createRequire(import.meta.url);
@@ -293,14 +295,24 @@ export function ensureDataIgnore({ projectRoot, root, docsPath, mode, scope, lin
     }
     let have = null;
     try { have = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n'); } catch { have = null; }
-    // A local-scope run never drops the `.variables` re-include from a file git tracks: the team committed it with theirs.
-    let keepVariables = false;
-    if (scope === 'local' && have !== null && /^!\/\.variables$/m.test(have))
+    // A local-scope run never drops a variables re-include from a file git tracks: the team committed it with theirs. It keeps
+    // exactly the names the file holds, so a team file with only `!/variables.json` (or only `!/.variables`) is rewritten as it is.
+    let keep: string[] | null = null;
+    if (scope === 'local' && have !== null)
     {
-        try { keepVariables = String(rt.execCommand('git', ['ls-files', '--', `${normRoot(root)}/.gitignore`], { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).trim() !== ''; }
-        catch { keepVariables = false; }
+        const lines = have.split('\n');
+        const names = [VARIABLES_FILE, OLD_VARIABLES_FILE].filter((name) => lines.includes(`!/${name}`));
+        let teamFile = false;
+        if (names.length)
+        {
+            try { teamFile = String(rt.execCommand('git', ['ls-files', '--', `${normRoot(root)}/.gitignore`], { cwd: projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).trim() !== ''; }
+            catch { teamFile = false; }
+        }
+        if (teamFile) keep = names;
     }
-    const want = dataIgnoreText({ root, docsPath, mode: shape, scope: keepVariables ? 'project' : scope, linkedChild });
+    // The old name is re-included while a .variables stands in the root, and goes once none is left.
+    const reinclude = keep ?? (isFileAt(path.join(base, OLD_VARIABLES_FILE)) ? [VARIABLES_FILE, OLD_VARIABLES_FILE] : [VARIABLES_FILE]);
+    const want = dataIgnoreText({ root, docsPath, mode: shape, scope: keep ? 'project' : scope, linkedChild, reinclude });
     if (have === want) return 'current';
     if (have !== null && !have.startsWith(DATA_IGNORE_HEAD))
     {
@@ -371,7 +383,7 @@ export function trackDocsOnly({ projectRoot, docsRoot, dataRoot, scope }: { proj
     try
     {
         ensureDataIgnore({ projectRoot, root: dataRoot, docsPath: docsRoot, mode: 'git',
-            scope: scope || (/^!\/\.variables$/m.test(present) ? 'project' : undefined), linkedChild: /\/\.branches\/\r?$/m.test(present) });
+            scope: scope || (present.split('\n').some((l) => [VARIABLES_FILE, OLD_VARIABLES_FILE].some((name) => l.trim() === `!/${name}`)) ? 'project' : undefined), linkedChild: /\/\.branches\/\r?$/m.test(present) });
     }
     catch { return cannot(); }
     const after = ignoreVerdict(projectRoot, dataRoot, docsRel);

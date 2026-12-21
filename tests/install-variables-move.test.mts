@@ -105,14 +105,20 @@ for (const scope of ['project', 'user', 'local'])
     });
 }
 
-test('AC7: git-hygiene\'s own /.alfred/ line becomes /.alfred/* plus !/.alfred/.variables, and the file is tracked', POSIX_ONLY, () =>
+test('AC7: git-hygiene\'s own /.alfred/ line becomes /.alfred/* plus the variables re-includes, and the file is tracked', POSIX_ONLY, () =>
 {
+    // An unconverted project (a .variables stands): both re-includes are written, so the old file stays tracked.
     const { result } = seedRun('install', SEL, {
         plugins: PLUGINS, args: ['--scope', 'project'],
-        prepare: (repo) => fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\n# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local\n/.alfred/\n'),
+        prepare: (repo) =>
+        {
+            fs.writeFileSync(path.join(repo, '.gitignore'), 'node_modules/\n# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local\n/.alfred/\n');
+            fs.mkdirSync(path.join(repo, '.alfred'), { recursive: true });
+            fs.writeFileSync(path.join(repo, '.alfred', '.variables'), '');
+        },
         inspect: (repo) => ({ ignore: readOr(path.join(repo, '.gitignore')), vars: varsOf(repo), ignored: ignoredExit(repo, '.alfred/.variables'), other: ignoredExit(repo, '.alfred/state/x') }),
     });
-    assert.strictEqual(result.ignore, 'node_modules/\n# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local\n/.alfred/*\n!/.alfred/.variables\n');
+    assert.strictEqual(result.ignore, 'node_modules/\n# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local\n/.alfred/*\n!/.alfred/.variables\n!/.alfred/variables.json\n');
     assert.strictEqual(result.ignored, 1);
     assert.strictEqual(result.other, 0, 'the rest of the data root stays ignored');
     assert.deepStrictEqual(Object.keys(result.vars).sort(), [...SEEDED].sort());

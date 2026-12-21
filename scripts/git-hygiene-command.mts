@@ -28,6 +28,7 @@ import { RANK } from './install/versioning/constants.mts';
 import * as stamp from './install/stamp-command.mts';
 import { readWorkspace } from './install/workspace.mts';
 import * as dataRoot from '../stack/mcp/data-root.mts';
+import { VARIABLES_FILE, OLD_VARIABLES_FILE } from '../stack/hooks/layout-variables.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./git-hygiene.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
 
@@ -107,13 +108,16 @@ export function toolIgnoreOffer({ projectRoot, localChild: asked = false }: Offe
 
 // git-hygiene's own comment above the data root's line - the mark that the line is the stack's, so an update may rewrite it.
 export const OWN_COMMENT = '# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local';
-// At project and user scope the stack's variables are committed (workspace roles and variables, D6), and git cannot
+// At project and user scope the stack's variables file is committed (workspace roles and variables, D6), and git cannot
 // re-include a file under an ignored folder: the root's contents are ignored instead, the file re-included.
 const sharedScope = (projectRoot: string): boolean => ['project', 'user'].includes(stamp.readStampScope(stamp.stampFiles({ projectRoot }).read));
-const rootLines = (line: string, shared: boolean | undefined): string[] => (shared ? [`${line}*`, `!${line}.variables`] : [line]);
+// `old`: a `.variables` still stands in the root, so its re-include stays beside variables.json's.
+const rootLines = (line: string, shared: boolean | undefined, old: boolean): string[] => (shared ? [`${line}*`, ...(old ? [`!${line}${OLD_VARIABLES_FILE}`] : []), `!${line}${VARIABLES_FILE}`] : [line]);
 
 // An earlier `/<root>/` line this script wrote (its comment right above it), in the project's .gitignore or the repo's
-// exclude file, becomes the `/<root>/*` and `!/<root>/.variables` pair. A line of the user's own is never touched.
+// exclude file, becomes the `/<root>/*` and `!/<root>/variables.json` pair - with `!/<root>/.variables` beside it while a
+// `.variables` stands in the root. An own pair or block written earlier is brought to the same shape: the new re-include is
+// added, and the old one leaves once no `.variables` is left. A line of the user's own is never touched.
 // `drop` (a local install, whose folder's own file hides it): this project's comment and line or pair leave the exclude file.
 // Returns the files rewritten.
 export function rewriteOwnLine({ projectRoot, root, drop = false }: { projectRoot: string; root: string; drop?: boolean }): string[]
@@ -122,11 +126,16 @@ export function rewriteOwnLine({ projectRoot, root, drop = false }: { projectRoo
     try { files.push(path.resolve(projectRoot, git(['rev-parse', '--git-path', 'info/exclude'], projectRoot))); }
     catch { /* no repository: the .gitignore alone */ }
     const own = drop && files.length ? `/${git(['rev-parse', '--show-prefix'], projectRoot)}${root}/` : '';
+    let old = false;
+    try { old = fs.statSync(path.join(projectRoot, ...root.split('/'), OLD_VARIABLES_FILE)).isFile(); } catch { old = false; }
+    let prefix = '';
+    try { prefix = git(['rev-parse', '--show-prefix'], projectRoot); } catch { prefix = ''; }
     const done: string[] = [];
     for (const file of files)
     {
         let text: string;
         try { text = fs.readFileSync(file, 'utf8'); } catch { continue; }
+        const anchor = file === path.join(projectRoot, '.gitignore') ? '/' : `/${prefix}`;   // the exclude file names paths from the top level
         const eol = text.includes('\r\n') ? '\r\n' : '\n';
         const lines = text.split(/\r?\n/);
         let changed = false;
@@ -134,10 +143,24 @@ export function rewriteOwnLine({ projectRoot, root, drop = false }: { projectRoo
         for (let i = lines.length - 1; i > 0; i--)
         {
             const line = trimmedAt(i);
-            const gone = !drop || trimmedAt(i - 1) !== OWN_COMMENT ? 0 : line === own ? 2 : line === `${own}*` && trimmedAt(i + 1) === `!${own}.variables` ? 3 : 0;
-            if (gone) { lines.splice(i - 1, gone); changed = true; i--; continue; }   // the next line to read is the one above the comment
-            if (drop || trimmedAt(i - 1) !== OWN_COMMENT || !line.startsWith('/') || !line.endsWith(`/${root}/`)) continue;
-            lines.splice(i, 1, ...rootLines(line, true));
+            const mine = trimmedAt(i - 1) === OWN_COMMENT;
+            // The own re-include lines right below a `/<root>/*` line, either name, in either order: how many there are.
+            const reincludes = new Set(line.endsWith('*') ? [OLD_VARIABLES_FILE, VARIABLES_FILE].map((name) => `!${line.slice(0, -1)}${name}`) : []);
+            let below = 0;
+            while (reincludes.has(trimmedAt(i + 1 + below))) below++;
+            if (drop)
+            {
+                const gone = !mine ? 0 : line === own ? 2 : line === `${own}*` && below ? 2 + below : 0;
+                if (gone) { lines.splice(i - 1, gone); changed = true; i--; continue; }   // the next line to read is the one above the comment
+                continue;
+            }
+            if (!mine || !line.startsWith('/')) continue;
+            if (line.endsWith(`/${root}/`)) { lines.splice(i, 1, ...rootLines(line, true, old)); changed = true; continue; }
+            if (line !== `${anchor}${root}/*`) continue;   // this project's block: a sibling's re-includes are its own
+            // An own pair or block takes the shape rootLines gives; the user's own lines beside it stay.
+            const want = rootLines(line.slice(0, -1), true, old).slice(1);
+            if (below === want.length && want.every((l, k) => trimmedAt(i + 1 + k) === l)) continue;
+            lines.splice(i + 1, below, ...want);
             changed = true;
         }
         if (!changed) continue;
@@ -175,7 +198,8 @@ export function applyIgnore({ projectRoot, home, localChild: asked = false }: Of
     let text = '';
     try { text = fs.readFileSync(file, 'utf8'); } catch { text = ''; }
     const have = new Set(text.split(/\r?\n/).map((l) => l.trim()));
-    const add = wanted.map((w) => ({ ...w, lines: rootLines(`${anchor(w.top)}${w.name}`, w.shared) })).filter((w) => !w.lines.every((l) => have.has(l)));
+    const oldStands = (name: string): boolean => { try { return fs.statSync(path.join(projectRoot, name, OLD_VARIABLES_FILE)).isFile(); } catch { return false; } };
+    const add = wanted.map((w) => ({ ...w, lines: rootLines(`${anchor(w.top)}${w.name}`, w.shared, oldStands(w.name)) })).filter((w) => !w.lines.every((l) => have.has(l)));
     if (!add.length) return { state: 'current', file };
     const eol = text.includes('\r\n') ? '\r\n' : '\n';
     const lead = text && !/\r?\n$/.test(text) ? eol : '';

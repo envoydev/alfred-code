@@ -38,7 +38,7 @@ interface DataRootApi
 {
     DATA_IGNORE_HEAD: string;
     SENSITIVE_DEFAULT: string;
-    dataIgnoreText(options: { root: string; docsPath: string; mode?: string; scope?: string | undefined; linkedChild?: boolean }): string;
+    dataIgnoreText(options: { root: string; docsPath: string; mode?: string; scope?: string | undefined; linkedChild?: boolean; reinclude?: string[] }): string;
     ensureRootIgnore(options: { projectDir: string; root: string; env: Env }): string;
     ensureSensitiveFile(options: { projectDir: string; root: string; check?: () => boolean | null }): string;
     storeValues(content: Buffer): unknown;
@@ -288,8 +288,8 @@ test('a local-scope run keeps the !/.variables line a team committed in the data
 {
     const root = repo();
     const file = path.join(root, '.alfred', '.gitignore');
+    put(root, '.alfred/.variables', 'ALFRED_CODE_MEMORY=custom\n'); // an unconverted install: both re-includes are written
     docs.ensureDataIgnore({ projectRoot: root, root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'project' });
-    put(root, '.alfred/.variables', 'ALFRED_CODE_MEMORY=custom\n');
     const git = (...args: string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8' });
     git('add', '.alfred/.gitignore', '.alfred/.variables');
     git('commit', '-q', '-m', 'team');
@@ -305,6 +305,61 @@ test('a local-scope run keeps the !/.variables line a team committed in the data
     assert.doesNotMatch(fs.readFileSync(path.join(solo, '.alfred', '.gitignore'), 'utf8'), /^!\/\.variables$/m, 'an untracked file is this machine\'s: local scope keeps .variables out');
 });
 
+// Task 6: the root's own file re-includes the file the values are in - variables.json, and .variables while one stands.
+const lineSet = (file: string): string[] => fs.readFileSync(file, 'utf8').split('\n');
+test('project scope re-includes variables.json; both lines while .variables stands; local keeps both out', () =>
+{
+    const root = repo();
+    const file = path.join(root, '.alfred', '.gitignore');
+    const ensure = (scope: string): string => docs.ensureDataIgnore({ projectRoot: root, root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope });
+    ensure('project');
+    assert.ok(lineSet(file).includes('!/variables.json') && !lineSet(file).includes('!/.variables'), 'no .variables on disk: the new name alone');
+    put(root, '.alfred/.variables', 'ALFRED_CODE_MEMORY=custom\n');
+    ensure('project');
+    assert.ok(lineSet(file).includes('!/variables.json') && lineSet(file).includes('!/.variables'), 'both while .variables stands');
+    fs.rmSync(path.join(root, '.alfred', '.variables'));
+    ensure('project');
+    assert.ok(!lineSet(file).includes('!/.variables'), 'the old line goes once none is left');
+    const solo = repo();
+    put(solo, '.alfred/.variables', 'ALFRED_CODE_MEMORY=custom\n');
+    docs.ensureDataIgnore({ projectRoot: solo, root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'local' });
+    const text = fs.readFileSync(path.join(solo, '.alfred', '.gitignore'), 'utf8');
+    assert.ok(!text.includes('!/variables.json') && !text.includes('!/.variables'), 'local keeps both out');
+});
+
+test('dataIgnoreText takes the re-include names; the default is variables.json alone', () =>
+{
+    const call = (extra: { reinclude?: string[] }): string => dataRoot.dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', mode: 'local', scope: 'project', ...extra });
+    assert.ok(call({}).endsWith('/*\n!/.gitignore\n!/variables.json\n'));
+    assert.ok(call({ reinclude: ['variables.json', '.variables'] }).endsWith('/*\n!/.gitignore\n!/variables.json\n!/.variables\n'));
+    assert.ok(!call({ reinclude: [] }).includes('!/variables.json'));
+});
+
+// A tracked team file under a local-scope run: the lines it holds stay, and no other is added.
+for (const [held, others] of [['variables.json', ['.variables']], ['.variables', ['variables.json']]] as const)
+{
+    test(`a tracked team .gitignore holding only !/${held} is left byte for byte at local scope`, () =>
+    {
+        const root = repo();
+        const file = path.join(root, '.alfred', '.gitignore');
+        put(root, '.alfred/.gitignore', dataRoot.dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'project', reinclude: [held] }));
+        put(root, `.alfred/${held}`, held === 'variables.json' ? '{}\n' : 'ALFRED_CODE_MEMORY=custom\n');
+        const git = (...args: string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8' });
+        git('add', '.alfred/.gitignore', `.alfred/${held}`);
+        git('commit', '-q', '-m', 'team');
+        const team = fs.readFileSync(file, 'utf8');
+        for (const withOld of [false, true])
+        {
+            if (withOld && held === '.variables') continue;
+            if (withOld) put(root, '.alfred/.variables', 'ALFRED_CODE_MEMORY=custom\n');
+            docs.ensureDataIgnore({ projectRoot: root, root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'local' });
+            assert.strictEqual(fs.readFileSync(file, 'utf8'), team, `the team's file: ${held}${withOld ? ' with an untracked .variables beside it' : ''}`);
+            for (const other of others) assert.ok(!lineSet(file).includes(`!/${other}`), `${other} is not added`);
+        }
+        assert.deepStrictEqual(status(root).filter((l) => l.includes('.gitignore')), []);
+    });
+}
+
 // Workspace source stage 1 (the owner's decision 2): a local install hides the whole data root with the folder's own file.
 test('stage 1: a local install hides the whole data root - no self re-include; git versioning and the other scopes keep today\'s text', () =>
 {
@@ -318,7 +373,7 @@ test('stage 1: a local install hides the whole data root - no self re-include; g
     assert.strictEqual(CLAUDE_IGNORE, '# alfred-code: a local install - nothing under .claude is committed from this checkout\n*\n');
 });
 
-const GIT_SHAPE_SNAPSHOT = "# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local; the docs under it are committed (ALFRED_CODE_DOCS_VERSIONING=git) but for the lines below\n/*\n!/.gitignore\n!/.variables\n!/docs/\n# the hooks' state before 2.8.0, which a session started before the update still writes\n/docs/flow/\n/docs/hook-blocks/\n/docs/history/*.json\n/docs/tools-usage/\n/docs/docs-log.jsonl\n/docs/usage-report/**/*.jsonl\n# the run book's credentials file before 2026-10-13, which an older capture still writes\n/docs/project-capabilities/credentials.local.env\n# the awareness capture's inventory names this machine's plugins\n/docs/awareness/AGENTS-AWARENESS.md\n# the user's own preferences - how they want the assistant to work, and their code taste\n/docs/preferences/PERSONAL-PREFERENCES.md\n/docs/preferences/PERSONAL-CODE-PREFERENCES.md\n# the user's own awareness notes\n/docs/awareness/USER-AWARENESS.md\n";
+const GIT_SHAPE_SNAPSHOT = "# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local; the docs under it are committed (ALFRED_CODE_DOCS_VERSIONING=git) but for the lines below\n/*\n!/.gitignore\n!/variables.json\n!/docs/\n# the hooks' state before 2.8.0, which a session started before the update still writes\n/docs/flow/\n/docs/hook-blocks/\n/docs/history/*.json\n/docs/tools-usage/\n/docs/docs-log.jsonl\n/docs/usage-report/**/*.jsonl\n# the run book's credentials file before 2026-10-13, which an older capture still writes\n/docs/project-capabilities/credentials.local.env\n# the awareness capture's inventory names this machine's plugins\n/docs/awareness/AGENTS-AWARENESS.md\n# the user's own preferences - how they want the assistant to work, and their code taste\n/docs/preferences/PERSONAL-PREFERENCES.md\n/docs/preferences/PERSONAL-CODE-PREFERENCES.md\n# the user's own awareness notes\n/docs/awareness/USER-AWARENESS.md\n";
 
 test('the git shape ignores the branch overlays for a linked child only', () =>
 {

@@ -327,7 +327,8 @@ function dropOldScoringState({ projectRoot, dataInfo, log, note }: Pick<Ctx, 'pr
     if (names.length) log(`  state: scoring session entries from before the rename removed: ${names.length}`);
 }
 // THE STACK'S VARIABLES (workspace roles and variables, D5 / D6), before the settings pass: where this run keeps them.
-// At project and user scope git must track `<data root>/.variables`: an earlier git-hygiene line becomes its pair, then
+// At project and user scope git must track the variables file (`<data root>/variables.json`, or the `.variables` of an
+// unconverted install): an earlier git-hygiene line becomes its pair, then
 // `git check-ignore -q` decides - ignored by any rule but the data root's own .gitignore (which ignoreStep re-includes
 // the file in), the keys stay in settings.json and one line names the rule. At local scope the file stays under the data root's ignore, and
 // one git tracks (a teammate's project-scope install committed it) is never written: its values count as set, and a flag
@@ -340,18 +341,20 @@ function variablesStep(ctx: Ctx): void
     ctx.childEnv = workspace.envPlan(ctx as unknown as CtxFor<typeof workspace.envPlan>);
     const root = ctx.dataInfo.root;
     const file = variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: root });
-    const heldName = variables.nameOf(path.resolve(ctx.projectRoot, root)); // the file the values are in, for each message
+    const dataDir = path.dirname(file);
+    const heldName = variables.nameOf(dataDir); // the file the values are in, for each message
+    const held = path.join(dataDir, heldName);  // git's verdict is read on it, never on the name a write is first asked for
     if (ctx.args.scope === 'local')
     {
         // A git that does not answer holds the file as the team's: a write over it is never made on a guess.
-        if (!fs.existsSync(file) || !variables.heldByGit(file)) { ctx.variablesFile = file; return; }
-        const held = variables.read(file).values;
-        ctx.variablesHeld = held;
+        if (!fs.existsSync(held) || !variables.heldByGit(held)) { ctx.variablesFile = file; return; }
+        const heldValues = variables.read(held).values;
+        ctx.variablesHeld = heldValues;
         const now = layout.variablesOf(ctx.projectRoot, { env: { CLAUDE_CONFIG_DIR: ctx.configDir }, dataRoot: root }).values;
         const catalog: EnvRow[] = readJson(path.join(ctx.source.dir, 'meta', 'environment.json')).env || [];
         // The docs versioning is held only against the tracked file's own valid line: the file the team shares answers for a key it holds.
         const current = (key: string) => (key === DOCS_VERSIONING_KEY
-            ? (normaliseValue(held[key]) ?? ctx.args.docsVersioning)
+            ? (normaliseValue(heldValues[key]) ?? ctx.args.docsVersioning)
             : (now[key] ?? String((catalog.find((r) => r.key === key) || {}).default ?? '')));
         const flagged: ['memory' | 'autoCompact' | 'docsVersioning', string, string | undefined][] = [['memory', 'ALFRED_CODE_MEMORY', ctx.args.memory], ['autoCompact', 'ALFRED_CODE_AUTO_COMPACT', ctx.args.autoCompact && (ctx.args.autoCompact === 'on' ? '1' : '0')],
             ['docsVersioning', 'ALFRED_CODE_DOCS_VERSIONING', ctx.args.docsVersioning]];
@@ -364,15 +367,15 @@ function variablesStep(ctx: Ctx): void
         }
         return;
     }
-    try { for (const f of rewriteOwnLine({ projectRoot: ctx.projectRoot, root })) ctx.log(`  variables: ${path.relative(ctx.projectRoot, f).split(path.sep).join('/')} - /${root}/ rewritten as /${root}/* and !/${root}/.variables, so git tracks the stack's variables`); }
+    try { for (const f of rewriteOwnLine({ projectRoot: ctx.projectRoot, root })) ctx.log(`  variables: ${path.relative(ctx.projectRoot, f).split(path.sep).join('/')} - the /${root}/ lines now ignore /${root}/* and re-include the variables file, so git tracks the stack's variables`); }
     catch (err) { ctx.note(`the earlier ${root}/ ignore line could not be rewritten (${(err as Error).message})`); }
     // The data root's own .gitignore is the stack's: the ignore pass after the settings writes re-includes the file there.
-    const verdict = variables.ignoreVerdict(ctx.projectRoot, root);
+    const verdict = variables.ignoreVerdict(ctx.projectRoot, root, `${root}/${heldName}`);
     // Ignored by another rule, the keys stay in (or are seeded into) settings.json for the team (D6); a file already
     // there is this machine's own and reads over them, as a local-scope run left it.
     if (verdict.ignored && !verdict.own)
     {
-        ctx.log(`  ${variables.ignoredLine(root, verdict, variables.nameOf(path.resolve(ctx.projectRoot, root)))}`);
+        ctx.log(`  ${variables.ignoredLine(root, verdict, heldName)}`);
         return;
     }
     ctx.variablesFile = file;

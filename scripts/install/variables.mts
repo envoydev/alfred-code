@@ -35,7 +35,8 @@ const { OLD_VARIABLES_FILE, VARIABLES_FILE } = layout;
 export const rootOf = (place: string): string => dataRootOf({ projectDir: place }).root;
 const LOCAL = 'settings.local.json';
 const KEY_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const SETTINGS_KEYS: Record<string, string> = { ALFRED_CODE_HOOKS_OFF: 'lives in .claude/settings.local.json - not written to .variables' };
+// The keys that live in settings.local.json, each with its refusal for the file the values are in (`name`, nameOf's answer).
+const SETTINGS_KEYS: Record<string, (name: string) => string> = { ALFRED_CODE_HOOKS_OFF: (name) => `lives in .claude/settings.local.json - not written to ${name}` };
 const CATALOG = (): CatalogRow[] => (JSON.parse(fs.readFileSync(new URL('../../meta/environment.json', import.meta.url), 'utf8')) as { env?: CatalogRow[] }).env || [];
 const isFile = (file: string) => { try { return fs.statSync(file).isFile(); } catch { return false; } };
 
@@ -348,7 +349,9 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
     const runScope = scope || stamp.installScope(root);
     const file = fileOf(root, { env });
     const rel = path.relative(root, file).split(path.sep).join('/') || FILE;
-    const name = nameOf(path.dirname(file)); // the held file's name, for each message
+    const dataDir = path.dirname(file);
+    const name = nameOf(dataDir); // the held file's name, for each message
+    const held = path.join(dataDir, name); // the file the values are in: git's verdict is read on it, not on the name a write is first asked for. A file not there is no team's: git is not asked.
     let local = localSettings(root);
     const result: { written: string[], toLocal: string[], toSettings: string[], refused: string[] } = { written: [], toLocal: [], toSettings: [], refused: [] };
     const updates: Updates = {};
@@ -360,7 +363,8 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
     {
         if (!key || !KEY_NAME.test(key)) { refuse('(a word)', 'is no KEY=value pair - not written'); continue; }
         const value = raw === null || raw === undefined || raw === '' ? null : String(raw);
-        if (SETTINGS_KEYS[key]) { refuse(key, SETTINGS_KEYS[key]); continue; }
+        const settingsWhy = SETTINGS_KEYS[key];
+        if (settingsWhy) { refuse(key, settingsWhy(name)); continue; }
         if (!layout.VARIABLE_KEYS.includes(key)) { refuse(key, 'is not one of the stack\'s variables - not written (a guard switch stays in .claude/settings.json)'); continue; }
         if (value !== null && /[\r\n]/.test(value)) { refuse(key, '- a value is one line - not written'); continue; }
         if (value !== null && (SECRET_SHAPE.test(value) || PEM_PRIVATE.test(value)))
@@ -379,12 +383,12 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
                 : `variables: ${key} set in .claude/${LOCAL} (it overrides ${name} here)`);
             continue;
         }
-        if (runScope === 'local' && (fileTracked ??= tracked(file)))
+        if (runScope === 'local' && (fileTracked ??= isFileAt(held) && heldByGit(held)))
         {
             refuse(key, `- ${name} is tracked here; change it with the team (no ${name}.local yet)`);
             continue;
         }
-        if (runScope !== 'local' && (verdict ??= ignoreVerdict(root, rootOf(root))).ignored)
+        if (runScope !== 'local' && (verdict ??= ignoreVerdict(root, rootOf(root), `${rootOf(root)}/${name}`)).ignored)
         {
             const writable = localForWrite(root, local);
             local = writable;

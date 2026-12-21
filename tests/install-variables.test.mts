@@ -181,6 +181,35 @@ test('a local-scope set on a git-tracked .variables writes nothing and prints th
     assert.deepStrictEqual(variables.set(root, ['ALFRED_CODE_HISTORY=9'], { env, scope: 'project', log: () => {} }).written, ['ALFRED_CODE_HISTORY']);
 });
 
+const jsonOf = (root: string, data = '.alfred'): string => path.join(root, ...data.split('/'), 'variables.json');
+test('a local-scope set over a git-tracked variables.json with no .variables refuses, names variables.json and writes nothing', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    put(jsonOf(root), '{\n  "History": "5"\n}\n');
+    git(root, 'init', '-q');
+    git(root, 'add', '-f', '.alfred/variables.json');
+    git(root, 'commit', '-qm', 'team values');
+    const log = logger();
+    const got = variables.set(root, ['ALFRED_CODE_HISTORY=9'], { env, scope: 'local', log });
+    assert.deepStrictEqual(got, { written: [], toLocal: [], toSettings: [], refused: ['ALFRED_CODE_HISTORY'] });
+    assert.strictEqual(read(jsonOf(root)), '{\n  "History": "5"\n}\n', 'byte-identical');
+    assert.strictEqual(read(varsOf(root)), null, 'no .variables made');
+    assert.ok(log.lines.includes('!! variables: ALFRED_CODE_HISTORY - variables.json is tracked here; change it with the team (no variables.json.local yet)'), log.lines.join('\n'));
+    // Project scope writes: the team's file is the place.
+    assert.deepStrictEqual(variables.set(root, ['ALFRED_CODE_HISTORY=9'], { env, scope: 'project', log: () => {} }).written, ['ALFRED_CODE_HISTORY']);
+});
+
+test('the settings-key refusal names the file the values are in', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    const say = (): string => { const log = logger(); variables.set(root, ['ALFRED_CODE_HOOKS_OFF=x'], { env, log }); return log.lines.join('\n'); };
+    assert.match(say(), /ALFRED_CODE_HOOKS_OFF lives in \.claude\/settings\.local\.json - not written to \.variables$/, 'no file yet: the name a write would make');
+    put(jsonOf(root), '{}\n');
+    assert.match(say(), /ALFRED_CODE_HOOKS_OFF lives in \.claude\/settings\.local\.json - not written to variables\.json$/);
+});
+
 test('show prints the HOOKS_OFF line, the not-read line and the credential line for a hand-edited .variables, never a value (AC17)', (t) =>
 {
     const { dir, env } = sandbox(t);

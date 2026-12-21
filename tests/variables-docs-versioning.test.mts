@@ -26,7 +26,8 @@ function repo(t: TestContext, { scope = 'project', rootIgnore, dataIgnore, varia
     if (dataIgnore !== undefined) fs.writeFileSync(path.join(dir, '.alfred', '.gitignore'), dataIgnore);
     return dir;
 }
-const shape = (mode: string, scope = 'project', docsPath = '.alfred/docs') => dataIgnoreText({ root: '.alfred', docsPath, mode, scope });
+// The fixtures hold a `.variables` (an unconverted project), so the root's own file re-includes both names.
+const shape = (mode: string, scope = 'project', docsPath = '.alfred/docs') => dataIgnoreText({ root: '.alfred', docsPath, mode, scope, reinclude: ['variables.json', '.variables'] });
 const read = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
 const set = (dir: string, ...args: string[]) =>
 {
@@ -133,11 +134,11 @@ test('--track-docs over the stack\'s own data-root ignore sets git and reports s
 
 test('--track-docs keeps a linked child\'s overlay line', (t) =>
 {
-    const child = `${dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', mode: 'local', scope: 'project' })}/docs/.branches/\n`;
+    const child = `${dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', mode: 'local', scope: 'project', reinclude: ['variables.json', '.variables'] })}/docs/.branches/\n`;
     const dir = repo(t, { dataIgnore: child });
     const got = set(dir, '--track-docs', `${KEY}=git`);
     assert.strictEqual(got.status, 0, got.out);
-    assert.strictEqual(read(path.join(dir, '.alfred', '.gitignore')), dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'project', linkedChild: true }));
+    assert.strictEqual(read(path.join(dir, '.alfred', '.gitignore')), dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'project', linkedChild: true, reinclude: ['variables.json', '.variables'] }));
 });
 
 test('--track-docs from a local-scope install adds no !/.variables line', (t) =>
