@@ -4,6 +4,7 @@
 import path from 'node:path';
 import { COMMENT_LINE, LIST_KEYS, VARIABLE_JSON_NAMES, splitList } from '../../stack/hooks/layout.mts';
 import { rightKeyOf } from '../../stack/hooks/layout-variables-json.mts';
+import { valueHash } from './stamp-ledger.mts';
 
 // The backup's name, the one home of it; a taken name gets `.1`, `.2`, ... after it, and a backup is never overwritten.
 export const BACKUP_NAME = '.variables.bak';
@@ -44,6 +45,29 @@ export function mismatch(expected: Record<string, string>, back: Record<string, 
         if (!same) return key;
     }
     return null;
+}
+
+// THE MERGE PLAN (spec 'Both files present'): which keys of the old dotenv file left beside a variables.json move into it. `old` is the dotenv file's values
+// AFTER buildJson's rename logic (3.28.0's own read, `valueIn`: a renamed key is read under its new spelling), never its raw dotenv keys, so
+// `ALFRED_CODE_SCORER_ROUNDS=3` is the key `ALFRED_CODE_SCORING_ROUNDS`, and an equal value is not a change. `current` is variables.json's
+// reading (env name -> text form). A key `current` lacks is moved in. A key whose value differs is kept (variables.json wins: the file
+// the project reads) unless variables.json holds the stack's own seed - `valueHash(current[key])` is the ledger row - and then the old
+// file's value is the user's edit and moves in. An equal key is neither; a list key is equal by its items, never by its spacing.
+export function mergePlan(old: Record<string, string>, current: Record<string, string>, ledgerRows: Record<string, string>): { moveIn: Record<string, string>, kept: string[], equal: string[] }
+{
+    const moveIn: Record<string, string> = {};
+    const kept: string[] = [];
+    const equal: string[] = [];
+    for (const [key, value] of Object.entries(old))
+    {
+        if (!Object.hasOwn(current, key)) { moveIn[key] = value; continue; }
+        const there = current[key] as string;
+        const same = LIST_KEYS.includes(key) ? JSON.stringify(splitList(there)) === JSON.stringify(splitList(value)) : there === value;
+        if (same) equal.push(key);
+        else if (Object.hasOwn(ledgerRows, key) && ledgerRows[key] === valueHash(there)) moveIn[key] = value;
+        else kept.push(key);
+    }
+    return { moveIn, kept, equal };
 }
 
 // The comment lines of a dotenv text - the ones the JSON cannot hold and the backup keeps. Blank lines do not count.

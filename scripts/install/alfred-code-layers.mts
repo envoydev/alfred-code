@@ -330,21 +330,27 @@ function dropOldScoringState({ projectRoot, dataInfo, log, note }: Pick<Ctx, 'pr
     if (names.length) log(`  state: scoring session entries from before the rename removed: ${names.length}`);
 }
 // An earlier git-hygiene line becomes its pair, with the re-include of the variables file(s) the root holds (git-hygiene-command.mts rewriteOwnLine).
-// Returns why it could not, else null (a caller that must not go on without the lines stops on it).
-function rewriteOwnLines(ctx: Ctx, root: string): string | null
+// Returns why it could not and the file that failed (spelled from the project root, null where the error names none), else null (a caller that
+// must not go on without the lines stops on it, and names that file).
+function rewriteOwnLines(ctx: Ctx, root: string): { why: string, file: string | null } | null
 {
     try { for (const f of rewriteOwnLine({ projectRoot: ctx.projectRoot, root })) ctx.log(`  variables: ${path.relative(ctx.projectRoot, f).split(path.sep).join('/')} - the /${root}/ lines now ignore /${root}/* and re-include the variables file, so git tracks the stack's variables`); }
-    catch (err) { ctx.note(`the earlier ${root}/ ignore line could not be rewritten (${(err as Error).message})`); return (err as Error).message; }
+    catch (err)
+    {
+        ctx.note(`the earlier ${root}/ ignore line could not be rewritten (${(err as Error).message})`);
+        const file = (err as { file?: unknown }).file;
+        return { why: (err as Error).message, file: typeof file === 'string' ? path.relative(ctx.projectRoot, file).split(path.sep).join('/') : null };
+    }
     return null;
 }
 
 // The line a user adds to let git see the new variables file: where the rule that hides it lives decides the file and the spelling. `source` is
 // the rule's file from the repository's top, so the target is spelled from the top too (`prefix`: the project's folder in the repo, '' at the top).
-// Null where the prefix cannot be read: the caller then gives no advice.
-function reincludeAdvice(ctx: Ctx, root: string, source: string | undefined): { line: string, file: string } | null
+// Null where the prefix cannot be read (git missing, an error, a timeout after 5 s): the caller then gives no advice.
+export function reincludeAdvice(ctx: Ctx, root: string, source: string | undefined): { line: string, file: string } | null
 {
     let prefix = '';
-    try { prefix = String(ctx.rt.execCommand('git', ['rev-parse', '--show-prefix'], { cwd: ctx.projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })).trim(); }
+    try { prefix = String(ctx.rt.execCommand('git', ['rev-parse', '--show-prefix'], { cwd: ctx.projectRoot, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 })).trim(); }
     catch { return null; }
     const target = `${prefix}${root}/${layout.VARIABLES_FILE}`;
     const src = String(source || '').replace(/\\/g, '/');
@@ -364,7 +370,7 @@ function moveRenamedRows(ctx: Ctx, json: string): void
 }
 
 // THE UPDATE STEP OF THE VARIABLES FILE'S MOVE (variables-json spec, 'The update step'), right before variablesStep: this checkout's old
-// dotenv file becomes variables.json (variables-convert-step.mts), so variablesStep and every later pass see the converted file. At project and
+// dotenv file becomes variables.json, or merges into the one beside it (variables-convert-step.mts), so variablesStep and every later pass see the converted file. At project and
 // user scope git must see the new file, so the stack's re-include lines are written FIRST (rewriteOwnLine, then the data root's own
 // .gitignore with both names while the old file stands) and `git check-ignore` decides. At those scopes the stack's own text always re-includes
 // variables.json, so any ignored verdict - or a lines write that failed, or a git that cannot answer - leaves the old file for this run (fail
@@ -377,15 +383,17 @@ function convertVariablesStep(ctx: Ctx): void
     const dataDir = path.join(ctx.projectRoot, ...root.split('/'));
     const isFile = (name: string): boolean => { try { return fs.statSync(path.join(dataDir, name)).isFile(); } catch { return false; } };
     const json = path.join(dataDir, layout.VARIABLES_FILE);
-    if (isFile(layout.OLD_VARIABLES_FILE) && !isFile(layout.VARIABLES_FILE))
+    // An old file with no variables.json beside it converts; one with a variables.json beside it (a teammate on 3.28.0 re-created it, or a crash fell
+    // between the write and the rename) merges into it. Both run under the same guards, so a merge never moves the team's values into a file git hides.
+    if (isFile(layout.OLD_VARIABLES_FILE))
     {
-        // The pre-write's own lines wait: after a conversion the ignore pass rewrites the data root's file once more (the old re-include goes) and says it, so
-        // a converting run says it once; a run that did not convert says what the pre-write did.
+        // The pre-write's own lines wait: after a conversion or a merge the ignore pass rewrites the data root's file once more (the old re-include goes) and says it, so
+        // a run that moved the file says it once; a run that did not says what the pre-write did.
         const pre: string[] = [];
         const done = convertible(ctx, root, pre)
             ? convertVariables({ dataDir, scope: ctx.args.scope as 'project' | 'user' | 'local', projectRoot: ctx.projectRoot, log: (line) => ctx.log(`  ${line}`), ledgerRows: ctx.ledger?.env?.[layout.VARIABLES_LEDGER] ?? {} })
             : null;
-        if (done?.state !== 'converted') for (const line of pre) ctx.log(line);
+        if (done?.state !== 'converted' && done?.state !== 'merged') for (const line of pre) ctx.log(line);
     }
     if (isFile(layout.VARIABLES_FILE)) moveRenamedRows(ctx, json);
 }
@@ -399,10 +407,10 @@ function convertible(ctx: Ctx, root: string, pre: string[]): boolean
     let failed = rewriteOwnLines(ctx, root);
     ctx.childEnv = workspace.envPlan(ctx as unknown as CtxFor<typeof workspace.envPlan>);
     try { docs.ensureDataIgnore({ projectRoot: ctx.projectRoot, root, docsPath: ctx.docsRoot ?? copy.resolveDocsRoot(ctx.projectRoot, ctx.args.scope), mode: ctx.versioning.value as string, scope: ctx.args.scope, linkedChild: isLinkedChild(ctx), log: (line) => pre.push(line) }); }
-    catch (err) { ctx.note(`${root}/.gitignore could not be written (${(err as Error).message}) - add !/${layout.VARIABLES_FILE} to it`); failed ??= (err as Error).message; }
+    catch (err) { ctx.note(`${root}/.gitignore could not be written (${(err as Error).message}) - add !/${layout.VARIABLES_FILE} to it`); failed ??= { why: (err as Error).message, file: `${root}/.gitignore` }; }
     if (failed !== null)
     {
-        say(`!! variables: ${root}/.gitignore could not be written (${failed}) - ${layout.OLD_VARIABLES_FILE} left; the next update tries again`);
+        say(`!! variables: ${failed.file ?? `${root}/.gitignore`} could not be written (${failed.why}) - ${layout.OLD_VARIABLES_FILE} left; the next update tries again`);
         return false;
     }
     const verdict = variables.ignoreVerdict(ctx.projectRoot, root, target);

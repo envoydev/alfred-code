@@ -1,19 +1,21 @@
 // THE CONVERSION STEP'S EFFECTS (spec 2026-12-21-variables-json-design.md, 'The update step', steps 1-3 and 5-10): one data folder's old
 // dotenv variables file becomes variables.json. The pure plan (the JSON to write, the read-back compare, the comment count, the backup
 // name) is variables-convert.mts. The `.gitignore` guards that need the installer (step 4, step 9's lines) belong to the caller.
-// Order: the old file must be there, a local-scope run leaves a file git tracks, a variables.json beside it is the merge's case, then
+// Order: the old file must be there, a local-scope run leaves a file git tracks (the old one, or a variables.json beside it), then
 // BOTH locks are taken (the old file's, then variables.json's) and held from the read through the rename. In them: read the old file, build,
-// write through `write` (held), read back and compare, and only then rename the old file to its backup. Any stop leaves the old file as
+// and either convert (no variables.json: write through `write` (held), read back and compare, and only then rename the old file to its
+// backup) or merge (a variables.json beside it: only the keys it lacks move in, nothing is removed, the same read-back, then the same
+// rename). The case is decided under both locks, so a run that waited sees what the run before it left. Any stop leaves the old file as
 // it was and the next run tries again. A write that waited on either lock re-resolves the held file after it (variables.mts `write`),
 // so it lands in variables.json once this step is done.
 import fs from 'node:fs';
 import path from 'node:path';
-import { OLD_KEYS, OLD_VARIABLES_FILE, VARIABLES_FILE, readDotenv, readVariables, readText } from '../../stack/hooks/layout.mts';
+import { OLD_KEYS, OLD_VARIABLES_FILE, VARIABLES_FILE, envNameOf, readDotenv, readVariables, readText } from '../../stack/hooks/layout.mts';
 import { sleepMs, takeLock } from './file-lock.mts';
 import { formatOf, stringifyLike } from './json-file.mts';
 import { heldByGit, renameBusy, write } from './variables.mts';
 import type { WriteOptions } from './variables.mts';
-import { BACKUP_NAME, bakPath, buildJson, collides, commentCount, mismatch } from './variables-convert.mts';
+import { BACKUP_NAME, bakPath, buildJson, collides, commentCount, mergePlan, mismatch } from './variables-convert.mts';
 
 export type ConvertScope = 'project' | 'user' | 'local';
 export type ConvertState = 'none' | 'converted' | 'merged' | 'left';
@@ -23,7 +25,8 @@ export interface ConvertOptions
     scope: ConvertScope;
     projectRoot: string;
     log: (line: string) => void;
-    // The stamp ledger's rows; the caller moves them to the new label (step 9) - this function leaves them as they are.
+    // The stamp ledger's rows (env name -> valueHash) under the new label. The merge reads them to tell the stack's own seed from a user's value; the
+    // caller moves the renamed rows (step 9) - this function leaves them as they are.
     ledgerRows: Record<string, string>;
     // Only the lock timings (`now`, `sleep`, `retryMs`, `staleMs`) - there is no write seam.
     timing?: Pick<WriteOptions, 'now' | 'sleep' | 'retryMs' | 'staleMs'> | undefined;
@@ -44,7 +47,7 @@ function remove(file: string): string | null
     catch (e) { return why(e); }
 }
 
-export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite }: ConvertOptions): ConvertResult
+export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite, ledgerRows }: ConvertOptions): ConvertResult
 {
     const old = path.join(dataDir, OLD_VARIABLES_FILE);
     const json = path.join(dataDir, VARIABLES_FILE);
@@ -53,14 +56,54 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite 
     if (!isFileAt(old)) return none;
     // A local-scope run never moves a file git tracks (or cannot say it does not): it is the team's, a project-scope run converts it.
     if (scope === 'local' && heldByGit(old)) return left(`${OLD_VARIABLES_FILE} is tracked by git here - left for a project-scope run`);
-    if (isFileAt(json)) return left(`${VARIABLES_FILE} stands beside ${OLD_VARIABLES_FILE} - left as it is until the merge step reads both`);
-    // The file this run would create may be one the team tracks and the working tree lost: a local-scope run never writes it either.
+    // The file this run would create, or merge into, may be one the team tracks (the working tree may have lost it): a local-scope run never writes it either.
     if (scope === 'local' && heldByGit(json)) return left(`${VARIABLES_FILE} is tracked by git here - left for a project-scope run`);
 
     const { now = Date.now, sleep = sleepMs, retryMs = 2000, staleMs = 30000 } = timing;
     const lockOptions = { now, sleep, retryMs: retryMs * 3, staleMs };
     const locks: string[] = [];
     let wrote = false;
+
+    // THE MERGE (a variables.json beside the old file), called under both locks. `oldValues` is buildJson's answer for the old file, so mergePlan
+    // compares the values 3.28.0 would have read, never the raw dotenv keys. Only `moveIn` is written, through `write` (held), and no key of
+    // variables.json is ever removed, so the file keeps the user's own values and format. The read-back checks `moveIn` alone; a mismatch
+    // leaves BOTH files (variables.json is the user's file here, never removed as a conversion's own new file is) and the next run tries again.
+    // A key variables.json holds that cannot stand as text (an object) is the user's own entry: it is kept, never replaced.
+    const merge = (oldValues: Record<string, string>, comments: number): ConvertResult =>
+    {
+        const stop = (reason: string): ConvertResult => left(reason, comments);
+        const clash = Object.keys(oldValues).find(collides);
+        if (clash !== undefined) return stop(`${OLD_VARIABLES_FILE} has a key that reads as a JSON name (${clash}) - both files left as they are; rename or remove ${clash} in ${OLD_VARIABLES_FILE} and run the update again`);
+        const current = readVariables(json);
+        if (!current) return stop(`${VARIABLES_FILE} cannot be read - both files left as they are`);
+        if (current.malformed) return stop(`${VARIABLES_FILE} is not valid JSON (line ${current.malformed.line}, column ${current.malformed.column}) - both files left as they are; fix it and run the update again`);
+        const own = new Set(current.bad.map((key) => envNameOf(String(key)) ?? String(key)));
+        const plan = mergePlan(oldValues, current.values, ledgerRows);
+        const kept = [...plan.kept];
+        const moveIn: Record<string, string> = {};
+        for (const [key, value] of Object.entries(plan.moveIn))
+        {
+            if (own.has(key)) kept.push(key); else moveIn[key] = value;
+        }
+        const moved = Object.keys(moveIn);
+        if (moved.length)
+        {
+            const done = write(json, moveIn, { ...timing, held: true });
+            if (done.why) return stop(`${VARIABLES_FILE} could not be written (${done.why}) - both files left as they are; the next update tries again`);
+        }
+        afterWrite?.(json);
+        const back = readVariables(json);
+        const bad = !back || back.malformed ? VARIABLES_FILE : mismatch(moveIn, back.values);
+        if (bad !== null) return stop(`${VARIABLES_FILE} did not read back with the keys moved in from ${OLD_VARIABLES_FILE} (${bad}) - both files left as they are; the next update tries again`);
+        const bak = bakPath(dataDir, (p) => fs.existsSync(p));
+        try { renameBusy(old, bak, { now, sleep, retryMs }); }
+        catch (e) { return stop(`${OLD_VARIABLES_FILE} could not be moved to ${BACKUP_NAME} (${why(e)}) - ${VARIABLES_FILE} holds the keys moved in and ${OLD_VARIABLES_FILE} is left as it is; the next update tries again`); }
+        const leftover = path.basename(bak);
+        for (const key of moved) log(`variables: ${key} moved in from ${OLD_VARIABLES_FILE} - ${VARIABLES_FILE} ${Object.hasOwn(current.values, key) ? "held the stack's own seed" : 'did not hold it'}`);
+        for (const key of kept) log(`variables: ${key} kept as ${VARIABLES_FILE} has it - ${OLD_VARIABLES_FILE} holds another value (see ${leftover})`);
+        log(`variables: ${OLD_VARIABLES_FILE} merged into ${VARIABLES_FILE} (${plural(moved.length, 'key')} moved in, ${kept.length} kept, ${plan.equal.length} equal) - ${OLD_VARIABLES_FILE} kept as ${leftover}`);
+        return { state: 'merged', keys: moved.length, comments };
+    };
     try
     {
         for (const lock of [`${old}.lock`, `${json}.lock`])
@@ -68,9 +111,8 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite 
             if (!takeLock(lock, lockOptions)) return left(`${path.basename(lock)} is held by another run - ${OLD_VARIABLES_FILE} left as it is, the next run tries again`);
             locks.push(lock);
         }
-        // Another run may have converted while this one waited for the locks.
+        // Another run may have converted or merged while this one waited for the locks.
         if (!isFileAt(old)) return none;
-        if (isFileAt(json)) return left(`${VARIABLES_FILE} stands beside ${OLD_VARIABLES_FILE} - left as it is until the merge step reads both`);
 
         const dotenv = readDotenv(old);
         if (!dotenv) return left(`${OLD_VARIABLES_FILE} cannot be read - left as it is`);
@@ -82,6 +124,7 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite 
         const comments = commentCount(readText(old));
 
         const expected = buildJson(dotenv.values, OLD_KEYS);
+        if (isFileAt(json)) return merge(expected, comments);
         const done = write(json, expected, { ...timing, held: true });
         if (done.why) return left(`${VARIABLES_FILE} could not be written (${done.why}) - ${OLD_VARIABLES_FILE} left as it is`, comments);
         if (!isFileAt(json))

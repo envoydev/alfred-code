@@ -120,7 +120,7 @@ const rootLines = (line: string, shared: boolean | undefined, old: boolean): str
 // old variables file stands in the root. An own pair or block written earlier is brought to the same shape: the new re-include is
 // added, and the old one leaves once that file is gone. A line of the user's own is never touched.
 // `drop` (a local install, whose folder's own file hides it): this project's comment and line or pair leave the exclude file.
-// Returns the files rewritten.
+// Returns the files rewritten; a file it cannot write throws, with that file's path on the error's `file`.
 export function rewriteOwnLine({ projectRoot, root, drop = false }: { projectRoot: string; root: string; drop?: boolean }): string[]
 {
     const files = drop ? [] : [path.join(projectRoot, '.gitignore')];
@@ -164,7 +164,8 @@ export function rewriteOwnLine({ projectRoot, root, drop = false }: { projectRoo
             changed = true;
         }
         if (!changed) continue;
-        fs.writeFileSync(file, lines.join(eol));
+        try { fs.writeFileSync(file, lines.join(eol)); }
+        catch (err) { throw Object.assign(err as Error, { file }); }   // the caller names which of the files it could not write
         done.push(file);
     }
     return done;

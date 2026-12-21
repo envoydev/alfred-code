@@ -10,7 +10,8 @@ import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { readDotenv, readVariables, valueIn, variablesOf } from '../stack/hooks/layout.mts';
 import { OLD_KEYS } from '../stack/hooks/layout-variables.mts';
-import { buildJson, mismatch, commentCount, bakPath, collides, renamedRows, BACKUP_NAME } from '../scripts/install/variables-convert.mts';
+import { buildJson, mergePlan, mismatch, commentCount, bakPath, collides, renamedRows, BACKUP_NAME } from '../scripts/install/variables-convert.mts';
+import { valueHash } from '../scripts/install/stamp-ledger.mts';
 import { convertVariables } from '../scripts/install/variables-convert-step.mts';
 import { releaseExport, seedRun, skipWithout } from '../scripts/seed-sandbox.mts';
 import { heldFile, heldValues } from './variables-fixture.mts';
@@ -232,6 +233,40 @@ test('local scope converts an untracked .variables', () =>
     assert.ok(fs.existsSync(p.file(BAK)));
 });
 
+test('local scope: a tracked .variables beside variables.json is left byte for byte', () =>
+{
+    const p = project('ALFRED_CODE_HISTORY=off\n');
+    fs.writeFileSync(p.file('variables.json'), '{"ScoringRounds":"3"}');
+    assert.strictEqual(git(p.root, 'init', '-q').status, 0);
+    assert.strictEqual(git(p.root, 'add', '-f', '.alfred/.variables').status, 0);
+    assert.strictEqual(git(p.root, 'commit', '-q', '-m', 'seed').status, 0);
+    const past = new Date(Date.now() - 600000);
+    for (const f of [OLD, 'variables.json']) fs.utimesSync(p.file(f), past, past);
+    const stat = (f: string) => ({ bytes: fs.readFileSync(p.file(f), 'utf8'), mtime: fs.statSync(p.file(f)).mtimeMs });
+    const before = { old: stat(OLD), json: stat('variables.json') };
+    const r = run(p, { scope: 'local' });
+    assert.strictEqual(r.state, 'left');
+    assert.deepStrictEqual(r.lines, [`variables: ${OLD} is tracked by git here - left for a project-scope run`]);
+    assert.deepStrictEqual({ old: stat(OLD), json: stat('variables.json') }, before, 'both files: same bytes, same mtimes');
+    assert.deepStrictEqual(fs.readdirSync(p.dir).filter((n) => n.startsWith('.variables.bak')), [], 'no backup exists');
+    assert.ok(!fs.existsSync(p.file(`${OLD}.lock`)) && !fs.existsSync(p.file('variables.json.lock')), 'no lock is left');
+});
+
+test('local scope: a variables.json that git tracks beside an untracked .variables is the team\'s and is not written', () =>
+{
+    const p = project('ALFRED_CODE_HISTORY=off\n');
+    fs.writeFileSync(p.file('variables.json'), '{"ScoringRounds":"3"}');
+    assert.strictEqual(git(p.root, 'init', '-q').status, 0);
+    assert.strictEqual(git(p.root, 'add', '-f', '.alfred/variables.json').status, 0);
+    assert.strictEqual(git(p.root, 'commit', '-q', '-m', 'seed').status, 0);
+    const r = run(p, { scope: 'local' });
+    assert.strictEqual(r.state, 'left');
+    assert.deepStrictEqual(r.lines, ['variables: variables.json is tracked by git here - left for a project-scope run']);
+    assert.strictEqual(fs.readFileSync(p.file('variables.json'), 'utf8'), '{"ScoringRounds":"3"}');
+    assert.strictEqual(fs.readFileSync(p.file(OLD), 'utf8'), 'ALFRED_CODE_HISTORY=off\n');
+    assert.strictEqual(run(p, { scope: 'project' }).state, 'merged', 'a project-scope run merges it');
+});
+
 test('only comment lines convert to {}', () =>
 {
     const p = project('# one\n; two\n');
@@ -273,15 +308,219 @@ test('a backup already there gets a numbered suffix and is never overwritten', (
     assert.strictEqual(fs.readFileSync(p.file(`${BAK}.1`), 'utf8'), FIXTURE);
 });
 
-test('a variables.json beside .variables is left, named (the merge is a later step)', () =>
+// ---- Task 15: both files present. A .variables stands beside variables.json (a teammate on 3.28.0 re-created it, or a crash fell between the
+// write and the rename): the next update merges it into variables.json under both locks and keeps it as .variables.bak.<n>. ----
+// A project that was converted once: variables.json holds the fixture's values and .variables.bak the 3.28.0 file.
+function convertedProject(): ReturnType<typeof project>
 {
     const p = project();
-    fs.writeFileSync(p.file('variables.json'), '{ "History": "off" }\n');
+    assert.strictEqual(run(p).state, 'converted');
+    return p;
+}
+const RECREATED = ['ALFRED_CODE_HISTORY=off', 'ALFRED_CODE_SCORING_ROUNDS=5', 'ALFRED_CODE_DOCS_VERSIONING=git', ''].join('\n');
+
+test('a .variables re-created after the move merges with each key named', () =>
+{
+    const p = convertedProject();
+    fs.writeFileSync(p.file(OLD), RECREATED);
+    const r = run(p);
+    assert.strictEqual(r.state, 'merged');
+    const data = jsonOf(p.file('variables.json'));
+    assert.strictEqual(data.History, 'off', 'the new key moved in');
+    assert.strictEqual(data.ScoringRounds, '3', 'the changed key keeps variables.json\'s value');
+    assert.strictEqual(data.DocsVersioning, 'git');
+    assert.deepStrictEqual(Object.keys(data), ['DocsVersioning', 'ScoringOutputs', 'ScoringRounds', 'History', 'Agents', 'MY_OWN_KEY'], 'catalog order, then the unknown key');
+    assert.ok(r.lines.includes(`variables: ALFRED_CODE_HISTORY moved in from ${OLD} - variables.json did not hold it`), r.lines.join('\n'));
+    assert.ok(r.lines.includes(`variables: ALFRED_CODE_SCORING_ROUNDS kept as variables.json has it - ${OLD} holds another value (see ${BAK}.1)`), r.lines.join('\n'));
+    assert.ok(r.lines.some((l) => l.startsWith(`variables: ${OLD} merged into variables.json (1 key moved in, 1 kept, 1 equal) - ${OLD} kept as ${BAK}.1`)), r.lines.join('\n'));
+    assert.ok(!fs.existsSync(p.file(OLD)), 'the old file is gone');
+    assert.strictEqual(fs.readFileSync(p.file(`${BAK}.1`), 'utf8'), RECREATED, 'the leftover is .variables.bak.1, byte for byte');
+    assert.strictEqual(fs.readFileSync(p.file(BAK), 'utf8'), FIXTURE, 'the first backup is untouched');
+    assert.ok(!fs.existsSync(p.file(`${OLD}.lock`)) && !fs.existsSync(p.file('variables.json.lock')), 'both locks are released');
+    assert.strictEqual(run(p).state, 'none', 'a second run changes nothing');
+});
+
+test('a changed key whose variables.json value is the stack\'s own seed (a ledger row matches) moves in', () =>
+{
+    const p = convertedProject();
+    fs.writeFileSync(p.file(OLD), RECREATED);
+    const r = run(p, { ledgerRows: { ALFRED_CODE_SCORING_ROUNDS: valueHash('3') } });
+    assert.strictEqual(r.state, 'merged');
+    assert.strictEqual(jsonOf(p.file('variables.json')).ScoringRounds, '5');
+    assert.ok(r.lines.includes(`variables: ALFRED_CODE_SCORING_ROUNDS moved in from ${OLD} - variables.json held the stack's own seed`), r.lines.join('\n'));
+    assert.ok(!r.lines.some((l) => l.includes('kept as variables.json has it')), r.lines.join('\n'));
+    // A ledger row that does not match leaves the user's own value.
+    const q = convertedProject();
+    fs.writeFileSync(q.file(OLD), RECREATED);
+    assert.strictEqual(run(q, { ledgerRows: { ALFRED_CODE_SCORING_ROUNDS: valueHash('4') } }).state, 'merged');
+    assert.strictEqual(jsonOf(q.file('variables.json')).ScoringRounds, '3');
+});
+
+test('mergePlan: a missing key moves in, a changed key moves in only on a ledger match, an equal key is neither', () =>
+{
+    const plan = mergePlan({ A: '1', B: '2', C: '3', D: 'x,y' }, { B: '2', C: '9', D: 'x, y' }, {});
+    assert.deepStrictEqual(plan, { moveIn: { A: '1' }, kept: ['C', 'D'], equal: ['B'] }, 'D is a plain key: its spacing differs');
+    const seeded = mergePlan({ C: '3' }, { C: '9' }, { C: valueHash('9') });
+    assert.deepStrictEqual(seeded, { moveIn: { C: '3' }, kept: [], equal: [] });
+    const other = mergePlan({ C: '3' }, { C: '9' }, { C: valueHash('8') });
+    assert.deepStrictEqual(other, { moveIn: {}, kept: ['C'], equal: [] });
+    // A list key is equal by its items, never by its spacing.
+    const list = mergePlan({ ALFRED_CODE_AGENTS: 'claude, cursor,' }, { ALFRED_CODE_AGENTS: 'claude,cursor' }, {});
+    assert.deepStrictEqual(list, { moveIn: {}, kept: [], equal: ['ALFRED_CODE_AGENTS'] });
+    assert.deepStrictEqual(mergePlan({}, { A: '1' }, {}), { moveIn: {}, kept: [], equal: [] });
+});
+
+test('mergePlan compares the old values after buildJson\'s rename logic, never the raw dotenv keys', () =>
+{
+    // The old file spells the key the 3.28.0 way: SCORER_ROUNDS=3 is ScoringRounds. Raw keys would call it a new key; the rename logic calls it equal.
+    const p = convertedProject();
+    fs.writeFileSync(p.file(OLD), 'ALFRED_CODE_SCORER_ROUNDS=3\n');
+    const r = run(p);
+    assert.strictEqual(r.state, 'merged');
+    const data = jsonOf(p.file('variables.json'));
+    assert.strictEqual(data.ScoringRounds, '3');
+    assert.ok(!('ALFRED_CODE_SCORER_ROUNDS' in data), 'the old spelling is not written beside the new key');
+    assert.ok(r.lines.some((l) => l.includes('(0 keys moved in, 0 kept, 1 equal)')), r.lines.join('\n'));
+    // A changed value under the old spelling is the same key kept, named by its new env name.
+    const q = convertedProject();
+    fs.writeFileSync(q.file(OLD), 'ALFRED_CODE_SCORER_ROUNDS=7\n');
+    const r2 = run(q);
+    assert.strictEqual(jsonOf(q.file('variables.json')).ScoringRounds, '3');
+    assert.ok(r2.lines.some((l) => l.startsWith('variables: ALFRED_CODE_SCORING_ROUNDS kept as variables.json has it')), r2.lines.join('\n'));
+});
+
+test('a merge writes only moveIn: no key of variables.json is removed, and the user\'s own format is kept', () =>
+{
+    const p = project('ALFRED_CODE_HISTORY=off\n');
+    const own = '\uFEFF{\r\n    "ScoringRounds": "3",\r\n    "Mine": "kept",\r\n    "Agents": ["claude"]\r\n}\r\n';
+    fs.writeFileSync(p.file('variables.json'), own);
+    const r = run(p);
+    assert.strictEqual(r.state, 'merged');
+    const text = fs.readFileSync(p.file('variables.json'), 'utf8');
+    assert.ok(text.startsWith('\uFEFF') && text.includes('\r\n    "Mine": "kept"'), 'BOM, CRLF and the 4-space indent stay');
+    const data = JSON.parse(text.slice(1)) as Record<string, unknown>;
+    assert.deepStrictEqual(data, { ScoringRounds: '3', Agents: ['claude'], History: 'off', Mine: 'kept' });
+    assert.deepStrictEqual(Object.keys(data).sort(), ['Agents', 'History', 'Mine', 'ScoringRounds']);
+});
+
+test('a list key from the old file moves in as an array', () =>
+{
+    const p = project('ALFRED_CODE_SCORING_OUTPUTS=designer-plan, root-cause,\n');
+    fs.writeFileSync(p.file('variables.json'), '{ "ScoringRounds": "3" }\n');
+    assert.strictEqual(run(p).state, 'merged');
+    assert.deepStrictEqual(jsonOf(p.file('variables.json')).ScoringOutputs, ['designer-plan', 'root-cause']);
+});
+
+test('a crash between the write and the rename: the next run finds every key equal, makes the backup and says so', () =>
+{
+    const p = project();
+    // The state a crashed conversion leaves: variables.json written in full, .variables still standing.
+    fs.writeFileSync(p.file('variables.json'), `${JSON.stringify(buildJsonFixture(), null, 2)}\n`);
+    const r = run(p);
+    assert.strictEqual(r.state, 'merged');
+    assert.ok(r.lines.some((l) => l.includes('(0 keys moved in, 0 kept, 5 equal)')), r.lines.join('\n'));
+    assert.strictEqual(fs.readFileSync(p.file(BAK), 'utf8'), FIXTURE);
+    assert.ok(!fs.existsSync(p.file(OLD)));
+});
+const buildJsonFixture = (): Record<string, unknown> => ({ DocsVersioning: 'git', ScoringOutputs: ['designer-plan', 'root-cause'], ScoringRounds: '3', Agents: ['claude', 'cursor'], MY_OWN_KEY: 'kept as written' });
+
+test('a malformed variables.json beside .variables is never written over: both files are left and the line is named', () =>
+{
+    const p = project();
+    fs.writeFileSync(p.file('variables.json'), '{ "History": ');
     const r = run(p);
     assert.strictEqual(r.state, 'left');
-    assert.ok(r.lines.length === 1 && r.lines[0]?.includes('variables.json'), r.lines.join('\n'));
+    assert.ok(r.lines.length === 1 && /variables\.json is not valid JSON \(line \d+, column \d+\) - both files left as they are/.test(r.lines[0] as string), r.lines.join('\n'));
+    assert.strictEqual(fs.readFileSync(p.file('variables.json'), 'utf8'), '{ "History": ');
     assert.strictEqual(fs.readFileSync(p.file(OLD), 'utf8'), FIXTURE);
-    assert.strictEqual(fs.readFileSync(p.file('variables.json'), 'utf8'), '{ "History": "off" }\n');
+    assert.ok(!fs.existsSync(p.file(BAK)));
+});
+
+test('a bad .variables line beside variables.json leaves both files, as a conversion does', () =>
+{
+    const p = convertedProject();
+    fs.writeFileSync(p.file(OLD), 'ALFRED_CODE_HISTORY=off\nnot a line\n');
+    const before = fs.readFileSync(p.file('variables.json'), 'utf8');
+    const r = run(p);
+    assert.strictEqual(r.state, 'left');
+    assert.ok(/not KEY=value \(line 2\)/.test(r.lines[0] as string), r.lines.join('\n'));
+    assert.strictEqual(fs.readFileSync(p.file('variables.json'), 'utf8'), before);
+    assert.strictEqual(fs.readFileSync(p.file(OLD), 'utf8'), 'ALFRED_CODE_HISTORY=off\nnot a line\n');
+});
+
+test('a key of the old file that reads as a JSON name leaves both files and names the fix', () =>
+{
+    const p = convertedProject();
+    fs.writeFileSync(p.file(OLD), 'History=off\n');
+    const before = fs.readFileSync(p.file('variables.json'), 'utf8');
+    const r = run(p);
+    assert.strictEqual(r.state, 'left');
+    assert.ok(r.lines[0]?.includes('History') && r.lines[0].includes(`rename or remove History in ${OLD}`), r.lines.join('\n'));
+    assert.strictEqual(fs.readFileSync(p.file('variables.json'), 'utf8'), before);
+    assert.ok(fs.existsSync(p.file(OLD)));
+});
+
+test('a variables.json value of a key that cannot stand as text (an object) is never written over', () =>
+{
+    const p = project('ALFRED_CODE_HISTORY=off\nALFRED_CODE_SCORING_ROUNDS=4\n');
+    fs.writeFileSync(p.file('variables.json'), '{ "History": { "mine": 1 } }\n');
+    const r = run(p);
+    assert.strictEqual(r.state, 'merged');
+    const data = jsonOf(p.file('variables.json'));
+    assert.deepStrictEqual(data.History, { mine: 1 }, 'the user\'s own entry stays');
+    assert.strictEqual(data.ScoringRounds, '4');
+    assert.ok(r.lines.some((l) => l.startsWith('variables: ALFRED_CODE_HISTORY kept as variables.json has it')), r.lines.join('\n'));
+});
+
+test('the merge\'s read-back: a mismatch leaves both files and names the key', () =>
+{
+    const p = convertedProject();
+    fs.writeFileSync(p.file(OLD), RECREATED);
+    const r = run(p, { afterWrite: (json) => { fs.writeFileSync(json, '{ "ScoringRounds": "3" }\n'); } });
+    assert.strictEqual(r.state, 'left');
+    assert.ok(r.lines.some((l) => l.includes('did not read back') && l.includes('ALFRED_CODE_HISTORY') && l.includes('both files left as they are')), r.lines.join('\n'));
+    assert.strictEqual(fs.readFileSync(p.file(OLD), 'utf8'), RECREATED);
+    assert.ok(fs.existsSync(p.file('variables.json')), 'variables.json is never removed by a merge');
+    assert.ok(!fs.existsSync(p.file(`${BAK}.1`)));
+});
+
+test('the merge\'s rename fails: variables.json stays merged, .variables stays, and the next run finishes', () =>
+{
+    const p = convertedProject();
+    fs.writeFileSync(p.file(OLD), RECREATED);
+    const real = fs.renameSync;
+    mock.method(fs, 'renameSync', (from: string, to: string) =>
+    {
+        if (String(from).endsWith(OLD) && String(to).includes(BAK)) throw Object.assign(new Error('disk says no'), { code: 'EIO' });
+        return real(from, to);
+    });
+    try
+    {
+        const r = run(p);
+        assert.strictEqual(r.state, 'left');
+        assert.ok(r.lines.some((l) => l.includes(`${OLD} could not be moved to ${BAK}`) && l.includes('disk says no') && l.includes('next update')), r.lines.join('\n'));
+        assert.ok(fs.existsSync(p.file('variables.json')) && fs.existsSync(p.file(OLD)), 'both stand');
+        assert.strictEqual(jsonOf(p.file('variables.json')).History, 'off', 'the moved key is in');
+    }
+    finally { mock.restoreAll(); }
+    assert.strictEqual(run(p).state, 'merged', 'the next run finishes');
+    assert.ok(fs.existsSync(p.file(`${BAK}.1`)) && !fs.existsSync(p.file(OLD)));
+});
+
+test('a held lock stops the merge for this run', () =>
+{
+    for (const lock of [`${OLD}.lock`, 'variables.json.lock'])
+    {
+        const p = convertedProject();
+        fs.writeFileSync(p.file(OLD), RECREATED);
+        fs.writeFileSync(p.file(lock), 'x');
+        let t = 0;
+        const r = run(p, { timing: { now: () => (t += 10000), sleep: () => undefined, retryMs: 1 } });
+        assert.strictEqual(r.state, 'left', lock);
+        assert.ok(r.lines[0]?.includes(`${lock} is held by another run`), r.lines.join('\n'));
+        assert.strictEqual(fs.readFileSync(p.file(OLD), 'utf8'), RECREATED);
+        assert.ok(!('History' in jsonOf(p.file('variables.json'))));
+    }
 });
 
 test('a set held between the write and the rename waits and lands in variables.json', async () =>
@@ -773,6 +1012,83 @@ test('a data-root .gitignore that cannot be written leaves .variables, says so, 
         assert.strictEqual(steps[2]!.ignored, 1);
     }
     finally { try { fs.chmodSync(ignoreFile, 0o644); } catch { /* the sandbox is gone */ } }
+});
+
+// The user's rule (2026-12-21): /alfred-code:update takes a project installed by 3.28.0 to the full 3.29.0 state. A teammate still on 3.28.0 re-creates
+// .variables after the first update; the next update merges it into variables.json. The update step is the conversion step's merge branch.
+for (const scope of ['project', 'local'])
+{
+    test(`update over 3.28.0, then a re-created .variables, then an update merges it at ${scope} scope`, skipWithout('v3.28.0'), () =>
+    {
+        let recreated = '';
+        const { steps, outs } = seedRun(['install', 'update', 'update', 'update'], SEL, { ...over(scope, 3),
+            each: (repo, i) =>
+            {
+                const dir = path.join(repo, '.alfred');
+                const state = { ...stateOf(repo), bak1: readOr(path.join(dir, `${BAK}.1`)) };
+                if (i === 1)
+                {
+                    // The install seeds every key, so a changed one moves in (variables.json holds the stack's own seed) - except one the user edited in variables.json since.
+                    const file = path.join(dir, 'variables.json');
+                    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('"History": "3"', '"History": "5"'));
+                    recreated = `${state.bak ?? ''}ALFRED_CODE_HISTORY=7\nALFRED_CODE_SCORING_ROUNDS=9\nMY_OWN_KEY=1\n`;
+                    fs.writeFileSync(path.join(dir, OLD), recreated);
+                }
+                return state;
+            } });
+        assert.strictEqual(steps[1]!.heldName, 'variables.json', outs[1]);
+        const after = steps[2]!;
+        assert.strictEqual(after.old, null, `.variables is gone: ${outs[2]}`);
+        assert.strictEqual(after.bak1, recreated, 'the leftover is .variables.bak.1, byte for byte');
+        assert.strictEqual(after.bak, steps[1]!.bak, 'the first backup is untouched');
+        assert.strictEqual(after.values.ALFRED_CODE_HISTORY, '5', 'the key the user edited in variables.json keeps its value');
+        assert.strictEqual(after.values.ALFRED_CODE_SCORING_ROUNDS, '9', 'a key variables.json holds as the stack\'s own seed takes the old file\'s value');
+        assert.strictEqual(after.values.MY_OWN_KEY, '1', 'a new key moves in');
+        for (const [key, value] of Object.entries(steps[1]!.values)) if (!['ALFRED_CODE_HISTORY', 'ALFRED_CODE_SCORING_ROUNDS'].includes(key)) assert.strictEqual(after.values[key], value, key);
+        assert.match(String(outs[2]), /variables: \.variables merged into variables\.json \(\d+ keys? moved in, \d+ kept, \d+ equal\) - \.variables kept as \.variables\.bak\.1/);
+        assert.match(String(outs[2]), /variables: MY_OWN_KEY moved in from \.variables - variables\.json did not hold it/);
+        assert.match(String(outs[2]), /variables: ALFRED_CODE_SCORING_ROUNDS moved in from \.variables - variables\.json held the stack's own seed/);
+        assert.match(String(outs[2]), /variables: ALFRED_CODE_HISTORY kept as variables\.json has it/);
+        assert.match(String(outs[3]), /^(?![\s\S]*variables: \.variables merged)/, 'the next run merges nothing');
+        assert.deepStrictEqual(steps[3]!.values, after.values, 'a further run changes nothing');
+        assert.strictEqual(steps[3]!.json, after.json);
+        if (scope !== 'local') assert.strictEqual(after.ignored, 1, 'git still does not ignore variables.json');
+    });
+}
+
+test('a project .gitignore that cannot be written is named in the stop line, not the data root\'s', skipWithout('v3.28.0'), () =>
+{
+    const own = '# alfred-code: the data root (ALFRED_CODE_DATA_PATH) is machine-local\n/.alfred/\n';
+    let projectIgnore = '';
+    try
+    {
+        const { steps, outs } = seedRun(['install', 'update', 'update'], SEL, { ...over('project', 2),
+            prepare: (repo) => fs.writeFileSync(path.join(repo, '.gitignore'), `node_modules/\n${own}`),
+            each: (repo, i) =>
+            {
+                projectIgnore = path.join(repo, '.gitignore');
+                const state = stateOf(repo);
+                if (i === 0) fs.chmodSync(projectIgnore, 0o444);
+                if (i === 1) fs.chmodSync(projectIgnore, 0o644);
+                return state;
+            } });
+        assert.strictEqual(steps[1]!.heldName, OLD, String(outs[1]));
+        assert.match(String(outs[1]), /!! variables: \.gitignore could not be written \(.+\) - \.variables left; the next update tries again/, String(outs[1]));
+        assert.doesNotMatch(String(outs[1]), /!! variables: \.alfred\/\.gitignore could not be written/);
+        assert.strictEqual(steps[2]!.heldName, 'variables.json', 'the next run converts');
+    }
+    finally { try { fs.chmodSync(projectIgnore, 0o644); } catch { /* the sandbox is gone */ } }
+});
+
+test('reincludeAdvice asks git for the prefix with a 5 s timeout, and a failure gives no advice', async () =>
+{
+    const { reincludeAdvice } = await import('../scripts/install/alfred-code-layers.mts');
+    const seen: Array<Record<string, unknown>> = [];
+    const ctx = (answer: () => string) => ({ projectRoot: '/x', rt: { execCommand: (_bin: string, _argv: string[], opts: Record<string, unknown>) => { seen.push(opts); return answer(); } } }) as never;
+    assert.deepStrictEqual(reincludeAdvice(ctx(() => 'sub/\n'), '.alfred', '.gitignore'), { line: '!/sub/.alfred/variables.json', file: '.gitignore' });
+    assert.strictEqual(seen[0]?.timeout, 5000, 'the call carries the timeout');
+    assert.strictEqual(reincludeAdvice(ctx(() => { throw Object.assign(new Error('spawnSync git ETIMEDOUT'), { code: 'ETIMEDOUT' }); }), '.alfred', '.gitignore'), null, 'a timed-out git gives no advice');
+    assert.strictEqual(seen[1]?.timeout, 5000);
 });
 
 test('renamedRows moves only a pair the file really renamed: it holds the new key and not the old one', () =>
