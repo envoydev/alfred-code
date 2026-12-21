@@ -204,6 +204,18 @@ test('remove: a tracked copy at local scope is left and only its record goes', (
     assert.deepStrictEqual(rulesIn(env), ['ts.mdc']);
 });
 
+// Review M2: a git probe that does not answer is a failure to name, not 'tracked': the copies stay, each is named, and the stamp stays.
+test('remove: a git probe that fails keeps every copy, names each and sets failed', (t) =>
+{
+    const { env, record, created } = installed(t);
+    const silent: Runtime = { spawnCommand: () => ({ status: null, stdout: '' }) };
+    const done = removal(env, { record, created, scope: 'local', rt: silent });
+    assert.strictEqual(done.failed, true);
+    assert.deepStrictEqual(done.removed, []);
+    assert.deepStrictEqual(rulesIn(env), ['other.mdc', 'ts.mdc']);
+    for (const name of ['ts', 'other']) assert.ok(env.lines.some((l) => l.startsWith('  !! cursor rule left:') && l.includes(`${name}.mdc`) && l.includes('git')), env.lines.join('\n'));
+});
+
 test('remove: an untracked copy at local scope goes, with its exclude pair', (t) =>
 {
     const { env, record, created } = installed(t);

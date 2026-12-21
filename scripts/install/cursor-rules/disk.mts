@@ -51,7 +51,14 @@ export function isTracked(probe: (rel: string) => boolean, rel: string): boolean
     catch { return true; }
 }
 
-export const forget = (told: string[], entry: string): void =>
+// The probe's answer for one path; a probe that throws is 'failed'.
+export function answerOf(probe: (rel: string) => TrackedAnswer, rel: string): TrackedAnswer
+{
+    try { return probe(rel); }
+    catch { return 'failed'; }
+}
+
+export const forget =(told: string[], entry: string): void =>
 {
     const at = told.indexOf(entry);
     if (at !== -1) told.splice(at, 1);
@@ -121,14 +128,24 @@ export function holdsOthersFiles(folder: string): boolean
 // `anyScope`: the removal columns ask at every scope, so a copy the team committed is never deleted from one developer's tree.
 export function cursorTracked(projectRoot: string, rt: Runtime, scope: string, anyScope = false): (rel: string) => boolean
 {
-    if (scope !== LOCAL_SCOPE && !anyScope) return () => false;
+    const answer = trackedAnswer(projectRoot, rt, scope, anyScope);
+    return (rel) => answer(rel) !== 'no';
+}
+
+// The same probe with its three answers kept apart: 'yes' (git tracks it), 'no' (git says it does not, or there is no repository) and
+// 'failed' (git did not answer clearly). Both 'yes' and 'failed' leave the file alone; only 'failed' is a problem to name.
+export type TrackedAnswer = 'yes' | 'no' | 'failed';
+export function trackedAnswer(projectRoot: string, rt: Runtime, scope: string, anyScope = false): (rel: string) => TrackedAnswer
+{
+    if (scope !== LOCAL_SCOPE && !anyScope) return () => 'no';
     const inside = ask(rt, projectRoot, GIT_ARGS.inside, { timeout: GIT_TIMEOUT_MS, stderr: true, env: { ...process.env, ...C_LOCALE } });
-    if (!inside.ok) return inside.answered && NOT_A_REPOSITORY.test(inside.stderr) ? () => false : () => true;
-    if (inside.out.trim() !== 'true') return () => false;
+    if (!inside.ok) return inside.answered && NOT_A_REPOSITORY.test(inside.stderr) ? () => 'no' : () => 'failed';
+    if (inside.out.trim() !== 'true') return () => 'no';
     return (rel) =>
     {
         const probe = ask(rt, projectRoot, GIT_TRACKED_ARGS(rel), { timeout: GIT_TIMEOUT_MS });
-        return probe.ok || probe.status !== UNTRACKED_STATUS;
+        if (probe.ok) return 'yes';
+        return probe.status === UNTRACKED_STATUS ? 'no' : 'failed';
     };
 }
 

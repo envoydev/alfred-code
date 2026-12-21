@@ -6,7 +6,7 @@ import path from 'node:path';
 import { CURSOR_RULES_DIR, CURSOR_RULE_EXT, hasMarker } from '../../../stack/hooks/rules-session-read.mts';
 import { ownExcludes, syncExcludes } from './exclude.mts';
 import { ACTION, FILE_KIND, FILE_PATH, FOLDER_CURSOR, FOLDER_RULES, LOCAL_SCOPE, LOG, MODE, WHY_KEPT } from './constants.mts';
-import { cursorTracked, isTracked, look, regularCopies, removeMadeFolder, rulesInsideProject, stateOf, unlinkFile } from './disk.mts';
+import { answerOf, look, regularCopies, removeMadeFolder, rulesInsideProject, stateOf, trackedAnswer, unlinkFile } from './disk.mts';
 import { cursorRulePlan, isPlainName } from './plan.mts';
 import type { RemoveInput, RemoveResult } from './types.mts';
 
@@ -34,14 +34,17 @@ function removalFolders(realRoot: string, cursorAt: string, rulesAt: string, log
 function removeRecorded(o: RemoveInput, rulesAt: string, out: RemoveResult): void
 {
     const names = Object.keys(o.record);
-    const probe = names.length ? cursorTracked(o.projectRoot, o.rt, o.scope, true) : () => false;
+    const probe = names.length ? trackedAnswer(o.projectRoot, o.rt, o.scope, true) : () => 'no' as const;
     for (const name of names)
     {
         if (!isPlainName(name)) { o.log(LOG.badName(name)); continue; }
         const target = path.join(rulesAt, `${name}${CURSOR_RULE_EXT}`);
         const state = stateOf(target);
-        const verdict = cursorRulePlan({ mode: MODE.uninstall, state, held: false, want: undefined, tracked: isTracked(probe, FILE_PATH(name)), recorded: o.record[name] });
-        if (verdict.action === ACTION.tell) o.log(LOG.keptAt(name, WHY_KEPT.differs));
+        const answer = answerOf(probe, FILE_PATH(name));
+        const verdict = cursorRulePlan({ mode: MODE.uninstall, state, held: false, want: undefined, tracked: answer !== 'no', recorded: o.record[name] });
+        // Git did not say whether a copy that is there is tracked: it stays, the run names it, and the stamp stays for the next run.
+        if (answer === 'failed' && state.kind !== FILE_KIND.absent) { o.log(LOG.trackedUnknown(name)); out.failed = true; }
+        else if (verdict.action === ACTION.tell) o.log(LOG.keptAt(name, WHY_KEPT.differs));
         else if (verdict.action === ACTION.unread) { o.log(LOG.unread(name)); out.failed = true; }
         else if (verdict.action !== ACTION.remove) continue;
         else if (o.guard !== undefined && !o.guard(target)) o.log(LOG.keptOutside(FILE_PATH(name)));
