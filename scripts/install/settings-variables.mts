@@ -100,7 +100,11 @@ export function removeManagedVariables({ file, rows, scope, log, note }: { file:
     const name = path.basename(held);
     if (!fs.existsSync(held)) return;
     if (scope === 'local' && variables.heldByGit(held)) return; // git tracks it, or did not say it does not: the team's file is never written
-    const before = variables.read(held).values;
+    const current = variables.read(held);
+    // A file that cannot be read or parsed holds no value this run can compare: the stack's keys stay in it, said once.
+    if (current.unreadable) { note(`${name} cannot be read - the stack's keys stay in it; fix the file and uninstall again`); return; }
+    if (current.malformed) { note(`${name} is not valid JSON (line ${current.malformed.line}, column ${current.malformed.column}) - the stack's keys stay in it; fix the file and uninstall again`); return; }
+    const before = current.values;
     const drop: Record<string, null> = {};
     for (const [key, hash] of Object.entries(rows))
     {
@@ -110,7 +114,7 @@ export function removeManagedVariables({ file, rows, scope, log, note }: { file:
     }
     if (!Object.keys(drop).length) return;
     const done = variables.write(held, drop, { refuseTracked: scope === 'local' });
-    if (done.why) { note(`${path.basename(done.file ?? held)} could not be written (${done.why}) - the stack's keys stay in it`); return; }
+    if (done.why) { note(`${variables.writeFailure(path.basename(done.file ?? held), done.why)} - the stack's keys stay in it`); return; }
     const left = variables.read(held);
     const empty = name === layout.OLD_VARIABLES_FILE ? !fs.readFileSync(held, 'utf8').trim() : left.data !== null && !Object.keys(left.data).length;
     if (empty) fs.rmSync(held);

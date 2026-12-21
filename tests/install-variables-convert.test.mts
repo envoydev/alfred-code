@@ -6,6 +6,7 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { readDotenv, readVariables, valueIn, variablesOf } from '../stack/hooks/layout.mts';
@@ -658,6 +659,26 @@ test('the verify window: a write that targets the old file waits, then lands in 
         assert.strictEqual(fs.readFileSync(p.file(BAK), 'utf8'), FIXTURE);
     }
     finally { await Promise.allSettled(writer ? [writer] : []); }
+});
+
+// A write the conversion asks for that is refused says so in one wording: 'cannot be read' for an unreadable file, 'could not be written (<why>)' for the rest.
+// An ES module's exports cannot be replaced from outside: a load hook appends a stand-in `write` to variables.mts in a child that runs the step.
+const refusedWrite = (p: { root: string, dir: string }, why: string): string[] =>
+{
+    const appended = `\n;write = () => ({ changed: false, why: ${JSON.stringify(why)} });\n`;
+    const script = path.join(TMP, `refused-${n++}.mjs`);
+    fs.writeFileSync(script, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/variables.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\nconst { convertVariables } = await import(process.argv[2]);\nconst lines = [];\nconvertVariables({ dataDir: process.argv[3], scope: 'project', projectRoot: process.argv[4], log: (l) => lines.push(l), ledgerRows: {} });\nconsole.log(JSON.stringify(lines));\n`);
+    return JSON.parse(spawnSync(process.execPath, [script, pathToFileURL(path.join(ROOT, 'scripts', 'install', 'variables-convert-step.mts')).href, p.dir, p.root], { encoding: 'utf8' }).stdout) as string[];
+};
+test('a conversion write that is refused says "cannot be read" for an unreadable file and "could not be written (why)" for the rest, in the fresh and the merge path', () =>
+{
+    const fresh = project();
+    assert.deepStrictEqual(refusedWrite(fresh, 'unreadable'), [`variables: variables.json cannot be read - ${OLD} left as it is`]);
+    assert.deepStrictEqual(refusedWrite(fresh, 'locked'), [`variables: variables.json could not be written (locked) - ${OLD} left as it is`]);
+    const beside = project();
+    fs.writeFileSync(beside.file('variables.json'), '{}\n');
+    assert.deepStrictEqual(refusedWrite(beside, 'unreadable'), ['variables: variables.json cannot be read - both files left as they are; the next update tries again']);
+    assert.deepStrictEqual(refusedWrite(beside, 'locked'), ['variables: variables.json could not be written (locked) - both files left as they are; the next update tries again']);
 });
 
 // The documented rollback, taken from the 3.29.0 entry of the update history: the `mv` line, then the removal of variables.json.

@@ -1067,3 +1067,26 @@ for (const { value, home, other } of [{ value: '9\n9', home: 'settings.local.jso
         assert.doesNotMatch(out, CHANGED_LINE(other), out);
     });
 }
+
+// An uninstall over a variables.json it cannot read leaves the file and says why, once, in the run's output.
+test('uninstall over an unreadable variables.json says the stack\'s keys stayed because it cannot be read', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) }, () =>
+{
+    let file = '';
+    try
+    {
+        const { outs, steps } = seedRun(['install', 'uninstall'], SEL, {
+            plugins: PLUGINS, args: [['--scope', 'project'], ['--scope', 'project']],
+            each: (repo, i) =>
+            {
+                file = heldFile(dataOf(repo));
+                if (i === 0) { fs.chmodSync(file, 0o000); return null; }
+                fs.chmodSync(file, 0o600);
+                return fs.readFileSync(file, 'utf8');
+            },
+        });
+        const out = itemAt(outs, 1);
+        assert.strictEqual(out.split('\n').filter((l) => /variables\.json cannot be read - the stack's keys stay in it/.test(l)).length, 1, out);
+        assert.match(String(itemAt(steps, 1)), /"ScoringLevel": "80"/, 'the keys stayed in the file');
+    }
+    finally { try { fs.chmodSync(file, 0o600); } catch { /* the sandbox is gone */ } }
+});

@@ -2284,3 +2284,58 @@ test('settings-writer: a throw between the env pass and the move still prints th
     assert.match(text, /settings\.local\.json env: ALFRED_CODE_HOOKS_OFF seeded/, text);
     assert.doesNotMatch(text, /variables\.json env:/, text);
 });
+
+// An uninstall over a variables.json it cannot use says so: the stack's keys stayed, and why. A write it is refused says it in the
+// one wording every other step uses.
+const removeVariables = (file: string, rows: Record<string, string>) =>
+{
+    const notes: string[] = [];
+    const logs: string[] = [];
+    (require('../scripts/install/settings-variables.mts') as { removeManagedVariables: (o: Opts) => void }).removeManagedVariables({ file, rows, scope: 'project', log: (m: string) => logs.push(m), note: (m: string) => notes.push(m) });
+    return { notes, logs };
+};
+test('removeManagedVariables: an unreadable variables.json is named, not skipped in silence, and the file is left as it is', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) }, () =>
+{
+    const dir = fs.mkdtempSync(path.join(TMP, 'rm-unreadable-'));
+    const file = path.join(dir, 'variables.json');
+    fs.writeFileSync(file, '{ "History": "9" }\n');
+    const rows = { ALFRED_CODE_HISTORY: valueHash('9') };
+    fs.chmodSync(file, 0o000);
+    try
+    {
+        const got = removeVariables(file, rows);
+        assert.deepStrictEqual(got.notes, ["variables.json cannot be read - the stack's keys stay in it; fix the file and uninstall again"]);
+        assert.deepStrictEqual(got.logs, []);
+    }
+    finally { fs.chmodSync(file, 0o600); }
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), '{ "History": "9" }\n', 'the file is as it was');
+    assert.deepStrictEqual(removeVariables(file, rows).notes, [], 'a file that reads again draws no note');
+    assert.deepStrictEqual(removeVariables(file, {}).notes, [], 'no row, no note');
+});
+
+test('removeManagedVariables: a malformed variables.json is named with its position, not skipped in silence', () =>
+{
+    const dir = fs.mkdtempSync(path.join(TMP, 'rm-malformed-'));
+    const file = path.join(dir, 'variables.json');
+    fs.writeFileSync(file, '{ "History": "9",, }\n');
+    const got = removeVariables(file, { ALFRED_CODE_HISTORY: valueHash('9') });
+    assert.strictEqual(got.notes.length, 1, got.notes.join('\n'));
+    assert.match(got.notes[0] ?? '', /^variables\.json is not valid JSON \(line 1, column \d+\) - the stack's keys stay in it; fix the file and uninstall again$/);
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), '{ "History": "9",, }\n');
+});
+
+test('removeManagedVariables: a refused write uses the one wording, "cannot be read" for an unreadable file', () =>
+{
+    const dir = fs.mkdtempSync(path.join(TMP, 'rm-refused-'));
+    const file = path.join(dir, 'variables.json');
+    fs.writeFileSync(file, '{ "History": "9" }\n');
+    const run = (why: string): string[] =>
+    {
+        const appended = `\n;write = () => ({ changed: false, why: ${JSON.stringify(why)} });\n`;
+        const script = path.join(TMP, `rm-stand-in-${why}.mjs`);
+        fs.writeFileSync(script, `import { registerHooks } from 'node:module';\nregisterHooks({ load(url, context, nextLoad) { const r = nextLoad(url, context); return url.endsWith('/scripts/install/variables.mts') ? { ...r, source: String(r.source) + ${JSON.stringify(appended)} } : r; } });\nconst { removeManagedVariables } = await import(process.argv[2]);\nconst notes = [];\nremoveManagedVariables({ file: process.argv[3], rows: JSON.parse(process.argv[4]), scope: 'project', log: () => {}, note: (m) => notes.push(m) });\nconsole.log(JSON.stringify(notes));\n`);
+        return JSON.parse(execFileSync(process.execPath, [script, pathToFileURL(path.join(import.meta.dirname, '..', 'scripts', 'install', 'settings-variables.mts')).href, file, JSON.stringify({ ALFRED_CODE_HISTORY: valueHash('9') })], { encoding: 'utf8' })) as string[];
+    };
+    assert.deepStrictEqual(run('unreadable'), ["variables.json cannot be read - the stack's keys stay in it"]);
+    assert.deepStrictEqual(run('locked'), ["variables.json could not be written (locked) - the stack's keys stay in it"]);
+});

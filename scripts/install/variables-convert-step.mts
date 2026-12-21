@@ -13,7 +13,7 @@ import path from 'node:path';
 import { OLD_KEYS, OLD_VARIABLES_FILE, VARIABLES_FILE, envNameOf, readDotenv, readVariables, readText } from '../../stack/hooks/layout.mts';
 import { sleepMs, takeLock } from './file-lock.mts';
 import { formatOf, stringifyLike } from './json-file.mts';
-import { heldByGit, renameBusy, write } from './variables.mts';
+import { heldByGit, renameBusy, write, writeFailure } from './variables.mts';
 import type { WriteOptions } from './variables.mts';
 import { BACKUP_NAME, bakPath, buildJson, collides, commentCount, mergePlan, mismatch } from './variables-convert.mts';
 
@@ -93,7 +93,7 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite,
         if (moved.length)
         {
             const done = write(json, moveIn, { ...timing, held: true });
-            if (done.why) return stop(`${VARIABLES_FILE} could not be written (${done.why}) - both files left as they are; the next update tries again`);
+            if (done.why) return stop(`${writeFailure(VARIABLES_FILE, done.why)} - both files left as they are; the next update tries again`);
         }
         afterWrite?.(json);
         const back = readVariables(json);
@@ -141,7 +141,7 @@ export function convertVariables({ dataDir, scope, log, timing = {}, afterWrite,
         const expected = buildJson(dotenv.values, OLD_KEYS);
         if (isFileAt(json)) return merge(expected, comments);
         const done = write(json, expected, { ...timing, held: true });
-        if (done.why) return left(`${VARIABLES_FILE} could not be written (${done.why}) - ${OLD_VARIABLES_FILE} left as it is`, comments);
+        if (done.why) return left(`${writeFailure(VARIABLES_FILE, done.why)} - ${OLD_VARIABLES_FILE} left as it is`, comments);
         if (!isFileAt(json))
         {
             // Nothing to write (only comments, or no line at all): the writer makes no file of nothing, the conversion still needs one.
