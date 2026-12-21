@@ -167,8 +167,8 @@ test('the references never read ${CLAUDE_PLUGIN_ROOT} from the shell: each occur
     assert.strictEqual(kept, 5, 'the five kept occurrences');
 });
 
-test('init\'s git hygiene ask says the data root\'s .variables stays listed on purpose', () => {
-    assert.match(flat(installBody()), /\.variables stays listed in git status on purpose/);
+test('init\'s git hygiene ask says the data root\'s variables.json stays listed on purpose', () => {
+    assert.match(flat(installBody()), /variables\.json stays listed in git status on purpose/);
 });
 
 test('init is one command with two phases: the router reads the state and loads ONE phase file - manual-only', () => {
@@ -2148,8 +2148,8 @@ test('no body places a moved key in a settings env', () =>
             else if (e.name.endsWith('.md'))
                 fs.readFileSync(p, 'utf8').split('\n').forEach((line, i) =>
                 {
-                    // A line naming .variables describes the move itself (the history entry, the way back).
-                    if (moved.some((re) => re.test(line)) && /settings(\.local)?\.json|the settings file|settings env/.test(line) && /\benv\b/.test(line) && !/\.variables/.test(line))
+                    // A line naming the values file (variables.json, or the old variables file) describes the move itself (the history entry, the way back, a key's home).
+                    if (moved.some((re) => re.test(line)) && /settings(\.local)?\.json|the settings file|settings env/.test(line) && /\benv\b/.test(line) && !/\.variables|variables\.json/.test(line))
                         hits.push(`${path.relative(ROOT, p)}:${i + 1}`);
                 });
         }
@@ -2674,7 +2674,7 @@ test('agents ask: agents-ask.md holds the one multi-select template and the rule
     const asks = askLines(text);
     assert.strictEqual(asks.length, 1);
     const [question, ...options] = asks[0] ?? [];
-    assert.match(question ?? '', /^Which agents should alfred serve in this project\? Pick one or both - the choice is the project's, shared through \.alfred\/\.variables\.$/);
+    assert.match(question ?? '', /^Which agents should alfred serve in this project\? Pick one or both - the choice is the project's, shared through \.alfred\/variables\.json\.$/);
     assert.strictEqual(options.length, 2, 'two options, no both option');
     assert.match(options[0] ?? '', /^- 'Claude Code \(Recommended\)' - the plugin, hooks and copies, and Claude Code's own tuning; Cursor reads the same \.claude files$/);
     assert.match(options[1] ?? '', /^- 'Cursor' - the \.cursor folder and its \.gitignore under local docs versioning; pick it too where this project has a \.cursor folder$/);
@@ -2747,4 +2747,26 @@ test('agents ask: instructions-place names update=agents-only and the Cursor-onl
     assert.match(flat, /--instructions-file agents/);
     assert.match(flat, /Claude Code left out/);
     assert.match(flat, /Cursor does not read/);
+});
+
+// 2026-12-21 (variables-json, Task 16): the walk and the commands show the values file as variables.json. The old file is named
+// 'the old variables file (.variables)' only where the update converts it; this check holds the files this task moved.
+test('the walk names variables.json, never .variables', () =>
+{
+    const files = [
+        'references/init-install.md', 'references/agents-ask.md', 'references/post-install.md', 'references/update-close.md',
+        'references/update-slow-path.md', 'commands/configure.md', 'commands/validate.md', 'commands/uninstall.md',
+    ];
+    const pattern = /(^|[^\w.])\.variables\b/;
+    for (const rel of files)
+    {
+        const lines = fs.readFileSync(path.join(PLUGIN_DIR, rel), 'utf8').split('\n');
+        lines.forEach((line, index) =>
+        {
+            if (line.includes('.variables.bak') || line.includes('the old variables file (.variables)')) return;
+            assert.ok(!pattern.test(line), `${rel}:${index + 1} names .variables: ${line.slice(0, 120)}`);
+        });
+    }
+    for (const rel of ['references/agents-ask.md', 'references/init-install.md', 'commands/configure.md'])
+        assert.ok(fs.readFileSync(path.join(PLUGIN_DIR, rel), 'utf8').includes('variables.json'), `${rel} names variables.json`);
 });

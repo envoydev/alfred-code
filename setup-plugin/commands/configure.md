@@ -289,8 +289,8 @@ walk.md's Plugins layer, the plugin-settings ask included - applied at step 11a.
 
 ## 8. Environment - the stack env values (when picked)
 
-The values come from the snapshot's `$TMP/repo/meta/environment.json` - the ONE list of what this release owns, each kept in the project's `<data root>/.variables` (`ALFRED_CODE_HOOKS_OFF` stays in the `env` of `.claude/settings.local.json`, the stack's settings file at every scope; a key
-that file also holds is read from, and written back to, it, since it applies over `.variables`). Run ONE call, paste its output as it is, and ask what it prints - never assume a default:
+The values come from the snapshot's `$TMP/repo/meta/environment.json` - the ONE list of what this release owns, each kept in the project's `<data root>/variables.json`, under its PascalCase key (`DocsVersioning` for `ALFRED_CODE_DOCS_VERSIONING`; `ALFRED_CODE_HOOKS_OFF` stays in the `env` of `.claude/settings.local.json`, the stack's settings file at every scope; a key
+that file also holds is read from, and written back to, it, since it applies over `variables.json`). Run ONE call, paste its output as it is, and ask what it prints - never assume a default:
 
 ```bash
 node "$TMP/repo/scripts/variables.js" env --root . --catalog "$TMP/repo/meta/environment.json" --migrations "$TMP/repo/meta/migrations.json" --for configure
@@ -305,7 +305,7 @@ The data root is no row here: it is always `.alfred`, no question offers another
 `CLAUDE_AUTOCOMPACT_PCT_OVERRIDE` is NOT one of these rows - the stack does not own that key and
 this step neither offers nor touches it.
 
-**The agents row - asked first, its own call, not a catalog row.** Run `node "$TMP/repo/scripts/variables.js" agents --root .` and `cat "$TMP/repo/setup-plugin/references/agents-ask.md"` in ONE call, show the value it prints (`agents: ...` and the `.cursor` fact) and ask the template, keep-or-change like any row: keeping a saved value passes nothing; keeping the default (the line says `default - both`) passes `--agents claude,cursor`, so the keep is saved and no update asks again. `ALFRED_CODE_AGENTS` is listed under `no question:` in the catalog view, since this row owns it. A changed answer is not written here - the installer writes it, saved in `.alfred/.variables` and shared by the team - so it rides step 11 as `[--agents claude|cursor|claude,cursor]`, on the `plan` call and on the installer's `run:` line, each a change on its own, so the installer runs. This row is also how configure adds Claude Code: the update message 'Claude Code is not served here' names it, and picking Claude Code here brings its rows back. A tracked `.variables` at local scope drops a differing answer with a `!! variables:` line - report it and say to change it with the team. The answer comes before step 11's name ask, since an answer that leaves Claude Code out skips that ask (`instructions-place.md`).
+**The agents row - asked first, its own call, not a catalog row.** Run `node "$TMP/repo/scripts/variables.js" agents --root .` and `cat "$TMP/repo/setup-plugin/references/agents-ask.md"` in ONE call, show the value it prints (`agents: ...` and the `.cursor` fact) and ask the template, keep-or-change like any row: keeping a saved value passes nothing; keeping the default (the line says `default - both`) passes `--agents claude,cursor`, so the keep is saved and no update asks again. `ALFRED_CODE_AGENTS` is listed under `no question:` in the catalog view, since this row owns it. A changed answer is not written here - the installer writes it, saved in `.alfred/variables.json` (key `Agents`) and shared by the team - so it rides step 11 as `[--agents claude|cursor|claude,cursor]`, on the `plan` call and on the installer's `run:` line, each a change on its own, so the installer runs. This row is also how configure adds Claude Code: the update message 'Claude Code is not served here' names it, and picking Claude Code here brings its rows back. A tracked `variables.json` at local scope drops a differing answer with a `!! variables:` line - report it and say to change it with the team. The answer comes before step 11's name ask, since an answer that leaves Claude Code out skips that ask (`instructions-place.md`).
 
 Then the keep-or-change consent: one AskUserQuestion per `ask` row, in calls of at most four questions, in catalog order (the `call` column), each carrying its `now` and offering its `answers` as printed, the new values via Other - never an answer the row does not list. A `no question:` row is told to the user as printed and nothing is written for it. With Claude Code left out, a `no question:` row for the auto-compact keys reads as 'Claude Code is not served' with its reason: show it as printed and offer no ask for it. On a `probe failed - <why>` or `probe timed out` row (the old `invalid probe` states), read that probe's `mode:` line yourself, and where it gives none, say why and offer nothing for that row, never the catalog default. Where its `mode:` line gives a value, name that value beside the reason: this walk writes nothing for the row. A mode key is typed by the user, alone on its line, which keeps it in this checkout's `.claude/settings.local.json` until its off: `variables.js set` refuses a mode key. An old name that is a mode key is a rename first - the installer makes the move on its next run. Nothing else needs editing. Apply on consent with ONE
 `node "$TMP/repo/scripts/variables.js" set --root . --scope <scope> <KEY>=<value> ...` naming ONLY the chosen keys - it
@@ -396,7 +396,7 @@ This project's workspace role is root of <n> children - change it?
 ```ask
 This project's workspace role is child of <rel> (<name>) - change it?
 - 'Keep (Recommended)' - nothing changes
-- 'Leave and become standalone' - every value it reads from the workspace is written into its own .variables first, so nothing changes
+- 'Leave and become standalone' - every value it reads from the workspace is written into its own variables.json first, so nothing changes
 - 'Leave and become a root' - the same, and projects below can join it
 ```
 
@@ -543,9 +543,9 @@ its lines reported. The delta's own `--drop` / `--add` lines still go on the ins
   the user asked to MOVE the install.
   Moving a `local` install to `project` or `user` keeps the stack's entries in `settings.local.json`,
   its settings file at every scope - nothing moves into the committed settings.json. A stack variable
-  there still holding the stack's seed is removed, so `.variables` or its seed applies (`<n> stack
+  there still holding the stack's seed is removed, so `variables.json` or its seed applies (`<n> stack
   variable(s) removed - each held the stack's own seed ...`); a value the user set stays and keeps
-  applying (`<key> stays here (your value, <n> chars) - it applies over .variables ...`) - report each
+  applying (`<key> stays here (your value, <n> chars) - it applies over variables.json ...`) - report each
   kept key by name and length, as logged, never its value.
 
 The run refreshes EVERY installed item, in every category, whether or not its area was walked this

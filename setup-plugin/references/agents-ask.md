@@ -1,7 +1,7 @@
 # The agents ask - which agents alfred serves
 
 Read by `/alfred-code:init` (install phase) in the same `cat` as the install file. The project saves its answer as
-`ALFRED_CODE_AGENTS` in `.alfred/.variables`, so it is the team's, not one developer's. Every write that serves one agent
+`Agents` in `.alfred/variables.json` (the env name is `ALFRED_CODE_AGENTS`), so it is the team's, not one developer's. Every write that serves one agent
 alone - Cursor's `.cursor` folder, Claude Code's own tuning, the native rule copies - happens only when that agent is picked.
 
 **Ask this before screen A** (the plugins scope, then the instruction file's name) and after the role ask.
@@ -12,7 +12,7 @@ question text with 'saved now: <value> - pick it to keep it'; the Recommended ma
 of the saved value (lint 61 keeps the mark first).
 
 ```ask
-Which agents should alfred serve in this project? Pick one or both - the choice is the project's, shared through .alfred/.variables.
+Which agents should alfred serve in this project? Pick one or both - the choice is the project's, shared through .alfred/variables.json.
 - 'Claude Code (Recommended)' - the plugin, hooks and copies, and Claude Code's own tuning; Cursor reads the same .claude files
 - 'Cursor' - the .cursor folder and its .gitignore under local docs versioning; pick it too where this project has a .cursor folder
 ```

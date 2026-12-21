@@ -58,7 +58,7 @@ earlier release recorded there, its settings entries, hook wirings and copied fi
 (anything the user added or changed since the stack wrote it, a user-scope plugin row or MCP registration, the
 data root - `.alfred/` by default: the docs, and whatever an earlier release's servers left in it; at user scope also the seats denied here and `ALFRED_CODE_HOOKS_OFF`,
 since the user-scope core stays loaded). In a workspace it names both sides: each `ok` child is released - every value it
-read from this project is written into its own `.variables` first, so nothing it reads changes, then its parent line
+read from this project is written into its own `variables.json` first, so nothing it reads changes, then its parent line
 and its own-picks record go, and it keeps its install, every item it holds its own - and a `workspace: parent
 <rel>` line means this project leaves `<rel>`, whose child line for it comes out. Its 'Keep it' -> end the turn, nothing downloaded, whatever the seed answer.
 
