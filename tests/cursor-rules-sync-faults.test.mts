@@ -319,4 +319,5 @@ test('sync: a name outside the stamp\'s item shape gets one badName line and no 
         assert.strictEqual(fs.existsSync(path.join(env.project, '.cursor')), false);
     }
     for (const name of ['ts-style', 'a', 'x.y_z', '9lives']) assert.strictEqual(isPlainName(name), true, name);
+    for (const name of [undefined, null, 5, {}, ['a']]) assert.strictEqual(isPlainName(name), false, String(name));
 });

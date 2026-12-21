@@ -42,4 +42,4 @@ export function cursorRulePlan(f: Facts): Verdict
 }
 
 // A name joins a path only when it is a plain file name.
-export const isPlainName = (name: string): boolean => ITEM_NAME.test(name) && !UNSAFE_NAME.test(name) && !WINDOWS_DEVICE.test(name);
+export const isPlainName = (name: unknown): boolean => typeof name === 'string' && ITEM_NAME.test(name) && !UNSAFE_NAME.test(name) && !WINDOWS_DEVICE.test(name);
