@@ -8,16 +8,18 @@ import type { Env } from './layout-plans.mts';
 import { dataRootOf, isPlainObject, pathKey, workspaceChain } from './layout-chain.mts';
 import { modeFile } from './layout-memory.mts';
 import {
+    ALLOW_OUTSIDE_ENV, ALLOW_OUTSIDE_KEY, ALLOW_OUTSIDE_MAX, ALLOW_OUTSIDE_NOREPO_NOTE, ALLOW_OUTSIDE_TRACKED_NOTE, allowOutsideOfParsed, allowOutsideRefusal,
     COMMENT_LINE, DOTENV_LINE, LIST_KEYS, OLD_VARIABLES_FILE, OLD_VARIABLES_LEDGER, VARIABLES_FILE, VARIABLES_LEDGER, VARIABLE_JSON_NAMES,
     envNameOf, jsonNameOf, jsonPosition, leftoverIn, listOf, parseVariablesJson, readDotenv, readText, readVariables, splitList, unquote,
     variablesFileOf, variablesName,
 } from './layout-variables-json.mts';
-import type { VariablesPos, VariablesRead } from './layout-variables-json.mts';
+import type { AllowOutsideRead, AllowRefusalContext, VariablesPos, VariablesRead } from './layout-variables-json.mts';
 // The file names, the key table, the list keys and both readers live in layout-variables-json.mts; every name stays importable from here.
-export { COMMENT_LINE, DOTENV_LINE, LIST_KEYS, OLD_VARIABLES_FILE, OLD_VARIABLES_LEDGER, VARIABLES_FILE, VARIABLES_LEDGER, VARIABLE_JSON_NAMES,
+export { ALLOW_OUTSIDE_ENV, ALLOW_OUTSIDE_KEY, ALLOW_OUTSIDE_MAX, ALLOW_OUTSIDE_NOREPO_NOTE, ALLOW_OUTSIDE_TRACKED_NOTE, allowOutsideOfParsed, allowOutsideRefusal,
+    COMMENT_LINE, DOTENV_LINE, LIST_KEYS, OLD_VARIABLES_FILE, OLD_VARIABLES_LEDGER, VARIABLES_FILE, VARIABLES_LEDGER, VARIABLE_JSON_NAMES,
     envNameOf, jsonNameOf, jsonPosition, listOf, parseVariablesJson, readDotenv, readText, readVariables, splitList, unquote,
     variablesFileOf, variablesName };
-export type { VariablesPos, VariablesRead };
+export type { AllowOutsideRead, AllowRefusalContext, VariablesPos, VariablesRead };
 
 interface InheritedMode { value: string; from: string; file: string }
 // The switch, ALFRED_CODE_WORKSPACE: on by default since 3.0.0, off only at `0` - a launch `0` freezes it, else the
@@ -166,6 +168,7 @@ function fileNotes(read: VariablesRead | null, label: string, secrets: string, l
         if (SECRET_KEY_RE.test(key)) { notes.push(`!! variables: ${key} in ${label} looks like a credential - keep it in ${secrets}`); continue; }
         // The switch-off has no variables.json key: HooksOff in any letter case is the JSON spelling of the settings env one.
         if (key.toLowerCase() === HOOKS_OFF_JSON_KEY) { notes.push(`!! variables: ${key} in ${label} is not read - ${HOOKS_OFF_KEY} is a hook switch-off: it lives in the settings env (.claude/settings.local.json)`); continue; }
+        if (key === ALLOW_OUTSIDE_ENV) { notes.push(`!! variables: ${key} in ${label} is not read - list the folders as "${ALLOW_OUTSIDE_KEY}": [...]`); continue; }
         if (!/^ALFRED_CODE_[A-Za-z0-9_]+$/.test(key)) continue;
         notes.push(key === HOOKS_OFF_KEY
             ? `!! variables: ${HOOKS_OFF_KEY} in ${label} is not read - it lives in .claude/settings.local.json`
@@ -344,6 +347,22 @@ function owningProject(start: string): string
     const from = path.resolve(start);
     const { checkout } = projectRootOf(from);
     return holdsRecord(checkout) ? checkout : from;
+}
+// The folders of AllowWriteOutside in the owning project's own variables.json (the checkout's, else the main worktree's), and the file they
+// came from - null for no variables.json (an unconverted dotenv file included, which holds no key). Never a workspace member's file. It asks no git:
+// whether git tracks the file is variablesTrust's answer. Never throws: a read that fails gives no entries and says so.
+export function allowOutsideOf(projectRoot: string, { env = process.env }: { env?: Env | undefined } = {}): AllowOutsideRead & { file: string | null }
+{
+    let file: string | null = null;
+    try
+    {
+        const checkout = owningProject(projectRoot);
+        const own = ownVariables(checkout, env, () => mainCounterpart(checkout), undefined);
+        if (own.read === null || path.basename(own.file) !== VARIABLES_FILE) return { entries: [], problem: null, file: null };
+        file = own.file;
+        return { ...allowOutsideOfParsed(parseVariablesJson(readText(file)).data), file };
+    }
+    catch { return { entries: [], problem: 'variables.json could not be read', file }; }
 }
 export function applyVariables(projectRoot: string, env: Env = process.env): string[]
 {

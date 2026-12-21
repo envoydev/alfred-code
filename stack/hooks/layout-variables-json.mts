@@ -285,3 +285,75 @@ export const variablesName = (dataDir: string): string => path.basename(variable
 // Whether an old dotenv file stands beside a variables.json that is the held file (`held` is variablesFileOf's answer, already resolved).
 export const leftoverIn = (dataDir: string, held: string): boolean =>
     path.basename(held) === VARIABLES_FILE && isFileAt(path.join(dataDir, OLD_VARIABLES_FILE));
+// ---- AllowWriteOutside: the folders outside the workspace the user lists (pure: no file system, no git) ----------------
+// The key of variables.json, the env variable it extends, and the most folders it holds. Past the most, or with one bad item, the whole key opens nothing.
+export const ALLOW_OUTSIDE_KEY = jsonNameOf('ALFRED_CODE_ALLOW_WRITE_OUTSIDE');
+export const ALLOW_OUTSIDE_ENV = 'ALFRED_CODE_ALLOW_WRITE_OUTSIDE';
+export const ALLOW_OUTSIDE_MAX = 64;
+// What status and validate say when git's answer closes the key (variables-trust.mts gives the verdict).
+export const ALLOW_OUTSIDE_TRACKED_NOTE = 'AllowWriteOutside is ignored: variables.json is tracked - list the folders in ALFRED_CODE_ALLOW_WRITE_OUTSIDE (settings.local.json) or use a local install';
+export const ALLOW_OUTSIDE_NOREPO_NOTE = 'AllowWriteOutside is ignored: the project is in no git repository - list the folders in ALFRED_CODE_ALLOW_WRITE_OUTSIDE (settings.local.json)';
+// An item is absolute or `~`-rooted on some platform: a `~`, `/`, a drive letter or a UNC prefix. The guard narrows it by platform.
+const ALLOW_OUTSIDE_ITEM = /^(?:~(?:[\\/]|$)|\/|[A-Za-z]:[\\/]|\\\\)/;
+const ALLOW_OUTSIDE_SHOWN = 80;
+// The folders of the key and why the key is not read: `problem` is null for a key that reads (empty and absent included) and for a
+// file that is no object (fileNotes names a malformed file). One bad item drops every item.
+export interface AllowOutsideRead { entries: string[]; problem: string | null }
+const noEntries = (problem: string | null): AllowOutsideRead => ({ entries: [], problem });
+export function allowOutsideOfParsed(data: Record<string, unknown> | null): AllowOutsideRead
+{
+    if (!data) return noEntries(null);
+    if (!Object.hasOwn(data, ALLOW_OUTSIDE_KEY))
+    {
+        const off = Object.keys(data).find((key) => key.toLowerCase() === ALLOW_OUTSIDE_KEY.toLowerCase());
+        return noEntries(off === undefined ? null : `${off.slice(0, ALLOW_OUTSIDE_SHOWN)} is not read - the key is ${ALLOW_OUTSIDE_KEY}`);
+    }
+    const value = data[ALLOW_OUTSIDE_KEY];
+    if (!Array.isArray(value)) return noEntries(`${ALLOW_OUTSIDE_KEY} must be a list of folders`);
+    if (value.length > ALLOW_OUTSIDE_MAX) return noEntries(`${ALLOW_OUTSIDE_KEY} holds ${value.length} folders - the most is ${ALLOW_OUTSIDE_MAX}`);
+    const entries: string[] = [];
+    for (const [i, item] of value.entries())
+    {
+        if (typeof item !== 'string') return noEntries(`${ALLOW_OUTSIDE_KEY} item ${i + 1} is not a folder path`);
+        if (item.trim() === '') return noEntries(`${ALLOW_OUTSIDE_KEY} item ${i + 1} is empty`);
+        if (/[\r\n]/.test(item)) return noEntries(`${ALLOW_OUTSIDE_KEY} item ${i + 1} holds a line break`);
+        if (!ALLOW_OUTSIDE_ITEM.test(item)) return noEntries(`${ALLOW_OUTSIDE_KEY} item ${i + 1} is a relative path '${item.slice(0, ALLOW_OUTSIDE_SHOWN)}' - write the whole path or start it with ~`);
+        entries.push(item);
+    }
+    return { entries, problem: null };
+}
+// What the refusal rule needs, all resolved by the caller (the guard, which owns the file system): `root` the project root, `home` the home
+// folder ('' when unknown), `accountDirs` each Claude account folder, `accountPrefix` the `~/.claude-` prefix (null for none), `pluginTrees`
+// each account's `plugins` folder, `pluginRoot` CLAUDE_PLUGIN_ROOT, `fold` the platform's case fold (lower case on win32, else the path itself).
+export interface AllowRefusalContext { root: string; home: string; accountDirs: readonly string[]; accountPrefix: string | null; pluginTrees: readonly string[]; pluginRoot: string | null; fold: (p: string) => string }
+export const ALLOW_REFUSED_ROOT = 'a filesystem root';
+export const ALLOW_REFUSED_HOME = 'the home folder or a folder above it';
+export const ALLOW_REFUSED_ACCOUNT = 'a Claude account folder or a folder that holds one';
+export const ALLOW_REFUSED_PLUGINS = 'the installed plugins\' code (a plugins folder of an account, or CLAUDE_PLUGIN_ROOT)';
+export const ALLOW_REFUSED_PROJECT = 'a folder that holds this project';
+const TRAILING_SEPS = path.sep === '\\' ? /\\+$/ : /\/+$/;
+// Whether a path is a filesystem root in the POSIX or the Windows form (`/`, `C:\`, `C:/`, a UNC share), a trailing separator aside.
+function isRootPath(entry: string): boolean
+{
+    const bare = (p: string): string => p.replace(/[\\/]+$/, '');
+    return [path.posix, path.win32].some((flavour) => { const root = flavour.parse(entry).root; return root !== '' && bare(root) === bare(entry); });
+}
+// The reason an entry of the key is refused, or null for an entry that stands. Compares folded paths with no trailing separator, on a
+// folder boundary, so `/a/b` never covers `/a/bc`. First match in the order: root, home or above, account, plugin code, project.
+export function allowOutsideRefusal(entry: string, ctx: AllowRefusalContext): string | null
+{
+    const norm = (p: string): string => (path.sep === '\\' ? ctx.fold(p).replace(/\//g, '\\') : ctx.fold(p)).replace(TRAILING_SEPS, '');
+    // `inner` is `outer` or a folder below it.
+    const within = (inner: string, outer: string): boolean => `${inner}${path.sep}`.startsWith(`${outer}${path.sep}`);
+    if (isRootPath(entry)) return ALLOW_REFUSED_ROOT;
+    const e = norm(entry);
+    if (ctx.home !== '' && within(norm(ctx.home), e)) return ALLOW_REFUSED_HOME;
+    const prefix = ctx.accountPrefix === null ? null : norm(ctx.accountPrefix);
+    // What follows the `~/.claude-` prefix: `work` for an account folder, `work/plugins/...` below one.
+    const rest = prefix !== null && e.startsWith(prefix) ? e.slice(prefix.length) : null;
+    if (ctx.accountDirs.some((dir) => dir !== '' && within(norm(dir), e)) || (rest !== null && !rest.includes(path.sep))) return ALLOW_REFUSED_ACCOUNT;
+    const trees = [...ctx.pluginTrees, ...(ctx.pluginRoot === null ? [] : [ctx.pluginRoot])].filter((tree) => tree !== '');
+    if (trees.some((tree) => within(e, norm(tree))) || (rest !== null && rest.split(path.sep)[1] === 'plugins')) return ALLOW_REFUSED_PLUGINS;
+    if (within(norm(ctx.root), e)) return ALLOW_REFUSED_PROJECT;
+    return null;
+}

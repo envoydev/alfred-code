@@ -509,7 +509,12 @@ test('Review Focus 6: a guard switch in .variables is not read - own and a membe
         const notes = varsOf(api).notes;
         const label = where === 'own' ? '.variables' : '.variables of ..';
         for (const key of ['CONFIG_PROTECT', 'PUSH_GATE', 'ALLOW_WRITE_OUTSIDE'])
-            assert.ok(notes.includes(`!! variables: ${K(key)} in ${label} is not read - only the stack's variables are; a guard switch stays in .claude/settings.json`), `${where} ${key}: ${notes.join('\n')}`);
+        {
+            const want = key === 'ALLOW_WRITE_OUTSIDE'
+                ? `!! variables: ${K(key)} in ${label} is not read - list the folders as "AllowWriteOutside": [...]`
+                : `!! variables: ${K(key)} in ${label} is not read - only the stack's variables are; a guard switch stays in .claude/settings.json`;
+            assert.ok(notes.includes(want), `${where} ${key}: ${notes.join('\n')}`);
+        }
     }
 });
 
@@ -634,4 +639,138 @@ test('a BOM\'d settings.json and settings.local.json are read like any other', (
     const at = tree({ 'p': { stamp: true, settings: `\uFEFF${JSON.stringify({ env: { [K('TURN_CHECK')]: '1' } })}`, local: `\uFEFF${JSON.stringify({ env: { [K('HISTORY')]: '4' } })}` } });
     const v = varsOf(at('p'), UNSET);
     assert.deepStrictEqual([v.values[K('TURN_CHECK')], v.values[K('HISTORY')]], ['1', '4']);
+});
+
+// ---- AllowWriteOutside ----------------------------------------------------------------------------------------------
+test('AllowWriteOutside: the parsed key, each shape', () =>
+{
+    const ok = layout.allowOutsideOfParsed({ AllowWriteOutside: ['/a/b', '~/c', 'C:\\d', 'C:/e', '\\\\srv\\share'] });
+    assert.deepStrictEqual(ok, { entries: ['/a/b', '~/c', 'C:\\d', 'C:/e', '\\\\srv\\share'], problem: null });
+    assert.deepStrictEqual(layout.allowOutsideOfParsed({}), { entries: [], problem: null }, 'no key');
+    assert.deepStrictEqual(layout.allowOutsideOfParsed({ AllowWriteOutside: [] }), { entries: [], problem: null }, 'empty');
+    assert.deepStrictEqual(layout.allowOutsideOfParsed(null), { entries: [], problem: null }, 'malformed file: fileNotes names it');
+    for (const bad of ['/a/b', 1, { x: 1 }, null, true])
+        assert.deepStrictEqual(layout.allowOutsideOfParsed({ AllowWriteOutside: bad }).entries, [], `no array: ${JSON.stringify(bad)}`);
+    for (const items of [['/a', 2], ['/a', ''], ['/a', '  '], ['/a', 'x\ny'], ['/a', 'rel/dir'], ['/a', './x'], ['/a', '..'], ['/a', '~x']])
+        assert.deepStrictEqual(layout.allowOutsideOfParsed({ AllowWriteOutside: items }).entries, [], `one bad item drops the key: ${JSON.stringify(items)}`);
+    const many = Array.from({ length: 65 }, (_, i) => `/f${i}`);
+    assert.deepStrictEqual(layout.allowOutsideOfParsed({ AllowWriteOutside: many }).entries, [], 'over 64');
+    assert.strictEqual(layout.allowOutsideOfParsed({ AllowWriteOutside: many.slice(0, 64) }).entries.length, 64, 'at 64');
+    assert.match(String(layout.allowOutsideOfParsed({ allowWriteOutside: ['/a'] }).problem), /allowWriteOutside is not read - the key is AllowWriteOutside/);
+    assert.match(String(layout.allowOutsideOfParsed({ AllowWriteOutside: 'x' }).problem), /AllowWriteOutside must be a list of folders/);
+    assert.match(String(layout.allowOutsideOfParsed({ AllowWriteOutside: ['rel'] }).problem), /relative path 'rel'/);
+});
+
+test('AllowWriteOutside: a problem shows a path up to 80 characters, never a line break', () =>
+{
+    const long = `rel/${'x'.repeat(200)}`;
+    const shown = String(layout.allowOutsideOfParsed({ AllowWriteOutside: [long] }).problem);
+    assert.ok(shown.includes(long.slice(0, 80)) && !shown.includes(long.slice(0, 81)), shown);
+    assert.ok(!/[\r\n]/.test(String(layout.allowOutsideOfParsed({ AllowWriteOutside: ['x\ny'] }).problem)));
+    assert.strictEqual(layout.ALLOW_OUTSIDE_KEY, layout.jsonNameOf(layout.ALLOW_OUTSIDE_ENV));
+    assert.strictEqual(layout.ALLOW_OUTSIDE_MAX, 64);
+    assert.match(layout.ALLOW_OUTSIDE_TRACKED_NOTE, /^AllowWriteOutside is ignored: variables\.json is tracked - /);
+    assert.match(layout.ALLOW_OUTSIDE_NOREPO_NOTE, /^AllowWriteOutside is ignored: the project is in no git repository - /);
+});
+
+test('AllowWriteOutside: the refusal rule', () =>
+{
+    const ctx = { root: '/h/work/proj', home: '/h', accountDirs: ['/h/.claude', '/cfg'], accountPrefix: '/h/.claude-',
+        pluginTrees: ['/h/.claude/plugins', '/cfg/plugins'], pluginRoot: '/dev/plug', fold: (p: string) => p };
+    assert.strictEqual(layout.allowOutsideRefusal('/', ctx), 'a filesystem root');
+    assert.strictEqual(layout.allowOutsideRefusal('/h', ctx), 'the home folder or a folder above it');
+    assert.strictEqual(layout.allowOutsideRefusal('/h/.claude', ctx), 'a Claude account folder or a folder that holds one');
+    assert.strictEqual(layout.allowOutsideRefusal('/h/.claude-work', ctx), 'a Claude account folder or a folder that holds one');
+    assert.strictEqual(layout.allowOutsideRefusal('/', { ...ctx, home: '' }), 'a filesystem root');
+    assert.strictEqual(layout.allowOutsideRefusal('/h/work', ctx), 'a folder that holds this project');
+    for (const code of ['/h/.claude/plugins', '/h/.claude/plugins/cache', '/h/.claude/plugins/cache/m/alfred-code/3.29.0/stack/hooks',
+        '/cfg/plugins/x', '/h/.claude-work/plugins', '/h/.claude-work/plugins/cache', '/dev/plug', '/dev/plug/stack/hooks'])
+        assert.strictEqual(layout.allowOutsideRefusal(code, ctx), 'the installed plugins\' code (a plugins folder of an account, or CLAUDE_PLUGIN_ROOT)', code);
+    for (const fine of ['/h/other', '/h/workx', '/h/.claude/projects/p', '/h/.claude/pluginsx', '/h/.claude-work/x', '/dev/plugx', '/dev', '/h/work/proj/sub', '/opt/lib'])
+        assert.strictEqual(layout.allowOutsideRefusal(fine, ctx), null, fine);
+});
+
+test('AllowWriteOutside: the refusal rule - a trailing separator, the fold, the project itself and a drive root', () =>
+{
+    const ctx = { root: '/h/work/proj', home: '/h', accountDirs: ['/h/.claude'], accountPrefix: null, pluginTrees: [], pluginRoot: null, fold: (p: string) => p.toLowerCase() };
+    assert.strictEqual(layout.allowOutsideRefusal('/h/', ctx), 'the home folder or a folder above it', 'trailing separator');
+    assert.strictEqual(layout.allowOutsideRefusal('/H/.CLAUDE', ctx), 'a Claude account folder or a folder that holds one', 'folded');
+    assert.strictEqual(layout.allowOutsideRefusal('/h/work/proj/', ctx), 'a folder that holds this project', 'the project itself');
+    assert.strictEqual(layout.allowOutsideRefusal('/h/.claude-work', ctx), null, 'no prefix: only the listed account folders');
+    assert.strictEqual(layout.allowOutsideRefusal('C:\\', ctx), 'a filesystem root');
+    assert.strictEqual(layout.allowOutsideRefusal('C:/', ctx), 'a filesystem root');
+    assert.strictEqual(layout.allowOutsideRefusal('/h/other/', ctx), null);
+});
+
+// A variables.json under the data root of a folder; `text` is written as it stands.
+const putJson = (dir: string, text: string): string =>
+{
+    fs.mkdirSync(path.join(dir, '.alfred'), { recursive: true });
+    const file = path.join(dir, '.alfred', 'variables.json');
+    fs.writeFileSync(file, text);
+    return file;
+};
+const gitIn = (dir: string, ...a: string[]) => execFileSync('git', ['-C', dir, '-c', 'commit.gpgsign=false', '-c', 'user.email=t@example.com', '-c', 'user.name=test', ...a], { stdio: 'ignore' });
+const ALLOW = (...items: string[]): string => JSON.stringify({ AllowWriteOutside: items });
+
+test('AllowWriteOutside: allowOutsideOf reads the own variables.json, else the main worktree\'s, never a member\'s or .variables', () =>
+{
+    // (a) the own file with the key -> its entries and `file`
+    const own = tree({ 'p': { git: true } })('p');
+    const ownFile = putJson(own, ALLOW('/a/b', '~/c'));
+    assert.deepStrictEqual(layout.allowOutsideOf(own, { env: UNSET }), { entries: ['/a/b', '~/c'], problem: null, file: ownFile });
+    // (b) a linked worktree with no own file -> the main checkout's entries and file
+    const main = tree({ 'm': { git: true } })('m');
+    const mainFile = putJson(main, ALLOW('/x/y'));
+    fs.writeFileSync(path.join(main, 'a.txt'), 'seed\n');
+    gitIn(main, 'add', 'a.txt'); gitIn(main, 'commit', '-qm', 'seed');
+    const linked = path.join(path.dirname(main), 'linked');
+    gitIn(main, 'worktree', 'add', '-q', '-b', 'side', linked);
+    assert.deepStrictEqual(layout.allowOutsideOf(fs.realpathSync.native(linked), { env: UNSET }), { entries: ['/x/y'], problem: null, file: mainFile }, 'linked worktree');
+    // (c) a workspace child whose root lists a folder -> nothing for the child
+    const at = three({ ws: { git: true } });
+    putJson(at('ws'), ALLOW('/root/lists'));
+    assert.deepStrictEqual(layout.allowOutsideOf(at('ws'), { env: ON }).entries, ['/root/lists'], 'the root reads its own');
+    assert.deepStrictEqual(layout.allowOutsideOf(at('ws/api'), { env: ON }), { entries: [], problem: null, file: null }, 'a member never takes it');
+    assert.deepStrictEqual(layout.allowOutsideOf(at('ws/api/tool'), { env: ON }), { entries: [], problem: null, file: null }, 'nor a member below');
+    // (d) an unconverted .variables only -> nothing
+    const old = tree({ 'o': { git: true, vars: `${K('ALLOW_WRITE_OUTSIDE')}=/x\nAllowWriteOutside=/y\n` } })('o');
+    assert.deepStrictEqual(layout.allowOutsideOf(old, { env: UNSET }), { entries: [], problem: null, file: null }, '.variables');
+    // (e) no file
+    const none = tree({ 'n': { git: true } })('n');
+    assert.deepStrictEqual(layout.allowOutsideOf(none, { env: UNSET }), { entries: [], problem: null, file: null }, 'no file');
+    // (f) a folder named variables.json
+    const dirNamed = tree({ 'd': { git: true } })('d');
+    fs.mkdirSync(path.join(dirNamed, '.alfred', 'variables.json'), { recursive: true });
+    assert.deepStrictEqual(layout.allowOutsideOf(dirNamed, { env: UNSET }), { entries: [], problem: null, file: null }, 'a folder');
+    // (g) truncated JSON: the file is named, nothing opens, fileNotes names the cause
+    const cut = tree({ 'c': { git: true } })('c');
+    const cutFile = putJson(cut, '{ "AllowWriteOutside": ["/a", ');
+    assert.deepStrictEqual(layout.allowOutsideOf(cut, { env: UNSET }), { entries: [], problem: null, file: cutFile }, 'truncated');
+    // a bad item drops the key and names why, with the file
+    const bad = tree({ 'b': { git: true } })('b');
+    const badFile = putJson(bad, ALLOW('/ok', 'rel'));
+    const read = layout.allowOutsideOf(bad, { env: UNSET });
+    assert.deepStrictEqual([read.entries, read.file], [[], badFile]);
+    assert.match(String(read.problem), /relative path 'rel'/);
+});
+
+test('AllowWriteOutside: allowOutsideOf never throws - a missing folder or an unreadable file gives no entries', () =>
+{
+    const root = tree({ 'u': { git: true } })('u');
+    const file = putJson(root, ALLOW('/a'));
+    assert.deepStrictEqual(layout.allowOutsideOf(path.join(root, 'no', 'such', 'folder'), { env: UNSET }), { entries: [], problem: null, file: null });
+    if (process.platform === 'win32' || process.getuid?.() === 0) return;
+    fs.chmodSync(file, 0o000);
+    try { assert.deepStrictEqual(layout.allowOutsideOf(root, { env: UNSET }).entries, []); }
+    finally { fs.chmodSync(file, 0o644); }
+});
+
+test('AllowWriteOutside: fileNotes names the env spelling in a variables.json and keeps the key itself clean', () =>
+{
+    const root = tree({ 'e': { git: true } })('e');
+    putJson(root, JSON.stringify({ [K('ALLOW_WRITE_OUTSIDE')]: '/x', AllowWriteOutside: ['/y'] }));
+    const notes = varsOf(root, UNSET).notes;
+    assert.ok(notes.includes(`!! variables: ${K('ALLOW_WRITE_OUTSIDE')} in variables.json is not read - list the folders as "AllowWriteOutside": [...]`), notes.join('\n'));
+    assert.ok(!notes.some((n) => /AllowWriteOutside in variables\.json/.test(n)), `the key draws no note: ${notes.join('\n')}`);
 });
