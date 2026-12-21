@@ -99,6 +99,12 @@ test('descriptionOf: a comment-only value is no description', () =>
     assert.strictEqual(mdcText('---\ndescription: # only a comment\n---\nBody.\n', 'quiet')?.split('\n')[1], 'description: "alfred-code rule quiet"');
 });
 
+test('descriptionOf: an empty quoted value is no description', () =>
+{
+    assert.strictEqual(descriptionOf('---\ndescription: ""\n---\nB'), null);
+    assert.strictEqual(descriptionOf('---\ndescription: \'\'\n---\nB'), null);
+});
+
 test('descriptionOf: text after a closing quote leaves the raw value', () =>
 {
     assert.strictEqual(descriptionOf('---\ndescription: "a" tail\n---\nB'), '"a" tail');
