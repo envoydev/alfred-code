@@ -193,3 +193,14 @@ test('sync: a user file at a dropped name stays', (t) =>
     assert.strictEqual(Object.hasOwn(result.record, 'old'), false);
     assert.deepStrictEqual(result.removed, []);
 });
+
+test('sync: a user file is in kept only on the run that first names it', (t) =>
+{
+    const env = setup(t);
+    seedFile(env, 'ts', 'my own rule\n');
+    const first = env.run();
+    const second = env.run({ told: first.told });
+    assert.deepStrictEqual(first.kept, ['ts']);
+    assert.deepStrictEqual(second.kept, []);
+    assert.deepStrictEqual(second.told, ['cursor-rule:ts']);
+});

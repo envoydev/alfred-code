@@ -4,8 +4,8 @@ import assert from 'node:assert';
 import fs from 'node:fs';
 import path from 'node:path';
 import { mdcText } from '../scripts/install/cursor-rules/text.mts';
-import { sha256 } from '../scripts/install/cursor-rules/plan.mts';
-import { COMMA_RAW, MOVED_RAW, OTHER_HASH, POSIX, POSIX_NOT_ROOT, RAW, WANT, fileAt, read, rulesDir, rulesIn, setup, type StoreRule } from '../scripts/cursor-rules-sync-fixture.mts';
+import { isPlainName, sha256 } from '../scripts/install/cursor-rules/plan.mts';
+import { COMMA_RAW, MOVED_RAW, OTHER_HASH, POSIX, POSIX_NOT_ROOT, RAW, WANT, fileAt, read, rulesDir, rulesIn, setup, type Env, type StoreRule } from '../scripts/cursor-rules-sync-fixture.mts';
 
 test('sync: a read-only folder fails the fresh write, records nothing, goes on', POSIX_NOT_ROOT, (t) =>
 {
@@ -117,16 +117,48 @@ test('sync: rules null changes nothing', (t) =>
     assert.ok(env.lines[0]?.startsWith('  !! '));
 });
 
-test('sync: .cursor/rules resolving outside the project writes nothing', POSIX, (t) =>
+// `<dir>/a/link/..` is `<dir>/b` on disk but `<dir>/a` once the path is tidied by text.
+function dotDotRoot(env: Env): { aside: string; real: string; root: string }
+{
+    fs.mkdirSync(path.join(env.dir, 'b', 'c'), { recursive: true });
+    fs.mkdirSync(path.join(env.dir, 'a'));
+    fs.symlinkSync(path.join(env.dir, 'b', 'c'), path.join(env.dir, 'a', 'link'));
+    return { aside: path.join(env.dir, 'a'), real: path.join(env.dir, 'b'), root: `${env.dir}/a/link/..` };
+}
+
+test('sync: a root with .. after a link builds the folders under the real root, never beside the link', POSIX, (t) =>
 {
     const env = setup(t);
-    // `<dir>/a/link/..` is `<dir>/b` on disk but `<dir>/a` once the path is tidied, so the rules folder under it lies outside the project's real path.
-    fs.mkdirSync(path.join(env.dir, 'b', 'c'), { recursive: true });
-    fs.mkdirSync(path.join(env.dir, 'a', '.cursor', 'rules'), { recursive: true });
-    fs.symlinkSync(path.join(env.dir, 'b', 'c'), path.join(env.dir, 'a', 'link'));
-    const result = env.run({ projectRoot: `${env.dir}/a/link/..`, record: { ts: OTHER_HASH } });
-    assert.deepStrictEqual(fs.readdirSync(path.join(env.dir, 'a', '.cursor', 'rules')), []);
-    assert.deepStrictEqual({ ...result.record }, { ts: OTHER_HASH });
+    const { aside, real, root } = dotDotRoot(env);
+    const result = env.run({ projectRoot: root });
+    assert.deepStrictEqual(fs.readdirSync(aside), ['link']);
+    assert.strictEqual(read(path.join(real, '.cursor', 'rules', 'ts.mdc')), WANT);
+    assert.deepStrictEqual(result.written, ['ts']);
+});
+
+test('sync: a root with .. after a link leaves an existing folder beside the link alone', POSIX, (t) =>
+{
+    const env = setup(t);
+    const { aside, real, root } = dotDotRoot(env);
+    fs.mkdirSync(path.join(aside, '.cursor', 'rules'), { recursive: true });
+    env.run({ projectRoot: root, record: { ts: OTHER_HASH } });
+    assert.deepStrictEqual(fs.readdirSync(path.join(aside, '.cursor', 'rules')), []);
+    assert.strictEqual(fs.existsSync(path.join(real, '.cursor', 'rules', 'ts.mdc')), true);
+});
+
+test('sync: a folder whose parent resolves outside the project is not made', POSIX, (t) =>
+{
+    const env = setup(t);
+    const outside = path.join(env.dir, 'outside');
+    fs.mkdirSync(outside);
+    fs.mkdirSync(path.join(env.project, '.cursor'));
+    const realNative = fs.realpathSync.native;
+    t.mock.method(fs.realpathSync, 'native', (file: fs.PathLike, options?: fs.EncodingOption) =>
+        (String(file).endsWith(`${path.sep}.cursor`) ? outside : realNative(file, options)));
+    const result = env.run();
+    assert.deepStrictEqual(fs.readdirSync(path.join(env.project, '.cursor')), []);
+    assert.deepStrictEqual(fs.readdirSync(outside), []);
+    assert.deepStrictEqual(result.created, []);
     assert.strictEqual(result.changed, false);
     assert.ok(env.lines.some((line) => line.includes('outside the project')));
 });
@@ -222,4 +254,53 @@ test('sync: when every copy is gone the record is an empty record', (t) =>
     const second = env.run({ rules: [], record: first.record, created: first.created });
     assert.deepStrictEqual({ ...second.record }, {});
     assert.strictEqual(Object.getPrototypeOf(second.record), null);
+});
+
+test('sync: a held name whose store file is gone keeps its record even when git tracks the file, and names it once', (t) =>
+{
+    const env = setup(t);
+    const first = env.run();
+    fs.rmSync(env.held[0]?.file as string);
+    env.lines.length = 0;
+    const second = env.run({ record: first.record, created: first.created, tracked: () => true });
+    assert.strictEqual(second.record.ts, first.record.ts);
+    assert.strictEqual(read(fileAt(env)), WANT);
+    assert.deepStrictEqual(env.lines.filter((line) => line.includes('store rule could not be read')).length, 1);
+});
+
+test('sync: a told user file that cannot be read for one run is named once across three runs', POSIX_NOT_ROOT, (t) =>
+{
+    const env = setup(t);
+    fs.mkdirSync(rulesDir(env), { recursive: true });
+    fs.writeFileSync(fileAt(env), 'my own rule\n');
+    const first = env.run();
+    fs.chmodSync(fileAt(env), 0o000);
+    const second = env.run({ told: first.told });
+    fs.chmodSync(fileAt(env), 0o644);
+    const third = env.run({ told: second.told });
+    assert.deepStrictEqual(third.told, ['cursor-rule:ts']);
+    assert.strictEqual(env.lines.filter((line) => line.includes('cursor rule kept, yours')).length, 1);
+});
+
+test('sync: a name that is a Windows device name or holds a colon is skipped', (t) =>
+{
+    const env = setup(t, {});
+    const { file } = env.addStore('plain', RAW);
+    const bad = ['con', 'CON', 'Nul.txt', 'aux', 'prn.x', 'com1', 'LPT9', 'lpt3.md', 'a:b', 'c:'];
+    const good = ['console', 'com10', 'confusing', 'lpt0', 'auxiliary'];
+    for (const name of bad) assert.strictEqual(isPlainName(name), false, name);
+    for (const name of good) assert.strictEqual(isPlainName(name), true, name);
+    const result = env.run({ rules: bad.map((name) => ({ name, file })) });
+    assert.deepStrictEqual(result.written, []);
+    assert.strictEqual(fs.existsSync(path.join(env.project, '.cursor')), false);
+});
+
+test('sync: a bad name is printed quoted, so a control character cannot reach the terminal', (t) =>
+{
+    const env = setup(t, {});
+    const { file } = env.addStore('plain', RAW);
+    env.run({ rules: [{ name: 'a\u001b[31mb', file }] });
+    assert.strictEqual(env.lines.length, 1);
+    assert.ok(!env.lines[0]?.includes('\u001b'));
+    assert.ok(env.lines[0]?.includes('\\u001b'));
 });

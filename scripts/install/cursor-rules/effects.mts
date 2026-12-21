@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { CURSOR_RULES_DIR, CURSOR_RULE_EXT, hasMarker } from '../../../stack/hooks/rules-session-read.mts';
 import { ABSENT_CODE, ACTION, FILE_KIND, FILE_PATH, FOLDER_CURSOR, FOLDER_RULES, LOG, NOT_EMPTY_CODES, REMOVED_WHY, TEMP_SUFFIX, TOLD, WHY_KEPT } from './constants.mts';
-import { cursorRulePlan, isPlainName, sha256 } from './plan.mts';
+import { cursorRulePlan, isPlainName, isStackCopy, sha256 } from './plan.mts';
 import { mdcText } from './text.mts';
 import type { FileState, Look, Pass, SyncInput, SyncResult } from './types.mts';
 
@@ -36,6 +36,17 @@ function isInside(root: string, inner: string): boolean
     return relative !== '' && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
+// The folder's parent, as it is on disk, is the project root or inside it. A path that cannot be resolved is not.
+function parentInsideProject(pass: Pass, folder: string): boolean
+{
+    try
+    {
+        const real = fs.realpathSync.native(path.dirname(folder));
+        return real === pass.realRoot || isInside(pass.realRoot, real);
+    }
+    catch { return false; }
+}
+
 // A real path that cannot be resolved is not inside.
 function rulesInsideProject(pass: Pass): boolean
 {
@@ -57,11 +68,13 @@ function isTracked(input: SyncInput, rel: string): boolean
     catch { return true; }
 }
 
-function tellOnce(told: string[], entry: string, line: string, log: (line: string) => void): void
+// true when the entry is new: it is added and its line is logged.
+function tellOnce(told: string[], entry: string, line: string, log: (line: string) => void): boolean
 {
-    if (told.includes(entry)) return;
+    if (told.includes(entry)) return false;
     told.push(entry);
     log(line);
+    return true;
 }
 
 const forget = (told: string[], entry: string): void =>
@@ -79,6 +92,11 @@ function makeFolders(pass: Pass): string | null
         for (const [key, at, entry] of [['cursor', pass.cursorAt, FOLDER_CURSOR], ['rules', pass.rulesAt, FOLDER_RULES]] as const)
         {
             if (pass.have[key]) continue;
+            if (!parentInsideProject(pass, at))
+            {
+                pass.input.log(LOG.outside(entry));
+                return (pass.folders = '');
+            }
             fs.mkdirSync(at);
             pass.have[key] = true;
             if (!pass.out.created.includes(entry)) pass.out.created.push(entry);
@@ -157,33 +175,28 @@ function writeFile(pass: Pass, name: string, target: string, text: string, fresh
 function applyName(pass: Pass, name: string, file: string | undefined): void
 {
     const { input, out } = pass;
-    const target = path.join(pass.rulesAt, `${name}${CURSOR_RULE_EXT}`);
-    const state = stateOf(target);
     let want: string | null | undefined;
-    let storeUnread = false;
     if (file !== undefined)
     {
         try { want = mdcText(fs.readFileSync(file, 'utf8'), name); }
-        catch { storeUnread = true; }
+        catch
+        {
+            input.log(LOG.storeUnread(name));
+            return;
+        }
     }
-    const verdict = cursorRulePlan({
-        mode: input.mode, state, held: file !== undefined, want, tracked: isTracked(input, FILE_PATH(name)),
-        recorded: Object.hasOwn(out.record, name) ? out.record[name] : undefined,
-    });
-    if (verdict.action === ACTION.none && storeUnread)
-    {
-        input.log(LOG.storeUnread(name));
-        return;
-    }
+    const target = path.join(pass.rulesAt, `${name}${CURSOR_RULE_EXT}`);
+    const state = stateOf(target);
+    const recorded = Object.hasOwn(out.record, name) ? out.record[name] : undefined;
+    const verdict = cursorRulePlan({ mode: input.mode, state, held: file !== undefined, want, tracked: isTracked(input, FILE_PATH(name)), recorded });
     const toldEntry = TOLD.kept(name);
     if (verdict.action === ACTION.tell)
     {
-        out.kept.push(name);
-        tellOnce(out.told, toldEntry, LOG.kept(name, whyKept(state)), input.log);
+        if (tellOnce(out.told, toldEntry, LOG.kept(name, whyKept(state)), input.log)) out.kept.push(name);
         if (verdict.dropRecord) delete out.record[name];
         return;
     }
-    forget(out.told, toldEntry);
+    if (state.kind === FILE_KIND.absent || (state.kind === FILE_KIND.file && isStackCopy(state.text, recorded, want))) forget(out.told, toldEntry);
     if (verdict.action === ACTION.write) writeFile(pass, name, target, verdict.text, verdict.fresh);
     else if (verdict.action === ACTION.remove) removeFile(pass, name, target, verdict.why);
     else if (verdict.action === ACTION.drop) delete out.record[name];
@@ -241,7 +254,7 @@ export function syncCursorRules(input: SyncInput): SyncResult
     let realRoot: string;
     try { realRoot = fs.realpathSync.native(input.projectRoot); }
     catch { log(LOG.noRoot); return out; }
-    const cursorAt = path.join(input.projectRoot, CURSOR_RULES_DIR[0]);
+    const cursorAt = path.join(realRoot, CURSOR_RULES_DIR[0]);
     const rulesAt = path.join(cursorAt, CURSOR_RULES_DIR[1]);
     const pass: Pass = { input, out, realRoot, cursorAt, rulesAt, have: { cursor: false, rules: false }, folders: undefined };
     if (!checkFolders(pass)) return out;

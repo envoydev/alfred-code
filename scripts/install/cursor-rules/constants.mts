@@ -42,8 +42,11 @@ export const TOLD = { kept: (name: string): string => `cursor-rule:${name}`, lin
 // A temp file of a write sits beside its target and takes this suffix, so a killed run leaves no half file at the target.
 export const TEMP_SUFFIX = '.alfred-tmp';
 
-// A name joins a path only when none of these is in it: a separator, a comma, an equals sign, a control character, '..', a leading dot.
-export const UNSAFE_NAME = /[/\\,=\u0000-\u001f\u007f]|\.\.|^\./;
+// A name joins a path only when none of these is in it: a separator, a comma, an equals sign, a colon, a control character, '..', a leading dot.
+export const UNSAFE_NAME = /[/\\,=:\u0000-\u001f\u007f]|\.\.|^\./;
+
+// A Windows device name, with or without an extension, in any case: a file of that name opens the device.
+export const WINDOWS_DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
 
 export const ABSENT_CODE = 'ENOENT';
 // A folder that still holds a file: left in place without a word.
@@ -64,7 +67,7 @@ export const LOG = {
     removed: (name: string, why: string): string => `cursor rule removed: ${FILE_PATH(name)} - ${why}`,
     kept: (name: string, why: string): string => `  !! cursor rule kept, yours: ${FILE_PATH(name)} - ${why}`,
     link: (at: string): string => `  !! ${at} is a link - no Cursor rule file is written through it; the session start sends the rules' text`,
-    badName: (name: string): string => `  !! cursor rule skipped: '${name}' is not a plain rule name`,
+    badName: (name: string): string => `  !! cursor rule skipped: ${JSON.stringify(name)} is not a plain rule name`,
     unread: (name: string): string => `  !! cursor rule left: ${FILE_PATH(name)} - it could not be read; nothing changed`,
     storeUnread: (name: string): string => `  !! cursor rule left: ${FILE_PATH(name)} - its store rule could not be read; nothing changed`,
     writeFailed: (name: string, reason: string): string => `  !! cursor rule not written: ${FILE_PATH(name)} - ${reason}; the session start sends the rule's text`,
