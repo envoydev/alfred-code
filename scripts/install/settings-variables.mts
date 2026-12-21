@@ -95,8 +95,8 @@ export function removeManagedVariables({ file, rows, scope, log, note }: { file:
         drop[key] = null;
     }
     if (!Object.keys(drop).length) return;
-    const done = variables.write(held, drop);
-    if (done.why) { note(`${name} could not be written (${done.why}) - the stack's keys stay in it`); return; }
+    const done = variables.write(held, drop, { refuseTracked: scope === 'local' });
+    if (done.why) { note(`${path.basename(done.file ?? held)} could not be written (${done.why}) - the stack's keys stay in it`); return; }
     const left = variables.read(held);
     const empty = name === layout.OLD_VARIABLES_FILE ? !fs.readFileSync(held, 'utf8').trim() : left.data !== null && !Object.keys(left.data).length;
     if (empty) fs.rmSync(held);

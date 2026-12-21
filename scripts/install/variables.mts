@@ -135,11 +135,10 @@ export const reincludesOld = (dataDir: string): boolean => isFileAt(path.join(da
 /**
  * The variables file git holds in a data folder, by name, or null: the held file's own name first (`name`, variablesName's answer), then
  * either variables name - a file the team tracks that the working tree lost is still the team's, and a write must not re-create it.
- * Git is asked only where the folder exists, and an answer it cannot give counts as held (heldByGit).
+ * A folder the tree lost is asked about from its nearest existing parent (trackedState), and an answer git cannot give counts as held (heldByGit).
  */
 export function heldNameByGit(dataDir: string, name: string): string | null
 {
-    if (!fs.existsSync(dataDir)) return null;
     for (const candidate of new Set([name, VARIABLES_FILE, OLD_VARIABLES_FILE])) if (heldByGit(path.join(dataDir, candidate))) return candidate;
     return null;
 }
@@ -225,16 +224,21 @@ export function write(file: string, updates: Updates, { order = layout.VARIABLE_
 export type TrackedState = 'tracked' | 'untracked' | 'unknown';
 export function trackedState(file: string): TrackedState
 {
+    // A folder the tree lost (`rm -rf .alfred`) still holds files git tracks: git is asked from the nearest folder that exists, with the
+    // path below it. A spawn with a missing cwd would answer 'unknown' for every fresh project in a repository.
+    let cwd = path.dirname(file);
+    while (!fs.existsSync(cwd) && path.dirname(cwd) !== cwd) cwd = path.dirname(cwd);
+    const rel = path.relative(cwd, file).split(path.sep).join('/');
     let status: number | null = null;
     try
     {
-        status = rt.spawnCommand('git', ['-c', 'core.fsmonitor=false', 'ls-files', '--error-unmatch', '--', path.basename(file)],
-            { cwd: path.dirname(file), stdio: 'ignore', timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).status;
+        status = rt.spawnCommand('git', ['-c', 'core.fsmonitor=false', 'ls-files', '--error-unmatch', '--', rel],
+            { cwd, stdio: 'ignore', timeout: 5000, env: { ...process.env, GIT_OPTIONAL_LOCKS: '0' } }).status;
     }
     catch { status = null; }
     if (status === 0) return 'tracked';
     if (status === 1) return 'untracked';
-    return hasGitEntry(path.dirname(file)) ? 'unknown' : 'untracked';
+    return hasGitEntry(cwd) ? 'unknown' : 'untracked';
 }
 // git tracks the file. No git, or no repository: not tracked. An unanswered question reads as not tracked here - a caller that
 // WRITES on 'not tracked' uses `heldByGit` instead.

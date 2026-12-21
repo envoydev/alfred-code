@@ -54,6 +54,7 @@ interface VariablesApi
     write: (file: string, updates: Record<string, string>, options?: WriteOptions) => WriteResult;
     ignoreVerdict: (projectRoot: string, dataRoot: string, rel?: string | null) => { ignored: boolean };
     fileOf: (projectRoot: string, options: { env: Env }) => string;
+    heldNameByGit: (dataDir: string, name: string) => string | null;
     read: (file: string) => { values: Record<string, string> };
     show: (projectRoot: string, options: { env: Env }) => VariableRow[];
     ignoredLine: (dataRoot: string, verdict: { ignored: boolean, source?: string, line?: number }, name?: string) => string;
@@ -734,6 +735,67 @@ test('set at local scope refuses a variables.json that a re-route lands on and g
     assert.deepStrictEqual(got.refused, ['ALFRED_CODE_SCORING_LEVEL']);
     assert.ok(lines.includes('!! variables: ALFRED_CODE_SCORING_LEVEL - variables.json is tracked here; change it with the team (no variables.json.local yet)'), lines.join('\n'));
     assert.strictEqual(read(jsonOf(root)), team, 'byte-identical');
+});
+
+// A tracked file the tree lost with its folder (rm -rf .alfred) is still the team's: git is asked from the nearest folder that exists.
+test('heldNameByGit: a lost data folder is asked from its nearest parent; nothing tracked and no repository are not held', (t) =>
+{
+    const { dir } = sandbox(t);
+    const lost = project(dir, 'lost');
+    git(lost, 'init', '-q');
+    put(jsonOf(lost), '{ "History": "5" }\n');
+    commitTracked(lost, '.alfred/variables.json');
+    fs.rmSync(dataOf(lost), { recursive: true, force: true });
+    assert.strictEqual(variables.heldNameByGit(dataOf(lost), 'variables.json'), 'variables.json', 'tracked, the folder gone');
+    assert.strictEqual(variables.heldNameByGit(dataOf(lost), '.variables'), 'variables.json', 'the held name asked is not the one tracked');
+    const fresh = project(dir, 'fresh');
+    git(fresh, 'init', '-q');
+    git(fresh, 'commit', '-q', '--allow-empty', '-m', 'base');
+    assert.strictEqual(variables.heldNameByGit(dataOf(fresh), 'variables.json'), null, 'a repository that tracks nothing there');
+    const bare = project(dir, 'bare');
+    assert.strictEqual(variables.heldNameByGit(path.join(dataOf(bare), 'deeper'), 'variables.json'), null, 'no repository');
+});
+
+test('set at local scope refuses a tracked variables.json whose folder the tree lost, and writes no file', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    git(root, 'init', '-q');
+    const team = '{\n  "History": "5"\n}\n';
+    put(jsonOf(root), team);
+    commitTracked(root, '.alfred/variables.json');
+    fs.rmSync(dataOf(root), { recursive: true, force: true });
+    const log = logger();
+    const got = variables.set(root, ['ALFRED_CODE_SCORING_LEVEL=80'], { env, log, scope: 'local' });
+    assert.deepStrictEqual(got.refused, ['ALFRED_CODE_SCORING_LEVEL']);
+    assert.deepStrictEqual(log.lines, ['!! variables: ALFRED_CODE_SCORING_LEVEL - variables.json is tracked here; change it with the team (no variables.json.local yet)']);
+    assert.strictEqual(fs.existsSync(dataOf(root)), false, 'the folder is not re-created');
+    // The negative: a repository that tracks nothing there takes a local write.
+    const free = project(dir, 'free');
+    git(free, 'init', '-q');
+    git(free, 'commit', '-q', '--allow-empty', '-m', 'base');
+    assert.deepStrictEqual(variables.set(free, ['ALFRED_CODE_SCORING_LEVEL=80'], { env, log: () => {}, scope: 'local' }).written, ['ALFRED_CODE_SCORING_LEVEL']);
+    assert.deepStrictEqual(JSON.parse(read(jsonOf(free)) ?? 'null'), { ScoringLevel: '80' });
+});
+
+test('a local-scope install over a tracked variables.json whose folder the tree lost refuses in both steps; a fresh repo takes its values', POSIX_ONLY, () =>
+{
+    const { out, result } = seedRun('install', SEL, {
+        plugins: PLUGINS, args: ['--scope', 'local', '--memory', 'custom', '--agents', 'cursor'],
+        prepare: (repo) => { put(jsonOf(repo), '{\n  "Agents": ["claude"]\n}\n'); commitTracked(repo, '.alfred/variables.json'); fs.rmSync(dataOf(repo), { recursive: true, force: true }); },
+        inspect: (repo) => ({ json: read(jsonOf(repo)), old: read(varsOf(repo)) }),
+    });
+    assert.match(out, /!! variables: ALFRED_CODE_MEMORY - variables\.json is tracked here; change it with the team/, out);
+    assert.match(out, /!! variables: ALFRED_CODE_AGENTS - variables\.json is tracked here and the chain reads [^;]+; change it with the team/, out);
+    assert.strictEqual(result.json, null, 'the team\'s file is not re-created with local values');
+    assert.strictEqual(result.old, null);
+    const free = seedRun('install', SEL, {
+        plugins: PLUGINS, args: ['--scope', 'local', '--memory', 'custom', '--agents', 'cursor'],
+        prepare: (repo) => { git(repo, 'commit', '-q', '--allow-empty', '-m', 'base'); },
+        inspect: (repo) => ({ json: read(jsonOf(repo)), local: read(path.join(repo, '.claude', 'settings.local.json')) }),
+    });
+    assert.doesNotMatch(free.out, /is tracked here/, free.out);
+    assert.ok(/"ALFRED_CODE_AGENTS": "cursor"|"Agents"/.test((free.result.local ?? '') + (free.result.json ?? '')), 'the run\'s own values land');
 });
 
 test('ignoreVerdict\'s default file is the held one: a rule that ignores variables.json answers for it', (t) =>

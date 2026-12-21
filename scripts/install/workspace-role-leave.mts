@@ -57,7 +57,7 @@ export function layerHolding(projectRoot: string, key: string, { env = process.e
 
 // `write: false` (3.12 - a run that does not write a file git tracks, a local-scope one) removes nothing and names each
 // value that would leave in one line, so the team's file is never written from one machine.
-export function pruneChained(projectRoot: string, { env = process.env, log = () => {}, seeds = false, write = true }: { env?: Env, log?: Log, seeds?: boolean, write?: boolean } = {}): { dropped: string[], own: string[], kept?: string[] }
+export function pruneChained(projectRoot: string, { env = process.env, log = () => {}, seeds = false, write = true, refuseTracked = false }: { env?: Env, log?: Log, seeds?: boolean, write?: boolean, refuseTracked?: boolean } = {}): { dropped: string[], own: string[], kept?: string[] }
 {
     const variables = require('./variables.mts') as typeof import('./variables.mts');
     const file = variables.fileOf(projectRoot, { env });
@@ -99,7 +99,7 @@ export function pruneChained(projectRoot: string, { env = process.env, log = () 
         stamp.markLine((stampFile as string), 'join-prune', 'settings');
     if (dropped.length)
     {
-        const done = variables.write(file, Object.fromEntries(dropped.map((k) => [k, null])));
+        const done = variables.write(file, Object.fromEntries(dropped.map((k) => [k, null])), { refuseTracked });
         if (done.why) { log(`!! workspace: ${rel} could not be written (${done.why}) - nothing was removed from it`); return { dropped: [], own }; }
         editVariablesLedger(projectRoot, (r) => { for (const k of dropped) delete r[k]; return r; });
     }
@@ -113,7 +113,7 @@ export function pruneChained(projectRoot: string, { env = process.env, log = () 
 // answers it - the value at its ledger hash, no recorded answer, and either the seed rule's answer is not firm or the
 // chain holds the same value (versioning/rank.mts seedLeaves decides). `write: false` (a tracked file the run may not
 // write) names the line and removes nothing. Returns { dropped, kept }: `kept` is the value still in the file.
-export function pruneVersioningSeed(projectRoot: string, { env = process.env, advice = null, answeredEnv = [], log = () => {}, write = true }: { env?: Env, advice?: { firm?: boolean, noRepo?: boolean } | null, answeredEnv?: string[], log?: Log, write?: boolean } = {}): { dropped: boolean, kept: string | null | undefined }
+export function pruneVersioningSeed(projectRoot: string, { env = process.env, advice = null, answeredEnv = [], log = () => {}, write = true, refuseTracked = false }: { env?: Env, advice?: { firm?: boolean, noRepo?: boolean } | null, answeredEnv?: string[], log?: Log, write?: boolean, refuseTracked?: boolean } = {}): { dropped: boolean, kept: string | null | undefined }
 {
     const variables = require('./variables.mts') as typeof import('./variables.mts');
     const file = variables.fileOf(projectRoot, { env });
@@ -139,7 +139,7 @@ export function pruneVersioningSeed(projectRoot: string, { env = process.env, ad
             : `workspace: ${KEY} '${value}' in ${rel} is the stack's seed and the workspace answers '${chain}' - this run does not write that file, so it leaves it as it is; a project-scope update removes it`);
         return { dropped: false, kept: value };
     }
-    const done = variables.write(file, { [KEY]: null });
+    const done = variables.write(file, { [KEY]: null }, { refuseTracked });
     if (done.why) { log(`!! workspace: ${rel} could not be written (${done.why}) - ${KEY} stays`); return { dropped: false, kept: value }; }
     editVariablesLedger(projectRoot, (r) => { delete r[KEY]; return r; });
     log(input.noRepo ? `workspace: ${KEY} '${value}' removed from ${rel} - the stack's seed; a folder outside any git repository seeds none`

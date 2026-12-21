@@ -416,11 +416,11 @@ export function layersAndStamp(ctx: InstallerContext): void
     {
         const own = variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: layerCtx.dataInfo.root });
         if (linkedChild && (layerCtx.variablesFile || (fs.existsSync(own) && variables.tracked(own))))
-            workspace.pruneChained(ctx.projectRoot, { env: ctx.env, log: (l) => log(ctx, `  ${l}`), write: Boolean(layerCtx.variablesFile) });
+            workspace.pruneChained(ctx.projectRoot, { env: ctx.env, log: (l) => log(ctx, `  ${l}`), write: Boolean(layerCtx.variablesFile), refuseTracked: ctx.args.scope === 'local' });
         // D3: the stack's own seed of the docs versioning, once the workspace answers it - or, outside any git repository, never
         // seeded (only a chosen value chains) - the same write rule.
         // No advice (the read failed) has no firm mark to judge the seed by: the remover waits for the next run.
-        if (layerCtx.versioning.advice) workspace.pruneVersioningSeed(ctx.projectRoot, { env: ctx.env, advice: layerCtx.versioning.advice, log: (l) => log(ctx, `  ${l}`), write: Boolean(layerCtx.variablesFile),
+        if (layerCtx.versioning.advice) workspace.pruneVersioningSeed(ctx.projectRoot, { env: ctx.env, advice: layerCtx.versioning.advice, log: (l) => log(ctx, `  ${l}`), write: Boolean(layerCtx.variablesFile), refuseTracked: ctx.args.scope === 'local',
             answeredEnv: Array.isArray(layerCtx.answeredEnv) ? layerCtx.answeredEnv : stampLayer.readAnsweredEnv(ctx.stampFile) });
         else if (variables.read(own).values[DOCS_VERSIONING_KEY] !== undefined) log(ctx, `  workspace: ${DOCS_VERSIONING_KEY} in ${path.relative(ctx.projectRoot, own).split(path.sep).join('/')} is left as it is - the docs versioning advice could not be read this run`);
     }

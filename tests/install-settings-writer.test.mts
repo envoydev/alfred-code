@@ -1980,6 +1980,36 @@ for (const [label, body, kept] of [['exits 128', 'exit 128', true], ['is stopped
         else assert.ok(!fs.existsSync(variablesFile), 'git cleared the file, so the stack\'s last key and the file go');
     });
 
+// The uninstall's write at local scope never lands in a variables.json git tracks, even one the write is re-routed onto.
+test('uninstall at local scope: a re-route onto a tracked variables.json is refused and noted; at project scope it follows the conversion', () =>
+{
+    const run = (scope: string) =>
+    {
+        const dir = path.join(TMP, `rm-${seq++}`, '.claude');
+        fs.mkdirSync(dir, { recursive: true });
+        const repo = path.dirname(dir);
+        const old = path.join(repo, '.alfred', layout.OLD_VARIABLES_FILE);
+        const json = path.join(repo, '.alfred', layout.VARIABLES_FILE);
+        fs.mkdirSync(path.dirname(old), { recursive: true });
+        const text = `${JSON.stringify({ [layout.jsonNameOf('ALFRED_CODE_HISTORY')]: '7' })}\n`;
+        fs.writeFileSync(old, 'ALFRED_CODE_HISTORY=7\n');
+        fs.writeFileSync(json, text);
+        const g = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@e', '-c', 'commit.gpgsign=false', ...args], { cwd: repo, stdio: 'pipe' });
+        g('init', '-q');
+        g('add', '-f', '.alfred/variables.json');
+        g('commit', '-qm', 'team');
+        const notes: string[] = [];
+        removeManagedSettings({ claudeDir: dir, ledger: { env: { [layout.VARIABLES_LEDGER]: { ALFRED_CODE_HISTORY: valueHash('7') } } }, variablesFile: old, scope, note: (m: string) => notes.push(m) });
+        return { notes, text, json, old };
+    };
+    const local = run('local');
+    assert.deepStrictEqual(local.notes, ['variables.json could not be written (tracked) - the stack\'s keys stay in it']);
+    assert.strictEqual(fs.readFileSync(local.json, 'utf8'), local.text, 'byte-identical');
+    const project = run('project');
+    assert.deepStrictEqual(project.notes, []);
+    assert.ok(!fs.existsSync(project.json) || !/History/.test(fs.readFileSync(project.json, 'utf8')), 'the stack\'s key left the re-routed file');
+});
+
 test('settings-writer: with keepOwn a variable the file held stays there, in its place, unledgered, and .variables is unchanged', () =>
 {
     const p = pair(undefined, { env: { FIRST: 'a', ALFRED_CODE_HISTORY: '7', LAST: 'z' } });
