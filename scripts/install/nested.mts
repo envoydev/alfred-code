@@ -222,12 +222,12 @@ function fileIsGone(file: string): boolean
 // The stack's own `.cursor/.gitignore` (byte for byte) and then `.cursor` itself, where the stamp says the stack made it and it is empty:
 // the uninstall's agent-folder removal, for `.cursor` only. A link at `.cursor`, or a path the guard refuses, is left. The Cursor rule
 // removal has taken `.cursor/rules` already; a folder that still holds files is left without a word.
-function removeCursorFolder({ nested, created, canRemove, log }: { nested: string; created: string[]; canRemove: (target: string) => boolean; log: Log }): void
+function removeCursorFolder({ nested, created, canRemove, log, note }: { nested: string; created: string[]; canRemove: (target: string) => boolean; log: Log; note: Log }): void
 {
     const folder = path.join(nested, FOLDER_CURSOR);
     if (isLink(folder) || !isDir(folder)) return;
     if (!canRemove(folder) || !canRemove(path.join(folder, '.gitignore'))) { log(CURSOR_LOG.keptOutside(FOLDER_CURSOR)); return; }
-    uninstall.removeAgentFolders({ projectRoot: nested, claudeDir: path.join(nested, '.claude'), created, log, folders: [FOLDER_CURSOR] });
+    uninstall.removeAgentFolders({ projectRoot: nested, claudeDir: path.join(nested, '.claude'), created, log, note, folders: [FOLDER_CURSOR] });
 }
 
 // Steps a-g over `nested`; `out(line)` prints. Returns the exit code: 0, or 1 when a step reported a problem.
@@ -284,7 +284,7 @@ export function removeNested({ nested, file, rel, sourceDir, shippedDeny, out }:
     {
         const left = removeCursorRules({ projectRoot: nested, record: stampLayer.readCursorRules(file), created: stampLayer.readCreatedDirs(file), scope, rt: runtime, excludes: false, guard: guard.canRemove, log });
         if (left.failed) note('a Cursor rule file or its folder could not be removed');
-        removeCursorFolder({ nested, created: left.created, canRemove: guard.canRemove, log });
+        removeCursorFolder({ nested, created: left.created, canRemove: guard.canRemove, log, note });
         // Git's exclude file is the repository's, never this folder's: a local install's own lines are named, for the user to remove.
         if (scope !== 'local') return;
         for (const { name, line } of ownExcludeLines({ projectRoot: nested, rt: runtime }) ?? [])

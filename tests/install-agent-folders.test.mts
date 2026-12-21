@@ -543,6 +543,26 @@ test('uninstall: the stack text of .claude, found in .cursor, survives, the real
     assert.strictEqual(read(reverse, '.claude', '.gitignore'), CURSOR_VERSIONING_IGNORE, 'a .cursor text in .claude is yours');
 });
 
+// Task 8, carried item (a): an rmdir failure other than ENOTEMPTY or ENOENT reaches the caller's note, so the stamp stays.
+test('uninstall: .cursor that cannot be removed (EACCES) is passed to note, a folder that holds your files is not', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) }, () =>
+{
+    const { removeAgentFolders } = require('../scripts/install/uninstall-command.mts') as typeof import('../scripts/install/uninstall-command.mts');
+    const stuck = project();
+    fs.mkdirSync(path.join(stuck, '.cursor'));
+    const notes: string[] = [];
+    fs.chmodSync(stuck, 0o555);
+    try { removeAgentFolders({ projectRoot: stuck, claudeDir: path.join(stuck, '.claude'), created: ['.cursor'], note: (m) => notes.push(m) }); }
+    finally { fs.chmodSync(stuck, 0o755); }
+    assert.deepStrictEqual(notes, ['.cursor could not be removed (EACCES)']);
+    assert.ok(fs.existsSync(path.join(stuck, '.cursor')));
+    const mine = project();
+    put(mine, '.cursor/mine.txt', 'yours\n');
+    const quiet: string[] = [];
+    removeAgentFolders({ projectRoot: mine, claudeDir: path.join(mine, '.claude'), created: ['.cursor'], note: (m) => quiet.push(m) });
+    assert.deepStrictEqual(quiet, []);
+    assert.strictEqual(read(mine, '.cursor', 'mine.txt'), 'yours\n');
+});
+
 test('apply: adding Cursor back writes the file and records the folder again', () =>
 {
     const root = project();

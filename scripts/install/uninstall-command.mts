@@ -279,7 +279,8 @@ export function sweepSessionStatus({ projectRoot, dataRoot, log = () => {}, note
 // D8: each agent folder's `.gitignore` while it holds one of the stack's texts byte for byte (anything else is the project's),
 // then `.cursor` itself when the stamp says the stack made it and nothing else is in it.
 // `folders`: the ones to take, every agent folder unless a caller (remove-nested, for `.cursor`) names fewer.
-export function removeAgentFolders({ projectRoot, claudeDir, created = [], log = () => {}, folders = FOLDERS }: { projectRoot: string; claudeDir: string; created?: string[]; log?: Log; folders?: readonly string[] }): void
+// A `.cursor` that cannot be removed for a reason other than 'not empty' or 'gone' goes to `note`, so the caller keeps its stamp.
+export function removeAgentFolders({ projectRoot, claudeDir, created = [], log = () => {}, note = () => {}, folders = FOLDERS }: { projectRoot: string; claudeDir: string; created?: string[]; log?: Log; note?: Log; folders?: readonly string[] }): void
 {
     for (const folder of folders)
     {
@@ -298,7 +299,12 @@ export function removeAgentFolders({ projectRoot, claudeDir, created = [], log =
             catch (err) { log(`  !! ${folder}/${IGNORE_FILE} could not be removed (${(err as NodeJS.ErrnoException).code || (err as Error).message}) - remove it by hand`); }
         }
         if (folder === FOLDER.cursor && created.includes(folder))
-            try { fs.rmdirSync(dir); log(`  ${folder} removed - the stack made it and it is empty`); } catch { /* absent, or holds your files */ }
+            try { fs.rmdirSync(dir); log(`  ${folder} removed - the stack made it and it is empty`); }
+            catch (err)
+            {
+                const code = (err as NodeJS.ErrnoException).code;
+                if (code !== 'ENOTEMPTY' && code !== 'ENOENT') note(`${folder} could not be removed (${code || (err as Error).message})`);   // ENOTEMPTY: holds your files; ENOENT: gone
+            }
     }
 }
 

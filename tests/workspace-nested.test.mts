@@ -416,6 +416,26 @@ test('remove-nested: a link at .cursor removes nothing behind it, not even a sta
     assert.strictEqual(got.linked, true);
 });
 
+// Task 8, carried item (a): a .cursor the stack made that cannot be removed is a failure, so the stamp stays and the run says so.
+test('remove-nested: a .cursor that cannot be removed fails the run and keeps the stamp', { skip: process.platform === 'win32' || (process.getuid && process.getuid() === 0) }, () =>
+{
+    const got = withNested((repo, run) =>
+    {
+        const pkg = path.join(repo, 'pkg');
+        fs.chmodSync(pkg, 0o555);
+        try
+        {
+            const ran = run(['remove-nested', '--root', '.', '--path', 'pkg']);
+            return { ran, stamp: fs.existsSync(path.join(pkg, '.claude', 'alfred-code.stamp')), cursor: fs.existsSync(path.join(pkg, '.cursor')) };
+        }
+        finally { fs.chmodSync(pkg, 0o755); }
+    }, CURSOR_AGENTS);
+    assert.strictEqual(got.cursor, true, 'the folder could not go');
+    assert.strictEqual(got.stamp, true, 'the stamp stays so a second run can finish');
+    assert.notStrictEqual(got.ran.code, 0, got.ran.out);
+    assert.match(got.ran.out, /\.cursor could not be removed \(EACCES\)/);
+});
+
 test('remove-nested: a .cursor/rules that is a file reads as not a folder, and a local install\'s lines are still named', POSIX_ONLY, () =>
 {
     const got = withNested((repo, run) =>
