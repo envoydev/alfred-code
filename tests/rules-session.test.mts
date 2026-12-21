@@ -1290,6 +1290,22 @@ test('hook: a marked .mdc copy stands the Cursor text of that rule down', () =>
     assert.ok(!text.includes('copied') && !text.includes('M-COPIED'), text);
 });
 
+// Review C1: the copy stands the text down only in the folder the session opened, the one Cursor loads .cursor/rules from.
+test('hook: a linked worktree or a subfolder with no copy of its own gets the text, the checkout with the copy does not', () =>
+{
+    const p = project({ a: 'M-A' });
+    copyOf(p, 'a', mdc('a', 'M-A'));
+    const gitdir = path.join(p, '.git', 'worktrees', 'wt');
+    fs.mkdirSync(gitdir, { recursive: true });
+    fs.writeFileSync(path.join(gitdir, 'commondir'), '../..');
+    const wt = path.join(path.dirname(p), 'wt');
+    put(path.join(wt, '.git'), `gitdir: ${gitdir}\n`);
+    const sub = path.join(p, 'sub');
+    fs.mkdirSync(sub);
+    assert.ok(!part(p, 1, CURSOR_START).includes('M-A'), 'the checkout with the copy stands down');
+    for (const dir of [wt, sub]) assert.ok(part(dir, 1, CURSOR_START).endsWith('/stack/rules/a.md)\nM-A\n\nEnd of project rules, part 1 of 1'), dir);
+});
+
 test('hook: an unmarked .mdc keeps the text', () =>
 {
     const p = project({ kept: 'M-KEPT', mine: 'M-MINE' });

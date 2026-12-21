@@ -225,6 +225,12 @@ function projectOf(start: string, prelude: Prelude | null): string | null
     return null;
 }
 
+// True when both paths are one folder by real path; a path that cannot be resolved is no match, so the text is sent.
+function sameFolder(a: string, b: string): boolean
+{
+    try { return fs.realpathSync.native(path.resolve(a)) === fs.realpathSync.native(path.resolve(b)); } catch { return false; }
+}
+
 // The rules for a session or seat started in `start`: each holder's (the project, then its workspace members) store
 // rules, the nearest holder winning by name, a native `.claude/rules` file at one holder first (Claude Code only).
 // `prelude` can be handed in (W3's keepRules): the installer walks with a stub, never loading hook-prelude.mts into its process.
@@ -321,7 +327,10 @@ export function main(argv: string[] = process.argv, env: NodeJS.ProcessEnv = pro
     // project (the installer writes one where Cursor is picked, and Cursor loads it itself), and the members' rules.
     const held = [...rules.always, ...rules.scoped];
     // A rule whose marked .mdc copy is in the project stands down; `held` keeps every name for the members' replaces note.
-    const sent = cursor ? held.filter((r) => !cursorCopyHeld(rules.project as string, r.name)) : held;
+    // Cursor loads `.cursor/rules` of the folder it opened only: a linked worktree or a subfolder of the project has no
+    // copy there, so it stands down for none (review C1).
+    const opened = cursor && sameFolder(start, rules.project);
+    const sent = opened ? held.filter((r) => !cursorCopyHeld(rules.project as string, r.name)) : held;
     const fallback = cursor ? [...sent, ...(sessionStart ? memberRules(rules.project, env, held.map((r) => r.name)) : [])] : rules.always;
     const index = sessionStart && rules.hasStore ? memberIndex(rules.project, env) : '';
     const lead = [index, moved && SEATS_MOVED, !cursor && fallback.length > 0 && UPDATE_HINT].filter(Boolean).join('\n\n');

@@ -1603,8 +1603,9 @@ it). A teammate on 3.28.0 or older reads defaults until they update, because 3.2
   never from a default. A project with no saved `Agents` keeps today's behaviour: the session hook sends Cursor the
   text of every rule at each session start, until someone picks Cursor once - in the update's agents ask, or in
   `/alfred-code:configure`'s agents row.
-- The session hook stops sending Cursor the text of a rule whose marked file is there. The file must be a real regular
-  file of 65,536 bytes or less. A link, a larger file or a file you made without the marker does not count, and the hook
+- The session hook stops sending Cursor the text of a rule whose marked file is there, in a session opened in the
+  project folder itself. A linked worktree or a subfolder gets the text of every rule, since Cursor loads only the
+  `.cursor/rules` of the folder it opened. The file must be a real regular file of 65,536 bytes or less. A link, a larger file or a file you made without the marker does not count, and the hook
   sends that rule's text as before.
 - The next update writes a copy you deleted again. To drop one rule's copy, put your own file of that name in
   `.cursor/rules`: the stack keeps it and names it once. To drop all of them, set `Agents` to `["claude"]`: the next run
