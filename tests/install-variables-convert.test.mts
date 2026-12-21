@@ -1,15 +1,16 @@
 // The conversion core (spec 2026-12-21-variables-json-design.md, 'The update step'): a 3.28.0 `.variables` (dotenv) becomes variables.json under
 // both locks, is read back and compared, and only then moves to `.variables.bak`. Each case starts from a 3.28.0-shaped file written on disk.
 // One temp dir per test, removed after. A child process (`variables.js set`, a direct `write`) is awaited and killed on a timeout.
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
-import { readDotenv, readVariables } from '../stack/hooks/layout.mts';
+import type { ChildProcess } from 'node:child_process';
+import { readDotenv, readVariables, valueIn } from '../stack/hooks/layout.mts';
 import { OLD_KEYS } from '../stack/hooks/layout-variables.mts';
-import { buildJson, mismatch, commentCount, bakPath } from '../scripts/install/variables-convert.mts';
+import { buildJson, mismatch, commentCount, bakPath, collides, BACKUP_NAME } from '../scripts/install/variables-convert.mts';
 import { convertVariables } from '../scripts/install/variables-convert-step.mts';
 
 const ROOT = path.join(import.meta.dirname, '..');
@@ -50,19 +51,25 @@ const run = (p: { root: string, dir: string }, extra: Partial<Parameters<typeof 
 const jsonOf = (file: string): Record<string, unknown> => JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
 const git = (cwd: string, ...args: string[]) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8' });
 
-// A child, awaited and killed on a timeout, so no process outlives the test.
+// A child, awaited and killed on a timeout, so no process outlives the test. Every live child is killed in test.after, and every promise
+// carries a handler, so a rejection nobody awaited (a test that failed before its await) is never unhandled.
+const live = new Set<ChildProcess>();
+test.after(() => { for (const proc of live) proc.kill('SIGKILL'); });
 function child(args: string[], cwd: string, ms = 30000): Promise<{ code: number | null, out: string }>
 {
-    return new Promise((resolve, reject) =>
+    const promise = new Promise<{ code: number | null, out: string }>((resolve, reject) =>
     {
         const proc = spawn(process.execPath, args, { cwd, env: { ...process.env, HOME: TMP, CLAUDE_CONFIG_DIR: path.join(TMP, 'cc') }, stdio: ['ignore', 'pipe', 'pipe'] });
+        live.add(proc);
         let out = '';
         proc.stdout.on('data', (d: Buffer) => { out += d.toString(); });
         proc.stderr.on('data', (d: Buffer) => { out += d.toString(); });
         const timer = setTimeout(() => { proc.kill('SIGKILL'); reject(new Error(`child timed out: ${args.join(' ')}\n${out}`)); }, ms);
-        proc.on('error', (e) => { clearTimeout(timer); reject(e); });
-        proc.on('close', (code) => { clearTimeout(timer); resolve({ code, out }); });
+        proc.on('error', (e) => { clearTimeout(timer); live.delete(proc); reject(e); });
+        proc.on('close', (code) => { clearTimeout(timer); live.delete(proc); resolve({ code, out }); });
     });
+    promise.catch(() => undefined);
+    return promise;
 }
 const pause = (ms: number): void => { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms); };
 
@@ -279,21 +286,28 @@ test('a set held between the write and the rename waits and lands in variables.j
 {
     const p = project();
     let setRun: Promise<{ code: number | null, out: string }> | undefined;
-    const r = run(p, {
-        afterWrite: () =>
-        {
-            setRun = child([path.join(ROOT, 'scripts/variables.js'), 'set', '--root', p.root, '--scope', 'local', 'ALFRED_CODE_HISTORY=off'], p.root);
-            pause(1500); // the child starts and waits on variables.json.lock, which this step holds
-        },
-    });
-    assert.strictEqual(r.state, 'converted');
-    const done = await (setRun as Promise<{ code: number | null, out: string }>);
-    assert.strictEqual(done.code, 0, done.out);
-    const data = jsonOf(p.file('variables.json'));
-    assert.strictEqual(data.History, 'off', done.out);
-    assert.strictEqual(data.DocsVersioning, 'git', 'the converted values stand');
-    assert.ok(!fs.existsSync(p.file(OLD)), 'the old file does not come back');
-    assert.strictEqual(fs.readFileSync(p.file(BAK), 'utf8'), FIXTURE, 'the backup holds the old state, without the set');
+    let seen: Record<string, unknown> | undefined;
+    try
+    {
+        const r = run(p, {
+            afterWrite: (json) =>
+            {
+                setRun = child([path.join(ROOT, 'scripts/variables.js'), 'set', '--root', p.root, '--scope', 'local', 'ALFRED_CODE_HISTORY=off'], p.root);
+                pause(1500); // the child starts and waits on variables.json.lock, which this step holds
+                seen = jsonOf(json); // the file the read-back reads next
+            },
+        });
+        assert.strictEqual(r.state, 'converted');
+        assert.ok(seen && !('History' in seen), 'the read-back never saw the set: its value is not in the file when the step reads it back');
+        const done = await (setRun as Promise<{ code: number | null, out: string }>);
+        assert.strictEqual(done.code, 0, done.out);
+        const data = jsonOf(p.file('variables.json'));
+        assert.strictEqual(data.History, 'off', done.out);
+        assert.strictEqual(data.DocsVersioning, 'git', 'the converted values stand');
+        assert.ok(!fs.existsSync(p.file(OLD)), 'the old file does not come back');
+        assert.strictEqual(fs.readFileSync(p.file(BAK), 'utf8'), FIXTURE, 'the backup holds the old state, without the set');
+    }
+    finally { await Promise.allSettled(setRun ? [setRun] : []); }
 });
 
 test('the verify window: a write that targets the old file waits, then lands in variables.json after the rename', async () =>
@@ -302,19 +316,29 @@ test('the verify window: a write that targets the old file waits, then lands in 
     const script = `import { write } from ${JSON.stringify(path.join(ROOT, 'scripts/install/variables.mts'))};`
         + ` const r = write(${JSON.stringify(p.file(OLD))}, { ALFRED_CODE_HISTORY: 'off' }); console.log(JSON.stringify(r));`;
     let writer: Promise<{ code: number | null, out: string }> | undefined;
-    const r = run(p, {
-        afterWrite: () =>
-        {
-            writer = child(['--input-type=module', '-e', script], p.root);
-            pause(1500); // it waits on .variables.lock, which this step holds; the read-back never sees its write
-        },
-    });
-    assert.strictEqual(r.state, 'converted');
-    const done = await (writer as Promise<{ code: number | null, out: string }>);
-    assert.strictEqual(done.code, 0, done.out);
-    assert.strictEqual(jsonOf(p.file('variables.json')).History, 'off', done.out);
-    assert.ok(!fs.existsSync(p.file(OLD)), 'no .variables comes back');
-    assert.strictEqual(fs.readFileSync(p.file(BAK), 'utf8'), FIXTURE);
+    let seen: Record<string, unknown> | undefined;
+    let oldText: string | undefined;
+    try
+    {
+        const r = run(p, {
+            afterWrite: (json) =>
+            {
+                writer = child(['--input-type=module', '-e', script], p.root);
+                pause(1500); // it waits on the old file's lock, which this step holds
+                seen = jsonOf(json);
+                oldText = fs.readFileSync(p.file(OLD), 'utf8');
+            },
+        });
+        assert.strictEqual(r.state, 'converted');
+        assert.ok(seen && !('History' in seen), 'the read-back never saw the write');
+        assert.strictEqual(oldText, FIXTURE, 'the old file was not written while the step held its lock');
+        const done = await (writer as Promise<{ code: number | null, out: string }>);
+        assert.strictEqual(done.code, 0, done.out);
+        assert.strictEqual(jsonOf(p.file('variables.json')).History, 'off', done.out);
+        assert.ok(!fs.existsSync(p.file(OLD)), 'no old file comes back');
+        assert.strictEqual(fs.readFileSync(p.file(BAK), 'utf8'), FIXTURE);
+    }
+    finally { await Promise.allSettled(writer ? [writer] : []); }
 });
 
 test('the rollback line restores 3.28.0\'s read', () =>
@@ -340,4 +364,183 @@ test('the converted file reads as the 3.28.0 file did, for every key the loader 
     assert.strictEqual(now.ALFRED_CODE_AGENTS, 'claude,cursor');
     assert.strictEqual(now.ALFRED_CODE_SCORING_OUTPUTS, 'designer-plan,root-cause');
     assert.strictEqual(now.MY_OWN_KEY, old.MY_OWN_KEY);
+});
+
+// What 3.28.0 read for a key: its own valueIn (v3.28.0 layout-variables.mts), kept here as the yardstick. The new key's text when it is not
+// empty, else the old spelling's text when that is not empty, else nothing.
+const OLD_SPELLING: Readonly<Record<string, string>> = OLD_KEYS;
+function valueIn328(from: Record<string, string>, key: string): string | undefined
+{
+    const value = Object.hasOwn(from, key) ? from[key] : undefined;
+    if ((value === '' || value === undefined) && OLD_SPELLING[key]) return valueIn328(from, OLD_SPELLING[key] as string);
+    return value === '' || value === undefined ? undefined : String(value);
+}
+
+test('a renamed key reads the same value after the conversion as 3.28.0 read, whatever the line order', () =>
+{
+    const cases: Array<[string, string]> = [
+        ['old then an empty new key', 'ALFRED_CODE_SCORER_LEVEL=low\nALFRED_CODE_SCORING_LEVEL=\n'],
+        ['an empty new key then old', 'ALFRED_CODE_SCORING_LEVEL=\nALFRED_CODE_SCORER_LEVEL=low\n'],
+        ['old then new', 'ALFRED_CODE_SCORER_LEVEL=low\nALFRED_CODE_SCORING_LEVEL=high\n'],
+        ['new then old', 'ALFRED_CODE_SCORING_LEVEL=high\nALFRED_CODE_SCORER_LEVEL=low\n'],
+        ['old only', 'ALFRED_CODE_SCORER_LEVEL=low\n'],
+        ['new only', 'ALFRED_CODE_SCORING_LEVEL=high\n'],
+        ['an empty new key only', 'ALFRED_CODE_SCORING_LEVEL=\n'],
+        ['an empty old key only', 'ALFRED_CODE_SCORER_LEVEL=\n'],
+        ['both empty', 'ALFRED_CODE_SCORING_LEVEL=\nALFRED_CODE_SCORER_LEVEL=\n'],
+        ['an empty old key and a new one', 'ALFRED_CODE_SCORER_LEVEL=\nALFRED_CODE_SCORING_LEVEL=high\n'],
+        ['all four renames, old spellings after empty new keys',
+            'ALFRED_CODE_SCORING=\nALFRED_CODE_SCORING_OUTPUTS=\nALFRED_CODE_SCORING_ROUNDS=\nALFRED_CODE_SCORER=1\nALFRED_CODE_SCORER_OUTPUTS=a, b\nALFRED_CODE_SCORER_ROUNDS=2\n'],
+    ];
+    for (const [name, text] of cases)
+    {
+        const p = project(text);
+        const old = readDotenv(p.file(OLD))?.values as Record<string, string>;
+        const r = run(p);
+        assert.strictEqual(r.state, 'converted', name);
+        const now = readVariables(p.file('variables.json'))?.values as Record<string, string>;
+        // 3.28.0 read an old spelling only through its new key, so the keys asked are every key but the old spellings, and each new key.
+        for (const key of new Set([...Object.keys(old).filter((k) => !Object.values(OLD_SPELLING).includes(k)), ...Object.keys(OLD_SPELLING)]))
+        {
+            const was = valueIn328(old, key);
+            const reads = valueIn(now, key);
+            if (was === undefined || reads === undefined) { assert.strictEqual(reads, was, `${name}: ${key}`); continue; }
+            // A list key is the same items; any other value is the same text.
+            assert.strictEqual(buildKey(key, reads), buildKey(key, was), `${name}: ${key}`);
+        }
+    }
+});
+const buildKey = (key: string, text: string): string => (['ALFRED_CODE_SCORING_OUTPUTS', 'ALFRED_CODE_AGENTS'].includes(key) ? JSON.stringify(text.split(',').map((x) => x.trim()).filter(Boolean)) : text);
+
+test('buildJson decides each rename from the whole file, not the line order', () =>
+{
+    const first = buildJson({ ALFRED_CODE_SCORER_LEVEL: 'low', ALFRED_CODE_SCORING_LEVEL: '' }, OLD_KEYS);
+    const second = buildJson({ ALFRED_CODE_SCORING_LEVEL: '', ALFRED_CODE_SCORER_LEVEL: 'low' }, OLD_KEYS);
+    assert.deepStrictEqual(first, { ALFRED_CODE_SCORING_LEVEL: 'low' });
+    assert.deepStrictEqual(second, { ALFRED_CODE_SCORING_LEVEL: 'low' });
+    assert.deepStrictEqual(buildJson({ ALFRED_CODE_SCORING_LEVEL: '' }, OLD_KEYS), { ALFRED_CODE_SCORING_LEVEL: '' });
+    assert.deepStrictEqual(buildJson({ ALFRED_CODE_SCORER_LEVEL: '' }, OLD_KEYS), { ALFRED_CODE_SCORER_LEVEL: '' }, 'an empty old key alone is kept as written');
+    assert.deepStrictEqual(buildJson({ ALFRED_CODE_SCORER_LEVEL: '', ALFRED_CODE_SCORING_LEVEL: 'high' }, OLD_KEYS), { ALFRED_CODE_SCORER_LEVEL: '', ALFRED_CODE_SCORING_LEVEL: 'high' });
+});
+
+test('the backup name has one home', () =>
+{
+    assert.strictEqual(BACKUP_NAME, BAK);
+    assert.strictEqual(bakPath('/d', () => false), path.join('/d', BACKUP_NAME));
+});
+
+test('a key that collides with a JSON name leaves the file and names the key and the fix', () =>
+{
+    assert.ok(collides('History') && collides('alfred_code_agents') && collides('agents') && collides('ScoringRounds'));
+    assert.ok(!collides('ALFRED_CODE_HISTORY') && !collides('MY_OWN_KEY') && !collides('ALFRED_CODE_SCORER_LEVEL'));
+    for (const line of ['History=on', 'alfred_code_agents=cursor'])
+    {
+        const p = project(`${FIXTURE}${line}\n`);
+        const key = line.split('=')[0] as string;
+        const r = run(p);
+        assert.strictEqual(r.state, 'left', line);
+        assert.ok(r.lines[0]?.includes(`rename or remove ${key} in ${OLD}`), r.lines.join('\n'));
+        assert.strictEqual(fs.readFileSync(p.file(OLD), 'utf8'), `${FIXTURE}${line}\n`);
+        assert.ok(!fs.existsSync(p.file('variables.json')) && !fs.existsSync(p.file(BAK)));
+    }
+});
+
+test('several bad lines are named as lines, one as a line', () =>
+{
+    const many = run(project(`${FIXTURE}not a pair\nnor this\n`));
+    assert.ok(many.lines[0]?.includes('(lines 8, 9)'), many.lines.join('\n'));
+    const one = run(project(`${FIXTURE}not a pair\n`));
+    assert.ok(one.lines[0]?.includes('(line 8)'), one.lines.join('\n'));
+});
+
+const busy = (code: string): NodeJS.ErrnoException => Object.assign(new Error(`${code}: blocked`), { code });
+// fs.renameSync that fails for the move of the old file to its backup `times` times (or always), then lets everything through.
+function blockBackup(code: string, times: number): { calls: () => number }
+{
+    const real = fs.renameSync;
+    let calls = 0;
+    mock.method(fs, 'renameSync', (from: fs.PathLike, to: fs.PathLike) =>
+    {
+        if (path.basename(String(from)) === OLD && String(to).includes(BAK) && calls++ < times) throw busy(code);
+        return real(from, to);
+    });
+    return { calls: () => calls };
+}
+const fast = { retryMs: 30, sleep: () => undefined };
+
+test('a rename a reader blocks for a moment is retried', () =>
+{
+    for (const code of ['EPERM', 'EACCES', 'EBUSY'])
+    {
+        const p = project();
+        try
+        {
+            const seam = blockBackup(code, 2);
+            const r = run(p, { timing: fast });
+            assert.strictEqual(r.state, 'converted', code);
+            assert.strictEqual(seam.calls(), 3, `${code}: two refusals, then the move`);
+            assert.strictEqual(fs.readFileSync(p.file(BAK), 'utf8'), FIXTURE);
+        }
+        finally { mock.restoreAll(); }
+    }
+});
+
+test('a rename blocked past the budget removes the new file and leaves the old one', () =>
+{
+    const p = project();
+    try
+    {
+        blockBackup('EBUSY', Infinity);
+        const r = run(p, { timing: fast });
+        assert.strictEqual(r.state, 'left');
+        assert.ok(!fs.existsSync(p.file('variables.json')));
+        assert.strictEqual(fs.readFileSync(p.file(OLD), 'utf8'), FIXTURE);
+        assert.ok(r.lines[0]?.includes('left as it is'), r.lines.join('\n'));
+    }
+    finally { mock.restoreAll(); }
+});
+
+test('a rename that fails when the new file cannot be removed either names the real state and the file to remove', () =>
+{
+    const p = project();
+    const json = p.file('variables.json');
+    try
+    {
+        blockBackup('EACCES', Infinity);
+        const realRm = fs.rmSync;
+        mock.method(fs, 'rmSync', (target: fs.PathLike, options?: fs.RmOptions) =>
+        {
+            if (String(target) === json) throw busy('EACCES');
+            return realRm(target, options);
+        });
+        const r = run(p, { timing: fast });
+        assert.strictEqual(r.state, 'left');
+        const line = r.lines[0] as string;
+        assert.ok(!line.includes('left as it is'), `the old file is not alone: ${line}`);
+        assert.ok(line.includes(`rm "${json}"`) && line.includes('variables.json') && line.includes('stand'), line);
+        assert.ok(fs.existsSync(json) && fs.existsSync(p.file(OLD)), 'both files stand, as the line says');
+    }
+    finally { mock.restoreAll(); }
+});
+
+test('a mismatch whose new file cannot be removed names it and the command to remove it', () =>
+{
+    const p = project();
+    const json = p.file('variables.json');
+    try
+    {
+        const realRm = fs.rmSync;
+        mock.method(fs, 'rmSync', (target: fs.PathLike, options?: fs.RmOptions) =>
+        {
+            if (String(target) === json) throw busy('EACCES');
+            return realRm(target, options);
+        });
+        const r = run(p, { afterWrite: (file) => { const d = jsonOf(file); d.ScoringRounds = '4'; fs.writeFileSync(file, JSON.stringify(d)); } });
+        assert.strictEqual(r.state, 'left');
+        const line = r.lines[0] as string;
+        assert.ok(line.includes('ALFRED_CODE_SCORING_ROUNDS') && line.includes(`rm "${json}"`), line);
+        assert.ok(!line.includes('is removed'), line);
+        assert.ok(fs.existsSync(json), 'the unverified file stays, as the line says');
+    }
+    finally { mock.restoreAll(); }
 });

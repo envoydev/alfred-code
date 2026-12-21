@@ -130,6 +130,19 @@ const render = (lines: string[], eol: string): string => (lines.length ? `${line
 const BUSY = new Set(['EPERM', 'EACCES', 'EBUSY']);
 const isFileAt = (file: string): boolean => { try { return fs.statSync(file).isFile(); } catch { return false; } };
 /**
+ * A rename that waits out a reader holding the target open: EPERM, EACCES and EBUSY are tried again every STEP_MS until `retryMs` has
+ * passed, any other error, or one past the budget, is thrown. The one retry loop for `write` and the update step's backup move.
+ */
+export function renameBusy(from: string, to: string, { rename = fs.renameSync, now = Date.now, sleep = sleepMs, retryMs = 2000 }: Pick<WriteOptions, 'rename' | 'now' | 'sleep' | 'retryMs'> = {}): void
+{
+    const start = now();
+    for (;;)
+    {
+        try { rename(from, to); return; }
+        catch (e) { if (!e || !BUSY.has(((e as NodeJS.ErrnoException).code as string)) || now() - start >= retryMs) throw e; sleep(STEP_MS); }
+    }
+}
+/**
  * Whether the data root's .gitignore re-includes the old dotenv name: while the old variables file stands. A fresh install writes
  * variables.json, so its first file is never the old name.
  */
@@ -196,12 +209,7 @@ export function write(file: string, updates: Updates, { order = layout.VARIABLE_
         try
         {
             fs.writeFileSync(tmp, after);
-            const start = now();
-            for (;;)
-            {
-                try { rename(tmp, target); break; }
-                catch (e) { if (!e || !BUSY.has(((e as NodeJS.ErrnoException).code as string)) || now() - start >= retryMs) throw e; sleep(STEP_MS); }
-            }
+            renameBusy(tmp, target, { rename, now, sleep, retryMs });
         }
         catch
         {
