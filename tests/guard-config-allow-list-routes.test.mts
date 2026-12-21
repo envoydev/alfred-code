@@ -1,0 +1,86 @@
+// guard-config-allow-list-routes.test.mts - the files the config guard watches for the allow list are the files the reader reads (a sub-folder session, a linked worktree),
+// and the routes the real judges read keep their verdicts. The core cases are guard-config-allow-list.test.mts; the helpers are audit-2026-11-03-guard-asks-fixture.mts.
+import test from 'node:test';
+import assert from 'node:assert';
+import path from 'node:path';
+import { spawnCommand } from '../scripts/install/runtime.mts';
+import { realLong } from '../scripts/test-paths.mts';
+import { TMP, project, hookX, configWrite, configEdit, configShell } from './audit-2026-11-03-guard-asks-fixture.mts';
+import type { Project } from './audit-2026-11-03-guard-asks-fixture.mts';
+const layout = await import('../stack/hooks/layout.mts');
+
+const KEY = 'AllowWriteOutside';
+const list = (...entries: string[]): string => `{ "${KEY}": ${JSON.stringify(entries)} }\n`;
+const git = (cwd: string, ...args: string[]) => spawnCommand('git', ['-c', 'user.email=t@example.com', '-c', 'user.name=t', ...args], { cwd, encoding: 'utf8' });
+const configGuard = (p: Project, payload: Record<string, unknown>, env: Record<string, string> = {}) => hookX(p, 'guard-config-protection.js', payload, { env });
+
+test('a sub-folder session watches the variables.json its reader reads', () =>
+{
+    const p = project('routes-sub');
+    p.file('pkg/app/README', 'x');
+    const sub = path.join(p.root, 'pkg', 'app');
+    const top = path.join(p.root, '.alfred', 'variables.json');
+    const r = configGuard(p, { cwd: sub, tool_name: 'Write', tool_input: { file_path: top, content: list('/y') } }, { CLAUDE_PROJECT_DIR: sub });
+    assert.equal(r.status, 2, `the owning project's file, written from a session in a sub-folder\n${r.stderr}`);
+    assert.match(r.stderr, /adds \/y to AllowWriteOutside in .*\.alfred\/variables\.json/);
+    const own = configGuard(p, { cwd: sub, tool_name: 'Write', tool_input: { file_path: path.join(sub, '.alfred', 'variables.json'), content: list('/y') } }, { CLAUDE_PROJECT_DIR: sub });
+    assert.equal(own.status, 0, 'a variables.json under the sub-folder is no file the reader reads');
+});
+
+test('the files the guard watches are the files the reader reads', () =>
+{
+    const p = project('routes-same');
+    p.file('pkg/app/README', 'x');
+    git(p.root, 'add', 'pkg');
+    git(p.root, 'commit', '-q', '-m', 'init');
+    const linked = path.join(TMP, `routes-same-wt-${path.basename(p.root)}`);
+    assert.equal(git(p.root, 'worktree', 'add', '-q', '-b', 'wt', linked).status, 0);
+    const top = realLong(path.join(p.root, '.alfred', 'variables.json'));
+    const there = realLong(path.join(linked, '.alfred', 'variables.json'));
+    for (const [from, expected] of [[p.root, [top]], [path.join(p.root, 'pkg', 'app'), [top]], [linked, [there, top]]] as Array<[string, string[]]>)
+        assert.deepStrictEqual(layout.ownVariablesFiles(from).map(realLong), expected, `the files for a session in ${from}`);
+    p.file('.alfred/variables.json', list('/y'));
+    for (const from of [p.root, path.join(p.root, 'pkg', 'app'), linked])
+        assert.ok(layout.ownVariablesFiles(from).map(realLong).includes(realLong(layout.allowOutsideOf(from).file as string)), `the file the reader reads is watched for ${from}`);
+});
+
+test('routes the real judges read keep their verdicts', () =>
+{
+    const p = project('routes-verdicts');
+    const vars = p.file('.alfred/variables.json', list('/x'));
+    p.file('other.json', list('/x', '/y'));
+    p.file('same.json', list('/x'));
+    p.file('src2/variables.json', list('/z'));
+    const multi = (after: string) => configGuard(p, { tool_name: 'MultiEdit', tool_input: { file_path: vars, edits: [{ old_string: '["/x"]', new_string: after }] } });
+    assert.equal(multi('["/x", "/y"]').status, 2, 'a MultiEdit that grows');
+    assert.equal(multi('[]').status, 0, 'a MultiEdit that shrinks');
+    assert.equal(configEdit(p, vars, '["/x"]', '[]').status, 0, 'an Edit that shrinks');
+    assert.equal(configShell(p, 'mv other.json .alfred/variables.json').status, 2, 'mv that grows');
+    p.file('.alfred/variables.json', list('/x'));
+    assert.equal(configShell(p, 'mv same.json .alfred/variables.json').status, 0, 'mv of the same list');
+    p.file('same.json', list('/x'));
+    assert.equal(configShell(p, `echo '${list('/x', '/y').trim()}' | tee .alfred/variables.json`).status, 2, 'tee that grows');
+    assert.equal(configShell(p, `echo '${list('/x').trim()}' | tee .alfred/variables.json`).status, 0, 'tee of the same list');
+    assert.equal(configShell(p, `echo '${list('/y').trim()}' > .alfred/variables.json`).status, 2, 'a redirect that grows');
+    assert.equal(configShell(p, `echo '${list('/x').trim()}' > .alfred/variables.json`).status, 0, 'a redirect of the same list');
+    assert.equal(configShell(p, 'cp same.json .alfred/variables.json').status, 0, 'cp of the same list');
+    assert.equal(configShell(p, `sed -i 's#"/x"##' .alfred/variables.json`).status, 0, 'sed that removes');
+    assert.equal(configShell(p, 'cp src2/variables.json .alfred/').status, 2, 'cp of a variables.json into the data root');
+    assert.equal(configShell(p, 'cp -r src2/. .alfred/').status, 2, 'cp -r of a folder into the data root');
+    assert.equal(configWrite(p, path.join(p.root, '.claude', 'worktrees', 'w1', '.alfred', 'variables.json'), list('/y')).status, 0,
+        'a nested worktree\'s own file is watched by a session keyed on that worktree, never by the main one');
+});
+
+test('a main checkout\'s file is judged on every shell route from a linked worktree', () =>
+{
+    const p = project('routes-main');
+    p.file('README', 'x');
+    git(p.root, 'add', 'README');
+    git(p.root, 'commit', '-q', '-m', 'init');
+    p.file('other.json', list('/y'));
+    const linked = path.join(TMP, `routes-main-wt-${path.basename(p.root)}`);
+    assert.equal(git(p.root, 'worktree', 'add', '-q', '-b', 'wt', linked).status, 0);
+    const sh = (command: string) => configGuard(p, { cwd: linked, tool_name: 'Bash', tool_input: { command } }, { CLAUDE_PROJECT_DIR: linked });
+    assert.equal(sh(`cp ${p.root}/other.json ${p.root}/.alfred/variables.json`).status, 2, 'cp');
+    assert.equal(sh(`cat ${p.root}/other.json | tee ${p.root}/.alfred/variables.json`).status, 2, 'tee');
+});

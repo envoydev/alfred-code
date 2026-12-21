@@ -191,9 +191,10 @@ export function mainCounterpart(checkout: string): string | null
 }
 // The project's own file: the checkout's, else the main worktree's (a gitignored file a new worktree lacks). `dir` is the data-root folder
 // holding it, `leftover` whether an old dotenv file stands beside a variables.json there.
+const dataDirAt = (place: string, env: Env, data: string = dataRootOf(place, { env })): string => path.join(place, ...data.split('/'));
 function ownVariables(checkout: string, env: Env, mainOf: () => string | null, checkoutData: string | undefined)
 {
-    const dirAt = (place: string, data: string = dataRootOf(place, { env })) => path.join(place, ...data.split('/'));
+    const dirAt = (place: string, data?: string) => dataDirAt(place, env, data);
     const dir = dirAt(checkout, checkoutData);
     const file = variablesFileOf(dir);
     const read = readVariables(file);
@@ -365,6 +366,20 @@ export function allowOutsideOf(projectRoot: string, { env = process.env }: { env
         return { ...allowOutsideOfParsed(parseVariablesJson(readText(file)).data), file };
     }
     catch { return { entries: [], problem: 'variables.json could not be read', file }; }
+}
+// The variables.json files the reader above can read for a session in `projectRoot`, in the order it tries them: the owning project's checkout, then its main
+// worktree's counterpart where that is another folder. The config guard watches exactly these, so the guard and the reader never name different files. A
+// session's own sub-folder is not in the list unless it owns the install record, and a nested worktree's file is its own session's. Never throws: no list on a failure.
+export function ownVariablesFiles(projectRoot: string, { env = process.env }: { env?: Env | undefined } = {}): string[]
+{
+    try
+    {
+        const checkout = owningProject(projectRoot);
+        const main = mainCounterpart(checkout);
+        const places = main && dirKey(main) !== dirKey(checkout) ? [checkout, main] : [checkout];
+        return places.map((place) => path.join(dataDirAt(place, env), VARIABLES_FILE));
+    }
+    catch { return []; }
 }
 export function applyVariables(projectRoot: string, env: Env = process.env): string[]
 {

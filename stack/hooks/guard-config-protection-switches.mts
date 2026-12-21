@@ -64,7 +64,7 @@ const ALLOW_NAMED = new RegExp(`${ALLOW_KEY}|${ALLOW_ENV.replace(/^ALFRED_CODE_/
 const variablesOf = (checkout: string): string | null => { try { return layout ? path.join(checkout, ...layout.dataRootOf(checkout).split('/'), VARIABLES_NAME) : null; } catch { return null; } };
 // The settings file `abs` is, as { abs, shown, kind }, or null: the project's two, the repository root's local one Claude Code
 // reads for a sub-folder or a worktree (layout.mts localSettingsFile), the account's, the managed file and its drop-ins - and the
-// data root's variables.json, the checkout's and the main checkout's, which the outside allow list lives in.
+// data root's variables.json the reader reads (layout.ownVariablesFiles), which the outside allow list lives in.
 export function settingsAt(abs: string): WatchedFile | null {
   if (!guardConfigProtectionState.watched) {
     guardConfigProtectionState.watched = { files: new Map(), listFiles: new Set(), dropIns: null };
@@ -73,11 +73,10 @@ export function settingsAt(abs: string): WatchedFile | null {
     add(path.join(guardConfigProtectionState.ROOT, '.claude', WATCHED_NAMES.settings));
     add(path.join(guardConfigProtectionState.ROOT, '.claude', WATCHED_NAMES.local));
     try { add(layout && layout.localSettingsFile(guardConfigProtectionState.ROOT)); } catch { /* no repository */ }
-    addVariables(variablesOf(guardConfigProtectionState.ROOT));
-    try {
-      const main = layout && layout.mainCounterpart(guardConfigProtectionState.ROOT);
-      if (main && main !== guardConfigProtectionState.ROOT) addVariables(variablesOf(main));
-    } catch { /* no linked checkout */ }
+    // The files the reader reads, from the one layout function that names them (a session in a sub-folder reads its owning project's file). A list that comes back empty
+    // (the function failed) falls back to the session folder's own file, so a failure never leaves the list unwatched.
+    const read = layout ? layout.ownVariablesFiles(guardConfigProtectionState.ROOT) : [];
+    for (const file of read.length ? read : [variablesOf(guardConfigProtectionState.ROOT)]) addVariables(file);
     const account = accountDir();
     if (account) add(path.join(account, WATCHED_NAMES.settings));
     try {
