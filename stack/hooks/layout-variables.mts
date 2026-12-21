@@ -359,26 +359,35 @@ export function allowOutsideOf(projectRoot: string, { env = process.env }: { env
     let file: string | null = null;
     try
     {
-        const checkout = owningProject(projectRoot);
-        const own = ownVariables(checkout, env, () => mainCounterpart(checkout), undefined);
-        if (own.read === null || path.basename(own.file) !== VARIABLES_FILE) return { entries: [], problem: null, file: null };
-        file = own.file;
-        return { ...allowOutsideOfParsed(parseVariablesJson(readText(file)).data), file };
+        // The first place whose data folder holds a readable file is the project's own; an unconverted dotenv file there is the held one and holds no key.
+        for (const wanted of ownVariablesPlaces(projectRoot, env))
+        {
+            const held = variablesFileOf(path.dirname(wanted));
+            if (readVariables(held) === null) continue;
+            if (path.basename(held) !== VARIABLES_FILE) return { entries: [], problem: null, file: null };
+            file = held;
+            return { ...allowOutsideOfParsed(parseVariablesJson(readText(file)).data), file };
+        }
+        return { entries: [], problem: null, file: null };
     }
     catch { return { entries: [], problem: 'variables.json could not be read', file }; }
+}
+// The variables.json paths the reader above can read, in the order it tries them: the owning project's checkout, then its main worktree's counterpart where
+// that is another folder. One source for the reader and for ownVariablesFiles, so what the config guard watches is what the reader reads. Throws where a
+// folder cannot be resolved; ownVariablesFiles catches it.
+function ownVariablesPlaces(projectRoot: string, env: Env): string[]
+{
+    const checkout = owningProject(projectRoot);
+    const main = mainCounterpart(checkout);
+    const places = main && dirKey(main) !== dirKey(checkout) ? [checkout, main] : [checkout];
+    return places.map((place) => path.join(dataDirAt(place, env), VARIABLES_FILE));
 }
 // The variables.json files the reader above can read for a session in `projectRoot`, in the order it tries them: the owning project's checkout, then its main
 // worktree's counterpart where that is another folder. The config guard watches exactly these, so the guard and the reader never name different files. A
 // session's own sub-folder is not in the list unless it owns the install record, and a nested worktree's file is its own session's. Never throws: no list on a failure.
 export function ownVariablesFiles(projectRoot: string, { env = process.env }: { env?: Env | undefined } = {}): string[]
 {
-    try
-    {
-        const checkout = owningProject(projectRoot);
-        const main = mainCounterpart(checkout);
-        const places = main && dirKey(main) !== dirKey(checkout) ? [checkout, main] : [checkout];
-        return places.map((place) => path.join(dataDirAt(place, env), VARIABLES_FILE));
-    }
+    try { return ownVariablesPlaces(projectRoot, env); }
     catch { return []; }
 }
 export function applyVariables(projectRoot: string, env: Env = process.env): string[]
