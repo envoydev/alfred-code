@@ -351,7 +351,7 @@ test('--seed-versioning under a chain keeps an own value as it is, and a garbage
     try
     {
         assert.match(seedIn(own.child, path.join(own.top, 'acct')), /already 'git' - nothing seeded/);
-        assert.deepStrictEqual(heldValues(path.join(own.child, '.alfred')), { ALFRED_CODE_DOCS_VERSIONING: 'git' });
+        assert.strictEqual(fs.readFileSync(path.join(own.child, '.alfred', '.variables'), 'utf8'), 'ALFRED_CODE_DOCS_VERSIONING=git\n');
         assert.match(seedIn(garbage.child, path.join(garbage.top, 'acct')), /ALFRED_CODE_DOCS_VERSIONING seeded '(git|local)'/);
     }
     finally { for (const d of [own.top, garbage.top]) fs.rmSync(d, { recursive: true, force: true }); }
@@ -399,8 +399,8 @@ test('--seed-versioning keeps every other .variables line and adds only the one 
         fs.mkdirSync(path.dirname(oldVarsFile(root)), { recursive: true });
         fs.writeFileSync(oldVarsFile(root), '# mine\nALFRED_CODE_INSTRUMENT=1\n');
         seed(root);
+        assert.strictEqual(fs.readFileSync(oldVarsFile(root), 'utf8'), '# mine\nALFRED_CODE_INSTRUMENT=1\nALFRED_CODE_DOCS_VERSIONING=git\n');
         assert.deepStrictEqual(varsIn(root), { ALFRED_CODE_INSTRUMENT: '1', ALFRED_CODE_DOCS_VERSIONING: 'git' });
-        assert.ok(fs.readFileSync(varsFile(root), 'utf8').startsWith('# mine\n'), 'the user\'s own comment stays');
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }
 });
@@ -538,7 +538,7 @@ test('stamp-docs-root --reprobe-versioning writes .variables and leaves settings
         fs.writeFileSync(oldVarsFile(root), 'ALFRED_CODE_DOCS_VERSIONING=local\n');
         const before = fs.readFileSync(path.join(root, '.claude', 'settings.json'));
         assert.match(reprobe(root), /docs versioning re-probed at docs\/: 'git'/);
-        assert.deepStrictEqual(varsIn(root), { ALFRED_CODE_DOCS_VERSIONING: 'git' });
+        assert.strictEqual(fs.readFileSync(oldVarsFile(root), 'utf8'), 'ALFRED_CODE_DOCS_VERSIONING=git\n');
         assert.deepStrictEqual(fs.readFileSync(path.join(root, '.claude', 'settings.json')), before);
     }
     finally { fs.rmSync(root, { recursive: true, force: true }); }

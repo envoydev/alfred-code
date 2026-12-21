@@ -197,6 +197,14 @@ test('the fixture reads whichever file a run left', () =>
     assert.deepStrictEqual(heldValues(dataDir({ 'variables.json': '{"History":"8"}' })), { [K('HISTORY')]: '8' });
 });
 
+test('the fixture throws on a malformed held file, naming it, so an absent-key assertion cannot pass on garbage', () =>
+{
+    const bad = dataDir({ 'variables.json': '{ "History": ' });
+    assert.throws(() => heldValues(bad), (e: Error) => e.message.includes('variables.json') && /line \d+, column \d+/.test(e.message));
+    assert.throws(() => heldValues(dataDir({ 'variables.json': '[1]' })), /malformed/);
+    assert.deepStrictEqual(heldValues(dataDir({ 'variables.json': '  \n' })), {}, 'an empty file is no values, not malformed');
+});
+
 test('the loader reads the own variables.json; a .variables alone through the fallback; both - json wins and the leftover is named', () =>
 {
     const json = load(project({ 'variables.json': '{"ScoringRounds":"6"}' }));

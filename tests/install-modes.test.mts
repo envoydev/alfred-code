@@ -61,15 +61,36 @@ const putVars = (repo: string, lines: string[]): void => { fs.mkdirSync(dataOf(r
 const editVars = (repo: string, edit: (values: Record<string, string>) => Record<string, string>): void =>
 {
     const file = heldFile(dataOf(repo));
-    const next = edit({ ...varsOf(repo) });
+    const was = varsOf(repo);
+    const next = edit({ ...was });
     fs.mkdirSync(dataOf(repo), { recursive: true });
-    if (!file.endsWith('.json')) { fs.writeFileSync(file, `${Object.entries(next).map(([k, v]) => `${k}=${v}`).join('\n')}\n`); return; }
+    if (!file.endsWith('.json'))
+    {
+        // The raw lines stay as they are (comments, order): a changed key is replaced in place, a gone key's line leaves, a new key is appended.
+        const kept = (readOr(file) ?? '').split('\n').filter(Boolean).filter((l) => { const k = /^\s*(?:export\s+)?([A-Za-z_]\w*)\s*=/.exec(l)?.[1]; return !k || !(k in was) || k in next; })
+            .map((l) => { const m = /^(\s*(?:export\s+)?)([A-Za-z_]\w*)(\s*=\s*)/.exec(l); return m && m[2]! in next && next[m[2]!] !== was[m[2]!] ? `${m[1]}${m[2]}${m[3]}${next[m[2]!]}` : l; });
+        const added = Object.entries(next).filter(([k]) => !(k in was)).map(([k, v]) => `${k}=${v}`);
+        fs.writeFileSync(file, `${[...kept, ...added].join('\n')}\n`);
+        return;
+    }
     const body = Object.fromEntries(Object.entries(next).map(([k, v]) => [jsonNameOf(k), LIST_KEYS.includes(k) ? splitList(v) : v]));
     fs.writeFileSync(file, `${JSON.stringify(body, null, 2)}\n`);
 };
 const ignoreLocal = (repo: string): void => fs.writeFileSync(path.join(repo, '.gitignore'), '.claude/settings.local.json\n');
 const windows = (repo: string) => Object.fromEntries(Object.entries(local(repo).modelSettings || {}).map(([id, v]): [string, number | undefined] => [id, v.autoCompactWindow]).filter(([, v]) => v !== undefined));
 const scopeArgs = (scope: string, more: string[] = []): string[] => ['--scope', scope, ...more];
+
+test('editVars keeps a dotenv file\'s comments and line order: a changed key in place, a gone key\'s line out, a new key last', () =>
+{
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'ac-editvars-'));
+    try
+    {
+        putVars(repo, ['# team notes', 'ALFRED_CODE_HISTORY=5', 'NOT A LINE', COMPACT + '=1', 'ALFRED_CODE_MEMORY=custom']);
+        editVars(repo, (values) => { const { [COMPACT]: _gone, ...rest } = values; return { ...rest, ALFRED_CODE_HISTORY: '7', ALFRED_CODE_SCORING: '1' }; });
+        assert.strictEqual(fs.readFileSync(oldVarsFile(repo), 'utf8'), '# team notes\nALFRED_CODE_HISTORY=7\nNOT A LINE\nALFRED_CODE_MEMORY=custom\nALFRED_CODE_SCORING=1\n');
+    }
+    finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
 
 test('setAside: the block leaves the env and comes back in place; a 3.10 name is held under its new one; a pass\'s mode key goes', () =>
 {
@@ -130,10 +151,11 @@ for (const scope of ['local', 'project', 'user'])
             const { outs, steps } = seedRun(['install', 'update', 'update'], SEL, {
                 plugins: PLUGINS, args: [scopeArgs(scope), scopeArgs(scope, ['--installed-only']), scopeArgs(scope, ['--installed-only'])],
                 prepare: (repo: string) => { ignoreLocal(repo); putLocal(repo, { env: { MY_KEY: 'a', ...block } }); if (vars.length) putVars(repo, vars); },
-                each: (repo) => ({ block: modeBlock(envIn(repo, 'settings.local.json')), vars: varsOf(repo), local: readOr(localFile(repo)), stamp: ledgerText(repo) }),
+                each: (repo) => ({ block: modeBlock(envIn(repo, 'settings.local.json')), vars: varsOf(repo), text: varsText(repo), local: readOr(localFile(repo)), stamp: ledgerText(repo) }),
             });
             for (const [i, s] of steps.entries()) assert.deepStrictEqual(s.block, block, `step ${i} (${vars.length ? 'team lines' : 'no lines'})\n${outs[i]}`);
             assert.deepStrictEqual(stepAt(steps, 2).vars, stepAt(steps, 1).vars, 'the variables file unchanged by the update');
+            assert.strictEqual(stepAt(steps, 2).text, stepAt(steps, 1).text, 'the variables file keeps its bytes through the update');
             if (vars.length) for (const line of vars) assert.strictEqual(stepAt(steps, 2).vars[line.split('=')[0]!], line.split('=')[1], `the team's line stays: ${line}`);
             for (const s of steps) assert.doesNotMatch(s.stamp, /managed-env:[^\n]*settings\.local\.json:ALFRED_CODE_(AUTO_RUN|AUTO_COMPACT|SCORING|SCORING_LEVEL)=/, 'no local-file ledger row names a mode key');
             assert.strictEqual(stepAt(steps, 2).local, stepAt(steps, 1).local, 'a re-run changes the local file in no byte');
