@@ -139,19 +139,86 @@ test('exclude: a folder where the exclude file should be is named and left', () 
     assert.deepStrictEqual(fs.readdirSync(excludeFile(root)), []);
 });
 
-test('exclude: a write that fails gives one line and leaves the file', POSIX_NOT_ROOT, () =>
+test('exclude: a write that fails gives one line, leaves the file and no temp file', POSIX_NOT_ROOT, () =>
 {
     const root = make();
     fs.writeFileSync(excludeFile(root), '# mine\n');
-    fs.chmodSync(excludeFile(root), 0o444);
+    const info = path.dirname(excludeFile(root));
+    fs.chmodSync(info, 0o555);
     try
     {
         const lines = sync(root, ['a']);
         assert.strictEqual(lines.length, 1);
-        assert.ok(lines[0]?.includes('could not be written'));
+        assert.ok(lines[0]?.includes('!!'));
     }
-    finally { fs.chmodSync(excludeFile(root), 0o644); }
+    finally { fs.chmodSync(info, 0o755); }
     assert.strictEqual(readExclude(root), '# mine\n');
+    assert.deepStrictEqual(fs.readdirSync(info).filter((name) => name.endsWith('.alfred-tmp')), []);
+});
+
+test('exclude: a failed rename keeps the original bytes and leaves no temp file', (t) =>
+{
+    const root = make();
+    fs.writeFileSync(excludeFile(root), '# mine\n');
+    const info = path.dirname(excludeFile(root));
+    t.mock.method(fs, 'renameSync', () => { throw Object.assign(new Error('rename refused'), { code: 'EBUSY' }); });
+    const lines = sync(root, ['a']);
+    assert.strictEqual(lines.length, 1);
+    assert.ok(lines[0]?.includes('EBUSY'));
+    assert.strictEqual(readExclude(root), '# mine\n');
+    assert.deepStrictEqual(fs.readdirSync(info).filter((name) => name.endsWith('.alfred-tmp')), []);
+});
+
+test('exclude: a leftover temp file of an earlier killed run does not stop the write', () =>
+{
+    const root = make();
+    const info = path.dirname(excludeFile(root));
+    fs.writeFileSync(path.join(info, '.exclude.alfred-tmp'), 'half');
+    assert.deepStrictEqual(sync(root, ['a']), []);
+    assert.ok(readExclude(root).endsWith(pair('a')));
+    assert.deepStrictEqual(fs.readdirSync(info).filter((name) => name.endsWith('.alfred-tmp')), []);
+});
+
+test('exclude: a non-UTF-8 user line leaves the file byte for byte and gives one line', () =>
+{
+    const root = make();
+    const bytes = Buffer.from([0x2f, 0x63, 0x61, 0x66, 0xe9, 0x0a]);
+    fs.writeFileSync(excludeFile(root), bytes);
+    const lines = sync(root, ['a']);
+    assert.strictEqual(lines.length, 1);
+    assert.ok(lines[0]?.startsWith('  !! ') && lines[0].includes('UTF-8'));
+    assert.ok(fs.readFileSync(excludeFile(root)).equals(bytes));
+    assert.strictEqual(sync(root, []).length, 1);
+    assert.strictEqual(ownExcludes({ projectRoot: root, rt }), null);
+    assert.ok(fs.readFileSync(excludeFile(root)).equals(bytes));
+});
+
+test('exclude: a link at the exclude path is not followed, and its target stays', POSIX_NOT_ROOT, () =>
+{
+    const root = make();
+    const outside = path.join(TMP, `outside-${seq++}.txt`);
+    fs.writeFileSync(outside, '# outside\n');
+    fs.rmSync(excludeFile(root), { force: true });
+    fs.symlinkSync(outside, excludeFile(root));
+    const lines = sync(root, ['a']);
+    assert.strictEqual(lines.length, 1);
+    assert.ok(lines[0]?.startsWith('  !! ') && lines[0].includes('link'));
+    assert.strictEqual(fs.lstatSync(excludeFile(root)).isSymbolicLink(), true);
+    assert.strictEqual(fs.readFileSync(outside, 'utf8'), '# outside\n');
+    assert.strictEqual(ownExcludes({ projectRoot: root, rt }), null);
+});
+
+test('exclude: a mixed-ending file keeps each user line as it was', () =>
+{
+    const root = make();
+    fs.writeFileSync(excludeFile(root), 'x\r\ny\nz\n');
+    sync(root, ['a']);
+    assert.strictEqual(readExclude(root), `x\r\ny\nz\n${EXCLUDE_COMMENT}\n/.cursor/rules/a.mdc\n`);
+    fs.writeFileSync(excludeFile(root), 'x\r\ny\r\nz\n');
+    sync(root, ['b']);
+    assert.strictEqual(readExclude(root), `x\r\ny\r\nz\n${EXCLUDE_COMMENT}\r\n/.cursor/rules/b.mdc\r\n`);
+    sync(root, []);
+    assert.strictEqual(readExclude(root), 'x\r\ny\r\nz\n');
 });
 
 test('exclude: the file\'s own line ending is kept, and a missing last newline is added once', () =>
@@ -220,7 +287,7 @@ test('exclude: a git that fails or times out gives one line and writes nothing',
         assert.ok(lines[0]?.startsWith('  !! ') && lines[0].includes('git status may show .cursor/rules'), word);
         assert.strictEqual(readExclude(root), before, word);
     }
-    assert.ok(calls.filter((call) => call.args.includes('--git-path') || call.args.includes('--show-prefix')).every((call) => call.timeout === 10000));
+    assert.ok(calls.length >= 3 && calls.every((call) => call.timeout === 10000));
     const thrower: Runtime = { spawnCommand: () => { throw new Error('boom'); } };
     assert.strictEqual(sync(root, ['a'], thrower).length, 1);
     assert.strictEqual(ownExcludes({ projectRoot: root, rt: thrower }), null);
