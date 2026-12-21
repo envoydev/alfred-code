@@ -174,13 +174,21 @@ function removeMadeFolders(pass: Pass): void
 
 // A link on the way, told once. Picked: the rules' text keeps coming from the session start. Unpicked, that line would be wrong; the
 // copies recorded behind the link stay, and that is said only where copies are recorded and the agent-folder pass has not named
-// this link (its `link:.cursor` told entry, which it adds when it drops a recorded `.cursor` that is a link).
+// this link (its `link:.cursor` told entry, which it adds when it drops a recorded `.cursor` that is a link, or - where it could not read the
+// versioning and added none - the `.cursor` in `created`, which that pass names). Each mode has its own told entry and drops the other's.
 function tellLink(pass: Pass, entry: string): void
 {
     const { input, out } = pass;
-    if (input.mode !== MODE.unpicked) { tellOnce(out.told, TOLD.link, LOG.link(entry), input.log); return; }
-    if (Object.keys(input.record).length === 0 || (entry === FOLDER_CURSOR && input.told.includes(linkEntry(FOLDER_CURSOR)))) return;
-    tellOnce(out.told, TOLD.link, LOG.linkUnpicked(entry), input.log);
+    if (input.mode !== MODE.unpicked)
+    {
+        forget(out.told, TOLD.linkUnpicked);
+        tellOnce(out.told, TOLD.link, LOG.link(entry), input.log);
+        return;
+    }
+    forget(out.told, TOLD.link);
+    const named = entry === FOLDER_CURSOR && (input.told.includes(linkEntry(FOLDER_CURSOR)) || input.created.includes(FOLDER_CURSOR));
+    if (Object.keys(input.record).length === 0 || named) return;
+    tellOnce(out.told, TOLD.linkUnpicked, LOG.linkUnpicked(entry), input.log);
 }
 
 // The folders on the way: ok, a link (told once, nothing changes), or unusable (one line, nothing changes).
@@ -199,6 +207,7 @@ function checkFolders(pass: Pass): boolean
         pass.have[key] = true;
     }
     forget(out.told, TOLD.link);
+    forget(out.told, TOLD.linkUnpicked);
     return true;
 }
 

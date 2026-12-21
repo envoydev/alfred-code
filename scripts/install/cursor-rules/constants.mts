@@ -40,8 +40,9 @@ export const FOLDER_CURSOR = '.cursor';
 export const FOLDER_RULES = '.cursor/rules';
 
 // The `told-tracked` entries of this pass: a rule file kept as the user's, and a link on the way to the folder.
+// `linkUnpicked`: the link line of a run that leaves Cursor out, its own entry so a switch of mode never hides the other line.
 // `dir`: the `.cursor` folder that stays because it holds the user's files, said once.
-export const TOLD = { kept: (name: string): string => `cursor-rule:${name}`, link: 'cursor-rules:link', dir: 'cursor-rules:dir' } as const;
+export const TOLD = { kept: (name: string): string => `cursor-rule:${name}`, link: 'cursor-rules:link', linkUnpicked: 'cursor-rules:link-unpicked', dir: 'cursor-rules:dir' } as const;
 
 // A temp file of a write sits beside its target and takes this suffix, so a killed run leaves no half file at the target.
 export const TEMP_SUFFIX = '.alfred-tmp';

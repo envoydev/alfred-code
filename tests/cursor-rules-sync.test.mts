@@ -167,7 +167,7 @@ test('sync unpicked: a link at .cursor or .cursor/rules with copies recorded say
         assert.strictEqual(env.lines.length, 1, at);
         assert.match(env.lines[0] ?? '', new RegExp(`${at} is a link - the stack's Cursor rule copies behind it stay; nothing is removed through it`), at);
         assert.doesNotMatch(env.lines[0] ?? '', /session start/, at);
-        assert.deepStrictEqual(result.told, ['cursor-rules:link'], at);
+        assert.deepStrictEqual(result.told, ['cursor-rules:link-unpicked'], at);
         assert.deepStrictEqual({ ...result.record }, { ts: OTHER_HASH }, at);
         assert.deepStrictEqual(fs.readdirSync(target), [], at);
         env.lines.length = 0;
@@ -188,6 +188,40 @@ test('sync unpicked: a link at .cursor the agent-folder pass named, or with no r
     const empty = env.run({ mode: 'unpicked' });
     assert.deepStrictEqual(env.lines, [], 'no copies recorded, nothing stays behind');
     assert.deepStrictEqual(empty.told, []);
+});
+
+// Carried from the Task 9 re-review: where the first agent-folder pass could not read the versioning it adds no `link:.cursor` entry,
+// but `.cursor` is then in `created` and that pass still names the link, so this pass adds no second line.
+test('sync unpicked: a link at .cursor while created holds .cursor adds no line', POSIX, (t) =>
+{
+    const env = setup(t);
+    const target = path.join(env.dir, 'elsewhere');
+    fs.mkdirSync(target);
+    fs.symlinkSync(target, path.join(env.project, '.cursor'));
+    const result = env.run({ mode: 'unpicked', record: { ts: OTHER_HASH }, created: ['.cursor'] });
+    assert.deepStrictEqual(env.lines, []);
+    assert.deepStrictEqual(result.told, []);
+});
+
+// The unpicked line has its own told entry, so a switch between picked and unpicked does not hide the other mode's line.
+test('sync: a switch between picked and unpicked over a link at .cursor/rules says each mode\'s line once', POSIX, (t) =>
+{
+    const env = setup(t);
+    const target = path.join(env.dir, 'elsewhere');
+    fs.mkdirSync(target);
+    fs.mkdirSync(path.join(env.project, '.cursor'));
+    fs.symlinkSync(target, rulesDir(env));
+    const record = { ts: OTHER_HASH };
+    const picked = env.run({ record });
+    assert.deepStrictEqual([picked.told, env.lines.length], [['cursor-rules:link'], 1]);
+    env.lines.length = 0;
+    const unpicked = env.run({ mode: 'unpicked', record, told: picked.told });
+    assert.deepStrictEqual([unpicked.told, env.lines.length], [['cursor-rules:link-unpicked'], 1]);
+    env.lines.length = 0;
+    const again = env.run({ mode: 'unpicked', record, told: unpicked.told });
+    assert.deepStrictEqual([again.told, env.lines.length], [['cursor-rules:link-unpicked'], 0]);
+    const back = env.run({ record, told: again.told });
+    assert.deepStrictEqual([back.told, env.lines.length], [['cursor-rules:link'], 1]);
 });
 
 test('sync: a link at .cursor/rules writes nothing through it', POSIX, (t) =>
