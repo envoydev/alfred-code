@@ -7,6 +7,7 @@ import type { Settings, Rows } from './settings-types.mts';
 import type { SettingsWriteContext } from './settings-write-context.mts';
 import { plain, compactAt } from './settings-shape.mts';
 import { finalName } from './settings-env.mts';
+import * as layout from '../../stack/hooks/layout.mts';
 
 export const movable = (ctx: SettingsWriteContext, key: string): boolean => ctx.MOVED.has(key) || ctx.renameFrom.has(key);
 export const reseeds = (ctx: SettingsWriteContext, key: string): string[] => (ctx.migrations.reseed || []).filter(([k]) => k === key).flatMap(([, bad, to]) => [bad, to]);
@@ -44,9 +45,9 @@ export const approvals = (ctx: SettingsWriteContext, obj: Settings, lab: string)
 export const stackWrote = (ctx: SettingsWriteContext, fileLabel: string, key: string, value: unknown): boolean =>
 {
     const held = ctx.prior && ctx.prior.env ? ctx.prior.env : {};
-    // A moved key's row sits under .variables; this run's own file reads both.
-    const rows = held[fileLabel] || (ctx.vars && fileLabel === ctx.label && held['.variables'])
-        ? { ...(held[fileLabel] || {}), ...(ctx.vars && fileLabel === ctx.label ? held['.variables'] || {} : {}) } : null;
+    // A moved key's row sits under the variables ledger label; this run's own file reads both.
+    const rows = held[fileLabel] || (ctx.vars && fileLabel === ctx.label && held[layout.VARIABLES_LEDGER])
+        ? { ...(held[fileLabel] || {}), ...(ctx.vars && fileLabel === ctx.label ? held[layout.VARIABLES_LEDGER] || {} : {}) } : null;
     if (!rows) return true;
     const names = [key, ...(ctx.migrations.renames || []).filter(([, to]) => to === key).map(([from]) => from)];
     return names.some((n) => rows[n] === valueHash(value));

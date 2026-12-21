@@ -231,7 +231,7 @@ export function holdsStaleSeed(member: { root: string }, value: unknown): boolea
     if (!(require('./docs.mts') as typeof import('./docs.mts')).outsideRepo(member.root)) return false;
     const file = stamp.stampFiles({ projectRoot: member.root }).read;
     if (!file) return false;
-    const rows = (((stamp.readLedger(file) || {}).env || {})['.variables']) || {};
+    const rows = (((stamp.readLedger(file) || {}).env || {})[layout.VARIABLES_LEDGER]) || {};
     return rows[KEY] === stamp.valueHash(value) && !stamp.readAnsweredEnv(file).includes(KEY);
 }
 

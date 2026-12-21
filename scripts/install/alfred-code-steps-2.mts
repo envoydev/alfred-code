@@ -48,6 +48,7 @@ import { close, copied, flatHere, KINDS, lineOfLink, log, note, plain, readMarke
 import type { InstallerContext } from './alfred-code-context.mts';
 import { moveAside } from './move-aside.mts';
 import { AGENTS_ASKED } from './agents-read.mts';
+import * as layout from '../../stack/hooks/layout.mts';
 
 // the six lists, the selection answers, the workspace and link homes, the rules store and the default-selection inputs.
 export function listsStep(ctx: InstallerContext): void
@@ -101,7 +102,7 @@ export function listsStep(ctx: InstallerContext): void
         try
         {
             early = effectiveVersioning({ projectRoot: ctx.projectRoot, scope: ctx.args.scope, docsPath: copy.resolveDocsRoot(ctx.projectRoot, ctx.args.scope), dataRoot: ctx.dataInfo.root, env: ctx.env, flag: ctx.args.docsVersioning,
-                reseed: ctx.docsReseed, ledgerRows: ((ctx.priorLedger || {}).env || {})['.variables'] || {}, answeredEnv: null }).value;
+                reseed: ctx.docsReseed, ledgerRows: ((ctx.priorLedger || {}).env || {})[layout.VARIABLES_LEDGER] || {}, answeredEnv: null }).value;
         }
         catch (err) { note(ctx, `the docs versioning could not be read for the agent folders (${(err as Error).message}) - they stay as they are`); }
         ctx.agentRecord = agentFolders.apply({ projectRoot: ctx.projectRoot, claudeDir: ctx.claudeDir, scope: ctx.args.scope, log: (m: string) => log(ctx, m), rt: ctx.rt,

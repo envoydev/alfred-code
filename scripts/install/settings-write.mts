@@ -196,7 +196,7 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     const noModeSeed = ctx.label === 'settings.local.json' && !ctx.vars;
     if (applyEnv((ctx.data.env ??= {}), { catalog: ctx.catalog, migrations: ctx.migrations, docsVersioning: ctx.docsVersioning, docsPath, autoCompact, memory: ctx.memory, agents: ctx.agents, hooksOff, hooksAnswered, hooksOffInputs: hooksOffInputs ? { ...hooksOffInputs, hashOf: valueHash } : null,
         renamedHooks: (renamed && renamed.hooks) || {}, inherited: ctx.inheritedEnv, overlay: ctx.overlay, log: ctx.log, label: ctx.label, overlayLabel: ctx.label, stackWrote: (fileLabel: string, key: string, value: unknown) => stackWrote(ctx, fileLabel, key, value),
-        seeds: childSeeds || noModeSeed ? (key) => (!childSeeds || childSeeds(key)) && !(noModeSeed && MODE_KEYS.includes(key)) : null, seedLabel: ctx.vars ? (key) => (ctx.MOVED.has(key) || Object.hasOwn(fileValues, key) ? '.variables' : ctx.label) : null,
+        seeds: childSeeds || noModeSeed ? (key) => (!childSeeds || childSeeds(key)) && !(noModeSeed && MODE_KEYS.includes(key)) : null, seedLabel: ctx.vars ? (key) => (ctx.MOVED.has(key) || Object.hasOwn(fileValues, key) ? path.basename(variablesFile!) : ctx.label) : null,
         chain: ctx.childEnv && ctx.childEnv.linked ? { values: ctx.memberEnv, ignored: ctx.childEnv.ignored || [] } : null }) && !ctx.vars) ctx.changed = true;
     // The seats route (`--seats-route`): written into this file's env, never removed, and ledgered by `writtenNow` below.
     if (routeKey && plain(ctx.data.env) && ctx.data.env[ROUTE_KEY] !== routeKey)
@@ -240,8 +240,8 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     const writtenNow = routeKey ? { [ROUTE_KEY]: routeKey } : {};
     const managedEnv: Record<string, Rows> = {};
     const kept = docsPath && docsPath.keep ? ['ALFRED_CODE_DOCS_PATH'] : [];
-    // The moved keys' rows sit under .variables since the move: read with this file's, written back there below.
-    const priorHere = ctx.vars && priorEnv(ctx, ctx.label) ? { ...priorEnv(ctx, ctx.label), ...priorEnv(ctx, '.variables') } : priorEnv(ctx, ctx.label);
+    // The moved keys' rows sit under the variables ledger label since the move: read with this file's, written back there below.
+    const priorHere = ctx.vars && priorEnv(ctx, ctx.label) ? { ...priorEnv(ctx, ctx.label), ...priorEnv(ctx, layout.VARIABLES_LEDGER) } : priorEnv(ctx, ctx.label);
     const envShared = ledgerEnv({ name: ctx.label, env: ctx.data.env, before: envBefore, prior: priorHere, release: releaseEnv, seedsOf: (key: string) => seedsOf(ctx, key), written: writtenNow, kept, migrations: ctx.migrations, log: ctx.log });
     if (envShared.changed && !ctx.vars) ctx.changed = true;
     managedEnv[ctx.label] = envShared.managed;

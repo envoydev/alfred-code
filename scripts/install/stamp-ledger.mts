@@ -11,8 +11,13 @@ export const valueHash = (value: unknown) => crypto.createHash('sha256').update(
 const stable = (v: unknown): unknown => (Array.isArray(v) ? v.map(stable)
     : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable((v as Record<string, unknown>)[k])])) : v);
 export const entryHash = (entry: unknown) => valueHash(JSON.stringify(stable(entry)));
-// `.variables` (workspace roles and variables, D5): the stack's variables moved there in 3.0.0, their env rows with them.
-const LEDGER_FILES = ['settings.json', 'settings.local.json', '.variables'];
+// The two labels of the variables rows, spelled as layout-variables-json.mts spells VARIABLES_LEDGER and OLD_VARIABLES_LEDGER
+// (a test holds them equal). The session hooks load this file standalone, beside no `stack/hooks` copy, so it imports neither.
+const VARIABLES_LEDGER = 'variables.json';
+const OLD_VARIABLES_LEDGER = '.variables';
+// The variables file (workspace roles and variables, D5): the stack's variables moved there in 3.0.0, their env rows with them.
+// A 3.28 stamp names it under the old label: both are read, and readLedger folds the old rows into the new label.
+const LEDGER_FILES = ['settings.json', 'settings.local.json', VARIABLES_LEDGER, OLD_VARIABLES_LEDGER];
 const HEX = /^[0-9a-f]{64}$/;
 export const ENV_KEY = /^[A-Z][A-Z0-9_]*$/;
 const FILE_KINDS = ['hooks', 'skills', 'agents'];
@@ -92,7 +97,14 @@ export function readLedger(file: string | null): LedgerRead | null
         }
         return map;
     };
-    out.env = perFile('env', ENV_KEY);
+    const rows = perFile('env', ENV_KEY);
+    // Rows under the old label join the new one; where both hold a key, the new label's row wins.
+    if (rows && rows[OLD_VARIABLES_LEDGER])
+    {
+        rows[VARIABLES_LEDGER] = { ...rows[OLD_VARIABLES_LEDGER], ...(rows[VARIABLES_LEDGER] || {}) };
+        delete rows[OLD_VARIABLES_LEDGER];
+    }
+    out.env = rows;
     out.settings = perFile('settings', SETTINGS_PATH);
     const deny = items('deny');
     if (deny) out.deny = deny.map((item) => { const [f, entry] = cut(item, ':'); return { file: f, entry }; })

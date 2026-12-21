@@ -21,15 +21,15 @@ import { isStamped, sameRepo, ignoredBy, isSeed, chain, holdsStaleSeed, chainVal
 // Call-time requires, as in workspace.mts (an import cycle).
 const require = createRequire(import.meta.url);
 
-// The stamp's managed-env line with `change(rows)` applied to its `.variables` rows - the rest of the stamp kept.
+// The stamp's managed-env line with `change(rows)` applied to its variables-file rows - the rest of the stamp kept.
 function editVariablesLedger(projectRoot: string, change: (rows: Record<string, string>) => Record<string, string>): void
 {
     const file = stamp.stampFiles({ projectRoot }).read;
     if (!file) return;
     const ledger = stamp.readLedger(file) || stamp.emptyLedger();
     const env = { ...(ledger.env || {}) };
-    env['.variables'] = change({ ...(env['.variables'] || {}) });
-    if (!Object.keys((env['.variables'] as Record<string, string>)).length) delete env['.variables'];
+    env[layout.VARIABLES_LEDGER] = change({ ...(env[layout.VARIABLES_LEDGER] || {}) });
+    if (!Object.keys((env[layout.VARIABLES_LEDGER] as Record<string, string>)).length) delete env[layout.VARIABLES_LEDGER];
     stamp.markLine(file, 'managed-env', (stamp.renderLedger({ env })[0] as string).slice('managed-env: '.length));
 }
 
@@ -66,7 +66,7 @@ export function pruneChained(projectRoot: string, { env = process.env, log = () 
     // A mode key a member's mode file wins is one person's untracked choice: a line the child's user wrote for it is never pruned, so a later `off` at the root cannot change it.
     const modeWon = chainModes(projectRoot, { env });
     const stampFile = stamp.stampFiles({ projectRoot }).read;
-    const rows = ((stampFile && stamp.readLedger(stampFile)) || ({ env: {} } as LedgerEnv)).env?.['.variables'] || {};
+    const rows = ((stampFile && stamp.readLedger(stampFile)) || ({ env: {} } as LedgerEnv)).env?.[layout.VARIABLES_LEDGER] || {};
     const dropped: string[] = [];
     const own: string[] = [];
     // A layer holding another value would answer once the own line left, so the line stays, named.
@@ -124,7 +124,7 @@ export function pruneVersioningSeed(projectRoot: string, { env = process.env, ad
     if (value === undefined) return { dropped: false, kept: inFile };
     const chain = normaliseValue(chainValues(projectRoot, { env })[KEY]);
     const stampFile = stamp.stampFiles({ projectRoot }).read;
-    const rows = ((stampFile && stamp.readLedger(stampFile)) || ({ env: {} } as LedgerEnv)).env?.['.variables'] || {};
+    const rows = ((stampFile && stamp.readLedger(stampFile)) || ({ env: {} } as LedgerEnv)).env?.[layout.VARIABLES_LEDGER] || {};
     const held = layerHolding(projectRoot, KEY, { env });
     const input = { value, atLedgerHash: rows[KEY] === stamp.valueHash(value), answeredEnv, firm: Boolean(advice && advice.firm), chain, linked: chain !== undefined, noRepo: Boolean(advice && advice.noRepo) };
     const rel = path.relative(projectRoot, file).split(path.sep).join('/');
@@ -211,7 +211,7 @@ export function keepOnLeave(projectRoot: string, { env = process.env, log = () =
         if (key === KEY && holdsStaleSeed(member, values[key])) continue;
         updates[key] = values[key];
         const memberStamp = stamp.stampFiles({ projectRoot: member.root }).read;
-        const rows = ((memberStamp && stamp.readLedger(memberStamp)) || ({ env: {} } as LedgerEnv)).env?.['.variables'] || {};
+        const rows = ((memberStamp && stamp.readLedger(memberStamp)) || ({ env: {} } as LedgerEnv)).env?.[layout.VARIABLES_LEDGER] || {};
         if (rows[key] === stamp.valueHash(values[key])) seeds[key] = rows[key];
     }
     const written = Object.keys(updates);

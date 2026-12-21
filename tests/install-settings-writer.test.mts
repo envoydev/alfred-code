@@ -1489,7 +1489,7 @@ test('settings-writer: the scoring reseed moves the old seed where .variables ho
     ] as [string, Hashes, string[]][])
     {
         fs.writeFileSync(varsAt, 'ALFRED_CODE_SCORING=0\nALFRED_CODE_SCORING_OUTPUTS=\n');
-        const prior = { env: { 'settings.json': { ALFRED_CODE_HOOKS_OFF: valueHash('') }, '.variables': held }, deny: [], hooks: [] };
+        const prior = { env: { 'settings.json': { ALFRED_CODE_HOOKS_OFF: valueHash('') }, 'variables.json': held }, deny: [], hooks: [] };
         const { logs } = write(file, { migrations: REAL_MIGRATIONS, variablesFile: varsAt, ledger: { prior, releaseHooks: [] } });
         const values = (require('../scripts/install/variables.mts') as typeof import('../scripts/install/variables.mts')).read(varsAt).values as Hashes;
         assert.deepStrictEqual([values.ALFRED_CODE_SCORING, values.ALFRED_CODE_SCORING_OUTPUTS], want, `${label}: ${logs.filter((m: string) => /SCORING/.test(m)).join(' | ')}`);

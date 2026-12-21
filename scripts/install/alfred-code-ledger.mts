@@ -45,14 +45,14 @@ export function ledgerOf(ctx: Ctx)
     // run recorded there still stands - read as {} it would drop every entry, and nothing restores them
     // once the file is fixed.
     const unreadable = (name: string) => { try { settings.readSettings(path.join(ctx.claudeDir, name)); return false; } catch { return true; } };
-    // A .variables row the writer did not carry this run (no move: an ignored data root) is checked against the file.
+    // A variables-file row the writer did not carry this run (no move: an ignored data root) is checked against the file.
     const envNow = (name: string) =>
     {
-        if (name === variables.FILE) return variables.read(variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: ctx.dataInfo.root })).values;
+        if (name === layout.VARIABLES_LEDGER) return variables.read(variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: ctx.dataInfo.root })).values;
         const env = (readJson(path.join(ctx.claudeDir, name)) || {}).env;
         return env && typeof env === 'object' ? env : {};
     };
-    const still = (name: string, keys: Record<string, string> | null | undefined) => (name !== variables.FILE && unreadable(name) ? { ...keys }
+    const still = (name: string, keys: Record<string, string> | null | undefined) => (name !== layout.VARIABLES_LEDGER && unreadable(name) ? { ...keys }
         : Object.fromEntries(Object.entries(keys || {}).filter(([k, h]) => Object.hasOwn(envNow(name), k) && stampLayer.valueHash(envNow(name)[k]) === h)));
     const part: Omit<ManagedRows, 'file'> & { file?: string | undefined } = ctx.managedSettings || { env: {}, deny: prior.deny || [], hooks: prior.hooks || [], settings: {} };
     // A deny row or hook wiring the last run recorded in a file this run did not write (settings.json, whose rows the

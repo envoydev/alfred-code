@@ -50,7 +50,7 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
     // Catalog order, so the ledger's rows read the same whichever order the settings file held the keys in.
     const moved = Object.keys(want).filter((key) => !keep.includes(key)).sort((a, b) => order.indexOf(a) - order.indexOf(b));
     const variableRows: Rows = {};
-    managedEnv['.variables'] = variableRows;
+    managedEnv[layout.VARIABLES_LEDGER] = variableRows;
     for (const key of moved)
     {
         delete env[key];

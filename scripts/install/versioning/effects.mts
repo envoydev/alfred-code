@@ -7,6 +7,7 @@ import * as variables from '../variables.mts';
 import * as workspace from '../workspace.mts';
 import { KEY } from './constants.mts';
 import { rankVersioning, seedLeaves, normaliseValue } from './rank.mts';
+import * as layout from '../../../stack/hooks/layout.mts';
 
 // The chain's value for the key, undefined when the workspace is off, unreadable or holds none. `stale` (an array) collects
 // the members whose stale seed handed nothing on (workspace.chainValues).
@@ -16,13 +17,13 @@ export function chainValueOf(projectRoot: string, env: NodeJS.ProcessEnv, stale:
     catch { return undefined; }
 }
 
-// `ledgerRows` (the stamp ledger's `.variables` rows) and `answeredEnv` (the stamp's answered keys): a null one is read
+// `ledgerRows` (the stamp ledger's variables-file rows) and `answeredEnv` (the stamp's answered keys): a null one is read
 // from the project's own stamp, so a caller with no run context ranks as the installer does.
 export function effectiveVersioning({ projectRoot, scope, docsPath, dataRoot, env = process.env, flag = null, carry = null, reseed = null, ledgerRows = null, answeredEnv = null }: { projectRoot: string, scope?: string | null | undefined, docsPath?: string | null | undefined, dataRoot?: string | undefined, env?: NodeJS.ProcessEnv | undefined, flag?: string | null | undefined, carry?: string | null | undefined, reseed?: string | null | undefined, ledgerRows?: Record<string, string> | null | undefined, answeredEnv?: string[] | null | undefined }): { value: string, source: string, advice: import('../docs.mts').Advice, linked: boolean, chain: string | undefined, stale: string[] }
 {
     const file = stamp.stampFiles({ projectRoot }).read;
     const at = scope || stamp.readStampScope(file || '');
-    const rows = ledgerRows || (((stamp.readLedger(file) || {}).env || {})['.variables']) || {};
+    const rows = ledgerRows || (((stamp.readLedger(file) || {}).env || {})[layout.VARIABLES_LEDGER]) || {};
     const answered = answeredEnv || stamp.readAnsweredEnv(file);
     const stale: string[] = [];
     const chain = chainValueOf(projectRoot, env, stale);

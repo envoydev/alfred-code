@@ -22,6 +22,7 @@ import type { Ctx, EnvRow, Kind, LinkRow, ListedRow, Log } from './alfred-code-t
 import { readText } from './alfred-code-copy.mts';
 import { engineOn } from './alfred-code-mcps.mts';
 import type { InstallerContext } from './alfred-code-context.mts';
+import * as layout from '../../stack/hooks/layout.mts';
 
 export const KINDS = links.KINDS;
 export const log = (ctx: InstallerContext, m: string) => ctx.out(`==> ${m}\n`);
@@ -65,7 +66,7 @@ export function leavingLocalReseed(ctx: InstallerContext): void
                 // An unreadable settings.local.json throws here: leaveLocalScope names it, and nothing is reseeded.
                 const localEnv = ((readJson(path.join(ctx.claudeDir, 'settings.local.json')) || {}).env) || {};
                 ctx.docsReseed = docs.docsVersioningOnLeavingLocal({ projectRoot: ctx.projectRoot, dataRoot: ctx.dataInfo.root, docsPath: docsAt, held: [
-                    { value: variables.read(varsFile).values.ALFRED_CODE_DOCS_VERSIONING, rows: ledgerRowsOf(ctx, '.variables') },
+                    { value: variables.read(varsFile).values.ALFRED_CODE_DOCS_VERSIONING, rows: ledgerRowsOf(ctx, layout.VARIABLES_LEDGER) },
                     { value: typeof localEnv === 'object' && !Array.isArray(localEnv) ? localEnv.ALFRED_CODE_DOCS_VERSIONING : undefined, rows: ledgerRowsOf(ctx, 'settings.local.json') }] });
             }
             catch (e) { note(ctx, `the docs versioning could not be read for the scope move (${(e as Error).message}) - it stays as it is`); }
@@ -79,7 +80,7 @@ export function leavingLocalReseed(ctx: InstallerContext): void
             // R10: the ledger says exactly which local keys the stack wrote; the seeds are the fallback.
             ledgerEnv: ctx.priorLedger && ctx.priorLedger.env ? ctx.priorLedger.env['settings.local.json'] || {} : null,
             variablesFile: variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: ctx.dataInfo.root }),
-            ledgerVariables: ctx.priorLedger && ctx.priorLedger.env ? ctx.priorLedger.env['.variables'] || {} : null,
+            ledgerVariables: ctx.priorLedger && ctx.priorLedger.env ? ledgerRowsOf(ctx, layout.VARIABLES_LEDGER) : null,
         });
     }
 }

@@ -200,7 +200,7 @@ export function removeManagedSettings({ claudeDir, ledger = {}, shippedDeny = []
         if (named && !Object.keys(data).length) { fs.rmSync(file, { force: true }); log(`  ${name} removed - it held nothing but the stack's entries`); }
         else { putFile(file, stringifyLike(data, formatOf(fileText))); log(`  ${name}: the stack's env keys, deny entries, hook wirings and attribution / worktree / auto-compact / memory keys removed`); }
     }
-    if (!only) removeManagedVariables({ file: variablesFile, rows: (ledger.env || {})['.variables'] || {}, scope, log, note });
+    if (!only) removeManagedVariables({ file: variablesFile, rows: (ledger.env || {})[layout.VARIABLES_LEDGER] || {}, scope, log, note });
     if (keptOff.length)
         log(`  kept at user scope: ${keptOff.join(', ')} - the user-scope core stays loaded for this account, so these keep what you switched off here off; remove them once it is uninstalled`);
     return removed;

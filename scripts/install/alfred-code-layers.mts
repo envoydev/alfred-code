@@ -258,7 +258,7 @@ function versioningStep(ctx: Ctx): void
         ctx.versioning = effectiveVersioning({
             projectRoot, scope: args.scope, docsPath: ctx.docsRoot, dataRoot: ctx.dataInfo.root, env: ctx.env,
             flag: args.docsVersioning, carry: ctx.docsVersioningCarry, reseed: ctx.docsReseed,
-            ledgerRows: ((ctx.ledger || {}).env || {})['.variables'] || {}, answeredEnv: Array.isArray(ctx.answeredEnv) ? ctx.answeredEnv : stampLayer.readAnsweredEnv(ctx.stampFile),
+            ledgerRows: ((ctx.ledger || {}).env || {})[layout.VARIABLES_LEDGER] || {}, answeredEnv: Array.isArray(ctx.answeredEnv) ? ctx.answeredEnv : stampLayer.readAnsweredEnv(ctx.stampFile),
         });
         for (const rel of ctx.versioning.stale) ctx.log(`  ${staleSeedNotice(rel)}`);
     }
@@ -282,7 +282,7 @@ function versioningNoticeStep(ctx: Ctx, dataIgnoreBefore: string | null): void
     const lines = workspace.versioningNotices(projectRoot, {
         scope: ctx.args.scope, dataRoot: ctx.dataInfo.root, before: dataIgnoreBefore, after: readOrNull(path.join(projectRoot, ...ctx.dataInfo.root.split('/'), '.gitignore')),
         value: versioning.value, source: versioning.source, seed: advice.value, chain: versioning.chain,
-        ownLine: ownVersioningLine({ projectRoot, dataRoot: ctx.dataInfo.root }), ledgerRow: (((ctx.ledger || {}).env || {})['.variables'] || {})[DOCS_VERSIONING_KEY],
+        ownLine: ownVersioningLine({ projectRoot, dataRoot: ctx.dataInfo.root }), ledgerRow: (((ctx.ledger || {}).env || {})[layout.VARIABLES_LEDGER] || {})[DOCS_VERSIONING_KEY],
         answered: (Array.isArray(ctx.answeredEnv) ? ctx.answeredEnv : stampLayer.readAnsweredEnv(ctx.stampFile)).includes(DOCS_VERSIONING_KEY), said: told,
     });
     for (const line of lines) ctx.log(`  ${line}`);

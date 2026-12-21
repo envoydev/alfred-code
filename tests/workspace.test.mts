@@ -1198,7 +1198,7 @@ test('pruneChained (join) drops each key still at its ledger hash, keeps a typed
     assert.deepStrictEqual(got, { dropped: ['ALFRED_CODE_SCORING_LEVEL'], own: ['ALFRED_CODE_HISTORY', 'ALFRED_CODE_DOCS_VERSIONING', 'ALFRED_CODE_CORRECTION_NUDGE'] });
     assert.strictEqual(fs.readFileSync(path.join(at('p'), '.alfred', '.variables'), 'utf8'), '# mine\nALFRED_CODE_HISTORY=9\nALFRED_CODE_DOCS_VERSIONING=git\nALFRED_CODE_CORRECTION_NUDGE=inject\n');
     const ledger = ledgerOf(path.join(at('p'), '.claude', 'alfred-code.stamp'));
-    assert.deepStrictEqual(Object.keys(ledger.env['.variables'] ?? {}).sort(), ['ALFRED_CODE_DOCS_VERSIONING', 'ALFRED_CODE_HISTORY'], 'the dropped key\'s row goes with it');
+    assert.deepStrictEqual(Object.keys(ledger.env[layoutLib.VARIABLES_LEDGER] ?? {}).sort(), ['ALFRED_CODE_DOCS_VERSIONING', 'ALFRED_CODE_HISTORY'], 'the dropped key\'s row goes with it');
     assert.deepStrictEqual(lines, ['workspace: 1 stack seeds and values equal to the workspace\'s removed from .alfred/.variables (ALFRED_CODE_SCORING_LEVEL) - 3 kept as this project\'s own (ALFRED_CODE_HISTORY, ALFRED_CODE_DOCS_VERSIONING, ALFRED_CODE_CORRECTION_NUDGE)']);
 });
 
@@ -1236,7 +1236,7 @@ test('keepOnLeave writes each value read through the chain into the child\'s fil
     assert.deepStrictEqual(got.defaults, []);
     assert.strictEqual(fs.readFileSync(path.join(at('ws/api'), '.alfred', '.variables'), 'utf8'), 'ALFRED_CODE_CORRECTION_NUDGE=inject\nALFRED_CODE_SCORING_LEVEL=90\nALFRED_CODE_HISTORY=5\n');
     const ledger = ledgerOf(path.join(at('ws/api'), '.claude', 'alfred-code.stamp'));
-    assert.deepStrictEqual(ledger.env['.variables'], { ALFRED_CODE_HISTORY: H('5') }, 'the root\'s seed stays a seed; its typed 90 is the child\'s own now');
+    assert.deepStrictEqual(ledger.env[layoutLib.VARIABLES_LEDGER], { ALFRED_CODE_HISTORY: H('5') }, 'the root\'s seed stays a seed; its typed 90 is the child\'s own now');
     const own = { ...ON, ALFRED_CODE_WORKSPACE: '0' };
     assert.deepStrictEqual(varValues(at('ws/api'), own).ALFRED_CODE_SCORING_LEVEL, before.ALFRED_CODE_SCORING_LEVEL, 'the value reads the same with the chain cut');
 
@@ -1280,7 +1280,7 @@ test('pruneChained: an equal value leaves with its row, a different one stays', 
     const r = prune(at('ws/api'));
     assert.deepStrictEqual([r.dropped, r.own], [[W1.LEVEL], [W1.HISTORY]]);
     assert.strictEqual(varsText(at('ws/api')), `# mine\n${W1.HISTORY}=9\nMY_OWN=1\nALFRED_CODE_HOOKS_OFF=x\n\nnot a line\n`);
-    assert.deepStrictEqual(Object.keys(ledgerOf(path.join(at('ws/api'), '.claude', 'alfred-code.stamp')).env['.variables'] ?? {}), [W1.HISTORY]);
+    assert.deepStrictEqual(Object.keys(ledgerOf(path.join(at('ws/api'), '.claude', 'alfred-code.stamp')).env[layoutLib.VARIABLES_LEDGER] ?? {}), [W1.HISTORY]);
     assert.deepStrictEqual(r.lines, [`workspace: 1 values equal to the workspace's removed from .alfred/.variables (${W1.LEVEL}) - 1 kept as this project's own (${W1.HISTORY})`]);
     // a second call changes nothing (Review Focus 3)
     const [text, st] = [varsText(at('ws/api')), stampText(at('ws/api'))];

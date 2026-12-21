@@ -224,7 +224,7 @@ for (const scope of ['project', 'user', 'local'])
         for (const [key, hash] of moved)
         {
             const now = renamedKey(key);
-            assert.strictEqual((after.ledger['.variables'] || {})[now], want[now] === before.env[key] ? hash : stamp.valueHash(want[now]), `${key}'s ledger row did not follow it`);
+            assert.strictEqual((after.ledger[layout.VARIABLES_LEDGER] || {})[now], want[now] === before.env[key] ? hash : stamp.valueHash(want[now]), `${key}'s ledger row did not follow it`);
         }
         for (const [key] of moved) assert.ok(!Object.hasOwn(after.ledger[file] || {}, key), `${key} is still ledgered under ${file}`);
         assert.strictEqual(after.ignored, scope === 'local' ? 0 : 1);
@@ -341,7 +341,7 @@ test('AC10: a hand-typed value stays in settings.json and applies, a non-catalog
     assert.strictEqual(got.effective.ALFRED_CODE_SCORING_LEVEL, '95', itemAt(outs, 1));
     assert.strictEqual(got.env.ALFRED_CODE_SCORING_LEVEL, '95', 'the typed value left settings.json');
     assert.ok(!Object.hasOwn(got.vars, 'ALFRED_CODE_SCORING_LEVEL') && !Object.hasOwn(got.local, 'ALFRED_CODE_SCORING_LEVEL'), 'a copy shadows the typed value');
-    assert.ok(!Object.hasOwn(got.ledger['.variables'] || {}, 'ALFRED_CODE_SCORING_LEVEL'), 'a hand-typed value was ledgered as the stack\'s');
+    assert.ok(!Object.hasOwn(got.ledger[layout.VARIABLES_LEDGER] || {}, 'ALFRED_CODE_SCORING_LEVEL'), 'a hand-typed value was ledgered as the stack\'s');
     assert.strictEqual(got.env.ALFRED_CODE_ALLOW_WRITE_OUTSIDE, '/elsewhere/repo', 'a non-catalog key left settings.json');
     assert.ok(!Object.hasOwn(got.vars, 'ALFRED_CODE_ALLOW_WRITE_OUTSIDE'));
     // Ruling 12: the local file's variables are this machine's overrides and stay in place, the equal one too; the off-list is
@@ -664,6 +664,26 @@ test('uninstall removes the stack\'s .variables rows at their recorded hash and 
     assert.strictEqual(present(itemAt(steps, 0), '.variables after the install').ALFRED_CODE_SCORING_LEVEL, '80');
     assert.deepStrictEqual(itemAt(steps, 1), { ALFRED_CODE_HISTORY: '7' }, itemAt(outs, 1));
     assert.match(itemAt(outs, 1), /\.variables env: ALFRED_CODE_HISTORY kept - changed since the stack wrote it, so it is yours \(1 chars\)/);
+});
+
+test('uninstall removes a seeded value recorded under the old ledger label and keeps a value the user changed', POSIX_ONLY, () =>
+{
+    // A 3.28 stamp names the variables rows `.variables:`; the install above wrote them under the new label, so the stamp is re-labelled in between.
+    const { outs, steps } = seedRun(['install', 'uninstall'], SEL, {
+        plugins: PLUGINS, args: [['--scope', 'project'], ['--scope', 'project']],
+        each: (repo, i) =>
+        {
+            if (i !== 0) return fs.existsSync(varsFile(repo)) ? varsOf(repo) : null;
+            const stampFile = path.join(repo, '.claude', 'alfred-code.stamp');
+            const text = fs.readFileSync(stampFile, 'utf8');
+            assert.ok(text.includes(`${layout.VARIABLES_LEDGER}:ALFRED_CODE_`), 'the install ledgers the variables rows under the new label');
+            fs.writeFileSync(stampFile, text.replaceAll(`${layout.VARIABLES_LEDGER}:ALFRED_CODE_`, `${layout.OLD_VARIABLES_LEDGER}:ALFRED_CODE_`));
+            variables.set(repo, ['ALFRED_CODE_HISTORY=7'], { env: acctEnv(repo), log: () => {} });
+            return varsOf(repo);
+        },
+    });
+    assert.strictEqual(present(itemAt(steps, 0), '.variables after the install').ALFRED_CODE_SCORING_LEVEL, '80');
+    assert.deepStrictEqual(itemAt(steps, 1), { ALFRED_CODE_HISTORY: '7' }, itemAt(outs, 1));
 });
 
 // ---------- the burn-down of 2026-11-04 (R097, R098, R169) ----------
