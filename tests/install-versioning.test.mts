@@ -15,6 +15,7 @@ import { rankVersioning, seedLeaves, chainAnswers } from '../scripts/install/ver
 import * as ws from '../scripts/install/workspace.mts';
 import { seedRun, POSIX_ONLY, outAt, stepAt } from '../scripts/seed-sandbox.mts';
 import { putWorkspace } from './workspace-fixture.mts';
+import { heldValues } from './variables-fixture.mts';
 
 type RankInput = Parameters<typeof rankVersioning>[0];
 type RankAdvice = NonNullable<RankInput['firm']>;
@@ -287,9 +288,9 @@ test('an install reads the docs versioning seed rule once, through the ranked ad
     const preload = docsStandIn(path.join(TMP, 'seed-spy.mjs'), `\n;{ process.getBuiltinModule('node:fs').writeFileSync(${JSON.stringify(loaded)}, 'x'); const real = docsVersioningSeed; docsVersioningSeed = (...args) => { process.getBuiltinModule('node:fs').appendFileSync(${JSON.stringify(log)}, 'x'); return real(...args); }; }\n`);
     const { steps } = seedRun(['install'], 'skill javascript\n', {
         env: { NODE_OPTIONS: preload },
-        each: (repo) => fs.readFileSync(path.join(repo, '.alfred', '.variables'), 'utf8'),
+        each: (repo) => heldValues(path.join(repo, '.alfred')),
     });
-    assert.match(stepAt(steps, 0), /^ALFRED_CODE_DOCS_VERSIONING=git$/m, 'the seed still lands');
+    assert.strictEqual(stepAt(steps, 0).ALFRED_CODE_DOCS_VERSIONING, 'git', 'the seed still lands');
     assert.ok(fs.existsSync(loaded), 'the spy was appended to the module it counts - a stand-in that stops matching would pass the zero below');
     assert.strictEqual(fs.existsSync(log) ? fs.readFileSync(log, 'utf8').length : 0, 0, 'no second read of the seed rule');
 });
@@ -300,13 +301,13 @@ test('a failed advice read says no docs versioning is seeded this run and that t
     const preload = docsStandIn(path.join(TMP, 'advice-fail.mjs'), `\n;docsVersioningAdvice = () => { throw new Error('advice down'); };\n`);
     const { outs, steps } = seedRun(['install', 'update'], 'skill javascript\n', {
         env: [{ NODE_OPTIONS: preload }, {}],
-        each: (repo) => { try { return fs.readFileSync(path.join(repo, '.alfred', '.variables'), 'utf8'); } catch { return ''; } },
+        each: (repo) => heldValues(path.join(repo, '.alfred')),
     });
     const note = outAt(outs, 0).split('\n').find((l) => l.includes('the docs versioning could not be read (advice down)'));
     assert.ok(note, outAt(outs, 0));
     assert.match(note, /no docs versioning is seeded this run, the next run seeds it/);
-    assert.doesNotMatch(stepAt(steps, 0), /ALFRED_CODE_DOCS_VERSIONING/, 'the failed run seeds none');
-    assert.match(stepAt(steps, 1), /^ALFRED_CODE_DOCS_VERSIONING=git$/m, 'the next run seeds it');
+    assert.strictEqual(stepAt(steps, 0).ALFRED_CODE_DOCS_VERSIONING, undefined, 'the failed run seeds none');
+    assert.strictEqual(stepAt(steps, 1).ALFRED_CODE_DOCS_VERSIONING, 'git', 'the next run seeds it');
 });
 
 // P7 (parked fixes): the remover reads the line as the ranking does, so `Local` over a `local` ledger row is the seed in both.
