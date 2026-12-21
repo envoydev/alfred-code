@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as links from './links.mts';
 import { MARKER, CHILD_WINS_LINE, RULES_DIR_PARTS, AWARENESS_FILE, RULE_PICK, LOG, REMOVED_WHY } from './native-rules-constants.mts';
-import { bodyStart, hasMarker } from '../../stack/hooks/rules-session-read.mts';
+import { bodyStart, eolOf, hasMarker } from '../../stack/hooks/rules-session-read.mts';
 
 export type Stats = import('node:fs').Stats;
 export type Log = (line: string) => void;
@@ -15,7 +15,6 @@ type RuleLibrary = { rules?: Record<string, unknown> } | null | undefined;
 const rulesDirOf = (projectRoot: string) => path.join(projectRoot, ...RULES_DIR_PARTS);
 const lstatOf = (file: string): Stats | null => fs.lstatSync(file, { throwIfNoEntry: false }) || null;
 const readText = (file: string): string | null => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
-const eolOf = (text: string) => (text.includes('\r\n') ? '\r\n' : '\n');
 
 // `line` as the first line after the frontmatter, in the text's own line ending; the text as it is when it is there already.
 function withLineAfterFrontmatter(text: string, line: string): string

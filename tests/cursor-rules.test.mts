@@ -73,6 +73,18 @@ test('descriptionOf: quotes, escapes, CRLF and absence', () =>
     assert.strictEqual(descriptionOf('no frontmatter'), null);
 });
 
+test('descriptionOf: a doubled single quote, escapes in double quotes, a trailing comment and a block scalar', () =>
+{
+    assert.strictEqual(descriptionOf('---\ndescription: \'it\'\'s here\'\n---\nB'), 'it\'s here');
+    assert.strictEqual(descriptionOf('---\ndescription: "a \\\\ b \\"q\\"" # note\n---\nB'), 'a \\ b "q"');
+    assert.strictEqual(descriptionOf('---\ndescription: "one\\ntwo"\n---\nB'), 'one\ntwo');
+    assert.strictEqual(descriptionOf('---\ndescription: plain words # a comment\n---\nB'), 'plain words');
+    assert.strictEqual(descriptionOf('---\ndescription: a#b stays\n---\nB'), 'a#b stays');
+    assert.strictEqual(descriptionOf('---\ndescription: >\n  folded\n---\nB'), null);
+    assert.strictEqual(descriptionOf('---\ndescription: |-\n  literal\n---\nB'), null);
+    assert.strictEqual(mdcText('---\ndescription: >\n  folded\n---\nBody.\n', 'blocky')?.split('\n')[1], 'description: "alfred-code rule blocky"');
+});
+
 test('marker: native-rules-constants still exports the same marker and fence', () =>
 {
     assert.strictEqual(nativeConstants.MARKER, RULE_MARKER);

@@ -60,7 +60,7 @@ export const FRONTMATTER_FENCE = '---';
 export const CURSOR_RULES_DIR = ['.cursor', 'rules'] as const;
 export const CURSOR_RULE_EXT = '.mdc';
 
-const eolOf = (text: string) => (text.includes('\r\n') ? '\r\n' : '\n');
+export const eolOf = (text: string) => (text.includes('\r\n') ? '\r\n' : '\n');
 
 // Where the text after the frontmatter starts (0 with none): the index just past the closing fence line and its line end.
 export function bodyStart(text: string): number
@@ -83,18 +83,21 @@ export function hasMarker(text: unknown): boolean
     return text.startsWith(`${RULE_MARKER}${eol}`, start) || text.slice(start) === RULE_MARKER;
 }
 
-// The frontmatter's `description:` scalar with one surrounding pair of quotes stripped and a \\" inside double quotes read
-// as "; null with no frontmatter or no key. CRLF reads like LF.
+// The frontmatter's `description:` scalar as YAML reads it: a double-quoted one with `\\`, `\"` and `\n` unescaped, a
+// single-quoted one with `''` read as `'`, a plain one without a trailing ` # comment`; null with no frontmatter, no key
+// or a block scalar (`>` or `|`). CRLF reads like LF.
 export function descriptionOf(raw: string): string | null
 {
     const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(raw);
     const line = fm && /^description:[ \t]*(.*?)[ \t]*$/m.exec((fm[1] ?? '').replace(/\r\n/g, '\n'));
     if (!line) return null;
     const value = line[1] ?? '';
-    const double = /^"(.*)"$/.exec(value);
-    if (double) return (double[1] ?? '').replace(/\\"/g, '"');
-    const single = /^'(.*)'$/.exec(value);
-    return single ? (single[1] ?? '') : value;
+    if (/^[>|]/.test(value)) return null;
+    const double = /^"((?:[^"\\]|\\.)*)"/.exec(value);
+    if (double) return (double[1] ?? '').replace(/\\(["\\n])/g, (_all, c: string) => (c === 'n' ? '\n' : c));
+    const single = /^'((?:[^']|'')*)'/.exec(value);
+    if (single) return (single[1] ?? '').replace(/''/g, '\'');
+    return value.replace(/[ \t]+#.*$/, '');
 }
 
 // The frontmatter's `paths:` as a list: an inline `["a", "b"]`, a scalar or `- item` lines; [] when there is none.

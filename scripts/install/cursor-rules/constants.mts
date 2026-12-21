@@ -8,4 +8,3 @@ export const GLOB_JOIN = ', ';
 export const GLOB_SEPARATOR = ',';
 
 export const BOM = '\ufeff';
-export const FENCE = '---';
