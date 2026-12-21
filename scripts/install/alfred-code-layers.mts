@@ -343,12 +343,12 @@ function variablesStep(ctx: Ctx): void
     const file = variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: root });
     const dataDir = path.dirname(file);
     const heldName = variables.nameOf(dataDir); // the file the values are in, for each message
-    const held = path.join(dataDir, heldName);  // git's verdict is read on it, never on the name a write is first asked for
     if (ctx.args.scope === 'local')
     {
         // A git that does not answer holds the file as the team's: a write over it is never made on a guess.
-        if (!fs.existsSync(held) || !variables.heldByGit(held)) { ctx.variablesFile = file; return; }
-        const heldValues = variables.read(held).values;
+        const gitName = variables.heldNameByGit(dataDir, heldName); // the file git holds, a tracked one the tree lost included
+        if (!gitName) { ctx.variablesFile = file; return; }
+        const heldValues = variables.read(path.join(dataDir, gitName)).values;
         ctx.variablesHeld = heldValues;
         const now = layout.variablesOf(ctx.projectRoot, { env: { CLAUDE_CONFIG_DIR: ctx.configDir }, dataRoot: root }).values;
         const catalog: EnvRow[] = readJson(path.join(ctx.source.dir, 'meta', 'environment.json')).env || [];
@@ -361,7 +361,7 @@ function variablesStep(ctx: Ctx): void
         for (const [flag, key, value] of flagged)
         {
             if (!value || value === current(key)) continue;
-            ctx.log(`  !! variables: ${key} - ${heldName} is tracked here; change it with the team (no ${heldName}.local yet)`);
+            ctx.log(`  !! variables: ${key} - ${gitName} is tracked here; change it with the team (no ${gitName}.local yet)`);
             ctx.args[flag] = undefined;
             if (flag === 'autoCompact') ctx.compactHeld = true;   // the mode file is left as it is (modes.mts refresh)
         }

@@ -200,6 +200,22 @@ test('a local-scope set over a git-tracked variables.json with no .variables ref
     assert.deepStrictEqual(variables.set(root, ['ALFRED_CODE_HISTORY=9'], { env, scope: 'project', log: () => {} }).written, ['ALFRED_CODE_HISTORY']);
 });
 
+test('a local-scope set over a tracked variables.json deleted from the working tree refuses and does not re-create it', (t) =>
+{
+    const { dir, env } = sandbox(t);
+    const root = project(dir);
+    put(jsonOf(root), '{\n  "History": "5"\n}\n');
+    git(root, 'init', '-q');
+    git(root, 'add', '-f', '.alfred/variables.json');
+    git(root, 'commit', '-qm', 'team values');
+    fs.rmSync(jsonOf(root));
+    const log = logger();
+    const got = variables.set(root, ['ALFRED_CODE_HISTORY=9'], { env, scope: 'local', log });
+    assert.deepStrictEqual(got, { written: [], toLocal: [], toSettings: [], refused: ['ALFRED_CODE_HISTORY'] });
+    assert.strictEqual(read(jsonOf(root)), null, 'not re-created');
+    assert.strictEqual(read(varsOf(root)), null, 'no .variables made either');
+});
+
 test('the settings-key refusal names the file the values are in', (t) =>
 {
     const { dir, env } = sandbox(t);

@@ -125,6 +125,22 @@ const isFileAt = (file: string): boolean => { try { return fs.statSync(file).isF
  * a write would make, FILE. A folder with no file yet is never named variables.json before the run writes that name (Task 9).
  */
 export const nameOf = (dataDir: string): string => { const held = layout.variablesFileOf(dataDir); return isFileAt(held) ? path.basename(held) : FILE; };
+/**
+ * Whether the data root's .gitignore re-includes the old dotenv name: while a `.variables` stands, and while the file a write
+ * makes next is that name (FILE, until the flip) - else a fresh install's first file would be ignored the moment it is written.
+ */
+export const reincludesOld = (dataDir: string): boolean => isFileAt(path.join(dataDir, OLD_VARIABLES_FILE)) || nameOf(dataDir) === OLD_VARIABLES_FILE;
+/**
+ * The variables file git holds in a data folder, by name, or null: the held file's own name first (`name`, nameOf's answer), then
+ * either variables name - a file the team tracks that the working tree lost is still the team's, and a write must not re-create it.
+ * Git is asked only where the folder exists, and an answer it cannot give counts as held (heldByGit).
+ */
+export function heldNameByGit(dataDir: string, name: string): string | null
+{
+    if (!fs.existsSync(dataDir)) return null;
+    for (const candidate of new Set([name, VARIABLES_FILE, OLD_VARIABLES_FILE])) if (heldByGit(path.join(dataDir, candidate))) return candidate;
+    return null;
+}
 export function write(file: string, updates: Updates, { order = layout.VARIABLE_KEYS, now = Date.now, sleep = sleepMs, retryMs = 2000, staleMs = 30000, rename = fs.renameSync, held = false }: WriteOptions = {}): { changed: boolean, why?: WriteWhy, file?: string }
 {
     let target = file;
@@ -351,13 +367,12 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
     const rel = path.relative(root, file).split(path.sep).join('/') || FILE;
     const dataDir = path.dirname(file);
     const name = nameOf(dataDir); // the held file's name, for each message
-    const held = path.join(dataDir, name); // the file the values are in: git's verdict is read on it, not on the name a write is first asked for. A file not there is no team's: git is not asked.
     let local = localSettings(root);
     const result: { written: string[], toLocal: string[], toSettings: string[], refused: string[] } = { written: [], toLocal: [], toSettings: [], refused: [] };
     const updates: Updates = {};
     const refuse = (key: string, why: string) => { result.refused.push(key); log(`!! variables: ${key} ${why}`); };
     let localChanged = false;
-    let fileTracked: boolean | undefined;
+    let heldName: string | null | undefined; // the file git holds (undefined: not asked yet)
     let verdict: IgnoreVerdict | undefined;
     for (const [key, raw] of pairsOf(pairs))
     {
@@ -383,9 +398,9 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
                 : `variables: ${key} set in .claude/${LOCAL} (it overrides ${name} here)`);
             continue;
         }
-        if (runScope === 'local' && (fileTracked ??= isFileAt(held) && heldByGit(held)))
+        if (runScope === 'local' && (heldName === undefined ? (heldName = heldNameByGit(dataDir, name)) : heldName))
         {
-            refuse(key, `- ${name} is tracked here; change it with the team (no ${name}.local yet)`);
+            refuse(key, `- ${heldName} is tracked here; change it with the team (no ${heldName}.local yet)`);
             continue;
         }
         if (runScope !== 'local' && (verdict ??= ignoreVerdict(root, rootOf(root), `${rootOf(root)}/${name}`)).ignored)

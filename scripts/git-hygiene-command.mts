@@ -29,6 +29,7 @@ import * as stamp from './install/stamp-command.mts';
 import { readWorkspace } from './install/workspace.mts';
 import * as dataRoot from '../stack/mcp/data-root.mts';
 import { VARIABLES_FILE, OLD_VARIABLES_FILE } from '../stack/hooks/layout-variables.mts';
+import { reincludesOld } from './install/variables.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./git-hygiene.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && fs.existsSync(process.argv[1]) && fs.realpathSync(process.argv[1]) === fs.realpathSync(ENTRY_FILE);
 
@@ -111,8 +112,8 @@ export const OWN_COMMENT = '# alfred-code: the data root (ALFRED_CODE_DATA_PATH)
 // At project and user scope the stack's variables file is committed (workspace roles and variables, D6), and git cannot
 // re-include a file under an ignored folder: the root's contents are ignored instead, the file re-included.
 const sharedScope = (projectRoot: string): boolean => ['project', 'user'].includes(stamp.readStampScope(stamp.stampFiles({ projectRoot }).read));
-// `old`: a `.variables` still stands in the root, so its re-include stays beside variables.json's.
-const rootLines = (line: string, shared: boolean | undefined, old: boolean): string[] => (shared ? [`${line}*`, ...(old ? [`!${line}${OLD_VARIABLES_FILE}`] : []), `!${line}${VARIABLES_FILE}`] : [line]);
+// `old`: the root's re-include of the old dotenv name stays beside variables.json's (variables.reincludesOld).
+const rootLines = (line: string, shared: boolean | undefined, old: boolean): string[] => (shared ? [`${line}*`, `!${line}${VARIABLES_FILE}`, ...(old ? [`!${line}${OLD_VARIABLES_FILE}`] : [])] : [line]);
 
 // An earlier `/<root>/` line this script wrote (its comment right above it), in the project's .gitignore or the repo's
 // exclude file, becomes the `/<root>/*` and `!/<root>/variables.json` pair - with `!/<root>/.variables` beside it while a
@@ -126,8 +127,7 @@ export function rewriteOwnLine({ projectRoot, root, drop = false }: { projectRoo
     try { files.push(path.resolve(projectRoot, git(['rev-parse', '--git-path', 'info/exclude'], projectRoot))); }
     catch { /* no repository: the .gitignore alone */ }
     const own = drop && files.length ? `/${git(['rev-parse', '--show-prefix'], projectRoot)}${root}/` : '';
-    let old = false;
-    try { old = fs.statSync(path.join(projectRoot, ...root.split('/'), OLD_VARIABLES_FILE)).isFile(); } catch { old = false; }
+    const old = reincludesOld(path.join(projectRoot, ...root.split('/')));
     let prefix = '';
     try { prefix = git(['rev-parse', '--show-prefix'], projectRoot); } catch { prefix = ''; }
     const done: string[] = [];
@@ -198,7 +198,7 @@ export function applyIgnore({ projectRoot, home, localChild: asked = false }: Of
     let text = '';
     try { text = fs.readFileSync(file, 'utf8'); } catch { text = ''; }
     const have = new Set(text.split(/\r?\n/).map((l) => l.trim()));
-    const oldStands = (name: string): boolean => { try { return fs.statSync(path.join(projectRoot, name, OLD_VARIABLES_FILE)).isFile(); } catch { return false; } };
+    const oldStands = (name: string): boolean => reincludesOld(path.join(projectRoot, name));
     const add = wanted.map((w) => ({ ...w, lines: rootLines(`${anchor(w.top)}${w.name}`, w.shared, oldStands(w.name)) })).filter((w) => !w.lines.every((l) => have.has(l)));
     if (!add.length) return { state: 'current', file };
     const eol = text.includes('\r\n') ? '\r\n' : '\n';

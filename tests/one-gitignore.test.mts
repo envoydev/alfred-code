@@ -51,7 +51,7 @@ interface WorkspaceApi
     setParent(record: WorkspaceRecord, rel: string): WorkspaceRecord;
     writeWorkspace(projectRoot: string, mutate: (record: WorkspaceRecord) => WorkspaceRecord, options?: { env?: Env }): { ok: boolean };
 }
-interface VariablesApi { set(projectRoot: string, pairs: string[], options: { env: Env; log: Log }): { refused: unknown[] } }
+interface VariablesApi { FILE: string; set(projectRoot: string, pairs: string[], options: { env: Env; log: Log }): { refused: unknown[] } }
 const docs = require('../scripts/install/docs.mts') as DocsApi;
 const dataRoot = require('../stack/mcp/data-root.mts') as DataRootApi;
 const wsLib = require('../scripts/install/workspace.mts') as WorkspaceApi;
@@ -312,14 +312,20 @@ test('project scope re-includes variables.json; both lines while .variables stan
     const root = repo();
     const file = path.join(root, '.alfred', '.gitignore');
     const ensure = (scope: string): string => docs.ensureDataIgnore({ projectRoot: root, root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope });
+    put(root, '.alfred/variables.json', '{}\n');
     ensure('project');
-    assert.ok(lineSet(file).includes('!/variables.json') && !lineSet(file).includes('!/.variables'), 'no .variables on disk: the new name alone');
+    assert.ok(lineSet(file).includes('!/variables.json') && !lineSet(file).includes('!/.variables'), 'converted: the new name alone');
     put(root, '.alfred/.variables', 'ALFRED_CODE_MEMORY=custom\n');
     ensure('project');
     assert.ok(lineSet(file).includes('!/variables.json') && lineSet(file).includes('!/.variables'), 'both while .variables stands');
+    assert.ok(lineSet(file).indexOf('!/variables.json') < lineSet(file).indexOf('!/.variables'), 'variables.json first');
     fs.rmSync(path.join(root, '.alfred', '.variables'));
     ensure('project');
     assert.ok(!lineSet(file).includes('!/.variables'), 'the old line goes once none is left');
+    // A fresh install: no variables file yet, so the line covers the one the writer makes (FILE).
+    const fresh = repo();
+    docs.ensureDataIgnore({ projectRoot: fresh, root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'project' });
+    assert.ok(lineSet(path.join(fresh, '.alfred', '.gitignore')).includes(`!/${variablesLib.FILE}`), 'FILE is re-included before it exists');
     const solo = repo();
     put(solo, '.alfred/.variables', 'ALFRED_CODE_MEMORY=custom\n');
     docs.ensureDataIgnore({ projectRoot: solo, root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'local' });
@@ -359,6 +365,44 @@ for (const [held, others] of [['variables.json', ['.variables']], ['.variables',
         assert.deepStrictEqual(status(root).filter((l) => l.includes('.gitignore')), []);
     });
 }
+
+// A git that does not answer is the team's file: a local run never writes over a tracked data-root .gitignore on a guess.
+test('a tracked team .gitignore stays byte for byte at local scope when git does not answer', POSIX_ONLY, () =>
+{
+    for (const stub of ['exit 128', 'kill -9 $$'])
+    {
+        const root = repo();
+        const file = path.join(root, '.alfred', '.gitignore');
+        put(root, '.alfred/.gitignore', dataRoot.dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'project', reinclude: ['variables.json'] }));
+        put(root, '.alfred/variables.json', '{}\n');
+        const git = (...args: string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8' });
+        git('add', '.alfred/.gitignore', '.alfred/variables.json');
+        git('commit', '-q', '-m', 'team');
+        const team = fs.readFileSync(file, 'utf8');
+        const bin = path.join(TMP, `nogit-${seq++}`);
+        put(bin, 'git', `#!/bin/sh\n${stub}\n`);
+        fs.chmodSync(path.join(bin, 'git'), 0o755);
+        const was = process.env.PATH;
+        process.env.PATH = `${bin}${path.delimiter}${was}`;
+        try { docs.ensureDataIgnore({ projectRoot: root, root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'local' }); }
+        finally { process.env.PATH = was; }
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), team, `git ${stub}: the team's file is left as it is`);
+    }
+});
+
+test('a tracked team .gitignore that is not the stack\'s exact text is left alone at local scope', () =>
+{
+    const root = repo();
+    const file = path.join(root, '.alfred', '.gitignore');
+    const text = `${dataRoot.dataIgnoreText({ root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'project', reinclude: ['variables.json'] })}# a note the team added\n`;
+    put(root, '.alfred/.gitignore', text);
+    put(root, '.alfred/variables.json', '{}\n');
+    const git = (...args: string[]): string => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...args], { cwd: root, encoding: 'utf8' });
+    git('add', '.alfred/.gitignore', '.alfred/variables.json');
+    git('commit', '-q', '-m', 'team');
+    docs.ensureDataIgnore({ projectRoot: root, root: '.alfred', docsPath: '.alfred/docs', mode: 'git', scope: 'local' });
+    assert.strictEqual(fs.readFileSync(file, 'utf8'), text);
+});
 
 // Workspace source stage 1 (the owner's decision 2): a local install hides the whole data root with the folder's own file.
 test('stage 1: a local install hides the whole data root - no self re-include; git versioning and the other scopes keep today\'s text', () =>
