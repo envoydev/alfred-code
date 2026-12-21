@@ -39,7 +39,7 @@ export function moveVariables({ vars, file, env, fileValues, MOVED, catalog, man
     const at = done.why === 'malformed' ? vars.read(wrote).malformed : null;
     const malformed = (rest: string): string => `  !! variables: ${rel} is not valid JSON${at ? ` (line ${at.line}, column ${at.column})` : ''} - fix it; the file is left as it is${rest ? ` and ${rest}` : ''}.`;
     const unwritable = (rest: string): string => `  !! variables: ${rel} ${done.why === 'locked' ? 'is locked by another run' : 'is not writable'} - ${rest}`;
-    // The file is there and its bytes cannot be read (a permission change, a tool holding it): like a malformed one it is left as it is and waits.
+    // The file is there and reading its bytes failed (chmod 000, tested in install-variables-move): like a malformed one it is left as it is and waits.
     const unreadable = (rest: string): string => `  !! variables: ${rel} cannot be read - fix it; the file is left as it is${rest ? ` and ${rest}` : ''}.`;
     // R098 (burn-down 2026-11-04): a lock another run holds passes; only the keys this file already held stay in it, and the
     // rest wait for the next run - keeping every key had seeded all of them into the settings file. A file that cannot be
