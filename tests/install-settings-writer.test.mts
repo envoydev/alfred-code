@@ -2245,3 +2245,17 @@ test('settings-writer: at project scope the stale-row pass drops a cleared docs 
     write(q.localFile, opts(q, false));
     assert.strictEqual(fs.readFileSync(q.sharedFile, 'utf8'), bytes, 'a local-scope run leaves the team file as it was');
 });
+
+// Task 19 fix round 4: the lines the run holds back until the variables.json write is known are printed even when something throws in between, except the ones
+// that name variables.json (their write never happened).
+test('settings-writer: a throw between the env pass and the move still prints the held lines that do not name variables.json', () =>
+{
+    const p = pair({}, { env: {} });
+    const logs: string[] = [];
+    const prior = { get settings(): never { throw new Error('boom'); } };
+    assert.throws(() => writeSettings({ file: p.localFile, catalog: CATALOG, migrations: MIGRATIONS, variablesFile: path.join(p.dir, '..', '.alfred', 'variables.json'),
+        ledger: { prior, releaseHooks: [] }, log: (m: string) => logs.push(m) } as never), /boom/);
+    const text = logs.join('\n');
+    assert.match(text, /settings\.local\.json env: ALFRED_CODE_HOOKS_OFF seeded/, text);
+    assert.doesNotMatch(text, /variables\.json env:/, text);
+});

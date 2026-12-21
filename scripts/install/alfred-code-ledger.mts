@@ -52,10 +52,10 @@ export function ledgerOf(ctx: Ctx)
         const env = (readJson(path.join(ctx.claudeDir, name)) || {}).env;
         return env && typeof env === 'object' ? env : {};
     };
-    // A variables.json that is not valid JSON reads as no values and is never written over, so what the last run recorded there still stands, as for a settings file
-    // that cannot be read: read as {} it would drop every row, and nothing restores them once the file is fixed.
-    const heldMalformed = (): boolean => variables.read(variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: ctx.dataInfo.root })).malformed !== null;
-    const still = (name: string, keys: Record<string, string> | null | undefined) => ((name === layout.VARIABLES_LEDGER ? heldMalformed() : unreadable(name)) ? { ...keys }
+    // A variables.json that is not valid JSON, or that cannot be read, reads as no values and is never written over, so what the last run recorded there still stands, as for
+    // a settings file that cannot be read: read as {} it would drop every row, and nothing restores them once the file is fixed.
+    const heldUnusable = (): boolean => { const held = variables.read(variables.fileOf(ctx.projectRoot, { env: {}, dataRoot: ctx.dataInfo.root })); return held.malformed !== null || held.unreadable; };
+    const still = (name: string, keys: Record<string, string> | null | undefined) => ((name === layout.VARIABLES_LEDGER ? heldUnusable() : unreadable(name)) ? { ...keys }
         : Object.fromEntries(Object.entries(keys || {}).filter(([k, h]) => Object.hasOwn(envNow(name), k) && stampLayer.valueHash(envNow(name)[k]) === h)));
     const part: Omit<ManagedRows, 'file'> & { file?: string | undefined } = ctx.managedSettings || { env: {}, deny: prior.deny || [], hooks: prior.hooks || [], settings: {} };
     // A deny row or hook wiring the last run recorded in a file this run did not write (settings.json, whose rows the

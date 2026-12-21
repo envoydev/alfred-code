@@ -29,7 +29,7 @@ export type CatalogRow = { key: string, default?: unknown };
 export type IgnoreVerdict = { ignored: boolean, source?: string | undefined, line?: number | undefined, own?: boolean | undefined, unknown?: boolean | undefined, reason?: string | undefined };
 export type Updates = Record<string, string | null>;
 export type WriteOptions = { order?: readonly string[] | undefined, now?: (() => number) | undefined, sleep?: ((ms: number) => unknown) | undefined, retryMs?: number | undefined, staleMs?: number | undefined, rename?: ((from: string, to: string) => void) | undefined, held?: boolean | undefined, refuseTracked?: boolean | undefined };
-export type WriteWhy = 'unwritable' | 'locked' | 'malformed' | 'held-elsewhere' | 'tracked';
+export type WriteWhy = 'unwritable' | 'unreadable' | 'locked' | 'malformed' | 'held-elsewhere' | 'tracked';
 
 const { OLD_VARIABLES_FILE, VARIABLES_FILE } = layout;
 // The file a fresh project's values are written to (`<data root>/variables.json`); an existing old variables file stays the held file until the update step converts it.
@@ -190,7 +190,7 @@ export function write(file: string, updates: Updates, { order = layout.VARIABLE_
             }
         }
         const current = read(target);
-        if (current.unreadable) return done(false, 'unwritable'); // there, and unreadable: never start from nothing
+        if (current.unreadable) return done(false, 'unreadable'); // there, and unreadable: never start from nothing
         let after: string;
         if (path.basename(target) === OLD_VARIABLES_FILE)
         {
@@ -464,7 +464,7 @@ export function set(projectRoot: string, pairs: Array<string | [string, unknown]
         }
         else if (done.why)
         {
-            for (const key of keys) refuse(key, `not written - ${wroteRel} is ${done.why === 'locked' ? 'locked by another run' : 'not writable'}`);
+            for (const key of keys) refuse(key, `not written - ${wroteRel} ${done.why === 'locked' ? 'is locked by another run' : done.why === 'unreadable' ? 'cannot be read' : 'is not writable'}`);
         }
         else
         {

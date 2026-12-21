@@ -176,7 +176,7 @@ test('an unreadable file is never written over, in either format', { skip: CANT_
     {
         const file = path.join(dataDir({ [name]: text }), name);
         fs.chmodSync(file, 0o000);
-        try { assert.deepStrictEqual(variables.write(file, update), { changed: false, why: 'unwritable' }, name); }
+        try { assert.deepStrictEqual(variables.write(file, update), { changed: false, why: 'unreadable' }, name); }
         finally { fs.chmodSync(file, 0o600); }
         assert.strictEqual(read(file), text, `${name} is kept byte for byte`);
         assert.ok(!exists(`${file}.lock`), 'the lock is released');

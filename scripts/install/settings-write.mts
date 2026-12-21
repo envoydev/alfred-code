@@ -22,7 +22,15 @@ import { BY_STACK_KEY } from './hooks-off-constants.mts';
 import type { SettingsWriteContext } from './settings-write-context.mts';
 import { movable, seedsOf, stackSeed, renamedTo, approvals, stackWrote, childSeedsOf, overridden, held, memoryPass, priorEnv, shippedGone } from './settings-write-steps.mts';
 
+// The lines held between the env pass and the variables.json move (see writeSettingsRun) are printed even when something throws in between.
 export function writeSettings(opts: WriteOptions): { written: boolean, refused: boolean, managed?: Managed, variablesMoved?: string[] }
+{
+    const hold: { flush: (() => void) | null } = { flush: null };
+    try { return writeSettingsRun(opts, hold); }
+    finally { hold.flush?.(); }
+}
+
+function writeSettingsRun(opts: WriteOptions, hold: { flush: (() => void) | null }): { written: boolean, refused: boolean, managed?: Managed, variablesMoved?: string[] }
 {
     const ctx = {} as SettingsWriteContext;
     const {
@@ -199,7 +207,10 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     const realLog = ctx.log;
     const heldOut: Array<[string, boolean]> = [];
     const varsLine = ctx.vars && variablesFile ? `  ${path.basename(variablesFile)} env:` : null;
-    if (varsLine) ctx.log = (line: string) => { heldOut.push([line, line.startsWith(varsLine)]); };
+    // Where the move did not happen (a throw before it, or a write that did not land) the lines naming variables.json are dropped; every other line is printed in its place.
+    let moveWrote = false;
+    const flush = (): void => { ctx.log = realLog; hold.flush = null; for (const [line, named] of heldOut.splice(0)) if (!named || moveWrote) realLog(line); };
+    if (varsLine) { ctx.log = (line: string) => { heldOut.push([line, line.startsWith(varsLine)]); }; hold.flush = flush; }
     if (applyEnv((ctx.data.env ??= {}), { catalog: ctx.catalog, migrations: ctx.migrations, docsVersioning: ctx.docsVersioning, docsPath, autoCompact, memory: ctx.memory, agents: ctx.agents, hooksOff, hooksAnswered, hooksOffInputs: hooksOffInputs ? { ...hooksOffInputs, hashOf: valueHash } : null,
         renamedHooks: (renamed && renamed.hooks) || {}, inherited: ctx.inheritedEnv, overlay: ctx.overlay, log: ctx.log, label: ctx.label, overlayLabel: ctx.label, stackWrote: (fileLabel: string, key: string, value: unknown) => stackWrote(ctx, fileLabel, key, value),
         seeds: childSeeds || noModeSeed ? (key) => (!childSeeds || childSeeds(key)) && !(noModeSeed && MODE_KEYS.includes(key)) : null, seedLabel: ctx.vars ? (key) => (ctx.MOVED.has(key) || Object.hasOwn(fileValues, key) ? path.basename(variablesFile!) : ctx.label) : null,
@@ -248,7 +259,7 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     const kept = docsPath && docsPath.keep ? ['ALFRED_CODE_DOCS_PATH'] : [];
     // The moved keys' rows sit under the variables ledger label since the move: read with this file's, written back there below.
     const priorHere = ctx.vars && priorEnv(ctx, ctx.label) ? { ...priorEnv(ctx, ctx.label), ...priorEnv(ctx, layout.VARIABLES_LEDGER) } : priorEnv(ctx, ctx.label);
-    const envShared = ledgerEnv({ name: ctx.label, env: ctx.data.env, before: envBefore, prior: priorHere, release: releaseEnv, seedsOf: (key: string) => seedsOf(ctx, key), written: writtenNow, kept, migrations: ctx.migrations, log: ctx.log });
+    const envShared = ledgerEnv({ name: ctx.label, env: ctx.data.env, before: envBefore, prior: priorHere, release: releaseEnv, seedsOf: (key: string) => seedsOf(ctx, key), written: writtenNow, kept, migrations: ctx.migrations, log: ctx.log, labelOf: (key: string) => (ctx.vars && variablesFile && ctx.MOVED.has(key) ? path.basename(variablesFile) : ctx.label) });
     if (envShared.changed && !ctx.vars) ctx.changed = true;
     managedEnv[ctx.label] = envShared.managed;
     // R098: the keys this file held before the run, under the names the env pass renamed them to
@@ -258,8 +269,8 @@ export function writeSettings(opts: WriteOptions): { written: boolean, refused: 
     const outcome = { unwritten: false };
     const moved = ctx.vars && variablesFile ? moveVariables({ vars: ctx.vars, file: variablesFile, env: ctx.data.env, fileValues, MOVED: ctx.MOVED, catalog: ctx.catalog, managedEnv, label: ctx.label, log: ctx.log,
         heldKeys, wait: keepOwn, refuseTracked: !keepOwn, outcome }) : [];
-    ctx.log = realLog;
-    for (const [line, named] of heldOut) if (!named || !outcome.unwritten) realLog(line);
+    moveWrote = !outcome.unwritten;
+    flush();
     // The override goes back as it was typed, in its place, with no ledger row; a key the env pass renamed goes last.
     const envNow = ctx.data.env ?? {};
     const placed = own && settingsEnvBefore !== null ? Object.keys(JSON.parse(settingsEnvBefore)).filter((k) => k in own || k in envNow) : [];

@@ -907,7 +907,7 @@ for (const scope of ['project', 'local'])
 }
 
 // An unreadable variables.json cannot be written either: its one line names the file and the reason, and no seeded line follows.
-test('an unwritable variables.json draws one line and no seeded line', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () =>
+test('an unreadable variables.json draws one line and no seeded line', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () =>
 {
     const { outs, steps, codes } = seedRun(['install', 'update'], SEL, {
         plugins: PLUGINS, args: [['--scope', 'project'], ['--scope', 'project', '--installed-only']],
@@ -921,7 +921,7 @@ test('an unwritable variables.json draws one line and no seeded line', { skip: p
     });
     const out = itemAt(outs, 1);
     assert.strictEqual(itemAt(codes, 1), 0);
-    assert.match(out, /!! variables: \.alfred\/variables\.json is not writable/, out);
+    assert.match(out, /!! variables: \.alfred\/variables\.json cannot be read/, out);
     assert.doesNotMatch(out, /variables\.json env:/, `no seeded or moved line for a file that was not written:\n${out}`);
     assert.ok(itemAt(steps, 1).text.includes('"History"'), 'the file is the one the install wrote');
 });
@@ -980,3 +980,60 @@ for (const scope of ['project', 'local'])
         assert.strictEqual(lines[lines.length - 1], 'settings.local.json env: ALFRED_CODE_HOOKS_OFF seeded (empty - every hook runs)');
     });
 }
+
+// Task 19 fix round 4. A variables.json the user cannot read for a while (a permission change, a sync tool holding it) is the malformed file's twin: the update over it writes
+// nothing, keeps no stack default in settings.local.json and keeps the stamp's rows, so the value the user set is there again once the file reads.
+const ROOTLESS = { skip: process.platform === 'win32' || process.getuid?.() === 0 };
+for (const scope of ['local', 'project'])
+{
+    test(`a variables.json that cannot be read, then can, keeps the user's value and the stamp's rows at ${scope} scope`, ROOTLESS, () =>
+    {
+        const stats: { env: Record<string, string>, rows: string[] }[] = [];
+        let after = '';
+        const { outs } = seedRun(['install', 'update', 'update'], SEL, {
+            plugins: PLUGINS, args: [['--scope', scope], ['--scope', scope, '--installed-only'], ['--scope', scope, '--installed-only']],
+            each: (repo, i) =>
+            {
+                const file = path.join(repo, '.alfred', 'variables.json');
+                const local = json(path.join(repo, '.claude', 'settings.local.json')) as SettingsFile | null;
+                stats.push({ env: local?.env ?? {}, rows: stampRowsOf(fs.readFileSync(path.join(repo, '.claude', 'alfred-code.stamp'), 'utf8'), 'managed-env').sort() });
+                if (i === 0)
+                {
+                    const data = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>;
+                    data.History = '9';
+                    fs.writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
+                    fs.chmodSync(file, 0o000);
+                }
+                if (i === 1) fs.chmodSync(file, 0o600);
+                if (i === 2) after = fs.readFileSync(file, 'utf8');
+                return null;
+            },
+        });
+        const [fresh, unreadable, fixed] = stats;
+        const out = itemAt(outs, 1);
+        assert.match(out, /!! variables: \.alfred\/variables\.json cannot be read - fix it; the file is left as it is and \d+ key\(s\) wait for the next update\./, out);
+        assert.doesNotMatch(out, /not writable|variables\.json env:/, out);
+        assert.deepStrictEqual(Object.keys(unreadable!.env).filter((k) => k !== 'ALFRED_CODE_HOOKS_OFF'), [], `no stack default is kept in settings.local.json while variables.json cannot be read: ${JSON.stringify(unreadable!.env)}`);
+        assert.deepStrictEqual(unreadable!.rows, fresh!.rows, 'the stamp keeps its variables.json rows');
+        assert.deepStrictEqual(fixed!.rows, fresh!.rows.filter((r) => !r.startsWith('variables.json:ALFRED_CODE_HISTORY=')), 'and after it reads again every row but the user\'s own value stays');
+        assert.strictEqual((JSON.parse(after) as Record<string, string>).History, '9', `the user's History survives: ${itemAt(outs, 2)}`);
+        assert.deepStrictEqual(Object.keys(fixed!.env).filter((k) => k !== 'ALFRED_CODE_HOOKS_OFF'), [], 'and no default shadows it');
+    });
+}
+
+// A value the user changed is the user's, and it lives in variables.json: the ledger's line names that file, not settings.local.json.
+test('the ledger line for a key the user changed names variables.json, where the value lives', POSIX_ONLY, () =>
+{
+    const { outs } = seedRun(['install', 'update'], SEL, {
+        plugins: PLUGINS, args: [['--scope', 'project'], ['--scope', 'project', '--installed-only']],
+        each: (repo, i) =>
+        {
+            const file = path.join(repo, '.alfred', 'variables.json');
+            if (i === 0) { const data = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>; data.History = '9'; fs.writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`); }
+            return null;
+        },
+    });
+    const out = itemAt(outs, 1);
+    assert.match(out, /^ *(==> +)?variables\.json env: ALFRED_CODE_HISTORY changed since the stack wrote it - yours from here on, kept \(1 chars\)$/m, out);
+    assert.doesNotMatch(out, /settings\.local\.json env: ALFRED_CODE_HISTORY changed/, out);
+});
