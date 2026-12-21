@@ -28,6 +28,24 @@ test('a sub-folder session watches the variables.json its reader reads', () =>
     assert.equal(own.status, 0, 'a variables.json under the sub-folder is no file the reader reads');
 });
 
+test('with CLAUDE_PROJECT_DIR unset, a sub-folder session asks on the file the cross guard would honour', () =>
+{
+    // No install record at the top, so the config guard's old root (the session folder) watched a file the cross guard's root (the repository top) never read.
+    const p = project('routes-unset');
+    fs.rmSync(path.join(p.root, '.claude', 'alfred-code.stamp'));
+    p.file('pkg/app/README', 'x');
+    const sub = path.join(p.root, 'pkg', 'app');
+    const top = p.file('.alfred/variables.json', list('/x'));
+    const unset = { CLAUDE_PROJECT_DIR: '' };
+    const r = configGuard(p, { cwd: sub, tool_name: 'Write', tool_input: { file_path: top, content: list('/x', '/y') } }, unset);
+    assert.equal(r.status, 2, `the repository top's file, written from a sub-folder with no project dir\n${r.stderr}`);
+    assert.match(r.stderr, /adds \/y to AllowWriteOutside in .*\.alfred\/variables\.json/);
+    const root = layout.sessionRoot(sub, { CLAUDE_PROJECT_DIR: '' });
+    assert.strictEqual(realLong(root), realLong(p.root), 'both guards take the same root from one function');
+    assert.strictEqual(layout.sessionRoot(sub, { CLAUDE_PROJECT_DIR: '/set/by/harness' }), '/set/by/harness', 'the harness variable wins');
+    assert.equal(configGuard(p, { cwd: sub, tool_name: 'Write', tool_input: { file_path: top, content: list('/x') } }, unset).status, 0, 'a write that adds nothing passes');
+});
+
 test('the files the guard watches are the files the reader reads', () =>
 {
     const p = project('routes-same');

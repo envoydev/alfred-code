@@ -91,7 +91,7 @@ export function settingFrom({ env, projectDir, suffix }: { env: Record<string, s
 
 // Every name this file exported before the split, re-exported from the part that now holds it.
 export { dataRoot, docsRoot, flowKind, underDataRoot, underStateOnly, statsPath, legacyStatsPath, findStats, planDirs, PLAN_ID,
-    planIdOf, PLAN_DEVICE, planFolderId, planFiles, planOf, ARCH_RENAME, runBookKey, LAYOUT_MOVES, holdsRecord, realpathOrSelf,
+    planIdOf, PLAN_DEVICE, planFolderId, planFiles, planOf, ARCH_RENAME, runBookKey, LAYOUT_MOVES, holdsRecord, sessionRoot, realpathOrSelf,
     dirKey, worktreeMain, gitTopOf, projectRootOf } from './layout-plans.mts';
 export type { FlowMove, FolderMove, EmptyMove, LayoutMove } from './layout-plans.mts';
 export { dataRootOf, pathKey, ownWorkspace, workspaceChain } from './layout-chain.mts';

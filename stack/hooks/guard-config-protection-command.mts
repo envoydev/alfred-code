@@ -108,7 +108,13 @@ function blockCall(input: Payload, cls: string, text: string, route?: unknown) {
   process.exit(code); // guard-ask: blockCall exit
 }
 
-guardConfigProtectionState.ROOT = process.env.CLAUDE_PROJECT_DIR || guardConfigProtectionState.payload.cwd || process.cwd();
+// The root is the cross-project guard's too (layout.sessionRoot): the two guards must name the one folder whose variables.json holds the allow list.
+// A copy without the layout engine keeps the project dir, else the session folder.
+guardConfigProtectionState.ROOT = (() => {
+  const cwd = guardConfigProtectionState.payload.cwd || process.cwd();
+  try { if (layout) return layout.sessionRoot(cwd); } catch { /* the fallback below */ }
+  return process.env.CLAUDE_PROJECT_DIR || cwd;
+})();
 guardConfigProtectionState.CWD = guardConfigProtectionState.payload.cwd || guardConfigProtectionState.ROOT;
 
 guardConfigProtectionState.HOME_DIR = (() => { try { return (require('os') as typeof import('os')).homedir() || ''; } catch { return process.env.HOME || ''; } })();

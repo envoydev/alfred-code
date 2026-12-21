@@ -169,6 +169,22 @@ export const LAYOUT_MOVES: readonly Readonly<LayoutMove>[] = Object.freeze(([
 //             so a seat in a worktree writes the state the main session and the next seat read.
 const INSTALL_RECORDS = [['alfred-code.stamp'], ['hooks', 'docs.js']];
 export const holdsRecord = (dir: string): boolean => INSTALL_RECORDS.some((r) => fs.existsSync(path.join(dir, '.claude', ...r)));
+// THE SESSION'S ROOT, one answer for the guards that must agree on it (the cross-project guard and the config guard): CLAUDE_PROJECT_DIR, which the harness
+// sets for every hook; else the nearest folder at or above `cwd` holding a `.git` entry, since `cwd` may be a sub-folder the session moved into; else `cwd` itself.
+// A guard that took the session folder as the root watched a file the other guard's root never named.
+export function sessionRoot(cwd: string, env: Env = process.env): string
+{
+    if (env.CLAUDE_PROJECT_DIR) return env.CLAUDE_PROJECT_DIR;
+    let dir = path.resolve(cwd);
+    for (let i = 0; i < 64; i++)
+    {
+        if (fs.existsSync(path.join(dir, '.git'))) return dir;
+        const parent = path.dirname(dir);
+        if (parent === dir) break;
+        dir = parent;
+    }
+    return cwd;
+}
 export function realpathOrSelf(p: string): string
 {
     try { return fs.realpathSync.native(p); } catch { /* not there */ }

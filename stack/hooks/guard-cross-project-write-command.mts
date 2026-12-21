@@ -164,7 +164,11 @@ guardCrossProjectWriteState.readHits = null;
 })();
 
 const cwd0 = guardCrossProjectWriteState.payload.cwd || process.cwd();
-const root = process.env.CLAUDE_PROJECT_DIR || nearestRepoRoot(cwd0) || cwd0;
+// The root is the config guard's too (layout.sessionRoot): the two guards must name the one folder whose variables.json holds the allow list.
+const root = (() => {
+  try { if (layout) return layout.sessionRoot(cwd0); } catch { /* the fallback below */ }
+  return process.env.CLAUDE_PROJECT_DIR || nearestRepoRoot(cwd0) || cwd0;
+})();
 if (!root || !fs.existsSync(root)) process.exit(0); // no resolvable root - nothing to compare against
 // Compare REAL paths on both sides or the gate misfires: on macOS /tmp is a symlink to
 // /private/tmp and os.tmpdir() reports the /var/folders form of an already-/private path, so a
