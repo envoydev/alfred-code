@@ -1589,12 +1589,48 @@ test('check 74: a stray .variables string fails; ctx.cache.variables and the con
     assert.strictEqual(of('scripts/install/x.mts', '// reads the .variables file\n').length, 1);
     assert.strictEqual(of('scripts/install/x.mts', 'const re = /^!\\/\\.variables$/m;\n').length, 1);
     assert.deepStrictEqual(of('scripts/collect-stores-context.mts', 'if (ctx.cache.variables) return;\n'), []);
-    assert.deepStrictEqual(of('stack/hooks/layout-variables.mts', "export const OLD_VARIABLES_FILE = '.variables';\n"), []);
+    assert.deepStrictEqual(of('stack/hooks/layout-variables-json.mts', "export const OLD_VARIABLES_FILE = '.variables';\n"), []);
     assert.deepStrictEqual(of('scripts/install/stamp-ledger.mts', "const OLD_VARIABLES_LEDGER = '.variables';\n"), [], 'the standalone ledger label is exempt');
     assert.deepStrictEqual(of('scripts/install/x.mts', "const bak = '.variables.bak';\n"), []);
     assert.deepStrictEqual(of('tests/x.test.mts', "'.variables'\n"), [], 'tests are out of scope');
     assert.deepStrictEqual(of('stack/skills/x/SKILL.md', '.variables\n'), [], 'docs are 74b');
     assert.strictEqual(of('setup-plugin/hooks/x.js', "const f = '.variables';\n").length, 1, 'hook scripts are in scope');
+});
+
+test('check 74: each exemption holds only in its home file and full line shape', () => {
+    const of = (file: string, text: string) => lintOldVariablesName([{ file, text }]);
+    const home = 'stack/hooks/layout-variables-json.mts';
+    assert.deepStrictEqual(of(home, "export const OLD_VARIABLES_FILE = '.variables';\n"), []);
+    assert.deepStrictEqual(of(home, "export const OLD_VARIABLES_LEDGER = '.variables';\n"), []);
+    assert.deepStrictEqual(of('scripts/install/stamp-ledger.mts', "const OLD_VARIABLES_LEDGER = '.variables';\n"), []);
+    const probes = [
+        "const OLD_VARIABLES_FILE = '.variables';\n",
+        "export const OLD_VARIABLES_FILE = '.variables';\n",
+        "const { OLD_VARIABLES_FILE = '.variables' } = mod;\n",
+        "OLD_VARIABLES_FILE == base ? x : path.join(d, '.variables')\n",
+        "const OLD_VARIABLES_NAME = path.join(dir, '.variables');\n",
+        "let OLD_VARIABLES_EXEMPT = '.variables';\n",
+        "const OLD_VARIABLES_LEDGER = '.variables';\n",
+    ];
+    for (const line of probes) assert.strictEqual(of('scripts/install/x.mts', line).length, 1, `another file is judged: ${line.trim()}`);
+    assert.strictEqual(of('scripts/install/stamp-ledger.mts', "const OLD_VARIABLES_FILE = '.variables';\n").length, 1, 'stamp-ledger holds the ledger label only');
+    assert.strictEqual(of('scripts/install/stamp-ledger.mts', "const OLD_VARIABLES_LEDGER = '.variables'; x('.variables');\n").length, 1, 'the full line shape');
+    assert.strictEqual(of(home, "export const OLD_VARIABLES_FILE == '.variables';\n").length, 1, 'a comparison is no definition');
+    assert.strictEqual(of('scripts/install/x.mts', "const OLD_VARIABLES_NAME = /(^|[^\\w.])\\.variables\\b/;\n").length, 1, 'the own-pattern lines belong to checks-4.mts');
+    assert.deepStrictEqual(of('scripts/install/x.mts', "const bak = '.variables.bak';\n"), [], 'the backup name passes anywhere');
+});
+
+test('check 74: the check\'s own regex lines pass in checks-4.mts', () => {
+    const src = fs.readFileSync(path.join(import.meta.dirname, '..', 'scripts/lint-skills/checks-4.mts'), 'utf8');
+    const own = src.split('\n').filter((l) => /^const OLD_VARIABLES_(?:NAME|BACKUP|EXEMPT)\b/.test(l));
+    assert.strictEqual(own.length, 3);
+    assert.deepStrictEqual(lintOldVariablesName([{ file: 'scripts/lint-skills/checks-4.mts', text: `${own.join('\n')}\n` }]), []);
+    assert.strictEqual(lintOldVariablesName([{ file: 'scripts/lint-skills/checks-4.mts', text: "const f = '.variables';\n" }]).length, 1, 'any other line there is judged');
+});
+
+test('check 74: .mjs and .cjs files are in scope', () => {
+    for (const ext of ['mjs', 'cjs'])
+        assert.strictEqual(lintOldVariablesName([{ file: `scripts/x.${ext}`, text: "const f = '.variables';\n" }]).length, 1, ext);
 });
 
 test('check 65: the live tree is clean', () => {

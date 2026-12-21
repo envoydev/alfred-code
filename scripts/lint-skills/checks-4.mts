@@ -100,23 +100,26 @@ export function lintOldLocations(files: TextFile[]): string[]
     }
     return out;
 }
-// 74. The variables file is variables.json; its old name lives in layout-variables.mts as OLD_VARIABLES_FILE and
-// OLD_VARIABLES_LEDGER, and a string, template, regex or comment elsewhere in code that spells the old name sends a
-// reader to a file the update renamed. Exempt by line: a definition of either constant (stamp-ledger.mts defines the
-// ledger label itself, since the session hooks load it standalone), a line naming the backup, and the line holding
-// the pattern. A test is out of scope; the docs twin is check 74b.
+// 74. The variables file is variables.json; its old name is defined in layout-variables-json.mts as OLD_VARIABLES_FILE
+// and OLD_VARIABLES_LEDGER (layout-variables.mts re-exports them), and a string, template, regex or comment elsewhere
+// in code that spells the old name sends a reader to a file the update renamed. Each exemption holds for one file and one
+// full line shape: the two definitions in layout-variables-json.mts, the ledger label stamp-ledger.mts defines itself
+// (the session hooks load it standalone), and the check's own three regex lines here. A line naming the backup passes
+// anywhere. A test is out of scope; the docs twin is check 74b.
 const OLD_VARIABLES_NAME = /(^|[^\w.])\.variables\b/;
-const OLD_VARIABLES_EXEMPT = /\bOLD_VARIABLES_(?:FILE|LEDGER)\b\s*=|\.variables\.bak|\bOLD_VARIABLES_(?:NAME|EXEMPT)\s*=/;
+const OLD_VARIABLES_EXEMPT: Readonly<Record<string, RegExp>> = { 'stack/hooks/layout-variables-json.mts': /^export const OLD_VARIABLES_(?:FILE|LEDGER) = '\.variables';$/, 'scripts/install/stamp-ledger.mts': /^const OLD_VARIABLES_LEDGER = '\.variables';$/, 'scripts/lint-skills/checks-4.mts': /^const OLD_VARIABLES_(?:NAME|BACKUP|EXEMPT)\b/ };
+const OLD_VARIABLES_BACKUP = /\.variables\.bak/;
 export function lintOldVariablesName(files: TextFile[]): string[]
 {
     const out: string[] = [];
     for (const { file, text } of files)
     {
-        if (!/^(?:stack|scripts|setup-plugin\/hooks)\//.test(file) || !/\.(?:mts|js)$/.test(file)) continue;
+        if (!/^(?:stack|scripts|setup-plugin\/hooks)\//.test(file) || !/\.(?:mts|[cm]?js)$/.test(file)) continue;
+        const exempt = Object.hasOwn(OLD_VARIABLES_EXEMPT, file) ? OLD_VARIABLES_EXEMPT[file] : undefined;
         String(text).split('\n').forEach((line, i) =>
         {
             if (!OLD_VARIABLES_NAME.test(line)) return;
-            if (OLD_VARIABLES_EXEMPT.test(line)) return;
+            if (OLD_VARIABLES_BACKUP.test(line) || exempt?.test(line.replace(/\r$/, ''))) return;
             out.push(`${file}:${i + 1} names the old variables file - use VARIABLES_FILE / OLD_VARIABLES_FILE from layout-variables.mts (check 74)`);
         });
     }
