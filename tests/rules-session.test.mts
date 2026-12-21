@@ -9,6 +9,7 @@ import * as LAYOUT from '../stack/hooks/layout.mts';
 import * as rulesSession from '../stack/hooks/rules-session-command.mts';
 import { injectedRuleText } from '../scripts/always-on-surface.mts';
 import { MARKER as NATIVE_MARKER } from '../scripts/install/native-rules-constants.mts';
+import { mdcText } from '../scripts/install/cursor-rules/text.mts';
 
 // No inherited stack env, entrypoint or project dir, and the suite fails on a stray write (hook-test-env.mts).
 isolateHookSuite();
@@ -1273,4 +1274,88 @@ test('part 1 at its room: at the room it fits, one over leaves the rule out whol
         else assert.ok(!text.includes('xxx') && text.includes('Not sent - past part 1: .alfred/stack/rules/a.md') && text.length <= 9900, `${n}: ${text.slice(0, 200)}`);
         assert.ok(text.length <= 9900, String(text.length));
     }
+});
+
+// Task 8 of the cursor-rules plan: the Cursor start stands down for a rule whose marked .mdc copy is in the project.
+const copyOf = (dir: string, name: string, text: string = `---\nalwaysApply: true\n---\n${NATIVE_MARKER}\nbody of ${name}\n`) =>
+    put(path.join(dir, '.cursor', 'rules', `${name}.mdc`), text);
+const mdc = (name: string, raw: string): string => { const text = mdcText(raw, name); assert.ok(text !== null, name); return text; };
+
+test('hook: a marked .mdc copy stands the Cursor text of that rule down', () =>
+{
+    const p = project({ kept: 'M-KEPT', copied: 'M-COPIED' });
+    copyOf(p, 'copied', mdc('copied', 'M-COPIED'));
+    const text = part(p, 1, CURSOR_START);
+    assert.ok(text.includes('## kept (.alfred/stack/rules/kept.md)\nM-KEPT'), text);
+    assert.ok(!text.includes('copied') && !text.includes('M-COPIED'), text);
+});
+
+test('hook: an unmarked .mdc keeps the text', () =>
+{
+    const p = project({ kept: 'M-KEPT', mine: 'M-MINE' });
+    copyOf(p, 'mine', '---\nalwaysApply: true\n---\nmy own rule\n');
+    assert.ok(part(p, 1, CURSOR_START).includes('## mine (.alfred/stack/rules/mine.md)\nM-MINE'));
+});
+
+test('hook: no .cursor folder keeps every rule', () =>
+{
+    const p = project({ a: 'M-A', b: 'M-B' });
+    const text = part(p, 1, CURSOR_START);
+    assert.ok(text.includes('M-A') && text.includes('M-B'), text);
+});
+
+test('hook: a link at .cursor, .cursor/rules or the file keeps the text', { skip: process.platform === 'win32' }, () =>
+{
+    const copy = mdc('a', 'M-A');
+    const elsewhere = fs.mkdtempSync(path.join(TMP, 'elsewhere-'));
+    put(path.join(elsewhere, 'rules', 'a.mdc'), copy);
+    put(path.join(elsewhere, 'a.mdc'), copy);
+    const folder = project({ a: 'M-A' });
+    fs.symlinkSync(elsewhere, path.join(folder, '.cursor'));
+    const rules = project({ a: 'M-A' });
+    fs.mkdirSync(path.join(rules, '.cursor'));
+    fs.symlinkSync(path.join(elsewhere, 'rules'), path.join(rules, '.cursor', 'rules'));
+    const file = project({ a: 'M-A' });
+    fs.mkdirSync(path.join(file, '.cursor', 'rules'), { recursive: true });
+    fs.symlinkSync(path.join(elsewhere, 'a.mdc'), path.join(file, '.cursor', 'rules', 'a.mdc'));
+    for (const p of [folder, rules, file]) assert.ok(part(p, 1, CURSOR_START).includes('## a (.alfred/stack/rules/a.md)\nM-A'), p);
+});
+
+test('hook: an unreadable .mdc keeps the text', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () =>
+{
+    const p = project({ a: 'M-A' });
+    const file = path.join(p, '.cursor', 'rules', 'a.mdc');
+    copyOf(p, 'a', mdc('a', 'M-A'));
+    fs.chmodSync(file, 0o000);
+    try { assert.ok(part(p, 1, CURSOR_START).includes('M-A')); }
+    finally { fs.chmodSync(file, 0o600); }
+});
+
+test('hook: an .mdc over 65536 bytes keeps the text', () =>
+{
+    const p = project({ a: 'M-A' });
+    copyOf(p, 'a', `${mdc('a', 'M-A')}${'x'.repeat(65536)}`);
+    assert.ok(part(p, 1, CURSOR_START).includes('## a (.alfred/stack/rules/a.md)\nM-A'));
+});
+
+test('hook: a Claude Code start is unchanged by a marked .mdc', () =>
+{
+    const p = project({ a: 'M-A' });
+    const before = part(p, 1, START());
+    copyOf(p, 'a', mdc('a', 'M-A'));
+    assert.strictEqual(part(p, 1, START()), before);
+    assert.ok(before.includes('M-A'));
+});
+
+test('hook: a child\'s marked copies stand the child down, the root\'s member text stays', () =>
+{
+    const t = W();
+    store(t.root, 'same', 'M-ROOT-SAME');
+    store(t.api, 'own', 'M-API-OWN');
+    copyOf(t.api, 'same', mdc('same', 'M-ROOT-SAME'));
+    copyOf(t.api, 'own', mdc('own', 'M-API-OWN'));
+    const child = part(t.api, 1, CURSOR_START);
+    assert.ok(!child.includes('M-ROOT-SAME') && !child.includes('M-API-OWN'), child);
+    const root = part(t.root, 1, CURSOR_START);
+    assert.ok(root.includes('M-ROOT-SAME') && root.includes('M-API-OWN'), root);
 });

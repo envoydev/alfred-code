@@ -83,6 +83,28 @@ export function hasMarker(text: unknown): boolean
     return text.startsWith(`${RULE_MARKER}${eol}`, start) || text.slice(start) === RULE_MARKER;
 }
 
+const CURSOR_COPY_MAX = 65536;
+
+// Whether `<project>/.cursor/rules/<name>.mdc` is the stack's marked copy: a regular file with no link at any of the three
+// levels, at most 65,536 bytes, carrying the marker. Any failure reads as 'no copy', so the rule's text is still sent.
+export function cursorCopyHeld(project: string, name: string): boolean
+{
+    try
+    {
+        const folders = [path.join(project, CURSOR_RULES_DIR[0]), path.join(project, ...CURSOR_RULES_DIR)];
+        for (const folder of folders)
+        {
+            const stat = fs.lstatSync(folder, { throwIfNoEntry: false });
+            if (!stat || !stat.isDirectory()) return false;
+        }
+        const file = path.join(project, ...CURSOR_RULES_DIR, `${name}${CURSOR_RULE_EXT}`);
+        const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+        if (!stat || !stat.isFile() || stat.size > CURSOR_COPY_MAX) return false;
+        return hasMarker(fs.readFileSync(file, 'utf8'));
+    }
+    catch { return false; }
+}
+
 // The frontmatter's `description:` scalar as YAML reads it: a double-quoted one with its JSON escapes read (a bad escape
 // leaves the inner text raw), a single-quoted one with `''` read as `'`, a plain one without a trailing ` # comment`; a
 // quoted value with text after its closing quote stays raw. Null with no frontmatter, no key, an empty or comment-only

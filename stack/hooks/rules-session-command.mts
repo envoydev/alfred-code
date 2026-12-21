@@ -14,7 +14,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { keyLine, mdFiles, pathGlob, pathsOf, render, RULE_FILES } from './rules-session-read.mts';
+import { cursorCopyHeld, keyLine, mdFiles, pathGlob, pathsOf, render, RULE_FILES } from './rules-session-read.mts';
 const ENTRY_FILE = fileURLToPath(new URL('./rules-session.js', import.meta.url));
 const IS_MAIN = process.argv[1] !== undefined && existsSync(process.argv[1]) && realpathSync(process.argv[1]) === realpathSync(ENTRY_FILE);
 const require = createRequire(import.meta.url);
@@ -319,7 +319,9 @@ export function main(argv: string[] = process.argv, env: NodeJS.ProcessEnv = pro
     // Claude Code loads a rule written to .claude/rules itself; the store text is the fallback for one not written yet.
     // Cursor reads no .claude/rules and sends no touch event, so it gets every rule, the members' included, here.
     const held = [...rules.always, ...rules.scoped];
-    const fallback = cursor ? [...held, ...(sessionStart ? memberRules(rules.project, env, held.map((r) => r.name)) : [])] : rules.always;
+    // Cursor drops a rule whose marked .mdc copy is in the project: it loads that copy itself.
+    const sent = cursor ? held.filter((r) => !cursorCopyHeld(rules.project as string, r.name)) : held;
+    const fallback = cursor ? [...sent, ...(sessionStart ? memberRules(rules.project, env, held.map((r) => r.name)) : [])] : rules.always;
     const index = sessionStart && rules.hasStore ? memberIndex(rules.project, env) : '';
     const lead = [index, moved && SEATS_MOVED, !cursor && fallback.length > 0 && UPDATE_HINT].filter(Boolean).join('\n\n');
     if (!fallback.length && !lead) return;
