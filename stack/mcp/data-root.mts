@@ -15,6 +15,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { readJson } from '../../scripts/install/json-file.mts';
+import { BACKUP_NAME } from '../../scripts/install/variables-convert.mts';
 import { variablesOf, VARIABLES_FILE, OLD_VARIABLES_FILE } from '../hooks/layout.mts';
 
 /** The error a failed fs call throws: it carries a `code`. */
@@ -89,7 +90,7 @@ export function checkDataPath(raw: unknown): { ok: true, value: string, why?: un
 // THE FIXED ROOT (2026-11-11): the data root is always `.alfred`. What follows finds a folder an EARLIER release left
 // elsewhere, so the installer can move it (scripts/install/fixed-root.mts) - until the support floor takes both out.
 // The top-level entries the stack owns in a data root, by name; anything else in such a folder is the project's own.
-export const ROOT_ENTRIES = Object.freeze(['docs', VARIABLES_FILE, OLD_VARIABLES_FILE, '.variables.bak', 'workspace.json', 'workspace', 'state', 'statistics', ...SECRET_FILES]);
+export const ROOT_ENTRIES = Object.freeze(['docs', VARIABLES_FILE, OLD_VARIABLES_FILE, BACKUP_NAME, 'workspace.json', 'workspace', 'state', 'statistics', ...SECRET_FILES]);
 // The names in `dir` the stack owns: ROOT_ENTRIES, plus a `.gitignore` carrying the stack's header. [] for no folder.
 export function stackEntries(dir: string): string[]
 {

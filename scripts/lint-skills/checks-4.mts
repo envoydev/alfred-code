@@ -104,10 +104,10 @@ export function lintOldLocations(files: TextFile[]): string[]
 // and OLD_VARIABLES_LEDGER (layout-variables.mts re-exports them), and a string, template, regex or comment elsewhere
 // in code that spells the old name sends a reader to a file the update renamed. Each exemption holds for one file and one
 // full line shape: the two definitions in layout-variables-json.mts and the ledger label stamp-ledger.mts defines itself
-// (the session hooks load it standalone), and the backup literal in its two homes: the constant in variables-convert.mts
-// and ROOT_ENTRIES in data-root.mts. A line of code that names the backup anywhere else is judged as it stands. On a comment
-// line (a trimmed line opening with //, * or #) the backup name, with its optional number, is stripped first, so a comment
-// may name the backup but not the old file beside it. A test is out of scope; the docs
+// (the session hooks load it standalone), and the backup literal in its one home: the constant in variables-convert.mts
+// (data-root.mts reads that constant). A line of code that names the backup anywhere else is judged as it stands. On a
+// comment line (a trimmed line opening with //, /* or *; a # is a private class field in these file kinds) the backup
+// name, with its optional number, is stripped first, so a comment may name the backup but not the old file beside it. A test is out of scope; the docs
 // twin is check 74b. This file spells the old name in no line, so it needs no exemption of its own and a stray name here
 // is judged like any other. The regexes are built from DOT_OLD, assembled from parts the way check 57 does for the 1.x
 // name (OLD, check 57 above): the technique only keeps this file's own lines clean, it is no way past the check.
@@ -119,10 +119,9 @@ const OLD_VARIABLES_EXEMPT: Readonly<Record<string, RegExp>> = {
     'stack/hooks/layout-variables-json.mts': new RegExp(`^export const OLD_VARIABLES_(?:FILE|LEDGER) = '${DOT_OLD}';$`),
     'scripts/install/stamp-ledger.mts': new RegExp(`^const OLD_VARIABLES_LEDGER = '${DOT_OLD}';$`),
     'scripts/install/variables-convert.mts': new RegExp(`^${exactLine("export const BACKUP_NAME = '", "';")}$`),
-    'stack/mcp/data-root.mts': new RegExp(`^${exactLine("export const ROOT_ENTRIES = Object.freeze(['docs', VARIABLES_FILE, OLD_VARIABLES_FILE, '", "', 'workspace.json', 'workspace', 'state', 'statistics', ...SECRET_FILES]);")}$`),
 };
 const OLD_VARIABLES_BACKUP = new RegExp(`${DOT_OLD}\\.bak(?:\\.\\d+)?(?!\\w)`, 'g');
-const COMMENT_LINE = /^\s*(?:\/\/|\*|#)/;
+const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/;
 export function lintOldVariablesName(files: TextFile[]): string[]
 {
     const out: string[] = [];

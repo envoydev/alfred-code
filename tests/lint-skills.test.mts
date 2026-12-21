@@ -1621,9 +1621,8 @@ test('check 74: each exemption holds only in its home file and full line shape',
     assert.strictEqual(of('scripts/install/x.mts', "const OLD_VARIABLES_NAME = /(^|[^\\w.])\\.variables\\b/;\n").length, 1, 'the own-pattern lines belong to checks-4.mts');
     assert.strictEqual(of('scripts/install/x.mts', "const bak = '.variables.bak';\n").length, 1, 'the backup literal is judged away from its homes');
     const entries = "export const ROOT_ENTRIES = Object.freeze(['docs', VARIABLES_FILE, OLD_VARIABLES_FILE, '.variables.bak', 'workspace.json', 'workspace', 'state', 'statistics', ...SECRET_FILES]);\n";
-    assert.deepStrictEqual(of('stack/mcp/data-root.mts', entries), [], 'ROOT_ENTRIES is at home in data-root.mts');
-    assert.strictEqual(of('scripts/install/x.mts', entries).length, 1, 'and nowhere else');
-    assert.strictEqual(of('stack/mcp/data-root.mts', entries.replace("'workspace.json'", "'workspace.json', '.variables'")).length, 1, 'the full line shape: a stray name on the home line is judged');
+    assert.strictEqual(of('stack/mcp/data-root.mts', entries).length, 1, 'data-root.mts has no home exemption: it reads BACKUP_NAME');
+    assert.deepStrictEqual(of('stack/mcp/data-root.mts', entries.replace("'.variables.bak'", 'BACKUP_NAME')), [], 'the constant, not the literal, stands there');
     assert.strictEqual(of('scripts/install/variables-convert.mts', "export const BACKUP_NAME = '.variables.bak'; const f = '.variables';\n").length, 1, 'the constant line shape is exact');
     assert.strictEqual(of('scripts/install/variables-convert.mts', "const other = '.variables.bak';\n").length, 1, 'any other backup line of the home file is judged');
 });
@@ -1643,6 +1642,10 @@ test('check 74: a backup name hides nothing on a code line, and a comment line m
     assert.strictEqual(of(' * the first of .variables.bak, .variables.bak.1 that does not exist\n'), 0, 'a backup-only block comment line');
     assert.strictEqual(of('// the update renames .variables to .variables.bak\n'), 1, 'a comment that also names the old file');
     assert.strictEqual(of("const f = 1; // keeps .variables.bak\n"), 1, 'a trailing comment on a code line is code');
+    assert.strictEqual(of("class A { #bak = '.variables.bak'; }\n"), 1, 'a private field on a class line is code');
+    assert.strictEqual(of("  #bak = '.variables.bak';\n"), 1, 'a line that opens with # is a private field in these file kinds, not a comment');
+    assert.strictEqual(of('/* keeps .variables.bak */\n'), 0, 'a block comment opener is a comment');
+    assert.strictEqual(of('  /** the .variables.bak name */\n'), 0, 'a doc comment opener is a comment');
 });
 
 test('check 74: checks-4.mts holds no exemption - its own source lints clean and any stray name there is judged', () => {
