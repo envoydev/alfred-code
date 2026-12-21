@@ -1,5 +1,6 @@
 // Cursor rule files, Task 1: the .mdc text of a store rule (install/cursor-rules/text.mts) and the marker on the hook side.
 // Task 2: the `cursor-rules:` stamp record (stamp-write.mts, stamp-read.mts).
+// Task 3: the ownership plan, picked column (plan.mts).
 import test from 'node:test';
 import assert from 'node:assert';
 import fs from 'node:fs';
@@ -10,7 +11,9 @@ import { RULE_MARKER, hasMarker, descriptionOf } from '../stack/hooks/rules-sess
 import * as nativeConstants from '../scripts/install/native-rules-constants.mts';
 import * as hookSide from '../stack/hooks/rules-session-read.mts';
 import { renderStamp, readCursorRules } from '../scripts/install/stamp-command.mts';
-import { RECORD_KEY } from '../scripts/install/cursor-rules/constants.mts';
+import { RECORD_KEY, REMOVED_WHY } from '../scripts/install/cursor-rules/constants.mts';
+import { cursorRulePlan, isStackCopy, sha256 } from '../scripts/install/cursor-rules/plan.mts';
+import type { FileState, Facts, Verdict } from '../scripts/install/cursor-rules/types.mts';
 
 const PATH_RAW = '---\npaths: ["**/*.ts", "**/*.tsx"]\n---\n\n# TS\n\nBody.\n';
 const PATH_MDC = `---\ndescription: "alfred-code rule typescript-conventions"\nglobs: **/*.ts, **/*.tsx\nalwaysApply: false\n---\n${RULE_MARKER}\n# TS\n\nBody.\n`;
@@ -208,4 +211,111 @@ test('stamp: readCursorRules builds a record with no prototype', () =>
         assert.strictEqual(Object.getPrototypeOf(readCursorRules(null)), null);
     }
     finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+// Task 3: the ownership plan, picked column (install/cursor-rules/plan.mts).
+const PLAN_RAW = '---\npaths: ["**/*.ts"]\n---\n\n# TS\n\nBody.\n';
+const WANT = mdcText(PLAN_RAW, 'ts') as string;
+const MOVED = mdcText(PLAN_RAW.replace('Body.', 'Moved body.'), 'ts') as string;
+const picked = (facts: Partial<Facts>): Verdict => cursorRulePlan({ mode: 'picked', state: { kind: 'absent' }, recorded: undefined, held: true, want: WANT, tracked: false, ...facts });
+const fileOf = (text: string): FileState => ({ kind: 'file', text });
+
+test('plan picked: a tracked file at local scope drops the record and leaves the file', () =>
+{
+    assert.deepStrictEqual(picked({ tracked: true, state: fileOf(WANT), recorded: sha256(WANT) }), { action: 'drop' });
+    assert.deepStrictEqual(picked({ tracked: true, state: fileOf(WANT), recorded: undefined }), { action: 'drop' });
+    assert.deepStrictEqual(picked({ tracked: true }), { action: 'drop' });
+});
+
+test('plan picked: an unreadable file is kept and reported', () =>
+{
+    assert.deepStrictEqual(picked({ state: { kind: 'unreadable' }, recorded: sha256(WANT) }), { action: 'unread' });
+});
+
+test('plan picked: a link or another kind at the name is told and its record dropped', () =>
+{
+    assert.deepStrictEqual(picked({ state: { kind: 'link' } }), { action: 'tell', dropRecord: true });
+    assert.deepStrictEqual(picked({ state: { kind: 'other' }, recorded: H1 }), { action: 'tell', dropRecord: true });
+});
+
+test('plan picked: absent and held writes fresh', () =>
+{
+    assert.deepStrictEqual(picked({}), { action: 'write', text: WANT, fresh: true });
+    assert.deepStrictEqual(picked({ recorded: sha256(WANT) }), { action: 'write', text: WANT, fresh: true });
+});
+
+test('plan picked: absent, recorded and not held drops the record', () =>
+{
+    assert.deepStrictEqual(picked({ held: false, want: undefined, recorded: H1 }), { action: 'drop' });
+    assert.deepStrictEqual(picked({ want: null, recorded: H1 }), { action: 'drop' });
+});
+
+test('plan picked: absent with no record and nothing to write does nothing', () =>
+{
+    assert.deepStrictEqual(picked({ held: false, want: undefined }), { action: 'none' });
+    assert.deepStrictEqual(picked({ want: null }), { action: 'none' });
+});
+
+test('plan picked: an unmarked file is the user\'s own, told with its record dropped', () =>
+{
+    assert.deepStrictEqual(picked({ state: fileOf('# mine\n') }), { action: 'tell', dropRecord: true });
+    assert.deepStrictEqual(picked({ state: fileOf('# mine\n'), recorded: H1 }), { action: 'tell', dropRecord: true });
+});
+
+test('plan picked: marked, bytes differ from both the record and this run\'s text is told', () =>
+{
+    const edited = `${WANT}extra line\n`;
+    assert.deepStrictEqual(picked({ state: fileOf(edited), recorded: sha256(WANT) }), { action: 'tell', dropRecord: false });
+    assert.deepStrictEqual(picked({ state: fileOf(edited), recorded: undefined }), { action: 'tell', dropRecord: false });
+});
+
+test('plan picked: the stack\'s copy of a rule no longer held is removed', () =>
+{
+    assert.deepStrictEqual(picked({ held: false, want: undefined, state: fileOf(WANT), recorded: sha256(WANT) }), { action: 'remove', why: REMOVED_WHY.unpicked });
+});
+
+test('plan picked: a comma pattern removes the stack\'s copy', () =>
+{
+    assert.deepStrictEqual(picked({ want: null, state: fileOf(WANT), recorded: sha256(WANT) }), { action: 'remove', why: REMOVED_WHY.comma });
+});
+
+test('plan picked: the same text with its record is kept', () =>
+{
+    assert.deepStrictEqual(picked({ state: fileOf(WANT), recorded: sha256(WANT) }), { action: 'keep' });
+});
+
+test('plan picked: marked, no record, bytes equal claims', () =>
+{
+    assert.deepStrictEqual(picked({ state: fileOf(WANT), recorded: undefined }), { action: 'claim' });
+});
+
+test('plan picked: recorded hash stale, bytes equal this run\'s text claims', () =>
+{
+    assert.deepStrictEqual(picked({ state: fileOf(WANT), recorded: sha256(MOVED) }), { action: 'claim' });
+});
+
+test('plan picked: the stack\'s copy whose store text moved is rewritten', () =>
+{
+    assert.deepStrictEqual(picked({ state: fileOf(MOVED), recorded: sha256(MOVED) }), { action: 'write', text: WANT, fresh: false });
+});
+
+test('plan picked: a stale record with a user edit is not the stack\'s', () =>
+{
+    assert.deepStrictEqual(picked({ state: fileOf(`${MOVED}x`), recorded: sha256(MOVED) }), { action: 'tell', dropRecord: false });
+});
+
+test('plan: isStackCopy needs the marker, then the record or the new text', () =>
+{
+    assert.strictEqual(isStackCopy(WANT, sha256(WANT), undefined), true);
+    assert.strictEqual(isStackCopy(WANT, undefined, WANT), true);
+    assert.strictEqual(isStackCopy(WANT, undefined, undefined), false);
+    assert.strictEqual(isStackCopy(WANT, undefined, null), false);
+    assert.strictEqual(isStackCopy(WANT.replace(`${RULE_MARKER}\n`, ''), undefined, WANT.replace(`${RULE_MARKER}\n`, '')), false);
+    assert.strictEqual(sha256('abc'), 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+});
+
+test('plan: unpicked and uninstall return none until Task 7', () =>
+{
+    assert.deepStrictEqual(cursorRulePlan({ mode: 'unpicked', state: fileOf(WANT), recorded: sha256(WANT), held: true, want: WANT, tracked: false }), { action: 'none' });
+    assert.deepStrictEqual(cursorRulePlan({ mode: 'uninstall', state: fileOf(WANT), recorded: sha256(WANT), held: false, want: undefined, tracked: false }), { action: 'none' });
 });
