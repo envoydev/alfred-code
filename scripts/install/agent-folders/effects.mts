@@ -112,8 +112,8 @@ export function apply({ projectRoot, claudeDir, scope, log, rt, told = [], creat
         const dir = folderDir(projectRoot, claudeDir, folder);
         const file = path.join(dir, IGNORE_FILE);
         const linked = linkedAt({ folder, dir, file });
-        // A link told once is forgotten when the link is gone, so a link put back is named again.
-        if (linked === null) { toldNow.delete(linkEntry(folder)); toldNow.delete(linkEntry(`${folder}/${IGNORE_FILE}`)); }
+        // A link told once is forgotten when it is gone or the link moved to the other path, so a link put back is named again.
+        for (const at of [folder, `${folder}/${IGNORE_FILE}`]) if (at !== linked) toldNow.delete(linkEntry(at));
         const read = linked === null ? readText(file) : { ok: true as const, text: null };
         if (!read.ok)
         {

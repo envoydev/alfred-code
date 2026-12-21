@@ -137,8 +137,9 @@ test('sync: a link at .cursor writes nothing through it', POSIX, (t) =>
     assert.deepStrictEqual(env.lines, []);
 });
 
-// With Cursor left out the 'session start sends the text' line is wrong, and the agent-folder pass names the link: this pass says nothing.
-test('sync unpicked: a link at .cursor or .cursor/rules is left quietly, with no line and no told entry', POSIX, (t) =>
+// With Cursor left out the 'session start sends the text' line is wrong. A non-empty record means copies of the stack's stay behind the
+// link, so that is said once, in its own words - except for a link at `.cursor` the agent-folder pass already named (its `link:.cursor` entry).
+test('sync unpicked: a link at .cursor or .cursor/rules with copies recorded says once that they stay', POSIX, (t) =>
 {
     for (const at of ['.cursor', '.cursor/rules'])
     {
@@ -148,11 +149,30 @@ test('sync unpicked: a link at .cursor or .cursor/rules is left quietly, with no
         if (at === '.cursor/rules') fs.mkdirSync(path.join(env.project, '.cursor'));
         fs.symlinkSync(target, path.join(env.project, ...at.split('/')));
         const result = env.run({ mode: 'unpicked', record: { ts: OTHER_HASH } });
-        assert.deepStrictEqual(env.lines, [], at);
-        assert.deepStrictEqual(result.told, [], at);
+        assert.strictEqual(env.lines.length, 1, at);
+        assert.match(env.lines[0] ?? '', new RegExp(`${at} is a link - the stack's Cursor rule copies behind it stay; nothing is removed through it`), at);
+        assert.doesNotMatch(env.lines[0] ?? '', /session start/, at);
+        assert.deepStrictEqual(result.told, ['cursor-rules:link'], at);
         assert.deepStrictEqual({ ...result.record }, { ts: OTHER_HASH }, at);
         assert.deepStrictEqual(fs.readdirSync(target), [], at);
+        env.lines.length = 0;
+        env.run({ mode: 'unpicked', record: { ts: OTHER_HASH }, told: result.told });
+        assert.deepStrictEqual(env.lines, [], `${at}: said once`);
     }
+});
+
+test('sync unpicked: a link at .cursor the agent-folder pass named, or with no record, adds no line', POSIX, (t) =>
+{
+    const env = setup(t);
+    const target = path.join(env.dir, 'elsewhere');
+    fs.mkdirSync(target);
+    fs.symlinkSync(target, path.join(env.project, '.cursor'));
+    const named = env.run({ mode: 'unpicked', record: { ts: OTHER_HASH }, told: ['link:.cursor'] });
+    assert.deepStrictEqual(env.lines, [], 'the agent-folder line names this link');
+    assert.deepStrictEqual(named.told, ['link:.cursor']);
+    const empty = env.run({ mode: 'unpicked' });
+    assert.deepStrictEqual(env.lines, [], 'no copies recorded, nothing stays behind');
+    assert.deepStrictEqual(empty.told, []);
 });
 
 test('sync: a link at .cursor/rules writes nothing through it', POSIX, (t) =>

@@ -108,6 +108,7 @@ export const LOG = {
     removed: (name: string, why: string): string => `cursor rule removed: ${FILE_PATH(name)} - ${why}`,
     kept: (name: string, why: string): string => `  !! cursor rule kept, yours: ${FILE_PATH(name)} - ${why}`,
     link: (at: string): string => `  !! ${at} is a link - no Cursor rule file is written through it; the session start sends the rules' text`,
+    linkUnpicked: (at: string): string => `  !! ${at} is a link - the stack's Cursor rule copies behind it stay; nothing is removed through it`,
     badName: (name: string): string => `  !! cursor rule skipped: ${JSON.stringify(name)} is not a plain rule name`,
     unread: (name: string): string => `  !! cursor rule left: ${FILE_PATH(name)} - it could not be read; nothing changed`,
     storeUnread: (name: string): string => `  !! cursor rule left: ${FILE_PATH(name)} - its store rule could not be read; nothing changed`,

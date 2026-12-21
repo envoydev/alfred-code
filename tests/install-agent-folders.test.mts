@@ -531,6 +531,29 @@ test('apply: dropping Cursor over a linked .cursor/.gitignore names the link and
     const again = run(root, { cursor: false, created: ['.cursor'], told: gone.toldTracked });
     assert.strictEqual(again.lines.filter((l) => l.includes('.cursor/.gitignore is a link - left alone')).length, 1, again.lines.join('\n'));
 });
+test('apply: .cursor moving between a link and a real folder with a linked .gitignore drops the other path\'s told entry', { skip: process.platform === 'win32' }, () =>
+{
+    const root = project();
+    fs.mkdirSync(path.join(root, 'elsewhere'));
+    put(root, 'elsewhere/theirs', CURSOR_VERSIONING_IGNORE);
+    const cursor = path.join(root, '.cursor');
+    fs.symlinkSync(path.join(root, 'elsewhere'), cursor);
+    const asLink = run(root, { cursor: false, created: ['.cursor'] });
+    assert.deepStrictEqual(asLink.toldTracked.filter((e) => e.startsWith('link:')), ['link:.cursor']);
+    // The link becomes a real folder holding a linked .gitignore: the old entry goes and the new path is named.
+    fs.rmSync(cursor);
+    fs.mkdirSync(cursor);
+    fs.symlinkSync(path.join(root, 'elsewhere', 'theirs'), path.join(cursor, '.gitignore'));
+    const asFile = run(root, { cursor: false, created: ['.cursor'], told: asLink.toldTracked });
+    assert.deepStrictEqual(asFile.toldTracked.filter((e) => e.startsWith('link:')), ['link:.cursor/.gitignore']);
+    assert.strictEqual(asFile.lines.filter((l) => l.includes('.cursor/.gitignore is a link - left alone')).length, 1, asFile.lines.join('\n'));
+    // And back: the folder's entry goes, and the link is named again.
+    fs.rmSync(cursor, { recursive: true });
+    fs.symlinkSync(path.join(root, 'elsewhere'), cursor);
+    const back = run(root, { cursor: false, created: ['.cursor'], told: asFile.toldTracked });
+    assert.deepStrictEqual(back.toldTracked.filter((e) => e.startsWith('link:')), ['link:.cursor']);
+    assert.strictEqual(back.lines.filter((l) => l.includes('.cursor is a link - left alone')).length, 1, back.lines.join('\n'));
+});
 test('apply: the link line comes on the second pass when the first could not read the versioning, and only once', { skip: process.platform === 'win32' }, () =>
 {
     const root = project();

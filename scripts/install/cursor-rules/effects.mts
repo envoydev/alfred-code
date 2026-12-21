@@ -6,7 +6,7 @@ import path from 'node:path';
 import * as rulesSession from '../../../stack/hooks/rules-session-command.mts';
 import { CURSOR_RULES_DIR, CURSOR_RULE_EXT } from '../../../stack/hooks/rules-session-read.mts';
 import { realKey, realOf } from '../workspace-record.mts';
-import { keptLine } from '../agent-folders/constants.mts';
+import { keptLine, linkEntry } from '../agent-folders/constants.mts';
 import { ACTION, FILE_KIND, FILE_PATH, FOLDER_CURSOR, FOLDER_RULES, LOG, MODE, REMOVED_WHY, TEMP_SUFFIX, TOLD, WHY_KEPT } from './constants.mts';
 import { forget, holdsOthersFiles, isInside, isTracked, look, reasonOf, removeMadeFolder, rulesInsideProject, stateOf, unlinkFile, whyKept } from './disk.mts';
 import { cursorRulePlan, isPlainName, isStackCopy, sha256 } from './plan.mts';
@@ -172,6 +172,17 @@ function removeMadeFolders(pass: Pass): void
     }
 }
 
+// A link on the way, told once. Picked: the rules' text keeps coming from the session start. Unpicked, that line would be wrong; the
+// copies recorded behind the link stay, and that is said only where copies are recorded and the agent-folder pass has not named
+// this link (its `link:.cursor` told entry, which it adds when it drops a recorded `.cursor` that is a link).
+function tellLink(pass: Pass, entry: string): void
+{
+    const { input, out } = pass;
+    if (input.mode !== MODE.unpicked) { tellOnce(out.told, TOLD.link, LOG.link(entry), input.log); return; }
+    if (Object.keys(input.record).length === 0 || (entry === FOLDER_CURSOR && input.told.includes(linkEntry(FOLDER_CURSOR)))) return;
+    tellOnce(out.told, TOLD.link, LOG.linkUnpicked(entry), input.log);
+}
+
 // The folders on the way: ok, a link (told once, nothing changes), or unusable (one line, nothing changes).
 function checkFolders(pass: Pass): boolean
 {
@@ -181,8 +192,7 @@ function checkFolders(pass: Pass): boolean
         const seen = look(at);
         if ('error' in seen) { input.log(LOG.badFolder(entry, seen.error)); return false; }
         if (seen.stats === null) break;
-        // Unpicked, the line would say the session start sends the text, which is wrong with Cursor left out; the agent-folder pass names the link.
-        if (seen.stats.isSymbolicLink()) { if (input.mode !== MODE.unpicked) tellOnce(out.told, TOLD.link, LOG.link(entry), input.log); return false; }
+        if (seen.stats.isSymbolicLink()) { tellLink(pass, entry); return false; }
         if (!seen.stats.isDirectory()) { input.log(LOG.badFolder(entry, WHY_KEPT.other)); return false; }
         pass.have[key] = true;
     }
