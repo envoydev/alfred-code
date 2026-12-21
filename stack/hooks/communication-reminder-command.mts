@@ -58,7 +58,7 @@ const BUDGET = 900; // soft: ~3 sentences plus points, the rule's own shape
 // in the transcript each turn - ~22.5K chars over a 30-turn session).
 const BUDGET_TEXT =
         `Answer budget (alfred-interaction.md): at most ${BUDGET} characters of prose, near 150 words, bullets count; lead with 3 sentences or fewer, a short reply too, result first; answer only what was asked - no unasked size, risks or other ways; a result, cause or recommendation's first sentence carries its label: (high confidence), (medium confidence - <what is not verified>) or (low confidence - <why>); fit it before sending. ` +
-        `Code, tables and command output are exempt. A list of items is a table, one short row each. A question gets an answer, not the work. So does a discussion - an idea, an opinion or thinking aloud - with at most read-only checks. It binds replies to the user only, never code, code comments, tickets or dev-log data. Only THIS message's depth words lift it (in detail / walk me ` +
+        `Code, tables and command output are exempt. A list of items is a table, one short row each. A question gets an answer, not the work. So does a discussion - an idea, an opinion, an observation or thinking aloud - with at most read-only checks. It binds replies to the user only, never code, code comments, tickets or dev-log data. Only THIS message's depth words lift it (in detail / walk me ` +
         `through / step by step / teach me / ELI5 / write a plan, or the same ask in any language), and an entry of the user's personal preferences doc sets it. Single dashes and single quotes, an ` +
         `AskUserQuestion's text included.`;
 // One MEASUREMENT row in the hook-blocks ledger (a `mode`, so the analyzer reads a probe, never a

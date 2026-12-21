@@ -91,11 +91,11 @@ test('UserPromptSubmit injects the answer budget as additionalContext', () => {
     assert.strictEqual(ctx.split('A list of items is a table').length, 2, 'one copy');
     // 2026-11-22 (the user's ruling): a question gets the answer, never the work; the rule holds the rest.
     assert.ok(ctx.includes('A list of items is a table, one short row each. A question gets an answer, not the work.'), 'the question clause rides every prompt');
-    assert.ok(ctx.includes('A question gets an answer, not the work. So does a discussion - an idea, an opinion or thinking aloud - with at most read-only checks.'), 'the discussion clause rides every prompt');
+    assert.ok(ctx.includes('A question gets an answer, not the work. So does a discussion - an idea, an opinion, an observation or thinking aloud - with at most read-only checks.'), 'the discussion clause rides every prompt');
     const rule = fs.readFileSync(path.join(import.meta.dirname, '..', 'stack', 'rules', 'alfred-interaction.md'), 'utf8');
-    for (const clause of ['A question or a discussion (an idea, opinion, thinking aloud) gets an answer, not the work**', 'a request in question form (\'can you fix X?\') is a request', 'Make no edit, commit, sync or push, and dispatch no agent that edits',
-        'Start work only on the user\'s word', 'Name a fix in one line at most', 'Under auto-run, answer a mid-run question as above, then go on with the work.',
-        'If unsure, it is a discussion.'])
+    for (const clause of ['A question or a discussion (an idea, opinion, observation, thinking aloud) gets an answer, not the work**', 'Make no edit, commit, sync or push, and dispatch no agent that edits',
+        'Start work only on the user\'s word', 'Name a fix in one line at most', 'Under auto-run, answer either mid-run, then go on with the work.',
+        'if unsure, it is a discussion.', 'A request names an act (\'add X\', \'can you fix X?\')'])
         assert.ok(rule.includes(clause), `the rule carries: ${clause}`);
     // Ruling S9 (the user's, 2026-10-20): 'step by step' lifts the budget like the other depth words.
     assert.match(ctx, /\(in detail \/ walk me through \/ step by step \/ teach me \/ ELI5 \/ write a plan, or the same ask in any language\)/, 'the lift list names step by step');
