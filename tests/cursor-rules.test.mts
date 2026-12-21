@@ -1,10 +1,16 @@
 // Cursor rule files, Task 1: the .mdc text of a store rule (install/cursor-rules/text.mts) and the marker on the hook side.
+// Task 2: the `cursor-rules:` stamp record (stamp-write.mts, stamp-read.mts).
 import test from 'node:test';
 import assert from 'node:assert';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { mdcText } from '../scripts/install/cursor-rules/text.mts';
 import { RULE_MARKER, hasMarker, descriptionOf } from '../stack/hooks/rules-session-read.mts';
 import * as nativeConstants from '../scripts/install/native-rules-constants.mts';
 import * as hookSide from '../stack/hooks/rules-session-read.mts';
+import { renderStamp, readCursorRules } from '../scripts/install/stamp-command.mts';
+import { RECORD_KEY } from '../scripts/install/cursor-rules/constants.mts';
 
 const PATH_RAW = '---\npaths: ["**/*.ts", "**/*.tsx"]\n---\n\n# TS\n\nBody.\n';
 const PATH_MDC = `---\ndescription: "alfred-code rule typescript-conventions"\nglobs: **/*.ts, **/*.tsx\nalwaysApply: false\n---\n${RULE_MARKER}\n# TS\n\nBody.\n`;
@@ -123,4 +129,43 @@ test('marker: native-rules-constants still exports the same marker and fence', (
     assert.strictEqual(nativeConstants.FRONTMATTER_FENCE, hookSide.FRONTMATTER_FENCE);
     assert.deepStrictEqual([...hookSide.CURSOR_RULES_DIR], ['.cursor', 'rules']);
     assert.strictEqual(hookSide.CURSOR_RULE_EXT, '.mdc');
+});
+
+const H1 = 'a'.repeat(64);
+const H2 = '0123456789abcdef'.repeat(4);
+const stampFields = (extra: Record<string, unknown>) => ({
+    repoUrl: 'https://example.invalid/repo', ref: 'main', sha: 'abc', version: '1.0.0', installed: '2026-12-21T00:00:00Z', action: 'install', scope: 'project',
+    hooks: [], alwaysRules: [], ...extra,
+}) as unknown as Parameters<typeof renderStamp>[0];
+
+test('stamp: renderStamp writes cursor-rules sorted after created-dirs', () =>
+{
+    const lines = renderStamp(stampFields({ createdDirs: ['.cursor'], cursorRules: { b: H1, a: H2 } })).split('\n');
+    const at = lines.indexOf(`${RECORD_KEY}: a=${H2},b=${H1}`);
+    assert.ok(at > 0);
+    assert.strictEqual(lines[at - 1], 'created-dirs: .cursor');
+});
+
+test('stamp: no record, no line', () =>
+{
+    assert.ok(!renderStamp(stampFields({ cursorRules: {} })).split('\n').some((l) => l.startsWith('cursor-rules:')));
+    assert.ok(!renderStamp(stampFields({})).split('\n').some((l) => l.startsWith('cursor-rules:')));
+});
+
+test('stamp: readCursorRules drops a bad name and a bad hash', () =>
+{
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cursor-stamp-'));
+    try
+    {
+        const file = path.join(dir, 'stamp');
+        fs.writeFileSync(file, `source: x\ncursor-rules: ok=${H2},../x=${H2},y=zz,Up=${H1.toUpperCase()}\n`);
+        assert.deepStrictEqual(readCursorRules(file), { ok: H2 });
+        assert.deepStrictEqual(readCursorRules(path.join(dir, 'absent')), {});
+    }
+    finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('stamp: readCursorRules of no stamp is {}', () =>
+{
+    assert.deepStrictEqual(readCursorRules(null), {});
 });

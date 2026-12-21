@@ -230,6 +230,24 @@ export const readAnsweredEnv = recordReader('answered-env');
 export const readToldTracked = recordReader('told-tracked');
 export const readCreatedDirs = recordReader('created-dirs');
 
+// `cursor-rules: <name>=<hash>,...` - the `.mdc` files the stack wrote. {} with no stamp or no line. A stamp is project text and
+// a name reaches a path join and a removal, so an entry whose name fails `validItemName` or whose hash is not 64 lowercase hex is dropped.
+export function readCursorRules(file: string | null): Record<string, string>
+{
+    const text = stampText(file);
+    const found: Record<string, string> = {};
+    if (text === null) return found;
+    const m = /^cursor-rules: *(.*?) *$/m.exec(text);
+    for (const entry of m ? (m[1] ?? '').split(',') : [])
+    {
+        const cut = entry.indexOf('=');
+        const name = entry.slice(0, Math.max(cut, 0)).trim();
+        const hash = entry.slice(cut + 1).trim();
+        if (cut > 0 && validItemName(name) && /^[0-9a-f]{64}$/.test(hash)) found[name] = hash;
+    }
+    return found;
+}
+
 // The instruction file's name the user answered (`instructions-file: agents|claude`) - '' with no stamp, no line or a
 // garbage one: an install from 2.9.0 or earlier was never asked, so its first update asks (seeds.instructionsFileLine).
 export function readInstructionsAnswer(file: string | null)

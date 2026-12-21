@@ -44,6 +44,7 @@ export type StampFields = {
   links?: LinkRow[] | undefined,
   memberPicks?: string[] | undefined,
   keptOnly?: string[] | undefined,
+  cursorRules?: Record<string, string> | undefined,
 };
 /** What writeStamp takes: the fields renderStamp lays out, in the shape the installer holds them. */
 export type WriteStampOptions = {
@@ -75,6 +76,7 @@ export type WriteStampOptions = {
   links?: LinkRow[] | undefined,
   memberPicks?: string[] | undefined,
   keptOnly?: string[] | undefined,
+  cursorRules?: Record<string, string> | undefined,
   version?: string | undefined,
   now?: Date | undefined,
   log?: ((line: string) => void) | undefined,

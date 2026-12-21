@@ -85,7 +85,7 @@ import { installScope, recordCheckout, markInitialised, readInitialised, install
 export { validItemName, shippedHooks, installedAlways } from './stamp-items.mts';
 export { valueHash, entryHash, ACCOUNT_KEYS, validServerName, emptyLedger, settingsLine, renderLedger, readLedger } from './stamp-ledger.mts';
 export { renderStamp, stampPath, stampFiles, writeStamp } from './stamp-write.mts';
-export { readPicked, readOwnPicks, linksValue, readLinks, readMemberPicks, readKeptOnly, readOwnEnv, readInstructionsBoth, readJoinPrune, markLine, readStampScope, readLibrary, readInstalledAt, readVersion, readHooksRoute, readSeatsRoute, readStoodDown, readToolIgnores, readMcpDenied, readDataLines, readMemoryLift, readUntrackTold, readAnsweredEnv, readToldTracked, readCreatedDirs, readInstructionsAnswer, readInstructionsFile } from './stamp-read.mts';
+export { readPicked, readOwnPicks, linksValue, readLinks, readMemberPicks, readKeptOnly, readOwnEnv, readInstructionsBoth, readJoinPrune, markLine, readStampScope, readLibrary, readInstalledAt, readVersion, readHooksRoute, readSeatsRoute, readStoodDown, readToolIgnores, readMcpDenied, readDataLines, readMemoryLift, readUntrackTold, readAnsweredEnv, readToldTracked, readCreatedDirs, readCursorRules, readInstructionsAnswer, readInstructionsFile } from './stamp-read.mts';
 export { markHooksRoute, initialisedValue, accountDir, worktreeMain, legacySignature, legacyUnstamped, installState, installScope, markInitialised } from './stamp-install.mts';
 export type { DenyRow, HookRow, Ledger, LedgerRead, StoodDown, LinkRow, StampSource, WriteStampOptions } from './stamp-types.mts';
 

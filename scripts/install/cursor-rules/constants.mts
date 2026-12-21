@@ -8,3 +8,6 @@ export const GLOB_JOIN = ', ';
 export const GLOB_SEPARATOR = ',';
 
 export const BOM = '\ufeff';
+
+// The stamp line that records each `.mdc` file the stack wrote: `cursor-rules: <name>=<sha256 hex>,...`.
+export const RECORD_KEY = 'cursor-rules';

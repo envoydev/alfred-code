@@ -406,6 +406,7 @@ export function layersAndStamp(ctx: InstallerContext): void
         answeredEnv: Array.isArray(layerCtx.answeredEnv) ? layerCtx.answeredEnv : stampLayer.readAnsweredEnv(ctx.stampFile),
         toldTracked: ctx.agentsAsked ? [...new Set([...layerCtx.agentRecord.toldTracked, AGENTS_ASKED])].sort() : layerCtx.agentRecord.toldTracked,
         createdDirs: layerCtx.agentRecord.createdDirs,
+        cursorRules: layerCtx.cursorRules ?? stampLayer.readCursorRules(ctx.stampFile),
     });
     // W1: after the stamp, which this run writes whole from its own ledger - a row dropped before it would come back.
     // A variables.json git tracks that this run does not write (variablesStep: a local-scope run) is the team's: each equal
