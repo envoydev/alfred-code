@@ -82,16 +82,18 @@ function writeNativeRules(ctx: Ctx): void
 
 // Cursor rule files: where the saved Agents value names cursor, each rule the project holds is also a marked `.mdc` file in
 // `.cursor/rules`, which Cursor loads itself. Run after the settings write, since that is where `--agents` is saved. A key never
-// saved (`default - both`) is no pick. The stamp's record, told and created lists are written back whatever changed, and a record
+// saved (`default - both`) skips the pass. The stamp's record, told and created lists are written back whatever changed, and a record
 // with every copy gone is `{}`, so the stamp carry never keeps a stale one.
 function writeCursorRules(ctx: Ctx, refused: boolean): void
 {
     if (ctx.args.printPlan || ctx.args.action === 'uninstall') return;
     if (ctx.agents.source === AGENTS_FLAG_SOURCE && refused) return ctx.log(CURSOR_LOG.notSaved);
-    const picked = ctx.agents.cursor && ctx.agents.source !== AGENTS_DEFAULT_SOURCE;
+    // A key never saved is no pick and no un-pick: the pass is skipped, the stamp's record and the told entries are carried as they are.
+    if (ctx.agents.source === AGENTS_DEFAULT_SOURCE) return;
+    const picked = ctx.agents.cursor;
     const done = syncCursorRules({ projectRoot: ctx.projectRoot, mode: picked ? CURSOR_MODE.picked : CURSOR_MODE.unpicked, rules: heldRules(ctx.projectRoot, ctx.env),
         record: ctx.cursorRules ?? stampLayer.readCursorRules(ctx.stampFile), told: ctx.agentRecord.toldTracked, created: ctx.agentRecord.createdDirs,
-        tracked: cursorTracked(ctx.projectRoot, ctx.rt, ctx.args.scope), log: ctx.log });
+        tracked: cursorTracked(ctx.projectRoot, ctx.rt, ctx.args.scope, !picked), log: ctx.log });
     ctx.cursorRules = done.record;
     ctx.agentRecord = { ...ctx.agentRecord, toldTracked: done.told.sort(), createdDirs: done.created.sort() };
     const exclude = { projectRoot: ctx.projectRoot, rt: ctx.rt, log: ctx.log };

@@ -88,6 +88,43 @@ test('install: no --agents (key unset) writes none', POSIX_ONLY, () =>
     assert.strictEqual(lineOf(r.result.stamp, 'cursor-rules'), null);
 });
 
+// Review I1: a key never saved (`default - both`) is no pick and no un-pick, so the pass skips and changes no file.
+test('install: an update with the Agents key stripped leaves committed copies at project scope', POSIX_ONLY, () =>
+{
+    const r = run(['install', 'update'], { args: [[...BOTH, '--scope', 'project'], (repo: string) =>
+    {
+        git(repo, 'add', '-f', '.cursor');
+        git(repo, 'commit', '-qm', 'team copies');
+        const held = path.join(repo, '.alfred', 'variables.json');
+        const data = JSON.parse(fs.readFileSync(held, 'utf8')) as Record<string, unknown>;
+        assert.ok('Agents' in data);
+        delete data.Agents;
+        fs.writeFileSync(held, `${JSON.stringify(data, null, 2)}\n`);
+        return ['--installed-only', '--scope', 'project'];
+    }] });
+    const [first, second] = r.steps as Seen[];
+    assert.ok(Object.keys((first as Seen).mdc).length >= 7);
+    assert.match(r.outs[1] as string, /^agents: claude,cursor \(default - both\)$/m);
+    assert.deepStrictEqual((second as Seen).mdc, (first as Seen).mdc);
+    assert.strictEqual((second as Seen).porcelain, '');
+    assert.strictEqual(lineOf((second as Seen).stamp, 'cursor-rules'), lineOf((first as Seen).stamp, 'cursor-rules'));
+    assert.deepStrictEqual(cursorLines(r.outs[1] as string), []);
+});
+
+test('install: dropping Cursor at project scope leaves a committed copy and removes the rest', POSIX_ONLY, () =>
+{
+    const r = run(['install', 'update'], { args: [[...BOTH, '--scope', 'project'], (repo: string) =>
+    {
+        git(repo, 'add', '-f', '.cursor/rules/markdown-docs.mdc');
+        git(repo, 'commit', '-qm', 'team copy');
+        return ['--installed-only', '--scope', 'project', '--agents', 'claude'];
+    }] });
+    assert.deepStrictEqual(Object.keys(r.result.mdc), ['markdown-docs']);
+    assert.strictEqual(r.result.mdc['markdown-docs'], (r.steps[0] as Seen).mdc['markdown-docs']);
+    assert.strictEqual(lineOf(r.result.stamp, 'cursor-rules'), null);
+    assert.ok(!(r.outs[1] as string).includes('markdown-docs.mdc - Cursor is not picked'), r.outs[1]);
+});
+
 test('install: a re-run changes nothing', POSIX_ONLY, () =>
 {
     // The stamp's own action line differs between install and update, so the second update is held against the first.
@@ -386,6 +423,18 @@ test('uninstall: a tracked copy at local scope is left and only its record goes'
         git(repo, 'add', '-f', '.cursor/rules/markdown-docs.mdc');
         git(repo, 'commit', '-qm', 'tracked copy');
         return [];
+    }] });
+    assert.deepStrictEqual(Object.keys(r.result.mdc), ['markdown-docs']);
+    assert.strictEqual(r.result.mdc['markdown-docs'], (r.steps[0] as Seen).mdc['markdown-docs']);
+});
+
+test('uninstall: a committed copy at project scope is left and the rest go', POSIX_ONLY, () =>
+{
+    const r = run(['install', 'uninstall'], { args: [[...BOTH, '--scope', 'project'], (repo: string) =>
+    {
+        git(repo, 'add', '-f', '.cursor/rules/markdown-docs.mdc');
+        git(repo, 'commit', '-qm', 'team copy');
+        return ['--scope', 'project'];
     }] });
     assert.deepStrictEqual(Object.keys(r.result.mdc), ['markdown-docs']);
     assert.strictEqual(r.result.mdc['markdown-docs'], (r.steps[0] as Seen).mdc['markdown-docs']);

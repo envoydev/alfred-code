@@ -118,9 +118,10 @@ export function holdsOthersFiles(folder: string): boolean
 // Whether git tracks the file at `rel`, at local scope in a repository. Not local, or git says the folder is no repository or no work tree:
 // nothing is tracked, since nothing is excluded there. Any other outcome of either git call (no answer, a timeout, a failure for another
 // reason such as an ownership refusal, a status other than 0 or 1) counts as tracked, so the file is left alone and its record dropped.
-export function cursorTracked(projectRoot: string, rt: Runtime, scope: string): (rel: string) => boolean
+// `anyScope`: the removal columns ask at every scope, so a copy the team committed is never deleted from one developer's tree.
+export function cursorTracked(projectRoot: string, rt: Runtime, scope: string, anyScope = false): (rel: string) => boolean
 {
-    if (scope !== LOCAL_SCOPE) return () => false;
+    if (scope !== LOCAL_SCOPE && !anyScope) return () => false;
     const inside = ask(rt, projectRoot, GIT_ARGS.inside, { timeout: GIT_TIMEOUT_MS, stderr: true, env: { ...process.env, ...C_LOCALE } });
     if (!inside.ok) return inside.answered && NOT_A_REPOSITORY.test(inside.stderr) ? () => false : () => true;
     if (inside.out.trim() !== 'true') return () => false;

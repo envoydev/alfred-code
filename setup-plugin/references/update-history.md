@@ -1600,16 +1600,17 @@ it). A teammate on 3.28.0 or older reads defaults until they update, because 3.2
 `alwaysApply: true`. The file starts with the stack's marker line, so the stack can tell its own copy from yours.
 
 - Only a project whose saved `Agents` names `cursor` gets the files. The run reads that pick from its own choice, and
-  never from a default. A project with no saved `Agents` keeps today's behaviour: the session hook sends Cursor the
-  text of every rule at each session start, until someone picks Cursor once - in the update's agents ask, or in
-  `/alfred-code:configure`'s agents row.
+  never from a default. A project with no saved `Agents` keeps today's behaviour: the update writes no file and removes
+  none, and the session hook sends Cursor the text of every rule at each session start, until someone picks Cursor
+  once - in the update's agents ask, or in `/alfred-code:configure`'s agents row.
 - The session hook stops sending Cursor the text of a rule whose marked file is there, in a session opened in the
   project folder itself. A linked worktree or a subfolder gets the text of every rule, since Cursor loads only the
   `.cursor/rules` of the folder it opened. The file must be a real regular file of 65,536 bytes or less. A link, a larger file or a file you made without the marker does not count, and the hook
   sends that rule's text as before.
 - The next update writes a copy you deleted again. To drop one rule's copy, put your own file of that name in
   `.cursor/rules`: the stack keeps it and names it once. To drop all of them, set `Agents` to `["claude"]`: the next run
-  removes the stack's copies.
+  removes the stack's copies, and so does an uninstall. A copy that git tracks stays where it is at every scope, and its
+  record goes.
 - A file you edited is yours: the update keeps it and names it once. A link at `.cursor`, `.cursor/rules` or a rule file
   is left alone, and nothing is written through it.
 - A local install keeps each file out of git through `.git/info/exclude`. A file the project's own tracked install wrote

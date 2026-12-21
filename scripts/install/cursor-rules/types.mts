@@ -13,7 +13,7 @@ export type FileState =
 
 // `want`: the `.mdc` text of a held rule, null when a pattern holds a comma, undefined for a name no rule holds
 // and for a name held, but the store read failed (the plan then keeps the file and its record).
-// `tracked`: true only at local scope, when git tracks the file.
+// `tracked`: true when git tracks the file - at local scope in the picked column, at every scope in the two removal columns.
 export interface Facts
 {
     mode: Mode;
@@ -46,7 +46,7 @@ export interface SyncInput
     // The stamp's told-tracked and created-dirs, as the run holds them.
     told: string[];
     created: string[];
-    // Local scope only: git tracks the file at `rel`. `() => false` elsewhere.
+    // Git tracks the file at `rel`: local scope in the picked column, every scope in the unpicked one. `() => false` elsewhere.
     tracked: (rel: string) => boolean;
     log: (line: string) => void;
 }

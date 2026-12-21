@@ -34,7 +34,7 @@ function removalFolders(realRoot: string, cursorAt: string, rulesAt: string, log
 function removeRecorded(o: RemoveInput, rulesAt: string, out: RemoveResult): void
 {
     const names = Object.keys(o.record);
-    const probe = names.length ? cursorTracked(o.projectRoot, o.rt, o.scope) : () => false;
+    const probe = names.length ? cursorTracked(o.projectRoot, o.rt, o.scope, true) : () => false;
     for (const name of names)
     {
         if (!isPlainName(name)) { o.log(LOG.badName(name)); continue; }
